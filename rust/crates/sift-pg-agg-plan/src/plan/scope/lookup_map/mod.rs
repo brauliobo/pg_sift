@@ -21,8 +21,8 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
     bms_is_subset, bms_singleton, bms_singleton_member, expr_eq, expr_type_mod_coll, extract_plain_var_op2,
-    guc_snapshot, lappend, list_first, list_len, list_make1, list_member_oid, make_text_const_cstr, p2u, raw,
-    rel_at, rte_fetch, strip_relabel, tag, u2p,
+    guc_snapshot, lappend, list_first, list_len, list_make1, list_member_oid, make_text_const_cstr, p2u, raw, rel_at,
+    rte_fetch, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int};

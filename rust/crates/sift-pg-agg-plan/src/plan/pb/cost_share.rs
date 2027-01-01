@@ -1,8 +1,6 @@
 use super::backend::query;
 use super::card::const_array_len_rs;
-use super::cost::{
-    cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs,
-};
+use super::cost::{cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs};
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
     PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, bms_iter, list_first, list_len, list_member_ptr, list_nth,

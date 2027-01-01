@@ -7,8 +7,7 @@ use crate::plan::consts::{
 };
 use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::fields::{
-    FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE, FD_SPECIALJOININFO_JOINTYPE,
-    FD_SPECIALJOININFO_OJRELID,
+    FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE, FD_SPECIALJOININFO_JOINTYPE, FD_SPECIALJOININFO_OJRELID,
 };
 use crate::plan::host::pg as host_pg;
 use crate::plan::pb::{list_len as pg_list_len, list_nth as pg_list_nth};
@@ -18,8 +17,8 @@ use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty, raw};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
-use sift_pg_sys::pg::{AlternativeSubPlan, Node, PlannerInfo, SubLink, SubPlan, Var};
 use sift_pg_base::pg::tree::any_child;
+use sift_pg_sys::pg::{AlternativeSubPlan, Node, PlannerInfo, SubLink, SubPlan, Var};
 use sift_scope_plan::lookup::op_matches_key_types;
 
 fn lookup_subplans_ok(root: PgRef<'_, PlannerInfo>, node: Expr<'_>) -> Result<bool, SiftError> {
@@ -30,7 +29,9 @@ fn lookup_subplans_ok(root: PgRef<'_, PlannerInfo>, node: Expr<'_>) -> Result<bo
         let Some(plan) = lookup_alternative(root, choices)? else { return Ok(false) };
         plan.node()
     } else {
-        if let Some(plan) = node.cast::<SubPlan>() && !hashed_plan_is_quiet(root, plan)? {
+        if let Some(plan) = node.cast::<SubPlan>()
+            && !hashed_plan_is_quiet(root, plan)?
+        {
             return Ok(false);
         }
         node
@@ -74,7 +75,10 @@ fn collect_rewrites<'a>(
 
 pub fn rewrite_lookup_subplans<'p>(root: PgRef<'_, PlannerInfo>, expr: Expr<'p>) -> Result<Expr<'p>, SiftError> {
     let mut pairs = Vec::new();
-    if !sift_pg_base::pg::planner::has_subplans(Some(expr))? || !collect_rewrites(root, expr, &mut pairs)? || pairs.is_empty() {
+    if !sift_pg_base::pg::planner::has_subplans(Some(expr))?
+        || !collect_rewrites(root, expr, &mut pairs)?
+        || pairs.is_empty()
+    {
         return Ok(expr);
     }
     let out = cat::Rewrite::Pairs(&pairs).apply(expr)?;

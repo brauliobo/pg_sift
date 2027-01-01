@@ -1,8 +1,6 @@
 use super::backend;
 use super::backend::query;
-use super::misc::{
-    slice_cuts_rs, text_qual_of_rs,
-};
+use super::misc::{slice_cuts_rs, text_qual_of_rs};
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,

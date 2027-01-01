@@ -48,7 +48,6 @@ typedef struct ScopeLookupGroup
 struct SiftScopeOps;
 #define SCOPE_MAX_BIN_BANDS 6
 #define SCOPE_MAX_LC_FILTERS 16
-#define SCOPE_MAX_LC_COLS 32
 typedef struct ScopeListCubeFilter
 {
 	uint8		str_idx;

@@ -1,6 +1,4 @@
 use super::{jsonpath, native};
-use crate::plan::abi::unnest::CLit;
-use sift_pg_sys::pg as sys;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{
     pg_fields, sift_agg_forced, sift_rs_gj_bits_open, sift_rs_hash_combine64, sift_rs_live_outer_flags,
@@ -14,6 +12,7 @@ use crate::ile::pg::{
     TAG_VAR, TAG_XIDLIST, children_of, expr_type, list_first, list_len, node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::plan::abi::unnest::CLit;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -24,6 +23,7 @@ use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::Path;
 const CSTRINGOID: u32 = 2275;
 type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
@@ -333,7 +333,7 @@ pub(super) unsafe extern "C" fn jsonb_lit(v: *const sys::JsonbValue, lit: *mut C
 }
 
 pub(super) unsafe extern "C" fn jsonpath_lit(
-    v: *const jsonpath::JsonPathHeader,
+    v: *const sys::JsonPathItem,
     vars: *mut sys::Jsonb,
     lit: *mut CLit,
 ) -> bool {
@@ -344,7 +344,7 @@ pub(super) unsafe extern "C" fn jsonpath_lit(
     })
 }
 
-pub(super) unsafe extern "C" fn jsonpath_key(v: *const jsonpath::JsonPathHeader) -> *mut c_char {
+pub(super) unsafe extern "C" fn jsonpath_key(v: *const sys::JsonPathItem) -> *mut c_char {
     ile_pg_entry!(ptr::null_mut(), { unsafe { jsonpath::path_key(v) } })
 }
 

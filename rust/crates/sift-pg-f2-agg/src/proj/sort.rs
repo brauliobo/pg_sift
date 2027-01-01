@@ -2,9 +2,9 @@ use crate::common::{MemoryContextReset, call_eb, closed};
 use crate::consts::SIFT_KEY_PLAN_FULL;
 use crate::leaf::pg_req::{
     expr, f2_palloc_in, scan, sift_f2as_build_keys, sift_f2as_cursor_close, sift_f2as_cursor_next,
-    sift_f2as_cursor_open, sift_f2as_cursor_seek, sift_f2as_immutable,
-    sift_f2as_part_spec, sift_f2as_pg_phase, sift_f2as_proj_choose, sift_f2as_read_open, sift_f2as_row_dead,
-    sift_f2as_scan_gate, sift_f2as_seek_prepare, sift_f2as_served_gens,
+    sift_f2as_cursor_open, sift_f2as_cursor_seek, sift_f2as_immutable, sift_f2as_part_spec, sift_f2as_pg_phase,
+    sift_f2as_proj_choose, sift_f2as_read_open, sift_f2as_row_dead, sift_f2as_scan_gate, sift_f2as_seek_prepare,
+    sift_f2as_served_gens,
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::sort_exec::{CProjCtxView, CProjHostView, CProjSrcView};

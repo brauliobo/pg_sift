@@ -2,8 +2,7 @@ use super::native;
 use super::util::{rel_card_leaf_impl, rel_card_view_impl};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, RELKIND_INDEX};
 use crate::hooks::{
-    sift_rs_agg_search_key_first_cmp,
-    sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges,
+    sift_rs_agg_search_key_first_cmp, sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges,
     sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
 use crate::ile::leaf;
@@ -13,38 +12,33 @@ use crate::plan::consts::{
     F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ,
     SIFT_BIND_SCORE,
 };
-use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 use core::ffi::{c_int, c_void};
-use sift_pg_base::cstr::cstr_bytes;
 use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
+use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
+use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planning::{Planning, planning};
-use sift_pg_sys::pg::{
-    self as sys, BoolExpr, BoolExprType, Const, FuncExpr, IndexOptInfo, Node, NullTest, OpExpr, Param, ParamKind, PlannerInfo, RelOptInfo,
-    RestrictInfo, Var,
-};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, exprs, guard, planner};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::{
+    self as sys, BoolExpr, BoolExprType, Const, FuncExpr, IndexOptInfo, Node, NullTest, OpExpr, Param, ParamKind,
+    PlannerInfo, RelOptInfo, RestrictInfo, Var,
+};
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
 /* ---- 1. Periodic calendar ranges ---- */
-unsafe extern "C-unwind" {
-    fn timestamptz_to_time_t(t: sys::TimestampTz) -> sys::pg_time_t;
-    fn time_t_to_timestamptz(t: sys::pg_time_t) -> sys::TimestampTz;
-}
-
 fn calendar_year(value: i64) -> Result<Option<i32>, SiftError> {
     let mut tm = mem::MaybeUninit::<sys::pg_tm>::uninit();
     let mut fraction = 0;
@@ -55,13 +49,19 @@ fn calendar_year(value: i64) -> Result<Option<i32>, SiftError> {
 }
 
 fn backward_transitions(min: i64, max: i64) -> Result<Option<Vec<i64>>, SiftError> {
-    let (mut time, end) = guard(|| unsafe { (timestamptz_to_time_t(min), timestamptz_to_time_t(max)) })?;
+    let (mut time, end) = guard(|| unsafe { (sys::timestamptz_to_time_t(min), sys::timestamptz_to_time_t(max)) })?;
     let mut cuts = Vec::new();
     while time <= end {
         let (mut before, mut after, mut boundary, mut was_dst, mut is_dst) = (0, 0, 0, 0, 0);
         let found = guard(|| unsafe {
             sys::pg_next_dst_boundary(
-                &time, &mut before, &mut was_dst, &mut boundary, &mut after, &mut is_dst, sys::session_timezone,
+                &time,
+                &mut before,
+                &mut was_dst,
+                &mut boundary,
+                &mut after,
+                &mut is_dst,
+                sys::session_timezone,
             )
         })?;
         if found != 1 || boundary > end {
@@ -71,7 +71,7 @@ fn backward_transitions(min: i64, max: i64) -> Result<Option<Vec<i64>>, SiftErro
             if cuts.len() == 4096 {
                 return Ok(None);
             }
-            cuts.push(guard(|| unsafe { time_t_to_timestamptz(boundary) })?);
+            cuts.push(guard(|| unsafe { sys::time_t_to_timestamptz(boundary) })?);
         }
         time = boundary;
     }
@@ -100,7 +100,8 @@ impl PeriodicStep<'_> {
                 unsafe { cstr_bytes(left).cmp(cstr_bytes(right)) as i32 }
             }
             NUMERICOID => {
-                let cmp = guard(|| unsafe { sys::DirectFunctionCall2Coll(Some(sys::numeric_cmp), 0, actual, self.operand) })?;
+                let cmp =
+                    guard(|| unsafe { sys::DirectFunctionCall2Coll(Some(sys::numeric_cmp), 0, actual, self.operand) })?;
                 (cmp as i32).signum()
             }
             _ => {
@@ -126,7 +127,8 @@ impl PeriodicStep<'_> {
         };
         let interval = sys::Interval { time, day, month };
         let step = if next {
-            guard(|| unsafe { sys::DirectFunctionCall2Coll(add, 0, value as usize, (&raw const interval) as usize) })? as i64
+            guard(|| unsafe { sys::DirectFunctionCall2Coll(add, 0, value as usize, (&raw const interval) as usize) })?
+                as i64
         } else {
             value
         };
@@ -222,11 +224,15 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             let Some(name) = exprs::text(format)? else { return Ok(false) };
             let (win, year4) = if column == 0 {
                 let (win, year4) = periodic_to_char_window(name.as_bytes());
-                if win < 0 { return Ok(false) }
+                if win < 0 {
+                    return Ok(false);
+                }
                 (win, year4)
             } else {
                 let win = periodic_field_window(&name);
-                if win == 0 { return Ok(false) }
+                if win == 0 {
+                    return Ok(false);
+                }
                 (win, false)
             };
             let Some(var) = fields.get(column).and_then(PgRef::cast::<Var>) else { return Ok(false) };
@@ -241,7 +247,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if native_ast::strategy(op.opno(), opf as u32)? != BT_EQUAL_STRATEGY {
                 return Ok(false);
             }
-            let super::inset::Binding::Value(operand) = super::inset::binding(other, PgRef::from_raw(params.cast()), None)?
+            let super::inset::Binding::Value(operand) =
+                super::inset::binding(other, PgRef::from_raw(params.cast()), None)?
             else {
                 return Ok(false);
             };
@@ -275,8 +282,9 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if total_rows <= null_rows || min_i64 > max_i64 || !sift_rs_periodic_span_ok(win, min_i64, max_i64) {
                 return Ok(false);
             }
-            if year4 && (!calendar_year(min_i64)?.is_some_and(|year| year >= 1001)
-                || !calendar_year(max_i64)?.is_some_and(|year| year <= 9998))
+            if year4
+                && (!calendar_year(min_i64)?.is_some_and(|year| year >= 1001)
+                    || !calendar_year(max_i64)?.is_some_and(|year| year <= 9998))
             {
                 return Ok(false);
             }
@@ -388,7 +396,13 @@ pub unsafe fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> Result<
     text_clause(rel, ri, native::catalog_raw()?[0])
 }
 
-fn key_clause(root: PgRef<'_, PlannerInfo>, clause: Expr<'_>, relid: u32, key: i16, family: u32) -> Result<bool, SiftError> {
+fn key_clause(
+    root: PgRef<'_, PlannerInfo>,
+    clause: Expr<'_>,
+    relid: u32,
+    key: i16,
+    family: u32,
+) -> Result<bool, SiftError> {
     let column = |expr: Expr<'_>| expr.cast::<Var>().is_some_and(|v| v.varno() as u32 == relid && v.varattno() == key);
     if let Some(test) = clause.cast::<NullTest>() {
         return Ok(test.arg().is_some_and(|arg| column(arg.node())));
@@ -399,11 +413,8 @@ fn key_clause(root: PgRef<'_, PlannerInfo>, clause: Expr<'_>, relid: u32, key: i
         return Ok(false);
     }
     let (Some(left), Some(right)) = (args.get(0), args.get(1)) else { return Ok(false) };
-    let (col, other) = if left.cast::<Var>().is_some_and(|v| v.varno() as u32 == relid) {
-        (left, right)
-    } else {
-        (right, left)
-    };
+    let (col, other) =
+        if left.cast::<Var>().is_some_and(|v| v.varno() as u32 == relid) { (left, right) } else { (right, left) };
     Ok(column(col) && !planner::varnos(Some(root), other)?.contains(relid))
 }
 

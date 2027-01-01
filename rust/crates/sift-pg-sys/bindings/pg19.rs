@@ -46,6 +46,7 @@ opaque!(
     JitInstrumentation,
     JsonBehavior,
     JsonFormat,
+    JsonPathItem__bindgen_ty_1__bindgen_ty_2__bindgen_ty_1,
     JsonReturning,
     JsonbPair,
     JunkFilter,
@@ -6294,6 +6295,56 @@ impl JsonPathItemType {
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct JsonPathItemType(pub ::core::ffi::c_uint);
 #[repr(C)]
+#[derive(Copy, Clone)]
+pub struct JsonPathItem {
+    pub type_: JsonPathItemType,
+    pub nextPos: int32,
+    pub base: *mut ::core::ffi::c_char,
+    pub content: JsonPathItem__bindgen_ty_1,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub union JsonPathItem__bindgen_ty_1 {
+    pub args: JsonPathItem__bindgen_ty_1__bindgen_ty_1,
+    pub arg: int32,
+    pub array: JsonPathItem__bindgen_ty_1__bindgen_ty_2,
+    pub anybounds: JsonPathItem__bindgen_ty_1__bindgen_ty_3,
+    pub value: JsonPathItem__bindgen_ty_1__bindgen_ty_4,
+    pub like_regex: JsonPathItem__bindgen_ty_1__bindgen_ty_5,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_1 {
+    pub left: int32,
+    pub right: int32,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_2 {
+    pub nelems: int32,
+    pub elems: *mut JsonPathItem__bindgen_ty_1__bindgen_ty_2__bindgen_ty_1,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_3 {
+    pub first: uint32,
+    pub last: uint32,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_4 {
+    pub data: *mut ::core::ffi::c_char,
+    pub datalen: int32,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_5 {
+    pub expr: int32,
+    pub pattern: *mut ::core::ffi::c_char,
+    pub patternlen: int32,
+    pub flags: uint32,
+}
+#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct AttStatsSlot {
     pub staop: Oid,
@@ -7782,6 +7833,8 @@ unsafe extern "C-unwind" {
         stop_time: TimestampTz,
         msec: ::core::ffi::c_int,
     ) -> bool;
+    pub fn time_t_to_timestamptz(tm: pg_time_t) -> TimestampTz;
+    pub fn timestamptz_to_time_t(t: TimestampTz) -> pg_time_t;
     pub fn timestamp2tm(
         dt: Timestamp,
         tzp: *mut ::core::ffi::c_int,
@@ -8138,8 +8191,22 @@ unsafe extern "C-unwind" {
     pub fn numeric_is_inf(num: Numeric) -> bool;
     pub fn int64_to_numeric(val: int64) -> Numeric;
     pub fn compareJsonbContainers(a: *mut JsonbContainer, b: *mut JsonbContainer) -> ::core::ffi::c_int;
+    pub fn getKeyJsonValueFromContainer(
+        container: *mut JsonbContainer,
+        keyVal: *const ::core::ffi::c_char,
+        keyLen: ::core::ffi::c_int,
+        res: *mut JsonbValue,
+    ) -> *mut JsonbValue;
     pub fn datum_to_json(val: Datum, tcategory: JsonTypeCategory, outfuncoid: Oid) -> Datum;
     pub fn escape_json(buf: StringInfo, str_: *const ::core::ffi::c_char);
+    pub fn jspInit(v: *mut JsonPathItem, js: *mut JsonPath);
+    pub fn jspGetNext(v: *mut JsonPathItem, a: *mut JsonPathItem) -> bool;
+    pub fn jspGetArg(v: *mut JsonPathItem, a: *mut JsonPathItem);
+    pub fn jspGetLeftArg(v: *mut JsonPathItem, a: *mut JsonPathItem);
+    pub fn jspGetRightArg(v: *mut JsonPathItem, a: *mut JsonPathItem);
+    pub fn jspGetNumeric(v: *mut JsonPathItem) -> Numeric;
+    pub fn jspGetBool(v: *mut JsonPathItem) -> bool;
+    pub fn jspGetString(v: *mut JsonPathItem, len: *mut int32) -> *mut ::core::ffi::c_char;
     pub fn op_in_opfamily(opno: Oid, opfamily: Oid) -> bool;
     pub fn get_op_opfamily_strategy(opno: Oid, opfamily: Oid) -> ::core::ffi::c_int;
     pub fn get_opfamily_member(opfamily: Oid, lefttype: Oid, righttype: Oid, strategy: int16) -> Oid;
@@ -8973,6 +9040,13 @@ layout!(JsonbValue__bindgen_ty_1__bindgen_ty_5, 24, 8, [value 0, typid 8, typmod
 layout!(JsonbValue__bindgen_ty_1, 24, 8, [numeric 0, boolean 0, string 0, array 0, object 0, binary 0, datetime 0]);
 layout!(JsonbValue, 32, 8, [type_ 0, val 8]);
 layout!(JsonPath, 8, 4, [vl_len_ 0, header 4, data 8]);
+layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_1, 8, 4, [left 0, right 4]);
+layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_2, 16, 8, [nelems 0, elems 8]);
+layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_3, 8, 4, [first 0, last 4]);
+layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_4, 16, 8, [data 0, datalen 8]);
+layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_5, 24, 8, [expr 0, pattern 8, patternlen 16, flags 20]);
+layout!(JsonPathItem__bindgen_ty_1, 24, 8, [args 0, arg 0, array 0, anybounds 0, value 0, like_regex 0]);
+layout!(JsonPathItem, 40, 8, [type_ 0, nextPos 4, base 8, content 16]);
 layout!(AttStatsSlot, 64, 8, [staop 0, stacoll 4, valuetype 8, values 16, nvalues 24, numbers 32, nnumbers 40, values_arr 48, numbers_arr 56]);
 layout!(TypeCacheEntry, 496, 8, [type_id 0, type_id_hash 4, typlen 8, typbyval 10, typalign 11, typstorage 12, typtype 13, typrelid 16, typsubscript 20, typelem 24, typarray 28, typcollation 32, btree_opf 36, btree_opintype 40, hash_opf 44, hash_opintype 48, eq_opr 52, lt_opr 56, gt_opr 60, cmp_proc 64, hash_proc 68, hash_extended_proc 72, eq_opr_finfo 80, cmp_proc_finfo 128, hash_proc_finfo 176, hash_extended_proc_finfo 224, tupDesc 272, tupDesc_identifier 280, rngelemtype 288, rng_opfamily 296, rng_collation 300, rng_cmp_proc_finfo 304, rng_canonical_finfo 352, rng_subdiff_finfo 400, rngtype 448, domainBaseType 456, domainBaseTypmod 460, domainData 464, flags 472, enumData 480, nextDomain 488]);
 layout!(RangeType, 8, 4, [vl_len_ 0, rangetypid 4]);

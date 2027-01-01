@@ -1,7 +1,5 @@
-use super::jsonpath::JsonPathItem;
+use super::jsonpath::PathItem;
 use super::native;
-use sift_pg_sys::pg as sys;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT,
@@ -10,8 +8,8 @@ use crate::abi::consts::{
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append, list_append_int,
-    node_tag, nodes_equal, tree_mutate, u64_ptr,
+    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append, list_append_int, node_tag,
+    nodes_equal, tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::PgAstBridge;
@@ -31,8 +29,10 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExactQueryCx {
@@ -49,7 +49,7 @@ use sift_plan_ir::ile_jsonb_records::{
     JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR,
     JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE,
 };
-fn jpi_raises(v: &JsonPathItem<'_>) -> Result<bool, SiftError> {
+fn jpi_raises(v: &PathItem<'_>) -> Result<bool, SiftError> {
     match v.kind() {
         JPI_ROOT | JPI_CURRENT | JPI_KEY | JPI_ANY_ARRAY | JPI_ANY_KEY | JPI_ANY | JPI_NULL | JPI_STRING
         | JPI_NUMERIC | JPI_BOOL => {}
@@ -69,14 +69,14 @@ fn jpi_raises(v: &JsonPathItem<'_>) -> Result<bool, SiftError> {
     v.next()?.as_ref().map_or(Ok(false), jpi_raises)
 }
 pub fn jsp_raises_const(path: PgRef<'_, sys::Const>) -> Result<bool, SiftError> {
-    JsonPathItem::lax(path)?.as_ref().map_or(Ok(true), jpi_raises)
+    PathItem::lax(path)?.as_ref().map_or(Ok(true), jpi_raises)
 }
 
-fn current_type(item: &JsonPathItem<'_>) -> Result<bool, SiftError> {
+fn current_type(item: &PathItem<'_>) -> Result<bool, SiftError> {
     Ok(item.kind() == JPI_CURRENT && item.next()?.is_some_and(|next| next.kind() == JPI_TYPE && !next.has_next()))
 }
 
-fn type_cmp(cmp: &JsonPathItem<'_>, op: u64, want: &[u8]) -> Result<bool, SiftError> {
+fn type_cmp(cmp: &PathItem<'_>, op: u64, want: &[u8]) -> Result<bool, SiftError> {
     if cmp.kind() != op {
         return Ok(false);
     }
@@ -89,9 +89,12 @@ fn type_cmp(cmp: &JsonPathItem<'_>, op: u64, want: &[u8]) -> Result<bool, SiftEr
     Ok(false)
 }
 
-pub fn jp_const_numeric_impl(expr: Option<PgRef<'_, sys::Node>>, path: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
+pub fn jp_const_numeric_impl(
+    expr: Option<PgRef<'_, sys::Node>>,
+    path: PgListRef<'_, sys::Node>,
+) -> Result<bool, SiftError> {
     let Some(constant) = expr.and_then(PgRef::cast::<sys::Const>) else { return Ok(false) };
-    let Some(mut item) = JsonPathItem::lax(constant)? else { return Ok(false) };
+    let Some(mut item) = PathItem::lax(constant)? else { return Ok(false) };
     let mut matched = 0;
     let mut next = loop {
         let Some(next) = item.next()? else { return Ok(false) };

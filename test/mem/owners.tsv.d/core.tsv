@@ -88,7 +88,6 @@ postgres/ast/inspect.c		sift_ca_phase
 postgres/ast/inspect.c	allocate*2 loop	sift_ca_numeric
 postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_index sift_vx_literal
 postgres/ast/inspect.c	loop*4	sift_vx_order
-postgres/ast/expr.c	allocate loop	sift_ile_map
 postgres/ast/equal.c	allocate*18 loop	sift_pg_th_init
 postgres/ast/equal.c	allocate*3 loop	sift_pg_th_restore_row sift_pg_th_save_row
 postgres/ast/equal.c	loop	aggregate_name sift_pg_th_eq_probe sift_pg_th_eval_spine sift_pg_th_probe_eval th_can_match th_keys_hash th_spine_eq_raw
@@ -234,7 +233,7 @@ postgres/plan/join/semi.c	loop*3	ap_win_feed_next
 postgres/plan/path/hybrid.c	allocate	ap_d_s1_plan ap_s1_compile_quals
 postgres/plan/path/hybrid.c	allocate*2	ap_d_pb_plan_refuse
 postgres/plan/path/hybrid.c	loop*2	ap_d_scope_cat
-postgres/plan/path/cte.c	callback	ap_push_exec ap_sc_exec ap_union_exec order_pathlist_c
+postgres/plan/path/cte.c	callback	ap_push_exec order_pathlist_c
 postgres/plan/path/cte.c	loop*4	sift_add_path
 postgres/plan/path/cte.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
 postgres/plan/path/window.c	allocate*2 loop	sift_ca_row

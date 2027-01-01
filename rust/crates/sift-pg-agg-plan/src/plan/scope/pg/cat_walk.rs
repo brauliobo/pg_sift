@@ -1,15 +1,15 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::abi::unnest;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::{exprs, planner};
-use sift_pg_sys::pg::{Node, Var};
 use crate::plan::host::pg;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::{exprs, planner};
+use sift_pg_sys::pg::{Node, Var};
 type Expr<'p> = PgRef<'p, Node>;
 
 #[derive(Debug)]
@@ -41,7 +41,8 @@ impl<'p> Rewrite<'_, 'p> {
                     return unsafe { planner::live(null) };
                 }
                 Self::Column { relation, attribute, value }
-                    if var.varlevelsup() == 0 && var.varno() as u32 == relation
+                    if var.varlevelsup() == 0
+                        && var.varno() as u32 == relation
                         && (attribute == 0 || attribute == var.varattno()) =>
                 {
                     return exprs::copy(value);
@@ -68,7 +69,9 @@ unsafe extern "C" fn rewrite_child(
                 let node = PgRef::from_raw(n.cast()).map(|node| rewrite.apply(node)).transpose()?;
                 Ok(node.as_ptr().cast())
             },
-            n, st, err,
+            n,
+            st,
+            err,
         )
     }
 }

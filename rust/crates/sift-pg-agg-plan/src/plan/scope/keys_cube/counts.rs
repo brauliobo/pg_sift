@@ -13,10 +13,10 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{Aggref, CaseExpr, CaseWhen, Const, NullTest, NullTestType, TargetEntry, Var};
 use sift_scope_plan::spec::{FCLAUSE_DIST_DIM, FCLAUSE_DIST_NOTNULL, SCOPE_COL_KEYS};
-use sift_pg_base::zero::FromZeros;
 
 type Expr<'a> = PgRef<'a, Node>;
 

@@ -76,7 +76,9 @@ impl DimWalk {
             return Ok(ok);
         }
         if let Some(alternatives) = expr.cast::<AlternativeSubPlan>() {
-            return lookup_alternative(plan.root, alternatives)?.map(PgRef::node).map_or(Ok(false), |subplan| self.only_dims(plan, subplan));
+            return lookup_alternative(plan.root, alternatives)?
+                .map(PgRef::node)
+                .map_or(Ok(false), |subplan| self.only_dims(plan, subplan));
         }
         let reads_rows = matches!(
             expr.tag(),

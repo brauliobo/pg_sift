@@ -122,7 +122,6 @@ SIFT_AGG_MAX_MAP_LAYOUTS	maximum cached map-column layouts per scan (8 in col/f2
 SIFT_PREAGG_COND_MAX_TERMS	maximum predicate terms per conditional preagg stream (4 in col/f2/preagg/cond_stream.h): more complex predicates fall back to base scan without changing results
 SIFT_PREAGG_COND_MAX_STREAMS	maximum conditional preagg streams per part (16 in col/f2/preagg/cond_stream.h): additional predicates fall back to base scan without changing results
 SCOPE_MAX_BIN_BANDS	maximum CASE score-band buckets served from stored 5-bin scope histograms (6 in agg/scope/scope.h: 5 value bins plus NULL); queries with more bands fall back without changing results
-SCOPE_MAX_LC_COLS	maximum jsonb_to_recordset output columns mapped against SEC_SCOPE_LIST_CUBE (32 in agg/scope/scope.h); wider recordsets fall back to Sift Aggregate without changing results
 SCOPE_MAX_LC_FILTERS	maximum element WHERE and FILTER predicates tracked for SEC_SCOPE_LIST_CUBE (16 in agg/scope/scope.h); queries with more predicates fall back without changing results
 SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/skip/skip.h (4): bounded internal cache avoiding EOF/payload eviction without changing results
 SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	maximum heavy-hitter scope keys stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (64 in col/f2/scope/plan_synopsis.h): remaining keys use median/bloom estimate without refusing queries

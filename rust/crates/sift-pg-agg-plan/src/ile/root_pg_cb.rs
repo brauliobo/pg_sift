@@ -4,9 +4,7 @@ use crate::abi::consts::RTE_CTE;
 use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
-use crate::ile::pg::{
-    TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, list_first, list_len, node_tag, u64_ptr,
-};
+use crate::ile::pg::{TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, list_first, list_len, node_tag, u64_ptr};
 use crate::plan::bridge::ast_helpers::collect_subqueries_impl;
 use crate::plan::host::client::{bitmap, fd_get, fd_set_ptr};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
@@ -155,10 +153,12 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             50 => {
                 fd_set_ptr(u64_ptr(a), FD_RANGETBLENTRY_FUNCTIONS, ptr::null_mut::<sift_abi::PgNode>());
             }
-            60 => out[0] = u64::from(super::jsonb::jp_const_numeric_impl(
-                sift_pg_base::pg::borrow::PgRef::from_raw(u64_ptr(a)),
-                sift_pg_base::pg::borrow::PgListRef::from_raw(u64_ptr(b)),
-            )?),
+            60 => {
+                out[0] = u64::from(super::jsonb::jp_const_numeric_impl(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(u64_ptr(a)),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(u64_ptr(b)),
+                )?)
+            }
             61 => out[0] = leaf::check_constraints(a)?,
             62 => out[0] = leaf::fetch_rte(crate::pg::node_ptr(a), b)?,
             63 => out[0] = u64_p(collect_subqueries_impl(crate::pg::node_ptr(a))?),

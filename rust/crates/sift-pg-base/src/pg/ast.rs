@@ -5,9 +5,8 @@ use core::marker::PhantomData;
 use core::ptr;
 
 use sift_pg_sys::{
-    Bitmapset, Expr, List, Node, Var, pg_bitmap_words, pg_layout, pg_list_len, pg_list_nth_ptr,
-    pg_node_tag, pg_var_attno, pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no,
-    pg_var_nosyn, pg_var_type, pg_var_typmod,
+    Bitmapset, Expr, List, Node, Var, pg_bitmap_words, pg_layout, pg_list_len, pg_list_nth_ptr, pg_node_tag,
+    pg_var_attno, pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no, pg_var_nosyn, pg_var_type, pg_var_typmod,
 };
 
 use super::borrow::{PgCellIter, PgIntList, PgOidList, PgRef, PgRefOpt};
@@ -77,15 +76,16 @@ pub unsafe fn var_info(var: *const Var) -> Option<PgVarInfo> {
     }
 }
 
+pub use sift_pg_sys::pg::{
+    contain_volatile_functions as contain_volatile, exprCollation as expr_collation, exprType as expr_type,
+};
 pub use sift_pg_sys::{pg_list_len as list_len, pg_list_nth_ptr as list_nth};
-pub use sift_pg_sys::pg::{contain_volatile_functions as contain_volatile, exprCollation as expr_collation, exprType as expr_type};
 
 /// Zero-allocation iterator over a PostgreSQL pointer `List`.
 #[derive(Debug)]
 pub struct PgListPtrIter<T> {
     list: *const List,
-    index: usize,
-    len: usize,
+    indices: core::ops::Range<usize>,
     _marker: PhantomData<*mut T>,
 }
 
@@ -94,19 +94,14 @@ impl<T> Iterator for PgListPtrIter<T> {
 
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
-        if self.index >= self.len {
-            return None;
-        }
-        let idx = self.index;
-        self.index += 1;
-        // SAFETY: `self.list` was validated at construction and `idx < self.len`.
+        let idx = self.indices.next()?;
+        // SAFETY: `self.list` was validated at construction and `idx` is in range.
         unsafe { pg_list_nth_ptr::<T>(self.list, idx) }
     }
 
     #[inline(always)]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let rem = self.len.saturating_sub(self.index);
-        (rem, Some(rem))
+        self.indices.size_hint()
     }
 }
 
@@ -120,7 +115,7 @@ impl<T> ExactSizeIterator for PgListPtrIter<T> {}
 pub unsafe fn list_iter_ptr<T>(list: *const List) -> PgListPtrIter<T> {
     // SAFETY: Caller guarantees `list` is null or a live `List`.
     let len = unsafe { pg_list_len(list) };
-    PgListPtrIter { list, index: 0, len, _marker: PhantomData }
+    PgListPtrIter { list, indices: 0..len, _marker: PhantomData }
 }
 
 pub type PgListIntIter = PgCellIter<'static, i32>;

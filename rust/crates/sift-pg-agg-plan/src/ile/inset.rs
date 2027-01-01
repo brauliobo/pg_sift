@@ -1,8 +1,8 @@
 use crate::guard::opt_slice;
 use crate::hooks::{pg_fields, sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok};
 use crate::ile::pg::{
-    TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type, list_first, list_len,
-    list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
+    TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type, list_first, list_len, list_nth, node_tag,
+    pg_alloc_in, pg_free, u64_ptr,
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
@@ -14,10 +14,10 @@ use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_sys::pg as sys;
 use sift_pg_base::pg::planner;
 use sift_pg_bm25::planner_maintenance::plan::path::dict_cost;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 /* ---- 1. Inset & array helpers ---- */
 unsafe fn inset_index_impl(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) -> Result<(), SiftError> {
     // SAFETY: caller provides a live `HostMemCtx` and initialized `CSiftAggInSet`.
@@ -60,9 +60,7 @@ pub unsafe extern "C" fn sift_agg_array_elems(
     nulls: *mut *mut bool,
     n: *mut c_int,
 ) {
-    ile_pg_entry!((), {
-        unsafe { deconstruct(planner::live(a)?, &mut *elems, &mut *nulls, &mut *n) }
-    })
+    ile_pg_entry!((), { unsafe { deconstruct(planner::live(a)?, &mut *elems, &mut *nulls, &mut *n) } })
 }
 pub(super) enum Binding {
     Unknown,
@@ -98,7 +96,13 @@ pub(super) fn binding(
             estate.and_then(|e| PgRef::from_raw(e.as_ptr().cast())),
         )?
     };
-    Ok(if !found { Binding::Unknown } else if null { Binding::Null } else { Binding::Value(value as usize) })
+    Ok(if !found {
+        Binding::Unknown
+    } else if null {
+        Binding::Null
+    } else {
+        Binding::Value(value as usize)
+    })
 }
 
 unsafe fn array_ints_impl(

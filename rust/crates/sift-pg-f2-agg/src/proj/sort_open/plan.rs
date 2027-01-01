@@ -151,9 +151,7 @@ fn limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> {
     let query = root.parse().ok_or_else(|| SiftError::invariant("missing query for LIMIT"))?;
     let estimate = |expr: Option<PgRef<'_, pg::Node>>, default: i64| -> Result<i64, SiftError> {
         let Some(expr) = expr else { return Ok(default) };
-        let value = unsafe {
-            PgRef::from_raw(guard(|| pg::estimate_expression_value(root.as_ptr(), expr.as_ptr()))?)
-        };
+        let value = unsafe { PgRef::from_raw(guard(|| pg::estimate_expression_value(root.as_ptr(), expr.as_ptr()))?) };
         Ok(value.and_then(|v| v.cast::<pg::Const>()).and_then(|v| v.value()).map_or(default, |v| v as i64))
     };
     let count = estimate(query.limit_count(), i64::from(SORT_LIMIT_GUESS))?;

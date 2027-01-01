@@ -1,61 +1,33 @@
 use crate::plan::abi::unnest::{CLit, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::marker::PhantomData;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::guard;
-use sift_pg_sys::pg as sys;
+use sift_pg_sys::pg::{self as sys, JsonPathItem, JsonPathItem__bindgen_ty_1 as Content, JsonPathItemType};
 use sift_plan_ir::ile_jsonb_records::{
     JPI_BOOL, JPI_CURRENT, JPI_KEY, JPI_NULL, JPI_NUMERIC, JPI_STRING, JSONPATH_OID,
 };
 
 const JPI_VARIABLE: u64 = 28;
 
-#[repr(C)]
-pub(super) struct JsonPathHeader {
-    kind: sys::JsonPathItemType,
-    next: i32,
-}
+pub(super) struct PathItem<'p>(JsonPathItem, PhantomData<&'p sys::JsonPath>);
 
-// PostgreSQL fills the item in place. The host checks its size and alignment in plan/cost/stats.c.
-#[repr(C, align(8))]
-pub(super) struct JsonPathItem<'p> {
-    header: JsonPathHeader,
-    payload: MaybeUninit<[u8; 56]>,
-    path: PhantomData<&'p sys::JsonPath>,
-}
-
-unsafe extern "C-unwind" {
-    fn jspInit(item: *mut JsonPathHeader, path: *mut sys::JsonPath);
-    fn jspGetNext(item: *const JsonPathHeader, next: *mut JsonPathHeader) -> bool;
-    fn jspGetArg(item: *const JsonPathHeader, arg: *mut JsonPathHeader);
-    fn jspGetLeftArg(item: *const JsonPathHeader, arg: *mut JsonPathHeader);
-    fn jspGetRightArg(item: *const JsonPathHeader, arg: *mut JsonPathHeader);
-    fn jspGetString(item: *const JsonPathHeader, len: *mut i32) -> *mut c_char;
-    fn jspGetNumeric(item: *const JsonPathHeader) -> sys::Numeric;
-    fn jspGetBool(item: *const JsonPathHeader) -> bool;
-    fn getKeyJsonValueFromContainer(
-        container: *mut sys::JsonbContainer,
-        name: *const c_char,
-        len: c_int,
-        value: *mut sys::JsonbValue,
-    ) -> *mut sys::JsonbValue;
-}
-
-impl<'p> JsonPathItem<'p> {
+impl<'p> PathItem<'p> {
     fn empty() -> Self {
-        Self {
-            header: JsonPathHeader { kind: sys::JsonPathItemType(0), next: 0 },
-            payload: MaybeUninit::uninit(),
-            path: PhantomData,
-        }
+        let content = Content { arg: 0 };
+        Self(JsonPathItem { type_: JsonPathItemType(0), nextPos: 0, base: ptr::null_mut(), content }, PhantomData)
     }
 
-    fn read(fill: impl FnOnce(*mut JsonPathHeader) -> bool) -> Result<Option<Self>, SiftError> {
+    fn as_ptr(&self) -> *mut JsonPathItem {
+        ptr::from_ref(&self.0).cast_mut()
+    }
+
+    fn read(fill: impl FnOnce(*mut JsonPathItem) -> bool) -> Result<Option<Self>, SiftError> {
         let mut item = Self::empty();
-        let found = guard(|| fill(ptr::from_mut(&mut item).cast()))?;
+        let found = guard(|| fill(&mut item.0))?;
         Ok(found.then_some(item))
     }
 
@@ -66,40 +38,40 @@ impl<'p> JsonPathItem<'p> {
             if (*path).header & sys::JSONPATH_LAX == 0 {
                 return false;
             }
-            jspInit(item, path);
+            sys::jspInit(item, path);
             true
         })
     }
 
     pub(super) fn kind(&self) -> u64 {
-        u64::from(self.header.kind.0)
+        u64::from(self.0.type_.0)
     }
 
     pub(super) fn has_next(&self) -> bool {
-        self.header.next > 0
+        self.0.nextPos > 0
     }
 
     pub(super) fn next(&self) -> Result<Option<Self>, SiftError> {
-        Self::read(|out| unsafe { jspGetNext(ptr::from_ref(self).cast(), out) })
+        Self::read(|out| unsafe { sys::jspGetNext(self.as_ptr(), out) })
     }
 
-    fn child(&self, get: unsafe extern "C-unwind" fn(*const JsonPathHeader, *mut JsonPathHeader)) -> Result<Self, SiftError> {
+    fn child(&self, get: unsafe extern "C-unwind" fn(*mut JsonPathItem, *mut JsonPathItem)) -> Result<Self, SiftError> {
         let mut child = Self::empty();
-        guard(|| unsafe { get(ptr::from_ref(self).cast(), ptr::from_mut(&mut child).cast()) })?;
+        guard(|| unsafe { get(self.as_ptr(), &mut child.0) })?;
         Ok(child)
     }
 
     pub(super) fn arg(&self) -> Result<Self, SiftError> {
-        self.child(jspGetArg)
+        self.child(sys::jspGetArg)
     }
 
     pub(super) fn args(&self) -> Result<(Self, Self), SiftError> {
-        Ok((self.child(jspGetLeftArg)?, self.child(jspGetRightArg)?))
+        Ok((self.child(sys::jspGetLeftArg)?, self.child(sys::jspGetRightArg)?))
     }
 
     pub(super) fn bytes(&self) -> Result<&[u8], SiftError> {
         let mut len = 0;
-        let value = guard(|| unsafe { jspGetString(ptr::from_ref(self).cast(), &mut len) })?;
+        let value = guard(|| unsafe { sys::jspGetString(self.as_ptr(), &mut len) })?;
         Ok(unsafe { crate::guard::opt_slice(value.cast(), len as usize) })
     }
 }
@@ -120,36 +92,33 @@ pub(super) fn json_literal(value: &sys::JsonbValue) -> Option<CLit> {
     }
 }
 
-pub(super) unsafe fn path_literal(item: *const JsonPathHeader, vars: *mut sys::Jsonb) -> Result<Option<CLit>, SiftError> {
-    let (kind, next) = unsafe { ((*item).kind.0, (*item).next) };
+pub(super) unsafe fn path_literal(item: *const JsonPathItem, vars: *mut sys::Jsonb) -> Result<Option<CLit>, SiftError> {
+    let (kind, next) = unsafe { ((*item).type_.0, (*item).nextPos) };
     if next > 0 {
         return Ok(None);
     }
+    let item = item.cast_mut();
     Ok(guard(|| unsafe {
+        let mut len = 0;
         match u64::from(kind) {
             JPI_VARIABLE if !vars.is_null() => {
-                let mut len = 0;
-                let name = jspGetString(item, &mut len);
+                let name = sys::jspGetString(item, &mut len);
                 let mut value = MaybeUninit::uninit();
-                let found = getKeyJsonValueFromContainer(&raw mut (*vars).root, name, len, value.as_mut_ptr());
+                let found = sys::getKeyJsonValueFromContainer(&raw mut (*vars).root, name, len, value.as_mut_ptr());
                 found.as_ref().and_then(json_literal)
             }
-            JPI_STRING => {
-                let mut len = 0;
-                let s = jspGetString(item, &mut len);
-                Some(CLit { s, len, ..literal(b's') })
-            }
-            JPI_NUMERIC => Some(CLit { num: jspGetNumeric(item).cast(), ..literal(b'n') }),
-            JPI_BOOL => Some(CLit { b: jspGetBool(item), ..literal(b'b') }),
+            JPI_STRING => Some(CLit { s: sys::jspGetString(item, &mut len), len, ..literal(b's') }),
+            JPI_NUMERIC => Some(CLit { num: sys::jspGetNumeric(item).cast(), ..literal(b'n') }),
+            JPI_BOOL => Some(CLit { b: sys::jspGetBool(item), ..literal(b'b') }),
             JPI_NULL => Some(literal(b'z')),
             _ => None,
         }
     })?)
 }
 
-pub(super) unsafe fn path_key(item: *const JsonPathHeader) -> Result<*mut c_char, SiftError> {
-    if u64::from(unsafe { (*item).kind.0 }) == JPI_CURRENT
-        && let Some(key) = JsonPathItem::read(|out| unsafe { jspGetNext(item, out) })?
+pub(super) unsafe fn path_key(item: *const JsonPathItem) -> Result<*mut c_char, SiftError> {
+    if u64::from(unsafe { (*item).type_.0 }) == JPI_CURRENT
+        && let Some(key) = PathItem::read(|out| unsafe { sys::jspGetNext(item.cast_mut(), out) })?
         && key.kind() == JPI_KEY
         && !key.has_next()
     {

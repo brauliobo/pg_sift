@@ -30,10 +30,7 @@ pub use sift_pg_agg_exec::keys_src::{
 pub use sift_pg_agg_exec::misc::{
     sift_agg_forced, sift_agg_unforced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
 };
-pub use sift_pg_agg_exec::periodic::{
-    sift_rs_periodic_span_ok,
-    sift_rs_periodic_windows_ranges,
-};
+pub use sift_pg_agg_exec::periodic::{sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges};
 pub use sift_pg_agg_exec::safety::{agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe};
 pub use sift_pg_agg_exec::text::{
     sift_rs_agg_search_key_first_cmp, sift_rs_agg_text_cost_calc, sift_rs_text_recheck_page, sift_rs_text_union_pick,

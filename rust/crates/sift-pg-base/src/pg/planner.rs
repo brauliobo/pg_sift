@@ -50,7 +50,10 @@ pub fn final_path<'a>(root: Root<'a>, choose: bool) -> Result<Option<PgRef<'a, s
     Ok(final_relation(root, choose)?.cheapest_total_path())
 }
 pub fn entry_name(entry: PgRef<'_, sys::RangeTblEntry>) -> Result<&CStr, SiftError> {
-    entry.eref().and_then(|alias| alias.aliasname()).ok_or_else(|| SiftError::invariant("range table entry has no name"))
+    entry
+        .eref()
+        .and_then(|alias| alias.aliasname())
+        .ok_or_else(|| SiftError::invariant("range table entry has no name"))
 }
 /// Plans `query`, which must be its own copy: planning changes it.
 pub fn plan_subquery<'a>(

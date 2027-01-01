@@ -98,7 +98,9 @@ pub(super) unsafe fn with_packed_bytes<T>(value: sys::Datum, read: impl FnOnce(&
 }
 
 pub(super) fn json_root(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
-    let datum = value.value().filter(|_| value.consttype() == sift_abi::pg::JSONBOID)
+    let datum = value
+        .value()
+        .filter(|_| value.consttype() == sift_abi::pg::JSONBOID)
         .ok_or_else(|| SiftError::invariant("expected a non-null JSONB constant"))?;
     let raw = sys::DatumGetPointer(datum);
     let json = guard(|| unsafe { sys::pg_detoast_datum(raw) })?;

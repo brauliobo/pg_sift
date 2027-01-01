@@ -559,6 +559,7 @@ JsonConstructorExpr
 JsonExpr
 JsonIsPredicate
 JsonPath
+JsonPathItem
 JsonPathItemType
 JsonTypeCategory
 Jsonb
@@ -1441,6 +1442,7 @@ genericcostestimate
 get
 getBaseType
 getBaseTypeAndTypmod
+getKeyJsonValueFromContainer
 getRTEPermissionInfo
 getTypeInputInfo
 getTypeOutputInfo
@@ -1576,6 +1578,14 @@ jsonb_int4
 jsonb_int8
 jsonb_object_keys
 jsonb_typeof
+jspGetArg
+jspGetBool
+jspGetLeftArg
+jspGetNext
+jspGetNumeric
+jspGetRightArg
+jspGetString
+jspInit
 lappend
 lappend_int
 lappend_oid
@@ -1823,12 +1833,14 @@ text_format
 text_to_cstring
 textlen
 time_out
+time_t_to_timestamptz
 timestamp2tm
 timestamp_pl_interval
 timestamp_trunc
 timestamptz_pl_interval
 timestamptz_pl_interval_at_zone
 timestamptz_timestamp
+timestamptz_to_time_t
 timestamptz_trunc
 timestamptz_trunc_zone
 tlist_member
