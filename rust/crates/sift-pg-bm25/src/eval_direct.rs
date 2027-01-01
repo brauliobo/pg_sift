@@ -14,7 +14,7 @@ use crate::posting_api::{
     sift_post_open_blob,
 };
 use crate::posting_tf_api::sift_post_bounds;
-use crate::postw_api::{postw_add, sift_postw_begin, sift_postw_field};
+use crate::postw_api::sift_postw_begin;
 use crate::query_api::{sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment, seg_sr_release};
 use crate::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
@@ -79,22 +79,12 @@ pub(crate) unsafe fn eval_postw_mem_begin(
     rf: *const CSiftScoreRef,
     cx: Option<&HostMemCtx>,
     field: c_int,
-) -> *mut c_void {
+) -> *mut crate::postw_api::CSiftPostingWriter {
     unsafe {
         let w = sift_postw_begin(ptr::null_mut(), rf, crate::host::context_ptr(cx));
-        sift_postw_field(w, field);
-        w.cast()
+        (&mut *w).field(field);
+        w
     }
-}
-#[inline]
-pub(crate) unsafe fn eval_postw_mem_add(
-    w: *mut c_void,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
-    n: c_int,
-) -> Result<(), SiftError> {
-    unsafe { postw_add(w.cast(), keys, tf, dl, n, ptr::null(), ptr::null()) }
 }
 #[inline]
 pub(crate) unsafe fn eval_post_open_blob_or_seg(

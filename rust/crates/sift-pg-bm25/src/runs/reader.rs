@@ -190,9 +190,6 @@ pub(super) unsafe fn post_read_rs(rd: &mut CRunReader, dst: *mut u8, cap: usize)
     }
     Ok(n)
 }
-pub unsafe fn sift_rs_r3_runs_post_read(rd: *mut CRunReader, dst: *mut u8, cap: usize) -> Result<usize, SiftError> {
-    unsafe { post_read_rs(&mut *rd, dst, cap) }
-}
 pub(super) fn post_next_rs(rd: &mut CRunReader) -> Result<bool, SiftError> {
     unsafe {
         if !rd.sc.is_null() {

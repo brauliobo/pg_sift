@@ -1,7 +1,7 @@
 use core::ffi::{c_int, c_void};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-mod api;
+
 pub mod cuts_api;
 mod cuts_shrink;
 pub mod entry;
@@ -22,8 +22,7 @@ pub use io::{sift_merge_fanin, sift_rs_r3_io_flush, sift_rs_r3_io_init_write, si
 pub use merge_docs::{sift_rs_r3_batch_flush, sift_rs_r3_batch_put, sift_rs_r3_runs_merge_docs};
 pub use merge_terms::{sift_rs_r3_runs_merge_readers, sift_rs_r3_runs_merge_terms};
 pub use reader::{
-    sift_rs_r3_run_finish, sift_rs_r3_run_sample, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_post_read,
-    sift_rs_r3_runs_reader_next_term,
+    sift_rs_r3_run_finish, sift_rs_r3_run_sample, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_reader_next_term,
 };
 pub(super) const BATCH: usize = 1024;
 pub(super) const IO_BUF: usize = 65536;
@@ -105,7 +104,7 @@ pub struct CRunReader {
 }
 #[derive(Copy, Clone, Debug)]
 pub struct CBatch {
-    pub pw: *mut c_void,
+    pub pw: *mut crate::postw_api::CSiftPostingWriter,
     pub run: *mut CRunIO,
     pub prev: u64,
     pub n: c_int,
@@ -159,29 +158,15 @@ pub(super) use crate::dispatch::eval::{
     runs_visit_finish,
 };
 pub(super) use crate::dispatch::io::spool_export;
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn runs_postw_add_source(
-    pw: *mut c_void,
-    key: u64,
-    tf: u8,
-    dl: u16,
-    head: *const u8,
-    head_len: usize,
-    rd: *mut CRunReader,
-) -> Result<(), SiftError> {
-    unsafe {
-        crate::postw_api::postw_add_source(pw.cast(), key, tf, dl, head, head_len, Some(api::runs_post_read), rd.cast())
-    }
-}
 pub(super) unsafe fn runs_segw_begin_term(
     sw: *mut c_void,
     term: *const u8,
     len: c_int,
     df: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut crate::postw_api::CSiftPostingWriter, SiftError> {
     unsafe {
         let pw = crate::writer::sift_rs_r3_segw_begin_term(sw.cast(), term, len)?;
-        crate::postw_api::sift_postw_expect(pw.cast(), df);
+        (&mut *pw).expect_df(df);
         Ok(pw)
     }
 }

@@ -32,7 +32,7 @@ fn out_begin_term_rs(mo: &mut CMergeOut, bt: &mut CBatch, term: &[u8], df: u64) 
 fn key_before(a: &*mut CRunReader, b: &*mut CRunReader) -> bool {
     unsafe { (**a).pkey < (**b).pkey }
 }
-fn merge_posting_rs(bt: &mut CBatch, r: &mut CRunReader, buf: &mut [u8]) -> Result<(), SiftError> {
+unsafe fn merge_posting_rs(bt: &mut CBatch, r: &mut CRunReader, buf: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
         if !r.sc.is_null() || !bt.haspos {
             return batch_put_rs(bt, r.pkey, r.ptf, r.pdl, r.prec, r.prlen);
@@ -54,7 +54,8 @@ fn merge_posting_rs(bt: &mut CBatch, r: &mut CRunReader, buf: &mut [u8]) -> Resu
             }
         } else {
             batch_flush_rs(bt)?;
-            runs_postw_add_source(bt.pw, r.pkey, r.ptf, r.pdl, buf.as_ptr(), n, r)?;
+            let writer = &mut *bt.pw;
+            writer.add_source(r.pkey, r.ptf, r.pdl, &buf[..n], |dst| post_read_rs(r, dst.as_mut_ptr(), dst.len()))?;
         }
     }
     Ok(())

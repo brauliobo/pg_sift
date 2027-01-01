@@ -1,4 +1,4 @@
-use super::eval_abi::{eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget, eval_prefix_stat};
+use super::eval_abi::{eval_postw_mem_begin, eval_prefix_budget, eval_prefix_stat};
 use super::host::{
     check_interrupts_err, check_stack_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
     res_out_to_status,
@@ -18,7 +18,7 @@ use crate::c::{
     sift_host_buffile_write,
 };
 use crate::matcher::TermMatcher;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -59,7 +59,7 @@ struct UnionCtx {
     sb: BTreeMap<u32, Vec<u32>>,
     total: u64,
     any: bool,
-    w: *mut c_void,
+    w: *mut crate::postw_api::CSiftPostingWriter,
     field: c_int,
     rf: *const CSiftScoreRef,
     budget: u64,
@@ -366,7 +366,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
         if u.w.is_null() {
             u.w = eval_postw_mem_begin(u.rf, u.cx.as_ref(), u.field - 1);
         }
-        eval_postw_mem_add(u.w, u.keys.as_ptr(), u.mtf.as_ptr(), u.dl.as_ptr(), n as i32)?;
+        (&mut *u.w).add(&u.keys[..n], &u.mtf[..n], &u.dl[..n], None)?;
         u.any = true;
     }
     Ok(())
@@ -588,7 +588,7 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
                     }
                     let mut blob = ptr::null();
                     if u.any {
-                        blob = crate::postw_api::postw_end_term_mem(u.w.cast(), info, mcxt)?;
+                        blob = (&mut *u.w).end_term_mem(&mut *info, mcxt)?;
                     }
                     (*info).ldf = (*info).df;
                     (*info).slot = -1;

@@ -5,8 +5,8 @@ use crate::host::{alloc_typed, pg_spool_close, spool_read, spool_rewind, spool_w
 use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_SEC_POSTINGS, SIFT_SEG_POSITIONS,
     SIFT_SEGFMT_FIELDLIVE, SIFT_TERM_INLINE, SIFT_TERM_POS, seg_call_attr_close, seg_call_read_term,
-    seg_dictw_adopt_fst, seg_live_write, seg_live2_write, seg_postw_emit_term, seg_sw_finish, seg_sw_tell,
-    seg_sw_write, seg_sw_write_spool, seg_wt_write_seghdr, sift_field_term,
+    seg_dictw_adopt_fst, seg_live_write, seg_live2_write, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
+    seg_wt_write_seghdr, sift_field_term,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_int, c_void};
@@ -19,7 +19,7 @@ pub unsafe fn sift_rs_r3_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
     len: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut crate::postw_api::CSiftPostingWriter, SiftError> {
     unsafe {
         let w = &mut *w;
         if w.pw.is_null() {
@@ -34,28 +34,23 @@ pub unsafe fn sift_rs_r3_segw_begin_term(
         }
         let b0 = *term;
         let field = if sift_field_term(b0, SIFT_MAX_FIELDS) { c_int::from(b0 - SIFT_FIELD_BASE) } else { -1 };
-        crate::postw_api::sift_postw_field(w.pw.cast(), field);
+        (&mut *w.pw).field(field);
         sift_pg_base::guard::copy_opt(term, w.term.as_mut_ptr(), len.max(0) as usize);
         w.termlen = len;
         Ok(w.pw)
     }
 }
-unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTermInfo) {
-    unsafe {
-        let w = &*arg.cast::<CSiftSegmentWriter>();
-        if let Some(cb) = w.emit {
-            cb(w.emit_arg, w.term.as_ptr(), w.termlen, info);
-        }
-    }
-}
 pub unsafe fn sift_rs_r3_segw_end_term(w: *mut CSiftSegmentWriter) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
-        if w.emit.is_some() {
-            return seg_postw_emit_term(w.pw, emit_term_trampoline, core::ptr::from_mut(w).cast());
+        let writer = &mut *w.pw;
+        if let Some(emit) = w.emit {
+            writer.end_term(Some(&mut |info| {
+                crate::dispatch::host_try(|| emit(w.emit_arg, w.term.as_ptr(), w.termlen, info))
+            }))?;
+            return Ok(());
         }
-        let mut info: SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::postw_api::postw_end_term(w.pw.cast(), &raw mut info)?;
+        let info = writer.end_term(None)?;
         w.postings += u64::from(info.df);
         if !w.ent.is_null() {
             let tlen = w.termlen as u8;

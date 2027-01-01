@@ -1,61 +1,14 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
-use sift_bm25::posting::pos_driver::{
-    KeySpoolHost, KeySpoolReader, PosCache, PosIoHost, PosMeta, PosReaderState, filter_phrase_group, keyspool_add_all,
-    keyspool_encode_list,
-};
+use sift_bm25::posting::pos_driver::{PosCache, PosIoHost, PosMeta, PosReaderState, filter_phrase_group};
 use sift_host::SiftError;
 use sift_pg_core::bm25::simd::SiftGrp;
-
-#[derive(Debug)]
-pub struct RsKeySpoolRead(pub(crate) KeySpoolReader);
 
 #[derive(Debug)]
 pub struct RsPosCache(pub(crate) PosCache);
 
 #[derive(Debug)]
 pub struct RsPosReader(pub(crate) PosReaderState);
-
-/* ---- KeySpool ---- */
-
-pub fn sift_rs_ks_add(
-    host: &mut impl KeySpoolHost,
-    keys: &[u64],
-    last_io: &mut u64,
-    maxoff_io: &mut u32,
-) -> Result<(), SiftError> {
-    keyspool_add_all(host, keys, last_io, maxoff_io)
-}
-
-pub fn sift_rs_ks_read_open(host: &mut impl KeySpoolHost, n: u32) -> Result<*mut RsKeySpoolRead, SiftError> {
-    let r = KeySpoolReader::open(host, n)?;
-    Ok(Box::into_raw(Box::new(RsKeySpoolRead(r))))
-}
-
-pub unsafe fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
-    // SAFETY: `r` was allocated via `Box::into_raw` in `sift_rs_ks_read_open`.
-    unsafe { sift_pg_base::guard::drop_raw_box(r) };
-}
-
-pub fn sift_rs_ks_read_group(
-    r: &mut RsKeySpoolRead,
-    host: &mut impl KeySpoolHost,
-    keys_out: &mut [u64],
-) -> Result<u32, SiftError> {
-    let k = r.0.next_group(host, keys_out)?;
-    Ok(k as u32)
-}
-
-pub fn sift_rs_ks_encode_list(
-    host: &mut impl KeySpoolHost,
-    n: u32,
-    maxoff: u32,
-    write_sw: bool,
-    has_tf_restarts: bool,
-    has_out_restarts: bool,
-) -> Result<u64, SiftError> {
-    keyspool_encode_list(host, n, maxoff, write_sw, has_tf_restarts, has_out_restarts)
-}
 
 /* ---- PosCache & PosReader ---- */
 

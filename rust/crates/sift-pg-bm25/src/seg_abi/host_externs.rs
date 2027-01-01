@@ -54,48 +54,13 @@ pub unsafe fn seg_postw_open(
     mcxt: Option<&HostMemCtx>,
     spool_bytes: usize,
     fmt: u8,
-) -> *mut c_void {
+) -> *mut crate::postw_api::CSiftPostingWriter {
     // SAFETY: `sw`, `rf`, and `mcxt` are valid for the writer lifetime.
     unsafe {
         let pw = crate::postw_api::sift_postw_begin(sw, rf, crate::host::context_ptr(mcxt));
-        if spool_bytes != 0 {
-            crate::postw_api::sift_postw_spool(&*pw, spool_bytes);
-        }
-        let sf = SegFormat(fmt);
-        if sf.has_packed() {
-            crate::postw_api::sift_postw_pack(&*pw);
-        }
-        if sf.has_posblk() {
-            crate::postw_api::sift_postw_posblk(&*pw);
-        }
-        if sf.has_f21() {
-            crate::postw_api::sift_postw_f21(&*pw);
-        }
-        if sf.has_fmt11() {
-            crate::postw_api::sift_postw_fmt11(&*pw);
-        }
-        pw.cast()
+        (&mut *pw).configure(spool_bytes, SegFormat(fmt));
+        pw
     }
-}
-
-#[inline]
-pub unsafe fn seg_postw_emit_term(
-    pw: *mut c_void,
-    cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    struct Wrap {
-        cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
-        arg: *mut c_void,
-    }
-    unsafe extern "C" fn tramp(ctx: *mut c_void, info: *mut SiftTermInfo) {
-        let w = ctx.cast::<Wrap>();
-        // SAFETY: `ctx` points to `Wrap` on the caller's stack.
-        unsafe { ((*w).cb)((*w).arg, info.cast_const()) };
-    }
-    let mut wrap = Wrap { cb, arg };
-    // SAFETY: `pw` is a valid `CSiftPostingWriter`.
-    unsafe { crate::postw_api::postw_emit_term(pw.cast(), Some(tramp), (&raw mut wrap).cast()) }
 }
 
 #[inline]

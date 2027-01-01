@@ -10,21 +10,14 @@ use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use std::collections::BinaryHeap;
 /* ---- Batch & Merge (`runs/merge.c`) ---- */
-pub(super) fn batch_flush_rs(bt: &mut CBatch) -> Result<(), SiftError> {
+pub(super) unsafe fn batch_flush_rs(bt: &mut CBatch) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `bt.pw` and `bt.pos` (when `bt.haspos`) are valid.
     unsafe {
+        let pw = bt.pw;
         let bv = BatchView::from_ref(bt);
         if !bv.keys.is_empty() {
-            let pos = if bt.haspos { bv.pos.as_ptr() } else { ptr::null() };
-            crate::postw_api::postw_add(
-                bt.pw.cast(),
-                bv.keys.as_ptr(),
-                bv.tf.as_ptr(),
-                bv.dl.as_ptr(),
-                bv.keys.len() as c_int,
-                pos,
-                bv.plen.as_ptr(),
-            )?;
+            let writer = &mut *pw;
+            writer.add(bv.keys, bv.tf, bv.dl, bt.haspos.then_some((bv.pos, bv.plen)))?;
             if bt.poslen >= bt.pos_limit / 4 {
                 pg_mem_sample();
             }
@@ -74,15 +67,8 @@ pub(super) unsafe fn batch_put_rs(
         if bt.haspos && bt.poslen + ulen > bt.pos_limit {
             batch_flush_rs(bt)?;
             if ulen > bt.pos_limit {
-                return crate::postw_api::postw_add(
-                    bt.pw.cast(),
-                    &raw const key,
-                    &raw const tf,
-                    &raw const dl,
-                    1,
-                    rec,
-                    &raw const len,
-                );
+                let writer = &mut *bt.pw;
+                return writer.add(&[key], &[tf], &[dl], Some((crate::guard::opt_slice(rec, ulen), &[len])));
             }
         }
         let idx = bt.n as usize;

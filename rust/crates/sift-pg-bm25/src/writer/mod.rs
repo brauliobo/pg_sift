@@ -71,7 +71,7 @@ pub struct CSiftSegmentWriter {
     pub(super) frec_len: u64,
     pub(super) fdir: *mut c_void,
     pub(super) ft: CSiftFieldDlTrailer,
-    pub(super) pw: *mut c_void,
+    pub(super) pw: *mut crate::postw_api::CSiftPostingWriter,
     pub(super) dw: *mut c_void,
     pub(super) term: [u8; SIFT_MAX_TERM_BYTES],
     pub(super) termlen: c_int,
