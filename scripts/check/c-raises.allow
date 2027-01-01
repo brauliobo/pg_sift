@@ -186,7 +186,6 @@ sift_cm_foreign_probe
 sift_cm_free_view
 sift_cm_get_relation
 sift_cm_gp_visit_read_ranges
-sift_cm_gp_visit_tids_cb
 sift_cm_gpw_col_stats_finish
 sift_cm_gpw_meta_minor
 sift_cm_gpw_mstats_finish

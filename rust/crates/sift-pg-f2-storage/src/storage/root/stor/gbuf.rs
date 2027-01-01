@@ -214,11 +214,11 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut Si
     }
     gb
 }
-pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
+pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
-        Resource::Buffer(&*gb).owner_op(2);
-        sift_f2_gbuf_ref(&*gb.cast());
-        sift_f2_gbuf_hold(gb)
+        Resource::Buffer(gb).owner_op(2);
+        sift_f2_gbuf_ref(&*gb.as_ptr().cast());
+        sift_f2_gbuf_hold(gb.as_ptr())
     }
 }
 pub unsafe fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {

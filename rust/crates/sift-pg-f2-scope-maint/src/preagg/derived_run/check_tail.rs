@@ -265,14 +265,14 @@ pub(crate) unsafe fn sift_host_derived_check_preagg_part(
         if !lookup.is_null() {
             pa = (*lookup).preagg.cast();
         }
-        if pa.is_null() {
+        let Some(pa) = pa.as_ref() else {
             sift_host_derived_corrupt(
                 index.as_ptr(),
                 c"A derived preaggregate part has no aggregate section.".as_ptr(),
             );
-        }
-        for c in 0..(c_int::from((*pa).hdr.ncubes)) {
-            for g in 0..(*pa).hdr.ngranules {
+        };
+        for c in 0..c_int::from(pa.hdr.ncubes) {
+            for g in 0..pa.hdr.ngranules {
                 let mut gran = CPreaggGran::default();
                 sift_preagg_gran_read(index.as_ptr(), pa, c, g, &mut gran);
                 sift_pg_base::guard::free_opt(gran.cells);

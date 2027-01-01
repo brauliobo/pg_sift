@@ -414,24 +414,15 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         let mut gd = CSiftGranuleDesc::default();
         let rec = sift_part_read_granule(rel.as_ptr(), p, g, &mut gd);
         let v = sift_granule_open_part(rel.as_ptr(), p, rec, gd.data_len, &gd);
-        let mut k: c_int = -1;
-        if !pp.is_null() {
-            let pp = &*pp;
-            for c in 0..c_int::from(pp.hdr.ncubes) {
-                if pp.cube[c as usize].ndims == 1 {
-                    k = c;
-                    break;
-                }
-            }
-        }
-        if k < 0 || dg.is_null() {
+        let (Some(pp), Some(dg)) = (pp.as_ref(), dg.as_ref()) else { return false };
+        let Some(k) = pp.cube[..usize::from(pp.hdr.ncubes)].iter().position(|cube| cube.ndims == 1) else {
             return false;
-        }
-        let dg = &*dg;
+        };
+        let cd = &pp.cube[k];
+        let k = k as c_int;
         let mut gran = CPreaggGran::default();
         sift_preagg_gran_read(rel.as_ptr(), pp, k, g, &mut gran);
         let reads = all_reads();
-        let cd = &(*pp).cube[k as usize];
         if !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v), dg.rows, dg.ndead as u16, &reads) {
             o.fallback = true;
             o.ndead = dg.ndead;

@@ -1,4 +1,4 @@
-18172
+18159
 +6	bug fix: test functions write part keys with their row ids
 +2	bug fix: the slab flush takes the row layout from its caller again
 +19	forged-chunk case for a remapped header read after its chunk closed

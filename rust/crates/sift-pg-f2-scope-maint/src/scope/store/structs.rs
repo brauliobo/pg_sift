@@ -110,8 +110,8 @@ pub(crate) struct CScopeSpanMask {
     pub mask: SiftScopeReadMaskC,
 }
 #[derive(Debug, Default)]
-pub(crate) struct ScopeSlice<T>(Cell<Option<NonNull<[T]>>>);
-impl<T> ScopeSlice<T> {
+pub(crate) struct ScopeKeySlice<T>(Cell<Option<NonNull<[T]>>>);
+impl<T> ScopeKeySlice<T> {
     pub(crate) fn count(&self) -> u32 {
         self.len() as u32
     }
@@ -127,7 +127,7 @@ impl<T> ScopeSlice<T> {
         self.0.get().map_or(core::ptr::null(), |s| s.as_ptr().cast::<T>())
     }
 }
-impl<T> core::ops::Deref for ScopeSlice<T> {
+impl<T> core::ops::Deref for ScopeKeySlice<T> {
     type Target = [T];
     fn deref(&self) -> &[T] {
         // SAFETY: the scope holds every slice installed by set.
@@ -163,16 +163,16 @@ pub struct CScopeParts {
     pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(crate) pm: Cell<*mut crate::cube::abi::SiftScopePairMapC>,
     pub(crate) pm_object: Cell<*mut c_void>,
-    pub(crate) pair_unknown: ScopeSlice<i64>,
-    pub(crate) pair_changed: ScopeSlice<i64>,
+    pub(crate) pair_unknown: ScopeKeySlice<i64>,
+    pub(crate) pair_changed: ScopeKeySlice<i64>,
     pub(crate) meta: *const SiftScopeMetaC,
     pub(crate) absorbed: *mut c_void,
     pub(crate) absorbed_old: Option<NonNull<crate::cube::abi::SiftScopeAbsorbedC>>,
     pub(crate) view: Cell<i32>,
     pub(crate) dim_plan: Cell<*const super::abi::CScopeDimPlan>,
-    pub(crate) keys: ScopeSlice<i64>,
-    pub(crate) changed: ScopeSlice<i64>,
-    pub(crate) key_edits: ScopeSlice<crate::cube::abi::SiftScopeDirtyC>,
+    pub(crate) keys: ScopeKeySlice<i64>,
+    pub(crate) changed: ScopeKeySlice<i64>,
+    pub(crate) key_edits: ScopeKeySlice<crate::cube::abi::SiftScopeDirtyC>,
     pub(crate) membership_epoch: u64,
     pub(crate) pair_gen: u64,
     pub(crate) all: Cell<SiftScopeCubeAccC>,

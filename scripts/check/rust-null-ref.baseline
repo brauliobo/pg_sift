@@ -47,7 +47,6 @@ rust/crates/sift-pg-f2-agg/src/preagg/core/stored_live.rs	fold_derived	null-ref	
 rust/crates/sift-pg-f2-agg/src/preagg/core/stored_live.rs	prepare_live	null-ref	record > &*record	1	harmless: passed only when fold_month_now, which the null branch clears
 rust/crates/sift-pg-f2-agg/src/preagg/filter/stream.rs	cells_to	null-ref	f > &mut*f	1	harmless: the reference is made only with eval_mask set, which a null pointer clears
 rust/crates/sift-pg-f2-agg/src/two/core/comp_exec.rs	lookup_head	null-ref	cd > &*cd	1	harmless: the cube is read only for a dimension key, the same test that sets it
-rust/crates/sift-pg-f2-scope-maint/src/preagg/api/test_oracle.rs	sift_rs_test_preagg_cube_diff	null-ref	pp > &(*pp).cube	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-scope-maint/src/preagg/derived_host_plan/mod.rs	sift_host_derived_capture_epochs_pg	null-ref	plan > &*plan	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-scope-maint/src/preagg/derived_host_plan/publication.rs	plan_col_delta_parts	null-ref	plan > &*plan	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-scope-maint/src/preagg/derived_host_plan/publication.rs	sift_host_derived_max_transform_seq	null-ref	base_rel > &*base_rel	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
@@ -76,12 +75,10 @@ rust/crates/sift-pg-f2-storage/src/storage/compact/runner/hybrid/encode_api.rs	s
 rust/crates/sift-pg-f2-storage/src/storage/compact/vacuum_vm.rs	sift_vm_dirty_overlaps	null-ref	ds > &*ds	1	OPEN, not decided: the caller value has a null branch; that this call cannot take it was not traced
 rust/crates/sift-pg-f2-storage/src/storage/compact/vacuum_vm.rs	sift_vm_dirty_overlaps_bloom	null-ref	ds > &*ds	1	OPEN, not decided: the caller value has a null branch; that this call cannot take it was not traced
 rust/crates/sift-pg-f2-storage/src/storage/granule/put.rs	sift_range_zone_types	null-ref	rel > &*rel	1	OPEN, on storage-line-9b, not decided
-rust/crates/sift-pg-f2-storage/src/storage/l0/gbuf/gbuf.rs	sift_f2_gbuf_ref	null-ref	gb_p > &*gb_p.cast::<CSiftF2GranuleBuf>()	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-storage/src/storage/l0/rowbuf/buf_granule.rs	sift_rowbuf_rows	null-ref	rb > &*rb	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-storage/src/storage/lookup/impact/range.rs	plan_payload_range	null-ref	dlp > &*dlp	1	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-f2-storage/src/storage/root/scan/slab_view.rs	sift_f2_slab_part	null-ref	store > &*store	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_gbuf_hold	null-ref	gb > &*gb	2	OPEN, on storage-line-9b, not decided
-rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_gbuf_hold_ref	null-ref	gb > &*gb	1	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_gbuf_load	null-ref	pin > &*pin	1	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_gbuf_load	null-ref	rel > &*rel	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_gbuf_open_sliced	null-ref	pin > &*pin	1	OPEN, on storage-line-9b, not decided
@@ -89,7 +86,6 @@ rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_gbuf_open_s
 rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_f2_pin_hold	null-ref	pin > &*pin	2	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-f2-storage/src/storage/root/trampolines.rs	sift_skip_probe	null-ref	r > &mut*r	1	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-f2-storage/src/storage/root/view.rs	sift_f2_decode_view	null-ref	d > &*d	1	OPEN, on storage-line-9b, not decided
-rust/crates/sift-pg-f2-storage/src/storage/store/jsonb.rs	sift_f2_path_granule_exact	null-ref	part > &*part	1	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-f2-storage/src/storage/store/mod.rs	sift_f2_cell_of_datum	null-ref	c > &mut*c	1	OPEN, on storage-line-9b, not decided
 rust/crates/sift-pg-runtime/src/crt/horizon.rs	sift_horizon_read_guard	null-ref	index > &*index	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced
 rust/crates/sift-pg-runtime/src/crt/horizon.rs	sift_horizon_vacuum_read_end	null-ref	index > &*index	1	OPEN, not decided: the caller tests this value against null elsewhere; whether it can be null at this call was not traced

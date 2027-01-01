@@ -108,6 +108,19 @@ pub unsafe extern "C" fn sift_preagg_part_open(
         })
     }
 }
+unsafe fn read_preagg<T>(
+    rel: Option<&sift_abi::HostRel>,
+    part: Option<&CPreaggPart>,
+    read: impl FnOnce(PreaggSection<'_>) -> Result<T, sift_host::SiftError>,
+) -> T {
+    unsafe {
+        crate::pg_result_val(rel, || {
+            let rel = rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?;
+            let part = part.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate part"))?;
+            read(PreaggSection::new(rel, part))
+        })
+    }
+}
 pub unsafe extern "C" fn sift_preagg_gran_read(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -115,11 +128,7 @@ pub unsafe extern "C" fn sift_preagg_gran_read(
     g: u32,
     out: *mut CPreaggGran,
 ) {
-    unsafe {
-        *out = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            PreaggSection::new(&*rel, &*pp).granule(cube, g, false, None)
-        })
-    };
+    unsafe { *out = read_preagg(rel.as_ref(), pp.as_ref(), |section| section.granule(cube, g, false, None)) }
 }
 pub unsafe extern "C" fn sift_preagg_gran_read_view(
     rel: *mut sift_abi::HostRel,
@@ -128,11 +137,7 @@ pub unsafe extern "C" fn sift_preagg_gran_read_view(
     g: u32,
     out: *mut CPreaggGran,
 ) {
-    unsafe {
-        *out = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            PreaggSection::new(&*rel, &*pp).granule(cube, g, true, None)
-        })
-    };
+    unsafe { *out = read_preagg(rel.as_ref(), pp.as_ref(), |section| section.granule(cube, g, true, None)) }
 }
 pub unsafe extern "C" fn sift_preagg_dist_span_read(
     rel: *mut sift_abi::HostRel,
@@ -140,11 +145,7 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     off: u64,
     len: u64,
 ) -> *mut u8 {
-    unsafe {
-        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            PreaggSection::new(&*rel, &*pp).values(off, len)
-        })
-    }
+    unsafe { read_preagg(rel.as_ref(), pp.as_ref(), |section| section.values(off, len)) }
 }
 pub unsafe extern "C" fn sift_preagg_dist_read(
     rel: *mut sift_abi::HostRel,
