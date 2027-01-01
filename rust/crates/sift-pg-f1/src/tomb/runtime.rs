@@ -365,7 +365,7 @@ impl CSiftTombLog {
                 let cap = grow_cap(0, count.saturating_mul(2), 8);
                 let buf =
                     pg_alloc_aligned(self.cxt.map(|cx| cx.as_ref()), cap as usize * size_of::<CSiftTomb>(), 8, false)?
-                        .into_raw()
+                        .as_mut_ptr()
                         .cast::<u8>();
                 if let Some(old) = self.run {
                     free_opt(old.as_ptr());

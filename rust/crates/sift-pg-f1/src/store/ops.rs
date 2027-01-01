@@ -262,15 +262,16 @@ impl Directory {
     fn from_entries(version: u32, segs: &[CSiftSegEntry], blocks: &[u32], partial: bool) -> Result<Self, SiftError> {
         let size = size_of::<CSiftDirSnapshot>() + core::mem::size_of_val(segs);
         unsafe {
-            let raw = crate::common::pg_alloc_aligned(None, size, 8, true)?.into_raw().cast::<CSiftDirSnapshot>();
+            let raw = crate::common::pg_alloc_aligned(None, size, 8, true)?.as_mut_ptr().cast::<CSiftDirSnapshot>();
             let dir = Self(NonNull::new_unchecked(raw));
             (*raw).partial = partial;
             (*raw).version = version;
             (*raw).nsegs = segs.len() as i32;
             sift_pg_base::guard::copy_opt(segs.as_ptr(), raw.add(1).cast(), segs.len());
             if !blocks.is_empty() {
-                let chain =
-                    crate::common::pg_alloc_aligned(None, core::mem::size_of_val(blocks), 4, false)?.into_raw().cast();
+                let chain = crate::common::pg_alloc_aligned(None, core::mem::size_of_val(blocks), 4, false)?
+                    .as_mut_ptr()
+                    .cast();
                 sift_pg_base::guard::copy_opt(blocks.as_ptr(), chain, blocks.len());
                 (*raw).chain = chain;
                 (*raw).nchain = blocks.len() as i32;

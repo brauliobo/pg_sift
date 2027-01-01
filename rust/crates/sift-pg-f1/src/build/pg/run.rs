@@ -517,7 +517,7 @@ pub(crate) unsafe fn serial_build(
         let mut b = colb_begin(index, wt, sift_rs_colb_budget(1), 0, false, 1, !is_conc)?;
         b.btree = plan.map_or(0, |bt| bt.btree);
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
-        let acc = palloc_cur(rsz.u64s_4 as usize, true)?.into_raw().cast::<u8>();
+        let acc = palloc_cur(rsz.u64s_4 as usize, true)?.as_mut_ptr().cast::<u8>();
         let _rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc).try_run()?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(

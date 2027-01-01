@@ -209,7 +209,7 @@ fn rc_str_side(range: &mut SiftColRangeC, upper: bool, bytes: &[u8], exclusive: 
         if !p.is_null() {
             return Ok(*excl == exclusive && crate::guard::opt_slice((*p).cast::<u8>(), *len as usize) == bytes);
         }
-        let dst = palloc_cur(bytes.len() + 1, false)?.into_raw().cast::<u8>();
+        let dst = palloc_cur(bytes.len() + 1, false)?.as_mut_ptr().cast::<u8>();
         bytes.as_ptr().copy_to_nonoverlapping(dst, bytes.len());
         *dst.add(bytes.len()) = 0;
         *p = dst.cast();

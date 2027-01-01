@@ -241,8 +241,8 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         b.ovf = ptr::null_mut();
         b.cap = 0;
         let new_cap = need.max(4096);
-        b.data = pg_alloc(cxt.as_ptr().as_ref(), new_cap * 8, 8, false)?.into_raw().cast();
-        b.isnull = pg_alloc(cxt.as_ptr().as_ref(), new_cap, 8, false)?.into_raw().cast();
+        b.data = pg_alloc(cxt.as_ptr().as_ref(), new_cap * 8, 8, false)?.as_mut_ptr().cast();
+        b.isnull = pg_alloc(cxt.as_ptr().as_ref(), new_cap, 8, false)?.as_mut_ptr().cast();
         b.ovf = alloc_typed_in::<u64>(cxt.as_ptr(), mask_words(new_cap), false)?;
         b.cap = new_cap;
         Ok(())

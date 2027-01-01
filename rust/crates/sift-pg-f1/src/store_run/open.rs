@@ -93,12 +93,12 @@ pub(super) fn read_slot(sp: &mut SiftF1SrcC<'_>, l: &SiftSrcLeafC) -> c_int {
 
 fn bitmap<'a>(cx: McxtRef<'a>) -> Result<&'a [core::cell::Cell<u64>; SIFT_VEC_WORDS], SiftError> {
     // SAFETY: the allocation has one aligned, zeroed bitmap in the source context.
-    unsafe { Ok(&*pg_alloc(Some(cx), size_of::<[u64; SIFT_VEC_WORDS]>(), SIFT_VEC_ALIGN, true)?.into_raw().cast()) }
+    unsafe { Ok(&*pg_alloc(Some(cx), size_of::<[u64; SIFT_VEC_WORDS]>(), SIFT_VEC_ALIGN, true)?.as_mut_ptr().cast()) }
 }
 fn alloc_column<'a>(sp: &mut SiftF1SrcC<'a>, cx: McxtRef<'a>, i: usize, width: usize) -> Result<(), SiftError> {
     unsafe {
         let data = pg_alloc(Some(cx), (SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, true)?;
-        sp.bind_column(i, core::ptr::NonNull::from(data.leak()).cast(), bitmap(cx)?, bitmap(cx)?);
+        sp.bind_column(i, core::ptr::NonNull::from(data).cast(), bitmap(cx)?, bitmap(cx)?);
         Ok(())
     }
 }

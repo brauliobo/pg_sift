@@ -183,7 +183,7 @@ fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayout
     unsafe {
         let (heapoid, natts, cols, tupdesc) = index_meta_copy_try(index)?;
         let ncols = cols.len() as c_int;
-        let lay = pg_alloc(None, size_of::<SiftSrcLayoutC>(), 8, true)?.as_ptr() as *mut SiftSrcLayoutC;
+        let lay = pg_alloc(None, size_of::<SiftSrcLayoutC>(), 8, true)?.as_mut_ptr().cast::<SiftSrcLayoutC>();
         (*lay).heapoid = heapoid;
         (*lay).natts = natts;
         let mut attexprs = ptr::null_mut();
@@ -194,8 +194,9 @@ fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayout
         }
         (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;
-        let leaf_arr =
-            pg_alloc(None, (ncols.max(1) as usize) * size_of::<SiftSrcLeafC>(), 8, true)?.as_ptr() as *mut SiftSrcLeafC;
+        let leaf_arr = pg_alloc(None, (ncols.max(1) as usize) * size_of::<SiftSrcLeafC>(), 8, true)?
+            .as_mut_ptr()
+            .cast::<SiftSrcLeafC>();
         (*lay).leaf = leaf_arr;
         for i in 0..cols.len() {
             src_def_leaf_impl(cols, i, tupdesc, &mut *leaf_arr.add(i))?;

@@ -249,7 +249,7 @@ pub unsafe fn sift_f1_src_read_types(s: &mut SiftF1SrcC<'_>, i: c_int) {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
             let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
             drop(_old_mcxt);
-            let jtag = core::ptr::NonNull::from(jtag_res?.leak()).cast::<u8>();
+            let jtag = core::ptr::NonNull::from(jtag_res?).cast::<u8>();
             s.set_jtag(i as usize, jtag);
             let tags = opt_slice_mut(jtag.as_ptr(), s.unit.nrow as usize);
             let jl = s.json_leaf(i as usize)?;

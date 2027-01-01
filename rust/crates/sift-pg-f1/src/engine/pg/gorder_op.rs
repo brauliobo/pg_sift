@@ -335,7 +335,7 @@ pub(crate) unsafe fn prepare_rows<'a, 'k>(
     if kr.state.is_none() {
         let kcx = kr.cx.as_ptr();
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(kcx) };
-        let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), false)? }.into_raw().cast::<SiftF1GOrdKeepC>();
+        let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), false)? }.as_mut_ptr().cast::<SiftF1GOrdKeepC>();
         unsafe {
             let cx = crate::root::pg_callbacks::mcxt_create_mem(
                 sift_pg_base::pg::context(kcx),

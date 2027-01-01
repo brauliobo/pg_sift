@@ -297,10 +297,10 @@ pub(crate) unsafe fn col_net_write_rs(
         let old_exts = (&raw const old_hdr_r._flex_pad).cast::<SiftExtent>();
         let list_cap = old_next + nadd.max(0) as usize;
         let list_p = crate::common::pg_alloc_aligned(None, list_cap * size_of::<SiftExtent>(), 8, false)?
-            .into_raw()
+            .as_mut_ptr()
             .cast::<u8>();
         let rel_p = crate::common::pg_alloc_aligned(None, (old_next + 1) * size_of::<SiftExtent>(), 8, false)?
-            .into_raw()
+            .as_mut_ptr()
             .cast::<u8>();
         let (mut nlist, mut nrel, mut blocks) = (0, 0, 0u64);
         let ok = sift_rs_net_split_extents(

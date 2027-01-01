@@ -110,7 +110,7 @@ pub unsafe fn pg_alloc_aligned<'a>(
     bytes: usize,
     align: usize,
     zero: bool,
-) -> Result<PgSlice<'a, MaybeUninit<u8>>, SiftError> {
+) -> Result<&'a mut [MaybeUninit<u8>], SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `cx` is null or valid `MemoryContext`; `eb` is a valid stack `SiftErrBuf`.
     let p = unsafe {
@@ -124,6 +124,7 @@ pub unsafe fn pg_alloc_aligned<'a>(
         )
     };
     unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), bytes.max(1))) }
+        .map(PgSlice::leak)
         .ok_or_else(|| allocation_error(&eb))
 }
 

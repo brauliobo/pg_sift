@@ -89,7 +89,7 @@ impl<'a> HybridSource<'a> {
             let is_table = s.index.is_null();
             let host = if is_table { s.heap } else { s.index };
             let hm = rel_meta_info(&*host)?;
-            let relation = palloc_cur(size_of::<SiftF1RelC>(), true)?.into_raw().cast::<SiftF1RelC>();
+            let relation = palloc_cur(size_of::<SiftF1RelC>(), true)?.as_mut_ptr().cast::<SiftF1RelC>();
             pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: relation, u32s_0: hm.oid, b0: true, b1: is_table)
                 .try_run()?;
             let rel = (*relation).rel;
@@ -97,8 +97,8 @@ impl<'a> HybridSource<'a> {
                 .try_run()?
                 .p3
                 .cast::<SiftSrcLayoutC>();
-            let input = palloc_cur(size_of::<SiftAggInputC>(), true)?.into_raw().cast::<SiftAggInputC>();
-            let quals = palloc_cur(crate::consts::SIFT_AGG_VEXPR_BYTES, true)?.into_raw().cast::<u8>();
+            let input = palloc_cur(size_of::<SiftAggInputC>(), true)?.as_mut_ptr().cast::<SiftAggInputC>();
+            let quals = palloc_cur(crate::consts::SIFT_AGG_VEXPR_BYTES, true)?.as_mut_ptr().cast::<u8>();
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: input, p1: host, b0: is_table, b1: !is_table)
                 .try_run()?;
             let hot = if is_table {

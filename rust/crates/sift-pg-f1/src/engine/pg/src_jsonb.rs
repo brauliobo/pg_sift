@@ -178,7 +178,7 @@ pub unsafe fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx().as_ptr());
             let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
             drop(_old_mcxt);
-            let jt = core::ptr::NonNull::from(jt?.leak()).cast::<u8>();
+            let jt = core::ptr::NonNull::from(jt?).cast::<u8>();
             s.set_jtag(idx, jt);
             for r in 0..s.unit.nrow as usize {
                 *jt.as_ptr().add(r) = u8::from(src_bit(&has, r));
@@ -282,7 +282,7 @@ pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> bool {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.memory().as_ptr());
                     let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
                     drop(_old_mcxt);
-                    let pass = ps?.into_raw().cast::<bool>();
+                    let pass = ps?.as_mut_ptr().cast::<bool>();
                     s.texts[ti].pass = pass;
                     s.texts[ti].dict = d.id;
                     let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];

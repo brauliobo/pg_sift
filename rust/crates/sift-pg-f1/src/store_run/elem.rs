@@ -199,7 +199,7 @@ impl<'a> ChildOutput<'a> {
         let width = if typ == SVEC_STRVIEW { size_of::<SiftStrViewC>() } else { size_of::<i64>() };
         let cells = unsafe {
             let data = pg_alloc(cx.as_ptr().as_ref(), n.max(1) * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?
-                .into_raw()
+                .as_mut_ptr()
                 .cast::<u8>();
             match typ {
                 SVEC_STRVIEW => Cells::Text(opt_slice_mut(data.cast(), n.max(1))),

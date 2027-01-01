@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
     let count = rec.desc.count as usize;
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0u32, |written| {
-            *keys = crate::common::pg_alloc_aligned(None, count.max(1) * 8, 8, true)?.into_raw().cast();
+            *keys = crate::common::pg_alloc_aligned(None, count.max(1) * 8, 8, true)?.as_mut_ptr().cast();
             *written = segments.keys(rec, opt_slice_mut(*keys, count))? as u32;
             Ok(())
         })

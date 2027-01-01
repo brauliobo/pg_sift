@@ -76,10 +76,11 @@ impl<T: Copy + Default> WriterArray<T> {
                 .0
                 .and_then(|p| sift_pg_base::pg::PgSlice::from_raw(p.as_ptr() as *mut [core::mem::MaybeUninit<T>]));
             let raw = match chunk {
-                Some(chunk) => crate::common::pg_realloc(chunk, layout.size())?,
-                None => crate::common::pg_alloc_aligned(Some(cx), layout.size(), layout.align(), false)?,
-            }
-            .into_raw();
+                Some(chunk) => crate::common::pg_realloc(chunk, layout.size())?.into_raw().cast::<u8>(),
+                None => {
+                    crate::common::pg_alloc_aligned(Some(cx), layout.size(), layout.align(), false)?.as_mut_ptr().cast()
+                }
+            };
             let ptr = NonNull::new_unchecked(raw.cast::<T>());
             let mut tail = NonNull::slice_from_raw_parts(ptr.add(old).cast::<core::mem::MaybeUninit<T>>(), len - old);
             tail.as_mut().fill(core::mem::MaybeUninit::new(T::default()));

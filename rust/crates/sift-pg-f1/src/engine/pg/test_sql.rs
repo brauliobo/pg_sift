@@ -138,8 +138,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             let typid = rtd.u32s_0;
             let rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()?;
             let rsi = &mut *rsrf.p1.cast::<ReturnSetInfo>();
-            let spec_ptr = palloc_cur(size_of::<CSiftAggSpec>(), true)?.into_raw().cast::<CSiftAggSpec>();
-            let key_col_ptr = palloc_cur(size_of::<CSiftAggCol>(), true)?.into_raw().cast::<CSiftAggCol>();
+            let spec_ptr = palloc_cur(size_of::<CSiftAggSpec>(), true)?.as_mut_ptr().cast::<CSiftAggSpec>();
+            let key_col_ptr = palloc_cur(size_of::<CSiftAggCol>(), true)?.as_mut_ptr().cast::<CSiftAggCol>();
             let rop = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 5, u32s_0: typid, p0: if desc { c">" } else { c"<" }.as_ptr().cast_mut()).try_run()?;
             let (spec, key_col) = (&mut *spec_ptr, &mut *key_col_ptr);
             key_col.attno = att;
@@ -264,13 +264,13 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             };
             let rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()?;
             let rsi = &mut *rsrf.p1.cast::<ReturnSetInfo>();
-            let spec_ptr = palloc_cur(size_of::<CSiftAggSpec>(), true)?.into_raw().cast::<CSiftAggSpec>();
-            let x_ptr = palloc_cur(size_of::<CSiftAggExt>(), true)?.into_raw().cast::<CSiftAggExt>();
+            let spec_ptr = palloc_cur(size_of::<CSiftAggSpec>(), true)?.as_mut_ptr().cast::<CSiftAggSpec>();
+            let x_ptr = palloc_cur(size_of::<CSiftAggExt>(), true)?.as_mut_ptr().cast::<CSiftAggExt>();
             let nelem = if recordset { 2 } else { 1 };
             let nkeys = nelem + c_int::from(group_att > 0);
             let key_cols_ptr =
-                palloc_cur(nkeys as usize * size_of::<CSiftAggCol>(), true)?.into_raw().cast::<CSiftAggCol>();
-            let agg_call_ptr = palloc_cur(size_of::<CSiftAggCall>(), true)?.into_raw().cast::<CSiftAggCall>();
+                palloc_cur(nkeys as usize * size_of::<CSiftAggCol>(), true)?.as_mut_ptr().cast::<CSiftAggCol>();
+            let agg_call_ptr = palloc_cur(size_of::<CSiftAggCall>(), true)?.as_mut_ptr().cast::<CSiftAggCall>();
             let (spec, x, agg_call) = (&mut *spec_ptr, &mut *x_ptr, &mut *agg_call_ptr);
             let key_cols = opt_slice_mut(key_cols_ptr, nkeys as usize);
             x.unnest = true;

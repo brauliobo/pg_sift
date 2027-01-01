@@ -136,7 +136,7 @@ unsafe fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftEr
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(alloc_cx);
         let vals_res = palloc_cur(n.max(1) * size_of::<i64>(), false);
         drop(_old_mcxt);
-        let vals = vals_res?.into_raw().cast::<i64>();
+        let vals = vals_res?.as_mut_ptr().cast::<i64>();
         let mut m = 0usize;
         for j in 0..n {
             if !*nl.add(j) {
@@ -160,7 +160,7 @@ unsafe fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftEr
                 let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let copy_res = palloc_cur(arr_sz, false);
                 drop(_old2_mcxt);
-                let arr_copy = copy_res?.into_raw().cast::<u8>();
+                let arr_copy = copy_res?.as_mut_ptr().cast::<u8>();
                 sift_pg_base::guard::copy_opt(arr_ptr, arr_copy, arr_sz);
                 SET_MEMO.with(|cell| {
                     let mut st = cell.borrow_mut();

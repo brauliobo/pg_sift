@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
     let sz = size_of::<CSiftDirSnapshot>() + n.max(0) as usize * size_of::<CSiftSegEntry>();
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = crate::common::pg_alloc_aligned(None, sz, 8, true)?.into_raw().cast();
+            *out = crate::common::pg_alloc_aligned(None, sz, 8, true)?.as_mut_ptr().cast();
             Ok(())
         })
     }
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CS
     unsafe {
         let sz = (*snap).total_bytes();
         pg_global::result_out(ptr::null_mut(), |out| {
-            let p = crate::common::pg_alloc_aligned(None, sz, 8, false)?.into_raw().cast::<u8>();
+            let p = crate::common::pg_alloc_aligned(None, sz, 8, false)?.as_mut_ptr().cast::<u8>();
             sift_pg_base::guard::copy_opt(snap.cast::<u8>(), p, sz);
             let c = &mut *(p.cast::<CSiftDirSnapshot>());
             c.chain = ptr::null_mut();
