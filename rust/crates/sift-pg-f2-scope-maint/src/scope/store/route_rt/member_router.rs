@@ -518,7 +518,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();
-            unsafe { sift_f2s_cfg(&*rel, &*store_raw, ord, (&raw mut cfg).cast()) };
+            unsafe { sift_f2s_cfg(&*rel, &*store_raw.cast(), ord, &mut cfg) };
             if cfg.member_leaf != pred.col {
                 continue;
             }

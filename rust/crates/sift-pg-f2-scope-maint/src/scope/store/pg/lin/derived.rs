@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
 }
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
-        let c = &mut *arg.cast::<LinVisitCtx>();
+        let c = &mut *arg.cast::<LinVisitCtx<'_>>();
         let open = || Ok(OpenRel::<sift_pg_base::pg::IndexRel>::existing(c.oid, LockMode::ACCESS_SHARE)?);
         let Some(index) = crate::pg_result_val(c.base.cast::<sift_abi::HostRel>().as_ref(), open) else {
             return;
@@ -75,9 +75,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
                 (&raw mut sm).cast(),
                 1,
             ) {
-                if let Some(f) = c.func {
-                    f((&raw const sm), c.arg);
-                }
+                (c.visit)(&sm);
                 crate::f2::cube::route_api::object::sift_scope_meta_close(&mut sm);
             }
             c.ok = true;
@@ -93,17 +91,13 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     }
 }
 pub(crate) unsafe fn sift_pg_visit_derived_summary(
-    base: *mut HostRel,
+    base: &HostRel,
     oid: u32,
-    func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
-    arg: *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *ok_out = false;
-    let mut ctx = LinVisitCtx { base: base.cast(), oid, func, arg, ok: false };
-    let warned = unsafe { run_lineage_subxact(&mut ctx, &*base.cast::<sift_abi::HostRel>(), false, oid)? };
-    *ok_out = !warned && ctx.ok;
-    Ok(())
+    visit: &mut dyn FnMut(&SiftScopeMetaC),
+) -> Result<bool, sift_host::SiftError> {
+    let mut ctx = LinVisitCtx { base: base.as_ptr().cast(), oid, visit, ok: false };
+    let warned = unsafe { run_lineage_subxact(&mut ctx, base, false, oid)? };
+    Ok(!warned && ctx.ok)
 }
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };

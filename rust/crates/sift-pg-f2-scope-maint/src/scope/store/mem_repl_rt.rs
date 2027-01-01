@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_mem_init(
     unsafe { crate::host::sift_mem_init(t.cast(), name, cx, own, cls, np, no) }
 }
 pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: &CColDef) -> bool {
-    let m = unsafe { col_meta(d, false, false) };
+    let m = col_meta(d, false, false);
     sift_rs_f2b_cfg_is_mem_leaf(&m)
 }
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;

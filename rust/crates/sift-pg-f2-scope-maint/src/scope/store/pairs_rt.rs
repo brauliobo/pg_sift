@@ -1,3 +1,4 @@
+use super::caches::{LocalPool, LocalPoolKind};
 use super::hooks_exec2::{sift_rs_f2b_obj_from_meta_flat, sift_rs_f2b_sort_dedup_mkeys};
 use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit};
 use super::mem_replace::sift_f2s_mem_transient;
@@ -15,10 +16,7 @@ use crate::f2::cube::pairmap::{
 };
 use crate::f2::cube::route::sift_rs_f2a_scope_member_keys;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use crate::host::{
-    sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_fill,
-    sift_pin_cache_pin,
-};
+use crate::host::{sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_fill, sift_pin_cache_pin};
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
 use crate::scope::store::pg::probe::one_hop::reread_changed;
 use crate::scope::store::pg::{sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits};
@@ -56,17 +54,15 @@ sift_pg_base::pg_backend_local! {
     static PAIRS_CACHE: core::cell::RefCell<Option<PairsCacheState>> =
         const { core::cell::RefCell::new(None) };
 }
-pub(crate) unsafe extern "C" fn pairs_oldest_cb(ctx: *mut c_void) -> u64 {
-    unsafe { crate::host::sift_pin_cache_oldest(ctx) }
-}
-pub(crate) unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
-    unsafe { crate::host::sift_pin_cache_evict_one(ctx) }
-}
-pub(crate) unsafe extern "C" fn pairs_evict_all_cb(ctx: *mut c_void) {
-    unsafe { sift_pin_cache_drop_all(ctx) };
-}
-pub(crate) unsafe extern "C" fn pairs_bytes_cb(ctx: *mut c_void) -> usize {
-    unsafe { sift_pin_cache_bytes(ctx) }
+impl LocalPool for PairsCacheState {
+    fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R> {
+        PAIRS_CACHE.with(|cell| {
+            let Ok(mut opt) = cell.try_borrow_mut() else {
+                return None;
+            };
+            opt.as_mut().map(|st| f(&mut st.pool))
+        })
+    }
 }
 fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
     {
@@ -83,16 +79,7 @@ fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
             });
             if !st.registered {
                 st.registered = true;
-                register_pin_cache_kind(
-                    c"scope_pairs",
-                    Some(pairs_oldest_cb),
-                    Some(pairs_evict_one_cb),
-                    Some(pairs_evict_all_cb),
-                    Some(pairs_bytes_cb),
-                    (&raw mut *st.counts).cast(),
-                    (&raw mut *st.pool).cast(),
-                    None,
-                );
+                register_pin_cache_kind::<LocalPoolKind<PairsCacheState>>(c"scope_pairs", Some(&mut *st.counts), None);
             }
             f(st)
         })

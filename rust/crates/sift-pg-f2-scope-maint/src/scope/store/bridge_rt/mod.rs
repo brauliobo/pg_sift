@@ -14,7 +14,6 @@ use crate::scope::store::pg::{
 };
 use crate::scope::store::types::CGenMap;
 use crate::shared::SiftPartDesc;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -479,34 +478,6 @@ pub unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bo
         any
     }
 }
-pub(super) unsafe extern "C" fn mark_summary_cb(
-    summary_raw: *const crate::cube::abi::SiftScopeMetaC,
-    arg: *mut c_void,
-) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let summary = &*summary_raw;
-            let inputs = {
-                let ptr: *mut BridgeInputs = arg.cast();
-                sift_pg_base::guard::opt_slice_mut(ptr, SIFT_BRIDGE_STRIPE_SLOTS)
-            };
-            let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
-            let mut gens = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
-            sift_f2s_meta_map(&*summary, &mut gens);
-            for inp in inputs.iter_mut() {
-                for j in 0..inp.n as usize {
-                    if inp.named {
-                        break;
-                    }
-                    inp.named = gens.find(inp.gens[j]).is_some();
-                }
-            }
-            {
-                drop(old);
-            }
-        }
-    })
-}
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     bridge_prune(unsafe { &*rel }, true);
 }
@@ -563,7 +534,20 @@ pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
         )
     };
     unsafe { crate::pg_result(rel, || sift_pg_horizon_vac_begin(rel)) };
-    let all_read = unsafe { sift_f2s_foreach_summary(&*rel, Some(mark_summary_cb), inputs.as_mut_ptr().cast()) };
+    let all_read = sift_f2s_foreach_summary(unsafe { &*rel }, |summary| unsafe {
+        let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
+        let mut gens = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
+        sift_f2s_meta_map(summary, &mut gens);
+        for inp in inputs.iter_mut() {
+            for j in 0..inp.n as usize {
+                if inp.named {
+                    break;
+                }
+                inp.named = gens.find(inp.gens[j]).is_some();
+            }
+        }
+        drop(old);
+    });
     if all_read {
         let mut named = inputs.each_ref().map(|input| input.named);
         let old: Vec<&[u64]> = inputs.iter().map(|input| &input.gens[..input.n as usize]).collect();

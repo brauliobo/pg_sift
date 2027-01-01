@@ -6,10 +6,6 @@ use crate::scope::store::chunk::cow_plan::{
 };
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::hot_cache::{CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey};
-use crate::scope::store::hot_cache_mvcc::{
-    sift_rs_f2b_dv_delta_put, sift_rs_f2b_live_cube_get, sift_rs_f2b_live_cube_put, sift_rs_f2b_slab_cache_put,
-};
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref};
 use crate::scope::store::spill_handoff::{
     CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish,
@@ -17,8 +13,8 @@ use crate::scope::store::spill_handoff::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeMeta;
-use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
 pub(crate) unsafe fn sift_scope_cow_open(
@@ -112,51 +108,4 @@ pub unsafe fn sift_handoff_reader_open(
 }
 pub(crate) unsafe fn sift_handoff_reader_close(r: &mut CSiftHandoffReader) {
     unsafe { pg_global::result(|| sift_rs_f2b_handoff_reader_close(&mut *r)) };
-}
-/* ---- MVCC hot caches / tid_granules / probe_cache ---- */
-pub(crate) unsafe fn sift_scope_dv_delta_put(
-    key: &CSiftDvDeltaKey,
-    snap: &HostSnap,
-    settled: bool,
-    settled_after: u64,
-    val: *const u8,
-) {
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_dv_delta_put(key, snap, settled, settled_after, val));
-    }
-}
-pub(crate) unsafe fn sift_scope_slab_cache_put(
-    key: &CSiftSlabCacheKey,
-    snap: &HostSnap,
-    settled: bool,
-    settled_after: u64,
-    val: *const u8,
-) {
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_slab_cache_put(key, snap, settled, settled_after, val));
-    }
-}
-pub(crate) unsafe fn sift_scope_live_cube_get(
-    key: *const CSiftLiveCubeKey,
-    snap: Option<&HostSnap>,
-    snap_xmin: u64,
-    out: *mut c_void,
-    is_empty: &mut bool,
-) -> bool {
-    let mut found = false;
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_live_cube_get(key, snap, snap_xmin, out, is_empty, &mut found));
-    }
-    found
-}
-pub(crate) unsafe fn sift_scope_live_cube_put(
-    key: &CSiftLiveCubeKey,
-    snap: &HostSnap,
-    settled: bool,
-    settled_after: u64,
-    cube: *const c_void,
-) {
-    unsafe {
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_live_cube_put(key, snap, settled, settled_after, cube));
-    }
 }

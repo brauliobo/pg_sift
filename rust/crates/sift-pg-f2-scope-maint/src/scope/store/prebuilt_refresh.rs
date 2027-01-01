@@ -2,7 +2,7 @@ use super::INVALID_BLOCK_NUMBER;
 use super::abi::CScopeBuildSpec;
 use super::ctree_flip::{sift_rs_f2b_fast_flip_build_plan, sift_rs_f2b_fast_flip_inplace_check};
 use super::hooks_exec::{FlipFillOpC, sift_rs_f2b_fast_flip_fill_plan};
-use super::hot_cache_mvcc::sift_scope_hot_cache_forget;
+use super::hot_cache_mvcc::hot_cache_forget;
 use super::mem_repl_rt::sift_f2b_hook_mem_leaf;
 use super::mem_replace::sift_rs_f2b_mem_open;
 use super::pack_open::CSiftManifestScopeRef;
@@ -198,7 +198,7 @@ unsafe fn fast_flip_inplace(
         PatchedPart::new(&*rel.as_ptr(), pt).replace_header(sec, &new, inl)?;
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
         sift_pg_rel_locator_copy(rel.as_ptr(), &mut loc);
-        sift_scope_hot_cache_forget(&loc);
+        hot_cache_forget(&loc);
         #[cfg(feature = "testing")]
         {
             if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && sec.len <= (64u64 << 20) {

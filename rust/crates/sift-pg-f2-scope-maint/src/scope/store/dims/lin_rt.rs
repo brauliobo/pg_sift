@@ -142,7 +142,7 @@ pub(crate) unsafe fn dims_from_p1(
                 has_path,
                 is_jkey,
                 is_key_order: sift_f2b_hook_cfg_key_order_leaf(st, i as i32),
-                kept: sift_f2b_hook_cfg_kept(st, cfg.spec, i as i32),
+                kept: sift_f2b_hook_cfg_kept(st, cfg.spec.as_ref(), i as i32),
                 plain_leaf: sift_f2b_hook_cfg_plain_leaf(d),
                 ..DimColMetaFfi::default()
             });

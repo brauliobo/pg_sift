@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_f2s_par_maps(
                     r.read_at(off, sift_pg_base::guard::opt_slice_mut(measure.cast(), tail))?;
                     r.read_at(off + tail as u64, record_bytes_mut(core::slice::from_mut(&mut count)))
                 });
-                sift_f2s_maps_sort_put(sort.cast(), &raw const m, count);
+                crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort_put(sort, &m, count));
             }
             sift_handoff_reader_close(&mut *(&raw mut r).cast());
         }

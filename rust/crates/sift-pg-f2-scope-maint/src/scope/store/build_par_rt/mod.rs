@@ -33,9 +33,8 @@ pub(super) use crate::scope::store::abi::{
     CF2ScopeRun, CHandoffLen, CMemTracker, CScopeBuildSpec, CScopeDimPlan, CScopeInput, CScopeStorageFull,
     SIFT_F2_PHASE_SCOPE, with_refreshes,
 };
-pub(super) use crate::scope::store::cfg::api::sift_f2s_maps_sort_put;
 pub(super) use crate::scope::store::cfg::maps::{
-    sift_f2s_bind_maps, sift_rs_f2b_maps_count, sift_rs_f2b_maps_pick, sift_rs_f2b_maps_sort,
+    sift_f2s_bind_maps, sift_rs_f2b_maps_count, sift_rs_f2b_maps_pick, sift_rs_f2b_maps_sort, sift_rs_f2b_maps_sort_put,
 };
 pub(super) use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeMapMeasures};
 pub(super) use crate::scope::store::cow::api::{
@@ -260,15 +259,6 @@ pub(crate) unsafe fn sift_f2s_par_begin(
             crate::pg_result_val(Some(heap), || host_palloc(size_of::<CF2ScopePar>(), false)).cast::<CF2ScopePar>();
         *res = par;
         res
-    }
-}
-unsafe extern "C" fn map_sink(arg: *mut c_void, m: *const CSiftScopeMapMeasure, count: u64) {
-    unsafe {
-        let out: &mut dyn ScopeOut = &mut *arg.cast::<CSiftHandoffWriter>();
-        sift_pg_base::pg::frame::global::result(|| {
-            out.append(sift_pg_base::guard::opt_slice(m.cast(), size_of::<CSiftScopeMapMeasure>()))?;
-            out.put(&count)
-        });
     }
 }
 impl ScopeOut for ParOutput {
@@ -508,7 +498,14 @@ pub(super) unsafe fn participate(
                 ));
                 crate::pg_try_fn((*p).rel, || {
                     let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
-                    sift_rs_f2b_maps_count(&*p, s, Some(map_sink), out.cast())
+                    sift_rs_f2b_maps_count(&*p, s, |m, count| {
+                        let writer: &mut dyn ScopeOut = &mut *out;
+                        writer.append(sift_pg_base::guard::opt_slice(
+                            ptr::from_ref(m).cast(),
+                            size_of::<CSiftScopeMapMeasure>(),
+                        ))?;
+                        writer.put(&count)
+                    })
                 });
                 let _ = sift_pg_w6b_mem_used(&mut *mem);
             }

@@ -16,9 +16,9 @@ pub(crate) use crate::scope::store::pg::{
 };
 use crate::scope::store::pg_leaf::sift_pg_part_section;
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::mem::size_of;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) use sift_cache_room as sift_pg_cache_room;
@@ -161,70 +161,67 @@ unsafe fn copy_delta_payload(
 pub(crate) fn sift_f2b_hook_dv_entry_nselected(val: &CScopeDvDeltaEntry) -> u32 {
     val.nselected
 }
-unsafe fn alloc_cache_blob(
-    name: *const c_char,
-    sz: usize,
-    cx_out: *mut *mut HostMemCtx,
-    copy_out: *mut *mut c_void,
-    ok_out: &mut bool,
-) -> Result<Option<(*mut HostMemCtx, *mut c_void)>, sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        *cx_out = ptr::null_mut();
-        *copy_out = ptr::null_mut();
+/// A value copied into a memory context of its own, for a cache to adopt.
+pub(crate) struct CacheCopy {
+    cx: NonNull<HostMemCtx>,
+    value: Option<NonNull<c_void>>,
+}
+impl CacheCopy {
+    pub(crate) fn context(&self) -> &HostMemCtx {
+        // SAFETY: the context lives until the cache drops it or `discard` deletes it.
+        unsafe { self.cx.as_ref() }
     }
+    /// Null for a value that is known to be empty.
+    pub(crate) fn value(&self) -> *mut c_void {
+        self.value.map_or(ptr::null_mut(), NonNull::as_ptr)
+    }
+    pub(crate) fn discard(self) {
+        // SAFETY: nothing adopted the context.
+        unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(self.cx.as_ptr()) };
+    }
+}
+fn cache_context(name: &CStr, sz: usize) -> Result<Option<NonNull<HostMemCtx>>, sift_host::SiftError> {
     if !unsafe { sift_pg_cache_room(sz) } {
         return Ok(None);
     }
     let mut cx = ptr::null_mut();
-    unsafe { sift_pg_cache_create_cx(name, &mut cx) }?;
+    unsafe { sift_pg_cache_create_cx(name.as_ptr(), &mut cx) }?;
+    Ok(NonNull::new(cx))
+}
+fn alloc_cache_blob(name: &CStr, sz: usize) -> Result<Option<CacheCopy>, sift_host::SiftError> {
+    let Some(cx) = cache_context(name, sz)? else { return Ok(None) };
     let mut raw = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        raw = crate::f2::scope::store::common::host_alloc_in(cx, sz, true, err);
+        raw = crate::f2::scope::store::common::host_alloc_in(cx.as_ptr(), sz, true, err);
         if raw.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;
-    Ok(Some((cx, raw.cast())))
+    Ok(Some(CacheCopy { cx, value: NonNull::new(raw.cast()) }))
 }
-pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
-    val_ptr: *const CScopeDvDeltaEntry,
-    cx_out: *mut *mut HostMemCtx,
-    copy_out: *mut *mut c_void,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let val = unsafe { &*val_ptr };
+pub(crate) fn sift_f2b_hook_dv_delta_copy_in(
+    val: &CScopeDvDeltaEntry,
+) -> Result<Option<CacheCopy>, sift_host::SiftError> {
     let layout = compute_delta_layout(val, None);
     let hdr_sz = maxalign(size_of::<CScopeDvDeltaEntry>());
     let sz = hdr_sz + delta_payload_bytes(&layout, false);
-    let Some((cx, raw)) =
-        (unsafe { alloc_cache_blob(c"sift cache scope dv delta".as_ptr(), sz, cx_out, copy_out, &mut *(ok_out))? })
-    else {
-        return Ok(());
-    };
-    let v = unsafe { &mut *raw.cast::<CScopeDvDeltaEntry>() };
+    let Some(copy) = alloc_cache_blob(c"sift cache scope dv delta", sz)? else { return Ok(None) };
+    let raw = copy.value().cast::<u8>();
+    // SAFETY: the blob holds the header and the payload of the layout.
     unsafe {
-        copy_delta_payload(&layout, v, None, raw.cast::<u8>().add(hdr_sz), val, None);
-        *cx_out = cx;
-        *copy_out = raw;
-        *ok_out = true;
+        let v = &mut *raw.cast::<CScopeDvDeltaEntry>();
+        copy_delta_payload(&layout, v, None, raw.add(hdr_sz), val, None);
     }
-    Ok(())
+    Ok(Some(copy))
 }
-pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
-    val_ptr: *const CScopeSlabCacheEntry,
-    cx_out: *mut *mut HostMemCtx,
-    copy_out: *mut *mut c_void,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_slab_entry_copy_in(
+    val: &CScopeSlabCacheEntry,
+) -> Result<Option<CacheCopy>, sift_host::SiftError> {
+    let layout = compute_delta_layout(&val.columns, Some(val));
+    let hdr_sz = maxalign(size_of::<CScopeSlabCacheEntry>());
+    let sz = hdr_sz + delta_payload_bytes(&layout, true);
+    let Some(copy) = alloc_cache_blob(c"sift cache scope slab delta", sz)? else { return Ok(None) };
+    let raw = copy.value().cast::<u8>();
+    // SAFETY: the blob holds the header and the payload of the layout.
     unsafe {
-        let val = &*val_ptr;
-        let layout = compute_delta_layout(&val.columns, Some(val));
-        let hdr_sz = maxalign(size_of::<CScopeSlabCacheEntry>());
-        let sz = hdr_sz + delta_payload_bytes(&layout, true);
-        let Some((cx, raw)) =
-            alloc_cache_blob(c"sift cache scope slab delta".as_ptr(), sz, cx_out, copy_out, &mut *(ok_out))?
-        else {
-            return Ok(());
-        };
         let v = &mut *raw.cast::<CScopeSlabCacheEntry>();
         v.nrings = val.nrings;
         v.is_href = val.is_href;
@@ -232,62 +229,44 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
         v.time_min = val.time_min;
         v.time_max = val.time_max;
         let cols_ptr = &raw mut v.columns;
-        copy_delta_payload(&layout, &mut *cols_ptr, Some(v), raw.cast::<u8>().add(hdr_sz), &val.columns, Some(val));
-        *cx_out = cx;
-        *copy_out = raw;
-        *ok_out = true;
-        Ok(())
+        copy_delta_payload(&layout, &mut *cols_ptr, Some(v), raw.add(hdr_sz), &val.columns, Some(val));
     }
+    Ok(Some(copy))
 }
-pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
-    cube: *const c_void,
-    cx_out: *mut *mut HostMemCtx,
-    copy_out: *mut *mut c_void,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        *cx_out = ptr::null_mut();
-        *copy_out = ptr::null_mut();
-    }
-    let sz = if cube.is_null() {
-        size_of::<SiftScopeCubeAccC>()
-    } else {
-        unsafe { sift_scube_bytes(cube.cast::<SiftScopeCubeAccC>()) }
+/// An absent cube is cached as an empty one.
+pub(crate) fn sift_f2b_hook_live_cube_copy_in(
+    cube: Option<&SiftScopeCubeAccC>,
+) -> Result<Option<CacheCopy>, sift_host::SiftError> {
+    let sz = cube.map_or(size_of::<SiftScopeCubeAccC>(), |cube| unsafe { sift_scube_bytes(cube) });
+    let Some(cx) = cache_context(c"sift cache scope live cube", sz)? else { return Ok(None) };
+    let value = match cube {
+        Some(cube) => NonNull::new(copy_cube_in_cx(unsafe { sift_pg_base::pg::context(cx.as_ptr()) }, cube)?),
+        None => None,
     };
-    if !unsafe { sift_pg_cache_room(sz) } {
-        return Ok(());
-    }
-    let mut cx = ptr::null_mut();
-    unsafe { sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx) }?;
-    let mut c_ptr: *mut c_void = ptr::null_mut();
-    if !cube.is_null() {
-        c_ptr = unsafe { copy_cube_in_cx(sift_pg_base::pg::context(cx), cube)? };
-    }
-    unsafe {
-        *cx_out = cx;
-        *copy_out = c_ptr;
-        *ok_out = true;
-    }
-    Ok(())
+    Ok(Some(CacheCopy { cx, value }))
 }
-unsafe fn copy_cube_in_cx(cx: &HostMemCtx, cube: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
+fn copy_cube_in_cx(cx: &HostMemCtx, cube: &SiftScopeCubeAccC) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let copy = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?;
-        sift_scube_copy(copy.cast(), &*cube.cast())?;
+        sift_scube_copy(copy.cast(), cube)?;
         Ok(copy.cast())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
-    cube: *const c_void,
-    cx_out: &mut *mut HostMemCtx,
-) -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result<CacheCopy, sift_host::SiftError> {
     let mut cx = ptr::null_mut();
     unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?;
-    let copy = unsafe { copy_cube_in_cx(sift_pg_base::pg::context(cx), cube)? };
-    *cx_out = cx;
-    Ok(copy)
+    let Some(cx) = NonNull::new(cx) else {
+        return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null"));
+    };
+    let copy = match copy_cube_in_cx(unsafe { sift_pg_base::pg::context(cx.as_ptr()) }, cube) {
+        Ok(copy) => copy,
+        Err(e) => {
+            unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr()) };
+            return Err(e);
+        }
+    };
+    Ok(CacheCopy { cx, value: NonNull::new(copy) })
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(

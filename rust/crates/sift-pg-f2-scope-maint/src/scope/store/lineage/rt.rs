@@ -348,12 +348,10 @@ pub(crate) unsafe fn sift_f2b_hook_scope_dependents_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_collect_derived_list(rel, false, out) }
 }
-pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
+pub(crate) fn sift_f2b_hook_foreach_summary_run(
     rel: &HostRel,
-    func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
-    arg: *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    mut visit: impl FnMut(&SiftScopeMetaC),
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut refs, mut n) = (ptr::null_mut(), 0i32);
         sift_pg_manifest_read_scopes(rel, &mut refs, &mut n)?;
@@ -367,9 +365,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
             if status.is_err() {
                 break;
             }
-            if let Some(f) = func {
-                f((&raw const sm), arg);
-            }
+            visit(&sm);
             status = sift_rs_f2a_scope_meta_close(&mut sm);
             if status.is_err() {
                 break;
@@ -383,23 +379,21 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
         let noids = sift_pg_collect_derived_oids(rel, false, &mut oids)?;
         let mut ok = true;
         for i in 0..(noids.max(0) as usize) {
-            let mut one_ok = false;
-            let rs = sift_pg_visit_derived_summary(rel.as_ptr().cast(), *oids.add(i), func, arg, &mut one_ok);
-            if rs.is_err() {
-                if !oids.is_null() {
-                    sift_host_free(oids);
+            let rs = sift_pg_visit_derived_summary(rel, *oids.add(i), &mut visit);
+            match rs {
+                Ok(one_ok) => ok &= one_ok,
+                Err(e) => {
+                    if !oids.is_null() {
+                        sift_host_free(oids);
+                    }
+                    return Err(e);
                 }
-                return rs;
-            }
-            if !one_ok {
-                ok = false;
             }
         }
         if !oids.is_null() {
             sift_host_free(oids);
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
@@ -426,18 +420,6 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
         }
         sift_f2s_unnamed_named(rel.as_ptr());
         Ok(())
-    }
-}
-unsafe extern "C" fn collect_summary_gens_cb(sm_ptr: *const crate::cube::abi::SiftScopeMetaC, arg: *mut c_void) {
-    unsafe {
-        let sm = &*sm_ptr;
-        let set = &mut *arg.cast::<HashSet<u64>>();
-        for i in 0..sm.hdr.nparts {
-            let pe = scope_part_at(sm, i);
-            if pe.part_gen != 0 {
-                set.insert(pe.part_gen);
-            }
-        }
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(rel: &HostRel) -> Result<(), sift_host::SiftError> {
@@ -514,11 +496,18 @@ unsafe fn lineage_prune_in_cx(
         }
         let mut named: HashSet<u64> = HashSet::with_capacity(64);
         sift_pg_horizon_vac_begin(rel.as_ptr())?;
-        let mut aok = false;
-        let rs = sift_rs_f2b_foreach_summary(rel, Some(collect_summary_gens_cb), (&raw mut named).cast(), &mut aok);
+        let rs = sift_rs_f2b_foreach_summary(rel, |sm| {
+            for i in 0..sm.hdr.nparts {
+                let pe = scope_part_at(sm, i);
+                if pe.part_gen != 0 {
+                    named.insert(pe.part_gen);
+                }
+            }
+        });
         sift_pg_horizon_vac_end(rel.as_ptr());
-        if rs.is_err() || !aok {
-            return rs;
+        let aok = rs?;
+        if !aok {
+            return Ok(());
         }
         if !sift_pg_lineage_lock_try(rel.as_ptr()) {
             return Ok(());

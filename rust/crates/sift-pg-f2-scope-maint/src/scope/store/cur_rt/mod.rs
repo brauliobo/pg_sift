@@ -19,7 +19,7 @@ use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::scope::store::Phase;
-use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_index_attrs};
+use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_index_attrs_rs};
 use crate::scope::store::cfg::maps::{kept, sift_f2s_map_reads};
 use crate::scope::store::cfg::structs::{
     CF2Store, CScopeCfgFull, sift_pg_f2_delta_attnum, sift_pg_scope_spec_at, sift_pg_store_is_table,
@@ -196,16 +196,7 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
 ) -> u64 {
     let sc = sc_ptr;
     if !sc.owner.is_null() {
-        return unsafe {
-            sift_pg_w5b_bms_to_bloom(
-                sift_f2s_index_attrs(
-                    rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                    core::ptr::from_ref(store_ptr).cast(),
-                    core::ptr::from_ref(sc_ptr).cast(),
-                )
-                .cast(),
-            )
-        };
+        return unsafe { sift_pg_w5b_bms_to_bloom(sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr).cast()) };
     }
     let store = store_ptr;
     let is_tbl = unsafe { sift_pg_store_is_table(core::ptr::from_ref(store_ptr).cast()) };
@@ -214,7 +205,7 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
         let reads = if is_tbl {
             l == sc.member_leaf
                 || l == sc.time_leaf
-                || unsafe { kept(store, sc.spec, l) }
+                || kept(store, unsafe { sc.spec.as_ref() }, l)
                 || unsafe { sift_f2s_map_reads(store, sc, l) }
                 || unsafe { sift_f2s_list_reads(store, sc, l) }
         } else {
@@ -255,13 +246,13 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(rel: &HostRel, store: &CF2Store, ord:
         let mut plan = ptr::null();
         crate::pg_result(rel.as_ptr(), || sift_pg_w4_plan_cache_get(Some(rel), &mut plan));
         let mut l: CScopeLayoutFull = sift_pg_base::zero::FromZeros::new_zeroed();
-        let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null() && sift_f2_scope_layout(Some(rel), ord, &mut l) {
+        let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null() && sift_f2_scope_layout(rel, ord, &mut l) {
             &raw const l
         } else {
             ptr::null()
         };
         let mut sc = CScopeCfgFull::default();
-        sift_f2s_cfg(rel, &*core::ptr::from_ref(store).cast(), ord, (&raw mut sc).cast());
+        sift_f2s_cfg(rel, &*core::ptr::from_ref(store).cast(), ord, &mut sc);
         sift_f2s_cfg_deltas_clear(Some(rel), store, &sc, &*layout, version)
     }
 }
@@ -273,15 +264,13 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
     version: u64,
 ) -> bool {
     unsafe {
-        let mut bms = ptr::null_mut();
-        crate::pg_try_fn(rel.as_ptr().cast(), || {
+        let bms = crate::pg_result_val(Some(rel), || {
             crate::scope::store::cfg::maps::sift_rs_f2b_cfg_attrs(
-                rel.as_ptr().cast(),
+                Some(rel),
                 &*core::ptr::from_ref(store).cast(),
                 &*core::ptr::from_ref(cfg).cast(),
                 true,
                 with_time,
-                &mut bms,
             )
         });
         let bloom = sift_pg_w5b_bms_to_bloom(bms.cast());
@@ -458,7 +447,9 @@ pub unsafe fn sift_f2s_pair_edits(
             }
             crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
         }
-        if n > 0 && sift_pg_pairs_multiset(&*rel.cast(), &*sift_pg_scope_spec_at(sift_pg_base::pg::held(rel), ord).cast()) {
+        if n > 0
+            && sift_pg_pairs_multiset(&*rel.cast(), &*sift_pg_scope_spec_at(sift_pg_base::pg::held(rel), ord).cast())
+        {
             return false;
         }
         *out = if n > 0 { ch.keys } else { ptr::null_mut() };
