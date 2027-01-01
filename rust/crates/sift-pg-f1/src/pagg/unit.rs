@@ -149,7 +149,7 @@ unsafe fn seg_hist(
                 seg_checked(Segment::from_raw(seg), |seg| unit_dim_cube(seg, u, dim))?
             }
         } else if list < 0 {
-            seg_checked(Segment::from_raw(seg), |seg| net_blob(seg, u, 0))?
+            seg_checked(Segment::from_raw(seg), |seg| net_blob(seg, u, 0))?.address()
         } else {
             seg_checked(Segment::from_raw(seg), |seg| net_rollup(seg, u, list))?
         };
