@@ -53,7 +53,8 @@ pub fn plan_has_repeated_lateral_work_rs(
     let rtable = fd_ptr(stmt.as_ptr().cast(), FD_PSTMT_RTABLE);
     let rlen = p_list_len(rtable);
     let mut events = Vec::new();
-    stmt_walk(stmt.as_ptr().cast(), &mut |p, in_nl_inner| {
+    stmt_walk(stmt, &mut |plan, in_nl_inner| {
+        let p = plan.as_ptr();
         let (_, _, pk) = node_tags(p);
         if pk == 20 && (expressions::scan_flags(p)? & 1) != 0 {
             return Ok(PlanWalkAct::Skip);
@@ -68,9 +69,7 @@ pub fn plan_has_repeated_lateral_work_rs(
                 let rte = p_list_nth(rtable, rti - 1).cast::<PgNode>();
                 if read::rte_kind(rte) == PG_RTE_RELATION {
                     let relid = read::rte_relid(rte) as u32;
-                    if PgCteHost::default()
-                        .rel_scannable_memo(unsafe { borrow_node(memo.as_ptr().cast::<PgNode>()) }, relid)?
-                    {
+                    if PgCteHost::default().rel_scannable_memo(crate::pg::opt_abi(Some(memo)), relid)? {
                         events.push(LateralWorkEvent { kind: 3, relid });
                     }
                 }
@@ -94,7 +93,8 @@ pub fn tuplestore_cost_rs(
     let rtable = fd_ptr(stmt_p, FD_PSTMT_RTABLE);
     let rlen = p_list_len(rtable);
     let mut readers = vec![0i32; nsub];
-    stmt_walk(stmt_p, &mut |p, _| {
+    stmt_walk(stmt, &mut |plan, _| {
+        let p = plan.as_ptr();
         let (_, _, pk) = node_tags(p);
         if pk == 9 {
             let pid = fd_get(p, FD_CTESCAN_ID) as i32;
@@ -190,7 +190,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
                 (memo.node()) as usize as u64,
                 3,
                 (owner.node()) as usize as u64,
-                (s) as usize as u64,
+                s.as_ptr() as usize as u64,
                 0,
                 0,
                 0,
@@ -226,15 +226,14 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         Ok(())
     }
     fn cte_hoist_quals(&mut self, owner: NodeOpt<'pg>, cte: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
-        let body = client::fd_ptr(cte.node(), FD_CTE_QUERY);
-        let quals = fd_ptr(fd_ptr(body, FD_Q_JOINTREE), FD_FROM_QUALS);
-        let lp = expressions::implicit_ands(unsafe { borrow_node(quals) })?.node();
+        let body = super::leaf::child(cte, FD_CTE_QUERY);
+        let quals = super::leaf::child(super::leaf::child(body, FD_Q_JOINTREE), FD_FROM_QUALS);
+        let lp = expressions::implicit_ands(quals)?;
         let mut out = Vec::new();
-        for &q in p_list_slice(lp) {
-            if node_tags(q).1 == NK_SUBLINK
-                && run_sublink_hoistable(self, unsafe { borrow_node(q) }, false, owner, cte)?
-            {
-                out.push(unsafe { borrow_node(q) });
+        for q_node in lp.iter() {
+            let q = q_node.node();
+            if node_tags(q).1 == NK_SUBLINK && run_sublink_hoistable(self, q_node, false, owner, cte)? {
+                out.push(q_node);
             }
         }
         Ok(out)
@@ -306,8 +305,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         } else {
             0
         };
-        let lp = checks::sublinks(node, mode)?;
-        Ok(p_list_slice(lp).iter().copied().map(|p| unsafe { borrow_node(p) }).collect())
+        checks::sublinks(node, mode)
     }
     fn sublink_parts(&self, sl: NodeOpt<'pg>) -> (NodeOpt<'pg>, NodeOpt<'pg>) {
         if sl.is_none() {
@@ -338,14 +336,11 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         Ok(())
     }
     fn cte_targetlist_may_raise(&mut self, body: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
-        let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
-        expressions::copy_bytes((nq).cast(), body.cast(), q_sz)?;
-        fd_set_ptr(nq, FD_Q_JOINTREE, core::ptr::null_mut::<c_void>());
-        let r =
-            checks::query_expr_raises(unsafe { borrow_node(nq) }, unsafe { borrow_node(read::query_target_list(nq)) })?
-                != 0;
-        pg::free(nq.cast::<PgNode>())?;
+        let copy = expressions::shallow_query(body)?;
+        fd_set_ptr(copy.as_ptr(), FD_Q_JOINTREE, core::ptr::null_mut::<c_void>());
+        let tlist = super::leaf::child(body, super::leaf::FD_Q_TLIST);
+        let r = checks::query_expr_raises(Some(copy), tlist)? != 0;
+        pg::free(copy.as_ptr())?;
         Ok(r)
     }
     fn query_has_recursive(&self, q: NodeOpt<'pg>) -> bool {

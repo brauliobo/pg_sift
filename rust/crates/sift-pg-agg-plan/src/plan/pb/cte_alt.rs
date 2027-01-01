@@ -25,7 +25,8 @@ fn stmt_has_dominated_sift_agg(stmt: NodeOpt<'_>) -> Result<bool, SiftError> {
         return Ok(false);
     };
     let mut found = false;
-    crate::plan::cte::tree::stmt_walk(stmt.as_ptr(), &mut |p, _| {
+    crate::plan::cte::tree::stmt_walk(stmt, &mut |plan, _| {
+        let p = plan.as_ptr();
         if node_tag(p) == super::PB_TAG_CUSTOM_SCAN && super::misc_plan::has_agg_spec_rs(p) {
             let da = backend::sift_range::derived_sources(unsafe { PgRef::from_raw(p) })?;
             if da.preagg != 0 || da.list_preagg != 0 {

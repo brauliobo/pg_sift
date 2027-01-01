@@ -1,23 +1,20 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
 use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
 };
 use crate::plan::cte::leaf::{
-    FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS, FD_SL_SUBSELECT,
-    FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_ptr, fd_set, join_origins_new, p_list_free,
-    p_list_slice, with_cstr, with_join_origins, with_join_origins_mut,
+    FD_ALIAS_COLNAMES, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
+    FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_set, join_origins_new, p_list_free, with_cstr,
+    with_join_origins, with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, pg};
 use core::ffi::c_void;
-use core::ptr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::join_pin_driver::{
@@ -43,11 +40,10 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         Ok(raises)
     }
     fn union_shell_raises(&mut self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
-        let shell = expressions::alloc_zero(q_sz)?;
-        expressions::copy_bytes(shell, q.cast(), q_sz)?;
+        let shell_copy = expressions::shallow_query(q)?;
+        let shell = shell_copy.as_ptr();
         fd_set(shell, FD_Q_RTABLE, 0);
-        let r = checks::query_raises(unsafe { borrow_node(shell) })? != 0;
+        let r = checks::query_raises(Some(shell_copy))? != 0;
         pg::free(shell)?;
         Ok(r)
     }
@@ -145,48 +141,31 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         }
     }
     fn collect_sublinks(&mut self, node: NodeOpt<'pg>, is_query: bool) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
-        let lp = checks::sublinks(node, u64::from(is_query))?;
-        Ok(p_list_slice(lp).iter().copied().map(|p| unsafe { borrow_node(p) }).collect())
+        checks::sublinks(node, u64::from(is_query))
     }
     fn sublink_is_quiet_lookup(&mut self, sl: NodeOpt<'pg>, stack: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
-        let sub = client::fd_ptr(sl.cast(), FD_SL_SUBSELECT);
+        let sub = super::leaf::child(sl, FD_SL_SUBSELECT);
         if checks::outer_vars(sub, 0)? != 0 || pg_contain_volatile(sl)? {
             return Ok(false);
         }
-        let stk = pg_list_from(stack.iter().copied())?.node();
-        let raises =
-            checks::body_raises(unsafe { borrow_node(stk) }, Default::default(), sl, Default::default(), 0)? != 0;
+        let stk = pg_list_from(stack.iter().copied())?;
+        let raises = checks::body_raises(stk, Default::default(), sl, Default::default(), 0)? != 0;
         p_list_free(stk.cast());
         Ok(!raises)
     }
     fn rte_alias_info(&self, rte: NodeOpt<'pg>) -> PinRteAliasInfo<NodeOpt<'pg>> {
-        let rp = rte.cast::<c_void>();
-        let alias = client::read::rte_alias(rp).cast::<PgNode>();
-        let eref = client::read::rte_eref(rp);
+        let alias = super::leaf::child(rte, FD_RTE_ALIAS);
+        let eref = super::leaf::child(rte, super::leaf::FD_RTE_EREF);
         PinRteAliasInfo {
-            alias_ptr: unsafe { borrow_node(alias) },
-            alias_name: if !alias.is_null() {
-                // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
-                cstr_string(unsafe { PgRef::from_raw(fd_ptr(alias, FD_ALIAS_NAME).cast()) })
-            } else {
-                String::new()
-            },
-            eref_aliasname: if !eref.is_null() {
-                // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
-                cstr_string(unsafe { PgRef::from_raw(fd_ptr(eref.cast(), FD_ALIAS_NAME).cast()) })
-            } else {
-                String::new()
-            },
+            alias_ptr: alias,
+            alias_name: cstr_string(super::leaf::node_name(alias)),
+            eref_aliasname: cstr_string(super::leaf::node_name(eref)),
         }
     }
     fn set_rte_origin_tag(&mut self, rte: NodeOpt<'pg>, name: &str) -> Result<(), SiftError> {
-        let old = client::fd_ptr(rte.cast(), FD_RTE_ALIAS);
-        let colnames =
-            if !old.is_null() { fd_ptr(old, FD_ALIAS_COLNAMES).cast::<PgNode>() } else { ptr::null_mut::<PgNode>() };
-        let al = with_cstr(name, |s| {
-            expressions::make_alias(unsafe { borrow_node(s) }, unsafe { borrow_node(colnames) })
-                .map(|p: NodeOpt<'_>| p.cast::<c_void>())
-        })?;
+        let old = super::leaf::child(rte, FD_RTE_ALIAS);
+        let colnames = old.and_then(|alias| super::leaf::child(Some(alias), FD_ALIAS_COLNAMES));
+        let al = with_cstr(name, |s| expressions::make_alias(s, colnames))?.node();
         client::fd_set_ptr(rte.cast(), FD_RTE_ALIAS, al);
         Ok(())
     }

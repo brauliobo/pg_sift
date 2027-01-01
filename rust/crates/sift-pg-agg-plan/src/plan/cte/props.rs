@@ -1,8 +1,9 @@
 #![cfg(feature = "host-pg")]
+use super::leaf::{child, node_list};
 use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
+
 use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_equal, pg_list_from};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_equal};
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_INTERVAL_PL_DATE};
 use crate::plan::cte::engines::{resolve_values_rtes_rs, run_series_column_ref_rs, run_series_multi_ok_rs};
 use crate::plan::cte::fold::fold_expression;
@@ -15,12 +16,11 @@ use crate::plan::cte::leaf::{
     FD_RTF_COLTYPMODS, FD_RTF_EXPR, FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_VAR_LVLSUP,
     NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY, NK_RELABEL, NK_SUBLINK,
     NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_string, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags,
-    p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_slice,
+    p_bms_empty, p_bms_free, p_list_free, p_list_len, p_list_nth,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
-    WalkCtrl, fold_values_expr, make_int_const, mutate_expr, no_sql_func, remap_reader_expr, series_subst_mutator,
-    unwrap_relabel, walk_expr,
+    WalkCtrl, fold_values_expr, mutate, no_sql_func, remap_reader_expr, series_subst_mutator, unwrap_relabel, walk_expr,
 };
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -31,6 +31,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{INT4OID, INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+
 use sift_plan_ir::cte::body_driver::run_calendar_endpoint;
 use sift_plan_ir::cte::props_driver::{CtePropsHost, SeriesSafeStep, is_trunc_unit_year_or_finer};
 use sift_plan_ir::cte::props_series::{CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs};
@@ -58,19 +59,19 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
         let fid = read::func_id(fe.node()) as u32;
         let info = pg::lookup_procedure(u64::from(fid))?;
         let gs = info.found != 0 && (info.flags & 8) != 0 && info.series != 0;
-        let args = read::func_args(fe.node()).cast::<PgNode>();
-        let na = p_list_len(args);
+        let args = node_list(child(fe, FD_FE_ARGS));
+        let na = args.len();
         if !gs || (na != 2 && na != 3) {
             return Ok(None);
         }
-        let Some(a0) = fold_values_expr(unsafe { borrow_node(p_list_nth(args, 0)) })? else {
+        let Some(a0) = fold_values_expr(args.get(0))? else {
             return Ok(None);
         };
-        let Some(a1) = fold_values_expr(unsafe { borrow_node(p_list_nth(args, 1)) })? else {
+        let Some(a1) = fold_values_expr(args.get(1))? else {
             return Ok(None);
         };
         let a2 = if na == 3 {
-            let Some(v) = fold_values_expr(unsafe { borrow_node(p_list_nth(args, 2)) })? else {
+            let Some(v) = fold_values_expr(args.get(2))? else {
                 return Ok(None);
             };
             v
@@ -130,7 +131,7 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
             4 => (TIMESTAMPOID, false),
             _ => (TIMESTAMPTZOID, false),
         };
-        Ok(unsafe { borrow_node(make_int_const(ty, is_i32, val)?) })
+        expressions::make_const(u64::from(ty), u64::from(is_i32), val as u64)
     }
     fn ts_pl_interval_safe(
         &mut self,
@@ -148,14 +149,14 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
             return Ok(DateTruncArg::default());
         }
         let fid = read::func_id(p) as u32;
-        let args = read::func_args(p).cast::<PgNode>();
+        let args = node_list(child(n, FD_FE_ARGS));
         if (fid != F_DATE_TRUNC_TEXT_TIMESTAMP && fid != F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
-            || p_list_len(args) != 2
-            || !trunc_unit_year_or_finer_rs(unsafe { borrow_node(p_list_nth(args, 0)) })?
+            || args.len() != 2
+            || !trunc_unit_year_or_finer_rs(args.get(0))?
         {
             return Ok(DateTruncArg::default());
         }
-        let a1 = p_list_nth(args, 1).cast::<PgNode>();
+        let a1 = args.get(1).node();
         if node_tags(a1).1 != NK_FUNC {
             return Ok(DateTruncArg::default());
         }
@@ -174,7 +175,7 @@ impl<'pg> CtePropsSeriesHost for PgCteHost<'pg> {
         }
         Ok(DateTruncArg {
             fn_kind: if fid == F_DATE_TRUNC_TEXT_TIMESTAMP { 1 } else { 2 },
-            unit: unsafe { borrow_node(p_list_nth(args, 0)) },
+            unit: args.get(0),
             date_adt: ci.value as i32,
         })
     }
@@ -198,33 +199,28 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         sift_plan_ir::cte::body_driver::CteBodyHost::fold_spine_expr(self, expr)
     }
     fn unwrap_series_tracked_col(&self, tlist: NodeOpt<'pg>, att: i16) -> NodeOpt<'pg> {
-        let te = expressions::target_by_resno(tlist, att as i64 as u64)
-            .map(|p: NodeOpt<'_>| p.cast::<PgNode>())
-            .unwrap_or(ptr::null_mut());
-        let mut ex =
-            if !te.is_null() && read::tle_resjunk(te) == 0 { read::tle_expr(te) } else { ptr::null_mut::<PgNode>() };
+        let te = expressions::target_by_resno(tlist, att as i64 as u64).ok().flatten()?;
+        if read::tle_resjunk(te.as_ptr()) != 0 {
+            return None;
+        }
+        let mut ex = child(Some(te), super::leaf::FD_TE_EXPR);
         for _ in 0..8 {
-            if ex.is_null() {
-                break;
-            }
-            let (_, k, _) = node_tags(ex.cast());
-            if k == NK_RELABEL {
-                ex = fd_ptr(ex, FD_RELABEL_ARG).cast();
-            } else if k == NK_FUNC {
-                let args = read::func_args(ex).cast::<PgNode>();
-                let fid = read::func_id(ex) as u32;
-                if p_list_len(args) == 1
-                    && matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE)
-                {
-                    ex = p_list_nth(args, 0);
-                } else {
-                    break;
+            match node_tags(ex?.as_ptr()).1 {
+                NK_RELABEL => ex = child(ex, FD_RELABEL_ARG),
+                NK_FUNC => {
+                    let args = node_list(child(ex, FD_FE_ARGS));
+                    let fid = read::func_id(ex.node()) as u32;
+                    if args.len() != 1
+                        || !matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE)
+                    {
+                        break;
+                    }
+                    ex = args.get(0);
                 }
-            } else {
-                break;
+                _ => break,
             }
         }
-        unsafe { borrow_node(ex) }
+        ex
     }
     fn series_safe_step(&mut self, expr: NodeOpt<'pg>) -> Result<SeriesSafeStep<NodeOpt<'pg>>, SiftError> {
         let p = expr.cast::<PgNode>();
@@ -236,23 +232,23 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
             out.kind = 2;
         } else if k == NK_RELABEL {
             out.kind = 3;
-            out.child = unsafe { borrow_node(fd_ptr(p, FD_RELABEL_ARG).cast::<PgNode>()) };
+            out.child = super::leaf::child(expr, FD_RELABEL_ARG);
         } else if k == NK_FUNC || k == NK_OP {
             let fid = if k == NK_FUNC {
                 read::func_id(p) as u32
             } else {
                 expressions::operator_function(read::op_no(p))? as u32
             };
-            let args = fd_ptr(p, if k == NK_FUNC { FD_FE_ARGS } else { FD_OPER_ARGS });
-            let na = p_list_len(args);
+            let args = node_list(child(expr, if k == NK_FUNC { FD_FE_ARGS } else { FD_OPER_ARGS }));
+            let na = args.len();
             if matches!(fid, F_DATE_TIMESTAMPTZ | F_DATE_TIMESTAMP | F_TIMESTAMPTZ_DATE | F_TIMESTAMP_DATE) && na == 1 {
                 out.kind = 3;
-                out.child = unsafe { borrow_node(p_list_nth(args, 0)) };
+                out.child = args.get(0);
             } else if matches!(fid, F_DATE_PL_INTERVAL | F_DATE_MI_INTERVAL | F_INTERVAL_PL_DATE) && na == 2 {
                 let iv_first = fid == F_INTERVAL_PL_DATE;
-                let iv = p_list_nth(args, if iv_first { 0 } else { 1 }).cast::<PgNode>();
+                let iv = args.get(if iv_first { 0 } else { 1 }).node();
                 if node_tags(iv).1 == NK_CONST && read::const_type(iv) as u32 == INTERVALOID {
-                    out.child = unsafe { borrow_node(p_list_nth(args, if iv_first { 1 } else { 0 })) };
+                    out.child = args.get(if iv_first { 1 } else { 0 });
                     out.kind = 4;
                     let ci = pg::constant_value(iv, 0)?;
                     out.iv_null = ci.is_null != 0;
@@ -285,16 +281,10 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         flags: u8,
         seen: &mut Vec<NodeOpt<'pg>>,
     ) -> Result<bool, SiftError> {
-        let in_l = pg_list_from(seen.iter().copied())?.node();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals, flags, unsafe { borrow_node(in_l) })?;
-        let new_ptr = crate::pg::node_ptr(new_l);
-        *seen = p_list_slice(new_ptr).iter().copied().map(|p| unsafe { borrow_node(p) }).collect();
-        p_list_free(new_ptr);
-        Ok(ok)
+        run_quals_ec_safe_seen_rs(quals, flags, seen)
     }
     fn and_clauses(&mut self, quals: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
-        let lp = expressions::implicit_ands(quals)?.node();
-        Ok(p_list_slice(lp).iter().copied().map(|p| unsafe { borrow_node(p) }).collect())
+        Ok(expressions::implicit_ands(quals)?.iter().collect())
     }
     fn remap_seen_lhs_step(
         &mut self,
@@ -305,42 +295,42 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
     ) -> Result<Option<(NodeOpt<'pg>, bool)>, SiftError> {
         let mut ok = true;
         let mut other = false;
-        let mapped = mutate_expr(prev.node(), &mut |n| {
+        let mapped = mutate(prev, None, |current| {
+            let n = current.node();
             if !ok {
-                return Ok(Some(ptr::null_mut()));
+                return Ok(Some(None));
             }
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
                 if read::var_levelsup(n) != 0 || read::var_no(n) as u32 != cur_rti {
-                    let outer = expressions::copy_node(unsafe { borrow_node(n) })?.node();
-                    fd_set(outer, FD_VAR_LVLSUP, read::var_levelsup(outer) + 1);
+                    let outer = expressions::copy_node(current)?;
+                    fd_set(outer.node(), FD_VAR_LVLSUP, read::var_levelsup(outer.node()) + 1);
                     other = true;
                     return Ok(Some(outer));
                 }
                 let att = read::var_attno(n) as i32;
-                let te =
-                    if att > 0 { expressions::target_by_resno(sub_tlist, att as u64)?.node() } else { ptr::null_mut() };
-                if te.is_null() || read::tle_resjunk(te) != 0 {
+                let te = if att > 0 { expressions::target_by_resno(sub_tlist, att as u64)? } else { None };
+                if te.is_none() || read::tle_resjunk(te.node()) != 0 {
                     ok = false;
-                    return Ok(Some(ptr::null_mut()));
+                    return Ok(Some(None));
                 }
-                let e = unwrap_relabel(read::tle_expr(te));
-                return Ok(Some(expressions::copy_node(unsafe { borrow_node(e) })?.node()));
+                let e = unwrap_relabel(child(te, super::leaf::FD_TE_EXPR));
+                return Ok(Some(expressions::copy_node(e)?));
             }
             if matches!(k, NK_PARAM | NK_SUBLINK | NK_QUERY) {
                 ok = false;
-                return Ok(Some(ptr::null_mut()));
+                return Ok(Some(None));
             }
             Ok(None)
         })?;
-        if !ok || mapped.is_null() {
+        if !ok || mapped.is_none() {
             return Ok(None);
         }
-        let (fok, folded) = unsafe { fold_expression(borrow_node(mapped), 2, depth)? };
+        let (fok, folded) = fold_expression(mapped, 2, depth)?;
         if !fok || expressions::vars_at_level(folded, 0)? == 0 {
             return Ok(None);
         }
-        Ok(Some((unsafe { borrow_node(unwrap_relabel(folded.node())) }, other)))
+        Ok(Some((unwrap_relabel(folded), other)))
     }
     fn match_srf_rte(
         &mut self,
@@ -363,13 +353,17 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         {
             return Ok(false);
         }
-        let ffns = fd_ptr(fr, FD_RTE_FUNCS);
-        let rfns = fd_ptr(rr, FD_RTE_FUNCS);
-        if p_list_len(ffns) != 1 || p_list_len(rfns) != 1 {
+        let ffns = child(fn_rte, FD_RTE_FUNCS);
+        let rfns = child(er, FD_RTE_FUNCS);
+        let reader = node_list(ffns);
+        let other = node_list(rfns);
+        if reader.len() != 1 || other.len() != 1 {
             return Ok(false);
         }
-        let rd_rtf = p_list_nth(ffns, 0).cast::<PgNode>();
-        let er_rtf = p_list_nth(rfns, 0).cast::<PgNode>();
+        let rd = reader.get(0);
+        let er = other.get(0);
+        let rd_rtf = rd.node();
+        let er_rtf = er.node();
         if fd_get(rd_rtf, FD_RTF_PARAMS) != 0
             || fd_get(er_rtf, FD_RTF_PARAMS) != 0
             || fd_get(rd_rtf, FD_RTF_COLCNT) != fd_get(er_rtf, FD_RTF_COLCNT)
@@ -377,17 +371,15 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
             return Ok(false);
         }
         for field in [FD_RTF_COLNAMES, FD_RTF_COLTYPES, FD_RTF_COLTYPMODS, FD_RTF_COLCOLLS] {
-            let column = |function| unsafe { borrow_node(fd_ptr(function, field).cast::<PgNode>()) };
-            if !pg_equal(column(rd_rtf), column(er_rtf))? {
+            if !pg_equal(child(rd, field), child(er, field))? {
                 return Ok(false);
             }
         }
-        let rd_fn = fd_ptr(rd_rtf, FD_RTF_EXPR);
-        let er_fn = fd_ptr(er_rtf, FD_RTF_EXPR);
-        if node_tags(rd_fn).1 != NK_FUNC
-            || node_tags(er_fn).1 != NK_FUNC
-            || !no_sql_func(unsafe { borrow_node(rfns) })?
-            || !no_sql_func(unsafe { borrow_node(ffns) })?
+        let rd_expr = child(rd, FD_RTF_EXPR);
+        let er_expr = child(er, FD_RTF_EXPR);
+        let rd_fn = rd_expr.node();
+        let er_fn = er_expr.node();
+        if node_tags(rd_fn).1 != NK_FUNC || node_tags(er_fn).1 != NK_FUNC || !no_sql_func(rfns)? || !no_sql_func(ffns)?
         {
             return Ok(false);
         }
@@ -399,9 +391,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         {
             return Ok(false);
         }
-        let Some(rem) =
-            remap_reader_expr(unsafe { borrow_node(read::func_args(rd_fn)) }, body, reader_varno, depth, false)?
-        else {
+        let Some(rem) = remap_reader_expr(child(rd_expr, FD_FE_ARGS), body, reader_varno, depth, false)? else {
             return Ok(false);
         };
         let Some(rem_f) = self.fold_spine_expr(rem)? else { return Ok(false) };
@@ -412,8 +402,8 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         if !args_match {
             return Ok(false);
         }
-        let er_args_raw = read::func_args(er_fn).cast::<PgNode>();
-        let bad_ev = walk_expr(er_args_raw, true, &mut |n| {
+        let original_args = child(er_expr, FD_FE_ARGS);
+        let bad_ev = walk_expr(original_args.node(), true, &mut |n| {
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
                 let bad = (read::var_levelsup(n) as i32) != er_depth
@@ -429,7 +419,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         if bad_ev {
             return Ok(false);
         }
-        let er_args_node = expressions::copy_node(unsafe { borrow_node(er_args_raw) })?;
+        let er_args_node = expressions::copy_node(original_args)?;
         let er_args = er_args_node.node();
         pg::ast_increment_levels(er_args.cast::<PgNode>(), i64::from(-er_depth), i64::from(er_depth))?;
         let Some(er_f) = self.fold_spine_expr(er_args_node)? else { return Ok(false) };
@@ -457,9 +447,9 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         if pg_contain_volatile(chk_sq_node)? || checks::query_extern_param(chk_sq_node)? != 0 {
             return Ok(false);
         }
-        let l1 = p_lappend(ptr::null_mut(), chk_sq)?;
-        let raises = checks::body_raises(parents_tf, body, unsafe { borrow_node(l1) }, safe_queries, 0)? != 0;
-        p_list_free(l1);
+        let l1 = expressions::append(None, chk_sq_node)?;
+        let raises = checks::body_raises(parents_tf, body, l1, safe_queries, 0)? != 0;
+        p_list_free(l1.node());
         Ok(!raises)
     }
     fn rte_values_lists(&self, rte: NodeOpt<'pg>) -> NodeOpt<'pg> {
@@ -469,7 +459,7 @@ impl<'pg> CtePropsHost for PgCteHost<'pg> {
         super::leaf::child(rtf, FD_RTF_EXPR)
     }
     fn tle_expr(&self, te: NodeOpt<'pg>) -> NodeOpt<'pg> {
-        unsafe { borrow_node(read::tle_expr(te.node())) }
+        child(te, super::leaf::FD_TE_EXPR)
     }
     fn resolve_values_rtes(&mut self, q: NodeOpt<'pg>, outer: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         resolve_values_rtes_rs(q, outer)

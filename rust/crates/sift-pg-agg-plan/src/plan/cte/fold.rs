@@ -2,7 +2,7 @@
 use super::leaf::FoldedCache;
 use crate::ile::{jsonb, safety};
 use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
@@ -10,7 +10,7 @@ use crate::plan::cte::leaf::{
     FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC,
     FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SCALAR_ARR_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT,
     NK_FUNC, NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
-    fd_ptr, fd_set_ptr, node_tags, p_lappend, p_list_free, p_list_nth, p_list_of, with_folded_cache_mut,
+    fd_ptr, fd_set_ptr, node_tags, p_lappend, p_list_free, p_list_nth, with_folded_cache_mut,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks, walk_expr,
@@ -68,7 +68,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         Ok(planner_replaces(p.cast())?
             || safety::outer_refs_node_impl(p, depth)?
             || self.contain_volatile(n)?
-            || !no_sql_func(unsafe { borrow_node(p) })?)
+            || !no_sql_func(Some(n))?)
     }
     fn has_user_func(&mut self, n: Self::Node, stop_at_query: bool) -> Result<bool, SiftError> {
         let jbo = pg::lookup_procedure(0)?.json_builder as u32;
@@ -155,14 +155,13 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         parts: Self::Node,
         rtes: &[Self::Node],
     ) -> Result<Self::Node, SiftError> {
-        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
-        let fq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
-        expressions::copy_bytes((fq).cast(), q.as_ptr(), q_sz)?;
+        let fq_copy = expressions::shallow_query(Some(q))?;
+        let fq = fq_copy.as_ptr();
         fd_set_ptr(fq, FD_Q_TLIST, client::list_ptr(parts.as_ptr().cast(), 0));
         fd_set_ptr(fq, FD_Q_JOINTREE, client::list_ptr(parts.as_ptr().cast(), 1).cast::<c_void>());
         fd_set_ptr(fq, FD_Q_HAVING, client::list_ptr(parts.as_ptr().cast(), 2).cast::<c_void>());
         fd_set_ptr(fq, FD_Q_RTABLE, rtes.iter().copied().map(PgRef::as_ptr).try_fold(ptr::null_mut(), p_lappend)?);
-        unsafe { PgRef::from_raw(fq) }.ok_or_else(|| SiftError::invalid("missing folded query"))
+        Ok(fq_copy)
     }
     fn rte_has_top_jsonb_srf(&mut self, rte: Self::Node) -> Result<bool, SiftError> {
         let rtf = p_list_nth(client::fd_ptr(rte.as_ptr(), FD_RTE_FUNCS), 0).cast::<c_void>();
@@ -222,10 +221,10 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         needs_copy: bool,
         has_dummy_rte: bool,
     ) -> Result<Self::Check, SiftError> {
-        let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let mut free_rt = false;
-        let chk = if needs_copy {
-            let c = pg::ast_copy(f.as_ptr())?;
+        let query = if needs_copy {
+            let copied = expressions::copy_node(Some(f))?.ok_or_else(|| SiftError::invalid("missing query check"))?;
+            let c = copied.as_ptr();
 
             let tail = ctx
                 .ancestors
@@ -240,11 +239,11 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                 ctx.name.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
             )?;
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
-            strip_sublinks(unsafe { borrow_node(c) }, true)?;
-            c
+            strip_sublinks(Some(copied), true)?;
+            copied
         } else {
-            let c = expressions::alloc_zero(q_sz)?;
-            expressions::copy_bytes(c, f.as_ptr(), q_sz)?;
+            let copied = expressions::shallow_query(Some(f))?;
+            let c = copied.as_ptr();
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
             if has_dummy_rte {
                 let dummy = dummy_cte_rte(None)?;
@@ -258,14 +257,10 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                 fd_set_ptr(c, FD_Q_RTABLE, rt);
                 free_rt = true;
             }
-            c
+            copied
         };
-        let nq = expressions::alloc_zero(q_sz)?;
-        expressions::copy_bytes(nq, chk, q_sz)?;
-        fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<PgNode>());
-        let (Some(query), Some(no_quals)) = (unsafe { (PgRef::from_raw(chk), PgRef::from_raw(nq)) }) else {
-            return Err(SiftError::invalid("missing query check"));
-        };
+        let no_quals = expressions::shallow_query(Some(query))?;
+        fd_set_ptr(no_quals.as_ptr(), FD_Q_JOINTREE, ptr::null_mut::<PgNode>());
         Ok(RaiseCheck { query, no_quals, free_rtable: free_rt, needs_copy })
     }
     fn rte_exprs_may_raise(&mut self, check: &Self::Check) -> Result<bool, SiftError> {
@@ -299,20 +294,20 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         )? {
             return Ok(true);
         }
-        let lc = client::fd_ptr(chk, FD_Q_LIMIT_CNT);
-        let lo = client::fd_ptr(chk, FD_Q_LIMIT_OFF);
-        if safety::limit_raises_impl(lc)? || safety::limit_raises_impl(lo)? {
+        let lc = super::leaf::child(Some(check.query), FD_Q_LIMIT_CNT);
+        let lo = super::leaf::child(Some(check.query), FD_Q_LIMIT_OFF);
+        if safety::limit_raises_impl(lc.node())? || safety::limit_raises_impl(lo.node())? {
             return Ok(true);
         }
-        let l5 = p_list_of(&[
-            unsafe { borrow_node(read::query_rtable(chk)) },
+        let l5 = crate::plan::bridge::pg_ast::pg_list_from([
+            super::leaf::child(Some(check.query), super::leaf::FD_Q_RTABLE),
             super::leaf::child(Some(check.query), FD_Q_JOINTREE),
             super::leaf::child(Some(check.query), FD_Q_SETOPS),
-            unsafe { borrow_node(lo) },
-            unsafe { borrow_node(lc) },
+            lo,
+            lc,
         ])?;
-        let qr = safety::query_qual_may_raise_impl(chk, l5)?;
-        p_list_free(l5);
+        let qr = safety::query_qual_may_raise_impl(chk, l5.node())?;
+        p_list_free(l5.node());
         Ok(qr)
     }
     fn own_raises_post_scan(

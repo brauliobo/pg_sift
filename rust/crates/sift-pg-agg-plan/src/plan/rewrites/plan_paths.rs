@@ -675,7 +675,7 @@ pub fn upper_paths_impl(
             scan_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, ge_list)?;
         }
     }
-    order_paths_impl(root, output_rel)
+    order_paths_impl(root_r, output_rel_r)
 }
 
 pub(crate) fn subquery_scope_upper_paths(

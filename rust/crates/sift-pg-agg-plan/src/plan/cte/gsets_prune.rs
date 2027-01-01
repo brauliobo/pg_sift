@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::borrow_node;
+use super::leaf::{child, node_list};
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{node_kind, pg_contain_volatile, pg_equal};
 use crate::plan::bridge::query_tree::PlannerTree;
@@ -13,8 +13,8 @@ use crate::plan::cte::leaf::{
     FD_VAR_LVLSUP, FD_VAR_NULLING, FD_WC_END, FD_WC_PART, FD_WC_START, NK_BOOL, NK_BOOLTEST, NK_FUNC, NK_GF,
     NK_NULLTEST, NK_OP, NK_PHV, NK_QUERY, NK_RELABEL, NK_SAOP, NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR,
     PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE, PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS, PG_GSET_SIMPLE,
-    PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP, PG_SL_ANY, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_member,
-    p_lappend, p_list_len, p_list_slice, pg_is_18_plus,
+    PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP, PG_SL_ANY, fd_get, fd_ptr, fd_set_ptr, node_tags, p_bms_member, p_list_slice,
+    pg_is_18_plus,
 };
 use crate::plan::cte::tree::{WalkCtrl, borrowed_children, postagg_raises};
 use crate::plan::host::client::read;
@@ -23,14 +23,14 @@ use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, cte, pg};
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgIntList, PgRef};
 use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
 use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR};
 fn window_clauses_volatile(q: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
-    for &wc in p_list_slice(fd_ptr(q.as_ptr(), FD_Q_WCLAUSE)) {
-        if pg_contain_volatile(unsafe { borrow_node(fd_ptr(wc, FD_WC_START)) })?
-            || pg_contain_volatile(unsafe { borrow_node(fd_ptr(wc, FD_WC_END)) })?
+    for wc in node_list(child(Some(q), FD_Q_WCLAUSE)).iter() {
+        if pg_contain_volatile(super::leaf::child(wc, FD_WC_START))?
+            || pg_contain_volatile(super::leaf::child(wc, FD_WC_END))?
         {
             return Ok(true);
         }
@@ -48,27 +48,25 @@ pub fn window_isolates_key_rs(
     let Some(q) = q else {
         return Ok(false);
     };
-    let q = q.as_ptr();
-    let key_ungrouped = key_ungrouped.map_or(core::ptr::null_mut(), PgRef::as_ptr);
-    let wcs = p_list_slice(fd_ptr(q, FD_Q_WCLAUSE));
+    let wcs = node_list(child(Some(q), FD_Q_WCLAUSE));
     if wcs.is_empty() {
         return Ok(false);
     }
-    let tlist = read::query_target_list(q).cast::<PgNode>();
-    for &wc in wcs {
-        let parts = p_list_slice(fd_ptr(wc, FD_WC_PART));
+    let tlist = child(Some(q), FD_Q_TLIST);
+    for wc in wcs.iter() {
+        let parts = node_list(child(wc, FD_WC_PART));
         if parts.is_empty() {
             return Ok(false);
         }
         let mut matched = false;
-        for &sgc in parts {
-            if fd_get(sgc, FD_SGC_REF) as u32 == tref {
+        for sgc in parts.iter() {
+            if fd_get(sgc.node(), FD_SGC_REF) as u32 == tref {
                 matched = true;
                 break;
             }
-            let ex = expressions::sort_expression(unsafe { borrow_node(sgc) }, unsafe { borrow_node(tlist) })?.node();
-            let ug = checks::ungroup_expr(q, ex)?;
-            if pg_equal(unsafe { borrow_node(ug) }, unsafe { borrow_node(key_ungrouped) })? {
+            let ex = expressions::sort_expression(sgc, tlist)?;
+            let ug = checks::ungroup_expr(Some(q), ex)?;
+            if pg_equal(ug, key_ungrouped)? {
                 matched = true;
                 break;
             }
@@ -106,11 +104,9 @@ fn strip_nulling_field(
     depth: i32,
 ) -> Result<(), SiftError> {
     if fd_get(node.as_ptr(), lvl_fd) as i32 == depth {
-        let nr = fd_ptr(node.as_ptr(), null_fd);
-        if p_bms_member(nr, group_rti) {
-            let del =
-                expressions::bitmap_delete(expressions::bitmap_copy(unsafe { borrow_node(nr) })?, group_rti as u64)?
-                    .node();
+        let nr = child(Some(node), null_fd);
+        if p_bms_member(nr.node(), group_rti) {
+            let del = expressions::bitmap_delete(expressions::bitmap_copy(nr)?, group_rti as u64)?.node();
             fd_set_ptr(node.as_ptr(), null_fd, del);
         }
     }
@@ -118,8 +114,8 @@ fn strip_nulling_field(
 }
 fn strip_group_nulling_walk(node: Option<PgRef<'_, PgNode>>, group_rti: i32, depth: i32) -> Result<(), SiftError> {
     let Some(node) = node else { return Ok(()) };
-    crate::plan::cte::tree::walk_with_depth(Some(node), depth, 0, &mut |n, d| {
-        let Some(current) = (unsafe { PgRef::from_raw(n) }) else { return Ok(WalkCtrl::Skip) };
+    crate::plan::cte::tree::walk_with_depth(Some(node), depth, 0, &mut |current, d| {
+        let n = current.as_ptr();
         let (_, k, _) = node_tags(n.cast());
         if k == NK_VAR {
             strip_nulling_field(current, FD_VAR_LVLSUP, FD_VAR_NULLING, group_rti, d)?;
@@ -127,7 +123,7 @@ fn strip_group_nulling_walk(node: Option<PgRef<'_, PgNode>>, group_rti: i32, dep
         }
         if k == NK_PHV {
             strip_nulling_field(current, FD_PHV_LVLSUP, FD_PHV_NULLING, group_rti, d)?;
-            strip_group_nulling_walk(unsafe { PgRef::from_raw(fd_ptr(n, FD_PHV_EXPR)) }, group_rti, d)?;
+            strip_group_nulling_walk(child(Some(current), FD_PHV_EXPR), group_rti, d)?;
             return Ok(WalkCtrl::Skip);
         }
         Ok(WalkCtrl::Recurse)
@@ -151,16 +147,15 @@ impl GsetHost for PlannerTree<'_> {
         want_prune: bool,
     ) -> Result<(bool, bool, bool), SiftError> {
         let p = q.as_ptr();
+        let tl = super::leaf::child(Some(q), FD_Q_TLIST);
         let (mut qs, mut ps, mut pe) = (false, false, false);
-        let jt = fd_ptr(p, FD_Q_JOINTREE).cast::<PgNode>();
+        let jt = child(Some(q), FD_Q_JOINTREE);
         if want_quals_pass
             && !rtable_has_lateral(q)
-            && (jt.is_null()
-                || (!pg_contain_volatile(unsafe { borrow_node(jt) })?
-                    && checks::query_qual_raises(unsafe { borrow_node(p) }, unsafe { borrow_node(jt) })? == 0))
+            && (jt.is_none() || (!pg_contain_volatile(jt)? && checks::query_qual_raises(Some(q), jt)? == 0))
         {
             qs = true;
-            let tl = read::query_target_list(p).cast::<PgNode>();
+
             if fd_ptr(p, FD_Q_LIMIT_CNT).is_null()
                 && fd_ptr(p, FD_Q_LIMIT_OFF).is_null()
                 && fd_get(p, FD_Q_ROWMARKS) == 0
@@ -172,12 +167,12 @@ impl GsetHost for PlannerTree<'_> {
                 && fd_ptr(p, FD_Q_HAVING).is_null()
                 && fd_get(p, FD_Q_DCLAUSE) == 0
                 && fd_get(p, FD_Q_HAS_DIST_ON) == 0
-                && !pg_contain_volatile(unsafe { borrow_node(tl) })?
+                && !pg_contain_volatile(tl)?
                 && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
-                && checks::sorts_raise(unsafe { borrow_node(p) })? == 0
+                && checks::sorts_raise(Some(q))? == 0
             {
-                let stripped = checks::strip_arithmetic(Some(q), unsafe { borrow_node(tl) })?.cast::<PgNode>();
-                ps = checks::query_expr_raises(unsafe { borrow_node(p) }, unsafe { borrow_node(stripped) })? == 0;
+                let stripped = checks::strip_arithmetic(Some(q), tl)?;
+                ps = checks::query_expr_raises(Some(q), stripped)? == 0;
             }
         }
         if want_prune
@@ -191,33 +186,26 @@ impl GsetHost for PlannerTree<'_> {
             && fd_get(p, FD_Q_DCLAUSE) == 0
             && fd_get(p, FD_Q_HAS_DIST_ON) == 0
             && checks::having_safe(Some(q))? != 0
-            && !pg_contain_volatile(unsafe { borrow_node(read::query_target_list(p)) })?
+            && !pg_contain_volatile(tl)?
             && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
-            && checks::sorts_raise(unsafe { borrow_node(p) })? == 0
+            && checks::sorts_raise(Some(q))? == 0
         {
-            let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
-            let chk = expressions::alloc_zero(q_sz)?;
-            expressions::copy_bytes(chk, p.cast(), q_sz)?;
-            fd_set(
-                chk,
-                FD_Q_TLIST,
-                (checks::strip_arithmetic(Some(q), unsafe { borrow_node(read::query_target_list(p)) })?) as usize
-                    as u64,
-            );
+            let chk_copy = expressions::shallow_query(Some(q))?;
+            let chk = chk_copy.as_ptr();
+            fd_set_ptr(chk, FD_Q_TLIST, checks::strip_arithmetic(Some(q), tl)?.node());
             fd_set_ptr(
                 chk,
                 FD_Q_HAVING,
-                expressions::copy_node(unsafe { borrow_node(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()) })?
-                    .cast::<PgNode>(),
+                expressions::copy_node(super::leaf::child(Some(q), FD_Q_HAVING))?.cast::<PgNode>(),
             );
-            pe = !postagg_raises(unsafe { borrow_node(chk) }, false, false, true)?;
+            pe = !postagg_raises(Some(chk_copy), false, false, true)?;
             pg::free(chk)?;
         }
         Ok((qs, ps, pe))
     }
     fn expr_step(&mut self, n: Self::Node) -> Result<GsetHostExpr<Self::Node, Self::List>, SiftError> {
         let p = n.as_ptr();
-        match node_kind(unsafe { borrow_node(p) }) {
+        match node_kind(Some(n)) {
             PG_NODE_VAR => {
                 let v = crate::plan::bridge::pg_ast::var_snapshot(n);
                 return Ok(if v.levelsup == 0 && v.varattno > 0 {
@@ -227,16 +215,13 @@ impl GsetHost for PlannerTree<'_> {
                 });
             }
             PG_NODE_LIST => {
-                return Ok(GsetHostExpr::BoolOp {
-                    op: GsetBoolOp::And,
-                    args_list: unsafe { PgListRef::from_raw(p.cast()) },
-                });
+                return Ok(GsetHostExpr::BoolOp { op: GsetBoolOp::And, args_list: node_list(Some(n)) });
             }
             _ => {}
         }
         let (_, k, _) = node_tags(p);
-        let arg = |field| unsafe { PgRef::from_raw(fd_ptr(p, field)) };
-        let args = |field| unsafe { PgListRef::from_raw(fd_ptr(p, field).cast()) };
+        let arg = |field| child(Some(n), field);
+        let args = |field| node_list(arg(field));
         Ok(match k {
             NK_RELABEL => GsetHostExpr::Relabel(arg(FD_RELABEL_ARG)),
             NK_OP | NK_FUNC => {
@@ -310,9 +295,9 @@ impl GsetHost for PlannerTree<'_> {
         if resjunk {
             return Ok(out);
         }
-        let expr = read::tle_expr(t).cast::<PgNode>();
+        let expr = child(Some(te), super::leaf::FD_TE_EXPR);
         if want_plain {
-            let v = crate::pg::node_ptr(checks::plain_var(expr)?);
+            let v = crate::pg::node_ptr(checks::plain_var(expr.node())?);
             if !v.is_null() {
                 let att = read::var_attno(v) as i16;
                 if att > 0 {
@@ -323,40 +308,26 @@ impl GsetHost for PlannerTree<'_> {
         }
         if want_group {
             let sgref = fd_get(t, FD_TE_SGREF) as u32;
-            let ku = checks::ungroup_expr(p, expr)?;
-            let tl = read::query_target_list(p).cast::<PgNode>();
+            let ku = checks::ungroup_expr(Some(q), expr)?;
+            let tl = child(Some(q), FD_Q_TLIST);
             let mut mref = 0u32;
-            for &sgc in p_list_slice(fd_ptr(p, FD_Q_GCLAUSE)) {
-                let r = fd_get(sgc, FD_SGC_REF) as u32;
+            for sgc in node_list(child(Some(q), FD_Q_GCLAUSE)).iter() {
+                let r = fd_get(sgc.node(), FD_SGC_REF) as u32;
                 if (sgref != 0 && r == sgref)
-                    || pg_equal(unsafe { borrow_node(ku) }, unsafe {
-                        borrow_node(checks::ungroup_expr(
-                            p,
-                            expressions::sort_expression(borrow_node(sgc), borrow_node(tl))?.node(),
-                        )?)
-                    })?
+                    || pg_equal(ku, checks::ungroup_expr(Some(q), expressions::sort_expression(sgc, tl)?)?)?
                 {
                     mref = r;
                     break;
                 }
             }
-            if mref != 0
-                && (fd_get(p, FD_Q_HAS_WIN) == 0
-                    // SAFETY: `p` and `ku` are live PG nodes from `GsetHost`.
-                    || window_isolates_key_rs(
-                        Some(q),
-                        mref,
-                        unsafe { PgRef::from_raw(ku) },
-                    )?)
-            {
+            if mref != 0 && (fd_get(p, FD_Q_HAS_WIN) == 0 || window_isolates_key_rs(Some(q), mref, ku)?) {
                 out.group_ref = mref;
             }
         }
         Ok(out)
     }
     fn window_plain_var(&mut self, q: Self::Node, sgc: Self::Node) -> Result<(u32, i16), SiftError> {
-        let ex = expressions::sort_expression(Some(sgc), unsafe { borrow_node(read::query_target_list(q.as_ptr())) })?
-            .cast::<PgNode>();
+        let ex = expressions::sort_expression(Some(sgc), child(Some(q), FD_Q_TLIST))?.cast::<PgNode>();
         let v = crate::pg::node_ptr(checks::plain_var(ex)?);
         if !v.is_null() {
             let att = read::var_attno(v) as i16;
@@ -377,7 +348,7 @@ impl GsetHost for PlannerTree<'_> {
     }
     fn expand_sets(&mut self, q: Self::Node, max_sets: i32) -> Result<Self::List, SiftError> {
         let sets = expressions::group_sets(Some(q), max_sets as i64 as u64)?;
-        Ok(unsafe { PgListRef::from_raw(sets.cast()) })
+        Ok(node_list(sets))
     }
     fn clear_plain_gsets(&mut self, q: Self::Node) -> Result<(), SiftError> {
         client::fd_set(q.as_ptr(), FD_Q_GSETS, 0);
@@ -396,24 +367,17 @@ impl GsetHost for PlannerTree<'_> {
         Ok(())
     }
     fn apply_kept_sets(&mut self, q: Self::Node, sets_list: Self::List, kept_indices: &[u32]) -> Result<(), SiftError> {
-        let mut out = core::ptr::null_mut();
+        let mut out = None;
         for &idx in kept_indices {
-            let s = sets_list.get(idx as usize).map_or(core::ptr::null_mut(), PgRef::as_ptr);
-            let kind = if s.is_null() { PG_GSET_EMPTY } else { PG_GSET_SIMPLE };
-            let cp_node = expressions::copy_list(unsafe { borrow_node(s) })?;
-
-            let gs = expressions::grouping_set(kind, cp_node)?.node();
-            out = p_lappend(out, gs)?;
+            let set = sets_list.get(idx as usize);
+            let kind = if set.is_none() { PG_GSET_EMPTY } else { PG_GSET_SIMPLE };
+            let gs = expressions::grouping_set(kind, expressions::copy_list(set)?)?;
+            out = expressions::append(out, gs)?;
         }
-        let final_gs = if p_list_len(out) == 1 {
-            out
-        } else {
-            p_lappend(
-                core::ptr::null_mut(),
-                expressions::grouping_set(PG_GSET_SETS, unsafe { borrow_node(out) })?.node(),
-            )?
-        };
-        client::fd_set_ptr(q.as_ptr(), FD_Q_GSETS, final_gs);
+        if kept_indices.len() != 1 {
+            out = expressions::append(None, expressions::grouping_set(PG_GSET_SETS, out)?)?;
+        }
+        client::fd_set_ptr(q.as_ptr(), FD_Q_GSETS, out.node());
         client::fd_set(q.as_ptr(), FD_Q_GDISTINCT, 0);
         Ok(())
     }

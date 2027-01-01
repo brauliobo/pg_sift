@@ -8,7 +8,6 @@ use crate::plan::cte::adaptive_keys::{
 };
 use crate::plan::cte::cols_api::{
     member_vatt_rs, plan_index_rs, plan_json_vars_or_test_rs, plan_read_column_rs, plan_table_rs, resolve_column_rs,
-    resolve_datum_col_rs,
 };
 use crate::plan::cte::engines::run_resolve_rte_values_rows_rs;
 use crate::plan::cte::gsets_prune::window_isolates_key_rs;
@@ -17,7 +16,7 @@ use crate::plan::cte::lateral::{
     lateral_drop_unused_rs, lateral_inline_laterals_rs, lateral_inline_mappings_rs, lateral_place_dimension_unnests_rs,
     lateral_raising_ok_rs,
 };
-use crate::plan::cte::leaf::{folded_cache_new, p_list_free};
+use crate::plan::cte::leaf::folded_cache_new;
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::read::run_cte_readers_raise_alike_rs;
 use crate::plan::cte::scan::{plan_has_repeated_lateral_work_rs, tuplestore_cost_rs};
@@ -31,7 +30,7 @@ use sift_pg_sys::pg::Node;
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::hoist_driver::{
     run_collect_deferred_fences, run_hoist_in_body_and_deps, run_join_needs_deferred_fence, run_needs_materialization,
-    run_prepare_safe_queries, run_restore_deferred_fences, run_tag_deferred_fences, run_wrap_deferred_fences,
+    run_restore_deferred_fences, run_tag_deferred_fences, run_wrap_deferred_fences,
 };
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 use sift_plan_ir::cte::join_order_driver::run_test_unmapped_cte_scan;
@@ -69,7 +68,8 @@ pub unsafe extern "C" fn sift_agg_plan_table(p: *mut PgNode, r: u32) -> bool {
 pub unsafe extern "C" fn sift_agg_resolve_column(c: *mut PgNode, e: *mut PgNode, n: bool, o: *mut PgNode) -> bool {
     // SAFETY: caller passes a live `CSiftAggCol` out pointer.
     planner_entry(|| {
-        resolve_column_rs(unsafe { PgRef::from_raw(c) }, (e) as usize as u64, n, unsafe { &mut *o.cast() })
+        let (plan, expr, out) = unsafe { (PgRef::from_raw(c), PgRef::from_raw(e), &mut *o.cast()) };
+        resolve_column_rs(plan, expr, n, false, out)
     })
 }
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut PgNode) {
@@ -107,12 +107,12 @@ pub fn sift_cte_collect_deferred_fences<'pg>(
 ) -> Result<Vec<DeferredFence<NodeOpt<'pg>>>, SiftError> {
     run_collect_deferred_fences(&mut PgCteHost::default(), r, d)
 }
-pub fn sift_cte_cols_read(
-    q: NodeOpt<'_>,
+pub fn sift_cte_cols_read<'pg>(
+    q: NodeOpt<'pg>,
     rti: u32,
     all: bool,
-    u: NodeOpt<'_>,
-) -> Result<(*mut PgNode, bool), SiftError> {
+    u: NodeOpt<'pg>,
+) -> Result<(NodeOpt<'pg>, bool), SiftError> {
     child_cols_read(q, rti, all, u, None, false)
 }
 pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut PgNode, q: *mut PgNode, qa: bool) -> bool {
@@ -161,17 +161,6 @@ pub(crate) fn prepare_filters_impl(q: NodeOpt<'_>, pr: bool) -> Result<*mut PgNo
     let filters = run_prepare_filters(&mut PgCteHost::default(), q, pr)?;
     pg_list_from(filters).map(NodePtr::node)
 }
-pub fn sift_cte_prepare_safe_queries(
-    t: NodeOpt<'_>,
-    ow: NodeOpt<'_>,
-    b: NodeOpt<'_>,
-    d: NodeOpt<'_>,
-    rb: bool,
-    sq: NodeOpt<'_>,
-) -> Result<Option<(*mut PgNode, bool)>, SiftError> {
-    Ok(run_prepare_safe_queries(&mut PgCteHost::default(), t, ow, b, d, rb, sq)?
-        .map(|(queries, rewritten)| (queries.node(), rewritten)))
-}
 pub unsafe extern "C" fn sift_cte_probe_once_end(ob: bool) {
     planner_entry(|| probe_once_end_rs(ob))
 }
@@ -182,9 +171,7 @@ pub fn sift_cte_prune_materialized_outputs(q: NodeOpt<'_>) -> Result<bool, SiftE
     run_prune_materialized_outputs(&mut PgCteHost::default(), q)
 }
 pub fn sift_cte_quals_ec_safe(q: NodeOpt<'_>, fl: u8) -> Result<bool, SiftError> {
-    let (ok, seen) = run_quals_ec_safe_seen_rs(q, fl, None)?;
-    p_list_free(crate::pg::node_ptr(seen));
-    Ok(ok)
+    run_quals_ec_safe_seen_rs(q, fl, &mut Vec::new())
 }
 pub unsafe extern "C" fn sift_cte_readers_raise_alike(
     t: *mut PgNode,
@@ -203,14 +190,15 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
     dr: *mut PgNode,
 ) -> bool {
     planner_entry(|| {
+        let [top, owner, cte, cache, safe_queries] = unsafe { [t, ow, c, fc, sq].map(|p| PgRef::from_raw(p)) };
         let res = run_cte_readers_raise_alike_rs(
-            unsafe { PgRef::from_raw(t) },
-            unsafe { PgRef::from_raw(ow) },
-            unsafe { PgRef::from_raw(c) },
-            unsafe { PgRef::from_raw(fc) },
+            top,
+            owner,
+            cte,
+            cache,
             pr,
             mc,
-            unsafe { PgRef::from_raw(sq) },
+            safe_queries,
             fw,
             !fj.is_null(),
             !mb.is_null(),
@@ -224,11 +212,11 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
                 if let Some(full_join) = fj.cast::<bool>().as_mut() {
                     *full_join |= res.full_join_order;
                 }
-                sift_pg_base::guard::write_opt(fr.cast(), res.fence_rtes as *mut PgList);
-                sift_pg_base::guard::write_opt(dr.cast(), res.deferred_fence_rtes as *mut PgList);
+                sift_pg_base::guard::write_opt(fr.cast(), res.fence_rtes.cast::<PgList>());
+                sift_pg_base::guard::write_opt(dr.cast(), res.deferred_fence_rtes.cast::<PgList>());
             }
             if res.keep_mat {
-                sift_pg_base::guard::write_opt(mb.cast(), res.mat_barriers as *mut PgList);
+                sift_pg_base::guard::write_opt(mb.cast(), res.mat_barriers.cast::<PgList>());
             }
         }
         Ok(res.ok)
@@ -381,7 +369,7 @@ pub unsafe extern "C" fn sift_rs_cte_member_att(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            let (number, ty) = member_vatt_rs((arg) as usize as u64, (expr.cast_mut()) as usize as u64)?;
+            let (number, ty) = member_vatt_rs(PgRef::from_raw(arg), PgRef::from_raw(expr))?;
             *att = number;
             if number != 0 {
                 *typid = ty;
@@ -401,12 +389,7 @@ pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = resolve_datum_col_rs(
-                PgRef::from_raw(cx),
-                (expr.cast_mut()) as usize as u64,
-                numeric,
-                &mut *column.cast(),
-            )?;
+            *out = resolve_column_rs(PgRef::from_raw(cx), PgRef::from_raw(expr), numeric, true, &mut *column.cast())?;
             Ok(())
         })
     }

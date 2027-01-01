@@ -223,14 +223,14 @@ pub(crate) fn contains_equal<H: PgAstRead + ?Sized>(h: &mut H, seen: &[Node<H>],
 }
 
 /// Fetches 1-based `rti` from `q->rtable` when in range.
-pub(crate) fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: Node<H>, rti: u32) -> Option<Node<H>> {
+pub fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: Node<H>, rti: u32) -> Option<Node<H>> {
     let idx = rti.checked_sub(1)? as usize;
     let rt = h.query_info(Some(q?)).rtable;
     (idx < h.list_len(rt)).then(|| h.list_nth(rt, idx))
 }
 
 /// Finds a named `CommonTableExpr` in `owner->cteList`.
-pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(
+pub fn find_cte_by_name<H: PgAstRead + ?Sized>(
     h: &H,
     owner: Node<H>,
     name: &str,

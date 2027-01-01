@@ -68,6 +68,8 @@ impl PgAstHost for LeftHost<'_> {
         let mut out = [0u64; 4];
         let a_ptr = crate::pg::node_ptr(a);
         let b_ptr = crate::pg::node_ptr(b);
+        // SAFETY: the engine passes back the node it is reading as `a`, or null.
+        let node = unsafe { borrow_node(a_ptr) };
         match op {
             100 => {
                 if c != 0 {
@@ -76,28 +78,22 @@ impl PgAstHost for LeftHost<'_> {
                     let oq = p_u64s_to_list(in_u64)?;
                     let tr = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
                     let mut host = PgCteHost::default();
-                    let ok = run_series_nonempty_ex(
-                        &mut host,
-                        unsafe { borrow_node(a_ptr) },
-                        unsafe { borrow_node(oq) },
-                        b as u8,
-                        unsafe { borrow_node(tr) },
-                    )?;
-                    p_bms_free(tr);
+                    let ok = run_series_nonempty_ex(&mut host, node, unsafe { borrow_node(oq) }, b as u8, tr)?;
+                    p_bms_free(tr.node());
                     p_list_free(oq);
                     out[0] = u64::from(ok);
                 }
             }
             103 => {
                 let mut host = PgCteHost::default();
-                let ok = run_series_nonempty_direct(&mut host, unsafe { borrow_node(a_ptr) }, in_u64)?
+                let ok = run_series_nonempty_direct(&mut host, node, in_u64)?
                     || (run_target_series_nonempty_direct(a, in_u64)? && run_values_query_quiet_direct(a, in_u64)?)
                     || (b == 0 && fd_get(a_ptr, FD_Q_HAS_SRFS) != 0);
                 out[0] = u64::from(ok);
             }
             101 => {
                 if let Some(cx) = self.cx {
-                    out[0] = u64_p(folded_query_cached_rs(cx.folded_cache, unsafe { borrow_node(a_ptr) })?.node());
+                    out[0] = u64_p(folded_query_cached_rs(cx.folded_cache, node)?.node());
                 }
             }
             102 => {
@@ -198,13 +194,77 @@ pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: NodeOpt<'_>) -
     run_left_nonempty_walk(&mut host, q, stack, leaf_rtr, 2, &tracked)
 }
 
-pub fn run_quals_ec_safe_seen_rs(
-    quals: NodeOpt<'_>,
+fn ec_clause(node: NodeOpt<'_>) -> Result<sift_vec::cte_plan::left_lat_engine::EcClause<NodeOpt<'_>>, SiftError> {
+    use super::leaf::{
+        FD_NTEST_ARG, FD_OPER_ARGS, NK_CONST, NK_NULLTEST, NK_OP, PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, child,
+        node_list,
+    };
+    use super::tree::unwrap_relabel;
+    use crate::plan::host::cte::expressions;
+    use sift_vec::cte_plan::left_lat_engine::EcClause;
+    let kind = node_tags(node.node()).1;
+    if kind == NK_CONST {
+        let info = super::engines::rewrite_const(node)?;
+        return Ok(EcClause::Constant { null: info[0] != 0, truth: info[3] != 0 });
+    }
+    let level_zero = expressions::vars_at_level(node, 0)? != 0;
+    if kind == NK_NULLTEST {
+        let test = read::null_test(node.node());
+        return Ok(EcClause::NullTest {
+            level_zero,
+            not_null: test == PG_NTEST_IS_NOT_NULL,
+            is_null: test == PG_NTEST_IS_NULL,
+            row: read::null_row(node.node()) != 0,
+            arg: unwrap_relabel(child(node, FD_NTEST_ARG)),
+        });
+    }
+    if kind != NK_OP {
+        return Ok(EcClause::Unsupported);
+    }
+    let args = node_list(child(node, FD_OPER_ARGS));
+    if args.len() != 2 {
+        return Ok(EcClause::Unsupported);
+    }
+    let a = unwrap_relabel(args.get(0));
+    let b = unwrap_relabel(args.get(1));
+    let (lhs, constant) = if node_tags(b.node()).1 == NK_CONST {
+        (a, b)
+    } else if node_tags(a.node()).1 == NK_CONST {
+        (b, a)
+    } else {
+        return Ok(EcClause::Unsupported);
+    };
+    if lhs.is_none() {
+        return Ok(EcClause::Unsupported);
+    }
+    let info = super::engines::rewrite_operator(node)?;
+    Ok(EcClause::Operator {
+        level_zero,
+        builtin: info[2] != 0,
+        hashable: info[3] != 0,
+        raises: checks::may_raise(node)? != 0,
+        lhs,
+        null_constant: read::const_isnull(constant.node()) != 0,
+    })
+}
+
+pub fn run_quals_ec_safe_seen_rs<'pg>(
+    quals: NodeOpt<'pg>,
     flags: u8,
-    seen_in: NodeOpt<'_>,
-) -> Result<(bool, u64), SiftError> {
-    let mut host = LeftHost { cx: None };
-    run_quals_ec_safe(&mut host, u64_p(quals.node()), flags, u64_p(seen_in.node()))
+    seen: &mut Vec<NodeOpt<'pg>>,
+) -> Result<bool, SiftError> {
+    use crate::plan::host::cte::expressions;
+    run_quals_ec_safe(
+        expressions::implicit_ands(quals)?.iter().map(ec_clause),
+        flags,
+        seen,
+        |node| {
+            Ok((node_tags(node.node()).1 == NK_VAR)
+                .then(|| (read::var_levelsup(node.node()) as i32, read::var_attno(node.node()) as i32)))
+        },
+        |node| Ok(expressions::has_vars(node)? != 0),
+        |a, b| Ok(expressions::equal(a, b)? != 0),
+    )
 }
 
 impl LeftLatCx<'_> {

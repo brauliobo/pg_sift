@@ -46,7 +46,7 @@ use sift_vec::cte_plan::pg::PgAstHost;
 use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok, run_values_query_inspect,
 };
-fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
+pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
     let q = q.node();
     if q.is_null() {
         return 0;
@@ -99,11 +99,13 @@ fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
 }
 pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0; 4];
-    let n = if b == 1 { unwrap_relabel(crate::pg::node_ptr(a)) } else { crate::pg::node_ptr(a) };
+    let input = unsafe { borrow_node(crate::pg::node_ptr(a)) };
+    let current = if b == 1 { unwrap_relabel(input) } else { input };
+    let n = current.node();
     if !n.is_null() {
-        if expressions::is_not(unsafe { borrow_node(n) })? != 0 {
+        if expressions::is_not(current)? != 0 {
             out[0] = 14;
-            out[1] = (expressions::not_arg(unsafe { borrow_node(n) })?.node()) as usize as u64;
+            out[1] = (expressions::not_arg(current)?.node()) as usize as u64;
         } else {
             let (_, k, _) = node_tags(n.cast());
             out[0] = match k {
@@ -176,16 +178,16 @@ pub(super) fn rewrite_const(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     Ok([isnull, ty, val, is_true])
 }
 pub(super) fn rewrite_operator(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let a = a.node();
-    let args = read::op_args(a).cast::<c_void>();
-    let opno = read::op_no(a) as u32;
-    let hj = if p_list_len(args.cast()) == 2 {
-        let t0 = expressions::expression_info(unsafe { borrow_node(p_list_nth(args.cast(), 0)) })?[0];
+    let args = super::leaf::child(a, super::leaf::FD_OPER_ARGS);
+    let cells = super::leaf::node_list(args);
+    let opno = read::op_no(a.node()) as u32;
+    let hj = if cells.len() == 2 {
+        let t0 = expressions::expression_info(cells.get(0))?[0];
         u64::from((cte::operator_flags(u64::from(opno), t0)? & 2) != 0)
     } else {
         0
     };
-    Ok([u64_p(args), u64::from(opno), u64::from(opno < PL_FIRST_NORMAL_OID), hj])
+    Ok([u64_p(args.node()), u64::from(opno), u64::from(opno < PL_FIRST_NORMAL_OID), hj])
 }
 pub(super) fn rewrite_function(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     let a = a.node();
@@ -199,6 +201,9 @@ pub(super) fn rewrite_function(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
 }
 mod ast;
 struct SeriesHost;
+fn expr_of(target: NodeOpt<'_>) -> NodeOpt<'_> {
+    super::leaf::child(target, super::leaf::FD_TE_EXPR)
+}
 impl PgAstHost for SeriesHost {
     type Error = SiftError;
     fn ast(&self) -> &impl sift_vec::cte_plan::pg::CteRead<Error = SiftError> {
@@ -217,6 +222,8 @@ impl PgAstHost for SeriesHost {
         let mut out = [0u64; 4];
         let a_ptr = crate::pg::node_ptr(a);
         let b_ptr = crate::pg::node_ptr(b);
+        // SAFETY: operations that read `a` as a node receive one from the engine, or null.
+        let node = unsafe { borrow_node(a_ptr) };
         match op {
             300 => {
                 let (mut count, mut series, mut bad) = (0u64, ptr::null_mut(), false);
@@ -293,7 +300,7 @@ impl PgAstHost for SeriesHost {
                 })?);
             }
             303 => {
-                if let Some(f) = fold_values_expr(unsafe { borrow_node(a_ptr) })? {
+                if let Some(f) = fold_values_expr(node)? {
                     out[0] = 1;
                     out[1] = u64_p(f.node());
                 }
@@ -363,17 +370,11 @@ impl PgAstHost for SeriesHost {
                     let row = if p_list_len(b_ptr) == 1 { p_list_nth(b_ptr, 0) } else { ptr::null_mut() };
                     let keep_v = in_u64.first().copied().unwrap_or(0) as u32;
                     let expr = if row.is_null() {
-                        Some(unsafe { borrow_node(read::tle_expr(a_ptr)) })
+                        Some(expr_of(node))
                     } else {
-                        series_subst_mutator(
-                            unsafe { borrow_node(read::tle_expr(a_ptr)) },
-                            c as u32,
-                            keep_v,
-                            0,
-                            None,
-                            None,
-                            unsafe { borrow_node(row) },
-                        )?
+                        series_subst_mutator(expr_of(node), c as u32, keep_v, 0, None, None, unsafe {
+                            borrow_node(row)
+                        })?
                     };
                     if let Some(ex) = expr {
                         let (ok, f) = fold_expression(ex, 2, 0)?;

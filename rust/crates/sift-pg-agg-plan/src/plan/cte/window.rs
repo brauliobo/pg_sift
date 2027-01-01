@@ -1,23 +1,21 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::exports::{sift_cte_planner_replaces, sift_cte_quals_ec_safe};
+use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::pb::backend::run::path_properties;
-use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::window_driver::{CteWindowHost, WinTleInfo};
 use sift_plan_ir::pg_ast::PgVarInfo;
 
 impl CteWindowHost for PlannerTree<'_> {
     fn pull_vars(&mut self, n: Self::Node) -> Result<Vec<PgVarInfo>, SiftError> {
-        let list =
-            unsafe { PgListRef::<PgNode>::from_raw(path_properties::window_vars(PgRef::from_raw(n.as_ptr()))?.cast()) };
+        let list = super::leaf::node_list(expressions::pull_vars(Some(n))?);
         Ok(list.iter().flatten().map(crate::plan::bridge::pg_ast::var_snapshot).collect())
     }
     fn and_clauses(&mut self, quals: Option<Self::Node>) -> Result<Self::List, SiftError> {
-        let clauses = pg::ast_ands_implicit(quals.map_or(core::ptr::null_mut(), PgRef::as_ptr))?;
-        Ok(unsafe { PgListRef::from_raw(clauses.cast()) })
+        expressions::implicit_ands(quals)
     }
     fn tle_by_resno(&self, tlist: Self::List, resno: i16) -> Option<WinTleInfo<Self::Node>> {
         path_properties::window_target(tlist, resno)
@@ -29,7 +27,7 @@ impl CteWindowHost for PlannerTree<'_> {
         sift_cte_planner_replaces(Some(n))
     }
     fn replaces_targets(&mut self, list: Self::List) -> Result<bool, SiftError> {
-        sift_cte_planner_replaces(unsafe { PgRef::from_raw(list.as_ptr().cast()) })
+        super::tree::planner_replaces(list.as_ptr().cast())
     }
     fn sgc_expr(&mut self, sgc: Self::Node, tlist: Self::List) -> Result<Option<Self::Node>, SiftError> {
         let expr = pg::sort_expression(sgc.as_ptr(), tlist.as_ptr().cast())?;

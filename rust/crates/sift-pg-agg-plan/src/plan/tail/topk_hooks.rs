@@ -15,12 +15,13 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, make_query_impl};
 use crate::plan::bridge::pg::{
     bms_is_member, copy_node, copy_object, expr_type_mod_coll, lappend, lcons, list_copy_head, list_first, list_len,
-    list_make1, list_make1_oid, list_make2, list_make3, list_nth, list_ptrs, make_ands_explicit, make_int4_const,
-    make_int8_const, make_null_test, make_opclause, make_tlist_entry, pg_equal, run_pg, tag_of,
+    list_make1, list_make1_oid, list_make3, list_nth, list_ptrs, make_ands_explicit, make_int4_const, make_int8_const,
+    make_null_test, make_opclause, make_tlist_entry, pg_equal, run_pg, tag_of,
 };
-use crate::plan::bridge::pg_ast::NodePtr;
+use crate::plan::bridge::pg_ast::{NodePtr, pg_list_from};
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::F_COUNT_ANY;
+use crate::plan::cte::leaf::{FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE, child, node_list};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{fields, rewrite as nodes, snapshot};
@@ -38,9 +39,10 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 fn limit_plus_offset(q: NodeOpt<'_>, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
-    let q2 = nodes::ordering(q.node());
+    let limit_count = child(q, FD_Q_LIMIT_CNT);
+    let offset_count = child(q, FD_Q_LIMIT_OFF);
     let b = |bit: u32| ((f >> bit) & 1) != 0;
-    let (lim_p, off_p) = (crate::pg::node_ptr(q2[2]), crate::pg::node_ptr(q2[3]));
+    let (lim_p, off_p) = (limit_count.node(), offset_count.node());
     if b(12)
         || b(4)
         || (!with_ties && !b(18))
@@ -78,19 +80,20 @@ fn given_count(n: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 pub(crate) fn rows_count_of_impl<'pg>(q: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let f = nodes::query(q.node())[0];
-    let q2 = nodes::ordering(q.node());
+    let limit_count = child(q, FD_Q_LIMIT_CNT);
+    let offset_count = child(q, FD_Q_LIMIT_OFF);
     let b = |bit: u32| ((f >> bit) & 1) != 0;
-    if !b(13) || b(12) || b(4) || !b(18) || q2[2] == 0 {
+    if !b(13) || b(12) || b(4) || !b(18) || limit_count.is_none() {
         return Ok(None);
     }
-    let pair = list_make2(q2[2], q2[3])?;
-    if !crate::ile::safety::node_has_extern_param_impl(pair)?
-        || !given_count(unsafe { borrow_node(crate::pg::node_ptr(q2[2])) })?
-        || !given_count(unsafe { borrow_node(crate::pg::node_ptr(q2[3])) })?
+    let pair = pg_list_from([limit_count, offset_count])?;
+    if !crate::ile::safety::node_has_extern_param_impl(pair.node())?
+        || !given_count(limit_count)?
+        || !given_count(offset_count)?
     {
         return Ok(None);
     }
-    Ok(unsafe { borrow_node(pair) })
+    Ok(pair)
 }
 pub(crate) fn topk_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
     let f = nodes::query(q.node())[0];
@@ -122,7 +125,7 @@ pub fn limit_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
         return Ok(0);
     }
     let lim = snapshot::expression_limits().lock_k as i64;
-    limit_plus_offset(unsafe { borrow_node(q.as_ptr()) }, lim, false)
+    limit_plus_offset(q, lim, false)
 }
 pub(crate) fn order_items_impl(
     q: NodeOpt<'_>,
@@ -174,36 +177,32 @@ pub fn topk_paths_impl(
     input_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
     output_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<(), SiftError> {
+    let parse = crate::pg::opt_abi(root.parse());
     let root = root.as_ptr().cast::<PgNode>();
-    let input_rel = input_rel.as_ptr().cast::<PgNode>();
-    let parse = read::planner_parse(root).cast::<c_void>();
-    let k = topk_of_impl(unsafe { borrow_node(parse) })?;
+    let k = topk_of_impl(parse)?;
     let target = nodes::upper_target(root, snapshot::planner_constants().ordered);
-    let kind = ((nodes::relation(input_rel.cast())[0] >> 16) & 0xFF) as u32;
+    let kind = ((nodes::relation(input_rel.as_ptr().cast())[0] >> 16) & 0xFF) as u32;
     if k == 0 || target == 0 || kind != RELOPT_UPPER_REL {
         return Ok(());
     }
     let force = snapshot::planner_settings().flags & 2 != 0;
     let group_methods = snapshot::plan_methods().group;
-    let paths: Vec<_> = list_ptrs(read::relopt_pathlist(input_rel).cast()).collect();
+    let paths: Vec<_> =
+        input_rel.pathlist().iter().flatten().filter_map(|p| p.cast::<sift_pg_sys::pg::CustomPath>()).collect();
     let mut cheapest = f64::MAX;
     if force {
-        for &p in &paths {
-            if tag_of(p) == TAG_CUSTOM_PATH {
-                let tc = f64::from_bits(read::path_total(p));
-                if tc < cheapest {
-                    cheapest = tc;
-                }
+        for p in &paths {
+            let tc = f64::from_bits(read::path_total(p.as_ptr().cast::<PgNode>()));
+            if tc < cheapest {
+                cheapest = tc;
             }
         }
     }
     let target_exprs = read::target_exprs(crate::pg::node_ptr(target)).cast::<c_void>();
-    let sort_clause = read::query_sort_clause(parse).cast::<c_void>();
+    let sort_clause = child(parse, FD_Q_SCLAUSE);
     let sort_pks = read::planner_sort_keys(root).cast::<c_void>();
-    for &path in &paths {
-        if tag_of(path) != TAG_CUSTOM_PATH {
-            continue;
-        }
+    for cp in paths {
+        let path = cp.as_ptr().cast::<PgNode>();
         let p1 = nodes::path_cost(path.cast());
         let tc = f64::from_bits(p1[2]);
         if topk_path_force_skip(force, tc, cheapest) {
@@ -215,8 +214,8 @@ pub fn topk_paths_impl(
         if crate::pg::node_ptr(p2[1]) != group_methods.cast() || !pg_equal(pt_exprs.cast(), target_exprs.cast())? {
             continue;
         }
-        let cpriv = crate::pg::node_ptr(p2[2]);
-        let Some(mut sp) = OwnedAggSpec::unpack(list_first(cpriv)?)? else {
+        let cpriv = node_list(crate::pg::opt_abi(cp.custom_private()));
+        let Some(mut sp) = OwnedAggSpec::unpack(cpriv.get(0).cast())? else {
             continue;
         };
         let par_aware = ((p0[0] >> 16) & 1) != 0;
@@ -230,16 +229,11 @@ pub fn topk_paths_impl(
             && !par_aware
             && pavgs == 0
             && !hnum
-            && order_items_impl(
-                unsafe { borrow_node(parse) },
-                unsafe { borrow_node(sort_clause) },
-                unsafe { borrow_node(list_nth(cpriv, 1)?) },
-                &mut sp,
-            )?
+            && order_items_impl(parse, sort_clause, cpriv.get(1), &mut sp)?
         {
             sp.topk = k;
-            sp.topk_count = rows_count_of_impl(unsafe { borrow_node(parse) })?.cast();
-            sp.having = !list_nth(cpriv, 2)?.is_null();
+            sp.topk_count = rows_count_of_impl(parse)?.cast();
+            sp.having = cpriv.get(2).is_some();
             top = (catalog::copy_custom(path)?).cast();
             // SAFETY: copy_custom returns a live path for this planner's ordered relation.
             let (base, target) =
@@ -251,7 +245,7 @@ pub fn topk_paths_impl(
             let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
             sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
             let pk = host_spec::spec_pack_impl(sp.as_ptr())?;
-            let priv_l = list_make3(pk, list_nth(cpriv, 1)?.cast(), list_nth(cpriv, 2)?.cast())?;
+            let priv_l = list_make3(pk, cpriv.get(1).cast(), cpriv.get(2).cast())?;
             set::custom_private(top.cast(), priv_l);
         }
         sp.free()?;

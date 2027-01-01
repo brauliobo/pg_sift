@@ -31,7 +31,6 @@ pub const PT_ENTRY_DATE_SHIFT_DAY: u32 = 6;
 pub(crate) const PT_ENTRY_DATE_DAY_SHIFTS: u32 = 7;
 pub(crate) const PT_ENTRY_PLACE_DATE_SHIFT: u32 = 8;
 pub(crate) const PT_ENTRY_KEY_PUSH: u32 = 9;
-pub(crate) const PT_ENTRY_MARK_JOIN_UNNEST: u32 = 10;
 pub(crate) const PT_ENTRY_IMPLIED_QUAL: u32 = 11;
 pub(crate) const PT_ENTRY_DISTINCT_TESTS: u32 = 12;
 pub(crate) const PT_ENTRY_NORMALIZE_OR: u32 = 13;
@@ -82,7 +81,6 @@ fn dispatch_single<H: PlanTailHost>(entry: u32, h: &H, args: &[u64]) -> Result<O
         PT_ENTRY_CTE_LINEAGE_REWRITE => u64::from(lineage::run_cte_lineage_rewrite(h, a0)?),
         PT_ENTRY_PLACE_DATE_SHIFT => u64::from(date_shift::run_place_date_shift_key(h, a0, a1)?),
         PT_ENTRY_KEY_PUSH => u64::from(key_push::run_key_push(h, a0)?),
-        PT_ENTRY_MARK_JOIN_UNNEST => u64::from(mark_join::run_mark_join_unnest(h, a0, a1 != 0)?),
         PT_ENTRY_IMPLIED_QUAL => prednorm::run_implied_qual(h, a0, a1)?,
         PT_ENTRY_DISTINCT_TESTS => prednorm::run_distinct_tests(h, a0)?,
         PT_ENTRY_ADAPTIVE_KEY_PLAN => adaptive_keys::run_try_adaptive_key_plan(h, a0, a1, a2, arg(args, 3))?,

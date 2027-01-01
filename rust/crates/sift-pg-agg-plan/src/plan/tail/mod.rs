@@ -29,16 +29,26 @@ pub mod topn_cost;
 pub mod topn_rows;
 
 #[cfg(feature = "host-pg")]
-pub(crate) fn replace_expr_kids(
-    n: NodeOpt<'_>,
-    f: &mut impl FnMut(NodeOpt<'_>) -> Result<u64, sift_host::SiftError>,
-) -> Result<u64, sift_host::SiftError> {
-    let kids = crate::plan::bridge::pg::expr_kids(n.cast(), true)?;
-    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
+pub(crate) fn replace_expr_kids<'pg>(
+    n: NodeOpt<'pg>,
+    f: &mut impl FnMut(NodeOpt<'pg>) -> Result<NodeOpt<'pg>, sift_host::SiftError>,
+) -> Result<NodeOpt<'pg>, sift_host::SiftError> {
+    replace_kids(n, crate::plan::bridge::pg::expr_kids(n.cast(), true)?, f)
+}
+
+#[cfg(feature = "host-pg")]
+fn replace_kids<'pg>(
+    n: NodeOpt<'pg>,
+    kids: crate::plan::cte::tree::TreeChildren,
+    f: &mut impl FnMut(NodeOpt<'pg>) -> Result<NodeOpt<'pg>, sift_host::SiftError>,
+) -> Result<NodeOpt<'pg>, sift_host::SiftError> {
+    let mut buffer = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
-        nkids.push(f(unsafe { borrow_node(k) })?);
+        let child = f(unsafe { borrow_node(k) })?;
+        buffer.push(crate::plan::join::pg::u64_p(child.node()));
     }
-    crate::plan::bridge::pg::expr_replace_kids(n.cast(), &nkids)
+    let result = crate::plan::bridge::pg::expr_replace_kids(n.node(), &buffer)?;
+    Ok(unsafe { borrow_node(crate::pg::node_ptr(result)) })
 }
 
 #[cfg(feature = "host-pg")]

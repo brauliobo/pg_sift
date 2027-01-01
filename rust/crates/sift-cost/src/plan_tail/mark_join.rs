@@ -1,18 +1,63 @@
-//! Safe-Rust mark-join and correlated COUNT unnesting engine for `src/agg/plan/mark_join.c`.
-
 use super::host::*;
+use sift_plan_ir::flat_rewrite_driver::{FlatRewriteHost, run_one_table, run_split_ties};
+use sift_plan_ir::pg_ast::{
+    AstResult, Node, PG_Q_HAS_AGGS, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
+    PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, Predicate,
+};
 
-/// Extension op in `mark_join.c`: `unnest_sublink_left_join`.
-pub(crate) const MJ_EXT_UNNEST_LJ: u32 = 1;
-
-fn is_count_agg<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
-    let a1 = h.read_aggref(a)?;
-    let a2 = h.read_aggref2(a)?;
-    let fnoid = a1[0] & 0xFFFF_FFFF;
-    let lvl = a2[3] & 0xFFFF;
-    let kind = (a2[3] >> 16) & 0xFF;
-    let fnk = h.expr_func_name_kind(fnoid)?;
-    Ok(fnk[0] == PT_FN_COUNT && fnk[1] == PT_OID_PG_CATALOG && lvl == 0 && kind == 0 && !h.vars_of_level(a, 1)?)
+#[derive(Debug)]
+pub struct MarkJoin<N> {
+    pub eqs: N,
+    pub rest: N,
+    pub extra: Option<MarkEquality<N>>,
+}
+#[derive(Debug)]
+pub struct MarkEquality<N> {
+    pub inner: N,
+    pub outer: N,
+    pub opno: u32,
+    pub coll: u32,
+}
+pub trait MarkHost: FlatRewriteHost {
+    fn tag(&self, n: Node<Self>) -> u64;
+    fn sublink(&self, n: Node<Self>) -> (u64, Node<Self>, Node<Self>);
+    fn operator(&self, n: Node<Self>) -> (u64, u64, Node<Self>);
+    fn target(&self, n: Node<Self>) -> (bool, Node<Self>);
+    fn bool_kind(&self, n: Node<Self>) -> u64;
+    fn agg(&self, n: Node<Self>) -> (u64, u64);
+    fn type_info(&self, n: Node<Self>) -> AstResult<Self, (u64, u64)>;
+    fn inner_key(&mut self, n: Node<Self>) -> AstResult<Self, Node<Self>>;
+    fn has_sublink(&self, n: Node<Self>) -> Predicate<Self>;
+    fn has_local_vars(&self, n: Node<Self>) -> Predicate<Self>;
+    fn reads_rls(&self, q: Node<Self>) -> Predicate<Self>;
+    fn implicit_ands(&self, n: Node<Self>) -> AstResult<Self, Node<Self>>;
+    fn copy_node(&self, n: Node<Self>) -> AstResult<Self, Node<Self>>;
+    fn replace_children(
+        &mut self,
+        n: Node<Self>,
+        f: impl FnMut(&mut Self, Node<Self>) -> AstResult<Self, Node<Self>>,
+    ) -> AstResult<Self, Node<Self>>;
+    fn children(&self, n: Node<Self>, query: bool) -> AstResult<Self, impl Iterator<Item = Node<Self>> + use<Self>>;
+    fn set_quals(&self, q: Node<Self>, n: Node<Self>);
+    fn set_targets(&self, q: Node<Self>, n: Node<Self>);
+    fn unnest(
+        &self,
+        q: Node<Self>,
+        sl: Node<Self>,
+        count: bool,
+        params: MarkJoin<Node<Self>>,
+    ) -> AstResult<Self, (Node<Self>, bool)>;
+}
+fn is_count_agg<H: MarkHost, C: PlanTailHost<Error = H::Error>>(
+    h: &mut H,
+    cat: &C,
+    a: Node<H>,
+) -> Result<bool, H::Error> {
+    let (fnoid, opts) = h.agg(a);
+    let lvl = opts & 0xFFFF;
+    let kind = (opts >> 16) & 0xFF;
+    let fnk = cat.expr_func_name_kind(fnoid)?;
+    Ok(fnk[0] == PT_FN_COUNT && fnk[1] == PT_OID_PG_CATALOG && lvl == 0 && kind == 0 && !h.contain_vars_lvl1(a)?)
 }
 
 fn can_group_eq<H: PlanTailHost>(h: &H, typid: u64, opno: u64, opcoll: u64, inner_coll: u64) -> Result<bool, H::Error> {
@@ -26,171 +71,170 @@ fn can_group_eq<H: PlanTailHost>(h: &H, typid: u64, opno: u64, opcoll: u64, inne
     Ok(h.expr_eq_compat(opno, tc[0])? != 0)
 }
 
-fn ties_groupable<H: PlanTailHost>(h: &H, eqs: u64) -> Result<bool, H::Error> {
-    for eq in h.list_collect(eqs)? {
-        let ke = h.expr_key_equality(eq)?;
-        let op = h.op_info(eq)?;
-        let a0 = h.list_nth(op.args, 0)?;
-        let a1 = h.list_nth(op.args, 1)?;
-        let inner_left = h.strip_relabel(a0, 4)?.1 == ke[1];
-        let inner = if inner_left { a0 } else { a1 };
-        let (it, _, ic) = h.expr_type_info(inner)?;
-        if !can_group_eq(h, it, op.opno, op.inputcollid, ic)? {
+fn ties_groupable<H: MarkHost, C: PlanTailHost<Error = H::Error>>(h: &mut H, cat: &C, eqs: Node<H>) -> Predicate<H> {
+    for eq in h.list_items(eqs) {
+        let inner = h.inner_key(eq)?;
+        let (it, ic) = h.type_info(inner)?;
+        let (opno, coll, _) = h.operator(eq);
+        if !can_group_eq(cat, it, opno, coll, ic)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
-
-struct MarkCtx {
-    q: u64,
+struct MarkCtx<N> {
+    q: N,
     apply: bool,
     changed: bool,
     in_where: bool,
     top_conj: bool,
     pos_bool: bool,
     negated: bool,
-    done: Vec<(u64, u64)>,
+    done: Vec<(N, N)>,
 }
 
-struct MarkInMatch {
-    eqs: u64,
-    rest: u64,
-    in_expr: u64,
-    out_expr: u64,
-    opno: u64,
-    coll: u64,
-}
-
-fn can_mark_in<H: PlanTailHost>(h: &H, mc: &MarkCtx, sl: u64) -> Result<Option<MarkInMatch>, H::Error> {
-    let s = h.read_sublink(sl)?;
-    let (sl_type, op_node, sub) = (s[0], s[1], s[2]);
+fn can_mark_in<H: MarkHost, C: PlanTailHost<Error = H::Error>>(
+    h: &mut H,
+    cat: &C,
+    mc: &MarkCtx<Node<H>>,
+    sl: Node<H>,
+) -> Result<Option<MarkJoin<Node<H>>>, H::Error> {
+    let (sl_type, op_node, sub) = h.sublink(sl);
     if sl_type != PT_SL_ANY || mc.top_conj || !mc.in_where || !mc.pos_bool || mc.negated {
         return Ok(None);
     }
-    if h.tag(op_node)? != PT_TAG_OP {
+    if h.tag(op_node) != PT_TAG_OP {
         return Ok(None);
     }
-    let op = h.op_info(op_node)?;
-    let Some((_, op_rhs)) = h.list_pair(op.args)? else {
+    let (opno, inputcollid, args) = h.operator(op_node);
+    let Some((lhs, op_rhs)) = h.list_pair(args) else {
         return Ok(None);
     };
-    if h.tag(op_rhs)? != PT_TAG_PARAM {
+    if h.tag(op_rhs) != PT_TAG_PARAM {
         return Ok(None);
     }
-    if h.expr_one_table_ties(sub, 0)?[0] == 0 {
+    if !run_one_table(h, sub)? {
         return Ok(None);
     }
-    let sqi = h.query_info(sub)?;
-    if (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) != 0 {
+    let sqi = h.query_info(sub);
+    if (sqi.flags & (PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_AGGS)) != 0 {
         return Ok(None);
     }
-    let Some(tle0) = h.list_single(sqi.target_list)? else {
+    let Some(tle0) = h.list_single(sqi.tlist) else {
         return Ok(None);
     };
-    let te = h.tle_info(tle0)?;
-    if te.resjunk || h.vars_of_level(te.expr, 1)? || h.is_volatile(te.expr)? || h.may_raise(te.expr)? {
+    let (junk, rhs) = h.target(tle0);
+    if junk || h.contain_vars_lvl1(rhs)? || h.contain_volatile(rhs)? || h.node_may_raise(rhs)? {
         return Ok(None);
     }
-    let lhs = h.list_nth(op.args, 0)?;
-    let rhs = te.expr;
-    if h.is_volatile(lhs)? || h.has_sublink(lhs)? || !h.vars_of_level(lhs, 0)? || h.may_raise(lhs)? {
+
+    if h.contain_volatile(lhs)? || h.has_sublink(lhs)? || !h.has_local_vars(lhs)? || h.node_may_raise(lhs)? {
         return Ok(None);
     }
-    let (lt, _, _) = h.expr_type_info(lhs)?;
-    let (rt, _, rc) = h.expr_type_info(rhs)?;
-    let props = h.expr_op_props(op.opno, lt, 0)?;
-    if props[1] == 0 || props[0] == 0 || !can_group_eq(h, rt, op.opno, op.inputcollid, rc)? {
+    let (lt, _) = h.type_info(lhs)?;
+    let (rt, rc) = h.type_info(rhs)?;
+    let props = cat.expr_op_props(opno, lt, 0)?;
+    if props[1] == 0 || props[0] == 0 || !can_group_eq(cat, rt, opno, inputcollid, rc)? {
         return Ok(None);
     }
-    let jq = h.read_from(sqi.jointree)?[1];
-    let (eqs, rest) = if h.vars_of_level(jq, 1)? {
-        let sp = h.expr_one_table_ties(sub, 1)?;
-        if sp[0] == 0 || !ties_groupable(h, sp[1])? {
+    let jq = h.join_info(sqi.jointree).quals;
+    let (eqs, rest) = if h.contain_vars_lvl1(jq)? {
+        let Some((eqs, rest)) = run_split_ties(h, sub)? else { return Ok(None) };
+        if !ties_groupable(h, cat, eqs)? {
             return Ok(None);
         }
-        (sp[1], sp[2])
+        (eqs, rest)
     } else {
-        (0, if jq != 0 { h.ands_implicit(jq)? } else { 0 })
+        (None, if jq.is_some() { h.implicit_ands(jq)? } else { None })
     };
-    Ok(Some(MarkInMatch { eqs, rest, in_expr: rhs, out_expr: lhs, opno: op.opno, coll: op.inputcollid }))
+    Ok(Some(MarkJoin {
+        eqs,
+        rest,
+        extra: Some(MarkEquality { inner: rhs, outer: lhs, opno: opno as u32, coll: inputcollid as u32 }),
+    }))
 }
 
-fn apply_unnest<H: PlanTailHost>(
-    h: &H,
-    mc: &mut MarkCtx,
-    n: u64,
-    is_count: u64,
-    params: [u64; 6],
-) -> Result<u64, H::Error> {
+fn apply_unnest<H: MarkHost>(
+    h: &mut H,
+    mc: &mut MarkCtx<Node<H>>,
+    n: Node<H>,
+    is_count: bool,
+    params: MarkJoin<Node<H>>,
+) -> AstResult<H, Node<H>> {
     if !mc.apply {
         mc.changed = true;
         return Ok(n);
     }
-    let orig = h.copy_obj(n)?;
-    let r = h.ext(MJ_EXT_UNNEST_LJ, mc.q, n, is_count, 0, &params, &[])?;
-    if r[1] != 0 {
+    let orig = h.copy_node(n)?;
+    let (result, changed) = h.unnest(mc.q, n, is_count, params)?;
+    if changed {
         mc.changed = true;
     }
-    mc.done.push((orig, r[0]));
-    Ok(r[0])
+    mc.done.push((orig, result));
+    Ok(result)
 }
 
-fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64, H::Error> {
-    if n == 0 {
-        return Ok(0);
+fn mark_mutator<H: MarkHost, C: PlanTailHost<Error = H::Error>>(
+    h: &mut H,
+    cat: &C,
+    n: Node<H>,
+    mc: &mut MarkCtx<Node<H>>,
+) -> AstResult<H, Node<H>> {
+    if n.is_none() {
+        return Ok(None);
     }
-    match h.tag(n)? {
+    match h.tag(n) {
         PT_TAG_QUERY => Ok(n),
-        PT_TAG_LIST => mutate_kids(h, n, 0, |k| mark_mutator(h, k, mc)),
+        PT_TAG_LIST => h.replace_children(n, |h, k| mark_mutator(h, cat, k, mc)),
         PT_TAG_BOOL => {
-            let b = h.read_bool(n)?;
+            let b = h.bool_kind(n);
             let (st, sp, sn) = (mc.top_conj, mc.pos_bool, mc.negated);
-            if b[0] == PT_BOOL_NOT {
+            if b == PT_BOOL_NOT {
                 mc.negated = !sn;
                 mc.pos_bool = false;
-            } else if b[0] == PT_BOOL_OR {
+            } else if b == PT_BOOL_OR {
                 mc.top_conj = false;
             }
-            let r = mutate_kids(h, n, 0, |k| mark_mutator(h, k, mc))?;
+            let r = h.replace_children(n, |h, k| mark_mutator(h, cat, k, mc))?;
             mc.top_conj = st;
             mc.pos_bool = sp;
             mc.negated = sn;
             Ok(r)
         }
         PT_TAG_SUBLINK => {
-            let s = h.read_sublink(n)?;
-            let (sl_type, sub) = (s[0], s[2]);
+            let (sl_type, _, sub) = h.sublink(n);
             if sl_type != PT_SL_ANY || (mc.in_where && !mc.top_conj && mc.pos_bool && !mc.negated) {
                 for &(orig, repl) in &mc.done {
                     if h.equal(n, orig)? {
-                        return h.copy_obj(repl);
+                        return h.copy_node(repl);
                     }
                 }
             }
             if sl_type == PT_SL_EXISTS && mc.in_where && !mc.top_conj {
-                let sqi = h.query_info(sub)?;
-                if h.expr_one_table_ties(sub, 0)?[0] != 0 && (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) == 0 {
-                    let sp = h.expr_one_table_ties(sub, 1)?;
-                    if sp[0] != 0 && ties_groupable(h, sp[1])? {
-                        return apply_unnest(h, mc, n, 0, [sp[1], sp[2], 0, 0, 0, 0]);
+                let sqi = h.query_info(sub);
+                if run_one_table(h, sub)? && (sqi.flags & (PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_AGGS)) == 0 {
+                    if let Some((eqs, rest)) = run_split_ties(h, sub)?
+                        && ties_groupable(h, cat, eqs)?
+                    {
+                        return apply_unnest(h, mc, n, false, MarkJoin { eqs, rest, extra: None });
                     }
                 }
             }
-            if let Some(m) = can_mark_in(h, mc, n)? {
-                return apply_unnest(h, mc, n, 0, [m.eqs, m.rest, m.in_expr, m.out_expr, m.opno, m.coll]);
+            if let Some(m) = can_mark_in(h, cat, mc, n)? {
+                return apply_unnest(h, mc, n, false, m);
             }
-            if sl_type == PT_SL_EXPR && h.expr_one_table_ties(sub, 0)?[0] != 0 {
-                let sqi = h.query_info(sub)?;
-                if (sqi.flags & PT_QF_HAS_GROUP) == 0
-                    && (sqi.flags & PT_QF_HAS_AGGS) != 0
-                    && let Some(tle0) = h.list_single(sqi.target_list)?
+            if sl_type == PT_SL_EXPR && run_one_table(h, sub)? {
+                let sqi = h.query_info(sub);
+                if (sqi.flags & PG_Q_HAS_GROUP_CLAUSE) == 0
+                    && (sqi.flags & PG_Q_HAS_AGGS) != 0
+                    && let Some(tle0) = h.list_single(sqi.tlist)
                 {
-                    let expr = h.tle_info(tle0)?.expr;
-                    if h.tag(expr)? == PT_TAG_AGGREF && is_count_agg(h, expr)? && !h.may_raise(sqi.target_list)? {
-                        let sp = h.expr_one_table_ties(sub, 1)?;
-                        if sp[0] != 0 && ties_groupable(h, sp[1])? {
-                            return apply_unnest(h, mc, n, 1, [sp[1], sp[2], 0, 0, 0, 0]);
+                    let expr = h.target(tle0).1;
+                    if h.tag(expr) == PT_TAG_AGGREF && is_count_agg(h, cat, expr)? && !h.node_may_raise(sqi.tlist)? {
+                        if let Some((eqs, rest)) = run_split_ties(h, sub)?
+                            && ties_groupable(h, cat, eqs)?
+                        {
+                            return apply_unnest(h, mc, n, true, MarkJoin { eqs, rest, extra: None });
                         }
                     }
                 }
@@ -201,7 +245,7 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
             let (st, sp) = (mc.top_conj, mc.pos_bool);
             mc.top_conj = false;
             mc.pos_bool = false;
-            let r = mutate_kids(h, n, 0, |k| mark_mutator(h, k, mc))?;
+            let r = h.replace_children(n, |h, k| mark_mutator(h, cat, k, mc))?;
             mc.top_conj = st;
             mc.pos_bool = sp;
             Ok(r)
@@ -209,18 +253,23 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
     }
 }
 
-fn unnest_level<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::Error> {
-    let qi = h.query_info(q)?;
-    let need = PT_QF_SELECT | PT_QF_HAS_SUBLINKS;
-    let forbid = PT_QF_HAS_GSETS | PT_QF_HAS_WINFUNCS | PT_QF_HAS_SRFS | PT_QF_HAS_SETOP | PT_QF_HAS_ROWMARKS;
-    if (qi.flags & need) != need || (qi.flags & forbid) != 0 || qi.jointree == 0 {
+fn unnest_level<H: MarkHost, C: PlanTailHost<Error = H::Error>>(
+    h: &mut H,
+    cat: &C,
+    q: Node<H>,
+    apply: bool,
+) -> Result<bool, H::Error> {
+    let qi = h.query_info(q);
+    let need = PG_Q_SELECT | PG_Q_HAS_SUBLINKS;
+    let forbid = PG_Q_HAS_GSETS | PG_Q_HAS_WINDOW | PG_Q_HAS_SRFS | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS;
+    if (qi.flags & need) != need || (qi.flags & forbid) != 0 || qi.jointree.is_none() {
         return Ok(false);
     }
-    let f = h.read_from(qi.jointree)?;
-    if f[0] == 0 {
+    let f = h.join_info(qi.jointree);
+    if f.a.is_none() {
         return Ok(false);
     }
-    let flat = (qi.flags & (PT_QF_HAS_AGGS | PT_QF_HAS_GROUP)) == 0;
+    let flat = (qi.flags & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE)) == 0;
     let mut mc = MarkCtx {
         q,
         apply,
@@ -231,42 +280,53 @@ fn unnest_level<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::
         negated: false,
         done: Vec::new(),
     };
-    let nq = mark_mutator(h, f[1], &mut mc)?;
-    h.set_q_quals(q, nq)?;
+    let nq = mark_mutator(h, cat, f.quals, &mut mc)?;
+    h.set_quals(q, nq);
     mc.in_where = false;
     mc.top_conj = false;
     mc.pos_bool = false;
     if flat {
-        let ntl = mark_mutator(h, qi.target_list, &mut mc)?;
-        h.set_q_tlist(q, ntl)?;
+        let ntl = mark_mutator(h, cat, qi.tlist, &mut mc)?;
+        h.set_targets(q, ntl);
     }
     Ok(mc.changed)
 }
 
-fn mark_query_walker<H: PlanTailHost>(h: &H, n: u64, apply: bool, found: &mut bool) -> Result<(), H::Error> {
-    if n == 0 {
+fn mark_query_walker<H: MarkHost, C: PlanTailHost<Error = H::Error>>(
+    h: &mut H,
+    cat: &C,
+    n: Node<H>,
+    apply: bool,
+    found: &mut bool,
+) -> Result<(), H::Error> {
+    if n.is_none() {
         return Ok(());
     }
-    if h.tag(n)? != PT_TAG_QUERY {
-        for k in h.walk_children(n, 0, 1)? {
-            mark_query_walker(h, k, apply, found)?;
+    if h.tag(n) != PT_TAG_QUERY {
+        for k in h.children(n, false)? {
+            mark_query_walker(h, cat, k, apply, found)?;
         }
         return Ok(());
     }
-    *found |= unnest_level(h, n, apply)?;
-    for k in h.walk_children(n, 2, 0)? {
-        mark_query_walker(h, k, apply, found)?;
+    *found |= unnest_level(h, cat, n, apply)?;
+    for k in h.children(n, true)? {
+        mark_query_walker(h, cat, k, apply, found)?;
     }
     Ok(())
 }
 
 /// Entrypoint for `sift_agg_mark_join_unnest`.
-pub(crate) fn run_mark_join_unnest<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::Error> {
-    let qi = h.query_info(q)?;
-    if (qi.flags & PT_QF_SELECT) == 0 || (qi.flags & PT_QF_HAS_ROWMARKS) != 0 || h.expr_rpg_list_props(q, 0)?[1] != 0 {
+pub fn run_mark_join_unnest<H: MarkHost, C: PlanTailHost<Error = H::Error>>(
+    h: &mut H,
+    cat: &C,
+    q: Node<H>,
+    apply: bool,
+) -> Result<bool, H::Error> {
+    let qi = h.query_info(q);
+    if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & PG_Q_HAS_ROWMARKS) != 0 || h.reads_rls(q)? {
         return Ok(false);
     }
     let mut found = false;
-    mark_query_walker(h, q, apply, &mut found)?;
+    mark_query_walker(h, cat, q, apply, &mut found)?;
     Ok(found)
 }

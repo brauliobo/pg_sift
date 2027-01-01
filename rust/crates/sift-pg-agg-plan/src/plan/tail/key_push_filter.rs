@@ -9,6 +9,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
@@ -18,6 +19,7 @@ use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg::{Query, RangeTblEntry};
 
 fn make_key_subquery<'pg>(
     drte: NodeOpt<'pg>,
@@ -46,23 +48,32 @@ fn make_key_subquery<'pg>(
         )?)
     })
 }
+fn key_permissions<'pg>(
+    query: PgRef<'pg, Query>,
+    entry: PgRef<'pg, RangeTblEntry>,
+    all: bool,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    let permissions = query.rteperminfos();
+    if all {
+        return expressions::copy_node(unsafe { borrow_node(permissions.as_ptr()) });
+    }
+    let Some(idx) = entry.perminfoindex().checked_sub(1) else { return Ok(None) };
+    let permission =
+        permissions.get(idx as usize).ok_or_else(|| SiftError::invalid("invalid range table permission index"))?;
+    expressions::append(None, expressions::copy_node(crate::pg::opt_abi(Some(permission)))?)
+}
+
 pub(crate) fn key_sublink_impl(
-    q: u64,
-    drte: NodeOpt<'_>,
+    query: PgRef<'_, Query>,
+    entry: PgRef<'_, RangeTblEntry>,
     d: u32,
     dv: NodeOpt<'_>,
     key: NodeOpt<'_>,
     eq: NodeOpt<'_>,
     dconds: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
-    let pinfo = nodes::rte(unsafe { PgRef::from_raw(drte.node().cast()) })[3];
-    let perms = if pinfo == 0 {
-        None
-    } else {
-        let qp = read::query_rteperminfos(crate::pg::node_ptr(q)).cast::<c_void>();
-        unsafe { borrow_node(list_make1(copy_node(throwing::permissions(qp.cast(), drte.node())?)?)?) }
-    };
-    let k = make_key_subquery(drte, perms, d, dv, dconds)?;
+    let perms = key_permissions(query, entry, false)?;
+    let k = make_key_subquery(crate::pg::opt_abi(Some(entry)), perms, d, dv, dconds)?;
     let sl = crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?;
     let op = copy_node(eq.node())?;
     let p = crate::plan::host::pg::make_or_copy(8, ptr::null_mut())?;
@@ -108,37 +119,30 @@ fn make_key_array_saop(
 pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&|op, a, b, c, d, in_u64, _| {
         let mut out = [0u64; 4];
-        if op == 1 {
-            out[0] = key_sublink_impl(
-                a,
-                unsafe { borrow_node(crate::pg::node_ptr(b)) },
-                c as u32,
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[0])) },
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[1])) },
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[2])) },
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[3])) },
-            )?;
-        } else if op == 2 {
-            let bp = crate::pg::node_ptr(b);
-            let qp = read::query_rteperminfos(crate::pg::node_ptr(a)).cast::<c_void>();
-            let perms = if d == 1 {
-                copy_node(qp.cast())?
-            } else if nodes::rte(unsafe { PgRef::from_raw(bp.cast()) })[3] == 0 {
-                ptr::null_mut()
-            } else {
-                (list_make1(copy_node(throwing::permissions(qp.cast(), bp)?)?)?).cast()
-            };
-            out[0] = make_key_array_saop(
-                unsafe { borrow_node(bp) },
-                unsafe { borrow_node(perms) },
-                c as u32,
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[0])) },
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[1])) },
-                in_u64[2] as u32,
-                in_u64[3] as u32,
-                unsafe { borrow_node(crate::pg::node_ptr(in_u64[4])) },
-            )?;
-        }
+        let (query, entry) =
+            unsafe { (live::<Query, _>(crate::pg::node_ptr(a))?, live::<RangeTblEntry, _>(crate::pg::node_ptr(b))?) };
+        out[0] = match (op, in_u64) {
+            (1, &[dv, key, eq, conds]) => {
+                let [dv, key, eq, conds] =
+                    unsafe { [dv, key, eq, conds].map(|word| borrow_node(crate::pg::node_ptr(word))) };
+                key_sublink_impl(query, entry, c as u32, dv, key, eq, conds)?
+            }
+            (2, &[dv, key, opno, collation, conds]) => {
+                let [dv, key, conds] = unsafe { [dv, key, conds].map(|word| borrow_node(crate::pg::node_ptr(word))) };
+                let perms = key_permissions(query, entry, d == 1)?;
+                make_key_array_saop(
+                    crate::pg::opt_abi(Some(entry)),
+                    perms,
+                    c as u32,
+                    dv,
+                    key,
+                    opno as u32,
+                    collation as u32,
+                    conds,
+                )?
+            }
+            _ => return Err(SiftError::invalid("invalid key pushdown inputs")),
+        };
         Ok(out)
     });
     let mut out = [0u64; 2];

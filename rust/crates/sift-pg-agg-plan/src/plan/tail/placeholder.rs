@@ -10,16 +10,18 @@ use crate::plan::bridge::ast_helpers::{
 };
 use crate::plan::bridge::pg::{
     copy_node, copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first, list_len,
-    list_make1_oid, list_member_int, list_nth, list_nth_oid, list_ptrs, make_and_qual, make_arg_list, make_string_node,
-    make_tlist_entry, make_var, pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of,
+    list_make1_oid, list_member_int, list_nth_oid, list_ptrs, make_and_qual, make_arg_list, make_string_node,
+    make_tlist_entry, make_var, pg_equal, pstrdup_bytes, rt_fetch, tag_of,
 };
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::{PlanRestHost, PtRestHost};
+use crate::plan::cte::leaf::{self, child, node_list};
 use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_cost::plan_tail::run_plan_tail_entry;
@@ -33,44 +35,40 @@ fn has_cte_ref_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
         t == TAG_RTE && (nodes::rte(unsafe { PgRef::from_raw(nd.cast()) })[0] & 0xFF) == 6
     })
 }
-fn to_arm_mut<'pg>(n: NodeOpt<'pg>, rti: u32, cols: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+fn to_arm_mut<'pg>(n: NodeOpt<'pg>, rti: u32, cols: &[NodeOpt<'pg>]) -> Result<NodeOpt<'pg>, SiftError> {
     if n.is_none() {
         return Ok(None);
     }
     if tag_of(n.node()) == TAG_VAR {
         let v0 = nodes::var(n.node());
         if (v0[2] as u32) == 0 && (v0[0] as u32) == rti {
-            return Ok(unsafe { borrow_node(copy_node(list_nth(cols.node(), (v0[1] as i64 as i32) - 1)?.cast())?) });
+            return expressions::copy_node(cols.get((v0[1] as i64 as i32 - 1) as usize).copied().flatten());
         }
     }
-    Ok(unsafe {
-        borrow_node(crate::pg::node_ptr(super::replace_expr_kids(n, &mut |k| {
-            Ok(u64_p(to_arm_mut(k, rti, cols)?.node()))
-        })?))
-    })
+    super::replace_expr_kids(n, &mut |k| to_arm_mut(k, rti, cols))
 }
-fn to_comb_mut(
-    n: NodeOpt<'_>,
+fn to_comb_mut<'pg>(
+    n: NodeOpt<'pg>,
     rti: u32,
-    keys: &[NodeOpt<'_>],
-    aggs: &[NodeOpt<'_>],
-    combs: &[NodeOpt<'_>],
+    keys: &[NodeOpt<'pg>],
+    aggs: &[NodeOpt<'pg>],
+    combs: &[NodeOpt<'pg>],
     ok: &mut bool,
-) -> Result<u64, SiftError> {
+) -> Result<NodeOpt<'pg>, SiftError> {
     if n.is_none() {
-        return Ok(0);
+        return Ok(None);
     }
     for (idx, &k) in keys.iter().enumerate() {
         if pg_equal(k.node(), n.node())? {
             let (et, etm, ec) = expr_type_mod_coll(n.node())?;
-            return make_var(rti, (idx + 1) as i16, et, etm, ec, 0);
+            return crate::plan::cte::tree::make_var(rti, (idx + 1) as i16, et, etm, ec, 0);
         }
     }
     let t = tag_of(n.node());
     if t == TAG_AGGREF {
         for (idx, &a) in aggs.iter().enumerate() {
             if pg_equal(a.node(), n.node())? {
-                return copy_object(combs[idx].node());
+                return expressions::copy_node(combs[idx]);
             }
         }
     }
@@ -109,13 +107,15 @@ fn up_ext_dispatch(
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b));
+    // SAFETY: every operation receives the node it reads as `a`, or null.
+    let node = unsafe { borrow_node(ap) };
     match op {
         100 => {
             let (q0, q1, q2) = (nodes::query(ap), nodes::grouping(ap), nodes::ordering(ap));
             out = [(q0[0] >> 5) & 1, q2[0], q1[0], q1[1]];
         }
         101 => {
-            let (ok, arms) = collect_plain_arms(unsafe { borrow_node(ap) })?;
+            let (ok, arms) = collect_plain_arms(node)?;
             out[0] = u64::from(ok);
             out[1] = arms;
         }
@@ -149,7 +149,7 @@ fn up_ext_dispatch(
             out[0] = list_len(crate::pg::node_ptr(a1[0])) as u64;
             out[1] = list_len(crate::pg::node_ptr(a1[1])) as u64;
         }
-        110 => out[0] = u64::from(has_cte_ref_walk(unsafe { borrow_node(ap) })?),
+        110 => out[0] = u64::from(has_cte_ref_walk(node)?),
         111 => {
             let ct = nodes::cte(a);
             let mat = ct[2] & 0xFF;
@@ -195,41 +195,29 @@ fn up_ext_dispatch(
             out[1] = u64::from(is_pg_count_agg_impl(ap)?);
         }
         114 => {
-            let keys: Vec<_> =
-                list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[0])).map(|p| unsafe { borrow_node(p) }).collect();
-            let aggs: Vec<_> =
-                list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[1])).map(|p| unsafe { borrow_node(p) }).collect();
-            let combs: Vec<_> =
-                list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[2])).map(|p| unsafe { borrow_node(p) }).collect();
+            let &[keys, aggs, combs] = in_u64 else {
+                return Err(SiftError::invalid("invalid combined aggregate inputs"));
+            };
+            let query = unsafe { PgRef::<sift_pg_sys::pg::Query>::from_raw(ap.cast()) };
+            let [keys, aggs, combs] =
+                unsafe { [keys, aggs, combs].map(|word| leaf::p_list_vec(borrow_node(crate::pg::node_ptr(word)))) };
             let mut ok = true;
-            let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
-            out[1] = to_comb_mut(
-                unsafe { borrow_node(crate::pg::node_ptr(q0[3])) },
-                b as u32,
-                &keys,
-                &aggs,
-                &combs,
-                &mut ok,
-            )?;
-            out[2] = to_comb_mut(
-                unsafe { borrow_node(crate::pg::node_ptr(q1[2])) },
-                b as u32,
-                &keys,
-                &aggs,
-                &combs,
-                &mut ok,
-            )?;
-            if let Some((_, _, expr)) = group_entry(unsafe { PgRef::from_raw(ap.cast()) }) {
+            let q = crate::pg::opt_abi(query);
+            out[1] = u64_p(to_comb_mut(child(q, leaf::FD_Q_TLIST), b as u32, &keys, &aggs, &combs, &mut ok)?.node());
+            out[2] = u64_p(to_comb_mut(child(q, leaf::FD_Q_HAVING), b as u32, &keys, &aggs, &combs, &mut ok)?.node());
+            if let Some((_, _, expr)) = group_entry(query) {
                 let ge = crate::pg::opt_abi(expr);
-                out[3] = to_comb_mut(ge, b as u32, &keys, &aggs, &combs, &mut ok)?;
+                out[3] = u64_p(to_comb_mut(ge, b as u32, &keys, &aggs, &combs, &mut ok)?.node());
             }
             out[0] = u64::from(ok);
         }
         115 => {
             let rte = rt_fetch(c as u32, read::query_rtable(ap).cast())?.cast::<c_void>();
             let ct = nodes::cte(b);
-            let s = copy_node(crate::pg::node_ptr(ct[1]))?;
-            let (_, arms) = collect_plain_arms(unsafe { borrow_node(s) })?;
+            let cte = unsafe { borrow_node(bp) };
+            let subquery = expressions::copy_node(child(cte, leaf::FD_CTE_QUERY))?;
+            let (_, arms) = collect_plain_arms(subquery)?;
+            let s = subquery.node();
             set::cte_refs(bp, ((ct[3] as i64) - 1) as u64);
             let rte_entry = unsafe { live(rte)? };
             set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
@@ -251,19 +239,21 @@ fn up_ext_dispatch(
             set::set_collations(ap, cc);
         }
         117 => {
-            let (rti, arms, keys, de) = (
-                in_u64[0] as u32,
-                crate::pg::u64_ptr::<sift_abi::PgList>(in_u64[1]),
-                crate::pg::node_ptr(in_u64[2]),
-                crate::pg::node_ptr(in_u64[3]),
-            );
-            let (q1, q2) = (nodes::grouping(ap), nodes::ordering(ap));
-            let clauses = if c != 0 { q2[0] } else { q1[0] };
+            let &[rti, arms, keys, dist, parts, columns, targets, having, grouped] = in_u64 else {
+                return Err(SiftError::invalid("invalid union rewrite inputs"));
+            };
+            let rti = rti as u32;
+            let query = unsafe { PgRef::<sift_pg_sys::pg::Query>::from_raw(ap.cast()) };
+            let q = crate::pg::opt_abi(query);
+            let [arms, keys, de, parts, columns] =
+                unsafe { [arms, keys, dist, parts, columns].map(|word| borrow_node(crate::pg::node_ptr(word))) };
+            let clauses = child(q, if c != 0 { leaf::FD_Q_DCLAUSE } else { leaf::FD_Q_GCLAUSE });
             let lm = read::range_index(list_first(arms.cast())?.cast::<c_void>()) as u32;
             let (mut stl, mut names) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-            let klen = list_len(keys);
-            let nk = klen + i32::from(!de.is_null());
-            for (i, col) in list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[5])).enumerate() {
+            let keys = node_list(keys);
+            let klen = keys.len() as i32;
+            let nk = klen + i32::from(de.is_some());
+            for (i, col) in node_list(columns).iter().enumerate() {
                 let rn = (i + 1) as i16;
                 let ch = if (i as i32) < klen {
                     'k'
@@ -273,50 +263,41 @@ fn up_ext_dispatch(
                     'a'
                 };
                 let s = format!("{ch}{rn}");
-                let (et, etm, ec) = expr_type_mod_coll(col)?;
+                let (et, etm, ec) = expr_type_mod_coll(col.node())?;
                 let v = make_var(lm, rn, et, etm, ec, 0)?;
                 stl = lappend(stl.cast(), make_tlist_entry(v, rn, pstrdup_bytes(s.as_bytes())?, false)?)?.cast();
                 names = lappend(names.cast(), make_string_node(s.as_bytes())?)?.cast();
             }
             set::target_list(bp, stl.cast());
             let srt = read::query_rtable(bp).cast::<c_void>();
-            let key_vec: Vec<_> = list_ptrs(keys).collect();
-            let cl_vec: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(clauses)).collect();
-            let pt_vec: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[4])).collect();
-            let q_qual = read::from_quals(read::query_jointree(ap));
-            for rf in list_ptrs(arms.cast()) {
-                let arm = rt_fetch(read::range_index(rf) as u32, srt.cast())?.cast::<c_void>();
+            let q_qual = child(child(q, leaf::FD_Q_JOINTREE), leaf::FD_FROM_QUALS);
+            for rf in node_list(arms).iter() {
+                let arm = rt_fetch(read::range_index(rf.node()) as u32, srt.cast())?.cast::<c_void>();
                 let arm_entry = unsafe { live(arm)? };
-                let orig_sub = crate::pg::node_ptr(nodes::rte_source(Some(arm_entry))[0]);
-                let mut acols = ptr::null_mut::<PgNode>();
-                for te in list_ptrs(read::query_target_list(orig_sub).cast()) {
-                    let t = nodes::target_entry(u64_p(te));
-                    if (t[2] >> 32) == 0 {
-                        acols = lappend(acols.cast(), t[0])?.cast();
-                    }
-                }
+                let source = child(crate::pg::opt_abi(Some(arm_entry)), leaf::FD_RTE_SUBQUERY);
+                let orig_sub = source.node();
+                let acols: Vec<_> = node_list(child(source, leaf::FD_Q_TLIST))
+                    .iter()
+                    .filter(|te| read::tle_resjunk(te.node()) == 0)
+                    .map(|te| child(te, leaf::FD_TE_EXPR))
+                    .collect();
                 let aq = copy_node(orig_sub)?;
                 let (mut atl, mut agc) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
                 let mut rn = 0i16;
-                for (&key, &cl) in key_vec.iter().zip(&cl_vec) {
+                for (key, cl) in keys.iter().zip(node_list(clauses).iter()) {
                     rn += 1;
                     let nm = pstrdup_bytes(format!("k{rn}").as_bytes())?;
-                    let te = make_tlist_entry(
-                        u64_p(to_arm_mut(unsafe { borrow_node(key) }, rti, unsafe { borrow_node(acols) })?.node()),
-                        rn,
-                        nm,
-                        false,
-                    )?;
+                    let te = make_tlist_entry(u64_p(to_arm_mut(key, rti, &acols)?.node()), rn, nm, false)?;
                     set::target_position(te, i64::from(rn) as u64, rn as u64);
-                    let g = copy_node(cl)?;
+                    let g = copy_node(cl.node())?;
                     let g0 = nodes::sort_group(u64_p(g));
                     set::sort_operators(g, rn as u64, (g0[1] & 0xFFFF_FFFF) | (g0[2] << 32));
                     atl = lappend(atl.cast(), te)?.cast();
                     agc = lappend(agc.cast(), u64_p(g))?.cast();
                 }
-                if !de.is_null() {
+                if de.is_some() {
                     rn += 1;
-                    let dex = to_arm_mut(unsafe { borrow_node(de) }, rti, unsafe { borrow_node(acols) })?.node();
+                    let dex = to_arm_mut(de, rti, &acols)?.node();
                     let nm = pstrdup_bytes(format!("d{rn}").as_bytes())?;
                     let te = make_tlist_entry(u64_p(dex), rn, nm, false)?;
                     set::target_position(te, i64::from(rn) as u64, rn as u64);
@@ -327,31 +308,20 @@ fn up_ext_dispatch(
                     atl = lappend(atl.cast(), te)?.cast();
                     agc = (lappend(agc.cast(), u64_p(g))?).cast();
                 }
-                for &pt in &pt_vec {
+                for pt in node_list(parts).iter() {
                     rn += 1;
                     let nm = pstrdup_bytes(format!("a{rn}").as_bytes())?;
                     atl = (lappend(
                         atl.cast(),
-                        make_tlist_entry(
-                            u64_p(to_arm_mut(unsafe { borrow_node(pt) }, rti, unsafe { borrow_node(acols) })?.node()),
-                            rn,
-                            nm,
-                            false,
-                        )?,
+                        make_tlist_entry(u64_p(to_arm_mut(pt, rti, &acols)?.node()), rn, nm, false)?,
                     )?)
                     .cast();
                 }
                 set::target_list(aq, atl.cast());
                 set::group_clause(aq, agc.cast());
-                if !q_qual.is_null() {
+                if q_qual.is_some() {
                     let aq_q = read::from_quals(read::query_jointree(aq));
-                    set::query_quals(
-                        aq,
-                        make_and_qual(
-                            aq_q.cast(),
-                            to_arm_mut(unsafe { borrow_node(q_qual) }, rti, unsafe { borrow_node(acols) })?.node(),
-                        )?,
-                    );
+                    set::query_quals(aq, make_and_qual(aq_q.cast(), to_arm_mut(q_qual, rti, &acols)?.node())?);
                 }
                 set::has_aggs(aq, 1);
                 set::subquery(arm.cast(), aq);
@@ -361,14 +331,14 @@ fn up_ext_dispatch(
             unsafe {
                 set::alias_columns(live(qrte)?, PgListRef::from_raw(names.cast()));
             }
-            set::target_list(ap, crate::pg::node_ptr(in_u64[6]));
-            set::having(a, in_u64[7]);
+            set::target_list(ap, crate::pg::node_ptr(targets));
+            set::having(a, having);
             set::query_quals(ap, 0);
-            if let Some((_, entry, _)) = group_entry(unsafe { PgRef::from_raw(ap.cast()) }) {
-                set::group_exprs(entry, in_u64[8]);
+            if let Some((_, entry, _)) = group_entry(query) {
+                set::group_exprs(entry, grouped);
             }
             if c != 0 {
-                set::group_clause(ap, copy_node(crate::pg::node_ptr(q2[0]))?);
+                set::group_clause(ap, copy_node(clauses.node())?);
                 set::distinct_clause(ap, 0);
                 set::has_aggs(ap, 1);
             }
@@ -377,19 +347,11 @@ fn up_ext_dispatch(
     }
     Ok(out)
 }
-fn cte_drop_restated_at(sl: NodeOpt<'_>, ctes: NodeOpt<'_>, level: c_int) -> Result<bool, SiftError> {
+pub(crate) fn drop_restated(sl: NodeOpt<'_>, ctes: NodeOpt<'_>) -> Result<bool, SiftError> {
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(
-        4,
-        &host,
-        &[sl.node() as usize as u64, ctes.node() as usize as u64, i64::from(level) as u64],
-        &mut out,
-    )?;
+    run_plan_tail_entry(4, &host, &[u64_p(sl.node()), u64_p(ctes.node()), 2], &mut out)?;
     Ok(out[0] != 0)
-}
-pub unsafe extern "C" fn sift_agg_cte_drop_restated(sl: *mut c_void, ctes: *mut c_void) -> bool {
-    unsafe { run_pg(false, || cte_drop_restated_at(borrow_node(sl), borrow_node(ctes), 2)) }
 }
 pub fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));

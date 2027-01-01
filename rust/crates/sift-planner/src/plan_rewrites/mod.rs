@@ -77,7 +77,6 @@ pub const FN_AVG_FLOAT4: u32 = 2104;
 pub const FN_AVG_FLOAT8: u32 = 2105;
 pub const FN_INT8_NUMERIC: u32 = 1779;
 pub(crate) const FN_NUMERIC_DIV: u32 = 1727;
-pub(crate) const FN_JSONB_ARRAY_LENGTH: u32 = 3207;
 pub(crate) const FN_FLOAT8_PL: u32 = 218;
 pub(crate) const FN_FLOAT8_MI: u32 = 219;
 pub(crate) const FN_FLOAT8_MUL: u32 = 216;
@@ -127,19 +126,6 @@ pub(crate) const ENT_PART_COMPILE_ALL: u32 = 21;
 pub(crate) const ENT_PART_REL_OK: u32 = 22;
 pub(crate) const ENT_PART_FACT_PATHS: u32 = 23;
 pub(crate) const ENT_PART_GROUPS_END: u32 = 24;
-pub(crate) const ENT_COLS_COLUMN: u32 = 25;
-pub(crate) const ENT_COLS_DATUM: u32 = 26;
-pub(crate) const ENT_COLS_DOC: u32 = 27;
-pub(crate) const ENT_COLS_READ_COL: u32 = 28;
-pub(crate) const ENT_COLS_EXPR_COL: u32 = 29;
-pub(crate) const ENT_COLS_MEMBER: u32 = 30;
-pub(crate) const ENT_COLS_READ_OF: u32 = 31;
-pub(crate) const ENT_COLS_GEN_RAISES: u32 = 32;
-pub(crate) const ENT_COLS_PIPED_KEEPS: u32 = 33;
-pub(crate) const ENT_COLS_DERIVED: u32 = 34;
-pub(crate) const ENT_COLS_PG_DERIVED: u32 = 35;
-pub(crate) const ENT_COLS_REFUSED: u32 = 36;
-pub(crate) const ENT_COLS_JSON_VARS: u32 = 37;
 pub(crate) const ENT_QUAL_INDEX: u32 = 38;
 pub(crate) const ENT_QUAL_CONJUNCTS: u32 = 39;
 pub(crate) const ENT_QUAL_GUARDED: u32 = 40;
@@ -304,27 +290,10 @@ pub(crate) trait PlanHostOps: PlanHost {
 
 impl<T: PlanHost> PlanHostOps for T {}
 
-fn dispatch_cols_qual<H: PlanHost>(entry: u32, host: &H, args: &[u64]) -> Result<u64, H::Error> {
+fn dispatch_qual<H: PlanHost>(entry: u32, host: &H, args: &[u64]) -> Result<u64, H::Error> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
-    let (a0, a1, a2, a3) = (g(0), g(1), g(2), g(3));
-    let b1 = a2 != 0;
+    let (a0, a1, a2) = (g(0), g(1), g(2));
     let res = match entry {
-        ENT_COLS_COLUMN => u64::from(cols::run_column_of(host, a0, a1, b1)?),
-        ENT_COLS_DATUM => u64::from(cols::run_datum_column_of(host, a0, a1)?),
-        ENT_COLS_DOC => u64::from(cols::run_plan_doc_column(host, a0, a1)?),
-        ENT_COLS_READ_COL => u64::from(cols::run_plan_read_column(host, a0, a1, b1)?),
-        ENT_COLS_EXPR_COL => u64::from(cols::run_plan_expr_column(host, a0, a1)?),
-        ENT_COLS_MEMBER => u64::from(cols::run_member_of(host, a0, a1)?),
-        ENT_COLS_READ_OF => u64::from(cols::run_read_of(host, a0, a1, b1)?),
-        ENT_COLS_GEN_RAISES => u64::from(cols::run_gen_raises(host, a0)?),
-        ENT_COLS_PIPED_KEEPS => u64::from(cols::run_piped_keeps_fact(host, a0)?),
-        ENT_COLS_DERIVED => u64::from(cols::run_derived_col(host, a0, a1, b1)?),
-        ENT_COLS_PG_DERIVED => u64::from(cols::run_pg_derived_col(host, a0, a1, b1)?),
-        ENT_COLS_REFUSED => {
-            cols::run_single_refused(host, a0)?;
-            0
-        }
-        ENT_COLS_JSON_VARS => cols::run_json_vars(host, a0, a1, b1, a3 != 0)?,
         ENT_QUAL_INDEX => qual::run_index_qual(host, a0, a1)?,
         ENT_QUAL_CONJUNCTS => qual::run_conjuncts(host, a0)?,
         ENT_QUAL_GUARDED => qual::run_guarded_qual(host, a0, a1, a2)?,
@@ -388,7 +357,7 @@ pub fn dispatch_entry<H: PlanHost>(entry: u32, host: &H, args: &[u64], out: &mut
         ENT_PART_REL_OK => set0(u64::from(part::run_partitioned_rel_ok(host, g(0), g(1))?)),
         ENT_PART_FACT_PATHS => part::run_fact_paths(host, g(0), g(1), g(2))?,
         ENT_PART_GROUPS_END => set0(u64::from(part::run_groups_end_with_partition(host, g(0), g(1), g(2))?)),
-        ENT_COLS_COLUMN..=ENT_QUAL_COMPILE => set0(dispatch_cols_qual(entry, host, args)?),
+        ENT_QUAL_INDEX..=ENT_QUAL_COMPILE => set0(dispatch_qual(entry, host, args)?),
         _ => {}
     }
     Ok(())

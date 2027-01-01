@@ -308,25 +308,15 @@ pub fn rows_outputs_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
 
 // ---- Placeholder helpers ----
 
-fn join_quals_for_oj(jt: NodeOpt<'_>, oj: u32) -> Result<u64, SiftError> {
-    let t = tag_of(jt.node());
-    if t == TAG_JOIN_EXPR {
-        let j = nodes::join(jt.node());
-        if (j[0] >> 32) as u32 == oj {
-            return Ok(j[3]);
-        }
-        let q = join_quals_for_oj(unsafe { borrow_node(crate::pg::node_ptr(j[1])) }, oj)?;
-        return if q != 0 { Ok(q) } else { join_quals_for_oj(unsafe { borrow_node(crate::pg::node_ptr(j[2])) }, oj) };
+fn join_quals_for_oj(jt: NodeOpt<'_>, oj: u32) -> NodeOpt<'_> {
+    use crate::plan::cte::leaf::{self, child, node_list};
+    match tag_of(jt.node()) {
+        TAG_JOIN_EXPR if leaf::fd_get(jt.node(), leaf::FD_JOIN_RTI) as u32 == oj => child(jt, leaf::FD_JOIN_QUALS),
+        TAG_JOIN_EXPR => join_quals_for_oj(child(jt, leaf::FD_JOIN_LARG), oj)
+            .or_else(|| join_quals_for_oj(child(jt, leaf::FD_JOIN_RARG), oj)),
+        TAG_FROM_EXPR => node_list(child(jt, leaf::FD_FROM_LIST)).iter().find_map(|item| join_quals_for_oj(item, oj)),
+        _ => None,
     }
-    if t == TAG_FROM_EXPR {
-        for item in list_ptrs(read::from_list(jt.node()).cast()) {
-            let q = join_quals_for_oj(unsafe { borrow_node(item) }, oj)?;
-            if q != 0 {
-                return Ok(q);
-            }
-        }
-    }
-    Ok(0)
 }
 
 fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
@@ -348,7 +338,9 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
         if sj_oj == oj && (bms_is_member(relid as i32, s2_set)? || (sj_jt == 2 && bms_is_member(relid as i32, s1_set)?))
         {
             let strict = if sj_jt == 1 {
-                throwing::nonnullable(join_quals_for_oj(unsafe { borrow_node(jt) }, sj_oj)?)?
+                throwing::nonnullable(crate::plan::join::pg::u64_p(
+                    join_quals_for_oj(unsafe { borrow_node(jt) }, sj_oj).node(),
+                ))?
             } else {
                 ptr::null_mut()
             };
@@ -516,11 +508,7 @@ pub fn placeholder_key_impl(ap: Option<&CAggPlan>, n: NodeOpt<'_>) -> Result<(bo
     let Some(ap) = ap else {
         return Ok((true, crate::pg::node_ptr(copy_object(n.as_ptr())?), false));
     };
-    if n.is_none()
-        || ap.root.is_null()
-        || nodes::planner_params(ap.root.cast())[1] == 0
-        || !has_phv_walk(unsafe { borrow_node(n.as_ptr()) })?
-    {
+    if n.is_none() || ap.root.is_null() || nodes::planner_params(ap.root.cast())[1] == 0 || !has_phv_walk(n)? {
         return Ok((true, crate::pg::node_ptr(copy_object(n.as_ptr())?), false));
     }
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
@@ -559,14 +547,14 @@ pub(crate) fn placeholder_strip_strict(n: NodeOpt<'_>) -> Result<*mut PgNode, Si
     below_join_strip_mut(n.cast()).map(|out| crate::pg::node_ptr(out))
 }
 
-pub(crate) fn placeholder_above_join(n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn placeholder_above_join(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     if n.is_none() || !has_phv_walk(n)? {
-        return Ok(n.node());
+        return Ok(n);
     }
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
     run_plan_tail_entry(24, &host, &[n.node() as usize as u64], &mut out)?;
-    Ok(crate::pg::node_ptr(out[0]))
+    Ok(unsafe { borrow_node(crate::pg::node_ptr(out[0])) })
 }
 
 pub fn sift_agg_having_filter_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {

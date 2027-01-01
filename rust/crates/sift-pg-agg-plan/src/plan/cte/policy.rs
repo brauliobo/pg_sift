@@ -22,7 +22,8 @@ impl CtePolicyHost for PlannerTree<'_> {
         let mut out = Vec::new();
         let rtable = client::fd_ptr(stmt.as_ptr(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(stmt.as_ptr(), &mut |p, _| {
+        stmt_walk(stmt, &mut |plan, _| {
+            let p = plan.as_ptr();
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
                 let list = cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();

@@ -1,4 +1,3 @@
-use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 use crate::ile::bounds::Facts;
 use crate::ile::pg::list_append;
 use crate::pg::{NodeOpt, PlanRelOpt};
@@ -327,7 +326,7 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
         6 => u64::from(sift_agg_inline_mappings(borrowed)?),
         7 => u64::from(sift_agg_place_dimension_unnests(borrowed)?),
         8 => u64::from(sift_agg_flat_decorrelate(unsafe { PgRef::from_raw(q.cast()) })?),
-        9 => u64::from(sift_agg_mark_join_unnest(q.cast(), true)?),
+        9 => u64::from(sift_agg_mark_join_unnest(borrowed, true)?),
         10 => u64::from(exists_lookup_rewrite_impl(q)?),
         11 => u64::from(sift_agg_invert_parents(q.cast())?),
         12 => u64::from(sift_agg_left_join_partials(q.cast())?),
@@ -346,9 +345,6 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
         _ => 0,
     };
     Ok(changed != 0)
-}
-pub(crate) fn window_vars(node: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(pull_vars(node.as_ptr(), PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?)
 }
 pub(crate) fn window_target<'p>(
     list: PgListRef<'p, PgNode>,

@@ -1,107 +1,83 @@
 //! EC-safe quals and lateral-after-body walkers split from `left_engine`.
 
 use crate::cte_plan::left_engine::{LEXT_FOLDED_Q, LEXT_LAT_FN_OK};
-use crate::cte_plan::left_spine::{ec_conjunct_step, lat_inner_subquery_ok, lat_outer_query_ok};
+use crate::cte_plan::left_spine::{lat_inner_subquery_ok, lat_outer_query_ok};
 use crate::cte_plan::pg::{
     CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RK_FUNCTION, RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_FUNC,
-    TAG_JOIN, TAG_LIST, TAG_NULLTEST, TAG_OP, TAG_REF, TAG_VAR,
+    TAG_JOIN, TAG_LIST, TAG_REF,
 };
 use crate::cte_plan::{JOIN_KIND_INNER, JOIN_KIND_LEFT, QF_FROM_ONE_REF1_FN};
 
-fn lhs_in_seen<H: PgAstHost>(h: &H, seen: u64, lhs: u64) -> Result<bool, H::Error> {
-    if lhs == 0 {
-        return Ok(false);
-    }
-    for item in h.list_items(seen)? {
-        if h.ast().equal(lhs, item)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+#[derive(Clone, Copy, Debug)]
+pub enum EcClause<N> {
+    Constant { null: bool, truth: bool },
+    NullTest { level_zero: bool, not_null: bool, is_null: bool, row: bool, arg: N },
+    Operator { level_zero: bool, builtin: bool, hashable: bool, raises: bool, lhs: N, null_constant: bool },
+    Unsupported,
 }
 
-/// Safe-Rust implementation of `sift_cte_quals_ec_safe_seen`.
-pub fn run_quals_ec_safe<H: PgAstHost>(
-    h: &mut H,
-    quals: u64,
+pub fn run_quals_ec_safe<N: Copy, E>(
+    clauses: impl IntoIterator<Item = Result<EcClause<N>, E>>,
     flags: u8,
-    mut seen: u64,
-) -> Result<(bool, u64), H::Error> {
-    let conjs = h.ast().ands_implicit(quals)?;
-    for c in h.list_items(conjs)? {
-        let t = h.tag(c)?;
-        if t == TAG_CONST {
-            let cf = h.ast().const_fields(c)?;
-            let f = u32::from(cf[0] != 0) | (u32::from(cf[3] != 0) << 1);
-            if !ec_conjunct_step(flags, 1, f, 0, 0, false).0 {
-                return Ok((false, seen));
-            }
-            continue;
-        }
-        let lvl0 = h.ast().contain_lvl0(c)?;
-        let (kind, f, lhs, lvl, att) = if t == TAG_NULLTEST {
-            let nf = h.ast().null_fields(c)?;
-            let (at, arg) = h.unwrap_relabel(nf[0])?;
-            let f = (u32::from(lvl0) << 2)
-                | ((nf[1] as u32 & 1) << 3)
-                | (((nf[1] as u32 >> 1) & 1) << 4)
-                | (((nf[1] as u32 >> 2) & 1) << 5)
-                | (u32::from(at == TAG_VAR) << 7);
-            let (lvl, att) = if at == TAG_VAR {
-                let vf = h.ast().var_fields(arg)?;
-                (vf[2] as i32, vf[1] as i32)
-            } else {
-                (0, 0)
-            };
-            (2u8, f, arg, lvl, att)
-        } else if t == TAG_OP {
-            let of = h.ast().operator_fields(c)?;
-            let pair = h.list_pair(of[0])?;
-            let n2 = pair.is_some();
-            let (lht, lhs, kc) = if let Some((a0, b0)) = pair {
-                let (at, a) = h.unwrap_relabel(a0)?;
-                let (bt, b) = h.unwrap_relabel(b0)?;
-                if bt == TAG_CONST {
-                    (at, a, b)
-                } else if at == TAG_CONST {
-                    (bt, b, a)
-                } else {
-                    (0, 0, 0)
+    seen: &mut Vec<N>,
+    variable: impl Fn(N) -> Result<Option<(i32, i32)>, E>,
+    has_vars: impl Fn(N) -> Result<bool, E>,
+    equal: impl Fn(N, N) -> Result<bool, E>,
+) -> Result<bool, E> {
+    use crate::cte_plan::left_spine::*;
+    for clause in clauses {
+        let (kind, mut f, lhs) = match clause? {
+            EcClause::Constant { null, truth } => {
+                let f = u32::from(null) * ECF_CONST_NULL | u32::from(truth) * ECF_CONST_TRUE;
+                if !ec_conjunct_step(flags, EC_KIND_CONST, f, 0, 0, false).0 {
+                    return Ok(false);
                 }
-            } else {
-                (0, 0, 0)
-            };
-            let k_null = kc != 0 && h.ast().const_fields(kc)?[0] != 0;
-            let lhs_has_var = lhs != 0 && lht != TAG_VAR && h.ast().contain_var(lhs)?;
-            let f = (u32::from(lvl0) << 2)
-                | (u32::from(lhs != 0) << 6)
-                | (u32::from(lht == TAG_VAR) << 7)
-                | (u32::from(lhs_has_var) << 8)
-                | (u32::from(n2) << 9)
-                | (u32::from(of[2] != 0) << 10)
-                | (u32::from(of[3] != 0) << 11)
-                | (u32::from(h.ast().may_raise(c)?) << 12)
-                | (u32::from(k_null) << 13);
-            let (lvl, att) = if lht == TAG_VAR {
-                let vf = h.ast().var_fields(lhs)?;
-                (vf[2] as i32, vf[1] as i32)
-            } else {
-                (0, 0)
-            };
-            (3u8, f, lhs, lvl, att)
-        } else {
-            return Ok((false, seen));
+                continue;
+            }
+            EcClause::NullTest { level_zero, not_null, is_null, row, arg } => {
+                let f = u32::from(level_zero) * ECF_HAS_LEVEL0
+                    | u32::from(not_null) * ECF_NT_IS_NOT_NULL
+                    | u32::from(is_null) * ECF_NT_IS_NULL
+                    | u32::from(row) * ECF_NT_ARGISROW;
+                (EC_KIND_NULLTEST, f, arg)
+            }
+            EcClause::Operator { level_zero, builtin, hashable, raises, lhs, null_constant } => {
+                let f = ECF_KIND_NARGS_2
+                    | ECF_LHS_PRESENT
+                    | u32::from(level_zero) * ECF_HAS_LEVEL0
+                    | u32::from(builtin) * ECF_KIND_BUILTIN
+                    | u32::from(hashable) * ECF_KIND_HASHJOINABLE
+                    | u32::from(raises) * ECF_KIND_MAY_RAISE
+                    | u32::from(null_constant) * ECF_CONST_ARG_NULL;
+                (EC_KIND_OPEXPR, f, lhs)
+            }
+            EcClause::Unsupported => return Ok(false),
         };
-        let dup = lhs_in_seen(h, seen, lhs)?;
-        let (ok, app) = ec_conjunct_step(flags, kind, f, lvl, att, dup);
-        if !ok {
-            return Ok((false, seen));
+        let (lvl, att) = if let Some(info) = variable(lhs)? {
+            f |= ECF_LHS_IS_VAR;
+            info
+        } else {
+            if kind == EC_KIND_OPEXPR && has_vars(lhs)? {
+                f |= ECF_LHS_HAS_VAR;
+            }
+            (0, 0)
+        };
+        let mut duplicate = false;
+        for &item in seen.iter() {
+            if equal(lhs, item)? {
+                duplicate = true;
+                break;
+            }
         }
-        if app && lhs != 0 {
-            seen = h.list_append(seen, lhs)?;
+        let (ok, append) = ec_conjunct_step(flags, kind, f, lvl, att, duplicate);
+        if !ok {
+            return Ok(false);
+        }
+        if append {
+            seen.push(lhs);
         }
     }
-    Ok((true, seen))
+    Ok(true)
 }
 
 /// Safe-Rust implementation of `lat_from_contains_rti`.

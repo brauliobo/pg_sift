@@ -63,15 +63,8 @@ pub fn pstrdup_bytes(s: &[u8]) -> Result<*mut PgNode, SiftError> {
 }
 #[inline]
 pub fn make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u32) -> Result<u64, SiftError> {
-    let var = pg::make_var(
-        u64::from(varno),
-        i64::from(attno),
-        u64::from(typ),
-        i64::from(typmod),
-        u64::from(coll),
-        u64::from(lvl),
-    )?;
-    Ok(var as usize as u64)
+    let result = crate::plan::host::cte::expressions::make_var(varno, attno, typ, typmod, coll, lvl)?;
+    Ok(result.map_or(0, |node| crate::pg::p2u(node.as_ptr())))
 }
 #[inline]
 pub fn tlist_add(tlist: &mut *mut PgList, expr: u64, name: *mut PgNode, junk: bool) -> Result<*mut PgNode, SiftError> {
@@ -83,9 +76,8 @@ pub fn tlist_add(tlist: &mut *mut PgList, expr: u64, name: *mut PgNode, junk: bo
 }
 #[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
-    let r = pg::make_or_copy(3, core::ptr::null_mut())?;
-    set::range_index(r, u64::from(rti));
-    Ok(r as usize as u64)
+    let result = crate::plan::host::cte::expressions::range_ref(rti)?;
+    Ok(result.map_or(0, |node| crate::pg::p2u(node.as_ptr())))
 }
 #[inline]
 pub fn make_string_node(s: &[u8]) -> Result<u64, SiftError> {

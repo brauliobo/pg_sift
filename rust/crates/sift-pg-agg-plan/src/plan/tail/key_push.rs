@@ -16,16 +16,18 @@ use crate::plan::bridge::pg::{
     pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pg_ast::NodePtr;
+use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::INDEX_VAR;
+use crate::plan::cte::leaf::{self, child, node_list};
 use crate::plan::cte::{cols, cols_api};
 use crate::plan::host::client::read;
+use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::qual::filter::index_qual_impl;
-use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::plan::upsert_fcol_rs;
 use crate::plan::tail::rows_out::placeholder_values_impl;
@@ -34,12 +36,14 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
+use sift_cost::plan_tail::mark_join::{MarkEquality, MarkHost, MarkJoin, run_mark_join_unnest};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg::RTEKind;
+use sift_plan_ir::flat_rewrite_driver::run_key_equality;
 
 use sift_planner::plan_tail::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
 fn add_mark_group_key(g: NodeOpt<'_>, rti: u32, inner: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -58,37 +62,33 @@ fn add_mark_group_key(g: NodeOpt<'_>, rti: u32, inner: NodeOpt<'_>) -> Result<u6
     set::group_clause(g.node(), gc);
     Ok(throwing::var_from_entry(u64::from(rti), key)?)
 }
+fn mark_operands(eq: NodeOpt<'_>) -> Result<(NodeOpt<'_>, NodeOpt<'_>, bool), SiftError> {
+    let inv = run_key_equality(&mut PgCteHost::default(), eq)?.and_then(|(inner, _)| inner);
+    let args = node_list(child(eq, leaf::FD_OPER_ARGS));
+    let (left, right) = (args.get(0), args.get(1));
+    Ok(if throwing::strip_relabel(left.node())? == inv.node() { (left, right, true) } else { (right, left, false) })
+}
 fn build_grouped_sub(
     g: NodeOpt<'_>,
     rte: NodeOpt<'_>,
     rti: u32,
-    eqs: NodeOpt<'_>,
-    rest: NodeOpt<'_>,
-    extra_in: NodeOpt<'_>,
-    extra_out: NodeOpt<'_>,
-    extra_op: u32,
-    extra_coll: u32,
+    MarkJoin { eqs, rest, extra }: MarkJoin<NodeOpt<'_>>,
 ) -> Result<(u64, u64), SiftError> {
     let (mut names, mut on, mut mark_col) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 0u64);
     set::query_quals(g.node(), if rest.is_none() { 0 } else { make_ands_explicit(rest.node())? });
-    for eq in list_ptrs(eqs.cast()) {
-        let inv = run_key_eq(unsafe { PgRef::from_raw(eq.cast()) })?
-            .map_or(ptr::null_mut(), |(inner, _)| inner.as_ptr().cast());
-        let eo = nodes::operator(eq);
-        let e_args = crate::pg::node_ptr(eo[3]);
-        let a0 = list_first(e_args)?.cast::<c_void>();
-        let a1 = list_nth(e_args, 1)?.cast::<c_void>();
-        let inner_left = throwing::strip_relabel(a0.cast())? == inv;
-        let outer = copy_object(if inner_left { a1.cast() } else { a0.cast() })?;
+    for eq in node_list(eqs).iter() {
+        let (inner, outer, inner_left) = mark_operands(eq)?;
+        let eo = nodes::operator(eq.node());
+        let outer = copy_object(outer.node())?;
         let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
-        let v = add_mark_group_key(g, rti, unsafe { borrow_node(if inner_left { a0 } else { a1 }) })?;
+        let v = add_mark_group_key(g, rti, inner)?;
         let (l, r) = if inner_left { (v, outer) } else { (outer, v) };
         on = (lappend(on.cast(), make_opclause(eo[0] as u32, BOOLOID, l, r, (eo[2] >> 32) as u32)?)?).cast();
         if mark_col == 0 {
             mark_col = copy_object(crate::pg::node_ptr(v))?;
         }
     }
-    if extra_in.is_some() {
+    if let Some(MarkEquality { inner: extra_in, outer: extra_out, opno: extra_op, coll: extra_coll }) = extra {
         let q0 = read::from_quals(read::query_jointree(g.node()));
         let nq =
             make_and_qual(q0.cast(), crate::pg::node_ptr(make_null_test(copy_object(extra_in.node())?, true, -1)?))?;
@@ -111,64 +111,124 @@ fn build_grouped_sub(
     set::eref(rte.node(), make_alias(b"sift_mark", names.cast())?);
     Ok(((on) as usize as u64, mark_col))
 }
-fn unnest_left_join_impl(q: NodeOpt<'_>, sl: u64, is_count: bool, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = unsafe {
-        borrow_node(crate::pg::node_ptr(copy_object((read::sublink_select(crate::pg::node_ptr(sl))).cast())?))
-    };
-    let rte = unsafe { borrow_node(crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?) };
-    let jrte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-    let rref = crate::plan::host::pg::make_or_copy(3, ptr::null_mut())?;
-    let j = crate::plan::host::pg::make_or_copy(5, ptr::null_mut())?;
-    let rti = (list_len(read::query_rtable(q.node()).cast()) + 1) as u32;
-    if !is_count {
-        set::target_list(g.node(), ptr::null_mut());
+impl<'pg> MarkHost for PgCteHost<'pg> {
+    fn tag(&self, n: NodeOpt<'pg>) -> u64 {
+        tag_of(n.node())
     }
-    set::alias(rte.node(), make_alias(if is_count { b"sift_cnt" } else { b"sift_mark" }, ptr::null_mut())?);
-    let mut rt = lappend(read::query_rtable(q.node()).cast(), rte.node() as usize as u64)?;
-    let jrte_entry = unsafe { live(jrte)? };
-    set::rte_kind(jrte_entry, RTEKind::RTE_JOIN);
-    set::join_type(jrte_entry, 1);
-    set::eref(jrte, make_alias(b"unnamed_join", ptr::null_mut())?);
-    set::from_entry(jrte_entry);
-    rt = lappend(rt, jrte as usize as u64)?;
-    set::rtable(q.node(), rt);
-    let jrti = list_len(rt);
-    set::range_index(rref, u64::from(rti));
-    let fl = read::from_list(read::query_jointree(q.node())).cast::<c_void>();
-    let larg = if list_len(fl.cast()) == 1 {
-        list_first(fl.cast())?.cast::<c_void>()
-    } else {
-        crate::plan::bridge::pg::make_from_expr(fl.cast(), 0)?.cast()
-    };
-    set::join_identity(j, 1, jrti as u64);
-    set::join_args(j, larg as usize as u64, rref as usize as u64);
-    let (on, mark) = build_grouped_sub(
-        g,
-        rte,
-        rti,
-        unsafe { borrow_node(crate::pg::node_ptr(in_u64[0])) },
-        unsafe { borrow_node(crate::pg::node_ptr(in_u64[1])) },
-        unsafe { borrow_node(crate::pg::node_ptr(in_u64[2])) },
-        unsafe { borrow_node(crate::pg::node_ptr(in_u64[3])) },
-        in_u64[4] as u32,
-        in_u64[5] as u32,
-    )?;
-    set::join_quals(j, make_ands_explicit(crate::pg::node_ptr(on))?);
-    set::from_list(q.node(), list_make1(j)?);
-    if is_count {
-        let gtl = read::query_target_list(g.node()).cast::<c_void>();
-        if gtl.is_null() {
-            return Ok([sl, 0, 0, 0]);
+    fn sublink(&self, n: NodeOpt<'pg>) -> (u64, NodeOpt<'pg>, NodeOpt<'pg>) {
+        (nodes::pl_sc(read::sublink_type(n.node())), child(n, leaf::FD_SL_TESTEXPR), child(n, leaf::FD_SL_SUBSELECT))
+    }
+    fn operator(&self, n: NodeOpt<'pg>) -> (u64, u64, NodeOpt<'pg>) {
+        let op = nodes::operator(n.node());
+        (op[0], op[2] >> 32, child(n, leaf::FD_OPER_ARGS))
+    }
+    fn target(&self, n: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>) {
+        (read::tle_resjunk(n.node()) != 0, child(n, leaf::FD_TE_EXPR))
+    }
+    fn bool_kind(&self, n: NodeOpt<'pg>) -> u64 {
+        nodes::boolean(n.node())[0]
+    }
+    fn agg(&self, n: NodeOpt<'pg>) -> (u64, u64) {
+        (read::agg_fnoid(n.node()), nodes::aggregate_options(n.node())[3])
+    }
+    fn type_info(&self, n: NodeOpt<'pg>) -> Result<(u64, u64), SiftError> {
+        let (ty, _, coll) = expr_type_mod_coll(n.node())?;
+        Ok((ty.into(), coll.into()))
+    }
+    fn inner_key(&mut self, n: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        Ok(mark_operands(n)?.0)
+    }
+    fn has_sublink(&self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
+        Ok(throwing::sublink(n.node())? != 0)
+    }
+    fn has_local_vars(&self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
+        Ok(throwing::vars_at_level(n.node(), 0)? != 0)
+    }
+    fn reads_rls(&self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
+        crate::ile::safety::query_reads_rls_impl(q.cast())
+    }
+    fn implicit_ands(&self, n: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        expressions::implicit_and_list(n)
+    }
+    fn copy_node(&self, n: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+        expressions::copy_node(n)
+    }
+    fn replace_children(
+        &mut self,
+        n: NodeOpt<'pg>,
+        mut f: impl FnMut(&mut Self, NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError>,
+    ) -> Result<NodeOpt<'pg>, SiftError> {
+        let kids = crate::plan::cte::tree::tree_children(n.node(), false, true, 0)?;
+        super::replace_kids(n, kids, &mut |k| f(self, k))
+    }
+    fn children(
+        &self,
+        n: NodeOpt<'pg>,
+        query: bool,
+    ) -> Result<impl Iterator<Item = NodeOpt<'pg>> + use<'pg>, SiftError> {
+        let skip = !query && leaf::node_tags(n.node()).1 == 46 && throwing::is_const_list(n.node());
+        crate::plan::cte::tree::walk_children(if skip { None } else { n }, query, if query { 0 } else { 0x10 })
+    }
+    fn set_quals(&self, q: NodeOpt<'pg>, n: NodeOpt<'pg>) {
+        set::query_quals(q.node(), crate::plan::join::pg::u64_p(n.node()))
+    }
+    fn set_targets(&self, q: NodeOpt<'pg>, n: NodeOpt<'pg>) {
+        set::target_list(q.node(), n.node())
+    }
+    fn unnest(
+        &self,
+        q: NodeOpt<'pg>,
+        sl: NodeOpt<'pg>,
+        is_count: bool,
+        params: MarkJoin<NodeOpt<'pg>>,
+    ) -> Result<(NodeOpt<'pg>, bool), SiftError> {
+        let g = expressions::copy_node(child(sl, leaf::FD_SL_SUBSELECT))?;
+        let rte = unsafe { borrow_node(crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?) };
+        let jrte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
+        let rref = crate::plan::host::pg::make_or_copy(3, ptr::null_mut())?;
+        let j = crate::plan::host::pg::make_or_copy(5, ptr::null_mut())?;
+        let rti = (list_len(read::query_rtable(q.node()).cast()) + 1) as u32;
+        if !is_count {
+            set::target_list(g.node(), ptr::null_mut());
         }
-        let cnt = throwing::var_from_entry(u64::from(rti), list_first(gtl.cast())?.cast())?;
-        set::var_nulling(cnt, bms_make_singleton(jrti)?);
-        let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
-        set::coalesce_type(ce, u64::from(INT8OID), 0);
-        set::coalesce_args(ce, list_make2(cnt, make_int8_const(0)?)?);
-        return Ok([ce as usize as u64, 1, 0, 0]);
+        set::alias(rte.node(), make_alias(if is_count { b"sift_cnt" } else { b"sift_mark" }, ptr::null_mut())?);
+        let mut rt = lappend(read::query_rtable(q.node()).cast(), rte.node() as usize as u64)?;
+        let jrte_entry = unsafe { live(jrte)? };
+        set::rte_kind(jrte_entry, RTEKind::RTE_JOIN);
+        set::join_type(jrte_entry, 1);
+        set::eref(jrte, make_alias(b"unnamed_join", ptr::null_mut())?);
+        set::from_entry(jrte_entry);
+        rt = lappend(rt, jrte as usize as u64)?;
+        set::rtable(q.node(), rt);
+        let jrti = list_len(rt);
+        set::range_index(rref, u64::from(rti));
+        let fl = read::from_list(read::query_jointree(q.node())).cast::<c_void>();
+        let larg = if list_len(fl.cast()) == 1 {
+            list_first(fl.cast())?.cast::<c_void>()
+        } else {
+            crate::plan::bridge::pg::make_from_expr(fl.cast(), 0)?.cast()
+        };
+        set::join_identity(j, 1, jrti as u64);
+        set::join_args(j, larg as usize as u64, rref as usize as u64);
+        let (on, mark) = build_grouped_sub(g, rte, rti, params)?;
+        set::join_quals(j, make_ands_explicit(crate::pg::node_ptr(on))?);
+        set::from_list(q.node(), list_make1(j)?);
+        if is_count {
+            let gtl = read::query_target_list(g.node()).cast::<c_void>();
+            if gtl.is_null() {
+                return Ok((sl, false));
+            }
+            let cnt = throwing::var_from_entry(u64::from(rti), list_first(gtl.cast())?.cast())?;
+            set::var_nulling(cnt, bms_make_singleton(jrti)?);
+            let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
+            set::coalesce_type(ce, u64::from(INT8OID), 0);
+            set::coalesce_args(ce, list_make2(cnt, make_int8_const(0)?)?);
+            return Ok((unsafe { borrow_node(ce) }, true));
+        }
+        set::var_nulling(mark, bms_make_singleton(jrti)?);
+        let test = make_null_test(mark, true, -1)?;
+        Ok((unsafe { borrow_node(crate::pg::node_ptr(test)) }, true))
     }
-    set::var_nulling(mark, bms_make_singleton(jrti)?);
-    Ok([make_null_test(mark, true, -1)?, 1, 0, 0])
 }
 fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let p = ptr::from_ref(ap).cast_mut();
@@ -182,7 +242,7 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
     let attno = if tag_of(arg.cast()) == TAG_VAR && agg_vatt_is_presence(read::var_attno(arg) as i64 as i32) {
         read::var_attno(arg) as i64 as i32
     } else {
-        let rel = plan_rel_impl(unsafe { &*p })?;
+        let rel = plan_rel_impl(ap)?;
         crate::plan::qual::jsonb::eval::json_presence((&raw const rel).cast_mut().cast(), arg.cast())?
     };
     if attno == 0 {
@@ -208,9 +268,7 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
         false
     };
     if on_elem {
-        return Ok(unsafe {
-            borrow_node(crate::plan::unnest::elements_quals::elem_qual_inner(ap, PgRef::from_raw(c.node()), false)?)
-        });
+        return Ok(unsafe { borrow_node(crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)?) });
     }
     let pq = presence_qual(ap, c)?;
     if pq.is_some() {
@@ -252,7 +310,7 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNo
                     .map_or(0, |q| q.as_ptr() as usize as u64)
             }
             5 => {
-                let rel = plan_rel_impl(unsafe { &*p })?;
+                let rel = plan_rel_impl(ap)?;
                 let mut rest = ptr::null_mut::<PgNode>();
                 // SAFETY: `p` and `a` are live planner pointers.
                 let quals = unsafe {
@@ -650,17 +708,9 @@ fn build_values_and_join_rs(
     set::join_quals(join, on_eq);
     Ok([rte_val as usize as u64, rte_sub as usize as u64, rte_join as usize as u64, join as usize as u64])
 }
-pub fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) -> Result<bool, sift_host::SiftError> {
-    let host = PtRestHost::new(&|op, a, b, c, _, in_u64, _| {
-        if op == 1 {
-            unnest_left_join_impl(unsafe { borrow_node(crate::pg::node_ptr(a)) }, b, c != 0, in_u64)
-        } else {
-            Ok([0; 4])
-        }
-    });
-    let mut out = [0u64; 2];
-    run_plan_tail_entry(10, &host, &[(q) as usize as u64, u64::from(apply)], &mut out)?;
-    Ok(out[0] != 0)
+pub fn sift_agg_mark_join_unnest(q: NodeOpt<'_>, apply: bool) -> Result<bool, SiftError> {
+    let catalog = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
+    run_mark_join_unnest(&mut PgCteHost::default(), &catalog, q, apply)
 }
 pub fn sift_agg_distinct_tests(d: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));

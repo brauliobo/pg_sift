@@ -218,4 +218,3 @@ pub fn change_vars(value0: *mut PgNode, value1: u64) -> Result<(), SiftError> {
 pub fn var_from_entry(value0: u64, value1: *mut PgNode) -> Result<u64, SiftError> {
     Ok((pg::var_from_entry(value0, value1)?) as usize as u64)
 }
-pub(crate) use pg::ast_permissions as permissions;

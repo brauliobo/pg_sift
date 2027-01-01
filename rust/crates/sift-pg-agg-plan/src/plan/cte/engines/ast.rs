@@ -152,7 +152,7 @@ impl<'pg> pg::CteRead for PgCteHost<'pg> {
         Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)
     }
     fn ands_implicit(&self, a: u64) -> Result<u64, Self::Error> {
-        expressions::implicit_ands(pg_ptr(a)).map(ptr_u)
+        expressions::implicit_ands(pg_ptr(a)).map(|list| crate::pg::p2u(list.as_ptr()))
     }
     fn pull_vars(&self, a: u64) -> Result<u64, Self::Error> {
         expressions::pull_vars(pg_ptr(a)).map(ptr_u)

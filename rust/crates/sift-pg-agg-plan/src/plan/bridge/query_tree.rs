@@ -1,7 +1,6 @@
 use super::pg_ast;
 use crate::pg::NodeOpt;
-use crate::plan::cte::leaf::{FD_SGC_REF, FD_WC_PART, fd_get, fd_ptr};
-use crate::plan::host::client::read;
+use crate::plan::cte::leaf::{FD_FROM_LIST, FD_SGC_REF, FD_WC_PART, child, fd_get, node_list};
 use crate::plan::host::pg;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -30,11 +29,11 @@ impl<'p> QueryTree for PlannerTree<'p> {
     }
 
     fn query_info(&self, q: Self::Node) -> PgQueryInfo<Option<Self::Node>, Self::List> {
-        pg_ast::query_fields(Some(q), core::convert::identity)
+        pg_ast::query_fields(Some(q), crate::plan::cte::leaf::node_list)
     }
 
     fn rte_info(&self, rte: Self::Node) -> PgRteInfo<Option<Self::Node>, Self::List> {
-        pg_ast::rte_fields(Some(rte), core::convert::identity)
+        pg_ast::rte_fields(Some(rte), crate::plan::cte::leaf::node_list)
     }
 
     fn cte_info(&self, cte: Self::Node) -> PgCteInfo<Option<Self::Node>> {
@@ -53,7 +52,7 @@ impl<'p> QueryTree for PlannerTree<'p> {
         fd_get(node.as_ptr(), FD_SGC_REF) as u32
     }
     fn wc_partition(&self, node: Self::Node) -> Self::List {
-        unsafe { PgListRef::from_raw(fd_ptr(node.as_ptr(), FD_WC_PART).cast()) }
+        node_list(child(Some(node), FD_WC_PART))
     }
     fn contain_volatile(&mut self, body: Self::Node) -> Result<bool, SiftError> {
         Ok(pg::ast_volatile(body.as_ptr())? != 0)
@@ -67,7 +66,7 @@ impl<'p> QueryTree for PlannerTree<'p> {
     }
 
     fn from_items(&self, from: Self::Node) -> Self::List {
-        unsafe { PgListRef::from_raw(read::from_list(from.as_ptr().cast::<core::ffi::c_void>()).cast()) }
+        node_list(child(Some(from), FD_FROM_LIST))
     }
 
     fn collect_sublink_queries(&mut self, q: Self::Node) -> Result<Vec<Self::Node>, Self::Error> {

@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 use sift_host::SiftError;
 
@@ -29,8 +29,23 @@ pub fn node_tags(n: *mut PgNode) -> (u32, u8, u8) {
     (raw, ast, plan)
 }
 
-/// Compares two nullable NUL-terminated PG C string handles without heap allocation.
 #[inline]
+pub(crate) fn node_name(node: NodeOpt<'_>) -> Option<PgRef<'_, c_char>> {
+    use sift_pg_sys::pg::NodeTag;
+    let parent = node?;
+    let tag = node_tags(parent.as_ptr()).0;
+    let field = if tag == NodeTag::T_CommonTableExpr.0 as u32 {
+        FD_CTE_NAME
+    } else if tag == NodeTag::T_RangeTblEntry.0 as u32 {
+        FD_RTE_CTENAME
+    } else if tag == NodeTag::T_Alias.0 as u32 {
+        FD_ALIAS_NAME
+    } else {
+        return None;
+    };
+    unsafe { PgRef::from_raw(fd_ptr(parent.as_ptr(), field).cast()) }
+}
+
 pub fn cstr_eq_ref(a: Option<PgRef<'_, c_char>>, b: Option<PgRef<'_, c_char>>) -> bool {
     if a == b {
         return true;
@@ -66,15 +81,16 @@ pub fn cstr_string(p: Option<PgRef<'_, c_char>>) -> String {
 }
 
 /// Runs a closure with a temporary NUL-terminated C string pointer.
-pub fn with_cstr<T>(s: &str, f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>) -> Result<T, SiftError> {
+pub fn with_cstr<T>(s: &str, f: impl FnOnce(&CStr) -> Result<T, SiftError>) -> Result<T, SiftError> {
     let bytes = s.as_bytes();
-    if bytes.len() < 128 && !bytes.contains(&0) {
+    if bytes.len() < 128 {
         let mut buf = [0u8; 128];
         buf[..bytes.len()].copy_from_slice(bytes);
-        return f(buf.as_ptr() as *mut PgNode);
+        return f(CStr::from_bytes_with_nul(&buf[..=bytes.len()])
+            .map_err(|_| SiftError::invalid("interior NUL in planner string"))?);
     }
     let cs = CString::new(s).map_err(|_| SiftError::invalid("interior NUL in planner string"))?;
-    f(cs.as_ptr() as *mut PgNode)
+    f(&cs)
 }
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
@@ -200,14 +216,11 @@ pub fn join_origins_new<'pg>() -> Result<NodeOpt<'pg>, SiftError> {
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::append(l, v)
 }
-pub fn p_list_of(ptrs: &[NodeOpt<'_>]) -> Result<*mut PgNode, SiftError> {
-    crate::plan::bridge::pg_ast::pg_list_from(ptrs.iter().copied()).map(NodePtr::node)
-}
 pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
     ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, crate::pg::node_ptr(elem)))
 }
-pub fn p_i32s_to_bms(xs: &[i32]) -> Result<*mut PgNode, SiftError> {
-    xs.iter().try_fold(ptr::null_mut(), |bms, &x| p_bms_add(bms, x))
+pub fn p_i32s_to_bms<'pg>(xs: &[i32]) -> Result<NodeOpt<'pg>, SiftError> {
+    xs.iter().try_fold(None, |bms, &x| crate::plan::host::cte::expressions::bitmap_add(bms, x as u64))
 }
 pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
@@ -245,6 +258,13 @@ pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
     pg::bms_add_member(b, i64::from(x))
 }
 pub use crate::plan::bridge::pg_ast::bms_members as p_bms_members;
+pub(crate) fn node_list(node: NodeOpt<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, PgNode> {
+    if let Some(list) = node {
+        assert_eq!(node_tags(list.as_ptr()).0, sift_pg_sys::pg::NodeTag::T_List.0 as u32);
+    }
+    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(node.cast()) }
+}
+
 pub fn p_list_vec<'pg>(l: NodeOpt<'pg>) -> Vec<NodeOpt<'pg>> {
-    unsafe { sift_pg_base::pg::borrow::PgListRef::<PgNode>::from_raw(l.node().cast()) }.iter().collect()
+    node_list(l).iter().collect()
 }

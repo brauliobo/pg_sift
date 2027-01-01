@@ -5,7 +5,11 @@ use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::{fields, snapshot};
 use crate::plan::pb::refuse;
 use crate::plan::tail::rows_out;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+
+pub(crate) fn implicit_ands(node: NodeOpt<'_>) -> Result<PgListRef<'_, sift_abi::PgNode>, SiftError> {
+    Ok(crate::plan::cte::leaf::node_list(implicit_and_list(node)?))
+}
 
 pub(crate) fn refuted(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
     let l1 = pg::list1(node.cast())?;
@@ -64,6 +68,16 @@ pub(crate) fn relation_oid(node: *mut sift_abi::PgNode) -> Result<u64, SiftError
     let relation_info = inspect::relation_info(node);
     Ok(relation_info.oid)
 }
+pub(crate) fn shallow_query(query: NodeOpt<'_>) -> Result<PgRef<'_, sift_abi::PgNode>, SiftError> {
+    if crate::plan::bridge::pg_ast::node_kind(query) != crate::plan::cte::leaf::NK_QUERY {
+        return Err(SiftError::invalid("expected query to copy"));
+    }
+    let size = (plan_sizes()? >> 32) & 0xffff;
+    let copy = alloc_zero(size)?;
+    copy_bytes(copy, query.node(), size)?;
+    unsafe { PgRef::from_raw(copy) }.ok_or_else(|| SiftError::invalid("missing query copy"))
+}
+
 pub(crate) fn copy_bytes(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
@@ -176,6 +190,7 @@ macro_rules! cte_node_ops {
     )*};
 }
 cte_node_ops! {
+    implicit_and_list(node: NodeOpt<'pg>) => pg::ast_ands_implicit(node.node())?;
     explicit_ands(node: NodeOpt<'pg>) => pg::ast_ands_explicit(node.cast())?;
     jointree_relids(node: NodeOpt<'pg>, other: u64) => pg::ast_jointree_relids( node.cast(), u64::from(other != 0), u64::from(other != 0), )?;
     add_nulling(node: NodeOpt<'pg>, other: NodeOpt<'pg>, third: NodeOpt<'pg>) => pg::ast_add_nulling( node.cast(), other.cast(), third.cast(), )?;
@@ -196,7 +211,6 @@ cte_node_ops! {
     bitmap_union(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::bms_union(node.cast(), other.cast())?;
     bitmap_extend(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::bms_add_members( node.cast(), other.cast(), )?;
     bitmap_singleton(node: u64) => pg::bms_singleton(node as i64)?;
-    implicit_ands(node: NodeOpt<'pg>) => pg::ast_ands_implicit(node.cast())?;
     varnos(node: NodeOpt<'pg>) => pg::ast_varnos(node.cast(), ptr::null_mut())?;
     target_by_resno(node: NodeOpt<'pg>, other: u64) => pg::ast_tle_by_resno( node.cast(), other as i64, );
     vars_of_level(node: NodeOpt<'pg>, other: u64) => pg::ast_vars_of_level( node.cast(), other as i64, )?;
@@ -210,11 +224,17 @@ cte_node_ops! {
     new_case_test() => pg::make_or_copy(33, ptr::null_mut())?;
     null_const(node: u64, other: u64, third: u64) => pg::null_const( node, i64::from(other as i32), third, )?;
     bool_const(node: u64) => pg::bool_const(u64::from(node != 0), 0)?;
-    target_entry(node: NodeOpt<'pg>, other: u64, third: NodeOpt<'pg>, fourth: u64) => pg::target_entry( node.cast(), other as i64, third.cast(), u64::from(third.is_some()), i64::from(fourth != 0), )?;
+    target_entry(expr: NodeOpt<'pg>, resno: i16, name: Option<&core::ffi::CStr>, junk: bool) => pg::target_entry(expr.cast(), i64::from(resno), name.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()), u64::from(name.is_some()), i64::from(junk))?;
+    make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u32) => pg::make_var(u64::from(varno), i64::from(attno), u64::from(typ), i64::from(typmod), u64::from(coll), u64::from(lvl))?;
+    range_ref(rti: u32) => {
+        let node = pg::make_or_copy(3, ptr::null_mut())?;
+        crate::plan::host::rewrite::set::range_index(node, u64::from(rti));
+        node
+    };
     from_expr(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::from_expr(node.cast(), other.cast())?;
     bool_expr(node: u64, other: NodeOpt<'pg>) => pg::bool_expr(node as i64, other.cast(), -1)?;
-    make_alias(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::make_alias( node.cast(), 1, other.cast(), )?;
-    make_string(node: NodeOpt<'pg>) => pg::make_string(node.cast(), 1)?;
+    make_alias(name: &core::ffi::CStr, columns: NodeOpt<'pg>) => pg::make_alias(name.as_ptr().cast_mut().cast(), 1, columns.cast())?;
+    make_string(text: &core::ffi::CStr) => pg::make_string(text.as_ptr().cast_mut().cast(), 1)?;
     make_integer(node: u64) => pg::make_integer(node as i64)?;
     grouping_set(node: u64, other: NodeOpt<'pg>) => pg::grouping_set( node as i64, other.cast(), -1, )?;
 }

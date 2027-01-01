@@ -37,17 +37,17 @@ pub const OWN_BRANCH_POSTAGG_MAT: u8 = 4;
 pub const OWN_BRANCH_UNEXCUSED: u8 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct VisitedKey {
-    q_id: u64,
-    stack: Vec<u64>,
+struct VisitedKey<N> {
+    q_id: Option<N>,
+    stack: Vec<Option<N>>,
     flags: u8,
     guaranteed_cols: Vec<i32>,
     possible_cols: Vec<i32>,
 }
 
 /// Cached outcome of a memoized `walk_level` state.
-#[derive(Clone, Debug, Default)]
-pub struct VisitedState {
+#[derive(Clone, Debug)]
+pub struct VisitedState<N> {
     pub done: bool,
     pub uncovered: bool,
     pub raises: u8,
@@ -56,12 +56,27 @@ pub struct VisitedState {
     pub qbar: bool,
     pub uncond_reaches: bool,
     pub copies: i32,
-    pub mat_deps: Vec<u64>,
+    pub mat_deps: Vec<Option<N>>,
+}
+impl<N> Default for VisitedState<N> {
+    fn default() -> Self {
+        Self {
+            done: Default::default(),
+            uncovered: Default::default(),
+            raises: Default::default(),
+            reads: Default::default(),
+            bar: Default::default(),
+            qbar: Default::default(),
+            uncond_reaches: Default::default(),
+            copies: Default::default(),
+            mat_deps: Default::default(),
+        }
+    }
 }
 
 /// Per-frame state of an active `walk_level` recursion in safe Rust.
 #[derive(Clone, Debug)]
-pub(crate) struct LevelFrame {
+pub(crate) struct LevelFrame<N> {
     pub visit_id: u32,
     pub copies_before: i32,
     pub q_flags: u64,
@@ -92,16 +107,16 @@ pub(crate) struct LevelFrame {
     pub has_post_mat_barrier: bool,
     pub post_join_filter: bool,
     pub lat_raising_rtis: Vec<i32>,
-    pub local_mat_deps: Vec<u64>,
-    pub mat_bar_ctes: Vec<u64>,
-    pub read_ctes: Vec<u64>,
+    pub local_mat_deps: Vec<Option<N>>,
+    pub mat_bar_ctes: Vec<Option<N>>,
+    pub read_ctes: Vec<Option<N>>,
     pub excused_readers: BTreeSet<i32>,
     pub independent_rtis: BTreeSet<i32>,
     pub raising_readers: BTreeSet<i32>,
     pub read_rtis: BTreeSet<i32>,
 }
 
-impl LevelFrame {
+impl<N: Copy + Eq> LevelFrame<N> {
     fn new(visit_id: u32, copies_before: i32, whole: bool, uncond: bool) -> Self {
         Self {
             visit_id,
@@ -154,7 +169,7 @@ impl LevelFrame {
         quiet_body && ((!self.rtable_reads && !self.sw_reads) || (self.direct == 0 && self.all_qbar && self.has_qbar))
     }
 
-    pub(crate) fn push_unique_mat_dep(&mut self, id: u64) {
+    pub(crate) fn push_unique_mat_dep(&mut self, id: Option<N>) {
         if !self.local_mat_deps.contains(&id) {
             self.local_mat_deps.push(id);
         }
@@ -174,7 +189,7 @@ pub struct LevelFinishOutput {
 
 /// Stateful safe-Rust walk context replacing `ReadWalk` + `HTAB visited`.
 #[derive(Debug)]
-pub struct CteReadSession {
+pub struct CteReadSession<N> {
     pub max_steps: u64,
     pub steps: u64,
     pub max_copies: i32,
@@ -192,7 +207,7 @@ pub struct CteReadSession {
     pub where_raises: bool,
     pub exact_where: bool,
     pub used_exact_where: bool,
-    pub exact_union_owner: u64,
+    pub exact_union_owner: Option<N>,
     pub exact_union_arms: i32,
     pub exact_mixed_readers: bool,
     pub only_hoist_where: bool,
@@ -204,19 +219,19 @@ pub struct CteReadSession {
     pub aborted: bool,
     pub raising: BTreeSet<i32>,
     pub covered: BTreeSet<i32>,
-    pub seen_rtes: HashSet<u64>,
-    pub uncond_ctes: HashSet<u64>,
-    pub fold_inputs: Vec<u64>,
-    pub materialized_readers: HashSet<u64>,
-    visited_map: HashMap<VisitedKey, usize>,
-    visited_nodes: Vec<VisitedState>,
-    frames: Vec<LevelFrame>,
+    pub seen_rtes: HashSet<Option<N>>,
+    pub uncond_ctes: HashSet<Option<N>>,
+    pub fold_inputs: Vec<Option<N>>,
+    pub materialized_readers: HashSet<Option<N>>,
+    visited_map: HashMap<VisitedKey<N>, usize>,
+    visited_nodes: Vec<VisitedState<N>>,
+    frames: Vec<LevelFrame<N>>,
 }
 
 #[derive(Debug)]
-pub struct BeginLevelArgs<'a0, 'a1, 'a2> {
-    pub q_id: u64,
-    pub stack: &'a0 [u64],
+pub struct BeginLevelArgs<'a0, 'a1, 'a2, N> {
+    pub q_id: Option<N>,
+    pub stack: &'a0 [Option<N>],
     pub guaranteed_all: bool,
     pub guaranteed_cols: &'a1 [i32],
     pub possible_all: bool,
@@ -224,7 +239,7 @@ pub struct BeginLevelArgs<'a0, 'a1, 'a2> {
     pub whole: bool,
     pub uncond: bool,
 }
-pub(crate) struct NoteRtableChildArgs<'a0> {
+pub(crate) struct NoteRtableChildArgs<'a0, N> {
     pub(crate) rti: i32,
     pub(crate) is_subquery: bool,
     pub(crate) is_lateral: bool,
@@ -235,12 +250,12 @@ pub(crate) struct NoteRtableChildArgs<'a0> {
     pub(crate) child_bar: bool,
     pub(crate) child_qbar: bool,
     pub(crate) child_uncond_reach: bool,
-    pub(crate) child_mat_deps: &'a0 [u64],
-    pub(crate) mat_cte_id: u64,
+    pub(crate) child_mat_deps: &'a0 [Option<N>],
+    pub(crate) mat_cte_id: Option<N>,
     pub(crate) can_indep: bool,
 }
-pub(crate) struct NoteCteChildArgs {
-    pub(crate) cte_id: u64,
+pub(crate) struct NoteCteChildArgs<N> {
+    pub(crate) cte_id: Option<N>,
     pub(crate) cte_uncond: bool,
     pub(crate) child_uncovered: bool,
     pub(crate) child_raises: u8,
@@ -249,7 +264,7 @@ pub(crate) struct NoteCteChildArgs {
     pub(crate) child_qbar: bool,
     pub(crate) ref_in_reading: bool,
 }
-impl CteReadSession {
+impl<N: Copy + Eq + std::hash::Hash> CteReadSession<N> {
     /// Creates a new walk session initialized for one `try_readers` pass.
     pub fn new(max_steps: u64, max_copies: i32, cte_refcount: i32, raising_cols: &[i32], flags: u32) -> Self {
         Self {
@@ -270,7 +285,7 @@ impl CteReadSession {
             where_raises: (flags & 8) != 0,
             exact_where: (flags & 16) != 0,
             used_exact_where: false,
-            exact_union_owner: 0,
+            exact_union_owner: None,
             exact_union_arms: 0,
             exact_mixed_readers: false,
             only_hoist_where: (flags & 32) != 0,
@@ -292,7 +307,7 @@ impl CteReadSession {
         }
     }
 
-    /// Memo lookup + step-cap check + pushes a new [`LevelFrame`] when running.
+    /// Memo lookup + step-cap check + pushes a new [`LevelFrame<N>`] when running.
     pub fn begin_level(
         &mut self,
         BeginLevelArgs {
@@ -304,8 +319,8 @@ impl CteReadSession {
             possible_cols,
             whole,
             uncond,
-        }: BeginLevelArgs<'_, '_, '_>,
-    ) -> (u8, VisitedState) {
+        }: BeginLevelArgs<'_, '_, '_,N>,
+    ) -> (u8, VisitedState<N>) {
         if self.aborted {
             return (BEGIN_ABORTED, VisitedState::default());
         }
@@ -384,7 +399,7 @@ impl CteReadSession {
     pub fn note_direct_cte(
         &mut self,
         rti: i32,
-        rte_id: u64,
+        rte_id: Option<N>,
         rt_flag: u8,
         whole_reader: bool,
         post_srf_whole: bool,
@@ -432,7 +447,7 @@ impl CteReadSession {
     }
 
     /// Updates exact-reader tracking metadata after `sift_cte_note_exact_reader`.
-    pub(crate) fn sync_exact_reader(&mut self, union_owner: u64, union_arms: i32, mixed: bool) {
+    pub(crate) fn sync_exact_reader(&mut self, union_owner: Option<N>, union_arms: i32, mixed: bool) {
         self.exact_union_owner = union_owner;
         self.exact_union_arms = union_arms;
         self.exact_mixed_readers = mixed;
@@ -455,9 +470,9 @@ impl CteReadSession {
             child_mat_deps,
             mat_cte_id,
             can_indep,
-        }: NoteRtableChildArgs<'_>,
+        }: NoteRtableChildArgs<'_, N>,
     ) {
-        if mat_cte_id != 0 && (rt_flag & RT_UNCOND) != 0 {
+        if mat_cte_id.is_some() && (rt_flag & RT_UNCOND) != 0 {
             self.uncond_ctes.insert(mat_cte_id);
         }
         let where_raises = self.where_raises;
@@ -467,7 +482,7 @@ impl CteReadSession {
         let Some(fr) = self.frames.last_mut() else {
             return;
         };
-        if mat_cte_id != 0 {
+        if mat_cte_id.is_some() {
             if (rt_flag & RT_LOCAL_UNCOND_W) != 0 {
                 fr.push_unique_mat_dep(mat_cte_id);
             }
@@ -529,7 +544,7 @@ impl CteReadSession {
             child_bar,
             child_qbar,
             ref_in_reading,
-        }: NoteCteChildArgs,
+        }: NoteCteChildArgs<N>,
     ) {
         if self.where_raises && child_reads && cte_uncond {
             self.materialized_readers.insert(cte_id);
@@ -605,11 +620,11 @@ impl CteReadSession {
     }
 
     /// Notes whether a materialized barrier matched `mat_bar_ctes` and folds `cte_unexcused`.
-    pub(crate) fn note_mat_barrier(&mut self, mbar_id: u64) -> bool {
+    pub(crate) fn note_mat_barrier(&mut self, mbar_id: Option<N>) -> bool {
         let Some(fr) = self.frames.last_mut() else {
             return false;
         };
-        let hit = mbar_id != 0 && fr.mat_bar_ctes.contains(&mbar_id);
+        let hit = mbar_id.is_some() && fr.mat_bar_ctes.contains(&mbar_id);
         if hit {
             fr.has_post_mat_barrier = true;
             fr.sub_unexcused = false;
@@ -637,7 +652,7 @@ impl CteReadSession {
         fr.own_raises = true;
         let exact_fold = self.exact_where
             && !self.exact_mixed_readers
-            && (self.exact_union_owner == 0 || self.exact_union_arms == self.cte_refcount);
+            && (self.exact_union_owner.is_none() || self.exact_union_arms == self.cte_refcount);
         let grouped_stage_ok = fr.uncond && fr.grouped_bounds && !sorts_raise;
         let where_only = self.where_raises
             && self.raising.is_empty()
@@ -736,7 +751,7 @@ impl CteReadSession {
         has_full_join: bool,
         fj_leaves: &[i32],
         fj_leaf_whole_uncond: bool,
-    ) -> (LevelFinishOutput, Vec<u64>) {
+    ) -> (LevelFinishOutput, Vec<Option<N>>) {
         let Some(fr) = self.frames.pop() else {
             return (
                 LevelFinishOutput {
@@ -852,7 +867,7 @@ impl CteReadSession {
     }
 
     /// Accessor for active frame's `lat_raising_rtis`, `read_rtis`, `read_ctes`, `mat_bar_ctes`, `local_mat_deps`, `raising_readers`.
-    pub(crate) fn active_frame(&self) -> Option<&LevelFrame> {
+    pub(crate) fn active_frame(&self) -> Option<&LevelFrame<N>> {
         self.frames.last()
     }
 
@@ -864,7 +879,7 @@ impl CteReadSession {
             && (self.exact_where || !self.full_join_order_needed || has_full_join_out)
             && (!self.used_exact_where
                 || (!self.exact_mixed_readers
-                    && (self.exact_union_owner == 0 || self.exact_union_arms == self.cte_refcount)))
+                    && (self.exact_union_owner.is_none() || self.exact_union_arms == self.cte_refcount)))
             && (self.quiet_body
                 || (self.readers == self.cte_refcount
                     && (!self.where_raises || self.where_covered || self.used_exact_where)

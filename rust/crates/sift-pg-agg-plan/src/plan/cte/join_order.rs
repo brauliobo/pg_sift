@@ -41,8 +41,8 @@ fn jo_jtype(jt: u64) -> u8 {
 }
 fn quiet_plan_rs(p: Node<'_>) -> Result<bool, SiftError> {
     let Some(p) = p else { return Ok(false) };
-    Ok(checks::node_quiet(fd_ptr(p.as_ptr(), FD_PLAN_QUAL))? != 0
-        && checks::node_quiet(fd_ptr(p.as_ptr(), FD_PLAN_TLIST))? != 0)
+    Ok(checks::node_quiet(super::leaf::child(Some(p), FD_PLAN_QUAL))? != 0
+        && checks::node_quiet(super::leaf::child(Some(p), FD_PLAN_TLIST))? != 0)
 }
 fn quiet_sort_rs(plan: Node<'_>) -> Result<bool, SiftError> {
     let Some(plan) = plan else { return Ok(false) };
@@ -68,19 +68,19 @@ fn quiet_sort_rs(plan: Node<'_>) -> Result<bool, SiftError> {
     quiet_plan_rs(unsafe { PgRef::from_raw(sort) })
 }
 fn expr_nonnull_rs(n: Node<'_>, input: Node<'_>) -> Result<bool, SiftError> {
-    let Some(n) = n else { return Ok(false) };
-    let n = n.as_ptr();
+    let Some(node) = n else { return Ok(false) };
+    let n = node.as_ptr();
     pg::ast_check_stack()?;
     let (_, k, _) = node_tags(n);
     if k == NK_CONST {
         return Ok(read::const_isnull(n) == 0);
     }
     if k == NK_RELABEL {
-        return expr_nonnull_rs(unsafe { PgRef::from_raw(fd_ptr(n, FD_RELABEL_ARG)) }, input);
+        return expr_nonnull_rs(super::leaf::child(Some(node), FD_RELABEL_ARG), input);
     }
     if k == NK_COALESCE {
-        for &arg in p_list_slice(fd_ptr(n, FD_COALESCE_ARGS)) {
-            if expr_nonnull_rs(unsafe { PgRef::from_raw(arg) }, input)? {
+        for arg in super::leaf::node_list(super::leaf::child(Some(node), FD_COALESCE_ARGS)).iter() {
+            if expr_nonnull_rs(arg, input)? {
                 return Ok(true);
             }
         }
@@ -156,8 +156,8 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
         let mut out = JoPlanInfo::default();
         let Some(plan) = plan else { return out };
         let p = plan.as_ptr();
-        let list = |field| unsafe { PgListRef::from_raw(fd_ptr(p, field).cast()) };
-        let child = |field| unsafe { PgRef::from_raw(fd_ptr(p, field)) };
+        let child = |field| super::leaf::child(Some(plan), field);
+        let list = |field| super::leaf::node_list(child(field));
         let (raw_tag, _, pk, _, _) = client::node_tags(p, false);
         out.raw_tag = raw_tag as i32;
         out.kind = if pk <= 27 { pk } else { 0 };
@@ -255,18 +255,19 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
     fn agg_sorted_drains_ok(&mut self, plan: Node<'p>) -> Result<bool, SiftError> {
         let Some(plan) = plan else { return Ok(false) };
         let p = plan.as_ptr();
-        let tlist = fd_ptr(p, FD_PLAN_TLIST).cast::<PgNode>();
+        let targets = super::leaf::child(Some(plan), FD_PLAN_TLIST);
+        let tlist = targets.map_or(ptr::null_mut(), PgRef::as_ptr);
         let ok = fd_get(p, FD_PAGG_STRAT) == PG_AGG_SORTED
             && fd_get(p, FD_PAGG_GSETS) == 0
-            && checks::node_quiet(fd_ptr(p, FD_PLAN_QUAL))? != 0
+            && checks::node_quiet(super::leaf::child(Some(plan), FD_PLAN_QUAL))? != 0
             && pg::ast_volatile(tlist)? == 0
             && pg::ast_subplans(tlist)? == 0;
         if !ok {
             return Ok(false);
         }
-        for &te in p_list_slice(tlist.cast()) {
-            let ex = read::tle_expr(te);
-            if pg::ast_agg(ex.cast())? == 0 && checks::node_quiet(ex.cast())? == 0 {
+        for te in super::leaf::node_list(targets).iter() {
+            let ex = super::leaf::child(te, super::leaf::FD_TE_EXPR);
+            if pg::ast_agg(ex.map_or(ptr::null_mut(), PgRef::as_ptr))? == 0 && checks::node_quiet(ex)? == 0 {
                 return Ok(false);
             }
         }
@@ -275,13 +276,13 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
     fn join_extra_quiet(&mut self, join: Node<'p>, hash_inner: Node<'p>) -> Result<bool, SiftError> {
         let Some(join) = join else { return Ok(false) };
         if let Some(hash_inner) = hash_inner {
-            Ok(checks::node_quiet(client::fd_ptr(hash_inner.as_ptr(), FD_HASH_KEYS))? != 0
-                && checks::node_quiet(client::fd_ptr(join.as_ptr(), FD_HJ_CLAUSES))? != 0
-                && checks::node_quiet(client::fd_ptr(join.as_ptr(), FD_HJ_KEYS))? != 0)
+            Ok(checks::node_quiet(super::leaf::child(Some(hash_inner), FD_HASH_KEYS))? != 0
+                && checks::node_quiet(super::leaf::child(Some(join), FD_HJ_CLAUSES))? != 0
+                && checks::node_quiet(super::leaf::child(Some(join), FD_HJ_KEYS))? != 0)
         } else {
             let (_, _, pk) = node_tags(join.as_ptr());
-            Ok(checks::node_quiet(client::fd_ptr(join.as_ptr(), FD_PJOIN_QUAL))? != 0
-                && (pk != 2 || checks::node_quiet(client::fd_ptr(join.as_ptr(), FD_MJ_CLAUSES))? != 0))
+            Ok(checks::node_quiet(super::leaf::child(Some(join), FD_PJOIN_QUAL))? != 0
+                && (pk != 2 || checks::node_quiet(super::leaf::child(Some(join), FD_MJ_CLAUSES))? != 0))
         }
     }
     fn merge_outer_keys_nonnull(&mut self, merge: Node<'p>, outer: Node<'p>) -> Result<bool, SiftError> {
@@ -319,7 +320,7 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
             _ => None,
         };
         for field in [FD_PLAN_QUAL, FD_PLAN_TLIST].into_iter().chain(extra) {
-            let expr = unsafe { PgRef::from_raw(fd_ptr(p, field)) };
+            let expr = super::leaf::child(Some(plan), field);
             collect_subplans_rs(expr, &mut ids)?;
         }
         if include_initplan {
@@ -377,9 +378,6 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
         rte_raises_itself_impl(rte.as_ptr())
     }
     fn subplan_is_quiet(&mut self, stmt: Node<'p>, subplan: Node<'p>) -> Result<bool, SiftError> {
-        Ok(checks::quiet_subplan(
-            stmt.map_or(ptr::null_mut(), PgRef::as_ptr),
-            subplan.map_or(ptr::null_mut(), PgRef::as_ptr),
-        )? != 0)
+        Ok(checks::quiet_subplan(stmt, subplan)? != 0)
     }
 }

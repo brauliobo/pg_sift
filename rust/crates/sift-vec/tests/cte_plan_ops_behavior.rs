@@ -14,13 +14,9 @@ use sift_vec::cte_plan::left_engine::run_lat_join_after_uncond;
 use sift_vec::cte_plan::left_engine::run_quals_ec_safe;
 use sift_vec::cte_plan::left_spine::EC_LEVEL0_ONLY;
 use sift_vec::cte_plan::pg::PgAstHost;
-use sift_vec::cte_plan::pg::TAG_CONST;
 use sift_vec::cte_plan::pg::TAG_FROM;
 use sift_vec::cte_plan::pg::TAG_JOIN;
-use sift_vec::cte_plan::pg::TAG_NULLTEST;
-use sift_vec::cte_plan::pg::TAG_OP;
 use sift_vec::cte_plan::pg::TAG_REF;
-use sift_vec::cte_plan::pg::TAG_VAR;
 
 /// Pure-Rust mock [`PgAstHost`] exercising `left_engine` graph walkers end-to-end.
 struct MockPgHost {
@@ -229,24 +225,67 @@ fn left_engine_mock_host_walkers() {
     // Grouped barrier query with hasAggs
     h.queries.insert(50, [QF_SELECT | QF_HAS_AGGS, 0, 0, 0]);
     assert!(run_grouped_barrier(&mut h, 50, &[], 0).unwrap());
+}
+#[test]
+fn ec_quals_keep_typed_operands_and_reject_duplicate_keys() {
+    use sift_vec::cte_plan::left_lat_engine::EcClause;
+    let columns = [1, 2];
+    let eq = EcClause::Operator {
+        level_zero: true,
+        builtin: true,
+        hashable: true,
+        raises: false,
+        lhs: &columns[1],
+        null_constant: false,
+    };
+    let clauses = [
+        EcClause::Constant { null: false, truth: true },
+        EcClause::NullTest { level_zero: true, not_null: true, is_null: false, row: false, arg: &columns[0] },
+        eq,
+    ];
+    let mut seen = Vec::new();
+    for expected in [true, false] {
+        let result = run_quals_ec_safe(
+            clauses.iter().copied().map(Ok::<_, ()>),
+            EC_LEVEL0_ONLY,
+            &mut seen,
+            |att| Ok(Some((0, *att))),
+            |_| Ok(false),
+            |a, b| Ok(a == b),
+        )
+        .unwrap();
+        assert_eq!(result, expected);
+        assert_eq!(seen, [&columns[1]]);
+    }
+}
 
-    // EC-safe quals: [Const(true), NullTest(IS_NOT_NULL, Var(1,1)), OpExpr(Var(1,2) = Const(42))]
-    h.tags.insert(60, TAG_CONST);
-    h.fields.insert((60, 6), [0, 16, 1, 1]);
-    h.tags.insert(61, TAG_NULLTEST);
-    h.fields.insert((61, 8), [70, 1, 0, 0]);
-    h.tags.insert(70, TAG_VAR);
-    h.fields.insert((70, 5), [1, 1, 0, 0]);
-    h.tags.insert(62, TAG_OP);
-    h.lists.borrow_mut().insert(63, vec![71, 72]);
-    h.fields.insert((62, 7), [63, 96, 1, 1]);
-    h.tags.insert(71, TAG_VAR);
-    h.fields.insert((71, 5), [1, 2, 0, 0]);
-    h.tags.insert(72, TAG_CONST);
-    h.fields.insert((72, 6), [0, 23, 42, 0]);
-    h.lists.borrow_mut().insert(80, vec![60, 61, 62]);
+#[test]
+fn reader_cache_distinguishes_borrowed_ancestors_and_column_sets() {
+    use sift_vec::cte_plan::read_walk::{BEGIN_CACHED, BEGIN_RUN, BeginLevelArgs, CteReadSession};
 
-    let (ok, seen) = run_quals_ec_safe(&mut h, 80, EC_LEVEL0_ONLY, 0).unwrap();
-    assert!(ok);
-    assert_eq!(h.lists.borrow().get(&seen).map(Vec::len), Some(1));
+    let mut session = CteReadSession::new(4, 8, 1, &[], 0);
+    let mut visit = |stack: &[Option<&'static str>], cols: &[i32]| {
+        let (status, _) = session.begin_level(BeginLevelArgs {
+            q_id: Some("reader"),
+            stack,
+            guaranteed_all: false,
+            guaranteed_cols: cols,
+            possible_all: true,
+            possible_cols: &[],
+            whole: true,
+            uncond: false,
+        });
+        if status == BEGIN_RUN {
+            session.finish_frame(false, &[], false);
+        }
+        status
+    };
+    let parents = [Some("outer"), Some("root")];
+    assert_eq!(visit(&parents, &[1]), BEGIN_RUN);
+    assert_eq!(visit(&parents, &[1]), BEGIN_CACHED);
+    assert_eq!(visit(&[Some("root"), Some("outer")], &[1]), BEGIN_RUN);
+    assert_eq!(visit(&[None, Some("root")], &[1]), BEGIN_RUN);
+    assert_eq!(visit(&parents, &[2]), BEGIN_RUN);
+    assert_eq!(visit(&parents, &[1]), BEGIN_CACHED);
+    assert_eq!(session.steps, 4);
 }

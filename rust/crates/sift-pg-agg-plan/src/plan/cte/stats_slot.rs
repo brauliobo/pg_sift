@@ -1,7 +1,3 @@
-use crate::pg::NodeOpt;
-use crate::pg::borrow_node;
-#[cfg(feature = "testing")]
-use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::adaptive_keys::probe_once_stats_hook_rs;
 use crate::plan::cte::leaf::{FD_VSD_REL, fd_set_ptr};
 use crate::plan::host::cte::expressions;
@@ -13,7 +9,6 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as pg_sys;
-#[cfg(feature = "testing")]
 
 /// Where a statistics hook puts its answer. PostgreSQL may pass it uninitialized (BRIN costs do), so it cannot be read.
 #[derive(Debug)]
@@ -66,42 +61,21 @@ pub unsafe extern "C" fn probe_once_relation_stats(
     attnum: i16,
     stats: *mut PgNode,
 ) -> bool {
+    let Some(out) = NonNull::new(stats.cast()) else { return false };
     #[cfg(feature = "testing")]
-    let rel = poison::set(unsafe { borrow_node(stats) });
+    let (slot, saved) = {
+        let slot = crate::plan::cte::leaf::fd_addr(stats, FD_VSD_REL).cast::<MaybeUninit<*mut pg_sys::RelOptInfo>>();
+        let poison = ptr::without_provenance_mut(0x7f7f_7f7f_7f7f);
+        // SAFETY: preserve the field as uninitialized storage, including when PostgreSQL never wrote it.
+        (slot, unsafe { slot.replace(MaybeUninit::new(poison)) })
+    };
     let answered = planner_entry(|| {
-        // SAFETY: PostgreSQL passes live `PlannerInfo` and `RangeTblEntry` pointers to `get_relation_stats_hook`.
         let (root_r, rte_r) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rte.cast())) };
-        let Some(out) = NonNull::new(stats.cast()) else { return Ok(false) };
         probe_once_stats_hook_rs(root_r, rte_r, attnum, StatsSlot(out))
     });
     #[cfg(feature = "testing")]
     if !answered {
-        poison::clear(unsafe { borrow_node(stats) }, rel);
+        unsafe { slot.write(saved) };
     }
     answered
-}
-
-/// Test builds put an invalid address where PostgreSQL may leave garbage: a hook that reads it crashes every time.
-#[cfg(feature = "testing")]
-mod poison {
-    use super::{FD_VSD_REL, NodeOpt, NodePtr, PgNode, borrow_node, fd_set_ptr};
-    use crate::plan::cte::leaf::fd_ptr;
-    use core::ptr;
-
-    const UNINITIALIZED: usize = 0x7f7f_7f7f_7f7f;
-
-    pub(super) fn set<'pg>(stats: NodeOpt<'pg>) -> NodeOpt<'pg> {
-        if stats.is_none() {
-            return None;
-        }
-        let rel = fd_ptr(stats.node(), FD_VSD_REL);
-        fd_set_ptr(stats.node(), FD_VSD_REL, ptr::without_provenance_mut::<PgNode>(UNINITIALIZED));
-        unsafe { borrow_node(rel) }
-    }
-
-    pub(super) fn clear(stats: NodeOpt<'_>, rel: NodeOpt<'_>) {
-        if stats.is_some() {
-            fd_set_ptr(stats.node(), FD_VSD_REL, rel.node());
-        }
-    }
 }

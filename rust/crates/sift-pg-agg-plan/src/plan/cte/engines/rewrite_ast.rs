@@ -125,7 +125,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         expressions::varnos(pg_ptr(node)).map(ptr_u)
     }
     fn ands_implicit(&self, node: u64) -> Result<u64, Self::Error> {
-        expressions::implicit_ands(pg_ptr(node)).map(ptr_u)
+        expressions::implicit_ands(pg_ptr(node)).map(|list| crate::pg::p2u(list.as_ptr()))
     }
     fn join_index(&self, node: u64) -> Result<u32, Self::Error> {
         Ok(fd_get(crate::pg::node_ptr(node), FD_JOIN_RTI) as u32)
