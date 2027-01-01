@@ -91,7 +91,6 @@
 9	struct	CSiftScopeDimGroupExec
 5	struct	CSiftScopeFilterExec
 13	struct	CSiftScopeJoinExt
-11	struct	CSiftScopeWeightsPrefix
 8	struct	CUnElemMat
 5	struct	FactCbArg
 1	text	Run the statement with sift.enable_agg = off.

@@ -255,7 +255,6 @@
 13	struct	CSiftPred
 7	struct	CSiftRadixPart
 6	struct	CSiftRecMerge
-11	struct	CSiftScopeWeights
 12	struct	CSiftSipFilter
 13	struct	CSiftSipProbeState
 44	struct	CSiftStarDim

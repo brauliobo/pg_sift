@@ -67,6 +67,7 @@
 7	struct	CSiftPageMatch
 34	struct	CSiftPartDesc
 8	struct	CSiftProjColumn
+11	struct	CSiftScopeWeights
 5	struct	CSiftStrCell
 33	struct	CSiftTidBridge
 6	struct	CSiftTidBridgeMap

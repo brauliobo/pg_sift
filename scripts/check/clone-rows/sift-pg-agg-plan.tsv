@@ -207,7 +207,6 @@
 7	fn	filter_batch
 15	fn	find_unmapped_entity_rel
 6	fn	first_path
-7	fn	fmix64
 12	fn	fold_begin
 11	fn	forget_arms
 18	fn	free_spec
@@ -460,7 +459,6 @@
 3	fn	update_bs_count
 4	fn	var_info
 9	fn	var_snapshot
-3	fn	vec_valid_at
 1	fn	vec_valid_opt
 9	fn	view_value_datum
 8	fn	vqual_excl_ok
