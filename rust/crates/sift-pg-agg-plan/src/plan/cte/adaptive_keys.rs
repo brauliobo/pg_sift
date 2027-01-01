@@ -14,9 +14,9 @@ use crate::plan::cte::leaf::{
     FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME,
     FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, NK_QUERY, NK_RTE, PG_BOOL_NOT,
     PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY,
-    PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs, QTW_EXAMINE_RTES_BEFORE,
-    QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_string, fd_get, fd_ptr, fd_set, fd_set_ptr,
-    is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_slice, with_cstr,
+    PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES,
+    arr_get, arr_set, cstr_string, fd_get, fd_ptr, fd_set, fd_set_ptr, is_adaptive_routing_active, node_tags,
+    p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::stats_slot::{StatsSlot, probe_once_relation_stats};
 use crate::plan::cte::tree::{borrowed_children, make_int_const, make_tle, make_var};
@@ -25,6 +25,8 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
 use crate::plan::join::pg::u64_p;
+use core::cell::RefCell;
+use core::mem::MaybeUninit;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::Ordering;
 use sift_abi::PgNode;
@@ -32,6 +34,7 @@ use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_cost::plan_tail::adaptive_keys::run_try_adaptive_key_plan;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
 use sift_plan_ir::cte::scan_driver::run_move_readers;
@@ -496,6 +499,30 @@ pub fn try_adaptive_key_plan_rs(
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ShadowKey {
+    root: NonNull<pg_sys::PlannerInfo>,
+    relation: NonNull<pg_sys::RelOptInfo>,
+}
+
+struct ProbedRel {
+    first_rel: NonNull<pg_sys::RelOptInfo>,
+    shadows: Vec<(ShadowKey, NonNull<pg_sys::RelOptInfo>)>,
+}
+
+#[derive(Default)]
+struct ProbeOnceState {
+    active: bool,
+    prev_hook: Option<NonNull<core::ffi::c_void>>,
+    mcxt: Option<NonNull<sift_abi::HostMemCtx>>,
+    subquery: Option<(NonNull<MaybeUninit<pg_sys::VariableStatData>>, Option<NonNull<pg_sys::PlannerInfo>>)>,
+    probed: Vec<(u32, ProbedRel)>,
+}
+
+sift_pg_base::pg_backend_local! {
+    static PROBE_ONCE: RefCell<ProbeOnceState> = RefCell::new(ProbeOnceState::default());
+}
+
 pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     let already = PROBE_ONCE.with(|p| p.borrow().active);
     if already {
@@ -506,8 +533,8 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         st.active = true;
-        st.prev_hook = prev;
-        st.mcxt = mcxt;
+        st.prev_hook = NonNull::new(prev.cast());
+        st.mcxt = NonNull::new(mcxt.cast());
         st.subquery = None;
         st.probed.clear();
     });
@@ -520,16 +547,15 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
         if opened_before || !st.active {
             return None;
         }
-        let ph = st.prev_hook;
+        let ph = st.prev_hook.take();
         st.active = false;
-        st.prev_hook = ptr::null_mut();
-        st.mcxt = ptr::null_mut();
+        st.mcxt = None;
         st.subquery = None;
         st.probed.clear();
         Some(ph)
     });
     if let Some(ph) = prev {
-        cte::plan(&[9, u64_p(ph), 0, 0, 0, 0, 0, 0])?;
+        cte::plan(&[9, ph.map_or(0, |hook| u64_p(hook.as_ptr())), 0, 0, 0, 0, 0, 0])?;
     }
     Ok(())
 }
@@ -548,29 +574,29 @@ fn rel_for_rte_rs<'a>(
 
 fn shadow_rel_for_rs(
     relid: u32,
-    root: PgRef<'_, pg_sys::PlannerInfo>,
+    key: ShadowKey,
     rel: PgRef<'_, pg_sys::RelOptInfo>,
-    mcxt: PgRef<'_, sift_abi::HostMemCtx>,
-) -> Result<*mut PgNode, SiftError> {
-    let root_p: *mut PgNode = root.as_ptr().cast();
+    mcxt: McxtRef<'_>,
+) -> Result<NonNull<pg_sys::RelOptInfo>, SiftError> {
     let rel_p: *mut PgNode = rel.as_ptr().cast();
     let existing = PROBE_ONCE.with(|p| {
-        p.borrow().probed.iter().find(|(id, _)| *id == relid).and_then(|(_, pr)| {
-            pr.shadows.iter().find(|&&(rt, rl, _)| rt == root_p && rl == rel_p).map(|&(_, _, sh)| sh)
-        })
+        p.borrow()
+            .probed
+            .iter()
+            .find(|(id, _)| *id == relid)
+            .and_then(|(_, pr)| pr.shadows.iter().find(|(k, _)| *k == key).map(|&(_, sh)| sh))
     });
     let sizes = expressions::plan_sizes()?;
     let rel_sz = sizes & 0xffff;
     let idx_sz = (sizes >> 16) & 0xffff;
-    if let Some(sh) = existing {
+    if let Some(shadow) = existing {
+        let sh = shadow.as_ptr().cast::<PgNode>();
         let il = fd_ptr(sh, FD_REL_IDXLIST);
         expressions::copy_bytes(sh, rel_p, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, il);
-        return Ok(sh);
+        return Ok(shadow);
     }
-    let sh = {
-        // SAFETY: `mcxt` is the live planner memory context captured by `probe_once_begin_rs`.
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr().cast()) };
+    let shadow = mcxt.switch(|| -> Result<_, SiftError> {
         let sh = expressions::alloc_zero(rel_sz)?;
         expressions::copy_bytes(sh, rel_p, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, ptr::null_mut::<PgNode>());
@@ -593,14 +619,14 @@ fn shadow_rel_for_rs(
             }
         }
         fd_set_ptr(sh, FD_REL_IDXLIST, il);
-        sh
-    };
+        NonNull::new(sh.cast()).ok_or_else(|| SiftError::oom("allocating shadow relation", ""))
+    })?;
     PROBE_ONCE.with(|p| {
         if let Some((_, pr)) = p.borrow_mut().probed.iter_mut().find(|(id, _)| *id == relid) {
-            pr.shadows.push((root_p, rel_p, sh));
+            pr.shadows.push((key, shadow));
         }
     });
-    Ok(sh)
+    Ok(shadow)
 }
 
 pub(super) fn probe_once_stats_hook_rs(
@@ -618,7 +644,9 @@ pub(super) fn probe_once_stats_hook_rs(
     let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(rte_p) == 0)
         || (rk == PG_RTE_CTE && read::rte_self_reference(rte_p) == 0);
     let prev = PROBE_ONCE.with(|p| p.borrow().prev_hook);
-    if !prev.is_null() && stats.ask(PgPtr::new(prev), root, rte, attnum)? {
+    if let Some(prev) = prev
+        && stats.ask(prev, root, rte, attnum)?
+    {
         return Ok(true);
     }
     let mcxt = PROBE_ONCE.with(|p| {
@@ -630,31 +658,27 @@ pub(super) fn probe_once_stats_hook_rs(
         let from_subq = st.subquery.take().is_some_and(|(slot, parent)| slot == stats.identity() && root_id != parent);
         (!from_subq && rk == PG_RTE_RELATION && attnum > 0).then_some(st.mcxt)
     });
-    let Some(mcxt) = mcxt else { return Ok(false) };
-    let Some(root) = root else {
-        return Ok(false);
-    };
+    let Some(Some(mcxt)) = mcxt else { return Ok(false) };
+    let (Some(root), Some(root_id)) = (root, root_id) else { return Ok(false) };
     let Some(rel) = rel_for_rte_rs(root, rte) else {
         return Ok(false);
     };
     let rel_p: *mut PgNode = rel.as_ptr().cast();
     let indexes = read::relopt_indexlist(rel_p);
-    let f_sortop = sift_pg_sys::pg_ap_field(FD_IDXOPT_SORTOPFAM);
-    let f_indpred = sift_pg_sys::pg_ap_field(FD_IDXOPT_INDPRED);
-    let has_ordered = crate::plan::host::client::ptr_list_ptrs(indexes.cast_const()).iter().any(|&idx| {
-        // SAFETY: `idx` is a live `IndexOptInfo` from `rel->indexlist`.
-        unsafe { f_sortop.read(idx.cast_const().cast()) != 0 && f_indpred.read(idx.cast_const().cast()) == 0 }
-    });
+    let has_ordered = crate::plan::host::client::ptr_list_ptrs(indexes.cast_const())
+        .iter()
+        .any(|&idx| fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0);
     if !has_ordered {
         return Ok(false);
     }
     let relid = read::rte_relid(rte_p) as u32;
+    let Some(rel_id) = NonNull::new(rel.as_ptr()) else { return Ok(false) };
     let is_first = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         if let Some((_, en)) = st.probed.iter().find(|(id, _)| *id == relid) {
-            en.first_rel == rel_p
+            en.first_rel == rel_id
         } else {
-            st.probed.push((relid, ProbedRelRs { first_rel: rel_p, shadows: Vec::new() }));
+            st.probed.push((relid, ProbedRel { first_rel: rel_id, shadows: Vec::new() }));
             true
         }
     });
@@ -662,11 +686,10 @@ pub(super) fn probe_once_stats_hook_rs(
         return Ok(false);
     }
     // SAFETY: `mcxt` is the live planner memory context captured by `probe_once_begin_rs`.
-    let Some(mcxt_r) = (unsafe { PgRef::from_raw(mcxt.cast()) }) else {
-        return Ok(false);
-    };
-    let sh = shadow_rel_for_rs(relid, root, rel, mcxt_r)?;
-    stats.answer(PgPtr::new(sh), rte, attnum)?;
+    let mcxt = unsafe { McxtRef::from_raw(mcxt.as_ptr()) };
+    let key = ShadowKey { root: root_id, relation: rel_id };
+    let sh = shadow_rel_for_rs(relid, key, rel, mcxt)?;
+    stats.answer(sh, rte, attnum)?;
     Ok(true)
 }
 

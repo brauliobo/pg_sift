@@ -1,3 +1,4 @@
+#[cfg(feature = "testing")]
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::adaptive_keys::probe_once_stats_hook_rs;
 use crate::plan::cte::leaf::{FD_VSD_REL, fd_set_ptr};
@@ -10,6 +11,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as pg_sys;
+#[cfg(feature = "testing")]
 use sift_plan_ir::pg_ast::PgPtr;
 
 /// Where a statistics hook puts its answer. PostgreSQL may pass it uninitialized (BRIN costs do), so it cannot be read.
@@ -24,26 +26,26 @@ impl StatsSlot {
     /// Answers with the statistics of a column, for the planner relation `rel`.
     pub(crate) fn answer(
         self,
-        rel: PgPtr,
+        rel: NonNull<pg_sys::RelOptInfo>,
         rte: PgRef<'_, pg_sys::RangeTblEntry>,
         attnum: i16,
     ) -> Result<(), SiftError> {
         let out = self.0.as_ptr().cast::<PgNode>();
-        fd_set_ptr(out, FD_VSD_REL, rel.node());
+        fd_set_ptr(out, FD_VSD_REL, rel.as_ptr());
         pg::attribute_statistics(rte.as_ptr().cast(), out, i64::from(attnum))
     }
 
     /// Lets an earlier hook answer first.
     pub(crate) fn ask(
         &self,
-        hook: PgPtr,
+        hook: NonNull<core::ffi::c_void>,
         root: Option<PgRef<'_, pg_sys::PlannerInfo>>,
         rte: PgRef<'_, pg_sys::RangeTblEntry>,
         attnum: i16,
     ) -> Result<bool, SiftError> {
         let root_p: *mut PgNode = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
         expressions::relation_stats(
-            hook.node(),
+            hook.as_ptr().cast(),
             root_p,
             rte.as_ptr().cast(),
             i64::from(attnum) as u64,
