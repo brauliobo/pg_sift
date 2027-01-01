@@ -41,7 +41,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgBox;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::pages::PgPages;
 #[cfg(feature = "host-pg")]
@@ -62,16 +62,30 @@ const _: () = assert!(core::mem::size_of::<CSiftTblBlockRow>() == 24);
 #[cfg(feature = "host-pg")]
 pub(super) type PgScanEngine = F1ScanEngine<HeapTuple>;
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-pub(super) struct F1ScanRsBox {
-    state: Option<core::cell::RefCell<F1ScanState>>,
+pub(super) struct F1ScanRsBox<'scan> {
+    state: core::cell::RefCell<Option<F1ScanState<'scan>>>,
+    generation: core::cell::Cell<u64>,
 }
 #[cfg(feature = "host-pg")]
 #[derive(Default)]
-#[repr(C)]
-struct F1ScanState {
+struct F1ScanState<'scan> {
     engine: PgScanEngine,
     ranges: Vec<[u64; 2]>,
+    image: Option<ScanImage<'scan>>,
+}
+#[cfg(feature = "host-pg")]
+enum ScanImage<'a> {
+    Local(PgBox<'a, SiftDirSnapshotC>, Vec<CSiftTblScanSeg>),
+    Parallel(&'a SiftDirSnapshotC, &'a [CSiftTblScanSeg]),
+}
+#[cfg(feature = "host-pg")]
+impl ScanImage<'_> {
+    fn parts(&self) -> (&SiftDirSnapshotC, &[CSiftTblScanSeg]) {
+        match self {
+            Self::Local(dir, segs) => (dir, segs),
+            Self::Parallel(dir, segs) => (dir, segs),
+        }
+    }
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -112,13 +126,13 @@ impl SiftTblParallel {
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 pub(crate) struct SiftTblScan<'scan> {
-    pub(super) base: sift_pg_sys::pg::TableScanDescData,
+    base: sift_pg_sys::pg::TableScanDescData,
     pub(super) ops: *const c_void,
     pub(super) st: &'scan F1TblRel,
     pub(super) rs: *mut PgScanEngine,
-    pub(super) rs_box: *mut F1ScanRsBox,
-    pub(super) rowcxt: *mut HostMemCtx,
-    pub(super) desc: *mut c_void,
+    pub(super) rs_box: &'scan F1ScanRsBox<'scan>,
+    pub(super) rowcxt: Option<&'scan HostMemCtx>,
+    pub(super) desc: Option<&'scan sift_abi::PgTupleDesc>,
     pub(super) snap_registered: bool,
     pub(super) nseg: c_int,
     pub(super) seg: *const CSiftTblScanSeg,
@@ -132,7 +146,7 @@ pub(crate) struct SiftTblScan<'scan> {
     pub(super) rec: *const CSiftTblRec,
     pub(super) dir: *const SiftDirSnapshotC,
     pub(super) g: Option<ScanOwner>,
-    pub(super) want: *mut c_void,
+    pub(super) want: Option<&'scan sift_pg_sys::pg::Bitmapset>,
     pub(super) par: Option<&'scan SiftTblParallel>,
     pub(super) an_p: u64,
     pub(super) an_m: u64,
@@ -177,40 +191,30 @@ const _: () = {
 #[cfg(feature = "host-pg")]
 impl<'scan> SiftTblScan<'scan> {
     /// # Safety
-    /// The scan is exclusive for `'a`. Its table state, parallel header and exclusive page live for `'scan`.
+    /// The scan is exclusive for `'a`, including any current snapshot. Its open relation, table state,
+    /// parallel header and exclusive page live for `'scan`.
     #[inline]
     pub(super) unsafe fn from_raw<'a, T>(raw: *mut T) -> &'a mut Self {
         // SAFETY: caller guarantees `raw` is a live `SiftTblScan` with exclusive access for `'a`.
         unsafe { &mut *raw.cast::<Self>() }
     }
     #[inline]
-    pub(super) const fn rel(&self) -> *mut HostRel {
-        self.base.rs_rd.cast()
-    }
-    #[inline]
-    pub(super) fn host_rel(&self) -> &HostRel {
-        // SAFETY: a live scan holds its relation open for its entire lifetime.
-        unsafe { &*self.rel() }
+    pub(super) fn host_rel(&self) -> &'scan HostRel {
+        // SAFETY: the backend keeps the owning relation open for the scan.
+        unsafe { &*self.base.rs_rd.cast() }
     }
     #[inline]
     pub(super) fn in_context<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R, SiftError>) -> Result<R, SiftError> {
-        let rel = self.rel();
-        // SAFETY: a live scan holds its relation open for its entire lifetime.
-        in_context(unsafe { &*rel }, || f(self))
-    }
-    #[inline]
-    pub(super) const fn snapshot(&self) -> *mut HostSnap {
-        self.base.rs_snapshot.cast()
+        in_context(self.host_rel(), || f(self))
     }
     #[inline]
     pub(super) fn snap_opt(&self) -> Option<&HostSnap> {
-        // SAFETY: `rs_snapshot` is either null or a live PostgreSQL snapshot for this scan.
-        unsafe { self.snapshot().as_ref() }
+        // SAFETY: PostgreSQL holds the current snapshot, if any, for this scan step.
+        unsafe { self.base.rs_snapshot.cast::<HostSnap>().as_ref() }
     }
     #[inline]
-    pub(super) fn snap_ref(&self) -> &HostSnap {
-        // SAFETY: a live scan holds a valid PostgreSQL snapshot for its duration.
-        unsafe { &*self.snapshot() }
+    pub(super) fn snap_ref(&self) -> Result<&HostSnap, SiftError> {
+        self.snap_opt().ok_or_else(|| SiftError::invariant("missing scan snapshot"))
     }
     #[inline]
     pub(super) fn gscan_mut(&mut self) -> Result<&mut GscanState<'_>, SiftError> {
@@ -225,11 +229,11 @@ impl<'scan> SiftTblScan<'scan> {
     #[inline]
     pub(super) fn pages(&self) -> PgPages<'_> {
         // SAFETY: a live scan holds its relation open for its entire lifetime.
-        unsafe { crate::store::pages::f1_pages(self.rel()) }
+        unsafe { crate::store::pages::f1_pages(self.host_rel().as_ptr()) }
     }
     pub(super) fn load_wbuf_page(&mut self, seg: &CSiftTblScanSeg, pi: u32) -> Result<Option<u32>, SiftError> {
         // SAFETY: a live scan holds its relation open and owns its `copy` buffer exclusively.
-        let pages = unsafe { crate::store::pages::f1_pages(self.rel()) };
+        let pages = unsafe { crate::store::pages::f1_pages(self.host_rel().as_ptr()) };
         let m = crate::dml::scan::exec::seg_map_rs(&mut self.map, seg);
         let blk = crate::dml::core::wbuf_page_rs(&pages, m, pi)?;
         if !crate::dml::core::read_wbuf_page_copy_rs(&pages, blk, seg.generation, self.copy)? {
@@ -245,34 +249,15 @@ impl<'scan> SiftTblScan<'scan> {
     pub(super) fn table(&self) -> F1Table<'_> {
         F1Table::with_state(self.host_rel(), self.st)
     }
-    #[inline]
-    pub(super) fn dir_ref(&self) -> Option<&SiftDirSnapshotC> {
-        // SAFETY: `self.dir` is either null or points to the scan's live directory snapshot.
-        unsafe { self.dir.as_ref() }
-    }
-    #[inline]
-    pub(super) fn dir_next_vb(&self) -> u64 {
-        self.dir_ref().map_or(0, |d| d.meta[5])
-    }
-    #[inline]
-    pub(super) fn dir_ndocs(&self) -> u64 {
-        self.dir_ref().map_or(0, |d| d.meta[4])
-    }
-    #[inline]
     pub(super) fn cur_generation(&self) -> u64 {
-        // SAFETY: `self.cur` is set to a live entry of `self.seg` before reading records from `self.copy`.
-        unsafe { self.cur.as_ref() }.map_or(0, |c| c.generation)
+        self.rs_box.generation.get()
     }
-    #[inline]
-    fn state(&self) -> Option<&core::cell::RefCell<F1ScanState>> {
-        // SAFETY: the memory context owns the registered state until scan end.
-        unsafe { self.rs_box.as_ref() }?.state.as_ref()
-    }
-    pub(super) fn engine_mut(&mut self) -> Option<core::cell::RefMut<'_, PgScanEngine>> {
-        Some(core::cell::RefMut::map(self.state()?.borrow_mut(), |state| &mut state.engine))
+    fn state(&self) -> Result<core::cell::RefMut<'scan, F1ScanState<'scan>>, SiftError> {
+        let state = self.rs_box.state.try_borrow_mut().map_err(|_| SiftError::invariant("scan already active"))?;
+        core::cell::RefMut::filter_map(state, Option::as_mut).map_err(|_| SiftError::invariant("scan has no engine"))
     }
     pub(super) fn in_groups(&self) -> bool {
-        self.state().is_some_and(|s| s.borrow().engine.in_groups)
+        self.rs_box.state.borrow().as_ref().is_some_and(|s| s.engine.in_groups)
     }
     pub(super) fn run_engine<R>(
         &mut self,
@@ -280,14 +265,11 @@ impl<'scan> SiftTblScan<'scan> {
         sample: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
         f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_, 'scan>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
-        // SAFETY: these separate allocations remain live for a scan step. Only open and close replace them.
-        let (owner, segments, row_context) =
-            unsafe { (self.rs_box.as_ref(), opt_slice(self.seg, self.nseg.max(0) as usize), self.rowcxt.as_ref()) };
-        let state = owner.and_then(|o| o.state.as_ref()).ok_or_else(|| SiftError::invariant("scan has no engine"))?;
-        let mut state = state.try_borrow_mut().map_err(|_| SiftError::invariant("scan already active"))?;
-        let F1ScanState { engine, ranges } = &mut *state;
+        let mut state = self.state()?;
+        let F1ScanState { engine, ranges, image } = &mut *state;
+        let (dir, segments) = image.as_ref().ok_or_else(|| SiftError::invariant("scan has no directory"))?.parts();
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
-        let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, row_context, ranges };
+        let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, dir, ranges };
         f(engine, &mut host)
     }
 }
@@ -324,7 +306,7 @@ pub(crate) struct PgF1ScanHost<'a, 'scan> {
     pub(super) sample: Option<&'a mut sift_pg_base::sys::pg::SampleScanState>,
     pub(super) range: Option<(u32, u32)>,
     segments: &'a [CSiftTblScanSeg],
-    row_context: Option<&'a HostMemCtx>,
+    dir: &'a SiftDirSnapshotC,
     ranges: &'a mut Vec<[u64; 2]>,
 }
 #[cfg(feature = "host-pg")]

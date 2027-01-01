@@ -47,8 +47,8 @@ pub unsafe extern "C" fn sift_tbl_tuple_tid_valid(
         if !(1..=SIFT_TBL_MAX_OFF).contains(&off) {
             return false;
         }
-        let rel = SiftTblScan::from_raw(scan).rel();
-        tbl_pg_val(rel, || Ok(u64::from(ip.block()) < nvblocks_rs(&*rel)?))
+        let rel = SiftTblScan::from_raw(scan).host_rel();
+        tbl_pg_val(rel.as_ptr(), || Ok(u64::from(ip.block()) < nvblocks_rs(rel)?))
     }
 }
 #[unsafe(no_mangle)]
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
     // SAFETY: PostgreSQL passes a live scan, slot, and output pointers.
     unsafe {
         let s = SiftTblScan::from_raw(scan);
-        let rel = s.rel();
+        let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
             loop {
                 let no_vis = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 4) != 0;
@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
     // SAFETY: PostgreSQL passes a live scan and read stream.
     unsafe {
         let s = SiftTblScan::from_raw(scan);
-        let rel = s.rel();
+        let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
             if !crate::table::f2::pg::read_next(stream.cast())? {
                 return Ok(false);
@@ -186,9 +186,9 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                 scan_in
             };
             let s = SiftTblScan::from_raw(scan_raw);
-            s.want = index_attrs;
+            s.want = index_attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref();
             if let Some(g) = &mut s.g {
-                gscan_want_rs(g.get_mut(), index_attrs.cast::<sift_pg_sys::pg::Bitmapset>().as_ref())?;
+                gscan_want_rs(g.get_mut(), s.want)?;
             }
             let mvcc = if mvcc { snapshot.cast::<HostSnap>().as_ref() } else { None };
             let rules = BuildRules { oldest, any_visible: anyvisible, mvcc };

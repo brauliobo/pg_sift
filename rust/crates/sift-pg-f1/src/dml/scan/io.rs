@@ -74,7 +74,6 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
             return Ok(None);
         }
         let seg = &segs[si as usize];
-        let seg_ptr: *const _ = seg;
         let curv = (seg.vbase + u64::from(pi)) as u32;
         if !self.in_range(curv) {
             return Ok(None);
@@ -83,13 +82,13 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         let Some(nr) = self.scan.load_wbuf_page(seg, pi)? else {
             return Ok(None);
         };
-        self.scan.cur = seg_ptr;
+        self.scan.rs_box.generation.set(seg.generation);
         self.scan.curv = curv;
         self.scan.nrows = nr;
         Ok(Some((curv, nr)))
     }
     fn open_groups(&mut self, lo: u32, hi: u32) -> Result<bool, Self::Err> {
-        let g = ensure_scan_gscan_rs(self.scan, None)?;
+        let g = ensure_scan_gscan_rs(self.scan, self.dir, None)?;
         gscan_range_rs(g, lo, hi);
         Ok(true)
     }
@@ -108,7 +107,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         Ok(page_rec(self.scan.copy, generation, tid.ip_posid)?.map(|rec| rv_from_c(&rec_version(tid, &rec.head))))
     }
     fn row_visible(&mut self, rv: &F1RowVerMeta) -> Result<bool, Self::Err> {
-        self.scan.table().sees(self.scan.snap_ref(), &rv_to_c(rv))
+        self.scan.table().sees(self.scan.snap_ref()?, &rv_to_c(rv))
     }
     fn store_current(&mut self, in_groups: bool, rv: &F1RowVerMeta) -> Result<(), Self::Err> {
         let mut c_rv = rv_to_c(rv);
@@ -129,7 +128,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
             return Ok(None);
         }
         let seg = self.segments[idx as usize];
-        let rel = self.scan.rel();
+        let rel = self.scan.host_rel().as_ptr();
         let copy = ptr::from_mut(&mut *self.scan.copy);
         let m = seg_map_rs(&mut self.scan.map, &seg);
         let ld = crate::table::f2::pg::load_vblock(rel, ptr::from_mut(m).cast(), copy.cast(), vblock, 1)?;
@@ -150,14 +149,14 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         let rv = rec_version(tid, &rec.head);
         let mut table = self.scan.table();
         let hot_skip = chain && table.log().hot_pred(rv.key)?.is_some();
-        if !hot_skip && table.sees(self.scan.snap_ref(), &rv)? {
+        if !hot_skip && table.sees(self.scan.snap_ref()?, &rv)? {
             let row = rec_row(&pages, tid, &rec, gen_id)?;
             return Ok(row.tuple);
         }
         Ok(None)
     }
     fn next_vblock_limit(&mut self) -> Result<u64, Self::Err> {
-        Ok(self.scan.dir_next_vb())
+        Ok(self.dir.meta[5])
     }
     fn hot_offsets(&mut self, vblock: u32) -> Result<[u64; SIFT_OFFMASK_WORDS], Self::Err> {
         let mut mask = [0u64; SIFT_OFFMASK_WORDS];
@@ -174,13 +173,13 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         Ok(del.hot.then_some(del.succ))
     }
     fn chain_skip(&mut self, key: u64) -> Result<u64, Self::Err> {
-        Ok(self.scan.table().chain_skip(self.scan.snap_ref(), key)?.0)
+        Ok(self.scan.table().chain_skip(self.scan.snap_ref()?, key)?.0)
     }
     fn fetch_row_visible(&mut self, key: u64) -> Result<Option<HeapTuple>, Self::Err> {
         let mut table = self.scan.table();
         let mut rv = CSiftTblRowVer::default();
         if fetch_row(table.host(), table.f1_rel(), key_tid(key), &mut rv, false)? {
-            if table.sees(self.scan.snap_ref(), &rv)? {
+            if table.sees(self.scan.snap_ref()?, &rv)? {
                 return Ok(rv.tuple);
             }
         }
@@ -191,7 +190,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         vblock: u32,
         mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
     ) -> Result<Vec<F1BlockRowEntry>, Self::Err> {
-        let g = ensure_scan_gscan_rs(self.scan, None)?;
+        let g = ensure_scan_gscan_rs(self.scan, self.dir, None)?;
         let mut buf = [CSiftTblBlockRow::default(); SIFT_TBL_MAX_OFF as usize];
         let n =
             gscan_block_rs(g, vblock, mask.map(|m| m.as_slice()), None, None, None, Some(&mut buf))?.max(0) as usize;
@@ -205,7 +204,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         vblock: u32,
         mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
     ) -> Result<Vec<(F1RowVerMeta, HeapTuple)>, Self::Err> {
-        let g = ensure_scan_gscan_rs(self.scan, None)?;
+        let g = ensure_scan_gscan_rs(self.scan, self.dir, None)?;
         gscan_block_rows(g, vblock, mask.map(|m| m.as_slice()), |key, xmin, cmin, tup_ptr| {
             (F1RowVerMeta { key, wbuf: false, xmin, cmin, flags: 0, token: 0 }, tup_ptr)
         })
@@ -234,7 +233,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
     }
     fn fetch_visible_tid(&mut self, key: u64, no_visible: bool) -> Result<bool, Self::Err> {
         let (scan, slot) = self.scan_and_slot()?;
-        let snap = if no_visible { snap_any() } else { scan.snap_ref() };
+        let snap = if no_visible { snap_any() } else { scan.snap_ref()? };
         Ok(scan.table().fetch_visible(key_tid(key), snap, slot, true, false)?.0)
     }
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err> {
@@ -248,7 +247,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         Ok((nxt < nb).then_some(nxt))
     }
     fn sample_reset_rowcxt(&mut self) -> Result<(), Self::Err> {
-        mcxt_reset(self.row_context)
+        mcxt_reset(self.scan.rowcxt)
     }
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err> {
         let off = crate::table::f2::pg::sample_tuple(self.sample_ptr().cast(), blk, max_off)?;
@@ -264,17 +263,15 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
     fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err> {
         // SAFETY: PostgreSQL GUC `default_statistics_target` is a plain `c_int` global.
         let dst = unsafe { default_statistics_target };
-        let an_p = crate::table::f2::pg::blocks(self.scan.rel())? as u64;
+        let an_p = crate::table::f2::pg::blocks(self.scan.host_rel().as_ptr())? as u64;
         let an_m = an_p.min(300 * (dst as u64));
-        let plan = analyze_plan(self.segments, self.scan.dir_next_vb(), self.scan.dir_ndocs(), dst);
+        let plan = analyze_plan(self.segments, self.dir.meta[5], self.dir.meta[4], dst);
         let (an_v, an_keep) = (plan.total, plan.keep);
         self.scan.an_p = an_p;
         self.scan.an_m = an_m;
         self.scan.an_v = an_v;
         self.scan.an_keep = an_keep;
         *self.ranges = plan.ranges;
-        self.scan.an_ranges = self.ranges.as_mut_ptr().cast();
-        self.scan.an_nranges = self.ranges.len() as c_int;
         Ok((an_p, an_m, an_v, an_keep))
     }
     fn analyze_group_block(&mut self, c: u64) -> Result<(u64, u64, f64), Self::Err> {
@@ -306,7 +303,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
             analyze_thin_mask(vb, an_keep, SIFT_TBL_MAX_OFF, &mut self.scan.an_mask);
         }
         let mask_copy = (an_keep > 1).then_some(self.scan.an_mask);
-        let g = ensure_scan_gscan_rs(self.scan, Some(snap_self()))?;
+        let g = ensure_scan_gscan_rs(self.scan, self.dir, Some(snap_self()))?;
         gscan_block_rows(g, vb, mask_copy.as_ref().map(|m| m.as_slice()), |key, xmin, cmin, tup| F1AnalyzeRow {
             tup_ptr: Some(tup),
             key,

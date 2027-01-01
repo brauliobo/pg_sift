@@ -14,7 +14,7 @@ use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS,
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::reader::CSiftTblCursor;
-use crate::dml::scan::{F1ScanRsBox, F1ScanState, SiftTblParallel, SiftTblScan, rv_to_c};
+use crate::dml::scan::{F1ScanRsBox, F1ScanState, ScanImage, SiftTblParallel, SiftTblScan, rv_to_c};
 use crate::dml::vac_exec::{auto_defrag_tick, scan_note};
 use crate::dml::versions::SegmentVersions;
 use crate::leaf::ops_vtables::sift_tbl_f1_ops;
@@ -34,7 +34,7 @@ use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt_current;
 use sift_table_f1::mvcc::VerState;
 use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
@@ -111,7 +111,7 @@ unsafe extern "C" fn par_subxact_end_cb(ev: c_int, _m: u32, _p: u32, _arg: *mut 
 }
 unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
     // SAFETY: `box_ptr` is either null or the `F1ScanRsBox` registered for this context.
-    if let Some(bx) = unsafe { box_ptr.cast::<F1ScanRsBox>().as_mut() } {
+    if let Some(bx) = unsafe { box_ptr.cast::<F1ScanRsBox<'_>>().as_ref() } {
         drop(bx.state.take());
     }
 }
@@ -189,56 +189,48 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: *mut HostRel, 
 }
 /* ---- Scan lifecycle ---- */
 fn scan_open_state_rs(s: &mut SiftTblScan<'_>) -> Result<(), SiftError> {
-    let rel = s.rel();
-    // SAFETY: the open relation lives independently of the mutable segment map.
-    let host = unsafe { &*rel };
+    let host = s.host_rel();
     let st = s.st;
     refresh(host, st)?;
-    let (nseg, ndpages, nunits, nwbuf_par) = if let Some(par) = s.par {
+    let (image, ndpages, nunits, nwbuf_par) = if let Some(par) = s.par {
         let dir = par.dir_ptr();
-        // SAFETY: `rel`, `st.tomb_ptr()`, and `dir` are valid for this scan.
-        unsafe { sift_tomb_sync_at(host, &mut *st.tomb_ptr(), dir.cast_mut().cast()) };
-        let (ns, np, nu) = (par.nsegs, par.nwbuf, par.nunits);
-        s.dir = dir;
-        s.seg = par.segs_ptr();
-        s.nseg = ns;
-        s.ndpages = np as u32;
-        (ns, np as u32, nu, np)
+        // SAFETY: the parallel scan keeps the directory and trailing segment map in DSM.
+        let image = unsafe {
+            sift_tomb_sync_at(host, &mut *st.tomb_ptr(), dir.cast_mut().cast());
+            ScanImage::Parallel(&*dir, opt_slice(par.segs_ptr(), par.nsegs.max(0) as usize))
+        };
+        (image, par.nwbuf as u32, par.nunits, par.nwbuf)
     } else {
-        // SAFETY: `st` is the live table state of `rel`.
-        let wbufs = unsafe { st.wbufs_mut() };
-        let nw = wbufs.len() as c_int;
-        let seg = pg_alloc_in(ptr::null_mut(), wbufs.len().max(1) * size_of::<CSiftTblScanSeg>(), false)?
-            .cast::<CSiftTblScanSeg>();
         st.tomb_sync_void(host, false);
-        let dir = crate::table::f2::pg::dir_copy(st.dir_meta_ptr().cast())?;
-        // SAFETY: `seg` was allocated for `wbufs.len()` entries.
-        let seg_slice = unsafe { opt_slice_mut(seg, wbufs.len()) };
-        let np = snap_segs_rs(host, wbufs, seg_slice, &mut s.map)?;
-        s.dir = dir.cast();
-        s.seg = seg;
-        s.nseg = nw;
-        s.ndpages = np;
-        (nw, np, 0, 0)
+        let copy = crate::table::f2::pg::dir_copy(st.dir_meta_ptr().cast())?;
+        // SAFETY: dir_copy transfers a new allocation in the scan context to this image.
+        let dir = unsafe { sift_pg_base::pg::PgBox::from_raw(copy.cast()) }
+            .ok_or_else(|| SiftError::invariant("missing scan directory"))?;
+        // SAFETY: the backend is exclusively collecting this table's segment map.
+        let wbufs = unsafe { st.wbufs_mut() };
+        let mut segs = vec![CSiftTblScanSeg::default(); wbufs.len()];
+        let np = snap_segs_rs(host, wbufs, &mut segs, &mut s.map)?;
+        (ScanImage::Local(dir, segs), np, 0, 0)
     };
+    s.nseg = image.parts().1.len() as c_int;
+    s.ndpages = ndpages;
     s.cursor = CSiftTblCursor::default();
-    s.cur = ptr::null();
-    let is_par = s.par.is_some();
-    if let Some(mut eng) = s.engine_mut() {
-        eng.open_state(nseg.max(0) as usize, ndpages, is_par, nunits, nwbuf_par);
-    }
+    s.rs_box.generation.set(0);
+    let mut state = s.state()?;
+    state.image = Some(image);
+    state.engine.open_state(s.nseg as usize, ndpages, s.par.is_some(), nunits, nwbuf_par);
     Ok(())
 }
 fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), SiftError> {
-    let mut rev = 0u64;
-    if let Some(mut eng) = s.engine_mut() {
-        rev = eng.reversals;
-        if rescan {
-            eng.rescan_reset();
-        } else {
-            eng.close_state();
-        }
+    let mut state = s.state()?;
+    let rev = state.engine.reversals;
+    if rescan {
+        state.engine.rescan_reset();
+    } else {
+        state.engine.close_state();
     }
+    state.image = None;
+    drop(state);
     let CSiftTblCursor { requests: reqs, comparisons: cmps, transitions: trs, .. } = s.cursor;
     let map_sz = size_of::<CSiftTblSeg>() + (s.nseg.max(0) as usize) * size_of::<CSiftTblScanSeg>();
     let _ = emit_pg_msg(
@@ -249,20 +241,7 @@ fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), Sift
         None,
         None,
     );
-    if s.par.is_none() {
-        if !s.seg.is_null() {
-            // SAFETY: non-parallel scans palloc `seg` in `scan_open_state_rs`.
-            unsafe { pfree(s.seg.cast_mut().cast()) };
-        }
-        if !s.dir.is_null() {
-            // SAFETY: non-parallel scans palloc `dir` via `dir_copy`.
-            unsafe { pfree(s.dir.cast_mut().cast()) };
-        }
-    }
-    s.seg = ptr::null();
     s.nseg = 0;
-    s.dir = ptr::null();
-    s.cur = ptr::null();
     if let Some(g) = s.g.take() {
         let _ = g.end()?;
     }
@@ -286,14 +265,24 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let raw = pg_alloc_in(ptr::null_mut(), size_of::<SiftTblScan<'_>>(), true)?;
             let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, true)?.cast::<PageBytes>();
             let scan = raw.cast::<SiftTblScan<'_>>();
-            // Initialize both non-null references before borrowing the zeroed descriptor.
+            let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox<'_>>(), false)?.cast::<F1ScanRsBox<'_>>();
+            let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
+            bx.write(F1ScanRsBox { state: RefCell::new(Some(F1ScanState::default())), generation: Default::default() });
+            if let Err(err) = mcxt_reg_cb(&*chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
+                scan_rs_drop_cb(bx.cast());
+                return Err(err);
+            }
+            let state = (*bx).state.get_mut().as_mut().ok_or_else(|| SiftError::invariant("missing scan state"))?;
+            let rs = ptr::from_mut(&mut state.engine);
+            // Initialize all non-null references before borrowing the zeroed descriptor.
+            (&raw mut (*scan).rs_box).write(&*bx);
             (&raw mut (*scan).st).write(st);
             (&raw mut (*scan).copy).write(&mut *copy);
             let s = &mut *scan;
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             s.base.rs_rd = rel.cast();
             s.ops = (&raw const sift_tbl_f1_ops).cast();
-            s.desc = desc.cast();
+            s.desc = desc.cast::<sift_abi::PgTupleDesc>().as_ref();
             s.base.rs_snapshot = snapshot.cast();
             s.base.rs_nkeys = nkeys;
             s.base.rs_key = key.cast();
@@ -309,18 +298,8 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             }
             crate::table::f2::pg::count_scan(rel)?;
             let rowcxt = mcxt_create_default(None)?;
-            let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?.cast::<F1ScanRsBox>();
-            let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
-            bx.write(F1ScanRsBox { state: Some(RefCell::new(F1ScanState::default())) });
-            if let Err(err) = mcxt_reg_cb(&*chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
-                scan_rs_drop_cb(bx.cast());
-                return Err(err);
-            }
-            let state = (*bx).state.as_mut().ok_or_else(|| SiftError::invariant("missing scan state"))?;
-            let rs = ptr::from_mut(&mut state.get_mut().engine);
-            s.rowcxt = rowcxt;
+            s.rowcxt = rowcxt.as_ref();
             s.rs = rs;
-            s.rs_box = bx;
             scan_open_state_rs(s)?;
             scan_note(host, st)?;
             Ok(raw.cast())
@@ -334,7 +313,7 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut sift_abi::handles::SiftAgg
         tbl_pg_void(ptr::null_mut(), || {
             crate::table::f2::pg::end_bitmap(scan.cast())?;
             let s = SiftTblScan::from_raw(scan);
-            let (snap, flags) = (s.snapshot(), s.flags());
+            let (snap, flags) = (s.base.rs_snapshot.cast(), s.flags());
             if s.snap_registered {
                 crate::table::f2::pg::unregister_snapshot(snap)?;
             }
@@ -342,9 +321,10 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut sift_abi::handles::SiftAgg
                 crate::table::f2::pg::unregister_snapshot(snap)?;
             }
             scan_close_state_rs(s, false)?;
-            scan_rs_drop_cb(s.rs_box.cast());
+            drop(s.rs_box.state.take());
             s.rs = ptr::null_mut();
-            let (copy, rowcxt) = (ptr::from_mut(s.copy), s.rowcxt);
+            let (copy, rowcxt) =
+                (ptr::from_mut(s.copy), s.rowcxt.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr));
             pfree(copy.cast());
             mcxt_delete(rowcxt)?;
             pfree(scan.cast());
@@ -367,29 +347,32 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
             crate::table::f2::pg::end_bitmap(scan.cast())?;
             let s = SiftTblScan::from_raw(scan);
             scan_close_state_rs(s, true)?;
+            let cx = crate::table::f2::pg::chunk_context(scan.cast())?;
+            let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             scan_open_state_rs(s)
         });
     }
 }
 pub(crate) fn ensure_scan_gscan_rs<'a>(
     s: &'a mut SiftTblScan<'_>,
+    dir: &SiftDirSnapshotC,
     snap_override: Option<&HostSnap>,
 ) -> Result<&'a mut GscanState<'a>, SiftError> {
     if s.g.is_some() {
         return s.gscan_mut();
     }
     let chunk_cx = crate::table::f2::pg::chunk_context(ptr::from_mut(s).cast())?;
+    let desc = s.desc.ok_or_else(|| SiftError::invariant("missing scan descriptor"))?;
     let snap = snap_override.or_else(|| s.snap_opt());
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.
     let g_res = unsafe {
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
-        gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.st, GroupDirectory::Scan(&*s.dir), snap)
+        gscan_begin_rs(s.host_rel(), desc, s.st, GroupDirectory::Scan(dir), snap)
     };
     s.g = Some(g_res?);
     let want = s.want;
     let g = s.gscan_mut()?;
-    // SAFETY: `s.want` is null or a live PostgreSQL `Bitmapset` of needed columns.
-    gscan_want_rs(g, unsafe { want.cast::<sift_pg_sys::pg::Bitmapset>().as_ref() })?;
+    gscan_want_rs(g, want)?;
     Ok(g)
 }
 fn scan_version_tuple_rs(
