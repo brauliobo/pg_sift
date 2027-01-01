@@ -1,8 +1,11 @@
 """For rust-null-ref --selftest: sources in Rust and C with the parameters it must and must not refuse."""
 from collections import Counter
 from pathlib import Path
+import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / 'bench/steps'))
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
 from null_ref_scan import scan_c, scan_rust
 
 

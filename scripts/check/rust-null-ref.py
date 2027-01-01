@@ -17,6 +17,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent.parent / 'bench/steps'))
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
 from lint_file_cache import apply_nice, map_files
 from null_ref_body import LITERAL, SERVER, BRANCH, TESTED
 from null_ref_scan import scan_c, scan_rust

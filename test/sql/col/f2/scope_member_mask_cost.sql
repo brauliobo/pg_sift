@@ -19,8 +19,8 @@ CREATE TABLE labels (dim int NOT NULL, raw_key text NOT NULL, category text, sub
 CREATE TABLE facts (id int PRIMARY KEY, member_id int NOT NULL, dt date NOT NULL, dim int NOT NULL,
     kind text, color text, area text, amount float8 NOT NULL, removed_at timestamp, metrics jsonb NOT NULL);
 INSERT INTO members SELECT m, 'r' || m%4 FROM generate_series(1, 96) m;
-INSERT INTO owners SELECT 1+(m-1)%78, m, NULL FROM generate_series(1, 234000) m;
-INSERT INTO teams SELECT 1+(m-1)%981, m, NULL FROM generate_series(1, 234000) m;
+INSERT INTO owners SELECT 1+(m-1)%78, m, NULL FROM generate_series(1, 234000) m; -- large membership tables make the planner price the member semi-joins as at full scale
+INSERT INTO teams SELECT 1+(m-1)%981, m, NULL FROM generate_series(1, 234000) m; -- same for the team semi-join
 INSERT INTO owners SELECT 1,m,NULL FROM generate_series(1,96) m ON CONFLICT DO NOTHING;
 INSERT INTO teams SELECT 1,m,NULL FROM generate_series(1,16) m ON CONFLICT DO NOTHING;
 INSERT INTO labels SELECT d,'k'||k,'k'||k,'s'||(k%2) FROM generate_series(1,4) d,generate_series(0,7) k;
@@ -50,7 +50,7 @@ CREATE FUNCTION pg_temp.member_plan(lo text, hi text) RETURNS jsonb LANGUAGE plp
 DECLARE
     p jsonb;
 BEGIN
-    EXECUTE format($q$EXPLAIN (SIFT, ANALYZE, TIMING OFF, FORMAT JSON)
+    EXECUTE format($q$EXPLAIN (%3$s ANALYZE, TIMING OFF, FORMAT JSON)
 WITH targets AS MATERIALIZED (
     SELECT * FROM members
     WHERE id IN (SELECT member_id FROM teams WHERE removed_at IS NULL AND team = 1)
@@ -71,7 +71,7 @@ SELECT f.period, date_trunc('month', f.dt::timestamp), coalesce(l.category, r.ke
 FROM selected f CROSS JOIN LATERAL jsonb_each(f.metrics) r(key,value)
 LEFT JOIN labels l ON l.dim=f.dim AND l.raw_key=r.key
 GROUP BY 1,2,3,4
-$q$,lo,hi) INTO p;
+$q$,lo,hi,CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'SIFT,' ELSE '' END) INTO p;
     RETURN p->0->'Plan';
 END $$;
 
