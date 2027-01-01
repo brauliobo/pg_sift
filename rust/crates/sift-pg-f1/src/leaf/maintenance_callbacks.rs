@@ -133,14 +133,14 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
             1 => {
                 let mut o = false;
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
-                    crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx(a.cast(), &mut o)
+                    crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx(&*a.cast()).map(|due| o = due)
                 });
                 u64::from(o)
             }
             2 => {
                 let mut o = false;
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
-                    crate::maint::fold::sift_rs_col_fold_due(a.cast(), &mut o)
+                    crate::maint::fold::sift_rs_col_fold_due(&*a.cast()).map(|due| o = due)
                 });
                 u64::from(o)
             }
@@ -279,12 +279,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || crate::maint::sql_worker::roots_verify_impl(index, heap));
+        sift_pg_base::pg::frame::pg_result(index, || crate::maint::sql_worker::roots_verify_impl(&*index, &*heap));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut HostRel) {
     unsafe {
-        pg_result(index, || crate::maint::ops::sift_rs_maint_reap_overflow(index, heap));
+        pg_result(index, || crate::maint::ops::sift_rs_maint_reap_overflow(&*index, &*heap));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_switching(index: *mut HostRel, old: *const u64, nold: c_int) {

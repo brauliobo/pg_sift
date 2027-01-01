@@ -117,13 +117,13 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_rs_ks_merge_current_check: crate::f1::ks::run_write::sift_rs_ks_merge_current_check,
     #[cfg(feature = "host-pg")]
-    sift_rs_col_fold_due: crate::f1::maint::fold::sift_rs_col_fold_due,
+    sift_rs_col_fold_due: |index, out| unsafe { *out = crate::f1::maint::fold::sift_rs_col_fold_due(&*index)?; Ok(()) },
     #[cfg(feature = "host-pg")]
-    sift_rs_col_fold_marks: crate::f1::maint::fold::sift_rs_col_fold_marks,
+    sift_rs_col_fold_marks: |index, out| unsafe { *out = crate::f1::maint::fold::sift_rs_col_fold_marks(&*index)?; Ok(()) },
     #[cfg(feature = "host-pg")]
-    sift_rs_maint_wbuf_read_due_idx: crate::f1::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx,
+    sift_rs_maint_wbuf_read_due_idx: |index, out| unsafe { *out = crate::f1::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx(&*index)?; Ok(()) },
     #[cfg(feature = "host-pg")]
-    sift_rs_col_adopt_partitions: crate::f1::maint::ops::sift_rs_col_adopt_partitions,
+    sift_rs_col_adopt_partitions: |index, out| unsafe { *out = crate::f1::maint::ops::sift_rs_col_adopt_partitions(&*index)?; Ok(()) },
     sift_cpagg_auto_list: |opt, autolist| unsafe { let (list, auto) = crate::f1::pagg::opt::sift_cpagg_auto_list(opt.as_ref().map(|c| core::ffi::CStr::from_ptr(c))); sift_pg_base::guard::write_opt(autolist, auto); list.as_ptr() },
     sift_cpagg_leaf_list: crate::f1::pagg::opt::sift_cpagg_leaf_list,
     sift_cpagg_calendar_syntax: crate::f1::pagg::opt_parse::sift_cpagg_calendar_syntax,

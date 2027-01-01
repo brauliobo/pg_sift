@@ -56,7 +56,7 @@ pub unsafe fn sift_col_maint_init() {
 unsafe fn col_maint_tick_kind(
     index: &HostRel,
     work_kind: i64,
-    due_fn: unsafe fn(*mut HostRel, *mut bool) -> Result<(), sift_host::SiftError>,
+    due_fn: fn(&HostRel) -> Result<bool, sift_host::SiftError>,
 ) -> bool {
     unsafe {
         pg_result_out(index.as_ptr(), false, |out| {
@@ -64,9 +64,7 @@ unsafe fn col_maint_tick_kind(
             if !env.5 || pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) {
                 return Ok(());
             }
-            let mut due = false;
-            due_fn(index.as_ptr(), &mut due)?;
-            if !due {
+            if !due_fn(index)? {
                 return Ok(());
             }
             *out = pg::run(|eb| pg::raw::maint_request_worker(index.as_ptr().cast(), work_kind, eb))? != 0;

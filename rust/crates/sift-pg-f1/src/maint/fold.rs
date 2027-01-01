@@ -43,13 +43,11 @@ unsafe fn dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64,
     let newest = newest_record_xid(&mut marks, horizon, |xid| Ok(committed(xid)))?;
     if newest != 0 { unsafe { DvWalkState::fold(index, log, horizon, newest) } } else { Ok(0) }
 }
-pub unsafe fn sift_rs_col_fold_marks(index: *mut HostRel, out_rem: *mut u64) -> Result<(), SiftError> {
-    unsafe { *out_rem = fold_marks(&*index)? };
-    Ok(())
+pub fn sift_rs_col_fold_marks(index: &HostRel) -> Result<u64, SiftError> {
+    unsafe { fold_marks(index) }
 }
-pub unsafe fn sift_rs_col_fold_due(index: *mut HostRel, out_due: *mut bool) -> Result<(), SiftError> {
-    unsafe { *out_due = fold_due(&*index)? };
-    Ok(())
+pub fn sift_rs_col_fold_due(index: &HostRel) -> Result<bool, SiftError> {
+    unsafe { fold_due(index) }
 }
 pub unsafe fn sift_rs_col_dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
     unsafe { dv_fold(index, log, horizon) }

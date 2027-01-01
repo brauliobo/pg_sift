@@ -187,7 +187,7 @@ pub(crate) fn col_stats_impl(index: &HostRel, st: &mut SiftIndexStatsC) -> Resul
     let mcxt = unsafe { sift_cpg_mcxt_current() };
     unsafe { sift_rs_maint_stats_scan(index, &*mcxt, dc.segments(), st) }
 }
-pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) fn roots_verify_impl(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let dc = dir_read(&*index, false)?;
         if dc.recovery {

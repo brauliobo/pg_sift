@@ -17,9 +17,8 @@ static ADOPT_TRIED_VER: AtomicU64 = AtomicU64::new(0);
 pub(crate) use super::maintenance_hooks::{
     sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
 };
-pub unsafe fn sift_rs_col_adopt_partitions(index: *mut HostRel, out_ok: *mut bool) -> Result<(), SiftError> {
+pub fn sift_rs_col_adopt_partitions(idx: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let idx = &*index;
         let c = crate::maint::maintenance_dispatch::adopt_prep(
             idx,
             ADOPT_TRIED_INDEX.load(Ordering::Relaxed),
@@ -46,8 +45,7 @@ pub unsafe fn sift_rs_col_adopt_partitions(index: *mut HostRel, out_ok: *mut boo
         drop(c.guard);
         let _ = host_mcxt_delete(c.cx);
         res?;
-        *out_ok = adopted;
-        Ok(())
+        Ok(adopted)
     }
 }
 pub fn sift_rs_col_f1_track_step(index: &HostRel) -> Result<c_int, SiftError> {
@@ -104,9 +102,9 @@ pub unsafe fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError
         res
     }
 }
-pub unsafe fn sift_rs_maint_reap_overflow(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     let Some((scx, segs, ord, n, dead_cb, state)) =
-        (unsafe { crate::maint::maintenance_dispatch::reap_overflow_begin(&*index, &*heap)? })
+        (unsafe { crate::maint::maintenance_dispatch::reap_overflow_begin(index, heap)? })
     else {
         return Ok(());
     };
@@ -118,7 +116,7 @@ pub unsafe fn sift_rs_maint_reap_overflow(index: *mut HostRel, heap: *mut HostRe
             sift_pg_base::pg::borrow::PgRef::from_raw(dead_cb),
             sift_pg_base::pg::borrow::PgRef::from_raw(state),
         ) {
-            (Some(dc), Some(st)) => sift_rs_maint_reap_overflow_scan(&*index, &*scx, segs_sl, ord_sl, dc, st),
+            (Some(dc), Some(st)) => sift_rs_maint_reap_overflow_scan(index, &*scx, segs_sl, ord_sl, dc, st),
             _ => Ok(()),
         }
     };

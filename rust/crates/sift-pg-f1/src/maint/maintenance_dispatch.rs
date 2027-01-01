@@ -348,8 +348,8 @@ pub(crate) unsafe fn run_worker_body_rs(
                     *name = dup as *const c_char;
                     if qc.1 {
                         if pass == 0 {
-                            let (mut rd, mut sd) = (false, false);
-                            let _ = sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut rd);
+                            let mut sd = false;
+                            let rd = sift_rs_maint_wbuf_read_due_idx(&*idx.cast()).unwrap_or(false);
                             if !rd {
                                 let _ = sift_rs_maint_wbuf_share_due_idx(&*idx.cast::<sift_abi::HostRel>(), &mut sd);
                             }
@@ -357,15 +357,15 @@ pub(crate) unsafe fn run_worker_body_rs(
                                 let _ = sift_rs_cwbuf_seal(&*idx.cast(), true);
                             }
                         } else {
-                            let mut fd = false;
-                            let _ = sift_rs_col_fold_due(idx.cast(), &mut fd);
-                            if fd {
+                            if sift_rs_col_fold_due(&*idx.cast()).unwrap_or(false) {
                                 let fs = sift_cpg_now_ts();
-                                let mut rem = 0u64;
-                                if let Err(e) = sift_rs_col_fold_marks(idx.cast(), &mut rem) {
-                                    sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                                    return Err(e);
-                                }
+                                let rem = match sift_rs_col_fold_marks(&*idx.cast()) {
+                                    Ok(rem) => rem,
+                                    Err(e) => {
+                                        sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
+                                        return Err(e);
+                                    }
+                                };
                                 if rem > 0 {
                                     let _ = sift_cpg_log_maint(
                                         idx.cast(),

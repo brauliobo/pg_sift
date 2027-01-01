@@ -22,13 +22,12 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::zero::FromZeros;
 fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
-    let index_p = index.as_ptr();
     loop {
         let sc = merge::begin_step()?;
         let _step_cx = unsafe { PgMemCtx::from_owned(sc.context.cast::<HostMemCtx>()) };
         let _step_guard = sc.guard;
         let (again, res) = unsafe {
-            sift_pg_base::guard::result_out(false, |output| sift_rs_col_adopt_partitions(index_p, output))?;
+            sift_rs_col_adopt_partitions(index)?;
             let env = read_env(index)?;
             let (snap, segs, mut nsegs, _) = dir_read(index, false)?;
             let mut sel = vec![SiftSegEntry::default(); nsegs.max(1) as usize];

@@ -476,9 +476,8 @@ pub(crate) fn scope_merge_step_impl(index: &HostRel, force: bool) -> Result<bool
     res?;
     Ok(prog)
 }
-pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut bool) -> Result<(), SiftError> {
+pub fn sift_rs_maint_wbuf_read_due_idx(idx: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let idx = &*index;
         let env = read_env(idx)?;
         let (snap, segs, nsegs, meta) = dir_read(idx, false)?;
         let due = wbuf_read_due(
@@ -488,8 +487,7 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut
             f64::from(env.unit_limit) / 4.0,
         );
         dir_free(PgRef::from_raw(snap.cast()));
-        *out_due = due?;
-        Ok(())
+        due
     }
 }
 pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
