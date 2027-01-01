@@ -24,7 +24,7 @@ search_top	slope	12	sampled	clean		select id from {f} where title @@> 'wireless 
 search_group	slope	12	sampled	clean		select cat, count(*) from {f} where title @@> 'wireless' group by 1;	=	
 search_prefix	slope	12	sampled	clean		select count(*) from {f} where title @@> 'wire*';	=	
 vacuum_churned	slope	12	exact	clean	update {m} set amount = amount + 1 where k_lo < 2; update {m} set fl = fl + 1 where k_lo between 5 and 6;	vacuum {m};		
-merge	slope	12	exact	clean	update {m} set amount = amount + 1 where k_lo < 2; update {m} set fl = fl + 1 where k_lo between 5 and 6;vacuum {m};	select sift.merge('{m}_col'::regclass, true);
+merge	slope	12	exact	clean	update {m} set amount = amount + 1 where k_lo < 2; update {m} set fl = fl + 1 where k_lo between 5 and 6; vacuum {m}; do $$ begin if (select count(*) from sift.parts('{m}_col') where kind = 'immutable') < 2 then raise exception 'VACUUM left no parts to merge'; end if; end $$;	select sift.merge('{m}_col'::regclass, true);			50000
 merge_col	slope	12	exact	clean	update {m} set amount = amount + 1 where k_lo < 2; update {m} set fl = fl + 1 where k_lo between 5 and 6;	select sift.col_merge('{m}_col'::regclass, true);			50000
 verify_heapallindexed	slope	26	sampled	noise		select sift.col_verify('{m}_col'::regclass, true);		the peak at 200,000 rows is 12 B/row in one run and 22 in the others (the verification of every heap row is a transient of a few MB); TODO: bound it; measured 22, 22, 12 B/row
 check_heapallindexed	slope	28	sampled	noise		select count(*) from sift.check('{m}_col'::regclass, true);		the peak at 200,000 rows is 15 B/row in two runs and 24 in the third; TODO: bound it; measured 24, 15, 15 B/row
