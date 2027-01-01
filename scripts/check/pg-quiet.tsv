@@ -492,6 +492,7 @@ lnext	proved
 lsecond	proved
 lthird	proved
 mask_page_lsn_and_checksum	proved
+mallopt	platform
 memcmp	platform
 memcpy	platform
 memset	platform

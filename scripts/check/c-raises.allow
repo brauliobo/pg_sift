@@ -521,7 +521,6 @@ sift_host_limit_get
 sift_host_log
 sift_host_mem_budget_bytes
 sift_host_mem_pressure
-sift_host_pin_heap
 sift_host_register_simd_guc
 sift_hybrid_init
 sift_jrnl_explicit
