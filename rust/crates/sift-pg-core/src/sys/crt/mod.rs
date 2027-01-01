@@ -1,5 +1,3 @@
-pub(crate) use crate::sys::common::{copy_cstr, cstr_or_empty};
-
 pub mod host_cb;
 pub mod memtrack_telemetry;
 pub mod misc;
