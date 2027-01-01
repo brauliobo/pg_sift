@@ -107,7 +107,7 @@ fn tail_shrink_pass(rel: &HostRel, relocated: bool) -> Result<CSiftTailShrinkRes
     let (streams, conflicts) =
         ((crate::host::bindings().f1.sift_maint_standby_streams)(), sift_f2_pg_standby_conflicts());
     let standby = standby_horizon(rel)?;
-    let feedback = if streams && conflicts { sift_f2_pg_feedback_horizon() } else { INVALID_FULL_XID };
+    let feedback = if streams { sift_f2_pg_feedback_horizon() } else { INVALID_FULL_XID };
     let standby = effective_standby_horizon(conflicts, streams, standby, feedback);
     tail_cut(rel, relocated, false, standby, false)?;
     let cut_relocated =

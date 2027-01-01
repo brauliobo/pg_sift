@@ -8,7 +8,7 @@
 # The quick fixture frees a tail past SIFT_TAIL_SHRINK_MIN_BLOCKS once the meta pool takes its share of the reclaimed blocks
 ROWS=$(knob SIFT_SHRINK_PINNED_ROWS 300000 200000)
 GRANULE_ROWS=$(knob SIFT_SHRINK_PINNED_GRANULE_ROWS 8192 2048)
-plan 6
+plan 7
 node_init primary 2 "wal_level = replica
 max_wal_senders = 4
 wal_keep_size = 256MB
@@ -18,7 +18,7 @@ sift.standby_conflicts = off
 sift.async_maintenance = off
 sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
 node_start primary || bail "primary start failed"
-sql primary "CREATE EXTENSION pg_sift" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, $ROWS) g" \
+sql primary "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX sh_ix ON sh USING sift_col (id, v)" >/dev/null || bail "setup failed"
 node_clone primary standby 3 "hot_standby_feedback = on
 wal_receiver_status_interval = 1s"
@@ -35,20 +35,24 @@ wait_for pinned 30 || bail "the standby does not hold the horizon"
 
 sql primary "DELETE FROM sh WHERE id > 1000" >/dev/null || bail "delete"
 for _ in 1 2 3; do sql primary "VACUUM sh" >/dev/null || bail "vacuum"; done
-out=$(sql primary "SELECT free_blocks - reusable_blocks >= 4 AND reusable_blocks < 4 FROM sift.index_info('sh_ix')")
-check "the blocks the compaction freed wait in the quarantine for the standby, none is reusable" test "$out" == t
+sql primary "SELECT sift._test_f2_tail_relocate('sh_ix')" >/dev/null || bail "tail relocation failed"
+out=$(sql primary "SELECT quarantine_blocks >= 4 FROM sift_internal.shrink_detail('sh_ix')" \
+    "SELECT last_shrink IS NULL FROM sift.space('sh_ix')")
+check "compaction leaves blocks quarantined and the file uncut while feedback pins the snapshot" test "$out" == $'t\nt'
 
 P=$(dir primary)
 sess_open primary rd
 sess_say rd "BEGIN; SET enable_seqscan = off; SELECT count(*) FROM sh WHERE id < 0; \\echo held"
 wait_for "grep -q '^held$' '$P/rd.out'" 30 || bail "the reader did not take its lock"
-out=$(sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" "SELECT lock_skipped, blocks_truncated FROM sift._test_f2_tail_shrink('sh_ix')")
+out=$(sql primary "SELECT lock_skipped, blocks_truncated FROM sift._test_f2_tail_shrink('sh_ix')")
 check "the cut whose free blocks the standby pins does not try the lock a reader holds" test "$out" == "f|0"
 sess_say rd "COMMIT;"
 sess_close rd
 
-sess_say snap "COMMIT;"
+catchup primary standby || bail "the standby did not replay compaction"
+sess_say snap "SELECT 'visible=' || count(*) FROM sh; COMMIT;"
 sess_close snap
+check "the held snapshot still reads every original row after replay" grep -qx "visible=$ROWS" "$S/snap.out"
 sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
 released() { [[ $(feedback_xmin) == none ]]; }
 wait_for released 30 || bail "the standby still holds the horizon"
