@@ -10,9 +10,9 @@ use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::CSiftFfiFrame;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
 use sift_pg_core::sys::root::extent::SiftExtent;
 pub(crate) const SIFT_LIVE_HDR_BYTES: u64 = 8;
 pub(crate) use sift_pg_base::pg::externs::sift_pg_raise_status;
@@ -37,9 +37,7 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     unsafe {
         let mut frame = CSiftFfiFrame::default();
         let mut eb = SiftErrBuf::default();
-        sift_ffi_frame_push(&mut frame, rel.map_or(core::ptr::null_mut(), HostRel::as_ptr));
-        let st = f(&mut eb);
-        sift_ffi_frame_pop(&mut frame);
+        let st = sift_pg_base::guard::framed(&raw mut frame, rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), || f(&mut eb));
         if st != SiftStatus::Ok {
             if st == SiftStatus::ErrCorruptIndex
                 && !eb.has_report()

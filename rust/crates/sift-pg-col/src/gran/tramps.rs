@@ -2,6 +2,7 @@ use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::f2_part::{sift_r3_dict_enc_build, sift_rs_promo_strs};
 use crate::host::types::CGranuleDesc as PartGranuleDesc;
 use crate::host::types::CGranuleDesc;
+use crate::host::types::CSiftFfiFrame;
 use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
 use crate::{
     host::f2_part::sift_r3_cfilt_compile, host::f2_part::sift_r3_dict_pred_prepare,
@@ -30,7 +31,6 @@ use crate::{
     host::f2_part::sift_rs_granule_str_codes_runs,
 };
 use crate::{host::types::CExcReader, host::types::CGranuleView};
-use crate::{host::types::CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -51,13 +51,11 @@ pub unsafe fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&H
         let scoped = sift_gran_is_scoped();
         let mut frame = MaybeUninit::<CSiftFfiFrame>::uninit();
         let mut eb = SiftErrBuf::default();
-        if !scoped {
-            sift_ffi_frame_push(frame.as_mut_ptr(), rel);
-        }
-        let st = f(&mut eb);
-        if !scoped {
-            sift_ffi_frame_pop(frame.as_mut_ptr());
-        }
+        let st = if scoped {
+            f(&mut eb)
+        } else {
+            sift_pg_base::guard::framed(frame.as_mut_ptr().cast(), rel, || f(&mut eb))
+        };
         if st != SiftStatus::Ok {
             sift_gran_raise(rel, if scoped { ptr::null_mut() } else { frame.as_mut_ptr().cast() }, st, &eb);
         }

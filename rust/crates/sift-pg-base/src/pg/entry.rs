@@ -8,7 +8,7 @@ use sift_pg_sys::pg::{Relation, ScanDirection};
 
 use super::{
     caught::{PgError, fail_with_kept_panic},
-    frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push},
+    frame::CSiftFfiFrame,
     rel_kind::{AccessMethod, IndexRel, Ours, TableRel, narrow},
 };
 use crate::kept;
@@ -349,14 +349,12 @@ pub unsafe fn run<T, F: FnOnce() -> Result<T, PgError>>(relation: *mut HostRel, 
 #[inline(never)]
 pub(super) unsafe fn run_raw(relation: *mut HostRel, state: *mut (), call: unsafe fn(*mut ()) -> Result<(), PgError>) {
     let mut frame = core::mem::MaybeUninit::uninit();
-    // SAFETY: the push fills the frame, which is popped before an error leaves.
+    // SAFETY: `framed` fills the frame, which is off the stack before an error leaves.
     unsafe {
-        sift_ffi_frame_push(frame.as_mut_ptr(), relation);
-        let result = match std::panic::catch_unwind(AssertUnwindSafe(|| call(state))) {
-            Ok(result) => result,
-            Err(payload) => Err(panic_error(payload)),
-        };
-        sift_ffi_frame_pop(frame.as_mut_ptr());
+        let result = crate::guard::framed(frame.as_mut_ptr(), relation, || {
+            std::panic::catch_unwind(AssertUnwindSafe(|| call(state)))
+                .unwrap_or_else(|payload| Err(panic_error(payload)))
+        });
         if result.is_err() || kept::any() {
             settle(result, frame.as_mut_ptr());
         }

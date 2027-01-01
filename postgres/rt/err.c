@@ -42,6 +42,11 @@ void sift_ffi_frame_pop(SiftFfiFrame *f) {
 	Assert(sift_ffi_top == f);
 	sift_ffi_top = f->prev;
 }
+void sift_ffi_frame_run(SiftFfiFrame *f, Relation rel, void (*body) (void *), void *arg) {
+	sift_ffi_frame_push(f, rel);
+	SIFT_FFI_FRAMED(f, body(arg));
+	sift_ffi_frame_pop(f);
+}
 static void errbuf_copy_field(char *dst, size_t cap, uint32_t *len_out, const char *src) {
 	if (src != NULL) {
 		strlcpy(dst, src, cap);

@@ -53,6 +53,20 @@ extern void sift_ffi_check_backend(void);
 #endif
 extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);
+/* Runs the statements below a pushed frame. An error that jumps out of them takes the frame off the stack on its way. */
+#define SIFT_FFI_FRAMED(frame, ...)										\
+	PG_TRY(_sift_framed);												\
+	{																	\
+		__VA_ARGS__;													\
+	}																	\
+	PG_CATCH(_sift_framed);												\
+	{																	\
+		sift_ffi_top = (frame)->prev;									\
+		PG_RE_THROW();													\
+	}																	\
+	PG_END_TRY(_sift_framed)
+/* Pushes f, runs body below it and pops it. */
+extern void sift_ffi_frame_run(SiftFfiFrame *f, Relation rel, void (*body) (void *), void *arg);
 /* Moves the current error to err, or drops it without one. */
 extern SiftStatus sift_pg_capture_error(SiftErrBuf *err);
 /* Gives err its own copy of report, which lives until the entry has raised it. */
@@ -116,7 +130,7 @@ static inline struct varlena *sift_varlena_packed(uint64 d) {
 		_sift_eb.detail[0] = '\0';										\
 		_sift_eb.hint[0] = '\0';										\
 		sift_ffi_frame_push(&_sift_frame, (rel));						\
-		_sift_st = (call_expr);											\
+		SIFT_FFI_FRAMED(&_sift_frame, _sift_st = (call_expr));			\
 		sift_ffi_frame_pop(&_sift_frame);								\
 		if (unlikely(_sift_st != SIFT_STATUS_OK))						\
 			sift_pg_raise_status(&_sift_frame, _sift_st, &_sift_eb);	\

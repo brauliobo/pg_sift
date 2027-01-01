@@ -107,7 +107,6 @@ pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::{CSiftDynStats, CSiftDynZone, CSiftFfiFrame};
 #[cfg(feature = "host-pg")]
-pub use sift_pg_col::{sift_ffi_frame_pop, sift_ffi_frame_push};
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
 #[cfg(feature = "host-pg")]

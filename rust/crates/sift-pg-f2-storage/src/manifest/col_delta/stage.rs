@@ -47,6 +47,12 @@ unsafe fn grow_open_hash_table<T: Copy>(
         Ok(p)
     }
 }
+fn stage_allocation(tag: &core::ffi::CStr) -> Result<(), SiftError> {
+    if cfg!(feature = "testing") && crate::storage::l0::ops::pg::calls::test_fails(tag) {
+        return Err(crate::manifest::common::oom_err());
+    }
+    Ok(())
+}
 fn part_bytes_grow(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
     let cap = (st.part_bytes_cap * 2).max(16);
     let tab = unsafe {
@@ -206,6 +212,7 @@ pub unsafe fn sift_rs_col_delta_stage_add(
     rec: *const u8,
     out_it: &mut *mut CSiftStageColDelta,
 ) -> Result<(), SiftError> {
+    stage_allocation(c"cd_stage_add")?;
     let p = unsafe { stage_add_inner(st, part_id, key_lo, subxid, rec)? };
     *out_it = p;
     Ok(())

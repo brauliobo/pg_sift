@@ -31,23 +31,22 @@ pub mod ts;
 pub(crate) mod unique;
 pub(crate) mod visible_rows;
 use crate::pg::externs::sift_pg_raise_status;
-use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 #[inline]
 pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
-        let mut frame = [0usize; 4];
+        let mut frame = sift_pg_base::pg::frame::CSiftFfiFrame::default();
         let mut eb = SiftErrBuf::default();
         let mut out: Option<T> = None;
-        let fp = frame.as_mut_ptr().cast();
-        sift_ffi_frame_push(fp, rel);
-        let st = crate::guard::run_ffi(&mut eb, || {
-            out = Some(f()?);
-            Ok(())
+        let fp = &raw mut frame;
+        let st = sift_pg_base::guard::framed(fp, rel, || {
+            crate::guard::run_ffi(&mut eb, || {
+                out = Some(f()?);
+                Ok(())
+            })
         });
-        sift_ffi_frame_pop(fp);
         if st != SiftStatus::Ok {
             drop(out);
             sift_pg_raise_status(fp.cast(), st, &eb);

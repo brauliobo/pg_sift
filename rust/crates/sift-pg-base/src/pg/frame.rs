@@ -17,8 +17,12 @@ pub struct CSiftFfiFrame {
 }
 
 unsafe extern "C" {
-    pub fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut HostRel);
-    pub fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
+    pub(crate) fn sift_ffi_frame_run(
+        f: *mut CSiftFfiFrame,
+        rel: *mut HostRel,
+        body: crate::callback::HostCallback,
+        arg: *mut (),
+    );
 }
 
 /// Runs `f` below a frame. A panic becomes the error of the call, so that the frame is always popped.
@@ -42,9 +46,16 @@ fn panicked(eb: &mut SiftErrBuf, payload: Box<dyn core::any::Any + Send>) -> Sif
 #[inline(never)]
 unsafe fn pg_rs_call_raw(rel: *mut HostRel, data: *mut u8, call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus) {
     let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
-    // SAFETY: `pg_call_with_err_buf` pushes (initializing all fields) and pops `frame`,
-    // and raises the error of `call` after it has returned.
-    unsafe { crate::guard::pg_call_with_err_buf(frame.as_mut_ptr(), rel, data, call) };
+    let mut buf = sift_abi::SiftErrBufUninit::new();
+    let err = buf.as_mut_ptr();
+    // SAFETY: `framed` fills `frame` and takes it off the stack, and an error of `call` is raised after it has returned.
+    // The buffer is used as in `call_host`.
+    unsafe {
+        let st = crate::guard::framed(frame.as_mut_ptr(), rel, || call(data, &mut *err));
+        if !st.is_ok() || kept::any() {
+            crate::guard::pg_call_settle(frame.as_mut_ptr(), st, err);
+        }
+    }
 }
 
 /// Calls `f` under a frame naming `rel`; a failed status runs `before_raise`, then raises.
@@ -60,9 +71,7 @@ where
     let mut eb = SiftErrBuf::default();
     // SAFETY: the frame is popped before the raise, and `f` has dropped all its values by then.
     unsafe {
-        sift_ffi_frame_push(&mut frame, rel);
-        let st = catch_panic(&mut eb, f);
-        sift_ffi_frame_pop(&mut frame);
+        let st = crate::guard::framed(&raw mut frame, rel, || catch_panic(&mut eb, f));
         let st = kept::settle(st, Some(&mut eb));
         if st != SiftStatus::Ok {
             kept::discard();

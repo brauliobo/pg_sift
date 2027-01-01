@@ -516,7 +516,7 @@ fn settle_host(st: SiftStatus, buf: &mut SiftErrBuf) -> Result<(), SiftError> {
 #[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
-unsafe fn pg_call_settle(frame: *mut crate::pg::frame::CSiftFfiFrame, st: SiftStatus, buf: *mut SiftErrBuf) {
+pub(crate) unsafe fn pg_call_settle(frame: *mut crate::pg::frame::CSiftFfiFrame, st: SiftStatus, buf: *mut SiftErrBuf) {
     // SAFETY: the caller upholds the contract, and the buffer is plain data that PostgreSQL copies before it jumps.
     unsafe {
         let st = kept::settle(st, buf.as_mut());
@@ -527,24 +527,22 @@ unsafe fn pg_call_settle(frame: *mut crate::pg::frame::CSiftFfiFrame, st: SiftSt
     }
 }
 
+/// Runs `f` below `frame`, which names `rel`. The frame leaves the stack with `f`, also when a PostgreSQL error jumps
+/// out of it.
+///
+/// # Safety
+/// On the backend thread, with `frame` writable, and `f` holding no value that needs `Drop` across a call that can throw.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn pg_call_with_err_buf(
+pub unsafe fn framed<T, F: FnOnce() -> T>(
     frame: *mut crate::pg::frame::CSiftFfiFrame,
     rel: *mut sift_abi::HostRel,
-    data: *mut u8,
-    call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus,
-) {
-    let mut buf = SiftErrBuf::uninit_header();
-    // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`, and an error is raised after `call` has returned.
-    unsafe {
-        crate::pg::frame::sift_ffi_frame_push(frame, rel);
-        let st = call(data, &mut buf);
-        crate::pg::frame::sift_ffi_frame_pop(frame);
-        if !st.is_ok() || kept::any() {
-            pg_call_settle(frame, st, &mut buf);
-        }
-    }
+    f: F,
+) -> T {
+    let mut call = TryCall { func: Some(f), out: None };
+    // SAFETY: `try_tramp::<T, F>` matches `call`, and the caller upholds the rest.
+    unsafe { crate::pg::frame::sift_ffi_frame_run(frame, rel, try_tramp::<T, F>, (&raw mut call).cast()) };
+    call.out.unwrap_or_else(|| diverge_abort("a framed call returned without a value"))
 }
 
 /// Runs a single `SIFT_HOST_TRY` callback inside `run_ffi`, forwarding errors to `err_out`.
