@@ -237,7 +237,7 @@
 3	fn	address
 9	fn	agg_class
 5	fn	alloc_in
-6	fn	anchor_sane
+5	fn	anchor_sane
 6	fn	blk_read_inner
 5	fn	bulk_run_end_inner
 19	fn	c_part_to_derived
@@ -465,8 +465,6 @@
 10	fn	sift_part_read_granule_into
 7	fn	sift_part_read_ranges
 8	fn	sift_part_read_section
-11	fn	sift_part_tail_read_chain_at
-7	fn	sift_part_tail_read_current
 12	fn	sift_part_view_section
 14	fn	sift_pend_del_foldable
 16	fn	sift_pend_del_read_live
@@ -497,7 +495,6 @@
 10	fn	sift_r3_pf_buffile_write_try
 4	fn	sift_r3_pf_bulk_run_write_try
 8	fn	sift_r3_pf_write_moved_hdr_page_try
-9	fn	sift_r3_pin_cache_evict_one
 13	fn	sift_r3_raw_gran_read_try
 11	fn	sift_r3_val_cands_insert_end_try
 4	fn	sift_r3_val_file_read_try

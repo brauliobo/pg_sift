@@ -8,7 +8,6 @@
 11	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
 1	const	AGG_REFUSE_DERIVED_SHAPE
-1	const	ARRAY_NULL
 1	const	ASRC_ROWS
 1	const	CARD_MCV_CAPACITY
 1	const	CELL_FILTER

@@ -1,6 +1,3 @@
-rust/crates/sift-pg-agg-exec/src/gpu/local.rs	local_exit	LOCAL	borrow_mut	1
-rust/crates/sift-pg-agg-exec/src/gpu/local.rs	local_xact	LOCAL	borrow	1
-rust/crates/sift-pg-agg-exec/src/gpu/local.rs	sift_gpu_local_open	LOCAL	held	1	Vulkan device open and close and callback registration: no PostgreSQL code runs that checks interrupts
 rust/crates/sift-pg-agg-plan-cold/src/plan/maint/scheduler.rs	sift_maint_async_enabled	SERVER_CFG	borrow	1
 rust/crates/sift-pg-agg-plan-cold/src/plan/maint/step.rs	sift_maint_step_cap_yielded	STEP_WATCH	borrow	1
 rust/crates/sift-pg-agg-plan-cold/src/plan/maint/step.rs	sift_maint_step_lock_yielded	STEP_WATCH	borrow	1
@@ -15,7 +12,6 @@ rust/crates/sift-pg-agg-plan/src/plan/dim/registry.rs	dimcache_unpin_inner	DIM_C
 rust/crates/sift-pg-agg-plan/src/plan/fuse/scope.rs	sift_rs_plan_fuse_reg_gone	FUSE_REGS	borrow_mut	1
 rust/crates/sift-pg-agg-plan/src/plan/group/root.rs	sift_rs_stats_misses_reset	ROLLUP_MISS_TABLE	borrow_mut	1
 rust/crates/sift-pg-agg-plan/src/plan/order/first_exec.rs	first_qcx_drop_cb	FIRST_STATES	borrow_mut	1
-rust/crates/sift-pg-agg-plan/src/plan/order/first_exec.rs	sift_ca_first_rescan	FIRST_STATES	held	1	OPEN, comes back: a temporary-file report in first_release can run interrupts. Repaired by planner-line-5 11af7dd27d0, drop the row when it lands
 rust/crates/sift-pg-agg-plan/src/plan/pb/refuse.rs	forget_arms	REFUSE	borrow_mut	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/refuse.rs	on_forget_cx	REFUSE	borrow_mut	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/rules.rs	on_normal_rels_reset	NORMAL_RELS	borrow_mut	1
@@ -106,6 +102,15 @@ rust/crates/sift-pg-f2-storage/src/storage/meta/plan.rs	with_meta_plan_slot	META
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_drain_actions	OVERFLOW_ACTIONS	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	sift_rs_plan_cache_on_context_deleted	PLAN_LIFECYCLE	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/meta/plan_cache.rs	write_actions	OVERFLOW_ACTIONS	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	current_budget	SFBS_BLK_CACHE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	insert_lru_entry	SFBS_BLK_CACHE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	try_compress_for_lru	SFBS_BLK_CACHE	borrow	1
+rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	with_cached_block	SFBS_BLK_CACHE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/part/sec_comp/blk_cache.rs	with_cached_section	SFBS_BLK_CACHE	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	decode_and_materialize_soa	PLANNED_SOA_SCRATCH	borrow_mut	1
+rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	decode_and_materialize_soa	PLANNED_SOA_SCRATCH	held	1	decodes into Rust buffers and allocates fallibly: no interrupt check
+rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	unpack_planned_soa_only	PLANNED_SOA_SCRATCH	held	1	decodes into Rust buffers and allocates fallibly: no interrupt check
+rust/crates/sift-pg-f2-storage/src/storage/preagg/v2_read/cells.rs	unpack_soa_only	PLANNED_SOA_SCRATCH	held	1	decodes into Rust buffers and allocates fallibly: no interrupt check
 rust/crates/sift-pg-f2-storage/src/storage/root/dml/track.rs	unchanged_subxact_abort_cb	TRACK	borrow	1
 rust/crates/sift-pg-f2-storage/src/storage/root/dml/track.rs	unchanged_xact_end_cb	TRACK	borrow_mut	1
 rust/crates/sift-pg-f2-storage/src/storage/root/journal/mod.rs	flush_held_impl	HELD	borrow_mut	2
@@ -196,7 +201,7 @@ rust/crates/sift-pg-runtime/src/shm/tbl_vm_lease.rs	sift_tbl_vm_lease_release	VM
 rust/crates/sift-pg-runtime/src/shm/tbl_vm_lease.rs	sift_tbl_vm_lease_xact_cb	VM_LEASES	borrow_mut	4
 rust/crates/sift-pg-runtime/src/shm/tbl_vm_lease.rs	sync_idle	VM_LEASES	borrow	1
 rust/crates/sift-pg-table/src/am/utility.rs	sift_rs_util_reindex_remove	UTIL	borrow_mut	1
-rust/crates/sift-pg-table/src/am/utility.rs	sift_rs_util_val_forget	UTIL	borrow_mut	1
+rust/crates/sift-pg-table/src/am/utility.rs	sift_tbl_val_forget_cb	UTIL	borrow_mut	1
 rust/crates/sift-pg-table/src/am/utility.rs	sift_tbl_wake_reindexed_cb	UTIL	borrow	1
 rust/crates/sift-pg-table/src/am/vm_clear_orphan.rs	sift_tbl_vm_clear_release_cb	VM_CLEAR	borrow_mut	1
 rust/crates/sift-pg-table/src/am/vm_recycle.rs	sift_rs_vm_resv_clear	ACTIVE_RESV	borrow_mut	1

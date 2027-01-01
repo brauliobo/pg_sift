@@ -61,7 +61,7 @@
 3	fn	is_intlike
 2	fn	item_key
 5	fn	keep_scored_tie
-1	fn	key_of
+2	fn	key_of
 12	fn	lbcur_settle
 4	fn	list_set_nth
 6	fn	list_set_nth_int

@@ -7,4 +7,3 @@
 1	const	PAGE_SIZE_AT
 5	struct	AddCall
 9	struct	HighlightRender
-1	text	missing table options

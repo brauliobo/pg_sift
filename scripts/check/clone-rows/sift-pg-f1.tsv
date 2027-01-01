@@ -7,7 +7,7 @@
 10	block	sift_live2_set_bounds
 10	block	sift_rs_col_gorder_strrank
 13	block	sift_rs_test_unit_cube_damage
-10	block	sift_rs_test_unit_set_damage
+8	block	sift_rs_test_unit_run_damage
 1	const	ACCESS_SHARE_I
 1	const	ARENA_SLOTS
 1	const	B3_COLT_MACADDR8
@@ -118,11 +118,12 @@
 6	fn	get_byte
 2	fn	given
 7	fn	gkept_drop
-16	fn	gord_keys
+12	fn	gord_keys
+16	fn	gord_window
 5	fn	gorder_count
 5	fn	gorder_ends
 16	fn	gorder_group_at
-21	fn	gorder_head
+19	fn	gorder_head
 5	fn	gorder_slot
 15	fn	gorder_tids
 17	fn	gorder_tids_groups
@@ -134,9 +135,10 @@
 8	fn	indexed_att_names
 2	fn	int_key_type
 2	fn	ip_to_key
+4	fn	ip_to_key
 3	fn	is_ov
 3	fn	is_scope_journal_rel
-2	fn	key_from_tid
+4	fn	key_from_tid
 4	fn	key_of
 3	fn	keys
 2	fn	keys_begin
@@ -234,14 +236,15 @@
 3	fn	sift_rs_col_lane_n
 15	fn	sift_rs_col_maint_sql
 15	fn	sift_rs_cwbuf_batches_shared
-5	fn	sift_rs_f1_dirchain_memo_oldest
+4	fn	sift_rs_f1_dirchain_memo_oldest
 8	fn	sift_rs_f1_idx_seg_elem_count
 5	fn	sift_rs_f1_idx_seg_hist
 6	fn	sift_rs_f1_idx_unit_seg
-11	fn	sift_rs_f1_load_subxact_event
+13	fn	sift_rs_f1_load_subxact_event
 8	fn	sift_rs_f1_maint_set_flag
 14	fn	sift_rs_f1_rdr_filter_types
 12	fn	sift_rs_f1_rdr_unit_head
+7	fn	sift_rs_f1_tbl_ins
 3	fn	sift_rs_maint_merge_settled
 6	fn	sift_rs_test_col_sections
 12	fn	sift_scope_groups
@@ -268,11 +271,11 @@
 2	fn	super_span
 7	fn	test_flag
 2	fn	text
-2	fn	tid_parts
-2	fn	tid_to_key
-2	fn	tid_to_key
-2	fn	tid_to_key
-2	fn	tid_to_key_d
+3	fn	tid_parts
+4	fn	tid_to_key
+4	fn	tid_to_key
+4	fn	tid_to_key
+4	fn	tid_to_key_d
 4	fn	tl_oldest_impl
 4	fn	tombs_discard_impl
 3	fn	trk_index_open
@@ -422,6 +425,8 @@
 1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.
+1	text	The global order of leaf % has a malformed chunk %.
+1	text	The global order of leaf % has a malformed chunk %.
 1	text	The global order of leaf % has a malformed chunk %.
 1	text	The global order of leaf % has a malformed chunk %.
 1	text	The global order of leaf % has a malformed chunk %.

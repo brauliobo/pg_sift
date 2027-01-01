@@ -1,6 +1,5 @@
 8	fn	mode_from_u32
 15	fn	promote_locked
-10	fn	sift_rs_maint_acct_can_write
 1	text	Local Top-N and merge
 1	text	Local Top-N and merge
 1	text	Partial aggregation and merge

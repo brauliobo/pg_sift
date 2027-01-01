@@ -25,8 +25,6 @@
 1	const	PG_TM_SELF_MODIFIED
 1	const	PG_TM_UPDATED
 1	const	SHARE_UPDATE_EXCL
-1	const	SIFT_ASK_MAX
-1	const	SIFT_ASK_ROUNDS
 1	const	SIFT_CDCOV_PAGE_CAP
 1	const	SIFT_CDDIR_CHAIN_MASK
 1	const	SIFT_CDDIR_FLAT_PAGES
@@ -111,7 +109,6 @@
 6	struct	CSiftColDeltaMove
 15	struct	CSiftColDeltaPageData
 6	struct	CSiftColDeltaTarget
-6	struct	CSiftColDeltaVerdict
 5	struct	CSiftF2Counts
 7	struct	CSiftMarkRange
 6	struct	CSiftParCdViewHdr
@@ -120,8 +117,6 @@
 7	struct	CdCoverage
 6	struct	CovHdr
 5	struct	EpqAckLast
-6	struct	FoldDensityItem
-6	struct	PlacedRow
 5	struct	RowLockPeek
 8	struct	SiftCcPolicyC
 6	struct	SiftCcScanSumC

@@ -24,6 +24,7 @@
 8	fn	filter_scratch
 5	fn	from_u8
 8	fn	from_u8
+10	fn	from_u8
 23	fn	index_table
 20	fn	longest_code
 60	fn	nd_filter

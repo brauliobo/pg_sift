@@ -449,13 +449,12 @@
 21	fn	sift_agg_test_dim_keys_exact_safe
 8	fn	sift_batch_unregister
 9	fn	sift_cte_resolve_values_rtes
-2	fn	sift_f2_tid
 3	fn	sift_genkey_new
 6	fn	sift_gj_bits_get
 6	fn	sift_gj_bits_set
 7	fn	sift_gspill_flush
 7	fn	sift_gspill_put_ht
-1	fn	sift_hybrid_key_of_tid
+2	fn	sift_hybrid_key_of_tid
 22	fn	sift_index_beginscan
 6	fn	sift_keymap_hold
 15	fn	sift_rs_ap_plan_query

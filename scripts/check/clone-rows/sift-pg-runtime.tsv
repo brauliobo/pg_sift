@@ -42,7 +42,6 @@
 3	fn	close
 8	fn	core_ereport
 6	fn	detach_tracked_entry
-7	fn	dlist_push_tail
 2	fn	free_entry_slot
 3	fn	has_job
 10	fn	hash_search
@@ -56,7 +55,6 @@
 9	fn	max_extents
 2	fn	may_feed
 4	fn	named_in_errors
-2	fn	note_no_room
 3	fn	open_index_lock
 5	fn	open_table
 2	fn	part_shard_hash

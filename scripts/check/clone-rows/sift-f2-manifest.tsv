@@ -50,7 +50,6 @@
 1	const	SIFT_UX_LINE
 1	const	WIRE_SIZE
 6	enum	ColDeltaValue
-5	fn	anchor_sane
 11	fn	decode_dir_interior
 6	fn	decode_int_keys
 7	fn	decode_leaf_entries
