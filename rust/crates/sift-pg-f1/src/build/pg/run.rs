@@ -462,16 +462,16 @@ pub(crate) unsafe fn colb_begin(
 pub(crate) unsafe fn colb_scan(
     b: &mut ColBuild,
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
 ) -> Result<f64, SiftError> {
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt) };
     let res = (|| -> Result<f64, SiftError> {
         if b.btree != 0 {
-            let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+            let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
             let is_conc = rii.0;
             let rsn = unsafe { pg::scan_register_snapshot(is_conc) }?;
             let snap = rsn;
-            let _ = unsafe { pg::ii_broken_hot_chain(info, false, true) };
+            let _ = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, true) };
             let bt = b.btree;
             let tup_res = unsafe { colb_btree_scan(b, heap, info, snap.cast(), bt, None) };
             let _ = unsafe { pg::scan_unregister_snapshot(snap.cast()) };
@@ -480,7 +480,7 @@ pub(crate) unsafe fn colb_scan(
             if b.r.key_cut || b.nscope > 0 {
                 unsafe { colb_spill_sample(b, heap, info)? };
             }
-            let rs = unsafe { pg::build_scan(heap.as_ptr(), b.index.cast(), info, ptr::from_mut(b).cast()) }?;
+            let rs = unsafe { pg::build_scan(heap.as_ptr(), b.index.cast(), info.as_ptr(), ptr::from_mut(b).cast()) }?;
             Ok(rs)
         }
     })();
@@ -492,7 +492,7 @@ pub(crate) unsafe fn colb_scan(
 pub(crate) unsafe fn colb_scan_sb(
     b: &mut ColBuild,
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
     snapshot: *mut sift_abi::HostSnap,
     sb: u32,
     nblocks: u32,
@@ -503,7 +503,15 @@ pub(crate) unsafe fn colb_scan_sb(
     let res = (|| -> Result<f64, SiftError> {
         let rsc = unsafe { pg::table_beginscan_strat(heap.as_ptr(), snapshot, st, cnt) }?;
         let rs = unsafe {
-            pg::build_range(heap.as_ptr(), b.index.cast(), info, ptr::from_mut(b).cast(), rsc, 0, INVALID_BLOCK_NUMBER)
+            pg::build_range(
+                heap.as_ptr(),
+                b.index.cast(),
+                info.as_ptr(),
+                ptr::from_mut(b).cast(),
+                rsc,
+                0,
+                INVALID_BLOCK_NUMBER,
+            )
         }?;
         Ok(rs)
     })();
@@ -566,7 +574,7 @@ pub(crate) fn colb_free(mut b: Box<ColBuild>) {
 pub(crate) unsafe fn serial_build(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
     plan: *const BtPlan,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -575,7 +583,7 @@ pub(crate) unsafe fn serial_build(
         if key_cut {
             sift_r3_bld_init_meta(index, false)?;
         }
-        let rii = pg::ii_broken_hot_chain(info, false, false);
+        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
         let is_conc = rii.0;
         let wt = pg_wt_begin(index, if key_cut { SIFT_WRITE_SHARED } else { SIFT_WRITE_BULK })?;
         let mut b = colb_begin(index, wt, sift_rs_colb_budget(1), ptr::null_mut(), 0, false, 1, !is_conc)?;

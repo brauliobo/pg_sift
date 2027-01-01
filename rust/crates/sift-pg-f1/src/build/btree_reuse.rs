@@ -80,11 +80,7 @@ unsafe fn replaced_locator(index: &HostRel) -> Result<Option<(u32, u32, u32)>, S
         }))
     }
 }
-unsafe fn colb_old_open(
-    heap: &HostRel,
-    index: &HostRel,
-    info: *mut PgIndexInfo,
-) -> Result<Option<Box<ColOld>>, SiftError> {
+unsafe fn colb_old_open(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> Result<Option<Box<ColOld>>, SiftError> {
     #[cfg(feature = "testing")]
     {
         crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(0, Ordering::Relaxed);
@@ -92,7 +88,7 @@ unsafe fn colb_old_open(
             return Ok(None);
         }
     }
-    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
     if rii.0 {
         return Ok(None);
     }
@@ -332,12 +328,12 @@ pub(crate) struct RebuildInit {
 pub(crate) unsafe fn begin_rebuild(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut PgIndexInfo,
+    info: &PgIndexInfo,
     force_heap: bool,
 ) -> Result<RebuildInit, SiftError> {
     let caller = unsafe { cur_mcxt() };
     let pcx = unsafe { mcxt_create(caller, c"sift_col build choose", true)? };
-    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
     let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
     let par = rii.2 > 0 && rsp.is_null();
     let env = build_env_info();
@@ -369,7 +365,7 @@ pub(crate) unsafe fn begin_rebuild(
 pub(crate) unsafe fn open_old_index(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut PgIndexInfo,
+    info: &PgIndexInfo,
 ) -> Result<Option<(*mut c_void, u64, u32, *const c_char, f64)>, SiftError> {
     let Some(old) = (unsafe { colb_old_open(heap, index, info)? }) else {
         return Ok(None);
@@ -398,7 +394,7 @@ pub(crate) struct ReusePlanResult {
 pub(crate) unsafe fn compute_reuse_plan(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut PgIndexInfo,
+    info: &PgIndexInfo,
     caller: *mut HostMemCtx,
     hblks: u32,
     rows: u64,
@@ -511,7 +507,7 @@ pub(crate) unsafe fn build_from_old(
 pub(crate) unsafe fn build_from_btree(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut PgIndexInfo,
+    info: &PgIndexInfo,
     bt: *mut c_void,
     workers: c_int,
 ) -> Result<*mut c_void, SiftError> {

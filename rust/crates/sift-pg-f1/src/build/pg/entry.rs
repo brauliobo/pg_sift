@@ -50,7 +50,7 @@ impl F1IndexBuild {
         &mut self,
         heap: &HostRel,
         index: &HostRel,
-        info: *mut sift_abi::PgIndexInfo,
+        info: &sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
         let im = unsafe { rel_meta_info(index.as_ptr())? };
         let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
@@ -78,7 +78,7 @@ impl F1IndexBuild {
             );
         }
         unsafe { pg::list_lookup_format1(index.as_ptr().cast()) }?;
-        let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+        let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
         let is_conc = rii.0;
         unsafe {
             sift_rs_conn_auto(heap, index)?;
@@ -111,9 +111,9 @@ impl F1IndexBuild {
             unsafe { pg::push_latest() }?;
         }
         if pg_rel_nblocks(heap)? == 0 {
-            let _ = unsafe { pg::ii_broken_hot_chain(info, true, false) };
+            let _ = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), true, false) };
         }
-        let rii2 = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+        let rii2 = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
         let env = build_env_info();
         self.chosen = chosen;
         self.scoped = scoped;

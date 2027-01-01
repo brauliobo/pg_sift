@@ -126,7 +126,7 @@ pub(super) unsafe fn price_cb_impl(
 pub(crate) unsafe fn colb_spill_price(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
     total_rows: u64,
 ) -> Result<f64, SiftError> {
     let nb = pg_rel_nblocks(heap)?;
@@ -168,7 +168,7 @@ pub(crate) unsafe fn colb_spill_price(
                 pg::price_scan(
                     heap.as_ptr(),
                     index.as_ptr().cast(),
-                    info,
+                    info.as_ptr(),
                     ptr::from_mut(&mut p).cast(),
                     st,
                     SIFT_SB_PAGES.min(nb - st),
@@ -523,7 +523,7 @@ unsafe fn sample_add(sm: &mut SampleState, b: *mut ColBuild, scope: c_int) -> Re
 pub(crate) unsafe fn colb_spill_sample(
     b: &mut ColBuild,
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
 ) -> Result<(), SiftError> {
     unsafe {
         let nb = pg_rel_nblocks(heap)?;
@@ -576,7 +576,7 @@ pub(crate) unsafe fn colb_spill_sample(
                 if let Err(e) = pg::sample_scan(
                     heap.as_ptr(),
                     b.index.cast(),
-                    info,
+                    info.as_ptr(),
                     ptr::from_mut(&mut sm).cast(),
                     st,
                     SIFT_SB_PAGES.min(nb - st),

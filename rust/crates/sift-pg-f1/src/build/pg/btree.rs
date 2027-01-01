@@ -171,7 +171,7 @@ fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, SiftErro
 pub(crate) unsafe fn colb_btree_best(
     heap: &HostRel,
     index: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
     cands: &[u32],
     tuples: u64,
     participants: c_int,
@@ -385,12 +385,12 @@ pub(crate) unsafe fn colb_btree_best(
 pub(crate) unsafe fn colb_btree_candidates(
     index: &HostRel,
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
 ) -> Result<Vec<u32>, SiftError> {
     unsafe {
         let cr = col_rel_info(index, None)?;
         let leaf = sift_rs_colb_key_leaf(cr.schema, cr.cut, cr.ncut);
-        let rii = pg::ii_broken_hot_chain(info, false, false);
+        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
         if leaf < 0 || rii.1 {
             return Ok(Vec::new());
         }
@@ -484,7 +484,7 @@ pub(super) unsafe fn btree_feed_next_cb(arg: *mut BtFeed, pb: *mut BtRunHdr) -> 
 pub(crate) unsafe fn colb_btree_scan(
     b: &mut ColBuild,
     heap: &HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    info: &sift_abi::PgIndexInfo,
     snap: *mut sift_abi::HostSnap,
     btree: u32,
     rg: Option<&BtRange>,
@@ -571,7 +571,7 @@ pub(crate) unsafe fn colb_btree_scan(
                             heap.as_ptr(),
                             snap,
                             slot.cast(),
-                            info,
+                            info.as_ptr(),
                             estate.cast(),
                             vals.as_mut_ptr().cast(),
                             isnull.as_mut_ptr().cast(),
