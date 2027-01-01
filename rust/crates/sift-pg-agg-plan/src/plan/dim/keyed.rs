@@ -12,7 +12,7 @@ use crate::plan::dim::keyed_driver::{CShmKeyedProbeKey, CShmKeyedProbeVal, CShmK
 use crate::plan::dim::plan::{dimcache_ent_find, dimcache_ent_new, dimcache_ent_publish, dimcache_read_cx_res};
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
 use crate::plan::host::client::slot_has_row;
-use crate::plan::node::{OwnedSlot, SIFT_FIB64, pg_mcxt_register};
+use crate::plan::node::{SIFT_FIB64, pg_mcxt_register};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
@@ -26,29 +26,37 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg::PlanState;
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
 
-pub struct RsKeyedDim {
+pub(super) struct KeyedExec<'a> {
+    pub loop_ps: PgRef<'a, PlanState>,
+    pub wrappers: Vec<PgRef<'a, PlanState>>,
+    pub inner: PgRef<'a, PlanState>,
+    pub scratch: PgRef<'a, sift_abi::HostMemCtx>,
+    pub key_slot: PgRef<'a, sift_abi::HostSlot>,
+    pub hit_slot: PgRef<'a, sift_abi::HostSlot>,
+}
+pub struct RsKeyedDim<'a> {
     pub t: SiftDimTry,
-    pub loop_ps: *mut PgNode,
-    pub wrappers: Vec<*mut PgNode>,
-    pub inner: *mut PgNode,
+    pub(super) exec: Option<KeyedExec<'a>>,
     pub ent: *mut DimEnt,
     pub pin: *mut DimPin,
     pub local_cache: Option<Box<KeyedLocalCache>>,
-    pub scratch: *mut sift_abi::HostMemCtx,
-    pub key_slot: *mut PgNode,
-    pub hit_slot: *mut PgNode,
     pub shm_gen: u64,
     pub shm_expr_epoch: u64,
     pub shm_type_epoch: u64,
     pub shm_stamp: CSiftConnStamp,
     pub shm_active: bool,
     pub dirty: core::cell::Cell<bool>,
-    pub _owned: *mut OwnedSlot,
 }
-impl core::fmt::Debug for RsKeyedDim {
+impl RsKeyedDim<'_> {
+    pub(super) fn executor(&self) -> Result<&KeyedExec<'_>, SiftError> {
+        self.exec.as_ref().ok_or_else(|| SiftError::invariant("keyed dimension is not open"))
+    }
+}
+impl core::fmt::Debug for RsKeyedDim<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RsKeyedDim").field("shm_active", &self.shm_active).finish()
     }
@@ -99,7 +107,7 @@ unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
         if arg.is_null() {
             return;
         }
-        let k = &*arg.cast::<RsKeyedDim>();
+        let k = &*arg.cast::<RsKeyedDim<'_>>();
         if k.dirty.get() && !k.pin.is_null() && !k.ent.is_null() {
             (*k.ent).dead = true;
         }
@@ -235,37 +243,50 @@ pub fn keyed_shm_find(
         (generation, CSiftConnStamp { lineage: stamp.lineage, xmin: stamp.xmin, reserved: stamp.reserved })
     }))
 }
-pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim, outer: PgRef<'_, PgNode>) -> Result<&'a [u8], SiftError> {
+pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim<'_>, outer: PgRef<'_, PgNode>) -> Result<&'a [u8], SiftError> {
+    let exec = k.executor()?;
     let (mut ptr, mut len) = (ptr::null(), 0u32);
     // SAFETY: `k` holds live PG executor handles and `outer` is a live outer tuple slot.
     unsafe {
         host_result!(sift_keyed_build(
-            k.loop_ps.cast(),
+            exec.loop_ps.as_ptr().cast(),
             outer.as_ptr().cast(),
-            k.key_slot.cast(),
-            k.scratch,
+            exec.key_slot.as_ptr().cast(),
+            exec.scratch.as_ptr(),
             &mut ptr,
             &mut len
         ))?;
         Ok(opt_slice(ptr, len as usize))
     }
 }
-pub fn keyed_store_hit<'a>(k: &'a RsKeyedDim, rbytes: &[u8]) -> Result<NodeOpt<'a>, SiftError> {
-    // SAFETY: `k.scratch` and `k.hit_slot` are live PG handles and `rbytes` is a valid serialized row.
+pub fn keyed_store_hit<'a>(k: &'a RsKeyedDim<'_>, rbytes: &[u8]) -> Result<NodeOpt<'a>, SiftError> {
+    let exec = k.executor()?;
+    // SAFETY: `exec.scratch` and `exec.hit_slot` are live PG handles and `rbytes` is a valid serialized row.
     unsafe {
-        host_result!(sift_keyed_restore(k.scratch, rbytes.as_ptr(), rbytes.len() as u32, k.hit_slot.cast()))?;
-        Ok(PgRef::from_raw(k.hit_slot))
+        host_result!(sift_keyed_restore(
+            exec.scratch.as_ptr(),
+            rbytes.as_ptr(),
+            rbytes.len() as u32,
+            exec.hit_slot.as_ptr().cast()
+        ))?;
+        Ok(PgRef::from_raw(exec.hit_slot.as_ptr().cast()))
     }
 }
-pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim) -> Result<(NodeOpt<'a>, Option<&'a [u8]>, bool), SiftError> {
+pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim<'_>) -> Result<(NodeOpt<'a>, Option<&'a [u8]>, bool), SiftError> {
+    let exec = k.executor()?;
     let mut slot: *mut c_void = ptr::null_mut();
     // SAFETY: `k` holds live PG executor handles for rescanning and flattening the inner tuple.
     unsafe {
-        host_result!(sift_keyed_rescan(k.loop_ps.cast(), k.inner.cast(), k.key_slot.cast(), &mut slot))?;
+        host_result!(sift_keyed_rescan(
+            exec.loop_ps.as_ptr().cast(),
+            exec.inner.as_ptr().cast(),
+            exec.key_slot.as_ptr().cast(),
+            &mut slot
+        ))?;
         let skip_keep = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
         let row = if slot_has_row(slot.cast()) && !skip_keep {
             let (mut ptr, mut len) = (ptr::null(), 0u32);
-            host_result!(sift_keyed_flatten(slot, k.scratch, &mut ptr, &mut len))?;
+            host_result!(sift_keyed_flatten(slot, exec.scratch.as_ptr(), &mut ptr, &mut len))?;
             (!ptr.is_null()).then(|| opt_slice(ptr, len as usize))
         } else {
             None
@@ -273,7 +294,7 @@ pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim) -> Result<(NodeOpt<'a>, Option<&'a
         Ok((PgRef::from_raw(slot.cast()), row, skip_keep))
     }
 }
-pub fn keyed_publish_guards(k: &RsKeyedDim) -> Result<Option<PublishGuards>, SiftError> {
+pub fn keyed_publish_guards(k: &RsKeyedDim<'_>) -> Result<Option<PublishGuards>, SiftError> {
     let Some((shm_expr, shm_type)) = shm_epochs() else {
         return Ok(None);
     };
@@ -288,7 +309,7 @@ pub fn keyed_publish_guards(k: &RsKeyedDim) -> Result<Option<PublishGuards>, Sif
         admit_denied,
     }))
 }
-pub fn keyed_close_fallback(k: &mut RsKeyedDim) -> Result<(), SiftError> {
+pub fn keyed_close_fallback(k: &mut RsKeyedDim<'_>) -> Result<(), SiftError> {
     if k.dirty.get() && !k.ent.is_null() {
         // SAFETY: `k.ent` is pinned or newly created for this keyed read.
         let ent = unsafe { &mut *k.ent };
@@ -306,33 +327,48 @@ pub fn keyed_close_fallback(k: &mut RsKeyedDim) -> Result<(), SiftError> {
 pub fn keyed_hash_key(bytes: &[u8]) -> (u64, u64) {
     (hash_bytes_seeded(bytes, 0), hash_bytes_seeded(bytes, SIFT_FIB64))
 }
-pub fn keyed_next_start(k: &RsKeyedDim) -> Result<(), SiftError> {
-    // SAFETY: `k.loop_ps` and `k.wrappers` are live PG PlanState pointers.
-    unsafe { host_result!(sift_keyed_start(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len())) }
-}
-pub fn keyed_next_outer<'a>(k: &'a RsKeyedDim) -> Result<Option<(PgRef<'a, PgNode>, NodeOpt<'a>)>, SiftError> {
-    let (mut outer, mut empty) = (ptr::null_mut(), ptr::null_mut());
-    // SAFETY: `k.loop_ps` and `k.hit_slot` are live PG executor pointers.
+pub fn keyed_next_start(k: &RsKeyedDim<'_>) -> Result<(), SiftError> {
+    let exec = k.executor()?;
+    // SAFETY: `exec.loop_ps` and `exec.wrappers` are live PG PlanState pointers.
     unsafe {
-        host_result!(sift_keyed_outer(k.loop_ps.cast(), k.hit_slot.cast(), &mut outer, &mut empty))?;
+        host_result!(sift_keyed_start(exec.loop_ps.as_ptr().cast(), exec.wrappers.as_ptr().cast(), exec.wrappers.len()))
+    }
+}
+pub fn keyed_next_outer<'a>(k: &'a RsKeyedDim<'_>) -> Result<Option<(PgRef<'a, PgNode>, NodeOpt<'a>)>, SiftError> {
+    let exec = k.executor()?;
+    let (mut outer, mut empty) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: `exec.loop_ps` and `exec.hit_slot` are live PG executor pointers.
+    unsafe {
+        host_result!(sift_keyed_outer(
+            exec.loop_ps.as_ptr().cast(),
+            exec.hit_slot.as_ptr().cast(),
+            &mut outer,
+            &mut empty
+        ))?;
         if !slot_has_row(outer.cast()) {
             return Ok(None);
         }
         Ok(PgRef::from_raw(outer.cast()).map(|o| (o, PgRef::from_raw(empty.cast()))))
     }
 }
-pub fn keyed_next_finish(k: &RsKeyedDim, inner_slot: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn keyed_next_finish(k: &RsKeyedDim<'_>, inner_slot: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    let exec = k.executor()?;
     let mut slot: *mut c_void = inner_slot.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
-    // SAFETY: `k.loop_ps`, `k.wrappers`, and `inner_slot` are live PG executor pointers.
+    // SAFETY: `exec.loop_ps`, `exec.wrappers`, and `inner_slot` are live PG executor pointers.
     unsafe {
-        host_result!(sift_keyed_project(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len(), &mut slot))
+        host_result!(sift_keyed_project(
+            exec.loop_ps.as_ptr().cast(),
+            exec.wrappers.as_ptr().cast(),
+            exec.wrappers.len(),
+            &mut slot
+        ))
     }?;
     Ok(slot.cast())
 }
-pub fn keyed_readable(k: &RsKeyedDim, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
+pub fn keyed_readable(k: &RsKeyedDim<'_>, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
     dimcache_readable(&k.t, stamp)
 }
-pub fn keyed_fallback_open(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
     // SAFETY: `k.t.mcx` and `DimEnt` cache entries are managed in backend-local cache memory contexts.
     unsafe {
         let mut e = dimcache_ent_find(&k.t);
@@ -369,11 +405,11 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub fn keyed_stamp(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+pub fn keyed_stamp(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
     Ok(dimcache_journal_stamp(&mut k.t)? && dimcache_readable(&k.t, &k.t.stamp)?)
 }
 pub fn keyed_shm_upsert(
-    k: &RsKeyedDim,
+    k: &RsKeyedDim<'_>,
     set: u32,
     skey_c: &CShmKeyedScopeKey,
     cur_expr: u64,
@@ -442,16 +478,23 @@ pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn keyed_local_probe_find<'a>(k: &'a RsKeyedDim, kbytes: &[u8]) -> Result<Option<NodeOpt<'a>>, SiftError> {
+pub fn keyed_local_probe_find<'a>(k: &'a RsKeyedDim<'_>, kbytes: &[u8]) -> Result<Option<NodeOpt<'a>>, SiftError> {
+    let exec = k.executor()?;
     let (mut found, mut result) = (false, ptr::null_mut());
     // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes` is the extracted key.
     unsafe {
         let probes = (*k.ent).probes;
-        host_result!(sift_keyed_find(probes.cast(), kbytes.as_ptr(), k.hit_slot.cast(), &mut found, &mut result))?;
+        host_result!(sift_keyed_find(
+            probes.cast(),
+            kbytes.as_ptr(),
+            exec.hit_slot.as_ptr().cast(),
+            &mut found,
+            &mut result
+        ))?;
         Ok(found.then(|| PgRef::from_raw(result.cast())))
     }
 }
-pub fn keyed_local_probe_keep(k: &RsKeyedDim, kbytes: &[u8], rbytes: Option<&[u8]>) -> Result<(), SiftError> {
+pub fn keyed_local_probe_keep(k: &RsKeyedDim<'_>, kbytes: &[u8], rbytes: Option<&[u8]>) -> Result<(), SiftError> {
     let (rptr, rlen) = match rbytes {
         Some(b) => (b.as_ptr(), b.len() as u32),
         None => (ptr::null(), 0),

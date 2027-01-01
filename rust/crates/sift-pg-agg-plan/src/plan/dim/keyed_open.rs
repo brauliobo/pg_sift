@@ -2,9 +2,8 @@ use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_children_iter, pg_fields,
 };
-use crate::pg::NodeOpt;
 use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
-use crate::plan::dim::keyed::{RsKeyedDim, drop_slot, nestloop_params, shm_attach, shm_epochs};
+use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, drop_slot, nestloop_params, shm_attach, shm_epochs};
 use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
 use crate::plan::dim::keyed_driver::run::{
     keyed_close_run, keyed_fallback_open_run, keyed_next_run, keyed_shm_open_run,
@@ -20,8 +19,9 @@ use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is
 use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg::PlanState;
 fn custom_type_walk(node: *const PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
@@ -98,26 +98,33 @@ fn keyed_is_type_sensitive(inner: *mut PgNode, heap: *mut HostRel, btree: *mut P
         Ok(true)
     }
 }
-fn keyed_shape(mut ps: *mut PgNode, k: &mut RsKeyedDim) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
-    loop {
+fn keyed_shape<'a>(
+    mut state: PgRef<'a, PlanState>,
+    wrappers: &mut Vec<PgRef<'a, PlanState>>,
+) -> Result<Option<(PgRef<'a, PlanState>, PgRef<'a, PlanState>, *mut PgNode, *mut PgNode)>, SiftError> {
+    let (a, inner) = loop {
+        let ps = state.as_ptr().cast();
         let b = snapshot::scan_state(ps, ptr::null_mut())?;
         if b.kind == 3 && b.simple {
             if b.returns_set {
                 return Ok(None);
             }
-            k.wrappers.insert(0, ps);
-            ps = b.child_or_index;
-        } else {
-            break;
+            wrappers.push(state);
+        } else if b.kind != 8 || !b.simple {
+            return Ok(None);
         }
-    }
-    let a = snapshot::plan_state(ps, false)?;
-    let b = snapshot::scan_state(ps, ptr::null_mut())?;
-    if b.kind != 8 || !b.simple {
-        return Ok(None);
-    }
-    k.loop_ps = ps;
-    k.inner = a.inner;
+        // SAFETY: the projection child and nested loop inner are owned by this executor tree.
+        unsafe {
+            if b.kind == 8 {
+                let a = snapshot::plan_state(ps, false)?;
+                let Some(inner) = PgRef::<PlanState>::from_raw(a.inner.cast()) else { return Ok(None) };
+                break (a, inner);
+            }
+            let Some(child) = PgRef::from_raw(b.child_or_index.cast()) else { return Ok(None) };
+            state = child;
+        }
+    };
+    wrappers.reverse();
     let nl_plan = a.plan;
     let oa = snapshot::plan_state(a.outer, false)?;
     let mut outer_plan = oa.plan;
@@ -131,7 +138,7 @@ fn keyed_shape(mut ps: *mut PgNode, k: &mut RsKeyedDim) -> Result<Option<(*mut P
     }
     let nlp = snapshot::plan_details(nl_plan)?;
     let op1 = snapshot::plan_details(outer_plan)?;
-    let ib = snapshot::scan_state(k.inner, ptr::null_mut())?;
+    let ib = snapshot::scan_state(inner.as_ptr().cast(), ptr::null_mut())?;
     if (nlp.option != 0 && nlp.option != 1)
         || !nlp.expressions.is_null()
         || nlp.secondary.is_null()
@@ -141,7 +148,7 @@ fn keyed_shape(mut ps: *mut PgNode, k: &mut RsKeyedDim) -> Result<Option<(*mut P
     {
         return Ok(None);
     }
-    let ia = snapshot::plan_state(k.inner, false)?;
+    let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
     let lim1 = snapshot::plan_details(ia.plan)?;
     let lim_count = lim1.expressions;
     let lim_offset = lim1.secondary;
@@ -190,21 +197,28 @@ fn keyed_shape(mut ps: *mut PgNode, k: &mut RsKeyedDim) -> Result<Option<(*mut P
     if !ha.flag0 || dimcache_unstable(unsafe { PgRef::from_raw(ha.arg2.cast()) })? {
         return Ok(None);
     }
-    Ok(Some((heap, btree)))
+    Ok(Some((state, inner, heap, btree)))
 }
-fn keyed_open_inner(ps: PgRef<'_, PgNode>, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
-    let ps_ptr = ps.as_ptr();
-    let psa = snapshot::plan_state(ps_ptr, false)?;
-    let Some(snap) = (unsafe { psa.snapshot.cast::<sift_abi::HostSnap>().as_ref() }) else { return Ok(false) };
-    let Some((heap, btree)) = keyed_shape(ps_ptr, k)? else {
+fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Result<bool, SiftError> {
+    let psa = snapshot::plan_state(ps.as_ptr().cast(), false)?;
+    if psa.snapshot.is_null() {
+        return Ok(false);
+    }
+    let mut wrappers = Vec::new();
+    let Some((loop_ps, inner, heap, btree)) = keyed_shape(ps, &mut wrappers)? else {
         return Ok(false);
     };
-    let Some(heap_ref) = (unsafe { heap.cast::<HostRel>().as_ref() }) else { return Ok(false) };
+    // SAFETY: both the active snapshot and the open relation belong to this scan.
+    let (Some(snap), Some(heap_ref)) =
+        (unsafe { (psa.snapshot.cast::<sift_abi::HostSnap>().as_ref(), heap.cast::<HostRel>().as_ref()) })
+    else {
+        return Ok(false);
+    };
     if !dimcache_journal_try(&mut k.t, heap_ref, snap)? {
         return Ok(false);
     }
-    let params = nestloop_params(k.loop_ps)?;
-    let ia = snapshot::plan_state(k.inner, false)?;
+    let params = nestloop_params(loop_ps.as_ptr().cast())?;
+    let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
     let scan_ps = ia.outer;
     let id_a = snapshot::scan_state(scan_ps, params)?;
     if id_a.identity.is_null() {
@@ -216,7 +230,7 @@ fn keyed_open_inner(ps: PgRef<'_, PgNode>, k: &mut RsKeyedDim) -> Result<bool, S
     if shm_attach(true)?
         && let Some((se, st)) = shm_epochs()
     {
-        k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap.cast(), btree)?;
+        k.t.type_sensitive = keyed_is_type_sensitive(inner.as_ptr().cast(), heap.cast(), btree)?;
         let natts = ha.index0.max(0) as usize;
         let desc = ha.arg3;
         let mut attrs = Vec::with_capacity(natts);
@@ -271,27 +285,37 @@ fn keyed_open_inner(ps: PgRef<'_, PgNode>, k: &mut RsKeyedDim) -> Result<bool, S
             return Ok(false);
         }
     }
-    k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
-    // SAFETY: `params` and `k.inner` are live PG executor handles; `key_slot`/`hit_slot` are out-pointers.
+    let scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
+    let (mut key, mut hit) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: the slots and scratch context stay live until this keyed read closes.
     unsafe {
         sift_pg_base::host_result!(super::keyed::sift_keyed_slots(
             params.cast(),
-            k.inner.cast(),
-            (&raw mut k.key_slot).cast(),
-            (&raw mut k.hit_slot).cast()
+            inner.as_ptr().cast(),
+            &mut key,
+            &mut hit
         ))?;
+        let (Some(key_slot), Some(hit_slot), Some(scratch)) =
+            (PgRef::from_raw(key.cast()), PgRef::from_raw(hit.cast()), PgRef::from_raw(scratch))
+        else {
+            return Err(SiftError::invariant("incomplete keyed executor state"));
+        };
+        k.exec = Some(KeyedExec { loop_ps, wrappers, inner, scratch, key_slot, hit_slot });
     }
     Ok(true)
 }
-pub(crate) unsafe fn dimcache_keyed_open(
-    ps: NodeOpt<'_>,
+pub(crate) unsafe fn dimcache_keyed_open<'a>(
+    ps: Option<PgRef<'a, PlanState>>,
     parent: *mut sift_abi::HostMemCtx,
-) -> Result<*mut RsKeyedDim, SiftError> {
+) -> Result<*mut RsKeyedDim<'a>, SiftError> {
     unsafe {
         let gucs = pg_gucs()?;
         if !gucs.flag1 || sift_cache_limit_bytes() == 0 {
             return Ok(ptr::null_mut());
         }
+        let Some(ps) = ps else {
+            return Ok(ptr::null_mut());
+        };
         let b = snapshot::scan_state(ps.as_ptr().cast(), ptr::null_mut())?;
         if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
             return Ok(ptr::null_mut());
@@ -300,33 +324,23 @@ pub(crate) unsafe fn dimcache_keyed_open(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut t = SiftDimTry::new(Some(sift_pg_base::pg::McxtRef::from_raw(cx)), None);
         t.type_sensitive = true;
-        let (k, owned) = sift_pg_base::pg::mcxt::pg_own_box(
+        let (k, _) = sift_pg_base::pg::mcxt::pg_own_box(
             cx,
             RsKeyedDim {
                 t,
-                loop_ps: ptr::null_mut(),
-                wrappers: Vec::new(),
-                inner: ptr::null_mut(),
+                exec: None,
                 ent: ptr::null_mut(),
                 pin: ptr::null_mut(),
                 local_cache: None,
-                scratch: ptr::null_mut(),
-                key_slot: ptr::null_mut(),
-                hit_slot: ptr::null_mut(),
                 shm_gen: 0,
                 shm_expr_epoch: 0,
                 shm_type_epoch: 0,
                 shm_stamp: core::default::Default::default(),
                 shm_active: false,
                 dirty: core::cell::Cell::new(false),
-                _owned: ptr::null_mut(),
             },
         )?;
-        (*k)._owned = owned.cast();
-        let open_res = match ps {
-            Some(ps_ref) => keyed_open_inner(ps_ref, &mut *k),
-            None => Ok(false),
-        };
+        let open_res = keyed_open_inner(ps, &mut *k);
         drop(_old_mcxt);
         match open_res {
             Ok(true) => Ok(k),
@@ -341,7 +355,7 @@ pub(crate) unsafe fn dimcache_keyed_open(
         }
     }
 }
-pub(crate) unsafe fn keyed_next(k_ptr: *mut RsKeyedDim) -> Result<*mut PgNode, SiftError> {
+pub(crate) unsafe fn keyed_next(k_ptr: *mut RsKeyedDim<'_>) -> Result<*mut PgNode, SiftError> {
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` from `dimcache_keyed_open`.
     let k = unsafe { &mut *k_ptr };
     let mut cache = k.local_cache.take();
@@ -349,13 +363,14 @@ pub(crate) unsafe fn keyed_next(k_ptr: *mut RsKeyedDim) -> Result<*mut PgNode, S
     k.local_cache = cache;
     result
 }
-pub(crate) unsafe fn dimcache_keyed_close(k_ptr: *mut RsKeyedDim) -> Result<(), SiftError> {
+pub(crate) unsafe fn dimcache_keyed_close(k_ptr: *mut RsKeyedDim<'_>) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` being closed.
     unsafe {
         let k = &mut *k_ptr;
-        let (hit, key, mcx) = (k.hit_slot, k.key_slot, k.t.mcx);
-        drop_slot(hit.cast())?;
-        drop_slot(key.cast())?;
+        let mcx = k.t.mcx;
+        let exec = k.executor()?;
+        drop_slot(exec.hit_slot.as_ptr())?;
+        drop_slot(exec.key_slot.as_ptr())?;
         keyed_close_run(k)?;
         sift_cache_delete_context(mcx);
         Ok(())

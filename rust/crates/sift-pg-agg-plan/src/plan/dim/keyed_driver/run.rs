@@ -22,7 +22,7 @@ fn build_probe_key(generation: u64, kbytes: &[u8]) -> (CShmKeyedProbeKey, u64) {
 }
 
 pub fn keyed_shm_open_run(
-    k: &mut RsKeyedDim,
+    k: &mut RsKeyedDim<'_>,
     set: u32,
     sk: &CShmKeyedScopeKey,
     cur_expr: u64,
@@ -68,7 +68,7 @@ pub fn keyed_shm_open_run(
 }
 
 fn keyed_probe_run<'a>(
-    k: &'a RsKeyedDim,
+    k: &'a RsKeyedDim<'_>,
     outer: PgRef<'_, PgNode>,
     local_cache: Option<&mut KeyedLocalCache>,
 ) -> Result<Option<PgRef<'a, PgNode>>, SiftError> {
@@ -110,7 +110,7 @@ fn keyed_probe_run<'a>(
     Ok(slot)
 }
 
-pub fn keyed_close_run(k: &mut RsKeyedDim) -> Result<(), SiftError> {
+pub fn keyed_close_run(k: &mut RsKeyedDim<'_>) -> Result<(), SiftError> {
     if !k.shm_active {
         return keyed_close_fallback(k);
     }
@@ -160,7 +160,10 @@ pub fn keyed_close_run(k: &mut RsKeyedDim) -> Result<(), SiftError> {
     keyed_shm_note_bytes()
 }
 
-pub fn keyed_next_run(k: &RsKeyedDim, mut local_cache: Option<&mut KeyedLocalCache>) -> Result<*mut PgNode, SiftError> {
+pub fn keyed_next_run(
+    k: &RsKeyedDim<'_>,
+    mut local_cache: Option<&mut KeyedLocalCache>,
+) -> Result<*mut PgNode, SiftError> {
     keyed_next_start(k)?;
     let mut inner_slot: Option<PgRef<'_, PgNode>> = None;
     while let Some((outer, empty_slot)) = keyed_next_outer(k)? {
@@ -176,6 +179,6 @@ pub fn keyed_next_run(k: &RsKeyedDim, mut local_cache: Option<&mut KeyedLocalCac
     keyed_next_finish(k, inner_slot)
 }
 
-pub fn keyed_fallback_open_run(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+pub fn keyed_fallback_open_run(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
     keyed_fallback_open(k)
 }
