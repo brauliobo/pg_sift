@@ -35,8 +35,22 @@ pub fn sift_post_bmw128_ub(
     let Some((blo, cnt, k1_1mb, k1_b_inv)) = params else {
         return -1.0;
     };
-    let bmw = &c_ref.resident.bmw;
-    let best = sift_post_bmw128_ub_scan(&bmw[blo as usize..][..cnt as usize], k1_1mb, k1_b_inv, w_scale);
+    let raw = &c_ref.resident.bmw[blo as usize * 4..][..cnt as usize * 4];
+    let mut buf = [sift_bm25::posting::SiftBmw128::default(); 64];
+    let mut best = 0.0f32;
+    let mut i = 0usize;
+    while i < cnt as usize {
+        let n = (cnt as usize - i).min(64);
+        for j in 0..n {
+            let b = &raw[(i + j) * 4..][..4];
+            buf[j] = sift_bm25::posting::SiftBmw128::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        let s = sift_post_bmw128_ub_scan(&buf[..n], k1_1mb, k1_b_inv, w_scale);
+        if s > best {
+            best = s;
+        }
+        i += n;
+    }
     if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
 }
 pub(super) fn post_rewind(c: &mut CSiftPostingCursor) {
@@ -57,10 +71,11 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor) {
                 ..Default::default()
             };
         } else if !c.resident.blob.is_empty() {
-            unwrap_or_raise(
+            if let Err(msg) =
                 crate::cursor_list::sift_rs_cur_blob_init(&mut c.cur, &c.resident.blob[..c.info.codec_len as usize])
-                    .map_err(crate::cursor_ops::damage),
-            );
+            {
+                sift_codec_corrupt(msg.as_ptr());
+            }
             if !c.resident.restarts.is_empty() {
                 c.cur.u.ls.restarts = c.resident.restarts;
                 c.cur.u.ls.post_off = c.info.post_off;
@@ -115,7 +130,7 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
             }
             uniform_bounds(c, Some(&gids), 0, gids.len());
             post_rewind(c);
-        } else if !c.resident.scores.is_empty() {
+        } else if c.resident.score_count() != 0 {
             let mut handle = ptr::null_mut();
             let bytes = (c.ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
             let kept = !c.sr.is_null() && !c.uncached && c.ng >= BOUNDS_CACHE_MIN_NG;
@@ -141,7 +156,7 @@ pub(super) unsafe fn post_bounds(c: &mut CSiftPostingCursor) -> Option<PostingSl
             pg_post_phase(3);
             let keys_bytes = &c.resident.blob[12..];
             let keys_ptr = keys_bytes.as_ptr().cast::<u32>();
-            expand_bounds(opt_slice(keys_ptr, c.ng as usize), &c.resident.scores, &c.resident.rows, bounds);
+            expand_bounds(opt_slice(keys_ptr, c.ng as usize), &c.resident.scores_decoded(), &c.resident.rows, bounds);
             if !handle.is_null() {
                 segcache_ready(handle);
             }
@@ -179,8 +194,8 @@ pub unsafe fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor) -> bool {
             let (st, mut host) = stream.parts();
             return unwrap_or_raise(st.group_all_tf1(&mut host, c_ref.cur.u.gr.i));
         }
-        !c_ref.resident.scores.is_empty()
-            && (c_ref.resident.scores[c_ref.cur.u.gr.i as usize].flags & SIFT_GS_ALL_TF1) != 0
+        c_ref.resident.score_count() != 0
+            && (c_ref.resident.score(c_ref.cur.u.gr.i as usize).flags & SIFT_GS_ALL_TF1) != 0
     }
 }
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
@@ -252,20 +267,20 @@ unsafe fn decode_frequencies(
             ));
             return;
         }
-        let mut pos = if c.resident.scores.is_empty() {
+        let mut pos = if c.resident.score_count() == 0 {
             list_tf_seek(c, base + off)
         } else {
             let place = c.cur.u.gr.i;
-            let gs = &c.resident.scores[place as usize];
+            let gs = c.resident.score(place as usize);
             if is_block {
                 let data = &c.resident;
                 let Ok(pos) = grouped_block_tf_seek(
                     base,
                     n,
                     off,
-                    gs,
+                    &gs,
                     place,
-                    &data.checkpoints,
+                    &data.checkpoints_decoded(),
                     data.l1(),
                     data.nibbles(),
                     c.info.nnib,
@@ -289,7 +304,7 @@ unsafe fn decode_frequencies(
             ptr::from_mut(&mut pos).cast(),
             cnt,
         );
-        if !is_block || c.resident.scores.is_empty() {
+        if !is_block || c.resident.score_count() == 0 {
             c.next = pos;
         }
     }

@@ -52,6 +52,14 @@ fn resident_sidecars_match_writer_and_reject_truncation() {
             ..Default::default()
         };
         assert!(valid(&info, &blob), "{plan:?}");
+        let bounds = unsafe { Resident::attach(&info, &blob, true) }.unwrap().0.block_bounds();
+        let mut padded = vec![0u8; blob.len() + 8];
+        for off in 0..8 {
+            padded[off..off + blob.len()].copy_from_slice(&blob);
+            let attached = unsafe { Resident::attach(&info, &padded[off..off + blob.len()], true) };
+            assert!(attached.as_ref().is_ok_and(|(data, _)| data.check(&info)), "{plan:?} at {off}");
+            assert_eq!(attached.unwrap().0.block_bounds(), bounds, "{plan:?} at {off}");
+        }
         for len in (plan.clen as usize - 1)..blob.len() {
             assert!(!valid(&info, &blob[..len]), "{plan:?} at {len}");
         }

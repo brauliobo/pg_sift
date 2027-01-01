@@ -102,7 +102,7 @@ FROM (VALUES
  varint without an end               | rc_list | quarter | XX001 sift: corrupt posting data: varint longer than 56 bits
  block range                         | rc_list | quarter | XX001 sift: corrupt posting data: LIST block header is out of bounds
  block high bits                     | rc_list | quarter | XX001 sift: corrupt posting data: LIST block high bits do not count its postings
- block header past the blob          | rc_list | quarter | XX001 sift: corrupt posting data: varint longer than 56 bits
+ block header past the blob          | rc_list | quarter | XX001 sift: corrupt posting data: LIST block overruns the blob
  page order                          | rc_list | quarter | XX001 sift: corrupt posting data: postings of a group are not in page order
  block past the blob                 | rc_list | quarter | XX001 sift: corrupt posting data: LIST block overruns the blob
  LIST escape bytes                   | rc_list | q1      | XX001 sift: corrupt posting data: tf stream: the escape bytes of a group are not inside the stream

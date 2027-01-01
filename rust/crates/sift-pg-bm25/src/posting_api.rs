@@ -240,8 +240,8 @@ unsafe fn post_attach(
             c.poslen = info.pos_len;
         }
         c.nck = nck;
-        c.ng = resident.scores.len() as u32;
-        c.nbmw = resident.bmw.len() as u32;
+        c.ng = resident.score_count() as u32;
+        c.nbmw = (resident.bmw.len() / core::mem::size_of::<SiftBmw128>()) as u32;
         c.resident = resident;
         sift_post_rewind(c_ptr);
     }

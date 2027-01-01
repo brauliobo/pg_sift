@@ -1,6 +1,7 @@
 use crate::consts::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_SPARSE};
 use crate::{SIFT_GROUPED, SIFT_LIST, SIFT_LIST_OB_MAX, SiftTermInfo};
 use core::ffi::CStr;
+use core::mem::size_of;
 use core::ptr::NonNull;
 use sift_abi::bytes::u32_at;
 use sift_abi::varint::get_varint_upto;
@@ -33,15 +34,15 @@ impl<T> core::ops::Deref for PostingSlice<T> {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Resident {
     pub(super) blob: PostingSlice<u8>,
-    pub(super) scores: PostingSlice<CGroupScore>,
+    pub(super) scores: PostingSlice<u8>,
     pub(super) rows: PostingSlice<u8>,
-    windows: PostingSlice<CWinDirEnt>,
-    pub(super) checkpoints: PostingSlice<CTfCkpt>,
+    windows: PostingSlice<u8>,
+    pub(super) checkpoints: PostingSlice<u8>,
     pub(super) restarts: PostingSlice<[u8; 24]>,
-    pub(super) bmw: PostingSlice<SiftBmw128>,
+    pub(super) bmw: PostingSlice<u8>,
     l1: usize,
     nib: usize,
     esc: usize,
@@ -55,29 +56,49 @@ pub enum Damage {
 }
 use Damage::Dictionary;
 
-unsafe impl crate::record::Record for u8 {}
-unsafe impl crate::record::Record for [u8; 24] {}
-unsafe impl crate::record::Record for CGroupScore {}
-unsafe impl crate::record::Record for CWinDirEnt {}
-unsafe impl crate::record::Record for CTfCkpt {}
-unsafe impl crate::record::Record for SiftBmw128 {}
-
-impl<T: crate::record::Record> PostingSlice<T> {
-    // The cursor pins the blob and its clones share the same immutable records.
+impl PostingSlice<u8> {
     unsafe fn take(bytes: &mut &[u8], n: usize) -> Result<Self, Damage> {
-        let (head, tail) = bytes.split_at_checked(n * size_of::<T>()).ok_or(Dictionary)?;
-        let (before, records, after) = unsafe { head.align_to::<T>() };
-        if !before.is_empty() || !after.is_empty() {
-            return Err(Dictionary);
-        }
+        let (head, tail) = bytes.split_at_checked(n).ok_or(Dictionary)?;
         *bytes = tail;
-        Ok(unsafe { Self::bind(records) })
+        Ok(unsafe { Self::bind(head) })
+    }
+}
+impl PostingSlice<[u8; 24]> {
+    unsafe fn take(bytes: &mut &[u8], n: usize) -> Result<Self, Damage> {
+        let raw = unsafe { PostingSlice::<u8>::take(bytes, n * 24)? };
+        Ok(unsafe { Self::bind(core::slice::from_raw_parts(raw.as_ptr().cast(), n)) })
+    }
+}
+
+fn decode_score(raw: &[u8]) -> CGroupScore {
+    CGroupScore {
+        nib_base: u32_at(raw, 0),
+        esc_base: u32_at(raw, 4),
+        bound: raw[8],
+        flags: raw[9],
+        blk_mask: u16::from_le_bytes([raw[10], raw[11]]),
+    }
+}
+fn decode_window(raw: &[u8]) -> CWinDirEnt {
+    CWinDirEnt { last_gid: [raw[0], raw[1], raw[2]], max_bound: raw[3], row_prefix: u32_at(raw, 4) }
+}
+fn decode_ckpt(raw: &[u8]) -> CTfCkpt {
+    CTfCkpt {
+        group_idx: u32_at(raw, 0),
+        nib_rel: [[raw[4], raw[5], raw[6]], [raw[7], raw[8], raw[9]], [raw[10], raw[11], raw[12]]],
+        esc_rel: [[raw[13], raw[14], raw[15]], [raw[16], raw[17], raw[18]], [raw[19], raw[20], raw[21]]],
+        reserved: u16::from_le_bytes([raw[22], raw[23]]),
     }
 }
 
 impl Resident {
     pub(super) fn fmt11_bytes(&self, flags: u8) -> u64 {
-        post_fmt11_bytes(flags, self.restarts.len() as u32, self.windows.len() as u32, self.checkpoints.len() as u32)
+        post_fmt11_bytes(
+            flags,
+            self.restarts.len() as u32,
+            (self.windows.len() / 8) as u32,
+            (self.checkpoints.len() / 24) as u32,
+        )
     }
 
     pub(super) fn l1(&self) -> &[u8] {
@@ -90,7 +111,26 @@ impl Resident {
         &self.blob[self.esc..]
     }
 
+    pub(super) fn score_count(&self) -> usize {
+        self.scores.len() / 12
+    }
+    pub(super) fn score(&self, i: usize) -> CGroupScore {
+        decode_score(&self.scores[i * 12..][..12])
+    }
+    pub(super) fn scores_decoded(&self) -> Vec<CGroupScore> {
+        (0..self.score_count()).map(|i| self.score(i)).collect()
+    }
+    pub(super) fn checkpoints_decoded(&self) -> Vec<CTfCkpt> {
+        self.checkpoints.chunks_exact(24).map(decode_ckpt).collect()
+    }
+    fn windows_decoded(&self) -> Vec<CWinDirEnt> {
+        self.windows.chunks_exact(8).map(decode_window).collect()
+    }
+
     pub fn check(&self, info: &SiftTermInfo) -> bool {
+        let scores = self.scores_decoded();
+        let checkpoints = self.checkpoints_decoded();
+        let windows = self.windows_decoded();
         post_check_mem(
             info.df,
             info.flags,
@@ -99,11 +139,11 @@ impl Resident {
             &info.inline_keys,
             &info.inline_tf,
             (!self.blob.is_empty()).then_some(&self.blob),
-            self.scores.len() as u32,
-            (!self.scores.is_empty()).then_some(&self.scores),
+            scores.len() as u32,
+            (!scores.is_empty()).then_some(&scores),
             &self.rows,
-            &self.checkpoints,
-            &self.windows,
+            &checkpoints,
+            &windows,
             &self.restarts,
             self.blob.data.map(|_| self.l1),
             self.blob.data.map(|_| self.nib),
@@ -152,29 +192,29 @@ impl Resident {
         };
         unsafe {
             if sparse {
-                data.restarts = PostingSlice::take(&mut rest, count)?;
+                data.restarts = PostingSlice::<[u8; 24]>::take(&mut rest, count)?;
             } else {
                 let (rows, checkpoints) = if fmt11 {
                     let (header, tail) = rest.split_at_checked(8).ok_or(Dictionary)?;
                     rest = tail;
-                    data.windows = PostingSlice::take(&mut rest, ng.div_ceil(SIFT_POST_WINDOW))?;
+                    data.windows = PostingSlice::<u8>::take(&mut rest, ng.div_ceil(SIFT_POST_WINDOW) * 8)?;
                     (u32_at(header, 0) as usize, u32_at(header, 4) as usize)
                 } else {
                     (0, 0)
                 };
-                data.scores = PostingSlice::take(&mut rest, ng)?;
-                let nrows = post_count_blkbound_rows(&data.scores) as usize;
+                data.scores = PostingSlice::<u8>::take(&mut rest, ng * 12)?;
+                let nrows = post_count_blkbound_rows(&data.scores_decoded()) as usize;
                 if fmt11 && (rows != nrows || checkpoints > ng) {
                     return Err(Dictionary);
                 }
-                data.rows = PostingSlice::take(&mut rest, nrows * SIFT_BLKS_PER_SB)?;
-                data.checkpoints = PostingSlice::take(&mut rest, checkpoints)?;
+                data.rows = PostingSlice::<u8>::take(&mut rest, nrows * SIFT_BLKS_PER_SB)?;
+                data.checkpoints = PostingSlice::<u8>::take(&mut rest, checkpoints * 24)?;
             }
             let start = (blob.len() - rest.len()) as u64;
             let (_, nbmw, l1, nib, esc, _, nck) =
                 stream_finish_layout(info.flags, info.df, info.nnib, info.pos_len, start, blob.len() as u64)
                     .ok_or(Dictionary)?;
-            data.bmw = PostingSlice::take(&mut rest, nbmw as usize)?;
+            data.bmw = PostingSlice::<u8>::take(&mut rest, nbmw as usize * size_of::<SiftBmw128>())?;
             data.l1 = l1 as usize;
             if info.flags & SIFT_TERM_ALL_TF1 == 0 {
                 if info.nnib == 0 {
@@ -188,5 +228,12 @@ impl Resident {
             }
             Ok((data, nck))
         }
+    }
+
+    pub fn block_bounds(&self) -> Vec<SiftBmw128> {
+        self.bmw
+            .chunks_exact(size_of::<SiftBmw128>())
+            .map(|b| SiftBmw128::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect()
     }
 }
