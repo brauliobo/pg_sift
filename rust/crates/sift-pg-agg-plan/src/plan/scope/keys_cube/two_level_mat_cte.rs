@@ -1,150 +1,111 @@
-use super::two_level::{
-    AP_RTE_CTE, AP_RTE_RELATION, ST_BOOLEXPR, ST_NULLTEST, ST_RTREF, ST_VAR, addr_ptr, ptr_addr,
-    query_plain_select_shape,
-};
+use super::keys::any_sublink_lhs;
+use super::two_level::{AP_RTE_CTE, AP_RTE_RELATION, query_plain_select_shape};
 use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
 use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
-use crate::plan::scope::matching::arms::any_sublink_lhs;
+use crate::plan::scope::matching::Query;
 use crate::plan::scope::matching::pairs::{cte_query, joined_by_member};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{list_len, list_nth, raw, rte_fetch, strip_relabel, tag};
+use crate::plan::scope::pg_leaf::{raw, rte_fetch};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::union::find_union_scope;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::exprs;
+use sift_pg_sys::pg as sys;
 use sift_scope_plan::union_probe::UnionProbeMemoEntry;
 
-pub(super) const ST_SUBLINK: u64 = 8;
-const ST_LIST: u64 = 28;
+type Expr<'p> = PgRef<'p, sys::Node>;
 
-pub(super) fn flatten_and_quals(q: u64, out: &mut Vec<u64>) -> Result<(), SiftError> {
-    if q == 0 {
-        return Ok(());
-    }
-    let t = tag(q)?;
-    if t == ST_LIST {
-        for i in 0..list_len(q)? {
-            flatten_and_quals(list_nth(q, i)?, out)?;
+fn flatten_and_quals<'p>(q: Expr<'p>, out: &mut Vec<Expr<'p>>) {
+    if let Some(children) = q.list().or_else(|| exprs::and_args(q)) {
+        for child in children.iter().flatten() {
+            flatten_and_quals(child, out);
         }
-        return Ok(());
+    } else {
+        out.push(q);
     }
-    if t == ST_BOOLEXPR {
-        let be = nodes::boolexpr_args_fields(q)?;
-        if be.1 == 0 {
-            for i in 0..list_len(be.0)? {
-                flatten_and_quals(list_nth(be.0, i)?, out)?;
-            }
-            return Ok(());
-        }
-    }
-    out.push(q);
-    Ok(())
 }
 
-pub(super) fn plain_single_rel_select(q: *mut sift_abi::PgNode) -> Result<Option<(i32, u32, u64)>, SiftError> {
-    if q.is_null()
-        || nodes::query_reads_rls(q)? != 0
-        || nodes::volatile(q)? != 0
-        || !query_plain_select_shape(q, false)?
-    {
+fn plain_single_rel_select(q: Query<'_>) -> Result<Option<(i32, u32, Option<Expr<'_>>)>, SiftError> {
+    let raw = q.as_ptr().cast();
+    if nodes::query_reads_rls(raw)? != 0 || nodes::volatile(raw)? != 0 || !query_plain_select_shape(raw, false)? {
         return Ok(None);
     }
-    let shape = scope_pg::query_shape(q)?;
-    let fl = nodes::fromexpr_fromlist_fields(shape[2])?;
-    let fromlist = fl.0;
-    if list_len(fromlist)? != 1 {
+    let Some(from) = q.jointree() else { return Ok(None) };
+    let items = from.fromlist();
+    if items.len() != 1 {
         return Ok(None);
     }
-    let f0 = list_nth(fromlist, 0)?;
-    if tag(f0)? != ST_RTREF {
+    let Some(reference) = items.get(0).and_then(PgRef::cast::<sys::RangeTblRef>) else { return Ok(None) };
+    let rti = reference.rtindex();
+    let Some(rte) = crate::plan::scope::matching::range_entry_at(q, rti) else {
         return Ok(None);
-    }
-    let rti = nodes::rangetblref_rtindex(f0)? as i32;
-    let rtable = shape[1];
-    if rti < 1 || rti > list_len(rtable)? {
-        return Ok(None);
-    }
-    let rte: *mut sift_abi::PgNode = addr_ptr(list_nth(rtable, rti - 1)?);
-    let r0 = scope_pg::range_entry(rte)?;
-    if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
-        return Ok(None);
-    }
-    let oid = scope_pg::range_relation(rte)?.0 as u32;
-    Ok(Some((rti, oid, ptr_addr(fl.1))))
-}
-
-pub(super) fn match_single_leg_subquery(sub: *mut sift_abi::PgNode, leg: CSiftScopeLeg) -> Result<bool, SiftError> {
-    let Some((rti, oid, _)) = plain_single_rel_select(sub)? else {
-        return Ok(false);
     };
-    if oid != leg.rel {
-        return Ok(false);
+    let flags = scope_pg::range_entry(rte.as_ptr().cast())?.0;
+    if (flags & 0xF) != AP_RTE_RELATION || (flags & (16 | 32 | 64 | 256)) != 0 {
+        return Ok(None);
     }
-    let tlist = scope_pg::query_shape(sub)?[3];
-    if list_len(tlist)? != 1 {
-        return Ok(false);
-    }
-    let tf = nodes::target_entry_fields(list_nth(tlist, 0)?)?;
-    if tf.1 != 0 {
-        return Ok(false);
-    }
-    let (t, bare) = strip_relabel(tf.0)?;
-    if t != ST_VAR {
-        return Ok(false);
-    }
-    let v = scope_pg::variable(bare, 0)?;
-    Ok(v[0] as i32 == rti && v[2] == 0 && v[1] as i16 == leg.member)
+    Ok(Some((rti, rte.relid(), from.quals())))
+}
+
+fn member_var(expr: Expr<'_>, rel: i32) -> Option<PgRef<'_, sys::Var>> {
+    exprs::unrelabeled(expr)?
+        .cast::<sys::Var>()
+        .filter(|v| v.varno() as i32 == rel && v.varlevelsup() == 0 && v.varattno() > 0)
+}
+
+pub(super) fn match_single_leg_subquery(sub: Query<'_>, leg: CSiftScopeLeg) -> Result<bool, SiftError> {
+    let Some((rti, oid, _)) = plain_single_rel_select(sub)? else { return Ok(false) };
+    let targets = sub.target_list();
+    Ok(oid == leg.rel
+        && targets.len() == 1
+        && targets
+            .get(0)
+            .and_then(PgRef::cast::<sys::TargetEntry>)
+            .filter(|e| !e.resjunk())
+            .and_then(|e| e.expr())
+            .and_then(|e| member_var(e, rti))
+            .is_some_and(|v| v.varattno() == leg.member))
 }
 
 /// Extract `(cand_d_att, member_id_type, sublinks)` from a `MATERIALIZED` member CTE.
 /// When `allow_extra_quals` is false (two-scope cover mode), every qual must be an
 /// `IN` sublink or `IS NOT NULL` on the unique member column. When true (per-member
 /// list-cube mode), extra member-table filters are permitted.
-pub(super) fn extract_mat_cte_sublinks_ex(
-    root: *mut sift_abi::HostPlannerInfo,
+pub(super) fn extract_mat_cte_sublinks_ex<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
     p_rti: i32,
     allow_extra_quals: bool,
-) -> Result<Option<(i16, u32, Vec<*mut sift_abi::PgNode>)>, SiftError> {
-    let p_rte = rte_fetch(root.cast(), p_rti as u32)?;
+) -> Result<Option<(i16, u32, Vec<Query<'p>>)>, SiftError> {
+    let p_rte = rte_fetch(root.as_ptr().cast(), p_rti as u32)?;
     let r0 = scope_pg::range_entry(p_rte)?;
     if (r0.0 & 0xF) != AP_RTE_CTE || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
         return Ok(None);
     }
-    let cte_q = cte_query(root, p_rte)?;
+    let cte = cte_query(root.as_ptr().cast(), p_rte)?;
+    let Some(cte_q) = (unsafe { PgRef::<sys::Query>::from_raw(cte.cast()) }) else { return Ok(None) };
     let Some((dim_rti, dim_oid, raw_quals)) = plain_single_rel_select(cte_q)? else {
         return Ok(None);
     };
     let mut quals = Vec::new();
-    flatten_and_quals(raw_quals, &mut quals)?;
+    if let Some(q) = raw_quals {
+        flatten_and_quals(q, &mut quals);
+    }
     let mut cand_att = 0i16;
-    let mut sublinks: Vec<*mut sift_abi::PgNode> = Vec::new();
+    let mut sublinks: Vec<Query<'p>> = Vec::new();
     let mut other_nn_atts: Vec<i16> = Vec::new();
     for &q in &quals {
-        if tag(q)? == ST_SUBLINK {
-            let (lt, lb) = strip_relabel(any_sublink_lhs(q)?)?;
-            if lt != ST_VAR {
+        if let Some(link) = q.cast::<sys::SubLink>() {
+            let Some(var) = any_sublink_lhs(link)?.and_then(|e| member_var(e, dim_rti)) else {
                 if !allow_extra_quals {
                     return Ok(None);
                 }
                 continue;
-            }
-            let lv = scope_pg::variable(lb, 0)?;
-            let att = lv[1] as i16;
-            if lv[0] as i32 != dim_rti || lv[2] != 0 || att <= 0 {
-                if !allow_extra_quals {
-                    return Ok(None);
-                }
-                continue;
-            }
-            let (_, _, select) = nodes::sublink(q);
-            if select.is_null() {
-                if !allow_extra_quals {
-                    return Ok(None);
-                }
-                continue;
-            }
+            };
+            let att = var.varattno();
+            let Some(select) = link.subselect().and_then(PgRef::cast::<sys::Query>) else { return Ok(None) };
             if cand_att == 0 {
                 cand_att = att;
             }
@@ -154,22 +115,15 @@ pub(super) fn extract_mat_cte_sublinks_ex(
                 return Ok(None);
             }
         } else if !allow_extra_quals {
-            if tag(q)? != ST_NULLTEST {
+            let Some(var) = q
+                .cast::<sys::NullTest>()
+                .filter(|t| t.nulltesttype() == sys::NullTestType::IS_NOT_NULL && !t.argisrow())
+                .and_then(|t| t.arg())
+                .and_then(|e| member_var(e, dim_rti))
+            else {
                 return Ok(None);
-            }
-            let nt = nodes::nulltest_arg_fields(q)?;
-            if nt.1 != 1 || nt.2 != 0 {
-                return Ok(None);
-            }
-            let (at, ab) = strip_relabel(nt.0)?;
-            if at != ST_VAR {
-                return Ok(None);
-            }
-            let av = scope_pg::variable(ab, 0)?;
-            if av[0] as i32 != dim_rti || av[2] != 0 || (av[1] as i16) <= 0 {
-                return Ok(None);
-            }
-            other_nn_atts.push(av[1] as i16);
+            };
+            other_nn_atts.push(var.varattno());
         }
     }
     if cand_att <= 0
@@ -179,19 +133,16 @@ pub(super) fn extract_mat_cte_sublinks_ex(
     {
         return Ok(None);
     }
-    let tlist = scope_pg::query_shape(cte_q)?[3];
-    for i in 0..list_len(tlist)? {
-        let tf = nodes::target_entry_fields(list_nth(tlist, i)?)?;
-        if tf.1 != 0 {
-            continue;
-        }
-        let (t, bare) = strip_relabel(tf.0)?;
-        if t == ST_VAR {
-            let v = scope_pg::variable(bare, 0)?;
-            if v[0] as i32 == dim_rti && v[2] == 0 && v[1] as i16 == cand_att {
-                let mty = scope_pg::variable(bare, 1)?[0] as u32;
-                return Ok((mty != 0).then_some(((i + 1) as i16, mty, sublinks)));
-            }
+    for (i, entry) in cte_q.target_list().iter().enumerate() {
+        if let Some(var) = entry
+            .and_then(PgRef::cast::<sys::TargetEntry>)
+            .filter(|e| !e.resjunk())
+            .and_then(|e| e.expr())
+            .and_then(|e| member_var(e, dim_rti))
+            .filter(|v| v.varattno() == cand_att)
+        {
+            let mty = var.vartype();
+            return Ok((mty != 0).then_some(((i + 1) as i16, mty, sublinks)));
         }
     }
     Ok(None)
@@ -205,7 +156,7 @@ pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Re
         return Ok(false);
     }
     let p_rti = scope_pg::relation_base(raw(pl.pairs))?.0 as i32;
-    let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root.as_ptr().cast(), p_rti, false)? else {
+    let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root, p_rti, false)? else {
         return Ok(false);
     };
     if sublinks.len() != 2 {
@@ -215,7 +166,7 @@ pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Re
     if nlegs != 1 || !single_pairs(pl, ord)? {
         return Ok(false);
     }
-    let mut matched: Option<(*mut sift_abi::PgNode, UnionProbeMemoEntry)> = None;
+    let mut matched: Option<(Query<'_>, UnionProbeMemoEntry)> = None;
     for idx in 0..2 {
         let primary_sub = sublinks[idx];
         let cover_sub = sublinks[1 - idx];
@@ -233,8 +184,7 @@ pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Re
     if !bind_leg(pl, &legs[0], ord)? {
         return Ok(false);
     }
-    // SAFETY: the sub-select is a live part of the statement.
-    pl.pairs_query = unsafe { PgRef::from_raw(primary_sub.cast()) };
+    pl.pairs_query = Some(primary_sub);
     pl.pairs_member_att = cand_d_att;
     pl.once = true;
     pl.spec.has_cover_probe = true;

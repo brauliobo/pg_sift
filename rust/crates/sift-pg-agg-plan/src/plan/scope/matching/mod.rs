@@ -1,4 +1,11 @@
 use sift_abi::PgNode;
+use sift_pg_base::pg::nodes::OperatorKind;
+use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{borrow::PgRef, exprs};
+use sift_pg_sys::pg as sys;
+pub(super) type Query<'p> = PgRef<'p, sys::Query>;
+type Expr<'p> = PgRef<'p, sys::Node>;
+
 #[cfg(feature = "host-pg")]
 pub mod arms;
 #[cfg(feature = "host-pg")]
@@ -10,16 +17,13 @@ use crate::plan::scope::dim_compose::pack_special_joins;
 use crate::plan::scope::keys_cube::given_keys::pairs_attno;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::reads_rel;
-use crate::plan::scope::periods::{is_int_eq_op, is_not_null, is_var_att};
-use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_copy, bms_count, bms_equal, bms_free, bms_is_empty, bms_is_member, bms_is_subset,
-    bms_overlap, bms_singleton, bms_singleton_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, lappend,
-    lappend_int, lcons, list_concat, list_copy, list_first, list_len, list_make1, list_member_oid, list_nth,
-    list_nth_int, rel_at, rte_fetch, strip_relabel, tag, u2p,
+    bms_overlap, bms_singleton, bms_singleton_member, copy_obj, cstr_to_pg, expr_eq, lappend, list_first, list_len,
+    list_make1, list_member_oid, rel_at, rte_fetch, strip_relabel, tag, u2p,
 };
 use core::ffi::c_char;
 use core::{mem, ptr};
@@ -30,504 +34,403 @@ use sift_scope_plan::match_core::{classify_arm_roles, key_equality_ok, key_opera
 pub fn scope_quals(quals: *mut PgNode) -> Result<u64, SiftError> {
     Ok(if quals.is_null() { 0 } else { (nodes::ands_implicit(quals)?) as usize as u64 })
 }
-pub fn plain_select(q: *mut PgNode, allow_sublinks: bool, allow_distinct: bool) -> Result<bool, SiftError> {
-    let q0 = scope_pg::query_shape(q)?;
-    let q1 = scope_pg::query_clauses(q)?;
-    let q2 = scope_pg::query_features(q)?;
-    let q3 = scope_pg::query_limits(q)?;
-    let mut has_resjunk = false;
-    for item in crate::plan::scope::pg_leaf::list_ptrs(q0[3]) {
-        if nodes::target_entry_fields(item)?.1 != 0 {
-            has_resjunk = true;
-            break;
-        }
-    }
-    Ok(plain_select_flags_ok(
-        (q0[0] & 1) != 0,
-        has_resjunk,
-        (q2.0 & 1) != 0,
-        (q2.0 & 2) != 0,
-        (q2.0 & 32) != 0,
+fn plain_select(q: Query<'_>, allow_sublinks: bool, allow_distinct: bool) -> bool {
+    plain_select_flags_ok(
+        q.command_type() == sys::CmdType::CMD_SELECT,
+        q.target_list().of::<sys::TargetEntry>().any(|entry| entry.resjunk()),
+        q.has_aggs(),
+        q.has_window_funcs(),
+        q.has_sub_links(),
         allow_sublinks,
-        (q2.0 & 4) != 0,
-        (q2.0 & 8) != 0,
-        q2.1 != 0,
-        !q1.3.is_null(),
-        q3.0 != 0,
-        q3.1 != 0,
-        !q1.1.is_null(),
-        q3.3 != 0,
-        !q1.2.is_null(),
-        q2.3 != 0,
+        q.has_target_srfs(),
+        q.has_row_security(),
+        !q.group_clause().is_empty(),
+        !q.sort_clause().is_empty(),
+        q.limit_count().is_some(),
+        q.limit_offset().is_some(),
+        !q.cte_list().is_empty(),
+        !q.row_marks().is_empty(),
+        q.having_qual().is_some(),
+        !q.distinct_clause().is_empty(),
         allow_distinct,
-        !q1.0.is_null(),
-    ))
+        q.set_operations().is_some(),
+    )
 }
-fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Result<u8, SiftError> {
-    let tl = scope_pg::query_shape(crate::pg::node_ptr(q))?[3];
-    let n = list_len(tl)?;
-    let (mut m0, mut k0, mut j0) = (false, false, false);
-    let (mut m1, mut k1, mut j1) = (false, false, false);
-    if n >= 1 {
-        let te = nodes::target_entry_fields(list_first(tl)?)?;
-        m0 = is_var_att(te.0, member_rel, member)?;
-        k0 = is_var_att(te.0, key_rel, key)?;
-        j0 = te.1 != 0;
-    }
-    if n >= 2 {
-        let te = nodes::target_entry_fields(list_nth(tl, 1)?)?;
-        m1 = is_var_att(te.0, member_rel, member)?;
-        k1 = is_var_att(te.0, key_rel, key)?;
-        j1 = te.1 != 0;
-    }
-    Ok(classify_arm_roles(n as usize, m0, k0, j0, m1, k1, j1))
+
+fn is_column(expr: Expr<'_>, rel: i32, att: i16) -> bool {
+    exprs::unrelabeled(expr)
+        .and_then(PgRef::cast::<sys::Var>)
+        .is_some_and(|v| v.varno() as i32 == rel && v.varattno() == att && v.varlevelsup() == 0)
 }
-pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<bool, SiftError> {
-    let t = tag(c)?;
-    let (array, args, mut opno, collid) = if t == 3 {
-        let o = nodes::op_expr_fields(c)?;
-        (false, o.0, o.1 as u32, (o.3 >> 32) as u32)
-    } else if t == 5 {
-        let sa = nodes::scalar_array_op_fields(c)?;
-        if sa.2 == 0 {
-            return Ok(false);
-        }
-        (true, sa.0, sa.1 as u32, sa.3 as u32)
-    } else {
-        return Ok(false);
+
+fn roles_of(q: Query<'_>, member_rel: i32, member: i16, key_rel: i32, key: i16) -> u8 {
+    let targets = q.target_list();
+    let role = |i| {
+        let Some(entry) = targets.get(i).and_then(PgRef::cast::<sys::TargetEntry>) else {
+            return (false, false, false);
+        };
+        (
+            entry.expr().is_some_and(|e| is_column(e, member_rel, member)),
+            entry.expr().is_some_and(|e| is_column(e, key_rel, key)),
+            entry.resjunk(),
+        )
     };
-    if list_len(args)? != 2 {
-        return Ok(false);
-    }
-    let mut l = strip_relabel(list_first(args)?)?.1;
-    let mut r = strip_relabel(list_nth(args, 1)?)?.1;
-    if !array && !is_var_att(l, varno, attno)? && is_var_att(r, varno, attno)? {
-        mem::swap(&mut l, &mut r);
-        opno = nodes::operator_commutator(u64::from(opno))? as u32;
-    }
-    if opno == 0 || !is_var_att(l, varno, attno)? {
-        return Ok(false);
-    }
-    let ltype = expr_type_mod_coll(l)?.0;
-    let opf = tail::type_operators(u64::from(ltype), 0x200)?.0 as u32;
-    let collatable = (nodes::type_collatable(u64::from(ltype))? & 1) != 0;
-    let coll_det = collid == 0 || nodes::deterministic(u64::from(collid))? != 0;
-    let strat = if opf != 0 { nodes::operator_strategy(u64::from(opno), u64::from(opf))? as i32 } else { 0 };
-    if !key_equality_ok(collatable, collid != 0, coll_det, opf != 0, strat) {
-        return Ok(false);
-    }
-    let rty = expr_type_mod_coll(r)?.0;
-    let elem_type = if array { nodes::type_element(u64::from(rty))? as u32 } else { rty };
-    let stable = nodes::has_vars(crate::pg::node_ptr(r))? == 0
-        && nodes::volatile(crate::pg::node_ptr(r))? == 0
-        && nodes::subplans(crate::pg::node_ptr(r))? == 0;
-    let is_const = tag(r)? == 2;
-    let const_null = is_const && scope_pg::constant(r, 0)?[0] != 0;
-    if !key_operand_ok(ltype, elem_type, is_const, const_null, stable) {
-        return Ok(false);
-    }
-    *k_out = r;
-    Ok(true)
+    let (m0, k0, j0) = role(0);
+    let (m1, k1, j1) = role(1);
+    classify_arm_roles(targets.len(), m0, k0, j0, m1, k1, j1)
 }
-fn join_clause(c: u64, v1: i32, a1: i16, v2: i32, a2: i16) -> Result<bool, SiftError> {
-    if tag(c)? != 3 || !is_int_eq_op(c)? {
-        return Ok(false);
+pub fn key_clause(c: Expr<'_>, varno: i32, attno: i16) -> Result<Option<Expr<'_>>, SiftError> {
+    let (array, args, mut operator, collation) = if let Some((OperatorKind::Call, op)) = c.operator() {
+        (false, op.args(), op.opno(), op.inputcollid())
+    } else if let Some(op) = c.cast::<sys::ScalarArrayOpExpr>().filter(|op| op.use_or()) {
+        (true, op.args(), op.opno(), op.inputcollid())
+    } else {
+        return Ok(None);
+    };
+    if args.len() != 2 {
+        return Ok(None);
     }
-    let args = nodes::op_expr_fields(c)?.0;
-    let l = list_first(args)?;
-    let r = list_nth(args, 1)?;
-    Ok((is_var_att(l, v1, a1)? && is_var_att(r, v2, a2)?) || (is_var_att(l, v2, a2)? && is_var_att(r, v1, a1)?))
-}
-fn flatten_inner(n: u64, rtis: &mut *mut PgNode, quals: &mut u64) -> Result<bool, SiftError> {
-    if n == 0 {
-        return Ok(false);
+    let (Some(mut left), Some(mut right)) =
+        (args.get(0).and_then(exprs::unrelabeled), args.get(1).and_then(exprs::unrelabeled))
+    else {
+        return Ok(None);
+    };
+    if !array && !is_column(left, varno, attno) && is_column(right, varno, attno) {
+        mem::swap(&mut left, &mut right);
+        operator = exprs::commutator(operator)?;
     }
-    let t = tag(n)?;
-    if t == 34 {
-        let rti = nodes::rangetblref_rtindex(n)? as i32;
-        *rtis = lappend_int(*rtis, rti)?;
-        return Ok(true);
+    if operator == 0 || !is_column(left, varno, attno) {
+        return Ok(None);
     }
-    if t == 33 {
-        let f = nodes::fromexpr_fromlist_fields(n)?;
-        *quals = list_concat(*quals, scope_quals(f.1)?)?;
-        for item in crate::plan::scope::pg_leaf::list_ptrs(f.0) {
-            if !flatten_inner(item, rtis, quals)? {
-                return Ok(false);
-            }
-        }
-        return Ok(true);
+    let ty = exprs::type_of(Some(left))?;
+    let family = tail::type_operators(u64::from(ty), 0x200)?.0;
+    let collatable = nodes::type_collatable(u64::from(ty))? & 1 != 0;
+    let deterministic = exprs::is_deterministic(collation)?;
+    let strategy = if family != 0 { nodes::operator_strategy(u64::from(operator), family)? as i32 } else { 0 };
+    if !key_equality_ok(collatable, collation != 0, deterministic, family != 0, strategy) {
+        return Ok(None);
     }
-    if t == 32 {
-        let j = nodes::joinexpr_jointype_fields(n)?;
-        if (j.0 & 0xFF) != 0 || (j.0 & 256) != 0 {
-            return Ok(false);
-        }
-        *quals = list_concat(*quals, scope_quals(j.3)?)?;
-        return Ok(flatten_inner(j.1, rtis, quals)? && flatten_inner(j.2, rtis, quals)?);
-    }
-    Ok(false)
+    let ty_right = exprs::type_of(Some(right))?;
+    let elem = if array { exprs::element_type(ty_right)? } else { ty_right };
+    let stable = nodes::has_vars(right.as_ptr().cast())? == 0
+        && !planner::is_volatile(Some(right))?
+        && !planner::has_subplans(Some(right))?;
+    let constant = right.cast::<sys::Const>();
+    Ok(key_operand_ok(ty, elem, constant.is_some(), constant.is_some_and(|c| c.constisnull()), stable).then_some(right))
 }
-/// The range table entry `rtindex` of the query `q`.
-fn range_entry_at(q: *mut PgNode, rtindex: i32) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(list_nth(scope_pg::query_shape(q)?[1], rtindex - 1)?))
+
+fn not_null(expr: Expr<'_>, rel: i32, att: i16) -> bool {
+    expr.cast::<sys::NullTest>().is_some_and(|test| {
+        test.nulltesttype() == sys::NullTestType::IS_NOT_NULL
+            && !test.argisrow()
+            && test.arg().is_some_and(|arg| is_column(arg, rel, att))
+    })
 }
-pub fn plain_rel_rte(q: *mut PgNode, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
-    let rte = range_entry_at(q, rtindex)?;
-    let r0 = scope_pg::range_entry(rte)?;
-    let r1 = scope_pg::range_relation(rte)?;
-    let r2 = scope_pg::range_details(rte)?;
-    let relid = r1.0 as u32;
-    Ok((r0.0 & 0xF) == 5
-        && (r1.1 as u8) == b'r'
-        && (expected_rel == 0 || relid == expected_rel)
-        && (r2.0 & 2) == 0
-        && (r0.0 & 32) == 0
-        && !((r2.0 & 1) != 0 && tail::has_subclass(u64::from(relid))? != 0)
-        && nodes::relid_has_rls(u64::from(relid))? == 0)
+
+fn join_clause(c: Expr<'_>, v1: i32, a1: i16, v2: i32, a2: i16) -> Result<bool, SiftError> {
+    let Some((OperatorKind::Call, op)) = c.operator() else { return Ok(false) };
+    let args = op.args();
+    let (Some(l), Some(r)) = (args.get(0), args.get(1)) else { return Ok(false) };
+    let integer = crate::plan::scope::periods::is_int_type;
+    Ok(args.len() == 2
+        && integer(exprs::type_of(Some(l))?)
+        && integer(exprs::type_of(Some(r))?)
+        && nodes::operator_strategy(u64::from(op.opno()), 1976)? == 3
+        && ((is_column(l, v1, a1) && is_column(r, v2, a2)) || (is_column(l, v2, a2) && is_column(r, v1, a1))))
 }
-fn has_subplans(condition: u64) -> Result<bool, SiftError> {
-    Ok(nodes::subplans(crate::pg::node_ptr(condition))? != 0)
+
+fn only_relation(c: Expr<'_>, rti: i32) -> Result<bool, SiftError> {
+    Ok(planner::varnos(None, c)?.iter().eq([rti as u32]))
 }
-fn is_volatile(condition: u64) -> Result<bool, SiftError> {
-    Ok(nodes::volatile(crate::pg::node_ptr(condition))? != 0)
+pub(super) fn range_entry_at(q: Query<'_>, rtindex: i32) -> Option<PgRef<'_, sys::RangeTblEntry>> {
+    q.rtable().get(usize::try_from(rtindex).ok()?.checked_sub(1)?)?.cast()
 }
-pub fn only_varno(c: u64, varno: i32) -> Result<bool, SiftError> {
-    let v = nodes::varnos(ptr::null_mut(), c)?;
-    let ok = bms_is_member(varno, v)? && bms_count(v)? == 1;
-    bms_free(v)?;
-    Ok(ok)
+
+fn ordinary_table(entry: PgRef<'_, sys::RangeTblEntry>, expected_rel: u32) -> Result<bool, SiftError> {
+    Ok(entry.rtekind() == sys::RTEKind::RTE_RELATION
+        && entry.relkind() as u8 == b'r'
+        && (expected_rel == 0 || entry.relid() == expected_rel)
+        && entry.tablesample().is_none()
+        && entry.security_quals().is_empty()
+        && !(entry.inh() && tail::has_subclass(u64::from(entry.relid()))? != 0))
 }
-#[derive(Copy, Clone, Default, Debug)]
-struct Cond {
-    clause: u64,
-    key: Option<*mut PgNode>,
-    rest: u64,
+
+pub fn plain_rel_rte(q: Query<'_>, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
+    let Some(entry) = range_entry_at(q, rtindex) else { return Ok(false) };
+    Ok(ordinary_table(entry, expected_rel)? && nodes::relid_has_rls(u64::from(entry.relid()))? == 0)
 }
-fn split_conditions(quals: u64, varno: i32, key: i16, member: i16) -> Result<Option<Cond>, SiftError> {
+#[derive(Default, Debug)]
+struct Cond<'p> {
+    clause: Option<Expr<'p>>,
+    key: Option<Expr<'p>>,
+    rest: Vec<Expr<'p>>,
+}
+
+fn split_conditions<'p>(quals: &[Expr<'p>], varno: i32, key: i16, member: i16) -> Result<Option<Cond<'p>>, SiftError> {
     let mut out = Cond::default();
-    for c in crate::plan::scope::pg_leaf::list_ptrs(quals) {
-        let mut k = 0u64;
-        if key_clause(c, varno, key, &mut k)? {
-            if out.key.is_some() && expr_eq(crate::pg::node_ptr(c), crate::pg::node_ptr(out.clause))? {
-                continue;
-            }
+    for &c in quals {
+        if let Some(value) = key_clause(c, varno, key)? {
             if out.key.is_some() {
+                if exprs::equal(Some(c), out.clause)? {
+                    continue;
+                }
                 return Ok(None);
             }
-            out.clause = c;
-            out.key = Some(crate::pg::node_ptr(k));
-        } else if !is_not_null(c, varno, member)? {
-            out.rest = lappend(out.rest, c)?;
+            out.clause = Some(c);
+            out.key = Some(value);
+        } else if !not_null(c, varno, member) {
+            out.rest.push(c);
         }
     }
     Ok(Some(out))
 }
+
+type Predicates<'p> = sift_pg_base::pg::borrow::PgListRef<'p, sys::Node>;
+
+impl CSiftScopeLeg {
+    fn predicates(&self) -> Predicates<'_> {
+        // SAFETY: scope_legs returns planner expression lists or NIL for the duration of the match.
+        unsafe { Predicates::from_raw(self.pred.cast()) }
+    }
+
+    pub(super) fn via_predicates(&self) -> Predicates<'_> {
+        // SAFETY: this is the list for the second relation of the same leg.
+        unsafe { Predicates::from_raw(self.via_pred.cast()) }
+    }
+}
+
+fn mapped_predicates(pred: Predicates<'_>, varno: i32, nn1: i16, nn2: i16) -> Result<Vec<Expr<'_>>, SiftError> {
+    pred.iter()
+        .flatten()
+        .filter(|&c| !(nn1 != 0 && not_null(c, 1, nn1) || nn2 != 0 && not_null(c, 1, nn2)))
+        .map(|c| exprs::copied_to_entry(c, varno as u32))
+        .collect()
+}
+
+pub fn pred_implied(pred: Predicates<'_>, clauses: &[Expr<'_>], varno: i32) -> Result<bool, SiftError> {
+    if pred.is_empty() {
+        return Ok(true);
+    }
+    let mapped = mapped_predicates(pred, varno, 0, 0)?;
+    Ok(!clauses.is_empty() && planner::implies(exprs::list_of(clauses)?, exprs::list_of(&mapped)?)?)
+}
+
+enum Difference<'p> {
+    Extra(Expr<'p>),
+    Missing(Vec<Expr<'p>>),
+}
+
+fn difference<'p>(
+    pred: Predicates<'p>,
+    clauses: &[Expr<'p>],
+    varno: i32,
+    nn1: i16,
+    nn2: i16,
+) -> Result<Option<Difference<'p>>, SiftError> {
+    let mapped = mapped_predicates(pred, varno, nn1, nn2)?;
+    let conditions = exprs::list_of(&mapped)?;
+    for &clause in clauses {
+        if conditions.is_empty() || !planner::implies(conditions, exprs::list_of(&[clause])?)? {
+            return Ok(Some(Difference::Extra(clause)));
+        }
+    }
+    if !conditions.is_empty() && (clauses.is_empty() || !planner::implies(exprs::list_of(clauses)?, conditions)?) {
+        return Ok(Some(Difference::Missing(mapped)));
+    }
+    Ok(None)
+}
+
 fn arm_text(c: *mut PgNode, varno: i32, rel: u32) -> Result<String, SiftError> {
     let e = copy_obj((c) as usize as u64)?;
     let _ = cat::change_vars(e, varno as u64, 1)?;
     let p = cat::cat_ap_deparse(crate::pg::node_ptr(e), u64::from(rel))?;
     Ok(unsafe { guard::cstr_or_empty(p.cast::<c_char>()) }.to_owned())
 }
-fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftError> {
-    let mut out = 0u64;
-    for c in crate::plan::scope::pg_leaf::list_ptrs(pred) {
-        if !((a1 != 0 && is_not_null(c, varno, a1)?) || (a2 != 0 && is_not_null(c, varno, a2)?)) {
-            out = lappend(out, c)?;
-        }
-    }
-    Ok(out)
-}
-fn copy_pred_for(pred: *mut PgNode, varno: i32, nn1: i16, nn2: i16) -> Result<u64, SiftError> {
-    let p = strip_pred_nn(copy_obj((pred) as usize as u64)?, 1, nn1, nn2)?;
-    let _ = cat::change_vars(p, 1, varno as u64)?;
-    Ok(p)
-}
-pub fn pred_implied(pred: *mut PgNode, clauses: u64, varno: i32) -> Result<bool, SiftError> {
-    let p = copy_pred_for(pred, varno, 0, 0)?;
-    Ok(p == 0 || (clauses != 0 && nodes::implied(p, clauses)? != 0))
-}
-pub fn pred_exact(
-    pred: *mut PgNode,
-    clauses: u64,
-    varno: i32,
-    nn1: i16,
-    nn2: i16,
-    mut extra_out: Option<&mut *mut PgNode>,
-    mut missing_out: Option<&mut u64>,
-) -> Result<bool, SiftError> {
-    let p = copy_pred_for(pred, varno, nn1, nn2)?;
-    for c in crate::plan::scope::pg_leaf::list_ptrs(clauses) {
-        if p == 0 || nodes::implied(list_make1(c)?, p)? == 0 {
-            if let Some(eo) = extra_out.as_mut() {
-                **eo = crate::pg::node_ptr(c);
-            }
-            return Ok(false);
-        }
-    }
-    if p != 0 && (clauses == 0 || nodes::implied(p, clauses)? == 0) {
-        if let Some(mo) = missing_out.as_mut() {
-            **mo = p;
-        }
-        return Ok(false);
-    }
-    Ok(true)
-}
 fn arm_predicate_why(
-    pred: *mut PgNode,
-    rest: u64,
+    pred: Predicates<'_>,
+    rest: &[Expr<'_>],
     varno: i32,
     rel: u32,
     nn1: i16,
     nn2: i16,
 ) -> Result<*const c_char, SiftError> {
-    let (mut extra, mut missing) = (ptr::null_mut::<PgNode>(), 0u64);
-    if pred_exact(pred, rest, varno, nn1, nn2, Some(unsafe { &mut *(&raw mut extra).cast() }), Some(&mut missing))? {
-        return Ok(ptr::null());
-    }
+    let Some(diff) = difference(pred, rest, varno, nn1, nn2)? else { return Ok(ptr::null()) };
     let rn_ptr = tail::relation_name(u64::from(rel))?;
     let rname = unsafe { guard::cstr_or_empty(rn_ptr.cast::<c_char>()) };
-    let msg = if !extra.is_null() {
-        let at = arm_text(extra.cast(), varno, rel)?;
-        format!("an arm of the union on {rname}: the scope relation has another condition: {at}")
-    } else {
-        let ex = nodes::ands_explicit(missing)?;
-        let at = arm_text(ex, varno, rel)?;
-        format!(
-            "an arm of the union on {rname}: the pairs of the scope are the rows of its unique btree that satisfy {at}: the statement does not state it"
-        )
+    let msg = match diff {
+        Difference::Extra(extra) => {
+            let at = arm_text(extra.as_ptr().cast(), varno, rel)?;
+            format!("an arm of the union on {rname}: the scope relation has another condition: {at}")
+        }
+        Difference::Missing(missing) => {
+            let ex = exprs::conjunction(&missing)?;
+            let at = arm_text(crate::plan::scope::pg_leaf::raw(ex), varno, rel)?;
+            format!(
+                "an arm of the union on {rname}: the pairs of the scope are the rows of its unique btree that satisfy {at}: the statement does not state it"
+            )
+        }
     };
     Ok(cstr_to_pg(&msg)?)
 }
-fn plain_arm(a: *mut PgNode) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
-    let (mut rtis, mut quals) = (ptr::null_mut::<PgNode>(), 0u64);
-    if plain_select(a, false, false)?
-        && flatten_inner(scope_pg::query_shape(a)?[2], unsafe { &mut *(&raw mut rtis).cast() }, &mut quals)?
-    {
-        Ok(Some((rtis.cast(), crate::pg::node_ptr(quals))))
-    } else {
-        Ok(None)
-    }
+struct UnionArm<'p> {
+    query: Query<'p>,
+    tree: Option<arms::JoinTree<'p>>,
+    first: Option<i32>,
+    second: Option<(i32, i32)>,
 }
-fn second_shape(b: *mut PgNode, rtis: u64, leg: &CSiftScopeLeg) -> Result<Option<(i32, i32)>, SiftError> {
-    if list_len(rtis)? != 2 {
-        return Ok(None);
+
+impl<'p> UnionArm<'p> {
+    fn read(query: Query<'p>, legs: &[CSiftScopeLeg; 2]) -> Result<Self, SiftError> {
+        let tree = if plain_select(query, false, false) { arms::JoinTree::read(query, false) } else { None };
+        let mut arm = Self { query, tree, first: None, second: None };
+        if let Some(tree) = &arm.tree {
+            match tree.rels.as_slice() {
+                &[r] if plain_rel_rte(query, r, legs[0].rel)? => arm.first = Some(r),
+                &[a, b] => {
+                    for (g, m) in [(a, b), (b, a)] {
+                        if plain_rel_rte(query, g, legs[1].rel)? && plain_rel_rte(query, m, legs[1].via_rel)? {
+                            arm.second = Some((g, m));
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(arm)
     }
-    let (mut g, mut m) = (list_nth_int(rtis, 0)?, list_nth_int(rtis, 1)?);
-    if !plain_rel_rte(b, g, leg.rel)? || !plain_rel_rte(b, m, leg.via_rel)? {
-        mem::swap(&mut g, &mut m);
-    }
-    if plain_rel_rte(b, g, leg.rel)? && plain_rel_rte(b, m, leg.via_rel)? { Ok(Some((g, m))) } else { Ok(None) }
 }
 use crate::plan::scope::refusals::sift_rs_scope_match_why as why_cstr;
-fn first_path(
-    a: u64,
+fn first_path<'p>(
+    a: Query<'p>,
     r: i32,
-    quals: u64,
+    quals: &[Expr<'p>],
     leg: &CSiftScopeLeg,
-    c_out: &mut Cond,
-    role_out: &mut u8,
-) -> Result<*const c_char, SiftError> {
-    *role_out = roles_of(a, r, leg.member, r, leg.key)?;
-    if *role_out == 0 {
-        return Ok(why_cstr(0));
+) -> Result<Result<(u8, Cond<'p>), *const c_char>, SiftError> {
+    let role = roles_of(a, r, leg.member, r, leg.key);
+    if role == 0 {
+        return Ok(Err(why_cstr(0)));
     }
-    let Some(c) = split_conditions(quals, r, leg.key, leg.member)? else {
-        return Ok(why_cstr(3));
-    };
-    *c_out = c;
-    arm_predicate_why(leg.pred.cast(), c.rest, r, leg.rel, leg.member, 0)
+    let Some(c) = split_conditions(quals, r, leg.key, leg.member)? else { return Ok(Err(why_cstr(3))) };
+    let why = arm_predicate_why(leg.predicates(), &c.rest, r, leg.rel, leg.member, 0)?;
+    Ok(if why.is_null() { Ok((role, c)) } else { Err(why) })
 }
-fn second_path(
-    b: u64,
+
+fn second_path<'p>(
+    b: Query<'p>,
     g: i32,
     m: i32,
-    quals: u64,
+    quals: &[Expr<'p>],
     leg: &CSiftScopeLeg,
-    key_out: &mut *mut PgNode,
-    role_out: &mut u8,
-) -> Result<*const c_char, SiftError> {
-    *role_out = roles_of(b, m, leg.via_member, g, leg.key)?;
-    if *role_out == 0 {
-        return Ok(why_cstr(0));
+) -> Result<Result<(u8, Option<Expr<'p>>), *const c_char>, SiftError> {
+    let role = roles_of(b, m, leg.via_member, g, leg.key);
+    if role == 0 {
+        return Ok(Err(why_cstr(0)));
     }
-    let (mut on_group, mut on_via, mut joined) = (0u64, 0u64, false);
-    for q in crate::plan::scope::pg_leaf::list_ptrs(quals) {
+    let (mut on_group, mut on_via, mut joined) = (Vec::new(), Vec::new(), false);
+    for &q in quals {
         if join_clause(q, g, leg.member, m, leg.via_join)? {
-            joined = true;
-        } else if is_not_null(q, g, leg.member)?
-            || is_not_null(q, m, leg.via_join)?
-            || is_not_null(q, m, leg.via_member)?
-        {
+            joined = true
+        } else if not_null(q, g, leg.member) || not_null(q, m, leg.via_join) || not_null(q, m, leg.via_member) {
             continue;
-        } else if only_varno(q, m)? {
-            on_via = lappend(on_via, q)?;
-        } else if only_varno(q, g)? {
-            on_group = lappend(on_group, q)?;
+        } else if only_relation(q, m)? {
+            on_via.push(q)
+        } else if only_relation(q, g)? {
+            on_group.push(q)
         } else {
-            return Ok(why_cstr(1));
+            return Ok(Err(why_cstr(1)));
         }
     }
     if !joined {
-        return Ok(why_cstr(1));
+        return Ok(Err(why_cstr(1)));
     }
-    let Some(c) = split_conditions(on_group, g, leg.key, 0)? else {
-        return Ok(why_cstr(3));
-    };
-    let w1 = arm_predicate_why(leg.pred.cast(), c.rest, g, leg.rel, leg.member, 0)?;
-    if !w1.is_null() {
-        return Ok(w1);
+    let Some(c) = split_conditions(&on_group, g, leg.key, 0)? else { return Ok(Err(why_cstr(3))) };
+    let why = arm_predicate_why(leg.predicates(), &c.rest, g, leg.rel, leg.member, 0)?;
+    if !why.is_null() {
+        return Ok(Err(why));
     }
-    let w2 = arm_predicate_why(leg.via_pred.cast(), on_via, m, leg.via_rel, leg.via_join, leg.via_member)?;
-    if !w2.is_null() {
-        return Ok(w2);
-    }
-    *key_out = c.key.unwrap_or(ptr::null_mut());
-    Ok(ptr::null())
+    let why = arm_predicate_why(leg.via_predicates(), &on_via, m, leg.via_rel, leg.via_join, leg.via_member)?;
+    Ok(if why.is_null() { Ok((role, c.key)) } else { Err(why) })
 }
-fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut PgNode, SiftError> {
-    let s = crate::pg::node_ptr(copy_obj(a)?);
-    let mut quals = if c.key.is_some() {
-        lcons(c.clause, c.rest)? as usize as u64
-    } else {
-        list_copy(crate::pg::node_ptr(c.rest))?
-    };
-    for pc_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(leg.pred.cast()) } {
-        let pc = pc_ptr as usize as u64;
-        if is_not_null(pc, 1, leg.member)? {
-            let nn = copy_obj(pc)?;
-            let _ = cat::change_vars(nn, 1, varno as u64)?;
-            quals = lappend(quals, nn)?;
+fn one_path<'p>(a: Query<'p>, c: &Cond<'p>, varno: i32, leg: &CSiftScopeLeg) -> Result<Query<'p>, SiftError> {
+    let s = exprs::copy(a.node())?
+        .cast::<sys::Query>()
+        .ok_or_else(|| SiftError::invariant("copy of a query is a query"))?;
+    let mut quals = c.clause.into_iter().chain(c.rest.iter().copied()).collect::<Vec<_>>();
+    for pc in leg.predicates().iter().flatten() {
+        if not_null(pc, 1, leg.member) {
+            quals.push(exprs::copied_to_entry(pc, varno as u32)?)
         }
     }
-    let qn = if quals != 0 { nodes::ands_explicit(quals)? } else { ptr::null_mut() };
-    let _ = tail::set_query_jointree_fields(s, qn)?;
+    let qn = exprs::conjunction(&quals)?;
+    tail::set_query_jointree_fields(s.as_ptr().cast(), crate::plan::scope::pg_leaf::raw(qn))?;
     Ok(s)
 }
-#[derive(Debug)]
-pub struct UnionArmCtx {
-    a: u64,
-    b: u64,
-    ra: u64,
-    rb: u64,
-    qa: u64,
-    qb: u64,
-    ga: i32,
-    ma: i32,
-    gb: i32,
-    mb: i32,
-    ca: Cond,
-}
-pub fn match_union_inspect(
-    q: *mut PgNode,
+
+pub(super) fn match_union<'p>(
+    query: Query<'p>,
     legs: &[CSiftScopeLeg; 2],
-) -> Result<(bool, bool, bool, bool, UnionArmCtx, bool, bool, bool, bool, bool, bool), SiftError> {
-    let q0 = scope_pg::query_shape(q)?;
-    let q1 = scope_pg::query_clauses(q)?;
-    let q3 = scope_pg::query_limits(q)?;
-    let so = q1.0;
-    let is_so = !so.is_null() && tag(u64_p(so))? == 48;
-    let so_info = if is_so { nodes::setoperationstmt_op_fields(so)? } else { [0; 4] };
-    let hdr_ok_union = is_so && (so_info[0] & 1) != 0;
-    let hdr_both_rtref = is_so && tag(so_info[1])? == 34 && tag(so_info[2])? == 34;
-    let hdr_no_extra = q1.3.is_null() && q3.0 == 0 && q3.1 == 0 && q1.1.is_null() && q3.3 == 0;
-    let hdr_is_all = is_so && (so_info[0] & 2) != 0;
-    let mut ctx =
-        UnionArmCtx { a: 0, b: 0, ra: 0, rb: 0, qa: 0, qb: 0, ga: 0, ma: 0, gb: 0, mb: 0, ca: Cond::default() };
-    if !hdr_ok_union || !hdr_both_rtref || !hdr_no_extra {
-        return Ok((
-            hdr_ok_union,
-            hdr_both_rtref,
-            hdr_no_extra,
-            hdr_is_all,
-            ctx,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-        ));
-    }
-    let li = nodes::rangetblref_rtindex(so_info[1])? as i32;
-    let ri = nodes::rangetblref_rtindex(so_info[2])? as i32;
-    ctx.a = scope_pg::range_entry(crate::pg::node_ptr(list_nth(q0[1], li - 1)?))?.1;
-    ctx.b = scope_pg::range_entry(crate::pg::node_ptr(list_nth(q0[1], ri - 1)?))?.1;
-    let inspect_arm = |q: u64, r_out: &mut u64, q_out: &mut u64| -> Result<bool, SiftError> {
-        if q != 0
-            && let Some((r, qv)) = plain_arm(crate::pg::node_ptr(q))?
-        {
-            *r_out = u64_p(r);
-            *q_out = u64_p(qv);
-            return Ok(true);
-        }
-        Ok(false)
+    once: bool,
+) -> Result<Result<Query<'p>, *const c_char>, SiftError> {
+    use crate::plan::scope::match_driver::match_why_cstr;
+    use sift_scope_plan::match_core::{
+        WHY_NOT_UNION_TWO, check_union_arms_why, check_union_header_why, decide_union_arms,
     };
-    let pa = inspect_arm(ctx.a, &mut ctx.ra, &mut ctx.qa)?;
-    let pb = inspect_arm(ctx.b, &mut ctx.rb, &mut ctx.qb)?;
-    let a_first = pa && first_shape(ctx.a, ctx.ra, &legs[0])?;
-    let b_first = pb && first_shape(ctx.b, ctx.rb, &legs[0])?;
-    let a_second = if pa {
-        if let Some((g, m)) = second_shape(crate::pg::node_ptr(ctx.a), ctx.ra, &legs[1])? {
-            ctx.ga = g;
-            ctx.ma = m;
-            true
-        } else {
-            false
-        }
+    let Some(op) = query.set_operations().and_then(PgRef::cast::<sys::SetOperationStmt>) else {
+        return Ok(Err(match_why_cstr(WHY_NOT_UNION_TWO)));
+    };
+    let left = op.larg().and_then(PgRef::cast::<sys::RangeTblRef>);
+    let right = op.rarg().and_then(PgRef::cast::<sys::RangeTblRef>);
+    let simple = query.sort_clause().is_empty()
+        && query.limit_count().is_none()
+        && query.limit_offset().is_none()
+        && query.cte_list().is_empty()
+        && query.row_marks().is_empty();
+    if let Some(why) = check_union_header_why(
+        op.op() == sys::SetOperation::SETOP_UNION,
+        left.is_some() && right.is_some(),
+        simple,
+        op.all(),
+        once,
+    ) {
+        return Ok(Err(match_why_cstr(why)));
+    }
+    let subquery = |rt: Option<PgRef<'_, sys::RangeTblRef>>| range_entry_at(query, rt?.rtindex())?.subquery();
+    let (Some(left), Some(right)) = (subquery(left), subquery(right)) else { return Ok(Err(why_cstr(2))) };
+    let mut a = UnionArm::read(left, legs)?;
+    let mut b = UnionArm::read(right, legs)?;
+    let decision = decide_union_arms(
+        a.tree.is_some(),
+        b.tree.is_some(),
+        a.first.is_some(),
+        b.first.is_some(),
+        a.second.is_some(),
+        b.second.is_some(),
+    );
+    if !decision.ok {
+        return Ok(Err(decision.why.map_or(ptr::null(), match_why_cstr)));
+    }
+    if decision.swapped {
+        mem::swap(&mut a, &mut b)
+    }
+    let (Some(r), Some(tree)) = (a.first, a.tree) else { return Ok(Err(why_cstr(2))) };
+    let (ra, cond) = match first_path(a.query, r, &tree.quals, &legs[0])? {
+        Ok(value) => value,
+        Err(why) => return Ok(Err(why)),
+    };
+    let (rb, kb) = if decision.nested {
+        let Some(key) = arms::nested_arm(b.query, &legs[1])? else { return Ok(Err(why_cstr(2))) };
+        (1, Some(key))
     } else {
-        false
-    };
-    let b_second = if pb {
-        if let Some((g, m)) = second_shape(crate::pg::node_ptr(ctx.b), ctx.rb, &legs[1])? {
-            ctx.gb = g;
-            ctx.mb = m;
-            true
-        } else {
-            false
+        let (Some((g, m)), Some(tree)) = (b.second, b.tree) else { return Ok(Err(why_cstr(2))) };
+        match second_path(b.query, g, m, &tree.quals, &legs[1])? {
+            Ok(value) => value,
+            Err(why) => return Ok(Err(why)),
         }
-    } else {
-        false
     };
-    Ok((hdr_ok_union, hdr_both_rtref, hdr_no_extra, hdr_is_all, ctx, pa, pb, a_first, b_first, a_second, b_second))
-}
-pub fn match_union_eval_arms(
-    ctx: &mut UnionArmCtx,
-    legs: &[CSiftScopeLeg; 2],
-    swapped: bool,
-    nested: bool,
-    role_a_out: &mut u8,
-    role_b_out: &mut u8,
-    ka_out: &mut *mut PgNode,
-    kb_out: &mut *mut PgNode,
-    b_query_out: &mut *mut PgNode,
-    why_out: &mut *const c_char,
-) -> Result<bool, SiftError> {
-    if swapped {
-        mem::swap(&mut ctx.a, &mut ctx.b);
-        mem::swap(&mut ctx.qa, &mut ctx.qb);
-        mem::swap(&mut ctx.ra, &mut ctx.rb);
-        ctx.gb = ctx.ga;
-        ctx.mb = ctx.ma;
+    let same = cond.key.is_some() && kb.is_some() && exprs::equal(cond.key, kb)?;
+    if let Some(why) = check_union_arms_why(ra, rb, cond.key.is_some(), kb.is_some(), same) {
+        return Ok(Err(match_why_cstr(why)));
     }
-    *b_query_out = crate::pg::node_ptr(ctx.b);
-    *why_out = first_path(ctx.a, list_nth_int(ctx.ra, 0)?, ctx.qa, &legs[0], &mut ctx.ca, role_a_out)?;
-    if !why_out.is_null() {
-        return Ok(false);
-    }
-    *ka_out = ctx.ca.key.unwrap_or(ptr::null_mut());
-    if !nested {
-        let mut kb = ptr::null_mut::<PgNode>();
-        *why_out =
-            second_path(ctx.b, ctx.gb, ctx.mb, ctx.qb, &legs[1], unsafe { &mut *(&raw mut kb).cast() }, role_b_out)?;
-        *kb_out = kb.cast();
-        return Ok(why_out.is_null());
-    }
-    Ok(true)
-}
-fn first_shape(a: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<bool, SiftError> {
-    Ok(list_len(rtis)? == 1 && plain_rel_rte(crate::pg::node_ptr(a), list_nth_int(rtis, 0)?, leg.rel)?)
-}
-pub fn match_union_build_one_path(ctx: &UnionArmCtx, legs: &[CSiftScopeLeg; 2]) -> Result<*mut PgNode, SiftError> {
-    one_path(ctx.a, &ctx.ca, list_nth_int(ctx.ra, 0)?, &legs[0])
+    one_path(a.query, &cond, r, &legs[0]).map(Ok)
 }

@@ -28,10 +28,6 @@ type Expr<'p> = PgRef<'p, Node>;
 type Rel<'p> = PgRef<'p, RelOptInfo>;
 type Clause<'p> = PgRef<'p, RestrictInfo>;
 
-fn address<T>(node: PgRef<'_, T>) -> u64 {
-    node.as_ptr() as usize as u64
-}
-
 fn is_base(rel: Rel<'_>, kind: RTEKind) -> bool {
     rel.reloptkind() == RelOptKind::RELOPT_BASEREL && rel.rtekind() == kind
 }
@@ -188,19 +184,16 @@ fn fixed_via_key<'p>(
         let filters = filters.collect::<Vec<_>>();
         let mut via_key = None;
         for &filter in &filters {
-            let mut value = 0;
-            if via_key.is_none() && key_clause(address(filter), rti as i32, via.via_join, &mut value)? {
-                // SAFETY: the clause gave a part of itself.
-                let value = unsafe { plan.given(crate::pg::node_ptr(value).cast::<Node>()) };
-                via_key = exprs::integer(value.filter(|value| value.cast::<Const>().is_some()));
+            if via_key.is_none()
+                && let Some(value) = key_clause(filter, rti as i32, via.via_join)?
+            {
+                via_key = exprs::integer(Some(value).filter(|value| value.cast::<Const>().is_some()));
             }
         }
         if via_key.is_none() {
             continue;
         }
-        let filters = filters.into_iter().map(Some).collect::<Vec<_>>();
-        let filters = PgListBuf::<PgRef<'_, Node>>::list_in(plan.memory(), &filters)?;
-        if via.via_pred.is_null() || pred_implied(via.via_pred.cast(), filters.as_ptr() as usize as u64, rti as i32)? {
+        if pred_implied(via.via_predicates(), &filters, rti as i32)? {
             return Ok(via_key);
         }
     }
@@ -278,7 +271,7 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
     else {
         return Ok(());
     };
-    let Some(scope) = find_union_scope(query.as_ptr().cast())? else {
+    let Some(scope) = find_union_scope(query)? else {
         return Ok(());
     };
     let reads_via = is_base(rows, RTEKind::RTE_RELATION)

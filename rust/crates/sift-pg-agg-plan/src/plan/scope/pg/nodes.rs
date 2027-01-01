@@ -388,10 +388,6 @@ pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, *mut PgNode), 
     };
     Ok((jc | (u64::from(al != 0) << 8) | ((rti & 0xFFFF_FFFF) << 16), l, r, q))
 }
-pub fn coalesceexpr_args(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a as *const PgNode;
-    Ok(fd_get(n, FD_COALESCEEXPR_ARGS))
-}
 pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let ec = fd_get(n.cast(), FD_PATHKEY_PK_ECLASS);
@@ -517,15 +513,7 @@ pub fn sublink(a: u64) -> (u64, u64, *mut PgNode) {
     let is_query = !select.is_null() && node_tags(select, false).1 == 1;
     (kind, test, if is_query { select } else { core::ptr::null_mut() })
 }
-pub fn param_kind(a: u64) -> u64 {
-    fd_get(p_u64::<PgNode>(a), FD_PARAM_PARAMKIND)
-}
 /// The expression and the number of a `TargetEntry` that the query returns.
-pub fn returned_column(a: u64) -> Option<(u64, i16)> {
-    let [expr, number, junk] =
-        fd_batch(p_u64::<PgNode>(a), [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO, FD_TARGETENTRY_RESJUNK]);
-    (junk == 0).then_some((expr, number as i16))
-}
 pub fn fields<const N: usize>(node: *mut PgNode, ids: [u16; N]) -> [u64; 4] {
     let mut out = [0; 4];
     out[..N].copy_from_slice(&fd_batch(node, ids));

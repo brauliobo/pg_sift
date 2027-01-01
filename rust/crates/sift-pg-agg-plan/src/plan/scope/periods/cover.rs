@@ -20,10 +20,10 @@ use sift_host::pg_consts::JOIN_SEMI;
 use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
+use sift_pg_base::pg::tree::{QueryWalk, any_child, any_query_child};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{Const, Query, RTEKind, RangeTblEntry};
-use sift_pg_base::pg::tree::{any_child, any_query_child, QueryWalk};
 use sift_scope_plan::periods::TimeType;
 use sift_scope_plan::window::BOUND_UTC_ONLY;
 use sift_vec::scope_plan::{BT_EQUAL, BT_LESS_EQUAL, ST_CONST, ST_SCALAR_ARRAY_OP, ST_VAR};
@@ -396,7 +396,10 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         }
         let br = scope_pg::relation_base(crel)?.1;
         if br == 0 && pl.folded_member_att == 1 {
-            if let Some(cover) = find_union_scope(sub)? {
+            let query = unsafe { PgRef::<Query>::from_raw(sub.cast()) };
+            if let Some(query) = query
+                && let Some(cover) = find_union_scope(query)?
+            {
                 pl.spec.has_cover_probe = true;
                 pl.spec.has_member_subset = true;
                 pl.spec.cover_scope_ix = cover.scope_ix;

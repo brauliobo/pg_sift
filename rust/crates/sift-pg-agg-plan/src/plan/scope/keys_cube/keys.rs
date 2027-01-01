@@ -5,7 +5,7 @@ use crate::plan::scope::matching::pairs::{cte_query, plain_table};
 use crate::plan::scope::matching::{key_clause, plain_rel_rte};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{guc_snapshot, p2u, raw};
+use crate::plan::scope::pg_leaf::{guc_snapshot, raw};
 use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use sift_abi::handles::SiftScopeOps;
@@ -79,7 +79,7 @@ fn is_int_eq(op: PgRef<'_, OpExpr>) -> Result<bool, SiftError> {
     Ok(is_int_type(lt) && is_int_type(rt) && nodes::operator_strategy(u64::from(op.opno()), 1976)? == 3)
 }
 
-fn any_sublink_lhs<'p>(sublink: PgRef<'p, SubLink>) -> Result<Option<Expr<'p>>, SiftError> {
+pub(crate) fn any_sublink_lhs<'p>(sublink: PgRef<'p, SubLink>) -> Result<Option<Expr<'p>>, SiftError> {
     if sublink.sub_link_type() != SubLinkType::ANY_SUBLINK
         || sublink.subselect().and_then(PgRef::cast::<Query>).is_none()
     {
@@ -92,7 +92,8 @@ fn any_sublink_lhs<'p>(sublink: PgRef<'p, SubLink>) -> Result<Option<Expr<'p>>, 
         return Ok(None);
     }
     let args = test.args();
-    let (Some(left), Some(right)) = (args.get(0).and_then(exprs::unrelabeled), args.get(1).and_then(exprs::unrelabeled))
+    let (Some(left), Some(right)) =
+        (args.get(0).and_then(exprs::unrelabeled), args.get(1).and_then(exprs::unrelabeled))
     else {
         return Ok(None);
     };
@@ -282,17 +283,11 @@ fn route_query_key_vars<'p>(
         // SAFETY: the index predicate list is live for the planning of this query.
         let pred = unsafe { PgListRef::from_raw(leg0.pred.cast()) };
         for &v in &eq {
-            if v.att != leg0.member
-                || !plain_rel_rte(query.as_ptr().cast(), v.rti, leg0.rel)?
-                || !pred_covers(pred, quals, v.rti)?
-            {
+            if v.att != leg0.member || !plain_rel_rte(query, v.rti, leg0.rel)? || !pred_covers(pred, quals, v.rti)? {
                 continue;
             }
             for &q in quals {
-                let mut k = 0u64;
-                if key_clause(p2u(q.as_ptr()), v.rti, leg0.key, &mut k)? {
-                    // SAFETY: `key_clause` returns a sub-node of `q`.
-                    let Some(keys) = (unsafe { PgRef::<Node>::from_raw(crate::pg::u64_ptr(k)) }) else { continue };
+                if let Some(keys) = key_clause(q, v.rti, leg0.key)? {
                     if !planner::reads_level(Some(keys), 0)?
                         && !planner::is_volatile(Some(keys))?
                         && !planner::has_subplans(Some(keys))?
@@ -332,9 +327,8 @@ fn route_query_key_vars<'p>(
                 return Ok(Some(k));
             }
         } else if nlegs == 2 {
-            let matched = match_two_paths(sub.as_ptr().cast(), legs, true)?;
-            // SAFETY: `match_two_paths` returns a live `Query` in the planner context.
-            if let Some(matched) = matched.ok().and_then(|q| unsafe { PgRef::<Query>::from_raw(q.cast()) })
+            let matched = match_two_paths(sub, legs, true)?;
+            if let Ok(matched) = matched
                 && let Some(k) = route_query_key(matched, 1, legs, 1, depth + 1)?
             {
                 return Ok(Some(k));
@@ -361,7 +355,8 @@ pub fn route_match_query<'p>(
         return Ok(None);
     };
     if nlegs <= 0
-        || !(rte.rtekind() == RTEKind::RTE_SUBQUERY || !cte_query(p.root.as_ptr().cast(), rte.as_ptr().cast())?.is_null())
+        || !(rte.rtekind() == RTEKind::RTE_SUBQUERY
+            || !cte_query(p.root.as_ptr().cast(), rte.as_ptr().cast())?.is_null())
         || !single_pairs(p, ord)?
         || !p.read_layout(ord)?
         || fact_attno(p, p.layout.member_col)? != fact_att

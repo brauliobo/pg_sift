@@ -22,7 +22,6 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_host::pg_consts::RTE_SUBQUERY;
 use sift_pg_base::abi::consts::JOIN_LEFT;
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::{IndexOptInfo, PlannerInfo};
 
 pub(super) struct MemberArmMeta {
@@ -246,9 +245,9 @@ pub(super) fn compile_member_arm<'p>(
             return Ok(None);
         }
 
-        let mut cte_found: Option<(i32, i16, u32, Vec<*mut sift_abi::PgNode>)> = None;
+        let mut cte_found = None;
         for r in bms_vec(member_relids) {
-            if let Some((d_att, mty, subs)) = extract_mat_cte_sublinks_ex(subroot, r, true)? {
+            if let Some((d_att, mty, subs)) = extract_mat_cte_sublinks_ex(query, r, true)? {
                 if cte_found.is_some() {
                     return Ok(None);
                 }
@@ -309,8 +308,7 @@ pub(super) fn compile_member_arm<'p>(
                 if !bind_leg(&mut cand, &legs[0], ord)? {
                     continue;
                 }
-                // SAFETY: the sub-select is a live part of the statement.
-                cand.pairs_query = PgRef::from_raw(matched_sub.cast());
+                cand.pairs_query = Some(matched_sub);
                 cand.pairs_member_att = cand_d_att;
                 cand.once = true;
                 let fk = fact_attno(&cand, cand.layout.member_col)?;

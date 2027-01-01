@@ -4,15 +4,16 @@ use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::host::scope::summary;
 use crate::plan::scope::match_driver::match_two_paths;
-use crate::plan::scope::matching::{key_clause, scope_quals};
-use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, expr_eq, list_free, list_len, tag, u2p};
+use crate::plan::scope::matching::{Query, key_clause};
+
+use crate::plan::scope::pg::cat;
+use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, expr_eq, list_free, u2p};
 use core::cell::RefCell;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_oid;
+use sift_pg_sys::pg::{SetOperation, SetOperationStmt};
 use sift_scope_plan::union_probe::{
     ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry, find_index_attno, i64_eq_func, i64_fits_type,
     plan_pair_probe,
@@ -35,11 +36,11 @@ pub extern "C" fn sift_rs_union_ix_cache_inval_cb() {
     SCOPE_INDEXES.with(|indexes| indexes.borrow_mut().invalidate());
 }
 /// The scope with two lists of members whose union `query` selects.
-pub(crate) fn find_union_scope(query: *mut sift_abi::PgNode) -> Result<Option<UnionProbeMemoEntry>, SiftError> {
+pub(crate) fn find_union_scope(query: Query<'_>) -> Result<Option<UnionProbeMemoEntry>, SiftError> {
     let Some((scope_am, has_memo, plan, inval, cid)) = union_match_precheck(query)? else {
         return Ok(None);
     };
-    let address = query as usize;
+    let address = query.as_ptr() as usize;
     if has_memo && let Some(known) = MATCHES.with(|memo| memo.borrow_mut().get(plan, address, inval, cid)) {
         return Ok(known.matched.then_some(known));
     }
@@ -228,19 +229,16 @@ pub fn union_probe_twohop(
         Ok(found)
     }
 }
-pub fn union_match_precheck(subq: *const sift_abi::PgNode) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
+fn union_match_precheck(subq: Query<'_>) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
     let _ = cat::tail::watched_snapshot()?;
     let ci = cat::tail::catalog_state()?;
     let scope_am = ci.0 as u32;
-    if subq.is_null() || scope_am == 0 {
-        return Ok(None);
-    }
-    let q0 = scope_pg::query_shape(subq.cast_mut())?;
-    let so = scope_pg::query_clauses(subq.cast_mut())?.0;
-    if so.is_null()
-        || tag(so as usize as u64)? != 48
-        || (nodes::setoperationstmt_op_fields(so)?[0] & 1) == 0
-        || list_len(q0[3])? != 1
+    if scope_am == 0
+        || subq.target_list().len() != 1
+        || !subq
+            .set_operations()
+            .and_then(|op| op.cast::<SetOperationStmt>())
+            .is_some_and(|op| op.op() == SetOperation::SETOP_UNION)
     {
         return Ok(None);
     }
@@ -277,36 +275,22 @@ pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     list_free(cands)?;
     Ok(verified)
 }
-fn extract_union_key_const(
-    matched: *mut sift_abi::PgNode,
-    leg: &CSiftScopeLeg,
-) -> Result<Option<(i64, u32)>, SiftError> {
-    let jt = scope_pg::query_shape(matched)?[2];
-    let quals = scope_quals(nodes::fromexpr_fromlist_fields(jt)?.1)?;
-    let (mut kexpr, mut found) = (0u64, false);
-    for item in crate::plan::scope::pg_leaf::list_ptrs(quals) {
-        let mut k = 0u64;
-        if !key_clause(item, 1, leg.key, &mut k)? {
-            continue;
-        }
-        if found {
+fn extract_union_key_const(matched: Query<'_>, leg: &CSiftScopeLeg) -> Result<Option<(i64, u32)>, SiftError> {
+    let quals = matched.jointree().and_then(|jt| jt.quals());
+    let mut key = None;
+    for item in quals.into_iter().flat_map(sift_pg_base::pg::exprs::implicit_ands) {
+        if let Some(value) = key_clause(item, 1, leg.key)?
+            && key.replace(value).is_some()
+        {
             return Ok(None);
         }
-        kexpr = k;
-        found = true;
     }
-    if !found || kexpr == 0 || tag(kexpr)? != 2 {
-        return Ok(None);
-    }
-    let kc = scope_pg::constant(kexpr, 0)?;
-    if kc[0] != 0 {
-        return Ok(None);
-    }
-    let ty = kc[1] as u32;
-    Ok(datum_to_i64(kc[2], ty).map(|v| (v, ty)))
+    let Some(c) = key.and_then(|v| v.cast::<sift_pg_sys::pg::Const>()) else { return Ok(None) };
+    let ty = c.consttype();
+    Ok(c.value().and_then(|d| datum_to_i64(d as u64, ty)).map(|v| (v, ty)))
 }
 pub fn union_try_match_ix(
-    subq: *const sift_abi::PgNode,
+    subq: Query<'_>,
     scope_am: u32,
     ix_oid: u32,
 ) -> Result<Option<(i32, i64, u32, u32)>, SiftError> {
@@ -324,10 +308,10 @@ pub fn union_try_match_ix(
             if nlegs != 2 {
                 continue;
             }
-            let Ok(matched) = match_two_paths(subq.cast_mut().cast(), &legs, true)? else {
+            let Ok(matched) = match_two_paths(subq, &legs, true)? else {
                 continue;
             };
-            let Some((kv, kty)) = extract_union_key_const(matched.cast(), &legs[0])? else {
+            let Some((kv, kty)) = extract_union_key_const(matched, &legs[0])? else {
                 continue;
             };
             if legs[0].btree == 0

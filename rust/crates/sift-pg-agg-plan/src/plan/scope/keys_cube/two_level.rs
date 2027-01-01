@@ -38,7 +38,6 @@ type Expr<'a> = PgRef<'a, Node>;
 
 pub(super) const ST_VAR: u64 = 1;
 pub(super) const ST_OPEXPR: u64 = 3;
-pub(super) const ST_NULLTEST: u64 = 6;
 pub(super) const ST_AGGREF: u64 = 21;
 pub(crate) const ST_SETOP: u64 = 48;
 pub(super) const RTE_KIND_SUBQUERY: u64 = 2;

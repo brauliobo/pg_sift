@@ -1,162 +1,117 @@
 //! Sub-selects that list the members of a scope key through a second relation.
 
 use super::{
-    has_subplans, is_volatile, only_varno, plain_rel_rte, plain_select, pred_exact, range_entry_at, scope_quals,
-    split_conditions,
+    Expr, Query, difference, exprs, is_column, join_clause, not_null, only_relation, plain_rel_rte, plain_select,
+    range_entry_at, split_conditions, sys,
 };
 use crate::plan::abi::scope::{CSiftScopeLeg, ScopePlan};
-use crate::plan::consts::JOIN_INNER;
 use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::table_col_is_unique;
-use crate::plan::scope::periods::{is_int_eq_op, is_not_null, is_var_att};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{
-    bms_free, bms_is_member, lappend, list_first, list_len, list_nth, list_ptrs, raw, rte_fetch, strip_relabel, tag,
-};
-use sift_abi::PgNode;
+use crate::plan::scope::pg_leaf::{bms_free, bms_is_member, raw, rte_fetch};
 use sift_host::SiftError;
-use sift_host::pg_consts::JOIN_SEMI;
-use sift_vec::scope_plan::{ST_FROMEXPR, ST_JOINEXPR, ST_OPEXPR, ST_PARAM, ST_RTREF, ST_SUBLINK, ST_VAR};
+use sift_pg_base::pg::{borrow::PgRef, planner};
 
-const JOIN_HAS_ALIAS: u64 = 256;
-const OF_ANY: u64 = sift_pg_sys::pg::SubLinkType::ANY_SUBLINK.0 as u64;
-const FROM_SUBLINK: u64 = sift_pg_sys::pg::ParamKind::PARAM_SUBLINK.0 as u64;
 /// Bits of the first word of [`scope_pg::range_entry`].
 const ENTRY_CTE: u64 = 3;
 const ENTRY_SELF_REFERENCE: u64 = 64;
 
 /// The relations and conditions of a join tree of inner joins and at most one semi join.
 #[derive(Debug, Default)]
-struct JoinTree {
-    rels: Vec<i32>,
-    quals: Vec<u64>,
+pub(super) struct JoinTree<'p> {
+    pub(super) rels: Vec<i32>,
+    pub(super) quals: Vec<Expr<'p>>,
     semi: Option<i32>,
 }
 
-impl JoinTree {
-    fn read(query: *mut PgNode, allow_semi: bool) -> Result<Option<Self>, SiftError> {
+impl<'p> JoinTree<'p> {
+    pub(super) fn read(query: Query<'p>, allow_semi: bool) -> Option<Self> {
         let mut tree = Self::default();
-        Ok(tree.add(scope_pg::query_shape(query)?[2], allow_semi)?.then_some(tree))
+        tree.add(query.jointree()?.node(), allow_semi).then_some(tree)
     }
 
-    fn add(&mut self, node: u64, allow_semi: bool) -> Result<bool, SiftError> {
-        match tag(node)? {
-            ST_RTREF => self.rels.push(nodes::rangetblref_rtindex(node)? as i32),
-            ST_FROMEXPR => {
-                let (from, quals) = nodes::fromexpr_fromlist_fields(node)?;
-                self.quals.extend(list_ptrs(scope_quals(quals)?));
-                for item in list_ptrs(from) {
-                    if !self.add(item, allow_semi)? {
-                        return Ok(false);
-                    }
-                }
-            }
-            ST_JOINEXPR => return self.add_join(nodes::joinexpr_jointype_fields(node)?, allow_semi),
-            _ => return Ok(false),
+    fn add(&mut self, node: Expr<'p>, allow_semi: bool) -> bool {
+        if let Some(reference) = node.cast::<sys::RangeTblRef>() {
+            self.rels.push(reference.rtindex());
+            return true;
         }
-        Ok(true)
-    }
-
-    fn add_join(&mut self, join: (u64, u64, u64, *mut PgNode), allow_semi: bool) -> Result<bool, SiftError> {
-        let (kind, left, right, quals) = join;
-        let semi = kind & 0xFF == JOIN_SEMI && allow_semi && self.semi.is_none();
-        if kind & JOIN_HAS_ALIAS != 0 || !(semi || kind & 0xFF == JOIN_INNER) {
-            return Ok(false);
+        if let Some(from) = node.cast::<sys::FromExpr>() {
+            self.quals.extend(from.quals().into_iter().flat_map(exprs::implicit_ands));
+            return from.fromlist().iter().all(|entry| entry.is_some_and(|e| self.add(e, allow_semi)));
         }
-        self.quals.extend(list_ptrs(scope_quals(quals)?));
+        let Some(join) = node.cast::<sys::JoinExpr>() else { return false };
+        let semi = join.jointype() == sys::JoinType::JOIN_SEMI && allow_semi && self.semi.is_none();
+        if join.alias().is_some() || (!semi && join.jointype() != sys::JoinType::JOIN_INNER) {
+            return false;
+        }
+        self.quals.extend(join.quals().into_iter().flat_map(exprs::implicit_ands));
         let allow_semi = allow_semi && !semi;
-        if !self.add(left, allow_semi)? {
-            return Ok(false);
+        if !join.larg().is_some_and(|left| self.add(left, allow_semi)) {
+            return false;
         }
         let outer = self.rels.len();
-        if !self.add(right, allow_semi)? {
-            return Ok(false);
+        if !join.rarg().is_some_and(|right| self.add(right, allow_semi)) {
+            return false;
         }
         if semi {
-            let [inner] = self.rels[outer..] else { return Ok(false) };
+            let [inner] = self.rels[outer..] else { return false };
             self.semi = Some(inner);
         }
-        Ok(true)
+        true
     }
 }
 
-/// The expression of the only output column of `query`.
-fn only_output(query: *mut PgNode) -> Result<Option<u64>, SiftError> {
-    let outputs = scope_pg::query_shape(query)?[3];
-    Ok(if list_len(outputs)? == 1 { Some(nodes::target_entry_fields(list_first(outputs)?)?.0) } else { None })
+fn only_output(query: Query<'_>) -> Option<Expr<'_>> {
+    let outputs = query.target_list();
+    if outputs.len() != 1 {
+        return None;
+    }
+    outputs.get(0)?.cast::<sys::TargetEntry>()?.expr()
 }
 
-/// The relation and conditions of a plain select of column `att` of the table `table`.
-fn single_column(query: *mut PgNode, table: u32, att: i16) -> Result<Option<(i32, Vec<u64>)>, SiftError> {
-    if !plain_select(query, false, false)? {
+fn single_column(query: Query<'_>, table: u32, att: i16) -> Result<Option<(i32, Vec<Expr<'_>>)>, SiftError> {
+    if !plain_select(query, false, false) {
         return Ok(None);
     }
-    let (Some(output), Some(tree)) = (only_output(query)?, JoinTree::read(query, false)?) else {
-        return Ok(None);
-    };
+    let (Some(output), Some(tree)) = (only_output(query), JoinTree::read(query, false)) else { return Ok(None) };
     let [rel] = tree.rels[..] else { return Ok(None) };
-    Ok((plain_rel_rte(query, rel, table)? && is_var_att(output, rel, att)?).then_some((rel, tree.quals)))
+    Ok((plain_rel_rte(query, rel, table)? && is_column(output, rel, att)).then_some((rel, tree.quals)))
 }
 
-/// The outer side of `integer = ANY (sub-select)`, 0 when `sublink` is another form.
-pub fn any_sublink_lhs(sublink: u64) -> Result<u64, SiftError> {
-    let (kind, test, select) = nodes::sublink(sublink);
-    if kind != OF_ANY || select.is_null() || tag(test)? != ST_OPEXPR || !is_int_eq_op(test)? {
-        return Ok(0);
-    }
-    let args = nodes::op_expr_fields(test)?.0;
-    let (left, right) = (strip_relabel(list_first(args)?)?, strip_relabel(list_nth(args, 1)?)?);
-    for (output, outer) in [(right, left), (left, right)] {
-        if output.0 == ST_PARAM && nodes::param_kind(output.1) == FROM_SUBLINK {
-            return Ok(outer.1);
-        }
-    }
-    Ok(0)
-}
-
-/// `clause` is the integer equality of two columns.
-fn links(clause: u64, a: (i32, i16), b: (i32, i16)) -> Result<bool, SiftError> {
-    if tag(clause)? != ST_OPEXPR || !is_int_eq_op(clause)? {
-        return Ok(false);
-    }
-    let args = nodes::op_expr_fields(clause)?.0;
-    let (left, right) = (list_first(args)?, list_nth(args, 1)?);
-    let are =
-        |a: (i32, i16), b: (i32, i16)| Ok::<_, SiftError>(is_var_att(left, a.0, a.1)? && is_var_att(right, b.0, b.1)?);
-    Ok(are(a, b)? || are(b, a)?)
-}
-
-/// The two relations of an arm and the conditions on each, as lists.
 #[derive(Debug, Default)]
-struct Arm {
+struct Arm<'p> {
     via: i32,
     group: i32,
-    on_via: u64,
-    on_group: u64,
+    on_via: Vec<Expr<'p>>,
+    on_group: Vec<Expr<'p>>,
 }
 
-fn joined_arm(query: *mut PgNode, tree: &JoinTree, group: i32, leg: &CSiftScopeLeg) -> Result<Option<Arm>, SiftError> {
+fn joined_arm<'p>(
+    query: Query<'p>,
+    tree: &JoinTree<'p>,
+    group: i32,
+    leg: &CSiftScopeLeg,
+) -> Result<Option<Arm<'p>>, SiftError> {
     let [first, second] = tree.rels[..] else { return Ok(None) };
-    let mut arm = Arm { via: if first == group { second } else { first }, group, ..Arm::default() };
+    let via = if first == group { second } else { first };
     if !plain_rel_rte(query, group, leg.rel)? {
         return Ok(None);
     }
+    let mut arm = Arm { via, group, ..Arm::default() };
     let mut joined = false;
-    for &qual in &tree.quals {
-        if tag(qual)? == ST_SUBLINK || has_subplans(qual)? {
+    for &q in &tree.quals {
+        if q.cast::<sys::SubLink>().is_some() || planner::has_subplans(Some(q))? {
             return Ok(None);
         }
-        if links(qual, (group, leg.member), (arm.via, leg.via_join))? {
-            joined = true;
-        } else if is_not_null(qual, group, leg.member)?
-            || is_not_null(qual, arm.via, leg.via_join)?
-            || is_not_null(qual, arm.via, leg.via_member)?
-        {
-        } else if only_varno(qual, arm.via)? {
-            arm.on_via = lappend(arm.on_via, qual)?;
-        } else if only_varno(qual, group)? {
-            arm.on_group = lappend(arm.on_group, qual)?;
+        if join_clause(q, group, leg.member, via, leg.via_join)? {
+            joined = true
+        } else if not_null(q, group, leg.member) || not_null(q, via, leg.via_join) || not_null(q, via, leg.via_member) {
+            continue;
+        } else if only_relation(q, via)? {
+            arm.on_via.push(q)
+        } else if only_relation(q, group)? {
+            arm.on_group.push(q)
         } else {
             return Ok(None);
         }
@@ -164,57 +119,52 @@ fn joined_arm(query: *mut PgNode, tree: &JoinTree, group: i32, leg: &CSiftScopeL
     Ok(joined.then_some(arm))
 }
 
-fn filtered_arm(tree: &JoinTree, leg: &CSiftScopeLeg) -> Result<Option<Arm>, SiftError> {
+fn filtered_arm<'p>(tree: &JoinTree<'p>, leg: &CSiftScopeLeg) -> Result<Option<Arm<'p>>, SiftError> {
     let [via] = tree.rels[..] else { return Ok(None) };
-    let mut arm = Arm { via, ..Arm::default() };
+    let mut on_via = Vec::new();
     let mut sublink = None;
-    for &qual in &tree.quals {
-        if tag(qual)? == ST_SUBLINK {
-            if sublink.replace(qual).is_some() {
+    for &q in &tree.quals {
+        if let Some(link) = q.cast::<sys::SubLink>() {
+            if sublink.replace(link).is_some() {
                 return Ok(None);
             }
-        } else if is_not_null(qual, via, leg.via_join)? || is_not_null(qual, via, leg.via_member)? {
-        } else if only_varno(qual, via)? && !has_subplans(qual)? {
-            arm.on_via = lappend(arm.on_via, qual)?;
+        } else if not_null(q, via, leg.via_join) || not_null(q, via, leg.via_member) {
+            continue;
+        } else if only_relation(q, via)? && !planner::has_subplans(Some(q))? {
+            on_via.push(q)
         } else {
             return Ok(None);
         }
     }
-    let Some(sublink) = sublink else { return Ok(None) };
-    if !is_var_att(any_sublink_lhs(sublink)?, via, leg.via_join)? {
+    let Some(link) = sublink else { return Ok(None) };
+    let Some(lhs) = crate::plan::scope::keys_cube::keys::any_sublink_lhs(link)? else { return Ok(None) };
+    if !is_column(lhs, via, leg.via_join) {
         return Ok(None);
     }
-    let select = nodes::sublink(sublink).2;
-    if nodes::vars_at_level(select)? != 0 {
+    let Some(select) = link.subselect().and_then(PgRef::cast::<sys::Query>) else { return Ok(None) };
+    if nodes::vars_at_level(select.as_ptr().cast())? != 0 {
         return Ok(None);
     }
-    let Some((group, quals)) = single_column(select, leg.rel, leg.member)? else { return Ok(None) };
-    arm.group = group;
-    for qual in quals {
-        arm.on_group = lappend(arm.on_group, qual)?;
-    }
-    Ok(Some(arm))
+    let Some((group, on_group)) = single_column(select, leg.rel, leg.member)? else { return Ok(None) };
+    Ok(Some(Arm { group, on_group, via, on_via }))
 }
 
-/// The scope key of an arm that reads the relation of `leg` through a semi join or an `IN`.
-pub fn nested_arm(query: *mut PgNode, leg: &CSiftScopeLeg) -> Result<Option<*mut PgNode>, SiftError> {
-    if !plain_select(query, true, false)? {
+pub(super) fn nested_arm<'p>(query: Query<'p>, leg: &CSiftScopeLeg) -> Result<Option<Expr<'p>>, SiftError> {
+    if !plain_select(query, true, false) {
         return Ok(None);
     }
-    let (Some(output), Some(tree)) = (only_output(query)?, JoinTree::read(query, true)?) else {
-        return Ok(None);
-    };
+    let (Some(output), Some(tree)) = (only_output(query), JoinTree::read(query, true)) else { return Ok(None) };
     let arm = match tree.semi {
         Some(group) => joined_arm(query, &tree, group, leg)?,
         None => filtered_arm(&tree, leg)?,
     };
     let Some(arm) = arm else { return Ok(None) };
-    if !plain_rel_rte(query, arm.via, leg.via_rel)? || !is_var_att(output, arm.via, leg.via_member)? {
+    if !plain_rel_rte(query, arm.via, leg.via_rel)? || !is_column(output, arm.via, leg.via_member) {
         return Ok(None);
     }
-    let Some(on_group) = split_conditions(arm.on_group, arm.group, leg.key, leg.member)? else { return Ok(None) };
-    let exact = pred_exact(leg.pred.cast(), on_group.rest, arm.group, leg.member, 0, None, None)?
-        && pred_exact(leg.via_pred.cast(), arm.on_via, arm.via, leg.via_join, leg.via_member, None, None)?;
+    let Some(on_group) = split_conditions(&arm.on_group, arm.group, leg.key, leg.member)? else { return Ok(None) };
+    let exact = difference(leg.predicates(), &on_group.rest, arm.group, leg.member, 0)?.is_none()
+        && difference(leg.via_predicates(), &arm.on_via, arm.via, leg.via_join, leg.via_member)?.is_none();
     Ok(on_group.key.filter(|_| exact))
 }
 
@@ -236,48 +186,47 @@ fn unfiltered_cte(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
 
 /// Matches a CTE that lists the rows of a table whose unique column is `IN` the members of a scope, and returns the
 /// sub-select of the members.
-pub fn match_mat_cte(
-    plan: &mut ScopePlan<'_>,
+pub fn match_mat_cte<'p>(
+    plan: &mut ScopePlan<'p>,
     legs: &[CSiftScopeLeg; 2],
     count: i32,
-) -> Result<Option<*mut PgNode>, SiftError> {
+) -> Result<Option<Query<'p>>, SiftError> {
     if !unfiltered_cte(plan)? {
         return Ok(None);
     }
-    let query: *mut PgNode = raw(plan.pairs_raw);
-    if !plain_select(query, true, false)? || nodes::query_reads_rls(query)? != 0 {
+    let Some(query) = plan.pairs_raw else { return Ok(None) };
+    if !plain_select(query, true, false) || nodes::query_reads_rls(query.as_ptr().cast())? != 0 {
         return Ok(None);
     }
-    let Some(tree) = JoinTree::read(query, false)? else { return Ok(None) };
+    let Some(tree) = JoinTree::read(query, false) else { return Ok(None) };
     let [dim] = tree.rels[..] else { return Ok(None) };
     if !plain_rel_rte(query, dim, 0)? {
         return Ok(None);
     }
-    for &qual in &tree.quals {
-        if is_volatile(qual)? || (tag(qual)? != ST_SUBLINK && has_subplans(qual)?) {
+    for &node in &tree.quals {
+        if planner::is_volatile(Some(node))?
+            || (node.cast::<sys::SubLink>().is_none() && planner::has_subplans(Some(node))?)
+        {
             return Ok(None);
         }
     }
-    let outputs = scope_pg::query_shape(query)?[3];
-    let table = scope_pg::range_relation(range_entry_at(query, dim)?)?.0 as u32;
-    for (at, &qual) in tree.quals.iter().enumerate() {
-        if tag(qual)? != ST_SUBLINK {
+    let outputs = query.target_list();
+    let Some(table) = range_entry_at(query, dim).map(|r| r.relid()) else { return Ok(None) };
+    for (at, &node) in tree.quals.iter().enumerate() {
+        let Some(link) = node.cast::<sys::SubLink>() else { continue };
+        let Some(member) =
+            crate::plan::scope::keys_cube::keys::any_sublink_lhs(link)?.and_then(PgRef::cast::<sys::Var>)
+        else {
+            continue;
+        };
+        let att = member.varattno();
+        if att <= 0 || !is_column(member.node(), dim, att) || !table_col_is_unique(table, att)? {
             continue;
         }
-        let member = any_sublink_lhs(qual)?;
-        if tag(member)? != ST_VAR {
-            continue;
-        }
-        let att = scope_pg::variable(member, 0)?[1] as i16;
-        if att <= 0 || !is_var_att(member, dim, att)? || !table_col_is_unique(table, att)? {
-            continue;
-        }
-        let Some(column) = output_of(outputs, dim, att)? else { continue };
-        let Some(members) = scope_members(nodes::sublink(qual).2, legs, count)? else { continue };
-        let mut filtered = false;
-        for (other, &filter) in tree.quals.iter().enumerate() {
-            filtered |= other != at && !is_not_null(filter, dim, att)?;
-        }
+        let Some(column) = output_of(outputs, dim, att) else { continue };
+        let Some(select) = link.subselect().and_then(PgRef::cast::<sys::Query>) else { continue };
+        let Some(members) = scope_members(select, legs, count)? else { continue };
+        let filtered = tree.quals.iter().enumerate().any(|(other, &filter)| other != at && !not_null(filter, dim, att));
         plan.pairs_member_att = column;
         plan.once = true;
         if !filtered {
@@ -289,33 +238,27 @@ pub fn match_mat_cte(
 }
 
 /// The number of the output column that is column `att` of `rel`.
-fn output_of(outputs: u64, rel: i32, att: i16) -> Result<Option<i16>, SiftError> {
-    for item in list_ptrs(outputs) {
-        if let Some((expr, number)) = nodes::returned_column(item)
-            && is_var_att(expr, rel, att)?
-        {
-            return Ok(Some(number));
-        }
-    }
-    Ok(None)
+fn output_of(outputs: sift_pg_base::pg::borrow::PgListRef<'_, sys::Node>, rel: i32, att: i16) -> Option<i16> {
+    outputs
+        .of::<sys::TargetEntry>()
+        .find(|entry| !entry.resjunk() && entry.expr().is_some_and(|expr| is_column(expr, rel, att)))
+        .map(|entry| entry.resno())
 }
 
-fn scope_members(select: *mut PgNode, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<Option<*mut PgNode>, SiftError> {
-    if nodes::vars_at_level(select)? != 0
-        || scope_pg::query_features(select)?.0 & 8 != 0
-        || nodes::query_reads_rls(select)? != 0
-    {
+fn scope_members<'p>(select: Query<'p>, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<Option<Query<'p>>, SiftError> {
+    let raw = select.as_ptr().cast();
+    if nodes::vars_at_level(raw)? != 0 || select.has_row_security() || nodes::query_reads_rls(raw)? != 0 {
         return Ok(None);
     }
     Ok(match count {
         1 => single_column(select, legs[0].rel, legs[0].member)?.map(|_| select),
-        2 => match_two_paths(select, legs, true)?.ok().filter(|matched| !matched.is_null()),
+        2 => match_two_paths(select, legs, true)?.ok(),
         _ => None,
     })
 }
 
 /// Reads the members from the CTE when the query returns none of its columns.
-fn cover_with_members(plan: &mut ScopePlan<'_>, member: u64, column: i16) -> Result<(), SiftError> {
+fn cover_with_members(plan: &mut ScopePlan<'_>, member: PgRef<'_, sys::Var>, column: i16) -> Result<(), SiftError> {
     let (root, pairs) = (plan.root.as_ptr().cast(), raw(plan.pairs));
     let rti = scope_pg::relation_base(pairs)?.0;
     let used = nodes::varnos(root, scope_pg::query_shape(scope_pg::planner_query(root)?.0)?[3])?;
@@ -324,7 +267,8 @@ fn cover_with_members(plan: &mut ScopePlan<'_>, member: u64, column: i16) -> Res
     if is_output {
         return Ok(());
     }
-    let [typid, typmod, collation, _] = scope_pg::variable(member, 1)?;
+    let (typid, typmod, collation) =
+        (u64::from(member.vartype()), member.vartypmod() as u64, u64::from(member.varcollid()));
     let target = cat::empty_target()?;
     cat::add_column(target, cat::make_var(rti, typid, typmod, collation, column as u64)?)?;
     cat::cost_target(root, target)?;
