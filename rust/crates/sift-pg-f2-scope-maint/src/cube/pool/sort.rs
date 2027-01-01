@@ -197,7 +197,7 @@ impl SiftScopeSortC {
         let [src, dst] = &mut self.pool;
         let heads = unsafe { opt_slice_mut(self.items.cast::<u8>(), self.size as usize * 2) };
         let cmp = self.cmp.ok_or_else(|| SiftError::invariant("scope sort: missing comparison"))?;
-        merge_runs(src, dst, heads, cmp)?;
+        merge_runs(src, dst, heads, cmp, self.runs)?;
         let merged = core::mem::replace(dst, sift_pg_base::zero::FromZeros::new_zeroed());
         self.runs = self.runs.div_ceil(2);
         sift_scpool_close(&mut core::mem::replace(src, merged));
@@ -325,12 +325,13 @@ fn merge_runs(
     dst: &mut SiftScopePoolC,
     heads: &mut [u8],
     cmp: SiftSortCmpFn,
+    runs: u32,
 ) -> Result<(), SiftError> {
     let sz = heads.len() / 2;
     let (a, b) = heads.split_at_mut(sz);
     let heads = [a, b];
     let mut pos = 0;
-    while pos < src.len {
+    for _ in 0..runs.div_ceil(2) {
         let mut at = [0; 2];
         let mut end = [0; 2];
         let mut total = 0u64;
