@@ -230,50 +230,27 @@ unsafe fn granules_hit(
     }
 }
 unsafe fn held_granules_hit(
-    spec_held: *const SiftScopeRowHitsC,
-    dirty: &[SiftScopeDirtyC],
-    ndirty: u32,
+    held: Option<&SiftScopeRowHitsC>,
+    dirty: &SiftScopeDirtyC,
     below: u32,
-    hits: &mut [Vec<u32>],
-    held_out: &mut *mut u32,
-    off_out: &mut *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_refresh(4);
-        *held_out = ptr::null_mut();
-        *off_out = ptr::null_mut();
-        if spec_held.is_null() {
-            return Ok(());
-        }
-        let st = sift_rs_f2a_scope_held_granules(
-            &*(spec_held.cast::<crate::f2::cube::abi::SiftScopeRowHitsC>()),
-            dirty,
-            ndirty,
-            off_out,
-            held_out,
-        );
-        if !st.is_ok() || held_out.is_null() {
-            return st;
-        }
-        let offsets = sift_pg_base::guard::opt_slice(*off_out, ndirty as usize + 1);
-        let held = sift_pg_base::guard::opt_slice(*held_out, offsets[ndirty as usize] as usize);
-        for (pair, hit_k) in offsets.windows(2).zip(hits) {
-            let sub = &held[pair[0] as usize..pair[1] as usize];
-            let end = sub.partition_point(|&g| g < below);
-            if end > 0 {
-                *hit_k = union_sorted(hit_k, &sub[..end]);
-            }
-        }
-        Ok(())
+    hits: &mut Vec<u32>,
+) -> Vec<u32> {
+    sift_f2a_phase_visit_refresh(4);
+    let Some(held) = held else { return Vec::new() };
+    let grans = unsafe { sift_rs_f2a_scope_held_granules(held, dirty) };
+    let end = grans.partition_point(|&g| g < below);
+    if end > 0 {
+        *hits = union_sorted(hits, &grans[..end]);
     }
+    grans
 }
-unsafe fn resolve_old_key(
-    old: &SiftScopeMetaC,
+unsafe fn resolve_old_key<'a>(
+    old: &'a SiftScopeMetaC,
     key: i64,
     buf: &mut SiftScopeL2RootC,
     ord: &mut u32,
     from_ov: &mut bool,
-) -> Result<*const SiftScopeMetaC, sift_host::SiftError> {
+) -> Result<Option<&'a SiftScopeMetaC>, sift_host::SiftError> {
     unsafe {
         for (m, overlay) in [(old.delta_overlay.cast_const(), true), (ptr::from_ref(old), false)] {
             if let Some(meta) = m.as_ref()
@@ -281,11 +258,11 @@ unsafe fn resolve_old_key(
             {
                 (*ord, *buf) = found;
                 *from_ov = overlay;
-                return Ok(m);
+                return Ok(Some(meta));
             }
         }
         *from_ov = false;
-        Ok(ptr::null())
+        Ok(None)
     }
 }
 unsafe fn plan_dirty_key(
@@ -295,19 +272,18 @@ unsafe fn plan_dirty_key(
     d: &SiftScopeDirtyC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
-    held: *const u32,
-    nheld: u32,
-    p: *mut SiftCubeKeyPlanC,
+    held: &[u32],
+    pr: &mut SiftCubeKeyPlanC,
 
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (oldr, dr, pr) = (old, &*d, &mut *p);
+        let (oldr, dr) = (old, d);
         let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let key_old = resolve_old_key(old, dr.key, &mut pr.old_root, &mut pr.old_ord, &mut pr.from_overlay)?;
         pr.key = dr.key;
-        pr.old = if !key_old.is_null() { &pr.old_root } else { ptr::null() };
-        if !pr.old.is_null() {
+        pr.old = if key_old.is_some() { &pr.old_root } else { ptr::null() };
+        if let Some(key_old) = key_old {
             let l1c = pr.old_root.l1_count;
             pr.dirty_node = palloc((l1c as usize).max(1), true).cast::<bool>();
             if meas_only {
@@ -315,27 +291,13 @@ unsafe fn plan_dirty_key(
             }
             if meas_only {
                 let mut took = false;
-                let st = sift_rs_f2a_scope_take_rows(
-                    &*key_old,
-                    spec,
-                    pm,
-                    &*d,
-                    src,
-                    held,
-                    nheld,
-                    hits.as_ptr(),
-                    hits.len() as u32,
-                    p,
-                    job,
-                    &mut took,
-                );
+                let st = sift_rs_f2a_scope_take_rows(key_old, spec, pm, &*d, src, held, hits, pr, job, &mut took);
                 if !st.is_ok() || took {
                     return st;
                 }
-                if nheld == 0 {
+                if held.is_empty() {
                     let mut patched = false;
-                    let st =
-                        sift_rs_f2a_scope_patch_membership(&*key_old, spec, pm, d, src, hits, p, job, &mut patched);
+                    let st = sift_rs_f2a_scope_patch_membership(key_old, spec, pm, d, src, hits, pr, job, &mut patched);
                     if !st.is_ok() || patched {
                         return st;
                     }
@@ -344,13 +306,13 @@ unsafe fn plan_dirty_key(
             let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
             let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1c) as usize);
             for i in 0..l1c {
-                let (nd, hits_node) = load_node_and_hits(&*key_old, pr.old_root.l1_first + i, Some(d))?;
+                let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, Some(d))?;
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 if meas_only {
                     let mut nt = 0u32;
                     if hits_node || !hits.is_empty() {
                         let mut _nr = 0u32;
-                        sift_rs_f2a_scope_node_refs(&*key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
+                        sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                         for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                             if hits.binary_search(&r.global_granule_idx).is_ok() {
                                 dirty_refs_s[i as usize] |= 1u64 << q;
@@ -365,7 +327,7 @@ unsafe fn plan_dirty_key(
                 } else {
                     dirty_node_s[i as usize] = hits_node;
                     let mut _nr = 0u32;
-                    sift_rs_f2a_scope_node_refs(&*key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
+                    sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                     for r in refs.iter().take(usize::from(nd.nrefs)) {
                         if dirty_node_s[i as usize] {
                             break;
@@ -377,8 +339,8 @@ unsafe fn plan_dirty_key(
                 }
             }
         }
-        let drop_old = if !key_old.is_null() { key_old } else { old };
-        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, Some(d), src, &[], &mut *p, job)?;
+        let drop_old = key_old.unwrap_or(old);
+        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, Some(d), src, &[], pr, job)?;
         let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
             sift_pg_base::guard::opt_slice(pr.drop, pr.ndrop as usize)
         } else {

@@ -4,8 +4,12 @@ use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 unsafe fn with_l2_and_psub(
     old: &SiftScopeMetaC,
-    p: *mut SiftCubeKeyPlanC,
-    on_loaded: impl FnOnce(&mut SiftKeySubStateC, &mut Option<PartSubCtx<'_>>) -> Result<(), sift_host::SiftError>,
+    p: &mut SiftCubeKeyPlanC,
+    on_loaded: impl FnOnce(
+        &mut SiftCubeKeyPlanC,
+        &mut SiftKeySubStateC,
+        &mut Option<PartSubCtx<'_>>,
+    ) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*p;
@@ -21,7 +25,7 @@ unsafe fn with_l2_and_psub(
                 return Err(e);
             }
         };
-        on_loaded(&mut l2, &mut psub)
+        on_loaded(p, &mut l2, &mut psub)
     }
 }
 unsafe fn finish_patch_plan(
@@ -117,11 +121,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     pm: &SiftScopePairMapC,
     d: &SiftScopeDirtyC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    taken: *const u32,
-    ntaken: u32,
-    live: *const u32,
-    nlive: u32,
-    p: *mut SiftCubeKeyPlanC,
+    taken_s: &[u32],
+    live_s: &[u32],
+    p: &mut SiftCubeKeyPlanC,
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -138,13 +140,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         {
             return Ok(());
         }
-        with_l2_and_psub(old, p, |l2, psub| {
+        with_l2_and_psub(old, pr, |p, l2, psub| {
             let mut dl = Delta {
                 spec_shape: spec.shape,
                 bin_cut: &spec.bin_cut,
                 moves: spec.moves,
                 pm,
-                key: pr.key,
+                key: p.key,
                 dsets: l2.shape.ndsets > 0,
                 shape: l2.shape,
                 has_time: l2.has_time,
@@ -158,12 +160,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 sift_scope_sub_state_free(l2);
                 return Err(e);
             }
-            let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
-            let raw_u32_slice = |p: *const u32, n: u32| -> &[u32] {
-                if n > 0 && !p.is_null() { sift_pg_base::guard::opt_slice(p, n as usize) } else { &[] }
-            };
-            let taken_s = raw_u32_slice(taken, ntaken);
-            let live_s = raw_u32_slice(live, nlive);
+            let (l1_first, l1_count) = (p.old_root.l1_first, p.old_root.l1_count);
             *ok_out = run_l1_patch_loop(
                 &mut job.exact_posting_hit_granules,
                 old,
@@ -173,7 +170,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 &mut dl,
                 l1_first,
                 l1_count,
-                ntaken,
+                taken_s.len() as u32,
                 None,
                 |dl, nd, l2, psub, pat, found, loss, time_lost| {
                     take_node(dl, old, nd, src, taken_src, taken_s, live_s, l2, psub, pat, found, loss, time_lost)
@@ -186,7 +183,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
 unsafe fn run_l1_patch_loop(
     exact_hits: &mut u64,
     old: &SiftScopeMetaC,
-    p: *mut SiftCubeKeyPlanC,
+    p: &mut SiftCubeKeyPlanC,
     l2: &mut SiftKeySubStateC,
     psub: &mut Option<PartSubCtx<'_>>,
     dl: &mut Delta<'_>,
@@ -433,7 +430,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     d: &SiftScopeDirtyC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
-    p: *mut SiftCubeKeyPlanC,
+    p: &mut SiftCubeKeyPlanC,
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -459,14 +456,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 return Ok(());
             }
         }
-        with_l2_and_psub(old, p, |l2, psub| {
+        with_l2_and_psub(old, pr, |p, l2, psub| {
             let mut next_new_sid = oldr.hdr.nl0_slices + job.new_l0_slices;
             let mut dl = Delta {
                 spec_shape: spec.shape,
                 bin_cut: &spec.bin_cut,
                 moves: spec.moves,
                 pm,
-                key: pr.key,
+                key: p.key,
                 dsets: false,
                 shape: l2.shape,
                 has_time: l2.has_time,
@@ -476,7 +473,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 slices: Vec::new(),
                 sub_granules: &mut job.sub_granules,
             };
-            let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
+            let (l1_first, l1_count) = (p.old_root.l1_first, p.old_root.l1_count);
             let hits_s = hits;
             let gone = sift_dset_gone_dirty(d);
             if run_l1_patch_loop(

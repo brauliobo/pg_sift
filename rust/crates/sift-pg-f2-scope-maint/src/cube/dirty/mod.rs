@@ -24,7 +24,7 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -225,54 +225,18 @@ unsafe fn note_owners(
         crate::f2::cube::pairmap::for_each_owner_key(pm, member, |key| note_push(c, key, member))
     }
 }
-pub unsafe fn sift_scope_member_lower(v: *const c_void, size: usize, n: u32, member: i64) -> u32 {
-    sift_f2a_phase_visit_dirty(2);
-    let base = v.cast::<u8>();
-    sift_host::sort::partition_point_usize(0, n as usize, |mid| {
-        let val = unsafe { ptr::read_unaligned(base.add(mid * size).cast::<i64>()) };
-        val < member
-    }) as u32
-}
-pub unsafe fn sift_rs_f2a_scope_held_granules(
-    held: &SiftScopeRowHitsC,
-    dirty: &[SiftScopeDirtyC],
-    n: u32,
-    off: &mut *mut u32,
-    res_out: &mut *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_dirty(3);
-        let hr = &*held;
-        let mut kg: Vec<u64> = Vec::new();
-        let dirty_s = dirty;
-        for k in 0..n {
-            let dk = &dirty_s[k as usize];
-            for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
-                let start = sift_scope_member_lower(hr.v.cast(), size_of::<SiftScopeRowHitC>(), hr.n, hm);
-                for hit in sift_pg_base::guard::opt_slice(hr.v, hr.n as usize)[start as usize..]
-                    .iter()
-                    .take_while(|hit| hit.member == hm)
-                {
-                    kg.push((u64::from(k) << 32) | u64::from(hit.granule));
-                }
-            }
-        }
-        kg.sort_unstable();
-        kg.dedup();
-        let out = palloc(kg.len().max(1) * size_of::<u32>(), false).cast::<u32>();
-        let off_p = palloc(((n as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
-        let offsets = sift_pg_base::guard::opt_slice_mut(off_p, n as usize + 1);
-        for (w, &val) in kg.iter().enumerate() {
-            out.add(w).write(val as u32);
-            offsets[(val >> 32) as usize + 1] += 1;
-        }
-        for k in 0..(n as usize) {
-            offsets[k + 1] += offsets[k];
-        }
-        *off = off_p;
-        *res_out = out;
-        Ok(())
+pub(crate) unsafe fn sift_rs_f2a_scope_held_granules(held: &SiftScopeRowHitsC, dirty: &SiftScopeDirtyC) -> Vec<u32> {
+    sift_f2a_phase_visit_dirty(3);
+    let hits = unsafe { sift_pg_base::guard::opt_slice(held.v, held.n as usize) };
+    let mut grans = Vec::new();
+    for &member in unsafe { sift_pg_base::guard::opt_slice(dirty.held, dirty.nheld as usize) } {
+        sift_f2a_phase_visit_dirty(2);
+        let start = hits.partition_point(|h| h.member < member);
+        grans.extend(hits[start..].iter().take_while(|h| h.member == member).map(|h| h.granule));
     }
+    grans.sort_unstable();
+    grans.dedup();
+    grans
 }
 fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: &mut [core::mem::MaybeUninit<i64>]) -> u32 {
     {

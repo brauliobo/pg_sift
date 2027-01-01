@@ -86,42 +86,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 &mut hits,
             );
         }
-        let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
-        if status.is_ok() {
-            status = held_granules_hit(
-                sinfo.held.cast(),
-                dirty,
-                ndirty,
-                oldr.hdr.total_granules as u32,
-                &mut hits,
-                &mut held,
-                &mut held_off,
-            );
-        }
+        let held = sinfo.held.cast::<SiftScopeRowHitsC>().as_ref();
         let plans = palloc((ndirty as usize).max(1) * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
 
         let mut keys = Vec::with_capacity(ndirty as usize);
         if status.is_ok() {
-            for (k, hit_k) in hits.iter().enumerate().take(ndirty as usize) {
+            for (k, hit_k) in hits.iter_mut().enumerate().take(ndirty as usize) {
                 let dk = &dirty[k];
                 keys.push((&*dk).key);
-                let (hk, nhk): (*const u32, u32) = if !held.is_null() {
-                    let (o0, o1) = (
-                        sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k] as usize,
-                        sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k + 1] as usize,
-                    );
-                    (held.add(o0).cast_const(), (o1 - o0) as u32)
-                } else {
-                    (ptr::null(), 0)
-                };
-                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, hk, nhk, plans.add(k), job);
+                let hk = held_granules_hit(held, dk, oldr.hdr.total_granules as u32, hit_k);
+                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, &hk, &mut *plans.add(k), job);
                 if !status.is_ok() {
                     break;
                 }
             }
         }
-        pfree(held);
-        pfree(held_off);
+
         let (mut pass, mut npass) = (ptr::null_mut(), 0u32);
         if status.is_ok() {
             status = PairSubset::select(job.pairs, &keys, (sinfo.flags & SIFT_SMETA_MULTISET) != 0)
