@@ -414,6 +414,7 @@ void sift_test_bridge_init(void) {
 #include "core/store/ops.h"
 #include "core/span.h"
 #include "postgres/ffi.h"
+#include "postgres/callbacks/exec.h"
 #include "postgres/pg_exec_group.h"
 SiftDuStats sift_du_stats;
 extern SiftStatus sift_rs_test_sql_dispatch(uint32 id, void *fcinfo, uint64 *res_out, bool *is_null_out,
@@ -598,6 +599,8 @@ SiftStatus sift_check_guards(int *result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		OpExpr *opx = makeNode(OpExpr);
 		IndexOptInfo ix = {0};
 		int w = 0;
+		sift_agg_star_attach(NULL, NULL);
+		w += sift_agg_star_joins_none(NULL);
 		ext->paramkind = PARAM_EXTERN;
 		exec->paramkind = PARAM_EXEC;
 		opx->args = list_make2(makeConst(INT4OID, -1, InvalidOid, 4, Int32GetDatum(1), false, true), ext);

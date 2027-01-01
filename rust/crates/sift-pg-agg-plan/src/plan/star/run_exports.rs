@@ -123,7 +123,7 @@ pub unsafe fn sift_agg_star_found_stats(r: *const CSiftAggStarRun) -> *const CSi
     unsafe { &raw const (*r).fstats }
 }
 pub unsafe extern "C" fn sift_agg_star_joins_none(r: *const CSiftAggStarRun) -> bool {
-    unsafe { s1_pg_call(false, || star_joins_none_impl(&*r)) }
+    unsafe { r.as_ref().is_some_and(|run| s1_pg_call(false, || star_joins_none_impl(run))) }
 }
 pub(crate) const SIFT_STAR_OPEN_PREFER_LAZY: u32 = 1u32 << 31;
 pub(crate) const STAR_DEFERRED_PREFER_LAZY: c_int = -2;
@@ -249,8 +249,8 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
 }
 pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut c_void) {
     unsafe {
+        let Some(r) = r.as_ref() else { return };
         s1_pg_call((), || {
-            let r = &*r;
             let ndims = r.ext().ndims as usize;
             for d in 0..ndims {
                 let _ = star_leaves::bind_pipe(
