@@ -32,7 +32,7 @@ pub(super) fn key_stats(p: &ScopePlan<'_>) -> Result<Option<ScopeKeyStats>, Sift
         return Ok(None);
     }
     let (relid, summary_oid, ord) = (p.spec.relid, p.spec.summary_oid, p.spec.ord);
-    key_rows(ptr::from_ref(p.scope).cast(), SummaryKeys { relid, summary_oid, ord, keys: &keys })
+    key_rows(p.scope, SummaryKeys { relid, summary_oid, ord, keys: &keys })
 }
 pub fn candidate_cost(pl: &ScopePlan<'_>) -> Result<f64, SiftError> {
     let stats = key_stats(pl)?;

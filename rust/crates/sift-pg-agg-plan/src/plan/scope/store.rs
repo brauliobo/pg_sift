@@ -67,9 +67,10 @@ impl<'p> ScopePlan<'p> {
         })
     }
 
-    /// The scope operations as the host functions take them.
-    pub fn scope_node(&self) -> *mut PgNode {
-        ptr::from_ref(self.scope).cast_mut().cast()
+    pub fn ring_col(&self, col: i32) -> Result<bool, SiftError> {
+        let Some(ring) = self.scope.ring_col else { return Ok(false) };
+        let rel = self.base_relation()?.as_ptr();
+        Ok(guard(|| unsafe { ring(rel, col) })?)
     }
 
     /// The store operations as the host functions take them; null when no store is bound.

@@ -1,7 +1,7 @@
 use crate::guard::opt_slice;
 use crate::hooks::{group_filter_invalidate, sift_agg_group_takes_cells};
 use crate::plan::abi::scope::CSiftScopeWeights;
-use crate::plan::group::node::sift_agg_group_update;
+use crate::plan::group::driver::group_update_set_run;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SIFTAGGGROUP_SPEC;
 use crate::plan::host::invoke;
@@ -152,13 +152,7 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
             while active.n_active != 0 {
                 let _ = nodes::check_stack()?;
                 active.all_active = active.n_active == n_raw;
-                invoke::void_ptr_ptr_ptr_ptr(
-                    emit_fn as *mut PgNode,
-                    arg.cast(),
-                    (&raw const active).cast_mut().cast(),
-                    keys.cast_mut().cast(),
-                    args.cast_mut().cast(),
-                )?;
+                sift_pg_base::pg::pg_try_call(|| emit_fn(arg, &active, keys.cast(), args.cast()))?;
                 decrement_weights(n_raw, &mut weight, &mut active.mask, &mut active.n_active);
             }
             Ok(())
@@ -177,15 +171,8 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
         scope_pg_call((), || {
             let mut weight = [0u32; VEC_LEN];
             let mut active: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
-            let add_rows = |rows: &CSiftBatchSel| {
-                invoke::void_ptr_ptr_ptr_ptr(
-                    sift_agg_group_update as *mut PgNode,
-                    group.cast(),
-                    core::ptr::from_ref(rows).cast_mut().cast(),
-                    keys.cast_mut().cast(),
-                    args.cast_mut().cast(),
-                )
-            };
+            let add_rows =
+                |rows: &CSiftBatchSel| group_update_set_run(group.cast(), -1, rows, keys.cast(), args.cast());
             let max_w = scan_weigh_rows(w, member.cast(), bs, weight.as_mut_ptr(), &mut active)?;
             let n_raw = active.n_raw;
             if active.n_active != 0 {

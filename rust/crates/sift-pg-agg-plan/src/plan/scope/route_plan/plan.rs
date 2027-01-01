@@ -2,7 +2,7 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::pg::node_ptr;
 use crate::plan::abi::rewrite::CAggPlan;
-use crate::plan::abi::scope::{CSiftScopeOpsPrefix, ScopePlan};
+use crate::plan::abi::scope::ScopePlan;
 use crate::plan::host::invoke;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::format::{SummaryKeys, key_rows};
@@ -154,7 +154,7 @@ pub fn route_share_summary(
             key_share = (sr / live_rows as f64).clamp(0.0, 1.0);
             share = card_route_share_pg(relid, is_table, member_col, key_share)?;
         } else if n > 0 && summary_oid != 0 && has_v && live_rows > 0 {
-            let format = store::scope_format(ops);
+            let format = store::scope_ops(ops)?;
             if let Some(stats) = key_rows(format, SummaryKeys { relid, summary_oid, ord, keys: k_slice })? {
                 key_share = (stats.rows as f64 / live_rows as f64).clamp(0.0, 1.0);
                 share = card_route_share_pg(relid, is_table, member_col, key_share)?;
@@ -533,7 +533,7 @@ pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
                         continue;
                     }
                     let Some(fa) = fact_att_of(plan.is_table, index, fatt) else { continue };
-                    let format = &*store::scope_format(plan.ops.cast()).cast::<CSiftScopeOpsPrefix>();
+                    let format = store::scope_ops(plan.ops.cast())?;
                     let mut fact = ScopePlan::new(format, root, fact_rel);
                     fact.index = index;
                     let routes = route_members(&fact, Some(dim), fa, SIFT_AGG_SCOPE_ROUTES_MAX)?;

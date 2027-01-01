@@ -25,6 +25,12 @@ pub fn scope_format(ops: *const PgNode) -> *mut PgNode {
     fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE)
 }
 
+pub fn scope_ops(ops: *const PgNode) -> Result<&'static crate::plan::abi::scope::CSiftScopeOpsPrefix, SiftError> {
+    // SAFETY: registered formats provide a static table of scope operations.
+    unsafe { scope_format(ops).cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>().as_ref() }
+        .ok_or_else(|| SiftError::invariant("store has no scope operations"))
+}
+
 /// The methods of the custom scan that the scope format of `ops` runs.
 pub fn scan_methods(ops: *const PgNode) -> *mut PgNode {
     crate::pg::node_ptr(fd_get(scope_format(ops), FD_SIFTSCOPEOPS_EXEC))
@@ -75,17 +81,14 @@ pub fn build_router(
     keys: &[i64],
     memory: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let method = if members { FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER } else { FD_SIFTSCOPEOPS_BUILD_ROUTER };
-    invoke::ptr_ptr_ptr_int_ptr_ptr_int_ptr(
-        crate::pg::node_ptr(fd_get(scope_format(ops), method)),
-        index,
-        summary,
-        ord as u64,
-        snapshot,
-        keys.as_ptr().cast_mut().cast(),
-        keys.len() as u64,
-        memory,
-    )
+    let format = scope_ops(ops)?;
+    let build = if members { format.build_member_router } else { format.build_router }
+        .ok_or_else(|| SiftError::invariant("scope has no router builder"))?;
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        build(index.cast(), summary.cast(), ord, snapshot.cast(), keys.as_ptr(), keys.len() as i32, memory.cast())
+    })?
+    .cast_mut()
+    .cast())
 }
 
 pub fn router_intersect(
@@ -124,20 +127,12 @@ pub fn router_counts(ops: *const PgNode, router: *mut PgNode) -> Result<RouterCo
 
 /// The share of the parts that a router of `keys` would keep, if the summary can tell without building it.
 pub fn share_estimate(ops: *const PgNode, summary_oid: u32, ord: i32, keys: &[i64]) -> Result<Option<f64>, SiftError> {
-    let method = fd_ptr(scope_format(ops), FD_SIFTSCOPEOPS_ROUTE_SHARE_EST);
-    if method.is_null() {
-        return Ok(None);
-    }
-    let mut share = 1.0f64;
-    let known = invoke::bool_u32_int_ptr_int_ptr(
-        method,
-        summary_oid.into(),
-        ord as u64,
-        keys.as_ptr().cast_mut().cast(),
-        keys.len() as u64,
-        (&raw mut share).cast(),
-    )?;
-    Ok((known != 0).then_some(share))
+    let Some(estimate) = scope_ops(ops)?.route_share_est else { return Ok(None) };
+    let mut share = 1.0;
+    let known = sift_pg_base::pg::guard(|| unsafe {
+        estimate(summary_oid, ord, keys.as_ptr(), keys.len() as i32, &mut share)
+    })?;
+    Ok(known.then_some(share))
 }
 
 /// The summary order, the key expression and the summary that route the scan of `fact` by a join with `dim`.

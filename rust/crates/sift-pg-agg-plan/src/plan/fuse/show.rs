@@ -26,7 +26,7 @@ pub extern "C" fn sift_agg_scope_repair_reason(distinct: bool, minmax: bool, upd
 pub unsafe extern "C" fn sift_agg_scope_show(
     s: *const c_void,
     ps: *mut c_void,
-    ancestors: *mut c_void,
+    ancestors: *const pg_sys::List,
     es: *mut sift_abi::PgExplainState,
 ) {
     unsafe {

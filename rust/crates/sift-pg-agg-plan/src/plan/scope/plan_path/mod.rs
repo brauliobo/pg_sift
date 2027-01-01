@@ -36,7 +36,7 @@ use crate::plan::scope::periods::cover::{key_state, topk_in_reach};
 use crate::plan::scope::periods::{Periods, is_int_type, period_slot};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{cat, exec, format, nodes, store};
+use crate::plan::scope::pg::{cat, exec, nodes, store};
 use crate::plan::scope::pg_leaf::{
     bms_add_range, bms_count, bms_intersect, bms_is_member, collect_rtis, copy_obj, cost_snapshot, cstr_to_pg, expr_eq,
     expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat, list_copy_tail, list_first, list_len,
@@ -490,7 +490,7 @@ fn topk_order(pl: &mut ScopePlan<'_>, sgc: u64) -> Result<bool, SiftError> {
     let has_ring = if pl.summary_index.is_some() {
         bms_is_member(col, (pl.layout.ring_cols) as usize as u64)?
     } else {
-        format::ring_col(pl.scope, pl.base_relation()?.as_ptr().cast(), col)?
+        pl.ring_col(col)?
     };
     let sgi = nodes::sortgroupclause_sortop_fields(sgc)?;
     if !has_ring || nodes::operator_strategy(sgi.0, u64::from(opfamily(pl, col)?))? != 5 {

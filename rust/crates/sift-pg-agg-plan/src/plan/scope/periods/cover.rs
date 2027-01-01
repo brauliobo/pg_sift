@@ -3,8 +3,8 @@ use crate::pg::opt_abi;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
-use crate::plan::host::client::{fd_get, fd_ptr};
-use crate::plan::host::fields::{FD_SIFTSCOPEOPS_EXEC, FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH};
+use crate::plan::host::client::fd_get;
+use crate::plan::host::fields::FD_SIFTSCOPEOPS_EXEC;
 use crate::plan::host::scope::summary;
 use crate::plan::pb::sys_ref;
 use crate::plan::scope::keys_cube::given_keys::key_bound;
@@ -185,7 +185,8 @@ fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError
 /// The newest rows of the scope key reach the constant upper bounds of the query within its limit.
 pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
     let Some(key) = p.key_expr.and_then(|key| key.cast::<Const>()) else { return Ok(true) };
-    if !p.spec.ranged || p.spec.nhi <= 0 || fd_ptr(p.scope_node(), FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH).is_null() {
+    let Some(reach) = p.scope.topk_window_in_reach else { return Ok(true) };
+    if !p.spec.ranged || p.spec.nhi <= 0 {
         return Ok(true);
     }
     let keys = exprs::integer_keys(key)?;
@@ -205,7 +206,9 @@ pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
         Ok(time.last_micros(value, inclusive))
     });
     topk_window(bounds, p.spec.limit, p.spec.offset, |last, want| {
-        Ok(format::topk_window_in_reach(p.scope, summary_keys(p, &keys), last, want.into())? != 0)
+        Ok(sift_pg_base::pg::guard(|| unsafe {
+            reach(p.spec.relid, p.spec.summary_oid, p.spec.ord, keys.as_ptr(), keys.len() as i32, last, want)
+        })?)
     })
 }
 

@@ -562,9 +562,9 @@ SiftStatus sift_pg_plan_memory_context_switch_to_24_1(void *p_0, void *p_1, void
 SiftStatus sift_pg_plan_may_union(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (((const SiftAggFuseArm *) p_0)->may_union == NULL || ((const SiftAggFuseArm *) p_0)->may_union(p_0, p_1))); }
 SiftStatus sift_pg_plan_arm_mask(void *p_0, void *p_1, void *p_2, void *p_3, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((const SiftAggFuseOps *) p_0)->arm_mask(p_1, (int) i_1, p_2, p_3)); }
 SiftStatus sift_pg_plan_psprintf(void *p_0, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) psprintf("%s (%s)", RelationGetRelationName((Relation) p_0), (const char *) p_2)); }
-SiftStatus sift_pg_plan_deparse_expression(void *p_0, void *p_1, void *p_2, void *p_4, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) deparse_expression(
+SiftStatus sift_pg_plan_deparse_expression(void *p_0, void *p_1, void *p_2, const List *p_4, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) deparse_expression(
 					  p_0,
-					  set_deparse_context_plan(((ExplainState *) p_1)->deparse_cxt, ((PlanState *) p_2)->plan, p_4),
+					  set_deparse_context_plan(((ExplainState *) p_1)->deparse_cxt, ((PlanState *) p_2)->plan, list_copy(p_4)),
 					  ((ExplainState *) p_1)->verbose, false));
 }
 SiftStatus sift_pg_plan_consume(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftAggFuseOps *) p_0)->consume(p_1, (int) i_1, p_2, (uint16) u_0)); }

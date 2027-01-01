@@ -497,6 +497,15 @@ pub struct CSiftScopeSemi {
     pub folded: u32,
     pub folded_att: i16,
 }
+type RouterBuilder = unsafe extern "C" fn(
+    *mut HostRel,
+    *mut HostRel,
+    i32,
+    *mut HostSnap,
+    *const i64,
+    i32,
+    *mut sift_abi::HostMemCtx,
+) -> *const sift_abi::handles::SiftScopeRouter;
 /// C-ABI prefix mirror of `SiftScopeOps` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -510,7 +519,68 @@ pub struct CSiftScopeOpsPrefix {
     pub excl_ok: Option<unsafe extern "C" fn(*mut HostRel, c_int, c_int) -> bool>,
     pub ring_col: Option<unsafe extern "C" fn(*mut HostRel, c_int) -> bool>,
     pub key_codes: Option<unsafe extern "C" fn(u32, u32) -> bool>,
-    pub exec: *const c_void,
+    pub exec: *const pg::CustomScanMethods,
+    pub key_members: Option<
+        unsafe extern "C" fn(
+            *mut HostRel,
+            *mut HostRel,
+            i32,
+            *mut HostSnap,
+            u32,
+            *const usize,
+            i32,
+            u32,
+            *const pg::ScanKeyData,
+            i32,
+            *mut sift_abi::HostMemCtx,
+            bool,
+            *mut sift_pg_base::abi::agg_types::CScopeMemberArrays,
+            *mut *const sift_abi::handles::SiftScopeRouter,
+        ),
+    >,
+    pub upper_paths: Option<
+        unsafe extern "C" fn(
+            *mut pg::PlannerInfo,
+            *mut pg::RelOptInfo,
+            *mut pg::RelOptInfo,
+            *mut sift_abi::PgGroupPathExtra,
+        ),
+    >,
+    pub topk_paths: Option<unsafe extern "C" fn(*mut pg::PlannerInfo, *mut pg::RelOptInfo, *mut pg::RelOptInfo)>,
+    pub route_key: Option<
+        unsafe extern "C" fn(
+            *mut pg::PlannerInfo,
+            *mut pg::RelOptInfo,
+            *mut pg::RelOptInfo,
+            *mut pg::IndexOptInfo,
+            i16,
+            i16,
+            *mut i32,
+            *mut *mut pg::Expr,
+            *mut u32,
+        ) -> bool,
+    >,
+    pub route_member: Option<
+        unsafe extern "C" fn(
+            *mut pg::PlannerInfo,
+            *mut pg::RelOptInfo,
+            *mut pg::RelOptInfo,
+            *mut pg::IndexOptInfo,
+            i16,
+            *mut i32,
+            *mut u32,
+        ) -> bool,
+    >,
+    pub key_rows: Option<
+        unsafe extern "C" fn(u32, u32, i32, *const i64, i32, *mut sift_f2_wire::store_abi_types::ScopeKeyStats) -> bool,
+    >,
+    pub topk_window_in_reach: Option<unsafe extern "C" fn(u32, u32, i32, *const i64, i32, i64, i32) -> bool>,
+    pub members_covered: Option<unsafe extern "C" fn(u32, u32, i32, i64, *const i64, i32) -> bool>,
+    pub key_summary_state:
+        Option<unsafe extern "C" fn(u32, u32, i32, *const i64, i32, *mut bool, *mut i32, *mut f64) -> bool>,
+    pub route_share_est: Option<unsafe extern "C" fn(u32, i32, *const i64, i32, *mut f64) -> bool>,
+    pub build_router: Option<RouterBuilder>,
+    pub build_member_router: Option<RouterBuilder>,
 }
 pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, init_cap: c_int) {
     if len == *cap {

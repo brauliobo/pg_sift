@@ -762,7 +762,7 @@ impl CustomNode for ScopeScan {
                     sift_agg_scope_show(
                         (&raw const show).cast(),
                         node.as_ptr().cast(),
-                        ancestors.cast_mut().cast(),
+                        ancestors.cast(),
                         out.as_ptr().cast(),
                     )
                 })
@@ -778,14 +778,18 @@ impl CustomNode for ScopeScan {
             out.integer(c"Scope Granules Kept", counts.kept)?;
             out.integer(c"Scope Granules Total", counts.total)?;
         }
-        invoke::void_ptr_int_ptr_bool_ptr(
-            sift_agg_scope_show_scan as *mut PgNode,
-            (&raw const run.stats).cast_mut().cast(),
-            run.workers as u64,
-            run.serial_because.cast_mut().cast(),
-            self.first.unnests()?.into(),
-            out.as_ptr().cast(),
-        )?;
+        let unnest = self.first.unnests()?;
+        unsafe {
+            pg_try_call(|| {
+                sift_agg_scope_show_scan(
+                    (&raw const run.stats).cast(),
+                    run.workers,
+                    run.serial_because,
+                    unnest,
+                    out.as_ptr(),
+                )
+            })
+        }?;
         Ok(())
     }
 }

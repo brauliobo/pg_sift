@@ -274,7 +274,7 @@ typedef struct ScopeShow
 } ScopeShow;
 struct ExplainState;
 extern const char *sift_agg_scope_repair_reason(bool distinct, bool minmax, bool updated);
-extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
+extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, const List *ancestors, struct ExplainState *es);
 extern const char *const sift_agg_scope_why_subselect;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
 typedef struct SiftScopeUnionProbe
