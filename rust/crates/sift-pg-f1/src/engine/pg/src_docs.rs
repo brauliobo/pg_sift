@@ -383,17 +383,7 @@ pub unsafe fn sift_f1_src_put_f8_int(s: Option<&mut SiftF1SrcC>, i: c_int, n: c_
         let (idx, nu) = (i as usize, n as usize);
         ptr::write_unaligned(s.data[idx].cast::<i64>().add(nu), 0);
         if s.r#in.col[idx].jsonb_cast {
-            sift_f1_put_f8_int(
-                s.r#in.col[idx].typid,
-                f,
-                n as u32,
-                s.data[idx].cast(),
-                s.valid[idx],
-                s.unheld[idx],
-                &mut s.has_unheld[idx],
-                s.raises[idx],
-                &mut s.has_raises,
-            );
+            sift_f1_put_f8_int(s, idx, nu, f, None);
         } else {
             opt_slice_mut(s.unheld[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
@@ -497,10 +487,10 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
             if s.col_mem[i].is_null() {
                 continue;
             }
-            let poison = sift_f1_member_poison(s.col_mem[i]);
+            let poison = sift_f1_member_poison(&*s.col_mem[i]);
             for r in 0..bn {
                 let tag = opt_slice(b.tag, bn)[r];
-                if !src_bit(opt_slice(poison, nw), r) || (!b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r)) {
+                if !src_bit(poison, r) || (!b.mask.is_null() && !src_bit(opt_slice(b.mask, nw), r)) {
                     continue;
                 }
                 s.reread[r >> 6] |= 1u64 << (r & 63);
@@ -512,16 +502,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                 }
                 let mut ok_doc = false;
                 if let Document::Value(doc) = value {
-                    sift_rs_f1_member_doc(
-                        s.col_mem[i],
-                        doc,
-                        McxtRef::from_raw(s.batch_cx),
-                        s.data[i].cast(),
-                        r as u32,
-                        s.raises[i],
-                        &mut s.has_raises,
-                        &mut ok_doc,
-                    )?;
+                    ok_doc = sift_rs_f1_member_doc(s, i, doc, r)?;
                 }
                 let valid_sl = opt_slice_mut(s.valid[i], nw);
                 if ok_doc {

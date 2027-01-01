@@ -373,9 +373,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(relid: u32, att: c_int, path:
             let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
                 let rlay =
                     pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_t).try_run()?;
-                let mut leaf = -1;
-                sift_rs_f1_member_value_leaf(rlay.p3.cast(), att, path.cast(), &mut leaf)?;
-                Ok(leaf)
+                sift_rs_f1_member_value_leaf(&*rlay.p3.cast(), att, path.cast())
             });
             let leaf = leaf_res?;
             out = if leaf >= 0 { leaf } else { jsonb_key_leaf_impl(relid, is_t, att, path)? };
