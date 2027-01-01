@@ -42,16 +42,6 @@ pub enum ColFormatKind {
 
 impl ColFormatKind {
     #[inline]
-    pub const fn from_major(major: u8) -> Option<Self> {
-        match major {
-            0 => None,
-            1 => Some(Self::F1),
-            2 => Some(Self::F2),
-            other => Some(Self::Future(other)),
-        }
-    }
-
-    #[inline]
     pub const fn major(self) -> u8 {
         match self {
             Self::F1 => 1,

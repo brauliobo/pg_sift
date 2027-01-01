@@ -24,7 +24,7 @@ use sift_f2_l0::proj_algo::{
 };
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, build_generic_perm, build_int_keyed_perm, cmp_nulls, first_key_image_int, gather_elem_spans,
-    is_already_ordered, plan_and_rewrite_estart, trailing_sub_run_start,
+    is_already_ordered, plan_and_rewrite_estart,
 };
 use sift_f2_l0::scan_algo::{
     TopNBound, ZONE_FLAG_FLOAT, ZONE_FLAG_HAS_NAN, ZONE_FLAG_NONE, active_bitmap_init, active_rows_sparse,
@@ -444,5 +444,4 @@ fn rowbuf_sort_and_reorder_helpers() {
     let mut gdst = [0i32; 6];
     gather_elem_spans(&[10, 20, 21, 30, 31, 32], &src_s, &cnt_s, &mut gdst);
     assert_eq!(gdst, [30, 31, 32, 10, 20, 21]);
-    assert_eq!(trailing_sub_run_start(&[1, 2, 3, 3], 3), 2);
 }

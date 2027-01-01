@@ -111,9 +111,3 @@ pub const fn blocks_tail(standby_conflicts: bool, status: StandbyStatus) -> bool
 
 /// Hysteresis threshold for resuming after standby lag deferral (32 MiB).
 pub const STANDBY_DRAIN_LAG: u64 = STANDBY_DEFER_LAG / 2;
-
-/// True when standby replay lag has dropped below the hysteresis threshold (`STANDBY_DEFER_LAG / 2`).
-#[inline]
-pub const fn standby_lag_drained(lag_bytes: u64) -> bool {
-    lag_bytes < STANDBY_DRAIN_LAG
-}

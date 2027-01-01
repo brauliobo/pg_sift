@@ -3,8 +3,6 @@ use core::mem::size_of;
 use sift_f2_l0::INVALID_XID;
 use sift_shm::RelFileLocator;
 
-use crate::lock::tier1::LockTupleMode;
-
 pub const SIFT_LOCK_REL_KEY_BLKNO: u32 = 0xFFFF_D000;
 pub const SIFT_LOCK_PART_KEY_BASE: u32 = 0xFFFF_D001;
 pub const SIFT_F2_ROW_2PC_LOCK_BLKNO: u32 = 0xFFFF_F810;
@@ -97,26 +95,4 @@ impl PgLockMode {
 pub struct EscModes {
     pub row: PgLockMode,
     pub key: PgLockMode,
-}
-
-pub const fn esc_intent_modes(mode: LockTupleMode) -> EscModes {
-    match mode {
-        LockTupleMode::KeyShare => EscModes { row: PgLockMode::AccessShare, key: PgLockMode::NoLock },
-        LockTupleMode::Share => EscModes { row: PgLockMode::RowShare, key: PgLockMode::NoLock },
-        LockTupleMode::NoKeyExclusive => EscModes { row: PgLockMode::RowExclusive, key: PgLockMode::NoLock },
-        LockTupleMode::Exclusive => EscModes { row: PgLockMode::RowExclusive, key: PgLockMode::RowExclusive },
-    }
-}
-
-pub const fn esc_coarse_modes(mode: LockTupleMode) -> EscModes {
-    match mode {
-        LockTupleMode::KeyShare => EscModes { row: PgLockMode::AccessShare, key: PgLockMode::Share },
-        LockTupleMode::Share => EscModes { row: PgLockMode::Share, key: PgLockMode::NoLock },
-        LockTupleMode::NoKeyExclusive => EscModes { row: PgLockMode::Exclusive, key: PgLockMode::NoLock },
-        LockTupleMode::Exclusive => EscModes { row: PgLockMode::AccessExclusive, key: PgLockMode::NoLock },
-    }
-}
-
-pub const fn esc_modes_conflict(a: EscModes, b: EscModes) -> bool {
-    a.row.conflicts(b.row) || a.key.conflicts(b.key)
 }

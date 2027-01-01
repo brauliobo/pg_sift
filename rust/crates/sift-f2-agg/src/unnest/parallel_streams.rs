@@ -128,12 +128,6 @@ pub fn par_threads_fit(
     Some((fit, (share * 5 / 6) as usize, (share / 6) as usize))
 }
 
-/// Hashes a masked word key (`hash_words_key` in `unnest/two_stream_par_fold.c`).
-#[inline]
-pub fn hash_words_key(key: &[i64], valid: u32, compare: u32) -> u64 {
-    hash_key(valid, compare, |k| key[k])
-}
-
 /// Hashes the words that `word` gives for the bit positions in `compare`.
 #[inline]
 pub fn hash_key(valid: u32, compare: u32, word: impl Fn(usize) -> i64) -> u64 {
@@ -145,12 +139,6 @@ pub fn hash_key(valid: u32, compare: u32, word: impl Fn(usize) -> i64) -> u64 {
         m &= m - 1;
     }
     h
-}
-
-/// Compares two word keys on bit positions in `compare` (`sift_two_stream_words_eq`).
-#[inline]
-pub fn words_equal_mask(a: &[i64], b: &[i64], compare: u32) -> bool {
-    same_key(compare, |k| a[k] == b[k])
 }
 
 /// Whether `same` holds for every bit position in `compare`.

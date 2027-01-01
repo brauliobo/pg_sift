@@ -39,10 +39,6 @@ impl ColumnSource for VecSource {
 
 #[test]
 fn format_kind_and_capabilities_support_f1_f2_and_future() {
-    assert_eq!(ColFormatKind::from_major(0), None);
-    assert_eq!(ColFormatKind::from_major(1), Some(ColFormatKind::F1));
-    assert_eq!(ColFormatKind::from_major(2), Some(ColFormatKind::F2));
-    assert_eq!(ColFormatKind::from_major(3), Some(ColFormatKind::Future(3)));
     assert!(ColFormatKind::F1.is_f1());
     assert!(ColFormatKind::F2.is_f2());
     assert_eq!(ColFormatKind::F1.as_str(), "f1");

@@ -23,22 +23,6 @@ fn a_request_for_a_higher_tier_is_an_upgrade() {
 }
 
 #[test]
-fn a_relation_has_other_work_only_beside_the_claimed_partition() {
-    let q = Queue::new(4);
-    let other = |part| q.shared.read().rel_has_other(5, 200, SIFT_MK_COMPACT_PART, part);
-    assert!(!other(1));
-    for part_id in [1, 2] {
-        let r = sift_maint::sched::request::CMaintReq { part_id, ..req(5, 200, SIFT_MK_COMPACT_PART) };
-        assert_eq!(q.table().enqueue(&r), SIFT_ENQ_QUEUED);
-    }
-    let first = q.must_claim(5);
-    assert!(other(first.part_id));
-    q.end(&first, SIFT_MSTEP_DONE);
-    let second = q.must_claim(5);
-    assert!(!other(second.part_id));
-}
-
-#[test]
 fn heavy_claims_of_one_relation_follow_each_other() {
     let (q, mut r) = (Queue::new(4), req(5, 1, SIFT_MK_COMPACT_PART));
     for part_id in [1, 2] {

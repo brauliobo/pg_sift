@@ -60,13 +60,6 @@ pub fn bitmap_popcount(bits: &[u64]) -> u16 {
     count as u16
 }
 
-/// Finds the next occupied slot (`ctrl[pos] & 0x80 != 0`) at or after `start` in `ctrl`.
-#[inline]
-#[must_use]
-pub fn next_occupied_ctrl(ctrl: &[u8], start: usize) -> Option<usize> {
-    ctrl.get(start..)?.iter().position(|&b| (b & 0x80) != 0).map(|off| start + off)
-}
-
 /// Finds the index of the grouping set whose bitmask covers every other set, or `None`.
 #[must_use]
 pub fn find_covering_fold_set(masks: &[u32]) -> Option<usize> {

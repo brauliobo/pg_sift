@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 
 use sift_shm::RelFileLocator;
 
-use crate::lock::{RowLockKey, SIFT_ESC_PART_ALL, SIFT_ROWLOCK_ESCALATE_AT};
+use crate::lock::{RowLockKey, SIFT_ESC_PART_ALL};
 
 pub const SIFT_ROWLOCK_SPILL_CAP: u32 = 524_288;
 pub const SIFT_SPILL_MAX_RUNS: usize = 64;
@@ -55,36 +55,6 @@ pub const fn spill_rec_matches(rec: &TouchedSpillRec, loc: Option<RelFileLocator
                 && rec.subxid == subxid
         }
     }
-}
-
-/// Computes effective `(part_cap, rel_cap)` for tier-1 row-lock escalation.
-pub const fn esc_eff_caps(
-    lim: u32,
-    base_rel_cap: u32,
-    mode: i32,
-    backend_cache_kb: i32,
-    temp_file_limit: i32,
-) -> (u32, u32) {
-    if lim < SIFT_ROWLOCK_ESCALATE_AT as u32 || backend_cache_kb < 4096 || temp_file_limit >= 0 {
-        (lim, base_rel_cap)
-    } else if mode >= LOCK_TUPLE_EXCLUSIVE_RAW {
-        let rc =
-            if base_rel_cap > SIFT_ROWLOCK_ESCALATE_AT as u32 { base_rel_cap } else { SIFT_ROWLOCK_ESCALATE_AT as u32 };
-        (SIFT_ROWLOCK_ESCALATE_AT as u32, rc)
-    } else {
-        (SIFT_ROWLOCK_SPILL_CAP, SIFT_ROWLOCK_SPILL_CAP)
-    }
-}
-
-/// Decides whether single-partition escalation may promote to whole-relation lock.
-pub const fn esc_allow_rel_whole(lim: u32, nparts: u32, stripe_full: bool, pglm: bool) -> bool {
-    if stripe_full || pglm {
-        return true;
-    }
-    if lim < SIFT_ROWLOCK_ESCALATE_AT as u32 {
-        return nparts <= 1;
-    }
-    false
 }
 
 /// Sorts and deduplicates `recs` in place by `(locator, tid, xid)`, returning unique count.

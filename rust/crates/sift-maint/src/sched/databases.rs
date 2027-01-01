@@ -9,7 +9,7 @@ use crate::shm_defer::{
     SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MAINT_CONNECT_BACKOFF_MAX_US, SIFT_MAINT_CONNECT_BACKOFF_US,
 };
 use crate::types::PacerTier;
-use sift_host::pg_consts::{PICK_BEST, SIFT_MK_SLAB_FLUSH, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM};
+use sift_host::pg_consts::{PICK_BEST, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM};
 use sift_shm::fmix32;
 
 pub(super) const DB_DIR_CAP: usize = 2048;
@@ -263,13 +263,6 @@ impl MaintState {
 
     pub fn rel_claimed(&self, db: u32, rel: u32) -> bool {
         self.claimed_slots().any(|s| s.is_of(db, rel))
-    }
-
-    /// Whether `rel` has other work of this kind, or a flush, than that on the partition `skip`.
-    pub fn rel_has_other(&self, db: u32, rel: u32, kind: u32, skip: u64) -> bool {
-        let other = |kind_of: u32| kind_of == kind || kind_of == SIFT_MK_SLAB_FLUSH;
-        self.of_rel(db, rel).map(|i| &self.slot[i]).any(|s| other(s.kind()) && (skip == 0 || s.part_id != skip))
-            || self.claimed_slots().any(|s| s.is_of(db, rel) && other(s.kind()) && s.part_id != skip)
     }
 
     pub fn db_workers(&self, db: u32) -> i32 {

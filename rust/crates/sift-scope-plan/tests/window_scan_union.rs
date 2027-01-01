@@ -45,16 +45,13 @@ use sift_scope_plan::window::OID_TIMESTAMP;
 use sift_scope_plan::window::OID_TIMESTAMPTZ;
 use sift_scope_plan::window::PG_DATEVAL_NOBEGIN;
 use sift_scope_plan::window::PG_DATEVAL_NOEND;
-use sift_scope_plan::window::PG_DT_NOBEGIN;
 use sift_scope_plan::window::PG_DT_NOEND;
 use sift_scope_plan::window::USECS_PER_DAY;
 use sift_scope_plan::window::WindowBoundItem;
 use sift_scope_plan::window::classify_month_group;
 use sift_scope_plan::window::classify_period_interval_op;
 use sift_scope_plan::window::date_plus_one;
-use sift_scope_plan::window::eval_range_bounds;
 use sift_scope_plan::window::is_period_day_int_op;
-use sift_scope_plan::window::normalize_interval;
 use sift_scope_plan::window::parse_time_grain;
 use sift_scope_plan::window::pg_days_to_ymd;
 use sift_scope_plan::window::pg_ymd_to_days;
@@ -78,10 +75,6 @@ fn window_calendar_and_interval_math() {
     assert_eq!(parse_time_grain("months"), Some(GRAIN_MONTH));
     assert_eq!(parse_time_grain("Weeks"), Some(GRAIN_WEEK));
     assert_eq!(parse_time_grain("hour"), None);
-
-    assert_eq!(normalize_interval(2, 3, 4, false, true), Some((-2, -3, -4)));
-    assert_eq!(normalize_interval(i32::MIN, 0, 0, false, true), None);
-    assert_eq!(normalize_interval(0, 0, 0, true, false), None);
 
     assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMP, FN_DATE_MI_INTERVAL), Some((false, true)));
     assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMPTZ, FN_DATE_PL_INTERVAL), None);
@@ -154,13 +147,6 @@ fn window_unwrap_range_and_whole_units() {
 
     let dt_utc = unwrap_date_trunc_bound(3, OID_TIMESTAMPTZ, OID_TIMESTAMPTZ, jan1, GRAIN_MONTH, BT_GREATER, true);
     assert!(dt_utc.ok && dt_utc.lo_val == feb1 && dt_utc.lo_strat == BT_GREATER_EQUAL);
-
-    let rng = eval_range_bounds(true, false, false, true, 10, false, true, 20);
-    assert!(rng.ok && !rng.is_empty && rng.lo == 10 && rng.hi == 21 && rng.hi_strat == BT_LESS);
-    let rng_inf = eval_range_bounds(false, false, true, false, 0, true, false, 0);
-    assert!(
-        rng_inf.ok && rng_inf.lo == PG_DT_NOBEGIN && rng_inf.hi == PG_DT_NOEND && rng_inf.hi_strat == BT_LESS_EQUAL
-    );
 
     let lo_b =
         [WindowBoundItem { is_const: true, is_null: false, btype: OID_TIMESTAMP, val: jan1, strat: BT_GREATER_EQUAL }];

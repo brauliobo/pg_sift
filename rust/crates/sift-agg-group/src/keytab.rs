@@ -195,20 +195,6 @@ pub fn compact_str_probe(
     }
 }
 
-/// Finds the next occupied slot index (`cur..cap`) in `SiftCompact.tab` where
-/// `(tab[idx * sw + cw] >> cshift) != 0`. Returns `Some(idx)` or `None`.
-#[must_use]
-pub fn compact_next_occupied_slot(
-    tab: &[u64],
-    cap: usize,
-    sw: usize,
-    cw: usize,
-    cshift: u32,
-    start: usize,
-) -> Option<usize> {
-    (start..cap).find(|&cur| (tab[cur * sw + cw] >> cshift) != 0)
-}
-
 /// Decodes key word `idx` from a string-keyed compact slot (`c.strk >= 0`).
 /// Returns `(value, is_non_null)`.
 #[inline]

@@ -148,17 +148,6 @@ pub const fn disk_new_page_use_data_alloc(is_index: bool, total_bytes: u64, dept
     d > meta_limit || (d > SIFT_CDDIR_FLAT_PAGES as u64 && !meta_has_spare)
 }
 
-/// Locates `target_part_id` in `part_ids`, checking `hint_idx` first before linear scan
-/// (`sift_col_delta_view_tail` in `dir_pg.c`).
-pub fn view_tail_find_index(part_ids: &[u64], hint_idx: Option<usize>, target_part_id: u64) -> Option<usize> {
-    if let Some(i) = hint_idx
-        && part_ids.get(i).copied() == Some(target_part_id)
-    {
-        return Some(i);
-    }
-    part_ids.iter().position(|&id| id == target_part_id)
-}
-
 /// Decodes `SiftColDeltaPageData` link/summary fields from an 8192-byte page.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CdPageSummary {

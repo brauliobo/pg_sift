@@ -2,7 +2,6 @@
 
 use sift_maint::standby::{
     ReplicationKind, STANDBY_DEFER_LAG, WalSenderSample, WalSenderState, blocks_tail, evaluate_senders,
-    standby_lag_drained,
 };
 
 fn streaming_sender(apply_lsn: u64) -> WalSenderSample {
@@ -39,13 +38,4 @@ fn evaluate_senders_low_lag_never_blocks_tail() {
     assert!(status_at.should_defer);
     assert!(blocks_tail(true, status_at));
     assert!(!blocks_tail(false, status_at));
-}
-
-#[test]
-fn standby_lag_hysteresis() {
-    let half = STANDBY_DEFER_LAG / 2;
-    assert!(standby_lag_drained(0));
-    assert!(standby_lag_drained(half - 1));
-    assert!(!standby_lag_drained(half));
-    assert!(!standby_lag_drained(STANDBY_DEFER_LAG));
 }

@@ -360,22 +360,6 @@ pub struct LcAggDescC {
     pub fclause: i32,
 }
 
-/// Finds `needle` in a flat `(offs, data)` string dictionary, returning `-2` when absent.
-pub fn lc_dict_find(offs: &[u32], data: &[u8], needle: &[u8]) -> i32 {
-    if offs.len() < 2 {
-        return -2;
-    }
-    let nstrings = offs.len() - 1;
-    for i in 0..nstrings {
-        let lo = offs[i] as usize;
-        let hi = offs[i + 1] as usize;
-        if hi >= lo && hi <= data.len() && &data[lo..hi] == needle {
-            return i as i32;
-        }
-    }
-    -2
-}
-
 #[inline]
 pub(crate) fn lc_eval_filter(f: LcFilterDescC, str_ids: &[i32; SIFT_SLC_MAX_STR]) -> bool {
     let idx = usize::from(f.str_idx);

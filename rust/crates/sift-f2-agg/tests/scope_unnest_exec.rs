@@ -5,8 +5,8 @@ use sift_f2_agg::scope::exec::{
     BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, FoldCellsArgs, GRAIN_MONTH,
     GRAIN_QUARTER, GRAIN_YEAR, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_IS_NULL,
     TopRowC, bin_band_agg_mask, bin_band_rows, bucket_end, bucket_start, eval_date_col_bound, eval_inf_bound,
-    eval_tz_to_ts_dst, intersect_sorted_keys, lc_bucket_of, lc_dict_find, quarter_end, quarter_of_month,
-    subset_sorted_i64, topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
+    eval_tz_to_ts_dst, intersect_sorted_keys, lc_bucket_of, quarter_end, quarter_of_month, subset_sorted_i64,
+    topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
 };
 use sift_f2_agg::scope::window_membership::{
     ScopeSpanC, SelectDimLevelArgs, bucket_months_range, check_int_fk_range, dist_window_split, map_dim_dist_days,
@@ -199,10 +199,6 @@ fn scope_core_and_ext_engines() {
     assert_eq!(eval_tz_to_ts_dst(100, 2, 95, 0, 10, BT_GREATER, false).0, BOUND_FALLBACK);
 
     // List cube table
-    let offs = [0u32, 3, 6];
-    let data = b"catdog";
-    assert_eq!(lc_dict_find(&offs, data, b"dog"), 1);
-    assert_eq!(lc_dict_find(&offs, data, b"fox"), -2);
     assert_eq!(lc_bucket_of(-1, GRAIN_YEAR), -1);
     let mut lc = ListCubeExecTable::new(2);
     let cells = [

@@ -110,13 +110,3 @@ pub fn plan_and_rewrite_estart(estart: &mut [u32], perm: &[i32]) -> (Vec<u32>, V
     estart[n] = total;
     (src, cnt)
 }
-
-/// Finds the first index of the trailing run of `subxid == sub` (`ordered` subxact rollback/commit).
-#[inline]
-pub fn trailing_sub_run_start(subxids: &[u32], sub: u32) -> usize {
-    let mut first = subxids.len();
-    while first > 0 && subxids[first - 1] == sub {
-        first -= 1;
-    }
-    first
-}

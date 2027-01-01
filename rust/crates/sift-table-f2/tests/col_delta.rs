@@ -35,10 +35,7 @@ use sift_table_f2::lock::mxid::{
     self, HoldAddOutcome, MX_STATUS_FOR_KEY_SHARE, MX_STATUS_FOR_NO_KEY_UPDATE, MX_STATUS_FOR_UPDATE,
     PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PgMxMember, XID_COMMITTED, XID_RUNNING, XidAskBuf,
 };
-use sift_table_f2::lock::spill::{
-    self, SIFT_ROWLOCK_SPILL_CAP, TouchedSpillRec, esc_allow_rel_whole, esc_eff_caps, pick_min_spill_cursor,
-    sort_dedup_spill_recs,
-};
+use sift_table_f2::lock::spill::{self, TouchedSpillRec, pick_min_spill_cursor, sort_dedup_spill_recs};
 use sift_table_f2::lock::touched::{TouchedCore, VecTouchedStorage};
 use sift_table_f2::lock::{
     LockTupleMode, RowLockEntry, RowLockKey, SIFT_ESC_PART_ALL, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_DELETED,
@@ -309,8 +306,6 @@ fn chain_ops_trail_placement_and_trackers() {
     assert!(chain::cd_page_append_room(0, 100) > 0);
     assert!(chain::disk_new_page_use_data_alloc(true, 1024, 5, false));
     assert!(!chain::disk_new_page_use_data_alloc(false, 1024, 99, false));
-    assert_eq!(chain::view_tail_find_index(&[10, 20, 30], Some(1), 20), Some(1));
-    assert_eq!(chain::view_tail_find_index(&[10, 20, 30], Some(0), 30), Some(2));
 
     let mut blks = [5u32, 2, 5, 1, 2];
     let n = sift_abi::sorted::sort_dedup(&mut blks);
@@ -416,8 +411,6 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert_eq!(rowlock_dirty_probe_entry(&e2), (17, 88));
 
     // Spill helpers.
-    assert_eq!(esc_eff_caps(32_768, 32_768, 1, 16_384, -1), (SIFT_ROWLOCK_SPILL_CAP, SIFT_ROWLOCK_SPILL_CAP));
-    assert!(esc_allow_rel_whole(100, 1, false, false));
     let mut recs = [
         TouchedSpillRec { key: RowLockKey::new(loc, 9), part_id: 1, xid: 10, subxid: 1 },
         TouchedSpillRec { key: RowLockKey::new(loc, 5), part_id: 1, xid: 10, subxid: 1 },

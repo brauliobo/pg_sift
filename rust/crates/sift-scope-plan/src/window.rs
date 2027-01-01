@@ -74,28 +74,6 @@ pub fn parse_time_grain(unit: &str) -> Option<u8> {
     }
 }
 
-/// Validates finiteness and optionally negates a PG `Interval`.
-#[inline]
-pub const fn normalize_interval(
-    month: i32,
-    day: i32,
-    time: i64,
-    not_finite: bool,
-    neg: bool,
-) -> Option<(i32, i32, i64)> {
-    if not_finite {
-        return None;
-    }
-    if neg {
-        if month == i32::MIN || day == i32::MIN || time == i64::MIN {
-            return None;
-        }
-        Some((-month, -day, -time))
-    } else {
-        Some((month, day, time))
-    }
-}
-
 /// True when `op_fn` shifts a `date` by an `int4` day count (`date +/- int4`, `int4 + date`).
 #[inline]
 pub const fn is_period_day_int_op(op_fn: u32) -> bool {
@@ -466,49 +444,6 @@ pub const fn unwrap_date_trunc_bound(
     DateTruncUnwrap { ok: true, lo_val: bound, lo_strat: out_strat | tz_flag, has_hi: false, hi_val: 0, hi_strat: 0 }
 }
 
-/// Converts one PG `RangeBound` into half-open `[lo, hi)` endpoint (`window.c::half_open_bound`).
-pub(crate) const fn half_open_bound(
-    is_date: bool,
-    lower: bool,
-    infinite: bool,
-    inclusive: bool,
-    val: i64,
-) -> Option<i64> {
-    if infinite {
-        let v = if is_date {
-            if lower { PG_DATEVAL_NOBEGIN as i64 } else { PG_DATEVAL_NOEND as i64 }
-        } else if lower {
-            PG_DT_NOBEGIN
-        } else {
-            PG_DT_NOEND
-        };
-        return Some(v);
-    }
-    if is_date {
-        let d = val as i32;
-        if d == PG_DATEVAL_NOBEGIN || d == PG_DATEVAL_NOEND {
-            return None;
-        }
-        if inclusive == lower {
-            return Some(val);
-        }
-        let Some(next) = date_plus_one(d) else {
-            return None;
-        };
-        return Some(next as i64);
-    }
-    if val == PG_DT_NOBEGIN || val == PG_DT_NOEND {
-        return None;
-    }
-    if inclusive == lower {
-        return Some(val);
-    }
-    if val >= PG_END_TIMESTAMP {
-        return None;
-    }
-    Some(val + 1)
-}
-
 /// Evaluates a deserialized date/timestamp range into half-open `[lo, hi)` bounds.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
 pub struct RangeBoundsEval {
@@ -518,37 +453,6 @@ pub struct RangeBoundsEval {
     pub lo_strat: i32,
     pub hi: i64,
     pub hi_strat: i32,
-}
-
-/// Evaluates `lower..upper` range bounds into `(lo, lo_strat, hi, hi_strat)`.
-pub const fn eval_range_bounds(
-    is_date: bool,
-    empty: bool,
-    lo_inf: bool,
-    lo_inc: bool,
-    lo_val: i64,
-    hi_inf: bool,
-    hi_inc: bool,
-    hi_val: i64,
-) -> RangeBoundsEval {
-    if empty {
-        return RangeBoundsEval {
-            ok: true,
-            is_empty: true,
-            lo: 0,
-            lo_strat: BT_GREATER_EQUAL,
-            hi: 0,
-            hi_strat: BT_LESS,
-        };
-    }
-    let Some(lo) = half_open_bound(is_date, true, lo_inf, lo_inc, lo_val) else {
-        return RangeBoundsEval { ok: false, is_empty: false, lo: 0, lo_strat: 0, hi: 0, hi_strat: 0 };
-    };
-    let Some(hi) = half_open_bound(is_date, false, hi_inf, hi_inc, hi_val) else {
-        return RangeBoundsEval { ok: false, is_empty: false, lo: 0, lo_strat: 0, hi: 0, hi_strat: 0 };
-    };
-    let hi_strat = if hi_inf { BT_LESS_EQUAL } else { BT_LESS };
-    RangeBoundsEval { ok: true, is_empty: false, lo, lo_strat: BT_GREATER_EQUAL, hi, hi_strat }
 }
 
 /// Extracted bound constant for `windows_whole_units`.

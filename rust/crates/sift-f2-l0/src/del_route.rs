@@ -33,20 +33,6 @@ pub fn del_slab_hits(sorted_tids: &[u64], recs: &[PendDelRec]) -> (usize, Vec<bo
     (count, hits)
 }
 
-/// Returns `true` if any unresolved delete TID in `tids[..n]` may lie within `[tid_min, tid_max]`
-/// of a part (or if `tid_max == 0`, meaning TID bounds are absent).
-pub fn part_may_hold_dels(tids: &[u64], done: &[bool], tid_min: u64, tid_max: u64) -> bool {
-    if tid_max == 0 {
-        return true;
-    }
-    for (&tid, &is_done) in tids.iter().zip(done.iter()) {
-        if !is_done && tid >= tid_min && tid <= tid_max {
-            return true;
-        }
-    }
-    false
-}
-
 /// Counts unresolved entries (`!done[i]`).
 #[inline]
 pub fn count_unresolved(done: &[bool]) -> usize {
