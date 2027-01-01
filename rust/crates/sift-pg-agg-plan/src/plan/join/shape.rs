@@ -677,7 +677,7 @@ pub fn join_demotes_lateral_fact(
             else {
                 continue;
             };
-            if crate::plan::unnest::jsonb::unnest_rte_joined_inner(root.cast(), other.cast(), elem.cast(), &mut dummy)?
+            if crate::plan::unnest::jsonb::unnest_rte_joined_inner(root_r, other_r, elem_r, &mut dummy)?
                 || join_host::ext::series_rte(root_r, other_r, elem_r)?.is_some()
             {
                 return Ok(true);

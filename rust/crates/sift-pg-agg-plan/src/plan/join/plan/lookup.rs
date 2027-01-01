@@ -476,8 +476,7 @@ fn try_fact(
     let mut js = *stmt;
     note_try_fact();
     if let Some(elem_r) = elem_r {
-        let ok_un =
-            crate::plan::unnest::jsonb::unnest_rte_joined_inner(root.cast(), fact.cast(), elem.cast(), &mut sh.rte)?;
+        let ok_un = crate::plan::unnest::jsonb::unnest_rte_joined_inner(root_r, fact_r, elem_r, &mut sh.rte)?;
         if !ok_un {
             let Some(series) = join_host::ext::series_rte(root_r, fact_r, elem_r)? else { return Ok(()) };
             sh.series = series.as_ptr();
