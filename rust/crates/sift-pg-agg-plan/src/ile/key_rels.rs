@@ -11,7 +11,7 @@ use crate::plan::abi::star::{
 };
 use crate::plan::join::search::exports::join_key_op;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
-use sift_abi::{HostPlannerInfo, PgList, PgNode};
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::planner;
@@ -116,7 +116,7 @@ fn is_closed(expr: Expr<'_>) -> Result<bool, SiftError> {
 }
 /// Reads only columns of relations that `map` gives a new index.
 pub(super) fn is_mapped(expr: Expr<'_>, map: &[u32]) -> Result<bool, SiftError> {
-    Ok(remap_columns_impl(raw(expr), map)?.1)
+    Ok(remap_columns_impl(expr, map)?.1)
 }
 pub(super) fn has_rls(root: Root<'_>, entry: PgRef<'_, sys::RangeTblEntry>) -> Result<bool, SiftError> {
     root_rte_has_rls_impl(raw_root(root), entry.as_ptr().cast())
@@ -589,7 +589,7 @@ pub(super) fn key_map(root: Root<'_>, among: &[Rel<'_>]) -> Vec<u32> {
 pub fn keys_query<'a>(
     root: Root<'a>,
     among: &[Rel<'_>],
-    quals: *mut PgList,
+    quals: PgListRef<'_, Node>,
     columns: PgListRef<'_, Node>,
 ) -> Result<Option<PgRef<'a, sys::Query>>, SiftError> {
     keys_query_build(root, among, quals, columns, &key_map(root, among))

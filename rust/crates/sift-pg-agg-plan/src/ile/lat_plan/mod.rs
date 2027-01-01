@@ -1,3 +1,4 @@
+use super::key_rels::{Expr, Rel, Root};
 use super::lat_keys::{
     key_cols_impl, key_cols_query_impl, lift_outer_cols_impl, remap_columns_impl, subquery_rte_impl,
 };
@@ -7,11 +8,10 @@ use crate::abi::consts::TIDOID;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_PROJECTION_PATH, TAG_VAR, add_named_target, add_target, copy_object, index_opt_keys, list_append,
-    list_concat, list_copy, list_len, node_tag, pg_globals, remap_var, set_join_quals, u64_ptr,
+    TAG_CONST, TAG_VAR, add_named_target, add_target, copy_object, index_opt_keys, list_append, list_concat, list_copy,
+    list_len, node_tag, pg_globals, remap_var, set_join_quals, u64_ptr,
 };
 use crate::ile_pg_entry;
-use crate::pg::PlanRootOpt;
 use crate::plan::abi::join::CSiftAggLateralDim;
 use crate::plan::bridge::ast_helpers::{make_query_impl, single_rel_query_impl, sort_clause_impl};
 use crate::plan::consts::{
@@ -29,15 +29,15 @@ use core::ptr;
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_sys::pg as sys;
+
 use sift_pg_base::pg::{
-    borrow::{PgListRef, PgRef},
+    borrow::{PgListRef, PgRef, PgSet},
     exprs, planner,
 };
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{IndexOptInfo, Node, Query};
-const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Tie<'a> {
     pub key: PgRef<'a, Node>,
@@ -58,11 +58,11 @@ impl Default for Ties<'_> {
         Self { keys: Vec::new(), rest: PgListRef::NIL, gates: PgListRef::NIL, gate_quals: Vec::new() }
     }
 }
-pub fn count_of(n: *mut PgNode) -> Result<i64, SiftError> {
-    if n.is_null() {
+pub fn count_of(n: Expr<'_>) -> Result<i64, SiftError> {
+    let Some(n) = n else {
         return Ok(-1);
-    }
-    let c = native::expression_ptr(n, 2, 0)?;
+    };
+    let c = native::expression_ptr(n.as_ptr().cast(), 2, 0)?;
     if c.is_null() || node_tag(c) != TAG_CONST {
         return Ok(-1);
     }
@@ -72,26 +72,25 @@ pub fn count_of(n: *mut PgNode) -> Result<i64, SiftError> {
     }
     Ok(pg_fields::const_int(c.cast()) as i64)
 }
-pub fn needed_column(attrs: *const PgNode, attno: i16, fl_low: i32) -> Result<bool, SiftError> {
-    Ok(native::bitmap_bool(attrs.cast_mut(), 1, (i32::from(attno) - fl_low) as i64 as u64)?
-        || native::bitmap_bool(attrs.cast_mut(), 1, (-fl_low) as i64 as u64)?)
+pub fn needed_column(attrs: PgSet<'_>, attno: i16, fl_low: i32) -> bool {
+    attrs.contains((i32::from(attno) - fl_low) as u32) || attrs.contains((-fl_low) as u32)
 }
 pub fn visible_outputs(
-    attrs: *const PgNode,
-    q: *mut PgNode,
+    attrs: PgSet<'_>,
+    query: PgRef<'_, Query>,
     fl_low: i32,
 ) -> Result<(*mut PgNode, *mut PgList), SiftError> {
-    let tl = pg_fields::targets(q.cast());
     let mut visible: *mut PgList = ptr::null_mut();
     let mut junk: *mut PgList = ptr::null_mut();
-    for te in crate::plan::host::client::list_ptrs(tl.cast()) {
+    for target in query.target_list().of::<sys::TargetEntry>() {
+        let te = target.as_ptr().cast::<PgNode>();
         let meta = pg_fields::target_info(te.cast());
         if (meta & 1) != 0 {
             junk = list_append(junk, te)?;
         } else {
             let sgref = ((meta >> 1) & 0xffff_ffff) as u32;
             let resno = ((meta >> 33) & 0xffff) as i16;
-            if sgref == 0 && !needed_column(attrs, resno, fl_low)? {
+            if sgref == 0 && !needed_column(attrs, resno, fl_low) {
                 let ex = pg_fields::target_expr(te.cast());
                 let nul = native::operand_ptr(
                     16,
@@ -107,27 +106,27 @@ pub fn visible_outputs(
     }
     Ok((visible.cast(), junk))
 }
-pub fn scan_of(mut p: *const PgNode) -> Result<*const PgNode, SiftError> {
-    while !p.is_null() && matches!(node_tag(p), LAT_PLAN_TAG_LIMIT_PATH | TAG_PROJECTION_PATH) {
-        p = u64_ptr(native::path_info_raw(p as *mut _)?[1]);
+pub fn scan_of(mut path: PgRef<'_, sys::Path>) -> Option<PgRef<'_, sys::Path>> {
+    loop {
+        path = if let Some(limit) = path.cast::<sys::LimitPath>() {
+            limit.subpath()?
+        } else if let Some(projection) = path.cast::<sys::ProjectionPath>() {
+            projection.subpath()?
+        } else {
+            return Some(path);
+        };
     }
-    Ok(p)
 }
-pub fn native_scan(lateral: *const PgNode) -> Result<*const PgNode, SiftError> {
-    let subroot = fields::relation((lateral.cast_mut()).cast())[2];
-    // SAFETY: a planned subquery keeps its planner state.
-    let paths = unsafe { planner::final_paths(planner::live(crate::pg::node_ptr(subroot))?)? };
-    let mut best: *const PgNode = ptr::null();
-    let mut bcost = 0.0f64;
-    for path in paths.iter() {
-        let p = path.map_or(ptr::null_mut(), |path| path.as_ptr().cast::<PgNode>());
-        let pc = f64::from_bits(native::path_facts_raw(p)?[4]);
-        if best.is_null() || pc < bcost {
-            best = p;
-            bcost = pc;
+pub fn native_scan(lateral: Rel<'_>) -> Result<Option<PgRef<'_, sys::Path>>, SiftError> {
+    let subroot = lateral.subroot().ok_or_else(|| SiftError::invariant("missing lateral planner"))?;
+    let mut best: Option<PgRef<'_, sys::Path>> = None;
+    let paths = planner::final_paths(subroot)?;
+    for path in paths.of::<sys::Path>() {
+        if best.is_none_or(|p| path.total_cost() < p.total_cost()) {
+            best = Some(path);
         }
     }
-    scan_of(best)
+    Ok(best.and_then(scan_of))
 }
 pub fn add_sort_clause(q: *mut PgNode, te: *mut PgNode, out: &mut *mut PgList) -> Result<bool, SiftError> {
     let sgc = sort_clause_impl(q, te)?;
@@ -138,13 +137,14 @@ pub fn add_sort_clause(q: *mut PgNode, te: *mut PgNode, out: &mut *mut PgList) -
     Ok(true)
 }
 pub fn init_dim_query(
-    attrs: *const PgNode,
-    sub: *const PgNode,
+    attrs: PgSet<'_>,
+    sub: PgRef<'_, Query>,
     t: &Ties<'_>,
     fl_low: i32,
 ) -> Result<(*mut PgNode, *mut PgList, Vec<*mut PgNode>), SiftError> {
-    let q = copy_object(sub)?;
-    let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
+    let q = copy_object(sub.as_ptr().cast())?;
+    let query = unsafe { planner::live(q)? };
+    let (vis, junk) = visible_outputs(attrs, query, fl_low)?;
     let mut tl = vis;
     let rq = if t.rest.is_empty() {
         ptr::null_mut()
@@ -165,8 +165,8 @@ fn make_tid_te() -> Result<*mut PgNode, SiftError> {
     native::state_ptr(tid_v, 8, 0, c"sift_tid".as_ptr() as *mut PgNode, 1)
 }
 pub fn dimension_query(
-    attrs: *const PgNode,
-    sub: *const PgNode,
+    attrs: PgSet<'_>,
+    sub: PgRef<'_, Query>,
     t: &Ties<'_>,
     unique: bool,
     ix: Option<PgRef<'_, IndexOptInfo>>,
@@ -237,8 +237,8 @@ pub fn dimension_query(
     Ok(q)
 }
 pub fn ranked_query(
-    attrs: *const PgNode,
-    sub: *const PgNode,
+    attrs: PgSet<'_>,
+    sub: PgRef<'_, Query>,
     t: &Ties<'_>,
     from: i64,
     to: i64,
@@ -317,18 +317,18 @@ pub fn ranked_query(
     single_rel_query_impl(rte, ptr::null_mut(), u64_p(qual), tlist)
 }
 pub fn keyed_query(
-    attrs: *const PgNode,
-    sub: PgRef<'_, sift_pg_sys::pg::Query>,
-    keys: *mut PgNode,
+    attrs: PgSet<'_>,
+    sub: PgRef<'_, Query>,
+    keys: PgRef<'_, Query>,
     t: &Ties<'_>,
     cols: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
     fl_low: i32,
 ) -> Result<*mut PgNode, SiftError> {
     let s = key_cols_query_impl(sub, cols)?;
     let rtes = native::expression_ptr(
-        subquery_rte_impl(keys, c"sift_keys".as_ptr(), false)?,
+        subquery_rte_impl(keys, c"sift_keys", false)?,
         13,
-        subquery_rte_impl(s, c"sift_probe".as_ptr(), true)?,
+        subquery_rte_impl(unsafe { planner::live(s)? }, c"sift_probe", true)?,
     )?;
     let from = native::expression_ptr(planner::range_ref(1)?.cast(), 13, planner::range_ref(2)?)?;
     let q = make_query_impl(rtes.cast(), 0, from, 0, ptr::null_mut())?;
@@ -338,7 +338,7 @@ pub fn keyed_query(
         let meta = pg_fields::target_info(te.cast());
         if (meta & 1) == 0 {
             let resno = ((meta >> 33) & 0xffff) as i16;
-            let ex = if needed_column(attrs, resno, fl_low)? {
+            let ex = if needed_column(attrs, resno, fl_low) {
                 native::operand_ptr(20, 2, te, 0, ptr::null_mut())?
             } else {
                 let oe = pg_fields::target_expr(te.cast());
@@ -371,7 +371,7 @@ pub fn dimension_rel(
     out: &mut CSiftAggLateralDim,
     fl_low: i32,
 ) -> Result<*mut PgNode, SiftError> {
-    if needed_column(attrs.as_ptr().cast(), 0, fl_low)? {
+    if needed_column(attrs, 0, fl_low) {
         return Ok(ptr::null_mut());
     }
     let ptl =
@@ -426,13 +426,12 @@ pub fn dimension_rel(
             }
         }
     }
-    let dim = crate::ile::pg::make_subquery_dim_rel(root, lateral.as_ptr().cast(), relid, target, sub.as_ptr().cast())?;
+    let dim = crate::ile::pg::make_subquery_dim_rel(root, lateral, relid, target, sub)?;
     let mut qok = true;
     for restriction in lateral.baserestrictinfo().of::<sift_pg_sys::pg::RestrictInfo>() {
         let ri = restriction.as_ptr().cast::<PgNode>();
         let c = if let Some(map) = map {
-            let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-            let (rem, ok) = remap_columns_impl(cl.cast(), map)?;
+            let (rem, ok) = remap_columns_impl(restriction.clause(), map)?;
             qok &= ok;
             native::make_ptr(8, 8, ri, rem, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?
         } else {
@@ -442,23 +441,21 @@ pub fn dimension_rel(
     }
     Ok(if qok { dim } else { ptr::null_mut() })
 }
-pub fn attach_dim_path(dim: *mut PgNode, subpath: PgRef<'_, sift_pg_sys::pg::Path>) -> Result<(), SiftError> {
-    let subpath = subpath.as_ptr().cast::<PgNode>();
-    let spw = native::path_facts_raw(subpath)?;
-    let g = pg_globals()?;
-    let tot = f64::from_bits(spw[4]) + g.cpu_tuple_cost * f64::from_bits(spw[5]);
-    leaf::subquery_path(dim, subpath, tot)?;
+pub fn attach_dim_path(dim: Rel<'_>, subpath: PgRef<'_, sys::Path>) -> Result<(), SiftError> {
+    let tot = subpath.total_cost() + pg_globals()?.cpu_tuple_cost * subpath.rows();
+    leaf::subquery_path(dim.as_ptr().cast(), subpath.as_ptr().cast(), tot)?;
     Ok(())
 }
 pub fn ungated_sub(
-    sub: *const PgNode,
+    sub: PgRef<'_, Query>,
     t: &Ties<'_>,
-    attrs: *const PgNode,
+    attrs: PgSet<'_>,
     map: Option<&[u32]>,
     fl_low: i32,
 ) -> Result<*mut PgNode, SiftError> {
-    let q = copy_object(sub)?;
-    let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(sub.cast())) as *const _)?);
+    let q = copy_object(sub.as_ptr().cast())?;
+    let query = unsafe { planner::live(q)? };
+    let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(sub.as_ptr().cast())) as *const _)?);
     let mut quals: *mut PgList = ptr::null_mut();
     for ql in crate::plan::host::client::list_ptrs(conjs.cast()) {
         if !t.gate_quals.iter().any(|gate| gate.as_ptr().cast() == ql) {
@@ -467,9 +464,9 @@ pub fn ungated_sub(
     }
     let qn = u64_ptr::<PgNode>(native_ast::explicit(quals.cast())?);
     set_join_quals(q, qn.cast());
-    let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
+    let (vis, junk) = visible_outputs(attrs, query, fl_low)?;
     fd_set_ptr(q, FD_QUERY_TARGETLIST, list_concat(vis.cast(), junk)?.cast::<PgNode>());
-    map.map_or(Ok(q), |map| lift_outer_cols_impl(q, map))
+    map.map_or(Ok(q), |map| lift_outer_cols_impl(query, map))
 }
 #[derive(Debug)]
 pub struct DimSup<'a> {
@@ -490,8 +487,8 @@ pub struct KeyedSup<'a> {
 }
 pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
     ile_pg_entry!(ptr::null_mut(), {
-        let c = unsafe { &*arg.cast::<DimSup<'_>>() };
-        let dq = dimension_query(attrs, c.sub.as_ptr().cast(), c.t, c.unique, c.ix, c.fl_low)?;
+        let (c, attrs) = unsafe { (&*arg.cast::<DimSup<'_>>(), PgSet::from_raw(attrs.cast())) };
+        let dq = dimension_query(attrs, c.sub, c.t, c.unique, c.ix, c.fl_low)?;
         if dq.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -503,35 +500,24 @@ pub unsafe extern "C" fn dim_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *
 pub unsafe extern "C" fn keyed_sup_cb(attrs: *const PgNode, arg: *mut PgNode) -> *mut PgNode {
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: `keyed_sup_cb` is invoked with `&KeyedSup` holding a live `cols` PG list.
-        let c = unsafe { &*arg.cast::<KeyedSup<'_>>() };
-        let sub = ungated_sub(c.sub.as_ptr().cast(), c.t, attrs, c.map, c.fl_low)?;
+        let (c, attrs) = unsafe { (&*arg.cast::<KeyedSup<'_>>(), PgSet::from_raw(attrs.cast())) };
+        let sub = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)?;
         if sub.is_null() {
             return Ok(ptr::null_mut());
         }
-        keyed_query(attrs, unsafe { planner::live(sub)? }, c.keys.as_ptr().cast(), c.t, c.cols, c.fl_low)
+        keyed_query(attrs, unsafe { planner::live(sub)? }, c.keys, c.t, c.cols, c.fl_low)
     })
 }
 pub use super::lat_run::*;
-pub unsafe fn sift_agg_lateral_adopt(
-    root: PlanRootOpt<'_>,
-    dim_paths: PgListRef<'_, Node>,
-    dim_plans: PgListRef<'_, Node>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(root_r) = sift_pg_base::pg::borrow::PgRef::from_raw(root.as_ptr().cast()) else {
-            return Ok(());
-        };
-        for (p, plan) in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(dim_paths.as_ptr().cast())
-            .zip(sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(dim_plans.as_ptr().cast()))
-        {
-            let parent = native::path_facts_raw(p)?[7];
-            if let (Some(dim_r), Some(plan_r)) = (
-                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(parent).cast()),
-                sift_pg_base::pg::borrow::PgRef::from_raw(plan.cast()),
-            ) {
-                register_dim(root_r, dim_r, plan_r)?;
-            }
+pub fn sift_agg_lateral_adopt(
+    root: Root<'_>,
+    dim_paths: PgListRef<'_, sys::Path>,
+    dim_plans: PgListRef<'_, sys::Plan>,
+) -> Result<(), SiftError> {
+    for (path, plan) in dim_paths.iter().zip(dim_plans.iter()) {
+        if let (Some(dim), Some(plan)) = (path.and_then(|p| p.parent()), plan) {
+            register_dim(root, dim, plan)?;
         }
-        Ok(())
     }
+    Ok(())
 }

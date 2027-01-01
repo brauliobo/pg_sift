@@ -282,7 +282,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
         fd_set_ptr(te, FD_TARGETENTRY_EXPR, nex);
     }
     fd_set_ptr(sub, FD_QUERY_TARGETLIST, sub_tl.cast::<c_void>());
-    let sub_rte = subquery_rte_impl(sub, c"sift_keys_base".as_ptr(), false)?;
+    let sub_rte = subquery_rte_impl(unsafe { planner::live(sub)? }, c"sift_keys_base", false)?;
     let new_rt = native::cons_ptr(sub_rte as *mut _, lat_rtes as *mut _)?;
     fd_set_ptr(keys, FD_QUERY_RTABLE, new_rt);
     fd_set_ptr(keys, FD_QUERY_RTEPERMINFOS, ptr::null_mut::<PgNode>());

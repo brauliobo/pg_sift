@@ -199,14 +199,24 @@ pub(super) fn opexpr_binary(n: super::key_rels::Expr<'_>) -> Option<(Operand<'_>
 }
 pub fn make_subquery_dim_rel(
     root: PgRef<'_, sys::PlannerInfo>,
-    template: *const PgNode,
+    template: super::key_rels::Rel<'_>,
     relid: u32,
     target: PgRef<'_, sys::PathTarget>,
-    sub: *mut PgNode,
+    sub: super::key_rels::Root<'_>,
 ) -> Result<*mut PgNode, SiftError> {
     planner::cost_target(root, target)?;
     let target = target.as_ptr().cast::<PgNode>();
-    native::make_ptr(8, 6, template.cast_mut(), u64::from(relid), 1, target, sub, 0, core::ptr::null_mut())
+    native::make_ptr(
+        8,
+        6,
+        template.as_ptr(),
+        u64::from(relid),
+        1,
+        target,
+        sub.as_ptr().cast(),
+        0,
+        core::ptr::null_mut(),
+    )
 }
 #[inline]
 pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {

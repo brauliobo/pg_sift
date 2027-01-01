@@ -1,4 +1,4 @@
-use super::key_rels::{Rel, Root, clauses, raw_root};
+use super::key_rels::{Expr, Rel, Root, clauses, raw};
 use super::lat_plan::Tie;
 use super::native;
 use super::safety::{agg_node_alone, outer_refs_node_impl};
@@ -8,7 +8,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_COERCE_VIA_IO, TAG_CONST,
-    TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY,
+    TAG_FUNCEXPR, TAG_JSON_EXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY,
     TAG_SCALAR_ARRAY_OP, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, add_named_target, copy_object, index_opt_keys,
     list_append, list_copy, list_len, list_nth, node_tag, opexpr_binary, raise_cte_level, remap_var, tree_mutate,
     u64_ptr,
@@ -21,7 +21,7 @@ use crate::plan::host::fields::{
     FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_PERMINFOINDEX,
     FD_RANGETBLENTRY_SECURITYQUALS,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_abi::{PgList, PgNode};
@@ -34,6 +34,7 @@ use sift_pg_base::pg::{
     exprs, tree,
 };
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::{Node, pg};
 const LAT_KEYS_TAG_RTE: i32 = 25;
 const LAT_KEYS_TAG_ROW_CMP: i32 = 26;
@@ -96,9 +97,9 @@ fn mutate_key_cols(
         Ok(MutAction::Recurse)
     })
 }
-pub fn lift_outer_cols_impl(sub: *const PgNode, map: &[u32]) -> Result<*mut PgNode, SiftError> {
+pub fn lift_outer_cols_impl(sub: PgRef<'_, sys::Query>, map: &[u32]) -> Result<*mut PgNode, SiftError> {
     let mut ok = true;
-    let q = tree_mutate(copy_object(sub)?, true, 0, |n| {
+    let q = tree_mutate(copy_object(sub.as_ptr().cast())?, true, 0, |n| {
         if node_tag(n) != TAG_VAR {
             return Ok(MutAction::Recurse);
         }
@@ -122,20 +123,16 @@ pub fn lift_outer_cols_impl(sub: *const PgNode, map: &[u32]) -> Result<*mut PgNo
     })?;
     Ok(if ok { q } else { ptr::null_mut() })
 }
-pub fn subquery_rte_impl(sub: *mut PgNode, name: *const c_char, lateral: bool) -> Result<*mut PgNode, SiftError> {
-    let tl = pg_fields::targets(sub.cast());
+pub fn subquery_rte_impl(sub: PgRef<'_, sys::Query>, name: &CStr, lateral: bool) -> Result<*mut PgNode, SiftError> {
     let mut cols: *mut PgList = ptr::null_mut();
-    for te in crate::plan::host::client::list_ptrs(tl.cast()) {
-        if (pg_fields::target_info(te.cast()) & 1) == 0 {
-            let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            let cname = if rn.is_null() { c"c".as_ptr() as *mut PgNode } else { rn.cast() };
-            let s = native::string_ptr(cname)?;
-            cols = list_append(cols, s)?;
-        }
+    for te in sub.target_list().of::<sys::TargetEntry>().filter(|te| !te.resjunk()) {
+        let name = te.resname().unwrap_or(c"c");
+        cols = list_append(cols, native::string_ptr(name.as_ptr().cast())?)?;
     }
-    native::make_ptr(8, 2, sub, u64::from(lateral), name, cols, ptr::null_mut(), 0, ptr::null_mut())
+    native::make_ptr(8, 2, sub.as_ptr(), u64::from(lateral), name.as_ptr(), cols, ptr::null_mut(), 0, ptr::null_mut())
 }
-pub fn remap_columns_impl(n: *mut PgNode, map: &[u32]) -> Result<(*mut PgNode, bool), SiftError> {
+pub fn remap_columns_impl(node: Expr<'_>, map: &[u32]) -> Result<(*mut PgNode, bool), SiftError> {
+    let n = raw(node);
     if n.is_null() {
         return Ok((ptr::null_mut(), true));
     }
@@ -168,8 +165,9 @@ pub fn remap_columns_impl(n: *mut PgNode, map: &[u32]) -> Result<(*mut PgNode, b
     })?;
     Ok((out, ok))
 }
-pub fn gated_probe_impl(probe: *const PgNode, gates: *mut PgList) -> Result<*const PgNode, SiftError> {
-    let cond = u64_ptr::<PgNode>(native_ast::explicit(gates.cast())?);
+pub fn gated_probe_impl(expr: PgRef<'_, Node>, gates: PgListRef<'_, Node>) -> Result<*const PgNode, SiftError> {
+    let probe = expr.as_ptr().cast::<PgNode>().cast_const();
+    let cond = u64_ptr::<PgNode>(native_ast::explicit(gates.as_ptr().cast())?);
     let res = copy_object(probe)?;
     let ty = native_ast::expr_type(probe.cast())?;
     let tm = native_ast::typmod(probe.cast())?;
@@ -213,13 +211,10 @@ pub fn classify_expr_kind(n: NodeOpt<'_>) -> Result<u64, SiftError> {
         _ => 0,
     })
 }
-fn keys_rte(
-    root: *mut sift_abi::HostPlannerInfo,
-    q: *mut PgNode,
-    rti: u32,
-    map: &[u32],
-) -> Result<*mut PgNode, SiftError> {
-    let rte = copy_object(native::rte_ptr(root as *mut _, u64::from(rti))?)?;
+fn keys_rte(planner: Root<'_>, query: PgRef<'_, sys::Query>, rti: u32, map: &[u32]) -> Result<*mut PgNode, SiftError> {
+    let q = query.as_ptr().cast::<PgNode>();
+    let root = planner.as_ptr();
+    let rte = copy_object(native::rte_ptr(root.cast(), u64::from(rti))?)?;
     let rw = fields::rte((rte).cast());
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
@@ -260,23 +255,25 @@ fn keys_rte(
         fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, list_len(qperms.cast_const().cast()) as u64);
     }
     fd_set_ptr(rte, FD_RANGETBLENTRY_SECURITYQUALS, ptr::null_mut::<PgNode>());
-    let (fns, ok) = remap_columns_impl(u64_ptr(rw[4]), map)?;
+    let (fns, ok) =
+        remap_columns_impl(unsafe { planner::live::<sys::RangeTblEntry, _>(rte)? }.functions().node(), map)?;
     fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, fns);
     Ok(if ok { rte } else { ptr::null_mut() })
 }
 pub fn keys_query_build<'a>(
     root: Root<'a>,
     among: &[Rel<'_>],
-    quals_in: *mut PgList,
+    quals_in: PgListRef<'_, Node>,
     cols: PgListRef<'_, Node>,
     map: &[u32],
-) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Query>>, SiftError> {
-    let mut quals = list_copy(quals_in)?;
+) -> Result<Option<PgRef<'a, sift_pg_sys::pg::Query>>, SiftError> {
+    let mut quals = list_copy(quals_in.as_ptr().cast())?;
     let q = make_query_impl(ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut())?;
+    let query = unsafe { planner::live(q)? };
     let mut rtable: *mut PgList = ptr::null_mut();
     let mut from: *mut PgList = ptr::null_mut();
     for rel in among {
-        let rte = keys_rte(raw_root(root), q, rel.relid(), map)?;
+        let rte = keys_rte(root, query, rel.relid(), map)?;
         if rte.is_null() {
             return Ok(None);
         }
@@ -329,15 +326,16 @@ pub fn keys_query_build<'a>(
     Ok(Some(query))
 }
 pub fn keys_order(
-    q: *mut PgNode,
+    query: PgRef<'_, sys::Query>,
     cols: PgListRef<'_, Node>,
     ties: &[Tie<'_>],
-    scan: *const PgNode,
+    scan: Option<PgRef<'_, sys::Path>>,
 ) -> Result<(), SiftError> {
-    if node_tag(scan) != TAG_INDEX_PATH {
+    let q = query.as_ptr().cast::<PgNode>();
+    let Some(scan) = scan.and_then(PgRef::cast::<sys::IndexPath>) else {
         return Ok(());
-    }
-    let pw = native::path_info_raw(scan as *mut _)?;
+    };
+    let pw = native::path_info_raw(scan.as_ptr().cast())?;
     let ix = u64_ptr::<c_void>(pw[2]);
     let iclauses = u64_ptr::<c_void>(pw[6]);
     let sfw = native::make_raw(12, ix, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;

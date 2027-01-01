@@ -358,7 +358,7 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
         // SAFETY: the new restriction belongs to the root planner.
         joined = PlainRelDim::Anti(unsafe { planner::live(ri)? });
     }
-    let dim = crate::ile::pg::make_subquery_dim_rel(root, rel.as_ptr().cast(), relid, target, sub)?;
+    let dim = crate::ile::pg::make_subquery_dim_rel(root, rel, relid, target, planned)?;
     let g = pg_globals()?;
     let tot = exists_rel_subquery_cost(subpath.total_cost(), subpath.rows(), g.cpu_tuple_cost);
     leaf::subquery_path(dim, subpath.as_ptr().cast(), tot)?;
