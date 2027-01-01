@@ -14,6 +14,7 @@ use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
 use crate::f2::storage::l0::rows::SlabGranules;
 use crate::host::CSiftColDeltaDiskReader;
+use crate::host::{PageVisit, ReverseVisitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::bytes::{u16_at, u32_at};
@@ -347,8 +348,7 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
     part_id: u32,
     ver: u64,
     anchor: *const CCdAnchor,
-    cb: unsafe extern "C" fn(*mut c_void, *const c_char, c_int),
-    arg: *mut c_void,
+    visit: PageVisit<'_, ReverseVisitFn>,
 ) -> Result<*const c_char, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
                 head_mask: ptr::null_mut(),
             };
             let reader = crate::host::sift_col_delta_disk_reader(&mut disk);
-            crate::host::sift_col_delta_walk_reverse(anchor.cast(), &reader, (cb as *mut u8).cast(), arg)
+            crate::host::sift_col_delta_walk_reverse(anchor.cast(), &reader, visit)
         })
     }
 }

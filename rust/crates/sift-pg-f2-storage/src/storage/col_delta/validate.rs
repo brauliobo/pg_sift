@@ -14,6 +14,7 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
+use crate::host::{PageVisit, ReverseVisitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -351,8 +352,7 @@ unsafe fn collect_part(
             entry.part_id as u32,
             version,
             anchor,
-            count_part_moves_cb,
-            (&raw mut bound).cast(),
+            PageVisit::new(count_part_moves_cb as ReverseVisitFn, &mut bound),
         )?;
         if !why.is_null() {
             return Err(cd_corrupt(index, why, entry.part_id, true));
@@ -365,8 +365,7 @@ unsafe fn collect_part(
             entry.part_id as u32,
             version,
             anchor,
-            part_moves_page_cb,
-            core::ptr::from_mut(moves).cast(),
+            PageVisit::new(part_moves_page_cb as ReverseVisitFn, moves),
         );
         if let Some(e) = moves.err.take() {
             return Err(e);

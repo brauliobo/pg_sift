@@ -364,14 +364,12 @@ unsafe fn widened_view(
                 }
             }
             if rows.is_empty() {
-                crate::host::sift_col_delta_patch_widened(
-                    &*(*(*p).r).gb.cast(),
-                    attno,
-                    scale,
-                    sift_pg_base::guard::opt_slice_mut(nulls, n),
-                    sift_pg_base::guard::opt_slice_mut(ss, n),
-                    sift_pg_base::guard::opt_slice_mut(lens, n),
-                )?;
+                crate::host::sift_col_delta_patch_widened(&*(*(*p).r).gb.cast(), attno, scale, |r, value| {
+                    assert!(r < n, "a column delta row past the end of its granule");
+                    nulls.add(r).write(value.is_none());
+                    ss.add(r).write(value.map_or(ptr::null(), |v| v.as_ptr().cast()));
+                    lens.add(r).write(value.map_or(0, |v| v.len() as u32));
+                })?;
             }
             Ok(())
         })();

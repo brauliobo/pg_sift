@@ -245,6 +245,8 @@ pub use sift_pg_table::leaf::cd_exec::{ChainRead, read_chain_view};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::cd_fold::sift_col_delta_patch_widened;
 #[cfg(feature = "host-pg")]
+pub use sift_pg_table::leaf::cd_fold::{PageVisit, ReverseVisitFn};
+#[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::vac::{DeadRowRule, SettleLimits, VacuumTable, settle};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::row::orch::row_pack_check_rs;
