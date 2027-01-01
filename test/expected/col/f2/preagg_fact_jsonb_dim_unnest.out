@@ -127,6 +127,10 @@ BEGIN
         has_stored := COALESCE((p->'Sift'->'Granules'->>'Answered From Stored Aggregates')::int, 0) > 0;
     END IF;
 
+    IF p_require_zero AND NOT zscan THEN
+        RAISE WARNING '% scanned rows, snapshot %, plan %', p_case, pg_current_snapshot(), p;
+    END IF;
+
     EXECUTE 'DROP TABLE IF EXISTS pg_temp._q_on';
     EXECUTE 'DROP TABLE IF EXISTS pg_temp._q_off';
     EXECUTE 'CREATE TEMP TABLE _q_on AS ' || p_sql;
