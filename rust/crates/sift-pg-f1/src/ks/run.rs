@@ -16,7 +16,7 @@ use sift_keystore::run_ops::{
 use sift_keystore::view::RunKey;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
-pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE};
+pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, VRUN_HEAD_SIZE};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
 use crate::host::sift_member_hash_bytes;
 #[inline]
@@ -29,11 +29,11 @@ fn sift_cache_room(bytes: usize) -> bool {
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == SiftStatus::Ok && ok
 }
+pub(crate) use crate::col::ks::{KeyDirectory, sift_ks_cdict_info, sift_ks_visit};
 use crate::col::ks::{
-    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try, sift_ks_member_hash_bits,
-    sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
+    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_member_hash_bits, sift_ks_open_rel_try,
+    sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
-pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
 pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
 }
@@ -56,20 +56,12 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
     }
     host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel, output, err) })
 }
-pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_host::SiftError> {
+pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<KeyDirectory, sift_host::SiftError> {
     unsafe {
         let empty = is_uninitialized(ks)?;
-        let mut snap = CDirSnapView { snap: ptr::null_mut(), segs: ptr::null(), nsegs: 0, version: 0 };
-        host_result!(sift_ks_dir_read_try(&*ks.rel, empty, &mut snap))?;
+        let snap = KeyDirectory::read(&*ks.rel, empty)?;
         if !ks.has_runs || ks.version != snap.version {
-            let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
-            let runs = match dir_runs(&*ks.rel, segs, ks.epoch) {
-                Ok(r) => r,
-                Err(e) => {
-                    sift_ks_dir_free(snap.snap);
-                    return Err(e);
-                }
-            };
+            let runs = dir_runs(&*ks.rel, snap.segments(), ks.epoch)?;
             sift_ks_visit(KS_VISIT_REFRESH_RUNS);
             ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
             ks.runs = runs;
@@ -131,8 +123,7 @@ pub(crate) fn get_string(
 ) -> Result<*const c_char, sift_host::SiftError> {
     unsafe {
         if u64::from(code) >= ks.total {
-            let snap = refresh_view(ks)?;
-            sift_ks_dir_free(snap.snap);
+            refresh_view(ks)?;
         }
         if u64::from(code) >= ks.total {
             return Err(ks_corrupt(&*ks.rel, "a code is past the codes of the store"));
@@ -158,7 +149,13 @@ pub unsafe fn sift_rs_ks_open_epoch(
                 host_out(ptr::null_mut(), |output, err| sift_ks_open_rel_try(store, lock, &mut rel, output, err))?;
             let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast();
             let mut eb2 = SiftErrBuf::default();
-            let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
+            let st2 = sift_pg_col::pg_prim::sift_cpg_mcxt_register_drop(
+                view_cx,
+                ks,
+                sift_rs_ks_view_drop,
+                &mut ptr::null_mut(),
+                &mut eb2,
+            );
             if st2 != SiftStatus::Ok {
                 sift_rs_ks_view_drop(ks);
                 let mut eb3 = SiftErrBuf::default();
@@ -186,8 +183,7 @@ pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::Sif
 pub unsafe fn sift_rs_ks_refresh(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        let snap = refresh_view(ks)?;
-        sift_ks_dir_free(snap.snap);
+        refresh_view(ks)?;
         Ok(())
     }
 }
@@ -215,8 +211,7 @@ pub unsafe fn sift_rs_ks_find_code(
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
         if !ks.has_runs {
-            let snap = refresh_view(ks)?;
-            sift_ks_dir_free(snap.snap);
+            refresh_view(ks)?;
         }
         let (nruns, mut found) = (ks.runs.len(), -1i64);
         for i in (0..nruns).rev() {
@@ -270,8 +265,7 @@ pub unsafe fn sift_rs_ks_word_codes(
             let mut room = true;
             sift_ks_visit(KS_VISIT_WORD_CODES);
             if !ks.has_runs {
-                let snap = refresh_view(ks)?;
-                sift_ks_dir_free(snap.snap);
+                refresh_view(ks)?;
             }
             let nruns = ks.runs.len();
             for i in 0..nruns {

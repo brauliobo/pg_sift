@@ -49,13 +49,6 @@ pub struct CDictInfo {
     pub stored_order: bool,
     pub nbytes: usize,
 }
-#[derive(Copy, Clone, Debug)]
-pub struct CDirSnapView {
-    pub snap: *mut sift_abi::HostSnap,
-    pub segs: *const CSiftSegEntry,
-    pub nsegs: i32,
-    pub version: u32,
-}
 /// C-ABI mirror of `SiftColGroupPred` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,6 +1,6 @@
 use crate::am::relation_access::{EXCLUSIVE_LOCK, sift_cpg_pfree, sift_r3_raise_err_try};
 use crate::host::f1::sift_rs_ks_finish_layout;
-use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
+use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
 pub use crate::ks_catalog::{
     ks_dep_scan, sift_keystore_follow_names, sift_ks_collect_all_drop_heaps_try, sift_ks_drop_unused_for_heap_try,
     sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_follow_names_try, sift_ks_follow_owner_try,
@@ -200,93 +200,74 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
     0.0
 }
 
-pub unsafe fn sift_ks_own_view(
-    cx: *mut HostMemCtx,
-    ptr_v: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut slot = ptr::null_mut();
-    // SAFETY: caller guarantees `cx`, `ptr_v`, and `drop_fn` are valid.
-    unsafe { crate::pg_prim::sift_cpg_mcxt_register_drop(cx, ptr_v, drop_fn, &mut slot, err) }
-}
-
 pub fn sift_ks_finish_layout_try(rel: &HostRel) -> Result<(), SiftError> {
     // SAFETY: `rel` is a valid open relation.
     unsafe { sift_rs_ks_finish_layout(rel.as_ptr()) }
 }
 
-pub fn sift_ks_dir_read_try(rel: &HostRel, empty: bool, out: &mut CDirSnapView, err: &mut SiftErrBuf) -> SiftStatus {
-    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-        (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-    // SAFETY: `rel` is a valid open relation and all out-pointers are valid locals.
-    let st = unsafe {
-        if empty {
-            sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err)
-        } else {
-            crate::pg_prim::sift_cpg_dir_read(
-                rel.as_ptr(),
-                (&raw mut snap).cast(),
-                &mut segs,
-                &mut nsegs,
-                &mut ver,
-                &mut meta,
-                err,
-            )
-        }
-    };
-    if st == SiftStatus::Ok {
-        *out = CDirSnapView { snap: snap.cast(), segs: segs.cast(), nsegs, version: ver as u32 };
-    }
-    st
+#[derive(Debug)]
+pub struct KeyDirectory {
+    snap: ptr::NonNull<SiftDirSnapshot>,
+    segments: *const CSiftSegEntry,
+    len: usize,
+    pub version: u32,
 }
-
-pub unsafe fn sift_ks_dir_free(snap: *mut sift_abi::HostSnap) {
-    if !snap.is_null() {
-        // SAFETY: caller transfers ownership of `snap` returned by `sift_ks_dir_read_try`.
-        unsafe { sift_cpg_dir_free(snap.cast()) };
+impl KeyDirectory {
+    pub fn read(rel: &HostRel, empty: bool) -> Result<Self, SiftError> {
+        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
+        unsafe {
+            if empty {
+                host_result!(sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver))?;
+            } else {
+                host_result!(crate::pg_prim::sift_cpg_dir_read(
+                    rel.as_ptr(),
+                    &mut snap,
+                    &mut segs,
+                    &mut nsegs,
+                    &mut ver,
+                    &mut meta
+                ))?;
+            }
+        }
+        Ok(Self {
+            snap: ptr::NonNull::new(snap).ok_or_else(|| SiftError::invariant("missing key directory"))?,
+            segments: segs.cast(),
+            len: nsegs.max(0) as usize,
+            version: ver as u32,
+        })
+    }
+    pub fn segments(&self) -> &[CSiftSegEntry] {
+        // Both directory readers allocate the entries in the owned snapshot.
+        unsafe { opt_slice(self.segments, self.len) }
+    }
+}
+impl Drop for KeyDirectory {
+    fn drop(&mut self) {
+        unsafe { sift_cpg_dir_free(self.snap.as_ptr()) };
     }
 }
 
 #[derive(Debug)]
-pub struct SiftKsWriteRunTryArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub dict: *mut c_void,
-    pub pol: *const c_void,
-    pub vhead_bytes: *const u8,
+pub struct KeyRun<'a> {
+    pub rel: &'a HostRel,
+    pub dict: &'a mut SiftCDict,
+    pub pol: Option<&'a SiftCcPolicy>,
+    pub header: &'a [u8; VRUN_HEAD_SIZE],
     pub bulk: bool,
     pub lo: u32,
     pub n: u32,
-    pub old: *const CSiftSegEntry,
-    pub nold: i32,
+    pub old: &'a [CSiftSegEntry],
     pub format_minor: u8,
     pub meta_flag: u32,
-    pub err: &'a0 mut SiftErrBuf,
 }
 
-pub unsafe fn sift_ks_write_run_try(args: SiftKsWriteRunTryArgs<'_>) -> SiftStatus {
-    let err = args.err as *mut SiftErrBuf;
-    // SAFETY: caller guarantees all pointers in `args` are valid for this call.
-    unsafe { crate::guard::run_ffi(err, || ks_write_run_inner(args)) }
-}
-
-unsafe fn ks_write_run_inner(
-    SiftKsWriteRunTryArgs {
-        rel,
-        dict,
-        pol,
-        vhead_bytes,
-        bulk,
-        lo,
-        n,
-        old,
-        nold,
-        format_minor,
-        meta_flag,
-        err: _,
-    }: SiftKsWriteRunTryArgs<'_>,
+pub unsafe fn write_run(
+    KeyRun { rel, dict, pol, header, bulk, lo, n, old, format_minor, meta_flag }: KeyRun<'_>,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `rel`, `dict`, `pol`, `vhead_bytes`, and `old[..nold]` are valid.
+    let nold = old.len() as i32;
+    let index = rel;
+    let rel = rel.as_ptr();
     unsafe {
         let mut out = crate::common::init_strinfo()?;
         let res = (|| -> Result<(), SiftError> {
@@ -298,9 +279,9 @@ unsafe fn ks_write_run_inner(
             let header_blk = host_out(0u32, |o, eb| {
                 sift_ks_write_segment(
                     wt.cast(),
-                    dict.cast(),
-                    pol.cast(),
-                    vhead_bytes,
+                    dict,
+                    pol.map_or(ptr::null(), ptr::from_ref),
+                    header.as_ptr(),
                     (&raw mut out).cast(),
                     bulk,
                     gen_id,
@@ -315,28 +296,32 @@ unsafe fn ks_write_run_inner(
             let mut cur = true;
             if nold > 0 {
                 ext_buf.resize((nold as usize) * 33, CSiftExtent { start: 0, nblocks: 0 });
-                for (dst, entry) in old_gens.iter_mut().zip(opt_slice(old, nold as usize)) {
+                for (dst, entry) in old_gens.iter_mut().zip(old) {
                     *dst = entry.generation;
                 }
                 host_result!(crate::host::f1::sift_rs_ks_collect_old_extents(
                     rel,
-                    old,
+                    old.as_ptr(),
                     nold,
                     ext_buf.as_mut_ptr().cast(),
                     &mut nrel,
                 ))?;
                 let _xid = host_out(0u32, |o, eb| crate::pg_prim::sift_cpg_cur_xid(o, eb))?;
                 host_result!(sift_ks_lock_extend_try(rel))?;
-                let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-                    (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-                if let Err(e) = host_result!(crate::pg_prim::sift_cpg_dir_read(
-                    rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,
-                )) {
-                    crate::host::sys::sift_extension_unlock(rel);
-                    return Err(e);
-                }
-                cur = crate::host::f1::sift_rs_ks_merge_current_check(segs.cast(), nsegs, old_gens.as_ptr(), nold);
-                sift_cpg_dir_free(snap.cast());
+                let snap = match KeyDirectory::read(index, false) {
+                    Ok(snap) => snap,
+                    Err(e) => {
+                        crate::host::sys::sift_extension_unlock(rel);
+                        return Err(e);
+                    }
+                };
+                let segs = snap.segments();
+                cur = crate::host::f1::sift_rs_ks_merge_current_check(
+                    segs.as_ptr(),
+                    segs.len() as i32,
+                    old_gens.as_ptr(),
+                    nold,
+                );
             }
             let pub_res = if cur {
                 host_result!(sift_ks_publish_segment(

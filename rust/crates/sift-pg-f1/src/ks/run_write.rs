@@ -2,8 +2,8 @@ use crate::common::{host_out, invariant_err, limit_err};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::ks::run::{
-    CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view,
-    sift_cdict_str, sift_ks_cdict_info, sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
+    CDictInfo, KeyDirectory, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view,
+    sift_cdict_str, sift_ks_cdict_info, sift_ks_mcxt_delete, sift_ks_visit,
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -25,9 +25,9 @@ struct CDirEditArg {
     nold: i32,
 }
 use crate::col::ks::{
-    SiftKsWriteRunTryArgs, sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
-    sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try, sift_ks_seg_extents_try,
-    sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock, sift_ks_write_run_try,
+    KeyRun, sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try, sift_ks_limit_codes,
+    sift_ks_limit_dict_entry, sift_ks_lock_extend_try, sift_ks_seg_extents_try, sift_ks_test_intern_gate_try,
+    sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock,
 };
 use crate::host::sift_extension_unlock;
 #[inline]
@@ -66,21 +66,17 @@ fn write_one_run(
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
             head.encode(&mut head_bytes);
-            sift_pg_base::guard::call_host(|__err| {
-                sift_ks_write_run_try(SiftKsWriteRunTryArgs {
-                    rel: ks.rel,
-                    dict: t,
-                    pol,
-                    vhead_bytes: head_bytes.as_ptr(),
-                    bulk,
-                    lo,
-                    n,
-                    old: if old.is_empty() { ptr::null() } else { old.as_ptr() },
-                    nold: old.len() as i32,
-                    format_minor: SIFT_KEYSTORE_FORMAT_MINOR,
-                    meta_flag: SIFT_KEYSTORE_META_FLAG,
-                    err: __err,
-                })
+            crate::col::ks::write_run(KeyRun {
+                rel: &*ks.rel,
+                dict: &mut *t.cast(),
+                pol: pol.cast::<sift_abi::handles::SiftCcPolicy>().as_ref(),
+                header: head_bytes.as_slice().try_into().expect("fixed run header"),
+                bulk,
+                lo,
+                n,
+                old,
+                format_minor: SIFT_KEYSTORE_FORMAT_MINOR,
+                meta_flag: SIFT_KEYSTORE_META_FLAG,
             })
         })();
         sift_ks_mcxt_delete(cx);
@@ -123,9 +119,9 @@ fn write_run(
     }
     Ok(())
 }
-fn merge_runs(ks: &mut RsKeyStore, pol: *const c_void, snap: &CDirSnapView) -> Result<bool, sift_host::SiftError> {
+fn merge_runs(ks: &mut RsKeyStore, pol: *const c_void, snap: &KeyDirectory) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
+        let segs = snap.segments();
         let runs = dir_runs(&*ks.rel, segs, ks.epoch)?;
         sift_ks_visit(KS_VISIT_MERGE_RUNS);
         let n = runs.len();
@@ -169,18 +165,16 @@ fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_h
     unsafe {
         let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel, output, err))?;
         if !got {
-            let snap = refresh_view(ks)?;
-            sift_ks_dir_free(snap.snap);
+            refresh_view(ks)?;
             return Ok(());
         }
         let res = (|| -> Result<(), sift_host::SiftError> {
             host_result!(sift_ks_test_intern_gate_try())?;
             let snap = refresh_view(ks)?;
             let merged = merge_runs(ks, pol, &snap);
-            sift_ks_dir_free(snap.snap);
+            drop(snap);
             if merged? {
-                let snap2 = refresh_view(ks)?;
-                sift_ks_dir_free(snap2.snap);
+                refresh_view(ks)?;
             }
             Ok(())
         })();
@@ -347,8 +341,7 @@ pub unsafe fn sift_rs_ks_intern(
         }
         let map = crate::guard::opt_slice_mut(map_ptr, binfo.n as usize);
         map.fill(u32::MAX);
-        let snap = refresh_view(ks)?;
-        sift_ks_dir_free(snap.snap);
+        refresh_view(ks)?;
         let total = ks.total;
         let mut missing = map_codes(ks, batch, binfo.n, map)?;
         if missing == 0 {
@@ -357,8 +350,7 @@ pub unsafe fn sift_rs_ks_intern(
         }
         host_result!(sift_ks_lock_extend_try(ks.rel))?;
         let appended_res = (|| -> Result<u32, sift_host::SiftError> {
-            let snap2 = refresh_view(ks)?;
-            sift_ks_dir_free(snap2.snap);
+            refresh_view(ks)?;
             if ks.total != total {
                 missing = map_codes(ks, batch, binfo.n, map)?;
             }
