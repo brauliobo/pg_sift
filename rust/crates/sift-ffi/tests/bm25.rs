@@ -20,10 +20,6 @@ use sift_pg_bm25::bmw128::{
     SiftLive2BoundEntryC, sift_live2_bounds_checksum, sift_post_bmw128_ub_scan, sift_post_init,
     sift_rs_live2_apply_bounds,
 };
-use sift_pg_bm25::fst::{
-    sift_rs_fst_builder_add, sift_rs_fst_builder_bytes, sift_rs_fst_builder_drop, sift_rs_fst_builder_new,
-    sift_rs_fst_builder_seal, sift_rs_fst_builder_set_hash, sift_rs_fst_builder_take_chunk,
-};
 use sift_pg_bm25::posblk::{sift_posblk_get, sift_posblk_open, sift_rs_posblk_encode, sift_rs_posblk_record_vec};
 use sift_pg_bm25::query::{
     sift_rs_query_analyze, sift_rs_query_deparse, sift_rs_query_parse, sift_rs_query_parse_any, sift_rs_query_weigh,
@@ -86,13 +82,7 @@ extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn bm25a_ts_register_hooks(
-    _inval: unsafe extern "C" fn(u64, c_int, u32),
-    _oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-    _evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-    _bytes: unsafe extern "C" fn(*mut c_void) -> usize,
-) {
-}
+extern "C" fn bm25a_ts_register_hooks(_inval: unsafe extern "C" fn(u64, c_int, u32)) {}
 
 #[unsafe(no_mangle)]
 extern "C" fn sift_bm25_raise_err(status: SiftStatus, _err: *const SiftErrBuf) -> ! {
@@ -290,24 +280,15 @@ fn bm25_word_that_folds_past_the_limit_is_hashed() {
 
 #[test]
 fn bm25_fst_streaming_build_lookup_and_scan() {
-    fn const_hash(_p: *const u8, _n: usize) -> u64 {
-        42
-    }
-
-    let b = sift_rs_fst_builder_new();
-    let mut payload = Vec::new();
+    let const_hash = |_: &[u8]| 42u64;
+    let mut builder = sift_bm25::dict::fst::FstBuilder::new();
     let items: &[(&[u8], u64)] = &[(b"apple", 1), (b"apply", 2), (b"banana", 3), (b"cat", 4), (b"caterpillar", 5)];
-    // SAFETY: valid FST builder pointer and static slices.
-    unsafe {
-        sift_rs_fst_builder_set_hash(b.as_mut(), Some(const_hash));
-        for &(t, v) in items {
-            assert!(sift_rs_fst_builder_add(b, t.as_ptr().cast::<c_char>(), t.len() as i32, v).is_ok());
-        }
-        assert!(sift_rs_fst_builder_bytes(b.as_ref()) > 24);
-        sift_rs_fst_builder_seal(b.as_mut());
-        payload.extend_from_slice(&sift_rs_fst_builder_take_chunk(&mut *b));
-        sift_rs_fst_builder_drop(b);
+    for &(term, value) in items {
+        builder.add_with_hash(term, value, Some(&const_hash)).unwrap();
     }
+    assert!(builder.estimated_bytes() > 24);
+    builder.seal_with_hash(Some(&const_hash));
+    let payload = builder.take_chunk();
 
     let fst = FstView::open_slice(&payload).unwrap();
     for &(term, expected) in items {
@@ -442,30 +423,25 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
     let scalar_ub = unsafe {
         assert_eq!(sift_rs_init(&cpu_scalar, &mut eb), SiftStatus::Ok);
         sift_post_init();
-        sift_post_bmw128_ub_scan(arr.as_ptr(), arr.len() as u32, 0.3, 0.015, 2.5)
+        sift_post_bmw128_ub_scan(&arr, 0.3, 0.015, 2.5)
     };
     let cpu_avx2 = SiftRsCpu { flags: sift_abi::SIFT_CPU_AVX2, detected: SIFT_SIMD_AVX2, active: SIFT_SIMD_AVX2 };
     if std::is_x86_feature_detected!("avx2") {
         // SAFETY: `cpu_avx2` is a valid stack snapshot and AVX2 is verified present.
         let avx2_ub = unsafe {
             sift_rs_cpu_rebind(&cpu_avx2);
-            sift_post_bmw128_ub_scan(arr.as_ptr(), arr.len() as u32, 0.3, 0.015, 2.5)
+            sift_post_bmw128_ub_scan(&arr, 0.3, 0.015, 2.5)
         };
         assert_eq!(scalar_ub.to_bits(), avx2_ub.to_bits());
     }
 
     // Live2 BND2 checksum + apply_bounds
     let entry = SiftLive2BoundEntryC { post_off: 4096, sb: 7, pad: 0, blk: [100; SIFT_BLKS_PER_SB] };
-    let disk = [120u8; SIFT_BLKS_PER_SB];
-    let mut out_blk = [0u8; SIFT_BLKS_PER_SB];
-    // SAFETY: valid stack structs.
-    unsafe {
-        let cksum = sift_live2_bounds_checksum(&entry, 1);
-        assert_ne!(cksum, 0);
-        assert!(sift_rs_live2_apply_bounds(&entry, 1, 4096, 7, disk.as_ptr(), out_blk.as_mut_ptr()));
-        assert_eq!(out_blk, [100u8; SIFT_BLKS_PER_SB]);
-        assert!(!sift_rs_live2_apply_bounds(&entry, 1, 4096, 8, disk.as_ptr(), out_blk.as_mut_ptr()));
-    }
+    let mut bounds = [120u8; SIFT_BLKS_PER_SB];
+    assert_ne!(unsafe { sift_live2_bounds_checksum(&entry, 1) }, 0);
+    assert!(sift_rs_live2_apply_bounds(&[entry], 4096, 7, &mut bounds));
+    assert_eq!(bounds, [100u8; SIFT_BLKS_PER_SB]);
+    assert!(!sift_rs_live2_apply_bounds(&[entry], 4096, 8, &mut bounds));
 
     // PosBlk encode -> open -> get -> record_vec roundtrip
     let postings: &[&[u32]] = &[&[3], &[1, 5, 19], &[0, 2, 100, 101], &[42]];

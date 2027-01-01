@@ -209,6 +209,8 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_uniq_persist_stats: sift_pg_f2_storage::storage::l0::uniq::persist::sift_uniq_persist_stats,
     #[cfg(feature = "host-pg")]
+    sift_cache_register: sift_pg_runtime::crt::cachebudget_evict::sift_cache_register,
+    #[cfg(feature = "host-pg")]
     sift_cache_tick: sift_pg_runtime::crt::cachebudget_evict::sift_cache_tick,
     #[cfg(feature = "host-pg")]
     sift_cache_delete_context: sift_pg_runtime::crt::cachebudget_ops::sift_cache_delete_context,

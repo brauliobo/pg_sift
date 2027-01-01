@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_rank_next(
     unsafe { sift_pg_bm25::rank_api::sift_rank_next(a0.cast(), a1, a2) }
 }
 pub unsafe extern "C" fn sift_rank_ties(a0: *mut core::ffi::c_void) {
-    unsafe { sift_pg_bm25::rank_api::sift_rank_ties(&*a0.cast()) }
+    unsafe { sift_pg_bm25::rank_api::sift_rank_ties(&mut *a0.cast()) }
 }
 pub use sift_pg_bm25::wbind::scoring::sift_shared_dir;
 pub unsafe fn sift_plan_set_tidbridge(a0: NodeOpt<'_>, a1: NodeOpt<'_>) {

@@ -1,18 +1,17 @@
 use core::ptr;
-use sift_pg_base::guard::opt_slice;
 
 use sift_bm25::bitmap::{chunk_check_cstr, chunk_count, chunk_offsets, chunk_pagemask, chunk_width};
+use sift_bm25::posting::phrase::pos_next_record;
 use sift_pg_bm25::blob::{
     sift_blob_check, sift_blob_kind, sift_encode, sift_encode_bound, sift_keylist_encode, sift_rs_blob_n,
     sift_tf_quant, sift_w_for,
 };
-use sift_pg_bm25::chunk::{encode_chunk, sift_rs_keylist_decode};
+use sift_pg_bm25::chunk::encode_chunk;
 use sift_pg_bm25::livebounds_walk::{
-    SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class, sift_rs_doc_rank,
-    sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
+    SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class, sift_rs_verify_live2_bounds,
+    sift_rs_walk_account_term,
 };
 use sift_pg_bm25::merge::irreducible_segments;
-use sift_pg_bm25::pos_phrase::sift_rs_pos_next;
 use sift_pg_bm25::{SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo};
 
 fn make_tid(blk: u32, off: u32) -> u64 {
@@ -39,13 +38,8 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
     unsafe {
         assert_eq!(sift_blob_kind(buf.as_ptr()), SIFT_LIST);
         assert!(sift_blob_check(buf.as_ptr(), len).is_null());
-        let mut err = ptr::null();
-        assert_eq!(sift_rs_blob_n(buf.as_ptr(), &mut err), tids.len() as u32);
-        assert!(err.is_null());
-        let mut decoded = [0u64; 5];
-        let n = sift_rs_keylist_decode(opt_slice(buf.as_ptr(), len), decoded.as_mut_ptr(), &mut err);
-        assert!(err.is_null());
-        assert_eq!(n, 5);
+        assert_eq!(sift_rs_blob_n(buf.as_ptr()), Ok(tids.len() as u32));
+        let decoded = sift_bm25::bitmap::decode_keylist_cstr(&buf[..len]).unwrap();
         assert_eq!(decoded, tids);
     }
 
@@ -79,52 +73,45 @@ fn merge_pos_and_livebounds_ffi() {
 
     // LEB128 position record: first=5, count=3 (gaps 1, 2 -> positions 5, 7, 10)
     let rec = [(5u8 << 1) | 1, 1, 1, 2];
-    let (mut cnt, mut last_pos) = (0u32, 0u32);
-    // SAFETY: `rec` is valid.
-    unsafe {
-        let end = sift_rs_pos_next(rec.as_ptr(), rec.as_ptr().add(rec.len()), &mut cnt, &mut last_pos);
-        assert_eq!(end, rec.as_ptr().add(rec.len()));
-        assert_eq!((cnt, last_pos), (3, 10));
+    assert_eq!(pos_next_record(&rec), Some((rec.len(), 3, 10)));
+    let out = [
+        SiftLive2BoundEntry { post_off: 100, sb: 1, ..Default::default() },
+        SiftLive2BoundEntry { post_off: 300, sb: 3, ..Default::default() },
+    ];
+    let mut reason = 0;
+    assert_eq!(sift_rs_verify_live2_bounds(&out, 0, 10, &mut reason), -1);
 
-        let out = [
-            SiftLive2BoundEntry { post_off: 100, sb: 1, ..Default::default() },
-            SiftLive2BoundEntry { post_off: 300, sb: 3, ..Default::default() },
-        ];
-        let mut reason = 0;
-        assert_eq!(sift_rs_verify_live2_bounds(opt_slice(out.as_ptr(), 2), 0, 10, &mut reason), -1);
+    let om = [0b1111u64, 0, 0, 0, 0, 0, 0, 0];
+    assert_eq!(sift_bm25::walk_verify::doc_rank(100, 5, &om, 2), 107);
+    assert_eq!(sift_rs_df_class(1), 0);
+    assert_eq!(sift_rs_df_class(8192), 6);
 
-        let om = [0b1111u64, 0, 0, 0, 0, 0, 0, 0];
-        assert_eq!(sift_rs_doc_rank(100, 5, om.as_ptr(), 2), 107);
-        assert_eq!(sift_rs_df_class(1), 0);
-        assert_eq!(sift_rs_df_class(8192), 6);
-
-        let mut ps = SiftPartStats::default();
-        let inf = SiftTermInfo {
-            df: 1,
-            ldf: 1,
-            post_off: 0,
-            post_len: 0,
-            codec_len: 0,
-            nnib: 0,
-            pos_len: 0,
-            inline_pos: ptr::null(),
-            inline_keys: [make_tid(1, 1), 0],
-            inline_tf: [1, 0],
-            flags: 0x02 | 0x04,
-            max_bound: 100,
-            slot: -1,
-        };
-        sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
-            ps: &mut ps,
-            packed: true,
-            poff64: true,
-            shared: 0,
-            len: 5,
-            info: &inf,
-            ng: 0,
-            nrows: 0,
-            fmt11_bytes: 0,
-        });
-        assert_eq!(ps.inline_terms, 1);
-    }
+    let mut ps = SiftPartStats::default();
+    let inf = SiftTermInfo {
+        df: 1,
+        ldf: 1,
+        post_off: 0,
+        post_len: 0,
+        codec_len: 0,
+        nnib: 0,
+        pos_len: 0,
+        inline_pos: ptr::null(),
+        inline_keys: [make_tid(1, 1), 0],
+        inline_tf: [1, 0],
+        flags: 0x02 | 0x04,
+        max_bound: 100,
+        slot: -1,
+    };
+    sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
+        ps: &mut ps,
+        packed: true,
+        poff64: true,
+        shared: 0,
+        len: 5,
+        info: &inf,
+        ng: 0,
+        nrows: 0,
+        fmt11_bytes: 0,
+    });
+    assert_eq!(ps.inline_terms, 1);
 }
