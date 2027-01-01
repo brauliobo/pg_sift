@@ -312,6 +312,7 @@ STRUCT_LET = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*(?:\w+::)*[A-Z]\w*\s*\{
 RAW_PARAM = re.compile(r"^\s*(?:mut\s+)?(\w+)\s*:\s*\*(?:const|mut)\b")
 FREE_CALL = re.compile(r"(?<![\w.!:])(?:(?:(\w+)|<[^<>]*>)::)*([a-z_]\w*)\s*(?:::<[^;(){}]*>)?\(")
 MAYBE_NULL_ARG = re.compile(rf"\.(?:map_or|unwrap_or)\(\s*{NULL_VALUE}|\belse\s*\{{\s*{NULL_VALUE}\s*\}}$")
+CLOSURE_ARG = re.compile(r"\s*(?:move\s*)?\|")
 EXTERN_BEFORE = re.compile(r'\bextern\s+"[^"\n]*"\s*$')
 HOOK_ALIAS = re.compile(r'\btype\s+(\w+)\s*=\s*(?:Option<\s*)?(?:unsafe\s+)?extern\s+"[^"\n]*"\s*fn\s*\(')
 HOOK_FIELD = re.compile(r":\s*(?:Option<\s*(?:\w+::)*([A-Z]\w*)\s*>|(?:\w+::)*([A-Z]\w*Fn)\b)")
@@ -400,7 +401,7 @@ def _types(params):
 
 
 def _is_null(arg):
-    return bool(NULL_ARG.match(arg) or MAYBE_NULL_ARG.search(arg))
+    return not CLOSURE_ARG.match(arg) and bool(NULL_ARG.match(arg) or MAYBE_NULL_ARG.search(arg))
 
 
 BRANCH_HEAD = re.compile(r"\b(?:if|match|else|while|for)\b|=>")

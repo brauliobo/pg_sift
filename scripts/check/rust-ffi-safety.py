@@ -242,6 +242,9 @@ def _error_and_null_cases(root):
               "fn on() { unsafe { create(ptr::null_mut(), 0) } }\n")
     assert found(callee) == [("null_ref", ".rs", 2)], found(callee)
     assert not found(callee.replace("init(&*rel, n)", "init(rel.as_ref(), n)"))
+    closure = ("unsafe fn call(f: *mut Rel) { unsafe { init(&*f) } }\n"
+               "fn on(o: Option<&Rel>) { call(move || o.map_or(ptr::null(), Rel::as_ptr)) }\n")
+    assert not found(closure), found(closure)
     op = ("unsafe fn op(n: u32, p: *mut Rel) { match n { 1 => init(&*p), _ => {} } }\n"
           "fn on() { unsafe { op(2, ptr::null_mut()) } }\n")
     assert not found(op) and found(op.replace("op(2,", "op(1,")) == [("null_ref", ".rs", 2)]
