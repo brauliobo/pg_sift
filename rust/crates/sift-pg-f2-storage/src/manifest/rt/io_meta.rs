@@ -433,15 +433,17 @@ pub(crate) fn page_expect_snap_inner(
         return Err(recycled_err(rel, blk, ptype, generation, snap_manifest_ver));
     }
     if rc == 1 {
-        return Err(SiftError::corrupt_index(format!("Block {blk} has an invalid page layout.")));
+        let found = SiftError::corrupt_index(format!("Block {blk} has an invalid page layout."));
+        return Err(report_damage(rel, found));
     }
     let o = &page[SIFT_PAGE_SPECIAL_OFFSET..];
     let found_type = u16::from_ne_bytes([o[0], o[1]]);
     let found_part = u32::from_ne_bytes([o[4], o[5], o[6], o[7]]);
     let found_gen = u64::from_ne_bytes([o[8], o[9], o[10], o[11], o[12], o[13], o[14], o[15]]);
-    Err(SiftError::corrupt_index(format!(
+    let found = SiftError::corrupt_index(format!(
         "Block {blk}: expected page type {ptype} of partition {part_id}, found type {found_type} of partition {found_part} generation {found_gen}."
-    )))
+    ));
+    Err(report_damage(rel, found))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_expect(
