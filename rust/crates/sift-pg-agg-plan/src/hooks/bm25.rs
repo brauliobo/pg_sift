@@ -124,6 +124,4 @@ pub use sift_pg_bm25::wbind::scoring::sift_shared_dir;
 pub unsafe fn sift_plan_set_tidbridge(a0: NodeOpt<'_>, a1: NodeOpt<'_>) {
     unsafe { sift_pg_bm25::eval::sift_plan_set_tidbridge(a0.as_ptr().cast(), a1.as_ptr().cast()) }
 }
-pub unsafe fn sift_plan_recheck_needed(a0: *const SiftPlan) -> bool {
-    unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck_needed(a0.cast()) }
-}
+pub use sift_pg_bm25::phrase_api::sift_plan_recheck_needed;

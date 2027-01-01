@@ -87,7 +87,7 @@ struct PlainPlan<'a> {
 pub fn cte_plan_query_op(pctx: PgRef<'_, PgNode>, q: PgRef<'_, PgNode>) -> Result<*mut PgNode, SiftError> {
     let mut out = 0;
     planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_cte_plan_root(pctx.as_ptr(), q.as_ptr().cast(), &raw mut out, e)
+        planner::sift_pg_plan_cte_plan_root(pctx.as_ptr(), q.as_ptr().cast(), &mut out, e)
     })?;
     Ok(crate::pg::node_ptr(out))
 }
@@ -139,7 +139,7 @@ fn cte_plan_dim_alt(
             plain.map_or(ptr::null_mut(), PgRef::as_ptr),
             po.cast(),
             pcx.cast(),
-            &raw mut v,
+            &mut v,
             e,
         )
     });
@@ -271,7 +271,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
         let caller = cur_mcxt();
         let mut memo = CScanMemo::default();
         let mut rels_u = 0;
-        planner::call_host(|e| planner::sift_pg_plan_cte_scan_memo_table(&raw mut rels_u, e))?;
+        planner::call_host(|e| planner::sift_pg_plan_cte_scan_memo_table(&mut rels_u, e))?;
         memo.rels = crate::pg::node_ptr(rels_u);
         let mut discovery = CScanDiscovery { memo: &mut memo, scannable: false, has_cte: false, _pad: [0; 6] };
         let disc_res = planner::call_host(|e| {
@@ -341,7 +341,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
                         pctx.as_ptr(),
                         parse.as_ptr().cast(),
                         caller.cast(),
-                        &raw mut out,
+                        &mut out,
                         e,
                     )
                 })?;
@@ -419,6 +419,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
                     sift_pg_base::pg::McxtRef::from_raw(caller),
                     c"sift shared lateral cte plan",
                 )?
+                .as_ptr()
                 .cast();
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx.cast());
                 planner::call_host(|e| planner::sift_pg_plan_sift_plan_count(e))?;
@@ -439,7 +440,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
                         (&raw mut plain_cx).cast(),
                         (&raw mut dw).cast(),
                         postgres,
-                        &raw mut plain_u,
+                        &mut plain_u,
                         1,
                         e,
                     )
@@ -508,7 +509,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
                             (&raw mut plain).cast(),
                             (&raw mut plain_cx).cast(),
                             (&raw mut best_cx).cast(),
-                            &raw mut best_u,
+                            &mut best_u,
                             e,
                         )
                     });
@@ -535,7 +536,7 @@ pub fn plan_statement_impl(mut parse: PgRef<'_, PgNode>, pctx: PgRef<'_, PgNode>
                             caller.cast(),
                             best,
                             best_cx.cast(),
-                            &raw mut best_u,
+                            &mut best_u,
                             e,
                         )
                     })?;

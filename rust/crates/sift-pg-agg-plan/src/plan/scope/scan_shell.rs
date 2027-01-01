@@ -123,7 +123,7 @@ pub unsafe fn sift_jpar_attach(dsm: NodeOpt<'_>, attached: &mut bool) -> c_int {
     let mut phase = 0;
     crate::plan::bridge::support::pg_call(|| {
         let mut p = 0i64;
-        call_host(|e| unsafe { planner::sift_pg_plan_barrier_attach(dsm.as_ptr(), &raw mut p, e) })?;
+        call_host(|e| unsafe { planner::sift_pg_plan_barrier_attach(dsm.as_ptr(), &mut p, e) })?;
         phase = p as i32;
         Ok(())
     });
@@ -351,7 +351,7 @@ pub struct CStarRead {
 pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
     let (mut n1, mut v1, mut v2, mut v3) = (0i64, 0u64, 0u64, 0u64);
     call_host(|e| unsafe {
-        planner::sift_pg_plan_agg_type_native(&raw mut n1, u64::from(typid), &raw mut v1, &raw mut v2, &raw mut v3, e)
+        planner::sift_pg_plan_agg_type_native(&mut n1, u64::from(typid), &mut v1, &mut v2, &mut v3, e)
     })?;
     Ok((v1 != 0, v2 != 0, v3 as u32, n1 as i16))
 }
@@ -382,13 +382,13 @@ pub fn put_cell_impl(
         }
         if is_key && c.typid == NUMERICOID {
             let (mut p1, mut len) = (ptr::null_mut(), 0u64);
-            call_host(|e| planner::sift_pg_plan_distinct_numeric_wire(&raw mut p1, v as u64, &raw mut len, e))?;
+            call_host(|e| planner::sift_pg_plan_distinct_numeric_wire(&mut p1, v as u64, &mut len, e))?;
             *p_out = p1.cast();
             *len_out = len as u32;
         } else if c.cls == SSC_STR && !c.native {
             if c.typlen == -1 {
                 let (mut p1, mut len) = (ptr::null_mut(), 0u64);
-                call_host(|e| planner::sift_pg_plan_pg_detoast_datum(&raw mut p1, v as u64, &raw mut len, e))?;
+                call_host(|e| planner::sift_pg_plan_pg_detoast_datum(&mut p1, v as u64, &mut len, e))?;
                 *p_out = p1.cast();
                 *len_out = len as u32;
             } else {
@@ -473,11 +473,11 @@ pub unsafe fn star_take_row(
                 call_host(|e| unsafe {
                     planner::sift_pg_plan_int_key_9_7(
                         r.range_tc.cast(),
-                        &raw mut lo_k,
-                        &raw mut hi_k,
+                        &mut lo_k,
+                        &mut hi_k,
                         v as u64,
                         u64::from(xd.ftype[0]),
-                        &raw mut f,
+                        &mut f,
                         e,
                     )
                 })?;

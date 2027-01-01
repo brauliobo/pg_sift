@@ -37,9 +37,7 @@ pub unsafe fn sift_gjoin_create(
     let mut owned = 0;
     let drop_fn = sift_rs_gjoin_drop as *mut PgNode;
     unsafe {
-        planner::call_host(|e| {
-            planner::sift_pg_plan_rs_own(cx.as_ptr().cast(), rs.cast(), drop_fn, &raw mut owned, e)
-        })?;
+        planner::call_host(|e| planner::sift_pg_plan_rs_own(cx.as_ptr().cast(), rs.cast(), drop_fn, &mut owned, e))?;
         let j = &mut *j;
         j.rs = rs;
         j.owned = crate::pg::node_ptr(owned).cast();
@@ -76,7 +74,7 @@ pub unsafe fn sift_star_radix_stream_nulls(
     ctx: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cx = planner::mem_allocset_create(cx, c"sift agg star NULL keys")?;
+        let cx = planner::mem_allocset_create(cx, c"sift agg star NULL keys")?.as_ptr();
         let outer = sift_pg_base::pg::mcxt_current();
         let res = (|| -> Result<(), SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
@@ -134,8 +132,8 @@ pub unsafe fn sift_agg_elems_rte(rtf: *const c_void, v: *const c_void, out: &mut
                 v as *mut PgNode,
                 ptr::from_mut(out).cast(),
                 rtf as *mut PgNode,
-                &raw mut n1,
-                &raw mut v0,
+                &mut n1,
+                &mut v0,
                 eb,
             );
             if st.is_ok() {
@@ -257,9 +255,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
                 }
             }
             let mut v = 0u64;
-            crate::guard::call_host(|e| {
-                planner::sift_pg_plan_expression_tree_mutator(n.cast(), p.cast(), &raw mut v, e)
-            })?;
+            crate::guard::call_host(|e| planner::sift_pg_plan_expression_tree_mutator(n.cast(), p.cast(), &mut v, e))?;
             out = crate::pg::node_ptr(v);
             Ok(())
         });

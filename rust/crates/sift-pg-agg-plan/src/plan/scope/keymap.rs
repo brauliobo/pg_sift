@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) 
     crate::plan::bridge::support::pg_call(|| {
         let mut f = 0u64;
         call_host(|e| unsafe {
-            planner::sift_pg_plan_conn_integer_type(u64::from(typid), u64::from(collation), &raw mut f, e)
+            planner::sift_pg_plan_conn_integer_type(u64::from(typid), u64::from(collation), &mut f, e)
         })?;
         res = sift_rs_keymap_column_refusal(typid, (f & 1) != 0, (f & 2) != 0, (f & 4) != 0);
         Ok(())
@@ -241,8 +241,9 @@ pub unsafe extern "C" fn sift_keymap_collect_begin(m: *mut CSiftKeyMap) {
             }
             let cx =
                 planner::mem_allocset_create(sift_pg_base::pg::McxtRef::from_raw(km.cx), c"sift scope pair codes")?;
-            let dict =
-                sift_cdict_create(cx).as_mut().ok_or_else(|| err_internal("cannot allocate scope key dictionary"))?;
+            let dict = sift_cdict_create(cx.as_ptr())
+                .as_mut()
+                .ok_or_else(|| err_internal("cannot allocate scope key dictionary"))?;
             km.pending = ptr::from_mut(dict).cast();
             Ok(())
         });
@@ -319,7 +320,8 @@ fn km_code_bytes(m: &mut CSiftKeyMap, bytes: &[u8]) -> Result<i64, SiftError> {
         m.extra_cx = planner::mem_allocset_create(
             unsafe { sift_pg_base::pg::McxtRef::from_raw(m.cx) },
             c"sift keymap transient codes",
-        )?;
+        )?
+        .as_ptr();
     }
     if m.extra.is_null() {
         m.extra = unsafe { sift_cdict_create(m.extra_cx) }.cast();
@@ -466,10 +468,10 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, inde
                     heap.cast(),
                     index.cast(),
                     specs.cast(),
-                    &raw mut rel,
+                    &mut rel,
                     i64::from(i),
-                    &raw mut member,
-                    &raw mut key,
+                    &mut member,
+                    &mut key,
                     e,
                 )
             })?;

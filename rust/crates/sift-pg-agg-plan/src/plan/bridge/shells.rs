@@ -81,11 +81,11 @@ pub unsafe fn probe_numeric_wire(
         let ok = call_host(|eb| {
             planner::sift_pg_plan_agg_numeric_nan(
                 v.as_ptr(),
-                &raw mut a1,
-                &raw mut a2,
+                &mut a1,
+                &mut a2,
                 u64::from(r),
                 u64::from(is_nan),
-                &raw mut v2,
+                &mut v2,
                 eb,
             )
         })
@@ -112,9 +112,9 @@ pub fn hybrid_b_loop(
             let mut more = u64::from(reads_score);
             call_host(|e| {
                 if chunk_sub == 0 {
-                    planner::sift_pg_plan_hybrid_b_chunk(run, src_fn.cast_mut(), src_arg, &raw mut more, e)
+                    planner::sift_pg_plan_hybrid_b_chunk(run, src_fn.cast_mut(), src_arg, &mut more, e)
                 } else {
-                    planner::sift_pg_plan_hybrid_b_chunk_pages(run, src_fn.cast_mut(), src_arg, &raw mut more, e)
+                    planner::sift_pg_plan_hybrid_b_chunk_pages(run, src_fn.cast_mut(), src_arg, &mut more, e)
                 }
             })?;
             if more == 0 {
@@ -189,13 +189,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                 let (next, ctx, batch) = (stream.next, stream.ctx, &raw mut stream.b);
                 let mut more = 0u64;
                 call_host(|e| {
-                    planner::sift_pg_plan_sift_asof_next(
-                        next as *mut PgNode,
-                        ctx.cast(),
-                        batch.cast(),
-                        &raw mut more,
-                        e,
-                    )
+                    planner::sift_pg_plan_sift_asof_next(next as *mut PgNode, ctx.cast(), batch.cast(), &mut more, e)
                 })?;
                 let s = &mut *s;
                 if more == 0 {
@@ -312,7 +306,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                                 (&raw const item.push) as *mut PgNode,
                                 (&raw mut out_p).cast(),
                                 item.key_idx as i64,
-                                &raw mut ok_v,
+                                &mut ok_v,
                                 e,
                             )
                         } else {
@@ -321,7 +315,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                                 a1,
                                 (&raw mut out_p).cast(),
                                 item.key_idx as i64,
-                                &raw mut ok_v,
+                                &mut ok_v,
                                 e,
                             )
                         }

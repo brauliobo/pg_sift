@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 };
                 let mut fa_out = 0;
                 planner::call_host(|e| {
-                    planner::sift_pg_plan_psprintf(summary.cast(), name.cast_mut(), &raw mut fa_out, e)
+                    planner::sift_pg_plan_psprintf(summary.cast(), name.cast_mut(), &mut fa_out, e)
                 })?;
                 es.text(c"Scope Index", CStr::from_ptr(crate::pg::u64_const(fa_out)))?;
                 if key_rel {
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                             es.as_ptr(),
                             ps.cast(),
                             ancestors.cast(),
-                            &raw mut da_out,
+                            &mut da_out,
                             e,
                         )
                     })?;
@@ -198,7 +198,7 @@ pub(crate) fn json_length_qual(
     let mut strat = planner::get_op_opfamily_strategy(opno, INTEGER_BTREE_FAM_OID)?;
     if strat == 0 {
         let mut neg_u64 = u64::from(opno);
-        planner::call_host(|e| unsafe { planner::sift_pg_plan_get_negator(&raw mut neg_u64, e) })?;
+        planner::call_host(|e| unsafe { planner::sift_pg_plan_get_negator(&mut neg_u64, e) })?;
         let neg = neg_u64 as u32;
         if neg != 0 && planner::get_op_opfamily_strategy(neg, INTEGER_BTREE_FAM_OID)? == BTEQUAL_STRATEGY_NUMBER {
             strat = COL_STRAT_NE;
@@ -220,9 +220,9 @@ pub(crate) fn json_length_qual(
         planner::sift_pg_plan_agg_doc_chain(
             farg0,
             ptr::from_ref(rel).cast_mut().cast(),
-            &raw mut chain_p,
-            &raw mut att_i,
-            &raw mut found_v,
+            &mut chain_p,
+            &mut att_i,
+            &mut found_v,
             e,
         )
     })?;
@@ -235,14 +235,7 @@ pub(crate) fn json_length_qual(
         return Ok(ptr::null_mut());
     }
     planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_list_make5(
-            &raw mut out,
-            i64::from(att),
-            i64::from(leaf),
-            i64::from(strat),
-            n_i32 as u64,
-            e,
-        )
+        planner::sift_pg_plan_list_make5(&mut out, i64::from(att), i64::from(leaf), i64::from(strat), n_i32 as u64, e)
     })?;
     Ok(out.cast())
 }
@@ -259,9 +252,9 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
             planner::sift_pg_plan_memory_context_alloc(
                 payload as *mut PgNode,
                 cx.cast(),
-                &raw mut n_out,
+                &mut n_out,
                 u64::from(len),
-                &raw mut ok_out,
+                &mut ok_out,
                 e,
             )
         })?;

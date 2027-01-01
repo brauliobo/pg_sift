@@ -233,9 +233,9 @@ fn compile_fact<'a>(
                 out,
                 ix_r.map_or(ptr::null_mut(), |ix| ix.as_ptr().cast()),
                 extra,
-                &raw mut a5,
-                &raw mut a6,
-                &raw mut ok,
+                &mut a5,
+                &mut a6,
+                &mut ok,
                 e,
             )
         })?;

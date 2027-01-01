@@ -192,9 +192,9 @@ fn time_bound_of_impl(
         let (mut st_i, mut rc, mut k) = (i64::from(strat), 0, 0);
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_xtime_bound(
-                &raw mut st_i,
-                &raw mut rc,
-                &raw mut k,
+                &mut st_i,
+                &mut rc,
+                &mut k,
                 u64::from(lhs_type),
                 u64::from(rhs_type),
                 rhs_val as u64,
@@ -273,7 +273,7 @@ pub fn two_const_double(n: Option<PgRef<'_, pg_sys::Node>>) -> Result<Option<f64
         NUMERICOID => {
             let (mut ok_v, mut bits) = (val as u64, 0);
             // SAFETY: the value is that of a numeric constant, the results are locals.
-            planner::call_host(|e| unsafe { planner::sift_pg_plan_datum_get_float8(&raw mut ok_v, &raw mut bits, e) })?;
+            planner::call_host(|e| unsafe { planner::sift_pg_plan_datum_get_float8(&mut ok_v, &mut bits, e) })?;
             if ok_v == 0 {
                 return Ok(None);
             }
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         }
         let mut vars_u64 = 0;
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_contain_volatile_functions(clause as *mut PgNode, &raw mut vars_u64, e)
+            planner::sift_pg_plan_contain_volatile_functions(clause as *mut PgNode, &mut vars_u64, e)
         })?;
         let vars = crate::pg::u64_ptr::<pg_sys::List>(vars_u64);
         if vars.is_null() {

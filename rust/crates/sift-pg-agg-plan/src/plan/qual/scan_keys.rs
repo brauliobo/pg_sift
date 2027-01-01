@@ -10,7 +10,7 @@ use crate::plan::qual::time_bounds::{
     sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
     sift_rs_tb_trunc_unit,
 };
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
@@ -101,7 +101,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         }
         if typid == NUMERICOID {
             let mut v = val as u64;
-            planner::call_host(|e| planner::sift_pg_plan_datum_get_cstring(&raw mut v, e))?;
+            planner::call_host(|e| planner::sift_pg_plan_datum_get_cstring(&mut v, e))?;
             let s = crate::pg::u64_ptr::<c_char>(v);
             let (mut y, mut frac) = (0i64, false);
             let ok = sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac);
@@ -110,13 +110,6 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         }
         Ok(None)
     }
-}
-pub fn tb_text_const_cstring(node: PgRef<'_, pg_sys::Node>) -> Result<Option<(usize, *mut c_char)>, SiftError> {
-    let Some(datum) = text_const_datum(strip_relabel_node(node)) else {
-        return Ok(None);
-    };
-    let s = planner::text_datum_get_cstring(datum)?;
-    Ok(Some((datum as usize, s)))
 }
 pub fn tb_extract_year_init<'a>(
     funcid: u32,
@@ -137,14 +130,8 @@ pub fn tb_extract_year_init<'a>(
     let (Some(arg0), Some(inner)) = (args.get(0), args.get(1)) else {
         return Ok(None);
     };
-    let Some((_, uname)) = tb_text_const_cstring(arg0)? else {
-        return Ok(None);
-    };
-    let is_yr = !uname.is_null() && {
-        let cs = unsafe { CStr::from_ptr(uname) };
-        pg_str_eq_ci(cs, "year") || pg_str_eq_ci(cs, "years")
-    };
-    unsafe { sift_host_free(uname) };
+    let Some(datum) = text_const_datum(strip_relabel_node(arg0)) else { return Ok(None) };
+    let is_yr = planner::with_text_datum(datum, |s| pg_str_eq_ci(s, "year") || pg_str_eq_ci(s, "years"))?;
     if !is_yr {
         return Ok(None);
     }
@@ -261,12 +248,13 @@ pub fn tb_peel_trunc<'a>(
         let (Some(arg0), Some(next)) = (args.get(0), next) else {
             return Ok(None);
         };
-        let Some((unit_d, us)) = tb_text_const_cstring(arg0)? else {
+        let Some(unit_d) = text_const_datum(strip_relabel_node(arg0)) else {
             return Ok(None);
         };
         let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
-        let ok = sift_rs_tb_trunc_unit(us, &mut month, &mut day, &mut time, &mut margin_lo);
-        sift_host_free(us);
+        let ok = planner::with_text_datum(unit_d, |us| {
+            sift_rs_tb_trunc_unit(us.as_ptr(), &mut month, &mut day, &mut time, &mut margin_lo)
+        })?;
         if !ok {
             return Ok(None);
         }
@@ -282,7 +270,8 @@ pub fn tb_peel_trunc<'a>(
             return Ok(Some(next));
         }
         let align = |v: &mut i64| -> Result<bool, SiftError> {
-            let Some((fl, nxt)) = tb_trunc_bucket(funcid, unit_d, tz_d, (month, day, time), margin_lo, margin_hi, *v)?
+            let Some((fl, nxt)) =
+                tb_trunc_bucket(funcid, unit_d as usize, tz_d, (month, day, time), margin_lo, margin_hi, *v)?
             else {
                 return Ok(false);
             };

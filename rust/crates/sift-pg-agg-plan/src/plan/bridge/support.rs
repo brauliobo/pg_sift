@@ -157,7 +157,7 @@ pub fn leaf_expr_type(node: PgRef<'_, pg_sys::Node>) -> Result<u32, SiftError> {
 pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
     let mut v = u64::from(typid);
     crate::plan::bridge::pg::planner::call_host(|e| unsafe {
-        crate::plan::bridge::pg::planner::sift_pg_plan_lookup_type_cache(&raw mut v, e)
+        crate::plan::bridge::pg::planner::sift_pg_plan_lookup_type_cache(&mut v, e)
     })?;
     Ok(v as u32)
 }
@@ -169,13 +169,13 @@ pub fn walk_ast_sub<T>(sub: i64, node: PgRef<'_, pg_sys::Node>, ctx: &mut T) -> 
             0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(
                 node.as_ptr().cast(),
                 ptr::from_mut(ctx).cast(),
-                &raw mut v,
+                &mut v,
                 e,
             ),
             2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(
                 node.as_ptr().cast(),
                 ptr::from_mut(ctx).cast(),
-                &raw mut v,
+                &mut v,
                 e,
             ),
             _ => sift_abi::SiftStatus::ErrInvalidParam,

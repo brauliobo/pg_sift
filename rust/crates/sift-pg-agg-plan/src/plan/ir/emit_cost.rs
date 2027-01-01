@@ -59,7 +59,7 @@ fn leaves_alike(p: &CAggPlan, part_leaves: PgListRef<'_, sys::Node>) -> Result<b
                 planner::sift_pg_plan_agg_top_attno_of(
                     ptr::from_ref(p).cast_mut().cast(),
                     rel.as_ptr().cast(),
-                    &raw mut att,
+                    &mut att,
                     e,
                 )
             })?;
@@ -106,7 +106,7 @@ fn sum_leaves_rs(p: &CAggPlan, kind: c_int, groups: f64) -> Result<(f64, f64, f6
             planner::sift_pg_plan_agg_part_prune_start_share(
                 ptr::from_ref(p).cast_mut().cast(),
                 i64::from(n),
-                &raw mut bits,
+                &mut bits,
                 e,
             )
         })?;
@@ -185,7 +185,7 @@ pub(crate) fn plan_bound_scan(
     if p.inputs().price.is_none() {
         let mut price = ptr::null_mut();
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_agg_price(ptr::from_mut(p).cast(), &raw mut price, 1, e)
+            planner::sift_pg_plan_agg_agg_price(ptr::from_mut(p).cast(), &mut price, 1, e)
         })?;
     }
     Ok(p.inputs().price)
@@ -232,7 +232,7 @@ fn plan_read_share(plan: &CAggPlan, join_rows: f64) -> f64 {
                 planner::call_host(|e| {
                     planner::sift_pg_plan_agg_scope_plan_route_share(
                         ptr::from_ref(plan).cast_mut().cast(),
-                        &raw mut share,
+                        &mut share,
                         e,
                     )
                 })?;
@@ -264,7 +264,7 @@ pub(crate) fn plan_scan_cost_impl(p: &mut CAggPlan, groups: f64) -> Result<(f64,
     if p.inputs().has_text {
         let (mut touch_b, mut tc_b) = (0, 0);
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_text_cost(ptr::from_mut(p).cast(), &raw mut touch_b, &raw mut tc_b, e)
+            planner::sift_pg_plan_agg_text_cost(ptr::from_mut(p).cast(), &mut touch_b, &mut tc_b, e)
         })?;
         scan = (scan * f64::from_bits(touch_b) + f64::from_bits(tc_b)).max(open);
     }
@@ -310,7 +310,7 @@ pub(crate) unsafe fn star_dim_bytes(
 fn star_dim_bytes_and_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) -> Result<(f64, f64, f64), SiftError> {
     let (ndims, span) = (ext.ndims, ext.dim[d as usize].span);
     let mut max_u = 0;
-    planner::call_host(|e| unsafe { planner::sift_pg_plan_limit(&raw mut max_u, e) })?;
+    planner::call_host(|e| unsafe { planner::sift_pg_plan_limit(&mut max_u, e) })?;
     let maxparts = max_u as f64;
     let budget = star_budget_for(ndims)?;
     let sh = star_shape(ext, d as usize, budget)?;
@@ -366,7 +366,7 @@ fn star_pass_cost(ext: &CSiftAggExt, children: PgListRef<'_, sys::Node>, scan: f
         let (reads, parts, bytes) = star_dim_bytes_and_reads(ext, d as i32, rows, f64::from(width))?;
         let mut reread_bits = 0;
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_strip_disable_cost(child.as_ptr().cast(), &raw mut reread_bits, e)
+            planner::sift_pg_plan_strip_disable_cost(child.as_ptr().cast(), &mut reread_bits, e)
         })?;
         *slot = SiftRsStarDimPassIn { reads, parts, bytes, reread_cost: f64::from_bits(reread_bits) };
     }
@@ -402,7 +402,7 @@ fn rank_sort_ok(
         }
         let mut found = 0;
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_get_tle_by_resno(child.as_ptr().cast(), i64::from(att), &raw mut found, e)
+            planner::sift_pg_plan_get_tle_by_resno(child.as_ptr().cast(), i64::from(att), &mut found, e)
         })?;
         if found == 0 {
             keys_ok = false;
@@ -411,12 +411,7 @@ fn rank_sort_ok(
     let single_int_cmp = if keys_ok && num_cols == 1 {
         let mut ok_cmp = 0;
         planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_prepare_sort_support_ordering(
-                u64::from(*sort_ops),
-                u64::from(*colls),
-                &raw mut ok_cmp,
-                e,
-            )
+            planner::sift_pg_plan_prepare_sort_support_ordering(u64::from(*sort_ops), u64::from(*colls), &mut ok_cmp, e)
         })?;
         ok_cmp != 0
     } else {
@@ -483,7 +478,7 @@ fn rank_walk<'a>(
         && rank_sort_ok(sort, child, bound, par)?
     {
         let mut node = ptr::null_mut();
-        planner::call_host(|e| unsafe { planner::sift_pg_plan_make_node(p.as_ptr().cast(), &raw mut node, e) })?;
+        planner::call_host(|e| unsafe { planner::sift_pg_plan_make_node(p.as_ptr().cast(), &mut node, e) })?;
         return Ok(unsafe { PgRef::from_raw(node.cast()) });
     }
     Ok(Some(p))

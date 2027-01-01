@@ -136,7 +136,7 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
                     )?;
                 }
                 crate::plan::dim::keyed::drop_slot(group.cast())?;
-                st.done = *sift_agg_first_stats(PgRef::from_raw(st.first));
+                st.done = *sift_agg_first_stats(st.first.cast());
                 sift_agg_first_free(st.first);
                 st.first = ptr::null_mut();
                 crate::plan::node::direct::bsort_finish(st.sorted)
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_ca_first_explain(
     rs_void(|| unsafe {
         let snap = FIRST_STATES.with(|m| {
             m.borrow().get(&(node as usize)).map(|st| {
-                let s = if !st.first.is_null() { *sift_agg_first_stats(PgRef::from_raw(st.first)) } else { st.done };
+                let s = if !st.first.is_null() { *sift_agg_first_stats(st.first.cast()) } else { st.done };
                 (st.keys.nkey, st.keys.nord, st.bound, s)
             })
         });

@@ -121,9 +121,7 @@ fn fuse_reg_get_or_create(estate: &sift_abi::PgExecutorState) -> Result<*mut CSi
     }
     let estate = estate.as_ptr();
     let mut reg_p = ptr::null_mut();
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_memory_context_alloc_zero(estate.cast(), &raw mut reg_p, e)
-    })?;
+    planner::call_host(|e| unsafe { planner::sift_pg_plan_memory_context_alloc_zero(estate.cast(), &mut reg_p, e) })?;
     let reg = reg_p.cast::<CSiftAggFuseReg>();
     FUSE_REGS.with(|r| r.borrow_mut().push((estate.cast(), reg)));
     Ok(reg)
@@ -223,8 +221,7 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(ps: *mut c_void, ctx:
             }
             (&mut *walk_ptr).set_scope(saved_scope, child_nested);
             let mut out = 0;
-            let r =
-                planner::call_host(|e| planner::sift_pg_plan_check_stack_depth(ps.cast(), ctx.cast(), &raw mut out, e));
+            let r = planner::call_host(|e| planner::sift_pg_plan_check_stack_depth(ps.cast(), ctx.cast(), &mut out, e));
             (&mut *walk_ptr).set_scope(saved_scope, saved_nested);
             r?;
             ret = out != 0;
@@ -311,7 +308,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                         continue;
                     }
                     let mut ok = 0;
-                    planner::call_host(|e| planner::sift_pg_plan_may_union(arm.cast(), b_ptr.cast(), &raw mut ok, e))?;
+                    planner::call_host(|e| planner::sift_pg_plan_may_union(arm.cast(), b_ptr.cast(), &mut ok, e))?;
                     if ok == 0 {
                         continue;
                     }
@@ -461,7 +458,7 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
                     live as *mut PgNode,
                     mask.as_mut_ptr().cast(),
                     i64::from(i),
-                    &raw mut n_u64,
+                    &mut n_u64,
                     e,
                 )
             })?;
