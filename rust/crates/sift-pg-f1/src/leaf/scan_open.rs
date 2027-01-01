@@ -275,7 +275,7 @@ pub(crate) unsafe fn dvec_open_try(src_p: *mut SiftColSourceC, err: &mut SiftErr
             o.cx = crate::common::allocset_create(src.mcxt, c"sift_col deletion records")?;
             let budget = sift_cpg_mem_budget(1, 1, 1);
             sift_pg_base::host_result!(sift_r3_mem_init_sub(&mut o.mt, c"col_dv_overlay".as_ptr(), o.cx, budget))?;
-            o.rec = crate::common::pg_alloc_aligned(o.cx, size_of::<CSiftDvRec>(), 8, false)?.cast();
+            o.rec = crate::common::pg_alloc_aligned(o.cx, size_of::<CSiftDvRec>(), 8, true)?.cast();
             o.scratch = crate::common::pg_alloc_aligned(o.cx, SIFT_COL_NWORDS_MAX * size_of::<u64>(), 8, false)?.cast();
             o.unit_fn = (pg::c_dvec_open_try() as *const u8).cast();
             o.src = src;

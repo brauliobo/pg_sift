@@ -274,7 +274,7 @@ pub(crate) unsafe fn dv_settle_begin_rs(index: *mut HostRel) -> Result<*mut DvSe
             cpg_dir_read(index)?
         };
         let rs = sift_rs_dv_settle_new(index, cxt, segcx, segs, nsegs);
-        let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, false)?;
+        let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, true)?;
         *st_p = DvSettleC { index, cxt, segcx, rs, rec };
         Ok(st_p)
     }
