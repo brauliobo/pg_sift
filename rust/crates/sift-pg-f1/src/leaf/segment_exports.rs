@@ -158,10 +158,7 @@ pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
     }
 }
 pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut SiftColDict) {
-    let idx = unsafe {
-        let seg = *gctx.cast::<*mut crate::seg::SiftColSegmentC>();
-        if seg.is_null() { ptr::null_mut() } else { (*seg).index }
-    };
+    let idx = unsafe { (*gctx.cast::<crate::seg::DictLookC<'_>>()).seg.index };
     unsafe {
         pg_result(idx, || crate::seg::dict_exports::sift_rs_col_dict_full(gctx.cast(), self_p.cast()));
     }
