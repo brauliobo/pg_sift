@@ -3,7 +3,6 @@ use crate::crt::test::f1_store::{
     SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, find_segment_rs, maint_lock, maint_unlock,
     open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs, wt_open_ct,
 };
-use crate::f1::store::host::StoreCallback;
 use core::ffi::c_void;
 use sift_abi::bytes::{PageBytes, u16_at, u32_at};
 use sift_maint::pjdir::Pjdir;
@@ -343,67 +342,10 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
     }
 }
 pub unsafe extern "C" fn sift_maint_relocate_test(rel: *mut sift_abi::HostRel, recut: u64) -> bool {
-    let mut moved = false;
     unsafe {
-        pg_rs_call(rel, |eb| {
-            let snap = match read_full_directory(&*rel) {
-                Ok(s) => s,
-                Err(e) => return sift_pg_base::guard::write_error(eb, &e),
-            };
-            let s = &*snap;
-            let mut best_entry: *const CSiftSegEntry = ptr::null();
-            let mut best_rel: *mut CSiftExtent = ptr::null_mut();
-            let (mut best_n, mut top) = (0i32, 0u32);
-            for i in 0..s.nsegs.max(0) as usize {
-                let ep = s.segs_ptr().add(i);
-                if (*ep).kind != SiftSegKind::Immutable as u8 {
-                    continue;
-                }
-                let (mut ext, mut k) = (ptr::null_mut(), 0i32);
-                let st = sift_f1s_imm_extents_try(&*rel, &*ep, &mut ext, &mut k, eb);
-                if !st.is_ok() {
-                    sift_dir_free(snap);
-                    return st;
-                }
-                for x in 0..k.max(0) as usize {
-                    let e = *ext.add(x);
-                    if e.start + e.nblocks > top {
-                        top = e.start + e.nblocks;
-                        best_entry = ep;
-                        best_rel = ext;
-                        best_n = k;
-                    }
-                }
-            }
-            if best_entry.is_null() {
-                sift_dir_free(snap);
-                return SiftStatus::Ok;
-            }
-            let hwm = s.meta_u32(52);
-            sift_store_space_exclusive(true);
-            let _ = crate::guard::run_ffi(eb, || recycle_rel(&*rel).map(|_| ()));
-            let mut mv = CSpaceMove {
-                entry: best_entry,
-                release: best_rel,
-                nrelease: best_n,
-                limit: hwm,
-                budget: u64::MAX,
-                written: 0,
-                header: 0,
-                _pad: 0,
-                recut,
-            };
-            let mut a = StoreCallback::default();
-            a.n0 = 13;
-            a.n1 = 0;
-            a.p0 = rel.cast();
-            a.p1 = ptr::from_mut(&mut mv).cast();
-            let st = a.call(eb);
-            sift_store_space_exclusive(false);
-            moved = mv.written > 0;
-            sift_dir_free(snap);
-            st
-        });
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |moved| {
+            *moved = crate::f1::store::space::relocate_test(&*rel, recut)?;
+            Ok(())
+        })
     }
-    moved
 }

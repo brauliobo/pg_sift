@@ -2,7 +2,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(super) mod prelude {
     pub(crate) use crate::c::sift_host_alloc;
-    pub(crate) use crate::crt::pg_rs_call;
     pub(crate) use crate::crt::test::CtResult;
     pub(crate) use crate::crt::test::ct_err;
     pub(crate) use crate::crt::test::ct_err_code;
@@ -20,18 +19,14 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::verify::{sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans};
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
-    pub(crate) use crate::f1::store::freelist_ops::{recycle_rel, sift_rs_f1_alloc_extent};
+    pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_alloc_extent;
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO,
         SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, check_page_rs, lock_page, page_init,
         page_set_used, raise_damage_index, rel_name_string, rel_nblocks, try_read_buf, unlock_page, xlog_finish,
         xlog_register, xlog_start,
     };
-    pub(crate) use crate::f1::store::ops::{
-        CSiftDirChange, read_full_directory, sift_dir_free, sift_store_space_exclusive, try_dir_update,
-    };
-    pub(crate) use crate::f1::store::shims::sift_f1s_imm_extents_try;
-    pub(crate) use crate::f1::store::space_ops_ext::CSpaceMove;
+    pub(crate) use crate::f1::store::ops::{CSiftDirChange, read_full_directory, sift_dir_free, try_dir_update};
     pub(crate) use crate::f1::store::store::try_store_new_gen;
     pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::f1::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
@@ -42,7 +37,7 @@ pub(super) mod prelude {
     pub(crate) use core::ptr::{self, NonNull};
     pub(crate) use core::sync::atomic::Ordering;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+    pub(crate) use sift_abi::{HostCallInfo, HostRel, SiftErrBuf};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind};
     pub(crate) use std::ffi::CString;
 }
