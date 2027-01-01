@@ -79,14 +79,6 @@ pub(crate) unsafe fn open_relation(relid: u32, lock: c_int) -> Result<*mut u8, S
 pub(crate) unsafe fn open_table(relid: u32, lock: c_int) -> Result<*mut u8, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_open_table(u64::from(relid), i64::from(lock))? }.cast())
 }
-pub(crate) unsafe fn palloc_copy_bytes(src: *const u8, bytes: usize) -> Result<*mut u8, SiftError> {
-    if bytes == 0 {
-        return Ok(ptr::null_mut());
-    }
-    let dst = unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), bytes as u64)? };
-    unsafe { sift_pg_base::guard::copy_opt(src, dst, bytes) };
-    Ok(dst)
-}
 unsafe fn create_context(
     parent: *mut HostMemCtx,
     name: *const c_char,

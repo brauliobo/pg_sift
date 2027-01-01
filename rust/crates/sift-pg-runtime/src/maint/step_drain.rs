@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(rel: *mut sift_abi::HostRel, c
             } else {
                 // SAFETY: `rel` and `claim` are valid; runs inside `PG_TRY`.
                 sift_pg_base::pg::pg_try_call(|| {
-                    crate::crt::host::io_meta::sift_maint_storage_step(&rel, claim.cast())
+                    crate::crt::host::io_meta::sift_maint_storage_step(&rel, &*claim.cast())
                 })? as u32
             };
             Ok(())
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
             // SAFETY: `rel` and `err` are valid; runs inside `PG_TRY`.
             unsafe {
                 pg_try_call(|| {
-                    crate::crt::host::io_meta::sift_maint_storage_failed(sift_pg_base::pg::held(rel), err.cast())
+                    crate::crt::host::io_meta::sift_maint_storage_failed(sift_pg_base::pg::held(rel), &*err.cast())
                 })
             }?;
         }

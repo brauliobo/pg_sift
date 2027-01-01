@@ -7,9 +7,9 @@ pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_api_am_is_derived, sift_r3_host_col_f1_track_step, sift_r3_host_col_is_index,
     sift_r3_host_col_meta_note_failure, sift_r3_host_f2_maint_step, sift_r3_host_f2_quarantine_info,
     sift_r3_host_meta_base_size, sift_r3_host_meta_format_version, sift_r3_host_meta_format_write_ceiling,
-    sift_r3_host_meta_inspect_ops_ptrs, sift_r3_host_meta_major_memo_slot, sift_r3_host_meta_module_version,
-    sift_r3_host_meta_new_format_journal, sift_r3_host_meta_peek_block0, sift_r3_host_meta_rel_info,
-    sift_r3_host_meta_test_create_f1, sift_r3_host_tbl_is_table,
+    sift_r3_host_meta_major_memo_slot, sift_r3_host_meta_module_version, sift_r3_host_meta_new_format_journal,
+    sift_r3_host_meta_peek_block0, sift_r3_host_meta_rel_info, sift_r3_host_meta_test_create_f1,
+    sift_r3_host_tbl_is_table,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
@@ -85,11 +85,15 @@ pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
     !sift_r3_host_api_am_is_derived(am) || peek.status != SIFT_FMT_KNOWN || peek.major == SIFT_FORMAT2_MAJOR
 }
 pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const c_void {
-    let (f2, f1_tbl, f1_dir) = sift_r3_host_meta_inspect_ops_ptrs();
+    use crate::crt::host::pg_syms::{sift_directory_inspect_ops, sift_f1_table_inspect_ops, sift_f2_inspect_ops};
     if peek.major == SIFT_FORMAT2_MAJOR {
-        f2.cast()
+        (&raw const sift_f2_inspect_ops).cast()
     } else if peek.major == SIFT_FORMAT_MAJOR {
-        if table { f1_tbl.cast() } else { f1_dir.cast() }
+        if table {
+            (&raw const sift_f1_table_inspect_ops).cast()
+        } else {
+            (&raw const sift_directory_inspect_ops).cast()
+        }
     } else {
         core::ptr::null()
     }
@@ -178,7 +182,10 @@ pub(crate) fn resolve_version(rel: &HostRel) -> Result<(u16, u16), SiftError> {
         }
         SIFT_FMT_OTHER => {
             let (rname, ver) = unsafe {
-                (cstr_or_empty(sift_r3_host_rel_name(rel.as_ptr())), cstr_or_empty(sift_r3_host_meta_module_version()))
+                (
+                    cstr_or_empty(sift_r3_host_rel_name(rel.as_ptr())),
+                    sift_r3_host_meta_module_version().to_string_lossy(),
+                )
             };
             let msg = format!(
                 "sift index \"{rname}\" has format major {}, which this build (pg_sift {ver}) does not read",
@@ -220,15 +227,18 @@ fn is_f2_storage(rel: &HostRel) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(rel: &HostRel, ed: *const c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(
+    rel: &HostRel,
+    ed: &sift_abi::PgErrorData,
+) -> Result<(), SiftError> {
     if is_f2_storage(rel)? {
-        unsafe { sift_r3_host_col_meta_note_failure(rel, ed.cast())? };
+        unsafe { sift_r3_host_col_meta_note_failure(rel, ed)? };
     }
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
     rel: &HostRel,
-    claim: *const c_void,
+    claim: &sift_abi::handles::SiftMaintClaim,
     is_track_seal: bool,
 ) -> Result<i32, SiftError> {
     let is_f2 = is_f2_storage(rel)?;
@@ -247,18 +257,17 @@ pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
             let msg = format!("\"{rname}\" is not an index of format major 2 or a sift_table of format major 2");
             return Err(SiftError::invalid(msg));
         }
-        sift_r3_host_f2_maint_step(rel, claim.cast())
+        sift_r3_host_f2_maint_step(rel, claim)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_quar_meta_info(
     index: &HostRel,
-    sqlerrcode: *mut i32,
-    reason: *mut c_char,
-    reason_len: usize,
+    sqlerrcode: &mut i32,
+    reason: &mut [c_char],
 ) -> Result<bool, SiftError> {
     let peek = sift_r3_host_meta_peek_block0(index)?;
     if peek.major == SIFT_FORMAT2_MAJOR && (peek.flags & SIFT_META_QUARANTINED) != 0 {
-        return unsafe { sift_r3_host_f2_quarantine_info(index, sqlerrcode, reason, reason_len) };
+        return unsafe { sift_r3_host_f2_quarantine_info(index, sqlerrcode, reason) };
     }
     Ok(false)
 }
