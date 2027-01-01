@@ -18,9 +18,8 @@ use crate::host::fmix64 as c_fmix64;
 use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
 use crate::scope::exec::run::cube::OwnedCube;
 use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, list_int_pair, list_len,
-    list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_col,
-    type_ops,
+    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, list_int_pair, list_len, list_nth, list_str,
+    pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_col, type_ops,
 };
 use crate::scope::exec::views::SpecView;
 use crate::scope::leaf::call_host_init;
@@ -279,7 +278,7 @@ pub unsafe fn dim_prepare_common(
                 fe.str_missing = code < 0;
             }
         }
-        dim_sets_prepare(&mut cm, sp, sc, dx)?;
+        dim_sets_prepare(&mut cm, sp, sc, dx_filters)?;
         if let Some(ex) = ext.as_deref_mut() {
             let mut expr_at = layout.expr_dim_nulls.0;
             let ex_groups = opt_slice_mut(ex.groups, ngd);

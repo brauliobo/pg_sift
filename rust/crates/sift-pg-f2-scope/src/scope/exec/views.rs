@@ -2,7 +2,9 @@
 
 use core::ffi::c_int;
 use core::ops::Deref;
-use core::ptr;
+use sift_f2_agg::scope::merge_lookup::SDFLT_JOIN_KEYS;
+use sift_f2_agg::two_scope::DimSetSpec;
+use sift_pg_base::guard::opt_slice;
 
 use sift_abi::PgList;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
@@ -15,7 +17,7 @@ use sift_pg_agg_plan::plan::views::ScopeSpecView;
 
 use crate::f2::scope::common::{ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
-use crate::scope::exec::run::abi::{CSiftScopeDimExec, SCOPE_FCLAUSE_DIST_DIM};
+use crate::scope::exec::run::abi::{CSiftScopeDimExec, SCOPE_FCLAUSE_DIST_DIM, SDFLT_IN_SET};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeKeyGroup, CScopeSpec, SCOPE_LAYOUT_MEAS};
 
@@ -164,23 +166,32 @@ impl<'a> ExecScopeSpecView<'a> {
         })
     }
 
-    pub fn dim_filter_desc(
+    pub fn dim_filter_desc<'d>(
         &self,
         sc: &ScopeHandle,
-        dx: Option<&CSiftScopeDimExec>,
+        dx: Option<&'d CSiftScopeDimExec>,
         f: usize,
-    ) -> Option<ScopeDimFilterDesc> {
-        const SDFLT_JOIN_KEYS: u8 = 4;
-        let flt = self.dimensions().filters.get(f)?;
+    ) -> Option<ScopeDimFilterDesc<'d>> {
+        let dims = self.dimensions();
+        let flt = dims.filters.get(f)?;
         let dx = dx?;
-        // SAFETY: `dx.filters` is allocated with `ndim_filters` entries when non-null.
-        let fe = unsafe { sift_pg_base::guard::opt_slice(dx.filters, self.raw.ndim_filters.max(0) as usize).get(f) }?;
-        let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS && !dx.joins.is_null() && flt.ival >= 0 {
-            // SAFETY: `flt.ival` is a validated join index into `dx.joins`.
-            let jk = unsafe { &*dx.joins.add(flt.ival as usize) };
-            (jk.keys.cast_const(), jk.nkeys)
+        // SAFETY: dim_prepare_common initializes one entry per plan filter and join.
+        let fe = unsafe { opt_slice(dx.filters, dims.filters.len()) }.get(f)?;
+        let join_keys = if flt.op == SDFLT_JOIN_KEYS {
+            let joins = unsafe { opt_slice(dx.joins, dims.joins.len()) };
+            let jk = usize::try_from(flt.ival).ok().and_then(|idx| joins.get(idx));
+            // SAFETY: prepare_one_dim_join stores the sorted prefix for the lifetime of dx.
+            jk.map_or(&[][..], |jk| unsafe { opt_slice(jk.keys, jk.nkeys.max(0) as usize) })
         } else {
-            (ptr::null(), 0)
+            &[]
+        };
+        let set = if flt.op == SDFLT_IN_SET {
+            let set = &fe.set;
+            // SAFETY: prepare_set copies the initialized values into the same scan context.
+            let vals = unsafe { opt_slice(set.vals, usize::try_from(set.n).ok()?) };
+            Some(DimSetSpec { vals: vals.into(), has_null: set.has_null, missing: set.missing, empty: set.empty })
+        } else {
+            None
         };
         let kind = sc.meta().dim_desc.get(flt.dim as usize).map_or(0, |d| u32::from(d.kind));
         Some(ScopeDimFilterDesc {
@@ -191,9 +202,8 @@ impl<'a> ExecScopeSpecView<'a> {
             kind,
             str_code: fe.str_code,
             str_missing: fe.str_missing,
-            join_keys: jkeys,
-            join_nkeys: jnkeys,
-            set_ptr: ptr::addr_of!(fe.set),
+            join_keys,
+            set,
         })
     }
 

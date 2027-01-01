@@ -137,8 +137,8 @@ pub struct ScopeAggDesc {
     pub arg_scale: i32,
     pub is_map: bool,
 }
-#[derive(Copy, Clone, Debug)]
-pub struct ScopeDimFilterDesc {
+#[derive(Debug, Default)]
+pub struct ScopeDimFilterDesc<'a> {
     pub dim: i32,
     pub op: u8,
     pub neg: bool,
@@ -146,9 +146,8 @@ pub struct ScopeDimFilterDesc {
     pub kind: u32,
     pub str_code: i64,
     pub str_missing: bool,
-    pub join_keys: *const i64,
-    pub join_nkeys: i32,
-    pub set_ptr: *const SiftScopeDimSetC,
+    pub join_keys: &'a [i64],
+    pub set: Option<sift_f2_agg::two_scope::DimSetSpec<'a>>,
 }
 /// C-ABI mirror of `SiftScopeDimSet` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]

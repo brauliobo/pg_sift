@@ -6,12 +6,11 @@ use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeShapeC};
-use core::ptr;
 use sift_f2_agg::scope::merge_lookup::{
     SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure,
     eval_dim_fclause_cell, eval_dim_filter_cell, fmix64,
 };
-use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
+use sift_f2_agg::two_scope::{DimFilterMatch, dim_set_match};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 pub(crate) struct DimGroupMeta<'a> {
     pub table: Option<PkTableView<'a>>,
@@ -73,29 +72,10 @@ impl<'a> PkTableView<'a> {
     }
 }
 
-fn load_dim_filter_desc(
-    spec: Option<SpecView<'_>>,
-    sc: &ScopeHandle,
-    dx: Option<&crate::scope::exec::run::abi::CSiftScopeDimExec>,
-    f: usize,
-) -> ScopeDimFilterDesc {
-    spec.and_then(|s| s.dim_filter_desc(sc, dx, f)).unwrap_or(ScopeDimFilterDesc {
-        dim: 0,
-        op: 0,
-        neg: false,
-        ival: 0,
-        kind: 0,
-        str_code: 0,
-        str_missing: false,
-        join_keys: ptr::null(),
-        join_nkeys: 0,
-        set_ptr: ptr::null(),
-    })
-}
 struct PreparedDimEmit<'a> {
     info: &'a ScopeSpecInfo,
     dim_slot: [i32; SIFT_SCOPE_DIMS_CAP],
-    filters: Vec<ScopeDimFilterDesc>,
+    filters: Vec<ScopeDimFilterDesc<'a>>,
     inputs: DimInputs<'a>,
     gmetas: Vec<DimGroupMeta<'a>>,
 }
@@ -103,16 +83,16 @@ impl<'a> PreparedDimEmit<'a> {
     fn new(
         sp: &CScopeSpec,
         sc: &ScopeHandle,
-        dx_ref: Option<&CSiftScopeDimExec>,
+        dx_ref: Option<&'a CSiftScopeDimExec>,
         ext: Option<&'a crate::scope::exec::run::abi::CSiftScopeDimExt>,
         info: &'a ScopeSpecInfo,
         dim_slot: [i32; SIFT_SCOPE_DIMS_CAP],
     ) -> Self {
-        let spec_v = Some(SpecView::new(sp));
+        let spec_v = SpecView::new(sp);
         let nf = info.ndim_filters.max(0) as usize;
         let mut filters = Vec::with_capacity(nf);
         for f in 0..nf {
-            filters.push(load_dim_filter_desc(spec_v, sc, dx_ref, f));
+            filters.push(spec_v.dim_filter_desc(sc, dx_ref, f).unwrap_or_default());
         }
         let inputs = unsafe { DimInputs::new(sp, ext) };
         let ngd = info.ngroup_dims.max(0) as usize;
@@ -123,7 +103,7 @@ impl<'a> PreparedDimEmit<'a> {
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::host::fmix64 as c_sift_fmix64;
 fn eval_one_dim_filter(
-    flt: &ScopeDimFilterDesc,
+    flt: &ScopeDimFilterDesc<'_>,
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
@@ -140,20 +120,22 @@ fn eval_one_dim_filter(
     let Some(&v) = keys.get(slot) else {
         return false;
     };
-    // SAFETY: `flt.join_keys` has `join_nkeys` valid entries when non-null.
-    let jkeys = unsafe { crate::guard::opt_slice(flt.join_keys, flt.join_nkeys.max(0) as usize) };
-    match eval_dim_filter_cell(flt.op, flt.neg, flt.ival, flt.kind, v, flt.str_code, flt.str_missing, jkeys, |inex| {
-        // SAFETY: `flt.set_ptr` is null or points to the set of an `SDFLT_IN_SET` filter, which has `n` values.
-        let Some((set, vals)) =
-            (unsafe { flt.set_ptr.as_ref().map(|s| (s, crate::guard::opt_slice(s.vals, s.n as usize))) })
-        else {
-            return false;
-        };
-        let set = DimSetSpec { vals: vals.into(), has_null: set.has_null, missing: set.missing, empty: set.empty };
-        let found = dim_set_match(&set, flt.neg, flt.kind == SIFT_SDIM_DICT, v);
-        *inex |= found == DimFilterMatch::Inexact;
-        found == DimFilterMatch::Match
-    }) {
+    match eval_dim_filter_cell(
+        flt.op,
+        flt.neg,
+        flt.ival,
+        flt.kind,
+        v,
+        flt.str_code,
+        flt.str_missing,
+        flt.join_keys,
+        |inex| {
+            let Some(set) = &flt.set else { return false };
+            let found = dim_set_match(set, flt.neg, flt.kind == SIFT_SDIM_DICT, v);
+            *inex |= found == DimFilterMatch::Inexact;
+            found == DimFilterMatch::Match
+        },
+    ) {
         None => {
             *inexact = true;
             false
@@ -180,11 +162,11 @@ pub fn sift_f2_scope_ext_cell_matches(
     if keys.is_empty() {
         return false;
     }
-    let spec_v = Some(SpecView::new(sp));
+    let spec_v = SpecView::new(sp);
 
-    let nf = spec_v.map_or(0, |v| v.dimensions().filters.len());
+    let nf = spec_v.dimensions().filters.len();
     for f in 0..nf {
-        let flt = load_dim_filter_desc(spec_v, sc, dx, f);
+        let flt = spec_v.dim_filter_desc(sc, dx, f).unwrap_or_default();
         if !eval_one_dim_filter(&flt, keys, dim_slot, inexact) {
             return false;
         }

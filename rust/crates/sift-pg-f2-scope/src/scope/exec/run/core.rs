@@ -2,7 +2,7 @@ use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeNewestC};
 use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
-use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
+use crate::scope::exec::run::abi::{CSiftScopeFilterExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 pub(crate) use crate::scope::exec::run::pg::PfreeGuard;
 use crate::scope::exec::run::pg::{
     child_next, eval_expr, scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, slot_col,
@@ -170,14 +170,13 @@ pub unsafe fn dim_sets_prepare(
     cm: &mut super::pg::CssMeta<'_>,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: &mut CSiftScopeDimExec,
+    filters: &mut [CSiftScopeFilterExec],
 ) -> Result<(), SiftError> {
     let layout = unsafe { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
-    for (f, flt) in SpecView::new(sp).dimensions().filters.iter().enumerate() {
+    for (fe, flt) in filters.iter_mut().zip(SpecView::new(sp).dimensions().filters) {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
             let (arr, isnull, _) = unsafe { cm.eval(layout.expr_dim_sets.0 + idx) }?;
-            let fe = unsafe { &mut *dx.filters.add(f) };
             unsafe { prepare_set(arr, isnull, sc, flt.funcid, flt.collid, &mut fe.set)? };
         }
     }
