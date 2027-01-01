@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_cfound_view<'a>(cr: &'a mut SiftColFoundViewC, sr: &Si
             super::reset_cvals_bitmaps(v, cap, false, true);
             let od = *(*cr.own).dict.add(i);
             if let Some(dict) = od.as_mut() {
-                cdict_reset(dict);
+                crate::table::col::dict::cdict_reset(dict);
             }
             *cr.vcol.add(i) = *v;
             *cr.vdict.add(i) = od;

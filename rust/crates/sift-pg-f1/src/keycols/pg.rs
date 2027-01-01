@@ -3,7 +3,7 @@ use crate::leaf::helpers::index_attribute;
 use crate::leaf::pg;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
                 CStr::from_ptr(q.4.cast()),
                 SIFT_COL_AUTO_PATHS_SAMPLE as i32,
                 (ncols, ngroups),
-                sample.cast::<sift_abi::handles::SiftColSample>().as_ref(),
+                sample.map(|s| &*ptr::from_ref(s).cast()),
             )?;
             (ncols, ngroups) = (nc, ng);
             if !text.is_empty() {

@@ -552,9 +552,11 @@ pub fn sift_agg_found_open(
         )?;
         let mut why: *const c_char = pr.0.cast();
         let clean = !pr.1.is_null();
+        let journal = (&*parent.cast(), &*pidx.cast());
+        let snap = f_in.snap.cast::<sift_abi::HostSnap>().as_ref();
         if why.is_null() {
             let v = sift_pg_base::pg::pg_try_call(|| {
-                crate::hooks::sift_jrnl_vouches(parent.cast(), pidx.cast(), (&raw const stamp).cast(), f_in.snap.cast())
+                crate::hooks::sift_jrnl_vouches(journal.0, journal.1, Some(&stamp), snap)
             })?;
             if v != 0 {
                 why = sift_conn_why_name(v);
@@ -563,27 +565,15 @@ pub fn sift_agg_found_open(
         if why.is_null()
             && !clean
             && sift_pg_base::pg::pg_try_call(|| {
-                crate::hooks::sift_jrnl_inserted_rows(
-                    parent.cast(),
-                    pidx.cast(),
-                    (&raw const stamp).cast(),
-                    f_in.snap.cast(),
-                )
+                crate::hooks::sift_jrnl_inserted_rows(journal.0, journal.1, Some(&stamp), snap)
             })? > 0
         {
             why = c"parent rows inserted since the stamp".as_ptr();
         }
         if why.is_null() {
             let v = sift_pg_base::pg::pg_try_call(|| {
-                crate::hooks::sift_jrnl_changed(
-                    parent.cast(),
-                    pidx.cast(),
-                    (&raw const stamp).cast(),
-                    f_in.snap.cast(),
-                    16384,
-                    false,
-                    (&raw mut found.changed).cast(),
-                )
+                let changed = (&raw mut found.changed).cast::<core::mem::MaybeUninit<_>>().as_mut();
+                crate::hooks::sift_jrnl_changed(journal.0, journal.1, Some(&stamp), snap, 16384, false, changed)
             })?;
             if v != 0 {
                 why = sift_conn_why_name(v);

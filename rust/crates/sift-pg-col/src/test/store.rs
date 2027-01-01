@@ -17,7 +17,9 @@ use crate::shred::pg::sift_rs_shred_jsonb;
 use crate::test::gucs::{SIFT_TEST_CUT_SORT_CUT, SIFT_TEST_CUT_SORT_DISK_KB, SIFT_TEST_CUT_SORT_ROWS};
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
-    ACCESS_SHARE, CdictCacheStatsC, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg, next_unit, res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats, sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at, sift_test_seg_flip_mask, simd_text, CountCacheRs, TestScanRs, text_datum_cstr,
+    ACCESS_SHARE, CdictCacheStatsC, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg, next_unit,
+    res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats,
+    sift_test_seg_flip_at, sift_test_seg_flip_mask, simd_text,
 };
 use crate::test::shred::sift_rs_test_shred_count_vals;
 use core::ffi::{c_char, c_int};

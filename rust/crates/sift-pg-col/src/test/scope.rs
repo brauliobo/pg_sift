@@ -7,8 +7,7 @@ use crate::host::f1::{
     sift_rs_col_open, sift_rs_cseg_unit_view, sift_rs_test_i64_contains, sift_rs_test_page_tombs,
     sift_rs_test_scope_floor_emit, sift_rs_test_sort_tombs_by_seq,
 };
-    use crate::host::types::{SIFT_TOMB_DELETE, SiftColSegmentC, SiftColUnitC, SiftTombC};
-use crate::host::types::{SIFT_TOMB_DELETE, SiftColSchema, SiftTombC};,
+use crate::host::types::{SIFT_TOMB_DELETE, SiftColUnitC, SiftTombC};
 use crate::leaves::testing;
 use crate::pg_prim::{
     sift_cpg_active_snap, sift_cpg_arg_i64_array, sift_cpg_arg_type, sift_cpg_col_open_index, sift_cpg_dir_read,

@@ -10,7 +10,9 @@ use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftTomb};
 use sift_abi::handles::{
     BoundKey, OrderCtx, SiftAggBatch, SiftAggGranCounts, SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch,
-    SiftColFill, SiftColPred, SiftColRel, SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry, SiftSrcLayout, SiftSrcLeaf, SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge, SiftColSample,
+    SiftColFill, SiftColPred, SiftColRel, SiftColSchema, SiftColSegment, SiftColValue, SiftConnKeySet, SiftDirSnapshot,
+    SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry, SiftSrcLayout, SiftSrcLeaf,
+    SiftSrcPrune, SiftSrcZoneTests, SiftTidBridge,
 };
 use sift_abi::{
     HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
