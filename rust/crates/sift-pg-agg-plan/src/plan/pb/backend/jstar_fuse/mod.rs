@@ -186,8 +186,8 @@ pub(crate) fn semi_join(
     fd_set(ks, FD_RELOPTINFO_RELOPTKIND, 4);
     fd_set_ptr(ks, FD_RELOPTINFO_RELIDS, pg::bms_copy(rids)?);
     fd_set_ptr(ks, FD_RELOPTINFO_RELTARGET, krt);
-    let sb = pg::make_or_copy(35, rt)?;
-    let q = pg::make_or_copy(1, read::planner_parse(planner_node(&rt)).cast())?;
+    let sb = crate::pg::second_root(root, None)?.cast::<PgNode>();
+    let q = read::planner_parse(planner_node(&sb)).cast::<PgNode>();
     for fields in [
         [FD_QUERY_GROUPCLAUSE, FD_QUERY_GROUPINGSETS, FD_QUERY_SORTCLAUSE, FD_QUERY_DISTINCTCLAUSE],
         [FD_QUERY_WINDOWCLAUSE, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET, FD_QUERY_HAVINGQUAL],
@@ -195,7 +195,6 @@ pub(crate) fn semi_join(
     ] {
         fd_set_batch(q, fields.map(|field| (field, 0)));
     }
-    fd_set_ptr(sb, FD_PLANNERINFO_PARSE, q);
     fd_set_ptr(sb, FD_PLANNERINFO_PROCESSED_GROUPCLAUSE, ptr::null_mut::<c_void>());
     fd_set(sb, FD_PLANNERINFO_PROCESSED_DISTINCTCLAUSE, 0);
     unsafe {

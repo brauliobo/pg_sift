@@ -709,6 +709,13 @@ $q$ AS q4 \gset
 SELECT check_plan('case4_2hop_left_join_dim_a', :'q4');
 SELECT check_parity('case4_2hop_left_join_dim_a', :'q4');
 
+-- Without the join entry the grouped arm of PostgreSQL 18 has planner arrays that move when a relation is added.
+SELECT replace(replace(:'q4', E'FROM scoped_facts sf\n    INNER JOIN LATERAL (', E'FROM scoped_facts sf,\n    LATERAL ('),
+    E') AS mi ON true\n', E') AS mi\n') AS q5 \gset
+SELECT :'q5' <> :'q4' AS comma_join;
+SELECT check_plan('case5_2hop_comma_lateral', :'q5');
+SELECT check_parity('case5_2hop_comma_lateral', :'q5');
+
 DROP FUNCTION check_plan(text, text);
 DROP FUNCTION check_parity(text, text);
 DROP TABLE facts, item_map, pairs, groups, members, dim_a;

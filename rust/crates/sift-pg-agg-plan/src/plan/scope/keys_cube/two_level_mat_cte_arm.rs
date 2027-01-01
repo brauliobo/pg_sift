@@ -25,7 +25,7 @@ use sift_host::SiftError;
 use sift_host::pg_consts::RTE_SUBQUERY;
 use sift_pg_base::abi::consts::JOIN_LEFT;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::{mem, pg_try_call, planner};
+use sift_pg_base::pg::planner;
 use sift_pg_sys::pg::{IndexOptInfo, Path, PlannerInfo, RelOptInfo};
 
 pub(super) struct MemberArmMeta<'p> {
@@ -371,12 +371,7 @@ pub(super) fn build_member_subquery_path<'p>(
         planner::add_to_target(outer_pt, ov)?;
     }
     // create_plan labels this projection, not the aggregate output of the full arm.
-    // SAFETY: the arm and projection live in planner memory, as does the private copy.
-    let child = unsafe {
-        let mut child = *meta.subroot.as_ptr();
-        child.processed_tlist = pg_try_call(|| sift_pg_sys::pg::make_tlist_from_pathtarget(inner_pt.as_ptr()))?;
-        mem::alloc_slice_current(&[child])?
-    };
+    let child = crate::pg::second_root(meta.subroot, Some(inner_pt))?;
     let subq_path = crate::ile::make_subquery_scan_path(
         scan_rti as u64,
         u64::from(RTE_SUBQUERY),
