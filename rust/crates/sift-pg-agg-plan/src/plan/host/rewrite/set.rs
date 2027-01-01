@@ -378,7 +378,7 @@ pub(crate) fn coalesce_args(node: PgRef<'_, sys::CoalesceExpr>, value: *mut sift
     let node = node.as_ptr().cast::<sift_abi::PgNode>();
     field(node, FD_COALESCEEXPR_ARGS, u64_p(value))
 }
-pub(crate) fn row_args(node: PgRef<'_, sys::RowExpr>, value: u64, extra: u64) {
+pub(crate) fn row_args(node: PgRef<'_, sys::RowCompareExpr>, value: u64, extra: u64) {
     let node = node.as_ptr().cast::<sift_abi::PgNode>();
     fields(node, [(FD_ROWCOMPAREEXPR_LARGS, value), (FD_ROWCOMPAREEXPR_RARGS, extra)])
 }

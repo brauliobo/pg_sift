@@ -68,15 +68,26 @@ SELECT q, (check_q(q)).* FROM (VALUES
 	-- the key of the index of the inheritance child of ri, which has none
 	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN ri d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 900) GROUP BY f.kind$$),
 	-- a column of no index: the scan tests it on the pairs, as PostgreSQL does
-	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$)
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
+	-- other legal node kinds on the join: a scalar array, a null test, a boolean expression, a CASE and a relabel
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind = ANY (ARRAY['k0', 'k1']) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind IS NOT NULL GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND (d.score > 1 OR d.score < 0) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND CASE WHEN d.score > 1 THEN true ELSE false END GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind::text < 'z' GROUP BY f.kind$$)
 ) v(q);
-                                                                            q                                                                            |      node      | same |                                   got                                    
----------------------------------------------------------------------------------------------------------------------------------------------------------+----------------+------+--------------------------------------------------------------------------
+                                                                            q                                                                            |      node      | same |                                        got                                         
+---------------------------------------------------------------------------------------------------------------------------------------------------------+----------------+------+------------------------------------------------------------------------------------
  SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND (d.id, d.score) < (f.dim_id, 100.0 / (f.id - 900)) GROUP BY f.kind | none           | t    | error: division by zero
  SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rh d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 900) GROUP BY f.kind                     | none           | t    | error: division by zero
  SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN ri d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 900) GROUP BY f.kind                     | none           | t    | error: division by zero
  SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind              | Sift Aggregate | t    | (k0,599,0) | (k1,600,0) | (k2,600,0) | (k3,600,0) | (k4,600,0) | (z,1,0)
-(4 rows)
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind = ANY (ARRAY['k0', 'k1']) GROUP BY f.kind                   | Sift Aggregate | t    | (k0,599,419) | (k1,600,360) | (k2,600,420) | (k3,600,420) | (k4,600,360) | (z,1,0)
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind IS NOT NULL GROUP BY f.kind                                 | Sift Aggregate | t    | (k0,599,599) | (k1,600,600) | (k2,600,600) | (k3,600,600) | (k4,600,600) | (z,1,0)
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND (d.score > 1 OR d.score < 0) GROUP BY f.kind                       | Sift Aggregate | t    | (k0,599,420) | (k1,600,420) | (k2,600,420) | (k3,600,420) | (k4,600,420) | (z,1,0)
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND CASE WHEN d.score > 1 THEN true ELSE false END GROUP BY f.kind     | Sift Aggregate | t    | (k0,599,420) | (k1,600,420) | (k2,600,420) | (k3,600,420) | (k4,600,420) | (z,1,0)
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rd d ON d.id = f.dim_id AND d.kind::text < 'z' GROUP BY f.kind                                 | Sift Aggregate | t    | (k0,599,599) | (k1,600,600) | (k2,600,600) | (k3,600,600) | (k4,600,600) | (z,1,0)
+(9 rows)
 
 -- an arm of an OR on the key of ro_score, beside one on the key of ro_id: the BitmapOr of PostgreSQL's plan without a sequential scan
 SET enable_seqscan = off;
