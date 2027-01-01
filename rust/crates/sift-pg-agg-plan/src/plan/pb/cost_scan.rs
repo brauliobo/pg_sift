@@ -540,8 +540,7 @@ fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: &CSiftAggXDim
         if ii.am != 403 || (!ii.predicate.is_null() && (ii.flags & 2) == 0) || (ii.keys as usize) < nk {
             continue;
         }
-        let ik = query::node_fields::index_keys(ix.cast());
-        let keys = ik.cast::<i16>();
+        let keys = query::node_fields::index_keys(ix.cast());
         if keys.is_null() {
             continue;
         }
@@ -550,7 +549,7 @@ fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: &CSiftAggXDim
         for k in 0..nk {
             let mut found = false;
             for c in 0..nk {
-                if (used & (1u32 << c)) == 0 && unsafe { *keys.add(c) } == xd.kcol[k] {
+                if (used & (1u32 << c)) == 0 && unsafe { *keys.add(c) } == i32::from(xd.kcol[k]) {
                     used |= 1u32 << c;
                     found = true;
                     break;

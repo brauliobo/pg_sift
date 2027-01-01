@@ -355,8 +355,8 @@ pub fn aggregate_infos(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
 pub fn opfamily(p0: *mut sift_abi::PgNode, i0: i64) -> u64 {
     arr_rw(field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY), 4, i0 as u64, false, 0)
 }
-pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *mut sift_abi::PgNode {
-    field_pointer(p0.cast(), FD_INDEXOPTINFO_INDEXKEYS)
+pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *const core::ffi::c_int {
+    field_pointer(p0.cast::<sift_abi::PgNode>(), FD_INDEXOPTINFO_INDEXKEYS).cast()
 }
 pub fn set_target_expr(p: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode) {
     fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)
