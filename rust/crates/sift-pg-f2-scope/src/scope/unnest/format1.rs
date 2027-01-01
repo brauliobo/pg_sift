@@ -14,8 +14,8 @@ use sift_pg_agg_plan::plan::cte::tree::{WalkCtrl, walk_expr};
 use sift_pg_agg_plan::plan::expr::lower::{sift_agg_input_init_rel, sift_agg_input_init_table, sift_rs_vexpr_quals};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::{list_iter_ptr, list_len};
-use sift_pg_base::pg::guard;
 use sift_pg_base::pg::mcxt::{mcxt_current, pg_own_box};
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::fold_driver::{sift_srcfold_heap_quals, sift_srcfold_scankey_quals};
 use sift_pg_f1::abi::ws::{SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC};
@@ -279,17 +279,19 @@ pub(crate) unsafe fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: boo
         source.bind_groups(opt_slice(u.ps.group, u.ps.ngroups.max(0) as usize), true)?;
         source.tids = spec.tid_range.then_some((spec.tid_lo, spec.tid_hi));
         if source.stores_all() {
-            source.cells = cell_sink(&CellSinkSpec {
-                emitter: (&raw mut u.em).cast(),
-                elem_eval: u.eev.cast(),
-                stats: u.stats.cast(),
-                host: u.host,
+            let cx = McxtRef::from_raw(mcxt_current());
+            let mut run = CellSinkSpec {
+                emitter: &mut u.em,
+                elem_eval: u.eev.as_ref(),
+                stats: &mut *u.stats,
+                host: &*u.host,
                 elems: &source.elems[0],
                 elem_types: &u.st[0].etype,
                 counts,
-            })?;
+            };
+            source.cells = cell_sink(cx, &mut run)?.map_or(ptr::null(), |sink| ptr::from_ref(sink).cast());
             if !u.table {
-                source.required = required_element_test(u.x.cast())?;
+                source.required = required_element_test(cx, &*u.x)?.map_or(ptr::null(), ptr::from_ref);
             }
         }
         let state = spec.exec.cast::<CSiftAggExec>().as_ref().map_or(ptr::null_mut(), |exec| exec.ps);
