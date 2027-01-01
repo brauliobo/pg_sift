@@ -308,7 +308,9 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
         false
     };
     if on_elem {
-        return Ok(unsafe { borrow_node(crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)?) });
+        return Ok(unsafe {
+            borrow_node(crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)?.as_ptr())
+        });
     }
     let pq = presence_qual(ap, c)?;
     if pq.is_some() {

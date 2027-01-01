@@ -4,8 +4,7 @@ use crate::ile::safety::{
 };
 use crate::ile::unique_key::unique_key;
 use crate::ile::{init_plan_of, planned_as};
-use crate::pg::PlanRootOpt;
-use crate::pg::required_node;
+use crate::pg::{NodeOpt, PlanRootOpt, required_node};
 use crate::plan::abi::unnest::{
     CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
@@ -17,48 +16,48 @@ use crate::plan::host::unnest::ops::{
     make_lateral_rte, raise_var_level, set_join_quals, set_query_has_sublinks, set_query_limit, set_query_where,
     set_rte_perminfo, set_var_no, set_var_no_syn,
 };
+use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::exists::lookup::{
     entry, fn_rte_ok, is_text_type, join_op_ok, lk_rte_ok, local_column, lookup_var_of, make_array_saop, op_strict,
     query_has_tablesample, single_function, try_rewrite_join,
 };
 use crate::plan::unnest::host::{
-    UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend,
-    list_concat, list_make1, list_make2, list_set_nth, make_ands_explicit, make_ands_implicit, make_const,
-    mutator_recurse, node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, text_bytes_equal,
+    TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat, list_make1,
+    list_make2, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
+    node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, text_bytes_equal,
 };
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::INT8OID;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{borrow::PgIntList, tree};
 use sift_pg_sys::{Node, pg};
-fn rewrite_in_sublink(
-    sub: PgRef<'_, pg::Query>,
-    sl: PgRef<'_, pg::SubLink>,
+fn rewrite_in_sublink<'un>(
+    sub: PgRef<'un, pg::Query>,
+    sl: PgRef<'un, pg::SubLink>,
     fn_rti: u32,
-) -> Result<*mut pg::ScalarArrayOpExpr, SiftError> {
+) -> PlanResult<Option<PgRef<'un, pg::ScalarArrayOpExpr>>> {
     if sl.sub_link_type() != pg::SubLinkType::ANY_SUBLINK {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let (Some(op), Some(query)) =
         (sl.testexpr().and_then(PgRef::cast::<pg::OpExpr>), sl.subselect().and_then(PgRef::cast::<pg::Query>))
     else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     let args = op.args();
     if args.len() != 2 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    let (Some(l), Some(r)) = (args.get(0), args.get(1)) else { return Ok(ptr::null_mut()) };
+    let (Some(l), Some(r)) = (args.get(0), args.get(1)) else { return Ok(None) };
     let (v, param, opno) = if let (Some(v), Some(p)) = (l.cast::<pg::Var>(), r.cast::<pg::Param>()) {
         (v, p, op.opno())
     } else if let (Some(v), Some(p)) = (r.cast::<pg::Var>(), l.cast::<pg::Param>()) {
         (v, p, get_commutator(op.opno())?)
     } else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     if opno == 0
         || !local_column(v, fn_rti)
@@ -68,28 +67,34 @@ fn rewrite_in_sublink(
         || query.has_target_srfs()
         || query.has_for_update()
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let mut visible = query.target_list().of::<pg::TargetEntry>().filter(|te| !te.resjunk());
-    let Some(expr) = visible.next().and_then(|te| te.expr()) else { return Ok(ptr::null_mut()) };
+    let Some(expr) = visible.next().and_then(|te| te.expr()) else { return Ok(None) };
     if visible.next().is_some()
         || !join_op_ok(v.vartype(), expr, opno)?
         || (is_text_type(v.vartype()) && !text_bytes_equal(op.inputcollid())?)
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let q = query.as_ptr().cast();
     if query_outer_refs_impl(crate::pg::opt_abi(Some(query)))?
-        || contain_volatile(q)?
+        || contain_volatile(unsafe { PgRef::from_raw(q) })?
         || query_expr_may_raise_impl(sub, crate::pg::planner_node(&q))?
         || query_reads_rls_impl(crate::pg::planner_node(&q))?
         || query_has_tablesample(query, None)?
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    make_array_saop(v.as_ptr(), opno, op.inputcollid(), pg_copy(q)?.cast(), sl.location())
+    make_array_saop(
+        Some(v),
+        opno,
+        op.inputcollid(),
+        unsafe { PgRef::from_raw(pg_copy(PgRef::from_raw(q))?.as_ptr().cast()) },
+        sl.location(),
+    )
 }
-fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Result<bool, SiftError> {
+fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> PlanResult<bool> {
     let from = jt.fromlist();
     if from.len() != 1 {
         return Ok(false);
@@ -100,14 +105,14 @@ fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Res
     if !fn_rte_ok(rte)? {
         return Ok(false);
     }
-    let quals = make_ands_implicit(filter.as_ptr().cast())?;
+    let quals = make_ands_implicit(unsafe { PgRef::from_raw(filter.as_ptr().cast()) })?.as_ptr();
     // SAFETY: make_ands_implicit returns a live list of expressions.
     let clauses = unsafe { PgListRef::<Node>::from_raw(quals.cast()) };
     let mut out = ptr::null_mut();
     let mut changed = false;
     for c in clauses.iter().flatten() {
         let saop = if let Some(link) = c.cast::<pg::SubLink>() {
-            rewrite_in_sublink(sub, link, fn_rti)?
+            rewrite_in_sublink(sub, link, fn_rti)?.as_ptr()
         } else {
             ptr::null_mut()
         };
@@ -125,22 +130,23 @@ fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Res
     }
     Ok(changed)
 }
-fn lookup_probe_qual_node(n: *mut PgNode, lookup: &mut u32) -> Result<*mut PgNode, SiftError> {
-    if n.is_null() {
-        return Ok(ptr::null_mut());
+fn lookup_probe_qual_node<'un>(n: NodeOpt<'un>, lookup: &mut u32) -> PlanResult<NodeOpt<'un>> {
+    if n.is_none() {
+        return Ok(None);
     }
-    let ni = node_inspect(n.cast())?;
+    let ni = node_inspect(n)?;
     if ni.tag == TAG_VAR {
-        let v = pg_copy(n.cast())?;
+        let v = pg_copy(n)?.as_ptr();
         if ni.i32s[2] == 0 && ni.i32s[0] as u32 == *lookup {
             set_var_no(required_node(&v)?, 1);
             set_var_no_syn(required_node(&v)?, 1);
         } else {
             raise_var_level(required_node(&v)?, 1);
         }
-        return Ok(v);
+        return Ok(unsafe { PgRef::from_raw(v) });
     }
-    mutator_recurse(n.cast(), lookup_probe_qual_cb, ptr::from_mut(lookup).cast())
+    mutator_recurse(n.as_ptr().cast(), lookup_probe_qual_cb, ptr::from_mut(lookup).cast())
+        .map(|p| unsafe { PgRef::from_raw(p) })
 }
 unsafe extern "C" fn lookup_probe_qual_cb(
     n: *mut c_void,
@@ -150,10 +156,15 @@ unsafe extern "C" fn lookup_probe_qual_cb(
 ) -> *mut c_void {
     unsafe {
         let mut lookup = core::ptr::read_unaligned(ctx.cast::<u32>());
-        cb_finish(|| lookup_probe_qual_node(n.cast(), &mut lookup).map(|p| p.cast()), n.cast(), st, err)
+        cb_finish(
+            || lookup_probe_qual_node(PgRef::from_raw(n.cast()), &mut lookup).map(|p| p.as_ptr().cast()),
+            n.cast(),
+            PgRef::from_raw(st),
+            PgRef::from_raw(err),
+        )
     }
 }
-fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Result<bool, SiftError> {
+fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> PlanResult<bool> {
     let from = jt.fromlist();
     if from.len() != 1 {
         return Ok(false);
@@ -184,7 +195,7 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     }
     let mut keys = [CSiftAggKey { expr: ptr::null(), opno: 0, collid: 0, null_safe: false }; SIFT_AGG_UNIQUE_KEYS];
     let mut nkeys = 0usize;
-    let jquals = make_ands_implicit(on)?;
+    let jquals = make_ands_implicit(unsafe { PgRef::from_raw(on) })?.as_ptr();
     // SAFETY: make_ands_implicit returns a live list of expressions.
     let clauses = unsafe { PgListRef::<Node>::from_raw(jquals.cast()) };
     for clause in clauses.iter().flatten() {
@@ -208,7 +219,7 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
             || !op_strict(opno)?
             || nkeys == SIFT_AGG_UNIQUE_KEYS
             || !unsafe {
-                PgSet::from_raw(pull_varnos_of_level(None, PgRef::from_raw(probe.as_ptr().cast()), 0)?.cast())
+                PgSet::from_raw(pull_varnos_of_level(None, PgRef::from_raw(probe.as_ptr().cast()), 0)?.as_ptr().cast())
             }
             .iter()
             .eq([elem as u32])
@@ -224,18 +235,26 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     if !unique_key(rte.relid(), lookup, &keys[..nkeys])? {
         return Ok(false);
     }
-    let vars = pull_var_clause(list_make2(q.target_list().as_ptr().cast(), filter)?.cast(), PVC_RECURSE_PLACEHOLDERS)?;
-    for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
-        let vn = node_inspect(item)?;
+    let vars = pull_var_clause(
+        unsafe { PgRef::from_raw(list_make2(q.target_list().as_ptr().cast(), filter)?.cast()) },
+        PVC_RECURSE_PLACEHOLDERS,
+    )?
+    .as_ptr();
+    for item in list_ptrs(vars.cast()) {
+        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
         if vn.i32s[0] as u32 == lookup && vn.i32s[1] <= 0 {
             return Ok(false);
         }
     }
     let rte_ptr = rte.as_ptr().cast();
-    let inner = pg_copy(rte_ptr)?;
+    let inner = pg_copy(unsafe { PgRef::from_raw(rte_ptr) })?.as_ptr();
     let perms = if rte.perminfoindex() != 0 {
-        let p =
-            list_make1(pg_copy(crate::plan::host::pg::ast_permissions(q.rteperminfos().as_ptr().cast(), rte_ptr)?)?)?;
+        let p = list_make1(
+            pg_copy(unsafe {
+                PgRef::from_raw(crate::plan::host::pg::ast_permissions(q.rteperminfos().as_ptr().cast(), rte_ptr)?)
+            })?
+            .as_ptr(),
+        )?;
         set_rte_perminfo(required_node(&inner)?, 1);
         p
     } else {
@@ -244,28 +263,27 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let eo = crate::plan::host::pg::ast_expand_rte(unsafe { PgRef::from_raw(inner) }, 1)?;
     let (names, cols) = (eo.names, eo.columns);
     let mut tlist = ptr::null_mut();
-    for (i, (name_node, col)) in crate::plan::unnest::host::list_ptrs(names.cast())
-        .zip(crate::plan::unnest::host::list_ptrs(cols.cast()))
-        .enumerate()
-    {
-        let name = node_inspect(name_node)?.cstr as *mut PgNode;
+    for (i, (name_node, col)) in list_ptrs(names.cast()).zip(list_ptrs(cols.cast())).enumerate() {
+        let name = node_inspect(unsafe { PgRef::from_raw(name_node) })?.cstr as *mut PgNode;
         tlist = lappend(tlist, crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?)?;
     }
-    let probe_q = lookup_probe_qual_node(on, &mut lookup)?;
+    let probe_q = lookup_probe_qual_node(unsafe { PgRef::from_raw(on) }, &mut lookup)?.as_ptr();
     let subq: *mut PgNode = single_rel_query_impl(inner, perms, probe_q as u64, tlist)?.cast();
-    let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?;
+    let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?.as_ptr();
     set_query_limit(required_node(&subq)?, lim1);
     let alias = rte.alias().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let eref = rte.eref().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let lateral = make_lateral_rte(alias, eref, subq)?;
-    list_set_nth(q.rtable().as_ptr().cast(), (lookup - 1) as i32, lateral.cast())?;
+    list_set_nth(unsafe { PgRef::from_raw(q.rtable().as_ptr().cast()) }, (lookup - 1) as i32, unsafe {
+        PgRef::from_raw(lateral.cast())
+    })?;
     set_join_quals(required_node(&join.as_ptr().cast())?, ptr::null_mut());
     Ok(true)
 }
 fn select_ok(q: PgRef<'_, pg::Query>) -> bool {
     q.command_type() == pg::CmdType::CMD_SELECT && !q.has_modifying_cte() && q.row_marks().is_empty()
 }
-fn rewrite_exists_sublink(query: PgRef<'_, pg::Query>) -> Result<bool, SiftError> {
+fn rewrite_exists_sublink(query: PgRef<'_, pg::Query>) -> PlanResult<bool> {
     let Some(jt) = query.jointree() else { return Ok(false) };
     if !select_ok(query)
         || query.has_aggs()
@@ -286,14 +304,14 @@ fn rewrite_exists_sublink(query: PgRef<'_, pg::Query>) -> Result<bool, SiftError
     let tl = query.target_list().as_ptr().cast();
     if crate::plan::host::pg::ast_sublink(tl)? != 0
         || outer_refs_node_impl(crate::pg::planner_node(&tl), 1)?
-        || contain_volatile(tl)?
+        || contain_volatile(unsafe { PgRef::from_raw(tl) })?
         || query_expr_may_raise_impl(query, crate::pg::planner_node(&tl))?
     {
         return Ok(false);
     }
     Ok(try_rewrite_join(query, jt)? || rewrite_unique_left_lookup(query, jt)? || try_rewrite_in(query, jt)?)
 }
-fn rewrite_walk(n: PgRef<'_, Node>, changed: &mut bool) -> Result<(), SiftError> {
+fn rewrite_walk(n: PgRef<'_, Node>, changed: &mut bool) -> PlanResult<()> {
     check_stack_and_interrupts()?;
     if let Some(link) = n.cast::<pg::SubLink>() {
         if let Some(sub) = link.subselect().and_then(PgRef::cast::<pg::Query>) {
@@ -314,7 +332,7 @@ fn rewrite_walk(n: PgRef<'_, Node>, changed: &mut bool) -> Result<(), SiftError>
     })?;
     Ok(())
 }
-fn rewrite_query(q: PgRef<'_, pg::Query>, changed: &mut bool) -> Result<(), SiftError> {
+fn rewrite_query(q: PgRef<'_, pg::Query>, changed: &mut bool) -> PlanResult<()> {
     for cte in q.cte_list().of::<pg::CommonTableExpr>() {
         if let Some(query) = cte.ctequery().and_then(PgRef::cast::<pg::Query>) {
             rewrite_query(query, changed)?
@@ -333,16 +351,16 @@ fn rewrite_query(q: PgRef<'_, pg::Query>, changed: &mut bool) -> Result<(), Sift
     }
     Ok(())
 }
-pub(crate) fn exists_lookup_rewrite_impl(q: *mut PgNode) -> Result<bool, SiftError> {
+pub(crate) fn exists_lookup_rewrite_impl(q: NodeOpt<'_>) -> PlanResult<bool> {
     // SAFETY: the rewrite pass receives a live query or NULL.
-    let Some(query) = (unsafe { PgRef::<pg::Query>::from_raw(q.cast()) }).filter(|q| select_ok(*q)) else {
+    let Some(query) = (unsafe { PgRef::<pg::Query>::from_raw(q.as_ptr().cast()) }).filter(|q| select_ok(*q)) else {
         return Ok(false);
     };
     let mut changed = false;
     rewrite_query(query, &mut changed)?;
     Ok(changed)
 }
-pub fn exists_has_subplan_param_inner(n: Option<PgRef<'_, Node>>, params: PgIntList<'_>) -> Result<bool, SiftError> {
+pub fn exists_has_subplan_param_inner(n: Option<PgRef<'_, Node>>, params: PgIntList<'_>) -> PlanResult<bool> {
     tree::finds(n, false, &mut |node| {
         check_stack_and_interrupts()?;
         Ok(node
@@ -359,7 +377,7 @@ fn adopt_initplan_ok(
     root: PgRef<'_, pg::PlannerInfo>,
     param: PgRef<'_, pg::Param>,
     plan: PgRef<'_, pg::SubPlan>,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     let Some((sub, query)) = planned_as(root, plan) else { return Ok(false) };
     Ok(initplan_ok_impl(root, crate::pg::planner_node(&param.as_ptr().cast()))?
         && plan.sub_link_type() == pg::SubLinkType::ARRAY_SUBLINK
@@ -373,7 +391,7 @@ pub(super) struct InitPlans<'a> {
     pub plans: Vec<PgRef<'a, pg::SubPlan>>,
 }
 impl InitPlans<'_> {
-    pub fn collect(&mut self, clause: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
+    pub fn collect(&mut self, clause: Option<PgRef<'_, Node>>) -> PlanResult<bool> {
         Ok(!tree::finds(clause, false, &mut |node| {
             check_stack_and_interrupts()?;
             if matches!(node.tag(), pg::NodeTag::T_SubPlan | pg::NodeTag::T_AlternativeSubPlan | pg::NodeTag::T_SubLink)
@@ -384,7 +402,7 @@ impl InitPlans<'_> {
             Ok(Some(!self.accept_param(param)?))
         })?)
     }
-    fn accept_param(&mut self, param: PgRef<'_, pg::Param>) -> Result<bool, SiftError> {
+    fn accept_param(&mut self, param: PgRef<'_, pg::Param>) -> PlanResult<bool> {
         if param.paramkind() == pg::ParamKind::PARAM_EXTERN {
             return Ok(true);
         }
@@ -406,7 +424,7 @@ impl InitPlans<'_> {
         Ok(outer_exec_param(self.root, param.paramid()))
     }
 }
-pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRef<'_, Node>) -> Result<f64, SiftError> {
+pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRef<'_, Node>) -> PlanResult<f64> {
     let Some(glob) = root.glob() else { return Ok(0.0) };
     let mut cost = 0.0;
     for plan in inits.of::<pg::SubPlan>() {
@@ -418,15 +436,17 @@ pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRe
     }
     Ok(cost)
 }
-pub(crate) unsafe fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: *mut CSiftAggExt) -> Result<(), SiftError> {
-    if ext.is_null() {
-        return Ok(());
-    }
+pub(crate) unsafe fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: Option<&mut CSiftAggExt>) -> PlanResult<()> {
+    let Some(ext) = ext else { return Ok(()) };
     // SAFETY: caller provides live `root` and `ext`.
     unsafe {
         if !(*ext).test_inits.is_null() {
             let planner = sift_pg_base::pg::planner::live::<pg::PlannerInfo, _>(root.as_ptr())?;
-            let merged = list_concat(planner.init_plans().as_ptr().cast(), pg_copy((*ext).test_inits.cast())?)?;
+            let merged = list_concat(
+                PgRef::from_raw(planner.init_plans().as_ptr().cast()),
+                pg_copy(PgRef::from_raw((*ext).test_inits.cast()))?,
+            )?
+            .as_ptr();
             fd_set_ptr(planner.as_ptr().cast(), FD_PLANNERINFO_INIT_PLANS, merged);
             (*ext).test_inits = ptr::null_mut();
         }

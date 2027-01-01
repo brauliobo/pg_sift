@@ -190,7 +190,15 @@ pub(crate) unsafe fn sift_f2pg_two_note_elem_hit(
     let _a = unsafe { leaf::preaggregate::PreaggNoteElemHit::new(cube, st.cast(), o_m.cast(), stats.cast()).query() };
 }
 pub(crate) unsafe fn sift_f2pg_two_eev_cols(eev: *mut sift_abi::handles::SiftAggElemEval) -> u64 {
-    if eev.is_null() { 0 } else { unsafe { sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols(eev) } }
+    if eev.is_null() {
+        0
+    } else {
+        unsafe {
+            sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols(
+                sift_pg_base::pg::borrow::PgRef::from_raw(eev),
+            )
+        }
+    }
 }
 pub(crate) unsafe fn sift_f2pg_two_make_slot(d: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut a = leaf::custom_scan::MakeSingleTupleTableSlot::new(d.cast());

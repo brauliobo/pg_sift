@@ -568,10 +568,9 @@ pub(super) fn par_gen_fill(
             let m = sift_unnest_expand(
                 &un_in,
                 &mut cur,
-                w.pidx.as_mut_ptr(),
-                w.eidx.as_mut_ptr(),
-                UNNEST_BATCH_ROWS,
-                none.as_mut_ptr(),
+                &mut w.pidx[..UNNEST_BATCH_ROWS as usize],
+                &mut w.eidx[..UNNEST_BATCH_ROWS as usize],
+                Some(&mut none),
             ) as usize;
             if m == 0 {
                 continue;

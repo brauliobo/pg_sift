@@ -388,7 +388,9 @@ impl<'pg> LateralExt for LatHost<'pg> {
     fn write_slot(&self, at: Slot<'pg>, node: NodeOpt<'pg>) -> Result<(), SiftError> {
         match at {
             Slot::Field(join, field) => fd_set_ptr(join.node(), field, node.node()),
-            Slot::Item(list, index) => list_set_nth(list.node(), index, node.node())?,
+            Slot::Item(list, index) => {
+                list_set_nth(unsafe { PgRef::from_raw(list.node()) }, index, unsafe { PgRef::from_raw(node.node()) })?
+            }
         }
         Ok(())
     }

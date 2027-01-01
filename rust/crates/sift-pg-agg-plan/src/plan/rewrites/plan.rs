@@ -320,7 +320,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     let dims = list_copy_head(crate::pg::node_ptr(b2[0]), ndims)?;
                     let paths = PgListRef::from_raw(dims.cast());
                     let plans = PgListRef::from_raw(custom_plans.cast());
-                    exists_adopt_inits_impl(planner, sp.ext.cast())?;
+                    exists_adopt_inits_impl(planner, sp.ext.as_mut())?;
                     let _ = sift_agg_dim_keys_plan(root, paths)?;
                     let _ = sift_agg_ext_resolve(&mut *sp.ext, plans)?;
                     let _ = sift_agg_lateral_adopt(root, paths, plans)?;

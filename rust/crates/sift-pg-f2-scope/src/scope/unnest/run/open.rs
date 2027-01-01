@@ -381,7 +381,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         vec_type: st.ctype[pc],
                         scale: 0,
                         kind: el.col_kind[c],
-                        null_raises: sift_agg_elem_null_cast_raises(st.el, c as c_int),
+                        null_raises: sift_agg_elem_null_cast_raises(&*st.el, c as c_int),
                         jtype: false,
                         jbase: 0,
                         int_bits: sift_agg_elem_int_bits(st.el, c as c_int) as u8,

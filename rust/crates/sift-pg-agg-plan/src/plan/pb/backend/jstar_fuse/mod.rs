@@ -53,11 +53,11 @@ fn member_flags<'a>(
     if fd_get(p.as_ptr(), FD_AGGPLAN_TESTS) == 0 {
         return Ok((PgListRef::NIL, None));
     }
-    let mut rest = ptr::null_mut();
+    let mut rest = None;
     let members = unnest_path_members_inner(c, &mut rest)?;
-    let rest = unsafe { PgRef::from_raw(rest) };
+    let rest = unsafe { PgRef::from_raw(rest.as_ptr()) };
     let mut flags = PgListBuf::new_in(unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
-    for item in unsafe { PgListRef::<PgNode>::from_raw(members.cast()) } {
+    for item in unsafe { PgListRef::<PgNode>::from_raw(members.as_ptr().cast()) } {
         let Some(q) = (unsafe { unnest_test_qual_impl(&*p.as_ptr().cast(), item)? }) else {
             return Ok((PgListRef::NIL, rest));
         };

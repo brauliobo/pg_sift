@@ -56,7 +56,7 @@ pub(super) unsafe fn lookup_elem_slot(ext: *const CSiftTwoExtPlan, arg: &CSiftAg
 }
 #[inline]
 unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool {
-    unsafe { sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises(el.cast(), kind) }
+    unsafe { sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises(&*el.cast(), kind) }
 }
 use sift_pg_agg_plan::plan::unnest::cells::vqual::{sift_agg_cells_may_raise, sift_agg_cells_vqual_ok};
 #[inline]
@@ -68,10 +68,10 @@ unsafe fn sift_agg_two_dead_jexpr_elem(
 ) -> bool {
     unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_dead_jexpr_elem(
-            x.cast(),
+            &*x.cast(),
             mapped_rcol,
             PgRef::from_raw(je.cast()),
-            eslot_out,
+            &mut *eslot_out,
         )
     }
 }
@@ -378,7 +378,8 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         if ext.mapped_raw_leaf < 0 {
             return Ok(false);
         }
-        let mut dims = if !eev.is_null() { sift_agg_elem_eval_cols(eev) } else { 0 };
+        let mut dims =
+            if !eev.is_null() { sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(eev)) } else { 0 };
         if ext.njexpr > 0 {
             let slots =
                 palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), ext.njexpr as usize, 1, false)?.cast::<i8>();
@@ -464,7 +465,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             }
             return Ok(false);
         }
-        ext.dead_lookup.raw_elem_cols |= sift_agg_raw_elem_cols(&*spec, eev);
+        ext.dead_lookup.raw_elem_cols |= sift_agg_raw_elem_cols(&*spec, sift_pg_base::pg::borrow::PgRef::from_raw(eev));
         if sr.nbins > 0 && !has_month {
             return Ok(false);
         }

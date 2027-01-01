@@ -223,9 +223,9 @@ pub(crate) unsafe fn sift_pg_map_two_filter_dims_ok<S, X>(
 ) -> bool {
     unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_filter_dims_ok(
-            spec.cast(),
+            &*spec.cast(),
             -1,
-            ext.cast(),
+            &mut *ext.cast(),
             ld,
             dl,
             mr,

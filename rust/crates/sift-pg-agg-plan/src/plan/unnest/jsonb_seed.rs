@@ -23,29 +23,27 @@ use crate::plan::host::pg;
 use crate::plan::qual::scan_bounds::table_elems_seed;
 use crate::plan::unnest::elements::{members_column_inner, members_seed_inner};
 use crate::plan::unnest::host::{
-    TAG_CASETESTEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_VAR as TAG_VAR, expr_type, get_opcode, lappend, list_first, list_len, list_make1, list_nth,
-    make_string_cstr, node_inspect, pg_copy, requests, text_datum_to_cstr,
+    TAG_CASEEXPR, TAG_CASETESTEXPR, TAG_COERCEVIAIO, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR, expr_type,
+    get_opcode, lappend, list_first, list_len, list_make1, list_nth, make_string_cstr, node_inspect, pg_copy, requests,
+    text_datum_to_cstr,
 };
 use crate::plan::unnest::jsonb::{rte_column, seed_recordset};
+use crate::plan::unnest::{NodeList, PlanResult};
 use crate::plan::views::UnnestLeavesView;
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
-use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 pub unsafe fn unnest_member_type_inner(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
     name: Option<&CStr>,
     astext: &mut bool,
-) -> Result<u32, SiftError> {
+) -> PlanResult<u32> {
     unsafe {
         let (att, key) = rte_column(p, rte)?;
         let leaves = UnnestLeavesView::new(&p.leaves);
@@ -64,9 +62,7 @@ pub unsafe fn unnest_member_type_inner(
         if leaf < 0 {
             return Ok(0);
         }
-        let Some(d) = leaves.cols().get(leaf as usize) else {
-            return Ok(0);
-        };
+        let Some(d) = leaves.cols().get(leaf as usize) else { return Ok(0) };
         *astext = (d.flags & SIFT_COLD_ASTEXT) != 0;
         Ok(sift_rs_un_leaf_type(
             u32::from(d.kind),
@@ -77,21 +73,21 @@ pub unsafe fn unnest_member_type_inner(
         ))
     }
 }
-pub unsafe fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> Result<bool, SiftError> {
+pub unsafe fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> PlanResult<bool> {
     unsafe {
         let (att, key) = if !rte.key.is_null() && !p.is_table { rte_column(p, rte)? } else { (0, None) };
         *leaf = if key.is_some() { sift_rs_un_present_leaf(&p.leaves, att) } else { -1 };
         Ok(rte.key.is_null() || *leaf >= 0)
     }
 }
-unsafe fn fn_seed(
+unsafe fn fn_seed<'un>(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
     e: &mut CSiftAggXElem,
     key: Option<&CStr>,
     att: c_int,
-    names: &mut *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
+    names: &mut NodeList<'un>,
+) -> PlanResult<bool> {
     unsafe {
         match rte.r#fn {
             SAGG_E_RECORDSET | SAGG_E_PATH => seed_recordset(p, e, rte, key, att, names),
@@ -100,7 +96,7 @@ unsafe fn fn_seed(
                 // SAFETY: `p.leaves`, `e` and `key` are live for the seeding.
                 let seeded = pg_try_call(|| sift_agg_elems_seed(&p.leaves, e, key, att))??;
                 if let Some(list) = seeded {
-                    *names = list.as_ptr().cast();
+                    *names = PgListRef::from_raw(list.as_ptr().cast());
                 }
                 Ok(seeded.is_some())
             }
@@ -108,7 +104,7 @@ unsafe fn fn_seed(
                 if !sift_rs_un_seed_object_keys(&p.leaves, e, key, att) {
                     return Ok(false);
                 }
-                *names = list_make1(make_string_cstr(c"jsonb_object_keys")?)?.cast();
+                *names = PgListRef::from_raw(list_make1(make_string_cstr(c"jsonb_object_keys")?.as_ptr())?.cast());
                 Ok(true)
             }
             SAGG_E_MEMBERS => Ok(members_seed_inner(&p.leaves, e, key, att)),
@@ -116,34 +112,34 @@ unsafe fn fn_seed(
         }
     }
 }
-pub unsafe fn unnest_elem_seed_inner(
+pub unsafe fn unnest_elem_seed_inner<'un>(
     p: &mut CAggPlan,
     rte: &CSiftAggElemRte,
     left: bool,
     e: &mut CSiftAggXElem,
-    names: &mut *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
+    names: &mut NodeList<'un>,
+) -> PlanResult<bool> {
     unsafe {
         let (att, key) = rte_column(p, rte)?;
         let mut seed = CSiftAggXElem::zero();
         seed.r#fn = rte.r#fn;
         seed.attno = att;
-        seed.r#type = if rte.r#fn == SAGG_E_UNNEST { rte.elem } else { expr_type(rte.array.cast())? };
+        seed.r#type = if rte.r#fn == SAGG_E_UNNEST { rte.elem } else { expr_type(PgRef::from_raw(rte.array.cast()))? };
         seed.key = key.map_or(ptr::null_mut(), |k| k.as_ptr().cast_mut());
         seed.left = left;
         *e = seed;
-        *names = ptr::null_mut();
+        *names = PgListRef::NIL;
         if att <= 0 || (UnnestLeavesView::new(&p.leaves).schema().is_some() && fn_seed(p, rte, e, key, att, names)?) {
             return Ok(att > 0);
         }
         *e = seed;
-        *names = ptr::null_mut();
+        *names = PgListRef::NIL;
         if !p.is_table {
             return Ok(false);
         }
-        let mut list = sift_pg_base::pg::borrow::PgListRef::from_raw((*names).cast());
+        let mut list = PgListRef::from_raw(names.as_ptr().cast());
         let seeded = table_elems_seed(p, e, rte, &mut list)?;
-        *names = list.as_ptr().cast();
+        *names = PgListRef::from_raw(list.as_ptr().cast());
         Ok(seeded)
     }
 }
@@ -152,7 +148,7 @@ pub unsafe fn unnest_seed_inner(
     elem_rel: NodeOpt<'_>,
     rte: &CSiftAggElemRte,
     left: bool,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let x = ext_new_impl()?;
         let seed = &mut *x;
@@ -166,24 +162,24 @@ pub unsafe fn unnest_seed_inner(
             return Ok(false);
         }
         seed.unnest = true;
-        seed.elem_array = if node_inspect(rte.array.cast())?.tag == TAG_VAR {
+        seed.elem_array = if node_inspect(PgRef::from_raw(rte.array.cast()))?.tag == TAG_VAR {
             ptr::null_mut()
         } else {
-            list_make1(pg_copy(rte.array.cast())?)?.cast()
+            list_make1(pg_copy(PgRef::from_raw(rte.array.cast()))?.as_ptr())?.cast()
         };
         p.xseed = x;
         p.elem_rel = elem_rel.as_ptr().cast();
         p.elem_ord_attno = rte.ord_attno;
-        let bn = node_inspect(rte.base.cast())?;
-        let relid = crate::plan::unnest::host::rel_paths(p.rel.cast())?.i32s[0];
+        let bn = node_inspect(PgRef::from_raw(rte.base.cast()))?;
+        let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.rel.cast()))?.i32s[0];
         p.pair_doc =
             if elem_rel.is_some() && !left && bn.tag == TAG_VAR && bn.i32s[0] == relid { bn.i32s[1] as i16 } else { 0 };
         p.batch_ok = p.jb_row_quals();
         Ok(true)
     }
 }
-fn is_value_var(p: &CAggPlan, n: *const PgNode, typid: u32) -> Result<bool, SiftError> {
-    let vn = node_inspect(n.cast())?;
+fn is_value_var(p: &CAggPlan, n: NodeOpt<'_>, typid: u32) -> PlanResult<bool> {
+    let vn = node_inspect(n)?;
     if vn.tag != TAG_VAR || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != typid {
         return Ok(false);
     }
@@ -193,16 +189,16 @@ fn is_value_var(p: &CAggPlan, n: *const PgNode, typid: u32) -> Result<bool, Sift
         Ok(vn.i32s[0] == er.execute()?.i32s[0])
     }
 }
-fn is_value_text(p: &CAggPlan, n: *const PgNode) -> Result<bool, SiftError> {
-    let op = node_inspect(n.cast())?;
+fn is_value_text(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<bool> {
+    let op = node_inspect(n)?;
     if op.tag != TAG_OPEXPR
         || get_opcode(op.u32s[0])? != F_JSONB_EXTRACT_PATH_TEXT
-        || list_len(op.ptrs[0].cast())? != 2
-        || !is_value_var(p, list_first(op.ptrs[0].cast())?.cast(), JSONBOID)?
+        || list_len(op.child(0))? != 2
+        || !is_value_var(p, list_first(op.child(0))?, JSONBOID)?
     {
         return Ok(false);
     }
-    let path = node_inspect(list_nth(op.ptrs[0].cast(), 1)?)?;
+    let path = node_inspect(list_nth(op.child(0), 1)?)?;
     if path.tag != TAG_CONST || path.i32s[2] != 0 {
         return Ok(false);
     }
@@ -211,61 +207,62 @@ fn is_value_text(p: &CAggPlan, n: *const PgNode) -> Result<bool, SiftError> {
 fn is_typeof_number(
     p: &CAggPlan,
     case: &crate::plan::unnest::host::SiftUnPgNode,
-    test: *const PgNode,
-) -> Result<bool, SiftError> {
-    let op = node_inspect(test.cast())?;
-    if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.ptrs[0].cast())? != 2 {
+    test: NodeOpt<'_>,
+) -> PlanResult<bool> {
+    let op = node_inspect(test)?;
+    if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.child(0))? != 2 {
         return Ok(false);
     }
-    let a0 = list_first(op.ptrs[0].cast())?;
-    let a1 = list_nth(op.ptrs[0].cast(), 1)?;
-    let a0_is_c = node_inspect(a0)?.tag == TAG_CONST;
+    let a0 = list_first(op.child(0))?.as_ptr();
+    let a1 = list_nth(op.child(0), 1)?.as_ptr();
+    let a0_is_c = node_inspect(unsafe { PgRef::from_raw(a0) })?.tag == TAG_CONST;
     let (mut l, r) = if a0_is_c { (a1, a0) } else { (a0, a1) };
     if !case.ptrs[0].is_null() {
-        l = if node_inspect(l)?.tag == TAG_CASETESTEXPR { case.ptrs[0].cast() } else { ptr::null_mut() };
+        l = if node_inspect(unsafe { PgRef::from_raw(l) })?.tag == TAG_CASETESTEXPR {
+            case.ptrs[0].cast()
+        } else {
+            ptr::null_mut()
+        };
     }
-    let ln = node_inspect(l)?;
-    let rn = node_inspect(r)?;
+    let ln = node_inspect(unsafe { PgRef::from_raw(l) })?;
+    let rn = node_inspect(unsafe { PgRef::from_raw(r) })?;
     if ln.tag != TAG_FUNCEXPR
         || ln.u32s[0] != F_JSONB_TYPEOF
-        || !is_value_var(p, list_first(ln.ptrs[0].cast())?.cast(), JSONBOID)?
+        || !is_value_var(p, list_first(ln.child(0))?, JSONBOID)?
         || rn.tag != TAG_CONST
         || rn.i32s[2] != 0
     {
         return Ok(false);
     }
-    let s = text_datum_to_cstr(rn.u64s[0])?;
+    let s = text_datum_to_cstr(rn.u64s[0])?.as_ptr();
     Ok(unsafe { sift_pg_base::cstr::cstr_bytes(s) } == b"number")
 }
-fn is_number_guard(p: &CAggPlan, e: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let c = node_inspect(e.as_ptr().cast())?;
-    if c.tag != TAG_CASEEXPR || list_len(c.ptrs[1].cast())? != 1 {
+fn is_number_guard(p: &CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
+    let c = node_inspect(e)?;
+    if c.tag != TAG_CASEEXPR || list_len(c.child(1))? != 1 {
         return Ok(false);
     }
     if !c.ptrs[2].is_null() {
-        let def = node_inspect(c.ptrs[2].cast_const().cast())?;
+        let def = node_inspect(c.child(2))?;
         if def.tag != TAG_CONST || def.i32s[2] == 0 {
             return Ok(false);
         }
     }
-    let w = node_inspect(list_first(c.ptrs[1].cast())?)?;
-    let cast = node_inspect(w.ptrs[1].cast_const().cast())?;
+    let w = node_inspect(list_first(c.child(1))?)?;
+    let cast = node_inspect(w.child(1))?;
     Ok(cast.tag == TAG_FUNCEXPR
         && cast.u32s[0] == F_FLOAT8_JSONB
-        && is_value_var(p, list_first(cast.ptrs[0].cast())?.cast(), JSONBOID)?
-        && is_typeof_number(p, &c, w.ptrs[0].cast())?)
+        && is_value_var(p, list_first(cast.child(0))?, JSONBOID)?
+        && is_typeof_number(p, &c, w.child(0))?)
 }
-fn value_read(p: &CAggPlan, el: &CSiftAggXElem, e: NodeOpt<'_>) -> Result<u32, SiftError> {
-    let en = node_inspect(e.as_ptr().cast())?;
+fn value_read(p: &CAggPlan, el: &CSiftAggXElem, e: NodeOpt<'_>) -> PlanResult<u32> {
+    let en = node_inspect(e)?;
     let cast = if en.tag == TAG_FUNCEXPR { sift_rs_un_number_cast_read(en.u32s[0]) } else { SAGG_V_NONE };
     {
         if el.r#fn == SAGG_E_EACH && is_number_guard(p, e)? {
             return Ok(SAGG_V_NUMBER);
         }
-        if el.r#fn == SAGG_E_EACH
-            && cast != SAGG_V_NONE
-            && is_value_var(p, list_first(en.ptrs[0].cast())?.cast(), JSONBOID)?
-        {
+        if el.r#fn == SAGG_E_EACH && cast != SAGG_V_NONE && is_value_var(p, list_first(en.child(0))?, JSONBOID)? {
             return Ok(if cast == SAGG_V_CAST || (!p.is_table && (el.vread == cast || el.col_type[1] == FLOAT8OID)) {
                 cast
             } else {
@@ -274,24 +271,26 @@ fn value_read(p: &CAggPlan, el: &CSiftAggXElem, e: NodeOpt<'_>) -> Result<u32, S
         }
         if en.tag == TAG_COERCEVIAIO {
             let ok = if el.r#fn == SAGG_E_EACH {
-                is_value_text(p, en.ptrs[0].cast())?
+                is_value_text(p, en.child(0))?
             } else {
-                is_value_var(p, en.ptrs[0].cast(), TEXTOID)?
+                is_value_var(p, en.child(0), TEXTOID)?
             };
             if ok {
                 return Ok(SAGG_V_TEXT);
             }
         }
-        Ok(if el.r#fn == SAGG_E_EACH_TEXT && is_value_var(p, e.as_ptr(), TEXTOID)? { SAGG_V_RAW } else { SAGG_V_NONE })
+        Ok(if el.r#fn == SAGG_E_EACH_TEXT && is_value_var(p, e, TEXTOID)? { SAGG_V_RAW } else { SAGG_V_NONE })
     }
 }
-fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
+fn present_column(p: &CAggPlan) -> PlanResult<Option<CSiftAggCol>> {
     unsafe {
-        let Some(x) = p.xseed.as_mut() else {
-            return Ok(None);
-        };
+        let Some(x) = p.xseed.as_mut() else { return Ok(None) };
         let stream = p.elem_stream;
-        let names = if stream == 0 { x.elem_names.cast() } else { list_nth(x.stream_names.cast(), stream - 1)? };
+        let names = if stream == 0 {
+            x.elem_names.cast()
+        } else {
+            list_nth(PgRef::from_raw(x.stream_names.cast()), stream - 1)?.as_ptr()
+        };
         let el = ext_stream_mut(x, stream);
         let attno = el.attno;
         if el.r#fn != SAGG_E_RECORDSET || el.group_leaf < 0 || el.ncols == 0 {
@@ -309,11 +308,11 @@ fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
             el.col_type[at] = INT8OID;
             el.col_kind[at] = true;
             el.ncols += 1;
-            let n0 = node_inspect(list_first(names.cast())?)?.cstr;
+            let n0 = node_inspect(list_first(PgRef::from_raw(names.cast()))?)?.cstr;
             if n0.is_null() {
                 return Ok(None);
             }
-            let names = lappend(names, make_string_cstr(CStr::from_ptr(n0))?)?;
+            let names = lappend(names, make_string_cstr(CStr::from_ptr(n0))?.as_ptr())?;
             if stream == 0 {
                 x.elem_names = names.cast();
             } else {
@@ -323,15 +322,15 @@ fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
         Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, at as i32)))
     }
 }
-pub unsafe fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub unsafe fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<bool> {
     unsafe {
         Ok(p.elem_stream == 0
             && !p.xseed.is_null()
             && (*p.xseed).elem.r#fn == SAGG_E_EACH
-            && is_value_var(p, n.as_ptr().cast(), JSONBOID)?)
+            && is_value_var(p, n, JSONBOID)?)
     }
 }
-pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
     if p.elem_rel.is_null() || p.xseed.is_null() {
         return Ok(false);
     }
@@ -340,13 +339,13 @@ pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> R
     if el.r#fn < SAGG_E_EACH || el.vread == SAGG_V_NONE {
         return Ok(false);
     }
-    let en = node_inspect(e.as_ptr().cast())?;
+    let en = node_inspect(e)?;
     if en.tag == TAG_VAR && en.i32s[1] != 2 {
         return Ok(false);
     }
-    Ok(value_read(p, el, e)? == el.vread && expr_type(e.as_ptr().cast())? == el.col_type[1])
+    Ok(value_read(p, el, e)? == el.vread && expr_type(e)? == el.col_type[1])
 }
-pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: NodeOpt<'_>) -> Result<c_int, SiftError> {
+pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<c_int> {
     unsafe {
         if !each_value_inner(p, n)? {
             return Ok(-1);
@@ -354,14 +353,14 @@ pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: NodeOpt<'_>) -> Result<c_int
         Ok(sift_rs_un_each_kind_slot(&mut (*p.xseed).elem))
     }
 }
-pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
+pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
     unsafe {
         if p.elem_rel.is_null() || p.xseed.is_null() {
             return Ok(None);
         }
         let el = ext_stream(&*p.xseed, p.elem_stream);
-        let elem_relid = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
-        let en = node_inspect(e.as_ptr().cast())?;
+        let elem_relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0];
+        let en = node_inspect(e)?;
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
             return present_column(p);
         }
@@ -394,7 +393,7 @@ pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<Op
                 mut_el.col_type[slot as usize] = INT8OID;
                 mut_el.col_kind[slot as usize] = false;
                 if mut_el.r#fn < SAGG_E_EACH {
-                    seed.elem_names = lappend(seed.elem_names.cast(), make_string_cstr(c"")?)?.cast();
+                    seed.elem_names = lappend(seed.elem_names.cast(), make_string_cstr(c"")?.as_ptr())?.cast();
                 }
             }
             return Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, slot)));
@@ -407,7 +406,7 @@ pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> Result<Op
             if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
                 return Ok(None);
             }
-            let typ = expr_type(e.as_ptr().cast())?;
+            let typ = expr_type(e)?;
             if el.vread != SAGG_V_NONE && el.col_type[1] != typ {
                 return Ok(None);
             }
@@ -457,9 +456,7 @@ pub unsafe extern "C" fn sift_agg_unnest_column(
     out: *mut CSiftAggCol,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        let Some(col) = unnest_column_inner(&mut *p, PgRef::from_raw(e.cast()))? else {
-            return Ok(false);
-        };
+        let Some(col) = unnest_column_inner(&mut *p, PgRef::from_raw(e.cast()))? else { return Ok(false) };
         *out = col;
         Ok(true)
     })

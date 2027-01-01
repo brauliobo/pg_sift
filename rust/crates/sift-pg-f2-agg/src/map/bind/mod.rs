@@ -214,7 +214,7 @@ pub(crate) unsafe fn bind_dims_rs(
                 && !mr.eev.is_null()
                 && cdr.bin_meas != 0
                 && c_int::from(cdr.meas_leaf[(cdr.bin_meas - 1) as usize]) == o.leaf((*spec.ext).elem.col_leaf[c])
-                && ((sift_agg_elem_eval_cols(mr.eev) >> c) & 1) != 0
+                && ((sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(mr.eev)) >> c) & 1) != 0
             {
                 continue;
             }
@@ -311,7 +311,10 @@ pub(crate) unsafe fn bind_bins_rs(
             return Ok(true);
         }
         let (mut where_mask, mut has_where) = (0x3Fu8, false);
-        if !mr.eev.is_null() && ((sift_agg_elem_eval_cols(mr.eev) >> (pbr.bcol as u32)) & 1) != 0 {
+        if !mr.eev.is_null()
+            && ((sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(mr.eev)) >> (pbr.bcol as u32)) & 1)
+                != 0
+        {
             if !sift_pg_map_where_bin_mask(mr.eev, pbr.bcol, bin_pred_mask_cb, cdr, &mut where_mask)? {
                 return Ok(false);
             }

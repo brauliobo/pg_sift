@@ -117,7 +117,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
         if dict_n <= 1 {
             return Ok(true);
         }
-        let filter_dict = !eev.is_null() && (sift_agg_elem_eval_cols(eev.cast()) & !1u64) == 0;
+        let filter_dict = !eev.is_null()
+            && (sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(eev.cast())) & !1u64) == 0;
         if nk == 0 && !filter_dict {
             return Ok(false);
         }

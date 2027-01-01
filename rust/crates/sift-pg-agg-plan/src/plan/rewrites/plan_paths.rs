@@ -666,10 +666,10 @@ pub fn upper_paths_impl(
             unsafe {
                 unnest_exists_paths_impl(
                     PgRef::from_raw(root.cast()),
-                    input_rel.cast(),
+                    { PgRef::from_raw(input_rel.cast()) },
                     PgRef::from_raw(output_rel.cast()),
                     PgRef::from_raw(extra.cast()),
-                    group_exprs.cast(),
+                    { PgListRef::from_raw(group_exprs.cast()) },
                 )?;
             }
 

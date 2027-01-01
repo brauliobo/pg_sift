@@ -154,7 +154,7 @@ pub(crate) fn join_passes<'a>(
         *rs = None;
         return Ok(None);
     }
-    let dc = unnest_path_doc_impl(c)?.cast_mut().cast();
+    let dc = unnest_path_doc_impl(c)?.as_ptr().cast();
     let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
     let nb = node_tags(dc, false).1 != 6
         || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
@@ -212,16 +212,16 @@ pub(crate) fn join_passes<'a>(
     Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let mut rs = ptr::null_mut();
+    let mut rs = None;
     if member_flags(p, c)?.0.is_empty() {
         return Ok(None);
     }
     let p = p.as_ptr();
     let pt = unnest_path_members_inner(c, &mut rs)?;
-    let op0 = list_node(pt.cast(), 0);
+    let op0 = list_node(pt.as_ptr().cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
     let dc = list_node(read::op_args(op1).cast(), 0);
-    let lst = if !rs.is_null() { pg::append(pt, rs)? } else { pt };
+    let lst = if rs.is_some() { pg::append(pt.as_ptr(), rs.as_ptr())? } else { pt.as_ptr() };
     let hd = new_node(
         10,
         [

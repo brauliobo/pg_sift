@@ -11,6 +11,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::host::pg;
 use crate::plan::qual::scan_bounds::sift_agg_cells_vqual_dict_var;
+use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::cells::two::month_key_ok;
 use crate::plan::unnest::cells::{
     attr_col_ok, cells_pgexpr_ok_inner, col_dims, derive_dims, derive_f2_ok, filter_cols, filter_dims_f2,
@@ -18,10 +19,9 @@ use crate::plan::unnest::cells::{
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, agg_key_generic,
-    agg_type_native, contain_subplans, contain_volatile, expr_type, get_base_type, get_commutator, get_element_type,
-    get_negator, list_first, list_len, list_nth, node_inspect, strip_relabel_const,
+    TAG_BOOLEXPR, TAG_CONST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR, agg_key_generic, agg_type_native,
+    contain_subplans, contain_volatile, expr_type, get_base_type, get_commutator, get_element_type, get_negator,
+    list_first, list_len, list_nth, list_ptrs, node_inspect, strip_relabel,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner, month_invariant_derive_inner};
@@ -33,29 +33,28 @@ use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
-use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
-fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> Result<bool, SiftError> {
-    let an = node_inspect(atom.as_ptr().cast())?;
-    if an.tag != TAG_OPEXPR || list_len(an.ptrs[0].cast())? != 2 {
+fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> PlanResult<bool> {
+    let an = node_inspect(atom)?;
+    if an.tag != TAG_OPEXPR || list_len(an.child(0))? != 2 {
         return Ok(false);
     }
-    let lhs = list_first(an.ptrs[0].cast())?;
-    let rhs = list_nth(an.ptrs[0].cast(), 1)?;
+    let lhs = list_first(an.child(0))?.as_ptr();
+    let rhs = list_nth(an.child(0), 1)?.as_ptr();
     let mut opno = an.u32s[0];
-    let mut vn_ptr = strip_relabel_const(lhs.cast())?;
+    let mut vn_ptr = strip_relabel(unsafe { PgRef::from_raw(lhs.cast()) })?.as_ptr();
     let mut kn_ptr = rhs;
-    if node_inspect(vn_ptr.cast())?.tag != TAG_VAR {
-        vn_ptr = strip_relabel_const(rhs.cast())?;
+    if node_inspect(unsafe { PgRef::from_raw(vn_ptr.cast()) })?.tag != TAG_VAR {
+        vn_ptr = strip_relabel(unsafe { PgRef::from_raw(rhs.cast()) })?.as_ptr();
         kn_ptr = lhs;
         opno = get_commutator(opno)?;
     }
-    let v = node_inspect(vn_ptr.cast())?;
-    let c = node_inspect(kn_ptr)?;
+    let v = node_inspect(unsafe { PgRef::from_raw(vn_ptr.cast()) })?;
+    let c = node_inspect(unsafe { PgRef::from_raw(kn_ptr) })?;
     if v.tag != TAG_VAR
         || opno == 0
         || c.tag != TAG_CONST
@@ -91,12 +90,12 @@ fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> Resul
     let strat = crate::plan::host::pg::operator_strategy(u64::from(opno), family)? as i32;
     Ok((BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat))
 }
-pub fn vqual_absent_leaf_inner(clause: *const PgNode) -> Result<c_int, SiftError> {
-    let cn = node_inspect(clause.cast())?;
-    if cn.tag != TAG_BOOLEXPR || cn.i32s[0] != NOT_EXPR || list_len(cn.ptrs[0].cast())? == 0 {
+pub fn vqual_absent_leaf_inner(clause: NodeOpt<'_>) -> PlanResult<c_int> {
+    let cn = node_inspect(clause)?;
+    if cn.tag != TAG_BOOLEXPR || cn.i32s[0] != NOT_EXPR || list_len(cn.child(0))? == 0 {
         return Ok(-1);
     }
-    let vn = node_inspect(list_first(cn.ptrs[0].cast())?)?;
+    let vn = node_inspect(list_first(cn.child(0))?)?;
     if vn.tag == TAG_VAR && vn.i32s[0] == SIFT_AGG_BQ_RELID && vn.i32s[2] == 0 && vatt_is_presence(vn.i32s[1]) {
         Ok(vn.i32s[1] - SIFT_AGG_JPRES_VATT)
     } else {
@@ -104,13 +103,13 @@ pub fn vqual_absent_leaf_inner(clause: *const PgNode) -> Result<c_int, SiftError
     }
 }
 pub unsafe extern "C" fn sift_agg_cells_vqual_absent_leaf(clause: *const PgNode) -> c_int {
-    pg_call_ret(-1, || vqual_absent_leaf_inner(clause))
+    pg_call_ret(-1, || vqual_absent_leaf_inner(unsafe { PgRef::from_raw(clause) }))
 }
 fn vqual_array_var_ok(
     v_node: &crate::plan::unnest::host::SiftUnPgNode,
     arr_type: u32,
     eq_opno: u32,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     if v_node.tag != TAG_VAR
         || v_node.i32s[0] != SIFT_AGG_BQ_RELID
         || v_node.i32s[2] != 0
@@ -127,31 +126,31 @@ fn vqual_array_var_ok(
     Ok(crate::plan::host::pg::operator_strategy(u64::from(eq_opno), u64::from(family))? as i32
         == BTEQUAL_STRATEGY_NUMBER)
 }
-fn vqual_param_array_ok(clause: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let cn = node_inspect(clause.as_ptr().cast())?;
+fn vqual_param_array_ok(clause: NodeOpt<'_>) -> PlanResult<bool> {
+    let cn = node_inspect(clause)?;
     if cn.tag != TAG_SAOP
         || cn.i32s[0] == 0
-        || list_len(cn.ptrs[0].cast())? != 2
-        || contain_volatile(clause.as_ptr().cast())?
-        || contain_subplans(clause.as_ptr().cast())?
+        || list_len(cn.child(0))? != 2
+        || contain_volatile(clause)?
+        || contain_subplans(clause)?
         || agg_node_may_raise(crate::pg::planner_node(&clause.as_ptr().cast()))?
     {
         return Ok(false);
     }
-    let lhs = node_inspect(strip_relabel_const(list_first(cn.ptrs[0].cast())?.cast())?.cast())?;
-    let rhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 1)?.cast())?.cast())?;
+    let lhs = node_inspect(strip_relabel(list_first(cn.child(0))?)?)?;
+    let rhs = node_inspect(strip_relabel(list_nth(cn.child(0), 1)?)?)?;
     if lhs.tag != TAG_VAR || rhs.tag != TAG_PARAM || rhs.i32s[0] != PARAM_EXEC {
         return Ok(false);
     }
     vqual_array_var_ok(&lhs, rhs.u32s[0], cn.u32s[0])
 }
-fn vqual_excl_ok(clause: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let cn = node_inspect(clause.as_ptr().cast())?;
-    if cn.tag != TAG_SAOP || cn.i32s[0] != 0 || list_len(cn.ptrs[0].cast())? != 2 {
+fn vqual_excl_ok(clause: NodeOpt<'_>) -> PlanResult<bool> {
+    let cn = node_inspect(clause)?;
+    if cn.tag != TAG_SAOP || cn.i32s[0] != 0 || list_len(cn.child(0))? != 2 {
         return Ok(false);
     }
-    let lhs = node_inspect(strip_relabel_const(list_first(cn.ptrs[0].cast())?.cast())?.cast())?;
-    let c = node_inspect(list_nth(cn.ptrs[0].cast(), 1)?)?;
+    let lhs = node_inspect(strip_relabel(list_first(cn.child(0))?)?)?;
+    let c = node_inspect(list_nth(cn.child(0), 1)?)?;
     if lhs.tag != TAG_VAR || c.tag != TAG_CONST || c.i32s[2] != 0 {
         return Ok(false);
     }
@@ -162,9 +161,9 @@ fn vqual_excl_ok(clause: NodeOpt<'_>) -> Result<bool, SiftError> {
     let lim = crate::plan::host::snapshot::plan_limits().in_elems as i64;
     Ok(i64::from(ainfo.count as i32) <= lim && ainfo.has_nulls == 0)
 }
-pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<bool, SiftError> {
+pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> PlanResult<bool> {
     unsafe {
-        let vlen = list_len(spec.vqual.cast())?;
+        let vlen = list_len(PgRef::from_raw(spec.vqual.cast()))?;
         if spec.vqual_prune_n != vlen {
             return Ok(false);
         }
@@ -172,15 +171,15 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             return Ok(true);
         }
         let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
-        for clause in crate::plan::unnest::host::list_ptrs(spec.vqual.cast()).take(vlen.max(0) as usize) {
-            if spec.calls.count() == 0 && vqual_absent_leaf_inner(clause.cast())? >= 0 {
+        for clause in list_ptrs(spec.vqual.cast()).take(vlen.max(0) as usize) {
+            if spec.calls.count() == 0 && vqual_absent_leaf_inner(PgRef::from_raw(clause.cast()))? >= 0 {
                 continue;
             }
             if !spec.is_table && vqual_param_array_ok(PgRef::from_raw(clause.cast()))? {
                 continue;
             }
-            if !contain_volatile(clause)?
-                && !contain_subplans(clause.cast())?
+            if !contain_volatile(PgRef::from_raw(clause))?
+                && !contain_subplans(PgRef::from_raw(clause.cast()))?
                 && !agg_node_may_raise(crate::pg::planner_node(&clause.cast()))?
                 && vqual_excl_ok(PgRef::from_raw(clause.cast()))?
             {
@@ -189,20 +188,20 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             if !pg_try_call(|| sift_agg_cells_vqual_dict_var(clause.cast()))?.is_null() {
                 continue;
             }
-            let cn = node_inspect(clause)?;
-            ok = !contain_volatile(clause)?
-                && !contain_subplans(clause.cast())?
+            let cn = node_inspect(PgRef::from_raw(clause))?;
+            ok = !contain_volatile(PgRef::from_raw(clause))?
+                && !contain_subplans(PgRef::from_raw(clause.cast()))?
                 && !agg_node_may_raise(crate::pg::planner_node(&clause.cast()))?
                 && cn.tag == TAG_BOOLEXPR
                 && cn.i32s[0] == OR_EXPR
                 && !cn.ptrs[0].is_null();
             if ok {
-                for item in crate::plan::unnest::host::list_ptrs(cn.ptrs[0].cast()) {
+                for item in list_ptrs(cn.ptrs[0].cast()) {
                     if !ok {
                         break;
                     }
                     let arm = item;
-                    let an = node_inspect(arm)?;
+                    let an = node_inspect(PgRef::from_raw(arm))?;
                     if an.tag == TAG_BOOLEXPR && an.i32s[0] == AND_EXPR {
                         ok = !an.ptrs[0].is_null();
                         for ci_item in list_iter_ptr::<PgNode>(an.ptrs[0].cast()) {
@@ -229,7 +228,7 @@ unsafe fn spec_ok(
     allow_month: bool,
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let x = spec.ext;
         *ldim_out = -1;
@@ -248,8 +247,8 @@ unsafe fn spec_ok(
             allow_vqual,
             allow_month,
             *kdim_out,
-            list_len((*x).jexpr.cast())?,
-            list_len((*x).resid.cast())?,
+            list_len(PgRef::from_raw((*x).jexpr.cast()))?,
+            list_len(PgRef::from_raw((*x).resid.cast()))?,
             elem_null_cast_raises_inner(&(*x).elem, 1)?,
         ) {
             return Ok(false);
@@ -265,7 +264,7 @@ unsafe fn spec_ok(
         Ok(true)
     }
 }
-pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
+pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> PlanResult<bool> {
     unsafe {
         let rdim = spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim);
         if !spec.ext.is_null() && elem_where_may_raise(PgListRef::from_raw((*spec.ext).elem_where.cast()))? {
@@ -285,7 +284,7 @@ pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> Result<bool, SiftErr
         }
         if !spec.ext.is_null() {
             let jexpr = (*spec.ext).jexpr;
-            for (i, je) in crate::plan::unnest::host::list_ptrs(jexpr.cast()).enumerate() {
+            for (i, je) in list_ptrs(jexpr.cast()).enumerate() {
                 if month_expr_jexpr_inner(spec, i as c_int, rdim, true)?.is_some() {
                     continue;
                 }
@@ -294,7 +293,7 @@ pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> Result<bool, SiftErr
                 }
             }
             let resid = (*spec.ext).resid;
-            for item in crate::plan::unnest::host::list_ptrs(resid.cast()) {
+            for item in list_ptrs(resid.cast()) {
                 if !cells_pgexpr_ok_inner(PgRef::from_raw(item))? {
                     return Ok(true);
                 }
@@ -304,12 +303,12 @@ pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> Result<bool, SiftErr
     }
 }
 pub unsafe fn sift_agg_elem_filter_only(
-    spec_ptr: *const CSiftAggSpec,
-    ee: *const sift_abi::handles::SiftAggElemEval,
+    spec_ptr: &CSiftAggSpec,
+    ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>,
 ) -> u64 {
     pg_call_ret(0, || unsafe {
-        let spec = &*spec_ptr;
-        let mut other = elem_eval_cols_inner(ee.cast())?;
+        let spec = spec_ptr;
+        let mut other = elem_eval_cols_inner(ee)?;
         let mut only = 0u64;
         for key in &*spec.keys {
             col_dims(spec, key, &mut other)?;
@@ -340,12 +339,12 @@ pub unsafe fn elem_cells_ok_f2_inner(
     dims: &mut u64,
     allow_vqual: bool,
     allow_month: bool,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let (mut ldim, mut kdim, mut has_month, mut ok) = (-1, -1, false, true);
         let mut jexpr_ok = [false; SIFT_AGG_MAX_KEYS];
         let mut derive_ok = [false; SIFT_AGG_MAX_DERIVE];
-        *dims = elem_eval_cols_inner(ee.as_ptr().cast())?;
+        *dims = elem_eval_cols_inner(PgRef::from_raw(ee.as_ptr().cast()))?;
         if !spec_ok(spec, allow_vqual, allow_month, &mut ldim, &mut kdim)? || cells_may_raise_inner(spec)? {
             ok = false;
         }
@@ -373,7 +372,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 continue;
             }
             if act == 1 {
-                let jlen = list_len((*spec.ext).jexpr.cast())?;
+                let jlen = list_len(PgRef::from_raw((*spec.ext).jexpr.cast()))?;
                 if k.slot < 0 || k.slot >= jlen {
                     ok = false;
                 } else if month_expr_jexpr_inner(spec, k.slot, rdim, true)?.is_some() {
@@ -382,7 +381,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                     jexpr_ok[k.slot as usize] = true;
                 } else if rcol_expr_f2_ok(
                     spec,
-                    PgRef::from_raw(list_nth((*spec.ext).jexpr.cast(), k.slot)?),
+                    list_nth(PgRef::from_raw((*spec.ext).jexpr.cast()), k.slot)?,
                     ldim,
                     kdim,
                     dims,
@@ -418,13 +417,13 @@ pub unsafe fn elem_cells_ok_f2_inner(
             }
         }
         if ok && !spec.ext.is_null() {
-            let n = crate::plan::unnest::host::list_ptrs((*spec.ext).jexpr.cast()).len();
+            let n = list_ptrs((*spec.ext).jexpr.cast()).len();
             ok = jexpr_ok[..n].iter().all(|&b| b);
         }
         if ok && allow_month && !spec.ext.is_null() {
             let resid = (*spec.ext).resid;
-            for re in crate::plan::unnest::host::list_ptrs(resid.cast()) {
-                if get_base_type(expr_type(re)?)? != BOOLOID
+            for re in list_ptrs(resid.cast()) {
+                if get_base_type(expr_type(PgRef::from_raw(re))?)? != BOOLOID
                     || !rcol_expr_f2_ok(spec, PgRef::from_raw(re), ldim, kdim, dims, true)?
                 {
                     ok = false;

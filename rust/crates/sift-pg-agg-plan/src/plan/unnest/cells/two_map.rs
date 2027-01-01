@@ -18,10 +18,11 @@ use crate::plan::unnest::cells::two::{
 };
 use crate::plan::unnest::cells::two_bind::jexpr_injective_dim_pay_inner;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, list_len, list_nth,
-    mcxt_alloc, node_inspect, pg_equal, pg_globals, strip_relabel_const, text_bytes_equal,
+    TAG_CONST, TAG_VAR, agg_key_generic, agg_type_native, list_len, list_nth, list_ptrs, mcxt_alloc, node_inspect,
+    pg_equal, pg_globals, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
+use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgList;
@@ -30,22 +31,21 @@ use sift_abi::agg::{
     SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::pg::INT8OID;
-use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 unsafe fn two_map_agg(
     outer: &CSiftAggSpec,
     j: usize,
     expr: NodeOpt<'_>,
-    sub_tlist: *const PgList,
-    inner_tlist: *const PgList,
+    sub_tlist: NodeList<'_>,
+    inner_tlist: NodeList<'_>,
     inner: &CSiftAggSpec,
     id_attno: c_int,
     covers_all: bool,
     allow_ext: bool,
     out: &mut CSiftTwoCellsPlan,
     ext: Option<&mut CSiftTwoExtPlan>,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let oa = &outer.calls[j];
         let am = &mut out.agg[j];
@@ -67,23 +67,15 @@ unsafe fn two_map_agg(
             && let Some((pred, res_raw)) = case_count_pred(expr, oa.kind == SAGG_SUM)?
         {
             let mut ia_idx = -1;
-            if !two_bin_pred(
-                PgRef::from_raw(pred.cast()),
-                sub_tlist,
-                inner_tlist,
-                inner,
-                Some(&mut ia_idx),
-                &mut am.map_only_bin,
-                &mut am.bin,
-            )? {
+            if !two_bin_pred(pred, sub_tlist, inner_tlist, inner, Some(&mut ia_idx), &mut am.map_only_bin, &mut am.bin)?
+            {
                 return Ok(false);
             }
-            let res = strip_relabel_const(res_raw.cast())?;
-            let rn = node_inspect(res.cast())?;
+            let res = strip_relabel(res_raw)?;
+            let rn = node_inspect(res)?;
             let want_nn = if rn.tag == TAG_CONST && rn.i32s[2] == 0 {
                 false
-            } else if let Some((is_key, idx, attno)) =
-                resolve_sub_var(res.cast(), sub_tlist.cast(), inner_tlist.cast(), inner)?
+            } else if let Some((is_key, idx, attno)) = resolve_sub_var(res, sub_tlist, inner_tlist, inner)?
                 && ((id_attno > 0 && attno == id_attno) || (!is_key && idx == ia_idx))
             {
                 !(id_attno > 0 && attno == id_attno)
@@ -96,14 +88,13 @@ unsafe fn two_map_agg(
             return Ok(true);
         }
         if oa.kind == SAGG_COUNT {
-            let e = strip_relabel_const(expr.as_ptr().cast())?;
-            let en = node_inspect(e.cast())?;
+            let e = strip_relabel(expr)?;
+            let en = node_inspect(e)?;
             if en.tag == TAG_CONST && en.i32s[2] == 0 {
                 am.src = STWO_AGG_FACT_COUNT;
                 return Ok(true);
             }
-            let Some((is_key, idx, attno)) = resolve_sub_var(e.cast(), sub_tlist.cast(), inner_tlist.cast(), inner)?
-            else {
+            let Some((is_key, idx, attno)) = resolve_sub_var(e, sub_tlist, inner_tlist, inner)? else {
                 return Ok(false);
             };
             if id_attno > 0 && attno == id_attno {
@@ -136,13 +127,9 @@ unsafe fn two_map_agg(
         }
         if oa.kind == SAGG_COUNT_DISTINCT {
             let cls = agg_class_of_oid(oa.arg.typid);
-            let (pred_opt, target) = if let Some((p, r)) = case_count_pred(expr, false)? {
-                (Some(p), r)
-            } else {
-                (None, expr.as_ptr().cast_const().cast())
-            };
-            let Some((is_key, idx, attno)) = resolve_sub_var(target, sub_tlist.cast(), inner_tlist.cast(), inner)?
-            else {
+            let (pred_opt, target) =
+                if let Some((p, r)) = case_count_pred(expr, false)? { (p, r) } else { (None, expr) };
+            let Some((is_key, idx, attno)) = resolve_sub_var(target, sub_tlist, inner_tlist, inner)? else {
                 return Ok(false);
             };
             let rewrite_id = covers_all && id_attno > 0 && attno == id_attno;
@@ -160,15 +147,7 @@ unsafe fn two_map_agg(
                 }
             }
             if let Some(pred) = pred_opt {
-                if !two_bin_pred(
-                    PgRef::from_raw(pred.cast()),
-                    sub_tlist,
-                    inner_tlist,
-                    inner,
-                    None,
-                    &mut am.map_only_bin,
-                    &mut am.bin,
-                )? {
+                if !two_bin_pred(Some(pred), sub_tlist, inner_tlist, inner, None, &mut am.map_only_bin, &mut am.bin)? {
                     return Ok(false);
                 }
                 am.has_bin = true;
@@ -188,9 +167,7 @@ unsafe fn two_map_agg(
             if exact_float && cls == SAGG_C_F64 && (oa.kind == SAGG_SUM || oa.kind == SAGG_AVG) {
                 return Ok(false);
             }
-            let Some((is_key, idx, _)) =
-                resolve_sub_var(expr.as_ptr().cast(), sub_tlist.cast(), inner_tlist.cast(), inner)?
-            else {
+            let Some((is_key, idx, _)) = resolve_sub_var(expr, sub_tlist, inner_tlist, inner)? else {
                 return Ok(false);
             };
             if is_key {
@@ -204,18 +181,11 @@ unsafe fn two_map_agg(
                 || (ext.is_some()
                     && ia.kind == SAGG_COUNT
                     && ia.arg.src == SAGG_SRC_ATTR
-                    && inner_id_col(
-                        PgRef::from_raw(sub_tlist.cast()),
-                        PgRef::from_raw(inner_tlist.cast()),
-                        inner,
-                        id_attno,
-                    )?
-                    .is_some_and(|idc| agg_col_same(&ia.arg, &idc)));
+                    && inner_id_col(sub_tlist, inner_tlist, inner, id_attno)?
+                        .is_some_and(|idc| agg_col_same(&ia.arg, &idc)));
             if (oa.kind == SAGG_SUM || oa.kind == SAGG_AVG) && oa.arg.typid == INT8OID && is_cnt {
                 if ia.fclause != 0 {
-                    let Some(ext_mut) = ext else {
-                        return Ok(false);
-                    };
+                    let Some(ext_mut) = ext else { return Ok(false) };
                     let mut ecol = -1;
                     if !two_filter_eq_ok(inner, ia.fclause, &mut ecol)?
                         || (ext_mut.filter_ecol >= 0 && ext_mut.filter_ecol != ecol)
@@ -258,8 +228,8 @@ unsafe fn two_map_key(
     key_idx: c_int,
     in_expr: NodeOpt<'_>,
     inner: &CSiftAggSpec,
-    sub_tlist: *const PgList,
-    inner_tlist: *const PgList,
+    sub_tlist: NodeList<'_>,
+    inner_tlist: NodeList<'_>,
     rdim: c_int,
     allow_month: bool,
     allow_ext: bool,
@@ -269,7 +239,7 @@ unsafe fn two_map_key(
     key_ecol_out: &mut c_int,
     kp: &mut CSiftTwoKeyPlan,
     ext: &mut CSiftTwoExtPlan,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let ok = outer.map(|s| &s.keys[key_idx as usize]);
         let has_bin = outer.is_some_and(|s| key_bin_idx(s, key_idx).is_some());
@@ -281,17 +251,16 @@ unsafe fn two_map_key(
         }
         if allow_ext
             && !has_bin
-            && let Some(cnode) =
-                resolve_const(in_expr, PgRef::from_raw(sub_tlist.cast()), PgRef::from_raw(inner_tlist.cast()))?
+            && let Some(cnode) = resolve_const(in_expr, sub_tlist, inner_tlist)?
         {
             if ext.nconsts as usize >= ext.consts.len() {
                 return Ok(false);
             }
-            let sn = node_inspect(strip_relabel_const(in_expr.as_ptr().cast())?.cast())?;
+            let sn = node_inspect(strip_relabel(in_expr)?)?;
             kp.kind = STWO_KEY_CONST;
             kp.idx = ext.nconsts;
             kp.attno = if sn.tag == TAG_VAR { sn.i32s[1] as i16 } else { 0 };
-            ext.consts[ext.nconsts as usize] = cnode.cast();
+            ext.consts[ext.nconsts as usize] = cnode.as_ptr().cast();
             ext.nconsts += 1;
             return Ok(outer.is_some() || kp.attno >= 1);
         }
@@ -300,9 +269,7 @@ unsafe fn two_map_key(
                 return Ok(false);
             }
         }
-        let Some((is_key, idx, sub_attno)) =
-            resolve_sub_var(in_expr.as_ptr().cast(), sub_tlist.cast(), inner_tlist.cast(), inner)?
-        else {
+        let Some((is_key, idx, sub_attno)) = resolve_sub_var(in_expr, sub_tlist, inner_tlist, inner)? else {
             return Ok(false);
         };
         if !is_key {
@@ -432,20 +399,20 @@ fn spine_key_in_outer(
     outer: &CSiftAggSpec,
     outer_inputs: PgListRef<'_, sift_pg_sys::pg::Node>,
     sk_raw: NodeOpt<'_>,
-) -> Result<c_int, SiftError> {
-    let sk = strip_relabel_const(sk_raw.as_ptr().cast())?;
-    if sk.is_null() {
+) -> PlanResult<c_int> {
+    let sk = strip_relabel(sk_raw)?;
+    if sk.is_none() {
         return Ok(-1);
     }
-    let olen = list_len(outer_inputs.as_ptr().cast())?;
+    let olen = list_len(unsafe { PgRef::from_raw(outer_inputs.as_ptr().cast()) })?;
     let keys = &*outer.keys;
     for (i, key) in keys.iter().enumerate() {
         let attno = key.attno;
         if attno >= 1
             && attno <= olen
             && pg_equal(
-                sk.cast(),
-                strip_relabel_const(list_nth(outer_inputs.as_ptr().cast(), attno - 1)?.cast())?.cast(),
+                sk,
+                strip_relabel(list_nth(unsafe { PgRef::from_raw(outer_inputs.as_ptr().cast()) }, attno - 1)?)?,
             )?
         {
             return Ok(i as i32);
@@ -482,8 +449,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         ext.outer_inputs = outer_inputs.cast();
         ext.spine_cell_keys = spine_cell_keys.cast();
         let (inner, outer) = (&*inner_ptr, &*outer_ptr);
-        ext.njexpr = if !inner.ext.is_null() { list_len((*inner.ext).jexpr.cast())? } else { 0 };
-        ext.jexpr_elem_slot = mcxt_alloc(None, ext.njexpr.max(1) as usize, false)?.cast();
+        ext.njexpr = if !inner.ext.is_null() { list_len(PgRef::from_raw((*inner.ext).jexpr.cast()))? } else { 0 };
+        ext.jexpr_elem_slot = mcxt_alloc(None, ext.njexpr.max(1) as usize, false)?.as_ptr().cast();
         sift_pg_base::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr.max(0) as usize).fill(-1);
         if !sift_rs_two_plan_header_ok(outer_ptr.as_ref(), inner_ptr.as_ref(), true) {
             return Ok(false);
@@ -532,7 +499,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 inner_cov.month = true;
             }
         }
-        let olen = list_len(outer_inputs.cast())?;
+        let olen = list_len(PgRef::from_raw(outer_inputs.cast()))?;
         let mut outer_month_idx = -1;
         for i in 0..outer.keys.count() {
             let ok = &outer.keys[i as usize];
@@ -544,10 +511,10 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             if !two_map_key(
                 Some(outer),
                 i,
-                PgRef::from_raw(list_nth(outer_inputs.cast(), ok.attno - 1)?),
+                list_nth(PgRef::from_raw(outer_inputs.cast()), ok.attno - 1)?,
                 inner,
-                sub_tlist,
-                inner_tlist,
+                PgListRef::from_raw(sub_tlist.cast()),
+                PgListRef::from_raw(inner_tlist.cast()),
                 rdim,
                 allow_month,
                 true,
@@ -573,11 +540,11 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             ext.keys[i as usize] = kp;
         }
         if !spine_cell_keys.is_null() {
-            let cell_keys = crate::plan::unnest::host::list_ptrs(spine_cell_keys.cast());
+            let cell_keys = list_ptrs(spine_cell_keys.cast());
             if cell_keys.len() > SIFT_STAR_MAX_KEYS {
                 return Ok(false);
             }
-            let mut join_keys = crate::plan::unnest::host::list_ptrs(spine_join_keys.cast());
+            let mut join_keys = list_ptrs(spine_join_keys.cast());
             for ck in cell_keys {
                 let okey = if let Some(jk) = join_keys.next() {
                     spine_key_in_outer(outer, PgListRef::from_raw(outer_inputs.cast()), PgRef::from_raw(jk.cast()))?
@@ -592,8 +559,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                     0,
                     PgRef::from_raw(ck),
                     inner,
-                    sub_tlist,
-                    inner_tlist,
+                    PgListRef::from_raw(sub_tlist.cast()),
+                    PgListRef::from_raw(inner_tlist.cast()),
                     rdim,
                     allow_month,
                     true,
@@ -638,7 +605,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 if oa.arg.attno < 1 || oa.arg.attno > olen {
                     return Ok(false);
                 }
-                list_nth(outer_inputs.cast(), oa.arg.attno - 1)?.cast_const()
+                list_nth(PgRef::from_raw(outer_inputs.cast()), oa.arg.attno - 1)?.as_ptr().cast_const()
             } else {
                 ptr::null()
             };
@@ -646,8 +613,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 outer,
                 j,
                 PgRef::from_raw(expr),
-                sub_tlist,
-                inner_tlist,
+                PgListRef::from_raw(sub_tlist.cast()),
+                PgListRef::from_raw(inner_tlist.cast()),
                 inner,
                 id_attno,
                 covers_all,

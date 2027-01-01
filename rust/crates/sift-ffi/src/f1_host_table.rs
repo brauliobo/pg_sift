@@ -120,10 +120,7 @@ pg_services! {
         let kind = crate::agg::plan::pb::exports::join::sift_agg_json_float_int(ty, f, &mut d);
         (kind, d as usize)
     },
-    sift_unnest_float_int: |bits, f| {
-        let mut out = 0;
-        crate::agg::plan::unnest::cursor::sift_unnest_float_int(bits, f, &mut out).then_some(out)
-    },
+    sift_unnest_float_int: crate::agg::plan::unnest::cursor::unnest_float_to_int,
     sift_maint_inputs: |index, segs| crate::agg::plan::maint::entry::sift_maint_inputs(index.as_ptr(), segs.as_ptr(), segs.len() as i32),
     sift_cache_register: |kind| cachebudget_evict::sift_cache_register(kind),
     sift_rs_r3_cache_commit: || host_out(false, |ok, eb| cachebudget_evict::sift_rs_r3_cache_commit(ok, eb)),

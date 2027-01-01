@@ -21,9 +21,8 @@ use sift_pg_agg_plan::plan::scope::col_keys::{
 use sift_pg_agg_plan::plan::star::push::sift_star_coalesce_ranges;
 use sift_pg_agg_plan::plan::star::row::{SiftRsStarNormPeriodArgs, sift_rs_star_norm_period, sift_star_int_width};
 use sift_pg_agg_plan::plan::unnest::cursor::{
-    CSiftUnnestCursor, CSiftUnnestIn, SiftUnnestCountCodesArgs, sift_unnest_any, sift_unnest_count_bits,
-    sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_float_int,
-    sift_unnest_semi, sift_unnest_weights,
+    CSiftUnnestCursor, CSiftUnnestIn, UnnestCountCodesArgs, sift_unnest_any, sift_unnest_done, sift_unnest_elem_mask,
+    sift_unnest_expand, sift_unnest_semi, sift_unnest_weights, unnest_count_codes,
 };
 use sift_pg_agg_plan::plan::unnest::rules::{
     SiftRsCellsMonthKeyOkArgs, sift_agg_table_elem_type, sift_rs_cells_month_key_ok, sift_rs_table_elems_seed_kind,
@@ -71,7 +70,7 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
     let mut eidx = [0u32; 8];
     let mut fb = [0u64; 1];
     // SAFETY: valid buffers covering all 3 parents and 5 elements.
-    let n = unsafe { sift_unnest_expand(&inp, &mut cur, pidx.as_mut_ptr(), eidx.as_mut_ptr(), 8, fb.as_mut_ptr()) };
+    let n = unsafe { sift_unnest_expand(&inp, &mut cur, &mut pidx, &mut eidx, Some(&mut fb)) };
     // Parent 0 -> elem 0; Parent 1 -> empty -> left NULL (u32::MAX); Parent 2 -> elems 2, 4.
     assert_eq!(n, 4);
     assert_eq!(&pidx[..4], &[0, 1, 2, 2]);
@@ -81,61 +80,47 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
 
     let mut weights = [0u32; 3];
     // SAFETY: valid buffers.
-    let total = unsafe { sift_unnest_weights(&inp, weights.as_mut_ptr(), fb.as_mut_ptr()) };
+    let total = unsafe { sift_unnest_weights(&inp, &mut weights, Some(&mut fb)) };
     assert_eq!(total, 4);
     assert_eq!(weights, [1, 1, 2]);
 
     let mut em_out = [0u64; 1];
-    let (mut lo, mut hi) = (0u32, 0u32);
+
     // SAFETY: valid buffers.
-    let em_cnt = unsafe { sift_unnest_elem_mask(&inp, em_out.as_mut_ptr(), &mut lo, &mut hi) };
+    let (em_cnt, lo, hi) = unsafe { sift_unnest_elem_mask(&inp, &mut em_out) };
     assert_eq!((lo, hi, em_cnt, em_out[0]), (0, 5, 3, 0b10101));
     // SAFETY: valid pointer.
-    assert_eq!(unsafe { sift_unnest_count_bits(em_out.as_ptr(), 1, 5) }, 2);
+    assert_eq!(sift_planner::unnest_exec::unnest_count_bits(Some(&em_out), 1, 5), 2);
 
     let mut hit_out = [0u64; 1];
     // SAFETY: valid buffers.
-    let semi_n = unsafe { sift_unnest_semi(&inp, hit_out.as_mut_ptr(), fb.as_mut_ptr()) };
+    let semi_n = unsafe { sift_unnest_semi(&inp, &mut hit_out, Some(&mut fb)) };
     assert_eq!((semi_n, hit_out[0]), (2, 0b101));
 
     let (mut t_out, mut k_out) = ([0u64; 1], [0u64; 1]);
     // SAFETY: valid buffers.
     unsafe {
-        sift_unnest_any(
-            &lay,
-            elem_mask.as_ptr(),
-            parent_mask.as_ptr(),
-            doc_valid.as_ptr(),
-            t_out.as_mut_ptr(),
-            k_out.as_mut_ptr(),
-        );
+        sift_unnest_any(&lay, Some(&elem_mask), Some(&parent_mask), Some(&doc_valid), &mut t_out, &mut k_out);
     }
     assert_eq!((t_out[0], k_out[0]), (0b101, 0b111));
 
     let code0 = [0u32, 1, 0, 1, 0];
     let mut cells = [0u64; 3];
-    // SAFETY: valid buffers.
-    unsafe {
-        sift_unnest_count_codes(SiftUnnestCountCodesArgs {
-            code0: code0.as_ptr(),
-            valid0: ptr::null(),
-            code1: ptr::null(),
-            valid1: ptr::null(),
-            ncodes1: 0,
-            sel: em_out.as_ptr(),
-            lo: 0,
-            hi: 5,
-            cells: cells.as_mut_ptr(),
-        });
-    }
+    unnest_count_codes(UnnestCountCodesArgs {
+        code0: &code0,
+        valid0: None,
+        code1: None,
+        valid1: None,
+        ncodes1: 0,
+        sel: Some(&em_out),
+        lo: 0,
+        hi: 5,
+        cells: &mut cells,
+    });
     assert_eq!(cells, [0, 3, 0]);
 
-    let mut iv = 0i64;
-    // SAFETY: `iv` is writable.
-    assert!(unsafe { sift_unnest_float_int(32, -42.0, &mut iv) });
-    assert_eq!(iv, -42);
-    // SAFETY: `iv` is writable.
-    assert!(!unsafe { sift_unnest_float_int(32, 1.5, &mut iv) });
+    assert_eq!(unnest_float_to_int(32, -42.0), Some(-42));
+    assert_eq!(unnest_float_to_int(32, 1.5), None);
     assert_eq!(unnest_float_to_int(16, 32767.0), Some(32767));
     assert_eq!(unnest_float_to_int(16, 32768.0), None);
 }

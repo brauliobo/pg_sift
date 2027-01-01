@@ -20,105 +20,97 @@ use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_in
 use crate::plan::unnest::cells::{cells_derive_inputs_ok_inner, cells_jexpr_inputs_ok_inner, cells_pgexpr_ok_inner};
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
-    UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, contain_subplans, contain_volatile,
-    expr_type, get_tle_by_resno, list_first, list_len, list_nth, node_children, node_inspect, pull_var_clause,
-    strip_relabel_const, text_bytes_equal,
+    TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR, agg_key_generic,
+    agg_type_native, bms_add_member, contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_first,
+    list_len, list_nth, list_ptrs, node_children, node_inspect, pull_var_clause, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
+use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
-use sift_abi::{PgList, PgNode};
-use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-fn unwrap_num_cast(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    let mut cur = strip_relabel_const(n.cast())?;
+fn unwrap_num_cast<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    let mut cur = strip_relabel(n)?.as_ptr();
     while !cur.is_null() {
-        let ni = node_inspect(cur.cast())?;
-        if ni.tag != TAG_FUNCEXPR || ni.i32s[0] != COERCE_IMPLICIT_CAST || list_len(ni.ptrs[0].cast())? != 1 {
+        let ni = node_inspect(unsafe { PgRef::from_raw(cur.cast()) })?;
+        if ni.tag != TAG_FUNCEXPR || ni.i32s[0] != COERCE_IMPLICIT_CAST || list_len(ni.child(0))? != 1 {
             break;
         }
-        let arg = strip_relabel_const(list_first(ni.ptrs[0].cast())?.cast())?;
-        let atyp = expr_type(arg.cast())?;
+        let arg = strip_relabel(list_first(ni.child(0))?)?.as_ptr();
+        let atyp = expr_type(unsafe { PgRef::from_raw(arg.cast()) })?;
         if !matches!(atyp, INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID) {
             break;
         }
         cur = arg;
     }
-    Ok(cur.cast())
+    Ok(unsafe { PgRef::from_raw(cur.cast()) })
 }
-pub fn resolve_const(
-    n: NodeOpt<'_>,
-    sub_tlist: NodeOpt<'_>,
-    inner_tlist: NodeOpt<'_>,
-) -> Result<Option<*const PgNode>, SiftError> {
-    let s = strip_relabel_const(n.as_ptr().cast())?;
-    if s.is_null() {
+fn target_expr<'pg>(list: NodeList<'pg>, attno: i32) -> PlanResult<NodeOpt<'pg>> {
+    let Some(entry) = get_tle_by_resno(unsafe { PgRef::from_raw(list.as_ptr().cast()) }, attno)? else {
         return Ok(None);
-    }
-    let ni = node_inspect(s.cast())?;
+    };
+    let node = node_inspect(Some(entry))?;
+    strip_relabel(unsafe { PgRef::from_raw(node.ptrs[0].cast()) })
+}
+pub fn resolve_const<'un>(
+    n: NodeOpt<'un>,
+    sub_tlist: NodeList<'un>,
+    inner_tlist: NodeList<'un>,
+) -> PlanResult<NodeOpt<'un>> {
+    let Some(s) = strip_relabel(n)? else { return Ok(None) };
+    let ni = node_inspect(Some(s))?;
     if ni.tag == TAG_CONST {
-        return Ok(Some(s.cast()));
+        return Ok(Some(s));
     }
     if ni.tag != TAG_VAR || ni.i32s[1] < 1 || ni.i32s[0] == OUTER_VAR || ni.i32s[0] == INNER_VAR {
         return Ok(None);
     }
     let mut attno = ni.i32s[1];
-    if sub_tlist.is_some() {
-        let te = get_tle_by_resno(sub_tlist.as_ptr().cast(), attno)?;
-        if te.is_null() {
-            return Ok(None);
-        }
-        let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
-        let en = node_inspect(e.cast())?;
+    if !sub_tlist.is_empty() {
+        let Some(e) = target_expr(sub_tlist, attno)? else { return Ok(None) };
+        let en = node_inspect(Some(e))?;
         if en.tag == TAG_CONST {
-            return Ok(Some(e.cast()));
+            return Ok(Some(e));
         }
         if en.tag != TAG_VAR || en.i32s[1] < 1 {
             return Ok(None);
         }
         attno = en.i32s[1];
     }
-    let te = get_tle_by_resno(inner_tlist.as_ptr().cast(), attno)?;
-    if te.is_null() {
-        return Ok(None);
-    }
-    let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
-    if node_inspect(e.cast())?.tag == TAG_CONST { Ok(Some(e.cast())) } else { Ok(None) }
+    let Some(e) = target_expr(inner_tlist, attno)? else { return Ok(None) };
+    Ok((node_inspect(Some(e))?.tag == TAG_CONST).then_some(e))
 }
-pub fn is_spine_only_expr(n: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub fn is_spine_only_expr(n: NodeOpt<'_>) -> PlanResult<bool> {
     if n.is_none() {
         return Ok(false);
     }
-    let vars = pull_var_clause(
-        n.as_ptr().cast(),
-        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
-    )?;
+    let vars =
+        pull_var_clause(n, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
     if vars.is_null() {
         return Ok(false);
     }
-    for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
-        let vn = node_inspect(item)?;
+    for item in list_ptrs(vars.cast()) {
+        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
         if vn.i32s[0] != OUTER_VAR || vn.i32s[2] != 0 || vn.i32s[1] < 1 {
             return Ok(false);
         }
     }
     let has_agg = crate::plan::host::pg::ast_agg(n.as_ptr())? != 0;
     let has_win = crate::plan::host::pg::ast_window(n.as_ptr())? != 0;
-    Ok(!has_agg && !has_win && !contain_subplans(n.as_ptr().cast())? && !contain_volatile(n.as_ptr().cast())?)
+    Ok(!has_agg && !has_win && !contain_subplans(n)? && !contain_volatile(n)?)
 }
-fn elem_var_cols_walk(n: *const PgNode, cols: &mut u64) -> Result<(), SiftError> {
-    if n.is_null() {
+fn elem_var_cols_walk(n: NodeOpt<'_>, cols: &mut u64) -> PlanResult<()> {
+    if n.is_none() {
         return Ok(());
     }
-    let ni = node_inspect(n.cast())?;
+    let ni = node_inspect(n)?;
     if ni.tag == TAG_VAR {
         if ni.i32s[0] == INDEX_VAR
             && ni.i32s[1] >= SIFT_AGG_ELEM_VATT
@@ -128,21 +120,21 @@ fn elem_var_cols_walk(n: *const PgNode, cols: &mut u64) -> Result<(), SiftError>
         }
         return Ok(());
     }
-    let kids = node_children(n.cast())?;
-    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
-        elem_var_cols_walk(item.cast(), cols)?;
+    let kids = node_children(n)?.as_ptr();
+    for item in list_ptrs(kids.cast()) {
+        elem_var_cols_walk(unsafe { PgRef::from_raw(item.cast()) }, cols)?;
     }
     Ok(())
 }
-fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<(u64, u64, u64), SiftError> {
+fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> PlanResult<(u64, u64, u64)> {
     let mut other_cols = 0u64;
     let mut notnull_cols = 0u64;
     let mut single_cols = 0u64;
-    for q in crate::plan::unnest::host::list_ptrs(elem_where.as_ptr().cast()) {
-        let s = strip_relabel_const(q.cast())?;
-        let sn = node_inspect(s.cast())?;
+    for q in list_ptrs(elem_where.as_ptr().cast()) {
+        let s = strip_relabel(unsafe { PgRef::from_raw(q.cast()) })?;
+        let sn = node_inspect(s)?;
         if sn.tag == TAG_NULLTEST && sn.i32s[1] == 0 && sn.i32s[0] == IS_NOT_NULL {
-            let arg = node_inspect(strip_relabel_const(sn.ptrs[0].cast())?.cast())?;
+            let arg = node_inspect(strip_relabel(sn.child(0))?)?;
             if arg.tag == TAG_VAR
                 && arg.i32s[0] == INDEX_VAR
                 && arg.i32s[1] >= SIFT_AGG_ELEM_VATT
@@ -152,16 +144,16 @@ fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Resu
                 continue;
             }
         }
-        if node_inspect(q)?.tag == TAG_LIST {
-            let ints = list_nth(q.cast(), 1)?;
+        if node_inspect(unsafe { PgRef::from_raw(q) })?.tag == TAG_LIST {
+            let ints = list_nth(unsafe { PgRef::from_raw(q.cast()) }, 1)?.as_ptr();
             for c in crate::plan::unnest::host::list_ints(ints.cast()).step_by(2) {
                 if c >= 0 && (c as usize) < SIFT_AGG_XELEM_COLS {
                     other_cols |= 1u64 << (c as u32);
                 }
             }
         } else {
-            elem_var_cols_walk(q.cast(), &mut other_cols)?;
-            let slot = elem_single_eq_slot_inner(s.cast())?;
+            elem_var_cols_walk(unsafe { PgRef::from_raw(q.cast()) }, &mut other_cols)?;
+            let slot = elem_single_eq_slot_inner(s)?;
             if slot >= 0 {
                 single_cols |= 1u64 << (slot as u32);
             }
@@ -169,7 +161,7 @@ fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Resu
     }
     Ok((other_cols, notnull_cols, other_cols & !single_cols))
 }
-fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool, SiftError> {
+fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> PlanResult<bool> {
     unsafe {
         if elem_where_may_raise(PgListRef::from_raw((*inner.ext).elem_where.cast()))? {
             return Ok(true);
@@ -187,23 +179,20 @@ fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool,
     }
 }
 pub fn resolve_sub_var(
-    n: *const PgNode,
-    sub_tlist: *const PgNode,
-    inner_tlist: *const PgNode,
+    n: NodeOpt<'_>,
+    sub_tlist: NodeList<'_>,
+    inner_tlist: NodeList<'_>,
     inner: &CSiftAggSpec,
-) -> Result<Option<(bool, c_int, c_int)>, SiftError> {
-    let s = strip_relabel_const(n.cast())?;
-    let v = node_inspect(s.cast())?;
+) -> PlanResult<Option<(bool, c_int, c_int)>> {
+    let s = strip_relabel(n)?;
+    let v = node_inspect(s)?;
     if v.tag != TAG_VAR || v.i32s[1] < 1 || v.i32s[0] == OUTER_VAR || v.i32s[0] == INNER_VAR {
         return Ok(None);
     }
     let sub_attno = v.i32s[1];
-    let inner_attno = if !sub_tlist.is_null() {
-        let te = get_tle_by_resno(sub_tlist.cast(), sub_attno)?;
-        if te.is_null() {
-            return Ok(None);
-        }
-        let sub = node_inspect(strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?.cast())?;
+    let inner_attno = if !sub_tlist.is_empty() {
+        let Some(e) = target_expr(sub_tlist, sub_attno)? else { return Ok(None) };
+        let sub = node_inspect(Some(e))?;
         if sub.tag != TAG_VAR || sub.i32s[1] < 1 {
             return Ok(None);
         }
@@ -211,11 +200,8 @@ pub fn resolve_sub_var(
     } else {
         sub_attno
     };
-    let te = get_tle_by_resno(inner_tlist.cast(), inner_attno)?;
-    if te.is_null() {
-        return Ok(None);
-    }
-    let inner_var = node_inspect(strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?.cast())?;
+    let Some(e) = target_expr(inner_tlist, inner_attno)? else { return Ok(None) };
+    let inner_var = node_inspect(Some(e))?;
     if inner_var.tag != TAG_VAR || inner_var.i32s[0] != INDEX_VAR || inner_var.i32s[1] < 1 {
         return Ok(None);
     }
@@ -227,56 +213,54 @@ pub fn resolve_sub_var(
     }
     Ok(None)
 }
-fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
+fn two_bin_op_of(opno: u32, swapped: bool) -> PlanResult<Option<u8>> {
     let name = crate::plan::host::pg::operator_info(u64::from(opno))?.name.cast();
     let mut op_out = 0u8;
     if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } { Ok(Some(op_out)) } else { Ok(None) }
 }
 unsafe fn two_bin_atom(
     n: NodeOpt<'_>,
-    sub_tlist: *const PgList,
-    inner_tlist: *const PgList,
+    sub_tlist: NodeList<'_>,
+    inner_tlist: NodeList<'_>,
     inner: &CSiftAggSpec,
     inner_agg_io: &mut c_int,
     map_only: &mut bool,
     op_out: &mut u8,
     val_out: &mut f64,
-) -> Result<bool, SiftError> {
-    let s = strip_relabel_const(n.as_ptr().cast())?;
-    if s.is_null() {
+) -> PlanResult<bool> {
+    let s = strip_relabel(n)?;
+    if s.is_none() {
         return Ok(false);
     }
-    let ni = node_inspect(s.cast())?;
+    let ni = node_inspect(s)?;
     let var_node = if ni.tag == TAG_NULLTEST {
         if ni.i32s[1] != 0 {
             return Ok(false);
         }
         *op_out = if ni.i32s[0] == IS_NULL { STWO_PRED_IS_NULL } else { STWO_PRED_NOT_NULL };
         *val_out = 0.0;
-        unwrap_num_cast(ni.ptrs[0].cast())?
+        unwrap_num_cast(ni.child(0))?.as_ptr()
     } else if ni.tag == TAG_OPEXPR {
         let args = unsafe { PgListRef::from_raw(ni.ptrs[0].cast()) };
-        let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else {
-            return Ok(false);
-        };
+        let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else { return Ok(false) };
         let (vn, swapped) = if let Some(d) = two_const_double(Some(a1))? {
             *val_out = d;
-            (unwrap_num_cast(a0.as_ptr().cast())?, false)
+            (unwrap_num_cast(unsafe { PgRef::from_raw(a0.as_ptr().cast()) })?.as_ptr(), false)
         } else if let Some(d) = two_const_double(Some(a0))? {
             *val_out = d;
-            (unwrap_num_cast(a1.as_ptr().cast())?, true)
+            (unwrap_num_cast(unsafe { PgRef::from_raw(a1.as_ptr().cast()) })?.as_ptr(), true)
         } else {
             return Ok(false);
         };
-        let Some(bop) = two_bin_op_of(ni.u32s[0], swapped)? else {
-            return Ok(false);
-        };
+        let Some(bop) = two_bin_op_of(ni.u32s[0], swapped)? else { return Ok(false) };
         *op_out = bop;
         vn
     } else {
         return Ok(false);
     };
-    let Some((is_key, idx, _)) = resolve_sub_var(var_node.cast(), sub_tlist.cast(), inner_tlist.cast(), inner)? else {
+    let Some((is_key, idx, _)) =
+        resolve_sub_var(unsafe { PgRef::from_raw(var_node.cast()) }, sub_tlist, inner_tlist, inner)?
+    else {
         return Ok(false);
     };
     if is_key {
@@ -300,21 +284,21 @@ unsafe fn two_bin_atom(
 }
 pub unsafe fn two_bin_pred(
     pred: NodeOpt<'_>,
-    sub_tlist: *const PgList,
-    inner_tlist: *const PgList,
+    sub_tlist: NodeList<'_>,
+    inner_tlist: NodeList<'_>,
     inner: &CSiftAggSpec,
     inner_agg_out: Option<&mut c_int>,
     map_only: &mut bool,
     bp: &mut CSiftTwoBinPred,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let mut ia_idx = -1;
         *bp = CSiftTwoBinPred::default();
         *map_only = false;
-        let s = strip_relabel_const(pred.as_ptr().cast())?;
-        let sn = node_inspect(s.cast())?;
+        let s = strip_relabel(pred)?;
+        let sn = node_inspect(s)?;
         if sn.tag == TAG_BOOLEXPR {
-            let atoms = crate::plan::unnest::host::list_ptrs(sn.ptrs[0].cast());
+            let atoms = list_ptrs(sn.ptrs[0].cast());
             let alen = atoms.len();
             if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR) || alen < 1 || alen > SIFT_TWO_BIN_MAX_CLAUSES {
                 return Ok(false);
@@ -337,16 +321,7 @@ pub unsafe fn two_bin_pred(
                 bp.nclauses += 1;
             }
         } else {
-            if !two_bin_atom(
-                PgRef::from_raw(s.cast_const().cast()),
-                sub_tlist,
-                inner_tlist,
-                inner,
-                &mut ia_idx,
-                map_only,
-                &mut bp.op[0],
-                &mut bp.val[0],
-            )? {
+            if !two_bin_atom(s, sub_tlist, inner_tlist, inner, &mut ia_idx, map_only, &mut bp.op[0], &mut bp.val[0])? {
                 return Ok(false);
             }
             bp.nclauses = 1;
@@ -380,7 +355,7 @@ fn set_ext_month(
         e.month_const_iv = iv;
     }
 }
-pub fn month_key_ok(spec: &CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
+pub fn month_key_ok(spec: &CSiftAggSpec, key_idx: c_int) -> PlanResult<bool> {
     Ok(sift_agg_cells_month_key_ok(spec, key_idx))
 }
 pub unsafe fn two_inner_ok(
@@ -391,7 +366,7 @@ pub unsafe fn two_inner_ok(
     allow_ext: bool,
     elem_dims: &mut u64,
     ext: &mut CSiftTwoExtPlan,
-) -> Result<bool, SiftError> {
+) -> PlanResult<bool> {
     unsafe {
         let x_ptr = inner.ext;
         if !sift_rs_two_inner_header_ok(Some(inner), allow_vqual, allow_month, allow_ext) {
@@ -460,7 +435,7 @@ pub unsafe fn two_inner_ok(
                 return Ok(false);
             }
             if allow_ext && k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
-                if k.slot < 0 || k.slot >= list_len(x.jexpr.cast())? {
+                if k.slot < 0 || k.slot >= list_len(PgRef::from_raw(x.jexpr.cast()))? {
                     return Ok(false);
                 }
                 if allow_month
@@ -482,10 +457,10 @@ pub unsafe fn two_inner_ok(
                     );
                     continue;
                 }
-                let je = list_nth(x.jexpr.cast(), k.slot)?;
+                let je = list_nth(PgRef::from_raw(x.jexpr.cast()), k.slot)?;
                 if dead_left_dim >= 0
                     && mapped_rcol >= 0
-                    && let Some(elem_slot) = dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, PgRef::from_raw(je.cast()))?
+                    && let Some(elem_slot) = dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, je)?
                 {
                     if agg_key_generic(inner, k)? {
                         return Ok(false);
@@ -496,8 +471,8 @@ pub unsafe fn two_inner_ok(
                     covered_jexprs.insert(k.slot);
                     continue;
                 }
-                if cells_jexpr_inputs_ok_inner(inner, PgRef::from_raw(je), lookup_dims, &mut key_lookup_dims)? {
-                    jexpr_keys = bms_add_member(PgRef::from_raw(jexpr_keys.cast()), k.slot)?.cast();
+                if cells_jexpr_inputs_ok_inner(inner, je, lookup_dims, &mut key_lookup_dims)? {
+                    jexpr_keys = bms_add_member(PgRef::from_raw(jexpr_keys.cast()), k.slot)?.as_ptr().cast();
                     covered_jexprs.insert(k.slot);
                     continue;
                 }
@@ -560,7 +535,7 @@ pub unsafe fn two_inner_ok(
                 return Ok(false);
             }
         }
-        let jlen = list_len(x.jexpr.cast())? as usize;
+        let jlen = list_len(PgRef::from_raw(x.jexpr.cast()))? as usize;
         for a in &*inner.calls {
             if covered_jexprs.len() >= jlen {
                 break;
@@ -575,7 +550,7 @@ pub unsafe fn two_inner_ok(
                 && c.dim == SIFT_AGG_JOINED_DIM
                 && !covered_jexprs.contains(&c.slot)
             {
-                let e = list_nth(x.jexpr.cast(), c.slot)?;
+                let e = list_nth(PgRef::from_raw(x.jexpr.cast()), c.slot)?.as_ptr();
                 if node_alone_impl(crate::pg::planner_node(&e))?
                     && !agg_node_may_raise(crate::pg::planner_node(&e.cast()))?
                 {
@@ -613,15 +588,13 @@ pub unsafe fn two_inner_ok(
         Ok(!allow_month || inner.nbins == 0 || nmonth == 1)
     }
 }
-pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &mut c_int) -> Result<bool, SiftError> {
+pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &mut c_int) -> PlanResult<bool> {
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
 
-    let quals = list_nth(inner.filter.cast(), fclause - 1)?;
-    let Some(cl) = clause_bind(unsafe { PgListRef::from_raw(quals.cast()) }, inner)? else {
-        return Ok(false);
-    };
+    let quals = list_nth(unsafe { PgRef::from_raw(inner.filter.cast()) }, fclause - 1)?;
+    let Some(cl) = clause_bind(unsafe { PgListRef::from_raw(quals.as_ptr().cast()) }, inner)? else { return Ok(false) };
     if cl.npred != 1 || cl.pred[0].op != SPO_EQ || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT) {
         return Ok(false);
     }
@@ -630,10 +603,10 @@ pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &
         return Ok(false);
     }
     if cl.pred[0].kind == SPK_STR {
-        if list_len(quals.cast())? != 1 {
+        if list_len(quals)? != 1 {
             return Ok(false);
         }
-        let qn = node_inspect(list_first(quals.cast())?)?;
+        let qn = node_inspect(list_first(quals)?)?;
         if qn.tag != TAG_OPEXPR || !text_bytes_equal(qn.u32s[3])? {
             return Ok(false);
         }
@@ -642,16 +615,16 @@ pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &
     Ok(true)
 }
 pub fn inner_id_col(
-    sub_tlist: NodeOpt<'_>,
-    inner_tlist: NodeOpt<'_>,
+    sub_tlist: NodeList<'_>,
+    inner_tlist: NodeList<'_>,
     inner: &CSiftAggSpec,
     id_attno: c_int,
-) -> Result<Option<CSiftAggCol>, SiftError> {
+) -> PlanResult<Option<CSiftAggCol>> {
     if id_attno < 1 {
         return Ok(None);
     }
     let dummy = crate::plan::unnest::host::make_var(1, id_attno, 0, -1, 0, 0)?;
-    let Some((is_key, idx, _)) = resolve_sub_var(dummy, sub_tlist.as_ptr(), inner_tlist.as_ptr(), inner)? else {
+    let Some((is_key, idx, _)) = resolve_sub_var(dummy, sub_tlist, inner_tlist, inner)? else {
         return Ok(None);
     };
     if !is_key {
@@ -659,7 +632,7 @@ pub fn inner_id_col(
     }
     Ok(Some(inner.keys[idx as usize]))
 }
-pub fn case_count_pred(expr: NodeOpt<'_>, is_sum: bool) -> Result<Option<(*const PgNode, *const PgNode)>, SiftError> {
+pub fn case_count_pred<'un>(expr: NodeOpt<'un>, is_sum: bool) -> PlanResult<Option<(NodeOpt<'un>, NodeOpt<'un>)>> {
     let (pred, res) = compile::case_count_pred(expr.as_ptr().cast(), is_sum)?;
-    Ok((!pred.is_null()).then_some((pred, res)))
+    Ok((!pred.is_null()).then_some((unsafe { PgRef::from_raw(pred) }, unsafe { PgRef::from_raw(res) })))
 }

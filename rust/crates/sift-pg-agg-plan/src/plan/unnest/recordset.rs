@@ -3,6 +3,13 @@ use crate::hooks::{
     sift_col_numeric_key_exact, sift_gather_width, sift_rs_un_numeric_f8_needs_tiebreak,
     sift_rs_un_numeric_f8_tiebreak, sift_rs_un_recfn_cast_fn, sift_rs_un_recfn_col_type, sift_rs_un_recfn_layout,
 };
+use crate::pg::NodeOpt;
+use crate::plan::unnest::PlanResult;
+use crate::plan::unnest::host::{
+    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, jb_iter_next, list_ptrs, mcxt_alloc,
+    mcxt_alloc_aligned, mcxt_pfree, node_inspect, pg_globals, text_datum_to_cstr,
+};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use crate::plan::abi::unnest::{
     F_JSONB_ARRAY_ELEMENTS, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING, MCXT_ALLOC_ZERO, SAGG_E_MEMBERS,
@@ -15,11 +22,6 @@ use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, str
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
 use crate::plan::host::pg;
-use crate::plan::unnest::host::jb_iter_next;
-use crate::plan::unnest::host::{
-    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned, mcxt_pfree,
-    node_inspect, pg_globals, text_datum_to_cstr,
-};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -32,7 +34,6 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXElem;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
@@ -40,33 +41,31 @@ use sift_pg_sys::pg as sys;
 #[derive(Clone, Copy)]
 pub(super) struct Record<'pg>(PgRef<'pg, SiftAggRecFn>);
 impl<'pg> Record<'pg> {
-    pub(super) unsafe fn from_raw(f: *const SiftAggRecFn) -> Result<Self, SiftError> {
-        unsafe { PgRef::from_raw(f) }.map(Self).ok_or_else(|| SiftError::invariant("missing record function"))
+    pub(super) fn new(f: Option<PgRef<'pg, SiftAggRecFn>>) -> PlanResult<Self> {
+        f.map(Self).ok_or_else(|| SiftError::invariant("missing record function"))
     }
-    fn ptr(self) -> *mut PgNode {
-        self.0.as_ptr().cast()
-    }
-    pub(super) fn desc(self) -> *mut PgNode {
-        fd_ptr(self.ptr(), FD_SIFTAGGRECFN_DESC)
+
+    pub(super) fn desc(self) -> Option<PgRef<'pg, PgNode>> {
+        unsafe { PgRef::from_raw(fd_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_DESC)) }
     }
     fn kind(self) -> u32 {
-        fd_get(self.ptr(), FD_SIFTAGGRECFN_FN) as u32
+        fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_FN) as u32
     }
     fn remaining(self) -> u32 {
-        fd_get(self.ptr(), FD_SIFTAGGRECFN_JREM) as u32
+        fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_JREM) as u32
     }
     fn reset_json(self) {
-        fd_set_ptr(self.ptr(), FD_SIFTAGGRECFN_JB, ptr::null_mut::<PgNode>());
-        fd_set_ptr(self.ptr(), FD_SIFTAGGRECFN_JIT, ptr::null_mut::<PgNode>());
-        fd_set(self.ptr(), FD_SIFTAGGRECFN_JREM, 0);
+        fd_set_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_JB, ptr::null_mut::<PgNode>());
+        fd_set_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_JIT, ptr::null_mut::<PgNode>());
+        fd_set(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_JREM, 0);
     }
     fn advance(self) -> u64 {
-        let ord = fd_get(self.ptr(), FD_SIFTAGGRECFN_ORD) + 1;
-        fd_set(self.ptr(), FD_SIFTAGGRECFN_ORD, ord);
+        let ord = fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_ORD) + 1;
+        fd_set(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_ORD, ord);
         ord
     }
-    fn count(self) -> Result<Option<u64>, SiftError> {
-        let store = fd_ptr(self.ptr(), FD_SIFTAGGRECFN_RSINFO_SETRESULT);
+    fn count(self) -> PlanResult<Option<u64>> {
+        let store = fd_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_RSINFO_SETRESULT);
         if store.is_null() {
             return Ok(None);
         }
@@ -74,46 +73,54 @@ impl<'pg> Record<'pg> {
     }
     pub(super) unsafe fn row(self, i: usize) -> (Option<u64>, u64, bool) {
         unsafe {
-            let key = (self.kind() >= SAGG_E_EACH).then(|| *self.key().add(i));
-            (key, *self.val().add(i), *self.val_null().add(i))
+            let key = (self.kind() >= SAGG_E_EACH).then(|| *self.key().as_ptr().add(i));
+            (key, *self.val().as_ptr().add(i), *self.val_null().as_ptr().add(i))
         }
     }
-    fn val(self) -> *mut u64 {
-        fd_ptr(self.ptr(), FD_SIFTAGGRECFN_VAL).cast()
+    fn val(self) -> Option<PgRef<'pg, u64>> {
+        unsafe { PgRef::from_raw(fd_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_VAL).cast()) }
     }
-    fn val_null(self) -> *mut bool {
-        fd_ptr(self.ptr(), FD_SIFTAGGRECFN_VAL_NULL).cast()
+    fn val_null(self) -> Option<PgRef<'pg, bool>> {
+        unsafe { PgRef::from_raw(fd_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_VAL_NULL).cast()) }
     }
-    fn key(self) -> *mut u64 {
-        fd_ptr(self.ptr(), FD_SIFTAGGRECFN_KEY).cast()
+    fn key(self) -> Option<PgRef<'pg, u64>> {
+        unsafe { PgRef::from_raw(fd_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_KEY).cast()) }
     }
-    fn elem(self) -> *mut PgNode {
-        fd_ptr(self.ptr(), FD_SIFTAGGRECFN_ELEM_JBV)
+    fn elem(self) -> Option<PgRef<'pg, PgNode>> {
+        unsafe { PgRef::from_raw(fd_ptr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_ELEM_JBV)) }
     }
-    fn types(self) -> *mut u32 {
-        fd_addr(self.ptr(), FD_SIFTAGGRECFN_TYPE).cast()
+    fn types(self) -> &'pg [u32] {
+        unsafe { crate::guard::opt_slice(fd_addr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_TYPE).cast(), self.ncols()) }
     }
-    fn ncols(self) -> usize {
-        fd_get(self.ptr(), FD_SIFTAGGRECFN_NCOLS) as usize
+    pub(super) fn ncols(self) -> usize {
+        fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_NCOLS) as usize
     }
     fn ord_slot(self) -> i32 {
-        fd_get(self.ptr(), FD_SIFTAGGRECFN_ORD_SLOT) as i32
+        fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_ORD_SLOT) as i32
     }
     fn vread(self) -> u32 {
-        fd_get(self.ptr(), FD_SIFTAGGRECFN_VREAD) as u32
+        fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_VREAD) as u32
     }
     fn need_val(self) -> bool {
-        fd_get(self.ptr(), FD_SIFTAGGRECFN_NEED_VAL) != 0
+        fd_get(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_NEED_VAL) != 0
     }
-    unsafe fn member(self, cont: *mut PgNode, c: usize) -> Result<pg::ApJsonKey, SiftError> {
+    unsafe fn member(self, cont: NodeOpt<'_>, c: usize) -> PlanResult<pg::ApJsonKey> {
         unsafe {
-            let len = (*fd_addr(self.ptr(), FD_SIFTAGGRECFN_MKEYLEN).cast::<[i32; MAX_ELEMENT_COLUMNS]>())[c];
-            let key = (*fd_addr(self.ptr(), FD_SIFTAGGRECFN_MKEY).cast::<[*const c_char; MAX_ELEMENT_COLUMNS]>())[c];
-            pg::json_key(cont, key.cast_mut().cast(), len.into())
+            let len =
+                (*fd_addr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_MKEYLEN).cast::<[i32; MAX_ELEMENT_COLUMNS]>())[c];
+            let key = (*fd_addr(self.0.as_ptr().cast(), FD_SIFTAGGRECFN_MKEY)
+                .cast::<[*const c_char; MAX_ELEMENT_COLUMNS]>())[c];
+            pg::json_key(cont.as_ptr(), key.cast_mut().cast(), len.into())
         }
     }
-    unsafe fn json_cast_error(self, d: u64, cx: McxtRef<'_>) -> Result<*mut PgNode, SiftError> {
-        unsafe { pg::record_check(PgRef::from_raw(self.ptr()), d, PgRef::from_raw(cx.as_ptr().cast())) }
+    unsafe fn json_cast_error(self, d: u64, cx: McxtRef<'_>) -> PlanResult<NodeOpt<'pg>> {
+        unsafe {
+            Ok(PgRef::from_raw(pg::record_check(
+                PgRef::from_raw(self.0.as_ptr().cast()),
+                d,
+                PgRef::from_raw(cx.as_ptr().cast()),
+            )?))
+        }
     }
 }
 unsafe fn td_init_entry(
@@ -122,7 +129,7 @@ unsafe fn td_init_entry(
     name: Option<&core::ffi::CStr>,
     typid: u32,
     coll: u32,
-) -> Result<(), SiftError> {
+) -> PlanResult<()> {
     unsafe {
         let name = name.map_or(ptr::null(), |n| n.as_ptr());
         pg_try_call(|| sys::TupleDescInitEntry(desc, attno as i16, name, typid, -1, 0))?;
@@ -140,7 +147,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
     pg_call_ret(ptr::null_mut(), || unsafe {
         let e = &*e_ptr;
         McxtRef::from_raw(cx)
-            .switch(|| -> Result<*mut PgNode, SiftError> {
+            .switch(|| -> PlanResult<*mut PgNode> {
                 let ord_slot = elem_ord_slot(e);
                 let mut kind_slot: c_int = -1;
                 let mut desc_natts: c_int = 0;
@@ -172,8 +179,8 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     td_init_entry(desc, 1, Some(c"value"), JSONBOID, 0)?;
                 }
                 let (mut c, mut dc) = (0, 0);
-                for item in crate::plan::unnest::host::list_ptrs(names.cast()) {
-                    let s = node_inspect(item)?.cstr;
+                for item in list_ptrs(names.cast()) {
+                    let s = node_inspect(PgRef::from_raw(item))?.cstr;
                     if c == ord_slot {
                         c += 1;
                         continue;
@@ -246,14 +253,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
             .map(|p| p.cast())
     })
 }
-unsafe fn put_cell(
-    cx: McxtRef<'_>,
-    v: &mut CSiftVec,
-    typid: u32,
-    k: u32,
-    d: u64,
-    isnull: bool,
-) -> Result<(), SiftError> {
+unsafe fn put_cell(cx: McxtRef<'_>, v: &mut CSiftVec, typid: u32, k: u32, d: u64, isnull: bool) -> PlanResult<()> {
     if isnull {
         return Ok(());
     }
@@ -264,7 +264,7 @@ unsafe fn put_cell(
             TEXTOID | VARCHAROID => {
                 let det = pg::packed_bytes(d)?;
                 let len = det.len as u32 as usize;
-                let copy = mcxt_alloc(Some(cx), len.max(1), false)?.cast::<u8>();
+                let copy = mcxt_alloc(Some(cx), len.max(1), false)?.as_ptr().cast::<u8>();
                 if len > 0 {
                     sift_pg_base::guard::copy_opt(det.data.cast::<u8>(), copy, len);
                 }
@@ -284,19 +284,19 @@ unsafe fn put_cell(
         Ok(())
     }
 }
-pub fn json_type_inner(d: u64) -> Result<i32, SiftError> {
+pub fn json_type_inner(d: u64) -> PlanResult<i32> {
     Ok(pg::json_root(d, None)?.kind as i32)
 }
-unsafe fn recfn_open_inner(rv: Record<'_>, doc: u64, cx: McxtRef<'_>, err: *mut *mut PgNode) -> Result<(), SiftError> {
+unsafe fn recfn_open_inner(rv: Record<'_>, doc: u64, cx: McxtRef<'_>, err: Option<&mut NodeOpt<'_>>) -> PlanResult<()> {
     unsafe {
-        fd_set(rv.ptr(), FD_SIFTAGGRECFN_ORD, 0);
+        fd_set(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_ORD, 0);
         rv.reset_json();
         pg::record_open(
-            PgRef::from_raw(rv.ptr()),
+            PgRef::from_raw(rv.0.as_ptr().cast()),
             doc,
             PgRef::from_raw(cx.as_ptr().cast()),
             i64::from(rv.kind() == SAGG_E_MEMBERS),
-            PgRef::from_raw(err.cast()),
+            PgRef::from_raw(err.map_or(core::ptr::null_mut(), core::ptr::from_mut).cast()),
         )
     }
 }
@@ -306,23 +306,30 @@ pub unsafe extern "C" fn sift_agg_recfn_open(
     cx: *mut sift_abi::HostMemCtx,
     err: *mut *mut sift_abi::PgErrorData,
 ) {
-    pg_call(|| unsafe { recfn_open_inner(Record::from_raw(f)?, doc, McxtRef::from_raw(cx), err.cast()) });
+    pg_call(|| unsafe {
+        recfn_open_inner(
+            Record::new(PgRef::from_raw(f))?,
+            doc,
+            McxtRef::from_raw(cx),
+            err.cast::<NodeOpt<'_>>().as_mut(),
+        )
+    });
 }
-unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, max: u32) -> Result<u32, SiftError> {
+unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u32) -> PlanResult<u32> {
     check_stack_and_interrupts()?;
     unsafe {
-        let f = rv.ptr();
+        let f = rv.0.as_ptr().cast();
         let fn_kind = rv.kind();
         let (ncols, ord_slot, kind_slot) = (rv.ncols(), rv.ord_slot(), fd_get(f, FD_SIFTAGGRECFN_KIND_SLOT) as i32);
-        let ev = crate::guard::opt_slice_mut(ev, ncols);
-        let types = crate::guard::opt_slice(rv.types(), ncols);
+
+        let types = rv.types();
         let store = fd_ptr(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);
         let room = if fn_kind == SAGG_E_MEMBERS {
             rv.remaining().min(max)
         } else {
             rv.count()?.unwrap_or(0).min(u64::from(max)) as u32
         };
-        cx.switch(|| -> Result<u32, SiftError> {
+        cx.switch(|| -> PlanResult<u32> {
             for c in 0..ncols {
                 let ct = types[c];
                 let vtype = sift_rs_un_recfn_col_type(ct);
@@ -333,9 +340,11 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     (room.max(1) as usize) * w + SIFT_VEC_PAD,
                     SIFT_VEC_ALIGN,
                     MCXT_ALLOC_ZERO,
-                )?)
+                )?
+                .as_ptr())
                 .cast();
-                let valid = mcxt_alloc(Some(cx), (room.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
+                let valid =
+                    mcxt_alloc(Some(cx), (room.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.as_ptr().cast();
                 *e = CSiftVec::from_parts(CSiftVecParts {
                     data,
                     valid,
@@ -343,12 +352,13 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     all_valid: false,
                     typid: if vtype == SVEC_DATUM { ct } else { 0 },
                     typlen: if vtype == SVEC_DATUM {
-                        (*fd_addr(rv.ptr(), FD_SIFTAGGRECFN_TYPLEN).cast::<[i16; MAX_ELEMENT_COLUMNS]>())[c]
+                        (*fd_addr(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_TYPLEN).cast::<[i16; MAX_ELEMENT_COLUMNS]>())[c]
                     } else {
                         0
                     },
                     typbyval: vtype == SVEC_DATUM
-                        && (*fd_addr(rv.ptr(), FD_SIFTAGGRECFN_TYPBYVAL).cast::<[bool; MAX_ELEMENT_COLUMNS]>())[c],
+                        && (*fd_addr(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_TYPBYVAL)
+                            .cast::<[bool; MAX_ELEMENT_COLUMNS]>())[c],
                     ..e.parts()
                 })?;
             }
@@ -357,11 +367,11 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                 let needs_element = fd_get(f, FD_SIFTAGGRECFN_HAS_LATE) != 0 || rv.need_val();
                 let need_vals = fn_kind != SAGG_E_MEMBERS || needs_element;
                 let n = room.max(1) as usize;
-                fd_set_ptr(f, FD_SIFTAGGRECFN_VAL, alloc_if::<u64>(cx, need_vals, n, true)?);
-                fd_set_ptr(f, FD_SIFTAGGRECFN_VAL_NULL, alloc_if::<bool>(cx, need_vals, n, true)?);
-                fd_set_ptr(f, FD_SIFTAGGRECFN_KEY, alloc_if::<u64>(cx, fn_kind >= SAGG_E_EACH, n, false)?);
+                fd_set_ptr(f, FD_SIFTAGGRECFN_VAL, alloc_if::<u64>(cx, need_vals, n, true)?.as_ptr());
+                fd_set_ptr(f, FD_SIFTAGGRECFN_VAL_NULL, alloc_if::<bool>(cx, need_vals, n, true)?.as_ptr());
+                fd_set_ptr(f, FD_SIFTAGGRECFN_KEY, alloc_if::<u64>(cx, fn_kind >= SAGG_E_EACH, n, false)?.as_ptr());
                 let elements = if fn_kind == SAGG_E_MEMBERS && needs_element {
-                    mcxt_alloc(Some(cx), (room.max(1) as usize) * jbv_sz, false)?
+                    mcxt_alloc(Some(cx), (room.max(1) as usize) * jbv_sz, false)?.as_ptr()
                 } else {
                     ptr::null_mut()
                 };
@@ -369,14 +379,15 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
             }
             let mut k = 0u32;
             if fn_kind == SAGG_E_MEMBERS {
-                let ejbv_base = rv.elem().cast::<u8>();
+                let ejbv_base = rv.elem().as_ptr().cast::<u8>();
                 for idx in 0..room {
                     let dst = if !ejbv_base.is_null() {
                         ejbv_base.add((idx as usize) * jbv_sz).cast()
                     } else {
                         ptr::null_mut()
                     };
-                    let nout = jb_iter_next(fd_ptr(f, FD_SIFTAGGRECFN_JIT), dst, true)?;
+                    let nout =
+                        jb_iter_next(PgRef::from_raw(fd_ptr(f, FD_SIFTAGGRECFN_JIT)), PgRef::from_raw(dst), true)?;
                     fd_set_ptr(f, FD_SIFTAGGRECFN_JIT, nout.iterator);
                     if nout.token != WJB_ELEM {
                         return Err(SiftError::invariant(
@@ -391,7 +402,7 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                         let cont = nout.data;
                         for c in 0..ncols {
                             if c as c_int != ord_slot && types[c] == TEXTOID {
-                                let kout = rv.member(cont, c)?;
+                                let kout = rv.member({ PgRef::from_raw(cont) }, c)?;
                                 let ftype = kout.kind as i32;
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut ev[c];
@@ -428,7 +439,7 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                                                 ku + 1,
                                             )[ku] = make_strview(sl);
                                             if sl.len() <= 12 {
-                                                mcxt_pfree(kout.data.cast())?;
+                                                mcxt_pfree(PgRef::from_raw(kout.data.cast()))?;
                                             }
                                         }
                                         _ => {
@@ -466,11 +477,11 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                     if fn_kind >= SAGG_E_EACH {
                         put_cell(cx, &mut ev[0], TEXTOID, idx, vals[0], nulls[0])?;
                         let key = pg::copy_datum(vals[0], 0, -1)?;
-                        crate::guard::opt_slice_mut(rv.key(), room as usize)[idx as usize] = key;
+                        crate::guard::opt_slice_mut(rv.key().as_ptr(), room as usize)[idx as usize] = key;
                         let vn = nulls[1];
-                        crate::guard::opt_slice_mut(rv.val_null(), room as usize)[idx as usize] = vn;
+                        crate::guard::opt_slice_mut(rv.val_null().as_ptr(), room as usize)[idx as usize] = vn;
                         let val = if vn { 0 } else { pg::copy_datum(vals[1], 0, -1)? };
-                        crate::guard::opt_slice_mut(rv.val(), room as usize)[idx as usize] = val;
+                        crate::guard::opt_slice_mut(rv.val().as_ptr(), room as usize)[idx as usize] = val;
                         if kind_slot >= 0 {
                             let jt = json_type_inner(val)?;
                             let kd = if jt == JBV_NULL { SIFT_ELEM_KIND_JNULL } else { SIFT_ELEM_KIND_VALUE };
@@ -483,8 +494,8 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: *mut CSiftVec, m
                         if c as c_int == ord_slot {
                             continue;
                         }
-                        let is_pres =
-                            (*fd_addr(rv.ptr(), FD_SIFTAGGRECFN_PRESENT).cast::<[bool; MAX_ELEMENT_COLUMNS]>())[c];
+                        let is_pres = (*fd_addr(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_PRESENT)
+                            .cast::<[bool; MAX_ELEMENT_COLUMNS]>())[c];
                         let val_d = if is_pres { 1u64 } else { vals[dc] };
                         let val_n = if is_pres { false } else { nulls[dc] };
                         put_cell(cx, &mut ev[c], types[c], idx, val_d, val_n)?;
@@ -513,7 +524,10 @@ pub unsafe extern "C" fn sift_agg_recfn_next(
     ev: *mut CSiftVec,
     max: u32,
 ) -> u32 {
-    pg_call_ret(0, || unsafe { recfn_next_inner(Record::from_raw(f)?, McxtRef::from_raw(cx), ev, max) })
+    pg_call_ret(0, || unsafe {
+        let rv = Record::new(PgRef::from_raw(f))?;
+        recfn_next_inner(rv, McxtRef::from_raw(cx), crate::guard::opt_slice_mut(ev, rv.ncols()), max)
+    })
 }
 pub unsafe extern "C" fn sift_agg_recfn_call(
     f: *mut SiftAggRecFn,
@@ -523,67 +537,72 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
     err: *mut *mut sift_abi::PgErrorData,
 ) -> u32 {
     pg_call_ret(0, || unsafe {
-        let rv = Record::from_raw(f)?;
+        let rv = Record::new(PgRef::from_raw(f))?;
         let cx = McxtRef::from_raw(cx);
-        recfn_open_inner(rv, doc, cx, err.cast())?;
+        recfn_open_inner(rv, doc, cx, err.cast::<NodeOpt<'_>>().as_mut())?;
         let max =
             if rv.kind() == SAGG_E_MEMBERS { rv.remaining() } else { rv.count()?.map_or(0, |count| count as u32 + 1) };
-        recfn_next_inner(rv, cx, ev, max)
+        recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev, rv.ncols()), max)
     })
 }
 pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut SiftAggRecFn) {
     pg_call(|| unsafe {
-        let rv = Record::from_raw(f)?;
+        let rv = Record::new(PgRef::from_raw(f))?;
         rv.reset_json();
-        let ec = fd_ptr(rv.ptr(), FD_SIFTAGGRECFN_ECONTEXT);
-        let slot = fd_ptr(rv.ptr(), FD_SIFTAGGRECFN_SLOT);
+        let ec = fd_ptr(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_ECONTEXT);
+        let slot = fd_ptr(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_SLOT);
         pg_try_call(|| sys::FreeExprContext(ec.cast(), true))?;
         pg_try_call(|| sys::ExecDropSingleTupleTableSlot(slot.cast()))
     });
 }
 
-unsafe fn put_cstr_cast(
+unsafe fn put_cstr_cast<'un>(
     rv: Record<'_>,
     c: usize,
     k: u32,
     cx: McxtRef<'_>,
     ev: &mut [CSiftVec],
     cstr: &core::ffi::CStr,
-    error: &mut *mut PgNode,
-) -> Result<(), SiftError> {
-    let out = unsafe { pg::record_input(PgRef::from_raw(rv.ptr()), PgRef::from_raw(cstr.as_ptr().cast()), c as i64)? };
+    error: &mut NodeOpt<'un>,
+) -> PlanResult<()> {
+    let out = unsafe {
+        pg::record_input(PgRef::from_raw(rv.0.as_ptr().cast()), PgRef::from_raw(cstr.as_ptr().cast()), c as i64)?
+    };
     if out.ok != 0 {
         unsafe {
-            let typ = crate::guard::opt_slice(rv.types(), ev.len())[c];
+            let typ = rv.types()[c];
             put_cell(cx, &mut ev[c], typ, k, out.value, false)?
         };
-    } else if (*error).is_null() {
-        *error = out.error;
+    } else if (*error).is_none() {
+        *error = unsafe { PgRef::from_raw(out.error) };
     }
     Ok(())
 }
-unsafe fn member_casts(
+unsafe fn member_casts<'un>(
     rv: Record<'_>,
     jbv_sz: usize,
     n: usize,
     k: u32,
     cx: McxtRef<'_>,
     ev: &mut [CSiftVec],
-    error: &mut *mut PgNode,
-) -> Result<(), SiftError> {
+    error: &mut NodeOpt<'un>,
+) -> PlanResult<()> {
     unsafe {
-        let ev_jbv: *mut u8 =
-            if !rv.elem().is_null() { rv.elem().byte_add((k as usize) * jbv_sz).cast() } else { ptr::null_mut() };
+        let ev_jbv: *mut u8 = if !rv.elem().as_ptr().is_null() {
+            rv.elem().as_ptr().byte_add((k as usize) * jbv_sz).cast()
+        } else {
+            ptr::null_mut()
+        };
         if !ev_jbv.is_null() {
             let jb_datum = pg::json_datum(ev_jbv.cast())?;
             let info = pg::json_root(jb_datum, None)?;
             if (info.flags & 2) != 0 {
                 let (cont, ncols, ord_slot) = (info.root, rv.ncols(), rv.ord_slot());
                 for c in 0..ncols {
-                    if c as c_int == ord_slot || crate::guard::opt_slice(rv.types(), ev.len())[c] == TEXTOID {
+                    if c as c_int == ord_slot || rv.types()[c] == TEXTOID {
                         continue;
                     }
-                    let kout = rv.member(cont, c)?;
+                    let kout = rv.member({ PgRef::from_raw(cont) }, c)?;
                     let ftype = kout.kind as i32;
                     if ftype < 0 || ftype == JBV_NULL {
                         continue;
@@ -620,33 +639,33 @@ unsafe fn member_casts(
                     if !cstr.is_null() {
                         put_cstr_cast(rv, c, k, cx, ev, core::ffi::CStr::from_ptr(cstr), error)?;
                         if need_free {
-                            mcxt_pfree(cstr as *mut PgNode)?;
+                            mcxt_pfree(PgRef::from_raw(cstr as *mut PgNode))?;
                         }
                     }
                 }
             }
-            if (rv.need_val() || !(*error).is_null()) && !rv.val().is_null() {
-                crate::guard::opt_slice_mut(rv.val(), n)[k as usize] = jb_datum;
-                crate::guard::opt_slice_mut(rv.val_null(), n)[k as usize] = false;
+            if (rv.need_val() || !(*error).is_none()) && !rv.val().as_ptr().is_null() {
+                crate::guard::opt_slice_mut(rv.val().as_ptr(), n)[k as usize] = jb_datum;
+                crate::guard::opt_slice_mut(rv.val_null().as_ptr(), n)[k as usize] = false;
             }
         }
         Ok(())
     }
 }
-unsafe fn each_value(
-    rv: Record<'_>,
+unsafe fn each_value<'un>(
+    rv: Record<'un>,
     null_cast_raises: bool,
     n: usize,
     k: u32,
     cx: McxtRef<'_>,
     ev: &mut [CSiftVec],
-    error: &mut *mut PgNode,
-) -> Result<(), SiftError> {
+    error: &mut NodeOpt<'un>,
+) -> PlanResult<()> {
     unsafe {
-        let typ = crate::guard::opt_slice(rv.types(), ev.len())[1];
-        let mut d = crate::guard::opt_slice(rv.val(), n)[k as usize];
+        let typ = rv.types()[1];
+        let mut d = crate::guard::opt_slice(rv.val().as_ptr(), n)[k as usize];
         let vread = rv.vread();
-        if crate::guard::opt_slice(rv.val_null(), n)[k as usize]
+        if crate::guard::opt_slice(rv.val_null().as_ptr(), n)[k as usize]
             || (vread == SAGG_V_NUMBER && json_type_inner(d)? != JBV_NUMERIC)
         {
             return Ok(());
@@ -678,7 +697,7 @@ unsafe fn each_value(
         } else if vread >= SAGG_V_CAST {
             let doc = pg_try_call(|| sys::pg_detoast_datum(crate::pg::node_ptr(d).cast()))?;
             let payload = crate::guard::opt_slice(doc.cast::<u8>(), sys::VARSIZE(doc.cast()));
-            let ty = fd_get(rv.ptr(), FD_SIFTAGGRECFN_VTYPE) as u32;
+            let ty = fd_get(rv.0.as_ptr().cast(), FD_SIFTAGGRECFN_VTYPE) as u32;
             let (status, value) = cx.switch(|| crate::plan::host::exec::bridge::extract_json(payload, ty, true))?;
             if status == SAGG_JX_VALUE {
                 put_cell(cx, &mut ev[1], typ, k, value.value, false)?;
@@ -687,13 +706,13 @@ unsafe fn each_value(
             }
         } else {
             if rv.kind() == SAGG_E_EACH {
-                let eout = pg::record_value(PgRef::from_raw(rv.ptr()), d)?;
+                let eout = pg::record_value(PgRef::from_raw(rv.0.as_ptr().cast()), d)?;
                 if eout.valid == 0 {
                     return Ok(());
                 }
                 d = eout.value;
             }
-            let cstr = text_datum_to_cstr(d)?;
+            let cstr = text_datum_to_cstr(d)?.as_ptr();
             if cstr.is_null() {
                 return Err(SiftError::invariant("missing text output"));
             }
@@ -702,13 +721,13 @@ unsafe fn each_value(
         Ok(())
     }
 }
-pub(super) unsafe fn recfn_values_inner(
-    rv: Record<'_>,
+pub(super) unsafe fn recfn_values_inner<'un>(
+    rv: Record<'un>,
     keep: Option<&[u64]>,
     cx: McxtRef<'_>,
-    ev: *mut CSiftVec,
-    errors: &mut [*mut PgNode],
-) -> Result<(), SiftError> {
+    ev: &mut [CSiftVec],
+    errors: &mut [NodeOpt<'un>],
+) -> PlanResult<()> {
     unsafe {
         let fn_kind = rv.kind();
         if fn_kind < SAGG_E_MEMBERS || (fn_kind >= SAGG_E_EACH && rv.vread() == SAGG_V_NONE) {
@@ -716,8 +735,7 @@ pub(super) unsafe fn recfn_values_inner(
         }
         let (_, _, _, _, null_cast_raises) = pg_globals()?;
         let jbv_sz = if fn_kind == SAGG_E_MEMBERS { pg::json_sizes()?.value as usize } else { 0 };
-        cx.switch(|| -> Result<(), SiftError> {
-            let ev = crate::guard::opt_slice_mut(ev, rv.ncols());
+        cx.switch(|| -> PlanResult<()> {
             let n = errors.len() as u32;
             for k in 0..n {
                 if let Some(words) = keep
@@ -745,11 +763,12 @@ pub unsafe extern "C" fn sift_agg_recfn_values(
     late: *mut *mut sift_abi::PgErrorData,
 ) {
     pg_call(|| unsafe {
+        let rv = Record::new(PgRef::from_raw(f))?;
         recfn_values_inner(
-            Record::from_raw(f)?,
+            rv,
             (!keep.is_null()).then(|| crate::guard::opt_slice(keep, n.div_ceil(64) as usize)),
             McxtRef::from_raw(cx),
-            ev,
+            crate::guard::opt_slice_mut(ev, rv.ncols()),
             crate::guard::opt_slice_mut(late.cast(), n as usize),
         )
     });

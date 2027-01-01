@@ -221,7 +221,6 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: &mut CSiftStarDim) {
         *v.memo_arena_used = 0;
     }
 }
-use crate::plan::unnest::pairs_api::strview_from_ptr as strview_make;
 unsafe fn probe_open_slot<E>(
     ht: &[E],
     hash: u64,
@@ -303,7 +302,10 @@ fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
             let code = ptr::read_unaligned(vec.data_mut_ptr().cast::<u32>().add(r)) as usize;
             let start = *gd.off.add(code);
             let end = *gd.off.add(code + 1);
-            strview_make(gd.bytes.add(start as usize), end - start)
+            crate::hooks::make_strview(crate::guard::opt_slice(
+                gd.bytes.add(start as usize).cast(),
+                (end - start) as usize,
+            ))
         } else {
             *vec.data_mut_ptr().cast::<CSiftStrView>().add(r)
         }
@@ -475,7 +477,7 @@ pub unsafe fn sift_rs_lazy_extract_slot_keys(view: &CLazyProbeView, slot: u32) -
             if u32::from(view.key_cls[k]) == SSC_STR {
                 let len = ent.key.slen[k];
                 let ptr_b = if len > 0 { arena.add(ent.key.soff[k] as usize) } else { c"".as_ptr() };
-                keys.strs[k] = strview_make(ptr_b, len);
+                keys.strs[k] = crate::hooks::make_strview(crate::guard::opt_slice(ptr_b.cast(), len as usize));
             } else {
                 keys.ints[k] = ent.key.ival[k];
             }

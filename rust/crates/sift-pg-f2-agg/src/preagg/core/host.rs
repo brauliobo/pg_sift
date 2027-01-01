@@ -113,12 +113,12 @@ pub(crate) unsafe fn sift_agg_two_filter_dims_ok(
 ) -> bool {
     unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_filter_dims_ok(
-            spec.cast(),
+            &*spec.cast(),
             slot,
-            ext.cast(),
-            ld,
-            m_out,
-            mr_out,
+            &mut *ext.cast(),
+            &mut *ld,
+            &mut *m_out,
+            &mut *mr_out,
         )
     }
 }
@@ -390,7 +390,11 @@ pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
 }
 #[inline]
 pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
-    sift_pg_agg_plan::plan::unnest::host::list_member(l.cast(), p.cast()).unwrap_or(false)
+    sift_pg_agg_plan::plan::unnest::host::list_member(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()) },
+    )
+    .unwrap_or(false)
 }
 #[inline]
 pub(crate) unsafe fn pg_bms_next(a: *const sift_abi::PgBitmapset, prev: i32) -> i32 {

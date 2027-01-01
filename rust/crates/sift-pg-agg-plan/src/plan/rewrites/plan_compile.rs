@@ -276,7 +276,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
     let snap = CSiftAggCompileSnap::take(ap);
     let fc = unsafe { unnest_filter_as_case_impl(ap, PgRef::from_raw(agg))? };
     unsafe {
-        let Some(fc_r) = PgRef::from_raw(fc.cast()) else {
+        let Some(fc_r) = PgRef::from_raw(fc.as_ptr().cast()) else {
             return Ok(false);
         };
         let a = distinct_case_as_filter(fc_r)?.as_ptr();

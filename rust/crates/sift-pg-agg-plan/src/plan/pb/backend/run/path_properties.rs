@@ -315,7 +315,7 @@ pub fn rewrite_pass(pass: u64, query: Option<PgRef<'_, sys::Query>>) -> Result<b
         7 => u64::from(sift_agg_place_dimension_unnests(borrowed)?),
         8 => u64::from(sift_agg_flat_decorrelate(query)?),
         9 => u64::from(sift_agg_mark_join_unnest(borrowed, true)?),
-        10 => u64::from(exists_lookup_rewrite_impl(q)?),
+        10 => u64::from(exists_lookup_rewrite_impl(unsafe { PgRef::from_raw(q) })?),
         11 => u64::from(sift_agg_invert_parents(query)?),
         12 => u64::from(sift_agg_left_join_partials(query)?),
         14 => u64::from(sift_agg_lateral_union(query)?),

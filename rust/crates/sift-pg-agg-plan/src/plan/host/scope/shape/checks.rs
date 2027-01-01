@@ -197,7 +197,13 @@ pub(crate) fn pgexpr_exec(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(node.cast())?))
 }
 pub(crate) fn elem_reads<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    unsafe { Ok(PgRef::from_raw(elem_reads_as_vars_impl(node.cast(), other.cast())?.cast())) }
+    unsafe {
+        Ok(PgRef::from_raw(
+            elem_reads_as_vars_impl({ PgRef::from_raw(node.cast()) }, { PgRef::from_raw(other.cast()) })?
+                .as_ptr()
+                .cast(),
+        ))
+    }
 }
 pub(crate) fn tests_split<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     crate::plan::pb::join_safety::tests_split_impl(node, crate::pg::tagged(other)).map(crate::pg::opt_abi)

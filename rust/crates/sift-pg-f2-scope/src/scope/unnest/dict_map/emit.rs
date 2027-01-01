@@ -54,7 +54,10 @@ pub(crate) unsafe fn dict_elem_keep(
             return Ok(());
         }
         let es = &*b.elem.cast::<CSiftF2ElemStream>();
-        if es.child_type[0] != SVEC_DICT32 || es.child_dict[0].is_null() || sift_agg_elem_eval_cols(u.eev) != 1 {
+        if es.child_type[0] != SVEC_DICT32
+            || es.child_dict[0].is_null()
+            || sift_agg_elem_eval_cols(sift_pg_base::pg::borrow::PgRef::from_raw(u.eev)) != 1
+        {
             return Ok(());
         }
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();

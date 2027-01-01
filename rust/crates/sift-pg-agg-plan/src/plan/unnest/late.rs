@@ -1,8 +1,6 @@
 use super::elem_is_late;
 use crate::hooks::{sift_agg_late_col, sift_agg_late_key};
-use crate::pg::NodeOpt;
-use crate::pg::node_ptr;
-use crate::pg::required_node;
+use crate::pg::{NodeOpt, node_ptr, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{INNER_VAR, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM};
 use crate::plan::common::pg_call_ret;
@@ -12,13 +10,12 @@ use crate::plan::host::unnest::ops::{clear_var_nulling, set_var_no};
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 use crate::plan::tail::rows_out::{below_join_strip_mut, placeholder_values_impl};
+use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
-    TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
-    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
-    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat, list_concat_copy,
-    list_copy, list_first, list_len, list_make1, list_make2, list_nth, make_bool_const, mcxt_alloc, mutator_recurse,
-    node_children, node_inspect, pg_copy, pull_var_clause,
+    TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX, TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE,
+    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, cb_finish, lappend, list_concat, list_concat_copy, list_copy, list_first,
+    list_len, list_make1, list_make2, list_nth, list_ptrs, make_bool_const, mcxt_alloc, mutator_recurse, node_children,
+    node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -40,13 +37,13 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::unnest_late_records::ToExec;
 
-fn to_exec(n: *mut PgNode, t: &mut ToExec) -> Result<*mut PgNode, SiftError> {
-    if n.is_null() {
-        return Ok(ptr::null_mut());
+fn to_exec<'un>(n: NodeOpt<'un>, t: &mut ToExec) -> PlanResult<NodeOpt<'un>> {
+    if n.is_none() {
+        return Ok(None);
     }
-    let ni = node_inspect(n.cast_const().cast())?;
+    let ni = node_inspect(n)?;
     if ni.tag == TAG_VAR {
-        let v = pg_copy(n.cast_const().cast())?;
+        let v = pg_copy(n)?.as_ptr();
         let varno = ni.i32s[0] as u32;
         let lv = ni.i32s[2];
         t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
@@ -55,10 +52,10 @@ fn to_exec(n: *mut PgNode, t: &mut ToExec) -> Result<*mut PgNode, SiftError> {
             set_var_no(required_node(&v)?, INNER_VAR);
         }
         clear_var_nulling(required_node(&v)?);
-        return Ok(v);
+        return Ok(unsafe { PgRef::from_raw(v) });
     }
     t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);
-    mutator_recurse(n.cast(), to_exec_mut_cb, ptr::from_mut(t).cast())
+    mutator_recurse(n.as_ptr().cast(), to_exec_mut_cb, ptr::from_mut(t).cast()).map(|p| unsafe { PgRef::from_raw(p) })
 }
 
 unsafe extern "C" fn to_exec_mut_cb(
@@ -68,10 +65,17 @@ unsafe extern "C" fn to_exec_mut_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `to_exec` passes `&mut ToExec` as `ctx` for the duration of `mutator_recurse`.
-    unsafe { cb_finish(|| to_exec(n.cast(), &mut *ctx.cast::<ToExec>()).map(|p| p.cast()), n, st, err) }
+    unsafe {
+        cb_finish(
+            || to_exec(PgRef::from_raw(n.cast()), &mut *ctx.cast::<ToExec>()).map(|p| p.as_ptr().cast()),
+            n,
+            PgRef::from_raw(st),
+            PgRef::from_raw(err),
+        )
+    }
 }
 
-unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> Result<bool, SiftError> {
+unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {
     if n.is_none() {
         return Ok(false);
     }
@@ -82,13 +86,13 @@ unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> Result<bool, SiftError
         {
             return Ok(elem_is_late(&(*p.xseed).elem, col.slot));
         }
-        let ni = node_inspect(n.as_ptr())?;
+        let ni = node_inspect(n)?;
         if ni.tag == TAG_VAR {
-            let relid = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
+            let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0];
             return Ok(ni.i32s[0] == relid);
         }
-        let kids = node_children(n.as_ptr())?;
-        for item in crate::plan::unnest::host::list_ptrs(kids) {
+        let kids = node_children(n)?.as_ptr();
+        for item in list_ptrs(kids) {
             if reads_late(PgRef::from_raw(item), p)? {
                 return Ok(true);
             }
@@ -97,19 +101,24 @@ unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> Result<bool, SiftError
     }
 }
 
-pub fn late_joined_inner(x: &CSiftAggExt) -> Result<bool, SiftError> {
-    let mut conds = list_concat(list_copy(x.kexpr.cast_const().cast())?, x.resid.cast_const().cast())?;
+pub fn late_joined_inner(x: &CSiftAggExt) -> PlanResult<bool> {
+    let mut conds = list_concat(list_copy(unsafe { PgRef::from_raw(x.kexpr.cast_const().cast()) })?, unsafe {
+        PgRef::from_raw(x.resid.cast_const().cast())
+    })?
+    .as_ptr();
     for d in 0..x.ndims as usize {
-        conds = list_concat(conds, x.on[d].cast_const().cast())?;
+        conds =
+            list_concat(unsafe { PgRef::from_raw(conds) }, unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) })?
+                .as_ptr();
         for k in 0..x.dim[d].nkeys {
             if sift_agg_late_key(x, &x.dim[d], k) {
                 return Ok(true);
             }
         }
     }
-    let vars = pull_var_clause(conds, PVC_RECURSE_PLACEHOLDERS)?;
-    for item in crate::plan::unnest::host::list_ptrs(vars) {
-        let vn = node_inspect(item)?;
+    let vars = pull_var_clause(unsafe { PgRef::from_raw(conds) }, PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
+    for item in list_ptrs(vars) {
+        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
         let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
         if sift_agg_late_col(x, rc.src, rc.slot) {
             return Ok(true);
@@ -118,8 +127,8 @@ pub fn late_joined_inner(x: &CSiftAggExt) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNode), SiftError> {
-    let ni = node_inspect(n.as_ptr())?;
+unsafe fn gate_node<'un>(p: &CAggPlan, n: NodeOpt<'un>) -> PlanResult<(GateKind, NodeOpt<'un>)> {
+    let ni = node_inspect(n)?;
     // SAFETY: `p.root` and `ni.ptrs` are valid PG planner nodes.
     unsafe {
         if ni.tag == TAG_CASEEXPR {
@@ -129,29 +138,29 @@ unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNo
                 kids = lappend(kids, ni.ptrs[0].cast())?;
             }
             for i_item in list_iter_ptr::<PgNode>(ni.ptrs[1].cast()) {
-                let w = node_inspect(i_item)?;
+                let w = node_inspect(PgRef::from_raw(i_item))?;
                 if !lateral {
                     kids = lappend(kids, w.ptrs[0].cast())?;
                 }
                 kids = lappend(kids, w.ptrs[1].cast())?;
             }
             kids = lappend(kids, ni.ptrs[2].cast())?;
-            return Ok((if lateral { GateKind::LateralCase } else { GateKind::Case }, kids));
+            return Ok((if lateral { GateKind::LateralCase } else { GateKind::Case }, PgRef::from_raw(kids)));
         }
         if ni.tag == TAG_COALESCE
             || (ni.tag == TAG_BOOLEXPR
                 && (ni.i32s[0] == crate::plan::abi::unnest::AND_EXPR
                     || ni.i32s[0] == crate::plan::abi::unnest::OR_EXPR))
         {
-            return Ok((GateKind::FirstAlways, ni.ptrs[0].cast()));
+            return Ok((GateKind::FirstAlways, PgRef::from_raw(ni.ptrs[0].cast())));
         }
         if ni.tag == TAG_MINMAX {
-            return Ok((GateKind::Opaque, ptr::null_mut()));
+            return Ok((GateKind::Opaque, None));
         }
         if ni.tag == TAG_ROWCOMPARE {
             return Ok((
                 GateKind::RowCompare,
-                list_concat_copy(PgRef::from_raw(ni.ptrs[0].cast_const().cast()), ni.ptrs[1].cast_const().cast())?,
+                list_concat_copy(PgRef::from_raw(ni.ptrs[0].cast()), PgRef::from_raw(ni.ptrs[1].cast()))?,
             ));
         }
         if ni.tag == TAG_JSONEXPR {
@@ -159,149 +168,159 @@ unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNo
             for j in 0..5 {
                 kids = lappend(kids, ni.ptrs[j].cast())?;
             }
-            return Ok((GateKind::Json, kids));
+            return Ok((GateKind::Json, PgRef::from_raw(kids)));
         }
-        Ok((GateKind::Other, node_children(n.as_ptr())?))
+        Ok((GateKind::Other, node_children(n)?))
     }
 }
 
 struct PlanGates<'a>(&'a mut CAggPlan);
 impl LateGateHost for PlanGates<'_> {
     type Err = SiftError;
-    fn node(&mut self, n: u64) -> Result<GateNode, SiftError> {
+    fn node(&mut self, n: u64) -> PlanResult<GateNode> {
         // SAFETY: `self.0` is a live `CAggPlan` and `n` is a PG node pointer from this walk.
         let (kind, kids) = unsafe { gate_node(self.0, PgRef::from_raw(crate::pg::node_ptr(n)))? };
-        Ok(GateNode { kind, kids: super::host::list_ptrs(kids).map(|p| crate::pg::p2u(p)).collect() })
+        Ok(GateNode { kind, kids: super::host::list_ptrs(kids.as_ptr()).map(|p| crate::pg::p2u(p)).collect() })
     }
-    fn reads_late(&mut self, n: u64) -> Result<bool, SiftError> {
+    fn reads_late(&mut self, n: u64) -> PlanResult<bool> {
         // SAFETY: `self.0` is a live `CAggPlan` and `n` is a PG node pointer from this walk.
         unsafe { reads_late(PgRef::from_raw(crate::pg::node_ptr(n)), self.0) }
     }
-    fn reads_foreign(&mut self, n: u64) -> Result<bool, SiftError> {
+    fn reads_foreign(&mut self, n: u64) -> PlanResult<bool> {
         let mut t = ToExec {
-            fact: super::host::rel_paths(self.0.rel.cast())?.i32s[0] as u32,
-            elem: super::host::rel_paths(self.0.elem_rel.cast())?.i32s[0] as u32,
+            fact: super::host::rel_paths(unsafe { PgRef::from_raw(self.0.rel.cast()) })?.i32s[0] as u32,
+            elem: super::host::rel_paths(unsafe { PgRef::from_raw(self.0.elem_rel.cast()) })?.i32s[0] as u32,
             foreign: false,
             elem_read: false,
         };
-        to_exec(crate::pg::node_ptr(n), &mut t)?;
+        to_exec(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) }, &mut t)?.as_ptr();
         Ok(t.foreign)
     }
 }
 
-fn resolve_placeholders(p: &mut CAggPlan, n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+fn resolve_placeholders<'un>(p: &mut CAggPlan, n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     if n.is_none() {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let (unwrapped, values) = placeholder_values_impl(Some(p), n.as_ptr() as u64)?;
     if !unwrapped {
-        return Ok(n.as_ptr());
+        return Ok(n);
     }
-    Ok(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(below_join_strip_mut(unsafe {
-        crate::pg::borrow_node(node_ptr(values))
-    })?))
+    Ok(unsafe {
+        PgRef::from_raw(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(below_join_strip_mut({
+            crate::pg::borrow_node(node_ptr(values))
+        })?))
+    })
 }
 
-unsafe fn item_of(
+unsafe fn item_of<'un>(
     p: &mut CAggPlan,
     fact_id: u32,
     elem_id: u32,
-    filter: NodeOpt<'_>,
-    args: NodeOpt<'_>,
+    filter: NodeOpt<'un>,
+    args: NodeOpt<'un>,
     ok: &mut bool,
-) -> Result<*mut PgNode, SiftError> {
+) -> PlanResult<NodeOpt<'un>> {
     let rf = resolve_placeholders(p, filter)?;
-    let ra = resolve_placeholders(p, args)?;
+    let ra = resolve_placeholders(p, args)?.as_ptr();
     let mut tf = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
     let mut ta = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
-    let f = to_exec(rf, &mut tf)?;
-    let a = to_exec(ra, &mut ta)?;
+    let f = to_exec(rf, &mut tf)?.as_ptr();
+    let a = to_exec(unsafe { PgRef::from_raw(ra) }, &mut ta)?.as_ptr();
     // SAFETY: `p` holds valid `xseed` and `elem_rel`; `rf` and `ra` are PG expr nodes.
-    let (filter_late, args_late) =
-        unsafe { (reads_late(PgRef::from_raw(rf), p)?, reads_late(PgRef::from_raw(ra), p)?) };
+    let (filter_late, args_late) = unsafe { (reads_late(rf, p)?, reads_late(PgRef::from_raw(ra), p)?) };
     if !tf.elem_read && !ta.elem_read {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if !tf.foreign && !ta.foreign {
-        let fnode = if !f.is_null() { f } else { make_bool_const(true, false)? };
-        return list_make2(fnode, a);
+        let fnode = if !f.is_null() { f } else { make_bool_const(true, false)?.as_ptr() };
+        return list_make2(fnode, a).map(|p| unsafe { PgRef::from_raw(p) });
     }
     if !filter_late && !args_late {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let gates = if ta.foreign && args_late { gates_late(&mut PlanGates(p), ra as u64)? } else { false };
     if tf.foreign || gates {
         *ok = false;
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if f.is_null() {
-        return list_make1(make_bool_const(true, false)?);
+        return list_make1(make_bool_const(true, false)?.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) });
     }
-    if args_late { list_make1(f) } else { list_make2(f, ptr::null_mut()) }
+    if args_late {
+        list_make1(f).map(|p| unsafe { PgRef::from_raw(p) })
+    } else {
+        list_make2(f, ptr::null_mut()).map(|p| unsafe { PgRef::from_raw(p) })
+    }
 }
 
 fn has_late_column(e: &CSiftAggXElem) -> bool {
     (0..e.ncols).any(|c| elem_is_late(e, c))
 }
 
-pub unsafe fn late_probe_plan_inner(p: &mut CAggPlan, ok: &mut bool) -> Result<*mut PgNode, SiftError> {
+pub unsafe fn late_probe_plan_inner<'un>(p: &mut CAggPlan, ok: &mut bool) -> PlanResult<NodeOpt<'un>> {
     *ok = true;
     // SAFETY: caller provides a live `CAggPlan` with initialized `xseed`, `root`, `rel`, `out`.
     unsafe {
         if !has_late_column(&(*p.xseed).elem) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         if p.elem_rel.is_null() {
-            return list_make1(list_make1(make_bool_const(true, false)?)?);
+            return list_make1(list_make1(make_bool_const(true, false)?.as_ptr())?).map(|p| PgRef::from_raw(p));
         }
-        let fact_id = crate::plan::unnest::host::rel_paths(p.rel.cast())?.i32s[0] as u32;
-        let elem_id = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0] as u32;
+        let fact_id = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.rel.cast()))?.i32s[0] as u32;
+        let elem_id = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0] as u32;
         let mut items = ptr::null_mut();
         let gexprs = group_exprs_of_rs(PgRef::from_raw(p.root.cast()))?;
         for key in gexprs.iter().flatten() {
-            let it = item_of(p, fact_id, elem_id, None, PgRef::from_raw(list_make1(key.as_ptr().cast())?), ok)?;
+            let it =
+                item_of(p, fact_id, elem_id, None, PgRef::from_raw(list_make1(key.as_ptr().cast())?), ok)?.as_ptr();
             if !it.is_null() {
                 items = lappend(items, it)?;
             }
         }
-        let reltarget = crate::plan::unnest::host::rel_paths(p.out.cast())?.arg4;
+        let reltarget = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.out.cast()))?.arg4;
         let exprs = vn_rewrite_target_opts_impl(PgRef::from_raw(reltarget.cast()), true)?;
         let parse = root_info(PgRef::from_raw(p.root))?.arg0;
-        let having_q = node_inspect(parse)?.ptrs[3];
+        let having_q = node_inspect(PgRef::from_raw(parse))?.ptrs[3];
         let having = vn_rewrite_aggs_opts_impl(having_q.cast(), true)?;
-        let all_nodes = pull_var_clause(list_make2(exprs, having)?, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)?;
-        for n in crate::plan::unnest::host::list_ptrs(all_nodes) {
-            let an = node_inspect(n)?;
+        let all_nodes = pull_var_clause(
+            PgRef::from_raw(list_make2(exprs, having)?),
+            PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
+        )?
+        .as_ptr();
+        for n in list_ptrs(all_nodes) {
+            let an = node_inspect(PgRef::from_raw(n))?;
             if an.tag != TAG_AGGREF {
                 continue;
             }
             let mut args = ptr::null_mut();
             for j_item in list_iter_ptr::<PgNode>(an.ptrs[0].cast()) {
-                let te = node_inspect(j_item)?;
+                let te = node_inspect(PgRef::from_raw(j_item))?;
                 args = lappend(args, te.ptrs[0].cast())?;
             }
-            let it = item_of(p, fact_id, elem_id, PgRef::from_raw(an.ptrs[1].cast()), PgRef::from_raw(args), ok)?;
+            let it = item_of(p, fact_id, elem_id, an.child(1), PgRef::from_raw(args), ok)?.as_ptr();
             if !it.is_null() {
                 items = lappend(items, it)?;
             }
         }
-        Ok(items)
+        Ok(PgRef::from_raw(items))
     }
 }
 
-pub fn late_where_plan_inner(p: &CAggPlan) -> Result<*mut PgNode, SiftError> {
+pub fn late_where_plan_inner<'un>(p: &CAggPlan) -> PlanResult<NodeOpt<'un>> {
     let inputs = p.inputs();
     let fact = inputs.base.ok_or_else(|| SiftError::invariant("missing fact relation"))?.relid();
     let elem = inputs.element.ok_or_else(|| SiftError::invariant("missing element relation"))?;
     let mut t = ToExec { fact, elem: elem.relid(), foreign: false, elem_read: false };
     let mut wh = ptr::null_mut();
     for (_, clause) in quals_in_order_inner(inputs.planner, elem.baserestrictinfo())? {
-        wh = lappend(wh, to_exec(clause.as_ptr().cast(), &mut t)?)?;
+        wh = lappend(wh, to_exec(unsafe { PgRef::from_raw(clause.as_ptr().cast()) }, &mut t)?.as_ptr())?;
     }
     if t.foreign {
         return Err(SiftError::invariant("the quals of the element the scan decides read the element alone"));
     }
-    Ok(wh)
+    Ok(unsafe { PgRef::from_raw(wh) })
 }
 
 #[derive(Debug)]
@@ -328,22 +347,22 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
     pg_call_ret(ptr::null_mut(), || unsafe {
         let estate = estate.cast::<sys::EState>();
         let qcx_ref = McxtRef::from_raw((*estate).es_query_cxt.cast());
-        qcx_ref.switch(|| -> Result<*mut c_void, SiftError> {
-            let rv = Record::from_raw(rec.cast())?;
-            let member = pg::extra_slot(estate.cast(), rv.desc())?.cast();
+        qcx_ref.switch(|| -> PlanResult<*mut c_void> {
+            let rv = Record::new(PgRef::from_raw(rec.cast()))?;
+            let member = pg::extra_slot(estate.cast(), rv.desc().as_ptr())?.cast();
             let where_state = if r#where.is_null() {
                 ptr::null_mut()
             } else {
                 pg_try_call(|| sys::ExecPrepareQual(r#where.cast_mut().cast(), estate))?
             };
-            let items_iter = crate::plan::unnest::host::list_ptrs(items.cast());
+            let items_iter = list_ptrs(items.cast());
             let mut built = Vec::with_capacity(items_iter.len());
             for it in items_iter {
-                let it_len = list_len(it)?;
-                let args_node = if it_len == 2 { list_nth(it, 1)? } else { ptr::null_mut() };
-                let quals = list_make1(list_first(it)?)?;
+                let it_len = list_len(PgRef::from_raw(it))?;
+                let args_node = if it_len == 2 { list_nth(PgRef::from_raw(it), 1)?.as_ptr() } else { ptr::null_mut() };
+                let quals = list_make1(list_first(PgRef::from_raw(it))?.as_ptr())?;
                 let filter = pg_try_call(|| sys::ExecPrepareQual(quals.cast(), estate))?;
-                let args_iter = crate::plan::unnest::host::list_ptrs(args_node);
+                let args_iter = list_ptrs(args_node);
                 let mut args = Vec::with_capacity(args_iter.len());
                 for arg in args_iter {
                     args.push(pg_try_call(|| sys::ExecPrepareExpr(arg.cast(), estate))?);
@@ -356,15 +375,11 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
     })
 }
 
-unsafe fn set_member_slot(
-    lp: &SiftAggLateProbe,
-    econtext: Option<PgRef<'_, PgExprContext>>,
-    k: u32,
-) -> Result<(), SiftError> {
+unsafe fn set_member_slot(lp: &SiftAggLateProbe, econtext: Option<PgRef<'_, PgExprContext>>, k: u32) -> PlanResult<()> {
     // SAFETY: `lp.rec` and `lp.member` are valid PG handles; `k` is within the recfn batch.
     unsafe {
         let econtext = econtext.ok_or_else(|| SiftError::invariant("missing late probe expression context"))?;
-        let (key, value, is_null) = Record::from_raw(lp.rec)?.row(k as usize);
+        let (key, value, is_null) = Record::new(PgRef::from_raw(lp.rec))?.row(k as usize);
         let slot = lp.member;
         pg::clear_tuple(slot.cast())?;
         let i = usize::from(key.is_some());
@@ -380,10 +395,7 @@ unsafe fn set_member_slot(
     }
 }
 
-fn exec_qual(
-    state: Option<PgRef<'_, sys::ExprState>>,
-    econtext: Option<PgRef<'_, PgExprContext>>,
-) -> Result<bool, SiftError> {
+fn exec_qual(state: Option<PgRef<'_, sys::ExprState>>, econtext: Option<PgRef<'_, PgExprContext>>) -> PlanResult<bool> {
     Ok(pg::exec_qual(state.as_ptr().cast(), econtext.as_ptr().cast(), ptr::null_mut())? != 0)
 }
 
@@ -392,7 +404,7 @@ pub unsafe fn late_probe_check_inner(
     econtext: Option<PgRef<'_, PgExprContext>>,
     k: u32,
     err: NodeOpt<'_>,
-) -> Result<(), SiftError> {
+) -> PlanResult<()> {
     // SAFETY: `lp_ptr` was returned by `sift_agg_late_probe_open` and lives for this call.
     unsafe {
         let mut owned = PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr.as_ptr().cast())?;
@@ -430,25 +442,33 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         let lp = owned_lp.as_mut().and_then(PgOwned::get);
         let has_where = lp.as_ref().is_some_and(|l| !l.r#where.is_null());
         let late_arr = if !rec.is_null() {
-            mcxt_alloc(None, (nel.max(1) as usize) * size_of::<*mut PgNode>(), true)?.cast::<*mut PgNode>()
+            mcxt_alloc(None, (nel.max(1) as usize) * size_of::<*mut PgNode>(), true)?.as_ptr().cast::<*mut PgNode>()
         } else {
             ptr::null_mut()
         };
         *late_out = late_arr.cast();
         if has_where {
+            let rv = Record::new(PgRef::from_raw(rec.cast()))?;
             recfn_values_inner(
-                Record::from_raw(rec.cast())?,
+                rv,
                 None,
                 sift_pg_base::pg::McxtRef::from_raw(cx),
-                ev,
-                crate::guard::opt_slice_mut(late_arr, nel as usize),
+                crate::guard::opt_slice_mut(ev, rv.ncols()),
+                crate::guard::opt_slice_mut(late_arr.cast(), nel as usize),
             )?;
         }
         let mut keep: *mut u64 = ptr::null_mut();
         if (!ee.is_null() || has_where) && nel > 0 {
-            keep = mcxt_alloc(None, (nel.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.cast();
+            keep = mcxt_alloc(None, (nel.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.as_ptr().cast();
             if !ee.is_null() {
-                elem_eval_inner(ee.cast(), ev, 0, nel, ptr::null(), keep)?;
+                elem_eval_inner(
+                    PgRef::from_raw(ee.cast()),
+                    PgRef::from_raw(ev),
+                    0,
+                    nel,
+                    None,
+                    Some(crate::guard::opt_slice_mut(keep, nel.div_ceil(64) as usize)),
+                )?;
             } else if let Some(l) = lp.as_deref() {
                 let words = crate::guard::opt_slice_mut(keep, nel.div_ceil(64) as usize);
                 for k in 0..nel {
@@ -461,12 +481,13 @@ pub unsafe extern "C" fn sift_agg_late_keep(
         }
         if !has_where {
             if !rec.is_null() {
+                let rv = Record::new(PgRef::from_raw(rec.cast()))?;
                 recfn_values_inner(
-                    Record::from_raw(rec.cast())?,
+                    rv,
                     (!keep.is_null()).then(|| crate::guard::opt_slice(keep, nel.div_ceil(64) as usize)),
                     sift_pg_base::pg::McxtRef::from_raw(cx),
-                    ev,
-                    crate::guard::opt_slice_mut(late_arr, nel as usize),
+                    crate::guard::opt_slice_mut(ev, rv.ncols()),
+                    crate::guard::opt_slice_mut(late_arr.cast(), nel as usize),
                 )?;
             }
             return Ok(keep);

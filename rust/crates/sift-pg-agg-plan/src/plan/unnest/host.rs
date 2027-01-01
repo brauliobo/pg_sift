@@ -2,13 +2,24 @@ use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::unnest::CLit;
 pub use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::host::{client, pg};
+use crate::plan::unnest::PlanResult;
 pub use crate::plan::unnest::host_plan::*;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+pub(super) use sift_plan_ir::unnest_host_abi_types::{
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE,
+    UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST,
+    UNNEST_TAG_MINMAX as TAG_MINMAX, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY,
+    UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR,
+    UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC,
+};
 /* Normalized node tags returned by `sift_pg_un_node_inspect`. */
 pub use sift_plan_ir::unnest_host_abi_types::{
     TAG_ALTSUBPLAN, TAG_ARRAYEXPR, TAG_CASETESTEXPR, TAG_JSONEXPR, TAG_RELABELTYPE, TAG_ROWCOMPARE, TAG_SUBSCRIPTING,
@@ -19,7 +30,7 @@ pub use sift_plan_ir::unnest_host_abi_types::{
     UNNEST_TAG_SUBLINK, UNNEST_TAG_SUBPLAN, UNNEST_TAG_TARGETENTRY, UNNEST_TAG_VAR, UNNEST_TAG_WINDOWFUNC,
 };
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftUnPgNode {
     pub u64s: [u64; 2],
     pub f64: f64,
@@ -30,18 +41,9 @@ pub struct SiftUnPgNode {
     pub tag: u16,
     pub _pad: [u16; 3],
 }
-impl Default for SiftUnPgNode {
-    fn default() -> Self {
-        Self {
-            u64s: [0; 2],
-            f64: 0.0,
-            ptrs: [ptr::null_mut(); 8],
-            cstr: ptr::null(),
-            u32s: [0; 4],
-            i32s: [0; 8],
-            tag: 0,
-            _pad: [0; 3],
-        }
+impl SiftUnPgNode {
+    pub(super) fn child(&self, index: usize) -> NodeOpt<'_> {
+        unsafe { PgRef::from_raw(self.ptrs[index].cast()) }
     }
 }
 pub(crate) mod requests {
@@ -63,12 +65,12 @@ pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
 #[inline]
-pub(crate) fn planner_info(root: NodeOpt<'_>) -> Result<requests::PlannerInfo, SiftError> {
+pub(crate) fn planner_info(root: NodeOpt<'_>) -> PlanResult<requests::PlannerInfo> {
     requests::PlannerInfo { arg0: root.as_ptr(), ..Default::default() }.execute()
 }
 #[inline]
-pub(crate) fn rel_paths(rel: *mut PgNode) -> Result<requests::RelationPaths, SiftError> {
-    requests::RelationPaths { arg0: rel, ..Default::default() }.execute()
+pub(crate) fn rel_paths(rel: NodeOpt<'_>) -> PlanResult<requests::RelationPaths> {
+    requests::RelationPaths { arg0: rel.as_ptr(), ..Default::default() }.execute()
 }
 #[inline]
 pub(crate) fn elem_col(attno: i32, typid: u32, slot: i32) -> CSiftAggCol {
@@ -79,7 +81,7 @@ sift_pg_base::pg_backend_local! {
     static TYPE_LAYOUT_CACHE: core::cell::RefCell<[(u32, i16, bool, i8); 64]> =
         const { core::cell::RefCell::new([(0, 0, false, 0); 64]) };
 }
-pub fn get_typlenbyvalalign(oid: u32) -> Result<(i16, bool, i8), SiftError> {
+pub fn get_typlenbyvalalign(oid: u32) -> PlanResult<(i16, bool, i8)> {
     if oid != 0 && oid < 16384 {
         let slot = (oid as usize) & 63;
         if let Some(hit) = TYPE_LAYOUT_CACHE.with_borrow(|tbl| {
@@ -96,7 +98,7 @@ pub fn get_typlenbyvalalign(oid: u32) -> Result<(i16, bool, i8), SiftError> {
     let a = pg::type_layout(oid)?;
     Ok((a.len as i16, a.byval != 0, a.align as i8))
 }
-pub fn pg_globals() -> Result<(f64, f64, i64, bool, bool), SiftError> {
+pub fn pg_globals() -> PlanResult<(f64, f64, i64, bool, bool)> {
     let s = crate::plan::host::snapshot::planner_settings();
     Ok((s.operator_cost, s.tuple_cost, s.work_mem, (s.flags & 8) != 0, (s.flags & 128) != 0))
 }
@@ -105,14 +107,14 @@ pub use sift_pg_agg_exec::vexpr::host::equal_by_bytes as text_bytes_equal;
 /* ---- Shared callback, AST mutation, memory, array & JSONB helpers ---- */
 /// Runs the body of a callback that reports through `st` and `err`. An error or a panic of `body` gives `fallback`.
 pub unsafe fn cb_finish<T>(
-    body: impl FnOnce() -> Result<T, SiftError>,
+    body: impl FnOnce() -> PlanResult<T>,
     fallback: T,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
+    st: Option<PgRef<'_, SiftStatus>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> T {
     let mut out = None;
     unsafe {
-        let status = crate::guard::run_ffi(err, || {
+        let status = crate::guard::run_ffi(err.as_ptr(), || {
             sift_pg_base::fault::visit(core::any::type_name_of_val(&body));
             out = Some(body()?);
             Ok(())
@@ -120,7 +122,7 @@ pub unsafe fn cb_finish<T>(
         match out {
             Some(value) if status.is_ok() => value,
             _ => {
-                *st = status;
+                *st.as_ptr() = status;
                 fallback
             }
         }
@@ -136,130 +138,129 @@ pub(crate) struct JsonStep {
     pub len: i32,
     pub flags: u32,
 }
-pub(crate) fn jb_iter_next(it: *mut PgNode, out_jbv: *mut PgNode, skip_nested: bool) -> Result<JsonStep, SiftError> {
-    let v = pg::json_next(it, out_jbv, skip_nested.into())?;
+pub(crate) fn jb_iter_next(it: NodeOpt<'_>, out_jbv: NodeOpt<'_>, skip_nested: bool) -> PlanResult<JsonStep> {
+    let v = pg::json_next(it.as_ptr(), out_jbv.as_ptr(), skip_nested.into())?;
     let (token, kind, len, flags) = (v.token as i32, v.kind as i32, v.len as i32, v.flags as u32);
     Ok(JsonStep { iterator: v.iterator, data: v.data, token, kind, len, flags })
 }
-pub fn mcxt_alloc(cx: Option<sift_pg_base::pg::McxtRef<'_>>, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
+pub fn mcxt_alloc<'un>(cx: Option<sift_pg_base::pg::McxtRef<'un>>, sz: usize, zero: bool) -> PlanResult<NodeOpt<'un>> {
     let alloc = if zero { pg::context_zero } else { pg::context_alloc };
-    alloc(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64)
+    alloc(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn alloc_if<T>(
-    cx: sift_pg_base::pg::McxtRef<'_>,
+pub fn alloc_if<'cx, T>(
+    cx: sift_pg_base::pg::McxtRef<'cx>,
     cond: bool,
     count: usize,
     zero: bool,
-) -> Result<*mut T, SiftError> {
+) -> PlanResult<Option<PgRef<'cx, core::mem::MaybeUninit<T>>>> {
     if !cond {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    Ok(mcxt_alloc(Some(cx), count * core::mem::size_of::<T>(), zero)?.cast())
+    unsafe { Ok(PgRef::from_raw(mcxt_alloc(Some(cx), count * core::mem::size_of::<T>(), zero)?.as_ptr().cast())) }
 }
-pub fn mcxt_alloc_aligned(
-    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
+pub fn mcxt_alloc_aligned<'un>(
+    cx: Option<sift_pg_base::pg::McxtRef<'un>>,
     sz: usize,
     align: usize,
     flags: i32,
-) -> Result<*mut PgNode, SiftError> {
+) -> PlanResult<NodeOpt<'un>> {
     pg::aligned(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64, align as u64, flags.into())
+        .map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub unsafe fn mcxt_pfree(ptr: *mut PgNode) -> Result<(), SiftError> {
-    if ptr.is_null() {
+pub unsafe fn mcxt_pfree(ptr: NodeOpt<'_>) -> PlanResult<()> {
+    if ptr.is_none() {
         return Ok(());
     }
     // SAFETY: caller transfers ownership of a live palloc'd pointer.
-    unsafe { crate::c::sift_host_free(ptr) };
+    unsafe { crate::c::sift_host_free(ptr.as_ptr()) };
     Ok(())
 }
-pub fn mcxt_current() -> Result<*mut HostMemCtx, SiftError> {
-    Ok(crate::plan::host::snapshot::planner_settings().current_context.cast())
+pub fn mcxt_current<'un>() -> PlanResult<Option<PgRef<'un, HostMemCtx>>> {
+    Ok(unsafe { PgRef::from_raw(crate::plan::host::snapshot::planner_settings().current_context.cast()) })
 }
-pub fn text_datum_to_cstr(d: u64) -> Result<*mut c_char, SiftError> {
-    Ok(pg::text_to_cstring(d)?.cast())
+pub fn text_datum_to_cstr<'pg>(d: u64) -> PlanResult<Option<PgRef<'pg, c_char>>> {
+    Ok(unsafe { PgRef::from_raw(pg::text_to_cstring(d)?.cast()) })
 }
-pub fn cstr_to_text_datum(s: &CStr) -> Result<u64, SiftError> {
+pub fn cstr_to_text_datum(s: &CStr) -> PlanResult<u64> {
     pg::text_datum(s.as_ptr() as *mut PgNode)
 }
-pub fn jb_lit(jbv: *const PgNode) -> Result<Option<CLit>, SiftError> {
+pub fn jb_lit(jbv: NodeOpt<'_>) -> PlanResult<Option<CLit>> {
     let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
 
-    Ok((pg::json_literal(jbv.cast_mut(), (&raw mut lit).cast())? != 0).then_some(lit))
+    Ok((pg::json_literal(jbv.as_ptr(), (&raw mut lit).cast())? != 0).then_some(lit))
 }
-pub fn node_inspect(n: *const PgNode) -> Result<SiftUnPgNode, SiftError> {
-    node_inspect_hint(n, 0)
+pub fn node_inspect(n: NodeOpt<'_>) -> PlanResult<SiftUnPgNode> {
+    node_inspect_hint(n.as_ptr().cast_const(), 0)
 }
-pub fn list_len(l: *const PgNode) -> Result<i32, SiftError> {
-    Ok(client::list_length(l.cast()) as i32)
+pub fn list_len(l: NodeOpt<'_>) -> PlanResult<i32> {
+    Ok(client::list_length(l.as_ptr().cast()) as i32)
 }
-pub fn list_nth(l: *const PgNode, i: i32) -> Result<*mut PgNode, SiftError> {
-    Ok(client::list_ptr(l.cast(), i.into()).cast())
+pub fn list_nth<'un>(l: NodeOpt<'un>, i: i32) -> PlanResult<NodeOpt<'un>> {
+    Ok(unsafe { PgRef::from_raw(client::list_ptr(l.as_ptr().cast(), i.into()).cast()) })
 }
 #[inline]
-pub fn list_first(l: *const PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn list_first<'un>(l: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     list_nth(l, 0)
 }
 #[inline]
-pub fn list_pair(l: *const PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+pub fn list_pair<'un>(l: NodeOpt<'un>) -> PlanResult<(NodeOpt<'un>, NodeOpt<'un>)> {
     Ok((list_nth(l, 0)?, list_nth(l, 1)?))
 }
-pub fn list_nth_int(l: NodeOpt<'_>, i: i32) -> Result<i32, SiftError> {
+pub fn list_nth_int(l: NodeOpt<'_>, i: i32) -> PlanResult<i32> {
     Ok(crate::plan::host::client::list_int(l.as_ptr().cast(), i.into()) as i32)
 }
-pub fn list_nth_oid(l: NodeOpt<'_>, i: i32) -> Result<u32, SiftError> {
+pub fn list_nth_oid(l: NodeOpt<'_>, i: i32) -> PlanResult<u32> {
     Ok(crate::plan::host::client::list_oid(l.as_ptr().cast(), i.into()) as u32)
 }
-pub fn list_copy(l: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::copy_list(l.cast_mut())
+pub fn list_copy<'un>(l: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    pg::copy_list(l.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn list_concat_copy(a: NodeOpt<'_>, b: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::concat_copy(a.as_ptr(), b.cast_mut())
+pub fn list_concat_copy<'un>(a: NodeOpt<'un>, b: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    pg::concat_copy(a.as_ptr(), b.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn list_member(l: *const PgNode, x: *const PgNode) -> Result<bool, SiftError> {
-    Ok(pg::list_member(l.cast_mut(), x.cast_mut())? != 0)
+pub fn list_member(l: NodeOpt<'_>, x: NodeOpt<'_>) -> PlanResult<bool> {
+    Ok(pg::list_member(l.as_ptr(), x.as_ptr())? != 0)
 }
-pub fn list_member_ptr(l: NodeOpt<'_>, x: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub fn list_member_ptr(l: NodeOpt<'_>, x: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(crate::plan::host::client::contains_ptr(l.as_ptr().cast(), x.as_ptr()) != 0)
 }
-pub fn list_member_int(l: NodeOpt<'_>, x: i32) -> Result<bool, SiftError> {
+pub fn list_member_int(l: NodeOpt<'_>, x: i32) -> PlanResult<bool> {
     Ok(crate::plan::host::client::contains_int(l.as_ptr().cast(), x.into()) != 0)
 }
-pub fn pg_equal(a: *const PgNode, b: *const PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_equal(a.cast_mut(), b.cast_mut())? != 0)
+pub fn pg_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> PlanResult<bool> {
+    Ok(pg::ast_equal(a.as_ptr(), b.as_ptr())? != 0)
 }
-pub fn pg_copy(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_copy(n.cast_mut())
+pub fn pg_copy<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    pg::ast_copy(n.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn expr_type(n: *const PgNode) -> Result<u32, SiftError> {
-    Ok(pg::expression_info(n.cast_mut())?.ty as u32)
+pub fn expr_type(n: NodeOpt<'_>) -> PlanResult<u32> {
+    Ok(pg::expression_info(n.as_ptr())?.ty as u32)
 }
-pub fn expr_typmod(n: NodeOpt<'_>) -> Result<i32, SiftError> {
+pub fn expr_typmod(n: NodeOpt<'_>) -> PlanResult<i32> {
     Ok(pg::expression_info(n.as_ptr())?.typmod as i32)
 }
-pub fn expr_collation(n: *const PgNode) -> Result<u32, SiftError> {
-    Ok(pg::expression_info(n.cast_mut())?.collation as u32)
+pub fn expr_collation(n: NodeOpt<'_>) -> PlanResult<u32> {
+    Ok(pg::expression_info(n.as_ptr())?.collation as u32)
 }
-pub fn expr_input_collation(n: NodeOpt<'_>) -> Result<u32, SiftError> {
+pub fn expr_input_collation(n: NodeOpt<'_>) -> PlanResult<u32> {
     Ok(pg::expression_info(n.as_ptr())?.input_collation as u32)
 }
-pub fn strip_relabel(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::ast_strip_relabel(n.cast_mut()))
-}
-pub fn strip_relabel_const(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    strip_relabel(n)
+pub fn strip_relabel<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    Ok(unsafe { PgRef::from_raw(pg::ast_strip_relabel(n.as_ptr())) })
 }
 pub(crate) use pg::{ast_ands_explicit as make_ands_explicit, ast_func_args as func_args};
-pub fn make_var(
+pub fn make_var<'un>(
     varno: u32,
     attno: i32,
     vartype: u32,
     typmod: i32,
     collid: u32,
     levelsup: u32,
-) -> Result<*mut PgNode, SiftError> {
+) -> PlanResult<NodeOpt<'un>> {
     pg::make_var(varno.into(), attno.into(), vartype.into(), typmod.into(), collid.into(), levelsup.into())
+        .map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_const(
+pub fn make_const<'un>(
     typid: u32,
     typmod: i32,
     collid: u32,
@@ -267,98 +268,100 @@ pub fn make_const(
     val: u64,
     isnull: bool,
     byval: bool,
-) -> Result<*mut PgNode, SiftError> {
+) -> PlanResult<NodeOpt<'un>> {
     pg::make_const(typid.into(), typmod.into(), collid.into(), len.into(), val, u64::from(isnull), u64::from(byval))
+        .map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_bool_const(val: bool, isnull: bool) -> Result<*mut PgNode, SiftError> {
-    pg::bool_const(u64::from(val), u64::from(isnull))
+pub fn make_bool_const<'un>(val: bool, isnull: bool) -> PlanResult<NodeOpt<'un>> {
+    pg::bool_const(u64::from(val), u64::from(isnull)).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_null_const(typid: u32, typmod: i32, collid: u32) -> Result<*mut PgNode, SiftError> {
-    pg::null_const(typid.into(), typmod.into(), collid.into())
+pub fn make_null_const<'un>(typid: u32, typmod: i32, collid: u32) -> PlanResult<NodeOpt<'un>> {
+    pg::null_const(typid.into(), typmod.into(), collid.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_ands_implicit(e: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_ands_implicit(e.cast_mut())
+pub fn make_ands_implicit<'un>(e: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    pg::ast_ands_implicit(e.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_string_cstr(s: &CStr) -> Result<*mut PgNode, SiftError> {
-    pg::make_string(s.as_ptr().cast_mut().cast(), 1)
+pub fn make_string_cstr<'un>(s: &CStr) -> PlanResult<NodeOpt<'un>> {
+    pg::make_string(s.as_ptr().cast_mut().cast(), 1).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn pull_var_clause(n: *const PgNode, flags: i32) -> Result<*mut PgNode, SiftError> {
-    pg::ast_var_clause(n.cast_mut(), flags.into())
+pub fn pull_var_clause<'un>(n: NodeOpt<'un>, flags: i32) -> PlanResult<NodeOpt<'un>> {
+    pg::ast_var_clause(n.as_ptr(), flags.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn get_tle_by_resno(tlist: *const PgNode, resno: i32) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::ast_tle_by_resno(tlist.cast_mut(), resno.into()))
+pub fn get_tle_by_resno<'un>(tlist: NodeOpt<'un>, resno: i32) -> PlanResult<NodeOpt<'un>> {
+    Ok(unsafe { PgRef::from_raw(pg::ast_tle_by_resno(tlist.as_ptr(), resno.into())) })
 }
-pub fn contain_volatile(n: *const PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_volatile(n.cast_mut())? != 0)
+pub fn contain_volatile(n: NodeOpt<'_>) -> PlanResult<bool> {
+    Ok(pg::ast_volatile(n.as_ptr())? != 0)
 }
-pub fn contain_subplans(n: *const PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_subplans(n.cast_mut())? != 0)
+pub fn contain_subplans(n: NodeOpt<'_>) -> PlanResult<bool> {
+    Ok(pg::ast_subplans(n.as_ptr())? != 0)
 }
-pub fn node_children(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::walk_expr_children(n.cast_mut())
+pub fn node_children<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    pg::walk_expr_children(n.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn check_stack_and_interrupts() -> Result<(), SiftError> {
+pub fn check_stack_and_interrupts() -> PlanResult<()> {
     pg::ast_check_stack()
 }
-pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
+pub fn get_base_type(oid: u32) -> PlanResult<u32> {
     Ok(pg::type_base(oid)? as u32)
 }
-pub fn get_element_type(oid: u32) -> Result<u32, SiftError> {
+pub fn get_element_type(oid: u32) -> PlanResult<u32> {
     Ok(pg::type_element(oid)? as u32)
 }
-pub fn get_opcode(opno: u32) -> Result<u32, SiftError> {
+pub fn get_opcode(opno: u32) -> PlanResult<u32> {
     Ok(pg::operator_info(u64::from(opno))?.function as u32)
 }
-pub fn get_commutator(opno: u32) -> Result<u32, SiftError> {
+pub fn get_commutator(opno: u32) -> PlanResult<u32> {
     Ok(pg::operator_info(u64::from(opno))?.commutator as u32)
 }
-pub fn get_negator(opno: u32) -> Result<u32, SiftError> {
+pub fn get_negator(opno: u32) -> PlanResult<u32> {
     Ok(pg::operator_info(u64::from(opno))?.negator as u32)
 }
-pub fn list_set_nth(l: *mut PgNode, i: i32, val: *mut PgNode) -> Result<(), SiftError> {
-    crate::plan::host::client::list_replace(l.cast(), i.into(), val);
+pub fn list_set_nth(l: NodeOpt<'_>, i: i32, val: NodeOpt<'_>) -> PlanResult<()> {
+    crate::plan::host::client::list_replace(l.as_ptr().cast(), i.into(), val.as_ptr());
     Ok(())
 }
-pub fn lappend_int(l: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
-    pg::append_int(l, x.into())
+pub fn lappend_int<'un>(l: NodeOpt<'un>, x: i32) -> PlanResult<NodeOpt<'un>> {
+    pg::append_int(l.as_ptr(), x.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn lappend_oid(l: *mut PgNode, x: u32) -> Result<*mut PgNode, SiftError> {
-    pg::append_oid(l, x.into())
+pub fn lappend_oid<'un>(l: NodeOpt<'un>, x: u32) -> PlanResult<NodeOpt<'un>> {
+    pg::append_oid(l.as_ptr(), x.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn list_concat(a: *mut PgNode, b: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::concat(a, b.cast_mut())
+pub fn list_concat<'un>(a: NodeOpt<'un>, b: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    pg::concat(a.as_ptr(), b.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn list_free(l: *mut PgNode) -> Result<(), SiftError> {
-    pg::free_list(l)?;
+pub fn list_free(l: NodeOpt<'_>) -> PlanResult<()> {
+    pg::free_list(l.as_ptr())?;
     Ok(())
 }
-pub fn bms_add_member(a: NodeOpt<'_>, x: i32) -> Result<*mut PgNode, SiftError> {
-    pg::bms_add_member(a.as_ptr(), x.into())
+pub fn bms_add_member<'un>(a: NodeOpt<'un>, x: i32) -> PlanResult<NodeOpt<'un>> {
+    pg::bms_add_member(a.as_ptr(), x.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_bool_expr(boolop: i32, args: *mut PgNode, loc: i32) -> Result<*mut PgNode, SiftError> {
-    pg::bool_expr(boolop.into(), args, loc.into())
+pub fn make_bool_expr<'un>(boolop: i32, args: NodeOpt<'un>, loc: i32) -> PlanResult<NodeOpt<'un>> {
+    pg::bool_expr(boolop.into(), args.as_ptr(), loc.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn make_opclause(
+pub fn make_opclause<'un>(
     opno: u32,
     resulttype: u32,
     retset: bool,
-    left: *mut PgNode,
-    right: *mut PgNode,
+    left: NodeOpt<'un>,
+    right: NodeOpt<'un>,
     opcollid: u32,
     inputcollid: u32,
     set_funcid: bool,
-) -> Result<*mut PgNode, SiftError> {
+) -> PlanResult<NodeOpt<'un>> {
     pg::make_op(
         opno.into(),
         resulttype.into(),
         u64::from(retset),
-        left,
-        right,
+        left.as_ptr(),
+        right.as_ptr(),
         opcollid.into(),
         inputcollid.into(),
         i64::from(set_funcid),
     )
+    .map(|p| unsafe { PgRef::from_raw(p) })
 }
-pub fn pull_varnos_of_level(root: PlanRootOpt<'_>, n: NodeOpt<'_>, level: i32) -> Result<*mut PgNode, SiftError> {
-    pg::ast_varnos_at_level(n.as_ptr(), root.as_ptr().cast(), level.into())
+pub fn pull_varnos_of_level<'un>(root: PlanRootOpt<'un>, n: NodeOpt<'un>, level: i32) -> PlanResult<NodeOpt<'un>> {
+    pg::ast_varnos_at_level(n.as_ptr(), root.as_ptr().cast(), level.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }

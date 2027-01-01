@@ -44,7 +44,12 @@ pub(crate) unsafe fn sift_pg_map_elem_filter_only(
     spec: &CSiftAggSpec,
     eev: *const sift_abi::handles::SiftAggElemEval,
 ) -> u64 {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(spec, eev) }
+    unsafe {
+        sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(
+            spec,
+            sift_pg_base::pg::borrow::PgRef::from_raw(eev),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_map_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {

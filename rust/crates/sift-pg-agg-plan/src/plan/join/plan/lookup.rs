@@ -458,7 +458,8 @@ impl FactPaths for JoinFact<'_> {
                 } else {
                     crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(
                         &mut *ap,
-                        crate::plan::unnest::host::rel_paths(js.input_rel.as_ptr().cast())?.f64s[0],
+                        crate::plan::unnest::host::rel_paths({ PgRef::from_raw(js.input_rel.as_ptr().cast()) })?.f64s
+                            [0],
                     )?
                 }
             } else {

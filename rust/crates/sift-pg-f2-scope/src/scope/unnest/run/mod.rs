@@ -259,7 +259,17 @@ pub(super) unsafe fn expand_unnest_loop(
     unsafe {
         let mut cur = sift_planner::unnest_exec::CSiftUnnestCursor::default();
         while !(sift_unnest_done(un_in, &cur)) {
-            let m = sift_unnest_expand(un_in, &mut cur, u.pidx, u.eidx, UN_BATCH_LIMIT, fallback);
+            let n = UN_BATCH_LIMIT as usize;
+            let m = sift_unnest_expand(
+                un_in,
+                &mut cur,
+                crate::guard::opt_slice_mut(u.pidx, n),
+                crate::guard::opt_slice_mut(u.eidx, n),
+                sift_pg_agg_plan::plan::bridge::support::opt_slice_mut(
+                    fallback,
+                    (*un_in.lay).n_parents.div_ceil(64) as usize,
+                ),
+            );
             crate::f2::scope::common::check_interrupts_rs()?;
             if m > 0 {
                 emit_pairs_inner(u, fact, elems, m)?;
@@ -699,7 +709,8 @@ pub unsafe extern "C" fn sift_agg_unnest_run<const FORMAT1: bool>(
                         || !u.bq.is_null()
                         || u.row_slot >= 0
                         || !(*u.spec).scope_weights.is_null()
-                        || (!u.eev.is_null() && sift_agg_elem_eval_pg(u.eev.cast())));
+                        || (!u.eev.is_null()
+                            && sift_agg_elem_eval_pg(sift_pg_base::pg::borrow::PgRef::from_raw(u.eev.cast()))));
                     for i in 0..(u.ncols as usize) {
                         if !pp {
                             break;

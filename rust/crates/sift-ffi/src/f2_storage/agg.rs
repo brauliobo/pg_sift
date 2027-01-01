@@ -1,3 +1,9 @@
+use crate::agg::exec_bind::plan::unnest::PLAN_UNNEST;
+use sift_pg_agg_plan::plan::{
+    bridge::support::{opt_slice, opt_slice_mut},
+    common::{c_slice, c_slice_mut},
+    unnest::cursor,
+};
 use sift_pg_f2_storage::host::AggHost;
 pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_bridge_granule_excluded: sift_pg_agg_exec::f2::bridge_stream::sift_f2_bridge_granule_excluded,
@@ -16,28 +22,51 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     scope_route_key: sift_pg_agg_plan::plan::scope::topk_route::scope_route_key,
     scope_topk_paths: sift_pg_agg_plan::plan::scope::topk_route::scope_topk_paths,
     sift_agg_elem_cells_ok_f2: sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_cells_ok_f2,
-    sift_agg_elem_filter_only: sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only,
-    sift_unnest_any: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_any,
-    sift_unnest_count_codes: |code0, valid0, code1, valid1, ncodes1, sel, lo, hi, cells| unsafe {
-        sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_count_codes(
-            sift_pg_agg_plan::plan::unnest::cursor::SiftUnnestCountCodesArgs {
-                code0,
-                valid0,
-                code1,
-                valid1,
-                ncodes1,
-                sel,
-                lo,
-                hi,
-                cells,
-            },
+    sift_agg_elem_filter_only: |spec, ee| unsafe {
+        sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(
+            &*spec,
+            sift_pg_base::pg::borrow::PgRef::from_raw(ee),
         )
     },
-    sift_unnest_done: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_done,
-    sift_unnest_elem_mask: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_elem_mask,
-    sift_unnest_expand: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_expand,
-    sift_unnest_semi: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_semi,
-    sift_unnest_weights: sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_weights,
+    sift_unnest_any: PLAN_UNNEST.sift_unnest_any,
+    sift_unnest_count_codes: |code0, valid0, code1, valid1, ncodes1, sel, lo, hi, cells| unsafe {
+        if lo >= hi || code0.is_null() || cells.is_null() {
+            return;
+        }
+        let words = hi.div_ceil(64) as usize;
+        let code0 = c_slice(code0, hi as usize);
+        let stride = if code1.is_null() { 1 } else { ncodes1 as usize + 1 };
+        let groups = code0[lo as usize..].iter().copied().max().unwrap_or(0) as usize + 2;
+        cursor::unnest_count_codes(cursor::UnnestCountCodesArgs {
+            code0,
+            valid0: opt_slice(valid0, words),
+            code1: opt_slice(code1, hi as usize),
+            valid1: opt_slice(valid1, words),
+            ncodes1,
+            sel: opt_slice(sel, words),
+            lo,
+            hi,
+            cells: c_slice_mut(cells, groups.saturating_mul(stride)),
+        });
+    },
+    sift_unnest_done: PLAN_UNNEST.sift_unnest_done,
+    sift_unnest_elem_mask: |input, out, lo, hi| unsafe {
+        let lay = &*(*input).lay;
+        let words = lay.n_elems.max(*lay.offsets.add(lay.n_parents as usize)).div_ceil(64) as usize;
+        let (count, l, h) = cursor::sift_unnest_elem_mask(&*input, c_slice_mut(out, words));
+        *lo = l;
+        *hi = h;
+        count
+    },
+    sift_unnest_expand: PLAN_UNNEST.sift_unnest_expand,
+    sift_unnest_semi: |input, out, fb| unsafe {
+        let words = (*(*input).lay).n_parents.div_ceil(64) as usize;
+        cursor::sift_unnest_semi(&*input, c_slice_mut(out, words), opt_slice_mut(fb, words))
+    },
+    sift_unnest_weights: |input, out, fb| unsafe {
+        let n = (*(*input).lay).n_parents as usize;
+        cursor::sift_unnest_weights(&*input, c_slice_mut(out, n), opt_slice_mut(fb, n.div_ceil(64)))
+    },
     sift_agg_elem_eval_open: sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_open,
     sift_pg_map_granule_rows: crate::f2::agg::leaf::ops::map_a::sift_pg_map_granule_rows,
     f2_rel_fields: crate::f2::agg::leaf::pg_req::f2_rel_fields,

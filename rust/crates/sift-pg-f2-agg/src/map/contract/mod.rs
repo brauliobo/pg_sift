@@ -1,6 +1,7 @@
 use crate::leaf::ops::{sift_pg_map_filter_eq_str, sift_pg_map_load_part_dict, sift_pg_map_where_eq_str};
 pub(crate) use crate::preagg::cells::view::StoredCell;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
@@ -483,7 +484,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         );
         sift_pg_base::pg::error::pg_try(|eb| td.call(eb))?;
         let pred = unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, td.value0)?;
-        let elem_where = crate::leaf::ops::sift_pg_map_list_append(ptr::null_mut(), pred.cast())?;
+        let elem_where = crate::leaf::ops::sift_pg_map_list_append(ptr::null_mut(), pred.as_ptr().cast())?;
         if elem_where.is_null() {
             return Ok(ptr::null());
         }
@@ -535,7 +536,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         }
         if !ns.indexqual.is_null() {
             let mut cl: sift_pg_agg_exec::filter_eval::CSiftClause = FromZeros::new_zeroed();
-            let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current()?.cast();
+            let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current()?.as_ptr().cast();
             let clause_bound = sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_make(
                 PgRef::from_raw(cx),
                 PgRef::from_raw(ns.indexqual.cast()),
@@ -574,7 +575,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         if sr.nfilters > 0 && !sr.filter.is_null() {
             use sift_pg_agg_plan::plan::unnest::host::{UNNEST_TAG_VAR, make_var, node_inspect};
             let new_filter = sift_pg_agg_plan::plan::cte::tree::mutate_expr(sr.filter.cast(), &mut |node| {
-                let ni = node_inspect(node)?;
+                let ni = node_inspect(sift_pg_base::pg::borrow::PgRef::from_raw(node))?;
                 if ni.tag != UNNEST_TAG_VAR {
                     return Ok(None);
                 }
@@ -591,7 +592,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                     ni.u32s[1],
                     ni.i32s[2] as u32,
                 )
-                .map(Some)
+                .map(|v| Some(v.as_ptr()))
             })?;
             if new_filter.is_null() {
                 return Ok(ptr::null());
