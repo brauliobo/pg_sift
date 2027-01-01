@@ -102,12 +102,6 @@ pub(crate) fn sift_f1tw_lock_try(rel: &sift_abi::HostRel, excl: bool, err: &mut 
 pub(crate) fn sift_f1tw_unlock(rel: &sift_abi::HostRel, excl: bool) {
     unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, excl);
 }
-pub(crate) use crate::store::shims::prelude::f1tw_prepare_dv2_rs as sift_f1tw_prepare_dv2_try;
-pub(crate) use crate::store::shims::prelude::f1tw_rewrite_alloc_hdr_rs as sift_f1tw_rewrite_alloc_hdr_try;
-pub(crate) use crate::store::shims::prelude::f1tw_rewrite_drain_and_publish_rs as sift_f1tw_rewrite_drain_and_publish_try;
-pub(crate) use crate::store::shims::prelude::f1tw_rewrite_finish_hdr_rs as sift_f1tw_rewrite_finish_hdr_try;
-pub(crate) use crate::store::shims::prelude::f1tw_rewrite_flush_page_rs as sift_f1tw_rewrite_flush_page_try;
-pub(crate) use crate::store::shims::prelude::f1tw_rewrite_keep_rs as sift_f1tw_rewrite_keep_try;
 pub(crate) fn sift_store_space_exclusive(on: bool) {
     crate::store::ops::sift_store_space_exclusive(on);
 }

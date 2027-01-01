@@ -44,9 +44,7 @@ pub(crate) mod prelude {
 
     pub(crate) use crate::tomb::ops::{
         f1lt_hotm_enter_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_hdr_rs,
-        f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs, f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs,
-        f1tw_rewrite_drain_and_publish_rs, f1tw_rewrite_finish_hdr_rs, f1tw_rewrite_flush_page_rs,
-        f1tw_rewrite_keep_rs,
+        f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs,
     };
     pub(crate) use crate::tomb::tomb::CSiftTomb;
 
@@ -72,9 +70,8 @@ pub(crate) use crate::tomb::shims::{
     sift_f1lt_journal_test_note, sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
     sift_f1lt_stats_add, sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
     sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
-    sift_f1lt_visit_journal_phase, sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
-    sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try,
-    sift_f1tw_rewrite_flush_page_try, sift_f1tw_rewrite_keep_try, sift_f1tw_unlock, sift_store_space_exclusive,
+    sift_f1lt_visit_journal_phase, sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_unlock,
+    sift_store_space_exclusive,
 };
 use sift_pg_base::pg_leaf;
 /* ---- Store / Dirchain / Freelist (`sift_f1c_*`) ---- */

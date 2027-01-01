@@ -21,9 +21,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::tomb::journal::{CSiftJournalPages, jdir_err, jpages_store};
     pub(crate) use crate::tomb::runtime::tomb_segment;
     pub(crate) use crate::tomb::tomb::CSiftTomb;
-    pub(crate) use crate::tomb::write::{
-        CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
-    };
+    pub(crate) use crate::tomb::write::{CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same};
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
@@ -42,10 +40,6 @@ use self::prelude::*;
 pub(crate) use crate::consts::SIFT_TBL_SEG_TOMB;
 use crate::store::host::{InspectRuntime, StoreTomb};
 pub(crate) use crate::tomb::page_access::sift_tomb_entries;
-pub(crate) use crate::tomb::rewrite::{
-    f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs, f1tw_rewrite_finish_hdr_rs,
-    f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
-};
 pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub use sift_f1_store::tomb_ops_records::CSiftTombAppend;

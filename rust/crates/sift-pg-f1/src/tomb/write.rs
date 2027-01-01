@@ -2,22 +2,19 @@ use crate::c::sift_host_free;
 use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::sift_rs_f1_blocks_to_extents;
 use crate::store::ops::{CSiftDirSnapshot, try_dir_reload};
-use crate::store::shims::{
-    sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try, sift_f1tw_rewrite_alloc_hdr_try,
-    sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try,
-    sift_f1tw_rewrite_keep_try, sift_f1tw_unlock,
-};
+use crate::store::shims::{sift_f1tw_lock_try, sift_f1tw_unlock};
 use crate::store::types::CSiftExtent;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
+use crate::tomb::rewrite::{Rewrite, drain_and_publish, rewrite_keep};
 use crate::tomb::runtime::{sift_rs_f1_tomb_sync, tomb_reset, tomb_segment};
-use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
+use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
-use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, tomb_chan_same};
+use sift_maint::tomb::{SIFT_TOMB_CAP, tomb_chan_same};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_rs_call;
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
@@ -29,29 +26,8 @@ pub struct CSiftTombChan {
     pub witness: [u32; 2],
 }
 const _: () = assert!(size_of::<CSiftTombChan>() == 16);
-pub unsafe fn tomb_journal_make_summary(
-    block: u32,
-    next: u32,
-    entries: *const CSiftTomb,
-    n: u32,
-) -> PairJournalSummary {
-    sift_f1lt_visit_journal_summary();
-    let sl = unsafe { opt_slice(entries, n as usize) };
-    build_journal_summary(block, next, as_tomb_slice(sl))
-}
 pub(crate) fn sift_rs_f1_tomb_chan_same(old: &CSiftTombChan, new: &CSiftTombChan) -> bool {
     tomb_chan_same(old.flags, old.base_xid, old.witness, new.flags, new.base_xid, new.witness)
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CRewriteState {
-    pub(crate) hb: i32,
-    pub(crate) prev: i32,
-    pub(crate) dbuf: i32,
-    pub(crate) head: u32,
-    pub(crate) dh: u32,
-    pub(crate) dt: u32,
-    pub(crate) np: u32,
-    pub(crate) dnp: u32,
 }
 pub(crate) type TombKeepFn = unsafe extern "C" fn(*mut CSiftTomb, *mut c_void) -> bool;
 pub(crate) type TombKeepDvFn = unsafe extern "C" fn(*mut CSiftTomb, u32, *mut c_void) -> bool;
@@ -75,63 +51,28 @@ fn rewrite_dv_inner(
         tomb_reset(t, None);
         unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast(), true) }?;
         let generation = crate::store::store::try_store_new_gen(rel)?;
-        let has_lineage = t.keys.lineage != 0;
-        let dv2 = unsafe { sift_f1tw_prepare_dv2_try(rel, has_lineage)? };
-        let mut st = CRewriteState {
-            hb: INVALID_BUFFER,
-            prev: INVALID_BUFFER,
-            dbuf: INVALID_BUFFER,
-            head: INVALID_BLOCK_NUMBER,
-            dh: INVALID_BLOCK_NUMBER,
-            dt: INVALID_BLOCK_NUMBER,
-            np: 0,
-            dnp: 0,
-        };
-        unsafe { sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)? };
+        let mut rewrite = Rewrite::new(rel, generation, t.keys.lineage != 0)?;
         // SAFETY: the log is live and does not change until the walk is dropped.
         let mut walk = unsafe { TombWalk::new(t) }?;
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
         let mut kept = 0u64;
-        let mut carried = Vec::<CSiftTomb>::new();
-        let (mut any, mut done) = (false, false);
-        while !done {
-            page_ents.clear();
-            page_ents.append(&mut carried);
-            loop {
-                let rec = walk.next_record()?;
-                let nrec = rec.len() as u32;
-                if nrec == 0 {
-                    done = true;
-                    break;
-                }
-                any = true;
-                if !unsafe { sift_f1tw_rewrite_keep_try(keep, keep_dv, rec.as_mut_ptr(), nrec, arg)? } {
-                    continue;
-                }
-                kept += u64::from(nrec);
-                if page_ents.len() + rec.len() > SIFT_TOMB_CAP {
-                    carried.extend_from_slice(rec);
-                    break;
-                }
-                page_ents.extend_from_slice(rec);
-            }
-            if !any {
+        loop {
+            let record = walk.next_record()?;
+            if record.is_empty() {
                 break;
             }
-            unsafe {
-                sift_f1tw_rewrite_flush_page_try(
-                    rel,
-                    generation,
-                    has_lineage,
-                    dv2,
-                    page_ents.as_ptr(),
-                    page_ents.len() as u32,
-                    &mut st,
-                )?;
+            if !unsafe { rewrite_keep(keep, keep_dv, record, arg)? } {
+                continue;
             }
+            if page_ents.len() + record.len() > SIFT_TOMB_CAP {
+                rewrite.flush(&page_ents)?;
+                page_ents.clear();
+            }
+            page_ents.extend_from_slice(record);
+            kept += record.len() as u64;
         }
         drop(walk);
-        let fresh = unsafe { sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st)? };
+        let fresh = rewrite.finish(t, &old, kept, &page_ents)?;
         let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel.as_ptr(), &old)? };
         let last_seen = t.last;
         if last_seen == INVALID_BLOCK_NUMBER {
@@ -167,9 +108,8 @@ fn rewrite_dv_inner(
             sift_f1tw_unlock(rel, true);
             continue;
         }
-        let total_kept =
-            unsafe { sift_f1tw_rewrite_drain_and_publish_try(rel, t, &old2, &fresh, built, nbuilt, kept)? };
-        return Ok(total_kept);
+        let extents = unsafe { opt_slice(built, nbuilt as usize) };
+        return drain_and_publish(rel, t, &old2, &fresh, extents, kept);
     }
 }
 fn call_rewrite_dv(
