@@ -391,8 +391,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         let month_kidx: c_int = cells.month_key_idx;
         for (i, k) in outer_keys_sl.iter().enumerate() {
             let ke: c_int = cells.key_ecol[i];
-            let kcol = core::ptr::from_ref(k).cast();
-            if ke < 0 && (i as c_int) != month_kidx && sift_agg_key_generic(outer_spec, kcol) {
+            if ke < 0 && (i as c_int) != month_kidx && sift_agg_key_generic(outer, k) {
                 let kind: u8 = extended.map_or(STWO_KEY_NONE, |e| e.keys[i].kind);
                 if !matches!(kind, STWO_KEY_JEXPR | STWO_KEY_DERIVE | STWO_KEY_DIM | STWO_KEY_SPINE | STWO_KEY_CONST) {
                     return false;

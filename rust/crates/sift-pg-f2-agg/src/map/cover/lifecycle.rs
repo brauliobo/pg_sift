@@ -16,18 +16,13 @@ use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SAGG_COUNT_ROWS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, key: *const CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, key) }
-}
 #[inline]
 unsafe fn sift_preagg_stored_close(stored: *mut sift_abi::handles::SiftPreaggStored) {
     unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_close(stored.cast()) };
@@ -123,7 +118,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                         -1
                     };
                     mr.dist_rpay[i] = if ((run.common_keys() >> i) & 1) != 0 { mr.rpay[i] } else { -1 };
-                    if mr.rpay[i] >= 0 && mr.has_count_rows && sift_agg_key_generic(spec, k) {
+                    if mr.rpay[i] >= 0 && mr.has_count_rows && sift_agg_key_generic(&*spec, k) {
                         crate::common::host_free_ptr(m);
                         return Ok(());
                     }

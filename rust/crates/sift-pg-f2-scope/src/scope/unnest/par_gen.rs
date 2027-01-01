@@ -178,7 +178,7 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     let key_slots = unsafe { opt_slice(p.key_slot, sp.keys.len()) };
     for (i, c) in sp.keys.iter().enumerate() {
         let cls = agg_class_of_oid(c.typid);
-        if unsafe { sift_agg_key_generic(u.spec, c) } {
+        if unsafe { sift_agg_key_generic(&*u.spec, c) } {
             return None;
         }
         plan.key[i] = slot_to_src(u, key_slots[i], c.typid)?;

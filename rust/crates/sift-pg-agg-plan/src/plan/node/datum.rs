@@ -210,10 +210,6 @@ pub(crate) fn type_generic(typid: u32) -> Result<bool, SiftError> {
     Ok(agg_type_is_generic(b, agg_class(b)))
 }
 
-/// Checks `sift_agg_key_generic`.
-///
-/// # Safety
-/// `s` and `c` must be valid pointers.
 pub fn key_is_generic(spec: &CSiftAggSpec, col: &CSiftAggCol) -> Result<bool, sift_host::SiftError> {
     let b = base_type(col.typid)?;
     let text_by_coll = agg_class(b) == (SAGG_C_TEXT as i32) && col.collid != 0 && !text_bytes_equal(col.collid)?;
@@ -221,9 +217,8 @@ pub fn key_is_generic(spec: &CSiftAggSpec, col: &CSiftAggCol) -> Result<bool, si
     let is_extract = col.derive > 0 && spec.derive[(col.derive - 1) as usize].kind == SVD_EXTRACT;
     Ok(is_gen && !is_extract)
 }
-pub unsafe extern "C" fn sift_agg_key_generic(s: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    // SAFETY: C passes a live specification and one of its columns.
-    rs_out(|| unsafe { key_is_generic(&*s, &*c) })
+pub fn sift_agg_key_generic(spec: &CSiftAggSpec, col: &CSiftAggCol) -> bool {
+    rs_out(|| key_is_generic(spec, col))
 }
 
 /// Converts row `r` of a native `SiftVec` to a PG `Datum` (`sift_agg_native_datum`).
@@ -238,22 +233,12 @@ pub unsafe extern "C" fn sift_agg_native_datum(v: *const CSiftVec, r: u16, typid
     })
 }
 
-/// Builds a PG `Numeric` Datum from base-2^64 words (`sift_agg_numeric_from_words`).
-///
-/// # Safety
-/// `words` must point to `nwords` readable `u64` words (`1 <= nwords <= 4`).
+/// Builds a PG `Numeric` Datum from one to four base-2^64 words.
 pub fn numeric_from_words(words: &[u64], negative: bool, scale: c_int) -> Result<usize, sift_host::SiftError> {
     let (digits, n, weight) = numeric_words_to_pg_digits(words, scale);
     numeric_wire(&digits[..n], weight, if negative { 0x4000 } else { 0 }, scale)
 }
-pub unsafe extern "C" fn sift_agg_numeric_from_words(
-    words: *const u64,
-    nwords: c_int,
-    negative: bool,
-    scale: c_int,
-) -> usize {
-    // SAFETY: C passes `nwords` readable words.
-    let words = unsafe { sift_pg_base::guard::opt_slice(words, nwords.clamp(0, 4) as usize) };
+pub fn sift_agg_numeric_from_words(words: &[u64], negative: bool, scale: c_int) -> usize {
     rs_out(|| numeric_from_words(words, negative, scale))
 }
 

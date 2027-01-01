@@ -363,7 +363,7 @@ c_unsafe fn sift_quarantine_net(index: *mut sift_abi::HostRel, meta_flags: u32);
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_quarantine_require(index: &sift_abi::HostRel, what: &core::ffi::CStr);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot);
+rs_unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64);
 #[cfg(feature = "host-pg")]

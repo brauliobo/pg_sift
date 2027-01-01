@@ -152,10 +152,7 @@ pub(crate) use sift_pg_agg_plan::plan::pb::refuse::sift_agg_arms_noted;
 pub(crate) use sift_pg_agg_plan::plan::qual::exports::sift_agg_json_text_unambiguous;
 pub(crate) use sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec;
 pub(crate) use sift_pg_f2_storage::storage::root::stor::proj::sift_derived_proj_orderable;
-#[inline]
-pub(crate) unsafe fn sift_agg_key_generic(spec: *const c_void, col: *const c_void) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec.cast(), col.cast()) }
-}
+pub(crate) use sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic;
 #[inline]
 pub(crate) unsafe fn sift_agg_par_end(par: *mut SiftAggParScan) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_end(par.cast()) }

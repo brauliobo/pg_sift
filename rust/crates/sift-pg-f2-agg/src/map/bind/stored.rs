@@ -419,7 +419,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
                 && k.dim == rdim
                 && k.scale == 0
                 && sift_agg_type_native(k.typid)
-                && !sift_agg_key_generic(spec, k)
+                && !sift_agg_key_generic(&*spec, k)
                 && no_bin
             {
                 continue;

@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, sc
         let p10 = POW10[pad as usize];
         if mag > u128::MAX / p10 {
             let words = [mag as u64, (mag >> 64) as u64];
-            return crate::host::sift_agg_numeric_from_words(words.as_ptr(), 2, neg, scale) as u64;
+            return crate::host::sift_agg_numeric_from_words(&words, neg, scale) as u64;
         }
         let mut u = mag * p10;
         let mut raw_d = [0u16; 16];

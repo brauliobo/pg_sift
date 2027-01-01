@@ -106,10 +106,8 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
         } else {
             sets.iter().filter(|&&mask| mask != 0).count() as i32
         };
-        let mut has_gen_key = false;
-        for i in 0..(&*spec).keys.len() {
-            has_gen_key |= sift_agg_key_generic(spec, (*spec).keys.as_ptr().add(i));
-        }
+        let spec_keys = &(*spec).keys;
+        let has_gen_key = spec_keys.iter().any(|key| sift_agg_key_generic(&*spec, key));
         let mut has_dist = false;
         for j in 0..(&*spec).calls.len() {
             has_dist |= is_distinct_kind((&*spec).calls[j].kind);
@@ -138,7 +136,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
             let k = (*spec).keys.as_ptr().add(i);
             let e = list_nth_ptr(((*t).inputs).cast::<PgList>().as_ref(), i32::from((*k).attno) - 1);
             let typid = c_try(|| getBaseType(exprType(e.cast())))?;
-            let is_gen = sift_agg_key_generic(spec, k);
+            let is_gen = sift_agg_key_generic(&*spec, &*k);
             let bv = if is_gen { pg_type_len_byval(typid)?.1 } else { true };
             keys[i] = CTwoGenKeyMeta {
                 is_generic: is_gen,

@@ -354,7 +354,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 54 => a.root = single_rel_query_impl(p0.cast(), p1.cast(), u64_p(p2), p3.cast())?.cast(),
                 58 => a.action = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((a.type_id) as u32))) }?,
                 59 => a.action = u64::from(crate::plan::node::datum::type_native(a.type_id as u32)?),
-                60 => a.action = unsafe { pg_try_call(|| u64::from(sift_agg_key_generic(p0.cast(), p1.cast()))) }?,
+                60 => a.action = unsafe { pg_try_call(|| u64::from(sift_agg_key_generic(&*p0.cast(), &*p1.cast()))) }?,
                 action => {
                     return Err(SiftError::invariant(format!("sift planner: no action {action}")));
                 }

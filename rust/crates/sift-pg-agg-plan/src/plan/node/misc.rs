@@ -99,7 +99,7 @@ pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 
-pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot) {
+pub unsafe fn sift_agg_window_finish_tlist(plan: *mut sift_abi::handles::SiftPlanSnapshot) {
     unsafe {
         rs_void(|| {
             let Some(plan_r) = PgRef::<Plan>::from_raw(plan.cast()) else {

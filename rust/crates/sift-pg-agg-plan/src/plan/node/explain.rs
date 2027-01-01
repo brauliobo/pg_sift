@@ -179,7 +179,7 @@ fn explain_computed_key(e: PgRef<'_, Node>, dpctx: PgListRef<'_, Node>) -> Resul
         Ok(format!("{expr_s}{step_txt}"))
     }
 }
-pub unsafe extern "C" fn sift_agg_deparse_planning(
+pub unsafe fn sift_agg_deparse_planning(
     root: *mut sift_abi::HostPlannerInfo,
     e: *mut PgNode,
     prefix: bool,
