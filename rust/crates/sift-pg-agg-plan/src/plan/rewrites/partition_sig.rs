@@ -46,8 +46,8 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
         s.push(u8::from(p.is_table));
         s.extend_from_slice(&natts.to_le_bytes());
         if let Some(ix) = inputs.source_index {
-            let h0 = util::list_hash_impl(ix.indexprs().as_ptr().cast())?;
-            let h1 = util::list_hash_impl(ix.indpred().as_ptr().cast())?;
+            let h0 = util::list_hash_impl(ix.indexprs())?;
+            let h1 = util::list_hash_impl(ix.indpred())?;
             for v in [ix.ncolumns(), ix.nkeycolumns(), i32::from(ix.pred_ok())] {
                 s.extend_from_slice(&v.to_le_bytes());
             }

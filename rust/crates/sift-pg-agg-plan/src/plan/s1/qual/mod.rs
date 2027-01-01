@@ -65,7 +65,7 @@ pub fn store_ops_for_oid(a0: *mut PgNode, a1: u64, a2: u64, i1: i64) -> Result<u
                 Ok(out[0])
             };
         }
-        Ok(u64::from(unsafe { input_holds_impl(a0.cast(), i1 as i32, a2 as u32)? }))
+        Ok(u64::from(unsafe { input_holds_impl(&*a0.cast(), i1 as i32, a2 as u32)? }))
     };
     out[0] = value?;
     Ok(out[0])

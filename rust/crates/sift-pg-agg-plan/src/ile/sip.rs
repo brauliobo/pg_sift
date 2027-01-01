@@ -439,9 +439,9 @@ unsafe fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Res
         inp.par = (&raw const st.par_state).cast();
     }
     let inner = rel_open_impl(
-        estate.as_ptr(),
+        estate,
         &inp,
-        if pushed.is_null() { ptr::null() } else { quals_buf.as_ptr().cast() },
+        if pushed.is_null() { None } else { unsafe { PgRef::from_raw(quals_buf.as_ptr().cast()) } },
         false,
     )?
     .cast::<CSiftAggSource>();
@@ -642,7 +642,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
                         nstaged: 0,
                         pad_36: [0; 20],
                     };
-                    rel_par_plan_impl(estate.cast(), &inp, PgRef::from_raw((&raw mut st.par_plan).cast()))?;
+                    rel_par_plan_impl(planner::live(estate)?, &inp, &mut st.par_plan)?;
                     let n_blocks = native::explain_raw(5, leaf_ptr(st.par_sip), 0, 0, 0)?[0] as u32;
                     let layout = sift_rs_sip_dsm_layout(
                         mem::size_of::<CSipParDsm>(),

@@ -72,10 +72,10 @@ pub(super) fn scan_tlist_has(
     if tl.is_empty() {
         return Ok(false);
     }
-    let eh = util::node_hash_impl(e)?;
+    let eh = util::node_hash_impl(Some(e_r))?;
     for te in tl.iter().flatten() {
         let cand = super::node_ptr(te.expr());
-        if cand == e || (util::node_hash_impl(cand)? == eh && pg_equal(cand, e)?) {
+        if cand == e || (util::node_hash_impl(te.expr())? == eh && pg_equal(cand, e)?) {
             return Ok(true);
         }
     }

@@ -7,7 +7,6 @@ use sift_col_am::expr_plan::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb::{self as native_ast, pg_node_list, with_pg_children};
 /// The type of a constant, whether it is NULL, and its value when it is an integer.
 pub(crate) fn int_const(constant: u64) -> (u32, bool, i64) {
@@ -84,7 +83,7 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok((ast::relabel_argument(nptr(rl))?, ast::relabel_type(nptr(rl))? as u32))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
-        Ok(ast::interval_constant(unsafe { PgRef::from_raw(nptr(c)) })? != 0)
+        Ok(ast::interval_constant(nptr(c))? != 0)
     }
     fn volatile_or_srf(&self, n: u64) -> Result<bool, SiftError> {
         Ok(ast::volatile(nptr(n))? != 0)

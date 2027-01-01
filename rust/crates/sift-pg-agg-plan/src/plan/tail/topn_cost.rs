@@ -119,8 +119,8 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     if !bound {
         return Ok(false);
     }
-    let mut atts: [c_int; 2] = [lead, a1];
-    crate::ile::util::rel_sorted_by_impl(p.relid, p.is_table, atts.as_mut_ptr().cast(), 2)
+    let atts = [lead, a1];
+    crate::ile::util::rel_sorted_by_impl(p.relid, p.is_table, &atts)
 }
 use super::topn_rows::sort_exprs_cost;
 pub fn offset_rows(q: PgRef<'_, sys::Query>) -> f64 {

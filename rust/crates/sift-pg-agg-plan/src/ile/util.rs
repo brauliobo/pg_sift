@@ -1,3 +1,4 @@
+use super::key_rels::{Expr, Rel, Root, raw};
 use super::{jsonpath, native};
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{pg_fields, sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno};
@@ -9,17 +10,18 @@ use crate::ile::pg::{
     TAG_VAR, TAG_XIDLIST, children_of, expr_type, list_first, list_len, node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
-use crate::pg::NodeOpt;
 use crate::plan::abi::unnest::CLit;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::{Node, pg as sys};
+
 use sift_abi::handles::{SiftAggSource, SiftAggVexpr, SiftCardStatsView};
-use sift_abi::{HostRelOptInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{borrow::PgRef, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -44,54 +46,38 @@ pub(crate) fn force_price_impl(p: PgRef<'_, Path>) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut Path) {
     ile_pg_entry!((), { force_price_impl(unsafe { planner::live(p)? }) })
 }
-pub unsafe fn sift_agg_live_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+pub fn live_paths(
+    root: Option<Root<'_>>,
     stage: c_int,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
-    extra: *mut PgNode,
+    input: Option<Rel<'_>>,
+    output: Option<Rel<'_>>,
+    extra: Expr<'_>,
+    outer: bool,
 ) {
-    if crate::hooks::sift_store_ops_count() == 0 {
+    if !outer && crate::hooks::sift_store_ops_count() == 0 {
         return;
     }
     ile_pg_entry!((), {
-        native::hooks(0, root as *mut _, stage as i64 as u64, input_rel as *mut _, output_rel.cast(), extra as *mut _)?;
-        Ok(())
-    })
-}
-pub unsafe fn sift_agg_live_outer_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    stage: c_int,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
-    extra: *mut PgNode,
-) {
-    ile_pg_entry!((), {
-        let has_ops = native::store_bool(0, 0, 0)?;
-        let has_ext = native::store_bool(1, 0, 0)?;
-        let fl = sift_rs_live_outer_flags(has_ops, has_ext, stage == UPPERREL_GROUP_AGG);
-        if (fl & 1) != 0 {
-            if let (Some(rr), Some(ir), Some(or), er) = unsafe {
-                (
-                    sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(input_rel.cast()),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(extra.cast()),
-                )
-            } {
-                let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(rr, ir, or, er);
+        let flags = if outer {
+            sift_rs_live_outer_flags(
+                native::store_bool(0, 0, 0)?,
+                native::store_bool(1, 0, 0)?,
+                stage == UPPERREL_GROUP_AGG,
+            )
+        } else {
+            1
+        };
+        let planner = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+        let left = input.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>());
+        let right = output.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+        if flags & 1 != 0 {
+            if outer && let (Some(root), Some(input), Some(output)) = (root, input, output) {
+                let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(root, input, output, extra);
             }
-            native::hooks(
-                1,
-                root as *mut _,
-                stage as i64 as u64,
-                input_rel as *mut _,
-                output_rel.cast(),
-                extra as *mut _,
-            )?;
+            native::hooks(u64::from(outer), planner, stage as i64 as u64, left, right, raw(extra))?;
         }
-        if (fl & 2) != 0 {
-            native::hooks(2, root as *mut _, input_rel, output_rel as *mut _, extra, ptr::null_mut())?;
+        if flags & 2 != 0 {
+            native::hooks(2, planner, left, right, raw(extra), ptr::null_mut())?;
         }
         Ok(())
     })
@@ -103,9 +89,8 @@ pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool 
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_ordered_impl(relid, is_table) })
 }
-pub(crate) unsafe fn input_holds_impl(inp: *const SiftAggInputC, att: c_int, cls: u32) -> Result<bool, SiftError> {
-    // SAFETY: caller provides a live `SiftAggInputC`.
-    let i = unsafe { &*inp };
+/// SAFETY: the input keeps its partition attribute map live for all keys.
+pub(crate) unsafe fn input_holds_impl(i: &SiftAggInputC, att: c_int, cls: u32) -> Result<bool, SiftError> {
     let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
     if ops.is_null() {
         return Ok(false);
@@ -122,17 +107,27 @@ pub(crate) unsafe fn input_holds_impl(inp: *const SiftAggInputC, att: c_int, cls
     )
 }
 pub unsafe extern "C" fn sift_agg_input_holds(inp: *const SiftAggInputC, att: c_int, cls: u32) -> bool {
-    ile_pg_entry!(false, { unsafe { input_holds_impl(inp, att, cls) } })
+    ile_pg_entry!(false, { unsafe { input_holds_impl(&*inp, att, cls) } })
 }
-pub(crate) fn rel_sorted_by_impl(relid: u32, is_table: bool, atts: *const c_int, n: c_int) -> Result<bool, SiftError> {
+pub(crate) fn rel_sorted_by_impl(relid: u32, is_table: bool, atts: &[c_int]) -> Result<bool, SiftError> {
     let ord = store_order_ops(relid, is_table)?;
     if ord.is_null() {
         return Ok(false);
     }
-    native::store_stats_bool(1, ord, u64::from(relid), u64::from(is_table), atts as *mut PgNode, n as i64 as u64, 0)
+    native::store_stats_bool(
+        1,
+        ord,
+        u64::from(relid),
+        u64::from(is_table),
+        atts.as_ptr().cast_mut().cast::<PgNode>(),
+        atts.len() as u64,
+        0,
+    )
 }
 pub unsafe extern "C" fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts: *const c_int, n: c_int) -> bool {
-    ile_pg_entry!(false, { rel_sorted_by_impl(relid, is_table, atts, n) })
+    ile_pg_entry!(false, {
+        rel_sorted_by_impl(relid, is_table, unsafe { crate::guard::opt_slice(atts, n.max(0) as usize) })
+    })
 }
 pub(crate) fn rel_card_view_impl(reloid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
     let ops = store_ops_for_oid(reloid, is_table)?;
@@ -167,18 +162,18 @@ pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftErr
     native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
 }
 pub(crate) fn rel_open_impl(
-    estate: *mut sift_abi::PgExecutorState,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
     inp: &SiftAggInputC,
-    quals: *const SiftAggVexpr,
+    quals: Option<PgRef<'_, SiftAggVexpr>>,
     sorted: bool,
 ) -> Result<*mut SiftAggSource, SiftError> {
     Ok(native::store_stats_ptr(
         5,
         u64::from(inp.indexoid),
         u64::from(inp.is_table),
-        estate,
+        estate.as_ptr(),
         ptr::from_ref(inp).cast_mut().cast::<PgNode>(),
-        quals.cast_mut(),
+        quals.map_or(ptr::null_mut(), PgRef::as_ptr),
         u64::from(sorted),
     )?
     .cast())
@@ -191,7 +186,7 @@ pub unsafe extern "C" fn sift_agg_rel_open(
 ) -> *mut SiftAggSource {
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: C caller provides a valid `SiftAggInputC`.
-        rel_open_impl(estate, unsafe { &*inp }, quals, sorted)
+        unsafe { rel_open_impl(planner::live(estate)?, &*inp, PgRef::from_raw(quals), sorted) }
     })
 }
 pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
@@ -202,22 +197,29 @@ pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     native::store_stats_bool(6, ops, 0, 0, 0, 0, 0)
 }
 pub fn rel_par_plan_impl(
-    estate: *mut sift_abi::PgExecutorState,
+    estate: PgRef<'_, sift_abi::PgExecutorState>,
     inp: &SiftAggInputC,
-    out: NodeOpt<'_>,
+    out: &mut sift_pg_agg_abi::f1_abi_ws::SiftParPlanC,
 ) -> Result<(), SiftError> {
     let ops = store_ops_for_oid(inp.indexoid, inp.is_table)?;
     if ops.is_null() || !native::store_stats_bool(6, ops, 0, 0, 0, 0, 0)? {
         return Err(SiftError::invariant(format!("relation {} has no parallel source planner", inp.indexoid)));
     }
-    native::store_stats(7, ops, estate, ptr::from_ref(inp).cast_mut().cast::<PgNode>(), out.as_ptr(), 0, 0)?;
+    native::store_stats(
+        7,
+        ops,
+        estate.as_ptr(),
+        ptr::from_ref(inp).cast_mut().cast::<PgNode>(),
+        ptr::from_mut(out),
+        0,
+        0,
+    )?;
     Ok(())
 }
 /* ---- node_hash & list_hash ---- */
-pub fn node_hash_impl(n: *const PgNode) -> Result<u64, SiftError> {
-    if n.is_null() {
-        return Ok(0);
-    }
+pub fn node_hash_impl(expr: Expr<'_>) -> Result<u64, SiftError> {
+    let Some(node) = expr else { return Ok(0) };
+    let n = raw(expr);
     let tag = node_tag(n);
     let mut h = tag as u64;
     match tag {
@@ -250,23 +252,24 @@ pub fn node_hash_impl(n: *const PgNode) -> Result<u64, SiftError> {
             Ok(sift_rs_hash_combine64(h, sh))
         }
         TAG_OPEXPR | TAG_FUNCEXPR | TAG_BOOLEXPR => {
-            let (head, args) = match tag {
-                TAG_OPEXPR => (pg_fields::operator(n as *const _), pg_fields::op_args(n as *const _).cast::<PgNode>()),
-                TAG_FUNCEXPR => (pg_fields::function(n as *const _), pg_fields::func_args(n as *const _)),
-                _ => (native_ast::bool_kind(n as *const _), crate::pg::node_ptr(native_ast::bool_args(n as *const _))),
+            let (head, args) = if let Some(op) = node.cast::<sys::OpExpr>() {
+                (u64::from(op.opno()), op.args())
+            } else if let Some(func) = node.cast::<sys::FuncExpr>() {
+                (u64::from(func.funcid()), func.args())
+            } else if let Some(boolean) = node.cast::<sys::BoolExpr>() {
+                (native_ast::bool_kind(n) & 0xffff_ffff, boolean.args())
+            } else {
+                return Err(SiftError::invariant("unexpected expression tag"));
             };
-            let head = head & 0xffff_ffff;
-            let args = args;
-            Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, head), node_hash_impl(args)?))
+            Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, head), node_hash_impl(args.node())?))
         }
-        TAG_LIST => Ok(sift_rs_hash_combine64(h, list_hash_impl(n.cast())?)),
+        TAG_LIST => Ok(sift_rs_hash_combine64(h, list_hash_impl(node.list().unwrap_or(PgListRef::NIL))?)),
         _ => Ok(h),
     }
 }
-pub fn list_hash_impl(l: *const PgList) -> Result<u64, SiftError> {
-    let iter = crate::plan::host::client::list_ptrs(l.cast());
-    let mut h = iter.len() as u64;
-    for item in iter {
+pub fn list_hash_impl(l: PgListRef<'_, Node>) -> Result<u64, SiftError> {
+    let mut h = l.len() as u64;
+    for item in l.iter() {
         h = sift_rs_hash_combine64(h, node_hash_impl(item)?);
     }
     Ok(h)

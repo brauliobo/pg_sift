@@ -173,7 +173,7 @@ fn sorted_input(inp: &mut CSiftAggInput, id: &Idiom, oid: u32, is_table: bool) -
             return Ok(false);
         }
         let atts = [i32::from(inp.col[ks as usize].attno), i32::from(inp.col[ts as usize].attno)];
-        if !crate::ile::util::rel_sorted_by_impl(oid, is_table, atts.as_ptr().cast(), 2)? {
+        if !crate::ile::util::rel_sorted_by_impl(oid, is_table, &atts)? {
             return Ok(false);
         }
         for v in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(id.projected.cast()) {

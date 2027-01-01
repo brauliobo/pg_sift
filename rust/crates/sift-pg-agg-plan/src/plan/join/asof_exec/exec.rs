@@ -243,9 +243,15 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
         }
     }
     feed.ncols = inp.ncols as usize;
-    feed.src =
-        crate::ile::util::rel_open_impl(estate.cast(), unsafe { &*ptr::from_ref(&inp).cast() }, ptr::null(), true)?
-            .cast();
+    feed.src = unsafe {
+        crate::ile::util::rel_open_impl(
+            sift_pg_base::pg::planner::live(estate)?,
+            &*ptr::from_ref(&inp).cast(),
+            None,
+            true,
+        )?
+    }
+    .cast();
     let args = [crate::pg::node_ptr(u64::from(st.hdr[1] != 0)), ptr::from_mut(&mut *feed).cast()];
     let mut ap = crate::plan::host::operations::ApJoinExec {
         action: 10,

@@ -419,23 +419,23 @@ pub fn make_operator(
     };
     Ok(value? as usize as u64)
 }
-pub fn interval_constant(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+pub fn interval_constant(a0: *mut PgNode) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
-    if a0.is_none() || node_tags(a0.as_ptr(), false).1 != 7 {
+    if a0.is_null() || node_tags(a0, false).1 != 7 {
         return {
             out[0] = 0;
             Ok(out[0])
         };
     }
-    let nl = fd_get(a0.as_ptr(), FD_CONST_CONSTISNULL);
-    let ty = fd_get(a0.as_ptr(), FD_CONST_CONSTTYPE);
+    let nl = fd_get(a0, FD_CONST_CONSTISNULL);
+    let ty = fd_get(a0, FD_CONST_CONSTTYPE);
     if nl != 0 || ty != 1186 {
         return {
             out[0] = 0;
             Ok(out[0])
         };
     }
-    let interval = inspect::interval(a0.as_ptr());
+    let interval = inspect::interval(a0);
     out[0] = u64::from(interval.month == 0 && interval.day == 0 && interval.time == 0);
     Ok(out[0])
 }

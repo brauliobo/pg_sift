@@ -101,7 +101,7 @@ impl<'a> QualSet<'a> {
     fn build(quals: PgListRef<'a, sys::Node>) -> Result<Self, SiftError> {
         let mut ents = Vec::with_capacity(quals.len());
         for q in quals.iter().flatten() {
-            let h = backend::sift_range::index_paths::node_hash(q.as_ptr().cast())?;
+            let h = backend::sift_range::index_paths::node_hash(Some(q))?;
             ents.push((h, q));
         }
         sift_host::sort::sort_by_key(&mut ents[..], |&(hash, _)| hash);

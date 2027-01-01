@@ -80,7 +80,10 @@ pub fn table_open(
         let r = opened;
         let snap = fd_ptr(a2, FD_ESTATE_ES_SNAPSHOT);
         source_enter_impl(r.cast(), a1 != 0, snap.cast())?;
-        out[1] = rel_open_impl(a2.cast(), unsafe { &*a3.cast() }, a4.cast(), false)?.cast();
+        out[1] = unsafe {
+            rel_open_impl(sift_pg_base::pg::planner::live(a2)?, &*a3.cast(), PgRef::from_raw(a4.cast()), false)?
+        }
+        .cast();
         r.cast()
     };
     Ok((out[0].cast(), out[1].cast()))
