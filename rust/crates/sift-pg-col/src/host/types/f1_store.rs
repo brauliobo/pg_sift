@@ -13,7 +13,9 @@ use crate::abi::sift_types::SiftColDef;
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::scope::journal::SiftConnStampC;
 use core::cell::{Cell, UnsafeCell};
-use core::ffi::{c_char, c_int, c_void};
+#[cfg(feature = "testing")]
+use core::ffi::c_char;
+use core::ffi::{c_int, c_void};
 use core::fmt;
 use core::mem::{ManuallyDrop, offset_of, size_of};
 use core::ptr;
