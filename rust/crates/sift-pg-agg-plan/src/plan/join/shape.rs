@@ -9,7 +9,7 @@ use crate::plan::join::pg::{
     bms_copy, bms_del, bms_from_u32s, bms_is_subset, bms_members, bms_overlap, bms_singleton, bms_union, list_append,
     list_concat_copy, p_u64, pg_cost_gucs, pg_var_info, u64_p,
 };
-use crate::plan::join::pg::{dim_path, dim_probe, dim_rel, dim_rels, shape_fact};
+use crate::plan::join::pg::{dim_path, dim_probe, dim_rel, dim_rels, shape_fact, u64_node, u64_set};
 use crate::plan::join::push;
 use crate::plan::join::search::exports::{Dimension, join_dim_rel_ok};
 use sift_abi::{PgList, PgNode};
@@ -177,8 +177,8 @@ pub fn join_one_dim(root: PgRef<'_, sys::Node>, rels: u64, sh: &mut CSiftAggJoin
             return Ok(false);
         }
     }
-    let dim_rels = node_ptr(bms_del(bms_copy(rels)?, frelid as i32)?);
-    join_add_dim(sh, unsafe { PgSet::from_raw(dim_rels.cast()) }, SAGG_J_INNER_EQUI)
+    let dim_rels = bms_del(bms_copy(rels)?, frelid as i32)?;
+    join_add_dim(sh, u64_set(dim_rels), SAGG_J_INNER_EQUI)
 }
 fn fill_probe_atts(
     sh: &CSiftAggJoinShape,
@@ -296,9 +296,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
                 {
                     pr = node_ptr(
                         join_host::structs::case_when(
-                            unsafe {
-                                PgRef::from_raw(client::list_node(crate::pg::u64_ptr::<PgList>(cx[0]), 0).cast())
-                            },
+                            u64_node(u64_p(client::list_node(crate::pg::u64_ptr::<PgList>(cx[0]), 0))),
                             None,
                         )?[1],
                     )

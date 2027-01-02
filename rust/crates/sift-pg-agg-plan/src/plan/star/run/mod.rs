@@ -116,9 +116,12 @@ impl CSiftAggStarRun {
         // SAFETY: `x` is initialized via `init_ptrs` from a live `CSiftAggExt`.
         unsafe { &*self.x }
     }
+    pub(crate) fn mem_used(&mut self) -> Result<(), SiftError> {
+        unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut self.mt).cast())) }.map(|_| ())
+    }
     #[inline]
     pub(crate) fn as_node(&self) -> NodeOpt<'_> {
-        unsafe { PgRef::from_raw(ptr::from_ref(self).cast()) }
+        crate::plan::join::pg::ref_as_node(self)
     }
     star_indexed_opt!(leaves_ref: leaves -> RustDimLeaves, found: found -> CSiftAggFound);
     #[inline]

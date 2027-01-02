@@ -266,7 +266,7 @@ fn resolve_subquery<'pg>(
         }
         ps_r = sub_r;
     }
-    Ok((unsafe { PgRef::from_raw(node_ptr(cur)) }, ps_r))
+    Ok((crate::plan::join::pg::u64_node(cur), ps_r))
 }
 struct CanonCtx {
     params: u64,

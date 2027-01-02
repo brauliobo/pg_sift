@@ -158,8 +158,8 @@ fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Resul
     let (inner_v, outer_v, _) = s1_special_vars()?;
     let (inner16, outer16) = (inner_v & 0xffff, outer_v & 0xffff);
     loop {
-        let te =
-            star_lazy::tle_by_resno(unsafe { PgRef::from_raw(ps) }, resno as u16 as u64)?.as_ptr().cast::<PgNode>();
+        let ps_r = unsafe { PgRef::from_raw(ps) };
+        let te = star_lazy::tle_by_resno(ps_r, resno as u16 as u64)?.as_ptr().cast::<PgNode>();
         if te.is_null() {
             return Ok(None);
         }
@@ -180,7 +180,7 @@ fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Resul
         if ps == stop.as_ptr() {
             return Ok(unsafe { PgRef::from_raw(e) });
         }
-        let info = star_lazy::planstate_plan_fields(unsafe { PgRef::from_raw(ps) })?;
+        let info = star_lazy::planstate_plan_fields(ps_r)?;
         if info.3 != 0 {
             let srel = (info.0 >> 16) as u32;
             if vno != srel {
@@ -430,7 +430,7 @@ fn pick_ix(
             let pred0 = star_leaves::index_predicate(ix.node().as_ptr())?.cast::<PgNode>();
             let mut pok = pred0.is_null() || (scix != 0 && star_leaves::relation_info(ix.node())? as u32 == scix);
             if !pok && quals.is_some() {
-                let pred = unsafe { PgRef::from_raw(node_ptr(native_ast::copy(pred0.cast_const())?)) };
+                let pred = crate::plan::join::pg::u64_node(native_ast::copy(pred0.cast_const())?);
                 if srel != 1 {
                     let _ = qual::change_vars(pred, 1, u64::from(srel))?;
                 }

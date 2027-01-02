@@ -59,7 +59,7 @@ impl FBuild<'_> {
         if self.canon.is_some() && !bytes.is_empty() {
             let _ = ast::bytes_put(
                 crate::pg::opt_abi(self.canon),
-                unsafe { PgRef::from_raw(bytes.as_ptr() as *mut PgNode) },
+                crate::plan::join::pg::ref_as_node(&bytes[0]),
                 bytes.len() as u64,
             )?;
         }
@@ -76,10 +76,7 @@ impl FBuild<'_> {
         let nf = spec.nfcols as usize;
         let fcol = &spec.fcol;
         for (i, existing) in fcol.iter().take(nf).enumerate() {
-            // SAFETY: both are live columns for the comparison.
-            let (a, b) = unsafe {
-                (PgRef::from_raw(ptr::from_ref(existing).cast()), PgRef::from_raw(ptr::from_ref(&col).cast()))
-            };
+            let (a, b) = (crate::plan::join::pg::ref_as_node(existing), crate::plan::join::pg::ref_as_node(&col));
             if ast::col_same(a, b)? != 0 {
                 return Ok(i as i32);
             }
@@ -93,7 +90,7 @@ impl FBuild<'_> {
         Ok(nf as i32)
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
-        let out = ast::packed_bytes(datum, unsafe { PgRef::from_raw(self.cx.as_ptr().cast()) })?;
+        let out = ast::packed_bytes(datum, crate::plan::join::pg::mcxt_as_node(self.cx))?;
         Ok(CSiftPredStr { bytes: crate::pg::u64_const::<u8>(out.0), len: out.1 as u32 })
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {

@@ -65,7 +65,7 @@ fn pushes_semi_keys(
     let typid = crate::plan::join::pg::pg_expr_type_mod_coll(planner_node(&probe))?.0;
     let class = join_host::ext::aggregate_class(u64::from(typid), 0)?[0] as u32;
     let parse = join_host::structs::planner(planner_node(&root))?[0];
-    let Some(dim_r) = (unsafe { PgRef::from_raw(d.rel.cast()) }) else {
+    let Some(dim_r) = dim_rel(d).ok() else {
         return Ok(false);
     };
     Ok(join_int_key(class, typid)
@@ -90,7 +90,7 @@ fn shape_ok(
     if !dim_rels_ok(planner, sh)?
         || !equivalence_keys(root_r, base_set, sh)?
         || (!sh.series.is_null()
-            && !unsafe { join_host::ext::sift_agg_series_quals(PgRef::from_raw(ptr::from_mut(sh).cast()))? })
+            && !unsafe { join_host::ext::sift_agg_series_quals(crate::plan::join::pg::ref_as_node(sh))? })
     {
         return Ok(None);
     }
@@ -370,7 +370,7 @@ impl JoinFact<'_> {
 impl FactPaths for JoinFact<'_> {
     /// A table reads the rows of its tests from the heap, so it tests rows only for what its columns cannot answer.
     fn compile(&self, p: &mut CAggPlan) -> Result<bool, SiftError> {
-        let flags = join_host::structs::tail::aggregate_flags(unsafe { PgRef::from_raw(ptr::from_mut(p).cast()) })?[0];
+        let flags = join_host::structs::tail::aggregate_flags(crate::plan::join::pg::ref_as_node(p))?[0];
         let has = |bit: u32| (flags >> bit) & 1 != 0;
         let allow_tests = star_allow_row_tests(self.stmt.topk, p.is_table, has(3), has(4));
         if allow_tests && p.is_table && self.only_dims {
@@ -671,7 +671,7 @@ pub(crate) fn lookup_paths_impl(
             refuse::arm_refused_rs("single", AGG_REFUSE_JOIN, Some(&why), false, 0.0)?;
         }
         // SAFETY: join_cut_rels allocates the bitmap in the live planner context.
-        let cut = unsafe { PgSet::from_raw(node_ptr(cut_u).cast()) };
+        let cut = crate::plan::join::pg::u64_set(cut_u);
         let stmt = JoinStmt { input_rel: input_rel.node(), extra, group_exprs, topk: 0, cut };
         try_facts(root.node(), output_rel.node(), &stmt, Some(charge))?;
     }

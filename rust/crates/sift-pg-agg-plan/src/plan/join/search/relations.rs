@@ -221,8 +221,11 @@ pub(crate) fn batch_path_rows(path: PgRef<'_, sys::Path>) -> Result<f64, SiftErr
             let spec =
                 crate::ile::host_spec::unpack_spec(packed.and_then(|n| n.list()).unwrap_or_default(), None)?.as_ptr();
             // SAFETY: unpack owns the spec until the matching free.
-            let numeric = crate::hooks::sift_agg_has_numeric_paths(unsafe { spec.as_ref() });
-            crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(spec.cast()) })?;
+            let numeric = unsafe {
+                let numeric = crate::hooks::sift_agg_has_numeric_paths(spec.as_ref());
+                crate::plan::host::inlines::sift_agg_spec_free(PgRef::from_raw(spec.cast()))?;
+                numeric
+            };
             return Ok(if numeric { 0.0 } else { path.rows() });
         }
         return Ok(if mask & 6 != 0 { path.rows() } else { 0.0 });

@@ -435,7 +435,7 @@ pub fn batch_outer_cols(expr: Option<PgRef<'_, sys::Node>>) -> Result<PgSet<'_>,
     if let Some(e) = expr {
         crate::plan::join::pg::ExprWalk::step(&mut ctx, u64_p(e.as_ptr()))?;
     }
-    Ok(unsafe { PgSet::from_raw(crate::pg::u64_ptr(ctx.cols)) })
+    Ok(crate::plan::join::pg::u64_set(ctx.cols))
 }
 pub fn pipe_batch_eval_filters(
     b: &CSiftPipeBatch,

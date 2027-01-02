@@ -297,7 +297,7 @@ impl Lower<'_> {
                 return Ok(false);
             }
             let mut val_buf = [0u64; 8];
-            if jsonb::jsonb_json_root(opt_abi(rc), unsafe { PgRef::from_raw(val_buf.as_mut_ptr().cast()) })? == 0 {
+            if jsonb::jsonb_json_root(opt_abi(rc), crate::plan::join::pg::ref_as_node(&mut val_buf))? == 0 {
                 return Ok(false);
             }
             let Some(path) = self.doc_path(lhs)? else {
@@ -598,7 +598,5 @@ fn make_varlena_const(
     collid: u32,
 ) -> Result<PgRef<'_, PgNode>, SiftError> {
     use sift_pg_base::pg::McxtOps;
-    memory.switch(|| unsafe {
-        sift_pg_base::pg::planner::live(node_ptr(pg_make_const(ty, val, -1, -1, false, false, collid, false)?))
-    })
+    memory.switch(|| crate::plan::join::pg::u64_live(pg_make_const(ty, val, -1, -1, false, false, collid, false)?))
 }

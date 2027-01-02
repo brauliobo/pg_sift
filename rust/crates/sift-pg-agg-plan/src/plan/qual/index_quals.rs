@@ -94,13 +94,13 @@ pub fn present_leaf_rs(ap: &CAggPlan, att: i32) -> Result<i32, SiftError> {
     if sch.is_null() {
         return Ok(-1);
     }
-    let si = nodes::schema(unsafe { PgRef::from_raw(sch.cast()) });
-    let ncols = si[0] as usize;
-    if ncols == 0 || si[2] == 0 {
-        return Ok(-1);
-    }
     // SAFETY: `si[2]` points to `ncols` `SiftColDef` entries in the live schema `sch`.
     unsafe {
+        let si = nodes::schema(PgRef::from_raw(sch.cast()));
+        let ncols = si[0] as usize;
+        if ncols == 0 || si[2] == 0 {
+            return Ok(-1);
+        }
         let cols = crate::guard::opt_slice(u2p::<SiftColDef>(si[2]), ncols);
         for (c, d) in cols.iter().enumerate() {
             if i32::from(d.attno) == att && d.is_present() {
@@ -150,13 +150,13 @@ fn doc_pres_of(
     let va = v0[1] as i64 as i32;
     let leaf = va - SIFT_AGG_JHELD_VATT;
     let sch = node_ptr(nodes::column_relation(ap.colrel.cast())[0]);
-    let si = nodes::schema(unsafe { PgRef::from_raw(sch.cast()) });
-    let ncols = si[0] as i32;
-    if va < SIFT_AGG_JHELD_VATT || leaf >= ncols {
-        return Ok(None);
-    }
     // SAFETY: `si[2]` points to `ncols` `SiftColDef` entries in `sch`.
     let (attno, present) = unsafe {
+        let si = nodes::schema(PgRef::from_raw(sch.cast()));
+        let ncols = si[0] as i32;
+        if va < SIFT_AGG_JHELD_VATT || leaf >= ncols {
+            return Ok(None);
+        }
         let cols = crate::guard::opt_slice(u2p::<SiftColDef>(si[2]), ncols as usize);
         let d = &cols[leaf as usize];
         (i32::from(d.attno), d.is_present())
@@ -635,7 +635,7 @@ pub fn ql_ext_dispatch(
                 out[0] =
                     u64::from(unsafe { store_table_operand_exact(b as u32, c as i32, a_p.cast(), in_u64[0] != 0) }?);
             } else {
-                let (opno, fam, ct, sc, cn, on) = (
+                let (opno, fam, ct, sc, _cn, on) = (
                     in_u64[0] as u32,
                     in_u64[1] as u32,
                     in_u64[2] as u32,
@@ -643,7 +643,7 @@ pub fn ql_ext_dispatch(
                     node_ptr(in_u64[4]),
                     node_ptr(in_u64[5]),
                 );
-                let tm = expr_type_mod_coll(unsafe { PgRef::from_raw(cn) })?.1;
+                let tm = expr_type_mod_coll(crate::plan::join::pg::u64_node(in_u64[4]))?.1;
                 let ps =
                     if fam != 0 { catalog::operator_strategy(u64::from(opno), u64::from(fam), 0)?.0 as i32 } else { 0 };
                 let pr = if fam != 0 { crate::plan::qual::batch::qual_private_strategy_rs(opno, fam)? } else { 0 };
@@ -753,9 +753,12 @@ pub fn ql_ext_dispatch(
                     let q = copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&b_p)))?;
                     let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
                     let in_filter = ap.in_filter;
-                    let pr = node_ptr(make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?);
+                    let pr_u = make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?;
+                    let pr = node_ptr(pr_u);
                     let mut col = zero_col();
-                    if !in_filter || cols_api::plan_column_rs(a_node, unsafe { borrow_node(pr) }, false, &mut col)? {
+                    if !in_filter
+                        || cols_api::plan_column_rs(a_node, crate::plan::join::pg::u64_node(pr_u), false, &mut col)?
+                    {
                         let arg = if in_filter {
                             idx_var_rs(planner_node(&pr), att - 1)?
                         } else {

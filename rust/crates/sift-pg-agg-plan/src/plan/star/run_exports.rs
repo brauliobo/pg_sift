@@ -161,7 +161,7 @@ fn star_build_deferred_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), Sift
     }
     r.pass[d].dirty = false;
     star_record_and_pair(r)?;
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut r.mt).cast())) }?;
+    r.mem_used()?;
     Ok(())
 }
 pub extern "C" fn sift_agg_star_open_raw(r: Option<&mut CSiftAggStarRun>) {
@@ -342,19 +342,12 @@ pub extern "C" fn sift_agg_star_elem_pushes(
     push: crate::pg::NodeOpt<'_>,
 ) -> c_int {
     let Some(r) = r else { return 0 };
-    unsafe {
-        pg_call_ret(0, || {
-            let mut pushes = [false; SIFT_STAR_MAX_DIMS];
-            let isin = build_intersect_in(r, &mut pushes)?;
-            Ok(star_leaves::star_intersect_pushes(
-                PgRef::from_raw((&raw const isin) as *mut PgNode),
-                elem,
-                dim,
-                key,
-                push,
-            )? as c_int)
-        })
-    }
+    pg_call_ret(0, || {
+        let mut pushes = [false; SIFT_STAR_MAX_DIMS];
+        let isin = build_intersect_in(r, &mut pushes)?;
+        Ok(star_leaves::star_intersect_pushes(crate::plan::join::pg::ref_as_node(&isin), elem, dim, key, push)?
+            as c_int)
+    })
 }
 pub fn sift_agg_star_close(r: &mut CSiftAggStarRun) {
     unsafe {

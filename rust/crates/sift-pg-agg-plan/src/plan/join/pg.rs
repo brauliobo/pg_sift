@@ -62,7 +62,6 @@ pub fn mcxt_create_small<'a>(
     parent: PgRef<'a, sift_abi::HostMemCtx>,
     name: &'static CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'a>, SiftError> {
-    use sift_pg_base::pg::McxtOps;
     Ok(sift_pg_base::pg::PgMemCtx::small(unsafe { sift_pg_base::pg::McxtRef::from_raw(parent.as_ptr()) }, name)?)
 }
 pub fn mcxt_reset(cx: Option<PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
@@ -128,8 +127,30 @@ pub fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>
 }
 pub use crate::pg::p2u as u64_p;
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_sys::pg::{Path, RelOptInfo};
+pub(in crate::plan) fn u64_node<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
+    unsafe { PgRef::from_raw(node_ptr(raw).cast()) }
+}
+pub(in crate::plan) fn u64_live<'a, T>(raw: u64) -> Result<PgRef<'a, T>, SiftError> {
+    unsafe { sift_pg_base::pg::planner::live(node_ptr(raw).cast::<T>()) }
+}
+pub(in crate::plan) fn u64_list<'a, T>(raw: u64) -> PgListRef<'a, T> {
+    unsafe { PgListRef::from_raw(crate::pg::u64_const(raw)) }
+}
+pub(in crate::plan) fn u64_set<'a>(raw: u64) -> PgSet<'a> {
+    unsafe { PgSet::from_raw(crate::pg::u64_ptr(raw)) }
+}
+pub(in crate::plan) fn ref_as_node<'a, T, U>(r: &'a T) -> Option<PgRef<'a, U>> {
+    unsafe { PgRef::from_raw(ptr::from_ref(r).cast()) }
+}
+pub(in crate::plan) fn switch_mcxt(cx: crate::pg::NodeOpt<'_>) -> sift_pg_base::pg::PgMcxtGuard {
+    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) }
+}
+pub(in crate::plan) fn mcxt_as_node<'a>(cx: sift_pg_base::pg::McxtRef<'a>) -> crate::pg::NodeOpt<'a> {
+    unsafe { PgRef::from_raw(cx.as_ptr().cast()) }
+}
 pub(in crate::plan::join) fn dim_probe<'a>(d: &'a CSiftAggJoinDim, k: usize) -> crate::pg::NodeOpt<'a> {
     unsafe { PgRef::from_raw(d.probe[k].cast_mut().cast()) }
 }
@@ -283,14 +304,6 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let (r, rl, b, tl, cl, cp) = (
-                root.cast::<c_void>(),
-                rel,
-                best,
-                (tlist).cast::<c_void>(),
-                clauses.cast::<c_void>(),
-                (custom_plans).cast::<c_void>(),
-            );
             type PlanPathFn = for<'pg> fn(
                 PgRef<'pg, sift_pg_sys::pg::Node>,
                 Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
@@ -306,14 +319,14 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 Some(JoinScan::Push) => Some(push::exec::push_plan_path),
                 _ => None,
             };
-            let plan = match (f, PgRef::from_raw(r.cast()), PgRef::from_raw(b.cast())) {
+            let plan = match (f, PgRef::from_raw(root.cast()), PgRef::from_raw(best.cast())) {
                 (Some(f), Some(rr), Some(br)) => f(
                     rr,
-                    PgRef::from_raw(rl.cast()),
+                    PgRef::from_raw(rel.cast()),
                     br,
-                    PgListRef::from_raw(tl.cast()),
-                    PgListRef::from_raw(cl.cast()),
-                    PgListRef::from_raw(cp.cast()),
+                    PgListRef::from_raw(tlist.cast()),
+                    PgListRef::from_raw(clauses.cast()),
+                    PgListRef::from_raw(custom_plans.cast()),
                 )?,
                 _ => None,
             };

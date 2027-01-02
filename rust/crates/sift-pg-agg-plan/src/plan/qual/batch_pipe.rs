@@ -5,7 +5,7 @@ use crate::pg::{node_ptr, planner_node, u64_const};
 use crate::plan::consts::SIFT_VEC_PAD;
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
-use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{switch_mcxt, u64_p};
 use crate::plan::qual::batch::{
     RustPgQual, SIFT_AGG_BQ_RELID, bq_machine_eligible, bq_machine_runs, bq_plan_ok, bq_step, bq_text_slot,
     eval_null_test, pgqual_filter, pgqual_open, sq_text_clause, u64_list, u64_node,
@@ -264,7 +264,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
             let ql = node_ptr(ast::single_item_list(clause)?);
             if crate::plan::s1::qual::split_machine_clause(
                 self.cx,
-                unsafe { PgRef::from_raw(ql) },
+                u64_node(u64_p(ql)),
                 self.split_in,
                 self.params,
                 self.relid,
@@ -292,10 +292,10 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         Ok(0)
     }
     fn split_add_text_and_compile(&self, machine: &[u64], _texts: &[u64]) -> Result<bool, SiftError> {
-        let ml = node_ptr(pg_list(machine)?);
+        let ml = pg_list(machine)?;
         Ok(crate::plan::s1::qual::compile_split_quals(
             self.cx,
-            unsafe { PgRef::from_raw(ml) },
+            u64_node(ml),
             self.split_in,
             u64_p(self.params.as_ptr()),
             self.relid,
@@ -398,7 +398,7 @@ pub fn bq_open<'a>(
 ) -> Result<PgRef<'a, RustBq<'a>>, SiftError> {
     let cx_p = cx.as_ptr();
     // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast()) };
+    let _mcxt = switch_mcxt(Some(cx));
     let bq_raw = Box::into_raw(Box::new(RustBq {
         program: None,
         steps: Vec::new(),

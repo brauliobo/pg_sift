@@ -293,8 +293,7 @@ pub(super) fn dimension_mask(sh: &CSiftAggJoinShape, target: &RelSet, require_al
         if !star_preserves_only_dim(d.mode) && !(require_all && star_emptied_by_dim(d.mode)) {
             continue;
         }
-        // SAFETY: each dimension keeps its planner-owned relation set.
-        let ids = unsafe { PgSet::from_raw(d.rels.cast()) };
+        let ids = crate::plan::join::pg::dim_rels(d);
         let ids = RelSet::from_slice(&ids.iter().collect::<Vec<_>>());
         if ids.as_slice().iter().all(|&id| target.contains(id)) {
             mask |= 1 << i;

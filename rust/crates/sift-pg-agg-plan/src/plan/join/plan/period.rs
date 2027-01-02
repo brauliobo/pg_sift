@@ -51,9 +51,7 @@ fn eligible(shape: &Shape, id: i32, ri: Clause<'_>) -> Option<usize> {
     (period_mode(d.mode) != 0 && d.nkeys == 0 && clause_level_ok(ri.is_pushed_down(), d.mode)).then_some(id as usize)
 }
 fn usable(node: Node<'_>) -> Found {
-    crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(node.as_ptr().cast())
-    })
+    crate::plan::expr::compile::pgexpr_plan_ok(None, crate::pg::opt_abi(Some(node)))
 }
 fn bound_dimension(root: Root<'_>, shape: &Shape, value: Node<'_>) -> Result<Option<i32>, SiftError> {
     if let Some(var) = plain_var(value) {
@@ -68,8 +66,7 @@ fn bound_dimension(root: Root<'_>, shape: &Shape, value: Node<'_>) -> Result<Opt
         if var.varlevelsup() != 0 || id < 0 || dim.is_some_and(|d| d != id) {
             return Ok(None);
         }
-        // SAFETY: the shape borrows the relation from this planner.
-        if let Some(rel) = unsafe { PgRef::from_raw(shape.dim[id as usize].rel.cast()) }
+        if let Some(rel) = crate::plan::join::pg::dim_rel(&shape.dim[id as usize]).ok()
             && !super::super::search::exports::join_in_target(rel, var)
         {
             return Ok(None);
@@ -196,8 +193,7 @@ fn pair(d: &mut Dim, lo: JoinPeriodBound<'_>, hi: JoinPeriodBound<'_>) -> Found 
     }
     let first = crate::plan::join::pg::dim_rels(d).iter().next().unwrap_or(0);
     let key = host::complex::make_var(first.into(), 0, exprs::type_of(Some(expr))?.into(), u32::MAX.into(), 0)?[0];
-    // SAFETY: make_var allocated the new key in the same planner context.
-    set_period(d, lo.column, unsafe { planner::live(node_ptr(key))? }, Some(expr));
+    set_period(d, lo.column, crate::plan::join::pg::u64_live(key)?, Some(expr));
     Ok(true)
 }
 fn reorder<'a>(old: PgListRef<'a, sys::Node>, seen: &[Clause<'_>]) -> Result<PgListRef<'a, sys::Node>, SiftError> {
@@ -209,7 +205,7 @@ fn reorder<'a>(old: PgListRef<'a, sys::Node>, seen: &[Clause<'_>]) -> Result<PgL
             .collect();
         let replacement = crate::plan::host::join::complex::make_list(&ordered)?.as_ptr().cast::<sift_abi::PgNode>();
         list_free(u64_p(old.as_ptr()))?;
-        return Ok(unsafe { PgListRef::from_raw(replacement.cast()) });
+        return Ok(crate::plan::join::pg::u64_list(u64_p(replacement)));
     }
     Ok(old)
 }

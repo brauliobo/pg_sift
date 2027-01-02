@@ -70,7 +70,7 @@ pub fn conjuncts_impl(clause: Option<PgRef<'_, sys::Node>>) -> Result<PgListRef<
     } else {
         node_ptr(run_ql(39, &[u64_p(p)])?)
     };
-    Ok(unsafe { PgListRef::from_raw(list.cast()) })
+    Ok(crate::plan::join::pg::u64_list(u64_p(list)))
 }
 fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let p: *mut CAggPlan = ap;
@@ -241,7 +241,7 @@ pub(crate) fn guarded_qual_impl<'pg>(
     } else {
         node_ptr(run_ql(40, &[u64_p(root.as_ptr()), u64_p(rel.as_ptr()), u64_p(ri.as_ptr())])?)
     };
-    Ok(unsafe { PgRef::from_raw(q) })
+    Ok(u64_node(u64_p(q)))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(

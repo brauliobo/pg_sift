@@ -153,8 +153,10 @@ fn dim_values(f: &DimFeed, row: u32, values: &mut [u64], nulls: &mut [bool], ret
 }
 fn dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> {
     if f.nvalues > 0 {
-        mcxt_reset(unsafe { PgRef::from_raw(f.retained.cast()) })?;
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(f.retained.cast()) };
+        let _mcxt = unsafe {
+            mcxt_reset(PgRef::from_raw(f.retained.cast()))?;
+            sift_pg_base::pg::PgMcxtGuard::switch(f.retained.cast())
+        };
         let mut sv = [0u64; SIFT_AGG_MAX_COLS];
         let mut sn = [false; SIFT_AGG_MAX_COLS];
         dim_values(f, tag as u32, &mut sv, &mut sn, true)?;
@@ -250,20 +252,22 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
             feed.col[i] = inp.col[sl as usize];
         }
         crate::plan::host::pg::table_close(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
-        if let Some(cx) = unsafe { PgRef::from_raw(st.cx.cast()) } {
-            feed.retained = mcxt_create_small(cx, c"sift asof candidate")?.into_raw().cast();
-        }
     }
     feed.ncols = inp.ncols as usize;
-    feed.src = unsafe {
-        crate::ile::util::rel_open_impl(
+    unsafe {
+        if st.nfetch > 0
+            && let Some(cx) = PgRef::from_raw(st.cx.cast())
+        {
+            feed.retained = mcxt_create_small(cx, c"sift asof candidate")?.into_raw().cast();
+        }
+        let open = crate::ile::util::rel_open_impl(
             sift_pg_base::pg::planner::live(estate)?,
             &*ptr::from_ref(&inp).cast(),
             None,
             true,
-        )?
-        .map_or(ptr::null_mut(), |src| src.as_ptr().cast())
-    };
+        )?;
+        feed.src = open.map_or(ptr::null_mut(), |src| src.as_ptr().cast());
+    }
     feed.stream.spec = CSiftAsofSpec { dir: st.hdr[0] as u32, strict: st.hdr[1] != 0 };
     st.feed = Some(feed);
     Ok(())
@@ -329,11 +333,13 @@ fn merge_row(
     if !found && st.hdr[2] == 0 {
         return Ok(false);
     }
-    mcxt_reset(unsafe { PgRef::from_raw(st.row_cx.cast()) })?;
     let use_saved = found && st.nfetch > 0 && (hit.tag >> 32) != feed.generation;
-    if found && st.nfetch > 0 && !use_saved {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast()) };
-        dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
+    unsafe {
+        mcxt_reset(PgRef::from_raw(st.row_cx.cast()))?;
+        if found && st.nfetch > 0 && !use_saved {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast());
+            dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
+        }
     }
     crate::plan::host::pg::clear_tuple(scan_slot)?;
     let fsl = crate::plan::host::pg::slot_info(slot, 0)?;

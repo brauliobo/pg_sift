@@ -456,8 +456,7 @@ fn unwrap_unary_path(p: PgRef<'_, sys::Node>) -> Result<Option<PgRef<'_, sys::No
     let p0 = join_host::complex::tail::path_info(planner_node(&pp.cast()))?;
     let tag = (p0[0] & 0xff) as u32;
     if matches!(tag, 16 | 26 | 27 | 15 | 29 | 18 | 25 | 7 | 24 | 19) {
-        return join_host::structs::path_whole_sub(planner_node(&pp), 1)
-            .map(|v| unsafe { PgRef::from_raw(crate::pg::u64_ptr(v)) });
+        return join_host::structs::path_whole_sub(planner_node(&pp), 1).map(crate::plan::join::pg::u64_node);
     }
     Ok(None)
 }

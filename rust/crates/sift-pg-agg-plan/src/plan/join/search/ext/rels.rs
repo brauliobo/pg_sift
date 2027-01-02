@@ -4,7 +4,7 @@ use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::host::pg::RelationPaths;
-use crate::plan::join::pg::{OID_DATE, list_append, p_u64, pc_u64, u64_p};
+use crate::plan::join::pg::{OID_DATE, list_append, p_u64, pc_u64, ref_as_node, u64_list, u64_node, u64_p};
 use crate::plan::join::search::HOST;
 use core::ffi::c_void;
 use core::ptr;
@@ -32,9 +32,13 @@ fn mk_range_call<'pg>(
     hi: PgRef<'pg, sys::Node>,
     flags: &[u8],
 ) -> Result<PgRef<'pg, sys::Node>, SiftError> {
-    join_host::text_datum(u64::from(ctor), u64::from(range), opt_abi(Some(lo)), opt_abi(Some(hi)), unsafe {
-        PgRef::from_raw((flags.as_ptr().cast_mut()).cast())
-    })
+    join_host::text_datum(
+        u64::from(ctor),
+        u64::from(range),
+        opt_abi(Some(lo)),
+        opt_abi(Some(hi)),
+        ref_as_node(&flags[0]),
+    )
     .and_then(|out| unsafe { sift_pg_base::pg::planner::live(out.as_ptr().cast::<PgNode>()) })
 }
 fn mk_date<'pg>(d: i32) -> Result<PgRef<'pg, PgNode>, SiftError> {
@@ -305,19 +309,18 @@ fn td_upper_useful_paths(
     if cheapest.is_null() {
         return Ok(gp);
     }
-    let mut ctle_expr = ptr::null_mut::<c_void>();
+    let mut ctle_expr = 0u64;
     if want_col > 0 {
-        let ctle = nonjunk_tle_nth(unsafe { PgListRef::from_raw(p_u64(q0[2])) }, want_col)?;
+        let ctle = nonjunk_tle_nth(u64_list(q0[2]), want_col)?;
         if ctle.is_none() {
             return Ok(gp);
         }
-        ctle_expr = p_u64(join_host::structs::target(ctle)?[0]);
+        ctle_expr = join_host::structs::target(ctle)?[0];
     }
     let mut kept = 0u64;
-    let ctle_ref = unsafe { PgRef::from_raw(ctle_expr.cast()) };
+    let ctle_ref = u64_node(ctle_expr);
     for p in client::list_ptrs(gp_list.cast()) {
-        let pk =
-            unsafe { PgListRef::from_raw(p_u64(join_host::structs::tail::path_keys(PgRef::from_raw(p.cast()))?[3])) };
+        let pk = u64_list(join_host::structs::tail::path_keys(u64_node(u64_p(p)))?[3]);
         if (join_host::compare_paths(planner_node(&p.cast()), planner_node(&cheapest.cast()), 0, &[])?[0] as i64) <= 0
             || (want_col > 0 && pk_lead_matches_expr(pk, ctle_ref)?)
         {

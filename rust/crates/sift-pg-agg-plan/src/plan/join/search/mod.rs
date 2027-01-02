@@ -71,7 +71,7 @@ impl JoinHost for PgJoinHost {
             return Ok(sift_col_api::agg_join::host::RelSet::empty());
         }
         // SAFETY: the host callback receives a live Path including its parent and relation sets.
-        let path = unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::Path, _>(pc_u64::<u8>(path))? };
+        let path = crate::plan::join::pg::u64_live::<sift_pg_sys::pg::Path>(path)?;
         let Some(parent) = path.parent() else { return Ok(sift_col_api::agg_join::host::RelSet::empty()) };
         let relids = if matches!(parent.reloptkind().0, 2 | 3) { parent.top_parent_relids() } else { parent.relids() };
         self.bms_read(u64_p(relids.as_ptr()))

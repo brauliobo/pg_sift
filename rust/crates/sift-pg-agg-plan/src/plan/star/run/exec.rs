@@ -380,7 +380,7 @@ pub fn star_open_impl(r: &mut CSiftAggStarRun, pass: u32, scans: u32) -> Result<
             }
         }
     }
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::sift_mem_used((&raw mut r.mt).cast())) }?;
+    r.mem_used()?;
     let mut split = 0u32;
     for d in 0..ndims {
         split += u32::from(star_dim_split(r, d));

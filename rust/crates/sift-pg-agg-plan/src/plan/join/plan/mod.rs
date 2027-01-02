@@ -153,7 +153,7 @@ pub fn add_key_expr_mode(
             let dk = pg_var_info(planner_node(&d.key[k].cast_mut().cast()))?;
             dk.0 == kvarno && dk.1 == kvaratt
         };
-        let sp = match (unsafe { PgRef::from_raw(d.probe[k].cast()) }, probe) {
+        let sp = match (crate::pg::tagged(crate::plan::join::pg::dim_probe(d, k)), probe) {
             (Some(a), Some(b)) => same_probe(a, b)?,
             _ => false,
         };
@@ -197,10 +197,9 @@ fn dim_key_of<'pg>(
     }
     let first_rel = bms_members(client::bitmap((sh.dim[d as usize].rels).cast())).first().copied().unwrap_or(0);
     let (ty, tmod, coll) = pg_expr_type_mod_coll(planner_node(&e))?;
-    let v = node_ptr(
-        join_host::complex::make_var(u64::from(first_rel), 0, u64::from(ty), tmod as u32 as u64, u64::from(coll))?[0],
-    );
-    Ok((d, unsafe { PgRef::from_raw(v.cast()) }, Some(e_r)))
+    let v =
+        join_host::complex::make_var(u64::from(first_rel), 0, u64::from(ty), tmod as u32 as u64, u64::from(coll))?[0];
+    Ok((d, crate::plan::join::pg::u64_node(v), Some(e_r)))
 }
 pub fn dim_rels_ok(planner: PgRef<'_, sys::PlannerInfo>, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
     for i in 0..sh.nd.max(0) as usize {

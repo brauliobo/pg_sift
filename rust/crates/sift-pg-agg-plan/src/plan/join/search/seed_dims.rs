@@ -88,7 +88,7 @@ fn column(p: &mut CAggPlan, sh: &Shape, d: i32, v: Var<'_>) -> Result<Option<CSi
     if p.inputs().base.is_some_and(|r| r.relid() == id) {
         let mut col = CSiftAggCol::default();
         return Ok(crate::plan::cte::cols_api::plan_read_column_rs(
-            unsafe { crate::pg::borrow_node(ptr::from_mut(p)) },
+            crate::plan::join::pg::ref_as_node(p),
             opt_abi(Some(v)),
             false,
             &mut col,
@@ -146,8 +146,7 @@ fn expression(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>)
     if let Some(qual) = p.inputs().planner.and_then(|r| r.parse()).and_then(|q| q.jointree()).and_then(|t| t.quals()) {
         q = pg::copy_list(join::ands_implicit(qual.as_ptr().cast())?)?;
     }
-    // SAFETY: the fact relation is live for the entire join search.
-    let fact = unsafe { planner::live::<sys::RelOptInfo, _>(sh.fact)? };
+    let fact = crate::plan::join::pg::shape_fact(sh).ok_or_else(|| SiftError::invariant("missing fact relation"))?;
     if !fact.baserestrictinfo().is_empty() {
         let clauses = join::actual_clauses(opt_abi(fact.baserestrictinfo().node()))?;
         q = pg::concat(q, p_u64(clauses))?;

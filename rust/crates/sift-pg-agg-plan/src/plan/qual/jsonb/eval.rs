@@ -158,7 +158,7 @@ impl JqVarsHost for S1JqHost<'_, '_> {
             } else {
                 let tl = u64_ptr::<PgList>(pg_node_list(&tests, false)?);
                 if kind == 1 {
-                    ast::make_or(unsafe { PgRef::from_raw(tl.cast()) })?
+                    ast::make_or(jq_node(JqNodeId(u64_p(tl))))?
                 } else {
                     native_ast::explicit(tl.cast_const())?
                 }
@@ -284,8 +284,7 @@ impl JqVarsHost for S1JqHost<'_, '_> {
         vs.truth = child_truth;
         vs.guarded = guarded;
         let res = with_current(|memory| {
-            ast::mutate_vars_state(memory, jq_node(n), unsafe { PgRef::from_raw((vs as *mut VarsState<'_>).cast()) })
-                .map(|node| node.as_ptr())
+            ast::mutate_vars_state(memory, jq_node(n), crate::plan::join::pg::ref_as_node(vs)).map(|node| node.as_ptr())
         })?;
         vs.truth = wt;
         vs.guarded = wg;
@@ -390,7 +389,7 @@ pub fn json_map_member<'pg>(
             let c = node_ptr(pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?);
             pl = ast::append(pl, c)?;
         }
-        return Ok(Some((col, unsafe { PgRef::from_raw(pl) })));
+        return Ok(Some((col, jq_node(JqNodeId(u64_p(pl))))));
     }
     Ok(None)
 }
@@ -491,7 +490,7 @@ pub fn json_append_scankeys(
     keys: NodeOpt<'_>,
     nkeys: &mut c_int,
 ) -> Result<(), SiftError> {
-    let nkeys_r = unsafe { PgRef::from_raw((nkeys as *mut c_int).cast()) };
+    let nkeys_r = crate::plan::join::pg::ref_as_node(nkeys);
     for clause in jsonqual.iter() {
         let _ = jsonb::append_json_scan_key(opt_abi(clause), u64::from(reloid), u64::from(is_table), keys, nkeys_r)?;
     }

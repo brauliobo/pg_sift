@@ -148,8 +148,7 @@ impl ExprMutate for PairCtx<'_> {
         if n == 0 || !self.ok {
             return Ok(n);
         }
-        // SAFETY: PostgreSQL invokes the mutator on live expression nodes.
-        let node = unsafe { planner::live::<sys::Node, _>(p_u64::<u8>(n))? };
+        let node = crate::plan::join::pg::u64_live::<sys::Node>(n)?;
         let tag = node.tag();
         if tag == Tag::T_SubPlan
             && crate::plan::expr::compile::pgexpr_plan_ok(
@@ -186,7 +185,7 @@ impl ExprMutate for PairCtx<'_> {
             && !test.argisrow()
         {
             // SAFETY: doc_present_var only inspects the current aggregate plan.
-            let plan = unsafe { PgRef::from_raw(ptr::from_mut(self.plan).cast()) };
+            let plan = crate::plan::join::pg::ref_as_node(self.plan);
             let present = join_host::complex::tail::doc_present_var(plan, opt_abi(test.arg()))?;
             if present.is_some() {
                 let copy = join_host::complex::copy_null_test(opt_abi(Some(node)), present)?;
@@ -226,8 +225,7 @@ pub(crate) fn pair_expr<'a>(
     };
     let mut ctx = PairCtx { plan, in_sub: 0, in_short: &core::cell::Cell::new(0), ok: true };
     let out = ctx.step(u64_p(start))?;
-    // SAFETY: the mutator returns a node in the same planner context as its input.
-    Ok(if ctx.ok { unsafe { PgRef::from_raw(p_u64(out)) } } else { None })
+    Ok(if ctx.ok { crate::plan::join::pg::u64_node(out) } else { None })
 }
 pub(crate) fn rel_index_key(
     root: PgRef<'_, sys::PlannerInfo>,
