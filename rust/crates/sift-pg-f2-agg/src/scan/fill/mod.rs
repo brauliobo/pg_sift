@@ -93,11 +93,11 @@ pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrVi
         make_str_view(sp.cast::<u8>(), sl)
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_text_view(cv: *const CColView, row: c_int, table: bool) -> CSiftStrView {
-    if cv.is_null() || row < 0 {
+pub extern "C" fn sift_f2_agg_text_view(cv: Option<&CColView>, row: c_int, table: bool) -> CSiftStrView {
+    let (Some(cv), Ok(row)) = (cv, usize::try_from(row)) else {
         return CSiftStrView::empty();
-    }
-    unsafe { text_view_at(&*cv, row as usize, table) }
+    };
+    text_view_at(cv, row, table)
 }
 pub fn sift_f2_agg_dict_leaves(sr: &CAggScan<'_>) -> Result<ptr::NonNull<bool>, SiftError> {
     Ok(unsafe {

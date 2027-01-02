@@ -94,13 +94,8 @@ pub(crate) fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_
 pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(arg: *mut c_void, o: &GranuleOffer<'_>) -> bool {
     unsafe { gran_set_contains(arg.cast::<TwoGranSetBox>().as_ref(), o) }
 }
-pub unsafe extern "C" fn sift_two_payload_equal(
-    dim: *const CSiftStarDim,
-    left: u32,
-    right: u32,
-    pay_mask: u32,
-) -> bool {
-    unsafe { dim.as_ref() }.is_some_and(|dim| StarDimView::new(dim).same_payload(pay_mask, left, right))
+pub extern "C" fn sift_two_payload_equal(dim: Option<&CSiftStarDim>, left: u32, right: u32, pay_mask: u32) -> bool {
+    dim.is_some_and(|dim| StarDimView::new(dim).same_payload(pay_mask, left, right))
 }
 fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
     let rows = unsafe { dim.rows() };
@@ -108,15 +103,15 @@ fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u3
         rows.same_payload(a as usize, b as usize, mask)
     })
 }
-pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
-    star: *const sift_abi::handles::SiftAggStarRun,
-    ext: *const CSiftTwoExtPlan,
+pub extern "C" fn two_preagg_lookup_distinct_ok(
+    star: Option<&sift_abi::handles::SiftAggStarRun>,
+    ext: Option<&CSiftTwoExtPlan>,
 ) -> bool {
+    let Some(e) = ext else {
+        return false;
+    };
+    let star = star.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        if ext.is_null() {
-            return false;
-        }
-        let e = &*ext;
         if e.mapping_entity_dim >= 0 {
             let dim = sift_agg_star_dim_try(star.cast(), e.mapping_entity_dim);
             if dim.is_null() {

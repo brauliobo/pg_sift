@@ -333,7 +333,7 @@ fn two_preagg_try_bound_ex(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_ru
         }
         if let Some(head) = ctx.derived_cubes.as_ref()
             && !head.derived.is_null()
-            && !sift_derived_list_gran_ok(head.derived, &head.pbind, o)
+            && !sift_derived_list_gran_ok(head.derived.as_ref(), Some(&head.pbind), o)
         {
             return Ok(false);
         }
@@ -392,20 +392,20 @@ pub(crate) fn two_preagg_try_granule_rs(ctx: &mut CTwoPreaggCtx, o: &GranuleOffe
         Ok(ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
-    arg: *mut CTwoPreaggCtx,
+pub extern "C" fn sift_rs_two_preagg_try_granule(
+    arg: Option<&mut CTwoPreaggCtx>,
     o: &GranuleOffer<'_>,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: Option<&mut bool>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
         let mut ok = false;
-        let st = crate::guard::run_ffi(err, || -> Result<(), SiftError> {
-            if !arg.is_null() {
-                ok = two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o)?;
+        let st = crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || -> Result<(), SiftError> {
+            if let Some(arg) = arg {
+                ok = two_preagg_try_granule_rs(arg, o)?;
             }
             Ok(())
         });
-        finish_out(out, st, ok)
+        finish_out(out.map_or(ptr::null_mut(), ptr::from_mut), st, ok)
     }
 }

@@ -185,10 +185,11 @@ pub fn sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<p
         Ok(ptr::NonNull::new(mask))
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_append_ext(s: *mut sift_abi::HostF2Scan, kept: c_int) -> c_int {
-    let Some(state) = (unsafe { s.cast::<ScanState>().as_ref() }) else {
+pub extern "C" fn sift_f2_scan_append_ext(s: Option<&mut sift_abi::HostF2Scan>, kept: c_int) -> c_int {
+    let Some(s) = s else {
         return kept;
     };
+    let state = ScanState::of(s);
     let (preds, ext_preds, n) = (state.preds.get(), state.ext_preds.get(), state.n_ext_preds.get());
     if n > 0 && !preds.is_null() && !ext_preds.is_null() {
         unsafe {

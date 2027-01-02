@@ -335,11 +335,14 @@ pub(crate) fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx) -> Result<(), S
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(arg: *mut CTwoPreaggCtx, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_two_preagg_batch_flush(
+    arg: Option<&mut CTwoPreaggCtx>,
+    err: Option<&mut SiftErrBuf>,
+) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || -> Result<(), SiftError> {
-            if !arg.is_null() {
-                two_preagg_batch_flush_rs(&mut *arg)?;
+        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || -> Result<(), SiftError> {
+            if let Some(arg) = arg {
+                two_preagg_batch_flush_rs(arg)?;
             }
             Ok(())
         })

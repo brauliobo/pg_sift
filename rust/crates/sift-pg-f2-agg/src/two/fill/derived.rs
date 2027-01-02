@@ -406,17 +406,17 @@ pub(crate) fn sift_derived_list_elem_leaf(
         derived_list_elem_leaf(mapped, raw, phys, je_slot, je_dead, resid_dead, plan_out, hdr_out, col.max(0) as usize)
     }
 }
-pub unsafe extern "C" fn sift_derived_list_gran_ok(
-    derived: *const SiftDerivedListPart,
-    pbind: *const CSiftPreaggPredBind,
+pub extern "C" fn sift_derived_list_gran_ok(
+    derived: Option<&SiftDerivedListPart>,
+    pbind: Option<&CSiftPreaggPredBind>,
     o: &GranuleOffer<'_>,
 ) -> bool {
-    if derived.is_null() || pbind.is_null() {
+    let (Some(derived), Some(pb)) = (derived, pbind) else {
         return false;
-    }
+    };
     unsafe {
-        let h = &(&*derived).hdr;
-        let (pb, offer) = (&*pbind, o);
+        let h = &derived.hdr;
+        let offer = o;
         let leaves = [i32::from(h.fk_leaf), i32::from(h.list_group1) - 1];
         if offer.gd().is_none() {
             let ng = offer.ngranules();
@@ -495,23 +495,23 @@ pub(crate) fn derived_list_granule_current_rs(
         sift_f2pg_two_rdep_check(lookup, slot, cache)
     }
 }
-pub unsafe extern "C" fn sift_rs_derived_list_granule_current(
-    lctx: *mut CSiftDerivedListBindCtx,
-    lookup: *mut SiftDerivedListPart,
+pub extern "C" fn sift_rs_derived_list_granule_current(
+    lctx: Option<&mut CSiftDerivedListBindCtx>,
+    lookup: Option<&mut SiftDerivedListPart>,
     o: &GranuleOffer<'_>,
-    record: *const SiftDerivedRecord,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    record: Option<&SiftDerivedRecord>,
+    out: Option<&mut bool>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
         let mut ok = false;
-        let st = run_ffi(err, || -> Result<(), SiftError> {
-            if !lctx.is_null() {
-                ok = derived_list_granule_current_rs(&mut *lctx, lookup.as_mut(), o, record.as_ref())?;
+        let st = run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || -> Result<(), SiftError> {
+            if let Some(lctx) = lctx {
+                ok = derived_list_granule_current_rs(lctx, lookup, o, record)?;
             }
             Ok(())
         });
-        finish_out(out, st, ok)
+        finish_out(out.map_or(ptr::null_mut(), ptr::from_mut), st, ok)
     }
 }
 pub(crate) use super::derived_try::*;
