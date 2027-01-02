@@ -149,35 +149,32 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             } else {
                 int_val(planner_list(&q.cast()), 2)
             };
-            let nk_ptr = a.expression.cast::<c_int>();
-            let idx = unsafe {
-                let cur = *nk_ptr;
-                *nk_ptr = cur + 1;
-                cur as u64
-            };
+            let nk = crate::plan::host::invoke::need_mut!(a.expression.cast::<c_int>(), "missing nk")?;
+            let idx = *nk as u64;
+            *nk += 1;
             let sk = a.input.wrapping_byte_add((idx * struct_size(SZ_SCANKEYDATA)) as usize);
-            unsafe {
-                sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), struct_size(SZ_SCANKEYDATA) as usize).fill(0);
-            }
+            invoke::raw!(
+                sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), struct_size(SZ_SCANKEYDATA) as usize).fill(0)
+            );
             let (strat, arg) = if key.is_null() {
                 let st = int_val(planner_list(&q.cast()), 3) as u64;
                 let nn = u64::from(int_val(planner_list(&q.cast()), 4) as u32);
                 (33u64, ((leaf as u64) << 36) | ((st & 0xF) << 32) | nn)
             } else if kind == 1 {
-                let text = cstr_to_text(Some(unsafe { core::ffi::CStr::from_ptr(key.cast()) }))?;
+                let text = cstr_to_text(crate::plan::host::invoke::cstr_opt!(key))?;
                 (30u64, text.as_ptr() as usize as u64)
             } else {
                 let mask = int_val(planner_list(&q.cast()), 3) as u32 as u64;
                 (32u64, ((leaf as u64) << 16) | mask)
             };
-            let key = unsafe { &mut *sk.cast::<pg_type::ScanKeyData>() };
+            let key = crate::plan::host::invoke::need_mut!(sk.cast::<pg_type::ScanKeyData>(), "missing ScanKeyData")?;
             key.sk_attno = att as _;
             key.sk_strategy = strat as _;
             key.sk_argument = arg as _;
             Ok(true)
         }
         10 if a.kind == 6 || a.kind == 7 => {
-            let entry = unsafe { &mut (*a.plan.cast::<CAggPlan>()).dim_pexpr[a.value as usize][a.flags as usize] };
+            let entry = invoke::raw!(&mut (*a.plan.cast::<CAggPlan>()).dim_pexpr[a.value as usize][a.flags as usize]);
             if a.kind == 6 {
                 a.plan = (*entry).cast();
             } else {
@@ -205,7 +202,7 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
                 let att = a.flags as i64;
                 let af = schema.att_first.cast_mut().cast();
                 let in_st = att > 0 && att <= natts && (arr_rw(af, 4, att as u64, false, 1) as i64) >= 0;
-                let ex = in_st && unsafe { store_table_col_exact(a.plan.cast(), att as i16) }?;
+                let ex = in_st && invoke::raw!(store_table_col_exact(a.plan.cast(), att as i16))?;
                 a.action = u64::from(in_st) | (u64::from(ex) << 1);
                 return Ok(true);
             }

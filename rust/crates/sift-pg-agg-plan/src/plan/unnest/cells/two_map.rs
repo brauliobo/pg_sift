@@ -10,7 +10,6 @@ use crate::plan::abi::unnest::{
     STWO_KEY_ATTR, STWO_KEY_CONST, STWO_KEY_DERIVE, STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_MONTH,
     STWO_KEY_RDIM_PAY, STWO_KEY_SHIFTED_MONTH, STWO_KEY_SPINE, key_bin_idx,
 };
-use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_JOINED_DIM;
 use crate::plan::unnest::cells::two::{
     case_count_pred, inner_id_col, is_spine_only_expr, month_key_ok, resolve_const, resolve_sub_var, two_bin_pred,
@@ -400,7 +399,7 @@ fn spine_key_in_outer(
     if sk.is_none() {
         return Ok(-1);
     }
-    let olen = list_len(unsafe { PgRef::from_raw(outer_inputs.as_ptr().cast()) })?;
+    let olen = list_len(crate::plan::host::invoke::opt_ref!(outer_inputs.as_ptr()))?;
     let keys = &*outer.keys;
     for (i, key) in keys.iter().enumerate() {
         let attno = key.attno;
@@ -408,7 +407,7 @@ fn spine_key_in_outer(
             && attno <= olen
             && pg_equal(
                 sk,
-                strip_relabel(list_nth(unsafe { PgRef::from_raw(outer_inputs.as_ptr().cast()) }, attno - 1)?)?,
+                strip_relabel(list_nth(crate::plan::host::invoke::opt_ref!(outer_inputs.as_ptr()), attno - 1)?)?,
             )?
         {
             return Ok(i as i32);
@@ -430,7 +429,7 @@ pub extern "C" fn sift_agg_two_ext_plan_f2(
     spine_join_keys: Option<PgRef<'_, PgList>>,
     ext_out: Option<&mut CSiftTwoExtPlan>,
 ) -> bool {
-    pg_call_ret(false, || unsafe {
+    crate::plan::host::invoke::pg_ret!(false,
         let (Some(outer), Some(inner), Some(ext)) = (outer_ptr, inner_ptr, ext_out) else { return Ok(false) };
         let (outer_inputs, sub_tlist, inner_tlist, spine_cell_keys, spine_join_keys) = (
             outer_inputs.as_ptr().cast_const(),
@@ -630,5 +629,5 @@ pub extern "C" fn sift_agg_two_ext_plan_f2(
         }
         ext.base = base_copy;
         Ok(true)
-    })
+    )
 }

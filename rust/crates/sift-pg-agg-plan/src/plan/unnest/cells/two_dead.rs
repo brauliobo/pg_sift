@@ -141,11 +141,11 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> PlanRe
     if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
         return Ok(false);
     }
-    let on_d = unsafe { PgRef::from_raw(x.on[d].cast_const().cast()) };
+    let on_d = crate::plan::host::invoke::opt_ref!(x.on[d].cast_const());
     if agg_node_may_raise(crate::pg::tagged(on_d))? || contain_volatile(on_d)? {
         return Ok(false);
     }
-    let kexpr = unsafe { PgRef::from_raw(x.kexpr.cast()) };
+    let kexpr = crate::plan::host::invoke::opt_ref!(x.kexpr);
     let klen = list_len(kexpr)?;
     for k in 0..xd.nkeys as usize {
         if xd.kx[k] > 0 && xd.kx[k] <= klen {
@@ -188,8 +188,7 @@ pub(crate) fn two_dead_left_dim_impl(x: Option<&CSiftAggExt>) -> PlanResult<c_in
     Ok(find_dead_left_dim(nd, ok_mask, &guards[..nd]))
 }
 pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -> c_int {
-    // SAFETY: C caller passes null or a live `CSiftAggExt`.
-    pg_call_ret(-1, || two_dead_left_dim_impl(unsafe { x_ptr.as_ref() }))
+    pg_call_ret(-1, || two_dead_left_dim_impl(crate::plan::host::invoke::live!(x_ptr)))
 }
 pub extern "C" fn sift_two_unused_left_dim(x_ptr: Option<&CSiftAggExt>, states: Option<PgRef<'_, PgList>>) -> c_int {
     pg_call_ret(-1, || {
@@ -209,9 +208,11 @@ pub extern "C" fn sift_two_unused_left_dim(x_ptr: Option<&CSiftAggExt>, states: 
 }
 pub fn classify_mapping_dim_inner(ext: &mut CSiftTwoExtPlan, key_lookup_dims: u32) {
     if ext.mapping_entity_dim < 0 && key_lookup_dims == 0 && ext.lookup_dims.count_ones() == 1 {
-        ext.mapping_entity_dim = unsafe {
-            sift_rs_two_mapping_entity_dim(ext.dead_lookup.key_mask, ext.dead_lookup.key.as_ptr(), ext.lookup_dims)
-        };
+        ext.mapping_entity_dim = crate::plan::host::invoke::raw!(sift_rs_two_mapping_entity_dim(
+            ext.dead_lookup.key_mask,
+            ext.dead_lookup.key.as_ptr(),
+            ext.lookup_dims
+        ));
         if ext.mapping_entity_dim >= 0 {
             ext.lookup_dims = 0;
         }
@@ -238,14 +239,14 @@ fn mapped_elem<'un, 'a>(
     let mut mr2 = mapped_rcol;
     let branch = if expr_true_when_mapped(w.child(0), x, &mut mr1)? {
         *other = ce.child(2);
-        w.ptrs[1]
+        w.child(1)
     } else if expr_false_when_mapped(w.child(0), x, &mut mr2, exact)? {
         *other = w.child(1);
-        ce.ptrs[2]
+        ce.child(2)
     } else {
         return Ok(None);
     };
-    let col = direct_col(x, unsafe { PgRef::from_raw(branch.cast()) })?;
+    let col = direct_col(x, branch)?;
     Ok(col.filter(|c| c.src == SAGG_SRC_ELEM))
 }
 pub fn dead_jexpr_elem_inner(x_ptr: &CSiftAggExt, mapped_rcol: c_int, expr: NodeOpt<'_>) -> PlanResult<Option<c_int>> {
@@ -356,8 +357,8 @@ fn build_dead_lookup(x: &CSiftAggExt, d: c_int, mut mapped_rcol: c_int, ext: &mu
     }
 }
 fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan) -> PlanResult<bool> {
-    for item in list_ptrs(x.resid.cast()) {
-        let q = strip_relabel(unsafe { PgRef::from_raw(item.cast()) })?;
+    for item in list_nodes(crate::plan::host::invoke::opt_ref!(x.resid)) {
+        let q = strip_relabel(item)?;
         let arg = resid_arg(q)?;
         if arg.is_none() {
             return Ok(false);

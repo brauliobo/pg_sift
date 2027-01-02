@@ -12,6 +12,7 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
 use crate::plan::expr::compile;
+use crate::plan::fields::Child;
 use crate::plan::qual::scan_bounds::sift_agg_cells_month_key_ok;
 use crate::plan::qual::scan_bounds::two_const_double;
 use crate::plan::unnest::cells::two_bind::elem_single_eq_slot_inner;
@@ -22,8 +23,8 @@ use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR, agg_key_generic,
     agg_type_native, bms_add_member, contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_first,
-    list_len, list_nodes, list_nth, list_ptrs, list_ref_nodes, node_children, node_inspect, pull_var_clause,
-    strip_relabel, text_bytes_equal,
+    list_len, list_nodes, list_nth, list_ptrs, list_ref_nodes, node_children, node_inspect, pg_list_ref,
+    pull_var_clause, raw, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
@@ -38,23 +39,23 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 fn unwrap_num_cast<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    let mut cur = strip_relabel(n)?.as_ptr();
-    while !cur.is_null() {
-        let ni = node_inspect(unsafe { PgRef::from_raw(cur.cast()) })?;
+    let mut cur = strip_relabel(n)?;
+    while cur.is_some() {
+        let ni = node_inspect(cur)?;
         if ni.tag != TAG_FUNCEXPR || ni.i32s[0] != COERCE_IMPLICIT_CAST || list_len(ni.child(0))? != 1 {
             break;
         }
-        let arg = strip_relabel(list_first(ni.child(0))?)?.as_ptr();
-        let atyp = expr_type(unsafe { PgRef::from_raw(arg.cast()) })?;
+        let arg = strip_relabel(list_first(ni.child(0))?)?;
+        let atyp = expr_type(arg)?;
         if !matches!(atyp, INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID) {
             break;
         }
         cur = arg;
     }
-    Ok(unsafe { PgRef::from_raw(cur.cast()) })
+    Ok(cur)
 }
 fn target_expr<'pg>(list: NodeList<'pg>, attno: i32) -> PlanResult<NodeOpt<'pg>> {
-    let Some(entry) = get_tle_by_resno(unsafe { PgRef::from_raw(list.as_ptr().cast()) }, attno)? else {
+    let Some(entry) = get_tle_by_resno(list.node_opt(), attno)? else {
         return Ok(None);
     };
     let node = node_inspect(Some(entry))?;
@@ -92,13 +93,12 @@ pub fn is_spine_only_expr(n: NodeOpt<'_>) -> PlanResult<bool> {
     if n.is_none() {
         return Ok(false);
     }
-    let vars =
-        pull_var_clause(n, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
-    if vars.is_null() {
+    let vars = pull_var_clause(n, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?;
+    if vars.is_none() {
         return Ok(false);
     }
-    for item in list_ptrs(vars.cast()) {
-        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
+    for item in list_nodes(vars) {
+        let vn = node_inspect(item)?;
         if vn.i32s[0] != OUTER_VAR || vn.i32s[2] != 0 || vn.i32s[1] < 1 {
             return Ok(false);
         }
@@ -216,7 +216,7 @@ pub fn resolve_sub_var(
 fn two_bin_op_of(opno: u32, swapped: bool) -> PlanResult<Option<u8>> {
     let name = crate::plan::host::pg::operator_info(u64::from(opno))?.name.cast();
     let mut op_out = 0u8;
-    if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } { Ok(Some(op_out)) } else { Ok(None) }
+    if raw!(sift_rs_two_bin_op_of(name, swapped, &mut op_out)) { Ok(Some(op_out)) } else { Ok(None) }
 }
 fn two_bin_atom(
     n: NodeOpt<'_>,
@@ -239,16 +239,16 @@ fn two_bin_atom(
         }
         *op_out = if ni.i32s[0] == IS_NULL { STWO_PRED_IS_NULL } else { STWO_PRED_NOT_NULL };
         *val_out = 0.0;
-        unwrap_num_cast(ni.child(0))?.as_ptr()
+        unwrap_num_cast(ni.child(0))?
     } else if ni.tag == TAG_OPEXPR {
-        let args = unsafe { PgListRef::from_raw(ni.ptrs[0].cast()) };
+        let args = pg_list_ref(ni.child(0));
         let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else { return Ok(false) };
         let (vn, swapped) = if let Some(d) = two_const_double(Some(a1))? {
             *val_out = d;
-            (unwrap_num_cast(unsafe { PgRef::from_raw(a0.as_ptr().cast()) })?.as_ptr(), false)
+            (unwrap_num_cast(crate::pg::opt_abi(Some(a0)))?, false)
         } else if let Some(d) = two_const_double(Some(a0))? {
             *val_out = d;
-            (unwrap_num_cast(unsafe { PgRef::from_raw(a1.as_ptr().cast()) })?.as_ptr(), true)
+            (unwrap_num_cast(crate::pg::opt_abi(Some(a1)))?, true)
         } else {
             return Ok(false);
         };
@@ -258,9 +258,7 @@ fn two_bin_atom(
     } else {
         return Ok(false);
     };
-    let Some((is_key, idx, _)) =
-        resolve_sub_var(unsafe { PgRef::from_raw(var_node.cast()) }, sub_tlist, inner_tlist, inner)?
-    else {
+    let Some((is_key, idx, _)) = resolve_sub_var(var_node, sub_tlist, inner_tlist, inner)? else {
         return Ok(false);
     };
     if is_key {
@@ -591,8 +589,8 @@ pub fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &mut c_i
         return Ok(false);
     }
 
-    let quals = list_nth(unsafe { PgRef::from_raw(inner.filter.cast()) }, fclause - 1)?;
-    let Some(cl) = clause_bind(unsafe { PgListRef::from_raw(quals.as_ptr().cast()) }, inner)? else { return Ok(false) };
+    let quals = list_nth(crate::plan::host::invoke::opt_ref!(inner.filter), fclause - 1)?;
+    let Some(cl) = clause_bind(crate::plan::unnest::host::node_list_ref(quals), inner)? else { return Ok(false) };
     if cl.npred != 1 || cl.pred[0].op != SPO_EQ || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT) {
         return Ok(false);
     }

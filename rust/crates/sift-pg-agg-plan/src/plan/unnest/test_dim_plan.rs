@@ -22,7 +22,7 @@ use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_NULLTEST, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINDOWFUNC,
     check_stack_and_interrupts, expr_collation, expr_typmod, lappend, list_len, list_make2, list_nth, list_ptrs,
-    make_ands_explicit, make_bool_const, make_var, node_inspect, pg_copy, pg_equal, requests,
+    make_ands_explicit, make_bool_const, make_var, node_inspect, opt_node, pg_copy, pg_equal, requests,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -194,7 +194,7 @@ fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> PlanResult<bool> {
 }
 fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> PlanResult<c_int> {
     for i in 0..c.ncols {
-        if pg_equal(unsafe { PgRef::from_raw(c.src[i]) }, n)? {
+        if pg_equal(opt_node!(c.src[i]), n)? {
             return Ok(i as c_int);
         }
     }
@@ -321,7 +321,7 @@ pub(crate) fn unnest_test_elem_col_impl(
     p.elem_rel = info.elem_rel;
     p.elem_map = info.elem_map;
     p.elem_stream = info.stream;
-    let res = unsafe { unnest_column_inner(p, PgRef::from_raw(v.as_ptr().cast())) };
+    let res = crate::plan::host::invoke::raw!(unnest_column_inner(p, crate::pg::opt_abi(Some(v))));
     p.elem_rel = own;
     p.elem_map = own_map;
     p.elem_stream = own_stream;
@@ -394,7 +394,7 @@ fn compile_test_clauses<'un>(
             let plan = p.as_node_mut();
             let jc = json_expression(plan, crate::pg::opt_abi(Some(clause)), false, true)?.as_ptr();
             // SAFETY: `jc` and `ctx` hold live planner state for the duration of the walk.
-            let e = unsafe { run_res_mutator(PgRef::from_raw(jc), &mut ctx)?.as_ptr() };
+            let e = run_res_mutator(opt_node!(jc), &mut ctx)?.as_ptr();
             if !ctx.ok {
                 return Ok(PgListRef::NIL);
             }
@@ -414,8 +414,8 @@ fn compile_test_clauses<'un>(
         }
         let len = (ctx.ncols * size_of::<CSiftAggCol>()) as u64;
         // SAFETY: `ctx.cols` holds `len` bytes of live column records.
-        let ccols = host_pg::bytea_const(len, unsafe { PgRef::from_raw(ctx.cols.as_ptr() as *mut PgNode) })?;
-        list_make2(expr.cast(), ccols).map(|p| unsafe { PgListRef::from_raw(p.cast()) })
+        let ccols = host_pg::bytea_const(len, opt_node!(ctx.cols.as_ptr().cast_mut()))?;
+        list_make2(expr.cast(), ccols).map(|p| crate::plan::host::invoke::opt_list!(p))
     }
 }
 pub(crate) fn unnest_seed_test_dims_impl(

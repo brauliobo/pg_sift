@@ -4,7 +4,6 @@ use crate::plan::abi::unnest::{
     CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, F_JSONB_BUILD_OBJECT_ANY, INDEX_VAR, INNER_VAR, IS_NOT_NULL, IS_NULL,
     JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN, SIFT_AGG_ELEM_VATT, SIFT_STAR_MAX_PAY,
 };
-use crate::plan::common::pg_call;
 use crate::plan::fields::Child;
 use crate::plan::fuse::exec_safety::lookup_skip_unsafe;
 use crate::plan::host::unnest::node_inspect_hint;
@@ -13,7 +12,7 @@ use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     SiftUnPgNode, TAG_ALTSUBPLAN, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
     TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member, list_nodes,
-    list_nth, node_children, node_inspect, node_list_ref, pg_copy, strip_relabel, text_bytes_equal,
+    list_nth, node_children, node_inspect, node_list_ref, opt_node, pg_copy, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_int;
@@ -102,7 +101,7 @@ fn collect_static_qual(out: &mut CSiftTwoDeadLookupPlan, qual: NodeOpt<'_>, rti:
     let copy = pg_copy(qual)?.as_ptr();
     crate::plan::host::pg::ast_change_vars(copy, u64::from(rti), 1, 0)?;
     crate::plan::host::pg::ast_fix_ops(copy)?;
-    if !list_member(unsafe { PgRef::from_raw(out.static_quals.cast()) }, unsafe { PgRef::from_raw(copy) })? {
+    if !list_member(opt_node!(out.static_quals), opt_node!(copy))? {
         out.static_quals = lappend(out.static_quals.cast(), copy)?.cast();
     }
     Ok(true)
@@ -285,13 +284,12 @@ fn inspect_dead_dim_plan(
             {
                 return Ok(false);
             }
-            out.unique_keys =
-                lappend_int(unsafe { PgRef::from_raw(out.unique_keys.cast()) }, v.i32s[1])?.as_ptr().cast();
+            out.unique_keys = lappend_int(opt_node!(out.unique_keys), v.i32s[1])?.as_ptr().cast();
         }
     }
     let is_ios = pl.i32s[0] == 3;
     for qlist in [pl.ptrs[1], index_quals] {
-        for qual in unsafe { NodeList::from_raw(qlist.cast()) } {
+        for qual in crate::plan::host::invoke::opt_list!(qlist) {
             let q = if is_ios { resolve_ios_vars_node(qual, pl.child(3))? } else { qual };
             if !collect_key_qual(out, &path[..join.unwrap_or(0)], q, scanrelid)?
                 && !collect_static_qual(out, q, scanrelid)?
@@ -300,7 +298,7 @@ fn inspect_dead_dim_plan(
             }
         }
     }
-    for qual in unsafe { NodeList::from_raw(index_pred.cast()) } {
+    for qual in crate::plan::host::invoke::opt_list!(index_pred) {
         if !collect_static_qual(out, qual, 1)? {
             return Ok(false);
         }
@@ -332,7 +330,7 @@ fn inspect_dead_dim_plan(
         npay += 1;
     }
     out.lookup_relid =
-        crate::plan::host::inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(ips.ptrs[4])? }).oid as u32;
+        crate::plan::host::inspect::relation_info(crate::plan::host::invoke::planner_live!(ips.ptrs[4])?).oid as u32;
     Ok(true)
 }
 pub extern "C" fn sift_two_bind_dead_lookup_plan(
@@ -342,7 +340,7 @@ pub extern "C" fn sift_two_bind_dead_lookup_plan(
     lookup_ptr: Option<&mut CSiftTwoDeadLookup>,
     cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let (Some(dim), Some(lookup), Some(root)) = (dim_ptr, lookup_ptr, ps) else { return Ok(()) };
         if lookup.key_mask != (1u32 << (dim.nkeys as u32)) - 1 {
             return Ok(());
@@ -392,7 +390,7 @@ pub extern "C" fn sift_two_bind_dead_lookup_plan(
         bound.parameterized = scan.parameterized;
         lookup.plan = bound;
         Ok(())
-    });
+    );
 }
 fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: NodeOpt<'_>) -> PlanResult<c_int> {
     let f = node_inspect(strip_relabel(n)?)?;
@@ -419,10 +417,11 @@ pub fn jexpr_injective_dim_pay_inner(
     lookup_dims: u32,
 ) -> PlanResult<Option<(c_int, c_int)>> {
     let Some(x) = x else { return Ok(None) };
-    if jslot < 0 || jslot >= list_len(unsafe { PgRef::from_raw(x.jexpr.cast()) })? {
+    let jexpr = opt_node!(x.jexpr);
+    if jslot < 0 || jslot >= list_len(jexpr)? {
         return Ok(None);
     }
-    let expr = strip_relabel(list_nth(unsafe { PgRef::from_raw(x.jexpr.cast()) }, jslot)?)?;
+    let expr = strip_relabel(list_nth(jexpr, jslot)?)?;
     let en = node_inspect(expr)?;
     if en.tag == 0 {
         return Ok(None);
@@ -486,17 +485,17 @@ pub fn elem_single_eq_slot_inner(s: NodeOpt<'_>) -> PlanResult<c_int> {
     let mut coll = 0u32;
     let mut slot = -1;
     if sn.tag == TAG_OPEXPR && list_len(sn.child(0))? == 2 {
-        let l = strip_relabel(list_first(sn.child(0))?)?.as_ptr();
-        let r = strip_relabel(list_nth(sn.child(0), 1)?)?.as_ptr();
-        let ln = node_inspect(unsafe { PgRef::from_raw(l.cast()) })?;
-        let rn = node_inspect(unsafe { PgRef::from_raw(r.cast()) })?;
+        let l = strip_relabel(list_first(sn.child(0))?)?;
+        let r = strip_relabel(list_nth(sn.child(0), 1)?)?;
+        let ln = node_inspect(l)?;
+        let rn = node_inspect(r)?;
         let lc = ln.tag == TAG_CONST || (ln.tag == TAG_PARAM && ln.i32s[0] == PARAM_EXTERN);
         let rc = rn.tag == TAG_CONST || (rn.tag == TAG_PARAM && rn.i32s[0] == PARAM_EXTERN);
         if rc {
-            slot = elem_var_slot(unsafe { PgRef::from_raw(l.cast()) }, &mut vt)?;
+            slot = elem_var_slot(l, &mut vt)?;
         }
         if slot < 0 && lc {
-            slot = elem_var_slot(unsafe { PgRef::from_raw(r.cast()) }, &mut vt)?;
+            slot = elem_var_slot(r, &mut vt)?;
         }
         if slot >= 0 {
             opno = sn.u32s[0];

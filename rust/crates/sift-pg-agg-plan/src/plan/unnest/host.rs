@@ -41,9 +41,15 @@ pub struct SiftUnPgNode {
     pub tag: u16,
     pub _pad: [u16; 3],
 }
+pub(super) use crate::plan::host::invoke::{opt_list, opt_ref as opt_node, raw};
+macro_rules! map_node {
+    ($expr:expr) => {
+        ($expr).map(|p| opt_node!(p))
+    };
+}
 impl SiftUnPgNode {
     pub(super) fn child<'un>(&self, index: usize) -> NodeOpt<'un> {
-        unsafe { PgRef::from_raw(self.ptrs[index].cast()) }
+        opt_node!(self.ptrs[index])
     }
     pub(super) fn child_list<'un>(&self, index: usize) -> impl Iterator<Item = NodeOpt<'un>> {
         list_nodes(self.child(index))
@@ -66,17 +72,12 @@ pub(crate) mod requests {
 /* ---- List & Bitmapset convenience wrappers ---- */
 pub(crate) use crate::plan::host::client::list_ptrs;
 pub(crate) fn list_nodes<'pg>(l: NodeOpt<'pg>) -> impl Iterator<Item = NodeOpt<'pg>> {
-    list_ptrs(l.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
-}
-macro_rules! map_node {
-    ($expr:expr) => {
-        ($expr).map(|p| unsafe { PgRef::from_raw(p) })
-    };
+    list_ptrs(l.as_ptr()).map(|p| opt_node!(p))
 }
 pub(crate) fn list_ref_nodes<'pg>(
     l: sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
 ) -> impl Iterator<Item = NodeOpt<'pg>> {
-    list_ptrs(l.as_ptr().cast()).map(|p| unsafe { PgRef::from_raw(p) })
+    list_ptrs(l.as_ptr().cast()).map(|p| opt_node!(p))
 }
 pub(crate) fn node_append<'un>(list: NodeOpt<'un>, item: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     map_node!(pg::append(list.as_ptr(), item.as_ptr()))
@@ -88,10 +89,10 @@ pub(crate) fn node_list2<'un>(a: NodeOpt<'un>, b: NodeOpt<'un>) -> PlanResult<No
     map_node!(pg::list2(a.as_ptr(), b.as_ptr()))
 }
 pub(crate) fn node_list_ref<'un>(l: NodeOpt<'un>) -> crate::plan::unnest::NodeList<'un> {
-    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(l.as_ptr().cast()) }
+    opt_list!(l.as_ptr())
 }
 pub(crate) fn pg_list_ref<'un>(l: NodeOpt<'un>) -> sift_pg_base::pg::borrow::PgListRef<'un, sift_pg_sys::Node> {
-    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(l.as_ptr().cast()) }
+    opt_list!(l.as_ptr())
 }
 pub(crate) fn ands_explicit<'un>(list: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     map_node!(pg::ast_ands_explicit(list.as_ptr()))
@@ -183,22 +184,15 @@ pub(crate) fn jb_iter_next<'un>(
 ) -> PlanResult<JsonStep<'un>> {
     let v = pg::json_next(it.as_ptr(), out_jbv.as_ptr(), skip_nested.into())?;
     let (token, kind, len, flags) = (v.token as i32, v.kind as i32, v.len as i32, v.flags as u32);
-    Ok(JsonStep {
-        iterator: unsafe { PgRef::from_raw(v.iterator) },
-        data: unsafe { PgRef::from_raw(v.data) },
-        token,
-        kind,
-        len,
-        flags,
-    })
+    Ok(JsonStep { iterator: opt_node!(v.iterator), data: opt_node!(v.data), token, kind, len, flags })
 }
 pub(crate) fn jb_iter_next_buf<'un>(
     it: NodeOpt<'un>,
     out_jbv: Option<&mut [u8]>,
     skip_nested: bool,
 ) -> PlanResult<JsonStep<'un>> {
-    let out_ptr = out_jbv.map_or(ptr::null_mut(), |b| b.as_mut_ptr().cast());
-    jb_iter_next(it, unsafe { PgRef::from_raw(out_ptr) }, skip_nested)
+    let out_ptr = out_jbv.map_or(ptr::null_mut(), |b| b.as_mut_ptr());
+    jb_iter_next(it, opt_node!(out_ptr), skip_nested)
 }
 pub fn mcxt_alloc<'un>(cx: Option<sift_pg_base::pg::McxtRef<'un>>, sz: usize, zero: bool) -> PlanResult<NodeOpt<'un>> {
     let alloc = if zero { pg::context_zero } else { pg::context_alloc };
@@ -213,7 +207,7 @@ pub fn alloc_if<'cx, T>(
     if !cond {
         return Ok(None);
     }
-    unsafe { Ok(PgRef::from_raw(mcxt_alloc(Some(cx), count * core::mem::size_of::<T>(), zero)?.as_ptr().cast())) }
+    Ok(opt_node!(mcxt_alloc(Some(cx), count * core::mem::size_of::<T>(), zero)?.as_ptr()))
 }
 pub fn mcxt_alloc_aligned<'un>(
     cx: Option<sift_pg_base::pg::McxtRef<'un>>,
@@ -227,15 +221,14 @@ pub fn mcxt_pfree(ptr: NodeOpt<'_>) -> PlanResult<()> {
     if ptr.is_none() {
         return Ok(());
     }
-    // SAFETY: caller transfers ownership of a live palloc'd pointer.
-    unsafe { crate::c::sift_host_free(ptr.as_ptr()) };
+    raw!(crate::c::sift_host_free(ptr.as_ptr()));
     Ok(())
 }
 pub fn mcxt_current<'un>() -> PlanResult<Option<PgRef<'un, HostMemCtx>>> {
-    Ok(unsafe { PgRef::from_raw(crate::plan::host::snapshot::planner_settings().current_context.cast()) })
+    Ok(opt_node!(crate::plan::host::snapshot::planner_settings().current_context))
 }
 pub fn text_datum_to_cstr<'pg>(d: u64) -> PlanResult<Option<PgRef<'pg, c_char>>> {
-    Ok(unsafe { PgRef::from_raw(pg::text_to_cstring(d)?.cast()) })
+    Ok(opt_node!(pg::text_to_cstring(d)?))
 }
 pub fn cstr_to_text_datum(s: &CStr) -> PlanResult<u64> {
     pg::text_datum(s.as_ptr() as *mut PgNode)
@@ -246,16 +239,16 @@ pub fn jb_lit(jbv: NodeOpt<'_>) -> PlanResult<Option<CLit>> {
     Ok((pg::json_literal(jbv.as_ptr(), (&raw mut lit).cast())? != 0).then_some(lit))
 }
 pub(crate) fn jb_lit_buf(jbv: &[u8]) -> PlanResult<Option<CLit>> {
-    jb_lit(unsafe { PgRef::from_raw(jbv.as_ptr().cast_mut().cast()) })
+    jb_lit(opt_node!(jbv.as_ptr().cast_mut()))
 }
 pub fn node_inspect(n: NodeOpt<'_>) -> PlanResult<SiftUnPgNode> {
-    node_inspect_hint(unsafe { PgRef::from_raw((n.as_ptr().cast_const()).cast()) }, 0)
+    node_inspect_hint(n, 0)
 }
 pub fn list_len(l: NodeOpt<'_>) -> PlanResult<i32> {
     Ok(client::list_length(l.as_ptr().cast()) as i32)
 }
 pub fn list_nth<'un>(l: NodeOpt<'un>, i: i32) -> PlanResult<NodeOpt<'un>> {
-    Ok(unsafe { PgRef::from_raw(client::list_ptr(l.as_ptr().cast(), i.into()).cast()) })
+    Ok(opt_node!(client::list_ptr(l.as_ptr().cast(), i.into())))
 }
 #[inline]
 pub fn list_first<'un>(l: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
@@ -308,7 +301,7 @@ pub fn expr_input_collation(n: NodeOpt<'_>) -> PlanResult<u32> {
     Ok(pg::expression_info(n.as_ptr())?.input_collation as u32)
 }
 pub fn strip_relabel<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    Ok(unsafe { PgRef::from_raw(pg::ast_strip_relabel(n.as_ptr())) })
+    Ok(opt_node!(pg::ast_strip_relabel(n.as_ptr())))
 }
 pub(crate) use pg::{ast_ands_explicit as make_ands_explicit, ast_func_args as func_args};
 pub fn make_var<'un>(
@@ -356,7 +349,7 @@ pub fn pull_var_clause<'un>(n: NodeOpt<'un>, flags: i32) -> PlanResult<NodeOpt<'
     map_node!(pg::ast_var_clause(n.as_ptr(), flags.into()))
 }
 pub fn get_tle_by_resno<'un>(tlist: NodeOpt<'un>, resno: i32) -> PlanResult<NodeOpt<'un>> {
-    Ok(unsafe { PgRef::from_raw(pg::ast_tle_by_resno(tlist.as_ptr(), resno.into())) })
+    Ok(opt_node!(pg::ast_tle_by_resno(tlist.as_ptr(), resno.into())))
 }
 pub fn contain_volatile(n: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(pg::ast_volatile(n.as_ptr())? != 0)

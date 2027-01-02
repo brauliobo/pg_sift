@@ -7,7 +7,7 @@ use crate::pg::NodeOpt;
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, jb_iter_next, list_ptrs, mcxt_alloc,
-    mcxt_alloc_aligned, mcxt_pfree, node_inspect, pg_globals, text_datum_to_cstr,
+    mcxt_alloc_aligned, mcxt_pfree, node_inspect, pg_globals, raw, text_datum_to_cstr,
 };
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
@@ -16,7 +16,6 @@ use crate::plan::abi::unnest::{
     SAGG_JX_RAISES, SAGG_JX_VALUE, SAGG_V_CAST, SAGG_V_NONE, SAGG_V_NUMBER, SAGG_V_NUMERIC, SAGG_V_RAW, SAGG_V_TEXT,
     SIFT_ELEM_KIND_JNULL, SIFT_ELEM_KIND_VALUE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, WJB_ELEM, elem_ord_slot,
 };
-use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
 use crate::plan::host::inlines;
 use crate::plan::host::pg;
@@ -41,57 +40,51 @@ use sift_pg_sys::pg as sys;
 pub(super) struct Record<'pg>(PgRef<'pg, CSiftAggRecFn>);
 impl<'pg> Record<'pg> {
     pub(super) fn new(f: Option<PgRef<'pg, SiftAggRecFn>>) -> PlanResult<Self> {
-        unsafe { sift_pg_base::pg::planner::live(f.as_ptr()).map(Self) }
+        crate::plan::host::invoke::planner_live!(f.as_ptr()).map(Self)
     }
     pub(super) fn desc(self) -> Option<PgRef<'pg, PgNode>> {
-        unsafe { PgRef::from_raw((*self.0.as_ptr()).desc.cast()) }
+        raw!(PgRef::from_raw((*self.0.as_ptr()).desc.cast()))
     }
     fn reset_json(self) {
         crate::plan::fields::write_fields!(self.0, jb = ptr::null_mut(), jit = ptr::null_mut(), jrem = 0);
     }
     fn advance(self) -> u64 {
-        unsafe {
+        raw!({
             (*self.0.as_ptr()).ord += 1;
             (*self.0.as_ptr()).ord
-        }
+        })
     }
     fn count(self) -> PlanResult<Option<u64>> {
-        unsafe {
-            let store = (*self.0.as_ptr()).rsinfo.setResult;
-            if store.is_null() {
-                return Ok(None);
-            }
-            pg_try_call(|| sys::tuplestore_tuple_count(store) as u64).map(Some)
+        let store = raw!((*self.0.as_ptr()).rsinfo.setResult);
+        if store.is_null() {
+            Ok(None)
+        } else {
+            crate::plan::host::invoke::caught!(sys::tuplestore_tuple_count, store).map(|n| Some(n as u64))
         }
     }
     pub(super) fn row(self, i: usize) -> (Option<u64>, u64, bool) {
-        unsafe {
+        raw!({
             let f = self.0.as_ptr();
-            let key = ((*f).r#fn >= SAGG_E_EACH).then(|| *(*f).key.add(i));
-            (key, *(*f).val.add(i), *(*f).val_null.add(i))
-        }
+            (((*f).r#fn >= SAGG_E_EACH).then(|| *(*f).key.add(i)), *(*f).val.add(i), *(*f).val_null.add(i))
+        })
     }
     pub(super) fn ncols(self) -> usize {
-        unsafe { (*self.0.as_ptr()).ncols as usize }
+        raw!((*self.0.as_ptr()).ncols as usize)
     }
     fn member(self, cont: NodeOpt<'_>, c: usize) -> PlanResult<pg::ApJsonKey> {
-        let f = self.0.as_ptr();
-        let (key, len) = unsafe {
-            let r = &*f;
+        let (key, len) = raw!({
+            let r = &*self.0.as_ptr();
             let key = *r.mkey.get(c).ok_or_else(|| SiftError::invariant("record member column out of range"))?;
-            let len = r.mkeylen[c];
-            (key, len)
-        };
+            (key, r.mkeylen[c])
+        });
         pg::json_key(cont.as_ptr(), key.cast_mut().cast(), len.into())
     }
     fn json_cast_error(self, d: u64, cx: McxtRef<'_>) -> PlanResult<NodeOpt<'pg>> {
-        unsafe {
-            Ok(PgRef::from_raw(pg::record_check(
-                PgRef::from_raw(self.0.as_ptr().cast()),
-                d,
-                PgRef::from_raw(cx.as_ptr().cast()),
-            )?))
-        }
+        Ok(crate::plan::host::invoke::opt_ref!(pg::record_check(
+            crate::plan::host::invoke::opt_ref!(self.0.as_ptr()),
+            d,
+            crate::plan::host::invoke::opt_ref!(cx.as_ptr()),
+        )?))
     }
 }
 pub extern "C" fn sift_agg_recfn_new<'pg>(
@@ -99,7 +92,7 @@ pub extern "C" fn sift_agg_recfn_new<'pg>(
     e_ptr: Option<&CSiftAggXElem>,
     names: Option<PgRef<'_, sift_abi::PgList>>,
 ) -> Option<PgRef<'pg, SiftAggRecFn>> {
-    pg_call_ret(None, || unsafe {
+    crate::plan::host::invoke::pg_ret!(None,
         let Some(e) = e_ptr else { return Ok(None) };
         let names = names.as_ptr().cast_const();
         let raw = McxtRef::from_raw(cx.as_ptr()).switch(|| -> PlanResult<*mut PgNode> {
@@ -207,7 +200,7 @@ pub extern "C" fn sift_agg_recfn_new<'pg>(
             Ok(f.cast())
         })?;
         Ok(PgRef::from_raw(raw.cast()))
-    })
+    )
 }
 fn put_cell(cx: McxtRef<'_>, v: &mut CSiftVec, typid: u32, k: u32, d: u64, isnull: bool) -> PlanResult<()> {
     if isnull {
@@ -262,14 +255,12 @@ pub extern "C" fn sift_agg_recfn_open(
     cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
     err: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) {
-    pg_call(|| unsafe {
-        recfn_open_inner(
-            Record::new(f)?,
-            doc,
-            McxtRef::from_raw(cx.as_ptr()),
-            err.as_ptr().cast::<NodeOpt<'_>>().as_mut(),
-        )
-    });
+    crate::plan::host::invoke::pg_raw!(recfn_open_inner(
+        Record::new(f)?,
+        doc,
+        McxtRef::from_raw(cx.as_ptr()),
+        err.as_ptr().cast::<NodeOpt<'_>>().as_mut(),
+    ));
 }
 fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u32) -> PlanResult<u32> {
     check_stack_and_interrupts()?;
@@ -464,10 +455,10 @@ pub extern "C" fn sift_agg_recfn_next(
     ev: Option<PgRef<'_, CSiftVec>>,
     max: u32,
 ) -> u32 {
-    pg_call_ret(0, || unsafe {
+    crate::plan::host::invoke::pg_ret!(0,
         let rv = Record::new(f)?;
         recfn_next_inner(rv, McxtRef::from_raw(cx.as_ptr()), crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()), max)
-    })
+    )
 }
 pub extern "C" fn sift_agg_recfn_call(
     f: Option<PgRef<'_, SiftAggRecFn>>,
@@ -476,7 +467,7 @@ pub extern "C" fn sift_agg_recfn_call(
     ev: Option<PgRef<'_, CSiftVec>>,
     err: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) -> u32 {
-    pg_call_ret(0, || unsafe {
+    crate::plan::host::invoke::pg_ret!(0,
         let rv = Record::new(f)?;
         let cx = McxtRef::from_raw(cx.as_ptr());
         recfn_open_inner(rv, doc, cx, err.as_ptr().cast::<NodeOpt<'_>>().as_mut())?;
@@ -486,17 +477,17 @@ pub extern "C" fn sift_agg_recfn_call(
             rv.count()?.map_or(0, |count| count as u32 + 1)
         };
         recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()), max)
-    })
+    )
 }
 pub extern "C" fn sift_agg_recfn_free(f: Option<PgRef<'_, SiftAggRecFn>>) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let rv = Record::new(f)?;
         rv.reset_json();
         let ec = (*rv.0.as_ptr()).econtext;
         let slot = (*rv.0.as_ptr()).slot;
         pg_try_call(|| sys::FreeExprContext(ec, true))?;
         pg_try_call(|| sys::ExecDropSingleTupleTableSlot(slot))
-    });
+    );
 }
 
 fn put_cstr_cast<'un>(
@@ -508,18 +499,18 @@ fn put_cstr_cast<'un>(
     cstr: &core::ffi::CStr,
     error: &mut NodeOpt<'un>,
 ) -> PlanResult<()> {
-    let out = unsafe {
-        pg::record_input(PgRef::from_raw(rv.0.as_ptr().cast()), PgRef::from_raw(cstr.as_ptr().cast()), c as i64)?
-    };
-    if out.ok != 0 {
-        unsafe {
+    // SAFETY: `rv` is a live record and `cstr` is a NUL-terminated string.
+    unsafe {
+        let out =
+            pg::record_input(PgRef::from_raw(rv.0.as_ptr().cast()), PgRef::from_raw(cstr.as_ptr().cast()), c as i64)?;
+        if out.ok != 0 {
             let typ = (*rv.0.as_ptr()).r#type[c];
-            put_cell(cx, &mut ev[c], typ, k, out.value, false)?
-        };
-    } else if (*error).is_none() {
-        *error = unsafe { PgRef::from_raw(out.error) };
+            put_cell(cx, &mut ev[c], typ, k, out.value, false)?;
+        } else if (*error).is_none() {
+            *error = PgRef::from_raw(out.error);
+        }
+        Ok(())
     }
-    Ok(())
 }
 fn member_casts<'un>(
     rv: Record<'_>,
@@ -701,7 +692,7 @@ pub extern "C" fn sift_agg_recfn_values(
     n: u32,
     late: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let rv = Record::new(f)?;
         recfn_values_inner(
             rv,
@@ -710,5 +701,5 @@ pub extern "C" fn sift_agg_recfn_values(
             crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()),
             crate::guard::opt_slice_mut(late.as_ptr().cast(), n as usize),
         )
-    });
+    );
 }

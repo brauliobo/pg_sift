@@ -157,7 +157,7 @@ unsafe extern "C" {
 }
 pub(crate) fn text_to_cstring(value: u64) -> Result<*mut core::ffi::c_char, SiftError> {
     let mut out = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_ap_text_cstring(value, &raw mut out)) }?;
+    crate::plan::host::invoke::host_call!(sift_ap_text_cstring(value, &raw mut out))?;
     Ok(out)
 }
 pg_direct!(pub(crate) text_with_len(value: Ptr, len: i64) -> Ptr => server::cstring_to_text_with_len(value.cast(), len as c_int).cast());
@@ -304,7 +304,7 @@ pg_call!(target_member, sift_ap_target_member, (expr:Ptr, targets:Ptr), Ptr);
 #[inline]
 pub(crate) fn nonjunk_count(targets: Ptr) -> Result<u64, SiftError> {
     // SAFETY: targets is NIL or a live list of target entries.
-    let entries = unsafe { PgListRef::<sys::TargetEntry>::from_raw(targets.cast()) };
+    let entries: PgListRef<'_, sys::TargetEntry> = crate::plan::host::invoke::opt_list!(targets);
     Ok(entries.iter().flatten().filter(|e| !e.resjunk()).count() as u64)
 }
 pg_call!(group_sets, sift_ap_group_sets, (sets:Ptr, distinct:u64, limit:i64), Ptr);
@@ -449,7 +449,7 @@ unsafe extern "C" {
 }
 pub(crate) fn json_scalar(data: &[u8], render: bool) -> Result<ApJsonScalar, SiftError> {
     let mut out = ApJsonScalar::default();
-    unsafe { sift_pg_base::host_result!(sift_ap_json_scalar(data.as_ptr(), data.len() as u64, render, &raw mut out)) }?;
+    crate::plan::host::invoke::host_call!(sift_ap_json_scalar(data.as_ptr(), data.len() as u64, render, &raw mut out))?;
     Ok(out)
 }
 pub type InputFunction = unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64;

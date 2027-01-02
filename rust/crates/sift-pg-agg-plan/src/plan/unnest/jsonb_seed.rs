@@ -212,19 +212,15 @@ fn is_typeof_number(
     if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.child(0))? != 2 {
         return Ok(false);
     }
-    let a0 = list_first(op.child(0))?.as_ptr();
-    let a1 = list_nth(op.child(0), 1)?.as_ptr();
-    let a0_is_c = node_inspect(unsafe { PgRef::from_raw(a0) })?.tag == TAG_CONST;
+    let a0 = list_first(op.child(0))?;
+    let a1 = list_nth(op.child(0), 1)?;
+    let a0_is_c = node_inspect(a0)?.tag == TAG_CONST;
     let (mut l, r) = if a0_is_c { (a1, a0) } else { (a0, a1) };
     if !case.ptrs[0].is_null() {
-        l = if node_inspect(unsafe { PgRef::from_raw(l) })?.tag == TAG_CASETESTEXPR {
-            case.ptrs[0].cast()
-        } else {
-            ptr::null_mut()
-        };
+        l = if node_inspect(l)?.tag == TAG_CASETESTEXPR { case.child(0) } else { None };
     }
-    let ln = node_inspect(unsafe { PgRef::from_raw(l) })?;
-    let rn = node_inspect(unsafe { PgRef::from_raw(r) })?;
+    let ln = node_inspect(l)?;
+    let rn = node_inspect(r)?;
     if ln.tag != TAG_FUNCEXPR
         || ln.u32s[0] != F_JSONB_TYPEOF
         || !is_value_var(p, list_first(ln.child(0))?, JSONBOID)?
@@ -234,7 +230,7 @@ fn is_typeof_number(
         return Ok(false);
     }
     let s = text_datum_to_cstr(rn.u64s[0])?.as_ptr();
-    Ok(unsafe { sift_pg_base::cstr::cstr_bytes(s) } == b"number")
+    Ok(crate::plan::host::invoke::cstr_bytes!(s) == b"number")
 }
 fn is_number_guard(p: &CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
     let c = node_inspect(e)?;

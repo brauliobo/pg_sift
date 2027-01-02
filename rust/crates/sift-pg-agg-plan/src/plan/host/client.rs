@@ -1,5 +1,6 @@
 use crate::pg::planner_list;
 use crate::plan::fields::child;
+use crate::plan::host::invoke::raw;
 use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
@@ -20,7 +21,7 @@ pub(crate) mod read {
             #[inline]
             pub(crate) fn $name(ptr: input!($($ty)?)) -> *mut $target {
                 let Some(ptr) = input!(ptr; $($ty)?) else { return core::ptr::null_mut(); };
-                unsafe { sift_pg_sys::$getter(ptr.cast()).cast() }
+                super::raw!(sift_pg_sys::$getter(ptr.cast()).cast())
             }
         )*};
     }
@@ -29,7 +30,7 @@ pub(crate) mod read {
             #[inline]
             pub(crate) fn $name(ptr: input!($($ty)?)) -> u64 {
                 let Some(ptr) = input!(ptr; $($ty)?) else { return 0; };
-                unsafe { fields!(@value sift_pg_sys::$getter(ptr.cast()) $(, $convert)?) }
+                super::raw!(fields!(@value sift_pg_sys::$getter(ptr.cast()) $(, $convert)?))
             }
         )*};
         (@value $value:expr) => { $value as u64 };
@@ -233,21 +234,21 @@ pub fn node_tags(mut n: *const PgNode, strip_relabel: bool) -> (u32, u8, u8, u8,
 #[inline]
 pub(crate) fn list_ptrs(l: *const PgNode) -> sift_pg_base::pg::ast::PgListPtrIter<PgNode> {
     // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
+    raw!(sift_pg_base::pg::ast::list_iter_ptr(l.cast()))
 }
 #[inline]
 pub(crate) fn ptr_list_ptrs(l: PgListRef<'_, pg::Node>) -> &[*mut PgNode] {
     if l.is_empty() {
         return &[];
     }
-    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.as_ptr()).cast(), l.len()) }
+    crate::plan::host::invoke::slice_opt!(pg::pg_list_elements(l.as_ptr()).cast(), l.len())
 }
 #[inline]
 pub(crate) fn ptr_list_slice(l: PgListRef<'_, pg::Node>) -> &[u64] {
     if l.is_empty() {
         return &[];
     }
-    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.as_ptr()).cast(), l.len()) }
+    crate::plan::host::invoke::slice_opt!(pg::pg_list_elements(l.as_ptr()).cast(), l.len())
 }
 #[inline]
 fn emit_node<E>(
@@ -304,10 +305,10 @@ pub(crate) fn try_visit_expr_children<E>(
     if node.is_null() {
         return Ok(Some(false));
     }
-    let ast = unsafe { pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0] };
+    let ast = raw!(pg::pg_ap_tags(pg::pg_node_tag(node.cast()))[0]);
     let l = pg::pg_layout();
     // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
-    let ptr_at = |off: usize| unsafe { core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>()) };
+    let ptr_at = |off: usize| raw!(core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>()));
     let stopped = match ast {
         2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => false,
         20 => {
@@ -425,7 +426,7 @@ pub(crate) struct Bitmap(*const sift_abi::PgBitmapset);
 impl Bitmap {
     #[inline(always)]
     fn words(&self) -> &[usize] {
-        unsafe { pg::pg_bitmap_words(self.0.cast()) }
+        raw!(pg::pg_bitmap_words(self.0.cast()))
     }
     pub(crate) fn equals(&self, other: Self) -> bool {
         self.words() == other.words()
@@ -493,23 +494,23 @@ pub(crate) fn list_oid(l: PgOidList<'_>, idx: i64) -> u64 {
     u64::from(l.get(idx as usize).unwrap_or_default())
 }
 pub(crate) fn list_slot<T>(l: PgListRef<'_, T>, idx: i64) -> Option<PgRef<'_, pg::ListCell>> {
-    unsafe { PgRef::from_raw(pg::pg_list_nth_cell(l.as_ptr(), idx as usize)?) }
+    crate::plan::host::invoke::opt_ref!(pg::pg_list_nth_cell(l.as_ptr(), idx as usize)?)
 }
 pub(crate) fn list_length(l: *const PgList) -> u64 {
-    unsafe { pg::pg_list_len(l.cast()) as u64 }
+    raw!(pg::pg_list_len(l.cast()) as u64)
 }
 pub(crate) fn list_node(l: *const PgList, idx: i64) -> *mut PgNode {
     usize::try_from(idx)
         .ok()
-        .and_then(|i| unsafe { pg::pg_list_nth_ptr::<PgNode>(l.cast(), i) })
+        .and_then(|i| raw!(pg::pg_list_nth_ptr::<PgNode>(l.cast(), i)))
         .map_or(core::ptr::null_mut(), |p| p.cast())
 }
 pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
-    !slot.is_null() && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0
+    !slot.is_null() && raw!(pg::pg_slot_flags(slot.cast())) & pg::pg_layout().tts_flag_empty as u16 == 0
 }
 pub fn list_replace<T>(l: PgListRef<'_, T>, idx: i64, value: Option<PgRef<'_, T>>) -> Result<(), sift_host::SiftError> {
     let cell = super::invoke::need(list_slot(l, idx), "invalid planner list index")?;
-    unsafe { (*cell.as_ptr()).ptr_value = value.as_ptr().cast() }
+    raw!((*cell.as_ptr()).ptr_value = value.as_ptr().cast());
     Ok(())
 }
 pub(crate) fn contains_ptr(l: PgListRef<'_, pg::Node>, v: Option<PgRef<'_, pg::Node>>) -> u64 {

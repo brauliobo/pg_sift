@@ -72,7 +72,7 @@ impl<'a> PathCandidate<'a> {
     /// The planner just allocated this path for this context. No other owner may publish it.
     pub(crate) unsafe fn new<T>(node: *mut T) -> Result<Self, SiftError> {
         // SAFETY: the caller transfers a fresh Path or Path subclass.
-        let path = unsafe { sift_pg_base::pg::planner::live(node)? };
+        let path = crate::plan::host::invoke::planner_live!(node)?;
         let rel = PgRef::<Path>::parent(path).ok_or_else(|| SiftError::invariant("missing path parent"))?;
         Ok(Self { path, owner: rel, partial: false })
     }
@@ -124,12 +124,9 @@ pub extern "C" fn sift_agg_sip_rel_paths(
     rte: Option<PgRef<'_, RangeTblEntry>>,
 ) {
     crate::ile_pg_entry!((), {
-        // SAFETY: PostgreSQL owns these inputs throughout the relation hook.
-        unsafe {
-            sift_pg_base::pg::planning::planning(root.as_ptr(), |query| {
-                let mut lists = RelationPaths::new(query.required(rel.as_ptr())?);
-                crate::ile::sip_plan::sip_rel_paths_impl(query.root(), &mut lists, query.required(rte.as_ptr())?)
-            })
-        }
+        crate::plan::host::invoke::raw!(sift_pg_base::pg::planning::planning(root.as_ptr(), |query| {
+            let mut lists = RelationPaths::new(query.required(rel.as_ptr())?);
+            crate::ile::sip_plan::sip_rel_paths_impl(query.root(), &mut lists, query.required(rte.as_ptr())?)
+        }))
     })
 }

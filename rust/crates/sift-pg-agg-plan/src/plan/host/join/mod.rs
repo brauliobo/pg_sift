@@ -16,7 +16,6 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyUInteger};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 pub fn jpg_node_tag(n: Option<PgRef<'_, sys::Node>>) -> Result<u64, SiftError> {
     if n.is_none() {
@@ -88,7 +87,7 @@ pub fn make_const<'pg>(
     value1: u64,
     value3: u64,
 ) -> Result<Option<PgRef<'pg, sys::Const>>, SiftError> {
-    Ok(unsafe { PgRef::from_raw((pg::make_const(a, -1, 0, value0 as i64, value1, 0, u64::from(value3 != 0))?).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::make_const(a, -1, 0, value0 as i64, value1, 0, u64::from(value3 != 0))?))
 }
 pub fn boolean_argument(a: NodeOpt<'_>) -> NodeOpt<'_> {
     let arg = if pg::ast_is_not(a.as_ptr()) != 0 {
@@ -99,8 +98,7 @@ pub fn boolean_argument(a: NodeOpt<'_>) -> NodeOpt<'_> {
     } else {
         child!(&a.as_ptr(), BoolExpr, args).as_ptr()
     };
-    // SAFETY: the argument is a child of the input expression.
-    unsafe { crate::pg::borrow_node(arg) }
+    crate::plan::host::invoke::opt_ref!(arg)
 }
 pub fn text_datum<'pg>(
     a: u64,
@@ -112,7 +110,7 @@ pub fn text_datum<'pg>(
     let da = pg::text_datum(value2.as_ptr().cast::<PgNode>())?;
     let tc = pg::make_const(25, -1, 100, -1, da, 0, 0)?;
     let items = pg::list3(value0.as_ptr(), value1.as_ptr(), tc)?;
-    Ok(unsafe { PgRef::from_raw((pg::make_func(a, b, items, 0, 100, 0)?).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::make_func(a, b, items, 0, 100, 0)?))
 }
 pub fn mutate_expr(node: u64, context: &mut dyn crate::plan::join::pg::ExprMutate) -> Result<u64, SiftError> {
     pg::raw_mutate_expr(
@@ -157,16 +155,9 @@ pub fn walk_lookup_reads(ps: PgRef<'_, sys::Node>, reads: &mut CSiftLookupReads)
     pg::walk_lookup_reads(ps.as_ptr().cast(), ptr::from_mut(reads).cast())
 }
 pub fn resize<'pg>(a: Option<PgRef<'_, u8>>, b: u64, value0: NodeOpt<'_>) -> Result<Option<PgRef<'pg, u8>>, SiftError> {
-    Ok(unsafe {
-        PgRef::from_raw(
-            (if a.is_some() {
-                pg::resize(a.as_ptr().cast::<PgNode>(), b)?
-            } else {
-                pg::context_alloc(value0.as_ptr(), b)?
-            })
-            .cast(),
-        )
-    })
+    let p =
+        if a.is_some() { pg::resize(a.as_ptr().cast::<PgNode>(), b)? } else { pg::context_alloc(value0.as_ptr(), b)? };
+    Ok(crate::plan::host::invoke::opt_ref!(p))
 }
 pub fn construct_array(
     a: *mut PgNode,
@@ -192,7 +183,7 @@ pub fn open_table_or_index<'pg>(a: u64, b: u64) -> Result<Option<PgRef<'pg, sys:
     } else {
         pg::index_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
     };
-    Ok(unsafe { PgRef::from_raw(opened.cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(opened))
 }
 pub fn reset_expr_context(a: u64) -> Result<u64, SiftError> {
     crate::plan::host::inlines::reset_expr_context(u2p(a))?;
@@ -263,7 +254,7 @@ pub fn make_target_entry(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok((pg::target_entry(u2p(a), b as i64, ptr::null_mut(), 0, 0)?) as usize as u64)
 }
 pub fn exprcontext_ecxt_per_tuple_memory<'pg>(a: u64) -> Result<Option<PgRef<'pg, sift_abi::HostMemCtx>>, SiftError> {
-    Ok(unsafe { PgRef::from_raw((required_node::<sys::ExprContext>(&u2p(a))?.ecxt_per_tuple_memory()).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(required_node::<sys::ExprContext>(&u2p(a))?.ecxt_per_tuple_memory()))
 }
 pub fn copy_datum(a: u64, b: u64, value0: u64) -> Result<u64, SiftError> {
     pg::copy_datum(a, i64::from(b != 0), value0 as i64)
@@ -286,7 +277,7 @@ pub fn rangetblref_rtindex(a: Option<PgRef<'_, sys::RangeTblRef>>) -> Result<u64
 pub fn pathkey_pk_eclass<'pg>(
     a: Option<PgRef<'_, sys::PathKey>>,
 ) -> Result<Option<PgRef<'pg, sys::EquivalenceClass>>, SiftError> {
-    Ok(unsafe { PgRef::from_raw((child!(opt_abi(a), PathKey, pk_eclass).as_ptr()).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(child!(opt_abi(a), PathKey, pk_eclass).as_ptr()))
 }
 pub fn pathkeys_contained(a: u64, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::pathkeys_contained(u2p(a), b.as_ptr())
@@ -303,10 +294,11 @@ pub fn create_child_context<'pg>(
 ) -> Result<Option<PgRef<'pg, sift_abi::HostMemCtx>>, SiftError> {
     let parent = parent.as_ptr();
     // SAFETY: `parent` is a live memory context, and the new context copies no pointer but the static name.
-    unsafe { pg_try_call(|| PgRef::from_raw(sift_mem_allocset_exact_create(parent.cast(), name.as_ptr()).cast())) }
+    crate::plan::host::invoke::caught!(sift_mem_allocset_exact_create, parent.cast(), name.as_ptr())
+        .map(|p| crate::plan::host::invoke::opt_ref!(p))
 }
 pub fn explainstate_analyze(a: Option<PgRef<'_, sift_abi::PgExplainState>>) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { (*a.as_ptr().cast::<sys::ExplainState>()).analyze }))
+    Ok(u64::from(crate::plan::host::invoke::live!(a.as_ptr().cast::<sys::ExplainState>()).is_some_and(|e| e.analyze)))
 }
 pub fn explain_count<T>(state: Option<PgRef<'_, T>>, label: &core::ffi::CStr, value: u64) -> Result<(), SiftError> {
     explain_integer(state, label, None, value as i64)

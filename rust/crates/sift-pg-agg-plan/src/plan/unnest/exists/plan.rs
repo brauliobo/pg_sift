@@ -17,8 +17,8 @@ use crate::plan::unnest::exists::{
 };
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_PHV, TAG_RESTRICTINFO, TAG_SUBPLAN, TAG_SUBSCRIPTING,
-    TAG_TARGETENTRY, TAG_VAR, lappend, list_copy, list_len, list_make1, list_make3, list_nodes, list_ptrs,
-    make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy, pg_equal, pg_globals,
+    TAG_TARGETENTRY, TAG_VAR, lappend, list_copy, list_len, list_make1, list_make3, list_nodes, make_bool_const,
+    make_opclause, make_var, node_children, node_inspect, opt_node, pg_copy, pg_equal, pg_globals,
 };
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, root_info};
 use crate::plan::unnest::jsonb::{
@@ -57,7 +57,7 @@ fn stream_of<'a>(
     at: &mut c_int,
 ) -> PlanResult<Option<&'a mut CSiftAggElemRte>> {
     for idx in st.nfixed..st.n {
-        if st.rte[idx].r#fn == fn_kind && pg_equal(unsafe { PgRef::from_raw(st.rte[idx].array.cast()) }, array)? {
+        if st.rte[idx].r#fn == fn_kind && pg_equal(opt_node!(st.rte[idx].array), array)? {
             *at = idx as c_int;
             return Ok(Some(&mut st.rte[idx]));
         }
@@ -81,14 +81,12 @@ fn merge_declared(rte: &mut CSiftAggElemRte, one: &CSiftAggElemRte, b: &mut Test
         rte.key = one.key;
     }
     for (c, (name_node, typ)) in
-        list_ptrs(one.names.cast()).zip(planner_oids(&(one.types as *mut PgNode)).iter()).enumerate()
+        list_nodes(opt_node!(one.names)).zip(planner_oids(&(one.types as *mut PgNode)).iter()).enumerate()
     {
-        let s = node_inspect(unsafe { PgRef::from_raw(name_node) })?.cstr;
-        if s.is_null() {
+        let Some(s) = crate::plan::host::invoke::cstr_opt!(node_inspect(name_node)?.cstr) else {
             return Ok(false);
-        }
-        // SAFETY: `s` is a live PG string node's C string.
-        let at = unsafe { unnest_rte_col_inner(rte, core::ffi::CStr::from_ptr(s), typ, false)? };
+        };
+        let at = unnest_rte_col_inner(rte, s, typ, false)?;
         if at < 0 {
             return Ok(false);
         }
@@ -99,14 +97,11 @@ fn merge_declared(rte: &mut CSiftAggElemRte, one: &CSiftAggElemRte, b: &mut Test
 
 fn reuse_fixed_stream(st: &TestStreams, one: &CSiftAggElemRte, fn_kind: u32, b: &mut TestBuilt) -> PlanResult<bool> {
     let own = &st.rte[0];
-    if st.nfixed != 1
-        || own.r#fn != fn_kind
-        || !pg_equal(unsafe { PgRef::from_raw(own.array.cast()) }, unsafe { PgRef::from_raw(one.array.cast()) })?
-    {
+    if st.nfixed != 1 || own.r#fn != fn_kind || !pg_equal(opt_node!(own.array), opt_node!(one.array))? {
         return Ok(false);
     }
-    let n_own = list_len(unsafe { PgRef::from_raw(own.names.cast()) })? as usize;
-    let n_one = list_len(unsafe { PgRef::from_raw(one.names.cast()) })? as usize;
+    let n_own = list_len(opt_node!(own.names))? as usize;
+    let n_one = list_len(opt_node!(one.names))? as usize;
     if fn_kind == SAGG_E_RECORDSET && (n_own > SIFT_AGG_XELEM_COLS || n_one > SIFT_AGG_XELEM_COLS) {
         return Ok(false);
     }
@@ -116,15 +111,15 @@ fn reuse_fixed_stream(st: &TestStreams, one: &CSiftAggElemRte, fn_kind: u32, b: 
     let mut one_types = [0u32; SIFT_AGG_XELEM_COLS];
     if fn_kind == SAGG_E_RECORDSET {
         for (j, (nm, typ)) in
-            list_ptrs(own.names.cast()).zip(planner_oids(&(own.types as *mut PgNode)).iter()).enumerate()
+            list_nodes(opt_node!(own.names)).zip(planner_oids(&(own.types as *mut PgNode)).iter()).enumerate()
         {
-            own_names[j] = node_inspect(unsafe { PgRef::from_raw(nm) })?.cstr;
+            own_names[j] = node_inspect(nm)?.cstr;
             own_types[j] = typ;
         }
         for (c, (nm, typ)) in
-            list_ptrs(one.names.cast()).zip(planner_oids(&(one.types as *mut PgNode)).iter()).enumerate()
+            list_nodes(opt_node!(one.names)).zip(planner_oids(&(one.types as *mut PgNode)).iter()).enumerate()
         {
-            one_names[c] = node_inspect(unsafe { PgRef::from_raw(nm) })?.cstr;
+            one_names[c] = node_inspect(nm)?.cstr;
             one_types[c] = typ;
         }
     }
@@ -134,13 +129,13 @@ fn reuse_fixed_stream(st: &TestStreams, one: &CSiftAggElemRte, fn_kind: u32, b: 
         if own_names[i].is_null() {
             return Ok(false);
         }
-        own_b[i] = unsafe { core::ffi::CStr::from_ptr(own_names[i]) }.to_bytes();
+        own_b[i] = crate::plan::host::invoke::cstr_bytes!(own_names[i]);
     }
     for i in 0..n_one {
         if one_names[i].is_null() {
             return Ok(false);
         }
-        one_b[i] = unsafe { core::ffi::CStr::from_ptr(one_names[i]) }.to_bytes();
+        one_b[i] = crate::plan::host::invoke::cstr_bytes!(one_names[i]);
     }
     let reused = sift_rs_un_exists_reuse_fixed_stream(SiftRsUnExistsReuseFixedStreamArgs {
         nfixed: st.nfixed as i32,
@@ -163,12 +158,11 @@ fn reuse_fixed_stream(st: &TestStreams, one: &CSiftAggElemRte, fn_kind: u32, b: 
 fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> PlanResult<bool> {
     let c = b.cand;
     let mut one = CSiftAggElemRte::default();
-    if let Some(td_ref) = c.td {
-        let td = unsafe { &*td_ref.as_ptr() };
+    if let Some(td) = c.td.and_then(|r| crate::plan::host::invoke::live!(r.as_ptr())) {
         if !p.has_jsonb() {
             return Ok(false);
         }
-        b.elem_rel = unsafe { PgRef::from_raw(td.elem_rel.cast()) };
+        b.elem_rel = opt_node!(td.elem_rel);
         b.test.dim = td.dim;
         b.test.ndims = td.ndims;
         one = td.rte;
@@ -181,17 +175,18 @@ fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> PlanRe
             return Ok(false);
         }
     }
-    // SAFETY: The plan holds the planner, fact and selected range function.
-    if !unsafe {
-        unnest_array_ok_inner(planner::live(p.root)?, planner::live(p.rel)?, PgRef::from_raw(one.array.cast()))?
-    } {
+    if !unnest_array_ok_inner(
+        crate::plan::host::invoke::planner_live!(p.root)?,
+        crate::plan::host::invoke::planner_live!(p.rel)?,
+        opt_node!(one.array),
+    )? {
         return Ok(false);
     }
     let fn_kind = sift_rs_un_exists_norm_fn(one.r#fn);
     if reuse_fixed_stream(st, &one, fn_kind, b)? {
         return Ok(true);
     }
-    let Some(rte) = stream_of(p, st, unsafe { PgRef::from_raw(one.array.cast()) }, fn_kind, &mut b.test.stream)? else {
+    let Some(rte) = stream_of(p, st, opt_node!(one.array), fn_kind, &mut b.test.stream)? else {
         return Ok(false);
     };
     if fn_kind != SAGG_E_RECORDSET && rte.array.is_null() {
@@ -204,8 +199,8 @@ fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> Plan
     let e = b.cand.node;
     let is_table = p.is_table;
     let array = unnest_path_array_inner(e, is_table)?;
-    // SAFETY: The path array belongs to the current plan.
-    let (root, rel, input) = unsafe { (planner::live(p.root)?, planner::live(p.rel)?, array) };
+    let (root, rel, input) =
+        (crate::plan::host::invoke::planner_live!(p.root)?, crate::plan::host::invoke::planner_live!(p.rel)?, array);
     if !unnest_array_ok_inner(root, rel, crate::pg::tagged(input))? {
         return Ok(false);
     }
@@ -248,8 +243,7 @@ fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> Plan
 
 fn array_elems_held(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
     let mut rte = CSiftAggElemRte::default();
-    // SAFETY: the array expression belongs to the current test.
-    let array = unsafe { PgRef::from_raw(array_test_array_inner(e)?.as_ptr().cast()) };
+    let array = crate::pg::tagged(array_test_array_inner(e)?);
     unnest_array_rte_inner(array, &mut rte)?;
     rte.r#fn = SAGG_E_UNNEST;
     let mut el = CSiftAggXElem::zero();
@@ -258,7 +252,7 @@ fn array_elems_held(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
 }
 
 fn build_tests(p: &mut CAggPlan, cands: &[TestCand], st: &mut TestStreams) -> PlanResult<Option<Vec<TestBuilt>>> {
-    let rel = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(p.rel.cast()) })?;
+    let rel = crate::plan::unnest::host::rel_paths(opt_abi(p.inputs().base))?;
     let mut out = Vec::with_capacity(cands.len());
     // SAFETY: `p` and each `c.td` (if present) are live PG planner handles.
     unsafe {
@@ -453,22 +447,28 @@ pub(crate) fn unnest_test_qual_impl<'a>(
     conjunct: NodeOpt<'_>,
 ) -> PlanResult<Option<PgRef<'a, sift_pg_sys::pg::Expr>>> {
     let mut negated = false;
-    let node = test_node(unsafe { PgRef::from_raw(p.root) }, conjunct, p.is_table, &mut negated)?;
-    // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
-    unsafe {
-        let k = if node.is_some() { test_flag(p.tests_slice()?, node)? } else { -1 };
-        if k < 0 {
-            return Ok(None);
-        }
-        let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
-        make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
-            .map(|p| PgRef::from_raw(p.as_ptr().cast()))
+    let node = test_node(opt_node!(p.root), conjunct, p.is_table, &mut negated)?;
+    let k = if node.is_some() { test_flag(p.tests_slice()?, node)? } else { -1 };
+    if k < 0 {
+        return Ok(None);
     }
+    let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
+    Ok(crate::pg::tagged(make_opclause(
+        BOOLEAN_EQUAL_OPERATOR,
+        BOOLOID,
+        false,
+        flag,
+        make_bool_const(!negated, false)?,
+        0,
+        0,
+        false,
+    )?)
+    .and_then(PgRef::cast))
 }
 
 pub(crate) fn unnest_test_vatt_impl(p: &CAggPlan, e: Option<PgRef<'_, sift_pg_sys::pg::Expr>>) -> PlanResult<c_int> {
     let mut negated = false;
-    let node = test_node(unsafe { PgRef::from_raw(p.root) }, opt_abi(e), p.is_table, &mut negated)?;
+    let node = test_node(opt_node!(p.root), opt_abi(e), p.is_table, &mut negated)?;
     let k = if node.is_some() && !negated && node.as_ptr() == e.as_ptr().cast() {
         test_flag(p.tests_slice()?, node)?
     } else {
@@ -638,8 +638,8 @@ pub(crate) fn unnest_exists_paths_impl(
     let out_exprs = crate::plan::unnest::host::rel_paths(opt_abi(out))?.arg5;
     let having = extra_having(extra)?;
     if subplans.is_null()
-        && !unnest_cand_hint_walk(unsafe { PgRef::from_raw(rel_i.arg3.cast()) })?
-        && !unnest_cand_hint_walk(unsafe { PgRef::from_raw(out_exprs.cast()) })?
+        && !unnest_cand_hint_walk(opt_node!(rel_i.arg3))?
+        && !unnest_cand_hint_walk(opt_node!(out_exprs))?
         && (having.is_none() || !unnest_cand_hint_walk(having)?)
     {
         return Ok(());

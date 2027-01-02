@@ -77,20 +77,17 @@ pub(crate) struct TestBuilt {
 /// which lives in the same PostgreSQL planner memory context.
 #[inline]
 pub(super) fn keep_ref<T>(r: Option<PgRef<'_, T>>) -> Option<PgRef<'static, T>> {
-    // SAFETY: `r` is already a live planner-context `PgRef`; `TestBuilt` is owned by the same context.
-    r.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr()) })
+    r.and_then(|r| crate::plan::host::invoke::opt_ref!(r.as_ptr()))
 }
 
 #[inline]
 pub(super) fn keep_list<T>(l: PgListRef<'_, T>) -> PgListRef<'static, T> {
-    // SAFETY: `l` is a live planner-context `PgListRef`; `TestBuilt` is owned by the same context.
-    unsafe { PgListRef::from_raw(l.as_ptr()) }
+    crate::plan::host::invoke::opt_list!(l.as_ptr())
 }
 
 #[inline]
 pub(super) fn node_of<T>(r: Option<PgRef<'_, T>>) -> NodeOpt<'_> {
-    // SAFETY: `r` is a live PostgreSQL node handle.
-    r.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr().cast()) })
+    opt_abi(r)
 }
 
 #[derive(Debug)]
@@ -172,18 +169,17 @@ fn cand_of(
     let mut c = TestCand { r#where: keep_ref(r#where), ..Default::default() };
     let node = test_node(root, clause, table, &mut c.negated)?;
     c.node = keep_ref(node);
-    // SAFETY: `test_dims` is a live PG list of `CSiftAggExistsTestDim`.
-    let tests = unsafe { PgListRef::from_raw(test_dims.as_ptr()) };
+    let tests = crate::plan::host::invoke::opt_list!(test_dims.as_ptr());
     let td = if let Some(clause) = r#where {
         exists_test_dim_of_impl(tests, clause)
     } else {
         crate::pg::tagged(node).and_then(|n| n.cast()).and_then(|plan| test_dim_of_sp_impl(tests, plan))
     };
     c.td = keep_ref(td);
-    if let Some(td_ref) = td.map(|r| unsafe { &*r.as_ptr() }) {
+    if let Some(td_ref) = td.and_then(|r| crate::plan::host::invoke::live!(r.as_ptr())) {
         let ri = td_ref.ri;
         let bad_ri = if !ri.is_null() {
-            let rin = node_inspect(unsafe { PgRef::from_raw(ri.cast()) })?;
+            let rin = node_inspect(crate::plan::host::invoke::opt_ref!(ri))?;
             rin.i32s[1] == 0 || rin.i32s[2] != 0 || (c.negated && !rin.ptrs[1].is_null())
         } else {
             false
@@ -191,16 +187,18 @@ fn cand_of(
         if bad_ri || c.node.is_none() || node_inspect(c.node)?.tag != TAG_SUBPLAN {
             return Ok(None);
         }
-        c.sp = unsafe { PgRef::from_raw(td_ref.sp.cast()) };
-        c.sub = unsafe { PgRef::from_raw(td_ref.sub.cast()) };
+        c.sp = crate::plan::host::invoke::opt_ref!(td_ref.sp);
+        c.sub = crate::plan::host::invoke::opt_ref!(td_ref.sub);
         return Ok(Some(c));
     }
     if c.node.is_none() {
         return Ok(None);
     }
     if node_inspect(c.node)?.tag == TAG_SUBPLAN {
-        // SAFETY: `root` and `c.node` (checked as TAG_SUBPLAN) are live PG nodes.
-        let (root, sp) = unsafe { (planner::live(root.as_ptr().cast_const())?, planner::live(c.node.as_ptr())?) };
+        let (root, sp) = (
+            crate::plan::host::invoke::planner_live!(root.as_ptr().cast_const())?,
+            crate::plan::host::invoke::planner_live!(c.node.as_ptr())?,
+        );
         let Some(sub) = exists_subplan(root, sp) else { return Ok(None) };
         c.sp = keep_ref(Some(sp));
         c.sub = keep_ref(Some(sub));
@@ -354,21 +352,23 @@ fn exists_unnest(
     }
     if node_inspect(n)?.tag == TAG_SUBPLAN {
         let td = test_dim_of_sp_impl(
-            unsafe { PgListRef::from_raw(test_dims.as_ptr()) },
+            crate::plan::host::invoke::opt_list!(test_dims.as_ptr()),
             crate::pg::tagged(n)
                 .and_then(PgRef::cast)
                 .ok_or_else(|| sift_host::SiftError::invariant("unexpected planner node type"))?,
         )
         .as_ptr();
-        // SAFETY: `td` returned by the dim lookup points to a live `CSiftAggExistsTestDim`.
-        if let Some(td_ref) = unsafe { td.as_ref() } {
+        if let Some(td_ref) = crate::plan::host::invoke::live!(td) {
             *one = td_ref.rte;
             *raises = false;
             return Ok(true);
         }
     }
-    // SAFETY: test_node yields a live expression in this planner.
-    let (root, expr) = unsafe { (planner::live(root.as_ptr().cast_const())?, planner::live::<Node, _>(n.as_ptr())?) };
+    let (root, expr) = (
+        crate::plan::host::invoke::planner_live!(root.as_ptr().cast_const())?,
+        crate::plan::host::invoke::planner_live!(n.as_ptr())?,
+    );
+    let expr: PgRef<'_, Node> = expr;
     let Some(sp) = expr.cast::<pg::SubPlan>() else { return Ok(false) };
     let Some(sub) = exists_subplan(root, sp) else { return Ok(false) };
     let Some(rel) = sub_rel(sub) else { return Ok(false) };

@@ -191,9 +191,9 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
             || opno == 0
             || !op_strict(opno)?
             || nkeys == SIFT_AGG_UNIQUE_KEYS
-            || !unsafe {
-                PgSet::from_raw(pull_varnos_of_level(None, PgRef::from_raw(probe.as_ptr().cast()), 0)?.as_ptr().cast())
-            }
+            || !crate::plan::host::invoke::raw!(PgSet::from_raw(
+                pull_varnos_of_level(None, opt_abi(Some(probe)), 0)?.as_ptr().cast()
+            ))
             .iter()
             .eq([elem as u32])
         {
@@ -209,7 +209,7 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
         return Ok(false);
     }
     let vars = pull_var_clause(
-        unsafe { PgRef::from_raw(list_make2(q.target_list().as_ptr().cast(), filter)?.cast()) },
+        crate::plan::host::invoke::opt_ref!(list_make2(q.target_list().as_ptr().cast(), filter)?),
         PVC_RECURSE_PLACEHOLDERS,
     )?;
     for item in list_nodes(vars) {
@@ -222,9 +222,10 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let inner = pg_copy(opt_abi(Some(rte)))?;
     let inner_ptr = inner.as_ptr();
     let perms = if rte.perminfoindex() != 0 {
-        let p = node_list1(pg_copy(unsafe {
-            PgRef::from_raw(crate::plan::host::pg::ast_permissions(q.rteperminfos().as_ptr().cast(), rte_ptr)?)
-        })?)?;
+        let p = node_list1(pg_copy(crate::plan::host::invoke::opt_ref!(crate::plan::host::pg::ast_permissions(
+            q.rteperminfos().as_ptr().cast(),
+            rte_ptr
+        )?))?)?;
         set_rte_perminfo(required_node(&inner_ptr)?, 1);
         p
     } else {
@@ -234,7 +235,7 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let (names, cols) = (eo.names, eo.columns);
     let mut tlist = ptr::null_mut();
     for (i, (name_node, col)) in list_ptrs(names.cast()).zip(list_ptrs(cols.cast())).enumerate() {
-        let name = node_inspect(unsafe { PgRef::from_raw(name_node) })?.cstr as *mut PgNode;
+        let name = node_inspect(crate::plan::host::invoke::opt_ref!(name_node))?.cstr as *mut PgNode;
         tlist = lappend(tlist, crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?)?;
     }
     let probe_q = lookup_probe_qual_node(opt_abi(join.quals()), &mut lookup)?.as_ptr();
@@ -319,8 +320,7 @@ fn rewrite_query(q: PgRef<'_, pg::Query>, changed: &mut bool) -> PlanResult<()> 
     Ok(())
 }
 pub(crate) fn exists_lookup_rewrite_impl(q: NodeOpt<'_>) -> PlanResult<bool> {
-    // SAFETY: the rewrite pass receives a live query or NULL.
-    let Some(query) = (unsafe { PgRef::<pg::Query>::from_raw(q.as_ptr().cast()) }).filter(|q| select_ok(*q)) else {
+    let Some(query) = crate::pg::tagged(q).and_then(PgRef::cast::<pg::Query>).filter(|q| select_ok(*q)) else {
         return Ok(false);
     };
     let mut changed = false;
@@ -397,7 +397,7 @@ pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRe
         if let Some(ip) =
             usize::try_from(plan.plan_id()).ok().and_then(|id| id.checked_sub(1)).and_then(|at| glob.subplans().get(at))
         {
-            cost += node_inspect_hint(unsafe { PgRef::from_raw(ip.as_ptr().cast()) }, 1)?.f64;
+            cost += node_inspect_hint(opt_abi(Some(ip)), 1)?.f64;
         }
     }
     Ok(cost)

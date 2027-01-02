@@ -119,11 +119,10 @@ pub fn fn_rte_ok(rte: PgRef<'_, pg::RangeTblEntry>) -> PlanResult<bool> {
         return Ok(false);
     };
     let Some(arg) = f.args().get(0) else { return Ok(false) };
-    let arg = arg.as_ptr().cast();
-    if crate::plan::host::pg::ast_sublink(arg)? != 0 || outer_refs_node_impl(planner_node(&arg), 1)? {
+    if crate::plan::host::pg::ast_sublink(arg.as_ptr().cast())? != 0 || outer_refs_node_impl(Some(arg), 1)? {
         return Ok(false);
     }
-    Ok(pull_varnos_of_level(None, unsafe { PgRef::from_raw(arg.cast()) }, 0)?.as_ptr().is_null())
+    Ok(pull_varnos_of_level(None, crate::pg::opt_abi(Some(arg)), 0)?.is_none())
 }
 pub fn lk_rte_ok(sub: PgRef<'_, pg::Query>, rte: PgRef<'_, pg::RangeTblEntry>) -> PlanResult<bool> {
     Ok(rte.rtekind() == pg::RTEKind::RTE_RELATION
@@ -144,20 +143,22 @@ fn run_strip_nulling<'un>(n: NodeOpt<'un>, c: &mut StripNullingCtx) -> PlanResul
     }
     let ni = node_inspect(n)?;
     if ni.tag == TAG_VAR {
-        let v = pg_copy(n)?.as_ptr();
+        let v = pg_copy(n)?;
+        let v_ptr = v.as_ptr();
         if c.join_rti > 0 && ni.i32s[2] == c.depth {
-            drop_var_nulling(required_node(&v)?, c.join_rti)?;
+            drop_var_nulling(required_node(&v_ptr)?, c.join_rti)?;
         }
-        return Ok(unsafe { PgRef::from_raw(v) });
+        return Ok(v);
     }
     if ni.tag == TAG_PHV {
-        let phv = pg_copy(n)?.as_ptr();
-        let inner = run_strip_nulling(ni.child(0), c)?.as_ptr();
+        let phv = pg_copy(n)?;
+        let phv_ptr = phv.as_ptr();
+        let inner = run_strip_nulling(ni.child(0), c)?;
         if c.join_rti > 0 && ni.i32s[0] == c.depth {
-            drop_placeholder_nulling(required_node(&phv)?, c.join_rti)?;
+            drop_placeholder_nulling(required_node(&phv_ptr)?, c.join_rti)?;
         }
-        set_placeholder_expr(required_node(&phv)?, planner_node(&inner.cast()));
-        return Ok(unsafe { PgRef::from_raw(phv) });
+        set_placeholder_expr(required_node(&phv_ptr)?, crate::pg::tagged(inner).and_then(PgRef::cast));
+        return Ok(phv);
     }
     if ni.tag == TAG_QUERY {
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
@@ -297,12 +298,10 @@ fn build_array_saop<'un>(
     let perms = if perm_idx == 0 {
         None
     } else {
-        let perm = pg_copy(unsafe {
-            PgRef::from_raw(crate::plan::host::pg::ast_permissions(
-                sub_rteperminfos.as_ptr().cast(),
-                lk_rte.as_ptr().cast(),
-            )?)
-        })?;
+        let perm = pg_copy(crate::plan::host::invoke::opt_ref!(crate::plan::host::pg::ast_permissions(
+            sub_rteperminfos.as_ptr().cast(),
+            lk_rte.as_ptr().cast(),
+        )?))?;
         crate::plan::unnest::host::node_list1(perm)?
     };
     let te = crate::plan::host::pg::target_entry(target.as_ptr(), 1, c"k".as_ptr() as *mut PgNode, 0, 0)?;
@@ -311,7 +310,7 @@ fn build_array_saop<'un>(
         lk_copy,
         perms,
         quals,
-        crate::plan::unnest::host::pg_list_ref(unsafe { PgRef::from_raw(list_make1(te)?) }),
+        crate::plan::unnest::host::pg_list_ref(crate::plan::host::invoke::opt_ref!(list_make1(te)?)),
     )?;
     make_array_saop(e_var, eq_opno, inputcollid, Some(arr_q), -1)
 }
@@ -460,7 +459,7 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
         eq.collation,
         crate::pg::opt_abi(Some(eq.lookup)),
         lk_rte,
-        unsafe { PgRef::from_raw(sub.rteperminfos().as_ptr().cast()) },
+        crate::plan::host::invoke::opt_ref!(sub.rteperminfos().as_ptr()),
         lk_rti,
         join_rti,
         crate::plan::unnest::host::node_list_ref(lk_quals),

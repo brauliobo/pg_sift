@@ -141,9 +141,9 @@ fn alloc_dim_pay<'un>(
 ) -> PlanResult<Option<PgRef<'un, u8>>> {
     *ptype = dim_pay_vec_type(typid)?;
     let w = sift_gather_width(*ptype);
-    let pdata = unsafe {
-        PgRef::from_raw(mcxt_alloc_aligned(Some(cx), VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.as_ptr().cast())
-    };
+    let pdata = crate::plan::host::invoke::opt_ref!(
+        mcxt_alloc_aligned(Some(cx), VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.as_ptr()
+    );
     if let Some(pv) = pvalid {
         *pv = vec![0u64; SIFT_VEC_WORDS];
     }
@@ -163,20 +163,18 @@ fn open_pred(
     need_main_dim: &mut u32,
 ) -> PlanResult<Box<DimTestPred>> {
     let mut pr = DimTestPred::new();
-    let ccols = node_inspect(list_nth(unsafe { PgRef::from_raw(spec.as_ptr().cast()) }, 1)?)?;
+    let spec_node = crate::pg::opt_abi(spec.node());
+    let ccols = node_inspect(list_nth(spec_node, 1)?)?;
     let detoast = pg::packed_bytes(ccols.u64s[0])?;
     let bptr = detoast.data.cast::<u8>();
     let nin = ((detoast.len as u32 as usize) / size_of::<CSiftAggCol>()) as i32;
     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
     for i in 0..nin as usize {
-        // SAFETY: `bptr` holds `nin` packed `CSiftAggCol` structs from detoasted bytea.
-        unsafe {
-            sift_pg_base::guard::copy_opt(
-                bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
-                &raw mut pr.col[i],
-                1,
-            );
-        }
+        crate::plan::host::invoke::copy_bytes!(
+            bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
+            &raw mut pr.col[i],
+            1
+        );
         pr.attr_slot[i] = -1;
         pin[i] = CSiftAggPgIn { typid: pr.col[i].typid, scale: pr.col[i].scale };
         if pr.col[i].src == SAGG_SRC_ATTR {
@@ -193,10 +191,10 @@ fn open_pred(
                     .as_ptr();
         }
     }
-    pr.pg =
-        pgexpr_open(cx, list_first(unsafe { PgRef::from_raw(spec.as_ptr().cast()) })?, &pin[..nin as usize])?.as_ptr();
+    let pg_node = pgexpr_open(cx, list_first(spec_node)?, &pin[..nin as usize])?;
+    pr.pg = pg_node.as_ptr();
     if let Some(params) = params {
-        let _ = pgexpr_info(unsafe { PgRef::from_raw(pr.pg) }, unsafe { PgRef::from_raw(params.as_ptr().cast()) }, 0)?;
+        let _ = pgexpr_info(pg_node, crate::pg::opt_abi(Some(params)), 0)?;
     }
     Ok(pr)
 }
@@ -328,7 +326,7 @@ fn dim_key_slot(dim: &CSiftAggXDim, key: usize, slot: &impl Fn(&CSiftAggCol) -> 
 }
 
 fn bind_pred(pr: &mut DimTestPred, slot: &impl Fn(&CSiftAggCol) -> Option<c_int>) -> PlanResult<()> {
-    let (nin, _, _) = pgexpr_info(unsafe { PgRef::from_raw(pr.pg) }, None, 0)?;
+    let (nin, _, _) = pgexpr_info(crate::plan::host::invoke::opt_ref!(pr.pg), None, 0)?;
     for i in 0..nin as usize {
         if pr.col[i].src == SAGG_SRC_ATTR
             && let Some(index) = slot(&pr.col[i])
@@ -364,7 +362,7 @@ pub fn dim_test_bind_inner(
                 .cast();
             }
             if !lk.kpg[c].is_null() {
-                let (knin, _, _) = pgexpr_info(unsafe { PgRef::from_raw(lk.kpg[c]) }, None, 0)?;
+                let (knin, _, _) = pgexpr_info(crate::plan::host::invoke::opt_ref!(lk.kpg[c]), None, 0)?;
                 for j in 0..knin as usize {
                     let ri = lk.krcol[c][j] as usize;
                     if x.rcol[ri].src == SAGG_SRC_ATTR

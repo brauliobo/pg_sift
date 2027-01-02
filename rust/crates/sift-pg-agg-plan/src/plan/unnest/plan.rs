@@ -74,7 +74,7 @@ pub extern "C" fn sift_agg_quals_in_order<'pg>(
         let ordered = quals_in_order_inner(root, infos)?;
         let nodes: Vec<_> = ordered.map(|(ri, _)| ri.node()).collect();
         // SAFETY: `list_of` allocates a live PostgreSQL list in the active context.
-        Ok(unsafe { PgRef::from_raw(sift_pg_base::pg::exprs::list_of(&nodes)?.as_ptr().cast()) })
+        Ok(crate::plan::host::invoke::opt_ref!(sift_pg_base::pg::exprs::list_of(&nodes)?.as_ptr()))
     })
 }
 fn table_rows_ok(p: &CAggPlan) -> PlanResult<bool> {

@@ -65,14 +65,11 @@ fn match_month_trunc(expr: Expr<'_>, cols: &[CSiftAggCol]) -> PlanResult<Option<
     }
     let Some(args) = function_args(call.args().get(0), trunc, 2) else { return Ok(None) };
     let Some(unit) = constant(args.get(0), TEXTOID) else { return Ok(None) };
-    let unit_str = text_datum_to_cstr(unit)?.as_ptr();
+    let unit_str = text_datum_to_cstr(unit)?;
     let mut munit = 0;
-    // SAFETY: The unit string belongs to this call and is freed after the lookup.
-    let matched = unsafe {
-        let ok = !unit_str.is_null() && sift_rs_un_month_unit_by_name(core::ffi::CStr::from_ptr(unit_str), &mut munit);
-        mcxt_pfree(PgRef::from_raw(unit_str.cast()))?;
-        ok
-    };
+    let matched = crate::plan::host::invoke::cstr_opt!(unit_str.as_ptr())
+        .is_some_and(|s| sift_rs_un_month_unit_by_name(s, &mut munit));
+    crate::plan::host::invoke::raw!(mcxt_pfree(crate::pg::opt_abi(unit_str)))?;
     if !matched {
         return Ok(None);
     }
@@ -171,7 +168,7 @@ pub(super) fn month_expr_derive_inner(
     }
     // SAFETY: The loaded expression is held by the borrowed specification.
     let Some(MonthMatch { date, interval, variable: None }) =
-        match_month_expr(unsafe { PgRef::from_raw(it.expr.cast()) }, &it.col[..1], true)?
+        match_month_expr(crate::plan::host::invoke::opt_ref!(it.expr), &it.col[..1], true)?
     else {
         return Ok(None);
     };
@@ -219,9 +216,9 @@ pub(super) fn month_expr_jexpr_inner(
     rdim: c_int,
     check_iv_bound: bool,
 ) -> PlanResult<Option<MonthExpr<c_int>>> {
-    let Some(x) = (unsafe { spec.ext.as_ref() }) else { return Ok(None) };
+    let Some(x) = crate::plan::host::invoke::live!(spec.ext) else { return Ok(None) };
     // SAFETY: The extension holds a PostgreSQL list of expression nodes.
-    let exprs = unsafe { PgListRef::from_raw(x.jexpr.cast()) };
+    let exprs = crate::plan::host::invoke::opt_list!(x.jexpr);
     if jexpr_idx < 0 || jexpr_idx as usize >= exprs.len() {
         return Ok(None);
     }
@@ -259,13 +256,10 @@ pub extern "C" fn sift_agg_month_expr_jexpr(
 }
 fn extract_unit_month_inv(unit_node: Expr<'_>) -> PlanResult<bool> {
     let Some(value) = constant(unit_node, TEXTOID) else { return Ok(false) };
-    let s = text_datum_to_cstr(value)?.as_ptr();
-    // SAFETY: The unit string belongs to this call and is freed after the lookup.
-    unsafe {
-        let ok = !s.is_null() && sift_rs_un_extract_unit_month_inv(core::ffi::CStr::from_ptr(s));
-        mcxt_pfree(PgRef::from_raw(s.cast()))?;
-        Ok(ok)
-    }
+    let s = text_datum_to_cstr(value)?;
+    let ok = crate::plan::host::invoke::cstr_opt!(s.as_ptr()).is_some_and(sift_rs_un_extract_unit_month_inv);
+    crate::plan::host::invoke::raw!(mcxt_pfree(crate::pg::opt_abi(s)))?;
+    Ok(ok)
 }
 fn node_is_date_var(n: Expr<'_>, date_attno: i32, allow_ts_cast: bool) -> bool {
     let mut expr = n.and_then(unrelabeled);

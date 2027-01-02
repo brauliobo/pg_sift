@@ -201,60 +201,56 @@ pub fn elem_qual_inner<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>, allow_param:
     }
 }
 fn elem_cols_mut_node<'un>(n: NodeOpt<'un>, ctx: &mut CAggPlan) -> PlanResult<NodeOpt<'un>> {
-    unsafe {
-        if n.is_none() {
-            return Ok(None);
-        }
-        let e = if node_inspect(n)?.tag == TAG_VAR { ptr::null_mut() } else { elem_var(ctx, n, false)?.as_ptr() };
-        if !e.is_null() {
-            let en = node_inspect(PgRef::from_raw(e.cast()))?;
-            let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(ctx.elem_rel.cast()))?.i32s[0] as u32;
-            return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
-        }
-        crate::plan::unnest::host::mutate_with_fault(n, ctx, "elem_cols_mut_cb", elem_cols_mut_node)
+    if n.is_none() {
+        return Ok(None);
     }
+    let e = if node_inspect(n)?.tag == TAG_VAR { None } else { elem_var(ctx, n, false)? };
+    if let Some(e) = e {
+        let en = node_inspect(opt_abi(Some(e)))?;
+        let relid = ctx.inputs().element.map_or(0, |r| r.relid());
+        return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
+    }
+    crate::plan::unnest::host::mutate_with_fault(n, ctx, "elem_cols_mut_cb", elem_cols_mut_node)
 }
 fn elem_pg_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    unsafe {
-        let mut_clause = elem_cols_mut_node(clause, p)?;
-        let mut r1 = requests::VectorExpr::default();
-        r1.i32s[0] = 6;
-        r1.arg0 = p.root.cast();
-        r1.arg1 = mut_clause.as_ptr().cast();
-        if r1.execute()?.u64s[0] == 0 {
-            return Ok(None);
-        }
-        let mut r2 = requests::VectorExpr::default();
-        r2.i32s[0] = 7;
-        r2.arg0 = mut_clause.as_ptr().cast();
-        if r2.execute()?.u64s[0] != 0 {
-            return Ok(None);
-        }
-        let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0] as u32;
-        let (vok, vars) = pgexpr_vars(mut_clause, relid, 0)?;
-        if !vok || vars.is_none() {
-            return Ok(None);
-        }
-        let mut ints = ptr::null_mut();
-        for v_node in list_nodes(vars) {
-            let vn = node_inspect(v_node)?;
-            let e_node = if vn.i32s[1] >= SIFT_AGG_ELEM_VATT {
-                vn
-            } else {
-                let Some(ev) = elem_var(p, v_node, false)? else {
-                    return Ok(None);
-                };
-                node_inspect(crate::pg::opt_abi(Some(ev)))?
-            };
-            if !agg_type_native(vn.u32s[0])? {
-                return Ok(None);
-            }
-            ints = lappend_int(PgRef::from_raw(ints), e_node.i32s[1] - SIFT_AGG_ELEM_VATT)?.as_ptr();
-            ints = lappend_int(PgRef::from_raw(ints), vn.u32s[0] as i32)?.as_ptr();
-        }
-        let renum = pgexpr_renumber(mut_clause, relid, 0, vars)?.as_ptr();
-        list_make2(renum, ints).map(|p| p.cast()).map(|p| PgRef::from_raw(p))
+    let mut_clause = elem_cols_mut_node(clause, p)?;
+    let mut r1 = requests::VectorExpr::default();
+    r1.i32s[0] = 6;
+    r1.arg0 = p.root.cast();
+    r1.arg1 = mut_clause.as_ptr().cast();
+    if r1.execute()?.u64s[0] == 0 {
+        return Ok(None);
     }
+    let mut r2 = requests::VectorExpr::default();
+    r2.i32s[0] = 7;
+    r2.arg0 = mut_clause.as_ptr().cast();
+    if r2.execute()?.u64s[0] != 0 {
+        return Ok(None);
+    }
+    let relid = p.inputs().element.map_or(0, |r| r.relid());
+    let (vok, vars) = pgexpr_vars(mut_clause, relid, 0)?;
+    if !vok || vars.is_none() {
+        return Ok(None);
+    }
+    let mut ints = None;
+    for v_node in list_nodes(vars) {
+        let vn = node_inspect(v_node)?;
+        let e_node = if vn.i32s[1] >= SIFT_AGG_ELEM_VATT {
+            vn
+        } else {
+            let Some(ev) = elem_var(p, v_node, false)? else {
+                return Ok(None);
+            };
+            node_inspect(crate::pg::opt_abi(Some(ev)))?
+        };
+        if !agg_type_native(vn.u32s[0])? {
+            return Ok(None);
+        }
+        ints = lappend_int(ints, e_node.i32s[1] - SIFT_AGG_ELEM_VATT)?;
+        ints = lappend_int(ints, vn.u32s[0] as i32)?;
+    }
+    let renum = pgexpr_renumber(mut_clause, relid, 0, vars)?;
+    crate::plan::unnest::host::node_list2(renum, ints)
 }
 pub fn unnest_elem_clause_exec_inner(
     cx: Option<sift_pg_base::pg::McxtRef<'_>>,
@@ -267,13 +263,13 @@ pub fn unnest_elem_clause_exec_inner(
     let mut cols = [0; SIFT_AGG_MAX_FCOLS];
     let mut tmp: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
     use crate::plan::qual::clause::{ParamSource, bind_clause};
-    use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgListRef};
+    use sift_pg_base::pg::{McxtOps, McxtRef};
     let source = ParamSource::Executor { params, estate, allow_unbound };
     let cx = match cx {
         Some(cx) => cx,
-        None => unsafe { McxtRef::from_raw(mcxt_current()?.as_ptr()) },
+        None => crate::plan::host::invoke::raw!(McxtRef::from_raw(mcxt_current()?.as_ptr())),
     };
-    let quals = unsafe { PgListRef::from_raw(list_make1(qual.as_ptr())?.cast()) };
+    let quals = crate::plan::host::invoke::opt_list!(list_make1(qual.as_ptr())?);
     if !bind_clause(source, cx, quals, &mut tmp, &mut clause)? {
         return Ok(None);
     }

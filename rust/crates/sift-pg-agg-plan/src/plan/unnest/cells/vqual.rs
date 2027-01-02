@@ -306,7 +306,7 @@ pub fn sift_agg_elem_filter_only(
     spec_ptr: &CSiftAggSpec,
     ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>,
 ) -> u64 {
-    pg_call_ret(0, || unsafe {
+    crate::plan::host::invoke::pg_ret!(0,
         let spec = spec_ptr;
         let mut other = elem_eval_cols_inner(ee)?;
         let mut only = 0u64;
@@ -331,7 +331,7 @@ pub fn sift_agg_elem_filter_only(
             }
         }
         Ok(only & !other)
-    })
+    )
 }
 pub fn elem_cells_ok_f2_inner(
     spec: &CSiftAggSpec,
@@ -459,9 +459,10 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     allow_vqual: bool,
     allow_month: bool,
 ) -> bool {
-    pg_call_ret(false, || unsafe {
+    crate::plan::host::invoke::pg_ret!(
+        false,
         elem_cells_ok_f2_inner(&*spec, PgRef::from_raw(ee.cast()), &mut *dims, allow_vqual, allow_month)
-    })
+    )
 }
 pub extern "C" fn sift_agg_elem_cells_ok(
     spec: Option<&CSiftAggSpec>,

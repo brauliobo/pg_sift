@@ -16,9 +16,9 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_exec::shared::exec::CSiftAggBudget;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
+use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{ast, externs, pg_try_call};
-use sift_pg_base::{guard, host_result};
 use sift_pg_sys::pg as pg_type;
 unsafe extern "C" {
     static sift_ap_hyb_index_text: sift_pg_agg_exec::abi::spec::HybridIndexTextFn;
@@ -114,7 +114,7 @@ macro_rules! host_op {
 }
 pub(crate) use host_op;
 pub fn pgstat_count_index_scan(rel: Option<PgRef<'_, sift_abi::HostRel>>) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ap_pgstat_count_index_scan(rel.as_ptr().cast())) }?;
+    invoke::host_call!(sift_ap_pgstat_count_index_scan(rel.as_ptr().cast()))?;
     Ok(())
 }
 pub fn sift_index_beginscan(
@@ -124,34 +124,32 @@ pub fn sift_index_beginscan(
     nkeys: i64,
 ) -> Result<*mut PgNode, SiftError> {
     let mut out = Default::default();
-    unsafe {
-        sift_pg_base::host_result!(sift_ap_index_beginscan(hp.cast(), ix.cast(), snap, nkeys as _, &raw mut out))
-    }?;
+    invoke::host_call!(sift_ap_index_beginscan(hp.cast(), ix.cast(), snap, nkeys as _, &raw mut out))?;
     Ok(out.cast())
 }
 pub fn sift_rel_unique_bound(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
     let mut out = Default::default();
-    unsafe { host_result!(sift_ap_rel_unique_bound(root.as_ptr(), rel.as_ptr(), &raw mut out)) }?;
+    invoke::host_call!(sift_ap_rel_unique_bound(root.as_ptr(), rel.as_ptr(), &raw mut out))?;
     Ok(out)
 }
 pub fn sift_op_strategies<'pg>(opno: u64) -> Result<PgIntList<'pg>, SiftError> {
     let mut out = Default::default();
-    unsafe { host_result!(sift_ap_btree_strategies(opno as _, &raw mut out)) }?;
-    Ok(unsafe { PgIntList::from_raw(out.cast()) })
+    invoke::host_call!(sift_ap_btree_strategies(opno as _, &raw mut out))?;
+    Ok(invoke::raw!(PgIntList::from_raw(out.cast())))
 }
 pub fn sift_numeric_int8(num: Option<PgRef<'_, sift_pg_sys::pg::NumericData>>) -> Result<(i64, bool), SiftError> {
     let (mut failed, mut out) = (false, Default::default());
-    unsafe { host_result!(sift_ap_numeric_int8(num.as_ptr().cast(), &raw mut failed, &raw mut out)) }?;
+    invoke::host_call!(sift_ap_numeric_int8(num.as_ptr().cast(), &raw mut failed, &raw mut out))?;
     Ok((out, failed))
 }
 pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftError> {
-    guard::host_out(false, |out, err| unsafe { sift_ap_att_notnull_validated(relid as _, att as _, out, err) })
+    guard::host_out(false, |out, err| invoke::raw!(sift_ap_att_notnull_validated(relid as _, att as _, out, err)))
 }
 pub fn sift_pg_catalog_opname<'pg>(opno: u64, opfuncid: u64) -> Result<Option<PgRef<'pg, c_char>>, SiftError> {
-    guard::host_out(ptr::null_mut::<c_void>(), |out, err| unsafe {
-        sift_ap_pg_catalog_opname(opno as _, opfuncid as _, out, err)
+    guard::host_out(ptr::null_mut::<c_void>(), |out, err| {
+        invoke::raw!(sift_ap_pg_catalog_opname(opno as _, opfuncid as _, out, err))
     })
-    .map(|p| unsafe { PgRef::from_raw(p.cast()) })
+    .map(|p| invoke::opt_ref!(p))
 }
 pub fn sift_budget_check(
     bytes: u64,
@@ -159,24 +157,15 @@ pub fn sift_budget_check(
     what: &core::ffi::CStr,
     setting: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_ap_budget_check(
-            bytes,
-            limit_kb as _,
-            what.as_ptr(),
-            setting.as_ptr(),
-            ptr::null()
-        ))
-    }
+    invoke::host_call!(sift_ap_budget_check(bytes, limit_kb as _, what.as_ptr(), setting.as_ptr(), ptr::null()))
 }
 pub fn sift_stat_add(stat: u64, n: i64) -> Result<(), SiftError> {
-    Ok(unsafe { sift_ap_stat_add(stat as _, n) })
+    Ok(invoke::raw!(sift_ap_stat_add(stat as _, n)))
 }
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
 pub fn reset_expr_context(ec: *mut PgNode) -> Result<(), SiftError> {
     let ptm = crate::pg::required_node::<pg_type::ExprContext>(&ec)?.ecxt_per_tuple_memory();
-    // SAFETY: `ptm` is the live per-tuple memory context of `ec`.
-    unsafe { externs::MemoryContextReset(ptm.cast()) };
+    invoke::raw!(externs::MemoryContextReset(ptm.cast()));
     Ok(())
 }
 pub(crate) use pg::custom_rescan as sift_cscan_rescan;
@@ -188,7 +177,7 @@ pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
     Ok(pg::deterministic(coll as u32)? != 0)
 }
 pub fn agg_refused_at(p: NodeOpt<'_>, why: u64, e: NodeOpt<'_>) -> bool {
-    p.is_some_and(|p| rewrite::agg_refused_at(unsafe { &mut *p.as_ptr().cast::<CAggPlan>() }, why as u32, e))
+    invoke::live_mut!(p.as_ptr().cast::<CAggPlan>()).is_some_and(|p| rewrite::agg_refused_at(p, why as u32, e))
 }
 pub fn sift_agg_class(typid: u64) -> u64 {
     match typid {
@@ -205,24 +194,23 @@ pub fn sift_agg_arg_val_type(typid: u64) -> bool {
     (c == 1 || c == 2) && typid != 1700
 }
 pub fn sift_agg_col_input_attno(c: Option<PgRef<'_, sift_pg_agg_abi::core_expr_str::CSiftAggCol>>) -> i64 {
-    i64::from(crate::plan::qual::jsonb::col_input_attno(unsafe { &*c.as_ptr().cast() }))
+    invoke::live!(c.as_ptr()).map_or(0, |c| i64::from(crate::plan::qual::jsonb::col_input_attno(c)))
 }
 pub fn sift_agg_col_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
-    unsafe { sift_pg_agg_exec::abi::spec::agg_col_same(&*a.as_ptr().cast(), &*b.as_ptr().cast()) }
+    type Col = sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+    matches!(
+        (invoke::live!(a.as_ptr().cast::<Col>()), invoke::live!(b.as_ptr().cast::<Col>())),
+        (Some(a), Some(b)) if sift_pg_agg_exec::abi::spec::agg_col_same(a, b)
+    )
 }
 pub fn sift_agg_ext_piped(x: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggExt>>) -> bool {
     rewrite::agg_ext_piped(invoke::live!(x.as_ptr().cast::<sift_pg_agg_abi::agg::CSiftAggExt>()))
 }
 pub fn sift_agg_spec_free(spec: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggSpec>>) -> Result<(), SiftError> {
-    if spec.is_none() {
+    let Some(s) = invoke::live!(spec.as_ptr()) else {
         return Ok(());
-    }
-    let s = crate::plan::host::invoke::need(
-        crate::plan::host::invoke::live!(spec.as_ptr().cast::<CSiftAggSpec>()),
-        "missing CSiftAggSpec",
-    )?;
-    let ext = s.ext.cast::<PgNode>();
-    let route = s.route;
+    };
+    let (ext, route) = (s.ext.cast::<PgNode>(), s.route);
     if !ext.is_null() {
         let _ = pg::free(ext)?;
     }
@@ -240,8 +228,7 @@ pub fn sift_agg_spec_reads_score(s: Option<PgRef<'_, sift_pg_agg_abi::agg::CSift
 pub fn sift_agg_arg_list(expr: NodeOpt<'_>) -> Result<PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
     let node = pg::target_entry(expr.as_ptr(), 1, core::ptr::null_mut(), 0, 0)?;
     let list = pg::list1(node)?;
-    // SAFETY: the list contains the target entry allocated for this expression.
-    Ok(unsafe { PgListRef::from_raw(list.cast()) })
+    Ok(invoke::opt_list!(list))
 }
 pub fn sift_agg_tlist_add<'pg>(
     list: &mut PgListRef<'pg, pg_type::TargetEntry>,
@@ -249,7 +236,7 @@ pub fn sift_agg_tlist_add<'pg>(
 ) -> Result<(), SiftError> {
     let entry = pg::target_entry(expr.as_ptr(), list.len() as i64 + 1, ptr::null_mut(), 0, 0)?;
     let head = pg::append(list.as_ptr().cast(), entry)?;
-    *list = unsafe { PgListRef::from_raw(head.cast()) };
+    *list = invoke::opt_list!(head);
     Ok(())
 }
 pub fn sift_agg_budget_room(b: NodeOpt<'_>, self_bytes: u64) -> u64 {
@@ -257,17 +244,15 @@ pub fn sift_agg_budget_room(b: NodeOpt<'_>, self_bytes: u64) -> u64 {
 }
 pub fn sift_agg_budget_update(b: NodeOpt<'_>, comp: c_int, tracked: &mut u64, new_bytes: u64) {
     let b = b.as_ptr();
-    unsafe {
-        let old = *tracked;
-        *tracked = new_bytes;
-        if b.is_null() || new_bytes == old {
-            return;
-        }
-        if new_bytes > old {
-            hooks::sift_agg_budget_reserve_force(b, comp, new_bytes - old);
-        } else {
-            hooks::sift_agg_budget_release(b, comp, old - new_bytes);
-        }
+    let old = *tracked;
+    *tracked = new_bytes;
+    if b.is_null() || new_bytes == old {
+        return;
+    }
+    if new_bytes > old {
+        invoke::raw!(hooks::sift_agg_budget_reserve_force(b, comp, new_bytes - old));
+    } else {
+        invoke::raw!(hooks::sift_agg_budget_release(b, comp, old - new_bytes));
     }
 }
 pub fn sift_work_budget() -> u64 {
@@ -298,22 +283,15 @@ pub fn sift_agg_join_merge_sorts_outer(m: Option<PgRef<'_, pg_type::MergePath>>)
     if child!(crate::pg::opt_abi(m), MergePath, outersortkeys).is_none() {
         return Ok(false);
     }
-    Ok(unsafe { sift_ap_merge_outer_presorted(m.as_ptr().cast()) } == 0)
+    Ok(invoke::raw!(sift_ap_merge_outer_presorted(m.as_ptr().cast())) == 0)
 }
 pub fn sift_agg_join_rels_of<'pg>(p: Option<PgRef<'_, pg_type::Path>>) -> Option<PgRef<'pg, sift_abi::PgBitmapset>> {
-    unsafe {
-        PgRef::from_raw(
-            ({
-                let par = read::path_parent(planner_node(&p.as_ptr().cast::<PgNode>()));
-                let rk = planner_node::<pg_type::RelOptInfo>(&par.cast()).map_or(0, |v| v.reloptkind().0 as u64);
-                let top = child!(&par.cast(), RelOptInfo, top_parent_relids).as_ptr();
-                let rids = child!(&par.cast(), RelOptInfo, relids).as_ptr();
-                let src = if matches!(rk, 2 | 3 | 5) { top } else { rids };
-                src
-            })
-            .cast(),
-        )
-    }
+    let par = read::path_parent(p);
+    let rk = planner_node::<pg_type::RelOptInfo>(&par.cast()).map_or(0, |v| v.reloptkind().0 as u64);
+    let top = child!(&par.cast(), RelOptInfo, top_parent_relids).as_ptr();
+    let rids = child!(&par.cast(), RelOptInfo, relids).as_ptr();
+    let src = if matches!(rk, 2 | 3 | 5) { top } else { rids };
+    invoke::opt_ref!(src)
 }
 pub(crate) fn stored_relation(kind: u64, relkind: u64) -> bool {
     kind == 0 && matches!(relkind as u8, b'r' | b'm')
@@ -332,28 +310,29 @@ struct SiftBytesRaw {
     cap: u32,
 }
 pub fn sift_bytes_put(b: NodeOpt<'_>, p: NodeOpt<'_>, n: u32) -> Result<(), SiftError> {
-    let br = unsafe { &mut *b.as_ptr().cast::<SiftBytesRaw>() };
-    if n > 0 {
-        let need = u64::from(br.len) + u64::from(n);
-        if need > u64::from(br.cap) {
-            const MAX_ALLOC: u64 = 0x3FFF_FFFF;
-            if need > MAX_ALLOC {
-                pg::report_error(0x2015_0000, c"a key is over 1 GB".as_ptr() as *mut PgNode)?;
+    // SAFETY: `b` is a live `SiftBytesRaw` and `p` holds `n` readable bytes.
+    unsafe {
+        let br = &mut *b.as_ptr().cast::<SiftBytesRaw>();
+        if n > 0 {
+            let need = u64::from(br.len) + u64::from(n);
+            if need > u64::from(br.cap) {
+                const MAX_ALLOC: u64 = 0x3FFF_FFFF;
+                if need > MAX_ALLOC {
+                    pg::report_error(0x2015_0000, c"a key is over 1 GB".as_ptr() as *mut PgNode)?;
+                }
+                let ncap = (u64::from(br.cap) * 2).max(need).max(64).min(MAX_ALLOC) as u32;
+                br.cap = ncap;
+                br.buf = if br.buf.is_null() {
+                    pg::context_alloc(br.cx.cast(), u64::from(ncap))?.cast()
+                } else {
+                    pg::resize(br.buf.cast(), u64::from(ncap))?.cast()
+                };
             }
-            let ncap = (u64::from(br.cap) * 2).max(need).max(64).min(MAX_ALLOC) as u32;
-            br.cap = ncap;
-            br.buf = if br.buf.is_null() {
-                pg::context_alloc(br.cx.cast(), u64::from(ncap))?.cast()
-            } else {
-                pg::resize(br.buf.cast(), u64::from(ncap))?.cast()
-            };
-        }
-        unsafe {
             sift_pg_base::guard::copy_opt(p.as_ptr().cast::<u8>(), br.buf.add(br.len as usize), n as usize);
         }
+        br.len += n;
+        Ok(())
     }
-    br.len += n;
-    Ok(())
 }
 pub fn sift_card_col<'pg>(
     s: Option<PgRef<'_, sift_pg_agg_exec::abi::win_topn::CSiftCardStatsView>>,
@@ -371,7 +350,7 @@ pub fn sift_card_col<'pg>(
         return Ok(None);
     }
     crate::plan::host::pg::ensure_col(s.as_ptr().cast::<PgNode>(), col as u32)?;
-    Ok(unsafe { PgRef::from_raw((cols.wrapping_add(col as usize)).cast()) })
+    Ok(invoke::opt_ref!(cols.wrapping_add(col as usize)))
 }
 pub fn sift_hyb_acl_push_max(nquals: i64, width: i64) -> i64 {
     let denom = 4u64 * (nquals.max(1) as u64) * (64 + width.max(4) as u64);
@@ -435,7 +414,7 @@ pub fn sift_star_dim_peak_extra(d: NodeOpt<'_>) -> u64 {
     d.peak_bytes.saturating_sub(d.bytes)
 }
 pub fn sift_strip_relabel_const(n: NodeOpt<'_>) -> NodeOpt<'_> {
-    unsafe { PgRef::from_raw(ast::strip_relabel(n.as_ptr().cast()).cast()) }
+    invoke::opt_ref!(ast::strip_relabel(n.as_ptr().cast()))
 }
 pub fn sift_vec_cell_size(t: u64) -> u64 {
     match t {
@@ -502,5 +481,5 @@ pub fn sift_int_pair(a: u64, b: u64) -> bool {
     matches!(a, 21 | 23 | 20) && matches!(b, 21 | 23 | 20)
 }
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
+    Ok(invoke::raw!(sift_pg_base::pg::externs::sift_pg_is_parallel_worker()))
 }

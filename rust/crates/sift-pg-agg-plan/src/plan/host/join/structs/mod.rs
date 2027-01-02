@@ -1,3 +1,4 @@
+use crate::plan::host::invoke::raw;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::u2p;
@@ -6,7 +7,6 @@ use crate::plan::fields::Child;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{node_tags, read};
 use crate::plan::host::pg;
-use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -212,7 +212,7 @@ pub fn cte(
     let cq = a.and_then(|v| Child::node_opt(v.ctequery())).as_ptr() as u64;
     let cn = a.and_then(|v| Child::node_opt(v.ctename())).as_ptr();
     let eq = if b.is_some() && !cn.is_null() {
-        unsafe { CStr::from_ptr(cn.cast::<c_char>()) == CStr::from_ptr(b.as_ptr().cast::<c_char>()) }
+        crate::plan::host::invoke::cstr_bytes!(cn) == crate::plan::host::invoke::cstr_bytes!(b.as_ptr())
     } else {
         false
     };
@@ -283,7 +283,7 @@ pub fn planner(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftE
     let p = a;
     let pr = u64_p(read::planner_parse(planner_node(&p)));
     let par = u64_p(read::planner_parent(planner_node(&p)));
-    let sz = if p.is_null() { 0 } else { unsafe { sift_pg_sys::pg_planner_rel_count(p.cast()) as u64 } };
+    let sz = if p.is_null() { 0 } else { raw!(sift_pg_sys::pg_planner_rel_count(p.cast()) as u64) };
     let p_planner_info = required_node::<sys::PlannerInfo>(&p)?;
     let hl = u64::from(p_planner_info.has_lateral_rtes());
     let hpc = u64::from(p_planner_info.has_pseudo_constant_quals());
@@ -334,7 +334,7 @@ pub fn relation(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], SiftE
         0
     } else {
         // SAFETY: `a` is a live `RelOptInfo`.
-        u64_p(unsafe { sift_pg_sys::pg_relopt_baserestrictinfo(a.cast()) })
+        u64_p(raw!(sift_pg_sys::pg_relopt_baserestrictinfo(a.cast())))
     };
     Ok([
         rok | (read::relopt_rtekind(borrowed) << 8)

@@ -16,7 +16,7 @@ pub(crate) fn from_list(node: PgRef<'_, sys::Query>, value: Nodes<'_>) {
     }
 }
 pub(crate) fn replace_query(node: PgRef<'_, sys::Query>, value: PgRef<'_, sys::Query>) {
-    unsafe { core::ptr::copy(value.as_ptr(), node.as_ptr(), 1) }
+    crate::plan::host::invoke::raw!(core::ptr::copy(value.as_ptr(), node.as_ptr(), 1))
 }
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Node, RTEKind, RangeTblEntry};
@@ -400,7 +400,7 @@ impl<'p> ScanPlan<'p> {
         Ok(Self { plan, scan })
     }
     pub(crate) fn output(&mut self, targets: PgListRef<'p, sys::TargetEntry>, quals: Nodes<'p>) {
-        let plan = unsafe { &mut (*self.scan.as_ptr()).scan.plan };
+        let plan = crate::plan::host::invoke::raw!(&mut (*self.scan.as_ptr()).scan.plan);
         plan.targetlist = targets.as_ptr();
         plan.qual = quals.as_ptr();
     }
@@ -436,9 +436,7 @@ pub(crate) fn custom_path<'a>(
     children: PgListRef<'a, sys::Path>,
     private: PgListRef<'a, Node>,
 ) {
-    unsafe {
-        (*node.as_ptr()).path.pathtype = sys::NodeTag::T_CustomScan;
-    }
+    crate::plan::host::invoke::raw!((*node.as_ptr()).path.pathtype = sys::NodeTag::T_CustomScan);
     write_fields!(
         node,
         methods = methods.as_ptr(),

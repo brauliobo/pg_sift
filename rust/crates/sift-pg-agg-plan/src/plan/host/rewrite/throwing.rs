@@ -33,7 +33,7 @@ pub fn not_argument(value0: crate::pg::NodeOpt<'_>) -> Result<[u64; 4], SiftErro
     Ok(out)
 }
 pub fn nonnullable<'pg>(value0: u64) -> Result<Option<PgRef<'pg, sift_abi::PgBitmapset>>, SiftError> {
-    pg::ast_nonnullable(crate::plan::bridge::ir::pg_ptr(value0)).map(|p| unsafe { PgRef::from_raw(p.cast()) })
+    pg::ast_nonnullable(crate::plan::bridge::ir::pg_ptr(value0)).map(|p| crate::plan::host::invoke::opt_ref!(p))
 }
 pub fn varnos<'pg>(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
@@ -45,7 +45,7 @@ pub fn varnos<'pg>(
         return sift_pg_base::pg::planner::varnos(root, expr);
     }
     let set = pg::ast_varnos_at_level(expr.as_ptr().cast(), root.as_ptr().cast(), level as i64)?;
-    Ok(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(set.cast()) })
+    Ok(crate::plan::host::invoke::raw!(sift_pg_base::pg::borrow::PgSet::from_raw(set.cast())))
 }
 pub(crate) use pg::bool_const;
 pub fn coerce(value0: u64, value1: u64, value2: u64, value3: u64, value4: u64) -> Result<u64, SiftError> {

@@ -1,4 +1,5 @@
 use crate::pg::{NodeOpt, planner_node};
+use crate::plan::host::invoke::raw;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
@@ -67,7 +68,7 @@ macro_rules! pg_call {
         $vis fn $name($($arg: pg_arg!(rust $ty)),*) -> Result<$ret, SiftError> {
             let mut result = Default::default();
             // SAFETY: the host writes the typed output on success and traps PostgreSQL errors.
-            unsafe { sift_pg_base::host_result!($ffi($(pg_arg!($arg => $ty),)* &raw mut result)) }?;
+            crate::plan::host::invoke::host_call!($ffi($(pg_arg!($arg => $ty),)* &raw mut result))?;
             Ok(result)
         }
     };
@@ -94,7 +95,7 @@ unsafe extern "C" {
 #[inline]
 pub(crate) fn stack_ok() -> bool {
     // SAFETY: reads `InterruptPending` and checks stack depth without throwing.
-    unsafe { sift_ap_stack_ok() }
+    raw!(sift_ap_stack_ok())
 }
 
 #[inline]
@@ -103,10 +104,10 @@ fn resolve_mcxt<'pg>(context: NodeOpt<'pg>) -> sift_pg_base::pg::McxtRef<'pg> {
     let raw = match context {
         Some(c) => c.as_ptr().cast(),
         // SAFETY: `CurrentMemoryContext` is always initialized on a PG backend thread.
-        None => unsafe { externs::CurrentMemoryContext },
+        None => raw!(externs::CurrentMemoryContext),
     };
     // SAFETY: `raw` is a live PostgreSQL memory context.
-    unsafe { sift_pg_base::pg::McxtRef::from_raw(raw) }
+    raw!(sift_pg_base::pg::McxtRef::from_raw(raw))
 }
 
 pg_direct!(pub append(list: Ptr, item: Ptr) -> Ptr => server::lappend(list.cast(), item.cast()).cast());
@@ -164,11 +165,9 @@ pub(crate) fn bms_copy(set: Ptr) -> Result<Ptr, SiftError> {
     if set.is_null() {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: `set` is a non-null live PG `Bitmapset`.
-    let sz = sys::pg_layout().bitmap_words + unsafe { sys::pg_bitmap_nwords(set.cast()) } as usize * size_of::<usize>();
+    let sz = sys::pg_layout().bitmap_words + raw!(sys::pg_bitmap_nwords(set.cast())) as usize * size_of::<usize>();
     let cp = mcxt::pg_alloc_cur(sz, false)?;
-    // SAFETY: `set` and `cp` are distinct valid buffers of `sz` bytes.
-    unsafe { sift_pg_base::guard::copy_opt(set.cast::<u8>(), cp, sz) };
+    crate::plan::host::invoke::copy_bytes!(set.cast::<u8>(), cp, sz);
     Ok(cp.cast())
 }
 pg_nothrow!(pub(crate) bms_free(set: Ptr) -> Ptr => { if !set.is_null() { externs::bms_free(set.cast()); } set });
@@ -191,27 +190,24 @@ pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
 pg_nothrow!(pub free(value: Ptr) -> Ptr => { externs::pfree(value.cast()); value });
 #[inline]
 pub(crate) fn duplicate(value: ConstPtr) -> Result<Ptr, SiftError> {
-    // SAFETY: `value` is a valid NUL-terminated C string.
-    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes_with_nul(value.cast()) };
+    let bytes = raw!(sift_pg_base::cstr::cstr_bytes_with_nul(value.cast()));
     let cp = mcxt::pg_alloc_cur(bytes.len(), false)?;
-    // SAFETY: `bytes` and `cp` are distinct valid buffers of `bytes.len()` bytes.
-    unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), cp, bytes.len()) };
+    crate::plan::host::invoke::copy_bytes!(bytes.as_ptr(), cp, bytes.len());
     Ok(cp.cast())
 }
 #[inline]
 pub(crate) fn duplicate_n(value: ConstPtr, bytes: u64) -> Result<Ptr, SiftError> {
     let (max, src) = (bytes as usize, value.cast::<u8>());
-    // SAFETY: `src` is readable up to the first NUL or `max` bytes.
-    let len = (0..max).find(|&i| unsafe { *src.add(i) } == 0).unwrap_or(max);
-    let cp = mcxt::pg_alloc_cur(len + 1, false)?;
-    // SAFETY: `src` has `len` readable bytes and `cp` has `len + 1` writable bytes.
+    // SAFETY: `src` is readable up to the first NUL or `max` bytes and `cp` has `len + 1` writable bytes.
     unsafe {
+        let len = (0..max).find(|&i| *src.add(i) == 0).unwrap_or(max);
+        let cp = mcxt::pg_alloc_cur(len + 1, false)?;
         if len > 0 {
             sift_pg_base::guard::copy_opt(src, cp, len);
         }
         *cp.add(len) = 0;
+        Ok(cp.cast())
     }
-    Ok(cp.cast())
 }
 pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(sift_pg_base::pg::borrow::PgRef::from_raw(context)).as_ptr(), bytes as usize, align as usize, flags as c_int).cast());
 pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
@@ -227,7 +223,7 @@ pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryC
 pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => sift_pg_sys::pg::AllocSetContextCreateInternal(resolve_mcxt(sift_pg_base::pg::borrow::PgRef::from_raw(context)).as_ptr().cast(), label.cast(), 0, 1024, 8 * 1024).cast());
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {
     // SAFETY: p is a live PostgreSQL memory chunk.
-    unsafe { sift_pg_sys::pg::GetMemoryChunkContext(p.cast()).cast() }
+    raw!(sift_pg_sys::pg::GetMemoryChunkContext(p.cast()).cast())
 }
 pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
 pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);
@@ -308,7 +304,7 @@ pub(crate) fn make_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(
     kind: u64,
 ) -> Result<sift_pg_base::pg::borrow::PgRef<'pg, T>, SiftError> {
     let node = make_or_copy(kind, ptr::null_mut())?;
-    crate::plan::fields::required(unsafe { crate::pg::borrow_node(node) })
+    crate::plan::fields::required(crate::plan::host::invoke::opt_ref!(node))
 }
 
 macro_rules! pg_action {
@@ -322,7 +318,7 @@ macro_rules! pg_action {
         #[inline]
         $vis fn $name($($arg: pg_arg!(rust $ty)),*) -> Result<(), SiftError> {
             // SAFETY: the host traps errors raised while processing live planner arguments.
-            unsafe { sift_pg_base::host_result!($ffi($(pg_arg!($arg => $ty)),*)) }
+            crate::plan::host::invoke::host_call!($ffi($(pg_arg!($arg => $ty)),*))
         }
     };
     ($name:ident, $ffi:ident, ($($arg:ident: $ty:ident),*)) => {
@@ -340,7 +336,7 @@ pg_direct!(pub(crate) ast_equal(n: Ptr, other: Ptr) -> u64 => if n == other { 1 
 #[inline]
 fn bool_op_is(n: Ptr, op: i32) -> u64 {
     let l = sys::pg_layout();
-    u64::from(!n.is_null() && unsafe { sys::pg_node_tag(n.cast()) == l.t_boolexpr && sys::pg_bool_op(n.cast()) == op })
+    u64::from(!n.is_null() && raw!(sys::pg_node_tag(n.cast()) == l.t_boolexpr && sys::pg_bool_op(n.cast()) == op))
 }
 pg_call!(pub ast_has_vars, sift_ap_ast_has_vars, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_vars_at_level(n: Ptr, index: i64) -> u64 => {
@@ -407,7 +403,7 @@ pub fn ast_check_stack() -> Result<(), SiftError> {
     }
     sift_pg_base::pg::check_interrupts()?;
     // SAFETY: `check_stack_depth` checks the PG stack limit and may `ereport`.
-    try_pg(|| unsafe { sift_pg_sys::pg::check_stack_depth() })
+    crate::plan::host::invoke::caught!(sift_pg_sys::pg::check_stack_depth)
 }
 pg_call!(ast_varattnos, sift_ap_ast_varattnos, (n: Ptr, first: u64), Ptr);
 pg_action!(ast_combine_tables, sift_ap_ast_combine_tables, (query: Ptr, source: Ptr));
@@ -420,13 +416,13 @@ pub(crate) fn ast_not_arg(n: Ptr) -> Ptr {
         return ptr::null_mut();
     }
     // SAFETY: caller supplies a `BoolExpr` NOT clause with at least one argument.
-    unsafe { sys::pg_list_nth_ptr::<PgNode>(sys::pg_bool_args(n.cast()), 0) }.unwrap_or(ptr::null_mut())
+    raw!(sys::pg_list_nth_ptr::<PgNode>(sys::pg_bool_args(n.cast()), 0)).unwrap_or(ptr::null_mut())
 }
 pg_call!(ast_strip_coercions, sift_ap_ast_strip_coercions, (n: Borrowed), Ptr);
 #[inline]
 pub(crate) fn ast_strip_relabel(n: Ptr) -> Ptr {
     // SAFETY: `n` is null or a live PG `Expr`.
-    unsafe { ast::strip_relabel(n.cast()).cast() }
+    raw!(ast::strip_relabel(n.cast()).cast())
 }
 pub(crate) fn ast_func_args(n: NodeOpt<'_>) -> PgListRef<'_, sys::Node> {
     let Some(node) = crate::pg::tagged(n) else { return Default::default() };
@@ -447,7 +443,7 @@ pg_call!(ast_add_nulling, sift_ap_ast_add_nulling, (n: Ptr, other: Ptr, parent: 
 pub(crate) fn ast_tle_by_resno(n: Ptr, index: i64) -> Ptr {
     let want = index as i16;
     // SAFETY: `n` is NIL or a live PG `List` of `TargetEntry`.
-    let entries = unsafe { PgListRef::<sys::TargetEntry>::from_raw(n.cast()) };
+    let entries: PgListRef<'_, sys::TargetEntry> = crate::plan::host::invoke::opt_list!(n);
     entries.iter().flatten().find(|e| e.resno() == want).map_or(ptr::null_mut(), |e| e.as_ptr().cast())
 }
 pg_call!(ast_permissions, sift_ap_ast_permissions, (n: Ptr, other: Ptr), Ptr);
@@ -504,7 +500,7 @@ pg_direct!(pub(crate) bool_expr(kind: i64, args: Ptr, location: i64) -> Ptr => e
 pub(crate) fn target_entry(expr: Ptr, resno: i64, name: Ptr, dup: u64, junk: i64) -> Result<Ptr, SiftError> {
     let resname = if !name.is_null() && dup != 0 { duplicate(name)? } else { name };
     // SAFETY: allocates a PG `TargetEntry` node in `CurrentMemoryContext`.
-    try_pg(|| unsafe { server::makeTargetEntry(expr, resno as i16, resname.cast(), junk != 0) })
+    crate::plan::host::invoke::caught!(server::makeTargetEntry, expr, resno as i16, resname.cast(), junk != 0)
 }
 pg_call!(var_from_entry, sift_ap_var_from_entry, (varno: u64, entry: Ptr), Ptr);
 pg_direct!(pub(crate) relabel(expr: NodeOpt<'_>, ty: u64, typmod: i64, coll: u64, form: i64) -> Ptr => externs::makeRelabelType(expr.as_ptr().cast(), ty as u32, typmod as i32, coll as u32, form as c_int).cast());

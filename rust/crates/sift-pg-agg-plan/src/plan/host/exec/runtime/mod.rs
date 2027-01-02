@@ -2,7 +2,7 @@ use crate::hooks::{sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run, si
 use crate::plan::bridge::shells::sift_star_probe;
 use crate::plan::fields::set_fields;
 use crate::plan::group::node::sift_agg_group_update;
-use crate::plan::host::invoke::caught;
+use crate::plan::host::invoke::{caught, raw};
 use crate::plan::host::pg;
 use crate::plan::s1::exports::{
     sift_agg_pgexpr_derive, sift_agg_pgexpr_eval, sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open,
@@ -30,8 +30,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
     a.u64s[0] = u64::from(a.u32s[0]);
     let [p0, p1, p2, p3, p4] = [a.arg0, a.arg1, a.arg2, a.arg3, a.arg4].map(|p| p);
     match k {
-        // SAFETY: host request carries live `CSiftAggSpec` and `CSiftAggDerive` pointers.
-        0 => a.u64s[0] = u64::from(unsafe { crate::plan::expr::compile::pgexpr_vec_type(&*p0.cast(), &*p1.cast()) }?),
+        0 => a.u64s[0] = u64::from(raw!(crate::plan::expr::compile::pgexpr_vec_type(&*p0.cast(), &*p1.cast()))?),
         1 => {
             crate::plan::host::invoke::caught!(sift_agg_pgexpr_item, p0.cast(), p1.cast(), p2.cast())?;
         }
@@ -52,12 +51,14 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
             crate::plan::host::invoke::caught!(sift_agg_pgexpr_derive, p0.cast(), p1.cast(), p2.cast(), p3.cast())?;
         }
         6 => {
-            a.u64s[0] =
-                u64::from(crate::plan::expr::compile::pgexpr_plan_ok(unsafe { PgRef::from_raw(p0.cast()) }, unsafe {
-                    PgRef::from_raw(p1.cast())
-                })?)
+            a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(
+                crate::plan::host::invoke::opt_ref!(p0),
+                crate::plan::host::invoke::opt_ref!(p1),
+            )?)
         }
-        7 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(unsafe { PgRef::from_raw(p0.cast()) })?),
+        7 => {
+            a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(crate::plan::host::invoke::opt_ref!(p0))?)
+        }
         8 => {
             a.u64s[0] =
                 u64::from(caught!(sift_agg_pgexpr_vars, p0.cast(), a.u64s[0] as u32, a.i32s[1] as u32, p1.cast())?)
@@ -67,7 +68,10 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
                 .cast::<PgNode>()
         }
         _ => {
-            let expr = unsafe { &mut *a.arg0.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>() };
+            let expr = crate::plan::host::invoke::need_mut!(
+                a.arg0.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>(),
+                "missing CSiftAggPgExpr"
+            )?;
             if !a.arg2.is_null() {
                 let ec = expr.econtext.cast();
                 set_fields!(ec, ExprContext, ecxt_param_list_info = p2 as _);
@@ -123,5 +127,6 @@ pub fn prepare_qual<'pg>(
     expr: PgListRef<'pg, sift_pg_sys::Node>,
     estate: PgRef<'pg, sift_pg_sys::pg::EState>,
 ) -> Result<Option<PgRef<'pg, sift_pg_sys::pg::ExprState>>, SiftError> {
-    unsafe { pg_try_call(|| PgRef::from_raw(ExecPrepareQual(expr.as_ptr().cast(), estate.as_ptr().cast()).cast())) }
+    caught!(ExecPrepareQual, expr.as_ptr().cast(), estate.as_ptr().cast())
+        .map(|p| crate::plan::host::invoke::opt_ref!(p))
 }

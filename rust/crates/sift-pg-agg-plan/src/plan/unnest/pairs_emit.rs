@@ -9,7 +9,7 @@ use crate::plan::abi::unnest::{
     CSiftUnArith, CSiftUnPairBuf, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE,
     SIFT_AGG_MAX_COLS, SIFT_UN_FN_EXISTS, SIFT_UN_FN_GROUPS, SIFT_UN_FN_JOIN, SVD_PG_EXPR, batch_sel_zero, col_is_flag,
 };
-use crate::plan::common::{pg_call, pg_call_ret};
+use crate::plan::common::pg_call;
 use crate::plan::consts::SIFT_GATHER_NONE;
 use crate::plan::host::pg;
 use crate::plan::unnest::PlanResult;
@@ -71,7 +71,7 @@ pub fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> PlanResult<
     }
 }
 pub unsafe extern "C" fn sift_un_emit_arith_pairs(em: *const CSiftUnEmit, k: c_int, m: u32) {
-    pg_call(|| unsafe { emit_arith_pairs_inner(&*em, k, m) });
+    crate::plan::host::invoke::pg_raw!(emit_arith_pairs_inner(&*em, k, m));
 }
 pub fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> PlanResult<()> {
     let view = UnnestPipeView::new(em);
@@ -97,7 +97,7 @@ pub fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> PlanResult<()> {
     }
 }
 pub unsafe extern "C" fn sift_un_emit_pg_pairs(em: *const CSiftUnEmit, k: c_int) {
-    pg_call(|| unsafe { emit_pg_pairs_inner(&*em, k) });
+    crate::plan::host::invoke::pg_raw!(emit_pg_pairs_inner(&*em, k));
 }
 pub fn emit_derive_pairs_inner(em: &CSiftUnEmit, m: u32) -> PlanResult<()> {
     let view = UnnestPipeView::new(em);
@@ -163,7 +163,7 @@ pub extern "C" fn sift_un_emit_cells(
     acc: NodeOpt<'_>,
     m: u32,
 ) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let Some(em) = em_ptr else { return Ok(()) };
         let (ev, keep, acc) =
             (ev.as_ptr().cast_const(), keep.as_ptr().cast_const(), acc.as_ptr().cast_const().cast::<c_void>());
@@ -202,7 +202,7 @@ pub extern "C" fn sift_un_emit_cells(
             r.execute()?;
         }
         Ok(())
-    });
+    );
 }
 #[repr(C)]
 struct GatedPair {
@@ -211,10 +211,10 @@ struct GatedPair {
     ev: *const CSiftVec,
 }
 unsafe extern "C" fn gated_pair_cb(arg: *mut c_void) {
-    unsafe {
+    crate::plan::host::invoke::raw!({
         let gp = &*arg.cast::<GatedPair>();
         sift_un_emit_pairs(gp.em.as_ref(), PgRef::from_raw(gp.fact), PgRef::from_raw(gp.ev), 1);
-    }
+    })
 }
 pub extern "C" fn sift_un_emit_late_row_stage(
     em_ptr: Option<&CSiftUnEmit>,
@@ -226,7 +226,7 @@ pub extern "C" fn sift_un_emit_late_row_stage(
     at: u32,
     stage: c_int,
 ) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let Some(em) = em_ptr else { return Ok(()) };
         let em_ptr: *const CSiftUnEmit = em;
         let (fact, ev, read, err) =
@@ -280,7 +280,7 @@ pub extern "C" fn sift_un_emit_late_row_stage(
         *em.eidx = SIFT_GATHER_NONE;
         let mut gp = GatedPair { em: em_ptr, fact, ev };
         pipe_gated(PgRef::from_raw(em.pipe.cast()), &g, gated_pair_cb, PgRef::from_raw((&raw mut gp).cast()))
-    });
+    );
 }
 pub extern "C" fn sift_un_emit_late_row(
     em: Option<&CSiftUnEmit>,
@@ -310,7 +310,7 @@ extern "C" fn reach_late_cb(
     };
     let keyvec_p = keyvec.map_or(ptr::null(), ptr::from_ref);
     let argvec_p = argvec.map_or(ptr::null(), ptr::from_ref);
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         if bs.n_active == 0 {
             return Ok(());
         }
@@ -339,7 +339,7 @@ extern "C" fn reach_late_cb(
             r.execute()?;
         }
         Ok(())
-    });
+    );
 }
 fn emit_late_pair_inner(
     em_ptr: &CSiftUnEmit,
@@ -414,7 +414,7 @@ pub extern "C" fn sift_un_emit_chunk(
     row: u32,
     late: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) -> u32 {
-    pg_call_ret(0, || unsafe {
+    crate::plan::host::invoke::pg_ret!(0,
         let Some(em) = em else { return Ok(0) };
         let n = nel as usize;
         let keep = keep.map(|k| opt_slice(k.as_ptr().cast_const(), n.div_ceil(64)));
@@ -435,10 +435,10 @@ pub extern "C" fn sift_un_emit_chunk(
                 }
             },
         )
-    })
+    )
 }
 pub fn sift_un_pair_buf_free(buf: &mut CSiftUnPairBuf) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let buffer = &*buf;
         if buffer.rs.is_null() {
             return Ok(());
@@ -455,7 +455,7 @@ pub fn sift_un_pair_buf_free(buf: &mut CSiftUnPairBuf) {
             typlen: [0; SIFT_AGG_XELEM_COLS],
         };
         Ok(())
-    });
+    );
 }
 enum PairAction<'a> {
     Flush,
@@ -571,11 +571,11 @@ pub extern "C" fn sift_un_emit_chunk_batched(
     row: u32,
     late: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) -> u32 {
-    pg_call_ret(0, || unsafe {
+    crate::plan::host::invoke::pg_ret!(0,
         let (Some(buf), Some(em)) = (buf, em) else { return Ok(0) };
         let count = nel as usize;
         let keep = keep.map(|k| opt_slice(k.as_ptr().cast_const(), count.div_ceil(64)));
         let late = opt_slice(late.as_ptr().cast_const(), count);
         emit_buffered(buf, em, fact, ev, row, PairAction::Chunk { count, keep, late })
-    })
+    )
 }

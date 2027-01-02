@@ -4,6 +4,7 @@ use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
 use crate::plan::host::client::arr_rw;
 use crate::plan::host::invoke::caught;
+use crate::plan::host::invoke::raw;
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::scope::col_keys::sift_keymap_type;
 use core::ptr;
@@ -16,7 +17,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
     let v1 = a.flags;
     let [p0, p1] = [a.object, a.descriptor.cast()];
     let in_u = |i: usize| -> *mut PgNode {
-        if a.context.is_null() { ptr::null_mut() } else { unsafe { *a.context.cast::<*mut PgNode>().add(i) } }
+        if a.context.is_null() { ptr::null_mut() } else { raw!(*a.context.cast::<*mut PgNode>().add(i)) }
     };
     if sub == 3 && (a.kind == 7 || a.kind == 8) {
         a.action = if a.kind == 7 {
@@ -53,7 +54,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             )?),
             41 => u64::from(crate::ile::safety::planned_query_may_raise_impl(required_node(&p0.cast())?)?),
             45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(crate::pg::planner_list(&p0.cast()))?),
-            _ => strip_zero_interval(unsafe { PgRef::from_raw(p0.cast()) })?.as_ptr() as usize as u64,
+            _ => strip_zero_interval(crate::plan::host::invoke::opt_ref!(p0))?.as_ptr() as usize as u64,
         };
         return Ok(true);
     }
@@ -67,7 +68,10 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
         } else {
             a.plan.cast()
         };
-        let split = unsafe { &mut *a.relation.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals>() };
+        let split = crate::plan::host::invoke::need_mut!(
+            a.relation.cast::<sift_pg_agg_exec::abi::win_topn::CSiftAggSplitQuals>(),
+            "missing CSiftAggSplitQuals"
+        )?;
         let ok = a.input.is_null()
             || u64::from(caught!(
                 sift_agg_vexpr_quals,
@@ -84,18 +88,18 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
     }
     if a.action == 4 && a.kind >= 0 && !a.plan.is_null() {
         let opf = arr_rw(
-            unsafe { (*a.plan.cast::<sift_pg_sys::pg::RelationData>()).rd_opfamily.cast() },
+            raw!((*a.plan.cast::<sift_pg_sys::pg::RelationData>()).rd_opfamily.cast()),
             4,
             a.kind as u64,
             false,
             0,
         );
         let s = pg::operator_strategy(a.value, opf)?;
-        let relation_attr = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(a.plan)? }, a.kind + 1);
+        let relation_attr = inspect::relation_attr(crate::plan::host::invoke::planner_live!(a.plan)?, a.kind + 1);
         let bt = pg::type_base(relation_attr.ty as u32)?;
         a.action = (s & 0xFFFF) | ((bt & 0xFFFF_FFFF) << 32);
         return Ok(true);
     }
     Ok(false)
 }
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;

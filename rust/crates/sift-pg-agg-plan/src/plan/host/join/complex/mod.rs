@@ -69,17 +69,17 @@ pub fn jpg_path_tag_and_sub(p: Option<PgRef<'_, pg_type::Path>>) -> (u64, u64, b
 pub fn make_list<'pg>(inp: &[u64]) -> Result<Option<PgRef<'pg, PgList>>, SiftError> {
     let input = inp.as_ptr() as *mut PgNode;
     let count = inp.len() as u64;
-    Ok(unsafe { PgRef::from_raw((pg::make_list(input, count)?).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::make_list(input, count)?))
 }
 pub fn make_ints<'pg>(inp: &[u64]) -> Result<Option<PgRef<'pg, PgList>>, SiftError> {
     let input = inp.as_ptr() as *mut PgNode;
     let count = inp.len() as u64;
-    Ok(unsafe { PgRef::from_raw((pg::make_ints(input, count)?).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::make_ints(input, count)?))
 }
 pub fn make_bitmap<'pg>(inp: &[u64]) -> Result<Option<PgRef<'pg, sift_abi::PgBitmapset>>, SiftError> {
     let input = inp.as_ptr() as *mut PgNode;
     let count = inp.len() as u64;
-    Ok(unsafe { PgRef::from_raw((pg::make_bitmap(input, count)?).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::make_bitmap(input, count)?))
 }
 pub fn make_var(a: u64, b: u64, value0: u64, value1: u64, value2: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
@@ -173,7 +173,7 @@ pub fn ast_make_var<'pg>(
 ) -> Result<Option<PgRef<'pg, pg_type::Var>>, SiftError> {
     let v = { pg::make_var(1, b as i64, value0, i64::from(value1 as i32), value2, 0)? };
     set_fields!(v, Var, varnosyn = 1, varattnosyn = b as _);
-    Ok(unsafe { PgRef::from_raw(v.cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(v))
 }
 pub fn copy_null_test<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
     let copy = crate::plan::pb::pg_copy_ref(a)?;
@@ -230,7 +230,7 @@ fn operator<'pg>(
     result: u64,
 ) -> Result<Option<PgRef<'pg, pg_type::OpExpr>>, SiftError> {
     let e = pg::make_op(op, 16, 0, left.as_ptr().cast(), right.as_ptr().cast(), 0, coll, 1)?;
-    let op = unsafe { sift_pg_base::pg::planner::live(e)? };
+    let op = crate::plan::host::invoke::planner_live!(e)?;
     finish_operator(op, kind, result);
     Ok(Some(op))
 }

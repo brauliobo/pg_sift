@@ -11,15 +11,13 @@ pub fn series_rte<'a>(
     elem: PgRef<'a, Node>,
 ) -> Result<Option<PgRef<'a, FuncExpr>>, SiftError> {
     let mut out: *mut FuncExpr = ptr::null_mut();
-    unsafe {
-        let ok = sift_agg_series_rte(
-            PgRef::from_raw(root.as_ptr().cast()),
-            PgRef::from_raw(fact.as_ptr().cast()),
-            PgRef::from_raw(elem.as_ptr().cast()),
-            PgRef::from_raw((&raw mut out).cast()),
-        )?;
-        Ok(ok.then(|| PgRef::from_raw(out)).flatten())
-    }
+    let ok = sift_agg_series_rte(
+        crate::plan::host::invoke::opt_ref!(root.as_ptr()),
+        crate::plan::host::invoke::opt_ref!(fact.as_ptr()),
+        crate::plan::host::invoke::opt_ref!(elem.as_ptr()),
+        crate::plan::host::invoke::opt_ref!(&raw mut out),
+    )?;
+    Ok(ok.then(|| crate::plan::host::invoke::opt_ref!(out)).flatten())
 }
 pub fn compile_on(
     ap: &mut crate::plan::abi::rewrite::CAggPlan,

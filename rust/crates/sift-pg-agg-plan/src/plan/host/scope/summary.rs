@@ -1,7 +1,7 @@
 use crate::hooks::sift_scope_fact_oid;
 use crate::ile::util::sift_agg_force_price;
 use crate::pg::{NodeOpt, opt_abi, required_node};
-use crate::plan::host::invoke::{caught, live};
+use crate::plan::host::invoke::{caught, live, raw};
 use sift_pg_sys::pg as sys;
 
 use crate::plan::pb::exports::card::{
@@ -13,7 +13,6 @@ use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
@@ -30,11 +29,11 @@ pub fn spec_key_name<'pg>(
         live!(specs.as_ptr().cast::<crate::plan::fuse::scope::CScopeSpecsHead>()),
         "missing scope specifications",
     )?;
-    Ok(unsafe { PgRef::from_raw(({ (*specs.s[value0 as usize]).key_name }).cast()) })
+    Ok(raw!(PgRef::from_raw((*specs.s[value0 as usize]).key_name.cast())))
 }
 pub use crate::plan::host::inlines::sift_agg_spec_free as free_spec;
 pub fn why_subselect() -> &'static str {
-    unsafe { crate::guard::cstr_or_empty(sift_agg_scope_why_subselect) }
+    raw!(crate::guard::cstr_or_empty(sift_agg_scope_why_subselect))
 }
 pub fn scope_legs(
     target: &sift_abi::HostRel,
@@ -53,15 +52,13 @@ pub fn card_group_estimate(
     value2: NodeOpt<'_>,
     value3: u64,
 ) -> Result<u64, SiftError> {
-    unsafe {
-        sift_agg_card_group_estimate(
-            target,
-            PgRef::from_raw(value0.as_ptr().cast()),
-            PgRef::from_raw(value1.as_ptr().cast()),
-            value2,
-            f64::from_bits(value3),
-        )
-    }
+    raw!(sift_agg_card_group_estimate(
+        target,
+        crate::plan::host::invoke::opt_ref!(value0.as_ptr()),
+        crate::plan::host::invoke::opt_ref!(value1.as_ptr()),
+        value2,
+        f64::from_bits(value3),
+    ))
     .map(f64::to_bits)
 }
 pub fn quals_sel(target: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
@@ -75,8 +72,7 @@ pub fn force_price(target: Option<PgRef<'_, sys::Path>>) -> Result<(), SiftError
 }
 pub fn vn_rewrite_tlist_opts(target: NodeOpt<'_>) -> Result<PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
     let list = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target, true)?;
-    // SAFETY: the rewritten target list lives in the planner context.
-    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.as_ptr().cast()) })
+    Ok(crate::plan::host::invoke::opt_list!(list.as_ptr()))
 }
 pub fn vn_rewrite_aggs_opts(target: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     let node = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target, true)?;
@@ -105,10 +101,10 @@ pub fn scope_index_advice(target: NodeOpt<'_>, value0: NodeOpt<'_>, value1: u64,
     Ok(())
 }
 pub fn scope_fact_oid(target: Option<PgRef<'_, sift_abi::HostRel>>) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| (sift_scope_fact_oid(target.as_ptr().cast())) as u64) }
+    caught!(sift_scope_fact_oid, target.as_ptr().cast()).map(u64::from)
 }
 pub fn distinct_key_of_row(target: NodeOpt<'_>, row: NodeOpt<'_>) -> Result<u64, SiftError> {
-    match unsafe { (PgRef::from_raw(target.as_ptr().cast()), PgRef::from_raw(row.as_ptr().cast())) } {
+    match (crate::plan::host::invoke::opt_ref!(target.as_ptr()), crate::plan::host::invoke::opt_ref!(row.as_ptr())) {
         (Some(a), Some(b)) => distinct_key_of_row_impl(a, b).map(u64::from),
         _ => Ok(0),
     }

@@ -3,6 +3,7 @@ use crate::pg::{NodeOpt, node_ptr, planner_node, planner_operator};
 use crate::plan::fields::{Child, child, field};
 use crate::plan::host::client::{node_tags, read};
 use crate::plan::host::inspect;
+use crate::plan::host::invoke::raw;
 pub use crate::plan::host::join::u2p;
 use core::ffi::c_void;
 use sift_abi::PgNode;
@@ -469,10 +470,8 @@ pub(crate) fn features(node: Option<&CSiftStoreOps>) -> [u64; 4] {
 pub(crate) fn schema(
     a: Option<PgRef<'_, sift_pg_base::abi::shared_types::CSiftColSchema<sift_abi::ffi::CSiftColDef>>>,
 ) -> [u64; 4] {
-    let schema = unsafe {
-        &*a.as_ptr()
-            .cast::<PgNode>()
-            .cast::<sift_pg_base::abi::shared_types::CSiftColSchema<sift_abi::ffi::CSiftColDef>>()
+    let Some(schema) = crate::plan::host::invoke::live!(a.as_ptr()) else {
+        return [0; 4];
     };
     [schema.cols().len() as u64, u64::from(schema.connected), schema.cols_ptr() as u64, 0]
 }
@@ -486,13 +485,15 @@ pub(crate) fn column_relation(p: *const PgNode) -> [u64; 4] {
 
 pub(crate) fn range_prune(a: NodeOpt<'_>) -> [u64; 4] {
     let p = a.as_ptr();
-    [unsafe { (*p.cast::<sift_cost::abi_inputs::CSiftAggAggPrice>()).range_prune.to_bits() }, 0, 0, 0]
+    [raw!((*p.cast::<sift_cost::abi_inputs::CSiftAggAggPrice>()).range_prune.to_bits()), 0, 0, 0]
 }
 
 pub(crate) fn scope_route(
     a: Option<PgRef<'_, sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute>>,
 ) -> [u64; 4] {
-    let route = unsafe { &*a.as_ptr().cast::<sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute>() };
+    let Some(route) = crate::plan::host::invoke::live!(a.as_ptr()) else {
+        return [0; 4];
+    };
     [route.next as u64, route.keys as u64, u64::from(route.summary_oid), 0]
 }
 

@@ -10,7 +10,6 @@ use crate::plan::abi::unnest::{
     SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR,
     key_bin_idx, xdim_key_is_col,
 };
-use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::MONTH_CACHE_LEN;
 use crate::plan::host::pg;
 use crate::plan::node::pipe::exports::{sift_agg_pipe_dim_slot, sift_agg_vec_col, sift_agg_vec_fclause};
@@ -122,7 +121,7 @@ pub extern "C" fn sift_un_month_column(
     cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> CSiftVec {
     let empty = CSiftVec::empty_typed(SVEC_I64);
-    pg_call_ret(empty, || unsafe {
+    crate::plan::host::invoke::pg_ret!(empty,
         let (Some(em), Some(src)) = (em, src) else { return Ok(empty) };
         let mut owned = PgOwned::<UnMonths>::from_opaque(em.months.cast())?;
         let m = owned.get().ok_or_else(|| SiftError::invariant("month cache already dropped"))?;
@@ -175,7 +174,7 @@ pub extern "C" fn sift_un_month_column(
                 ..Default::default()
             })
         })
-    })
+    )
 }
 
 fn un_slot_of(em: &CSiftUnEmit, layout: &CSiftUnLayout, c: &CSiftAggCol, month: bool) -> PlanResult<c_int> {
@@ -202,7 +201,7 @@ pub extern "C" fn sift_un_setup(
     group: Option<PgRef<'_, SiftAggGroup>>,
     star: Option<PgRef<'_, SiftAggStarRun>>,
 ) {
-    pg_call(|| unsafe {
+    crate::plan::host::invoke::pg_raw!(
         let (Some(em), Some(layout)) = (em_ptr, layout_ptr) else { return Ok(()) };
         let (group, star) = (group.as_ptr(), star.as_ptr().cast_const());
         let spec = &*em.spec;
@@ -362,7 +361,7 @@ pub extern "C" fn sift_un_setup(
             opt_slice_mut(em.out, ns)[s] = em.outv.add(s);
         }
         Ok(())
-    });
+    );
 }
 
 pub unsafe extern "C" fn sift_un_pairs_new(
@@ -372,7 +371,7 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     nel: c_int,
     eused: u32,
 ) -> *mut sift_abi::handles::SiftUnPairs {
-    pg_call_ret(ptr::null_mut(), || unsafe {
+    crate::plan::host::invoke::pg_ret!(ptr::null_mut(),
         let cx = McxtRef::from_raw(cx);
         let p = &mut *mcxt_alloc_aligned(
             Some(cx),
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn sift_un_pairs_new(
             p.out[s] = &raw mut p.outv[s];
         }
         Ok(ptr::from_mut(p).cast())
-    })
+    )
 }
 
 pub fn un_pairs_emit(
@@ -439,9 +438,9 @@ fn vars_raising(
     e: NodeOpt<'_>,
     read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
 ) -> PlanResult<c_int> {
-    let vars = pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
-    for v in list_ptrs(vars.cast()) {
-        let vn = node_inspect(unsafe { PgRef::from_raw(v) })?;
+    let vars = pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS)?;
+    for v in crate::plan::unnest::host::list_nodes(vars) {
+        let vn = node_inspect(v)?;
         let att = (vn.i32s[1] - 1) as usize;
         let col = slot_raising(di, pipe.rslot[att], read);
         if col >= 0 {
@@ -458,8 +457,8 @@ fn first_read(
     read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
     col_out: &mut c_int,
 ) -> PlanResult<u32> {
-    for (i, e) in list_ptrs(conds.as_ptr().cast()).enumerate() {
-        let c = vars_raising(pipe, di, unsafe { PgRef::from_raw(e) }, read)?;
+    for (i, e) in crate::plan::unnest::host::list_ref_nodes(conds).enumerate() {
+        let c = vars_raising(pipe, di, e, read)?;
         *col_out = c;
         if c >= 0 {
             return Ok((i + 1) as u32);
@@ -474,11 +473,10 @@ struct PairsRaiseCtx<'a> {
 }
 
 unsafe extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
-    // SAFETY: `late_row_gate_inner` passes `&PairsRaiseCtx` live for the request.
-    unsafe {
+    crate::plan::host::invoke::raw!({
         let c = &*arg.cast::<PairsRaiseCtx<'_>>();
         slot_raising(c.di, slot, c.read)
-    }
+    })
 }
 
 pub fn join_reads(

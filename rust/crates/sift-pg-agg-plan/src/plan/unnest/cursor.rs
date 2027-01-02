@@ -55,7 +55,7 @@ pub fn sift_unnest_any(
     truth: &mut [u64],
     known: &mut [u64],
 ) {
-    let offsets = unsafe { c_slice(lay.offsets, lay.n_parents as usize + 1) };
+    let offsets = crate::plan::host::invoke::raw!(c_slice(lay.offsets, lay.n_parents as usize + 1));
     unnest_any(lay.n_parents, offsets, hits, parents, valid, truth, known);
 }
 pub fn sift_unnest_weights(input: &CSiftUnnestIn, weight: &mut [u32], fallback: Option<&mut [u64]>) -> u64 {
@@ -64,7 +64,7 @@ pub fn sift_unnest_weights(input: &CSiftUnnestIn, weight: &mut [u32], fallback: 
 }
 pub fn sift_unnest_elem_mask(input: &CSiftUnnestIn, out: &mut [u64]) -> (u32, u32, u32) {
     let u = borrow_unnest_in(input);
-    let elems = unsafe { (!input.elem_mask.is_null()).then(|| crate::guard::opt_slice(input.elem_mask, out.len())) };
+    let elems = (!input.elem_mask.is_null()).then(|| crate::plan::host::invoke::slice_opt!(input.elem_mask, out.len()));
     unnest_elem_mask(u.n_parents, u.offsets, u.pmask, elems, u.poison, u.dvalid, out)
 }
 pub fn sift_unnest_semi(input: &CSiftUnnestIn, hits: &mut [u64], fallback: Option<&mut [u64]>) -> u32 {

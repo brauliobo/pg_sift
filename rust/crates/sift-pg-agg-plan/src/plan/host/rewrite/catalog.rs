@@ -187,7 +187,7 @@ pub fn hash_limit<'pg>(value0: u64, value1: u64) -> Result<Option<PgRef<'pg, cor
     if let Ok(cs) = CString::new(msg) {
         out = pg::duplicate(cs.as_ptr().cast())?.cast();
     }
-    Ok(unsafe { PgRef::from_raw(out.cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(out))
 }
 pub fn type_layout(value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let a = pg::type_layout(value0 as u32)?;
@@ -198,7 +198,7 @@ pub fn pg_try_cat_format_string<'pg>(
 ) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
     let msg =
         { c"%s OVER () is not an aggregate the scan computes over its arguments and filter".as_ptr() as *mut PgNode };
-    pg::format_string(msg, value1.as_ptr().cast::<PgNode>()).map(|p| unsafe { PgRef::from_raw(p.cast()) })
+    pg::format_string(msg, value1.as_ptr().cast::<PgNode>()).map(|p| crate::plan::host::invoke::opt_ref!(p))
 }
 pub fn pathkeys_prefix(value0: NodeOpt<'_>, value1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let a = pg::pathkeys_prefix(value0, value1)?;
@@ -270,12 +270,16 @@ pub fn aggregate_path<'pg>(
     value6: NodeOpt<'_>,
     value7: u64,
 ) -> Result<Option<PgRef<'pg, sys::AggPath>>, SiftError> {
-    Ok(unsafe {
-        PgRef::from_raw(
-            (pg::aggregate_path(value0, value1, value2, value3, value4, value5, value6, f64::from_bits(value7))?)
-                .cast(),
-        )
-    })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::aggregate_path(
+        value0,
+        value1,
+        value2,
+        value3,
+        value4,
+        value5,
+        value6,
+        f64::from_bits(value7),
+    )?))
 }
 pub fn explain_text(value1: NodeOpt<'_>, value2: NodeOpt<'_>, value3: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::explain_text(value3.as_ptr(), value1.as_ptr(), value2.as_ptr())?;
@@ -300,7 +304,7 @@ pub fn format_string<'pg>(
             as *mut PgNode,
         value1.as_ptr().cast::<PgNode>(),
     )
-    .map(|p| unsafe { PgRef::from_raw(p.cast()) })
+    .map(|p| crate::plan::host::invoke::opt_ref!(p))
 }
 pub(crate) use pg::ast_add_nulling as add_nulling;
 pub(crate) use pg::outer_nulling;

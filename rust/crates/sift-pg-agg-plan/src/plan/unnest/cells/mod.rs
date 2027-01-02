@@ -70,7 +70,10 @@ pub fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> PlanResul
     }
 
     let Some(cl) = clause_bind(
-        unsafe { PgListRef::from_raw(list_nth(PgRef::from_raw(spec.filter.cast()), fclause - 1)?.as_ptr().cast()) },
+        crate::plan::unnest::host::node_list_ref(list_nth(
+            crate::plan::host::invoke::opt_ref!(spec.filter),
+            fclause - 1,
+        )?),
         spec,
     )?
     else {
@@ -139,8 +142,9 @@ fn safe_subplan_walk(n: NodeOpt<'_>, own_params: NodeOpt<'_>, bad: &mut bool) ->
             return Ok(true);
         }
         let next_params = list_concat_copy(own_params, ni.child(4))?.as_ptr();
-        let r = safe_subplan_walk(ni.child(0), unsafe { PgRef::from_raw(next_params) }, bad);
-        let _ = list_free(unsafe { PgRef::from_raw(next_params.cast()) });
+        let next_node = crate::plan::host::invoke::opt_ref!(next_params);
+        let r = safe_subplan_walk(ni.child(0), next_node, bad);
+        let _ = list_free(next_node);
         r?;
         return Ok(*bad);
     }
@@ -220,7 +224,7 @@ pub fn cells_jexpr_inputs_ok_inner(
     lookup_dims: u32,
     key_lookup_dims: &mut u32,
 ) -> PlanResult<bool> {
-    let Some(x) = (unsafe { spec.ext.as_ref() }) else { return Ok(false) };
+    let Some(x) = crate::plan::host::invoke::live!(spec.ext) else { return Ok(false) };
     if !cells_pgexpr_ok_inner(je)? {
         return Ok(false);
     }
@@ -238,7 +242,7 @@ fn derive_pgexpr_inputs_ok(
     let Some(it) = load_derive_pgexpr(spec, k, false)? else { return Ok(false) };
     if it.nin == 0
         || (!month_invariant_derive_inner(spec, k)?
-            && !cells_pgexpr_ok_inner(unsafe { PgRef::from_raw(it.expr.cast()) })?)
+            && !cells_pgexpr_ok_inner(crate::plan::host::invoke::opt_ref!(it.expr))?)
     {
         return Ok(false);
     }
@@ -257,7 +261,7 @@ pub fn rcol_expr_f2_ok(
     dims: &mut u64,
     allow_empty_vars: bool,
 ) -> PlanResult<bool> {
-    let Some(x) = (unsafe { spec.ext.as_ref() }) else { return Ok(false) };
+    let Some(x) = crate::plan::host::invoke::live!(spec.ext) else { return Ok(false) };
     if e.is_none() || !cells_pgexpr_ok_inner(e)? {
         return Ok(false);
     }

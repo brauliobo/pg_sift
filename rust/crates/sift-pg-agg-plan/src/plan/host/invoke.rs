@@ -17,11 +17,7 @@ pub(crate) fn need<T>(f: Option<T>, what: &'static str) -> Result<T, sift_host::
 }
 
 pub(crate) fn live_ref<T>(p: Option<core::ptr::NonNull<T>>) -> Option<&'static T> {
-    // SAFETY: callers pass a live ABI record or null.
-    match p {
-        Some(p) => Some(unsafe { p.as_ref() }),
-        None => None,
-    }
+    p.map(|p| raw!(p.as_ref()))
 }
 
 macro_rules! live {
@@ -31,3 +27,78 @@ macro_rules! live {
     }};
 }
 pub(crate) use live;
+
+macro_rules! raw {
+    ($body:expr) => {{
+        #[allow(unused_unsafe)]
+        unsafe {
+            $body
+        }
+    }};
+}
+macro_rules! opt_ref {
+    ($p:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::pg::borrow::PgRef::from_raw(($p).cast()))
+    };
+}
+macro_rules! opt_list {
+    ($p:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::pg::borrow::PgListRef::from_raw(($p).cast()))
+    };
+}
+macro_rules! live_mut {
+    ($p:expr) => {
+        $crate::plan::host::invoke::raw!(($p).as_mut())
+    };
+}
+macro_rules! need_mut {
+    ($p:expr, $m:expr) => {
+        $crate::plan::host::invoke::need($crate::plan::host::invoke::live_mut!($p), $m)
+    };
+}
+macro_rules! planner_live {
+    ($p:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::pg::planner::live($p))
+    };
+}
+macro_rules! mcxt_switch {
+    ($cx:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::pg::PgMcxtGuard::switch(($cx).cast()))
+    };
+}
+macro_rules! host_call { ($($tt:tt)*) => { $crate::plan::host::invoke::raw!(sift_pg_base::host_result!($($tt)*)) }; }
+macro_rules! cstr_bytes {
+    ($p:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::cstr::cstr_bytes(($p).cast()))
+    };
+}
+macro_rules! cstr_opt {
+    ($p:expr) => {{
+        let p: *const core::ffi::c_char = ($p).cast();
+        (!p.is_null()).then(|| $crate::plan::host::invoke::raw!(core::ffi::CStr::from_ptr(p)))
+    }};
+}
+macro_rules! slice_opt {
+    ($p:expr, $len:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::guard::opt_slice($p, $len))
+    };
+}
+macro_rules! copy_bytes {
+    ($src:expr, $dst:expr, $len:expr) => {
+        $crate::plan::host::invoke::raw!(sift_pg_base::guard::copy_opt($src, $dst, $len))
+    };
+}
+macro_rules! pg_raw {
+    ($($tt:tt)*) => {
+        $crate::plan::common::pg_call(|| $crate::plan::host::invoke::raw!({ $($tt)* }))
+    };
+}
+macro_rules! pg_ret {
+    ($def:expr, $($tt:tt)*) => {
+        $crate::plan::common::pg_call_ret($def, || $crate::plan::host::invoke::raw!({ $($tt)* }))
+    };
+}
+pub(crate) use {
+    copy_bytes, cstr_bytes, cstr_opt, host_call, live_mut, mcxt_switch, need_mut, opt_list, opt_ref, pg_raw, pg_ret,
+    planner_live, raw, slice_opt,
+};

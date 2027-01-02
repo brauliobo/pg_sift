@@ -1,10 +1,12 @@
 use crate::ile::keys_src::{plan_bind_impl, rel_sources};
 use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl};
-use crate::plan::unnest::host::{TAG_LIST, list_first, list_len, list_ref_nodes, mcxt_pfree, node_inspect, requests};
+use crate::plan::unnest::host::{
+    TAG_LIST, list_first, list_len, list_ref_nodes, mcxt_pfree, node_inspect, opt_node, pg_list_ref, raw, requests,
+};
 use crate::plan::unnest::{NodeList, PlanResult};
 use sift_host::SiftError;
 
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_node};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
@@ -24,8 +26,7 @@ use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 impl CAggPlan {
     fn store_ops(&self) -> Option<&CSiftStoreOps> {
-        // SAFETY: a plan has no store or the operations of its store, which are static.
-        unsafe { self.ops.cast::<CSiftStoreOps>().as_ref() }
+        crate::plan::host::invoke::live!(self.ops.cast::<CSiftStoreOps>())
     }
     fn json_feature(&self, bit: u32) -> bool {
         (crate::plan::host::inspect::features(crate::plan::host::invoke::live!(self.ops.cast::<CSiftStoreOps>())).json
@@ -63,8 +64,7 @@ pub(crate) fn root_info(root: PlanRootOpt<'_>) -> PlanResult<requests::PlannerIn
     super::host::planner_info(opt_abi(root))
 }
 pub fn extra_having<'un>(extra: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    Ok(extra
-        .and_then(|extra| unsafe { PgRef::from_raw(sift_pg_sys::pg_group_extra_having(extra.as_ptr().cast()).cast()) }))
+    Ok(extra.and_then(|extra| opt_node!(sift_pg_sys::pg_group_extra_having(extra.as_ptr().cast()))))
 }
 pub fn fact_ok(root: PlanRootOpt<'_>, fact: NodeOpt<'_>) -> PlanResult<bool> {
     plan_fact_ok_rs(root, crate::plan::pb::host_ref(crate::plan::pb::typed::<sift_pg_sys::pg::RelOptInfo>(fact)))
@@ -77,9 +77,7 @@ pub fn plan_add_path(
     total: f64,
     rows: f64,
 ) -> PlanResult<()> {
-    // SAFETY: `group_exprs` is null or a live expression list and `having` is null or a live expression.
-    let (groups, having) = unsafe { (PgListRef::from_raw(group_exprs.as_ptr().cast()), having) };
-    add_join_path_impl(p, groups, crate::pg::tagged(having), PgListRef::NIL, startup, total, rows)
+    add_join_path_impl(p, pg_list_ref(group_exprs), crate::pg::tagged(having), PgListRef::NIL, startup, total, rows)
 }
 pub(crate) struct ScanSource {
     relid: u32,
@@ -93,15 +91,8 @@ fn new_plan<'un>(
     out_rel: NodeOpt<'un>,
 ) -> PlanResult<PgRef<'un, CAggPlan>> {
     let plan = sift_pg_base::pg::mem::alloc_typed::<CAggPlan>(1, true)?;
-    unsafe {
-        (*plan).bind_relations(
-            root,
-            PgRef::from_raw(fact.as_ptr().cast()),
-            input_rel,
-            PgRef::from_raw(out_rel.as_ptr().cast()),
-        );
-        sift_pg_base::pg::planner::live(plan)
-    }
+    raw!((*plan).bind_relations(root, opt_node!(fact.as_ptr()), input_rel, opt_node!(out_rel.as_ptr())));
+    crate::plan::host::invoke::planner_live!(plan)
 }
 pub(crate) fn for_each_source_plan<F>(
     root: PlanRootOpt<'_>,
@@ -114,29 +105,26 @@ pub(crate) fn for_each_source_plan<F>(
 where
     F: FnMut(&mut CAggPlan, &ScanSource, NodeOpt<'_>) -> PlanResult<bool>,
 {
-    // SAFETY: `root` and `fact` are live planner inputs for this hook.
-    let sources = unsafe {
-        rel_sources((sift_pg_base::pg::planner::live(root.as_ptr())?, sift_pg_base::pg::planner::live(fact.as_ptr())?))?
-    };
+    let sources = rel_sources((
+        crate::plan::host::invoke::planner_live!(root.as_ptr())?,
+        crate::plan::host::invoke::planner_live!(fact.as_ptr())?,
+    ))?;
     for entry in sources {
         let info = ScanSource { relid: entry.reloid, is_table: entry.is_table };
         if !precheck(&info)? {
             continue;
         }
         let p = new_plan(root, fact, input_rel, out_rel)?;
-        let source: *mut PgNode = pg::open_scan_source(info.relid, info.is_table)?;
+        let source = opt_node!(pg::open_scan_source(info.relid, info.is_table)?);
         let step = (|| -> PlanResult<bool> {
-            // SAFETY: `p`, the entry of `sources` and the opened `source` are live for this step.
-            let bound = unsafe { plan_bind_impl(opt_abi(Some(p)), entry, PgRef::from_raw(source)) }?;
+            let bound = plan_bind_impl(opt_abi(Some(p)), entry, source)?;
             if bound {
-                // SAFETY: `p` is the plan allocated above, used by nothing else here.
-                return f(unsafe { &mut *p.as_ptr() }, &info, unsafe { PgRef::from_raw(source) });
+                return f(crate::plan::host::invoke::need_mut!(p.as_ptr(), "missing CAggPlan")?, &info, source);
             }
             Ok(true)
         })();
-        let closed = pg::close_scan_source(source, info.is_table);
-        // SAFETY: `p` was allocated by `new_plan` above and is not used after `step` ends.
-        let freed = unsafe { mcxt_pfree(PgRef::from_raw(p.as_ptr().cast())) };
+        let closed = pg::close_scan_source(source.as_ptr(), info.is_table);
+        let freed = raw!(mcxt_pfree(opt_abi(Some(p))));
         let more = step?;
         closed?;
         freed?;
@@ -150,7 +138,7 @@ pub(crate) use crate::ile::safety::node_may_raise_impl as agg_node_may_raise;
 pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> PlanResult<bool> {
     for q in list_ref_nodes(ew) {
         let target = if node_inspect(q)?.tag == TAG_LIST { list_first(q)? } else { q };
-        if agg_node_may_raise(planner_node(&target.as_ptr().cast()))? {
+        if agg_node_may_raise(crate::pg::tagged(target))? {
             return Ok(true);
         }
     }
@@ -168,8 +156,7 @@ pub fn load_derive_pgexpr(
     if d.kind != SVD_PG_EXPR {
         return Ok(None);
     }
-    if check_list_bounds && (d.aux < 0 || d.aux >= i64::from(list_len(unsafe { PgRef::from_raw(spec.pgexpr.cast()) })?))
-    {
+    if check_list_bounds && (d.aux < 0 || d.aux >= i64::from(list_len(opt_node!(spec.pgexpr))?)) {
         return Ok(None);
     }
     let it = pgexpr_item(spec, d)?;
@@ -210,7 +197,7 @@ pub fn pgexpr_vars<'un>(e: NodeOpt<'un>, relid: u32, level: i32) -> PlanResult<(
     })?
     .u64s[0]
         != 0;
-    Ok((ok, unsafe { PgRef::from_raw(vars.cast()) }))
+    Ok((ok, opt_node!(vars)))
 }
 pub fn pgexpr_renumber<'un>(e: NodeOpt<'un>, relid: u32, level: i32, vars: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     let out = run_vexpr(9, |r| {
@@ -219,7 +206,7 @@ pub fn pgexpr_renumber<'un>(e: NodeOpt<'un>, relid: u32, level: i32, vars: NodeO
         r.arg0 = e.as_ptr();
         r.arg1 = vars.as_ptr();
     })?;
-    Ok(unsafe { PgRef::from_raw(out.arg0) })
+    Ok(opt_node!(out.arg0))
 }
 pub fn pgexpr_open<'un>(
     cx: sift_pg_base::pg::McxtRef<'un>,
@@ -232,7 +219,7 @@ pub fn pgexpr_open<'un>(
         r.arg2 = e.as_ptr();
         r.arg3 = pin.as_ptr() as *mut PgNode;
     })?;
-    Ok(unsafe { PgRef::from_raw(out.arg0) })
+    Ok(opt_node!(out.arg0))
 }
 pub(super) fn pgexpr_eval(
     pg: PgRef<'_, sift_abi::handles::SiftAggPgExpr>,
@@ -258,11 +245,11 @@ pub fn pgexpr_info<'un>(
         r.arg2 = set_params.as_ptr();
         r.u32s[0] = set_restype;
     })?;
-    unsafe { Ok((out.i32s[0], PgRef::from_raw(out.arg0.cast()), PgRef::from_raw(out.arg1.cast()))) }
+    Ok((out.i32s[0], opt_node!(out.arg0), opt_node!(out.arg1)))
 }
 pub fn clause_bind(quals: NodeList<'_>, spec: &CSiftAggSpec) -> PlanResult<Option<CSiftClause>> {
     use sift_pg_base::pg::{McxtOps, McxtRef};
-    let cx = unsafe { McxtRef::from_raw(super::host::mcxt_current()?.as_ptr()) };
+    let cx = raw!(McxtRef::from_raw(super::host::mcxt_current()?.as_ptr()));
     crate::plan::qual::clause::bind_existing(cx, quals, spec)
 }
 pub fn star_dim<'un>(star: NodeOpt<'un>, dim_idx: i32) -> PlanResult<Option<PgRef<'un, CSiftStarDim>>> {
@@ -270,7 +257,7 @@ pub fn star_dim<'un>(star: NodeOpt<'un>, dim_idx: i32) -> PlanResult<Option<PgRe
         r.i32s[1] = dim_idx;
         r.arg0 = star.as_ptr();
     })?;
-    Ok(unsafe { PgRef::from_raw(out.arg0.cast()) })
+    Ok(opt_node!(out.arg0))
 }
 pub fn star_probe<'star>(
     dim: Option<PgRef<'star, CSiftStarDim>>,
@@ -303,6 +290,6 @@ crate::plan::host::pg::pg_direct!(pub pipe_gated(
     arg: NodeOpt<'_>
 ) -> () => crate::plan::host::exec::runtime::sift_agg_pipe_gated(pipe.as_ptr().cast(), core::ptr::from_ref(g).cast(), cb, arg.as_ptr().cast()));
 pub fn agg_key_unique_on<T>(rel: PgRef<'_, T>, keys: &[CSiftAggKey]) -> PlanResult<bool> {
-    // SAFETY: `rel` is a live planner relation and `keys` holds the given number of keys.
-    unsafe { rel_unique_on_impl(sift_pg_base::pg::planner::live(rel.as_ptr())?, &UniqueIndexKey::read(keys)) }
+    let rel = crate::plan::host::invoke::planner_live!(rel.as_ptr())?;
+    rel_unique_on_impl(rel, &UniqueIndexKey::read(keys))
 }

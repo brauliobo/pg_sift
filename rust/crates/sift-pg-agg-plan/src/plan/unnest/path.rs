@@ -44,7 +44,7 @@ pub fn pattern_array<'un>(e: NodeOpt<'un>) -> PlanResult<Option<(NodeOpt<'un>, i
     }
     let ji = pg::json_root(rn.u64s[0], None)?;
     if (ji.flags & 1) != 0 && (ji.flags & 4) == 0 && ji.count > 0 {
-        Ok(Some((unsafe { PgRef::from_raw(ji.root) }, ji.count as i32)))
+        Ok(Some((crate::plan::host::invoke::opt_ref!(ji.root), ji.count as i32)))
     } else {
         Ok(None)
     }
@@ -86,13 +86,12 @@ pub fn pattern_scalars<'un>(e: NodeOpt<'un>, want_type: i32) -> PlanResult<NodeL
             return Ok(PgListRef::NIL);
         }
         if want_type == JBV_STRING {
-            let sl =
-                unsafe { sift_pg_base::guard::opt_slice(step.data.as_ptr().cast::<u8>(), step.len.max(0) as usize) };
+            let sl = crate::plan::host::invoke::slice_opt!(step.data.as_ptr().cast::<u8>(), step.len.max(0) as usize);
             if seen_str.iter().any(|s| s.as_slice() == sl) {
                 continue;
             }
             seen_str.push(sl.to_vec());
-            let txt = unsafe { PgRef::from_raw(pg::text_with_len(step.data.as_ptr(), step.len.into())?) };
+            let txt = crate::plan::host::invoke::opt_ref!(pg::text_with_len(step.data.as_ptr(), step.len.into())?);
             out = node_append(out, txt)?;
         } else {
             let Some(iv) = numeric_int(step.data)? else { return Ok(PgListRef::NIL) };
@@ -136,7 +135,7 @@ pub fn path_head<'un>(
     let mut cur_t = o2.kind as i32;
     if cur_t == UN_JPI_KEY {
         let so = pg::path_string(any_buf.as_mut_ptr().cast())?;
-        *key_out = unsafe { PgRef::from_raw(pg::duplicate_n(so.data, so.len as i32 as u64)?.cast()) };
+        *key_out = crate::plan::host::invoke::opt_ref!(pg::duplicate_n(so.data, so.len as i32 as u64)?);
         let item_buf = any_buf.to_vec();
         let o3 = pg::path_next(item_buf.as_ptr() as *mut PgNode, any_buf.as_mut_ptr().cast())?;
         if o3.found == 0 {
@@ -154,7 +153,7 @@ pub fn call_path<'un>(e: NodeOpt<'un>) -> PlanResult<Option<(NodeOpt<'un>, u32)>
         return Ok(None);
     }
     let o = pg::json_path(pn.u64s[0])?;
-    Ok(Some((unsafe { PgRef::from_raw(o.path) }, o.header as u32)))
+    Ok(Some((crate::plan::host::invoke::opt_ref!(o.path), o.header as u32)))
 }
 pub fn unnest_path_keyed_inner(e: NodeOpt<'_>) -> PlanResult<bool> {
     let fid = call_func(e)?;
@@ -193,7 +192,7 @@ pub fn unnest_path_array_inner<'un>(e: NodeOpt<'un>, table: bool) -> PlanResult<
     if key.is_none() {
         Ok(doc)
     } else {
-        let klen = unsafe { core::ffi::CStr::from_ptr(key.as_ptr()).to_bytes().len() as i32 };
+        let klen = crate::plan::host::invoke::cstr_bytes!(key.as_ptr()).len() as i32;
         let kt = pg::text_with_len(key.as_ptr().cast(), klen.into())?;
         json_field(doc, kt as u64)
     }
@@ -213,10 +212,10 @@ fn object_pattern<'un>(clause: NodeOpt<'un>) -> PlanResult<Option<(NodeOpt<'un>,
         return Ok(None);
     }
     let ji = pg::json_root(pn.u64s[0], None)?;
-    if (ji.flags & 2) != 0 { Ok(Some((unsafe { PgRef::from_raw(ji.root) }, doc, opno))) } else { Ok(None) }
+    if (ji.flags & 2) != 0 { Ok(Some((crate::plan::host::invoke::opt_ref!(ji.root), doc, opno))) } else { Ok(None) }
 }
 pub(crate) fn unnest_path_doc_impl<'un>(clause: NodeOpt<'un>) -> PlanResult<Option<PgRef<'un, sift_pg_sys::pg::Expr>>> {
-    Ok(object_pattern(clause)?.and_then(|(_, doc, _)| unsafe { PgRef::from_raw(doc.as_ptr().cast()) }))
+    Ok(object_pattern(clause)?.and_then(|(_, doc, _)| crate::pg::tagged(doc).and_then(PgRef::cast)))
 }
 fn member_contains<'un>(
     doc: NodeOpt<'un>,

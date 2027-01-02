@@ -3,13 +3,12 @@ use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys as pg;
 use sift_pg_sys::pg as sys;
 pub(crate) fn parent_members(p: PgRef<'_, sys::EquivalenceClass>) -> Result<u64, SiftError> {
     let mut result = 0;
-    unsafe { host_result!(sift_ap_parent_members(p.as_ptr().cast(), &mut result)) }?;
+    crate::plan::host::invoke::host_call!(sift_ap_parent_members(p.as_ptr().cast(), &mut result))?;
     Ok(result)
 }
 unsafe extern "C" {
@@ -86,14 +85,14 @@ unsafe extern "C" {
     fn sift_ap_struct_size(id: u64) -> u64;
 }
 pub(crate) fn upper_target(p: PgRef<'_, sys::PlannerInfo>, i: u64) -> u64 {
-    unsafe { u64_p((*p.as_ptr()).upper_targets[i as usize]) }
+    crate::plan::host::invoke::raw!(u64_p((*p.as_ptr()).upper_targets[i as usize]))
 }
 pub(crate) fn append_rel(p: NodeOpt<'_>, i: u64) -> Option<PgRef<'_, sys::AppendRelInfo>> {
     let root = crate::plan::fields::typed::<sys::PlannerInfo>(p)?;
-    unsafe { PgRef::from_raw(*(*root.as_ptr()).append_rel_array.add(i as usize)) }
+    crate::plan::host::invoke::raw!(PgRef::from_raw(*(*root.as_ptr()).append_rel_array.add(i as usize)))
 }
 pub(crate) fn string_value(p: Option<PgRef<'_, sys::String>>) -> Option<PgRef<'_, core::ffi::c_char>> {
-    unsafe { PgRef::from_raw(p?.sval()?.as_ptr()) }
+    crate::plan::host::invoke::opt_ref!(p?.sval()?.as_ptr())
 }
 pub(crate) fn integer_value(p: Option<PgRef<'_, sys::Integer>>) -> u64 {
     p.map_or(0, |n| n.ival() as u64)
@@ -102,8 +101,8 @@ pub(crate) fn boolean_value(p: Option<PgRef<'_, sys::Boolean>>) -> u64 {
     p.map_or(0, |n| u64::from(n.boolval()))
 }
 pub(crate) fn relation_desc(p: PgRef<'_, sys::RelationData>) -> Option<PgRef<'_, sift_abi::PgTupleDesc>> {
-    unsafe { PgRef::from_raw(pg::pg_relation_desc(p.as_ptr().cast()).cast()) }
+    crate::plan::host::invoke::opt_ref!(pg::pg_relation_desc(p.as_ptr().cast()))
 }
 pub fn struct_size(id: u64) -> u64 {
-    unsafe { sift_ap_struct_size(id) }
+    crate::plan::host::invoke::raw!(sift_ap_struct_size(id))
 }

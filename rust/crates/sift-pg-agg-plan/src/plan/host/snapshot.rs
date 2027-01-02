@@ -1,3 +1,4 @@
+use crate::plan::host::invoke::raw;
 use core::cell::Cell;
 use core::ffi::c_void;
 pub(crate) use sift_plan_ir::host_snapshot_records::{
@@ -73,7 +74,7 @@ fn cached_plan_setting<T: Copy + sift_pg_base::zero::FromZeros>(
     set_cached: impl FnOnce(Option<(u64, T)>),
     fetch: unsafe extern "C" fn(*mut T),
 ) -> T {
-    let plan_gen = unsafe { sift_ap_plan_gen };
+    let plan_gen = raw!(sift_ap_plan_gen);
     if plan_gen != 0 {
         if let Some((cached_gen, cached)) = get_cached()
             && cached_gen == plan_gen
@@ -82,7 +83,7 @@ fn cached_plan_setting<T: Copy + sift_pg_base::zero::FromZeros>(
         }
     }
     let mut settings = T::new_zeroed();
-    unsafe { fetch(&raw mut settings) };
+    raw!(fetch(&raw mut settings));
     if plan_gen != 0 {
         set_cached(Some((plan_gen, settings)));
     }
@@ -95,28 +96,26 @@ pub(crate) fn planner_settings() -> ApPlannerSettings {
         |v| PLAN_SETTINGS_CACHE.with(|c| c.set(v)),
         sift_ap_planner_settings,
     );
-    // SAFETY: `CurrentMemoryContext` is a single-threaded PG backend global.
-    settings.current_context = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext }.cast();
+    settings.current_context = raw!(sift_pg_base::pg::externs::CurrentMemoryContext).cast();
     settings
 }
+macro_rules! load_out {
+    ($f:ident) => {{
+        let mut out = Default::default();
+        raw!($f(&raw mut out));
+        out
+    }};
+}
 pub(crate) fn expression_limits() -> ApExpressionLimits {
-    let mut out = ApExpressionLimits::default();
-    unsafe { sift_ap_expression_limits(&raw mut out) };
-    out
+    load_out!(sift_ap_expression_limits)
 }
 pub(crate) fn plan_limits() -> ApPlanLimits {
-    let mut out = ApPlanLimits::default();
-    unsafe { sift_ap_plan_limits(&raw mut out) };
-    out
+    load_out!(sift_ap_plan_limits)
 }
 #[inline]
 pub(crate) fn planner_constants() -> ApPlannerConstants {
     static CONSTANTS: OnceLock<ApPlannerConstants> = OnceLock::new();
-    *CONSTANTS.get_or_init(|| {
-        let mut out = ApPlannerConstants::default();
-        unsafe { sift_ap_planner_constants(&raw mut out) };
-        out
-    })
+    *CONSTANTS.get_or_init(|| load_out!(sift_ap_planner_constants))
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -132,7 +131,7 @@ pub(crate) fn plan_methods() -> ApPlanMethods {
         return m;
     }
     let mut m: ApPlanMethods = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_ap_plan_methods(&raw mut m) };
+    raw!(sift_ap_plan_methods(&raw mut m));
     PLAN_METHODS_CACHE.with(|c| c.set(Some(m)));
     m
 }
@@ -171,8 +170,7 @@ pub(crate) fn store_settings() -> ApStoreSettings {
         sift_ap_store_settings,
     );
     // `ap_semi_planning` toggles around alt-query planning within a single `sift_ap_plan_gen`.
-    // SAFETY: `sift_ap_semi_planning` reads a backend-local bool without throwing.
-    settings.semi_planning = u64::from(unsafe { sift_ap_semi_planning() });
+    settings.semi_planning = u64::from(raw!(sift_ap_semi_planning()));
     settings
 }
 #[repr(C)]

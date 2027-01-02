@@ -131,7 +131,7 @@ pub(crate) fn store_ops<'pg>(
     node: u64,
     other: u64,
 ) -> Result<Option<PgRef<'pg, sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>>, SiftError> {
-    Ok(unsafe { PgRef::from_raw((store_ops_for_oid(node as u32, other != 0)?.cast_mut().cast::<PgNode>()).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(store_ops_for_oid(node as u32, other != 0)?.cast_mut()))
 }
 pub(crate) fn derives_raising(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::query_derives_raising_impl(required_node(&node.as_ptr())?)?))
@@ -189,22 +189,18 @@ pub(crate) fn pgexpr_exec(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(node)?))
 }
 pub(crate) fn elem_reads<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    unsafe {
-        Ok(PgRef::from_raw(
-            elem_reads_as_vars_impl({ PgRef::from_raw(node.as_ptr().cast()) }, {
-                PgRef::from_raw(other.as_ptr().cast())
-            })?
-            .as_ptr()
-            .cast(),
-        ))
-    }
+    elem_reads_as_vars_impl(
+        crate::plan::host::invoke::opt_ref!(node.as_ptr()),
+        crate::plan::host::invoke::opt_ref!(other.as_ptr()),
+    )
+    .map(opt_abi)
 }
 pub(crate) fn tests_split<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     crate::plan::pb::join_safety::tests_split_impl(node, crate::pg::tagged(other)).map(opt_abi)
 }
 pub(crate) fn case_when(node: u64, other: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     let result = ast_helpers::case_when_impl(node, other)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(result)) })
+    Ok(crate::plan::host::invoke::opt_ref!(crate::pg::node_ptr(result)))
 }
 pub(crate) fn single_rel_query<'pg>(
     node: Option<PgRef<'_, sys::RangeTblEntry>>,
@@ -218,7 +214,7 @@ pub(crate) fn single_rel_query<'pg>(
         planner_list(&node_ptr(third).cast()),
     )
     .map(|q| q.as_ptr().cast())
-    .map(|p: *mut PgNode| unsafe { PgRef::from_raw(p.cast()) })
+    .map(|p: *mut PgNode| crate::plan::host::invoke::opt_ref!(p))
 }
 pub(crate) fn quiet_param(node: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
     quiet_param_impl(crate::pg::tagged(node)).map(opt_abi)

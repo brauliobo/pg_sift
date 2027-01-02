@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::plan::fields::child;
+use crate::plan::host::invoke::raw;
 use sift_pg_sys::pg as sys;
 
 use crate::hooks::sift_dkey_datum_type;
@@ -58,13 +59,10 @@ pub(crate) fn star_or_unnest_column(
     expr: NodeOpt<'_>,
     dst: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `plan` and `expr` are live for this call.
-    let col = unsafe {
-        let ap = &mut *plan.as_ptr().cast::<CAggPlan>();
-        match columns::column(ap, expr.as_ptr())? {
-            Some(column) => Some(column),
-            None => unnest_column_inner(ap, expr)?,
-        }
+    let ap = crate::plan::host::invoke::need_mut!(plan.as_ptr().cast::<CAggPlan>(), "missing CAggPlan")?;
+    let col = match raw!(columns::column(ap, expr.as_ptr())?) {
+        Some(column) => Some(column),
+        None => raw!(unnest_column_inner(ap, expr)?),
     };
     Ok(write_col(dst, col))
 }
@@ -74,18 +72,15 @@ pub(crate) fn joined_column(
     key: bool,
     dst: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `plan` and `expr` are live for this call.
-    let col = unsafe { columns::joined_column(&mut *plan.as_ptr().cast::<CAggPlan>(), expr, key)? };
+    let col = raw!(columns::joined_column(&mut *plan.as_ptr().cast::<CAggPlan>(), expr, key)?);
     Ok(write_col(dst, col))
 }
 pub(crate) fn unnest_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol) -> Result<bool, SiftError> {
-    // SAFETY: `plan` and `expr` are live for this call.
-    let col = unsafe { unnest_column_inner(&mut *plan.as_ptr().cast::<CAggPlan>(), expr)? };
+    let col = raw!(unnest_column_inner(&mut *plan.as_ptr().cast::<CAggPlan>(), expr)?);
     Ok(write_col(dst, col))
 }
 pub(crate) fn unnest_test_vatt(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<i32, SiftError> {
-    // SAFETY: `plan` and `expr` are live for this call.
-    unsafe { unnest_test_vatt_impl(&*plan.as_ptr().cast::<CAggPlan>(), PgRef::from_raw(expr.as_ptr().cast())) }
+    raw!(unnest_test_vatt_impl(&*plan.as_ptr().cast::<CAggPlan>(), crate::plan::host::invoke::opt_ref!(expr.as_ptr())))
 }
 pub(crate) fn doc_chain(expr: NodeOpt<'_>) -> Result<(*const PgNode, *mut PgNode), SiftError> {
     eval::doc_chain(expr).map(|(doc, path)| (doc.as_ptr().cast_const(), path.as_ptr().cast()))
@@ -105,8 +100,7 @@ pub(crate) fn json_type_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut C
         plan,
         false,
         |_, rel| {
-            // SAFETY: `rel` is a valid `CSiftAggRel` for this call.
-            let col = eval::json_type_col(unsafe { PgRef::from_raw((&raw const *rel).cast_mut().cast()) }, expr)?;
+            let col = eval::json_type_col(crate::plan::host::invoke::opt_ref!((&raw const *rel).cast_mut()), expr)?;
             Ok(write_col(dst, col))
         },
         false,
@@ -148,7 +142,7 @@ pub(crate) fn doc_unnest_group(
         plan,
         false,
         |ap, rel| {
-            let Some(att) = jsonb::doc_of(Some(rel), unsafe { PgRef::from_raw(doc.as_ptr().cast_const()) })? else {
+            let Some(att) = jsonb::doc_of(Some(rel), doc)? else {
                 return Ok(None);
             };
             let key = if key_node.is_none() {
@@ -160,8 +154,7 @@ pub(crate) fn doc_unnest_group(
                     .cast_const()
                     .cast()
             };
-            // SAFETY: `ap.leaves` is live on `ap` and `key` is null or a NUL-terminated string.
-            let group = unsafe { crate::hooks::sift_agg_unnest_group_of(&raw const ap.leaves, att, key) };
+            let group = raw!(crate::hooks::sift_agg_unnest_group_of(&raw const ap.leaves, att, key));
             Ok(Some((att, group)))
         },
         None,
@@ -187,7 +180,7 @@ pub(crate) fn json_rel_leaf(plan: NodeOpt<'_>, col: &CSiftAggCol) -> Result<(i32
 }
 pub(crate) fn json_vars<'pg>(
     plan: NodeOpt<'_>,
-    expr: NodeOpt<'_>,
+    expr: NodeOpt<'pg>,
     values: bool,
     truth: bool,
 ) -> Result<NodeOpt<'pg>, SiftError> {
@@ -196,9 +189,7 @@ pub(crate) fn json_vars<'pg>(
         .map(CAggPlan::relation_input)
         .transpose()?
         .unwrap_or_default();
-    eval::json_vars(Some(&rel), expr, values, truth, plan)
-        .map(PgRefOpt::as_ptr)
-        .map(|p| unsafe { PgRef::from_raw(p.cast()) })
+    Ok(crate::pg::opt_abi(eval::json_vars(Some(&rel), expr, values, truth, plan)?))
 }
 pub(crate) fn custom_scan_indexes<'pg>(scan: NodeOpt<'_>) -> Result<Option<PgRef<'pg, PgList>>, SiftError> {
     let cs = scan.as_ptr();
@@ -207,26 +198,29 @@ pub(crate) fn custom_scan_indexes<'pg>(scan: NodeOpt<'_>) -> Result<Option<PgRef
     let is_sc = ((flags >> 1) & 1) != 0;
     let cp = child!(&cs, CustomScan, custom_private).as_ptr();
     let mut oids = ptr::null_mut::<PgNode>();
-    if has_spec {
-        let sp: *mut PgNode = host_spec::unpack_spec(crate::pg::planner_list(&cp.cast()), None)?.as_ptr().cast();
-        let rid = u64::from(unsafe { (*sp.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()).relid });
-        if rid != 0 {
-            let h = crate::plan::host::pg::index_relation(rid, 0)?;
-            oids = pg::append_oid(oids.cast(), h)?.cast();
-        }
-        super::summary::free_spec(unsafe { PgRef::from_raw(sp.cast()) })?;
-    } else if is_sc && !cp.is_null() {
-        let scs = list_node(cp.cast(), 0);
-        for i_item in crate::plan::host::client::list_ptrs(scs.cast()) {
-            let packed = unsafe { PgListRef::from_raw(i_item.cast()) };
-            let rid = u64::from(crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.relid);
+    // SAFETY: `cp` holds packed spec or scope lists owned by the planner.
+    unsafe {
+        if has_spec {
+            let sp: *mut PgNode = host_spec::unpack_spec(crate::pg::planner_list(&cp.cast()), None)?.as_ptr().cast();
+            let rid = u64::from((*sp.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()).relid);
             if rid != 0 {
                 let h = crate::plan::host::pg::index_relation(rid, 0)?;
                 oids = pg::append_oid(oids.cast(), h)?.cast();
             }
+            super::summary::free_spec(PgRef::from_raw(sp.cast()))?;
+        } else if is_sc && !cp.is_null() {
+            let scs = list_node(cp.cast(), 0);
+            for i_item in crate::plan::host::client::list_ptrs(scs.cast()) {
+                let packed = PgListRef::from_raw(i_item.cast());
+                let rid = u64::from(crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.relid);
+                if rid != 0 {
+                    let h = crate::plan::host::pg::index_relation(rid, 0)?;
+                    oids = pg::append_oid(oids.cast(), h)?.cast();
+                }
+            }
         }
+        Ok(PgRef::from_raw(oids.cast()))
     }
-    Ok(unsafe { PgRef::from_raw(oids.cast()) })
 }
 /// The text of the condition that a single-table plan was refused at.
 pub(crate) fn why_text<'pg>(plan: NodeOpt<'_>) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
@@ -239,7 +233,7 @@ pub(crate) fn why_text<'pg>(plan: NodeOpt<'_>) -> Result<Option<PgRef<'pg, core:
     let wa = aggregate.map_or(ptr::null_mut(), |p| p.why_at);
     let ex = crate::pg::node_ptr(placeholder_values_impl(plan, u64_p(wa))?.1);
     pg::ast_change_vars(ex.cast(), relid_i, 1, 0)?;
-    Ok(unsafe { PgRef::from_raw((pg::deparse(ex.cast(), rid, 0, 0)?).cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(pg::deparse(ex.cast(), rid, 0, 0)?))
 }
 pub(crate) fn refuse_single(plan: NodeOpt<'_>, detail: NodeOpt<'_>) -> Result<(), SiftError> {
     let p = plan.as_ptr();

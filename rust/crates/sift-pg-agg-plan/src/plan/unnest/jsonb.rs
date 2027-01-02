@@ -145,7 +145,7 @@ pub fn unnest_rte_function_inner(
                 if tm != -1 {
                     return Ok(false);
                 }
-                out.types = lappend_oid(unsafe { PgRef::from_raw(out.types.cast()) }, t)?.as_ptr().cast();
+                out.types = lappend_oid(crate::plan::host::invoke::opt_ref!(out.types), t)?.as_ptr().cast();
             }
             Ok(true)
         }
@@ -279,7 +279,7 @@ fn array_column(p: &CAggPlan, array: NodeOpt<'_>) -> PlanResult<c_int> {
     let an = node_inspect(array)?;
     let Some(index) = p.inputs().source_index else { return Ok(-1) };
     let mut expressions = index.indexprs().iter();
-    let keys = unsafe { crate::guard::opt_slice(index.indexkeys(), index.ncolumns() as usize) };
+    let keys = crate::plan::host::invoke::slice_opt!(index.indexkeys(), index.ncolumns() as usize);
     for (i, &ik) in keys.iter().enumerate() {
         let matched = if ik != 0 {
             an.tag == TAG_VAR && ik == an.i32s[1]
@@ -295,18 +295,17 @@ fn array_column(p: &CAggPlan, array: NodeOpt<'_>) -> PlanResult<c_int> {
 }
 pub fn rte_column<'a>(p: &CAggPlan, rte: &'a CSiftAggElemRte) -> PlanResult<(c_int, Option<&'a CStr>)> {
     if !p.is_table && rte.key.is_null() {
-        return Ok((array_column(p, unsafe { PgRef::from_raw(rte.array.cast()) })? + 1, None));
+        return Ok((array_column(p, crate::plan::host::invoke::opt_ref!(rte.array))? + 1, None));
     }
     let att = if p.is_table {
-        let vn = node_inspect(unsafe { PgRef::from_raw(rte.base.cast()) })?;
+        let vn = node_inspect(crate::plan::host::invoke::opt_ref!(rte.base))?;
         if vn.tag == TAG_VAR && (1..=p.sch.natts).contains(&vn.i32s[1]) { vn.i32s[1] } else { 0 }
     } else {
-        let i = array_column(p, unsafe { PgRef::from_raw(rte.base.cast()) })?;
+        let i = array_column(p, crate::plan::host::invoke::opt_ref!(rte.base))?;
         if i < 0 {
-            return Ok((array_column(p, unsafe { PgRef::from_raw(rte.array.cast()) })? + 1, None));
+            return Ok((array_column(p, crate::plan::host::invoke::opt_ref!(rte.array))? + 1, None));
         }
         i + 1
     };
-    // SAFETY: a present field key lives with the range table entry.
-    Ok((att, (!rte.key.is_null()).then(|| unsafe { CStr::from_ptr(rte.key) })))
+    Ok((att, crate::plan::host::invoke::cstr_opt!(rte.key)))
 }

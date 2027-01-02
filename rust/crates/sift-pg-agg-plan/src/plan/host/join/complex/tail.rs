@@ -92,7 +92,7 @@ pub fn index_path_clauses(a: Option<PgRef<'_, sys::IndexPath>>) -> Result<NodeOp
             rinfos = pg::append(rinfos, crate::plan::fields::index_clause_rinfo(ic).as_ptr())?;
         }
     }
-    Ok(unsafe { PgRef::from_raw(rinfos) })
+    Ok(invoke::opt_ref!(rinfos))
 }
 pub(crate) fn join_custom_path<'a>(
     kind: u64,
@@ -105,8 +105,7 @@ pub(crate) fn join_custom_path<'a>(
     safe: bool,
     workers: i32,
 ) -> Result<pg::PathCandidate<'a>, SiftError> {
-    // SAFETY: the join registry owns these method tables for the backend lifetime.
-    let methods = unsafe { PgRef::from_raw(join_cb(17 + kind)?.cast()) };
+    let methods = invoke::opt_ref!(join_cb(17 + kind)?);
     let path = crate::plan::rewrites::path_build::make_path_impl(
         Some(rel),
         methods,
@@ -121,7 +120,7 @@ pub(crate) fn join_custom_path<'a>(
     if disabled >= 0 {
         pg::set_disabled(path.path().as_ptr().cast(), i64::from(disabled))?;
     }
-    summary::force_price(planner_node(&(path.path().as_ptr()).cast()))?;
+    summary::force_price(Some(path.path()))?;
     Ok(path)
 }
 pub fn custom_scan_plan<'pg>(
@@ -183,7 +182,7 @@ pub(crate) fn materialize_paths(
         opt_abi(Some(inner)),
         opt_abi(Some(extra)),
         kind as u64,
-        unsafe { PgRef::from_raw(paths.as_ptr().cast_mut().cast()) },
+        invoke::opt_ref!(paths.as_ptr().cast_mut()),
         paths.len() as i64,
     )?;
     Ok(())
@@ -204,10 +203,8 @@ pub fn instrumentation_totals(ps: PgRef<'_, Node>) -> Result<Option<[f64; 4]>, S
     Ok(Some(unsafe { sift_pg_sys::version::instr_stats(instrument.cast()) }))
 }
 pub fn vec_datum_res(a: *const PgNode, b: u64, value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
-    unsafe {
-        let (datum, null) = ext::vec_datum_res(&*a.cast(), b as u16, value0 as u32, value1 as i32)?;
-        Ok((datum, u64::from(null)))
-    }
+    let (datum, null) = invoke::raw!(ext::vec_datum_res(&*a.cast(), b as u16, value0 as u32, value1 as i32)?);
+    Ok((datum, u64::from(null)))
 }
 fn store_conn(ops: NodeOpt<'_>) -> Option<&'_ PgNode> {
     invoke::live!(ops.as_ptr().cast::<CSiftStoreOps>()).and_then(|o| invoke::live!(o.conn.cast::<PgNode>()))
@@ -265,7 +262,7 @@ pub fn lead_heap_att(
     value3: NodeOpt<'_>,
     value6: NodeOpt<'_>,
 ) -> Result<(u64, u64), SiftError> {
-    let lead = i64::from(unsafe { ext::sift_agg_lead_heap_att(PgRef::from_raw(value3.as_ptr().cast())) }?) as u64;
+    let lead = i64::from(invoke::raw!(ext::sift_agg_lead_heap_att(invoke::opt_ref!(value3.as_ptr())))?) as u64;
     join_key_share(a, b, lead, value0, host_ref(typed::<sys::RelOptInfo>(value1)), value6)
 }
 pub fn agg_cost(
@@ -275,7 +272,7 @@ pub fn agg_cost(
     value1: NodeOpt<'_>,
     value2: u64,
 ) -> Result<(u64, u64), SiftError> {
-    let spec = unsafe { PgRef::from_raw(value1.as_ptr().cast()) };
+    let spec = invoke::opt_ref!(value1.as_ptr());
     let (open, scan) = crate::plan::pb::price_bytes::agg_cost_rs(
         planner_root(a),
         host_ref(typed::<sys::RelOptInfo>(b)),
@@ -306,7 +303,7 @@ pub fn table_spec_cost(
     Ok((open.to_bits(), scan.to_bits()))
 }
 pub fn group_spill_cost(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, SiftError> {
-    let spec = unsafe { &*a.as_ptr().cast() };
+    let spec = invoke::need(invoke::live!(a.as_ptr().cast::<sift_pg_agg_abi::agg::CSiftAggSpec>()), "missing spec")?;
     Ok(crate::plan::pb::cost::group_spill_cost_rs(spec, f64::from_bits(b), f64::from_bits(value0))?.0.to_bits())
 }
 pub fn base_lead_att(
@@ -323,12 +320,13 @@ pub fn base_lead_att(
     join_key_share(root, base, lead as u64, opt_abi(fact), host_ref(dimension), opt_abi(distinct))
 }
 pub fn cte_fold_consts<'pg>(a: u64) -> Result<Option<PgRef<'pg, sys::Const>>, SiftError> {
-    let (ok, f) = ext::sift_cte_fold_consts(unsafe { PgRef::from_raw(node_ptr(a)) })?;
+    let (ok, f) = ext::sift_cte_fold_consts(invoke::opt_ref!(node_ptr(a)))?;
     if ok { Ok(typed(f)) } else { Ok(None) }
 }
 pub fn doc_present_var<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
     let Some(plan) = a else { return Ok(None) };
-    let plan = unsafe { &*plan.as_ptr().cast() };
+    let plan =
+        invoke::need(invoke::live!(plan.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>()), "missing plan")?;
     crate::plan::qual::filter::doc_present_var(plan, b)
 }
 fn join_key_share(

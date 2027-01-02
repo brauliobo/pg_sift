@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, node_ptr, planner_node, required_node};
+use crate::pg::{NodeOpt, node_ptr, required_node};
 use crate::plan::fields::child;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -19,44 +19,17 @@ pub(crate) fn refuted(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, Sift
     let l1 = pg::list1(node.as_ptr().cast())?;
     pg::ast_refuted(l1, other.as_ptr().cast(), 0)
 }
-pub(crate) fn sort_expression<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    let ap = pg::sort_expression(node.as_ptr().cast(), other.as_ptr().cast())?;
-    Ok(unsafe { PgRef::from_raw(ap) })
-}
-pub(crate) fn group_sets<'pg>(node: NodeOpt<'pg>, other: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    let gs = child!(&node.as_ptr().cast(), Query, grouping_sets).as_ptr();
-    let gd = u64::from(planner_node::<pg_type::Query>(&node.as_ptr().cast()).is_some_and(|v| v.group_distinct()));
-    let ap = pg::group_sets(gs, gd, other as i64)?;
-    Ok(unsafe { PgRef::from_raw(ap) })
-}
 pub(crate) fn planner_enabled() -> Result<u64, SiftError> {
     let settings = snapshot::planner_settings();
     Ok((settings.flags >> 7) & 1)
 }
 pub(crate) fn current_context<'pg>() -> Result<Option<PgRef<'pg, sift_abi::HostMemCtx>>, SiftError> {
     let settings = snapshot::planner_settings();
-    Ok(unsafe { PgRef::from_raw(settings.current_context.cast()) })
+    Ok(crate::plan::host::invoke::opt_ref!(settings.current_context))
 }
 pub(crate) fn expression_info(node: NodeOpt<'_>) -> Result<[u64; 3], SiftError> {
     let info = pg::expression_info(node.as_ptr().cast())?;
     Ok([info.ty, info.typmod as u64, info.collation])
-}
-pub(crate) fn pull_vars<'pg>(node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-    Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::ast_var_clause(node.as_ptr().cast(), i64::from(flags))?) })
-}
-pub(crate) fn make_const<'pg>(node: u64, other: u64, third: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe {
-        PgRef::from_raw(pg::make_const(
-            node,
-            -1,
-            0,
-            if other == 1 { 4 } else { 8 },
-            if other == 1 { third as u32 as u64 } else { third },
-            0,
-            1,
-        )?)
-    })
 }
 pub(crate) fn index_relation(node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let ap = ApCtePredicate { node: node.cast(), ..Default::default() };
@@ -68,13 +41,13 @@ pub(crate) fn shallow_query(query: NodeOpt<'_>) -> Result<PgRef<'_, PgNode>, Sif
     }
     let query = crate::plan::fields::required::<pg_type::Query>(query)?;
     let copy = shallow_copy(query)?;
-    unsafe { sift_pg_base::pg::planner::live(copy) }
+    crate::plan::host::invoke::planner_live!(copy)
 }
 pub(crate) fn shallow_copy<T: sift_pg_base::pg::nodes::PgNodeType>(
     source: PgRef<'_, T>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let copy = alloc_zero(size_of::<T>() as u64)?;
-    unsafe { sift_pg_base::guard::copy_opt(source.as_ptr(), copy.cast(), 1) };
+    crate::plan::host::invoke::copy_bytes!(source.as_ptr(), copy.cast(), 1);
     Ok(copy)
 }
 pub(crate) fn store_sizes() -> Result<u64, SiftError> {
@@ -137,7 +110,7 @@ cte_expr_ops! {
     vars_at_level(node: NodeOpt<'pg>, other: u64) -> Result<u64, SiftError> => pg::ast_vars_at_level(node.as_ptr().cast(), other as i64);
     has_sublink(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_sublink(node.as_ptr().cast());
     is_not(node: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(pg::ast_is_not(node.as_ptr().cast()));
-    strip_below_join(node: *mut PgNode) -> Result<*mut PgNode, SiftError> => Ok(PgRefOpt::as_ptr(rows_out::below_join_strip_mut(unsafe {crate::pg::borrow_node(node)})?));
+    strip_below_join(node: *mut PgNode) -> Result<*mut PgNode, SiftError> => Ok(PgRefOpt::as_ptr(rows_out::below_join_strip_mut(crate::plan::host::invoke::opt_ref!(node))?));
     table_open(node: u64, lock: sift_pg_base::pg::LockMode) -> Result<*mut PgNode, SiftError> => pg::table_open(node, lock);
     relation_indexes(node: *mut PgNode) -> Result<*mut PgNode, SiftError> => pg::relation_indexes(node);
     index_open(node: u64) -> Result<*mut PgNode, SiftError> => pg::index_open(node, sift_pg_base::pg::LockMode::ACCESS_SHARE);
@@ -149,12 +122,19 @@ macro_rules! cte_node_ops {
     ($($name:ident($($arg:ident: $ty:ty),*) => $body:expr;)*) => {$(
         pub(crate) fn $name<'pg>($($arg: $ty),*) -> Result<NodeOpt<'pg>, SiftError> {
             let result = $body;
-            // SAFETY: PostgreSQL returns NIL or an object owned by the active planner context.
-            Ok(unsafe { PgRef::from_raw(result) })
+            Ok(crate::plan::host::invoke::opt_ref!(result))
         }
     )*};
 }
 cte_node_ops! {
+    sort_expression(node: NodeOpt<'pg>, other: NodeOpt<'pg>) => pg::sort_expression(node.as_ptr().cast(), other.as_ptr().cast())?;
+    group_sets(node: NodeOpt<'pg>, other: u64) => {
+        let gs = child!(&node.as_ptr().cast(), Query, grouping_sets).as_ptr();
+        let gd = u64::from(crate::pg::tagged(node).and_then(PgRef::cast::<pg_type::Query>).is_some_and(|v| v.group_distinct()));
+        pg::group_sets(gs, gd, other as i64)?
+    };
+    pull_vars(node: NodeOpt<'pg>) => crate::plan::host::pg::ast_var_clause(node.as_ptr().cast(), i64::from(PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))?;
+    make_const(node: u64, other: u64, third: u64) => pg::make_const(node, -1, 0, if other == 1 { 4 } else { 8 }, if other == 1 { third as u32 as u64 } else { third }, 0, 1)?;
     implicit_and_list(node: NodeOpt<'pg>) => pg::ast_ands_implicit(node.as_ptr())?;
     explicit_ands(node: NodeOpt<'pg>) => pg::ast_ands_explicit(node.as_ptr().cast())?;
     jointree_relids(node: NodeOpt<'pg>, other: u64) => pg::ast_jointree_relids( node.as_ptr().cast(), u64::from(other != 0), u64::from(other != 0), )?;

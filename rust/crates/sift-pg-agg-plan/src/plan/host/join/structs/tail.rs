@@ -195,10 +195,8 @@ pub fn plan_state(
 }
 pub fn state_exprs(a: Option<PgRef<'_, sys::PlanState>>, b: u64) -> Result<[NodeOpt<'_>; 4], SiftError> {
     let Some(state) = a else { return Ok([None; 4]) };
-    unsafe {
-        let last = if b == 1 { state.chg_param().node_opt() } else { crate::pg::borrow_node(state.instrument()) };
-        Ok([state.sub_plan().node_opt(), state.qual().node_opt(), crate::pg::borrow_node(state.ps_proj_info()), last])
-    }
+    let last = if b == 1 { state.chg_param().node_opt() } else { invoke::opt_ref!(state.instrument()) };
+    Ok([state.sub_plan().node_opt(), state.qual().node_opt(), invoke::opt_ref!(state.ps_proj_info()), last])
 }
 pub fn state_children(a: Option<PgRef<'_, sys::PlanState>>) -> Result<[NodeOpt<'_>; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
@@ -219,14 +217,12 @@ pub fn executor(
     let Some(es) = a else { return Ok(Default::default()) };
     let rte =
         b.checked_sub(1).and_then(|i| es.es_range_table().get(i as usize)).and_then(|r| r.cast::<sys::RangeTblEntry>());
-    unsafe {
-        Ok((
-            crate::pg::borrow_node(es.es_query_cxt()),
-            crate::pg::borrow_node(es.es_snapshot()),
-            crate::pg::borrow_node(es.es_param_list_info()),
-            read::rte_relid(rte),
-        ))
-    }
+    Ok((
+        invoke::opt_ref!(es.es_query_cxt()),
+        invoke::opt_ref!(es.es_snapshot()),
+        invoke::opt_ref!(es.es_param_list_info()),
+        read::rte_relid(rte),
+    ))
 }
 pub fn relation_info(a: Option<PgRef<'_, sys::RelationData>>) -> Result<[u64; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();
@@ -239,9 +235,9 @@ pub fn relation_info(a: Option<PgRef<'_, sys::RelationData>>) -> Result<[u64; 4]
 }
 pub fn aggregate_state(a: NodeOpt<'_>) -> Result<[*mut PgNode; 4], SiftError> {
     let p = a.as_ptr();
-    let tail = unsafe { sift_pg_agg_exec::abi::state::agg_state_tail(p.cast()) };
+    let tail = invoke::raw!(sift_pg_agg_exec::abi::state::agg_state_tail(p.cast()));
     let (sp, fb) = (tail.spec.cast(), tail.pg_fallback.cast());
-    let css = unsafe { &*p.cast::<sys::CustomScanState>() };
+    let css = invoke::need(invoke::live!(p.cast::<sys::CustomScanState>()), "missing CustomScanState")?;
     let (cps, sl) = (css.custom_ps.cast(), css.ss.ss_ScanTupleSlot.cast::<PgNode>());
     let td = if !sl.is_null() {
         let ap = pg::slot_info(sl, 0)?;

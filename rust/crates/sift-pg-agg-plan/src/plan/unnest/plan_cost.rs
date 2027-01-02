@@ -24,7 +24,9 @@ use crate::plan::pb::refuse;
 use crate::plan::rewrites::plan::compile_on;
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
-use crate::plan::unnest::host::{TAG_SAOP, lappend, list_member_ptr, list_nodes, list_ptrs, node_inspect, pg_globals};
+use crate::plan::unnest::host::{
+    TAG_SAOP, list_member_ptr, list_nodes, list_ptrs, node_append, node_inspect, pg_globals, raw,
+};
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path};
 use crate::plan::unnest::jsonb::unnest_rte_joined_inner;
 use crate::plan::unnest::jsonb_seed::unnest_seed_inner;
@@ -40,14 +42,14 @@ use sift_pg_agg_exec::par::path::read_rows;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
 fn quals_of<'un>(quals: NodeOpt<'un>, params: bool) -> PlanResult<NodeOpt<'un>> {
-    let mut out = ptr::null_mut();
+    let mut out = None;
     for ri_node in list_nodes(quals) {
         let ri = node_inspect(ri_node)?;
-        if node_has_extern_param_impl(crate::pg::planner_node(&ri.ptrs[0].cast()))? == params {
-            out = lappend(out, ri_node.as_ptr())?;
+        if node_has_extern_param_impl(crate::pg::tagged(ri.child(0)))? == params {
+            out = node_append(out, ri_node)?;
         }
     }
-    Ok(unsafe { PgRef::from_raw(out) })
+    Ok(out)
 }
 pub(crate) struct UnnestStats<'a>(&'a CAggPlan);
 impl<'a> UnnestStats<'a> {
@@ -129,7 +131,7 @@ impl<'a> UnnestStats<'a> {
             let ix_oid = inputs.source_index.map_or(0, |index| index.indexoid());
             let mut nd = 1.0f64;
             let spec = &p.spec;
-            let stats = unsafe { crate::guard::opt_slice((*v).cols, (*v).ncols as usize) };
+            let stats = raw!(crate::guard::opt_slice((*v).cols, (*v).ncols as usize));
             for k in &*spec.keys {
                 let idx_leaf =
                     if k.src == SAGG_SRC_ATTR && ix_oid != 0 { rel_card_leaf_impl(ix_oid, k.attno - 1)? } else { -1 };
@@ -168,8 +170,7 @@ pub fn unnest_read_share_inner(p: &mut CAggPlan, join_rows: f64) -> PlanResult<f
     let tuples = p.inputs().base.ok_or_else(|| SiftError::invariant("missing unnest relation"))?.tuples();
     let scan = plan_bound_scan(p)?.map_or(ptr::null(), |price| price.as_ptr().cast_const());
     let mut pg_rows = 0.0;
-    // SAFETY: the plan holds its live planner root and relation, and `scan` is its price.
-    let rows = unsafe { read_rows(p.root, p.rel.cast(), &p.spec, scan, &mut pg_rows, false) }?;
+    let rows = raw!(read_rows(p.root, p.rel.cast(), &p.spec, scan, &mut pg_rows, false))?;
     Ok((rows / tuples.max(1.0)).min(1.0).min(plan_read_share(p, join_rows)))
 }
 pub fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> PlanResult<f64> {
@@ -379,7 +380,7 @@ pub fn sift_agg_unnest_apply_rel(
         }
         for_each_source_plan(
             crate::plan::pb::host_ref(Some(planner)),
-            unsafe { PgRef::from_raw(fact) },
+            crate::plan::host::invoke::opt_ref!(fact),
             None,
             None,
             |_| Ok(true),
@@ -419,7 +420,7 @@ pub(crate) fn unnest_upper_paths_impl(
     let Some(planner) = crate::plan::pb::sys_ref(root) else { return Ok(()) };
     let (Some(left), Some(right)) = (planner.rel(a), planner.rel(b)) else { return Ok(()) };
     // SAFETY: the group expressions and both relations belong to the current hook.
-    let expressions = unsafe { PgRef::from_raw(group_exprs.as_ptr().cast()) };
+    let expressions = crate::plan::host::invoke::opt_ref!(group_exprs.as_ptr());
     for (fact, elem) in [(left, right), (right, left)] {
         try_fact(planner, input_rel, output_rel, fact, elem, extra, expressions)?;
     }
