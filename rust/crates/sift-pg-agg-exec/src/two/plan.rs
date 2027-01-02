@@ -266,16 +266,21 @@ unsafe fn compile_two_path(
         build_two_path(t, output_rel, having, groups)
     }
 }
-pub unsafe extern "C" fn sift_agg_two_upper_paths(
-    root: *mut HostPlannerInfo,
+pub extern "C" fn sift_agg_two_upper_paths(
+    root: Option<&mut HostPlannerInfo>,
     stage: c_int,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
-    extra: *mut c_void,
+    input_rel: Option<&mut HostRelOptInfo>,
+    output_rel: Option<&mut HostRelOptInfo>,
+    extra: Option<&mut sift_abi::PgNode>,
 ) {
     if stage != pg_layout().upperrel_group_agg || !sift_enable_agg.load(core::sync::atomic::Ordering::Relaxed) {
         return;
     }
+    let (Some(root), Some(input_rel), Some(output_rel)) = (root, input_rel, output_rel) else {
+        return;
+    };
+    let (root, input_rel, output_rel) = (ptr::from_mut(root), ptr::from_mut(input_rel), ptr::from_mut(output_rel));
+    let extra = extra.map_or(ptr::null_mut(), ptr::from_mut);
     crate::common::pg_run_void(|| unsafe {
         let mut eligible = false;
         let mut having = core::ptr::null_mut();
@@ -361,15 +366,21 @@ unsafe fn two_plan_path_inner(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tgv_two_plan_path(
-    root: *mut HostPlannerInfo,
-    _rel: *mut sift_abi::HostRelOptInfo,
-    best: *mut sift_pg_base::sys::pg::CustomPath,
-    tlist: *mut PgList,
-    _clauses: *mut PgList,
-    custom_plans: *mut PgList,
+pub extern "C" fn sift_tgv_two_plan_path(
+    root: Option<&mut HostPlannerInfo>,
+    _rel: Option<&mut sift_abi::HostRelOptInfo>,
+    best: Option<&mut sift_pg_base::sys::pg::CustomPath>,
+    tlist: Option<&mut PgList>,
+    _clauses: Option<&mut PgList>,
+    custom_plans: Option<&mut PgList>,
 ) -> *mut sift_pg_base::sys::pg::Plan {
+    let (Some(root), Some(best)) = (root, best) else {
+        return ptr::null_mut();
+    };
+    let tlist = tlist.map_or(ptr::null_mut(), ptr::from_mut);
+    let custom_plans = custom_plans.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        two_pg_ptr_call(|| two_plan_path_inner(root, best.cast(), tlist.cast(), custom_plans).map(|p| p.cast())).cast()
+        two_pg_ptr_call(|| two_plan_path_inner(root, ptr::from_mut(best).cast(), tlist, custom_plans).map(|p| p.cast()))
+            .cast()
     }
 }

@@ -562,15 +562,20 @@ pub(crate) fn native_values_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host
         reset_state(g, AGG_RESET_SPILL)
     }
 }
-pub unsafe extern "C" fn sift_rs_group_own_begin(sh: *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_group_own_begin(
+    sh: Option<&crate::abi::vec::CSiftRadixShape>,
+    err: Option<&mut SiftErrBuf>,
+) -> SiftStatus {
+    let (Some(sh), Some(err)) = (sh, err) else { return SiftStatus::Ok };
     unsafe {
-        let set = set_from_shape(sh);
-        crate::common::status(native_values_reset(&mut *(*set).owner), &mut *err)
+        let set = set_from_shape(ptr::from_ref(sh).cast());
+        crate::common::status(native_values_reset(&mut *(*set).owner), err)
     }
 }
-pub unsafe extern "C" fn sift_rs_group_own_held(sh: *const c_void) -> u64 {
+pub extern "C" fn sift_rs_group_own_held(sh: Option<&crate::abi::vec::CSiftRadixShape>) -> u64 {
+    let Some(sh) = sh else { return 0 };
     unsafe {
-        let set = set_from_shape(sh);
+        let set = set_from_shape(ptr::from_ref(sh).cast());
         values_held(&*(*set).owner)
     }
 }

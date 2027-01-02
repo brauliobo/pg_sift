@@ -192,16 +192,16 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
     }
     Ok(counts)
 }
-pub unsafe extern "C" fn sift_two_bind_plan_hash(
-    st: *const sift_abi::handles::TwoState,
+pub extern "C" fn sift_two_bind_plan_hash(
+    st: Option<&sift_abi::handles::TwoState>,
     a_idx: c_int,
-    hash: *mut sift_abi::handles::TwoHash,
-    plan: *mut sift_abi::handles::SiftTwoExtPlan,
+    hash: Option<&mut sift_abi::handles::TwoHash>,
+    plan: Option<&mut sift_abi::handles::SiftTwoExtPlan>,
 ) {
-    if hash.is_null() {
+    let (Some(st), Some(hash), Some(plan)) = (st, hash, plan) else {
         return;
-    }
-    unsafe { sift_cohort_bind(st, a_idx, hash, plan.cast()) };
+    };
+    unsafe { sift_cohort_bind(st, a_idx, hash, plan) };
 }
 unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::pg::Plan) -> Result<bool, SiftError> {
     unsafe {
@@ -245,13 +245,16 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_two_arm_star_open(
-    ist: *mut sift_abi::handles::SiftAggState,
-    plan: *const sift_abi::handles::SiftTwoExtPlan,
+pub extern "C" fn sift_two_arm_star_open(
+    ist: Option<&mut sift_abi::handles::SiftAggState>,
+    plan: Option<&sift_abi::handles::SiftTwoExtPlan>,
 ) -> bool {
+    let (Some(ist), Some(plan)) = (ist, plan) else {
+        return false;
+    };
     let mut ok = false;
     pg_run_void(|| unsafe {
-        ok = arm_star_open_inner(ist.cast(), plan.cast())?;
+        ok = arm_star_open_inner(ptr::from_mut(ist).cast(), ptr::from_ref(plan).cast())?;
         Ok(())
     });
     ok

@@ -503,12 +503,13 @@ pub unsafe fn sift_rs_two_fold_arm(
 ) -> SiftStatus {
     unsafe { crate::common::status(two_fold_arm(fold, arm, hash), err) }
 }
-pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_ids: u64) {
-    unsafe {
-        if !f.is_null() && rewrite_ids != 0 {
-            let g = (*f).group;
-            let prev: u64 = (*g.cast::<CSiftAggGroup>()).dist_count_pieces;
-            (*g.cast::<CSiftAggGroup>()).dist_count_pieces = prev | rewrite_ids;
+pub extern "C" fn sift_two_fold_add_dist_pieces(f: Option<&mut TwoFold>, rewrite_ids: u64) {
+    if let Some(f) = f
+        && rewrite_ids != 0
+    {
+        unsafe {
+            let g = f.group.cast::<CSiftAggGroup>();
+            (*g).dist_count_pieces |= rewrite_ids;
         }
     }
 }

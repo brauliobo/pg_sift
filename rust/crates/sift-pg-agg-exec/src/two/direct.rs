@@ -282,9 +282,10 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(inputs: *mut u8, natts: c_i
     }
 }
 /* ---- 2. sift_two_fold_arm_projection_raises ---- */
-pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -> bool {
+pub extern "C" fn sift_two_fold_arm_projection_raises(arm: Option<&sift_pg_base::sys::pg::PlanState>) -> bool {
+    let Some(arm) = arm else { return false };
     pwt_pg_entry(|| {
-        let plan = plan_field(p_u64(arm), 2)?;
+        let plan = plan_field(p_u64(ptr::from_ref(arm)), 2)?;
         let tl = plan_field(plan, 0)?;
         if native_ast::raises(tl as *const _)? != 0 {
             return Ok(true);
@@ -349,20 +350,21 @@ pub unsafe fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pct_entry(a, desc, pct_disc_of) }
 }
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */
-pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_void) -> u32 {
+pub extern "C" fn sift_agg_rows_given_k(count: Option<&PgList>, ec: Option<&sift_abi::PgExprContext>) -> u32 {
+    let (Some(count), Some(ec)) = (count, ec) else { return SIFT_AGG_ROWS_ALL };
     unsafe {
         pwt_pg_entry(|| {
-            let l0 = pg_list_nth(p_u64(count), 0);
-            let off = pg_list_nth(p_u64(count), 1);
+            let l0 = pg_list_nth(p_u64(ptr::from_ref(count)), 0);
+            let off = pg_list_nth(p_u64(ptr::from_ref(count)), 1);
             let e0 = c_try(|| ExecInitExpr(u64_p(l0), ptr::null_mut()))?;
-            let r0 = plan_eval(&mut *e0.cast(), &*ec.cast())?;
+            let r0 = plan_eval(&mut *e0.cast(), &*ptr::from_ref(ec).cast())?;
             let limit = r0[0] as i64;
             let limit_null = r0[1] != 0;
             let (skip, off_null) = if off == 0 {
                 (0i64, true)
             } else {
                 let e1 = c_try(|| ExecInitExpr(u64_p(off), ptr::null_mut()))?;
-                let r1 = plan_eval(&mut *e1.cast(), &*ec.cast())?;
+                let r1 = plan_eval(&mut *e1.cast(), &*ptr::from_ref(ec).cast())?;
                 (r1[0] as i64, r1[1] != 0)
             };
             if limit_null || limit < 0 {
@@ -376,16 +378,16 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_totals_new(cx: *mut HostMemCtx, spec: *const CSiftAggSpec) -> *mut c_void {
+pub extern "C" fn sift_agg_rows_totals_new(cx: Option<&mut HostMemCtx>, spec: Option<&CSiftAggSpec>) -> *mut c_void {
+    let (Some(cx), Some(spec)) = (cx, spec) else { return ptr::null_mut() };
     unsafe {
         pwt_pg_entry(|| {
-            let totals = mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
+            let totals = mcxt_alloc0(cx, size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
             sift_pg_base::guard::copy_opt(spec, totals, 1);
             let totals = &mut *totals;
             totals.keys = Default::default();
             totals.rows = false;
             totals.topk = 0;
-            let spec = &*spec;
             let naggs = spec.calls.count();
             let desc = c_try(|| {
                 sift_pg_sys::pg::tuple_desc(naggs, |desc| {
@@ -587,14 +589,25 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
         })
     }
 }
-pub unsafe extern "C" fn sift_two_fold_new(
-    spec: *const CSiftAggSpec,
-    inputs: *mut PgList,
-    econtext: *mut sift_abi::PgExprContext,
-    cx: *mut HostMemCtx,
-    desc: *mut c_void,
+pub extern "C" fn sift_two_fold_new(
+    spec: Option<&CSiftAggSpec>,
+    inputs: Option<&mut PgList>,
+    econtext: Option<&mut sift_abi::PgExprContext>,
+    cx: Option<&mut HostMemCtx>,
+    desc: Option<&mut sift_abi::PgTupleDesc>,
 ) -> *mut TwoFold {
-    unsafe { pwt_pg_entry(|| new_fold(&*spec, inputs, econtext, cx, desc.cast())) }
+    let (Some(spec), Some(cx)) = (spec, cx) else { return ptr::null_mut() };
+    unsafe {
+        pwt_pg_entry(|| {
+            new_fold(
+                spec,
+                inputs.map_or(ptr::null_mut(), ptr::from_mut),
+                econtext.map_or(ptr::null_mut(), ptr::from_mut),
+                cx,
+                desc.map_or(ptr::null_mut(), |d| ptr::from_mut(d).cast()),
+            )
+        })
+    }
 }
 pub(super) unsafe fn new_fold(
     spec: &CSiftAggSpec,

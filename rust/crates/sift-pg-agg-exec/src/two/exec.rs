@@ -23,7 +23,8 @@ use sift_pg_base::pg::explain::Explain;
 const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
-pub unsafe extern "C" fn sift_agg_two_input_states(node: *const PgCustomScanState) -> *mut PgList {
+pub extern "C" fn sift_agg_two_input_states(node: Option<&PgCustomScanState>) -> *mut PgList {
+    let Some(node) = node else { return ptr::null_mut() };
     pg_run(ptr::null_mut(), || unsafe { Ok(state_tail(two_state(node)?).arms.cast()) })
 }
 pub unsafe fn sift_two_note_inner_group(st_ptr: super::abi::TwoState<'_>, g: *const c_void) {
@@ -63,8 +64,9 @@ pub fn two_open_fold_inner(st_ptr: super::abi::TwoState<'_>) -> Result<*mut TwoF
         Ok(fold)
     }
 }
-pub unsafe extern "C" fn sift_two_open_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
-    unsafe { two_pg_ptr_call(|| two_open_fold_inner(two_state(st_ptr)?).map(<*mut TwoFold>::cast)) }.cast()
+pub extern "C" fn sift_two_open_fold(st_ptr: Option<&mut PgCustomScanState>) -> *mut TwoFold {
+    let Some(st_ptr) = st_ptr else { return ptr::null_mut() };
+    two_pg_ptr_call(|| two_open_fold_inner(unsafe { two_state(st_ptr) }?).map(<*mut TwoFold>::cast)).cast()
 }
 unsafe fn drain_inner_group_inner(
     st_ptr: super::abi::TwoState<'_>,
@@ -231,7 +233,8 @@ pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut PgCustomScanState, estate
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut sift_abi::HostSlot {
+pub extern "C" fn sift_tgv_two_next(ss: Option<&mut PgCustomScanState>) -> *mut sift_abi::HostSlot {
+    let Some(ss) = ss else { return ptr::null_mut() };
     unsafe {
         two_pg_ptr_call(|| {
             let ss = two_state(ss)?;
@@ -253,19 +256,19 @@ pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut sift_abi::PgNode) -> *mut 
     })
 }
 pub unsafe extern "C" fn sift_tgv_two_end(node: *mut PgCustomScanState) {
-    pg_run_void(|| unsafe {
-        let node = two_state(node)?;
+    pg_run_void(|| {
+        let node = unsafe { two_state(node) }?;
         ops_exec::end_arms(node)?;
         two_reset(node);
         Ok(())
     });
 }
 pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut PgCustomScanState) {
-    pg_run_void(|| unsafe { ops_exec::shutdown_arms(two_state(node)?) });
+    pg_run_void(|| ops_exec::shutdown_arms(unsafe { two_state(node) }?));
 }
 pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut PgCustomScanState) {
-    pg_run_void(|| unsafe {
-        let node = two_state(node)?;
+    pg_run_void(|| {
+        let node = unsafe { two_state(node) }?;
         two_reset(node);
         ops_exec::rescan_arms(node)
     });

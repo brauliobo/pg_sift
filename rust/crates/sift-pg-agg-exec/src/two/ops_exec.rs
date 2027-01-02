@@ -238,7 +238,8 @@ pub(super) unsafe fn stream_can_add(
     arm_id: i64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let raises = c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm.cast()))?;
+        let raises =
+            c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm.cast::<PlanState>().as_ref()))?;
         Ok(!raises
             && c_try(|| sift_two_stream_can_add(remaining.cast(), ids, arm.cast(), arm_id as c_int, group_context))?)
     }
@@ -321,7 +322,7 @@ pub(super) unsafe fn scope_level(
     }
 }
 pub(super) unsafe fn projection_raises(arm: *mut u8) -> Result<bool, SiftError> {
-    unsafe { Ok(c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm.cast()))?) }
+    unsafe { Ok(c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm.cast::<PlanState>().as_ref()))?) }
 }
 pub(super) unsafe fn detach_arm(inner_state: *mut u8) -> Result<(), SiftError> {
     unsafe {

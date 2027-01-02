@@ -474,7 +474,7 @@ pub unsafe fn two_run_preagg<'a>(
                                 pg::sift_two_pg_dist_id((plan_at(pair_a1)).cast(), &mut right_id)
                             })?;
 
-                            sift_two_fold_add_dist_pieces(fold, left_id | right_id);
+                            sift_two_fold_add_dist_pieces(fold.as_mut(), left_id | right_id);
                         }
                         run_preagg = run_with_bail(&mut *fold)?;
                         if !run_preagg {
