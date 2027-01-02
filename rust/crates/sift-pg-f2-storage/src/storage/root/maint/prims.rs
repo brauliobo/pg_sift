@@ -23,7 +23,7 @@ pub(super) struct GranMeta {
     pub gdir: Vec<GranuleDescC>,
 }
 
-pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Result<GranMeta, SiftError> {
+pub(super) fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Result<GranMeta, SiftError> {
     unsafe {
         let ng = part.hdr().ngranules;
         let gs = crate::f2::storage::part::base::api::sift_part_section(
@@ -83,7 +83,7 @@ pub(super) fn pack_read_packable(rel: &HostRel) -> Result<Vec<CSiftPartitionEntr
         Ok(entries)
     }
 }
-pub(super) unsafe fn pack_item_len(rel: &HostRel, dr: &CSiftPartDesc, part_id: u32) -> Result<u32, SiftError> {
+pub(super) fn pack_item_len(rel: &HostRel, dr: &CSiftPartDesc, part_id: u32) -> Result<u32, SiftError> {
     use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
     use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
     unsafe {
@@ -113,7 +113,7 @@ impl Drop for Inspection {
         unsafe { sift_f2s3_insp_close(self.0) }
     }
 }
-pub(super) unsafe fn insp_open<T>(
+pub(super) fn insp_open<T>(
     relid: u32,
     for_granules: bool,
     visit: impl FnOnce(&HostRel, &CInspRelInfo) -> Result<T, SiftError>,
@@ -176,7 +176,7 @@ pub(super) fn insp_part_open<'a>(
     }
 }
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
-pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Result<CInspScopeLens, SiftError> {
+pub(super) fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Result<CInspScopeLens, SiftError> {
     unsafe {
         let mut out: CInspScopeLens = FromZeros::new_zeroed();
         let opened = host_out(false, |output, eb| {
@@ -188,7 +188,7 @@ pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Re
         Ok(out)
     }
 }
-pub(super) unsafe fn insp_derived_parts(
+pub(super) fn insp_derived_parts(
     rel: &HostRel,
     ctx: &mut super::inspect::DerivedCensusCtx<'_>,
 ) -> Result<(), SiftError> {
@@ -201,7 +201,7 @@ pub(super) unsafe fn insp_derived_parts(
     }
 }
 pub(super) use crate::storage::root::maint::host::insp_pages_exact_rs as sift_f2s3_insp_pages_exact_try;
-pub(super) unsafe fn insp_cd_npages(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<u64, SiftError> {
+pub(super) fn insp_cd_npages(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<u64, SiftError> {
     unsafe {
         let a = crate::f2::manifest::mf::rt_parts::read_col_delta_inner(rel, &*core::ptr::from_ref(e).cast())?;
         Ok(u64::from(a.npages))

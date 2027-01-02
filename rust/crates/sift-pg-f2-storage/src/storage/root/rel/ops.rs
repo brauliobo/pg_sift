@@ -101,8 +101,8 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: 
         });
     });
 }
-pub unsafe fn sift_f2_schema_hash_forget(index: &HostRel) {
-    let ids = unsafe { relops_cur_ids(index) };
+pub fn sift_f2_schema_hash_forget(index: &HostRel) {
+    let ids = relops_cur_ids(index);
     PENDING_HASHES.with(|c| {
         for p in c.borrow_mut().iter_mut() {
             if p.index == ids.relid && p.superseded_by == 0 {
@@ -111,8 +111,8 @@ pub unsafe fn sift_f2_schema_hash_forget(index: &HostRel) {
         }
     });
 }
-unsafe fn defer_schema_hash(index: &HostRel, hash: u32) -> Result<(), SiftError> {
-    let h = unsafe { relops_hook(index) }?;
+fn defer_schema_hash(index: &HostRel, hash: u32) -> Result<(), SiftError> {
+    let h = relops_hook(index)?;
     PENDING_HASHES.with(|c| {
         c.borrow_mut().push(PendingHash { index: h.relid, hash, subid: h.subid, superseded_by: 0 });
     });

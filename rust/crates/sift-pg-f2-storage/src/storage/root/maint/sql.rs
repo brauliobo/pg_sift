@@ -100,16 +100,12 @@ impl F2eField {
         if cond { f } else { Self::null() }
     }
 }
-pub(crate) unsafe fn emit_fields(
-    fcinfo: &sift_abi::HostCallInfo,
-    set: bool,
-    fs: &[F2eField],
-) -> Result<usize, SiftError> {
+pub(crate) fn emit_fields(fcinfo: &sift_abi::HostCallInfo, set: bool, fs: &[F2eField]) -> Result<usize, SiftError> {
     let mut result_out = 0;
     unsafe { sift_pg_base::host_result!(f2e_emit(fcinfo.as_ptr(), set, fs.as_ptr(), fs.len(), &mut result_out)) }?;
     Ok(result_out)
 }
-unsafe fn srf_init(fcinfo: &sift_abi::HostCallInfo, check_kind: i32) -> Result<(), SiftError> {
+fn srf_init(fcinfo: &sift_abi::HostCallInfo, check_kind: i32) -> Result<(), SiftError> {
     let mut result_out = ptr::null_mut();
     unsafe { sift_pg_base::host_result!(f2e_srf(fcinfo.as_ptr(), check_kind, &mut result_out)) }
 }
@@ -125,12 +121,12 @@ impl Drop for RelCloseGuard {
         }
     }
 }
-unsafe fn open_f2(fcinfo: &sift_abi::HostCallInfo, mode: i32) -> Result<RelCloseGuard, SiftError> {
+fn open_f2(fcinfo: &sift_abi::HostCallInfo, mode: i32) -> Result<RelCloseGuard, SiftError> {
     let (mut index_out, mut blocks) = (ptr::null_mut(), 0);
     unsafe { sift_pg_base::host_result!(f2e_open(fcinfo.as_ptr(), mode, &mut index_out, &mut blocks)) }?;
     Ok(RelCloseGuard { rel: index_out.cast(), is_index: mode == 0, nblocks: blocks })
 }
-pub(super) unsafe fn with_leaves(
+pub(super) fn with_leaves(
     fcinfo: &sift_abi::HostCallInfo,
     collect: impl FnOnce(&HostRel, &mut [LeafCensusC]) -> Result<(), SiftError>,
 ) -> Result<usize, SiftError> {
@@ -168,24 +164,22 @@ pub(super) unsafe fn with_leaves(
         Ok(0)
     }
 }
-pub(super) unsafe fn insp_emit_breakdown_rs(
+pub(super) fn insp_emit_breakdown_rs(
     fcinfo: &sift_abi::HostCallInfo,
     bytes: &[u64],
     total: u64,
     rows: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        srf_init(fcinfo, 1)?;
-        for (k, &b) in bytes.iter().enumerate() {
-            let pct = if total != 0 { ((b as f64) * 10000.0 / (total as f64)).round_ties_even() / 100.0 } else { 0.0 };
-            let bpr = if rows != 0 { ((b as f64) * 100.0 / (rows as f64)).round_ties_even() / 100.0 } else { 0.0 };
-            let fs = [F2eField::cstr(NAMES[k]), F2eField::i64(b as i64), F2eField::f8_num(pct), F2eField::f8_num(bpr)];
-            let _ = emit_fields(fcinfo, true, &fs)?;
-        }
-        Ok(())
+    srf_init(fcinfo, 1)?;
+    for (k, &b) in bytes.iter().enumerate() {
+        let pct = if total != 0 { ((b as f64) * 10000.0 / (total as f64)).round_ties_even() / 100.0 } else { 0.0 };
+        let bpr = if rows != 0 { ((b as f64) * 100.0 / (rows as f64)).round_ties_even() / 100.0 } else { 0.0 };
+        let fs = [F2eField::cstr(NAMES[k]), F2eField::i64(b as i64), F2eField::f8_num(pct), F2eField::f8_num(bpr)];
+        let _ = emit_fields(fcinfo, true, &fs)?;
     }
+    Ok(())
 }
-pub(super) unsafe fn insp_emit_sections_rs(
+pub(super) fn insp_emit_sections_rs(
     fcinfo: &sift_abi::HostCallInfo,
     rel: &HostRel,
     leaf: &[u64],
@@ -213,7 +207,7 @@ pub(super) unsafe fn insp_emit_sections_rs(
         Ok(())
     }
 }
-pub(super) unsafe fn insp_shrink_detail_rs(
+pub(super) fn insp_shrink_detail_rs(
     fcinfo: &sift_abi::HostCallInfo,
     rel: &HostRel,
     is_empty: bool,
@@ -266,7 +260,7 @@ pub(super) unsafe fn insp_shrink_detail_rs(
 unsafe extern "C" fn emit_derived_granules(rel: *mut HostRel, id: u64, desc: *const CSiftPartDesc, arg: *mut c_void) {
     unsafe { sift_f2_granules_emit_part(&*rel, id, &*desc.cast(), &*arg.cast()) };
 }
-pub(super) unsafe fn insp_granules_run_rs(
+pub(super) fn insp_granules_run_rs(
     fcinfo: &sift_abi::HostCallInfo,
     rel: &HostRel,
     is_proj: bool,
@@ -291,7 +285,7 @@ pub(super) unsafe fn insp_granules_run_rs(
         Ok(())
     }
 }
-unsafe fn open_worker_or_null(fcinfo: &sift_abi::HostCallInfo) -> Result<Option<RelCloseGuard>, SiftError> {
+fn open_worker_or_null(fcinfo: &sift_abi::HostCallInfo) -> Result<Option<RelCloseGuard>, SiftError> {
     unsafe {
         let g = open_f2(fcinfo, 2)?;
         if g.rel.is_null() {
@@ -301,7 +295,7 @@ unsafe fn open_worker_or_null(fcinfo: &sift_abi::HostCallInfo) -> Result<Option<
         Ok(Some(g))
     }
 }
-unsafe fn for_each_part_entry(
+fn for_each_part_entry(
     rel: &HostRel,
     mut f: impl FnMut(&SiftPartitionEntry, &[SiftPartDesc], &[SiftPartitionEntry]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
@@ -317,7 +311,7 @@ unsafe fn for_each_part_entry(
         res
     }
 }
-pub(super) unsafe fn maint_sql_dispatch_rs(
+pub(super) fn maint_sql_dispatch_rs(
     fn_id: c_int,
     fcinfo: &sift_abi::HostCallInfo,
     datum_out: &mut usize,
@@ -702,7 +696,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
         Ok(())
     }
 }
-pub(super) unsafe fn maint_verify_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
+pub(super) fn maint_verify_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         let mut errctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut idx = ptr::null_mut();

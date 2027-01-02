@@ -84,7 +84,7 @@ impl Drop for HeapCloseGuard {
         (crate::host::bindings().crt.sift_mem_trim_os)();
     }
 }
-pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftError> {
+pub(crate) fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftError> {
     let mut cx = ptr::null_mut();
     unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(name.as_ptr(), &mut cx)) }?;
     Ok(McxtDeleteGuard(cx.cast()))

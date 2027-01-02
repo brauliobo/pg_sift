@@ -84,17 +84,17 @@ pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColM
         }
     }
 }
-pub unsafe fn sift_col_meta_recheck_version(rel: &sift_abi::HostRel) -> u64 {
+pub fn sift_col_meta_recheck_version(rel: &sift_abi::HostRel) -> u64 {
     let mut c = 0;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { leaf::f2r_manifest_version(rel.as_ptr(), &mut c, &mut eb) };
     check_pg(st, &eb);
     c
 }
-pub unsafe fn sift_col_meta_set_probed(rel: &HostRel, witness: u32, xid: u32) {
-    pg_call_res(Some(rel), || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
+pub fn sift_col_meta_set_probed(rel: &HostRel, witness: u32, xid: u32) {
+    pg_call_res(Some(rel), || meta_edit_inner(rel, MetaEdit::Probed { witness, xid }));
 }
-pub unsafe fn sift_col_meta_note_failure(rel: &HostRel, err: &sift_abi::PgErrorData) {
+pub fn sift_col_meta_note_failure(rel: &HostRel, err: &sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {

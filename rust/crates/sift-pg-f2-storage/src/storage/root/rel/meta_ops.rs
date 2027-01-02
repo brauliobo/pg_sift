@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
         Ok(meta)
     })
 }
-pub unsafe fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, burst: bool) {
+pub fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, burst: bool) {
     unsafe {
         pg_call_res(Some(rel), || {
             let mut c = leaf::RootRefreshInfo::default();
@@ -159,7 +159,7 @@ pub(crate) fn meta_copies_trigger_inner(rel: &HostRel, trigger: u32) -> Result<b
     let buf = PgBuf::read(rel, 0, Lock::Share)?;
     sift_f2_manifest::meta::edit::copies_trigger(buf.page(), trigger)
 }
-pub(crate) unsafe fn meta_edit_inner(rel: &HostRel, edit: MetaEdit<'_>) -> Result<bool, SiftError> {
+pub(crate) fn meta_edit_inner(rel: &HostRel, edit: MetaEdit<'_>) -> Result<bool, SiftError> {
     unsafe {
         if matches!(edit, MetaEdit::CopyTrigger(_) | MetaEdit::Failure { .. }) {
             let mut rc = leaf::RootRefreshInfo::default();

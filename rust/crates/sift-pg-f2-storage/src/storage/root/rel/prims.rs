@@ -71,11 +71,11 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
 }
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try as sift_f2s3_meta_upgrade_apply_try;
 pub(super) use leaf::f2r_rel_id as sift_f2s3_meta_rel_id;
-pub(super) unsafe fn meta_maybe_24_info(rel: &HostRel) -> Result<leaf::RootUpgradeInfo, SiftError> {
+pub(super) fn meta_maybe_24_info(rel: &HostRel) -> Result<leaf::RootUpgradeInfo, SiftError> {
     host_out(leaf::RootUpgradeInfo::default(), |out, err| unsafe { leaf::f2r_upgrade_info(rel.as_ptr(), out, err) })
 }
 pub(super) use leaf::f2r_parse_options as sift_f2s3_relops_init_rel_try;
-pub(super) unsafe fn relops_hook(index: &HostRel) -> Result<leaf::RootHookRelops, SiftError> {
+pub(super) fn relops_hook(index: &HostRel) -> Result<leaf::RootHookRelops, SiftError> {
     host_out(leaf::RootHookRelops::default(), |out, err| unsafe { leaf::f2r_hook_relops(index.as_ptr(), out, err) })
 }
 pub(super) fn relops_write_hash(index_oid: u32, hash: u32) -> Result<(), SiftError> {
@@ -92,7 +92,7 @@ pub(super) fn relops_write_hash(index_oid: u32, hash: u32) -> Result<(), SiftErr
         Ok(())
     }
 }
-pub(super) unsafe fn relops_stored_meta(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
+pub(super) fn relops_stored_meta(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
     unsafe {
         let c = host_out(leaf::RootPhysicalIndex::default(), |output, eb| {
             leaf::f2r_physical_index(index.as_ptr(), output, eb)
@@ -104,7 +104,7 @@ pub(super) unsafe fn relops_stored_meta(index: &HostRel) -> Result<Option<(u32, 
         Ok(Some((c.oid, m.schema_hash, m.state_flags)))
     }
 }
-pub(super) unsafe fn relops_rekey_hash(
+pub(super) fn relops_rekey_hash(
     schema: &sift_abi::handles::SiftColSchema,
     attno: c_int,
     from: &core::ffi::CStr,
@@ -114,22 +114,22 @@ pub(super) unsafe fn relops_rekey_hash(
         leaf::f2r_rename_hash(core::ptr::from_ref(schema).cast(), attno as i16, from.as_ptr(), to.as_ptr(), out, err)
     })
 }
-pub(super) unsafe fn relops_take_leaves(index: &HostRel) -> Result<leaf::RootSchemaHash, SiftError> {
+pub(super) fn relops_take_leaves(index: &HostRel) -> Result<leaf::RootSchemaHash, SiftError> {
     host_out(leaf::RootSchemaHash::default(), |out, err| unsafe { leaf::f2r_schema_hash(index.as_ptr(), out, err) })
 }
 pub(super) use leaf::f2r_invalidate as sift_f2s3_relops_inval_try;
 pub(super) use leaf::f2r_reconcile as sift_f2s3_relops_alter_check_try;
-pub(super) unsafe fn relops_cur_ids(index: &HostRel) -> leaf::RootRelIds {
+pub(super) fn relops_cur_ids(index: &HostRel) -> leaf::RootRelIds {
     let mut c = leaf::RootRelIds::default();
     unsafe { leaf::f2r_rel_ids(index.as_ptr(), &mut c) };
     c
 }
-pub(super) unsafe fn rel_def_info(d: &sift_abi::ffi::CSiftColDef) -> CColDefInfo {
+pub(super) fn rel_def_info(d: &sift_abi::ffi::CSiftColDef) -> CColDefInfo {
     let mut out = CColDefInfo::default();
     unsafe { leaf::f2r_def_info(core::ptr::from_ref(d).cast(), (&raw mut out).cast()) };
     out
 }
-pub(super) unsafe fn rel_schema_col_info(schema: &sift_abi::handles::SiftColSchema, col: c_int) -> CColDefInfo {
+pub(super) fn rel_schema_col_info(schema: &sift_abi::handles::SiftColSchema, col: c_int) -> CColDefInfo {
     let mut out = CColDefInfo::default();
     unsafe { leaf::f2r_schema_def_info(core::ptr::from_ref(schema).cast(), col, (&raw mut out).cast()) };
     out
@@ -179,7 +179,7 @@ pub(super) fn rel_val_info(vr: &CColValueWire, kind: i32) -> CSiftCell {
     cell
 }
 pub(super) use leaf::f2r_scope_order as sift_f2s3_rel_scope_key_order_try;
-pub(super) unsafe fn rel_build_prep(index: &HostRel) -> Result<(CRelBuildCtx, Vec<CColDefInfo>, Vec<bool>), SiftError> {
+pub(super) fn rel_build_prep(index: &HostRel) -> Result<(CRelBuildCtx, Vec<CColDefInfo>, Vec<bool>), SiftError> {
     let mut ctx = CRelBuildCtx::default();
     let c = host_out(leaf::RootBuildRel::default(), |out, err| unsafe {
         leaf::f2r_build_rel(index.as_ptr(), (&raw mut ctx).cast(), out, err)
@@ -362,7 +362,7 @@ pub(crate) unsafe fn rel_make_row(
     }
 }
 
-pub(super) unsafe fn rel_href_bounds(
+pub(super) fn rel_href_bounds(
     index: &HostRel,
     source: BoundsSource<'_>,
     key: &BoundBytes,
@@ -425,7 +425,7 @@ pub(super) unsafe fn rel_href_bounds(
     }
 }
 
-pub(super) unsafe fn rel_stage_prep(
+pub(super) fn rel_stage_prep(
     index: &HostRel,
     f: &CSiftF2Rel,
     tid_in: &sift_abi::ffi::CItemPointerData,
@@ -461,7 +461,7 @@ pub(super) unsafe fn rel_stage_add(
         )
     }
 }
-pub(super) unsafe fn rel_holds_check(
+pub(super) fn rel_holds_check(
     rel: &HostRel,
     entry: Option<&sift_f2_manifest::wire::SiftPartitionEntry>,
 ) -> Result<bool, SiftError> {

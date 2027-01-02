@@ -50,7 +50,7 @@ pub fn sift_f2s_bridge_prune(rel: &HostRel) {
 }
 #[inline]
 pub fn sift_col_meta_note_ok(rel: &HostRel, job: c_int, start: i64, is_flush: bool) {
-    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(rel, job, start, is_flush) };
+    crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(rel, job, start, is_flush);
 }
 pub use crate::f2::storage::compact::runner::f2cv_op::{
     MaintRing, sift_f2v_keeps_dead, sift_f2v_maint_read_all, sift_f2v_maint_read_claim, sift_f2v_policy_raw,

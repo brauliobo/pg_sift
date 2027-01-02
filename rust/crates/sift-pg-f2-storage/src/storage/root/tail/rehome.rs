@@ -68,7 +68,7 @@ impl<'r> RehomeHost<'r> {
     }
 
     fn snap(&self, need_fsm_stats: bool) -> Result<CTailRelSnap, SiftError> {
-        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, None, need_fsm_stats) }
+        sift_f2s3_tail_rel_snap_try(self.rel, None, need_fsm_stats)
     }
 }
 
@@ -226,8 +226,7 @@ impl Host for RehomeHost<'_> {
 
     fn collect(&mut self, cut: u32) -> Result<Collected, SiftError> {
         let mut key = self.resume.key;
-        self.tail =
-            unsafe { tail_collect(self.rel, self.high_water, self.nscopes, cut, &mut key, Some(&mut self.resume))? };
+        self.tail = tail_collect(self.rel, self.high_water, self.nscopes, cut, &mut key, Some(&mut self.resume))?;
         self.resume.key = key;
         Ok(Collected {
             holders: self.tail.n,
@@ -242,7 +241,7 @@ impl Host for RehomeHost<'_> {
 
     fn rehome_manifest(&mut self, cut: u32) -> Result<bool, SiftError> {
         // SAFETY: `self.rel` and `self.tail` are valid.
-        unsafe { tail_rehome_manifest(self.rel, cut, &self.tail, self.key_sig) }
+        tail_rehome_manifest(self.rel, cut, &self.tail, self.key_sig)
     }
 
     fn rehome_holders(&mut self, cut: u32) -> Result<(), SiftError> {
@@ -319,7 +318,7 @@ impl Host for RehomeHost<'_> {
     fn counters(&mut self) -> Result<Counters, SiftError> {
         let mut c = CTailOwnerCounters::default();
         // SAFETY: reads owner & xlog counters.
-        unsafe { sift_f2s3_tail_owner_counters(&mut c) };
+        sift_f2s3_tail_owner_counters(&mut c);
         Ok(Counters {
             list_pages: c.list_pages,
             page_writes: c.page_writes,
@@ -366,7 +365,7 @@ impl Host for RehomeHost<'_> {
     }
 }
 
-pub(super) unsafe fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(bool, bool), SiftError> {
+pub(super) fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(bool, bool), SiftError> {
     unsafe {
         // SAFETY: testing phase counter (`rehome_run_visits`).
         {
@@ -384,7 +383,7 @@ pub(super) unsafe fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(boo
 
 /// # Safety
 /// `rel` must be open.
-pub unsafe fn sift_f2_reclaimable_blocks(rel: &HostRel, hw: u32, top: u32) -> u64 {
+pub fn sift_f2_reclaimable_blocks(rel: &HostRel, hw: u32, top: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel.as_ptr(), 0u64, |out, eb| {
@@ -400,7 +399,7 @@ pub unsafe fn sift_f2_reclaimable_blocks(rel: &HostRel, hw: u32, top: u32) -> u6
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-pub unsafe fn sift_f2_tail_rehome_settled(rel: &HostRel) -> bool {
+pub fn sift_f2_tail_rehome_settled(rel: &HostRel) -> bool {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let reason = (*sift_f2s3_tail_stats_ptr()).reason;

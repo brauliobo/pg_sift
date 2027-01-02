@@ -10,7 +10,7 @@ use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::handles::{ChkKeyCounts, SiftCdiValidation};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub(crate) unsafe fn sift_f2s3_chk_part_open_try<'a>(
+pub(crate) fn sift_f2s3_chk_part_open_try<'a>(
     rel: &'a HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         }
     }
 }
-pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
+pub(crate) fn sift_f2s3_chk_blocks_fsm_prep_try(
     rel: &HostRel,
     ro_out: &mut bool,
     leaks_out: &mut bool,

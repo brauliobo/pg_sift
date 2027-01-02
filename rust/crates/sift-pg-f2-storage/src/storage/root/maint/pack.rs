@@ -80,7 +80,7 @@ fn survey_part(
     d: &CSiftPartDesc,
     cands: &mut Vec<PackCand>,
 ) -> Result<(), SiftError> {
-    let len = unsafe { pack_item_len(rel, d, e.part_id as u32) }?;
+    let len = pack_item_len(rel, d, e.part_id as u32)?;
     if len == 0 {
         return Ok(());
     }
@@ -95,22 +95,20 @@ fn survey_part(
     });
     Ok(())
 }
-unsafe fn survey(rel: &HostRel) -> Result<Vec<PackCand>, SiftError> {
-    unsafe {
-        let ents = pack_read_packable(rel)?;
-        let mut cands = Vec::with_capacity(64);
-        let res = super::walk_entry_parts(rel, &ents, c"sift pack survey", |e, d| survey_part(rel, e, d, &mut cands));
-        res?;
-        if cands.is_empty() {
-            return Ok(cands);
-        }
-        let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
-        let lens: Vec<u16> = cands.iter().map(|c| c.len).collect();
-        let mut keep_idx = vec![0i32; cands.len()];
-        let keep = filter_pack_candidates(&from_blks, &lens, SIFT_PAGE_PAYLOAD as u32, &mut keep_idx);
-        let filtered = keep_idx[..keep].iter().map(|&idx| cands[idx as usize]).collect();
-        Ok(filtered)
+fn survey(rel: &HostRel) -> Result<Vec<PackCand>, SiftError> {
+    let ents = pack_read_packable(rel)?;
+    let mut cands = Vec::with_capacity(64);
+    let res = super::walk_entry_parts(rel, &ents, c"sift pack survey", |e, d| survey_part(rel, e, d, &mut cands));
+    res?;
+    if cands.is_empty() {
+        return Ok(cands);
     }
+    let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
+    let lens: Vec<u16> = cands.iter().map(|c| c.len).collect();
+    let mut keep_idx = vec![0i32; cands.len()];
+    let keep = filter_pack_candidates(&from_blks, &lens, SIFT_PAGE_PAYLOAD as u32, &mut keep_idx);
+    let filtered = keep_idx[..keep].iter().map(|&idx| cands[idx as usize]).collect();
+    Ok(filtered)
 }
 fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
     let n = cands.len();
@@ -134,7 +132,7 @@ fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
     });
     (0..nb).map(|b| PackBin { used: used[b], n: counts[b].max(0) as usize }).collect()
 }
-unsafe fn pack_bins(rel: &HostRel, c: &[PackCand]) -> Result<c_int, SiftError> {
+fn pack_bins(rel: &HostRel, c: &[PackCand]) -> Result<c_int, SiftError> {
     unsafe {
         sift_f2s3_pack_visit(1);
         let n = c.len().min(SIFT_PACKED_MAX_SLOTS);
@@ -228,7 +226,7 @@ pub(crate) fn sample_tail_peak(t: &CTail) {
         }
     }
 }
-pub(crate) unsafe fn rehome_packed_try(rel: &HostRel, from: u32, tr: &CTail) -> Result<(), SiftError> {
+pub(crate) fn rehome_packed_try(rel: &HostRel, from: u32, tr: &CTail) -> Result<(), SiftError> {
     unsafe {
         let compat = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?.common.compat_flags;
         if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {

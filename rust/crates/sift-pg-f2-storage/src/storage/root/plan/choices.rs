@@ -94,7 +94,7 @@ fn cstr_bytes(s: &str) -> Vec<u8> {
     v.push(0);
     v
 }
-unsafe fn emit_choice(
+fn emit_choice(
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     qname: &CStr,
     choice: &str,

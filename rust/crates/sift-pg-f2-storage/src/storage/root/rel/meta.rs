@@ -181,13 +181,13 @@ pub unsafe extern "C" fn sift_col_meta_upgrade_minor(rel: *mut HostRel, target_m
 /// Brings a relation that may have format 2.4, and has an older one, to it.
 pub(crate) fn maybe_upgrade_24(rel: &HostRel) -> Result<(), SiftError> {
     // SAFETY: the relation is open.
-    let info = unsafe { meta_maybe_24_info(rel) }?;
+    let info = meta_maybe_24_info(rel)?;
     if info.eligible && (SIFT_F2_FMT_2_1..SIFT_F2_FMT_2_4).contains(&info.minor) {
         sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
     }
     Ok(())
 }
-pub unsafe fn sift_col_meta_maybe_upgrade_24(rel: Option<&HostRel>) {
+pub fn sift_col_meta_maybe_upgrade_24(rel: Option<&HostRel>) {
     if let Some(open) = rel {
         unsafe { pg_rs_call(open.as_ptr(), |eb| run_ffi(eb, || maybe_upgrade_24(open))) };
     }
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
         meta_reg_seal_xact(true);
     }
 }
-pub unsafe fn sift_f2_track_defer_seal(index: &HostRel, witness: u32, reindex: bool) {
+pub fn sift_f2_track_defer_seal(index: &HostRel, witness: u32, reindex: bool) {
     let oid = unsafe { sift_f2s3_meta_rel_id(index.as_ptr()) };
     if !PENDING_SEALS.with(|c| c.borrow().1) {
         meta_reg_seal_xact(false);

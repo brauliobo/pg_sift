@@ -63,7 +63,7 @@ impl Drop for RelistGuard<'_> {
     }
 }
 
-pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
+pub fn sift_f2s3_tail_mf_stream_partlist_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     offset: c_int,
@@ -109,7 +109,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         Ok(reads)
     }
 }
-pub unsafe fn sift_f2s3_tail_mf_relist_try(
+pub fn sift_f2s3_tail_mf_relist_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     version: u64,
@@ -138,7 +138,7 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
         Ok(())
     }
 }
-pub unsafe fn tail_dv_copy_rs(
+pub fn tail_dv_copy_rs(
     rel: &HostRel,
     from: &[CExtent],
     to: &[CExtent],

@@ -26,7 +26,7 @@ pub struct VacReadGuard<'a> {
     rel: &'a HostRel,
 }
 impl<'a> VacReadGuard<'a> {
-    pub unsafe fn begin(rel: &'a HostRel) -> Result<Self, SiftError> {
+    pub fn begin(rel: &'a HostRel) -> Result<Self, SiftError> {
         unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel.as_ptr())) }?;
         Ok(Self { rel })
     }

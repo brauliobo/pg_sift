@@ -52,7 +52,7 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read, sift_f2d_part_pd_head_try,
 };
 /* ---- 1. dv_join.c ---- */
-pub(crate) unsafe fn sift_dv_concat_shifted<'a>(
+pub(crate) fn sift_dv_concat_shifted<'a>(
     in_: &[CDvJoinIn],
     n: c_int,
     out_gen: u64,
@@ -167,7 +167,7 @@ fn arena_chunk_alloc<'a>(a: &'a mut CStrArena, payload: usize) -> &'a mut [Maybe
     }
 }
 /// A copy of `bytes` with a closing zero, which lives as long as the arena.
-pub(crate) unsafe fn sift_str_arena_copy<'a>(ar: &'a mut CStrArena, bytes: &[u8]) -> &'a [u8] {
+pub(crate) fn sift_str_arena_copy<'a>(ar: &'a mut CStrArena, bytes: &[u8]) -> &'a [u8] {
     unsafe {
         let need = bytes.len() + 1;
         let p = if need > SIFT_BATCH_STR_CHUNK / 4 {
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) ->
         })
     }
 }
-pub unsafe fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64, sift_host::SiftError> {
+pub fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64, sift_host::SiftError> {
     if sig == 0 {
         return Ok(0);
     }
@@ -270,7 +270,7 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64,
     })
 }
 /* ---- 4. pending.c ---- */
-unsafe fn collect_unsorted_pending_dead(
+fn collect_unsorted_pending_dead(
     rel: &HostRel,
     part_id: u64,
     pd_head: u32,
@@ -299,7 +299,7 @@ unsafe fn collect_unsorted_pending_dead(
         Ok(Some(dead))
     }
 }
-pub unsafe fn sift_f2_pending_dead_head<'a>(
+pub fn sift_f2_pending_dead_head<'a>(
     rel: &HostRel,
     part_id: u64,
     head: u32,
@@ -317,7 +317,7 @@ pub unsafe fn sift_f2_pending_dead_head<'a>(
         })
     }
 }
-pub unsafe fn sift_rs_f2_pending_dead(
+pub fn sift_rs_f2_pending_dead(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     snap: Option<&sift_abi::HostSnap>,
@@ -339,7 +339,7 @@ pub fn staged_tids(words: &[u64]) -> Result<&[u64], SiftError> {
         _ => Ok(words),
     }
 }
-pub unsafe fn sift_f2_staged_index(words: &[u64]) -> Option<&sift_abi::HostPendingIndex> {
+pub fn sift_f2_staged_index(words: &[u64]) -> Option<&sift_abi::HostPendingIndex> {
     unsafe {
         sift_pg_base::pg::frame::global::result_out(None, |out| {
             let tids = staged_tids(words)?;
@@ -394,6 +394,6 @@ pub fn sift_rs_f2_check_section_sums(rel: &HostRel, part: PartViewRef<'_>) -> Re
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     sift_f2d_check_objects_try(rel)
 }

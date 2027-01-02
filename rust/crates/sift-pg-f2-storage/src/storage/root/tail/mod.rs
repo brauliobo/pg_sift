@@ -58,7 +58,7 @@ impl<'r> RelocateHost<'r> {
         }
     }
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
-        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, Some(self.store), false) }
+        sift_f2s3_tail_rel_snap_try(self.rel, Some(self.store), false)
     }
 }
 impl<'t> Host<'t> for RelocateHost<'_> {
@@ -226,7 +226,7 @@ pub struct SiftF2TailRelocateExArgs<'a> {
     pub skip_gen_from: u64,
     pub lock_skipped: *mut bool,
 }
-pub unsafe fn sift_f2_tail_relocate_ex(
+pub fn sift_f2_tail_relocate_ex(
     SiftF2TailRelocateExArgs {
         rel,
         store,

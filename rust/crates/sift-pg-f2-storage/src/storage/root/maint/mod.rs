@@ -14,7 +14,7 @@ use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-pub(crate) unsafe fn walk_entry_parts(
+pub(crate) fn walk_entry_parts(
     rel: &HostRel,
     ents: &[CSiftPartitionEntry],
     cx_name: &CStr,

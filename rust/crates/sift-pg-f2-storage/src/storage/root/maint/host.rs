@@ -34,7 +34,7 @@ impl Drop for PackOutput {
         }
     }
 }
-pub(super) unsafe fn pack_commit_batch_rs(
+pub(super) fn pack_commit_batch_rs(
     rel: &HostRel,
     cands: &[PackCand],
     groups: &[PackGroupC],
@@ -185,7 +185,7 @@ pub(super) fn insp_pages_exact_rs(rel: &HostRel, nblocks: u32, bytes: &mut [u64]
         Ok(dp)
     }
 }
-pub(super) unsafe fn load_col_stats(
+pub(super) fn load_col_stats(
     rel: &HostRel,
     part: PartViewRef<'_>,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
@@ -199,7 +199,7 @@ pub(super) unsafe fn load_col_stats(
     }?;
     Ok(has.then_some(cs))
 }
-pub(super) unsafe fn maint_leaves_part_stats_rs(
+pub(super) fn maint_leaves_part_stats_rs(
     rel: &HostRel,
     part: PartViewRef<'_>,
     lc: &mut [sift_f2_part::rel_view::LeafCensusC],

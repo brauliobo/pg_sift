@@ -27,7 +27,7 @@ fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
     let key = (g, col as u16);
     exc.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
 }
-unsafe fn col_clustering_inner(
+fn col_clustering_inner(
     index: &HostRel,
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,
     width: f64,

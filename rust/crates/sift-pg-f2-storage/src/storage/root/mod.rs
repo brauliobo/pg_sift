@@ -44,7 +44,7 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<14> = sift_p
     view::sift_f2_view_numeric_exception as *const (),
 ]);
 
-pub(super) unsafe fn required_cstr<'a>(
+pub(super) fn required_cstr<'a>(
     value: Option<sift_pg_base::pg::borrow::PgRef<'a, core::ffi::c_char>>,
 ) -> Result<&'a core::ffi::CStr, sift_host::SiftError> {
     let value = value.ok_or_else(|| sift_host::SiftError::invariant("missing storage text"))?;

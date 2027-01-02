@@ -26,27 +26,25 @@ use super::prims::{
 unsafe extern "C" {
     fn sift_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
 }
-unsafe fn read_granule_hdr_buf(
+fn read_granule_hdr_buf(
     index: &HostRel,
     part: PartViewRef<'_>,
 ) -> Result<Option<(Vec<u8>, u32, u32, u32, u64)>, SiftError> {
-    unsafe {
-        let gm = maint_gran_meta(index, part)?;
-        let nchunks = gm.ncols + 1;
-        let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
-        if gm.ng == 0 {
-            return Ok(None);
-        }
-        let ranges = plan_granule_hdr_ranges_gdir(&gm.gdir, gm.has_sec, gm.sec_off, gm.sec_len, hdrlen)
-            .map_err(|bad_g| maint_seg_corrupt(gm.part_gen, bad_g, true))?;
-        let cranges: Vec<CByteRange> =
-            ranges.iter().map(|r| CByteRange { off: r.off, len: r.len, dst_off: r.dst_off }).collect();
-        let mut buf = vec![0u8; (gm.ng as usize) * (hdrlen as usize)];
-        part.read_ranges(index, &cranges, &mut buf, 1)?;
-        Ok(Some((buf, gm.ng, nchunks, hdrlen, gm.part_gen)))
+    let gm = maint_gran_meta(index, part)?;
+    let nchunks = gm.ncols + 1;
+    let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
+    if gm.ng == 0 {
+        return Ok(None);
     }
+    let ranges = plan_granule_hdr_ranges_gdir(&gm.gdir, gm.has_sec, gm.sec_off, gm.sec_len, hdrlen)
+        .map_err(|bad_g| maint_seg_corrupt(gm.part_gen, bad_g, true))?;
+    let cranges: Vec<CByteRange> =
+        ranges.iter().map(|r| CByteRange { off: r.off, len: r.len, dst_off: r.dst_off }).collect();
+    let mut buf = vec![0u8; (gm.ng as usize) * (hdrlen as usize)];
+    part.read_ranges(index, &cranges, &mut buf, 1)?;
+    Ok(Some((buf, gm.ng, nchunks, hdrlen, gm.part_gen)))
 }
-pub unsafe fn sift_f2_part_chunk_refs(
+pub fn sift_f2_part_chunk_refs(
     index: &HostRel,
     part: PartViewRef<'_>,
     mut visit: impl FnMut(usize, CChunkRef),
@@ -90,28 +88,25 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
         });
     }
 }
-unsafe fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {
-    unsafe {
-        super::sql::with_leaves(fcinfo, |index, lc| {
-            let mr = mf_read_range(index, None, None)?;
-            let walk_res = super::walk_entry_parts(index, &mr, c"sift leaves part", |e, d| {
-                let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
-                let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, lc)?;
-                if !has_cs {
-                    if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {
-                        if let Err(bad_g) = census_granule_hdrs(&buf, ng as usize, nchunks as u16, hdrlen as usize, lc)
-                        {
-                            return Err(maint_seg_corrupt(part_gen, bad_g, false));
-                        }
+fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {
+    super::sql::with_leaves(fcinfo, |index, lc| {
+        let mr = mf_read_range(index, None, None)?;
+        let walk_res = super::walk_entry_parts(index, &mr, c"sift leaves part", |e, d| {
+            let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
+            let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, lc)?;
+            if !has_cs {
+                if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {
+                    if let Err(bad_g) = census_granule_hdrs(&buf, ng as usize, nchunks as u16, hdrlen as usize, lc) {
+                        return Err(maint_seg_corrupt(part_gen, bad_g, false));
                     }
                 }
-                Ok(())
-            });
-            walk_res
-        })
-    }
+            }
+            Ok(())
+        });
+        walk_res
+    })
 }
-pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: &sift_abi::HostCallInfo) -> usize {
+pub fn sift_col_v2_sql(fn_id: c_int, fcinfo: &sift_abi::HostCallInfo) -> usize {
     unsafe {
         if fn_id == SIFT_SQL_SECTIONS {
             return sift_f2_sections(fcinfo.as_ptr());

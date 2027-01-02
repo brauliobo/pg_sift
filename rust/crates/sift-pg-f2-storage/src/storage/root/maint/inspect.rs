@@ -125,7 +125,7 @@ pub(super) fn block_cause<'a>(
     }
     tail_blocker_name
 }
-unsafe fn granule_bytes_fast(
+fn granule_bytes_fast(
     rel: &HostRel,
     part: PartViewRef<'_>,
     ncols: c_int,
@@ -148,34 +148,32 @@ unsafe fn granule_bytes_fast(
         Ok(sec_len)
     }
 }
-unsafe fn scope_bytes(rel: &HostRel, part: PartViewRef<'_>, mut stored: u64, c: &mut Census) -> Result<(), SiftError> {
-    unsafe {
-        let sl = insp_scope_lens(rel, part)?;
-        if !sl.has_cow {
-            c.bytes[Category::ScopeEntityMonth as usize] += sl.em_len;
-            stored = stored.saturating_sub(sl.em_len);
-        }
-        let mut split = 0u64;
-        let levels = [
-            (Category::ScopeL0Slice, sl.l0),
-            (Category::ScopeL1, sl.l1),
-            (Category::ScopeL2, sl.l2),
-            (Category::ScopeDayblocks, sl.dayblocks),
-            (Category::ScopeTopk, sl.topk),
-            (Category::ScopeMonthmap, if sl.has_cow { 0 } else { sl.monthmap }),
-        ];
-        if sl.total_len > 0 {
-            for (cat, len) in levels {
-                let share = ((stored as f64) * (len as f64) / (sl.total_len as f64)) as u64;
-                c.bytes[cat as usize] += share;
-                split += share;
-            }
-        }
-        c.bytes[Category::ScopeMeta as usize] += stored.saturating_sub(split);
-        Ok(())
+fn scope_bytes(rel: &HostRel, part: PartViewRef<'_>, mut stored: u64, c: &mut Census) -> Result<(), SiftError> {
+    let sl = insp_scope_lens(rel, part)?;
+    if !sl.has_cow {
+        c.bytes[Category::ScopeEntityMonth as usize] += sl.em_len;
+        stored = stored.saturating_sub(sl.em_len);
     }
+    let mut split = 0u64;
+    let levels = [
+        (Category::ScopeL0Slice, sl.l0),
+        (Category::ScopeL1, sl.l1),
+        (Category::ScopeL2, sl.l2),
+        (Category::ScopeDayblocks, sl.dayblocks),
+        (Category::ScopeTopk, sl.topk),
+        (Category::ScopeMonthmap, if sl.has_cow { 0 } else { sl.monthmap }),
+    ];
+    if sl.total_len > 0 {
+        for (cat, len) in levels {
+            let share = ((stored as f64) * (len as f64) / (sl.total_len as f64)) as u64;
+            c.bytes[cat as usize] += share;
+            split += share;
+        }
+    }
+    c.bytes[Category::ScopeMeta as usize] += stored.saturating_sub(split);
+    Ok(())
 }
-unsafe fn stream_bytes(rel: &HostRel, part: PartViewRef<'_>, c: &mut Census) -> Result<u64, SiftError> {
+fn stream_bytes(rel: &HostRel, part: PartViewRef<'_>, c: &mut Census) -> Result<u64, SiftError> {
     unsafe {
         let hdr = part.hdr();
         let (stream_len, ncols) = (hdr.stream_bytes, c_int::from(hdr.ncols));
@@ -396,7 +394,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut sift_abi::Ho
         })
     }
 }
-pub unsafe fn sift_f2_index_stats(index: &HostRel, sr: &mut CSiftIndexStats) {
+pub fn sift_f2_index_stats(index: &HostRel, sr: &mut CSiftIndexStats) {
     unsafe {
         let cx = sift_f2s3_tail_mcxt_current();
         let v: *const CSiftPlanSnapshot = sift_plan_cache_get(index.as_ptr(), cx);

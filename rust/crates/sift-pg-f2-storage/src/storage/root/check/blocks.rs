@@ -25,7 +25,7 @@ struct WalkCollect {
 fn block_label(kind: i32) -> &'static str {
     sift_f2_manifest::block_walk::c_block_kind_label(kind as u32)
 }
-unsafe fn check_blocks_impl(rel: &HostRel) -> Result<(), SiftError> {
+fn check_blocks_impl(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let mut held = false;
         let mut skip: c_int = 0;

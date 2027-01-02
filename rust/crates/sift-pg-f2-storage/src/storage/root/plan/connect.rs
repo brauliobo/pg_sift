@@ -3,7 +3,7 @@ use crate::f2::storage::common::pg_rs_call;
 use crate::guard::run_ffi;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-unsafe fn connect_resolve_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+fn connect_resolve_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         if connect_resolve_prelude(heap, index)? {
             connect_each_parent(heap, index, 1)?;
@@ -15,7 +15,7 @@ unsafe fn connect_resolve_impl(heap: &HostRel, index: &HostRel) -> Result<(), Si
         sift_pg_col::host::f1::conn_resolve(heap, index)
     }
 }
-pub unsafe fn sift_f2_connect_resolve(heap: &HostRel, index: &HostRel) {
+pub fn sift_f2_connect_resolve(heap: &HostRel, index: &HostRel) {
     unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || connect_resolve_impl(heap, index))) };
 }
 pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut HostRel) {

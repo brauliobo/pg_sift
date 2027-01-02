@@ -75,11 +75,7 @@ fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
         v
     }
 }
-unsafe fn cost_part_count(
-    rel: &HostRel,
-    loc: CRelFileLocator,
-    version: u64,
-) -> Result<CostPartStats, sift_host::SiftError> {
+fn cost_part_count(rel: &HostRel, loc: CRelFileLocator, version: u64) -> Result<CostPartStats, sift_host::SiftError> {
     unsafe {
         if let Some(s) = COST_PART_CACHE.with(|c| c.borrow().get(loc.spc_oid, loc.db_oid, loc.rel_number, version)) {
             return Ok(s);
@@ -224,7 +220,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
         });
     }
 }
-pub unsafe fn sift_f2_integer_leaf(d: &sift_pg_base::abi::sift_types::SiftColDef) -> bool {
+pub fn sift_f2_integer_leaf(d: &sift_pg_base::abi::sift_types::SiftColDef) -> bool {
     is_integer_leaf(d.col_type, !unsafe { sift_pg_table::col::api::def_has_path(d) }, d.lane, d.kind, d.flags)
 }
 pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bool {

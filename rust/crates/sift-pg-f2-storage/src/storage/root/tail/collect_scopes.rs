@@ -19,7 +19,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u32)]) -> Result<(), SiftError> {
+pub(super) fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u32)]) -> Result<(), SiftError> {
     unsafe {
         let refs = sift_f2s3_tail_mf_scopes_try(rel)?;
         let start_i = if t.resume.is_null() { 0 } else { usize::try_from((*t.resume).scope).unwrap_or(0) };

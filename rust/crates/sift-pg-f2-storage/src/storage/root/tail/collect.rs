@@ -47,7 +47,7 @@ fn range_contains(ranges: &[(u32, u32)], blk: u32) -> bool {
     let i = ranges.partition_point(|&(_, end)| end <= blk);
     ranges.get(i).is_some_and(|&(start, _)| blk >= start)
 }
-pub(super) unsafe fn tail_add(
+pub(super) fn tail_add(
     t: &mut CTail,
     ranges: &[(u32, u32)],
     kind: u32,
@@ -106,7 +106,7 @@ pub(super) fn movable_part(t: &CTail, part: Option<PartViewRef<'_>>) -> CTailPar
     m.meta_hi = movable_part_meta_hi(t.slab_lo, t.high_water, pr.header_blk(), pages);
     m
 }
-pub(super) unsafe fn admit_holder(t: &mut CTail, part: Option<PartViewRef<'_>>, extra: u64) -> bool {
+pub(super) fn admit_holder(t: &mut CTail, part: Option<PartViewRef<'_>>, extra: u64) -> bool {
     unsafe {
         if t.resume.is_null() {
             return true;
@@ -137,7 +137,7 @@ pub(super) fn inline_extents_of(p: PartViewRef<'_>) -> u32 {
     let used = (p.hdr().extents_off as usize) + (p.hdr().inline_meta_len as usize);
     (SIFT_PAGE_PAYLOAD.saturating_sub(used) / size_of::<CExtent>()) as u32
 }
-unsafe fn add_part(
+fn add_part(
     rel: &HostRel,
     t: &mut CTail,
     ranges: &[(u32, u32)],
@@ -200,7 +200,7 @@ fn list_shape(list: &CTailList) -> AdmitList {
         page_parts: SIFT_PARTLIST_CAP as u32,
     }
 }
-pub(super) unsafe fn tail_collect(
+pub(super) fn tail_collect(
     rel: &HostRel,
     high_water: u32,
     nscopes: c_int,
@@ -404,7 +404,7 @@ pub(super) fn tail_relist(
         Ok(committed)
     }
 }
-pub(super) unsafe fn tail_rehome_manifest(rel: &HostRel, lo: u32, t: &CTail, key_sig: u32) -> Result<bool, SiftError> {
+pub(super) fn tail_rehome_manifest(rel: &HostRel, lo: u32, t: &CTail, key_sig: u32) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(5);
         let mut relist_reserved = false;

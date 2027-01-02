@@ -123,14 +123,14 @@ pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut sift_pg_sys::pg::S
         });
     }
 }
-pub unsafe fn sift_scope_list_meas_write(out: &mut sift_pg_sys::pg::StringInfoData, lists: &CListMeasures) {
+pub fn sift_scope_list_meas_write(out: &mut sift_pg_sys::pg::StringInfoData, lists: &CListMeasures) {
     unsafe {
         append_owned(sift_rs_scope_list_meas_write(lists), |data, err| {
             f2e_append_string(core::ptr::from_mut(out).cast(), data.as_ptr(), data.len(), err)
         });
     }
 }
-pub unsafe fn sift_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
+pub fn sift_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
     unsafe { sift_rs_prefix_derive(col, n, cx) }
 }
 pub unsafe extern "C" fn sift_promo_prefix_infer(

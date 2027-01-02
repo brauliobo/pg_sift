@@ -29,7 +29,7 @@ fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
 use sift_pg_base::pg::{PgSlice, borrow::PgRef};
 use sift_pg_sys::pg::{IndexPath, RestrictInfo};
 
-unsafe fn read_filter_clause(
+fn read_filter_clause(
     root: PgRef<'_, sift_abi::HostPlannerInfo>,
     ri: PgRef<'_, RestrictInfo>,
     fam: u32,
@@ -38,7 +38,7 @@ unsafe fn read_filter_clause(
         leaf::f2r_filter_clause(root.as_ptr(), ri.as_ptr().cast(), fam, out, err)
     })
 }
-unsafe fn enough_groups(
+fn enough_groups(
     root: PgRef<'_, sift_abi::HostPlannerInfo>,
     path: PgRef<'_, IndexPath>,
     exprs: &[PgRef<'_, sift_abi::PgNode>],
@@ -158,7 +158,7 @@ impl Drop for CostIndex {
         unsafe { leaf::f2r_index_close(self.0.irel, false) };
     }
 }
-pub(super) unsafe fn cost_gather_rust(
+pub(super) fn cost_gather_rust(
     root: PgRef<'_, sift_abi::HostPlannerInfo>,
     path: PgRef<'_, IndexPath>,
     inp: &mut CAmCostPgInput,

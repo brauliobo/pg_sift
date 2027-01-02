@@ -469,7 +469,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     where
         F: FnOnce(&mut Self) -> Result<T, SiftError>,
     {
-        self.ctx.vac_read = Some(unsafe { VacReadGuard::begin(self.ctx.rel)? });
+        self.ctx.vac_read = Some(VacReadGuard::begin(self.ctx.rel)?);
         let result = f(self);
         self.ctx.vac_read.take();
         result

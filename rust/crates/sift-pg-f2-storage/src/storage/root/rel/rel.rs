@@ -73,8 +73,8 @@ use super::prims::{
 use core::mem::MaybeUninit;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::RelFields as _;
-pub unsafe fn column_encoding(d: &sift_abi::ffi::CSiftColDef) -> (i32, u8) {
-    let info = unsafe { rel_def_info(d) };
+pub fn column_encoding(d: &sift_abi::ffi::CSiftColDef) -> (i32, u8) {
+    let info = rel_def_info(d);
     (def_kind(info.store), def_hint(info.store, info.col_type, info.lanes, info.flags, info.has_kinds, info.is_present))
 }
 pub unsafe extern "C" fn sift_f2_scope_key_order(index: *mut HostRel, r: *const SiftColRel) -> *const c_char {
@@ -113,8 +113,8 @@ pub unsafe extern "C" fn sift_f2_def_top_key(
         }
     }
 }
-pub unsafe fn sift_f2_def_map_key(d: &sift_abi::ffi::CSiftColDef) -> bool {
-    def_map_key_info(&unsafe { rel_def_info(d) })
+pub fn sift_f2_def_map_key(d: &sift_abi::ffi::CSiftColDef) -> bool {
+    def_map_key_info(&rel_def_info(d))
 }
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {

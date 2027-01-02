@@ -5,7 +5,7 @@ use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-pub unsafe fn sift_f2s3_tail_xform_root_try(
+pub fn sift_f2s3_tail_xform_root_try(
     rel: &HostRel,
     part: PartViewRef<'_>,
     rv_out: &mut CSiftTransformRootView,

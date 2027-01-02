@@ -32,15 +32,15 @@ pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailItem {
-    pub entry: *const CSiftPartitionEntry,
-    pub packed: bool,
-    pub level: u16,
-    pub generation: u64,
-    pub scope_ord: c_int,
-    pub scope_header: u32,
-    pub inline_extents: u32,
-    pub scope_slot: u32,
-    pub scope_root_blocks: u64,
+    pub(super) entry: *const CSiftPartitionEntry,
+    pub(super) packed: bool,
+    pub(super) level: u16,
+    pub(super) generation: u64,
+    pub(super) scope_ord: c_int,
+    pub(super) scope_header: u32,
+    pub(super) inline_extents: u32,
+    pub(super) scope_slot: u32,
+    pub(super) scope_root_blocks: u64,
 }
 impl Default for CTailItem {
     fn default() -> Self {
@@ -61,11 +61,11 @@ impl Default for CTailItem {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailPart {
-    pub stream: *const Extent,
-    pub nstream: c_int,
-    pub meta_hi: u32,
-    pub dv_hi: u32,
-    pub dv_blocks: u32,
+    pub(super) stream: *const Extent,
+    pub(super) nstream: c_int,
+    pub(super) meta_hi: u32,
+    pub(super) dv_hi: u32,
+    pub(super) dv_blocks: u32,
 }
 impl Default for CTailPart {
     fn default() -> Self {
@@ -73,7 +73,7 @@ impl Default for CTailPart {
     }
 }
 impl CTailPart {
-    pub(crate) unsafe fn as_part<'t>(&self) -> Part<'t> {
+    pub(crate) fn as_part<'t>(&self) -> Part<'t> {
         let n = usize::try_from(self.nstream).unwrap_or(0);
         Part {
             stream: unsafe { opt_slice(self.stream, n) },
@@ -115,20 +115,20 @@ pub struct CTailList {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTail {
-    pub resume: *mut CTailResume,
-    pub lists: *mut CTailList,
-    pub nlists: c_int,
-    pub complete: bool,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub scan: *mut sift_abi::HostMemCtx,
-    pub high_water: u32,
-    pub slab_lo: u32,
-    pub slab_pins: bool,
-    pub span: *mut Span,
-    pub item: *mut CTailItem,
-    pub part: *mut CTailPart,
-    pub n: c_int,
-    pub cap: c_int,
+    pub(in crate::storage::root) resume: *mut CTailResume,
+    pub(in crate::storage::root) lists: *mut CTailList,
+    pub(in crate::storage::root) nlists: c_int,
+    pub(in crate::storage::root) complete: bool,
+    pub(in crate::storage::root) cx: *mut sift_abi::HostMemCtx,
+    pub(in crate::storage::root) scan: *mut sift_abi::HostMemCtx,
+    pub(in crate::storage::root) high_water: u32,
+    pub(in crate::storage::root) slab_lo: u32,
+    pub(in crate::storage::root) slab_pins: bool,
+    pub(in crate::storage::root) span: *mut Span,
+    pub(in crate::storage::root) item: *mut CTailItem,
+    pub(in crate::storage::root) part: *mut CTailPart,
+    pub(in crate::storage::root) n: c_int,
+    pub(in crate::storage::root) cap: c_int,
 }
 sift_pg_base::from_zeros!(CTail);
 #[repr(C)]
@@ -172,7 +172,7 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
 }
 pub use crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt as sift_f2s3_tail_mcxt_current;
 pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated as sift_f2s3_tail_mcxt_bytes;
-pub unsafe fn sift_f2s3_tail_rel_snap_try(
+pub fn sift_f2s3_tail_rel_snap_try(
     rel: &HostRel,
     store: Option<&sift_pg_table::types::CSiftF2Store>,
     need_fsm_stats: bool,
@@ -204,7 +204,7 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
         Ok(out)
     }
 }
-pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
+pub fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
     unsafe {
         let os = &raw const crate::f2::manifest::mf::io::sift_owner_stats;
         *out = CTailOwnerCounters {
@@ -272,7 +272,7 @@ pub fn sift_f2s3_tail_mf_rehome_owners_try(
     Ok(())
 }
 pub use crate::f2::manifest::aux::sift_rs_scopedir_from as sift_f2s3_tail_mf_scopedir_from_try;
-pub unsafe fn sift_f2s3_tail_part_move_try(
+pub fn sift_f2s3_tail_part_move_try(
     rel: &HostRel,
     part: PartViewRef<'_>,
     cut: u32,

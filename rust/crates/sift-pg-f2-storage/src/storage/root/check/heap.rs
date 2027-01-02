@@ -15,11 +15,7 @@ use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
 use sift_pg_base::pg::{Pg, TableRow, TableRows};
 use sift_pg_base::zero::FromZeros;
-unsafe fn run_key_units_impl(
-    rel: &HostRel,
-    units: &[KeyCheckUnit],
-    next: &AtomicU32,
-) -> Result<KeyCheckCounts, SiftError> {
+fn run_key_units_impl(rel: &HostRel, units: &[KeyCheckUnit], next: &AtomicU32) -> Result<KeyCheckCounts, SiftError> {
     unsafe {
         let mut spec_ptr = ptr::null();
         sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel.as_ptr(), &mut spec_ptr, ptr::null_mut()))?;
@@ -77,7 +73,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe fn check_key_batch(
+fn check_key_batch(
     rel: &HostRel,
     units: &[KeyCheckUnit],
     parallel: bool,
@@ -118,7 +114,7 @@ unsafe fn check_key_batch(
         res
     }
 }
-unsafe fn check_keys_impl(rel: &HostRel) -> Result<String, SiftError> {
+fn check_keys_impl(rel: &HostRel) -> Result<String, SiftError> {
     unsafe {
         let mr = mf_read_range(rel, None, None)?;
         let mut max_workers: c_int = 0;
@@ -251,7 +247,7 @@ fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, SiftError
     Ok(differ)
 }
 /// Reads the addresses of the rows as often as memory asks for, and takes each of them once.
-unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
+fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
     let budget =
         (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
     let mut tracker = HeapTidTracker::new(budget / size_of::<u64>(), 1);
@@ -280,7 +276,7 @@ unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
         }
     }
 }
-unsafe fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
+fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let (mut heap, mut snap, mut cap) = (ptr::null_mut(), ptr::null_mut(), 0i64);
         let mut moves = ptr::null_mut();

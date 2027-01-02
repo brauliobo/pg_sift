@@ -18,7 +18,7 @@ pub(super) static TABLE: RootHost = RootHost {
     sift_f2_locate_order: crate::f2::storage::root::scan::locate_ops::sift_f2_locate_order,
     sift_f2_manifest_meta: crate::f2::storage::root::cache::sift_f2_manifest_meta,
     sift_f2_par_plan_stream: crate::f2::storage::root::scan::par::sift_f2_par_plan_stream,
-    sift_f2_parallel_view: |rel, store, cx| unsafe {
+    sift_f2_parallel_view: |rel, store, cx| {
         crate::f2::storage::root::scan::slab_view::sift_f2_parallel_view(rel, store, cx)
             .map_or(core::ptr::null(), core::ptr::from_ref)
     },
@@ -26,7 +26,7 @@ pub(super) static TABLE: RootHost = RootHost {
     sift_f2_pin_exc: crate::f2::storage::root::trampolines::sift_f2_pin_exc,
     sift_f2_pin_hold_ref: crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold_ref,
     sift_f2_pin_unhold: crate::f2::storage::root::stor::gbuf::sift_f2_pin_unhold,
-    sift_f2_pin_zones: |rel, pin, leaf| unsafe {
+    sift_f2_pin_zones: |rel, pin, leaf| {
         crate::f2::storage::root::trampolines::sift_f2_pin_zones(rel, pin, leaf)
             .map_or(core::ptr::null(), |zones| zones.as_ptr().cast())
     },
@@ -43,7 +43,7 @@ pub(super) static TABLE: RootHost = RootHost {
     },
     sift_f2_slab_desc_read: crate::f2::storage::root::scan::slab_view::sift_f2_slab_desc_read,
     sift_f2_spec_key_sig: crate::f2::storage::root::entry::sift_f2_spec_key_sig,
-    sift_f2_tail_relocate_ex: |rel, store, horizon, _hot_cut, skip_scope, keep_dead, skip_gen_from, lock_skipped| unsafe {
+    sift_f2_tail_relocate_ex: |rel, store, horizon, _hot_cut, skip_scope, keep_dead, skip_gen_from, lock_skipped| {
         crate::f2::storage::root::tail::sift_f2_tail_relocate_ex(
             crate::f2::storage::root::tail::SiftF2TailRelocateExArgs {
                 rel,
@@ -72,7 +72,7 @@ pub(super) static TABLE: RootHost = RootHost {
     place_hashed_rows: crate::f2::storage::part::tid::place_hashed_rows,
     tid_scan_open_res: crate::f2::storage::root::scan::locate_ops::tid_scan_open_res,
     tid_scan_visit_res: crate::f2::storage::root::scan::locate_ops::tid_scan_visit_res,
-    view_matching_res: |rel, store, keys, cx| unsafe {
+    view_matching_res: |rel, store, keys, cx| {
         crate::f2::storage::root::scan::slab_view::view_matching_res(rel, store, keys, cx).map(core::ptr::from_ref)
     },
     visit_granules_res: crate::f2::storage::root::scan::locate_ops::visit_granules_res,
