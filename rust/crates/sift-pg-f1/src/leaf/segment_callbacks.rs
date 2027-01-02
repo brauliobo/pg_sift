@@ -180,7 +180,7 @@ pub extern "C" fn sift_rs_b1_cb_u64(
     }
 }
 pub(crate) fn sift_r3_si_init(cx: &HostMemCtx, si: &mut StringInfoDataC) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::memory_context_switch_to(cx, ptr::from_mut(si).cast()) }
+    pg::memory_context_switch_to(cx, si)
 }
 pub(crate) fn pg_mem_init_sub(
     mt: &mut SiftMemTrackerC,
@@ -191,10 +191,10 @@ pub(crate) fn pg_mem_init_sub(
     unsafe { pg::scan_mem_init_sub(ptr::from_mut(mt).cast(), name.as_ptr().cast(), cx, budget as u64) }
 }
 pub(crate) fn pg_mem_assert_within(mt: &mut SiftMemTrackerC) -> Result<(), SiftError> {
-    unsafe { pg::scan_mem_assert_within(ptr::from_mut(mt).cast()) }
+    pg::scan_mem_assert_within(mt)
 }
 pub(crate) fn sift_r3_mem_rebase(t: &mut SiftMemTrackerC) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::mem_rebase(ptr::from_mut(t).cast()) }
+    pg::mem_rebase(t)
 }
 pub(crate) fn sift_r3_mem_pressure(t: &mut SiftMemTrackerC, exact: bool) -> c_int {
     unsafe { crate::host::sift_mem_pressure(t, exact) }
@@ -217,7 +217,7 @@ pub(crate) fn sift_r3_fill_stamp(
     unsafe { pg::stamp(ptr::from_mut(out).cast(), ptr::from_ref(fill).cast(), i64::from(idx)) }.map(|_| ())
 }
 pub(crate) fn sift_r3_fill_scope_journals(fill: &SiftColFillC, scope: c_int) -> Result<c_int, sift_host::SiftError> {
-    Ok(unsafe { pg::scope_journals(ptr::from_ref(fill).cast(), i64::from(scope)) }? as i64 as c_int)
+    Ok(pg::scope_journals(fill, i64::from(scope))? as i64 as c_int)
 }
 pub(crate) fn sift_r3_fill_scope_stamp(
     fill: &SiftColFillC,

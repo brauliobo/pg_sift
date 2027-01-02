@@ -104,27 +104,27 @@ impl<'a> NodeInfo<'a> {
     }
 }
 pub(crate) fn inspect_node(node: Option<PgRef<'_, Node>>) -> Result<NodeInfo<'_>, SiftError> {
-    let Some(node) = node else { return Ok(Default::default()) };
-    let ptr = node.as_ptr();
-    let l = pg_sys::pg_layout();
-    let tag = unsafe { sift_pg_base::pg::ast::node_tag(ptr.cast()) };
-    let kind = match tag {
-        t if t == l.t_opexpr => 1,
-        t if t == l.t_scalararrayopexpr => 2,
-        t if t == l.t_nulltest => 3,
-        t if t == l.t_const => 4,
-        t if t == l.t_var => 5,
-        t if t == l.t_relabeltype => 6,
-        t if t == l.t_boolexpr => 7,
-        t if t == l.t_list => 8,
-        t if t == l.t_indexpath => 9,
-        t if t == l.t_restrictinfo => 10,
-        t if t == l.t_param => 11,
-        _ => -1,
-    };
-    let (mut v1, mut v2, mut p2, mut f1, mut f2, mut v3, mut n2, mut n3, mut n4) =
-        (0u32, 0u32, ptr::null_mut::<Node>(), false, false, 0u64, 0i32, 0i32, 0i32);
     unsafe {
+        let Some(node) = node else { return Ok(Default::default()) };
+        let ptr = node.as_ptr();
+        let l = pg_sys::pg_layout();
+        let tag = sift_pg_base::pg::ast::node_tag(ptr.cast());
+        let kind = match tag {
+            t if t == l.t_opexpr => 1,
+            t if t == l.t_scalararrayopexpr => 2,
+            t if t == l.t_nulltest => 3,
+            t if t == l.t_const => 4,
+            t if t == l.t_var => 5,
+            t if t == l.t_relabeltype => 6,
+            t if t == l.t_boolexpr => 7,
+            t if t == l.t_list => 8,
+            t if t == l.t_indexpath => 9,
+            t if t == l.t_restrictinfo => 10,
+            t if t == l.t_param => 11,
+            _ => -1,
+        };
+        let (mut v1, mut v2, mut p2, mut f1, mut f2, mut v3, mut n2, mut n3, mut n4) =
+            (0u32, 0u32, ptr::null_mut::<Node>(), false, false, 0u64, 0i32, 0i32, 0i32);
         match kind {
             1 | 2 => {
                 v1 = if kind == 1 { pg_sys::pg_op_no(ptr.cast()) } else { pg_sys::pg_saop_opno(ptr.cast()) };
@@ -176,8 +176,9 @@ pub(crate) fn inspect_node(node: Option<PgRef<'_, Node>>) -> Result<NodeInfo<'_>
             }
             _ => {}
         }
+
+        Ok(NodeInfo(kind, v1, v2, PgRef::from_raw(p2), f1, f2, v3, n2, n3, n4))
     }
-    Ok(NodeInfo(kind, v1, v2, unsafe { PgRef::from_raw(p2) }, f1, f2, v3, n2, n3, n4))
 }
 
 pub(crate) struct F1PathInfo<'a> {

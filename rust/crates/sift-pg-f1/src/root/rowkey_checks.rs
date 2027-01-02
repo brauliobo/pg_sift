@@ -438,10 +438,13 @@ pub(super) fn begin_unique_scan<'a>(
     (&'a sift_abi::HostIndexScan, Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::IndexFetchTableData>>),
     SiftError,
 > {
-    let r_bs = unsafe {
-        pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: uidx.as_ptr(), p2: snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), i32s_2: 1).try_run()?
-    };
-    Ok((unsafe { r_bs.p3.as_ref() }.ok_or_else(|| SiftError::invariant("missing unique index scan"))?, unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(r_bs.p4)
-    }))
+    unsafe {
+        let r_bs = {
+            pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: uidx.as_ptr(), p2: snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), i32s_2: 1).try_run()?
+        };
+        Ok((
+            r_bs.p3.as_ref().ok_or_else(|| SiftError::invariant("missing unique index scan"))?,
+            sift_pg_base::pg::borrow::PgRef::from_raw(r_bs.p4),
+        ))
+    }
 }

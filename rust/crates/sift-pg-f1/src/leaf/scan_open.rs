@@ -166,7 +166,7 @@ pub(crate) fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> S
             if !(*log_raw.cast::<crate::tomb::abi::CSiftTombLog>()).has_deletions() || hf_ignore_tombs() {
                 return Ok(());
             }
-            let dv_oldest = pg::dv_oldest(log_raw);
+            let dv_oldest = pg::dv_oldest(&mut *log_raw);
             if xid_is_normal(dv_oldest) && sift_cpg_xid_state(dv_oldest) == SIFT_XID_UNKNOWN {
                 src.hf = -1;
                 return Ok(());
@@ -206,7 +206,7 @@ pub(crate) fn vis_filter_page_try(
     offsets: &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS],
 ) -> Result<(), sift_host::SiftError> {
     let v = ptr::from_ref(v).cast();
-    unsafe { pg::filter_page(v, u64::from(blk), offsets.as_mut_ptr().cast()) }.map(|_| ())
+    pg::filter_page(unsafe { &*v }, u64::from(blk), &mut offsets[0]).map(|_| ())
 }
 /// The heap pages a scan reads, named one by one for read-ahead.
 pub(crate) trait BlockStream {
@@ -354,7 +354,7 @@ pub fn sift_rs_col_open<'cx>(
         sift_rs_col_dv_open(src)?;
         vis_begin(&mut src.vis, heap, Some(snapshot), None, 0)?;
         jitter();
-        pg::vis(&raw mut src.vis, &raw mut src.visibility);
+        pg::vis(&mut src.vis, &mut src.visibility);
         if !leader_end {
             for cur in &src.cursors {
                 let seg = cur.segment().record();

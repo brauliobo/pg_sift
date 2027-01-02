@@ -26,75 +26,77 @@ use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{F1OverflowPlan, overflow_piece, plan_overflow_write};
 use sift_table_f1::wbuf::{PageRec, is_overflow_page, page_rec};
 pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup: &[u8]) -> Result<u32, SiftError> {
-    let rel_ptr = rel.as_ptr();
-    let t_len = mtup.len() as u32;
-    let F1OverflowPlan { npg, wide } = plan_overflow_write(t_len, OVF_PAYLOAD, st.wbuf_vcap());
-    if wide && !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_WIDE_ROWS) {
-        let rname = crate::table::f2::leaf_fast::relation_name(rel);
-        let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
-        return Err(raise_pg_err(
-            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-            &format!("row of sift_table \"{rname}\" is too large: {t_len} bytes"),
-            Some(&format!("A row has to fit one write buffer of {lkb} kB.")),
-            Some(
-                "Set sift.table_wide_rows = on to accept it (up to 1 GB), raise sift.table_write_buffer_limit (up to 8192 kB), or keep the document outside the row.",
-            ),
-        ));
-    }
-    if wide {
-        active_lock_reload(rel, st)?;
-        let act = st.find_open_wbuf().map(|(_, e)| e);
-        let open = act.is_some_and(|e| e.generation == gen_id);
-        let need_fmt = open && act.is_some_and(|e| u32::from(e.format) != SIFT_COL_FORMAT_WIDE_ROWS);
-        let res = if need_fmt {
-            update_dir(rel, 0, |dir| {
-                dir.generation_mut(gen_id).for_each(|s| s.format = SIFT_COL_FORMAT_WIDE_ROWS as u8);
-            })
-        } else {
-            Ok(())
-        };
-        let _ = active_unlock(rel);
-        res?;
-        if !open {
-            return Ok(INVALID_BLOCK_NUMBER);
+    unsafe {
+        let rel_ptr = rel.as_ptr();
+        let t_len = mtup.len() as u32;
+        let F1OverflowPlan { npg, wide } = plan_overflow_write(t_len, OVF_PAYLOAD, st.wbuf_vcap());
+        if wide && !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_WIDE_ROWS) {
+            let rname = crate::table::f2::leaf_fast::relation_name(rel);
+            let lkb = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
+            return Err(raise_pg_err(
+                TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+                &format!("row of sift_table \"{rname}\" is too large: {t_len} bytes"),
+                Some(&format!("A row has to fit one write buffer of {lkb} kB.")),
+                Some(
+                    "Set sift.table_wide_rows = on to accept it (up to 1 GB), raise sift.table_write_buffer_limit (up to 8192 kB), or keep the document outside the row.",
+                ),
+            ));
         }
-    }
-    let mut blks = vec![INVALID_BLOCK_NUMBER; npg as usize];
-    for slot in &mut blks {
-        refresh(rel, st)?;
-        if let Some((_, e)) = st.find_open_wbuf() {
-            if e.generation == gen_id {
-                let (b, _) = extend_wbuf_rs(rel, e.generation, e.header_blk, SIFT_TBL_PAGE_OVFDATA, !wide)?;
-                *slot = b;
+        if wide {
+            active_lock_reload(rel, st)?;
+            let act = st.find_open_wbuf().map(|(_, e)| e);
+            let open = act.is_some_and(|e| e.generation == gen_id);
+            let need_fmt = open && act.is_some_and(|e| u32::from(e.format) != SIFT_COL_FORMAT_WIDE_ROWS);
+            let res = if need_fmt {
+                update_dir(rel, 0, |dir| {
+                    dir.generation_mut(gen_id).for_each(|s| s.format = SIFT_COL_FORMAT_WIDE_ROWS as u8);
+                })
+            } else {
+                Ok(())
+            };
+            let _ = active_unlock(rel);
+            res?;
+            if !open {
+                return Ok(INVALID_BLOCK_NUMBER);
             }
         }
-        if *slot == INVALID_BLOCK_NUMBER {
-            return Ok(INVALID_BLOCK_NUMBER);
+        let mut blks = vec![INVALID_BLOCK_NUMBER; npg as usize];
+        for slot in &mut blks {
+            refresh(rel, st)?;
+            if let Some((_, e)) = st.find_open_wbuf() {
+                if e.generation == gen_id {
+                    let (b, _) = extend_wbuf_rs(rel, e.generation, e.header_blk, SIFT_TBL_PAGE_OVFDATA, !wide)?;
+                    *slot = b;
+                }
+            }
+            if *slot == INVALID_BLOCK_NUMBER {
+                return Ok(INVALID_BLOCK_NUMBER);
+            }
         }
+        for i in 0..blks.len() {
+            let off = (i as u32) * OVF_PAYLOAD;
+            let n = OVF_PAYLOAD.min(t_len - off);
+            let next_blk = if i + 1 < blks.len() { blks[i + 1] } else { INVALID_BLOCK_NUMBER };
+            let b = crate::table::f2::pg::read_locked(rel_ptr, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
+            let res = (|| -> Result<(), SiftError> {
+                let mut xs = crate::store::host::CSiftXlog::default();
+                crate::table::f2::pg::xlog_start(rel_ptr, (&raw mut xs).cast())?;
+                let p = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, b)?;
+                let page: &mut PageBytes = &mut *p.cast();
+                let start = SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize;
+                page[start..start + n as usize].copy_from_slice(&mtup[off as usize..off as usize + n as usize]);
+                let hdr = &mut *page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>();
+                hdr.ovf_next = next_blk;
+                crate::table::f2::leaf_fast::set_page_used(page, u64::from(TBL_PAGE_INIT + n))?;
+                crate::table::f2::pg::xlog_finish((&raw mut xs).cast())?;
+                Ok(())
+            })();
+            // SAFETY: `b` was pinned and exclusive-locked by `read_locked`.
+            UnlockReleaseBuffer(b);
+            res?;
+        }
+        Ok(blks[0])
     }
-    for i in 0..blks.len() {
-        let off = (i as u32) * OVF_PAYLOAD;
-        let n = OVF_PAYLOAD.min(t_len - off);
-        let next_blk = if i + 1 < blks.len() { blks[i + 1] } else { INVALID_BLOCK_NUMBER };
-        let b = crate::table::f2::pg::read_locked(rel_ptr, blks[i], BUFFER_LOCK_EXCLUSIVE)?;
-        let res = (|| -> Result<(), SiftError> {
-            let mut xs = crate::store::host::CSiftXlog::default();
-            crate::table::f2::pg::xlog_start(rel_ptr, (&raw mut xs).cast())?;
-            let p = crate::table::f2::pg::xlog_register((&raw mut xs).cast(), 0, b)?;
-            let page: &mut PageBytes = unsafe { &mut *p.cast() };
-            let start = SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize;
-            page[start..start + n as usize].copy_from_slice(&mtup[off as usize..off as usize + n as usize]);
-            let hdr = unsafe { &mut *page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast::<SiftTblPageHdr>() };
-            hdr.ovf_next = next_blk;
-            crate::table::f2::leaf_fast::set_page_used(page, u64::from(TBL_PAGE_INIT + n))?;
-            crate::table::f2::pg::xlog_finish((&raw mut xs).cast())?;
-            Ok(())
-        })();
-        // SAFETY: `b` was pinned and exclusive-locked by `read_locked`.
-        unsafe { UnlockReleaseBuffer(b) };
-        res?;
-    }
-    Ok(blks[0])
 }
 /// The tuple of a stored row, which overflow pages of the same write buffer may hold.
 pub(crate) fn rec_tuple(

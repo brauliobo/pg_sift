@@ -43,9 +43,11 @@ pub(crate) fn child_ctx(cx: Option<PgMemCtx<'_>>) -> Result<ChildCtx<'_>, SiftEr
     cx.map(ManuallyDrop::new).ok_or_else(|| SiftError::invariant("no memory context"))
 }
 pub(crate) fn box_in_mcxt<T>(cx: &HostMemCtx, val: T) -> Result<&mut T, SiftError> {
-    // SAFETY: this context owns the registered box until reset.
-    let (p, _) = unsafe { crate::pg::mcxt::pg_own_box(cx.as_ptr(), val)? };
-    unsafe { p.as_mut() }.ok_or_else(|| SiftError::invariant("missing context allocation"))
+    unsafe {
+        // SAFETY: this context owns the registered box until reset.
+        let (p, _) = crate::pg::mcxt::pg_own_box(cx.as_ptr(), val)?;
+        p.as_mut().ok_or_else(|| SiftError::invariant("missing context allocation"))
+    }
 }
 #[inline]
 pub fn emit_pg_msg(elevel: i64, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {

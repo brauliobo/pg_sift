@@ -78,43 +78,44 @@ pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<&SiftColPreSta
     }
 }
 fn col_index_meta_impl(index: &HostRel, memo: Option<&mut SiftColLeafMemoC>) -> Result<MetaMemoEntry, SiftError> {
-    let mut plan = 0;
-    let cx =
-        NonNull::new(unsafe { crate::col::am::tramps_c::sift_col_plan_memo(&mut plan).cast::<sift_abi::HostMemCtx>() });
-    let (key, _, _, _) = rc_index_info(index)?;
-    let cached = cx.and_then(|_| {
-        with_cache_state(|st| {
-            if st.meta_plan != plan {
-                st.meta_memo.clear();
-                st.meta_plan = plan;
-            }
-            st.meta_memo.get(&key).copied()
-        })
-    });
-    let entry = if let Some(hit) = cached {
-        hit
-    } else {
-        let _guard = cx.map(|p| unsafe { crate::common::switch_mcxt(p.as_ref()) });
-        let (mut entry, dir) = rc_index_meta_read_rs(index)?;
-        if memo.is_some() {
-            let (l0, _, l1, _) = leaf_cache_entry(index, Some(dir.header()))?;
-            entry.leaves = NonNull::new(l0.cast_mut());
-            entry.scope_leaves = NonNull::new(l1.cast_mut());
-        }
-        if cx.is_some() {
+    unsafe {
+        let mut plan = 0;
+        let cx = NonNull::new(crate::col::am::tramps_c::sift_col_plan_memo(&mut plan).cast::<sift_abi::HostMemCtx>());
+        let (key, _, _, _) = rc_index_info(index)?;
+        let cached = cx.and_then(|_| {
             with_cache_state(|st| {
-                if st.meta_plan == plan {
-                    st.meta_memo.insert(key, entry);
+                if st.meta_plan != plan {
+                    st.meta_memo.clear();
+                    st.meta_plan = plan;
                 }
-            });
+                st.meta_memo.get(&key).copied()
+            })
+        });
+        let entry = if let Some(hit) = cached {
+            hit
+        } else {
+            let _guard = cx.map(|p| crate::common::switch_mcxt(p.as_ref()));
+            let (mut entry, dir) = rc_index_meta_read_rs(index)?;
+            if memo.is_some() {
+                let (l0, _, l1, _) = leaf_cache_entry(index, Some(dir.header()))?;
+                entry.leaves = NonNull::new(l0.cast_mut());
+                entry.scope_leaves = NonNull::new(l1.cast_mut());
+            }
+            if cx.is_some() {
+                with_cache_state(|st| {
+                    if st.meta_plan == plan {
+                        st.meta_memo.insert(key, entry);
+                    }
+                });
+            }
+            entry
+        };
+        if let Some(m) = memo {
+            m.leaves = entry.leaves.map_or(ptr::null_mut(), NonNull::as_ptr).cast();
+            m.scope_leaves = entry.scope_leaves.map_or(ptr::null_mut(), NonNull::as_ptr).cast();
         }
-        entry
-    };
-    if let Some(m) = memo {
-        m.leaves = entry.leaves.map_or(ptr::null_mut(), NonNull::as_ptr).cast();
-        m.scope_leaves = entry.scope_leaves.map_or(ptr::null_mut(), NonNull::as_ptr).cast();
+        Ok(entry)
     }
-    Ok(entry)
 }
 pub extern "C" fn sift_col_leaf_stats(index: &HostRel, scope: bool) -> *const SiftColLeafStatsC {
     cache_value(|| {

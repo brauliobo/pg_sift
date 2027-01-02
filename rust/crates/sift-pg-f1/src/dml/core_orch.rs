@@ -250,18 +250,20 @@ impl F1TblRel {
         Ok(segments)
     }
     pub(crate) fn replace_wbuf(&self, segs: &[CSiftTblSeg], ver: u32) -> Result<(), SiftError> {
-        let count = c_int::try_from(segs.len()).map_err(|_| SiftError::invariant("too many write buffers"))?;
-        // SAFETY: this context owns the buffer until replacement or relcache retirement.
-        let cx = unsafe { McxtRef::from_raw(self.context().as_ptr()) };
-        let copy = cx.alloc_slice(segs)?;
-        let old = self.wbuf.replace(Some(NonNull::from(copy).cast()));
-        self.nwbuf.set(count);
-        self.wbuf_version.set(ver);
-        if let Some(old) = old {
-            // SAFETY: no borrow survives replacement and the old chunk belongs to this state.
-            unsafe { pfree(old.as_ptr().cast()) };
+        unsafe {
+            let count = c_int::try_from(segs.len()).map_err(|_| SiftError::invariant("too many write buffers"))?;
+            // SAFETY: this context owns the buffer until replacement or relcache retirement.
+            let cx = McxtRef::from_raw(self.context().as_ptr());
+            let copy = cx.alloc_slice(segs)?;
+            let old = self.wbuf.replace(Some(NonNull::from(copy).cast()));
+            self.nwbuf.set(count);
+            self.wbuf_version.set(ver);
+            if let Some(old) = old {
+                // SAFETY: no borrow survives replacement and the old chunk belongs to this state.
+                pfree(old.as_ptr().cast());
+            }
+            Ok(())
         }
-        Ok(())
     }
     #[inline]
     pub(crate) fn wbuf_vcap(&self) -> u32 {
@@ -363,33 +365,33 @@ fn register_callbacks() {
     }
 }
 fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F1TblRel, SiftError> {
-    let cxt = host::cache_context()?;
-    // SAFETY: `cxt` is a newly allocated cache memory context owned by the backend relcache.
-    let cxt_ref = unsafe { cxt.as_ref() }.ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
-    let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
-    // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
     unsafe {
-        sift_pg_base::host_result!(sift_host_mcxt_register_cb(cxt_ref.as_ptr(), sift_rs_f1_gcache_drop, raw.cast()))?
-    };
-    let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
-    let dir = NonNull::new(dir).ok_or_else(|| SiftError::invariant("missing initial directory"))?;
-    let opts = NonNull::from(f1_opts_load_rs(relid, cxt_ref)?);
-    let state = raw.cast::<F1TblRel>();
-    // SAFETY: initialize the non-null fields before borrowing the zeroed relcache allocation.
-    let st = unsafe {
-        (&raw mut (*state).cxt).write(NonNull::from(cxt_ref));
-        (&raw mut (*state).dir).write(Cell::new(dir));
-        (&raw mut (*state).opts).write(opts);
-        &*state
-    };
-    st.relid.set(relid);
-    st.relnumber.set(relnumber);
-    st.tgt_blk.set(INVALID_BLOCK_NUMBER);
-    host::tomb_init(st.tomb.get().cast(), cxt, st.dir.as_ptr().cast())?;
-    // SAFETY: `tomb_init` just initialized `st.tomb`.
-    unsafe { (*st.tomb.get()).enable_spill() };
-    relcache_install(relid, relnumber, tick, st, cxt_ref);
-    Ok(st)
+        let cxt = host::cache_context()?;
+        // SAFETY: `cxt` is a newly allocated cache memory context owned by the backend relcache.
+        let cxt_ref = cxt.as_ref().ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
+        let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
+        // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
+        sift_pg_base::host_result!(sift_host_mcxt_register_cb(cxt_ref.as_ptr(), sift_rs_f1_gcache_drop, raw.cast()))?;
+        let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
+        let dir = NonNull::new(dir).ok_or_else(|| SiftError::invariant("missing initial directory"))?;
+        let opts = NonNull::from(f1_opts_load_rs(relid, cxt_ref)?);
+        let state = raw.cast::<F1TblRel>();
+        // SAFETY: initialize the non-null fields before borrowing the zeroed relcache allocation.
+        let st = {
+            (&raw mut (*state).cxt).write(NonNull::from(cxt_ref));
+            (&raw mut (*state).dir).write(Cell::new(dir));
+            (&raw mut (*state).opts).write(opts);
+            &*state
+        };
+        st.relid.set(relid);
+        st.relnumber.set(relnumber);
+        st.tgt_blk.set(INVALID_BLOCK_NUMBER);
+        host::tomb_init(st.tomb.get().cast(), cxt, st.dir.as_ptr().cast())?;
+        // SAFETY: `tomb_init` just initialized `st.tomb`.
+        (*st.tomb.get()).enable_spill();
+        relcache_install(relid, relnumber, tick, st, cxt_ref);
+        Ok(st)
+    }
 }
 pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
     let table = table_cache(rel)?;

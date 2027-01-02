@@ -95,8 +95,10 @@ fn read_shell<'a>(sh: PgRef<'a, VerifyShell>) -> Result<ShellInfo<'a>, SiftError
     }
 }
 fn keys_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
-    let r = unsafe { pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner.as_ptr()).try_run()? };
-    cv.keys = unsafe { PgRef::from_raw(r.p1.cast()) };
+    unsafe {
+        let r = pg_leaf!(RootOwner; i32s_0: 0, p0: cv.owner.as_ptr()).try_run()?;
+        cv.keys = PgRef::from_raw(r.p1.cast());
+    }
     Ok(())
 }
 fn keys_end(cv: &mut ColVerifyRs<'_>) {
@@ -109,12 +111,14 @@ fn keys_end(cv: &mut ColVerifyRs<'_>) {
     }
 }
 fn rows_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner.as_ptr(), u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
-    unsafe { r.try_call()? };
-    cv.rows = unsafe { PgRef::from_raw(r.p1.cast()) };
-    cv.put = unsafe { PgRef::from_raw(r.p2.cast()) };
-    cv.get = unsafe { PgRef::from_raw(r.p3.cast()) };
-    cv.img = unsafe { PgRef::from_raw(r.p4.cast()) };
+    unsafe {
+        let mut r = pg_leaf!(RootOwner; i32s_0: 4, p0: cv.owner.as_ptr(), u64s_0: size_of::<RowHashC>() as u64, b0: cv.heapallindexed && cv.scoped);
+        r.try_call()?;
+        cv.rows = PgRef::from_raw(r.p1.cast());
+        cv.put = PgRef::from_raw(r.p2.cast());
+        cv.get = PgRef::from_raw(r.p3.cast());
+        cv.img = PgRef::from_raw(r.p4.cast());
+    }
     Ok(())
 }
 fn sort_rows(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {

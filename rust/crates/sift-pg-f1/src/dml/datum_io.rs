@@ -99,24 +99,26 @@ pub(crate) fn image_datum_rs(attbyval: bool, attlen: i16, src: &[u8]) -> Result<
 }
 impl<'a> RowDatums<'a> {
     fn image(&self, index: usize, attr: &Attribute<'_>) -> Result<&[u8], SiftError> {
-        let d = self.slices().0[index];
-        let len = attr.length;
-        if attr.byval {
-            let bytes = d.to_ne_bytes();
-            let n = (len.max(0) as usize).min(bytes.len());
-            let dst = pg_alloc_in(ptr::null_mut(), bytes.len(), false)?;
-            // SAFETY: the current row context retains the allocated image until the row is consumed.
-            let image = unsafe { opt_slice_mut(dst, n) };
-            image.copy_from_slice(&bytes[..n]);
-            return Ok(image);
+        unsafe {
+            let d = self.slices().0[index];
+            let len = attr.length;
+            if attr.byval {
+                let bytes = d.to_ne_bytes();
+                let n = (len.max(0) as usize).min(bytes.len());
+                let dst = pg_alloc_in(ptr::null_mut(), bytes.len(), false)?;
+                // SAFETY: the current row context retains the allocated image until the row is consumed.
+                let image = opt_slice_mut(dst, n);
+                image.copy_from_slice(&bytes[..n]);
+                return Ok(image);
+            }
+            if len > 0 {
+                // SAFETY: this non-null fixed-width datum belongs to the live row.
+                return Ok(opt_slice(ptr::with_exposed_provenance(d), len as usize));
+            }
+            let det = crate::table::f2::pg::packed_value(d)?;
+            // SAFETY: the packed image lives in the row context or the original datum.
+            Ok(opt_slice(det.data.cast(), det.length))
         }
-        if len > 0 {
-            // SAFETY: this non-null fixed-width datum belongs to the live row.
-            return Ok(unsafe { opt_slice(ptr::with_exposed_provenance(d), len as usize) });
-        }
-        let det = crate::table::f2::pg::packed_value(d)?;
-        // SAFETY: the packed image lives in the row context or the original datum.
-        Ok(unsafe { opt_slice(det.data.cast(), det.length) })
     }
 }
 #[derive(Clone, Copy)]
@@ -263,108 +265,112 @@ pub(super) fn row_in_rs(
     datums: RowDatums<'_>,
     each: impl FnOnce(&mut ShreddedRow<'_>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let (values, isnull) = datums.slices();
-    let sv = lr.schema;
-    let schema = sv.raw();
-    let nc = schema.ncols();
-    let val_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
-    let elem_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<Option<ptr::NonNull<SiftColValueC>>>(), true)?
-        .cast::<Option<ptr::NonNull<SiftColValueC>>>();
+    unsafe {
+        let (values, isnull) = datums.slices();
+        let sv = lr.schema;
+        let schema = sv.raw();
+        let nc = schema.ncols();
+        let val_arr =
+            pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
+        let elem_arr =
+            pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<Option<ptr::NonNull<SiftColValueC>>>(), true)?
+                .cast::<Option<ptr::NonNull<SiftColValueC>>>();
 
-    let na = lr.leaf.len() - 1;
-    // SAFETY: the new allocation contains nc zeroed column values.
-    let val_sl = unsafe { opt_slice_mut(val_arr, nc) };
-    let (isnull_sl, values_sl) = (&isnull[..na], &values[..na]);
-    let mut exc: Vec<u8> = Vec::new();
-    for a in 1..=na {
-        let leaf_i = lr.leaf[a];
-        if leaf_i < 0 {
-            continue;
-        }
-        let v = &mut val_sl[leaf_i as usize];
-        if isnull_sl[a - 1] {
-            v.isnull = true;
-            continue;
-        }
-        let def = &sv.cols()[leaf_i as usize];
-        let ai = super::datum_io::attribute(desc, a)?;
-        let attlen = ai.length;
-        let d = values_sl[a - 1] as u64;
-        let mut fits = true;
-        match def.store {
-            SIFT_COLS_INT => {
-                if def.col_type == SIFT_COLT_NUMERIC {
-                    let nk = crate::table::f2::pg::finite_key(d as usize, def.scale as i32)?;
-                    if !nk.ok {
-                        fits = false;
+        let na = lr.leaf.len() - 1;
+        // SAFETY: the new allocation contains nc zeroed column values.
+        let val_sl = opt_slice_mut(val_arr, nc);
+        let (isnull_sl, values_sl) = (&isnull[..na], &values[..na]);
+        let mut exc: Vec<u8> = Vec::new();
+        for a in 1..=na {
+            let leaf_i = lr.leaf[a];
+            if leaf_i < 0 {
+                continue;
+            }
+            let v = &mut val_sl[leaf_i as usize];
+            if isnull_sl[a - 1] {
+                v.isnull = true;
+                continue;
+            }
+            let def = &sv.cols()[leaf_i as usize];
+            let ai = super::datum_io::attribute(desc, a)?;
+            let attlen = ai.length;
+            let d = values_sl[a - 1] as u64;
+            let mut fits = true;
+            match def.store {
+                SIFT_COLS_INT => {
+                    if def.col_type == SIFT_COLT_NUMERIC {
+                        let nk = crate::table::f2::pg::finite_key(d as usize, def.scale as i32)?;
+                        if !nk.ok {
+                            fits = false;
+                        } else {
+                            v.v = nk.key as usize;
+                        }
                     } else {
-                        v.v = nk.key as usize;
+                        let iv: i64 = match attlen {
+                            1 => (d as u8 as i8) as i64,
+                            2 => (d as u16 as i16) as i64,
+                            4 => (d as u32 as i32) as i64,
+                            _ => d as i64,
+                        };
+                        v.v = iv as usize;
                     }
-                } else {
-                    let iv: i64 = match attlen {
-                        1 => (d as u8 as i8) as i64,
-                        2 => (d as u16 as i16) as i64,
-                        4 => (d as u32 as i32) as i64,
-                        _ => d as i64,
-                    };
-                    v.v = iv as usize;
+                }
+                SIFT_COLS_F4 | SIFT_COLS_F8 => {
+                    let fv = if def.store == SIFT_COLS_F4 { wide(f32::from_bits(d as u32)) } else { f64::from_bits(d) };
+                    v.v = fv.to_bits() as usize;
+                    let rt = f8_from_key_rs(f8_key_rs(fv));
+                    fits = fv.to_bits() == rt.to_bits();
+                }
+                SIFT_COLS_STR => {
+                    if is_uuid(&ai)? {
+                        v.v = d as usize;
+                        v.len = UUID_LEN as u32;
+                    } else {
+                        let td = crate::table::f2::pg::packed_data(d as usize)?;
+                        v.v = td.data as usize;
+                        v.len = td.length as u32;
+                    }
+                }
+                _ => {
+                    let image = datums.image(a - 1, &ai)?;
+                    v.v = image.as_ptr() as usize;
+                    v.len = image.len() as u32;
                 }
             }
-            SIFT_COLS_F4 | SIFT_COLS_F8 => {
-                let fv = if def.store == SIFT_COLS_F4 { wide(f32::from_bits(d as u32)) } else { f64::from_bits(d) };
-                v.v = fv.to_bits() as usize;
-                let rt = f8_from_key_rs(f8_key_rs(fv));
-                fits = fv.to_bits() == rt.to_bits();
-            }
-            SIFT_COLS_STR => {
-                if is_uuid(&ai)? {
-                    v.v = d as usize;
-                    v.len = UUID_LEN as u32;
-                } else {
-                    let td = crate::table::f2::pg::packed_data(d as usize)?;
-                    v.v = td.data as usize;
-                    v.len = td.length as u32;
-                }
-            }
-            _ => {
+            if !fits {
                 let image = datums.image(a - 1, &ai)?;
-                v.v = image.as_ptr() as usize;
-                v.len = image.len() as u32;
+                let slen = image.len() as u32;
+                v.isnull = true;
+                v.overflow = true;
+                v.tag = SIFT_COLTAG_UNKNOWN;
+                v.len = slen;
+                exc.extend_from_slice(&(a as u16).to_ne_bytes());
+                exc.extend_from_slice(&slen.to_ne_bytes());
+                exc.extend_from_slice(image);
             }
         }
-        if !fits {
-            let image = datums.image(a - 1, &ai)?;
-            let slen = image.len() as u32;
-            v.isnull = true;
-            v.overflow = true;
-            v.tag = SIFT_COLTAG_UNKNOWN;
-            v.len = slen;
-            exc.extend_from_slice(&(a as u16).to_ne_bytes());
-            exc.extend_from_slice(&slen.to_ne_bytes());
-            exc.extend_from_slice(image);
+        // SAFETY: the element table was allocated for the same nc columns as val_sl.
+        let elements = opt_slice_mut(elem_arr, nc);
+        let mut row = ShreddedRow { tid, schema: sv, values: val_sl, elements };
+        if let Some(adapter) = lr.shred {
+            crate::table::f2::pg::shred_row(
+                ptr::from_ref(adapter).cast_mut(),
+                values.as_ptr().cast::<u64>().cast_mut(),
+                isnull.as_ptr().cast_mut(),
+                ptr::from_mut(&mut row.as_c()).cast(),
+                lr.first.as_ptr().cast_mut(),
+            )?;
         }
+        let exc_v = &mut row.values[lr.exc];
+        if exc.is_empty() {
+            exc_v.isnull = true;
+        } else {
+            let ep = pg_alloc_in(ptr::null_mut(), exc.len(), false)?;
+            // SAFETY: `ep` was allocated for `exc.len()` writable bytes.
+            opt_slice_mut(ep, exc.len()).copy_from_slice(&exc);
+            exc_v.v = ep as usize;
+            exc_v.len = exc.len() as u32;
+        }
+        each(&mut row)
     }
-    // SAFETY: the element table was allocated for the same nc columns as val_sl.
-    let elements = unsafe { opt_slice_mut(elem_arr, nc) };
-    let mut row = ShreddedRow { tid, schema: sv, values: val_sl, elements };
-    if let Some(adapter) = lr.shred {
-        crate::table::f2::pg::shred_row(
-            ptr::from_ref(adapter).cast_mut(),
-            values.as_ptr().cast::<u64>().cast_mut(),
-            isnull.as_ptr().cast_mut(),
-            ptr::from_mut(&mut row.as_c()).cast(),
-            lr.first.as_ptr().cast_mut(),
-        )?;
-    }
-    let exc_v = &mut row.values[lr.exc];
-    if exc.is_empty() {
-        exc_v.isnull = true;
-    } else {
-        let ep = pg_alloc_in(ptr::null_mut(), exc.len(), false)?;
-        // SAFETY: `ep` was allocated for `exc.len()` writable bytes.
-        unsafe { opt_slice_mut(ep, exc.len()) }.copy_from_slice(&exc);
-        exc_v.v = ep as usize;
-        exc_v.len = exc.len() as u32;
-    }
-    each(&mut row)
 }

@@ -22,7 +22,6 @@ use crate::track::track::{sift_rs_col_track_ask, sift_rs_col_track_ok};
 pub(crate) use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
-use core::ptr;
 pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -121,21 +120,23 @@ pub(crate) fn invariant_fail_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus
 pub(crate) fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), SiftError> {
     src.set_hf_log(None);
     src.hf = 0;
-    unsafe { sift_pg_base::zero::zero_slice(&raw mut src.hfmemo, 1) };
-    let tq = pg::isolation_flags();
-    if tq.1 || (src.flags & COLO_TABLE) != 0 || tq.0 != 0 {
-        return Ok(());
-    }
-    let Some(snap) = src.snapshot() else { return Ok(()) };
-    let (xmin, snap_type) = unsafe { pg::reader_xmin(snap) };
-    if snap_type == i64::from(SNAPSHOT_MVCC)
-        && xid_is_normal(xmin)
-        && unsafe { sift_col_track_on(src.storage().as_ptr()) }
-        && let Some(log) = crate::root::tomblog::col_log_impl(src.storage(), true)?
-    {
-        let log_ptr = log.as_ptr();
-        src.set_hf_log(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(log_ptr) });
-        src.hfgen = unsafe { (*log_ptr.cast::<CSiftTombLog>()).generation };
+    unsafe {
+        sift_pg_base::zero::zero_slice(&raw mut src.hfmemo, 1);
+        let tq = pg::isolation_flags();
+        if tq.1 || (src.flags & COLO_TABLE) != 0 || tq.0 != 0 {
+            return Ok(());
+        }
+        let Some(snap) = src.snapshot() else { return Ok(()) };
+        let (xmin, snap_type) = pg::reader_xmin(snap);
+        if snap_type == i64::from(SNAPSHOT_MVCC)
+            && xid_is_normal(xmin)
+            && sift_col_track_on(src.storage().as_ptr())
+            && let Some(log) = crate::root::tomblog::col_log_impl(src.storage(), true)?
+        {
+            let log_ptr = log.as_ptr();
+            src.set_hf_log(sift_pg_base::pg::borrow::PgRef::from_raw(log_ptr));
+            src.hfgen = (*log_ptr.cast::<CSiftTombLog>()).generation;
+        }
     }
     Ok(())
 }
@@ -201,7 +202,7 @@ pub(crate) fn vis_sb_mask_try(
     sb: u32,
     mask: &mut crate::seg::pagg_super::PageMask,
 ) -> Result<(), SiftError> {
-    unsafe { pg::sb_mask(ptr::from_ref(vis).cast(), u64::from(sb), mask.as_mut_ptr()) }
+    pg::sb_mask(vis, u64::from(sb), &mut mask[0])
 }
 pub(crate) fn tomb_deleted_in_try(
     src: &mut SiftColSourceC,

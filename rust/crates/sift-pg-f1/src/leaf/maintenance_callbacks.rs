@@ -20,7 +20,6 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
@@ -336,38 +335,22 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_stamps_sql(fcinfo: &sift_abi::HostCallInfo, err: &mut SiftErrBuf) -> SiftStatus {
-    let rsi = match init_srf(fcinfo) {
-        Ok(rows) => rows.as_ptr(),
-        Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
-    };
-    let relid = fcinfo.args().value::<u32>(0);
-    let (st, index) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let dir = match unsafe { Directory::read(&*index.cast()) } {
-        Ok(d) => d,
-        Err(e) => {
-            unsafe { index_close(index.cast(), 0) };
-            return unsafe { crate::guard::write_error(err, &e) };
-        }
-    };
-    let mut out_st = SiftStatus::Ok;
-    for e in dir.columns() {
-        if e.kind != SIFT_SEG_IMMUTABLE {
-            continue;
-        }
-        let x = seg_xstamp_get(e);
-        let vals: [usize; 3] = [e.seg_gen as usize, e.ndocs as usize, x.unwrap_or(0) as usize];
-        let nulls = [false, false, x.is_none()];
-        if let Err(e) = unsafe { sift_cpg_srf_put(&*rsi, &vals, &nulls) } {
-            out_st = unsafe { crate::guard::write_error(err, &e) };
-            break;
-        }
-    }
     unsafe {
-        drop(dir);
-        index_close(index.cast(), 0);
+        sift_pg_base::guard::run_ffi(err, || {
+            let rsi = init_srf(fcinfo)?;
+            let relid = fcinfo.args().value::<u32>(0);
+            let index = crate::root::pg_callbacks::col_open_inspect(relid)?;
+            let dir = Directory::read(&index)?;
+            for e in dir.columns() {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let x = seg_xstamp_get(e);
+                let vals: [usize; 3] = [e.seg_gen as usize, e.ndocs as usize, x.unwrap_or(0) as usize];
+                let nulls = [false, false, x.is_none()];
+                sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
+            }
+            Ok(())
+        })
     }
-    out_st
 }

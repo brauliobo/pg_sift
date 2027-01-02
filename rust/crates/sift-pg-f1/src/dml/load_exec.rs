@@ -415,24 +415,22 @@ fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
 }
 fn drain_load_relids(subxact: Option<u32>, flush: bool) {
     // SAFETY: PostgreSQL transaction/subtransaction callback.
-    {
-        crate::dml::common::dml_void(None, || {
-            loop {
-                let relids = load_reg_relids(subxact);
-                if relids.is_empty() {
-                    break;
-                }
-                for relid in relids {
-                    if flush {
-                        flush_and_drop_relid_rs(relid)?;
-                    } else {
-                        drop_load_relid_rs(relid)?;
-                    }
+    crate::dml::common::dml_void(None, || {
+        loop {
+            let relids = load_reg_relids(subxact);
+            if relids.is_empty() {
+                break;
+            }
+            for relid in relids {
+                if flush {
+                    flush_and_drop_relid_rs(relid)?;
+                } else {
+                    drop_load_relid_rs(relid)?;
                 }
             }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
 }
 pub(crate) extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
@@ -450,72 +448,71 @@ pub(crate) extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32, _par:
     })
 }
 pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Result<bool, SiftError> {
-    let rel_ptr = rel.as_ptr();
-    let relid = crate::table::leaf::rel_id(rel);
-    if let Some(wanted) = with_load_state(relid, |ld| !load_refused_c_rs(ld)) {
-        return Ok(wanted);
-    }
-    let reg = !LOAD_CBS_REG.swap(true, Ordering::Relaxed);
-    let in_rec = unsafe { sift_pg_base::pg::externs::RecoveryInProgress() };
-    let refused = in_rec || bulk_refusal_rs(rel)?.is_some();
-    let ring_ok = if !refused {
-        crate::table::f2::leaf_fast::load_from_copy() && !load_row_work_unsafe_in_parallel_mode_rs(rel)?
-    } else {
-        false
-    };
-    if !refused {
-        layout_of_rs(rel, st)?;
-    }
-    let unit_kb = if !refused { f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT) } else { 0 };
-    let lg = if !refused { load_groups_rs(rel, st) } else { 0 };
-    sift_xact_touch();
-    if reg {
-        // SAFETY: the callbacks live as long as the library and take no argument.
-        unsafe {
+    unsafe {
+        let rel_ptr = rel.as_ptr();
+        let relid = crate::table::leaf::rel_id(rel);
+        if let Some(wanted) = with_load_state(relid, |ld| !load_refused_c_rs(ld)) {
+            return Ok(wanted);
+        }
+        let reg = !LOAD_CBS_REG.swap(true, Ordering::Relaxed);
+        let in_rec = sift_pg_base::pg::externs::RecoveryInProgress();
+        let refused = in_rec || bulk_refusal_rs(rel)?.is_some();
+        let ring_ok = if !refused {
+            crate::table::f2::leaf_fast::load_from_copy() && !load_row_work_unsafe_in_parallel_mode_rs(rel)?
+        } else {
+            false
+        };
+        if !refused {
+            layout_of_rs(rel, st)?;
+        }
+        let unit_kb = if !refused { f1_opt_int_rs(st.options(), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT) } else { 0 };
+        let lg = if !refused { load_groups_rs(rel, st) } else { 0 };
+        sift_xact_touch();
+        if reg {
+            // SAFETY: the callbacks live as long as the library and take no argument.
             sift_xact_callback(Some(sift_rs_f1_load_xact_event));
             sift_subxact_callback(Some(sift_rs_f1_load_subxact_event));
         }
+        // SAFETY: reads PostgreSQL's `TopTransactionContext` global.
+        let top_cx = sift_pg_sys::pg::TopTransactionContext;
+        let cxt = crate::table::f2::pg::alloc_context(top_cx.cast(), true)?;
+        let subid = sift_pg_sys::pg::GetCurrentSubTransactionId();
+        let desc = crate::table::f2::leaf_fast::relation_desc(rel);
+        let natts = crate::table::f2::leaf_fast::natts(desc);
+        let mut out = None;
+        if !refused && lg <= 1 && crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?
+        {
+            let spec = SealSpec { vers: !frozen, expect: 0, budget: load_budget() };
+            out = Some(Sealer::for_load(rel, spec)?);
+        }
+        let mut run = CLoadRun::default();
+        run.limit_kb = unit_kb;
+        run.vers = !frozen;
+        let state = LoadState {
+            // SAFETY: the load registry drains before TopTransactionContext is deleted.
+            cxt: Rc::new(PgMemCtx::from_owned(cxt.cast()).ok_or_else(|| SiftError::invariant("missing load context"))?),
+            natts,
+            refused,
+            stream: out.is_some(),
+            ring_ok,
+            noring: false,
+            open: false,
+            unit_kb,
+            maxunits: 0,
+            n: 0,
+            bytes: 0,
+            seg_next: 0,
+            run,
+            rows: Vec::new(),
+            ring_len: 0,
+            flat: vec![0; natts.max(1)],
+            out,
+            segs: Vec::new(),
+            rl: None,
+        };
+        load_reg_put(relid, state, subid);
+        Ok(!refused)
     }
-    // SAFETY: reads PostgreSQL's `TopTransactionContext` global.
-    let top_cx = unsafe { sift_pg_sys::pg::TopTransactionContext };
-    let cxt = crate::table::f2::pg::alloc_context(top_cx.cast(), true)?;
-    let subid = sift_pg_sys::pg::GetCurrentSubTransactionId();
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel);
-    let natts = crate::table::f2::leaf_fast::natts(desc);
-    let mut out = None;
-    if !refused && lg <= 1 && crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)? {
-        let spec = SealSpec { vers: !frozen, expect: 0, budget: load_budget() };
-        out = Some(Sealer::for_load(rel, spec)?);
-    }
-    let mut run = CLoadRun::default();
-    run.limit_kb = unit_kb;
-    run.vers = !frozen;
-    let state = LoadState {
-        // SAFETY: the load registry drains before TopTransactionContext is deleted.
-        cxt: Rc::new(
-            unsafe { PgMemCtx::from_owned(cxt.cast()) }.ok_or_else(|| SiftError::invariant("missing load context"))?,
-        ),
-        natts,
-        refused,
-        stream: out.is_some(),
-        ring_ok,
-        noring: false,
-        open: false,
-        unit_kb,
-        maxunits: 0,
-        n: 0,
-        bytes: 0,
-        seg_next: 0,
-        run,
-        rows: Vec::new(),
-        ring_len: 0,
-        flat: vec![0; natts.max(1)],
-        out,
-        segs: Vec::new(),
-        rl: None,
-    };
-    load_reg_put(relid, state, subid);
-    Ok(!refused)
 }
 pub(crate) fn load_row_rs(
     rel: &HostRel,
@@ -619,12 +616,10 @@ pub extern "C" fn sift_tbl_load_worker_rs(
     toc: Option<&crate::dml::load_ring::F1WorkerToc>,
 ) {
     // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
-    {
-        crate::dml::common::dml_void(None, || {
-            let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
-            worker_main_rs(toc, false)
-        });
-    }
+    crate::dml::common::dml_void(None, || {
+        let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
+        worker_main_rs(toc, false)
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_load_ring_worker_rs(
@@ -632,10 +627,8 @@ pub extern "C" fn sift_tbl_load_ring_worker_rs(
     toc: Option<&crate::dml::load_ring::F1WorkerToc>,
 ) {
     // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
-    {
-        crate::dml::common::dml_void(None, || {
-            let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
-            worker_main_rs(toc, true)
-        });
-    }
+    crate::dml::common::dml_void(None, || {
+        let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
+        worker_main_rs(toc, true)
+    });
 }

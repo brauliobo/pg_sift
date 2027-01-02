@@ -247,22 +247,23 @@ impl<'a> Sealer<'a> {
         colw_add(open.writer(), unsafe { self.batch.as_ref() })
     }
     fn open_segment(&self, rel: &HostRel) -> Result<SegmentWriter, SiftError> {
-        let schema = self.layout().view().schema.raw();
-        // SAFETY: the caller holds this relation open.
-        let generation = unsafe { sift_store_new_gen(rel.as_ptr()) };
-        let target =
-            NonNull::new(host::write_begin(rel.as_ptr(), 1)?).ok_or_else(|| SiftError::invariant("missing target"))?;
-        unsafe { host::write_expect(&mut *target.as_ptr(), self.spec.expect) };
-        let format = i64::from(tbl_col_format_rs(self.spec.vers));
-        let budget = self.spec.budget;
-        // SAFETY: the open target, policy and context outlive the writer.
-        let writer =
-            colw_begin(format, unsafe { target.as_ref() }, schema, &self.policy, self.cx.mcxt(), generation, budget)?;
-        let mut open = SegmentWriter { target, writer };
-        let mut spec = SiftCPaggSpecC::new_zeroed();
-        pagg_spec(rel, self.layout().view().schema, &mut spec)?;
-        sift_rs_colw_set_preagg(open.writer(), &spec)?;
-        Ok(open)
+        unsafe {
+            let schema = self.layout().view().schema.raw();
+            // SAFETY: the caller holds this relation open.
+            let generation = sift_store_new_gen(rel.as_ptr());
+            let target = NonNull::new(host::write_begin(rel.as_ptr(), 1)?)
+                .ok_or_else(|| SiftError::invariant("missing target"))?;
+            host::write_expect(&mut *target.as_ptr(), self.spec.expect);
+            let format = i64::from(tbl_col_format_rs(self.spec.vers));
+            let budget = self.spec.budget;
+            // SAFETY: the open target, policy and context outlive the writer.
+            let writer = colw_begin(format, target.as_ref(), schema, &self.policy, self.cx.mcxt(), generation, budget)?;
+            let mut open = SegmentWriter { target, writer };
+            let mut spec = SiftCPaggSpecC::new_zeroed();
+            pagg_spec(rel, self.layout().view().schema, &mut spec)?;
+            sift_rs_colw_set_preagg(open.writer(), &spec)?;
+            Ok(open)
+        }
     }
     /// Writes what is pending and completes the open segment, when there is one.
     pub(crate) fn finish(&mut self, rel: &HostRel) -> Result<Option<CSiftSegEntry>, SiftError> {

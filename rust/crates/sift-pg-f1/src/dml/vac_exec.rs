@@ -458,88 +458,90 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
     Ok(())
 }
 fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Result<bool, SiftError> {
-    *r = CSiftTblMaintain { busy: true, ..Default::default() };
-    sift_rs_f1_maint_set_flag(5, 0);
-    sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
-    crate::table::f2::pg::start_transaction()?;
-    let mut rel = ptr::null_mut();
-    let mut locked = false;
-    if crate::table::f2::pg::try_lock_relation(relid, SHARE_UPDATE_EXCLUSIVE_LOCK)? {
-        rel = crate::table::f2::pg::try_open_table(relid, NO_LOCK)?;
-        if !rel.is_null() {
-            // SAFETY: `rel` was just opened by `try_open_table`.
-            locked = unsafe { sift_tbl_is_table(rel) }
-                && crate::table::f2::pg::try_lock_page(rel, SIFT_WORKER_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
-        }
-    }
-    let mut ran = false;
-    let pass_res: Result<(), SiftError> = (|| {
-        if !rel.is_null() && locked {
-            // SAFETY: `rel` is open.
-            let rel_ref = unsafe { &*rel };
-            let st = tbl_rel(rel_ref)?;
-            let budget = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
-            sift_rs_f1_maint_set_flag(4, if budget > 0 { (budget as u64) << 20 } else { u64::MAX });
-            if !settle_only {
-                let coal = f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
-                crate::table::f2::leaf_fast::set_coalesce(coal);
+    unsafe {
+        *r = CSiftTblMaintain { busy: true, ..Default::default() };
+        sift_rs_f1_maint_set_flag(5, 0);
+        sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
+        crate::table::f2::pg::start_transaction()?;
+        let mut rel = ptr::null_mut();
+        let mut locked = false;
+        if crate::table::f2::pg::try_lock_relation(relid, SHARE_UPDATE_EXCLUSIVE_LOCK)? {
+            rel = crate::table::f2::pg::try_open_table(relid, NO_LOCK)?;
+            if !rel.is_null() {
+                // SAFETY: `rel` was just opened by `try_open_table`.
+                locked = sift_tbl_is_table(rel)
+                    && crate::table::f2::pg::try_lock_page(rel, SIFT_WORKER_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
             }
-            refresh(rel_ref, st)?;
-            let entries = crate::table::f2::pg::tomb_entries(rel, st.directory().as_ptr().cast())?;
-            // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-            let scans = unsafe { sift_scans_paid(&*rel, &*st.directory().as_ptr().cast()) };
-            let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
-            if settle_only {
-                let oldest = crate::table::f2::pg::oldest_xid(rel)?;
-                r.promoted = settle_rs(rel_ref, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
-                r.blocks_after = crate::table::f2::pg::blocks(rel)?;
-            } else {
-                let tombs = removable_tombs_rs(rel_ref, st, true)?;
-                let wtombs = sift_rs_f1_maint_get_flag(7);
-                let wscans = sift_rs_f1_maint_get_flag(8);
-                let next_vb = st.dir_next_vb();
-                if tombs > wtombs
-                    && (tomb_press
-                        || sift_rs_f1_vac_dead_over(
-                            next_vb,
-                            u64::from(SIFT_SB_PAGES),
-                            tombs,
-                            scans - scans.min(wscans),
-                        ))
-                {
-                    if f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES) {
-                        let nblks = crate::table::f2::pg::blocks(rel)?;
-                        *r = CSiftTblMaintain { blocks_before: nblks, ..Default::default() };
-                        sift_rs_f1_maint_set_flag(3, DEFRAG_RELOCATE_BYTES);
-                        let trunc = crate::table::f2::tuple::vacuum_truncate(rel_ref)?;
-                        crate::table::f2::pg::vacuum_relation(rel, trunc != 0)?;
-                        r.blocks_after = crate::table::f2::pg::blocks(rel)?;
-                    } else {
-                        maintain_rs(rel_ref, true, true, r)?;
-                    }
-                    sift_rs_f1_maint_set_flag(5, 1);
-                    refresh(rel_ref, st)?;
-                    sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel_ref, st, true)?);
-                    // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-                    let sc2 = unsafe { sift_scans_paid(&*rel, &*st.directory().as_ptr().cast()) };
-                    sift_rs_f1_maint_set_flag(7, sc2);
-                } else {
-                    maintain_rs(rel_ref, true, false, r)?;
+        }
+        let mut ran = false;
+        let pass_res: Result<(), SiftError> = (|| {
+            if !rel.is_null() && locked {
+                // SAFETY: `rel` is open.
+                let rel_ref = &*rel;
+                let st = tbl_rel(rel_ref)?;
+                let budget = f1_opt_int_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
+                sift_rs_f1_maint_set_flag(4, if budget > 0 { (budget as u64) << 20 } else { u64::MAX });
+                if !settle_only {
+                    let coal = f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
+                    crate::table::f2::leaf_fast::set_coalesce(coal);
                 }
+                refresh(rel_ref, st)?;
+                let entries = crate::table::f2::pg::tomb_entries(rel, st.directory().as_ptr().cast())?;
+                // SAFETY: `rel` is open and `st.dir` holds a live metapage.
+                let scans = sift_scans_paid(&*rel, &*st.directory().as_ptr().cast());
+                let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
+                if settle_only {
+                    let oldest = crate::table::f2::pg::oldest_xid(rel)?;
+                    r.promoted = settle_rs(rel_ref, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
+                    r.blocks_after = crate::table::f2::pg::blocks(rel)?;
+                } else {
+                    let tombs = removable_tombs_rs(rel_ref, st, true)?;
+                    let wtombs = sift_rs_f1_maint_get_flag(7);
+                    let wscans = sift_rs_f1_maint_get_flag(8);
+                    let next_vb = st.dir_next_vb();
+                    if tombs > wtombs
+                        && (tomb_press
+                            || sift_rs_f1_vac_dead_over(
+                                next_vb,
+                                u64::from(SIFT_SB_PAGES),
+                                tombs,
+                                scans - scans.min(wscans),
+                            ))
+                    {
+                        if f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES) {
+                            let nblks = crate::table::f2::pg::blocks(rel)?;
+                            *r = CSiftTblMaintain { blocks_before: nblks, ..Default::default() };
+                            sift_rs_f1_maint_set_flag(3, DEFRAG_RELOCATE_BYTES);
+                            let trunc = crate::table::f2::tuple::vacuum_truncate(rel_ref)?;
+                            crate::table::f2::pg::vacuum_relation(rel, trunc != 0)?;
+                            r.blocks_after = crate::table::f2::pg::blocks(rel)?;
+                        } else {
+                            maintain_rs(rel_ref, true, true, r)?;
+                        }
+                        sift_rs_f1_maint_set_flag(5, 1);
+                        refresh(rel_ref, st)?;
+                        sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel_ref, st, true)?);
+                        // SAFETY: `rel` is open and `st.dir` holds a live metapage.
+                        let sc2 = sift_scans_paid(&*rel, &*st.directory().as_ptr().cast());
+                        sift_rs_f1_maint_set_flag(7, sc2);
+                    } else {
+                        maintain_rs(rel_ref, true, false, r)?;
+                    }
+                }
+                ran = true;
             }
-            ran = true;
+            Ok(())
+        })();
+        if !rel.is_null() {
+            if locked {
+                let _ = crate::table::f2::pg::unlock_page(rel, SIFT_WORKER_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
+            }
+            let _ = crate::table::f2::pg::close_table(rel, NO_LOCK);
         }
-        Ok(())
-    })();
-    if !rel.is_null() {
-        if locked {
-            let _ = crate::table::f2::pg::unlock_page(rel, SIFT_WORKER_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
-        }
-        let _ = crate::table::f2::pg::close_table(rel, NO_LOCK);
+        pass_res?;
+        let _ = crate::table::f2::pg::commit_transaction();
+        Ok(ran)
     }
-    pass_res?;
-    let _ = crate::table::f2::pg::commit_transaction();
-    Ok(ran)
 }
 fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> {
     let start_ts = sift_pg_sys::pg::GetCurrentTimestamp();

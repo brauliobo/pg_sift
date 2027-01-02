@@ -296,16 +296,16 @@ fn log_ent_prepare(index: &HostRel) -> Result<u32, SiftError> {
     }
 }
 fn check_seg_fmt(index: &HostRel, dir_slot: PgRef<'_, c_void>, max_read: c_int) -> Result<Option<u64>, SiftError> {
-    let dir = unsafe { *(dir_slot.as_ptr().cast::<*const c_void>()) };
-    let seg = unsafe { crate::tomb::runtime::sift_tomb_find_seg(dir.cast()) };
-    if seg.is_null() {
-        return Ok(None);
-    }
-    let (fmt, seg_gen) = unsafe { ((*seg).format, (*seg).generation) };
-    if c_int::from(fmt) > max_read {
-        let meta = rel_meta_info(index)?;
-        let nm = meta.name.to_str().unwrap_or("");
-        {
+    unsafe {
+        let dir = *(dir_slot.as_ptr().cast::<*const c_void>());
+        let seg = crate::tomb::runtime::sift_tomb_find_seg(dir.cast());
+        if seg.is_null() {
+            return Ok(None);
+        }
+        let (fmt, seg_gen) = ((*seg).format, (*seg).generation);
+        if c_int::from(fmt) > max_read {
+            let meta = rel_meta_info(index)?;
+            let nm = meta.name.to_str().unwrap_or("");
             pg_error(
                 ERRCODE_OBJ_NOT_IN_PREREQ,
                 &format!(
@@ -315,8 +315,8 @@ fn check_seg_fmt(index: &HostRel, dir_slot: PgRef<'_, c_void>, max_read: c_int) 
                 Some("Use a newer pg_sift, or REINDEX."),
             )?;
         }
+        Ok(Some(seg_gen))
     }
-    Ok(Some(seg_gen))
 }
 pub(crate) fn col_log_impl(index: &HostRel, entries: bool) -> Result<Option<&sift_abi::HostF1Log>, SiftError> {
     unsafe {

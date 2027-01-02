@@ -52,23 +52,25 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     vis_ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: the caller passes open relation and context, `nsegs` entries and a batch of its own.
-    let (rsi, index, mcxt, segs, batch) = unsafe {
-        let segs = sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize);
-        (&mut *rsi, &*index, &*mcxt, segs, &mut *batch)
-    };
-    let visible = |tid: &mut CItemPointerData| -> Result<bool, SiftError> {
-        if !visible_only {
-            return Ok(true);
-        }
-        let mut ok = false;
-        if let Some(fetch) = vis_fetch_cb {
-            // SAFETY: the callback gets the context it was handed over with.
-            unsafe { host_result!(fetch(vis_ctx, tid, &mut ok))? };
-        }
-        Ok(ok)
-    };
-    unsafe { sift_pg_base::guard::run_ffi(err, || scope_entries(rsi, index, mcxt, segs, batch, visible)) }
+    unsafe {
+        // SAFETY: the caller passes open relation and context, `nsegs` entries and a batch of its own.
+        let (rsi, index, mcxt, segs, batch) = {
+            let segs = sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize);
+            (&mut *rsi, &*index, &*mcxt, segs, &mut *batch)
+        };
+        let visible = |tid: &mut CItemPointerData| -> Result<bool, SiftError> {
+            if !visible_only {
+                return Ok(true);
+            }
+            let mut ok = false;
+            if let Some(fetch) = vis_fetch_cb {
+                // SAFETY: the callback gets the context it was handed over with.
+                host_result!(fetch(vis_ctx, tid, &mut ok))?;
+            }
+            Ok(ok)
+        };
+        sift_pg_base::guard::run_ffi(err, || scope_entries(rsi, index, mcxt, segs, batch, visible))
+    }
 }
 fn scope_entries(
     rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,

@@ -174,7 +174,7 @@ pub(crate) fn index_attno_in_impl(
     att: c_int,
     rel: &sift_abi::HostRel,
 ) -> Result<i16, SiftError> {
-    {
+    unsafe {
         let imeta = rel_meta_info(index)?;
         let rmeta = rel_meta_info(rel)?;
         let hatt = imeta.indkey[(att - 1) as usize];
@@ -182,8 +182,8 @@ pub(crate) fn index_attno_in_impl(
             return Ok(hatt);
         }
         let mut r_nm = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: imeta.indrelid, i32s_2: i32::from(hatt), b0: false);
-        unsafe { r_nm.try_call() }?;
-        let r_an = unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: rmeta.oid, p0: r_nm.p1).try_run() }?;
+        r_nm.try_call()?;
+        let r_an = { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: rmeta.oid, p0: r_nm.p1).try_run() }?;
         Ok(r_an.i32s_2 as i16)
     }
 }

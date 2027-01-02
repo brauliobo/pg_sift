@@ -10,9 +10,7 @@ use sift_abi::handles::{SiftCZone, SiftColDict};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) fn sift_cseg_ver_range(seg: Segment<'_>, xmin_lo: &mut u32, xmin_hi: &mut u32) {
-    {
-        (*xmin_lo, *xmin_hi) = seg_result(seg, crate::seg::vers_live::version_range);
-    }
+    (*xmin_lo, *xmin_hi) = seg_result(seg, crate::seg::vers_live::version_range);
 }
 pub extern "C" fn sift_cseg_zone(seg: Option<&SiftColSegmentC>, col: c_int, u: u32, out: Option<&mut SiftCZone>) {
     let (Some(seg), Some(out)) = (seg, out) else { return };
@@ -89,11 +87,11 @@ pub extern "C" fn sift_cseg_verify(seg: Option<&SiftColSegmentC>) -> u64 {
     seg.map_or(0, |seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::maint_verify::verify_segment) })
 }
 pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut SiftColDict) {
-    if gctx.is_null() || self_p.is_null() {
-        return;
-    }
-    let idx = unsafe { (*gctx.cast::<crate::seg::DictLookC<'_>>()).seg.index };
     unsafe {
+        if gctx.is_null() || self_p.is_null() {
+            return;
+        }
+        let idx = (*gctx.cast::<crate::seg::DictLookC<'_>>()).seg.index;
         pg_result(idx, || crate::seg::dict_exports::dict_full(&*gctx.cast(), &mut *self_p.cast()));
     }
 }

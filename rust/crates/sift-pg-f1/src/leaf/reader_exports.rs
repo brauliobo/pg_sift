@@ -75,15 +75,17 @@ pub unsafe extern "C" fn sift_scope_groups(
     nk: u32,
     n: Option<&mut u32>,
 ) -> *mut i64 {
-    let (Some(h), Some(i), Some(sn), Some(n)) = (h, i, sn, n) else { return ptr::null_mut() };
-    crate::common::global_result_out(ptr::null_mut(), |o| {
-        let keys = (!k.is_null()).then(|| unsafe { crate::guard::opt_slice(k, nk as usize) });
-        let pairs = scope_pairs::scope_groups(h, i, ord, km, sn, keys)?;
-        let values = scope_values(unsafe { McxtRef::from_raw(ptr::null_mut()) }, &pairs)?;
-        *n = values.len() as u32;
-        *o = values.as_mut_ptr();
-        Ok(())
-    })
+    unsafe {
+        let (Some(h), Some(i), Some(sn), Some(n)) = (h, i, sn, n) else { return ptr::null_mut() };
+        crate::common::global_result_out(ptr::null_mut(), |o| {
+            let keys = (!k.is_null()).then(|| crate::guard::opt_slice(k, nk as usize));
+            let pairs = scope_pairs::scope_groups(h, i, ord, km, sn, keys)?;
+            let values = scope_values(McxtRef::from_raw(ptr::null_mut()), &pairs)?;
+            *n = values.len() as u32;
+            *o = values.as_mut_ptr();
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_scope_members(
     h: *mut sift_abi::HostRel,

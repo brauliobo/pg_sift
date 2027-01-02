@@ -271,12 +271,14 @@ pub(crate) fn with_refresh_snapshot(
     index: &HostRel,
     refresh: impl FnOnce(&RollupSnapshot<'_>) -> Result<u64, SiftError>,
 ) -> Result<u64, SiftError> {
-    unsafe { host_result!(sift_cpg_maint_lock(index, true, &mut false))? };
-    let result = read_snapshot(index, true).and_then(|snapshot| refresh(&snapshot));
-    let unlock = unsafe { host_result!(sift_cpg_maint_unlock(index)) };
-    let generation = result?;
-    unlock?;
-    Ok(generation)
+    unsafe {
+        host_result!(sift_cpg_maint_lock(index, true, &mut false))?;
+        let result = read_snapshot(index, true).and_then(|snapshot| refresh(&snapshot));
+        let unlock = host_result!(sift_cpg_maint_unlock(index));
+        let generation = result?;
+        unlock?;
+        Ok(generation)
+    }
 }
 pub(crate) fn refresh_segment_op(
     index: &HostRel,

@@ -109,34 +109,36 @@ impl<'r> BulkWriter<'r> {
         seg: &CSiftSegEntry,
         keep: &mut impl FnMut(&CSiftTblRowVer) -> Result<bool, SiftError>,
     ) -> Result<(), SiftError> {
-        let owner = default_mcxt()?;
-        let cx = owner.mcxt();
-        // SAFETY: the owner outlives the segment, the batch and this guard.
-        let _cx = crate::common::switch_mcxt(cx);
-        let seg = OpenSegment::open(old, seg, Some(cx))?;
-        let batch: *mut SiftColBatchC =
-            host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema()).cast_mut().cast())?.cast();
-        // SAFETY: the new batch is exclusive to this copy.
-        let batch = unsafe { &mut *batch };
-        let mut values = RowBuf::default();
-        for unit in 0..seg.units().len() as u32 {
-            cseg_decode_unit(seg.get(), batch, u64::from(unit))?;
-            let view = crate::abi::F1BatchView::from_ref(batch);
-            let (xmin, cmin) = if batch.hasver { (view.xmin(), view.cmin()) } else { (&[][..], &[][..]) };
-            for (r, &key) in view.tids().iter().enumerate() {
-                let at = |versions: &[u32]| versions.get(r).copied().unwrap_or(0);
-                if !keep(&CSiftTblRowVer { key, xmin: at(xmin), cmin: at(cmin), ..CSiftTblRowVer::default() })? {
-                    continue;
+        unsafe {
+            let owner = default_mcxt()?;
+            let cx = owner.mcxt();
+            // SAFETY: the owner outlives the segment, the batch and this guard.
+            let _cx = crate::common::switch_mcxt(cx);
+            let seg = OpenSegment::open(old, seg, Some(cx))?;
+            let batch: *mut SiftColBatchC =
+                host::batch_create(cx.as_ptr(), ptr::from_ref(seg.get().schema()).cast_mut().cast())?.cast();
+            // SAFETY: the new batch is exclusive to this copy.
+            let batch = &mut *batch;
+            let mut values = RowBuf::default();
+            for unit in 0..seg.units().len() as u32 {
+                cseg_decode_unit(seg.get(), batch, u64::from(unit))?;
+                let view = crate::abi::F1BatchView::from_ref(batch);
+                let (xmin, cmin) = if batch.hasver { (view.xmin(), view.cmin()) } else { (&[][..], &[][..]) };
+                for (r, &key) in view.tids().iter().enumerate() {
+                    let at = |versions: &[u32]| versions.get(r).copied().unwrap_or(0);
+                    if !keep(&CSiftTblRowVer { key, xmin: at(xmin), cmin: at(cmin), ..CSiftTblRowVer::default() })? {
+                        continue;
+                    }
+                    let tid = self.next_tid()?;
+                    // SAFETY: the batch is live, and nothing changes it before the next unit.
+                    let mut row = *RowBatch::of(batch).read(r as u32, &mut values).raw();
+                    row.tid = tid;
+                    self.out.add_row(&mut row)?;
                 }
-                let tid = self.next_tid()?;
-                // SAFETY: the batch is live, and nothing changes it before the next unit.
-                let mut row = *unsafe { RowBatch::of(batch) }.read(r as u32, &mut values).raw();
-                row.tid = tid;
-                self.out.add_row(&mut row)?;
+                check_interrupts()?;
             }
-            check_interrupts()?;
+            Ok(())
         }
-        Ok(())
     }
     fn copy_wbuf(
         &mut self,
@@ -218,32 +220,34 @@ pub(crate) fn wbuf_batch<'a>(
     sb: u32,
     cx: &'a HostMemCtx,
 ) -> Result<&'a SiftColBatchC, SiftError> {
-    let layout = layout_of_rs(rel, st)?;
+    unsafe {
+        let layout = layout_of_rs(rel, st)?;
 
-    let pages = f1_pages(rel);
-    let mut rows = RowShredder::new(layout)?;
-    let batch: *mut SiftColBatchC =
-        host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast();
-    // SAFETY: this batch was just allocated in cx.
-    cbatch_reset(unsafe { &mut *batch }, u64::from(sb))?;
-    let mut copy = [0u8; BLCKSZ];
-    for seg in wbufs {
-        for p in 0..seg.npages {
-            let vblock = (seg.vbase + u64::from(p)) as u32;
-            if vblock / SIFT_SB_PAGES == sb && seg_page_rs(&pages, seg, p, &mut copy)? {
-                scan_wbuf_page_rows(
-                    &mut rows,
-                    layout,
-                    crate::dml::seal::descriptor(rel),
-                    &pages,
-                    &copy,
-                    seg.gen_id,
-                    vblock,
-                    |row| host::batch_add(batch.cast(), ptr::from_mut(&mut row.as_c()).cast()),
-                )?;
+        let pages = f1_pages(rel);
+        let mut rows = RowShredder::new(layout)?;
+        let batch: *mut SiftColBatchC =
+            host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast();
+        // SAFETY: this batch was just allocated in cx.
+        cbatch_reset(&mut *batch, u64::from(sb))?;
+        let mut copy = [0u8; BLCKSZ];
+        for seg in wbufs {
+            for p in 0..seg.npages {
+                let vblock = (seg.vbase + u64::from(p)) as u32;
+                if vblock / SIFT_SB_PAGES == sb && seg_page_rs(&pages, seg, p, &mut copy)? {
+                    scan_wbuf_page_rows(
+                        &mut rows,
+                        layout,
+                        crate::dml::seal::descriptor(rel),
+                        &pages,
+                        &copy,
+                        seg.gen_id,
+                        vblock,
+                        |row| host::batch_add(batch.cast(), ptr::from_mut(&mut row.as_c()).cast()),
+                    )?;
+                }
             }
         }
+        // SAFETY: the batch was created in cx and is complete.
+        Ok(&*batch)
     }
-    // SAFETY: the batch was created in cx and is complete.
-    Ok(unsafe { &*batch })
 }

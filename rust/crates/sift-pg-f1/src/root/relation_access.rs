@@ -303,11 +303,10 @@ pub(crate) fn relops_parse_key_cut_rs(
                 crate::pg::externs::pfree(tok.cast());
                 return pg_option_err(c"key_cut", opt_cstr(index, 5), &msg);
             }
-            {
-                let cur = *ncut;
-                cut_sl[cur as usize] = id;
-                *ncut = cur + 1;
-            }
+            let cur = *ncut;
+            cut_sl[cur as usize] = id;
+            *ncut = cur + 1;
+
             crate::pg::externs::pfree(tok.cast());
             if *p == b',' as c_char {
                 p = p.add(1);
@@ -317,24 +316,26 @@ pub(crate) fn relops_parse_key_cut_rs(
     }
 }
 pub(crate) fn relops_alter_check_rs(index: &HostRel) -> Result<(), SiftError> {
-    if unsafe { crate::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_col_paths_redecide(index.as_ptr()))? } {
-        let snap = crate::store::ops::Directory::read(index)?;
-        let res = (|| -> Result<(), SiftError> {
-            let mut r_hl = pg_leaf!(RootStats; i32s_0: 3, p0: snap.columns().as_ptr().cast_mut(), i32s_2: snap.header().nsegs, b1: true);
-            unsafe { r_hl.try_call()? };
-            if r_hl.b0 {
-                let _r_rf = unsafe {
-                    pg_leaf!(RootStats; i32s_0: 2, p0: index.as_ptr(), p1: c"column definitions".as_ptr().cast_mut(), b1: true)
+    unsafe {
+        if crate::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_col_paths_redecide(index.as_ptr()))? {
+            let snap = crate::store::ops::Directory::read(index)?;
+            let res = (|| -> Result<(), SiftError> {
+                let mut r_hl = pg_leaf!(RootStats; i32s_0: 3, p0: snap.columns().as_ptr().cast_mut(), i32s_2: snap.header().nsegs, b1: true);
+                r_hl.try_call()?;
+                if r_hl.b0 {
+                    let _r_rf = {
+                        pg_leaf!(RootStats; i32s_0: 2, p0: index.as_ptr(), p1: c"column definitions".as_ptr().cast_mut(), b1: true)
                         .try_run()?
-                };
-            }
-            Ok(())
-        })();
+                    };
+                }
+                Ok(())
+            })();
 
-        res
-    } else {
-        let mut r_ar = pg_leaf!(RootColumn; i32s_0: 4, p0: index.as_ptr());
-        unsafe { r_ar.try_call() }
+            res
+        } else {
+            let mut r_ar = pg_leaf!(RootColumn; i32s_0: 4, p0: index.as_ptr());
+            r_ar.try_call()
+        }
     }
 }
 pub(crate) fn relops_check_build_features_rs(heap: Option<&HostRel>, index: &HostRel) -> Result<(), SiftError> {
@@ -451,48 +452,48 @@ pub(crate) fn rc_fold_finish_leaf_rs(
     st_sl: &mut [SiftColLeafStatsC],
     zs: &mut SiftColZonesC,
 ) -> Result<(), SiftError> {
-    let mut total = 0.0f64;
-    let mut rootless = 0.0f64;
-    for e in entries {
-        if e.kind != F1_SEG_TOMB {
-            total += e.ndocs as f64;
-            if (e.flags & SIFT_SEG_ROOTS) == 0 {
-                rootless += e.ndocs as f64;
-            }
-        }
-    }
-    let cols = sc.cols();
-    let mut has_kinds = [false; SIFT_COL_MAX_COLS];
-    for (c, (def, st_slot)) in cols.iter().zip(st_sl.iter_mut()).enumerate() {
-        has_kinds[c] = def.store != sift_abi::col::SIFT_COLS_VAR
-            && def.has_path()
-            && !unsafe { def.path_bytes() }.is_empty()
-            && def.lane == 0
-            && (def.flags & sift_abi::col::SIFT_COLD_DERIVED) == 0;
-        st_slot.rootless = if has_kinds[c] && total > 0.0 { rootless / total } else { 0.0 };
-    }
-    for e in entries {
-        if e.kind != SIFT_SEG_IMMUTABLE && e.kind != F1_SEG_TOMB && e.format < SIFT_COL_FORMAT_KINDS as u8 {
-            for (c, st_slot) in st_sl.iter_mut().enumerate() {
-                if has_kinds[c] {
-                    st_slot.nokinds = true;
+    unsafe {
+        let mut total = 0.0f64;
+        let mut rootless = 0.0f64;
+        for e in entries {
+            if e.kind != F1_SEG_TOMB {
+                total += e.ndocs as f64;
+                if (e.flags & SIFT_SEG_ROOTS) == 0 {
+                    rootless += e.ndocs as f64;
                 }
             }
         }
-    }
-    let keep_bytes = (zs.n.max(1) as usize) * size_of::<i64>();
-    let znc = zs.ncols.max(0) as usize;
-    let lo_sl = unsafe { opt_slice_mut(zs.lo, znc) };
-    let hi_sl = unsafe { opt_slice_mut(zs.hi, znc) };
-    for (lo, hi) in lo_sl.iter_mut().zip(hi_sl.iter_mut()) {
-        if !lo.is_null() {
-            unsafe {
+        let cols = sc.cols();
+        let mut has_kinds = [false; SIFT_COL_MAX_COLS];
+        for (c, (def, st_slot)) in cols.iter().zip(st_sl.iter_mut()).enumerate() {
+            has_kinds[c] = def.store != sift_abi::col::SIFT_COLS_VAR
+                && def.has_path()
+                && !def.path_bytes().is_empty()
+                && def.lane == 0
+                && (def.flags & sift_abi::col::SIFT_COLD_DERIVED) == 0;
+            st_slot.rootless = if has_kinds[c] && total > 0.0 { rootless / total } else { 0.0 };
+        }
+        for e in entries {
+            if e.kind != SIFT_SEG_IMMUTABLE && e.kind != F1_SEG_TOMB && e.format < SIFT_COL_FORMAT_KINDS as u8 {
+                for (c, st_slot) in st_sl.iter_mut().enumerate() {
+                    if has_kinds[c] {
+                        st_slot.nokinds = true;
+                    }
+                }
+            }
+        }
+        let keep_bytes = (zs.n.max(1) as usize) * size_of::<i64>();
+        let znc = zs.ncols.max(0) as usize;
+        let lo_sl = opt_slice_mut(zs.lo, znc);
+        let hi_sl = opt_slice_mut(zs.hi, znc);
+        for (lo, hi) in lo_sl.iter_mut().zip(hi_sl.iter_mut()) {
+            if !lo.is_null() {
                 *lo = crate::pg::repalloc_checked((*lo).cast(), keep_bytes)?.cast();
                 *hi = crate::pg::repalloc_checked((*hi).cast(), keep_bytes)?.cast();
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn rc_fold_pre_add_rs(
@@ -531,57 +532,59 @@ pub(crate) fn rc_fold_pre_add_rs(
 pub(super) fn rc_index_meta_read_rs(
     index: &HostRel,
 ) -> Result<(super::rel_cache::MetaMemoEntry, crate::store::ops::Directory), SiftError> {
-    let r_m = unsafe { pg_leaf!(RootColumn; i32s_0: 6, p0: index.as_ptr()).try_run()? };
-    let meta_p = r_m.p1;
-    let stats = unsafe { &mut *(r_m.p2.cast::<SiftColIndexStatsC>()) };
-    let heapoid = r_m.u32s_0;
-    let snap = crate::seg::core_exports::column_directory(index, false, false)?;
-    let entries = snap.columns();
-    for e in entries {
-        if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
-            stats.nrows += e.ndocs;
-            stats.bytes += e.bytes;
-            stats.nsegments += 1;
-            if (e.flags & crate::abi::bm::SIFT_SEG_KEYED) != 0 || e.format == crate::abi::bm::SIFT_COL_FORMAT_KEYED {
-                stats.keyed_frac += e.ndocs as f64;
-            }
-        } else if e.kind != F1_SEG_TOMB {
-            stats.nwbuf += 1;
-            if (e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED)
-                && e.reserved != 0
-            {
-                let r_sm = unsafe {
-                    pg_leaf!(RootColumn; i32s_0: 8, p0: index.as_ptr(), p1: (e as *const SiftSegEntry).cast_mut())
-                        .try_run()?
-                };
-                stats.wbuf_ovf_rows += r_sm.u64s_0;
+    unsafe {
+        let r_m = { pg_leaf!(RootColumn; i32s_0: 6, p0: index.as_ptr()).try_run()? };
+        let meta_p = r_m.p1;
+        let stats = &mut *(r_m.p2.cast::<SiftColIndexStatsC>());
+        let heapoid = r_m.u32s_0;
+        let snap = crate::seg::core_exports::column_directory(index, false, false)?;
+        let entries = snap.columns();
+        for e in entries {
+            if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
+                stats.nrows += e.ndocs;
+                stats.bytes += e.bytes;
+                stats.nsegments += 1;
+                if (e.flags & crate::abi::bm::SIFT_SEG_KEYED) != 0 || e.format == crate::abi::bm::SIFT_COL_FORMAT_KEYED
+                {
+                    stats.keyed_frac += e.ndocs as f64;
+                }
+            } else if e.kind != F1_SEG_TOMB {
+                stats.nwbuf += 1;
+                if (e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED)
+                    && e.reserved != 0
+                {
+                    let r_sm = {
+                        pg_leaf!(RootColumn; i32s_0: 8, p0: index.as_ptr(), p1: (e as *const SiftSegEntry).cast_mut())
+                            .try_run()?
+                    };
+                    stats.wbuf_ovf_rows += r_sm.u64s_0;
+                }
             }
         }
+        if stats.nrows > 0 {
+            stats.keyed_frac /= stats.nrows as f64;
+        }
+        stats.nunits = crate::seg::core_exports::sift_cseg_dir_units(snap.header().segs_slice()) as u32;
+        stats.wbuf_ovf = sift_cwbuf_overflow(
+            core::ptr::from_ref(snap.header()).cast::<crate::abi::src::SiftDirSnapshotC>().as_ref(),
+        );
+        stats.wbuf_jnull =
+            sift_cwbuf_jnull(core::ptr::from_ref(snap.header()).cast::<crate::abi::src::SiftDirSnapshotC>().as_ref());
+        let heap = sift_pg_base::pg::OpenRel::<sift_pg_base::pg::TableRel>::open(
+            heapoid,
+            sift_pg_base::pg::LockMode::ACCESS_SHARE,
+        )?;
+        let vres = {
+            let mut r_v = pg_leaf!(RootColumn; i32s_0: 7, p0: heap.as_ptr(), p2: r_m.p2);
+            r_v.try_call()
+        };
+        drop(heap);
+        vres?;
+        Ok((
+            super::rel_cache::MetaMemoEntry { meta: core::ptr::NonNull::new(meta_p), leaves: None, scope_leaves: None },
+            snap,
+        ))
     }
-    if stats.nrows > 0 {
-        stats.keyed_frac /= stats.nrows as f64;
-    }
-    stats.nunits = unsafe { crate::seg::core_exports::sift_cseg_dir_units(snap.header().segs_slice()) } as u32;
-    stats.wbuf_ovf = unsafe {
-        sift_cwbuf_overflow(core::ptr::from_ref(snap.header()).cast::<crate::abi::src::SiftDirSnapshotC>().as_ref())
-    };
-    stats.wbuf_jnull = unsafe {
-        sift_cwbuf_jnull(core::ptr::from_ref(snap.header()).cast::<crate::abi::src::SiftDirSnapshotC>().as_ref())
-    };
-    let heap = sift_pg_base::pg::OpenRel::<sift_pg_base::pg::TableRel>::open(
-        heapoid,
-        sift_pg_base::pg::LockMode::ACCESS_SHARE,
-    )?;
-    let vres = {
-        let mut r_v = pg_leaf!(RootColumn; i32s_0: 7, p0: heap.as_ptr(), p2: r_m.p2);
-        unsafe { r_v.try_call() }
-    };
-    drop(heap);
-    vres?;
-    Ok((
-        super::rel_cache::MetaMemoEntry { meta: core::ptr::NonNull::new(meta_p), leaves: None, scope_leaves: None },
-        snap,
-    ))
 }
 pub(crate) fn stmt_note_pg_rs(qd: sift_pg_base::pg::borrow::PgRef<'_, c_void>, late: bool) -> Result<(), SiftError> {
     unsafe {

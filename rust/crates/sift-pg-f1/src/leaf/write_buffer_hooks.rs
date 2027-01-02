@@ -76,12 +76,13 @@ pub(crate) fn rel_schema_and_hint<'a>(
     index: &'a HostRel,
     hint_out: &mut SiftCWbufHintC,
 ) -> Result<&'a SiftColSchema, SiftError> {
-    let schema = unsafe { pg::buffer_relation(index, ptr::from_mut(hint_out).cast()) }?.1;
-    unsafe { schema.cast::<SiftColSchema>().as_ref() }
-        .ok_or_else(|| SiftError::invariant("sift_col: missing relation schema"))
+    unsafe {
+        let schema = pg::buffer_relation(index, ptr::from_mut(hint_out).cast())?.1;
+        schema.cast::<SiftColSchema>().as_ref().ok_or_else(|| SiftError::invariant("sift_col: missing relation schema"))
+    }
 }
 pub(crate) fn rel_set_hint(index: &sift_abi::HostRel, hint: &SiftCWbufHintC) {
-    unsafe { pg::set_buffer_hint(index, ptr::from_ref(hint).cast()) };
+    pg::set_buffer_hint(index, hint);
 }
 pub(crate) fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError> {
     pg::cache_invalidate_relcache_by_relid(u64::from(heapoid))
@@ -257,11 +258,11 @@ pub(crate) fn ref_fetch_try(
                 x.live = true;
                 let vals = sift_pg_base::guard::opt_slice(refpay.data.add(x.off).cast::<u8>(), x.len);
                 wbuf_arena_put_impl(index, seg_gen, &x.tid, x.xmin, Some(vals), usize::MAX)?;
-                pg::fetch_reset(env)?;
+                pg::fetch_reset(&mut *env)?;
             }
             Ok(())
         })();
-        let end_res = pg::fetch_end(env);
+        let end_res = pg::fetch_end(&mut *env);
         res.and(end_res)
     }
 }

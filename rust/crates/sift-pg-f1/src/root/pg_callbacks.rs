@@ -71,41 +71,43 @@ pub struct RelMetaInfo<'a> {
     pub relam: u32,
 }
 pub fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo<'_>, SiftError> {
-    let r = unsafe { pg_leaf!(RootRelation; p0: rel.as_ptr()).try_run()? };
-    Ok(RelMetaInfo {
-        oid: r.u32s_0,
-        relnum: r.u32s_1,
-        nsp: r.u32s_2,
-        syshash: r.u32s_3,
-        indrelid: r.u32s_4,
-        opcintype0: r.u32s_5,
-        relkind: r.i32s_1 as c_char,
-        natts: r.i32s_2,
-        nkeyatts: r.i32s_3,
-        name: unsafe { core::ffi::CStr::from_ptr(r.p1.cast()) },
-        indkey: unsafe { crate::guard::opt_slice(r.p3.cast(), r.i32s_2.max(0) as usize) },
-        opfamily: unsafe { crate::guard::opt_slice(r.p4.cast(), r.i32s_3.max(0) as usize) },
-        indcollation: unsafe { crate::guard::opt_slice(r.p5.cast(), r.i32s_3.max(0) as usize) },
-        known_out: r.b0,
-        is_heap_am: r.b1,
-        indisvalid: r.b2,
-        indisunique: r.b3,
-        is_col_index: r.b4,
-        is_ready: r.b5,
-        relam: r.u64s_0 as u32,
-    })
+    unsafe {
+        let r = pg_leaf!(RootRelation; p0: rel.as_ptr()).try_run()?;
+        Ok(RelMetaInfo {
+            oid: r.u32s_0,
+            relnum: r.u32s_1,
+            nsp: r.u32s_2,
+            syshash: r.u32s_3,
+            indrelid: r.u32s_4,
+            opcintype0: r.u32s_5,
+            relkind: r.i32s_1 as c_char,
+            natts: r.i32s_2,
+            nkeyatts: r.i32s_3,
+            name: core::ffi::CStr::from_ptr(r.p1.cast()),
+            indkey: crate::guard::opt_slice(r.p3.cast(), r.i32s_2.max(0) as usize),
+            opfamily: crate::guard::opt_slice(r.p4.cast(), r.i32s_3.max(0) as usize),
+            indcollation: crate::guard::opt_slice(r.p5.cast(), r.i32s_3.max(0) as usize),
+            known_out: r.b0,
+            is_heap_am: r.b1,
+            indisvalid: r.b2,
+            indisunique: r.b3,
+            is_col_index: r.b4,
+            is_ready: r.b5,
+            relam: r.u64s_0 as u32,
+        })
+    }
 }
 pub(crate) fn rel_exists(oid: u32) -> bool {
     crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0
 }
 pub(crate) fn opt_cstr(rel: &HostRel, which: i32) -> Option<&CStr> {
-    let p = unsafe {
-        crate::common::global_result_out(ptr::null(), |out| {
+    unsafe {
+        let p = crate::common::global_result_out(ptr::null(), |out| {
             *out = pg_leaf!(RootOptions; i32s_0: 1, p0: rel.as_ptr(), i32s_2: which).try_run()?.p1.cast::<c_char>();
             Ok(())
-        })
-    };
-    (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) })
+        });
+        (!p.is_null()).then(|| CStr::from_ptr(p))
+    }
 }
 pub(crate) fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index)) }
@@ -132,23 +134,23 @@ pub(crate) fn mcxt_create<'p>(
     name: &'static CStr,
     small: bool,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
-    let p = unsafe {
-        crate::pg::pg_try_call(|| {
+    unsafe {
+        let p = crate::pg::pg_try_call(|| {
             let p = parent.map_or_else(|| crate::pg::mcxt_current(), HostMemCtx::as_ptr);
             let (init, max) = if small { (1024, 8192) } else { (8192, 8 * 1024 * 1024) };
             sift_pg_sys::pg::AllocSetContextCreateInternal(p.cast(), name.as_ptr(), 0, init, max).cast()
-        })
-    }?;
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(p) }.ok_or_else(|| SiftError::oom("out of memory", String::new()))
+        })?;
+        sift_pg_base::pg::PgMemCtx::from_owned(p).ok_or_else(|| SiftError::oom("out of memory", String::new()))
+    }
 }
 pub(crate) fn mcxt_create_mem<'p>(
     parent: &'p HostMemCtx,
     name: &'static CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
-    let p = unsafe {
-        crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr()))
-    }?;
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(p) }.ok_or_else(|| SiftError::oom("out of memory", String::new()))
+    unsafe {
+        let p = crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr()))?;
+        sift_pg_base::pg::PgMemCtx::from_owned(p).ok_or_else(|| SiftError::oom("out of memory", String::new()))
+    }
 }
 pub(super) struct PendingCacheContext(core::ptr::NonNull<HostMemCtx>);
 impl PendingCacheContext {
@@ -203,10 +205,11 @@ pub(crate) fn relation_open(oid: u32) -> Result<OpenRel, SiftError> {
     Ok(OpenRel::open(oid, LockMode::ACCESS_SHARE)?)
 }
 pub fn col_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
-    let index =
-        unsafe { crate::leaf::pg::run(|eb| crate::leaf::pg::raw::inspect_expect(u64::from(oid), ptr::null(), eb))? };
-    unsafe { OpenRel::from_raw(index, LockMode::ACCESS_SHARE) }
-        .ok_or_else(|| SiftError::invariant("inspection index did not open"))
+    unsafe {
+        let index = crate::leaf::pg::run(|eb| crate::leaf::pg::raw::inspect_expect(u64::from(oid), ptr::null(), eb))?;
+        OpenRel::from_raw(index, LockMode::ACCESS_SHARE)
+            .ok_or_else(|| SiftError::invariant("inspection index did not open"))
+    }
 }
 pub unsafe fn palloc_cur<'a>(bytes: usize, zero: bool) -> Result<&'a mut [core::mem::MaybeUninit<u8>], SiftError> {
     unsafe { crate::common::pg_alloc_aligned(None, bytes, 0, zero) }

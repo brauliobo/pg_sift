@@ -37,14 +37,16 @@ impl OwnedTuplesort {
         unsafe { pg::tuplesort_performsort(self.0.as_ptr()) }
     }
     pub(crate) fn next(&mut self) -> Result<Option<OwnedSortRec>, SiftError> {
-        let (found, ptr, len) = unsafe { pg::tuplesort_getdatum(self.0.as_ptr())? };
-        Ok((found != 0).then(|| {
-            let bytes = NonNull::slice_from_raw_parts(unsafe { NonNull::new_unchecked(ptr) }, len as usize);
-            OwnedSortRec(bytes)
-        }))
+        unsafe {
+            let (found, ptr, len) = pg::tuplesort_getdatum(self.0.as_ptr())?;
+            Ok((found != 0).then(|| {
+                let bytes = NonNull::slice_from_raw_parts(NonNull::new_unchecked(ptr), len as usize);
+                OwnedSortRec(bytes)
+            }))
+        }
     }
     pub(crate) fn rewind(&mut self) -> Result<(), SiftError> {
-        unsafe { pg::tuplesort_rescan(self.0.as_ptr()) }
+        pg::tuplesort_rescan(unsafe { self.0.as_mut() })
     }
     pub(crate) fn end(self) -> Result<(), SiftError> {
         let ts = core::mem::ManuallyDrop::new(self).0;
@@ -75,16 +77,15 @@ pub(crate) fn cbatch_create_try<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
     schema: &SiftColSchema,
 ) -> Result<&'a mut SiftColBatchC, SiftError> {
-    let raw = unsafe { pg::cbatch_create(cx, ptr::from_ref(schema).cast())? };
-    unsafe { raw.cast::<SiftColBatchC>().as_mut() }
-        .ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))
+    unsafe {
+        let raw = pg::cbatch_create(cx, ptr::from_ref(schema).cast())?;
+        raw.cast::<SiftColBatchC>().as_mut().ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))
+    }
 }
 pub(crate) fn cbatch_reset_try(b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid batch pointer.
     unsafe { pg::cbatch_reset(ptr::from_mut(b).cast(), u64::from(sb)) }
 }
 pub(crate) fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid batch and row pointers.
     unsafe { pg::cbatch_add(ptr::from_mut(b).cast(), ptr::from_ref(row).cast()) }
 }
 pub(crate) fn cbatch_mark_dead_try(b: &mut SiftColBatchC, keys: &[u64]) -> Result<(), SiftError> {
@@ -106,12 +107,14 @@ pub(crate) fn cache_commit_try() -> Result<bool, SiftError> {
     Ok(pg::cache_commit()? != 0)
 }
 pub(crate) fn allocset_cache_try<'a>(parent: McxtRef<'a>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> {
-    // SAFETY: caller passes valid parent context and C string name.
-    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        sift_cpg_mcxt_create(Some(&*parent), name.as_ptr(), true, out, err)
-    })?;
-    // SAFETY: the child lives as long as its parent.
-    Ok(unsafe { sift_pg_base::pg::context(cx) })
+    unsafe {
+        // SAFETY: caller passes valid parent context and C string name.
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
+            sift_cpg_mcxt_create(Some(&*parent), name.as_ptr(), true, out, err)
+        })?;
+        // SAFETY: the child lives as long as its parent.
+        Ok(sift_pg_base::pg::context(cx))
+    }
 }
 pub(crate) fn gen_context_create_try() -> Result<sift_pg_base::pg::PgMemCtx<'static>, sift_host::SiftError> {
     unsafe { sift_pg_base::pg::PgMemCtx::from_owned(pg::generation_context_create()? as *mut HostMemCtx) }

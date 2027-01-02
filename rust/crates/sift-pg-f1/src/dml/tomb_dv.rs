@@ -73,45 +73,45 @@ impl<'a> DeletionSlots<'a> {
         }
     }
     pub fn encode(&mut self, generation: u64, part: u32, xid: u32, cid: u32, rows: &[u32]) -> Result<u32, SiftError> {
-        if rows.is_empty() {
-            return Ok(0);
-        }
-        let encoded = dv_encode(generation, part, xid, cid, rows)?;
-        let added = encoded.len();
-        if added == 0 {
-            return Ok(0);
-        }
-        let (cur_n, cur_cap) = (self.len as usize, self.capacity());
-        let need = cur_n
-            .checked_add(added)
-            .filter(|n| u32::try_from(*n).is_ok())
-            .ok_or_else(|| SiftError::oom("sift: too many deletion records", ""))?;
-        let mut buf = self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-        if need > cur_cap {
-            let new_cap = cur_cap.saturating_mul(2).max(64).max(need).min(u32::MAX as usize);
-            let new_bytes = new_cap * size_of::<CSiftTomb>();
-            let new_ptr = core::ptr::NonNull::from(
-                host_alloc_in(self.cxt, new_bytes, false)
-                    .ok_or_else(|| SiftError::oom("sift: no memory for deletion records", ""))?,
-            )
-            .cast::<CSiftTomb>();
-            if !buf.is_null() {
-                // SAFETY: the old buffer has cur_n initialized slots and is exclusively owned.
-                unsafe {
+        unsafe {
+            if rows.is_empty() {
+                return Ok(0);
+            }
+            let encoded = dv_encode(generation, part, xid, cid, rows)?;
+            let added = encoded.len();
+            if added == 0 {
+                return Ok(0);
+            }
+            let (cur_n, cur_cap) = (self.len as usize, self.capacity());
+            let need = cur_n
+                .checked_add(added)
+                .filter(|n| u32::try_from(*n).is_ok())
+                .ok_or_else(|| SiftError::oom("sift: too many deletion records", ""))?;
+            let mut buf = self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            if need > cur_cap {
+                let new_cap = cur_cap.saturating_mul(2).max(64).max(need).min(u32::MAX as usize);
+                let new_bytes = new_cap * size_of::<CSiftTomb>();
+                let new_ptr = core::ptr::NonNull::from(
+                    host_alloc_in(self.cxt, new_bytes, false)
+                        .ok_or_else(|| SiftError::oom("sift: no memory for deletion records", ""))?,
+                )
+                .cast::<CSiftTomb>();
+                if !buf.is_null() {
+                    // SAFETY: the old buffer has cur_n initialized slots and is exclusively owned.
                     sift_pg_base::guard::copy_opt(buf, new_ptr.as_ptr(), cur_n);
                     sift_host_free(buf);
                 }
+                buf = new_ptr.as_ptr();
+                self.data = Some(new_ptr);
+                self.cap = new_cap as u32;
             }
-            buf = new_ptr.as_ptr();
-            self.data = Some(new_ptr);
-            self.cap = new_cap as u32;
+            for (i, tomb) in encoded.into_iter().enumerate() {
+                // SAFETY: the reserved tail has one slot per encoded record.
+                ptr::write(buf.add(cur_n + i), from_rs_tomb(tomb));
+            }
+            self.len = need as u32;
+            Ok(added as u32)
         }
-        for (i, tomb) in encoded.into_iter().enumerate() {
-            // SAFETY: the reserved tail has one slot per encoded record.
-            unsafe { ptr::write(buf.add(cur_n + i), from_rs_tomb(tomb)) };
-        }
-        self.len = need as u32;
-        Ok(added as u32)
     }
 }
 pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u32 {

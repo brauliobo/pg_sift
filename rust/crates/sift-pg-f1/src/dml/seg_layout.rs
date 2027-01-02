@@ -145,149 +145,153 @@ pub(crate) fn layout_build_rs<'a>(
     cxt: &'a HostMemCtx,
     paths: Option<&CStr>,
 ) -> Result<&'a TableLayout, SiftError> {
-    let cxt_ptr = cxt.as_ptr();
-    let descriptor = super::seal::descriptor(rel);
-    let natts = crate::table::f2::leaf_fast::natts(descriptor);
-    // SAFETY: all layout storage is borrowed from cxt and returned with its lifetime.
-    let cx = unsafe { McxtRef::from_raw(cxt_ptr) };
-    let leaf_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
-    let first_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
-    let shred = if let Some(p) = paths {
-        crate::table::f2::pg::shred_create(
-            cxt_ptr.cast(),
-            ptr::from_ref(descriptor).cast_mut().cast(),
-            p.as_ptr().cast_mut(),
-            natts as i32,
-        )?
-    } else {
-        ptr::null_mut()
-    };
-    // SAFETY: the new adapter belongs to cxt and is used only during layout construction.
-    let attrs = unsafe {
-        match shred.cast::<SiftColShredAdapter>().as_ref() {
-            Some(ad) => attributes(ad, natts)?,
-            None => &[],
-        }
-    };
-    let npath: usize = attrs.iter().skip(1).map(|attr| attr.n.max(0) as usize).sum();
-    let mut def0 = SiftColDef::default().with_path_cstr(c"");
-    def0.parent = -1;
-    let mut defs = vec![def0; natts + npath + 1];
-    let mut n = 0usize;
-    for a in 1..=natts {
-        leaf_sl[a] = -1;
-        let ai = super::datum_io::attribute(descriptor, a)?;
-        if ai.dropped {
-            continue;
-        }
-        let base_oid = crate::table::f2::pg::base_type(ai.typid)?;
+    unsafe {
+        let cxt_ptr = cxt.as_ptr();
+        let descriptor = super::seal::descriptor(rel);
+        let natts = crate::table::f2::leaf_fast::natts(descriptor);
+        // SAFETY: all layout storage is borrowed from cxt and returned with its lifetime.
+        let cx = McxtRef::from_raw(cxt_ptr);
+        let leaf_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
+        let first_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
+        let shred = if let Some(p) = paths {
+            crate::table::f2::pg::shred_create(
+                cxt_ptr.cast(),
+                ptr::from_ref(descriptor).cast_mut().cast(),
+                p.as_ptr().cast_mut(),
+                natts as i32,
+            )?
+        } else {
+            ptr::null_mut()
+        };
+        // SAFETY: the new adapter belongs to cxt and is used only during layout construction.
+        let attrs = {
+            match shred.cast::<SiftColShredAdapter>().as_ref() {
+                Some(ad) => attributes(ad, natts)?,
+                None => &[],
+            }
+        };
+        let npath: usize = attrs.iter().skip(1).map(|attr| attr.n.max(0) as usize).sum();
+        let mut def0 = SiftColDef::default().with_path_cstr(c"");
+        def0.parent = -1;
+        let mut defs = vec![def0; natts + npath + 1];
+        let mut n = 0usize;
+        for a in 1..=natts {
+            leaf_sl[a] = -1;
+            let ai = super::datum_io::attribute(descriptor, a)?;
+            if ai.dropped {
+                continue;
+            }
+            let base_oid = crate::table::f2::pg::base_type(ai.typid)?;
 
-        let (store, scale) = crate::dml::datum_io::att_store_rs(ai.form, base_oid, ai.byval, ai.length);
-        let ty = sift_col_type_of_oid(base_oid);
-        leaf_sl[a] = n as i32;
-        let mut d = SiftColDef::default().with_path_cstr(c"");
-        d.id = n as i16;
-        d.parent = -1;
-        d.kind = SIFT_COLK_SCALAR;
-        d.store = store;
-        d.attno = a as i16;
-        d.col_type = ty;
-        d.scale = scale;
-        d.set_name(core::ptr::NonNull::new(ai.name.as_ptr().cast_mut()));
-        defs[n] = d;
-        if def_needs_wide(&defs[n]) {
-            defs[n].col_type = SIFT_COLT_OTHER;
-        }
-        n += 1;
-    }
-    for (a, attr) in attrs.iter().enumerate().skip(1) {
-        let k = attr.n.max(0) as usize;
-        first_sl[a] = n as i32;
-        if k == 0 {
-            continue;
-        }
-        let name = super::datum_io::attribute(descriptor, a)?.name;
-        for (i, def) in defs[n..n + k].iter_mut().enumerate() {
-            let mut path = *def;
-            // SAFETY: the adapter owns k path definitions for this attribute.
-            unsafe { sift_col_shred_leaf(&*shred.cast(), a as i32, i as i32, &mut *ptr::from_mut(&mut path).cast()) };
-            let mut d = path;
-            d.id = (n + i) as i16;
+            let (store, scale) = crate::dml::datum_io::att_store_rs(ai.form, base_oid, ai.byval, ai.length);
+            let ty = sift_col_type_of_oid(base_oid);
+            leaf_sl[a] = n as i32;
+            let mut d = SiftColDef::default().with_path_cstr(c"");
+            d.id = n as i16;
+            d.parent = -1;
+            d.kind = SIFT_COLK_SCALAR;
+            d.store = store;
             d.attno = a as i16;
-            d.set_name(core::ptr::NonNull::new(name.as_ptr().cast_mut()));
-            d.parent = if path.parent < 0 { -1 } else { (n as i16) + path.parent };
-            *def = d;
+            d.col_type = ty;
+            d.scale = scale;
+            d.set_name(core::ptr::NonNull::new(ai.name.as_ptr().cast_mut()));
+            defs[n] = d;
+            if def_needs_wide(&defs[n]) {
+                defs[n].col_type = SIFT_COLT_OTHER;
+            }
+            n += 1;
         }
-        n += k;
+        for (a, attr) in attrs.iter().enumerate().skip(1) {
+            let k = attr.n.max(0) as usize;
+            first_sl[a] = n as i32;
+            if k == 0 {
+                continue;
+            }
+            let name = super::datum_io::attribute(descriptor, a)?.name;
+            for (i, def) in defs[n..n + k].iter_mut().enumerate() {
+                let mut path = *def;
+                // SAFETY: the adapter owns k path definitions for this attribute.
+                sift_col_shred_leaf(&*shred.cast(), a as i32, i as i32, &mut *ptr::from_mut(&mut path).cast());
+                let mut d = path;
+                d.id = (n + i) as i16;
+                d.attno = a as i16;
+                d.set_name(core::ptr::NonNull::new(name.as_ptr().cast_mut()));
+                d.parent = if path.parent < 0 { -1 } else { (n as i16) + path.parent };
+                *def = d;
+            }
+            n += k;
+        }
+        let exc = n as i32;
+        let mut exc_def = SiftColDef::default().with_path_cstr(c"exceptions");
+        exc_def.id = n as i16;
+        exc_def.parent = -1;
+        exc_def.kind = SIFT_COLK_SCALAR;
+        exc_def.store = SIFT_COLS_VAR;
+        exc_def.attno = 0;
+        exc_def.col_type = SIFT_COLT_BYTEA;
+        defs[n] = exc_def;
+        n += 1;
+        let lim = sift_pg_base::c::limit_of(c"col_leaves", SIFT_COL_MAX_COLS as i64) as usize;
+        if n > lim {
+            let rname = crate::table::f2::leaf_fast::relation_name(rel);
+            let extra_msg = if npath > 0 { " and its declared paths hold the rest" } else { "" };
+            return Err(raise_pg_err(
+                TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+                &format!("a sift_table holds at most {} columns", lim - 1),
+                Some(&format!("Table \"{rname}\" has {}{extra_msg}.", n - 1 - npath)),
+                None,
+            ));
+        }
+        let schema = crate::table::f2::pg::schema_create(cxt_ptr.cast(), defs.as_mut_ptr().cast(), n as i32)?;
+        Ok(cx.alloc(TableLayout {
+            schema: NonNull::new(schema.cast()).ok_or_else(|| SiftError::invariant("missing layout schema"))?,
+            leaf: NonNull::from(leaf_sl),
+            first: NonNull::from(first_sl),
+            exc: exc as usize,
+            shred: NonNull::new(shred.cast()),
+        })?)
     }
-    let exc = n as i32;
-    let mut exc_def = SiftColDef::default().with_path_cstr(c"exceptions");
-    exc_def.id = n as i16;
-    exc_def.parent = -1;
-    exc_def.kind = SIFT_COLK_SCALAR;
-    exc_def.store = SIFT_COLS_VAR;
-    exc_def.attno = 0;
-    exc_def.col_type = SIFT_COLT_BYTEA;
-    defs[n] = exc_def;
-    n += 1;
-    let lim = sift_pg_base::c::limit_of(c"col_leaves", SIFT_COL_MAX_COLS as i64) as usize;
-    if n > lim {
-        let rname = crate::table::f2::leaf_fast::relation_name(rel);
-        let extra_msg = if npath > 0 { " and its declared paths hold the rest" } else { "" };
-        return Err(raise_pg_err(
-            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-            &format!("a sift_table holds at most {} columns", lim - 1),
-            Some(&format!("Table \"{rname}\" has {}{extra_msg}.", n - 1 - npath)),
-            None,
-        ));
-    }
-    let schema = crate::table::f2::pg::schema_create(cxt_ptr.cast(), defs.as_mut_ptr().cast(), n as i32)?;
-    Ok(cx.alloc(TableLayout {
-        schema: NonNull::new(schema.cast()).ok_or_else(|| SiftError::invariant("missing layout schema"))?,
-        leaf: NonNull::from(leaf_sl),
-        first: NonNull::from(first_sl),
-        exc: exc as usize,
-        shred: NonNull::new(shred.cast()),
-    })?)
 }
 pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result<Vec<SiftCcPolicyC>, SiftError> {
-    let st = tbl_rel(rel)?;
-    let cols = layout.schema.cols();
-    let desc = super::seal::descriptor(rel);
-    let mut pol = vec![SiftCcPolicyC::default(); cols.len()];
-    let mut names: Vec<*const c_char> = Vec::with_capacity(cols.len().max(1));
-    for (i, def) in cols.iter().enumerate() {
-        let nm = if i == layout.exc {
-            c"exceptions".as_ptr()
-        } else if let Some(path) = layout.schema.path(i) {
-            path.as_ptr()
-        } else {
-            super::datum_io::attribute(desc, def.attno as usize)?.name.as_ptr()
+    unsafe {
+        let st = tbl_rel(rel)?;
+        let cols = layout.schema.cols();
+        let desc = super::seal::descriptor(rel);
+        let mut pol = vec![SiftCcPolicyC::default(); cols.len()];
+        let mut names: Vec<*const c_char> = Vec::with_capacity(cols.len().max(1));
+        for (i, def) in cols.iter().enumerate() {
+            let nm = if i == layout.exc {
+                c"exceptions".as_ptr()
+            } else if let Some(path) = layout.schema.path(i) {
+                path.as_ptr()
+            } else {
+                super::datum_io::attribute(desc, def.attno as usize)?.name.as_ptr()
+            };
+            names.push(nm);
+        }
+        let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_COMPRESSION);
+        // SAFETY: `spec`, `names`, and `pol` are valid for `cols.len()` entries.
+        let err = {
+            sift_cc_policy_for_columns(
+                spec.as_ptr(),
+                names.as_ptr(),
+                cols.len() as i32,
+                pol.as_mut_ptr().cast(),
+                ptr::null_mut(),
+            )
         };
-        names.push(nm);
+        if !err.is_null() {
+            // SAFETY: `spec` and `err` are C strings.
+            let (sp_s, err_s) = (cstr_str(spec.as_ptr()), cstr_str(err));
+            return Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                &format!("invalid compression option \"{sp_s}\": {err_s}"),
+                None,
+                None,
+            ));
+        }
+        Ok(pol)
     }
-    let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_COMPRESSION);
-    // SAFETY: `spec`, `names`, and `pol` are valid for `cols.len()` entries.
-    let err = unsafe {
-        sift_cc_policy_for_columns(
-            spec.as_ptr(),
-            names.as_ptr(),
-            cols.len() as i32,
-            pol.as_mut_ptr().cast(),
-            ptr::null_mut(),
-        )
-    };
-    if !err.is_null() {
-        // SAFETY: `spec` and `err` are C strings.
-        let (sp_s, err_s) = unsafe { (cstr_str(spec.as_ptr()), cstr_str(err)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            &format!("invalid compression option \"{sp_s}\": {err_s}"),
-            None,
-            None,
-        ));
-    }
-    Ok(pol)
 }
 pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPaggSpecC) -> Result<(), SiftError> {
     let st = tbl_rel(rel)?;

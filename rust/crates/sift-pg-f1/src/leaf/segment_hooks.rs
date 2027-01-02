@@ -26,7 +26,7 @@ pub(crate) fn sift_r3_work_mem_kb() -> u64 {
     unsafe { work_mem as u64 }
 }
 pub(crate) fn sift_r3_rel_locator(seg: Segment<'_>) -> (u32, u32) {
-    let (db, file) = unsafe { pg::rd_locator(core::ptr::from_ref(seg.record()).cast_mut().cast()) };
+    let (db, file) = pg::rd_locator(seg.record());
     (db as u32, file as u32)
 }
 pub(crate) use crate::core::unit_read::sift_rs_cunit_row_keys as sift_r3_cunit_row_keys;
@@ -187,7 +187,7 @@ pub(crate) fn sift_r3_live_bits(
     live_bits(seg.live_pages(), rank_base, nrows, bits)
 }
 pub(crate) fn sift_r3_mark_dirty_clear(seg: Segment<'_>, sbidx: u32, bits: &[u64]) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::seg_mark_dirty(core::ptr::from_ref(seg.record()).cast_mut().cast())? };
+    pg::seg_mark_dirty(seg.record())?;
     let l = &seg.live_pages();
     live_clear_rs(
         l,

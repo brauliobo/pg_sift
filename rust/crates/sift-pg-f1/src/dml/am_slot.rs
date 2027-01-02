@@ -103,14 +103,12 @@ pub extern "C" fn sift_rs_f1_slot_release(sl: &mut HostSlot) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_clear(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL passes a live SiftTblSlot.
-    {
-        let (_, tail) = slot_parts(sl);
-        tail.g = None;
-        if let Some(values) = &mut tail.owned {
-            values.clear();
-        }
-        crate::dml::common::dml_void(None, || crate::table::f2::pg::virtual_clear(sl.as_ptr().cast()).map(|_| ()));
+    let (_, tail) = slot_parts(sl);
+    tail.g = None;
+    if let Some(values) = &mut tail.owned {
+        values.clear();
     }
+    crate::dml::common::dml_void(None, || crate::table::f2::pg::virtual_clear(sl.as_ptr().cast()).map(|_| ()));
 }
 fn with_slot_relation<T>(oid: u32, read: impl FnOnce(&HostRel) -> Result<T, SiftError>) -> Result<T, SiftError> {
     let rel = crate::table::f2::pg::relation_get(oid)?;
@@ -277,27 +275,23 @@ fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL slot callback.
-    {
-        crate::dml::common::dml_void(None, || {
-            slot_realize_impl(sl)?;
-            crate::table::f2::pg::virtual_materialize(sl.as_ptr().cast())?;
-            Ok(())
-        });
-    }
+    crate::dml::common::dml_void(None, || {
+        slot_realize_impl(sl)?;
+        crate::table::f2::pg::virtual_materialize(sl.as_ptr().cast())?;
+        Ok(())
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostSlot) {
     // SAFETY: PostgreSQL passes two live `TupleTableSlot` pointers.
-    {
-        sift_rs_f1_slot_clear(dst);
-        crate::dml::common::dml_void(None, || {
-            crate::table::f2::pg::virtual_copy(dst, src)?;
-            let (d, s) = (pg_slot(dst), pg_slot(src));
-            d.tts_tid = s.tts_tid;
-            d.tts_tableOid = s.tts_tableOid;
-            Ok(())
-        });
-    }
+    sift_rs_f1_slot_clear(dst);
+    crate::dml::common::dml_void(None, || {
+        crate::table::f2::pg::virtual_copy(dst, src)?;
+        let (d, s) = (pg_slot(dst), pg_slot(src));
+        d.tts_tid = s.tts_tid;
+        d.tts_tableOid = s.tts_tableOid;
+        Ok(())
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::sys::pg::HeapTupleData {
@@ -346,24 +340,26 @@ pub(crate) fn slot_store_group_rs(
     Ok(())
 }
 pub(crate) fn slot_store_tuple_rs(sl: &mut HostSlot, tup: &HeapTupleData) -> Result<(), SiftError> {
-    let sl_ptr = ptr::from_mut(sl);
-    crate::table::f2::pg::clear_slot(sl_ptr.cast())?;
-    let (SlotAttrs { desc, mcxt, values, nulls }, ss) = SlotAttrs::borrow(sl);
-    // SAFETY: the slot owns the context until the previous context is restored.
-    let _old_mcxt = crate::common::switch_mcxt(mcxt);
-    let copy_res = crate::table::f2::pg::copy_tuple(ptr::from_ref(tup).cast_mut().cast());
-    drop(_old_mcxt);
-    let copy = copy_res?;
-    unsafe { crate::table::f2::tuple::deform_heap(&*copy.cast(), desc, values, nulls) }?;
-    // SAFETY: `copy_tuple` allocated `copy` in `slot.tts_mcxt` and transfers ownership to the slot.
-    if let Some(copy_owned) = unsafe { PgBox::from_raw(copy.cast()) } {
-        ss.retain(mcxt, copy_owned)?;
+    unsafe {
+        let sl_ptr = ptr::from_mut(sl);
+        crate::table::f2::pg::clear_slot(sl_ptr.cast())?;
+        let (SlotAttrs { desc, mcxt, values, nulls }, ss) = SlotAttrs::borrow(sl);
+        // SAFETY: the slot owns the context until the previous context is restored.
+        let _old_mcxt = crate::common::switch_mcxt(mcxt);
+        let copy_res = crate::table::f2::pg::copy_tuple(ptr::from_ref(tup).cast_mut().cast());
+        drop(_old_mcxt);
+        let copy = copy_res?;
+        crate::table::f2::tuple::deform_heap(&*copy.cast(), desc, values, nulls)?;
+        // SAFETY: `copy_tuple` allocated `copy` in `slot.tts_mcxt` and transfers ownership to the slot.
+        if let Some(copy_owned) = PgBox::from_raw(copy.cast()) {
+            ss.retain(mcxt, copy_owned)?;
+        }
+        crate::table::f2::pg::store_virtual(ptr::from_mut(sl).cast())?;
+        let slot = pg_slot(sl);
+        slot.tts_tid = tup.t_self;
+        slot.tts_tableOid = tup.t_tableOid;
+        Ok(())
     }
-    crate::table::f2::pg::store_virtual(ptr::from_mut(sl).cast())?;
-    let slot = pg_slot(sl);
-    slot.tts_tid = tup.t_self;
-    slot.tts_tableOid = tup.t_tableOid;
-    Ok(())
 }
 /* ---- Format 1 TableAmRoutine DML & Relation entrypoints ---- */
 fn insert_one_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, tok: u32) -> Result<(), SiftError> {
@@ -482,41 +478,35 @@ pub extern "C" fn sift_rs_f1_tbl_new_loc(
     mm: &mut u32,
 ) {
     // SAFETY: PostgreSQL passes an open relation, locator, and output pointers.
-    {
-        crate::dml::common::dml_void(Some(rel), || {
-            let bsz = sift_abi::pg::BLCKSZ;
-            if bsz != BLCKSZ {
-                return Err(raise_pg_err(
-                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                    "sift_table needs BLCKSZ 8192",
-                    Some(&format!("This server has BLCKSZ {bsz}.")),
-                    Some("Use a PostgreSQL build with the default 8 kB block size."),
-                ));
-            }
-            layout_check_rs(rel)?;
-            let a = crate::table::f2::pg::create_storage(ptr::from_ref(nl).cast_mut(), (pers as u8) as i8)?;
-            *fx = a.xmin;
-            *mm = a.oldest;
-            Ok(())
-        });
-    }
+    crate::dml::common::dml_void(Some(rel), || {
+        let bsz = sift_abi::pg::BLCKSZ;
+        if bsz != BLCKSZ {
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                "sift_table needs BLCKSZ 8192",
+                Some(&format!("This server has BLCKSZ {bsz}.")),
+                Some("Use a PostgreSQL build with the default 8 kB block size."),
+            ));
+        }
+        layout_check_rs(rel)?;
+        let a = crate::table::f2::pg::create_storage(ptr::from_ref(nl).cast_mut(), (pers as u8) as i8)?;
+        *fx = a.xmin;
+        *mm = a.oldest;
+        Ok(())
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_trunc(rel: &HostRel) {
     // SAFETY: PostgreSQL passes an open relation.
-    {
-        crate::dml::common::dml_void(Some(rel), || crate::table::f2::pg::truncate(rel.as_ptr()).map(|_| ()));
-        sift_rs_f1_relcache_mark_invalid(rel.oid());
-    }
+    crate::dml::common::dml_void(Some(rel), || crate::table::f2::pg::truncate(rel.as_ptr()).map(|_| ()));
+    sift_rs_f1_relcache_mark_invalid(rel.oid());
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_copy_data(rel: &HostRel, nl: &sift_abi::ffi::CRelFileLocator) {
     // SAFETY: PostgreSQL passes an open relation and locator.
-    {
-        crate::dml::common::dml_void(Some(rel), || {
-            crate::table::f2::pg::copy_storage(rel.as_ptr(), ptr::from_ref(nl).cast_mut()).map(|_| ())
-        })
-    };
+    crate::dml::common::dml_void(Some(rel), || {
+        crate::table::f2::pg::copy_storage(rel.as_ptr(), ptr::from_ref(nl).cast_mut()).map(|_| ())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_est_size(

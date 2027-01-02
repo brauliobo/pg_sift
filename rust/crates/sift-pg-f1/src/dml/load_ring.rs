@@ -413,72 +413,73 @@ pub(crate) fn ring_start(
     unit_kb: c_int,
     rows_buf: &[u8],
 ) -> Result<Option<LoadRingLeader>, SiftError> {
-    let rel_ptr = rel.as_ptr();
-    let nw = unsafe { sift_pg_sys::pg::max_parallel_maintenance_workers }.min((LOAD_MAX_GROUPS - 1) as c_int);
-    let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
-    let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
-    let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
-    if ns <= 0 {
-        return Ok(None);
-    }
-    let head = maxalign(size_of::<CLoadRing>() + (ns as usize) * size_of::<CLoadSlot>());
-    st.reload_dir(rel);
-    if rows_buf.len() > cap
-        || !ring_room(st, 0)
-        || !crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?
-    {
-        return Ok(None);
-    }
-    // SAFETY: `cxt` is the owning load memory context.
-    let _old_mcxt = crate::common::switch_mcxt(cxt.mcxt());
-    let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
-        let mapping =
-            LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?;
-        if let Some(mut mapping) = mapping {
-            let ldr = mapping.leader.as_ptr().cast();
-            // SAFETY: only this leader can access the header and slots before launch.
-            let rg = unsafe {
-                mapping.header.as_ptr().add(1).cast::<CLoadSlot>().write_bytes(0, ns as usize);
-                mapping.header.as_mut()
-            };
-            let relid = crate::table::leaf::rel_id(rel);
-            rg.common.fill(0);
-            rg.common[..4].copy_from_slice(&relid.to_ne_bytes());
-            crate::table::f2::pg::cv_init(&rg.cv)?;
-            rg.closed.store(0, Ordering::Release);
-            rg.nslots = ns;
-            rg.cap = cap;
-            rg.data_off = head;
-            let launched = crate::table::f2::pg::launch_workers(ldr)?;
-            if launched > 0 {
-                // SAFETY: workers cannot claim slot zero until publication.
-                unsafe {
+    unsafe {
+        let rel_ptr = rel.as_ptr();
+        let nw = sift_pg_sys::pg::max_parallel_maintenance_workers.min((LOAD_MAX_GROUPS - 1) as c_int);
+        let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
+        let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
+        let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
+        if ns <= 0 {
+            return Ok(None);
+        }
+        let head = maxalign(size_of::<CLoadRing>() + (ns as usize) * size_of::<CLoadSlot>());
+        st.reload_dir(rel);
+        if rows_buf.len() > cap
+            || !ring_room(st, 0)
+            || !crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?
+        {
+            return Ok(None);
+        }
+        // SAFETY: `cxt` is the owning load memory context.
+        let _old_mcxt = crate::common::switch_mcxt(cxt.mcxt());
+        let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
+            let mapping =
+                LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?;
+            if let Some(mut mapping) = mapping {
+                let ldr = mapping.leader.as_ptr().cast();
+                // SAFETY: only this leader can access the header and slots before launch.
+                let rg = {
+                    mapping.header.as_ptr().add(1).cast::<CLoadSlot>().write_bytes(0, ns as usize);
+                    mapping.header.as_mut()
+                };
+                let relid = crate::table::leaf::rel_id(rel);
+                rg.common.fill(0);
+                rg.common[..4].copy_from_slice(&relid.to_ne_bytes());
+                crate::table::f2::pg::cv_init(&rg.cv)?;
+                rg.closed.store(0, Ordering::Release);
+                rg.nslots = ns;
+                rg.cap = cap;
+                rg.data_off = head;
+                let launched = crate::table::f2::pg::launch_workers(ldr)?;
+                if launched > 0 {
+                    // SAFETY: workers cannot claim slot zero until publication.
                     sift_pg_base::guard::write_slice(
                         mapping.header().row_buffer(0).as_ptr().cast_mut().cast::<u8>(),
                         rows_buf,
-                    )
-                };
-                let rl = LoadRingLeader {
-                    mapping,
-                    _context: Rc::clone(cxt),
-                    participants: 1 + launched,
-                    head: 0,
-                    tail: 0,
-                    seq: 0,
-                    segs: Vec::with_capacity(16),
-                };
-                return Ok(Some(rl));
+                    );
+
+                    let rl = LoadRingLeader {
+                        mapping,
+                        _context: Rc::clone(cxt),
+                        participants: 1 + launched,
+                        head: 0,
+                        tail: 0,
+                        seq: 0,
+                        segs: Vec::with_capacity(16),
+                    };
+                    return Ok(Some(rl));
+                }
+                let _ = crate::table::f2::pg::parallel_end(ldr);
             }
-            let _ = crate::table::f2::pg::parallel_end(ldr);
-        }
-        Ok(None)
-    })();
-    drop(_old_mcxt);
-    match start_res {
-        Ok(Some(v)) => Ok(Some(v)),
-        other => {
-            let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK);
-            other
+            Ok(None)
+        })();
+        drop(_old_mcxt);
+        match start_res {
+            Ok(Some(v)) => Ok(Some(v)),
+            other => {
+                let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK);
+                other
+            }
         }
     }
 }
@@ -505,58 +506,60 @@ pub(crate) fn par_run_groups(
     rel: &HostRel,
     parts: c_int,
 ) -> Result<Vec<CSiftSegEntry>, SiftError> {
-    let rel_ptr = ptr::from_ref(rel).cast_mut();
-    let ng = sift_rs_f1_load_share_units(r.units, rows.len(), load_parallel_bytes_rs(), parts, &mut r.per);
-    r.xid = if r.vers { crate::table::f2::pg::current_xid()? } else { 0 };
-    let mut segs = vec![CSiftSegEntry::default(); ng as usize];
-    crate::table::f2::pg::lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?;
-    let mut ran_par = false;
-    if parts > 1 && ng > 1 {
-        let nw = (ng - 1).min(unsafe { sift_pg_sys::pg::max_parallel_maintenance_workers });
-        let rowsz = r.uoff[r.units as usize];
-        let mapping = LoadMapping::<CLoadShared, Cell<CSiftSegEntry>>::setup(
-            c"sift_tbl_load_worker",
-            size_of::<CLoadShared>() + rowsz,
-            segs.len(),
-            nw,
-        )?;
-        if let Some(mapping) = mapping {
-            let ldr = mapping.leader.as_ptr().cast();
-            let sh_ptr = mapping.header.as_ptr();
-            // SAFETY: before `parallel_launch`, the leader has exclusive access to `sh_ptr`.
-            let sh_rows = unsafe {
-                sift_pg_base::guard::write_slice(mapping.parts.as_ptr().cast::<CSiftSegEntry>(), &segs);
-                let sh = &mut *sh_ptr;
-                let relid = crate::table::leaf::rel_id(rel);
-                sh.run = *r;
-                sh.run.common.fill(0);
-                sh.run.common[..4].copy_from_slice(&relid.to_ne_bytes());
-                let dst: *mut u8 = sh_ptr.add(1).cast();
-                let dst_sl = opt_slice_mut(dst, rowsz);
-                dst_sl.copy_from_slice(&rows[..rowsz]);
-                sh.ngroups = ng;
-                sh.next.store(0, Ordering::Release);
-                opt_slice(dst.cast_const(), rowsz)
-            };
-            if crate::table::f2::pg::parallel_launch(ldr, c"sift_table".as_ptr().cast_mut(), rel_ptr, nw)? {
-                // SAFETY: setup allocated one initialized cell per group. Only its claimant writes it.
-                let outputs = unsafe { mapping.parts.as_ref() };
-                take_shared_groups(mapping.header(), sh_rows, outputs, rel)?;
-                crate::table::f2::pg::parallel_wait(ldr)?;
-                for (entry, result) in segs.iter_mut().zip(outputs) {
-                    *entry = result.get();
+    unsafe {
+        let rel_ptr = ptr::from_ref(rel).cast_mut();
+        let ng = sift_rs_f1_load_share_units(r.units, rows.len(), load_parallel_bytes_rs(), parts, &mut r.per);
+        r.xid = if r.vers { crate::table::f2::pg::current_xid()? } else { 0 };
+        let mut segs = vec![CSiftSegEntry::default(); ng as usize];
+        crate::table::f2::pg::lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?;
+        let mut ran_par = false;
+        if parts > 1 && ng > 1 {
+            let nw = (ng - 1).min(sift_pg_sys::pg::max_parallel_maintenance_workers);
+            let rowsz = r.uoff[r.units as usize];
+            let mapping = LoadMapping::<CLoadShared, Cell<CSiftSegEntry>>::setup(
+                c"sift_tbl_load_worker",
+                size_of::<CLoadShared>() + rowsz,
+                segs.len(),
+                nw,
+            )?;
+            if let Some(mapping) = mapping {
+                let ldr = mapping.leader.as_ptr().cast();
+                let sh_ptr = mapping.header.as_ptr();
+                // SAFETY: before `parallel_launch`, the leader has exclusive access to `sh_ptr`.
+                let sh_rows = {
+                    sift_pg_base::guard::write_slice(mapping.parts.as_ptr().cast::<CSiftSegEntry>(), &segs);
+                    let sh = &mut *sh_ptr;
+                    let relid = crate::table::leaf::rel_id(rel);
+                    sh.run = *r;
+                    sh.run.common.fill(0);
+                    sh.run.common[..4].copy_from_slice(&relid.to_ne_bytes());
+                    let dst: *mut u8 = sh_ptr.add(1).cast();
+                    let dst_sl = opt_slice_mut(dst, rowsz);
+                    dst_sl.copy_from_slice(&rows[..rowsz]);
+                    sh.ngroups = ng;
+                    sh.next.store(0, Ordering::Release);
+                    opt_slice(dst.cast_const(), rowsz)
+                };
+                if crate::table::f2::pg::parallel_launch(ldr, c"sift_table".as_ptr().cast_mut(), rel_ptr, nw)? {
+                    // SAFETY: setup allocated one initialized cell per group. Only its claimant writes it.
+                    let outputs = mapping.parts.as_ref();
+                    take_shared_groups(mapping.header(), sh_rows, outputs, rel)?;
+                    crate::table::f2::pg::parallel_wait(ldr)?;
+                    for (entry, result) in segs.iter_mut().zip(outputs) {
+                        *entry = result.get();
+                    }
+                    crate::table::f2::pg::parallel_end(ldr)?;
+                    ran_par = true;
                 }
-                crate::table::f2::pg::parallel_end(ldr)?;
-                ran_par = true;
             }
         }
-    }
-    if !ran_par {
-        for g in 0..ng {
-            segs[g as usize] = load_write_group(r, rows, rel, g)?;
+        if !ran_par {
+            for g in 0..ng {
+                segs[g as usize] = load_write_group(r, rows, rel, g)?;
+            }
         }
+        Ok(segs)
     }
-    Ok(segs)
 }
 pub(crate) fn ring_stop_drain(mut rl: LoadRingLeader, rel: &HostRel) -> Result<Vec<CSiftSegEntry>, SiftError> {
     let rg = rl.mapping.header();
@@ -580,49 +583,51 @@ pub struct F1WorkerToc {
     _backend_thread: core::marker::PhantomData<*mut ()>,
 }
 pub(crate) fn worker_main_rs(toc: &F1WorkerToc, is_ring: bool) -> Result<(), SiftError> {
-    let mut w = F1ParWorker::new_zeroed();
-    crate::table::f2::pg::worker_begin((&raw mut w).cast(), ptr::from_ref(toc).cast_mut().cast())?;
-    let res = (|| -> Result<(), SiftError> {
-        // SAFETY: `worker_begin` opened `w.heap` and attached `w.shared` and `w.parts` in DSM.
-        let rel = unsafe { w.heap.ok_or_else(|| SiftError::invariant("missing worker heap"))?.as_ref() };
-        let shared = w.shared.ok_or_else(|| SiftError::invariant("missing worker header"))?;
-        if !is_ring {
-            let sh_ptr = shared.cast::<CLoadShared>().as_ptr();
-            // SAFETY: `sh_ptr` holds `CLoadShared` followed by `sh.run.uoff[units]` row bytes; `parts` holds `ngroups` entries.
-            let (sh, rows, parts) = unsafe {
-                let sh = &*sh_ptr;
-                let rowsz = sh.run.uoff[sh.run.units.max(0) as usize];
-                let rows_p: *const u8 = sh_ptr.add(1).cast();
-                let parts_p: *const Cell<CSiftSegEntry> =
-                    w.parts.ok_or_else(|| SiftError::invariant("missing worker results"))?.as_ptr().cast();
-                (sh, opt_slice(rows_p, rowsz), opt_slice(parts_p, sh.ngroups.max(0) as usize))
-            };
-            take_shared_groups(sh, rows, parts, rel)?;
-        } else {
-            // SAFETY: `w.shared` is a live `CLoadRing` in DSM.
-            let rg = unsafe { shared.cast::<CLoadRing>().as_ref() };
-            let cv = &rg.cv;
-            let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
-            loop {
-                crate::table::f2::pg::cv_prepare(cv)?;
-                let claimed = loop {
-                    if let Some(hit) = ring_claim(rg) {
-                        break Some(hit);
-                    }
-                    if rg.closed.load(Ordering::Acquire) != 0 {
-                        break None;
-                    }
-                    crate::table::f2::pg::cv_sleep(cv, we)?;
+    unsafe {
+        let mut w = F1ParWorker::new_zeroed();
+        crate::table::f2::pg::worker_begin((&raw mut w).cast(), ptr::from_ref(toc).cast_mut().cast())?;
+        let res = (|| -> Result<(), SiftError> {
+            // SAFETY: `worker_begin` opened `w.heap` and attached `w.shared` and `w.parts` in DSM.
+            let rel = w.heap.ok_or_else(|| SiftError::invariant("missing worker heap"))?.as_ref();
+            let shared = w.shared.ok_or_else(|| SiftError::invariant("missing worker header"))?;
+            if !is_ring {
+                let sh_ptr = shared.cast::<CLoadShared>().as_ptr();
+                // SAFETY: `sh_ptr` holds `CLoadShared` followed by `sh.run.uoff[units]` row bytes; `parts` holds `ngroups` entries.
+                let (sh, rows, parts) = {
+                    let sh = &*sh_ptr;
+                    let rowsz = sh.run.uoff[sh.run.units.max(0) as usize];
+                    let rows_p: *const u8 = sh_ptr.add(1).cast();
+                    let parts_p: *const Cell<CSiftSegEntry> =
+                        w.parts.ok_or_else(|| SiftError::invariant("missing worker results"))?.as_ptr().cast();
+                    (sh, opt_slice(rows_p, rowsz), opt_slice(parts_p, sh.ngroups.max(0) as usize))
                 };
-                crate::table::f2::pg::cv_cancel()?;
-                let Some((idx, g)) = claimed else {
-                    break;
-                };
-                ring_write(rg, idx, g, rel)?;
+                take_shared_groups(sh, rows, parts, rel)?;
+            } else {
+                // SAFETY: `w.shared` is a live `CLoadRing` in DSM.
+                let rg = shared.cast::<CLoadRing>().as_ref();
+                let cv = &rg.cv;
+                let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
+                loop {
+                    crate::table::f2::pg::cv_prepare(cv)?;
+                    let claimed = loop {
+                        if let Some(hit) = ring_claim(rg) {
+                            break Some(hit);
+                        }
+                        if rg.closed.load(Ordering::Acquire) != 0 {
+                            break None;
+                        }
+                        crate::table::f2::pg::cv_sleep(cv, we)?;
+                    };
+                    crate::table::f2::pg::cv_cancel()?;
+                    let Some((idx, g)) = claimed else {
+                        break;
+                    };
+                    ring_write(rg, idx, g, rel)?;
+                }
             }
-        }
-        Ok(())
-    })();
-    let _ = crate::table::f2::pg::worker_end((&raw mut w).cast());
-    res
+            Ok(())
+        })();
+        let _ = crate::table::f2::pg::worker_end((&raw mut w).cast());
+        res
+    }
 }

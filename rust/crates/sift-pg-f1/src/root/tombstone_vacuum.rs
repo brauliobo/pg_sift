@@ -285,19 +285,21 @@ fn find_replaced_rs(
     new_off: u16,
     cur_xid: u32,
 ) -> Result<bool, SiftError> {
-    let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch.as_ptr(), p2: slot.as_ptr(), u32s_0: blk, u32s_1: u32::from(off), b2: true);
-    loop {
-        unsafe { r_ft.try_call()? };
-        if !r_ft.b0 {
-            return Ok(false);
-        }
-        let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot.as_ptr());
-        unsafe { r_hd.try_call()? };
-        if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid {
-            return Ok(true);
-        }
-        if !r_ft.b1 {
-            return Ok(false);
+    unsafe {
+        let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch.as_ptr(), p2: slot.as_ptr(), u32s_0: blk, u32s_1: u32::from(off), b2: true);
+        loop {
+            r_ft.try_call()?;
+            if !r_ft.b0 {
+                return Ok(false);
+            }
+            let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot.as_ptr());
+            r_hd.try_call()?;
+            if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid {
+                return Ok(true);
+            }
+            if !r_ft.b1 {
+                return Ok(false);
+            }
         }
     }
 }
@@ -313,28 +315,30 @@ fn tomb_replaced_rs(
     eoff: u16,
     succ: u64,
 ) -> Result<bool, SiftError> {
-    let r_ga = unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: slot.as_ptr(), i32s_2: i32::from(hatt)).try_run()? };
-    if r_ga.b0 {
-        return Ok(false);
-    }
-    let r_eq = unsafe {
-        pg_leaf!(RootPage; i32s_0: 1, p0: eq_finfo.as_ptr(), u32s_0: coll, u64s_0: r_ga.u64s_0, u64s_1: key, b1: true)
+    unsafe {
+        let r_ga = { pg_leaf!(RootPage; i32s_0: 10, p0: slot.as_ptr(), i32s_2: i32::from(hatt)).try_run()? };
+        if r_ga.b0 {
+            return Ok(false);
+        }
+        let r_eq = {
+            pg_leaf!(RootPage; i32s_0: 1, p0: eq_finfo.as_ptr(), u32s_0: coll, u64s_0: r_ga.u64s_0, u64s_1: key, b1: true)
             .try_run()?
-    };
-    if !r_eq.b0 {
-        return Ok(false);
+        };
+        if !r_eq.b0 {
+            return Ok(false);
+        }
+        let ent = SiftTombC {
+            key: tid_to_key(eblk, eoff),
+            xid: xid_op(1)?,
+            cid: stmt_cid_impl()?,
+            succ,
+            kind: SIFT_TOMB_UPDATE,
+            flags: 0,
+            seq: 0,
+        };
+        tomb_hold_impl(index, &ent)?;
+        Ok(true)
     }
-    let ent = SiftTombC {
-        key: tid_to_key(eblk, eoff),
-        xid: xid_op(1)?,
-        cid: stmt_cid_impl()?,
-        succ,
-        kind: SIFT_TOMB_UPDATE,
-        flags: 0,
-        seq: 0,
-    };
-    tomb_hold_impl(index, &ent)?;
-    Ok(true)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sup_probe_rs(

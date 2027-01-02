@@ -114,24 +114,26 @@ fn sc_hop<'a>(
     km: Option<PgRef<'a, CSiftKeyMap>>,
     mm: Option<PgRef<'a, CSiftKeyMap>>,
 ) -> Result<(), SiftError> {
-    let c = unsafe { pg::scope_relation_index(i64::from(hop), heap, idx, spec.as_ptr()) }?;
-    ps.btree = c.0 as u32;
-    let rel = unsafe { sift_pg_base::pg::OpenRel::from_open(c.1.cast()) }
-        .ok_or_else(|| SiftError::invariant("scope scan did not open its relation"))?;
-    if hop == 0 || hop == 1 {
-        ps.member = c.2 as i16;
-        ps.skey = c.3 as i16;
-        ps.km = km;
-        if hop == 0 {
-            let map = pg::keymap_transient(&rel, i64::from(ps.member))?;
-            ps.kma = unsafe { PgRef::from_raw(map.cast()) };
+    unsafe {
+        let c = pg::scope_relation_index(i64::from(hop), heap, idx, spec.as_ptr())?;
+        ps.btree = c.0 as u32;
+        let rel = sift_pg_base::pg::OpenRel::from_open(c.1.cast())
+            .ok_or_else(|| SiftError::invariant("scope scan did not open its relation"))?;
+        if hop == 0 || hop == 1 {
+            ps.member = c.2 as i16;
+            ps.skey = c.3 as i16;
+            ps.km = km;
+            if hop == 0 {
+                let map = pg::keymap_transient(&rel, i64::from(ps.member))?;
+                ps.kma = PgRef::from_raw(map.cast());
+            }
+        } else {
+            ps.skey = c.2 as i16;
+            ps.member = c.3 as i16;
+            ps.kma = mm;
         }
-    } else {
-        ps.skey = c.2 as i16;
-        ps.member = c.3 as i16;
-        ps.kma = mm;
+        sc_pairs_of_keys(&rel, ps)
     }
-    sc_pairs_of_keys(&rel, ps)
 }
 pub(crate) fn scope_key_pairs(
     heap: &HostRel,
@@ -221,14 +223,12 @@ pub(crate) fn scope_groups(
     snap: &HostSnap,
     keys: Option<&[i64]>,
 ) -> Result<Vec<SiftScopePairC>, SiftError> {
-    {
-        let spec = specs(index)?
-            .and_then(|sp| sp.s.get(ord as usize))
-            .copied()
-            .flatten()
-            .ok_or_else(|| SiftError::invariant("missing scope for group lookup"))?;
-        let mut scan = PairScanRs { snap: Some(snap), keys, ..Default::default() };
-        sc_hop(heap, index, spec, 1, &mut scan, km, None)?;
-        Ok(scan.out)
-    }
+    let spec = specs(index)?
+        .and_then(|sp| sp.s.get(ord as usize))
+        .copied()
+        .flatten()
+        .ok_or_else(|| SiftError::invariant("missing scope for group lookup"))?;
+    let mut scan = PairScanRs { snap: Some(snap), keys, ..Default::default() };
+    sc_hop(heap, index, spec, 1, &mut scan, km, None)?;
+    Ok(scan.out)
 }

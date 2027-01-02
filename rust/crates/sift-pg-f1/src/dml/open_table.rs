@@ -33,13 +33,15 @@ pub(crate) struct TombStamp {
 }
 /// Runs `f` with `rel` named in the context of its errors.
 pub(crate) fn in_context<R>(rel: &HostRel, f: impl FnOnce() -> Result<R, SiftError>) -> Result<R, SiftError> {
-    let mut context: CErrCtx = FromZeros::new_zeroed();
-    // SAFETY: the context outlives its place on the stack of PostgreSQL, which the second call removes.
-    unsafe { sift_errctx_push(&mut context, (*ptr::from_ref(rel).cast_mut()).oid()) };
-    let result = f().on_relation(rel).map_err(|error| PgError::from(error).in_current_context().into());
-    // SAFETY: as above.
-    unsafe { sift_errctx_pop(&mut context) };
-    result
+    unsafe {
+        let mut context: CErrCtx = FromZeros::new_zeroed();
+        // SAFETY: the context outlives its place on the stack of PostgreSQL, which the second call removes.
+        sift_errctx_push(&mut context, (*ptr::from_ref(rel).cast_mut()).oid());
+        let result = f().on_relation(rel).map_err(|error| PgError::from(error).in_current_context().into());
+        // SAFETY: as above.
+        sift_errctx_pop(&mut context);
+        result
+    }
 }
 /// An open table and its cached state.
 pub(crate) struct F1Table<'r> {
