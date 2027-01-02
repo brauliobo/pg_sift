@@ -57,20 +57,10 @@ pub struct SiftDerivedGranDeps {
 }
 
 /// C-ABI mirror of `SiftPreaggSketchRef` in `src/col/f2/preagg/v2.h` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggSketchRef {
-    pub off: u32,
-    pub len: u32,
-}
+pub use crate::wire::PreaggSketchRef as SiftPreaggSketchRef;
 
 /// C-ABI mirror of `SiftPreaggGranNulls` in `src/col/f2/preagg/v2.h` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftPreaggGranNulls {
-    pub n: u16,
-    pub pat: [u16; 3],
-}
+pub use crate::wire::PreaggGranNulls as SiftPreaggGranNulls;
 
 /// C-ABI mirror of `SiftPreaggSecHdr` in `src/col/f2/preagg/v2.h` (32 bytes).
 pub use crate::wire::PreaggSecHdr as SiftPreaggSecHdr;

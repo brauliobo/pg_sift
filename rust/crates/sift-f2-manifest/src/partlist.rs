@@ -146,6 +146,45 @@ pub fn read_partlist<H: Host>(
     })
 }
 
+fn partlist_hdr(part_id: u64, generation: u64, nparts: u16, flags: u16, next_blk: BlockNo) -> SiftPartListPageData {
+    SiftPartListPageData {
+        magic: SIFT_PARTLIST_MAGIC,
+        nparts,
+        flags,
+        crc32c: 0,
+        next_blk: next_blk.as_u32(),
+        part_id,
+        manifest_gen: generation,
+    }
+}
+
+fn format_partlist_page(
+    img: &mut [u8; BLCKSZ],
+    mut hdr: SiftPartListPageData,
+    body_bytes: usize,
+    anchor: Option<&SiftColDeltaAnchor>,
+    write_body: impl FnOnce(&mut [u8]) -> Result<usize, SiftError>,
+) -> Result<(), SiftError> {
+    let active_anchor = anchor.filter(|a| a.has_chain());
+    hdr.flags |= SIFT_PARTLIST_FLAG_GRANULES;
+    if active_anchor.is_some() {
+        hdr.flags |= SIFT_PARTLIST_FLAG_COL_DELTA;
+    }
+    let used = body_bytes + if active_anchor.is_some() { SIFT_COL_DELTA_ANCHOR_SIZE } else { 0 };
+    let mut pw = PageWriter::init(img, SiftPageType::PartList, hdr.manifest_gen, hdr.part_id as u32);
+    pw.set_used(used)?;
+    {
+        let area = pw.payload_area_mut();
+        hdr.encode(&mut area[..SIFT_PARTLIST_HDR_SIZE])?;
+        let off = write_body(area)?;
+        if let Some(a) = active_anchor {
+            a.encode(&mut area[off..off + SIFT_COL_DELTA_ANCHOR_SIZE])?;
+        }
+    }
+    pw.seal()?;
+    Ok(())
+}
+
 /// Formats one checkpoint `PLST` page into `img`.
 pub fn format_partlist_checkpoint_page(
     img: &mut [u8; BLCKSZ],
@@ -161,42 +200,16 @@ pub fn format_partlist_checkpoint_page(
             parts.len()
         )));
     }
-    let has_anchor = anchor.is_some_and(SiftColDeltaAnchor::has_chain);
-    let mut flags = SIFT_PARTLIST_FLAG_GRANULES;
-    if has_anchor {
-        flags |= SIFT_PARTLIST_FLAG_COL_DELTA;
-    }
-    let hdr = SiftPartListPageData {
-        magic: SIFT_PARTLIST_MAGIC,
-        nparts: parts.len() as u16,
-        flags,
-        crc32c: 0,
-        next_blk: next_blk.as_u32(),
-        part_id,
-        manifest_gen: generation,
-    };
-    let mut pw = PageWriter::init(img, SiftPageType::PartList, generation, part_id as u32);
-    let mut used = SIFT_PARTLIST_HDR_SIZE + parts.len() * SIFT_PARTDESC_SIZE;
-    if has_anchor {
-        used += SIFT_COL_DELTA_ANCHOR_SIZE;
-    }
-    pw.set_used(used)?;
-    {
-        let area = pw.payload_area_mut();
-        hdr.encode(&mut area[..SIFT_PARTLIST_HDR_SIZE])?;
-        for (i, p) in parts.iter().enumerate() {
-            let off = SIFT_PARTLIST_HDR_SIZE + i * SIFT_PARTDESC_SIZE;
+    let hdr = partlist_hdr(part_id, generation, parts.len() as u16, 0, next_blk);
+    let body = SIFT_PARTLIST_HDR_SIZE + parts.len() * SIFT_PARTDESC_SIZE;
+    format_partlist_page(img, hdr, body, anchor, |area| {
+        let mut off = SIFT_PARTLIST_HDR_SIZE;
+        for p in parts {
             p.encode(&mut area[off..off + SIFT_PARTDESC_SIZE])?;
+            off += SIFT_PARTDESC_SIZE;
         }
-        if let Some(a) = anchor
-            && a.has_chain()
-        {
-            let off = SIFT_PARTLIST_HDR_SIZE + parts.len() * SIFT_PARTDESC_SIZE;
-            a.encode(&mut area[off..off + SIFT_COL_DELTA_ANCHOR_SIZE])?;
-        }
-    }
-    pw.seal()?;
-    Ok(())
+        Ok(off)
+    })
 }
 
 /// Formats one Format 2.1 append-only `PLST` delta page into `img`.
@@ -216,19 +229,13 @@ pub fn format_partlist_delta_page(
     if !delta_fits(drop_gens.len(), add_parts.len(), update_parts.len(), has_anchor) {
         return Err(SiftError::invalid("PartList delta payload exceeds one page"));
     }
-    let mut flags = SIFT_PARTLIST_FLAG_GRANULES | SIFT_PARTLIST_FLAG_DELTA;
-    if has_anchor {
-        flags |= SIFT_PARTLIST_FLAG_COL_DELTA;
-    }
-    let hdr = SiftPartListPageData {
-        magic: SIFT_PARTLIST_MAGIC,
-        nparts: (add_parts.len() + update_parts.len()) as u16,
-        flags,
-        crc32c: 0,
-        next_blk: prev_blk.as_u32(),
+    let hdr = partlist_hdr(
         part_id,
-        manifest_gen: generation,
-    };
+        generation,
+        (add_parts.len() + update_parts.len()) as u16,
+        SIFT_PARTLIST_FLAG_DELTA,
+        prev_blk,
+    );
     let dh = SiftPartListDeltaHdr {
         prev_gen,
         delta_depth,
@@ -238,34 +245,19 @@ pub fn format_partlist_delta_page(
         pad: [0u32; 4],
     };
     let body = delta_body_bytes(drop_gens.len(), add_parts.len(), update_parts.len());
-    let used = body + if has_anchor { SIFT_COL_DELTA_ANCHOR_SIZE } else { 0 };
-    let mut pw = PageWriter::init(img, SiftPageType::PartList, generation, part_id as u32);
-    pw.set_used(used)?;
-    {
-        let area = pw.payload_area_mut();
-        hdr.encode(&mut area[..SIFT_PARTLIST_HDR_SIZE])?;
+    format_partlist_page(img, hdr, body, anchor, |area| {
         dh.encode(&mut area[SIFT_PARTLIST_HDR_SIZE..SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE])?;
         let mut off = SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE;
         for &g in drop_gens {
             le::put_u64_at(area, off, g);
             off += 8;
         }
-        for p in add_parts {
+        for p in add_parts.iter().chain(update_parts.iter()) {
             p.encode(&mut area[off..off + SIFT_PARTDESC_SIZE])?;
             off += SIFT_PARTDESC_SIZE;
         }
-        for p in update_parts {
-            p.encode(&mut area[off..off + SIFT_PARTDESC_SIZE])?;
-            off += SIFT_PARTDESC_SIZE;
-        }
-        if let Some(a) = anchor
-            && a.has_chain()
-        {
-            a.encode(&mut area[off..off + SIFT_COL_DELTA_ANCHOR_SIZE])?;
-        }
-    }
-    pw.seal()?;
-    Ok(())
+        Ok(off)
+    })
 }
 
 // ---------------------------------------------------------------------------
