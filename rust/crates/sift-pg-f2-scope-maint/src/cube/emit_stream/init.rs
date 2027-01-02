@@ -35,6 +35,7 @@ unsafe fn emit_stream_alloc_init(
         let (raw, _owner) = match sift_pg_base::pg::mcxt::pg_own_box(mcxt, state) {
             Ok(pair) => pair,
             Err(e) => {
+                drop(_mcxt);
                 sift_f2a_mcxt_delete(mcxt);
                 return Err(e);
             }
@@ -60,6 +61,7 @@ unsafe fn emit_stream_alloc_init(
         .filter(|(used, ..)| *used)
         .try_for_each(|(_, pool, flag)| init_pool(pool, flag, sift_pg_base::pg::context(mcxt), cap));
         if let Err(e) = status {
+            drop(_mcxt);
             stream_close(raw.as_mut());
             return Err(e);
         }
