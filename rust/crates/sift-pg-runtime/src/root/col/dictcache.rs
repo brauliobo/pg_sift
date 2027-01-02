@@ -110,9 +110,12 @@ pub(super) fn settle_growth(id: u64, bytes: usize) {
         unsafe { sift_cache_retire_context(cx as *mut HostMemCtx) };
     }
 }
-unsafe extern "C" fn on_unpin(ent_id: u64) {
+fn unpin_entry(ent_id: u64) {
     let cx = cache().unpin(ent_id, || sift_cache_tick());
     delete_context(cx);
+}
+unsafe extern "C" fn on_unpin(ent_id: u64) {
+    unpin_entry(ent_id);
 }
 unsafe extern "C" fn dict_oldest_cb(_ctx: *mut c_void) -> u64 {
     cache().oldest_tick()
@@ -149,13 +152,44 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
     cache().cache_cx = cx as usize;
     cx
 }
+fn finish_find_pin(
+    id: u64,
+    obj: usize,
+    reg: Result<(), sift_host::SiftError>,
+    unpin: impl FnOnce(u64),
+) -> Option<CachedObj> {
+    if reg.is_err() {
+        unpin(id);
+        return None;
+    }
+    CachedObj::from_raw(obj as *mut c_void)
+}
+fn finish_insert_pin(id: u64, reg: Result<(), sift_host::SiftError>, rollback: impl FnOnce(u64)) -> Option<u64> {
+    if reg.is_err() {
+        rollback(id);
+        return None;
+    }
+    Some(id)
+}
 pub(super) fn find_and_pin(key: &DictKey, mcxt: Option<McxtRef<'_>>) -> Option<CachedObj> {
     let found = cache().pin_lookup(key, || sift_cache_tick());
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
     let (id, obj) = found?;
     let mcxt_ptr = mcxt.map_or(core::ptr::null_mut(), |m| m.as_ptr());
-    unsafe { sift_flip7_dc_pin_register(McxtRef::from_raw(mcxt_ptr), id, on_unpin) };
-    CachedObj::from_raw(obj as *mut c_void)
+    let reg = unsafe { sift_flip7_dc_pin_register(McxtRef::from_raw(mcxt_ptr), id, on_unpin) };
+    finish_find_pin(id, obj, reg, unpin_entry)
+}
+#[test]
+fn pin_register_error_releases_pin_and_rolls_back_insert() {
+    let mut unpinned = 0u64;
+    let obj = finish_find_pin(7, 0x1000, Err(sift_host::SiftError::oom("oom", "")), |id| unpinned = id);
+    assert!(obj.is_none());
+    assert_eq!(unpinned, 7);
+
+    let mut rolled_back = 0u64;
+    let inserted = finish_insert_pin(9, Err(sift_host::SiftError::oom("oom", "")), |id| rolled_back = id);
+    assert!(inserted.is_none());
+    assert_eq!(rolled_back, 9);
 }
 /// Drops the entry of `key`. False when it is in use.
 pub(super) fn vacate_key(key: &DictKey) -> bool {
@@ -194,8 +228,11 @@ pub(super) fn insert_entry(
             return None;
         }
         if let Some(m) = mcxt {
-            sift_flip7_dc_pin_register(m, id, on_unpin);
-            return Some(id);
+            let reg = sift_flip7_dc_pin_register(m, id, on_unpin);
+            return finish_insert_pin(id, reg, |ent| {
+                cache().unlink_and_drop_id(ent);
+                sift_cache_adopt_in(cx_ptr, m.as_ptr());
+            });
         }
     }
     let mut st = cache();

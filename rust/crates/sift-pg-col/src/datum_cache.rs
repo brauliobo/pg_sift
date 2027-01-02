@@ -116,11 +116,15 @@ pub fn sift_flip7_dc_mem_allocated(cx: McxtRef<'_>) -> usize {
     unsafe { MemoryContextMemAllocated(cx.as_ptr(), true) }
 }
 
-pub unsafe fn sift_flip7_dc_pin_register(mcxt: McxtRef<'_>, ent_id: u64, unpin_cb: unsafe extern "C" fn(u64)) {
+pub unsafe fn sift_flip7_dc_pin_register(
+    mcxt: McxtRef<'_>,
+    ent_id: u64,
+    unpin_cb: unsafe extern "C" fn(u64),
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: the callback accepts this entry id when the pin context resets.
-    let _ = call_host(|eb| unsafe {
+    call_host(|eb| unsafe {
         values::sift_cm_dc_pin_register(mcxt.as_ptr().cast(), ent_id, (unpin_cb as *mut u8).cast(), eb)
-    });
+    })
 }
 
 pub fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
