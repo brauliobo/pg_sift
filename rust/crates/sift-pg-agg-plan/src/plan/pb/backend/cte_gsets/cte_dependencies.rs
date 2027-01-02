@@ -220,13 +220,16 @@ pub(crate) fn prepare_proof(
     }
     let _oc = scan::enter_proof_cx_rs(state)?;
 
+    let (top, safe_queries, folded_cache) = unsafe {
+        (PgRef::from_raw(state.top), PgRef::from_raw(state.safe_queries), PgRef::from_raw(state.folded_cache))
+    };
     let kd = sift_plan_ir::cte::scope_driver::run_cte_quiet_dimension(
         &mut crate::plan::bridge::pg_ast::PgCteHost::default(),
         cte,
-        unsafe { PgRef::from_raw(state.top) },
+        top,
         ow,
-        unsafe { PgRef::from_raw(state.safe_queries) },
-        unsafe { PgRef::from_raw(state.folded_cache) },
+        safe_queries,
+        folded_cache,
     )?;
     drop(_oc);
     if kd == 0 {
@@ -260,14 +263,11 @@ pub(crate) fn end_proof(
     state.keep_materialized = ptr::null_mut();
     if !scope_only {
         for rd in crate::plan::host::client::list_ptrs(state.hoist_reads) {
-            let read = unsafe { &*rd.cast::<CteRead>() };
-            sift_cte_hoist_in_body_and_deps(
-                owner,
-                unsafe { PgRef::from_raw(read.key_owner) },
-                unsafe { PgRef::from_raw(read.key_cte) },
-                unsafe { PgRef::from_raw(read.deps) },
-                &mut state.hoisted,
-            )?;
+            let (key_owner, key_cte, deps) = unsafe {
+                let read = &*rd.cast::<CteRead>();
+                (PgRef::from_raw(read.key_owner), PgRef::from_raw(read.key_cte), PgRef::from_raw(read.deps))
+            };
+            sift_cte_hoist_in_body_and_deps(owner, key_owner, key_cte, deps, &mut state.hoisted)?;
         }
         pg::free_list(state.hoist_reads)?;
         state.hoist_reads = ptr::null_mut();

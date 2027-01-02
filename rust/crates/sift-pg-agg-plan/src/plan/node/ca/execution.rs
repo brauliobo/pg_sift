@@ -130,7 +130,7 @@ pub fn init_scan<'a>(
 }
 
 pub fn open_source(is_tbl: bool, st: &SiftAggState, idx: i32, oid: u32) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_source(is_tbl, st.as_ptr(), idx, oid)) }
+    call_host(|err| sift_ca_source(is_tbl, st, idx, oid, err))
 }
 
 pub fn init_child<'a>(
@@ -154,9 +154,9 @@ pub fn runtime(
     estate: Option<&PgExecutorState>,
     idx: i32,
 ) -> Result<bool, SiftError> {
-    let ep = if f0 { need(estate, "executor state")?.as_ptr() } else { ptr::null_mut() };
+    let ep = if f0 { Some(need(estate, "executor state")?) } else { None };
     let mut f2 = false;
-    unsafe { host_result!(sift_ca_runtime(f0, f1, &mut f2, f3, st.as_ptr(), ep, idx))? };
+    call_host(|err| sift_ca_runtime(f0, f1, &mut f2, f3, st, ep, idx, err))?;
     Ok(f2)
 }
 
@@ -166,8 +166,7 @@ pub fn scan_rows(
     star: Option<&SiftAggStarRun>,
     idx: i32,
 ) -> Result<(), SiftError> {
-    let star_p = star.map_or(ptr::null_mut(), SiftAggStarRun::as_ptr);
-    unsafe { host_result!(sift_ca_scan_rows(st.as_ptr(), estate.as_ptr(), star_p, idx)) }
+    call_host(|err| sift_ca_scan_rows(st, estate, star, idx, err))
 }
 
 pub fn scan_arms(
@@ -183,11 +182,11 @@ pub fn scan_arms(
 }
 
 pub fn fetch_source(close: bool, st: &SiftAggState, idx: i32) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_fetch(close, st.as_ptr(), idx)) }
+    call_host(|err| sift_ca_fetch(close, st, idx, err))
 }
 
 pub fn close_source(st: &SiftAggState, idx: i32) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_close(st.as_ptr(), idx)) }
+    call_host(|err| sift_ca_close(st, idx, err))
 }
 
 pub fn unnest_arms(
@@ -220,8 +219,8 @@ pub fn exact_paths(st: &SiftAggState, paths: PgSet<'_>, idx: i32) -> Result<bool
 }
 
 pub fn enter_source(fallback: bool, st: &SiftAggState, estate: Option<&PgExecutorState>) -> Result<(), SiftError> {
-    let ep = if fallback { ptr::null_mut() } else { need(estate, "executor state")?.as_ptr() };
-    unsafe { host_result!(sift_ca_enter(fallback, st.as_ptr(), ep)) }
+    let ep = if fallback { None } else { Some(need(estate, "executor state")?) };
+    call_host(|err| sift_ca_enter(fallback, st, ep, err))
 }
 
 pub fn route_scan(
@@ -230,8 +229,8 @@ pub fn route_scan(
     estate: Option<&PgExecutorState>,
     flags: i32,
 ) -> Result<(), SiftError> {
-    let ep = if reset { ptr::null_mut() } else { need(estate, "executor state")?.as_ptr() };
-    unsafe { host_result!(sift_ca_route(reset, st.as_ptr(), ep, flags)) }
+    let ep = if reset { None } else { Some(need(estate, "executor state")?) };
+    call_host(|err| sift_ca_route(reset, st, ep, flags, err))
 }
 
 pub fn star_init(
@@ -244,17 +243,17 @@ pub fn star_init(
 }
 
 pub fn batch_init(par: bool, st: &SiftAggState, estate: &PgExecutorState) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_batch(par, st.as_ptr(), estate.as_ptr())) }
+    call_host(|err| sift_ca_batch(par, st, estate, err))
 }
 
 pub fn allowed(state: &SiftAggState) -> Result<(bool, u32), SiftError> {
     let (mut valid, mut mask) = (false, 0u32);
-    unsafe { host_result!(sift_ca_allowed(&mut valid, state.as_ptr(), &mut mask))? };
+    call_host(|err| sift_ca_allowed(&mut valid, state, &mut mask, err))?;
     Ok((valid, mask))
 }
 
 pub fn describe_scan(st: &SiftAggState, estate: &PgExecutorState) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_describe(st.as_ptr(), estate.as_ptr())) }
+    call_host(|err| sift_ca_describe(st, estate, err))
 }
 
 pub fn retain(op: RetainOp<'_>) -> Result<bool, SiftError> {
@@ -280,37 +279,37 @@ pub fn fuse_lead<'a>(
 
 pub fn bounds(state: &SiftAggState) -> Result<(i64, u32), SiftError> {
     let (mut offset, mut count) = (0i64, 0u32);
-    unsafe { host_result!(sift_ca_bounds(&mut offset, state.as_ptr(), &mut count))? };
+    call_host(|err| sift_ca_bounds(&mut offset, state, &mut count, err))?;
     Ok((offset, count))
 }
 
 pub fn rows_op(f0: bool, f1: bool, st: &SiftAggState) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_rows(f0, f1, st.as_ptr())) }
+    call_host(|err| sift_ca_rows(f0, f1, st, err))
 }
 
 pub fn row_batch(st: &SiftAggState, estate: &PgExecutorState) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_row_batch(st.as_ptr(), estate.as_ptr())) }
+    call_host(|err| sift_ca_row_batch(st, estate, err))
 }
 
 pub fn star_open(st: &SiftAggState, pass: u32) -> Result<i32, SiftError> {
     let mut idx = 0i32;
-    unsafe { host_result!(sift_ca_star_open(st.as_ptr(), &mut idx, pass))? };
+    call_host(|err| sift_ca_star_open(st, &mut idx, pass, err))?;
     Ok(idx)
 }
 
 pub fn bind_star(one_pass: bool, st: &SiftAggState, estate: Option<&PgExecutorState>) -> Result<(), SiftError> {
-    let ep = if one_pass { need(estate, "executor state")?.as_ptr() } else { ptr::null_mut() };
-    unsafe { host_result!(sift_ca_bind_star(one_pass, st.as_ptr(), ep)) }
+    let ep = if one_pass { Some(need(estate, "executor state")?) } else { None };
+    call_host(|err| sift_ca_bind_star(one_pass, st, ep, err))
 }
 
 pub fn finish_scan(flag0: bool, st: &SiftAggState, estate: Option<&PgExecutorState>) -> Result<(), SiftError> {
-    let ep = if flag0 { ptr::null_mut() } else { need(estate, "executor state")?.as_ptr() };
-    unsafe { host_result!(sift_ca_finish(flag0, st.as_ptr(), ep)) }
+    let ep = if flag0 { None } else { Some(need(estate, "executor state")?) };
+    call_host(|err| sift_ca_finish(flag0, st, ep, err))
 }
 
 pub fn topk_op(f0: bool, st: &SiftAggState, estate: Option<&PgExecutorState>) -> Result<(), SiftError> {
-    let ep = if f0 { ptr::null_mut() } else { need(estate, "executor state")?.as_ptr() };
-    unsafe { host_result!(sift_ca_topk(f0, st.as_ptr(), ep)) }
+    let ep = if f0 { None } else { Some(need(estate, "executor state")?) };
+    call_host(|err| sift_ca_topk(f0, st, ep, err))
 }
 
 pub fn estimate(state: &SiftAggState, context: PgRef<'_, ParallelContext>) -> Result<u64, SiftError> {
@@ -320,15 +319,15 @@ pub fn estimate(state: &SiftAggState, context: PgRef<'_, ParallelContext>) -> Re
 }
 
 pub fn next_row_op(f1: bool, f2: bool, state: &SiftAggState, slot: Option<&HostSlot>) -> Result<bool, SiftError> {
-    let sp = if f2 { ptr::null_mut() } else { need(slot, "scan slot")?.as_ptr() };
+    let sp = if f2 { None } else { Some(need(slot, "scan slot")?) };
     let mut found = false;
-    unsafe { host_result!(sift_ca_next(&mut found, f1, f2, state.as_ptr(), sp))? };
+    call_host(|err| sift_ca_next(&mut found, f1, f2, state, sp, err))?;
     Ok(found)
 }
 
 pub fn order_op(f1: bool, f2: bool, state: &SiftAggState, slot: &HostSlot) -> Result<bool, SiftError> {
     let mut found = false;
-    unsafe { host_result!(sift_ca_order(&mut found, f1, f2, state.as_ptr(), slot.as_ptr()))? };
+    call_host(|err| sift_ca_order(&mut found, f1, f2, state, slot, err))?;
     Ok(found)
 }
 
@@ -356,12 +355,12 @@ pub fn node_op<'a>(op: NodeOp<'a>) -> Result<Option<PgRef<'a, HostSlot>>, SiftEr
 }
 
 pub fn end_scan(f0: bool, f1: bool, st: &SiftAggState) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_end(f0, f1, st.as_ptr())) }
+    call_host(|err| sift_ca_end(f0, f1, st, err))
 }
 
 pub fn fuse_params(st: &SiftAggState, estate: &PgExecutorState) -> Result<bool, SiftError> {
     let mut ok = false;
-    unsafe { host_result!(sift_ca_fuse_params(&mut ok, st.as_ptr(), estate.as_ptr()))? };
+    call_host(|err| sift_ca_fuse_params(&mut ok, st, estate, err))?;
     Ok(ok)
 }
 
@@ -388,11 +387,11 @@ pub fn explain_only(
     v1: u64,
     oid1: u32,
 ) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_explain_only(f0, st.as_ptr(), estate.as_ptr(), eflags, v0, v1, oid1) })
+    call_host(|_| sift_ca_explain_only(f0, st, estate, eflags, v0, v1, oid1))
 }
 
 pub fn clear_state(st: &SiftAggState) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_clear(st.as_ptr()) })
+    call_host(|_| sift_ca_clear(st))
 }
 
 pub fn execution(st: &SiftAggState) -> Result<Execution<'_>, SiftError> {
@@ -508,7 +507,7 @@ pub fn source_info(state: &SiftAggState, mut idx: i32) -> Result<(Option<PgRef<'
 }
 
 pub fn set_keys_ctx(st: &SiftAggState, cx: Option<McxtRef<'_>>) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_set_keys(st.as_ptr(), cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) })
+    call_host(|_| sift_ca_set_keys(st, cx))
 }
 
 pub fn alloc_sources(st: &SiftAggState, n: i32) -> Result<&CSiftAggSpec, SiftError> {
@@ -518,26 +517,26 @@ pub fn alloc_sources(st: &SiftAggState, n: i32) -> Result<&CSiftAggSpec, SiftErr
 }
 
 pub fn mark_entered(st: &SiftAggState) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_entered(st.as_ptr()) })
+    call_host(|_| sift_ca_entered(st))
 }
 
 pub fn scan_route(enabled: bool, st: &SiftAggState) -> Result<bool, SiftError> {
     let mut deferred = false;
-    call_host(|_| unsafe { sift_ca_scan_route(enabled, &mut deferred, st.as_ptr()) })?;
+    call_host(|_| sift_ca_scan_route(enabled, &mut deferred, st))?;
     Ok(deferred)
 }
 
 pub fn set_avgs(st: &SiftAggState, avgs: i32) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_avgs(st.as_ptr(), avgs) })
+    call_host(|_| sift_ca_avgs(st, avgs))
 }
 
 pub fn mark_ran<'a>(st: &'a SiftAggState, rcx: McxtRef<'a>, gcx: McxtRef<'a>) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_ran(st.as_ptr(), rcx.as_ptr(), gcx.as_ptr()) })
+    call_host(|_| sift_ca_ran(st, rcx, gcx))
 }
 
 pub fn keep_ctx(st: &SiftAggState, estate: &PgExecutorState, idx: i32) -> Result<bool, SiftError> {
     let mut keep = false;
-    call_host(|_| unsafe { sift_ca_keep_ctx(&mut keep, st.as_ptr(), estate.as_ptr(), idx) })?;
+    call_host(|_| sift_ca_keep_ctx(&mut keep, st, estate, idx))?;
     Ok(keep)
 }
 
@@ -646,7 +645,7 @@ pub fn project_row(
 }
 
 pub fn mark_deferred(st: &SiftAggState) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_deferred(st.as_ptr()) })
+    call_host(|_| sift_ca_deferred(st))
 }
 
 pub fn run_done(state: &SiftAggState) -> Result<(bool, &CSiftAggScanStats), SiftError> {
@@ -658,13 +657,7 @@ pub fn run_done(state: &SiftAggState) -> Result<(bool, &CSiftAggScanStats), Sift
 }
 
 pub fn weighted(isnull: bool, count: i64, ga: &AggGenAgg, val: u64, sid: u32) -> Result<(), SiftError> {
-    unsafe {
-        host_result!(sift_ca_weighted(
-            [val, 0, 0, 0, 0, 0].as_ptr(),
-            [isnull, false, false, false, false, false].as_ptr(),
-            count,
-            ga.as_ptr(),
-            sid
-        ))
-    }
+    call_host(|err| {
+        sift_ca_weighted(&[val, 0, 0, 0, 0, 0], &[isnull, false, false, false, false, false], count, ga, sid, err)
+    })
 }

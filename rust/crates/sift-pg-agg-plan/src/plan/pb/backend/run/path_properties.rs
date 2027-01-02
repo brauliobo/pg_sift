@@ -286,7 +286,7 @@ pub fn rewrite_pass(pass: u64, query: Option<PgRef<'_, sys::Query>>) -> Result<b
     use crate::plan::bridge::pt::PtRestHost;
     use crate::plan::pb::rules_cte;
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
-    let q = query.as_ptr().cast();
+    let q = query.as_ptr();
     let borrowed = opt_abi(query);
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
@@ -305,7 +305,7 @@ pub fn rewrite_pass(pass: u64, query: Option<PgRef<'_, sys::Query>>) -> Result<b
         7 => u64::from(sift_agg_place_dimension_unnests(borrowed)?),
         8 => u64::from(sift_agg_flat_decorrelate(query)?),
         9 => u64::from(sift_agg_mark_join_unnest(borrowed, true)?),
-        10 => u64::from(exists_lookup_rewrite_impl(unsafe { PgRef::from_raw(q) })?),
+        10 => u64::from(exists_lookup_rewrite_impl(borrowed)?),
         11 => u64::from(sift_agg_invert_parents(query)?),
         12 => u64::from(sift_agg_left_join_partials(query)?),
         14 => u64::from(sift_agg_lateral_union(query)?),

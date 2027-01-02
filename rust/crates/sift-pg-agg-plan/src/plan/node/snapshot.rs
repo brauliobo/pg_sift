@@ -69,12 +69,12 @@ pub(crate) fn reset_key(expression: NodeOpt<'_>) -> Result<(), SiftError> {
     direct::key_expr_reset(expression)
 }
 pub(crate) fn parallel_summary(state: &SiftAggState, summary: NodeOpt<'_>) -> Result<(), SiftError> {
-    direct::par_summary(unsafe { PgRef::from_raw(state.as_ptr().cast()) }, summary)
+    direct::par_summary(state, summary)
 }
 pub(crate) fn end_gpu(state: &SiftAggState) -> Result<(), SiftError> {
     direct::gpu_end(state.as_ptr().cast())
 }
 pub(crate) fn mark_cohort_run(cohort: &SiftAggFuseCohort) -> Result<(), SiftError> {
-    direct::cohort_mark_ran(unsafe { PgRef::from_raw(cohort.as_ptr().cast()) });
+    direct::cohort_mark_ran(cohort);
     Ok(())
 }

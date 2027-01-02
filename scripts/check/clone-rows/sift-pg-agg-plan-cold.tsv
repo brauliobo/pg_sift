@@ -1,13 +1,6 @@
 8	fn	mode_from_u32
-15	fn	promote_locked
-1	text	Local Top-N and merge
 1	text	Local Top-N and merge
 1	text	Partial aggregation and merge
-1	text	Partial aggregation and merge
-1	text	Queries and maintenance run without it. REINDEX INDEX % puts
-1	text	REINDEX INDEX % puts it back in service.
-1	text	Repartition distinct values by hash
 1	text	Repartition distinct values by hash
 1	text	Repartition groups by hash
-1	text	Repartition groups by hash
-1	text	sift index \"%\" is quarantined; %
+1	text	Run the statement again: it is planned without the index.

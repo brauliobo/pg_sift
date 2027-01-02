@@ -110,11 +110,14 @@ pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T 
     }
     out
 }
+#[rustfmt::skip]
+unsafe extern "C" {
+    safe fn sift_entry_pg_relation_info(u32s_0: u32, b0: &mut bool, u32s_1: &mut u32, u32s_2: &mut u32, err: &mut SiftErrBuf) -> SiftStatus;
+    safe fn sift_entry_pg_database(b0: &mut bool, u32s_0: u32, err: &mut SiftErrBuf) -> SiftStatus;
+    safe fn sift_entry_pg_tablespace(u32s_1: u32, b0: &mut bool, u32s_2: u32, err: &mut SiftErrBuf) -> SiftStatus;
+}
 sift_pg_base::pg_status! {
     fn sift_entry_pg_locator(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, u32s_2: *mut u32, u32s_3: *mut u32, u32s_4: *mut u32, u32s_5: *mut u32, i32s_0: *mut i32, b0: *mut bool, b1: *mut bool, b2: *mut bool, p1: *mut *mut c_char, p2: *mut *mut sift_abi::HostMemCtx);
-    fn sift_entry_pg_relation_info(u32s_0: u32, b0: *mut bool, u32s_1: *mut u32, u32s_2: *mut u32);
-    fn sift_entry_pg_database(b0: *mut bool, u32s_0: u32);
-    fn sift_entry_pg_tablespace(u32s_1: u32, b0: *mut bool, u32s_2: u32);
     fn sift_entry_pg_meta_format(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, b0: *mut bool, b1: bool, u32s_2: *mut u32);
     fn sift_entry_pg_quarantine_info(b0: *mut bool, p0: *mut sift_abi::HostRel, i32s_0: *mut i32, p1: *mut c_char, u64s_0: u64);
     fn sift_entry_pg_quarantine_mark(p0: *mut sift_abi::HostRel, i32s_1: i32, p2: *const c_char);
@@ -173,20 +176,17 @@ pub(crate) fn rel_fields(index: &HostRel) -> RelLocatorInfo {
 }
 fn entry_pg_relation_info(index_oid: u32) -> Result<(bool, u32, u32), SiftError> {
     let (mut found, mut rel, mut spc) = (false, 0u32, 0u32);
-    // SAFETY: the three slots are live, and the call catches server errors.
-    unsafe { host_result!(sift_entry_pg_relation_info(index_oid, &mut found, &mut rel, &mut spc)) }?;
+    sift_pg_base::guard::call_host(|err| sift_entry_pg_relation_info(index_oid, &mut found, &mut rel, &mut spc, err))?;
     Ok((found, rel, spc))
 }
 fn entry_pg_database(db: u32) -> Result<bool, SiftError> {
     let mut exists = false;
-    // SAFETY: the slot is live, and the call catches server errors.
-    unsafe { host_result!(sift_entry_pg_database(&mut exists, db)) }?;
+    sift_pg_base::guard::call_host(|err| sift_entry_pg_database(&mut exists, db, err))?;
     Ok(exists)
 }
 fn entry_pg_tablespace(spc: u32, rel: u32) -> Result<bool, SiftError> {
     let mut live = false;
-    // SAFETY: the slot is live, and the call catches server errors.
-    unsafe { host_result!(sift_entry_pg_tablespace(spc, &mut live, rel)) }?;
+    sift_pg_base::guard::call_host(|err| sift_entry_pg_tablespace(spc, &mut live, rel, err))?;
     Ok(live)
 }
 /// The status, the flags, whether a write quarantines, and with `live` the flags as the access method reads them.

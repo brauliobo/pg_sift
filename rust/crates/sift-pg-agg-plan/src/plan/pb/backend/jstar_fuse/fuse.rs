@@ -68,14 +68,12 @@ pub(crate) fn gate_context<'a>(cohort: NodeOpt<'a>) -> Result<(CxOpt<'a>, bool, 
     Ok((unsafe { PgRef::from_raw(cx.cast()) }, same_keys, narms, union_n))
 }
 pub(crate) fn cohort_arm<'a>(cohort: NodeOpt<'a>, index: usize) -> (NodeOpt<'a>, PgListRef<'a, sys::Node>, bool) {
-    let arms = cohort_arms(unsafe { &*cohort.as_ptr().cast() });
-    let spec = unsafe { &*(*arms[index].as_ptr()).spec.cast::<CSiftAggSpec>() };
-    let piped = inlines::sift_agg_ext_piped(unsafe { PgRef::from_raw(spec.ext.cast()) });
-    (
-        unsafe { PgRef::from_raw(ptr::from_ref(spec).cast()) },
-        unsafe { PgListRef::from_raw(spec.indexqual.cast()) },
-        piped,
-    )
+    unsafe {
+        let arms = cohort_arms(&*cohort.as_ptr().cast());
+        let spec = &*(*arms[index].as_ptr()).spec.cast::<CSiftAggSpec>();
+        let piped = inlines::sift_agg_ext_piped(PgRef::from_raw(spec.ext.cast()));
+        (PgRef::from_raw(ptr::from_ref(spec).cast()), PgListRef::from_raw(spec.indexqual.cast()), piped)
+    }
 }
 pub(crate) fn cohort_info(cohort: NodeOpt<'_>) -> (usize, bool) {
     let cohort = unsafe { &*cohort.as_ptr().cast::<CSiftAggFuseCohort>() };

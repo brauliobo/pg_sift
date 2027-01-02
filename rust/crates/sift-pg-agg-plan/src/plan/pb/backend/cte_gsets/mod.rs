@@ -253,9 +253,8 @@ pub(crate) fn inline_cte(
     let body = b_r.as_ptr();
     let query = crate::plan::fields::typed::<sys::Query>(b_r);
 
-    let d_r = unsafe { PgRef::from_raw(read.deps) };
-    let t_r = unsafe { PgRef::from_raw(state.top) };
-    let sq_r = unsafe { PgRef::from_raw(state.safe_queries) };
+    let (d_r, t_r, sq_r) =
+        unsafe { (PgRef::from_raw(read.deps), PgRef::from_raw(state.top), PgRef::from_raw(state.safe_queries)) };
     let rec = common.cterecursive();
     let materialization = common.ctematerialized();
     let rcnt_i = i64::from(common.cterefcount());

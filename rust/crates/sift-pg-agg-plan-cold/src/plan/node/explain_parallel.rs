@@ -15,15 +15,19 @@ fn cbuf_to_string(buf: &[c_char]) -> String {
     let bytes: Vec<u8> = buf[..len].iter().map(|&c| c as u8).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
+const PAR_STRATEGY_LABELS: &[&core::ffi::CStr] = &[
+    c"Serial execution",
+    c"Partial aggregation and merge",
+    c"Repartition groups by hash",
+    c"Repartition distinct values by hash",
+    c"Local Top-N and merge",
+];
+
 pub fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
-    match explain_parallel_strategy(strategy) {
-        Some("Serial execution") => c"Serial execution".as_ptr(),
-        Some("Partial aggregation and merge") => c"Partial aggregation and merge".as_ptr(),
-        Some("Repartition groups by hash") => c"Repartition groups by hash".as_ptr(),
-        Some("Repartition distinct values by hash") => c"Repartition distinct values by hash".as_ptr(),
-        Some("Local Top-N and merge") => c"Local Top-N and merge".as_ptr(),
-        _ => core::ptr::null(),
-    }
+    let Some(label) = explain_parallel_strategy(strategy) else {
+        return core::ptr::null();
+    };
+    PAR_STRATEGY_LABELS.iter().find(|s| s.to_bytes() == label.as_bytes()).map_or(core::ptr::null(), |s| s.as_ptr())
 }
 pub fn build_explain_ops_from_c(
     s: &CSiftAggExplainStats,

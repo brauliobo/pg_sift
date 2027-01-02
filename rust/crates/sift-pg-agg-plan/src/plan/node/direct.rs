@@ -241,7 +241,7 @@ pub(crate) fn par_attached(state: Ptr) -> Result<bool, SiftError> {
 }
 
 #[inline]
-pub(crate) fn par_summary(state: NodeOpt<'_>, summary: NodeOpt<'_>) -> Result<(), SiftError> {
+pub(crate) fn par_summary(state: &sift_abi::handles::SiftAggState, summary: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| sift_agg_par_node_summary(st.par.cast_const().cast(), summary.as_ptr().cast()))
@@ -385,7 +385,7 @@ pub(crate) fn state_attach_cohort(state: Ptr, gcx: Ptr, budget: NodeOpt<'_>, gro
 }
 
 #[inline]
-pub(crate) fn cohort_mark_ran(cohort: NodeOpt<'_>) {
+pub(crate) fn cohort_mark_ran(cohort: &sift_abi::handles::SiftAggFuseCohort) {
     unsafe {
         (&mut *cohort.as_ptr().cast::<fuse_scope::CSiftAggFuseCohort>()).ran = true;
     }

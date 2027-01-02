@@ -115,11 +115,24 @@ fn index_ident_str(index: &HostRel) -> Result<String, SiftError> {
     // SAFETY: `p1` is null or a NUL-terminated palloc'd identifier.
     Ok(if p1.is_null() { String::new() } else { unsafe { CStr::from_ptr(p1).to_string_lossy().into_owned() } })
 }
-fn quar_ereport_idx(level: i32, msg_s: String, hint_s: String) -> Result<(), SiftError> {
+fn reindex_hint(ident: &str, prefix: &str) -> String {
+    if prefix.is_empty() {
+        format!("REINDEX INDEX {ident} puts it back in service.")
+    } else {
+        format!("{prefix} REINDEX INDEX {ident} puts it back in service.")
+    }
+}
+fn quar_ereport(level: i32, sqlerrcode: i32, msg_s: String, hint_s: String) -> Result<(), SiftError> {
     let msg = CString::new(msg_s).unwrap_or_default();
     let hint = CString::new(hint_s).unwrap_or_default();
     // SAFETY: `msg` and `hint` are valid NUL-terminated `CString`s for this call.
-    unsafe { host_result!(core_ereport_err(level, ERRCODE_OBJECT_NOT_IN_PREREQ, &msg, Some(&hint), None)) }
+    unsafe { host_result!(core_ereport_err(level, sqlerrcode, &msg, Some(&hint), None)) }
+}
+fn quar_ereport_idx(level: i32, msg_s: String, hint_s: String) -> Result<(), SiftError> {
+    quar_ereport(level, ERRCODE_OBJECT_NOT_IN_PREREQ, msg_s, hint_s)
+}
+fn quarantined_msg(nm: &str, kind_desc: &str, detail: &str) -> String {
+    format!("sift {kind_desc} \"{nm}\" is quarantined; {detail}")
 }
 pub fn quar_host_warn_skip_try(rel: &HostRel, kind: u32, is_error: bool) -> Result<(), SiftError> {
     let nm = rel.name();
@@ -127,17 +140,15 @@ pub fn quar_host_warn_skip_try(rel: &HostRel, kind: u32, is_error: bool) -> Resu
     if is_error {
         quar_ereport_idx(
             PG_ERROR,
-            format!(
-                "sift unique index \"{nm}\" is quarantined; writes cannot be accepted without enforcing uniqueness"
-            ),
-            format!("REINDEX INDEX {ident} puts it back in service."),
+            quarantined_msg(&nm, "unique index", "writes cannot be accepted without enforcing uniqueness"),
+            reindex_hint(&ident, ""),
         )
     } else {
         let act = if kind == 0 { "the write was not indexed" } else { "VACUUM skipped it" };
         quar_ereport_idx(
             PG_WARNING,
-            format!("sift index \"{nm}\" is quarantined; {act}"),
-            format!("Queries and maintenance run without it. REINDEX INDEX {ident} puts it back in service."),
+            quarantined_msg(&nm, "index", act),
+            reindex_hint(&ident, "Queries and maintenance run without it."),
         )
     }
 }
@@ -351,45 +362,41 @@ pub fn sift_quarantine_require(index: &HostRel, what: &CStr) {
     if !index_quarantined(index) {
         return;
     }
-    // SAFETY: a server error leaves no state of this frame half done.
-    unsafe {
-        pg_global::result(|| {
-            let nm = index.name();
-            let wh = what.to_string_lossy();
-            let ident = index_ident_str(index)?;
-            quar_ereport_idx(
-                PG_ERROR,
-                format!("sift index \"{nm}\" is quarantined; {wh} has no result without it"),
-                format!("REINDEX INDEX {ident} puts it back in service."),
-            )
-        });
-    }
+    pg_try(|| {
+        let nm = index.name();
+        let wh = what.to_string_lossy();
+        let ident = index_ident_str(index)?;
+        quar_ereport_idx(
+            PG_ERROR,
+            quarantined_msg(&nm, "index", &format!("{wh} has no result without it")),
+            reindex_hint(&ident, ""),
+        )
+    });
 }
 pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u32) {
     // SAFETY: `index` is an open relation passed by C/AM scan path.
+    let rel = unsafe { &*index };
+    let dec = sift_rs_quar_guard_decision(known_out(rel), (meta_flags & SIFT_META_QUARANTINED) != 0, 2);
+    if dec != 2 {
+        return;
+    }
+    // SAFETY: `index` is open and invalidation messages are plain stack values.
     unsafe {
-        let rel = &*index;
-        let dec = sift_rs_quar_guard_decision(known_out(rel), (meta_flags & SIFT_META_QUARANTINED) != 0, 2);
-        if dec != 2 {
-            return;
-        }
         pg_result(index, || sift_rs_quar_orch_skip(rel, 2, false));
         let rf = rel_fields(rel);
         let mut msg = sift_pg_sys::pg::SharedInvalRelcacheMsg { id: -2, dbId: my_database_id(), relId: rf.oid };
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
         msg.relId = rf.heap_oid;
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
-        pg_global::result(|| {
-            let nm = rel.name();
-            let ident = index_ident_str(rel)?;
-            let msg_s =
-                CString::new(format!("sift index \"{nm}\" is out of service; the statement must be planned again"))
-                    .unwrap_or_default();
-            let hint = CString::new(format!(
-                "Run the statement again: it is planned without the index. REINDEX INDEX {ident} puts it back in service."
-            ))
-            .unwrap_or_default();
-            host_result!(core_ereport_err(PG_ERROR, ERRCODE_SERIALIZATION_FAIL, &msg_s, Some(&hint), None))
-        });
     }
+    pg_try(|| {
+        let nm = rel.name();
+        let ident = index_ident_str(rel)?;
+        quar_ereport(
+            PG_ERROR,
+            ERRCODE_SERIALIZATION_FAIL,
+            format!("sift index \"{nm}\" is out of service; the statement must be planned again"),
+            reindex_hint(&ident, "Run the statement again: it is planned without the index."),
+        )
+    });
 }

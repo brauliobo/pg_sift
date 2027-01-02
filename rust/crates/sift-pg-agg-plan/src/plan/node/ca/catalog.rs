@@ -55,7 +55,7 @@ pub fn numeric_datum(digits: &[u16], weight: u32, sign: u32, scale: u32) -> Resu
 }
 
 pub fn raw_size(mut val: u64) -> Result<u64, SiftError> {
-    unsafe { host_result!(sift_ca_raw_size(&mut val))? };
+    call_host(|err| sift_ca_raw_size(&mut val, err))?;
     Ok(val)
 }
 
@@ -110,12 +110,12 @@ pub fn column_op(oid0: u32, oid1: u32, oid2: u32, oid3: u32, oid4: u32, oid5: u3
 }
 
 pub fn image_hash(byval: bool, len: i32, mut val: u64, seed: u32) -> Result<u64, SiftError> {
-    unsafe { host_result!(sift_ca_image_hash(byval, len, &mut val, seed))? };
+    call_host(|err| sift_ca_image_hash(byval, len, &mut val, seed, err))?;
     Ok(val)
 }
 
 pub fn image_eq(byval: bool, len: i32, mut a: u64, b: u64) -> Result<u64, SiftError> {
-    unsafe { host_result!(sift_ca_image_eq(byval, len, &mut a, b))? };
+    call_host(|err| sift_ca_image_eq(byval, len, &mut a, b, err))?;
     Ok(a)
 }
 
@@ -172,21 +172,19 @@ pub fn indexes(heap: &HostRel) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>
 
 pub fn desc_equal(d1: &PgTupleDesc, d2: &PgTupleDesc) -> Result<bool, SiftError> {
     let mut eq = false;
-    unsafe { host_result!(sift_ca_desc_equal(&mut eq, d1.as_ptr().cast(), d2.as_ptr().cast()))? };
+    call_host(|err| sift_ca_desc_equal(&mut eq, d1, d2, err))?;
     Ok(eq)
 }
 
 pub fn catalogs(mut op: u32) -> Result<([i32; 4], u32, u32), SiftError> {
     let (mut i0, mut i1, mut i2, mut i3, mut o1, mut o2, mut o3, mut o4) = (0, 0, 0, 0, 0, 0, 0, 0);
-    call_host(|_| unsafe {
-        sift_ca_catalogs(&mut i0, &mut i1, &mut i2, &mut i3, &mut op, &mut o1, &mut o2, &mut o3, &mut o4)
-    })?;
+    call_host(|_| sift_ca_catalogs(&mut i0, &mut i1, &mut i2, &mut i3, &mut op, &mut o1, &mut o2, &mut o3, &mut o4))?;
     Ok(([i0, i1, i2, i3], o3, o4))
 }
 
 pub fn covers(heap: &HostRel, ioid: u32) -> Result<bool, SiftError> {
     let mut ok = false;
-    unsafe { host_result!(sift_ca_covers(&mut ok, heap.as_ptr().cast(), ioid))? };
+    call_host(|err| sift_ca_covers(&mut ok, heap, ioid, err))?;
     Ok(ok)
 }
 
@@ -287,7 +285,7 @@ pub fn index_meta(
 
 pub fn attribute_bad(indexid: u32, attno: i32) -> Result<bool, SiftError> {
     let mut bad = false;
-    unsafe { host_result!(sift_ca_attribute(&mut bad, attno, indexid))? };
+    call_host(|err| sift_ca_attribute(&mut bad, attno, indexid, err))?;
     Ok(bad)
 }
 
@@ -382,7 +380,7 @@ request!(
 
 pub fn pacer(flag1: bool, mut num0: i64) -> Result<(bool, i64), SiftError> {
     let mut flag0 = false;
-    unsafe { host_result!(sift_ca_pacer(&mut flag0, flag1, &mut num0))? };
+    call_host(|err| sift_ca_pacer(&mut flag0, flag1, &mut num0, err))?;
     Ok((flag0, num0))
 }
 
@@ -391,7 +389,7 @@ pub fn apply_stats(vals: &[i64; 13]) -> Result<(), SiftError> {
 }
 
 pub fn phase(idx: i32) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_phase(idx)) }
+    call_host(|err| sift_ca_phase(idx, err))
 }
 
 pub fn deparse<'a>(
@@ -532,7 +530,7 @@ request!(
 
 pub fn integer_val(typid: u32, datum: u64) -> Result<i64, SiftError> {
     let mut n = 0i64;
-    unsafe { host_result!(sift_ca_integer(&mut n, datum, typid))? };
+    call_host(|err| sift_ca_integer(&mut n, datum, typid, err))?;
     Ok(n)
 }
 
