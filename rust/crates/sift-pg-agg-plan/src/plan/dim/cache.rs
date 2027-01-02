@@ -13,9 +13,8 @@ use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_nth, pg_mcxt_create, snapshot,
 };
 use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::c_void;
 use core::ptr::{self, NonNull};
-use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
 use sift_host::SiftError;
@@ -27,6 +26,7 @@ use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Node, PlanState};
+use std::sync::OnceLock;
 sift_pg_base::pg_backend_local! {
     pub static CACHE_CX: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
 }
@@ -250,21 +250,15 @@ pub fn dimcache_init() -> Result<(), SiftError> {
     sift_syscache_register(ids[4], Some(keyed_expr_inval_cb), 0);
     Ok(())
 }
-static SYSCACHE_IDS_CACHE: AtomicPtr<[i32; 5]> = AtomicPtr::new(ptr::null_mut());
+static SYSCACHE_IDS_CACHE: OnceLock<[i32; 5]> = OnceLock::new();
 fn syscache_ids() -> Result<[i32; 5], SiftError> {
-    unsafe {
-        let p = SYSCACHE_IDS_CACHE.load(Ordering::Acquire);
-        if !p.is_null() {
-            return Ok(*p);
-        }
-        let ([i0, i1, i2, i3], _, o4) = ca::catalogs(8)?;
-        let ids = [i0, i1, i2, i3, o4 as i32];
-        let boxed = Box::into_raw(Box::new(ids));
-        if SYSCACHE_IDS_CACHE.compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire).is_err() {
-            sift_pg_base::guard::drop_raw_box(boxed);
-        }
-        Ok(ids)
+    if let Some(&ids) = SYSCACHE_IDS_CACHE.get() {
+        return Ok(ids);
     }
+    let ([i0, i1, i2, i3], _, o4) = ca::catalogs(8)?;
+    let ids = [i0, i1, i2, i3, o4 as i32];
+    let _ = SYSCACHE_IDS_CACHE.set(ids);
+    Ok(ids)
 }
 fn has_unstable_node(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
     let mut stack = vec![node.as_ptr().cast::<sift_abi::PgNode>()];
@@ -456,10 +450,7 @@ pub fn node_to_string(n: Option<PgRef<'_, Node>>, renumber_scanrelid: Option<u32
         None => (false, 0),
     };
     let out = ca::rewrite(false, f1, false, true, n, PgListRef::NIL, RewriteSrc::None, 0, o2)?;
-    if out.is_null() {
-        return Ok(String::new());
-    }
-    Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }.to_string_lossy().into_owned())
+    Ok(crate::plan::host::invoke::cstr_opt!(out).map_or_else(String::new, |s| s.to_string_lossy().into_owned()))
 }
 pub(crate) fn dimcache_whole_table(
     state: PgRef<'_, PlanState>,

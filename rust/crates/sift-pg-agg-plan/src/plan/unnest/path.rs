@@ -114,15 +114,13 @@ pub fn unnest_path_fn_inner(e: NodeOpt<'_>) -> PlanResult<u32> {
     }
     if !pattern_scalars(e, JBV_NUMERIC)?.as_ptr().is_null() { Ok(SAGG_E_ELEMS_INT) } else { Ok(SAGG_E_PATH) }
 }
-pub fn jpi_size() -> PlanResult<usize> {
-    Ok(pg::json_sizes()?.item as usize)
-}
+pub type JpiBuf = [u64; 8];
 pub fn path_head<'un>(
     jp: NodeOpt<'un>,
-    any_buf: &mut [u8],
+    any_buf: &mut JpiBuf,
     key_out: &mut Option<PgRef<'un, c_char>>,
 ) -> PlanResult<bool> {
-    let mut root_buf = vec![0u8; any_buf.len()];
+    let mut root_buf: JpiBuf = [0; 8];
     let rt = pg::path_init(jp.as_ptr(), root_buf.as_mut_ptr().cast())? as i32;
     *key_out = None;
     if rt != UN_JPI_ROOT {
@@ -136,7 +134,7 @@ pub fn path_head<'un>(
     if cur_t == UN_JPI_KEY {
         let so = pg::path_string(any_buf.as_mut_ptr().cast())?;
         *key_out = crate::plan::host::invoke::opt_ref!(pg::duplicate_n(so.data, so.len as i32 as u64)?);
-        let item_buf = any_buf.to_vec();
+        let item_buf = *any_buf;
         let o3 = pg::path_next(item_buf.as_ptr() as *mut PgNode, any_buf.as_mut_ptr().cast())?;
         if o3.found == 0 {
             return Ok(false);
@@ -161,7 +159,7 @@ pub fn unnest_path_keyed_inner(e: NodeOpt<'_>) -> PlanResult<bool> {
         return Ok(false);
     }
     let Some((jp, _)) = call_path(e)? else { return Ok(false) };
-    let mut any_buf = vec![0u8; jpi_size()?];
+    let mut any_buf: JpiBuf = [0; 8];
     let mut key = None;
     Ok(path_head(jp, &mut any_buf, &mut key)? && key.is_some())
 }
@@ -183,7 +181,7 @@ pub fn unnest_path_array_inner<'un>(e: NodeOpt<'un>, table: bool) -> PlanResult<
         return Ok(strip_relabel(crate::pg::opt_abi(args.get(usize::from(fid == F_JSONB_CONTAINED))))?);
     }
     let Some((jp, _)) = call_path(e)? else { return Ok(None) };
-    let mut any_buf = vec![0u8; jpi_size()?];
+    let mut any_buf: JpiBuf = [0; 8];
     let mut key = None;
     if !path_head(jp, &mut any_buf, &mut key)? {
         return Ok(None);

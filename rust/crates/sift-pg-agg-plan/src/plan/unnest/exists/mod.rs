@@ -319,20 +319,18 @@ fn split_cands(
     cands: &mut Vec<TestCand>,
     pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
 ) -> PlanResult<bool> {
-    // SAFETY: `splits` is a typed PG list of live `CSiftAggExistsSplit` structs.
-    unsafe {
-        for sx_ref in splits.iter().flatten() {
-            let sx = &*sx_ref.as_ptr();
-            let vals = sift_agg_exists_split_values(sx)?;
-            for value in vals.iter() {
-                let Some(mut c) = cand_of(root, PgRef::from_raw(sx.sp.cast()), table, None, pres_rel, PgListRef::NIL)?
-                else {
-                    return Ok(false);
-                };
-                c.bind = PgRef::from_raw(sx.inner.cast());
-                c.value = PgRef::from_raw(value.as_ptr().cast());
-                cands.push(c);
-            }
+    for sx_ref in splits.iter().flatten() {
+        let Some(sx) = crate::plan::host::invoke::live!(sx_ref.as_ptr()) else { continue };
+        let vals = sift_agg_exists_split_values(sx)?;
+        for value in vals.iter() {
+            let Some(mut c) =
+                cand_of(root, crate::plan::host::invoke::opt_ref!(sx.sp), table, None, pres_rel, PgListRef::NIL)?
+            else {
+                return Ok(false);
+            };
+            c.bind = crate::plan::host::invoke::opt_ref!(sx.inner);
+            c.value = keep_ref(value.and_then(PgRef::cast));
+            cands.push(c);
         }
     }
     Ok(true)

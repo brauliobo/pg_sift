@@ -276,62 +276,59 @@ pub fn unnest_where_inner(p: &mut CAggPlan) -> PlanResult<bool> {
     }
 }
 fn vquals_native(p: &CAggPlan) -> PlanResult<bool> {
-    unsafe {
-        let vars = pull_var_clause(PgRef::from_raw(p.spec.vqual.cast()), PVC_RECURSE_PLACEHOLDERS)?;
-        let mut ok = true;
-        for item in list_nodes(vars) {
-            let vn = node_inspect(item)?;
-            if vatt_is_json(vn.i32s[1]) {
-                continue;
-            }
-            let cls = unnest_class(vn.u32s[0]);
-            let num64 = if vn.u32s[0] == NUMERICOID {
-                let mut col = CSiftAggInCol {
-                    attno: 0,
-                    typid: 0,
-                    r#type: 0,
-                    scale: 0,
-                    prec: 0,
-                    path: ptr::null(),
-                    numeric_match: ptr::null(),
-                    jsonb_cast: false,
-                    jint: false,
-                };
-                sift_agg_vec_type(vn.u32s[0], vn.i32s[3], (&raw mut col)) && col.r#type == SVEC_NUM64
-            } else {
-                true
-            };
-            ok = cls != SAGG_C_DATUM && cls != SAGG_C_NONE && num64 && (vn.u32s[0] != BPCHAROID || p.jb_exact_values());
-            if !ok {
-                break;
-            }
+    let vars = pull_var_clause(crate::plan::host::invoke::opt_ref!(p.spec.vqual), PVC_RECURSE_PLACEHOLDERS)?;
+    let mut ok = true;
+    for item in list_nodes(vars) {
+        let vn = node_inspect(item)?;
+        if vatt_is_json(vn.i32s[1]) {
+            continue;
         }
-        list_free(vars)?;
-        Ok(ok)
+        let cls = unnest_class(vn.u32s[0]);
+        let num64 = if vn.u32s[0] == NUMERICOID {
+            let mut col = CSiftAggInCol {
+                attno: 0,
+                typid: 0,
+                r#type: 0,
+                scale: 0,
+                prec: 0,
+                path: ptr::null(),
+                numeric_match: ptr::null(),
+                jsonb_cast: false,
+                jint: false,
+            };
+            crate::plan::host::invoke::raw!(sift_agg_vec_type(vn.u32s[0], vn.i32s[3], &raw mut col))
+                && col.r#type == SVEC_NUM64
+        } else {
+            true
+        };
+        ok = cls != SAGG_C_DATUM && cls != SAGG_C_NONE && num64 && (vn.u32s[0] != BPCHAROID || p.jb_exact_values());
+        if !ok {
+            break;
+        }
     }
+    list_free(vars)?;
+    Ok(ok)
 }
 pub(crate) fn unnest_match_type_impl(typid: u32) -> PlanResult<bool> {
     Ok(sift_rs_un_match_type(typid, get_base_type(typid)?))
 }
 pub fn unnest_matches_native_inner(p: &CAggPlan) -> PlanResult<bool> {
-    unsafe {
-        let x = &*p.spec.ext;
-        let mut br = [0u32; SIFT_AGG_RESID_COLS];
-        let mut bd = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
-        for i in 0..x.nrcol as usize {
-            if x.rcol[i].src == SAGG_SRC_ATTR {
-                br[i] = get_base_type(x.rcol[i].typid)?;
-            }
+    let x = crate::plan::host::invoke::need(crate::plan::host::invoke::live!(p.spec.ext), "missing unnest ext")?;
+    let mut br = [0u32; SIFT_AGG_RESID_COLS];
+    let mut bd = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+    for i in 0..x.nrcol as usize {
+        if x.rcol[i].src == SAGG_SRC_ATTR {
+            br[i] = get_base_type(x.rcol[i].typid)?;
         }
-        for d in 0..x.ndims as usize {
-            for k in 0..x.dim[d].nkeys as usize {
-                if xdim_key_is_col(&x.dim[d], k) && x.dim[d].fsrc[k] == SAGG_SRC_ATTR {
-                    bd[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ftype[k])?;
-                }
-            }
-        }
-        Ok(sift_rs_un_matches_native(x, &br, &bd))
     }
+    for d in 0..x.ndims as usize {
+        for k in 0..x.dim[d].nkeys as usize {
+            if xdim_key_is_col(&x.dim[d], k) && x.dim[d].fsrc[k] == SAGG_SRC_ATTR {
+                bd[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ftype[k])?;
+            }
+        }
+    }
+    Ok(sift_rs_un_matches_native(x, &br, &bd))
 }
 fn unnest_computes(p: &CAggPlan) -> PlanResult<bool> {
     Ok((!p.is_table || table_rows_ok(p)?)

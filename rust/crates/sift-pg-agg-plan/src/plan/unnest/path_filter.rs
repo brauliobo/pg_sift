@@ -26,8 +26,8 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
 use crate::plan::unnest::path::{
-    PATH_AST_MAX_ATOMS, PATH_AST_MAX_NODES, PATH_CNF_CLAUSES, PATH_CNF_TERMS, call_func, call_path, contains_call,
-    exists_call, jpi_size, numeric_int, path_head, pattern_array, pattern_scalars,
+    JpiBuf, PATH_AST_MAX_ATOMS, PATH_AST_MAX_NODES, PATH_CNF_CLAUSES, PATH_CNF_TERMS, call_func, call_path,
+    contains_call, exists_call, numeric_int, path_head, pattern_array, pattern_scalars,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::{CStr, c_char, c_int};
@@ -179,86 +179,87 @@ fn parse_filter_ast(
     nodes: &mut Vec<PathExprNode>,
     atoms: &mut Vec<PathAtomSpec>,
     lits: &mut Vec<CLit>,
-    v_buf: &mut [u8],
+    v_buf: &mut JpiBuf,
     v_type: i32,
 ) -> PlanResult<i32> {
-    unsafe {
-        check_stack_and_interrupts()?;
-        if pg::path_has_next(v_buf.as_mut_ptr().cast())? != 0 || nodes.len() >= PATH_AST_MAX_NODES {
-            c.ok = false;
-            return Ok(-1);
-        }
-        let sz = v_buf.len();
-        if v_type == UN_JPI_NOT {
-            let mut l_buf = vec![0u8; sz];
-            let lt = pg::path_arg(v_buf.as_mut_ptr().cast(), l_buf.as_mut_ptr().cast())? as i32;
-            let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lt)?;
-            if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
-                c.ok = false;
-                return Ok(-1);
-            }
-            let idx = nodes.len() as i32;
-            nodes.push(PathExprNode { lhs: li as u16, rhs: 0, kind: 1, _pad: 0 });
-            return Ok(idx);
-        }
-        let mut op = pg::path_compare(v_buf.as_mut_ptr().cast())? as i32;
-        if op < 0 && v_type != UN_JPI_AND && v_type != UN_JPI_OR {
-            c.ok = false;
-            return Ok(-1);
-        }
-        let mut l_buf = vec![0u8; sz];
-        let mut r_buf = vec![0u8; sz];
-        let lo = pg::path_args(v_buf.as_mut_ptr().cast(), l_buf.as_mut_ptr().cast(), r_buf.as_mut_ptr().cast())?;
-        if op < 0 {
-            let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.lhs as i32)?;
-            let ri = if c.ok { parse_filter_ast(c, nodes, atoms, lits, &mut r_buf, lo.rhs as i32)? } else { -1 };
-            if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
-                c.ok = false;
-                return Ok(-1);
-            }
-            let idx = nodes.len() as i32;
-            nodes.push(PathExprNode {
-                lhs: li as u16,
-                rhs: ri as u16,
-                kind: if v_type == UN_JPI_AND { 2 } else { 3 },
-                _pad: 0,
-            });
-            return Ok(idx);
-        }
-        let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
-        let get_key = |buf: &mut [u8]| -> PlanResult<*mut c_char> { Ok(pg::path_key(buf.as_mut_ptr().cast())?.cast()) };
-        let get_lit = |buf: &mut [u8], vars: NodeOpt<'_>, out: &mut CLit| -> PlanResult<bool> {
-            Ok(pg::path_literal(buf.as_mut_ptr().cast(), vars.as_ptr(), ptr::from_mut(out).cast())? != 0)
-        };
-        let lk = get_key(&mut l_buf)?;
-        let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
-            CStr::from_ptr(lk)
-        } else {
-            let rk = get_key(&mut r_buf)?;
-            if !rk.is_null() && get_lit(&mut l_buf, c.vars, &mut lit)? {
-                op = sift_rs_un_path_commute_op(op);
-                CStr::from_ptr(rk)
-            } else {
-                c.ok = false;
-                return Ok(-1);
-            }
-        };
-        if atoms.len() >= PATH_AST_MAX_ATOMS || nodes.len() >= PATH_AST_MAX_NODES {
-            c.ok = false;
-            return Ok(-1);
-        }
-        let mut spec = path_atom_spec_zero();
-        if !fill_atom_spec(c, key, op, &lit, &mut spec)? {
-            c.ok = false;
-            return Ok(-1);
-        }
-        let atom_idx = atoms.len() as u16;
-        atoms.push(spec);
-        lits.push(lit);
-        let idx = nodes.len() as i32;
-        nodes.push(PathExprNode { lhs: atom_idx, rhs: 0, kind: 4, _pad: 0 });
-        Ok(idx)
+    check_stack_and_interrupts()?;
+    if pg::path_has_next(v_buf.as_mut_ptr().cast())? != 0 || nodes.len() >= PATH_AST_MAX_NODES {
+        c.ok = false;
+        return Ok(-1);
     }
+    if v_type == UN_JPI_NOT {
+        let mut l_buf: JpiBuf = [0; 8];
+        let lt = pg::path_arg(v_buf.as_mut_ptr().cast(), l_buf.as_mut_ptr().cast())? as i32;
+        let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lt)?;
+        if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
+            c.ok = false;
+            return Ok(-1);
+        }
+        let idx = nodes.len() as i32;
+        nodes.push(PathExprNode { lhs: li as u16, rhs: 0, kind: 1, _pad: 0 });
+        return Ok(idx);
+    }
+    let mut op = pg::path_compare(v_buf.as_mut_ptr().cast())? as i32;
+    if op < 0 && v_type != UN_JPI_AND && v_type != UN_JPI_OR {
+        c.ok = false;
+        return Ok(-1);
+    }
+    let mut l_buf: JpiBuf = [0; 8];
+    let mut r_buf: JpiBuf = [0; 8];
+    let lo = pg::path_args(v_buf.as_mut_ptr().cast(), l_buf.as_mut_ptr().cast(), r_buf.as_mut_ptr().cast())?;
+    if op < 0 {
+        let li = parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.lhs as i32)?;
+        let ri = if c.ok { parse_filter_ast(c, nodes, atoms, lits, &mut r_buf, lo.rhs as i32)? } else { -1 };
+        if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
+            c.ok = false;
+            return Ok(-1);
+        }
+        let idx = nodes.len() as i32;
+        nodes.push(PathExprNode {
+            lhs: li as u16,
+            rhs: ri as u16,
+            kind: if v_type == UN_JPI_AND { 2 } else { 3 },
+            _pad: 0,
+        });
+        return Ok(idx);
+    }
+    let mut lit = CLit { kind: 0, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false };
+    let get_key = |buf: &mut JpiBuf| -> PlanResult<*mut c_char> { Ok(pg::path_key(buf.as_mut_ptr().cast())?.cast()) };
+    let get_lit = |buf: &mut JpiBuf, vars: NodeOpt<'_>, out: &mut CLit| -> PlanResult<bool> {
+        Ok(pg::path_literal(buf.as_mut_ptr().cast(), vars.as_ptr(), ptr::from_mut(out).cast())? != 0)
+    };
+    let lk = get_key(&mut l_buf)?;
+    let key = if let Some(cs) = crate::plan::host::invoke::cstr_opt!(lk)
+        && get_lit(&mut r_buf, c.vars, &mut lit)?
+    {
+        cs
+    } else {
+        let rk = get_key(&mut r_buf)?;
+        if let Some(cs) = crate::plan::host::invoke::cstr_opt!(rk)
+            && get_lit(&mut l_buf, c.vars, &mut lit)?
+        {
+            op = sift_rs_un_path_commute_op(op);
+            cs
+        } else {
+            c.ok = false;
+            return Ok(-1);
+        }
+    };
+    if atoms.len() >= PATH_AST_MAX_ATOMS || nodes.len() >= PATH_AST_MAX_NODES {
+        c.ok = false;
+        return Ok(-1);
+    }
+    let mut spec = path_atom_spec_zero();
+    if !fill_atom_spec(c, key, op, &lit, &mut spec)? {
+        c.ok = false;
+        return Ok(-1);
+    }
+    let atom_idx = atoms.len() as u16;
+    atoms.push(spec);
+    lits.push(lit);
+    let idx = nodes.len() as i32;
+    nodes.push(PathExprNode { lhs: atom_idx, rhs: 0, kind: 4, _pad: 0 });
+    Ok(idx)
 }
 fn path_clauses<'un>(c: &mut PathCtx<'_>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     let args = func_args(e);
@@ -281,10 +282,9 @@ fn path_clauses<'un>(c: &mut PathCtx<'_>, e: NodeOpt<'un>) -> PlanResult<NodeLis
         return Ok(PgListRef::NIL);
     }
     c.strict = (hdr & JSONPATH_LAX) == 0;
-    let sz = jpi_size()?;
-    let mut any_buf = vec![0u8; sz];
-    let mut filt_buf = vec![0u8; sz];
-    let mut expr_buf = vec![0u8; sz];
+    let mut any_buf: JpiBuf = [0; 8];
+    let mut filt_buf: JpiBuf = [0; 8];
+    let mut expr_buf: JpiBuf = [0; 8];
     let mut key = None;
     if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && key.is_some() && !silent) {
         return Ok(PgListRef::NIL);
@@ -302,7 +302,6 @@ fn path_clauses<'un>(c: &mut PathCtx<'_>, e: NodeOpt<'un>) -> PlanResult<NodeLis
     let mut atoms = Vec::new();
     let mut lits = Vec::new();
     let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
-    drop((any_buf, filt_buf, expr_buf));
     let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
     let mut terms = vec![
         PathPredTerm { col: 0, typid: 0, op: 0, arg: 0, is_kind: false, _pad: [0; 3] };

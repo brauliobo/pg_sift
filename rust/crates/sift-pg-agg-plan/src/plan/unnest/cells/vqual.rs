@@ -21,13 +21,12 @@ use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR, agg_key_generic, agg_type_native,
     contain_subplans, contain_volatile, expr_type, get_base_type, get_commutator, get_element_type, get_negator,
-    list_first, list_len, list_nth, list_ptrs, node_inspect, strip_relabel,
+    list_first, list_len, list_nodes, list_nth, list_ptrs, node_inspect, opt_node, strip_relabel,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner, month_invariant_derive_inner};
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
 use core::ffi::c_int;
-use sift_abi::PgNode;
 use sift_abi::handles::SiftAggElemEval;
 use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, TIMESTAMPOID,
@@ -35,8 +34,7 @@ use sift_abi::pg::{
 };
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
-use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> PlanResult<bool> {
     let an = node_inspect(atom)?;
@@ -162,65 +160,62 @@ fn vqual_excl_ok(clause: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(i64::from(ainfo.count as i32) <= lim && ainfo.has_nulls == 0)
 }
 pub fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> PlanResult<bool> {
-    unsafe {
-        let vlen = list_len(PgRef::from_raw(spec.vqual.cast()))?;
-        if spec.vqual_prune_n != vlen {
-            return Ok(false);
+    let vqual = opt_node!(spec.vqual);
+    let vlen = list_len(vqual)?;
+    if spec.vqual_prune_n != vlen {
+        return Ok(false);
+    }
+    if vqual.is_none() {
+        return Ok(true);
+    }
+    let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
+    for clause in list_nodes(vqual).take(vlen.max(0) as usize) {
+        if spec.calls.count() == 0 && vqual_absent_leaf_inner(clause)? >= 0 {
+            continue;
         }
-        if spec.vqual.is_null() {
-            return Ok(true);
+        if !spec.is_table && vqual_param_array_ok(clause)? {
+            continue;
         }
-        let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
-        for clause in list_ptrs(spec.vqual.cast()).take(vlen.max(0) as usize) {
-            if spec.calls.count() == 0 && vqual_absent_leaf_inner(PgRef::from_raw(clause.cast()))? >= 0 {
-                continue;
-            }
-            if !spec.is_table && vqual_param_array_ok(PgRef::from_raw(clause.cast()))? {
-                continue;
-            }
-            if !contain_volatile(PgRef::from_raw(clause))?
-                && !contain_subplans(PgRef::from_raw(clause.cast()))?
-                && !agg_node_may_raise(crate::pg::planner_node(&clause.cast()))?
-                && vqual_excl_ok(PgRef::from_raw(clause.cast()))?
-            {
-                continue;
-            }
-            if !pg_try_call(|| sift_agg_cells_vqual_dict_var(clause.cast()))?.is_null() {
-                continue;
-            }
-            let cn = node_inspect(PgRef::from_raw(clause))?;
-            ok = !contain_volatile(PgRef::from_raw(clause))?
-                && !contain_subplans(PgRef::from_raw(clause.cast()))?
-                && !agg_node_may_raise(crate::pg::planner_node(&clause.cast()))?
-                && cn.tag == TAG_BOOLEXPR
-                && cn.i32s[0] == OR_EXPR
-                && !cn.ptrs[0].is_null();
-            if ok {
-                for item in list_ptrs(cn.ptrs[0].cast()) {
-                    if !ok {
-                        break;
-                    }
-                    let arm = item;
-                    let an = node_inspect(PgRef::from_raw(arm))?;
-                    if an.tag == TAG_BOOLEXPR && an.i32s[0] == AND_EXPR {
-                        ok = !an.ptrs[0].is_null();
-                        for ci_item in list_iter_ptr::<PgNode>(an.ptrs[0].cast()) {
-                            if !ok {
-                                break;
-                            }
-                            ok = vqual_atom_ok(PgRef::from_raw(ci_item.cast()), &mut attno, &mut vartype)?;
+        let pure = !contain_volatile(clause)?
+            && !contain_subplans(clause)?
+            && !agg_node_may_raise(crate::pg::planner_node(&clause.as_ptr().cast()))?;
+        if pure && vqual_excl_ok(clause)? {
+            continue;
+        }
+        if !crate::plan::host::invoke::raw!(pg_try_call(|| sift_agg_cells_vqual_dict_var(clause.as_ptr().cast())))?
+            .is_null()
+        {
+            continue;
+        }
+        let cn = node_inspect(clause)?;
+        ok = pure && cn.tag == TAG_BOOLEXPR && cn.i32s[0] == OR_EXPR && !cn.ptrs[0].is_null();
+        if ok {
+            for arm in cn.child_list(0) {
+                if !ok {
+                    break;
+                }
+                let an = node_inspect(arm)?;
+                if an.tag == TAG_BOOLEXPR && an.i32s[0] == AND_EXPR {
+                    ok = !an.ptrs[0].is_null();
+                    for ci_item in an.child_list(0) {
+                        if !ok {
+                            break;
                         }
-                    } else {
-                        ok = vqual_atom_ok(PgRef::from_raw(arm.cast()), &mut attno, &mut vartype)?;
+                        ok = vqual_atom_ok(ci_item, &mut attno, &mut vartype)?;
                     }
+                } else {
+                    ok = vqual_atom_ok(arm, &mut attno, &mut vartype)?;
                 }
             }
-            if !ok {
-                break;
-            }
         }
-        Ok(ok && (attno == 0 || rdim < 0 || vartype == (*spec.ext).dim[rdim as usize].ftype[0]))
+        if !ok {
+            break;
+        }
     }
+    Ok(ok
+        && (attno == 0
+            || rdim < 0
+            || crate::plan::host::invoke::live!(spec.ext).is_some_and(|x| vartype == x.dim[rdim as usize].ftype[0])))
 }
 fn spec_ok(
     spec: &CSiftAggSpec,
@@ -229,78 +224,68 @@ fn spec_ok(
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
 ) -> PlanResult<bool> {
-    unsafe {
-        let x = spec.ext;
-        *ldim_out = -1;
-        *kdim_out = -1;
-        if x.is_null() {
-            return Ok(false);
-        }
-        let dims_ok =
-            if allow_month { filter_dims_f2(&*x, ldim_out, kdim_out)? } else { sift_agg_cells_filter_dims(&*x) };
-        if !dims_ok {
-            return Ok(false);
-        }
-        if !sift_rs_un_cells_spec_header_ok(
-            &*x,
-            spec,
-            allow_vqual,
-            allow_month,
-            *kdim_out,
-            list_len(PgRef::from_raw((*x).jexpr.cast()))?,
-            list_len(PgRef::from_raw((*x).resid.cast()))?,
-            elem_null_cast_raises_inner(&(*x).elem, 1)?,
-        ) {
-            return Ok(false);
-        }
-        if !spec.vqual.is_null() && !cells_vqual_ok_inner(spec, sift_agg_cells_range_dim(&*x))? {
-            return Ok(false);
-        }
-        for call in spec.calls.iter() {
-            if !sift_agg_cells_agg_ok(&*x, call, allow_month) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+    *ldim_out = -1;
+    *kdim_out = -1;
+    let Some(x) = crate::plan::host::invoke::live!(spec.ext) else {
+        return Ok(false);
+    };
+    let dims_ok = if allow_month { filter_dims_f2(x, ldim_out, kdim_out)? } else { sift_agg_cells_filter_dims(x) };
+    if !dims_ok {
+        return Ok(false);
     }
+    if !sift_rs_un_cells_spec_header_ok(
+        x,
+        spec,
+        allow_vqual,
+        allow_month,
+        *kdim_out,
+        list_len(opt_node!(x.jexpr))?,
+        list_len(opt_node!(x.resid))?,
+        elem_null_cast_raises_inner(&x.elem, 1)?,
+    ) {
+        return Ok(false);
+    }
+    if !spec.vqual.is_null() && !cells_vqual_ok_inner(spec, sift_agg_cells_range_dim(x))? {
+        return Ok(false);
+    }
+    Ok(spec.calls.iter().all(|call| sift_agg_cells_agg_ok(x, call, allow_month)))
 }
 pub fn cells_may_raise_inner(spec: &CSiftAggSpec) -> PlanResult<bool> {
-    unsafe {
-        let rdim = spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim);
-        if !spec.ext.is_null() && elem_where_may_raise(PgListRef::from_raw((*spec.ext).elem_where.cast()))? {
+    let ext = crate::plan::host::invoke::live!(spec.ext);
+    let rdim = ext.map_or(-1, sift_agg_cells_range_dim);
+    if let Some(x) = ext
+        && elem_where_may_raise(crate::plan::host::invoke::opt_list!(x.elem_where))?
+    {
+        return Ok(true);
+    }
+    for k in 0..spec.nderive {
+        if spec.derive[k as usize].kind != SVD_PG_EXPR {
+            continue;
+        }
+        if month_expr_derive_inner(spec, k)?.is_some() || month_invariant_derive_inner(spec, k)? {
+            continue;
+        }
+        let it = pgexpr_item(spec, &spec.derive[k as usize])?;
+        if !cells_pgexpr_ok_inner(opt_node!(it.expr))? {
             return Ok(true);
         }
-        for k in 0..spec.nderive {
-            if spec.derive[k as usize].kind != SVD_PG_EXPR {
+    }
+    if let Some(x) = ext {
+        for (i, je) in list_nodes(opt_node!(x.jexpr)).enumerate() {
+            if month_expr_jexpr_inner(spec, i as c_int, rdim, true)?.is_some() {
                 continue;
             }
-            if month_expr_derive_inner(spec, k)?.is_some() || month_invariant_derive_inner(spec, k)? {
-                continue;
-            }
-            let it = pgexpr_item(spec, &spec.derive[k as usize])?;
-            if !cells_pgexpr_ok_inner(PgRef::from_raw(it.expr.cast()))? {
+            if !cells_pgexpr_ok_inner(je)? {
                 return Ok(true);
             }
         }
-        if !spec.ext.is_null() {
-            let jexpr = (*spec.ext).jexpr;
-            for (i, je) in list_ptrs(jexpr.cast()).enumerate() {
-                if month_expr_jexpr_inner(spec, i as c_int, rdim, true)?.is_some() {
-                    continue;
-                }
-                if !cells_pgexpr_ok_inner(PgRef::from_raw(je))? {
-                    return Ok(true);
-                }
-            }
-            let resid = (*spec.ext).resid;
-            for item in list_ptrs(resid.cast()) {
-                if !cells_pgexpr_ok_inner(PgRef::from_raw(item))? {
-                    return Ok(true);
-                }
+        for item in list_nodes(opt_node!(x.resid)) {
+            if !cells_pgexpr_ok_inner(item)? {
+                return Ok(true);
             }
         }
-        Ok(false)
     }
+    Ok(false)
 }
 pub fn sift_agg_elem_filter_only(
     spec_ptr: &CSiftAggSpec,
@@ -340,117 +325,108 @@ pub fn elem_cells_ok_f2_inner(
     allow_vqual: bool,
     allow_month: bool,
 ) -> PlanResult<bool> {
-    unsafe {
-        let (mut ldim, mut kdim, mut has_month, mut ok) = (-1, -1, false, true);
-        let mut jexpr_ok = [false; SIFT_AGG_MAX_KEYS];
-        let mut derive_ok = [false; SIFT_AGG_MAX_DERIVE];
-        *dims = elem_eval_cols_inner(PgRef::from_raw(ee.as_ptr().cast()))?;
-        if !spec_ok(spec, allow_vqual, allow_month, &mut ldim, &mut kdim)? || cells_may_raise_inner(spec)? {
+    let (mut ldim, mut kdim, mut has_month, mut ok) = (-1, -1, false, true);
+    let mut jexpr_ok = [false; SIFT_AGG_MAX_KEYS];
+    let mut derive_ok = [false; SIFT_AGG_MAX_DERIVE];
+    *dims = elem_eval_cols_inner(opt_node!(ee.as_ptr()))?;
+    if !spec_ok(spec, allow_vqual, allow_month, &mut ldim, &mut kdim)? || cells_may_raise_inner(spec)? {
+        ok = false;
+    }
+    let ext = crate::plan::host::invoke::live!(spec.ext);
+    let rdim = if ok { ext.map_or(-1, sift_agg_cells_range_dim) } else { -1 };
+    if ok && kdim >= 0 {
+        *dims |= 1u64;
+    }
+    for i in 0..spec.keys.count() {
+        if !ok {
+            break;
+        }
+        let k = &spec.keys[i as usize];
+        let act = sift_rs_un_cells_classify_key(SiftRsUnCellsClassifyKeyArgs {
+            k,
+            allow_month,
+            rdim,
+            ldim,
+            kdim,
+            is_native: agg_type_native(k.typid)?,
+            is_generic: agg_key_generic(spec, k)?,
+            has_bin: key_bin_idx(spec, i).is_some(),
+            attr_key_ok: attr_col_ok(k, false)?,
+        });
+        if act == 0 {
+            continue;
+        }
+        if act == 1 {
+            let jexpr = opt_node!(ext.map_or(core::ptr::null(), |x| x.jexpr));
+            let jlen = list_len(jexpr)?;
+            if k.slot < 0 || k.slot >= jlen {
+                ok = false;
+            } else if month_expr_jexpr_inner(spec, k.slot, rdim, true)?.is_some() {
+                ok = !has_month;
+                has_month = true;
+                jexpr_ok[k.slot as usize] = true;
+            } else if rcol_expr_f2_ok(spec, list_nth(jexpr, k.slot)?, ldim, kdim, dims, false)? {
+                jexpr_ok[k.slot as usize] = true;
+            } else {
+                ok = false;
+            }
+            continue;
+        }
+        if act == 2 {
+            if month_expr_derive_inner(spec, k.derive - 1)?.is_some() {
+                ok = !has_month;
+                has_month = true;
+                derive_ok[(k.derive - 1) as usize] = true;
+                continue;
+            }
+            if derive_f2_ok(spec, k.derive - 1, ldim, kdim, dims)? {
+                derive_ok[(k.derive - 1) as usize] = true;
+                continue;
+            }
+        }
+        if allow_month && month_key_ok(spec, i)? {
+            ok = !has_month;
+            has_month = true;
+            continue;
+        }
+        if !col_dims(spec, k, dims)? {
             ok = false;
         }
-        let rdim = if ok { spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim) } else { -1 };
-        if ok && kdim >= 0 {
-            *dims |= 1u64;
-        }
-        for i in 0..spec.keys.count() {
-            if !ok {
-                break;
-            }
-            let k = &spec.keys[i as usize];
-            let act = sift_rs_un_cells_classify_key(SiftRsUnCellsClassifyKeyArgs {
-                k,
-                allow_month,
-                rdim,
-                ldim,
-                kdim,
-                is_native: agg_type_native(k.typid)?,
-                is_generic: agg_key_generic(spec, k)?,
-                has_bin: key_bin_idx(spec, i).is_some(),
-                attr_key_ok: attr_col_ok(k, false)?,
-            });
-            if act == 0 {
-                continue;
-            }
-            if act == 1 {
-                let jlen = list_len(PgRef::from_raw((*spec.ext).jexpr.cast()))?;
-                if k.slot < 0 || k.slot >= jlen {
-                    ok = false;
-                } else if month_expr_jexpr_inner(spec, k.slot, rdim, true)?.is_some() {
-                    ok = !has_month;
-                    has_month = true;
-                    jexpr_ok[k.slot as usize] = true;
-                } else if rcol_expr_f2_ok(
-                    spec,
-                    list_nth(PgRef::from_raw((*spec.ext).jexpr.cast()), k.slot)?,
-                    ldim,
-                    kdim,
-                    dims,
-                    false,
-                )? {
-                    jexpr_ok[k.slot as usize] = true;
-                } else {
-                    ok = false;
-                }
-                continue;
-            }
-            if act == 2 {
-                if month_expr_derive_inner(spec, k.derive - 1)?.is_some() {
-                    ok = !has_month;
-                    has_month = true;
-                    derive_ok[(k.derive - 1) as usize] = true;
-                    continue;
-                }
-                if derive_f2_ok(spec, k.derive - 1, ldim, kdim, dims)? {
-                    derive_ok[(k.derive - 1) as usize] = true;
-                    continue;
-                }
-            }
-            if allow_month {
-                if month_key_ok(spec, i)? {
-                    ok = !has_month;
-                    has_month = true;
-                    continue;
-                }
-            }
-            if !col_dims(spec, k, dims)? {
-                ok = false;
-            }
-        }
-        if ok && !spec.ext.is_null() {
-            let n = list_ptrs((*spec.ext).jexpr.cast()).len();
-            ok = jexpr_ok[..n].iter().all(|&b| b);
-        }
-        if ok && allow_month && !spec.ext.is_null() {
-            let resid = (*spec.ext).resid;
-            for re in list_ptrs(resid.cast()) {
-                if get_base_type(expr_type(PgRef::from_raw(re))?)? != BOOLOID
-                    || !rcol_expr_f2_ok(spec, PgRef::from_raw(re), ldim, kdim, dims, true)?
-                {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        if ok {
-            let mut f = filter_cols(spec, allow_month)?;
-            while ok && f != 0 {
-                let idx = f.trailing_zeros() as usize;
-                f &= f - 1;
-                if !col_dims(spec, &spec.fcol[idx], dims)? {
-                    ok = false;
-                }
-            }
-        }
-        for k in 0..spec.nderive as usize {
-            if !ok {
-                break;
-            }
-            if !derive_ok[k] && !derive_dims(spec, k, dims)? {
-                ok = false;
-            }
-        }
-        Ok(ok && (!allow_month || spec.nbins == 0 || has_month))
     }
+    if ok && let Some(x) = ext {
+        let n = list_ptrs(x.jexpr.cast()).len();
+        ok = jexpr_ok[..n].iter().all(|&b| b);
+    }
+    if ok
+        && allow_month
+        && let Some(x) = ext
+    {
+        for re in list_nodes(opt_node!(x.resid)) {
+            if get_base_type(expr_type(re)?)? != BOOLOID || !rcol_expr_f2_ok(spec, re, ldim, kdim, dims, true)? {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if ok {
+        let mut f = filter_cols(spec, allow_month)?;
+        while ok && f != 0 {
+            let idx = f.trailing_zeros() as usize;
+            f &= f - 1;
+            if !col_dims(spec, &spec.fcol[idx], dims)? {
+                ok = false;
+            }
+        }
+    }
+    for k in 0..spec.nderive as usize {
+        if !ok {
+            break;
+        }
+        if !derive_ok[k] && !derive_dims(spec, k, dims)? {
+            ok = false;
+        }
+    }
+    Ok(ok && (!allow_month || spec.nbins == 0 || has_month))
 }
 pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,

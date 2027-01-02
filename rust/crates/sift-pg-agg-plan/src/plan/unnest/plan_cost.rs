@@ -59,21 +59,19 @@ impl<'a> UnnestStats<'a> {
     }
     fn lengths_leaf(&self) -> PlanResult<c_int> {
         let p = self.0;
-        unsafe {
-            let e = &p.seed().ok_or_else(|| SiftError::invariant("missing unnest seed"))?.elem;
-            if e.image != 0 {
-                let schema = p.leaves.schema.as_ref().ok_or_else(|| SiftError::invariant("missing unnest schema"))?;
-                let d = &schema.cols()[e.group_leaf as usize];
-                let is_head = d.col_type == SIFT_COLT_VARLENA
-                    && d.lanes == SIFT_COL_ARRLEN_LANES
-                    && (d.flags & SIFT_COLD_SHAPE) == 0;
-                return Ok(if is_head { e.group_leaf + 1 } else { -1 });
-            }
-            if e.group_leaf >= 0 || p.leaves.schema.is_null() {
-                Ok(e.group_leaf)
-            } else {
-                Ok(sift_agg_unnest_group_of(&p.leaves, e.attno, ptr::null()))
-            }
+        let e = &p.seed().ok_or_else(|| SiftError::invariant("missing unnest seed"))?.elem;
+        if e.image != 0 {
+            let schema = crate::plan::host::invoke::live!(p.leaves.schema)
+                .ok_or_else(|| SiftError::invariant("missing unnest schema"))?;
+            let d = &schema.cols()[e.group_leaf as usize];
+            let is_head =
+                d.col_type == SIFT_COLT_VARLENA && d.lanes == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0;
+            return Ok(if is_head { e.group_leaf + 1 } else { -1 });
+        }
+        if e.group_leaf >= 0 || p.leaves.schema.is_null() {
+            Ok(e.group_leaf)
+        } else {
+            Ok(raw!(sift_agg_unnest_group_of(&p.leaves, e.attno, ptr::null())))
         }
     }
     pub(crate) fn elems_per_row(&self) -> PlanResult<f64> {

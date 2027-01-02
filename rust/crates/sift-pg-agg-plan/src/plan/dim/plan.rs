@@ -128,29 +128,26 @@ impl DimPlanHost for RsDimPlanHost<'_> {
         }
     }
     fn inspect_bitmap(&mut self, ps: usize) -> Result<BitmapNodeSnap, SiftError> {
-        unsafe {
-            let ps_ptr = ps as *mut u8;
-            let a = crate::plan::node::snapshot::plan_state(ps_ptr.cast(), false)?;
-            let mut snap = BitmapNodeSnap { has_subplan: a.has_subplans, ..BitmapNodeSnap::default() };
-            if snap.has_subplan {
-                return Ok(snap);
-            }
-            let b = crate::plan::node::snapshot::scan_state(ps_ptr.cast(), core::ptr::null_mut())?;
-            if !b.index_quals.is_null() {
-                let quals = b.index_quals;
-                let quals_r = PgRef::<Node>::from_raw(quals.cast());
-                let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
-                snap.kind = 1;
-                snap.indexid = p1.index_id;
-                snap.unstable = dimcache_unstable(quals_r)?;
-                snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(quals_r)?;
-                snap.quals_str = if snap.unstable { String::new() } else { node_to_string(quals_r, None)? };
-            } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
-                snap.kind = b.bitmap_kind as i32;
-                snap.children = scan_children(b.children, PgRef::from_raw(b.child_or_index));
-            }
-            Ok(snap)
+        let ps_ptr = ps as *mut u8;
+        let a = crate::plan::node::snapshot::plan_state(ps_ptr.cast(), false)?;
+        let mut snap = BitmapNodeSnap { has_subplan: a.has_subplans, ..BitmapNodeSnap::default() };
+        if snap.has_subplan {
+            return Ok(snap);
         }
+        let b = crate::plan::node::snapshot::scan_state(ps_ptr.cast(), core::ptr::null_mut())?;
+        if !b.index_quals.is_null() {
+            let quals_r: Option<PgRef<'_, Node>> = crate::plan::host::invoke::opt_ref!(b.index_quals);
+            let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
+            snap.kind = 1;
+            snap.indexid = p1.index_id;
+            snap.unstable = dimcache_unstable(quals_r)?;
+            snap.type_sensitive = !snap.unstable && dimcache_type_sensitive(quals_r)?;
+            snap.quals_str = if snap.unstable { String::new() } else { node_to_string(quals_r, None)? };
+        } else if b.bitmap_kind == 2 || b.bitmap_kind == 3 {
+            snap.kind = b.bitmap_kind as i32;
+            snap.children = scan_children(b.children, crate::plan::host::invoke::opt_ref!(b.child_or_index));
+        }
+        Ok(snap)
     }
     fn add_stamp(&mut self, heap: usize) -> Result<DimCacheRefuse, SiftError> {
         let heap = unsafe { (heap as *mut HostRel).as_ref() }
@@ -317,13 +314,9 @@ pub fn sift_dimcache_find(t: &mut SiftDimTry, budget: u64, out: &mut CSiftStarDi
 }
 pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<NonNull<HostMemCtx>, SiftError> {
     if t.rcx.is_none() {
+        let parent = t.mcx.map_or(ptr::null_mut(), NonNull::as_ptr);
         t.rcx = NonNull::new(
-            pg_mcxt_create(
-                4,
-                unsafe { (t.mcx.borrow().as_ptr()).cast::<sift_abi::HostMemCtx>().as_ref() },
-                c"sift cache dimension",
-            )?
-            .as_ptr(),
+            pg_mcxt_create(4, crate::plan::host::invoke::live!(parent), c"sift cache dimension")?.as_ptr(),
         );
     }
     t.rcx.ok_or_else(|| SiftError::invariant("missing dimension context"))

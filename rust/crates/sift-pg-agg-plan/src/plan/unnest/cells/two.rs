@@ -23,8 +23,8 @@ use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR, agg_key_generic,
     agg_type_native, bms_add_member, contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_first,
-    list_len, list_nodes, list_nth, list_ptrs, list_ref_nodes, node_children, node_inspect, pg_list_ref,
-    pull_var_clause, raw, strip_relabel, text_bytes_equal,
+    list_len, list_nodes, list_nth, list_ref_nodes, node_children, node_inspect, pg_list_ref, pull_var_clause, raw,
+    strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
@@ -162,21 +162,21 @@ fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Plan
     Ok((other_cols, notnull_cols, other_cols & !single_cols))
 }
 fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> PlanResult<bool> {
-    unsafe {
-        if elem_where_may_raise(PgListRef::from_raw((*inner.ext).elem_where.cast()))? {
+    if let Some(ext) = crate::plan::host::invoke::live!(inner.ext)
+        && elem_where_may_raise(crate::plan::host::invoke::opt_list!(ext.elem_where))?
+    {
+        return Ok(true);
+    }
+    for k in 0..inner.nderive as usize {
+        if inner.derive[k].kind != SVD_PG_EXPR || ((skip_derive_mask >> k) & 1) != 0 {
+            continue;
+        }
+        let it = pgexpr_item(inner, &inner.derive[k])?;
+        if !cells_pgexpr_ok_inner(crate::plan::host::invoke::opt_ref!(it.expr))? {
             return Ok(true);
         }
-        for k in 0..inner.nderive as usize {
-            if inner.derive[k].kind != SVD_PG_EXPR || ((skip_derive_mask >> k) & 1) != 0 {
-                continue;
-            }
-            let it = pgexpr_item(inner, &inner.derive[k])?;
-            if !cells_pgexpr_ok_inner(PgRef::from_raw(it.expr.cast()))? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
+    Ok(false)
 }
 pub fn resolve_sub_var(
     n: NodeOpt<'_>,
@@ -289,50 +289,47 @@ pub fn two_bin_pred(
     map_only: &mut bool,
     bp: &mut CSiftTwoBinPred,
 ) -> PlanResult<bool> {
-    unsafe {
-        let mut ia_idx = -1;
-        *bp = CSiftTwoBinPred::default();
-        *map_only = false;
-        let s = strip_relabel(pred)?;
-        let sn = node_inspect(s)?;
-        if sn.tag == TAG_BOOLEXPR {
-            let atoms = list_ptrs(sn.ptrs[0].cast());
-            let alen = atoms.len();
-            if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR) || alen < 1 || alen > SIFT_TWO_BIN_MAX_CLAUSES {
-                return Ok(false);
-            }
-            bp.is_or = sn.i32s[0] == OR_EXPR;
-            for atom in atoms {
-                let idx = bp.nclauses as usize;
-                if !two_bin_atom(
-                    PgRef::from_raw(atom.cast()),
-                    sub_tlist,
-                    inner_tlist,
-                    inner,
-                    &mut ia_idx,
-                    map_only,
-                    &mut bp.op[idx],
-                    &mut bp.val[idx],
-                )? {
-                    return Ok(false);
-                }
-                bp.nclauses += 1;
-            }
-        } else {
-            if !two_bin_atom(s, sub_tlist, inner_tlist, inner, &mut ia_idx, map_only, &mut bp.op[0], &mut bp.val[0])? {
-                return Ok(false);
-            }
-            bp.nclauses = 1;
-        }
-        if ia_idx < 0 {
+    let mut ia_idx = -1;
+    *bp = CSiftTwoBinPred::default();
+    *map_only = false;
+    let s = strip_relabel(pred)?;
+    let sn = node_inspect(s)?;
+    if sn.tag == TAG_BOOLEXPR {
+        let alen = list_len(sn.child(0))? as usize;
+        if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR) || alen < 1 || alen > SIFT_TWO_BIN_MAX_CLAUSES {
             return Ok(false);
         }
-        bp.ecol = (inner.calls[ia_idx as usize]).arg.slot;
-        if let Some(o) = inner_agg_out {
-            *o = ia_idx;
+        bp.is_or = sn.i32s[0] == OR_EXPR;
+        for atom in sn.child_list(0) {
+            let idx = bp.nclauses as usize;
+            if !two_bin_atom(
+                atom,
+                sub_tlist,
+                inner_tlist,
+                inner,
+                &mut ia_idx,
+                map_only,
+                &mut bp.op[idx],
+                &mut bp.val[idx],
+            )? {
+                return Ok(false);
+            }
+            bp.nclauses += 1;
         }
-        Ok(true)
+    } else {
+        if !two_bin_atom(s, sub_tlist, inner_tlist, inner, &mut ia_idx, map_only, &mut bp.op[0], &mut bp.val[0])? {
+            return Ok(false);
+        }
+        bp.nclauses = 1;
     }
+    if ia_idx < 0 {
+        return Ok(false);
+    }
+    bp.ecol = (inner.calls[ia_idx as usize]).arg.slot;
+    if let Some(o) = inner_agg_out {
+        *o = ia_idx;
+    }
+    Ok(true)
 }
 fn set_ext_month(
     ext: Option<&mut CSiftTwoExtPlan>,

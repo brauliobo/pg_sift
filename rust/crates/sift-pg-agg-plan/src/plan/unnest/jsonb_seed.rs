@@ -45,34 +45,36 @@ pub fn unnest_member_type_inner(
     name: Option<&CStr>,
     astext: &mut bool,
 ) -> PlanResult<u32> {
-    unsafe {
-        let (att, key) = rte_column(p, rte)?;
-        let leaves = UnnestLeavesView::new(&p.leaves);
-        if att <= 0 || !leaves.is_json(att) {
-            return Ok(0);
-        }
-        let group = sift_agg_unnest_group_of(&p.leaves, att, key.map_or(ptr::null(), CStr::as_ptr));
-        if group < 0 {
-            return Ok(0);
-        }
-        let leaf = if let Some(name) = name {
-            sift_agg_unnest_member_leaf(&p.leaves, att, group, name)
-        } else {
-            sift_agg_elems_leaf(&p.leaves, att, group)
-        };
-        if leaf < 0 {
-            return Ok(0);
-        }
-        let Some(d) = leaves.cols().get(leaf as usize) else { return Ok(0) };
-        *astext = (d.flags & SIFT_COLD_ASTEXT) != 0;
-        Ok(sift_rs_un_leaf_type(
-            u32::from(d.kind),
-            i32::from(d.lane),
-            u32::from(d.flags),
-            u32::from(d.store),
-            u32::from(d.col_type),
-        ))
+    let (att, key) = rte_column(p, rte)?;
+    let leaves = UnnestLeavesView::new(&p.leaves);
+    if att <= 0 || !leaves.is_json(att) {
+        return Ok(0);
     }
+    let group = crate::plan::host::invoke::raw!(sift_agg_unnest_group_of(
+        &p.leaves,
+        att,
+        key.map_or(ptr::null(), CStr::as_ptr)
+    ));
+    if group < 0 {
+        return Ok(0);
+    }
+    let leaf = if let Some(name) = name {
+        sift_agg_unnest_member_leaf(&p.leaves, att, group, name)
+    } else {
+        sift_agg_elems_leaf(&p.leaves, att, group)
+    };
+    if leaf < 0 {
+        return Ok(0);
+    }
+    let Some(d) = leaves.cols().get(leaf as usize) else { return Ok(0) };
+    *astext = (d.flags & SIFT_COLD_ASTEXT) != 0;
+    Ok(sift_rs_un_leaf_type(
+        u32::from(d.kind),
+        i32::from(d.lane),
+        u32::from(d.flags),
+        u32::from(d.store),
+        u32::from(d.col_type),
+    ))
 }
 pub fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> PlanResult<bool> {
     let (att, key) = if !rte.key.is_null() && !p.is_table { rte_column(p, rte)? } else { (0, None) };
