@@ -53,15 +53,17 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     let members = StarDimView::new(&r.dim[src as usize]).exact().to_vec();
     let nm = members.len();
     let mut keep = vec![false; nm];
-    let ok = star_leaves::scope_probe_members(
-        unsafe { PgRef::from_raw(r.fact_src() as *mut PgNode) },
-        u64::from(xd.scope_summary_oid),
-        unsafe { PgRef::from_raw(kexpr.cast()) },
-        unsafe { PgRef::from_raw(members.as_ptr() as *mut PgNode) },
-        nm as u64,
-        unsafe { PgRef::from_raw(keep.as_mut_ptr().cast()) },
-        i64::from(xd.scope_ord),
-    )? != 0;
+    let ok = unsafe {
+        star_leaves::scope_probe_members(
+            PgRef::from_raw(r.fact_src() as *mut PgNode),
+            u64::from(xd.scope_summary_oid),
+            PgRef::from_raw(kexpr.cast()),
+            PgRef::from_raw(members.as_ptr() as *mut PgNode),
+            nm as u64,
+            PgRef::from_raw(keep.as_mut_ptr().cast()),
+            i64::from(xd.scope_ord),
+        )? != 0
+    };
     if !ok {
         return Ok(false);
     }

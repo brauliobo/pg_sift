@@ -175,20 +175,19 @@ impl TupleBuffer {
         bytes: &[u8],
     ) -> Result<(), SiftError> {
         let l = bytes.len();
-        if l > self.capacity {
-            self.capacity = grow_side_buf_cap(self.capacity, l, MAX_ALLOC_SIZE);
-            self.data = join_host::resize(
-                unsafe { PgRef::from_raw(self.data.cast()) },
-                self.capacity as u64,
-                opt_abi(Some(cx)),
-            )?
-            .as_ptr()
-            .cast::<PgNode>();
+        unsafe {
+            if l > self.capacity {
+                self.capacity = grow_side_buf_cap(self.capacity, l, MAX_ALLOC_SIZE);
+                self.data =
+                    join_host::resize(PgRef::from_raw(self.data.cast()), self.capacity as u64, opt_abi(Some(cx)))?
+                        .as_ptr()
+                        .cast::<PgNode>();
+            }
+            if l > 0 {
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), self.data.cast::<u8>(), l);
+            }
+            crate::plan::host::pg::store_minimal(PgRef::from_raw(self.data), opt_abi(Some(slot)))?;
         }
-        if l > 0 {
-            unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), (self.data).cast::<u8>(), l) };
-        }
-        crate::plan::host::pg::store_minimal(unsafe { PgRef::from_raw(self.data) }, opt_abi(Some(slot)))?;
         Ok(())
     }
 }
@@ -197,29 +196,31 @@ fn load_pair_sides<'a>(
     pair: &CSiftJoinPair,
     null_as_tuple: bool,
 ) -> Result<(crate::pg::NodeOpt<'a>, crate::pg::NodeOpt<'a>), SiftError> {
-    let (cx_r, oslot_r, islot_r) =
-        unsafe { (PgRef::from_raw(st.cx), PgRef::from_raw(st.oslot.cast()), PgRef::from_raw(st.islot.cast())) };
-    let outer = if pair.probe.is_null() {
-        if null_as_tuple { join_host::null_tuple(st.vslot[0])? } else { ptr::null_mut() }
-    } else if st.drv.probe_live {
-        st.vslot[0]
-    } else {
-        let bytes = unsafe { crate::guard::opt_slice(pair.probe, pair.plen as usize) };
-        if let (Some(cx_r), Some(oslot_r)) = (cx_r, oslot_r) {
-            st.pbuf.load(cx_r, oslot_r, bytes)?;
-        }
-        st.oslot
-    };
-    let inner = if pair.build.is_null() {
-        if null_as_tuple { join_host::null_tuple(st.vslot[1])? } else { ptr::null_mut() }
-    } else {
-        let bytes = unsafe { crate::guard::opt_slice(pair.build, pair.blen as usize) };
-        if let (Some(cx_r), Some(islot_r)) = (cx_r, islot_r) {
-            st.bbuf.load(cx_r, islot_r, bytes)?;
-        }
-        st.islot
-    };
-    Ok(unsafe { (PgRef::from_raw(outer), PgRef::from_raw(inner)) })
+    unsafe {
+        let (cx_r, oslot_r, islot_r) =
+            (PgRef::from_raw(st.cx), PgRef::from_raw(st.oslot.cast()), PgRef::from_raw(st.islot.cast()));
+        let outer = if pair.probe.is_null() {
+            if null_as_tuple { join_host::null_tuple(st.vslot[0])? } else { ptr::null_mut() }
+        } else if st.drv.probe_live {
+            st.vslot[0]
+        } else {
+            let bytes = crate::guard::opt_slice(pair.probe, pair.plen as usize);
+            if let (Some(cx_r), Some(oslot_r)) = (cx_r, oslot_r) {
+                st.pbuf.load(cx_r, oslot_r, bytes)?;
+            }
+            st.oslot
+        };
+        let inner = if pair.build.is_null() {
+            if null_as_tuple { join_host::null_tuple(st.vslot[1])? } else { ptr::null_mut() }
+        } else {
+            let bytes = crate::guard::opt_slice(pair.build, pair.blen as usize);
+            if let (Some(cx_r), Some(islot_r)) = (cx_r, islot_r) {
+                st.bbuf.load(cx_r, islot_r, bytes)?;
+            }
+            st.islot
+        };
+        Ok((PgRef::from_raw(outer), PgRef::from_raw(inner)))
+    }
 }
 fn join_eval_pair_qual(
     st: &mut AggJoinState,
@@ -230,14 +231,16 @@ fn join_eval_pair_qual(
     join_host::reset_expr_context(ecxt)?;
     let (outer, inner) = load_pair_sides(st, pair, true)?;
     let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?.as_ptr().cast::<PgNode>();
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
-    join_host::set_exprcontext_ecxt_outertuple(ecxt, unsafe { PgRef::from_raw(outer.as_ptr().cast()) })?;
-    join_host::set_exprcontext_ecxt_innertuple(planner_node(&node_ptr(ecxt).cast()), unsafe {
-        PgRef::from_raw(inner.as_ptr().cast())
-    })?;
     let qual_p: *mut PgNode = qual.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
-    let ok = crate::plan::host::pg::exec_qual(qual_p, node_ptr(ecxt), core::ptr::null_mut())? != 0;
-    Ok(ok)
+    unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
+        join_host::set_exprcontext_ecxt_outertuple(ecxt, PgRef::from_raw(outer.as_ptr().cast()))?;
+        join_host::set_exprcontext_ecxt_innertuple(
+            planner_node(&node_ptr(ecxt).cast()),
+            PgRef::from_raw(inner.as_ptr().cast()),
+        )?;
+        Ok(crate::plan::host::pg::exec_qual(qual_p, node_ptr(ecxt), core::ptr::null_mut())? != 0)
+    }
 }
 fn project_pair_to_slot(
     st: &mut AggJoinState,

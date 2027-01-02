@@ -525,30 +525,28 @@ pub(crate) fn dim_leaves_open<'pg>(
     l.active_qual = l.qual;
     l.cur_in = l.base_in;
     l.cur_in.estate = estate.as_ptr().cast();
-    let dcopy = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::CreateTupleDescCopy(desc.cast())) }?
-        .cast::<PgNode>();
-    l.scan = pg::single_slot(dcopy, 0)?;
-    let odesc =
-        unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::ExecTypeFromTL(tlist.cast())) }?.cast::<PgNode>();
-    l.out_slot = pg::single_slot(odesc, 0)?;
-    l.econtext = executor::expression_context(ps)?.node().as_ptr();
-    let _ = unsafe { executor::set_scan_tuple(PgRef::from_raw(l.econtext), PgRef::from_raw(l.scan)) };
-    l.proj = {
+    // SAFETY: `desc`, `tlist`, and `ps` are live PostgreSQL executor handles.
+    unsafe {
+        let dcopy =
+            sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::CreateTupleDescCopy(desc.cast()))?.cast::<PgNode>();
+        l.scan = pg::single_slot(dcopy, 0)?;
+        let odesc = sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::ExecTypeFromTL(tlist.cast()))?.cast::<PgNode>();
+        l.out_slot = pg::single_slot(odesc, 0)?;
+        l.econtext = executor::expression_context(ps)?.node().as_ptr();
+        let _ = executor::set_scan_tuple(PgRef::from_raw(l.econtext), PgRef::from_raw(l.scan));
         let input = planner_node::<pg_type::TupleTableSlot>(&l.scan)
             .map_or(core::ptr::null_mut(), |v| v.tts_tuple_descriptor());
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_sys::pg::ExecBuildProjectionInfo(
-                    tlist.cast(),
-                    l.econtext.cast(),
-                    l.out_slot.cast(),
-                    ps.as_ptr().cast(),
-                    input.cast(),
-                )
-            })
-        }?
-        .cast()
-    };
+        l.proj = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_sys::pg::ExecBuildProjectionInfo(
+                tlist.cast(),
+                l.econtext.cast(),
+                l.out_slot.cast(),
+                ps.as_ptr().cast(),
+                input.cast(),
+            )
+        })?
+        .cast();
+    }
     // SAFETY: `cx` is a valid PG MemoryContext.
     let _ = size_of::<CStarAggBatch>();
     unsafe {

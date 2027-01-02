@@ -438,10 +438,13 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
     }
     if x.empty_reads == SAGG_EMPTY_FIRST {
         let f_u64 = r.first().cast();
-        let init = unsafe { star_leaves::first_row(PgRef::from_raw(f_u64), PgRef::from_raw(x.first_quals.cast())) }?;
+        let (f_node, init, fq) = unsafe {
+            let f_node = PgRef::from_raw(f_u64);
+            let init = star_leaves::first_row(f_node, PgRef::from_raw(x.first_quals.cast()))?;
+            (f_node, init, ptr::read_unaligned(f_u64.cast::<u64>().add(2)))
+        };
         let (ec, slot, row, scan) = (init.0, init.1, init.2, init.3);
         let _ = executor::set_scan_tuple(ec, row);
-        let fq = unsafe { ptr::read_unaligned(f_u64.cast::<u64>().add(2)) };
         while star_leaves::scan_next_row(scan, slot)? != 0 {
             let _ = crate::plan::host::pg::ast_check_stack()?;
             let _ = executor::reset_expression_context(ec.as_ptr())?;
@@ -450,7 +453,7 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
                 break;
             }
         }
-        let _ = star_leaves::scan_end(unsafe { PgRef::from_raw(f_u64) }, scan)?;
+        let _ = star_leaves::scan_end(f_node, scan)?;
         let _ = crate::plan::host::pg::drop_slot(row.as_ptr())?;
         let _ = crate::plan::host::pg::drop_slot(slot.as_ptr())?;
         let _ = executor::free_expression_context(ec)?;

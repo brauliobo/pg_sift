@@ -500,15 +500,9 @@ pub fn json_append_scankeys(
     keys: NodeOpt<'_>,
     nkeys: &mut c_int,
 ) -> Result<(), SiftError> {
+    let nkeys_r = unsafe { PgRef::from_raw((nkeys as *mut c_int).cast()) };
     for clause in jsonqual.iter() {
-        let q = clause.as_ptr().cast();
-        let _ = jsonb::append_json_scan_key(
-            unsafe { PgRef::from_raw(q) },
-            u64::from(reloid),
-            u64::from(is_table),
-            keys,
-            unsafe { PgRef::from_raw((nkeys as *mut c_int).cast()) },
-        )?;
+        let _ = jsonb::append_json_scan_key(opt_abi(clause), u64::from(reloid), u64::from(is_table), keys, nkeys_r)?;
     }
     Ok(())
 }

@@ -30,21 +30,21 @@ pub(super) fn add_rows(
     } else {
         source.index = st.index.cast();
         // SAFETY: the executor owns the open index and the keys for this scan.
-        let (keys, nkeys, runtime, nrt) = unsafe {
-            qual_scankeys(
+        unsafe {
+            let (keys, nkeys, runtime, nrt) = qual_scankeys(
                 crate::pg::opt_abi(Some(node)),
                 PgListRef::from_raw(spec.jsonqual.cast()),
                 PgRef::from_raw(st.index),
                 PgListRef::from_raw(spec.indexqual.cast()),
                 0,
-            )
-        }?;
-        if nrt > 0 {
-            unsafe { pg_try_call(|| ExecIndexEvalRuntimeKeys(ecxt.cast(), runtime.as_ptr().cast(), nrt)) }?;
+            )?;
+            if nrt > 0 {
+                pg_try_call(|| ExecIndexEvalRuntimeKeys(ecxt.cast(), runtime.as_ptr().cast(), nrt))?;
+            }
+            source.keys = keys.as_ptr().cast();
+            source.nkeys = nkeys;
+            source.router = pg_try_call(|| sift_agg_scope_router(source.spec.cast()))?.cast();
         }
-        source.keys = keys.as_ptr().cast();
-        source.nkeys = nkeys;
-        source.router = unsafe { pg_try_call(|| sift_agg_scope_router(source.spec.cast())) }?.cast();
     }
     let group = NonNull::new(st.group.cast()).ok_or_else(|| SiftError::invariant("push join has no group"))?;
     store::scan(&source, group, snapshot, &mut st.stats)
