@@ -52,7 +52,7 @@ pub(crate) fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftErr
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
     unsafe { pg_result(index, || inspect_require_ready_inner(&*index)) };
 }
-pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
+pub extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = may_inspect_as_inner(user, heap)?;
@@ -90,12 +90,12 @@ pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
         }
     }
 }
-pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
+pub extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
     unsafe {
         pg_global::result(|| actions::inspect_acl_mask(u64::from(relid), u64::from(any_of)));
     }
 }
-pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
+pub extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let verified = pg::sift_crt_pg_must_exist(u64::from(relid))?;

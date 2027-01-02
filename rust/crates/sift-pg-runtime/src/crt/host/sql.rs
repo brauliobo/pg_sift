@@ -93,7 +93,7 @@ pub(crate) fn sift_sql_host_relid_is_derived(relid: u32) -> Result<bool, SiftErr
 pub(crate) unsafe fn sift_sql_host_may_inspect(relid: u32) -> Result<bool, SiftError> {
     sql_inspect::may_inspect_inner(relid)
 }
-pub unsafe extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
+pub extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {
     unsafe {
         pg_global::result_out(CApiRel::default(), |out| {
             *out = op_sql::sql_api_open(relid, lock)?;
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_api_check_desc(
         pg_global::result(|| check_desc_inner(desc, slice, nmin, ncols));
     }
 }
-pub unsafe extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
+pub extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
             *out = crate::csys::sql_api::percent_datum(part, whole)?;
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_api_percent(part: u64, whole: u64) -> usize {
         })
     }
 }
-pub unsafe extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
+pub extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
             *out = crate::csys::sql_api::ratio_datum(num, den)?;

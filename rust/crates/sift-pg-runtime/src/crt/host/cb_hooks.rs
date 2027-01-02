@@ -107,7 +107,7 @@ fn serves_stored_data(heap: u32, index: u32, cat: &CSiftCatalog) -> Result<bool,
 }
 /// Before a commit: a table whose index this transaction retired gets a lock record, so that standbys cancel
 /// the queries that still use the index.
-pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
+pub(crate) extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
     if ev != XACT_EVENT_PRE_COMMIT {
         return;
     }
@@ -174,11 +174,11 @@ fn at_transaction_event(event: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe extern "C" fn forget_del_files(event: c_int, _arg: *mut c_void) {
+pub(crate) extern "C" fn forget_del_files(event: c_int, _arg: *mut c_void) {
     // SAFETY: PostgreSQL calls this, and no Rust frame is above it.
     unsafe { pg_global::result(|| at_transaction_event(event)) };
 }
-pub(crate) unsafe extern "C" fn forget_sub_files(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
+pub(crate) extern "C" fn forget_sub_files(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
         let forget = || worker_par::sift_crt_ops_subxact_files(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
         // SAFETY: PostgreSQL calls this function at the end of a subtransaction.

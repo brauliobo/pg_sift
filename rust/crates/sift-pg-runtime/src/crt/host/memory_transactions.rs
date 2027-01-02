@@ -138,7 +138,7 @@ pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf
         }
     }
 }
-pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
+pub extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             *out = sift_rs_r3_errctx_name(relid)?;
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char 
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
+pub extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     unsafe {
         let limit = super::pg_syms::sift_test_disk_blocks;
         if limit > 0 && nblocks > limit as u32 {

@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_mc_commit(
     }
 }
 
-pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
+pub extern "C" fn sift_part_stripes() -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut::<u8>(), |out| {
             *out = sift_r3_host_part_stripes()?;

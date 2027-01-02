@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
         None
     });
 }
-pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
+pub extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
     find_our_errctx(|ctx| (ctx.name[0] != 0 && ctx.relid == relid).then(|| ctx.name.as_ptr()))
         .unwrap_or(core::ptr::null())
 }

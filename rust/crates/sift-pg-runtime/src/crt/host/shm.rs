@@ -39,7 +39,7 @@ pub(crate) fn track_file(loc: &RelFileLocator) {
     unsafe { crate::crt::ops_inspect::sift_xact_track_file(ptr::from_ref(loc).cast()) };
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
+pub extern "C" fn sift_shm_manifest_test_postwal_fault() {
     unsafe { pg_global::result(|| pg::sift_crt_pg_postwal_fault()) };
 }
 

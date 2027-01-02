@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
         )
     });
 }
-pub unsafe extern "C-unwind" fn sift_rs_amoptions(
+pub extern "C-unwind" fn sift_rs_amoptions(
     reloptions: sift_pg_base::sys::pg::Datum,
     validate: bool,
 ) -> *mut sift_pg_base::sys::pg::bytea {
@@ -363,13 +363,7 @@ pub unsafe extern "C" fn sift_depend_expr(
         });
     }
 }
-pub unsafe extern "C" fn sift_undepend(
-    class_id: u32,
-    object_id: u32,
-    dep_type: c_int,
-    ref_class_id: u32,
-    ref_object_id: u32,
-) {
+pub extern "C" fn sift_undepend(class_id: u32, object_id: u32, dep_type: c_int, ref_class_id: u32, ref_object_id: u32) {
     unsafe {
         cat_write!(c"a dependency", EntryDeleteDependency, |r| {
             r.u32s_0 = class_id;
@@ -415,7 +409,7 @@ pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> Obj
     }
     out
 }
-pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
+pub extern "C" fn sift_index_set_state(index: u32, action: c_int) {
     unsafe {
         cat_write!(c"an index state", EntryIndexState, |r| {
             r.u32s_0 = index;
@@ -443,7 +437,7 @@ pub unsafe extern "C" fn sift_create_matview(
         .u32s_0
     }
 }
-pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
+pub extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
     unsafe {
         cat_write!(c"an owner", EntryOwner, |r| {
             r.u32s_0 = relid;
@@ -574,7 +568,7 @@ static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
     PgReloptEnumEltDef { string_val: c"keyword".as_ptr(), symbol_val: 1 },
     PgReloptEnumEltDef { string_val: ptr::null(), symbol_val: 0 },
 ];
-pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
+pub extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
     relopt_bool(maint_relopt_kind, c"maintenance_enabled", c"Allow background maintenance", true, LOCK_SHARE_UPD_EXCL);
     relopt_int(maint_relopt_kind, c"maintenance_cost_delay", c"Pacing delay in ms", -1, -1, 100, LOCK_SHARE_UPD_EXCL);
     relopt_int(

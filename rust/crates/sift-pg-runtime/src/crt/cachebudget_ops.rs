@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_r3_cache_resync_context(cx: *mut HostMemCtx, err: *mut Sif
     SiftStatus::Ok
 }
 
-unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
+extern "C" fn uncharge_cb(_arg: *mut c_void) {
     CACHE.with_data(|s| {
         s.charged = None;
         s.update_total();

@@ -203,7 +203,7 @@ pub fn core_limits() -> [i64; 4] {
     let _ = unsafe { r.call(&mut eb) };
     [r.i64s_0, r.i64s_1, r.i64s_2, r.i64s_3]
 }
-unsafe extern "C" fn catalog_invalidate_cb(_arg: usize, _cacheid: i32, _hashvalue: u32) {
+extern "C" fn catalog_invalidate_cb(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     unsafe { sift_catalog_state = 0 };
     sift_dispatch_invalidate();
 }

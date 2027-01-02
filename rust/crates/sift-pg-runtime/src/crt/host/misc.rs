@@ -254,10 +254,10 @@ pub(crate) fn sift_crt_explain_print_refusals(es: &PgExplainState) -> Result<(),
     }
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_explain as sift_explain_init;
-pub unsafe extern "C" fn sift_wait(w: u32, ms: i64) {
+pub extern "C" fn sift_wait(w: u32, ms: i64) {
     unsafe { pg_global::result(|| sift_rs_r3_wait(w, ms)) };
 }
-pub unsafe extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
+pub extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = sift_rs_r3_collation_ascii_lower(collid)?;
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
         })
     }
 }
-pub unsafe extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
+pub extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
     unsafe {
         pg_global::result_out(0u32, |out| {
             *out = sift_rs_r3_default_btree_opfamily(type_oid)?;
@@ -343,7 +343,7 @@ pub unsafe fn sift_parallel_check_build() {
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
     unsafe { pg::sift_crt_pg_stamp_worker(bw.cast(), pg_syms::sift_library_build()) };
 }
-pub unsafe extern "C" fn sift_bgw_check_build() {
+pub extern "C" fn sift_bgw_check_build() {
     build_check_raise(unsafe { opt_cstr(pg::sift_crt_pg_worker_build()) }, pg_syms::SIFT_DSM_CODE_ID_BYTES - 1);
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_build_guard as sift_build_guard_init;

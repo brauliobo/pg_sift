@@ -119,8 +119,11 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
         )
     }
 }
-pub(crate) unsafe extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
+fn is_xact_end(ev: c_int) -> bool {
+    matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT)
+}
+pub(crate) extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
+    if is_xact_end(ev) {
         unsafe {
             pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_xact_end(eb));
         }
@@ -137,30 +140,30 @@ pub(crate) unsafe extern "C-unwind" fn cache_assign_cb(newval: c_int, extra: *mu
         pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_assign(newval, explicit, eb));
     }
 }
-pub(crate) unsafe extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::progress::sift_rs_r3_progress_exit();
 }
-pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
+pub(crate) extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
+    if is_xact_end(ev) {
         crate::crt::progress::sift_rs_r3_progress_xact_end(matches!(ev, XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT));
     }
 }
-pub(crate) unsafe extern "C" fn prog_subxact_cb(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
+pub(crate) extern "C" fn prog_subxact_cb(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
         crate::crt::progress::sift_rs_r3_progress_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
     }
 }
-pub(crate) unsafe extern "C" fn hor_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
+pub(crate) extern "C" fn hor_xact_cb(ev: c_int, _arg: *mut c_void) {
+    if is_xact_end(ev) {
         crate::crt::horizon::sift_rs_r3_horizon_xact_end();
     }
 }
-pub(crate) unsafe extern "C" fn hor_subxact_cb(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
+pub(crate) extern "C" fn hor_subxact_cb(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
         crate::crt::horizon::sift_rs_r3_horizon_subxact(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
     }
 }
-pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
+pub(crate) extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
     let is_end = matches!(
         ev,
         XACT_EVENT_COMMIT
@@ -181,48 +184,48 @@ pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
         unsafe { sift_pg_base::pg::frame::global::result(|| Ok(())) };
     }
 }
-pub(crate) unsafe extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
+pub(crate) extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if ev == SUBXACT_EVENT_ABORT_SUB {
         sift_pg_base::kept::discard();
     }
     crate::crt::dispatch::sift_rs_r3_dispatch_subxact(ev, sub, parent);
 }
-pub(crate) unsafe extern "C" fn syscache_cb(_arg: usize, cacheid: c_int, hashval: u32) {
+pub(crate) extern "C" fn syscache_cb(_arg: usize, cacheid: c_int, hashval: u32) {
     crate::crt::dispatch::sift_rs_r3_dispatch_syscache(cacheid, hashval);
 }
-pub(crate) unsafe extern "C" fn worker_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn worker_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::worker::sift_rs_r3_worker_release_self();
     #[cfg(feature = "testing")]
     crate::crt::worker::release_held_slots();
 }
-pub(crate) unsafe extern "C" fn par_members_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn par_members_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::parbuild::sift_rs_r3_par_members_exit();
 }
-pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_COMMIT | XACT_EVENT_PARALLEL_ABORT) {
+pub(crate) extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void) {
+    if is_xact_end(ev) {
         shm_budget::sift_crt_shm_budget_xact_end();
     }
 }
-pub(crate) unsafe extern "C-unwind" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
+pub(crate) extern "C-unwind" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
     shm_budget::sift_crt_shm_max_mem_assign(newval);
 }
-pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
     crate::shm::combiner::sift_rs_comb_lead_exit();
 }
-pub(crate) unsafe extern "C" fn lease_fill_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn lease_fill_exit_cb(_code: c_int, _arg: usize) {
     crate::shm::lease::sift_rs_lease_fill_exit();
 }
-pub(crate) unsafe extern "C" fn par_pool_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn par_pool_exit_cb(_code: c_int, _arg: usize) {
     crate::csys::par_pool::sift_rs_par_pool_before_shmem_exit();
 }
-pub(crate) unsafe extern "C" fn par_pool_proc_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn par_pool_proc_exit_cb(_code: c_int, _arg: usize) {
     crate::csys::par_pool::sift_rs_par_pool_proc_exit();
 }
-pub(crate) unsafe extern "C" fn par_pool_fork_cb() {
+pub(crate) extern "C" fn par_pool_fork_cb() {
     crate::csys::par_pool::sift_rs_par_pool_fork_child();
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
     let has_top = unsafe { !super::pg_syms::TopMemoryContext.is_null() };
     crate::crt::memcensus_limits::sift_rs_r3_census_at_exit(has_top);
 }

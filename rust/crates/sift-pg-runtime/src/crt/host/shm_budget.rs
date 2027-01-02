@@ -66,7 +66,7 @@ fn ledger_get() -> Option<&'static CAdmitLedger> {
     ledger(true)
 }
 #[inline]
-unsafe extern "C" fn leave_cb(code: c_int, generation: usize) {
+extern "C" fn leave_cb(code: c_int, generation: usize) {
     sift_crt_shm_before_exit_dispatch(code, generation as c_int);
 }
 /// Asks PostgreSQL to call `leave_cb`: the first time, or again after a connection added callbacks of its own.
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: us
     unsafe { pg_global::result(|| before_exit(func, arg)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize) {
+pub extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize) {
     let _ = register_exit_cb(|s| (&mut s.dsa_cbs, &mut s.ndsa), func, arg);
 }
 fn return_credits(include_cache: bool) {
@@ -141,7 +141,7 @@ fn return_credits(include_cache: bool) {
         sift_rs_admit_give(ledger, bytes);
     }
 }
-unsafe extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
+extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
     return_credits(arg != 0);
 }
 pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
@@ -289,7 +289,7 @@ pub(crate) fn server_memory(minimum: usize) -> Option<Arc<dyn Source>> {
 pub fn sift_shm_register_cache_reclaim(func: Option<CacheReclaimFn>) {
     BUDGET.with_data(|s| s.cache_reclaim = func);
 }
-pub unsafe extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
+pub extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 || bytes == 0 {
         return true;
@@ -318,7 +318,7 @@ pub fn sift_shm_mem_admitted() -> usize {
 pub extern "C" fn sift_shm_backend_cache_reserved() -> usize {
     BUDGET.with_data(|s| s.local_backend_cache)
 }
-pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
+pub extern "C" fn sift_shm_mem_release(bytes: usize) {
     if bytes == 0 {
         return;
     }

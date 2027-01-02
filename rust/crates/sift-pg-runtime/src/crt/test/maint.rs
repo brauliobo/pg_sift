@@ -77,7 +77,7 @@ fn watched(rel: u32, kind: u32) -> CtResult<TestWatch> {
     }
     Err(ct_err("the maintenance queue is not watching this index and job"))
 }
-pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
+pub extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     let gate = unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() };
     if gate == 0 {
         return;

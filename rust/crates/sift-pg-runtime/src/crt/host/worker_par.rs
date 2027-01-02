@@ -386,7 +386,7 @@ pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
         })
     }
 }
-pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
+pub extern "C" fn sift_worker_subject_db() -> *mut c_char {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             *out = subject_database()?;

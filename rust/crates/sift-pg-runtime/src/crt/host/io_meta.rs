@@ -361,7 +361,7 @@ fn sift_indexes() -> Result<Vec<u32>, SiftError> {
         Ok(oids)
     }
 }
-pub unsafe extern "C" fn sift_maint_rescan_db() {
+pub extern "C" fn sift_maint_rescan_db() {
     unsafe {
         pg_global::result(|| {
             for oid in sift_indexes()? {

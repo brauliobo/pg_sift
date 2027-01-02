@@ -242,24 +242,22 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
     }
 }
 fn mem_sync_admit(t: &mut CMemTracker, used: usize) {
-    unsafe {
-        if sift_r3_host_guc_max_server_mem_kb() <= 0 || !t.parent.is_null() {
-            return;
-        }
-        if used >= t.admitted_bytes.saturating_add(SIFT_MEM_ADMIT_STEP) {
-            let delta = used - t.admitted_bytes;
-            if sift_shm_mem_admit(delta) {
-                t.admitted_bytes += delta;
-                t.admit_denied = false;
-            } else {
-                t.admit_denied = true;
-            }
-        } else if t.admitted_bytes >= used.saturating_add(SIFT_MEM_ADMIT_STEP) {
-            let delta = t.admitted_bytes - used;
-            sift_shm_mem_release(delta);
-            t.admitted_bytes -= delta;
+    if sift_r3_host_guc_max_server_mem_kb() <= 0 || !t.parent.is_null() {
+        return;
+    }
+    if used >= t.admitted_bytes.saturating_add(SIFT_MEM_ADMIT_STEP) {
+        let delta = used - t.admitted_bytes;
+        if sift_shm_mem_admit(delta) {
+            t.admitted_bytes += delta;
             t.admit_denied = false;
+        } else {
+            t.admit_denied = true;
         }
+    } else if t.admitted_bytes >= used.saturating_add(SIFT_MEM_ADMIT_STEP) {
+        let delta = t.admitted_bytes - used;
+        sift_shm_mem_release(delta);
+        t.admitted_bytes -= delta;
+        t.admit_denied = false;
     }
 }
 #[unsafe(no_mangle)]

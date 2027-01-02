@@ -25,7 +25,7 @@ use sift_pg_base::pg::setting::Bool;
 use sift_pg_base::pg::setting::{Int, Text};
 use sift_pg_base::pg_settings;
 use sift_pg_sys::pg::IsTransactionState;
-unsafe extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
+extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     crate::crt::dispatch::sift_dispatch_invalidate();
 }
 
