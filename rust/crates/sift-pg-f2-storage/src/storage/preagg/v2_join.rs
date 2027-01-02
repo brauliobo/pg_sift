@@ -6,7 +6,7 @@ use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
-use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, cell_hdr_mut};
 use crate::f2::storage::preagg::v2_add::dist_ref;
 use crate::f2::storage::preagg::v2_stage::{CPreaggBudget, CPreaggBuild, build_seal_impl, sift_preagg_build_fits};
 use crate::f2::storage::preagg::v2_wire::{
@@ -170,8 +170,7 @@ pub fn sift_preagg_v2_copy_granule(
 fn map_keys(cd: &SiftPreaggCubeDesc, cells: &mut [u8], map_key: &mut MapKey<'_>) -> Result<bool, SiftError> {
     let is_code = |d: usize| cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE || cd.dim_kind[d] == SIFT_PDIM_DICT32;
     for cell in cells.chunks_exact_mut(cd.cell_size()) {
-        // SAFETY: a whole cell is at each step of the span.
-        let group = unsafe { &mut *cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>() };
+        let group = cell_hdr_mut(cell);
         for d in (0..usize::from(cd.ndims)).filter(|&d| is_code(d)) {
             if group.dim_null_mask & (1 << d) != 0 {
                 continue;

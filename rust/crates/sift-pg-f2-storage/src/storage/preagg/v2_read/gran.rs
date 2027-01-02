@@ -93,7 +93,7 @@ fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) -> &mut [u8] {
 }
 
 struct ReadPlannedSoaArgs<'a> {
-    rel: *mut sift_abi::HostRel,
+    rel: &'a sift_abi::HostRel,
     pp: &'a CPreaggPart,
     cd: &'a SiftPreaggCubeDesc,
     r: &'a mut super::super::v2_wire::CPreaggRead,
@@ -240,19 +240,14 @@ fn read_planned_soa_blocks(
             let rem = r_end - have_len;
             if rem > 0 {
                 preagg_read_bytes(
-                    unsafe { &*rel },
+                    rel,
                     pp,
                     from + have_len,
                     &mut compact[buf_off + copy_len..buf_off + copy_len + rem as usize],
                 )?;
             }
         } else {
-            preagg_read_bytes(
-                unsafe { &*rel },
-                pp,
-                from + r_start,
-                &mut compact[buf_off..buf_off + (r_end - r_start) as usize],
-            )?;
+            preagg_read_bytes(rel, pp, from + r_start, &mut compact[buf_off..buf_off + (r_end - r_start) as usize])?;
         }
     }
     let ranges = &scratch.ranges;
@@ -383,7 +378,7 @@ pub(super) fn gran_read_stored(
                         };
                         read_planned_soa_blocks(
                             ReadPlannedSoaArgs {
-                                rel: rel.as_ptr(),
+                                rel,
                                 pp,
                                 cd,
                                 r,

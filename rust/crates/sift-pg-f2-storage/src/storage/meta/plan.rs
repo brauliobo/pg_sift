@@ -281,11 +281,16 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
     crc_off: usize,
     crc_from: usize,
 ) {
-    let page = unsafe { &mut *page.cast::<Page>() };
+    // SAFETY: `page` is a writable metadata page and `wire` holds `syn_bytes` writable bytes when non-null.
+    let (page, wire) = unsafe {
+        (
+            &mut *page.cast::<Page>(),
+            (!wire.is_null() && syn_bytes > 0).then(|| sift_pg_base::guard::opt_slice_mut(wire, syn_bytes)),
+        )
+    };
     let base = page.index_meta().base_size();
     let prev = usize::from(page.index_meta().common.struct_size);
-    let len = if !wire.is_null() && syn_bytes > 0 && syn_bytes <= SIFT_PAGE_PAYLOAD - base {
-        let wire = unsafe { sift_pg_base::guard::opt_slice_mut(wire, syn_bytes) };
+    let len = if let Some(wire) = wire.filter(|_| syn_bytes <= SIFT_PAGE_PAYLOAD - base) {
         if crc_from > 0 && syn_bytes >= crc_from {
             let crc = crc32c(&wire[crc_from..]);
             wire[crc_off..crc_off + 4].copy_from_slice(&crc.to_ne_bytes());

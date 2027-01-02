@@ -1,11 +1,13 @@
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::meta::mstats::{
-    SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
+    SiftMStatsNdv, mstats_open, sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_ndv_merge,
 };
 use crate::host::HostBytes;
 use crate::storage::common::host_pfree;
 use core::ffi::CStr;
+use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::bytes::{u16_at, u32_at};
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN,
     SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
@@ -69,12 +71,51 @@ pub extern "C" fn sift_col_stats_size(ncols: u16, with_nulls: bool) -> u64 {
         + nc * (core::mem::size_of::<SiftPartColStat>() as u64)
         + if with_nulls { nc * 8 } else { 0 }
 }
-pub fn sift_col_stats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftColStatsC, &'static CStr> {
-    if bytes.len() < core::mem::size_of::<SiftColStatsHdr>() {
-        return Err(c"the column statistics are shorter than their header");
+fn decode_col_stats_hdr(bytes: &[u8]) -> Option<SiftColStatsHdr> {
+    if bytes.len() < size_of::<SiftColStatsHdr>() {
+        return None;
     }
-    // SAFETY: `bytes.len() >= size_of::<SiftColStatsHdr>()` verified above.
-    let hdr = unsafe { ptr::read_unaligned(bytes.as_ptr().cast::<SiftColStatsHdr>()) };
+    Some(SiftColStatsHdr {
+        magic: u32_at(bytes, offset_of!(SiftColStatsHdr, magic)),
+        version: u16_at(bytes, offset_of!(SiftColStatsHdr, version)),
+        ncols: u16_at(bytes, offset_of!(SiftColStatsHdr, ncols)),
+        ngranules: u32_at(bytes, offset_of!(SiftColStatsHdr, ngranules)),
+        flags: u32_at(bytes, offset_of!(SiftColStatsHdr, flags)),
+    })
+}
+#[inline]
+fn put_bytes(dst: &mut [u8], off: usize, src: &[u8]) {
+    dst[off..off + src.len()].copy_from_slice(src);
+}
+fn encode_col_stats_hdr(buf: &mut [u8], hdr: &SiftColStatsHdr) {
+    put_bytes(buf, offset_of!(SiftColStatsHdr, magic), &hdr.magic.to_ne_bytes());
+    put_bytes(buf, offset_of!(SiftColStatsHdr, version), &hdr.version.to_ne_bytes());
+    put_bytes(buf, offset_of!(SiftColStatsHdr, ncols), &hdr.ncols.to_ne_bytes());
+    put_bytes(buf, offset_of!(SiftColStatsHdr, ngranules), &hdr.ngranules.to_ne_bytes());
+    put_bytes(buf, offset_of!(SiftColStatsHdr, flags), &hdr.flags.to_ne_bytes());
+}
+fn encode_col_stat(buf: &mut [u8], c: usize, ncols: usize, st: &SiftPartColStat, null_count: Option<u64>) {
+    let recs_off = size_of::<SiftColStatsHdr>();
+    let rec_sz = size_of::<SiftPartColStat>();
+    let dst = &mut buf[recs_off + c * rec_sz..recs_off + (c + 1) * rec_sz];
+    put_bytes(dst, offset_of!(SiftPartColStat, total_bytes), &st.total_bytes.to_ne_bytes());
+    put_bytes(dst, offset_of!(SiftPartColStat, est_ndv), &st.est_ndv.to_ne_bytes());
+    put_bytes(dst, offset_of!(SiftPartColStat, dominant_enc), &st.dominant_enc.to_ne_bytes());
+    put_bytes(dst, offset_of!(SiftPartColStat, flags), &st.flags.to_ne_bytes());
+    let chunks_off = offset_of!(SiftPartColStat, chunks);
+    for (k, &ch) in st.chunks.iter().enumerate() {
+        put_bytes(dst, chunks_off + k * 4, &ch.to_ne_bytes());
+    }
+    put_bytes(dst, offset_of!(SiftPartColStat, pad), &st.pad.to_ne_bytes());
+    if let Some(nl) = null_count {
+        let nulls_off = recs_off + ncols * rec_sz;
+        put_bytes(buf, nulls_off + c * 8, &nl.to_ne_bytes());
+    }
+}
+pub fn sift_col_stats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftColStatsC, &'static CStr> {
+    let Some(hdr) = decode_col_stats_hdr(bytes) else {
+        return Err(c"the column statistics are shorter than their header");
+    };
     if hdr.magic != SIFT_COL_STATS_MAGIC || hdr.version != SIFT_COL_STATS_VERSION {
         return Err(c"the column statistics have another magic or version");
     }
@@ -131,15 +172,13 @@ pub(crate) fn sift_ndv_add_bytes(s: Option<&mut SiftNdvSketch>, bytes: &[u8]) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
     unsafe {
-        let b = crate::storage::common::or_raise(alloc_typed::<SiftColStatsBuilder>(1, true));
+        let b =
+            alloc_typed::<SiftColStatsBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
         let count = usize::from(ncols).max(1);
-        let col = match alloc_typed::<ColAcc>(count, true) {
-            Ok(col) => col,
-            Err(e) => {
-                host_pfree(b);
-                crate::storage::common::raise_sift_err(e)
-            }
-        };
+        let col = alloc_typed::<ColAcc>(count, true).unwrap_or_else(|e| {
+            host_pfree(b);
+            crate::storage::common::raise_sift_err(e)
+        });
         (*b).ncols = ncols;
         (*b).col = col;
         b
@@ -196,9 +235,10 @@ pub fn sift_col_stats_granule(
     enc_add(a, enc, chunk_bytes);
 }
 pub fn sift_col_stats_finish(b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>, ngranules: u32) -> Option<HostBytes> {
+    let ncols = b.ncols;
+    // SAFETY: `b.col` holds `ncols` initialized `ColAcc` entries allocated by `sift_col_stats_begin`.
     unsafe {
-        let ncols = (*b).ncols;
-        let cols = if ncols == 0 { &[][..] } else { sift_pg_base::guard::opt_slice((*b).col, usize::from(ncols)) };
+        let cols = if ncols == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(b.col, usize::from(ncols)) };
         let has_nulls = cols.iter().any(|a| a.nulls > 0);
         let hdr = SiftColStatsHdr {
             magic: SIFT_COL_STATS_MAGIC,
@@ -208,134 +248,110 @@ pub fn sift_col_stats_finish(b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>
             flags: if has_nulls { SIFT_COLSTATS_HAS_NULLS } else { 0 },
         };
         let size = sift_col_stats_size(ncols, has_nulls);
-        let mut bytes = Some(crate::storage::common::or_raise(HostBytes::zeroed(size as usize)));
-        if let Some(buffer) = bytes.as_mut() {
-            let out = buffer.as_mut_ptr();
-            ptr::write_unaligned(out.cast::<SiftColStatsHdr>(), hdr);
-            let recs = out.add(core::mem::size_of::<SiftColStatsHdr>());
-            let nulls = recs.add(usize::from(ncols) * core::mem::size_of::<SiftPartColStat>());
-            for (c, a) in cols.iter().enumerate() {
-                let nonnull = a.rows - a.nulls;
-                let ndv = if a.exact { u64::from(a.exact_ndv) } else { ndv_estimate(&a.ndv) };
-                let mut best = 0usize;
-                for i in 1..(a.nenc as usize) {
-                    if a.enc[i].bytes > a.enc[best].bytes {
-                        best = i;
-                    }
-                }
-                let dominant_enc = if a.nenc > 0 { a.enc[best].enc } else { 0 };
-                let est_ndv = ndv.max(if nonnull > 0 { 1 } else { 0 }).min(nonnull.min(u64::from(u32::MAX))) as u32;
-                let flags = (if a.rows > 0 && a.nulls == a.rows { SIFT_COLSTAT_ALL_NULL } else { 0 })
-                    | if a.exact { SIFT_COLSTAT_NDV_EXACT } else { 0 };
-                let st =
-                    SiftPartColStat { total_bytes: a.bytes, est_ndv, dominant_enc, flags, chunks: a.chunks, pad: 0 };
-                ptr::write_unaligned(
-                    recs.add(c * core::mem::size_of::<SiftPartColStat>()).cast::<SiftPartColStat>(),
-                    st,
-                );
-                if has_nulls {
-                    ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), a.nulls);
+        let mut bytes = HostBytes::zeroed(size as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        encode_col_stats_hdr(&mut bytes, &hdr);
+        for (c, a) in cols.iter().enumerate() {
+            let nonnull = a.rows - a.nulls;
+            let ndv = if a.exact { u64::from(a.exact_ndv) } else { ndv_estimate(&a.ndv) };
+            let mut best = 0usize;
+            for i in 1..(a.nenc as usize) {
+                if a.enc[i].bytes > a.enc[best].bytes {
+                    best = i;
                 }
             }
+            let dominant_enc = if a.nenc > 0 { a.enc[best].enc } else { 0 };
+            let est_ndv = ndv.max(if nonnull > 0 { 1 } else { 0 }).min(nonnull.min(u64::from(u32::MAX))) as u32;
+            let flags = (if a.rows > 0 && a.nulls == a.rows { SIFT_COLSTAT_ALL_NULL } else { 0 })
+                | if a.exact { SIFT_COLSTAT_NDV_EXACT } else { 0 };
+            let st = SiftPartColStat { total_bytes: a.bytes, est_ndv, dominant_enc, flags, chunks: a.chunks, pad: 0 };
+            encode_col_stat(&mut bytes, c, cols.len(), &st, has_nulls.then_some(a.nulls));
         }
         host_pfree(b.col);
-        bytes
+        Some(bytes)
     }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_col_stats_merge_with_mstats(blobs: &[&[u8]], mblobs: &[&[u8]]) -> Option<HostBytes> {
-    unsafe {
-        let count = blobs.len();
-        let b0 = blobs.first()?.get(..core::mem::size_of::<SiftColStatsHdr>())?.as_ptr();
-        let first = ptr::read_unaligned(b0.cast::<SiftColStatsHdr>());
-        let ncols = first.ncols;
-        let nc = usize::from(ncols);
-        let mut merged_ndv: Option<(Vec<SiftMStatsNdv>, Vec<bool>)> = None;
-        if mblobs.len() == count {
-            let mut ms = vec![SiftMStatsC::zero(); count];
-            let mut all_ms = true;
-            for (mb, slot) in mblobs.iter().zip(&mut ms) {
-                if !sift_mstats_open(mb.as_ptr().cast(), mb.len() as u64, ncols, 0, slot).is_null() {
-                    all_ms = false;
-                    break;
-                }
+    let count = blobs.len();
+    let first = decode_col_stats_hdr(blobs.first()?)?;
+    let ncols = first.ncols;
+    let nc = usize::from(ncols);
+    let mut merged_ndv: Option<(Vec<SiftMStatsNdv>, Vec<bool>)> = None;
+    if mblobs.len() == count {
+        let mut ms = Vec::with_capacity(count);
+        let mut all_ms = true;
+        for mb in mblobs {
+            if let Ok(slot) = mstats_open(mb, ncols, 0) {
+                ms.push(slot);
+            } else {
+                all_ms = false;
+                break;
             }
-            if all_ms {
-                let mut mndv = vec![SiftMStatsNdv::default(); nc.max(1)];
-                let mut has = vec![false; nc.max(1)];
-                for msi in &ms {
-                    for c in 0..nc {
-                        let mut s = SiftMStatsNdv::default();
-                        if sift_mstats_col_ndv(msi, c as i32, &mut s) {
-                            sift_mstats_ndv_merge(&mut mndv[c], &s);
-                            has[c] = true;
-                        }
+        }
+        if all_ms {
+            let mut mndv = vec![SiftMStatsNdv::default(); nc.max(1)];
+            let mut has = vec![false; nc.max(1)];
+            for msi in &ms {
+                for c in 0..nc {
+                    let mut s = SiftMStatsNdv::default();
+                    if sift_mstats_col_ndv(msi, c as i32, &mut s) {
+                        sift_mstats_ndv_merge(&mut mndv[c], &s);
+                        has[c] = true;
                     }
                 }
-                merged_ndv = Some((mndv, has));
             }
+            merged_ndv = Some((mndv, has));
         }
-        let mut acc_recs = vec![SiftPartColStat::default(); nc];
-        let mut acc_nulls = vec![0u64; nc];
-        let mut ng = 0u32;
-        for (i, blob) in blobs.iter().enumerate() {
-            let bi = blob.get(..core::mem::size_of::<SiftColStatsHdr>())?.as_ptr();
-            let hdr = ptr::read_unaligned(bi.cast::<SiftColStatsHdr>());
-            let cs_ref = sift_col_stats_open(blob, ncols, hdr.ngranules).ok()?;
-            ng = ng.wrapping_add(hdr.ngranules);
-            for c in 0..nc {
-                let st = sift_col_stats_get(&cs_ref, c as i32);
-                let nl = sift_col_stats_nulls(&cs_ref, c as i32);
-                let acc = &mut acc_recs[c];
-                if i == 0 || st.total_bytes > acc.total_bytes {
-                    acc.dominant_enc = st.dominant_enc;
-                }
-                acc.flags = if i == 0 {
-                    st.flags & SIFT_COLSTAT_ALL_NULL
-                } else {
-                    acc.flags & st.flags & SIFT_COLSTAT_ALL_NULL
-                };
-                acc.total_bytes += st.total_bytes;
-                acc.est_ndv = acc.est_ndv.max(st.est_ndv);
-                for k in 0..5 {
-                    acc.chunks[k] += st.chunks[k];
-                }
-                acc_nulls[c] += nl;
-            }
-        }
-        if let Some((mndv, has)) = merged_ndv {
-            for c in 0..nc {
-                if !has[c] {
-                    continue;
-                }
-                let est = sift_mstats_ndv_estimate(&mndv[c]);
-                if est > 0 {
-                    acc_recs[c].est_ndv = est.max(u64::from(acc_recs[c].est_ndv)).min(u64::from(u32::MAX)) as u32;
-                }
-            }
-        }
-        let size = sift_col_stats_size(ncols, true);
-        let mut bytes = crate::storage::common::or_raise(HostBytes::zeroed(size as usize));
-        let out = bytes.as_mut_ptr();
-        let out_hdr = SiftColStatsHdr {
-            magic: SIFT_COL_STATS_MAGIC,
-            version: SIFT_COL_STATS_VERSION,
-            ncols,
-            ngranules: ng,
-            flags: SIFT_COLSTATS_HAS_NULLS,
-        };
-        ptr::write_unaligned(out.cast::<SiftColStatsHdr>(), out_hdr);
-        let recs = out.add(core::mem::size_of::<SiftColStatsHdr>());
-        let nulls = recs.add(nc * core::mem::size_of::<SiftPartColStat>());
-        for c in 0..nc {
-            ptr::write_unaligned(
-                recs.add(c * core::mem::size_of::<SiftPartColStat>()).cast::<SiftPartColStat>(),
-                acc_recs[c],
-            );
-            ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), acc_nulls[c]);
-        }
-        Some(bytes)
     }
+    let mut acc_recs = vec![SiftPartColStat::default(); nc];
+    let mut acc_nulls = vec![0u64; nc];
+    let mut ng = 0u32;
+    for (i, blob) in blobs.iter().enumerate() {
+        let hdr = decode_col_stats_hdr(blob)?;
+        let cs_ref = sift_col_stats_open(blob, ncols, hdr.ngranules).ok()?;
+        ng = ng.wrapping_add(hdr.ngranules);
+        for c in 0..nc {
+            let st = sift_col_stats_get(&cs_ref, c as i32);
+            let nl = sift_col_stats_nulls(&cs_ref, c as i32);
+            let acc = &mut acc_recs[c];
+            if i == 0 || st.total_bytes > acc.total_bytes {
+                acc.dominant_enc = st.dominant_enc;
+            }
+            acc.flags =
+                if i == 0 { st.flags & SIFT_COLSTAT_ALL_NULL } else { acc.flags & st.flags & SIFT_COLSTAT_ALL_NULL };
+            acc.total_bytes += st.total_bytes;
+            acc.est_ndv = acc.est_ndv.max(st.est_ndv);
+            for k in 0..5 {
+                acc.chunks[k] += st.chunks[k];
+            }
+            acc_nulls[c] += nl;
+        }
+    }
+    if let Some((mndv, has)) = merged_ndv {
+        for c in 0..nc {
+            if !has[c] {
+                continue;
+            }
+            let est = sift_mstats_ndv_estimate(&mndv[c]);
+            if est > 0 {
+                acc_recs[c].est_ndv = est.max(u64::from(acc_recs[c].est_ndv)).min(u64::from(u32::MAX)) as u32;
+            }
+        }
+    }
+    let size = sift_col_stats_size(ncols, true);
+    let mut bytes = HostBytes::zeroed(size as usize).ok()?;
+    let out_hdr = SiftColStatsHdr {
+        magic: SIFT_COL_STATS_MAGIC,
+        version: SIFT_COL_STATS_VERSION,
+        ncols,
+        ngranules: ng,
+        flags: SIFT_COLSTATS_HAS_NULLS,
+    };
+    encode_col_stats_hdr(&mut bytes, &out_hdr);
+    for c in 0..nc {
+        encode_col_stat(&mut bytes, c, nc, &acc_recs[c], Some(acc_nulls[c]));
+    }
+    Some(bytes)
 }
 #[inline]
 fn clamp_pass(p: f64) -> f64 {

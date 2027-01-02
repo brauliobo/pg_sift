@@ -1,6 +1,8 @@
 pub use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
 use core::ffi::{CStr, c_char, c_void};
+use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 pub use sift_f2_part::meta_mstats_abi_types::{
     SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST, SIFT_MCOL_IS_HASH,
     SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MAGIC, SIFT_MSTATS_MCV_MAX, SIFT_MSTATS_VERSION,
@@ -22,6 +24,11 @@ sift_pg_base::from_zeros!(SiftMStatsC);
 impl SiftMStatsC {
     pub fn zero() -> Self {
         Self { base: ptr::null(), len: 0, hdr: SiftMStatsHdr::default(), cols: ptr::null(), joints: ptr::null() }
+    }
+    #[inline]
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: `mstats_open` sets `base` and `len` from a validated slice.
+        unsafe { sift_pg_base::guard::opt_slice(self.base, self.len as usize) }
     }
 }
 #[derive(Clone, Copy, Default, Debug)]
@@ -106,13 +113,20 @@ pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
 const fn range_ok(off: u64, sz: u64, total: u64) -> bool {
     off <= total && sz <= total - off
 }
-fn mstats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftMStatsC, &'static CStr> {
+pub(crate) fn mstats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftMStatsC, &'static CStr> {
     let len = bytes.len() as u64;
-    if bytes.len() < core::mem::size_of::<SiftMStatsHdr>() {
+    if bytes.len() < size_of::<SiftMStatsHdr>() {
         return Err(c"the mergeable statistics are shorter than their header");
     }
-    // SAFETY: length >= `size_of::<SiftMStatsHdr>()` verified above.
-    let hdr = unsafe { ptr::read_unaligned(bytes.as_ptr().cast::<SiftMStatsHdr>()) };
+    let hdr = SiftMStatsHdr {
+        magic: u32_at(bytes, offset_of!(SiftMStatsHdr, magic)),
+        version: u16_at(bytes, offset_of!(SiftMStatsHdr, version)),
+        ncols: u16_at(bytes, offset_of!(SiftMStatsHdr, ncols)),
+        ngranules: u32_at(bytes, offset_of!(SiftMStatsHdr, ngranules)),
+        njoints: u16_at(bytes, offset_of!(SiftMStatsHdr, njoints)),
+        flags: u16_at(bytes, offset_of!(SiftMStatsHdr, flags)),
+        total_rows: u64_at(bytes, offset_of!(SiftMStatsHdr, total_rows)),
+    };
     if hdr.magic != SIFT_MSTATS_MAGIC || hdr.version != SIFT_MSTATS_VERSION {
         return Err(c"the mergeable statistics have another magic or version");
     }
@@ -194,33 +208,78 @@ pub unsafe extern "C" fn sift_mstats_open(
         return c"the mergeable statistics are shorter than their header".as_ptr();
     }
     // SAFETY: caller provides `len` readable bytes at `blob` and optional writable `ms`.
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize) };
-    match mstats_open(bytes, ncols, ngranules) {
-        Ok(local) => {
-            if !ms.is_null() {
-                unsafe { ptr::write(ms, local) };
+    unsafe {
+        let bytes = sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize);
+        match mstats_open(bytes, ncols, ngranules) {
+            Ok(local) => {
+                if !ms.is_null() {
+                    ptr::write(ms, local);
+                }
+                ptr::null()
             }
-            ptr::null()
+            Err(msg) => msg.as_ptr(),
         }
-        Err(msg) => msg.as_ptr(),
     }
 }
 pub extern "C" fn sift_mstats_col_get(ms: Option<&SiftMStatsC>, c: i32) -> SiftMStatsCol {
     let Some(ms) = ms.filter(|ms| (0..i32::from(ms.hdr.ncols)).contains(&c)) else {
         return SiftMStatsCol::default();
     };
-    unsafe { ms.cols.cast::<SiftMStatsCol>().add(c as usize).read_unaligned() }
+    let off = size_of::<SiftMStatsHdr>() + (c as usize) * size_of::<SiftMStatsCol>();
+    let b = &ms.bytes()[off..off + size_of::<SiftMStatsCol>()];
+    SiftMStatsCol {
+        flags: u16_at(b, offset_of!(SiftMStatsCol, flags)),
+        n_mcv: b[offset_of!(SiftMStatsCol, n_mcv)],
+        n_hist: b[offset_of!(SiftMStatsCol, n_hist)],
+        est_ndv: u32_at(b, offset_of!(SiftMStatsCol, est_ndv)),
+        nonnull_rows: u64_at(b, offset_of!(SiftMStatsCol, nonnull_rows)),
+        ndv_off: u32_at(b, offset_of!(SiftMStatsCol, ndv_off)),
+        mcv_off: u32_at(b, offset_of!(SiftMStatsCol, mcv_off)),
+        hist_off: u32_at(b, offset_of!(SiftMStatsCol, hist_off)),
+        pad: u32_at(b, offset_of!(SiftMStatsCol, pad)),
+    }
 }
 fn read_ndv(ms: &SiftMStatsC, offset: u32, out: &mut SiftMStatsNdv) -> bool {
     if offset == 0 {
         return false;
     }
-    out.reg = unsafe { ms.base.add(offset as usize).cast::<[u8; SIFT_MSTATS_NDV_REGS]>().read() };
+    let off = offset as usize;
+    out.reg.copy_from_slice(&ms.bytes()[off..off + SIFT_MSTATS_NDV_REGS]);
     true
 }
 pub fn sift_mstats_col_ndv(ms: &SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
     let mc = sift_mstats_col_get(Some(ms), c);
     mc.flags & SIFT_MCOL_HAS_NDV != 0 && read_ndv(ms, mc.ndv_off, out)
+}
+pub(crate) fn mstats_col_mcvs(ms: &SiftMStatsC, c: i32, dst: &mut [SiftMStatsMcv]) -> usize {
+    let mc = sift_mstats_col_get(Some(ms), c);
+    if mc.flags & SIFT_MCOL_HAS_MCV == 0 {
+        return 0;
+    }
+    let n = usize::from(mc.n_mcv).min(dst.len());
+    let b = ms.bytes();
+    let base = mc.mcv_off as usize;
+    for (i, slot) in dst.iter_mut().take(n).enumerate() {
+        let off = base + i * size_of::<SiftMStatsMcv>();
+        *slot = SiftMStatsMcv {
+            val_or_hash: u64_at(b, off + offset_of!(SiftMStatsMcv, val_or_hash)),
+            count: u64_at(b, off + offset_of!(SiftMStatsMcv, count)),
+        };
+    }
+    n
+}
+pub(crate) fn mstats_col_hist(ms: &SiftMStatsC, c: i32, fences: &mut [i64; SIFT_MSTATS_HIST_BINS + 1]) -> usize {
+    let mc = sift_mstats_col_get(Some(ms), c);
+    if mc.flags & SIFT_MCOL_HAS_HIST == 0 || mc.n_hist == 0 {
+        return 0;
+    }
+    let nf = usize::from(mc.n_hist) + 1;
+    let b = ms.bytes();
+    let base = mc.hist_off as usize;
+    for (i, slot) in fences.iter_mut().take(nf).enumerate() {
+        *slot = u64_at(b, base + i * 8) as i64;
+    }
+    usize::from(mc.n_hist)
 }
 pub unsafe extern "C" fn sift_mstats_col_mcvs(
     ms: Option<&SiftMStatsC>,
@@ -228,37 +287,53 @@ pub unsafe extern "C" fn sift_mstats_col_mcvs(
     out: *mut SiftMStatsMcv,
     max_out: i32,
 ) -> i32 {
-    unsafe {
-        let Some(ms) = ms else { return 0 };
-        let mc = sift_mstats_col_get(Some(ms), c);
-        if mc.flags & SIFT_MCOL_HAS_MCV == 0 {
-            return 0;
-        }
-        let n = i32::from(mc.n_mcv).min(max_out.max(0));
-        let slots = sift_pg_base::guard::opt_slice_mut(out.cast::<core::mem::MaybeUninit<SiftMStatsMcv>>(), n as usize);
-        for (i, slot) in slots.iter_mut().enumerate() {
-            slot.write(ms.base.add(mc.mcv_off as usize).cast::<SiftMStatsMcv>().add(i).read_unaligned());
-        }
-        slots.len() as i32
+    let Some(ms) = ms else { return 0 };
+    let mc = sift_mstats_col_get(Some(ms), c);
+    if out.is_null() || mc.flags & SIFT_MCOL_HAS_MCV == 0 {
+        return 0;
     }
+    let n = usize::from(mc.n_mcv).min(max_out.max(0) as usize);
+    let mut tmp = [SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX];
+    let got = mstats_col_mcvs(ms, c, &mut tmp[..n]);
+    // SAFETY: `out` holds `max_out` writable `SiftMStatsMcv` slots.
+    let slots = unsafe { sift_pg_base::guard::opt_slice_mut(out.cast::<MaybeUninit<SiftMStatsMcv>>(), got) };
+    for (slot, &mcv) in slots.iter_mut().zip(&tmp[..got]) {
+        slot.write(mcv);
+    }
+    got as i32
 }
 pub unsafe extern "C" fn sift_mstats_col_hist(ms: Option<&SiftMStatsC>, c: i32, fences_out: *mut i64) -> i32 {
-    unsafe {
-        let Some(ms) = ms else { return 0 };
-        let mc = sift_mstats_col_get(Some(ms), c);
-        if fences_out.is_null() || mc.flags & SIFT_MCOL_HAS_HIST == 0 || mc.n_hist == 0 {
-            return 0;
-        }
-        let nf = usize::from(mc.n_hist) + 1;
-        sift_pg_base::guard::copy_opt(ms.base.add(mc.hist_off as usize), fences_out.cast::<u8>(), nf * 8);
-        i32::from(mc.n_hist)
+    let Some(ms) = ms else { return 0 };
+    if fences_out.is_null() {
+        return 0;
     }
+    let mut tmp = [0i64; SIFT_MSTATS_HIST_BINS + 1];
+    let nb = mstats_col_hist(ms, c, &mut tmp);
+    if nb == 0 {
+        return 0;
+    }
+    // SAFETY: `fences_out` holds `nb + 1` writable `i64` slots.
+    let slots = unsafe { sift_pg_base::guard::opt_slice_mut(fences_out.cast::<MaybeUninit<i64>>(), nb + 1) };
+    for (slot, &v) in slots.iter_mut().zip(&tmp[..=nb]) {
+        slot.write(v);
+    }
+    nb as i32
 }
 pub fn sift_mstats_joint_get(ms: &SiftMStatsC, j: i32) -> SiftMStatsJoint {
     if !(0..i32::from(ms.hdr.njoints)).contains(&j) {
         return SiftMStatsJoint::default();
     }
-    unsafe { ms.joints.cast::<SiftMStatsJoint>().add(j as usize).read_unaligned() }
+    let off = size_of::<SiftMStatsHdr>()
+        + usize::from(ms.hdr.ncols) * size_of::<SiftMStatsCol>()
+        + (j as usize) * size_of::<SiftMStatsJoint>();
+    let b = &ms.bytes()[off..off + size_of::<SiftMStatsJoint>()];
+    SiftMStatsJoint {
+        col_a: u16_at(b, offset_of!(SiftMStatsJoint, col_a)),
+        col_b: u16_at(b, offset_of!(SiftMStatsJoint, col_b)),
+        est_ndv: u32_at(b, offset_of!(SiftMStatsJoint, est_ndv)),
+        ndv_off: u32_at(b, offset_of!(SiftMStatsJoint, ndv_off)),
+        pad: u32_at(b, offset_of!(SiftMStatsJoint, pad)),
+    }
 }
 pub fn sift_mstats_joint_ndv(ms: &SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
     read_ndv(ms, sift_mstats_joint_get(ms, j).ndv_off, out)

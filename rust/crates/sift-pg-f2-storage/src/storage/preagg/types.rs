@@ -14,6 +14,12 @@ pub struct SiftPreaggGroupHdr {
     pub keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
 const _: () = assert!(core::mem::size_of::<SiftPreaggGroupHdr>() == 144);
+#[inline]
+pub(crate) fn cell_hdr_mut(cell: &mut [u8]) -> &mut SiftPreaggGroupHdr {
+    debug_assert!(cell.len() >= core::mem::size_of::<SiftPreaggGroupHdr>());
+    // SAFETY: each cell buffer is aligned and at least `size_of::<SiftPreaggGroupHdr>()` bytes.
+    unsafe { &mut *cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>() }
+}
 /// C-ABI mirror of `SiftPreaggMeasure` in `src/col/f2/preagg/v2.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

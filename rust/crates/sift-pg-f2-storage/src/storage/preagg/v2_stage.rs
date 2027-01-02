@@ -4,7 +4,7 @@ use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
-use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, cell_hdr_mut};
 use crate::host::SiftPreaggGranNulls;
 use crate::host::SiftPreaggPlan;
 use core::cmp::Ordering;
@@ -214,7 +214,7 @@ fn sort_aos_cells(cells: &mut [u8], n: usize, csize: usize) {
 fn rank_granule(cd: &SiftPreaggCubeDesc, dims: &[i8], ranks: &[&[u32]], cells: &mut [u8], n: usize) {
     let csize = cd.cell_size();
     for cell in cells.chunks_exact_mut(csize).take(n) {
-        let gh = unsafe { &mut *cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>() };
+        let gh = cell_hdr_mut(cell);
         for d in 0..usize::from(cd.ndims) {
             let ri = dims[d];
             if ri < 0 || (gh.dim_null_mask & (1u16 << d)) != 0 {
@@ -232,8 +232,8 @@ fn rank_granule(cd: &SiftPreaggCubeDesc, dims: &[i8], ranks: &[&[u32]], cells: &
 fn reverse_granule(cd: &SiftPreaggCubeDesc, cells: &mut [u8], n: usize) {
     let csize = cd.cell_size();
     let nd = usize::from(cd.ndims);
-    for c in 0..n {
-        let gh = unsafe { &mut *cells.as_mut_ptr().add(c * csize).cast::<SiftPreaggGroupHdr>() };
+    for cell in cells.chunks_exact_mut(csize).take(n) {
+        let gh = cell_hdr_mut(cell);
         let mut mask = 0u16;
         for d in 0..(nd / 2) {
             gh.keys.swap(d, nd - 1 - d);
