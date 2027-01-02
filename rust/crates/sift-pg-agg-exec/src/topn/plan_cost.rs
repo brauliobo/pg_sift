@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::misc::sift_agg_forced;
 use crate::abi::par::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, PG_COERCE_EXPLICIT_CALL, PG_F_INT8SMALLER, PG_UPPERREL_FINAL,
@@ -377,13 +378,14 @@ fn push_offsets(final_rel: PgRef<'_, RelOptInfo>) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_topn_upper_paths(
-    root: *mut HostPlannerInfo,
+pub extern "C" fn sift_agg_topn_upper_paths(
+    root: Option<PgRef<'_, HostPlannerInfo>>,
     stage: c_int,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
-    _extra: *mut c_void,
+    input_rel: Option<PgRef<'_, HostRelOptInfo>>,
+    output_rel: Option<PgRef<'_, HostRelOptInfo>>,
+    _extra: Option<PgRef<'_, c_void>>,
 ) {
+    let (root, input_rel, output_rel) = (root.as_ptr(), input_rel.as_ptr(), output_rel.as_ptr());
     unsafe {
         pwt_pg_entry(|| {
             if stage == PG_UPPERREL_FINAL {

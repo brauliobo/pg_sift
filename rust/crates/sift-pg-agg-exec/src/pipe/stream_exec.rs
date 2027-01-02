@@ -407,7 +407,7 @@ fn stream_release_rs(node: Option<StreamNode<'_>>, rescan: bool) -> Result<(), S
         if !st.run.is_null() {
             let run = st.run;
             st.run = ptr::null_mut();
-            sift_stream_free(&raw mut (*run).se);
+            sift_stream_free(Some(&mut (*run).se));
             crate::c::sift_host_free(run);
         }
         if let Some(src_ref) = PgRef::from_raw(st.src.cast()) {

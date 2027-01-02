@@ -27,7 +27,7 @@ use sift_agg_vexpr::pipe::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
 use sift_pg_base::zero::FromZeros;
@@ -211,11 +211,11 @@ pub(crate) fn bind_pipe_vecs<'a>(
         let arg_slots = pv.arg_slots(nvec);
         let keyvec = opt_slice_mut(p.keyvec, nkeys);
         for (dst, &ks) in keyvec.iter_mut().zip(key_slots) {
-            *dst = resolve(ks).map_or(ptr::null_mut(), PgRef::as_ptr);
+            *dst = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(resolve(ks));
         }
         let argvec = opt_slice_mut(p.argvec, nvec);
         for (dst, &sl) in argvec.iter_mut().zip(arg_slots) {
-            *dst = if sl < 0 { ptr::null_mut() } else { resolve(sl).map_or(ptr::null_mut(), PgRef::as_ptr) };
+            *dst = if sl < 0 { ptr::null_mut() } else { sift_pg_base::pg::borrow::PgRefOpt::as_ptr(resolve(sl)) };
         }
     }
     true
@@ -406,18 +406,18 @@ fn pg_reach_groups_rs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch, rowwise: 
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_key_expr_new(
-    cx: *mut c_void,
-    ps: *mut c_void,
-    x: *const c_void,
-    e: *mut c_void,
+pub extern "C" fn sift_agg_key_expr_new(
+    cx: Option<McxtRef<'_>>,
+    ps: Option<PgRef<'_, c_void>>,
+    x: Option<&crate::abi::spec::CSiftAggExt>,
+    e: Option<PgRef<'_, c_void>>,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
-        let ext =
-            x.cast::<crate::abi::spec::CSiftAggExt>().as_ref().ok_or_else(|| SiftError::invariant("missing ext"))?;
-        let expr = PgRef::from_raw(e.cast()).ok_or_else(|| SiftError::invariant("missing key expr"))?;
-        out = CSiftAggKeyExpr::new(McxtRef::from_raw(cx.cast()), PgRef::from_raw(ps.cast()), ext, expr)?.as_ptr();
+        let ext = x.ok_or_else(|| SiftError::invariant("missing ext"))?;
+        let expr = e.ok_or_else(|| SiftError::invariant("missing key expr"))?;
+        let cx = cx.unwrap_or_else(|| McxtRef::from_raw(ptr::null_mut()));
+        out = CSiftAggKeyExpr::new(cx, PgRef::from_raw(ps.as_ptr().cast()), ext, PgRef::from_raw(expr.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing key expr"))?)?.as_ptr();
         Ok(())
     });
     out.cast()
@@ -659,14 +659,18 @@ pub fn sift_agg_pipe_semi(pr: &mut CSiftAggPipe, slot: c_int) -> Result<(), Sift
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_pipe_eval_expr(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch, e: *mut c_void) {
+pub extern "C" fn sift_agg_pipe_eval_expr(
+    p: Option<&CSiftAggPipe>,
+    b: Option<&CSiftAggPipeBatch>,
+    e: Option<PgRef<'_, c_void>>,
+) {
     pg_run_void(|| unsafe {
-        let pr = &*p;
-        let br = &*b;
+        let pr = p.ok_or_else(|| SiftError::invariant("missing pipe"))?;
+        let br = b.ok_or_else(|| SiftError::invariant("missing pipe batch"))?;
         let tmp = sift_pg_base::pg::mcxt::mcxt_create_small_here(c"sift late jexpr")?;
         let eval_res = (|| {
             let ext = (*pr.spec).ext.as_ref().ok_or_else(|| SiftError::invariant("missing ext"))?;
-            let expr = PgRef::from_raw(e.cast()).ok_or_else(|| SiftError::invariant("missing expr"))?;
+            let expr = PgRef::from_raw(e.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing expr"))?;
             let ke = CSiftAggKeyExpr::new(McxtRef::from_raw(tmp), None, ext, expr)?;
             let vecs = opt_slice(br.vec, pr.nslots.max(0) as usize);
             (*ke.as_ptr()).derive(&pr.rslot, vecs, &mut *br.bs).map(|_| ())

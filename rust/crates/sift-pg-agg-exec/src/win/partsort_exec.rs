@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM128, SVEC_STRVIEW};
@@ -119,38 +120,50 @@ fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
+fn put_spill_row<'a>(
+    ps: &mut CPartSort,
+    tag: u64,
+    mut at: impl FnMut(&CPartSort, usize) -> (u8, &'a [u8]),
+) -> Result<(), SiftError> {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [&[][..]; SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
-    unsafe {
-        for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc).iter().enumerate() {
-            let vv = VecView::with_len(v, r + 1);
-            state[c] = vec_state_at(&vv, r);
-            if state[c] == SIFT_CELL_STATE_VALUE {
-                let width = ps.col[c].esz;
-                cell[c] = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>().add(r * width), width);
-            }
+    for c in 0..nc {
+        let (st, bytes) = at(ps, c);
+        state[c] = st;
+        if st == SIFT_CELL_STATE_VALUE {
+            cell[c] = bytes;
         }
-        let tag = if !ps.ib.tag.is_null() { *ps.ib.tag.add(r) } else { 0 };
-        sift_win_spill_put(&mut *ps.sp.cast(), tag, &state[..nc], &cell[..nc])
     }
+    unsafe { sift_win_spill_put(&mut *ps.sp.cast(), tag, &state[..nc], &cell[..nc]) }
+}
+
+fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
+    let tag = if !ps.ib.tag.is_null() { unsafe { *ps.ib.tag.add(r) } } else { 0 };
+    put_spill_row(ps, tag, |ps, c| unsafe {
+        let v = &*ps.ib.col.add(c);
+        let st = vec_state_at(&VecView::with_len(v, r + 1), r);
+        let bytes = if st == SIFT_CELL_STATE_VALUE {
+            let width = ps.col[c].esz;
+            sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>().add(r * width), width)
+        } else {
+            &[]
+        };
+        (st, bytes)
+    })
 }
 
 fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), SiftError> {
-    let mut state = [0u8; SIFT_AGG_MAX_COLS];
-    let mut cell = [&[][..]; SIFT_AGG_MAX_COLS];
-    let nc = ps.spec.ncols as usize;
-    unsafe {
-        for c in 0..nc {
-            state[c] = *ps.col[c].valid.add(i);
-            if state[c] == SIFT_CELL_STATE_VALUE {
-                let width = ps.col[c].esz;
-                cell[c] = sift_pg_base::guard::opt_slice(ps.col[c].data.add(i * width), width);
-            }
-        }
-        sift_win_spill_put(&mut *ps.sp.cast(), ps.tag[i], &state[..nc], &cell[..nc])
-    }
+    put_spill_row(ps, ps.tag[i], |ps, c| unsafe {
+        let st = *ps.col[c].valid.add(i);
+        let bytes = if st == SIFT_CELL_STATE_VALUE {
+            let width = ps.col[c].esz;
+            sift_pg_base::guard::opt_slice(ps.col[c].data.add(i * width), width)
+        } else {
+            &[]
+        };
+        (st, bytes)
+    })
 }
 
 fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
@@ -476,28 +489,34 @@ fn ps_next_inner(ps: &mut CPartSort, out: &mut CSiftAggBatch) -> Result<bool, Si
     }
 }
 
-pub unsafe extern "C" fn sift_rs_ps_next(
-    ps_ptr: *mut CPartSort,
-    out: *mut CSiftAggBatch,
-    got_out: *mut bool,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_ps_next(
+    ps_ptr: Option<&mut CPartSort>,
+    out: Option<&mut CSiftAggBatch>,
+    got_out: Option<&mut bool>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
-    unsafe { crate::common::status(ps_next_inner(&mut *ps_ptr, &mut *out).map(|got| *got_out = got), err) }
+    let res = (|| {
+        let ps = ps_ptr.ok_or_else(|| SiftError::invariant("missing partsort"))?;
+        let out = out.ok_or_else(|| SiftError::invariant("missing batch"))?;
+        let got_out = got_out.ok_or_else(|| SiftError::invariant("missing got_out"))?;
+        ps_next_inner(ps, out).map(|got| *got_out = got)
+    })();
+    unsafe { crate::common::status(res, err.as_ptr()) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
+pub extern "C" fn sift_rs_ps_close(ps_ptr: Option<PgBox<'_, CPartSort>>) {
+    let Some(mut ps) = ps_ptr else { return };
     unsafe {
-        let ps = &mut *ps_ptr;
         crate::leaf::direct::sift_leaf_source_close(ps.in_src.cast());
         if !ps.sp.is_null() {
             crate::win::spill_run::sift_win_spill_end(PgBox::from_raw(ps.sp.cast()));
         }
-        release_chunks(ps);
+        release_chunks(&mut ps);
         sift_r3_mcxt_delete(ps.bcx);
         sift_r3_mcxt_delete(ps.part_mem);
         ps.free_buffers();
-        sift_host_free(ps_ptr);
+        sift_host_free(ps.into_raw());
     }
 }
 

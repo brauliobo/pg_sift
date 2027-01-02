@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::misc::sift_agg_forced;
 
 use crate::common::{pg_alloc_in, pg_run_void};
@@ -258,13 +259,14 @@ fn stream_try_source_rs<'a>(
     let par_safe = stream_is_parallel_safe(parallel, exact, &aggs, &vals);
     stream_add_path(p.root, p.out, priv_list, sift_agg_forced(startup), sift_agg_forced(total), costs[3], par_safe)
 }
-pub unsafe extern "C" fn sift_agg_stream_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+pub extern "C" fn sift_agg_stream_upper_paths(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
     stage: c_int,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    input_rel: Option<PgRef<'_, sift_abi::HostRelOptInfo>>,
+    output_rel: Option<PgRef<'_, sift_abi::HostRelOptInfo>>,
+    extra: Option<PgRef<'_, c_void>>,
 ) {
+    let (root, input_rel, output_rel, extra) = (root.as_ptr(), input_rel.as_ptr(), output_rel.as_ptr(), extra.as_ptr());
     pg_run_void(|| unsafe {
         if stage != pg_layout().upperrel_group_agg {
             return Ok(());
@@ -329,19 +331,19 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut sift_abi::PgList,
-    _clauses: *mut c_void,
-    _custom_plans: *mut c_void,
+pub extern "C" fn sift_agg_stream_plan_path_rs(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
+    _rel: Option<PgRef<'_, c_void>>,
+    best: Option<PgRef<'_, c_void>>,
+    tlist: Option<PgRef<'_, sift_abi::PgList>>,
+    _clauses: Option<PgRef<'_, c_void>>,
+    _custom_plans: Option<PgRef<'_, c_void>>,
 ) -> *mut c_void {
     crate::common::pg_run(ptr::null_mut(), || unsafe {
-        let (Some(root_ref), Some(best_ref)) = (PgRef::from_raw(root), PgRef::from_raw(best)) else {
+        let (Some(root_ref), Some(best_ref)) = (root, best) else {
             return Ok(ptr::null_mut());
         };
-        stream_plan_path(root_ref, best_ref, PgListRef::from_raw(tlist.cast()))
+        stream_plan_path(root_ref, best_ref, PgListRef::from_raw(tlist.as_ptr().cast()))
             .map(|plan| plan.map_or(ptr::null_mut(), |p| p.as_ptr().cast()))
     })
 }

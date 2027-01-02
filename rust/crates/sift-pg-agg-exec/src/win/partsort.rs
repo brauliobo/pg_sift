@@ -291,13 +291,7 @@ pub use crate::leaf::{
     sift_r3_ps_varstr_cmp, sift_r3_ps_vtable,
 };
 pub fn sift_win_ps_elem_size(t: u32) -> usize {
-    match t {
-        SVEC_BOOL => 1,
-        SVEC_I32 => 4,
-        SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_DATUM => 8,
-        SVEC_NUM128 => 16,
-        _ => size_of::<CSiftStrView>(),
-    }
+    crate::scan::gather::sift_gather_width(t)
 }
 pub fn sift_win_ps_type_ok(t: u32) -> bool {
     matches!(t, SVEC_I32 | SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_NUM128 | SVEC_STRVIEW | SVEC_BOOL | SVEC_DATUM)

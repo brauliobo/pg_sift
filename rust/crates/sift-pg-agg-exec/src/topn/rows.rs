@@ -366,15 +366,16 @@ pub fn sift_rs_agg_rows_skip(r: &mut CSiftAggRows, mut n: i64) -> Result<(), Sif
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_rows_text_at(
-    v: *const CSiftVec,
+pub extern "C" fn sift_rs_rows_text_at(
+    v: Option<&CSiftVec>,
     row: u16,
-    ptr_out: *mut *const u8,
-    len_out: *mut u32,
+    ptr_out: Option<&mut *const u8>,
+    len_out: Option<&mut u32>,
 ) {
+    let (Some(v), Some(ptr_out), Some(len_out)) = (v, ptr_out, len_out) else { return };
     unsafe {
         let row_u = usize::from(row);
-        let bytes = crate::views::VecView::with_len(&*v, row_u + 1).str_at(row_u);
+        let bytes = crate::views::VecView::with_len(v, row_u + 1).str_at(row_u);
         *len_out = bytes.len() as u32;
         *ptr_out = bytes.as_ptr();
     }

@@ -1,3 +1,5 @@
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use super::rows::sift_rs_agg_rows_next;
 use crate::abi::bridges::sift_rs_topn_sort_win_ord;
 use crate::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP};
@@ -55,18 +57,19 @@ pub struct CSiftAggRowBatch {
     at: usize,
     eof: bool,
 }
-pub unsafe extern "C" fn sift_agg_row_batch_new(
-    parent: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-    tlist: *const PgList,
-    estate: *mut sift_abi::PgExecutorState,
+pub extern "C" fn sift_agg_row_batch_new(
+    parent: Option<PgRef<'_, HostMemCtx>>,
+    spec: Option<&CSiftAggSpec>,
+    tlist: Option<PgRef<'_, PgList>>,
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
 ) -> *mut CSiftAggRowBatch {
+    let (parent, tlist, estate) = (parent.as_ptr(), tlist.as_ptr(), estate.as_ptr());
     unsafe {
         pwt_pg_entry(|| {
+            let spec = spec.ok_or_else(|| SiftError::invariant("missing row batch spec"))?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
             let res = (|| -> Result<*mut CSiftAggRowBatch, SiftError> {
                 let mcx = c_try(|| sift_mem_allocset_create(parent, c"sift agg row batch".as_ptr()))?;
-                let spec = &*spec;
                 let nout = spec.nout.max(0) as usize;
                 let ndims = if !spec.ext.is_null() { (*spec.ext).ndims.max(0) as usize } else { 0 };
                 let mut typlen = vec![0i16; nout];
@@ -130,13 +133,13 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
-    if b.is_null() {
+pub extern "C" fn sift_agg_row_batch_end(b: Option<&mut CSiftAggRowBatch>) {
+    let Some(b) = b else {
         return;
-    }
+    };
     unsafe {
         pwt_pg_entry(|| {
-            let (own, mcx, dims) = ((*b).own, (*b).mcx, (*b).dims);
+            let (own, mcx, dims) = (b.own, b.mcx, b.dims);
             for dim in dims.iter().filter(|dim| !dim.heap.is_null()) {
                 c_try(|| ExecDropSingleTupleTableSlot(dim.slot))?;
                 c_try(|| table_close(dim.heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()))?;
@@ -312,21 +315,23 @@ fn fill_row_batch<'a>(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_row_batch_next(
-    b: *mut CSiftAggRowBatch,
-    rows: *mut sift_abi::handles::SiftAggRows,
-    spec: *const CSiftAggSpec,
-    sources: *mut CSiftAggScanSrc,
-    totals: *const u64,
-    totals_null: *const bool,
-    _tlist: *const PgList,
-    snap: *mut sift_abi::HostSnap,
-    stats: *mut CSiftAggScanStats,
-    slot: *mut sift_abi::HostSlot,
+pub extern "C" fn sift_agg_row_batch_next(
+    b: Option<&mut CSiftAggRowBatch>,
+    rows: Option<PgRef<'_, sift_abi::handles::SiftAggRows>>,
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
+    sources: Option<PgRef<'_, CSiftAggScanSrc>>,
+    totals: Option<PgRef<'_, u64>>,
+    totals_null: Option<PgRef<'_, bool>>,
+    _tlist: Option<PgRef<'_, PgList>>,
+    snap: Option<PgRef<'_, sift_abi::HostSnap>>,
+    stats: Option<PgRef<'_, CSiftAggScanStats>>,
+    slot: Option<PgRef<'_, sift_abi::HostSlot>>,
 ) -> bool {
+    let (rows, spec, sources, totals) = (rows.as_ptr(), spec.as_ptr(), sources.as_ptr(), totals.as_ptr());
+    let (totals_null, snap, stats, slot) = (totals_null.as_ptr(), snap.as_ptr(), stats.as_ptr(), slot.as_ptr());
     unsafe {
         pwt_pg_entry(|| {
-            let bx = &mut *b;
+            let bx = b.ok_or_else(|| SiftError::invariant("missing row batch"))?;
             if bx.at >= bx.count {
                 if bx.eof {
                     return Ok(false);

@@ -210,6 +210,42 @@ pub fn sift_win_frame_free(mut fb: sift_pg_base::pg::PgBox<'_, CSiftWinFrameBuf>
 pub fn sift_win_frame_draining(fb: &CSiftWinFrameBuf) -> bool {
     fb.finished && fb.emit_pos < fb.nrows
 }
+fn spill_row_varlenas(
+    fb: &mut CSiftWinFrameBuf,
+    row: &mut [u8],
+    dlocs: Option<&[&[CSiftWinVarLoc]]>,
+    copy_temp: bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        for f in 0..fb.func.len() {
+            let ff = &fb.func[f];
+            let cell = frame_row_cell_mut(row, f);
+            if !ff.is_varlena || cell.null || cell.nan {
+                continue;
+            }
+            let loc = if let Some(dlocs) = dlocs.filter(|_| ff.use_dict) {
+                dlocs[f][cell.arg.as_i64() as u32 as usize]
+            } else {
+                sift_r3_win_var_write(
+                    &mut fb.var_spill,
+                    &mut fb.var_off,
+                    (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
+                    ff.typbyval,
+                    ff.typlen,
+                    cell.arg.as_i64() as u64,
+                    copy_temp,
+                )?
+            };
+            cell.arg = CSiftWinVal::default();
+            sift_pg_base::guard::copy_opt(
+                (&raw const loc).cast::<u8>(),
+                (&raw mut cell.arg).cast::<u8>(),
+                size_of::<CSiftWinVarLoc>(),
+            );
+        }
+    }
+    Ok(())
+}
 fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
     let nf = fb.spec.n_funcs as usize;
     unsafe {
@@ -229,31 +265,7 @@ fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
             }
             for i in 0..fb.nrows {
                 let row = sift_pg_base::guard::opt_slice_mut(fb.rows.add((i as usize) * fb.row_size), fb.row_size);
-                for f in 0..nf {
-                    let ff = &fb.func[f];
-                    let cell = frame_row_cell_mut(row, f);
-                    if !ff.is_varlena || cell.null || cell.nan {
-                        continue;
-                    }
-                    let loc = if ff.use_dict {
-                        dlocs[f][cell.arg.as_i64() as u32 as usize]
-                    } else {
-                        sift_r3_win_var_write(
-                            &mut fb.var_spill,
-                            &mut fb.var_off,
-                            (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
-                            ff.typbyval,
-                            ff.typlen,
-                            cell.arg.as_i64() as u64,
-                            false,
-                        )?
-                    };
-                    sift_pg_base::guard::copy_opt(
-                        (&raw const loc).cast::<u8>(),
-                        (&raw mut cell.arg).cast::<u8>(),
-                        size_of::<CSiftWinVarLoc>(),
-                    );
-                }
+                spill_row_varlenas(fb, row, Some(&dlocs), false)?;
                 row_spill.write(row)?;
             }
             fb.row_spill = Some(row_spill);
@@ -434,26 +446,7 @@ pub fn sift_rs_win_frame_push(
             }
         }
         if fb.spilled {
-            for (f, ff) in fb.func.iter().enumerate() {
-                let cell = frame_row_cell_mut(fr, f);
-                if ff.is_varlena && !(cell.null || cell.nan) {
-                    let loc = sift_r3_win_var_write(
-                        &mut fb.var_spill,
-                        &mut fb.var_off,
-                        (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
-                        ff.typbyval,
-                        ff.typlen,
-                        cell.arg.as_i64() as u64,
-                        true,
-                    )?;
-                    cell.arg = CSiftWinVal::default();
-                    sift_pg_base::guard::copy_opt(
-                        (&raw const loc).cast::<u8>(),
-                        (&raw mut cell.arg).cast::<u8>(),
-                        size_of::<CSiftWinVarLoc>(),
-                    );
-                }
-            }
+            spill_row_varlenas(fb, fr, None, true)?;
             let res = row_file(fb)?.write(fr);
             sift_r3_mcxt_reset(fb.emit_cx);
             res?;

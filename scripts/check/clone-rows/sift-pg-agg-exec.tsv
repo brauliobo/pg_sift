@@ -95,7 +95,6 @@
 19	fn	derive
 9	fn	elem_late
 4	fn	emit_mask_blend
-3	fn	exec_agg_enter_sources
 11	fn	exec_arith_i64
 4	fn	finish_mask
 7	fn	fmix64
@@ -117,6 +116,7 @@
 2	fn	key_has_bin
 10	fn	key_slot
 3	fn	leading_key_ordered
+15	fn	load_row
 10	fn	mask_alloc
 8	fn	mask_new
 3	fn	minmax_mask
@@ -133,7 +133,7 @@
 8	fn	pop_seal
 3	fn	preagg_ops
 3	fn	prevpower2_32
-8	fn	put_held_row
+6	fn	put_held_row
 6	fn	pwt_guard_exit
 6	fn	radix_relief_cb
 10	fn	read_part_key
@@ -149,7 +149,7 @@
 4	fn	shutdown_arms
 4	fn	sift_agg_elem_ord_slot
 7	fn	sift_agg_group_update_cells
-8	fn	sift_agg_key_expr_new
+7	fn	sift_agg_key_expr_new
 3	fn	sift_agg_par_dist_add
 19	fn	sift_agg_par_fold_stats
 3	fn	sift_agg_pipe_finish
@@ -158,7 +158,6 @@
 16	fn	sift_agg_vet_mask
 5	fn	sift_aggk_hash1
 5	fn	sift_aggk_hash_bytes
-7	fn	sift_col_scan_rescan_rs
 15	fn	sift_dist_cache_seen
 9	fn	sift_gather_width
 14	fn	sift_ht_upsert_wide_lazy
@@ -173,6 +172,7 @@
 10	fn	sift_rs_un_key_leaf
 11	fn	sift_rs_un_seed_object_keys
 6	fn	sift_rs_win_validate_rolling_frame
+5	fn	sift_tourn_next
 3	fn	sift_un_fn_late
 3	fn	slice_bit
 3	fn	slot

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::misc::sift_agg_forced;
 use crate::abi::par::{
     AGG_REFUSE_WINDOW_FIRST, PG_CMD_SELECT, PG_TC_CMP_PROC, PG_TC_EQ_OPR, PG_TC_GT_OPR, PG_TC_LT_OPR,
@@ -643,27 +644,19 @@ fn distinct_path<'a>(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_window_upper_paths(
-    root: *mut HostPlannerInfo,
-    stage: c_int,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
-    _extra: *mut c_void,
-) {
+pub extern "C" fn sift_agg_window_upper_paths(root: Option<PgRef<'_, HostPlannerInfo>>, stage: c_int, input_rel: Option<PgRef<'_, HostRelOptInfo>>, output_rel: Option<PgRef<'_, HostRelOptInfo>>, _extra: Option<PgRef<'_, c_void>>) {
     unsafe {
         pwt_pg_entry(|| {
-            let (Some(root_ref), Some(in_ref), Some(out_ref)) =
-                (PgRef::from_raw(root), PgRef::from_raw(input_rel), PgRef::from_raw(output_rel))
-            else {
+            let (Some(root_ref), Some(in_ref), Some(out_ref)) = (root, input_rel, output_rel) else {
                 return Ok(());
             };
             if (stage != PG_UPPERREL_WINDOW && stage != PG_UPPERREL_DISTINCT)
                 || !common_shape(root_ref)?
-                || !c_try(|| sift_agg_base_rel_ok(root, input_rel))?
+                || !c_try(|| sift_agg_base_rel_ok(root_ref.as_ptr(), in_ref.as_ptr()))?
             {
                 return Ok(());
             }
-            c_try(|| sift_agg_stage_target(root, stage as u32, output_rel))?;
+            c_try(|| sift_agg_stage_target(root_ref.as_ptr(), stage as u32, out_ref.as_ptr()))?;
             if stage == PG_UPPERREL_WINDOW {
                 window_path(root_ref, in_ref, out_ref)
             } else {
@@ -672,19 +665,20 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
-    root: *mut HostPlannerInfo,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    _clauses: *mut c_void,
-    _custom_plans: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_pwt_win_plan_path(
+    root: Option<PgRef<'_, HostPlannerInfo>>,
+    _rel: Option<PgRef<'_, c_void>>,
+    best: Option<PgRef<'_, c_void>>,
+    tlist: Option<PgRef<'_, c_void>>,
+    _clauses: Option<PgRef<'_, c_void>>,
+    _custom_plans: Option<PgRef<'_, c_void>>,
+    out: Option<&mut *mut c_void>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     unsafe {
-        run_ffi(err, || {
-            let priv_: *const PgList = u64_p(node_fields::path_data(live(best.cast_const())?)[5]);
+        run_ffi(err.as_ptr(), || {
+            let out = out.ok_or_else(|| SiftError::invariant("missing win plan out"))?;
+            let priv_: *const PgList = u64_p(node_fields::path_data(live(best.as_ptr().cast_const())?)[5]);
             let quals = if list_len(priv_.as_ref()) > WIN_PRIV_QUALS as c_int {
                 list_nth_ptr(priv_.as_ref(), WIN_PRIV_QUALS as c_int)
             } else {
@@ -701,7 +695,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
                 )
             })?;
             let mth = window_plan_methods();
-            *out = c_try(|| sift_agg_plan_scan(root, best, tlist.cast(), mth.cast(), oid, exprs))?;
+            *out = c_try(|| sift_agg_plan_scan(root.as_ptr(), best.as_ptr(), tlist.as_ptr().cast(), mth.cast(), oid, exprs))?;
             Ok(())
         })
     }

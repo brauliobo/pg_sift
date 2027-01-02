@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::{c_try, check_interrupts, fast_scan, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggSpec;
@@ -348,9 +349,13 @@ fn part_prune_keep_all_rs<'a>(
     }
     Ok(keep)
 }
-pub unsafe extern "C" fn sift_agg_part_prune_exec(spec: *mut CSiftAggSpec, ps: *mut PlanState, eflags: c_int) {
+pub extern "C" fn sift_agg_part_prune_exec(
+    spec: Option<&mut CSiftAggSpec>,
+    ps: Option<PgRef<'_, PlanState>>,
+    eflags: c_int,
+) {
     pg_run_void(|| unsafe {
-        let (Some(sp), Some(ps_ref)) = (spec.as_mut(), PgRef::from_raw(ps)) else { return Ok(()) };
+        let (Some(sp), Some(ps_ref)) = (spec, ps) else { return Ok(()) };
         let Some(keep) = part_prune_keep_all_rs(
             sp.parts.count(),
             PgRef::from_raw(sp.prune.cast()),
@@ -393,10 +398,10 @@ pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mu
         c_try(|| list_make4_impl(pg_layout().t_list, sp.prune, sp.prune_rels, sp.prune_array, sp.prune_opt.cast()))
     })
 }
-pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut PgList, s: *mut CSiftAggSpec) {
+pub extern "C" fn sift_agg_part_prune_unpack(p: Option<PgRef<'_, PgList>>, s: Option<&mut CSiftAggSpec>) {
+    let Some(sp) = s else { return };
     unsafe {
-        let sp = &mut *s;
-        let fields = PgListRef::<'_, c_void>::from_raw(p.cast());
+        let fields = PgListRef::<'_, c_void>::from_raw(p.as_ptr().cast());
         sp.prune = fields.get(0).map_or(ptr::null_mut(), PgRef::as_ptr);
         sp.prune_rels = fields.get(1).map_or(ptr::null_mut(), PgRef::as_ptr);
         sp.prune_array = fields.get(2).map_or(ptr::null_mut(), PgRef::as_ptr);

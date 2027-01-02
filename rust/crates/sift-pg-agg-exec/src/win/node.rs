@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::handles::{CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::{
@@ -315,14 +316,10 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_begin(
-    node: *mut c_void,
-    _estate: *mut c_void,
-    _eflags: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_begin(node: Option<PgRef<'_, c_void>>, _estate: Option<PgRef<'_, c_void>>, _eflags: c_int, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+    let node = node.as_ptr();
     unsafe {
-        run_ffi(err, || {
+        run_ffi(err.as_ptr(), || {
             let csf = fast_scan(&*node.cast());
             let priv_: *mut PgList = u64_p(csf[0]);
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
@@ -391,13 +388,11 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_next(
-    ss: *mut c_void,
-    slot_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_next(ss: Option<PgRef<'_, c_void>>, slot_out: Option<&mut *mut c_void>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+    let ss = ss.as_ptr();
     unsafe {
-        run_ffi(err, || {
+        run_ffi(err.as_ptr(), || {
+            let slot_out = slot_out.ok_or_else(|| SiftError::invariant("missing slot_out"))?;
             let st = &mut *u64_p::<WindowState>(fast_state(&*ss.cast()));
             check_interrupts()?;
             let csf = fast_scan(&*ss.cast());
@@ -441,9 +436,10 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_end(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_end(node: Option<PgRef<'_, c_void>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+    let node = node.as_ptr();
     unsafe {
-        run_ffi(err, || {
+        run_ffi(err.as_ptr(), || {
             let p: *mut WindowState = u64_p(fast_state(&*node.cast()));
             let Some(st) = p.as_mut() else {
                 return Ok(());
@@ -456,9 +452,10 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(node: *mut c_void, err: *mut SiftEr
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_rescan(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_rescan(node: Option<PgRef<'_, c_void>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+    let node = node.as_ptr();
     unsafe {
-        run_ffi(err, || {
+        run_ffi(err.as_ptr(), || {
             let st = &mut *u64_p::<WindowState>(fast_state(&*node.cast()));
             window_release(st)?;
             c_try(|| MemoryContextReset(st.row_cx))?;
@@ -467,14 +464,10 @@ pub unsafe extern "C" fn sift_rs_pwt_win_rescan(node: *mut c_void, err: *mut Sif
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_pwt_win_explain(
-    node: *mut c_void,
-    _anc: *mut c_void,
-    es: *mut sift_abi::PgExplainState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub extern "C" fn sift_rs_pwt_win_explain(node: Option<PgRef<'_, c_void>>, _anc: Option<PgRef<'_, c_void>>, es: Option<PgRef<'_, sift_abi::PgExplainState>>, err: Option<PgRef<'_, SiftErrBuf>>) -> SiftStatus {
+    let (node, es) = (node.as_ptr(), es.as_ptr());
     unsafe {
-        run_ffi(err, || {
+        run_ffi(err.as_ptr(), || {
             let st = &*u64_p::<WindowState>(fast_state(&*node.cast()));
             let s = if let Some(run) = &st.run {
                 run.stats()

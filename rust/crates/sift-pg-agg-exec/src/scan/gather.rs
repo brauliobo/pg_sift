@@ -1,9 +1,9 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
-use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
@@ -46,24 +46,17 @@ pub fn gather_len(n: u32) -> Result<usize, sift_host::SiftError> {
         Err(sift_host::SiftError::invariant("invalid gather batch"))
     }
 }
-pub unsafe extern "C" fn sift_vec_gather(
-    out: *mut CSiftVec,
-    out_valid: *mut u64,
-    out_data: *mut c_void,
-    src: *const CSiftVec,
-    idx: *const u32,
+pub extern "C" fn sift_vec_gather(
+    out: Option<&mut MaybeUninit<CSiftVec>>,
+    out_valid: Option<&mut [MaybeUninit<u64>; VEC_WORDS]>,
+    out_data: Option<PgRef<'_, MaybeUninit<u8>>>,
+    src: Option<&CSiftVec>,
+    idx: Option<PgRef<'_, u32>>,
     n: u32,
 ) {
     crate::common::pg_run_void(|| unsafe {
-        let indices = opt_slice(idx, gather_len(n)?);
-        gather_rows(
-            out.cast::<MaybeUninit<_>>().as_mut(),
-            out_valid.cast::<[_; _]>().as_mut(),
-            PgRef::from_raw(out_data.cast()),
-            src.as_ref(),
-            indices,
-            n,
-        )
+        let indices = opt_slice(idx.as_ptr(), gather_len(n)?);
+        gather_rows(out, out_valid, out_data, src, indices, n)
     });
 }
 pub unsafe fn gather_rows(

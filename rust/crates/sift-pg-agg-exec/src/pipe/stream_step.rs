@@ -433,9 +433,9 @@ pub(crate) fn sift_rs_stream_add_source(s: &mut CSiftStreamExec, source: StreamS
     s.n_parts += 1;
     Ok(())
 }
-pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
+pub extern "C" fn sift_stream_free(se: Option<&mut CSiftStreamExec>) {
+    let Some(s) = se else { return };
     unsafe {
-        let s = &mut *se;
         if !s.cursors.is_null() {
             sift_host_free(s.cursors);
         }

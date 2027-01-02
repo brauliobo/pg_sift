@@ -30,24 +30,25 @@ unsafe extern "C" {
     fn sift_tourn_note_finish(tokens: u64, winners: u64);
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tourn_create(
-    cxt: *mut sift_abi::HostMemCtx,
-    spec: *const SiftTournSpec,
+pub extern "C" fn sift_tourn_create(
+    cxt: Option<sift_pg_base::pg::McxtRef<'_>>,
+    spec: Option<&SiftTournSpec>,
     max_bytes: u64,
 ) -> *mut CSiftTournament {
     crate::common::pg_run(ptr::null_mut(), || unsafe {
-        let spec = spec.as_ref().ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null spec"))?;
+        let spec = spec.ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null spec"))?;
+        let cxt = cxt.map_or(ptr::null_mut(), |c| c.as_ptr());
         let rs = Box::into_raw(sift_rs_tourn_create(spec, max_bytes)?);
         alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(cxt, rs, sift_rs_tourn_drop)
     })
 }
-pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
-    if t.is_null() {
+pub extern "C" fn sift_tourn_free(t: Option<sift_pg_base::pg::PgBox<'_, CSiftTournament>>) {
+    let Some(t) = t else {
         return;
-    }
+    };
     unsafe {
-        sift_rs_owned_drop((*t).own.cast());
-        sift_host_free(t);
+        sift_rs_owned_drop(t.own.cast());
+        sift_host_free(t.into_raw());
     }
 }
 pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTournStats>> {
@@ -97,18 +98,16 @@ pub fn sift_tourn_theta(t: &CSiftTournament, key0: &mut i64, null0: &mut bool) -
 pub fn sift_tourn_rewind(t: &CSiftTournament, skip: u64) {
     unsafe { pg_global::result(|| sift_rs_tourn_rewind(&mut *t.rs.as_ptr(), skip)) };
 }
-pub unsafe extern "C" fn sift_tourn_finish(t: &CSiftTournament) {
+pub extern "C" fn sift_tourn_finish(t: &CSiftTournament) {
     unsafe { pg_global::result(|| sift_rs_tourn_finish(&mut *t.rs.as_ptr())) };
 }
-pub unsafe extern "C" fn sift_tourn_next(t: &CSiftTournament, row: *mut SiftTopNWinRow) -> bool {
+pub extern "C" fn sift_tourn_next(t: &CSiftTournament, row: Option<&mut SiftTopNWinRow>) -> bool {
     crate::common::pg_run(false, || unsafe {
-        if row.is_null() {
-            return Err(SiftError::invalid("sift_rs_tourn_next: null row"));
-        }
+        let row = row.ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null row"))?;
         let Some(next) = sift_rs_tourn_next(&mut *t.rs.as_ptr())? else {
             return Ok(false);
         };
-        row.write(next);
+        *row = next;
         Ok(true)
     })
 }

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
@@ -338,17 +339,17 @@ pub fn sift_agg_col_scan_rel_paths(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    clauses: *mut c_void,
-    _custom_plans: *mut c_void,
+pub extern "C" fn sift_col_scan_plan_path_rs(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
+    rel: Option<PgRef<'_, c_void>>,
+    best: Option<PgRef<'_, c_void>>,
+    tlist: Option<PgRef<'_, c_void>>,
+    clauses: Option<PgRef<'_, c_void>>,
+    _custom_plans: Option<PgRef<'_, c_void>>,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| {
-        out = unsafe { c_try(|| sift_scan_pg_plan(root, rel, best, tlist, clauses))? };
+        out = unsafe { c_try(|| sift_scan_pg_plan(root.as_ptr(), rel.as_ptr(), best.as_ptr(), tlist.as_ptr(), clauses.as_ptr()))? };
         Ok(())
     });
     out
@@ -527,19 +528,18 @@ fn col_scan_release_rs(node: PgRef<'_, PgCustomScanState>, st: &mut ColScanRun, 
     st.ran = false;
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_scan_end_rs(node: *mut PgCustomScanState) {
-    pg_run_void(|| unsafe {
-        let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
+fn col_scan_release_node(node: Option<PgRef<'_, PgCustomScanState>>, rescan: bool) {
+    pg_run_void(|| {
+        let Some(node_ref) = node else { return Ok(()) };
         let Some(st) = column_state(node_ref) else { return Ok(()) };
-        col_scan_release_rs(node_ref, &mut st.run, false)
+        col_scan_release_rs(node_ref, &mut st.run, rescan)
     });
 }
+pub unsafe extern "C" fn sift_col_scan_end_rs(node: *mut PgCustomScanState) {
+    col_scan_release_node(unsafe { PgRef::from_raw(node) }, false);
+}
 pub unsafe extern "C" fn sift_col_scan_rescan_rs(node: *mut PgCustomScanState) {
-    pg_run_void(|| unsafe {
-        let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
-        let Some(st) = column_state(node_ref) else { return Ok(()) };
-        col_scan_release_rs(node_ref, &mut st.run, true)
-    });
+    col_scan_release_node(unsafe { PgRef::from_raw(node) }, true);
 }
 pub unsafe extern "C" fn sift_col_scan_explain_rs(
     node: *mut PgCustomScanState,

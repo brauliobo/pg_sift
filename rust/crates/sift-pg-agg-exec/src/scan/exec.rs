@@ -1,3 +1,4 @@
+use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_alloc_in, pg_run_void};
@@ -25,18 +26,18 @@ unsafe extern "C" {
 }
 pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
-pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
+pub extern "C" fn exec_text_begin(st: Option<PgRef<'_, c_void>>) -> *mut c_void {
     crate::common::pg_run(ptr::null_mut(), || unsafe {
-        AggScanRun(live(st)?).open_text_search().map(|t| t.map_or(ptr::null_mut(), |text| text.as_ptr().cast()))
+        AggScanRun(live(st.as_ptr())?).open_text_search().map(|t| t.map_or(ptr::null_mut(), |text| text.as_ptr().cast()))
     })
 }
-pub unsafe extern "C" fn exec_text_end(text: *mut c_void) {
-    if !text.is_null() {
-        unsafe { sift_agg_text_close(text) };
+pub extern "C" fn exec_text_end(text: Option<PgRef<'_, c_void>>) {
+    if let Some(text) = text {
+        unsafe { sift_agg_text_close(text.as_ptr()) };
     }
 }
-pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
-    pg_run_void(|| unsafe { AggScanRun(live(st)?).finish_star() });
+pub extern "C" fn exec_star_finish(st: Option<PgRef<'_, c_void>>) {
+    pg_run_void(|| unsafe { AggScanRun(live(st.as_ptr())?).finish_star() });
 }
 fn rewrite_count_rows_spec<'a>(src: &CSiftAggSpec, cx: McxtRef<'a>) -> Result<&'a mut CSiftAggSpec, SiftError> {
     unsafe {
@@ -122,20 +123,20 @@ fn exec_agg_path_avgs_ok_inner(run: AggScanRun<'_>, snap: &HostSnap) -> Result<b
     run.set_path_avgs_result(!safe);
     Ok(safe)
 }
-pub unsafe extern "C" fn exec_agg_path_avgs_ok(st: *mut c_void, snap: *mut HostSnap) -> bool {
+pub extern "C" fn exec_agg_path_avgs_ok(st: Option<PgRef<'_, c_void>>, snap: Option<&HostSnap>) -> bool {
     crate::common::pg_run(false, || unsafe {
-        let run = AggScanRun(live(st)?);
-        let snap = snap.as_ref().ok_or_else(|| SiftError::invariant("missing snapshot"))?;
+        let run = AggScanRun(live(st.as_ptr())?);
+        let snap = snap.ok_or_else(|| SiftError::invariant("missing snapshot"))?;
         exec_agg_path_avgs_ok_inner(run, snap)
     })
 }
-pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut SiftAggState) {
-    pg_run_void(|| unsafe { c_try(|| sift_scan_pg_fallback(st.cast())) });
+pub extern "C" fn exec_agg_use_postgres(st: Option<PgRef<'_, SiftAggState>>) {
+    pg_run_void(|| unsafe { c_try(|| sift_scan_pg_fallback(st.as_ptr().cast())) });
 }
-pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut HostSnap) {
+pub extern "C" fn exec_agg_scan(st: Option<PgRef<'_, c_void>>, snap: Option<&HostSnap>) {
     pg_run_void(|| unsafe {
-        let run = AggScanRun(live(st)?);
-        let snap = snap.as_ref().ok_or_else(|| SiftError::invariant("missing snapshot"))?;
+        let run = AggScanRun(live(st.as_ptr())?);
+        let snap = snap.ok_or_else(|| SiftError::invariant("missing snapshot"))?;
         let info = run.run_state()?;
         let orig_spec = info.spec;
         let mut eff_spec: &CSiftAggSpec = orig_spec;
@@ -181,9 +182,9 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut HostSnap) {
         run.finish_group()
     });
 }
-pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
+pub extern "C" fn exec_next_part(st: Option<PgRef<'_, c_void>>) -> bool {
     crate::common::pg_run(false, || unsafe {
-        let run = AggScanRun(live(st)?);
+        let run = AggScanRun(live(st.as_ptr())?);
         let Some((part_at, snap, _part_mcxt)) = run.advance_partition()? else {
             return Ok(false);
         };
@@ -195,10 +196,13 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
         Ok(true)
     })
 }
-pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut sift_abi::PgExecutorState) {
+pub extern "C" fn exec_agg_enter_sources(
+    st: Option<PgRef<'_, c_void>>,
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
+) {
     pg_run_void(|| unsafe {
-        let estate = PgRef::from_raw(estate).ok_or_else(|| SiftError::invariant("missing executor state"))?;
-        AggScanRun(live(st)?).enter_sources(estate)
+        let estate = estate.ok_or_else(|| SiftError::invariant("missing executor state"))?;
+        AggScanRun(live(st.as_ptr())?).enter_sources(estate)
     });
 }
 /// Frees what a plan node holds that a scan of the index replaced.

@@ -3,7 +3,7 @@
 use crate::abi::par::SIFT_WIN_BATCH_CAP;
 use crate::abi::pg_leaves::{ExecStoreMinimalTuple, invariant_check, sift_pwt_minimal};
 use crate::abi::win_topn::{
-    CSiftAggSkipStats, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinRow, CSiftTournSpec,
+    CSiftAggSkipStats, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinRow,
 };
 use crate::topn::tourn::{
     CSiftTournament, sift_tourn_create, sift_tourn_finish, sift_tourn_free, sift_tourn_next, sift_tourn_rewind,
@@ -107,15 +107,18 @@ struct Tournament(NonNull<CSiftTournament>);
 
 impl Tournament {
     fn run(memory: McxtRef<'_>, spec: &CSiftAggTopNSpec, source: &TopNSource, budget: u64) -> Result<Self, SiftError> {
-        let shape = CSiftTournSpec {
+        let shape = sift_planner::tourn_sched::SiftTournSpec {
             nkeys: spec.nkeys as u8,
-            keys: spec.order,
+            keys: spec.order.map(|k| sift_planner::tourn_sched::SiftTournKey {
+                desc: k.desc,
+                nulls_first: k.nulls_first,
+            }),
             limit: spec.rows,
             with_ties: spec.with_ties,
             ..Default::default()
         };
         // SAFETY: the shape lives for the call, and the new tournament belongs to this value.
-        let made = guard(|| unsafe { sift_tourn_create(memory.as_ptr(), (&raw const shape).cast(), budget) })?;
+        let made = guard(|| sift_tourn_create(Some(memory), Some(&shape), budget))?;
         let own = Self(NonNull::new(made).ok_or_else(|| SiftError::invariant("a Top-N scan has no tournament"))?);
         if spec.rows != 0 {
             let src = source.at.src;
@@ -132,19 +135,26 @@ impl Tournament {
             })?;
         }
         // SAFETY: the tournament is live.
-        guard(|| unsafe { sift_tourn_finish(own.0.as_ref()) })?;
+        guard(|| sift_tourn_finish(unsafe { own.0.as_ref() }))?;
         Ok(own)
     }
 
     fn next(&mut self) -> Result<Option<CSiftTopNWinRow>, SiftError> {
-        let mut row = CSiftTopNWinRow::default();
+        let mut row = super::tourn::SiftTopNWinRow::default();
         // SAFETY: the tournament is live, and both row types have the same layout.
-        Ok(guard(|| unsafe { sift_tourn_next(self.0.as_ref(), (&raw mut row).cast()) })?.then_some(row))
+        Ok(guard(|| sift_tourn_next(unsafe { self.0.as_ref() }, Some(&mut row)))?.then(|| CSiftTopNWinRow {
+            key: row.key,
+            tid: row.tid,
+            part_slot: row.part_slot,
+            local_g: row.local_g,
+            row_ord: row.row_ord,
+            nulls: row.nulls,
+        }))
     }
 
     fn rewind(&mut self, skip: u64) -> Result<(), SiftError> {
         // SAFETY: the tournament is live.
-        Ok(guard(|| unsafe { sift_tourn_rewind(self.0.as_ref(), skip) })?)
+        Ok(guard(|| sift_tourn_rewind(unsafe { self.0.as_ref() }, skip))?)
     }
 
     fn stats(&self) -> Result<SiftTournStats, SiftError> {
@@ -158,7 +168,7 @@ impl Tournament {
 
     fn free(self) -> Result<(), SiftError> {
         // SAFETY: this value owned the tournament.
-        Ok(guard(|| unsafe { sift_tourn_free(self.0.as_ptr()) })?)
+        Ok(guard(|| sift_tourn_free(unsafe { sift_pg_base::pg::PgBox::from_raw(self.0.as_ptr()) }))?)
     }
 }
 
