@@ -748,12 +748,10 @@ pub fn star_lazy_try(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_close(lz: *mut c_void) {
     if !lz.is_null() {
-        unsafe {
-            s1_pg_call((), || {
-                let _ = star_lazy::close(PgRef::from_raw(lz.cast()))?;
-                Ok(())
-            })
-        };
+        crate::plan::common::pg_call_ret((), || {
+            let _ = star_lazy::close(unsafe { PgRef::from_raw(lz.cast()) })?;
+            Ok(())
+        });
     }
 }
 #[cfg(feature = "host-pg")]
@@ -761,36 +759,28 @@ pub fn sift_star_lazy_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     if a.is_none() || b.is_none() {
         return a.as_ptr().cast_const() == b.as_ptr().cast_const();
     }
-    unsafe {
-        s1_pg_call(false, || {
-            let sa = star_lazy::starlazy_spec_fields(a)?.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
-            let sb = star_lazy::starlazy_spec_fields(b)?.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
-            lazy_spec_eq(&*sa, &*sb, false)
-        })
-    }
+    crate::plan::common::pg_call_ret(false, || unsafe {
+        let sa = star_lazy::starlazy_spec_fields(a)?.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
+        let sb = star_lazy::starlazy_spec_fields(b)?.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
+        lazy_spec_eq(&*sa, &*sb, false)
+    })
 }
 #[cfg(feature = "host-pg")]
 pub fn sift_star_lazy_same_pay(a: NodeOpt<'_>, pa: c_int, b: NodeOpt<'_>, pb: c_int) -> bool {
     if a.is_none() || b.is_none() {
         return false;
     }
-    unsafe {
-        s1_pg_call(false, || {
-            let (au, bu) = (a.as_ptr(), b.as_ptr());
-            let na = (star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(au))?.0 & 0xffff_ffff) as i32;
-            let nb = (star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(bu))?.0 & 0xffff_ffff) as i32;
-            let aa = if pa >= 0 && pa < na {
-                *star_lazy::starlazy_idx_col_fields(PgRef::from_raw(au))?[0].as_ptr().cast::<i16>().add(pa as usize)
+    crate::plan::common::pg_call_ret(false, || unsafe {
+        let na = (star_lazy::starlazy_col_to_key_fields(a)?.0 & 0xffff_ffff) as i32;
+        let nb = (star_lazy::starlazy_col_to_key_fields(b)?.0 & 0xffff_ffff) as i32;
+        let idx = |node: NodeOpt<'_>, p: c_int, n: i32| -> Result<i16, SiftError> {
+            if p >= 0 && p < n {
+                Ok(*star_lazy::starlazy_idx_col_fields(node)?[0].as_ptr().cast::<i16>().add(p as usize))
             } else {
-                0
-            };
-            let ab = if pb >= 0 && pb < nb {
-                *star_lazy::starlazy_idx_col_fields(PgRef::from_raw(bu))?[0].as_ptr().cast::<i16>().add(pb as usize)
-            } else {
-                0
-            };
-            Ok(lazy_same_pay(na, pa, aa, nb, pb, ab))
-        })
-    }
+                Ok(0)
+            }
+        };
+        Ok(lazy_same_pay(na, pa, idx(a, pa, na)?, nb, pb, idx(b, pb, nb)?))
+    })
 }
 use crate::plan::fields::child;

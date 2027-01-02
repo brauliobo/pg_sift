@@ -127,6 +127,24 @@ pub fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     ret
 }
 pub use crate::pg::p2u as u64_p;
+use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
+use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_sys::pg::{Path, RelOptInfo};
+pub(in crate::plan::join) fn dim_probe<'a>(d: &'a CSiftAggJoinDim, k: usize) -> crate::pg::NodeOpt<'a> {
+    unsafe { PgRef::from_raw(d.probe[k].cast_mut().cast()) }
+}
+pub(in crate::plan::join) fn dim_rels<'a>(d: &'a CSiftAggJoinDim) -> PgSet<'a> {
+    unsafe { PgSet::from_raw(d.rels.cast()) }
+}
+pub(in crate::plan::join) fn dim_rel<'a>(d: &CSiftAggJoinDim) -> Result<PgRef<'a, RelOptInfo>, SiftError> {
+    unsafe { sift_pg_base::pg::planner::live(d.rel) }
+}
+pub(in crate::plan::join) fn dim_path<'a>(d: &CSiftAggJoinDim) -> Option<PgRef<'a, Path>> {
+    unsafe { PgRef::from_raw(d.path.cast()) }
+}
+pub(in crate::plan::join) fn shape_fact<'a>(sh: &'a CSiftAggJoinShape) -> Option<PgRef<'a, RelOptInfo>> {
+    unsafe { PgRef::from_raw(sh.fact.cast()) }
+}
 pub use crate::pg::u64_const as pc_u64;
 pub use crate::pg::u64_ptr as p_u64;
 pub use crate::plan::scope::pg::{
@@ -208,14 +226,12 @@ pub(super) fn start_child<'pg>(
         opt_abi(estate).as_ptr(),
         i64::from(flags),
     )?;
-    let child = unsafe { PgRef::from_raw(child) }.ok_or_else(|| SiftError::invariant("missing join child state"))?;
-    let states = join_host::complex::make_list(&[u64_p(child.as_ptr())])?.as_ptr().cast::<PgNode>();
-    join_host::structs::tail::update_state(
-        planner_node(&node.as_ptr().cast()),
-        unsafe { PgRef::from_raw(states.cast()) },
-        1,
-    )?;
-    Ok(child)
+    unsafe {
+        let child = PgRef::from_raw(child).ok_or_else(|| SiftError::invariant("missing join child state"))?;
+        let states = join_host::complex::make_list(&[u64_p(child.as_ptr())])?.as_ptr().cast::<PgNode>();
+        join_host::structs::tail::update_state(planner_node(&node.as_ptr().cast()), PgRef::from_raw(states.cast()), 1)?;
+        Ok(child)
+    }
 }
 pub fn pg_drop_owned_slot(slot: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     if let Some(slot) = slot {

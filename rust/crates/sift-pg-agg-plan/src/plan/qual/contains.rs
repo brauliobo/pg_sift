@@ -7,11 +7,13 @@ use crate::plan::consts::{
     BOOL_IS_TRUE, DEFAULT_COLLATION_OID, F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EQ, F_JSONB_OBJECT_FIELD,
     F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, IS_NULL_TEST, TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_VAR,
 };
+use crate::plan::join::pg::u64_p;
 use crate::plan::qual::jsonb::eval::keys_to_pg_list;
 use crate::plan::qual::jsonb::{
     BOOL_IS_FALSE, BOOL_IS_NOT_TRUE, IS_NOT_NULL_TEST, SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT, VarsState,
-    col_def_has_kinds, cstr_opt_ref, cstring_text_datum, doc_of, jq_run, leaf_columns, rel_leaves_schema,
+    col_def_has_kinds, cstr_opt_ref, cstring_text_datum, doc_of, jq_node, jq_run, leaf_columns, rel_leaves_schema,
 };
+use crate::plan::qual::jsonb_vars::JqNodeId;
 use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
 use crate::plan::s1::{ast, qual::jsonb};
 use core::ffi::c_int;
@@ -99,7 +101,7 @@ impl Lower<'_> {
             let e: *mut PgNode = node_ptr(equals);
             let opno = pg_fields::operator(crate::pg::planner_operator(&e.cast())) as u32;
             let neg = native_ast::negator(u32::from(opno))? as u32;
-            let _ = jsonb::set_op(unsafe { PgRef::from_raw(e.cast()) }, u64::from(neg))?;
+            let _ = jsonb::set_op(jq_node(JqNodeId(u64_p(e))), u64::from(neg))?;
         }
         Ok(equals)
     }
@@ -236,7 +238,7 @@ impl Lower<'_> {
         }
     }
     fn lower_object(&mut self, path: &[Vec<u8>], obj_ptr: u64) -> Result<bool, SiftError> {
-        let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(node_ptr(obj_ptr)) })? else {
+        let Some(mut members) = jsonb::JsonMembers::open(jq_node(JqNodeId(obj_ptr)))? else {
             return Ok(false);
         };
         let mut val_buf = [0u64; 8];
@@ -366,7 +368,7 @@ impl Lower<'_> {
                 return Ok(false);
             }
             let ci = pg_fields::const_info(planner_node(&s4.cast()));
-            if (ci >> 32) != 0 || (ast::const_value(unsafe { PgRef::from_raw(s4.cast()) })? & 0xff) == 0 {
+            if (ci >> 32) != 0 || (ast::const_value(jq_node(JqNodeId(u64_p(s4))))? & 0xff) == 0 {
                 return Ok(false);
             }
             opt_abi(args.get(2))
@@ -481,7 +483,7 @@ pub(crate) fn contains_quals<'pg>(
     if !ok {
         return Ok(PgListRef::NIL);
     }
-    Ok(unsafe { PgListRef::from_raw(crate::pg::u64_ptr(pg_node_list(&l.tests, false)?)) })
+    Ok(crate::plan::qual::batch::u64_list(pg_node_list(&l.tests, false)?))
 }
 pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64, SiftError> {
     let n = node.as_ptr().cast::<PgNode>();
@@ -503,7 +505,7 @@ pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64
             direct_nn = vno == relid && vls == 0 && no_nulling && jsonb::member(rel, i64::from(vatt))? != 0;
         }
     }
-    let n_r = unsafe { PgRef::from_raw(n.cast()) };
+    let n_r = jq_node(JqNodeId(u64_p(n)));
     let (arg, bt_t) = if is_bt {
         let bt = ast::booleantest_arg_fields(n_r)?;
         (node_ptr(bt.1), bt.0 as i32)
@@ -558,18 +560,19 @@ pub fn map_contains(vs: &VarsState<'_>, e: Expr<'_>) -> Result<u64, SiftError> {
         return Ok(0);
     }
     let relid = jsonb::features(vs.rel)?.0 & 0xffff_ffff;
-    let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(node_ptr(jb.0)) })? else {
+    let Some(mut members) = jsonb::JsonMembers::open(jq_node(JqNodeId(jb.0)))? else {
         return Ok(0);
     };
     let mut val_buf = [0u64; 8];
     let mut tests = Vec::new();
+    let doc_r = jq_node(JqNodeId(u64_p(doc)));
     while let Some((kbytes, nested)) = members.next(&mut val_buf)? {
         if nested != 0 {
             return Ok(0);
         }
         let (att, ty) = with_current(|memory| {
             let key = make_varlena_const(memory, TEXTOID, cstring_text_datum(kbytes)?, DEFAULT_COLLATION_OID)?;
-            let arrow = jsonb::lookup_operator(memory, unsafe { PgRef::from_raw(doc) }, Some(key))?;
+            let arrow = jsonb::lookup_operator(memory, doc_r, Some(key))?;
             vs.resolve_member(Some(arrow))
         })?;
         if att == 0 || ty != JSONBOID {

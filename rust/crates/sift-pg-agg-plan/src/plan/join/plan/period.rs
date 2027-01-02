@@ -194,8 +194,7 @@ fn pair(d: &mut Dim, lo: JoinPeriodBound<'_>, hi: JoinPeriodBound<'_>) -> Found 
     if !usable(expr)? {
         return Ok(false);
     }
-    // SAFETY: the dimension owns its set of relation ids throughout planning.
-    let first = unsafe { PgSet::from_raw(d.rels.cast()) }.iter().next().unwrap_or(0);
+    let first = crate::plan::join::pg::dim_rels(d).iter().next().unwrap_or(0);
     let key = host::complex::make_var(first.into(), 0, exprs::type_of(Some(expr))?.into(), u32::MAX.into(), 0)?[0];
     // SAFETY: make_var allocated the new key in the same planner context.
     set_period(d, lo.column, unsafe { planner::live(node_ptr(key))? }, Some(expr));

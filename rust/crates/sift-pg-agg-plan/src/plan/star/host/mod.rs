@@ -3,10 +3,10 @@ pub mod key_filters;
 use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SSC_STR, sift_star_dim_flat_map};
+use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SSC_INT;
 pub use crate::plan::consts::{SAGG_EMPTY_ALL, SAGG_EMPTY_FIRST, SSO_EMPTY, SSO_SCAN_WORD as SSO_SCAN, TAG_CONST};
 use crate::plan::s1::exec::{executor, star_lazy, star_leaves};
-use crate::plan::s1::host::s1_pg_call;
 use crate::plan::star::exec::sift_star_dim_init;
 use crate::plan::star::lazy::exec::star_lazy_try;
 use crate::plan::star::lazy::{CLazyShared, SiftRsLazySpecPrefix};
@@ -461,10 +461,10 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
     Ok(SSO_EMPTY)
 }
 pub fn sift_star_lazy_probe(d: &mut CSiftStarDim, p: &CSiftStarProbe, match_out: &mut [MaybeUninit<u32>]) -> u32 {
-    s1_pg_call(0u32, || lazy_probe(d, p, match_out))
+    pg_call_ret(0u32, || lazy_probe(d, p, match_out))
 }
 pub fn sift_agg_star_map(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) {
-    s1_pg_call((), || star_map_impl(r, src));
+    pg_call_ret((), || star_map_impl(r, src));
 }
 pub fn sift_agg_star_passes(r: &CSiftAggStarRun) -> u32 {
     r.passes

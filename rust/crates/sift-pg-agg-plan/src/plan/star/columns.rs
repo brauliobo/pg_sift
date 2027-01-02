@@ -72,11 +72,13 @@ impl Hoist {
         }
         let outer = self.subparams.len();
         self.has_subplan = true;
-        let sp_r = unsafe { borrow_node(sp) };
-        self.subparams.extend(ast::subplan_paramids(sp_r));
-        let out = tree::mutate(sp_r, None, |x| {
-            if x.as_ptr() == sp { Ok(None) } else { Ok(self.node(x.as_ptr())?.map(|v| unsafe { borrow_node(v) })) }
-        })?;
+        let out = unsafe {
+            let sp_r = borrow_node(sp);
+            self.subparams.extend(ast::subplan_paramids(sp_r));
+            tree::mutate(sp_r, None, |x| {
+                if x.as_ptr() == sp { Ok(None) } else { Ok(self.node(x.as_ptr())?.map(|v| borrow_node(v))) }
+            })?
+        };
         self.subparams.truncate(outer);
         Ok(Some(out.as_ptr()))
     }
@@ -117,9 +119,7 @@ fn hoist(root: Node, e: Node) -> Result<Option<Node>, SiftError> {
         return Ok(None);
     }
     let mut state = Hoist { root, subparams: Vec::new(), has_subplan: false, ok: true };
-    let out = tree::mutate(unsafe { borrow_node(e) }, None, |x| {
-        Ok(state.node(x.as_ptr())?.map(|v| unsafe { borrow_node(v) }))
-    })?;
+    let out = unsafe { tree::mutate(borrow_node(e), None, |x| Ok(state.node(x.as_ptr())?.map(|v| borrow_node(v))))? };
     Ok((state.ok && state.has_subplan && out.is_some()).then_some(out.as_ptr()))
 }
 

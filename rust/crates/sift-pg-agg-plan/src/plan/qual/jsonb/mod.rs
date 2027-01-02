@@ -249,6 +249,10 @@ pub fn doc_of(rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<c_int>
     };
     Ok((res > 0).then_some(res))
 }
+#[inline]
+pub(super) fn jq_node<'a>(id: JqNodeId) -> NodeOpt<'a> {
+    unsafe { PgRef::from_raw(node_ptr(id.0)) }
+}
 pub fn cstr_opt_ref<'a>(p: Option<PgRef<'a, c_char>>) -> &'a str {
     let Some(ptr) = p else {
         return "";
@@ -282,6 +286,7 @@ impl JqHost for S1JqHost<'_, '_> {
         if e.is_null() {
             return Ok(v);
         }
+        let e_r = jq_node(v.raw);
         match pg_fields::tag(planner_node(&e.cast())) {
             TAG_VAR => {
                 let vp = pg_fields::var_info(planner_node(&e.cast()));
@@ -297,7 +302,7 @@ impl JqHost for S1JqHost<'_, '_> {
                 if (ci >> 32) != 0 {
                     v.flags = 1;
                 } else if matches!(v.typid, TEXTOID | TEXTARRAYOID | JSONBOID) {
-                    let s = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
+                    let s = jsonb::text_cstring(e_r)?;
                     if v.typid == TEXTOID {
                         v.text = Some(unsafe { opt_slice(u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
                     } else if v.typid == TEXTARRAYOID {
@@ -343,7 +348,7 @@ impl JqHost for S1JqHost<'_, '_> {
             TAG_COERCEVIAIO => {
                 v.kind = 5;
                 v.typid = native_ast::expr_type(e.cast_const())? as u32;
-                v.arg0 = JqNodeId(jsonb::jsonb_list_ptr(unsafe { PgRef::from_raw(e.cast()) })?);
+                v.arg0 = JqNodeId(jsonb::jsonb_list_ptr(e_r)?);
             }
             TAG_NULLTEST => {
                 let nf = native_ast::null_test(e.cast_const());
@@ -371,7 +376,7 @@ impl JqHost for S1JqHost<'_, '_> {
                 }
             }
             _ => {
-                let ex = jsonb::subscriptingref_refexpr_fields(unsafe { PgRef::from_raw(e.cast()) })?;
+                let ex = jsonb::subscriptingref_refexpr_fields(e_r)?;
                 let tag = ex.0 >> 32;
                 if tag == 1 {
                     v.kind = 6;

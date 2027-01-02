@@ -1,10 +1,10 @@
 pub use crate::pg::p2u;
 
+use crate::plan::common::pg_call_ret;
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::batch;
 use crate::plan::qual::batch_pipe::bq_filter;
 use crate::plan::qual::jsonb::{doc_of, eval, expr_has_jsonb, rel_leaves_schema};
-use crate::plan::s1::host::s1_pg_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
@@ -18,7 +18,7 @@ pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
     clause: *const PgNode,
 ) -> bool {
     // SAFETY: caller passes live planner/input/clause pointers.
-    unsafe { s1_pg_call(false, || batch::pgqual_plan_ok(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
+    unsafe { pg_call_ret(false, || batch::pgqual_plan_ok(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
 }
 pub unsafe extern "C" fn sift_agg_pgqual_prepare(
     cx: *mut PgNode,
@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
 ) -> *mut PgNode {
     // SAFETY: caller passes live context, PlanState, and qual list pointers.
     unsafe {
-        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
+        pg_call_ret(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null pgqual context"))?;
             let ql = PgListRef::<Node>::from_raw(quals.cast());
             batch::pgqual_prepare(cx_r, PgRef::from_raw(ps), ql, ordered)
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_agg_bq_plan_stage(
     clause: *const PgNode,
 ) -> c_int {
     // SAFETY: caller passes live planner/input/clause pointers.
-    unsafe { s1_pg_call(0, || batch::bq_plan_stage_rs(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
+    unsafe { pg_call_ret(0, || batch::bq_plan_stage_rs(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
 }
 pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     root: *mut HostPlannerInfo,
@@ -50,19 +50,19 @@ pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     clause: *const PgNode,
 ) -> bool {
     // SAFETY: caller passes live planner/input/clause pointers.
-    unsafe { s1_pg_call(false, || batch::bq_plan_ok(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
+    unsafe { pg_call_ret(false, || batch::bq_plan_ok(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
 }
 pub unsafe extern "C" fn sift_agg_bq_step(clause: *const PgNode) -> i64 {
     // SAFETY: caller passes a live clause pointer.
-    s1_pg_call(0, || batch::bq_step(u64_p(clause)))
+    pg_call_ret(0, || batch::bq_step(u64_p(clause)))
 }
 pub unsafe extern "C" fn sift_agg_bq_clause_stage(inp: *const PgNode, clause: *const PgNode) -> c_int {
     // SAFETY: caller passes live input and clause pointers.
-    unsafe { s1_pg_call(0, || batch::bq_clause_stage_impl(&*inp.cast(), u64_p(clause))) }
+    unsafe { pg_call_ret(0, || batch::bq_clause_stage_impl(&*inp.cast(), u64_p(clause))) }
 }
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const PgNode, quals: *const PgNode) -> bool {
     // SAFETY: caller passes live input and qual list pointers.
-    unsafe { s1_pg_call(false, || batch::bq_vx_stable(&*inp.cast(), PgListRef::<Node>::from_raw(quals.cast()))) }
+    unsafe { pg_call_ret(false, || batch::bq_vx_stable(&*inp.cast(), PgListRef::<Node>::from_raw(quals.cast()))) }
 }
 pub unsafe extern "C" fn sift_agg_bq_open(
     cx: *mut sift_abi::HostMemCtx,
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_agg_bq_open(
 ) -> *mut sift_abi::handles::SiftAggBq {
     // SAFETY: caller passes live context, qual list, input, and optional exec pointers.
     unsafe {
-        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
+        pg_call_ret(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx.cast()).ok_or_else(|| SiftError::invalid("sift: null bq context"))?;
             batch::bq_open_rs(
                 cx_r,
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_agg_bq_open(
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const PgNode) -> *mut PgNode {
     // SAFETY: caller passes a live qual list pointer.
     unsafe {
-        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
+        pg_call_ret(core::ptr::null_mut::<PgNode>(), || {
             Ok(batch::bq_uncast(PgListRef::<Node>::from_raw(quals.cast()))?.as_ptr())
         })
     }
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_agg_bq_open_uncast(
 ) -> *mut PgNode {
     // SAFETY: caller passes live context, qual list, input, and optional exec pointers.
     unsafe {
-        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
+        pg_call_ret(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null bq context"))?;
             let ql = PgListRef::<Node>::from_raw(q.cast());
             batch::bq_open_uncast_rs(
@@ -131,12 +131,12 @@ pub unsafe extern "C" fn sift_agg_bq_filter(
     bs: *mut sift_abi::handles::SiftBatchSel,
 ) {
     // SAFETY: caller passes live `RustBq` and `CSiftBatchSel` pointers.
-    unsafe { s1_pg_call((), || bq_filter(&mut *bq.cast(), &mut *bs.cast())) };
+    unsafe { pg_call_ret((), || bq_filter(&mut *bq.cast(), &mut *bs.cast())) };
 }
 pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(bq: *mut PgNode, safe_prefix: c_int, nquals: c_int) {
     // SAFETY: caller passes a live `RustBq` pointer.
     unsafe {
-        s1_pg_call((), || {
+        pg_call_ret((), || {
             batch::bq_limit_text_pruning(&mut *bq.cast(), safe_prefix, nquals);
             Ok(())
         });
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(bq: *mut PgNode, safe_pr
 }
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
     // SAFETY: pure catalog lookup wrapped in PG error boundary.
-    s1_pg_call(0, || batch::qual_private_strategy_rs(opno, opfamily))
+    pg_call_ret(0, || batch::qual_private_strategy_rs(opno, opfamily))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_scankeys(
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_agg_qual_scankeys(
 ) {
     // SAFETY: caller passes live PG scan state/list/out pointers.
     unsafe {
-        s1_pg_call((), || {
+        pg_call_ret((), || {
             let (k, nk, rt, nr) = batch::qual_scankeys(
                 PgRef::from_raw(ps.cast()),
                 PgListRef::from_raw(jsonqual.cast()),
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
 ) -> bool {
     // SAFETY: caller passes live `CSiftAggSpec`, `index`, and out pointers.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             let Some((iq, vq, pn)) = batch::qual_plan_optional(&*spec.cast(), PgRef::from_raw(index.cast()))? else {
                 return Ok(false);
             };
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
 ) -> bool {
     // SAFETY: caller passes live `CSiftAggSpec` and `index`.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             batch::qual_specialize_optional(&mut *spec.cast(), PgRef::from_raw(index.cast()), allow_ext_where)
         })
     }
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
 ) -> bool {
     // SAFETY: caller passes `len` payload bytes, live key list, context, and out pointers.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             let bytes = sift_pg_base::guard::opt_slice(payload.cast::<u8>(), len as usize);
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null json payload context"))?;
             let kl = PgListRef::<Node>::from_raw(keys.cast());
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
 pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const PgNode) -> *const PgNode {
     // SAFETY: caller passes a live relation descriptor pointer.
     unsafe {
-        s1_pg_call(ptr::null(), || {
+        pg_call_ret(ptr::null(), || {
             Ok(rel_leaves_schema(rel.cast::<crate::plan::abi::rewrite::CSiftAggRel>().as_ref())?
                 .map_or(ptr::null(), |s| ptr::from_ref(s).cast()))
         })
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const PgNode) -> *const PgNod
 pub unsafe extern "C" fn sift_agg_json_doc_att(rel: *const PgNode, e: *const PgNode, att: *mut c_int) -> bool {
     // SAFETY: caller passes live relation, expression, and out pointers.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             let Some(a) = doc_of(rel.cast::<crate::plan::abi::rewrite::CSiftAggRel>().as_ref(), PgRef::from_raw(e))?
             else {
                 *att = 0;
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(rel: *const PgNode, e: *const PgN
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut PgNode) -> bool {
     // SAFETY: caller passes a live expression pointer.
-    s1_pg_call(false, || expr_has_jsonb(u64_p(n)))
+    pg_call_ret(false, || expr_has_jsonb(u64_p(n)))
 }
 pub unsafe extern "C" fn sift_agg_json_member(
     e: *const PgNode,
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_agg_json_member(
 ) -> bool {
     // SAFETY: caller passes live expression and out pointers.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             let Some((d, k)) = eval::json_member(PgRef::from_raw(e), as_text)? else {
                 return Ok(false);
             };
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_agg_doc_chain(
 ) -> *const sift_pg_sys::pg::Var {
     // SAFETY: caller passes live expression and path out pointer.
     unsafe {
-        s1_pg_call(ptr::null(), || {
+        pg_call_ret(ptr::null(), || {
             let (doc, p) = eval::doc_chain(PgRef::from_raw(e.cast()))?;
             *path = p.as_ptr().cast();
             Ok(doc.as_ptr().cast_const().cast())
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_agg_doc_chain(
 pub unsafe extern "C" fn sift_agg_json_presence(rel: *const PgNode, clause: *const PgNode) -> c_int {
     // SAFETY: caller passes live relation and clause pointers.
     unsafe {
-        s1_pg_call(0, || {
+        pg_call_ret(0, || {
             eval::json_presence(rel.cast::<crate::plan::abi::rewrite::CSiftAggRel>().as_ref(), PgRef::from_raw(clause))
         })
     }
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_agg_json_presence(rel: *const PgNode, clause: *con
 pub unsafe extern "C" fn sift_agg_json_read(rel: *const PgNode, e: *const PgNode, out: *mut PgNode) -> bool {
     // SAFETY: caller passes live relation, expression, and `CSiftAggCol` out pointer.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             if let Some(col) = eval::bind_json_column(
                 6,
                 rel.cast::<crate::plan::abi::rewrite::CSiftAggRel>().as_ref(),
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_json_map_member(
 ) -> bool {
     // SAFETY: caller passes live relation, expression, and out pointers.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             if let Some((col, p)) = eval::json_map_member(
                 rel.cast::<crate::plan::abi::rewrite::CSiftAggRel>().as_ref(),
                 PgRef::from_raw(e),
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_agg_json_map_member(
 pub unsafe extern "C" fn sift_agg_json_type_col(rel: *const PgNode, v: *const PgNode, out: *mut PgNode) -> bool {
     // SAFETY: caller passes live relation, var, and `CSiftAggCol` out pointer.
     unsafe {
-        s1_pg_call(false, || {
+        pg_call_ret(false, || {
             if let Some(col) = eval::json_type_col(PgRef::from_raw(rel), PgRef::from_raw(v))? {
                 *out.cast() = col;
                 return Ok(true);
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_agg_json_append_scankeys(
 ) {
     // SAFETY: caller passes live jsonqual list, keys array, and `nkeys` out pointer.
     unsafe {
-        s1_pg_call((), || {
+        pg_call_ret((), || {
             eval::json_append_scankeys(
                 PgListRef::from_raw(jsonqual.cast()),
                 reloid,

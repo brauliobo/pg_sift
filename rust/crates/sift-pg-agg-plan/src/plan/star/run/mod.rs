@@ -84,6 +84,14 @@ macro_rules! star_ptr_get {
         }
     )*};
 }
+macro_rules! star_indexed_opt {
+    ($($get:ident: $field:ident -> $ty:ty),* $(,)?) => {$(
+        #[inline]
+        pub(crate) fn $get(&self, d: usize) -> Option<&$ty> {
+            unsafe { self.$field[d].cast::<$ty>().as_ref() }
+        }
+    )*};
+}
 impl CSiftAggStarRun {
     /// # Safety
     /// All pointers must be valid for the lifetime of this star run.
@@ -112,10 +120,7 @@ impl CSiftAggStarRun {
     pub(crate) fn as_node(&self) -> NodeOpt<'_> {
         unsafe { PgRef::from_raw(ptr::from_ref(self).cast()) }
     }
-    #[inline]
-    pub(crate) fn leaves_ref(&self, d: usize) -> Option<&RustDimLeaves> {
-        unsafe { self.leaves[d].as_ref() }
-    }
+    star_indexed_opt!(leaves_ref: leaves -> RustDimLeaves, found: found -> CSiftAggFound);
     #[inline]
     pub(crate) fn leaves_mut(&mut self, d: usize) -> Option<&mut RustDimLeaves> {
         unsafe { self.leaves[d].as_mut() }
@@ -132,10 +137,6 @@ impl CSiftAggStarRun {
     #[inline]
     pub(crate) fn set_ps(&mut self, d: usize, p: NodeOpt<'_>) {
         self.ps[d] = p.as_ptr().cast();
-    }
-    #[inline]
-    pub(crate) fn found(&self, d: usize) -> Option<&CSiftAggFound> {
-        unsafe { self.found[d].cast::<CSiftAggFound>().as_ref() }
     }
     #[inline]
     pub(crate) fn set_found(&mut self, d: usize, p: Option<PgRef<'_, CSiftAggFound>>) {
@@ -227,16 +228,18 @@ fn star_radix_of(slot: &mut RadixSlot) -> Result<&mut StarRadix, SiftError> {
     slot.get().ok_or_else(|| SiftError::invariant("star join: a dimension without partitions"))
 }
 pub fn star_skip_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError> {
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.cx.cast()) };
-    star_free_dim(r, d)?;
-    r.dc[d] = ptr::null_mut();
-    r.found[d] = ptr::null_mut();
-    let b = star_dim_budget_impl(r, d)?;
-    let sh = crate::plan::scope::scan_shell::star_shape(r.ext(), d, b)?;
-    unsafe { sift_star_dim_init(&mut r.dim[d], &sh) };
-    let _ = star_leaves::star_dim_finish((&raw mut r.dim[d]).cast())?;
-    r.have[d] = true;
-    r.pass[d].dirty = true;
+    unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx.cast());
+        star_free_dim(r, d)?;
+        r.dc[d] = ptr::null_mut();
+        r.found[d] = ptr::null_mut();
+        let b = star_dim_budget_impl(r, d)?;
+        let sh = crate::plan::scope::scan_shell::star_shape(r.ext(), d, b)?;
+        sift_star_dim_init(&mut r.dim[d], &sh);
+        let _ = star_leaves::star_dim_finish((&raw mut r.dim[d]).cast())?;
+        r.have[d] = true;
+        r.pass[d].dirty = true;
+    }
     Ok(())
 }
 pub fn star_budget_for(ndims: c_int) -> Result<u64, SiftError> {
@@ -258,9 +261,12 @@ pub fn star_dim_budget_impl(r: &CSiftAggStarRun, d: usize) -> Result<u64, SiftEr
         }
     }
     let sh = crate::plan::scope::scan_shell::star_shape(x, d, 0)?;
-    let dense_shape =
-        star_leaves::star_dense_shape(unsafe { PgRef::from_raw((&raw const sh) as *mut sift_abi::PgNode) })? != 0;
-    let room = star_leaves::budget_room(unsafe { PgRef::from_raw(r.exec_budget.cast()) }, r.tracked_dim)?;
+    let (dense_shape, room) = unsafe {
+        (
+            star_leaves::star_dense_shape(PgRef::from_raw((&raw const sh) as *mut sift_abi::PgNode))? != 0,
+            star_leaves::budget_room(PgRef::from_raw(r.exec_budget.cast()), r.tracked_dim)?,
+        )
+    };
     Ok(star_dim_budget(
         r.budget.min(room),
         ndims,

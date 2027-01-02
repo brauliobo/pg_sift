@@ -7,7 +7,7 @@ use crate::pg::{NodeOpt, node_ptr, planner_oids};
 use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 use crate::plan::s1::exec::{star_lazy, star_leaves};
-use crate::plan::s1::host::{s1_pg_call, s1_special_vars};
+use crate::plan::s1::host::s1_special_vars;
 use crate::plan::s1::{ast, qual};
 use crate::plan::star::exec::sift_star_dim_init;
 use core::cell::RefCell;

@@ -9,6 +9,7 @@ use crate::plan::join::pg::{
     bms_copy, bms_del, bms_from_u32s, bms_is_subset, bms_members, bms_overlap, bms_singleton, bms_union, list_append,
     list_concat_copy, p_u64, pg_cost_gucs, pg_var_info, u64_p,
 };
+use crate::plan::join::pg::{dim_path, dim_probe, dim_rel, dim_rels, shape_fact};
 use crate::plan::join::push;
 use crate::plan::join::search::exports::{Dimension, join_dim_rel_ok};
 use sift_abi::{PgList, PgNode};
@@ -199,7 +200,7 @@ fn fill_probe_atts(
     for d in 0..nd {
         let jd = &sh.dim[d];
         let p = if jd.nkeys == 1 && jd.kexpr[0].is_null() {
-            crate::plan::bridge::ast_helpers::plain_var_impl(unsafe { PgRef::from_raw(jd.probe[0].cast_mut().cast()) })
+            crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(jd, 0))
         } else {
             None
         };
@@ -334,9 +335,7 @@ pub fn join_dim_lookup_cost(
     let read = if found {
         0.0
     } else {
-        // SAFETY: the shape holds the path of the dimension and the fact relation.
-        let (path, fact) = unsafe { (PgRef::from_raw(jd.path.cast()), PgRef::from_raw(sh.fact.cast())) };
-        crate::plan::pb::read_plan::enabled_dim_price(root_r.cast(), path, false, 0, fact)?
+        crate::plan::pb::read_plan::enabled_dim_price(root_r.cast(), dim_path(jd), false, 0, shape_fact(sh))?
     };
     let fact_rows = f64::from_bits(join_host::structs::relation_size(planner_node(&sh.fact.cast()))?[0]);
     let in_rows = f64::from_bits(join_host::structs::relation_size(planner_node(&input_rel.as_ptr().cast()))?[0]);
@@ -407,9 +406,7 @@ fn dim_load_at(
     cpu_op: f64,
 ) -> Result<f64, SiftError> {
     let fact_rows = f64::from_bits(join_host::structs::relation_size(planner_node(&sh.fact.cast()))?[0]);
-    // SAFETY: the shape holds the fact relation.
-    let fact = unsafe { PgRef::from_raw(sh.fact.cast()) };
-    let read_cost = crate::plan::pb::read_plan::enabled_dim_price(Some(root), Some(path), true, 0, fact)?;
+    let read_cost = crate::plan::pb::read_plan::enabled_dim_price(Some(root), Some(path), true, 0, shape_fact(sh))?;
     Ok(dim_load_cost(d.mode, d.nkeys, !d.on.is_null(), fact_rows, path.rows(), read_cost, 2.0 * cpu_op))
 }
 /// Joins lookup tables with each other where that is cheaper, and returns those that went into another one.
@@ -427,9 +424,7 @@ pub fn join_chain_dims(
         if has_raising {
             break;
         }
-        has_raising = crate::plan::pb::join_star::join_dim_quals_raise_rs(root_r, unsafe {
-            PgSet::from_raw(sh.dim[r].rels.cast())
-        })?;
+        has_raising = crate::plan::pb::join_star::join_dim_quals_raise_rs(root_r, dim_rels(&sh.dim[r]))?;
     }
     let mut progress = true;
     while progress {
@@ -476,9 +471,7 @@ pub fn join_chain_dims(
                     if !ok {
                         break;
                     }
-                    let v = crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
-                        PgRef::from_raw(de.probe[i].cast_mut().cast())
-                    });
+                    let v = crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(de, i));
                     let in_d = !v.is_none()
                         && client::bitmap(dd.rels)
                             .member(pg_var_info(crate::pg::tagged(v).and_then(PgRef::cast))?.0 as i32);
@@ -501,15 +494,7 @@ pub fn join_chain_dims(
                 if !Dimension::inspect(root_r, joinrel)?.readable {
                     continue;
                 }
-                // SAFETY: the dimensions and their chosen paths belong to this join search.
-                let (left, right, pe, pd) = unsafe {
-                    (
-                        sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(de.rel)?,
-                        sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(dd.rel)?,
-                        PgRef::from_raw(de.path),
-                        PgRef::from_raw(dd.path),
-                    )
-                };
+                let (left, right, pe, pd) = (dim_rel(de)?, dim_rel(dd)?, dim_path(de), dim_path(dd));
                 let (Some(pe), Some(pd)) =
                     (pe.or_else(|| left.cheapest_total_path()), pd.or_else(|| right.cheapest_total_path()))
                 else {
@@ -698,8 +683,7 @@ fn rows_dim_ok(root: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, d: &CSiftAggJ
     }
     let mut of_fact = d.nkeys > 0 && (client::bitmap(d.rels).count() as usize) == 1;
     for k in 0..d.nkeys.max(0) as usize {
-        let probe =
-            crate::plan::bridge::ast_helpers::plain_var_impl(unsafe { PgRef::from_raw(d.probe[k].cast_mut().cast()) });
+        let probe = crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(d, k));
         of_fact &= d.kexpr[k].is_null()
             && !probe.is_none()
             && crate::plan::join::plan::join_role(sh, pg_var_info(crate::pg::tagged(probe).and_then(PgRef::cast))?.0)?

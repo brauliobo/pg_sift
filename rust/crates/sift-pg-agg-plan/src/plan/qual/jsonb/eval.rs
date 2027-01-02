@@ -26,13 +26,10 @@ impl JqVarsHost for S1JqHost<'_, '_> {
     fn mut_info(&mut self, n: JqNodeId) -> Result<JqMutNodeInfo, SiftError> {
         let tag = pg_fields::tag(planner_node(&node_ptr(n.0)));
         let is_booltest = tag == TAG_BOOLTEST;
-        let not_arg = if is_booltest {
-            ptr::null_mut::<PgNode>()
-        } else {
-            (jsonb::is_not(unsafe { PgRef::from_raw(node_ptr(n.0)) })?).as_ptr().cast()
-        };
+        let n_r = jq_node(n);
+        let not_arg = if is_booltest { ptr::null_mut::<PgNode>() } else { (jsonb::is_not(n_r)?).as_ptr().cast() };
         let (bt_type, child0) = if is_booltest {
-            let bt = ast::booleantest_arg_fields(unsafe { PgRef::from_raw(node_ptr(n.0)) })?;
+            let bt = ast::booleantest_arg_fields(n_r)?;
             (bt.0 as u8, bt.1)
         } else {
             (0, (not_arg) as usize as u64)
@@ -76,7 +73,7 @@ impl JqVarsHost for S1JqHost<'_, '_> {
         Ok(JqNodeId(ast::make_var(relid, u64::from(typid), coll, i64::from(vatt), -1)?))
     }
     fn unhandled_map_cast(&mut self, n: JqNodeId) -> Result<bool, SiftError> {
-        let arg = jsonb::jsonb_list_ptr(unsafe { PgRef::from_raw(node_ptr(n.0)) })?;
+        let arg = jsonb::jsonb_list_ptr(jq_node(n))?;
         if arg == 0 {
             return Ok(false);
         }
@@ -168,7 +165,7 @@ impl JqVarsHost for S1JqHost<'_, '_> {
             }
         };
         let is_const = pres != 0 && pg_fields::tag(planner_node(&node_ptr(pres))) == TAG_CONST;
-        let const_true = is_const && (ast::const_value(unsafe { PgRef::from_raw(node_ptr(pres)) })? & 0xff) != 0;
+        let const_true = is_const && (ast::const_value(jq_node(JqNodeId(pres)))? & 0xff) != 0;
         Ok((JqNodeId(pres), is_const, const_true))
     }
     fn build_presence_act(&mut self, act: u8, pres: JqNodeId, doc: JqNodeId) -> Result<JqNodeId, SiftError> {
@@ -227,14 +224,13 @@ impl JqVarsHost for S1JqHost<'_, '_> {
             let we = native_ast::when_expr(w.cast_const());
             let wr = native_ast::when_result(w.cast_const());
             let pg = if carg0 == 0 && i == 0 {
-                let phexpr = jsonb::placeholdervar_phnullingrels_fields(unsafe { PgRef::from_raw(node_ptr(we)) })?
-                    .as_ptr()
-                    .cast::<PgNode>();
+                let phexpr =
+                    jsonb::placeholdervar_phnullingrels_fields(jq_node(JqNodeId(we)))?.as_ptr().cast::<PgNode>();
                 if !phexpr.is_null() && pg_fields::tag(planner_node(&phexpr.cast())) == TAG_CONST {
                     let ci = pg_fields::const_info(planner_node(&phexpr.cast()));
                     (ci as u32) == BOOLOID
                         && (ci >> 32) == 0
-                        && (ast::const_value(unsafe { PgRef::from_raw(phexpr.cast()) })? & 0xff) != 0
+                        && (ast::const_value(jq_node(JqNodeId(u64_p(phexpr))))? & 0xff) != 0
                 } else {
                     false
                 }
@@ -288,10 +284,8 @@ impl JqVarsHost for S1JqHost<'_, '_> {
         vs.truth = child_truth;
         vs.guarded = guarded;
         let res = with_current(|memory| {
-            ast::mutate_vars_state(memory, unsafe { PgRef::from_raw(node_ptr(n.0)) }, unsafe {
-                PgRef::from_raw((vs as *mut VarsState<'_>).cast())
-            })
-            .map(|node| node.as_ptr())
+            ast::mutate_vars_state(memory, jq_node(n), unsafe { PgRef::from_raw((vs as *mut VarsState<'_>).cast()) })
+                .map(|node| node.as_ptr())
         })?;
         vs.truth = wt;
         vs.guarded = wg;
@@ -361,13 +355,12 @@ pub fn doc_chain(e: NodeOpt<'_>) -> Result<(NodeOpt<'_>, PgListRef<'_, Node>), S
     let Some((p, _)) = jq_run(2, 0, None, u64_p(e.as_ptr()))? else {
         return Ok((None, PgListRef::NIL));
     };
-    Ok(unsafe { (PgRef::from_raw(u64_const(p.doc.0)), PgListRef::from_raw(u64_ptr(keys_to_pg_list(&p.keys)?))) })
+    Ok((jq_node(p.doc), crate::plan::qual::batch::u64_list(keys_to_pg_list(&p.keys)?)))
 }
 /// The document column that a chain of accessors reads, and the keys of the chain.
 pub fn document_keys<'a>(expr: PgRef<'a, Node>) -> Result<Option<(PgRef<'a, Var>, Vec<String>)>, SiftError> {
     let Some((found, _)) = jq_run(2, 0, None, u64_p(expr.as_ptr()))? else { return Ok(None) };
-    // SAFETY: the document is a part of the expression.
-    let document = unsafe { PgRef::<Node>::from_raw(u64_const(found.doc.0)) };
+    let document = crate::pg::tagged(jq_node(found.doc));
     let keys = found.keys.iter().map(|key| String::from_utf8_lossy(key).into_owned()).collect();
     Ok(document.and_then(PgRef::cast).map(|column| (column, keys)))
 }
@@ -381,7 +374,7 @@ pub fn json_qual<'pg>(rel: Option<&CSiftAggRel>, clause: NodeOpt<'pg>) -> Result
         make_pg_string(&p.keys[0])?,
         make_pg_int(i64::from(p.mask as i32))?,
     ];
-    Ok(unsafe { PgRef::from_raw(node_ptr(pg_node_list(&nodes, false)?)) })
+    Ok(jq_node(JqNodeId(pg_node_list(&nodes, false)?)))
 }
 pub fn bind_json_column(mode: u8, rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     Ok(jq_run(mode, 0, rel, u64_p(e.as_ptr()))?.map(|(_, col)| col))
@@ -410,17 +403,15 @@ pub fn json_vars<'pg>(
 ) -> Result<NodeOpt<'pg>, SiftError> {
     let e_u = u64_p(e.as_ptr());
     if e.is_none() || !expr_has_jsonb(e_u)? {
-        return Ok(unsafe { PgRef::from_raw(node_ptr(native_ast::copy(e.as_ptr())?)) });
+        return Ok(jq_node(JqNodeId(native_ast::copy(e.as_ptr())?)));
     }
     let mut vs =
         VarsState { rel, values, truth, presence: false, guarded: false, member_plan: plan, unguarded_members: 0 };
     let out = vars_step(e_u, &mut vs)?;
-    unsafe {
-        if vs.unguarded_members != 0 {
-            let _ = ast::bms_free(PgRef::from_raw(node_ptr(vs.unguarded_members)))?;
-        }
-        Ok(PgRef::from_raw(node_ptr(out)))
+    if vs.unguarded_members != 0 {
+        let _ = ast::bms_free(jq_node(JqNodeId(vs.unguarded_members)))?;
     }
+    Ok(jq_node(JqNodeId(out)))
 }
 pub fn json_type_col(rel: NodeOpt<'_>, v: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     let vatt = ((pg_fields::var_info(planner_node(&v.as_ptr().cast())) >> 16) & 0xffff) as i16 as i32;

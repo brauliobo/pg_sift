@@ -451,7 +451,7 @@ pub fn pipe_batch_eval_filters(
             f.mask[w] = 0;
         }
     }
-    let sel = unsafe { &*b.sel };
+    let (sel, slot_outer) = unsafe { (&*b.sel, PgRef::from_raw(slot.as_ptr().cast())) };
     let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?.as_ptr().cast::<PgNode>();
     for w in 0..nwords {
         let mut bits = batch_active_word(sel.all_active, sel.mask[w], w as u32, nwords as u32, n);
@@ -462,7 +462,7 @@ pub fn pipe_batch_eval_filters(
             join_host::reset_expr_context(ecxt)?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
             pipe_batch_slot_cols(b, r, cols, slot)?;
-            join_host::set_exprcontext_ecxt_outertuple(ecxt, unsafe { PgRef::from_raw(slot.as_ptr().cast()) })?;
+            join_host::set_exprcontext_ecxt_outertuple(ecxt, slot_outer)?;
             for f in filters.iter_mut() {
                 let d = crate::plan::host::pg::eval_expr(f.state.cast(), node_ptr(ecxt))?;
                 if d.is_null == 0 && d.value != 0 {

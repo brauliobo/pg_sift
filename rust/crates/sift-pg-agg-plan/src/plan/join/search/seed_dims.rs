@@ -184,8 +184,7 @@ pub(crate) fn join_seed_dims(p: &mut CAggPlan, sh: &Shape, extra: Option<Node<'_
     let mut no_fanout = true;
     let mut keeps = false;
     for (d, dim) in sh.dim.iter().take(sh.nd as usize).enumerate() {
-        // SAFETY: each dimension holds a live relation and its relation IDs.
-        let (rel, ids) = unsafe { (planner::live::<sys::RelOptInfo, _>(dim.rel)?, PgSet::from_raw(dim.rels.cast())) };
+        let (rel, ids) = (crate::plan::join::pg::dim_rel(dim)?, crate::plan::join::pg::dim_rels(dim));
         let mut iter = ids.iter();
         let single = iter.next().filter(|_| iter.next().is_none());
         let unique = dim.key_relid != 0 && crate::plan::join::plan::unique_on_keys(root.node(), dim)?;

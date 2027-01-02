@@ -162,6 +162,13 @@ pub(crate) struct AggJoinState {
     par_dsm: *mut PgNode,
     par_stats_saved: bool,
 }
+impl AggJoinState {
+    #[inline]
+    fn batch_sel(&self, outer: bool) -> (bool, [u64; 32]) {
+        let s = unsafe { &*if outer { self.obatch.sel } else { self.ibatch.sel } };
+        (s.all_active, s.mask)
+    }
+}
 #[derive(Default, Debug)]
 struct TupleBuffer {
     data: *mut PgNode,
@@ -352,11 +359,7 @@ fn build_from_puller(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> 
     while batch_pull(&mut st.ipuller, &mut st.ibatch)? {
         crate::plan::host::pg::ast_check_stack()?;
         let nrows = st.ibatch.nrows;
-        let (all_active, mask_copy) = {
-            // SAFETY: `st.ibatch.sel` is valid while `ibatch` is active.
-            let sel = unsafe { &*st.ibatch.sel };
-            (sel.all_active, sel.mask)
-        };
+        let (all_active, mask_copy) = st.batch_sel(false);
         let nwords = usize::from(nrows).div_ceil(64);
         let need_reset = st.has_kexpr[1];
         let rows = core::iter::successors(
@@ -470,8 +473,8 @@ fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result
     let mut ev = 0i32;
     loop {
         let (nr, all, mask_copy) = if st.drv.have_obatch {
-            let sel = unsafe { &*st.obatch.sel };
-            (st.obatch.nrows, sel.all_active, sel.mask)
+            let (all, mask) = st.batch_sel(true);
+            (st.obatch.nrows, all, mask)
         } else {
             (0, true, [0u64; 32])
         };
@@ -575,14 +578,16 @@ pub(crate) fn cb_join_batch_next(st: &mut AggJoinState, out: &mut CSiftPipeBatch
     })
 }
 fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {
-    if !st.gj.is_null() {
-        unsafe { join_host::ext::sift_gjoin_free(PgRef::from_raw(st.gj.cast())) };
-        st.gj = ptr::null_mut();
-    }
-    if !st.cx.is_null() {
-        mcxt_delete(unsafe { PgRef::from_raw(st.cx) })?;
-        st.cx = ptr::null_mut();
-        st.probe_cx = ptr::null_mut();
+    unsafe {
+        if !st.gj.is_null() {
+            join_host::ext::sift_gjoin_free(PgRef::from_raw(st.gj.cast()));
+            st.gj = ptr::null_mut();
+        }
+        if !st.cx.is_null() {
+            mcxt_delete(PgRef::from_raw(st.cx))?;
+            st.cx = ptr::null_mut();
+            st.probe_cx = ptr::null_mut();
+        }
     }
     for &sl in &[st.oslot, st.islot, st.vslot[0], st.vslot[1]] {
         crate::plan::host::pg::clear_tuple(sl)?;

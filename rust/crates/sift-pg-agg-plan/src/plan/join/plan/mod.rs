@@ -10,6 +10,7 @@ use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoi
 pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
 use crate::plan::host::join as join_host;
+use crate::plan::join::pg::dim_rel;
 use crate::plan::join::pg::{
     C_COLLATION_OID, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect, bms_is_subset,
     bms_members, bms_singleton, list_append, p_u64, pg_expr_type_mod_coll, pg_var_info, u64_p,
@@ -189,7 +190,7 @@ fn dim_key_of<'pg>(
     }
     let d = expr_role_impl(sh, Some(e_r), false)?;
     if d < 0
-        || !crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe { PgRef::from_raw(e) })?
+        || !crate::plan::expr::compile::pgexpr_plan_ok(None, opt_abi(Some(e_r)))?
         || expr_role_impl(sh, Some(e_r), true)? != d
     {
         return Ok((ROLE_NONE, None, None));
@@ -232,7 +233,7 @@ pub fn dim_rels_ok(planner: PgRef<'_, sys::PlannerInfo>, sh: &mut CSiftAggJoinSh
                 return Ok(false);
             }
             // SAFETY: lateral_join_dim_impl has set the new dimension relation.
-            rel = unsafe { sift_pg_base::pg::planner::live(sh.dim[i].rel)? };
+            rel = dim_rel(&sh.dim[i])?;
             if !join_dim_rel_ok(planner, rel, sh.nd)? {
                 return Ok(false);
             }

@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use super::batch::u64_node;
 use crate::hooks::store_table_operand_exact;
 use crate::pg::borrow_node;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node, planner_operator};
@@ -59,7 +60,7 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     Ok(crate::plan::host::pg::ast_implied(indpred, cl.cast(), 0)? != 0)
 }
 pub fn index_qual_impl<'pg>(p: &'pg CAggPlan, clause: u64) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(node_ptr(run_ql(38, &[u64_p(p), clause])?)) })
+    Ok(u64_node(run_ql(38, &[u64_p(p), clause])?))
 }
 pub fn conjuncts_impl(clause: Option<PgRef<'_, sys::Node>>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
     let Some(clause) = clause else { return Ok(PgListRef::NIL) };
@@ -226,7 +227,7 @@ pub(crate) fn doc_present_var<'pg>(ap: &CAggPlan, doc: NodeOpt<'pg>) -> Result<N
     }
     let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
     let var = make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?;
-    Ok(unsafe { crate::pg::borrow_node(node_ptr(var)) })
+    Ok(u64_node(var))
 }
 pub(crate) fn guarded_qual_impl<'pg>(
     root: Option<PgRef<'pg, sys::PlannerInfo>>,

@@ -6,6 +6,7 @@ use crate::plan::consts::{AGG_REFUSE_JOIN, SAGG_J_INNER_EQUI};
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::sift_agg_found_planned;
+use crate::plan::join::pg::{dim_probe, dim_rel};
 use crate::plan::join::pg::{list_append, pg_call, pg_var_info, u64_p};
 use crate::plan::join::plan::join_role;
 use crate::plan::join::push::push_small_side;
@@ -108,7 +109,7 @@ fn shape_ok(
     let nd = sh.nd.max(0) as usize;
     for dim in sh.dim.iter().take(nd).filter(|d| !d.lateral) {
         // SAFETY: dim_rels_ok resolved each dimension in this planner.
-        let rel = unsafe { sift_pg_base::pg::planner::live(dim.rel)? };
+        let rel = dim_rel(dim)?;
         let read = Dimension::inspect(planner, rel)?;
         if !read.passes(rel, sh.nd, dim.mode, !dim.on.is_null())? {
             if read.limited {
@@ -181,9 +182,7 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
         let mut probe_attno = [0i16; SIFT_STAR_MAX_KEYS];
         let mut has_kexpr = false;
         for k in 0..jd.nkeys.max(0) as usize {
-            let v = crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
-                PgRef::from_raw(jd.probe[k].cast_mut().cast())
-            });
+            let v = crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(jd, k));
             if !v.is_none() && jd.kexpr[k].is_null() {
                 let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::tagged(v).and_then(PgRef::cast))?;
                 if vno == frelid {
@@ -274,7 +273,7 @@ fn fact_column<'pg>(
     for k in (0..d.nkeys.max(0) as usize).filter(|&k| d.kexpr[k].is_null() && !d.key[k].is_null()) {
         if join_host::equal(d.key[k].cast_mut().cast(), probe.as_ptr().cast())? != 0
             && let Some(column) =
-                unsafe { PgRef::from_raw(d.probe[k].cast()) }.and_then(crate::plan::bridge::ast_helpers::plain_var)
+                crate::pg::tagged(dim_probe(d, k)).and_then(crate::plan::bridge::ast_helpers::plain_var)
             && column.varno() as u32 == fact
         {
             return Ok(Some(column));
@@ -295,8 +294,7 @@ fn prune_keys(
         return Ok(());
     }
     for k in (0..jd.nkeys.max(0) as usize).filter(|&k| jd.kexpr[k].is_null() && !jd.key[k].is_null()) {
-        let pv =
-            crate::plan::bridge::ast_helpers::plain_var_impl(unsafe { PgRef::from_raw(jd.probe[k].cast_mut().cast()) });
+        let pv = crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(jd, k));
         let column = fact_column(crate::pg::tagged(pv), fact, through)?;
         if column.is_some()
             && client::bitmap(jd.rels).member(pg_var_info(planner_node(&jd.key[k].cast_mut().cast()))?.0 as i32)

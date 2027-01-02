@@ -263,16 +263,16 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
 pub fn star_record_and_pair(r: &mut CSiftAggStarRun) -> Result<(), SiftError> {
     let ndims = r.ext().ndims as usize;
     let (mut live, mut peak) = (0u64, 0u64);
-    for d in 0..ndims {
-        if r.have[d] {
-            live += r.dim[d].bytes;
-            peak = peak.max(star_leaves::star_dim_peak_extra(unsafe {
-                PgRef::from_raw((&raw const r.dim[d]) as *mut sift_abi::PgNode)
-            })?);
-        }
-    }
-    r.bytes = r.bytes.max(live + peak);
     unsafe {
+        for d in 0..ndims {
+            if r.have[d] {
+                live += r.dim[d].bytes;
+                peak = peak.max(star_leaves::star_dim_peak_extra(PgRef::from_raw(
+                    (&raw const r.dim[d]) as *mut sift_abi::PgNode,
+                ))?);
+            }
+        }
+        r.bytes = r.bytes.max(live + peak);
         let (eb, td) = (PgRef::from_raw(r.exec_budget().cast()), PgRef::from_raw((&raw mut r.tracked_dim).cast()));
         if peak > 0 {
             let _ = star_leaves::budget_update(eb, td, live + peak)?;

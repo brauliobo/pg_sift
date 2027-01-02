@@ -342,14 +342,16 @@ pub(crate) fn cb_bagg_batch_next(st: &mut BaggState, out: &mut CSiftPipeBatch) -
     })
 }
 pub(crate) fn cb_bagg_batch_reset(st: &mut BaggState) -> Result<(), SiftError> {
-    if !st.group.is_null() {
-        unsafe { crate::plan::group::driver::lifecycle::group_free_run(&mut *st.group.cast())? };
-        st.group = ptr::null_mut();
-    }
-    if !st.run_cx.is_null() {
-        mcxt_delete(unsafe { PgRef::from_raw(st.run_cx.cast()) })?;
-        st.run_cx = ptr::null_mut();
-        st.eval_cx = ptr::null_mut();
+    unsafe {
+        if !st.group.is_null() {
+            crate::plan::group::driver::lifecycle::group_free_run(&mut *st.group.cast())?;
+            st.group = ptr::null_mut();
+        }
+        if !st.run_cx.is_null() {
+            mcxt_delete(PgRef::from_raw(st.run_cx.cast()))?;
+            st.run_cx = ptr::null_mut();
+            st.eval_cx = ptr::null_mut();
+        }
     }
     st.ran = false;
     batch_puller_reset(&mut st.puller)?;

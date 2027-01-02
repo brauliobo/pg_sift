@@ -8,7 +8,7 @@ use crate::plan::expr::lower::CSiftAggInput;
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::batch::{
     RustPgQual, SIFT_AGG_BQ_RELID, bq_machine_eligible, bq_machine_runs, bq_plan_ok, bq_step, bq_text_slot,
-    eval_null_test, pgqual_filter, pgqual_open, sq_text_clause,
+    eval_null_test, pgqual_filter, pgqual_open, sq_text_clause, u64_list, u64_node,
 };
 use crate::plan::qual::batch_keys::{
     apply_bq_text_qual, bq_propagate_step_mask, finish_batch_sel, qual_narrow_i64_to_i32, sift_rs_qual_promote_op_ok,
@@ -96,6 +96,11 @@ impl<'a> S1QualPipeHost<'a> {
     fn context(&self) -> Result<PgRef<'a, PgNode>, SiftError> {
         self.cx.ok_or_else(|| SiftError::invalid("sift: null batch qual context"))
     }
+    #[inline]
+    fn bq_mut(&self) -> &mut RustBq<'a> {
+        // SAFETY: `self.bq` is live for the duration of `run_bq_open`.
+        unsafe { &mut *self.bq }
+    }
 }
 impl QualPipeHost for S1QualPipeHost<'_> {
     fn nulltest_info(&self, nt: u64) -> Result<(u8, bool, u64), SiftError> {
@@ -116,8 +121,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         Ok(((p & 0xffff) as u16, ((p >> 16) & 0xffff) as i16, pg_fields::var_type(planner_node(&node_ptr(v))) as u32))
     }
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is live for the duration of `run_bq_open`.
-        let bq = unsafe { &mut *self.bq };
+        let bq = self.bq_mut();
         let qual = crate::plan::s1::qual::context_zero(self.context()?)?;
         let sl = bq_text_slot(&mut bq.input, clause, Some(qual))?;
         if sl < 0 {
@@ -158,8 +162,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         Ok(())
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is live during `run_bq_open`.
-        bq_machine_runs(unsafe { &(*self.bq).input }, clause)
+        bq_machine_runs(&self.bq_mut().input, clause)
     }
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let trial = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual program".as_ptr().cast())?;
@@ -192,13 +195,8 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     }
     fn bq_finish_open(&self, pg: &[u64], needs_exec: &[u64]) -> Result<(), SiftError> {
         let cx = self.context()?;
-        // SAFETY: `self.bq` is live during `run_bq_open`.
-        let bq = unsafe { &mut *self.bq };
-        let list = |clauses: &[u64]| -> Result<PgListRef<'_, PgNode>, SiftError> {
-            let words = pg_list(clauses)?;
-            // SAFETY: the list was just made in the current context.
-            Ok(unsafe { PgListRef::from_raw(u64_const(words)) })
-        };
+        let bq = self.bq_mut();
+        let list = |clauses: &[u64]| -> Result<PgListRef<'_, PgNode>, SiftError> { Ok(u64_list(pg_list(clauses)?)) };
         if !pg.is_empty() {
             bq.pg = Some(pgqual_open(cx, list(pg)?, &mut bq.input, None)?);
         }
@@ -382,7 +380,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     }
 }
 fn promoted_clause(clause: u64, op: Option<u32>, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
-    let [expr, var, rhs] = [clause, var, rhs].map(|word| unsafe { PgRef::from_raw(node_ptr(word)) });
+    let [expr, var, rhs] = [clause, var, rhs].map(u64_node);
     with_current(|memory| {
         crate::plan::s1::qual::type_base(memory, expr, op, var, rhs, i64::from(att)).map(|node| u64_p(node.as_ptr()))
     })
