@@ -145,8 +145,6 @@ pub(crate) mod safe {
         pub(crate) fn shape_decide(unit: &sift_abi::handles::SiftColUnit, col: c_int, fn_info: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::FmgrInfo>, operand: usize, unary: bool, negate: bool, rows: &mut sift_pg_core::sys::root::col::abi::SiftColSel) -> Result<(), SiftError> => status values::sift_cm_shape_decide(ptr::from_mut(rows).cast(), ptr::from_ref(unit).cast_mut().cast(), i64::from(col), unary, fn_info.as_ptr().cast(), operand as u64, negate);
         pub(crate) fn present_attrs(index: &HostRel, which: c_int) -> u32 => plain crate::host::sys::sift_col_present_attrs(index.as_ptr().cast(), which);
         pub(crate) fn require_stats_reader(what: &CStr) -> Result<(), SiftError> => status crate::am::relation_access::sift_r3_require_stats_reader(what.as_ptr());
-        pub(crate) fn kll_free(sketch: &mut sift_pg_core::kll::SiftKll) -> () => plain sift_pg_core::kll::sift_kll_free(sketch);
-        pub(crate) fn kll_merge_wire(dst: &mut sift_pg_core::kll::SiftKll, blob: &[u8]) -> bool => plain sift_pg_core::kll::sift_kll_merge_wire(Some(dst), blob);
         pub(crate) fn unlock_page(rel: &HostRel, blkno: u32, mode: c_int) -> () => plain sift_pg_base::pg::externs::UnlockPage(rel.as_ptr(), blkno, mode);
         pub(crate) fn lock_page(rel: &HostRel, blkno: u32, mode: c_int) -> Result<(), SiftError> => plain sift_pg_base::pg::guard(|| sift_pg_sys::pg::LockPage(rel.as_ptr().cast(), blkno, mode)).map_err(Into::into);
         pub(crate) fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> => plain {
