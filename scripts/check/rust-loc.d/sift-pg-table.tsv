@@ -1,4 +1,10 @@
+<<<<<<< HEAD
 52609
+||||||| parent of 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
+52645
+=======
+52612
+>>>>>>> 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry

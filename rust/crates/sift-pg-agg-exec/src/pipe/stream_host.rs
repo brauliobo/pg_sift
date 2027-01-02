@@ -423,7 +423,7 @@ pub(super) fn stream_add_path(
                 ptr::null_mut(),
             );
             (*path.cast::<pg::Path>()).parallel_safe = parallel;
-            crate::two::ops::sift_add_path(out.as_ptr().cast(), path);
+            crate::two::ops::sift_add_path(out.as_ptr().cast(), path.cast());
         })
     }
 }

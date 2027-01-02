@@ -9,7 +9,6 @@ ExecInitExpr
 ExplainPropertyText
 FreeExecutorState
 FreeExprContext
-FunctionCall2Coll
 GetLatestSnapshot
 GetTransactionSnapshot
 LZ4_compressBound
@@ -31,7 +30,6 @@ SysCacheGetAttr
 attribute_info
 bm25_budget_check
 bm25_pg_start_xact_cmd
-bm25_pg_tbm_calculate_entries
 bm25_run_with_agg_force
 bm25a_csc_fill_slot
 bm25a_csc_group_verify
@@ -71,9 +69,6 @@ heap_form_tuple
 index_getnext_slot
 index_open
 int64_to_numeric
-lappend
-lappend_oid
-list_delete_ptr
 lookup_type_cache
 makeBoolExpr
 makeRelabelType

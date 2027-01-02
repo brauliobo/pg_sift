@@ -126,8 +126,15 @@
 1	postgres/plan/cost/order.c	RootScanOpen	bfeeafdd3e6f	C mirror
 1	postgres/plan/maint/catalog.c	CWalSenderSample	bada161f6ea0	C mirror
 1	postgres/plan/maint/catalog.c	KsRelation	5f82251b6ae6	C mirror
+<<<<<<< HEAD
 1	postgres/plan/path/custom.c	CBm25VerifyWrap	b8cd28c5b67e	C mirror
 1	postgres/rt/session.c	CSiftArgState	4200269badba	C mirror
+||||||| parent of 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
+1	postgres/plan/path/custom.c	CBm25VerifyWrap	b8cd28c5b67e	C mirror
+1	postgres/rt/sql.c	CSiftArgState	4200269badba	C mirror
+=======
+1	postgres/rt/sql.c	CSiftArgState	4200269badba	C mirror
+>>>>>>> 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
 1	postgres/test/col.c	ParShared	21b88c434d44	C mirror
 1	rust/crates/sift-pg-agg-plan/src/plan/expr/coalesce.rs	CSiftAggSpec	bc64c09426e7	sift_rs_has_float_sum_avg_native SPEC_OFF_AGG
 1	rust/crates/sift-pg-agg-plan/src/plan/expr/coalesce.rs	CSiftAggSpec	bc64c09426e7	sift_rs_has_float_sum_avg_native SPEC_OFF_NAGGS

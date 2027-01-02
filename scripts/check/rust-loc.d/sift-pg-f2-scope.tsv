@@ -1,4 +1,10 @@
+<<<<<<< HEAD
 32121
+||||||| parent of 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
+32129
+=======
+32123
+>>>>>>> 7df67062322 (postgres: plan: port bm25 custom path and verify leaves to Rust and delete path/custom.c)
 +614	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +19	bug fix: a parallel fold ends when a worker panics
 +23	empty-month LEFT JOIN emission in list-cube exec

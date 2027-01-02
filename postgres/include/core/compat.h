@@ -310,34 +310,6 @@ sift_numeric_mul(Numeric a, Numeric b, bool *err)
 	((void) (start), pgstat_report_vacuum(RelationGetRelid(rel), (rel)->rd_rel->relisshared, (live), (dead)))
 #endif
 #if PG_VERSION_NUM >= 190000
-static inline uint64
-sift_plain_index_scans_off(RelOptInfo *rel)
-{
-	uint64		saved = rel->pgs_mask;
-	rel->pgs_mask &= ~(PGS_INDEXSCAN | PGS_INDEXONLYSCAN);
-	return saved;
-}
-static inline void
-sift_plain_index_scans_restore(RelOptInfo *rel, uint64 saved)
-{
-	rel->pgs_mask = saved;
-}
-#else
-static inline uint64
-sift_plain_index_scans_off(RelOptInfo *rel pg_attribute_unused())
-{
-	int			nest = NewGUCNestLevel();
-	set_config_option("enable_indexscan", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-	set_config_option("enable_indexonlyscan", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-	return nest;
-}
-static inline void
-sift_plain_index_scans_restore(RelOptInfo *rel pg_attribute_unused(), uint64 saved)
-{
-	AtEOXact_GUC(true, (int) saved);
-}
-#endif
-#if PG_VERSION_NUM >= 190000
 #define SIFT_NESTLOOP_MATERIALIZE_MASK	(PGS_NESTLOOP_MATERIALIZE | PGS_CONSIDER_NONPARTIAL)
 #define sift_nestloop_materialize_allowed(extra)	(((extra)->pgs_mask & SIFT_NESTLOOP_MATERIALIZE_MASK) == SIFT_NESTLOOP_MATERIALIZE_MASK)
 #define sift_create_material_path(rel, subpath)	create_material_path((rel), (subpath), true)

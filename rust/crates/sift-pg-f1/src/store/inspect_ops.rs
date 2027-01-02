@@ -44,6 +44,22 @@ fn release_orphans(index: &HostRel, candidates: crate::store::inspect::OrphanBlo
     }
     Ok(ext.iter().map(|e| i64::from(e.nblocks)).sum())
 }
+pub fn run_verify_args(a: &mut sift_pg_base::abi::engine::CF1VerifyCall) {
+    unsafe {
+        sift_f1_verify_run(
+            a.ck,
+            a.index,
+            a.heapallindexed,
+            a.ops,
+            a.ctx,
+            a.snap_p,
+            a.seg_p,
+            a.cxt_out,
+            a.snap_out,
+            a.errctx,
+        );
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_verify_run(
     ck: *mut sift_abi::handles::SiftCheck,

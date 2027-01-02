@@ -631,4 +631,17 @@ rs_safe fn sift_agg_unnest_apply_rel(
     joinrel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>,
     rte: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RangeTblEntry>,
 );
+#[cfg(feature = "host-pg")]
+c_safe fn sift_agg_union_semi_probe_paths(
+    root: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostPlannerInfo>>,
+    rel: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostRelOptInfo>>,
+    outer: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostRelOptInfo>>,
+    inner: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostRelOptInfo>>,
+    kind: c_int,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+);
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_f1_verify_run(args: &mut sift_pg_base::abi::engine::CF1VerifyCall);
+#[cfg(feature = "host-pg")]
+rs_safe fn index_k1_b(index: &sift_abi::HostRel) -> (f32, f32);
 }

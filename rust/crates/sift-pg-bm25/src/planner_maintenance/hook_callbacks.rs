@@ -104,44 +104,47 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
         unsafe { StepError::from_raw(error.cast()).report_worker(CStr::from_ptr(kind), CStr::from_ptr(name), oid) }
     });
 }
-pub unsafe extern "C" fn bm25_returning_lookup_rs(
-    node: *mut sift_abi::PgNode,
-    seen_slot: *mut *mut sift_abi::PgList,
-    tlist: *mut sift_abi::PgList,
-) -> *mut sift_abi::PgNode {
+pub(crate) fn bm25_returning_lookup_rs<'a>(
+    node: sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>,
+    seen_slot: &mut Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgList>>,
+    tlist: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgList>>,
+) -> Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>> {
+    use sift_pg_base::pg::borrow::{PgRef, PgRefOpt as _};
     unsafe {
-        let mut seen = *seen_slot;
+        let mut seen = seen_slot.as_ptr();
         let idx = match PlanList::from_raw(seen.cast())
             .iter()
-            .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-            .position(|s| equal(s, node.cast()))
+            .map(|n| n.as_ptr().cast::<sift_abi::PgNode>())
+            .position(|s| equal(s, node.as_ptr().cast()))
         {
             Some(i) => i,
             None => {
                 let nseen = PlanList::from_raw(seen.cast()).len();
-                seen = lappend(seen, node.cast());
-                *seen_slot = seen;
+                seen = lappend(seen, node.as_ptr().cast());
+                *seen_slot = PgRef::from_raw(seen);
                 nseen
             }
         };
         let want = format!("sift_returning_score_{idx}");
-        for te in PlanList::from_raw(tlist.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
+        for te in PlanList::from_raw(tlist.as_ptr().cast()).iter().map(|n| n.as_ptr().cast::<sift_abi::PgNode>()) {
             let ti = host::node_info(te);
             if ti.junk && opt_cstr_bytes(ti.detail.cast()) == want.as_bytes() {
-                return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
+                return PgRef::from_raw(makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast());
             }
         }
-        ptr::null_mut()
+        None
     }
 }
 /// `kind`: 1 before a commit, 2 at the end of a transaction, 3 around a statement. The guard is entered to flush staged rows or to raise an
 /// error that a callback without a guard kept.
-pub unsafe extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: *mut c_int) {
+pub extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: Option<&mut c_int>) {
     use crate::planner_maintenance::wbuf_stage::{flush_all_stages, free_stages, staged_any};
     unsafe {
         if kind == 2 {
             free_stages();
-            *speculating = 0;
+            if let Some(s) = speculating {
+                *s = 0;
+            }
         } else if kind != 0 && (staged_any() || sift_pg_base::kept::any()) {
             crate::index_access::pg_call(None, || {
                 if kind == 3 {

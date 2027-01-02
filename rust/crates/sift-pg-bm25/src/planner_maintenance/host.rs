@@ -1,11 +1,10 @@
 use super::plan::ast::{PgListRef, PlanIndex, PlanList, PlanNode, PlanRel, PlanSet};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use sift_abi::{
-    HostCallInfo, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap, HostWriteTarget,
-    PgBitmapset, PgList, PgNode, SiftErrBuf, SiftStatus,
+    HostCallInfo, HostMemCtx, HostRel, HostRelOptInfo, HostWriteTarget, PgBitmapset, PgList, PgNode, SiftErrBuf,
+    SiftStatus,
 };
 use sift_host::SiftError;
-use sift_pg_base::abi::engine::CSiftDirSnapshot;
 use sift_pg_base::{pg, sys};
 macro_rules! record {
     ($name:ident, $($field:ident: $ty:ty),+ $(,)?) => {
@@ -347,13 +346,11 @@ pub(crate) fn rel_info(rel: PlanRel<'_>) -> SearchRelation<'_> {
     }
 }
 record!(RelStats, parent: *mut c_void, kind: i64, workers: i64, pages: u64, tuples: f64, visible: f64, rows: f64, parallel: bool);
-leaf!(rel_stats(rel: *mut HostRelOptInfo) -> RelStats);
 record!(RelPaths, paths: *mut PgList, partial: *mut PgList);
 plan_accessors!(RelPaths {
     list paths_list => paths;
     list partial_list => partial;
 });
-leaf!(rel_paths(rel: *mut HostRelOptInfo) -> RelPaths);
 record!(RootInfo, baserels: *mut PgBitmapset, joins: *mut PgList, classes: *mut PgList, targets: *mut PgNode, having: *mut PgNode, pathkeys: *mut PgList, security: u64, limit: f64, fraction: f64);
 plan_accessors!(RootInfo {
     list joins_list => joins;
@@ -362,7 +359,6 @@ plan_accessors!(RootInfo {
     node targets_node => targets;
     node having_node => having;
 });
-leaf!(root_info(root: *mut HostPlannerInfo) -> RootInfo);
 record!(RawIdxInfo, keys: *const i32, expressions: *mut PgList, rel: *mut HostRelOptInfo, predicate: *mut c_void, nkeys: i64, columns: i64, height: i64, oid: u64, relid: u64, am: u64, pages: u64, tablespace: u64, tuples: f64, hypothetical: bool, bitmap: bool, pred_ok: bool);
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct IdxInfo {
@@ -376,6 +372,9 @@ impl core::ops::Deref for IdxInfo {
     }
 }
 impl IdxInfo {
+    pub(super) fn from_raw(raw: RawIdxInfo, keys: [i32; crate::consts::INDEX_MAX_KEYS]) -> Self {
+        Self { raw, keys }
+    }
     pub(crate) fn keys(&self) -> &[i32] {
         &self.keys[..(self.columns.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS)]
     }
@@ -390,214 +389,69 @@ plan_accessors!(IdxInfo {
     list expr_list => expressions;
     live_rel rel_live => rel;
 });
-pub(crate) fn idx_info(index: PlanIndex<'_>) -> IdxInfo {
-    leaf!(idx_info(index: *mut HostIndexOptInfo) -> RawIdxInfo);
-    let raw = idx_info(index.as_ptr().cast());
-    let mut keys = [0i32; crate::consts::INDEX_MAX_KEYS];
-    let ncols = (raw.columns.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS);
-    // SAFETY: PostgreSQL `IndexOptInfo.indexkeys` holds `raw.columns` attribute numbers.
-    let src = unsafe { sift_pg_base::guard::opt_slice(raw.keys, ncols) };
-    keys[..src.len()].copy_from_slice(src);
-    IdxInfo { raw, keys }
-}
 record!(RangeInfo, rel: *mut HostRelOptInfo, restricts: *mut PgList, kind: i64, rtekind: i64, relkind: i64, max_set: i64, oid: u64, pages: u64, tuples: f64, rows: f64, inherit: bool);
 plan_accessors!(RangeInfo { list restricts_list => restricts; });
-leaf!(range_info(root: *mut HostPlannerInfo, rti: u64) -> RangeInfo);
 record!(JoinInfo, min_left: *mut PgBitmapset, left: *mut PgBitmapset, min_right: *mut PgBitmapset, right: *mut PgBitmapset, kind: i64);
-leaf!(join_info(join: *mut PgNode) -> JoinInfo);
 record!(ClassInfo, members: *mut PgList, families: *mut PgList, has_const: bool, broken: bool);
 plan_accessors!(ClassInfo { list members_list => members; });
-leaf!(class_info(class: *mut PgNode) -> ClassInfo);
 record!(MemberInfo, expr: *mut PgNode, datatype: u64, child: bool);
 plan_accessors!(MemberInfo { node expr_node => expr; });
-leaf!(member_info(member: *mut PgNode) -> MemberInfo);
 record!(IndexClauseInfo, quals: *mut PgList, column: i64);
 plan_accessors!(IndexClauseInfo { list quals_list => quals; });
-leaf!(index_clause_info(clause: *mut PgNode) -> IndexClauseInfo);
 record!(IndexKey, key: i64, relid: u64, oid: u64, family: u64);
-leaf!(index_key(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, index: *mut HostIndexOptInfo) -> IndexKey);
 record!(QualInfo, array: *mut c_void, operator: u64, family: u64, collation: u64, datatype: u64, value: u64, valid: bool, scalar_array: bool);
-checked!(qual_info(index: *mut HostIndexOptInfo, qual: *mut PgNode) -> QualInfo);
-checked!(compare_values(func: *mut c_void, collation: u64, lhs: u64, rhs: u64) -> i64);
 record!(Correlation, cache: i64, value: f64);
-checked!(correlation(tuple: *mut c_void) -> Correlation);
-guarded!(index_paths(root: *mut HostPlannerInfo, relation: *mut HostRelOptInfo, indexes: *mut PgList) -> *mut PgList);
 record!(IndexCost, total: f64, pages: f64);
-guarded!(index_cost(root: *mut HostPlannerInfo, path: *mut PgNode) -> IndexCost);
-guarded!(depend_on(root: *mut HostPlannerInfo, oid: u64));
-leaf!(or_args(node: *mut PgNode) -> *mut PgList);
-guarded!(score_refs(node: *mut PgNode, found: *mut PgList, relid: u64) -> *mut PgList);
-guarded!(path_members(key: *mut PgNode, rel: *mut HostRelOptInfo) -> *mut PgList);
-leaf!(descending(key: *mut PgNode) -> bool);
 record!(QueryLimit, count: *mut PgNode, offset: *mut PgNode, simple: bool);
-leaf!(query_limit(root: *mut HostPlannerInfo) -> QueryLimit);
 record!(SortKey, operator: u64, family: u64, collation: u64, nulls_first: bool);
-guarded!(sort_key(key: *mut PgNode, datatype: u64) -> SortKey);
-guarded!(add_param(stmt: *mut c_void, datatype: u64) -> i64);
-leaf!(limit_hint() -> i64);
-guarded!(array_expr(elements: *mut PgList, collation: u64) -> *mut PgNode);
 record!(ClauseCost, per_tuple: f64, tuples: f64, rows: f64, selectivity: f64);
-guarded!(clause_cost(root: *mut HostPlannerInfo, relation: *mut c_void, clauses: *mut PgList) -> ClauseCost);
-leaf!(any_rows() -> i64);
-guarded!(custom_path(rel: *mut HostRelOptInfo, private_data: *mut PgList, flags: u64, count: bool) -> *mut PgNode);
-leaf!(
-    set_path_cost(
-        path: *mut PgNode,
-        keys: *mut PgList,
-        children: *mut PgList,
-        workers: i64,
-        rows: f64,
-        startup: f64,
-        total: f64,
-        safe: bool,
-        aware: bool,
-    ) -> ()
-);
-leaf!(
-    set_private_cost(
-        path: *mut PgNode,
-        private_data: *mut PgList,
-        workers: i64,
-        rows: f64,
-        startup: f64,
-        total: f64,
-        safe: bool,
-        aware: bool,
-    ) -> ()
-);
-leaf!(relation_oid(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> u64);
-guarded!(
-    attach_child(
-        path: *mut PgNode,
-        child: *mut PgNode,
-        first: *mut PgNode,
-        second: *mut PgNode,
-        startup: f64,
-        total: f64,
-    )
-);
 record!(GenericCost, startup: f64, total: f64, selectivity: f64, pages: f64);
-checked!(generic_cost(root: *mut HostPlannerInfo, path: *mut PgNode, loops: f64) -> GenericCost);
 record!(TableStats, pages: u64, oid: u64, tablespace: u64, index_pages: u64, rows: f64, tuples: f64, total_pages: f64);
-leaf!(table_stats(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, index: *mut HostIndexOptInfo) -> TableStats);
-checked!(
-    add_agg(
-        root: *mut HostPlannerInfo,
-        rel: *mut HostRelOptInfo,
-        path: *mut PgNode,
-        target: *mut c_void,
-        estimate: f64,
-    )
-);
-guarded!(
-    custom_scan(
-        root: *mut HostPlannerInfo,
-        targets: *mut PgList,
-        scan_targets: *mut PgList,
-        private_data: *mut PgList,
-        exprs: *mut PgList,
-        plans: *mut c_void,
-        rti: u64,
-        oid: u64,
-        flags: u64,
-        count: bool,
-    ) -> *mut PgNode
-);
 record!(RelTarget, exprs: *mut PgList, relid: u64);
-leaf!(rel_target(rel: *mut HostRelOptInfo) -> RelTarget);
-guarded!(replace_paths(relation: *mut HostRelOptInfo, best: *mut PgNode, keyed: *mut PgNode, partial: *mut PgNode));
-leaf!(set_paths(rel: *mut HostRelOptInfo, paths: *mut PgList) -> ());
-guarded!(move_bitmap_qual(scan: *mut PgNode, qual: *mut PgNode));
-leaf!(modify_targets(plan: *mut PgNode) -> *mut PgList);
-guarded!(mutate_returning(plan: *mut PgNode, expr: *mut PgNode) -> *mut c_void);
-leaf!(set_returning(plan: *mut PgNode, lists: *mut c_void) -> ());
 record!(Statement, tree: *mut PgNode, subplans: *mut PgList, installed: bool);
-guarded!(statement(stmt: *mut c_void) -> Statement);
 record!(Children, left: *mut PgNode, right: *mut PgNode);
-leaf!(children(plan: *mut PgNode) -> Children);
 record!(JoinPaths, relids: *mut PgBitmapset, outer_lateral: *mut c_void, inner_lateral: *mut c_void, outer_path: *mut c_void, inner_path: *mut c_void, kind: i64);
-leaf!(join_paths(join: *mut c_void, outer: *mut HostRelOptInfo, inner: *mut HostRelOptInfo) -> JoinPaths);
 record!(RelQuery, returning: *mut PgNode, relids: *mut PgBitmapset, rtekind: i64, relkind: i64, kind: i64, command: i64, sample: u64, oid: u64, lateral: u64, inherit: bool, dummy: bool, has_returning: bool, rowmarks: bool);
-leaf!(rel_query(root: *mut HostPlannerInfo, relation: *mut HostRelOptInfo, entry: *mut PgNode) -> RelQuery);
 record!(RootRels, context: *mut HostMemCtx, baserels: *mut c_void, size: i64);
-leaf!(root_rels(root: *mut HostPlannerInfo) -> RootRels);
 record!(SimpleRel, rel: *mut HostRelOptInfo, paths: *mut PgList, cheapest: *mut c_void, kind: i64);
-leaf!(simple_rel(root: *mut HostPlannerInfo, pos: i64) -> SimpleRel);
-checked!(
-    semi_paths(
-        root: *mut HostPlannerInfo,
-        join: *mut c_void,
-        outer: *mut HostRelOptInfo,
-        inner: *mut HostRelOptInfo,
-        extra: *mut c_void,
-        kind: i64,
-    )
-);
 record!(AggQuery, group: *mut PgList, targets: *mut PgList, exprs: *mut PgList, relids: *mut PgBitmapset, oid: u64, eligible: bool);
-leaf!(agg_query(root: *mut HostPlannerInfo, input: *mut c_void, output: *mut c_void) -> AggQuery);
 record!(Inherited, kind: i64, inherit: bool);
-leaf!(inherited(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Inherited);
 record!(QueryInfo, rtable: *mut PgList, ctes: *mut PgList, actions: *mut c_void, targets: *mut PgList, returning: *mut c_void, command: i64, rowmarks: bool);
 plan_accessors!(QueryInfo {
     list rtable_list => rtable;
     list ctes_list => ctes;
 });
-leaf!(query_info(query: *mut c_void) -> QueryInfo);
 record!(ScoreSubquery, found: bool, query: *mut c_void);
-checked!(score_subquery(entry: *mut PgNode) -> ScoreSubquery);
-leaf!(set_offset(query: *mut c_void, offset: *mut PgNode) -> ());
-guarded!(materialize_score(cte: *mut PgNode));
-guarded!(find_scores(node: *mut c_void) -> *mut PgList);
-leaf!(set_targets(query: *mut c_void, targets: *mut PgList) -> ());
-leaf!(cte_query(cte: *mut PgNode) -> *mut c_void);
 record!(InspectTarget, target: *mut c_void, exprs: *mut PgList, shared: bool);
-checked!(inspect_target(path: *mut PgNode, copy: bool) -> InspectTarget);
-leaf!(arg(call: &HostCallInfo, position: u32) -> u64);
-guarded!(unsafe verify(check: *mut c_void, index: &HostRel, seen: *mut c_void, heap: bool));
-pub(super) type HeapCheckCallback =
-    unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut usize, *mut bool, bool, *mut c_void);
-guarded!(
-    unsafe heap_check(index: &HostRel, heap: &HostRel, snapshot: &HostSnap, callback: HeapCheckCallback, state: *mut c_void)
-);
-guarded!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, config: *const c_char, layout: u64));
-#[cfg(feature = "testing")]
-record!(RawBytesArg, data: *mut c_void, len: u64);
-#[cfg(feature = "testing")]
-impl RawBytesArg {
-    crate::pg_safe_methods! {
-    fn bytes(self, _call: &HostCallInfo) -> &[u8] { sift_pg_base::guard::opt_slice(self.data.cast(), self.len as usize) }
-    }
-}
+record!(ScoreOptions, k1: f32, b: f32);
+pub(super) type HeapCheckCallback = sift_pg_sys::pg::IndexBuildCallback;
+pub(crate) use super::custom_pg::{
+    add_agg, add_param, agg_query, any_rows, arg, array_expr, attach_child, check_options, children, class_info,
+    clause_cost, compare_values, correlation, cte_query, custom_path, custom_scan, depend_on, descending, find_scores,
+    generic_cost, heap_check, idx_info, index_clause_info, index_cost, index_key, index_paths, inherited,
+    inspect_target, join_info, join_paths, limit_hint, materialize_score, member_info, modify_targets,
+    move_bitmap_qual, mutate_returning, or_args, path_members, qual_info, query_info, query_limit, range_info,
+    rel_paths, rel_query, rel_stats, rel_target, relation_oid, replace_paths, root_info, root_rels, score_options,
+    score_refs, score_subquery, semi_paths, set_offset, set_path_cost, set_paths, set_private_cost, set_returning,
+    set_targets, simple_rel, sort_key, statement, table_stats, verify,
+};
 #[cfg(feature = "testing")]
 pub(crate) fn blob_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
-    guarded!(blob_arg(call_info: &HostCallInfo) -> RawBytesArg);
-    let r = blob_arg(call_info)?;
-    // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok(r.bytes(call_info))
+    super::custom_pg::testing_pg::blob_arg(call_info)
 }
 #[cfg(feature = "testing")]
 pub(crate) fn text_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
-    guarded!(text_arg(call_info: &HostCallInfo) -> RawBytesArg);
-    let r = text_arg(call_info)?;
-    // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok(r.bytes(call_info))
+    super::custom_pg::testing_pg::text_arg(call_info)
 }
 #[cfg(feature = "testing")]
 record!(PositionArgs, count: i64, value: u64);
 #[cfg(feature = "testing")]
-leaf!(position_args(call_info: &HostCallInfo) -> PositionArgs);
-#[cfg(feature = "testing")]
 pub(crate) fn bytea(bytes: &[u8]) -> Result<u64, SiftError> {
-    guarded!(bytea(data: *const u8, len: u64) -> u64);
-    bytea(bytes.as_ptr(), bytes.len() as u64)
+    super::custom_pg::testing_pg::raw_bytea(bytes.as_ptr(), bytes.len() as u64)
 }
 #[cfg(feature = "testing")]
 pub(crate) fn walk_args(call_info: &HostCallInfo) -> Result<(&[u8], i64, i64, i64, i64), SiftError> {
-    record!(RawWalkArgs, data: *mut c_void, a: i64, b: i64, c: i64, d: i64, len: u64);
-    guarded!(walk_args(call_info: &HostCallInfo) -> RawWalkArgs);
-    let r = walk_args(call_info)?;
-    // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok((RawBytesArg { data: r.data, len: r.len }.bytes(call_info), r.a, r.b, r.c, r.d))
+    super::custom_pg::testing_pg::walk_args(call_info)
 }
 #[cfg(feature = "testing")]
 #[derive(Clone, Copy, Debug)]
@@ -610,29 +464,11 @@ pub(crate) struct BridgeSearchInput<'a> {
 }
 #[cfg(feature = "testing")]
 pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeSearchInput<'_>, SiftError> {
-    record!(RawBridgeArgs, query: *mut c_void, array: *mut c_void, limit: i64, oid: u64, len: u64, flags: u64);
-    guarded!(bridge_args(call_info: &HostCallInfo) -> RawBridgeArgs);
-    let r = bridge_args(call_info)?;
-    // SAFETY: detoasted query text stays alive for `call_info`.
-    Ok(BridgeSearchInput {
-        query: RawBytesArg { data: r.query, len: r.len }.bytes(call_info),
-        array: unsafe { sift_pg_base::pg::planner::live(r.array)? },
-        limit: r.limit,
-        oid: r.oid,
-        flags: r.flags,
-    })
+    super::custom_pg::testing_pg::bridge_args(call_info)
 }
-#[cfg(feature = "testing")]
-leaf!(read_stats(output: &mut [u64; super::hook_dispatch::READ_COUNTERS], reset: bool) -> ());
-#[cfg(feature = "testing")]
-leaf!(build_peak(shared: *mut c_void, bytes: u64, peak: u64, part: i64) -> ());
 #[cfg(feature = "testing")]
 record!(TestMerge, fail: i64, participant: bool);
 #[cfg(feature = "testing")]
-leaf!(test_merge() -> TestMerge);
-#[cfg(feature = "testing")]
-leaf!(watch_merge(context: *mut c_void) -> ());
-#[cfg(feature = "testing")]
-guarded!(cancel_merge());
-record!(ScoreOptions, k1: f32, b: f32);
-leaf!(score_options(index: &HostRel) -> ScoreOptions);
+pub(crate) use super::custom_pg::testing_pg::{
+    build_peak, cancel_merge, position_args, read_stats, test_merge, watch_merge,
+};

@@ -193,21 +193,28 @@ pub extern "C-unwind" fn sift_rs_amoptions(
         o.cast()
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_index_options(index: Option<&HostRel>) -> *const CSiftOptions {
+fn get_index_options(index: Option<&HostRel>) -> &'static CSiftOptions {
     let mut r = EntryHash::default();
     r.i32s_0 = 4;
     r.p0 = index.map_or(ptr::null_mut(), HostRel::as_ptr).cast();
     unsafe {
         pg_global::call(|err| r.call(err));
         if !r.p1.is_null() {
-            return r.p1.cast();
+            return &*r.p1.cast();
         }
         DEFAULT_OPTS.with(|cell| {
             (&mut *cell.get()).write_buffer_limit = core_limits()[0] as i32;
-            cell.get()
+            &*cell.get()
         })
     }
+}
+pub fn index_k1_b(index: &HostRel) -> (f32, f32) {
+    let opts = get_index_options(Some(index));
+    (opts.k1 as f32, opts.b as f32)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_index_options(index: Option<&HostRel>) -> *const CSiftOptions {
+    get_index_options(index)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_options_stemmer(opts: Option<&CSiftOptions>) -> *const c_char {

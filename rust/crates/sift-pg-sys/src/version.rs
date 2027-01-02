@@ -318,6 +318,176 @@ pub unsafe fn row_compare_is_eq(rc: *const pg::RowCompareExpr) -> bool {
     }
 }
 
+/// Invokes `(*(*path).indexinfo).amcostestimate` across PG 17 (untyped `void (*)()`) and PG 18+ (typed 8-arg fn).
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn index_amcostestimate(
+    root: *mut pg::PlannerInfo,
+    path: *mut pg::IndexPath,
+    loop_count: f64,
+    startup: *mut pg::Cost,
+    total: *mut pg::Cost,
+    selectivity: *mut pg::Selectivity,
+    correlation: *mut f64,
+    pages: *mut f64,
+) {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        #[repr(C)]
+        union AmCostFn {
+            raw: Option<unsafe extern "C-unwind" fn()>,
+            full: pg::amcostestimate_function,
+        }
+        if let Some(f) = (AmCostFn { raw: (*(*path).indexinfo).amcostestimate }).full {
+            f(root, path, loop_count, startup, total, selectivity, correlation, pages);
+        }
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        if let Some(f) = (*(*path).indexinfo).amcostestimate {
+            f(root, path, loop_count, startup, total, selectivity, correlation, pages);
+        }
+    }
+}
+
+/// Calls `genericcostestimate` across PG 17/18 and PG 19 (`numNonLeafPages`).
+pub unsafe fn generic_cost_estimate(
+    root: *mut pg::PlannerInfo,
+    path: *mut pg::IndexPath,
+    loops: f64,
+) -> (f64, f64, f64, f64) {
+    let mut gc = pg::GenericCosts {
+        numIndexTuples: 0.0,
+        indexStartupCost: 0.0,
+        indexTotalCost: 0.0,
+        indexSelectivity: 0.0,
+        indexCorrelation: 0.0,
+        numIndexPages: 0.0,
+        #[cfg(feature = "pg19")]
+        numNonLeafPages: 0,
+        spc_random_page_cost: 0.0,
+        num_sa_scans: 0.0,
+    };
+    unsafe { pg::genericcostestimate(root, path, loops, &raw mut gc) };
+    (gc.indexStartupCost, gc.indexTotalCost, gc.indexSelectivity, gc.numIndexPages)
+}
+
+/// Estimates TIDBitmap entries for `maxbytes` across PG 17 (`f64`) and PG 18+ (`usize`).
+pub unsafe fn tbm_calculate_entries(maxbytes: usize) -> u64 {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::tbm_calculate_entries(maxbytes as f64) as u64
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        pg::tbm_calculate_entries(maxbytes) as u64
+    }
+}
+
+/// Whether `pk` sorts descending across PG 17 (`pk_strategy`) and PG 18+ (`pk_cmptype`).
+pub unsafe fn pathkey_descending(pk: *const pg::PathKey) -> bool {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        (*pk).pk_strategy == pg::BTGreaterStrategyNumber
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*pk).pk_cmptype == pg::CompareType::COMPARE_GT
+    }
+}
+
+/// Sort operator OID for `pk` on `typ` across PG 17 and PG 18+.
+pub unsafe fn pathkey_sortop(pk: *const pg::PathKey, typ: pg::Oid) -> pg::Oid {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::get_opfamily_member((*pk).pk_opfamily, typ, typ, (*pk).pk_strategy as i16)
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        pg::get_opfamily_member_for_cmptype((*pk).pk_opfamily, typ, typ, (*pk).pk_cmptype)
+    }
+}
+
+/// Temporarily disables plain index scans on `rel` (PG 19 `pgs_mask`; PG 17/18 GUC nest level).
+pub unsafe fn plain_index_scans_off(rel: *mut pg::RelOptInfo) -> u64 {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        let saved = (*rel).pgs_mask;
+        (*rel).pgs_mask &= !(pg::PGS_INDEXSCAN as u64 | pg::PGS_INDEXONLYSCAN as u64);
+        saved
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        let _ = rel;
+        let nest = pg::NewGUCNestLevel();
+        pg::set_config_option(
+            c"enable_indexscan".as_ptr(),
+            c"off".as_ptr(),
+            pg::GucContext::PGC_USERSET,
+            pg::GucSource::PGC_S_SESSION,
+            pg::GucAction::GUC_ACTION_SAVE,
+            true,
+            0,
+            false,
+        );
+        pg::set_config_option(
+            c"enable_indexonlyscan".as_ptr(),
+            c"off".as_ptr(),
+            pg::GucContext::PGC_USERSET,
+            pg::GucSource::PGC_S_SESSION,
+            pg::GucAction::GUC_ACTION_SAVE,
+            true,
+            0,
+            false,
+        );
+        nest as u64
+    }
+}
+
+/// Restores plain index scans disabled by [`plain_index_scans_off`].
+pub unsafe fn plain_index_scans_restore(rel: *mut pg::RelOptInfo, saved: u64) {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        (*rel).pgs_mask = saved;
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        let _ = rel;
+        pg::AtEOXact_GUC(true, saved as core::ffi::c_int);
+    }
+}
+
+/// Collects members of `ec` matching `relids` across PG 17 (`ec_members` scan) and PG 18+ (`EquivalenceMemberIterator`).
+pub unsafe fn eclass_members_for(ec: *mut pg::EquivalenceClass, relids: pg::Relids) -> *mut pg::List {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        let mut out = null_mut();
+        let list = (*ec).ec_members;
+        if !list.is_null() {
+            for i in 0..(*list).length {
+                let em = (*(*list).elements.add(i as usize)).ptr_value.cast::<pg::EquivalenceMember>();
+                if !(*em).em_is_child || pg::bms_overlap((*em).em_relids, relids) {
+                    out = pg::lappend(out, em.cast());
+                }
+            }
+        }
+        out
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        let mut it = core::mem::MaybeUninit::<pg::EquivalenceMemberIterator>::uninit();
+        pg::setup_eclass_member_iterator(it.as_mut_ptr(), ec, relids);
+        let mut out = null_mut();
+        loop {
+            let em = pg::eclass_member_iterator_next(it.as_mut_ptr());
+            if em.is_null() {
+                break;
+            }
+            out = pg::lappend(out, em.cast());
+        }
+        out
+    }
+}
+
 /// Returns `(tuple_xmin, snap_xmin)` when `attnum` of `rel` has a validated NOT NULL constraint.
 pub unsafe fn att_notnull_xmin(rel: pg::Relation, snap: pg::Snapshot, attnum: pg::AttrNumber) -> Option<(u32, u32)> {
     unsafe {

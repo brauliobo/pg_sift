@@ -82,6 +82,20 @@ pub struct CSiftDirSnapshot {
 const _: () = assert!(size_of::<CSiftDirSnapshot>() == 736);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, version) == 704);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, nsegs) == 708);
+#[repr(C)]
+#[derive(Debug)]
+pub struct CF1VerifyCall {
+    pub ck: *mut sift_abi::handles::SiftCheck,
+    pub index: *mut sift_abi::HostRel,
+    pub heapallindexed: bool,
+    pub ops: *const sift_abi::handles::SiftF1VerifyOps,
+    pub ctx: *mut core::ffi::c_void,
+    pub snap_p: *mut *mut sift_abi::handles::SiftDirSnapshot,
+    pub seg_p: *mut *const CSiftSegEntry,
+    pub cxt_out: *mut *mut sift_abi::HostMemCtx,
+    pub snap_out: *mut *mut sift_abi::HostSnap,
+    pub errctx: *mut sift_abi::handles::SiftErrCtx,
+}
 const _: () = assert!(offset_of!(CSiftDirSnapshot, chain) == 720);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, nchain) == 728);
 impl CSiftDirSnapshot {

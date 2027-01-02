@@ -1,23 +1,12 @@
 use super::pg_syms::InitMaterializedSRF;
 use core::ffi::CStr;
 use core::ptr;
+use sift_abi::HostCallInfo;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_sys::pg::{self, PointerGetDatum, ReturnSetInfo};
 
 const MAX_COLUMNS: usize = 20;
-
-unsafe extern "C" {
-    fn bm25_pg_row(
-        call: &HostCallInfo,
-        kinds: *const u8,
-        values: *const u64,
-        nulls: *const bool,
-        count: i32,
-        result: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 /// A column of a row that a function of SQL returns.
 #[derive(Clone, Copy, Debug)]
@@ -71,10 +60,37 @@ fn put<const N: usize>(call: &HostCallInfo, row: [Value<'_>; N], result: Option<
     for (at, value) in row.into_iter().enumerate() {
         (kinds[at], values[at]) = value.encode()?;
     }
-    let nulls = row.map(|value| matches!(value, Value::Null));
-    let out = result.map_or(ptr::null_mut(), |r| ptr::from_mut(r));
-    // SAFETY: the arrays have a value for each column, and texts and rows live as long as `row`.
-    unsafe { host_status!(bm25_pg_row, call, kinds.as_ptr(), values.as_ptr(), nulls.as_ptr(), N as i32, out) }
+    let mut nulls = row.map(|value| matches!(value, Value::Null));
+    // SAFETY: `call` is a live `FunctionCallInfo`; `values` and `nulls` cover all `N` columns.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut datums = [0usize; N];
+            for i in 0..N {
+                datums[i] = if nulls[i] {
+                    0
+                } else {
+                    match kinds[i] {
+                        0 | 3 | 5 | 6 => values[i] as usize,
+                        1 => (values[i] as i32) as usize,
+                        2 => usize::from(values[i] != 0),
+                        4 => PointerGetDatum(pg::cstring_to_text(ptr::with_exposed_provenance(values[i] as usize))),
+                        _ => (values[i] as u32) as usize,
+                    }
+                };
+            }
+            if let Some(res) = result {
+                *res = sift_pg_base::pg::server::sift_result_row(
+                    ptr::from_ref(call).cast_mut(),
+                    datums.as_mut_ptr().cast(),
+                    nulls.as_mut_ptr(),
+                );
+            } else {
+                let rs =
+                    (*ptr::from_ref(call).cast::<pg::FunctionCallInfoBaseData>()).resultinfo.cast::<ReturnSetInfo>();
+                pg::tuplestore_putvalues((*rs).setResult, (*rs).setDesc, datums.as_mut_ptr(), nulls.as_mut_ptr());
+            }
+        })
+    }
 }
 
 /// The row that a function returns.

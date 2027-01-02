@@ -71,7 +71,7 @@ extern const struct {
 #define sift_rs_bm25a_field_query ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[16])
 #define sift_rs_bm25a_highlight ((SiftStatus (*)(FunctionCallInfo, text **, bool *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[17])
 #define sift_rs_bm25a_facet_counts ((SiftStatus (*)(FunctionCallInfo, SiftErrBuf *)) sift_vtbl_bm25_host_pg[10])
-#define sift_rs_bm25a_test_syn_lookup ((bool (*)(const char *, const char *, int, const char **, int *)) sift_vtbl_bm25_host_pg[19])
+#define sift_rs_bm25a_test_syn_lookup ((bool (*)(const char *, const char *, int, const char **, int *)) sift_vtbl_bm25_host_pg[0])
 static void csc_begin(CustomScanState *n, EState *e, int f) { SIFT_RS_CALL(NULL, sift_rs_bm25a_cscan_begin(n, e, f, &((Bm25aWrapState *) n)->rs, &_sift_eb)); }
 static TupleTableSlot *csc_exec(CustomScanState *n) {
 	TupleTableSlot *s = NULL;

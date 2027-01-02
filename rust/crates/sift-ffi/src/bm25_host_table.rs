@@ -390,6 +390,12 @@ static TABLE: Bm25Host = Bm25Host {
     sift_query_touches_sift: sift_pg_agg_plan::plan::join::search::exports::sift_query_touches_sift,
     #[cfg(feature = "host-pg")]
     sift_agg_unnest_apply_rel: sift_pg_agg_plan::plan::unnest::plan_cost::sift_agg_unnest_apply_rel,
+    #[cfg(feature = "host-pg")]
+    sift_agg_union_semi_probe_paths: sift_pg_agg_plan::plan::scope::union::paths::sift_agg_union_semi_probe_paths,
+    #[cfg(feature = "host-pg")]
+    sift_f1_verify_run: sift_pg_f1::store::inspect_ops::run_verify_args,
+    #[cfg(feature = "host-pg")]
+    index_k1_b: sift_pg_runtime::crt::catalog_callbacks::index_k1_b,
 };
 pub(super) fn register() {
     register_host(&TABLE);

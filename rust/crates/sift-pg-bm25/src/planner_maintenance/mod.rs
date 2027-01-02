@@ -19,6 +19,7 @@ macro_rules! pg_function {
 }
 mod budget;
 pub(crate) use budget::Budget;
+mod custom_pg;
 #[cfg(feature = "testing")]
 pub(crate) use host::watch_memory;
 mod directory;

@@ -15,7 +15,6 @@ use crate::planner_maintenance::plan::{build, path};
 use crate::text_index::TextIndex;
 use core::ffi::c_int;
 #[cfg(feature = "testing")]
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_host::SiftError;
@@ -131,15 +130,16 @@ pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
     unsafe { call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, None)) };
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut sift_pg_base::abi::engine::CMemTracker) {
+pub extern "C" fn mem_watch_tracker(tracker: Option<&sift_pg_base::abi::engine::CMemTracker>) {
+    let Some(tracker) = tracker else { return };
     unsafe {
-        let cx = (*tracker).root_cx;
-        call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, Some(&*tracker)));
+        let cx = tracker.root_cx;
+        call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, Some(tracker)));
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
-    unsafe { segment_diagnostics::mem_watch_gone_rs(&*arg.cast()) }
+pub(crate) fn bm25_mem_watch_gone_cb(arg: &sift_abi::HostMemCtx) -> bool {
+    segment_diagnostics::mem_watch_gone_rs(arg)
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {

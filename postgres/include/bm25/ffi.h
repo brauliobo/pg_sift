@@ -187,9 +187,9 @@ typedef struct SiftBuildPart
 #define PHASE_MERGE		4
 #define PHASE_WRITE		5
 #ifdef SIFT_TESTING
-#define mem_watch ((void (*)(MemoryContext cxt)) sift_vtbl_bm25_host_pg_testing[2])
+#define mem_watch ((void (*)(MemoryContext cxt)) sift_vtbl_bm25_host_pg_testing[0])
 struct SiftMemTracker;
-#define mem_watch_tracker ((void (*)(struct SiftMemTracker *tracker)) sift_vtbl_bm25_host_pg_testing[3])
+#define mem_watch_tracker ((void (*)(struct SiftMemTracker *tracker)) sift_vtbl_bm25_host_pg_testing[1])
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
 static inline bool
 sift_test_merge_participant(void)

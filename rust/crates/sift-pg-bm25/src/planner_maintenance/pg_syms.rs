@@ -125,7 +125,6 @@ unsafe extern "C" {
         tuple: *mut f64,
     ) -> f64;
     pub(crate) fn cost_bitmap_tree_node(path: *mut sift_pg_base::sys::pg::Path, cost: *mut f64, selec: *mut f64);
-    pub(crate) fn bm25_pg_tbm_calculate_entries(maxbytes: usize) -> u64;
     /* Non-Rust C helpers in sibling host_pg files (NOT exported by sift-ffi) */
     pub(crate) fn sift_attr_datum(typid: u32, d: usize) -> i64;
     pub fn bm25a_rel_must_exist(relid: u32) -> u32;
@@ -133,6 +132,9 @@ unsafe extern "C" {
     pub(crate) fn sift_maint_after_seal(index: *mut sift_abi::HostRel, async_ok: bool);
     pub(crate) fn sift_maint_self_promote(index: *mut sift_abi::HostRel);
     pub(crate) fn sift_maint_make_room(index: *mut sift_abi::HostRel) -> bool;
+}
+pub(crate) fn bm25_pg_tbm_calculate_entries(maxbytes: usize) -> u64 {
+    unsafe { sift_pg_sys::version::tbm_calculate_entries(maxbytes) }
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
 crate::pg_safe_fns! {

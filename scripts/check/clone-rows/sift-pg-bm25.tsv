@@ -92,6 +92,7 @@
 15	struct	SiftTermInfo
 7	struct	SiftToken
 13	struct	SiftTopK
+12	struct	VerifyOpsC
 5	struct	WbufFieldHeader
 8	struct	WbufPageHeader
 1	text	% needs % kB, more than % (% kB)

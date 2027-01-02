@@ -4,6 +4,7 @@ ACLMASK_ANY
 ACL_MAINTAIN
 ACL_SELECT
 AGGKIND_NORMAL
+AGGSPLIT_FINAL_DESERIAL
 AGGSPLIT_INITIAL_SERIAL
 AGG_HASHED
 AGG_PLAIN
@@ -31,6 +32,7 @@ ActivePortal
 ActiveSnapshotSet
 Agg
 AggCheckCallContext
+AggClauseCosts
 AggPath
 Aggref
 Alias
@@ -68,6 +70,7 @@ BPCHAROID
 BRIN_AM_OID
 BTEQUALIMAGE_PROC
 BTEqualStrategyNumber
+BTGreaterStrategyNumber
 BTLessStrategyNumber
 BTORDER_PROC
 BTREE_AM_OID
@@ -147,6 +150,7 @@ COERCE_EXPLICIT_CAST
 COERCE_IMPLICIT_CAST
 COERCE_SQL_SYNTAX
 COMPARE_EQ
+COMPARE_GT
 CTEMaterialize
 CTEMaterializeAlways
 CTE_SUBLINK
@@ -279,6 +283,7 @@ EXPR_SUBLINK
 EnterParallelMode
 EquivalenceClass
 EquivalenceMember
+EquivalenceMemberIterator
 ErrorContextCallback
 ErrorData
 ErrorSaveContext
@@ -427,6 +432,7 @@ FunctionCallInfo
 FunctionCallInfoBaseData
 FunctionScan
 GENERIC_XLOG_FULL_IMAGE
+GUC_ACTION_SAVE
 GUC_NOT_IN_SAMPLE
 GUC_NO_SHOW_ALL
 GUC_UNIT_KB
@@ -435,6 +441,7 @@ Gather
 GatherMergePath
 GatherPath
 GenerationContextCreate
+GenericCosts
 GenericXLogAbort
 GenericXLogFinish
 GenericXLogRegisterBuffer
@@ -750,12 +757,15 @@ PGC_SIGHUP
 PGC_SUSET
 PGC_S_DATABASE
 PGC_S_OVERRIDE
+PGC_S_SESSION
 PGC_S_USER
 PGC_USERSET
 PGIOAlignedBlock
 PGLZ_strategy_always
 PGPROC
 PGS_CONSIDER_NONPARTIAL
+PGS_INDEXONLYSCAN
+PGS_INDEXSCAN
 PGS_NESTLOOP_PLAIN
 PG_CACHE_LINE_SIZE
 PG_CATALOG_NAMESPACE
@@ -857,6 +867,7 @@ QTW_IGNORE_GROUPEXPRS
 QTW_IGNORE_JOINALIASES
 QTW_IGNORE_RANGE_TABLE
 QTW_IGNORE_RT_SUBQUERIES
+QualCost
 Query
 QueryCancelHoldoffCount
 QueryCancelPending
@@ -1399,6 +1410,7 @@ cost_qual_eval_node
 cpu_index_tuple_cost
 cpu_operator_cost
 cpu_tuple_cost
+create_agg_path
 create_empty_pathtarget
 create_gather_path
 create_index_path
@@ -1463,6 +1475,7 @@ dsm_segment_address
 dsm_segment_handle
 dsm_unpin_segment
 dtof
+eclass_member_iterator_next
 effective_io_concurrency
 enable_bitmapscan
 enable_hashagg
@@ -1538,6 +1551,7 @@ getKeyJsonValueFromContainer
 getRTEPermissionInfo
 getTypeInputInfo
 getTypeOutputInfo
+get_agg_clause_costs
 get_aggregate_argtypes
 get_am_name
 get_array_type
@@ -1577,6 +1591,7 @@ get_op_opfamily_strategy
 get_opclass_family
 get_opcode
 get_opfamily_member
+get_opfamily_member_for_cmptype
 get_opfamily_proc
 get_opname
 get_oprrest
@@ -1898,12 +1913,14 @@ session_timezone
 set
 set_bit
 set_cheapest
+set_config_option
 set_deparse_context_plan
 set_join_pathlist_hook
 set_opfuncid
 set_pathtarget_cost_width
 set_rel_pathlist_hook
 set_sa_opfuncid
+setup_eclass_member_iterator
 setup_simple_rel_arrays
 shm_mq
 shm_mq_attach

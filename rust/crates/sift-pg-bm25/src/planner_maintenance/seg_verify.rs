@@ -359,21 +359,20 @@ fn verify_heap(index: &TextIndex, snapshot: &HostSnap, held: HeldRows) -> Result
         let row = child_context(cx, c"sift verify heap row")?;
         let mut check = HeapCheck { keys, row, held };
         let heap = table_of(index)?;
-        // SAFETY: `check_row` takes `check` as its state.
-        unsafe { host::heap_check(index, &heap, snapshot, check_row, ptr::from_mut(&mut check).cast()) }
+        host::heap_check(index, &heap, snapshot, Some(check_row), ptr::from_mut(&mut check).cast())
     })
 }
 
-unsafe extern "C" fn check_row(
-    index: *mut HostRel,
-    tid: *mut c_void,
+unsafe extern "C-unwind" fn check_row(
+    index: sift_pg_sys::pg::Relation,
+    tid: sift_pg_sys::pg::ItemPointer,
     values: *mut usize,
     isnull: *mut bool,
     alive: bool,
     state: *mut c_void,
 ) {
     if alive {
-        crate::index_access::pg_call(unsafe { index.as_ref() }, || {
+        crate::index_access::pg_call(unsafe { index.cast::<HostRel>().as_ref() }, || {
             // SAFETY: the scan passes the state of `verify_heap` and a value for each column of the index.
             unsafe {
                 let check = &mut *state.cast::<HeapCheck<'_>>();
@@ -404,10 +403,7 @@ pub(super) fn verify_index(
     // SAFETY: the function takes no pointers.
     crate::bm25_try! { sift_check_maintain(oid) }?;
     let mut seen: Option<VerifyCtx> = None;
-    // SAFETY: the caller's; the index is open and the state lives as long as the call.
-    unsafe {
-        host::verify(check.map_or(ptr::null_mut(), |ck| ck.as_ptr().cast()), &index, (&raw mut seen).cast(), heap)
-    }
+    host::verify(check.map_or(ptr::null_mut(), |ck| ck.as_ptr().cast()), &index, (&raw mut seen).cast(), heap)
 }
 
 /// Takes the totals out of the first sealed write buffer, as an older version left it.

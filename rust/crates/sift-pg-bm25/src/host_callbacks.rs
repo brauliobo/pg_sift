@@ -52,8 +52,8 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<33> = sift_pg_base::FnTabl
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<20> = sift_pg_base::FnTable([
-    crate::planner_maintenance::hook_callbacks::bm25_returning_lookup_rs as *const (),
+pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<19> = sift_pg_base::FnTable([
+    crate::index_access::ts::sift_rs_bm25a_test_syn_lookup as *const (),
     crate::planner_maintenance::exports::bm25_wbuf_dsm_init_cb as *const (),
     crate::index_access::funcs::sift_bm25_call_quiet as *const (),
     crate::planner_maintenance::hook_callbacks::sift_maint_worker_failed as *const (),
@@ -72,14 +72,11 @@ pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<20> = sift_pg_base::FnT
     crate::index_access::funcs::sift_rs_bm25a_field_query as *const (),
     crate::index_access::funcs::sift_rs_bm25a_highlight as *const (),
     crate::index_access::funcs::sift_rs_bm25a_parse_query as *const (),
-    crate::index_access::ts::sift_rs_bm25a_test_syn_lookup as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg_testing: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    crate::planner_maintenance::exports_plan::bm25_mem_watch_gone_cb as *const (),
-    crate::planner_maintenance::exports_plan::bm25_test_merge_term_cb as *const (),
+pub static sift_vtbl_bm25_host_pg_testing: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
     crate::planner_maintenance::exports_plan::mem_watch as *const (),
     crate::planner_maintenance::exports_plan::mem_watch_tracker as *const (),
 ]);
