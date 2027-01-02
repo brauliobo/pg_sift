@@ -1025,33 +1025,36 @@ pub(crate) fn sift_two_pg_bind(
                         (*ist.spec).ext.as_ref(),
                         sift_pg_base::pg::borrow::PgRef::from_raw(css.custom_ps.cast()),
                     );
+                    use sift_pg_base::pg::borrow::PgRef;
                     ok = crate::host::sift_agg_two_ext_plan_f2(
-                        st_p.spec.cast(),
-                        st_p.inputs,
-                        ist.spec.cast(),
-                        sub_tlist,
-                        inner_tlist,
+                        st_p.spec.as_ref(),
+                        PgRef::from_raw(st_p.inputs),
+                        ist.spec.as_ref(),
+                        PgRef::from_raw(sub_tlist.cast_mut()),
+                        PgRef::from_raw(inner_tlist),
                         index2 as c_int,
                         unused,
                         true,
                         true,
-                        arg4,
-                        arg5,
+                        PgRef::from_raw(arg4),
+                        PgRef::from_raw(arg5),
                         ptr::from_mut(pl).cast(),
                     );
                 }
                 if ok {
                     pl.dead_lookup.dim_states = css.custom_ps.cast();
                     if pl.mapped_raw_leaf >= 0 {
-                        let dim = &raw const (*(*ist.spec).ext).dim[pl.dead_left_dim as usize];
-                        let ps = list_nth_ptr::<c_void>(css.custom_ps, pl.dead_left_dim as usize);
+                        use sift_pg_base::pg::borrow::PgRef;
+                        let dim = &(*(*ist.spec).ext).dim[pl.dead_left_dim as usize];
+                        let ps =
+                            list_nth_ptr::<sift_pg_base::sys::pg::PlanState>(css.custom_ps, pl.dead_left_dim as usize);
                         let fact = if ist.nsources == 1 { ist.sources.cast() } else { ptr::null_mut() };
                         crate::host::sift_two_bind_dead_lookup_plan(
-                            dim.cast(),
-                            ps,
-                            fact,
+                            Some(dim),
+                            PgRef::from_raw(ps),
+                            PgRef::from_raw(fact),
                             (&raw mut pl.dead_lookup).cast(),
-                            st_p.gcx,
+                            PgRef::from_raw(st_p.gcx),
                         );
                     }
                     let idx = index1 as usize;

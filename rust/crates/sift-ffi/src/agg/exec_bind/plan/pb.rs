@@ -65,43 +65,32 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
         sift_pg_agg_plan::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_two_ext_plan_f2: |outer_ptr,
-                               outer_inputs,
-                               inner_ptr,
-                               sub_tlist,
-                               inner_tlist,
-                               id_attno,
-                               unused_left_dim,
-                               allow_vqual,
-                               allow_month,
-                               spine_cell_keys,
-                               spine_cell_quals,
-                               out| unsafe {
+    sift_agg_two_ext_plan_f2: |outer, inputs, inner, sub, inner_tl, id, unused, vqual, month, keys, quals, out| unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_map::sift_agg_two_ext_plan_f2(
-            outer_ptr.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>().as_ref(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(outer_inputs),
-            inner_ptr.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>().as_ref(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(sub_tlist),
-            sift_pg_base::pg::borrow::PgRef::from_raw(inner_tlist),
-            id_attno,
-            unused_left_dim,
-            allow_vqual,
-            allow_month,
-            sift_pg_base::pg::borrow::PgRef::from_raw(spine_cell_keys),
-            sift_pg_base::pg::borrow::PgRef::from_raw(spine_cell_quals),
+            outer,
+            inputs,
+            inner,
+            sub,
+            inner_tl,
+            id,
+            unused,
+            vqual,
+            month,
+            keys,
+            quals,
             out.cast::<sift_pg_agg_plan::plan::abi::unnest::CSiftTwoExtPlan>().as_mut(),
         )
     },
     #[cfg(feature = "host-pg")]
     sift_two_unused_left_dim: sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_two_unused_left_dim,
     #[cfg(feature = "host-pg")]
-    sift_two_bind_dead_lookup_plan: |dim_ptr, ps, fact, lookup_ptr, cx| unsafe {
+    sift_two_bind_dead_lookup_plan: |dim, ps, fact, lookup_ptr, cx| unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_bind::sift_two_bind_dead_lookup_plan(
-            dim_ptr.cast::<sift_pg_agg_exec::abi::spec::CSiftAggXDim>().as_ref(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(ps.cast()),
-            sift_pg_base::pg::borrow::PgRef::from_raw(fact.cast()),
+            dim,
+            ps,
+            fact,
             lookup_ptr.cast::<sift_pg_agg_plan::plan::abi::unnest::CSiftTwoDeadLookup>().as_mut(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(cx),
+            cx,
         )
     },
     #[cfg(feature = "host-pg")]
