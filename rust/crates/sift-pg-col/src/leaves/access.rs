@@ -14,6 +14,45 @@ unsafe extern "C" {
 sift_pg_base::pg_plain_fns! {
     pub sift_cm_reindexing(p0: Handle) -> bool => ReindexIsProcessingIndex(pg_sys::pg_relation_id(p0.cast()));
     pub sift_cm_writer_lock(oid: u64) -> bool => CheckRelationOidLockedByMe(oid as u32, 3, false);
+    pub sift_cm_lock_held(oid: u32, mode: i32) -> bool => oid != 0 && CheckRelationOidLockedByMe(oid, mode, true);
+    pub sift_cm_partial(rel: Handle) -> bool => !pg::heap_attisnull((*rel.cast::<pg::RelationData>()).rd_indextuple, pg::Anum_pg_index_indpred, core::ptr::null_mut());
+    pub sift_cm_call_info(fcinfo: Handle, i0: i64) -> CmCallInfo => {
+        let fc = fcinfo.cast::<pg::FunctionCallInfoBaseData>();
+        let arg = if i0 >= 0 && i0 < i64::from((*fc).nargs) { (*(*fc).args.as_ptr().add(i0 as usize)).value as u64 } else { 0 };
+        CmCallInfo { result_info: (*fc).resultinfo.cast(), argument: arg }
+    };
+    pub sift_cm_format_flags(p0: Handle) -> CmFormatFlags => {
+        let ops = &*p0.cast::<ColOps>();
+        let j = ops.journal.as_ref();
+        CmFormatFlags {
+            phase: ops.first_build_phase,
+            major: u64::from(ops.major),
+            journal_ready: j.is_some_and(|j| j.ready.is_some()),
+            tracks_addresses: ops.tracks_addresses,
+            infer_paths: ops.infer_paths,
+            auto_key: j.is_some_and(|j| j.accepts_auto_key),
+        }
+    };
+    pub sift_cm_index_statement(parse: Handle) -> CmIndexStatement => {
+        let p = parse.cast::<pg::Node>();
+        let ok = !p.is_null() && (*p).type_ == pg::NodeTag::T_IndexStmt && {
+            let st = &*p.cast::<pg::IndexStmt>();
+            !st.concurrent && !st.accessMethod.is_null() && core::ffi::CStr::from_ptr(st.accessMethod) == c"sift_col"
+        };
+        CmIndexStatement {
+            statement: if ok { parse } else { core::ptr::null_mut() },
+            name: if ok { (*p.cast::<pg::IndexStmt>()).idxname.cast() } else { core::ptr::null_mut() },
+        }
+    };
+    pub sift_cm_scan_keys(scan: Handle) -> CmScanKeys => {
+        let s = &*scan.cast::<pg::IndexScanDescData>();
+        CmScanKeys { keys: s.keyData.cast(), count: i64::from(s.numberOfKeys) }
+    };
+    pub sift_cm_snapshot(p0: Handle) -> CmSnapshot => {
+        let snap = if !p0.is_null() { p0.cast::<pg::SnapshotData>() } else if pg::ActiveSnapshotSet() { pg::GetActiveSnapshot() } else { core::ptr::null_mut() };
+        let (xmin, xmax, count) = if snap.is_null() { (0, 0, 0) } else { (u64::from((*snap).xmin), u64::from((*snap).xmax), u64::from((*snap).xcnt)) };
+        CmSnapshot { invalidation: pg::SharedInvalidMessageCounter, command: u64::from(pg_externs::GetCurrentCommandId(false)), xmin, xmax, count }
+    };
 }
 
 sift_pg_base::pg_try_status_fns! {
@@ -80,6 +119,24 @@ sift_pg_base::pg_try_status_fns! {
         *out_p4 = pg::quote_qualified_identifier(ch.cast(), p1.cast()).cast();
         *out_p5 = pg::quote_qualified_identifier(p2.cast(), p3.cast()).cast();
     };
+    pub sift_cm_index_oids(rel: Handle, out_p1: *mut Handle, out_i1: *mut i64) => {
+        let lst = pg::RelationGetIndexList(rel.cast());
+        let oids = sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast());
+        let n = oids.len();
+        let arr = if n > 0 { sift_pg_base::pg::server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, n * 4).cast::<u32>() } else { core::ptr::null_mut() };
+        for (i, o) in oids.iter().enumerate() { arr.add(i).write(o); }
+        pg_externs::list_free(lst.cast());
+        (*out_p1, *out_i1) = (arr.cast(), n as i64);
+    };
+    pub sift_cm_names_inheritors(relid: u64, out_p0: *mut Handle, out_i1: *mut i64) => {
+        let lst = pg::find_all_inheritors(relid as u32, 0, core::ptr::null_mut());
+        let oids = sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast());
+        let n = oids.len();
+        let arr = if n > 0 { sift_pg_base::pg::server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, n * 4).cast::<u32>() } else { core::ptr::null_mut() };
+        for (i, o) in oids.iter().enumerate() { arr.add(i).write(o); }
+        pg_externs::list_free(lst.cast());
+        (*out_p0, *out_i1) = (arr.cast(), n as i64);
+    };
 }
 
 sift_pg_base::pg_extern! {
@@ -87,7 +144,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_am_oid() -> u64;
     pub fn sift_cm_auto_parents(u0: u64, stmt: *const sift_pg_sys::pg::IndexStmt, out_p1: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_cache_stats_init(fcinfo: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_call_info(fcinfo: Handle, i0: i64) -> CmCallInfo;
     pub fn sift_cm_check_acl(u0: u64, sift_rs_col_sql_requires_maintain: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_check_relation(indexoid: u64, p1: Handle, b1: bool, p0: Handle, heapallindexed: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_children(heap: Handle, p1: Handle, out_p2: *mut Handle, out_i1: *mut i64, out_u0: *mut u64, eb: ErrorBuf) -> Status;
@@ -96,12 +152,9 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_file_view(idx: Handle, p1: &sift_abi::ffi::CRelFileLocator, out: &mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_foreign_key(heap: Handle, attno: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_foreign_probe(eb: ErrorBuf) -> Status;
-    pub fn sift_cm_format_flags(p0: Handle) -> CmFormatFlags;
     pub fn sift_cm_free_view(p0: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_index_column(idx: Handle, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_index_flags(oid: u32, attno: i16, flags: *mut CmIndexFlags, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_index_oids(rel: Handle, out_p1: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_index_statement(parse: Handle) -> CmIndexStatement;
     pub fn sift_cm_journal_state(u0: u64, idx: Handle, b0: bool, heap: Handle, out_u1: *mut u64, out_b1: *mut bool, out_i1: *mut i64, out_u2: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_lock_conflicts(relid: u64, ROW_EXCLUSIVE_LOCK: i64, out_p0: *mut Handle, out_i2: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_diagnostic_major(idx: Handle, major: *mut u16, eb: ErrorBuf) -> Status;
@@ -114,7 +167,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_names_change_info(p0: *const sift_pg_sys::pg::Node, u0: u64, out_i0: *mut i64, out_p1: *mut Handle, out_p2: *mut Handle, out_p3: *mut Handle, out_u1: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_check_rename(p0: Handle, follow_ddl: sift_pg_base::host_type!(c_unsafe, (Handle, ErrorBuf), Status), eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_expression_refs(p1: *const core::ffi::c_char, text: *const core::ffi::c_char, out_p2: *mut Handle, out_p3: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_inheritors(relid: u64, out_p0: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_lookup_list(text: *const core::ffi::c_char, p1: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_namespace(host: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_parse_options(p0: Handle, from: Handle, to: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
@@ -144,12 +196,8 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_relation_oid(hoid: u64, schema: *const core::ffi::c_char, name: *const core::ffi::c_char, lockmode: i64, missing_ok: bool, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_relation_options(p0: Handle, out_b0: *mut bool, out_u0: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_set_cache(rel: Handle, cache: Handle);
-    pub fn sift_cm_partial(rel: Handle) -> bool;
     pub fn sift_cm_backend_pid(number: i32) -> i32;
     pub fn sift_cm_root_tuples(p0: Handle, blk: u64, p1: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_scan_keys(scan: Handle) -> CmScanKeys;
-    pub fn sift_cm_lock_held(oid: u32, mode: i32) -> bool;
-    pub fn sift_cm_snapshot(p0: Handle) -> CmSnapshot;
     pub fn sift_cm_sql_callback(b2: bool, relid: u64, u1: u64, sql_fn: i64, fcinfo: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_storage_info(p0: Handle, out_b0: *mut bool, out_b1: *mut bool, out_b2: *mut bool, out_p1: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_th_direct_parents(u0: u64, out_p0: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;

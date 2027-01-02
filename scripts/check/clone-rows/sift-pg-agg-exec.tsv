@@ -84,7 +84,7 @@
 3	fn	cal_bit
 8	fn	const_int4
 19	fn	derive
-12	fn	dist_cache_seen
+13	fn	dist_cache_seen
 9	fn	elem_late
 3	fn	emit_mask_blend
 4	fn	finish_mask

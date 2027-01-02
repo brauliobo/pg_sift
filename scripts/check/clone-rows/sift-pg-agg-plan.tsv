@@ -155,7 +155,7 @@
 4	fn	evaluate
 9	fn	execute
 8	fn	export_refusals_begin
-24	fn	expr_has_jsonb_iter
+27	fn	expr_has_jsonb_iter
 3	fn	expr_key_equality
 10	fn	expression
 3	fn	expression_info

@@ -330,18 +330,6 @@ uint64 sift_cm_gran_xid_to_fxid(bool b0, uint64 u0) {
 			   : FullTransactionIdFromEpochAndXid(0, FrozenTransactionId).value;
 }
 bool sift_r3_memo_owns(void *m, void *p) { return !((const SiftStrMemo *) m)->cx || GetMemoryChunkContext(p) == ((const SiftStrMemo *) m)->cx; }
-typedef struct CmRangeAttribute {
-	bool is_index;
-	uint64 type_oid;
-} CmRangeAttribute;
-CmRangeAttribute sift_cm_range_attribute(void *p0, int64 i1) {
-	CmRangeAttribute result = {0};
-	Relation rel = p0;
-	((result.is_index = rel->rd_rel->relkind == RELKIND_INDEX),
-	 (!result.is_index && i1 > 0 ? (result.type_oid = TupleDescAttr(RelationGetDescr(rel), (int) i1 - 1)->atttypid)
-								 : 0));
-	return result;
-}
 SiftStatus sift_cm_alloc_aligned(uint64 bytes, uint64 u1, void **result_out, SiftErrBuf *eb) { GRAN_TRY(eb, (*result_out = sift_alloc_aligned((size_t) bytes, (size_t) u1))); }
 SiftStatus sift_r3_cc_open_rows_try(const uint8 *blob, size_t len, uint32 nrows, void **out_cc, SiftErrBuf *err) { GRAN_TRY(err, (*out_cc = sift_cc_open_rows(NULL, blob, (size_t) len, false, (uint32) nrows))); }
 SiftStatus sift_r3_ctest_make_try(void *def, void *p, void *out, SiftErrBuf *err) { GRAN_TRY(err, sift_ctest_make(def, NULL, p, out)); }
@@ -479,12 +467,6 @@ const char *sift_shred_pay_jsonb(const void *ev, uint32 *len) {
 }
 void sift_r3_arr_iter_end(void *it) { (it ? (array_free_iterator(it), 0) : 0); }
 bool sift_cm_jsonb_desc_attr_info(uint64 typid) { return sift_shred_array_elem_ok(get_element_type((Oid) typid)); }
-void sift_cm_jsonb_present_mask(uint64 info, int64 col, bool *result_out) {
-	HeapTuple tp = SearchSysCache2(ATTNUM, ObjectIdGetDatum((Oid) info), Int16GetDatum((AttrNumber) col));
-	*result_out = !HeapTupleIsValid(tp) || !((Form_pg_attribute) GETSTRUCT(tp))->attnotnull;
-	if (HeapTupleIsValid(tp))
-		ReleaseSysCache(tp);
-}
 bool sift_r3_recheck_json_null_cast_raises(void) { return SIFT_JSON_NULL_CAST_RAISES; }
 void sift_cm_recheck_numeric_int8(void *p0, int64 *out_i0, bool *out_b0) { *out_i0 = sift_numeric_int8(p0, out_b0); }
 uint32 sift_r3_shred_limit(int which, uint32 def) {
@@ -533,10 +515,8 @@ SiftStatus sift_cm_jsonb_shred_ensure(void *p1, void *p0, SiftErrBuf *eb)
 				dlist_push_head(&flip7_live_shred_keys, &e->link),
 				MemoryContextRegisterResetCallback(p1, &e->reset)));
 }
-SiftStatus sift_cm_jsonb_shred_row_fill(bool b0, uint64 u0, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = b0 ? (void *) DatumGetArrayTypeP((Datum) u0) : (void *) DatumGetJsonbP((Datum) u0))); }
 SiftStatus sift_r3_numeric_float8(void *num, double *out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, NumericGetDatum((Numeric) num)))))); }
 SiftStatus sift_r3_numeric_out(void *num, void **out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum((Numeric) num)))))); }
-SiftStatus sift_cm_numeric_scale(void *p0, int64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, ((*result_out = DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum((Numeric) p0)))))); }
 SiftStatus sift_r3_recheck_format_type(uint32 typid, void **out, SiftErrBuf *err) { CF_TRY(err, *out = format_type_be((Oid) typid)); }
 SiftStatus sift_r3_recheck_init_fmgr(void *mcxt, void *spec, void **err_cx_out, void **in_fns_out, SiftErrBuf *err)
 {
@@ -646,7 +626,6 @@ static const Oid flip7_shape_fn[] = {
 };
 int sift_flip7_dc_backend_cache_kb(void) { return sift_backend_cache_kb; }
 void sift_flip7_dc_dict_meta(void *d, uint32 *n_out, bool *needs_built_cb) { ((*n_out = ((SiftCDict *) d)->n), (*needs_built_cb = !((SiftCDict *) d)->slots || !((SiftCDict *) d)->sorted)); }
-void sift_cm_dc_dict_set_built(void *p0, void *cb, void *p2) { (((SiftCDict *) p0)->built = (void (*)(SiftCDict *, void *)) cb), (((SiftCDict *) p0)->built_arg = p2); }
 void sift_flip7_dc_entry_key(void *index, void *entry, int col, uint32 unit, void *out) {
 	Relation idx = index;
 	const SiftSegEntry *e = entry;
@@ -667,13 +646,6 @@ void sift_flip7_dc_seg_key(void *seg, int col, uint32 unit, void *out, void **se
 	*seg_mcxt_out = segment->mcxt;
 }
 uint64 sift_flip7_dc_snap_gen(void *snap, int idx) { return ((const SiftDirSnapshot *) snap)->segs[idx].gen; }
-void sift_cm_types_att_info(void *p0, uint64 *out_u0, int64 *out_i0, void **out_p1) {
-	Form_pg_attribute a = p0;
-	int32 tm = a->atttypmod;
-	*out_u0 = getBaseTypeAndTypmod(a->atttypid, &tm);
-	*out_i0 = tm;
-	*out_p1 = NameStr(a->attname);
-}
 uint8 sift_flip7_types_classify_extra(uint32 typid) {
 	return type_is_enum((Oid) typid) ? SIFT_COLT_ENUM
 		   : (OidIsValid(get_element_type((Oid) typid)) || type_is_range((Oid) typid) || type_is_multirange((Oid) typid))
@@ -701,11 +673,6 @@ SiftStatus sift_cm_dc_register(void *p0, void *p1, void *p2, void *p3, void *p4,
 											.bytes = p3}),
 		   (flip7_relcache_cb = p4), sift_cache_register(&flip7_dc_kind),
 		   sift_syscache_register(RELOID, flip7_relcache_tramp, 0));
-}
-SiftStatus sift_cm_dc_rel_exists(uint64 spc_oid, uint64 rel_number, bool *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb,
-		   (*result_out = OidIsValid(RelidByRelfilenumber(
-				(Oid) spc_oid == MyDatabaseTableSpace ? InvalidOid : (Oid) spc_oid, (RelFileNumber) rel_number))));
 }
 SiftStatus sift_cm_shape_decide(void *p2, void *p0, int64 i1, bool unary, void *fn_info, uint64 operand, bool negate, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftColSel *rows = p2;
@@ -776,13 +743,7 @@ SiftStatus sift_cm_types_datum_to_values(const void *p0, void *p1, uint64 u0, in
 	} else
 	(v->v.s = al > 0 ? DatumGetPointer(d) : DatumGetCString(d)), (v->len = al > 0 ? al : (uint32) strlen(v->v.s) + 1));
 }
-SiftStatus sift_cm_types_format_type(uint64 typid, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = format_type_be((Oid) typid))); }
 SiftStatus sift_cm_types_key_numeric(int64 key, int64 scale, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = NumericGetDatum(int64_div_fast_to_numeric(key, (int) scale)))); }
-SiftStatus sift_cm_types_numeric_datum_detoast(uint64 u0, void **out_p0, uint64 *out_u1, uint64 *out_u2, SiftErrBuf *eb) {
-	CF_TRY(eb, Datum val = (Datum) u0;
-	Numeric n = DatumGetNumeric(val);
-		   (*out_p0 = n), (*out_u1 = VARSIZE(n)), (*out_u2 = NumericGetDatum(n)));
-}
 SiftStatus sift_cm_types_numeric_fits(uint64 value, int64 scale, bool *result_out, SiftErrBuf *eb) {
 	CF_TRY(
 		eb, Datum val = (Datum) value;
@@ -792,20 +753,6 @@ SiftStatus sift_cm_types_numeric_fits(uint64 value, int64 scale, bool *result_ou
 				 numeric_cmp,
 				 DirectFunctionCall1(numeric_abs, DirectFunctionCall2(numeric_mul, val, flip7_pow10((int) scale))),
 				 flip7_pow10(SIFT_COL_MAX_SCALE))) < 0));
-}
-SiftStatus sift_cm_types_numeric_image(uint64 value, void **out_p0, SiftErrBuf *eb) {
-	CF_TRY(eb, (*out_p0 = DatumGetCString(DirectFunctionCall1(numeric_out, (Datum) value))));
-}
-SiftStatus sift_cm_types_numeric_is_nan(uint64 value, bool *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb, Datum val = (Datum) value;
-	(*result_out = numeric_is_nan(DatumGetNumeric(val))));
-}
-SiftStatus sift_cm_types_numeric_is_special_or_scale(uint64 value, int64 expected_scale, bool *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb, Datum val = (Datum) value;
-	Numeric n = DatumGetNumeric(val);
-		   *result_out =
-			   (numeric_is_nan(n) || numeric_is_inf(n) ||
-				DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(n))) != (int) expected_scale));
 }
 SiftStatus sift_cm_types_numeric_key_slow(uint64 value, int64 i1, int64 round, int64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, Datum val = (Datum) value;
@@ -834,4 +781,3 @@ SiftStatus sift_cm_types_values_to_datum(const void *p0, const void *p1, void *c
 			memcpy(&word, v->v.s, (int16) typlen), (*result_out = fetch_att(&word, true, (int16) typlen));
 		} MemoryContextSwitchTo(old));
 }
-SiftStatus sift_cm_types_w128_numeric(void *txt, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = DirectFunctionCall3(numeric_in, CStringGetDatum(txt), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)))); }

@@ -324,49 +324,6 @@ AttributeInfo attribute_info(TupleDesc desc, AttrNumber attno) {
 	return (AttributeInfo) {a, NameStr(a->attname), a->atttypid, a->attcollation,
 		a->attlen, a->atttypmod, a->attbyval, a->attnotnull};
 }
-typedef struct CmCallInfo {
-	void *result_info;
-	uint64 argument;
-} CmCallInfo;
-CmCallInfo sift_cm_call_info(void *fcinfo, int64 i0) {
-	CmCallInfo result = {0};
-	FunctionCallInfo fc = fcinfo;
-	((result.result_info = fc->resultinfo),
-	 (i0 >= 0 && i0 < fc->nargs ? (result.argument = fc->args[i0].value) : 0));
-	return result;
-}
-typedef struct CmFormatFlags {
-	int64 phase;
-	uint64 major;
-	bool journal_ready;
-	bool tracks_addresses;
-	bool infer_paths;
-	bool auto_key;
-} CmFormatFlags;
-CmFormatFlags sift_cm_format_flags(void *p0) {
-	CmFormatFlags result = {0};
-	const SiftColFormatOps *ops = p0;
-	((result.phase = ops->first_build_phase), (result.major = ops->major),
-	 (result.journal_ready = ops->journal && ops->journal->ready),
-	 (result.tracks_addresses = ops->tracks_addresses), (result.infer_paths = ops->infer_paths),
-	 (result.auto_key = ops->journal && ops->journal->accepts_auto_key));
-	return result;
-}
-typedef struct CmIndexStatement {
-	void *statement;
-	void *name;
-} CmIndexStatement;
-CmIndexStatement sift_cm_index_statement(void *parse) {
-	CmIndexStatement result = {0};
-	Node *p = parse;
-	(void) ((result.statement = p && IsA(p, IndexStmt) && !castNode(IndexStmt, p)->concurrent &&
-										castNode(IndexStmt, p)->accessMethod &&
-										strcmp(castNode(IndexStmt, p)->accessMethod, "sift_col") == 0
-									? p
-									: NULL),
-			(result.name = result.statement ? (void *) castNode(IndexStmt, p)->idxname : NULL), 0);
-	return result;
-}
 int sift_r3_shm_notes_copy(void *copy) { return sift_shm_notes_snapshot(copy); }
 void sift_r3_opt_apply_aliases(void *p0) {
 	SiftColOptions *o = p0;
@@ -432,40 +389,14 @@ RelationInfo cm_rel_info(Relation r) {
 	};
 }
 void sift_cm_set_cache(Relation rel, void *cache) { sift_pg_set_relation_cache(rel, cache); }
-bool sift_cm_partial(Relation rel) { return !heap_attisnull(rel->rd_indextuple, Anum_pg_index_indpred, NULL); }
 int sift_cm_backend_pid(int number) {
 	PGPROC *proc = number >= 0 && number != INVALID_PROC_NUMBER ? ProcNumberGetProc(number) : NULL;
 	return proc ? proc->pid : 0;
 }
-typedef struct CmScanKeys {
-	void *keys;
-	int64 count;
-} CmScanKeys;
-CmScanKeys sift_cm_scan_keys(void *scan) {
-	CmScanKeys result = {0};
-	(result.keys = ((IndexScanDesc) scan)->keyData), (result.count = ((IndexScanDesc) scan)->numberOfKeys);
-	return result;
-}
 bool sift_r3_ix_rel_can_ios(Relation rel, Snapshot snap) { return rel && rel->rd_rel->relam == HEAP_TABLE_AM_OID && snap && snap->snapshot_type == SNAPSHOT_MVCC; }
 bool sift_r3_pred_db_encoding_allows_like(void) { return GetDatabaseEncoding() == PG_UTF8 || pg_database_encoding_max_length() <= 1; }
 int64 sift_r3_opt_super_fan_max(void) { return sift_limit(super_fan_max, SIFT_SUPER_MAX_FAN); }
-bool sift_cm_lock_held(Oid oid, LOCKMODE mode) { return OidIsValid(oid) && CheckRelationOidLockedByMe(oid, mode, true); }
 uint32 sift_r3_pred_hash_bytes(const uint8 *data, int len) { return data ? hash_bytes(data, len) : 0; }
-typedef struct CmSnapshot {
-	uint64 invalidation;
-	uint64 command;
-	uint64 xmin;
-	uint64 xmax;
-	uint64 count;
-} CmSnapshot;
-CmSnapshot sift_cm_snapshot(void *p0) {
-	CmSnapshot result = {0};
-	Snapshot snap = p0 ? (Snapshot) p0 : (ActiveSnapshotSet() ? GetActiveSnapshot() : NULL);
-	(void) ((result.invalidation = SharedInvalidMessageCounter), (result.command = GetCurrentCommandId(false)),
-			(result.xmin = snap ? snap->xmin : InvalidTransactionId),
-			(result.xmax = snap ? snap->xmax : InvalidTransactionId), (result.count = snap ? snap->xcnt : 0), 0);
-	return result;
-}
 typedef struct CmTriggerInfo {
 	bool event_trigger;
 	void *statement;
@@ -582,10 +513,6 @@ SiftStatus sift_cm_index_flags(Oid oid, AttrNumber attno, CmIndexFlags *flags, S
 					ReleaseSysCache(rel);
 			}
 		});
-}
-SiftStatus sift_cm_index_oids(void *rel, void **out_p1, int64 *out_i1, SiftErrBuf *eb) {
-	CF_TRY(eb, int n = 0;
-	((*out_p1 = oids_from_list(RelationGetIndexList(rel), &n)), (*out_i1 = n)));
 }
 SiftStatus sift_cm_memo_context(bool b0, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, ((*result_out = b0 ? sift_cache_create_context("sift cache plan memo")
@@ -793,10 +720,6 @@ SiftStatus sift_cm_names_expression_refs(const void *p1, const void *text, void 
 							   errmsg("sift._names_expr: the argument is not one expression")));
 		   raw_expression_tree_walker(linitial_node(RawStmt, stmts)->stmt, collect_expr_refs, &refs),
 		   (*out_p2 = sql), (*out_p3 = refs.locs), (*out_i0 = refs.n));
-}
-SiftStatus sift_cm_names_inheritors(uint64 relid, void **out_p0, int64 *out_i1, SiftErrBuf *eb) {
-	CF_TRY(eb, int n = 0;
-		   (((*out_p0 = oids_from_list(find_all_inheritors((Oid) relid, NoLock, NULL), &n)), (*out_i1 = n))));
 }
 SiftStatus sift_cm_names_lookup_list(const void *text, void *p1, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftListLookupDecl *d = sift_list_lookup_parse(text, "");

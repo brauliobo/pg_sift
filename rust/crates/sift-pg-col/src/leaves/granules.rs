@@ -8,6 +8,14 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub fn sift_cm_filter_counts(p0: Handle, b0: bool);
 }
+sift_pg_base::pg_plain_fns! {
+    pub sift_cm_range_attribute(p0: Handle, i1: i64) -> CmRangeAttribute => {
+        let rel = p0.cast::<sift_pg_sys::pg::RelationData>();
+        let is_index = (*(*rel).rd_rel).relkind == b'i' as core::ffi::c_char;
+        let type_oid = if !is_index && i1 > 0 { u64::from((*sift_pg_sys::pg::TupleDescAttr((*rel).rd_att, (i1 - 1) as usize)).atttypid) } else { 0 };
+        CmRangeAttribute { is_index, type_oid }
+    };
+}
 sift_pg_base::pg_extern! {
     pub fn sift_cm_alloc_aligned(bytes: u64, u1: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_arm(arms: *const SiftAggScanArm, i0: i64, common: *const SiftSrcFoldArgs, open_fn: SiftSrcOpen, open_arg: *mut SiftSrcOpenArg, eb: ErrorBuf) -> Status;
@@ -54,7 +62,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_gran_part_dict_load_fn() -> Handle;
     pub fn sift_cm_gran_xid_to_fxid(b0: bool, u0: u64) -> u64;
     pub fn sift_cm_part_buf_append(p0: Handle, p1: Handle, len: u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_range_attribute(p0: Handle, i1: i64) -> CmRangeAttribute;
 }
 #[repr(C)]
 pub struct CmFoldBatch {

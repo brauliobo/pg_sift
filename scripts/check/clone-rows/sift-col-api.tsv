@@ -68,8 +68,6 @@
 6	struct	CSiftDvDesc
 6	struct	CSiftF2KllCols
 7	struct	CVariantExcSummary
-8	struct	CmFormatFlags
-7	struct	CmSnapshot
 14	struct	ColDef
 6	struct	ConnSpec
 6	struct	SetsLeafC
