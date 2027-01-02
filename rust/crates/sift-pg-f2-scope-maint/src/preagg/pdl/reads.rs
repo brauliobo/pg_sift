@@ -90,22 +90,30 @@ pg_read_fn!(sift_pdl_set_workers(p0: *const PgIndexInfo, p1: usize) -> u64 => {
 pg_read_fn!(vacuum_rels(p0: *const IndexVacuumInfo) -> (*mut HostRel, *mut HostRel) => ((*p0).index.cast(), (*p0).heaprel.cast()));
 pg_read_fn!(vacuum_reports_progress(p0: *const IndexVacuumInfo) -> bool => (*p0).report_progress);
 pg_read_fn!(vacuum_analyze_only(p0: *const IndexVacuumInfo) -> bool => (*p0).analyze_only);
-read!(sift_pdl_vacuum_result(p0: *const c_void, p1: *const u64) -> u64);
-read!(sift_pdl_build_result(p0: *const c_void, p1: usize) -> u64);
+pg_read_fn!(sift_pdl_vacuum_result(p0: *const c_void, p1: *const u64) -> u64 => {
+    let (st, o) = (&mut *p0.cast_mut().cast::<pg::IndexBulkDeleteResult>(), p1.cast::<[u64; 2]>().read());
+    (st.num_pages, st.num_index_tuples, st.estimated_count) = (o[0] as u32, o[1] as f64, true);
+    0
+});
+pg_read_fn!(sift_pdl_build_result(p0: *const c_void, p1: usize) -> u64 => {
+    let br = &mut *p0.cast_mut().cast::<pg::IndexBuildResult>();
+    (br.heap_tuples, br.index_tuples) = (-1.0, p1 as f64);
+    0
+});
 read!(sift_pdl_ddl_stmt(p0: *const PgNode, p1: *mut u64) -> u64);
 read!(sift_pdl_partition_cmd(p0: *const c_void, p1: *const c_void) -> u64);
 read!(sift_pdl_check_lag(p0: *const c_void) -> u64);
 read!(sift_pdl_leader(p0: *const sift_abi::handles::SiftParLeader, p1: *mut u64) -> u64);
 read!(sift_pdl_worker(p0: *const c_void, p1: *mut u64) -> u64);
 read!(sift_pdl_worker_heap(p0: *const c_void, p1: *const HostRel) -> u64);
-read!(sift_pdl_store_natts(p0: *const c_void) -> i32);
-read!(sift_pdl_store_first(p0: *const c_void) -> *const i32);
-read!(sift_pdl_store_ncols(p0: *const c_void) -> u64);
-read!(sift_pdl_store_nkey(p0: *const c_void) -> i32);
-read!(sift_pdl_store_sort(p0: *const c_void) -> *const u8);
-read!(sift_pdl_store_keys(p0: *const c_void) -> *const u16);
-read!(sift_pdl_schema_hash(p0: *const c_void) -> u32);
-read!(sift_pdl_schema(p0: *const c_void) -> u64);
+pg_read_fn!(sift_pdl_store_natts(p0: *const c_void) -> i32 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).natts);
+pg_read_fn!(sift_pdl_store_first(p0: *const c_void) -> *const i32 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).att_first);
+pg_read_fn!(sift_pdl_store_ncols(p0: *const c_void) -> u64 => i64::from((*p0.cast::<sift_pg_table::types::CSiftF2Store>()).ncols) as u64);
+pg_read_fn!(sift_pdl_store_nkey(p0: *const c_void) -> i32 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).nkey);
+pg_read_fn!(sift_pdl_store_sort(p0: *const c_void) -> *const u8 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).spec.sort_flags.as_ptr());
+pg_read_fn!(sift_pdl_store_keys(p0: *const c_void) -> *const u16 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).key_cols.as_ptr());
+pg_read_fn!(sift_pdl_schema_hash(p0: *const c_void) -> u32 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).schema_hash);
+pg_read_fn!(sift_pdl_schema(p0: *const c_void) -> u64 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).schema as usize as u64);
 read!(sift_pdl_worker_size() -> usize);
 read!(sift_pdl_node_tag(p0: *const PgNode) -> u64);
 read!(sift_pdl_var(p0: *const PgNode, p1: *mut u64) -> u64);
