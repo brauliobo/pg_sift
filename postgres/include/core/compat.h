@@ -117,11 +117,6 @@ typedef JsonbParseState *SiftJsonbBuild;
 #define sift_domain_has_constraints(typid)	DomainHasConstraints(typid)
 #endif
 #if PG_VERSION_NUM >= 190000
-#define sift_define_index(relid, stmt)	DefineIndex(make_parsestate(NULL), relid, stmt, InvalidOid, InvalidOid, InvalidOid, -1, false, true, false, false, true)
-#else
-#define sift_define_index(relid, stmt)	DefineIndex(relid, stmt, InvalidOid, InvalidOid, InvalidOid, -1, false, true, false, false, true)
-#endif
-#if PG_VERSION_NUM >= 190000
 #define sift_rel_unique_bound(root, rel)	relation_has_unique_index_for(root, rel, NIL, NULL)
 #else
 #define sift_rel_unique_bound(root, rel)	relation_has_unique_index_for(root, rel, NIL, NIL, NIL)

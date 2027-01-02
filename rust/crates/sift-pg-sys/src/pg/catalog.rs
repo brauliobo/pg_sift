@@ -1,5 +1,7 @@
-use super::{Datum, List, Node, Oid, Relation, TupleDesc};
-use core::ffi::{c_char, c_int};
+use super::{
+    CreateTrigStmt, Datum, HeapTuple, ItemPointerData, LOCKMODE, List, Node, ObjectAddress, Oid, Relation, TupleDesc,
+};
+use core::ffi::{c_char, c_int, c_long};
 
 of_live! {
     RelationGetRelid(relation: Relation) -> Oid => (*relation).rd_id;
@@ -26,4 +28,56 @@ unsafe extern "C-unwind" {
     pub fn pg_mb2wchar_with_len(from: *const c_char, to: *mut super::pg_wchar, len: c_int) -> c_int;
     pub fn RE_compile_and_cache(text_re: *mut super::text, cflags: c_int, collation: Oid) -> *mut super::pg_regex_t;
     pub fn str_toupper(buff: *const c_char, nbytes: usize, collid: Oid) -> *mut c_char;
+    pub fn CatalogTupleUpdate(heap_rel: Relation, otid: *mut ItemPointerData, tup: HeapTuple);
+    pub fn CatalogTupleInsert(heap_rel: Relation, tup: HeapTuple);
+    pub fn CatalogTupleDelete(heap_rel: Relation, tid: *mut ItemPointerData);
+    pub fn recordDependencyOn(depender: *const ObjectAddress, referenced: *const ObjectAddress, behavior: c_int);
+    pub fn recordDependencyOnExpr(depender: *const ObjectAddress, expr: *mut Node, rtable: *mut List, behavior: c_int);
+    pub fn deleteDependencyRecordsForSpecific(
+        class_id: Oid,
+        object_id: Oid,
+        dep_type: c_int,
+        ref_class_id: Oid,
+        ref_object_id: Oid,
+    ) -> c_long;
+    pub fn CreateTriggerFiringOn(
+        stmt: *mut CreateTrigStmt,
+        query_string: *const c_char,
+        rel_oid: Oid,
+        ref_rel_oid: Oid,
+        constraint_oid: Oid,
+        index_oid: Oid,
+        funcoid: Oid,
+        parent_trigger_oid: Oid,
+        when_clause: *mut Node,
+        is_internal: bool,
+        in_partition: bool,
+        trigger_fires_when: c_char,
+    ) -> ObjectAddress;
+    pub fn performDeletion(object: *const ObjectAddress, behavior: c_int, flags: c_int);
+    pub fn index_set_state_flags(index_id: Oid, action: c_int);
+    pub fn heap_create_with_catalog(
+        relname: *const c_char,
+        relnamespace: Oid,
+        reltablespace: Oid,
+        relid: Oid,
+        reltypeid: Oid,
+        reloftypeid: Oid,
+        ownerid: Oid,
+        accessmtd: Oid,
+        tupdesc: TupleDesc,
+        cooked_constraints: *mut List,
+        relkind: c_char,
+        relpersistence: c_char,
+        shared_relation: bool,
+        mapped_relation: bool,
+        oncommit: c_int,
+        reloptions: Datum,
+        use_user_acl: bool,
+        allow_system_table_mods: bool,
+        is_internal: bool,
+        relrewrite: Oid,
+        typaddress: *mut ObjectAddress,
+    ) -> Oid;
+    pub fn ATExecChangeOwner(relation_oid: Oid, new_owner_id: Oid, recursing: bool, lockmode: LOCKMODE);
 }

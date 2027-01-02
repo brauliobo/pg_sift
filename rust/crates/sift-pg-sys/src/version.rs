@@ -540,6 +540,54 @@ unsafe extern "C" {
     fn LWLockNewTrancheId() -> c_int;
     fn LWLockRegisterTranche(tranche_id: c_int, tranche_name: *const core::ffi::c_char);
 }
+#[cfg(feature = "pg19")]
+unsafe extern "C-unwind" {
+    fn make_parsestate(parent: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[link_name = "DefineIndex"]
+    fn define_index_pg19(
+        pstate: *mut core::ffi::c_void,
+        table_id: pg::Oid,
+        stmt: *mut pg::IndexStmt,
+        index_relation_id: pg::Oid,
+        parent_index_id: pg::Oid,
+        parent_constraint_id: pg::Oid,
+        total_parts: c_int,
+        is_alter_table: bool,
+        check_rights: bool,
+        check_not_in_use: bool,
+        skip_build: bool,
+        quiet: bool,
+    ) -> pg::ObjectAddress;
+}
+#[cfg(not(feature = "pg19"))]
+unsafe extern "C-unwind" {
+    fn DefineIndex(
+        table_id: pg::Oid,
+        stmt: *mut pg::IndexStmt,
+        index_relation_id: pg::Oid,
+        parent_index_id: pg::Oid,
+        parent_constraint_id: pg::Oid,
+        total_parts: c_int,
+        is_alter_table: bool,
+        check_rights: bool,
+        check_not_in_use: bool,
+        skip_build: bool,
+        quiet: bool,
+    ) -> pg::ObjectAddress;
+}
+/// # Safety
+/// Must be called from a PostgreSQL backend during a valid catalog write.
+#[inline]
+pub unsafe fn define_index(relid: pg::Oid, stmt: *mut pg::IndexStmt) -> pg::ObjectAddress {
+    #[cfg(feature = "pg19")]
+    return unsafe {
+        define_index_pg19(make_parsestate(null_mut()), relid, stmt, 0, 0, 0, -1, false, true, false, false, true)
+    };
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        DefineIndex(relid, stmt, 0, 0, 0, -1, false, true, false, false, true)
+    }
+}
 /// # Safety
 /// Must be called from a PostgreSQL backend with a static NUL-terminated `name`.
 #[inline]
