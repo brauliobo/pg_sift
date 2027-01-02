@@ -313,7 +313,7 @@ pub(crate) extern "C" fn sift_tbl_scan_rescan(
     _ap: bool,
 ) {
     // SAFETY: PostgreSQL passes a live scan.
-    unsafe {
+    {
         crate::dml::common::dml_void(None, || {
             crate::table::f2::pg::end_bitmap(ptr::from_mut(s).cast())?;
 
@@ -332,7 +332,7 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     if s.g.is_some() {
         return s.gscan_mut();
     }
-    let chunk_cx = unsafe { crate::table::f2::pg::chunk_context(s) };
+    let chunk_cx = crate::table::f2::pg::chunk_context(s);
     let desc = s.desc.ok_or_else(|| SiftError::invariant("missing scan descriptor"))?;
     let snap = snap_override.or_else(|| s.snap_opt());
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.

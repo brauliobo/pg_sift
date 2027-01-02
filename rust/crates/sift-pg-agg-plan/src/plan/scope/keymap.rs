@@ -442,7 +442,7 @@ pub fn sift_keymap_batch_codes(
             .ok_or_else(|| SiftError::invariant("keymap batch code out of range"))?;
         if memo[k] == none {
             // SAFETY: `k < dict.n`, so the batch dictionary contains this entry.
-            let bytes = unsafe { cdict_slice(dict, k as u32) };
+            let bytes = cdict_slice(dict, k as u32);
             memo[k] = km_code_bytes(m, bytes)?;
         }
         *result = memo[k];

@@ -93,50 +93,48 @@ fn packed_ok() -> bool {
     }
 }
 fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
-    unsafe {
-        let def = &w.schema.cols()[c];
-        if !w.pagg.gorderauto
-            || w.setting < SIFT_COL_FORMAT_PRESENCE as u8
-            || a.n <= 2 * sift_cgord_ends()
-            || sift_cgord_leaf_text(def)
-        {
-            return false;
-        }
-        #[cfg(feature = "testing")]
-        {
-            let choice = crate::table::col::gorder::meta::sift_test_col_gorder_choice.load(Ordering::Relaxed);
-            if choice != 0 {
-                return choice == 1;
-            }
-        }
-        if !a.unordered {
-            return false;
-        }
-        if w.pagg.gorder_only[c] {
-            return true;
-        }
-        let nsb = w.nsb as usize;
-        let nc = w.schema.ncols();
-        let mut mn = vec![0i64; nsb];
-        let mut mx = vec![0i64; nsb];
-        let mut nv = vec![0u32; nsb];
-        for u in 0..nsb {
-            let z = w.zones[u * nc + c];
-            mn[u] = z.min;
-            mx[u] = z.max;
-            nv[u] = z.nvals;
-        }
-        let zg = SiftCGOrdZonesC {
-            min: mn.as_ptr(),
-            max: mx.as_ptr(),
-            nvals: nv.as_ptr(),
-            nsb: w.nsb,
-            rows: u64::from(a.n) + u64::from(a.nn),
-        };
-        let mut pay = SiftCGOrdPayC::default();
-        sift_cgord_pay(&zg, &mut pay);
-        !pay.complete
+    let def = &w.schema.cols()[c];
+    if !w.pagg.gorderauto
+        || w.setting < SIFT_COL_FORMAT_PRESENCE as u8
+        || a.n <= 2 * sift_cgord_ends()
+        || sift_cgord_leaf_text(def)
+    {
+        return false;
     }
+    #[cfg(feature = "testing")]
+    {
+        let choice = crate::table::col::gorder::meta::sift_test_col_gorder_choice.load(Ordering::Relaxed);
+        if choice != 0 {
+            return choice == 1;
+        }
+    }
+    if !a.unordered {
+        return false;
+    }
+    if w.pagg.gorder_only[c] {
+        return true;
+    }
+    let nsb = w.nsb as usize;
+    let nc = w.schema.ncols();
+    let mut mn = vec![0i64; nsb];
+    let mut mx = vec![0i64; nsb];
+    let mut nv = vec![0u32; nsb];
+    for u in 0..nsb {
+        let z = w.zones[u * nc + c];
+        mn[u] = z.min;
+        mx[u] = z.max;
+        nv[u] = z.nvals;
+    }
+    let zg = SiftCGOrdZonesC {
+        min: mn.as_ptr(),
+        max: mx.as_ptr(),
+        nvals: nv.as_ptr(),
+        nsb: w.nsb,
+        rows: u64::from(a.n) + u64::from(a.nn),
+    };
+    let mut pay = SiftCGOrdPayC::default();
+    sift_cgord_pay(&zg, &mut pay);
+    !pay.complete
 }
 fn order_head(ob: &OrdBlock) -> &[u8] {
     unsafe { opt_slice(ob.tab.head.data.cast(), ob.tab.head.len.max(0) as usize) }

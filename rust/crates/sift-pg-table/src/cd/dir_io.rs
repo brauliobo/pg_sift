@@ -31,19 +31,17 @@ pub fn sift_rs_col_delta_disk_append_in_place(
     b: &mut CSiftColDeltaBatch,
     next: u64,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let indexed = (a.flags & SIFT_CDLA_INDEXED_DIR) != 0;
-        let mut flags = a.flags | anchor_flags_of(b.page_flags);
-        if (b.page_flags & SIFT_CDPG_LEAVES) != 0 {
-            flags &= !SIFT_CDLA_TID_ONLY;
-        }
-        if a.delta_head_blkno == INVALID_BLOCK_NUMBER || flags != a.flags {
-            return Ok(false);
-        }
-        let data_head = if indexed { cdio_dir_newest_data_try(d, a.delta_head_blkno)? } else { a.delta_head_blkno };
-        let dir_head = if indexed { a.delta_head_blkno } else { INVALID_BLOCK_NUMBER };
-        append_in_place_rs(d, data_head, dir_head, b, next, true)
+    let indexed = (a.flags & SIFT_CDLA_INDEXED_DIR) != 0;
+    let mut flags = a.flags | anchor_flags_of(b.page_flags);
+    if (b.page_flags & SIFT_CDPG_LEAVES) != 0 {
+        flags &= !SIFT_CDLA_TID_ONLY;
     }
+    if a.delta_head_blkno == INVALID_BLOCK_NUMBER || flags != a.flags {
+        return Ok(false);
+    }
+    let data_head = if indexed { cdio_dir_newest_data_try(d, a.delta_head_blkno)? } else { a.delta_head_blkno };
+    let dir_head = if indexed { a.delta_head_blkno } else { INVALID_BLOCK_NUMBER };
+    append_in_place_rs(d, data_head, dir_head, b, next, true)
 }
 pub fn sift_rs_cddir_parts_summary(parts: &[CSiftColDeltaBatch]) -> (u64, u64, u16) {
     let (mut lo, mut hi, mut tbits) = (0u64, 0u64, 0u16);

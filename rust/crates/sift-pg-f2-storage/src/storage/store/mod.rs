@@ -510,7 +510,7 @@ pub struct SiftF2StorePackRowArgs {
     pub elem: *mut *mut CSiftCell,
     pub key: *mut u8,
 }
-pub unsafe fn sift_f2_store_pack_row(
+pub fn sift_f2_store_pack_row(
     SiftF2StorePackRowArgs {
         rel,
         store,

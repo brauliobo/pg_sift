@@ -292,7 +292,7 @@ fn fill_att(
         Ok(dec)
     }
 }
-pub unsafe fn patch_datum(
+pub fn patch_datum(
     store: &CSiftF2Store,
     att: &sift_abi::handles::FormDataPgAttribute,
     kind: c_int,

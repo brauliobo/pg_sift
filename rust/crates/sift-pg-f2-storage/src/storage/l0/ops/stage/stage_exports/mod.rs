@@ -141,7 +141,7 @@ pub fn sift_r3_stage_host_staged(st: &mut CTxnStage, bytes: u64) -> Result<(), S
     host_mem_set(st, bytes);
     bound_stages(Some(st))
 }
-pub unsafe fn sift_r3_stage_add(
+pub fn sift_r3_stage_add(
     rel: &HostRel,
     st: &mut CTxnStage,
     key: &RowKey,

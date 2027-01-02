@@ -317,7 +317,7 @@ pub(super) fn part_appends(rel: &sift_abi::HostRel, part_id: u64) -> Result<(u64
     }
 }
 pub(super) fn granule_dir<'a>(rel: &HostRel, part: &'a CSiftPart) -> Result<&'a [CGranuleDesc], SiftError> {
-    unsafe { pg_try(move || sift_part_granule_dir(rel, part)) }
+    pg_try(move || sift_part_granule_dir(rel, part))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -391,7 +391,7 @@ pub(super) fn slab_rows_within_budget(
 ) -> Result<Option<Rows>, SiftError> {
     let mut rows = new_rows(spec)?;
     // SAFETY: the relation is open, and the snapshot is that of the statement.
-    unsafe {
+    {
         let (snap, budget) = pg_try(|| {
             let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
             (super::types::sift_store_snapshot(), budget)

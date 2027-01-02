@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_f2_par_plan_stream(
         })
     }
 }
-pub unsafe fn sift_f2_scan_morsel_begin(
+pub fn sift_f2_scan_morsel_begin(
     scan: &sift_abi::HostIndexScan,
     sink: HostCallback,
     leaves: &[c_int],

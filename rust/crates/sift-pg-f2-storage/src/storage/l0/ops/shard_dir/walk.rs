@@ -36,7 +36,7 @@ impl SlabPage {
     pub(crate) fn read(rel: &HostRel, part_id: u32, blk: u32) -> Result<Self, SiftError> {
         let page = ReadPage::read(rel, blk)?;
         // SAFETY: the relation is open and the page locked.
-        unsafe { sift_r3_pf_page_expect_try(rel, &page, blk, SIFT_PT_L0_SLAB, 0, part_id) }?;
+        sift_r3_pf_page_expect_try(rel, &page, blk, SIFT_PT_L0_SLAB, 0, part_id)?;
         Ok(Self { blk, header: L0SlabPageHeader::of(&page), part_id, page })
     }
 

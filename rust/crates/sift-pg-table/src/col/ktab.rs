@@ -422,7 +422,7 @@ pub fn sift_ktab_finish(
         Ok(())
     }
 }
-pub unsafe fn sift_ktab_decode(sr: &SiftColSchema, bytes: &[u8], cx: &HostMemCtx, dim: &mut SiftCHistDimC) -> u32 {
+pub fn sift_ktab_decode(sr: &SiftColSchema, bytes: &[u8], cx: &HostMemCtx, dim: &mut SiftCHistDimC) -> u32 {
     unsafe {
         if bytes.len() < 16 {
             return 0;

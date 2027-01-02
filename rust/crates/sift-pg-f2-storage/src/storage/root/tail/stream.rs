@@ -39,14 +39,14 @@ impl SourceGuard {
             hi = hi.max(self.cur.deltas[i].block);
         }
         let reads = self.cur.reads as i32;
-        unsafe { sift_source_close(&mut self.cur) };
+        sift_source_close(&mut self.cur);
         self.cur.image = ptr::null_mut();
         (hi, reads)
     }
 }
 impl Drop for SourceGuard {
     fn drop(&mut self) {
-        unsafe { sift_source_close(&mut self.cur) };
+        sift_source_close(&mut self.cur);
     }
 }
 struct RelistGuard<'a> {

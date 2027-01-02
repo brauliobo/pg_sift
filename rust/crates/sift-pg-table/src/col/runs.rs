@@ -160,28 +160,26 @@ pub fn sift_crun_total(r: &SiftCRunC) -> u32 {
     sift_crun_head_counts(r.heads, r.n, &mut lo, &mut hi);
     sift_crun_bytes(r.kind, r.n) + (lo + hi) * 16
 }
-pub unsafe fn sift_crun_leaf_ok(dr: &SiftColDef) -> bool {
-    unsafe {
-        let has_path = def_has_path(dr);
-        if dr.kind != SIFT_COLK_SCALAR
-            || dr.parent >= 0
-            || has_path
-            || (dr.flags & SIFT_COLD_LOSSY) != 0
-            || def_needs_wide(dr)
-        {
-            return false;
-        }
-        match dr.col_type {
-            SIFT_COLT_INT2
-            | SIFT_COLT_INT4
-            | SIFT_COLT_INT8
-            | SIFT_COLT_NUMERIC
-            | SIFT_COLT_DATE
-            | SIFT_COLT_TIMESTAMP
-            | SIFT_COLT_TIMESTAMPTZ => dr.store == SIFT_COLS_INT,
-            SIFT_COLT_FLOAT4 | SIFT_COLT_FLOAT8 => dr.store == SIFT_COLS_F4 || dr.store == SIFT_COLS_F8,
-            _ => false,
-        }
+pub fn sift_crun_leaf_ok(dr: &SiftColDef) -> bool {
+    let has_path = def_has_path(dr);
+    if dr.kind != SIFT_COLK_SCALAR
+        || dr.parent >= 0
+        || has_path
+        || (dr.flags & SIFT_COLD_LOSSY) != 0
+        || def_needs_wide(dr)
+    {
+        return false;
+    }
+    match dr.col_type {
+        SIFT_COLT_INT2
+        | SIFT_COLT_INT4
+        | SIFT_COLT_INT8
+        | SIFT_COLT_NUMERIC
+        | SIFT_COLT_DATE
+        | SIFT_COLT_TIMESTAMP
+        | SIFT_COLT_TIMESTAMPTZ => dr.store == SIFT_COLS_INT,
+        SIFT_COLT_FLOAT4 | SIFT_COLT_FLOAT8 => dr.store == SIFT_COLS_F4 || dr.store == SIFT_COLS_F8,
+        _ => false,
     }
 }
 pub unsafe fn sift_crun_syntax(opt: *const c_char) -> *const c_char {

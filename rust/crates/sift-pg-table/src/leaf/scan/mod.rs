@@ -244,7 +244,7 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
         }
     }
 }
-pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
+pub fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     unsafe {
         sift_r3_stage_flush_with_deletes(rel)?;
         let top = crate::leaf::sift_f2_pg_top_xact_cx()?;
@@ -289,7 +289,7 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
         Ok(bytes)
     }
 }
-pub unsafe fn sc_par_init_try(rel: &HostRel, pscan: PgRef<'_, CSiftTblF2Parallel>) -> Result<usize, SiftError> {
+pub fn sc_par_init_try(rel: &HostRel, pscan: PgRef<'_, CSiftTblF2Parallel>) -> Result<usize, SiftError> {
     let rid = crate::leaf::rel_id(rel);
     let Some(im) = PAR_IMAGES.with(|q| q.borrow_mut().take_rel(rid)) else {
         return Err(SiftError::invariant("sc_par_init_try: null ParImage"));

@@ -43,7 +43,7 @@ pub(crate) fn pinned_page(buf: i32) -> PeekPage {
     unsafe { a.read() };
     a
 }
-pub unsafe fn sift_f2_pg_buf_page<'a>(buf: i32) -> &'a Page {
+pub fn sift_f2_pg_buf_page<'a>(buf: i32) -> &'a Page {
     unsafe { &*pinned_page(buf).p0.cast() }
 }
 #[inline]

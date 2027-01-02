@@ -90,7 +90,7 @@ pub struct SiftPlanScopeMapPutArgs {
     pub has_base_bins: bool,
     pub base_bins: *const c_void,
 }
-pub unsafe fn sift_plan_scope_map_put(
+pub fn sift_plan_scope_map_put(
     SiftPlanScopeMapPutArgs {
         snap,
         ord,

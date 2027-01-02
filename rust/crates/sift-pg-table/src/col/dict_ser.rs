@@ -30,7 +30,7 @@ pub static sift_cenc_scan_hook: core::sync::atomic::AtomicPtr<core::ffi::c_void>
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 #[inline]
 pub fn load_cenc_scan_hook() -> Option<SiftCencScanHook> {
-    unsafe { crate::common::load_atomic_fn_ptr(&sift_cenc_scan_hook) }
+    crate::common::load_atomic_fn_ptr(&sift_cenc_scan_hook)
 }
 pub fn policy_from_c(pol: Option<&SiftCcPolicyC>) -> CcPolicy {
     let Some(p) = pol else {
@@ -120,7 +120,7 @@ pub fn unpack_u32_bit(buf: &[u8], bit_pos: u64, bits: u32) -> u32 {
     let mask = if bits == 32 { u64::from(u32::MAX) } else { (1u64 << bits) - 1 };
     ((word >> shift) & mask) as u32
 }
-pub unsafe fn sift_cdict_tsig(d: &SiftCDictC, lg: u32) -> Vec<u8> {
+pub fn sift_cdict_tsig(d: &SiftCDictC, lg: u32) -> Vec<u8> {
     let view = unsafe { CDictView::from_ref(d) };
     let bytes = (1usize << lg) / 8;
     let mut out = vec![0; (d.n as usize).div_ceil(DICT_BLOCK) * bytes];

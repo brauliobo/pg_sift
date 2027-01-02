@@ -77,7 +77,7 @@ impl<'a> ContentCheck<'a> {
             return Ok(None);
         }
         // SAFETY: `v` is an open granule, `rows` are rows of it, and each output holds one cell for each of them.
-        unsafe {
+        {
             if cells.is_int {
                 sift_rs_granule_point_ints(v.as_raw(), col as i32, rows, &mut cells.ints, &mut cells.nulls)?;
             } else {

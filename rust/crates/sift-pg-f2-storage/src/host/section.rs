@@ -147,7 +147,7 @@ impl<'a> Section<'a> {
         unsafe { Self::shared_cell(&*core::ptr::from_mut(reader).cast::<UnsafeCell<T>>(), len) }
     }
 
-    pub unsafe fn shared_cell<T: SectionRead + 'static>(reader: &'a UnsafeCell<T>, len: u64) -> Self {
+    pub fn shared_cell<T: SectionRead + 'static>(reader: &'a UnsafeCell<T>, len: u64) -> Self {
         Self { len, source: Some(unsafe { &*core::ptr::from_ref(reader).cast::<SharedReader<T>>() }), ..Self::EMPTY }
     }
 

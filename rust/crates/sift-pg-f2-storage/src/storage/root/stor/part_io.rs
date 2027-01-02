@@ -235,7 +235,7 @@ pub fn sift_r3_retry_tries() -> c_int {
     sift_pg_base::c::limit_of(c"retry_tries", 64) as c_int
 }
 /* ---- Part write & Dyn JSONB hooks (f2_storage_pg_part_write.c) ---- */
-pub unsafe fn sift_r3_pf_desc_set_exact_mask(d: &mut CPartDesc, exceptions: Option<&[u8]>, has_exc: bool) {
+pub fn sift_r3_pf_desc_set_exact_mask(d: &mut CPartDesc, exceptions: Option<&[u8]>, has_exc: bool) {
     let mut r = StoreLayout {
         result_code: i32::from(has_exc),
         host: exceptions.map_or(ptr::null_mut(), |bytes| bytes.as_ptr().cast_mut().cast()),
@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_pf_desc_set_exact_mask(d: &mut CPartDesc, exceptions: Opti
 pub fn sift_r3_pf_temp_file_limit() -> c_int {
     xact::temp_file_limit()
 }
-pub unsafe fn sift_r3_pf_call_fill_try(section: &CSecInput, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+pub fn sift_r3_pf_call_fill_try(section: &CSecInput, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     let fill = section.fill.ok_or_else(|| SiftError::invariant("missing section fill callback"))?;
     let mut r = PartitionTier {
         partition: section.fill_arg.cast(),
@@ -264,7 +264,7 @@ pub unsafe fn sift_r3_pf_call_fill_try(section: &CSecInput, off: u64, dst: &mut 
     };
     unsafe { r.read_result() }
 }
-pub unsafe fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
+pub fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         oid: hdr_blk,
         context: page.as_ptr().cast_mut().cast(),
@@ -275,7 +275,7 @@ pub unsafe fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &
     };
     unsafe { r.access_result() }
 }
-pub unsafe fn sift_r3_pf_meta_minor_try(rel: &HostRel) -> Result<u16, SiftError> {
+pub fn sift_r3_pf_meta_minor_try(rel: &HostRel) -> Result<u16, SiftError> {
     sift_pg_base::guard::host_out(0u16, |out, err| unsafe {
         (crate::host::bindings().crt.sift_rs_r3_meta_resolve_minor)(rel.as_ptr(), out, err)
     })
@@ -285,11 +285,7 @@ pub fn sift_r3_pf_part_write_cost_try(rel: &HostRel, pages: u64, ninline: u32) -
     let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP as u64);
     unsafe { (crate::host::bindings().maint.sift_maint_page_write_cost)(rel.as_ptr(), total) }
 }
-pub unsafe fn sift_r3_pf_admission_accept_try(
-    rel: &HostRel,
-    adm: &CPartAdmission,
-    bytes: u64,
-) -> Result<bool, SiftError> {
+pub fn sift_r3_pf_admission_accept_try(rel: &HostRel, adm: &CPartAdmission, bytes: u64) -> Result<bool, SiftError> {
     unsafe {
         let mut r = PartitionTier {
             partition: core::ptr::from_ref(adm).cast_mut().cast(),
@@ -307,7 +303,7 @@ pub fn sift_r3_pf_manifest_new_gen_try(rel: &HostRel) -> Result<u64, SiftError> 
     new_gen_inner(rel, 1)
 }
 
-pub unsafe fn sift_r3_pf_part_alloc_try(
+pub fn sift_r3_pf_part_alloc_try(
     rel: &HostRel,
     bulk_tail: bool,
     npages: u64,
@@ -360,7 +356,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
+pub fn sift_r3_pf_preagg_cell_counts_try(
     hdr_ver: u16,
     secs: &mut [CSecInput],
     nsec: &mut c_int,
@@ -378,7 +374,7 @@ pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
 
 /// Gives back the blocks of a part that no manifest names. What it cannot read or release is left to the sweep of
 /// orphaned blocks.
-pub unsafe fn sift_r3_pf_abandon_quiet(
+pub fn sift_r3_pf_abandon_quiet(
     rel: &HostRel,
     part_gen: u64,
     part_id: u32,
@@ -505,7 +501,7 @@ impl PartWriter {
     }
 }
 
-pub unsafe fn sift_r3_pf_page_expect_try(
+pub fn sift_r3_pf_page_expect_try(
     rel: &HostRel,
     page: &[u8; BLCKSZ],
     blk: u32,
@@ -526,7 +522,7 @@ pub unsafe fn sift_r3_pf_page_expect_try(
     r.value = part_gen;
     unsafe { r.read_result() }
 }
-pub unsafe fn sift_r3_pf_tier_host_open_try(
+pub fn sift_r3_pf_tier_host_open_try(
     rel: &HostRel,
     part_gen: u64,
 ) -> Result<(&[u8], Option<PgRef<'_, SiftTierRemote>>, u32), SiftError> {
@@ -540,11 +536,7 @@ pub unsafe fn sift_r3_pf_tier_host_open_try(
         ))
     }
 }
-pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
-    rel: &HostRel,
-    blk: u32,
-    page: &[u8; BLCKSZ],
-) -> Result<(), SiftError> {
+pub fn sift_r3_pf_write_moved_hdr_page_try(rel: &HostRel, blk: u32, page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         context: page.as_ptr().cast_mut().cast(),
         oid: blk,

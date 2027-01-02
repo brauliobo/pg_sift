@@ -105,7 +105,7 @@ pub(crate) fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: &mut Sift
 fn set_put_varint(dist: &mut SiftPartBuf, v: u64) {
     let mut tmp = Vec::with_capacity(10);
     put_varint(&mut tmp, v);
-    let _ = unsafe { part_buf_append(dist, &tmp) };
+    let _ = part_buf_append(dist, &tmp);
 }
 pub(crate) fn sift_preagg_set_put(sw: &mut SiftPreaggSetWriter, value: i64, mult: u32) {
     unsafe {

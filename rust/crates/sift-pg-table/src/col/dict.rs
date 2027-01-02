@@ -29,7 +29,7 @@ pub fn cdict_len(d: &SiftCDictC, code: u32) -> u32 {
     unsafe { CDictView::from_ref(d) }.entry_len(code)
 }
 #[inline]
-pub unsafe fn cdict_slice<'a>(d: &'a SiftCDictC, code: u32) -> &'a [u8] {
+pub fn cdict_slice<'a>(d: &'a SiftCDictC, code: u32) -> &'a [u8] {
     // SAFETY: caller guarantees `d`'s arrays are valid for `d.n` and `d.nbytes`.
     unsafe { CDictView::from_ref(d) }.entry_bytes(code)
 }

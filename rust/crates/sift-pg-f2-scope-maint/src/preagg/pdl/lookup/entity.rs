@@ -158,7 +158,7 @@ pub struct SiftHostLookupBeginForIndexArgs {
     pub schema_out: *mut *const CColSchema,
     pub row_card_out: *mut *mut u8,
 }
-pub unsafe fn sift_host_lookup_begin_for_index(
+pub fn sift_host_lookup_begin_for_index(
     SiftHostLookupBeginForIndexArgs {
         index,
         ncols,

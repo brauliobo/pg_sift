@@ -47,7 +47,7 @@ where
 /// The rows of the column in this granule, or its elements.
 fn chunk_values(v: &CGranuleView, col: c_int) -> Result<usize, sift_host::SiftError> {
     let mut len = 0;
-    unsafe { sift_rs_granule_chunk_len(v, col, &mut len) }?;
+    sift_rs_granule_chunk_len(v, col, &mut len)?;
     Ok(len.max(0) as usize)
 }
 pub extern "C" fn sift_chunk_open_a(
@@ -137,7 +137,7 @@ pub extern "C" fn sift_granule_chunk_len_a(
     col: c_int,
     len: &mut c_int,
 ) -> bool {
-    run_in_arena(a, err, true, || unsafe { sift_rs_granule_chunk_len(v, col, len) })
+    run_in_arena(a, err, true, || sift_rs_granule_chunk_len(v, col, len))
 }
 pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
     a: &mut CArena,

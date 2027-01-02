@@ -188,7 +188,7 @@ pub(crate) fn sift_granule_open_part(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn sift_part_granule_dir<'a>(
+pub fn sift_part_granule_dir<'a>(
     rel: &sift_abi::HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
 ) -> &'a [CGranuleDesc] {

@@ -30,7 +30,7 @@ unsafe extern "C" {
 ///
 /// # Safety
 /// The relation is open, and the call is one that may raise.
-pub unsafe fn sift_tbl_read_rules(rel: &sift_abi::HostRel) -> (bool, Option<FetchOrder>) {
+pub fn sift_tbl_read_rules(rel: &sift_abi::HostRel) -> (bool, Option<FetchOrder>) {
     // SAFETY: as the caller promises, and the operations of a format are statics.
     unsafe {
         if !sift_tbl_is_table(rel.as_ptr()) {

@@ -249,6 +249,6 @@ pub(super) fn sift_r3_p1_zstd_compress_zdict(
 }
 pub use crate::f2::storage::leaf::pg_mcxt_mem_allocated as sift_r3_p1_ctx_mem_allocated;
 #[inline]
-pub unsafe fn sift_r3_p1_mem_delete_release(cx: &HostMemCtx) {
+pub fn sift_r3_p1_mem_delete_release(cx: &HostMemCtx) {
     unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx.as_ptr()) };
 }

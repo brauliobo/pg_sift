@@ -250,7 +250,7 @@ pub fn sift_r3_granule_filter_compressed_live(
     live: Option<&[u64]>,
     out: &mut [u64],
 ) -> Result<c_int, sift_host::SiftError> {
-    unsafe { granule_filter_ex_impl(sift_cfstr_memo_active(), v, cp, live, out, None, None) }
+    granule_filter_ex_impl(sift_cfstr_memo_active(), v, cp, live, out, None, None)
 }
 pub unsafe extern "C" fn sift_cf_cc_filter_a(
     a: &mut CArena,

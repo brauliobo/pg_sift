@@ -304,7 +304,7 @@ pub fn sift_source_begin(c: &mut CSiftSourceCursor, e: &SiftPartitionEntry) {
         }
     }
 }
-pub unsafe fn sift_source_close(c: &mut CSiftSourceCursor) {
+pub fn sift_source_close(c: &mut CSiftSourceCursor) {
     unsafe { free_opt(core::mem::replace(&mut c.image, ptr::null_mut())) };
 }
 pub(crate) fn source_next_inner(

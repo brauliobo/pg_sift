@@ -223,7 +223,7 @@ pub(crate) fn gorder_head<'s>(
     let mut buf = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
     seg.read(gr.at + u64::from(d.off), &mut buf[..klen8 + alen8])?;
     // SAFETY: `buf` holds `klen8 + alen8 + SIFT_COL_PAD` bytes; `key`/`addr` have room for `m`.
-    let ok = unsafe {
+    let ok = {
         sift_cgord_decode(SiftCgordDecodeArgs {
             kb: &buf[..d.klen as usize],
             ab: &buf[klen8..klen8 + d.alen as usize],

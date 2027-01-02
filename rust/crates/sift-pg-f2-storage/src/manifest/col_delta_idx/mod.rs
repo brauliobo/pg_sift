@@ -74,7 +74,7 @@ pub use sift_pg_table::types::SiftCdGroupCellFn;
 fn patch_cell_cmp(a: &CSiftColDeltaPatch, b: &CSiftColDeltaPatch) -> Ordering {
     a.attnum.cmp(&b.attnum).then_with(|| a.row_ordinal.cmp(&b.row_ordinal))
 }
-pub unsafe fn patch_next<'a>(it: &mut CSiftColDeltaPatchIter) -> Option<&'a CSiftColDeltaPatch> {
+pub fn patch_next<'a>(it: &mut CSiftColDeltaPatchIter) -> Option<&'a CSiftColDeltaPatch> {
     next_run(it).first()
 }
 pub(super) fn next_run<'a>(it: &mut CSiftColDeltaPatchIter) -> &'a [CSiftColDeltaPatch] {

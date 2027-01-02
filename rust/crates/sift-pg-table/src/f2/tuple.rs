@@ -118,7 +118,7 @@ fn check_attributes(desc: &sift_abi::PgTupleDesc, values: usize, nulls: usize) -
     }
     Ok(())
 }
-pub unsafe fn form_index_tuple<'a>(
+pub fn form_index_tuple<'a>(
     desc: &'a sift_abi::PgTupleDesc,
     values: &mut [u64],
     nulls: &mut [bool],

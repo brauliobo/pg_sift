@@ -341,7 +341,7 @@ pub(crate) unsafe fn gc_f_free_bufs(HostFSlot { off, bytes_buf: bb, f8, .. }: Ho
         }
     }
 }
-pub unsafe fn gc_f_drop_unkept() {
+pub fn gc_f_drop_unkept() {
     let mut s = CACHE_CX.get();
     if !s.gc_fu_cx.is_null() {
         let cx = s.gc_fu_cx;
@@ -378,7 +378,7 @@ pub(crate) fn gc_b_key(rel: &HostRel, pin: &CSiftF2PartPin, blk: u32) -> (BKey, 
     let (locator, hash) = cache_relation(rel);
     (BKey { locator, part_gen: pin.part_gen, header_blk: pin.desc.get().header_blk, blk }, pin.uncached.get(), hash)
 }
-pub unsafe fn gc_b_drop_unkept() {
+pub fn gc_b_drop_unkept() {
     unsafe {
         let mut s = CACHE_CX.get();
         let o = s.gc_bu_blk;

@@ -193,7 +193,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
         });
     }
 }
-pub unsafe fn cdio_dir_newest_data_try(d: &DiskChainRs, dh: u32) -> Result<u32, SiftError> {
+pub fn cdio_dir_newest_data_try(d: &DiskChainRs, dh: u32) -> Result<u32, SiftError> {
     unsafe { cddir_newest_data_rs(&*d.rel, (*d.entry).part_id as u32, dh) }
 }
 pub fn sift_col_delta_disk_writer(d: &mut DiskChainRs) -> CSiftColDeltaWriter {

@@ -285,7 +285,7 @@ pub struct SiftPreaggV2CubeGranuleArgs {
     pub ncells: *mut u32,
     pub cflags: *mut u8,
 }
-pub unsafe fn sift_preagg_v2_cube_granule(
+pub fn sift_preagg_v2_cube_granule(
     SiftPreaggV2CubeGranuleArgs {
         cd,
         sketches,

@@ -46,7 +46,7 @@ fn untimed_contribution_preserves_excluded_rows_without_day_blocks() {
     for include in [false, true] {
         let mut bytes = Vec::new();
         let excl = include.then_some((&excluded, &mut months, None));
-        unsafe { sift_rs_f2a_pcontrib_encode(&all, None, None, excl, &mut bytes) }.unwrap();
+        sift_rs_f2a_pcontrib_encode(&all, None, None, excl, &mut bytes).unwrap();
         let hdr: SiftScopePartContribBlobHdrC = Section::from(bytes.as_slice()).read(0).unwrap();
         assert!(hdr.all_len > 0);
         assert_eq!((hdr.nmonths, hdr.months_len, hdr.days_len, hdr.flags), (0, 0, 0, 0));

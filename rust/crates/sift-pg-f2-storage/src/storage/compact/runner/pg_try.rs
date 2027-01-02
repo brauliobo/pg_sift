@@ -315,19 +315,17 @@ pub fn sift_col_delta_fold_gens(
     all: bool,
     out: &mut [core::mem::MaybeUninit<u64>],
 ) -> c_int {
-    unsafe {
-        assert_eq!(out.len(), parts.len());
-        crate::host::sift_col_delta_fold_gens(crate::host::SiftColDeltaFoldGensArgs {
-            r: rel.as_ptr().cast(),
-            e: core::ptr::from_ref(e).cast(),
-            p: parts.as_ptr().cast(),
-            np: parts.len() as c_int,
-            hz: sift_pg_core::sys::common::CFullTransactionId { value: horizon },
-            fs: all,
-            g: out.as_mut_ptr().cast(),
-            ng: 0,
-        })
-    }
+    assert_eq!(out.len(), parts.len());
+    crate::host::sift_col_delta_fold_gens(crate::host::SiftColDeltaFoldGensArgs {
+        r: rel.as_ptr().cast(),
+        e: core::ptr::from_ref(e).cast(),
+        p: parts.as_ptr().cast(),
+        np: parts.len() as c_int,
+        hz: sift_pg_core::sys::common::CFullTransactionId { value: horizon },
+        fs: all,
+        g: out.as_mut_ptr().cast(),
+        ng: 0,
+    })
 }
 pub fn sift_col_delta_gc(
     rel: &HostRel,

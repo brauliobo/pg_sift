@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc
         Ok(sift_rs_f2_scan_pin(&*rel, &*d, part_id)?.as_ptr().cast())
     })
 }
-pub unsafe fn sift_f2_exc_blocks_part_pred(
+pub fn sift_f2_exc_blocks_part_pred(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     def: Option<&CColDef>,

@@ -205,7 +205,7 @@ pub(crate) fn dict_tsig_check(
             "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
         )));
     }
-    let want = unsafe { sift_cdict_tsig(d, lr.sig_lg) };
+    let want = sift_cdict_tsig(d, lr.sig_lg);
     let mut have = vec![0u8; want.len()];
     seg.read(lr.sig_at, &mut have)?;
     if want != have {

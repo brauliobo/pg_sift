@@ -268,37 +268,35 @@ fn load_elem_leaf_from_view(
     erows: &[u16],
     lf: &mut ElemPatchLeaf,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let v = v.raw();
-        let (nelem, col) = (erows.len(), leaf as c_int);
-        lf.present = true;
-        lf.cnt = nelem as u32;
-        lf.kind = kind;
-        lf.isnull.resize(nelem, false);
-        match kind {
-            SIFT_CELL_INT => {
-                lf.i.resize(nelem, 0);
-                sift_rs_granule_point_ints(v, col, erows, &mut lf.i, &mut lf.isnull)?;
-            }
-            SIFT_CELL_F8 => {
-                lf.f.resize(nelem, 0.0);
-                sift_rs_granule_point_f8(v, col, erows, &mut lf.f, &mut lf.isnull)?;
-            }
-            SIFT_CELL_STR => {
-                let mut sc = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; nelem];
-                sift_rs_granule_point_strs(v, col, erows, &mut sc)?;
-                lf.s.resize(nelem, ptr::null());
-                lf.slen.resize(nelem, 0);
-                for (i, c) in sc.iter().enumerate() {
-                    lf.isnull[i] = c.isnull;
-                    lf.s[i] = c.p;
-                    lf.slen[i] = c.len;
-                }
-            }
-            _ => return Ok(false),
+    let v = v.raw();
+    let (nelem, col) = (erows.len(), leaf as c_int);
+    lf.present = true;
+    lf.cnt = nelem as u32;
+    lf.kind = kind;
+    lf.isnull.resize(nelem, false);
+    match kind {
+        SIFT_CELL_INT => {
+            lf.i.resize(nelem, 0);
+            sift_rs_granule_point_ints(v, col, erows, &mut lf.i, &mut lf.isnull)?;
         }
-        Ok(true)
+        SIFT_CELL_F8 => {
+            lf.f.resize(nelem, 0.0);
+            sift_rs_granule_point_f8(v, col, erows, &mut lf.f, &mut lf.isnull)?;
+        }
+        SIFT_CELL_STR => {
+            let mut sc = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; nelem];
+            sift_rs_granule_point_strs(v, col, erows, &mut sc)?;
+            lf.s.resize(nelem, ptr::null());
+            lf.slen.resize(nelem, 0);
+            for (i, c) in sc.iter().enumerate() {
+                lf.isnull[i] = c.isnull;
+                lf.s[i] = c.p;
+                lf.slen[i] = c.len;
+            }
+        }
+        _ => return Ok(false),
     }
+    Ok(true)
 }
 fn load_scalar_patch_leaf(offer: &GranuleOffer<'_>, leaf: usize, row: u16, lf: &mut ElemPatchLeaf) {
     if !offer.has_patch() || lf.present {

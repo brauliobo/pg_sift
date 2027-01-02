@@ -29,7 +29,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_shred::dyn_jsonb::DynBuilder;
 use sift_shred::jsonb::JsonbContainer;
-pub unsafe fn sift_r3_dyn_probe_rel_try(
+pub fn sift_r3_dyn_probe_rel_try(
     rel: &HostRel,
     pin: &CPartIn,
     secs: &[CSecInput],
@@ -263,7 +263,7 @@ impl<'a> DynColumns<'a> {
     fn len(&self, col: c_int) -> Result<usize, SiftError> {
         let mut n = 0;
         // SAFETY: the granule is open.
-        unsafe { sift_rs_granule_chunk_len(&self.view, col, &mut n)? };
+        sift_rs_granule_chunk_len(&self.view, col, &mut n)?;
         Ok(n.max(0) as usize)
     }
 
@@ -284,12 +284,12 @@ impl<'a> DynColumns<'a> {
 
     fn ints(&self, col: c_int) -> Result<Vec<Option<i64>>, SiftError> {
         // SAFETY: the granule is open and both slices have a place for each value of the column.
-        self.values(col, 0, |out, nulls| unsafe { sift_rs_granule_ints(&self.view, col, out, nulls) })
+        self.values(col, 0, |out, nulls| sift_rs_granule_ints(&self.view, col, out, nulls))
     }
 
     fn floats(&self, col: c_int) -> Result<Vec<Option<f64>>, SiftError> {
         // SAFETY: as in `ints`.
-        self.values(col, 0.0, |out, nulls| unsafe { sift_rs_granule_f8(&self.view, col, out, nulls) })
+        self.values(col, 0.0, |out, nulls| sift_rs_granule_f8(&self.view, col, out, nulls))
     }
 
     fn strings(&self, col: c_int) -> Result<Vec<Option<&'a [u8]>>, SiftError> {
@@ -297,7 +297,7 @@ impl<'a> DynColumns<'a> {
         let mut cells = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; len];
         if len > 0 {
             // SAFETY: as in `ints`.
-            unsafe { sift_rs_granule_strs_range(&self.view, col, 0, len as c_int, true, &mut cells)? };
+            sift_rs_granule_strs_range(&self.view, col, 0, len as c_int, true, &mut cells)?;
         }
         // SAFETY: a cell points into the granule or into `cx`; both live for `'a`.
         let bytes =
@@ -309,7 +309,7 @@ impl<'a> DynColumns<'a> {
         let mut tags = vec![0u8; self.len(col)?];
         if !tags.is_empty() {
             // SAFETY: as in `ints`.
-            unsafe { sift_rs_granule_tags(&self.view, col, &mut tags)? };
+            sift_rs_granule_tags(&self.view, col, &mut tags)?;
         }
         Ok(tags)
     }
@@ -322,9 +322,9 @@ impl<'a> DynColumns<'a> {
         read: impl FnOnce(&[u8]) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
         let mut reader = CExcReader::default();
-        let found = unsafe { sift_rs_granule_exc_payload_in(&self.view, col, row as c_int, &mut reader) };
+        let found = sift_rs_granule_exc_payload_in(&self.view, col, row as c_int, &mut reader);
         let read = found.and_then(|bytes| read(bytes.unwrap_or_default()));
-        unsafe { sift_exc_reader_close(&mut reader) };
+        sift_exc_reader_close(&mut reader);
         read
     }
 }
@@ -495,7 +495,7 @@ unsafe fn add_table_rows(
 /// # Safety
 /// `rel` and the store of `probe` are open, `record` has `len` bytes of the granule `desc`, and `dicts` is null or a
 /// part with the dictionaries. `cx` is the current context.
-pub unsafe fn dyn_add_granule(
+pub fn dyn_add_granule(
     rel: &HostRel,
     probe: &CDynProbe,
     dicts: Option<crate::storage::abi::PartViewRef<'_>>,

@@ -63,11 +63,11 @@ pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32
     reserve_test_key(stripe, id, xid)
 }
 /* ---- Xform / L0 group-commit / Uniq filter PG hooks (f2_storage_pg_xform.c) ---- */
-pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
+pub fn sift_f2d_part_stripe_lock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, mode: 1, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
+pub fn sift_f2d_part_stripe_unlock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
 }

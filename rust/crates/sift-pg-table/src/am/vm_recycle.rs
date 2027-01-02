@@ -40,31 +40,29 @@ pub fn sift_tbl_vm_recycle_exit_cb() {
     }
 }
 pub fn sift_tbl_vm_recycle_pop(rel: &HostRel, want: u64, min_want: u64, got: &mut u64, resv_token: &mut u64) -> u32 {
-    unsafe {
-        *got = 0;
-        *resv_token = 0;
-        let mut loc = RelFileLocator::default();
-        let is_temp = vmr_rel_loc_temp(rel, &mut loc);
-        if want == 0 || is_temp || !vmr_attach(false) {
-            return INVALID_BLOCK_NUMBER;
-        }
-        vmr_register_exit();
-        let (mut out, mut take, mut token) = (INVALID_BLOCK_NUMBER, 0, 0);
-        let h = vm_recycle_hash64(loc);
-        let _ = vmr_mutate(&loc, h, false, |pool| (out, take, token) = pool.pop_lowest(want, min_want.max(1)));
-        if out != INVALID_BLOCK_NUMBER && take > 0 {
-            ACTIVE_RESV.with(|c| c.borrow_mut().set(loc, token));
-            *resv_token = token;
-            *got = u64::from(take);
-        }
-        out
+    *got = 0;
+    *resv_token = 0;
+    let mut loc = RelFileLocator::default();
+    let is_temp = vmr_rel_loc_temp(rel, &mut loc);
+    if want == 0 || is_temp || !vmr_attach(false) {
+        return INVALID_BLOCK_NUMBER;
     }
+    vmr_register_exit();
+    let (mut out, mut take, mut token) = (INVALID_BLOCK_NUMBER, 0, 0);
+    let h = vm_recycle_hash64(loc);
+    let _ = vmr_mutate(&loc, h, false, |pool| (out, take, token) = pool.pop_lowest(want, min_want.max(1)));
+    if out != INVALID_BLOCK_NUMBER && take > 0 {
+        ACTIVE_RESV.with(|c| c.borrow_mut().set(loc, token));
+        *resv_token = token;
+        *got = u64::from(take);
+    }
+    out
 }
 pub fn sift_tbl_vm_recycle_confirm(loc: RelFileLocator, resv_token: u64) {
     if resv_token == 0 {
         return;
     }
-    unsafe {
+    {
         sift_rs_vm_resv_clear(loc, resv_token);
         if !vmr_attach(false) {
             return;
@@ -75,7 +73,7 @@ pub fn sift_tbl_vm_recycle_confirm(loc: RelFileLocator, resv_token: u64) {
 }
 fn recycle_snapshot(rel: &HostRel) -> Option<CSiftVblkRelPool> {
     let mut loc = RelFileLocator::default();
-    if unsafe { vmr_rel_loc_temp(rel, &mut loc) } {
+    if vmr_rel_loc_temp(rel, &mut loc) {
         return None;
     }
     vmr_lookup_copy(&loc)
@@ -85,7 +83,7 @@ pub fn sift_tbl_vm_recycle_gen(rel: &HostRel) -> u64 {
 }
 pub fn sift_tbl_vm_recycle_drain_runs(rel: &HostRel) {
     let mut loc = RelFileLocator::default();
-    unsafe {
+    {
         if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return;
         }
@@ -105,7 +103,7 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_drop_rel(loc: *const RelFileLocator
 }
 pub extern "C" fn sift_tbl_vm_recycle_drop_db(db: u32) {
     sift_rs_vm_resv_clear_db(db);
-    unsafe {
+    {
         if vmr_attach(false) {
             vmr_delete_db(db);
         }

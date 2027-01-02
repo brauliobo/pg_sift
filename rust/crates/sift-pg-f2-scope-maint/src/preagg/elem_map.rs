@@ -24,7 +24,7 @@ pub struct SiftPagPlanDerivedArgs {
     pub raw: *const c_int,
     pub row_card: *const u8,
 }
-pub unsafe fn sift_pag_plan_derived(
+pub fn sift_pag_plan_derived(
     SiftPagPlanDerivedArgs { rows, dicts, plan, fk, month, nout, raw, row_card }: SiftPagPlanDerivedArgs,
 ) -> bool {
     unsafe {

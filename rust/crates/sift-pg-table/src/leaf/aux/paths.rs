@@ -97,15 +97,15 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
                     d.name = nm.as_ptr();
                     metas.push(d);
                 }
-                unsafe { sift_rs_tbl_f2_paths_distinct(rel, &metas, Some(nm)) }?;
+                sift_rs_tbl_f2_paths_distinct(rel, &metas, Some(nm))?;
             }
             n += k;
         }
         Ok(n)
     })
 }
-pub unsafe fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
+pub fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
+    crate::leaf::ddl::ddl_flush_all_slabs_try(rel)?;
     let rid = crate::leaf::rel_id(rel);
     unsafe { sift_f2_rel_invalidate(rid) };
     unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
@@ -151,7 +151,7 @@ pub fn pth_add_leaves_try(
         Ok(n + k)
     }
 }
-pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool, SiftError> {
+pub fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool, SiftError> {
     unsafe {
         let cur = sift_r3_mcxt_current();
         let snap = sift_plan_cache_get(rel.as_ptr(), cur);
@@ -185,7 +185,7 @@ pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool,
     }
 }
 /* ---- Wide Blob host hooks ---- */
-pub unsafe fn blob_read_extents_try(
+pub fn blob_read_extents_try(
     rel: &sift_abi::HostRel,
     page_gen: u64,
     exts: &[CSiftExtent],
@@ -231,7 +231,7 @@ pub unsafe fn blob_read_extents_try(
         Ok(done)
     }
 }
-pub unsafe fn blob_decompress_datum_try(
+pub fn blob_decompress_datum_try(
     rel: &sift_abi::HostRel,
     stored: &[u8],
     rlen: u32,

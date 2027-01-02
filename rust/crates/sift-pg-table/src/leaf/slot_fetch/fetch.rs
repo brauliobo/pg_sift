@@ -474,7 +474,7 @@ pub(crate) unsafe fn ft_index_finish_try(
         let stype = crate::leaf::snap_type_of(snap);
         let dead = if !found && stype == SNAPSHOT_MVCC {
             let vis = global_vis_test_for(rel)?;
-            unsafe { sift_row_dead_to_all(rel, Some(vis), tid).0 }
+            sift_row_dead_to_all(rel, Some(vis), tid).0
         } else {
             false
         };

@@ -67,7 +67,7 @@ impl SiftDerivedListPart {
     ///
     /// # Safety
     /// `where_str` is null or a string that outlives the part.
-    pub unsafe fn stamped(
+    pub fn stamped(
         source: &HostRel,
         hdr: &SiftDerivedListHdr,
         where_str: Option<&CStr>,

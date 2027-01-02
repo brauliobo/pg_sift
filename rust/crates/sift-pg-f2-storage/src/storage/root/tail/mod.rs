@@ -281,7 +281,7 @@ pub extern "C" fn sift_f2_tail_relocate(
         lock_skipped: ptr::null_mut(),
     });
 }
-pub unsafe fn sift_tail_write_below_cut<T>(
+pub fn sift_tail_write_below_cut<T>(
     rel: &HostRel,
     want_blocks: u64,
     cut: u32,

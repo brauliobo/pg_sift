@@ -70,11 +70,7 @@ fn forget_file(rel: &HostRel) {
         sift_tbl_vm_recycle_drop_rel(&sloc);
     }
 }
-pub unsafe fn am_set_new_filelocator_try(
-    rel: &HostRel,
-    nl: &CRelFileLocator,
-    pers: c_char,
-) -> Result<(u32, u32), SiftError> {
+pub fn am_set_new_filelocator_try(rel: &HostRel, nl: &CRelFileLocator, pers: c_char) -> Result<(u32, u32), SiftError> {
     if BLCKSZ != 8192 {
         return Err(raise_pg_err(
             TABLE_ERR_FEATURE_NOT_SUPPORTED,
@@ -112,7 +108,7 @@ pub unsafe fn am_set_new_filelocator_try(
     }
     Ok((created.xmin, created.oldest))
 }
-pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     forget_file(rel);
     let sloc = crate::leaf::rel_locator(rel);
     sift_tbl_rowlock_forget_rel(&sloc)?;
@@ -126,7 +122,7 @@ pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError>
     crate::f2::pg::invalidate_relation(rel.as_ptr())?;
     Ok(())
 }
-pub unsafe fn am_copy_data_try(rel: &HostRel, nl: &CRelFileLocator) -> Result<(), sift_host::SiftError> {
+pub fn am_copy_data_try(rel: &HostRel, nl: &CRelFileLocator) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_stage_flush_with_deletes(rel)?;
         forget_file(rel);
@@ -134,7 +130,7 @@ pub unsafe fn am_copy_data_try(rel: &HostRel, nl: &CRelFileLocator) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn am_estimate_size_try(rel: &HostRel, widths: Option<&mut [i32]>) -> Result<(u32, f64, f64), SiftError> {
+pub fn am_estimate_size_try(rel: &HostRel, widths: Option<&mut [i32]>) -> Result<(u32, f64, f64), SiftError> {
     let mut av = 0.0;
     let (mut u1, mut u2) = (0u32, 0u32);
     unsafe { sift_tbl_vm_fractions(rel, 0, &mut u1, &mut u2, &mut av) };

@@ -246,7 +246,7 @@ pub fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn def_build_col_remap_try<'a>(
+pub fn def_build_col_remap_try<'a>(
     store: &'a CSiftF2Store,
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,

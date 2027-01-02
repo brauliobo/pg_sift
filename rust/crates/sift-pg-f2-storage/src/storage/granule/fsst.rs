@@ -118,7 +118,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_fsst_chunk_open(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::SiftError> {
+pub fn sift_rs_fsst_chunk_open(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::SiftError> {
     unsafe {
         match chunk_open_impl(c, f) {
             Ok(true) => Ok(true),
@@ -186,13 +186,11 @@ fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::
     Ok(())
 }
 fn open_fsst_chunk<'a>(c: &CChunk, f: &'a mut CFsstChunk) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
-    unsafe {
-        let ok = sift_rs_fsst_chunk_open(c, f)?;
-        if !ok {
-            return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
-        }
-        Ok(f)
+    let ok = sift_rs_fsst_chunk_open(c, f)?;
+    if !ok {
+        return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
     }
+    Ok(f)
 }
 pub(crate) fn sift_rs_fsst_chunk_offsets_for(
     fr: &mut CFsstChunk,

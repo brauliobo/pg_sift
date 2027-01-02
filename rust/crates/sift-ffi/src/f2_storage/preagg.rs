@@ -30,7 +30,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
                                   cells,
                                   dist,
                                   ncells,
-                                  cflags| unsafe {
+                                  cflags| {
         crate::f2::preagg::api::engine_v2::sift_preagg_v2_cube_granule(
             crate::f2::preagg::api::engine_v2::SiftPreaggV2CubeGranuleArgs {
                 cd,
@@ -59,7 +59,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_derived_sort_put: crate::f2::preagg::derived_ledger_api::dir::sift_derived_sort_put,
     sift_preagg_distinct_unpack: crate::f2::preagg::distinct::sift_preagg_distinct_unpack,
     sift_preagg_distinct_remap: crate::f2::preagg::distinct_write::sift_preagg_distinct_remap,
-    sift_pag_plan_derived: |rows, dicts, plan, fk, month, nout, raw, row_card| unsafe {
+    sift_pag_plan_derived: |rows, dicts, plan, fk, month, nout, raw, row_card| {
         crate::f2::preagg::elem_map::sift_pag_plan_derived(crate::f2::preagg::elem_map::SiftPagPlanDerivedArgs {
             rows,
             dicts,
@@ -129,7 +129,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
                                        cx,
                                        owns_cache_out,
                                        schema_out,
-                                       row_card_out| unsafe {
+                                       row_card_out| {
         crate::f2::preagg::pdl::lookup::sift_host_lookup_begin_for_index(
             crate::f2::preagg::pdl::lookup::SiftHostLookupBeginForIndexArgs {
                 index,
@@ -165,7 +165,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_soa_gran_pack: crate::f2::preagg::soa_pack::sift_preagg_soa_gran_pack,
     sift_preagg_soa_should_use: crate::f2::preagg::soa_pack::sift_preagg_soa_should_use,
     sift_preagg_v2_assemble: crate::f2::preagg::soa_pack::sift_preagg_v2_assemble,
-    sift_preagg_v2_assemble_packed: |ncubes, cube, sketches, ng, flags, use_soa, wdir, packed, nulls, dist, len| unsafe {
+    sift_preagg_v2_assemble_packed: |ncubes, cube, sketches, ng, flags, use_soa, wdir, packed, nulls, dist, len| {
         crate::f2::preagg::soa_pack::sift_preagg_v2_assemble_packed(
             crate::f2::preagg::soa_pack::SiftPreaggV2AssemblePackedArgs {
                 ncubes,

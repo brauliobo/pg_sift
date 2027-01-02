@@ -173,23 +173,19 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
     }
 }
 pub fn sift_r3_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
-    unsafe {
-        decode_column(gb, phys, kind)?;
-        sift_r3_gb_patch_try(gb, phys)?;
-        Ok(())
-    }
+    decode_column(gb, phys, kind)?;
+    sift_r3_gb_patch_try(gb, phys)?;
+    Ok(())
 }
 fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mut CF2Cell) -> Result<(), SiftError> {
     if kind == SIFT_CELL_INT as i32 {
-        unsafe {
-            sift_rs_granule_point_ints(
-                &gb.view,
-                phys,
-                &[row],
-                core::slice::from_mut(&mut c.i),
-                core::slice::from_mut(&mut c.isnull),
-            )?;
-        }
+        sift_rs_granule_point_ints(
+            &gb.view,
+            phys,
+            &[row],
+            core::slice::from_mut(&mut c.i),
+            core::slice::from_mut(&mut c.isnull),
+        )?;
     } else if kind == SIFT_CELL_F8 as i32 {
         sift_rs_granule_point_f8(
             &gb.view,
@@ -224,7 +220,7 @@ pub fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
 pub fn sift_f2_gbuf_bytes(gb: &CSiftF2GranuleBuf) -> usize {
     unsafe { sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast()) }
 }
-pub unsafe fn sift_f2_gbuf_unref(gb: &CSiftF2GranuleBuf) {
+pub fn sift_f2_gbuf_unref(gb: &CSiftF2GranuleBuf) {
     unsafe {
         gb.refcnt.set(gb.refcnt.get() - 1);
         let rc = gb.refcnt.get();
@@ -249,7 +245,7 @@ pub unsafe extern "C" fn sift_f2_pin_tidx(
         pg_call_res(Some(rel), || Ok(sift_r3_pin_tidx(PinnedRead { rel, pin: &*p_1.cast() })?.as_ptr()))
     }
 }
-pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Result<&[CSiftTidIndexEntry], SiftError> {
+pub fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Result<&[CSiftTidIndexEntry], SiftError> {
     unsafe {
         if pin.tidx.get().is_null() {
             let section = {
@@ -275,7 +271,7 @@ pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Resul
 pub fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
     pg_call_res(None, || sift_r3_gbuf_row_next(gb, tid, -1))
 }
-pub unsafe fn sift_f2_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) {
+pub fn sift_f2_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) {
     pg_call_res(None, || sift_r3_gbuf_decode(gb, phys, kind))
 }
 pub fn sift_r3_gbuf_cell(

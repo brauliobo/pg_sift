@@ -228,8 +228,7 @@ pub(crate) fn row_tuple_rs(
     drop(_old_mcxt);
     fill_res?;
     let relid = u64::from(crate::table::leaf::rel_id(g.rel));
-    let tup =
-        unsafe { crate::table::f2::tuple::form_index_tuple(g.desc, &mut g.values, &mut g.isnull, tid, relid as u32) }?;
+    let tup = crate::table::f2::tuple::form_index_tuple(g.desc, &mut g.values, &mut g.isnull, tid, relid as u32)?;
     g.rowcxt.reset()?;
     crate::dml::heap_tuple::HeapTuple::from_owned(Some(tup))
 }

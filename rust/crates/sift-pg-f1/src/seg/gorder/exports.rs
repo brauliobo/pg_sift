@@ -231,7 +231,7 @@ pub(crate) fn gord_seek_seek(
         let mut pg = plain_leaf(seg, col)?;
         let pcol = col - seg.columns().len() as c_int;
         // SAFETY: `s` is initialized and `pos` holds `SIFT_CGORD_CAP`.
-        unsafe { sift_cgord_pos_decode(&s, b, &mut pos) };
+        sift_cgord_pos_decode(&s, b, &mut pos);
         let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
             let (k, _) = plain_get(seg, &mut pg, pcol, pos[mid] as u64)?;
             Ok(if after { k <= key } else { k < key })

@@ -115,17 +115,15 @@ pub fn sift_col_digest_cols(
     cols: &[CColIn],
     nrows: c_int,
 ) -> Result<Option<Vec<CTransformColDigest>>, sift_host::SiftError> {
-    unsafe {
-        if cols.is_empty() {
-            return Ok(None);
-        }
-        let Some(store) = sift_f2d_store_open_try(rel)? else { return Ok(None) };
-        Ok(cols
-            .iter()
-            .enumerate()
-            .map(|(c, col)| digest_one_col(col, nrows, sift_f2d_store_delta_attnum(store, c as i32)))
-            .collect())
+    if cols.is_empty() {
+        return Ok(None);
     }
+    let Some(store) = sift_f2d_store_open_try(rel)? else { return Ok(None) };
+    Ok(cols
+        .iter()
+        .enumerate()
+        .map(|(c, col)| digest_one_col(col, nrows, sift_f2d_store_delta_attnum(store, c as i32)))
+        .collect())
 }
 pub fn sift_col_digest_rowbuf(
     rel: &HostRel,

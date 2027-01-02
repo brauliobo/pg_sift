@@ -21,7 +21,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_l0_slab_is_dir: crate::f2::storage::l0::ops::l0_api::sift_l0_slab_is_dir,
     sift_l0_slab_rows: crate::f2::storage::l0::ops::slab::sift_l0_slab_rows,
     sift_part_spec_stamp: crate::f2::storage::l0::ops::stage::stage_exports::sift_part_spec_stamp,
-    sift_pdel_idx_free: |px| unsafe {
+    sift_pdel_idx_free: |px| {
         crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(core::ptr::NonNull::new(px.cast()))
     },
     sift_pend_del_stamp: crate::f2::storage::l0::del::sift_pend_del_stamp,

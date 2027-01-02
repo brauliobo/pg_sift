@@ -398,7 +398,7 @@ pub unsafe fn sift_derived_list_raw_cube(dlp: *const SiftDerivedListPart) -> *mu
 pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
     unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
-pub unsafe fn sift_derived_list_granule_dependent(list: &SiftDerivedListPart, g: u32) -> bool {
+pub fn sift_derived_list_granule_dependent(list: &SiftDerivedListPart, g: u32) -> bool {
     load_deps(list);
     list.is_dependent(g)
 }

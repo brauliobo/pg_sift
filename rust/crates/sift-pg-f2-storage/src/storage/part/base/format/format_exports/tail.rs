@@ -70,14 +70,11 @@ pub fn sift_r3_part_open_desc<'a>(
 ) -> Result<PgBox<'a, CSiftPart>, SiftError> {
     let pgen = desc.part_gen;
     if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-        unsafe {
-            let (img, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, desc.part_gen)?;
-            let image = img.to_vec();
-            let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
-            let header =
-                PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, report_damage(rel, found)))?;
-            return keep_part(Some(rel), &header, remote);
-        }
+        let (img, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, desc.part_gen)?;
+        let image = img.to_vec();
+        let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
+        let header = PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, report_damage(rel, found)))?;
+        return keep_part(Some(rel), &header, remote);
     }
     let flags = u32::from(desc.flags);
     let packed = flags & SIFT_PART_FLAG_PACKED_SLOT != 0;

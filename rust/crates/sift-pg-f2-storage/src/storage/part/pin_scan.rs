@@ -135,7 +135,7 @@ pub struct SiftF2ExcBlocksPredArgs {
     pub g: u32,
     pub col: c_int,
 }
-pub unsafe fn sift_f2_exc_blocks_pred(
+pub fn sift_f2_exc_blocks_pred(
     SiftF2ExcBlocksPredArgs { rel, pin, part, def, pred, ex, nex, g, col }: SiftF2ExcBlocksPredArgs,
 ) -> bool {
     unsafe {
@@ -429,7 +429,7 @@ pub fn sift_rs_f2_pin_range_zone<'a>(
 ///
 /// # Safety
 /// `pin` is a pinned part of `rel` that stays pinned for `'a`.
-pub unsafe fn pin_dyn_part<'a>(
+pub fn pin_dyn_part<'a>(
     rel: &HostRel,
     state: &'a mut CSiftF2PartPin,
 ) -> Result<Option<&'a DynPart>, sift_host::SiftError> {

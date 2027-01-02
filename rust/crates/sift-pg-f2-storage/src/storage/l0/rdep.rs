@@ -100,7 +100,7 @@ pub fn sift_rdep_add_hash(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_i
         *builder.recs.add(idx) = SiftRdepRec { binding_id, key_hash, key_off: 0, slice_id, key_len: 0, domain, pad: 0 }
     };
 }
-pub unsafe fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
+pub fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
     {
         sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id)
     };

@@ -98,7 +98,7 @@ fn key_span<'a>(seg: Segment<'_>, cx: McxtRef<'a>) -> Result<Option<DamageSpan<'
     while !rest.is_empty() {
         let mut dim: SiftCHistDimC = FromZeros::new_zeroed();
         let at = buf.len() - rest.len();
-        let n = unsafe { sift_ktab_decode(seg.schema(), rest, scratch.mcxt(), &mut dim) };
+        let n = sift_ktab_decode(seg.schema(), rest, scratch.mcxt(), &mut dim);
         if n == 0 {
             return Err(seg_corrupt(format!("The key table at {at} of the section is malformed.")));
         }

@@ -72,7 +72,7 @@ pub(crate) fn read_slab_inner(
     }
     Ok(SlabRead { refs: false, gone: false, count, pages })
 }
-pub unsafe fn read_slab(
+pub fn read_slab(
     rel: &HostRel,
     part_id: u64,
     head: u32,

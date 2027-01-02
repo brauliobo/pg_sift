@@ -310,7 +310,7 @@ leaf_try!(SearchSysCache3, |r| {
     r.cost0 = days;
 });
 
-pub unsafe fn f2s_pg_datum_op(
+pub fn f2s_pg_datum_op(
     op: i32,
     fval: f64,
     lo: u64,
@@ -347,7 +347,7 @@ pub unsafe fn f2s_pg_datum_op(
     }
 }
 
-pub unsafe fn f2s_pg_tz_op(op: i32, value: i64) -> Result<(i64, i64, i64, i32), sift_host::SiftError> {
+pub fn f2s_pg_tz_op(op: i32, value: i64) -> Result<(i64, i64, i64, i32), sift_host::SiftError> {
     unsafe {
         if !(0..=3).contains(&op) {
             let Some(tz) = PgRef::from_raw(pg::session_timezone) else { return Ok((0, 0, 0, -1)) };

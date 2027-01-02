@@ -98,7 +98,7 @@ unsafe extern "C" fn mc_subxact_cb(ev: c_int, _s: u32, _p: u32, _arg: *mut c_voi
     sift_rs_mc_xact_event(ev, true);
 }
 /* ---- Mapcache hooks (`cd_mapcache.rs`, `cd_maint_orch.rs`) ---- */
-pub unsafe fn mc_register_hooks() {
+pub fn mc_register_hooks() {
     unsafe {
         sift_cache_register(&MC_KIND.0);
         sift_f2_invalidator_register(sift_rs_mc_invalidate);
@@ -109,10 +109,10 @@ pub unsafe fn mc_register_hooks() {
 pub fn mc_cache_commit() -> bool {
     unsafe { sift_cache_commit() }
 }
-pub unsafe fn mc_xid_in_snap(x: u32, v: &CSiftTblVis) -> Result<bool, SiftError> {
+pub fn mc_xid_in_snap(x: u32, v: &CSiftTblVis) -> Result<bool, SiftError> {
     unsafe { crate::leaf::cd_snap_xid_in(&*v.snap, x) }
 }
-pub unsafe fn mc_xid_settled_status(
+pub fn mc_xid_settled_status(
     v: &mut CSiftTblVis,
     x: u32,
     cur: &mut bool,
@@ -146,7 +146,7 @@ pub fn mc_map_ref_checked(map: Option<PgRef<'_, CSiftColDeltaPartMap>>, ng: u32)
     true
 }
 pub use crate::leaf::col_delta_part_map_ref as mc_map_ref;
-pub unsafe fn mc_req_info_try(rel: &HostRel, e: &CSiftPartitionEntry, v: &CSiftTblVis) -> CMapCacheReqInfo {
+pub fn mc_req_info_try(rel: &HostRel, e: &CSiftPartitionEntry, v: &CSiftTblVis) -> CMapCacheReqInfo {
     let HostRelFacts { loc, relhash: rh, flags: rfl, .. } = rel_info(rel);
     let sio = crate::leaf::snap_details(unsafe { &*v.snap }, false);
     unsafe {
@@ -201,7 +201,7 @@ pub fn cd_is_serializable() -> bool {
 pub fn cd_mem_trim(b: usize) {
     sift_mem_trim_if_free(b);
 }
-pub unsafe fn cd_mc_map_with_try<'a>(
+pub fn cd_mc_map_with_try<'a>(
     base: Option<PgRef<'a, CSiftColDeltaPartMap>>,
     goes: bool,
     c: PgRef<'_, CSiftColDeltaCollector>,
@@ -251,7 +251,7 @@ pub struct CdMcWatchReadReq<'a> {
     pub prune: &'a CSiftColDeltaPrune,
     pub visit: PageVisit<'a, WatchVisitFn>,
 }
-pub unsafe fn cd_mc_watch_read_try(
+pub fn cd_mc_watch_read_try(
     CdMcWatchReadReq { rel, entry, vt, ver, anchor, watch, prune, visit }: CdMcWatchReadReq<'_>,
     result: &mut CSiftColDeltaWatchRead,
 ) -> Result<bool, SiftError> {
@@ -402,7 +402,7 @@ pub fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, at_end: 
     }
     Ok(())
 }
-pub unsafe fn cdf_stage_event_try(
+pub fn cdf_stage_event_try(
     rel: Option<&HostRel>,
     st: PgRef<'_, CTxnStage>,
     ev: c_int,

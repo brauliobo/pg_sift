@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
 ///
 /// # Safety
 /// The sort is live and of records.
-pub unsafe fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftDerivedRecord) -> Result<(), SiftError> {
+pub fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftDerivedRecord) -> Result<(), SiftError> {
     // SAFETY: the caller upholds the same contract, and the record has the length that is given.
     unsafe {
         let handle = sift_pg_base::pg::borrow::PgRef::from_raw(sort.as_ptr().cast());

@@ -254,7 +254,7 @@ pub fn ddl_adopt_layout_try(tr: &HostRel, to: &mut CSiftF2Store, fr: &CSiftF2Sto
     }
     Ok(())
 }
-pub unsafe fn ddl_build_col_map_try<'a>(
+pub fn ddl_build_col_map_try<'a>(
     s: &'a CSiftF2Store,
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
@@ -333,7 +333,7 @@ pub unsafe fn ddl_build_col_map_try<'a>(
         Ok(sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(m)))
     }
 }
-pub unsafe fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_stage_flush(rel)?;
         let pk = upg_peek_try(rel)?;
@@ -376,7 +376,7 @@ impl Default for DdlBeforeErr {
         }
     }
 }
-pub unsafe fn ddl_before_try(
+pub fn ddl_before_try(
     rel: &HostRel,
     stmt: PgRef<'_, sift_pg_base::sys::pg::AlterTableStmt>,
 ) -> Result<DdlBeforeErr, sift_host::SiftError> {
@@ -508,14 +508,11 @@ pub unsafe fn ddl_before_try(
         Ok(DdlBeforeErr::default())
     }
 }
-pub unsafe fn ddl_after_try(
-    rel: &HostRel,
-    pt: Option<PgRef<'_, sift_abi::PgNode>>,
-) -> Result<(), sift_host::SiftError> {
+pub fn ddl_after_try(rel: &HostRel, pt: Option<PgRef<'_, sift_abi::PgNode>>) -> Result<(), sift_host::SiftError> {
     let io = crate::f2::pg::after_ddl(rel.as_ptr(), pt.map_or(ptr::null_mut(), |p| p.as_ptr().cast()))?;
     if !io.table {
         let rid = crate::leaf::rel_id(rel);
-        unsafe { sift_tbl_forget_catalogs(rid, true) };
+        sift_tbl_forget_catalogs(rid, true);
     } else if io.schema {
         check_publication_res(rel)?;
     } else if io.alter {

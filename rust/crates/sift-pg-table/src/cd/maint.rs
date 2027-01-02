@@ -87,7 +87,7 @@ pub fn sift_rs_cdf_build_batch(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cdf_release_run(cd: &mut CSiftColDeltaStage, ord: &[c_int]) -> Result<(), SiftError> {
+pub fn sift_rs_cdf_release_run(cd: &mut CSiftColDeltaStage, ord: &[c_int]) -> Result<(), SiftError> {
     unsafe {
         for &idx in ord {
             if !(*cd.items.add(idx as usize)).rec.is_null() {

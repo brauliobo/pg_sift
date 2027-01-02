@@ -63,7 +63,7 @@ pub extern "C" fn sift_fsm_suffix_blocks(rel: &HostRel, nblocks: u32, matured: &
 pub extern "C" fn sift_fsm_tail_pending_meta_blocks(rel: &HostRel, end: u32) -> u64 {
     pg_call_res(Some(rel), || tail_pending_meta_blocks(rel, end))
 }
-pub unsafe fn sift_fsm_tail_shrink(rel: &HostRel, relocated: bool) -> CSiftTailShrinkResult {
+pub fn sift_fsm_tail_shrink(rel: &HostRel, relocated: bool) -> CSiftTailShrinkResult {
     pg_call_res(Some(rel), || tail_shrink(rel, relocated))
 }
 pub fn sift_fsm_is_meta_block(rel: &HostRel, blk: u32) -> bool {

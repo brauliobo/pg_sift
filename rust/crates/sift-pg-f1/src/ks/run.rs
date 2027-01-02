@@ -104,19 +104,17 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<(), sif
     }
 }
 pub(crate) fn get_string(ks: &mut RsKeyStore, code: u32) -> Result<&[u8], sift_host::SiftError> {
-    unsafe {
-        if u64::from(code) >= ks.total {
-            refresh_view(ks)?;
-        }
-        if u64::from(code) >= ks.total {
-            return Err(ks_corrupt(ks.rel(), "a code is past the codes of the store"));
-        }
-        let idx = find_run_for_code(&ks.runs, u64::from(code));
-        let e = ks.runs[idx];
-        load_run(ks, &e)?;
-        let local = (u64::from(code) - e.sum_dl) as u32;
-        Ok(cdict_slice(ks.current_run(), local))
+    if u64::from(code) >= ks.total {
+        refresh_view(ks)?;
     }
+    if u64::from(code) >= ks.total {
+        return Err(ks_corrupt(ks.rel(), "a code is past the codes of the store"));
+    }
+    let idx = find_run_for_code(&ks.runs, u64::from(code));
+    let e = ks.runs[idx];
+    load_run(ks, &e)?;
+    let local = (u64::from(code) - e.sum_dl) as u32;
+    Ok(cdict_slice(ks.current_run(), local))
 }
 pub fn sift_rs_ks_open_epoch(store: u32, lock: i32, epoch: u64) -> Result<OpenKeyStore, sift_host::SiftError> {
     unsafe {

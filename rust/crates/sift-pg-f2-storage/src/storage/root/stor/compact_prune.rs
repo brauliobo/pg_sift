@@ -32,10 +32,10 @@ use sift_pg_col::am::index_options::CSiftColRel;
 const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
-pub unsafe fn sift_f2d_phase_compact_marks_overlap() {
+pub fn sift_f2d_phase_compact_marks_overlap() {
     unsafe { StoreLayout::run(7, 30) };
 }
-pub unsafe fn sift_f2d_compact_drop_row_wide_try(
+pub fn sift_f2d_compact_drop_row_wide_try(
     rel: &HostRel,
     rb: &CSiftRowBuf,
     row: c_int,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
         st
     }
 }
-pub unsafe fn sift_f2d_spool_read_desc_try(
+pub fn sift_f2d_spool_read_desc_try(
     source: &sift_abi::handles::SiftSpool,
     dst: &mut CSiftPartDesc,
 ) -> Result<(), SiftError> {
@@ -110,7 +110,7 @@ pub unsafe fn sift_f2d_spool_read_desc_try(
     };
     unsafe { r.read_result() }
 }
-pub unsafe fn sift_f2d_compact_read_one_input_try(
+pub fn sift_f2d_compact_read_one_input_try(
     rel: &HostRel,
     part_id: u64,
     hc: &mut crate::host::CXidHorizonCache,
@@ -166,7 +166,7 @@ pub(crate) fn can_join_entries(
         && a.total_bytes.saturating_add(b.total_bytes) < SIFT_PARTITION_MERGE_BYTES
         && a.key_hi == b.key_lo
 }
-pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_int, SiftError> {
+pub fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_int, SiftError> {
     unsafe { host_result!((crate::host::bindings().crt.sift_rs_r3_horizon_vac_acquire)(rel.as_ptr(), false)) }?;
     struct VacG<'a>(&'a HostRel);
     impl Drop for VacG<'_> {
@@ -242,12 +242,12 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_i
     }
     Ok(merged)
 }
-pub unsafe fn sift_f2d_store_open_try<'a>(
+pub fn sift_f2d_store_open_try<'a>(
     rel: &'a HostRel,
 ) -> Result<Option<&'a sift_pg_table::types::CSiftF2Store>, SiftError> {
     store_open_impl(rel).map(|p| unsafe { p.as_ptr().as_ref() })
 }
-pub unsafe fn sift_f2d_store_delta_attnum(store: &sift_pg_table::types::CSiftF2Store, c: c_int) -> i16 {
+pub fn sift_f2d_store_delta_attnum(store: &sift_pg_table::types::CSiftF2Store, c: c_int) -> i16 {
     unsafe {
         if c < store.ncols {
             let mut r = StoreLayout {
@@ -289,7 +289,7 @@ pub(crate) fn schema_of(index: &HostRel) -> Result<&CSiftColSchema, SiftError> {
         (*col).schema.cast::<CSiftColSchema>().as_ref().ok_or_else(|| SiftError::invariant("an index has no schema"))
     }
 }
-pub unsafe fn sift_f2d_tier_check_one_try(
+pub fn sift_f2d_tier_check_one_try(
     rel: &HostRel,
     tier_ref: &SiftTierPartRefC,
     msg_buf: &mut [c_char],
@@ -306,7 +306,7 @@ pub unsafe fn sift_f2d_tier_check_one_try(
     unsafe { r.tier_result() }?;
     Ok(r.mode)
 }
-pub unsafe fn sift_f2d_tier_raise_try(st_code: c_int, msg: &CStr, what: &CStr) -> Result<(), SiftError> {
+pub fn sift_f2d_tier_raise_try(st_code: c_int, msg: &CStr, what: &CStr) -> Result<(), SiftError> {
     let mut r = PartitionTier {
         partition: what.as_ptr().cast_mut().cast(),
         kind: 2,
@@ -316,7 +316,7 @@ pub unsafe fn sift_f2d_tier_raise_try(st_code: c_int, msg: &CStr, what: &CStr) -
     };
     unsafe { r.tier_result() }
 }
-pub unsafe fn sift_f2d_tier_host_prime_try(rel: &HostRel, parts: &[&CSiftPartDesc]) -> Result<(), SiftError> {
+pub fn sift_f2d_tier_host_prime_try(rel: &HostRel, parts: &[&CSiftPartDesc]) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
             let nu = parts.len();
@@ -375,7 +375,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(rel: &HostRel, parts: &[&CSiftPartDes
         })()
     }
 }
-pub unsafe fn sift_f2d_tier_host_pf_open_try<'a>(
+pub fn sift_f2d_tier_host_pf_open_try<'a>(
     rel: &HostRel,
     remote: &'a SiftTierRemote,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::handles::SiftTierPrefetch>>, SiftError> {
@@ -389,7 +389,7 @@ pub unsafe fn sift_f2d_tier_host_pf_open_try<'a>(
     unsafe { r.tier_result()? };
     Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.data.cast()) })
 }
-pub unsafe fn sift_f2d_tier_host_read_try(
+pub fn sift_f2d_tier_host_read_try(
     rel: &HostRel,
     remote: &SiftTierRemote,
     off: u64,
@@ -407,7 +407,7 @@ pub unsafe fn sift_f2d_tier_host_read_try(
     };
     unsafe { r.tier_result() }
 }
-pub unsafe fn sift_f2d_tier_host_read_ranges_try(
+pub fn sift_f2d_tier_host_read_ranges_try(
     rel: &HostRel,
     remote: &SiftTierRemote,
     ranges: &[crate::storage::l0::gbuf::CByteRange],
@@ -478,7 +478,7 @@ pub fn sift_f2d_anchor_lru_evict() -> bool {
         )
     }
 }
-pub unsafe fn sift_f2d_anchor_lru_get(
+pub fn sift_f2d_anchor_lru_get(
     loc: &CRelFileLocator,
     part_id: u64,
     gen_num: u64,
@@ -494,7 +494,7 @@ pub unsafe fn sift_f2d_anchor_lru_get(
         Some(anchor)
     }
 }
-pub unsafe fn sift_f2d_anchor_lru_put(
+pub fn sift_f2d_anchor_lru_put(
     loc: &CRelFileLocator,
     part_id: u64,
     gen_num: u64,

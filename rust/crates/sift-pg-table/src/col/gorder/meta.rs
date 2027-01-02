@@ -30,7 +30,7 @@ pub static sift_cgord_strcmp: core::sync::atomic::AtomicPtr<core::ffi::c_void> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 #[inline]
 fn load_cgord_strcmp() -> Option<SiftCStrCmp> {
-    unsafe { crate::common::load_atomic_fn_ptr(&sift_cgord_strcmp) }
+    crate::common::load_atomic_fn_ptr(&sift_cgord_strcmp)
 }
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
@@ -60,34 +60,25 @@ pub struct SiftCGOrdZonesC {
 pub fn sift_cgord_leaf_text(dr: &SiftColDef) -> bool {
     dr.col_type == SIFT_COLT_TEXT && dr.store == SIFT_COLS_STR
 }
-pub unsafe fn sift_cgord_leaf_ok(dr: &SiftColDef) -> bool {
-    unsafe {
-        if !sift_crun_leaf_ok(dr) {
-            return false;
-        }
-        matches!(
-            dr.col_type,
-            SIFT_COLT_INT2
-                | SIFT_COLT_INT4
-                | SIFT_COLT_INT8
-                | SIFT_COLT_DATE
-                | SIFT_COLT_TIMESTAMP
-                | SIFT_COLT_TIMESTAMPTZ
-        )
+pub fn sift_cgord_leaf_ok(dr: &SiftColDef) -> bool {
+    if !sift_crun_leaf_ok(dr) {
+        return false;
     }
+    matches!(
+        dr.col_type,
+        SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ
+    )
 }
-pub unsafe fn sift_cgord_leaf_numeric(d: &SiftColDef) -> bool {
-    d.col_type == SIFT_COLT_NUMERIC && unsafe { sift_crun_leaf_ok(d) }
+pub fn sift_cgord_leaf_numeric(d: &SiftColDef) -> bool {
+    d.col_type == SIFT_COLT_NUMERIC && sift_crun_leaf_ok(d)
 }
-pub unsafe fn sift_cgord_leaf_array_ok(dr: &SiftColDef) -> bool {
-    unsafe {
-        if sift_cgord_leaf_ok(dr) || sift_cgord_leaf_numeric(dr) {
-            return true;
-        }
-        let has_path = def_has_path(dr);
-        let is_text = sift_cgord_leaf_text(dr);
-        dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && !has_path && (dr.flags & SIFT_COLD_LOSSY) == 0 && is_text
+pub fn sift_cgord_leaf_array_ok(dr: &SiftColDef) -> bool {
+    if sift_cgord_leaf_ok(dr) || sift_cgord_leaf_numeric(dr) {
+        return true;
     }
+    let has_path = def_has_path(dr);
+    let is_text = sift_cgord_leaf_text(dr);
+    dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && !has_path && (dr.flags & SIFT_COLD_LOSSY) == 0 && is_text
 }
 pub fn sift_cgord_leaf_time(d: &SiftColDef) -> bool {
     let col_type = d.col_type;
@@ -210,7 +201,7 @@ pub fn sift_cgord_str_order(a: &[u8], b: &[u8], collid: u32) -> c_int {
     }
     cmp_bytes(a, b)
 }
-pub unsafe fn sift_cgord_text_order(d: &SiftCDictC, collid: u32) -> (Vec<u32>, Vec<i64>) {
+pub fn sift_cgord_text_order(d: &SiftCDictC, collid: u32) -> (Vec<u32>, Vec<i64>) {
     let mut entries: Vec<_> = (0..d.n)
         .map(|code| {
             let mut len = 0;
@@ -244,7 +235,7 @@ fn approx_lg2(mut x: f64) -> f64 {
     }
     b + (x - 1.0)
 }
-pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
+pub fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
     *out = SiftCGOrdPayC::default();
     let nsb = zr.nsb as usize;
     if nsb == 0 || zr.min.is_null() || zr.max.is_null() || zr.nvals.is_null() {

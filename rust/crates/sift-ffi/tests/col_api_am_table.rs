@@ -221,12 +221,12 @@ fn ident_schema_and_arr_img_roundtrip() {
     assert_eq!(sift_cschema_nscope(None), 0);
     assert!(cschema_serialize_vec(None).is_empty());
     let def = &schema.cols()[0];
-    assert!(unsafe { sift_cset_pres_leaf_ok(Some(schema), def) });
-    assert!(!unsafe { sift_cset_leaf_ok(None, def) });
+    assert!(sift_cset_pres_leaf_ok(Some(schema), def));
+    assert!(!sift_cset_leaf_ok(None, def));
     let mut uuid = *def;
     uuid.store = SIFT_COLS_STR;
     uuid.col_type = SIFT_COLT_UUID;
-    assert!(unsafe { sift_cset_leaf_ok(None, &uuid) });
+    assert!(sift_cset_leaf_ok(None, &uuid));
     let mut layout = [0];
     let names = [c"id".as_ptr()];
     let err = unsafe { sift_cgord_layout_parse(c"compact: id".as_ptr(), schema, names.as_ptr(), layout.as_mut_ptr()) };

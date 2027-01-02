@@ -74,7 +74,7 @@ impl<'a> LookupCheck<'a> {
         let plan_cx = PgMemCtx::growing(job.cx, c"sift merge lookup ctx")?;
         let mut plan = LookupPlan::default();
         // SAFETY: the job has the index open, and the context lives as long as the plan.
-        guard(|| unsafe {
+        guard(|| {
             sift_lookup_plan_ctx_init(SiftLookupPlanCtxInitArgs {
                 lctx: &mut plan,
                 index,

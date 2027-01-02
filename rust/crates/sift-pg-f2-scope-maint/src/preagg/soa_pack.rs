@@ -107,7 +107,7 @@ fn soa_gran_pack_with_scratch(
                 f2c_phase_visit(F2C_PV_SOA_PACK_FACT);
             }
         }
-        let _ = unsafe { part_buf_append(out, buf) };
+        let _ = part_buf_append(out, buf);
     }
     Ok(())
 }
@@ -272,7 +272,7 @@ fn assemble_cube_count(ncubes: c_int, len: Option<&mut u64>) -> Option<usize> {
     f2c_phase_visit(F2C_PV_NULLS_ASSEMBLE);
     Some(nc)
 }
-pub unsafe fn sift_preagg_v2_assemble_packed(
+pub fn sift_preagg_v2_assemble_packed(
     SiftPreaggV2AssemblePackedArgs {
         ncubes,
         cube,

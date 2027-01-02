@@ -186,7 +186,7 @@ pub fn cdp_check_page_try(rel: &HostRel, blk: u32, page: &PageCopy) -> Result<()
 pub fn cdp_decode_page_try(rel: &HostRel, blk: u32, page: &PageCopy) -> Result<DecodedPage, SiftError> {
     cdp_check_page_try(rel, blk, page)?;
     // SAFETY: the page passed its check.
-    let recs = unsafe { page_point_recs(&page.0) };
+    let recs = page_point_recs(&page.0);
     crate::leaf::cd_visit_id(14);
     crate::leaf::cd_visit_n(15, recs.len() as u64);
     Ok(DecodedPage::new(recs))
@@ -219,12 +219,7 @@ pub(crate) unsafe fn cdp_visit_page_try(
     }
     res.map(|_| ())
 }
-pub unsafe fn cdp_read_dir_head_try(
-    rel: &HostRel,
-    pid: u32,
-    ver: u64,
-    tv: &CPointTailView<'_>,
-) -> Result<u32, SiftError> {
+pub fn cdp_read_dir_head_try(rel: &HostRel, pid: u32, ver: u64, tv: &CPointTailView<'_>) -> Result<u32, SiftError> {
     unsafe {
         let a = tv.anchor;
         if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
@@ -255,11 +250,7 @@ pub unsafe fn cdp_read_dir_head_try(
         }
     }
 }
-pub unsafe fn cdp_tv_info<'a>(
-    rel: &HostRel,
-    pid: u32,
-    tv: &'a CSiftPartTailView,
-) -> Result<CPointTailView<'a>, SiftError> {
+pub fn cdp_tv_info<'a>(rel: &HostRel, pid: u32, tv: &'a CSiftPartTailView) -> Result<CPointTailView<'a>, SiftError> {
     let anchor: CSiftColDeltaAnchor = unsafe { ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
     let cd_entries = if tv.cd_entries.is_null() {
         None
@@ -273,7 +264,7 @@ pub unsafe fn cdp_tv_info<'a>(
     Ok(CPointTailView { anchor, cd_entries })
 }
 /// The directory of the chain at `a`, decoded again only after its newest page changed.
-pub unsafe fn cdp_chain_dir_try(
+pub fn cdp_chain_dir_try(
     rel: &HostRel,
     pid: u32,
     ver: u64,
@@ -325,7 +316,7 @@ impl CParViewHolder {
         &h.view
     }
 }
-pub unsafe fn cds_vis_info(v: &CSiftTblVis) -> (c_int, bool) {
+pub fn cds_vis_info(v: &CSiftTblVis) -> (c_int, bool) {
     (unsafe { crate::leaf::snap_type_of(&*v.snap) }, v.serializable)
 }
 #[derive(Copy, Clone, Debug)]
@@ -337,7 +328,7 @@ pub struct CdsEntryPinInfo {
     pub tv_has_cd: bool,
     pub tv_cov_clean: bool,
 }
-pub unsafe fn cds_entry_pin_info(
+pub fn cds_entry_pin_info(
     e: &CSiftPartitionEntry,
     pin_p: Option<&CSiftF2PartPin>,
     tv_p: Option<&CSiftPartTailView>,

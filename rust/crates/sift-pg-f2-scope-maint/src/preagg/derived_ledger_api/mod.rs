@@ -64,11 +64,7 @@ pub unsafe extern "C" fn sift_derived_record(
 ) -> *const SiftDerivedRecord {
     unsafe { found_record(&*ledger, |ledger| ledger.find(src_gen)) }
 }
-pub unsafe fn sift_derived_granule_record(
-    ledger: &SiftDerivedLedger,
-    src_gen: u64,
-    g: u32,
-) -> *const SiftDerivedRecord {
+pub fn sift_derived_granule_record(ledger: &SiftDerivedLedger, src_gen: u64, g: u32) -> *const SiftDerivedRecord {
     found_record(ledger, |ledger| ledger.find_granule(src_gen, g))
 }
 pub(crate) fn derived_same_records(a: &SiftDerivedLedger, b: &SiftDerivedLedger) -> bool {

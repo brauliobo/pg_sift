@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_lookup_entity_cache_put(c: &CDerivedListCache, key: i64, a
         });
     }
 }
-pub unsafe fn sift_rs_lookup_entity_cache_erase(c: &CDerivedListCache, key: i64) {
+pub fn sift_rs_lookup_entity_cache_erase(c: &CDerivedListCache, key: i64) {
     unsafe {
         let rs_cache = c.rs_cache;
         pg_global::result(|| sift_rs_entity_cache_erase(&mut *rs_cache.cast(), key));
@@ -264,14 +264,14 @@ pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut sift_abi::HostL
         }
     }
 }
-pub unsafe fn sift_rs_lookup_find_entry(c: &CDerivedListCache, k: &CDerivedLookupKey) -> *mut CDerivedLookupEntry {
+pub fn sift_rs_lookup_find_entry(c: &CDerivedListCache, k: &CDerivedLookupKey) -> *mut CDerivedLookupEntry {
     unsafe {
         let rs_cache = c.rs_cache;
         let has_btree = !read_ptr(ptr::from_ref(c).cast(), OFF_BTREE).is_null();
         sift_rs_lookup_lru_find(&mut *rs_cache.cast(), k, has_btree).as_ptr()
     }
 }
-pub unsafe fn sift_rs_lookup_cache_key_insert(
+pub fn sift_rs_lookup_cache_key_insert(
     c: &CDerivedListCache,
     k: &CDerivedLookupKey,
     val: &CDerivedLookupEntry,

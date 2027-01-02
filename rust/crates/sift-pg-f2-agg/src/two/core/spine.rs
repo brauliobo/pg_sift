@@ -501,7 +501,7 @@ pub fn sift_rs_two_preagg_spine_close(cr: &mut CTwoPreaggCtx) -> Result<(), Sift
 pub(super) fn alloc_probe_cache(
     cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<core::ptr::NonNull<CTwoSpineProbeEntry>, SiftError> {
-    unsafe { sift_f2pg_two_mcxt_alloc(cx, TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(), 16, true) }
+    sift_f2pg_two_mcxt_alloc(cx, TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(), 16, true)
         .map(|data| data.into_raw().cast::<core::ffi::c_void>())
         .and_then(|p| {
             core::ptr::NonNull::new(p.cast()).ok_or_else(|| SiftError::invariant("missing spine probe cache"))

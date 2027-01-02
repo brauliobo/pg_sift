@@ -98,12 +98,7 @@ pub fn sift_col_delta_judge(
         })
     }
 }
-pub unsafe fn sift_col_delta_stage_book(
-    st: &mut CSiftColDeltaStage,
-    it: &CSiftStageColDelta,
-    bytes: i64,
-    items: c_int,
-) {
+pub fn sift_col_delta_stage_book(st: &mut CSiftColDeltaStage, it: &CSiftStageColDelta, bytes: i64, items: c_int) {
     unsafe { pg_global::result(|| sift_rs_col_delta_stage_book(st, it, bytes, items)) };
 }
 pub fn sift_col_delta_stage_release(st: &mut CSiftColDeltaStage, i: c_int) {

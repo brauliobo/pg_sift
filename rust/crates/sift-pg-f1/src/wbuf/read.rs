@@ -254,7 +254,7 @@ pub(crate) fn wbuf_get_value_impl<'a>(
         return Err(r.damage(format!("A record of write buffer {} has the flag byte 0x{flag:02x}.", r.entry.r#gen)));
     }
     if u16::from(r.entry.format) < SIFT_COL_FORMAT_KINDS
-        && unsafe { def_has_kinds(def) }
+        && def_has_kinds(def)
         && v.tag == SIFT_COLTAG_UNKNOWN
         && !v.overflow
         && (v.isnull || (def.flags & SIFT_COLD_ASTEXT) != 0)

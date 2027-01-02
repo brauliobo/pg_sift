@@ -23,7 +23,7 @@ fn compute_path_hash(meta: &CColDef) -> u32 {
         pg_hash_combine(h, tag) & 0x00FF_FFFF
     }
 }
-pub unsafe fn sift_rs_tbl_f2_paths_distinct(
+pub fn sift_rs_tbl_f2_paths_distinct(
     rel: &HostRel,
     defs: &[CColDef],
     name: Option<&CStr>,

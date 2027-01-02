@@ -15,7 +15,7 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) fn u_pg_node_unpack(n: Option<&sift_abi::PgNode>, strip_relabel: bool, o: &mut CUNodeInfo) {
     *o = sift_pg_base::zero::FromZeros::new_zeroed();
-    let a = unsafe { node_view(n, strip_relabel) };
+    let a = node_view(n, strip_relabel);
     let ov = &mut *o;
     ov.kind = a.kind;
     let (o1, o2, i1, i2, b1, p1, p2) = match a.kind {

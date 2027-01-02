@@ -359,7 +359,7 @@ fn plain_load<'s>(
         sift_cgord_seek_open(&mut pc.s, kb, ab, d.pad, m, d.first)
     } else {
         // SAFETY: both input lanes have the padding allocated above and both outputs hold m entries.
-        unsafe {
+        {
             sift_cgord_decode(SiftCgordDecodeArgs {
                 kb,
                 ab,
@@ -405,7 +405,7 @@ pub(crate) fn plain_get<'s>(
     let pc = pgr.pcache_or_init(seg.memory())?;
     if pc.seek {
         // SAFETY: plain_load initialized the seek state and retained its buffer on the leaf.
-        let pair = unsafe { sift_cgord_seek_get(&pc.s, pe) }
+        let pair = sift_cgord_seek_get(&pc.s, pe)
             .ok_or_else(|| seg_corrupt(format!("The global order of leaf {pcol} has a malformed chunk {c}.")))?;
         gord_decoded(1);
         return Ok(pair);
@@ -421,20 +421,18 @@ pub(crate) fn pos_resolve(
     key: &mut [i64],
     addr: &mut [u64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut pg = plain_leaf(seg, col)?;
-        let pcol = col - seg.columns().len() as c_int;
-        let mut pos = [0i64; SIFT_CGORD_CAP];
-        for b in (e0 / SIFT_CGORD_SUB as u32)..e1.div_ceil(SIFT_CGORD_SUB as u32) {
-            sift_cgord_pos_decode(s, b, &mut pos);
-        }
-        for i in e0..e1 {
-            let (k, a) = plain_get(seg, &mut pg, pcol, pos[i as usize] as u64)?;
-            key[i as usize] = k;
-            addr[i as usize] = a;
-        }
-        Ok(())
+    let mut pg = plain_leaf(seg, col)?;
+    let pcol = col - seg.columns().len() as c_int;
+    let mut pos = [0i64; SIFT_CGORD_CAP];
+    for b in (e0 / SIFT_CGORD_SUB as u32)..e1.div_ceil(SIFT_CGORD_SUB as u32) {
+        sift_cgord_pos_decode(s, b, &mut pos);
     }
+    for i in e0..e1 {
+        let (k, a) = plain_get(seg, &mut pg, pcol, pos[i as usize] as u64)?;
+        key[i as usize] = k;
+        addr[i as usize] = a;
+    }
+    Ok(())
 }
 pub(crate) fn seek_fence(
     seg: Segment<'_>,
@@ -478,7 +476,7 @@ pub(crate) fn seek_window(
 ) -> Result<(), SiftError> {
     let e1 = (b1 * SIFT_CGORD_SUB as u32).min(s.m);
     for b in b0..b1 {
-        if !unsafe { sift_cgord_seek_decode(s, b, &mut buf.key, &mut buf.addr) } {
+        if !sift_cgord_seek_decode(s, b, &mut buf.key, &mut buf.addr) {
             return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
         }
     }

@@ -142,15 +142,13 @@ fn patch_check(p: &CSiftColDeltaPatch, n: c_int) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn sift_rs_cdi_remap_tids(gm: &CSiftColDeltaGranMap, tids: &mut [u64]) -> Result<(), SiftError> {
-    unsafe {
-        let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
-        sift_col_delta_patches_of(&mut it, Some(gm), SIFT_CD_ATT_TID_REMAP);
-        while let Some(pr) = patch_next(&mut it) {
-            patch_check(pr, tids.len() as i32)?;
-            tids[pr.row_ordinal as usize] = pr.val_bits;
-        }
-        Ok(())
+    let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
+    sift_col_delta_patches_of(&mut it, Some(gm), SIFT_CD_ATT_TID_REMAP);
+    while let Some(pr) = patch_next(&mut it) {
+        patch_check(pr, tids.len() as i32)?;
+        tids[pr.row_ordinal as usize] = pr.val_bits;
     }
+    Ok(())
 }
 pub fn sift_rs_cdi_resize_elem_arr<'a, T: Copy + FromZeros>(
     src: Option<&[T]>,

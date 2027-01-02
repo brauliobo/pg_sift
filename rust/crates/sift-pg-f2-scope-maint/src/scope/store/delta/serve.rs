@@ -174,57 +174,55 @@ pub(crate) fn range_bounds(
     hi: &mut i64,
     served: &mut bool,
 ) -> Result<bool, SiftError> {
-    {
-        if !has_lo || hi_max {
-            let mut all = SiftScopeCubeAccC::default();
-            let aq = CSiftScopeQueryNeeds {
-                month: SIFT_SCOPE_NO_MONTH,
-                has_need: qq.has_need,
-                need: qq.need,
-                unfiltered_excl: qq.unfiltered_excl,
-                ..CSiftScopeQueryNeeds::default()
+    if !has_lo || hi_max {
+        let mut all = SiftScopeCubeAccC::default();
+        let aq = CSiftScopeQueryNeeds {
+            month: SIFT_SCOPE_NO_MONTH,
+            has_need: qq.has_need,
+            need: qq.need,
+            unfiltered_excl: qq.unfiltered_excl,
+            ..CSiftScopeQueryNeeds::default()
+        };
+        let mut exact = true;
+        let has_all = key_cube(sc, key, &aq, &mut all, &mut exact)?;
+        if !has_all || !all.has_time {
+            if has_all {
+                sift_scube_free(&mut all);
+            }
+            *served = exact;
+            return Ok(false);
+        }
+        if !has_lo {
+            let time_min = all.time_min;
+            *lo = if time_min < RANGE_SAFE_MIN {
+                time_min
+            } else if months {
+                scope_month_first(scope_month_of(time_min))
+            } else {
+                scope_day_start(scope_day_of(time_min))
             };
-            let mut exact = true;
-            let has_all = key_cube(sc, key, &aq, &mut all, &mut exact)?;
-            if !has_all || !all.has_time {
-                if has_all {
-                    sift_scube_free(&mut all);
-                }
-                *served = exact;
-                return Ok(false);
-            }
-            if !has_lo {
-                let time_min = all.time_min;
-                *lo = if time_min < RANGE_SAFE_MIN {
-                    time_min
-                } else if months {
-                    scope_month_first(scope_month_of(time_min))
-                } else {
-                    scope_day_start(scope_day_of(time_min))
-                };
-            }
-            if hi_max {
-                let time_max = all.time_max;
-                *hi = if time_max > RANGE_SAFE_MAX {
-                    i64::MAX
-                } else if months {
-                    scope_month_end(scope_month_of(time_max))
-                } else {
-                    scope_day_end(scope_day_of(time_max))
-                };
-            }
-            sift_scube_free(&mut all);
         }
-        if *lo < RANGE_SAFE_MIN || *hi > RANGE_SAFE_MAX {
-            *served = false;
-            return Ok(false);
+        if hi_max {
+            let time_max = all.time_max;
+            *hi = if time_max > RANGE_SAFE_MAX {
+                i64::MAX
+            } else if months {
+                scope_month_end(scope_month_of(time_max))
+            } else {
+                scope_day_end(scope_day_of(time_max))
+            };
         }
-        if *lo >= *hi {
-            *served = true;
-            return Ok(false);
-        }
-        Ok(true)
+        sift_scube_free(&mut all);
     }
+    if *lo < RANGE_SAFE_MIN || *hi > RANGE_SAFE_MAX {
+        *served = false;
+        return Ok(false);
+    }
+    if *lo >= *hi {
+        *served = true;
+        return Ok(false);
+    }
+    Ok(true)
 }
 pub(crate) fn range_cube_dims(
     sc: &ScopeHandle,
@@ -380,8 +378,6 @@ pub fn added_rank(
 ) -> Result<bool, SiftError> {
     let Some(mut cube) = sc.entity().added_cube(key, SPAN_ALL)? else { return Ok(false) };
     // SAFETY: the read above filled the cube.
-    {
-        sift_scube_free(&mut cube)
-    };
+    sift_scube_free(&mut cube);
     Ok(ring != 0 || missing > 0 || last_time.is_none_or(|last| cube.has_time && cube.time_max >= last))
 }

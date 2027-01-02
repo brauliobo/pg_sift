@@ -114,17 +114,17 @@ pub fn vml_rel_info(rel: &HostRel) -> (RelFileLocator, u32, u32) {
     let info = rel_info(rel);
     (to_shm_loc(info.loc), info.relid, info.relhash)
 }
-pub unsafe fn vml_store_next_vblock(store: &crate::types::CSiftF2Store) -> u64 {
+pub fn vml_store_next_vblock(store: &crate::types::CSiftF2Store) -> u64 {
     unsafe { (*tbl_extra(store).get()).pool.next_vblock }
 }
-pub unsafe fn vml_store_clear_pool(store: &crate::types::CSiftF2Store) {
+pub fn vml_store_clear_pool(store: &crate::types::CSiftF2Store) {
     let p = unsafe { &mut (*tbl_extra(store).get()).pool };
     p.next_vblock = 0;
     p.end_vblock = 0;
     p.next_off = 1;
     p.refill_vblocks = 0;
 }
-pub unsafe fn vml_reset_run(relid: u32, loc: &RelFileLocator) {
+pub fn vml_reset_run(relid: u32, loc: &RelFileLocator) {
     unsafe {
         let s = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_cached(relid));
         if !s.is_null() && rel_loc_eq((*s).locator, *loc) {
@@ -132,7 +132,7 @@ pub unsafe fn vml_reset_run(relid: u32, loc: &RelFileLocator) {
         }
     }
 }
-pub unsafe fn vml_run_left(relid: u32, loc: &RelFileLocator) -> bool {
+pub fn vml_run_left(relid: u32, loc: &RelFileLocator) -> bool {
     unsafe {
         let s = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_cached(relid));
         if s.is_null() || !rel_loc_eq((*s).locator, *loc) {
@@ -145,7 +145,7 @@ pub unsafe fn vml_run_left(relid: u32, loc: &RelFileLocator) -> bool {
 pub fn vml_inval_hits(relhash: u32, hv: u32) -> bool {
     hv == 0 || hv == relhash
 }
-pub unsafe fn vml_cx_drop() {
+pub fn vml_cx_drop() {
     let mut st = VML_STATE.get();
     if !st.cx.is_null() {
         unsafe { sift_cache_delete_context(st.cx) };
@@ -177,7 +177,7 @@ static VML_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-pub unsafe fn vml_ensure_hooks_try() -> Result<(), sift_host::SiftError> {
+pub fn vml_ensure_hooks_try() -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut st = VML_STATE.get();
         if !st.reg {
@@ -198,7 +198,7 @@ pub unsafe fn vml_ensure_hooks_try() -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-pub unsafe fn vml_meta_counts_try(
+pub fn vml_meta_counts_try(
     rel: &HostRel,
     act: &mut bool,
     tot: &mut u64,
@@ -214,7 +214,7 @@ pub unsafe fn vml_meta_counts_try(
     Ok(())
 }
 /* ---- VM Recycle SHM helpers ---- */
-pub unsafe fn vmr_rel_loc_temp(rel: &HostRel, loc: &mut RelFileLocator) -> bool {
+pub fn vmr_rel_loc_temp(rel: &HostRel, loc: &mut RelFileLocator) -> bool {
     *loc = crate::leaf::rel_locator(rel);
     (crate::leaf::rel_flags(rel) & (1 << 0)) != 0
 }
@@ -248,7 +248,7 @@ unsafe extern "C" fn vm_orphan_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
         sift_shm_dhash_ctrl_init(s.counts.as_mut_ptr().cast(), s.tranche, 8, 16);
     }
 }
-pub unsafe fn vmr_attach(create: bool) -> bool {
+pub fn vmr_attach(create: bool) -> bool {
     RECYCLE_SHM.with(|s| {
         if s.ctrl.get().is_null() && (create || !s.tried.get()) {
             if create {
@@ -282,7 +282,7 @@ pub unsafe fn vmr_attach(create: bool) -> bool {
 extern "C" fn vmr_exit_tramp(_c: c_int, _a: usize) {
     sift_tbl_vm_recycle_exit_cb();
 }
-pub unsafe fn vmr_register_exit() {
+pub fn vmr_register_exit() {
     RECYCLE_SHM.with(|s| {
         if !s.exit_hooked.get() {
             unsafe { sift_shm_register_before_exit(vmr_exit_tramp, 0) };
@@ -303,7 +303,7 @@ pub fn vmr_mutate(loc: &RelFileLocator, h: u64, create: bool, mut change: impl F
     })
 }
 pub fn vmr_lookup_copy(loc: &RelFileLocator) -> Option<CSiftVblkRelPool> {
-    if !unsafe { vmr_attach(false) } {
+    if !vmr_attach(false) {
         return None;
     }
     let h = sift_table_f2::vm::recycle::vm_recycle_hash64(*loc);
@@ -322,7 +322,7 @@ pub fn vmr_lookup_copy(loc: &RelFileLocator) -> Option<CSiftVblkRelPool> {
     })
 }
 pub fn vmr_delete(loc: &RelFileLocator, h: u64) {
-    if !unsafe { vmr_attach(false) } {
+    if !vmr_attach(false) {
         return;
     }
     RECYCLE_SHM.with(|s| {
@@ -335,7 +335,7 @@ pub fn vmr_delete(loc: &RelFileLocator, h: u64) {
         };
     });
 }
-pub unsafe fn vmr_delete_db(db: u32) {
+pub fn vmr_delete_db(db: u32) {
     RECYCLE_SHM.with(|s| {
         // SAFETY: every key of this table is a locator.
         let of_db = &mut |key: &[u8]| unsafe { key.as_ptr().cast::<RelFileLocator>().read_unaligned() }.db_oid == db;
@@ -441,7 +441,7 @@ pub fn vmo_relid(rel: &HostRel) -> u32 {
     let rid = crate::leaf::rel_id(rel);
     rid
 }
-pub unsafe fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
+pub fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
     if !orphan_attach() {
         return false;
     }

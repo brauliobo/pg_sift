@@ -200,7 +200,7 @@ pub extern "C" fn sift_rs_gc_f_evict_all(_ctx: *mut c_void) {
     for s in victims {
         drop_f_slot(Some(s));
     }
-    unsafe { gc_f_drop_unkept() };
+    gc_f_drop_unkept();
 }
 pub fn sift_rs_gc_f_unkept_gone() {
     GC.with(|c| c.borrow_mut().f_unkept = None);
@@ -219,7 +219,7 @@ pub extern "C" fn sift_rs_gc_b_evict_all(_ctx: *mut c_void) {
     for s in victims {
         drop_b_slot(Some(s));
     }
-    unsafe { gc_b_drop_unkept() };
+    gc_b_drop_unkept();
 }
 pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
     let hits = |relhash: u32| -> bool { unsafe { sift_f2_inval_hits(relhash, hashvalue) } };

@@ -222,7 +222,7 @@ pub(crate) fn mcxt_create_exact_rs(
 }
 #[inline]
 pub(crate) fn alloc_aligned_rs(sz: usize, align: usize) -> Result<ptr::NonNull<c_void>, SiftError> {
-    let p = unsafe { leaf::pg_mcxt_alloc(None, sz, align, false) }?.into_raw().cast::<core::ffi::c_void>();
+    let p = leaf::pg_mcxt_alloc(None, sz, align, false)?.into_raw().cast::<core::ffi::c_void>();
     ptr::NonNull::new(p).ok_or_else(|| SiftError::invariant("missing aligned aggregate buffer"))
 }
 #[inline]

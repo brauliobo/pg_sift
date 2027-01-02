@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const SiftTableFo
 pub extern "C" fn sift_tbl_ops_for_new() -> Option<&'static SiftTableFormatOps> {
     unsafe { crate::am::pg_cref(None, || table_ops(sift_new_relation_format_major()).map(ptr::from_ref)).as_ref() }
 }
-pub unsafe fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
+pub fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
     crate::am::pg_void(None, || forget_catalogs_impl(relid, tier));
 }
 pub fn sift_tbl_dropping(relid: u32, temp: bool) {

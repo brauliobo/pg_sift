@@ -379,7 +379,7 @@ pub(crate) unsafe fn walk_units_impl(
             impl Drop for PxGuard {
                 fn drop(&mut self) {
                     if !self.0.is_null() {
-                        unsafe {
+                        {
                             sift_pdel_idx_release(
                                 core::ptr::NonNull::new(self.0.cast()),
                                 core::ptr::NonNull::new(self.1.cast_mut().cast()),

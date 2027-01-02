@@ -168,7 +168,7 @@ pub(crate) fn sift_f2c_manifest_commit_scope(
         nrelease: release.len() as c_int,
         ..Default::default()
     };
-    unsafe {
+    {
         let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit_directory(rel, &mut ed);
     }
     applied

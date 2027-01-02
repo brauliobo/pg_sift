@@ -96,7 +96,5 @@ pub(crate) fn append_sections(
     dist: &mut SiftPartBuf,
     dist_bytes: &[u8],
 ) -> Result<bool, SiftError> {
-    unsafe {
-        guard(|| part_buf_append(cells, cell_bytes) && part_buf_append(dist, dist_bytes)).map_err(SiftError::from)
-    }
+    guard(|| part_buf_append(cells, cell_bytes) && part_buf_append(dist, dist_bytes)).map_err(SiftError::from)
 }

@@ -86,12 +86,12 @@ fn col_op_of(cmp: c_int) -> c_int {
         _ => SIFT_COL_CMP_GE as c_int,
     }
 }
-pub unsafe fn sift_r3_gpu_release_pin(slot: Option<&mut CGbufPinSlot>) {
+pub fn sift_r3_gpu_release_pin(slot: Option<&mut CGbufPinSlot>) {
     if let Some(slot) = slot {
         unsafe { slot.release() }
     }
 }
-pub unsafe fn sift_r3_gpu_key_prune_begin<'a>(
+pub fn sift_r3_gpu_key_prune_begin<'a>(
     q: &GpuColumns<'_>,
     plan_cx: &'a HostMemCtx,
 ) -> Result<(&'a mut KeyPrune, bool, bool, c_int), SiftError> {
@@ -168,7 +168,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin<'a>(
         Ok((kp, possible, has_in, nkey))
     }
 }
-pub unsafe fn sift_r3_gpu_needs_heap_vet(q: &GpuColumns<'_>, vet_out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_r3_gpu_needs_heap_vet(q: &GpuColumns<'_>, vet_out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         *vet_out = false;
         let res = (|| -> Result<(), SiftError> {
@@ -252,7 +252,7 @@ pub struct SiftR3GpuPlanBeginWalkArgs<'a> {
     pub xmin_out: *mut u64,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_gpu_plan_begin_walk(
+pub fn sift_r3_gpu_plan_begin_walk(
     SiftR3GpuPlanBeginWalkArgs {
         q,
         mcxt,
@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         unit_to_status(res, err)
     }
 }
-pub unsafe fn sift_r3_gpu_plan_part_begin(
+pub fn sift_r3_gpu_plan_part_begin(
     w: &mut PlanWalk,
     part_idx: c_int,
     nparts_out: &mut c_int,
@@ -384,12 +384,10 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         st
     }
 }
-pub unsafe fn sift_r3_gpu_plan_part_end(w: &mut PlanWalk) {
-    unsafe {
-        if !w.cur_pdel.is_null() {
-            sift_pdel_idx_free(core::ptr::NonNull::new(w.cur_pdel.cast()));
-            w.cur_pdel = ptr::null_mut();
-        }
+pub fn sift_r3_gpu_plan_part_end(w: &mut PlanWalk) {
+    if !w.cur_pdel.is_null() {
+        sift_pdel_idx_free(core::ptr::NonNull::new(w.cur_pdel.cast()));
+        w.cur_pdel = ptr::null_mut();
     }
 }
 #[derive(Debug)]
@@ -404,7 +402,7 @@ pub struct SiftR3GpuPlanDescAtArgs {
     pub skip_out: *mut bool,
     pub _err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_gpu_plan_desc_at(
+pub fn sift_r3_gpu_plan_desc_at(
     SiftR3GpuPlanDescAtArgs {
         walk_p,
         part_idx,
@@ -444,7 +442,7 @@ pub struct SiftR3GpuAdmitPartPgArgs {
     pub ok_out: *mut bool,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_gpu_admit_part_pg(
+pub fn sift_r3_gpu_admit_part_pg(
     SiftR3GpuAdmitPartPgArgs {
         walk_p,
         part_idx,
@@ -667,7 +665,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         unit_to_status(res, err)
     }
 }
-pub unsafe fn sift_r3_gpu_plan_walk_end(w: &mut PlanWalk) {
+pub fn sift_r3_gpu_plan_walk_end(w: &mut PlanWalk) {
     unsafe {
         sift_r3_gpu_plan_part_end(w);
         if w.vm.vmbuf != INVALID_BUFFER {
@@ -677,7 +675,7 @@ pub unsafe fn sift_r3_gpu_plan_walk_end(w: &mut PlanWalk) {
         }
     }
 }
-pub unsafe fn sift_r3_gpu_part_spans<'a>(
+pub fn sift_r3_gpu_part_spans<'a>(
     q: &GpuColumns<'_>,
     part: &sift_pg_col::host::types::CSiftPart,
     kp: &KeyPrune,

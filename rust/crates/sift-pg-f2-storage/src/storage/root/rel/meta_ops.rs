@@ -34,7 +34,7 @@ fn with_meta_page<T>(
     let mut read = CSiftStructRead::default();
     struct_read_push_inner(rel, &mut read, true)?;
     let g = StructReadEndGuard(read);
-    let page = unsafe { sift_f2_pg_buf_page(g.0.meta) };
+    let page = sift_f2_pg_buf_page(g.0.meta);
     let out = f(page)?;
     sift_col_meta_plan_put_page(loc, page);
     Ok(out)

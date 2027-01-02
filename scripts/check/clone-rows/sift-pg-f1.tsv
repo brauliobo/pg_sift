@@ -101,7 +101,6 @@
 4	fn	f1_limit_get
 5	fn	f1c_err_format_newer_rs
 6	fn	find_bytes
-8	fn	fixed
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str

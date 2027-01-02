@@ -51,7 +51,7 @@ pub fn has_wide_of(rows: &Rows, sub: u32) -> bool {
 /// As for [`host_of`].
 pub fn spill_wide(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         let (_, host) = host_of(rel)?;
         if host.host_kind == SIFT_F2_HOST_TABLE { spill_wide_values(rel, rows) } else { Ok(()) }
     }
@@ -120,7 +120,7 @@ fn extents_of(
 ///
 /// # Safety
 /// As for [`host_of`].
-pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Result<Vec<CSiftExtent>, SiftError> {
+pub fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Result<Vec<CSiftExtent>, SiftError> {
     // SAFETY: the caller promises it.
     {
         let (store, host) = host_of(rel)?;

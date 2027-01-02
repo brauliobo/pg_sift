@@ -202,7 +202,7 @@ fn walk_owners_root(
     sift_mf_pg_phase_visit(13);
     let mbuf = crate::manifest::mf::rt_read::sift_struct_read_meta(rel.as_ptr());
     // SAFETY: the reader holds the pin and the lock of the metapage.
-    let page = unsafe { sift_f2_pg_buf_page(mbuf) };
+    let page = sift_f2_pg_buf_page(mbuf);
     let (m, oroot) = (page.index_meta(), *page.owner_root());
     if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 || oroot.blk == INVALID_BLOCK_NUMBER {
         return Ok((false, 0, 0));

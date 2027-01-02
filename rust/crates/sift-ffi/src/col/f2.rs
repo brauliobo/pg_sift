@@ -322,7 +322,7 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_rs_range_zone_read: crate::f2::storage::granule::put::sift_rs_range_zone_read,
     #[cfg(feature = "host-pg")]
-    sift_r3_cfstr_bits_live: |cp, c, dense_live, live_nn, dense, handled_out, err| unsafe {
+    sift_r3_cfstr_bits_live: |cp, c, dense_live, live_nn, dense, handled_out, err| {
         use crate::f2::storage::{
             abi::granule_gp::sift_cfstr_memo_active,
             granule::str_simd::{SiftR3CfstrBitsLiveInArgs, sift_r3_cfstr_bits_live_in},
@@ -421,7 +421,7 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
                                     _load_cx,
                                     view_out,
                                     nrows_ok_out,
-                                    err| unsafe {
+                                    err| {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_load_granule_view(
             crate::f2::storage::root::stor::gpu::SiftR3GpuLoadGranuleViewArgs {
                 rel,
@@ -468,7 +468,7 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
     #[cfg(feature = "host-pg")]
     resolve_identity: crate::f2::storage::root::journal::identity::resolve_identity,
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_admit_part_pg: |walk_p, part_idx, d, _cls, _xmin_val, plan_cx, out, why_out, ok_out, err| unsafe {
+    sift_r3_gpu_admit_part_pg: |walk_p, part_idx, d, _cls, _xmin_val, plan_cx, out, why_out, ok_out, err| {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_admit_part_pg(
             crate::f2::storage::root::stor::gpu::SiftR3GpuAdmitPartPgArgs {
                 walk_p,
@@ -507,7 +507,7 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
         })
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_begin_walk: |q, mcxt, plan_cx, vet, walk_out, view_out, manifest_out, parts, xmin_out, err| unsafe {
+    sift_r3_gpu_plan_begin_walk: |q, mcxt, plan_cx, vet, walk_out, view_out, manifest_out, parts, xmin_out, err| {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_begin_walk(
             crate::f2::storage::root::stor::gpu::SiftR3GpuPlanBeginWalkArgs {
                 q,
@@ -524,7 +524,7 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_desc_at: |walk_p, part_idx, j, kp_p, has_in_vals, has_cd, desc_out, skip_out, _err| unsafe {
+    sift_r3_gpu_plan_desc_at: |walk_p, part_idx, j, kp_p, has_in_vals, has_cd, desc_out, skip_out, _err| {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_desc_at(
             crate::f2::storage::root::stor::gpu::SiftR3GpuPlanDescAtArgs {
                 walk_p,

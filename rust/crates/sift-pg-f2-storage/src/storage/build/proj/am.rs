@@ -40,10 +40,8 @@ fn sift_r3_pa_rowbuf_add_try(
     key: &[u8; sift_abi::format::SIFT_BOUND_BYTES],
     cells: &[CSiftCell],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nc = rb.columns();
-        crate::storage::l0::rowbuf::sift_r3_rowbuf_add(rb, tid, xmin, 0, 0, Some(key), &cells[..nc], &[])
-    }
+    let nc = rb.columns();
+    crate::storage::l0::rowbuf::sift_r3_rowbuf_add(rb, tid, xmin, 0, 0, Some(key), &cells[..nc], &[])
 }
 fn sift_r3_pa_mem_release(bytes: u64) {
     (crate::host::bindings().crt.sift_mem_release_os)(bytes as usize);

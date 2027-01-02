@@ -256,7 +256,7 @@ impl ShardLocks {
 impl Drop for ShardLocks {
     fn drop(&mut self) {
         // SAFETY: this value has the locks.
-        self.0.iter().rev().for_each(|&stripe| unsafe { sift_f2d_part_stripe_unlock(stripe) });
+        self.0.iter().rev().for_each(|&stripe| sift_f2d_part_stripe_unlock(stripe));
     }
 }
 

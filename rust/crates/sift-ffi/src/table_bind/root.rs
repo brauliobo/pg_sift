@@ -33,7 +33,7 @@ pub(super) static TABLE: RootHost = RootHost {
     sift_f2_scan_morsel: |scan, r, first, n| unsafe {
         crate::f2::storage::root::scan::par::sift_f2_scan_morsel(scan, &*r.cast(), first, n)
     },
-    sift_f2_scan_morsel_begin: |scan, sink, arg, leaves, staged| unsafe {
+    sift_f2_scan_morsel_begin: |scan, sink, arg, leaves, staged| {
         crate::f2::storage::root::scan::par::sift_f2_scan_morsel_begin(
             scan,
             crate::f2::storage::root::HostCallback { function: sink, argument: arg },

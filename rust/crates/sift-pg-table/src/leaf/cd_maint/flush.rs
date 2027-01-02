@@ -5,10 +5,10 @@ use sift_pg_base::pg::{LockMode, PartLock};
 pub fn cdf_item_part_id(cd: &CSiftColDeltaStage, index: c_int) -> u64 {
     unsafe { opt_slice(cd.items, cd.n as usize)[index as usize].part_id }
 }
-pub unsafe fn cdf_conflict_in_try(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
+pub fn cdf_conflict_in_try(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
     unsafe { sift_r3_stage_conflict_in(rel, pages) }
 }
-pub unsafe fn cdf_compact_stage_try(cd: &mut CSiftColDeltaStage, pr: bool) -> Result<(), SiftError> {
+pub fn cdf_compact_stage_try(cd: &mut CSiftColDeltaStage, pr: bool) -> Result<(), SiftError> {
     let before = if !cd.records.is_null() { unsafe { crate::leaf::cd_mcxt_allocated(&*cd.records) } } else { 0 };
     if !pr && cd.bytes != 0 {
         return Err(SiftError::invariant("a full column delta flush left staged records"));
@@ -292,11 +292,9 @@ fn cdf_run_stable(
     }
 }
 fn cdf_release_and_gate(cd: &mut CSiftColDeltaStage, ord: &[c_int], lo: c_int) -> Result<(), SiftError> {
-    unsafe {
-        sift_rs_cdf_release_run(cd, &ord[lo as usize..])?;
-        crate::leaf::cd_note_phase(0);
-        sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA)
-    }
+    sift_rs_cdf_release_run(cd, &ord[lo as usize..])?;
+    crate::leaf::cd_note_phase(0);
+    sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA)
 }
 #[derive(Debug)]
 pub struct CdfFlushPartReq<'a0, 'a1, 'a2> {
@@ -310,7 +308,7 @@ pub struct CdfFlushPartReq<'a0, 'a1, 'a2> {
     pub re: &'a1 mut u64,
     pub pr: &'a2 mut u64,
 }
-pub unsafe fn cdf_flush_part_try(
+pub fn cdf_flush_part_try(
     CdfFlushPartReq { rel, store_p, ts, cd, ord, next_u64, mo, re, pr }: CdfFlushPartReq<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {

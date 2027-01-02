@@ -111,7 +111,7 @@ extern "C" fn dml_exit_cb(_c: c_int, _a: usize) {
 unsafe extern "C" fn dml_sub_cb(ev: c_int, m: u32, p: u32, _a: *mut c_void) {
     sift_rs_dml_tid_subxact_end(ev, m, p);
 }
-pub unsafe fn dml_register_tid_cbs() {
+pub fn dml_register_tid_cbs() {
     unsafe {
         sift_xact_callback(Some(dml_xact_cb), ptr::null_mut());
         sift_subxact_callback(Some(dml_sub_cb), ptr::null_mut());
@@ -348,7 +348,7 @@ pub fn dml_publish_staged_try(
     }
     Ok(())
 }
-pub unsafe fn dml_finish_bulk_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn dml_finish_bulk_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_stage_flush_with_deletes(rel)?;
         sift_r3_stage_discard(rel)?;
@@ -416,7 +416,7 @@ fn dml_key_slot(
     for &column in columns {
         let lf = usize::from(column);
         let a = c_int::from(attrs[lf]);
-        let (d, isn) = unsafe { crate::leaf::slot_fetch::sl_getattr_single_try(sl, a) }?;
+        let (d, isn) = crate::leaf::slot_fetch::sl_getattr_single_try(sl, a)?;
         cells[lf].isnull = isn;
         if !isn {
             cell_of_datum(None, s, Some(sl), a as u32, d, &mut cells[lf])?;
@@ -453,7 +453,7 @@ impl Drop for RowScopeGuard {
         }
     }
 }
-pub unsafe fn dml_tuple_insert_try(
+pub fn dml_tuple_insert_try(
     rel: &HostRel,
     sl: &sift_abi::HostSlot,
     cid: u32,
@@ -475,7 +475,7 @@ pub unsafe fn dml_tuple_insert_try(
         Ok(())
     }
 }
-pub unsafe fn dml_multi_insert_try(
+pub fn dml_multi_insert_try(
     rel: &HostRel,
     slots: &[&sift_abi::HostSlot],
     cid: u32,

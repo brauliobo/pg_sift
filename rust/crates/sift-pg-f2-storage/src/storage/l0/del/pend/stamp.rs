@@ -24,7 +24,7 @@ pub fn pend_del_stamp_impl(
     Ok(st)
 }
 use core::ptr::NonNull;
-pub unsafe fn sift_pdel_idx_free(px: Option<NonNull<CPendDelIndex>>) {
+pub fn sift_pdel_idx_free(px: Option<NonNull<CPendDelIndex>>) {
     if let Some(px) = px {
         unsafe {
             scope_free(px.as_ref().htab.cast());
@@ -32,9 +32,9 @@ pub unsafe fn sift_pdel_idx_free(px: Option<NonNull<CPendDelIndex>>) {
         }
     }
 }
-pub unsafe fn sift_pdel_idx_release(px: Option<NonNull<CPendDelIndex>>, parent: Option<NonNull<CPendDelIndex>>) {
+pub fn sift_pdel_idx_release(px: Option<NonNull<CPendDelIndex>>, parent: Option<NonNull<CPendDelIndex>>) {
     if px != parent {
-        unsafe { sift_pdel_idx_free(px) }
+        sift_pdel_idx_free(px)
     }
 }
 pub fn sift_pdel_idx_build(tids: &[u64]) -> PendingIndex {

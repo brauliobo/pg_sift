@@ -123,7 +123,7 @@ pub struct IndexDeleteInfo {
     pub space: i32,
 }
 #[inline]
-pub unsafe fn index_delete_info(
+pub fn index_delete_info(
     in_relation: &sift_abi::HostRel,
     state: &mut TmIndexDeleteOp,
 ) -> Result<IndexDeleteInfo, SiftError> {

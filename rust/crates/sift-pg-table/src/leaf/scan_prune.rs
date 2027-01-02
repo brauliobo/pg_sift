@@ -420,7 +420,7 @@ pub(crate) fn pr_rows_try(
         Ok(sel_popcount(selection, gb.nrows))
     }
 }
-pub unsafe fn pr_init_hook() {
+pub fn pr_init_hook() {
     unsafe { sift_f2_pg_pr_init_hook() };
 }
 unsafe extern "C" fn sp_flush_slab_cb(

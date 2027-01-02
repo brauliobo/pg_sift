@@ -242,7 +242,7 @@ pub fn pacer_fg_sample(t0: &mut i64) -> bool {
 pub fn pacer_fg_record(dt_us: i64) {
     sift_pacer_record_foreground(dt_us);
 }
-pub unsafe fn struct_epoch_hold(rel: &HostRel, mcxt: McxtRef<'_>) -> bool {
+pub fn struct_epoch_hold(rel: &HostRel, mcxt: McxtRef<'_>) -> bool {
     unsafe { sift_struct_epoch_hold(rel.as_ptr(), mcxt.as_ptr()) }
 }
 pub fn granule_str_codes(

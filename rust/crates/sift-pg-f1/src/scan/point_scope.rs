@@ -18,31 +18,29 @@ pub(crate) fn sift_col_point_tids(src: &SiftColSourceC) -> &[u64] {
     &src.ptid
 }
 pub fn sift_col_wbuf_lookup_ok(d: &SiftColDef, op: u32, nvals: i32) -> bool {
-    unsafe {
-        if (op != SIFT_COL_CMP_EQ && op != SIFT_COL_CMP_IN) || !(1..=SIFT_CWBUF_LOOKUP_MAX).contains(&nvals) {
-            return false;
-        }
-        if d.parent >= 0
-            || d.kind != SIFT_COLK_SCALAR
-            || d.lanes != 0
-            || d.lane != 0
-            || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) != 0
-            || def_has_kinds(d)
-        {
-            return false;
-        }
-        matches!(
-            d.col_type,
-            SIFT_COLT_INT2
-                | SIFT_COLT_INT4
-                | SIFT_COLT_INT8
-                | SIFT_COLT_DATE
-                | SIFT_COLT_TIMESTAMP
-                | SIFT_COLT_TIMESTAMPTZ
-                | SIFT_COLT_TEXT
-                | SIFT_COLT_UUID
-        )
+    if (op != SIFT_COL_CMP_EQ && op != SIFT_COL_CMP_IN) || !(1..=SIFT_CWBUF_LOOKUP_MAX).contains(&nvals) {
+        return false;
     }
+    if d.parent >= 0
+        || d.kind != SIFT_COLK_SCALAR
+        || d.lanes != 0
+        || d.lane != 0
+        || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) != 0
+        || def_has_kinds(d)
+    {
+        return false;
+    }
+    matches!(
+        d.col_type,
+        SIFT_COLT_INT2
+            | SIFT_COLT_INT4
+            | SIFT_COLT_INT8
+            | SIFT_COLT_DATE
+            | SIFT_COLT_TIMESTAMP
+            | SIFT_COLT_TIMESTAMPTZ
+            | SIFT_COLT_TEXT
+            | SIFT_COLT_UUID
+    )
 }
 pub(crate) fn sift_rs_col_wbuf_lookup(
     src: &mut SiftColSourceC,

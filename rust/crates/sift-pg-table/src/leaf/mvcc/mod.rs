@@ -230,14 +230,14 @@ pub fn vis_begin_init(
     vr.pd_cid = snap_curcid_of(snap);
     Ok(())
 }
-pub unsafe fn delta_visible(vr: &mut CSiftTblVis, xmin: u32, cid: u32) -> Result<bool, SiftError> {
+pub fn delta_visible(vr: &mut CSiftTblVis, xmin: u32, cid: u32) -> Result<bool, SiftError> {
     let stype = unsafe { snap_type_of(&*vr.snap) };
     if stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_ANY {
         return Ok(!xid_is_normal(xmin) || (sift_f2_pg_xid_flags(xmin) & 0b101) != 0);
     }
     chg_vis(vr, xmin, cid, true)
 }
-pub unsafe fn pending_index_head_res<'a>(
+pub fn pending_index_head_res<'a>(
     rel: &'a HostRel,
     pid: u64,
     head: u32,
@@ -279,7 +279,7 @@ pub unsafe fn pending_index_head_res<'a>(
         res
     }
 }
-pub unsafe fn vis_inserts_try(
+pub fn vis_inserts_try(
     vr: &mut CSiftTblVis,
     g: &CSiftF2GranuleBuf,
     sel: &mut [u64; SIFT_DV_MASK_WORDS],

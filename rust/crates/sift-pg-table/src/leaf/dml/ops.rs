@@ -2,7 +2,7 @@ use crate::leaf::dml::*;
 use crate::leaf::lock::TM_FailureData;
 use core::mem::MaybeUninit;
 use sift_abi::HostSnap;
-pub unsafe fn dml_insert_spec_try(
+pub fn dml_insert_spec_try(
     rel: &sift_abi::HostRel,
     sl: &sift_abi::HostSlot,
     cid: u32,
@@ -18,7 +18,7 @@ pub unsafe fn dml_insert_spec_try(
     pgstat_count_insert(rel, 1)?;
     Ok(())
 }
-pub unsafe fn dml_complete_spec_try(
+pub fn dml_complete_spec_try(
     rel: &sift_abi::HostRel,
     sl: &sift_abi::HostSlot,
     ok: bool,
@@ -51,7 +51,7 @@ pub unsafe fn dml_complete_spec_try(
     }
     Ok(())
 }
-pub unsafe fn dml_fetch_row_scoped_try(
+pub fn dml_fetch_row_scoped_try(
     rel: &HostRel,
     tid: CItemPointerData,
     sn: &HostSnap,
@@ -60,7 +60,7 @@ pub unsafe fn dml_fetch_row_scoped_try(
     let _sc = RowScopeGuard::enter(c"sift f2 fetch row")?;
     unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, tid.to_u64(), sn, sl) }
 }
-pub unsafe fn dml_tuple_delete_try(
+pub fn dml_tuple_delete_try(
     rel: &sift_abi::HostRel,
     tid: CItemPointerData,
     cid: u32,
@@ -134,7 +134,7 @@ pub unsafe fn dml_tuple_delete_try(
         Ok(res)
     }
 }
-pub unsafe fn dml_tuple_update_try(
+pub fn dml_tuple_update_try(
     rel: &sift_abi::HostRel,
     ot: CItemPointerData,
     sl: &sift_abi::HostSlot,

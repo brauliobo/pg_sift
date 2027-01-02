@@ -119,7 +119,7 @@ fn decode_cd_page_hdr(page: &[u8; BLCKSZ]) -> CSiftColDeltaPageData {
 }
 /// # Safety
 /// `chain` was read by a chain reader and is not freed.
-pub unsafe fn chain_touches(chain: &CSiftColDeltaChain, attnum_bloom: u64) -> bool {
+pub fn chain_touches(chain: &CSiftColDeltaChain, attnum_bloom: u64) -> bool {
     unsafe {
         sift_pg_base::guard::opt_slice(chain.arena.cast::<[u8; BLCKSZ]>().cast_const(), chain.npages.max(0) as usize)
     }

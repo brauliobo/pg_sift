@@ -92,7 +92,7 @@ impl<'a> ColumnChunk<'a> {
         let (view, col, mut len) = (&granule.view, col as i32, 0);
         // SAFETY: each array has a place for each of the `len` values in the chunk, and that of texts one for each of
         // `span`.
-        unsafe {
+        {
             sift_rs_granule_chunk_len(view, col, &mut len)?;
             let len = len.max(1) as usize;
             let values = ChunkValues::room(kind, len, span.len());

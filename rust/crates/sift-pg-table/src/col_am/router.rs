@@ -124,7 +124,7 @@ pub struct SiftRsColRouteAminsertArgs {
     pub index_info: *mut c_void,
     pub out_inserted: *mut bool,
 }
-pub unsafe fn sift_rs_col_route_aminsert(
+pub fn sift_rs_col_route_aminsert(
     SiftRsColRouteAminsertArgs {
         index,
         values,

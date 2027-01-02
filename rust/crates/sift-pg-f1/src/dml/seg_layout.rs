@@ -325,7 +325,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPag
         let is_key = crate::dml::stor_direct::col_key_attr(rel, def.attno, schema, def)?;
         let is_run = (def.col_type == SIFT_COLT_TIMESTAMP || def.col_type == SIFT_COLT_TIMESTAMPTZ)
             // SAFETY: `schema` and `def` are live.
-            && unsafe { sift_crun_leaf_ok(def) };
+            && sift_crun_leaf_ok(def);
         spec.set[c] = is_key;
         spec.pres[c] = is_key;
         spec.run[c] = is_run;

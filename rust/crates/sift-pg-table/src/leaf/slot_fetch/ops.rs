@@ -205,7 +205,7 @@ pub extern "C" fn sift_f2_slot_set_want(s: Option<&mut sift_abi::HostSlot>, want
         ss.has_want = true;
     }
 }
-pub unsafe fn sl_getattr_single_try(slot: &sift_abi::HostSlot, a: c_int) -> Result<(usize, bool), SiftError> {
+pub fn sl_getattr_single_try(slot: &sift_abi::HostSlot, a: c_int) -> Result<(usize, bool), SiftError> {
     unsafe {
         let si = slot_inspect(slot);
         if !si.is_f2 {
@@ -244,7 +244,7 @@ pub struct SlStoreSourceReq<'a> {
     pub rcx: sift_pg_base::pg::McxtRef<'a>,
     pub frames: Option<KeptFrames<'a>>,
 }
-pub unsafe fn sl_store_source_try(
+pub fn sl_store_source_try(
     SlStoreSourceReq { slot, rel, store, pin, gid, rw, blk, br, tid, gb, map, gm, rcx, frames }: SlStoreSourceReq<'_>,
 ) -> Result<(), sift_host::SiftError> {
     slot.clear()?;

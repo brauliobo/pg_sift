@@ -50,6 +50,6 @@ pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
         pg_call_res(Some(rel), || sift_r3_stage_flush(rel))
     }
 }
-pub unsafe fn sift_stage_flush_all() {
+pub fn sift_stage_flush_all() {
     pg_call_res(None, sift_r3_stage_flush_all)
 }

@@ -474,7 +474,7 @@ pub(super) fn rel_holds_check(
     entry: Option<&sift_f2_manifest::wire::SiftPartitionEntry>,
 ) -> Result<bool, SiftError> {
     let Some(entry) = entry else {
-        return unsafe { crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX) };
+        return crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX);
     };
     let tv = read_part_tail(rel, entry)?;
     Ok(tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER)

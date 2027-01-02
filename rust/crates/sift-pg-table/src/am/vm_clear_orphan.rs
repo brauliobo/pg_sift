@@ -148,18 +148,14 @@ pub fn sift_tbl_vm_clear_ranges(rel: &HostRel, ranges: &mut [CSiftVmClearRange])
     });
 }
 pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
-    unsafe {
-        let db = vmo_my_db();
-        let _ = vmo_ensure(db, relid, vm_orphan_hash(db, relid));
-    }
+    let db = vmo_my_db();
+    let _ = vmo_ensure(db, relid, vm_orphan_hash(db, relid));
 }
 pub fn sift_tbl_vm_orphan_note(relid: u32) {
-    unsafe {
-        let db = vmo_my_db();
-        let h = vm_orphan_hash(db, relid);
-        if vmo_ensure(db, relid, h) {
-            let _ = vmo_visit(db, relid, h, false, |count| count.add());
-        }
+    let db = vmo_my_db();
+    let h = vm_orphan_hash(db, relid);
+    if vmo_ensure(db, relid, h) {
+        let _ = vmo_visit(db, relid, h, false, |count| count.add());
     }
 }
 pub fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
@@ -173,7 +169,7 @@ pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
 }
 pub fn sift_tbl_vm_orphan_read(rel: &HostRel) -> CSiftVmOrphanSeen {
     let mut seen = CSiftVmOrphanSeen::default();
-    unsafe {
+    {
         let db = vmo_my_db();
         let relid = vmo_relid(rel);
         let h = vm_orphan_hash(db, relid);

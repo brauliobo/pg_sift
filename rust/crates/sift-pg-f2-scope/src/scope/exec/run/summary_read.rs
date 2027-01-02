@@ -57,7 +57,7 @@ fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
         INT2OID => Ok(sift_abi::datum::from_i16(val.round_ties_even() as i16)),
         FLOAT4OID | NUMERICOID => {
             let op = if restype == FLOAT4OID { 1 } else { 2 };
-            unsafe { f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0) }
+            f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0)
         }
         _ => Ok(val.to_bits() as Datum),
     }

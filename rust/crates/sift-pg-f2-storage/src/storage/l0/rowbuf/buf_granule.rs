@@ -89,7 +89,7 @@ impl RowBufGranuleReader<'_> {
     fn decode(&self, rb: &CRowBuf, c: usize, pc: c_int, at: &Range<usize>) -> Result<DecodedCol, SiftError> {
         let (v, mut len) = (self.view.as_raw(), 0);
         // SAFETY: each array has room for all values of the column, and that of the texts for those of `at`.
-        unsafe {
+        {
             sift_rs_granule_chunk_len(v, pc, &mut len)?;
             let room = len.max(1) as usize;
             let mut d = DecodedCol {
@@ -459,7 +459,7 @@ pub fn sift_rowbuf_rows(rb: &CRowBuf, cols: &mut [CColIn], spec: &CSiftPartSpec)
     rows.defaults_stamp = spec.defaults_stamp;
     Ok(rows)
 }
-pub unsafe fn sift_rowbuf_free(rb: Option<NonNull<CRowBuf>>) {
+pub fn sift_rowbuf_free(rb: Option<NonNull<CRowBuf>>) {
     if let Some(rb) = rb {
         unsafe { pg_mcxt_delete(rb.as_ref().cx) }
     }
@@ -496,10 +496,10 @@ impl DerefMut for RowBufGuard {
 impl Drop for RowBufGuard {
     fn drop(&mut self) {
         // SAFETY: the guard owns a live buffer.
-        unsafe { sift_rowbuf_free(Some(self.0)) };
+        sift_rowbuf_free(Some(self.0));
     }
 }
-pub unsafe fn sift_r3_rowbuf_add(
+pub fn sift_r3_rowbuf_add(
     rb: &mut CRowBuf,
     tid: u64,
     xmin: u32,

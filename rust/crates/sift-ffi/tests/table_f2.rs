@@ -243,7 +243,7 @@ fn lock_spec_touched_spill_and_mxid() {
         first_mode: 0,
     };
     // SAFETY: all pointers are valid stack locals.
-    unsafe {
+    {
         assert!(!sift_mx_has(&out.seen, 5));
         assert!(sift_rs_hold_add(&mut e2, 1, 100, 1, &mut out, cur_xid_is_100));
         assert_eq!(sift_rs_hold_held_mode(&e2, cur_xid_is_100), 1);
@@ -552,7 +552,7 @@ fn a_merged_record_that_cannot_be_allocated_fails_the_coalesce() {
     stage.part_bytes_cap = parts.len() as u32;
     for item in &items {
         let bytes = unsafe { item.rec.cast::<SiftColDeltaEntryHdr>().read_unaligned() }.rec_bytes;
-        unsafe { sift_col_delta_stage_book(&mut stage, item, bytes.into(), 0) };
+        sift_col_delta_stage_book(&mut stage, item, bytes.into(), 0);
     }
 
     OUT_OF_MEMORY.set(true);

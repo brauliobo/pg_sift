@@ -282,7 +282,7 @@ impl<'a> Planner<'a> {
             budget: Some(self.budget),
         };
         // SAFETY: `DirtyPlan::build` promises that the inputs are valid.
-        guard(|| unsafe { sift_lookup_plan_ctx_init(args) })?
+        guard(|| sift_lookup_plan_ctx_init(args))?
     }
 
     fn run(mut self, sources: &[SiftDerivedSourcePart]) -> Result<DirtyPlan<'a>, SiftError> {
@@ -425,7 +425,7 @@ impl<'a> Planner<'a> {
             damage,
         };
         // SAFETY: `DirtyPlan::build` promises that the inputs are valid.
-        guard(|| unsafe { sift_lookup_plan_part(args) })?
+        guard(|| sift_lookup_plan_part(args))?
     }
 
     /// Plans a part that this step does not work on: it stays when it is current.

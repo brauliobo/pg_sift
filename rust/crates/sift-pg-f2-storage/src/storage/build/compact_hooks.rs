@@ -210,42 +210,40 @@ pub(crate) fn ranges_overlap(
     y: usize,
     pruning: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        sift_f2d_phase_compact_marks_overlap();
-        let Some(rr) = ranges else { return Ok(!pruning) };
-        if rr.parts[x].ext_flags & rr.parts[y].ext_flags & SIFT_PART_EXT_KEY_MARKS == 0 {
-            return Ok(!pruning);
-        }
-        load_part_marks(rr, x)?;
-        if rr.range[x].exact().is_none() {
-            return Ok(!pruning);
-        }
-        load_part_marks(rr, y)?;
-        let (Some(x), Some(y)) = (rr.range[x].exact(), rr.range[y].exact()) else { return Ok(!pruning) };
-        let (mut i, mut j, mut found) = (0u32, 0u32, false);
-        while i != x.ngranules() && j != y.ngranules() {
-            let (Some(xhi), Some(yhi)) = (x.hi(i), y.hi(j)) else {
-                found = !pruning;
-                break;
-            };
-            let xlo = x.lo(i);
-            let ylo = y.lo(j);
-            if xhi < ylo {
-                i += 1;
-            } else if yhi < xlo {
-                j += 1;
-            } else if !pruning || (xhi > ylo && yhi > xlo) {
-                found = true;
-                break;
-            } else if xhi <= yhi {
-                i += 1;
-            } else {
-                j += 1;
-            }
-        }
-
-        Ok(found)
+    sift_f2d_phase_compact_marks_overlap();
+    let Some(rr) = ranges else { return Ok(!pruning) };
+    if rr.parts[x].ext_flags & rr.parts[y].ext_flags & SIFT_PART_EXT_KEY_MARKS == 0 {
+        return Ok(!pruning);
     }
+    load_part_marks(rr, x)?;
+    if rr.range[x].exact().is_none() {
+        return Ok(!pruning);
+    }
+    load_part_marks(rr, y)?;
+    let (Some(x), Some(y)) = (rr.range[x].exact(), rr.range[y].exact()) else { return Ok(!pruning) };
+    let (mut i, mut j, mut found) = (0u32, 0u32, false);
+    while i != x.ngranules() && j != y.ngranules() {
+        let (Some(xhi), Some(yhi)) = (x.hi(i), y.hi(j)) else {
+            found = !pruning;
+            break;
+        };
+        let xlo = x.lo(i);
+        let ylo = y.lo(j);
+        if xhi < ylo {
+            i += 1;
+        } else if yhi < xlo {
+            j += 1;
+        } else if !pruning || (xhi > ylo && yhi > xlo) {
+            found = true;
+            break;
+        } else if xhi <= yhi {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+
+    Ok(found)
 }
 pub(crate) fn open_maint_part<'a>(
     rel: &HostRel,

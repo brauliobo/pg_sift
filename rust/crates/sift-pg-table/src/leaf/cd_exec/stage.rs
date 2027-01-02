@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskRea
     CSiftColDeltaPageReader { read: cdi_read_pg_cb, read_dir: cdi_read_dir_cb, ctx: d.cast() }
 }
 /* ---- 4. IO / Plan / Stage (`cd_io.rs`) ---- */
-pub unsafe fn cdi_head_mask_read_try(
+pub fn cdi_head_mask_read_try(
     d: &mut CSiftColDeltaDiskReader,
     tv: &CSiftPartTailView,
     o: &mut CHeadMaskInfo,
@@ -143,7 +143,7 @@ pub unsafe fn cdi_head_mask_read_try(
         Ok(())
     }
 }
-pub unsafe fn cdi_read_captured_try(
+pub fn cdi_read_captured_try(
     rel: &sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
@@ -191,7 +191,7 @@ pub enum ChainRead<'a> {
     Loaded,
     Invalid { reason: &'a core::ffi::CStr, recycled: bool },
 }
-pub unsafe fn read_chain_view<'a>(
+pub fn read_chain_view<'a>(
     rel: &sift_abi::HostRel,
     e: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
@@ -289,7 +289,7 @@ pub struct LoadedMap {
     pub map: *mut crate::types::CSiftColDeltaPartMap,
     pub settled: bool,
 }
-pub unsafe fn cdi_load_map_pruned_try(
+pub fn cdi_load_map_pruned_try(
     rel: &sift_abi::HostRel,
     entry: &CSiftPartitionEntry,
     tail: Option<&CSiftPartTailView>,
@@ -300,7 +300,7 @@ pub unsafe fn cdi_load_map_pruned_try(
 ) -> Result<Option<LoadedMap>, SiftError> {
     let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
     let loaded = if let Some(tv) = tail {
-        unsafe { cdi_read_captured_try(rel, entry, tv, smv, Some(prune), &mut chain)? }
+        cdi_read_captured_try(rel, entry, tv, smv, Some(prune), &mut chain)?
     } else {
         cdi_load_pruned_try(rel, entry, smv, Some(prune), &mut chain)?
     };
@@ -318,7 +318,7 @@ pub unsafe fn cdi_load_map_pruned_try(
     }
     Ok(Some(LoadedMap { map, settled: !so.unsettled }))
 }
-pub unsafe fn cdi_part_att_bloom_try(
+pub fn cdi_part_att_bloom_try(
     rel: &sift_abi::HostRel,
     entry: &CSiftPartitionEntry,
     tail: Option<&CSiftPartTailView>,
@@ -334,7 +334,7 @@ pub unsafe fn cdi_part_att_bloom_try(
         granule_hi: 0,
         attnum_bloom: inp,
     };
-    let loaded = unsafe { cdi_load_map_pruned_try(rel, entry, tail, &prune, part.ngranules, vis, ver)? };
+    let loaded = cdi_load_map_pruned_try(rel, entry, tail, &prune, part.ngranules, vis, ver)?;
     let Some(loaded) = loaded else { return Ok(0) };
     let Some(map) = (unsafe { loaded.map.as_ref() }) else { return Ok(0) };
     let bloom = map.dirty_attnum_bloom;

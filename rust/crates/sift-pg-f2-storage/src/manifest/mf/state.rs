@@ -306,7 +306,7 @@ impl ListPages for RelListPages<'_> {
     }
 }
 pub fn write_image_inner(rel: &HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
-    unsafe { crate::storage::root::stor::sift_f2d_mf_write_image_try(rel, blk, img) }
+    crate::storage::root::stor::sift_f2d_mf_write_image_try(rel, blk, img)
 }
 pub fn write_pages_inner(rel: &HostRel, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {
     let (pages, tail) = imgs.as_chunks::<BLCKSZ>();

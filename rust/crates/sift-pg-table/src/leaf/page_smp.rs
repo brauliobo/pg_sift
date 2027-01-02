@@ -141,7 +141,7 @@ pub(crate) unsafe fn pg_load_visit_try(
     }
     Ok(())
 }
-pub unsafe fn pg_emit_try(target: SlotStoreTarget<'_>, delta: SlotDeltaCtx, row: u16) -> Result<(), SiftError> {
+pub fn pg_emit_try(target: SlotStoreTarget<'_>, delta: SlotDeltaCtx, row: u16) -> Result<(), SiftError> {
     unsafe {
         crate::host::pg_mcxt_reset(target.rowcx.as_ptr());
         sift_rs_f2_slot_store(target, delta, row, None)?;
@@ -209,7 +209,7 @@ pub fn smp_next_block_try(ss: &mut sift_pg_sys::pg::SampleScanState, nb: u32) ->
 pub fn smp_next_tuple_try(ss: &mut sift_pg_sys::pg::SampleScanState, blk: u32, mx: u16) -> Result<u16, SiftError> {
     crate::f2::pg::sample_next_tuple(ptr::from_mut(ss), blk, mx)
 }
-pub unsafe fn smp_bitmap_next_try(
+pub fn smp_bitmap_next_try(
     scan: &mut sift_abi::HostScan,
     slot: &sift_abi::HostSlot,
     recheck: &mut core::mem::MaybeUninit<bool>,

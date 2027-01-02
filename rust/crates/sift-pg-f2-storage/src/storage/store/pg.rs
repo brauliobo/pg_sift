@@ -100,9 +100,7 @@ pub(crate) fn pg_pin_tidx<'a>(
     rel: &'a HostRel,
     pin: &'a CSiftF2PartPin,
 ) -> Result<&'a [sift_abi::ffi::CSiftTidIndexEntry], SiftError> {
-    unsafe {
-        crate::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(sift_pg_table::host::PinnedRead { rel, pin }).on_relation(rel)
-    }
+    crate::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(sift_pg_table::host::PinnedRead { rel, pin }).on_relation(rel)
 }
 pub(crate) fn pg_pin_dv_granule<'a>(
     rel: &HostRel,
@@ -164,7 +162,7 @@ pub(crate) fn pg_exc_blocks_pred(
         exc.len() as c_int,
     );
     // SAFETY: `rel` is open; caller supplies live `pin`, `part`, `cdef`, `pred`, and `exc`.
-    unsafe {
+    {
         pg_try(move || {
             crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
                 crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {

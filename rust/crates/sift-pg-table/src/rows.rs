@@ -86,7 +86,7 @@ pub trait FoldRows: core::fmt::Debug {
 /// # Safety
 /// The text and the payload of the cell must be readable for `'a`.
 #[inline]
-pub unsafe fn cell_of<'a>(from: &CSiftCell, kind: Kind) -> Cell<'a> {
+pub fn cell_of<'a>(from: &CSiftCell, kind: Kind) -> Cell<'a> {
     let value = match kind {
         Kind::Int => Value::Int(from.i),
         Kind::Float => Value::Float(from.f),
@@ -121,7 +121,7 @@ impl RowSource for HostRow<'_> {
     #[inline(always)]
     fn cell(&self, col: usize) -> Cell<'_> {
         // SAFETY: `new` was promised it.
-        unsafe { cell_of(&self.cells[col], kind_of(self.kinds[col])) }
+        cell_of(&self.cells[col], kind_of(self.kinds[col]))
     }
     #[inline(always)]
     fn elem(&self, _group: usize, col: usize, at: usize) -> Cell<'_> {

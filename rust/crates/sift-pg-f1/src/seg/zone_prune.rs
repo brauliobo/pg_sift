@@ -30,7 +30,7 @@ const OVF_STATS_UNITS: u32 = 4;
 #[inline]
 fn col_def_has_kinds(def: &SiftColDef) -> bool {
     // SAFETY: `def` is a valid `SiftColDef` reference.
-    unsafe { crate::table::col::api::def_has_kinds(def) }
+    crate::table::col::api::def_has_kinds(def)
 }
 #[inline]
 fn lst_stride(nsb: u32) -> u32 {

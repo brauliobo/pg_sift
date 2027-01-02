@@ -234,96 +234,94 @@ fn eval_bound(
     out: &mut i64,
     hi_max: Option<&mut bool>,
 ) -> Result<i32, SiftError> {
-    unsafe {
-        if (strat & UTC_ONLY_BOUND) != 0 {
-            if !tz_is_utc() {
-                return Ok(BOUND_FALLBACK);
-            }
-            strat &= !UTC_ONLY_BOUND;
+    if (strat & UTC_ONLY_BOUND) != 0 {
+        if !tz_is_utc() {
+            return Ok(BOUND_FALLBACK);
         }
-        let (d, isnull) = eval_expr(e, ec)?;
-        if isnull {
-            return Ok(BOUND_EMPTY);
-        }
-        let neg_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOBEGIN } else { (d as i64) == DT_NOBEGIN };
-        let pos_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOEND } else { (d as i64) == DT_NOEND };
-        if neg_inf || pos_inf {
-            let (v, val, hm) = eval_inf_bound(neg_inf, coltype == DATEOID, strat, upper);
-            if v == BOUND_OK {
-                *out = val;
-                if upper {
-                    if let Some(hmp) = hi_max {
-                        *hmp = hm;
-                    }
+        strat &= !UTC_ONLY_BOUND;
+    }
+    let (d, isnull) = eval_expr(e, ec)?;
+    if isnull {
+        return Ok(BOUND_EMPTY);
+    }
+    let neg_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOBEGIN } else { (d as i64) == DT_NOBEGIN };
+    let pos_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOEND } else { (d as i64) == DT_NOEND };
+    if neg_inf || pos_inf {
+        let (v, val, hm) = eval_inf_bound(neg_inf, coltype == DATEOID, strat, upper);
+        if v == BOUND_OK {
+            *out = val;
+            if upper {
+                if let Some(hmp) = hi_max {
+                    *hmp = hm;
                 }
             }
-            return Ok(v);
         }
-        if coltype == DATEOID {
-            if btype == DATEOID || btype == TIMESTAMPOID {
-                let raw = if btype == DATEOID { i64::from(d as i32) } else { d as i64 };
-                let (v, val) = eval_date_col_bound(btype == DATEOID, raw, strat);
-                return Ok(finish_dst_bound(v, val, upper, out, hi_max));
-            }
-            let t = d as i64;
-            if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
-                return Ok(BOUND_FALLBACK);
-            }
-            let mut day = f2s_pg_tz_op(3, t)?.0 as i32;
-            while is_valid_date(day - 1) && f2s_pg_tz_op(0, i64::from(day))?.0 > t {
-                day -= 1;
-            }
-            while is_valid_date(day + 1) && f2s_pg_tz_op(0, i64::from(day + 1))?.0 <= t {
-                day += 1;
-            }
-            let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
-                i64::from(day) + 1
-            } else if f2s_pg_tz_op(0, i64::from(day))?.0 == t {
-                i64::from(day)
-            } else {
-                i64::from(day) + 1
-            };
-            let Some(mul) = day_bound.checked_mul(USECS_PER_DAY) else {
-                return Ok(BOUND_FALLBACK);
-            };
-            return Ok(finish_dst_bound(BOUND_OK, mul, upper, out, hi_max));
+        return Ok(v);
+    }
+    if coltype == DATEOID {
+        if btype == DATEOID || btype == TIMESTAMPOID {
+            let raw = if btype == DATEOID { i64::from(d as i32) } else { d as i64 };
+            let (v, val) = eval_date_col_bound(btype == DATEOID, raw, strat);
+            return Ok(finish_dst_bound(v, val, upper, out, hi_max));
         }
-        if coltype == TIMESTAMPOID {
-            if btype == TIMESTAMPTZOID {
-                let tz_b = d as i64;
-                let (v, val, clr) = if tz_is_utc() {
-                    eval_tz_to_ts_dst(tz_b, 1, 0, 0, 0, strat, upper)
-                } else {
-                    if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY {
-                        return Ok(BOUND_FALLBACK);
-                    }
-                    let (from1, off0, off1, nz) = f2s_pg_tz_op(5, tz_b)?;
-                    if nz < 0 {
-                        return Ok(BOUND_FALLBACK);
-                    }
-                    eval_tz_to_ts_dst(tz_b, nz, from1, off0, off1, strat, upper)
-                };
-                return Ok(finish_dst_bound(v, val, clr, out, hi_max));
-            }
-            let (t, ovf) = if btype == TIMESTAMPOID {
-                (d as i64, 0)
-            } else {
-                let (r, _, _, o) = f2s_pg_tz_op(1, i64::from(d as i32))?;
-                (r, o)
-            };
-            return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
+        let t = d as i64;
+        if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
+            return Ok(BOUND_FALLBACK);
         }
-        let (t, ovf) = if btype == TIMESTAMPTZOID {
-            (d as i64, 0)
-        } else if btype == DATEOID {
-            let (r, _, _, o) = f2s_pg_tz_op(0, i64::from(d as i32))?;
-            (r, o)
+        let mut day = f2s_pg_tz_op(3, t)?.0 as i32;
+        while is_valid_date(day - 1) && f2s_pg_tz_op(0, i64::from(day))?.0 > t {
+            day -= 1;
+        }
+        while is_valid_date(day + 1) && f2s_pg_tz_op(0, i64::from(day + 1))?.0 <= t {
+            day += 1;
+        }
+        let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
+            i64::from(day) + 1
+        } else if f2s_pg_tz_op(0, i64::from(day))?.0 == t {
+            i64::from(day)
         } else {
-            let (r, _, _, o) = f2s_pg_tz_op(2, d as i64)?;
+            i64::from(day) + 1
+        };
+        let Some(mul) = day_bound.checked_mul(USECS_PER_DAY) else {
+            return Ok(BOUND_FALLBACK);
+        };
+        return Ok(finish_dst_bound(BOUND_OK, mul, upper, out, hi_max));
+    }
+    if coltype == TIMESTAMPOID {
+        if btype == TIMESTAMPTZOID {
+            let tz_b = d as i64;
+            let (v, val, clr) = if tz_is_utc() {
+                eval_tz_to_ts_dst(tz_b, 1, 0, 0, 0, strat, upper)
+            } else {
+                if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY {
+                    return Ok(BOUND_FALLBACK);
+                }
+                let (from1, off0, off1, nz) = f2s_pg_tz_op(5, tz_b)?;
+                if nz < 0 {
+                    return Ok(BOUND_FALLBACK);
+                }
+                eval_tz_to_ts_dst(tz_b, nz, from1, off0, off1, strat, upper)
+            };
+            return Ok(finish_dst_bound(v, val, clr, out, hi_max));
+        }
+        let (t, ovf) = if btype == TIMESTAMPOID {
+            (d as i64, 0)
+        } else {
+            let (r, _, _, o) = f2s_pg_tz_op(1, i64::from(d as i32))?;
             (r, o)
         };
-        Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
+        return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
     }
+    let (t, ovf) = if btype == TIMESTAMPTZOID {
+        (d as i64, 0)
+    } else if btype == DATEOID {
+        let (r, _, _, o) = f2s_pg_tz_op(0, i64::from(d as i32))?;
+        (r, o)
+    } else {
+        let (r, _, _, o) = f2s_pg_tz_op(2, d as i64)?;
+        (r, o)
+    };
+    Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
 }
 
 pub fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
@@ -340,78 +338,74 @@ pub fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftE
 }
 
 pub fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<Datum, SiftError> {
-    unsafe {
-        let start = bucket_start(grain, bucket);
-        if sp.month_shifted {
-            if start == DT_NOBEGIN || start == DT_NOEND {
-                return Ok(if sp.month_type == DATEOID {
-                    let d = if start == DT_NOBEGIN { DATEVAL_NOBEGIN } else { DATEVAL_NOEND };
-                    sift_abi::datum::from_i32(d)
-                } else {
-                    start as Datum
-                });
-            }
-            let (op, arg) = if sp.month_type == DATEOID {
-                if sp.month_zoned { (9, start) } else { (10, start / USECS_PER_DAY) }
-            } else if sp.month_type == TIMESTAMPTZOID {
-                if sp.time_type == DATEOID && !sp.month_utc { (12, start / USECS_PER_DAY) } else { (11, start) }
+    let start = bucket_start(grain, bucket);
+    if sp.month_shifted {
+        if start == DT_NOBEGIN || start == DT_NOEND {
+            return Ok(if sp.month_type == DATEOID {
+                let d = if start == DT_NOBEGIN { DATEVAL_NOBEGIN } else { DATEVAL_NOEND };
+                sift_abi::datum::from_i32(d)
             } else {
-                (14, start)
-            };
-            f2s_pg_datum_op(op, 0.0, 0, arg, sp.shift_months, sp.shift_days, sp.shift_time)
-        } else if sp.month_type == DATEOID {
-            let d = if start == DT_NOBEGIN {
-                DATEVAL_NOBEGIN
-            } else if start == DT_NOEND {
-                DATEVAL_NOEND
-            } else {
-                (start / USECS_PER_DAY) as i32
-            };
-            Ok(sift_abi::datum::from_i32(d))
-        } else if sp.month_type == TIMESTAMPTZOID && sp.time_type == DATEOID && !sp.month_utc {
-            let d = if start == DT_NOBEGIN {
-                DATEVAL_NOBEGIN
-            } else if start == DT_NOEND {
-                DATEVAL_NOEND
-            } else {
-                (start / USECS_PER_DAY) as i32
-            };
-            f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0)
-        } else {
-            Ok(start as Datum)
+                start as Datum
+            });
         }
+        let (op, arg) = if sp.month_type == DATEOID {
+            if sp.month_zoned { (9, start) } else { (10, start / USECS_PER_DAY) }
+        } else if sp.month_type == TIMESTAMPTZOID {
+            if sp.time_type == DATEOID && !sp.month_utc { (12, start / USECS_PER_DAY) } else { (11, start) }
+        } else {
+            (14, start)
+        };
+        f2s_pg_datum_op(op, 0.0, 0, arg, sp.shift_months, sp.shift_days, sp.shift_time)
+    } else if sp.month_type == DATEOID {
+        let d = if start == DT_NOBEGIN {
+            DATEVAL_NOBEGIN
+        } else if start == DT_NOEND {
+            DATEVAL_NOEND
+        } else {
+            (start / USECS_PER_DAY) as i32
+        };
+        Ok(sift_abi::datum::from_i32(d))
+    } else if sp.month_type == TIMESTAMPTZOID && sp.time_type == DATEOID && !sp.month_utc {
+        let d = if start == DT_NOBEGIN {
+            DATEVAL_NOBEGIN
+        } else if start == DT_NOEND {
+            DATEVAL_NOEND
+        } else {
+            (start / USECS_PER_DAY) as i32
+        };
+        f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0)
+    } else {
+        Ok(start as Datum)
     }
 }
 
 pub fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
-    unsafe {
-        if tz_is_utc() {
+    if tz_is_utc() {
+        return Ok(true);
+    }
+    if grain == GRAIN_DAY {
+        if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) {
             return Ok(true);
         }
-        if grain == GRAIN_DAY {
-            if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) {
-                return Ok(true);
-            }
-            let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
-            return Ok(ovf0 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t0));
-        }
-        if grain == GRAIN_WEEK {
-            if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) - 7 {
-                return Ok(true);
-            }
-            let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
-            let (t1, _, _, ovf1) = f2s_pg_tz_op(0, i64::from(bucket + 6))?;
-            return Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1));
-        }
-        let start = bucket_start(grain, bucket);
-        let end = bucket_end(grain, bucket);
-        if start <= i64::MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP {
-            return Ok(start <= i64::MIN || start >= END_TIMESTAMP);
-        }
-        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, start / USECS_PER_DAY)?;
-        let (t1, _, _, ovf1) = f2s_pg_tz_op(0, end / USECS_PER_DAY - 1)?;
-        Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
+        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
+        return Ok(ovf0 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t0));
     }
+    if grain == GRAIN_WEEK {
+        if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) - 7 {
+            return Ok(true);
+        }
+        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
+        let (t1, _, _, ovf1) = f2s_pg_tz_op(0, i64::from(bucket + 6))?;
+        return Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1));
+    }
+    let start = bucket_start(grain, bucket);
+    let end = bucket_end(grain, bucket);
+    if start <= i64::MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP {
+        return Ok(start <= i64::MIN || start >= END_TIMESTAMP);
+    }
+    let (t0, _, _, ovf0) = f2s_pg_tz_op(0, start / USECS_PER_DAY)?;
+    let (t1, _, _, ovf1) = f2s_pg_tz_op(0, end / USECS_PER_DAY - 1)?;
+    Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
 }
 
 pub fn month_window(

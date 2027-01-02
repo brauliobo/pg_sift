@@ -23,9 +23,7 @@ pub(crate) fn bs_allocset_create(
     parent: Option<&HostMemCtx>,
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe {
-        crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name).map(sift_pg_base::pg::PgMemCtx::into_raw)
-    }
+    crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name).map(sift_pg_base::pg::PgMemCtx::into_raw)
 }
 
 pub fn sift_r3_bs_part_inline_sec_bytes(secs: &[CSecInput]) -> u64 {

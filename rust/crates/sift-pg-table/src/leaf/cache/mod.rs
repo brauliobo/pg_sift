@@ -334,7 +334,7 @@ fn cache_relation(rel: &HostRel) -> (RelFileLocator, u32) {
     (crate::leaf::rel_locator(rel), rel_info(rel).relhash)
 }
 /// Without the callback the chain cache would keep a context that is gone.
-pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), SiftError> {
+pub fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), SiftError> {
     unsafe {
         let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
         cx.on_reset(cb, ptr::null_mut())?;
@@ -342,7 +342,7 @@ pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), Sift
         Ok(())
     }
 }
-pub unsafe fn cc_adopt_cached(cx: McxtRef<'_>) {
+pub fn cc_adopt_cached(cx: McxtRef<'_>) {
     let parent = CACHE_CX.get().cc_cx;
     unsafe {
         sift_cache_adopt_in_raw(&*cx.as_ptr(), &*parent);

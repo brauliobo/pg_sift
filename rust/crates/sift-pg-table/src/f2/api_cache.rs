@@ -27,7 +27,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
         .cast()
     }
 }
-pub unsafe fn sift_tbl_f2_vis_row(
+pub fn sift_tbl_f2_vis_row(
     vis: &mut crate::types::CSiftTblVis,
     gb: &crate::types::CSiftF2GranuleBuf,
     row: u16,

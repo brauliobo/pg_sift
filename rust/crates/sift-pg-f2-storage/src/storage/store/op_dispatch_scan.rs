@@ -62,7 +62,7 @@ pub(super) fn visible_row(
     if crate::storage::l0::ops::pg::calls::test_fails(c"store_row_visibility") {
         return Err(SiftError::invalid("sift test: store_row_visibility"));
     }
-    unsafe { crate::host::sift_tbl_f2_vis_row(vis, buffer, row as u16, pending) }
+    crate::host::sift_tbl_f2_vis_row(vis, buffer, row as u16, pending)
 }
 pub(super) fn visible_granule(
     vis: &mut CSiftTblVis,
@@ -70,7 +70,7 @@ pub(super) fn visible_granule(
     dst: &mut [u64],
 ) -> Result<(), SiftError> {
     let mask = dst.try_into().map_err(|_| SiftError::invariant("invalid granule mask length"))?;
-    unsafe { crate::host::sift_tbl_f2_vis_granule(vis, buffer, None, mask).map(|_| ()) }
+    crate::host::sift_tbl_f2_vis_granule(vis, buffer, None, mask).map(|_| ())
 }
 pub(super) fn pending_index<'a>(
     rel: &'a HostRel,
@@ -98,14 +98,12 @@ pub(super) fn release_pending(
     index: Option<PgRef<'_, sift_abi::HostPendingIndex>>,
     parent: Option<PgRef<'_, sift_abi::HostPendingIndex>>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
-                core::ptr::NonNull::new(index.map_or(ptr::null_mut(), PgRef::as_ptr).cast()),
-                core::ptr::NonNull::new(parent.map_or(ptr::null_mut(), PgRef::as_ptr).cast()),
-            );
-        })
-    }
+    pg_try(move || {
+        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
+            core::ptr::NonNull::new(index.map_or(ptr::null_mut(), PgRef::as_ptr).cast()),
+            core::ptr::NonNull::new(parent.map_or(ptr::null_mut(), PgRef::as_ptr).cast()),
+        );
+    })
 }
 pub(super) fn staged_index(tids: &[u64]) -> Result<Option<PgRef<'_, sift_abi::HostPendingIndex>>, SiftError> {
     unsafe {
@@ -223,7 +221,7 @@ pub(super) fn unref_buffer(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), S
     }
 }
 pub(super) fn decode_buffer(buffer: &mut CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(buffer, phys, kind)) }
+    pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(buffer, phys, kind))
 }
 pub(super) fn begin_delta<'a>(
     rel: &HostRel,

@@ -494,14 +494,12 @@ pub fn sift_rs_granule_point_tag(
     row: u16,
     tag_out: &mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut er = FromZeros::new_zeroed();
-        sift_rs_exc_reader_open(v, col, &mut er)?;
-        let er_ref = &mut er;
-        let tag = sift_exc_reader_tag(er_ref, u32::from(row));
-        sift_exc_reader_close(er_ref);
-        *tag_out = tag;
-        let _ = (sift_f2d_scope_alloc, sift_f2d_scope_free);
-        Ok(())
-    }
+    let mut er = FromZeros::new_zeroed();
+    sift_rs_exc_reader_open(v, col, &mut er)?;
+    let er_ref = &mut er;
+    let tag = sift_exc_reader_tag(er_ref, u32::from(row));
+    sift_exc_reader_close(er_ref);
+    *tag_out = tag;
+    let _ = (sift_f2d_scope_alloc, sift_f2d_scope_free);
+    Ok(())
 }

@@ -11,7 +11,7 @@ pub fn am_copy_for_cluster_try(old: &HostRel, new: &HostRel, oldest: u32) -> Res
     let after = crate::f2::pg::rewrite_info(old.as_ptr())?;
     Ok((after.oldest, r.live + r.recently_dead, r.vacuumed, r.recently_dead))
 }
-pub unsafe fn am_index_build_try(
+pub fn am_index_build_try(
     rels: (&HostRel, &HostRel, PgRef<'_, sift_abi::PgIndexInfo>),
     flags: (bool, bool),
     blk_range: (u32, u32),
@@ -102,7 +102,7 @@ pub unsafe fn am_index_build_try(
     }
     Ok(rt as f64)
 }
-pub unsafe fn am_index_validate_try(
+pub fn am_index_validate_try(
     table: &HostRel,
     index: &HostRel,
     info: PgRef<'_, sift_abi::PgIndexInfo>,

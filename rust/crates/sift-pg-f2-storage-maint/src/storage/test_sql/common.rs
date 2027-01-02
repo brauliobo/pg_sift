@@ -481,7 +481,7 @@ pub fn open_part_granule_rs<'a>(
 ) -> Result<(PgSlice<'a, u8>, CGranuleDesc, CGranuleView), SiftError> {
     let (rec, gd) = part_read_granule_rs(rel, part, g)?;
     let reader = part_reader(rel, part)?;
-    let v = unsafe { sift_rs_granule_open_part(reader, &rec, Some(&gd)) }?;
+    let v = sift_rs_granule_open_part(reader, &rec, Some(&gd))?;
     Ok((rec, gd, v))
 }
 pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef> {

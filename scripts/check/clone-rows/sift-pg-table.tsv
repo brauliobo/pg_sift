@@ -94,9 +94,10 @@
 2	fn	seek_upgrade
 11	fn	sift_cddir_chain_entries
 9	fn	sift_cgord_ends
+5	fn	sift_cgord_leaf_ok
 2	fn	sift_cgord_pos_decode
 15	fn	sift_cpoint_build_tids
-4	fn	sift_cset_pres_leaf_ok
+3	fn	sift_cset_pres_leaf_ok
 3	fn	sift_esc_drop_db
 6	fn	sift_esc_note_tier1_release
 9	fn	sift_row_version_at
@@ -123,7 +124,7 @@
 10	fn	sift_tbl_f2_scan_sample_next_block
 6	fn	sift_tbl_paths_trg_rs
 4	fn	sift_tbl_vm_orphan_clear
-6	fn	sift_tbl_vm_orphan_note
+5	fn	sift_tbl_vm_orphan_note
 4	fn	sift_touched_key
 5	fn	sift_touched_remove
 11	fn	strategy_op

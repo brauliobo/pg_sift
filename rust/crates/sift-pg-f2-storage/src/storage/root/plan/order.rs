@@ -73,12 +73,12 @@ pub unsafe extern "C" fn sift_col_sample_visit(
         rres
     });
 }
-pub unsafe fn sift_col_sample_collect(heap: &HostRel, sample: &mut CSiftColSample, budget: usize) {
+pub fn sift_col_sample_collect(heap: &HostRel, sample: &mut CSiftColSample, budget: usize) {
     crate::storage::root::root_call(heap, || unsafe {
         sift_pg_base::host_result!(sift_f2s3_order_collect_try(heap.as_ptr(), sample, budget))
     });
 }
-pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSample) -> u32 {
+pub fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSample) -> u32 {
     crate::storage::root::root_call_out(index, 0u32, || unsafe {
         let prelude = order_auto_prelude(heap, index, sample)?;
         let paths_pending = prelude.paths_pending;

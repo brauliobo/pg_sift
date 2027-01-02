@@ -109,7 +109,7 @@ fn write_run(
         let (mut cnt, mut str_bytes) = (0u32, 0u64);
         for k in pos..n {
             let len = match src {
-                Some(src) => unsafe { cdict_slice(src, from + k) },
+                Some(src) => cdict_slice(src, from + k),
                 None => get_string(ks, from + k)?,
             }
             .len() as u64;
@@ -195,29 +195,27 @@ fn map_codes(
     batch_n: u32,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let mut missing = map.iter().filter(|&&c| c == u32::MAX).count() as u32;
-        let nruns = ks.runs.len();
-        for r in (0..nruns).rev() {
-            if missing == 0 {
-                break;
+    let mut missing = map.iter().filter(|&&c| c == u32::MAX).count() as u32;
+    let nruns = ks.runs.len();
+    for r in (0..nruns).rev() {
+        if missing == 0 {
+            break;
+        }
+        let e = ks.runs[r];
+        load_run(ks, &e)?;
+        for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
+            if *slot != u32::MAX {
+                continue;
             }
-            let e = ks.runs[r];
-            load_run(ks, &e)?;
-            for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
-                if *slot != u32::MAX {
-                    continue;
-                }
-                let s = cdict_slice(batch, i as u32);
-                let code = sift_cdict_find_ordered(ks.current_run(), s);
-                if code >= 0 {
-                    *slot = (e.sum_dl + code as u64) as u32;
-                    missing -= 1;
-                }
+            let s = cdict_slice(batch, i as u32);
+            let code = sift_cdict_find_ordered(ks.current_run(), s);
+            if code >= 0 {
+                *slot = (e.sum_dl + code as u64) as u32;
+                missing -= 1;
             }
         }
-        Ok(missing)
     }
+    Ok(missing)
 }
 fn append_missing(
     ks: &mut RsKeyStore,

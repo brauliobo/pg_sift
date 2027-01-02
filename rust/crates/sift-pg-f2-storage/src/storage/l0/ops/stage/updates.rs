@@ -57,7 +57,7 @@ fn drop_last(updates: &mut Vec<StageUpdates>) {
 }
 
 /// Takes the next update from the queue, or nothing when it is not the one at `want`.
-pub unsafe fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
+pub fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
     {
         sift_r3_l0_phase_visit(4);
         let updates = &mut st.updates;

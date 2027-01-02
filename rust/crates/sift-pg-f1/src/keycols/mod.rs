@@ -100,32 +100,30 @@ pub(crate) fn point_key_impl(
     schema: &SiftColSchema,
     d: &SiftColDef,
 ) -> Result<Option<f64>, SiftError> {
-    unsafe {
-        let hatt = sift_r3_kc_heap_attno(index, d);
-        if hatt == 0 || d.parent >= 0 || d.store != SIFT_COLS_INT || d.lane != 0 {
-            return Ok(None);
-        }
-        let ty = sift_r3_kc_attr_type(index, d.attno);
-        if sift_r3_kc_is_time_oid(ty) || !sift_cset_leaf_ok(Some(schema), d) {
-            return Ok(None);
-        }
-        let name = sift_r3_kc_leaf_name(index, d.attno);
-        if name.contains(',') {
-            return Ok(None);
-        }
-        let Some((nd, corr, _width)) = kc_col_stats(heap, hatt)? else {
-            return Ok(None);
-        };
-        let rows = sift_r3_kc_heap_rows(heap)?;
-        if nd < POINT_AUTO_UNIQUE * rows {
-            return Ok(None);
-        }
-        let uniq = sift_r3_kc_is_unique(heap, hatt)?;
-        if uniq {
-            return Ok(None);
-        }
-        Ok(Some(corr))
+    let hatt = sift_r3_kc_heap_attno(index, d);
+    if hatt == 0 || d.parent >= 0 || d.store != SIFT_COLS_INT || d.lane != 0 {
+        return Ok(None);
     }
+    let ty = sift_r3_kc_attr_type(index, d.attno);
+    if sift_r3_kc_is_time_oid(ty) || !sift_cset_leaf_ok(Some(schema), d) {
+        return Ok(None);
+    }
+    let name = sift_r3_kc_leaf_name(index, d.attno);
+    if name.contains(',') {
+        return Ok(None);
+    }
+    let Some((nd, corr, _width)) = kc_col_stats(heap, hatt)? else {
+        return Ok(None);
+    };
+    let rows = sift_r3_kc_heap_rows(heap)?;
+    if nd < POINT_AUTO_UNIQUE * rows {
+        return Ok(None);
+    }
+    let uniq = sift_r3_kc_is_unique(heap, hatt)?;
+    if uniq {
+        return Ok(None);
+    }
+    Ok(Some(corr))
 }
 pub(super) struct KcOptFlags {
     pub ko_auto: bool,
@@ -145,17 +143,15 @@ pub(crate) fn key_attr_impl(
     schema: &SiftColSchema,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if !sift_cset_pres_leaf_ok(Some(schema), d) {
-            return Ok(false);
-        }
-        let name = sift_r3_kc_leaf_name(heap, hatt);
-        if name.contains(',') || !is_entity_impl(heap, hatt, name)? {
-            return Ok(false);
-        }
-        let uniq = sift_r3_kc_is_unique(heap, hatt)?;
-        Ok(!uniq)
+    if !sift_cset_pres_leaf_ok(Some(schema), d) {
+        return Ok(false);
     }
+    let name = sift_r3_kc_leaf_name(heap, hatt);
+    if name.contains(',') || !is_entity_impl(heap, hatt, name)? {
+        return Ok(false);
+    }
+    let uniq = sift_r3_kc_is_unique(heap, hatt)?;
+    Ok(!uniq)
 }
 pub(crate) fn key_shaped_impl(
     heap: &HostRel,
@@ -239,24 +235,22 @@ fn unique_needs_list(
     rel: &KeyColumnLayout<'_>,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let hatt = sift_r3_kc_heap_attno(index, d);
-        if hatt == 0 || !sift_cset_pres_leaf_ok(Some(rel.schema), d) {
-            return Ok(false);
-        }
-        let uniq = sift_r3_kc_is_unique(heap, hatt)?;
-        if !uniq {
-            return Ok(false);
-        }
-        let name = sift_r3_kc_leaf_name(heap, hatt);
-        if name.contains(',') {
-            return Ok(false);
-        }
-        if rel.key_cut {
-            return Ok(true);
-        }
-        Ok(!sift_r3_kc_unique_corr(heap, hatt)?)
+    let hatt = sift_r3_kc_heap_attno(index, d);
+    if hatt == 0 || !sift_cset_pres_leaf_ok(Some(rel.schema), d) {
+        return Ok(false);
     }
+    let uniq = sift_r3_kc_is_unique(heap, hatt)?;
+    if !uniq {
+        return Ok(false);
+    }
+    let name = sift_r3_kc_leaf_name(heap, hatt);
+    if name.contains(',') {
+        return Ok(false);
+    }
+    if rel.key_cut {
+        return Ok(true);
+    }
+    Ok(!sift_r3_kc_unique_corr(heap, hatt)?)
 }
 pub(crate) fn set_chosen(index: &HostRel, list: &str) -> Result<(), SiftError> {
     if list.is_empty() {

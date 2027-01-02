@@ -79,7 +79,7 @@ pub fn sift_rs_hold_conflict(
 ) -> u32 {
     unsafe { mxid::hold_conflict(entry, mode, &seen.values(), seen.running(), Some(&mut a.answers), |x| is_cur(x)) }
 }
-pub unsafe fn sift_rs_hold_add(
+pub fn sift_rs_hold_add(
     entry: &mut RowLockEntry,
     mode: c_int,
     cur_xid: u32,

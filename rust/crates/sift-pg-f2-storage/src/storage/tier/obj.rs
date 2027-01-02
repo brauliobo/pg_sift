@@ -199,7 +199,7 @@ unsafe extern "C" fn obj_read(arg: *mut c_void, mut off: u64, n: u64, dst: *mut 
         }
     }
 }
-pub unsafe fn build_object(p: &SiftTierPartSrcC, v2: bool) -> Result<TierObject<'_>, TierError> {
+pub fn build_object(p: &SiftTierPartSrcC, v2: bool) -> Result<TierObject<'_>, TierError> {
     unsafe {
         if !valid_shape(p.part_gen, p.image_len as usize, p.nranges as usize, v2)
             || p.read_stream.is_none()

@@ -170,7 +170,7 @@ pub struct SiftRsJrnlChangedArgs {
     pub out_keys: *mut c_void,
     pub out_why: *mut c_int,
 }
-pub unsafe fn sift_rs_jrnl_changed(
+pub fn sift_rs_jrnl_changed(
     SiftRsJrnlChangedArgs { heap, index, stamp, snap, cap, heap_rows, out_keys, out_why }: SiftRsJrnlChangedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

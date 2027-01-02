@@ -77,16 +77,7 @@ pub fn sift_hold_conflict(e: &mut RowLockEntry, mode: c_int, seen: &CSiftMxMembe
     sift_rs_hold_conflict(e, mode, seen, a, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_hold_add(e: &mut RowLockEntry, mode: c_int, o: &mut CSiftHoldOutside) -> bool {
-    unsafe {
-        sift_rs_hold_add(
-            e,
-            mode,
-            crate::lock::cur_xid(),
-            crate::lock::cur_subxid(),
-            o,
-            TransactionIdIsCurrentTransactionId,
-        )
-    }
+    sift_rs_hold_add(e, mode, crate::lock::cur_xid(), crate::lock::cur_subxid(), o, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_hold_held_mode(e: &RowLockEntry) -> c_int {
     sift_rs_hold_held_mode(e, TransactionIdIsCurrentTransactionId)
@@ -240,67 +231,61 @@ pub fn sift_tbl_rowlock_probe_staged(rel: &HostRel, tid: u64, xmin: &mut u32, to
     })
 }
 pub fn sift_tbl_rowlock_vacuum_mxid(rel: &HostRel, oldest_mxact: u32) -> u32 {
-    unsafe {
-        crate::am::pg_val(Some(rel), || {
-            let mut floor = oldest_mxact;
-            let Some(rows) = rowlock_table_attach(true)? else {
-                return Ok(floor);
-            };
-            let (loc, mut refs) = (sift_r3_t1_rel_loc(rel), Vec::new());
-            for si in 0..SIFT_ROWLOCK_PARTITIONS {
-                sift_pg_base::pg::check_interrupts()?;
-                refs.clear();
-                if rows.is_empty(si) {
-                    continue;
-                }
-                rows.write(si).stripe().sweep(&mut |entry| {
-                    if entry.overflow_mxid != 0 && entry.key.locator == loc {
-                        refs.push((entry.key, entry.overflow_mxid));
-                    }
-                    false
-                });
-                for &(key, mx) in &refs {
-                    let mut members =
-                        CSiftMxMembers { mx: 0, n: 0, members: ptr::null_mut(), running: ptr::null_mut() };
-                    let r = sift_r3_t1_mx_read_try(&mut members, mx);
-                    if r.is_ok() {
-                        if !sift_mx_live(&members, false) {
-                            sift_tbl_rowlock_clear_overflow(&key, mx);
-                        } else if sift_pg_mxid_precedes(mx, floor) {
-                            floor = mx;
-                        }
-                    }
-                    crate::lock::mx_free(&mut members);
-                    r?;
-                }
+    crate::am::pg_val(Some(rel), || {
+        let mut floor = oldest_mxact;
+        let Some(rows) = rowlock_table_attach(true)? else {
+            return Ok(floor);
+        };
+        let (loc, mut refs) = (sift_r3_t1_rel_loc(rel), Vec::new());
+        for si in 0..SIFT_ROWLOCK_PARTITIONS {
+            sift_pg_base::pg::check_interrupts()?;
+            refs.clear();
+            if rows.is_empty(si) {
+                continue;
             }
-            Ok(floor)
-        })
-    }
-}
-pub fn sift_lock_2pc_prepare_row(t: &CSiftTouched) {
-    unsafe {
-        crate::am::pg_void(None, || {
-            let k = t.key;
-            let held = rowlock_table_attach(true)?.and_then(|rows| SharedEntry::find(rows, &k));
-            let (mut mode, overflow) =
-                held.map_or((-1, 0), |entry| (sift_hold_held_mode(&*entry), entry.overflow_mxid));
-            if overflow != 0 {
+            rows.write(si).stripe().sweep(&mut |entry| {
+                if entry.overflow_mxid != 0 && entry.key.locator == loc {
+                    refs.push((entry.key, entry.overflow_mxid));
+                }
+                false
+            });
+            for &(key, mx) in &refs {
                 let mut members = CSiftMxMembers { mx: 0, n: 0, members: ptr::null_mut(), running: ptr::null_mut() };
-                let r = sift_r3_t1_mx_read_try(&mut members, overflow);
+                let r = sift_r3_t1_mx_read_try(&mut members, mx);
                 if r.is_ok() {
-                    mode = mode.max(sift_mx_held_mode(&members));
+                    if !sift_mx_live(&members, false) {
+                        sift_tbl_rowlock_clear_overflow(&key, mx);
+                    } else if sift_pg_mxid_precedes(mx, floor) {
+                        floor = mx;
+                    }
                 }
                 crate::lock::mx_free(&mut members);
                 r?;
             }
-            let (mut dbid, mut relid, mut first) = (0u32, 0u32, false);
-            if mode >= 0 && sift_esc_prepared_ids(&k.locator, &mut dbid, &mut relid, &mut first) {
-                lock_2pc_acquire_try(dbid, relid, k.tid, sift_rs_lock_2pc_mode(mode), first)?;
+        }
+        Ok(floor)
+    })
+}
+pub fn sift_lock_2pc_prepare_row(t: &CSiftTouched) {
+    crate::am::pg_void(None, || {
+        let k = t.key;
+        let held = rowlock_table_attach(true)?.and_then(|rows| SharedEntry::find(rows, &k));
+        let (mut mode, overflow) = held.map_or((-1, 0), |entry| (sift_hold_held_mode(&*entry), entry.overflow_mxid));
+        if overflow != 0 {
+            let mut members = CSiftMxMembers { mx: 0, n: 0, members: ptr::null_mut(), running: ptr::null_mut() };
+            let r = sift_r3_t1_mx_read_try(&mut members, overflow);
+            if r.is_ok() {
+                mode = mode.max(sift_mx_held_mode(&members));
             }
-            Ok(())
-        });
-    }
+            crate::lock::mx_free(&mut members);
+            r?;
+        }
+        let (mut dbid, mut relid, mut first) = (0u32, 0u32, false);
+        if mode >= 0 && sift_esc_prepared_ids(&k.locator, &mut dbid, &mut relid, &mut first) {
+            lock_2pc_acquire_try(dbid, relid, k.tid, sift_rs_lock_2pc_mode(mode), first)?;
+        }
+        Ok(())
+    });
 }
 pub fn sift_lock_2pc_mark_prepared() {
     if let Some(rows) = rowlock_table() {

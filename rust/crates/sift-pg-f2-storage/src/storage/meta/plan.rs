@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
     }
     sift_f2_manifest::meta::meta_seal_buf(page, len);
 }
-pub unsafe fn sift_col_meta_tail_check_hdr<T>(meta: &SiftColMetaPageData, flag: u64, tail: &[u8], hdr: &mut T) -> bool {
+pub fn sift_col_meta_tail_check_hdr<T>(meta: &SiftColMetaPageData, flag: u64, tail: &[u8], hdr: &mut T) -> bool {
     if meta.common.compat_flags & flag == 0 || tail.len() < size_of::<T>() {
         return false;
     }

@@ -423,14 +423,12 @@ pub(super) fn deconstruct_array_arg(arg: usize) -> Result<(u32, *mut usize, *mut
     Ok((elemtype, elems, nulls, n.max(0) as usize))
 }
 fn numeric_round_bounds(scale: c_int, datum: usize) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
-    unsafe {
-        if !sift_r3_pred_numeric_fits_try(scale, datum)? {
-            return Ok(None);
-        }
-        let down = sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN)?;
-        let up = sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_UP)?;
-        Ok(Some((down, up)))
+    if !unsafe { sift_r3_pred_numeric_fits_try(scale, datum) }? {
+        return Ok(None);
     }
+    let down = sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN)?;
+    let up = sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_UP)?;
+    Ok(Some((down, up)))
 }
 fn commit_narrowed_vals(pred: &mut SiftColPred, kept: &mut [core::mem::MaybeUninit<SiftColValue>], m: usize) -> bool {
     if m == 0 || m == kept.len() {

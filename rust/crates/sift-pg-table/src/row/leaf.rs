@@ -166,7 +166,7 @@ fn check_locked(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, r: &mut LockedRowCtxR
     if r.verdict.result == TM_OK
         && let Some(snap) = r.snap
     {
-        r.verdict = unsafe { cd_modify_verdict(rel, loc, tid, r.cid, snap) }?;
+        r.verdict = cd_modify_verdict(rel, loc, tid, r.cid, snap)?;
         if r.verdict.result != TM_OK {
             (r.tmfd.xmax, r.tmfd.cmax) = (r.verdict.xmax, r.verdict.cmax);
             r.tmfd.ctid = CItemPointerData::from_u64(tid).into();

@@ -6,5 +6,5 @@ pub struct CScanRoot {
     pub version: u64,
 }
 pub fn sift_rs_tbl_f2_prune_init() {
-    unsafe { crate::leaf::scan_prune::pr_init_hook() };
+    crate::leaf::scan_prune::pr_init_hook();
 }

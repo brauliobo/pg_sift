@@ -11,7 +11,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
-pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
+pub fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
 }
 use crate::c::sift_host_free;

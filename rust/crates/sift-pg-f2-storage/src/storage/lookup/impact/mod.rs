@@ -168,7 +168,7 @@ pub struct SiftLookupPlanCtxInitArgs<'a> {
     pub cx: &'a sift_abi::HostMemCtx,
     pub budget: Option<&'a PlanBudget>,
 }
-pub unsafe fn sift_lookup_plan_ctx_init(
+pub fn sift_lookup_plan_ctx_init(
     SiftLookupPlanCtxInitArgs { lctx, index, spec, ledger, view, verdict, cx, budget }: SiftLookupPlanCtxInitArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -364,7 +364,7 @@ pub struct SiftLookupPlanPartArgs<'a> {
 ///
 /// # Safety
 /// The relation is open, and what the records point to is valid.
-pub unsafe fn sift_lookup_plan_part(
+pub fn sift_lookup_plan_part(
     SiftLookupPlanPartArgs { index, base, spec, source, ledger, view, verdict, lctx, note_stats, mut damage }: SiftLookupPlanPartArgs<'_>,
 ) -> Result<bool, SiftError> {
     (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);

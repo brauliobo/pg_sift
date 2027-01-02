@@ -57,40 +57,34 @@ impl RowLockCtx<'_> {
         reread: &mut bool,
         took: &mut CSiftRowLockResult,
     ) -> Result<c_int, sift_host::SiftError> {
-        unsafe {
-            let mut lr = CSiftRowLockResult { result: TM_OK, ..Default::default() };
-            let should_esc = sift_esc_should_escalate(*loc, part_id, self.mode, false);
-            if !should_esc {
-                lr = tbl_rowlock_acquire_impl(self.rel, tid, part_id, self.mode)?;
-                *took = lr;
-                if !lr.stripe_full {
-                    return Ok(tier1_result(&lr, tid, self.tmfd));
-                }
-            }
-            let mut nparts = 0u32;
-            lrow_part_count_try(&*self.rel, &mut nparts)?;
-
-            let (res, again) = esc_promote_impl(
-                self.rel,
-                (part_id, nparts),
-                (self.mode, self.wait_policy, lr.stripe_full),
-                self.tmfd,
-            )?;
-            *reread = again;
-            if res != TM_OK || again {
-                return Ok(res);
-            }
+        let mut lr = CSiftRowLockResult { result: TM_OK, ..Default::default() };
+        let should_esc = sift_esc_should_escalate(*loc, part_id, self.mode, false);
+        if !should_esc {
             lr = tbl_rowlock_acquire_impl(self.rel, tid, part_id, self.mode)?;
             *took = lr;
             if !lr.stripe_full {
                 return Ok(tier1_result(&lr, tid, self.tmfd));
             }
-            lrow_part_count_try(&*self.rel, &mut nparts)?;
-            let (res, again) =
-                esc_promote_impl(self.rel, (part_id, nparts), (self.mode, self.wait_policy, true), self.tmfd)?;
-            *reread = again;
-            Ok(res)
         }
+        let mut nparts = 0u32;
+        lrow_part_count_try(&*self.rel, &mut nparts)?;
+
+        let (res, again) =
+            esc_promote_impl(self.rel, (part_id, nparts), (self.mode, self.wait_policy, lr.stripe_full), self.tmfd)?;
+        *reread = again;
+        if res != TM_OK || again {
+            return Ok(res);
+        }
+        lr = tbl_rowlock_acquire_impl(self.rel, tid, part_id, self.mode)?;
+        *took = lr;
+        if !lr.stripe_full {
+            return Ok(tier1_result(&lr, tid, self.tmfd));
+        }
+        lrow_part_count_try(&*self.rel, &mut nparts)?;
+        let (res, again) =
+            esc_promote_impl(self.rel, (part_id, nparts), (self.mode, self.wait_policy, true), self.tmfd)?;
+        *reread = again;
+        Ok(res)
     }
     fn lock_held(
         &mut self,
@@ -121,45 +115,36 @@ impl RowLockCtx<'_> {
         waited: &mut bool,
         mut locked: Option<&mut CSiftF2Loc>,
     ) -> Result<c_int, sift_host::SiftError> {
-        unsafe {
-            let waiting_for = CItemPointerData::from_u64(tid);
-            let delta_snap = if judge_delta && self.mode != LOCK_TUPLE_KEY_SHARE { snap } else { None };
-            *self.tmfd = crate::leaf::lock::empty_failure();
-            *waited = false;
-            loop {
-                sift_pg_base::pg::check_interrupts()?;
-                let (part_id, mut res) = lrow_state_and_res_try(self.rel, tid, initial.take(), cid, self.tmfd)?;
-                let mut reread = false;
-                let mut took = CSiftRowLockResult { prev_mode: self.mode, ..Default::default() };
-                if res == TM_OK {
-                    res = self.lock_held(part_id, tid, &mut reread, &mut took)?;
-                }
-                if res == TM_OK && reread {
-                    *waited = true;
-                    continue;
-                }
-                let raised = took.added || self.mode > took.prev_mode;
-                if res == TM_OK && (raised || delta_snap.is_some() || locked.is_some()) {
-                    res = row_locked_result_inner(
-                        self.rel,
-                        tid,
-                        cid,
-                        raised,
-                        delta_snap,
-                        self.tmfd,
-                        locked.as_deref_mut(),
-                    )?;
-                }
-                if res != TM_OK && raised {
-                    drop_holder(self.rel, tid, part_id, &took)?;
-                }
-                if res != TM_BEING_MODIFIED || self.wait_policy != LOCK_WAIT_BLOCK {
-                    return Ok(res);
-                }
-                *waited = true;
-                let xmax = self.tmfd.xmax;
-                lrow_xact_wait_try(xmax, self.rel, waiting_for)?;
+        let waiting_for = CItemPointerData::from_u64(tid);
+        let delta_snap = if judge_delta && self.mode != LOCK_TUPLE_KEY_SHARE { snap } else { None };
+        *self.tmfd = crate::leaf::lock::empty_failure();
+        *waited = false;
+        loop {
+            sift_pg_base::pg::check_interrupts()?;
+            let (part_id, mut res) = lrow_state_and_res_try(self.rel, tid, initial.take(), cid, self.tmfd)?;
+            let mut reread = false;
+            let mut took = CSiftRowLockResult { prev_mode: self.mode, ..Default::default() };
+            if res == TM_OK {
+                res = self.lock_held(part_id, tid, &mut reread, &mut took)?;
             }
+            if res == TM_OK && reread {
+                *waited = true;
+                continue;
+            }
+            let raised = took.added || self.mode > took.prev_mode;
+            if res == TM_OK && (raised || delta_snap.is_some() || locked.is_some()) {
+                res =
+                    row_locked_result_inner(self.rel, tid, cid, raised, delta_snap, self.tmfd, locked.as_deref_mut())?;
+            }
+            if res != TM_OK && raised {
+                drop_holder(self.rel, tid, part_id, &took)?;
+            }
+            if res != TM_BEING_MODIFIED || self.wait_policy != LOCK_WAIT_BLOCK {
+                return Ok(res);
+            }
+            *waited = true;
+            let xmax = self.tmfd.xmax;
+            lrow_xact_wait_try(xmax, self.rel, waiting_for)?;
         }
     }
 }
@@ -169,16 +154,14 @@ fn drop_holder(
     part_id: u64,
     took: &CSiftRowLockResult,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let keep = if took.added { -1 } else { took.prev_mode };
-        lrow_drop_overflow_try(rel, tid, keep)?;
-        if took.added {
-            sift_rowlock_release_new(rel, tid, part_id);
-        } else {
-            sift_tbl_rowlock_lower(rel, tid, took.prev_mode);
-        }
-        Ok(())
+    let keep = if took.added { -1 } else { took.prev_mode };
+    lrow_drop_overflow_try(rel, tid, keep)?;
+    if took.added {
+        sift_rowlock_release_new(rel, tid, part_id);
+    } else {
+        sift_tbl_rowlock_lower(rel, tid, took.prev_mode);
     }
+    Ok(())
 }
 #[derive(Debug)]
 pub struct RowLockModifyOut<'a> {
@@ -196,20 +179,18 @@ pub fn sift_tbl_f2_lock_for_modify(
     cid: u32,
     out: RowLockModifyOut<'_>,
 ) -> c_int {
-    unsafe {
-        crate::am::pg_val(Some(rel), || {
-            let eff_snap = match snap {
-                Some(snap) => Some(snap),
-                None => crate::leaf::lock_latest_snap()?,
-            };
-            let mut w = false;
-            let wp = if wait { LOCK_WAIT_BLOCK } else { LOCK_WAIT_ERROR };
-            let mut ctx = RowLockCtx { rel, mode, wait_policy: wp, tmfd: out.tmfd };
-            let res = ctx.lock_row(tid, eff_snap, cid, true, out.initial, &mut w, Some(out.locked))?;
-            *out.waited = w;
-            Ok(res)
-        })
-    }
+    crate::am::pg_val(Some(rel), || {
+        let eff_snap = match snap {
+            Some(snap) => Some(snap),
+            None => crate::leaf::lock_latest_snap()?,
+        };
+        let mut w = false;
+        let wp = if wait { LOCK_WAIT_BLOCK } else { LOCK_WAIT_ERROR };
+        let mut ctx = RowLockCtx { rel, mode, wait_policy: wp, tmfd: out.tmfd };
+        let res = ctx.lock_row(tid, eff_snap, cid, true, out.initial, &mut w, Some(out.locked))?;
+        *out.waited = w;
+        Ok(res)
+    })
 }
 pub fn sift_tbl_f2_record_update(rel: &sift_abi::HostRel, old_tid: u64, new_tid: u64, xid: u32, cid: u32) {
     crate::am::pg_void(Some(rel), || tbl_rowlock_mark_updated_impl(rel, old_tid, new_tid, xid, cid, false, false));

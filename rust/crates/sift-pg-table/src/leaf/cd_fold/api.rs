@@ -15,13 +15,7 @@ pub fn cd_rel_is_index(rel: &sift_abi::HostRel) -> bool {
 pub fn cd_xlog_pages_written() -> u64 {
     crate::leaf::cd_env_io().map_or(0, |e| e.xlog_pages)
 }
-pub unsafe fn cd_gc_commit_empty(
-    rel: &HostRel,
-    pid: u64,
-    e: &CSiftPartitionEntry,
-    release: &[CSiftExtent],
-    dirs: &[u32],
-) {
+pub fn cd_gc_commit_empty(rel: &HostRel, pid: u64, e: &CSiftPartitionEntry, release: &[CSiftExtent], dirs: &[u32]) {
     let edit = crate::types::CSiftManifestEdit {
         part_id: pid,
         key_lo: e.key_lo.as_ptr(),
@@ -35,7 +29,7 @@ pub unsafe fn cd_gc_commit_empty(
     };
     unsafe { sift_manifest_commit(rel.as_ptr(), ptr::from_ref(&edit)) };
 }
-pub unsafe fn cd_gc_replace_segment(
+pub fn cd_gc_replace_segment(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     trail: &mut Trail,
@@ -111,7 +105,7 @@ pub fn cd_horizon(hz: CFullTransactionId) -> Result<CSiftColDeltaHorizon, SiftEr
     Ok(CSiftColDeltaHorizon { ctx, status: sift_col_delta_horizon_status })
 }
 #[cfg(feature = "testing")]
-pub unsafe fn cd_test_classify_bytes(
+pub fn cd_test_classify_bytes(
     rel: &HostRel,
     e: &SiftPartitionEntry,
     hz_u64: u64,
@@ -192,7 +186,7 @@ pub(super) fn sift_col_delta_patch_widen(p: &mut CSiftColDeltaPatch, scale: u8) 
     Ok(())
 }
 /// Hands each row of a column that has a newer value in the granule to `set`, as text in the current context.
-pub unsafe fn sift_col_delta_patch_widened(
+pub fn sift_col_delta_patch_widened(
     gb: &CSiftF2GranuleBuf,
     attnum: i16,
     scale: u8,
@@ -282,7 +276,7 @@ pub fn cd_foreign_env(
     *tick = sift_cache_tick();
     Ok(())
 }
-pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
+pub fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
     *tick = sift_cache_tick();
     if changed {
         unsafe { sift_cache_commit() };
@@ -299,7 +293,7 @@ pub fn cd_corrupt_chain(rel: &sift_abi::HostRel, part_id: u64) -> ! {
 pub fn cd_corrupt_why(rel: &HostRel, why: &core::ffi::CStr, part_id: u64) -> ! {
     cd_corrupt_raise(rel, &format!("{} (partition {part_id}).", why.to_string_lossy()))
 }
-pub unsafe fn cd_foreign_emit_one(
+pub fn cd_foreign_emit_one(
     t: &CSiftColDeltaTarget,
     ops: &CSiftColDeltaOps,
     w: &mut CSiftColDeltaWriters,
@@ -360,6 +354,6 @@ static COL_DELTA_FOLD: CSiftCompactFold = CSiftCompactFold {
     commit: (crate::cd::gc_orch::sift_tbl_cd_fo_commit as *const u8).cast(),
     finish: (crate::cd::fold_orch::sift_tbl_cd_fo_finish as *const u8).cast(),
 };
-pub unsafe fn sift_col_delta_fold_install() {
+pub fn sift_col_delta_fold_install() {
     unsafe { sift_compact_fold = ptr::from_ref(&COL_DELTA_FOLD).cast() };
 }

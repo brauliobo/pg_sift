@@ -76,7 +76,7 @@ pub fn sift_exc_reader_tag(er: &mut CExcReader, row: u32) -> u8 {
         exc_seek(entries, &mut er.cursor, mask, row).map_or(0, |pair| pair[0].reserved)
     }
 }
-pub unsafe fn sift_exc_reader_close(er: &mut CExcReader) {
+pub fn sift_exc_reader_close(er: &mut CExcReader) {
     unsafe {
         if er.open {
             sift_chunk_close(&mut er.chunk);
@@ -206,7 +206,7 @@ fn open_granule_header(
         })
     }
 }
-pub unsafe fn sift_rs_granule_open_part(
+pub fn sift_rs_granule_open_part(
     reader: sift_pg_col::host::types::PartReader<'_>,
     rec: &[u8],
     desc: Option<&CGranuleDesc>,
@@ -263,7 +263,7 @@ fn decode_column<'a, T: FromZeros + Copy + Default + 'a>(
     crate::storage::granule::dec::chunk_close_impl(&mut c);
     result
 }
-pub unsafe fn sift_rs_granule_ints(
+pub fn sift_rs_granule_ints(
     v: &CGranuleView,
     col: c_int,
     out: &mut [i64],
@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_granule_ints(
         |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values),
     )
 }
-pub unsafe fn sift_rs_granule_f8(
+pub fn sift_rs_granule_f8(
     v: &CGranuleView,
     col: c_int,
     out: &mut [f64],
@@ -305,7 +305,7 @@ fn point_decode_scalar<T: FromZeros + Copy + Default>(
     crate::storage::granule::dec::chunk_close_impl(&mut c);
     result
 }
-pub unsafe fn sift_rs_granule_point_ints(
+pub fn sift_rs_granule_point_ints(
     v: &CGranuleView,
     col: c_int,
     rows: &[u16],

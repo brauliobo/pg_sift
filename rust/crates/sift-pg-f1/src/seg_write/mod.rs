@@ -117,15 +117,13 @@ pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
     }
 }
 pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
-    unsafe {
-        let def = &w.schema.cols()[c];
-        w.pagg.gorder_group > 0
-            && !sift_cgord_leaf_text(def)
-            && (!w.pagg.gorder_group_auto
-                || (w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
-                    && sift_cgord_leaf_ok(def)
-                    && (!w.pagg.gorder_listed || w.pagg.gorder_only[c] || w.pagg.gorder_with[c])))
-    }
+    let def = &w.schema.cols()[c];
+    w.pagg.gorder_group > 0
+        && !sift_cgord_leaf_text(def)
+        && (!w.pagg.gorder_group_auto
+            || (w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
+                && sift_cgord_leaf_ok(def)
+                && (!w.pagg.gorder_listed || w.pagg.gorder_only[c] || w.pagg.gorder_with[c])))
 }
 pub(crate) fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
     w.pagg.gorder_group == 0 || w.pagg.gorder_group_auto || sift_cgord_leaf_text(&w.schema.cols()[c])

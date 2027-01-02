@@ -2,7 +2,7 @@ use crate::cd::scan::SiftColDeltaScanRs;
 use crate::leaf::scan::*;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sc_begin_try<'a>(
+pub fn sc_begin_try<'a>(
     rel: &'a sift_abi::HostRel,
     snap: Option<&sift_abi::HostSnap>,
     nk: c_int,
@@ -96,7 +96,7 @@ pub unsafe fn sc_begin_try<'a>(
         Ok(shell)
     }
 }
-pub unsafe fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
+pub fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let state =
         unsafe { crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) };
     let Some(s) = (unsafe { state.as_mut() }) else { return Ok(()) };
@@ -112,7 +112,7 @@ pub unsafe fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::S
     unsafe { pg_mcxt_delete(cx) };
     Ok(())
 }
-pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
+pub fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let s = scan_rs_mut(sc);
     sc_release(s);
     s.work.rescans += 1;
@@ -137,7 +137,7 @@ pub unsafe fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host
     }
     scan_shell_end_bitmap(sc)
 }
-pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostSlot) -> Result<bool, SiftError> {
+pub fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostSlot) -> Result<bool, SiftError> {
     unsafe {
         let s = scan_rs_mut(sc);
         let step = if dir < 0 { -1 } else { 1 };
@@ -266,7 +266,7 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
         }
     }
 }
-pub unsafe fn sc_set_tidrange_try(sc: &mut sift_abi::HostScan, mn: u64, mx: u64) -> Result<(), sift_host::SiftError> {
+pub fn sc_set_tidrange_try(sc: &mut sift_abi::HostScan, mn: u64, mx: u64) -> Result<(), sift_host::SiftError> {
     let s = scan_rs_mut(sc);
     s.has_range = true;
     s.counted = false;
@@ -280,7 +280,7 @@ pub unsafe fn sc_set_tidrange_try(sc: &mut sift_abi::HostScan, mn: u64, mx: u64)
     }
     Ok(())
 }
-pub unsafe fn sc_analyze_next_block_try(
+pub fn sc_analyze_next_block_try(
     sc: &mut sift_abi::HostScan,
     rs: &sift_abi::HostReadStream,
 ) -> Result<bool, SiftError> {
@@ -298,7 +298,7 @@ pub unsafe fn sc_analyze_next_block_try(
     }
     Ok(false)
 }
-pub unsafe fn sc_analyze_next_tuple_try(
+pub fn sc_analyze_next_tuple_try(
     sc: &mut sift_abi::HostScan,
     lv: &mut f64,
     dd: &mut f64,

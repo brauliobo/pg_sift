@@ -178,11 +178,7 @@ pub fn cd_fo_pace() -> Result<(), SiftError> {
     sift_f2_pace_pages(1);
     l0_pace_pay()
 }
-pub unsafe fn cd_fo_mark_leaves(
-    store: &crate::types::CSiftF2Store,
-    mut folded: &mut [bool],
-    patch: &CSiftColDeltaPatch,
-) {
+pub fn cd_fo_mark_leaves(store: &crate::types::CSiftF2Store, mut folded: &mut [bool], patch: &CSiftColDeltaPatch) {
     if patch.flags & SIFT_CDCOL_GROUP_REPLACE != 0 {
         unsafe { sift_cdi_walk_group(patch, cd_fo_grp_cb, ptr::from_mut(&mut folded).cast()) };
     } else if let Some(leaf) = folded.get_mut(cd_fo_leaf(store, patch.attnum) as usize) {
@@ -204,7 +200,7 @@ pub struct CdFoApplyGranReq<'a> {
     pub nrel: *mut c_int,
     pub scales: &'a mut Option<(u64, Vec<i16>)>,
 }
-pub unsafe fn cd_fo_apply_gran(
+pub fn cd_fo_apply_gran(
     CdFoApplyGranReq { rel, store, cx, parts, part_id, pg, r0, it, rows, rel_ext, nrel, scales }: CdFoApplyGranReq<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -258,7 +254,7 @@ pub unsafe fn cd_fo_apply_gran(
     }
     Ok(())
 }
-pub unsafe fn cd_fo_place_leaf(
+pub fn cd_fo_place_leaf(
     rel: &HostRel,
     pid: u64,
     out_parts: &[CSiftPartDesc],
@@ -335,7 +331,7 @@ pub unsafe fn cd_fo_place_leaf(
         Ok((cap - slots.len(), twice))
     }
 }
-pub unsafe fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
+pub fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
     unsafe { crate::host::sift_xlog_catch_release(&mut d.new_pages.x, ho, 0) };
 }
 pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
@@ -356,7 +352,7 @@ pub struct CdFoCommitEditReq {
     pub stripped: *mut CFullTransactionId,
     pub f_str: u64,
 }
-pub unsafe fn cd_fo_commit_edit(
+pub fn cd_fo_commit_edit(
     CdFoCommitEditReq { edit_p, na, rel, nrel, fr, nf, db, ndir, stripped, f_str }: CdFoCommitEditReq,
 ) -> Result<(), SiftError> {
     let edit = unsafe { &mut *edit_p };

@@ -208,25 +208,23 @@ pub fn provide_outside(
     o: &mut Outside,
     ask: &mut CSiftXidAsk,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::check_interrupts()?;
-        if o.wants_mx != 0 {
-            crate::lock::mx_free(&mut o.seen);
-            o.swept = o.wants_mx;
-            o.wants_mx = 0;
-            sift_r3_t1_mx_read_try(&mut o.seen, o.swept)?;
-        } else if o.wants_answers {
-            sift_r3_t1_ask_answer_try(ask)?;
-        } else if o.wants_horizon {
-            o.horizon = sift_r3_t1_oldest_needed()?;
-        } else {
-            o.no_memory = !rows.take_spare();
-        }
-        o.wants_horizon = false;
-        o.wants_chunk = false;
-        o.wants_answers = false;
-        Ok(())
+    sift_pg_base::pg::check_interrupts()?;
+    if o.wants_mx != 0 {
+        crate::lock::mx_free(&mut o.seen);
+        o.swept = o.wants_mx;
+        o.wants_mx = 0;
+        sift_r3_t1_mx_read_try(&mut o.seen, o.swept)?;
+    } else if o.wants_answers {
+        sift_r3_t1_ask_answer_try(ask)?;
+    } else if o.wants_horizon {
+        o.horizon = sift_r3_t1_oldest_needed()?;
+    } else {
+        o.no_memory = !rows.take_spare();
     }
+    o.wants_horizon = false;
+    o.wants_chunk = false;
+    o.wants_answers = false;
+    Ok(())
 }
 /// The entry for a key that the stripe does not have; without one, `o` tells what the stripe needs first, if anything
 /// helps.
@@ -268,15 +266,13 @@ pub fn slot_for_write(
     stripe.add(k)
 }
 fn retire_overflow(k: &RowLockKey, mx: u32) {
-    unsafe {
-        let mut members = CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 };
-        if sift_r3_t1_mx_read_try(&mut members, mx).is_ok() {
-            if !sift_mx_live(&members, true) {
-                crate::lock::tier1::sift_tbl_rowlock_clear_overflow(k, mx);
-            }
+    let mut members = CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 };
+    if sift_r3_t1_mx_read_try(&mut members, mx).is_ok() {
+        if !sift_mx_live(&members, true) {
+            crate::lock::tier1::sift_tbl_rowlock_clear_overflow(k, mx);
         }
-        crate::lock::mx_free(&mut members);
     }
+    crate::lock::mx_free(&mut members);
 }
 fn settle_locked(
     stripe: &mut RowLockStripe<'_>,

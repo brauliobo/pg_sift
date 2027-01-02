@@ -297,17 +297,17 @@ pub fn sift_row_state_result(
     }
     res
 }
-pub unsafe fn row_delta_ack_inner(rel: &sift_abi::HostRel, tid: u64, cid: u32) -> Result<bool, SiftError> {
+pub fn row_delta_ack_inner(rel: &sift_abi::HostRel, tid: u64, cid: u32) -> Result<bool, SiftError> {
     let mut io = CRowOp { p0: rel.as_ptr().cast(), u64_0: tid, u32_0: cid, ..Default::default() };
     row_op(10, &mut io)?;
     Ok(io.b0)
 }
-pub unsafe fn row_part_count_inner(rel: &sift_abi::HostRel) -> Result<u32, SiftError> {
+pub fn row_part_count_inner(rel: &sift_abi::HostRel) -> Result<u32, SiftError> {
     let mut io = CRowOp { p0: rel.as_ptr().cast(), ..Default::default() };
     row_op(11, &mut io)?;
     Ok(io.u32_0)
 }
-pub unsafe fn sift_row_dead_to_all(
+pub fn sift_row_dead_to_all(
     rel: &sift_abi::HostRel,
     vistest: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::GlobalVisState>>,
     tid: u64,

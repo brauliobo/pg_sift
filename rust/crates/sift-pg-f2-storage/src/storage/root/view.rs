@@ -88,7 +88,7 @@ fn cell_kind_of(store: u8) -> u32 {
         SIFT_CELL_F8
     }
 }
-pub unsafe fn sift_f2_decode_payloads(v: &CGranuleView, c: c_int, cv: &mut CColView) {
+pub fn sift_f2_decode_payloads(v: &CGranuleView, c: c_int, cv: &mut CColView) {
     unsafe {
         let n = sift_granule_chunk_len(v, c);
         let rows = if n > 0 { sift_alloc((n as usize) * size_of::<u32>()).cast::<u32>() } else { ptr::null_mut() };
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
         (crate::host::bindings().root.sift_col_numeric_exception)(pay, len)
     }
 }
-pub unsafe fn decode_column(
+pub fn decode_column(
     def: &CSiftColDefView,
     view: &CGranuleView,
     column: c_int,
@@ -419,13 +419,7 @@ pub unsafe extern "C" fn sift_f2_decode_view(
         })
     }
 }
-pub unsafe fn sift_f2_decode_elem_view(
-    def: &CSiftColDefView,
-    v: &CGranuleView,
-    c: c_int,
-    elems: &[u16],
-    cv: &mut CColView,
-) {
+pub fn sift_f2_decode_elem_view(def: &CSiftColDefView, v: &CGranuleView, c: c_int, elems: &[u16], cv: &mut CColView) {
     unsafe {
         let n = sift_granule_chunk_len(v, c);
         if n <= 0 || elems.is_empty() {
@@ -551,7 +545,7 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     };
     unsafe { sift_f2d_arena_try_call(a.cast(), err.cast(), decode_view_a_cb, (&raw mut args).cast()) }
 }
-pub unsafe fn sift_f2_decode_keyp(v: &CGranuleView, c: c_int, n: c_int) -> &mut [bool] {
+pub fn sift_f2_decode_keyp(v: &CGranuleView, c: c_int, n: c_int) -> &mut [bool] {
     unsafe {
         let len = n.max(0) as usize;
         let kp = opt_slice_mut(sift_alloc0(len).cast::<bool>(), len);
@@ -567,7 +561,7 @@ pub unsafe fn sift_f2_decode_keyp(v: &CGranuleView, c: c_int, n: c_int) -> &mut 
         kp
     }
 }
-pub unsafe fn sift_f2_rowbuf_view(rb: &CSiftRowBuf, col: c_int) -> CColView {
+pub fn sift_f2_rowbuf_view(rb: &CSiftRowBuf, col: c_int) -> CColView {
     unsafe {
         let ncols = rb.ncols as usize;
         let cu = col as usize;

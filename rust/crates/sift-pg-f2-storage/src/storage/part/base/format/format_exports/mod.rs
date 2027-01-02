@@ -149,7 +149,7 @@ pub fn sift_r3_part_admission_accept(
     adm: &CPartAdmission,
     bytes: u64,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes) }
+    sift_r3_pf_admission_accept_try(rel, adm, bytes)
 }
 pub fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Result<CPartDesc, sift_host::SiftError> {
     let rel_ptr = rel.as_ptr();

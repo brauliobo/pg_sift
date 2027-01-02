@@ -42,10 +42,10 @@ pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     *out = crate::leaf::lock_cur_xid()?;
     Ok(())
 }
-pub unsafe fn lrow_stage_flush_try(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
+pub fn lrow_stage_flush_try(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe { sift_r3_stage_flush(rel) }
 }
-pub unsafe fn lrow_state_and_res_try(
+pub fn lrow_state_and_res_try(
     rel: &sift_abi::HostRel,
     tid: u64,
     initial: Option<&crate::types::CSiftF2Loc>,
@@ -57,8 +57,8 @@ pub unsafe fn lrow_state_and_res_try(
     sift_f2_pg_point(c"sift-lock-row-read")?;
     Ok((rs.part_id, result))
 }
-pub unsafe fn lrow_part_count_try(rel: &sift_abi::HostRel, out: &mut u32) -> Result<(), sift_host::SiftError> {
-    let n = unsafe { row_part_count_inner(rel)? };
+pub fn lrow_part_count_try(rel: &sift_abi::HostRel, out: &mut u32) -> Result<(), sift_host::SiftError> {
+    let n = row_part_count_inner(rel)?;
     *out = n;
     Ok(())
 }
@@ -72,11 +72,7 @@ pub fn lrow_2pc_probe_try(
 ) -> Result<c_int, sift_host::SiftError> {
     if sift_esc_prepared_locks_possible(rel)? { lock_2pc_probe(dbid, relid, tid, mode, tmfd) } else { Ok(TM_OK) }
 }
-pub unsafe fn lrow_drop_overflow_try(
-    rel: &sift_abi::HostRel,
-    tid: u64,
-    keep_mode: c_int,
-) -> Result<(), sift_host::SiftError> {
+pub fn lrow_drop_overflow_try(rel: &sift_abi::HostRel, tid: u64, keep_mode: c_int) -> Result<(), sift_host::SiftError> {
     let loc = t1_rel_loc(rel);
     let k = RowLockKey { locator: loc, pad: 0, tid: tid & SIFT_PD_TID_MASK };
     let Some(rows) = rowlock_table_attach(true)? else {
@@ -87,7 +83,7 @@ pub unsafe fn lrow_drop_overflow_try(
     let run = (|| -> Result<(), SiftError> {
         let mx = SharedEntry::of_row(rel, tid)?.map_or(0, |entry| entry.overflow_mxid);
         if mx != 0 {
-            unsafe { mx_read_try(&mut members, mx) }?;
+            mx_read_try(&mut members, mx)?;
         }
         let mut cur = 0u32;
         lrow_cur_xid_try(&mut cur)?;
@@ -103,7 +99,7 @@ pub unsafe fn lrow_drop_overflow_try(
         }
         Ok(())
     })();
-    unsafe { mx_free(&mut members) };
+    mx_free(&mut members);
     drop(grow);
     run
 }
@@ -114,7 +110,7 @@ pub fn lrow_xact_wait_try(
 ) -> Result<(), sift_host::SiftError> {
     crate::leaf::lock_xact_wait_tuple(rel, xmax, wf.to_u64())
 }
-pub unsafe fn lrow_fetch_and_ack_try(
+pub fn lrow_fetch_and_ack_try(
     rel: &sift_abi::HostRel,
     cur: CItemPointerData,
     snap: &sift_abi::HostSnap,
@@ -132,7 +128,7 @@ pub unsafe fn lrow_fetch_and_ack_try(
     crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, pk))?;
     if at_latest
         && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0
-        && unsafe { row_delta_ack_inner(rel, pk, cid)? }
+        && row_delta_ack_inner(rel, pk, cid)?
         && sift_epq_ack_scope_id() == 0
     {
         let loc = t1_rel_loc(rel);

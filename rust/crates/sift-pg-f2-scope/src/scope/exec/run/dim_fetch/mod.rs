@@ -446,7 +446,7 @@ pub fn collect_active_fks(
 
 #[inline]
 fn num_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, k0: i64) -> Result<Datum, SiftError> {
-    unsafe { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0) }
+    f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0)
 }
 
 #[inline]

@@ -109,14 +109,12 @@ pub(crate) fn sift_r3_pf_copy_stream_page_try(
     from: u32,
     to: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let img = *f2_pages(rel).pin(PageAt::main(from))?.read()?;
-        sift_r3_pf_page_expect_try(rel, &img, from, SIFT_PT_DATA, part_gen, part_id)?;
-        writer.page(to, |dst| {
-            dst.copy_from_slice(&img);
-            Ok(())
-        })
-    }
+    let img = *f2_pages(rel).pin(PageAt::main(from))?.read()?;
+    sift_r3_pf_page_expect_try(rel, &img, from, SIFT_PT_DATA, part_gen, part_id)?;
+    writer.page(to, |dst| {
+        dst.copy_from_slice(&img);
+        Ok(())
+    })
 }
 pub(crate) use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try;
 pub(crate) use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps as sift_r3_pf_publish_caps_try;

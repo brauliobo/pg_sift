@@ -124,7 +124,7 @@ impl<'r> Build<'r> {
         let rel = unsafe { &*crate::storage::root::rel::rel::sift_f2_rel(index.as_ptr()).cast::<CSiftF2Rel>() };
         let rows_budget = rows_budget()?;
         let row_cx = sift_pg_base::pg::PgMemCtx::small(cx, c"sift f2 build row")?;
-        let run_cx = unsafe { crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift f2 build run")? };
+        let run_cx = crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift f2 build run")?;
         let derived = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let first = CBuildRange { lo: [0; SIFT_BOUND_BYTES], id: 1 };
         let mut build = Self {

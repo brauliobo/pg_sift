@@ -237,7 +237,7 @@ pub fn sift_cdi_restore_updates(index: &HostRel, st: &mut CTxnStage) {
         loop {
             check_interrupts()?;
             // SAFETY: `st` is a live transaction stage.
-            let Some((tid, by)) = (unsafe { take_update(st, None)? }) else { return Ok(()) };
+            let Some((tid, by)) = take_update(st, None)? else { return Ok(()) };
             restore.step(st, tid, None, by)?;
         }
     });

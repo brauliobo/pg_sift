@@ -20,7 +20,7 @@ pub fn vis_failed_inserts(g: &CSiftF2GranuleBuf, sel: &[u64; SIFT_DV_MASK_WORDS]
     }
     n
 }
-pub unsafe fn vis_deletes_try(
+pub fn vis_deletes_try(
     vr: &mut CSiftTblVis,
     g: &CSiftF2GranuleBuf,
     pdel: Option<&CSiftPendDelIndex>,
@@ -289,7 +289,7 @@ pub fn locate_visible_res<'r>(
         Ok(vis_ok)
     }
 }
-pub unsafe fn tuple_satisfies_try(
+pub fn tuple_satisfies_try(
     rel: &sift_abi::HostRel,
     slot: &sift_abi::HostSlot,
     snap: &sift_abi::HostSnap,

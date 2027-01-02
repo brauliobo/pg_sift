@@ -51,7 +51,7 @@ pub(crate) fn or_raise<T>(res: Result<T, SiftError>) -> T {
 #[cfg(feature = "host-pg")]
 pub use sift_abi::bytes::{read_u32_le, read_u64_le};
 #[cfg(feature = "host-pg")]
-pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
+pub fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
     let Some(need) = buf.len.checked_add(extra) else {
         return false;
     };
@@ -78,11 +78,11 @@ pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
     true
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn part_buf_append(buf: &mut SiftPartBuf, bytes: &[u8]) -> bool {
+pub fn part_buf_append(buf: &mut SiftPartBuf, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
-    if !unsafe { part_buf_reserve(buf, bytes.len() as u64) } {
+    if !part_buf_reserve(buf, bytes.len() as u64) {
         return false;
     }
     unsafe { sift_pg_base::guard::write_slice(buf.data.add(buf.len as usize), bytes.as_ref()) };
@@ -90,7 +90,7 @@ pub unsafe fn part_buf_append(buf: &mut SiftPartBuf, bytes: &[u8]) -> bool {
     true
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn part_buf_free(buf: &mut SiftPartBuf) {
+pub fn part_buf_free(buf: &mut SiftPartBuf) {
     if !buf.data.is_null() {
         unsafe { host_free_ptr(buf.data) };
     }

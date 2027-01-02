@@ -109,7 +109,7 @@ pub use crate::pg::externs::{
     bms_is_member, index_close, sift_crc32c, sift_manifest_new_gen,
 };
 #[inline]
-pub unsafe fn sift_part_granule_dir(
+pub fn sift_part_granule_dir(
     a0: &sift_abi::HostRel,
     a1: &sift_pg_col::host::types::CSiftPart,
 ) -> *const sift_abi::ffi::CSiftGranuleDesc {

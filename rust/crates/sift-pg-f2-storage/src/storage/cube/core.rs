@@ -300,7 +300,7 @@ pub fn sift_dset_filter_pick(maps: Option<&SiftScopeMapMeasuresC>, lists: Option
 /// # Safety
 /// The cube owns its tables and the row arrays contain `row`.
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_dset_filter_cube_row(
+pub fn sift_dset_filter_cube_row(
     ar: &mut SiftScopeCubeAccC,
     rr: &SiftScopeRowsC,
     row: u32,

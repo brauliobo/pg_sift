@@ -83,6 +83,6 @@ impl CarryChain {
         }
     }
     pub fn finish(mut self, published: bool) {
-        unsafe { cd_disk_release_and_free(self.disk(), !published) }
+        cd_disk_release_and_free(self.disk(), !published)
     }
 }

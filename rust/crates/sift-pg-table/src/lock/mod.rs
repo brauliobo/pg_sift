@@ -24,5 +24,5 @@ pub(super) fn is_cur_xid(xid: u32) -> bool {
 }
 #[inline]
 pub(super) fn mx_free(m: &mut crate::common::CSiftMxMembers) {
-    unsafe { crate::leaf::lock::mx_free(m) }
+    crate::leaf::lock::mx_free(m)
 }

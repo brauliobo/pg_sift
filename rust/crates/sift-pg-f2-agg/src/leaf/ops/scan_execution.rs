@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
 }
 
 fn fill_zvar(n: Option<&sift_abi::PgNode>, out: &mut CF2ZoneClauseInfo, idx: usize) {
-    let a = unsafe { node_view(n, true) };
+    let a = node_view(n, true);
     if a.kind == 1 {
         out.v_is[idx] = true;
         out.v_no[idx] = a.varno as u32;

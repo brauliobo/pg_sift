@@ -2,7 +2,7 @@ use crate::common::CScopeDecl;
 use crate::leaf::cd_exec::*;
 use sift_pg_base::zero::FromZeros;
 use sift_table_f2::col_delta::page::PointTailKey;
-pub unsafe fn cds_map_key_now_try(
+pub fn cds_map_key_now_try(
     rel: &sift_abi::HostRel,
     v: &CSiftTblVis,
     e: &CSiftPartitionEntry,
@@ -94,7 +94,7 @@ pub struct ScanMap {
     pub settled: bool,
     pub from_cache: bool,
 }
-pub unsafe fn cds_load_map_try(
+pub fn cds_load_map_try(
     CdsLoadMapReq { rel, cx, vis, e, tv, ver, pg, ng, g, whole, point, bloom }: CdsLoadMapReq<'_>,
 ) -> Result<ScanMap, SiftError> {
     unsafe {
@@ -187,7 +187,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
         sift_col_delta_apply_cells(ptr::from_mut(&mut cells).cast(), gb.patch_arg.cast(), leaf_attno);
     }
 }
-pub unsafe fn cds_attach_gb(
+pub fn cds_attach_gb(
     gb: &mut CSiftF2GranuleBuf,
     pm: sift_pg_base::pg::borrow::PgRef<'_, crate::types::CSiftColDeltaPartMap>,
     gm: sift_pg_base::pg::borrow::PgRef<'_, crate::types::CSiftColDeltaGranMap>,
@@ -196,7 +196,7 @@ pub unsafe fn cds_attach_gb(
     gb.patch_arg = gm.as_ptr().cast();
     gb.patch = Some(patch_decoded_rs);
 }
-pub unsafe fn cds_point_read_try(
+pub fn cds_point_read_try(
     rel: &HostRel,
     v: &CSiftTblVis,
     tail: &mut Option<CPointTailHolder>,
@@ -250,7 +250,7 @@ pub unsafe fn cds_point_read_try(
         Ok(Some((guard, now, tv)))
     }
 }
-pub unsafe fn sift_col_delta_writers_of(
+pub fn sift_col_delta_writers_of(
     rel: &sift_abi::HostRel,
     loc: &CSiftF2Loc,
     tid: u64,
@@ -343,17 +343,17 @@ pub fn sift_col_delta_protected_attrs<'a>(
         crate::leaf::cd_index_deltas(rel, s, &atts, !has_connect)
     }
 }
-pub unsafe fn sift_col_delta_latest_of(rel: &sift_abi::HostRel, loc: &CSiftF2Loc, tid: u64) -> CSiftColDeltaLast {
-    unsafe { sift_col_delta_writers_of(rel, loc, tid, &col_delta_ops_init(None)).newest }
+pub fn sift_col_delta_latest_of(rel: &sift_abi::HostRel, loc: &CSiftF2Loc, tid: u64) -> CSiftColDeltaLast {
+    sift_col_delta_writers_of(rel, loc, tid, &col_delta_ops_init(None)).newest
 }
-pub unsafe fn cd_modify_verdict(
+pub fn cd_modify_verdict(
     rel: &sift_abi::HostRel,
     loc: &CSiftF2Loc,
     tid: u64,
     cid: u32,
     snap: &sift_abi::HostSnap,
 ) -> Result<CSiftColDeltaVerdict, SiftError> {
-    let last = unsafe { sift_col_delta_latest_of(rel, loc, tid) };
+    let last = sift_col_delta_latest_of(rel, loc, tid);
     if !last.found {
         return Ok(CSiftColDeltaVerdict::default());
     }

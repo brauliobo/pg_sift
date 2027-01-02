@@ -120,11 +120,11 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 #[inline]
-pub unsafe fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: &mut SiftErrBuf) -> (SiftStatus, u64, bool) {
+pub fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: &mut SiftErrBuf) -> (SiftStatus, u64, bool) {
     let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.as_ptr().cast()).with_status(err) };
     (status, result.value0, result.flag0)
 }
-pub unsafe fn pg_bind_single_pred(
+pub fn pg_bind_single_pred(
     spec: &sift_abi::handles::SiftAggSpec,
     fidx: c_int,
 ) -> Result<Option<preaggregate::Kind>, sift_host::SiftError> {
@@ -155,7 +155,7 @@ pub unsafe fn pg_bind_single_pred(
 pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx as pg_chunk_cx;
 pub use sift_pg_base::pg::{mcxt_current as pg_mcxt_current, mcxt_switch as pg_mcxt_switch};
 #[inline]
-pub unsafe fn pg_mcxt_mem_allocated(cx: &HostMemCtx) -> usize {
+pub fn pg_mcxt_mem_allocated(cx: &HostMemCtx) -> usize {
     unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx.as_ptr(), true) }
 }
 unsafe extern "C" {
@@ -167,7 +167,7 @@ unsafe extern "C" {
     pub fn pg_repalloc(ptr: *mut c_void, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
 }
 #[inline]
-pub unsafe fn pg_mcxt_alloc(
+pub fn pg_mcxt_alloc(
     cx: Option<&HostMemCtx>,
     size: usize,
     align: usize,
@@ -203,10 +203,10 @@ pub unsafe fn pg_list_nth(list: Option<&PgList>, index: c_int) -> Option<sift_pg
     list.get(usize::try_from(index).ok()?)
 }
 #[inline]
-pub unsafe fn pg_list_nth_int(list: Option<&PgList>, index: c_int) -> c_int {
+pub fn pg_list_nth_int(list: Option<&PgList>, index: c_int) -> c_int {
     list.and_then(|list| unsafe { sift_pg_base::pg::list_nth_int(list, usize::try_from(index).ok()?) }).unwrap_or(0)
 }
-pub unsafe fn pg_placeholder_datum(
+pub fn pg_placeholder_datum(
     typid: u32,
     non_empty_text: bool,
     ok_out: &mut bool,
@@ -281,7 +281,7 @@ pub struct F2NodeView {
     pub row_test: bool,
     pub use_or: bool,
 }
-pub unsafe fn node_view(node: Option<&sift_abi::PgNode>, strip: bool) -> F2NodeView {
+pub fn node_view(node: Option<&sift_abi::PgNode>, strip: bool) -> F2NodeView {
     unsafe extern "C" {
         fn sift_f2_node_view(node: Option<&sift_abi::PgNode>, strip: bool, out: &mut F2NodeView);
     }

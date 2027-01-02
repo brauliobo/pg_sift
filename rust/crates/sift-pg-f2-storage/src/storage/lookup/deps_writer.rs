@@ -56,7 +56,7 @@ fn emit_slot_append(
     app: SlotAppendData,
 ) {
     let SlotAppendData { spool_bytes, rdep_fks, rdep_maps } = app;
-    unsafe {
+    {
         for &fk in &rdep_fks {
             sift_rdep_add_i64(Some(rdep), SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, fk, dst_g);
         }

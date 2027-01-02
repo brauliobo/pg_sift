@@ -115,12 +115,12 @@ pub unsafe extern "C" fn sift_rs_ident_take(
     }
 }
 #[inline]
-pub unsafe fn def_has_path(d: &SiftColDef) -> bool {
+pub fn def_has_path(d: &SiftColDef) -> bool {
     !unsafe { d.path_bytes() }.is_empty()
 }
 #[inline]
-pub unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
-    d.store != SIFT_COLS_VAR && unsafe { def_has_path(d) } && d.lane == 0 && (d.flags & SIFT_COLD_DERIVED) == 0
+pub fn def_has_kinds(d: &SiftColDef) -> bool {
+    d.store != SIFT_COLS_VAR && def_has_path(d) && d.lane == 0 && (d.flags & SIFT_COLD_DERIVED) == 0
 }
 #[inline]
 pub fn def_is_image(d: &SiftColDef) -> bool {

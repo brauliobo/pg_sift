@@ -340,11 +340,7 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
         let _ = r.open_result();
     }
 }
-pub unsafe fn sift_proj_host_fill_col(
-    rel: &HostRel,
-    store: &sift_pg_table::types::CSiftF2Store,
-    l: c_int,
-) -> SiftProjColumnC {
+pub fn sift_proj_host_fill_col(rel: &HostRel, store: &sift_pg_table::types::CSiftF2Store, l: c_int) -> SiftProjColumnC {
     unsafe {
         let s0 = store;
         let td_natts = rel.column_count() as i32;

@@ -59,7 +59,7 @@ impl FilterKey {
         let (mut known, mut value) = (false, 0);
         sift_pg_base::pg::pg_try(|eb| {
             // SAFETY: the outputs live for the call.
-            let (status, datum) = unsafe { pg_placeholder_datum(type_id, false, &mut known, eb) };
+            let (status, datum) = pg_placeholder_datum(type_id, false, &mut known, eb);
             value = datum;
             status
         })?;

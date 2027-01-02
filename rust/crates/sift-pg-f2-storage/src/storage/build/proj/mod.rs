@@ -9,7 +9,7 @@ use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
-    unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(core::ptr::NonNull::new(rb.cast())) };
+    crate::f2::storage::l0::rowbuf::sift_rowbuf_free(core::ptr::NonNull::new(rb.cast()));
 }
 pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interrupts_try;
 pub(crate) fn sift_r3_proj_assert_no_arrays_try(spec: &CSiftPartSpec) -> Result<(), sift_host::SiftError> {

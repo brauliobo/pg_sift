@@ -99,7 +99,7 @@ impl GranuleBuffer {
 }
 impl Drop for GranuleBuffer {
     fn drop(&mut self) {
-        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.data()) };
+        crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.data());
     }
 }
 pub(super) fn sift_f2s3_loc_hash_find_try(
@@ -122,7 +122,7 @@ pub(super) fn sift_f2s3_loc_tidx_try<'a>(
     rel: &'a HostRel,
     pin: &'a CSiftF2PartPin,
 ) -> Result<&'a [TidIndexEntryC], sift_host::SiftError> {
-    unsafe { crate::storage::l0::gbuf::sift_r3_pin_tidx(sift_pg_table::host::PinnedRead { rel, pin }) }
+    crate::storage::l0::gbuf::sift_r3_pin_tidx(sift_pg_table::host::PinnedRead { rel, pin })
 }
 pub(super) fn sift_f2s3_loc_gcache_has_try(
     rel: &HostRel,
@@ -235,14 +235,12 @@ pub(super) fn sift_f2s3_loc_ordinal_try(
 
 pub(super) use crate::storage::root::scan::loc::loc_point_rs as sift_f2s3_loc_point_try;
 pub(super) fn sift_f2s3_loc_stage_flush_if_try(rel: &HostRel, tid: u64) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        use crate::f2::storage::l0::ops::stage::stage_exports::{sift_r3_stage_flush, sift_r3_stage_holds_in};
-        let holds = sift_r3_stage_holds_in(rel, tid, tid)?;
-        if holds {
-            sift_r3_stage_flush(rel)?;
-        }
-        Ok(holds)
+    use crate::f2::storage::l0::ops::stage::stage_exports::{sift_r3_stage_flush, sift_r3_stage_holds_in};
+    let holds = sift_r3_stage_holds_in(rel, tid, tid)?;
+    if holds {
+        sift_r3_stage_flush(rel)?;
     }
+    Ok(holds)
 }
 pub(super) fn sift_f2s3_loc_tail_at(
     v: &CSiftPlanSnapshot,

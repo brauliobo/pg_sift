@@ -23,7 +23,7 @@ pub use crate::f2::storage::root::tail::rehome::sift_f2_tail_rehome_settled;
 use crate::storage::granule::part::write_abi::CPartIn;
 #[inline]
 pub fn sift_fsm_tail_shrink(rel: &sift_abi::HostRel, force: bool) -> CSiftTailShrinkResult {
-    let r = unsafe { crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(rel, force) };
+    let r = crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(rel, force);
     CSiftTailShrinkResult {
         pages_freed: r.pages_freed,
         lock_skipped: r.lock_skipped,

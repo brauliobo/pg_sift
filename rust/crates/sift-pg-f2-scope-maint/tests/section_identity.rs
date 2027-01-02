@@ -194,7 +194,7 @@ fn cube_init_returns_oom_when_alloc_fails() {
     use sift_pg_f2_scope_maint::cube::cube::sift_rs_f2a_scube_init;
     let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
     let shape = SiftScopeShapeC { nmeas: 1, ..SiftScopeShapeC::default() };
-    let res = unsafe { sift_rs_f2a_scube_init(&mut acc, shape) };
+    let res = sift_rs_f2a_scube_init(&mut acc, shape);
     assert_eq!(res.unwrap_err().status(), sift_abi::SiftStatus::ErrOom);
 }
 
@@ -229,7 +229,7 @@ fn dimension_growth_failure_preserves_the_previous_group() {
     let shape = SiftScopeShapeC::default();
     let mut dim = SiftScopeDimC { nk: 1, ..Default::default() };
     ALLOCATIONS.set(1);
-    unsafe {
+    {
         assert_eq!(sift_sdim_group_for(&shape, &mut dim, &[12]).unwrap(), Some(0));
         let groups = dim.groups;
         let error = sift_sdim_group_for(&shape, &mut dim, &[10]).unwrap_err();
@@ -248,7 +248,7 @@ fn dimension_index_failure_keeps_existing_keys_searchable() {
     let shape = SiftScopeShapeC::default();
     let mut groups = [[0_i64; 2]; 65];
     let mut dim = SiftScopeDimC { nk: 1, cap: 65, groups: groups.as_mut_ptr().cast(), ..Default::default() };
-    let mut insert = |key| unsafe { sift_sdim_group_for(&shape, &mut dim, &[key]) };
+    let mut insert = |key| sift_sdim_group_for(&shape, &mut dim, &[key]);
     for i in 0..32 {
         assert_eq!(insert(64 - i).unwrap(), Some(0));
     }
@@ -263,7 +263,7 @@ fn dimension_index_failure_keeps_existing_keys_searchable() {
     }
     ALLOCATIONS.set(1);
     assert_eq!(insert(0).unwrap(), Some(64));
-    unsafe { sift_sdim_sort(&shape, &dim) };
+    sift_sdim_sort(&shape, &dim);
     assert_eq!(groups.map(|group| group[0]), core::array::from_fn(|i| i as i64));
     BUFFERS.with_borrow_mut(Vec::clear);
 }
@@ -310,7 +310,7 @@ fn sparse_day_blocks_skip_outside_days_and_merge_repeated_slots() {
         assert_eq!(days[1].row_count, count);
     }
     assert_eq!(ALLOCATIONS.get(), 0);
-    unsafe { sift_pg_f2_scope_maint::cube::cube::sift_scube_free(&mut days[1]) };
+    sift_pg_f2_scope_maint::cube::cube::sift_scube_free(&mut days[1]);
     BUFFERS.with_borrow_mut(Vec::clear);
 }
 
@@ -323,7 +323,7 @@ fn day_table_init_does_not_free_stale_pointers_in_reused_storage() {
     let shape = SiftScopeShapeC { nmeas: 1, ..Default::default() };
     let cube = SiftScopeCubeAccC { row_count: 1, ..Default::default() };
     ALLOCATIONS.set(2);
-    unsafe { sift_rs_f2a_sday_merge_cube(&mut table, shape, 7, &cube) }.unwrap();
+    sift_rs_f2a_sday_merge_cube(&mut table, shape, 7, &cube).unwrap();
     let mut slot = core::mem::MaybeUninit::new(table);
     BUFFERS.with_borrow_mut(Vec::clear);
     FREES.set(0);
@@ -344,7 +344,7 @@ fn day_table_merges_rows_across_measure_widths_without_growing_the_day_index() {
     let cube = SiftScopeCubeAccC { row_count: 3, ..Default::default() };
     ALLOCATIONS.set(2);
     for rows in [3, 6] {
-        unsafe { sift_rs_f2a_sday_merge_cube(&mut table, shape, 7, &cube) }.unwrap();
+        sift_rs_f2a_sday_merge_cube(&mut table, shape, 7, &cube).unwrap();
         assert_eq!((table.n, table.cap, table.entries()[0].row_count), (1, 1, rows));
         assert_eq!(table.leaf_slice(0)[0].nnull, rows);
     }
@@ -363,13 +363,13 @@ fn ring_counts_and_exclusions_follow_newest_first_wire_order() {
         SiftTopKHeapC { n: 2, cap: 2, e: rows.as_mut_ptr(), excl_bits: 1, ..Default::default() },
         SiftTopKHeapC { n: 1, cap: 1, e: rows.as_mut_ptr(), excl_bits: 1, ..Default::default() },
     ];
-    let masks = unsafe { sift_rings_excl_masks(&rings) };
+    let masks = sift_rings_excl_masks(&rings);
     assert_eq!(&masks[..2], &[2, 1]);
     assert!(masks[2..].iter().all(|&m| m == 0));
     for (wide, width) in [(false, 12), (true, 16)] {
         let mut root = SiftScopeL2RootC::default();
         let mut bytes = Vec::new();
-        unsafe { sift_rs_f2a_rings_write(&rings, 0, wide, &mut bytes, &mut root) }.unwrap();
+        sift_rs_f2a_rings_write(&rings, 0, wide, &mut bytes, &mut root).unwrap();
         assert_eq!([0, 1].map(|r| sift_ring_count(&root, r)), [2, 1]);
         let mut expected = vec![0; 3 * width];
         for (record, time) in expected.chunks_exact_mut(width).zip([12_i64, 5, 7]) {
@@ -539,9 +539,9 @@ fn spilled_nodes_need_exclusion_state_only_for_exclusion_blocks() {
     let mut node = NodeRecC::default();
     let mut days = SiftScopeDayTableC::default();
     let section = Section::from(&[0u8][..]);
-    unsafe { read_spill_node_days(section, &node, &mut days, None) }.unwrap();
+    read_spill_node_days(section, &node, &mut days, None).unwrap();
     node.d.excl_len = 1;
-    let err = unsafe { read_spill_node_days(section, &node, &mut days, None) }.unwrap_err();
+    let err = read_spill_node_days(section, &node, &mut days, None).unwrap_err();
     assert_eq!(err.status(), sift_abi::SiftStatus::ErrInvariant);
 }
 
@@ -565,8 +565,8 @@ fn month_lookup_preserves_indexed_entry_positions() {
         unsafe { sift_idix_note(&mut index, table.ht_cap, table.e.cast(), size_of::<SiftScopeMonthEntryC>(), slot) };
     }
     for (i, month) in [9, 1, -7].into_iter().enumerate() {
-        let hit = unsafe { sift_smonth_find(&table, month) };
+        let hit = sift_smonth_find(&table, month);
         assert!(core::ptr::eq(hit.unwrap(), &entries[i].cube));
     }
-    assert!(unsafe { sift_smonth_find(&table, 17) }.is_none());
+    assert!(sift_smonth_find(&table, 17).is_none());
 }

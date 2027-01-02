@@ -179,7 +179,7 @@ unsafe extern "C" {
     fn sift_cfstr_memo_active_raw() -> *const c_void;
 }
 #[inline]
-pub unsafe fn sift_cfstr_memo_active<'a>() -> Option<&'a mut CStrMemo> {
+pub fn sift_cfstr_memo_active<'a>() -> Option<&'a mut CStrMemo> {
     unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut().as_mut() }
 }
 pub(crate) use crate::codec::sift_fsst_decode;

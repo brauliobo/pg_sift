@@ -468,7 +468,7 @@ fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64]) {
         }
     }
 }
-pub unsafe fn sift_cgord_pos_decode(s: &SiftCGOrdSeekC, b: u32, pos: &mut [i64]) {
+pub fn sift_cgord_pos_decode(s: &SiftCGOrdSeekC, b: u32, pos: &mut [i64]) {
     let base = b as usize * SIFT_CGORD_SUB;
     let end = (base + SIFT_CGORD_SUB).min(s.m as usize);
     seek_decode_keys(s, b as usize, &mut pos[base..end]);
@@ -500,7 +500,7 @@ fn seek_sub(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64], addr: &mut [u64]) -> 
         bit <= max_bytes * 8
     }
 }
-pub unsafe fn sift_cgord_seek_decode(s: &SiftCGOrdSeekC, b: u32, keys: &mut [i64], addrs: &mut [u64]) -> bool {
+pub fn sift_cgord_seek_decode(s: &SiftCGOrdSeekC, b: u32, keys: &mut [i64], addrs: &mut [u64]) -> bool {
     let base = b as usize * SIFT_CGORD_SUB;
     let end = (base + SIFT_CGORD_SUB).min(s.m as usize);
     if base >= end || end > keys.len() || end > addrs.len() {
@@ -508,7 +508,7 @@ pub unsafe fn sift_cgord_seek_decode(s: &SiftCGOrdSeekC, b: u32, keys: &mut [i64
     }
     seek_sub(s, b as usize, &mut keys[base..end], &mut addrs[base..end])
 }
-pub unsafe fn sift_cgord_seek_get(sr: &SiftCGOrdSeekC, i: u32) -> Option<(i64, u64)> {
+pub fn sift_cgord_seek_get(sr: &SiftCGOrdSeekC, i: u32) -> Option<(i64, u64)> {
     if i >= sr.m {
         return None;
     }

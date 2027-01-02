@@ -25,7 +25,7 @@ pub fn sift_r3_stage_find_insert(rel: &HostRel, tid: u64) -> Result<Option<(u32,
     let Some(st) = ({ stage_of(rel) }) else { return Ok(None) };
     Ok(st.rows.version_at(tid)?)
 }
-pub unsafe fn sift_r3_stage_holds_in(rel: &HostRel, lo: u64, hi: u64) -> Result<bool, SiftError> {
+pub fn sift_r3_stage_holds_in(rel: &HostRel, lo: u64, hi: u64) -> Result<bool, SiftError> {
     let Some(st) = ({ stage_of(rel) }) else { return Ok(false) };
     Ok(!st.updates.is_empty()
         || (st.host_pending > 0 && { sift_r3_stg_host_holds_in(st, lo, hi) })

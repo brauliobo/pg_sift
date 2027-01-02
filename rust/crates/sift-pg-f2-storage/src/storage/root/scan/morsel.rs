@@ -44,14 +44,12 @@ impl MorselCxRs {
 }
 impl Drop for MorselCxRs {
     fn drop(&mut self) {
-        unsafe {
-            sift_pdel_idx_release(
-                core::ptr::NonNull::new(self.px.cast()),
-                core::ptr::NonNull::new(self.staged_px.cast_mut().cast()),
-            );
-            self.px = ptr::null_mut();
-            self.release_pin();
-        }
+        sift_pdel_idx_release(
+            core::ptr::NonNull::new(self.px.cast()),
+            core::ptr::NonNull::new(self.staged_px.cast_mut().cast()),
+        );
+        self.px = ptr::null_mut();
+        self.release_pin();
     }
 }
 unsafe extern "C" fn morsel_drop_cb(arg: *mut c_void) {

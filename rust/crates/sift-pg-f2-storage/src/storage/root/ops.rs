@@ -83,10 +83,8 @@ unsafe extern "C" {
     static sift_f2_journal_ops: c_void;
 }
 extern "C" fn f2_flush_held() {
-    unsafe {
-        sift_stage_flush_all();
-        sift_f2_journal_flush();
-    }
+    sift_stage_flush_all();
+    sift_f2_journal_flush();
 }
 unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe { if fn_id == SIFT_SQL_CHOICES { sift_f2_index_choices(fcinfo) } else { sift_col_v2_sql(fn_id, &*fcinfo) } }

@@ -151,7 +151,7 @@ pub fn sift_tbl_vm_lease_exit_cb() {
         release_shm(l);
     }
     // SAFETY: called on backend exit after draining all local leases.
-    unsafe { sift_pg_vml_cx_drop() };
+    sift_pg_vml_cx_drop();
     sync_idle();
 }
 
@@ -167,13 +167,13 @@ pub fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
     for (loc, relid, slot) in active_list {
         if slot < 0 {
             // SAFETY: backend thread, `loc` is valid for the call.
-            unsafe { sift_pg_vml_reset_run(relid, &loc) };
+            sift_pg_vml_reset_run(relid, &loc);
             if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(loc)) {
                 release_shm(&l);
             }
         } else {
             // SAFETY: backend thread, `loc` is valid for the call.
-            let left = unsafe { sift_pg_vml_run_left(relid, &loc) };
+            let left = sift_pg_vml_run_left(relid, &loc);
             if !left {
                 if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(loc)) {
                     release_shm(&l);
@@ -222,11 +222,11 @@ pub extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
 pub fn sift_tbl_vm_lease_evict_cb() {
     for l in &drain_lease_queue(true) {
         // SAFETY: backend thread, `l.loc` is valid for the call.
-        unsafe { sift_pg_vml_reset_run(l.relid, &l.loc) };
+        sift_pg_vml_reset_run(l.relid, &l.loc);
         release_shm(l);
     }
     // SAFETY: backend thread, drops the lease scratch context.
-    unsafe { sift_pg_vml_cx_drop() };
+    sift_pg_vml_cx_drop();
     sync_idle();
 }
 

@@ -423,7 +423,7 @@ pub(crate) unsafe fn check_part_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_check_part(
+pub fn sift_f2_check_part(
     rel: &HostRel,
     current: &CSiftPartSpec,
     e: &CSiftPartitionEntry,

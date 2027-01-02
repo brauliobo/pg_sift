@@ -99,7 +99,7 @@ pub(crate) fn tid_touch_rs(relid: u32, sub: u32, is_temp: bool, vm_rmgr: bool) -
         (need_reg, true, st.xact_epoch)
     });
     if need_reg {
-        unsafe { dml_register_tid_cbs() };
+        dml_register_tid_cbs();
     }
     if need_ensure {
         sift_tbl_vm_orphan_ensure(relid);

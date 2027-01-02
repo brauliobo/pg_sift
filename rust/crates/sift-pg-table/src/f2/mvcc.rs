@@ -24,18 +24,16 @@ pub fn sift_rs_tbl_f2_vis_begin(
     });
     vis_begin_init(v, rel, snap, next_epoch)
 }
-pub unsafe fn sift_rs_tbl_f2_vis_granule(
+pub fn sift_rs_tbl_f2_vis_granule(
     v: &mut CSiftTblVis,
     gb: &CSiftF2GranuleBuf,
     pdel: Option<&CSiftPendDelIndex>,
     sel: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, sift_host::SiftError> {
-    unsafe {
-        if vis_inserts_try(v, gb, sel)? == 0 {
-            return Ok(0);
-        }
-        vis_deletes_try(v, gb, pdel, sel)
+    if vis_inserts_try(v, gb, sel)? == 0 {
+        return Ok(0);
     }
+    vis_deletes_try(v, gb, pdel, sel)
 }
 impl SiftTblPagePdelRs {
     pub(crate) fn get(

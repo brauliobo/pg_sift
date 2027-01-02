@@ -314,7 +314,7 @@ fn load_put_row_rs(
             hasnull = true;
             continue;
         }
-        let is_ext = unsafe { crate::table::f2::leaf_fast::external_attr(a, descriptor, d) };
+        let is_ext = crate::table::f2::leaf_fast::external_attr(a, descriptor, d);
         if is_ext {
             if !used_flat {
                 ld.flat[..ld.natts].copy_from_slice(&values[..ld.natts]);

@@ -25,7 +25,7 @@ impl ColumnSource for BufferColumns<'_> {
     ) -> Result<(), SiftError> {
         // SAFETY: the buffer holds `count` values of each column, made for this spec.
         let kind = kind_of(unsafe { *self.spec.kinds.add(col) });
-        (0..count).try_for_each(|at| put(&unsafe { cell_of(&self.from.cell(col, at), kind) }))
+        (0..count).try_for_each(|at| put(&cell_of(&self.from.cell(col, at), kind)))
     }
 }
 
@@ -49,7 +49,7 @@ impl FoldRows for GranuleRows<'_> {
         match &self.rows {
             Some(rows) => rows.cell(col, row),
             // SAFETY: the cell points into the buffer, which `self` keeps.
-            None => unsafe { cell_of(&self.buffer.cell(col, row), self.kind(col)) },
+            None => cell_of(&self.buffer.cell(col, row), self.kind(col)),
         }
     }
     fn set(&mut self, col: usize, row: usize, cell: &Cell<'_>) -> Result<(), SiftError> {
@@ -130,7 +130,7 @@ fn put_rows(rows: &Rows, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError>
         let elems: Vec<_> = elems.iter_mut().map(|col| core::ptr::NonNull::new(col.as_mut_ptr())).collect();
         let (tid, xmin, cmin, key) = (rows.tids()[row], rows.xmins()[row], rows.cmins()[row], &rows.keys()[row]);
         // SAFETY: the cells point into `rows`, one for each column and element.
-        unsafe { sift_r3_rowbuf_add(&mut to, tid, xmin, cmin, 0, Some(key), &cells, &elems)? };
+        sift_r3_rowbuf_add(&mut to, tid, xmin, cmin, 0, Some(key), &cells, &elems)?;
     }
     Ok(to)
 }

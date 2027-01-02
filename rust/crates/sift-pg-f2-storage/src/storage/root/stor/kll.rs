@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
     }
 }
 /* ---- `kll_f2.rs` hooks ---- */
-pub unsafe fn sift_r3_kll_resolve_index_col(
+pub fn sift_r3_kll_resolve_index_col(
     index: &HostRel,
     relation: Option<&sift_abi::handles::SiftColRel>,
     c: KllSpecCol<'_>,
@@ -180,7 +180,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
         Ok((typid, leaf))
     }
 }
-pub unsafe fn sift_r3_kll_damage_data(rel: &HostRel, part_gen: u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_r3_kll_damage_data(rel: &HostRel, part_gen: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rname = rel.name();
         let e = SiftError::corrupt_index(format!(
@@ -238,10 +238,10 @@ fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, Si
         Ok(ok)
     }
 }
-pub unsafe fn sift_r3_kll_sql_out_of_range(p: f64, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_r3_kll_sql_out_of_range(p: f64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { unit_to_status(Err(sql_err(b"22003", format!("the fraction must be between 0 and 1: {p}"), "", "")), err) }
 }
-pub unsafe fn sift_r3_kll_sql_type_mismatch(col: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_r3_kll_sql_type_mismatch(col: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let cs = col.to_string_lossy();
         unit_to_status(
@@ -255,7 +255,7 @@ pub unsafe fn sift_r3_kll_sql_type_mismatch(col: &CStr, err: &mut SiftErrBuf) ->
         )
     }
 }
-pub unsafe fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3KllTarget) -> Result<(), SiftError> {
+pub fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3KllTarget) -> Result<(), SiftError> {
     unsafe {
         let mut r = ColumnProjection {
             oid: relid,
@@ -304,7 +304,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3
         Ok(())
     }
 }
-pub unsafe fn sift_r3_kll_sql_can_sketch(heap: u32) -> Result<bool, SiftError> {
+pub fn sift_r3_kll_sql_can_sketch(heap: u32) -> Result<bool, SiftError> {
     let mut r = ColumnProjection { kind: 2, mode: 8, oid: heap, ..Default::default() };
     unsafe { r.project_result()? };
     Ok(r.result_code != 0)
@@ -560,7 +560,7 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
     }
     run
 }
-pub unsafe fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -> Result<bool, SiftError> {
+pub fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -> Result<bool, SiftError> {
     unsafe {
         let mut hr = ColumnProjection { kind: 2, mode: 3, oid: t.heap, ..Default::default() };
         hr.project_result()?;
@@ -610,14 +610,14 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -
         Ok(ok)
     }
 }
-pub unsafe fn sift_r3_kll_sql_quote_ident(ident: &CStr) -> Result<String, SiftError> {
+pub fn sift_r3_kll_sql_quote_ident(ident: &CStr) -> Result<String, SiftError> {
     let mut r = ColumnProjection { kind: 2, mode: 9, relation: ident.as_ptr().cast_mut().cast(), ..Default::default() };
     unsafe {
         r.project_result()?;
         Ok(sift_pg_base::cstr::cstr_lossy(r.index.cast()).into_owned())
     }
 }
-pub unsafe fn sift_r3_kll_sql_heap_qualname(heap: u32) -> Result<String, SiftError> {
+pub fn sift_r3_kll_sql_heap_qualname(heap: u32) -> Result<String, SiftError> {
     let mut r = ColumnProjection { kind: 2, mode: 10, oid: heap, ..Default::default() };
     unsafe {
         r.project_result()?;
@@ -626,11 +626,7 @@ pub unsafe fn sift_r3_kll_sql_heap_qualname(heap: u32) -> Result<String, SiftErr
         Ok(name)
     }
 }
-pub unsafe fn sift_r3_kll_sql_exec_exact(
-    sql: &CStr,
-    scalar: bool,
-    ps_datum: usize,
-) -> Result<Option<usize>, SiftError> {
+pub fn sift_r3_kll_sql_exec_exact(sql: &CStr, scalar: bool, ps_datum: usize) -> Result<Option<usize>, SiftError> {
     let mut r = ColumnProjection {
         value: ps_datum as u64,
         kind: 3,

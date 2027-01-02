@@ -18,7 +18,7 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     part_tail_read_captured_inner: mf::rt_tail::part_tail_read_captured_inner,
     part_tail_read_chain_inner: mf::rt_tail::part_tail_read_chain_inner,
     part_tail_read_inner: mf::rt_tail::part_tail_read_inner,
-    patch_next: |it| unsafe { col_delta_idx::patch_next(it).map_or(ptr::null(), ptr::from_ref) },
+    patch_next: |it| col_delta_idx::patch_next(it).map_or(ptr::null(), ptr::from_ref),
     read_col_delta_inner: mf::rt_parts::read_col_delta_inner,
     read_dir_buf: |rel, blk, lvl| mf::rt_read::read_dir_buf(rel, blk, lvl),
     read_parts_vec: mf::rt_parts::read_parts_vec,

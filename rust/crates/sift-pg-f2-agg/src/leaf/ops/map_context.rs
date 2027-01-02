@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_pg_map_list_append(l: *mut PgList, item: *mut c_void) 
     Ok(a.arg0.cast())
 }
 pub(crate) fn sift_pg_map_var_attno(v: Option<&sift_abi::PgNode>) -> c_int {
-    unsafe { node_view(v, false) }.attno
+    node_view(v, false).attno
 }
 pub(crate) fn sift_pg_map_base_type(typid: u32) -> u32 {
     unsafe { primitives::GetBaseType::new(typid).query() }.oid0

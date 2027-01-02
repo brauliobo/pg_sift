@@ -22,7 +22,7 @@ pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: Opti
     let flag_slice = unsafe { sift_pg_base::guard::opt_slice(flags, n) };
     let mut tmp = Vec::with_capacity(n.div_ceil(8));
     put_bitmap(flag_slice, &mut tmp);
-    let _ = unsafe { part_buf_append(out, &tmp) };
+    let _ = part_buf_append(out, &tmp);
 }
 pub unsafe extern "C" fn sift_soa_encode_u64(
     vals: *const u64,
@@ -39,7 +39,7 @@ pub unsafe extern "C" fn sift_soa_encode_u64(
     let src = unsafe { sift_pg_base::guard::opt_slice(vals, n) };
     let mut tmp = Vec::new();
     let codec = encode_u64(src, is_signed, allow_exc, &mut tmp);
-    let _ = unsafe { part_buf_append(out, &tmp) };
+    let _ = part_buf_append(out, &tmp);
     codec
 }
 pub unsafe extern "C" fn sift_soa_decode_u64(

@@ -33,7 +33,7 @@ pub(crate) fn with_granule<T>(
 ) -> Result<T, SiftError> {
     let reader = sift_pg_col::host::types::PartReader { rel, part: part.open() };
     let (desc, raw) = crate::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(reader, g, want)?;
-    let view = unsafe { crate::storage::granule::core::sift_rs_granule_open_part(reader, &raw, Some(&desc)) }?;
+    let view = crate::storage::granule::core::sift_rs_granule_open_part(reader, &raw, Some(&desc))?;
     inspect(desc, crate::storage::abi::GranuleViewRef::from_ref(&view))
 }
 pub(crate) use crate::f2::storage::granule::dec::chunk_open_impl as sift_f2s3_chk_chunk_open_try;
@@ -84,15 +84,13 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     f: &mut CFsstChunk,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ok = crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(&*ck, f)?;
-        *ok_out = ok;
-        if ok {
-            let nn = ck.nnonnull as u32;
-            crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)?;
-        }
-        Ok(())
+    let ok = crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(&*ck, f)?;
+    *ok_out = ok;
+    if ok {
+        let nn = ck.nnonnull as u32;
+        crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets(f, nn)?;
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
     v: &CGranuleView,
@@ -116,31 +114,29 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     row: u16,
     kv: &mut SiftKeyValC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *kv = sift_pg_base::zero::FromZeros::new_zeroed();
+    *kv = sift_pg_base::zero::FromZeros::new_zeroed();
 
-        if kind == SIFT_CELL_INT as i32 {
-            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
-                &*v,
-                col,
-                &[row],
-                core::slice::from_mut(&mut kv.i),
-                core::slice::from_mut(&mut kv.isnull),
-            )
-        } else if kind == SIFT_CELL_F8 as i32 {
-            crate::f2::storage::granule::core::sift_rs_granule_point_f8(
-                &*v,
-                col,
-                &[row],
-                core::slice::from_mut(&mut kv.f),
-                core::slice::from_mut(&mut kv.isnull),
-            )
-        } else {
-            let cell = crate::f2::storage::granule::codes::sift_rs_granule_point_str(&*v, col, row)?;
-            kv.isnull = cell.is_none();
-            (kv.p, kv.len) = cell.map_or((ptr::null(), 0), |cell| (cell.p.cast(), cell.len));
-            Ok(())
-        }
+    if kind == SIFT_CELL_INT as i32 {
+        crate::f2::storage::granule::core::sift_rs_granule_point_ints(
+            &*v,
+            col,
+            &[row],
+            core::slice::from_mut(&mut kv.i),
+            core::slice::from_mut(&mut kv.isnull),
+        )
+    } else if kind == SIFT_CELL_F8 as i32 {
+        crate::f2::storage::granule::core::sift_rs_granule_point_f8(
+            &*v,
+            col,
+            &[row],
+            core::slice::from_mut(&mut kv.f),
+            core::slice::from_mut(&mut kv.isnull),
+        )
+    } else {
+        let cell = crate::f2::storage::granule::codes::sift_rs_granule_point_str(&*v, col, row)?;
+        kv.isnull = cell.is_none();
+        (kv.p, kv.len) = cell.map_or((ptr::null(), 0), |cell| (cell.p.cast(), cell.len));
+        Ok(())
     }
 }
 pub(crate) fn sift_f2s3_chk_blocks_fsm_prep_try(

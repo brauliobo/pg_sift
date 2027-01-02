@@ -114,7 +114,7 @@ pub fn sift_rs_vis_f2_part(
     guard.remapped = false;
     Ok(())
 }
-pub unsafe fn sift_rs_vis_f2_manifest_now(index: &HostRel, out_ver: &mut u64) -> Result<(), SiftError> {
+pub fn sift_rs_vis_f2_manifest_now(index: &HostRel, out_ver: &mut u64) -> Result<(), SiftError> {
     *out_ver = sift_r3_vis_f2_manifest_now_try(index)?;
     Ok(())
 }

@@ -114,14 +114,14 @@ pub struct SiftCgordDecodeArgs<'a> {
     pub key: &'a mut [i64],
     pub addr: &'a mut [u64],
 }
-pub unsafe fn sift_cgord_decode(
+pub fn sift_cgord_decode(
     SiftCgordDecodeArgs { kb, ab, pad, first, key, addr }: SiftCgordDecodeArgs<'_>,
 ) -> Result<bool, SiftError> {
     let m = key.len() as u32;
     if addr.len() != key.len() {
         return Ok(false);
     }
-    unsafe {
+    {
         if (pad & SIFT_CGORD_SEEK) != 0 {
             let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
             if !sift_cgord_seek_open(&mut s, kb, ab, pad, m, first) {

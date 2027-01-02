@@ -25,7 +25,7 @@ pub fn sift_rs_col_delta_head_mask(
     tv: &crate::types::CSiftPartTailView,
 ) -> Result<u32, sift_host::SiftError> {
     let mut info = CHeadMaskInfo::default();
-    unsafe { cdi_head_mask_read_try(d, tv, &mut info) }?;
+    cdi_head_mask_read_try(d, tv, &mut info)?;
     let mask = if info.has_tv_mask {
         info.tv_mask
     } else if info.has_tv_entries || !info.sum_ok {

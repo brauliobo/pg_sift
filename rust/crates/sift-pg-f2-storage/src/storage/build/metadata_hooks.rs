@@ -305,7 +305,7 @@ pub fn sift_f2d_granule_point_ints_try(
     vals: &mut [i64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::granule::core::sift_rs_granule_point_ints(v, col, rows, vals, isnull) }
+    crate::f2::storage::granule::core::sift_rs_granule_point_ints(v, col, rows, vals, isnull)
 }
 #[inline]
 pub fn sift_f2d_granule_point_strs_try(

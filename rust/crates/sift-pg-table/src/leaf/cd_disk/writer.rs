@@ -21,7 +21,7 @@ impl CSiftColDeltaPageReader {
         Ok((!why.is_null()).then(|| unsafe { CStr::from_ptr(why) }))
     }
 }
-pub unsafe fn cdd_extract_blk_try(
+pub fn cdd_extract_blk_try(
     rel: &sift_abi::HostRel,
     blk: u32,
     ord: u16,
@@ -48,7 +48,7 @@ fn disk_release_blks_quiet(rel: Option<&sift_abi::HostRel>, blks: &[u32]) {
     let ext: Vec<CSiftExtent> = blks.iter().map(|&b| CSiftExtent { start: b, nblocks: 1 }).collect();
     unsafe { sift_fsm_release_quiet(Some(rel), ext.as_ptr(), ext.len() as i32, 0) };
 }
-pub unsafe fn cd_disk_release_and_free(d: &mut DiskChainRs, is_abort: bool) {
+pub fn cd_disk_release_and_free(d: &mut DiskChainRs, is_abort: bool) {
     let blks = if is_abort { if d.committed { &[][..] } else { &d.alloc_blks } } else { &d.replace_blks };
     disk_release_blks_quiet(unsafe { d.rel.as_ref() }, blks);
     d.alloc_blks.clear();

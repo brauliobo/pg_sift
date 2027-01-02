@@ -35,7 +35,7 @@ union AtomicFnPtrCast<F: Copy> {
     typed: Option<F>,
 }
 #[inline]
-pub unsafe fn load_atomic_fn_ptr<F: Copy>(slot: &core::sync::atomic::AtomicPtr<core::ffi::c_void>) -> Option<F> {
+pub fn load_atomic_fn_ptr<F: Copy>(slot: &core::sync::atomic::AtomicPtr<core::ffi::c_void>) -> Option<F> {
     const {
         assert!(core::mem::size_of::<*mut core::ffi::c_void>() == core::mem::size_of::<Option<F>>());
         assert!(core::mem::align_of::<*mut core::ffi::c_void>() == core::mem::align_of::<Option<F>>());

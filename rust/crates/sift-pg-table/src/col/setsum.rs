@@ -149,18 +149,16 @@ pub(super) fn exact_at(s: &SetSummary<'_>, i: u32) -> u64 {
     let bytes = s.data;
     runs_get(bytes, s.aux, i)
 }
-pub unsafe fn sift_cset_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
+pub fn sift_cset_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
     cpagg_dim_ok(s, dr)
         || (dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && dr.store == SIFT_COLS_STR && dr.col_type == SIFT_COLT_UUID)
 }
-pub unsafe fn sift_cset_pres_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
-    unsafe {
-        cpagg_dim_ok(s, dr)
-            && dr.parent < 0
-            && dr.store == SIFT_COLS_INT
-            && !def_has_kinds(dr)
-            && matches!(dr.col_type, SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE)
-    }
+pub fn sift_cset_pres_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
+    cpagg_dim_ok(s, dr)
+        && dr.parent < 0
+        && dr.store == SIFT_COLS_INT
+        && !def_has_kinds(dr)
+        && matches!(dr.col_type, SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE)
 }
 pub unsafe fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_char {
     if opt.is_null() {

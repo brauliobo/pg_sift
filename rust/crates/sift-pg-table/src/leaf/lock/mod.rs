@@ -120,7 +120,7 @@ use sift_table_f2::lock::fast_intent::FastCounts;
 sift_pg_base::pg_backend_local! {
     static ESC_TXN_CX: Cell<Option<McxtRef<'static>>> = const { Cell::new(None) };
 }
-pub unsafe fn sift_tbl_f2_locks_init() {
+pub fn sift_tbl_f2_locks_init() {
     unsafe {
         sift_esc_init();
         sift_xact_callback(Some(sift_tbl_rowlock_xact_callback), ptr::null_mut());
@@ -172,7 +172,7 @@ fn lock_modes_conflict(a: c_int, b: c_int) -> bool {
     (a as usize) < CONFLICTS.len() && (b as usize) < CONFLICTS.len() && (CONFLICTS[a as usize] & (1u16 << b)) != 0
 }
 /* ---- Stage / dirty-snap / 2PC / MultiXact / Ask / Hold ---- */
-pub unsafe fn lock_dirty_snap_apply(
+pub fn lock_dirty_snap_apply(
     snap: &sift_abi::HostSnap,
     tok: u32,
     updater: u32,
@@ -231,7 +231,7 @@ pub fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
         });
     }
 }
-pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
+pub fn mx_free(m: &mut CSiftMxMembers) {
     if !m.members.is_null() {
         unsafe { sift_host_free(m.members) };
     }
@@ -240,8 +240,8 @@ pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
     }
     *m = FromZeros::new_zeroed();
 }
-pub unsafe fn mx_read_try(m: &mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
-    unsafe { mx_free(m) };
+pub fn mx_read_try(m: &mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
+    mx_free(m);
     m.mx = mx;
     lock_mx_read(mx, m)?;
     if m.n > 0 {
@@ -258,7 +258,7 @@ pub unsafe fn mx_read_try(m: &mut CSiftMxMembers, mx: u32) -> Result<(), SiftErr
     }
     Ok(())
 }
-pub unsafe fn ask_answer_try(ask: &mut CSiftXidAsk) -> Result<(), SiftError> {
+pub fn ask_answer_try(ask: &mut CSiftXidAsk) -> Result<(), SiftError> {
     crate::leaf::check_interrupts()?;
     let rel = ask.rel;
     let ask = &mut ask.answers;
@@ -299,10 +299,10 @@ pub fn hold_do_try(
 ) -> Result<(), SiftError> {
     crate::leaf::check_interrupts()?;
     if o.answer {
-        unsafe { ask_answer_try(&mut o.ask) }?;
+        ask_answer_try(&mut o.ask)?;
     }
     if o.read != 0 {
-        unsafe { mx_read_try(&mut o.seen, o.read) }?;
+        mx_read_try(&mut o.seen, o.read)?;
     }
     if o.grow && growing.is_none() {
         *growing = Some(grow.lock());

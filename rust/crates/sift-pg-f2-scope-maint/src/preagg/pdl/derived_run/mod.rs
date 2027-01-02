@@ -66,7 +66,7 @@ pub(crate) fn sift_derived_v3_phase_visit(which: i32) {
 ///
 /// # Safety
 /// `index` is open.
-pub unsafe fn read_or_skip(
+pub fn read_or_skip(
     index: &sift_abi::HostRel,
     what: &str,
     body: impl FnOnce() -> Result<(), SiftError>,

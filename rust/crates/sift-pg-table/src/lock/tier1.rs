@@ -213,39 +213,36 @@ pub fn sift_tbl_rowlock_lower(rel: &sift_abi::HostRel, tid: u64, prev_mode: c_in
     }
 }
 fn held_entry(k: &RowLockKey) -> Result<Option<ExclusiveEntry>, sift_host::SiftError> {
-    unsafe {
-        let Some(rows) = rowlock_table_attach(true)? else {
+    let Some(rows) = rowlock_table_attach(true)? else {
+        return Ok(None);
+    };
+    let mut seen = CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 };
+    struct MxGuard<'a>(&'a mut CSiftMxMembers);
+    impl Drop for MxGuard<'_> {
+        fn drop(&mut self) {
+            crate::lock::mx_free(self.0);
+        }
+    }
+    let g = MxGuard(&mut seen);
+    loop {
+        let mut unread = 0u32;
+        if let Some(mut entry) = ExclusiveEntry::find(rows, k) {
+            if ((entry.flags & SIFT_ROWLOCK_STAGED_INSERT) == 0 || !crate::lock::is_cur_xid(entry.updater_fxid as u32))
+                && (sift_hold_held_mode(&*entry) >= 0
+                    || (sift_mx_has(g.0, entry.overflow_mxid) && sift_mx_held_mode(g.0) >= 0))
+            {
+                spec_flushed(&mut entry);
+                return Ok(Some(entry));
+            }
+            if entry.overflow_mxid != 0 && !sift_mx_has(g.0, entry.overflow_mxid) {
+                unread = entry.overflow_mxid;
+            }
+        }
+        if unread == 0 {
             return Ok(None);
-        };
-        let mut seen = CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 };
-        struct MxGuard<'a>(&'a mut CSiftMxMembers);
-        impl Drop for MxGuard<'_> {
-            fn drop(&mut self) {
-                crate::lock::mx_free(self.0);
-            }
         }
-        let g = MxGuard(&mut seen);
-        loop {
-            let mut unread = 0u32;
-            if let Some(mut entry) = ExclusiveEntry::find(rows, k) {
-                if ((entry.flags & SIFT_ROWLOCK_STAGED_INSERT) == 0
-                    || !crate::lock::is_cur_xid(entry.updater_fxid as u32))
-                    && (sift_hold_held_mode(&*entry) >= 0
-                        || (sift_mx_has(g.0, entry.overflow_mxid) && sift_mx_held_mode(g.0) >= 0))
-                {
-                    spec_flushed(&mut entry);
-                    return Ok(Some(entry));
-                }
-                if entry.overflow_mxid != 0 && !sift_mx_has(g.0, entry.overflow_mxid) {
-                    unread = entry.overflow_mxid;
-                }
-            }
-            if unread == 0 {
-                return Ok(None);
-            }
-            sift_pg_base::pg::check_interrupts()?;
-            sift_r3_t1_mx_read_try(&mut *g.0, unread)?;
-        }
+        sift_pg_base::pg::check_interrupts()?;
+        sift_r3_t1_mx_read_try(&mut *g.0, unread)?;
     }
 }
 fn with_held_entry(

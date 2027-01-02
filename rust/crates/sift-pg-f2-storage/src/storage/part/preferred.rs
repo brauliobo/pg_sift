@@ -42,7 +42,7 @@ pub fn sift_part_preferred_of(rel: &HostRel) -> bool {
 }
 pub fn sift_rs_part_prefer_extents(rel: &HostRel, ext: &[CExtent]) -> Result<(), sift_host::SiftError> {
     if PREFERRED.with_data(|st| !st.registered) {
-        unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb)? };
+        sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb)?;
         PREFERRED.with_data(|s| s.registered = true);
     }
     let copy = ext.to_vec();

@@ -89,7 +89,7 @@ fn lock_ops_xid_and_isolation_errors_are_propagated() {
 }
 
 #[inline]
-pub unsafe fn lock_latest_snap<'a>() -> Result<Option<&'a sift_abi::HostSnap>, SiftError> {
+pub fn lock_latest_snap<'a>() -> Result<Option<&'a sift_abi::HostSnap>, SiftError> {
     Ok(unsafe { crate::f2::pg::latest_snap()?.as_ref() })
 }
 

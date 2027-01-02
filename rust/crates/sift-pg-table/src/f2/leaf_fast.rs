@@ -175,7 +175,7 @@ fn parse_bool_pg(s: &str) -> Option<bool> {
     }
     None
 }
-pub unsafe fn external_attr(index: usize, desc: &sift_abi::PgTupleDesc, datum: u64) -> bool {
+pub fn external_attr(index: usize, desc: &sift_abi::PgTupleDesc, datum: u64) -> bool {
     unsafe {
         let att_p = sys::pg_tupdesc_full_attr(desc.as_ptr().cast(), index);
         let attlen: i16 = sys::pg_att_len(att_p);
@@ -299,10 +299,7 @@ pub fn locator(relation: &sift_abi::HostRel) -> Result<Locator, SiftError> {
         Ok(output)
     }
 }
-pub unsafe fn delete_item_meta(
-    index: usize,
-    state: &sift_abi::handles::TmIndexDeleteOp,
-) -> Result<DeleteItemMeta, SiftError> {
+pub fn delete_item_meta(index: usize, state: &sift_abi::handles::TmIndexDeleteOp) -> Result<DeleteItemMeta, SiftError> {
     unsafe {
         let deltids: *const u8 = rd_at(state, pg_layout().del_tids);
         let d_p = deltids.add(index * pg_layout().size_tm_indexdelete);
@@ -317,7 +314,7 @@ pub unsafe fn delete_item_meta(
         })
     }
 }
-pub unsafe fn mark_deleted(
+pub fn mark_deleted(
     index: usize,
     state: &mut sift_abi::handles::TmIndexDeleteOp,
     dead: u64,
@@ -339,7 +336,7 @@ pub unsafe fn mark_deleted(
         Ok(output)
     }
 }
-pub unsafe fn set_delete_count(count: i32, state: &mut sift_abi::handles::TmIndexDeleteOp) {
+pub fn set_delete_count(count: i32, state: &mut sift_abi::handles::TmIndexDeleteOp) {
     unsafe { wr_at::<c_int>(ptr::from_mut(state), pg_layout().del_count, count) };
 }
 #[derive(Debug, Default)]

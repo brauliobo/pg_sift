@@ -170,7 +170,7 @@ fn write_pages(rel: &HostRel, rows: &Rows, values: &mut [WideValue]) -> Result<(
 ///
 /// # Safety
 /// `rel` is an open relation of the table access method.
-pub unsafe fn spill_wide_values(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
+pub fn spill_wide_values(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
     let is_wide = |tag: &u8| *tag == SIFT_COLTAG_WIDE_RAW;
     let count_in = |&col: &usize| rows.column(col).tags().iter().filter(|tag| is_wide(tag)).count();
     let count: usize = rows.layout().top().iter().map(count_in).sum();

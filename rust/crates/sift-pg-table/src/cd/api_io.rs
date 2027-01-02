@@ -206,7 +206,7 @@ pub struct SiftColDeltaFoldGensArgs {
     pub g: *mut u64,
     pub ng: c_int,
 }
-pub unsafe fn sift_col_delta_fold_gens(
+pub fn sift_col_delta_fold_gens(
     SiftColDeltaFoldGensArgs { r, e, p, np, hz, fs, g, ng }: SiftColDeltaFoldGensArgs,
 ) -> c_int {
     unsafe {

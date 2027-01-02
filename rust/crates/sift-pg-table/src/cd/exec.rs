@@ -24,7 +24,7 @@ impl PageRecords {
         &self.bytes[self.offsets[k]..end]
     }
 }
-pub unsafe fn sift_rs_cdc_page_recs_extract(
+pub fn sift_rs_cdc_page_recs_extract(
     page: &[u8; SIFT_RS_BLCKSZ],
     idx: c_int,
     skip: u32,
@@ -80,7 +80,7 @@ pub fn sift_rs_cdc_decode_col_attnums(rec: &[u8], dst: &mut [i16]) -> bool {
 }
 /// # Safety
 /// `page` is a checked column delta page.
-pub unsafe fn page_point_recs(page: &[u8; SIFT_RS_BLCKSZ]) -> Vec<PointRec> {
+pub fn page_point_recs(page: &[u8; SIFT_RS_BLCKSZ]) -> Vec<PointRec> {
     let mut recs = Vec::with_capacity(64);
     unsafe {
         let (_, mut it) = init_page_recs(page.as_ptr().cast(), true);

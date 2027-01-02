@@ -262,7 +262,7 @@ fn part_write_header_page_impl(
 }
 pub(crate) fn part_write_version_impl(rel: Option<&HostRel>, fmt21_flags: u32) -> Result<u16, SiftError> {
     if let Some(rel) = rel {
-        let minor = unsafe { sift_r3_pf_meta_minor_try(rel)? };
+        let minor = sift_r3_pf_meta_minor_try(rel)?;
         if minor >= SIFT_F2_FMT_2_4 {
             return Ok(SIFT_PARTHDR_VERSION_2_4);
         }

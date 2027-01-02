@@ -21,7 +21,7 @@ pub struct SlotDeltaCtx {
     pub map: *mut c_void,
     pub gm: *const c_void,
 }
-pub unsafe fn sift_rs_f2_slot_store(
+pub fn sift_rs_f2_slot_store(
     target: SlotStoreTarget<'_>,
     delta: SlotDeltaCtx,
     row: u16,
@@ -29,7 +29,7 @@ pub unsafe fn sift_rs_f2_slot_store(
 ) -> Result<(), sift_host::SiftError> {
     let gb = unsafe { &*delta.gb.cast::<crate::types::CSiftF2GranuleBuf>() };
     let tid = granule_tid(gb, row)?;
-    unsafe {
+    {
         sl_store_source_try(SlStoreSourceReq {
             slot: target.slot,
             rel: target.rel,
@@ -58,7 +58,7 @@ pub struct PackedRowSource {
     pub blk_row: u32,
     pub tid: u64,
 }
-pub unsafe fn sift_rs_f2_slot_store_packed(
+pub fn sift_rs_f2_slot_store_packed(
     target: SlotStoreTarget<'_>,
     delta: SlotDeltaCtx,
     src: PackedRowSource,
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f2_slot_store_packed(
     let SlotStoreTarget { slot, rel, store, rowcx } = target;
     let SlotDeltaCtx { gb, map, gm } = delta;
     let PackedRowSource { pin, granule_id, row, blk, blk_row, tid } = src;
-    unsafe {
+    {
         sl_store_source_try(SlStoreSourceReq {
             slot,
             rel,

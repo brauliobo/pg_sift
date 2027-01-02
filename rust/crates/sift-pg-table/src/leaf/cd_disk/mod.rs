@@ -161,19 +161,16 @@ pub fn cdc_seen_cap() -> u32 {
     let cap = slice / 128;
     cap.clamp(512, (MAX_ALLOC_SIZE / 32) / 2) as u32
 }
-pub unsafe fn cdc_page_recs_begin_try(
+pub fn cdc_page_recs_begin_try(
     src: &CSiftColDeltaPageSource,
     idx: c_int,
 ) -> Result<crate::cd::exec::PageRecords, SiftError> {
     let got = crate::f2::pg::cd_page_src(src.page, src.ctx, idx)?;
     let page = unsafe { got.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_ref() }
         .ok_or_else(|| SiftError::corrupt_data("null column delta page"))?;
-    unsafe { sift_rs_cdc_page_recs_extract(page, idx, src.skip, got.nrec) }
+    sift_rs_cdc_page_recs_extract(page, idx, src.skip, got.nrec)
 }
-pub unsafe fn cdc_decode_move_tid(
-    buf: &[u8; crate::common::SIFT_COL_DELTA_MAX_REC_BYTES],
-    h: &CSiftColDeltaEntryHdr,
-) -> u64 {
+pub fn cdc_decode_move_tid(buf: &[u8; crate::common::SIFT_COL_DELTA_MAX_REC_BYTES], h: &CSiftColDeltaEntryHdr) -> u64 {
     let mut mv = CSiftColDeltaMove::default();
     if unsafe { sift_col_delta_decode_move(ptr::null(), buf.as_ptr(), ptr::from_ref(h).cast(), &mut mv) } {
         mv.new_tid
@@ -186,7 +183,7 @@ pub fn cdc_run_new() -> CSiftColDeltaRun {
     unsafe { sift_col_delta_run_init(&mut run) };
     run
 }
-pub unsafe fn cdc_run_feed<'a>(
+pub fn cdc_run_feed<'a>(
     run: &mut CSiftColDeltaRun,
     rec: Option<&[u8; crate::common::SIFT_COL_DELTA_MAX_REC_BYTES]>,
     out: &'a mut [u8; crate::common::SIFT_COL_DELTA_RUN_OUT_BYTES],
@@ -194,7 +191,7 @@ pub unsafe fn cdc_run_feed<'a>(
     let n = unsafe { sift_col_delta_run_feed(run, rec.map_or(ptr::null(), |r| r.as_ptr()), out.as_mut_ptr()) };
     &out[..n as usize]
 }
-pub unsafe fn cdc_batch_add(batch: &mut CSiftColDeltaBatch, next: u64, rec: &[u8]) {
+pub fn cdc_batch_add(batch: &mut CSiftColDeltaBatch, next: u64, rec: &[u8]) {
     unsafe { sift_col_delta_batch_add(batch, next, rec.as_ptr()) }
 }
 /// Puts the value of a patch in place of that of `row`, and returns the reference to a wide value that goes away.
@@ -224,7 +221,7 @@ pub fn fold_value(
 pub fn cdxl_damage_try(msg: &core::ffi::CStr) -> Result<(), SiftError> {
     crate::leaf::cd_report_err(crate::leaf::CdError::Damage, msg)
 }
-pub unsafe fn cdxl_check_try(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(), SiftError> {
+pub fn cdxl_check_try(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(), SiftError> {
     unsafe {
         let entry = ptr::from_ref(e).cast::<c_void>();
         let flagged = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;

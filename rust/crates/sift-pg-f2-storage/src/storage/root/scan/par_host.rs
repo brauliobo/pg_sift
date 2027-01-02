@@ -134,7 +134,7 @@ impl Drop for WalkInlDrop {
 struct SourceCurGuard(CSiftSourceCursor);
 impl Drop for SourceCurGuard {
     fn drop(&mut self) {
-        unsafe { sift_source_close(&mut self.0) };
+        sift_source_close(&mut self.0);
     }
 }
 fn stream_parts_inner<FM, FV>(

@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_f2_pin_hold(pin: &SiftF2PartPin) -> *mut SiftF2Par
     }
     pin.as_ptr()
 }
-pub unsafe fn sift_f2_pin_hold_ref(pin: &SiftF2PartPin) {
+pub fn sift_f2_pin_hold_ref(pin: &SiftF2PartPin) {
     unsafe {
         Resource::Pin(pin).owner_op(2);
         let held = &(*pin.as_ptr().cast::<CSiftF2PartPin>()).refcnt;
@@ -222,7 +222,7 @@ pub unsafe fn sift_f2_pin_hold_ref(pin: &SiftF2PartPin) {
         sift_f2_pin_hold(pin);
     }
 }
-pub unsafe fn sift_f2_pin_disown(pin: &SiftF2PartPin) {
+pub fn sift_f2_pin_disown(pin: &SiftF2PartPin) {
     unsafe {
         (*pin.as_ptr().cast::<CSiftF2PartPin>()).ext_holds -= 1;
         Resource::Pin(pin).owner_op(1);
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: &SiftF2GranuleBuf) -> *mut Si
         sift_f2_gbuf_hold(gb)
     }
 }
-pub unsafe fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {
+pub fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {
     unsafe {
         (*gb.as_ptr().cast::<GbufFull>()).ext_holds -= 1;
         Resource::Buffer(gb).owner_op(1);
@@ -321,7 +321,7 @@ fn ensure_xact_hooks() {
     let mut r = StorageMetadata { kind: 10, result_code: 3, ..Default::default() };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_f2_gbuf_track_xact(gb: &SiftF2GranuleBuf) {
+pub fn sift_f2_gbuf_track_xact(gb: &SiftF2GranuleBuf) {
     unsafe {
         ensure_xact_hooks();
         let p = gb.as_ptr().cast::<GbufFull>();
@@ -331,7 +331,7 @@ pub unsafe fn sift_f2_gbuf_track_xact(gb: &SiftF2GranuleBuf) {
         }
     }
 }
-pub unsafe fn sift_f2_gbuf_untrack_xact(gb: &SiftF2GranuleBuf) {
+pub fn sift_f2_gbuf_untrack_xact(gb: &SiftF2GranuleBuf) {
     unsafe {
         let p = gb.as_ptr().cast::<GbufFull>();
         if core::mem::take(&mut (*p).on_xact) {
@@ -339,7 +339,7 @@ pub unsafe fn sift_f2_gbuf_untrack_xact(gb: &SiftF2GranuleBuf) {
         }
     }
 }
-pub unsafe fn sift_f2_pin_track_xact(pin: &SiftF2PartPin) {
+pub fn sift_f2_pin_track_xact(pin: &SiftF2PartPin) {
     unsafe {
         ensure_xact_hooks();
         let p = pin.as_ptr().cast::<CSiftF2PartPin>();
@@ -349,7 +349,7 @@ pub unsafe fn sift_f2_pin_track_xact(pin: &SiftF2PartPin) {
         }
     }
 }
-pub unsafe fn sift_f2_pin_untrack_xact(pin: &SiftF2PartPin) {
+pub fn sift_f2_pin_untrack_xact(pin: &SiftF2PartPin) {
     unsafe {
         let p = pin.as_ptr().cast::<CSiftF2PartPin>();
         if core::mem::take(&mut (*p).on_xact_list) {
@@ -374,13 +374,13 @@ pub(crate) unsafe extern "C" fn sift_r3_gbuf_gone_cb(arg: *mut c_void) {
     }
 }
 /* ---- Rust-only gbuf_ffi hooks ---- */
-pub unsafe fn with_pin_cache<R>(use_cache: impl FnOnce(&HostMemCtx) -> Result<R, SiftError>) -> Result<R, SiftError> {
+pub fn with_pin_cache<R>(use_cache: impl FnOnce(&HostMemCtx) -> Result<R, SiftError>) -> Result<R, SiftError> {
     let mut r = ColumnProjection::default();
     unsafe { r.buffer_result()? };
     use_cache(unsafe { &*r.relation.cast() })
 }
 
-pub unsafe fn sift_r3_gb_pin_build_try<'a>(
+pub fn sift_r3_gb_pin_build_try<'a>(
     rel: &'a HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     d: &CPartDesc,
@@ -453,7 +453,7 @@ pub fn sift_r3_gb_stats_pin(hit: bool) {
     unsafe { r.inspect() };
 }
 
-pub unsafe fn sift_r3_gb_single_row_init_try(
+pub fn sift_r3_gb_single_row_init_try(
     rel: &HostRel,
     part_id: u32,
     l0_head: u32,
@@ -503,7 +503,7 @@ pub fn sift_r3_gb_count_dv_v2_neg_hit() {
     let mut r = StoreLayout { kind: 6, mode: 6, result_code: 1, ..Default::default() };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_r3_gb_patch_try(gb: &sift_pg_table::types::CSiftF2GranuleBuf, phys: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_gb_patch_try(gb: &sift_pg_table::types::CSiftF2GranuleBuf, phys: c_int) -> Result<(), SiftError> {
     let Some(patch) = gb.patch else { return Ok(()) };
     let mut r = ColumnProjection {
         index: core::ptr::from_ref(gb).cast_mut().cast(),
@@ -514,7 +514,7 @@ pub unsafe fn sift_r3_gb_patch_try(gb: &sift_pg_table::types::CSiftF2GranuleBuf,
     };
     unsafe { r.buffer_result() }
 }
-pub unsafe fn sift_r3_gb_lru_hold(hold: &sift_abi::handles::SiftLruHold) {
+pub fn sift_r3_gb_lru_hold(hold: &sift_abi::handles::SiftLruHold) {
     let mut r = StoreLayout { kind: 8, mode: 13, store: hold.as_ptr().cast(), ..Default::default() };
     unsafe { r.inspect() };
 }

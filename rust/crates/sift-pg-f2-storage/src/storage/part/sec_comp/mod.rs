@@ -153,7 +153,7 @@ use sift_pg_base::pg::PgMemCtx;
 fn compression_context<'a>(cx: &'a mut Option<PgMemCtx<'_>>) -> Result<&'a HostMemCtx, sift_host::SiftError> {
     let owner = match cx {
         Some(owner) => owner,
-        None => cx.insert(unsafe { sift_f2d_mcxt_create(None, c"sift compressed sections")? }),
+        None => cx.insert(sift_f2d_mcxt_create(None, c"sift compressed sections")?),
     };
     Ok(unsafe { &*owner.mcxt().as_ptr() })
 }

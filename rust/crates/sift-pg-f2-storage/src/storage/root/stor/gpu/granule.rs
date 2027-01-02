@@ -13,7 +13,7 @@ pub struct SiftR3GpuLoadGranuleViewArgs<'a> {
     pub nrows_ok_out: *mut bool,
     pub err: &'a mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_gpu_load_granule_view(
+pub fn sift_r3_gpu_load_granule_view(
     SiftR3GpuLoadGranuleViewArgs {
         rel,
         part,

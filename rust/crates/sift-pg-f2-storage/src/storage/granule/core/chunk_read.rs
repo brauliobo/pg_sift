@@ -2,7 +2,7 @@ use super::*;
 use crate::storage::granule::StringSlots;
 use crate::storage::granule::slots;
 use sift_host::SiftError;
-pub unsafe fn sift_rs_granule_strs_range(
+pub fn sift_rs_granule_strs_range(
     v: &CGranuleView,
     col: c_int,
     from: c_int,
@@ -81,7 +81,7 @@ pub(crate) fn sift_rs_granule_dict_codes(
         },
     )
 }
-pub unsafe fn sift_rs_granule_chunk_len(
+pub fn sift_rs_granule_chunk_len(
     v: &CGranuleView,
     col: c_int,
     len_out: &mut c_int,
@@ -103,11 +103,7 @@ fn tag_slots(tag: &mut [u8], n: c_int) -> Result<&mut [u8], SiftError> {
     tag.get_mut(..n.max(0) as usize).ok_or_else(|| SiftError::invariant("a tag buffer shorter than its column"))
 }
 /// Fills the tag of each value of the column and returns how many there are.
-pub unsafe fn sift_rs_granule_tags(
-    v: &CGranuleView,
-    col: c_int,
-    tag: &mut [u8],
-) -> Result<c_int, sift_host::SiftError> {
+pub fn sift_rs_granule_tags(v: &CGranuleView, col: c_int, tag: &mut [u8]) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let view = GranuleViewRef::from_ref(v);
         let cref = column(view.chunk_refs(), col)?;
@@ -162,14 +158,14 @@ pub fn sift_rs_exc_reader_open(v: &CGranuleView, col: c_int, er: &mut CExcReader
 }
 pub fn exc_payload_one(v: &CGranuleView, col: c_int, i: c_int) -> Result<Option<&[u8]>, SiftError> {
     let mut er = CExcReader::default();
-    unsafe {
+    {
         let found = sift_rs_granule_exc_payload_in(v, col, i, &mut er);
         sift_exc_reader_close(&mut er);
         found
     }
 }
 /// The payload of the exception that the row of the column holds, if any.
-pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
+pub fn sift_rs_granule_exc_payload_in<'a>(
     v: &'a CGranuleView,
     col: c_int,
     row: c_int,

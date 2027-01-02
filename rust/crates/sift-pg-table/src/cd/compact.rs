@@ -393,14 +393,12 @@ pub fn sift_rs_col_delta_carry_end(
     emit: &mut impl FnMut(&mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError>,
     mut c: SiftColDeltaCarryRs,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
-        let produced = cdc_run_feed(&mut c.run, None, &mut out);
-        let next = c.next;
-        carry_put(emit, &mut c, next, produced)?;
-        if c.page.nentries > 0 {
-            emit(&mut c.page)?;
-        }
-        Ok(())
+    let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
+    let produced = cdc_run_feed(&mut c.run, None, &mut out);
+    let next = c.next;
+    carry_put(emit, &mut c, next, produced)?;
+    if c.page.nentries > 0 {
+        emit(&mut c.page)?;
     }
+    Ok(())
 }

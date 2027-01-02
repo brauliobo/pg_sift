@@ -463,7 +463,7 @@ pub(crate) fn dyn_prune_granule_impl(
     }
     let (ng, part_nrows) = (header.ngranules, header.nrows);
     let gnr: Vec<u32> = pin.granules().iter().map(|gd| u32::from(gd.nrows)).collect();
-    let Some(part) = (unsafe { pin_dyn_part(rel, pin)? }) else {
+    let Some(part) = pin_dyn_part(rel, pin)? else {
         return Ok(StorePrune::Keep);
     };
     let st = part.stats();

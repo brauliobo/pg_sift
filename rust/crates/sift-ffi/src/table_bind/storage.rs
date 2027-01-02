@@ -24,7 +24,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_defaults_free: crate::f2::storage::meta::defaults::sift_defaults_free,
     sift_defaults_new: crate::f2::storage::meta::defaults::sift_defaults_new,
     sift_defaults_status_text: crate::f2::storage::meta::defaults::sift_defaults_status_text,
-    sift_f2_exc_blocks_pred: |rel, pin, part, def, p, exc, nexc, g, leaf| unsafe {
+    sift_f2_exc_blocks_pred: |rel, pin, part, def, p, exc, nexc, g, leaf| {
         crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
             crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
                 rel: rel.as_ptr(),
@@ -56,7 +56,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
             sift_pg_f2_storage::storage::store::types_scan::PendingLookup::from_raw(lookup, arg),
         )
     },
-    sift_f2_store_pack_row: |rel, store, row_cx, tid, values, isnull, spill_wide_blobs, cells, elem, key| unsafe {
+    sift_f2_store_pack_row: |rel, store, row_cx, tid, values, isnull, spill_wide_blobs, cells, elem, key| {
         crate::f2::storage::store::sift_f2_store_pack_row(crate::f2::storage::store::SiftF2StorePackRowArgs {
             rel: rel.as_ptr(),
             store,

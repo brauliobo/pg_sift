@@ -192,7 +192,7 @@ pub fn row_pack_holds(b: RowPackBlock<'_>, row: u32, tid: u64) -> Result<bool, S
     let rb = b.row(row)?;
     Ok(u64::from_le_bytes([rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]]) == tid)
 }
-pub unsafe fn sift_rs_row_pack_row<'cx>(
+pub fn sift_rs_row_pack_row<'cx>(
     cx: McxtRef<'cx>,
     br: RowPackBlock<'_>,
     row: u32,
