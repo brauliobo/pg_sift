@@ -307,6 +307,12 @@ pub(crate) fn sift_r3_part_codecs_train<'a>(
         let ng = (rows.nrows as usize).div_ceil(SIFT_GRANULE_ROWS);
         let cols = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols as usize);
         let adopt = adopt.map_or(&[][..], |a| sift_pg_base::guard::opt_slice(a.d, a.n.max(0) as usize));
+        let (fsst_sl, cdict_sl, raw_sl, rawlen_sl) = (
+            sift_pg_base::guard::opt_slice_mut(pc.fsst, nc),
+            sift_pg_base::guard::opt_slice_mut(pc.cdict, nc),
+            sift_pg_base::guard::opt_slice_mut(pc.raw, nc),
+            sift_pg_base::guard::opt_slice_mut(pc.rawlen, nc),
+        );
         for (c, col) in cols.iter().enumerate() {
             sift_pg_base::pg::check_interrupts()?;
             let n = if col.group1 > 0 {
@@ -352,9 +358,8 @@ pub(crate) fn sift_r3_part_codecs_train<'a>(
             let mut fsst_est = u64::MAX;
             if let Some((t, est)) = fsst {
                 fsst_est = est;
-                *pc.fsst.add(c) = t.into_raw().cast();
-                *pc.raw.add(c) = table.data.cast::<u8>();
-                *pc.rawlen.add(c) = table.len as u32;
+                (fsst_sl[c], raw_sl[c], rawlen_sl[c]) =
+                    (t.into_raw().cast(), table.data.cast::<u8>(), table.len as u32);
             } else {
                 sb_free(&mut table);
             }
@@ -369,13 +374,13 @@ pub(crate) fn sift_r3_part_codecs_train<'a>(
                 if let Some((cdict, raw)) =
                     zstd_for(&*cx, &str_col, &sm, fsst_est, adopted(adopt, c as i32, SIFT_DICT_KIND_ZSTD as i32))?
                 {
-                    *pc.fsst.add(c) = ptr::null_mut();
-                    *pc.cdict.add(c) = ptr::from_ref(cdict).cast_mut();
-                    *pc.raw.add(c) = raw.as_mut_ptr();
-                    *pc.rawlen.add(c) = raw.len() as u32;
+                    fsst_sl[c] = ptr::null_mut();
+                    cdict_sl[c] = ptr::from_ref(cdict).cast_mut();
+                    raw_sl[c] = raw.as_mut_ptr();
+                    rawlen_sl[c] = raw.len() as u32;
                 }
             }
-            if !(*pc.raw.add(c)).is_null() {
+            if !raw_sl[c].is_null() {
                 pc.nentries += 1;
             }
         }

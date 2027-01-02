@@ -81,10 +81,10 @@ pub(super) fn tail_add(
             sift_pg_base::guard::copy_opt(part.stream, dst, ns);
             part.stream = dst;
         }
-        let idx = t.n as usize;
-        *t.span.add(idx) = span;
-        *t.part.add(idx) = part;
-        *t.item.add(idx) = it;
+        let (idx, cap) = (t.n as usize, t.cap as usize);
+        sift_pg_base::guard::opt_slice_mut(t.span, cap)[idx] = span;
+        sift_pg_base::guard::opt_slice_mut(t.part, cap)[idx] = part;
+        sift_pg_base::guard::opt_slice_mut(t.item, cap)[idx] = it;
         t.n += 1;
         sample_tail(t);
         Ok(())
@@ -334,15 +334,15 @@ pub(super) fn tail_collect(
                         t.nlists += 1;
                         holders -= holders.min(list.nparts);
                         let list_nparts = list.nparts;
-                        let list_parts = list.parts;
-                        let entry = &(*t.lists.add(list_idx)).entry;
-                        for p in 0..list_nparts {
-                            let desc = &*list_parts.add(p as usize);
+                        let list_parts = opt_slice(list.parts, list_nparts.max(0) as usize);
+                        let entry = &opt_slice(t.lists, limit)[list_idx].entry;
+                        for (p, desc) in list_parts.iter().enumerate() {
+                            let p = p as i32;
                             if !add_part(rel, &mut t, &ranges, entry, desc)? {
                                 if resuming {
                                     (*resume).offset = start + p;
                                 }
-                                (*t.lists.add(list_idx)).nparts = p;
+                                sift_pg_base::guard::opt_slice_mut(t.lists, limit)[list_idx].nparts = p;
                                 if p == 0 {
                                     t.nlists -= 1;
                                 }

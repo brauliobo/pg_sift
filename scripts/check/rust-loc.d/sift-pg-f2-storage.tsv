@@ -1,4 +1,4 @@
-172079
+172080
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -57,3 +57,4 @@
 +2	storage: buf_page_pg: fix RelationOpenSmgr link error and am_is_derived constants in pin.rs
 +463	buf/wal: port and delete postgres/buf/wal/redo.c into wal_pg::redo
 +91	postgres: exec/agg: port and delete derived.c
++1	sift-pg-f2-storage: replace 21 raw pointer offsets and 3 manual alloc/free pairs with safe slices in hybrid write, part_codecs, and tail collect
