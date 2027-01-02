@@ -64,7 +64,9 @@ unsafe fn sift_cohort_bind(
         };
         let arm_ps = list_nth_ptr(state_tail(ts).arms.as_ref(), arm).cast::<sift_pg_sys::pg::PlanState>();
         let arm_desc = sift_pg_sys::pg::ExecGetResultType(arm_ps).cast();
-        crate::host::cohort_ext_plan_bind(plan, hash.cast(), arm_desc);
+        let p = &mut *plan.cast::<super::window_pg::CSiftTwoExtPlan>();
+        p.spine_hash = hash.cast();
+        p.arm_desc = arm_desc;
     }
 }
 
@@ -73,12 +75,16 @@ unsafe fn sift_cohort_plan(
     arm: c_int,
 ) -> *const sift_abi::handles::SiftTwoExtPlan {
     // SAFETY: `arm` is a valid index into the `plans` array.
-    unsafe { crate::host::cohort_ext_plan_at(plans, arm) }
+    unsafe { plans.cast::<super::window_pg::CSiftTwoExtPlan>().add(arm as usize).cast() }
 }
 
 unsafe fn sift_cohort_dead_dim(plan: *const sift_abi::handles::SiftTwoExtPlan, lookup: *mut bool) -> c_int {
     // SAFETY: `plan` and `lookup` are valid non-null pointers.
-    unsafe { crate::host::cohort_ext_plan_dead_dim(plan, lookup) }
+    unsafe {
+        let p = &*plan.cast::<super::window_pg::CSiftTwoExtPlan>();
+        *lookup = p.dead_lookup.plan.lookup_relid != 0;
+        p.dead_left_dim
+    }
 }
 
 unsafe fn sift_cohort_skip(state: *const sift_abi::handles::SiftAggState, dim: c_int) -> bool {
@@ -179,12 +185,15 @@ unsafe fn sift_cohort_prepare(
                 r.fold = crate::two::exec::sift_two_open_fold(r.st.as_mut()).cast();
             }
             let fold_mut = r.fold.cast::<super::fold::TwoFold>().as_mut();
-            let arm_dist = crate::host::cohort_ext_plan_rewrite_dist_id(plan_arm);
+            let dist_id = |p: *const sift_abi::handles::SiftTwoExtPlan| {
+                (*p.cast::<super::window_pg::CSiftTwoExtPlan>()).base.rewrite_dist_id
+            };
+            let arm_dist = dist_id(plan_arm);
             if r.cohort_stream_ok && arm_dist != 0 {
                 crate::two::fold::sift_two_fold_add_dist_pieces(fold_mut, arm_dist);
             } else if r.has_pair && (r.arm == r.pair_a0 || r.arm == r.pair_a1) {
-                let d0 = crate::host::cohort_ext_plan_rewrite_dist_id(sift_cohort_plan(r.plans.cast(), r.pair_a0));
-                let d1 = crate::host::cohort_ext_plan_rewrite_dist_id(sift_cohort_plan(r.plans.cast(), r.pair_a1));
+                let d0 = dist_id(sift_cohort_plan(r.plans.cast(), r.pair_a0));
+                let d1 = dist_id(sift_cohort_plan(r.plans.cast(), r.pair_a1));
                 crate::two::fold::sift_two_fold_add_dist_pieces(fold_mut, d0 | d1);
             }
             r.fold.cast()

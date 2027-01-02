@@ -47,7 +47,7 @@ static COMPAT_META_BUF: [AtomicI32; 13] = [const { AtomicI32::new(0) }; 13];
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoKeyPlan {
+pub(crate) struct CSiftTwoKeyPlan {
     kind: u8,
     idx: c_int,
     dim: c_int,
@@ -57,7 +57,7 @@ struct CSiftTwoKeyPlan {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoBinPred {
+pub(crate) struct CSiftTwoBinPred {
     ecol: c_int,
     nclauses: c_int,
     is_or: bool,
@@ -68,7 +68,7 @@ struct CSiftTwoBinPred {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoAggMap {
+pub(crate) struct CSiftTwoAggMap {
     src: u32,
     ecol: c_int,
     inner_key: c_int,
@@ -79,20 +79,20 @@ struct CSiftTwoAggMap {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoCellsPlan {
+pub(crate) struct CSiftTwoCellsPlan {
     inner_elem_dims: u64,
     outer_dims: u64,
     key_ecol: [c_int; SIFT_AGG_MAX_KEYS],
     month_key_idx: c_int,
-    rewrite_dist_id: u64,
+    pub(crate) rewrite_dist_id: u64,
     naggs: c_int,
     agg: [CSiftTwoAggMap; SIFT_TWO_CELLS_MAX_AGGS],
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoDeadLookupPlan {
-    lookup_relid: u32,
+pub(crate) struct CSiftTwoDeadLookupPlan {
+    pub(crate) lookup_relid: u32,
     out_attnum: [i16; SIFT_STAR_MAX_PAY],
     key_attnum: [i16; SIFT_STAR_MAX_KEYS],
     out_slot: [i16; SIFT_STAR_MAX_PAY],
@@ -105,20 +105,20 @@ struct CSiftTwoDeadLookupPlan {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoDeadLookup {
+pub(crate) struct CSiftTwoDeadLookup {
     key: [CSiftAggCol; SIFT_STAR_MAX_KEYS],
     key_mask: u32,
     raw_elem_cols: u64,
     resid_dead_pay: [i8; SIFT_AGG_XELEM_COLS],
     jexpr_dead_pay: *mut i8,
     dim_states: *const PgList,
-    plan: CSiftTwoDeadLookupPlan,
+    pub(crate) plan: CSiftTwoDeadLookupPlan,
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftTwoExtPlan {
-    base: CSiftTwoCellsPlan,
+pub(crate) struct CSiftTwoExtPlan {
+    pub(crate) base: CSiftTwoCellsPlan,
     magic: u32,
     keys: [CSiftTwoKeyPlan; SIFT_AGG_MAX_KEYS],
     n_spine_keys: c_int,
@@ -146,14 +146,14 @@ struct CSiftTwoExtPlan {
     data_bailed: *mut bool,
     jexpr_keys: *mut sift_abi::PgBitmapset,
     derive_mask: u32,
-    spine_hash: *mut c_void,
-    arm_desc: *mut PgTupleDesc,
+    pub(crate) spine_hash: *mut c_void,
+    pub(crate) arm_desc: *mut PgTupleDesc,
     outer_inputs: *const PgList,
     spine_cell_keys: *const PgList,
     nconsts: c_int,
     consts: [*const pg::Const; SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS],
-    dead_left_dim: c_int,
-    dead_lookup: CSiftTwoDeadLookup,
+    pub(crate) dead_left_dim: c_int,
+    pub(crate) dead_lookup: CSiftTwoDeadLookup,
     mapped_raw_leaf: c_int,
     mapped_notnull_elem_mask: u64,
     mapped_null_elem_mask: u64,
