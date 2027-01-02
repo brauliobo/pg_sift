@@ -302,25 +302,27 @@ pub extern "C" fn sift_conn_children(parent_index: u32) -> *mut sift_abi::PgList
     });
     out.cast()
 }
-pub unsafe extern "C" fn sift_conn_build_children(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    origin_out: *mut u32,
+pub extern "C" fn sift_conn_build_children(
+    heap: &HostRel,
+    index: &HostRel,
+    origin_out: Option<&mut u32>,
 ) -> *mut sift_abi::PgList {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            let im = rel_meta_info(&*index)?;
+            let im = rel_meta_info(index)?;
             let mut origin = im.oid;
             let mut v = conn_children_vec(origin)?;
             if v.is_empty() {
-                let swap = sift_rs_col_swap_origin(&*heap, &*index, false)?;
+                let swap = sift_rs_col_swap_origin(heap, index, false)?;
                 if swap != 0 {
                     origin = swap;
                     v = conn_children_vec(origin)?;
                 }
             }
-            sift_pg_base::guard::write_opt(origin_out, origin);
+            if let Some(slot) = origin_out {
+                *slot = origin;
+            }
             out = vec_to_oid_list(&v)?.as_ptr();
             Ok(())
         });
@@ -342,38 +344,39 @@ pub(crate) fn conn_relation_oid_impl(
     lock: i32,
     missing_ok: bool,
 ) -> Result<u32, SiftError> {
-    let lookup = |schema: Option<&CStr>, allow_missing: bool| {
-        let mut req = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: schema.map_or(ptr::null_mut(), |s|s.as_ptr().cast_mut()), p1: name.as_ptr().cast_mut(), i32s_2: lock, b0: allow_missing);
-        unsafe { req.try_call()? };
-        Ok(req.u32s_0)
-    };
-    if schema.is_some() {
-        return lookup(schema, missing_ok);
-    }
-    let namespace = |table| {
-        let r = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: table).try_run()? };
-        namespace_name(r.u32s_1)
-    };
-    let home = namespace(index_table)?;
-    let ancestors = index_table != 0
-        && unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: index_table).try_run()? }.b0;
-    let oid = lookup(home.as_deref(), missing_ok || ancestors)?;
-    if oid != 0 || !ancestors {
-        return Ok(oid);
-    }
-    let ranc =
-        unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true).try_run()? };
-    let result = (|| {
-        for anc in unsafe { sift_pg_base::pg::ast::list_iter_oid(ranc.p1.cast()) } {
-            let oid = lookup(namespace(anc)?.as_deref(), true)?;
-            if oid != 0 {
-                return Ok(oid);
-            }
+    unsafe {
+        let lookup = |schema: Option<&CStr>, allow_missing: bool| {
+            let mut req = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: schema.map_or(ptr::null_mut(), |s|s.as_ptr().cast_mut()), p1: name.as_ptr().cast_mut(), i32s_2: lock, b0: allow_missing);
+            req.try_call()?;
+            Ok(req.u32s_0)
+        };
+        if schema.is_some() {
+            return lookup(schema, missing_ok);
         }
-        if missing_ok { Ok(0) } else { lookup(home.as_deref(), false) }
-    })();
-    unsafe { crate::pg::ast::list_free(ranc.p1.cast()) };
-    result
+        let namespace = |table| {
+            let r = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: table).try_run()?;
+            namespace_name(r.u32s_1)
+        };
+        let home = namespace(index_table)?;
+        let ancestors = index_table != 0
+            && pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: index_table).try_run()?.b0;
+        let oid = lookup(home.as_deref(), missing_ok || ancestors)?;
+        if oid != 0 || !ancestors {
+            return Ok(oid);
+        }
+        let ranc = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true).try_run()?;
+        let result = (|| {
+            for anc in sift_pg_base::pg::ast::list_iter_oid(ranc.p1.cast()) {
+                let oid = lookup(namespace(anc)?.as_deref(), true)?;
+                if oid != 0 {
+                    return Ok(oid);
+                }
+            }
+            if missing_ok { Ok(0) } else { lookup(home.as_deref(), false) }
+        })();
+        crate::pg::ast::list_free(ranc.p1.cast());
+        result
+    }
 }
 pub fn conn_text_impl(s: &SiftConnSpecC) -> Result<String, SiftError> {
     let q = |p: *const c_char| -> Result<&str, SiftError> {

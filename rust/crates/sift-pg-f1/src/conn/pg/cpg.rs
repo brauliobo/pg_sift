@@ -72,23 +72,24 @@ pub(crate) fn open_parent(index: &HostRel, table_oid: u32, pindex_oid: u32, star
 pub(crate) fn drop_parents(index: &HostRel, keep: &[u32]) -> Result<(), SiftError> {
     let child = index.oid();
     let mut stale = Vec::new();
-    SiftDependScanC::each(child, false, |e| {
-        if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel) {
-            let rci =
-                unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b1: true).try_run()? };
-            if rci.b0 {
-                let rsj = unsafe {
-                    pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b2: true).try_run()?
-                };
-                if !rsj.b0 {
-                    stale.push(e.rel);
+    unsafe {
+        SiftDependScanC::each(child, false, |e| {
+            if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel) {
+                let rci =
+                    pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b1: true).try_run()?;
+                if rci.b0 {
+                    let rsj =
+                        pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b2: true).try_run()?;
+                    if !rsj.b0 {
+                        stale.push(e.rel);
+                    }
                 }
             }
+            Ok(())
+        })?;
+        for old in stale {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old).try_run()?;
         }
-        Ok(())
-    })?;
-    for old in stale {
-        unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old).try_run()? };
     }
     Ok(())
 }
@@ -110,48 +111,41 @@ pub(crate) fn connection_keys(
     parent_relid: u32,
     parent_key: i16,
 ) -> Result<Option<(c_int, u32)>, SiftError> {
-    let raf = unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: heap.oid(), p0: s.fk).try_run()? };
-    if conn_index_column_impl(index, raf.i32s_2 as i16)? != fk
-        || unsafe {
-            conn_relation_oid_impl(
+    unsafe {
+        let raf = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: heap.oid(), p0: s.fk).try_run()?;
+        if conn_index_column_impl(index, raf.i32s_2 as i16)? != fk
+            || conn_relation_oid_impl(
                 heap.oid(),
                 (!s.parent_schema.is_null()).then(|| CStr::from_ptr(s.parent_schema)),
                 CStr::from_ptr(s.parent_table),
                 NO_LOCK,
                 false,
-            )?
-        } != parent_relid
-    {
-        return Ok(None);
-    }
-    let rap = unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent_relid, p0: s.parent_key).try_run()? };
-    if rap.i32s_2 != i32::from(parent_key) {
-        return Ok(None);
-    }
-    let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()? };
-    let fk_s = unsafe { sift_pg_base::guard::cstr_or_empty(s.fk) };
-    let flag_s = format!("{fk_s}#found");
-    let mut found_col = -1;
-    for (i, d) in unsafe {
+            )? != parent_relid
         {
-            let ptr: *const SiftColDef = rd.p1.cast();
-            opt_slice(ptr, rd.i32s_3.max(0) as usize)
+            return Ok(None);
         }
-    }
-    .iter()
-    .enumerate()
-    {
-        if (d.flags & SIFT_COLD_FOUND) != 0 && unsafe { d.path_bytes() } == flag_s.as_bytes() {
-            found_col = i as c_int;
-            break;
+        let rap = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent_relid, p0: s.parent_key).try_run()?;
+        if rap.i32s_2 != i32::from(parent_key) {
+            return Ok(None);
         }
+        let rd = pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()?;
+        let fk_s = sift_pg_base::guard::cstr_or_empty(s.fk);
+        let flag_s = format!("{fk_s}#found");
+        let mut found_col = -1;
+        let ptr: *const SiftColDef = rd.p1.cast();
+        for (i, d) in opt_slice(ptr, rd.i32s_3.max(0) as usize).iter().enumerate() {
+            if (d.flags & SIFT_COLD_FOUND) != 0 && d.path_bytes() == flag_s.as_bytes() {
+                found_col = i as c_int;
+                break;
+            }
+        }
+        let mut parent = ptr::null_mut();
+        let mut srv = 0u32;
+        let r = sift_rs_conn_route_serving(heap, index, ptr::from_ref(s).cast(), &mut parent, &mut srv);
+        drop(OpenRel::from_open(parent.cast()));
+        r?;
+        Ok(Some((found_col, srv)))
     }
-    let mut parent = ptr::null_mut();
-    let mut srv = 0u32;
-    let r = unsafe { sift_rs_conn_route_serving(heap, index, ptr::from_ref(s).cast(), &mut parent, &mut srv) };
-    drop(unsafe { OpenRel::from_open(parent.cast()) });
-    r?;
-    Ok(Some((found_col, srv)))
 }
 pub(crate) fn parent_info<'a>(
     heap: &'a HostRel,
@@ -161,13 +155,15 @@ pub(crate) fn parent_info<'a>(
     let hm = rel_meta_info(heap)?;
     let ob = opt_connect(index)?.to_bytes();
     let cr = conn_rel_info(None)?;
-    let list = if im.is_col_index && hm.is_heap_am && if ob.is_empty() { cr.b2 } else { ob == b"auto" } {
-        unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: heap.as_ptr()).try_run()? }.p1
-    } else {
-        ptr::null_mut()
-    };
-    Ok(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(list.cast()) }
-        .map(|fk| pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 1, p0: fk)))
+    unsafe {
+        let list = if im.is_col_index && hm.is_heap_am && if ob.is_empty() { cr.b2 } else { ob == b"auto" } {
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: heap.as_ptr()).try_run()?.p1
+        } else {
+            ptr::null_mut()
+        };
+        Ok(sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(list.cast())
+            .map(|fk| pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 1, p0: fk)))
+    }
 }
 pub(crate) struct ForeignKeyOutcome {
     pub(crate) say: bool,
@@ -180,11 +176,14 @@ pub(crate) fn inspect_foreign_key(
     index: &HostRel,
     fk: ParallelBuild,
 ) -> Result<ForeignKeyOutcome, SiftError> {
-    let rfk = unsafe { fk.try_run()? };
-    if !rfk.b0 {
-        return Err(SiftError::invariant(format!("sift_col: no pg_constraint row for {}", rfk.u32s_0)));
-    }
-    let (conname, valid) = (unsafe { sift_pg_base::guard::cstr_or_empty(rfk.p1.cast()) }.to_owned(), rfk.b1);
+    let (rfk, conname) = unsafe {
+        let rfk = fk.try_run()?;
+        if !rfk.b0 {
+            return Err(SiftError::invariant(format!("sift_col: no pg_constraint row for {}", rfk.u32s_0)));
+        }
+        (rfk, sift_pg_base::guard::cstr_or_empty(rfk.p1.cast()).to_owned())
+    };
+    let valid = rfk.b1;
     let (confrelid, nkeys, fkatt, key) = (rfk.u32s_1, rfk.i32s_3, rfk.i32s_4 as i16, rfk.i32s_5 as i16);
     let conkey = rfk.p2.cast::<i16>();
     let hm = rel_meta_info(heap)?;
@@ -194,8 +193,8 @@ pub(crate) fn inspect_foreign_key(
         why = Some("it references its own table");
     } else {
         let mut inside = false;
-        for i in 0..nkeys as usize {
-            if conn_index_column_impl(index, unsafe { *conkey.add(i) })? != 0 {
+        for &att in unsafe { opt_slice(conkey, nkeys.max(0) as usize) } {
+            if conn_index_column_impl(index, att)? != 0 {
                 inside = true;
             }
         }
@@ -213,31 +212,32 @@ pub(crate) fn inspect_foreign_key(
         }
         if why.is_none() {
             say = true;
-            let rht = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(fkatt), p0: heap.as_ptr()).try_run()? };
-            let rpt = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(key), p0: parent.as_ptr()).try_run()? };
-            let rfm =
-                unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index.as_ptr()).try_run()? };
-            let mut srv = 0u32;
-            let mut eb2 = SiftErrBuf::default();
-            if nkeys != 1 {
-                why = Some("it has more than one column");
-            } else if conn_index_column_impl(index, fkatt)? == 0 {
-                why = Some("its column is not in the index");
-            } else if !valid {
-                why = Some("it is not validated");
-            } else if !sift_conn_integer_type(rht.u32s_0) {
-                why = Some("its column is not an int2, int4 or int8");
-            } else if !sift_conn_integer_type(rpt.u32s_0) {
-                why = Some("the referenced column is not an int2, int4 or int8");
-            } else {
-                check_host_st(
-                    unsafe { sift_rs_conn_serving_index(&parent, key, rfm.u32s_0 as u16, &mut srv, &mut eb2) },
-                    &eb2,
-                )?;
-                if srv == 0 {
-                    why = Some(
-                        "no sift_col index of the referenced table in the format of this index is ready and tracks the referenced column",
-                    );
+            unsafe {
+                let rht = pg_leaf!(RootDescriptor; i32s_0: i32::from(fkatt), p0: heap.as_ptr()).try_run()?;
+                let rpt = pg_leaf!(RootDescriptor; i32s_0: i32::from(key), p0: parent.as_ptr()).try_run()?;
+                let rfm = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index.as_ptr()).try_run()?;
+                let mut srv = 0u32;
+                let mut eb2 = SiftErrBuf::default();
+                if nkeys != 1 {
+                    why = Some("it has more than one column");
+                } else if conn_index_column_impl(index, fkatt)? == 0 {
+                    why = Some("its column is not in the index");
+                } else if !valid {
+                    why = Some("it is not validated");
+                } else if !sift_conn_integer_type(rht.u32s_0) {
+                    why = Some("its column is not an int2, int4 or int8");
+                } else if !sift_conn_integer_type(rpt.u32s_0) {
+                    why = Some("the referenced column is not an int2, int4 or int8");
+                } else {
+                    check_host_st(
+                        sift_rs_conn_serving_index(&parent, key, rfm.u32s_0 as u16, &mut srv, &mut eb2),
+                        &eb2,
+                    )?;
+                    if srv == 0 {
+                        why = Some(
+                            "no sift_col index of the referenced table in the format of this index is ready and tracks the referenced column",
+                        );
+                    }
                 }
             }
         }

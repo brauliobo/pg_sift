@@ -90,7 +90,7 @@
 2	fn	col_is_plain_date
 9	fn	comp_bool
 17	fn	comp_bool_case
-7	fn	const_int4
+8	fn	const_int4
 7	fn	create_allocset
 19	fn	derive
 9	fn	elem_late

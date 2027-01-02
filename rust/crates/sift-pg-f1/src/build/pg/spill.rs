@@ -135,80 +135,73 @@ pub(crate) fn colb_spill_price(
     let nb = pg_rel_nblocks(heap)?;
     let nsb = nb.div_ceil(SIFT_SB_PAGES);
     let take = nsb.min(16);
-    let cx = unsafe { mcxt_create(crate::pg::mcxt_current().as_ref(), c"sift_col build price", false)?.into_raw() };
-    let res = (|| -> Result<f64, SiftError> {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let cr = col_rel_info(
-            index,
-            Some(unsafe {
-                use sift_pg_base::pg::McxtOps as _;
-                sift_pg_base::pg::McxtRef::from_raw(cx)
-            }),
-        )?;
-        let tmpcx = PgMemCtx::small(unsafe { sift_pg_base::pg::context(cx) }, c"sift_col build price row")?;
-        let share = { sift_rs_colb_budget(1) };
-        let mut p = PriceState {
-            cr: cr.cr,
-            batch: None,
-            cx: ptr::NonNull::new(cx).ok_or_else(|| SiftError::invariant("missing price context"))?,
-            tmpcx,
-            last: CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 },
-            stride: ((total_rows as f64 / f64::from(nsb.max(1)) * f64::from(take)) / 16384.0).max(1.0) as u32,
-            seen: 0,
-            n: 0,
-        };
-        let mut held: Vec<ptr::NonNull<SiftColBatchC>> = Vec::with_capacity(take as usize);
-        for i in 0..take {
-            let st = ((u64::from(i) * u64::from(nsb) / u64::from(take) + u64::from(nsb) / u64::from(take) / 2)
-                * u64::from(SIFT_SB_PAGES)) as u32;
-            if st >= nb {
-                continue;
+    unsafe {
+        let cx = mcxt_create(crate::pg::mcxt_current().as_ref(), c"sift_col build price", false)?.into_raw();
+        let res = (|| -> Result<f64, SiftError> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            use sift_pg_base::pg::McxtOps as _;
+            let cr = col_rel_info(index, Some(sift_pg_base::pg::McxtRef::from_raw(cx)))?;
+            let tmpcx = PgMemCtx::small(sift_pg_base::pg::context(cx), c"sift_col build price row")?;
+            let share = sift_rs_colb_budget(1);
+            let mut p = PriceState {
+                cr: cr.cr,
+                batch: None,
+                cx: ptr::NonNull::new(cx).ok_or_else(|| SiftError::invariant("missing price context"))?,
+                tmpcx,
+                last: CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 },
+                stride: ((total_rows as f64 / f64::from(nsb.max(1)) * f64::from(take)) / 16384.0).max(1.0) as u32,
+                seen: 0,
+                n: 0,
+            };
+            let mut held: Vec<ptr::NonNull<SiftColBatchC>> = Vec::with_capacity(take as usize);
+            for i in 0..take {
+                let st = ((u64::from(i) * u64::from(nsb) / u64::from(take) + u64::from(nsb) / u64::from(take) / 2)
+                    * u64::from(SIFT_SB_PAGES)) as u32;
+                if st >= nb {
+                    continue;
+                }
+                let batch = ptr::NonNull::new(sift_cbatch_create(cx, cr.schema.as_ptr()))
+                    .ok_or_else(|| SiftError::invariant("missing price batch"))?;
+                p.batch = Some(batch);
+                sift_cbatch_reset(batch.as_ptr(), st >> SIFT_SB_SHIFT);
+                p.last = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
+                index_build_scan(heap, index, info, &mut p, ScanRange::Blocks(st, SIFT_SB_PAGES.min(nb - st)))?;
+                held.push(batch);
             }
-            let batch = ptr::NonNull::new(unsafe { sift_cbatch_create(cx, cr.schema.as_ptr()) })
-                .ok_or_else(|| SiftError::invariant("missing price batch"))?;
-            p.batch = Some(batch);
-            unsafe { sift_cbatch_reset(batch.as_ptr(), st >> SIFT_SB_SHIFT) };
-            p.last = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
-            index_build_scan(heap, index, info, &mut p, ScanRange::Blocks(st, SIFT_SB_PAGES.min(nb - st)))?;
-            held.push(batch);
-        }
-        let mut refs: Vec<SiftColRowRefC> = Vec::with_capacity(16384);
-        for &hb in &held {
-            let nr = unsafe { hb.as_ref().nrows };
-            for r in 0..nr {
-                refs.push(SiftColRowRefC { b: hb.as_ptr(), row: r });
+            let mut refs: Vec<SiftColRowRefC> = Vec::with_capacity(16384);
+            for &hb in &held {
+                let nr = hb.as_ref().nrows;
+                for r in 0..nr {
+                    refs.push(SiftColRowRefC { b: hb.as_ptr(), row: r });
+                }
             }
-        }
-        let n = refs.len() as u32;
-        let alloc_bytes = unsafe { (crate::pg::mcxt::mcxt_allocated(cx, true) as i64).max(1) } as f64;
-        let rc = spill_run_cap(share) as f64;
-        let nr = (((4.0 * total_rows as f64) / ((rc * f64::from(n) / alloc_bytes).max(1.0))).ceil()).clamp(3.0, 512.0)
-            as i32;
-        let mut plan = None;
-        if n > 0 {
-            plan = sift_rs_chunkplan_make(cr.schema(), &refs[..n as usize], nr, share)?;
-        }
-        let mut pr = 0.0f64;
-        if let Some(plan) = plan {
-            pr = sift_rs_chunkplan_row_bytes(&plan);
-        } else if n > 0 {
-            let blk_sz = (share / (nr as usize * 2)).clamp(F1_ROWFILE_BLOCK_MIN, F1_ROWFILE_BLOCK_MAX);
-            unsafe {
+            let n = refs.len() as u32;
+            let alloc_bytes = (crate::pg::mcxt::mcxt_allocated(cx, true) as i64).max(1) as f64;
+            let rc = spill_run_cap(share) as f64;
+            let nr = (((4.0 * total_rows as f64) / ((rc * f64::from(n) / alloc_bytes).max(1.0))).ceil())
+                .clamp(3.0, 512.0) as i32;
+            let mut plan = None;
+            if n > 0 {
+                plan = sift_rs_chunkplan_make(cr.schema(), &refs[..n as usize], nr, share)?;
+            }
+            let mut pr = 0.0f64;
+            if let Some(plan) = plan {
+                pr = sift_rs_chunkplan_row_bytes(&plan);
+            } else if n > 0 {
+                let blk_sz = (share / (nr as usize * 2)).clamp(F1_ROWFILE_BLOCK_MIN, F1_ROWFILE_BLOCK_MAX);
                 sift_rs_colb_spill_row_bytes(
                     cr.schema(),
                     held.iter().map(|b| b.as_ref()),
                     u64::from(n),
                     blk_sz,
                     &mut pr,
-                )
-            }?;
-        }
-        Ok(pr)
-    })();
-    unsafe {
+                )?;
+            }
+            Ok(pr)
+        })();
         let _ = crate::pg::mcxt::host_mcxt_delete(cx);
+        res
     }
-    res
 }
 pub(crate) fn colb_open_finish(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
     if let Some(open) = b.open.take() {
@@ -264,16 +257,16 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild<'_>) -> Result<bool, SiftError> 
     Ok(true)
 }
 pub(crate) fn spill_run(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
-    if unsafe { (*b.batch.as_ptr()).nrows } == 0 {
-        return Ok(());
-    }
-    unsafe { sift_cbatch_trim(Some(b.batch.as_mut()))? };
-    b.held.clear();
-    b.held.push(b.batch);
-    b.held_rows = u64::from(unsafe { (*b.batch.as_ptr()).nrows });
-    colb_write_run(b, false)?;
-    b.replace_batch()?;
     unsafe {
+        if (*b.batch.as_ptr()).nrows == 0 {
+            return Ok(());
+        }
+        sift_cbatch_trim(Some(b.batch.as_mut()))?;
+        b.held.clear();
+        b.held.push(b.batch);
+        b.held_rows = u64::from((*b.batch.as_ptr()).nrows);
+        colb_write_run(b, false)?;
+        b.replace_batch()?;
         (*b.batch.as_ptr()).keyed = true;
         (*b.batch.as_ptr()).unsorted = true;
     }

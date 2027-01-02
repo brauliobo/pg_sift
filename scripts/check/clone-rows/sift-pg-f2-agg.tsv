@@ -161,7 +161,6 @@
 8	fn	sift_pg_map_rows_known
 4	fn	sift_pg_map_stored_elem_record
 8	fn	sift_pg_map_two_finish_dead_lookup
-16	fn	sift_preagg_elem_patch_matches_group
 11	fn	sift_r3_pg_mcxt_create
 12	fn	sift_r3_rs_f2agg_vet
 12	fn	sift_rs_two_preagg_try_granule
@@ -175,7 +174,6 @@
 41	fn	try_whole
 11	fn	two
 6	fn	two_bt_eq
-6	fn	two_bvar
 39	fn	two_cd_filter_rs
 14	fn	two_preagg_bind_jexpr_part
 51	fn	two_preagg_cell_accs_with_descs

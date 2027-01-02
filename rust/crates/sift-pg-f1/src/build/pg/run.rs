@@ -123,54 +123,54 @@ fn colb_scope_feed(b: &mut ColBuild<'_>, src: &SiftColBatchC) -> Result<(), Sift
     }
 }
 pub(crate) fn colb_flush_batch(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
-    if unsafe { (*b.batch.as_ptr()).nrows } == 0 {
-        return Ok(());
-    }
-    sift_colb_peak_note();
-    let cur_batch = b.batch.as_ptr();
-    unsafe { colb_scope_feed(b, &*cur_batch)? };
-    if b.spill.is_some() {
-        unsafe {
+    unsafe {
+        if (*b.batch.as_ptr()).nrows == 0 {
+            return Ok(());
+        }
+        sift_colb_peak_note();
+        let cur_batch = b.batch.as_ptr();
+        colb_scope_feed(b, &*cur_batch)?;
+        if b.spill.is_some() {
             colb_spill_batch(b, &*cur_batch)?;
             sift_cbatch_reset(b.batch.as_ptr(), 0);
+            return Ok(());
         }
-        return Ok(());
-    }
-    if b.r.key_cut {
-        let bef = unsafe { crate::pg::mcxt::mcxt_allocated(b.held_context()?.as_ptr(), true) as i64 } as usize;
-        unsafe { sift_cbatch_trim(Some(b.batch.as_mut()))? };
-        let held = unsafe { crate::pg::mcxt::mcxt_allocated(b.held_context()?.as_ptr(), true) as i64 } as usize;
-        b.trimmed += bef.saturating_sub(held);
-        b.held.push(b.batch);
-        b.held_rows += u64::from(unsafe { (*b.batch.as_ptr()).nrows });
-        let denom = (held + b.trimmed).max(1) as f64;
-        if held > ((b.budget as f64) * (held as f64) / denom) as usize {
-            let do_write = if b.spill_tried {
-                true
-            } else {
-                b.spill_tried = true;
-                !colb_spill_start(b)?
-            };
-            if do_write {
-                colb_write_run(b, false)?;
+        if b.r.key_cut {
+            let bef = (crate::pg::mcxt::mcxt_allocated(b.held_context()?.as_ptr(), true) as i64) as usize;
+            sift_cbatch_trim(Some(b.batch.as_mut()))?;
+            let held = (crate::pg::mcxt::mcxt_allocated(b.held_context()?.as_ptr(), true) as i64) as usize;
+            b.trimmed += bef.saturating_sub(held);
+            b.held.push(b.batch);
+            b.held_rows += u64::from((*b.batch.as_ptr()).nrows);
+            let denom = (held + b.trimmed).max(1) as f64;
+            if held > ((b.budget as f64) * (held as f64) / denom) as usize {
+                let do_write = if b.spill_tried {
+                    true
+                } else {
+                    b.spill_tried = true;
+                    !colb_spill_start(b)?
+                };
+                if do_write {
+                    colb_write_run(b, false)?;
+                }
             }
+            b.replace_batch()?;
+            return Ok(());
         }
-        b.replace_batch()?;
-        return Ok(());
+        if b.w.is_none() {
+            let w = super::spill::begin_segment(b, b.budget)?;
+            b.w = Some(w);
+        }
+        let mut full = false;
+        if let Some(w) = b.w.as_mut() {
+            sift_rs_colw_add(w, &*b.batch.as_ptr())?;
+            full = sift_colw_full(w);
+        }
+        if full {
+            end_segment(b)?;
+        }
+        sift_cbatch_reset(b.batch.as_ptr(), 0);
     }
-    if b.w.is_none() {
-        let w = super::spill::begin_segment(b, b.budget)?;
-        b.w = Some(w);
-    }
-    let mut full = false;
-    if let Some(w) = b.w.as_mut() {
-        unsafe { sift_rs_colw_add(w, &*b.batch.as_ptr()) }?;
-        full = sift_colw_full(w);
-    }
-    if full {
-        end_segment(b)?;
-    }
-    unsafe { sift_cbatch_reset(b.batch.as_ptr(), 0) };
     Ok(())
 }
 fn flush_page(b: &mut ColBuild<'_>) -> Result<(), SiftError> {

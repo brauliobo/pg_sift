@@ -120,40 +120,38 @@ pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<
     if !src_fetch_row_impl(s, tag)? {
         return Ok(Document::Missing);
     }
-    if s.doc_estate().is_none() {
-        let _old_mcxt = crate::common::switch_mcxt(s.memory());
-        let res = (|| -> Result<(), SiftError> {
-            let re = unsafe { pg::create_executor_state(s.fslot().as_ptr().cast()) }?;
-            s.set_doc_estate(unsafe { PgRef::from_raw(re.0.cast()) });
-            s.allocate_doc_exprs()?;
-            Ok(())
-        })();
-        drop(_old_mcxt);
-        res?;
+    unsafe {
+        if s.doc_estate().is_none() {
+            let _old_mcxt = crate::common::switch_mcxt(s.memory());
+            let res = (|| -> Result<(), SiftError> {
+                let re = pg::create_executor_state(s.fslot().as_ptr().cast())?;
+                s.set_doc_estate(PgRef::from_raw(re.0.cast()));
+                s.allocate_doc_exprs()?;
+                Ok(())
+            })();
+            drop(_old_mcxt);
+            res?;
+        }
+        let idx = (att - 1) as usize;
+        if s.doc_exprs()?[idx].is_none() {
+            let res_es =
+                pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate().as_ptr()).try_run()?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast());
+            let expr = sift_f1_att_expr(s.layout(), att).map_or(ptr::null_mut(), |e| e.as_ptr());
+            let mut rpe =
+                pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: expr, p1: s.doc_estate().as_ptr());
+            let r = rpe.try_call();
+            drop(_old_mcxt);
+            r?;
+            s.doc_exprs()?[idx] = core::ptr::NonNull::new(rpe.p2.cast());
+        }
+        let res_es =
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate().as_ptr()).try_run()?;
+        let ec = res_es.p3;
+        pg::reset_expr_context(ec.cast())?;
+        let rev = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: s.doc_exprs()?[idx].map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), p1: ec, p2: s.fslot().as_ptr()).try_run()?;
+        Ok(if rev.b0 { Document::Null } else { Document::Value(rev.u64s_0 as usize) })
     }
-    let idx = (att - 1) as usize;
-    if s.doc_exprs()?[idx].is_none() {
-        let res_es = unsafe {
-            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate().as_ptr()).try_run()?
-        };
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast()) };
-        let expr = sift_f1_att_expr(s.layout(), att).map_or(ptr::null_mut(), |e| e.as_ptr());
-        let mut rpe = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: expr, p1: s.doc_estate().as_ptr());
-        let r = unsafe { rpe.try_call() };
-        drop(_old_mcxt);
-        r?;
-        s.doc_exprs()?[idx] = core::ptr::NonNull::new(rpe.p2.cast());
-    }
-    let res_es =
-        unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate().as_ptr()).try_run()? };
-    let ec = res_es.p3;
-
-    unsafe { pg::reset_expr_context(ec.cast()) }?;
-
-    let rev = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: s.doc_exprs()?[idx].map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), p1: ec, p2: s.fslot().as_ptr()).try_run()?
-    };
-    Ok(if rev.b0 { Document::Null } else { Document::Value(rev.u64s_0 as usize) })
 }
 fn doc_type(doc: usize, leaf: &SiftSrcLeafC) -> Result<u8, SiftError> {
     let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: leaf.path).try_run()? };

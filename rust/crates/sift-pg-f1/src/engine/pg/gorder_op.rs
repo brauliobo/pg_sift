@@ -253,49 +253,49 @@ pub(crate) fn run_walk<'a>(
         }
     }
     let close_reader = keep.is_none();
-    let reader = if let Some(keep) = keep {
-        keep_reader(keep, heap, index, snap)?;
-        keep.reader.map_or(ptr::null_mut(), NonNull::as_ptr)
-    } else {
-        let rop = unsafe {
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap.map_or(ptr::null_mut(),sift_abi::HostSnap::as_ptr), p4: crate::pg::mcxt_current())
-                .try_run()?
+    unsafe {
+        let reader = if let Some(keep) = keep {
+            keep_reader(keep, heap, index, snap)?;
+            keep.reader.map_or(ptr::null_mut(), NonNull::as_ptr)
+        } else {
+            let rop = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: heap.as_ptr(), p2: index.as_ptr(), p3: snap.map_or(ptr::null_mut(),sift_abi::HostSnap::as_ptr), p4: crate::pg::mcxt_current())
+                .try_run()?;
+            rop.p3
         };
-        rop.p3
-    };
-    let rcs = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: reader).try_run()? };
-    let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 4, p0: heap.as_ptr(), i32s_2: i32::from(p.heap_att));
-    unsafe { rst.try_call()? };
-    let relpages = rst.f64s_2;
-    let vis = if relpages > 0.0 { (rst.f64s_3 / relpages).min(1.0) } else { 0.0 };
-    let corr = if rst.b0 { rst.f64s_1 } else { 0.0 };
-    let spec = GWalkRunSpec {
-        cx: unsafe { sift_pg_base::pg::context(crate::pg::mcxt_current()) },
-        colsource: unsafe { &mut *rcs.p3.cast() },
-        leaf,
-        rows: sh.rows as u32,
-        skip: sh.skip,
-        desc: sh.desc,
-        nulls_first: sh.nulls_first,
-        ties: sh.ties,
-        is_text: collid != 0,
-        collid,
-        budget: GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
-        has_clauses: !sh.clauses.is_empty(),
-        relpages,
-        vis,
-        corr,
-    };
-    let result = crate::engine::gorder::sift_rs_f1_gwalk_run(spec, &mut p);
-    if close_reader && !reader.is_null() {
-        let _ = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader).try_run() };
+        let rcs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: reader).try_run()?;
+        let mut rst = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 4, p0: heap.as_ptr(), i32s_2: i32::from(p.heap_att));
+        rst.try_call()?;
+        let relpages = rst.f64s_2;
+        let vis = if relpages > 0.0 { (rst.f64s_3 / relpages).min(1.0) } else { 0.0 };
+        let corr = if rst.b0 { rst.f64s_1 } else { 0.0 };
+        let spec = GWalkRunSpec {
+            cx: sift_pg_base::pg::context(crate::pg::mcxt_current()),
+            colsource: &mut *rcs.p3.cast(),
+            leaf,
+            rows: sh.rows as u32,
+            skip: sh.skip,
+            desc: sh.desc,
+            nulls_first: sh.nulls_first,
+            ties: sh.ties,
+            is_text: collid != 0,
+            collid,
+            budget: GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
+            has_clauses: !sh.clauses.is_empty(),
+            relpages,
+            vis,
+            corr,
+        };
+        let result = crate::engine::gorder::sift_rs_f1_gwalk_run(spec, &mut p);
+        if close_reader && !reader.is_null() {
+            let _ = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader).try_run();
+        }
+        let econtext = p.econtext;
+        drop(p);
+        if let Some(econtext) = econtext {
+            let _ = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: econtext.as_ptr()).try_run();
+        }
+        result
     }
-    let econtext = p.econtext;
-    drop(p);
-    if let Some(econtext) = econtext {
-        let _ = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: econtext.as_ptr()).try_run() };
-    }
-    result
 }
 pub(crate) fn can_use_gorder(spec: &CSiftAggSpec, keys: &[ScanKeyDataC]) -> bool {
     spec.nderive == 0
@@ -319,24 +319,22 @@ pub(crate) fn prepare_rows<'a, 'k>(
     keep: Option<&'k mut SiftRowsKeepC>,
 ) -> Result<(WalkShape<'a>, Option<&'k mut SiftF1GOrdKeepC>), SiftError> {
     let mut sh = rows_shape(spec)?;
-    {
-        let _in_cx = crate::common::switch_mcxt(cx);
-        let quals = key_clauses(index, keys)?;
-        sh.clauses = unsafe {
-            PgListRef::from_raw(
+    unsafe {
+        {
+            let _in_cx = crate::common::switch_mcxt(cx);
+            let quals = key_clauses(index, keys)?;
+            sh.clauses = PgListRef::from_raw(
                 sift_pg_base::pg::pg_try_call(|| {
                     sift_pg_base::pg::server::list_concat(quals.as_ptr().cast(), spec.vqual.cast())
                 })?
                 .cast(),
-            )
-        };
-    }
-    let Some(kr) = keep else { return Ok((sh, None)) };
-    if kr.state.is_none() {
-        let kcx = kr.cx.as_ptr();
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(kcx) };
-        let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), false)? }.as_mut_ptr().cast::<SiftF1GOrdKeepC>();
-        unsafe {
+            );
+        }
+        let Some(kr) = keep else { return Ok((sh, None)) };
+        if kr.state.is_none() {
+            let kcx = kr.cx.as_ptr();
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(kcx);
+            let k = palloc_cur(size_of::<SiftF1GOrdKeepC>(), false)?.as_mut_ptr().cast::<SiftF1GOrdKeepC>();
             let cx = crate::root::pg_callbacks::mcxt_create_mem(
                 sift_pg_base::pg::context(kcx),
                 c"sift f1 gorder kept reader",
@@ -348,10 +346,10 @@ pub(crate) fn prepare_rows<'a, 'k>(
                 index: 0,
                 snapshot: None,
             });
+            kr.state = NonNull::new(k);
         }
-        kr.state = NonNull::new(k);
+        Ok((sh, kr.state.map(|mut state| state.as_mut())))
     }
-    Ok((sh, kr.state.map(|mut state| unsafe { state.as_mut() })))
 }
 pub(crate) fn release_rows(
     rows: &SiftAggRows,

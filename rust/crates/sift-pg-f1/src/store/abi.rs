@@ -304,19 +304,15 @@ pub extern "C" fn sift_dir_read_segs(index: &sift_abi::HostRel) -> *mut CSiftDir
         Ok(())
     })
 }
-pub unsafe extern "C" fn store_update(
-    index: *mut sift_abi::HostRel,
-    chg: *const CSiftDirChange,
+pub extern "C" fn store_update(
+    index: &sift_abi::HostRel,
+    chg: &CSiftDirChange,
     publish: bool,
-    published: *mut c_void,
+    published: Option<&sift_abi::HostWriteTarget>,
 ) {
-    unsafe {
-        pg_result(index, || {
-            try_store_update(&*index, &*chg, None, publish, published.cast::<sift_abi::HostWriteTarget>().as_ref())
-        })
-    };
+    unsafe { pg_result(index.as_ptr(), || try_store_update(index, chg, None, publish, published)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_update(index: *mut sift_abi::HostRel, chg: *const CSiftDirChange) {
-    unsafe { store_update(index, chg, true, ptr::null_mut()) };
+    store_update(unsafe { &*index }, unsafe { &*chg }, true, None);
 }

@@ -81,66 +81,57 @@ pub(super) fn open_old_index(heap: &HostRel, index: &HostRel, info: &PgIndexInfo
             return Ok(None);
         }
     }
-    let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
-    if rii.0 {
-        return Ok(None);
-    }
-    let rre = unsafe { pg::reindex_is_processing_index(index.as_ptr().cast(), false, core::ptr::null_mut()) }?;
-    if !rre.0 {
-        return Ok(None);
-    }
-    let im = rel_meta_info(index)?;
-    let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
-    if !im.indisvalid || !im.is_ready || !rh.2 {
-        return Ok(None);
-    }
-    let Some((spc, db, relnum)) = ({ replaced_locator(index)? }) else {
-        return Ok(None);
-    };
-    let rvw = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        if pg::ii_broken_hot_chain(info.as_ptr(), false, false).0 {
+            return Ok(None);
+        }
+        if !pg::reindex_is_processing_index(index.as_ptr().cast(), false, core::ptr::null_mut())?.0 {
+            return Ok(None);
+        }
+        let im = rel_meta_info(index)?;
+        let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
+        if !im.indisvalid || !im.is_ready || !rh.2 {
+            return Ok(None);
+        }
+        let Some((spc, db, relnum)) = replaced_locator(index)? else {
+            return Ok(None);
+        };
+        let view = sift_pg_base::pg::pg_try_call(|| {
             let loc = sift_abi::ffi::CRelFileLocator { spc_oid: spc, db_oid: db, rel_number: relnum };
             sift_pg_col::am::index_api::sift_col_rel_file_view(index, &loc)
-        })
-    }?;
-    let view = rvw;
-    let mut o = ColOld {
-        view: core::ptr::NonNull::new(view.cast()).ok_or_else(|| SiftError::invariant("missing old index view"))?,
-        in_segs: Vec::new(),
-        buffers: Vec::new(),
-        why: None,
-        rows: 0,
-        blocks: 0,
-    };
-    let cr = col_rel_info(
-        index,
-        Some(unsafe {
-            use sift_pg_base::pg::McxtOps as _;
-            sift_pg_base::pg::McxtRef::from_raw(crate::pg::mcxt_current())
-        }),
-    )?;
-    let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-    o.why = sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn);
-    if o.why.is_none() {
-        let rpk = unsafe { pg::meta_peek_format(view) }?;
-        if unsafe { sift_index_quarantined(view.cast()) } {
-            o.why = Some("the index is out of service");
-        } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
-            o.why = Some("the replaced index is not Format 1");
-        } else {
-            let parent = unsafe { sift_pg_base::pg::context(crate::pg::mcxt_current()) };
-            let directory = crate::seg::core_exports::column_directory(unsafe { o.view.as_ref() }, false, false)?;
-            let mut seg_cx = sift_pg_base::pg::PgMemCtx::small(parent, c"sift_col from-index check segment")?;
-            let checked =
-                unsafe { check_old_segments(o.view.as_ref(), &cr, &mut seg_cx, directory.columns(), xid_op(3)?)? };
-            o.in_segs = checked.inputs;
-            o.buffers = checked.buffers;
-            o.rows = checked.rows;
-            o.why = checked.refusal;
+        })?;
+        let mut o = ColOld {
+            view: core::ptr::NonNull::new(view.cast()).ok_or_else(|| SiftError::invariant("missing old index view"))?,
+            in_segs: Vec::new(),
+            buffers: Vec::new(),
+            why: None,
+            rows: 0,
+            blocks: 0,
+        };
+        use sift_pg_base::pg::McxtOps as _;
+        let cr = col_rel_info(index, Some(sift_pg_base::pg::McxtRef::from_raw(crate::pg::mcxt_current())))?;
+        let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
+        o.why = sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn);
+        if o.why.is_none() {
+            let rpk = pg::meta_peek_format(view)?;
+            if sift_index_quarantined(view.cast()) {
+                o.why = Some("the index is out of service");
+            } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
+                o.why = Some("the replaced index is not Format 1");
+            } else {
+                let parent = sift_pg_base::pg::context(crate::pg::mcxt_current());
+                let directory = crate::seg::core_exports::column_directory(o.view.as_ref(), false, false)?;
+                let mut seg_cx = sift_pg_base::pg::PgMemCtx::small(parent, c"sift_col from-index check segment")?;
+                let checked = check_old_segments(o.view.as_ref(), &cr, &mut seg_cx, directory.columns(), xid_op(3)?)?;
+                o.in_segs = checked.inputs;
+                o.buffers = checked.buffers;
+                o.rows = checked.rows;
+                o.why = checked.refusal;
+            }
         }
+        o.blocks = pg_rel_nblocks(&*view.cast())?;
+        Ok(Some(o))
     }
-    o.blocks = pg_rel_nblocks(unsafe { &*view.cast() })?;
-    Ok(Some(o))
 }
 impl Drop for ColOld {
     fn drop(&mut self) {
@@ -218,47 +209,51 @@ pub(crate) fn begin_rebuild(
     info: &PgIndexInfo,
     force_heap: bool,
 ) -> Result<RebuildInit, SiftError> {
-    let caller = unsafe { sift_pg_base::pg::context(crate::pg::mcxt_current()) };
-    let pcx = sift_pg_base::pg::PgMemCtx::small(caller, c"sift_col build choose")?;
-    let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
-    let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
-    let par = rii.2 > 0 && rsp.is_null();
-    let env = build_env_info();
-    let early = force_heap || env.journal_empty;
-    let cr = col_rel_info(index, None)?;
-    let (mut hblks, mut rows, mut sp_leaves) = (0, 0, 0);
-    let mut guard = None;
-    if !early {
-        let rest = unsafe { pg::scan_table_relation_estimate_size(heap.as_ptr()) }?;
-        rows = rest.1.max(0.0) as u64;
-        hblks = pg_rel_nblocks(heap)?;
-        let lim = f1_limit_get(c"eset_rows", SIFT_ESET_ROWS as i64) as u64;
-        let mut ords = 0;
-        sp_leaves = if rows > lim { sift_colw_entry_leaves(cr.preagg(), cr.ncols, &mut ords) } else { 0 };
-        guard = Some(crate::common::switch_mcxt(pcx.mcxt()));
+    unsafe {
+        let caller = sift_pg_base::pg::context(crate::pg::mcxt_current());
+        let pcx = sift_pg_base::pg::PgMemCtx::small(caller, c"sift_col build choose")?;
+        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+        let rsp = pg::scan_scope_specs(index.as_ptr())?;
+        let par = rii.2 > 0 && rsp.is_null();
+        let env = build_env_info();
+        let early = force_heap || env.journal_empty;
+        let cr = col_rel_info(index, None)?;
+        let (mut hblks, mut rows, mut sp_leaves) = (0, 0, 0);
+        let mut guard = None;
+        if !early {
+            let rest = pg::scan_table_relation_estimate_size(heap.as_ptr())?;
+            rows = rest.1.max(0.0) as u64;
+            hblks = pg_rel_nblocks(heap)?;
+            let lim = f1_limit_get(c"eset_rows", SIFT_ESET_ROWS as i64) as u64;
+            let mut ords = 0;
+            sp_leaves = if rows > lim { sift_colw_entry_leaves(cr.preagg(), cr.ncols, &mut ords) } else { 0 };
+            guard = Some(crate::common::switch_mcxt(pcx.mcxt()));
+        }
+        Ok(RebuildInit {
+            pcx,
+            caller,
+            guard,
+            participants: if par { 1 + rii.2.min(SIFT_COL_BTREE_WORKERS) } else { 1 },
+            hblks,
+            rows,
+            sp_leaves,
+            early,
+            key_cut: cr.key_cut,
+        })
     }
-    Ok(RebuildInit {
-        pcx,
-        caller,
-        guard,
-        participants: if par { 1 + rii.2.min(SIFT_COL_BTREE_WORKERS) } else { 1 },
-        hblks,
-        rows,
-        sp_leaves,
-        early,
-        key_cut: cr.key_cut,
-    })
 }
 impl ColOld {
     pub(super) fn sequential_cost(&self, index: &HostRel) -> Result<f64, SiftError> {
-        if let Some(why_s) = self.why {
-            let im = rel_meta_info(index)?;
-            let inm = im.name.to_str().unwrap_or("");
-            let cm = cstr_of(&format!("sift_col index \"{inm}\" is built from the heap: {why_s}"));
-            let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };
-            return Ok(0.0);
+        unsafe {
+            if let Some(why_s) = self.why {
+                let im = rel_meta_info(index)?;
+                let inm = im.name.to_str().unwrap_or("");
+                let cm = cstr_of(&format!("sift_col index \"{inm}\" is built from the heap: {why_s}"));
+                let _ = pg::build_log(false, cm.as_ptr().cast());
+                return Ok(0.0);
+            }
+            colb_seq_us(self.view.as_ref())
         }
-        unsafe { colb_seq_us(self.view.as_ref()) }
     }
 }
 #[derive(Default)]

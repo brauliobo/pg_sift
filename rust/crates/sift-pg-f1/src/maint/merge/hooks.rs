@@ -68,35 +68,33 @@ pub(crate) fn view_open_rs<'a>(
     let (index, cx) = (relation.as_ptr(), cx.as_ptr());
     let snap = ptr::from_ref(snap);
     let mut vr = RewriteViewC::default();
-    let segs = unsafe { crate::store::ops::column_entries(&*snap.cast()) };
-    let room = segs.len().max(1);
-    let q = crate::leaf::helpers::maintenance_index_info(relation);
-    let kc = q.8 && q.9;
-    let conn = unsafe { StaleParents::open(relation, &*cx)? };
-    let mut scope = unsafe { sift_pg_col::scope::stale::sift_rs_scope_stale_begin(relation, &*cx)? };
-    let mut units = vec![0; room];
-    let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
-    if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && kc {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let pc = unsafe { pg::dir_parts_read(index.cast(), snap) }?;
-        nrec = pc.0 as i32;
-        entries = pc.1;
-        part = pc.2;
-    }
-    let mut cut_leaf = 0;
-    if kc {
-        let (_, rc) = unsafe {
+    unsafe {
+        let segs = crate::store::ops::column_entries(&*snap.cast());
+        let room = segs.len().max(1);
+        let q = crate::leaf::helpers::maintenance_index_info(relation);
+        let kc = q.8 && q.9;
+        let conn = StaleParents::open(relation, &*cx)?;
+        let mut scope = sift_pg_col::scope::stale::sift_rs_scope_stale_begin(relation, &*cx)?;
+        let mut units = vec![0; room];
+        let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
+        if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && kc {
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            let pc = pg::dir_parts_read(index.cast(), snap)?;
+            nrec = pc.0 as i32;
+            entries = pc.1;
+            part = pc.2;
+        }
+        let mut cut_leaf = 0;
+        if kc {
             let mut eb = SiftErrBuf::default();
-            pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), &mut eb)
-        };
-        cut_leaf = unsafe { *rc.5.cast::<c_int>() };
-    }
-    let res = unsafe {
+            let (_, rc) = pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), &mut eb);
+            cut_leaf = *rc.5.cast::<c_int>();
+        }
         let parts_ptr: *const crate::root::verify_orch::SiftDirPartC = part.cast();
         let parts_sl = opt_slice(parts_ptr, nrec.max(0) as usize);
         let max_e = parts_sl.iter().map(|pk| (pk.first + pk.n) as usize).max().unwrap_or(0);
         let entries_ptr: *const SiftSegEntry = entries.cast();
-        sift_rs_maint_view_open_segs(
+        let res = sift_rs_maint_view_open_segs(
             relation,
             &*cx,
             segs,
@@ -108,10 +106,10 @@ pub(crate) fn view_open_rs<'a>(
             scope.as_deref_mut(),
             opt_slice(entries_ptr, max_e),
             parts_sl,
-        )
-    };
-    drop(conn);
-    res?;
+        );
+        drop(conn);
+        res?;
+    }
     Ok(vr)
 }
 pub(crate) fn mrg_mostly_dead_rs(index: &HostRel, e: &SiftSegEntry) -> Result<bool, SiftError> {
