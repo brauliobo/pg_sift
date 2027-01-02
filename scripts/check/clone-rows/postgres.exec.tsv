@@ -17,7 +17,6 @@
 3	fn	sift_sql_pg_miss
 2	fn	sift_sql_pg_row
 3	fn	sift_sql_pg_text
-6	fn	sift_tslot_offer
 2	fn	sift_vector_numeric
 8	struct	CInspRelInfo
 6	struct	CStoreAttrPackInfo

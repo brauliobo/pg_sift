@@ -256,7 +256,6 @@
 16	fn	from
 2	fn	from_shape
 9	fn	granule_span
-5	fn	has_exception
 5	fn	hash_locator
 11	fn	hist_below
 3	fn	int_at
@@ -273,6 +272,7 @@
 3	fn	lens
 3	fn	list_link
 3	fn	load_be64
+5	fn	load_pred_dict
 2	fn	locator
 9	fn	lookup_fast
 3	fn	lowest_class
@@ -319,7 +319,7 @@
 5	fn	read_root
 7	fn	read_tail_page_inner
 3	fn	read_view
-5	fn	refine
+4	fn	refine
 16	fn	refuse_int
 3	fn	register_xact
 2	fn	rel_locator_eq
@@ -418,8 +418,8 @@
 25	fn	sift_rs_lineage_build_from_inputs
 14	fn	sift_rs_plan_cache_retire
 18	fn	sift_rs_scope_build_member_router
-9	fn	sift_rs_scope_layout
-14	fn	sift_rs_scope_route_member
+6	fn	sift_rs_scope_derived_layout
+16	fn	sift_rs_scope_route_member
 16	fn	sift_rs_scope_topk_paths
 3	fn	sift_rs_store_xact_end
 3	fn	sift_scope_router_sparse
@@ -822,7 +822,6 @@
 1	text	missing manifest plan
 1	text	missing remapped granule
 1	text	missing sealed paths cx
-1	text	missing store part pin
 1	text	missing store part pin
 1	text	missing store part pin
 1	text	missing vacuum dirty set

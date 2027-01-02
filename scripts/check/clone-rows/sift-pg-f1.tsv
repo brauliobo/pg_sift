@@ -232,7 +232,6 @@
 3	fn	tid_to_key
 4	fn	tl_oldest_impl
 4	fn	tombs_discard_impl
-2	fn	trk_index_open
 8	fn	try_lock_for_report
 3	fn	try_raise_seg_corrupt
 5	fn	try_read_checked_buf

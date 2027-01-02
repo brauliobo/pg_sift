@@ -224,6 +224,7 @@
 5	fn	path_declared
 2	fn	pathtarget_exprs
 7	fn	pattern_array
+5	fn	pay_null
 10	fn	pg_call_ret
 13	fn	pg_call_ret
 7	fn	pg_sqlstate

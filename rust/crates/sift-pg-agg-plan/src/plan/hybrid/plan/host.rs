@@ -225,10 +225,9 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         Ok(hyb_key_set_cap(limit.is_some(), limit.unwrap_or_default(), wm))
     }
     fn has_score_exprs(&mut self) -> Result<bool, SiftError> {
-        Ok((unsafe {
-            hybrid::hyb_plan_hyb_scratch_ptrs(opt_abi(Some(self.root)), opt_abi(Some(self.rel)), Some(self.scratch))
-        }?
-        .0 & 2)
+        Ok((hybrid::hyb_plan_hyb_scratch_ptrs(opt_abi(Some(self.root)), opt_abi(Some(self.rel)), Some(self.scratch))?
+            .0
+            & 2)
             != 0)
     }
     fn scan_order_and_limit(
@@ -236,9 +235,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         has_quals: bool,
         has_residual: bool,
     ) -> Result<(bool, bool, i64, bool), SiftError> {
-        let r = unsafe {
-            hybrid::hyb_plan_hyb_scratch_ptrs(opt_abi(Some(self.root)), opt_abi(Some(self.rel)), Some(self.scratch))
-        }?;
+        let r =
+            hybrid::hyb_plan_hyb_scratch_ptrs(opt_abi(Some(self.root)), opt_abi(Some(self.rel)), Some(self.scratch))?;
         let sbs = (r.0 & 1) != 0;
         let single = self.single_relation();
         let rk = single && sbs;
@@ -658,8 +656,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         }
         let cand_nw = hybrid_par_nworkers(force, max_par, calc.heap_blocks);
         let mut fio_f: [f64; 4] = [0.0; 4];
-        let fio_out =
-            unsafe { custom_scan::hyb_plan_hyb_scratch_ptrs(Some(self.scratch), cand_nw as u32 as u64, &mut fio_f) }?;
+        let fio_out = custom_scan::hyb_plan_hyb_scratch_ptrs(Some(self.scratch), cand_nw as u32 as u64, &mut fio_f)?;
         let nworkers = fio_out.0 as i32;
         if nworkers == 0 {
             return Ok(());
