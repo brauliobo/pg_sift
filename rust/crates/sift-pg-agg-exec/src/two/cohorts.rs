@@ -214,7 +214,7 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::
         }
         let mut lookup_valid = false;
         let dead_left = sift_cohort_dead_dim(plan.cast(), &mut lookup_valid);
-        let guard_blocks = sift_rs_two_guard_blocks_dim((*st.spec).ext, dead_left);
+        let guard_blocks = sift_rs_two_guard_blocks_dim((*st.spec).ext.as_ref(), dead_left);
         let skip_unsafe =
             dead_left >= 0 && !guard_blocks && !lookup_valid && c_try(|| sift_cohort_skip(ist.cast(), dead_left))?;
         let eff_d =
@@ -297,7 +297,7 @@ unsafe fn cohort_star_shareable(lead: *mut c_void, cand: *mut c_void) -> Result<
             br,
             bk,
             bd,
-        ) && sift_rs_two_cohort_xdims_match(x, y))
+        ) && sift_rs_two_cohort_xdims_match(&*x, &*y))
     }
 }
 fn set_fallback_reason(st: super::abi::TwoState<'_>, reason: &'static core::ffi::CStr) {

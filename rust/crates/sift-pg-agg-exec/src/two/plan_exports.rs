@@ -1,4 +1,4 @@
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use sift_agg_two::exec_plan::{
     DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, pair_rollup_agg_ok,
     pair_rollup_meta_ok, select_preagg_arm_mode, solve_disjoint_arms, two_arm_stored_cells,
@@ -27,14 +27,6 @@ pub struct CTwoArmRunDecision {
     pub allow_bail: bool,
     pub bail_no_cube: bool,
 }
-#[cfg_attr(feature = "testing", track_caller)]
-pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: i32) -> &'a [T] {
-    unsafe { crate::guard::opt_slice(ptr, len.max(0) as usize) }
-}
-#[cfg_attr(feature = "testing", track_caller)]
-pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: i32) -> &'a mut [T] {
-    unsafe { crate::guard::opt_slice_mut(ptr, len.max(0) as usize) }
-}
 pub fn sift_rs_two_build_set_mask(key_indices: &[i32], mask_out: &mut u32) -> bool {
     let Some(mask) = build_grouping_set_mask(key_indices) else {
         return false;
@@ -42,9 +34,9 @@ pub fn sift_rs_two_build_set_mask(key_indices: &[i32], mask_out: &mut u32) -> bo
     *mask_out = mask;
     true
 }
-pub unsafe fn sift_rs_two_is_numeric_gen_agg(
+pub fn sift_rs_two_is_numeric_gen_agg(
     in_pg_catalog: bool,
-    name: *const c_char,
+    name: Option<&CStr>,
     has_order: bool,
     is_normal_kind: bool,
     is_variadic: bool,
@@ -52,21 +44,20 @@ pub unsafe fn sift_rs_two_is_numeric_gen_agg(
     arg_is_row: bool,
     has_distinct: bool,
 ) -> bool {
-    let bytes = if name.is_null() { &[][..] } else { unsafe { CStr::from_ptr(name) }.to_bytes() };
+    let bytes = name.map_or(&[][..], CStr::to_bytes);
     is_numeric_gen_agg(in_pg_catalog, bytes, has_order, is_normal_kind, is_variadic, nargs, arg_is_row, has_distinct)
 }
 pub fn sift_rs_two_accum_arm_costs(arms: &[TwoArmCostEntry], out: &mut TwoArmCostSummary) {
     let s = accumulate_two_arm_costs(arms);
     *out = s;
 }
-pub unsafe fn sift_rs_two_combine_arm_dim_costs(
+pub fn sift_rs_two_combine_arm_dim_costs(
     rs_sum: &TwoArmCostSummary,
     use_stored: bool,
     arms_stream: bool,
     shared_savings: f64,
     dim_cache_cost: f64,
-    dims: *const TwoDimCostEntry,
-    ndims: i32,
+    dims: &[TwoDimCostEntry],
     input_rows: f64,
     cpu_tuple_cost: f64,
     cpu_operator_cost: f64,
@@ -74,14 +65,13 @@ pub unsafe fn sift_rs_two_combine_arm_dim_costs(
     cells_out: &mut f64,
     fold_cells_out: &mut f64,
 ) {
-    let dslice = unsafe { opt_slice(dims, ndims) };
     let (st, c, fc) = combine_arm_and_dim_costs(
         rs_sum,
         use_stored,
         arms_stream,
         shared_savings,
         dim_cache_cost,
-        dslice,
+        dims,
         input_rows,
         cpu_tuple_cost,
         cpu_operator_cost,
@@ -113,7 +103,7 @@ pub fn sift_rs_two_fold_cost(
         spill_cost,
     })
 }
-pub unsafe fn sift_rs_two_finalize_path_cost(
+pub fn sift_rs_two_finalize_path_cost(
     startup_before_fold: f64,
     cells: f64,
     fold_cells: f64,
@@ -126,7 +116,7 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
     cpu_tuple_cost: f64,
     startup_out: &mut f64,
     total_out: &mut f64,
-    groups_est_out: *mut u32,
+    groups_est_out: &mut u32,
 ) {
     let fin = finalize_two_path_cost(
         startup_before_fold,
@@ -142,33 +132,20 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
     );
     *startup_out = fin.startup;
     *total_out = fin.total;
-    unsafe { sift_pg_base::guard::write_opt(groups_est_out, fin.groups_est) };
+    *groups_est_out = fin.groups_est;
 }
 pub fn sift_rs_two_reduce_cell_read(arms: &[u8]) -> u8 {
     reduce_cell_read(arms)
 }
-pub unsafe fn sift_rs_two_format_agg_label(
+pub fn sift_rs_two_format_agg_label(
     is_aggref: bool,
     aggstar: bool,
     has_distinct: bool,
     cell_read: u8,
     is_int8: bool,
-    fn_name: *const c_char,
-    buf: *mut c_char,
-    buf_len: usize,
-) {
-    unsafe {
-        if buf.is_null() || buf_len == 0 {
-            return;
-        }
-        let name_opt = if fn_name.is_null() { None } else { CStr::from_ptr(fn_name).to_str().ok() };
-        let s = format_agg_label(is_aggref, aggstar, has_distinct, cell_read, is_int8, name_opt);
-        let bytes = s.as_bytes();
-        let n = bytes.len().min(buf_len - 1);
-        let dst = crate::guard::opt_slice_mut(buf.cast::<u8>(), buf_len);
-        dst[..n].copy_from_slice(&bytes[..n]);
-        dst[n] = 0;
-    }
+    fn_name: Option<&CStr>,
+) -> String {
+    format_agg_label(is_aggref, aggstar, has_distinct, cell_read, is_int8, fn_name.and_then(|s| s.to_str().ok()))
 }
 pub fn sift_rs_two_resolve_vars_side(var_sides: &[i32]) -> i32 {
     resolve_vars_side(var_sides)
@@ -179,50 +156,42 @@ pub fn sift_rs_two_vars_in_step_rels(var_sides: &[i32], dim_idx: i32) -> bool {
 pub fn sift_rs_two_join_dims_within_budget(rs: &[f64], ws: &[i32], na: &[i32], hash_budget: f64) -> bool {
     join_dims_within_budget(rs, ws, na, hash_budget)
 }
-pub unsafe fn sift_rs_two_solve_disjoint_arms(
-    narms: i32,
-    nkeys: i32,
+pub fn sift_rs_two_solve_disjoint_arms(
+    narms: usize,
+    nkeys: usize,
     allow_null_disjoint: bool,
-    cells: *const CTwoDisjointCell,
-    text_bytes_eq: *const bool,
-    out_disjoint: *mut bool,
+    cells: &[CTwoDisjointCell],
+    text_bytes_eq: &[bool],
+    out_disjoint: &mut [bool],
 ) {
-    unsafe {
-        if narms <= 0 || out_disjoint.is_null() {
-            return;
-        }
-        let na = narms as usize;
-        let out = opt_slice_mut(out_disjoint, narms);
-        if na <= 1 || nkeys <= 0 || cells.is_null() || text_bytes_eq.is_null() {
-            out.fill(false);
-            return;
-        }
-        let nk = nkeys as usize;
-        let total = na.saturating_mul(nk);
-        let (raw_cells, tbe) = (crate::guard::opt_slice(cells, total), crate::guard::opt_slice(text_bytes_eq, nk));
-        let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
-        let mut types: Vec<u32> = Vec::with_capacity(total);
-        for c in raw_cells {
-            types.push(c.typid);
-            let dc = match c.kind {
-                1 => DisjointCell::NullConst,
-                2 => DisjointCell::ProvenNotNull,
-                3 => DisjointCell::IntConst(c.int_val),
-                4 => DisjointCell::BoolConst(c.bool_val),
-                5 => {
-                    let s = if c.text_ptr.is_null() || c.text_len == 0 {
-                        &[][..]
-                    } else {
-                        crate::guard::opt_slice(c.text_ptr, c.text_len as usize)
-                    };
-                    DisjointCell::TextConst(s)
-                }
-                _ => DisjointCell::Unknown,
-            };
-            rs_cells.push(dc);
-        }
-        solve_disjoint_arms(na, nk, allow_null_disjoint, &rs_cells, &types, tbe, out);
+    if narms <= 1 || nkeys == 0 {
+        out_disjoint.fill(false);
+        return;
     }
+    let total = narms.saturating_mul(nkeys);
+    let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
+    let mut types: Vec<u32> = Vec::with_capacity(total);
+    for c in &cells[..total.min(cells.len())] {
+        types.push(c.typid);
+        let dc = match c.kind {
+            1 => DisjointCell::NullConst,
+            2 => DisjointCell::ProvenNotNull,
+            3 => DisjointCell::IntConst(c.int_val),
+            4 => DisjointCell::BoolConst(c.bool_val),
+            5 => {
+                let s = if c.text_ptr.is_null() || c.text_len == 0 {
+                    &[][..]
+                } else {
+                    // SAFETY: `CTwoDisjointCell` text pointers are live detoasted buffers for this call.
+                    unsafe { crate::guard::opt_slice(c.text_ptr, c.text_len as usize) }
+                };
+                DisjointCell::TextConst(s)
+            }
+            _ => DisjointCell::Unknown,
+        };
+        rs_cells.push(dc);
+    }
+    solve_disjoint_arms(narms, nkeys, allow_null_disjoint, &rs_cells, &types, &text_bytes_eq[..nkeys], out_disjoint);
 }
 pub fn sift_rs_two_find_per_gran_pair(
     x0: i32,
@@ -256,20 +225,19 @@ pub fn sift_rs_two_arm_stored_cells(
 ) {
     let (sc, fc) = two_arm_stored_cells(arm_rows, stored, gran_rows);
     *stored_cells_out = sc;
-    unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
+    *fold_cells_out = fc;
 }
-pub unsafe fn sift_rs_two_compute_dim_offsets(ncols: *const i32, ndims: i32, offs_out: *mut i32) -> i32 {
-    unsafe { compute_dim_offsets(opt_slice(ncols, ndims), opt_slice_mut(offs_out, ndims)) }
+pub fn sift_rs_two_compute_dim_offsets(ncols: &[i32], offs_out: &mut [i32]) -> i32 {
+    compute_dim_offsets(ncols, offs_out)
 }
-pub unsafe fn sift_rs_two_build_arm_order(
+pub fn sift_rs_two_build_arm_order(
     narms: i32,
     has_pair: bool,
     pair_a0: i32,
     pair_a1: i32,
-    order_out: *mut i32,
+    order_out: &mut [i32],
 ) -> i32 {
-    let dst = unsafe { opt_slice_mut(order_out, narms) };
-    build_preagg_arm_order(narms.max(0) as usize, has_pair, pair_a0, pair_a1, dst) as i32
+    build_preagg_arm_order(narms.max(0) as usize, has_pair, pair_a0, pair_a1, order_out) as i32
 }
 pub fn sift_rs_two_select_arm_mode(
     multi: bool,

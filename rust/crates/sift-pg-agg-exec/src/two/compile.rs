@@ -389,16 +389,9 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
                     eb,
                 )
             })?;
-            let ok_gen = sift_rs_two_is_numeric_gen_agg(
-                numeric,
-                name_ptr.cast::<c_char>().cast_const(),
-                strict,
-                ordered,
-                distinct,
-                nargs,
-                is_row,
-                variadic,
-            );
+            let name = (!name_ptr.is_null()).then(|| core::ffi::CStr::from_ptr(name_ptr.cast::<c_char>()));
+            let ok_gen =
+                sift_rs_two_is_numeric_gen_agg(numeric, name, strict, ordered, distinct, nargs, is_row, variadic);
             if !ok_gen {
                 return Ok(false);
             }

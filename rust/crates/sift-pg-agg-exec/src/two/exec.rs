@@ -227,7 +227,11 @@ pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut PgCustomScanState, estate
             st.dim_ncols = mcxt_alloc(&*cx.cast(), bytes)?.cast();
             ops_exec::dimension_widths(node)?;
             let st = state_tail(node);
-            let width = sift_rs_two_compute_dim_offsets(st.dim_ncols, st.ndims, st.dim_off);
+            let ndims = st.ndims.max(0) as usize;
+            let width = sift_rs_two_compute_dim_offsets(
+                sift_pg_base::guard::opt_slice(st.dim_ncols, ndims),
+                sift_pg_base::guard::opt_slice_mut(st.dim_off, ndims),
+            );
             ops_exec::init_slot(node, estate, i64::from(width))?;
         }
         Ok(())

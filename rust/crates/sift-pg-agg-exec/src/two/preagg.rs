@@ -282,7 +282,7 @@ pub unsafe fn two_run_preagg<'a>(
             return Ok(None);
         }
         let mut order = vec![0; narms as usize];
-        let nord = sift_rs_two_build_arm_order(narms, has_pair, pair_a0, pair_a1, order.as_mut_ptr());
+        let nord = sift_rs_two_build_arm_order(narms, has_pair, pair_a0, pair_a1, &mut order);
         let mut fold: *mut TwoFold = ptr::null_mut();
         let mut hash: *mut CTwoHash = ptr::null_mut();
         let mut active_grp: *mut c_void = ptr::null_mut();

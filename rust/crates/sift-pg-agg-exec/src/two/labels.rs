@@ -275,10 +275,9 @@ unsafe fn agg_label(t: &CTwoPlan, n: *mut u8) -> Result<*mut c_char, SiftError> 
         let cr = if !arg.is_null() { cell_read(t, arg)? } else { 0 };
         let is_i8 = !arg.is_null() && c_try(|| exprType(arg.cast()))? == INT8OID;
         let fname = if is_agg && !aggstar { c_try(|| get_func_name(fnoid))? } else { ptr::null_mut() };
-        let mut buf: [c_char; 160] = [0; 160];
-        sift_rs_two_format_agg_label(is_agg, aggstar, has_dist, cr, is_i8, fname, buf.as_mut_ptr(), buf.len());
-        let s = CStr::from_ptr(buf.as_ptr()).to_str().unwrap_or("");
-        alloc_null_safe_cstr(s)
+        let fname_c = (!fname.is_null()).then(|| CStr::from_ptr(fname));
+        let s = sift_rs_two_format_agg_label(is_agg, aggstar, has_dist, cr, is_i8, fname_c);
+        alloc_null_safe_cstr(&s)
     }
 }
 pub(super) fn sift_two_labels(t: &CTwoPlan) -> Result<*mut PgList, SiftError> {

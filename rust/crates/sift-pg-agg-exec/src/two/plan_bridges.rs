@@ -35,11 +35,10 @@ pub fn sift_rs_two_gen_fits_generic(
 pub fn sift_rs_two_common_key_mask(spec: &CSiftAggSpec) -> u32 {
     two_common_key_mask(spec.keys.count(), &spec.sets)
 }
-pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) -> c_int {
-    if memo.is_null() || sum_oid == 0 {
+pub fn sift_rs_two_memo_find(memo: Option<&CTwoSummaryMemo>, sum_oid: u32) -> c_int {
+    let Some(m) = memo.filter(|_| sum_oid != 0) else {
         return -1;
-    }
-    let m = unsafe { &*memo };
+    };
     let n = m.n.clamp(0, 32) as usize;
     for j in 0..n {
         if m.oid[j] == sum_oid {
@@ -48,11 +47,10 @@ pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) 
     }
     -1
 }
-pub unsafe fn sift_rs_two_memo_put(memo: *mut CTwoSummaryMemo, sum_oid: u32, stored: f64, read_cost: f64) {
-    if memo.is_null() || sum_oid == 0 {
+pub fn sift_rs_two_memo_put(memo: Option<&mut CTwoSummaryMemo>, sum_oid: u32, stored: f64, read_cost: f64) {
+    let Some(m) = memo.filter(|_| sum_oid != 0) else {
         return;
-    }
-    let m = unsafe { &mut *memo };
+    };
     if m.n >= 0 && (m.n as usize) < 32 {
         let i = m.n as usize;
         m.oid[i] = sum_oid;
@@ -79,21 +77,19 @@ pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggS
     e.grans_reread = e.grans_reread.wrapping_add(s.grans_reread);
     e.sparse_decodes = e.sparse_decodes.wrapping_add(s.sparse_decodes);
 }
-pub unsafe fn sift_rs_two_explain_has_stats(ex: *const CSiftAggExplainStats) -> bool {
-    unsafe { ex.as_ref() }.is_some_and(|e| {
-        two_explain_has_nonzero(
-            e.grans_scanned,
-            e.grans_pruned_zone,
-            e.grans_pruned_skip,
-            e.grans_pruned_search,
-            e.grans_pruned_dict,
-            e.grans_pruned_router,
-            e.grans_preagg,
-            e.spill_count,
-            e.peak_mem_bytes,
-            e.budget_mem_bytes,
-        )
-    })
+pub fn sift_rs_two_explain_has_stats(ex: &CSiftAggExplainStats) -> bool {
+    two_explain_has_nonzero(
+        ex.grans_scanned,
+        ex.grans_pruned_zone,
+        ex.grans_pruned_skip,
+        ex.grans_pruned_search,
+        ex.grans_pruned_dict,
+        ex.grans_pruned_router,
+        ex.grans_preagg,
+        ex.spill_count,
+        ex.peak_mem_bytes,
+        ex.budget_mem_bytes,
+    )
 }
 pub unsafe fn sift_rs_two_star_dims_compat(
     x: *const CSiftAggExt,
@@ -222,36 +218,26 @@ pub fn sift_rs_two_arm_summary_oid(ispec: &CSiftAggSpec) -> u32 {
         0
     }
 }
-pub unsafe fn sift_two_xdim_keys_match(
-    xd: *const CSiftAggXDim,
-    yd: *const CSiftAggXDim,
-    require_plain_attr: bool,
-) -> bool {
-    if xd.is_null() || yd.is_null() {
+pub fn sift_two_xdim_keys_match(a: &CSiftAggXDim, b: &CSiftAggXDim, require_plain_attr: bool) -> bool {
+    let Some(n) = usize::try_from(a.nkeys).ok().filter(|_| a.nkeys == b.nkeys) else {
         return false;
-    }
-    unsafe {
-        let (a, b) = (&*xd, &*yd);
-        let Some(n) = usize::try_from(a.nkeys).ok().filter(|_| a.nkeys == b.nkeys) else {
-            return false;
-        };
-        sift_agg_two::cohort::xdim_keys_match(
-            a.mode,
-            b.mode,
-            a.null_safe,
-            b.null_safe,
-            star_keeps_fact(a.mode),
-            require_plain_attr,
-            &a.kx[..n],
-            &b.kx[..n],
-            &a.fsrc[..n],
-            &b.fsrc[..n],
-            &a.fatt[..n],
-            &b.fatt[..n],
-            &a.ftype[..n],
-            &b.ftype[..n],
-        )
-    }
+    };
+    sift_agg_two::cohort::xdim_keys_match(
+        a.mode,
+        b.mode,
+        a.null_safe,
+        b.null_safe,
+        star_keeps_fact(a.mode),
+        require_plain_attr,
+        &a.kx[..n],
+        &b.kx[..n],
+        &a.fsrc[..n],
+        &b.fsrc[..n],
+        &a.fatt[..n],
+        &b.fatt[..n],
+        &a.ftype[..n],
+        &b.ftype[..n],
+    )
 }
 pub fn sift_rs_two_inner_header_ok(
     inner: Option<&CSiftAggSpec>,
@@ -374,32 +360,20 @@ pub fn sift_rs_two_covers_all(
         op,
     )
 }
-pub unsafe fn sift_rs_two_guard_blocks_dim(x: *const CSiftAggExt, d: c_int) -> bool {
-    if x.is_null() || d < 0 {
+pub fn sift_rs_two_guard_blocks_dim(x: Option<&CSiftAggExt>, d: c_int) -> bool {
+    let Some(xe) = x.filter(|_| d >= 0) else {
         return false;
-    }
-    let xe = unsafe { &*x };
+    };
     let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     let guards: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].guard_dims);
     two_guard_blocks_dim(&guards[..nd], d)
 }
-pub unsafe fn sift_rs_two_cohort_xdims_match(x: *const CSiftAggExt, y: *const CSiftAggExt) -> bool {
-    if x.is_null() || y.is_null() {
+pub fn sift_rs_two_cohort_xdims_match(xe: &CSiftAggExt, ye: &CSiftAggExt) -> bool {
+    if xe.ndims != ye.ndims || xe.ndims < 0 {
         return false;
     }
-    unsafe {
-        let (xe, ye) = (&*x, &*y);
-        if xe.ndims != ye.ndims || xe.ndims < 0 {
-            return false;
-        }
-        let nd = xe.ndims.min(SIFT_STAR_MAX_DIMS as i32) as usize;
-        for d in 0..nd {
-            if !sift_two_xdim_keys_match(&xe.dim[d], &ye.dim[d], false) {
-                return false;
-            }
-        }
-        true
-    }
+    let nd = xe.ndims.min(SIFT_STAR_MAX_DIMS as i32) as usize;
+    (0..nd).all(|d| sift_two_xdim_keys_match(&xe.dim[d], &ye.dim[d], false))
 }
 pub fn sift_rs_two_add_group_stats(
     ex: &mut CSiftAggExplainStats,

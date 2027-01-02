@@ -241,12 +241,12 @@ pub fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Resul
             let mut out_disj = vec![false; t.narms as usize];
 
             sift_rs_two_solve_disjoint_arms(
-                t.narms,
-                nvalid as c_int,
+                t.narms as usize,
+                nvalid,
                 allow_null_disjoint,
-                cells.as_ptr(),
-                tbe.as_ptr(),
-                out_disj.as_mut_ptr(),
+                &cells,
+                &tbe[..nvalid],
+                &mut out_disj,
             );
 
             for p in detoast {
@@ -415,7 +415,7 @@ pub unsafe fn two_arm_cost(
             let sum_oid = sift_rs_two_arm_summary_oid(ispec);
             let stored;
             let mut read_cost = base_stored_read;
-            let found = sift_rs_two_memo_find(memo, sum_oid);
+            let found = sift_rs_two_memo_find(memo.as_ref(), sum_oid);
             if found >= 0 {
                 let mr = &*memo;
                 stored = mr.share[found as usize];
@@ -435,7 +435,7 @@ pub unsafe fn two_arm_cost(
                     sum_read_val = c;
                 }
 
-                sift_rs_two_memo_put(memo, sum_oid, stored, c);
+                sift_rs_two_memo_put(memo.as_mut(), sum_oid, stored, c);
             }
             let (fc, cost) =
                 sift_agg_two::plan::two_arm_scope_cost(arm_rows, stored, read_cost, cp_total, children_cost);
