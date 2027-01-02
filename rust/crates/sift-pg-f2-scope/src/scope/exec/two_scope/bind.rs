@@ -173,15 +173,17 @@ fn dim_answers(test: &ColumnTest<'_>) -> Result<bool, SiftError> {
     })
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// Whether texts that are equal in a collation have the same bytes.
 fn equal_means_same(collation: u32) -> Result<bool, SiftError> {
     call_host_init(false, |out, err| {
         // SAFETY: a catalog lookup by value that fills `err` when it fails.
-        unsafe {
+        {
             *out = sift_f2e_pg_collation_deterministic(collation, err);
             SiftStatus::from_u32((*err).status)
         }
     })
+}
 }
 
 fn dim_test(test: &ColumnTest<'_>, key: &OpenKey<'_>) -> Result<DimTest, SiftError> {

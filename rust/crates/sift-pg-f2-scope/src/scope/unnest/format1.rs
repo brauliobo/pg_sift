@@ -52,6 +52,7 @@ pub(crate) struct Format1Source {
     stats: CUnPullStats,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl Format1Source {
     /// A source of `host` that PostgreSQL frees with the current memory context.
     pub(crate) fn new(host: &HostRel, is_table: bool, snap: &HostSnap) -> Result<*mut Self, SiftError> {
@@ -76,7 +77,7 @@ impl Format1Source {
             stats: CUnPullStats::default(),
         };
         // SAFETY: `host` is an open relation and the two input types have one layout.
-        unsafe {
+        {
             let init = if is_table { sift_agg_input_init_table } else { sift_agg_input_init_rel };
             init((&raw mut source.input).cast(), host_p);
             source.input.ncols = 0;
@@ -100,7 +101,7 @@ impl Format1Source {
         for group in groups {
             let spec = elem_spec(group);
             // SAFETY: `new` took an open Format 1 relation.
-            let stored = unsafe { elements_stored(&*self.host, is_table, &spec)? };
+            let stored = { elements_stored(&*self.host, is_table, &spec)? };
             self.slots.push(stored.then_some(self.elems.len()));
             if stored {
                 self.elems.push(spec);
@@ -130,7 +131,7 @@ impl Format1Source {
             tids: self.tids,
         };
         // SAFETY: `required` and `snap` are null or live for this source, which outlives its scan.
-        self.scan = Some(unsafe {
+        self.scan = Some({
             ElementScan::open(self.snap.as_ref(), &ElementScanSpec { required: self.required.as_ref(), ..spec })?
         });
         Ok(())
@@ -183,6 +184,7 @@ impl Format1Source {
         &self.stats
     }
 }
+}
 static ALL_LIVE: [u64; VEC_WORDS] = [u64::MAX; VEC_WORDS];
 
 fn elem_spec(group: &CSiftF2PullGroup) -> SiftF1ElemSpecC {
@@ -234,11 +236,12 @@ fn leave_unread(stream: &mut CSiftF2ElemStream, n_parents: u32, zeros: &[u64]) {
     stream.doc_valid = none;
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// The column of the run that reads `col`, added when no column does.
 pub(crate) fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Result<c_int, SiftError> {
     let input = element_scan_column(col)?;
     // SAFETY: the run owns its source and its `ncols` columns.
-    unsafe {
+    {
         let source = &mut *u.format1;
         let cols = opt_slice(u.cols, u.ncols as usize);
         let same =
@@ -266,6 +269,7 @@ pub(crate) fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Re
         Ok(at)
     }
 }
+}
 
 /// The keys of an index scan.
 pub(crate) struct ScanKeys {
@@ -273,10 +277,11 @@ pub(crate) struct ScanKeys {
     pub n: c_int,
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// Restricts the source of a run that shares its scan with no other run.
 pub(crate) fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: bool) -> Result<(), SiftError> {
     // SAFETY: the run is open, and owns its source.
-    unsafe {
+    {
         let source = &mut *u.format1;
         let spec = &*u.spec;
         source.bind_groups(opt_slice(u.ps.group, u.ps.ngroups.max(0) as usize), true)?;
@@ -320,6 +325,7 @@ pub(crate) fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: bool) -> R
         }
         Ok(())
     }
+}
 }
 /// The clauses of `u` that a scan of its relation can test by itself.
 fn stored_clauses(u: &CUnRun, keys: ScanKeys) -> Result<*mut PgList, SiftError> {

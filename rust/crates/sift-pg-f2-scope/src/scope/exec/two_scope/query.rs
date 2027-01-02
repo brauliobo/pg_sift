@@ -106,13 +106,14 @@ pub(super) struct Inner<'p> {
     condition: Option<&'p PgNode>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'p> Inner<'p> {
     /// The query when a summary can answer its form.
     ///
     /// # Safety
     /// `s` is a planned aggregate that nothing changes for `'p`.
     pub(super) fn new(s: &'p CSiftAggSpec) -> Option<Self> {
-        let (route, x, key_expr) = unsafe {
+        let (route, x, key_expr) = {
             (
                 s.route.cast::<CSiftAggScopeRoute>().as_ref()?,
                 s.ext.as_ref()?,
@@ -157,7 +158,7 @@ impl<'p> Inner<'p> {
         if !plain {
             return None;
         }
-        let condition = unsafe {
+        let condition = {
             let conditions = x.elem_where.cast::<PgList>().as_ref();
             if list_len(conditions) == 1 { list_nth(conditions, 0).as_ptr().cast::<PgNode>().as_ref() } else { None }
         };
@@ -177,7 +178,7 @@ impl<'p> Inner<'p> {
     /// The elements' column that has to be present, the only condition on them, and its leaf.
     pub(super) fn value_column(&self) -> Option<(i32, i32)> {
         let condition = self.condition?;
-        let column = (0..self.ext.elem.ncols).find(|column| unsafe { sift_f2_unnest_nn_elem(condition, *column) })?;
+        let column = (0..self.ext.elem.ncols).find(|column| { sift_f2_unnest_nn_elem(condition, *column) })?;
         self.elem_leaf(column).map(|leaf| (column, leaf))
     }
     /// The scope keys when the plan already has them.
@@ -185,6 +186,7 @@ impl<'p> Inner<'p> {
         let (is_const, typid, value, null) = constant_fields(Some(self.key_expr));
         is_const.then(|| AskedKeys::of(typid, (!null).then_some(value))).transpose()
     }
+}
 }
 
 /// The conditions of the inner query on the columns of the index.

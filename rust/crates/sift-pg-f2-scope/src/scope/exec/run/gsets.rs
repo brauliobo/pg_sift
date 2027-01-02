@@ -103,13 +103,14 @@ pub(crate) fn grand_record_member(eid: i64) {
     });
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     GRAND_GSET.with(|cell| {
         let mut guard = cell.borrow_mut();
         let Some(acc) = guard.as_mut() else {
             return Ok(());
         };
-        unsafe {
+        {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(acc.alloc_cx);
             if acc.has_cube {
                 scube_merge(&mut acc.cube, c)
@@ -120,6 +121,7 @@ pub(crate) fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), SiftError> 
             }
         }
     })
+}
 }
 
 pub(crate) fn bin_band_total_mask(sp: &CScopeSpec, map_slot_rep: i32) -> u8 {

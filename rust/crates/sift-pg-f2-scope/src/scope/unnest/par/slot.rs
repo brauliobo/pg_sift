@@ -209,13 +209,15 @@ pub(super) fn bit_ptr(m: *const u64, i: u32) -> bool {
     }
     (unsafe { *m.add((i >> 6) as usize) } >> (i & 63)) & 1 != 0
 }
+crate::scope::leaf::pg_safe_fns! {
 #[inline]
 pub(super) fn string_bytes(v: &CSiftVec, row: u32) -> usize {
     if v.ty() != SVEC_STRVIEW || (!v.all_valid && !bit_ptr(v.valid_mut_ptr(), row)) {
         return 0;
     }
-    let len = unsafe { (*v.data_mut_ptr().cast::<CSiftStrView>().add(row as usize)).len } as usize;
+    let len = { (*v.data_mut_ptr().cast::<CSiftStrView>().add(row as usize)).len } as usize;
     if len > SLOT_INLINE_BYTES { len } else { 0 }
+}
 }
 pub(super) unsafe fn own_strings(
     cx: *mut sift_abi::HostMemCtx,
@@ -253,9 +255,9 @@ pub(super) unsafe fn own_strings(
         Ok(())
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
-    unsafe {
-        for c in 0..(sl.base.nel as usize) {
+            for c in 0..(sl.base.nel as usize) {
             let v = &mut sl.base.elem[c];
             if v.ty() != SVEC_DICT32 || v.dict_ptr().is_null() {
                 continue;
@@ -280,7 +282,8 @@ pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
                 ..v.parts()
             }));
         }
-    }
+
+}
 }
 pub(super) unsafe fn alloc_slot(
     cx: *mut sift_abi::HostMemCtx,

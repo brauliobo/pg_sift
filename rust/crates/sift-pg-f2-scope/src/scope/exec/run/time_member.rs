@@ -47,19 +47,17 @@ pub(super) fn take_cube(
     c: &mut SiftScopeCubeAccC,
     flatten: bool,
 ) -> Result<(), SiftError> {
-    {
-        if flatten {
-            scube_flatten_leaves(c);
-        }
-        if *have {
-            let r = scube_merge(acc, c);
-            scube_free(c);
-            r
-        } else {
-            *acc = core::mem::take(c);
-            *have = true;
-            Ok(())
-        }
+    if flatten {
+        scube_flatten_leaves(c);
+    }
+    if *have {
+        let r = scube_merge(acc, c);
+        scube_free(c);
+        r
+    } else {
+        *acc = core::mem::take(c);
+        *have = true;
+        Ok(())
     }
 }
 
@@ -88,6 +86,7 @@ impl Drop for AccGuard {
     }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn key_months(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
@@ -96,8 +95,7 @@ pub fn key_months(
     w: Option<&ScopeMonthWindowC>,
     inexact: &mut bool,
 ) -> Result<Vec<i32>, SiftError> {
-    unsafe {
-        let zero = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
+            let zero = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
         let r_ref = root.unwrap_or(&zero);
         let ent = sc.entity();
         let mut all = scope_months_live_vec(sc.meta(), r_ref, ent)?;
@@ -179,7 +177,8 @@ pub fn key_months(
         let u = sift_abi::sorted::sort_dedup(&mut all);
         all.truncate(u);
         Ok(all)
-    }
+
+}
 }
 
 pub fn read_non_month_grain<F>(
@@ -196,12 +195,10 @@ pub fn read_non_month_grain<F>(
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
 {
-    {
-        if grain == GRAIN_YEAR || grain == GRAIN_QUARTER {
-            read_month_rollup(sc, sp, root, key, q, w, grain, inexact, emit)
-        } else {
-            read_days_or_weeks(sc, sp, root, key, q, w, grain, inexact, emit)
-        }
+    if grain == GRAIN_YEAR || grain == GRAIN_QUARTER {
+        read_month_rollup(sc, sp, root, key, q, w, grain, inexact, emit)
+    } else {
+        read_days_or_weeks(sc, sp, root, key, q, w, grain, inexact, emit)
     }
 }
 
@@ -244,112 +241,110 @@ fn read_month_rollup<F>(
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
 {
-    {
-        if w.empty {
-            return Ok(true);
+    if w.empty {
+        return Ok(true);
+    }
+    let m = sc.meta();
+    let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
+    let months = key_months(sc, root, key, &q, Some(w), inexact)?;
+    if *inexact {
+        return Ok(false);
+    }
+    let mut in_buckets = 0u64;
+    let bucket_of = |mo: i32| {
+        if grain == GRAIN_YEAR { scope_year_of(mo) } else { quarter_of_month(mo) }
+    };
+    for bucket_months in months.chunk_by(|a, b| bucket_of(*a) == bucket_of(*b)) {
+        let bk = bucket_of(bucket_months[0]);
+        let bstart = scope_month_first(if grain == GRAIN_YEAR { (bk - 2000) * 12 } else { bk * 3 });
+        let bend = if grain == GRAIN_YEAR { scope_year_end(bk) } else { quarter_end(bk) };
+        let bk_whole = !w.ranged || (w.lo <= bstart && (w.hi_max || scope_ends_by(bend, w.hi)));
+        if w.ranged && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi)) {
+            continue;
         }
-        let m = sc.meta();
-        let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
-        let months = key_months(sc, root, key, &q, Some(w), inexact)?;
-        if *inexact {
-            return Ok(false);
-        }
-        let mut in_buckets = 0u64;
-        let bucket_of = |mo: i32| {
-            if grain == GRAIN_YEAR { scope_year_of(mo) } else { quarter_of_month(mo) }
-        };
-        for bucket_months in months.chunk_by(|a, b| bucket_of(*a) == bucket_of(*b)) {
-            let bk = bucket_of(bucket_months[0]);
-            let bstart = scope_month_first(if grain == GRAIN_YEAR { (bk - 2000) * 12 } else { bk * 3 });
-            let bend = if grain == GRAIN_YEAR { scope_year_end(bk) } else { quarter_end(bk) };
-            let bk_whole = !w.ranged || (w.lo <= bstart && (w.hi_max || scope_ends_by(bend, w.hi)));
-            if w.ranged && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi)) {
-                continue;
-            }
-            if sp.time_type == DATEOID && sp.month_utc && !date_utc_bucket_safe(grain, bk)? {
-                *inexact = true;
-                return Ok(false);
-            }
-            let mut acc = AccGuard::new();
-            if grain == GRAIN_YEAR
-                && bk_whole
-                && sp.dim_mask == 0
-                && sc.changed().is_empty()
-                && !sc.any_dirty()
-                && !sc.need_summary_excl()
-                && m.l2_year.len() > 0
-                && key_ord != u32::MAX
-            {
-                let need_m = SiftScopeNeedMaskC {
-                    meas_mask: SiftMeasMaskC { w: q.need.meas_mask },
-                    dim_mask: q.need.dim_mask,
-                    map_mask: SiftMeasMaskC { w: q.need.map_mask },
-                    rollup_mask: q.need.rollup_mask,
-                    dset_mask: q.need.dset_mask,
-                    distinct: q.distinct,
-                    dim_bins: q.dim_bins,
-                };
-                read_year_stored_into(sc.meta(), key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
-                if q.unfiltered_excl && m.excl.len() > 0 {
-                    read_year_stored_into(sc.meta(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
-                }
-                let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
-                if let Some(mut ac) = sc.entity().added_cube(key, to_f2b_span(span))? {
-                    acc.take(&mut ac, !q.distinct)?;
-                }
-            } else {
-                let flat = flat_need(&q);
-                for &mo in bucket_months {
-                    if w.ranged && (mo < w.first || mo > w.last) {
-                        continue;
-                    }
-                    let mut c = SiftScopeCubeAccC::default();
-                    let has = if w.ranged && !month_is_whole(w, mo) {
-                        let mend = scope_month_end(mo);
-                        if w.hi_max && mend == i64::MAX {
-                            *inexact = true;
-                            break;
-                        }
-                        window_cube(sc, key, &q, w.lo.max(scope_month_first(mo)), w.hi.min(mend), &mut c)?
-                    } else {
-                        let mut mq = q;
-                        mq.month = mo;
-                        let mut exact = true;
-                        let h = key_cube(sc, key, &mq, &mut c, &mut exact)?;
-                        if !exact {
-                            *inexact = true;
-                        }
-                        h
-                    };
-                    if has {
-                        acc.take(&mut c, flat)?;
-                    }
-                }
-            }
-            if acc.have && acc.acc.row_count > 0 {
-                in_buckets = in_buckets.wrapping_add(acc.acc.row_count);
-                emit(&acc.acc, key, bk)?;
-            }
-            drop(acc);
-        }
-        if *inexact {
-            return Ok(false);
-        }
-        if w.ranged || known_timed(sc, root, key, q.unfiltered_excl)? {
-            return Ok(true);
-        }
-        let (mut all, mut exact) = (SiftScopeCubeAccC::default(), true);
-        q.month = SIFT_SCOPE_NO_MONTH;
-        let has = key_cube(sc, key, &q, &mut all, &mut exact)?;
-        if !exact {
+        if sp.time_type == DATEOID && sp.month_utc && !date_utc_bucket_safe(grain, bk)? {
             *inexact = true;
             return Ok(false);
         }
-        if !has {
-            return Ok(in_buckets == 0);
+        let mut acc = AccGuard::new();
+        if grain == GRAIN_YEAR
+            && bk_whole
+            && sp.dim_mask == 0
+            && sc.changed().is_empty()
+            && !sc.any_dirty()
+            && !sc.need_summary_excl()
+            && m.l2_year.len() > 0
+            && key_ord != u32::MAX
+        {
+            let need_m = SiftScopeNeedMaskC {
+                meas_mask: SiftMeasMaskC { w: q.need.meas_mask },
+                dim_mask: q.need.dim_mask,
+                map_mask: SiftMeasMaskC { w: q.need.map_mask },
+                rollup_mask: q.need.rollup_mask,
+                dset_mask: q.need.dset_mask,
+                distinct: q.distinct,
+                dim_bins: q.dim_bins,
+            };
+            read_year_stored_into(sc.meta(), key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
+            if q.unfiltered_excl && m.excl.len() > 0 {
+                read_year_stored_into(sc.meta(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
+            }
+            let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
+            if let Some(mut ac) = sc.entity().added_cube(key, to_f2b_span(span))? {
+                acc.take(&mut ac, !q.distinct)?;
+            }
+        } else {
+            let flat = flat_need(&q);
+            for &mo in bucket_months {
+                if w.ranged && (mo < w.first || mo > w.last) {
+                    continue;
+                }
+                let mut c = SiftScopeCubeAccC::default();
+                let has = if w.ranged && !month_is_whole(w, mo) {
+                    let mend = scope_month_end(mo);
+                    if w.hi_max && mend == i64::MAX {
+                        *inexact = true;
+                        break;
+                    }
+                    window_cube(sc, key, &q, w.lo.max(scope_month_first(mo)), w.hi.min(mend), &mut c)?
+                } else {
+                    let mut mq = q;
+                    mq.month = mo;
+                    let mut exact = true;
+                    let h = key_cube(sc, key, &mq, &mut c, &mut exact)?;
+                    if !exact {
+                        *inexact = true;
+                    }
+                    h
+                };
+                if has {
+                    acc.take(&mut c, flat)?;
+                }
+            }
         }
-        let eq = all.row_count == in_buckets;
-        scube_free(&mut all);
-        Ok(eq)
+        if acc.have && acc.acc.row_count > 0 {
+            in_buckets = in_buckets.wrapping_add(acc.acc.row_count);
+            emit(&acc.acc, key, bk)?;
+        }
+        drop(acc);
     }
+    if *inexact {
+        return Ok(false);
+    }
+    if w.ranged || known_timed(sc, root, key, q.unfiltered_excl)? {
+        return Ok(true);
+    }
+    let (mut all, mut exact) = (SiftScopeCubeAccC::default(), true);
+    q.month = SIFT_SCOPE_NO_MONTH;
+    let has = key_cube(sc, key, &q, &mut all, &mut exact)?;
+    if !exact {
+        *inexact = true;
+        return Ok(false);
+    }
+    if !has {
+        return Ok(in_buckets == 0);
+    }
+    let eq = all.row_count == in_buckets;
+    scube_free(&mut all);
+    Ok(eq)
 }

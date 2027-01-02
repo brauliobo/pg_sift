@@ -65,14 +65,14 @@ pub(super) fn elem_col_in_distinct(spec: &CSiftAggSpec, c: c_int) -> bool {
     }
     false
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn elem_vecs(
     u: &mut CUnRun,
     s: usize,
     es: &CSiftF2ElemStream,
     ev: &mut [CSiftVec; UN_XELEM_COLS],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let st = &u.st[s];
+            let st = &u.st[s];
         let ord_slot = elem_ord_slot(&*st.el);
         let nchild = st.nchild.max(0) as usize;
         for pc in 0..nchild {
@@ -128,7 +128,7 @@ pub(crate) fn elem_vecs(
             })?;
         }
         Ok(())
-    }
+
 }
 pub(crate) fn unnest_materialize_dict_inner(
     u: &mut CUnRun,
@@ -139,8 +139,7 @@ pub(crate) fn unnest_materialize_dict_inner(
     mut hi: u32,
     v: &mut CSiftVec,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if v.ty() != SVEC_DICT32 || v.dict_ptr().is_null() {
+            if v.ty() != SVEC_DICT32 || v.dict_ptr().is_null() {
             return Ok(());
         }
         if u.mat_cx.is_null() {
@@ -242,7 +241,7 @@ pub(crate) fn unnest_materialize_dict_inner(
             ..v.parts()
         })?;
         Ok(())
-    }
+
 }
 pub(super) fn expand_unnest_loop(
     u: &mut CUnRun,
@@ -252,8 +251,7 @@ pub(super) fn expand_unnest_loop(
     fallback: &mut [u64],
     check_reject: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut cur = sift_planner::unnest_exec::CSiftUnnestCursor::default();
+            let mut cur = sift_planner::unnest_exec::CSiftUnnestCursor::default();
         while !(sift_unnest_done(un_in, &cur)) {
             let n = UN_BATCH_LIMIT as usize;
             let m = sift_unnest_expand(
@@ -272,7 +270,7 @@ pub(super) fn expand_unnest_loop(
             }
         }
         Ok(())
-    }
+
 }
 pub(super) fn fold_heap_fallback(
     u: &mut CUnRun,
@@ -283,8 +281,7 @@ pub(super) fn fold_heap_fallback(
     check_pulled: bool,
     allow_tests: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut rows: Vec<(u64, u32)> = Vec::new();
+            let mut rows: Vec<(u64, u32)> = Vec::new();
         for (w, &mw) in heap_mask.iter().enumerate().take(words) {
             let mut bits = mw;
             while bits != 0 {
@@ -316,11 +313,10 @@ pub(super) fn fold_heap_fallback(
             }
         }
         Ok(())
-    }
+
 }
 pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
-    unsafe {
-        let n = b.n;
+            let n = b.n;
         let words = (n as usize).div_ceil(64);
         (*u.stats).batches += 1;
         if !u.rows.is_null() {
@@ -508,9 +504,11 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
             heap_flush_inner(u, fv_sl)?;
         }
         Ok(())
-    }
+
+}
 }
 /* ---- Parallel callbacks called directly from `unnest_par.rs` (zero C bounce!) ---- */
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn unnest_pull_begin_inner(
     u: &mut CUnRun,
     map: Option<&mut c_void>,
@@ -518,7 +516,7 @@ pub(crate) fn unnest_pull_begin_inner(
 ) -> Result<(), SiftError> {
     let map = map.map_or(ptr::null_mut(), ptr::from_mut);
     let snap = snap.map_or(ptr::null_mut(), |p| p.as_ptr());
-    unsafe {
+    {
         if !map.is_null() {
             (u.ps.skip_gens, u.ps.nskip_gens, u.ps.plan) = sift_rs_mc_cover(map.cast(), snap)?;
         }
@@ -526,6 +524,7 @@ pub(crate) fn unnest_pull_begin_inner(
         u.ps.gran_arg = map;
         u.begin_source(None)
     }
+}
 }
 pub(crate) fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), SiftError> {
     if u.format1.is_null() {
@@ -611,15 +610,17 @@ unsafe fn open_run_with_router(
         Ok(true)
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn scan_batches(u: &mut CUnRun) -> Result<(), SiftError> {
     // SAFETY: the caller opened the run, and a batch lives until the source reads again.
-    unsafe {
+    {
         u.begin_source(None)?;
         while let Some(b) = u.next_batch()? {
             unnest_batch_inner(u, b.as_ref())?;
         }
     }
     unnest_pull_end_inner(u)
+}
 }
 /// Emits the rows of the unnest of an index of Format 2.
 ///

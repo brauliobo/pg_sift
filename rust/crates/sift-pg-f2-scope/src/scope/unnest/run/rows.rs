@@ -20,9 +20,9 @@ use sift_pg_agg_plan::plan::scope::scan::MemberWeights;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftError> {
-    unsafe {
-        let mut visible = b.visible;
+            let mut visible = b.visible;
         sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part.cast());
         if !visible && !b.part.is_null() {
             let pgen = (&*b.part).part_gen;
@@ -45,15 +45,16 @@ pub(crate) fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftE
         }
         let why = sift_pg_agg_exec::scan::vet::vet_why(visible, !b.part.is_null());
         sift_rs_agg_vet_mask(&mut u.vet, tids, 0, why, c_int::from(b.n), &mut u.bs)
-    }
+
 }
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
-    for (i, c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }.iter().enumerate() {
+    for (i, c) in { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }.iter().enumerate() {
         if c.leaf == leaf && !c.member && c.mask == 0 && !c.month && !c.json && !c.jtype {
             return i as i32;
         }
     }
     -1
+}
 }
 fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
     for i in 0..(u.npv_cols as usize) {
@@ -69,9 +70,9 @@ fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
     u.npv_cols += 1;
     idx
 }
+crate::scope::leaf::pg_safe_fns! {
 fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
-    unsafe {
-        let ncols = (&*r.schema).ncols_raw();
+            let ncols = (&*r.schema).ncols_raw();
         if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as i32 {
             return;
         }
@@ -90,7 +91,7 @@ fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
         p.vec = vec;
         u.pre_vet.pred[u.pre_vet.npred as usize] = p;
         u.pre_vet.npred += 1;
-    }
+
 }
 pub(crate) fn pre_vet_add(
     u: &mut CUnRun,
@@ -99,8 +100,7 @@ pub(crate) fn pre_vet_add(
     allow_null: bool,
     next_group: &mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let att = key.sk_attno as usize;
+            let att = key.sk_attno as usize;
         let first_leaf = opt_slice(r.first, att + 1)[att];
         if (key.sk_flags & UN_SK_SEARCHNULL) != 0 {
             pre_vet_add_isnull(u, r, first_leaf);
@@ -205,11 +205,10 @@ pub(crate) fn pre_vet_add(
             u.pre_vet.npred += 1;
         }
         Ok(())
-    }
+
 }
 pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
-    unsafe {
-        let mut vecs: [*mut CSiftVec; UN_CLAUSE_MAX_PREDS] = [ptr::null_mut(); UN_CLAUSE_MAX_PREDS];
+            let mut vecs: [*mut CSiftVec; UN_CLAUSE_MAX_PREDS] = [ptr::null_mut(); UN_CLAUSE_MAX_PREDS];
         let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
         for i in 0..(u.npv_cols as usize) {
             vecs[i] = core::ptr::from_ref(&bcols[u.pv_col[i] as usize]).cast_mut();
@@ -217,7 +216,8 @@ pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
         let mut keep = [0u64; VEC_WORDS];
         sift_clause_eval(&u.pre_vet, vecs.as_ptr(), u32::from(b.n), u.bs.mask.as_ptr(), keep.as_mut_ptr());
         mask_and_any(&mut u.bs.mask, &keep, usize::from(b.n).div_ceil(64))
-    }
+
+}
 }
 fn ensure_parent_match(u: &mut CUnRun, d: usize) -> Result<*mut u32, SiftError> {
     unsafe {
@@ -229,6 +229,7 @@ fn ensure_parent_match(u: &mut CUnRun, d: usize) -> Result<*mut u32, SiftError> 
         Ok(u.parent_match[d])
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn fact_keys(
     u: &CUnRun,
     d: usize,
@@ -236,8 +237,7 @@ fn fact_keys(
     allow_left: bool,
     pr: &mut crate::shared::CSiftStarProbe,
 ) -> bool {
-    unsafe {
-        let (p, x) = (&*u.pipe, &*u.x);
+            let (p, x) = (&*u.pipe, &*u.x);
         let xd = &x.dim[d];
         let dim_p = p.dim[d];
         let mode = dim_p.as_ref().map_or(0, |d| d.shape.mode);
@@ -270,7 +270,7 @@ fn fact_keys(
             pr.key[k] = &bcols[i as usize];
         }
         true
-    }
+
 }
 fn star_probe_into(
     u: &mut CUnRun,
@@ -281,8 +281,7 @@ fn star_probe_into(
     retain: bool,
     apply_mode: Option<u32>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
+            let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
         pr.n = b.n;
         pr.active = u.bs.mask.as_ptr();
         if !fact_keys(u, d, b, left, &mut pr) {
@@ -302,11 +301,10 @@ fn star_probe_into(
             u.parent_match_mask |= 1u32 << d;
         }
         Ok(true)
-    }
+
 }
 pub(crate) fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: &mut bool) -> Result<(), SiftError> {
-    unsafe {
-        let nd = {
+            let nd = {
             let (p, x) = (&*u.pipe, &*u.x);
             if x.elem.semi { p.ndims } else { x.td_after }
         }
@@ -331,11 +329,10 @@ pub(crate) fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: &mut bo
         }
         *keep_out = count_active_bits(&u.bs.mask, usize::from(b.n)) != 0;
         Ok(())
-    }
+
 }
 pub(crate) fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
-    unsafe {
-        if u.bs.n_active == 0 {
+            if u.bs.n_active == 0 {
             return Ok(());
         }
         let nd = {
@@ -351,11 +348,10 @@ pub(crate) fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<()
             let _ = star_probe_into(u, d, b, true, nact, true, None)?;
         }
         Ok(())
-    }
+
 }
 pub(crate) fn restrict_quals(u: &mut CUnRun, b: &CSiftF2ExtBatch, active_out: &mut u16) -> Result<(), SiftError> {
-    unsafe {
-        let mut heap = [0u64; VEC_WORDS];
+            let mut heap = [0u64; VEC_WORDS];
         let mut cardinality = [0i64; VEC_LEN + UN_VEC_PAD / size_of::<i64>()];
         let active = split_heap_mask(&mut u.bs.mask, &u.heap, &mut heap, usize::from(b.n));
         u.bs.n_active = active;
@@ -382,7 +378,8 @@ pub(crate) fn restrict_quals(u: &mut CUnRun, b: &CSiftF2ExtBatch, active_out: &m
         u.bs.has_sel = false;
         *active_out = final_act;
         Ok(())
-    }
+
+}
 }
 pub(crate) fn drop_failed(u: &mut CUnRun, n: usize) -> bool {
     let active = drop_failed_mask(&mut u.held, &u.failed, &u.raised, &mut u.bs.mask, &mut u.heap, n);
@@ -426,9 +423,9 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         }
     })
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
-    unsafe {
-        if (&*u.spec).vqual.is_null() {
+            if (&*u.spec).vqual.is_null() {
             return Ok(());
         }
         let mut cb = BqCbArg { u, r, err: None };
@@ -437,11 +434,10 @@ pub(crate) fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
             return Err(e);
         }
         Ok(())
-    }
+
 }
 pub(crate) fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
-    unsafe {
-        let weights = &*(*u.spec).scope_weights;
+            let weights = &*(*u.spec).scope_weights;
         let member = &opt_slice(b.col, u.scope_col as usize + 1)[u.scope_col as usize];
         let member = sift_pg_agg_exec::views::VecView::with_len(member, b.n as usize);
         let weights = MemberWeights::bind(weights, member);
@@ -458,11 +454,10 @@ pub(crate) fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, 
             any |= *mask;
         }
         Ok(any != 0)
-    }
+
 }
 pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
-    unsafe {
-        let nf = (&*u.spec).nfcols.max(0) as usize;
+            let nf = (&*u.spec).nfcols.max(0) as usize;
         let wcols = opt_slice(u.wcol, nf);
         let wvecs = opt_slice_mut(u.wvecs, nf);
         let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
@@ -478,7 +473,8 @@ pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
             let extra = if u.where_flags { !u.held[w] } else { 0 };
             u.bs.mask[w] &= keep[w] | extra;
         }
-    }
+
+}
 }
 /* ---- Rust-owned XTest engine (`xtest.c`) ---- */
 pub(crate) use super::xtest::{decide_tests, xtest_close_inner, xtest_open_inner};

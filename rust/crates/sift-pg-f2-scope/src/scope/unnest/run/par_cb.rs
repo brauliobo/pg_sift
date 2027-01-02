@@ -14,13 +14,13 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 
+crate::scope::leaf::pg_safe_fns! {
 /// The next batch with a row to unnest, and in `mask` the rows whose elements the workers read.
 pub(crate) fn par_next_batch(
     u: &mut CUnRun,
     mask: &mut [u64; VEC_WORDS],
 ) -> Result<Option<NonNull<CSiftF2ExtBatch>>, SiftError> {
-    unsafe {
-        loop {
+            loop {
             let Some(batch) = u.next_batch()? else { return Ok(None) };
             let b = batch.as_ref();
             let words = (b.n as usize).div_ceil(64);
@@ -79,7 +79,8 @@ pub(crate) fn par_next_batch(
                 return Ok(Some(batch));
             }
         }
-    }
+
+}
 }
 
 pub(crate) fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*const u64, SiftError> {
@@ -110,9 +111,9 @@ pub(crate) fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*cons
     }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result<(), SiftError> {
-    unsafe {
-        let lay = sift_abi::ffi::CSiftArrayLayout {
+            let lay = sift_abi::ffi::CSiftArrayLayout {
             n_parents: sl.base.n,
             n_elems: sl.base.nelems,
             block_elem_off: sl.base.block_off.as_ptr(),
@@ -130,17 +131,17 @@ pub(crate) fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result<(), Si
         let mut none = [0u64; VEC_WORDS];
         u.parent_match_mask = 0;
         expand_unnest_loop(u, &un_in, &sl.base.col, Some(&sl.base.elem[..u.nel.max(0) as usize]), &mut none, false)
-    }
+
 }
 
 pub(crate) fn par_redo(u: &mut CUnRun) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_rs_pull_end(u.pull)?;
+            sift_r3_rs_pull_end(u.pull)?;
         dict_reset_inner(u);
         u.mat_gen = 0;
         u.pull = sift_r3_rs_pull_begin(&*u.host.cast(), u.snap, &u.ps)?;
         u.seen = u.pulled;
         u.pulled = 0;
         Ok(())
-    }
+
+}
 }

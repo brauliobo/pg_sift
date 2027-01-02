@@ -92,13 +92,13 @@ unsafe extern "C" fn skip_granule(coverage: *mut c_void, offer: *const SiftF2Gra
     covered.find(part, g).is_some_and(|entry| covered.skips(entry))
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// Takes the covered rows out of the active rows of a run. `false` when no row is left for sure.
 ///
 /// # Safety
 /// The run belongs to the scan that delivered the batch.
 pub(crate) fn leave_out_covered(run: &mut CUnRun, batch: &CSiftF2ExtBatch, words: usize) -> bool {
-    unsafe {
-        let (Some(coverage), Some(part)) = (run.two_cov.as_ref(), batch.part.as_ref()) else {
+            let (Some(coverage), Some(part)) = (run.two_cov.as_ref(), batch.part.as_ref()) else {
             return true;
         };
         if run.cov_date_col < 0 {
@@ -132,5 +132,6 @@ pub(crate) fn leave_out_covered(run: &mut CUnRun, batch: &CSiftF2ExtBatch, words
             day_lo: opt_slice(entry.day_lo, months),
             day_hi: opt_slice(entry.day_hi, months),
         })
-    }
+
+}
 }

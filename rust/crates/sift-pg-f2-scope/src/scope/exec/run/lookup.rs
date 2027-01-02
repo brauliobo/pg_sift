@@ -67,6 +67,7 @@ pub(crate) struct LookupInputs<'a> {
     next_expr: i32,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl LookupHost {
     /// # Safety
     /// The scan and plan are live during preparation. The current memory context outlives the host.
@@ -77,7 +78,7 @@ impl LookupHost {
         let meta = { css_meta(css) };
         let layout = { super::abi::scope_input_layout(spec, meta.nps, meta.nexprs) };
         let (text, _, _) = type_ops(TEXTOID)?;
-        let (memory, budget) = unsafe {
+        let (memory, budget) = {
             (
                 PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")?,
                 crate::c::sift_host_mem_budget_bytes(0, 1, 2),
@@ -94,7 +95,7 @@ impl LookupHost {
         let spec = SpecView::new(inputs.spec);
         let n = spec.nmap_active.max(0) as usize;
         // SAFETY: the list holds the map measures of the scope, whose third item is their key.
-        unsafe {
+        {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let entries =
                 list_iter_ptr::<c_void>(spec.lists().map_measures.map_or(ptr::null(), |m| ptr::from_ref(m).cast()))
@@ -155,7 +156,7 @@ impl LookupHost {
         used: &mut usize,
     ) -> Result<LookupRead, SiftError> {
         // SAFETY: `source` was opened for relation `k`, so that its rows have the columns of the description.
-        unsafe {
+        {
             let lk = source.join;
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let Some(slot) = child_next(source.plan)? else { return Ok(LookupRead::End) };
@@ -208,7 +209,7 @@ impl LookupHost {
         let at = inputs.next_expr;
         inputs.next_expr += 1;
         // SAFETY: the plan has one expression for each group and call, in this order.
-        unsafe {
+        {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let (value, isnull, _) = inputs.meta.eval(at)?;
             let g = &self.groups[s];
@@ -251,6 +252,7 @@ impl LookupHost {
         // SAFETY: the function compares values of this type.
         self.group_ops(s)?.equal(self.groups[s].coll, a, b)
     }
+}
 }
 
 pub(crate) fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<Option<Datum>, SiftError> {

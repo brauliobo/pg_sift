@@ -51,9 +51,9 @@ pub(super) fn rel_schema_first(
     }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result<Datum, SiftError> {
-    unsafe {
-        match agg_class_of_oid(typid) {
+            match agg_class_of_oid(typid) {
             SAGG_C_I32 => Ok(sift_abi::datum::from_i32(c.i as i32)),
             SAGG_C_I64 => {
                 if typid == NUMERICOID {
@@ -73,7 +73,8 @@ pub fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result<Datum,
             SAGG_C_BOOL => Ok(usize::from(c.i != 0)),
             _ => cstring_to_text(crate::guard::opt_slice(c.s.cast(), c.len as usize)),
         }
-    }
+
+}
 }
 
 pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<Datum> {
@@ -95,9 +96,9 @@ pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<D
     Some(sift_abi::datum::from_int(to_type, v))
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>) -> Result<bool, SiftError> {
-    unsafe {
-        let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
+            let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
         if key_ord == u32::MAX {
             return Ok(true);
         }
@@ -148,105 +149,106 @@ fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>) -> Re
             return Ok(in_m == ex_rows);
         }
         Ok(false)
-    }
+
+}
 }
 
 pub fn known_timed(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>, key: i64, excl: bool) -> Result<bool, SiftError> {
-    {
-        let Some(root_ref) = root else {
-            return Ok(false);
-        };
-        if !sc.changed().is_empty() {
-            return Ok(false);
-        }
-        let rf = root_ref.flags;
-        if (rf & SIFT_L2_NULL_TIME_KNOWN) == 0 || (rf & SIFT_L2_HAS_NULL_TIME) != 0 {
-            return Ok(false);
-        }
-        if sc.added_null_time(key)? {
-            return Ok(false);
-        }
-        let excl_len = sc.meta().excl.len();
-        if !excl || excl_len == 0 {
-            return Ok(true);
-        }
-        excl_time_never_null(sc, root)
+    let Some(root_ref) = root else {
+        return Ok(false);
+    };
+    if !sc.changed().is_empty() {
+        return Ok(false);
     }
+    let rf = root_ref.flags;
+    if (rf & SIFT_L2_NULL_TIME_KNOWN) == 0 || (rf & SIFT_L2_HAS_NULL_TIME) != 0 {
+        return Ok(false);
+    }
+    if sc.added_null_time(key)? {
+        return Ok(false);
+    }
+    let excl_len = sc.meta().excl.len();
+    if !excl || excl_len == 0 {
+        return Ok(true);
+    }
+    excl_time_never_null(sc, root)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn time_never_null(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
     stored: bool,
 ) -> Result<bool, SiftError> {
-    let Some(root_ref) = root else {
-        return Ok(false);
-    };
-    if stored && !sc.changed().is_empty() {
-        return Ok(false);
-    }
-    let m = sc.meta();
-    let dual_unfiltered =
-        !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
-    if sc.changed().is_empty() && (root_ref.flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
-        if (root_ref.flags & SIFT_L2_HAS_NULL_TIME) != 0 || sc.added_null_time(key)? {
+            let Some(root_ref) = root else {
+            return Ok(false);
+        };
+        if stored && !sc.changed().is_empty() {
             return Ok(false);
         }
-        if !dual_unfiltered || m.excl.len() == 0 || excl_time_never_null(sc, root)? {
-            return Ok(true);
+        let m = sc.meta();
+        let dual_unfiltered =
+            !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
+        if sc.changed().is_empty() && (root_ref.flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
+            if (root_ref.flags & SIFT_L2_HAS_NULL_TIME) != 0 || sc.added_null_time(key)? {
+                return Ok(false);
+            }
+            if !dual_unfiltered || m.excl.len() == 0 || excl_time_never_null(sc, root)? {
+                return Ok(true);
+            }
         }
-    }
-    if stored && sc.has_added() {
-        return Ok(false);
-    }
-    let mut q = CSiftScopeQueryNeeds {
-        month: SIFT_SCOPE_NO_MONTH,
-        has_need: true,
-        need: sc.need(),
-        unfiltered_excl: !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-        ..CSiftScopeQueryNeeds::default()
-    };
-    let all = if stored {
-        root_ref.row_count
-    } else {
-        let (mut c, mut exact) = (SiftScopeCubeAccC::default(), false);
-        if !key_cube(sc, key, &q, &mut c, &mut exact)? {
-            return Ok(exact);
+        if stored && sc.has_added() {
+            return Ok(false);
         }
-        let rc = c.row_count;
-        scube_free(&mut c);
-        rc
-    };
-    let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity())?;
-    let mut in_months = 0u64;
-    for mo in months {
-        if in_months >= all {
-            break;
-        }
-        q.month = mo;
-        let mut c = SiftScopeCubeAccC::default();
-        let got = if stored {
-            let mut h = false;
-            crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
-                sc.meta(),
-                root_ref,
-                q.month,
-                SiftScopeNeedMaskC::default(),
-                &mut c,
-                &mut h,
-            )?;
-            h
-        } else {
-            let mut exact = false;
-            key_cube(sc, key, &q, &mut c, &mut exact)?
+        let mut q = CSiftScopeQueryNeeds {
+            month: SIFT_SCOPE_NO_MONTH,
+            has_need: true,
+            need: sc.need(),
+            unfiltered_excl: !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+            ..CSiftScopeQueryNeeds::default()
         };
-        if got {
-            in_months = in_months.wrapping_add(c.row_count);
+        let all = if stored {
+            root_ref.row_count
+        } else {
+            let (mut c, mut exact) = (SiftScopeCubeAccC::default(), false);
+            if !key_cube(sc, key, &q, &mut c, &mut exact)? {
+                return Ok(exact);
+            }
+            let rc = c.row_count;
             scube_free(&mut c);
+            rc
+        };
+        let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity())?;
+        let mut in_months = 0u64;
+        for mo in months {
+            if in_months >= all {
+                break;
+            }
+            q.month = mo;
+            let mut c = SiftScopeCubeAccC::default();
+            let got = if stored {
+                let mut h = false;
+                crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
+                    sc.meta(),
+                    root_ref,
+                    q.month,
+                    SiftScopeNeedMaskC::default(),
+                    &mut c,
+                    &mut h,
+                )?;
+                h
+            } else {
+                let mut exact = false;
+                key_cube(sc, key, &q, &mut c, &mut exact)?
+            };
+            if got {
+                in_months = in_months.wrapping_add(c.row_count);
+                scube_free(&mut c);
+            }
         }
-    }
-    Ok(in_months == all)
+        Ok(in_months == all)
+
 }
 
 fn topn_collect_key(
@@ -258,8 +260,7 @@ fn topn_collect_key(
     tie_leaf: i32,
     why: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<Option<Vec<TopRowC>>, SiftError> {
-    unsafe {
-        let meta = sc.meta();
+            let meta = sc.meta();
         let root_opt = scope_l2_find(meta, key)?;
         let root = root_opt.as_ref();
         let edited = !sc.changed().is_empty();
@@ -482,7 +483,8 @@ fn topn_collect_key(
         }
         c_rows.truncate(have);
         Ok(Some(c_rows))
-    }
+
+}
 }
 
 pub(super) fn topn_multi(
@@ -495,70 +497,68 @@ pub(super) fn topn_multi(
     leaves: &[i32],
     why: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftError> {
-    {
-        let Some(ring) = ring.filter(|ring| *ring >= 0) else {
-            *why = Some(c"the summary keeps no ring of the order column");
+    let Some(ring) = ring.filter(|ring| *ring >= 0) else {
+        *why = Some(c"the summary keeps no ring of the order column");
+        return Ok(None);
+    };
+    if (keys.len() as u32) > TOPK_KEY_LIMIT {
+        *why = Some(c"more keys than one top-N merges");
+        return Ok(None);
+    }
+    if keys.is_empty() || w.empty {
+        return Ok(Some((Vec::new(), Vec::new())));
+    }
+    let mut streams: Vec<Vec<TopRowC>> = Vec::with_capacity(keys.len());
+    for &k in keys {
+        let Some(rows) = topn_collect_key(sc, sp, w, ring, k, tie_leaf, why)? else {
             return Ok(None);
         };
-        if (keys.len() as u32) > TOPK_KEY_LIMIT {
-            *why = Some(c"more keys than one top-N merges");
-            return Ok(None);
+        if !rows.is_empty() {
+            streams.push(rows);
         }
-        if keys.is_empty() || w.empty {
-            return Ok(Some((Vec::new(), Vec::new())));
-        }
-        let mut streams: Vec<Vec<TopRowC>> = Vec::with_capacity(keys.len());
-        for &k in keys {
-            let Some(rows) = topn_collect_key(sc, sp, w, ring, k, tie_leaf, why)? else {
-                return Ok(None);
-            };
-            if !rows.is_empty() {
-                streams.push(rows);
-            }
-        }
-        let slice_refs: Vec<&[TopRowC]> = streams.iter().map(|v| v.as_slice()).collect();
-        let merged = topn_merge_kway(&slice_refs, sp.limit.max(0) as usize, sp.tie_desc, sp.once);
-        let row_keys: Vec<i64> = merged.iter().map(|r| r.key).collect();
-        let nleaves = leaves.len();
-        if nleaves == 0 || merged.is_empty() {
-            return Ok(Some((Vec::new(), row_keys)));
-        }
-        let (mut rr, mut aa) = (Vec::new(), Vec::new());
-        for m in &merged {
-            if m.added {
-                aa.push(crate::f2::scope::store::added_rows::CSiftF2ScopeAdded {
-                    time: m.add_time,
-                    src: m.add_src,
-                    g: m.add_g,
-                    row: m.add_row,
-                    pad: 0,
-                });
-            } else {
-                rr.push(SiftScopeNewestC { time: m.ring_time, gidx: m.ring_gidx, row_ord: m.ring_row_ord });
-            }
-        }
-        let mut cr: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); rr.len() * nleaves];
-        let mut ca: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); aa.len() * nleaves];
-        if !rr.is_empty() {
-            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(sc, &rr, leaves, &mut cr)?;
-        }
-        if !aa.is_empty() {
-            crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(sc, &aa, leaves, &mut ca)?;
-        }
-        let mut out: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); merged.len() * nleaves];
-        let (mut ir, mut ia) = (0usize, 0usize);
-        for (i, m) in merged.iter().enumerate() {
-            let src = if m.added {
-                let s = &ca[ia * nleaves..(ia + 1) * nleaves];
-                ia += 1;
-                s
-            } else {
-                let s = &cr[ir * nleaves..(ir + 1) * nleaves];
-                ir += 1;
-                s
-            };
-            out[i * nleaves..(i + 1) * nleaves].copy_from_slice(src);
-        }
-        Ok(Some((out, row_keys)))
     }
+    let slice_refs: Vec<&[TopRowC]> = streams.iter().map(|v| v.as_slice()).collect();
+    let merged = topn_merge_kway(&slice_refs, sp.limit.max(0) as usize, sp.tie_desc, sp.once);
+    let row_keys: Vec<i64> = merged.iter().map(|r| r.key).collect();
+    let nleaves = leaves.len();
+    if nleaves == 0 || merged.is_empty() {
+        return Ok(Some((Vec::new(), row_keys)));
+    }
+    let (mut rr, mut aa) = (Vec::new(), Vec::new());
+    for m in &merged {
+        if m.added {
+            aa.push(crate::f2::scope::store::added_rows::CSiftF2ScopeAdded {
+                time: m.add_time,
+                src: m.add_src,
+                g: m.add_g,
+                row: m.add_row,
+                pad: 0,
+            });
+        } else {
+            rr.push(SiftScopeNewestC { time: m.ring_time, gidx: m.ring_gidx, row_ord: m.ring_row_ord });
+        }
+    }
+    let mut cr: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); rr.len() * nleaves];
+    let mut ca: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); aa.len() * nleaves];
+    if !rr.is_empty() {
+        crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(sc, &rr, leaves, &mut cr)?;
+    }
+    if !aa.is_empty() {
+        crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(sc, &aa, leaves, &mut ca)?;
+    }
+    let mut out: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); merged.len() * nleaves];
+    let (mut ir, mut ia) = (0usize, 0usize);
+    for (i, m) in merged.iter().enumerate() {
+        let src = if m.added {
+            let s = &ca[ia * nleaves..(ia + 1) * nleaves];
+            ia += 1;
+            s
+        } else {
+            let s = &cr[ir * nleaves..(ir + 1) * nleaves];
+            ir += 1;
+            s
+        };
+        out[i * nleaves..(i + 1) * nleaves].copy_from_slice(src);
+    }
+    Ok(Some((out, row_keys)))
 }

@@ -59,6 +59,7 @@ pub(crate) struct StreamScan<'a> {
     pub(crate) complete: bool,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl StreamPlan {
     fn shape(&self) -> StreamShape {
         let spec = self.base_spec();
@@ -74,19 +75,21 @@ impl StreamPlan {
             folding: Folding {
                 count: aggs.len(),
                 averages: averages.fold(0, |averages, (at, _)| averages | 1 << at),
-                max_rows: unsafe { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) },
+                max_rows: { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) },
             },
         }
     }
 
     /// The threads can only fold aggregates that merge.
     fn merges(&self) -> bool {
-        let outer = unsafe { &*self.outer };
+        let outer = { &*self.outer };
         let merges = [SAGG_AVG, SAGG_SUM, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_COUNT_DISTINCT];
         outer.calls.iter().all(|agg| merges.contains(&agg.kind))
     }
 }
+}
 
+crate::scope::leaf::pg_safe_fns! {
 /// Equal words of the join keys always are the same datum.
 fn stable_keys(table: &SpineTable, outputs: &[Vec<ArmOutput>], codes: Codes<'_>) -> bool {
     table.keys.iter().all(|&(column, typid)| {
@@ -95,7 +98,7 @@ fn stable_keys(table: &SpineTable, outputs: &[Vec<ArmOutput>], codes: Codes<'_>)
             ArmOutput::Key(key) => codes.has(usize::from(key)),
             ArmOutput::Agg(_) => false,
         };
-        let by_value = unsafe { get_typbyval(typid) };
+        let by_value = { get_typbyval(typid) };
         by_value || outputs.iter().all(|outputs| stable(outputs[column]))
     })
 }
@@ -103,7 +106,7 @@ fn stable_keys(table: &SpineTable, outputs: &[Vec<ArmOutput>], codes: Codes<'_>)
 /// # Safety
 /// The buffers of the vector hold `rows` rows.
 fn column(vec: &CSiftVec, rows: usize) -> Result<ColVec<'_>, SiftError> {
-    let data = unsafe {
+    let data = {
         match vec.ty() {
             SVEC_BOOL => ColData::Bool(opt_slice(vec.data_mut_ptr(), rows)),
             SVEC_I32 => ColData::I32(opt_slice(vec.data_mut_ptr().cast(), rows)),
@@ -121,8 +124,9 @@ fn validity(vec: &CSiftVec, rows: usize) -> Validity<'_> {
     if vec.all_valid || vec.valid_mut_ptr().is_null() {
         Validity::AllValid
     } else {
-        Validity::Bitmap(unsafe { opt_slice(vec.valid_mut_ptr(), rows.div_ceil(64)) })
+        Validity::Bitmap({ opt_slice(vec.valid_mut_ptr(), rows.div_ceil(64)) })
     }
+}
 }
 
 /// Takes the slices of the scan.
@@ -216,6 +220,7 @@ unsafe extern "C" fn push_slice(
     }
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'a> StreamScan<'a> {
     /// Folds all rows. `false` when the rows do not fit this plan, so that the fold of the outer query is not usable.
     ///
@@ -223,7 +228,7 @@ impl<'a> StreamScan<'a> {
     /// The nodes, the fold and the spine of the scan are alive, and `cx` is a memory context for it.
     pub(crate) fn run(&self, cx: Option<&HostMemCtx>) -> Result<bool, SiftError> {
         let cx_p = cx.map_or(ptr::null_mut(), |p| p.as_ptr());
-        unsafe {
+        {
             let scan_cx = u_pg_mcxt_create_rs(cx_p, c"sift two streaming scan")?;
             let current = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
             let result = self.run_in(&*scan_cx);
@@ -234,8 +239,7 @@ impl<'a> StreamScan<'a> {
     }
 
     fn run_in(&self, cx: &HostMemCtx) -> Result<bool, SiftError> {
-        unsafe {
-            let state = &mut *self.plan.base().state;
+                    let state = &mut *self.plan.base().state;
             let source = &*state.sources;
             let mut spec: CSiftAggSpec = *source.spec;
             let mut ext: CSiftAggExt = *spec.ext;
@@ -271,12 +275,11 @@ impl<'a> StreamScan<'a> {
             };
             sift_f2_unnest_close(ptr::from_mut(run).cast());
             result
-        }
+
     }
 
     fn pull(&self, cx: &HostMemCtx, run: &mut CUnRun) -> Result<bool, SiftError> {
-        unsafe {
-            let first = &run.st[0];
+                    let first = &run.st[0];
             let (group, elem) = (&mut *run.ps.group, &*first.el);
             for (child, &slot) in group.child.iter_mut().zip(&first.child_slot).take(group.nchild as usize) {
                 if child.vec_type == SVEC_STRVIEW && elem.col_valid_type[slot as usize] == 0 {
@@ -308,7 +311,7 @@ impl<'a> StreamScan<'a> {
             });
             let ended = unnest_pull_end_inner(run);
             result.and_then(|done| ended.map(|()| done))
-        }
+
     }
 
     /// The sink for the slices, or `None` when there is not enough memory for one.
@@ -319,8 +322,7 @@ impl<'a> StreamScan<'a> {
         types: &'s [u32],
         whole: bool,
     ) -> Result<Option<Sink<'s>>, SiftError> {
-        unsafe {
-            let (plan, memory, shape) = (self.plan, Memory::of_session(), Arc::new(self.plan.shape()));
+                    let (plan, memory, shape) = (self.plan, Memory::of_session(), Arc::new(self.plan.shape()));
             let codes = Codes::new(cx, plan.base_spec())?;
             let table = self.spine.as_ref().map(|(table, _)| table);
             let outer = OuterBuilder::new(plan, outputs, self.inputs, self.fold, codes).build(table, whole)?;
@@ -344,12 +346,12 @@ impl<'a> StreamScan<'a> {
             let target = FoldTarget::new(self.fold, self.inputs.as_ptr(), outputs, types, codes, spine, outer);
             let fold = StreamFold::new(Arc::clone(&shape), outer_shape, memory.hash, crew.then_some(limits), target);
             Ok(fold.map(|fold| Sink { plan, shape, codes, code_bytes: memory.hash, fold }))
-        }
+
     }
 
     fn batches(&self, run: &mut CUnRun, shared: &ScanShared<'_>) -> Result<(), SiftError> {
         while !shared.rejected.get() && shared.sink.borrow().is_some() {
-            let Some(batch) = (unsafe { sift_r3_rs_pull_next(run.pull)?.as_ref() }) else {
+            let Some(batch) = ({ sift_r3_rs_pull_next(run.pull)?.as_ref() }) else {
                 break;
             };
             check_interrupts_rs()?;
@@ -371,11 +373,12 @@ impl<'a> StreamScan<'a> {
     fn finish(&self, sink: Sink<'_>) -> Result<bool, SiftError> {
         match sink.fold.finish() {
             Ok(batches) => {
-                unsafe { sift_two_fold_set_stream_parallel_batches(&mut *self.fold, batches) };
+                { sift_two_fold_set_stream_parallel_batches(&mut *self.fold, batches) };
                 Ok(true)
             }
             Err(Halt::Rejected) => Ok(false),
             Err(Halt::Failed(error)) => Err(error),
         }
     }
+}
 }

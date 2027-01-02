@@ -23,15 +23,17 @@ pub(super) fn datum_type(typid: u32) -> Result<DatumType, SiftError> {
     Ok(DatumType { typid, len, byval })
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// # Safety
 /// `datum` is a text; it and the current context stay readable for `'a`.
 fn detoasted<'a>(datum: usize) -> Result<&'a [u8], SiftError> {
     let (mut data, mut len) = (core::ptr::null(), 0);
     // SAFETY: the caller's promise; the call gives the bytes of the text and their count.
-    unsafe {
+    {
         t_pg_detoast_str(datum, &mut data, &mut len)?;
         Ok(opt_slice(data.cast(), len as usize))
     }
+}
 }
 
 /// The base type of a key and how a group column stores it.
@@ -98,6 +100,7 @@ pub(super) struct Spine<'h> {
     row_cx: PgMemCtx<'h>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'h> Spine<'h> {
     /// # Safety
     /// `hash` is finished and nothing else reads it for `'h`; `arm` describes the rows it is asked for; each of
@@ -132,7 +135,7 @@ impl<'h> Spine<'h> {
         self.row = None;
         self.asked_cx.reset()?;
         // SAFETY: the slot is owned, and every value put in it lives in `asked_cx` until it is filled again.
-        unsafe {
+        {
             let slot = self.asked.0.as_ref();
             let mut row = Vec::new();
             let width = slot.column_count();
@@ -154,7 +157,7 @@ impl<'h> Spine<'h> {
         self.row = None;
         self.row_cx.reset()?;
         // SAFETY: the hash was asked, and no value of the row before is borrowed.
-        unsafe {
+        {
             reset_expression_context(self.exprs.0.as_ref());
             self.row = NonNull::new(two_hash_next(self.hash)?);
         }
@@ -166,13 +169,14 @@ impl<'h> Spine<'h> {
             return Err(SiftError::invariant("a key without an outer row"));
         };
         // SAFETY: the row and `row_cx` stay as they are while `self` is borrowed.
-        self.row_cx.mcxt().switch(|| unsafe {
+        self.row_cx.mcxt().switch(|| {
             match eval_outer(self.exprs.0.as_ref(), row.as_ref(), expr.as_ref())? {
                 Some(datum) => typ.value(datum),
                 None => Ok(CellValue::Null),
             }
         })
     }
+}
 }
 
 /// The value as a PostgreSQL value of `typid` in the current context.

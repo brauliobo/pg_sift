@@ -38,12 +38,12 @@ pub(crate) enum ArmOutput {
     Agg(u8),
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl StreamArm {
     /// # Safety
     /// The state and the constants of the arm are alive.
     pub(crate) fn outputs(&self) -> Vec<ArmOutput> {
-        unsafe {
-            let nkeys = (*(*self.state).spec).keys.count();
+                    let nkeys = (*(*self.state).spec).keys.count();
             let output = |out: &StreamOutput| {
                 if !out.constant.is_null() {
                     let mut node = CUNodeInfo::default();
@@ -56,8 +56,9 @@ impl StreamArm {
                 }
             };
             self.out.iter().map(output).collect()
-        }
+
     }
+}
 }
 
 #[inline]
@@ -85,6 +86,7 @@ pub(crate) struct Literals {
     datums: Vec<usize>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl Literals {
     /// # Safety
     /// The datum is a value of the type.
@@ -96,7 +98,7 @@ impl Literals {
         if is_text(typid) {
             let (mut bytes, mut len) = (ptr::null(), 0);
             t_pg_detoast_str(datum, &mut bytes, &mut len)?;
-            let bytes = unsafe { opt_slice(bytes.cast::<u8>(), len as usize) };
+            let bytes = { opt_slice(bytes.cast::<u8>(), len as usize) };
             if let Some(at) = self.texts.iter().position(|known| known.as_deref() == Some(bytes)) {
                 return Ok(!(at as i64));
             }
@@ -117,6 +119,7 @@ impl Literals {
         self.datums.get(usize::try_from(!word).ok()?).copied()
     }
 }
+}
 
 /// The table that the groups of the arms are joined with.
 #[derive(Clone, Debug)]
@@ -126,12 +129,13 @@ pub(crate) struct SpineTable {
     pub(crate) keys: Vec<(usize, u32)>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl SpineTable {
     /// # Safety
     /// The keys are columns of the arms, and the table is alive.
     pub(crate) fn new(hash: *mut CTwoHash, keys: Option<&PgList>) -> Self {
         let keys_p = keys.map_or(ptr::null(), |k| k.as_ptr().cast_const());
-        unsafe {
+        {
             let key = |column: *mut c_void| {
                 let mut node = CUNodeInfo::default();
                 u_pg_node_unpack(column.cast::<sift_abi::PgNode>().as_ref(), false, &mut node);
@@ -140,6 +144,7 @@ impl SpineTable {
             Self { hash, keys: list_iter_ptr(keys_p.cast()).map(key).collect() }
         }
     }
+}
 }
 
 pub(crate) struct OuterPlan {
@@ -166,6 +171,7 @@ pub(crate) struct OuterBuilder<'a> {
     ambiguous: bool,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'a> OuterBuilder<'a> {
     /// # Safety
     /// The plan, its nodes and the fold are alive for `'a`, and the memory context of the scan is the current one.
@@ -179,7 +185,7 @@ impl<'a> OuterBuilder<'a> {
         let arm = |_: &Vec<ArmOutput>| OuterArm { keys: Vec::new(), join: Vec::new(), arguments: Vec::new() };
         Self {
             plan,
-            spec: unsafe { &*plan.outer },
+            spec: { &*plan.outer },
             outputs,
             inputs,
             fold,
@@ -198,7 +204,7 @@ impl<'a> OuterBuilder<'a> {
             || spec.sets.count() != 0
             || spec.calls.len() > MAX_OUTER_AGGS
             || spec.nfilters != 0
-            || !unsafe { sift_two_fold_empty(self.fold.as_ref()) }
+            || !{ sift_two_fold_empty(self.fold.as_ref()) }
         {
             return Ok(None);
         }
@@ -280,7 +286,7 @@ impl<'a> OuterBuilder<'a> {
     fn spine(&mut self, table: &SpineTable) -> Result<Option<Spine>, SiftError> {
         let hash = table.hash;
         let nkeys = table.keys.len();
-        let (rows, invalid) = unsafe {
+        let (rows, invalid) = {
             let h = &*hash;
             (
                 sift_two_hash_nrows(h),
@@ -298,19 +304,19 @@ impl<'a> OuterBuilder<'a> {
             let Some(key) = self.join_key(hash, at as c_int, column, typid)? else {
                 return Ok(None);
             };
-            null_safe |= u32::from(unsafe { sift_two_hash_null_safe(&*hash, at as c_int) }) << at;
+            null_safe |= u32::from({ sift_two_hash_null_safe(&*hash, at as c_int) }) << at;
             coded.push(key);
         }
         let mut spine = Spine::new(nkeys, null_safe, rows as usize);
         for row in 0..rows {
-            let (slot, keys, nulls) = unsafe {
+            let (slot, keys, nulls) = {
                 let (mut keys, mut nulls) = (ptr::null(), ptr::null());
                 let slot = sift_two_hash_row_at(&mut *hash, row, &mut keys, &mut nulls);
                 (&*slot.cast::<sift_abi::HostSlot>(), opt_slice(keys, nkeys), opt_slice(nulls, nkeys))
             };
             let mut words = Vec::with_capacity(nkeys);
             for (at, (&datum, &null)) in keys.iter().zip(nulls).enumerate() {
-                let typid = unsafe { sift_two_hash_spine_typid(&*hash, at as c_int) };
+                let typid = { sift_two_hash_spine_typid(&*hash, at as c_int) };
                 let word = || self.join_word(coded[at], typid, datum as usize);
                 words.push((!null).then(word).transpose()?);
             }
@@ -329,7 +335,7 @@ impl<'a> OuterBuilder<'a> {
         column: usize,
         typid: u32,
     ) -> Result<Option<Option<u8>>, SiftError> {
-        let (of_spine, collid) = unsafe { (sift_two_hash_spine_typid(&*hash, at), sift_two_hash_collid(&*hash, at)) };
+        let (of_spine, collid) = { (sift_two_hash_spine_typid(&*hash, at), sift_two_hash_collid(&*hash, at)) };
         let fixed = is_outer_fixed_type(typid)
             && is_outer_fixed_type(of_spine)
             && (typid == of_spine || is_outer_int_type(typid) && is_outer_int_type(of_spine));
@@ -382,7 +388,7 @@ impl<'a> OuterBuilder<'a> {
     fn spine_column(&mut self, at: usize, slot: &sift_abi::HostSlot) -> Result<Option<i64>, SiftError> {
         let column = &self.spec.keys[self.columns[at]];
         let (mut datum, mut valid) = (0, false);
-        sift_pg_base::guard::call_host(|err| unsafe {
+        sift_pg_base::guard::call_host(|err| {
             let inputs = self.inputs.as_ptr();
             sift_rs_two_fold_eval_spine(
                 &mut *self.fold,
@@ -437,6 +443,7 @@ impl<'a> OuterBuilder<'a> {
             _ => None,
         }
     }
+}
 }
 
 fn source_of(output: ArmOutput, typid: u32) -> Source {

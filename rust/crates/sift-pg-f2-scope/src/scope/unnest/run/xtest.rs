@@ -93,9 +93,9 @@ fn map_int_cmp_op(fid: u32) -> Option<u32> {
         _ => None,
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn parse_elem_cmp(q: Option<&PgNode>, st: &CUnStream, allow_kind: bool) -> Result<Option<ParsedConj>, SiftError> {
-    unsafe {
-        let Some((fid, ni, vi, ci, c_node)) = unpack_elem_var_const(q) else {
+            let Some((fid, ni, vi, ci, c_node)) = unpack_elem_var_const(q) else {
             return Ok(None);
         };
         let (col, el) = (vi.i2 - UN_VATT_ELEM, &*st.el);
@@ -145,11 +145,10 @@ fn parse_elem_cmp(q: Option<&PgNode>, st: &CUnStream, allow_kind: bool) -> Resul
             return Ok(Some(ParsedConj { vcol: col, kcol: -1, op, is_text: false, sv: ptr::null(), slen: 0, ival }));
         }
         Ok(None)
-    }
+
 }
 fn parse_jnull_kind(q: Option<&PgNode>, st: &CUnStream) -> Option<c_int> {
-    unsafe {
-        let (fid, _ni, vi, ci, _c_node) = unpack_elem_var_const(q)?;
+            let (fid, _ni, vi, ci, _c_node) = unpack_elem_var_const(q)?;
         if fid != F_INT8EQ || ci.oid != UN_OID_INT8 {
             return None;
         }
@@ -163,11 +162,10 @@ fn parse_jnull_kind(q: Option<&PgNode>, st: &CUnStream) -> Option<c_int> {
             return None;
         }
         Some(col)
-    }
+
 }
 fn parse_conjunct(q: Option<&PgNode>, st: &CUnStream) -> Result<Option<ParsedConj>, SiftError> {
-    unsafe {
-        if let Some(cj) = parse_elem_cmp(q, st, true)? {
+            if let Some(cj) = parse_elem_cmp(q, st, true)? {
             return Ok(Some(cj));
         }
         let mut ni = CUNodeInfo::default();
@@ -196,11 +194,10 @@ fn parse_conjunct(q: Option<&PgNode>, st: &CUnStream) -> Result<Option<ParsedCon
             }
         }
         Ok(None)
-    }
+
 }
 pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
-    unsafe {
-        let x = &*u.x;
+            let x = &*u.x;
         if u.ntests == 0 || x.test_quals.is_null() {
             return Ok(());
         }
@@ -280,11 +277,10 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
         sift_rs_xtest_finalize(xt.rs.cast::<XTestEngine>().as_mut());
         u.xtest = Box::into_raw(xt).cast();
         Ok(())
-    }
+
 }
 pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
-    unsafe {
-        if let Some(xt) = sift_pg_base::guard::take_raw_box(u.xtest.cast::<UnXTestState>()) {
+            if let Some(xt) = sift_pg_base::guard::take_raw_box(u.xtest.cast::<UnXTestState>()) {
             u.xtest = ptr::null_mut();
             let nact = sift_rs_xtest_nactive(xt.rs.cast::<XTestEngine>().as_ref());
             let msg = format!(
@@ -294,11 +290,10 @@ pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
             crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len());
             drop(xt);
         }
-    }
+
 }
 pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CSiftAggStreamIn; UN_XSTREAMS]) -> u32 {
-    unsafe {
-        if u.xtest.is_null() {
+            if u.xtest.is_null() {
             return 0;
         }
         let xt = &mut *u.xtest.cast::<UnXTestState>();
@@ -370,7 +365,7 @@ pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CS
             }
         }
         handled
-    }
+
 }
 pub(crate) fn xtest_materialize_rem(
     u: &mut CUnRun,
@@ -378,8 +373,7 @@ pub(crate) fn xtest_materialize_rem(
     ev: &mut [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS],
     rem: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let x = &*u.x;
+            let x = &*u.x;
         for s in 0..(u.nst.max(0) as usize) {
             let mut need = false;
             for k in 0..(u.ntests.max(0) as usize) {
@@ -408,11 +402,10 @@ pub(crate) fn xtest_materialize_rem(
             }
         }
         Ok(())
-    }
+
 }
 pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
-    unsafe {
-        let words = (b.n as usize).div_ceil(64);
+            let words = (b.n as usize).div_ceil(64);
         MemoryContextReset(u.bcx);
         u.held.fill(0);
         u.failed.fill(0);
@@ -491,5 +484,6 @@ pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), Si
             }
         }
         Ok(())
-    }
+
+}
 }

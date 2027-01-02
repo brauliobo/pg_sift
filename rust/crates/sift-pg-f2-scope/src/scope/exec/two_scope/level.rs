@@ -169,6 +169,7 @@ fn collect<'m>(
     Ok(found.stage)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// Whether the rows of a dimension are exactly the members of `key`.
 fn members_match(dim: &CSiftStarDim, scope: &ScopeHandle, key: i64) -> Result<bool, SiftError> {
     let (rows, shape) = (StarDimView::new(dim), &dim.shape);
@@ -186,8 +187,9 @@ fn members_match(dim: &CSiftStarDim, scope: &ScopeHandle, key: i64) -> Result<bo
     }
     let members = scope.key_members(key)?;
     // SAFETY: the scope gives `n` members.
-    let held = unsafe { opt_slice(members.member, members.n as usize) };
+    let held = { opt_slice(members.member, members.n as usize) };
     Ok(!members.member.is_null() && held.iter().map(|member| *member as i64).eq(rows.exact().iter().copied()))
+}
 }
 
 /// # Safety

@@ -22,9 +22,9 @@ pub(crate) fn nan_col(c: &CUnCol) -> bool {
 fn col_def_arrlen_lane(d: &CColDef) -> bool {
     d.lane == 1 && d.r#type == UN_COLT_INT4
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
-    unsafe {
-        for pb_ptr in list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast()) {
+            for pb_ptr in list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast()) {
             let pb = &*pb_ptr;
             let si = pb.stream as usize;
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
@@ -39,11 +39,10 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
                 path_recheck_rows(&mut u.held, u32::from(b.n), values, valid, offsets, pb.value);
             }
         }
-    }
+
 }
 pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
-    unsafe {
-        let nc = u.ncols as usize;
+            let nc = u.ncols as usize;
         let mask_idx = (opt_slice(u.cols, nc)[i].mask - 1) as usize;
         let mask = &opt_slice(b.masks, u.nmasks as usize)[mask_idx];
         let dst = opt_slice(u.jdata, nc)[i];
@@ -65,7 +64,8 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
                 ..Default::default()
             }));
         }
-    }
+
+}
 }
 pub(crate) use super::member::{
     grow_pg_array, json_column, json_raise_col, member_col, member_column, member_heap_col,
@@ -76,9 +76,9 @@ pub(crate) fn grow_cols(u: &mut CUnRun) -> Result<(), SiftError> {
     }
     grow_pg_array(&mut u.cols, &mut u.cols_cap, 16)
 }
+crate::scope::leaf::pg_safe_fns! {
 fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
-    unsafe {
-        if vatt_is_json(c.attno) {
+            if vatt_is_json(c.attno) {
             return vatt_leaf(c.attno);
         }
         if c.jleaf > 0 {
@@ -98,11 +98,10 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
             }
         }
         first
-    }
+
 }
 pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: bool) -> Result<c_int, SiftError> {
-    unsafe {
-        if !u.format1.is_null() {
+            if !u.format1.is_null() {
             return column_index(u, c, month);
         }
         if c.jmember > 0 {
@@ -192,7 +191,8 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
         }
         *u.cols.add(idx as usize) = uc;
         Ok(idx)
-    }
+
+}
 }
 struct ColsCbArg<'a> {
     u: *mut CUnRun,
@@ -217,16 +217,15 @@ unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_i
         }
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn add_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: bool, takes_nan: bool) -> Result<(), SiftError> {
-    unsafe {
-        let idx = col_index(u, r, c, month)?;
+            let idx = col_index(u, r, c, month)?;
         (*u.cols.add(idx as usize)).nan_refused |= !takes_nan;
         Ok(())
-    }
+
 }
 pub(crate) fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
-    unsafe {
-        let (spec, x) = (&*u.spec, &*u.x);
+            let (spec, x) = (&*u.spec, &*u.x);
         for (i, k) in spec.keys.iter().enumerate() {
             if k.src == UN_SRC_ATTR && k.derive == 0 {
                 let mo = spec_key_bin(spec, i as i32).is_some();
@@ -317,10 +316,10 @@ pub(crate) fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError>
             }
         }
         Ok(())
-    }
+
 }
 pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
-    let (now, st) = unsafe { (u.source_stats(), &mut *u.stats) };
+    let (now, st) = { (u.source_stats(), &mut *u.stats) };
     st.grans += (now.granules_read - since.granules_read) as u64;
     st.grans_pruned_zone += ((now.granules_key_skipped + now.granules_zone_skipped + now.granules_elem_skipped)
         - (since.granules_key_skipped + since.granules_zone_skipped + since.granules_elem_skipped))
@@ -338,6 +337,7 @@ pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
         st.cache.hits[i] += now.cache[i] - since.cache[i];
         st.cache.misses[i] += now.cache[4 + i] - since.cache[4 + i];
     }
+}
 }
 pub unsafe fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
     unsafe {

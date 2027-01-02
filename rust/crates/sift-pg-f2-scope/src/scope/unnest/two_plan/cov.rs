@@ -45,6 +45,7 @@ fn close_stars(opened: &mut [*mut c_void; 32]) {
         unsafe { sift_agg_star_close(&mut *core::mem::replace(star, ptr::null_mut()).cast()) };
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn ts_can_add_inner(
     arms: Option<&PgList>,
     id_attnos: Option<&PgList>,
@@ -55,7 +56,7 @@ pub(crate) fn ts_can_add_inner(
 ) -> Result<(), SiftError> {
     let (arms, id_attnos, cand, cx): (*mut PgList, *mut PgList, *mut c_void, *mut HostMemCtx) =
         (opt_raw(arms), opt_raw(id_attnos), opt_raw(cand), opt_raw(cx));
-    unsafe {
+    {
         *ok_out = false;
         let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms.as_ref()) };
         let (mut wm, mut hm, mut exact_f) = (0, 0, false);
@@ -106,6 +107,7 @@ pub(crate) fn ts_can_add_inner(
         *ok_out = res?;
         Ok(())
     }
+}
 }
 pub(crate) fn ts_cov_inner(
     spec: Option<&sift_abi::handles::SiftAggSpec>,

@@ -96,8 +96,9 @@ fn union_mask(sh: &mut SharedSpec, leaf: c_int) -> usize {
     sh.masks.push(CSiftF2PullMask { leaf });
     sh.masks.len() - 1
 }
+crate::scope::leaf::pg_safe_fns! {
 fn groups_fit(sh: &SharedSpec, arm: &CSiftF2PullSpec) -> bool {
-    for ag in unsafe { sift_pg_base::guard::opt_slice(arm.group, arm.ngroups.max(0) as usize) } {
+    for ag in { sift_pg_base::guard::opt_slice(arm.group, arm.ngroups.max(0) as usize) } {
         if let Some(existing) = sh.groups.iter().find(|sg| same_group(sg, ag)) {
             let mut tmp = *existing;
             for c in 0..(ag.nchild.max(0) as usize) {
@@ -108,6 +109,7 @@ fn groups_fit(sh: &SharedSpec, arm: &CSiftF2PullSpec) -> bool {
         }
     }
     true
+}
 }
 fn union_group(sh: &mut SharedSpec, g: &CSiftF2PullGroup) -> (usize, [usize; SIFT_F2_PULL_MAX_CHILD]) {
     let k = match sh.groups.iter().position(|sg| same_group(sg, g)) {
@@ -125,6 +127,7 @@ fn union_group(sh: &mut SharedSpec, g: &CSiftF2PullGroup) -> (usize, [usize; SIF
     }
     (k, child)
 }
+crate::scope::leaf::pg_safe_fns! {
 fn same_pred_val(t: u8, op: u32, a: &SiftColValue, b: &SiftColValue) -> bool {
     if a.isnull != b.isnull {
         return false;
@@ -132,7 +135,7 @@ fn same_pred_val(t: u8, op: u32, a: &SiftColValue, b: &SiftColValue) -> bool {
     if a.isnull {
         return true;
     }
-    unsafe {
+    {
         if op == SIFT_COL_CMP_JSON_TYPE || op == SIFT_COL_CMP_KEY_EXISTS {
             return a.v.i == b.v.i;
         }
@@ -171,12 +174,11 @@ fn same_pred(sch: Option<&CSiftColSchema>, a: &SiftColPred, b: &SiftColPred) -> 
         return a.vals == b.vals;
     }
     let t = sch_ref.cols()[a.col as usize].r#type;
-    let (av, bv) = unsafe { (opt_slice(a.vals, a.nvals as usize), opt_slice(b.vals, a.nvals as usize)) };
+    let (av, bv) = { (opt_slice(a.vals, a.nvals as usize), opt_slice(b.vals, a.nvals as usize)) };
     av.iter().zip(bv).all(|(va, vb)| same_pred_val(t, a.op, va, vb))
 }
 fn same_prune(sch: Option<&CSiftColSchema>, a: &CSiftColPrune, b: &CSiftColPrune) -> bool {
-    unsafe {
-        if a.npreds != b.npreds
+            if a.npreds != b.npreds
             || a.any != b.any
             || a.nkids != b.nkids
             || a.range_head != b.range_head
@@ -216,11 +218,10 @@ fn same_prune(sch: Option<&CSiftColSchema>, a: &CSiftColPrune, b: &CSiftColPrune
             }
         }
         true
-    }
+
 }
 fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: Option<&CSiftColSchema>) -> bool {
-    unsafe {
-        if !groups_fit(sh, &u.ps) {
+            if !groups_fit(sh, &u.ps) {
             return false;
         }
         let nc = u.ps.ncols.max(0) as usize;
@@ -251,7 +252,8 @@ fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: Option<&C
         let uzones = opt_slice(u.ps.zones, u.ps.nzones.max(0) as usize);
         sh.zones.retain(|sz| uzones.iter().any(|uz| same_prune(sch, sz, uz)));
         true
-    }
+
+}
 }
 /// Whether an arm over Format 1 can read from the scan of the other arms.
 fn shares_format1(sh: &SharedSpec, spec: &CSiftAggSpec, u: &CUnRun) -> bool {

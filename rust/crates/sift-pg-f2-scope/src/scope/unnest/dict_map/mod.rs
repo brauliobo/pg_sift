@@ -176,8 +176,9 @@ fn is_attr_key(xd: &crate::shared::CSiftAggXDim, k: usize) -> bool {
     let c = unnest_class_of_oid(xd.ftype[k]);
     xd.kx[k] == 0 && xd.fsrc[k] == UN_SRC_ATTR && (c == UN_CLS_I32 || c == UN_CLS_I64 || c == UN_CLS_BOOL)
 }
+crate::scope::leaf::pg_safe_fns! {
 fn dict_dim_keys(u: &CUnRun, d: usize) -> Option<(c_int, c_int)> {
-    let x = unsafe { &*u.x };
+    let x = { &*u.x };
     let xd = &x.dim[d];
     if xd.nkeys == 1 {
         return is_elem0_key(x, d, 0).map(|_| (0, -1));
@@ -192,8 +193,7 @@ fn dict_dim_keys(u: &CUnRun, d: usize) -> Option<(c_int, c_int)> {
     None
 }
 pub(crate) fn dict_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
-    unsafe {
-        let (x, spec, p) = (&*u.x, &*u.spec, &*u.pipe);
+            let (x, spec, p) = (&*u.x, &*u.spec, &*u.pipe);
         let fn_id = x.elem.r#fn;
         if fn_id != UN_E_EACH && fn_id != UN_E_EACH_TEXT && fn_id != UN_E_OBJECT_KEYS {
             return Ok(());
@@ -372,11 +372,10 @@ pub(crate) fn dict_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
             && p.semi_slot < 0;
         u.dict_map = Box::into_raw(dm).cast();
         Ok(())
-    }
+
 }
 pub(crate) fn dict_close_inner(u: &mut CUnRun) {
-    unsafe {
-        let Some(mut dm) = sift_pg_base::guard::take_raw_box(u.dict_map.cast::<UnDictMapState>()) else {
+            let Some(mut dm) = sift_pg_base::guard::take_raw_box(u.dict_map.cast::<UnDictMapState>()) else {
             return;
         };
         u.dict_map = ptr::null_mut();
@@ -394,11 +393,10 @@ pub(crate) fn dict_close_inner(u: &mut CUnRun) {
         dm.gcx_reserved = 0;
         MemoryContextDelete(dm.cx);
         drop(dm);
-    }
+
 }
 pub(crate) fn dict_reset_inner(u: &mut CUnRun) {
-    unsafe {
-        if u.dict_map.is_null() {
+            if u.dict_map.is_null() {
             return;
         }
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
@@ -414,15 +412,14 @@ pub(crate) fn dict_reset_inner(u: &mut CUnRun) {
         dm.dict_sv = ptr::null_mut();
         dm.seen = ptr::null_mut();
         dm.dict_keep = ptr::null_mut();
-    }
+
 }
 pub(crate) fn use_dict_inner(
     u: &mut CUnRun,
     dm: &mut UnDictMapState,
     dref: &CSiftGranuleDict,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if dict_cache_valid(Some(dref), dm.dict_gen) {
+            if dict_cache_valid(Some(dref), dm.dict_gen) {
             return Ok(true);
         }
         let nd = (*u.spec).nderive.max(0) as usize;
@@ -511,7 +508,8 @@ pub(crate) fn use_dict_inner(
             }
         }
         Ok(true)
-    }
+
+}
 }
 #[repr(C)]
 #[allow(missing_debug_implementations)]
@@ -611,6 +609,7 @@ pub(super) fn dim_key_parts(
         }
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(super) fn build_dim_key_vec(
     dd: &UnDictDim,
     dict_sv_s: &[CSiftStrView],
@@ -620,8 +619,7 @@ pub(super) fn build_dim_key_vec(
     key_buf: &mut [u8; VEC_LEN * 32 + UN_VEC_PAD],
     mut key_valid: Option<&mut [u64; VEC_WORDS]>,
 ) -> Result<CSiftVec, SiftError> {
-    unsafe {
-        let dense = key_valid.is_none();
+            let dense = key_valid.is_none();
         let dn = dict_sv_s.len() as u32;
         let dst = if dd.dim_ktype == SVEC_STRVIEW { key_sv.as_mut_ptr().cast::<u8>() } else { key_buf.as_mut_ptr() };
         for (i, &code_u32) in codes.iter().enumerate() {
@@ -656,11 +654,10 @@ pub(super) fn build_dim_key_vec(
         let parts =
             dim_key_parts(dd, key_sv, key_buf, key_valid.map(|s| s.as_mut_slice()), codes.len() as u16, dense, typid);
         CSiftVec::from_parts(parts)
-    }
+
 }
 pub(crate) fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo_sl: &[u32]) {
-    unsafe {
-        let dim_p = (&*u.pipe).dim[d];
+            let dim_p = (&*u.pipe).dim[d];
         let (dim, dref) = (&*dim_p, &*dm.dict);
         let dd = &mut dm.dims[d];
         let dn = dref.n as usize;
@@ -699,11 +696,10 @@ pub(crate) fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize,
                 dim_multi_s[code] = u8::from(!dim.unique_keys && row != 0 && dim_next_s[(row - 1) as usize] != 0);
             }
         }
-    }
+
 }
 pub(crate) fn resolve_todo_all(u: &mut CUnRun, dm: &mut UnDictMapState, ntodo: u32) -> Result<(), SiftError> {
-    unsafe {
-        let (nd, dn) = ((&*u.spec).nderive.max(0) as usize, (&*dm.dict).n);
+            let (nd, dn) = ((&*u.spec).nderive.max(0) as usize, (&*dm.dict).n);
         let pgout_p: *mut sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut = u.em.pgout.cast();
         let pgouts = opt_slice_mut(pgout_p, nd);
         for (k, pgout_k) in pgouts.iter_mut().enumerate() {
@@ -747,7 +743,8 @@ pub(crate) fn resolve_todo_all(u: &mut CUnRun, dm: &mut UnDictMapState, ntodo: u
             }
         }
         Ok(())
-    }
+
+}
 }
 pub unsafe fn sift_rs_unnest_dict_open(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, { unsafe { dict_open_inner(&mut *u.cast::<CUnRun>()) } })

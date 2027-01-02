@@ -1,5 +1,5 @@
 use super::unnest_plan::u_pg_node_unpack;
-use super::{host_call, host_run, mut_raw, opt_mut_raw, opt_raw, opt_slice_raw, ref_raw, slice_raw};
+use super::{host_call, host_run, mut_raw, opt_mut_raw, opt_raw, opt_slice_raw, pg_safe_fns, ref_raw, slice_raw};
 use crate::f2::scope::unnest::run::abi::{
     CSiftParPlan, CSiftStarPush, CUHeapIter, CUNodeInfo, CUnRun, UN_BQ_RELID, UN_NODE_CONST, UN_NODE_PARAM, UN_NODE_VAR,
 };
@@ -22,6 +22,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+pg_safe_fns! {
 pub(crate) fn u_pg_try_col_read(
     u: &mut CUnRun,
     p: c_int,
@@ -29,15 +30,14 @@ pub(crate) fn u_pg_try_col_read(
     read_fn: unsafe extern "C" fn(*mut CUnRun, c_int, u32, *mut SiftErrBuf) -> SiftStatus,
     ed_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_run!(leaf::custom_scan::PgCaptureError::new(
+            host_run!(leaf::custom_scan::PgCaptureError::new(
             mut_raw(u),
             mut_raw(ed_out),
             core::ptr::with_exposed_provenance_mut(read_fn as usize),
             p,
             row,
         ))
-    }
+
 }
 pub(crate) fn u_pg_heap_open(
     u: &CUnRun,
@@ -48,7 +48,7 @@ pub(crate) fn u_pg_heap_open(
 ) -> Result<(), SiftError> {
     let ust = &u.st[s as usize];
     let ferr_p: *mut c_void = opt_mut_raw(ferr);
-    unsafe {
+    {
         let (d, isnull) = if !ust.arr.is_null() {
             let ev = host_call!(leaf::custom_scan::ExecEvalExprSwitchContext::new(ust.arr.cast(), u.econtext.cast()))?;
             (ev.value0, ev.flag0)
@@ -87,7 +87,7 @@ pub(crate) fn u_pg_heap_open(
     Ok(())
 }
 pub(crate) fn u_pg_heap_next(u: &CUnRun, h: &CUHeapIter, ev0: &mut CSiftVec, n_out: &mut u32) -> Result<(), SiftError> {
-    unsafe {
+    {
         let ust = &*h.st;
         if !ust.rec.is_null() {
             let rn = host_call!(leaf::custom_scan::AggRecfnNext::new(ust.rec.cast(), u.ccx.cast(), mut_raw(ev0),))?;
@@ -132,7 +132,7 @@ pub(crate) fn u_pg_heap_late_keep(
     keep_out: &mut *const u64,
     late_out: &mut *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    *keep_out = unsafe {
+    *keep_out = {
         host_call!(leaf::custom_scan::AggLateKeep::new(nel, mut_raw(u), ev.as_mut_ptr().cast(), mut_raw(late_out),))
     }?
     .arg0
@@ -149,8 +149,7 @@ pub(crate) fn u_pg_emit_late(
     kind: c_int,
     estg: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_run!(leaf::custom_scan::UnEmitLateRow {
+            host_run!(leaf::custom_scan::UnEmitLateRow {
             index1: kind,
             index2: estg,
             oid1: row,
@@ -160,7 +159,7 @@ pub(crate) fn u_pg_emit_late(
             arg3: opt_slice_raw(read),
             arg4: ferr.map_or(ptr::null_mut(), |p| ref_raw(p)),
         })
-    }
+
 }
 pub(crate) fn u_pg_pipe_gated<T>(
     u: &mut CUnRun,
@@ -170,8 +169,7 @@ pub(crate) fn u_pg_pipe_gated<T>(
     run_fn: unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
     run_arg: &mut T,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_run!(leaf::custom_scan::AggPipeGated::new(
+            host_run!(leaf::custom_scan::AggPipeGated::new(
             set_raise,
             mut_raw(u),
             mut_raw(g),
@@ -179,7 +177,7 @@ pub(crate) fn u_pg_pipe_gated<T>(
             core::ptr::with_exposed_provenance_mut(run_fn as usize),
             mut_raw(run_arg),
         ))
-    }
+
 }
 pub(crate) fn u_pg_heap_val(
     es: Option<&sift_abi::PgExplainState>,
@@ -191,7 +189,7 @@ pub(crate) fn u_pg_heap_val(
     iout: &mut i64,
     fout: &mut f64,
 ) -> Result<(), SiftError> {
-    let (d, isnull) = unsafe {
+    let (d, isnull) = {
         if let Some(es) = es {
             let ev = host_call!(leaf::custom_scan::ExecEvalExprSwitchContext::new(es.as_ptr().cast(), opt_raw(ec)))?;
             (ev.value0, ev.flag0)
@@ -223,15 +221,14 @@ pub(crate) fn u_pg_recfn_values(
     nel: u32,
     late: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_run!(leaf::custom_scan::AggRecfnValues::new(
+            host_run!(leaf::custom_scan::AggRecfnValues::new(
             nel,
             mut_raw(rec),
             cx.as_ptr().cast(),
             ev.as_mut_ptr().cast(),
             mut_raw(late),
         ))
-    }
+
 }
 pub(crate) fn u_pg_row_test_one(
     tests: &mut c_void,
@@ -246,7 +243,7 @@ pub(crate) fn u_pg_row_test_one(
     ferr: Option<&mut *mut c_void>,
     yes_out: &mut bool,
 ) -> Result<(), SiftError> {
-    *yes_out = unsafe {
+    *yes_out = {
         host_call!(leaf::custom_scan::AggRowTestOne {
             index1: k,
             oid1: nel,
@@ -269,12 +266,12 @@ pub(crate) fn u_pg_eval_rhs(
 ) -> Result<Option<(u32, usize, bool)>, SiftError> {
     let rhs_p = rhs.map_or(ptr::null(), ptr::from_ref);
     let mut ni = CUNodeInfo::default();
-    u_pg_node_unpack(unsafe { rhs_p.cast::<sift_abi::PgNode>().as_ref() }, true, &mut ni);
+    u_pg_node_unpack({ rhs_p.cast::<sift_abi::PgNode>().as_ref() }, true, &mut ni);
     if ni.kind == UN_NODE_CONST {
         return Ok(Some((ni.oid, ni.val, ni.b1)));
     }
     let Some(es) = es.filter(|_| ni.kind == UN_NODE_PARAM) else { return Ok(None) };
-    let a = unsafe { host_call!(leaf::custom_scan::ExecEvalExpr::new(2, es.as_ptr().cast(), rhs_p as *mut _)) }?;
+    let a = { host_call!(leaf::custom_scan::ExecEvalExpr::new(2, es.as_ptr().cast(), rhs_p as *mut _)) }?;
     Ok(a.flag0.then_some((a.oid0, a.value0 as usize, a.flag1)))
 }
 pub(crate) fn u_pg_att_map(
@@ -285,7 +282,7 @@ pub(crate) fn u_pg_att_map(
 ) -> i16 {
     let node_p = node.map_or(ptr::null(), ptr::from_ref);
     let mut var = CUNodeInfo::default();
-    unsafe {
+    {
         u_pg_node_unpack(node_p.cast::<sift_abi::PgNode>().as_ref(), true, &mut var);
         if var.kind != UN_NODE_VAR || var.i2 < 1 || (bq && (var.i1 != UN_BQ_RELID || !var.b1)) {
             return 0;
@@ -316,7 +313,7 @@ pub(crate) fn u_pg_op_strategy(
 ) -> Result<c_int, SiftError> {
     let mut req = leaf::primitives::OidIsValid3013::new(13, opno, i32::from(att), host.cast());
     req.arg1 = store as *mut _;
-    unsafe {
+    {
         let query = host_call!(req)?;
         let fam = query.oid0;
         let mut strat = query.index1;
@@ -334,26 +331,26 @@ pub(crate) fn u_pg_text_strategy(opno: u32) -> Result<c_int, SiftError> {
         flag0: true,
         ..Default::default()
     };
-    Ok(unsafe { host_call!(req) }?.index0)
+    Ok({ host_call!(req) }?.index0)
 }
 pub(crate) fn u_pg_commutator(opno: u32) -> Result<u32, SiftError> {
-    Ok(unsafe { host_call!(leaf::primitives::GetCommutator::new(8, opno)) }?.oid0)
+    Ok({ host_call!(leaf::primitives::GetCommutator::new(8, opno)) }?.oid0)
 }
 pub(crate) fn u_pg_get_opcode(opno: u32) -> u32 {
-    unsafe { leaf::primitives::GetOpcode::new(9, opno).query() }.oid0
+    { leaf::primitives::GetOpcode::new(9, opno).query() }.oid0
 }
 pub(crate) fn u_pg_key_value_text(rv: usize, val: &mut SiftColValue) -> Result<(), SiftError> {
-    unsafe { host_run!(leaf::custom_scan::KeyValue::new(rv as u64, mut_raw(val))) }
+    { host_run!(leaf::custom_scan::KeyValue::new(rv as u64, mut_raw(val))) }
 }
 pub(crate) fn u_pg_array_len(datum: usize) -> Result<usize, SiftError> {
     let mut req = leaf::primitives::ArrayGetNitems::default();
     req.value0 = datum as u64;
-    Ok(unsafe { host_call!(req) }?.index0 as usize)
+    Ok({ host_call!(req) }?.index0 as usize)
 }
 pub(crate) fn u_pg_array_values(datum: usize) -> Result<(u32, Vec<usize>), SiftError> {
     let mut req = leaf::primitives::DatumGetArrayTypeP::default();
     req.value0 = datum as u64;
-    let (oid, values) = unsafe {
+    let (oid, values) = {
         let a = host_call!(req)?;
         let n = a.index0.max(0) as usize;
         let datums: *const usize = a.arg0.cast();
@@ -365,8 +362,7 @@ pub(crate) fn u_pg_array_values(datum: usize) -> Result<(u32, Vec<usize>), SiftE
     Ok((oid, values))
 }
 pub(crate) fn u_pg_make_array(elemtype: u32, vals: &mut [usize]) -> Result<Option<(u32, usize)>, SiftError> {
-    unsafe {
-        let at = host_call!(leaf::primitives::GetArrayType::new(2, elemtype))?.oid0;
+            let at = host_call!(leaf::primitives::GetArrayType::new(2, elemtype))?.oid0;
         if at == 0 {
             return Ok(None);
         }
@@ -376,7 +372,7 @@ pub(crate) fn u_pg_make_array(elemtype: u32, vals: &mut [usize]) -> Result<Optio
         req.arg0 = vals.as_mut_ptr().cast();
         let a = host_call!(req)?;
         Ok(Some((at, a.value0 as usize)))
-    }
+
 }
 pub(crate) fn u_pg_rel_meta(
     host: &HostRel,
@@ -385,7 +381,7 @@ pub(crate) fn u_pg_rel_meta(
 ) -> Result<(*const sift_pg_table::types::CSiftF2Store, *mut sift_pg_table::types::CSiftF2Store, bool, c_int), SiftError>
 {
     let store_p = store.map_or(ptr::null(), ptr::from_ref);
-    let (store, hdrless, desc, natts) = unsafe {
+    let (store, hdrless, desc, natts) = {
         let (store, hdrless) = if open_store {
             let sm = host_call!(leaf::primitives::F2StoreOpen::new(host.as_ptr().cast(), true))?;
             (sm.arg3.cast_const().cast(), sm.flag2)
@@ -403,11 +399,11 @@ pub(crate) fn u_pg_rel_desc(
     host: &HostRel,
     has_store: bool,
 ) -> Result<(*mut sift_pg_table::types::CSiftF2Store, c_int), SiftError> {
-    let rm = unsafe { host_call!(leaf::primitives::RelationGetDescr::new(host.as_ptr().cast())) }?;
+    let rm = { host_call!(leaf::primitives::RelationGetDescr::new(host.as_ptr().cast())) }?;
     Ok((rm.arg1.cast(), if has_store { rm.index0 } else { rm.index2 }))
 }
 pub(crate) fn u_pg_where_estate(u: &CUnRun) -> *mut sift_abi::PgExecutorState {
-    let a = unsafe { leaf::custom_scan::AggMemberPath::new(true, ref_raw(u)).query() };
+    let a = { leaf::custom_scan::AggMemberPath::new(true, ref_raw(u)).query() };
     a.arg0.cast()
 }
 pub(crate) fn u_pg_elem_pushes<D>(
@@ -420,7 +416,7 @@ pub(crate) fn u_pg_elem_pushes<D>(
     push: &mut [CSiftStarPush],
     npush_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let a = unsafe {
+    let a = {
         host_call!(leaf::custom_scan::AggStarElemPushes::new(
             ref_raw(x),
             mut_raw(star),
@@ -441,7 +437,7 @@ pub(crate) fn u_pg_elem_leaf_pred(
     v: &mut SiftColValue,
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    *n_out = unsafe {
+    *n_out = {
         host_call!(leaf::custom_scan::AggElemLeafPred::new(ref_raw(el), ref_raw(o), mut_raw(p), mut_raw(v),))
     }?
     .index1;
@@ -464,7 +460,7 @@ pub(crate) fn u_pg_par_setup<S>(
     ar_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let cx_p = cx.as_ptr();
-    unsafe {
+    {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast());
         if !plan_active {
             let unnest = host_call!(scan::NewUnnest::new(
@@ -493,7 +489,7 @@ pub(crate) fn u_pg_gsink_finish<T>(
     ctx: &mut T,
     kept_out: &mut bool,
 ) -> Result<(), SiftError> {
-    *kept_out = unsafe {
+    *kept_out = {
         host_call!(leaf::custom_scan::AggGsinkFull::new(
             done,
             mut_raw(sink),
@@ -505,7 +501,7 @@ pub(crate) fn u_pg_gsink_finish<T>(
     Ok(())
 }
 pub(crate) fn u_pg_err_rethrow(rel: &HostRel, we: &c_void) -> Result<(), SiftError> {
-    unsafe { host_run!(leaf::primitives::ErrRethrow::new(rel.as_ptr().cast(), ref_raw(we))) }
+    { host_run!(leaf::primitives::ErrRethrow::new(rel.as_ptr().cast(), ref_raw(we))) }
 }
 pub(crate) fn u_pg_par_plan_scan(
     heap: &HostRel,
@@ -517,8 +513,7 @@ pub(crate) fn u_pg_par_plan_scan(
     arg: Option<&mut c_void>,
     out: Option<&mut CSiftParPlan>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let scan = host_call!(leaf::custom_scan::IndexBeginscan {
+            let scan = host_call!(leaf::custom_scan::IndexBeginscan {
             arg0: heap.as_ptr().cast(),
             arg1: index.as_ptr().cast(),
             arg2: snap.as_ptr().cast(),
@@ -537,5 +532,6 @@ pub(crate) fn u_pg_par_plan_scan(
         });
         let _es = leaf::custom_scan::IndexEndscan::new(scan.cast()).query();
         res
-    }
+
+}
 }

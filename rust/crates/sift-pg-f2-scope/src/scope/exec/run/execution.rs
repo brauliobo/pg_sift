@@ -28,6 +28,7 @@ pub(crate) struct DimInputs<'a> {
     derived: &'a [CSiftScopeDerivedDim],
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'a> DimInputs<'a> {
     /// # Safety
     /// The arrays prepared for this plan must remain live and unchanged during emission.
@@ -35,7 +36,7 @@ impl<'a> DimInputs<'a> {
         let Some(ex) = ext else { return Self::default() };
         let naggs = sp.naggs.max(0) as usize;
         let ngroups = sp.ngroup_dims.max(0) as usize;
-        unsafe {
+        {
             Self {
                 present: true,
                 codes: opt_slice(ex.fclause_code, naggs),
@@ -66,7 +67,9 @@ impl<'a> DimInputs<'a> {
         Some(DerivedDim { group: self.groups.get(index)?, expr: self.derived.get(index)? })
     }
 }
+}
 
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn pg_scope_join_filter_match(
     sp: &CScopeSpec,
     dx: &CSiftScopeDimExec,
@@ -82,7 +85,7 @@ pub(crate) fn pg_scope_join_filter_match(
     let (jk, slot) = { list_int_pair(refs, idx) };
     let (j, slot) = (jk as usize, slot as usize);
     let joins = spec.dimensions().joins;
-    unsafe {
+    {
         let keys = opt_slice(dx.joins, joins.len());
         let (Some(join), Some(ext), Some(plan)) = (keys.get(j), inputs.joins.get(j), joins.get(j)) else {
             return false;
@@ -98,38 +101,34 @@ pub(crate) fn pg_scope_join_filter_match(
         opt_slice(ptr, len.max(0) as usize).binary_search(&v).is_ok()
     }
 }
+}
 
-#[inline]
 pub(crate) fn pg_scope_phase_visit_map_dim() {
     f2s_pg_phase_visit(PV_MAP_DIM);
 }
 
-#[inline]
 pub(crate) fn pg_scope_phase_visit_merge_sort() {
     f2s_pg_phase_visit(PV_MERGE_SORT);
 }
 
-#[inline]
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn pg_scope_work_mem_half() -> usize {
-    unsafe { crate::c::sift_host_mem_budget_bytes(0, 1, 2) }
+    { crate::c::sift_host_mem_budget_bytes(0, 1, 2) }
 }
 
-#[inline]
 pub(crate) fn pg_scope_ext_w_cur(ext: Option<&CSiftScopeDimExt>) -> Option<&ScopeMonthWindowC> {
-    ext.and_then(|e| unsafe { e.w_cur.as_ref() })
+    ext.and_then(|e| { e.w_cur.as_ref() })
 }
 
-#[inline]
 pub(crate) fn pg_scope_ext_lookup_ptr(ext: Option<&CSiftScopeDimExt>) -> Option<&LookupState> {
-    ext.and_then(|e| unsafe { e.lookup.cast_const().as_ref() })
+    ext.and_then(|e| { e.lookup.cast_const().as_ref() })
+}
 }
 
-#[inline]
 pub(crate) fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
     bucket_ok(sp, grain, bucket)
 }
 
-#[inline]
 pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
     date_utc_bucket_safe(grain, bucket)
 }
@@ -144,18 +143,22 @@ pub(crate) fn pg_scope_dim_group_datum(
     dim_input_datum(sc, dg.dim, dg.r#type, gkey)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn dimension_groups(ext: Option<&CSiftScopeDimExt>, n: usize) -> &[CSiftScopeDimGroupExec] {
-    ext.map_or(&[], |ex| unsafe { opt_slice(ex.groups, n) })
+    ext.map_or(&[], |ex| { opt_slice(ex.groups, n) })
+}
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl CSiftScopeDimGroupExec {
     pub(crate) fn hash_value(&self, value: Datum) -> Result<u32, SiftError> {
-        unsafe { hash1_coll(&mut *self.hash, self.coll, value) }
+        { hash1_coll(&mut *self.hash, self.coll, value) }
     }
 
     pub(crate) fn equal(&self, a: Datum, b: Datum) -> Result<bool, SiftError> {
-        unsafe { eq2_coll(&mut *self.eq, self.coll, a, b) }
+        { eq2_coll(&mut *self.eq, self.coll, a, b) }
     }
+}
 }
 
 #[derive(Clone, Copy)]
@@ -164,13 +167,14 @@ pub(crate) struct DerivedDim<'a> {
     pub group: &'a CSiftScopeDimGroupExec,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'a> DerivedDim<'a> {
     pub(super) fn evaluate(
         self,
         mut input: impl FnMut(&CSiftScopeDerivedInput) -> Result<Option<(Datum, bool)>, SiftError>,
     ) -> Result<(Datum, bool), SiftError> {
         let dd = self.expr;
-        let (slot, inputs) = unsafe {
+        let (slot, inputs) = {
             let slot = dd.slot.as_ref().ok_or_else(|| SiftError::invariant("missing dimension slot"))?;
             (slot, opt_slice(dd.inputs, dd.ninputs.max(0) as usize))
         };
@@ -181,16 +185,17 @@ impl<'a> DerivedDim<'a> {
                 row.push((inp.dim as usize, value));
             }
         }
-        let (mut result, null) = unsafe {
+        let (mut result, null) = {
             slot.store_values(&row)?;
             eval_expr(&mut *dd.state, &*dd.ectx)?
         };
         if !null && !self.group.typbyval {
             result = datum_copy(result, false, self.group.typlen)?.0;
         }
-        reset_expression_context(unsafe { &*dd.ectx });
+        reset_expression_context({ &*dd.ectx });
         Ok((result, null))
     }
+}
 }
 
 pub(crate) fn eval_derived_dim(

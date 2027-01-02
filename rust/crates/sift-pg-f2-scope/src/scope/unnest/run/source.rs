@@ -6,13 +6,14 @@ use crate::shared::{CSiftF2ExtBatch, CSiftF2PullSpec};
 use core::ptr::NonNull;
 use sift_host::SiftError;
 
+crate::scope::leaf::pg_safe_impl! {
 impl CUnRun {
     /// Opens the source for `shared`, the columns of several runs, or for this run alone.
     /// # Safety
     /// The run is open, and `shared` lives until the source ends.
     pub(crate) fn begin_source(&mut self, shared: Option<&CSiftF2PullSpec>) -> Result<(), SiftError> {
         // SAFETY: the caller keeps `shared` alive, and the run owns its source, its spec and its snapshot.
-        unsafe {
+        {
             if let Some(source) = self.format1.as_mut() {
                 return source.begin(None);
             }
@@ -23,7 +24,7 @@ impl CUnRun {
     /// The next batch, which lives until the source reads again.
     pub(crate) fn next_batch(&mut self) -> Result<Option<NonNull<CSiftF2ExtBatch>>, SiftError> {
         // SAFETY: the run owns its source, which `begin_source` opened.
-        let batch = unsafe {
+        let batch = {
             match self.format1.as_mut() {
                 Some(source) => source.next()?.map(NonNull::from),
                 None => NonNull::new(sift_r3_rs_pull_next(self.pull)?.cast_mut()),
@@ -36,7 +37,7 @@ impl CUnRun {
     }
     pub(crate) fn end_source(&mut self) -> Result<(), SiftError> {
         // SAFETY: the run owns its source, which `begin_source` opened.
-        unsafe {
+        {
             match self.format1.as_mut() {
                 Some(source) => source.end(),
                 None => sift_r3_rs_pull_end(self.pull),
@@ -45,11 +46,12 @@ impl CUnRun {
     }
     pub(crate) fn source_stats(&self) -> &CUnPullStats {
         // SAFETY: the run owns its source, and an open pull has statistics.
-        unsafe {
+        {
             match self.format1.as_ref() {
                 Some(source) => source.stats(),
                 None => &*sift_f2_pull_stats(self.pull).cast(),
             }
         }
     }
+}
 }

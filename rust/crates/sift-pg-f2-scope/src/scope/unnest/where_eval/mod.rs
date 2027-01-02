@@ -69,6 +69,7 @@ impl ParsedQuals {
     const EMPTY: Self = Self { preds: ptr::null(), count: 0, state: UN_QUALS_EMPTY, vqual_exact: ptr::null_mut() };
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn parse_quals_ctx(
     host: &sift_abi::HostRel,
     mut u_opt: Option<&mut CUnRun>,
@@ -77,7 +78,7 @@ pub(crate) fn parse_quals_ctx(
     star: &[ScanKeyData],
 ) -> Result<ParsedQuals, SiftError> {
     let where_list = where_list.map_or(ptr::null(), |p| p.as_ptr().cast_const());
-    unsafe {
+    {
         let (es, vqual, vqp) = match u_opt.as_deref() {
             Some(u) => (u_pg_where_estate(u).as_ref(), (*u.spec).vqual, (*u.spec).vqual_prune_n),
             None => (None, ptr::null_mut(), 0),
@@ -246,8 +247,7 @@ pub(crate) fn where_preds_inner(
     ps: &mut CSiftF2PullSpec,
     state_out: &mut u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if u.table {
+            if u.table {
             let (store, ..) = u_pg_rel_meta(&*u.host, None, true)?;
             let cur_cx = u_pg_mcxt_ctx(None, 1);
             let mut q = CSiftStoreQuals::default();
@@ -275,7 +275,7 @@ pub(crate) fn where_preds_inner(
         u.vqual_exact = parsed.vqual_exact.cast();
         *state_out = parsed.state;
         Ok(())
-    }
+
 }
 
 pub(crate) fn elem_preds_inner(
@@ -285,7 +285,7 @@ pub(crate) fn elem_preds_inner(
     ps: &mut CSiftF2PullSpec,
 ) -> Result<(), SiftError> {
     let star = star.map_or(ptr::null_mut(), ptr::from_mut);
-    unsafe {
+    {
         const MAX_P: usize = UN_STAR_MAX_DIMS * UN_STAR_MAX_KEYS;
         let mut elem = [0i32; MAX_P];
         let mut dim: [*const CSiftStarDim; MAX_P] = [ptr::null(); MAX_P];
@@ -380,6 +380,7 @@ pub(crate) fn elem_preds_inner(
         }
         Ok(())
     }
+}
 }
 
 #[derive(Debug)]

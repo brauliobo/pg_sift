@@ -25,6 +25,7 @@ pub(crate) struct ScopeCube<'m> {
     cx: McxtRef<'m>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'m> ScopeCube<'m> {
     pub(crate) fn shape(&self) -> &SiftScopeShapeC {
         &self.raw.shape
@@ -35,18 +36,18 @@ impl<'m> ScopeCube<'m> {
     /// The aggregates of the measures over all rows.
     pub(crate) fn leaves(&self) -> &[SiftScopeLeafAggC] {
         // SAFETY: a filled cube holds one leaf for each measure of its shape, or none at all.
-        unsafe { opt_slice(self.raw.leaf, usize::from(self.raw.shape.nmeas)) }
+        { opt_slice(self.raw.leaf, usize::from(self.raw.shape.nmeas)) }
     }
     /// The number of members in distinct set `d`; `None` when the set was dropped for its size.
     pub(crate) fn member_count(&self, d: usize) -> Option<u32> {
         // SAFETY: a set of a filled cube is null or lives as long as the cube.
-        let set = unsafe { self.raw.dset.get(d).filter(|_| d < usize::from(self.raw.shape.ndsets))?.as_ref() };
+        let set = { self.raw.dset.get(d).filter(|_| d < usize::from(self.raw.shape.ndsets))?.as_ref() };
         set.map_or(Some(0), |set| (!set.overflow).then_some(set.count()))
     }
     /// The members of distinct set `d`, in order.
     pub(crate) fn members(&mut self, d: usize) -> &[i64] {
         assert!(d < usize::from(self.raw.shape.ndsets), "distinct set {d} of a scope cube");
-        scube_dset_ids(&self.raw, d as u32)
+        { scube_dset_ids(&self.raw, d as u32) }
     }
     pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
         self.cx.switch(|| self.raw.merge(&other.raw))
@@ -56,6 +57,7 @@ impl<'m> ScopeCube<'m> {
         let (dim, nk, _, slots) = sift_f2_scope_select_dim(&self.raw, -1, dims)?;
         Some(DimLevel { shape: &self.raw.shape, dim, nk, slots })
     }
+}
 }
 
 /// The groups of a cube over some of its dimensions.
@@ -75,6 +77,7 @@ pub(crate) struct GroupMeasure {
     pub(crate) minmax: Option<(i64, i64)>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'c> DimLevel<'c> {
     pub(crate) fn len(&self) -> usize {
         self.dim.ngroups as usize
@@ -87,11 +90,12 @@ impl<'c> DimLevel<'c> {
         let (shape, nk, groups) = (self.shape, self.nk, self.dim.groups.cast::<u8>());
         let size = scope_rec_size(shape, nk);
         // SAFETY: the grouping holds `ngroups` records of this size, which live as long as the cube.
-        (0..self.len()).map(move |i| unsafe {
+        (0..self.len()).map(move |i| {
             let rec = scope_rec_view(shape, groups.add(i * size), nk);
             LevelGroup { shape, rec, keys: opt_slice(rec.keys, nk as usize) }
         })
     }
+}
 }
 
 pub(crate) struct LevelGroup<'c> {
@@ -100,6 +104,7 @@ pub(crate) struct LevelGroup<'c> {
     pub(crate) keys: &'c [i64],
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl LevelGroup<'_> {
     pub(crate) fn rows(&self) -> u64 {
         self.rec.cnt
@@ -107,7 +112,7 @@ impl LevelGroup<'_> {
     pub(crate) fn measure(&self, slot: usize) -> GroupMeasure {
         assert!(slot < usize::from(self.shape.nmeas), "measure {slot} of a scope group");
         // SAFETY: a record holds a value, and with `minmax` a range, for each measure of the shape.
-        unsafe {
+        {
             let m = &*self.rec.gm.add(slot);
             let minmax = self.shape.minmax.then(|| &*self.rec.ge.add(slot)).map(|ext| (ext.min, ext.max));
             GroupMeasure { nonnull: m.nn, sum: ci128_to_i128(m.val.sum), sum_f: m.val.sum_f, minmax }
@@ -118,8 +123,9 @@ impl LevelGroup<'_> {
         let slot = slot as u32;
         // SAFETY: a record holds the bins of each measure that the shape names for them, in order.
         (self.shape.dim_bins && mm_test(self.shape.bin_meas, slot))
-            .then(|| unsafe { (*self.rec.gb.add(shape_bin_ord(self.shape, slot) as usize)).bin_n })
+            .then(|| { (*self.rec.gb.add(shape_bin_ord(self.shape, slot) as usize)).bin_n })
     }
+}
 }
 
 /// The text of a code in the dictionary of the summary.

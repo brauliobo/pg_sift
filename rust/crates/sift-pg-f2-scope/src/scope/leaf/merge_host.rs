@@ -37,11 +37,12 @@ pub(crate) struct MergeHost {
     pub(crate) budget: usize,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl MergeHost {
     /// `key_type` is the type of the keys, when the rows have one.
     pub(crate) fn new(key_type: Option<Oid>) -> Result<Self, SiftError> {
         // SAFETY: asks for the memory budget of a query, and uses the current context of this scope run.
-        let (budget, run) = unsafe {
+        let (budget, run) = {
             (
                 prim::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 2).query().value0 as usize,
                 McxtRef::from_raw(ptr::null_mut()),
@@ -61,7 +62,7 @@ impl MergeHost {
         };
         if let Some(oid) = key_type {
             // SAFETY: both look up a type of the catalog by its id.
-            let (order, layout) = unsafe {
+            let (order, layout) = {
                 (
                     call_host_init(prim::LookupTypeCache306::new(6, oid), |r, e| r.call(e))?,
                     call_host_init(prim::GetTyplenbyval::new(oid), |r, e| r.call(e))?,
@@ -116,7 +117,7 @@ impl MergeHost {
     /// # Safety
     /// `a` and `b` are values of the key type.
     pub(crate) fn compare(&self, a: Datum, b: Datum) -> Result<i32, SiftError> {
-        let Some(key_cmp) = (unsafe { self.key_cmp.cast::<sift_pg_sys::pg::FmgrInfo>().as_mut() }) else {
+        let Some(key_cmp) = ({ self.key_cmp.cast::<sift_pg_sys::pg::FmgrInfo>().as_mut() }) else {
             return Ok(0);
         };
         // SAFETY: the function compares keys of this type.
@@ -135,7 +136,7 @@ impl MergeHost {
         let (attnos, collations) = ([1i16, 2], [if self.has_key() { C_COLLATION_OID } else { 0 }, 0]);
         let (operators, nulls_first) = ([self.key_lt, INT4_LESS_OP], [false; 2]);
         // SAFETY: the descriptor is made here with its columns, and the arrays hold one entry for each of the at most two sort columns.
-        unsafe {
+        {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let desc = sift_pg_base::pg::guard(|| {
                 sift_pg_sys::pg::tuple_desc(columns.len() as i32, |desc| {
@@ -176,7 +177,7 @@ impl MergeHost {
     pub(crate) fn put(&self, key: Datum, month: i32, payload: &[u8]) -> Result<(), SiftError> {
         let (sort, bytes) = (self.sort()?, 4 + payload.len());
         // SAFETY: the varlena is allocated with its header, and the slot has a column for each value.
-        unsafe {
+        {
             let varlena = pg_mcxt_alloc(Some(self.memory.mcxt()), bytes, 0, false)?.into_raw().cast::<u8>();
             varlena.cast::<u32>().write_unaligned((bytes as u32) << 2);
             sift_pg_base::guard::write_slice(varlena.add(4), payload);
@@ -199,7 +200,7 @@ impl MergeHost {
     pub(crate) fn finish_input(&mut self) -> Result<(), SiftError> {
         let sort = self.sort()?;
         // SAFETY: the sort is open.
-        unsafe { sift_pg_base::pg::tuplesort_performsort(&mut *sort.state.cast()) }
+        { sift_pg_base::pg::tuplesort_performsort(&mut *sort.state.cast()) }
     }
 
     /// The next row in the order of key and month. The key lives until the next call.
@@ -208,13 +209,13 @@ impl MergeHost {
         let column = |i: i32| {
             call_host_init(0u64, |out, err| {
                 // SAFETY: the slot holds a row with the columns of the sort.
-                let (status, value, _) = unsafe { pg_slot_getattr(&*sort.get.cast(), i, err) };
+                let (status, value, _) = { pg_slot_getattr(&*sort.get.cast(), i, err) };
                 *out = value;
                 status
             })
         };
         // SAFETY: the sort is open, and the last column is a value that `put` stored; its bytes stay until the slot is filled again.
-        unsafe {
+        {
             let get = scan::TuplesortGettupleslot::new(sort.state.cast(), sort.get.cast());
             if !call_host_init(get, |r, e| r.call(e))?.flag0 {
                 return Ok(None);
@@ -227,6 +228,7 @@ impl MergeHost {
             Ok(Some((key, month, opt_slice(state.arg0.cast_const().cast(), state.oid0 as usize))))
         }
     }
+}
 }
 
 impl Drop for MergeHost {

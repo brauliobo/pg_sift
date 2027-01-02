@@ -198,10 +198,11 @@
 8	fn	sift_rs_f1_idx_seg_elem_count
 5	fn	sift_rs_f1_idx_seg_hist
 8	fn	sift_rs_f1_maint_set_flag
-5	fn	sift_rs_f1_rdr_live
+4	fn	sift_rs_f1_rdr_live
+5	fn	sift_rs_f1_rdr_seg_hist
 5	fn	sift_rs_f1_rdr_select
-12	fn	sift_rs_f1_rdr_unit_head
-3	fn	sift_rs_f1_rdr_vet_needed
+11	fn	sift_rs_f1_rdr_unit_head
+2	fn	sift_rs_f1_rdr_vet_needed
 3	fn	sift_rs_maint_merge_settled
 1	fn	sift_rs_unit_spare_oldest
 10	fn	sift_scope_members
@@ -227,7 +228,7 @@
 3	fn	tid_to_key
 3	fn	tid_to_key
 4	fn	tl_oldest_impl
-4	fn	tombs_discard_impl
+5	fn	tombs_discard_impl
 2	fn	try_cond_lock_page
 8	fn	try_lock_for_report
 3	fn	try_raise_seg_corrupt

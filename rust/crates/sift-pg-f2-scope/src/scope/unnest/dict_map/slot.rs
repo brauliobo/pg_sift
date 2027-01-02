@@ -245,9 +245,9 @@ pub fn dict_fill_slot_inner(
         Ok(())
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn dict_drv_active(u: &CUnRun, k: usize) -> bool {
-    unsafe {
-        if u.dict_map.is_null() {
+            if u.dict_map.is_null() {
             return false;
         }
         let nd = (*u.spec).nderive.max(0) as usize;
@@ -255,23 +255,24 @@ pub(crate) fn dict_drv_active(u: &CUnRun, k: usize) -> bool {
             return false;
         }
         (*u.dict_map.cast::<UnDictMapState>()).drv[k].active
-    }
+
 }
 pub(crate) fn dict_dim_1key(u: &CUnRun, d: usize) -> bool {
     if u.dict_map.is_null() || d >= UN_STAR_MAX_DIMS {
         return false;
     }
-    let dm = unsafe { &*u.dict_map.cast::<UnDictMapState>() };
+    let dm = { &*u.dict_map.cast::<UnDictMapState>() };
     ((dm.dim_mask >> d) & 1) != 0 && dm.dims[d].dim_1key
 }
 pub(crate) fn dict_dim_2key(u: &CUnRun, d: usize) -> Option<(c_int, c_int, c_int)> {
     if u.dict_map.is_null() || d >= UN_STAR_MAX_DIMS {
         return None;
     }
-    let dm = unsafe { &*u.dict_map.cast::<UnDictMapState>() };
+    let dm = { &*u.dict_map.cast::<UnDictMapState>() };
     if ((dm.dim_mask >> d) & 1) == 0 || dm.dims[d].dim_1key {
         return None;
     }
     let dd = &dm.dims[d];
     Some((dd.attr_slot, dd.attr_key_idx, dd.elem_key_idx))
+}
 }

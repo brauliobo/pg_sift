@@ -65,62 +65,60 @@ pub fn scope_key_list(
     ec: Option<&PgExprContext>,
     n_group_cols: i32,
 ) -> Result<Option<ScopeKeyListOut>, SiftError> {
-    {
-        let mut named: Vec<i64> = Vec::new();
-        let has_key = key_es.is_some();
-        if let Some(es) = key_es {
-            let (d, isnull) =
-                eval_expr(es, ec.ok_or_else(|| SiftError::invariant("scope key has no expression context"))?)?;
-            if !isnull {
-                if !array {
-                    named.push(scope_key_code(key_type, km.as_deref_mut(), d)?);
-                } else {
-                    with_array(d, |_, array| {
-                        for v in array.flatten() {
-                            named.push(scope_key_code(key_type, km.as_deref_mut(), v)?);
-                        }
-                        Ok(())
-                    })?;
-                    let u = sort_dedup(&mut named);
-                    named.truncate(u);
-                }
+    let mut named: Vec<i64> = Vec::new();
+    let has_key = key_es.is_some();
+    if let Some(es) = key_es {
+        let (d, isnull) =
+            eval_expr(es, ec.ok_or_else(|| SiftError::invariant("scope key has no expression context"))?)?;
+        if !isnull {
+            if !array {
+                named.push(scope_key_code(key_type, km.as_deref_mut(), d)?);
+            } else {
+                with_array(d, |_, array| {
+                    for v in array.flatten() {
+                        named.push(scope_key_code(key_type, km.as_deref_mut(), v)?);
+                    }
+                    Ok(())
+                })?;
+                let u = sort_dedup(&mut named);
+                named.truncate(u);
             }
         }
-        let Some(rel_plan) = rel_ps else {
-            return Ok(Some(ScopeKeyListOut { keys: named, ..Default::default() }));
-        };
-        let ng = n_group_cols.max(0) as usize;
-        let mut raw_keys: Vec<i64> = Vec::with_capacity(64);
-        let mut out = ScopeKeyListOut { width: ng, ..Default::default() };
-        while let Some(sl) = child_next(rel_plan)? {
-            let Some(d) = sl.value(0)? else { continue };
-            let typid = slot_column(sl, 0)?.type_id;
-            if raw_keys.len() == SIFT_SCOPE_KEY_REL_MAX_KEYS {
-                return Ok(None);
-            }
-            raw_keys.push(scope_key_code(typid, km.as_deref_mut(), d)?);
-            for c in 0..ng {
-                let value = copy_column(sl, c + 1)?;
-                out.nulls.push(value.is_none());
-                out.vals.push(value.unwrap_or(0));
-            }
-        }
-        if ng == 0 {
-            let u = sort_dedup(&mut raw_keys);
-            raw_keys.truncate(u);
-            out.keys = raw_keys;
-        } else {
-            (out.keys, out.order) = sort_dedup_key_idx(&raw_keys);
-        }
-        if has_key {
-            let (keys, indices) = intersect_sorted_keys(&named, &out.keys, ng > 0);
-            if ng > 0 {
-                out.order = indices.into_iter().map(|i| out.order[i]).collect();
-            }
-            out.keys = keys;
-        }
-        Ok(Some(out))
     }
+    let Some(rel_plan) = rel_ps else {
+        return Ok(Some(ScopeKeyListOut { keys: named, ..Default::default() }));
+    };
+    let ng = n_group_cols.max(0) as usize;
+    let mut raw_keys: Vec<i64> = Vec::with_capacity(64);
+    let mut out = ScopeKeyListOut { width: ng, ..Default::default() };
+    while let Some(sl) = child_next(rel_plan)? {
+        let Some(d) = sl.value(0)? else { continue };
+        let typid = slot_column(sl, 0)?.type_id;
+        if raw_keys.len() == SIFT_SCOPE_KEY_REL_MAX_KEYS {
+            return Ok(None);
+        }
+        raw_keys.push(scope_key_code(typid, km.as_deref_mut(), d)?);
+        for c in 0..ng {
+            let value = copy_column(sl, c + 1)?;
+            out.nulls.push(value.is_none());
+            out.vals.push(value.unwrap_or(0));
+        }
+    }
+    if ng == 0 {
+        let u = sort_dedup(&mut raw_keys);
+        raw_keys.truncate(u);
+        out.keys = raw_keys;
+    } else {
+        (out.keys, out.order) = sort_dedup_key_idx(&raw_keys);
+    }
+    if has_key {
+        let (keys, indices) = intersect_sorted_keys(&named, &out.keys, ng > 0);
+        if ng > 0 {
+            out.order = indices.into_iter().map(|i| out.order[i]).collect();
+        }
+        out.keys = keys;
+    }
+    Ok(Some(out))
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -136,64 +134,62 @@ pub struct KrGroup<'a> {
 }
 
 pub fn scope_group_kr<'a>(sp: &CScopeSpec, rows: &'a ScopeKeyListOut) -> Result<Vec<KrGroup<'a>>, SiftError> {
-    {
-        let keys = &rows.keys;
-        if keys.is_empty() {
-            return Ok(Vec::new());
+    let keys = &rows.keys;
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let nkg = sp.nkey_rel_key_groups.max(0) as usize;
+    let mut ops = Vec::with_capacity(nkg);
+    let key_rel_groups = SpecView::new(sp).key_rel_groups();
+    for kg in key_rel_groups.iter().take(nkg) {
+        let (pair, _, _) = type_ops(kg.r#type)?;
+        ops.push(pair.ok_or_else(|| SiftError::invariant("missing key group operators"))?);
+    }
+    let ht_cap = (keys.len() * 2).next_power_of_two().max(16);
+    let mask = ht_cap - 1;
+    let mut ht = vec![0u32; ht_cap];
+    let mut groups: Vec<KrGroup<'a>> = Vec::new();
+    for (i, &k) in keys.iter().enumerate() {
+        let row = rows.row(i).ok_or_else(|| SiftError::invariant("missing key relation row"))?;
+        let mut hv = 0u32;
+        for c in 0..nkg {
+            let is_null = row.nulls[c];
+            let ch = if is_null { 0x9e37_79b9u32 } else { ops[c].hash(key_rel_groups[c].coll, row.vals[c])? };
+            hv ^= fmix64(u64::from(ch).wrapping_add((c as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))) as u32;
         }
-        let nkg = sp.nkey_rel_key_groups.max(0) as usize;
-        let mut ops = Vec::with_capacity(nkg);
-        let key_rel_groups = SpecView::new(sp).key_rel_groups();
-        for kg in key_rel_groups.iter().take(nkg) {
-            let (pair, _, _) = type_ops(kg.r#type)?;
-            ops.push(pair.ok_or_else(|| SiftError::invariant("missing key group operators"))?);
-        }
-        let ht_cap = (keys.len() * 2).next_power_of_two().max(16);
-        let mask = ht_cap - 1;
-        let mut ht = vec![0u32; ht_cap];
-        let mut groups: Vec<KrGroup<'a>> = Vec::new();
-        for (i, &k) in keys.iter().enumerate() {
-            let row = rows.row(i).ok_or_else(|| SiftError::invariant("missing key relation row"))?;
-            let mut hv = 0u32;
+        let (mut h, mut found) = ((hv as usize) & mask, None);
+        while ht[h] != 0 {
+            let gi = (ht[h] - 1) as usize;
+            let mut same = true;
             for c in 0..nkg {
-                let is_null = row.nulls[c];
-                let ch = if is_null { 0x9e37_79b9u32 } else { ops[c].hash(key_rel_groups[c].coll, row.vals[c])? };
-                hv ^= fmix64(u64::from(ch).wrapping_add((c as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))) as u32;
-            }
-            let (mut h, mut found) = ((hv as usize) & mask, None);
-            while ht[h] != 0 {
-                let gi = (ht[h] - 1) as usize;
-                let mut same = true;
-                for c in 0..nkg {
-                    let (n_a, n_b) = (groups[gi].row.nulls[c], row.nulls[c]);
-                    if n_a != n_b {
-                        same = false;
-                        break;
-                    }
-                    if !n_b && !ops[c].equal(key_rel_groups[c].coll, groups[gi].row.vals[c], row.vals[c])? {
-                        same = false;
-                        break;
-                    }
-                }
-                if same {
-                    found = Some(gi);
+                let (n_a, n_b) = (groups[gi].row.nulls[c], row.nulls[c]);
+                if n_a != n_b {
+                    same = false;
                     break;
                 }
-                h = (h + 1) & mask;
-            }
-            let gi = match found {
-                Some(g) => g,
-                None => {
-                    let g = groups.len();
-                    groups.push(KrGroup { row, keys: Vec::new() });
-                    ht[h] = (g + 1) as u32;
-                    g
+                if !n_b && !ops[c].equal(key_rel_groups[c].coll, groups[gi].row.vals[c], row.vals[c])? {
+                    same = false;
+                    break;
                 }
-            };
-            groups[gi].keys.push(k);
+            }
+            if same {
+                found = Some(gi);
+                break;
+            }
+            h = (h + 1) & mask;
         }
-        Ok(groups)
+        let gi = match found {
+            Some(g) => g,
+            None => {
+                let g = groups.len();
+                groups.push(KrGroup { row, keys: Vec::new() });
+                ht[h] = (g + 1) as u32;
+                g
+            }
+        };
+        groups[gi].keys.push(k);
     }
+    Ok(groups)
 }
 
 #[inline]
@@ -224,6 +220,7 @@ fn finish_conv_bound(t: i64, ovf: i32, strat: i32, upper: bool, out: &mut i64, h
     finish_dst_bound(v, val, clr, out, hi_max)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn eval_bound(
     ec: &PgExprContext,
     coltype: Oid,
@@ -234,94 +231,96 @@ fn eval_bound(
     out: &mut i64,
     hi_max: Option<&mut bool>,
 ) -> Result<i32, SiftError> {
-    if (strat & UTC_ONLY_BOUND) != 0 {
-        if !tz_is_utc() {
-            return Ok(BOUND_FALLBACK);
+            if (strat & UTC_ONLY_BOUND) != 0 {
+            if !tz_is_utc() {
+                return Ok(BOUND_FALLBACK);
+            }
+            strat &= !UTC_ONLY_BOUND;
         }
-        strat &= !UTC_ONLY_BOUND;
-    }
-    let (d, isnull) = eval_expr(e, ec)?;
-    if isnull {
-        return Ok(BOUND_EMPTY);
-    }
-    let neg_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOBEGIN } else { (d as i64) == DT_NOBEGIN };
-    let pos_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOEND } else { (d as i64) == DT_NOEND };
-    if neg_inf || pos_inf {
-        let (v, val, hm) = eval_inf_bound(neg_inf, coltype == DATEOID, strat, upper);
-        if v == BOUND_OK {
-            *out = val;
-            if upper {
-                if let Some(hmp) = hi_max {
-                    *hmp = hm;
+        let (d, isnull) = eval_expr(e, ec)?;
+        if isnull {
+            return Ok(BOUND_EMPTY);
+        }
+        let neg_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOBEGIN } else { (d as i64) == DT_NOBEGIN };
+        let pos_inf = if btype == DATEOID { (d as i32) == DATEVAL_NOEND } else { (d as i64) == DT_NOEND };
+        if neg_inf || pos_inf {
+            let (v, val, hm) = eval_inf_bound(neg_inf, coltype == DATEOID, strat, upper);
+            if v == BOUND_OK {
+                *out = val;
+                if upper {
+                    if let Some(hmp) = hi_max {
+                        *hmp = hm;
+                    }
                 }
             }
+            return Ok(v);
         }
-        return Ok(v);
-    }
-    if coltype == DATEOID {
-        if btype == DATEOID || btype == TIMESTAMPOID {
-            let raw = if btype == DATEOID { i64::from(d as i32) } else { d as i64 };
-            let (v, val) = eval_date_col_bound(btype == DATEOID, raw, strat);
-            return Ok(finish_dst_bound(v, val, upper, out, hi_max));
-        }
-        let t = d as i64;
-        if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
-            return Ok(BOUND_FALLBACK);
-        }
-        let mut day = f2s_pg_tz_op(3, t)?.0 as i32;
-        while is_valid_date(day - 1) && f2s_pg_tz_op(0, i64::from(day))?.0 > t {
-            day -= 1;
-        }
-        while is_valid_date(day + 1) && f2s_pg_tz_op(0, i64::from(day + 1))?.0 <= t {
-            day += 1;
-        }
-        let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
-            i64::from(day) + 1
-        } else if f2s_pg_tz_op(0, i64::from(day))?.0 == t {
-            i64::from(day)
-        } else {
-            i64::from(day) + 1
-        };
-        let Some(mul) = day_bound.checked_mul(USECS_PER_DAY) else {
-            return Ok(BOUND_FALLBACK);
-        };
-        return Ok(finish_dst_bound(BOUND_OK, mul, upper, out, hi_max));
-    }
-    if coltype == TIMESTAMPOID {
-        if btype == TIMESTAMPTZOID {
-            let tz_b = d as i64;
-            let (v, val, clr) = if tz_is_utc() {
-                eval_tz_to_ts_dst(tz_b, 1, 0, 0, 0, strat, upper)
+        if coltype == DATEOID {
+            if btype == DATEOID || btype == TIMESTAMPOID {
+                let raw = if btype == DATEOID { i64::from(d as i32) } else { d as i64 };
+                let (v, val) = eval_date_col_bound(btype == DATEOID, raw, strat);
+                return Ok(finish_dst_bound(v, val, upper, out, hi_max));
+            }
+            let t = d as i64;
+            if t <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || t >= END_TIMESTAMP - 2 * USECS_PER_DAY {
+                return Ok(BOUND_FALLBACK);
+            }
+            let mut day = f2s_pg_tz_op(3, t)?.0 as i32;
+            while is_valid_date(day - 1) && f2s_pg_tz_op(0, i64::from(day))?.0 > t {
+                day -= 1;
+            }
+            while is_valid_date(day + 1) && f2s_pg_tz_op(0, i64::from(day + 1))?.0 <= t {
+                day += 1;
+            }
+            let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
+                i64::from(day) + 1
+            } else if f2s_pg_tz_op(0, i64::from(day))?.0 == t {
+                i64::from(day)
             } else {
-                if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY {
-                    return Ok(BOUND_FALLBACK);
-                }
-                let (from1, off0, off1, nz) = f2s_pg_tz_op(5, tz_b)?;
-                if nz < 0 {
-                    return Ok(BOUND_FALLBACK);
-                }
-                eval_tz_to_ts_dst(tz_b, nz, from1, off0, off1, strat, upper)
+                i64::from(day) + 1
             };
-            return Ok(finish_dst_bound(v, val, clr, out, hi_max));
+            let Some(mul) = day_bound.checked_mul(USECS_PER_DAY) else {
+                return Ok(BOUND_FALLBACK);
+            };
+            return Ok(finish_dst_bound(BOUND_OK, mul, upper, out, hi_max));
         }
-        let (t, ovf) = if btype == TIMESTAMPOID {
+        if coltype == TIMESTAMPOID {
+            if btype == TIMESTAMPTZOID {
+                let tz_b = d as i64;
+                let (v, val, clr) = if tz_is_utc() {
+                    eval_tz_to_ts_dst(tz_b, 1, 0, 0, 0, strat, upper)
+                } else {
+                    if tz_b <= MIN_TIMESTAMP + 2 * USECS_PER_DAY || tz_b >= END_TIMESTAMP - 2 * USECS_PER_DAY {
+                        return Ok(BOUND_FALLBACK);
+                    }
+                    let (from1, off0, off1, nz) = f2s_pg_tz_op(5, tz_b)?;
+                    if nz < 0 {
+                        return Ok(BOUND_FALLBACK);
+                    }
+                    eval_tz_to_ts_dst(tz_b, nz, from1, off0, off1, strat, upper)
+                };
+                return Ok(finish_dst_bound(v, val, clr, out, hi_max));
+            }
+            let (t, ovf) = if btype == TIMESTAMPOID {
+                (d as i64, 0)
+            } else {
+                let (r, _, _, o) = f2s_pg_tz_op(1, i64::from(d as i32))?;
+                (r, o)
+            };
+            return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
+        }
+        let (t, ovf) = if btype == TIMESTAMPTZOID {
             (d as i64, 0)
+        } else if btype == DATEOID {
+            let (r, _, _, o) = f2s_pg_tz_op(0, i64::from(d as i32))?;
+            (r, o)
         } else {
-            let (r, _, _, o) = f2s_pg_tz_op(1, i64::from(d as i32))?;
+            let (r, _, _, o) = f2s_pg_tz_op(2, d as i64)?;
             (r, o)
         };
-        return Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max));
-    }
-    let (t, ovf) = if btype == TIMESTAMPTZOID {
-        (d as i64, 0)
-    } else if btype == DATEOID {
-        let (r, _, _, o) = f2s_pg_tz_op(0, i64::from(d as i32))?;
-        (r, o)
-    } else {
-        let (r, _, _, o) = f2s_pg_tz_op(2, d as i64)?;
-        (r, o)
-    };
-    Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
+        Ok(finish_conv_bound(t, ovf, strat, upper, out, hi_max))
+
+}
 }
 
 pub fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
@@ -337,75 +336,78 @@ pub fn bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftE
     }))
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<Datum, SiftError> {
-    let start = bucket_start(grain, bucket);
-    if sp.month_shifted {
-        if start == DT_NOBEGIN || start == DT_NOEND {
-            return Ok(if sp.month_type == DATEOID {
-                let d = if start == DT_NOBEGIN { DATEVAL_NOBEGIN } else { DATEVAL_NOEND };
-                sift_abi::datum::from_i32(d)
+            let start = bucket_start(grain, bucket);
+        if sp.month_shifted {
+            if start == DT_NOBEGIN || start == DT_NOEND {
+                return Ok(if sp.month_type == DATEOID {
+                    let d = if start == DT_NOBEGIN { DATEVAL_NOBEGIN } else { DATEVAL_NOEND };
+                    sift_abi::datum::from_i32(d)
+                } else {
+                    start as Datum
+                });
+            }
+            let (op, arg) = if sp.month_type == DATEOID {
+                if sp.month_zoned { (9, start) } else { (10, start / USECS_PER_DAY) }
+            } else if sp.month_type == TIMESTAMPTZOID {
+                if sp.time_type == DATEOID && !sp.month_utc { (12, start / USECS_PER_DAY) } else { (11, start) }
             } else {
-                start as Datum
-            });
+                (14, start)
+            };
+            f2s_pg_datum_op(op, 0.0, 0, arg, sp.shift_months, sp.shift_days, sp.shift_time)
+        } else if sp.month_type == DATEOID {
+            let d = if start == DT_NOBEGIN {
+                DATEVAL_NOBEGIN
+            } else if start == DT_NOEND {
+                DATEVAL_NOEND
+            } else {
+                (start / USECS_PER_DAY) as i32
+            };
+            Ok(sift_abi::datum::from_i32(d))
+        } else if sp.month_type == TIMESTAMPTZOID && sp.time_type == DATEOID && !sp.month_utc {
+            let d = if start == DT_NOBEGIN {
+                DATEVAL_NOBEGIN
+            } else if start == DT_NOEND {
+                DATEVAL_NOEND
+            } else {
+                (start / USECS_PER_DAY) as i32
+            };
+            f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0)
+        } else {
+            Ok(start as Datum)
         }
-        let (op, arg) = if sp.month_type == DATEOID {
-            if sp.month_zoned { (9, start) } else { (10, start / USECS_PER_DAY) }
-        } else if sp.month_type == TIMESTAMPTZOID {
-            if sp.time_type == DATEOID && !sp.month_utc { (12, start / USECS_PER_DAY) } else { (11, start) }
-        } else {
-            (14, start)
-        };
-        f2s_pg_datum_op(op, 0.0, 0, arg, sp.shift_months, sp.shift_days, sp.shift_time)
-    } else if sp.month_type == DATEOID {
-        let d = if start == DT_NOBEGIN {
-            DATEVAL_NOBEGIN
-        } else if start == DT_NOEND {
-            DATEVAL_NOEND
-        } else {
-            (start / USECS_PER_DAY) as i32
-        };
-        Ok(sift_abi::datum::from_i32(d))
-    } else if sp.month_type == TIMESTAMPTZOID && sp.time_type == DATEOID && !sp.month_utc {
-        let d = if start == DT_NOBEGIN {
-            DATEVAL_NOBEGIN
-        } else if start == DT_NOEND {
-            DATEVAL_NOEND
-        } else {
-            (start / USECS_PER_DAY) as i32
-        };
-        f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0)
-    } else {
-        Ok(start as Datum)
-    }
+
 }
 
 pub fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
-    if tz_is_utc() {
-        return Ok(true);
-    }
-    if grain == GRAIN_DAY {
-        if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) {
+            if tz_is_utc() {
             return Ok(true);
         }
-        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
-        return Ok(ovf0 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t0));
-    }
-    if grain == GRAIN_WEEK {
-        if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) - 7 {
-            return Ok(true);
+        if grain == GRAIN_DAY {
+            if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) {
+                return Ok(true);
+            }
+            let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
+            return Ok(ovf0 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t0));
         }
-        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
-        let (t1, _, _, ovf1) = f2s_pg_tz_op(0, i64::from(bucket + 6))?;
-        return Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1));
-    }
-    let start = bucket_start(grain, bucket);
-    let end = bucket_end(grain, bucket);
-    if start <= i64::MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP {
-        return Ok(start <= i64::MIN || start >= END_TIMESTAMP);
-    }
-    let (t0, _, _, ovf0) = f2s_pg_tz_op(0, start / USECS_PER_DAY)?;
-    let (t1, _, _, ovf1) = f2s_pg_tz_op(0, end / USECS_PER_DAY - 1)?;
-    Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
+        if grain == GRAIN_WEEK {
+            if bucket <= scope_day_of(i64::MIN) || bucket >= scope_day_of(i64::MAX) - 7 {
+                return Ok(true);
+            }
+            let (t0, _, _, ovf0) = f2s_pg_tz_op(0, i64::from(bucket))?;
+            let (t1, _, _, ovf1) = f2s_pg_tz_op(0, i64::from(bucket + 6))?;
+            return Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1));
+        }
+        let start = bucket_start(grain, bucket);
+        let end = bucket_end(grain, bucket);
+        if start <= i64::MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP {
+            return Ok(start <= i64::MIN || start >= END_TIMESTAMP);
+        }
+        let (t0, _, _, ovf0) = f2s_pg_tz_op(0, start / USECS_PER_DAY)?;
+        let (t1, _, _, ovf1) = f2s_pg_tz_op(0, end / USECS_PER_DAY - 1)?;
+        Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
+
 }
 
 pub fn month_window(
@@ -415,8 +417,7 @@ pub fn month_window(
     period: usize,
     w: &mut ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        *w = ScopeMonthWindowC {
+            *w = ScopeMonthWindowC {
             ranged: false,
             empty: false,
             has_lo: false,
@@ -471,14 +472,14 @@ pub fn month_window(
             w.last = scope_month_of(w.hi - 1);
         }
         Ok(spec.by_month || !w.has_lo || w.hi_max || i64::from(w.last) - i64::from(w.first) < MONTH_WINDOW_MAX)
-    }
+
 }
 
 pub fn apply_period_shift(scopes: Option<&PgList>, spec0: &mut CScopeSpec, period: i32) {
     let scopes_p = scopes.map_or(ptr::null(), ptr::from_ref);
-    let scopes_it = unsafe { list_iter_ptr::<CScopeSpec>(scopes_p.cast()) };
+    let scopes_it = { list_iter_ptr::<CScopeSpec>(scopes_p.cast()) };
     for spec in core::iter::once(ptr::from_mut(spec0)).chain(scopes_it) {
-        let spec = unsafe { &mut *spec };
+        let spec = { &mut *spec };
         let Some(&shift) = usize::try_from(period).ok().and_then(|at| spec.period_shifts().get(at)) else {
             return;
         };
@@ -487,4 +488,5 @@ pub fn apply_period_shift(scopes: Option<&PgList>, spec0: &mut CScopeSpec, perio
         spec.shift_days = shift.day;
         spec.shift_time = shift.time;
     }
+}
 }

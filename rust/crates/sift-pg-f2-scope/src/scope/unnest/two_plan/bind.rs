@@ -27,15 +27,16 @@ unsafe extern "C" fn same_col_cb(arg: *mut c_void, a: *const CSiftAggCol, b: *co
         same_col(ctx.arm, ctx.base, &*a, &*b)
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn same_resid(arm: &StreamArm, base: &CSiftAggSpec, l: Option<&PgList>, r: Option<&PgList>) -> bool {
     let mut ctx = SameColCtx { arm, base };
-    t_pg_same_resid(unsafe { &*arm.state }, unsafe { &*base.ext }, l, r, same_col_cb, &mut ctx)
+    t_pg_same_resid({ &*arm.state }, { &*base.ext }, l, r, same_col_cb, &mut ctx)
 }
 fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     if a.src != b.src || a.typid != b.typid || a.scale != b.scale {
         return false;
     }
-    unsafe {
+    {
         let spec = &*(*arm.state).spec;
         if a.src == UN_SRC_DIM {
             return if a.dim == UN_JOINED_DIM {
@@ -73,6 +74,7 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         true
     }
 }
+}
 fn same_pay(a: StarDimView<'_>, ap: usize, b: StarDimView<'_>, bp: usize) -> bool {
     if a.pay_class(ap) != b.pay_class(bp) {
         return false;
@@ -92,9 +94,9 @@ fn same_pay(a: StarDimView<'_>, ap: usize, b: StarDimView<'_>, bp: usize) -> boo
         a.rows().all(|r| a.value(ap, r) == b.value(bp, r))
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
-    unsafe {
-        let (x, y, n) = (&a.shape, &b.shape, a.nrows as usize);
+            let (x, y, n) = (&a.shape, &b.shape, a.nrows as usize);
         if x.mode != y.mode
             || x.nkeys != y.nkeys
             || x.null_safe != y.null_safe
@@ -161,7 +163,8 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
             }
         }
         true
-    }
+
+}
 }
 unsafe fn bind_dim(
     arm: &mut StreamArm,
@@ -250,9 +253,9 @@ fn in_isect(ds: &[*const CSiftStarDim], s: &CSiftStarDim, r: u32) -> bool {
     }
     true
 }
+crate::scope::leaf::pg_safe_fns! {
 fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<(), SiftError> {
-    unsafe {
-        *ok_out = false;
+            *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
         let base_state = &*plan.arms[plan.base_idx].state;
         let bspec = &*base_state.spec;
@@ -458,11 +461,10 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
         let res_ptr = plan.resid;
         *ok_out = same_resid(&plan.arms[arm_idx], bspec, common.cast::<PgList>().as_ref(), res_ptr.as_ref());
         Ok(())
-    }
+
 }
 pub(crate) fn two_stream_bind_inner(plan: &mut StreamPlan, ok_out: &mut bool) -> Result<(), SiftError> {
-    unsafe {
-        *ok_out = false;
+            *ok_out = false;
         let (bi, mut b_ok) = (plan.base_idx, false);
         bind_arm(plan, bi, &mut b_ok)?;
         if !b_ok {
@@ -510,5 +512,6 @@ pub(crate) fn two_stream_bind_inner(plan: &mut StreamPlan, ok_out: &mut bool) ->
         plan.nchildren = dag.nchildren;
         *ok_out = true;
         Ok(())
-    }
+
+}
 }

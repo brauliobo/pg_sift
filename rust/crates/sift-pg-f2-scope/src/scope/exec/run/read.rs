@@ -23,8 +23,9 @@ pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
     }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn pg_scope_dset_ids(cube: &SiftScopeCubeAccC, d: u32) -> &[i64] {
-    scube_dset_ids(cube, d)
+    { scube_dset_ids(cube, d) }
 }
 
 pub(crate) fn pg_scope_em_day_presence(
@@ -41,7 +42,7 @@ pub(crate) fn pg_scope_em_day_presence(
     hit: &mut bool,
 ) -> Result<(), SiftError> {
     let mut any_row = false;
-    unsafe {
+    {
         crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence(
             ptr::from_ref(sc.meta()).cast(),
             id,
@@ -73,8 +74,7 @@ pub(crate) fn pg_scope_em_month_presence(
     skip: &mut SiftMeasMaskC,
     hit: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_presence(
+            crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_presence(
             sc.meta(),
             id,
             mo_lo,
@@ -87,7 +87,8 @@ pub(crate) fn pg_scope_em_month_presence(
             skip,
             hit,
         )
-    }
+
+}
 }
 
 pub(crate) fn emit_empty_map(sp: &CScopeSpec, key: Datum, arg: &mut PgCustomScanState) -> Result<(), SiftError> {

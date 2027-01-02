@@ -405,10 +405,12 @@ pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
     }
     -1
 }
+crate::scope::leaf::pg_safe_fns! {
 #[inline]
 pub fn flag_slot(u: &CUnRun, k: usize) -> usize {
-    let nd = unsafe { (*u.spec).nderive.max(0) as usize };
+    let nd = { (*u.spec).nderive.max(0) as usize };
     u.ncols as usize + u.nel as usize + nd + k
+}
 }
 pub use sift_pg_base::abi::consts_shared::{
     vatt_is_int_cast, vatt_is_json, vatt_is_member, vatt_is_presence, vatt_is_type, vatt_leaf,

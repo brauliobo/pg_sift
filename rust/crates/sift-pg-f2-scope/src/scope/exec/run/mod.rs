@@ -106,6 +106,7 @@ impl Default for OpenSource<'_> {
     }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn open_nth_source<'a>(
     st_ref: &mut PgCustomScanState,
     estate: &'a PgExecutorState,
@@ -114,8 +115,7 @@ fn open_nth_source<'a>(
     span: ScopeSpanC,
     os: &mut OpenSource<'a>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let (st, mut cm) = pg::scan_parts(st_ref);
+            let (st, mut cm) = pg::scan_parts(st_ref);
         let spec_p = list_nth(st.scopes.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr().cast::<CScopeSpec>();
         let spec = &*spec_p;
         st.spec = spec_p;
@@ -192,7 +192,7 @@ fn open_nth_source<'a>(
         })();
         crate::host::sift_errctx_pop(&mut ctx);
         res
-    }
+
 }
 
 fn prepare_dimensions(
@@ -204,7 +204,7 @@ fn prepare_dimensions(
 ) -> Result<i32, SiftError> {
     let st = { state_tail(scan) };
     let (mut dx, mut ext, mut derived) = (st.dx, st.dim_ext, st.derived);
-    let cx = unsafe { st.query_cx.cast::<HostMemCtx>().as_ref() };
+    let cx = { st.query_cx.cast::<HostMemCtx>().as_ref() };
     let result =
         { dim_prepare_common(scan, spec, scope, &mut dx, use_ext.then_some(&mut ext), retry, cx, &mut derived) };
     let st = { state_tail(scan) };
@@ -217,8 +217,7 @@ fn read_one_source(
     w: &ScopeMonthWindowC,
     os: &mut OpenSource<'_>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(open) = os.sc.as_mut() else { return Ok(false) };
+            let Some(open) = os.sc.as_mut() else { return Ok(false) };
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
         let rel = os.rel.as_ref().ok_or_else(|| SiftError::invariant("missing scope relation"))?;
         let rid = rel.oid();
@@ -346,7 +345,8 @@ fn read_one_source(
         })();
         crate::host::sift_errctx_pop(&mut ctx);
         res
-    }
+
+}
 }
 
 fn read_open_sources(
@@ -355,52 +355,50 @@ fn read_open_sources(
     opened: &mut [OpenSource<'_>],
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
-    {
-        let st = state_tail(st_ref);
-        let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
-        let mut merge = if opened.len() == 1 { None } else { Some(ScopeMerge::new(Some(spec))?) };
-        st.merge = merge.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
-        st.w_cur = w;
-        let mut read = Ok(true);
-        for os in opened.iter_mut() {
-            read = read_one_source(st_ref, w, os);
-            if !matches!(read, Ok(true)) {
-                break;
-            }
+    let st = state_tail(st_ref);
+    let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
+    let mut merge = if opened.len() == 1 { None } else { Some(ScopeMerge::new(Some(spec))?) };
+    st.merge = merge.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
+    st.w_cur = w;
+    let mut read = Ok(true);
+    for os in opened.iter_mut() {
+        read = read_one_source(st_ref, w, os);
+        if !matches!(read, Ok(true)) {
+            break;
         }
-        let st = state_tail(st_ref);
-        saved.restore(st);
-        st.merge = ptr::null_mut();
-        let ok = read.inspect_err(|_| st.w_cur = ptr::null())?;
-        let emitted = match merge {
-            Some(merge) if ok => {
-                let dset1_meas = merge.dset1_meas();
-                st.dset1_meas = dset1_meas;
-                merge.emit(|key, month, cube, _| emit_row(st_ref, key, month, cube)).and_then(|()| {
-                    let st = state_tail(st_ref);
-                    let scalar = SpecView::new(spec).is_scalar();
-                    if dset1_meas != -2 && !st.inexact && st.nrows == 0 && scalar {
-                        emit_row(st_ref, 0, 0, scube_none())?;
-                    }
-                    Ok(!state_tail(st_ref).inexact)
-                })
-            }
-            _ => Ok(ok && !st.inexact),
-        };
-        let st = state_tail(st_ref);
-        st.w_cur = ptr::null();
-        st.dset1_meas = -1;
-        emitted
     }
+    let st = state_tail(st_ref);
+    saved.restore(st);
+    st.merge = ptr::null_mut();
+    let ok = read.inspect_err(|_| st.w_cur = ptr::null())?;
+    let emitted = match merge {
+        Some(merge) if ok => {
+            let dset1_meas = merge.dset1_meas();
+            st.dset1_meas = dset1_meas;
+            merge.emit(|key, month, cube, _| emit_row(st_ref, key, month, cube)).and_then(|()| {
+                let st = state_tail(st_ref);
+                let scalar = SpecView::new(spec).is_scalar();
+                if dset1_meas != -2 && !st.inexact && st.nrows == 0 && scalar {
+                    emit_row(st_ref, 0, 0, scube_none())?;
+                }
+                Ok(!state_tail(st_ref).inexact)
+            })
+        }
+        _ => Ok(ok && !st.inexact),
+    };
+    let st = state_tail(st_ref);
+    st.w_cur = ptr::null();
+    st.dset1_meas = -1;
+    emitted
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn close_sources(
     st_ref: &mut PgCustomScanState,
     saved: SavedSource,
     opened: &mut [OpenSource<'_>],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let st = state_tail(st_ref);
+            let st = state_tail(st_ref);
         let mut closed = Ok(());
         for os in opened.iter_mut() {
             if let Some(sc) = os.sc.take() {
@@ -421,7 +419,7 @@ fn close_sources(
         st.merge = ptr::null_mut();
         st.set_key_row(None);
         closed
-    }
+
 }
 
 fn finish_run(
@@ -432,8 +430,7 @@ fn finish_run(
     period_cx: Option<sift_pg_base::pg::PgMemCtx<'_>>,
     mcxt: sift_pg_base::pg::PgMcxtGuard,
 ) {
-    unsafe {
-        let st = state_tail(st_ref);
+            let st = state_tail(st_ref);
         st.from_summary = from_summary;
         if let Some(msg) = fallback
             && st.fallback.is_null()
@@ -452,12 +449,11 @@ fn finish_run(
         drop(mcxt);
         drop(period_cx);
         drop(open_cx);
-    }
+
 }
 
 fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorState) -> Result<(), SiftError> {
-    unsafe {
-        let st = state_tail(st_ref);
+            let st = state_tail(st_ref);
         let spec_p = st.spec;
         let spec = &*spec_p;
         let nperiods = spec.nperiods;
@@ -634,7 +630,8 @@ fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorState) -> R
         }
         finish_run(st_ref, from_summary, fallback, open_cx, period_cx, mcxt);
         res
-    }
+
+}
 }
 
 pub extern "C" fn sift_rs_scope_run(

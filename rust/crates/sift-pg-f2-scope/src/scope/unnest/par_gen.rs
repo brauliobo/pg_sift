@@ -28,9 +28,9 @@ fn is_int_cls(typid: u32) -> bool {
     let c = agg_class_of_oid(typid);
     c == UN_CLS_I32 || c == UN_CLS_I64 || c == UN_CLS_BOOL
 }
+crate::scope::leaf::pg_safe_fns! {
 fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
-    unsafe {
-        let (p, x, spec) = (&*u.pipe, &*u.x, &*u.spec);
+            let (p, x, spec) = (&*u.pipe, &*u.x, &*u.spec);
         let cls = agg_class_of_oid(typid);
         if ps < 0 {
             return None;
@@ -71,13 +71,13 @@ fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
             }
         }
         None
-    }
+
 }
 pub(super) fn build_par_plan(u: &CUnRun, sh: &mut CSiftParWordShape) -> Option<UnParPlan> {
     if u.pipe.is_null() {
         return None;
     }
-    let (sp, p, x, max_keys, max_sums, key_slots, arg_slots) = unsafe {
+    let (sp, p, x, max_keys, max_sums, key_slots, arg_slots) = {
         let (sp, p, x) = (&*u.spec, &*u.pipe, &*u.x);
         (
             sp,
@@ -133,7 +133,7 @@ pub(super) fn build_par_plan(u: &CUnRun, sh: &mut CSiftParWordShape) -> Option<U
     for d in 0..(x.ndims as usize) {
         let xd = &x.dim[d];
         let dp = p.dim[d];
-        let Some(dim_ref) = (unsafe { dp.as_ref() }) else {
+        let Some(dim_ref) = ({ dp.as_ref() }) else {
             return None;
         };
         let mode = dim_ref.shape.mode;
@@ -261,7 +261,7 @@ pub(super) fn build_par_plan(u: &CUnRun, sh: &mut CSiftParWordShape) -> Option<U
     sh.gs.nsum = sh.nsum as u8;
     plan.nsum = sh.nsum as usize;
     plan.strs_mask = u64::from(sh.gs.strs);
-    if !unsafe { sift_par_group_spec_holds(&sh.gs) } {
+    if !{ sift_par_group_spec_holds(&sh.gs) } {
         return None;
     }
     Some(plan)
@@ -271,10 +271,11 @@ pub(crate) fn sift_f2_unnest_par_ok(u: Option<&CUnRun>) -> bool {
         return false;
     };
     let mut sh: CSiftParWordShape = FromZeros::new_zeroed();
-    if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
+    if { sift_par_unnest_shape(u.spec, &raw mut sh) } {
         return true;
     }
     build_par_plan(u, &mut sh).is_some()
+}
 }
 #[inline]
 fn read_typed_cell(data: *const u8, vtype: u32, idx: usize) -> (bool, i64, f64, CSiftStrRef) {
@@ -303,9 +304,9 @@ fn read_typed_cell(data: *const u8, vtype: u32, idx: usize) -> (bool, i64, f64, 
         }
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
-    unsafe {
-        if dim.rows().pay_null(pay, row) {
+            if dim.rows().pay_null(pay, row) {
             return (false, 0, 0.0, CSiftStrRef { p: ptr::null(), len: 0 });
         }
         let bits = dim.rows().pay_bits(pay, row);
@@ -319,7 +320,7 @@ fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, 
         } else {
             (true, bits as i64, 0.0, CSiftStrRef { p: ptr::null(), len: 0 })
         }
-    }
+
 }
 fn read_src_cell(
     plan: &UnParPlan,
@@ -329,8 +330,7 @@ fn read_src_cell(
     eidx: u32,
     match_arr: &[u32; SIFT_STAR_MAX_DIMS],
 ) -> (bool, i64, f64, CSiftStrRef) {
-    unsafe {
-        let empty = CSiftStrRef { p: ptr::null(), len: 0 };
+            let empty = CSiftStrRef { p: ptr::null(), len: 0 };
         let (v, idx) = match s.kind {
             UPS_ATTR => (&sl.base.col[s.slot as usize], pidx as usize),
             UPS_ELEM => {
@@ -379,13 +379,13 @@ fn read_src_cell(
             return (true, 0, 0.0, CSiftStrRef { p: ptr, len: (off1 - off0) as u32 });
         }
         read_typed_cell(v.data_mut_ptr(), v.ty(), idx)
-    }
+
 }
 fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_valid: bool) -> bool {
     let ty = if is_str { SVEC_STRVIEW } else { SVEC_I64 };
     let data = if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() };
     // SAFETY: `w.dkey_s[k]` / `w.dkey_i[k]` and `w.dkey_valid[k]` live inside `w` for `m` lanes.
-    w.dkey_v[k] = unsafe {
+    w.dkey_v[k] = {
         sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             data,
             valid: w.dkey_valid[k].as_mut_ptr(),
@@ -406,8 +406,7 @@ fn build_probe_vec(
     src: &CUnParSrc,
     m: usize,
 ) -> bool {
-    unsafe {
-        w.dkey_valid[k].fill(0);
+            w.dkey_valid[k].fill(0);
         let mut all_valid = true;
         if src.kind == UPS_DIM_KEXPR {
             let ke = &sl.kexpr[src.slot as usize];
@@ -470,7 +469,8 @@ fn build_probe_vec(
             return finish_probe_vec(w, k, src.is_str, m, all_valid);
         }
         false
-    }
+
+}
 }
 unsafe fn star_probe_check_multi(
     dim_p: *const CSiftStarDim,
@@ -503,9 +503,11 @@ unsafe fn star_probe_check_multi(
         false
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 #[inline]
 fn set_worker_err(err: Option<&mut c_void>, code: u32, msg: &'static core::ffi::CStr) {
-    unsafe { sift_err_fill(err.map_or(ptr::null_mut(), ptr::from_mut).cast(), code, 0, 0, msg.as_ptr()) };
+    { sift_err_fill(err.map_or(ptr::null_mut(), ptr::from_mut).cast(), code, 0, 0, msg.as_ptr()) };
+}
 }
 pub(super) fn par_gen_fill(
     plan: &UnParPlan,

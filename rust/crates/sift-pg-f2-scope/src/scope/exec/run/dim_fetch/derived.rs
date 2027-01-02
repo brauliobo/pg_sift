@@ -29,6 +29,7 @@ fn exceeds_inputs(expr: PgRef<'_, Node>, inputs: &mut Vec<CSiftScopeDerivedInput
     Ok(false)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// The expression ready to run over a row of dimensions, in the memory of the query; none when it reads no dimension
 /// or too many.
 pub(super) fn derived_dimension(
@@ -44,7 +45,7 @@ pub(super) fn derived_dimension(
     query.memory().switch(|| {
         let inputs = query.memory().alloc_slice(&found)?;
         // SAFETY: the descriptor has `columns` columns, and the node/query/descriptor live as long as the state.
-        let (slot, context, state) = guard(|| unsafe {
+        let (slot, context, state) = guard(|| {
             let desc = pg::tuple_desc(columns, |desc| {
                 for column in 1..=columns as i16 {
                     pg::TupleDescInitEntry(desc, column, ptr::null(), INT4OID, -1, 0);
@@ -65,4 +66,5 @@ pub(super) fn derived_dimension(
         let (ninputs, inputs) = (inputs.len() as i32, inputs.as_mut_ptr());
         Ok(Some(CSiftScopeDerivedDim { state, slot: slot.cast(), ectx: context.cast(), ninputs, inputs }))
     })
+}
 }

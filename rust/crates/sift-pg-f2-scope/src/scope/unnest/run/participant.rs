@@ -244,10 +244,11 @@ unsafe extern "C" fn end(scan: *mut SiftAggScan) {
     }
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl UnnestParticipant {
     fn plan(&mut self, to: &PlanRequest) -> Result<(), SiftError> {
         // SAFETY: the run is open, `out` is null or a plan to fill, and the plan types of the formats have one layout.
-        unsafe {
+        {
             if !self.u.format1.is_null() {
                 return sift_rs_f1_par_plan(
                     self.heap.as_ref(),
@@ -282,7 +283,7 @@ impl UnnestParticipant {
             return Ok(());
         }
         // SAFETY: the run is open, and its pull lives in the context of the participant.
-        unsafe {
+        {
             let _in_scan = PgMcxtGuard::switch(self.cx);
             let u = &mut self.u;
             u.pull = sift_r3_rs_pull_begin_units(&*self.index, u.snap, &u.ps, staged)?;
@@ -292,7 +293,7 @@ impl UnnestParticipant {
     /// Reads the granules `first..first + n` of a part of Format 2.
     fn read_part(&mut self, part: &CSiftParPartHdr, first: u32, n: u32) -> Result<(), SiftError> {
         // SAFETY: `begin_pull` opened the pull, and `part` is a part of the plan.
-        unsafe {
+        {
             let since = *sift_f2_pull_stats(self.u.pull).cast::<CUnPullStats>();
             sift_r3_rs_pull_unit(self.u.pull, ptr::from_ref(part).cast(), first, n)?;
             self.read_batches()?;
@@ -304,7 +305,7 @@ impl UnnestParticipant {
     fn read_stretch(&mut self, first: u32, n: u32) -> Result<(), SiftError> {
         let stretch = SiftF1RangeC { view: self.view, sb_lo: first, sb_hi: first + n };
         // SAFETY: the run is open and owns its source, and `unit_begin` set the view of this unit.
-        unsafe {
+        {
             {
                 let _in_unit = PgMcxtGuard::switch(self.unit_cx);
                 (*self.u.format1).begin(Some(&stretch))?;
@@ -324,15 +325,17 @@ impl UnnestParticipant {
             }
             let Some(batch) = batch else { return Ok(()) };
             // SAFETY: a batch lives until the source reads again.
-            unsafe { unnest_batch_inner(&mut self.u, batch.as_ref())? };
+            { unnest_batch_inner(&mut self.u, batch.as_ref())? };
         }
     }
 }
+}
 
+crate::scope::leaf::pg_safe_impl! {
 impl GranuleOffers {
     fn stored_answer(&self, offer: &GranuleOffer<'_>) -> Result<bool, SiftError> {
         // SAFETY: the run is open while its scan offers granules.
-        unsafe {
+        {
             if self.stored.get().is_none() {
                 let _in_scan = PgMcxtGuard::switch(self.cx);
                 self.stored.set(Some(u_pg_map_begin(&mut *self.run.get())?));
@@ -345,4 +348,5 @@ impl GranuleOffers {
             }
         }
     }
+}
 }

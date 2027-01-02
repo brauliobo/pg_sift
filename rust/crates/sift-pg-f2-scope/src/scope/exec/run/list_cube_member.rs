@@ -39,113 +39,111 @@ fn collect_member_groups(
     sp: &crate::shared::CScopeSpec,
     ndim_cols: usize,
 ) -> Result<Option<Vec<DimGroup>>, SiftError> {
-    {
-        let mut cm = css_meta(st_ref);
-        let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
-        let Some(ps) = cm.child(layout.ps_member_rel) else {
-            st.read.inexact = true;
-            return Ok(None);
-        };
-        child_rescan(ps)?;
+    let mut cm = css_meta(st_ref);
+    let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
+    let Some(ps) = cm.child(layout.ps_member_rel) else {
+        st.read.inexact = true;
+        return Ok(None);
+    };
+    child_rescan(ps)?;
 
-        let mut col_ops: Vec<Option<DimColOps>> = (0..ndim_cols).map(|_| None).collect();
-        let mut member_groups: Vec<DimGroup> = if ndim_cols == 0 {
-            vec![DimGroup { vals: Vec::new(), nulls: Vec::new(), members: Vec::new() }]
-        } else {
-            Vec::new()
-        };
-        let mut buckets: HashMap<u64, Vec<usize>> = HashMap::new();
-        let mut total_rows = 0usize;
-        while let Some(sl) = {
-            check_interrupts_rs()?;
-            child_next(ps)?
-        } {
-            let Some(md) = sl.value(0)? else { continue };
-            let mtypid = slot_column(sl, 0)?.type_id;
-            total_rows += 1;
-            if total_rows > MAX_MEMBER_LC_MEMBERS {
-                st.read.reject(c"member list cube exceeded member bound");
-                return Ok(None);
+    let mut col_ops: Vec<Option<DimColOps>> = (0..ndim_cols).map(|_| None).collect();
+    let mut member_groups: Vec<DimGroup> = if ndim_cols == 0 {
+        vec![DimGroup { vals: Vec::new(), nulls: Vec::new(), members: Vec::new() }]
+    } else {
+        Vec::new()
+    };
+    let mut buckets: HashMap<u64, Vec<usize>> = HashMap::new();
+    let mut total_rows = 0usize;
+    while let Some(sl) = {
+        check_interrupts_rs()?;
+        child_next(ps)?
+    } {
+        let Some(md) = sl.value(0)? else { continue };
+        let mtypid = slot_column(sl, 0)?.type_id;
+        total_rows += 1;
+        if total_rows > MAX_MEMBER_LC_MEMBERS {
+            st.read.reject(c"member list cube exceeded member bound");
+            return Ok(None);
+        }
+        let mid = int_key_of(mtypid, md);
+        if ndim_cols == 0 {
+            member_groups[0].members.push(mid);
+            continue;
+        }
+        let mut rvals = vec![0usize; ndim_cols];
+        let mut rnulls = vec![false; ndim_cols];
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for j in 0..ndim_cols {
+            let (value, column) = (sl.value(j + 1)?, slot_column(sl, j + 1)?);
+            let (d, isnull) = (value.unwrap_or(0), value.is_none());
+            let (typid, typlen, typbyval) = (column.type_id, column.size, column.by_value);
+            if col_ops[j].is_none() && typid != 0 {
+                let (Some(ops), _, _) = type_ops(typid)? else {
+                    st.read.inexact = true;
+                    return Ok(None);
+                };
+                col_ops[j] = Some(DimColOps { typlen, typbyval, ops });
             }
-            let mid = int_key_of(mtypid, md);
-            if ndim_cols == 0 {
-                member_groups[0].members.push(mid);
-                continue;
-            }
-            let mut rvals = vec![0usize; ndim_cols];
-            let mut rnulls = vec![false; ndim_cols];
-            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            rnulls[j] = isnull;
+            let part = if isnull {
+                0x9e37_79b9_7f4a_7c15u64
+            } else {
+                let Some(info) = col_ops[j].as_ref() else {
+                    st.read.inexact = true;
+                    return Ok(None);
+                };
+                let (copied, _) = datum_copy(d, info.typbyval, info.typlen)?;
+                rvals[j] = copied;
+                u64::from(info.ops.hash(0, copied)?)
+            };
+            h = (h ^ part).wrapping_mul(0x100_0000_01b3);
+        }
+        let entry = buckets.entry(h).or_default();
+        let mut matched = None;
+        for &gidx in entry.iter() {
+            let g = &member_groups[gidx];
+            let mut eq_all = true;
             for j in 0..ndim_cols {
-                let (value, column) = (sl.value(j + 1)?, slot_column(sl, j + 1)?);
-                let (d, isnull) = (value.unwrap_or(0), value.is_none());
-                let (typid, typlen, typbyval) = (column.type_id, column.size, column.by_value);
-                if col_ops[j].is_none() && typid != 0 {
-                    let (Some(ops), _, _) = type_ops(typid)? else {
-                        st.read.inexact = true;
-                        return Ok(None);
-                    };
-                    col_ops[j] = Some(DimColOps { typlen, typbyval, ops });
+                if g.nulls[j] != rnulls[j] {
+                    eq_all = false;
+                    break;
                 }
-                rnulls[j] = isnull;
-                let part = if isnull {
-                    0x9e37_79b9_7f4a_7c15u64
-                } else {
+                if !rnulls[j] {
                     let Some(info) = col_ops[j].as_ref() else {
                         st.read.inexact = true;
                         return Ok(None);
                     };
-                    let (copied, _) = datum_copy(d, info.typbyval, info.typlen)?;
-                    rvals[j] = copied;
-                    u64::from(info.ops.hash(0, copied)?)
-                };
-                h = (h ^ part).wrapping_mul(0x100_0000_01b3);
-            }
-            let entry = buckets.entry(h).or_default();
-            let mut matched = None;
-            for &gidx in entry.iter() {
-                let g = &member_groups[gidx];
-                let mut eq_all = true;
-                for j in 0..ndim_cols {
-                    if g.nulls[j] != rnulls[j] {
+                    if !info.ops.equal(0, g.vals[j], rvals[j])? {
                         eq_all = false;
                         break;
                     }
-                    if !rnulls[j] {
-                        let Some(info) = col_ops[j].as_ref() else {
-                            st.read.inexact = true;
-                            return Ok(None);
-                        };
-                        if !info.ops.equal(0, g.vals[j], rvals[j])? {
-                            eq_all = false;
-                            break;
-                        }
-                    }
-                }
-                if eq_all {
-                    matched = Some(gidx);
-                    break;
                 }
             }
-            if let Some(gidx) = matched {
-                member_groups[gidx].members.push(mid);
-            } else {
-                let gidx = member_groups.len();
-                member_groups.push(DimGroup { vals: rvals, nulls: rnulls, members: vec![mid] });
-                entry.push(gidx);
+            if eq_all {
+                matched = Some(gidx);
+                break;
             }
         }
-        Ok(Some(member_groups))
+        if let Some(gidx) = matched {
+            member_groups[gidx].members.push(mid);
+        } else {
+            let gidx = member_groups.len();
+            member_groups.push(DimGroup { vals: rvals, nulls: rnulls, members: vec![mid] });
+            entry.push(gidx);
+        }
     }
+    Ok(Some(member_groups))
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(super) fn list_cube_member_run(
     st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let sp = st.sp;
+            let sp = st.sp;
         if st.read.merging {
             st.read.reject(c"member list cube summary has unrefreshed overlay changes");
             return Ok(false);
@@ -264,5 +262,6 @@ pub(super) fn list_cube_member_run(
         drop(_mcxt);
         drop(work_cx);
         res
-    }
+
+}
 }

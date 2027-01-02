@@ -147,9 +147,9 @@ pub fn sift_rs_xtest_plan(ptr: Option<&XTestEngine>, k: i32) -> XTestExecPlan {
 
     eng.items.get(k as usize).map_or(XTestExecPlan::EvalSolo, |it| it.plan)
 }
+crate::scope::leaf::pg_safe_fns! {
 fn prepare_conj_dict(cj: &mut XTestConj, evs: &[CSiftVec]) {
-    unsafe {
-        let vvec = &evs[cj.vcol];
+            let vvec = &evs[cj.vcol];
         if cj.is_text && vvec.ty() == SVEC_DICT32 && !vvec.dict_ptr().is_null() {
             let d = &*vvec.dict_ptr().cast::<CSiftGranuleDict>();
             if d.n == 0 {
@@ -161,7 +161,7 @@ fn prepare_conj_dict(cj: &mut XTestConj, evs: &[CSiftVec]) {
                 cj.prepare_dict(d.n, d_offs, d_bytes, d.gcx_gen);
             }
         }
-    }
+
 }
 fn eval_conj_base_ffi<'a>(
     cj: &XTestConj,
@@ -170,8 +170,7 @@ fn eval_conj_base_ffi<'a>(
     cnt: usize,
     bits: &mut [u64; VEC_WORDS],
 ) -> Option<&'a [u64]> {
-    unsafe {
-        let nwords = cnt.div_ceil(64);
+            let nwords = cnt.div_ceil(64);
         let vvec = &ev[cj.vcol];
         let vvalid = if vvec.all_valid || vvec.valid_mut_ptr().is_null() {
             None
@@ -222,13 +221,13 @@ fn eval_conj_base_ffi<'a>(
             cj.eval_i64_chunk(vals, vvalid, &mut bits[..nwords]);
         }
         vvalid
-    }
+
 }
 fn apply_kcol_jnull(kcol: Option<usize>, ev: &[CSiftVec], abs_at: usize, cnt: usize, bits: &mut [u64; VEC_WORDS]) {
     let Some(kcol) = kcol else {
         return;
     };
-    unsafe {
+    {
         let nwords = cnt.div_ceil(64);
         let kvec = &ev[kcol];
         let kinds = {
@@ -242,6 +241,7 @@ fn apply_kcol_jnull(kcol: Option<usize>, ev: &[CSiftVec], abs_at: usize, cnt: us
         };
         or_jnull_chunk(kinds, kvalid, &mut bits[..nwords]);
     }
+}
 }
 fn eval_conj_chunk_ffi(cj: &XTestConj, ev: &[CSiftVec], abs_at: usize, cnt: usize, bits: &mut [u64; VEC_WORDS]) {
     eval_conj_base_ffi(cj, ev, abs_at, cnt, bits);

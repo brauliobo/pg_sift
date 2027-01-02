@@ -78,6 +78,7 @@ struct SpineProbe {
     last: Option<(Vec<Option<usize>>, *mut HostSlot)>,
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl SpineProbe {
     /// Calls `each` for the rows that match the columns.
     fn each(
@@ -94,7 +95,7 @@ impl SpineProbe {
         let key: Vec<_> = key().collect();
         let hash = self.table.hash;
         // SAFETY: the slot has a value and a null flag for every column of the arms, and lives as long as the scan.
-        let mut row = unsafe {
+        let mut row = {
             let slot = &*self.slot;
             slot.store(|datums, nulls| {
                 for (&(column, _), datum) in self.table.keys.iter().zip(&key) {
@@ -112,11 +113,12 @@ impl SpineProbe {
         while !row.is_null() {
             each(row)?;
             rows += 1;
-            row = unsafe { two_hash_next(&mut *hash) }?;
+            row = { two_hash_next(&mut *hash) }?;
         }
         self.last = (self.reuse && rows < 2).then_some((key, first));
         Ok(())
     }
+}
 }
 
 /// The columns of the groups that are merged into the outer fold.

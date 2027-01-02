@@ -196,6 +196,7 @@ pub struct CScopeStateTail {
 #[derive(Copy, Clone, Debug)]
 pub struct DerivedDimCache(pub *mut CSiftScopeDerivedDim);
 
+crate::scope::leaf::pg_safe_impl! {
 impl CScopeStateTail {
     /// # Safety
     /// The scan owns the buffers and the source cube is separate from them.
@@ -207,7 +208,7 @@ impl CScopeStateTail {
         }
         if self.npending == self.cap_pending {
             // Buffer capacity survives period resets. Cube payloads are copied after this guard drops.
-            let _rows = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.rcx) };
+            let _rows = { sift_pg_base::pg::PgMcxtGuard::switch(self.rcx) };
             const { assert!(SIFT_SCOPE_DIM_JOIN_MAX_KEYS <= i32::MAX as usize / 2) };
             let cap = if idx == 0 { 16 } else { idx * 2 };
             let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, SiftError> {
@@ -215,7 +216,7 @@ impl CScopeStateTail {
                     return crate::scope::exec::run::pg::pg_alloc(bytes, false);
                 }
                 crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
-                    let p = unsafe { crate::c::sift_host_realloc(old, core::ptr::null_mut(), bytes.max(1), err) };
+                    let p = { crate::c::sift_host_realloc(old, core::ptr::null_mut(), bytes.max(1), err) };
                     if p.is_null() {
                         sift_abi::SiftStatus::ErrHostPropagate
                     } else {
@@ -233,7 +234,7 @@ impl CScopeStateTail {
             self.cap_pending = cap as i32;
         }
         // The copy initializes its destination. Only the prefix before idx is readable.
-        unsafe {
+        {
             self.pcubes.add(idx).write(crate::f2::cube::cube::sift_scube_copy(cube)?);
             self.pkey.add(idx).write(key);
             self.pmonth.add(idx).write(month);
@@ -242,12 +243,14 @@ impl CScopeStateTail {
         Ok(())
     }
 }
+}
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 #[inline]
 pub fn flat_need(q: &crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
+crate::scope::leaf::pg_safe_fns! {
 pub fn scope_input_layout(
     sp: &CScopeSpec,
     n_ps: i32,
@@ -270,7 +273,7 @@ pub fn scope_input_layout(
         }
         // SAFETY: `join_filter_refs` is a valid PG list on `CScopeSpec` when non-null.
         if let Some(jfr) = { spec.lists() }.join_filters {
-            let njfr = unsafe { crate::scope::exec::run::pg::list_len(Some(jfr)) };
+            let njfr = { crate::scope::exec::run::pg::list_len(Some(jfr)) };
             for r in 0..njfr {
                 // SAFETY: `r < njfr`.
                 let (jk, _) = { crate::scope::exec::run::pg::list_int_pair(jfr, r) };
@@ -331,6 +334,7 @@ pub fn scope_input_layout(
             n_exprs: 0,
         }
     })
+}
 }
 #[inline]
 pub const fn to_f2b_span(s: ScopeSpanC) -> crate::f2::scope::store::caches::CSiftScopeSpan {

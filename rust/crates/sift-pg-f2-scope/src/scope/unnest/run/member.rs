@@ -36,19 +36,19 @@ pub(crate) fn grow_pg_array<T>(ptr_io: &mut *mut T, cap_io: &mut c_int, init_cap
     *cap_io = new_cap;
     Ok(())
 }
+crate::scope::leaf::pg_safe_fns! {
 fn json_type(u: &CUnRun, i: usize) -> u32 {
-    let cols = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize) };
+    let cols = { opt_slice(u.cols, u.ncols.max(0) as usize) };
     let c = &cols[i];
     if c.cls == UN_CLS_TEXT { UN_OID_TEXT } else { c.typid }
 }
 fn json_held(u: &CUnRun, i: usize) -> bool {
-    let cols = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize) };
+    let cols = { opt_slice(u.cols, u.ncols.max(0) as usize) };
     let c = &cols[i];
     c.cls == UN_CLS_I64 && !c.jint
 }
 pub(crate) fn json_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch, bs: &CSiftBatchSel) -> Result<(), SiftError> {
-    unsafe {
-        let ncols = u.ncols.max(0) as usize;
+            let ncols = u.ncols.max(0) as usize;
         let bcols = opt_slice(b.col, ncols);
         let src = &bcols[i];
         let words = (b.n as usize).div_ceil(64);
@@ -129,11 +129,10 @@ pub(crate) fn json_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch, bs: &CS
             ..fv.parts()
         })?;
         Ok(())
-    }
+
 }
 pub(crate) fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), SiftError> {
-    unsafe {
-        let ncols = u.ncols.max(0) as usize;
+            let ncols = u.ncols.max(0) as usize;
         let c = &opt_slice(u.cols, ncols)[i];
         if !c.json || !c.read || c.member || c.mask != 0 {
             return Ok(());
@@ -177,11 +176,10 @@ pub(crate) fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), Sif
             );
         }
         Ok(())
-    }
+
 }
 pub(crate) fn member_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol) -> Result<c_int, SiftError> {
-    unsafe {
-        let sch = &*r.schema;
+            let sch = &*r.schema;
         let sch_cols = sch.cols();
         let jl = (c.jleaf - 1) as usize;
         let cdef = &sch_cols[jl];
@@ -259,17 +257,16 @@ pub(crate) fn member_col(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol) -> Resu
             ..Default::default()
         };
         Ok(idx)
-    }
+
 }
 fn put_match(u: &mut CUnRun, i: usize, r: u32, m: bool) {
-    unsafe {
-        let ncols = u.ncols.max(0) as usize;
+            let ncols = u.ncols.max(0) as usize;
         let jd_p: *mut i64 = opt_slice(u.jdata, ncols)[i].cast();
         let jdata = opt_slice_mut(jd_p, VEC_LEN);
         jdata[r as usize] = i64::from(m);
         let jvalid = opt_slice_mut(opt_slice(u.jvalid, ncols)[i], VEC_WORDS);
         set_valid_bit(jvalid, r as usize);
-    }
+
 }
 fn put_member_val(
     u: &mut CUnRun,
@@ -279,8 +276,7 @@ fn put_member_val(
     f: f64,
     pay: Option<&[u8]>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let ncols = u.ncols.max(0) as usize;
+            let ncols = u.ncols.max(0) as usize;
         let c = opt_slice(u.cols, ncols)[i];
         if !number && !c.numeric_match.is_null() {
             let mut ni = CUNodeInfo::default();
@@ -349,11 +345,10 @@ fn put_member_val(
         let jvalid = opt_slice_mut(opt_slice(u.jvalid, ncols)[i], VEC_WORDS);
         set_valid_bit(jvalid, r as usize);
         Ok(true)
-    }
+
 }
 fn doc_member(u: &mut CUnRun, i: usize, r: u32, tid: u64, from_slot: bool, raise: bool) -> Result<bool, SiftError> {
-    unsafe {
-        let mut pay = ptr::null();
+            let mut pay = ptr::null();
         let mut plen = 0u32;
         let mut found = false;
         u_pg_doc_payload(u, i as i32, tid, from_slot, &mut pay, &mut plen, &mut found)?;
@@ -408,7 +403,8 @@ fn doc_member(u: &mut CUnRun, i: usize, r: u32, tid: u64, from_slot: bool, raise
             return Ok(false);
         }
         Ok(ok)
-    }
+
+}
 }
 fn heap_member(u: &mut CUnRun, i: usize, tid: u64, r: u32) -> Result<(), SiftError> {
     let ok = { doc_member(u, i, r, tid, false, false) }?;
@@ -417,8 +413,9 @@ fn heap_member(u: &mut CUnRun, i: usize, tid: u64, r: u32) -> Result<(), SiftErr
     }
     Ok(())
 }
+crate::scope::leaf::pg_safe_fns! {
 fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> Result<(), SiftError> {
-    unsafe {
+    {
         let c = opt_slice(u.cols, u.ncols.max(0) as usize)[i];
         if !c.numeric_match.is_null() {
             let mut ni = CUNodeInfo::default();
@@ -454,8 +451,7 @@ pub(crate) fn member_column(
     b: &CSiftF2ExtBatch,
     bs: &CSiftBatchSel,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ncols = u.ncols.max(0) as usize;
+            let ncols = u.ncols.max(0) as usize;
         let leaf = &opt_slice(b.col, ncols)[i];
         let jdata_i = opt_slice(u.jdata, ncols)[i];
         let jvalid_i = opt_slice(u.jvalid, ncols)[i];
@@ -577,12 +573,13 @@ pub(crate) fn member_column(
             ..Default::default()
         })?;
         Ok(())
-    }
+
 }
 pub(crate) fn member_heap_col(u: &mut CUnRun, i: usize, r: u32) -> Result<(), SiftError> {
-    if !unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i].member } {
+    if !{ opt_slice(u.cols, u.ncols.max(0) as usize)[i].member } {
         return Ok(());
     }
     let _ = { doc_member(u, i, r, 0, true, true) }?;
     Ok(())
+}
 }

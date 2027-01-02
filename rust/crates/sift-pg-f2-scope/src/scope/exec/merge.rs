@@ -30,15 +30,17 @@ struct MergeRow {
     leaf: Vec<SiftScopeLeafAggC>,
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn leaf_bytes(leaf: &[SiftScopeLeafAggC]) -> &[u8] {
     // SAFETY: a measure holds only numbers; the bytes are only copied back into measures.
-    unsafe { opt_slice(leaf.as_ptr().cast(), size_of_val(leaf)) }
+    { opt_slice(leaf.as_ptr().cast(), size_of_val(leaf)) }
 }
 
 fn leaves_of(bytes: &[u8]) -> Vec<SiftScopeLeafAggC> {
     let leaf = bytes.chunks_exact(size_of::<SiftScopeLeafAggC>());
     // SAFETY: each piece is as long as a measure, which accepts any bytes.
-    leaf.map(|b| unsafe { b.as_ptr().cast::<SiftScopeLeafAggC>().read_unaligned() }).collect()
+    leaf.map(|b| { b.as_ptr().cast::<SiftScopeLeafAggC>().read_unaligned() }).collect()
+}
 }
 
 impl MergeRow {
@@ -99,14 +101,16 @@ pub struct ScopeMerge {
     shape: SiftScopeShapeC,
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn dset_of(cube: &SiftScopeCubeAccC, d: usize) -> DsetIds {
     if d >= usize::from(cube.shape.ndsets) {
         return None;
     }
-    if unsafe { cube.dset[d].as_ref() }.is_some_and(|set| set.overflow) {
+    if { cube.dset[d].as_ref() }.is_some_and(|set| set.overflow) {
         return None;
     }
     Some(pg_scope_dset_ids(cube, d as u32).to_vec())
+}
 }
 pub(super) fn read_scope_agg_items(sv: &SpecView<'_>) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
     let info = sv.spec_info(None);

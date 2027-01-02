@@ -33,18 +33,20 @@ pub unsafe fn rel_close(rel: *mut HostRel) {
     unsafe { pg::relation_close(rel.cast(), LockMode::NO_LOCK.as_raw()) };
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn count_index_scan(index: &HostRel) -> Result<(), SiftError> {
     // SAFETY: the index is open.
-    Ok(guard(|| unsafe { pg::pgstat_count_index_scan(index.as_ptr().cast()) })?)
+    Ok(guard(|| { pg::pgstat_count_index_scan(index.as_ptr().cast()) })?)
 }
 
 /// Whether a query of a transaction with one snapshot comes after changes of that transaction.
 pub fn reads_own_changes(query: &PgExecutorState) -> bool {
     // SAFETY: a setting of this backend, and `&HostSnap` is a live snapshot.
-    unsafe {
+    {
         pg::XactIsoLevel >= pg::XACT_REPEATABLE_READ as i32
             && query.snapshot().is_some_and(|snap| (*snap.as_ptr().cast::<pg::SnapshotData>()).curcid > 0)
     }
+}
 }
 
 /// The codes of the keys of scope `ord`, null for keys that are their own codes.
@@ -53,13 +55,14 @@ pub fn planned_key_map(rel: &HostRel, summary: u32, ord: i32) -> Result<*mut CSi
     unsafe { Ok(guard(|| sift_f2_scope_plan_keymap(rel.as_ptr(), summary, ord))?) }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// # Safety
 /// The array and its PostgreSQL allocation context must remain live throughout the callback.
 pub(crate) fn with_array<T>(
     arr: Datum,
     read: impl FnOnce(u32, &mut dyn ExactSizeIterator<Item = Option<Datum>>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let (oid, datums, nulls) = unsafe {
+    let (oid, datums, nulls) = {
         let array = call_host_init(
             sift_pg_f2_storage::storage::leaf::primitives::DatumGetArrayTypeP {
                 value0: arr as u64,
@@ -73,6 +76,7 @@ pub(crate) fn with_array<T>(
     // deconstruct_array supplies a datum for each non-null position.
     let mut values = datums.iter().zip(nulls).map(|(&d, &null)| (!null).then_some(d as Datum));
     read(oid, &mut values)
+}
 }
 
 #[inline]
@@ -117,9 +121,7 @@ impl BtreeCursor {
 
 impl Drop for BtreeCursor {
     fn drop(&mut self) {
-        {
-            btree_cursor_close(self.raw)
-        };
+        btree_cursor_close(self.raw);
     }
 }
 
@@ -138,6 +140,7 @@ pub fn two_base_type(oid: u32) -> Result<u32, SiftError> {
     two_base_type_ex(oid, 0)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 /// Opens the summary of `sp` for `keys`, all of them when none are given; none when it cannot serve the statement.
 ///
 /// # Safety
@@ -150,8 +153,7 @@ pub fn scope_open_summary<'a>(
     span: ScopeSpanC,
     keys: &[i64],
 ) -> Result<Option<OpenScope<'a>>, SiftError> {
-    unsafe {
-        let view = SpecView::new(sp);
+            let view = SpecView::new(sp);
         let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(&view);
         let nmap = if info.map_each { (info.nmap_active.max(1) as usize).min(info.map_slots.len()) } else { 0 };
         let (measures, dim_bins) = sift_f2_agg::scope::merge_lookup::plan_scope_open_measures(
@@ -186,5 +188,6 @@ pub fn scope_open_summary<'a>(
             },
         }
         .open_planned(sp.summary_oid)
-    }
+
+}
 }

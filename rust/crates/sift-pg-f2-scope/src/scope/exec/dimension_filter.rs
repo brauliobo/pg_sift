@@ -33,6 +33,7 @@ pub(crate) struct PkTableView<'a> {
     nulls: &'a [bool],
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl<'a> PkTableView<'a> {
     /// # Safety
     /// Non-null pointers in `v` must be valid for `(pk_mask + 1)` (or `* n_out`) entries for `'a`.
@@ -44,7 +45,7 @@ impl<'a> PkTableView<'a> {
         let cap = (v.pk_mask as usize) + 1;
         let val_len = cap.checked_mul(n_out)?;
         // SAFETY: Caller guarantees arrays are sized for `cap` and `cap * n_out`.
-        unsafe {
+        {
             Some(Self {
                 n_out,
                 pk_mask: v.pk_mask,
@@ -71,6 +72,7 @@ impl<'a> PkTableView<'a> {
         }
         None
     }
+}
 }
 
 struct PreparedDimEmit<'a> {
@@ -442,138 +444,110 @@ pub fn sift_rs_scope_dim_emit_common(
     arg: &mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
-    {
-        let info = SpecView::new(sp_ref).spec_info(Some(sc));
-        if info.map_each {
-            return crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(
-                sp_ref, sc, dx_in, ext_ref, c, key, bucket, grain, arg, inexact,
+    let info = SpecView::new(sp_ref).spec_info(Some(sc));
+    if info.map_each {
+        return crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(
+            sp_ref, sc, dx_in, ext_ref, c, key, bucket, grain, arg, inexact,
+        );
+    }
+    let naggs = info.naggs.max(0) as usize;
+    let is_scalar_no_dim =
+        !info.by_key && !info.by_month && info.ngroup_dims == 0 && !info.grouped_const && info.nkey_rel_groups == 0;
+    if c.row_count == 0 {
+        if is_scalar_no_dim {
+            let zero_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
+            return crate::scope::exec::run::exec::emit_row_ext(
+                arg,
+                sp_ref,
+                sc,
+                ext_ref,
+                c.shape,
+                key,
+                bucket,
+                grain,
+                0,
+                &[],
+                &[],
+                false,
+                &zero_aggs,
             );
         }
-        let naggs = info.naggs.max(0) as usize;
-        let is_scalar_no_dim =
-            !info.by_key && !info.by_month && info.ngroup_dims == 0 && !info.grouped_const && info.nkey_rel_groups == 0;
-        if c.row_count == 0 {
-            if is_scalar_no_dim {
-                let zero_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
-                return crate::scope::exec::run::exec::emit_row_ext(
-                    arg,
-                    sp_ref,
-                    sc,
-                    ext_ref,
-                    c.shape,
-                    key,
-                    bucket,
-                    grain,
-                    0,
-                    &[],
-                    &[],
-                    false,
-                    &zero_aggs,
-                );
-            }
-            return Ok(());
-        }
+        return Ok(());
+    }
 
-        let Some((sd, nk, dim_slot, _has_dist)) = crate::f2::scope::exec::map_dim::setup_dim_view(sp_ref, ext_ref, c)
-        else {
-            *inexact = true;
-            return Ok(());
-        };
-        let aggs_desc = crate::f2::scope::exec::map_dim::read_aggs_desc(sp_ref);
-        let prep = PreparedDimEmit::new(sp_ref, sc, dx_in, ext_ref, &info, dim_slot);
-        if sd.ngroups > 0 && sd.groups.is_null() {
-            *inexact = true;
-            return Ok(());
-        }
-        let rsz = scope_rec_size(&c.shape, nk);
-        let mut inex = false;
-        let acc_rv = |rv: &DimRecSlices<'_>, aggs: &mut [ScopeAggAccC], has_rows: &mut bool, inex: &mut bool| {
-            ext_accumulate_aggs_prepared(sp_ref, dx_in, &prep, &aggs_desc, c.shape, rv, aggs, has_rows, inex);
-        };
-        if info.ngroup_dims == 0 {
-            let mut single_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
-            let mut single_has_rows = false;
-            for i in 0..sd.ngroups {
-                check_interrupts_rs()?;
-                let rv = dim_rec_at(sd, &c.shape, nk, rsz, i);
-                if rv.cnt == 0 {
-                    continue;
-                }
-                let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
-                if inex {
-                    *inexact = true;
-                    return Ok(());
-                }
-                if !matched {
-                    continue;
-                }
-                acc_rv(&rv, &mut single_aggs, &mut single_has_rows, &mut inex);
-                if inex {
-                    *inexact = true;
-                    return Ok(());
-                }
-            }
-            if single_has_rows || is_scalar_no_dim {
-                return crate::scope::exec::run::exec::emit_row_ext(
-                    arg,
-                    sp_ref,
-                    sc,
-                    ext_ref,
-                    c.shape,
-                    key,
-                    bucket,
-                    grain,
-                    0,
-                    &[],
-                    &[],
-                    single_has_rows,
-                    &single_aggs,
-                );
-            }
-            return Ok(());
-        }
-        let ngd = info.ngroup_dims as usize;
-        let ht_cap = ((sd.ngroups as usize) * 2).next_power_of_two().max(16);
-        let mut ht = vec![0u32; ht_cap];
-        let mut buckets: Vec<ExtBucket> = Vec::with_capacity((sd.ngroups as usize).min(256));
-        let mut rvals = vec![0usize; ngd];
-        let mut rnulls = vec![false; ngd];
+    let Some((sd, nk, dim_slot, _has_dist)) = crate::f2::scope::exec::map_dim::setup_dim_view(sp_ref, ext_ref, c)
+    else {
+        *inexact = true;
+        return Ok(());
+    };
+    let aggs_desc = crate::f2::scope::exec::map_dim::read_aggs_desc(sp_ref);
+    let prep = PreparedDimEmit::new(sp_ref, sc, dx_in, ext_ref, &info, dim_slot);
+    if sd.ngroups > 0 && sd.groups.is_null() {
+        *inexact = true;
+        return Ok(());
+    }
+    let rsz = scope_rec_size(&c.shape, nk);
+    let mut inex = false;
+    let acc_rv = |rv: &DimRecSlices<'_>, aggs: &mut [ScopeAggAccC], has_rows: &mut bool, inex: &mut bool| {
+        ext_accumulate_aggs_prepared(sp_ref, dx_in, &prep, &aggs_desc, c.shape, rv, aggs, has_rows, inex);
+    };
+    if info.ngroup_dims == 0 {
+        let mut single_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
+        let mut single_has_rows = false;
         for i in 0..sd.ngroups {
             check_interrupts_rs()?;
             let rv = dim_rec_at(sd, &c.shape, nk, rsz, i);
             if rv.cnt == 0 {
                 continue;
             }
-            for gm in &prep.gmetas {
-                if gm.join < 0 && gm.is_dict {
-                    let Some(&dslot_i) = dim_slot.get(gm.dim as usize) else {
-                        *inexact = true;
-                        return Ok(());
-                    };
-                    if dslot_i < 0 {
-                        *inexact = true;
-                        return Ok(());
-                    }
-                    if rv.keys[dslot_i as usize] == SIFT_SCOPE_DIM_DICT_UNSEEN {
-                        *inexact = true;
-                        return Ok(());
-                    }
-                }
+            let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
+            if inex {
+                *inexact = true;
+                return Ok(());
             }
-            let b_idx = if ext_ref.is_none() {
-                let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
-                if inex {
-                    *inexact = true;
-                    return Ok(());
-                }
-                if !matched {
-                    continue;
-                }
-                let Some(g0) = prep.gmetas.first() else {
-                    *inexact = true;
-                    return Ok(());
-                };
-                let Some(&dslot_i) = dim_slot.get(g0.dim as usize) else {
+            if !matched {
+                continue;
+            }
+            acc_rv(&rv, &mut single_aggs, &mut single_has_rows, &mut inex);
+            if inex {
+                *inexact = true;
+                return Ok(());
+            }
+        }
+        if single_has_rows || is_scalar_no_dim {
+            return crate::scope::exec::run::exec::emit_row_ext(
+                arg,
+                sp_ref,
+                sc,
+                ext_ref,
+                c.shape,
+                key,
+                bucket,
+                grain,
+                0,
+                &[],
+                &[],
+                single_has_rows,
+                &single_aggs,
+            );
+        }
+        return Ok(());
+    }
+    let ngd = info.ngroup_dims as usize;
+    let ht_cap = ((sd.ngroups as usize) * 2).next_power_of_two().max(16);
+    let mut ht = vec![0u32; ht_cap];
+    let mut buckets: Vec<ExtBucket> = Vec::with_capacity((sd.ngroups as usize).min(256));
+    let mut rvals = vec![0usize; ngd];
+    let mut rnulls = vec![false; ngd];
+    for i in 0..sd.ngroups {
+        check_interrupts_rs()?;
+        let rv = dim_rec_at(sd, &c.shape, nk, rsz, i);
+        if rv.cnt == 0 {
+            continue;
+        }
+        for gm in &prep.gmetas {
+            if gm.join < 0 && gm.is_dict {
+                let Some(&dslot_i) = dim_slot.get(gm.dim as usize) else {
                     *inexact = true;
                     return Ok(());
                 };
@@ -581,52 +555,70 @@ pub fn sift_rs_scope_dim_emit_common(
                     *inexact = true;
                     return Ok(());
                 }
-                let gkey = rv.keys[dslot_i as usize];
-                find_or_insert_i64(&mut buckets, &mut ht, gkey, naggs)
-            } else {
-                let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
-                if inex {
+                if rv.keys[dslot_i as usize] == SIFT_SCOPE_DIM_DICT_UNSEEN {
                     *inexact = true;
                     return Ok(());
                 }
-                if !matched {
-                    continue;
-                }
-                let ok = resolve_dim_out_prepared(sp_ref, sc, &prep, rv.keys, &mut rvals, &mut rnulls, &mut inex)?;
-                if inex {
-                    *inexact = true;
-                    return Ok(());
-                }
-                if !ok {
-                    continue;
-                }
-                find_or_insert_ext(
-                    ext_ref,
-                    info.ngroup_key_dims as usize,
-                    &mut buckets,
-                    &mut ht,
-                    &rvals,
-                    &rnulls,
-                    naggs,
-                )?
-            };
-            let b = &mut buckets[b_idx];
-            acc_rv(&rv, &mut b.aggs, &mut b.has_rows, &mut inex);
+            }
+        }
+        let b_idx = if ext_ref.is_none() {
+            let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
             if inex {
                 *inexact = true;
                 return Ok(());
             }
-        }
-        for b in &buckets {
-            if !b.has_rows {
+            if !matched {
                 continue;
             }
-            let (ov_sl, on_sl): (&[Datum], &[bool]) =
-                if ext_ref.is_none() { (&[], &[]) } else { (&b.out_vals, &b.out_nulls) };
-            crate::scope::exec::run::exec::emit_row_ext(
-                arg, sp_ref, sc, ext_ref, c.shape, key, bucket, grain, b.gkey, ov_sl, on_sl, b.has_rows, &b.aggs,
-            )?;
+            let Some(g0) = prep.gmetas.first() else {
+                *inexact = true;
+                return Ok(());
+            };
+            let Some(&dslot_i) = dim_slot.get(g0.dim as usize) else {
+                *inexact = true;
+                return Ok(());
+            };
+            if dslot_i < 0 {
+                *inexact = true;
+                return Ok(());
+            }
+            let gkey = rv.keys[dslot_i as usize];
+            find_or_insert_i64(&mut buckets, &mut ht, gkey, naggs)
+        } else {
+            let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
+            if inex {
+                *inexact = true;
+                return Ok(());
+            }
+            if !matched {
+                continue;
+            }
+            let ok = resolve_dim_out_prepared(sp_ref, sc, &prep, rv.keys, &mut rvals, &mut rnulls, &mut inex)?;
+            if inex {
+                *inexact = true;
+                return Ok(());
+            }
+            if !ok {
+                continue;
+            }
+            find_or_insert_ext(ext_ref, info.ngroup_key_dims as usize, &mut buckets, &mut ht, &rvals, &rnulls, naggs)?
+        };
+        let b = &mut buckets[b_idx];
+        acc_rv(&rv, &mut b.aggs, &mut b.has_rows, &mut inex);
+        if inex {
+            *inexact = true;
+            return Ok(());
         }
-        Ok(())
     }
+    for b in &buckets {
+        if !b.has_rows {
+            continue;
+        }
+        let (ov_sl, on_sl): (&[Datum], &[bool]) =
+            if ext_ref.is_none() { (&[], &[]) } else { (&b.out_vals, &b.out_nulls) };
+        crate::scope::exec::run::exec::emit_row_ext(
+            arg, sp_ref, sc, ext_ref, c.shape, key, bucket, grain, b.gkey, ov_sl, on_sl, b.has_rows, &b.aggs,
+        )?;
+    }
+    Ok(())
 }

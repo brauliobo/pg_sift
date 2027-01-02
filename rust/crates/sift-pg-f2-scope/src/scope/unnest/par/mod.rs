@@ -52,6 +52,7 @@ struct UnParState {
     folded: Vec<u8>,
     cb_err: Option<SiftError>,
 }
+crate::scope::leaf::pg_safe_impl! {
 impl UnParState {
     fn element_bytes(&self, es: &CSiftF2ElemStream, elem: u32) -> usize {
         let mut bytes = 0usize;
@@ -63,7 +64,7 @@ impl UnParState {
                 continue;
             }
             // SAFETY: `es.child_data[c]` and `es.child_valid[c]` belong to the live batch; `len = 0`.
-            let v = unsafe {
+            let v = {
                 sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
                     data: es.child_data[c] as *mut _,
                     valid: es.child_valid[c].cast_mut(),
@@ -86,7 +87,7 @@ impl UnParState {
     }
     fn next_chunk(&mut self, chunk: &mut UnChunk) -> bool {
         // SAFETY: `self.cursor.batch` and its element stream stay live for this batch.
-        unsafe {
+        {
             let b = &*self.cursor.batch;
             let es = &*b.elem.cast::<CSiftF2ElemStream>();
             let n = u32::from(b.n);
@@ -135,7 +136,7 @@ impl UnParState {
         }
     }
     fn read_chunk(&mut self, chunk: &mut UnChunk) -> bool {
-        unsafe {
+        {
             while self.cursor.batch.is_null() || !self.next_chunk(chunk) {
                 let u = &mut *self.u;
                 match par_next_batch(u, &mut self.cursor.mask) {
@@ -163,8 +164,7 @@ impl UnParState {
         true
     }
     fn slot_fill(&mut self, slot_idx: usize, chunk: &UnChunk) {
-        unsafe {
-            let b = &*self.cursor.batch;
+                    let b = &*self.cursor.batch;
             let es = &*b.elem.cast::<CSiftF2ElemStream>();
             let n = u32::from(b.n);
             let first = chunk.first;
@@ -309,7 +309,7 @@ impl UnParState {
                     self.cb_err = Some(e);
                 }
             }
-        }
+
     }
     fn mark_folded(&mut self, seq: u32, on: bool) {
         let idx = (seq >> 3) as usize;
@@ -330,6 +330,7 @@ impl UnParState {
         let idx = (seq >> 3) as usize;
         idx < self.folded.len() && ((self.folded[idx] >> (seq & 7)) & 1) != 0
     }
+}
 }
 unsafe extern "C" fn grp_fill_cb(
     ctx: *mut c_void,
@@ -459,6 +460,7 @@ unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
         }
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn log_par_done(nbatch: u32, nthreads: i32, kept: bool) {
     let msg = format!(
         "sift agg unnest: {} batches on {} threads, {}",
@@ -466,7 +468,7 @@ fn log_par_done(nbatch: u32, nthreads: i32, kept: bool) {
         nthreads,
         if kept { "folded by the threads" } else { "the groups outgrew the stream: folded by the scan" }
     );
-    unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
+    { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
 }
 pub(crate) fn agg_unnest_par_inner(
     u: &mut CUnRun,
@@ -477,7 +479,7 @@ pub(crate) fn agg_unnest_par_inner(
 ) -> Result<(), SiftError> {
     let spec_p: *const CSiftAggSpec = spec;
     let g = g.map_or(ptr::null_mut(), ptr::from_mut);
-    unsafe {
+    {
         *ran_out = false;
         let ncols = u.ncols.max(0) as usize;
         let nel = u.nel.max(0) as usize;
@@ -692,4 +694,5 @@ pub(crate) fn agg_unnest_par_inner(
         *ran_out = res?;
         Ok(())
     }
+}
 }

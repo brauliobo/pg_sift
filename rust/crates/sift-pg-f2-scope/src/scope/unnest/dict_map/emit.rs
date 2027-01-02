@@ -20,13 +20,13 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn dict_begin_batch(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     _ev: &mut [CSiftVec; UN_XELEM_COLS],
 ) -> Result<(), SiftError> {
-    unsafe {
-        if u.dict_map.is_null() {
+            if u.dict_map.is_null() {
             return Ok(());
         }
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
@@ -43,7 +43,8 @@ pub(crate) fn dict_begin_batch(
             dm.batch_active = false;
         }
         Ok(())
-    }
+
+}
 }
 pub(crate) fn dict_elem_keep(
     u: &mut CUnRun,
@@ -119,9 +120,9 @@ pub(crate) fn dict_elem_keep(
         Ok(())
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), SiftError> {
-    unsafe {
-        let slot0 = u.ncols as usize;
+            let slot0 = u.ncols as usize;
         let n = (&*dm.dict).n;
         let view = UnnestPipeView::new(&u.em);
         let dst = view.out_data(slot0 + 1)[slot0].as_ptr().cast::<CSiftStrView>();
@@ -152,7 +153,7 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), Si
             ..Default::default()
         })?);
         Ok(())
-    }
+
 }
 fn bind_elem0_dict(
     u: &mut CUnRun,
@@ -163,7 +164,7 @@ fn bind_elem0_dict(
 ) -> Result<(), SiftError> {
     let slot0 = u.ncols as usize;
     let view = UnnestPipeView::new(&u.em);
-    unsafe {
+    {
         let out0 = &mut *view.out(slot0 + 1)[slot0].as_ptr();
         out0.write(CSiftVec::from_parts(CSiftVecParts {
             data: dm.codes_out.as_mut_ptr().cast(),
@@ -185,8 +186,7 @@ fn resolve_2key_matches(
     d: usize,
     m: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let dim_p = (&*u.pipe).dim[d];
+            let dim_p = (&*u.pipe).dim[d];
         let (dim, dn) = (&*dim_p, (&*dm.dict).n);
         let dd = &mut dm.dims[d];
         let av = &fact[dd.attr_slot as usize];
@@ -255,7 +255,8 @@ fn resolve_2key_matches(
             );
         }
         Ok(has_multi)
-    }
+
+}
 }
 #[inline]
 fn gather_fact_col(u: &CUnRun, fact: &[CSiftVec], slot: usize, m: u32) -> Result<*mut CSiftVec, SiftError> {
@@ -279,6 +280,7 @@ fn gather_fact_col(u: &CUnRun, fact: &[CSiftVec], slot: usize, m: u32) -> Result
         Ok(dst)
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn dict_emit_pairs_inner(
     u: &mut CUnRun,
     fact: &[CSiftVec],
@@ -286,8 +288,7 @@ pub(crate) fn dict_emit_pairs_inner(
     m: u32,
     handled_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        *handled_out = false;
+            *handled_out = false;
         let Some(elems) = elems else {
             return Ok(());
         };
@@ -526,5 +527,6 @@ pub(crate) fn dict_emit_pairs_inner(
         res?;
         *handled_out = true;
         Ok(())
-    }
+
+}
 }

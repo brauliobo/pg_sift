@@ -81,6 +81,7 @@ pub struct StreamPlan {
     pub resid: *mut PgList,
     pub filter: [CSiftClause; MAX_AGGS],
 }
+crate::scope::leaf::pg_safe_impl! {
 impl StreamPlan {
     pub fn new(outer: *const CSiftAggSpec, nout: usize, residual: bool) -> Self {
         Self {
@@ -102,11 +103,11 @@ impl StreamPlan {
         &self.arms[self.base_idx]
     }
     pub fn base_spec(&self) -> &CSiftAggSpec {
-        unsafe {
-            let st = &*self.base().state;
+                    let st = &*self.base().state;
             &*st.spec
-        }
+
     }
+}
 }
 /* ---- Guarded leaves in `src/host_pg/f2_agg_pg_unnest_two.c` & non-throwing C ---- */
 pub use crate::host::{
@@ -114,12 +115,13 @@ pub use crate::host::{
     sift_agg_scope_routers_equal, sift_agg_star_close,
 };
 pub use crate::host::{sift_star_lazy_same, sift_star_lazy_same_pay};
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn stream_rank(spec: &CSiftAggSpec) -> c_int {
-    unsafe { (&*spec.ext).ndims * 33 + spec.keys.count() }
+    { (&*spec.ext).ndims * 33 + spec.keys.count() }
 }
 pub(crate) fn same_scan_exprs(a: Option<&PgList>, b: Option<&PgList>) -> bool {
-    let a_ref = a.map(|p| unsafe { &*p.as_ptr().cast::<c_void>() });
-    let b_ref = b.map(|p| unsafe { &*p.as_ptr().cast::<c_void>() });
+    let a_ref = a.map(|p| { &*p.as_ptr().cast::<c_void>() });
+    let b_ref = b.map(|p| { &*p.as_ptr().cast::<c_void>() });
     if t_pg_node_pred(a_ref, b_ref, 0) {
         return true;
     }
@@ -127,6 +129,7 @@ pub(crate) fn same_scan_exprs(a: Option<&PgList>, b: Option<&PgList>) -> bool {
         return false;
     }
     t_pg_same_scan_exprs(a_ref, b_ref)
+}
 }
 pub(crate) fn same_expr_nodes(ast: &CSiftAggState, a: Option<&c_void>, b: Option<&c_void>) -> bool {
     let ca = t_pg_node_pred(a, None, 6);
@@ -166,6 +169,7 @@ fn date_range_safe(
         false
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn bounded_shift(
     x: &CSiftAggExt,
     d: c_int,
@@ -173,8 +177,7 @@ fn bounded_shift(
     base: Option<&u8>,
     shift: Option<&PgNode>,
 ) -> bool {
-    unsafe {
-        if !date_range_safe(dim, base, 0, 0, 0, true) {
+            if !date_range_safe(dim, base, 0, 0, 0, true) {
             return false;
         }
         let Some(shift) = shift else {
@@ -235,11 +238,11 @@ fn bounded_shift(
             }
         }
         true
-    }
+
 }
 pub(crate) fn two_stream_date_key(x: &CSiftAggExt, n: Option<&PgNode>, dims: &CSiftAggPipe) -> bool {
     let n: *const c_void = n.map_or(ptr::null(), |p| p.as_ptr().cast());
-    unsafe {
+    {
         let mut shift: *const c_void = ptr::null();
         let mut base = n;
         if let Some(dargs) = as_func_call(n.cast::<PgNode>().as_ref(), F_DATE_TIMESTAMP, 1) {
@@ -336,12 +339,14 @@ pub(crate) fn two_stream_date_key(x: &CSiftAggExt, n: Option<&PgNode>, dims: &CS
         false
     }
 }
+}
 /* ---- Plan eligibility & matching (`two_stream_plan.c`) ---- */
+crate::scope::leaf::pg_safe_fns! {
 fn test_parts_quiet(parts: Option<&PgList>) -> bool {
     let Some(parts) = parts else {
         return true;
     };
-    unsafe {
+    {
         for qs in list_iter_ptr::<c_void>(ptr::from_ref(parts).cast_mut().cast()) {
             for q in list_iter_ptr::<c_void>(qs.cast()) {
                 let mut ni = CUNodeInfo::default();
@@ -360,7 +365,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     if spec.ext.is_null() {
         return false;
     }
-    unsafe {
+    {
         let x = &*spec.ext;
         if !x.unnest
             || x.elem.semi
@@ -464,8 +469,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     }
 }
 pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
-    unsafe {
-        let (x, y) = (&*p.ext, &*bp.ext);
+            let (x, y) = (&*p.ext, &*bp.ext);
         if x.ntests != y.ntests
             || x.nstreams != y.nstreams
             || !t_pg_node_pred(x.elem_names.cast::<c_void>().as_ref(), y.elem_names.cast::<c_void>().as_ref(), 0)
@@ -564,7 +568,7 @@ pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
             && same_scan_exprs(x.heap_where.cast::<PgList>().as_ref(), y.heap_where.cast::<PgList>().as_ref())
             && t_pg_node_pred(x.elem_where.cast::<c_void>().as_ref(), y.elem_where.cast::<c_void>().as_ref(), 0)
             && t_pg_node_pred(x.late_probe.cast::<c_void>().as_ref(), y.late_probe.cast::<c_void>().as_ref(), 0)
-    }
+
 }
 pub(crate) fn two_stream_arm_inner(
     arm: &mut StreamArm,
@@ -573,8 +577,7 @@ pub(crate) fn two_stream_arm_inner(
     nout: i32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        u_pg_phase_visit(4);
+            u_pg_phase_visit(4);
         *ok_out = false;
         if id_attno <= 0 || id_attno > nout || t_pg_node_natts(&*node.as_ptr().cast(), None) != nout {
             return Ok(());
@@ -645,11 +648,10 @@ pub(crate) fn two_stream_arm_inner(
             return Ok(());
         }
         t_pg_unique_id(&*src, id.attno, id.typid, ok_out)
-    }
+
 }
 pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
-    unsafe {
-        let bs = &*plan.base().state;
+            let bs = &*plan.base().state;
         let (b, bp) = (&*bs.sources, &*bs.spec);
         let br = bp.route.cast::<CSiftAggScopeRoute>().as_ref();
         let b_star = br.is_some_and(|r| r.keys.is_null());
@@ -694,7 +696,8 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
             }
         }
         true
-    }
+
+}
 }
 pub unsafe extern "C" fn sift_rs_two_stream_specs(
     specs: *const *const c_void,

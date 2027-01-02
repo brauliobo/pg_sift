@@ -61,20 +61,21 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
     (out_k, out_i)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn scope_key_code(typid: Oid, km: Option<&mut CSiftKeyMap>, d: Datum) -> Result<i64, SiftError> {
     let km_p = km.map_or(ptr::null_mut(), |k| ptr::from_mut(k).cast());
-    Ok(guard(|| unsafe { sift_scope_key_code(typid, km_p, d) })?)
+    Ok(guard(|| { sift_scope_key_code(typid, km_p, d) })?)
 }
 
 pub fn scope_key_datum(typid: Oid, km: Option<&mut CSiftKeyMap>, code: i64) -> Result<Datum, SiftError> {
     let km_p = km.map_or(ptr::null_mut(), |k| ptr::from_mut(k).cast());
-    Ok(guard(|| unsafe { sift_scope_key_datum(typid, km_p, code) })?)
+    Ok(guard(|| { sift_scope_key_datum(typid, km_p, code) })?)
 }
 
 /// # Safety
 /// The non-null varlena must remain live while its bytes are read.
 pub(crate) fn with_varlena<T>(datum: Datum, read: impl FnOnce(&[u8]) -> T) -> T {
-    let slice = unsafe {
+    let slice = {
         let mut len = 0;
         let ptr = super::pg::sift_f2e_pg_varlena_bytes(datum as *const _, &mut len);
         crate::guard::opt_slice(ptr.cast(), len as usize)
@@ -153,10 +154,10 @@ fn prepare_set(
                     collid,
                     s.len() as i32,
                 ),
-                |r, err| unsafe { r.call(err) },
+                |r, err| { r.call(err) },
             )?;
             if !result.is_null {
-                let rsl = unsafe { crate::guard::opt_slice(result.text.cast::<u8>(), result.length as usize) };
+                let rsl = { crate::guard::opt_slice(result.text.cast::<u8>(), result.length as usize) };
                 if targets.binary_search_by(|t| t.as_slice().cmp(rsl)).is_ok() {
                     matched.push(i64::from(code));
                 }
@@ -167,6 +168,7 @@ fn prepare_set(
         Ok(())
     };
     with_array(arr, read)
+}
 }
 
 pub fn dim_sets_prepare(
@@ -188,6 +190,7 @@ pub fn dim_sets_prepare(
     Ok(())
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, want: i32) -> Result<bool, SiftError> {
     let hi_month = scope_month_of(hi);
     let max_req = topk_reach_max_req(want);
@@ -198,7 +201,7 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
         if (rr.flags & SIFT_L2_HAS_TOPK) == 0 {
             return Ok(false);
         }
-        unsafe {
+        {
             let mut ring = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut rk = 0u32;
             crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(meta, &rr, 0, ring.as_mut_ptr(), &mut rk)?;
@@ -250,6 +253,7 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
         }
     }
     Ok(true)
+}
 }
 
 pub unsafe fn sift_f2_scope_meta_topk_in_reach(
@@ -307,6 +311,7 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     }
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn verify_member_cover(
     cm: &mut super::pg::CssMeta<'_>,
     sp: &CScopeSpec,
@@ -317,8 +322,7 @@ pub fn verify_member_cover(
     keys: &[i64],
     fallback: &mut Option<&'static CStr>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
+            if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
             return Ok(true);
         }
         if keys.len() != 1 {
@@ -451,5 +455,6 @@ pub fn verify_member_cover(
             }
         }
         Ok(ok)
-    }
+
+}
 }

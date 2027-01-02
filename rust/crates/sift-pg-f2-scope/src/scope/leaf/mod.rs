@@ -39,4 +39,33 @@ macro_rules! host_run {
         sift_pg_base::guard::call_host(|err| a.call(err))
     }};
 }
-pub(crate) use {host_call, host_run};
+macro_rules! pg_safe_fns {
+    ($($(#[$meta:meta])* $vis:vis fn $name:ident$(<$($g:tt),*>)?($($params:tt)*) $(-> $ret:ty)? { $($body:tt)* })*) => {$(
+        $(#[$meta])*
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($g),*>)?($($params)*) $(-> $ret)? {
+            unsafe { $($body)* }
+        }
+    )*};
+}
+macro_rules! pg_safe_impl {
+    (impl<$($ig:tt),*> $ty:ident<$($ta:tt),*> { $($(#[$meta:meta])* $vis:vis fn $name:ident$(<$($g:tt),*>)?($($params:tt)*) $(-> $ret:ty)? { $($body:tt)* })* }) => {
+        impl<$($ig),*> $ty<$($ta),*> {$(
+            $(#[$meta])*
+            #[allow(unused_unsafe, unused_braces)]
+            $vis fn $name$(<$($g),*>)?($($params)*) $(-> $ret)? {
+                unsafe { $($body)* }
+            }
+        )*}
+    };
+    (impl $ty:ty { $($(#[$meta:meta])* $vis:vis fn $name:ident$(<$($g:tt),*>)?($($params:tt)*) $(-> $ret:ty)? { $($body:tt)* })* }) => {
+        impl $ty {$(
+            $(#[$meta])*
+            #[allow(unused_unsafe, unused_braces)]
+            $vis fn $name$(<$($g),*>)?($($params)*) $(-> $ret)? {
+                unsafe { $($body)* }
+            }
+        )*}
+    };
+}
+pub(crate) use {host_call, host_run, pg_safe_fns, pg_safe_impl};

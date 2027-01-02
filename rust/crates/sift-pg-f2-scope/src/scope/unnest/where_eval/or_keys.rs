@@ -14,6 +14,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_scope_plan::or_keys::{Arm, Disjunction, Restriction};
 
+crate::scope::leaf::pg_safe_fns! {
 pub(super) fn where_key(
     host: &sift_abi::HostRel,
     store: Option<&sift_pg_table::types::CSiftF2Store>,
@@ -22,7 +23,7 @@ pub(super) fn where_key(
     bq: bool,
 ) -> Result<Option<ScanKeyData>, SiftError> {
     let store_p = store.map_or(ptr::null(), ptr::from_ref);
-    unsafe {
+    {
         let mut k: ScanKeyData = FromZeros::new_zeroed();
         let mut qi = CUNodeInfo::default();
         u_pg_node_unpack(q, false, &mut qi);
@@ -92,6 +93,7 @@ pub(super) fn where_key(
         Ok(Some(k))
     }
 }
+}
 fn flatten_bool(n: Option<&PgNode>, want_op: c_int, out: &mut Vec<*const c_void>, lim: usize) -> bool {
     let n_p: *const c_void = n.map_or(ptr::null(), |p| p.as_ptr().cast());
     unsafe {
@@ -116,6 +118,7 @@ pub(super) struct OrKeys {
     pub exact: bool,
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub(super) fn where_or_keys(
     host: &sift_abi::HostRel,
     store: Option<&sift_pg_table::types::CSiftF2Store>,
@@ -125,8 +128,8 @@ pub(super) fn where_or_keys(
     out: &mut [ScanKeyData; INDEX_MAX_KEYS],
     mut allow_null: Option<&mut [bool; INDEX_MAX_KEYS]>,
 ) -> Result<OrKeys, SiftError> {
-    let or_void = or_expr.map(|p| unsafe { &*p.as_ptr().cast::<c_void>() });
-    unsafe {
+    let or_void = or_expr.map(|p| { &*p.as_ptr().cast::<c_void>() });
+    {
         let (_, natts) = u_pg_rel_desc(host, store.is_some())?;
         let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES).max(1) as usize;
         let mut oi = CUNodeInfo::default();
@@ -226,11 +229,12 @@ pub(super) fn or_empty_zone(cols: &[CColDef]) -> Result<Option<CSiftColPrune>, S
     for (i, d) in cols.iter().enumerate() {
         let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
         if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
-            let p = unsafe { &mut *pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true)? };
+            let p = { &mut *pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true)? };
             p.col = i as c_int;
             p.op = SIFT_COL_CMP_IN;
             return Ok(Some(CSiftColPrune { preds: ptr::from_mut(p).cast(), npreds: 1, ..FromZeros::new_zeroed() }));
         }
     }
     Ok(None)
+}
 }

@@ -76,6 +76,7 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     false
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn prepare_one_dim_join(
     dps: &mut sift_pg_sys::pg::PlanState,
     sp: &CScopeSpec,
@@ -84,8 +85,7 @@ fn prepare_one_dim_join(
     join_idx: usize,
     retry_active: bool,
 ) -> Result<i32, SiftError> {
-    unsafe {
-        let is_ext = ext.is_some();
+            let is_ext = ext.is_some();
         let max_keys = if is_ext { SIFT_SCOPE_DIM_EXT_MAX_KEYS } else { SIFT_SCOPE_DIM_JOIN_MAX_KEYS };
         let dj = &SpecView::new(sp).dimensions().joins[join_idx];
         let n_flt = if is_ext { dj.nfilters.max(0) as usize } else { 0 };
@@ -202,7 +202,7 @@ fn prepare_one_dim_join(
         jk.keys = sk_buf;
         jk.nkeys = n as i32;
         Ok(1)
-    }
+
 }
 
 pub fn dim_prepare_common(
@@ -216,7 +216,7 @@ pub fn dim_prepare_common(
     derived_cache: &mut DerivedDimCache,
 ) -> Result<i32, SiftError> {
     let css_p = ptr::from_mut(css);
-    unsafe {
+    {
         let mut cm = css_meta(css);
         let layout = super::abi::scope_input_layout(sp, cm.nps, cm.nexprs);
         let ndj = sp.ndim_joins.max(0) as usize;
@@ -381,8 +381,7 @@ pub fn collect_active_fks(
     cubes: &[SiftScopeCubeAccC],
     ext: &mut CSiftScopeDimExt,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let ndj = sp.ndim_joins.max(0) as usize;
+            let ndj = sp.ndim_joins.max(0) as usize;
         let sp_dim_joins = SpecView::new(sp).dimensions().joins;
         let ext_joins = opt_slice_mut(ext.joins, ndj);
         for (je, dj) in ext_joins.iter_mut().zip(sp_dim_joins) {
@@ -441,12 +440,13 @@ pub fn collect_active_fks(
             je.n_active_fks = u as i32;
         }
         Ok(true)
-    }
+
 }
 
 #[inline]
 fn num_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, k0: i64) -> Result<Datum, SiftError> {
-    f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0)
+    { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0) }
+}
 }
 
 #[inline]
@@ -519,9 +519,9 @@ pub fn scope_acc_datum(
     Ok((num_op(5, 0.0, lo, hi, a.arg.scale, acc.cnt as i64)?, false))
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result<(Datum, bool), SiftError> {
-    unsafe {
-        if a.kind == SAGG_COUNT_DISTINCT {
+            if a.kind == SAGG_COUNT_DISTINCT {
             let d = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL && c.shape.ndsets >= 2 { 1 } else { 0 };
             let n = if c.row_count > 0 { scube_distinct(c, d) } else { 0 };
             return Ok((n as Datum, false));
@@ -546,7 +546,8 @@ pub fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result<(Datum
         let acc = ScopeAggAccC { cnt: nn, sum: l.sum, sum_f: l.sum_f, min_bits: l.min, max_bits: l.max, last_eid: 0 };
         let stored_float = (l.zflags & SIFT_SLA_FLOAT) != 0;
         scope_acc_datum(a, &acc, stored_float, c.row_count > 0)
-    }
+
+}
 }
 
 pub fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64) -> Result<(Datum, bool), SiftError> {
@@ -567,6 +568,7 @@ pub fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64) -> Res
     Ok((d, false))
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn scope_col_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
@@ -579,8 +581,7 @@ pub fn scope_col_check(
     dval_out: &mut u64,
     is_dist: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        *is_dist = false;
+            *is_dist = false;
         if c.row_count == 0 {
             return Ok(true);
         }
@@ -599,7 +600,8 @@ pub fn scope_col_check(
             }
         }
         Ok(true)
-    }
+
+}
 }
 
 pub fn window_month_cube(

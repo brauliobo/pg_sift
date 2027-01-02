@@ -31,7 +31,6 @@ pub(crate) enum DistMemberIds<'a> {
     Owned(Vec<i64>),
 }
 impl DistMemberIds<'_> {
-    #[inline]
     pub(crate) fn as_slice(&self) -> &[i64] {
         match self {
             Self::Borrowed(s) => s,
@@ -39,9 +38,10 @@ impl DistMemberIds<'_> {
         }
     }
 }
-#[inline]
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn cube_leaf_at(c: &SiftScopeCubeAccC, att: usize) -> Option<&SiftScopeLeafAggC> {
-    if att >= usize::from(c.shape.nmeas) || c.leaf.is_null() { None } else { Some(unsafe { &*c.leaf.add(att) }) }
+    if att >= usize::from(c.shape.nmeas) || c.leaf.is_null() { None } else { Some({ &*c.leaf.add(att) }) }
+}
 }
 pub(crate) struct DimRecSlices<'a> {
     pub cnt: u64,
@@ -50,7 +50,7 @@ pub(crate) struct DimRecSlices<'a> {
     pub ge: &'a [SiftScopeGroupExtC],
     pub gb: &'a [SiftScopeGroupBinsC],
 }
-#[inline]
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn dim_rec_at<'a>(
     sd: &'a SiftScopeDimC,
     shape: &SiftScopeShapeC,
@@ -60,7 +60,7 @@ pub(crate) fn dim_rec_at<'a>(
 ) -> DimRecSlices<'a> {
     let nmeas = usize::from(shape.nmeas);
     let nbins: usize = shape.bin_meas.w.iter().map(|w| w.count_ones() as usize).sum();
-    unsafe {
+    {
         let rv = crate::f2::scope::common::scope_rec_view(shape, sd.groups.cast::<u8>().add(idx as usize * rsz), nk);
         DimRecSlices {
             cnt: rv.cnt,
@@ -70,6 +70,7 @@ pub(crate) fn dim_rec_at<'a>(
             gb: crate::guard::opt_slice(rv.gb, nbins),
         }
     }
+}
 }
 #[derive(Copy, Clone, Debug)]
 pub struct EntMonthInfo {
@@ -225,9 +226,10 @@ pub fn sift_f2_scope_map_dim_acc(
         aggs[j] = ScopeAggAccC::from_state(st);
     }
 }
-#[inline]
+crate::scope::leaf::pg_safe_fns! {
 fn cube_dset_at(c: &SiftScopeCubeAccC, slot: usize) -> Option<&crate::shared::SiftScopeDSetC> {
-    (slot < usize::from(c.shape.ndsets)).then(|| unsafe { c.dset[slot].as_ref() }).flatten()
+    (slot < usize::from(c.shape.ndsets)).then(|| { c.dset[slot].as_ref() }).flatten()
+}
 }
 fn read_exact_dset_count(c: &SiftScopeCubeAccC, slot: u32, inexact: &mut bool) -> Result<Option<u64>, SiftError> {
     let idx = slot as usize;
@@ -251,6 +253,7 @@ pub(crate) fn fetch_scope_live_members(
     }
     sc.live_members(codes, key)
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn resolve_dist_member_ids<'a>(
     sp_ref: &CScopeSpec,
     sc: &ScopeHandle,
@@ -273,7 +276,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
         return Ok(None);
     }
     let (st, cm) = scan_parts(arg);
-    let (Some(expr), codes, mut km) = (unsafe {
+    let (Some(expr), codes, mut km) = ({
         (
             st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut(),
             KeyCodes::from_raw(st.km.cast()),
@@ -310,6 +313,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
         }
     }
     Ok(Some(DistMemberIds::Owned(merged)))
+}
 }
 pub(crate) fn accumulate_presence_dist(
     ids: &[i64],
@@ -400,19 +404,15 @@ pub(crate) fn run_em_presence_dist(
         },
     )
 }
-#[inline]
 pub(crate) fn mm_any(m: SiftMeasMaskC) -> bool {
     m.to_wire().any()
 }
-#[inline]
 pub(crate) fn mm_and(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().and(b.to_wire()))
 }
-#[inline]
 pub(crate) fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().or(b.to_wire()))
 }
-#[inline]
 pub(crate) fn to_cube_need(
     n: crate::f2::scope::store::hot_cache::CSiftScopeNeedMask,
 ) -> crate::f2::cube::abi::SiftScopeNeedMaskC {
@@ -436,6 +436,7 @@ pub(crate) struct EmCubeReader<'a> {
     last_at: u32,
     has_cursor: bool,
 }
+crate::scope::leaf::pg_safe_impl! {
 impl<'a> EmCubeReader<'a> {
     pub(crate) fn open(
         meta: &'a crate::f2::cube::abi::SiftScopeMetaC,
@@ -459,7 +460,7 @@ impl<'a> EmCubeReader<'a> {
             *inexact = true;
             return Ok(false);
         };
-        unsafe {
+        {
             let em_sec = self.meta.entity_month.get();
             let (mut at, mut positioned) = (self.last_at, false);
             if self.has_cursor && eid > self.last_eid && at < hdr.nentries {
@@ -569,6 +570,7 @@ impl<'a> EmCubeReader<'a> {
             Ok(any)
         }
     }
+}
 }
 pub(crate) fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader<'_>, SiftError> {
     let mut need = to_cube_need(sc.need());
@@ -726,6 +728,7 @@ fn compute_map_each_dist(
         inexact,
     )
 }
+crate::scope::leaf::pg_safe_fns! {
 pub fn sift_rs_scope_map_each_emit(
     sc: Option<&ScopeHandle>,
     sp_ref: &CScopeSpec,
@@ -742,8 +745,7 @@ pub fn sift_rs_scope_map_each_emit(
     arg: &mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let spec_v = SpecView::new(sp_ref);
+            let spec_v = SpecView::new(sp_ref);
         let info = spec_v.spec_info(sc);
         if info.nmap_active == 0 || c.row_count == 0 {
             return emit_empty_map(sp_ref, key, arg);
@@ -865,5 +867,6 @@ pub fn sift_rs_scope_map_each_emit(
             return crate::scope::exec::run::exec::emit_zero_row(arg, sp_ref, key, true);
         }
         Ok(())
-    }
+
+}
 }

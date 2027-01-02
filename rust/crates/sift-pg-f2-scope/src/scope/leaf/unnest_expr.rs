@@ -1,4 +1,4 @@
-use super::{host_call, host_run, mut_raw, opt_raw, ref_raw, slice_raw};
+use super::{host_call, host_run, mut_raw, opt_raw, pg_safe_fns, ref_raw, slice_raw};
 use crate::f2::scope::unnest::run::abi::CUnRun;
 use crate::host::{pg_list_len, pg_list_nth};
 use crate::shared::CSiftAggPgExpr;
@@ -13,9 +13,9 @@ use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
+pg_safe_fns! {
 pub(crate) fn u_pg_estate_open(ur: &mut CUnRun, heap: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        ur.estate = host_call!(leaf::custom_scan::CreateExecutorState::default())?.arg0.cast();
+            ur.estate = host_call!(leaf::custom_scan::CreateExecutorState::default())?.arg0.cast();
         let ei = leaf::preaggregate::EsQueryCxt::new(ur.estate.cast()).query();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ei.arg0.cast());
         let sp = &*ur.spec;
@@ -25,7 +25,7 @@ pub(crate) fn u_pg_estate_open(ur: &mut CUnRun, heap: &HostRel) -> Result<(), Si
         ur.econtext = host_call!(leaf::custom_scan::AggExecContext::new(ur.spec as *mut _))?.arg0.cast();
         drop(_mcxt);
         Ok(())
-    }
+
 }
 pub(crate) fn u_pg_prep_in_estate(
     es: Option<&sift_abi::PgExplainState>,
@@ -37,7 +37,7 @@ pub(crate) fn u_pg_prep_in_estate(
 ) -> Result<(), SiftError> {
     let (es_p, a0_p, b0_p, c0_p): (*mut c_void, *mut c_void, *mut c_void, *mut c_void) =
         (opt_raw(es), opt_raw(a0), opt_raw(b0), opt_raw(c0));
-    sift_pg_base::guard::call_host(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| {
         if op == 0 {
             let (st, r) = leaf::custom_scan::AggRecfnNew::new(a0_p, b0_p.cast()).with_status(err);
             if st == SiftStatus::Ok {
@@ -69,7 +69,7 @@ pub(crate) fn u_pg_free_exec(
     rec: Option<&c_void>,
 ) {
     use leaf::custom_scan::{ExecDropSingleTupleTableSlot, FreeExecutorState, FreeExprContext, FreeRecordFunction};
-    unsafe {
+    {
         let _ = slot.map(|s| ExecDropSingleTupleTableSlot::new(s.as_ptr().cast()).query());
         let _ = ec.map(|e| FreeExprContext::new(e.as_ptr().cast()).query());
         let _ = es.map(|e| FreeExecutorState::new(e.as_ptr().cast()).query());
@@ -81,20 +81,18 @@ pub(crate) fn u_pg_row_tests_open<T>(
     cb: unsafe extern "C" fn(*mut c_void, *const crate::f2::scope::unnest::run::abi::CSiftAggCol) -> c_int,
     arg: &mut T,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_run!(leaf::custom_scan::AggRowTestsOpenExec::new(
+            host_run!(leaf::custom_scan::AggRowTestsOpenExec::new(
             mut_raw(u),
             core::ptr::with_exposed_provenance_mut(cb as usize),
             mut_raw(arg),
         ))
-    }
+
 }
 pub(crate) fn u_pg_row_tests_eval(u: &mut CUnRun, in_p: &[CSiftAggStreamIn], rem: u32) -> Result<(), SiftError> {
-    unsafe { host_run!(leaf::custom_scan::AggRowTestsEvalMask::new(rem, mut_raw(u), slice_raw(in_p),)) }
+    { host_run!(leaf::custom_scan::AggRowTestsEvalMask::new(rem, mut_raw(u), slice_raw(in_p),)) }
 }
 pub(crate) fn u_pg_kexpr_var(ke: &c_void) -> c_int {
-    unsafe {
-        let mut pv = leaf::preaggregate::AggPgexprVars::new(ref_raw(ke));
+            let mut pv = leaf::preaggregate::AggPgexprVars::new(ref_raw(ke));
         if pv.invoke(None) != SiftStatus::Ok
             || !pv.flag0
             || pg_list_len(pv.arg1.cast::<sift_abi::PgList>().as_ref()) != 1
@@ -106,7 +104,7 @@ pub(crate) fn u_pg_kexpr_var(ke: &c_void) -> c_int {
             false,
         );
         vu.attno - 1
-    }
+
 }
 pub(crate) fn u_pg_kexpr_open(
     cx: &sift_abi::HostMemCtx,
@@ -120,7 +118,7 @@ pub(crate) fn u_pg_kexpr_open(
 ) -> Result<(), SiftError> {
     let cx_p = cx.as_ptr();
     let ke_p: *mut c_void = ref_raw(ke);
-    sift_pg_base::guard::call_host(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_p);
         let mut pv = leaf::preaggregate::AggPgexprVars::new(ke_p.cast());
         let mut st = pv.call(err);
@@ -170,9 +168,8 @@ pub(crate) fn u_pg_pgexpr_derive(
     bs: &CSiftBatchSel,
     out: &mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_run!(leaf::preaggregate::AggPgexprDerive::new(mut_raw(pg), slice_raw(in_p), ref_raw(bs), mut_raw(out),))
-    }
+            host_run!(leaf::preaggregate::AggPgexprDerive::new(mut_raw(pg), slice_raw(in_p), ref_raw(bs), mut_raw(out),))
+
 }
 pub(crate) fn u_pg_json_exc(
     typid: u32,
@@ -191,7 +188,7 @@ pub(crate) fn u_pg_json_exc(
     let payload = if pay.is_empty() { ptr::null_mut() } else { slice_raw(pay) };
     let len = pay.len() as u32;
     let cx_p = cx.as_ptr();
-    sift_pg_base::guard::call_host(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| {
         match mode {
             1 => {
                 return scan::AggJsonExceptionRaise::new(typid, len, jcast, payload, cx_p.cast()).call(err);
@@ -242,8 +239,7 @@ pub(crate) fn u_pg_member_meta(
     key_out: &mut *const c_char,
     klen_out: &mut c_int,
 ) {
-    unsafe {
-        let a =
+            let a =
             leaf::custom_scan::AggMemberPath { index0: jmember, arg0: spec as *mut _, ..Default::default() }.query();
         let path = a.arg0;
         let key: *const c_char = if length {
@@ -265,7 +261,7 @@ pub(crate) fn u_pg_member_meta(
         *nm_out = a.arg1.cast();
         *key_out = key;
         *klen_out = sift_pg_base::cstr::cstr_bytes(key).len() as c_int;
-    }
+
 }
 pub(crate) fn u_pg_doc_payload(
     ur: &mut CUnRun,
@@ -276,7 +272,7 @@ pub(crate) fn u_pg_doc_payload(
     len_out: &mut u32,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ur.bcx);
         let c = &*ur.cols.add(i as usize);
         let jb = if from_slot {
@@ -332,7 +328,7 @@ pub(crate) fn u_pg_json_arr_len(
     let payload = if pay.is_empty() { ptr::null_mut() } else { slice_raw(pay) };
     let len = pay.len() as u32;
     let cx_p = cx.as_ptr();
-    sift_pg_base::guard::call_host(|err| unsafe {
+    sift_pg_base::guard::call_host(|err| {
         if raise {
             return scan::AggJsonArrayLengthRaise::new(len, payload, cx_p.cast()).call(err);
         }
@@ -343,4 +339,5 @@ pub(crate) fn u_pg_json_arr_len(
         }
         status
     })
+}
 }

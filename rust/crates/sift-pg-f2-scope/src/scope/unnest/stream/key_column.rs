@@ -47,6 +47,7 @@ fn unknown(word: i64) -> SiftError {
     SiftError::invariant(format!("the word {word} of an outer key has no value"))
 }
 
+crate::scope::leaf::pg_safe_impl! {
 impl MergeColumn {
     pub(crate) fn new(typid: u32) -> Self {
         let cells = match vec_type_of_oid(typid) {
@@ -106,6 +107,7 @@ impl MergeColumn {
         if matches!(self.cells, Cells::Datum(_)) {
             (vec.typid, vec.typlen) = (self.typid, -1);
         }
-        unsafe { CSiftVec::from_parts(vec) }
+        { CSiftVec::from_parts(vec) }
     }
+}
 }

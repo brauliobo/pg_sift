@@ -43,6 +43,7 @@ struct TopkFetchDim {
     nulls: Vec<bool>,
 }
 
+crate::scope::leaf::pg_safe_fns! {
 pub fn topk_run(
     css: &mut sift_abi::PgCustomScanState,
     sp_in: &CScopeSpec,
@@ -58,8 +59,7 @@ pub fn topk_run(
     heap_fetches: &mut u64,
     fallback: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut sp = *sp_in;
+            let mut sp = *sp_in;
         let meta_flags = sc.meta().hdr.flags;
         if sp.excl_col == 0 && (meta_flags & SIFT_SMETA_NULL_FILTERED) != 0 {
             *fallback = Some(c"the summary leaves out the rows of a column the statement does not exclude");
@@ -357,5 +357,6 @@ pub fn topk_run(
         st.nrows = n as i32;
         st.cap_rows = st.nrows;
         Ok(true)
-    }
+
+}
 }

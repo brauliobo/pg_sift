@@ -14,6 +14,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn emit_pairs_inner(
     u: &mut CUnRun,
     fact: &[CSiftVec],
@@ -27,7 +28,7 @@ pub(crate) fn emit_pairs_inner(
             return Ok(());
         }
     }
-    unsafe {
+    {
         let pm_mask = u.parent_match_mask;
         if pm_mask != 0 {
             let m_u = m as usize;
@@ -51,6 +52,7 @@ pub(crate) fn emit_pairs_inner(
         u_pg_un_emit_op(&mut u.em, 0, Some(fact), elems, m, 0)
     }
 }
+}
 fn pair_buf_op_empty(
     u: &mut CUnRun,
     fact: &[CSiftVec],
@@ -64,9 +66,9 @@ fn pair_buf_op_empty(
 pub(crate) fn heap_flush_inner(u: &mut CUnRun, fact: &[CSiftVec]) -> Result<(), SiftError> {
     pair_buf_op_empty(u, fact, 0, 0, 0)
 }
+crate::scope::leaf::pg_safe_fns! {
 fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), SiftError> {
-    unsafe {
-        let mut found = false;
+            let mut found = false;
         sift_pg_base::guard::call_host(|err| {
             sift_f2agg_unnest_qual(core::ptr::from_mut(u).cast(), tid, &mut found, kept_out, err)
         })?;
@@ -80,7 +82,8 @@ fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), Si
             u.reread_gran = gr;
         }
         Ok(())
-    }
+
+}
 }
 unsafe extern "C" fn heap_read_trampoline(u: *mut CUnRun, p: c_int, row: u32, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
@@ -120,9 +123,9 @@ fn held_row_reads(
     *any_out = any;
     Ok(())
 }
+crate::scope::leaf::pg_safe_fns! {
 fn heap_next_chunk(u: &mut CUnRun, h: &mut CUHeapIter, ev: &mut [CSiftVec; UN_XELEM_COLS]) -> Result<u32, SiftError> {
-    unsafe {
-        sift_mem_used(u.rmt.as_mut_ptr().cast());
+            sift_mem_used(u.rmt.as_mut_ptr().cast());
         MemoryContextReset(u.ccx);
         crate::f2::scope::common::check_interrupts_rs()?;
         if h.done {
@@ -144,7 +147,8 @@ fn heap_next_chunk(u: &mut CUnRun, h: &mut CUHeapIter, ev: &mut [CSiftVec; UN_XE
         u_pg_heap_next(u, h, &mut ev[0], &mut n)?;
         h.done = (n as usize) < VEC_LEN;
         Ok(n)
-    }
+
+}
 }
 fn heap_chunks(
     u: &mut CUnRun,
@@ -231,14 +235,16 @@ fn heap_chunks(
         Ok(())
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 fn heap_emit(u: &mut CUnRun, fact: &[CSiftVec], row: u32) -> Result<(), SiftError> {
     let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
     let (mut kept, mut ok) = (0u32, false);
     heap_chunks(u, fact, row, &[], false, &mut ev, &mut kept, &mut ok)?;
-    if ok && unsafe { (*u.x).elem.left } && kept == 0 {
+    if ok && { (*u.x).elem.left } && kept == 0 {
         pair_buf_op_empty(u, fact, row, UN_GATHER_NONE, 1)?;
     }
     Ok(())
+}
 }
 struct HeapRowCb<'a> {
     u: *mut CUnRun,
@@ -317,9 +323,9 @@ fn heap_pairs(u: &mut CUnRun, fact: &[CSiftVec], row: u32, read: &[*mut c_void],
         Ok(())
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn emit_heap_row_inner(u: &mut CUnRun, fact: &[CSiftVec], tid: u64, row: u32) -> Result<(), SiftError> {
-    unsafe {
-        let rmt_root = un_rmt_root_cx(u);
+            let rmt_root = un_rmt_root_cx(u);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rmt_root);
         let mut kept = false;
         let mut st = heap_row_kept(u, tid, &mut kept);
@@ -353,7 +359,8 @@ pub(crate) fn emit_heap_row_inner(u: &mut CUnRun, fact: &[CSiftVec], tid: u64, r
         drop(_mcxt);
         MemoryContextResetOnly(rmt_root);
         st
-    }
+
+}
 }
 fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
     xt.need == 0
@@ -514,9 +521,9 @@ fn heap_flags(
         Ok(false)
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Result<(), SiftError> {
-    unsafe {
-        let rmt_root = un_rmt_root_cx(u);
+            let rmt_root = un_rmt_root_cx(u);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rmt_root);
         let mut yes = [false; UN_XTESTS];
         let mut known = [false; UN_XTESTS];
@@ -583,5 +590,6 @@ pub(crate) fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32) -> Re
         drop(_mcxt);
         MemoryContextResetOnly(rmt_root);
         st
-    }
+
+}
 }

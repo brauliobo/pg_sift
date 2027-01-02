@@ -88,10 +88,12 @@ impl UnParWorker {
         }
     }
 }
+crate::scope::leaf::pg_safe_fns! {
 #[inline]
 pub fn str_view_ref(sv: &CSiftStrView) -> CSiftStrRef {
-    let ptr = if sv.len <= 12 { ptr::addr_of!(sv.prefix).cast::<u8>() } else { unsafe { sv.u.ptr.cast::<u8>() } };
+    let ptr = if sv.len <= 12 { ptr::addr_of!(sv.prefix).cast::<u8>() } else { { sv.u.ptr.cast::<u8>() } };
     CSiftStrRef { p: ptr, len: sv.len }
+}
 }
 pub(crate) fn par_gen_fold(g: *mut c_void, sh: &CSiftParWordShape, plan: &UnParPlan, row_raw: *const CSiftParGroupRow) {
     unsafe {

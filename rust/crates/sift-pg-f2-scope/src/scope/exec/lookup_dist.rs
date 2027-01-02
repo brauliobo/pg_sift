@@ -417,6 +417,7 @@ pub(crate) fn lookup_dim_slots_ok(specs: &[LookupJoinSpec], dim_slot: &[i32; SIF
     }
     true
 }
+crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn accumulate_cube_slot(
     info: &ScopeSpecInfo,
     aggs_desc: &[ScopeAggDesc],
@@ -426,8 +427,7 @@ pub(crate) fn accumulate_cube_slot(
     b: &mut LookupBucket,
     inexact: &mut bool,
 ) {
-    unsafe {
-        b.has_rows = true;
+            b.has_rows = true;
         let slot_nnull = if info.map_each && attno >= 0 && !cube.leaf.is_null() {
             (*cube.leaf.add(attno as usize)).nnull
         } else {
@@ -449,7 +449,8 @@ pub(crate) fn accumulate_cube_slot(
             }
             b.aggs[j] = ScopeAggAccC::from_state(st);
         }
-    }
+
+}
 }
 pub(crate) fn accumulate_dim_member_dist(
     sp: &CScopeSpec,

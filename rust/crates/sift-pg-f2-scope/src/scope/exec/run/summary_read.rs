@@ -49,6 +49,7 @@ pub(super) fn lc_check_month_buckets(
     Ok(true)
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
     match restype {
         FLOAT8OID => Ok(val.to_bits() as Datum),
@@ -57,10 +58,11 @@ fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
         INT2OID => Ok(sift_abi::datum::from_i16(val.round_ties_even() as i16)),
         FLOAT4OID | NUMERICOID => {
             let op = if restype == FLOAT4OID { 1 } else { 2 };
-            f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0)
+            { f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0) }
         }
         _ => Ok(val.to_bits() as Datum),
     }
+}
 }
 #[derive(Copy, Clone, Default)]
 pub(super) struct LcEmitDims<'a> {
@@ -69,6 +71,7 @@ pub(super) struct LcEmitDims<'a> {
     pub(super) lookup_nulls: &'a [bool],
 }
 
+crate::scope::leaf::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lc_emit_group(
     st_ref: &mut sift_abi::PgCustomScanState,
@@ -79,8 +82,7 @@ pub(super) fn lc_emit_group(
     dict: &[&[u8]],
     dims: LcEmitDims<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let st = state_tail(st_ref);
+            let st = state_tail(st_ref);
         let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
         let (cols, aggs_sl) = spec_v.output();
@@ -162,7 +164,8 @@ pub(super) fn lc_emit_group(
         drop(_mcxt);
         pg_mcxt_reset(row_cx);
         res
-    }
+
+}
 }
 pub(super) fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[u8]]) -> Vec<LcFilterDescC> {
     let spec = SpecView::new(sp);
@@ -225,6 +228,7 @@ pub fn list_cube_run(
     result
 }
 
+crate::scope::leaf::pg_safe_fns! {
 fn scan_list_cube(
     st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
@@ -232,8 +236,7 @@ fn scan_list_cube(
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let sp = st.sp;
+            let sp = st.sp;
         if sp.has_member_rel {
             return super::list_cube_member::list_cube_member_run(st, st_ref, sc, w);
         }
@@ -339,7 +342,7 @@ fn scan_list_cube(
         drop(_mcxt);
         drop(work_cx);
         res
-    }
+
 }
 
 pub fn read_summary(
@@ -349,8 +352,7 @@ pub fn read_summary(
     w: &ScopeMonthWindowC,
     inputs: &super::window::ScopeKeyListOut,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let keys = inputs.keys.as_slice();
+            let keys = inputs.keys.as_slice();
         let st = state_tail(st_ref);
         let spec_v = SpecView::new(sp);
         let meta = sc.meta();
@@ -545,5 +547,6 @@ pub fn read_summary(
             }
         }
         Ok(ok && !state_tail(st_ref).inexact)
-    }
+
+}
 }
