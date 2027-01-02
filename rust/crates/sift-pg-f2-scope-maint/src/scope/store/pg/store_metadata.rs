@@ -6,19 +6,20 @@ use core::ffi::{c_char, c_void};
 use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-pub(crate) unsafe fn sift_pg_part_swap_read_page(
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    rp: *mut c_void,
+pub(crate) fn sift_pg_part_swap_read_page(
+    part: &mut sift_pg_col::host::types::CSiftPart,
+    rp: Option<&mut c_void>,
     mask: u8,
     saved_rp: &mut *mut c_void,
     saved_mask: &mut u8,
 ) {
     let mut a_p2 = core::ptr::null_mut();
     let mut a_u2: u64 = 0;
+    let rp_p = rp.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     unsafe {
         crate::scope::store::pg::reads::sift_f2s_pg_part_set_read_page_part_swap_read_page(
             part,
-            rp.cast(),
+            rp_p.cast(),
             u64::from(mask),
             &raw mut a_p2,
             &raw mut a_u2,

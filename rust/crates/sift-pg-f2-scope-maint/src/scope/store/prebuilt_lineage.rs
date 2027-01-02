@@ -128,7 +128,8 @@ pub(crate) fn sift_rs_f2b_lineage_fold_add(
             let new_rows = {
                 let mut __ho_val = ptr::null_mut();
                 let output = &mut __ho_val;
-                (sift_f2b_hook_fold_buf_grow(sift_pg_base::pg::context(b.cx), b.rows, bytes, output)).map(|()| __ho_val)
+                (sift_f2b_hook_fold_buf_grow(sift_pg_base::pg::context(b.cx), b.rows.as_mut(), bytes, output))
+                    .map(|()| __ho_val)
             }?;
             b.rows = new_rows;
             b.cap = cap;

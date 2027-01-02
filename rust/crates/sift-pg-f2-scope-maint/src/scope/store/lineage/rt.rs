@@ -80,17 +80,16 @@ const _: () = {
     assert!(offset_of!(CManifestEditPartial, release) == 272);
     assert!(offset_of!(CManifestEditPartial, update_scopes) == 304);
 };
-pub(crate) unsafe fn sift_f2b_hook_fold_buf_grow(
+pub(crate) fn sift_f2b_hook_fold_buf_grow(
     cx: &HostMemCtx,
-    old: *mut CSiftLineageFoldedRow,
+    old: Option<&mut CSiftLineageFoldedRow>,
     bytes: usize,
     out: &mut *mut CSiftLineageFoldedRow,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let p = if old.is_null() {
-            sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 0, false, err)
-        } else {
-            sift_host_realloc(old.cast(), ptr::null_mut(), bytes.max(1), err)
+        let p = match old {
+            None => sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 0, false, err),
+            Some(old) => sift_host_realloc(ptr::from_mut(old).cast(), ptr::null_mut(), bytes.max(1), err),
         };
         if p.is_null() {
             return SiftStatus::ErrOom;

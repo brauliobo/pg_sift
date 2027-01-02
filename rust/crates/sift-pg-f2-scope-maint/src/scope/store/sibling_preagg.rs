@@ -49,46 +49,37 @@ fn to_c_leaf(l: &DecodedLeafAgg) -> SiftScopeLeafAggC {
         zflags: l.zflags,
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
+pub(crate) fn sift_rs_f2b_preagg_measures_to_leaves(
     grp_bytes: &[u8],
-
-    meas_map: *const i32,
-    nmeas: u16,
+    meas_map: &[i32],
     float_meas: SiftMeasMaskC,
     extra_zflags: u8,
-    leaves_out: *mut SiftScopeLeafAggC,
+    leaves_out: &mut [SiftScopeLeafAggC],
 ) -> Result<(), sift_host::SiftError> {
-    let (raw, mmap, out) =
-        unsafe { (grp_bytes, opt_slice(meas_map, usize::from(nmeas)), opt_slice_mut(leaves_out, usize::from(nmeas))) };
     let fm = float_meas.to_wire();
-    if let Some(decoded) = decode_preagg_group_measures(raw, mmap, fm, u16::from(extra_zflags)) {
-        for (dst, src) in out.iter_mut().zip(decoded.iter()) {
+    if let Some(decoded) = decode_preagg_group_measures(grp_bytes, meas_map, fm, u16::from(extra_zflags)) {
+        for (dst, src) in leaves_out.iter_mut().zip(decoded.iter()) {
             *dst = to_c_leaf(src);
         }
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
-    raw_cells: *const u8,
+pub(crate) fn sift_rs_f2b_preagg_decode_gran(
+    raw: &[u8],
     ncells: u32,
     w: &PreaggGranWireFfi,
-    dim_codes: *const *const i64,
-    dim_lens: *const u32,
-    key_to_slot: *const i16,
-    key_n: u32,
+    dc_ptrs: &[*const i64],
+    dc_lens: &[u32],
+    kts: &[i16],
     ok_out: &mut bool,
     cells_out: &mut *mut SiftScopePreaggCellC,
     ncells_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let total_bytes = (ncells as usize).saturating_mul(w.cell_size as usize);
-    let raw = unsafe { opt_slice(raw_cells, total_bytes) };
     let nd = (w.scope_ndims as usize).min(SCOPE_DIMS_CAP);
-    let (dc_ptrs, dc_lens) = unsafe { (opt_slice(dim_codes, nd), opt_slice(dim_lens, nd)) };
     let mut dc_slices: Vec<&[i64]> = Vec::with_capacity(nd);
     for d in 0..nd {
         dc_slices.push(unsafe { opt_slice(dc_ptrs[d], dc_lens[d] as usize) });
     }
-    let kts = unsafe { opt_slice(key_to_slot, key_n as usize) };
     let cfg = PreaggGranWireCfg {
         cell_size: w.cell_size as usize,
         cd_ndims: w.cd_ndims as usize,

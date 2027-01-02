@@ -252,7 +252,7 @@ pub(crate) fn sift_rs_f2b_member_add(
             return Ok(false);
         }
         if r.last.weight > 0 {
-            sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
+            sift_f2b_hook_spool_write_row(&mut *r.rows, &r.last)?;
         }
         let group = if r.by_key { key } else { 0 };
         r.last = CSiftF2MemberRow { id: member, group, weight: 1 };
@@ -274,7 +274,7 @@ pub(crate) fn sift_rs_f2b_member_finish(
         let per_row = size_of::<usize>() + if weighted { size_of::<u32>() } else { 0 };
         let bytes = (r.total as usize).saturating_mul(per_row);
         if r.total <= r.limit {
-            sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
+            sift_f2b_hook_spool_write_row(&mut *r.rows, &r.last)?;
         }
         let over_mem = sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes);
         if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
@@ -305,7 +305,7 @@ pub(crate) fn sift_rs_f2b_member_finish(
             let row = {
                 let mut __ho_val = CSiftF2MemberRow::default();
                 let output = &mut __ho_val;
-                (sift_f2b_hook_spool_read_row(r.rows, output)).map(|()| __ho_val)
+                (sift_f2b_hook_spool_read_row(&mut *r.rows, &mut *output)).map(|()| __ho_val)
             }?;
             let d = {
                 let mut __ho_val = 0usize;

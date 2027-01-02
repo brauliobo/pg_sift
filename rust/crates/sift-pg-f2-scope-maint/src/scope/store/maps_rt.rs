@@ -492,20 +492,19 @@ pub(crate) fn sift_f2b_hook_span_rows_decode_time(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
+pub(crate) fn sift_f2b_hook_span_rows_decode_rest(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
-    r_ptr: *mut SiftScopeRowsFullC,
-    at: *const u16,
-    n: u32,
+    r: &mut SiftScopeRowsFullC,
+    rows: Option<&[u16]>,
     time: *mut i64,
     time_null: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    let r = unsafe { &mut *r_ptr };
     r.n = 0;
-    if n > 0 {
-        let rows = unsafe { sift_pg_base::guard::opt_slice(at, n as usize) };
+    if let Some(rows) = rows
+        && !rows.is_empty()
+    {
         sift_pg_decode_cols(p_ptr, s, g, Some(rows), SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_TIME, r)?;
         r.time = time;
         r.time_null = time_null;

@@ -5,13 +5,13 @@ use crate::scope::store::over::core::span_has;
 use crate::scope::store::structs::CScopeSlot;
 use core::mem::size_of;
 use core::ptr;
-pub(crate) unsafe fn sift_rs_f2b_span_rows(
+pub(crate) fn sift_rs_f2b_span_rows(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
     r: &mut crate::f2::cube::abi::SiftScopeRowsFullC,
     gone: &[u16],
-    dead: *mut *const u8,
+    dead: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     let ngone = gone.len() as u32;
     unsafe {
@@ -41,16 +41,7 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
             }
         }
         if at.is_empty() {
-            return sift_f2b_hook_span_rows_decode_rest(
-                p,
-                s,
-                g,
-                core::ptr::from_mut(r).cast(),
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            return sift_f2b_hook_span_rows_decode_rest(p, s, g, r, None, ptr::null_mut(), ptr::null_mut());
         }
         let n = at.len();
         let time = host_palloc(n * size_of::<i64>(), false)? as *mut i64;
@@ -64,19 +55,8 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
                 *flags.add(i) = 1;
             }
         }
-        sift_f2b_hook_span_rows_decode_rest(
-            p,
-            s,
-            g,
-            core::ptr::from_mut(r).cast(),
-            at.as_ptr(),
-            n as u32,
-            time,
-            time_null,
-        )?;
-        {
-            *dead = flags as *const u8
-        };
+        sift_f2b_hook_span_rows_decode_rest(p, s, g, r, Some(&at), time, time_null)?;
+        *dead = flags as *const u8;
         Ok(())
     }
 }

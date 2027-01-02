@@ -307,7 +307,7 @@ pub(crate) fn sift_f2s_part_preagg(
                     });
                     let dc_lens: [u32; SIFT_SCOPE_DIMS_CAP] = core::array::from_fn(|d| dmaps.code[d].len() as u32);
                     let cd = &pp.cube[ci];
-                    let mut wire = PreaggGranWireFfi {
+                    let wire = PreaggGranWireFfi {
                         cell_size: sift_pg_w4_pag_cell_size(cd),
                         cd_ndims: u32::from(cd.ndims),
                         cd_nmeasures: u32::from(cd.nmeasures),
@@ -345,14 +345,17 @@ pub(crate) fn sift_f2s_part_preagg(
                         }
                         sift_pg_base::guard::call_host(|eb| {
                             crate::guard::run_ffi(eb, || {
+                                let raw = sift_pg_base::guard::opt_slice(
+                                    gran.cells.cast::<u8>(),
+                                    (gran.ncells as usize).saturating_mul(wire.cell_size as usize),
+                                );
                                 sift_rs_f2b_preagg_decode_gran(
-                                    gran.cells.cast(),
+                                    raw,
                                     gran.ncells,
-                                    &mut wire,
-                                    dc_ptrs.as_ptr(),
-                                    dc_lens.as_ptr(),
-                                    if dmaps.key_to_slot.is_empty() { ptr::null() } else { dmaps.key_to_slot.as_ptr() },
-                                    dmaps.key_to_slot.len() as u32,
+                                    &wire,
+                                    &dc_ptrs,
+                                    &dc_lens,
+                                    &dmaps.key_to_slot,
                                     &mut dec_ok,
                                     &mut cells_p,
                                     &mut ncells,

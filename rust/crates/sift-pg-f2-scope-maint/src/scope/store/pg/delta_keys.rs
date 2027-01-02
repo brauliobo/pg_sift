@@ -109,14 +109,13 @@ pub(crate) fn sift_pg_mem_code_lookup_raw(
         st
     })
 }
-pub(crate) unsafe fn sift_pg_keystore_word_codes(
-    st_p: *mut c_void,
-    w: *const i64,
-    nw: u32,
-    m: *mut *mut i64,
-    n: *mut u32,
-    cap: *mut u32,
-    mt: *mut bool,
+pub(crate) fn sift_pg_keystore_word_codes(
+    st_p: &mut c_void,
+    w: &[i64],
+    m: &mut *mut i64,
+    n: &mut u32,
+    cap: &mut u32,
+    mt: &mut bool,
     lim: u32,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -124,13 +123,13 @@ pub(crate) unsafe fn sift_pg_keystore_word_codes(
         let mut a_u3: u64 = 0;
         let st = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_keystore_word_codes(
-                st_p.cast(),
-                w.cast(),
-                m.cast(),
+                ptr::from_mut(st_p).cast(),
+                w.as_ptr().cast(),
+                ptr::from_mut(m).cast(),
                 n,
                 cap,
                 mt,
-                u64::from(nw),
+                w.len() as u64,
                 u64::from(lim),
                 &raw mut a_u3,
                 err,

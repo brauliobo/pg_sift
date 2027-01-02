@@ -275,10 +275,16 @@ pub(crate) fn materialize_gone(
                 r.want_filter = p.meta_excl_covered;
                 let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
-                sift_pg_part_swap_read_page(part, page.cast(), 0, &mut saved_rp, &mut saved_mask);
+                sift_pg_part_swap_read_page(
+                    &mut *part,
+                    page.cast::<core::ffi::c_void>().as_mut(),
+                    0,
+                    &mut saved_rp,
+                    &mut saved_mask,
+                );
                 let st = sift_pg_over_decode_rows(p, s, g, &rows[..n as usize], &mut r);
                 let (mut dummy_rp, mut dummy_m) = (ptr::null_mut(), 0u8);
-                sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m);
+                sift_pg_part_swap_read_page(&mut *part, saved_rp.as_mut(), saved_mask, &mut dummy_rp, &mut dummy_m);
                 drop(_g_mcxt);
                 st?;
                 sift_pg_over_rowset_append_rows(p, &mut *rowset.cast(), &r, &rows[..n as usize])

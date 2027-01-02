@@ -145,17 +145,27 @@ pub(crate) fn sift_pg_w5b_colz_zstd_decomp(
     *ok_out = colz::decompress(SIFT_CC_ALG_ZSTD, src, dst).is_ok();
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_spool_write_row<R>(spool: *mut c_void, row: *const R) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_spool_write_row<R>(spool: &mut c_void, row: &R) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        access::sift_f2s_pg_spool_write(spool.cast(), row.cast(), core::mem::size_of::<R>() as u64, err)
+        access::sift_f2s_pg_spool_write(
+            ptr::from_mut(spool).cast(),
+            ptr::from_ref(row).cast(),
+            core::mem::size_of::<R>() as u64,
+            err,
+        )
     })
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_spool_rewind(spool: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_spool_rewind(spool.cast(), err) });
 }
-pub(crate) unsafe fn sift_pg_spool_read_row<R>(spool: *mut c_void, row: *mut R) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_spool_read_row<R>(spool: &mut c_void, row: &mut R) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        access::sift_f2s_pg_spool_read(spool.cast(), row.cast(), core::mem::size_of::<R>() as u64, err)
+        access::sift_f2s_pg_spool_read(
+            ptr::from_mut(spool).cast(),
+            ptr::from_mut(row).cast(),
+            core::mem::size_of::<R>() as u64,
+            err,
+        )
     })
 }
 pub(crate) unsafe fn sift_pg_part_write_one(

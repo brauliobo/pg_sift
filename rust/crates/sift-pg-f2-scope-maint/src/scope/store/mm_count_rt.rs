@@ -110,7 +110,7 @@ pub(crate) fn sift_f2b_hook_mm_count(
                 }
             }
             let mut cov = if cb >= 0 {
-                sift_rs_f2b_map_accum_cells(p.relation(), pp_ptr.cast(), cb, d.n, &mut cnts, &mut inex)?
+                sift_rs_f2b_map_accum_cells(p.relation(), &*pp_ptr, cb, d.n, &mut cnts, &mut inex)?
             } else {
                 false
             };
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_pick(
     ms_ptr: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (im, ic) = finish_map_sort(sort)?;
+        let (im, ic) = finish_map_sort(&mut *sort)?;
         finalize_pick(&im, &ic[..im.len()], &[], st_ptr, &mut *c_ptr.cast(), &mut *ms_ptr.cast());
     }
     Ok(())

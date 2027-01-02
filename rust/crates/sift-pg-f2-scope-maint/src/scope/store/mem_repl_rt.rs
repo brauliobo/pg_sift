@@ -76,20 +76,19 @@ pub(crate) fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
     #[cfg(feature = "testing")]
     debug2_str(&format!("scope mem str cache: n={_n} lookups={_lookups} hits={_hits}"));
 }
-pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
+pub(crate) fn sift_f2b_hook_mem_open_init(
     heap: &HostRel,
     index: &HostRel,
-    store_ptr: *const CF2Store,
+    store: Option<&CF2Store>,
     sc_ptr: &CScopeCfgFull,
     write: bool,
-    map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    oid: *mut u32,
+    map: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    oid: &mut u32,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok = false;
     let sc = sc_ptr;
-    if !store_ptr.is_null() {
-        let st = unsafe { &*store_ptr };
+    if let Some(st) = store {
         let col = unsafe { (*st.schema).cols.add(sc.member_leaf as usize) };
         if !unsafe { sift_f2b_hook_mem_leaf(&*col) } {
             return Ok(());

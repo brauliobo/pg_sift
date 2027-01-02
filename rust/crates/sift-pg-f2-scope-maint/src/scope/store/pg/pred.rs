@@ -457,8 +457,8 @@ sift_pg_base::pg_plain_fns! {
 ///
 /// # Safety
 /// The sort is one of [`sift_pg_mm_sort_begin`], which nothing uses after this.
-pub(crate) unsafe fn finish_map_sort(sort: *mut c_void) -> Result<(Vec<CSiftScopeMapMeasure>, Vec<u64>), SiftError> {
-    // SAFETY: the caller answers for the sort.
+pub(crate) fn finish_map_sort(sort: &mut c_void) -> Result<(Vec<CSiftScopeMapMeasure>, Vec<u64>), SiftError> {
+    let sort = ptr::from_mut(sort);
     unsafe {
         call_host(|err| storage::sift_f2s_pg_tuplesort_performsort(sort.cast(), err))?;
         let (mut measures, mut rows) = (Vec::with_capacity(64), Vec::with_capacity(64));

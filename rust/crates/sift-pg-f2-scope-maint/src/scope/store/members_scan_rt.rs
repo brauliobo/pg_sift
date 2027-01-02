@@ -134,13 +134,14 @@ pub(crate) fn member_mask_probe_rust(
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast()) };
     status
 }
-unsafe fn members_cubes_scan_inner(
+fn members_cubes_scan_inner(
     p: &CScopeParts,
     members_s: &[i64],
     span: CSiftScopeSpan,
-    ws: *const bool,
+    ws: Option<&[bool]>,
     out: &mut [SiftScopeCubeAccC],
 ) -> Result<(), sift_host::SiftError> {
+    let ws = ws.map_or(ptr::null(), <[bool]>::as_ptr);
     unsafe {
         let (sc, store) = (p.cfg(), p.f2_store());
         let mem = sc.mem;
@@ -370,7 +371,8 @@ pub(crate) fn sift_f2s_members_cubes(
                     super::maps_rt::members_cubes_try_em_or_route(p, batch, span, cubes, flags, &mut handled, &mut ws)?;
                 if !handled {
                     let ws_ptr = if has_ws { ws.as_ptr() } else { ptr::null() };
-                    members_cubes_scan_inner(p, batch, span, ws_ptr, cubes)?;
+                    let ws_s = (!ws_ptr.is_null()).then(|| opt_slice(ws_ptr, p.n.get().max(0) as usize));
+                    members_cubes_scan_inner(p, batch, span, ws_s, cubes)?;
                     for (dst, flag) in cubes.iter_mut().zip(flags) {
                         *flag = dst.row_count > 0;
                         if !*flag {

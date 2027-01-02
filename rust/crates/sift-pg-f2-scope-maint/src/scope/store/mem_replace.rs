@@ -68,8 +68,8 @@ pub(crate) fn sift_rs_f2b_mem_open(
         let mut map = ptr::null_mut();
         let mut store_oid = 0u32;
         let mut ok = false;
-        let store_p = store.map_or(ptr::null(), |s| ptr::from_ref(s).cast());
-        sift_f2b_hook_mem_open_init(heap, index, store_p, sc, write, &raw mut map, &raw mut store_oid, &mut ok)?;
+        let store_ref = store.map(|s| &*ptr::from_ref(s).cast());
+        sift_f2b_hook_mem_open_init(heap, index, store_ref, sc, write, &mut map, &mut store_oid, &mut ok)?;
         if !ok {
             *out = ptr::null_mut();
             return Ok(());
@@ -239,9 +239,8 @@ pub(crate) fn translate_stored(
         }
         let store = (*mem).store;
         let st = sift_f2b_hook_keystore_word_codes(
-            store,
-            words.as_ptr(),
-            words.len() as u32,
+            &mut *store,
+            words,
             &mut m,
             &mut n,
             &mut cap,

@@ -2,7 +2,6 @@ use super::map_rows::sift_scope_dict_code;
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::structs::ScopeHandle;
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
@@ -70,32 +69,24 @@ pub(super) fn sift_f2s_map_local_codes(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_map_accum_cells(
+pub(crate) fn sift_rs_f2b_map_accum_cells<P>(
     rel: &HostRel,
-    pp: *const c_void,
+    pp: &P,
     cube: i32,
     dict_n: u32,
     counts: &mut [u64],
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let ngran = sift_f2b_hook_preagg_ngranules(pp);
+        let ngran = sift_f2b_hook_preagg_ngranules(ptr::from_ref(pp).cast());
         let mut covered = false;
         for g in 0..ngran {
             crate::pg::check_interrupts()?;
             let has_cells = {
                 let mut __ho_val = false;
                 let output = &mut __ho_val;
-                (sift_f2b_hook_preagg_gran_step(
-                    rel,
-                    &*pp,
-                    cube,
-                    g,
-                    &mut counts[..dict_n as usize],
-                    inexact,
-                    &mut *output,
-                ))
-                .map(|()| __ho_val)
+                (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, &mut counts[..dict_n as usize], inexact, output))
+                    .map(|()| __ho_val)
             }?;
             covered |= has_cells;
         }

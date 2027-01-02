@@ -265,17 +265,18 @@ pub(crate) fn sift_f2s_slab_meas_null(rb: &CRowBuf, leaf: i32, r: i32) -> u8 {
         sift_rs_f2b_slab_meas_null(*(*rb.isnull.add(lu)).add(ru), has_tag, tag)
     }
 }
-pub(crate) unsafe fn cache_slab_entry(
+pub(crate) fn cache_slab_entry(
     p: &CScopeParts,
-    px: *const c_void,
-    rb_ptr: *const CRowBuf,
+    px: Option<&crate::shared::CSiftPendDelIndex>,
+    rb: &CRowBuf,
     key: &CSiftSlabCacheKey,
     href: bool,
     settled: bool,
     settled_after: u64,
 ) {
+    let px: *const c_void = px.map_or(ptr::null(), |x| ptr::from_ref(x).cast());
+    let rb_ptr = ptr::from_ref(rb);
     unsafe {
-        let rb = &*rb_ptr;
         if (rb.n as u32) > SIFT_SLAB_CACHE_MAX_ROWS {
             return;
         }
@@ -545,7 +546,15 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             Ok(())
         });
         if can_cache {
-            cache_slab_entry(p, px, rb, &key, href, settled, settled_after);
+            cache_slab_entry(
+                p,
+                px.cast::<crate::shared::CSiftPendDelIndex>().as_ref(),
+                &*rb,
+                &key,
+                href,
+                settled,
+                settled_after,
+            );
         }
         let rbr = &*rb;
         let matched = if !p.added_span.all && sc.time_leaf >= 0 {

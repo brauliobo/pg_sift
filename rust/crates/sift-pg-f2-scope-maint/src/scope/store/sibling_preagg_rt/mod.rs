@@ -426,11 +426,10 @@ pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
         pg_global::result(|| {
             sift_rs_f2b_preagg_measures_to_leaves(
                 opt_slice(grp, csz as usize),
-                meas_map,
-                sh.nmeas,
+                opt_slice(meas_map, usize::from(sh.nmeas)),
                 sh.float_meas,
                 extra_zflags,
-                leaves,
+                sift_pg_base::guard::opt_slice_mut(leaves, usize::from(sh.nmeas)),
             )
         });
     }
