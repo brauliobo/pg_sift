@@ -147,7 +147,7 @@ impl<'a> StrSrc<'a> {
         }
     }
 }
-unsafe fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
+fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
     unsafe {
         if o.op == SIFT_COL_CMP_NE as i32 {
             return Ok(row != o.lit);
@@ -169,7 +169,7 @@ unsafe fn row_hit(o: &mut StrOp<'_>, row: &[u8]) -> Result<bool, SiftError> {
         Ok(found == (o.op != (SIFT_COL_CMP_NOTCONTAINS as i32)))
     }
 }
-unsafe fn src_bits(
+fn src_bits(
     o: &mut StrOp<'_>,
     src: &StrSrc<'_>,
     nn: u32,
@@ -327,25 +327,17 @@ unsafe fn fsst_bits(
         res
     }
 }
-unsafe fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense: &mut [u64]) -> Result<(), SiftError> {
-    unsafe {
-        const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
-        const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
-        for (frame, (input, output)) in live.chunks(FRAME_WORDS).zip(dense.chunks_mut(FRAME_WORDS)).enumerate() {
-            output.fill(0);
-            if input.iter().any(|&word| word != 0) {
-                let strings = sift_rs_frame_strs(frames, frame as u32)?;
-                src_bits(
-                    o,
-                    &StrSrc::Offsets(&strings.offsets, &strings.bytes),
-                    strings.len() as u32,
-                    Some(input),
-                    output,
-                )?;
-            }
+fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense: &mut [u64]) -> Result<(), SiftError> {
+    const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
+    const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
+    for (frame, (input, output)) in live.chunks(FRAME_WORDS).zip(dense.chunks_mut(FRAME_WORDS)).enumerate() {
+        output.fill(0);
+        if input.iter().any(|&word| word != 0) {
+            let strings = sift_rs_frame_strs(frames, frame as u32)?;
+            src_bits(o, &StrSrc::Offsets(&strings.offsets, &strings.bytes), strings.len() as u32, Some(input), output)?;
         }
-        Ok(())
     }
+    Ok(())
 }
 pub(crate) unsafe fn cfstr_bits_live_in_impl(
     m: Option<&mut CStrMemo>,

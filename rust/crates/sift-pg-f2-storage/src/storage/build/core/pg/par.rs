@@ -44,11 +44,11 @@ pub fn sift_r3_par_workers_info_try(
 pub fn sift_r3_par_worker_number() -> c_int {
     unsafe { sift_pg_sys::pg::ParallelWorkerNumber }
 }
-pub unsafe fn sift_r3_par_pcxt_nworkers(pcxt: *const sift_pg_sys::pg::ParallelContext) -> c_int {
-    unsafe { (*pcxt).nworkers_launched }
+pub fn sift_r3_par_pcxt_nworkers(pcxt: &sift_pg_sys::pg::ParallelContext) -> c_int {
+    pcxt.nworkers_launched
 }
-pub unsafe fn sift_r3_par_pcxt_seg(pcxt: *const sift_pg_sys::pg::ParallelContext) -> *mut c_void {
-    unsafe { (*pcxt).seg.cast() }
+pub fn sift_r3_par_pcxt_seg(pcxt: &sift_pg_sys::pg::ParallelContext) -> *mut c_void {
+    pcxt.seg.cast()
 }
 pub fn sift_r3_par_spin_init(lock: &mut u8) {
     unsafe { sift_bl_spin_init(core::ptr::from_mut(lock)) };
@@ -73,23 +73,23 @@ pub fn sift_r3_par_tuplesort_est(np: c_int) -> Result<usize, SiftError> {
     crate::guard::call_host(|err| unsafe { sift_bl_tuplesort_est(np, &mut size, err) })?;
     Ok(size)
 }
-pub unsafe fn sift_r3_par_scan_est_try(heap: &HostRel, snap: *mut HostSnap) -> Result<usize, SiftError> {
+pub fn sift_r3_par_scan_est_try(heap: &HostRel, snap: &HostSnap) -> Result<usize, SiftError> {
     let mut size = 0;
-    crate::guard::call_host(|err| unsafe { sift_bl_par_scan_est(heap.as_ptr(), snap, &mut size, err) })?;
+    crate::guard::call_host(|err| unsafe { sift_bl_par_scan_est(heap.as_ptr(), snap.as_ptr(), &mut size, err) })?;
     Ok(size)
 }
 pub fn sift_r3_par_bulk_file_private(index: &HostRel) -> bool {
     crate::f2::manifest::rt::bulk::sift_bulk_run_file_private(index)
 }
-pub unsafe fn sift_r3_par_common_init(common: *mut u8, heap: &HostRel, index: &HostRel, concurrent: bool) {
-    unsafe {
-        common.cast::<CSiftParCommon>().write(CSiftParCommon {
-            heaprelid: heap.oid(),
-            indexrelid: index.oid(),
-            isconcurrent: concurrent,
-            _rest: [0; 35],
-        });
-    }
+pub fn sift_r3_par_common_init(common: &mut [u8; 44], heap: &HostRel, index: &HostRel, concurrent: bool) {
+    const { assert!(core::mem::size_of::<CSiftParCommon>() == 44) };
+    let val = CSiftParCommon {
+        heaprelid: heap.oid(),
+        indexrelid: index.oid(),
+        isconcurrent: concurrent,
+        _rest: [0; 35],
+    };
+    unsafe { core::ptr::copy_nonoverlapping(core::ptr::from_ref(&val).cast::<u8>(), common.as_mut_ptr(), 44) };
 }
 pub unsafe fn sift_r3_par_barrier_init(bar: *mut u8) {
     unsafe { (crate::host::bindings().crt.sift_par_barrier_init)(bar.cast()) };

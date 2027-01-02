@@ -255,7 +255,7 @@ fn w5_extract_cell(
     }
 }
 impl<'a> UniqFilterBuild<'a> {
-    pub(crate) unsafe fn begin(
+    pub(crate) fn begin(
         rel: Option<&HostRel>,
         est_rows: u64,
         cx: McxtRef<'a>,
@@ -289,7 +289,7 @@ impl<'a> UniqFilterBuild<'a> {
             Ok(Some(Box::new(Self { info, scratch, aborted: false, nblocks, nkeys: 0, max_keys, buf })))
         }
     }
-    pub(crate) unsafe fn add_cols(&mut self, cols: &[CColInFull], nrows: u32) -> Result<(), SiftError> {
+    pub(crate) fn add_cols(&mut self, cols: &[CColInFull], nrows: u32) -> Result<(), SiftError> {
         unsafe {
             if self.aborted {
                 return Ok(());

@@ -164,7 +164,7 @@ impl<'a> CompactRanges<'a> {
     }
 }
 
-unsafe fn load_part_marks(r: &mut CompactRanges<'_>, idx: usize) -> Result<(), sift_host::SiftError> {
+fn load_part_marks(r: &mut CompactRanges<'_>, idx: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !r.range[idx].loaded {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx.mcxt().as_ptr());
@@ -201,7 +201,7 @@ unsafe fn load_part_marks(r: &mut CompactRanges<'_>, idx: usize) -> Result<(), s
         Ok(())
     }
 }
-pub(crate) unsafe fn ranges_overlap(
+pub(crate) fn ranges_overlap(
     ranges: Option<&mut CompactRanges<'_>>,
     x: usize,
     y: usize,

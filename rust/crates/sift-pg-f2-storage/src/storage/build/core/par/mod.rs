@@ -311,7 +311,7 @@ impl Leader {
 
     fn segment(&self) -> *mut c_void {
         // SAFETY: as above.
-        unsafe { sift_r3_par_pcxt_seg((*self.at).pcxt) }
+        unsafe { sift_r3_par_pcxt_seg(&*(*self.at).pcxt) }
     }
 
     fn run(
@@ -325,7 +325,7 @@ impl Leader {
             let Some(shared) = self.launch(build, flags, is_staged)? else {
                 return Ok(None);
             };
-            let launched = sift_r3_par_pcxt_nworkers((*self.at).pcxt);
+            let launched = sift_r3_par_pcxt_nworkers(&*(*self.at).pcxt);
             if is_staged {
                 let area = shared.attach_area(self.segment())?;
                 self.area = Some(area);
@@ -424,8 +424,7 @@ impl Leader {
             at.write_bytes(0, 1);
             let (common, participants, derived) = (BuildSegment(at), flags.workers + 1, &*build.derived);
             let header = &mut *at;
-            let head = header.common.get_mut().as_mut_ptr().cast();
-            sift_r3_par_common_init(head, build.heap, build.index, flags.is_concurrent);
+            sift_r3_par_common_init(&mut *header.common.get_mut().as_mut_ptr().cast(), build.heap, build.index, flags.is_concurrent);
             header.participants = participants;
             header.has_private_file = sift_r3_par_bulk_file_private(build.index);
             header.places = places;
@@ -621,7 +620,7 @@ impl Places {
         // SAFETY: the relations are open, and the snapshot is that of the leader.
         unsafe {
             let ranges = if is_staged { build.ranges.len() } else { 0 };
-            let scan_bytes = sift_r3_par_scan_est_try(build.heap, snapshot)?;
+            let scan_bytes = sift_r3_par_scan_est_try(build.heap, &*snapshot)?;
             let scan_end = bufferalign(bufferalign(size_of::<BuildHeader>()) + scan_bytes);
             let sort_bytes = if build.needs_unique_sort()? { sift_r3_par_tuplesort_est(participants)? } else { 0 };
             let first = maxalign(scan_end + sort_bytes);

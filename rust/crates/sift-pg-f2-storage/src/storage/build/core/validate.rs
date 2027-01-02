@@ -63,7 +63,7 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_release_vm_buf, sift_r3_val_restore_snap_try, sift_r3_val_scan_tidrange_try, sift_r3_val_setup_par_try,
     sift_r3_val_snapshot_usage, sift_r3_val_worker_mq_attach_try, sift_r3_val_workers_try,
 };
-unsafe fn plan_validation(heap: &HostRel, spill: &mut c_int) -> Result<*mut CValidationPlan, SiftError> {
+fn plan_validation(heap: &HostRel, spill: &mut c_int) -> Result<*mut CValidationPlan, SiftError> {
     unsafe {
         let nblocks = (*heap.as_ptr()).blocks()?;
         let nwords = (nblocks as u64).div_ceil(64) as u32;
@@ -242,7 +242,7 @@ unsafe fn validate_parallel(
             return Ok(0);
         }
         let sh_ptr = (*ldr).shared.cast::<CValidationShared>();
-        sift_r3_par_common_init((*sh_ptr).common.as_mut_ptr(), heap, index, true);
+        sift_r3_par_common_init(&mut (*sh_ptr).common, heap, index, true);
         (*sh_ptr).plan_offset = offset;
         (*sh_ptr).scanned.store(0, Ordering::Relaxed);
         (*sh_ptr).blocks.store(0, Ordering::Relaxed);
@@ -323,7 +323,7 @@ pub unsafe fn sift_r3_f2_validation_capture(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = sift_r3_val_capture_try(&*scan.cast::<sift_abi::HostIndexScan>(), ctx)?;
+            *out = sift_r3_val_capture_try(&*scan.cast::<sift_abi::HostIndexScan>(), &*ctx.cast())?;
             Ok(())
         })
     }
@@ -389,7 +389,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-validate")?;
             let before = sift_r3_val_snapshot_usage();
             let budget = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1);
-            let reference = sift_r3_val_est_snap_space(snapshot);
+            let reference = sift_r3_val_est_snap_space(&*snapshot);
             let mut spill: c_int = -1;
             let plan_ptr = plan_validation(sift_pg_base::pg::held(heap), &mut spill)?;
             let blocks_before = sift_r3_val_heap_blocks(sift_pg_base::pg::held(heap))?;

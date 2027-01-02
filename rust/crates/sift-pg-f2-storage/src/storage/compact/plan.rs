@@ -114,7 +114,7 @@ impl PlanHooks for PgPlanHooks<'_> {
         self.ranges.is_some()
     }
     fn ranges_overlap(&mut self, a: usize, b: usize, pruning: bool) -> Result<bool, SiftError> {
-        unsafe { ranges_overlap(self.ranges.as_mut(), a, b, pruning) }
+        ranges_overlap(self.ranges.as_mut(), a, b, pruning)
     }
     fn group_joinable(&mut self, idxs: &[usize]) -> Result<bool, SiftError> {
         let Some(rel) = self.rel else { return Ok(true) };

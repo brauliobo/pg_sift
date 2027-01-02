@@ -39,15 +39,16 @@ pub fn sift_r3_val_concurrent_scan_try(
         scan.cast()
     })?)
 }
-pub unsafe fn sift_r3_val_capture_try(
+pub fn sift_r3_val_capture_try(
     scan: &sift_abi::HostIndexScan,
-    ctx: *mut c_void,
+    ctx: &sift_abi::HostMemCtx,
 ) -> Result<*mut CBuildSnapshot, SiftError> {
     let scan: pg::TableScanDesc = scan.as_ptr().cast();
     Ok(guard(|| unsafe {
         let snapshot = (*scan).rs_snapshot;
         let bytes = pg::EstimateSnapshotSpace(snapshot);
-        let copy = pg::MemoryContextAlloc(ctx.cast(), size_of::<CBuildSnapshot>() + bytes).cast::<CBuildSnapshot>();
+        let copy = pg::MemoryContextAlloc(ctx.as_ptr().cast(), size_of::<CBuildSnapshot>() + bytes)
+            .cast::<CBuildSnapshot>();
         copy.write(CBuildSnapshot { bytes });
         pg::SerializeSnapshot(snapshot, copy.add(1).cast());
         copy
@@ -135,8 +136,8 @@ pub fn sift_r3_val_progress_incr_blocks(progress: u32) {
 pub unsafe fn sift_r3_val_restore_snap_try(raw: *const u8) -> Result<*mut c_void, SiftError> {
     Ok(guard(|| unsafe { pg::RestoreSnapshot(raw.cast_mut().cast()) })?.cast())
 }
-pub unsafe fn sift_r3_val_est_snap_space(snap: *mut sift_abi::HostSnap) -> usize {
-    unsafe { pg::EstimateSnapshotSpace(snap.cast()) }
+pub fn sift_r3_val_est_snap_space(snap: &sift_abi::HostSnap) -> usize {
+    unsafe { pg::EstimateSnapshotSpace(snap.as_ptr().cast()) }
 }
 pub fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c_int, SiftError> {
     let relation: pg::Relation = heap.as_ptr().cast();

@@ -215,7 +215,7 @@ pub fn sift_r3_val_cands_begin_try(
 
 pub unsafe fn sift_r3_val_cands_collect_try(ldr: &CParLeader, c: &mut CCandidateRows) -> Result<(), SiftError> {
     unsafe {
-        let workers = sift_r3_par_pcxt_nworkers(ldr.pcxt);
+        let workers = sift_r3_par_pcxt_nworkers(&*ldr.pcxt);
         for worker in 0..workers {
             let queue = guard(|| {
                 let parts = ldr.parts.byte_add(worker as usize * VALIDATE_QUEUE_BYTES);
