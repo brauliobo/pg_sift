@@ -100,9 +100,6 @@ unsafe fn sift_agg_rows_put_raw(
 ) {
     unsafe { crate::abi::entry::sift_agg_rows_put_raw(r.cast(), ival, str_in, slen, isnull, tid) };
 }
-unsafe extern "C" {
-    fn sift_par_host_ordering_desc(sortop: u32) -> bool;
-}
 /* ---- 3. PAR_KIND_DISTINCT ---- */
 fn dist_sizes(sh: &CParShape, ge: u32, rows: u64, nt: c_int, sz: &mut CParSizes) {
     let ds = &sh.ds;
@@ -311,7 +308,7 @@ fn rows_shape(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CPar
             {
                 return false;
             }
-            sh.rs.desc[i] = sift_par_host_ordering_desc(it.sortop);
+            sh.rs.desc[i] = sift_pg_base::pg::operator::ordering_op_desc(it.sortop).unwrap_or(false);
             sh.rs.nulls_first[i] = it.nulls_first;
             let at = par_add_leaf(sh, first(c.attno as usize), false);
             if at < 0 {

@@ -71,7 +71,6 @@ unsafe extern "C" {
         path: *mut *mut PgList,
         ty: *mut *const c_char,
     );
-    fn sift_explain_string(elem: *const sift_pg_base::sys::pg::String) -> *const c_char;
     fn sift_explain_attribute(desc: *mut sift_abi::PgTupleDesc, index: c_int) -> *const c_char;
     fn sift_explain_sources(node: *mut SiftAggState, es: *mut PgExplainState);
     fn sift_explain_aggregates(node: *mut SiftAggState, ancestors: *mut PgList, es: *mut PgExplainState);
@@ -159,7 +158,8 @@ fn explain_doc_reads_inner(
                     let att = sift_pg_base::guard::cstr_or_empty(name);
                     buf.push_str(att);
                     for elem in crate::abi::pg_leaves::list_iter_ptr::<u8>(path.cast()) {
-                        let ks = sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem.cast()));
+                        let ks =
+                            sift_pg_base::guard::cstr_or_empty((*elem.cast::<sift_pg_base::sys::pg::String>()).sval);
                         buf.push_str("['");
                         buf.push_str(ks);
                         buf.push_str("']");

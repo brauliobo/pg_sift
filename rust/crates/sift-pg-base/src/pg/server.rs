@@ -1,4 +1,6 @@
 pub use super::owned::sift_rs_own;
+pub use crate::abi::externs::MemoryContextDelete as sift_r3_mcxt_delete;
+pub use crate::pg::externs::MemoryContextReset as sift_r3_mcxt_reset;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::SiftPageEdit;
 use sift_abi::{
@@ -153,8 +155,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_page_edit_end(index: *mut HostRel, e: *mut SiftPageEdit, n: c_int);
-    pub fn sift_r3_mcxt_delete(cx: *mut HostMemCtx);
-    pub fn sift_r3_mcxt_reset(cx: *mut HostMemCtx);
     pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     pub fn table_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn table_slot_create(rel: *mut HostRel, reg: *mut *mut PgList) -> *mut HostSlot;

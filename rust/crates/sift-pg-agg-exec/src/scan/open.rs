@@ -7,7 +7,6 @@ pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgList;
 use sift_agg_exec::open_scan::{
     BatchColSet, col_batch_attno, col_class, open_scan_agg_ok, open_scan_col_ok, open_scan_wide_vec_type,
 };
@@ -16,9 +15,6 @@ use sift_pg_base::zero::FromZeros;
 #[inline]
 fn sift_agg_pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> bool {
     unsafe { crate::host::sift_agg_pgexpr_sourceless(ptr::from_ref(s).cast(), ptr::from_ref(d).cast()) }
-}
-sift_pg_base::pg_extern! {
-    fn sift_pg_qual_var_count(indexqual: *mut PgList, vqual: *mut PgList) -> c_int;
 }
 fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     if c.src == SAGG_SRC_DIM {
@@ -86,7 +82,20 @@ pub fn sift_agg_spec_batch_fits(spec: &CSiftAggSpec, cap: c_int) -> bool {
         for k in 0..(spec.nderive.max(0) as usize) {
             push_derive_cols(&mut bc, spec, &spec.derive[k]);
         }
-        let qcols = sift_pg_qual_var_count(spec.indexqual.cast(), spec.vqual.cast()).max(0) as usize;
+        let qcols = crate::abi::pg_leaves::c_try(|| {
+            let merged = sift_pg_sys::pg::list_concat_copy(spec.indexqual.cast(), spec.vqual.cast());
+            let vars = sift_pg_sys::pg::pull_var_clause(merged.cast(), sift_pg_sys::pg::PVC_RECURSE_PLACEHOLDERS);
+            let mut atts: *mut sift_pg_sys::pg::Bitmapset = core::ptr::null_mut();
+            for v in crate::abi::pg_leaves::list_iter_ptr::<sift_pg_sys::pg::Var>(vars.cast()) {
+                atts = sift_pg_sys::pg::bms_add_member(
+                    atts,
+                    i32::from((*v).varattno) - sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT,
+                );
+            }
+            sift_pg_sys::pg::bms_num_members(atts)
+        })
+        .unwrap_or(0)
+        .max(0) as usize;
         bc.fits(qcols)
     }
 }

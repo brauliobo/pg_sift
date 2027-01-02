@@ -126,8 +126,7 @@ StaticAssertDecl(offsetof(SiftHugeBytes, len) == 16, "HB_LEN");
 #define sift_rs_ps_next ((SiftStatus (*)(void *ps, SiftAggBatch *out, bool *got_out, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[163])
 #define sift_rs_two_hash_join_spilled ((SiftStatus (*)(TwoHash *h, TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[165])
 extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf), sift_rs_ps_close(void *ps),
-	sift_rs_agg_par_dsm_layout(const SiftAggParShape *sh, SiftAggParDsmHdr *h), sift_r3_mcxt_reset(void *cx),
-	sift_r3_mcxt_delete(void *cx),
+	sift_rs_agg_par_dsm_layout(const SiftAggParShape *sh, SiftAggParDsmHdr *h),
 	sift_r3_ps_vtable(bool (**n)(SiftAggSource *, SiftAggBatch *),
 					  bool (**f)(SiftAggSource *, uint64, const AttrNumber *, int, Datum *, bool *),
 					  void (**c)(SiftAggSource *));
@@ -251,8 +250,6 @@ void sift_agg_par_dsm_reinit(SiftAggParDsmHdr *h, const uint32 *granules) {
 }
 
 /* ---- 3. Leaf Callbacks, Helpers & Non-Throwing Query Dispatcher ---- */
-void sift_r3_mcxt_reset(void *cx) { MemoryContextReset((MemoryContext)cx); }
-void sift_r3_mcxt_delete(void *cx) { MemoryContextDelete((MemoryContext)cx); }
 static bool r3_ps_next_cb(SiftAggSource *s, SiftAggBatch *out) {
 	bool got = false;
 	SIFT_RS_CALL(NULL, sift_rs_ps_next((void *)s, out, &got, &_sift_eb));
@@ -399,37 +396,6 @@ extern void sift_agg_explain_group_keys(CustomScanState *css, List *anc, const S
 	sift_agg_explain_reads(const SiftAggSpec *sp, Relation h, Relation ix, ExplainState *es),
 	sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *sp);
 #include "postgres/callbacks/exec.h"
-bool sift_par_host_ordering_desc(Oid sortop) {
-	bool volatile desc = false;
-	SIFT_PG_TRY_QUIET();
-	{
-		Oid of, oi;
-		SiftCmpStrategy cs;
-		get_ordering_op_properties(sortop, &of, &oi, &cs), desc = (cs == SIFT_CMP_GT);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		FlushErrorState();
-	}
-	SIFT_PG_END_TRY_QUIET();
-	return desc;
-}
-int sift_pg_qual_var_count(List *iq, List *vq) {
-	int volatile cnt = 0;
-	SIFT_PG_TRY_QUIET();
-	{
-		Bitmapset *atts = NULL;
-		foreach_node (Var, v, pull_var_clause((Node *)list_concat_copy(iq, vq), PVC_RECURSE_PLACEHOLDERS))
-			atts = bms_add_member(atts, v->varattno - FirstLowInvalidHeapAttributeNumber);
-		cnt = bms_num_members(atts);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		FlushErrorState();
-	}
-	SIFT_PG_END_TRY_QUIET();
-	return cnt;
-}
 static double
 osa_sample_col(bool arr, double frac, int n, int z, double lo, double hi)
 {
@@ -556,8 +522,6 @@ void sift_explain_member(const SiftAggSpec *sp, TupleDesc desc, int index, const
 	*path = sift_agg_member_path(sp, index);
 	*type = format_type_be(col.typid);
 }
-
-const char * sift_explain_string(const String *str) { return str->sval; }
 
 const char * sift_explain_attribute(TupleDesc desc, int index) { return NameStr(TupleDescAttr(desc, index)->attname); }
 
@@ -690,7 +654,6 @@ bool sift_scan_pg_clause(PlannerInfo *root, RestrictInfo *ri, SiftAggInput *inpu
 	ChangeVarNodes(*batch, id, SIFT_AGG_BQ_RELID, 0);
 	return sift_agg_bq_plan_ok(root, source, (Expr *)*batch);
 }
-int sift_scan_pg_value(SiftAggInput *input, Index relid, AttrNumber att, Oid typid, int typmod, Oid collid) { return sift_agg_input_add_value(input, makeVar(relid, att, typid, typmod, collid, 0)); }
 
 AttrNumber *
 sift_scan_pg_attrs(RelOptInfo *rel, Oid heapoid, int *count)
@@ -727,10 +690,6 @@ void sift_scan_pg_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSour
 	c[7] = cpu_operator_cost;
 	c[8] = rel->rows;
 	c[9] = (double)rel->pages;
-}
-void sift_scan_pg_add(RelOptInfo *rel, Oid oid, Index id, bool cover, List *vector, List *batch, double startup, double total) {
-	sift_agg_add_path(rel, &sift_agg_col_scan_path_methods, startup, total, rel->rows, NIL,
-					  list_make3(list_make3_int((int)oid, (int)id, (int)cover), vector, batch), NIL);
 }
 Plan * sift_scan_pg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses) {
 	CustomScan *scan =

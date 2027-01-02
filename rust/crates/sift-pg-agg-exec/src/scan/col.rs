@@ -28,6 +28,7 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::{RangeTblEntry, RelOptInfo, ScanState};
 unsafe extern "C" {
+    static sift_agg_col_scan_path_methods: c_void;
     fn sift_scan_pg_relation(
         root: *mut c_void,
         rel: *mut RelOptInfo,
@@ -44,14 +45,6 @@ unsafe extern "C" {
         clause: *mut *mut c_void,
         batch: *mut *mut c_void,
     ) -> bool;
-    fn sift_scan_pg_value(
-        input: *mut CSiftAggInput,
-        relid: u32,
-        att: i16,
-        typid: u32,
-        typmod: c_int,
-        collid: u32,
-    ) -> c_int;
     fn sift_scan_pg_attrs(rel: *mut RelOptInfo, heapoid: u32, count: *mut c_int) -> *mut i16;
     fn sift_scan_pg_price(
         root: *mut sift_abi::HostPlannerInfo,
@@ -61,16 +54,6 @@ unsafe extern "C" {
         pushed: *mut c_void,
         cover: bool,
         c: *mut f64,
-    ) -> ();
-    fn sift_scan_pg_add(
-        rel: *mut RelOptInfo,
-        oid: u32,
-        id: u32,
-        cover: bool,
-        vector: *mut c_void,
-        batch: *mut c_void,
-        startup: f64,
-        total: f64,
     ) -> ();
     fn sift_scan_pg_plan(
         root: *mut sift_abi::HostPlannerInfo,
@@ -174,7 +157,10 @@ fn col_scan_add_attr_rs(in_data: &mut CSiftAggInput, relid: u32, heapoid: u32, a
             in_data.ncols += 1;
             return Ok(ncols as c_int);
         }
-        c_try(|| sift_scan_pg_value(in_data, relid, att, typid, typmod, collid))
+        c_try(|| {
+            let v = sift_pg_sys::pg::makeVar(relid as c_int, att, typid, typmod, collid, 0);
+            crate::host::sift_agg_input_add_value(in_data, v)
+        })
     }
 }
 fn col_scan_add_bq_cols_rs(
@@ -323,16 +309,22 @@ pub fn sift_agg_col_scan_rel_paths(
                 cover, costs[0], costs[1], costs[2], costs[3], costs[4], costs[5], costs[6], costs[8], costs[10], fetch,
             );
             c_try(|| {
-                sift_scan_pg_add(
-                    rel.as_ptr(),
-                    src.reloid,
-                    relid,
-                    cover,
-                    vexpr_clauses.cast(),
-                    bq_clauses.cast(),
+                let mut hdr = sift_pg_sys::pg::lappend_int(ptr::null_mut(), src.reloid as c_int);
+                hdr = sift_pg_sys::pg::lappend_int(hdr, relid as c_int);
+                hdr = sift_pg_sys::pg::lappend_int(hdr, c_int::from(cover));
+                let mut priv_list = sift_pg_sys::pg::lappend(ptr::null_mut(), hdr.cast());
+                priv_list = sift_pg_sys::pg::lappend(priv_list, vexpr_clauses.cast());
+                priv_list = sift_pg_sys::pg::lappend(priv_list, bq_clauses.cast());
+                crate::host::sift_agg_add_path(
+                    rel.as_ptr().cast(),
+                    &raw const sift_agg_col_scan_path_methods,
                     startup,
                     total,
-                )
+                    (*rel.as_ptr()).rows,
+                    ptr::null_mut(),
+                    priv_list.cast(),
+                    ptr::null_mut(),
+                );
             })?;
         }
         Ok(())
