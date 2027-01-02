@@ -200,7 +200,7 @@
 #define sift_f1_rel_open ((SiftF1Rel (*)(Oid relid, bool is_table)) sift_vtbl_f1_store[9])
 #define sift_f1_verify_run ((void (*)(SiftCheck *ck, Relation index, bool heapallindexed, const SiftF1VerifyOps *ops, void *ctx, SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p, MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx)) sift_vtbl_f1_store[28])
 #define sift_f2_agg_card_view ((const SiftCardStatsView * (*)(Oid relid, bool is_table)) sift_vtbl_f2_agg_host[17])
-#define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[26])
+#define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[25])
 #define sift_f2_check_keys ((char * (*)(Relation index)) sift_vtbl_f2_storage_host_pg[65])
 #define sift_f2_deletes_heard ((bool (*)(Relation index, Relation heap, Snapshot snap)) sift_vtbl_f2_storage_host_pg[70])
 #define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[75])

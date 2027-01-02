@@ -49,9 +49,9 @@ typedef struct AggCol
 typedef struct SiftAggScan AggScan;
 #define sift_f2_agg_part_dict_offer ((bool (*)(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)) sift_vtbl_f2_agg_host[20])
 #define sift_f2_agg_sink ((void (*)(void *arg, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[21])
-#define sift_f2_agg_zone_tests ((const SiftColPrune *(*)(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats)) sift_vtbl_f2_agg_host[25])
+#define sift_f2_agg_zone_tests ((const SiftColPrune *(*)(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats)) sift_vtbl_f2_agg_host[24])
 extern bool sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d);
-#define sift_f2_table_datum ((bool (*)(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d)) sift_vtbl_f2_agg_host[44])
+#define sift_f2_table_datum ((bool (*)(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d)) sift_vtbl_f2_agg_host[43])
 #include "agg/ext.h"
 #include "agg/star/ffi.h"
 #include "agg/vec.h"

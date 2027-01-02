@@ -197,7 +197,7 @@ typedef struct F2CardMStatsSrc
 	uint64		part_rows;
 	const int16 *phys;			/* NULL when part columns == relation leaves */
 } F2CardMStatsSrc;
-#define sift_f2_card_fill_col_stats ((void (*)(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts, int leaf, uint64 read_rows, uint64 represented_rows, uint64 total_rows)) sift_vtbl_f2_agg_host[28])
+#define sift_f2_card_fill_col_stats ((void (*)(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts, int leaf, uint64 read_rows, uint64 represented_rows, uint64 total_rows)) sift_vtbl_f2_agg_host[27])
 extern void sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
 								 const struct SiftScopeRouter *router, SiftAggScanStats *stats, struct SiftAggStarRun *star, SiftAggChunkFn next_chunk, void *chunk_arg);
 #define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[16])
@@ -235,7 +235,7 @@ typedef struct F2AggCtx
 	SiftXidCache xc;			/* the snapshot, for the column deltas of the partitions */
 } F2AggCtx;
 #define sift_f2_agg_index_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[19])
-#define sift_f2_agg_topn_open ((bool (*)(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)) sift_vtbl_f2_agg_host[24])
+#define sift_f2_agg_topn_open ((bool (*)(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)) sift_vtbl_f2_agg_host[23])
 enum
 {
 	MAP_RANGE_MD_PERIODS = SIFT_PREAGG_VQUAL_MAX_SPANS / 2,
@@ -617,9 +617,9 @@ typedef struct F2CardView
 	SiftCardJoint joints[SIFT_CARD_JOINT_MAX];
 	F2CardPart	chosen[SIFT_AGG_CARD_PARTS];
 } F2CardView;
-#define sift_f2_card_view_size ((Size (*)(uint32 ncols, uint32 nparts, uint32 nsample)) sift_vtbl_f2_agg_host[29])
+#define sift_f2_card_view_size ((Size (*)(uint32 ncols, uint32 nparts, uint32 nsample)) sift_vtbl_f2_agg_host[28])
 extern void sift_f2_card_ensure_col(const SiftCardStatsView *s, uint32 col);
-#define sift_f2_card_build_full ((F2CardView * (*)(Relation rel, bool is_table, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint32 *schema_hash_out)) sift_vtbl_f2_agg_host[27])
+#define sift_f2_card_build_full ((F2CardView * (*)(Relation rel, bool is_table, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint32 *schema_hash_out)) sift_vtbl_f2_agg_host[26])
 #include "utils/tuplestore.h"
 #include "core/cachebudget.h"
 typedef struct ScopeState

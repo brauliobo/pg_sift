@@ -4,7 +4,7 @@ use core::ffi::c_int;
 
 unsafe extern "C" {
     static sift_test_phase_gate: c_int;
-    fn sift_test_hold_try(key: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    pub fn sift_test_hold_try(key: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 }
 
 /// Waits on the advisory lock gate `key` when `key > 0`.

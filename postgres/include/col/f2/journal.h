@@ -319,7 +319,7 @@ typedef struct SiftPreaggCovReq
 	int64		cal_stride;
 	bool		cal_date_source;
 } SiftPreaggCovReq;
-#define sift_preagg_stored_implied_preds ((Bitmapset *(*)(const SiftPreaggStored *stored, Relation base, const SiftColSchema *schema, const SiftColPred *pred, int npred)) sift_vtbl_f2_agg_host[47])
+#define sift_preagg_stored_implied_preds ((Bitmapset *(*)(const SiftPreaggStored *stored, Relation base, const SiftColSchema *schema, const SiftColPred *pred, int npred)) sift_vtbl_f2_agg_host[46])
 static inline bool
 sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc)
 {
@@ -365,7 +365,7 @@ sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDeriv
 }
 struct SiftKeyDict;
 struct SiftPreaggReads;
-#define sift_preagg_elem_live_subtract ((bool (*)(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in, uint64 rel_att_bloom, const Bitmapset *rel_inputs, SiftPreaggGran *gran)) sift_vtbl_f2_agg_host[45])
+#define sift_preagg_elem_live_subtract ((bool (*)(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in, uint64 rel_att_bloom, const Bitmapset *rel_inputs, SiftPreaggGran *gran)) sift_vtbl_f2_agg_host[44])
 #include "col/pg.h"
 #include "col/granule/granule.h"
 #include "postgres.h"

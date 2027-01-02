@@ -90,7 +90,7 @@ crate::scan::pg_safe_fns! {
         make_str_view(r.s.cast::<u8>(), r.slen)
     };
 }
-pub extern "C" fn sift_f2_agg_text_view(cv: Option<&CColView>, row: c_int, table: bool) -> CSiftStrView {
+pub fn sift_f2_agg_text_view(cv: Option<&CColView>, row: c_int, table: bool) -> CSiftStrView {
     let (Some(cv), Ok(row)) = (cv, usize::try_from(row)) else {
         return CSiftStrView::empty();
     };

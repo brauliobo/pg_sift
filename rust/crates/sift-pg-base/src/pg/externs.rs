@@ -464,4 +464,6 @@ pub unsafe extern "C-unwind" fn sift_f2_bare_datum(
 }
 
 #[cfg(feature = "testing")]
-pub use super::phase_test::{sift_test_phase_wait, sift_test_phase_wait_id, test_phase_wait, test_phase_wait_id};
+pub use super::phase_test::{
+    sift_test_hold_try, sift_test_phase_wait, sift_test_phase_wait_id, test_phase_wait, test_phase_wait_id,
+};

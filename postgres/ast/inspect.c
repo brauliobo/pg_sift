@@ -28,6 +28,8 @@
 #include "core/cachebudget.h"
 #include "core/ffi.h"
 #include "core/runtime.h"
+#include "col/f2/ffi.h"
+#include "col/f2/preagg/ffi.h"
 #include "postgres/ffi.h"
 #include "access/hash.h"
 #include "access/table.h"
@@ -641,3 +643,37 @@ SiftStatus sift_ca_phase(int32 index0, SiftErrBuf *err)
 			: index0 == 1 ? sift_resource_id(agg_group_spill_replay, index_page_read_visits, count)
 						  : sift_resource_id(agg_group_spill_replay, index_page_write_visits, count));
 	); }
+extern bool sift_f2_agg_eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull);
+extern Datum sift_f2_bare_datum_of(Oid typid, const char *bytes, uint32 len, MemoryContext cx);
+extern void sift_f2_stream_drain(void *s, void (*emit) (void *, uint64));
+SiftStatus sift_f2as_cb_ioss(Relation rel, bool *vis, bool *cov, Bitmapset **want, bool *out, SiftErrBuf *err) {
+	SIFT_LEAF_TRY_ERR(err, *out = sift_col_ioss_take(rel, vis, cov, want));
+}
+SiftStatus sift_f2as_cb_eval_const(const void *spec, const Node *n, uint64 *out, bool *isnull, bool *valid, SiftErrBuf *err) {
+	SIFT_LEAF_TRY_ERR(err, *valid = sift_f2_agg_eval_const_or_runtime(spec, n, (Datum *) out, isnull));
+}
+SiftStatus sift_f2as_cb_bare_datum(Oid typ, const char *bytes, uint32 len, MemoryContext cx, uint64 *out, SiftErrBuf *err) {
+	SIFT_LEAF_TRY_ERR(err, *out = (uint64) sift_f2_bare_datum_of(typ, bytes, len, cx));
+}
+SiftStatus sift_f2as_cb_drain(void *scan, void *emit, SiftErrBuf *err) {
+	SIFT_LEAF_TRY_ERR(err, sift_f2_stream_drain(scan, (void (*) (void *, uint64)) emit));
+}
+bool sift_f2as_cb_qguard(Relation rel, void *cb, void *st, const char *msg) {
+	return sift_derived_quarantine_guard(rel, (void (*) (void *)) cb, st, CurrentMemoryContext, msg);
+}
+SiftStatus sift_f2as_cb_corrupt(Relation rel, uint64 seg, const char *msg, SiftErrBuf *err) {
+	SIFT_LEAF_TRY_ERR(err, SIFT_SEG_CORRUPT(rel, seg, "%s", msg));
+}
+bool sift_f2as_cb_filter(void *cb, void *cx, const void *f) { return ((bool (*) (void *, const void *)) cb)(cx, f); }
+void sift_f2as_cb_invoke(void *cb, void *cx) { ((void (*) (void *)) cb)(cx); }
+void sift_f2as_cb_consume(void *cb, void *cx, const void *row) { ((void (*) (void *, const void *)) cb)(cx, row); }
+bool sift_f2as_cb_sink(void *cb, void *cx, void *part, bool last, void *res) {
+	return ((SiftF2PartSink) cb)(cx, part, last, res);
+}
+bool sift_f2as_cb_cmp(void *cb, void *cx, const void *l, const void *r) {
+	return ((bool (*) (void *, const void *, const void *)) cb)(cx, l, r);
+}
+const uint64 *sift_f2as_cb_lookup(void *cb, void *cx, uint64 k, uint32 i) {
+	return ((const uint64 *(*) (void *, uint64, uint32)) cb)(cx, k, i);
+}
+void sift_f2as_cb_row(void *cb, void *cx, uint64 tid, const void *row) { ((void (*) (void *, uint64, const void *)) cb)(cx, tid, row); }

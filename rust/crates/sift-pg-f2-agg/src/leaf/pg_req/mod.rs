@@ -7,17 +7,8 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub use sift_pg_f2_storage::host::ScanRelationFields;
 pub(crate) mod expr;
-unsafe extern "C" {
-    pub(crate) fn sift_f2as_make_const(
-        typ: u32,
-        coll: u32,
-        len: c_int,
-        value: u64,
-        byval: bool,
-        err: *mut SiftErrBuf,
-    ) -> *mut sift_pg_sys::pg::Const;
-    pub(crate) fn sift_f2as_set_param(pli: *mut sift_pg_sys::pg::ParamListInfoData, value: u64);
-}
+mod expr_host;
+pub(crate) use expr_host::*;
 #[cfg(feature = "testing")]
 fn f2as_visit_ids() -> &'static [usize; 14] {
     static IDS: std::sync::OnceLock<[usize; 14]> = std::sync::OnceLock::new();
@@ -67,153 +58,6 @@ pub(crate) fn sift_f2as_pg_phase(which: c_int) {
     }
     #[cfg(not(feature = "testing"))]
     let _ = which;
-}
-sift_pg_base::pg_status! {
-    pub(crate) fn sift_f2as_slot_create(r: *mut expr::F2AsSlotCreate);
-    pub(crate) fn sift_f2as_slot_drop(r: *mut expr::F2AsSlotDrop);
-    pub(crate) fn sift_f2as_slot_attr(r: *mut expr::F2AsSlotAttr);
-    pub(crate) fn sift_f2as_tuple_form(r: *mut expr::F2AsTupleForm);
-    pub(crate) fn sift_f2as_attr_info(r: *mut expr::F2AsAttrInfo);
-    pub(crate) fn sift_f2as_sort_begin(r: *mut expr::F2AsSortBegin);
-    pub(crate) fn sift_f2as_sort_put(r: *mut expr::F2AsSortPut);
-    pub(crate) fn sift_f2as_sort_get(r: *mut expr::F2AsSortGet);
-    pub(crate) fn sift_f2as_sort_action(r: *mut expr::F2AsSortAction);
-    pub(crate) fn sift_f2as_index_scan(r: *mut expr::F2AsIndexScan);
-    pub(crate) fn sift_f2as_ioss_take(r: *mut expr::F2AsIossTake);
-    pub(crate) fn sift_f2as_snapshot(r: *mut expr::F2AsSnapshot);
-    pub(crate) fn sift_f2as_interrupts();
-    pub(crate) fn sift_f2as_stat_add(r: *mut expr::F2AsStatAdd);
-    pub(crate) fn sift_f2as_scan_stat(r: *mut expr::F2AsScanStat);
-    pub(crate) fn sift_f2as_scan_gate();
-    pub(crate) fn sift_f2as_costs(r: *mut expr::F2AsCosts);
-    pub(crate) fn sift_f2as_index_cost(r: *mut expr::F2AsIndexCost);
-    pub(crate) fn sift_f2as_scan_count(r: *mut expr::F2AsScanCount);
-    pub(crate) fn sift_f2as_scan_collect(r: *mut expr::F2AsScanCollect);
-    pub(crate) fn sift_f2as_emit_tid(r: *mut expr::F2AsEmitTid);
-    pub(crate) fn sift_f2as_scan_append(r: *mut expr::F2AsScanAppend);
-    pub(crate) fn sift_f2as_scan_plan(r: *mut expr::F2AsScanPlan);
-    pub(crate) fn sift_f2as_scan_bound(r: *mut expr::F2AsScanBound);
-    pub(crate) fn sift_f2as_select_entry(r: *mut expr::F2AsSelectEntry);
-    pub(crate) fn sift_f2as_entry_time(r: *mut expr::F2AsEntryTime);
-    pub(crate) fn sift_f2as_part_time(r: *mut expr::F2AsPartTime);
-    pub(crate) fn sift_f2as_part_overlap(r: *mut expr::F2AsPartOverlap);
-    pub(crate) fn sift_f2as_part_wanted(r: *mut expr::F2AsPartWanted);
-    pub(crate) fn sift_f2as_slab_wanted(r: *mut expr::F2AsSlabWanted);
-    pub(crate) fn sift_f2as_bounds_wanted(r: *mut expr::F2AsBoundsWanted);
-    pub(crate) fn sift_f2as_key_set(r: *mut expr::F2AsKeySet);
-    pub(crate) fn sift_f2as_key_union(r: *mut expr::F2AsKeyUnion);
-    pub(crate) fn sift_f2as_time_window(r: *mut expr::F2AsTimeWindow);
-    pub(crate) fn sift_f2as_key_plan(r: *mut expr::F2AsKeyPlan);
-    pub(crate) fn sift_f2as_rel_key_spec(r: *mut expr::F2AsRelKeySpec);
-    pub(crate) fn sift_f2as_row_bound(r: *mut expr::F2AsRowBound);
-    pub(crate) fn sift_f2as_build_keys(r: *mut expr::F2AsBuildKeys);
-    pub(crate) fn sift_f2as_order_matches(r: *mut expr::F2AsOrderMatches);
-    pub(crate) fn sift_f2as_drain(r: *mut expr::F2AsDrain);
-    pub(crate) fn sift_f2as_compile_preds(r: *mut expr::F2AsCompilePreds);
-    pub(crate) fn sift_f2as_scan_slab(r: *mut expr::F2AsScanSlab);
-    pub(crate) fn sift_f2as_scan_span(r: *mut expr::F2AsScanSpan);
-    pub(crate) fn sift_f2as_open_slot(r: *mut expr::F2AsOpenSlot);
-    pub(crate) fn sift_f2as_note_parts(r: *mut expr::F2AsNoteParts);
-    pub(crate) fn sift_f2as_invalidate(r: *mut expr::F2AsInvalidate);
-    pub(crate) fn sift_f2as_scan_preds(r: *mut expr::F2AsScanPreds);
-    pub(crate) fn sift_f2as_values_datum(r: *mut expr::F2AsValuesDatum);
-    pub(crate) fn sift_f2as_numeric_exception(r: *mut expr::F2AsNumericException);
-    pub(crate) fn sift_f2as_key_numeric(r: *mut expr::F2AsKeyNumeric);
-    pub(crate) fn sift_f2as_numeric_leaf(r: *mut expr::F2AsNumericLeaf);
-    pub(crate) fn sift_f2as_numeric_bounds(r: *mut expr::F2AsNumericBounds);
-    pub(crate) fn sift_f2as_bare_datum(r: *mut expr::F2AsBareDatum);
-    pub(crate) fn sift_f2as_jsonb_datum(r: *mut expr::F2AsJsonbDatum);
-    pub(crate) fn sift_f2as_text_datum(r: *mut expr::F2AsTextDatum);
-    pub(crate) fn sift_f2as_detoast(r: *mut expr::F2AsDetoast);
-    pub(crate) fn sift_f2as_copy_datum(r: *mut expr::F2AsCopyDatum);
-    pub(crate) fn sift_f2as_fetch_attr(r: *mut expr::F2AsFetchAttr);
-    pub(crate) fn sift_f2as_array_info(r: *mut expr::F2AsArrayInfo);
-    pub(crate) fn sift_f2as_array_make(r: *mut expr::F2AsArrayMake);
-    pub(crate) fn sift_f2as_key_value(r: *mut expr::F2AsKeyValue);
-    pub(crate) fn sift_f2as_numeric_datum(r: *mut expr::F2AsNumericDatum);
-    pub(crate) fn sift_f2as_type_oid(r: *mut expr::F2AsTypeOid);
-    pub(crate) fn sift_f2as_strategy(r: *mut expr::F2AsStrategy);
-    pub(crate) fn sift_f2as_op_properties(r: *mut expr::F2AsOpProperties);
-    pub(crate) fn sift_f2as_family_member(r: *mut expr::F2AsFamilyMember);
-    pub(crate) fn sift_f2as_type_cache(r: *mut expr::F2AsTypeCache);
-    pub(crate) fn sift_f2as_type_layout(r: *mut expr::F2AsTypeLayout);
-    pub(crate) fn sift_f2as_private_strategy(r: *mut expr::F2AsPrivateStrategy);
-    pub(crate) fn sift_f2as_comparable(r: *mut expr::F2AsComparable);
-    pub(crate) fn sift_f2as_attr_type(r: *mut expr::F2AsAttrType);
-    pub(crate) fn sift_f2as_attr_number(r: *mut expr::F2AsAttrNumber);
-    pub(crate) fn sift_f2as_catalog_name(r: *mut expr::F2AsCatalogName);
-    pub(crate) fn sift_f2as_col_type(r: *mut expr::F2AsColType);
-    pub(crate) fn sift_f2as_node_info(r: *mut expr::F2AsNodeInfo);
-    pub(crate) fn sift_f2as_rel_info(r: *mut expr::F2AsRelInfo);
-    pub(crate) fn sift_f2as_index_info(r: *mut expr::F2AsIndexInfo);
-    pub(crate) fn sift_f2as_planner_keys(r: *mut expr::F2AsPlannerKeys);
-    pub(crate) fn sift_f2as_path_key(r: *mut expr::F2AsPathKey);
-    pub(crate) fn sift_f2as_restriction(r: *mut expr::F2AsRestriction);
-    pub(crate) fn sift_f2as_string_value(r: *mut expr::F2AsStringValue);
-    pub(crate) fn sift_f2as_make_var(r: *mut expr::F2AsMakeVar);
-    pub(crate) fn sift_f2as_null_test(r: *mut expr::F2AsNullTest);
-    pub(crate) fn sift_f2as_relabel(r: *mut expr::F2AsRelabel);
-    pub(crate) fn sift_f2as_op_clause(r: *mut expr::F2AsOpClause);
-    pub(crate) fn sift_f2as_bool_not(r: *mut expr::F2AsBoolNot);
-    pub(crate) fn sift_f2as_scalar_array(r: *mut expr::F2AsScalarArray);
-    pub(crate) fn sift_f2as_implied(r: *mut expr::F2AsImplied);
-    pub(crate) fn sift_f2as_immutable(r: *mut expr::F2AsImmutable);
-    pub(crate) fn sift_f2as_varattnos(r: *mut expr::F2AsVarattnos);
-    pub(crate) fn sift_f2as_mutate(r: *mut expr::F2AsMutate);
-    pub(crate) fn sift_f2as_init_expr(r: *mut expr::F2AsInitExpr);
-    pub(crate) fn sift_f2as_eval_expr(r: *mut expr::F2AsEvalExpr);
-    pub(crate) fn sift_f2as_create_context(r: *mut expr::F2AsCreateContext);
-    pub(crate) fn sift_f2as_reset_context(r: *mut expr::F2AsResetContext);
-    pub(crate) fn sift_f2as_shape_test(r: *mut expr::F2AsShapeTest);
-    pub(crate) fn sift_f2as_zone_empty(r: *mut expr::F2AsZoneEmpty);
-    pub(crate) fn sift_f2as_card_view(r: *mut expr::F2AsCardView);
-    pub(crate) fn sift_f2as_init_input(r: *mut expr::F2AsInitInput);
-    pub(crate) fn sift_f2as_time_bound(r: *mut expr::F2AsTimeBound);
-    pub(crate) fn sift_f2as_eval_const(r: *mut expr::F2AsEvalConst);
-    pub(crate) fn sift_f2as_json_member(r: *mut expr::F2AsJsonMember);
-    pub(crate) fn sift_f2as_member_col(r: *mut expr::F2AsMemberCol);
-    pub(crate) fn sift_f2as_json_keys(r: *mut expr::F2AsJsonKeys);
-    pub(crate) fn sift_f2as_col_preds(r: *mut expr::F2AsColPreds);
-    pub(crate) fn sift_f2as_or_consts(r: *mut expr::F2AsOrConsts);
-    pub(crate) fn sift_f2as_parse_scope(r: *mut expr::F2AsParseScope);
-    pub(crate) fn sift_f2as_schema_create(r: *mut expr::F2AsSchemaCreate);
-    pub(crate) fn sift_f2as_policy(r: *mut expr::F2AsPolicy);
-    pub(crate) fn sift_f2as_kll(r: *mut expr::F2AsKll);
-    pub(crate) fn sift_f2as_skip_decl(r: *mut expr::F2AsSkipDecl);
-    pub(crate) fn sift_f2as_proj_columns(r: *mut expr::F2AsProjColumns);
-    pub(crate) fn sift_f2as_part_spec(r: *mut expr::F2AsPartSpec);
-    pub(crate) fn sift_f2as_row_dead(r: *mut expr::F2AsRowDead);
-    pub(crate) fn sift_f2as_read_open(r: *mut expr::F2AsReadOpen);
-    pub(crate) fn sift_f2as_cursor_open(r: *mut expr::F2AsCursorOpen);
-    pub(crate) fn sift_f2as_cursor_next(r: *mut expr::F2AsCursorNext);
-    pub(crate) fn sift_f2as_cursor_seek(r: *mut expr::F2AsCursorSeek);
-    pub(crate) fn sift_f2as_cursor_close(r: *mut expr::F2AsCursorClose);
-    pub(crate) fn sift_f2as_seek_prepare(r: *mut expr::F2AsSeekPrepare);
-    pub(crate) fn sift_f2as_proj_choose(r: *mut expr::F2AsProjChoose);
-    pub(crate) fn sift_f2as_served_gens(r: *mut expr::F2AsServedGens);
-    pub(crate) fn sift_f2as_derived_spec(r: *mut expr::F2AsDerivedSpec);
-    pub(crate) fn sift_f2as_note_unusable(r: *mut expr::F2AsNoteUnusable);
-    pub(crate) fn sift_f2as_quarantine_guard(r: *mut expr::F2AsQuarantineGuard);
-    pub(crate) fn sift_f2as_derived_base(r: *mut expr::F2AsDerivedBase);
-    pub(crate) fn sift_f2as_horizon_guard(r: *mut expr::F2AsHorizonGuard);
-    pub(crate) fn sift_f2as_refuse_candidate(r: *mut expr::F2AsRefuseCandidate);
-    pub(crate) fn sift_f2as_quarantine_planned(r: *mut expr::F2AsQuarantinePlanned);
-    pub(crate) fn sift_f2as_quarantined(r: *mut expr::F2AsQuarantined);
-    pub(crate) fn sift_f2as_explain(r: *mut expr::F2AsExplain);
-    pub(crate) fn sift_f2as_advice(r: *mut expr::F2AsAdvice);
-    pub(crate) fn sift_f2as_prune(r: *mut expr::F2AsPrune);
-    pub(crate) fn sift_f2as_answered(r: *mut expr::F2AsAnswered);
-    pub(crate) fn sift_f2as_raise_error(r: *mut expr::F2AsRaiseError);
-    pub(crate) fn sift_f2as_corrupt(r: *mut expr::F2AsCorrupt);
-    pub(crate) fn sift_f2as_invariant(r: *mut expr::F2AsInvariant);
-    pub(crate) fn sift_f2as_filter_action(r: *mut expr::F2AsFilterAction);
-    pub(crate) fn sift_f2as_invoke(r: *mut expr::F2AsInvoke);
-    pub(crate) fn sift_f2as_recheck(r: *mut expr::F2AsRecheck);
-    pub(crate) fn sift_f2as_consume(r: *mut expr::F2AsConsume);
-    pub(crate) fn sift_f2as_sink(r: *mut expr::F2AsSink);
-    pub(crate) fn sift_f2as_compare(r: *mut expr::F2AsCompare);
-    pub(crate) fn sift_f2as_lookup(r: *mut expr::F2AsLookup);
-    pub(crate) fn sift_f2as_row(r: *mut expr::F2AsRow);
 }
 unsafe extern "C" fn f2as_ord_sink_cb(a: *mut u8, b: *const crate::leaf::pg::CF2Batch) {
     unsafe {
@@ -525,20 +369,18 @@ pub(crate) unsafe fn f2_pstrdup(cx: *mut sift_abi::HostMemCtx, s: *const c_void,
         })
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
-    id: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-    d: *mut c_void,
-    u: u64,
-) {
+pub unsafe fn sift_r3_rs_cb_dispatch(id: u32, a: *mut u8, b: *mut u8, c: *mut u8, d: *mut u8, u: u64) {
     unsafe {
         match id {
             0 => crate::proj::host::f2as_excl_rest_sink_rs(a.cast(), b.cast()),
             1 => crate::preagg::ord::f2as_hybrid_sink_rs(&mut *a.cast(), &*b.cast()),
-            2 => crate::proj::host::f2as_excl_store_unit_rs(a, b, c, d, core::ptr::with_exposed_provenance(u as usize)),
+            2 => crate::proj::host::f2as_excl_store_unit_rs(
+                a.cast(),
+                b.cast(),
+                c.cast(),
+                d.cast(),
+                core::ptr::with_exposed_provenance(u as usize),
+            ),
             3 => crate::preagg::ord::f2as_ord_release_rs(&mut *a.cast::<OrderedScan>()),
             4 => crate::preagg::ord::f2as_pin_slot_release_rs(&mut *a.cast::<CF2AggPart>()),
             6 => crate::preagg::ord::f2as_sort_put_key_rs(ScanState::of(&*a.cast()), u),

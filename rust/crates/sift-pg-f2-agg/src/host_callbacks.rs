@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<50> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<49> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
     crate::preagg::core::sift_agg_preagg_begin as *const (),
@@ -23,7 +23,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<50> = sift_pg_base::FnTa
     crate::scan::fill::scan::sift_f2_agg_part_dict_offer as *const (),
     crate::leaf::trampolines::sift_f2_agg_sink as *const (),
     crate::scan::batch::source::sift_f2_agg_source_open as *const (),
-    crate::scan::fill::sift_f2_agg_text_view as *const (),
     crate::scan::batch::topn::sift_f2_agg_topn_open as *const (),
     crate::scan::zones::agg_zones::sift_f2_agg_zone_tests as *const (),
     crate::source::store_schema::sift_f2_attr_num64 as *const (),

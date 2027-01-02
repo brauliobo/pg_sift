@@ -174,9 +174,9 @@ typedef struct PartPreds
 	int64		sub_time_hi;
 } PartPreds;
 extern SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r, SiftErrBuf *err);
-#define sift_f2_scan_append_ext ((int (*)(F2Scan *s, int kept)) sift_vtbl_f2_agg_host[39])
+#define sift_f2_scan_append_ext ((int (*)(F2Scan *s, int kept)) sift_vtbl_f2_agg_host[38])
 #define sift_f2_slab_wanted ((bool (*)(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv)) sift_vtbl_f2_storage_host_pg[117])
-#define sift_f2_scan_prepare ((void (*)(IndexScanDesc scan, F2Scan *s)) sift_vtbl_f2_agg_host[40])
+#define sift_f2_scan_prepare ((void (*)(IndexScanDesc scan, F2Scan *s)) sift_vtbl_f2_agg_host[39])
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
 static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)

@@ -98,7 +98,7 @@ pub fn zone_ordered_range(z: Option<&SiftZone>, lo: &mut i64, hi: &mut i64) -> b
     true
 }
 #[inline]
-pub(crate) fn pdel_has(mut px: Option<&CSiftPendDelIndex>, tid: u64) -> bool {
+pub fn pdel_has(mut px: Option<&CSiftPendDelIndex>, tid: u64) -> bool {
     unsafe {
         while let Some(p) = px {
             if let Some(lookup) = p.lookup {

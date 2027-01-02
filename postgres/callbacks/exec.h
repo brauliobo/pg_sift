@@ -242,8 +242,8 @@
 #if PG_VERSION_NUM >= 180000
 #endif
 #define sift_f1_par_plan ((void (*)(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out)) sift_vtbl_f1_leaf[3])
-#define sift_f2_card_build_full ((F2CardView * (*)(Relation rel, bool is_table, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint32 *schema_hash_out)) sift_vtbl_f2_agg_host[27])
-#define sift_f2_card_view_size ((Size (*)(uint32 ncols, uint32 nparts, uint32 nsample)) sift_vtbl_f2_agg_host[29])
+#define sift_f2_card_build_full ((F2CardView * (*)(Relation rel, bool is_table, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint32 *schema_hash_out)) sift_vtbl_f2_agg_host[26])
+#define sift_f2_card_view_size ((Size (*)(uint32 ncols, uint32 nparts, uint32 nsample)) sift_vtbl_f2_agg_host[28])
 #define sift_f2_check_heap ((void (*)(Relation index)) sift_vtbl_f2_storage_host_pg[64])
 #define sift_f2_compact_policy ((SiftCompactPolicy (*)(Relation rel)) sift_vtbl_f2_storage_storage_compact_exec_core[2])
 #define sift_f2_granule_spans ((int (*)(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const struct SiftKeyPlan *plan, SiftF2Spans *out, MemoryContext cx)) sift_vtbl_f2_storage_host_pg[80])
@@ -262,7 +262,7 @@
 #define sift_f2_pin_range_zone ((const struct SiftRangeZone * (*)(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type)) sift_vtbl_f2_storage_storage_root[9])
 #define sift_f2_pin_uncache ((void (*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_storage_l0_gbuf[2])
 #define sift_f2_say_maintain ((void (*)(const SiftF2Trace *t)) sift_vtbl_f2_storage_manifest[46])
-#define sift_f2_scan_set_scope_router ((void (*)(IndexScanDesc scan, const SiftScopeRouter *router)) sift_vtbl_f2_agg_host[42])
+#define sift_f2_scan_set_scope_router ((void (*)(IndexScanDesc scan, const SiftScopeRouter *router)) sift_vtbl_f2_agg_host[41])
 #define sift_f2_scan_sort_put ((void (*)(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int r)) sift_vtbl_f2_agg_leaf[4])
 #define sift_f2_scope_excl_ok ((bool (*)(Relation rel, int ord, int col)) sift_vtbl_f2_scope_host_pg[21])
 #define sift_f2_scope_plan_keymap ((SiftKeyMap * (*)(Relation rel, Oid summary_oid, int ord)) sift_vtbl_f2_scope_host_pg[25])
