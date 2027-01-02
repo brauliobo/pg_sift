@@ -10,11 +10,11 @@ use crate::f2::storage::l0::uniq::{
 };
 use crate::f2::storage::root::rel::rel::sift_f2_stage_row;
 use crate::f2::storage::root::stor::sift_r3_retry_tries;
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, PgIndexInfo};
 use sift_host::{SiftError, SiftErrorKind};
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::{HeavyLock, LockMode, McxtOps as _, McxtRef, PgMemCtx, PgOwned, RelFields as _, guard, xact};
 use sift_pg_sys::pg::{self, Datum, IndexInfo, ItemPointerData};
 use sift_pg_table::types::CStageBy;
@@ -141,26 +141,25 @@ fn insert(row: &NewRow<'_>, table: &HostRel, reader: &KeyReader, check: c_int) -
 /// # Safety
 /// Called from C as the insert function of an index access method.
 pub unsafe extern "C" fn sift_f2_unique_insert(
-    index: *mut HostRel,
-    table: *mut HostRel,
+    index: &HostRel,
+    table: &HostRel,
     values: *mut usize,
     nulls: *mut bool,
-    tid: *mut CItemPointerData,
+    tid: &CItemPointerData,
     check: c_int,
-    info: *mut PgIndexInfo,
+    info: &mut PgIndexInfo,
 ) -> bool {
     // SAFETY: the caller upholds the contract: both relations are open, and the row is complete.
-    unsafe {
-        pg_result_out(index, false, |unique| {
-            let reader = reader_of(&*index, &mut *info)?;
-            let row = NewRow {
-                index: &*index,
+    pg_call_res(Some(index), || {
+        let reader = reader_of(index, info)?;
+        let row = unsafe {
+            NewRow {
+                index,
                 values: sift_pg_base::guard::opt_slice(values, reader.key.len()),
                 nulls: sift_pg_base::guard::opt_slice(nulls, reader.key.len()),
                 tid: *tid,
-            };
-            *unique = insert(&row, &*table, reader, check)?;
-            Ok(())
-        })
-    }
+            }
+        };
+        insert(&row, table, reader, check)
+    })
 }

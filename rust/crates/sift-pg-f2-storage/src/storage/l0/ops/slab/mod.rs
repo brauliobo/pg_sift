@@ -15,13 +15,13 @@ use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_f2_l0::l0_wire::{
     SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, slab_chain_has_room, slab_watchdog_due,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 pub mod hooks;
@@ -66,18 +66,8 @@ pub(crate) fn slab_limits() -> (u32, u32) {
     (pages, SIFT_L0_SLAB_FLUSH_ROWS * scale * 2)
 }
 pub fn sift_l0_slab_rows(rel: &HostRel, part_id: u64, head: u32) -> u64 {
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0, |rows| {
-            *rows = slab_rows(rel, part_id as u32, head)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || slab_rows(rel, part_id as u32, head))
 }
 pub fn sift_l0_slab_stamp(rel: &HostRel, part_id: u64, head: u32) -> CChainStamp {
-    unsafe {
-        pg_result_out(rel.as_ptr(), CChainStamp::default(), |stamp| {
-            *stamp = slab_stamp(rel, part_id as u32, head)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || slab_stamp(rel, part_id as u32, head))
 }

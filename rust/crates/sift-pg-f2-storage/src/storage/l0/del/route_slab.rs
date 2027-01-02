@@ -17,13 +17,13 @@ use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::manifest::common::CSiftPartTailView;
 use crate::manifest::mf::rt_read::lock_part_inner;
 use crate::manifest::mf::{rt_read::find_key_ver_inner, rt_tail::part_tail_read_inner};
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_abi::bytes::{u32_at, u64_at};
 use sift_abi::pg::BLCKSZ;
 use sift_f2_manifest::{SiftPartitionEntry, bounds::BoundBytes};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_core::sys::common::AlignedPage;
 #[inline]
@@ -231,12 +231,7 @@ pub(super) fn sift_r3_pend_del_chain_ready_at(
     chain_ready_impl(rel, entry, None, None, 0, 0, allow_flush, false, None)
 }
 pub fn sift_pend_del_foldable(rel: &HostRel, part_id: u64, key: &BoundBytes) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |out| {
-            *out = pend_del_foldable_impl(rel, part_id, Some(key), 0, false, None)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || pend_del_foldable_impl(rel, part_id, Some(key), 0, false, None))
 }
 pub fn sift_r3_pend_del_request_ready(
     rel: &HostRel,
@@ -276,12 +271,7 @@ pub fn sift_del_route(
     recs: &[CPendDelRec],
     spec: &sift_pg_base::abi::CSiftPartSpec,
 ) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), INVALID_BLOCK_NUMBER, |out| {
-            *out = route_deletes(rel, part_id, key, recs, Some(spec))?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || route_deletes(rel, part_id, key, recs, Some(spec)))
 }
 pub fn route_deletes(
     rel: &HostRel,
@@ -355,5 +345,5 @@ pub fn sift_del_route_finish(
     p_3: &sift_pg_base::abi::CSiftPartSpec,
     p_4: u32,
 ) {
-    unsafe { pg_result(p_0.as_ptr(), || route_finish_impl(p_0, p_1, Some(p_2), p_3, p_4)) };
+    pg_call_res(Some(p_0), || route_finish_impl(p_0, p_1, Some(p_2), p_3, p_4))
 }

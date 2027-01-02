@@ -7,12 +7,12 @@ use crate::f2::storage::l0::gbuf::{
     CByteRange, CSiftF2GranuleBuf, SEC_GRANULES, SIFT_GBUF_SLICE_BATCH_BYTES, SIFT_IOS_MAINT_SEQ, SIFT_IOS_SELECTIVE,
     SIFT_PAGE_PAYLOAD,
 };
+use crate::manifest::pg_io::pg_call_res;
 use crate::storage::part::base::api::sift_part_section;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_col::host::types::CSiftPart;
 fn uncached(part: &CSiftPart) -> CSiftPart {
     let mut copy = part.clone();
@@ -192,13 +192,11 @@ pub(crate) fn ensure_chunks(rel: &HostRel, gb: &CSiftF2GranuleBuf, chunks: &[c_i
     }
 }
 pub fn sift_f2_gbuf_load_maint(rel: &HostRel, gb: &CSiftF2GranuleBuf) {
-    unsafe {
-        pg_result(rel.as_ptr(), || {
-            gb.maint_io.set(true);
-            let chunks: Vec<_> = (0..gb.nchunks.get() as c_int).collect();
-            ensure_chunks(rel, gb, &chunks).map(|_| ())
-        })
-    }
+    pg_call_res(Some(rel), || {
+        gb.maint_io.set(true);
+        let chunks: Vec<_> = (0..gb.nchunks.get() as c_int).collect();
+        ensure_chunks(rel, gb, &chunks).map(|_| ())
+    })
 }
 pub(crate) fn sift_f2_gbuf_init_sliced(
     rel: &HostRel,

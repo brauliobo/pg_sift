@@ -2,25 +2,23 @@ use crate::f2::manifest::mf::rt_read::route_check_inner;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk};
 use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::l0::ops::xlog::{l0_describe, l0_redo};
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::{c_char, c_void};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::BoundBytes;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::wal::{WalRecord, WalText};
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_sys::pg::XLogReaderState;
-pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut XLogReaderState) {
+pub extern "C" fn sift_l0_xlog_redo(r: &mut XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay; only plain values are alive when the error is raised.
-    unsafe { pg_global::result(|| l0_redo(WalRecord::new(r.cast()))) };
+    pg_call_res(None, || l0_redo(unsafe { WalRecord::new(core::ptr::from_mut(r).cast()) }))
 }
-pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoData, r: *mut XLogReaderState) {
+pub extern "C" fn sift_l0_xlog_desc(buf: &mut sift_abi::ffi::CStringInfoData, r: &mut XLogReaderState) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
-    unsafe {
-        let (mut text, record) = (WalText::new(buf.cast()), WalRecord::new(r.cast()));
-        pg_global::result(|| text.push(&l0_describe(record.data())));
-    }
+    let (mut text, record) =
+        unsafe { (WalText::new(core::ptr::from_mut(buf).cast()), WalRecord::new(core::ptr::from_mut(r).cast())) };
+    pg_call_res(None, || text.push(&l0_describe(record.data())))
 }
 /// Writes the slab of a partition as a part. Raises an error of the server when that fails.
 ///
@@ -33,12 +31,7 @@ pub fn sift_l0_slab_flush_at(
     spec: &crate::abi::sift_types::CSiftPartSpec,
     expect_head: u32,
 ) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |flushed| {
-            *flushed = flush_slab(rel, part_id, key_lo, spec, expect_head)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || flush_slab(rel, part_id, key_lo, spec, expect_head))
 }
 pub fn sift_l0_slab_flush(
     rel: &sift_abi::HostRel,
@@ -49,12 +42,7 @@ pub fn sift_l0_slab_flush(
     sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER)
 }
 pub fn sift_l0_slab_is_dir(rel: &sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |directory| {
-            *directory = SlabKind::of(rel, part_id as u32, blk)?.directory;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || Ok(SlabKind::of(rel, part_id as u32, blk)?.directory))
 }
 pub unsafe extern "C" fn sift_l0_dir_pages(
     rel: *mut sift_abi::HostRel,
@@ -63,14 +51,12 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
     ctx: *mut c_void,
 ) {
-    unsafe {
-        pg_result(rel, || {
-            SlabWalk::new(&*rel, part_id as u32, anchor).try_for_each(|page| {
-                let page = page?;
-                pg_try_call(|| visit(ctx, page.blk, page.bytes().as_ptr().cast()))
-            })
-        });
-    }
+    pg_call_res(unsafe { rel.as_ref() }, || {
+        SlabWalk::new(unsafe { &*rel }, part_id as u32, anchor).try_for_each(|page| {
+            let page = page?;
+            unsafe { pg_try_call(|| visit(ctx, page.blk, page.bytes().as_ptr().cast())) }
+        })
+    })
 }
 pub fn sift_l0_lock_range(
     rel: &sift_abi::HostRel,

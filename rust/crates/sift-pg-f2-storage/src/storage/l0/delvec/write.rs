@@ -15,14 +15,13 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::manifest::fsm::release_guard::{UncommittedGuard, allocate_meta};
 use crate::manifest::fsm::rt_release::alloc_meta_page_top;
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::xid::fxid_older;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
 const PAY_LEAD: usize = 8;
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum XmaxForm {
@@ -466,40 +465,34 @@ fn dv_write_streams_body_impl<'a>(
 pub extern "C" fn sift_dvb_new(ops: &CDvOps, ngranules: u32, part_gen: u64, dv_gen: u64) -> *mut CDvBuilder<'_> {
     Box::into_raw(Box::new(CDvBuilder::new(ops, ngranules, part_gen, dv_gen)))
 }
-pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder<'_>, p_1: *const CDvGran) {
-    unsafe { pg_global::result(|| dvb_gran_impl(&mut *p_0, &*p_1)) };
+pub extern "C" fn sift_dvb_gran(p_0: &mut CDvBuilder<'_>, p_1: &CDvGran) {
+    pg_call_res(None, || dvb_gran_impl(p_0, p_1))
 }
-pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder<'_>, p_1: *mut u32) -> *mut c_char {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            let Some(mut builder) = sift_pg_base::guard::take_raw_box(p_0) else {
-                return Err(SiftError::invalid("dvb_finish: null builder"));
-            };
-            let bytes = dvb_finish_impl(&mut builder, &[])?;
-            *p_1 = bytes.len() as u32;
-            *out = bytes.leak().as_mut_ptr().cast();
-            Ok(())
-        })
-    }
+pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder<'_>, p_1: &mut u32) -> *mut c_char {
+    pg_call_res(None, || {
+        let Some(mut builder) = (unsafe { sift_pg_base::guard::take_raw_box(p_0) }) else {
+            return Err(SiftError::invalid("dvb_finish: null builder"));
+        };
+        let bytes = dvb_finish_impl(&mut builder, &[])?;
+        *p_1 = bytes.len() as u32;
+        Ok(unsafe { bytes.leak() }.as_mut_ptr().cast())
+    })
 }
 pub unsafe extern "C" fn sift_dvd_serialize_packed(
-    p_0: *const CDv,
+    p_0: &CDv,
     p_1: *const CGranuleDesc,
-    p_2: *const CDvOps,
-    p_3: *mut u64,
+    p_2: &CDvOps,
+    p_3: &mut u64,
 ) -> *mut c_char {
-    unsafe {
-        pg_global::result_out(core::ptr::null_mut(), |out| {
-            let dir = sift_pg_base::guard::opt_slice(p_1, (*p_0).ngranules as usize);
-            let bytes = serialize_dv(&*p_0, dir, &*p_2)?;
-            *p_3 = bytes.len() as u64;
-            *out = bytes.leak().as_mut_ptr().cast();
-            Ok(())
-        })
-    }
+    pg_call_res(None, || {
+        let dir = unsafe { sift_pg_base::guard::opt_slice(p_1, p_0.ngranules as usize) };
+        let bytes = serialize_dv(p_0, dir, p_2)?;
+        *p_3 = bytes.len() as u64;
+        Ok(unsafe { bytes.leak() }.as_mut_ptr().cast())
+    })
 }
 pub unsafe extern "C" fn sift_dv_write_streams_body(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: u32,
     p_2: *const CDvStream,
     p_3: *const *mut CPartDesc,
@@ -507,18 +500,10 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
     p_5: *mut c_void,
     p_6: CDvWriteFn,
 ) {
-    unsafe {
-        pg_result(p_0, || {
-            let n = p_4.max(0) as usize;
-            let streams = sift_pg_base::guard::opt_slice(p_2, n);
-            let descs = sift_pg_base::guard::opt_slice(p_3, n).iter().map(|&p| &mut *p.cast::<CSiftPartDesc>());
-            dv_write_streams_body_impl(
-                &*p_0,
-                p_1,
-                streams.iter().zip(descs),
-                p_5.cast::<UncommittedGuard>().as_mut(),
-                p_6,
-            )
-        })
-    };
+    pg_call_res(Some(p_0), || unsafe {
+        let n = p_4.max(0) as usize;
+        let streams = sift_pg_base::guard::opt_slice(p_2, n);
+        let descs = sift_pg_base::guard::opt_slice(p_3, n).iter().map(|&p| &mut *p.cast::<CSiftPartDesc>());
+        dv_write_streams_body_impl(p_0, p_1, streams.iter().zip(descs), p_5.cast::<UncommittedGuard>().as_mut(), p_6)
+    })
 }

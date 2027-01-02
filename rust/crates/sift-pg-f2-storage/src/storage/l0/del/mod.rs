@@ -1,7 +1,6 @@
+use crate::manifest::pg_io::pg_call_res;
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 pub mod bulk;
 pub mod bulk_orch;
 pub mod delete;
@@ -29,7 +28,6 @@ pub use crate::storage::l0::del::pg::{
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;
 use sift_abi::HostRel;
-use sift_pg_base::pg::frame::pg_result_out;
 pub const SIFT_PEND_DEL_PLAIN: u16 = 1 << 4;
 pub use crate::f2::consts::SIFT_PEND_DEL_WAIT_INDEX;
 pub use crate::f2::storage::abi::consts::{SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING};
@@ -110,41 +108,27 @@ const _: () = assert!(core::mem::size_of::<CPendDelPageData>() == 32);
 const _: () = assert!(core::mem::size_of::<CXlPdAppend>() == 40);
 const _: () = assert!(core::mem::size_of::<CSlabDue>() == 16);
 pub use crate::f2::storage::granule::core::sift_xid_to_fxid as sift_r3_del_xid_to_fxid;
-pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, enc: *const CPendDelRec) {
-    unsafe {
-        pg_global::result(|| {
-            crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(
-                &mut *page.cast(),
-                &*rec,
-                sift_pg_base::guard::opt_slice(enc.cast(), (*rec).encoded_bytes()),
-            )
-        });
-    }
+pub unsafe extern "C" fn sift_pd_apply(
+    page: &mut [u8; sift_abi::pg::BLCKSZ],
+    rec: &CXlPdAppend,
+    enc: *const CPendDelRec,
+) {
+    pg_call_res(None, || {
+        let bytes = unsafe { sift_pg_base::guard::opt_slice(enc.cast(), rec.encoded_bytes()) };
+        crate::storage::l0::del::pend_xlog::sift_r3_pd_apply(page, rec, bytes)
+    })
 }
 
 pub fn sift_pend_del_worker_ready(rel: &HostRel, e: &sift_f2_manifest::SiftPartitionEntry, urgent: bool) -> bool {
-    unsafe {
-        pg_result_out(rel.as_ptr(), false, |r| {
-            *r = route_slab::chain_ready_impl(rel, e, None, None, SIFT_PEND_DEL_FOLD_PAGES, 0, true, urgent, None)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || {
+        route_slab::chain_ready_impl(rel, e, None, None, SIFT_PEND_DEL_FOLD_PAGES, 0, true, urgent, None)
+    })
 }
 pub(crate) fn sift_l0_slab_due(rel: &HostRel, entry: &CPartitionEntryBuf, horizon: u64) -> CSlabDue {
-    unsafe {
-        pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |d| {
-            *d = slab_flush::l0_slab_due_impl(rel, entry, horizon)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || slab_flush::l0_slab_due_impl(rel, entry, horizon))
 }
 pub fn sift_pend_del_stamp(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |st| {
-            *st = pend::pend_del_stamp_impl(rel, part_id, head, scope)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || pend::pend_del_stamp_impl(rel, part_id, head, scope))
 }
 pub fn sift_del_bulk(
     rel: &HostRel,
@@ -154,10 +138,5 @@ pub fn sift_del_bulk(
     fold: bool,
     spec: &sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int {
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0, |out| {
-            *out = bulk_orch::del_bulk_range_orch(rel, part_id, key_lo, None, recs, fold, Some(spec))?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || bulk_orch::del_bulk_range_orch(rel, part_id, key_lo, None, recs, fold, Some(spec)))
 }

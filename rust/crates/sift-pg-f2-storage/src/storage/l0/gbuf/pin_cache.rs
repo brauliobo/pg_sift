@@ -63,11 +63,11 @@ fn delete_pin_cx(pin_addr: usize) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_r3_pin_cache_oldest(_ctx: *mut c_void) -> u64 {
+pub extern "C" fn sift_r3_pin_cache_oldest(_ctx: *mut c_void) -> u64 {
     PIN_CACHE.with_data(|s| s.oldest_tick())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool {
+pub extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool {
     let victim = PIN_CACHE.with_data(|s| s.evict_one());
     if let Some(pin_addr) = victim {
         delete_pin_cx(pin_addr);
@@ -89,7 +89,7 @@ fn invalidate_rel_impl(relid: u32) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
+pub extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
     invalidate_rel_impl(0);
 }
 pub extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {

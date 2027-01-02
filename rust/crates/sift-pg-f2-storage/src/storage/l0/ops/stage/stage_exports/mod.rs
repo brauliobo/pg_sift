@@ -6,12 +6,12 @@ pub use self::tail::{
     sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
 };
 use super::*;
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::c_void;
 use sift_host::pg_consts::{
     SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
     XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
-use sift_pg_base::pg::frame::global as pg_global;
 pub extern "C" fn sift_stage_epoch() -> u64 {
     STAGE_EPOCH.load(Ordering::Relaxed)
 }
@@ -111,13 +111,11 @@ fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
     }
 }
 unsafe extern "C" fn stages_at_xact(event: c_int, _: *mut c_void) {
-    // SAFETY: PostgreSQL calls this on the backend thread.
-    unsafe { pg_global::result(|| on_xact_event(event)) };
+    pg_call_res(None, || on_xact_event(event))
 }
 unsafe extern "C" fn stages_at_sub(event: c_int, sub: u32, parent: u32, _: *mut c_void) {
     if matches!(event, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
-        // SAFETY: as above.
-        unsafe { pg_global::result(|| on_sub_end(event == SUBXACT_EVENT_COMMIT_SUB, sub, parent)) };
+        pg_call_res(None, || on_sub_end(event == SUBXACT_EVENT_COMMIT_SUB, sub, parent))
     }
 }
 pub fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {

@@ -16,8 +16,8 @@ pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 use crate::f2::storage::build::hooks::sift_f2d_l0_gc_init;
 /* ---- 1. l0/group_commit.c ---- */
-pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut SiftL0GroupCommit) {
-    unsafe { sift_f2d_l0_gc_init(gc.cast()) };
+pub extern "C" fn sift_l0_gc_init(gc: &mut SiftL0GroupCommit) {
+    unsafe { sift_f2d_l0_gc_init(core::ptr::from_mut(gc).cast()) };
 }
 /* ---- 2. l0/shard_retire.c ---- */
 /// Gives the pages of the slab at `anchor` back, with those of the directories which drain if `draining`.

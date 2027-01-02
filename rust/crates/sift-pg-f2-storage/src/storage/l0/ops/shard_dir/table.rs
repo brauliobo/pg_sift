@@ -378,7 +378,8 @@ impl HotTable {
 
 /// # Safety
 /// `table` has room for the table, which nobody else uses yet.
-pub unsafe extern "C" fn sift_l0_hot_init(table: *mut SiftL0HotTable, tranche: c_int) {
+pub extern "C" fn sift_l0_hot_init(table: &mut SiftL0HotTable, tranche: c_int) {
+    let table = core::ptr::from_mut(table);
     // SAFETY: as the caller promises; shared memory begins as zeros.
     let (lock, slabs) =
         unsafe { (LwLock::from_ptr(table.cast()), &*table.byte_add(SLABS_OFF).cast::<[HotSlab; HOT_SLOTS]>()) };

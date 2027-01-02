@@ -296,31 +296,29 @@ pub(crate) fn del_bulk_range_orch(
     let req = BulkRangeReq { rel, part_id, key_lo, key_hi, fold, spec };
     let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(crate::abi::SIFT_BUDGET_MAINT_MEM, 1, 1);
     let max_recs = (budget / 128).max(256);
-    unsafe {
-        if recs_in.len() <= max_recs {
-            return req.run_one(recs_in);
-        }
-        let mut sum = 0;
-        let mut rest = recs_in;
-        while !rest.is_empty() {
-            let mut take = max_recs.min(rest.len());
-            if take < rest.len() && (rest[take].tid & SIFT_PD_TID_SUCC) != 0 {
-                take += 1;
-            }
-            let (chunk, tail) = rest.split_at(take);
-            let got = req.run_one(chunk)?;
-            if got < 0 {
-                return Ok(got);
-            }
-            sum += got;
-            rest = tail;
-        }
-        Ok(sum)
+    if recs_in.len() <= max_recs {
+        return req.run_one(recs_in);
     }
+    let mut sum = 0;
+    let mut rest = recs_in;
+    while !rest.is_empty() {
+        let mut take = max_recs.min(rest.len());
+        if take < rest.len() && (rest[take].tid & SIFT_PD_TID_SUCC) != 0 {
+            take += 1;
+        }
+        let (chunk, tail) = rest.split_at(take);
+        let got = req.run_one(chunk)?;
+        if got < 0 {
+            return Ok(got);
+        }
+        sum += got;
+        rest = tail;
+    }
+    Ok(sum)
 }
 
 impl BulkRangeReq<'_> {
-    unsafe fn run_one(&self, recs_in: &[CPendDelRec]) -> Result<c_int, SiftError> {
+    fn run_one(&self, recs_in: &[CPendDelRec]) -> Result<c_int, SiftError> {
         let BulkRangeReq { rel, part_id, key_lo, key_hi, fold, spec } = *self;
         unsafe {
             let nested = PartLock::Change.of(rel, part_id).held(LockMode::EXCLUSIVE);

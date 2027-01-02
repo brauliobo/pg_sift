@@ -17,6 +17,7 @@ use crate::f2::storage::l0::gbuf::{
     CF2Cell, CSiftF2GranuleBuf, CSiftF2PartPin, SEC_TID_INDEX, SIFT_F2_POINT_READS, sift_cache_delete_cx_raw,
     sift_f2_pin_uncache, sift_r3_gb_granule_open_part_try, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
 };
+use crate::manifest::pg_io::pg_call_res;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -24,7 +25,6 @@ use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::handles::SiftF2PartPin;
 use sift_f2_l0::gbuf_algo::{tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_table::host::PinnedRead;
 fn gbuf_resync(gb: &CSiftF2GranuleBuf) {
@@ -279,15 +279,10 @@ pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Resul
     }
 }
 pub fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
-    unsafe {
-        pg_global::result_out(-1, |out| {
-            *out = sift_r3_gbuf_row_next(gb, tid, -1)?;
-            Ok(())
-        })
-    }
+    pg_call_res(None, || sift_r3_gbuf_row_next(gb, tid, -1))
 }
 pub unsafe fn sift_f2_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) {
-    unsafe { pg_global::result(|| sift_r3_gbuf_decode(gb, phys, kind)) }
+    pg_call_res(None, || sift_r3_gbuf_decode(gb, phys, kind))
 }
 pub fn sift_r3_gbuf_cell(
     rel: &HostRel,

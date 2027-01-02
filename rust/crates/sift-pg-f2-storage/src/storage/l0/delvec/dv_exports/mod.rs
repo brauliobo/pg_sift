@@ -10,12 +10,12 @@ use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
 use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv};
+use crate::manifest::pg_io::pg_call_res;
 use crate::storage::l0::delvec::dv::*;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::xact;
 pub fn sift_dv_granule(dv: &CDv, granule: u32) -> Option<&CDvGran> {
     let grans = unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) };
@@ -91,7 +91,7 @@ pub fn sift_dv_visible_rows(g: &CDvGran, snap: Option<&HostSnap>, rows: &mut [co
     }
 }
 pub fn sift_dv_conflict_out(g: &CDvGran, rel: &HostRel, snap: Option<&HostSnap>) {
-    unsafe { pg_result(rel.as_ptr(), || sift_r3_dv_conflict_out(g, rel, snap)) }
+    pg_call_res(Some(rel), || sift_r3_dv_conflict_out(g, rel, snap))
 }
 fn sift_r3_dv_conflict_out(g: &CDvGran, rel: &HostRel, snap: Option<&HostSnap>) -> Result<(), SiftError> {
     unsafe {

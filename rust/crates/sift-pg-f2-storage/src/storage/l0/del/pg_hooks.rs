@@ -22,10 +22,10 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::pg::wal::WalRecord;
 use sift_pg_sys::pg::XLogReaderState;
-pub unsafe extern "C" fn sift_pd_xlog_redo(r: *mut XLogReaderState) {
+pub extern "C" fn sift_pd_xlog_redo(r: &mut XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
     unsafe {
-        let record = WalRecord::new(r.cast());
+        let record = WalRecord::new(ptr::from_mut(r).cast());
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             unit_to_status(crate::f2::storage::l0::del::pend_xlog::pd_redo(record), eb)
         });

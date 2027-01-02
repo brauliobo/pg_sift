@@ -11,13 +11,13 @@ use crate::f2::storage::l0::gbuf::{
     CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_delete_cx_raw, sift_f2_pin_uncache,
     sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_host_cache_create_child,
 };
+use crate::manifest::pg_io::pg_call_res;
 use core::ptr;
 use sift_abi::handles::SiftF2PartPin;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_result_out;
 #[inline]
 fn read_desc_snap(dm: &CSiftPartDesc) -> DvDescSnap {
     DvDescSnap { dv_gen: dm.dv_gen, dv_blk: dm.dv_blk, dv_nblocks: dm.dv_nblocks, ndead: dm.ndead, flags: dm.flags }
@@ -252,12 +252,7 @@ fn pin_dv_cov_clean(
     }
 }
 pub fn sift_f2_pin_dv<'a>(rel: &HostRel, pin: &'a CSiftF2PartPin) -> Option<&'a CDv> {
-    unsafe {
-        pg_result_out(rel.as_ptr(), None, |out| {
-            *out = sift_r3_pin_dv(rel, pin)?;
-            Ok(())
-        })
-    }
+    pg_call_res(Some(rel), || sift_r3_pin_dv(rel, pin))
 }
 pub fn sift_r3_pin_dv<'a>(rel: &HostRel, pin: &'a CSiftF2PartPin) -> Result<Option<&'a CDv>, SiftError> {
     pin_dv_ensure(rel, pin, None)
@@ -267,12 +262,9 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
     p_1: *mut SiftF2PartPin,
     p_2: u32,
 ) -> *const CDvGran {
-    unsafe {
-        pg_result_out(p_0, ptr::null(), |out| {
-            *out = sift_r3_pin_dv_granule(&*p_0, &*p_1.cast(), p_2)?.map_or(ptr::null(), ptr::from_ref);
-            Ok(())
-        })
-    }
+    pg_call_res(unsafe { p_0.as_ref() }, || {
+        Ok(sift_r3_pin_dv_granule(unsafe { &*p_0 }, unsafe { &*p_1.cast() }, p_2)?.map_or(ptr::null(), ptr::from_ref))
+    })
 }
 pub fn sift_r3_pin_dv_granule<'a>(
     rel: &HostRel,
