@@ -92,7 +92,7 @@ fn take_spare(need: usize) -> Option<ManuallyDrop<UnitBuffer>> {
 }
 /// # Safety
 /// The state must live through its context's reset callback.
-pub(crate) unsafe fn unit_room<'s>(
+pub(crate) fn unit_room<'s>(
     mcxt: McxtRef<'_>,
     state: &'s SegPriv<'_>,
     len: u32,

@@ -58,7 +58,7 @@ pub(crate) fn cseg_unit_plan(
     sift_r3_sr_read_ranges(seg, &ranges)
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_rs_cseg_unit_view(seg: &SiftColSegmentC, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
+pub fn sift_rs_cseg_unit_view(seg: &SiftColSegmentC, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
     cseg_unit_view(unsafe { Segment::from_ref(seg) }, u, v)
 }
 pub(crate) fn sift_cseg_dir_units(entries: &[CSiftSegEntry]) -> u64 {

@@ -16,7 +16,7 @@ pub(crate) unsafe fn cseg_prune_full_try(
 ) -> Result<(), SiftError> {
     let words = (pr.uhi.min(seg.nsb) as usize).div_ceil(64);
     let cut = &mut pr.setcut[..words];
-    seg_checked(seg, |s| unsafe {
+    seg_checked(seg, |s| {
         crate::seg::prune::prune_units(s, col, t, &mut keep[..words], pr.ulo..pr.uhi, cut, sets)
     })
 }
@@ -29,7 +29,7 @@ pub(crate) unsafe fn cseg_prune_sets_try(
 ) -> Result<(), SiftError> {
     let words = (pr.uhi as usize).div_ceil(64);
     let cut = &mut pr.setcut[..words];
-    seg_checked(seg, |s| unsafe { prune_sets(s, col, t, &mut keep[..words], pr.ulo, pr.uhi, cut) })
+    seg_checked(seg, |s| prune_sets(s, col, t, &mut keep[..words], pr.ulo, pr.uhi, cut))
 }
 pub(crate) fn cseg_dict_search_try(
     seg: Segment<'_>,

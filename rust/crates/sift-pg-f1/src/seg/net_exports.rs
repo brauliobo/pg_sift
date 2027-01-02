@@ -135,7 +135,7 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<Option<&mut StringInfoDataC>
         Ok(Some(&mut *res_si))
     }
 }
-pub(crate) unsafe fn net_finish(net: &mut StringInfoDataC, at: u64) -> Result<(), SiftError> {
+pub(crate) fn net_finish(net: &mut StringInfoDataC, at: u64) -> Result<(), SiftError> {
     unsafe {
         let cur_len = net.len as u64;
         let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));

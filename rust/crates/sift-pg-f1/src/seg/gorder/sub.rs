@@ -415,7 +415,7 @@ pub(crate) fn plain_get<'s>(
     }
     Ok((pc.key[pe as usize], pc.addr[pe as usize]))
 }
-pub(crate) unsafe fn pos_resolve(
+pub(crate) fn pos_resolve(
     seg: Segment<'_>,
     col: c_int,
     s: &SiftCGOrdSeekC,

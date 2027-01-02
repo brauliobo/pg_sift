@@ -64,7 +64,7 @@ fn sample_offer(zs: &mut SiftColZonesC, columns: &mut [SampleColumn<'_>]) -> boo
     }
     at.is_multiple_of(zs.stride)
 }
-pub(crate) unsafe fn zone_sample(seg: Segment<'_>, zs: &mut SiftColZonesC) -> Result<(), SiftError> {
+pub(crate) fn zone_sample(seg: Segment<'_>, zs: &mut SiftColZonesC) -> Result<(), SiftError> {
     let ncols = zs.ncols as usize;
     // SAFETY: the fold allocates distinct low and high buffers for each sampled column.
     let mut columns: Vec<SampleColumn<'_>> = unsafe {
@@ -304,7 +304,7 @@ impl UnitPrune<'_, '_> {
         Ok(())
     }
 }
-pub(crate) unsafe fn prune_units(
+pub(crate) fn prune_units(
     seg: Segment<'_>,
     col: c_int,
     tr: &SiftCTestC,
@@ -335,8 +335,7 @@ pub(crate) unsafe fn prune_units(
             }
         }
     }
-    // SAFETY: the caller keeps the active test and its keys or bitmap alive throughout pruning.
-    let probe = if sets || tr.kind == COL_TEST_SET { unsafe { SetProbe::from_test(tr) } } else { None };
+    let probe = if sets || tr.kind == COL_TEST_SET { SetProbe::from_test(tr) } else { None };
     let prune = UnitPrune { seg, col, test: tr, sets, probe, zones, units: ulo..uhi };
     let mut first = w0;
     for end in w0..=w1 {

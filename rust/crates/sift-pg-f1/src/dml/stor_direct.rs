@@ -113,6 +113,9 @@ pub(super) fn cseg_unit_keys(seg: Segment<'_>, keys: &mut [u64], u: u32) -> Resu
 pub(super) fn cseg_leaf_stats(col: i64, seg: Segment<'_>, acc: &mut SiftColLeafStatsC) -> Result<(), SiftError> {
     seg_leaf_stats(seg, col as c_int, acc)
 }
+pub(super) fn cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC, u: u64) -> Result<(), SiftError> {
+    decode_unit(seg, u as u32, dst, None, None)
+}
 
 stor_fns! {
     pub direct_stor_op(rel: &HostRel) -> u16 => sift_rs_r3_meta_resolve_major(rel);
@@ -237,8 +240,6 @@ stor_fns! {
     ) -> bool => {
         key_attr_impl(heap, attno, schema, column)
     };
-    pub(super) cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC, u: u64) -> () =>
-        decode_unit(seg, u as u32, dst, None, None);
     pub(super) src_def_leaf(
         i: usize, cols: &[SiftColDef], desc: &sift_abi::PgTupleDesc, l: &mut SiftSrcLeafC,
     ) -> () => {

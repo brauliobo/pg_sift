@@ -39,7 +39,7 @@ pub(super) struct Bisection<'a, 's> {
     slots: &'a [Cell<BisectSlotC>],
 }
 impl<'a, 's> Bisection<'a, 's> {
-    pub(super) unsafe fn new(dict: &'a mut DictLookC<'s>) -> Self {
+    pub(super) fn new(dict: &'a mut DictLookC<'s>) -> Self {
         // SAFETY: the lookup belongs to an open segment that pins both cache entries.
         unsafe {
             let seg = Segment::for_lookup(dict);
@@ -153,7 +153,7 @@ impl<'a, 's> Bisection<'a, 's> {
         }
     }
 }
-pub(super) unsafe fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Result<i64, SiftError> {
+pub(super) fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Result<i64, SiftError> {
     unsafe {
         let h = hash_bytes_seeded(needle, 0);
         let ns = cdict_hash_slots(lr.n);
@@ -197,7 +197,7 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Re
         Ok(-1)
     }
 }
-pub(super) unsafe fn look_contains(
+pub(super) fn look_contains(
     lr: &mut DictLookC<'_>,
     op: c_int,
     values: &[SiftColValueC],
@@ -324,7 +324,7 @@ pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC<'_>, pos: u32) -> Result<
     }
     Ok(base)
 }
-pub(super) unsafe fn dict_places(l: &mut DictLookC<'_>, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
+pub(super) fn dict_places(l: &mut DictLookC<'_>, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
     // SAFETY: the caller holds the search key and the segment for the duration of the lookup.
     let (mut search, key) = unsafe { (Bisection::new(l), c.str_bytes()) };
     if op as u32 == SIFT_COL_CMP_EQ { search.equal(key) } else { search.range(op, key) }

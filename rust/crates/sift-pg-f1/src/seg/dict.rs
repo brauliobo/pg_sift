@@ -22,11 +22,11 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtRef, palloc_aligned_in_checked};
 use sift_pg_col::host::types::DictLookup;
-pub(crate) unsafe fn parsed_dictionary(d: &SiftCDictC) -> Dictionary<'_> {
+pub(crate) fn parsed_dictionary(d: &SiftCDictC) -> Dictionary<'_> {
     let d = unsafe { crate::table::views::CDictView::from_ref(d) };
     Dictionary { offsets: d.off, bytes: d.bytes }
 }
-pub(crate) unsafe fn column_dictionary(d: &crate::table::col::dict::SiftColDictC) -> Dictionary<'_> {
+pub(crate) fn column_dictionary(d: &crate::table::col::dict::SiftColDictC) -> Dictionary<'_> {
     let offsets = unsafe { opt_slice(d.off, d.n as usize + 1) };
     let bytes = unsafe { opt_slice(d.bytes.cast(), offsets.last().copied().unwrap_or(0) as usize) };
     Dictionary { offsets, bytes }

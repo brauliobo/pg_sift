@@ -89,7 +89,7 @@ impl<'unit> ScanUnit<'_, 'unit> {
         if lazy
             && !self.is_inline(col)?
             && let Some(seg) = self.cu().seg
-            && crate::seg::seg_checked(seg, |seg| unsafe {
+            && crate::seg::seg_checked(seg, |seg| {
                 crate::seg::dict_exports::dict_view_lazy(seg, col, &mut view)
             })?
         {

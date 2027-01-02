@@ -428,7 +428,7 @@ fn unit_lower_bound(dir: &[crate::abi::bm::SiftColSBRefC], sb: u32) -> u32 {
     }
     lo + dir[lo as usize..hi as usize].partition_point(|e| e.id < sb) as u32
 }
-pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
+pub fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
     // SAFETY: `s` has `s.nsb` units.
     unit_lower_bound(unsafe { crate::guard::opt_slice(s.sbdir, s.nsb as usize) }, sb)
 }
@@ -465,7 +465,7 @@ impl UnitRecord<'_> {
 pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<UnitRecord<'_>, SiftError> {
     let len = seg.units()[u as usize].len;
     // SAFETY: the segment owns its state until its context resets.
-    let buf = unsafe { unit_room(seg.memory(), seg.state(), len)? };
+    let buf = unit_room(seg.memory(), seg.state(), len)?;
     fill_unit(seg, u, &buf, 0, len)?;
     Ok(UnitRecord { buf, seg, len })
 }
@@ -506,7 +506,7 @@ pub(super) fn unit_head_view(seg: Segment<'_>, u: u32, view: &mut SiftCUnitViewC
     let mut need = unit_head_span(seg, u).1 as u32;
     let ncols = seg.columns().len() as c_int;
     // SAFETY: the segment owns its state until its context resets.
-    let held = unsafe { unit_room(seg.memory(), seg.state(), len)? };
+    let held = unit_room(seg.memory(), seg.state(), len)?;
     let buf = held.as_ptr().cast();
     loop {
         fill_unit(seg, u, &held, avail, need - avail)?;

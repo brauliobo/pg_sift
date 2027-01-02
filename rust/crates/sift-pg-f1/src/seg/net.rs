@@ -163,7 +163,7 @@ pub(crate) fn net_agg(seg: Segment<'_>, col: c_int, u: u32) -> Result<Option<Sif
 pub(crate) fn net_schema_ok(seg: Segment<'_>) -> bool {
     seg.columns().iter().all(|c| c.parent < 0)
 }
-pub(crate) unsafe fn net_unit(
+pub(crate) fn net_unit(
     seg: Segment<'_>,
     u: u32,
     live: &[u64],

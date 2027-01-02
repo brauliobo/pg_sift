@@ -25,10 +25,10 @@ use sift_pg_col::host::types::DictLookup;
 
 pub(crate) fn look_find(owner: &DictLookup<'_>, key: &[u8]) -> Result<i64, SiftError> {
     let l = &mut *borrow_lookup(owner)?;
-    unsafe { if l.hash_at != 0 { look_find_hash(l, key) } else { Bisection::new(l).find(key) } }
+    if l.hash_at != 0 { look_find_hash(l, key) } else { Bisection::new(l).find(key) }
 }
 
-pub(crate) unsafe fn look_match(
+pub(crate) fn look_match(
     l: &mut DictLookC<'_>,
     op: c_int,
     values: &[SiftColValueC],
@@ -136,9 +136,7 @@ pub(crate) fn dict_count_check(seg: Segment<'_>, col: c_int, rows: &[u32]) -> Re
     Ok(())
 }
 
-/// # Safety
-/// `c` must hold a valid string pointer for `c.len` bytes.
-pub(crate) unsafe fn dict_places_range(
+pub(crate) fn dict_places_range(
     seg: Segment<'_>,
     col: c_int,
     op: c_int,
@@ -148,12 +146,10 @@ pub(crate) unsafe fn dict_places_range(
         return Ok(None);
     }
     let Some(mut l) = dict_look(seg, col)?.filter(|l| l.searchable) else { return Ok(None) };
-    unsafe { dict_places(&mut l, op, c).map(Some) }
+    dict_places(&mut l, op, c).map(Some)
 }
 
-/// # Safety
-/// `c` must hold a valid string pointer for `c.len` bytes.
-pub(crate) unsafe fn dict_count(
+pub(crate) fn dict_count(
     seg: Segment<'_>,
     col: c_int,
     op: c_int,
@@ -163,7 +159,7 @@ pub(crate) unsafe fn dict_count(
         return Ok(None);
     }
     let Some(mut l) = dict_look(seg, col)?.filter(|l| l.cum_at != 0) else { return Ok(None) };
-    let (from, to) = unsafe { dict_places(&mut l, op, c)? };
+    let (from, to) = dict_places(&mut l, op, c)?;
     let c0 = look_cum(seg, &l, from)?;
     let c1 = look_cum(seg, &l, to)?;
     if c1 < c0 || u64::from(c1) > seg.entry.ndocs {
@@ -202,9 +198,7 @@ pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<Opt
     Ok(cseg_dict(seg, col)?.map(Dictionary::Parsed))
 }
 
-/// # Safety
-/// The parsed dictionary and its signatures must belong to the same leaf.
-pub(crate) unsafe fn dict_tsig_check(
+pub(crate) fn dict_tsig_check(
     seg: Segment<'_>,
     col: c_int,
     d: &SiftCDictC,
@@ -245,7 +239,6 @@ pub(crate) fn dict_tsig(seg: Segment<'_>, col: c_int, needle: &[u8]) -> Result<O
         xplen: 0,
         tag: 0,
     };
-    // SAFETY: `lr` belongs to `seg`, `c` points to `needle`, and `lut` has room for `n` bits.
-    let (_, p) = unsafe { look_contains(&mut lr, SIFT_COL_CMP_CONTAINS as i32, &[c], &mut lut)? };
+    let (_, p) = look_contains(&mut lr, SIFT_COL_CMP_CONTAINS as i32, &[c], &mut lut)?;
     Ok(Some((p, n.div_ceil(DICT_BLOCK as u32))))
 }

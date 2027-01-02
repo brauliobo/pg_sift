@@ -56,7 +56,7 @@ impl<'a> ChunkColumn<'a> {
         }
     }
 }
-pub unsafe fn sift_rs_test_unit_set_damage(
+pub fn sift_rs_test_unit_set_damage(
     seg: &SiftColSegmentC,
     u: u32,
     max_blobs: i64,
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_test_unit_run_damage(
+pub fn sift_rs_test_unit_run_damage(
     seg: &SiftColSegmentC,
     u: u32,
     max_blobs: i64,

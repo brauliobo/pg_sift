@@ -93,7 +93,7 @@ pub(crate) fn dict_full(owner: &DictLookup<'_>, view: &mut SiftColDictC) -> Resu
     unsafe { sift_cdict_view(d.map_or(ptr::null(), |d| d.as_ptr().cast_const()), view.id, view) };
     Ok(())
 }
-pub(crate) unsafe fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: &mut SiftColDictC) -> Result<bool, SiftError> {
+pub(crate) fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: &mut SiftColDictC) -> Result<bool, SiftError> {
     let DictPeekResult::Look(Some(look)) = dict_peek_or_look(seg, col)? else {
         return Ok(false);
     };
@@ -131,5 +131,5 @@ pub(crate) fn with_entry<T>(
         return Err(crate::seg::seg_corrupt(format!("The dictionary of leaf {col} has no string {code}.")));
     }
     // SAFETY: the dictionary is pinned through the copy.
-    Ok(f(unsafe { super::dict::parsed_dictionary(&dict) }.entry(code)?))
+    Ok(f(super::dict::parsed_dictionary(&dict).entry(code)?))
 }

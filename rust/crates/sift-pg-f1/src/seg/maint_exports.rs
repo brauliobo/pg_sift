@@ -29,7 +29,7 @@ pub(crate) unsafe fn find_live(
     let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
     for u in 0..seg.nsb {
         let mut v = SiftCUnitViewC::default();
-        let nl = unsafe { unit_live_rows(seg, u, keys, idx, &mut rows, &mut at, &mut live, &mut v)? };
+        let nl = unit_live_rows(seg, u, keys, idx, &mut rows, &mut at, &mut live, &mut v)?;
         if nl == 0 {
             continue;
         }

@@ -76,7 +76,7 @@ pub(super) fn verify_run(
     }
     Ok(())
 }
-pub(super) unsafe fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &PaggColumn<'_>) -> Result<(), SiftError> {
+pub(super) fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &PaggColumn<'_>) -> Result<(), SiftError> {
     unsafe {
         let blob = unit_sketch(s, c, u)?;
         if blob.is_empty() {

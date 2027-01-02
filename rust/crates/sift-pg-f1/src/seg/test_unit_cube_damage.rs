@@ -60,7 +60,7 @@ fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
         true
     }
 }
-pub(crate) unsafe fn damage_cube(
+pub(crate) fn damage_cube(
     sc: &SiftColSchema,
     spec: Option<&SiftCPaggSpecC>,
     orig: &[u8],
@@ -124,7 +124,7 @@ pub(crate) unsafe fn damage_cube(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_test_unit_cube_damage(
+pub fn sift_rs_test_unit_cube_damage(
     seg: &SiftColSegmentC,
     u: u32,
     rows: bool,
@@ -359,7 +359,7 @@ fn damage_object(d: &mut UnitDmgState<'_>, blob: &[u8], t: &mut [i64; 7]) {
         i += if i < 64 || i + 64 >= len { 1 } else { stride };
     }
 }
-pub unsafe fn sift_rs_test_col_damage_step(
+pub fn sift_rs_test_col_damage_step(
     section: c_int,
     sc: &SiftColSchema,
     seg: Option<&SiftColSegmentC>,

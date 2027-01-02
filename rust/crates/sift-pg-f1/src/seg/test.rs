@@ -24,7 +24,7 @@ fn test_segment(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftError> {
 fn test_unit_room(segment: &PgMemCtx<'_>, len: u32) -> Result<usize, SiftError> {
     let private = segment.mcxt().alloc(SegPriv::default())?;
     // SAFETY: `segment` owns `private`.
-    let buf = unsafe { unit_room(segment.mcxt(), private, len)? };
+    let buf = unit_room(segment.mcxt(), private, len)?;
     for byte in buf.iter() {
         byte.set(core::mem::MaybeUninit::new(0x5a));
     }
@@ -132,7 +132,7 @@ fn point_span<'a>(s: Segment<'_>, cx: McxtRef<'a>) -> Result<Option<DamageSpan<'
     Ok(Some(DamageSpan { offset, len, used: Some(map) }))
 }
 
-pub unsafe fn damage_span<'a>(
+pub fn damage_span<'a>(
     seg: &crate::seg::SiftColSegmentC,
     cx: McxtRef<'a>,
     which: i32,

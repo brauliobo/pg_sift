@@ -236,7 +236,7 @@ pub(super) enum SetProbe<'a> {
     Bitmap(&'a [u64], u32),
 }
 impl<'a> SetProbe<'a> {
-    pub(super) unsafe fn from_test(t: &'a SiftCTestC) -> Option<Self> {
+    pub(super) fn from_test(t: &'a SiftCTestC) -> Option<Self> {
         // SAFETY: the caller holds the active list or bitmap for the lifetime of the test.
         match t.kind {
             COL_TEST_RANGE => Some(Self::Range(t.lo, t.hi)),
@@ -336,7 +336,7 @@ fn probe_unit(
     };
     Ok(Some(probe.may_pass(set)))
 }
-pub(crate) unsafe fn prune_sets(
+pub(crate) fn prune_sets(
     seg: Segment<'_>,
     col: c_int,
     t: &SiftCTestC,
@@ -346,7 +346,7 @@ pub(crate) unsafe fn prune_sets(
     setcut: &mut [u64],
 ) -> Result<(), SiftError> {
     // SAFETY: the direct scan holds the test and its lists until the probe returns.
-    let Some(probe) = (unsafe { SetProbe::from_test(t) }) else { return Ok(()) };
+    let Some(probe) = SetProbe::from_test(t) else { return Ok(()) };
     prune_summaries(seg, col, t, &probe, keep, ulo..uhi, setcut)
 }
 pub(super) fn prune_summaries(

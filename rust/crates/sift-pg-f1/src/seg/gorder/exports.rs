@@ -184,7 +184,7 @@ pub(crate) fn gord_seek_fill(
             (pe, s.m.min(pe + n.max(1)))
         };
         // SAFETY: `s` was initialized by `seek_load` and `_raw` stays alive through this call.
-        unsafe { pos_resolve(seg, col, &s, e0, e1, &mut br.key, &mut br.addr)? };
+        pos_resolve(seg, col, &s, e0, e1, &mut br.key, &mut br.addr)?;
         window_set(gr, c, s.m, e0, e1, br);
         return Ok(());
     }
@@ -284,7 +284,7 @@ pub(crate) fn gord_pos_head(
     let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
     let _raw = seek_load(seg, g, col, c, d, &mut s, false)?;
     // SAFETY: `s` was initialized by `seek_load` and `_raw` stays alive through this call.
-    unsafe { pos_resolve(seg, col, &s, 0, s.m, key, addr)? };
+    pos_resolve(seg, col, &s, 0, s.m, key, addr)?;
     Ok(s.m)
 }
 pub(crate) fn gord_plain_addrs(

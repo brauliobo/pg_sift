@@ -25,7 +25,7 @@ pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_VERS) != 0
 }
 pub(crate) type Freeze<'a> = Option<&'a dyn Fn(u32, u32) -> Result<bool, SiftError>>;
-pub(crate) unsafe fn decode_unit(
+pub(crate) fn decode_unit(
     seg: Segment<'_>,
     u: u32,
     dst: &mut SiftColBatchC,
@@ -109,7 +109,7 @@ pub(crate) unsafe fn decode_unit(
         Ok(())
     }
 }
-pub(super) unsafe fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
+pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
     // SAFETY: Caller passes a valid initialized batch with valid schema and column arrays.
     let bv = unsafe { crate::abi::F1BatchView::from_ref(b) };
     let Some(sv) = bv.schema() else {
@@ -142,7 +142,7 @@ pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
     keys.partition_point(|&k| k < target)
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn unit_live_rows(
+pub(super) fn unit_live_rows(
     seg: Segment<'_>,
     u: u32,
     keys: &[u64],

@@ -30,8 +30,8 @@ use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
 use sift_pg_sys::pg::LockPage;
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
-unsafe fn decode_unit_full(seg: Segment<'_>, u: u32, batch: &mut SiftColBatchC) -> Result<(), SiftError> {
-    unsafe { decode_unit(seg, u, batch, None, None) }
+fn decode_unit_full(seg: Segment<'_>, u: u32, batch: &mut SiftColBatchC) -> Result<(), SiftError> {
+    decode_unit(seg, u, batch, None, None)
 }
 use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 pub use sift_pg_col::host::types::SiftDirPartC;

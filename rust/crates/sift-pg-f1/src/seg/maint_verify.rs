@@ -41,7 +41,7 @@ struct DictCounts {
     entries: u32,
     rows: Vec<u32>,
 }
-unsafe fn verify_unit(
+fn verify_unit(
     s: Segment<'_>,
     u: u32,
     keys: &mut [u64],
@@ -306,7 +306,7 @@ fn verify_dict(handle: Segment<'_>, c: i32, counts: &mut DictCounts) -> Result<(
     }
     // SAFETY: the view holds the parsed dictionary through signature verification.
     if let Some(look) = look.filter(|l| l.sig_at != 0) {
-        unsafe { dict_tsig_check(handle, c, dr, look)? };
+        dict_tsig_check(handle, c, dr, look)?;
     }
     if !dr.stored_order {
         return Ok(());

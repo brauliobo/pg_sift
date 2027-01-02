@@ -242,7 +242,7 @@ pub(super) fn fold_segments(
                             for (c, dst) in stats.iter_mut().enumerate() {
                                 leaf_stats(handle, c as c_int, dst)?;
                             }
-                            unsafe { zone_sample(handle, zones) }?;
+                            zone_sample(handle, zones)?;
                         }
                     }
                     Ok(())
