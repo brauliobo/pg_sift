@@ -79,7 +79,7 @@ pub(super) fn decode_chunk(ck: &CChunk, vclass: c_int) -> Result<DecodedChunk, S
         _ => DecodedChunk::Other,
     })
 }
-pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
+pub(crate) fn sift_f2s3_chk_fsst_open_try(
     ck: &CChunk,
     f: &mut CFsstChunk,
     ok_out: &mut bool,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
+pub(crate) fn sift_f2s3_chk_array_layout_try(
     v: &CGranuleView,
     col: c_int,
     l: &mut CSiftArrayLayout,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
         .map(drop)
     }
 }
-pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
+pub(crate) fn sift_f2s3_chk_key_val_try(
     v: &CGranuleView,
     col: c_int,
     kind: c_int,

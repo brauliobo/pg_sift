@@ -54,12 +54,12 @@ pub struct StorageMetadata {
 }
 const _: () = assert!(size_of::<StorageMetadata>() == 208);
 impl StorageMetadata {
-    pub(crate) unsafe fn run_oid(kind: i32, mode: i32, oid: u32) -> Self {
+    pub(crate) fn run_oid(kind: i32, mode: i32, oid: u32) -> Self {
         let mut r = Self { kind, mode, oid, ..Default::default() };
-        unsafe { r.inspect() };
+        r.inspect();
         r
     }
-    pub unsafe fn inspect(&mut self) {
+    pub fn inspect(&mut self) {
         unsafe {
             match self.kind {
                 1 | 2 | 4 | 6 => sift_pg_f2_stor_fast1_pg(self),
@@ -100,16 +100,16 @@ pub struct StoreLayout {
 }
 const _: () = assert!(size_of::<StoreLayout>() == 208);
 impl StoreLayout {
-    pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
+    pub(crate) fn run(kind: i32, mode: i32) -> Self {
         let mut r = Self { kind, mode, ..Default::default() };
-        unsafe { r.inspect() };
+        r.inspect();
         r
     }
-    pub(crate) unsafe fn run_store(mut self) -> Self {
-        unsafe { self.inspect() };
+    pub(crate) fn run_store(mut self) -> Self {
+        self.inspect();
         self
     }
-    pub unsafe fn inspect(&mut self) {
+    pub fn inspect(&mut self) {
         unsafe {
             match self.kind {
                 7 => sift_pg_f2_stor_fast2_wide(self),
@@ -143,31 +143,23 @@ pub struct StorageAccess {
 }
 const _: () = assert!(size_of::<StorageAccess>() == 208);
 impl StorageAccess {
-    pub unsafe fn access_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.access(err) })
+    pub fn access_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| self.access(err))
     }
-    pub unsafe fn allocate<'a>(
-        &mut self,
-    ) -> Result<sift_pg_base::pg::PgSlice<'a, core::mem::MaybeUninit<u8>>, SiftError> {
+    pub fn allocate<'a>(&mut self) -> Result<sift_pg_base::pg::PgSlice<'a, core::mem::MaybeUninit<u8>>, SiftError> {
         let bytes = self.value as usize;
-        unsafe {
-            self.access_result()?;
-            sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(self.context.cast(), bytes))
-        }
-        .ok_or_else(crate::storage::common::oom_err)
+        self.access_result()?;
+        unsafe { sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(self.context.cast(), bytes)) }
+            .ok_or_else(crate::storage::common::oom_err)
     }
-    pub unsafe fn open_result(&mut self) -> Result<(), SiftError> {
+    pub fn open_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { sift_pg_f2_stor_op2(self, err) })
     }
-    pub unsafe fn access(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
+    pub fn access(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe { if self.kind <= 4 { sift_pg_f2_stor_op_mcxt(self, err) } else { sift_pg_f2_stor_op1(self, err) } }
     }
 }
-pub(crate) unsafe fn pg_rs_call_result<T>(
-    rel: Option<&HostRel>,
-    default: T,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> T {
+pub(crate) fn pg_rs_call_result<T>(rel: Option<&HostRel>, default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(
             rel.map_or(core::ptr::null_mut(), HostRel::as_ptr),
@@ -214,15 +206,15 @@ impl PartitionTier {
     pub(crate) fn op(kind: i32, mode: i32) -> Self {
         Self { kind, mode, ..Default::default() }
     }
-    pub unsafe fn partition_result(&mut self) -> Result<(), SiftError> {
+    pub fn partition_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe {
             if self.kind >= 8 { sift_pg_f2_stor_op3_io(self, err) } else { sift_pg_f2_stor_op3(self, err) }
         })
     }
-    pub unsafe fn read_result(&mut self) -> Result<(), SiftError> {
+    pub fn read_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { sift_pg_f2_stor_op4(self, err) })
     }
-    pub unsafe fn tier_result(&mut self) -> Result<(), SiftError> {
+    pub fn tier_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { sift_pg_f2_stor_op5(self, err) })
     }
 }
@@ -254,16 +246,16 @@ pub struct ColumnProjection {
 }
 const _: () = assert!(size_of::<ColumnProjection>() == 208);
 impl ColumnProjection {
-    pub unsafe fn buffer(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
+    pub fn buffer(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_stor_op6(self, err) }
     }
-    pub unsafe fn buffer_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.buffer(err) })
+    pub fn buffer_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| self.buffer(err))
     }
-    pub unsafe fn project_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.project(err) })
+    pub fn project_result(&mut self) -> Result<(), SiftError> {
+        crate::guard::call_host(|err| self.project(err))
     }
-    pub unsafe fn project(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
+    pub fn project(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_stor_op7(self, err) }
     }
 }
@@ -302,9 +294,9 @@ pub(crate) fn sql_err(
     .with_hint(hint)
 }
 #[inline]
-pub(crate) unsafe fn stor_rel_att(rel: &HostRel, idx: i32) -> StorageMetadata {
+pub(crate) fn stor_rel_att(rel: &HostRel, idx: i32) -> StorageMetadata {
     let mut r = StorageMetadata { kind: 8, mode: idx, relation: rel.as_ptr(), ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
     r
 }
 #[inline]
@@ -314,37 +306,41 @@ pub(crate) fn stor_sift_globals() -> StorageMetadata {
     r
 }
 #[inline]
-pub(crate) unsafe fn stor_mcxt_alloc_zero(
+pub(crate) fn stor_mcxt_alloc_zero(
     cx: Option<&sift_abi::HostMemCtx>,
     bytes: usize,
 ) -> Result<sift_pg_base::pg::PgSlice<'_, u8>, SiftError> {
-    let mut r = StorageAccess {
-        kind: 2,
-        mode: 3,
-        relation: sift_pg_base::pg::mem::context_ptr(cx).cast(),
-        ..Default::default()
-    };
-    r.value = bytes as u64;
-    call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })?;
-    unsafe { sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(r.result.cast(), bytes)) }
-        .ok_or_else(crate::storage::common::oom_err)
+    unsafe {
+        let mut r = StorageAccess {
+            kind: 2,
+            mode: 3,
+            relation: sift_pg_base::pg::mem::context_ptr(cx).cast(),
+            ..Default::default()
+        };
+        r.value = bytes as u64;
+        call_host(|eb| sift_pg_f2_stor_op_mcxt(&mut r, eb))?;
+        { sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(r.result.cast(), bytes)) }
+            .ok_or_else(crate::storage::common::oom_err)
+    }
 }
 #[inline]
-pub(crate) unsafe fn stor_mcxt_create<'a>(
+pub(crate) fn stor_mcxt_create<'a>(
     parent: Option<&'a HostMemCtx>,
     name: &core::ffi::CStr,
     kind: i32,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'a>, SiftError> {
-    let r = sift_pg_base::guard::host_out(
-        StorageAccess {
-            context: name.as_ptr().cast_mut().cast(),
-            kind: 2,
-            mode: kind,
-            relation: sift_pg_base::pg::mem::context_ptr(parent).cast(),
-            ..Default::default()
-        },
-        |output, eb| unsafe { sift_pg_f2_stor_op_mcxt(output, eb) },
-    )?;
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(r.result.cast()) }
-        .ok_or_else(|| SiftError::invariant("missing storage context"))
+    unsafe {
+        let r = sift_pg_base::guard::host_out(
+            StorageAccess {
+                context: name.as_ptr().cast_mut().cast(),
+                kind: 2,
+                mode: kind,
+                relation: sift_pg_base::pg::mem::context_ptr(parent).cast(),
+                ..Default::default()
+            },
+            |output, eb| sift_pg_f2_stor_op_mcxt(output, eb),
+        )?;
+        { sift_pg_base::pg::PgMemCtx::from_owned(r.result.cast()) }
+            .ok_or_else(|| SiftError::invariant("missing storage context"))
+    }
 }

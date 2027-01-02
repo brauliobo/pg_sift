@@ -49,7 +49,7 @@ impl<'a> GranuleOffer<'a> {
     /// `npreds` elements, each zone null or valid for `'a`; `phys` and `patch_attno` hold one element for each column
     /// of `schema`.
     #[inline]
-    pub const unsafe fn new(record: CSiftF2GranOffer) -> Self {
+    pub const fn new(record: CSiftF2GranOffer) -> Self {
         Self(record, PhantomData)
     }
 

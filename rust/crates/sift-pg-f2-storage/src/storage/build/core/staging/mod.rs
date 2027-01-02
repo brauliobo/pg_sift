@@ -234,7 +234,7 @@ impl<'r> BuildStage<'r> {
         let scratch = rows_budget()?;
         // SAFETY: the relation is open.
         let (summary, keys) =
-            unsafe { (sift_r3_p1_summary_begin(f, plan.budget, seed)?, UniqueKeys::new(index, rel, &layout)?) };
+            { (sift_r3_p1_summary_begin(f, plan.budget, seed)?, UniqueKeys::new(index, rel, &layout)?) };
         Ok(Self {
             order: Order { has_tid: true, is_in_keys: keys_cover_order(&rel.spec, &layout) },
             cols: (0..layout.ncols()).collect(),

@@ -161,7 +161,7 @@ impl<'a> PromoRows<'a> {
         false
     }
 }
-pub(crate) unsafe fn sift_rs_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
+pub(crate) fn sift_rs_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
     PromoRows::get(col, n).is_some_and(|rows| rows.derive(cx))
 }
 pub(crate) fn sift_rs_promo_prefix_infer(col: &CSiftColIn, n: c_int, dict: Option<&CDictEnc>) -> bool {

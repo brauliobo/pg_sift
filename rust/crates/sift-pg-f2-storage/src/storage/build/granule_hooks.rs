@@ -248,34 +248,32 @@ fn w5_extract_cell(
 }
 impl<'a> UniqFilterBuild<'a> {
     pub(crate) fn begin(rel: Option<&HostRel>, est_rows: u64, cx: McxtRef<'a>) -> Result<Option<Box<Self>>, SiftError> {
-        unsafe {
-            let Some(rel) = rel else { return Ok(None) };
-            if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
-                return Ok(None);
-            }
-            let ver = crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(Some(rel), 0)?;
-            if ver < SIFT_PARTHDR_VERSION_2_3 {
-                return Ok(None);
-            }
-            let mut info: UniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-            if !sift_f2d_uniq_filter_pg_init_try(rel, Some(cx), &mut info)? {
-                return Ok(None);
-            }
-            let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;
-            let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
-                .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
-                as u32;
-            let total_bytes =
-                core::mem::size_of::<CUniqFilterHdr>() + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
-
-            let buf = cx.zeroed_slice::<u8>(total_bytes)?;
-            let scratch = if info.need_scratch {
-                Some(crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift uniq filter scratch")?)
-            } else {
-                None
-            };
-            Ok(Some(Box::new(Self { info, scratch, aborted: false, nblocks, nkeys: 0, max_keys, buf })))
+        let Some(rel) = rel else { return Ok(None) };
+        if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
+            return Ok(None);
         }
+        let ver = crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(Some(rel), 0)?;
+        if ver < SIFT_PARTHDR_VERSION_2_3 {
+            return Ok(None);
+        }
+        let mut info: UniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
+        if !sift_f2d_uniq_filter_pg_init_try(rel, Some(cx), &mut info)? {
+            return Ok(None);
+        }
+        let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;
+        let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
+            .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
+            as u32;
+        let total_bytes =
+            core::mem::size_of::<CUniqFilterHdr>() + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
+
+        let buf = cx.zeroed_slice::<u8>(total_bytes)?;
+        let scratch = if info.need_scratch {
+            Some(crate::storage::abi::base::sift_f2d_mcxt_create(Some(cx), c"sift uniq filter scratch")?)
+        } else {
+            None
+        };
+        Ok(Some(Box::new(Self { info, scratch, aborted: false, nblocks, nkeys: 0, max_keys, buf })))
     }
     pub(crate) fn add_cols(&mut self, cols: &[CColInFull], nrows: u32) -> Result<(), SiftError> {
         unsafe {

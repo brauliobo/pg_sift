@@ -119,7 +119,7 @@ pub(super) fn build_str_codec(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
+pub(crate) fn sift_r3_p1_build_shared_codecs<'a>(
     f: &CF2Rel,
     tier: c_int,
     workers: impl IntoIterator<Item = WorkerSummary<'a>>,

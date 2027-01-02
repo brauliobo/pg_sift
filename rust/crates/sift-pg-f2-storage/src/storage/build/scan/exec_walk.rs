@@ -78,7 +78,7 @@ fn sink_leaves_patched(
             return Ok(false);
         }
     }
-    let map = unsafe {
+    let map = {
         crate::f2::storage::col_delta::srv_scan::scan_begin_part_impl(
             s,
             None,
@@ -198,9 +198,7 @@ fn scan_part(
     let zone_cd =
         has_cd && (!info.flag(FLG_HAS_ZONE_SINK) || sink_leaves_patched(rel, s, schema, e, tv, part_ref, ver, snap)?);
     if !super::op_dispatch_ops::scan_zones_answer(rel, s, &mut pin, e, zone_cd, d, px)? {
-        {
-            scan_pinned(rel, s, f, schema, e, tv, ver, &mut pin, px, snap)?
-        };
+        scan_pinned(rel, s, f, schema, e, tv, ver, &mut pin, px, snap)?;
     }
     Ok(())
 }

@@ -33,7 +33,7 @@ const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
 pub fn sift_f2d_phase_compact_marks_overlap() {
-    unsafe { StoreLayout::run(7, 30) };
+    StoreLayout::run(7, 30);
 }
 pub fn sift_f2d_compact_drop_row_wide_try(
     rel: &HostRel,
@@ -51,10 +51,10 @@ pub fn sift_f2d_compact_drop_row_wide_try(
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.partition_result() }
+    r.partition_result()
 }
 pub use sift_pg_table::leaf::CExtVec;
-pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
+pub(crate) fn sift_f2d_compact_drop_cols_wide_try(
     rel: &HostRel,
     v: &crate::f2::storage::abi::granule::CGranuleView,
     remap: &CSiftColRemap,
@@ -108,7 +108,7 @@ pub fn sift_f2d_spool_read_desc_try(
         relation: source.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.read_result() }
+    r.read_result()
 }
 pub fn sift_f2d_compact_read_one_input_try(
     rel: &HostRel,
@@ -224,14 +224,14 @@ pub fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_int, Sif
                     data: entries[j].key_lo.as_ptr().cast_mut().cast(),
                     ..Default::default()
                 };
-                unsafe { mr.partition_result()? };
+                mr.partition_result()?;
             }
             Ok(join)
         })();
         drop(locks);
         if step_res? {
             let mut dr = PartitionTier { kind: 6, mode: 0, relation: rel.as_ptr().cast(), ..Default::default() };
-            unsafe { dr.partition_result()? };
+            dr.partition_result()?;
             merged += 1;
             entries[i].total_bytes += entries[j].total_bytes;
             entries[i].key_hi = entries[j].key_hi;
@@ -248,7 +248,7 @@ pub fn sift_f2d_store_open_try<'a>(
     store_open_impl(rel).map(|p| unsafe { p.as_ptr().as_ref() })
 }
 pub fn sift_f2d_store_delta_attnum(store: &sift_pg_table::types::CSiftF2Store, c: c_int) -> i16 {
-    unsafe {
+    {
         if c < store.ncols {
             let mut r = StoreLayout {
                 result_code: c,
@@ -264,7 +264,7 @@ pub fn sift_f2d_store_delta_attnum(store: &sift_pg_table::types::CSiftF2Store, c
         }
     }
 }
-pub(crate) unsafe fn sift_f2d_fold_folds_granule(
+pub(crate) fn sift_f2d_fold_folds_granule(
     fold: crate::storage::compact::CompactFold,
     src_gen: u64,
     granule: u32,
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_f2d_fold_folds_granule(
         relation: fold.0.map_or(core::ptr::null(), |s| s.as_ptr().cast_const()).cast_mut().cast(),
         ..Default::default()
     };
-    unsafe { r.inspect() };
+    r.inspect();
     r.mode != 0
 }
 /* ---- Prune / Stage validate / Tier / Anchor LRU (f2_storage_pg_prune.c) ---- */
@@ -303,7 +303,7 @@ pub fn sift_f2d_tier_check_one_try(
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.tier_result() }?;
+    { r.tier_result() }?;
     Ok(r.mode)
 }
 pub fn sift_f2d_tier_raise_try(st_code: c_int, msg: &CStr, what: &CStr) -> Result<(), SiftError> {
@@ -314,10 +314,10 @@ pub fn sift_f2d_tier_raise_try(st_code: c_int, msg: &CStr, what: &CStr) -> Resul
         relation: msg.as_ptr().cast_mut().cast(),
         ..Default::default()
     };
-    unsafe { r.tier_result() }
+    r.tier_result()
 }
 pub fn sift_f2d_tier_host_prime_try(rel: &HostRel, parts: &[&CSiftPartDesc]) -> Result<(), SiftError> {
-    unsafe {
+    {
         (|| -> Result<(), SiftError> {
             let nu = parts.len();
 
@@ -386,7 +386,7 @@ pub fn sift_f2d_tier_host_pf_open_try<'a>(
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.tier_result()? };
+    r.tier_result()?;
     Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.data.cast()) })
 }
 pub fn sift_f2d_tier_host_read_try(
@@ -405,7 +405,7 @@ pub fn sift_f2d_tier_host_read_try(
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.tier_result() }
+    r.tier_result()
 }
 pub fn sift_f2d_tier_host_read_ranges_try(
     rel: &HostRel,
@@ -426,9 +426,9 @@ pub fn sift_f2d_tier_host_read_ranges_try(
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.tier_result() }
+    r.tier_result()
 }
-pub(crate) unsafe fn sift_f2d_tier_release_one_try(
+pub(crate) fn sift_f2d_tier_release_one_try(
     rel: &HostRel,
     part_id: u32,
     d: &CSiftPartDesc,

@@ -14,7 +14,7 @@ sift-pg-f1	2374	140
 sift-pg-f2-agg	1785	587
 sift-pg-f2-scope	161	87
 sift-pg-f2-scope-maint	2596	809
-sift-pg-f2-storage	3805	777
+sift-pg-f2-storage	3628	678
 sift-pg-f2-storage-maint	334	56
 sift-pg-runtime	1544	577
 sift-pg-table	1331	416

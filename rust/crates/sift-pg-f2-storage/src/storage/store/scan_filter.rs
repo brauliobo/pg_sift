@@ -253,7 +253,7 @@ impl PartFilter for StorePartHost<'_> {
     }
     fn open_skip(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `o.rel` is open and `pin.part` is live for this part scan.
-        let op_skip = unsafe {
+        let op_skip = {
             let pv = self.p.view();
             let skip = crate::storage::part::skip_probe::open_skip_reader(pv.sv.rel, pv.part()?)?
                 .map_or(ptr::null_mut(), |skip| skip.into_raw().cast());

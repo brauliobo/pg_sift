@@ -76,7 +76,7 @@ impl ProjIo {
         }
     }
 }
-unsafe fn rowbuf_new_in_cx(gcx: &sift_abi::HostMemCtx, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError> {
+fn rowbuf_new_in_cx(gcx: &sift_abi::HostMemCtx, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
         RowBufGuard::new(spec, c"sift f2 rowbuf")
@@ -105,7 +105,7 @@ impl<'a> ProjectionWrite<'a> {
         unsafe { crate::storage::build::proj::sift_proj_cursor_close(cursor) };
     }
 
-    pub(crate) unsafe fn flush(
+    pub(crate) fn flush(
         &mut self,
         index: &'a HostRel,
         spec: &CSiftPartSpec,
@@ -140,7 +140,7 @@ impl<'a> ProjectionWrite<'a> {
             Ok(())
         }
     }
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         heap: &HostRel,
         index: &'a HostRel,
         base: &CDerivedBase,
@@ -232,7 +232,7 @@ impl<'a> ProjectionWrite<'a> {
             Ok(Self { source: src, pred, cursor: cur, _columns: want, writer: None, generation: 0, where_exc: false })
         }
     }
-    pub(crate) unsafe fn eval(
+    pub(crate) fn eval(
         &mut self,
         base: &CDerivedBase,
         spec: &CSiftProjSpec,
@@ -266,7 +266,7 @@ impl<'a> ProjectionWrite<'a> {
             Ok(Some((tid, crate::storage::l0::rowbuf::buf::pack_row_key(&layout.spec, cells, Some(tid))?)))
         }
     }
-    pub(crate) unsafe fn finish(mut self, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+    pub(crate) fn finish(mut self, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
         unsafe {
             let src = &self.source;
             let mut rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -290,11 +290,7 @@ impl<'a> ProjectionWrite<'a> {
 fn proj_read_rel(read: &SiftProjRead) -> Result<&HostRel, SiftError> {
     unsafe { read.rel.as_ref() }.ok_or_else(|| SiftError::invariant("the projection reader has no relation"))
 }
-unsafe fn proj_read_open_inner<'a>(
-    rel: &'a HostRel,
-    d: &CPartDesc,
-    part_id: u32,
-) -> Result<&'a mut SiftProjRead, SiftError> {
+fn proj_read_open_inner<'a>(rel: &'a HostRel, d: &CPartDesc, part_id: u32) -> Result<&'a mut SiftProjRead, SiftError> {
     unsafe {
         let read = scope_alloc(size_of::<SiftProjRead>(), true)?.leak().as_mut_ptr().cast::<SiftProjRead>();
         let part = sift_r3_part_open_desc(rel, &*d, part_id)?.into_raw();
@@ -337,7 +333,7 @@ pub(crate) enum ProjSource<'a> {
     Reader(ptr::NonNull<sift_abi::handles::SiftProjRead>),
     Part(&'a HostRel, &'a CPartDesc, u32),
 }
-pub(crate) unsafe fn open_proj_cursor<'a, 'r>(
+pub(crate) fn open_proj_cursor<'a, 'r>(
     source: ProjSource<'r>,
     parent: &'a sift_abi::HostMemCtx,
 ) -> Result<(&'r mut SiftProjRead, Option<sift_pg_base::pg::PgMemCtx<'a>>, u32), SiftError> {
@@ -356,7 +352,7 @@ pub(crate) unsafe fn open_proj_cursor<'a, 'r>(
         Ok((read, owner, ng))
     }
 }
-pub(crate) unsafe fn sift_r3_proj_seek_try(
+pub(crate) fn sift_r3_proj_seek_try(
     read: &mut SiftProjRead,
     ks: &sift_f2_wire::key_marks::enc::SiftKeySpec,
     plan: Option<&crate::storage::meta::key_plan::SiftKeyPlanC>,
@@ -392,7 +388,7 @@ pub(crate) unsafe fn sift_r3_proj_seek_try(
         Ok(Some((spans, ng)))
     }
 }
-pub(crate) unsafe fn sift_r3_proj_open_granule_try(
+pub(crate) fn sift_r3_proj_open_granule_try(
     read: &SiftProjRead,
     gcx: &sift_abi::HostMemCtx,
     io: &mut ProjIo,
@@ -427,7 +423,7 @@ pub(crate) unsafe fn sift_r3_proj_open_granule_try(
         Ok(gd.nrows)
     }
 }
-unsafe fn proj_add_window(
+fn proj_add_window(
     v: &CGranuleView,
     spec: &CSiftPartSpec,
     want: Option<&[bool]>,
@@ -540,7 +536,7 @@ unsafe fn proj_add_window(
     }
 }
 impl ProjIo {
-    pub(crate) unsafe fn key_window(
+    pub(crate) fn key_window(
         &self,
         spec: &CSiftPartSpec,
         key_lo: i64,
@@ -561,7 +557,7 @@ impl ProjIo {
         }
     }
 
-    pub(crate) unsafe fn load(
+    pub(crate) fn load(
         &mut self,
         gcx: &sift_abi::HostMemCtx,
         spec: &CSiftPartSpec,
@@ -586,7 +582,7 @@ impl ProjIo {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_proj_dv_dead(io: &mut ProjIo, row: u16, backward: bool) -> bool {
+pub(crate) fn sift_r3_proj_dv_dead(io: &mut ProjIo, row: u16, backward: bool) -> bool {
     unsafe {
         let dead;
         if backward && !io.dgc.gran.is_null() {

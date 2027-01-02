@@ -147,7 +147,7 @@ pub(crate) fn dict_set_insert_id(
 }
 /// # Safety
 /// `f` must describe an open relation.
-pub(crate) unsafe fn sift_r3_p1_summary_begin(
+pub(crate) fn sift_r3_p1_summary_begin(
     f: &CF2Rel,
     budget: usize,
     seed: u64,

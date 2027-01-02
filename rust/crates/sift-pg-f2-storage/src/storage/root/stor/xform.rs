@@ -20,22 +20,22 @@ use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Shared LWLock / DSM / XID / Uniq leaves (from f2_storage_pg_hooks.c) ---- */
 pub fn sift_r3_uniq_test_dsm_fail_owned() -> bool {
-    unsafe { StoreLayout::run(6, 5).result_code != 0 }
+    StoreLayout::run(6, 5).result_code != 0
 }
 pub fn sift_r3_uniq_gate_abort() {
-    unsafe { StoreLayout::run(6, 3) };
+    StoreLayout::run(6, 3);
 }
 pub fn sift_r3_uniq_step_unlink() {
-    unsafe { StoreLayout::run(6, 4) };
+    StoreLayout::run(6, 4);
 }
 pub fn sift_r3_uniq_phase_visit(which: c_int) {
     if which == 0 || which == 1 {
-        unsafe { StoreLayout::run(7, 50 + which) };
+        StoreLayout::run(7, 50 + which);
     }
 }
 pub fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
     let mut r = StoreLayout { kind: 5, mode: 2, oid: typid, block: collation, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
     r.result_code != 0
 }
 #[cfg(feature = "testing")]
@@ -65,11 +65,11 @@ pub unsafe extern "C" fn sift_rs_test_uniq_shm_reserve_one(stripe: i32, xid: u32
 /* ---- Xform / L0 group-commit / Uniq filter PG hooks (f2_storage_pg_xform.c) ---- */
 pub fn sift_f2d_part_stripe_lock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, mode: 1, oid: stripe, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_f2d_part_stripe_unlock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, oid: stripe, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 #[repr(C)]
 pub(crate) struct UniqFilterPgCtx {
@@ -105,7 +105,7 @@ fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
     }
     -1
 }
-pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
+pub(crate) fn sift_f2d_uniq_filter_pg_init_try(
     rel: &HostRel,
     cx: Option<&sift_abi::HostMemCtx>,
     info: &mut UniqFilterPgInfo,
@@ -178,13 +178,13 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
         }
     }
 }
-pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
+pub(crate) fn sift_f2d_uniq_filter_pg_hash_try(
     pgc: &UniqFilterPgCtx,
     k: c_int,
     vals: &[crate::storage::build::granule_hooks::CColValueFull; 2],
     scratch: Option<&sift_abi::HostMemCtx>,
 ) -> Result<u64, SiftError> {
-    unsafe {
+    {
         let idx = k as usize;
         let mut r = ColumnProjection {
             result_code: i32::from(pgc.typlen[idx]),

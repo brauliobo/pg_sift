@@ -181,7 +181,7 @@ pub fn sift_r3_kll_resolve_index_col(
     }
 }
 pub fn sift_r3_kll_damage_data(rel: &HostRel, part_gen: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+    {
         let rname = rel.name();
         let e = SiftError::corrupt_index(format!(
             "index \"{rname}\": the quantile sketches of part {part_gen} are damaged"
@@ -192,7 +192,7 @@ pub fn sift_r3_kll_damage_data(rel: &HostRel, part_gen: u64, err: &mut SiftErrBu
 }
 /* ---- `kll_sql.rs` hooks ---- */
 fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftError> {
-    unsafe {
+    {
         let Some(column) = (0..).map_while(|i| idx.index_attno(i)).position(|attno| attno == heap_att) else {
             return Ok(-1);
         };
@@ -209,7 +209,7 @@ fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftError> {
 }
 fn kll_rel_close_op(rel: &HostRel, sub: i32) -> Result<(), SiftError> {
     let mut cr = ColumnProjection { kind: 2, mode: sub, relation: rel.as_ptr().cast(), ..Default::default() };
-    unsafe { cr.project_result() }
+    cr.project_result()
 }
 fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, SiftError> {
     unsafe {
@@ -239,10 +239,10 @@ fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, Si
     }
 }
 pub fn sift_r3_kll_sql_out_of_range(p: f64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { unit_to_status(Err(sql_err(b"22003", format!("the fraction must be between 0 and 1: {p}"), "", "")), err) }
+    unit_to_status(Err(sql_err(b"22003", format!("the fraction must be between 0 and 1: {p}"), "", "")), err)
 }
 pub fn sift_r3_kll_sql_type_mismatch(col: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+    {
         let cs = col.to_string_lossy();
         unit_to_status(
             Err(sql_err(
@@ -306,99 +306,95 @@ pub fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3KllTarg
 }
 pub fn sift_r3_kll_sql_can_sketch(heap: u32) -> Result<bool, SiftError> {
     let mut r = ColumnProjection { kind: 2, mode: 8, oid: heap, ..Default::default() };
-    unsafe { r.project_result()? };
+    r.project_result()?;
     Ok(r.result_code != 0)
 }
-unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut SiftKll) -> Result<bool, SiftError> {
-    if unsafe { sift_stage_has_pending(idx.as_ptr()) } {
-        return Ok(false);
-    }
-    // SAFETY: the function returns the snapshot that is on top when there is one.
-    let snap = guard(|| unsafe { if pg::ActiveSnapshotSet() { pg::GetActiveSnapshot() } else { ptr::null_mut() } })?;
-    let mut hr = ColumnProjection {
-        index: heap.as_ptr().cast(),
-        predicate: snap.cast(),
-        kind: 5,
-        mode: 4,
-        relation: idx.as_ptr().cast(),
-        ..Default::default()
-    };
-    unsafe { hr.project_result()? };
-    let heard_xmin = if hr.result_code != 0 {
-        unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap.cast()) }
-    } else {
-        0u64
-    };
-    let old = unsafe { sift_r3_mcxt_current() };
-    let mut mem = sift_pg_base::guard::host_out(
-        <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
-        |output, eb| unsafe {
-            (crate::host::bindings().crt.sift_rs_r3_mem_init)(
-                output,
-                c"kll sketch".as_ptr(),
-                old,
-                false,
-                SIFT_BUDGET_WORK_MEM,
-                1,
-                1,
-                eb,
-            )
-        },
-    )?;
-    let read_cx = unsafe { stor_mcxt_create(old.as_ref(), c"sift kll read", 0)? };
-    let _read_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(read_cx.mcxt().as_ptr()) };
-    let run = (|| -> Result<bool, SiftError> {
-        let partition_cx = unsafe { stor_mcxt_create(Some(read_cx.mcxt()), c"sift kll partition", 0)?.into_raw() };
-        let part_cx = unsafe { stor_mcxt_create(Some(read_cx.mcxt()), c"sift kll part", 0)?.into_raw() };
-        use crate::storage::compact::vacuum_vm::AggVisState;
-        let mut vis: AggVisState = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut vr = ColumnProjection {
-            index: read_cx.mcxt().as_ptr().cast(),
-            kind: 5,
-            mode: 0,
-            relation: (&raw mut vis).cast(),
-            ..Default::default()
-        };
-        unsafe { vr.project_result()? };
-        struct VisFree(*mut AggVisState);
-        impl Drop for VisFree {
-            fn drop(&mut self) {
-                let mut fr = StoreLayout { kind: 8, mode: 9, store: self.0.cast(), ..Default::default() };
-                unsafe { fr.inspect() };
-            }
+fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut SiftKll) -> Result<bool, SiftError> {
+    unsafe {
+        if sift_stage_has_pending(idx.as_ptr()) {
+            return Ok(false);
         }
-        let _vf = VisFree(&raw mut vis);
-        let mut xc = <CXidCache as sift_pg_base::zero::FromZeros>::new_zeroed();
-        unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(&mut xc, snap.cast()) };
-        let read = StructReadGuard::begin(idx)?;
-        let mut walk = open_walk_from_read(idx, read.as_ref())?;
-        let ver = walk.version;
-        let mut gr = ColumnProjection { kind: 5, mode: 5, ..Default::default() };
-        unsafe { gr.project_result()? };
-        let mut fnr = ColumnProjection {
-            index: (&raw mut vis).cast(),
+        // SAFETY: the function returns the snapshot that is on top when there is one.
+        let snap = guard(|| if pg::ActiveSnapshotSet() { pg::GetActiveSnapshot() } else { ptr::null_mut() })?;
+        let mut hr = ColumnProjection {
+            index: heap.as_ptr().cast(),
             predicate: snap.cast(),
-            value: ver,
             kind: 5,
-            mode: 1,
+            mode: 4,
             relation: idx.as_ptr().cast(),
             ..Default::default()
         };
-        unsafe { fnr.project_result()? };
-        let mut rows_total = 0u64;
-        let mut dirty_total = 0u64;
-        let mut partitions = Vec::new();
-        let result = walk_entries_inner(&walk, |e| {
-            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            part_tail_read_captured_inner(idx, e, ver, &mut tv)?;
-            let mut chain = 0u64;
-            let _part_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(partition_cx) };
-            if tv.l0_head != INVALID_BLOCK_NUMBER {
-                let f = unsafe { sift_f2_rel(idx.as_ptr()) };
-                // SAFETY: the relation and the snapshot stay until the walk is done.
-                chain += unsafe {
+        hr.project_result()?;
+        let heard_xmin =
+            if hr.result_code != 0 { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap.cast()) } else { 0u64 };
+        let old = sift_r3_mcxt_current();
+        let mut mem = sift_pg_base::guard::host_out(
+            <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
+            |output, eb| {
+                (crate::host::bindings().crt.sift_rs_r3_mem_init)(
+                    output,
+                    c"kll sketch".as_ptr(),
+                    old,
+                    false,
+                    SIFT_BUDGET_WORK_MEM,
+                    1,
+                    1,
+                    eb,
+                )
+            },
+        )?;
+        let read_cx = stor_mcxt_create(old.as_ref(), c"sift kll read", 0)?;
+        let _read_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(read_cx.mcxt().as_ptr());
+        let run = (|| -> Result<bool, SiftError> {
+            let partition_cx = stor_mcxt_create(Some(read_cx.mcxt()), c"sift kll partition", 0)?.into_raw();
+            let part_cx = stor_mcxt_create(Some(read_cx.mcxt()), c"sift kll part", 0)?.into_raw();
+            use crate::storage::compact::vacuum_vm::AggVisState;
+            let mut vis: AggVisState = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut vr = ColumnProjection {
+                index: read_cx.mcxt().as_ptr().cast(),
+                kind: 5,
+                mode: 0,
+                relation: (&raw mut vis).cast(),
+                ..Default::default()
+            };
+            vr.project_result()?;
+            struct VisFree(*mut AggVisState);
+            impl Drop for VisFree {
+                fn drop(&mut self) {
+                    let mut fr = StoreLayout { kind: 8, mode: 9, store: self.0.cast(), ..Default::default() };
+                    fr.inspect();
+                }
+            }
+            let _vf = VisFree(&raw mut vis);
+            let mut xc = <CXidCache as sift_pg_base::zero::FromZeros>::new_zeroed();
+            (crate::host::bindings().crt.sift_xid_cache_init)(&mut xc, snap.cast());
+            let read = StructReadGuard::begin(idx)?;
+            let mut walk = open_walk_from_read(idx, read.as_ref())?;
+            let ver = walk.version;
+            let mut gr = ColumnProjection { kind: 5, mode: 5, ..Default::default() };
+            gr.project_result()?;
+            let mut fnr = ColumnProjection {
+                index: (&raw mut vis).cast(),
+                predicate: snap.cast(),
+                value: ver,
+                kind: 5,
+                mode: 1,
+                relation: idx.as_ptr().cast(),
+                ..Default::default()
+            };
+            fnr.project_result()?;
+            let mut rows_total = 0u64;
+            let mut dirty_total = 0u64;
+            let mut partitions = Vec::new();
+            let result = walk_entries_inner(&walk, |e| {
+                let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+                part_tail_read_captured_inner(idx, e, ver, &mut tv)?;
+                let mut chain = 0u64;
+                let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(partition_cx);
+                if tv.l0_head != INVALID_BLOCK_NUMBER {
+                    let f = sift_f2_rel(idx.as_ptr());
                     let pick = Pick { tid: None, cols: Some(&[]) };
-                    read_slab(
+                    chain += read_slab(
                         idx,
                         e.part_id,
                         tv.l0_head,
@@ -407,158 +403,145 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                         &pick,
                         None,
                     )?
-                    .count
-                };
-            }
-            if tv.pd_head != INVALID_BLOCK_NUMBER {
-                chain += crate::storage::l0::del::pend::read_chain(
-                    idx,
-                    e.part_id,
-                    tv.pd_head,
-                    crate::storage::l0::del::SIFT_PD_CHAIN_ALL,
-                )?
-                .records
-                .len() as u64;
-            }
-            rows_total += e.total_rows + chain;
-            dirty_total += e.total_dead + chain;
-            unsafe {
+                    .count;
+                }
+                if tv.pd_head != INVALID_BLOCK_NUMBER {
+                    chain += crate::storage::l0::del::pend::read_chain(
+                        idx,
+                        e.part_id,
+                        tv.pd_head,
+                        crate::storage::l0::del::SIFT_PD_CHAIN_ALL,
+                    )?
+                    .records
+                    .len() as u64;
+                }
+                rows_total += e.total_rows + chain;
+                dirty_total += e.total_dead + chain;
                 (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                 drop(_part_mcxt);
                 reset_mcxt(partition_cx);
+                partitions.push((*e, tv));
+                Ok(false)
+            });
+            sift_manifest_walk_close(&mut walk);
+            result?;
+            if !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM) {
+                return Ok(false);
             }
-            partitions.push((*e, tv));
-            Ok(false)
-        });
-        unsafe { sift_manifest_walk_close(&mut walk) };
-        result?;
-        if !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM) {
-            return Ok(false);
-        }
-        let mut too_dirty = false;
-        for (e, tv) in &partitions {
-            if too_dirty {
-                break;
-            }
-            let _partition_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(partition_cx) };
-            let Some(parts) = read_parts_vec(idx, e, None, None, None, None)? else {
-                drop(_partition_mcxt);
-                unsafe {
-                    reset_mcxt(partition_cx);
-                }
-                continue;
-            };
-            let _part_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(part_cx) };
-            for p in &parts {
+            let mut too_dirty = false;
+            for (e, tv) in &partitions {
                 if too_dirty {
                     break;
                 }
-                let d = unsafe { &*(p as *const _ as *const CSiftPartDesc) };
-                let mut pr = ColumnProjection {
-                    kind: 5,
-                    mode: 1,
-                    relation: idx.as_ptr().cast(),
-                    index: (&raw mut vis.guard).cast(),
-                    predicate: (e as *const _ as *mut u8).cast(),
-                    context: (d as *const _ as *mut u8).cast(),
-                    ..Default::default()
+                let _partition_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(partition_cx);
+                let Some(parts) = read_parts_vec(idx, e, None, None, None, None)? else {
+                    drop(_partition_mcxt);
+                    reset_mcxt(partition_cx);
+                    continue;
                 };
-                unsafe {
-                    pr.buffer_result()?;
-                    vis.guard.remapped = tv.has_col_delta
-                };
-                let mut seen = false;
-                if !tv.has_col_delta {
-                    let mut vr2 = ColumnProjection {
-                        index: (&raw mut vis).cast(),
-                        predicate: (d as *const _ as *mut u8).cast(),
-                        value: d.tid_min,
-                        size: d.tid_max,
-                        kind: 5,
-                        mode: 2,
-                        relation: heap.as_ptr().cast(),
-                        ..Default::default()
-                    };
-                    unsafe { vr2.project_result()? };
-                    seen = vr2.result_code != 0;
-                }
-                if !seen && heard_xmin != 0 {
-                    if sift_vis_part_inserts_settled(unsafe { &*core::ptr::from_ref(d).cast() }, heard_xmin) {
-                        seen = true;
-                    } else if d.min_xid == d.max_xid {
-                        let xid = d.max_xid as u32;
-                        if !xact::xid_is_current(xid) {
-                            let mut ir = ColumnProjection {
-                                oid: xid,
-                                kind: 5,
-                                mode: 8,
-                                relation: snap.cast(),
-                                ..Default::default()
-                            };
-                            unsafe { ir.project_result()? };
-                            seen = ir.result_code != 0;
-                        }
+                let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
+                for p in &parts {
+                    if too_dirty {
+                        break;
                     }
-                }
-                let mut merged_ok = false;
-                if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
-                    let part_p = unsafe {
-                        sift_r3_part_open_desc(idx, &*core::ptr::from_ref(d).cast::<CPartDesc>(), e.part_id as u32)
-                    }
-                    .map(|part| part.into_raw())?;
-                    let mut mr = ColumnProjection {
-                        index: (e as *const _ as *mut u8).cast(),
-                        predicate: (tv as *const _ as *mut u8).cast(),
-                        context: part_p.cast(),
-                        values: (&raw mut xc).cast(),
-                        value: ver,
+                    let d = &*(p as *const _ as *const CSiftPartDesc);
+                    let mut pr = ColumnProjection {
                         kind: 5,
-                        mode: 3,
+                        mode: 1,
                         relation: idx.as_ptr().cast(),
+                        index: (&raw mut vis.guard).cast(),
+                        predicate: (e as *const _ as *mut u8).cast(),
+                        context: (d as *const _ as *mut u8).cast(),
                         ..Default::default()
                     };
-                    unsafe { mr.project_result()? };
-                    let map = mr.columns.cast::<u8>();
-                    let mut patched = false;
-                    if !map.is_null() {
-                        let npatches = unsafe { map.add(64).cast::<u32>().read_unaligned() } as usize;
-                        let pool = unsafe { *map.add(56).cast::<*const u8>() };
-                        for pi in 0..npatches {
-                            let attnum = unsafe { pool.add(pi * 16 + 2).cast::<i16>().read_unaligned() };
-                            if i32::from(attnum) == leaf + 1 {
-                                patched = true;
-                                break;
+                    pr.buffer_result()?;
+                    vis.guard.remapped = tv.has_col_delta;
+                    let mut seen = false;
+                    if !tv.has_col_delta {
+                        let mut vr2 = ColumnProjection {
+                            index: (&raw mut vis).cast(),
+                            predicate: (d as *const _ as *mut u8).cast(),
+                            value: d.tid_min,
+                            size: d.tid_max,
+                            kind: 5,
+                            mode: 2,
+                            relation: heap.as_ptr().cast(),
+                            ..Default::default()
+                        };
+                        vr2.project_result()?;
+                        seen = vr2.result_code != 0;
+                    }
+                    if !seen && heard_xmin != 0 {
+                        if sift_vis_part_inserts_settled(&*core::ptr::from_ref(d).cast(), heard_xmin) {
+                            seen = true;
+                        } else if d.min_xid == d.max_xid {
+                            let xid = d.max_xid as u32;
+                            if !xact::xid_is_current(xid) {
+                                let mut ir = ColumnProjection {
+                                    oid: xid,
+                                    kind: 5,
+                                    mode: 8,
+                                    relation: snap.cast(),
+                                    ..Default::default()
+                                };
+                                ir.project_result()?;
+                                seen = ir.result_code != 0;
                             }
                         }
                     }
-                    if !patched && let Some(section) = unsafe { sift_f2_kll_load(idx, &*part_p.cast()) } {
-                        merged_ok = sift_f2_kll_merge_col(&section, leaf as u16, &mut *out)?;
+                    let mut merged_ok = false;
+                    if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
+                        let part_p =
+                            sift_r3_part_open_desc(idx, &*core::ptr::from_ref(d).cast::<CPartDesc>(), e.part_id as u32)
+                                .map(|part| part.into_raw())?;
+                        let mut mr = ColumnProjection {
+                            index: (e as *const _ as *mut u8).cast(),
+                            predicate: (tv as *const _ as *mut u8).cast(),
+                            context: part_p.cast(),
+                            values: (&raw mut xc).cast(),
+                            value: ver,
+                            kind: 5,
+                            mode: 3,
+                            relation: idx.as_ptr().cast(),
+                            ..Default::default()
+                        };
+                        mr.project_result()?;
+                        let map = mr.columns.cast::<u8>();
+                        let mut patched = false;
+                        if !map.is_null() {
+                            let npatches = map.add(64).cast::<u32>().read_unaligned() as usize;
+                            let pool = *map.add(56).cast::<*const u8>();
+                            for pi in 0..npatches {
+                                let attnum = pool.add(pi * 16 + 2).cast::<i16>().read_unaligned();
+                                if i32::from(attnum) == leaf + 1 {
+                                    patched = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if !patched && let Some(section) = sift_f2_kll_load(idx, &*part_p.cast()) {
+                            merged_ok = sift_f2_kll_merge_col(&section, leaf as u16, &mut *out)?;
+                        }
                     }
-                }
-                if !merged_ok {
-                    dirty_total += d.nrows;
-                }
-                too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
-                unsafe {
+                    if !merged_ok {
+                        dirty_total += d.nrows;
+                    }
+                    too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
                     (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                     reset_mcxt(part_cx);
                 }
-            }
-            unsafe {
                 (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                 drop(_part_mcxt);
                 drop(_partition_mcxt);
                 reset_mcxt(partition_cx);
             }
-        }
-        Ok(!too_dirty)
-    })();
-    drop(_read_mcxt);
-    unsafe {
+            Ok(!too_dirty)
+        })();
+        drop(_read_mcxt);
         (crate::host::bindings().crt.sift_mem_end)(&mut mem);
         drop(read_cx);
+        run
     }
-    run
 }
 pub fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -> Result<bool, SiftError> {
     unsafe {
@@ -634,6 +617,6 @@ pub fn sift_r3_kll_sql_exec_exact(sql: &CStr, scalar: bool, ps_datum: usize) -> 
         relation: sql.as_ptr().cast_mut().cast(),
         ..Default::default()
     };
-    unsafe { r.project_result()? };
+    r.project_result()?;
     Ok((r.result_code != 0).then_some(r.size as usize))
 }

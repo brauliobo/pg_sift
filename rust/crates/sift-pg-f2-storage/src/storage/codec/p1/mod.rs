@@ -23,7 +23,7 @@ pub(crate) struct CodecOwner<T> {
     release: fn(&T),
 }
 impl<T> CodecOwner<T> {
-    unsafe fn new(value: &mut T, release: fn(&T)) -> Self {
+    fn new(value: &mut T, release: fn(&T)) -> Self {
         Self { value: core::ptr::NonNull::from(value), release }
     }
 }

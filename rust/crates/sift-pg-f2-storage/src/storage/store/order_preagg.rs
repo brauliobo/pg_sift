@@ -130,7 +130,7 @@ impl OrderedCubeMatch<'_> {
         fonly: u64,
     ) -> Result<bool, SiftError> {
         let st = self.store;
-        unsafe {
+        {
             let want_kind = if (crate::host::bindings().agg.sift_agg_preagg_fn_map)(u32::from(sp.elem_fn)) {
                 SIFT_PCUBE_ELEMENTS
             } else {

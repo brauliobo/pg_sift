@@ -12,7 +12,7 @@ impl CSkipReader {
     }
 }
 /// Whether a scan for `col = value` reads granule `g`, by every filter but the bitset of dictionary codes.
-pub(crate) unsafe fn skip_keeps(
+pub(crate) fn skip_keeps(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     r: &mut CSkipReader,

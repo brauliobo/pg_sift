@@ -76,17 +76,17 @@ impl StageFile {
     /// # Safety
     /// `cx` must outlive the file, and the transaction of the call must outlive every use of it.
     pub fn create(cx: &HostMemCtx, shared: Option<(SharedFiles, SpillName)>) -> Result<Self, SiftError> {
-        // SAFETY: the caller promises that the context is live.
-        let _in = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
-        let name = shared.map(|(set, name)| (set.0, name.text()));
-        // SAFETY: a set is attached, and its names end with a zero byte.
-        let file = guard(|| unsafe {
-            match &name {
+        unsafe {
+            // SAFETY: the caller promises that the context is live.
+            let _in = { PgMcxtGuard::switch(cx.as_ptr()) };
+            let name = shared.map(|(set, name)| (set.0, name.text()));
+            // SAFETY: a set is attached, and its names end with a zero byte.
+            let file = guard(|| match &name {
                 Some((set, name)) => pg::BufFileCreateFileSet(*set, name.as_ptr().cast()),
                 None => pg::BufFileCreateTemp(false),
-            }
-        })?;
-        Ok(Self(file))
+            })?;
+            Ok(Self(file))
+        }
     }
 
     /// Opens for reading what another worker, or this one before, wrote and let go.

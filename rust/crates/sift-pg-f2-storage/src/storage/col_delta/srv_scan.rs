@@ -588,7 +588,7 @@ fn point_map_impl<'a>(
     }
 }
 
-pub(crate) unsafe fn scan_begin_part_impl<'a>(
+pub(crate) fn scan_begin_part_impl<'a>(
     s: &'a sift_abi::HostF2Scan,
     slot: Option<&mut CSiftCdiMapSlot>,
     rel: &HostRel,
@@ -641,9 +641,7 @@ pub(crate) fn sift_cdi_scan_begin_part<'a>(
     part: &CSiftPart,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Option<&'a CSiftColDeltaPartMap> {
-    run_pg_out(Some(rel), None, || unsafe {
-        scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap)
-    })
+    run_pg_out(Some(rel), None, || scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap))
 }
 pub(crate) fn sift_cdi_map_exceptions<'a>(
     s: &sift_abi::HostF2Scan,

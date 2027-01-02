@@ -24,7 +24,7 @@ impl Drop for PgFreePtr {
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::guard::free_opt as host_free_ptr;
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn host_grow_copy<'a, T: Copy>(
+pub(crate) fn host_grow_copy<'a, T: Copy>(
     cx: Option<&'a HostMemCtx>,
     old: &[T],
     count: usize,
@@ -45,7 +45,7 @@ pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
 pub(crate) fn or_raise<T>(res: Result<T, SiftError>) -> T {
     match res {
         Ok(v) => v,
-        Err(e) => unsafe { raise_sift_err(e) },
+        Err(e) => raise_sift_err(e),
     }
 }
 #[cfg(feature = "host-pg")]
@@ -113,7 +113,7 @@ pub(crate) use crate::guard::cstr_or_empty;
 pub use sift_pg_base::pg::check_interrupts;
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn part_open_desc<'a>(
+pub(crate) fn part_open_desc<'a>(
     rel: &'a sift_abi::HostRel,
     desc: &crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
@@ -126,7 +126,7 @@ pub(crate) use crate::f2::storage::part::base::api::sift_part_section_length as 
 pub(crate) use crate::f2::storage::part::base::api::sift_part_view_section as part_view_section;
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn part_write(
+pub(crate) fn part_write(
     rel: &sift_abi::HostRel,
     input: &crate::storage::granule::part::write_abi::CPartIn,
 ) -> crate::f2::storage::abi::SiftPartDesc {
@@ -204,34 +204,36 @@ pub(crate) fn status_from_eb(eb: &SiftErrBuf, fallback: SiftStatus) -> SiftStatu
 #[inline]
 #[cfg(feature = "host-pg")]
 fn allocate_scope<T>(len: usize, zero: bool, huge: bool) -> Result<ScopeSlice<MaybeUninit<T>>, SiftError> {
-    let bytes = sift_pg_base::pg::mem::checked_array_bytes::<T>(len)?.max(1);
-    let mut out = ptr::null_mut();
-    crate::guard::call_host(|eb| {
-        out = unsafe {
-            if huge {
-                crate::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes, eb)
+    unsafe {
+        let bytes = sift_pg_base::pg::mem::checked_array_bytes::<T>(len)?.max(1);
+        let mut out = ptr::null_mut();
+        crate::guard::call_host(|eb| {
+            out = {
+                if huge {
+                    crate::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes, eb)
+                } else {
+                    crate::storage::abi::granule::sift_f2d_scope_alloc(bytes, zero, eb)
+                }
+            };
+            if out.is_null() {
+                let st = SiftStatus::from_u32(eb.status);
+                if st.is_ok() { SiftStatus::ErrOom } else { st }
             } else {
-                crate::storage::abi::granule::sift_f2d_scope_alloc(bytes, zero, eb)
+                SiftStatus::Ok
             }
-        };
-        if out.is_null() {
-            let st = SiftStatus::from_u32(eb.status);
-            if st.is_ok() { SiftStatus::ErrOom } else { st }
-        } else {
-            SiftStatus::Ok
-        }
-    })?;
-    unsafe { ScopeSlice::adopt(ptr::slice_from_raw_parts_mut(out.cast(), len).as_mut()) }
+        })?;
+        ScopeSlice::adopt(ptr::slice_from_raw_parts_mut(out.cast(), len).as_mut())
+    }
 }
 #[cold]
 #[inline(never)]
-pub(crate) unsafe fn raise_sift_err(e: SiftError) -> ! {
+pub(crate) fn raise_sift_err(e: SiftError) -> ! {
     #[cfg(feature = "host-pg")]
-    {
+    unsafe {
         let mut eb = SiftErrBuf::zero();
-        let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
+        let st = sift_pg_base::guard::write_error(&mut eb, &e);
         drop(e);
-        unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+        crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb)
     }
     #[cfg(not(feature = "host-pg"))]
     {

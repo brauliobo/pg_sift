@@ -287,7 +287,7 @@ pub fn sift_point_dir_cands(
     }
 }
 /// Appends the rows that bucket `b` of a key names.
-pub(crate) unsafe fn read_bucket(
+pub(crate) fn read_bucket(
     rel: &sift_abi::HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
     dir: &CPointDir,

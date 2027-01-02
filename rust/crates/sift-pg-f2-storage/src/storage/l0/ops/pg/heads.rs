@@ -107,5 +107,5 @@ pub(crate) fn commit_heads(
         (edit.new_pend_del_pages, edit.new_pend_del_recs) = (1, recs as u64);
     }
     // SAFETY: every pointer of the edit is one of the references here.
-    unsafe { part_tail_commit_heads_inner(rel, entry, tail, &edit) }
+    part_tail_commit_heads_inner(rel, entry, tail, &edit)
 }

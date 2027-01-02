@@ -35,7 +35,7 @@ impl VacCallback {
     }
     /// # Safety
     /// If `cb.function` is non-null, it must be a valid PostgreSQL `IndexBulkDeleteCallback` paired with `cb.argument`.
-    pub(super) unsafe fn from_raw(cb: crate::storage::root::HostCallback) -> Self {
+    pub(super) fn from_raw(cb: crate::storage::root::HostCallback) -> Self {
         Self(cb)
     }
     pub(super) fn without_function(self) -> Self {

@@ -122,7 +122,7 @@ impl<'a> ColDeltaRemap<'a> {
         unsafe { ptr::read(&owner.0) }.leak()
     }
 }
-pub(crate) unsafe fn sift_rs_cd_remap_build<'a>(
+pub(crate) fn sift_rs_cd_remap_build<'a>(
     cx: McxtRef<'a>,
     ch: &CSiftColDeltaChain,
     visible: impl FnMut(u32, u32) -> Result<bool, SiftError>,

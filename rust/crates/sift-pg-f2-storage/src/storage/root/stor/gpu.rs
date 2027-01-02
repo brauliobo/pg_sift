@@ -88,7 +88,7 @@ fn col_op_of(cmp: c_int) -> c_int {
 }
 pub fn sift_r3_gpu_release_pin(slot: Option<&mut CGbufPinSlot>) {
     if let Some(slot) = slot {
-        unsafe { slot.release() }
+        slot.release()
     }
 }
 pub fn sift_r3_gpu_key_prune_begin<'a>(
@@ -344,7 +344,7 @@ pub fn sift_r3_gpu_plan_begin_walk(
             Ok(())
         })();
         drop(_mcxt);
-        unit_to_status(res, err)
+        unit_to_status(res, &mut *err)
     }
 }
 pub fn sift_r3_gpu_plan_part_begin(
@@ -662,17 +662,15 @@ pub fn sift_r3_gpu_admit_part_pg(
             Ok(())
         })();
         drop(_mcxt);
-        unit_to_status(res, err)
+        unit_to_status(res, &mut *err)
     }
 }
 pub fn sift_r3_gpu_plan_walk_end(w: &mut PlanWalk) {
-    unsafe {
-        sift_r3_gpu_plan_part_end(w);
-        if w.vm.vmbuf != INVALID_BUFFER {
-            let mut r = StoreLayout { kind: 8, mode: 6, result_code: w.vm.vmbuf, ..Default::default() };
-            r.inspect();
-            w.vm.vmbuf = INVALID_BUFFER;
-        }
+    sift_r3_gpu_plan_part_end(w);
+    if w.vm.vmbuf != INVALID_BUFFER {
+        let mut r = StoreLayout { kind: 8, mode: 6, result_code: w.vm.vmbuf, ..Default::default() };
+        r.inspect();
+        w.vm.vmbuf = INVALID_BUFFER;
     }
 }
 pub fn sift_r3_gpu_part_spans<'a>(

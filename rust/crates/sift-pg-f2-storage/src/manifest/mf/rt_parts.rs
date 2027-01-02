@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_source_next(
 ) -> bool {
     unsafe { pg_call_res(rel.as_ref(), || source_next_inner(&*rel, &*entry, &mut *cursor, &mut *page)) }
 }
-pub(crate) unsafe fn part_tail_commit_heads_inner(
+pub(crate) fn part_tail_commit_heads_inner(
     rel: &sift_abi::HostRel,
     ent: &SiftPartitionEntry,
     view: &CSiftPartTailView,

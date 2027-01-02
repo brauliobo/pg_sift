@@ -47,7 +47,7 @@ pub(super) struct ChunkCheckState<'a> {
 fn chunk_err(cc: &ChunkCheckState<'_>, g: u32, c: usize, detail: impl core::fmt::Display) -> SiftError {
     corrupt_err(format!("Part {}: column {c} of granule {g}: {detail}.", cc.part_gen))
 }
-unsafe fn check_fsst(cc: &ChunkCheckState<'_>, g: u32, c: usize, ck: &CChunk, lens: &[u32]) -> Result<(), SiftError> {
+fn check_fsst(cc: &ChunkCheckState<'_>, g: u32, c: usize, ck: &CChunk, lens: &[u32]) -> Result<(), SiftError> {
     unsafe {
         let mut f: CFsstChunk = FromZeros::new_zeroed();
         let mut ok = false;
@@ -139,7 +139,7 @@ fn check_exceptions(cc: &ChunkCheckState<'_>, g: u32, c: usize, ck: &CChunk) -> 
         Ok(())
     }
 }
-unsafe fn check_zone(
+fn check_zone(
     cc: &ChunkCheckState<'_>,
     g: u32,
     c: usize,

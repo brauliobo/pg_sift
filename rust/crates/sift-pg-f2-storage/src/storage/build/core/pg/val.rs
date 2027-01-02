@@ -111,7 +111,7 @@ pub fn sift_r3_val_fill_vm_window_try(
                 relation: heap.as_ptr().cast(),
                 ..Default::default()
             };
-            unsafe { vr.buffer_result()? };
+            vr.buffer_result()?;
             vm = vr.mode;
             if (vr.block & sift_pg_sys::pg_layout().sift_validation_vm_flag) == 0 {
                 word |= 1u64 << bit;

@@ -90,9 +90,7 @@ pub fn sift_r3_dv_write_fn_try(write_fn: CDvWriteFn, rel: &HostRel, q: &[CDvQPag
 }
 pub(super) fn dv_settle_aux(rel: &HostRel, kind: c_int, blk: u32, xid: u64) -> Result<c_int, SiftError> {
     let mut request = WriteDeletes { kind, relation: rel.as_ptr().cast(), oid: blk, value: xid, ..Default::default() };
-    {
-        request.delete_result()?
-    };
+    request.delete_result()?;
     Ok(request.mode)
 }
 pub fn sift_r3_dv_write_delta_try(rel: &HostRel, d: &CSiftPartDesc, append: &CDvAppend) -> Result<(), SiftError> {
@@ -105,16 +103,12 @@ pub fn sift_r3_dv_write_delta_try(rel: &HostRel, d: &CSiftPartDesc, append: &CDv
 }
 pub fn sift_r3_dv_phase_visit(which: c_int) {
     if (0..=3).contains(&which) {
-        {
-            DeleteMetadata::run_op(2, which)
-        };
+        DeleteMetadata::run_op(2, which);
     }
 }
 pub fn sift_r3_dv_count_image_walk() {
     let mut r = DeleteMetadata::default();
-    {
-        r.inspect(3)
-    };
+    r.inspect(3);
 }
 pub fn sift_r3_dv_conflict_out_try(
     rel: &HostRel,
@@ -132,9 +126,7 @@ pub fn sift_r3_dv_conflict_out_try(
 pub fn dv_horizon_open() -> Result<Box<CDvHorizon>, SiftError> {
     let mut hz = Box::new(<CDvHorizon as sift_pg_base::zero::FromZeros>::new_zeroed());
     let mut r = WriteDeletes::new(5, 0, core::ptr::from_mut(&mut *hz));
-    {
-        r.delete_result()?
-    };
+    r.delete_result()?;
     Ok(hz)
 }
 pub fn sift_r3_dv_write_streams_try(
@@ -176,7 +168,7 @@ struct GenIdxGuard(*mut c_void);
 impl Drop for GenIdxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { DeleteMetadata::run(4, 3, self.0) };
+            DeleteMetadata::run(4, 3, self.0);
         }
     }
 }
@@ -207,9 +199,7 @@ fn dv_tail_stamp(rel: &HostRel, d: &SiftPartDesc, stamp: &mut CChainStamp) -> Re
         value: d.dv_gen,
         ..WriteDeletes::new(14, 0, rel.as_ptr())
     };
-    {
-        r.delete_result()?
-    };
+    r.delete_result()?;
     let lsn = r.size;
     let ver_ok = h.version == 1 || h.version == 2;
     let delta_tail = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0;

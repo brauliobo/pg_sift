@@ -95,7 +95,7 @@ fn read_section_try(rel: &HostRel, part: PartViewRef<'_>, tag: u16) -> Result<Op
 fn section_of_size(rel: &HostRel, part: PartViewRef<'_>, tag: u16, size: u64) -> Result<Option<HostBytes>, SiftError> {
     part.section(tag).filter(|sec| sec.entry().len == size).map(|sec| sec.read(rel)).transpose()
 }
-unsafe fn build_part_spec(
+fn build_part_spec(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     part: PartViewRef<'_>,
@@ -162,7 +162,7 @@ unsafe fn build_part_spec(
         Ok(own)
     }
 }
-unsafe fn check_sketches(
+fn check_sketches(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     part: PartViewRef<'_>,
@@ -210,7 +210,7 @@ fn check_dyn_jsonb(rel: &HostRel, part: PartViewRef<'_>) -> Result<(), SiftError
     }
     Ok(())
 }
-unsafe fn check_sections(
+fn check_sections(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     d: &CSiftPartDesc,
@@ -283,7 +283,7 @@ unsafe fn check_sections(
         Ok(())
     }
 }
-pub(crate) unsafe fn check_part_impl(
+pub(crate) fn check_part_impl(
     rel: &HostRel,
     current: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
@@ -431,5 +431,5 @@ pub fn sift_f2_check_part(
     granules: &mut u64,
     rows: &mut u64,
 ) {
-    crate::storage::root::root_call(rel, || unsafe { check_part_impl(rel, current, e, d, granules, rows) });
+    crate::storage::root::root_call(rel, || check_part_impl(rel, current, e, d, granules, rows));
 }

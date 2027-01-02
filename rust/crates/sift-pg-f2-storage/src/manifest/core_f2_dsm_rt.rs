@@ -443,7 +443,7 @@ pub(crate) fn swept_clean_forget(key: &CRelFileLocator) {
     let table = SWEPT_CLEAN.get().0;
     if table.initialized() {
         // SAFETY: the table maps locators and lives in the context beside it.
-        unsafe { table.remove(key) };
+        table.remove(key);
     }
 }
 /// A relation that this backend swept, and the life of the hints when the sweep began.
@@ -456,7 +456,7 @@ struct SweptClean {
 pub(crate) fn swept_clean_known(key: &CRelFileLocator, life: u32) -> bool {
     let table = SWEPT_CLEAN.get().0;
     // SAFETY: as in `swept_clean_forget`.
-    let swept = table.initialized().then(|| unsafe { table.find(key) }).flatten();
+    let swept = table.initialized().then(|| table.find(key)).flatten();
     let found = swept.is_some_and(|swept| swept.life == life);
     if found {
         SWEPT_TICK.set((crate::host::bindings().crt.sift_cache_tick)());

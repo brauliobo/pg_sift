@@ -205,7 +205,7 @@ use core::mem::MaybeUninit;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_pg_table::types::CL0Bounds;
 
-pub(super) unsafe fn rel_key_of(
+pub(super) fn rel_key_of(
     f: &CSiftF2Rel,
     cells: &mut [CSiftCell],
     key: &mut BoundBytes,
@@ -441,7 +441,7 @@ pub(super) fn rel_stage_prep(
     })
 }
 
-pub(super) unsafe fn rel_stage_add(
+pub(super) fn rel_stage_add(
     index: &HostRel,
     stage: &leaf::RootStageRow,
     key: &BoundBytes,

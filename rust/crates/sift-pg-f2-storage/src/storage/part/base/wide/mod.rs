@@ -221,9 +221,8 @@ fn read_stream_span(
         let (out, rest) = core::mem::take(&mut dst).split_at_mut(take as usize);
         let mut ctx = WideBlockLoadCtx { rel, part, loc, dir, block_idx, err: None };
         // SAFETY: the callback gets the context it expects, which outlives the call.
-        let read = unsafe {
-            sift_r3_wide_read_block_try(rel, part, stream_id, block_idx, in_block as u32, out, cache_put, &mut ctx)
-        };
+        let read =
+            { sift_r3_wide_read_block_try(rel, part, stream_id, block_idx, in_block as u32, out, cache_put, &mut ctx) };
         ctx.err.take().map_or(read, Err)?;
         raw_off += take;
         dst = rest;

@@ -137,7 +137,7 @@ pub fn sift_tier_release_extents(
         {
             continue;
         }
-        unsafe {
+        {
             sift_f2d_tier_release_one_try(rel, part_id as u32, part, dropped, &mut checked, &mut released)?;
         }
     }

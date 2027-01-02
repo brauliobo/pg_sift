@@ -130,7 +130,7 @@ pub fn sift_scope_list_meas_write(out: &mut sift_pg_sys::pg::StringInfoData, lis
     append_string(out, sift_rs_scope_list_meas_write(lists));
 }
 pub fn sift_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
-    unsafe { sift_rs_prefix_derive(col, n, cx) }
+    sift_rs_prefix_derive(col, n, cx)
 }
 pub unsafe extern "C" fn sift_promo_prefix_infer(
     col: *const CSiftColIn,

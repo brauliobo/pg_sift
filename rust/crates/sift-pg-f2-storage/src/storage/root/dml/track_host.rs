@@ -231,24 +231,23 @@ fn stage_for_target(
         }
     }
     let _cg = CloseGuard { idx: idx.cast(), errctx: (&raw mut errctx).cast() };
-    let mut key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-    let (held, _) = unsafe { extract_leaf_call(t, trigger, tid, &*idx.cast(), &mut key, None, false)? };
-    let mut staged = false;
-    if trigger.is_update {
-        let queued = unsafe { take_update(&mut *t.stage, Some(next_tid_u64))? };
-        let kept = queued.map_or_else(
-            || unsafe { sift_f2s3_trk_unchanged_take_rs(&*idx.cast::<sift_abi::HostRel>(), &*next_ip.cast()) },
-            |(_, by)| by.unchanged,
-        );
-        let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
-        let has_range = held
-            && unsafe {
+    unsafe {
+        let mut key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
+        let (held, _) = extract_leaf_call(t, trigger, tid, &*idx.cast(), &mut key, None, false)?;
+        let mut staged = false;
+        if trigger.is_update {
+            let queued = take_update(&mut *t.stage, Some(next_tid_u64))?;
+            let kept = queued.map_or_else(
+                || sift_f2s3_trk_unchanged_take_rs(&*idx.cast::<sift_abi::HostRel>(), &*next_ip.cast()),
+                |(_, by)| by.unchanged,
+            );
+            let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
+            let has_range = held && {
                 let spec = &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>();
                 let cells = sift_pg_base::guard::opt_slice(t.cells.cast(), spec.ncols.max(0) as usize);
                 crate::f2::storage::part::prune::sift_rs_f2_row_key_range(spec, cells, &mut range)?
             };
-        let mut uc = false;
-        unsafe {
+            let mut uc = false;
             crate::guard::call_host(|eb| {
                 leaf::f2r_stage_update(
                     trigger.td.cast(),
@@ -267,36 +266,35 @@ fn stage_for_target(
                     &mut uc,
                     eb,
                 )
-            })
-        }?;
-        staged = uc;
-        if let Some((_, mut by)) = queued.filter(|_| !staged) {
-            let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-            let mut rb = CL0Bounds::ZERO;
-            let (ok, has_rb) = unsafe {
-                extract_leaf_call(t, trigger, &*next_ip.cast(), &*idx.cast(), &mut nkey, Some(&mut rb), true)?
-            };
-            if !ok {
-                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
-                    *b"XX000",
-                    "a queued replacement satisfies its index predicate".to_owned(),
-                    "",
-                ));
+            })?;
+            staged = uc;
+            if let Some((_, mut by)) = queued.filter(|_| !staged) {
+                let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
+                let mut rb = CL0Bounds::ZERO;
+                let (ok, has_rb) =
+                    extract_leaf_call(t, trigger, &*next_ip.cast(), &*idx.cast(), &mut nkey, Some(&mut rb), true)?;
+                if !ok {
+                    return Err(crate::f2::storage::root::host::pg_sqlstate_err(
+                        *b"XX000",
+                        "a queued replacement satisfies its index predicate".to_owned(),
+                        "",
+                    ));
+                }
+                by.row_bounds = if has_rb { &rb } else { ptr::null() };
+                sift_r3_stage_add(&*idx.cast(), &mut *t.stage, &nkey, next_tid_u64, by, &[], &[])?;
             }
-            by.row_bounds = if has_rb { &rb } else { ptr::null() };
-            unsafe { sift_r3_stage_add(&*idx.cast(), &mut *t.stage, &nkey, next_tid_u64, by, &[], &[])? };
+            leaf::f2r_reset_diff(t.slot, diff_cx.cast());
         }
-        unsafe { leaf::f2r_reset_diff(t.slot, diff_cx.cast()) };
+        if !staged && held {
+            let mut fc = leaf::RootFlushDelete::default();
+            sift_pg_base::host_result!(leaf::f2r_flush_delete(idx.cast(), t.stage.cast(), tid_u64, &mut fc))?;
+            let cur_xid = fc.xid;
+            let sub_id = fc.subid;
+            let by = CStageBy { xid: cur_xid, cid: cmax, sub: sub_id, ..CStageBy::default() };
+            sift_r3_stage_delete(&mut *t.stage, &key, tid_u64, by)?;
+        }
+        Ok(())
     }
-    if !staged && held {
-        let mut fc = leaf::RootFlushDelete::default();
-        unsafe { sift_pg_base::host_result!(leaf::f2r_flush_delete(idx.cast(), t.stage.cast(), tid_u64, &mut fc)) }?;
-        let cur_xid = fc.xid;
-        let sub_id = fc.subid;
-        let by = CStageBy { xid: cur_xid, cid: cmax, sub: sub_id, ..CStageBy::default() };
-        unsafe { sift_r3_stage_delete(&mut *t.stage, &key, tid_u64, by) }?;
-    }
-    Ok(())
 }
 struct BusyGuard {
     ctx: *mut TrackCtxRs,

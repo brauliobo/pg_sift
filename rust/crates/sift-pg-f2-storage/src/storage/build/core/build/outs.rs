@@ -41,7 +41,7 @@ fn bytes_of<T: Copy>(items: &[T]) -> &[u8] {
 ///
 /// # Safety
 /// `chunk` must be 0 or a chunk of `area` with that many items, and nobody else may use it.
-unsafe fn append<T: Copy>(
+fn append<T: Copy>(
     area: SharedArea,
     (chunk, cap): (&mut u64, &mut usize),
     count: usize,
@@ -83,7 +83,7 @@ impl Outs {
             Self::Shared { area, ranges } => (*area, unsafe { &mut *ranges.add(range) }),
         };
         // SAFETY: as above.
-        unsafe {
+        {
             if !ended.is_empty() {
                 append(area, (&mut out.dels_ref, &mut out.dels_cap), out.ndels as usize, ended)?;
                 out.ndels += ended.len() as i32;

@@ -230,7 +230,7 @@ pub(super) fn order_scan_open(heap: &HostRel) -> Result<leaf::RootScanOpen, Sift
     host_out(leaf::RootScanOpen::default(), |out, err| leaf::f2r_scan_open(heap.as_ptr(), out, err))
 }
 pub(super) use leaf::f2r_copy_sample as sift_f2s3_order_collect_try;
-pub(super) unsafe fn order_auto_prelude(
+pub(super) fn order_auto_prelude(
     heap: &HostRel,
     index: &HostRel,
     sample: &CSiftColSample,

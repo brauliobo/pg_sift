@@ -261,7 +261,7 @@ impl HotFlush<'_, '_> {
             ..Default::default()
         };
         // SAFETY: the relation is open, and the admission lives until the answer.
-        unsafe { ask.read_result() }?;
+        { ask.read_result() }?;
         Ok(ask.mode != 0)
     }
 

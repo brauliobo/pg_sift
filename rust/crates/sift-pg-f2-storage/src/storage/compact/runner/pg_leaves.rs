@@ -137,7 +137,7 @@ pub(crate) fn sift_f2c_fold_finish(fold: CompactFold, committed: bool, holdoff: 
     }
 }
 pub(crate) fn sift_f2c_hyb_fold_granule(fold: CompactFold, part_gen: u64, g: u32) -> bool {
-    unsafe { crate::storage::root::stor::sift_f2d_fold_folds_granule(fold, part_gen, g) }
+    crate::storage::root::stor::sift_f2d_fold_folds_granule(fold, part_gen, g)
 }
 #[inline]
 pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {

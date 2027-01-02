@@ -124,9 +124,7 @@ pub fn sift_stage_updates_end_sub(updates: &mut Vec<StageUpdates>, sub: u32, par
     sift_r3_l0_phase_visit(6);
     let Some(parent) = parent else {
         while updates.last().is_some_and(|q| q.by.sub == sub) {
-            {
-                drop_last(updates)
-            };
+            drop_last(updates);
         }
         return;
     };

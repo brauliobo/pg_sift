@@ -27,13 +27,13 @@ pub extern "C" fn sift_pd_xlog_redo(r: &mut XLogReaderState) {
     unsafe {
         let record = WalRecord::new(ptr::from_mut(r).cast());
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
-            unit_to_status(crate::f2::storage::l0::del::pend_xlog::pd_redo(record), eb)
+            unit_to_status(crate::f2::storage::l0::del::pend_xlog::pd_redo(record), &mut *eb)
         });
     }
 }
 /* ---- Hook replacements matching `del_ops_ffi/{mod,pend,bulk_orch,slab_flush}` ---- */
 pub fn sift_r3_del_rel_index_invalid(rel: &HostRel) -> bool {
-    unsafe { DeleteMetadata::run(1, 0, rel.as_ptr()).mode != 0 }
+    DeleteMetadata::run(1, 0, rel.as_ptr()).mode != 0
 }
 pub fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
     let mut r = DeleteMetadata { kind: 2, value: fxid, ..Default::default() };
@@ -208,7 +208,7 @@ pub(crate) fn sift_r3_del_rel_is_index_appends(
     is_idx_out: &mut bool,
     appends_out: &mut u64,
 ) {
-    let is_idx = unsafe { DeleteMetadata::run(1, 6, rel.as_ptr()).mode != 0 };
+    let is_idx = DeleteMetadata::run(1, 6, rel.as_ptr()).mode != 0;
     *is_idx_out = is_idx;
     if is_idx {
         let mut ar = DeleteMetadata { kind: 4, relation: rel.as_ptr().cast(), value: part_id, ..Default::default() };

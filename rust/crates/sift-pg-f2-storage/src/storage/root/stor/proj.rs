@@ -51,10 +51,10 @@ pub fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
 }
 fn proj_stores_all_columns(index: &HostRel) -> bool {
     let mut r = StorageMetadata { kind: 3, mode: 0, relation: index.as_ptr().cast(), ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
     r.status != 0
 }
-unsafe fn derived_proj_spec_inner(
+fn derived_proj_spec_inner(
     index: &HostRel,
     base: &CDerivedBase,
     cols: &CSiftProjColumns,
@@ -389,7 +389,7 @@ pub(crate) struct ProjectionSpool {
 impl ProjectionSpool {
     pub(crate) fn open() -> Result<Self, SiftError> {
         let mut r = PartitionTier { kind: 14, ..Default::default() };
-        unsafe { r.read_result()? };
+        r.read_result()?;
         Ok(Self { file: r.relation.cast() })
     }
     pub(crate) fn write(&mut self, data: &[u8]) -> Result<(), SiftError> {
@@ -404,7 +404,7 @@ impl ProjectionSpool {
             relation: self.file.cast(),
             ..Default::default()
         };
-        unsafe { r.read_result() }
+        r.read_result()
     }
     pub(crate) fn read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.is_empty() {
@@ -418,19 +418,21 @@ impl ProjectionSpool {
             relation: self.file.cast(),
             ..Default::default()
         };
-        unsafe { r.read_result() }
+        r.read_result()
     }
     pub(crate) fn rewind(&mut self) -> Result<(), SiftError> {
-        unsafe { PartitionTier { kind: 14, mode: 3, relation: self.file.cast(), ..Default::default() }.read_result() }
+        PartitionTier { kind: 14, mode: 3, relation: self.file.cast(), ..Default::default() }.read_result()
     }
 }
 impl Drop for ProjectionSpool {
     fn drop(&mut self) {
-        unsafe { StoreLayout { kind: 8, mode: 7, store: self.file.cast(), ..Default::default() }.run_store() };
+        {
+            StoreLayout { kind: 8, mode: 7, store: self.file.cast(), ..Default::default() }.run_store()
+        };
     }
 }
 
-unsafe fn merge_projection(
+fn merge_projection(
     base: &CDerivedBase,
     spec: Option<&ProjBuildSpec>,
     src: &SiftDerivedSourcePart,

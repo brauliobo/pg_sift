@@ -59,12 +59,12 @@ fn with_page<T>(
         ..Default::default()
     };
     // SAFETY: the relation is open and the request writes one payload.
-    unsafe { r.partition_result()? };
+    r.partition_result()?;
     hold_page(part, block, &payload);
     Ok(copy(&payload))
 }
 pub fn sift_f2d_phase_visit(which: c_int) {
-    unsafe { StoreLayout::run(7, which) };
+    StoreLayout::run(7, which);
 }
 /// Reads `dst.len()` bytes that lie in one page.
 pub(crate) fn part_read_page(
@@ -108,7 +108,7 @@ pub(crate) fn part_read_streamed(
         ..Default::default()
     };
     // SAFETY: the relation is open and `ios` holds the state of the stream until it ends below.
-    unsafe { begin.partition_result()? };
+    begin.partition_result()?;
     let read = (|| {
         let mut payload = [0u8; SIFT_PAGE_PAYLOAD];
         while !dst.is_empty() {
@@ -118,7 +118,7 @@ pub(crate) fn part_read_streamed(
                 ..PartitionTier::op(9, 1)
             };
             // SAFETY: the stream was started and the request writes one payload.
-            unsafe { next.partition_result()? };
+            next.partition_result()?;
             if next.result_code == 0 {
                 break;
             }
@@ -137,7 +137,7 @@ pub(crate) fn part_read_streamed(
     })();
     let mut end = PartitionTier { data: (&raw mut ios).cast(), ..PartitionTier::op(9, 2) };
     // SAFETY: the stream was started. An error at its end does not replace the result of the read.
-    let end_r = unsafe { end.partition_result() };
+    let end_r = end.partition_result();
     read.and(end_r)
 }
 /// Copies the slices of one page into `dst`.
@@ -178,22 +178,22 @@ pub(crate) fn part_read_slices(
         ..Default::default()
     };
     // SAFETY: the relation is open; `slice_ranges` made the requests and checked every slice against `dst`.
-    unsafe { r.partition_result() }
+    r.partition_result()
 }
 pub fn sift_r3_wide_note_stream() {
     // SAFETY: the request only counts.
-    unsafe { StoreLayout::run(8, 1) };
+    StoreLayout::run(8, 1);
 }
 pub fn sift_r3_wide_note_disk(bytes: u64) {
     let mut r = StoreLayout { kind: 8, mode: 2, value: bytes, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_r3_wide_colz_require_try(alg: c_int) -> Result<(), SiftError> {
     let mut r = PartitionTier::op(12, alg);
-    unsafe { r.partition_result() }
+    r.partition_result()
 }
 
-pub(crate) unsafe fn sift_r3_wide_read_block_try(
+pub(crate) fn sift_r3_wide_read_block_try(
     rel: &HostRel,
     part: PartViewRef<'_>,
     stream_id: u32,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_r3_wide_read_block_try(
     cache_put: bool,
     ctx: &mut crate::storage::part::base::wide::WideBlockLoadCtx<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let hblk = part.header_blk();
         let pgen = part.part_gen();
         let cacheable = rel.persistence() != b't' && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_r3_wide_read_block_try(
 }
 pub fn sift_r3_cf_cc_note(tag: u8, handled: bool) {
     let mut r = StoreLayout { kind: 8, result_code: i32::from(handled), oid: u32::from(tag), ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_r3_retry_tries() -> c_int {
     sift_pg_base::c::limit_of(c"retry_tries", 64) as c_int
@@ -245,7 +245,7 @@ pub fn sift_r3_pf_desc_set_exact_mask(d: &mut CPartDesc, exceptions: Option<&[u8
         store: core::ptr::from_mut(d).cast(),
         ..Default::default()
     };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_r3_pf_temp_file_limit() -> c_int {
     xact::temp_file_limit()
@@ -262,7 +262,7 @@ pub fn sift_r3_pf_call_fill_try(section: &CSecInput, off: u64, dst: &mut [u8]) -
         relation: fill as *mut _,
         ..Default::default()
     };
-    unsafe { r.read_result() }
+    r.read_result()
 }
 pub fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let mut r = StorageAccess {
@@ -273,7 +273,7 @@ pub fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &[u8; BL
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.access_result() }
+    r.access_result()
 }
 pub fn sift_r3_pf_meta_minor_try(rel: &HostRel) -> Result<u16, SiftError> {
     sift_pg_base::guard::host_out(0u16, |out, err| unsafe {
@@ -286,7 +286,7 @@ pub fn sift_r3_pf_part_write_cost_try(rel: &HostRel, pages: u64, ninline: u32) -
     unsafe { (crate::host::bindings().maint.sift_maint_page_write_cost)(rel.as_ptr(), total) }
 }
 pub fn sift_r3_pf_admission_accept_try(rel: &HostRel, adm: &CPartAdmission, bytes: u64) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let mut r = PartitionTier {
             partition: core::ptr::from_ref(adm).cast_mut().cast(),
             value: bytes,
@@ -313,7 +313,7 @@ pub fn sift_r3_pf_part_alloc_try(
     taken_out: &mut c_int,
     pre_ext_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let mut remaining = npages;
         let mut next: c_int = 0;
         while remaining > 0 && sift_part_preferred_of(rel) {
@@ -369,7 +369,7 @@ pub fn sift_r3_pf_preagg_cell_counts_try(
         relation: secs.as_mut_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.read_result() }
+    r.read_result()
 }
 
 /// Gives back the blocks of a part that no manifest names. What it cannot read or release is left to the sweep of
@@ -412,7 +412,7 @@ pub(crate) struct PartWriter {
 }
 
 impl PartWriter {
-    pub(crate) unsafe fn write(
+    pub(crate) fn write(
         rel: &HostRel,
         extents: &[CExtent],
         pre_extended: bool,
@@ -481,8 +481,8 @@ impl PartWriter {
         }
     }
 
-    unsafe fn finish(&mut self, point: &CStr) -> Result<(), SiftError> {
-        unsafe {
+    fn finish(&mut self, point: &CStr) -> Result<(), SiftError> {
+        {
             if (StoreLayout { kind: 8, mode: 5, store: self.buffered.cast(), ..Default::default() }).run_store().value
                 > 0
             {
@@ -520,7 +520,7 @@ pub fn sift_r3_pf_page_expect_try(
     r.block = u32::from(ptype);
     r.part_id = part_id;
     r.value = part_gen;
-    unsafe { r.read_result() }
+    r.read_result()
 }
 pub fn sift_r3_pf_tier_host_open_try(
     rel: &HostRel,
@@ -545,5 +545,5 @@ pub fn sift_r3_pf_write_moved_hdr_page_try(rel: &HostRel, blk: u32, page: &[u8; 
         relation: rel.as_ptr().cast(),
         ..Default::default()
     };
-    unsafe { r.access_result() }
+    r.access_result()
 }

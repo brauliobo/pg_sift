@@ -58,7 +58,7 @@ pub(crate) const fn cc_cap32(n: usize) -> usize {
     n + 16
 }
 #[inline]
-pub(crate) unsafe fn chunk_row_valid(c: &CChunk, row: c_int) -> bool {
+pub(crate) fn chunk_row_valid(c: &CChunk, row: c_int) -> bool {
     if c.validity.is_null() {
         return c.nnonnull > 0;
     }

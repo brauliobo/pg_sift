@@ -48,41 +48,39 @@ impl<K, V> PgHash<K, V> {
         }
         Self(table, core::marker::PhantomData)
     }
-    pub(crate) unsafe fn len(self) -> usize {
+    pub(crate) fn len(self) -> usize {
         unsafe { sift_pdl_pg_hash_get_num_entries(self.0.cast()) as usize }
     }
-    pub(crate) unsafe fn find(&self, key: &K) -> Option<&V> {
+    pub(crate) fn find(&self, key: &K) -> Option<&V> {
         unsafe { self.search(key, 0).map(|entry| &*entry.get().cast::<V>()) }
     }
-    pub(crate) unsafe fn insert(&self, key: &K, value: V) {
+    pub(crate) fn insert(&self, key: &K, value: V) {
         unsafe {
             self.search(key, 1).map(|entry| (*entry.get()).write(value));
         }
     }
-    pub(crate) unsafe fn remove(&self, key: &K) {
-        unsafe { self.search(key, 2) };
+    pub(crate) fn remove(&self, key: &K) {
+        self.search(key, 2);
     }
-    unsafe fn search(&self, key: &K, action: i64) -> Option<&core::cell::UnsafeCell<core::mem::MaybeUninit<V>>> {
-        let mut out = ptr::null_mut();
+    fn search(&self, key: &K, action: i64) -> Option<&core::cell::UnsafeCell<core::mem::MaybeUninit<V>>> {
         unsafe {
-            pg_global::call(|err| {
-                sift_pdl_pg_hash_search(
-                    action,
-                    self.0.cast(),
-                    ptr::from_ref(key).cast_mut().cast(),
-                    &mut out,
-                    &mut 0,
-                    err,
-                )
-            });
-        }
-        if action == 2 {
-            None
-        } else {
-            unsafe { out.cast::<core::cell::UnsafeCell<core::mem::MaybeUninit<V>>>().as_ref() }
+            let mut out = ptr::null_mut();
+            {
+                pg_global::call(|err| {
+                    sift_pdl_pg_hash_search(
+                        action,
+                        self.0.cast(),
+                        ptr::from_ref(key).cast_mut().cast(),
+                        &mut out,
+                        &mut 0,
+                        err,
+                    )
+                });
+            }
+            if action == 2 { None } else { out.cast::<core::cell::UnsafeCell<core::mem::MaybeUninit<V>>>().as_ref() }
         }
     }
-    pub(crate) unsafe fn visit(self, mut f: impl FnMut(&V)) {
+    pub(crate) fn visit(self, mut f: impl FnMut(&V)) {
         use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
         let mut seq = core::mem::MaybeUninit::<HashScan>::uninit();
         let scan = seq.as_mut_ptr().cast();

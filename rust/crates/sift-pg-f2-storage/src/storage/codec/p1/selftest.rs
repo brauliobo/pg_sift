@@ -82,7 +82,7 @@ fn summary(
         rows.push(RowHead::default(), [0; 40], &CellRow::<Vec<Cell<'_>>> { cells: &cells, elems: &[] })?;
     }
     // SAFETY: the relation outlives its summaries, and the summary is new.
-    unsafe {
+    {
         let mut summary = sift_r3_p1_summary_begin(rel, BUDGET, seed)?;
         sift_r3_p1_summary_observe(&mut *summary, &rows)?;
         Ok(summary)

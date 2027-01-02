@@ -44,32 +44,32 @@ pub(super) fn skip_stream_of(
     param: u16,
 ) -> Result<*mut CSkipStreamCol, SiftError> {
     let slot = col * (SIFT_SKIP_NKINDS + 1) + kind as usize;
-    let sidx = unsafe { *w.skip_sidx.add(slot) };
-    let gcap = w.gcap;
-    if sidx >= 0 {
-        let s = unsafe { w.skip_streams.add(sidx as usize) };
-        skip_stream_ensure_gcap(unsafe { &mut *s }, gcap)?;
-        return Ok(s);
-    }
-    let (n, cap) = (w.nskip_streams, w.skip_cap);
-    if n == cap {
-        let ncap = (cap * 2).max(16);
-        let bytes = (ncap as usize) * core::mem::size_of::<CSkipStreamCol>();
-        let mut eb = SiftErrBuf::default();
-        let arr = if !w.skip_streams.is_null() {
-            let p = unsafe { sift_host_realloc(w.skip_streams.cast(), ptr::null_mut(), bytes, &mut eb) };
-            if p.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
-            p.cast()
-        } else {
-            { scope_alloc(bytes, false)?.leak().as_mut_ptr() }.cast()
-        };
-        w.skip_streams = arr;
-        w.skip_cap = ncap;
-    }
-    let s = unsafe { w.skip_streams.add(n as usize) };
     unsafe {
+        let sidx = *w.skip_sidx.add(slot);
+        let gcap = w.gcap;
+        if sidx >= 0 {
+            let s = w.skip_streams.add(sidx as usize);
+            skip_stream_ensure_gcap(&mut *s, gcap)?;
+            return Ok(s);
+        }
+        let (n, cap) = (w.nskip_streams, w.skip_cap);
+        if n == cap {
+            let ncap = (cap * 2).max(16);
+            let bytes = (ncap as usize) * core::mem::size_of::<CSkipStreamCol>();
+            let mut eb = SiftErrBuf::default();
+            let arr = if !w.skip_streams.is_null() {
+                let p = sift_host_realloc(w.skip_streams.cast(), ptr::null_mut(), bytes, &mut eb);
+                if p.is_null() {
+                    return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+                }
+                p.cast()
+            } else {
+                scope_alloc(bytes, false)?.leak().as_mut_ptr().cast()
+            };
+            w.skip_streams = arr;
+            w.skip_cap = ncap;
+        }
+        let s = w.skip_streams.add(n as usize);
         *s = CSkipStreamCol {
             col: col as u16,
             kind,
@@ -82,13 +82,11 @@ pub(super) fn skip_stream_of(
             gcap: 0,
             _pad1: 0,
         };
-    }
-    skip_stream_ensure_gcap(unsafe { &mut *s }, gcap)?;
-    unsafe {
+        skip_stream_ensure_gcap(&mut *s, gcap)?;
         *w.skip_sidx.add(slot) = n;
         w.nskip_streams = n + 1;
+        Ok(s)
     }
-    Ok(s)
 }
 pub(super) fn skip_put(
     w: &mut StreamWriter<'_>,

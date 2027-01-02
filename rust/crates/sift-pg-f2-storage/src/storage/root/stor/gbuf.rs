@@ -116,7 +116,7 @@ enum Reset<'a> {
     Buffer(&'a mut GbufFull),
 }
 impl Reset<'_> {
-    unsafe fn register(self) -> Result<(), SiftError> {
+    fn register(self) -> Result<(), SiftError> {
         let mut r = StorageAccess { kind: 3, ..Default::default() };
         match self {
             Self::Pin(pin) => {
@@ -131,17 +131,17 @@ impl Reset<'_> {
                 r.result = ptr::from_mut(gb).cast();
             }
         }
-        unsafe { r.access_result() }
+        r.access_result()
     }
 }
 impl GbufFull {
-    unsafe fn attach(&mut self, pin: &SiftF2PartPin) {
+    fn attach(&mut self, pin: &SiftF2PartPin) {
         self.pin = pin.as_ptr().cast();
         self.pin_slot.slot = ptr::from_mut(&mut self.pin).cast();
-        unsafe { pin_slot_attach(pin, &mut self.pin_slot) }
+        pin_slot_attach(pin, &mut self.pin_slot)
     }
 }
-pub(crate) unsafe fn pin_slot_attach(pin: &SiftF2PartPin, s: &mut CGbufPinSlot) {
+pub(crate) fn pin_slot_attach(pin: &SiftF2PartPin, s: &mut CGbufPinSlot) {
     unsafe {
         let p = pin.as_ptr().cast::<CSiftF2PartPin>();
         s.pin = p.cast();
@@ -149,7 +149,7 @@ pub(crate) unsafe fn pin_slot_attach(pin: &SiftF2PartPin, s: &mut CGbufPinSlot) 
     }
 }
 impl CGbufPinSlot {
-    pub(crate) unsafe fn release(&mut self) {
+    pub(crate) fn release(&mut self) {
         unsafe {
             let pin = self.pin.cast::<CSiftF2PartPin>();
             if !pin.is_null() {
@@ -160,7 +160,7 @@ impl CGbufPinSlot {
         }
     }
 }
-pub(crate) unsafe fn pin_slot_detach(s: &mut CGbufPinSlot) {
+pub(crate) fn pin_slot_detach(s: &mut CGbufPinSlot) {
     unsafe {
         if s.pin.is_null() {
             return;
@@ -178,7 +178,7 @@ enum Resource<'a> {
     Buffer(&'a SiftF2GranuleBuf),
 }
 impl Resource<'_> {
-    unsafe fn owner_op(&self, kind: i32) {
+    fn owner_op(&self, kind: i32) {
         let (buffer, object) = match self {
             Self::Pin(p) => (0, p.as_ptr().cast::<c_void>()),
             Self::Buffer(g) => (1, g.as_ptr().cast()),
@@ -190,7 +190,7 @@ impl Resource<'_> {
             relation: object.cast(),
             ..Default::default()
         };
-        unsafe { r.inspect() };
+        r.inspect();
     }
 }
 /* ---- Direct C-ABI ResourceOwner & SubXact callbacks/exports ---- */
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, p
 }
 fn ensure_xact_hooks() {
     let mut r = StorageMetadata { kind: 10, result_code: 3, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_f2_gbuf_track_xact(gb: &SiftF2GranuleBuf) {
     unsafe {
@@ -376,7 +376,7 @@ pub(crate) unsafe extern "C" fn sift_r3_gbuf_gone_cb(arg: *mut c_void) {
 /* ---- Rust-only gbuf_ffi hooks ---- */
 pub fn with_pin_cache<R>(use_cache: impl FnOnce(&HostMemCtx) -> Result<R, SiftError>) -> Result<R, SiftError> {
     let mut r = ColumnProjection::default();
-    unsafe { r.buffer_result()? };
+    r.buffer_result()?;
     use_cache(unsafe { &*r.relation.cast() })
 }
 
@@ -450,7 +450,7 @@ pub fn sift_r3_gb_pin_build_try<'a>(
 pub fn sift_r3_gb_stats_pin(hit: bool) {
     let mut r =
         StoreLayout { kind: 8, mode: 11, result_code: SIFT_CACHE_CLS_PIN, count: i32::from(hit), ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 
 pub fn sift_r3_gb_single_row_init_try(
@@ -497,11 +497,11 @@ pub fn sift_r3_gb_single_row_init_try(
 }
 pub fn sift_r3_gb_count_dv_full_load() {
     let mut r = StoreLayout { kind: 6, mode: 6, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_r3_gb_count_dv_v2_neg_hit() {
     let mut r = StoreLayout { kind: 6, mode: 6, result_code: 1, ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 pub fn sift_r3_gb_patch_try(gb: &sift_pg_table::types::CSiftF2GranuleBuf, phys: c_int) -> Result<(), SiftError> {
     let Some(patch) = gb.patch else { return Ok(()) };
@@ -512,15 +512,15 @@ pub fn sift_r3_gb_patch_try(gb: &sift_pg_table::types::CSiftF2GranuleBuf, phys: 
         relation: patch as *mut _,
         ..Default::default()
     };
-    unsafe { r.buffer_result() }
+    r.buffer_result()
 }
 pub fn sift_r3_gb_lru_hold(hold: &sift_abi::handles::SiftLruHold) {
     let mut r = StoreLayout { kind: 8, mode: 13, store: hold.as_ptr().cast(), ..Default::default() };
-    unsafe { r.inspect() };
+    r.inspect();
 }
 /* ---- Direct C-ABI granule buffer loaders (replaces gbuf_make + sift_f2_gbuf_load*) ---- */
 
-unsafe fn gbuf_make_inner<'a>(
+fn gbuf_make_inner<'a>(
     rel: &'a HostRel,
     store: Option<&sift_pg_table::types::CSiftF2Store>,
     handle: &SiftF2PartPin,

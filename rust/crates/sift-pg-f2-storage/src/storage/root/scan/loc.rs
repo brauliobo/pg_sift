@@ -111,7 +111,7 @@ pub(super) enum GranuleVisitor<'a, 'ctx> {
     Point(&'a LocCbArg<'a, 'ctx>),
     Scan(&'a mut sift_pg_table::types::ScanVisitor<'a>),
 }
-pub(super) unsafe fn loc_cb_inner(
+pub(super) fn loc_cb_inner(
     gb: &super::prims::GranuleBuffer,
     pin_p: &mut CSiftF2PartPin,
     gran_id: u32,

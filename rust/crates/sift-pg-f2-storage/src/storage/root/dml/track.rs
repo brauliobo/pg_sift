@@ -51,7 +51,7 @@ extern "C" fn unchanged_xact_end_cb() {
 extern "C" fn unchanged_subxact_abort_cb(subid: u32) {
     let table = TRACK.with(|c| c.borrow().unchanged);
     if table.initialized() {
-        unsafe {
+        {
             table.visit(|note| {
                 if note.subid >= subid {
                     let key = note.key;
@@ -73,7 +73,7 @@ pub(crate) fn sift_f2s3_trk_unchanged_take_rs(index: &HostRel, new_tid: &sift_ab
     if !table.initialized() {
         return false;
     }
-    unsafe {
+    {
         let Some(note) = table.find(&key) else { return false };
         let matches = note.cid == info.cid;
         table.remove(&key);

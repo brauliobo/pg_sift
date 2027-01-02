@@ -128,7 +128,7 @@ fn note_str_view_alloc() {
     let n = unsafe { AtomicU64::from_ptr(&raw mut sift_exec_dict_stats.str_view_allocs) };
     n.fetch_add(1, Ordering::Relaxed);
 }
-unsafe fn strs_view(
+fn strs_view(
     memo: Option<&SiftStrMemo>,
     v: &CGranuleView,
     c: c_int,
@@ -243,7 +243,7 @@ fn scatter_strings(
     }
 }
 
-unsafe fn sparse_view(
+fn sparse_view(
     memo: Option<&SiftStrMemo>,
     v: &CGranuleView,
     c: c_int,
@@ -304,7 +304,7 @@ unsafe fn sparse_view(
     }
 }
 
-unsafe fn decode_view(
+fn decode_view(
     memo: Option<&SiftStrMemo>,
     def: &CSiftColDefView,
     v: &CGranuleView,

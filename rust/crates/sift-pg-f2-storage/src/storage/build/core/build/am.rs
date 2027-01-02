@@ -39,7 +39,7 @@ impl Build<'_> {
             stage.check_unique(build, None)?;
             let summary = stage.summary();
             // SAFETY: the relation is open, the summary lives until the codecs are set, and the stage gets the codecs.
-            unsafe {
+            {
                 sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                 let worker = summary.map(WorkerSummary::Local);
                 let codecs = sift_r3_p1_build_shared_codecs(build.f(), SIFT_TIER_COLD_L2, worker)?;

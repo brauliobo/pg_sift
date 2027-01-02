@@ -51,7 +51,7 @@ pub(super) struct ContentCheck<'a> {
     _memory: McxtDeleteGuard,
 }
 impl<'a> ContentCheck<'a> {
-    pub(super) unsafe fn open(rel: &'a HostRel, part: &'a CSiftPart, kinds: &'a [i32]) -> Result<Self, SiftError> {
+    pub(super) fn open(rel: &'a HostRel, part: &'a CSiftPart, kinds: &'a [i32]) -> Result<Self, SiftError> {
         // SAFETY: both readers live in `memory`, which goes with this value.
         unsafe {
             let memory = create_mcxt(c"sift f2 check contents")?;
@@ -110,7 +110,7 @@ impl<'a> ContentCheck<'a> {
             for (i, &row) in rows.iter().enumerate() {
                 if let (Some(value), Some(skip)) = (cells.value(i), self.skip.as_mut())
                     // SAFETY: the reader was opened on this part, and `g` is one of its granules.
-                    && !unsafe { skip_keeps(self.rel, self.part, skip, g, col as i32, value)? }
+                    && !{ skip_keeps(self.rel, self.part, skip, g, col as i32, value)? }
                 {
                     return Err(self.lost("a skipping index", col, g, row));
                 }
@@ -145,7 +145,7 @@ impl<'a> ContentCheck<'a> {
             let Some(hash) = hash else { continue };
             bucket.clear();
             // SAFETY: the directory was opened on this part, and the bucket is below the number of its key.
-            unsafe {
+            {
                 let b = point_bucket(hash, key.log2_buckets);
                 read_bucket(self.rel, self.part, dir, key, b, bucket)?;
             }

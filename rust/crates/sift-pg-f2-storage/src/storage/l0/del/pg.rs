@@ -302,7 +302,7 @@ pub(super) fn write_chain_pages_inner(
                 committed: &mut committed,
                 ..CSiftManifestEdit::default()
             };
-            unsafe { part_tail_commit_heads_inner(rel, &*part.entry, &*part.tail, &edit)? };
+            part_tail_commit_heads_inner(rel, &*part.entry, &*part.tail, &edit)?;
         }
         Ok(head)
     })();

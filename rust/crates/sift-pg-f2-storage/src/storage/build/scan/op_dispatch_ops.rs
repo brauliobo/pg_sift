@@ -55,7 +55,7 @@ pub(super) fn scan_read_nonnull_rows(
     }
 }
 pub(super) fn scan_skip_open(rel: &HostRel, part: &CSiftPart) -> Result<*mut CSkipReader, SiftError> {
-    unsafe {
+    {
         crate::storage::part::skip_probe::open_skip_reader(rel, part)
             .map(|skip| skip.map_or(ptr::null_mut(), |reader| reader.into_raw()))
     }
