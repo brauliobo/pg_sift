@@ -170,7 +170,7 @@ pub(crate) fn sift_rs_r3_par_launch(
     phase: Option<&mut CParMember>,
 ) -> Result<bool, SiftError> {
     let what = what.unwrap_or_default();
-    let res = unsafe { sift_r3_host_par_launch_core(ldr, what, index, nworkers) };
+    let res = sift_r3_host_par_launch_core(ldr, what, index, nworkers);
     let attached = matches!(res, Ok(true));
     if !attached {
         if let Some(phase) = phase {

@@ -226,7 +226,7 @@ fn is_f2_storage(rel: &HostRel) -> Result<bool, SiftError> {
 }
 pub(crate) fn sift_rs_r3_maint_storage_failed(rel: &HostRel, ed: &sift_abi::PgErrorData) -> Result<(), SiftError> {
     if is_f2_storage(rel)? {
-        unsafe { sift_r3_host_col_meta_note_failure(rel, ed)? };
+        sift_r3_host_col_meta_note_failure(rel, ed)?;
     }
     Ok(())
 }
@@ -261,7 +261,7 @@ pub(crate) fn sift_rs_r3_quar_meta_info(
 ) -> Result<bool, SiftError> {
     let peek = sift_r3_host_meta_peek_block0(index)?;
     if peek.major == SIFT_FORMAT2_MAJOR && (peek.flags & SIFT_META_QUARANTINED) != 0 {
-        return unsafe { sift_r3_host_f2_quarantine_info(index, sqlerrcode, reason) };
+        return sift_r3_host_f2_quarantine_info(index, sqlerrcode, reason);
     }
     Ok(false)
 }

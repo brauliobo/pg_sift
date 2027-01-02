@@ -383,9 +383,7 @@ pub fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
 super::host_fns! {
     pub(crate) fn sift_r3_host_verify_rel_nblocks(index: &HostRel) -> Result<u32, SiftError> => unsafe { pg::sift_crt_pg_nblocks(index.as_ptr().cast()) };
     pub(crate) fn sift_r3_host_col_f1_track_step(rel: &HostRel) -> Result<i32, SiftError> => unsafe { pg::sift_crt_pg_track_step(rel.as_ptr().cast()) };
-}
-super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_col_meta_note_failure(rel: &HostRel, ed: &PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_col_failure(rel.as_ptr().cast(), ptr::from_ref(ed).cast_mut().cast());
-    pub(crate) fn sift_r3_host_f2_maint_step(rel: &HostRel, claim: &SiftMaintClaim) -> Result<i32, SiftError> => pg::sift_crt_pg_maint_step(rel.as_ptr().cast(), ptr::from_ref(claim).cast_mut().cast()).map(|v| v as i32);
-    pub(crate) fn sift_r3_host_f2_quarantine_info(index: &HostRel, sqlerrcode: &mut i32, reason: &mut [c_char]) -> Result<bool, SiftError> => pg::sift_crt_pg_quarantine_info(index.as_ptr().cast(), ptr::from_mut(sqlerrcode).cast(), reason.as_mut_ptr().cast(), reason.len() as u64);
+    pub(crate) fn sift_r3_host_col_meta_note_failure(rel: &HostRel, ed: &PgErrorData) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_col_failure(rel.as_ptr().cast(), ptr::from_ref(ed).cast_mut().cast()) };
+    pub(crate) fn sift_r3_host_f2_maint_step(rel: &HostRel, claim: &SiftMaintClaim) -> Result<i32, SiftError> => unsafe { pg::sift_crt_pg_maint_step(rel.as_ptr().cast(), ptr::from_ref(claim).cast_mut().cast()).map(|v| v as i32) };
+    pub(crate) fn sift_r3_host_f2_quarantine_info(index: &HostRel, sqlerrcode: &mut i32, reason: &mut [c_char]) -> Result<bool, SiftError> => unsafe { pg::sift_crt_pg_quarantine_info(index.as_ptr().cast(), ptr::from_mut(sqlerrcode).cast(), reason.as_mut_ptr().cast(), reason.len() as u64) };
 }

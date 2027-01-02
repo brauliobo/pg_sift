@@ -177,12 +177,12 @@ pub(crate) struct CSiftResource {
     pub site: StaticStr,
     pub limits: StaticStr,
 }
-super::host_fns! { unsafe
-    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => pg::sift_crt_pg_parent(cx.as_ptr()).as_ref();
-    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => pg::sift_crt_pg_first_child(cx.as_ptr()).as_ref();
-    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => pg::sift_crt_pg_next_child(cx.as_ptr()).as_ref();
+super::host_fns! {
+    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { pg::sift_crt_pg_parent(cx.as_ptr()).as_ref() };
+    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { pg::sift_crt_pg_first_child(cx.as_ptr()).as_ref() };
+    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { pg::sift_crt_pg_next_child(cx.as_ptr()).as_ref() };
     pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
-        super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr))
+        unsafe { super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) }
     };
 }
 pub(crate) fn sift_r3_host_prog_table_find(out_size: &mut usize) -> *mut CProgressShm {

@@ -103,12 +103,9 @@ impl ContainerSlot {
         if let Some(self_cx) = self.cx
             && self.last_head == Some(key)
         {
-            // SAFETY: `cx` is the live child that leaves.
-            let next = unsafe {
-                (context_parent(cx).map(CtxPtr::from_ref) == Some(self_cx))
-                    .then(|| next_child(cx).map(CtxPtr::from_ref))
-                    .flatten()
-            };
+            let next = (context_parent(cx).map(CtxPtr::from_ref) == Some(self_cx))
+                .then(|| next_child(cx).map(CtxPtr::from_ref))
+                .flatten();
             self.last_head = next;
         }
     }
@@ -165,8 +162,7 @@ pub(crate) struct CacheState {
 
 /// A context and those above it.
 fn lineage(cx: Option<&HostMemCtx>) -> impl Iterator<Item = &HostMemCtx> {
-    // SAFETY: a context lives no longer than its parent.
-    core::iter::successors(cx, |&cx| unsafe { context_parent(cx) })
+    core::iter::successors(cx, |&cx| context_parent(cx))
 }
 
 impl CacheState {
@@ -490,7 +486,7 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
 }
 
 fn children(cx: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
-    core::iter::successors(unsafe { first_child(cx) }, |&child| unsafe { next_child(child) })
+    core::iter::successors(first_child(cx), |&child| next_child(child))
 }
 
 fn mark_children(s: &mut CacheState, parent: CtxPtr) {

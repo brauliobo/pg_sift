@@ -23,12 +23,10 @@ use sift_host::SiftError;
 use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Property, Show};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
-super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
-    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0);
-    pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_default_class(u64::from(type_oid));
-}
 super::host_fns! {
+    pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms) };
+    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => unsafe { pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0) };
+    pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => unsafe { pg::sift_crt_pg_default_class(u64::from(type_oid)) };
     pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool => unsafe { pg::sift_crt_pg_ctype_c(collid) };
     pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool => unsafe { pg::sift_crt_pg_deterministic(collid) };
     pub(crate) fn sift_r3_host_opclass_memo_begin() -> u64 => unsafe { pg::sift_crt_pg_memo_begin() };
@@ -38,9 +36,7 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_census_kb() -> i32 => unsafe { pg_syms::sift_r3_census_kb_val };
 }
 fn children(parent: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
-    // SAFETY: a context and its children stay while this backend does nothing else with them.
-    let first = unsafe { cache_prog::first_child(parent) };
-    core::iter::successors(first, |&cx| unsafe { cache_prog::next_child(cx) })
+    core::iter::successors(cache_prog::first_child(parent), |&cx| cache_prog::next_child(cx))
 }
 fn context_name(cx: &HostMemCtx) -> Option<&CStr> {
     // SAFETY: the context is live, and its name is null or a string literal.

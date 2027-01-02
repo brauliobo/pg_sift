@@ -702,16 +702,16 @@ pub unsafe fn sift_maint_context(entry: &mut MaybeUninit<ErrorContextCallback>, 
         super::pg_syms::error_context_stack = ptr::from_mut(entry).cast();
     }
 }
-super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: &CStr, subject: Option<&CStr>, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: super::pg_syms::MyDatabaseId, kind, slot, claim });
-    pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
-    pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
+super::host_fns! {
+    pub(crate) fn sift_r3_host_worker_register_bgw(kind: i32, job_name: &CStr, subject: Option<&CStr>, main_arg: usize, slot: i32, claim: u64) -> Result<bool, SiftError> => register_worker(job_name, subject, main_arg, &CWorkerExtra { db: unsafe { super::pg_syms::MyDatabaseId }, kind, slot, claim });
+    pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event)) };
+    pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => unsafe { pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event)) };
     pub(crate) fn sift_r3_host_par_launch_core(ldr: &mut HostParallelLeader, what: &CStr, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
         let Some(ldr) = leader(Some(ldr)) else { return Ok(false) };
         if launch_workers(ldr)? == 0 {
             return Ok(false);
         }
-        pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what.as_ptr(), index.as_ptr().cast())?;
+        unsafe { pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what.as_ptr(), index.as_ptr().cast())? };
         Ok(true)
     };
 }

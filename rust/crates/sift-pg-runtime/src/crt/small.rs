@@ -37,46 +37,42 @@ pub extern "C" fn sift_wait_event(w: u32) -> u32 {
 }
 pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64) -> Result<(), SiftError> {
     let ev = sift_wait_event(w);
-    unsafe { sift_r3_host_wait_latch(ev, ms) }
+    sift_r3_host_wait_latch(ev, ms)
 }
 /* ---- collation.c ---- */
 pub(crate) fn sift_rs_r3_collation_ascii_lower(collid: u32) -> Result<bool, SiftError> {
-    unsafe {
-        if collid == INVALID_OID {
-            return Ok(false);
-        }
-        if sift_r3_host_coll_ctype_is_c(collid) {
-            return Ok(true);
-        }
-        let (cached_id, cached_ok) = COLL_CACHE.with(Cell::get);
-        if collid == cached_id {
-            return Ok(cached_ok);
-        }
-        if !sift_r3_host_coll_is_utf8_det(collid) {
-            COLL_CACHE.with(|c| c.set((collid, false)));
-            return Ok(false);
-        }
-        let ok = sift_r3_host_coll_ascii_lower_probe(collid)?;
-        COLL_CACHE.with(|c| c.set((collid, ok)));
-        Ok(ok)
+    if collid == INVALID_OID {
+        return Ok(false);
     }
+    if sift_r3_host_coll_ctype_is_c(collid) {
+        return Ok(true);
+    }
+    let (cached_id, cached_ok) = COLL_CACHE.with(Cell::get);
+    if collid == cached_id {
+        return Ok(cached_ok);
+    }
+    if !sift_r3_host_coll_is_utf8_det(collid) {
+        COLL_CACHE.with(|c| c.set((collid, false)));
+        return Ok(false);
+    }
+    let ok = sift_r3_host_coll_ascii_lower_probe(collid)?;
+    COLL_CACHE.with(|c| c.set((collid, ok)));
+    Ok(ok)
 }
 /* ---- opclass.c ---- */
 pub(crate) fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> {
-    unsafe {
-        let gen_id = sift_r3_host_opclass_memo_begin();
-        let hit = OPCLASS_MEMO
-            .with(|c| c.borrow().iter().find_map(|&(t, g, oc)| (t == type_oid && g == gen_id).then_some(oc)));
-        if let Some(oc) = hit {
-            return Ok(oc);
-        }
-        let opclass = sift_r3_host_get_default_btree_opclass(type_oid)?;
-        if sift_r3_host_opclass_memo_valid(gen_id) {
-            let slot = sift_r3_host_opclass_memo_slot() & 7;
-            OPCLASS_MEMO.with(|c| c.borrow_mut()[slot] = (type_oid, gen_id, opclass));
-        }
-        Ok(opclass)
+    let gen_id = sift_r3_host_opclass_memo_begin();
+    let hit =
+        OPCLASS_MEMO.with(|c| c.borrow().iter().find_map(|&(t, g, oc)| (t == type_oid && g == gen_id).then_some(oc)));
+    if let Some(oc) = hit {
+        return Ok(oc);
     }
+    let opclass = sift_r3_host_get_default_btree_opclass(type_oid)?;
+    if sift_r3_host_opclass_memo_valid(gen_id) {
+        let slot = sift_r3_host_opclass_memo_slot() & 7;
+        OPCLASS_MEMO.with(|c| c.borrow_mut()[slot] = (type_oid, gen_id, opclass));
+    }
+    Ok(opclass)
 }
 pub(crate) fn sift_rs_r3_default_btree_opfamily(type_oid: u32) -> Result<u32, SiftError> {
     let opclass = sift_rs_r3_default_btree_opclass(type_oid)?;
