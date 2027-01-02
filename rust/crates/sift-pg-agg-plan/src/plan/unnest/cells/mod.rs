@@ -38,9 +38,9 @@ pub fn sift_agg_raw_elem_cols(spec: &CSiftAggSpec, eev: Option<PgRef<'_, sift_ab
         Ok(sift_rs_un_raw_elem_cols(spec, init))
     })
 }
-pub unsafe fn col_dims(spec: &CSiftAggSpec, c: &CSiftAggCol, dims: &mut u64) -> PlanResult<bool> {
+pub fn col_dims(spec: &CSiftAggSpec, c: &CSiftAggCol, dims: &mut u64) -> PlanResult<bool> {
     if c.derive > 0 {
-        return unsafe { derive_dims(spec, (c.derive - 1) as usize, dims) };
+        return derive_dims(spec, (c.derive - 1) as usize, dims);
     }
     if c.src != SAGG_SRC_ELEM {
         return Ok(false);
@@ -48,27 +48,25 @@ pub unsafe fn col_dims(spec: &CSiftAggSpec, c: &CSiftAggCol, dims: &mut u64) -> 
     *dims |= 1u64 << (c.slot as u32);
     Ok(true)
 }
-pub unsafe fn derive_dims(spec: &CSiftAggSpec, k: usize, dims: &mut u64) -> PlanResult<bool> {
-    unsafe {
-        let d = &spec.derive[k];
-        if d.kind != SVD_PG_EXPR {
-            for c in 0..d.ncond as usize {
-                if !col_dims(spec, &d.cond[c], dims)? {
-                    return Ok(false);
-                }
-            }
-            return col_dims(spec, &d.src, dims);
-        }
-        let it = pgexpr_item(spec, d)?;
-        for c in 0..it.nin as usize {
-            if !col_dims(spec, &it.col[c], dims)? {
+pub fn derive_dims(spec: &CSiftAggSpec, k: usize, dims: &mut u64) -> PlanResult<bool> {
+    let d = &spec.derive[k];
+    if d.kind != SVD_PG_EXPR {
+        for c in 0..d.ncond as usize {
+            if !col_dims(spec, &d.cond[c], dims)? {
                 return Ok(false);
             }
         }
-        Ok(true)
+        return col_dims(spec, &d.src, dims);
     }
+    let it = pgexpr_item(spec, d)?;
+    for c in 0..it.nin as usize {
+        if !col_dims(spec, &it.col[c], dims)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
-pub unsafe fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> PlanResult<c_int> {
+pub fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> PlanResult<c_int> {
     if fclause <= 0 || fclause > spec.nfilters {
         return Ok(-1);
     }
@@ -89,7 +87,7 @@ pub unsafe fn dist_notnull_elem_inner(spec: &CSiftAggSpec, fclause: c_int) -> Pl
     }
     Ok(col.slot)
 }
-pub unsafe fn filter_cols(spec: &CSiftAggSpec, skip_dist_nn: bool) -> PlanResult<u64> {
+pub fn filter_cols(spec: &CSiftAggSpec, skip_dist_nn: bool) -> PlanResult<u64> {
     unsafe {
         let mut cols = 0u64;
         for (f, filt) in list_ptrs(spec.filter.cast()).take(spec.nfilters.max(0) as usize).enumerate() {
@@ -210,59 +208,63 @@ pub fn cells_pgexpr_ok_inner(e: NodeOpt<'_>) -> PlanResult<bool> {
 pub extern "C" fn sift_agg_cells_pgexpr_ok(e: NodeOpt<'_>) -> bool {
     pg_call_ret(false, || cells_pgexpr_ok_inner(e))
 }
-pub unsafe fn cells_jexpr_inputs_ok_inner(
+fn check_rcol_vars(
+    x: &sift_pg_agg_abi::agg::CSiftAggExt,
+    vars: NodeOpt<'_>,
+    mut check: impl FnMut(&CSiftAggCol) -> PlanResult<bool>,
+) -> PlanResult<bool> {
+    let mut ok = true;
+    for item in list_ptrs(vars.as_ptr().cast()) {
+        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
+        if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
+            || vn.i32s[2] != 0
+            || vn.i32s[1] < 1
+            || vn.i32s[1] > x.nrcol
+            || !check(&x.rcol[(vn.i32s[1] - 1) as usize])?
+        {
+            ok = false;
+            break;
+        }
+    }
+    list_free(vars)?;
+    Ok(ok)
+}
+pub fn cells_jexpr_inputs_ok_inner(
     spec: &CSiftAggSpec,
     je: NodeOpt<'_>,
     lookup_dims: u32,
     key_lookup_dims: &mut u32,
 ) -> PlanResult<bool> {
-    unsafe {
-        let x = spec.ext;
-        if x.is_null() || !cells_pgexpr_ok_inner(je)? {
-            return Ok(false);
-        }
-        let vars = pull_var_clause(je, PVC_RECURSE_PLACEHOLDERS)?;
-        if vars.is_none() {
-            return Ok(false);
-        }
-        let mut ok = true;
-        for item in list_ptrs(vars.as_ptr().cast()) {
-            let vn = node_inspect(PgRef::from_raw(item))?;
-            if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID || vn.i32s[2] != 0 || vn.i32s[1] < 1 || vn.i32s[1] > (*x).nrcol {
-                ok = false;
-                break;
-            }
-            let rc = &(*x).rcol[(vn.i32s[1] - 1) as usize];
-            if !two_key_input(rc, lookup_dims, key_lookup_dims)? {
-                ok = false;
-                break;
-            }
-        }
-        list_free(vars)?;
-        Ok(ok)
+    let Some(x) = (unsafe { spec.ext.as_ref() }) else { return Ok(false) };
+    if !cells_pgexpr_ok_inner(je)? {
+        return Ok(false);
     }
+    let vars = pull_var_clause(je, PVC_RECURSE_PLACEHOLDERS)?;
+    if vars.is_none() {
+        return Ok(false);
+    }
+    check_rcol_vars(x, vars, |rc| two_key_input(rc, lookup_dims, key_lookup_dims))
 }
-unsafe fn derive_pgexpr_inputs_ok(
+fn derive_pgexpr_inputs_ok(
     spec: &CSiftAggSpec,
     k: c_int,
     mut check: impl FnMut(&CSiftAggCol) -> PlanResult<bool>,
 ) -> PlanResult<bool> {
-    unsafe {
-        let Some(it) = load_derive_pgexpr(spec, k, false)? else { return Ok(false) };
-        if it.nin == 0
-            || (!month_invariant_derive_inner(spec, k)? && !cells_pgexpr_ok_inner(PgRef::from_raw(it.expr.cast()))?)
-        {
+    let Some(it) = load_derive_pgexpr(spec, k, false)? else { return Ok(false) };
+    if it.nin == 0
+        || (!month_invariant_derive_inner(spec, k)?
+            && !cells_pgexpr_ok_inner(unsafe { PgRef::from_raw(it.expr.cast()) })?)
+    {
+        return Ok(false);
+    }
+    for c in 0..it.nin as usize {
+        if !check(&it.col[c])? {
             return Ok(false);
         }
-        for c in 0..it.nin as usize {
-            if !check(&it.col[c])? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
+    Ok(true)
 }
-pub unsafe fn rcol_expr_f2_ok(
+pub fn rcol_expr_f2_ok(
     spec: &CSiftAggSpec,
     e: NodeOpt<'_>,
     ldim: c_int,
@@ -270,38 +272,22 @@ pub unsafe fn rcol_expr_f2_ok(
     dims: &mut u64,
     allow_empty_vars: bool,
 ) -> PlanResult<bool> {
-    unsafe {
-        let x = spec.ext;
-        if x.is_null() || e.is_none() || !cells_pgexpr_ok_inner(e)? {
-            return Ok(false);
-        }
-        let (vok, vars) = pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0)?;
-        if !vok || (!allow_empty_vars && vars.is_none()) {
-            list_free(PgRef::from_raw(vars.as_ptr().cast()))?;
-            return Ok(false);
-        }
-        let mut ok = true;
-        for item in list_ptrs(vars.as_ptr().cast()) {
-            let vn = node_inspect(PgRef::from_raw(item))?;
-            if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
-                || vn.i32s[2] != 0
-                || vn.i32s[1] < 1
-                || vn.i32s[1] > (*x).nrcol
-                || !f2_input_ok(&(*x).rcol[(vn.i32s[1] - 1) as usize], ldim, kdim, dims)?
-            {
-                ok = false;
-                break;
-            }
-        }
-        list_free(PgRef::from_raw(vars.as_ptr().cast()))?;
-        Ok(ok)
+    let Some(x) = (unsafe { spec.ext.as_ref() }) else { return Ok(false) };
+    if e.is_none() || !cells_pgexpr_ok_inner(e)? {
+        return Ok(false);
     }
+    let (vok, vars) = pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0)?;
+    if !vok || (!allow_empty_vars && vars.is_none()) {
+        list_free(vars)?;
+        return Ok(false);
+    }
+    check_rcol_vars(x, vars, |rc| f2_input_ok(rc, ldim, kdim, dims))
 }
-pub unsafe fn sift_agg_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
-    pg_call_ret(-1, || unsafe { dist_notnull_elem_inner(spec, fclause) })
+pub fn sift_agg_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
+    pg_call_ret(-1, || dist_notnull_elem_inner(spec, fclause))
 }
-unsafe fn filter_dist_only_notnull(spec: &CSiftAggSpec, f: c_int) -> PlanResult<bool> {
-    unsafe { Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0 && sift_rs_un_filter_dist_only_notnull(spec, f + 1)) }
+fn filter_dist_only_notnull(spec: &CSiftAggSpec, f: c_int) -> PlanResult<bool> {
+    Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0 && sift_rs_un_filter_dist_only_notnull(spec, f + 1))
 }
 fn attr_col_ok(c: &CSiftAggCol, allow_bool: bool) -> PlanResult<bool> {
     Ok(cells_attr_col_ok(
@@ -330,13 +316,13 @@ fn two_key_input(col: &CSiftAggCol, lookup_dims: u32, key_lookup_dims: &mut u32)
     }
     attr_col_ok(col, true)
 }
-pub unsafe fn cells_derive_inputs_ok_inner(
+pub fn cells_derive_inputs_ok_inner(
     spec: &CSiftAggSpec,
     k: c_int,
     lookup_dims: u32,
     key_lookup_dims: &mut u32,
 ) -> PlanResult<bool> {
-    unsafe { derive_pgexpr_inputs_ok(spec, k, |col| two_key_input(col, lookup_dims, key_lookup_dims)) }
+    derive_pgexpr_inputs_ok(spec, k, |col| two_key_input(col, lookup_dims, key_lookup_dims))
 }
 fn f2_input_ok(col: &CSiftAggCol, ldim: c_int, kdim: c_int, dims: &mut u64) -> PlanResult<bool> {
     Ok(cells_f2_input_ok(
@@ -352,12 +338,12 @@ fn f2_input_ok(col: &CSiftAggCol, ldim: c_int, kdim: c_int, dims: &mut u64) -> P
         Some(dims),
     ))
 }
-pub unsafe fn derive_f2_ok(
+pub fn derive_f2_ok(
     spec: &CSiftAggSpec,
     k: c_int,
     ldim: c_int,
     kdim: c_int,
     dims: &mut u64,
 ) -> PlanResult<bool> {
-    unsafe { derive_pgexpr_inputs_ok(spec, k, |col| f2_input_ok(col, ldim, kdim, dims)) }
+    derive_pgexpr_inputs_ok(spec, k, |col| f2_input_ok(col, ldim, kdim, dims))
 }

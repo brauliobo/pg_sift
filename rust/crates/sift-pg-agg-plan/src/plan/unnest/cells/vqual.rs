@@ -161,7 +161,7 @@ fn vqual_excl_ok(clause: NodeOpt<'_>) -> PlanResult<bool> {
     let lim = crate::plan::host::snapshot::plan_limits().in_elems as i64;
     Ok(i64::from(ainfo.count as i32) <= lim && ainfo.has_nulls == 0)
 }
-pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> PlanResult<bool> {
+pub fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> PlanResult<bool> {
     unsafe {
         let vlen = list_len(PgRef::from_raw(spec.vqual.cast()))?;
         if spec.vqual_prune_n != vlen {
@@ -222,7 +222,7 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> PlanResu
         Ok(ok && (attno == 0 || rdim < 0 || vartype == (*spec.ext).dim[rdim as usize].ftype[0]))
     }
 }
-unsafe fn spec_ok(
+fn spec_ok(
     spec: &CSiftAggSpec,
     allow_vqual: bool,
     allow_month: bool,
@@ -264,7 +264,7 @@ unsafe fn spec_ok(
         Ok(true)
     }
 }
-pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> PlanResult<bool> {
+pub fn cells_may_raise_inner(spec: &CSiftAggSpec) -> PlanResult<bool> {
     unsafe {
         let rdim = spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim);
         if !spec.ext.is_null() && elem_where_may_raise(PgListRef::from_raw((*spec.ext).elem_where.cast()))? {
@@ -302,7 +302,7 @@ pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> PlanResult<bool> {
         Ok(false)
     }
 }
-pub unsafe fn sift_agg_elem_filter_only(
+pub fn sift_agg_elem_filter_only(
     spec_ptr: &CSiftAggSpec,
     ee: Option<PgRef<'_, sift_abi::handles::SiftAggElemEval>>,
 ) -> u64 {
@@ -333,7 +333,7 @@ pub unsafe fn sift_agg_elem_filter_only(
         Ok(only & !other)
     })
 }
-pub unsafe fn elem_cells_ok_f2_inner(
+pub fn elem_cells_ok_f2_inner(
     spec: &CSiftAggSpec,
     ee: NodeOpt<'_>,
     dims: &mut u64,
@@ -473,9 +473,9 @@ pub extern "C" fn sift_agg_elem_cells_ok(
         elem_cells_ok_f2_inner(&*spec.as_ptr(), PgRef::from_raw(ee.as_ptr().cast()), dims, false, false)
     })
 }
-pub unsafe fn sift_agg_cells_vqual_ok(spec: &CSiftAggSpec, rdim: c_int) -> bool {
-    pg_call_ret(false, || unsafe { cells_vqual_ok_inner(spec, rdim) })
+pub fn sift_agg_cells_vqual_ok(spec: &CSiftAggSpec, rdim: c_int) -> bool {
+    pg_call_ret(false, || cells_vqual_ok_inner(spec, rdim))
 }
-pub unsafe fn sift_agg_cells_may_raise(spec: &CSiftAggSpec) -> bool {
-    pg_call_ret(true, || unsafe { cells_may_raise_inner(spec) })
+pub fn sift_agg_cells_may_raise(spec: &CSiftAggSpec) -> bool {
+    pg_call_ret(true, || cells_may_raise_inner(spec))
 }

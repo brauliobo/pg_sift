@@ -33,7 +33,7 @@ use sift_abi::agg::{
 use sift_abi::pg::INT8OID;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
-unsafe fn two_map_agg(
+fn two_map_agg(
     outer: &CSiftAggSpec,
     j: usize,
     expr: NodeOpt<'_>,
@@ -46,7 +46,6 @@ unsafe fn two_map_agg(
     out: &mut CSiftTwoCellsPlan,
     ext: Option<&mut CSiftTwoExtPlan>,
 ) -> PlanResult<bool> {
-    unsafe {
         let oa = &outer.calls[j];
         let am = &mut out.agg[j];
         if oa.nxcols != 0 || oa.fclause != 0 || oa.arg.derive != 0 {
@@ -204,7 +203,6 @@ unsafe fn two_map_agg(
             return Ok(sift_rs_two_map_inner_elem_agg(oa, ia, &mut am.src, &mut am.ecol));
         }
         Ok(false)
-    }
 }
 #[derive(Default)]
 struct TwoCover {
@@ -223,7 +221,7 @@ impl TwoCover {
         }
     }
 }
-unsafe fn two_map_key(
+fn two_map_key(
     outer: Option<&CSiftAggSpec>,
     key_idx: c_int,
     in_expr: NodeOpt<'_>,

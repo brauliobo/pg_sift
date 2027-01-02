@@ -44,7 +44,7 @@ fn strip_bool_is_true<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     }
     Ok(unsafe { PgRef::from_raw(cur.cast()) })
 }
-unsafe fn expr_true_when_mapped(n: NodeOpt<'_>, x: &CSiftAggExt, mapped_rcol_io: &mut c_int) -> PlanResult<bool> {
+fn expr_true_when_mapped(n: NodeOpt<'_>, x: &CSiftAggExt, mapped_rcol_io: &mut c_int) -> PlanResult<bool> {
     let s = strip_bool_is_true(n)?;
     if s.is_none() {
         return Ok(false);
@@ -77,7 +77,7 @@ unsafe fn expr_true_when_mapped(n: NodeOpt<'_>, x: &CSiftAggExt, mapped_rcol_io:
     }
     Ok(false)
 }
-unsafe fn expr_false_when_mapped(
+fn expr_false_when_mapped(
     n: NodeOpt<'_>,
     x: &CSiftAggExt,
     mapped_rcol_io: &mut c_int,
@@ -121,7 +121,7 @@ fn direct_col<'a>(x: &'a CSiftAggExt, expr: NodeOpt<'_>) -> PlanResult<Option<&'
     let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
     if rc.derive != 0 { Ok(None) } else { Ok(Some(rc)) }
 }
-unsafe fn gated_key<'un>(
+fn gated_key<'un>(
     expr: NodeOpt<'un>,
     x: &CSiftAggExt,
     mapped_rcol: &mut c_int,
@@ -136,7 +136,7 @@ unsafe fn gated_key<'un>(
         return Ok(None);
     }
     let w = node_inspect(list_first(ce.child(1))?)?;
-    if unsafe { expr_false_when_mapped(w.child(0), x, mapped_rcol, exact)? } {
+    if expr_false_when_mapped(w.child(0), x, mapped_rcol, exact)? {
         Ok(unsafe { PgRef::from_raw(w.ptrs[1].cast()) })
     } else {
         Ok(None)
@@ -197,24 +197,19 @@ pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -
     // SAFETY: C caller passes null or a live `CSiftAggExt`.
     pg_call_ret(-1, || two_dead_left_dim_impl(unsafe { x_ptr.as_ref() }))
 }
-pub extern "C" fn sift_two_unused_left_dim(
-    x_ptr: Option<PgRef<'_, CSiftAggExt>>,
-    states: Option<PgRef<'_, PgList>>,
-) -> c_int {
-    let Some(x_ptr) = x_ptr else { return -1 };
-    let (x_ptr, states) = (x_ptr.as_ptr().cast_const(), states.as_ptr().cast_const());
-    pg_call_ret(-1, || unsafe {
-        let x = &*x_ptr;
+pub extern "C" fn sift_two_unused_left_dim(x_ptr: Option<&CSiftAggExt>, states: Option<PgRef<'_, PgList>>) -> c_int {
+    pg_call_ret(-1, || {
+        let Some(x) = x_ptr else { return Ok(-1) };
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
         let mut elig = 0u32;
         let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
-        for (d, state) in list_ptrs(states.cast()).take(nd).enumerate() {
+        for (d, state) in list_ptrs(states.as_ptr().cast()).take(nd).enumerate() {
             let xd = &x.dim[d];
             guards[d] = xd.guard_dims;
             if xd.at_most_one
                 && xd.npay == 0
                 && x.on[d].is_null()
-                && !lookup_skip_unsafe(crate::pg::borrow_node(state), xd.probed, None)?
+                && !lookup_skip_unsafe(unsafe { crate::pg::borrow_node(state) }, xd.probed, None)?
             {
                 elig |= 1u32 << (d as u32);
             }
@@ -232,12 +227,12 @@ pub fn classify_mapping_dim_inner(ext: &mut CSiftTwoExtPlan, key_lookup_dims: u3
         }
     }
 }
-pub extern "C" fn sift_agg_two_classify_mapping_dim(ext: Option<PgRef<'_, CSiftTwoExtPlan>>, key_lookup_dims: u32) {
+pub extern "C" fn sift_agg_two_classify_mapping_dim(ext: Option<&mut CSiftTwoExtPlan>, key_lookup_dims: u32) {
     if let Some(ext) = ext {
-        unsafe { classify_mapping_dim_inner(&mut *ext.as_ptr(), key_lookup_dims) };
+        classify_mapping_dim_inner(ext, key_lookup_dims);
     }
 }
-unsafe fn mapped_elem<'un, 'a>(
+fn mapped_elem<'un, 'a>(
     x: &'a CSiftAggExt,
     mapped_rcol: c_int,
     expr: NodeOpt<'un>,
@@ -251,10 +246,10 @@ unsafe fn mapped_elem<'un, 'a>(
     let w = node_inspect(list_first(ce.child(1))?)?;
     let mut mr1 = mapped_rcol;
     let mut mr2 = mapped_rcol;
-    let branch = if unsafe { expr_true_when_mapped(w.child(0), x, &mut mr1)? } {
+    let branch = if expr_true_when_mapped(w.child(0), x, &mut mr1)? {
         *other = unsafe { PgRef::from_raw(ce.ptrs[2].cast()) };
         w.ptrs[1]
-    } else if unsafe { expr_false_when_mapped(w.child(0), x, &mut mr2, exact)? } {
+    } else if expr_false_when_mapped(w.child(0), x, &mut mr2, exact)? {
         *other = unsafe { PgRef::from_raw(w.ptrs[1].cast()) };
         ce.ptrs[2]
     } else {
@@ -263,13 +258,13 @@ unsafe fn mapped_elem<'un, 'a>(
     let col = direct_col(x, unsafe { PgRef::from_raw(branch.cast()) })?;
     Ok(col.filter(|c| c.src == SAGG_SRC_ELEM))
 }
-pub unsafe fn dead_jexpr_elem_inner(
+pub fn dead_jexpr_elem_inner(
     x_ptr: &CSiftAggExt,
     mapped_rcol: c_int,
     expr: NodeOpt<'_>,
 ) -> PlanResult<Option<c_int>> {
     let mut other = None;
-    Ok(unsafe { mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)? }.map(|col| col.slot))
+    Ok(mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)?.map(|col| col.slot))
 }
 pub fn coll_det(collid: u32) -> PlanResult<bool> {
     if collid == 0 {
@@ -382,7 +377,7 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
             return Ok(false);
         }
         let qn = node_inspect(q)?;
-        let slot = if let Some(slot) = unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg)? } {
+        let slot = if let Some(slot) = dead_jexpr_elem_inner(x, mapped_rcol, arg)? {
             slot
         } else {
             let Some(col) = direct_col(x, arg)? else { return Ok(false) };
@@ -418,7 +413,7 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
     }
     Ok(true)
 }
-pub unsafe fn filter_dims_ok_inner(
+pub fn filter_dims_ok_inner(
     inner: &CSiftAggSpec,
     unused_left_dim: c_int,
     ext: &mut CSiftTwoExtPlan,
@@ -492,19 +487,19 @@ pub unsafe fn filter_dims_ok_inner(
     }
 }
 /* ---- Dead lookup plan inspection & binding ---- */
-pub unsafe fn sift_agg_two_dead_jexpr_elem(
+pub fn sift_agg_two_dead_jexpr_elem(
     x: &CSiftAggExt,
     mapped_rcol: c_int,
     expr: NodeOpt<'_>,
     elem_slot_out: &mut c_int,
 ) -> bool {
-    pg_call_ret(false, || unsafe {
+    pg_call_ret(false, || {
         let Some(slot) = dead_jexpr_elem_inner(x, mapped_rcol, expr)? else { return Ok(false) };
         *elem_slot_out = slot;
         Ok(true)
     })
 }
-pub unsafe fn sift_agg_two_filter_dims_ok(
+pub fn sift_agg_two_filter_dims_ok(
     inner: &CSiftAggSpec,
     unused_left_dim: c_int,
     ext: &mut CSiftTwoExtPlan,
@@ -512,7 +507,7 @@ pub unsafe fn sift_agg_two_filter_dims_ok(
     dead_left_out: &mut c_int,
     mapped_rcol_out: &mut c_int,
 ) -> bool {
-    pg_call_ret(false, || unsafe {
+    pg_call_ret(false, || {
         filter_dims_ok_inner(inner, unused_left_dim, ext, lookup_dims_out, dead_left_out, mapped_rcol_out)
     })
 }

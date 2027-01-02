@@ -160,7 +160,7 @@ pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> PlanRes
     }
     Ok(false)
 }
-pub unsafe fn load_derive_pgexpr(
+pub fn load_derive_pgexpr(
     spec: &CSiftAggSpec,
     derive_idx: c_int,
     check_list_bounds: bool,

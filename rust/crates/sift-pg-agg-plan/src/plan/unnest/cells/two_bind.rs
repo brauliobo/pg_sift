@@ -441,7 +441,7 @@ fn is_null_const(n: NodeOpt<'_>) -> PlanResult<bool> {
     let ni = node_inspect(strip_relabel(n)?)?;
     Ok(ni.tag == TAG_CONST && ni.i32s[2] != 0)
 }
-pub unsafe fn jexpr_injective_dim_pay_inner(
+pub fn jexpr_injective_dim_pay_inner(
     x: Option<&CSiftAggExt>,
     jslot: c_int,
     lookup_dims: u32,

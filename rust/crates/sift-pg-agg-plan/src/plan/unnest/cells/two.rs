@@ -218,7 +218,7 @@ fn two_bin_op_of(opno: u32, swapped: bool) -> PlanResult<Option<u8>> {
     let mut op_out = 0u8;
     if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } { Ok(Some(op_out)) } else { Ok(None) }
 }
-unsafe fn two_bin_atom(
+fn two_bin_atom(
     n: NodeOpt<'_>,
     sub_tlist: NodeList<'_>,
     inner_tlist: NodeList<'_>,
@@ -282,7 +282,7 @@ unsafe fn two_bin_atom(
     }
     Ok(true)
 }
-pub unsafe fn two_bin_pred(
+pub fn two_bin_pred(
     pred: NodeOpt<'_>,
     sub_tlist: NodeList<'_>,
     inner_tlist: NodeList<'_>,
@@ -358,7 +358,7 @@ fn set_ext_month(
 pub fn month_key_ok(spec: &CSiftAggSpec, key_idx: c_int) -> PlanResult<bool> {
     Ok(sift_agg_cells_month_key_ok(spec, key_idx))
 }
-pub unsafe fn two_inner_ok(
+pub fn two_inner_ok(
     inner: &CSiftAggSpec,
     unused_left_dim: c_int,
     allow_vqual: bool,
@@ -586,7 +586,7 @@ pub unsafe fn two_inner_ok(
         Ok(!allow_month || inner.nbins == 0 || nmonth == 1)
     }
 }
-pub unsafe fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &mut c_int) -> PlanResult<bool> {
+pub fn two_filter_eq_ok(inner: &CSiftAggSpec, fclause: c_int, ecol_out: &mut c_int) -> PlanResult<bool> {
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
