@@ -30,12 +30,12 @@ LIB_col/f2/preagg/v2_soa_fact = $(PREAGG_BUILD)
 
 TESTS += col/f2/sip_cost
 AUTOSTUB += col/f2/sip_cost
-LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c postgres/rt/session.c postgres/ast/walk.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c postgres/plan/path/rel.c
+LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c postgres/rt/session.c postgres/ast/walk.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/path/rel.c
 FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o
 
 TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
-LIB_agg/cost/card_int_range = postgres/rt/session.c postgres/ast/walk.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c
+LIB_agg/cost/card_int_range = postgres/rt/session.c postgres/ast/walk.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c
 
 LIB_col/f2/tier_curl = postgres/buf/tier/compact.c postgres/buf/page/write.c postgres/rt/session.c
 LIB_col/f2/tier_policy = $(CACHEBUDGET_LIB) postgres/rt/session.c

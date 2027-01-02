@@ -8,7 +8,7 @@
 =perf_smoke	^perf-gate-smoke$
 =perf_plan	^perf-gate-plan$
 =perf_scaling_ops	^perf-gate-scaling-ops$
-^(rust/crates/sift-(agg-two|pg-agg-plan/src/plan/(star|join|lookup|inset)|pg-agg-exec/src/(two|star|join|lookup))|postgres/plan/join/)	{perf_star}
+^(rust/crates/sift-(agg-two|pg-agg-plan/src/plan/(star|join|lookup|inset)|pg-agg-exec/src/(two|star|join|lookup)))	{perf_star}
 ^(rust/crates/sift-(agg-group|agg-vexpr|pg-agg-exec/src/(distinct|group|topn|stream|text|win|scan|spill|hash|leaf)|pg-agg-plan/src/plan/(group|order|win|distinct))|postgres/exec/(agg|scan|sort)/)	{perf_clickbench}
 ^(rust/crates/sift-(cost|planner|plan-ir|scope-plan|pg-agg-plan/src/plan/(cost|refuse|cte|fuse|host)|pg-f1/src/amscan/cost|bm25/src/planner_cost\.rs$)|postgres/plan/(cost|path|qual)/)	{perf_coexist}|{perf_smoke}
 ^(rust/crates/sift-(shred|pg-col/src/shred|pg-agg-plan/src/(plan/unnest|ast_pg/json\.rs)|pg-f2-scope/src/scope/unnest))	{perf_jsonb}

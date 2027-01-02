@@ -693,31 +693,12 @@ typedef struct ApRecordInput
 } ApRecordInput;
 extern SiftStatus sift_ap_record_input(void *record, void *text, int64 index, ApRecordInput *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_record_value(void *record, uint64 value, ApRecordValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_pipe_filter(void *pipe, int (*callback)(void *, int), void *context, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_raise_error(void *error, SiftErrBuf *err);
-extern SiftStatus sift_ap_extra_slot(void *estate, void *desc, void **out, SiftErrBuf *err);
 extern void *sift_ap_raise_reader(void);
-extern SiftStatus sift_ap_init_node(void *plan, void *estate, int64 flags, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_init_expr(void *expr, void *state, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_init_qual(void *qual, void *state, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_store_virtual(void *slot, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_copy_slot(void *dest, void *src, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_project(void *projection, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_single_slot(void *desc, int64 minimal, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_null_tuple(void *slot, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_result_desc(void *state, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_route_callback(void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_rescan(void *state, SiftErrBuf *err);
-extern SiftStatus sift_ap_runtime_keys(void *context, void *keys, int64 count, SiftErrBuf *err);
-extern SiftStatus sift_ap_custom_rescan(void *state, SiftErrBuf *err);
-extern SiftStatus sift_ap_clear_tuple(void *slot, SiftErrBuf *err);
-extern SiftStatus sift_ap_store_minimal(void *tuple, void *slot, SiftErrBuf *err);
 typedef struct ApProcNode
 {
 	void *slot;
 	uint64 is_null;
 } ApProcNode;
-extern SiftStatus sift_ap_proc_node(void *state, ApProcNode *out, SiftErrBuf *err);
 #include "postgres/pg_plan_calls.h"
 extern bool sift_expr_visit_children(Node *node, bool flatten_lists, bool (*cb)(Node *, void *), void *ctx, bool *stopped);
 #endif							/* SIFT_HOST_PG_AGG_PLAN_PG_H */

@@ -110,9 +110,6 @@ typedef struct ApEvalValue
 	uint64 is_null;
 	uint64 ty;
 } ApEvalValue;
-extern SiftStatus sift_ap_eval_switch(void *expr, void *context, ApEvalValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_eval_expr(void *expr, void *context, ApEvalValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_exec_qual(void *expr, void *context, void *slot, uint64 *out, SiftErrBuf *err);
 typedef struct ApSlotInfo
 {
 	void *values;
@@ -121,30 +118,16 @@ typedef struct ApSlotInfo
 	uint64 is_null;
 	uint64 natts;
 } ApSlotInfo;
-extern SiftStatus sift_ap_slot_info(void *slot, int64 all, ApSlotInfo *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_slot_attr(void *slot, int64 att, ApEvalValue *out, SiftErrBuf *err);
 typedef struct ApMinimalTuple
 {
 	void *tuple;
 	uint64 len;
 } ApMinimalTuple;
-extern SiftStatus sift_ap_minimal_tuple(void *slot, ApMinimalTuple *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_scope_shell(void *shell, void *state, int64 write, void **out, SiftErrBuf *err);
 extern void *sift_ap_union_memo_slot(int slot);
 extern SiftStatus sift_ap_union_memo_publish(void *memo, void **published, void **context, SiftErrBuf *err);
 extern SiftStatus sift_ap_member_pairs_visit(SiftErrBuf *err);
-extern SiftStatus sift_ap_acc_combine(const void *call, void *into, const void *from, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_flags(const void *call, const void *vec, uint16 row, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_set_nan(void *acc, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_fsum_add(const void *call, void *acc, const void *vec, uint16 row, int64 *cols, int64 *top, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_fsum_set(void *acc, const int64 *cols, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_add_row(void *acc, const void *vec, uint16 row, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_combine(void *acc, const void *from, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_set_i128(void *acc, uint64 lo, int64 hi, SiftErrBuf *err);
-extern SiftStatus sift_ap_cell_narrow_int(const void *vec, uint16 row, int64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_small_side_visit(SiftErrBuf *err);
 extern SiftStatus sift_ap_join_explain(void *es, const void *stats, SiftErrBuf *err);
-extern SiftStatus sift_ap_join_catalog(uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_star_build(ApStarBuild *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_star_exec(ApStarExec *a, SiftErrBuf *err);
 typedef struct ApJsonScalar
@@ -155,14 +138,11 @@ typedef struct ApJsonScalar
 	bool scalar;
 	bool boolean;
 } ApJsonScalar;
-extern SiftStatus sift_ap_json_scalar(void *data, uint64 length, bool render, ApJsonScalar *out, SiftErrBuf *err);
 typedef struct ApRecordValue
 {
 	uint64 valid;
 	uint64 value;
 } ApRecordValue;
-extern SiftStatus sift_ap_parse_input(PGFunction input, void *text, ApRecordValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_session_zone(void *name, void **out, SiftErrBuf *err);
 typedef struct ApWindowInput
 {
 	const void *spec;
@@ -170,8 +150,6 @@ typedef struct ApWindowInput
 	void	   *carry;
 } ApWindowInput;
 extern SiftStatus sift_ap_window_run(void *context, const ApWindowInput *input, SiftWinEmit emit, void *arg, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_datebin_check(uint64 status, SiftErrBuf *err);
-extern SiftStatus sift_ap_bigint_overflow(SiftErrBuf *err);
 extern SiftStatus sift_ap_pipe_sink(void *pipe, void *batch, void *keys, void *args, SiftErrBuf *err);
 extern SiftStatus sift_ap_quals_keys(void *ops, void *quals, void *keys, void *count, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_zone_compile(void *ops, void *heap, void *index_quals, void *json_quals, void *context, void **out, SiftErrBuf *err);

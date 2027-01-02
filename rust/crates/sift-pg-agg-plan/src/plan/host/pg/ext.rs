@@ -23,7 +23,7 @@ use crate::pg::NodeOpt;
 use core::ffi::c_void;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub(crate) use sift_plan_ir::pg_ext_types::{
-    ApAttrType, ApColumnStats, ApDisabled, ApEvalValue, ApPathPrefix, ApRecordValue, ApSortCost, ApTypeLayout,
+    ApAttrType, ApColumnStats, ApDisabled, ApPathPrefix, ApRecordValue, ApSortCost, ApTypeLayout,
 };
 pg_direct!(pub(crate) type_base(oid: u32) -> u64 => u64::from(sift_pg_agg_abi::externs::getBaseType(oid)));
 pg_direct!(pub(crate) type_element(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_element_type(oid)));
@@ -277,33 +277,22 @@ pg_call!(record_input, sift_ap_record_input, (record: Borrowed, text: Borrowed, 
 pg_call!(record_value, sift_ap_record_value, (record: Borrowed, value:u64), ApRecordValue);
 type PipeFilter = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
 pg_call!(pipe_filter, sift_ap_pipe_filter, (pipe: ConstPtr, callback: PipeFilter, context: Ptr), Ptr);
-pg_action!(raise_error, sift_ap_raise_error, (error: Borrowed));
-pg_call!(extra_slot, sift_ap_extra_slot, (estate:Ptr, desc:Ptr), Ptr);
+pub use crate::ast_pg::exec_leaf::{clear_tuple, init_expr, single_slot, store_virtual};
+pub(crate) use crate::ast_pg::exec_leaf::{
+    copy_slot, custom_rescan, eval_expr, eval_switch, exec_qual, extra_slot, init_node, init_qual, minimal_tuple,
+    null_tuple, proc_node, project, raise_error, rescan, result_desc, route_callback, runtime_keys, scope_shell,
+    slot_attr, slot_info, store_minimal,
+};
 unsafe extern "C" {
     pub(crate) fn sift_ap_raise_reader() -> Ptr;
 }
-pg_call!(init_node, sift_ap_init_node, (plan:Ptr, estate:Ptr, flags:i64), Ptr);
-pg_call!(pub init_expr, sift_ap_init_expr, (expr:Ptr, state:Ptr), Ptr);
-pg_call!(init_qual, sift_ap_init_qual, (qual:Ptr, state:Ptr), Ptr);
-pg_call!(pub store_virtual, sift_ap_store_virtual, (slot:Ptr), Ptr);
-pg_call!(copy_slot, sift_ap_copy_slot, (dest:Ptr, src:Ptr), Ptr);
-pg_call!(project, sift_ap_project, (projection: Borrowed), Ptr);
-pg_call!(pub single_slot, sift_ap_single_slot, (desc:Ptr, minimal:i64), Ptr);
-pg_call!(null_tuple, sift_ap_null_tuple, (slot:Ptr), Ptr);
 pg_direct!(pub(crate) create_estate() -> Ptr => server::CreateExecutorState().cast());
 pg_direct!(pub(crate) store_ops(oid: u64, table: bool) -> Ptr => crate::hooks::sift_store_ops_require(oid as u32, table).cast_mut().cast());
 pg_direct!(pub(crate) table_slot(rel: Ptr) -> Ptr => server::table_slot_create(rel.cast(), ptr::null_mut()).cast());
 pg_direct!(pub(crate) standalone_context() -> Ptr => crate::plan::host::externs::CreateStandaloneExprContext().cast());
 pg_direct!(pub(crate) expr_context(estate: Ptr) -> Ptr => server::CreateExprContext(estate.cast()).cast());
-pg_call!(result_desc, sift_ap_result_desc, (state: Borrowed), Ptr);
-pg_call!(route_callback, sift_ap_route_callback, (), Ptr);
 pg_direct!(pub(crate) end_node(state: Ptr) -> () => server::ExecEndNode(state));
-pg_action!(rescan, sift_ap_rescan, (state:Ptr));
-pg_action!(runtime_keys, sift_ap_runtime_keys, (context:Ptr, keys:Ptr, count:i64));
-pg_action!(custom_rescan, sift_ap_custom_rescan, (state: Borrowed));
-pg_action!(pub clear_tuple, sift_ap_clear_tuple, (slot:Ptr));
 pg_direct!(pub drop_slot(slot: Ptr) -> () => server::ExecDropSingleTupleTableSlot(slot.cast()));
-pg_action!(store_minimal, sift_ap_store_minimal, (tuple: Borrowed, slot: Borrowed));
 pg_direct!(pub(crate) free_estate(estate: Ptr) -> () => externs::FreeExecutorState(estate.cast()));
 #[repr(C)]
 #[derive(Default)]
@@ -311,10 +300,6 @@ pub(crate) struct ApProcNode {
     pub(crate) slot: Ptr,
     pub(crate) is_null: *mut c_void,
 }
-pg_call!(proc_node, sift_ap_proc_node, (state:Ptr), ApProcNode);
-pg_call!(eval_switch, sift_ap_eval_switch, (expr:Ptr, context:Ptr), ApEvalValue);
-pg_call!(eval_expr, sift_ap_eval_expr, (expr:Ptr, context:Ptr), ApEvalValue);
-pg_call!(exec_qual, sift_ap_exec_qual, (expr:Ptr, context:Ptr, slot:Ptr), u64);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApSlotInfo {
@@ -324,16 +309,12 @@ pub(crate) struct ApSlotInfo {
     pub(crate) is_null: u64,
     pub(crate) natts: u64,
 }
-pg_call!(slot_info, sift_ap_slot_info, (slot:Ptr, all:i64), ApSlotInfo);
-pg_call!(slot_attr, sift_ap_slot_attr, (slot:Ptr, att:i64), ApEvalValue);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApMinimalTuple {
     pub(crate) tuple: Ptr,
     pub(crate) len: *mut c_void,
 }
-pg_call!(minimal_tuple, sift_ap_minimal_tuple, (slot:Ptr), ApMinimalTuple);
-pg_call!(scope_shell, sift_ap_scope_shell, (shell:Ptr, state:Ptr, write:i64), Ptr);
 
 #[repr(C)]
 #[derive(Default, Debug)]
@@ -344,20 +325,7 @@ pub(crate) struct ApJsonScalar {
     pub(crate) scalar: bool,
     pub(crate) boolean: bool,
 }
-unsafe extern "C" {
-    fn sift_ap_json_scalar(
-        data: *const u8,
-        length: u64,
-        render: bool,
-        out: *mut ApJsonScalar,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-pub(crate) fn json_scalar(data: &[u8], render: bool) -> Result<ApJsonScalar, SiftError> {
-    let mut out = ApJsonScalar::default();
-    crate::plan::host::invoke::host_call!(sift_ap_json_scalar(data.as_ptr(), data.len() as u64, render, &raw mut out))?;
-    Ok(out)
-}
+pub(crate) use crate::ast_pg::exec_leaf::json_scalar;
 pub type InputFunction = unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64;
 #[repr(C)]
 #[derive(Default)]
@@ -403,8 +371,7 @@ pg_call!(resolve_column, sift_ap_resolve_column, (ops: ConstPtr, expr: Ptr, nume
 pg_direct!(pub(crate) direct_function(function: InputFunction, datum: u64) -> u64 => sift_pg_agg_abi::externs::DirectFunctionCall1Coll(function,0,datum));
 pg_call!(parse_input, sift_ap_parse_input, (input: InputFunction, text: Ptr), ApRecordValue);
 pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);
-pg_action!(datebin_check, sift_ap_datebin_check, (status: u64));
-pg_action!(bigint_overflow, sift_ap_bigint_overflow, ());
+pub(crate) use crate::ast_pg::exec_leaf::{bigint_overflow, datebin_check};
 pub(crate) fn widen(value: u64) -> Result<f64, SiftError> {
     Ok(float4::wide(f32::from_bits(value as u32)))
 }

@@ -572,3 +572,380 @@ AP_PG_CALL(sift_ap_base_plan, (void *query, void *text, int options, void *param
     *out = sift_hybrid_plan_base(query, text, options, params)
 #endif
 )
+#include "bm25/runs.h"
+#include "bm25/segment/segment.h"
+#include "access/visibilitymap.h"
+#include "catalog/index.h"
+#include "optimizer/planner.h"
+#include "col/pg.h"
+#include "core/runtime.h"
+#include "core/sift.h"
+#define AP_U2P(x) ((void *) (uintptr_t) (x))
+extern void sift_ap_hyb_pathlist(PlannerInfo *r, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
+extern void sift_ap_hyb_upper_paths(PlannerInfo *r, UpperRelationKind s, RelOptInfo *in, RelOptInfo *out, void *ex);
+typedef struct ApHybShell
+{
+	CustomScanState css;
+	void	   *rs;
+	SiftRsOwned *rs_owned;
+	IndexInfo  *iinfo;
+	TupleTableSlot *heapslot;
+	ItemPointerData out_tid;
+	SiftVis		vis;
+	SiftPar		par;
+	SiftHybridStore store;
+	SiftStoreSchema tsch;
+	Buffer		vmbuf;
+	SiftMatchKeys matches;
+	SiftPageMatch pm;
+	SiftAggScanStats fstats;
+	SiftAggParOwner owner;
+	SiftAggParShape shape;
+	SiftAggParEngine eng;
+	SiftHybridStats stats, a_stats;
+} ApHybShell;
+static set_rel_pathlist_hook_type ap_prev_hyb_pathlist_hook;
+static create_upper_paths_hook_type ap_prev_hyb_upper_hook;
+static planner_hook_type ap_prev_hyb_planner_hook;
+static bool ap_semi_planning = false;
+static ApHybShell *ap_cur_par_shell;
+void
+sift_ap_s1_call(uint32 entry, S1Io *io)
+{
+	SIFT_RS_CALL(NULL, sift_rs_s1_call(entry, io, &_sift_eb));
+}
+static inline uint64
+ap_s1_call(uint32 entry, uint64 a0, uint64 a1, uint64 a2, uint64 a3, uint64 a4, uint64 a5, int64 i0, int64 i1)
+{
+	S1Io		io = {.subject = a0, .input = a1, .context = a2, .target = a3, .data = a4, .callback = a5, .mode = i0, .detail = i1};
+	sift_ap_s1_call(entry, &io);
+	return io.out[0];
+}
+bool sift_ap_semi_planning(void) { return ap_semi_planning; }
+text *
+ap_hyb_index_text(void *arg)
+{
+	ApHybShell *sh = (ApHybShell *) arg;
+	Datum		v[INDEX_MAX_KEYS];
+	bool		nu[INDEX_MAX_KEYS];
+	FormIndexDatum(sh->iinfo, sh->heapslot, sh->css.ss.ps.state, v, nu);
+	return nu[0] ? NULL : DatumGetTextPP(v[0]);
+}
+void ap_hyb_store_quals(void *a, SiftHybridSink s, void *sa) { (void) ap_s1_call(239, SIFT_U64_PTR(a), SIFT_U64_PTR(s), SIFT_U64_PTR(sa), 0, 0, 0, 0, 0); }
+static void ap_hyb_store_bridge(void *a, const SiftTidBridge *br, SiftHybridSink s, void *sa, SiftHybridStats *st) { (void) ap_s1_call(239, SIFT_U64_PTR(a), SIFT_U64_PTR(br), SIFT_U64_PTR(s), SIFT_U64_PTR(sa), SIFT_U64_PTR(st), 0, 1, 0); }
+static void ap_hyb_vis_batch(void *a, const SiftHybridBatch *b, uint64 *l) { (void) ap_s1_call(241, SIFT_U64_PTR(a), SIFT_U64_PTR(b), SIFT_U64_PTR(l), 0, 0, 0, 0, 0); }
+static bool ap_hyb_heap_chk(void *a, SiftKey k, bool q) { return ap_s1_call(237, SIFT_U64_PTR(a), k, 0, 0, 0, 0, q, 0) != 0; }
+bool ap_hyb_ver_a(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 0, w) != 0; }
+bool ap_hyb_ver_b(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 1, w) != 0; }
+bool ap_hyb_ver_pt(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 2, w) != 0; }
+bool ap_hyb_ver_rest(void *a, ItemPointer t, bool w, text **d) { return ap_s1_call(238, SIFT_U64_PTR(a), SIFT_U64_PTR(t), SIFT_U64_PTR(d), 0, 0, 0, 3, w) != 0; }
+static bool ap_hyb_next_cand(void *a, SiftKey *k, float4 *s) { return ap_s1_call(240, SIFT_U64_PTR(a), SIFT_U64_PTR(k), SIFT_U64_PTR(s), 0, 0, 0, 0, 0) != 0; }
+static bool ap_hyb_next_hit(void *a, SiftKey *k, float4 *s) { return ap_s1_call(240, SIFT_U64_PTR(a), SIFT_U64_PTR(k), SIFT_U64_PTR(s), 0, 0, 0, 1, 0) != 0; }
+static bool ap_hyb_match_pages(void *a, BlockNumber *b, uint64 *m) { return ap_s1_call(257, SIFT_U64_PTR(a), SIFT_U64_PTR(b), SIFT_U64_PTR(m), 0, 0, 0, 1, 0) != 0; }
+static void ap_hyb_row_sink(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(256, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 0, 0); }
+void ap_hyb_or_scan(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(256, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 1, 0); }
+static void ap_hyb_fold_sink(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(267, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 0, 0); }
+void ap_hyb_or_agg(void *a, const SiftHybridBatch *b) { (void) ap_s1_call(267, SIFT_U64_PTR(a), SIFT_U64_PTR(b), 0, 0, 0, 0, 1, 0); }
+SiftHybridSink sift_ap_hyb_sink_of(void *sink) { return (SiftHybridSink) sink; }
+bool ap_hyb_agg_recheck(void *a, uint64 k) { return ap_hyb_heap_chk(a, k, true); }
+static bool ap_hyb_vetted_later(void *a pg_attribute_unused(), SiftKey k pg_attribute_unused(), bool q pg_attribute_unused()) { return true; }
+bool ap_hyb_par_sb(void *a, uint32 *lo, uint32 *hi) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(lo), SIFT_U64_PTR(hi), 0, 0, 0, 1, 0) != 0; }
+static bool ap_hyb_par_hit(void *a, SiftKey *k, float4 *s) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(k), SIFT_U64_PTR(s), 0, 0, 0, 2, 0) != 0; }
+static void ap_hyb_par_morsel(void *l, const SiftMorsel *m, SiftAggParWorkerStats *s pg_attribute_unused()) { (void) ap_s1_call(266, SIFT_U64_PTR(ap_cur_par_shell), SIFT_U64_PTR(sift_agg_par_local_group(l)), m->first, m->n, 0, 0, 0, 0); }
+static bool ap_hyb_iter_page(void *a, BlockNumber *blk, uint64 *m) { return ap_s1_call(266, SIFT_U64_PTR(a), SIFT_U64_PTR(blk), SIFT_U64_PTR(m), 0, 0, 0, 3, 0) != 0; }
+static Plan *
+ap_hyb_plan_path(PlannerInfo *r, RelOptInfo *rel, CustomPath *b, List *tl, List *cl, List *cp pg_attribute_unused())
+{
+	return AP_U2P(ap_s1_call(212, SIFT_U64_PTR(r), SIFT_U64_PTR(rel), SIFT_U64_PTR(b), SIFT_U64_PTR(tl),
+							 SIFT_U64_PTR(cl), 0, 0, 0));
+}
+static Plan *
+ap_hyb_agg_plan_path(PlannerInfo *r, RelOptInfo *rel pg_attribute_unused(), CustomPath *b, List *tl,
+					 List *cl pg_attribute_unused(), List *cp pg_attribute_unused())
+{
+	return AP_U2P(ap_s1_call(213, SIFT_U64_PTR(r), SIFT_U64_PTR(b), SIFT_U64_PTR(tl), 0, 0, 0, 0, 0));
+}
+static const CustomPathMethods ap_hyb_path_methods = {"Sift Hybrid Scan", ap_hyb_plan_path, NULL};
+static const CustomPathMethods ap_hyb_agg_path_methods = {"Sift Hybrid Aggregate", ap_hyb_agg_plan_path, NULL};
+static bool ap_hyb_recheck(ScanState *ss pg_attribute_unused(), TupleTableSlot *s pg_attribute_unused()) { return true; }
+#define AP_HYB_EXEC_FNS(pfx, b) \
+	static TupleTableSlot *pfx##_next(ScanState *ss) { return AP_U2P(ap_s1_call((b) + 1, SIFT_U64_PTR(ss), SIFT_U64_PTR(ss->ss_ScanTupleSlot), 0, 0, 0, 0, 0, 0)); } \
+	static void pfx##_begin(CustomScanState *n, EState *e, int f pg_attribute_unused()) { (void) ap_s1_call((b), SIFT_U64_PTR(n), SIFT_U64_PTR(e), 0, 0, 0, 0, 0, 0); } \
+	static void pfx##_rescan(CustomScanState *n) { (void) ap_s1_call((b) + 2, SIFT_U64_PTR(n), 0, 0, 0, 0, 0, 0, 0); } \
+	static void pfx##_end(CustomScanState *n) { (void) ap_s1_call((b) + 3, SIFT_U64_PTR(n), 0, 0, 0, 0, 0, 0, 0); } \
+	static void pfx##_explain(CustomScanState *n, List *a, ExplainState *e) { (void) ap_s1_call((b) + 4, SIFT_U64_PTR(n), SIFT_U64_PTR(a), SIFT_U64_PTR(e), 0, 0, 0, 0, 0); } \
+	static Size pfx##_est(CustomScanState *n, ParallelContext *p) { return (Size) ap_s1_call((b) + 5, SIFT_U64_PTR(n), SIFT_U64_PTR(p), 0, 0, 0, 0, 0, 0); } \
+	static void pfx##_init_dsm(CustomScanState *n, ParallelContext *p, void *c) { (void) ap_s1_call((b) + 5, SIFT_U64_PTR(n), SIFT_U64_PTR(p), SIFT_U64_PTR(c), 0, 0, 0, 1, 0); } \
+	static void pfx##_reinit_dsm(CustomScanState *n, ParallelContext *p, void *c) { (void) ap_s1_call((b) + 5, SIFT_U64_PTR(n), SIFT_U64_PTR(p), SIFT_U64_PTR(c), 0, 0, 0, 2, 0); } \
+	static void pfx##_worker(CustomScanState *n, shm_toc *t pg_attribute_unused(), void *c) { (void) ap_s1_call((b) + 5, SIFT_U64_PTR(n), 0, SIFT_U64_PTR(c), 0, 0, 0, 3, 0); }
+AP_HYB_EXEC_FNS(ap_hyb_scan, 250)
+AP_HYB_EXEC_FNS(ap_hyb_agg, 260)
+static TupleTableSlot *ap_hyb_scan_exec(CustomScanState *n) { return ExecScan(&n->ss, ap_hyb_scan_next, ap_hyb_recheck); }
+static void ap_hyb_agg_shut(CustomScanState *n) { (void) ap_s1_call(265, SIFT_U64_PTR(n), 0, 0, 0, 0, 0, 4, 0); }
+static TupleTableSlot *
+ap_hyb_agg_exec(CustomScanState *n)
+{
+	MemoryContext old = CurrentMemoryContext;
+	TupleTableSlot *s = ExecScan(&n->ss, ap_hyb_agg_next, ap_hyb_recheck);
+	MemoryContextSwitchTo(old);
+	return s;
+}
+static const CustomExecMethods ap_hyb_exec_m = {.CustomName = "Sift Hybrid Scan",
+												.BeginCustomScan = ap_hyb_scan_begin,
+												.ExecCustomScan = ap_hyb_scan_exec,
+												.EndCustomScan = ap_hyb_scan_end,
+												.ReScanCustomScan = ap_hyb_scan_rescan,
+												.ExplainCustomScan = ap_hyb_scan_explain,
+												.EstimateDSMCustomScan = ap_hyb_scan_est,
+												.InitializeDSMCustomScan = ap_hyb_scan_init_dsm,
+												.ReInitializeDSMCustomScan = ap_hyb_scan_reinit_dsm,
+												.InitializeWorkerCustomScan = ap_hyb_scan_worker};
+static const CustomExecMethods ap_hyb_agg_exec_m = {.CustomName = "Sift Hybrid Aggregate",
+													.BeginCustomScan = ap_hyb_agg_begin,
+													.ExecCustomScan = ap_hyb_agg_exec,
+													.EndCustomScan = ap_hyb_agg_end,
+													.ReScanCustomScan = ap_hyb_agg_rescan,
+													.ExplainCustomScan = ap_hyb_agg_explain,
+													.EstimateDSMCustomScan = ap_hyb_agg_est,
+													.InitializeDSMCustomScan = ap_hyb_agg_init_dsm,
+													.ReInitializeDSMCustomScan = ap_hyb_agg_reinit_dsm,
+													.InitializeWorkerCustomScan = ap_hyb_agg_worker,
+													.ShutdownCustomScan = ap_hyb_agg_shut};
+SIFT_CSCAN_CREATE_STATE(ap_hyb_create, ApHybShell, ap_hyb_exec_m, NULL)
+SIFT_CSCAN_CREATE_STATE(ap_hyb_agg_create, ApHybShell, ap_hyb_agg_exec_m, NULL)
+const CustomScanMethods sift_hybrid_plan_methods = {"Sift Hybrid Scan", ap_hyb_create};
+const CustomScanMethods sift_hybrid_agg_plan_methods = {"Sift Hybrid Aggregate", ap_hyb_agg_create};
+const SiftHybridHeapCheck sift_ap_hyb_vetted_later = ap_hyb_vetted_later;
+const SiftHybridHeapCheck sift_ap_hyb_heap_chk = ap_hyb_heap_chk;
+const SiftHybridBatchCheck sift_ap_hyb_vis_batch = ap_hyb_vis_batch;
+const SiftHybridHitFn sift_ap_hyb_next_hit = ap_hyb_next_hit;
+const SiftHybridHitFn sift_ap_hyb_next_cand = ap_hyb_next_cand;
+const SiftHybridPageFn sift_ap_hyb_match_pages = ap_hyb_match_pages;
+const SiftHybridHitFn sift_ap_hyb_par_hit = ap_hyb_par_hit;
+const SiftHybridSink sift_ap_hyb_fold_sink = ap_hyb_fold_sink;
+const SiftHybridPageFn sift_ap_hyb_iter_page = ap_hyb_iter_page;
+const SiftHybridSink sift_ap_hyb_row_sink = ap_hyb_row_sink;
+const SiftHybridSink sift_ap_hyb_or_scan = ap_hyb_or_scan;
+const SiftHybridSink sift_ap_hyb_or_agg = ap_hyb_or_agg;
+bool (*const sift_ap_hyb_agg_recheck) (void *, uint64) = ap_hyb_agg_recheck;
+bool (*const sift_ap_hyb_par_sb) (void *, uint32 *, uint32 *) = ap_hyb_par_sb;
+text *(*const sift_ap_hyb_index_text) (void *) = ap_hyb_index_text;
+bool (*const sift_ap_hyb_ver_a) (void *, ItemPointer, bool, text **) = ap_hyb_ver_a;
+bool (*const sift_ap_hyb_ver_b) (void *, ItemPointer, bool, text **) = ap_hyb_ver_b;
+bool (*const sift_ap_hyb_ver_pt) (void *, ItemPointer, bool, text **) = ap_hyb_ver_pt;
+bool (*const sift_ap_hyb_ver_rest) (void *, ItemPointer, bool, text **) = ap_hyb_ver_rest;
+void *
+sift_ap_s1_cb(uint32 idx)
+{
+	static void *const tbl[] = {
+		(void *) &ap_hyb_path_methods, (void *) &ap_hyb_agg_path_methods, (void *) &sift_hybrid_plan_methods, (void *) &sift_hybrid_agg_plan_methods, NULL,
+		ap_hyb_ver_a, ap_hyb_ver_b, ap_hyb_ver_pt, ap_hyb_ver_rest, sift_par_next_range, ap_hyb_par_sb,
+		[21] = ap_hyb_agg_recheck, ap_hyb_or_agg, ap_hyb_or_scan, ap_hyb_store_quals, ap_hyb_store_bridge, ap_hyb_index_text, ap_hyb_par_morsel
+	};
+	return idx < lengthof(tbl) ? tbl[idx] : NULL;
+}
+PlannedStmt *
+sift_hybrid_plan_base(SIFT_PLANNER_PARAMS)
+{
+	SIFT_PLAN_COUNT(plan_passes);
+	return ap_prev_hyb_planner_hook ? ap_prev_hyb_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+}
+static PlannedStmt *
+ap_semi_planner(SIFT_PLANNER_PARAMS)
+{
+	S1Io		io = {.subject = SIFT_U64_PTR(parse), .input = SIFT_U64_PTR(boundParams)};
+	Query	   *alt;
+	PlannedStmt *std, *hyb;
+	bool		outer;
+	sift_ap_s1_call(214, &io);
+	alt = AP_U2P(io.out[0]);
+	std = io.out[1] ? NULL : sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
+	if (!alt)
+		return std;
+	outer = ap_semi_planning;
+	ap_semi_planning = true;
+	PG_TRY();
+	{
+		hyb = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+	}
+	PG_FINALLY();
+	{
+		ap_semi_planning = outer;
+	}
+	PG_END_TRY();
+	return ap_s1_call(215, SIFT_U64_PTR(hyb->planTree), SIFT_U64_PTR(std ? std->planTree : NULL), 0, 0, 0, 0, 0, 0) ? hyb : (std ? std : sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse)));
+}
+static void
+ap_hyb_pathlist_hook(PlannerInfo *r, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
+{
+	if (ap_prev_hyb_pathlist_hook)
+		ap_prev_hyb_pathlist_hook(r, rel, rti, rte);
+	sift_ap_hyb_pathlist(r, rel, rti, rte);
+}
+static void
+ap_hyb_upper_hook(PlannerInfo *r, UpperRelationKind s, RelOptInfo *in, RelOptInfo *out, void *ex)
+{
+	if (ap_prev_hyb_upper_hook)
+		ap_prev_hyb_upper_hook(r, s, in, out, ex);
+	sift_ap_hyb_upper_paths(r, s, in, out, ex);
+}
+void
+sift_hybrid_init(void)
+{
+	RegisterCustomScanMethods(&sift_hybrid_plan_methods);
+	RegisterCustomScanMethods(&sift_hybrid_agg_plan_methods);
+	ap_prev_hyb_planner_hook = planner_hook;
+	planner_hook = ap_semi_planner;
+	ap_prev_hyb_pathlist_hook = set_rel_pathlist_hook;
+	set_rel_pathlist_hook = ap_hyb_pathlist_hook;
+	ap_prev_hyb_upper_hook = create_upper_paths_hook;
+	create_upper_paths_hook = ap_hyb_upper_hook;
+}
+typedef struct ApHybridFields
+{
+	void	   *rs;
+	void	   *rs_owned;
+	void	   *iinfo;
+	void	   *heapslot;
+	void	   *tsch;
+	void	   *owner;
+	void	   *shape;
+	void	   *eng;
+	void	   *store;
+	void	   *fstats;
+	void	   *par;
+	void	   *vmbuf;
+	void	   *matches;
+	void	   *vis;
+	void	   *out_tid;
+	uint64		sb_pages;
+} ApHybridFields;
+ApHybridFields sift_ap_hybrid_fields(void *shell);
+ApHybridFields
+sift_ap_hybrid_fields(void *shell)
+{
+	ApHybShell *sh = shell;
+	return (ApHybridFields) {
+		.rs = &sh->rs,
+		.rs_owned = &sh->rs_owned,
+		.iinfo = &sh->iinfo,
+		.heapslot = &sh->heapslot,
+		.tsch = &sh->tsch,
+		.owner = &sh->owner,
+		.shape = &sh->shape,
+		.eng = &sh->eng,
+		.store = &sh->store,
+		.fstats = &sh->fstats,
+		.par = &sh->par,
+		.vmbuf = &sh->vmbuf,
+		.matches = &sh->matches,
+		.vis = &sh->vis,
+		.out_tid = &sh->out_tid,
+		.sb_pages = SIFT_SB_PAGES
+	};
+}
+static void
+ap_e_s1_exec(ApStarExec *a)
+{
+	uint64		sub = a->action;
+	void	   *p0 = a->state, *p1 = a->input, *p2 = a->context, *p3 = a->output;
+	if (sub == 3)
+	{
+		SiftStarLazy *lz = (SiftStarLazy *) p0;
+		if (a->kind == 7)
+			a->action = ItemPointerIsValid((ItemPointerData *) p1) && table_tuple_fetch_row_version(lz->heap, (ItemPointerData *) p1, lz->snapshot, lz->slot);
+		else if (a->kind == 10)
+			a->kind = ApplySortComparator((Datum) a->value, a->flags != 0, (Datum) a->count, a->size != 0, &lz->tb_ssup[a->limit]);
+		else if (a->index == 1)
+			a->action = table_scan_getnextslot((TableScanDesc) p0, ForwardScanDirection, (TupleTableSlot *) p1);
+		else
+		{
+			table_endscan((TableScanDesc) p1);
+			a->state = ((SiftAggFirstRow *) p0)->qual;
+		}
+	}
+	else if (sub == 4)
+	{
+		ApHybShell *sh = (ApHybShell *) p0;
+		int64		k = a->kind;
+		if (k == 0)
+		{
+			CustomScan *cs = (CustomScan *) sh->css.ss.ps.plan;
+			TupleTableSlot *sl = sh->css.ss.ss_ScanTupleSlot;
+			uint64 p[24] = {SIFT_U64_PTR(sh->rs),
+							SIFT_U64_PTR(cs),
+							SIFT_U64_PTR(sh->css.ss.ss_currentRelation),
+							SIFT_U64_PTR(sh->css.ss.ps.state),
+							SIFT_U64_PTR(cs->custom_private),
+							SIFT_U64_PTR(cs->custom_exprs),
+							SIFT_U64_PTR(cs->custom_scan_tlist),
+							SIFT_U64_PTR(sh->css.ss.ps.state->es_query_cxt),
+							SIFT_U64_PTR(&sh->vis),
+							SIFT_U64_PTR(&sh->par),
+							SIFT_U64_PTR(&sh->matches),
+							SIFT_U64_PTR(&sh->pm),
+							SIFT_U64_PTR(&sh->stats),
+							SIFT_U64_PTR(&sh->out_tid),
+							SIFT_U64_PTR(sl),
+							SIFT_U64_PTR(sl->tts_values),
+							SIFT_U64_PTR(sl->tts_isnull),
+							(uint64) sl->tts_tupleDescriptor->natts,
+							SIFT_U64_PTR(sh->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory),
+							(uint64) (int64) work_mem,
+							SIFT_U64_PTR(&sh->a_stats),
+							SIFT_U64_PTR(&sh->vmbuf),
+							SIFT_U64_PTR(sh->css.ss.ps.state->es_snapshot),
+							(uint64) cs->scan.scanrelid | ((uint64) cs->scan.plan.parallel_aware << 32)};
+			memcpy(p1, p, sizeof(p));
+			a->state = sh->rs;
+		}
+		else if (k == 8)
+		{
+			SiftArrQuery *aq = MemoryContextAllocZero((MemoryContext) p1, sizeof(SiftArrQuery));
+			sift_phase_visit(sift_resource_id(agg_hybrid_arrays, eval_array_visits, count));
+			aq->kind = (SiftArrKind) a->count;
+			*a = (ApStarExec) {.state = array_create_iterator(DatumGetArrayTypeP((Datum) a->flags), 0, NULL), .input = aq};
+		}
+		else if (k == 9 && a->value == 2)
+		{
+			dsa_area   *dsa = sh->css.ss.ps.state->es_query_dsa;
+			dsa_pointer dp;
+			if ((Size) a->count > sh->shape.shared_bytes)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("hybrid directory exceeds the reserved parallel layout"),
+						 errhint("Set max_parallel_workers_per_gather = 0 for this query.")));
+			dp = dsa ? dsa_allocate_extended(dsa, (Size) a->count, DSA_ALLOC_NO_OOM) : InvalidDsaPointer;
+			if (DsaPointerIsValid(dp))
+			{
+				if (a->count > 0 && p1 != NULL)
+					memcpy(dsa_get_address(dsa, dp), p1, (Size) a->count);
+				a->state = dsa_get_address(dsa, dp);
+			}
+			a->action = (uint64) dp;
+		}
+		else if (k == 9 && a->value == 3)
+		{
+			MemoryContext old = MemoryContextSwitchTo((MemoryContext) a->slot);
+			ApHybShell *prev = ap_cur_par_shell;
+			bool		got = false;
+			ap_cur_par_shell = sh;
+			PG_TRY();
+			{
+				got = sift_agg_par_next((SiftAggParRun *) p3, ((TupleTableSlot *) p2)->tts_values, ((TupleTableSlot *) p2)->tts_isnull);
+			}
+			PG_CATCH();
+			{
+				ap_cur_par_shell = prev;
+				MemoryContextSwitchTo(old);
+				PG_RE_THROW();
+			}
+			PG_END_TRY();
+			ap_cur_par_shell = prev;
+			MemoryContextSwitchTo(old);
+			a->state = p3;
+			a->action = got;
+		}
+		else if (k == 10 && a->value == 8)
+			a->action = IsMVCCSnapshot(sh->css.ss.ps.state->es_snapshot) && VM_ALL_VISIBLE((Relation) p1, (BlockNumber) a->size, &sh->vmbuf);
+	}
+}
+AP_PG_CALL(sift_ap_star_exec, (ApStarExec *a, SiftErrBuf *err), ap_e_s1_exec(a))

@@ -23,6 +23,7 @@
 #include "core/ffi.h"
 #include "core/runtime.h"
 #include "postgres/pg_exec_group.h"
+#include "postgres/pg_plan.h"
 #include "postgres/ffi.h"
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -648,3 +649,224 @@ uint64 sift_pg_plan_read_stat_add(const void *p0, const void *p1) {
 	sift_stat_add((SiftStat) (uintptr_t) p0, (int64) (uintptr_t) p1);
 	return IsParallelWorker();
 }
+#include "catalog/pg_aggregate.h"
+#include "catalog/pg_proc.h"
+#include "agg/gen/gen.h"
+#include "col/pg.h"
+#include "core/runtime.h"
+#include "core/sift.h"
+#include "agg/gen/gen.h"
+#include "postgres/callbacks/plan.h"
+#define AP_UNION_MEMO_N 8
+typedef struct ApUnionMemberMemo
+{
+	SiftScopeMemoSlot memo;
+	Oid			index;
+	int32		ord;
+	int64		key;
+	SiftScopeLeg legs[2];
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS];
+	uint32		n;
+	int64	   *members;
+} ApUnionMemberMemo;
+static ApUnionMemberMemo ap_union_memo[AP_UNION_MEMO_N];
+static SiftRing ap_union_memo_ring;
+static SiftScopeMemoRing ap_union_memo_rg = SIFT_SCOPE_MEMO_RING(ap_union_memo);
+static const SiftCacheKind ap_union_memo_kind = SIFT_SCOPE_MEMO_KIND("scope_union_members", &ap_union_memo_rg);
+static bool ap_union_memo_reg = false;
+typedef struct ApScopeShell
+{
+	CustomScanState css;
+	void	   *rs;
+} ApScopeShell;
+static void
+ap_un_raise_read(const void *arg, int col)
+{
+	sift_error_throw(((ErrorData *const *) arg)[col]);
+}
+void *sift_ap_raise_reader(void) { return (void *) ap_un_raise_read; }
+static void
+ap_recfn_open_body(SiftAggRecFn *f, Datum doc, MemoryContext cx, bool is_members)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	Jsonb	   *jb = is_members ? DatumGetJsonbP(doc) : NULL;
+	JsonbValue	v;
+	if (jb != NULL && JB_ROOT_IS_ARRAY(jb) && !JB_ROOT_IS_SCALAR(jb))
+	{
+		f->jb = jb;
+		f->jrem = JB_ROOT_COUNT(jb);
+		if (f->jrem > 0)
+		{
+			f->jit = JsonbIteratorInit(&jb->root);
+			(void) JsonbIteratorNext(&f->jit, &v, true);
+		}
+		MemoryContextSwitchTo(old);
+		return;
+	}
+	{
+		LOCAL_FCINFO(fcinfo, 1);
+		Datum		d;
+		f->rsinfo = (ReturnSetInfo) {.type = T_ReturnSetInfo, .econtext = f->econtext, .expectedDesc = f->desc, .allowedModes = (int) SFRM_Materialize, .returnMode = SFRM_ValuePerCall, .isDone = ExprSingleResult};
+		f->econtext->ecxt_per_query_memory = cx;
+		f->flinfo.fn_mcxt = cx;
+		f->flinfo.fn_extra = NULL;
+		InitFunctionCallInfoData(*fcinfo, &f->flinfo, 1, InvalidOid, NULL, (Node *) &f->rsinfo);
+		fcinfo->args[0] = (NullableDatum) {doc, false};
+		d = FunctionCallInvoke(fcinfo);
+		if (f->rsinfo.setResult == NULL && f->rsinfo.isDone == ExprMultipleResult)
+		{
+			Tuplestorestate *ts = tuplestore_begin_heap(false, false, work_mem);
+			while (f->rsinfo.isDone == ExprMultipleResult)
+			{
+				ExecClearTuple(f->slot);
+				f->slot->tts_values[0] = d;
+				f->slot->tts_isnull[0] = fcinfo->isnull;
+				tuplestore_puttupleslot(ts, ExecStoreVirtualTuple(f->slot));
+				InitFunctionCallInfoData(*fcinfo, &f->flinfo, 1, InvalidOid, NULL, (Node *) &f->rsinfo);
+				fcinfo->args[0] = (NullableDatum) {doc, false};
+				d = FunctionCallInvoke(fcinfo);
+			}
+			f->rsinfo.setResult = ts;
+			f->flinfo.fn_extra = NULL;
+		}
+	}
+	MemoryContextSwitchTo(old);
+}
+static ErrorData *
+ap_record_call(SiftAggRecFn *f, Datum value, MemoryContext context, bool open_record, bool ordinal)
+{
+	ErrorData  *volatile caught = NULL;
+	SIFT_PG_TRY_QUIET();
+	{
+		if (open_record)
+			ap_recfn_open_body(f, (Datum) value, (MemoryContext) context, ordinal != 0);
+		else
+		{
+			LOCAL_FCINFO(fcinfo, 1);
+			InitFunctionCallInfoData(*fcinfo, &f->vfn, 1, InvalidOid, NULL, NULL);
+			fcinfo->args[0] = (NullableDatum) {(Datum) value, false};
+			(void) FunctionCallInvoke(fcinfo);
+		}
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
+			PG_RE_THROW();
+		{
+			MemoryContext old = MemoryContextSwitchTo((MemoryContext) context);
+			caught = CopyErrorData();
+			MemoryContextSwitchTo(old);
+			FlushErrorState();
+			if (open_record)
+			{
+				f->rsinfo.setResult = NULL;
+				f->flinfo.fn_extra = NULL;
+				f->jb = NULL;
+				f->jit = NULL;
+				f->jrem = 0;
+			}
+		}
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return caught;
+}
+AP_PG_CALL(
+	sift_ap_record_open, (void *record, uint64 value, void *context, int64 ordinal, void *error, SiftErrBuf *err),
+	if (!error)
+		ap_recfn_open_body(record, value, context, ordinal);
+	else {
+		ErrorData *caught = ap_record_call(record, value, context, true, ordinal);
+		if (caught)
+			*(ErrorData **) error = caught;
+	})
+AP_PG_CALL(sift_ap_record_check, (void *record, uint64 value, void *context, void **out, SiftErrBuf *err),
+	*out=ap_record_call(record,value,context,false,false))
+AP_PG_CALL(sift_ap_record_input, (void *record, void *text, int64 index, ApRecordInput *out, SiftErrBuf *err),
+		   SiftAggRecFn *f = record;
+		   ErrorSaveContext es = {.type = T_ErrorSaveContext, .details_wanted = true};
+		   Datum value = 0;
+		   bool ok = InputFunctionCallSafe(&f->vin[index], text, f->vio[index], -1, (Node *) &es, &value);
+		   *out = (ApRecordInput){es.error_data, ok, value})
+AP_PG_CALL(sift_ap_record_value, (void *record, uint64 value, ApRecordValue *out, SiftErrBuf *err),
+		   SiftAggRecFn *f = record;
+		   LOCAL_FCINFO(fcinfo, 2);
+		   InitFunctionCallInfoData(*fcinfo, &f->vfn, 2, InvalidOid, NULL, NULL);
+		   fcinfo->args[0] = (NullableDatum){value, false};
+		   fcinfo->args[1] = (NullableDatum){f->empty_path, false};
+		   out->value = FunctionCallInvoke(fcinfo);
+		   out->valid = !fcinfo->isnull)
+void *
+sift_ap_union_memo_slot(int slot)
+{
+	return &ap_union_memo[slot];
+}
+static void
+ap_union_memo_publish(ApUnionMemberMemo *memo, void **published, MemoryContext *context)
+{
+	ApUnionMemberMemo *m = memo != NULL ? memo : &ap_union_memo[SIFT_RING_SLOT(ap_union_memo_ring, AP_UNION_MEMO_N)];
+	MemoryContext mcx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope union members");
+	sift_scope_memo_register(&ap_union_memo_reg, &ap_union_memo_kind);
+	*published = sift_scope_memo_publish(&m->memo, mcx) ? m : NULL;
+	*context = mcx;
+}
+/* op 409: Irreducible PlanBridge Exec/Window/Marker leaves */
+typedef struct ApWinRunFeed
+{
+	SiftAggSource *src;
+	const SiftAggWindowSpec *spec;
+	SiftWinCarry *carry;
+	SiftAggBatch b;
+} ApWinRunFeed;
+struct SiftAggWindowRun
+{
+	SiftWindowExec *w;
+	ApWinRunFeed fd;
+};
+static bool
+ap_win_feed_next(void *p, SiftWinBatch *o)
+{
+	ApWinRunFeed *fd = p;
+	const SiftAggWindowSpec *s = fd->spec;
+	if (!fd->src->next(fd->src, &fd->b))
+		return false;
+	if (fd->carry)
+		sift_win_carry_put(fd->carry, &fd->b);
+	o->n = fd->b.n;
+	o->tag = fd->b.tag;
+	o->mask = fd->b.mask;
+	for (int i = 0; i < s->win.n_part; i++)
+		o->part[i] = &fd->b.col[s->part_slot[i]];
+	for (int i = 0; i < s->win.n_ord; i++)
+		o->ord[i] = &fd->b.col[s->ord_slot[i]];
+	for (int f = 0; f < s->win.n_funcs; f++)
+	{
+		o->arg[f] = s->arg_slot[f] >= 0 ? &fd->b.col[s->arg_slot[f]] : NULL;
+		o->arg2[f] = s->arg2_slot[f] >= 0 ? &fd->b.col[s->arg2_slot[f]] : NULL;
+	}
+	return true;
+}
+static void ap_win_feed_skip(void *p, const int64 *k, const bool *n) { ((ApWinRunFeed *) p)->src->skip(((ApWinRunFeed *) p)->src, k, n); }
+AP_PG_CALL(sift_ap_window_run, (void *context, const ApWindowInput *input, SiftWinEmit emit, void *arg, void **out, SiftErrBuf *err),
+	SiftAggWindowRun *r = MemoryContextAllocAligned(context, sizeof(*r), _Alignof(SiftAggWindowRun), MCXT_ALLOC_ZERO);
+	r->fd = (ApWinRunFeed) {.src = input->source, .spec = input->spec, .carry = input->carry};
+	r->w = sift_window_create(context, &r->fd.spec->win, (uint64) work_mem * 1024 / 4,
+							  ap_win_feed_next, r->fd.src->skip ? ap_win_feed_skip : NULL,
+							  &r->fd, emit, arg);
+	*out = r;
+)
+AP_PG_CALL(sift_ap_union_memo_publish, (void *memo, void **published, void **context, SiftErrBuf *err),
+		   ap_union_memo_publish(memo, published, (MemoryContext *) context))
+AP_PG_CALL(sift_ap_member_pairs_visit, (SiftErrBuf *err),
+		   sift_phase_visit(sift_resource_id(scope_members_lookup, member_pairs_visits, count)))
+AP_PG_CALL(sift_ap_small_side_visit, (SiftErrBuf *err),
+		   sift_phase_visit(sift_resource_id(agg_join_collect, small_side_visits, count)))
+AP_PG_CALL(sift_ap_join_explain, (void *es, const void *stats, SiftErrBuf *err),
+		   sift_agg_explain(es, stats, sift_simd_level_name(sift_cpu.active), 0, 0))
+AP_PG_CALL(sift_ap_parse_input, (PGFunction input, void *text, ApRecordValue *out, SiftErrBuf *err),
+	ErrorSaveContext esc = {.type = T_ErrorSaveContext};
+	Datum value = 0;
+	out->valid = DirectInputFunctionCallSafe(input, (char *) text, InvalidOid, -1, (Node *) &esc, &value);
+	out->value = (uint64) value;
+)
+AP_PG_CALL(sift_ap_pipe_filter, (void *pipe, int (*callback)(void *, int), void *context, void **out, SiftErrBuf *err), *out = sift_agg_pipe_filter_raising(pipe, callback, context))
+AP_PG_CALL(sift_ap_session_zone, (void *name, void **out, SiftErrBuf *err), *out = zone_open(name, session_timezone))
