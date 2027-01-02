@@ -23,8 +23,10 @@ pub(crate) struct BuildSnapshotRs {
 }
 #[cfg(feature = "testing")]
 fn scan_count(heap: &sift_abi::HostRel) -> u64 {
-    let stats: *const c_void = unsafe { rd_at(heap.as_ptr(), pg_layout().relation_stats) };
-    if stats.is_null() { 0 } else { unsafe { rd_at(stats, pg_layout().stat_scans) } }
+    unsafe {
+        let stats: *const c_void = rd_at(heap.as_ptr(), pg_layout().relation_stats);
+        if stats.is_null() { 0 } else { rd_at(stats, pg_layout().stat_scans) }
+    }
 }
 #[cfg(feature = "testing")]
 impl BuildSnapshotRs {
@@ -63,8 +65,11 @@ pub(crate) fn replica_identity(relation: &sift_abi::HostRel) -> Result<ReplicaId
                 return Ok(ReplicaIdentity::Nothing);
             }
             let natts = crate::f2::leaf_fast::natts(crate::f2::leaf_fast::relation_desc(relation));
-            let keys: Vec<_> = (0..natts).map(|i| unsafe { bms_is_member(i as i32 + 8, attrs) }).collect();
-            unsafe { bms_free(attrs) };
+            let keys: Vec<_> = unsafe {
+                let keys = (0..natts).map(|i| bms_is_member(i as i32 + 8, attrs)).collect();
+                bms_free(attrs);
+                keys
+            };
             Ok(if keys.iter().any(|&key| key) { ReplicaIdentity::Key(keys) } else { ReplicaIdentity::Nothing })
         }
         _ => Ok(ReplicaIdentity::Nothing),
@@ -254,9 +259,12 @@ pub fn sort_keys(relation: &sift_abi::HostRel, keys: &[i16]) -> Result<HeapSort,
         if k <= 0 || k as usize > crate::f2::leaf_fast::natts(desc) {
             return Err(SiftError::invariant("sort key outside tuple descriptor"));
         }
-        let at = unsafe { sys::pg_tupdesc_full_attr(ptr::from_ref(desc).cast_mut().cast(), (k - 1) as usize) };
-        ops[i] = crate::f2::pg::less_operator(unsafe { sys::pg_att_type(at) })?;
-        colls[i] = unsafe { sys::pg_att_collation(at) };
+        let (typid, coll) = unsafe {
+            let at = sys::pg_tupdesc_full_attr(ptr::from_ref(desc).cast_mut().cast(), (k - 1) as usize);
+            (sys::pg_att_type(at), sys::pg_att_collation(at))
+        };
+        ops[i] = crate::f2::pg::less_operator(typid)?;
+        colls[i] = coll;
     }
     crate::f2::pg::heap_sort(
         ptr::from_ref(desc).cast_mut(),

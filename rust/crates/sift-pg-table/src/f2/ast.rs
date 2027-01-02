@@ -9,6 +9,11 @@ use sift_pg_sys::pg::Node;
 unsafe extern "C" {
     static default_table_access_method: *const c_char;
 }
+#[inline]
+fn node_field<T: Copy>(node: PgRef<'_, Node>, offset: usize) -> T {
+    // SAFETY: `node` is a valid PostgreSQL `Node` of the expected tag for `offset`.
+    unsafe { rd_at(node.as_ptr(), offset) }
+}
 #[derive(Debug, Default)]
 pub struct DropIndex {
     pub objects: *mut sift_abi::PgList,
@@ -32,7 +37,7 @@ pub fn drop_index(node: PgRef<'_, Node>) -> Result<DropIndex, SiftError> {
     }
 }
 pub fn alter_commands(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().alter_cmds) as u64) }
+    Ok(node_field::<usize>(node, pg_layout().alter_cmds) as u64)
 }
 #[derive(Debug, Default)]
 pub struct AlterCommand {
@@ -159,13 +164,11 @@ pub struct ReindexStmt {
     pub other: u64,
 }
 pub fn reindex_stmt(node: PgRef<'_, Node>) -> Result<ReindexStmt, SiftError> {
-    unsafe {
-        let mut output: ReindexStmt = Default::default();
-        let n = node.as_ptr();
-        output.params = rd_at(n, pg_layout().reindex_params);
-        output.other = u64::from(rd_at::<c_int>(n, pg_layout().reindex_kind) != pg_layout().reindex_object_index);
-        Ok(output)
-    }
+    let layout = pg_layout();
+    Ok(ReindexStmt {
+        params: node_field(node, layout.reindex_params),
+        other: u64::from(node_field::<c_int>(node, layout.reindex_kind) != layout.reindex_object_index),
+    })
 }
 #[derive(Debug, Default)]
 pub struct DropStmt {
@@ -173,49 +176,38 @@ pub struct DropStmt {
     pub immediate: u64,
 }
 pub fn drop_stmt(node: PgRef<'_, Node>) -> Result<DropStmt, SiftError> {
-    unsafe {
-        let mut output: DropStmt = Default::default();
-        let n = node.as_ptr();
-        let conc: bool = rd_at(n, pg_layout().drop_concurrent);
-        output.immediate = u64::from(!conc);
-        output.is_index = u64::from(conc && rd_at::<c_int>(n, pg_layout().drop_type) == pg_layout().object_index);
-        Ok(output)
-    }
+    let layout = pg_layout();
+    let conc: bool = node_field(node, layout.drop_concurrent);
+    Ok(DropStmt {
+        immediate: u64::from(!conc),
+        is_index: u64::from(conc && node_field::<c_int>(node, layout.drop_type) == layout.object_index),
+    })
 }
 pub fn vacuum_options(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().vacuum_options) as u64) }
+    Ok(node_field::<usize>(node, pg_layout().vacuum_options) as u64)
 }
 pub fn discard_all(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(rd_at::<c_int>(node.as_ptr(), pg_layout().discard_target) == pg_layout().discard_all)) }
+    let layout = pg_layout();
+    Ok(u64::from(node_field::<c_int>(node, layout.discard_target) == layout.discard_all))
 }
 pub fn create_partition(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe {
-        let pb: *mut c_void = rd_at(node.as_ptr(), pg_layout().create_bound);
-        Ok(if pb.is_null() { 0 } else { rd_at::<usize>(node.as_ptr(), pg_layout().create_relation) as u64 })
-    }
+    let layout = pg_layout();
+    let pb: *mut c_void = node_field(node, layout.create_bound);
+    Ok(if pb.is_null() { 0 } else { node_field::<usize>(node, layout.create_relation) as u64 })
 }
 pub fn def_name(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().def_name) as u64) }
+    Ok(node_field::<usize>(node, pg_layout().def_name) as u64)
 }
 pub fn alter_relation(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe { Ok(rd_at::<usize>(node.as_ptr(), pg_layout().alter_relation) as u64) }
+    Ok(node_field::<usize>(node, pg_layout().alter_relation) as u64)
 }
 pub fn rename_index(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
-    unsafe {
-        let mut output: u64 = Default::default();
-        {
-            let n = node.as_ptr();
-            if rd_at::<c_int>(n, pg_layout().rename_type) != pg_layout().object_index {
-                output = 0;
-                return Ok(output);
-            }
-            let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().rename_relation);
-            crate::f2::pg::range_oid(rel.cast()).map(|value| value as u64).map(|v| {
-                output = v;
-            })
-        }?;
-        Ok(output)
+    let layout = pg_layout();
+    if node_field::<c_int>(node, layout.rename_type) != layout.object_index {
+        return Ok(0);
     }
+    let rel: *mut sift_abi::HostRel = node_field(node, layout.rename_relation);
+    crate::f2::pg::range_oid(rel.cast()).map(u64::from)
 }
 #[derive(Debug, Default)]
 pub struct IndexFlags {

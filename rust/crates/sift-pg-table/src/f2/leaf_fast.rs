@@ -86,11 +86,13 @@ pub(crate) fn f1_default_i32(idx: usize) -> i32 {
 }
 
 pub(crate) fn f1_default_text(idx: usize) -> std::borrow::Cow<'static, core::ffi::CStr> {
-    let compression = unsafe { sift_tbl_compression_spec };
-    if idx == 9 && !compression.is_null() {
-        std::borrow::Cow::Owned(unsafe { core::ffi::CStr::from_ptr(compression) }.to_owned())
-    } else {
-        std::borrow::Cow::Borrowed(c"")
+    unsafe {
+        let compression = sift_tbl_compression_spec;
+        if idx == 9 && !compression.is_null() {
+            std::borrow::Cow::Owned(core::ffi::CStr::from_ptr(compression).to_owned())
+        } else {
+            std::borrow::Cow::Borrowed(c"")
+        }
     }
 }
 pub(crate) fn f2_defaults() -> (i32, bool) {
@@ -347,34 +349,34 @@ pub struct PageMeta {
     pub generation: u64,
     pub used: u64,
 }
+fn read_u16_ne(page: &[u8; BLCKSZ], offset: usize) -> u16 {
+    u16::from_ne_bytes([page[offset], page[offset + 1]])
+}
 pub fn page_meta(page: &[u8; BLCKSZ]) -> Result<PageMeta, SiftError> {
-    unsafe {
-        let mut output: PageMeta = Default::default();
-        let pg = page.as_ptr();
-        let pd_upper: u16 = rd_at(pg, pg_layout().page_upper);
-        let is_new = pd_upper == 0;
-        if !is_new {
-            let pd_lower: u16 = rd_at(pg, pg_layout().page_lower);
-            output.kind = u64::from(rd_at::<u16>(pg, BLCKSZ - 16));
-            output.generation = rd_at::<u64>(pg, BLCKSZ - 8);
-            output.used = u64::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
-        }
-        output.is_new = u64::from(is_new);
-        Ok(output)
+    let mut output: PageMeta = Default::default();
+    let pd_upper = read_u16_ne(page, pg_layout().page_upper);
+    let is_new = pd_upper == 0;
+    if !is_new {
+        let pd_lower = read_u16_ne(page, pg_layout().page_lower);
+        let mut gen_bytes = [0u8; 8];
+        gen_bytes.copy_from_slice(&page[BLCKSZ - 8..BLCKSZ]);
+        output.kind = u64::from(read_u16_ne(page, BLCKSZ - 16));
+        output.generation = u64::from_ne_bytes(gen_bytes);
+        output.used = u64::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
     }
+    output.is_new = u64::from(is_new);
+    Ok(output)
 }
 pub fn set_page_used(page: &mut [u8; BLCKSZ], used: u64) -> Result<(), SiftError> {
-    unsafe {
-        wr_at::<u16>(page.as_mut_ptr(), pg_layout().page_lower, (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16));
-        Ok(())
-    }
+    let offset = pg_layout().page_lower;
+    let lower = (SIFT_PAGE_DATA_OFFSET as u16) + (used as u16);
+    page[offset..offset + 2].copy_from_slice(&lower.to_ne_bytes());
+    Ok(())
 }
 pub fn page_space(page: &[u8; BLCKSZ]) -> Result<u64, SiftError> {
-    unsafe {
-        let pd_lower: u16 = rd_at(page.as_ptr(), pg_layout().page_lower);
-        let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
-        Ok(u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used)))
-    }
+    let pd_lower = read_u16_ne(page, pg_layout().page_lower);
+    let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
+    Ok(u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used)))
 }
 pub use sift_pg_base::pg::check_interrupts;
 pub fn register_callbacks(
