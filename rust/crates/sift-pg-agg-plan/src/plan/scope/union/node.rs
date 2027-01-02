@@ -72,7 +72,11 @@ pub(crate) fn sets_answer(snapshot: Option<&HostSnap>) -> Result<bool, SiftError
 }
 
 impl UnionSemiProbe {
+    #[inline]
     fn has_member(&mut self, node: &PgCustomScanState, member: i64) -> Result<bool, SiftError> {
+        if let Some(known) = self.members.as_ref().and_then(|members| members.contains(member)) {
+            return Ok(known);
+        }
         let executor = node.executor()?;
         let (snapshot, memory) = (executor.snapshot(), executor.memory());
         if self.members.is_none() && sets_answer(snapshot)? {
@@ -93,6 +97,7 @@ impl UnionSemiProbe {
         }
     }
 
+    #[inline]
     fn matches(&mut self, node: &PgCustomScanState, member: i64) -> Result<bool, SiftError> {
         let all_match = match (self.all_match, self.plan.via_key) {
             (Some(known), _) => known,

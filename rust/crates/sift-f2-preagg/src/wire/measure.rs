@@ -163,6 +163,7 @@ impl PreaggMeasure {
         self.flags |= SIFT_PM_HAS_NONNAN;
     }
 
+    #[inline]
     pub fn add_f8(&mut self, v: f64, track_sum: bool) {
         let is_neg_zero = v == 0.0 && v.is_sign_negative();
         let neg_zero = is_neg_zero && (self.count_nonnull == 0 || (self.flags & SIFT_PM_SUM_NEG_ZERO) != 0);

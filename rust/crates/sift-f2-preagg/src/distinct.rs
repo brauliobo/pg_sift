@@ -63,6 +63,15 @@ impl DistinctSet {
     }
 
     #[inline]
+    pub fn reset(&mut self, packed: bool) {
+        self.packed = packed;
+        self.overflow = false;
+        self.entries.clear();
+        self.slots.clear();
+        self.dict_bm.clear();
+    }
+
+    #[inline]
     pub fn entry_count(&self) -> usize {
         self.entries.len() + self.dict_bm.len()
     }

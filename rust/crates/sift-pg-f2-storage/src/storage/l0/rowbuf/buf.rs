@@ -473,15 +473,57 @@ impl CRowBuf {
         for at in 0..self.groups().len() {
             let g = self.groups()[at] as usize;
             let (begin, end) = (from.starts(g)[r] as usize, from.starts(g)[r + 1] as usize);
-            let first = self.begin_elems(at, end - begin)?;
+            let count = end - begin;
+            let first = self.begin_elems(at, count)?;
             for place in 0..self.members(at).len() {
                 let c = self.members(at)[place] as usize;
-                for elem in 0..end - begin {
-                    // SAFETY: as above.
-                    unsafe { self.set_host_cell(c, first + elem, &from.cell(c, begin + elem))? };
+                if count == 0 {
+                    continue;
+                }
+                // SAFETY: `first + count <= self.room_of(c)` from `begin_elems`, and `begin..end` is in `from`.
+                unsafe {
+                    let from_xpay = from.entry_at(NonNull::new(from.0.xpay), c).is_some_and(|p| !p.is_null());
+                    let self_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
+                    let kind = self.kind(c);
+                    let is_num = kind == SIFT_CELL_INT as c_int || kind == SIFT_CELL_F8 as c_int;
+                    let src_null_p = from.entry_at(NonNull::new(from.0.isnull), c).unwrap_or(ptr::null_mut());
+                    let dst_null_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
+                    let dst_tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
+                    if is_num
+                        && !from_xpay
+                        && !self_xpay
+                        && !src_null_p.is_null()
+                        && !dst_null_p.is_null()
+                        && !dst_tag_p.is_null()
+                    {
+                        let src_tag_p = from.entry_at(NonNull::new(from.0.tag), c).unwrap_or(ptr::null_mut());
+                        let is_int = kind == SIFT_CELL_INT as c_int;
+                        let src_i = from.entry_at(NonNull::new(from.0.i), c).unwrap_or(ptr::null_mut());
+                        let dst_i = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
+                        let src_f = from.entry_at(NonNull::new(from.0.f), c).unwrap_or(ptr::null_mut());
+                        let dst_f = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
+                        for elem in 0..count {
+                            let isnull = *src_null_p.add(begin + elem);
+                            dst_null_p.add(first + elem).write(isnull);
+                            dst_tag_p.add(first + elem).write(if src_tag_p.is_null() {
+                                0
+                            } else {
+                                *src_tag_p.add(begin + elem)
+                            });
+                            if is_int {
+                                dst_i.add(first + elem).write(if isnull { 0 } else { *src_i.add(begin + elem) });
+                            } else {
+                                dst_f.add(first + elem).write(if isnull { 0.0 } else { *src_f.add(begin + elem) });
+                            }
+                        }
+                    } else {
+                        for elem in 0..count {
+                            self.set_host_cell(c, first + elem, &from.cell(c, begin + elem))?;
+                        }
+                    }
                 }
             }
-            self.end_elems(g, row, end - begin)?;
+            self.end_elems(g, row, count)?;
         }
         self.0.n += 1;
         Ok(())

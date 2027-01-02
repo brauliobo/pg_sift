@@ -91,6 +91,7 @@ pub struct GranFoldAcc {
     pub sketches: Vec<PreaggSketchSpec>,
     pub opts: FoldCubeOpts,
     groups: Vec<FoldGroup>,
+    recycled: Vec<FoldGroup>,
     index: FxHashMap<GroupKey, usize>,
     rfa: Vec<RowFactAcc>,
     len_idx: Option<usize>,
@@ -108,6 +109,7 @@ impl GranFoldAcc {
             sketches,
             opts,
             groups: Vec::new(),
+            recycled: Vec::new(),
             index: FxHashMap::default(),
             rfa: Vec::new(),
             len_idx: None,
@@ -120,7 +122,7 @@ impl GranFoldAcc {
     }
 
     pub fn reset_groups(&mut self) {
-        self.groups.clear();
+        self.recycled.append(&mut self.groups);
         self.index.clear();
         self.rfa.clear();
         self.approx_bytes = 0;
@@ -160,7 +162,7 @@ impl GranFoldAcc {
         self.approx_bytes
     }
 
-    fn init_group(&mut self, nullmask: u16, key: [i64; SIFT_PREAGG_MAX_DIMS]) -> Option<usize> {
+    fn init_group(&mut self, nullmask: u16, key: &[i64]) -> Option<usize> {
         if self.groups.len() >= self.cd.max_groups_per_gran as usize {
             return None;
         }
@@ -169,22 +171,51 @@ impl GranFoldAcc {
         let nsk = usize::from(self.cd.nsketches);
         let per_fact = (self.cd.flags & SIFT_PCUBE_PER_FACT) != 0;
         let id = self.groups.len();
-        self.groups.push(FoldGroup {
-            rows: 0,
-            fact_count: 0,
-            nullmask,
-            key,
-            m: vec![PreaggMeasure::default(); nm],
-            fm: if per_fact { vec![PreaggMeasure::default(); nm] } else { Vec::new() },
-            d: vec![DistinctSet::new(self.opts.packed_distinct); nd],
-            sketch: vec![SketchState::Empty; nsk],
-            bins: PreaggBins::default(),
-            fact_bins: PreaggBins::default(),
-            elem_enum: PreaggElemEnum::default(),
-            enum_nn: [0; SIFT_PAG_ENUM_SLOTS],
-            rf_row: 0,
-            rf_slot: 0,
-        });
+        let mut full_key = [0i64; SIFT_PREAGG_MAX_DIMS];
+        full_key[..key.len()].copy_from_slice(key);
+        let group = if let Some(mut g) = self.recycled.pop() {
+            g.rows = 0;
+            g.fact_count = 0;
+            g.nullmask = nullmask;
+            g.key = full_key;
+            g.m.clear();
+            g.m.resize(nm, PreaggMeasure::default());
+            g.fm.clear();
+            if per_fact {
+                g.fm.resize(nm, PreaggMeasure::default());
+            }
+            for ds in &mut g.d {
+                ds.reset(self.opts.packed_distinct);
+            }
+            g.d.resize_with(nd, || DistinctSet::new(self.opts.packed_distinct));
+            g.sketch.clear();
+            g.sketch.resize(nsk, SketchState::Empty);
+            g.bins = PreaggBins::default();
+            g.fact_bins = PreaggBins::default();
+            g.elem_enum = PreaggElemEnum::default();
+            g.enum_nn = [0; SIFT_PAG_ENUM_SLOTS];
+            g.rf_row = 0;
+            g.rf_slot = 0;
+            g
+        } else {
+            FoldGroup {
+                rows: 0,
+                fact_count: 0,
+                nullmask,
+                key: full_key,
+                m: vec![PreaggMeasure::default(); nm],
+                fm: if per_fact { vec![PreaggMeasure::default(); nm] } else { Vec::new() },
+                d: vec![DistinctSet::new(self.opts.packed_distinct); nd],
+                sketch: vec![SketchState::Empty; nsk],
+                bins: PreaggBins::default(),
+                fact_bins: PreaggBins::default(),
+                elem_enum: PreaggElemEnum::default(),
+                enum_nn: [0; SIFT_PAG_ENUM_SLOTS],
+                rf_row: 0,
+                rf_slot: 0,
+            }
+        };
+        self.groups.push(group);
         let base = if id == 0 { 16384u64 } else { 0u64 };
         let per_grp = 512u64 + (nm as u64) * 48 * if per_fact { 2 } else { 1 } + (nd as u64) * 64 + (nsk as u64) * 64;
         self.approx_bytes = self.approx_bytes.saturating_add(base).saturating_add(per_grp);
@@ -194,35 +225,47 @@ impl GranFoldAcc {
         Some(id)
     }
 
-    fn group_of(&mut self, nullmask: u16, key: [i64; SIFT_PREAGG_MAX_DIMS]) -> Option<usize> {
+    #[inline]
+    fn group_of(&mut self, nullmask: u16, key: &[i64]) -> Option<usize> {
         let ndims = usize::from(self.cd.ndims);
         if ndims == 0 {
             if self.groups.is_empty() {
-                self.init_group(0, [0; SIFT_PREAGG_MAX_DIMS])?;
+                self.init_group(0, &[])?;
             }
             return (self.approx_bytes <= SIFT_PAG_AGG_CAP).then_some(0);
         }
-        if let Some((lm, lk, id)) = self.last_group
-            && lm == nullmask
-            && lk[..ndims] == key[..ndims]
+        if let Some((lm, lk, id)) = &self.last_group
+            && *lm == nullmask
+            && &lk[..ndims] == key
         {
-            return (self.approx_bytes <= SIFT_PAG_AGG_CAP).then_some(id);
+            return (self.approx_bytes <= SIFT_PAG_AGG_CAP).then_some(*id);
         }
         self.probes += 1;
-        let gkey = GroupKey { ndims: self.cd.ndims, nullmask, key };
+        let mut gkey = GroupKey { ndims: self.cd.ndims, nullmask, key: [0; SIFT_PREAGG_MAX_DIMS] };
+        gkey.key[..ndims].copy_from_slice(key);
         if let Some(&id) = self.index.get(&gkey) {
-            self.last_group = Some((nullmask, key, id));
+            match &mut self.last_group {
+                Some((lm, lk, lid)) => {
+                    *lm = nullmask;
+                    lk[..ndims].copy_from_slice(key);
+                    *lid = id;
+                }
+                None => {
+                    self.last_group = Some((nullmask, gkey.key, id));
+                }
+            }
             return (self.approx_bytes <= SIFT_PAG_AGG_CAP).then_some(id);
         }
         let id = self.init_group(nullmask, key)?;
+        self.last_group = Some((nullmask, gkey.key, id));
         self.index.insert(gkey, id);
-        self.last_group = Some((nullmask, key, id));
         Some(id)
     }
 
     fn empty_group(&mut self) -> bool {
         let nullmask = ((1u32 << self.cd.ndims) - 1) as u16;
-        self.group_of(nullmask, [0; SIFT_PREAGG_MAX_DIMS]).is_some()
+        let zeros = [0i64; SIFT_PREAGG_MAX_DIMS];
+        self.group_of(nullmask, &zeros[..usize::from(self.cd.ndims)]).is_some()
     }
 
     pub(crate) fn cube_begin(
@@ -500,7 +543,8 @@ impl GranFoldAcc {
             for e in start_e..end {
                 let mut key = [0i64; SIFT_PREAGG_MAX_DIMS];
                 let mut nullmask = 0u16;
-                for d in 0..usize::from(self.cd.ndims) {
+                let ndims = usize::from(self.cd.ndims);
+                for d in 0..ndims {
                     let c = &cols[usize::from(self.cd.dim_leaf[d])];
                     let dk = self.cd.dim_kind_at(d).unwrap_or(DimKind::Int64);
                     if (c.group1 != 0 && e < first)
@@ -515,7 +559,7 @@ impl GranFoldAcc {
                         nullmask |= 1u16 << d;
                     }
                 }
-                let Some(gid) = self.group_of(nullmask, key) else {
+                let Some(gid) = self.group_of(nullmask, &key[..ndims]) else {
                     return false;
                 };
                 if e < first {

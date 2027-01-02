@@ -61,7 +61,7 @@ pub unsafe fn pg_alloc_in<T>(
     align: usize,
     zero: bool,
 ) -> Result<*mut T, SiftError> {
-    let mut eb = SiftErrBuf::default();
+    let mut eb = SiftErrBuf::uninit_header();
     let bytes = count
         .max(1)
         .checked_mul(core::mem::size_of::<T>())
@@ -366,7 +366,7 @@ pub unsafe fn pg_alloc_bytes(
     align: usize,
     zero: bool,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
+    let mut eb = SiftErrBuf::uninit_header();
     let p = unsafe { alloc_pg_bytes(cx, bytes, align, zero, &mut eb) };
     if p.is_null() {
         return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -379,7 +379,7 @@ pub unsafe fn realloc_pg_bytes(ptr: *mut u8, new_bytes: usize, err: *mut SiftErr
 }
 #[inline]
 pub unsafe fn pg_realloc_bytes(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
+    let mut eb = SiftErrBuf::uninit_header();
     let p = unsafe { realloc_pg_bytes(ptr, new_bytes, &mut eb) };
     if p.is_null() {
         return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
