@@ -233,23 +233,25 @@ pub fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBuf) -> O
         let kinds = sift_pg_base::guard::opt_slice(kinds_p, ncols).to_vec();
         let parent = if !par_p.is_null() { Some(sift_pg_base::guard::opt_slice(par_p, ncols).to_vec()) } else { None };
         let mut estart = vec![None; ncols];
-        if !est_p.is_null() {
-            for (c, slot) in estart.iter_mut().enumerate() {
-                let ep = *est_p.add(c);
-                if !ep.is_null() {
-                    *slot = Some(sift_pg_base::guard::opt_slice(ep, n + 1).to_vec());
-                }
+        for (c, &ep) in sift_pg_base::guard::opt_slice(est_p, ncols).iter().enumerate() {
+            if !ep.is_null() {
+                estart[c] = Some(sift_pg_base::guard::opt_slice(ep, n + 1).to_vec());
             }
         }
+        let nls = sift_pg_base::guard::opt_slice(nl, ncols);
+        let nels = sift_pg_base::guard::opt_slice(nel_p, ncols);
+        let ivs = sift_pg_base::guard::opt_slice(iv, ncols);
+        let fvs = sift_pg_base::guard::opt_slice(fv, ncols);
+        let svs = sift_pg_base::guard::opt_slice(sv, ncols);
+        let slvs = sift_pg_base::guard::opt_slice(slv, ncols);
         let mut i_cols = vec![Vec::new(); ncols];
         let mut f_cols = vec![Vec::new(); ncols];
         let mut s_cols = vec![Vec::new(); ncols];
         let mut isnull = vec![None; ncols];
         for c in 0..ncols {
             if estart[c].is_some() {
-                let nlc = *nl.add(c);
-                if !nlc.is_null() {
-                    isnull[c] = Some(sift_pg_base::guard::opt_slice(nlc, n).to_vec());
+                if !nls[c].is_null() {
+                    isnull[c] = Some(sift_pg_base::guard::opt_slice(nls[c], n).to_vec());
                 }
                 continue;
             }
@@ -257,18 +259,16 @@ pub fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBuf) -> O
                 continue;
             }
             let par = parent.as_ref().map_or(-1, |p| p[c]);
-            let cnt = if par >= 0 { (*nel_p.add(par as usize)) as usize } else { n };
+            let cnt = if par >= 0 { nels[par as usize] as usize } else { n };
             if cnt == 0 {
                 continue;
             }
-            let nlc = *nl.add(c);
-            let nl_vec = sift_pg_base::guard::opt_slice(nlc, cnt).to_vec();
+            let nl_vec = sift_pg_base::guard::opt_slice(nls[c], cnt).to_vec();
             if kinds[c] == (SIFT_CELL_F8 as i32) {
-                let fslice = sift_pg_base::guard::opt_slice(*fv.add(c), cnt);
-                f_cols[c] = fslice.iter().map(|x| x.to_bits()).collect();
+                f_cols[c] = sift_pg_base::guard::opt_slice(fvs[c], cnt).iter().map(|x| x.to_bits()).collect();
             } else if kinds[c] == (SIFT_CELL_STR as i32) {
                 let (sslice, lslice) =
-                    (sift_pg_base::guard::opt_slice(*sv.add(c), cnt), sift_pg_base::guard::opt_slice(*slv.add(c), cnt));
+                    (sift_pg_base::guard::opt_slice(svs[c], cnt), sift_pg_base::guard::opt_slice(slvs[c], cnt));
                 let mut v = Vec::with_capacity(cnt);
                 for r in 0..cnt {
                     if !nl_vec[r] && lslice[r] > 0 {
@@ -279,7 +279,7 @@ pub fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBuf) -> O
                 }
                 s_cols[c] = v;
             } else {
-                i_cols[c] = sift_pg_base::guard::opt_slice(*iv.add(c), cnt).to_vec();
+                i_cols[c] = sift_pg_base::guard::opt_slice(ivs[c], cnt).to_vec();
             }
             isnull[c] = Some(nl_vec);
         }
@@ -287,13 +287,13 @@ pub fn sift_corr_row_snapshot_before_fold(br: &CorrRows, one: &CSiftRowBuf) -> O
     }
 }
 fn val_changed(snap: &CorrSnap, after: &CSiftRowBuf, c: usize, ia: usize, ib: usize) -> bool {
+    let Some(nlc) = snap.isnull[c].as_ref() else {
+        return false;
+    };
     unsafe {
-        let Some(nlc) = snap.isnull[c].as_ref() else {
-            return false;
-        };
-        let ar = after;
-        let anl = *ar.isnull.add(c);
-        let a_null = *anl.add(ib);
+        let ncols = after.ncols as usize;
+        let anl = sift_pg_base::guard::opt_slice(after.isnull, ncols)[c];
+        let a_null = sift_pg_base::guard::opt_slice(anl, ib + 1)[ib];
         if nlc[ia] != a_null {
             return true;
         }
@@ -302,23 +302,25 @@ fn val_changed(snap: &CorrSnap, after: &CSiftRowBuf, c: usize, ia: usize, ib: us
         }
         let ck = snap.kinds[c];
         if ck == (SIFT_CELL_F8 as i32) {
-            let af = *ar.f.add(c);
-            return snap.f_cols[c][ia] != (*af.add(ib)).to_bits();
+            let af = sift_pg_base::guard::opt_slice(after.f, ncols)[c];
+            return snap.f_cols[c][ia] != sift_pg_base::guard::opt_slice(af, ib + 1)[ib].to_bits();
         }
         if ck == (SIFT_CELL_STR as i32) {
-            let (asv, aslv) = (*ar.s.add(c), *ar.slen.add(c));
-            let alen = (*aslv.add(ib)) as usize;
+            let asv = sift_pg_base::guard::opt_slice(after.s, ncols)[c];
+            let aslv = sift_pg_base::guard::opt_slice(after.slen, ncols)[c];
+            let alen = sift_pg_base::guard::opt_slice(aslv, ib + 1)[ib] as usize;
             if snap.s_cols[c][ia].len() != alen {
                 return true;
             }
             if alen == 0 {
                 return false;
             }
-            let abytes = sift_pg_base::guard::opt_slice((*asv.add(ib)).cast::<u8>(), alen);
+            let abytes =
+                sift_pg_base::guard::opt_slice(sift_pg_base::guard::opt_slice(asv, ib + 1)[ib].cast::<u8>(), alen);
             return snap.s_cols[c][ia].as_slice() != abytes;
         }
-        let ai = *ar.i.add(c);
-        snap.i_cols[c][ia] != *ai.add(ib)
+        let ai = sift_pg_base::guard::opt_slice(after.i, ncols)[c];
+        snap.i_cols[c][ia] != sift_pg_base::guard::opt_slice(ai, ib + 1)[ib]
     }
 }
 fn row_changed(snap: &CorrSnap, after: &CSiftRowBuf, r: usize) -> bool {

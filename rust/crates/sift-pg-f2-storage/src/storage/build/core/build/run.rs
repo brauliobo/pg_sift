@@ -226,12 +226,14 @@ impl Build<'_> {
         let count = unsafe {
             let flags = sift_r3_bld_info_flags(info);
             if is_leader && flags.is_concurrent {
+                let mut out_scan: *mut core::ffi::c_void = core::ptr::null_mut();
                 sift_pg_base::host_result!(sift_r3_f2_concurrent_build_scan(
                     self.heap,
                     self.index,
-                    scan,
-                    (&raw mut scan).cast()
+                    scan.as_ref(),
+                    &mut out_scan
                 ))?;
+                scan = out_scan.cast();
             }
             let parallel = sort.is_some();
             if parallel || self.needs_unique_sort()? {

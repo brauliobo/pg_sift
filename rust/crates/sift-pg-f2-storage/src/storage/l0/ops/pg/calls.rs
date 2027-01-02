@@ -112,9 +112,8 @@ pub fn count_deletes(count: usize) {
     unsafe { sift_route_stats.deletes += count as u64 };
 }
 
-pub fn work_mem_bytes() -> u64 {
-    // SAFETY: a setting, which only this thread writes.
-    unsafe { (&raw const pg::work_mem).read() as u64 * 1024 }
+crate::pg_safe_fns! {
+    pub work_mem_bytes() -> u64 => (&raw const pg::work_mem).read() as u64 * 1024;
 }
 
 /// Makes the snapshot of the transaction the active one until [`pop_snapshot`].
@@ -130,10 +129,9 @@ pub fn has_snapshot() -> bool {
     // SAFETY: reads the state of this backend.
     pg::ActiveSnapshotSet()
 }
-/// Whether reading a table needs a snapshot that nobody has made active, and one can be taken.
-pub fn needs_snapshot() -> bool {
-    // SAFETY: the calls read the state of this backend.
-    unsafe { !has_snapshot() && (!pg::IsInParallelMode() || (&raw const pg::FirstSnapshotSet).read()) }
+crate::pg_safe_fns! {
+    /// Whether reading a table needs a snapshot that nobody has made active, and one can be taken.
+    pub needs_snapshot() -> bool => !has_snapshot() && (!pg::IsInParallelMode() || (&raw const pg::FirstSnapshotSet).read());
 }
 
 /// The transaction that everything a stage writes at its end belongs to.
@@ -142,16 +140,11 @@ pub fn top_xid() -> Result<u32, SiftError> {
     Ok(guard(|| unsafe { pg::GetTopTransactionId() })?)
 }
 
-/// Whether the server knows how to replay the records of this extension.
-pub fn logs_own_records() -> bool {
-    // SAFETY: reads what was set when the server started.
-    unsafe { crate::f2::manifest::core_f2::sift_vm_rmgr_active() }
-}
-
-/// The next transaction, with its epoch.
-pub fn next_fxid() -> u64 {
-    // SAFETY: reads a counter in shared memory.
-    unsafe { crate::pg::externs::sift_r3_host_read_next_fxid() }
+crate::pg_safe_fns! {
+    /// Whether the server knows how to replay the records of this extension.
+    pub logs_own_records() -> bool => crate::f2::manifest::core_f2::sift_vm_rmgr_active();
+    /// The next transaction, with its epoch.
+    pub next_fxid() -> u64 => crate::pg::externs::sift_r3_host_read_next_fxid();
 }
 /// The oldest transaction that a snapshot of any database can still need.
 pub fn oldest_xid() -> Result<u64, SiftError> {

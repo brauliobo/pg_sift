@@ -300,16 +300,16 @@ fn validate_parallel(
         Ok(launched)
     }
 }
-pub unsafe fn sift_r3_f2_concurrent_build_scan(
+pub fn sift_r3_f2_concurrent_build_scan(
     heap: &HostRel,
     index: &HostRel,
-    scan: *mut sift_abi::HostIndexScan,
-    out: *mut *mut c_void,
+    scan: Option<&sift_abi::HostIndexScan>,
+    out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = sift_r3_val_concurrent_scan_try(heap, index, scan.as_ref())?;
+            *out = sift_r3_val_concurrent_scan_try(heap, index, scan)?;
             Ok(())
         })
     }

@@ -293,24 +293,19 @@ pub(crate) fn sift_store_close_rel(rel: &HostRel, unlock: bool) {
         sift_pg_base::pg::externs::relation_close(rel.as_ptr(), if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK })
     };
 }
-#[inline]
-pub(crate) fn sift_store_natts(rel: &HostRel) -> c_int {
-    // SAFETY: `rel` is an open relation with a live tuple descriptor.
-    unsafe { sift_pg_base::sys::pg_tupdesc_natts(sift_pg_base::sys::pg_relation_desc(rel.as_ptr().cast())) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_store_natts(rel: &HostRel) -> c_int => sift_pg_base::sys::pg_tupdesc_natts(sift_pg_base::sys::pg_relation_desc(rel.as_ptr().cast()));
 }
 #[inline]
 pub(crate) fn sift_store_kind(rel: &HostRel) -> u64 {
     u64::from(sift_pg_base::pg::RelFields::kind(rel))
 }
-#[inline]
-pub(crate) fn sift_store_pages(rel: &HostRel) -> u64 {
-    unsafe { sift_pg_base::sys::pg_pg_class_pages(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) as u64 }
-}
-#[inline]
-pub(crate) fn sift_store_local(rel: &HostRel) -> bool {
-    unsafe {
-        sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) == b't'
-    }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_store_pages(rel: &HostRel) -> u64 => sift_pg_base::sys::pg_pg_class_pages(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) as u64;
+    #[inline]
+    pub(crate) sift_store_local(rel: &HostRel) -> bool => sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) == b't';
 }
 #[inline]
 pub(crate) fn sift_store_snapshot<'a>() -> Option<&'a sift_abi::HostSnap> {

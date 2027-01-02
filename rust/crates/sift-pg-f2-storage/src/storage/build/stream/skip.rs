@@ -92,10 +92,10 @@ pub(super) fn skip_put(
     w: &mut StreamWriter<'_>,
     s: &mut CSkipStreamCol,
     g: u32,
-    payload: *const u8,
-    len: u32,
+    payload: &[u8],
     charge_auto: bool,
 ) -> Result<(), SiftError> {
+    let len = payload.len() as u32;
     unsafe {
         let gcap = w.gcap.max(1) as u64;
         let meta = if s.data.len == 0 {
@@ -105,10 +105,7 @@ pub(super) fn skip_put(
         };
         *s.flags.add(g as usize) = SIFT_SKIP_GRAN_PRESENT;
         *s.plen.add(g as usize) = len;
-        sift_pg_base::host_result!(sift_r3_part_buf_append(
-            &mut s.data,
-            sift_pg_base::guard::opt_slice(payload.cast::<u8>(), len as usize)
-        ))?;
+        sift_pg_base::host_result!(sift_r3_part_buf_append(&mut s.data, payload))?;
         if charge_auto {
             w.skip_filter_bytes += (len as u64) + meta;
         }
@@ -177,7 +174,7 @@ pub(super) fn skip_put_exact(
     for (i, &v) in vals.iter().enumerate() {
         buf[8 + i * 8..16 + i * 8].copy_from_slice(&v.to_ne_bytes());
     }
-    skip_put(w, s, g, buf.as_ptr(), 8 + n * 8, true)
+    skip_put(w, s, g, &buf[..(8 + n * 8) as usize], true)
 }
 pub(super) fn skip_put_unsaturated(
     w: &mut StreamWriter<'_>,
@@ -199,7 +196,7 @@ pub(super) fn skip_put_unsaturated(
         set += word.count_ones() as u64;
     }
     if set * 100 < len * 8 * SIFT_SKIP_SATURATED_PCT {
-        skip_put(w, s, g, blocks.as_ptr(), len as u32, !is_explicit)?;
+        skip_put(w, s, g, &blocks[..len as usize], !is_explicit)?;
         if is_explicit {
             s.is_explicit = true;
             w.skip_explicit_bytes += len + meta;
@@ -303,9 +300,11 @@ pub(crate) fn sift_r3_stream_skip_add(
                 match analyze_skip_int_col(ivals, nu_opt, SIFT_SKIP_SPAN, SIFT_SKIP_EXACT_MAX) {
                     SkipIntCompact::Bitset64 { base, bits } => {
                         if skip_auto_room(w, SIFT_AUX_SKIP_AGG_CAP) {
-                            let bs = CSkipIntBitset64 { base, bits };
+                            let mut bs = [0u8; 16];
+                            bs[..8].copy_from_slice(&base.to_ne_bytes());
+                            bs[8..].copy_from_slice(&bits.to_ne_bytes());
                             let s = skip_stream_of(w, c, SIFT_SKIP_INT_BITSET64, 0)?;
-                            skip_put(w, &mut *s, g, (&raw const bs).cast::<u8>(), 16, true)?;
+                            skip_put(w, &mut *s, g, &bs, true)?;
                         }
                         exact_done = true;
                     }
@@ -348,7 +347,13 @@ pub(crate) fn sift_r3_stream_skip_add(
                         bits[(code >> 6) as usize] |= 1u64 << (code & 63);
                     }
                     let s = skip_stream_of(w, c, SIFT_SKIP_DICT_BITSET, nwords as u16)?;
-                    skip_put(w, &mut *s, g, bits.as_ptr().cast::<u8>(), (nwords * 8) as u32, true)?;
+                    skip_put(
+                        w,
+                        &mut *s,
+                        g,
+                        sift_pg_base::guard::opt_slice(bits.as_ptr().cast::<u8>(), nwords * 8),
+                        true,
+                    )?;
                 }
                 exact_done = true;
             } else {

@@ -44,9 +44,9 @@ pub fn sift_f2d_part_granule_dir_try<'a>(
     let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
     crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)
 }
-#[inline]
-pub fn sift_f2d_cache_room(bytes: u64) -> bool {
-    unsafe { (crate::host::bindings().crt.sift_cache_room)(bytes as usize) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub sift_f2d_cache_room(bytes: u64) -> bool => (crate::host::bindings().crt.sift_cache_room)(bytes as usize);
 }
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_f2d_xid_fxid_at;
 #[inline]
@@ -58,12 +58,12 @@ pub fn sift_f2d_xid_cache_init(cache: &mut crate::host::CXidCache, snap: Option<
         )
     };
 }
-#[inline]
-pub fn sift_f2d_xid_horizon_status(
+crate::pg_safe_fns! {
+    #[inline]
+    pub sift_f2d_xid_horizon_status(
     hc: &mut crate::f2::storage::build::metadata_hooks::CXidHorizonPrefix,
     xid: u32,
-) -> c_int {
-    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(core::ptr::from_mut(hc).cast(), xid) }
+) -> c_int => (crate::host::bindings().crt.sift_xid_horizon_status)(core::ptr::from_mut(hc).cast(), xid);
 }
 #[inline]
 pub fn sift_f2d_pdel_idx_build(tids: &[u64]) -> *mut c_void {

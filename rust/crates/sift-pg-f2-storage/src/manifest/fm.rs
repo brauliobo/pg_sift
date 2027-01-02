@@ -58,12 +58,12 @@ pub(crate) fn sift_r3_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usiz
 pub(crate) fn sift_r3_col_delta_enabled() -> bool {
     (cf2_env_flags().n0 & 16) != 0
 }
-pub(crate) fn sift_r3_cd_ops_visible_try(
+crate::pg_safe_fns! {
+    pub(crate) sift_r3_cd_ops_visible_try(
     ops: &sift_pg_table::leaf::cd_exec::CSiftColDeltaOps,
     xmin: u32,
     cid: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| (ops.visible)(ops.ctx, xmin, cid)) }
+) -> Result<bool, sift_host::SiftError> => sift_pg_base::pg::pg_try_call(|| (ops.visible)(ops.ctx, xmin, cid));
 }
 #[inline]
 pub(crate) fn sift_r3_phase_visit_pm_unref() {
@@ -190,9 +190,8 @@ pub(crate) fn release_part_quiet(rel: &HostRel, header_blk: u32, part_gen: u64, 
         Err(_) => note_orphans(rel),
     }
 }
-fn vacuum_reading(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: the relation is open.
-    unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_reading)(rel.as_ptr()) }
+crate::pg_safe_fns! {
+    vacuum_reading(rel: &HostRel) -> Result<bool, sift_host::SiftError> => (crate::host::bindings().crt.sift_horizon_vacuum_reading)(rel.as_ptr());
 }
 fn try_access_excl(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2TryRelation; p0: rel.as_ptr());

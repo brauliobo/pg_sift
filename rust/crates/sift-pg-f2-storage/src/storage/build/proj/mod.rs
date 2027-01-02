@@ -39,7 +39,7 @@ pub struct ProjCursor {
 }
 fn create_cursor_impl(
     source: ProjSource<'_>,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &sift_abi::handles::SiftAggSpec,
     dead_only: bool,
 ) -> Result<*mut ProjCursor, SiftError> {
     unsafe {
@@ -55,7 +55,7 @@ fn create_cursor_impl(
                 owned,
                 gcx,
                 io: ProjIo::new(),
-                spec: spec.cast(),
+                spec: ptr::from_ref(spec).cast(),
                 want: ptr::null(),
                 remap: ptr::null(),
                 one: ptr::null_mut(),
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
         pg_global::result_out(core::ptr::null_mut(), |out| {
             let read =
                 ptr::NonNull::new(p_0.cast()).ok_or_else(|| SiftError::invariant("Missing projection reader"))?;
-            *out = create_cursor_impl(ProjSource::Reader(read), p_1.cast(), p_2)?;
+            *out = create_cursor_impl(ProjSource::Reader(read), &*p_1.cast(), p_2)?;
             Ok(())
         })
     }
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_proj_cursor_open(
     out: &mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
     let source = unsafe { ProjSource::Part(rel, &*d.cast(), part_id) };
-    *out = create_cursor_impl(source, spec, dead_only)?;
+    *out = create_cursor_impl(source, unsafe { &*spec }, dead_only)?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_proj_cursor_seek(

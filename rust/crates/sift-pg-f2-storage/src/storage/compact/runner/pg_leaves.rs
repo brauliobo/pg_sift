@@ -45,9 +45,9 @@ pub(crate) fn sift_r3_compact_group_joinable_try(
         crate::storage::compact::runner::sift_compact_parts_joinable(rel, &sources, at, false, false)
     }
 }
-#[inline]
-pub(crate) fn sift_f2c_fold_vtable() -> Option<&'static CCompactFoldCallbacks> {
-    unsafe { sift_compact_fold.as_ref() }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_f2c_fold_vtable() -> Option<&'static CCompactFoldCallbacks> => sift_compact_fold.as_ref();
 }
 pub(crate) fn sift_f2c_fold_open(
     rel: &HostRel,
@@ -143,8 +143,8 @@ pub(crate) fn sift_f2c_hyb_fold_granule(fold: CompactFold, part_gen: u64, g: u32
 pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
     part.io_mode = SIFT_IOS_MAINT_SEQ;
 }
-pub(crate) fn sift_f2c_col_delta_anchor_flags(rel: &HostRel, e: &CSiftPartitionEntry) -> u16 {
-    unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, &*ptr::from_ref(e).cast()).flags }
+crate::pg_safe_fns! {
+    pub(crate) sift_f2c_col_delta_anchor_flags(rel: &HostRel, e: &CSiftPartitionEntry) -> u16 => crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, &*ptr::from_ref(e).cast()).flags;
 }
 pub(crate) fn sift_f2c_manifest_commit_scope(
     rel: &HostRel,

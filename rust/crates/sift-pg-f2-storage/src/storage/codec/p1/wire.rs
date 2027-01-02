@@ -28,7 +28,8 @@ pub(crate) fn shared_dict_code_impl(sc: &CBuildSharedCodecs, col: usize, target:
     // SAFETY: `sc` owns `sc.dicts` and `sc.dict_hash` for `col < sc.ncols`.
     unsafe {
         let len = target.len() as u32;
-        let (d, lk) = (&**sc.dicts.add(col), &*sc.dict_hash.add(col));
+        let nc = sc.ncols.max(0) as usize;
+        let (d, lk) = (&*raw_slice(sc.dicts, nc)[col], &raw_slice(sc.dict_hash, nc)[col]);
         if !lk.slots.is_null() {
             let (h, slots, dlens, dptrs) = (
                 hash_bytes(target),
@@ -153,6 +154,12 @@ pub(crate) fn sift_r3_shared_codecs_deserialize(
             pc.cdict = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.leak().as_mut_ptr().cast();
             pc.raw = scope_alloc(nalloc * core::mem::size_of::<*mut u8>(), true)?.leak().as_mut_ptr().cast();
             pc.rawlen = scope_alloc(nalloc * 4, true)?.leak().as_mut_ptr().cast();
+            let dicts_sl = sift_pg_base::guard::opt_slice_mut(sc.dicts, nalloc);
+            let hashes_sl = sift_pg_base::guard::opt_slice_mut(sc.dict_hash, nalloc);
+            let fsst_sl = sift_pg_base::guard::opt_slice_mut(pc.fsst, nalloc);
+            let cdict_sl = sift_pg_base::guard::opt_slice_mut(pc.cdict, nalloc);
+            let raw_sl = sift_pg_base::guard::opt_slice_mut(pc.raw, nalloc);
+            let rawlen_sl = sift_pg_base::guard::opt_slice_mut(pc.rawlen, nalloc);
             for c in 0..sc.ncols as usize {
                 let dn = rd_u32(&mut cur)?;
                 if dn > 0 {
@@ -165,6 +172,8 @@ pub(crate) fn sift_r3_shared_codecs_deserialize(
                         .as_mut_ptr()
                         .cast();
                     d.len = scope_alloc((dn as usize) * 4, false)?.leak().as_mut_ptr().cast();
+                    let d_len_sl = sift_pg_base::guard::opt_slice_mut(d.len, dn as usize);
+                    let d_p_sl = sift_pg_base::guard::opt_slice_mut(d.p, dn as usize);
                     for i in 0..dn as usize {
                         let sl = rd_u32(&mut cur)?;
                         if cur.len() < sl as usize {
@@ -179,11 +188,11 @@ pub(crate) fn sift_r3_shared_codecs_deserialize(
                         } else {
                             c"".as_ptr()
                         };
-                        *d.len.add(i) = sl;
-                        *d.p.add(i) = sp;
+                        d_len_sl[i] = sl;
+                        d_p_sl[i] = sp;
                     }
-                    *sc.dicts.add(c) = d_ptr;
-                    build_dict_lookup(d, &mut *sc.dict_hash.add(c))?;
+                    dicts_sl[c] = d_ptr;
+                    build_dict_lookup(d, &mut hashes_sl[c])?;
                 }
                 let mut ck = [0u8; 1];
                 rd_bytes(&mut cur, &mut ck)?;
@@ -194,18 +203,18 @@ pub(crate) fn sift_r3_shared_codecs_deserialize(
                     if sift_fsst_read_table(t.cast(), raw, rl) != rl {
                         return Err(invalid_err("sift: shared fsst table corrupt"));
                     }
-                    *pc.fsst.add(c) = t.cast();
-                    *pc.raw.add(c) = raw;
-                    *pc.rawlen.add(c) = rl;
+                    fsst_sl[c] = t.cast();
+                    raw_sl[c] = raw;
+                    rawlen_sl[c] = rl;
                     pc.nentries += 1;
                 } else if ck[0] == 2 {
                     let rl = rd_u32(&mut cur)?;
                     let raw = read_alloc(&*cx, &mut cur, rl as usize)?;
                     let (_cb, cdict) = sift_r3_p1_cdict_in(&*cx, raw)?;
                     if !cdict.is_null() {
-                        *pc.cdict.add(c) = cdict;
-                        *pc.raw.add(c) = raw.as_mut_ptr();
-                        *pc.rawlen.add(c) = rl;
+                        cdict_sl[c] = cdict;
+                        raw_sl[c] = raw.as_mut_ptr();
+                        rawlen_sl[c] = rl;
                         pc.nentries += 1;
                     }
                 }

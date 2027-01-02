@@ -157,9 +157,9 @@ pub(crate) fn sift_f2_pg_standby_conflicts() -> bool {
 pub(crate) fn sift_f2_pg_is_foreground() -> bool {
     (cf2_env_flags().n0 & 1) != 0
 }
-#[inline]
-pub(crate) fn sift_f2_pg_xid_unassignable() -> bool {
-    unsafe { sift_xid_unassignable() }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_f2_pg_xid_unassignable() -> bool => sift_xid_unassignable();
 }
 #[inline]
 pub(crate) fn sift_f2_pg_feedback_horizon() -> u64 {
@@ -223,13 +223,10 @@ pub(crate) fn sift_f2_pg_struct_reuse_log(rel: &HostRel, reused: &[SiftFsmExtent
     // SAFETY: the relation is open, and the pointer and the count name one slice.
     a.try_call()
 }
-pub(crate) fn sift_f2_pg_struct_epoch_floor(rel: &HostRel) -> u64 {
-    // SAFETY: the relation is open.
-    unsafe { (crate::host::bindings().crt.sift_struct_epoch_floor)(rel.as_ptr()) }
-}
-#[inline]
-pub(crate) fn sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 {
-    unsafe { (crate::host::bindings().crt.sift_struct_epoch_advance)(prev) }
+crate::pg_safe_fns! {
+    pub(crate) sift_f2_pg_struct_epoch_floor(rel: &HostRel) -> u64 => (crate::host::bindings().crt.sift_struct_epoch_floor)(rel.as_ptr());
+    #[inline]
+    pub(crate) sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 => (crate::host::bindings().crt.sift_struct_epoch_advance)(prev);
 }
 #[inline]
 pub(crate) fn sift_f2_pg_struct_epoch_attach() -> Result<bool, sift_host::SiftError> {

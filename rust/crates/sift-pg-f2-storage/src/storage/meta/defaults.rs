@@ -97,10 +97,9 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
             return;
         }
         let dr = &*d;
-        for i in 0..(dr.n as usize) {
-            let sp = (*dr.e.add(i)).s;
-            if !sp.is_null() {
-                pg_free(sp.cast_mut().cast::<u8>());
+        for ent in default_entries(dr) {
+            if !ent.s.is_null() {
+                pg_free(ent.s.cast_mut().cast::<u8>());
             }
         }
         pg_free(dr.e.cast::<u8>());
@@ -109,35 +108,32 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
     }
 }
 pub fn sift_defaults_add(dr: &mut CSchemaDefaults, vr: &CDefaultVal) -> c_int {
+    let max_bytes = sift_f2d_limit_defaults_total_bytes();
+    let max_val = sift_f2d_limit_defaults_bytes();
+    if !attnum_ok(i64::from(vr.attnum)) {
+        return SIFT_DEFAULTS_ATTNUM_BAD;
+    }
+    if default_entries(dr).last().is_some_and(|prev| vr.attnum <= prev.attnum) {
+        return SIFT_DEFAULTS_ORDER_BAD;
+    }
+    if is_dropped(dr, vr.attnum) {
+        return SIFT_DEFAULTS_OVERLAP;
+    }
+    if vr.kind == SIFT_DEFAULT_STR && !vr.isnull && u64::from(vr.slen) > max_val {
+        return SIFT_DEFAULTS_TOO_BIG;
+    }
+    if !value_ok(vr) {
+        return if vr.kind < SIFT_DEFAULT_INT || vr.kind > SIFT_DEFAULT_STR {
+            SIFT_DEFAULTS_KIND_BAD
+        } else {
+            SIFT_DEFAULTS_VALUE_BAD
+        };
+    }
+    let add_bytes = align8(u64::from(value_len(vr)));
+    if add_bytes > max_bytes || dr.values_bytes > max_bytes - add_bytes {
+        return SIFT_DEFAULTS_TOO_BIG;
+    }
     unsafe {
-        let max_bytes = sift_f2d_limit_defaults_total_bytes();
-        let max_val = sift_f2d_limit_defaults_bytes();
-        if !attnum_ok(i64::from(vr.attnum)) {
-            return SIFT_DEFAULTS_ATTNUM_BAD;
-        }
-        if dr.n > 0 {
-            let prev = (*dr.e.add((dr.n - 1) as usize)).attnum;
-            if vr.attnum <= prev {
-                return SIFT_DEFAULTS_ORDER_BAD;
-            }
-        }
-        if is_dropped(dr, vr.attnum) {
-            return SIFT_DEFAULTS_OVERLAP;
-        }
-        if vr.kind == SIFT_DEFAULT_STR && !vr.isnull && u64::from(vr.slen) > max_val {
-            return SIFT_DEFAULTS_TOO_BIG;
-        }
-        if !value_ok(vr) {
-            return if vr.kind < SIFT_DEFAULT_INT || vr.kind > SIFT_DEFAULT_STR {
-                SIFT_DEFAULTS_KIND_BAD
-            } else {
-                SIFT_DEFAULTS_VALUE_BAD
-            };
-        }
-        let add_bytes = align8(u64::from(value_len(vr)));
-        if add_bytes > max_bytes || dr.values_bytes > max_bytes - add_bytes {
-            return SIFT_DEFAULTS_TOO_BIG;
-        }
         if dr.n == dr.cap {
             let cap = (dr.cap * 2).max(8);
             dr.e = crate::storage::common::or_raise(sift_pg_base::pg::mem::grow_typed(dr.e, cap as usize));
@@ -155,23 +151,20 @@ pub fn sift_defaults_add(dr: &mut CSchemaDefaults, vr: &CDefaultVal) -> c_int {
         ptr::write(dr.e.add(dr.n as usize), entry);
         dr.n += 1;
         dr.values_bytes += add_bytes;
-        SIFT_DEFAULTS_OK
     }
+    SIFT_DEFAULTS_OK
 }
 pub fn sift_defaults_add_dropped(dr: &mut CSchemaDefaults, attnum: i16) -> c_int {
+    if !attnum_ok(i64::from(attnum)) {
+        return SIFT_DEFAULTS_ATTNUM_BAD;
+    }
+    if dropped_attnums(dr).last().is_some_and(|&prev| attnum <= prev) {
+        return SIFT_DEFAULTS_ORDER_BAD;
+    }
+    if find_default(dr, attnum).is_some() {
+        return SIFT_DEFAULTS_OVERLAP;
+    }
     unsafe {
-        if !attnum_ok(i64::from(attnum)) {
-            return SIFT_DEFAULTS_ATTNUM_BAD;
-        }
-        if dr.ndropped > 0 {
-            let prev = *dr.dropped.add((dr.ndropped - 1) as usize);
-            if attnum <= prev {
-                return SIFT_DEFAULTS_ORDER_BAD;
-            }
-        }
-        if find_default(dr, attnum).is_some() {
-            return SIFT_DEFAULTS_OVERLAP;
-        }
         if dr.ndropped == dr.dropcap {
             let cap = (dr.dropcap * 2).max(8);
             dr.dropped = crate::storage::common::or_raise(sift_pg_base::pg::mem::grow_typed(dr.dropped, cap as usize));
@@ -179,73 +172,71 @@ pub fn sift_defaults_add_dropped(dr: &mut CSchemaDefaults, attnum: i16) -> c_int
         }
         *dr.dropped.add(dr.ndropped as usize) = attnum;
         dr.ndropped += 1;
-        SIFT_DEFAULTS_OK
     }
+    SIFT_DEFAULTS_OK
 }
 pub fn sift_defaults_encode(dr: &mut CSchemaDefaults) -> Result<PgSlice<'static, u8>, c_int> {
-    unsafe {
-        let max_bytes = sift_f2d_limit_defaults_total_bytes();
-        let n = dr.n as usize;
-        let nd = dr.ndropped as usize;
-        let mut values = 0u64;
-        for i in 0..n {
-            values += align8(u64::from(value_len(&*dr.e.add(i))));
-        }
-        if values > u64::from(u32::MAX) || values > max_bytes {
-            return Err(SIFT_DEFAULTS_TOO_BIG);
-        }
-        let hdr_sz = core::mem::size_of::<CDefaultsHdr>() as u64;
-        let ent_sz = core::mem::size_of::<CDefaultsEnt>() as u64;
-        let at = hdr_sz + (n as u64) * ent_sz + align8((nd as u64) * 2);
-        if at + values > PG_MAX_ALLOC_SIZE as u64 {
-            return Err(SIFT_DEFAULTS_TOO_BIG);
-        }
-        let total = at + values;
-        let mut bytes = crate::storage::common::or_raise(crate::host::HostBytes::zeroed(total as usize));
-        let buf = bytes.as_mut_ptr();
-        let (ent_ptr, vals_ptr) = (buf.add(hdr_sz as usize).cast::<CDefaultsEnt>(), buf.add(at as usize));
-        let mut off = 0u64;
-        for (i, v) in sift_pg_base::guard::opt_slice(dr.e, n).iter().enumerate() {
-            let vlen = value_len(v);
-            let ent = CDefaultsEnt {
-                attnum: v.attnum,
-                kind: v.kind,
-                flags: if v.isnull { SIFT_DEFAULT_FLAG_NULL } else { 0 },
-                off: off as u32,
-                len: vlen,
-                reserved: 0,
-            };
-            ptr::write(ent_ptr.add(i), ent);
-            if !v.isnull {
-                if v.kind == SIFT_DEFAULT_INT {
-                    sift_pg_base::guard::copy_opt((&raw const v.i).cast::<u8>(), vals_ptr.add(off as usize), 8);
-                } else if v.kind == SIFT_DEFAULT_F8 {
-                    sift_pg_base::guard::copy_opt((&raw const v.f).cast::<u8>(), vals_ptr.add(off as usize), 8);
-                } else if v.slen > 0 && !v.s.is_null() {
-                    sift_pg_base::guard::copy_opt(v.s, vals_ptr.add(off as usize), v.slen as usize);
-                }
-            }
-            off += align8(u64::from(vlen));
-        }
-        if nd > 0 {
-            let drop_off = (hdr_sz + (n as u64) * ent_sz) as usize;
-            sift_pg_base::guard::copy_opt(dr.dropped.cast::<u8>(), buf.add(drop_off), nd * 2);
-        }
-        let stamp = crc32c(sift_pg_base::guard::opt_slice(buf.add(hdr_sz as usize), (total - hdr_sz) as usize));
-        let hdr = CDefaultsHdr {
-            magic: SIFT_DEFAULTS_MAGIC,
-            version: SIFT_DEFAULTS_VERSION,
-            flags: 0,
-            stamp,
-            nentries: n as u32,
-            ndropped: nd as u32,
-            values_len: values as u32,
+    let max_bytes = sift_f2d_limit_defaults_total_bytes();
+    let entries = default_entries(dr);
+    let dropped = dropped_attnums(dr);
+    let (n, nd) = (entries.len(), dropped.len());
+    let values: u64 = entries.iter().map(|v| align8(u64::from(value_len(v)))).sum();
+    if values > u64::from(u32::MAX) || values > max_bytes {
+        return Err(SIFT_DEFAULTS_TOO_BIG);
+    }
+    let hdr_sz = core::mem::size_of::<CDefaultsHdr>() as u64;
+    let ent_sz = core::mem::size_of::<CDefaultsEnt>() as u64;
+    let at = hdr_sz + (n as u64) * ent_sz + align8((nd as u64) * 2);
+    if at + values > PG_MAX_ALLOC_SIZE as u64 {
+        return Err(SIFT_DEFAULTS_TOO_BIG);
+    }
+    let total = at + values;
+    let mut bytes = crate::storage::common::or_raise(crate::host::HostBytes::zeroed(total as usize));
+    let buf_sl: &mut [u8] = &mut bytes;
+    let mut off = 0u64;
+    for (i, v) in entries.iter().enumerate() {
+        let vlen = value_len(v);
+        let ent = CDefaultsEnt {
+            attnum: v.attnum,
+            kind: v.kind,
+            flags: if v.isnull { SIFT_DEFAULT_FLAG_NULL } else { 0 },
+            off: off as u32,
+            len: vlen,
             reserved: 0,
         };
-        ptr::write_unaligned(buf.cast::<CDefaultsHdr>(), hdr);
-        dr.stamp = stamp;
-        Ok(bytes.into_slice())
+        let eoff = hdr_sz as usize + i * ent_sz as usize;
+        unsafe { ptr::write_unaligned(buf_sl[eoff..].as_mut_ptr().cast::<CDefaultsEnt>(), ent) };
+        if !v.isnull {
+            let voff = (at + off) as usize;
+            if v.kind == SIFT_DEFAULT_INT {
+                buf_sl[voff..voff + 8].copy_from_slice(&v.i.to_ne_bytes());
+            } else if v.kind == SIFT_DEFAULT_F8 {
+                buf_sl[voff..voff + 8].copy_from_slice(&v.f.to_ne_bytes());
+            } else if v.slen > 0 && !v.s.is_null() {
+                let sbytes = default_str_bytes(v);
+                buf_sl[voff..voff + sbytes.len()].copy_from_slice(sbytes);
+            }
+        }
+        off += align8(u64::from(vlen));
     }
+    let drop_off = (hdr_sz + (n as u64) * ent_sz) as usize;
+    for (i, &att) in dropped.iter().enumerate() {
+        buf_sl[drop_off + i * 2..drop_off + i * 2 + 2].copy_from_slice(&att.to_ne_bytes());
+    }
+    let stamp = crc32c(&buf_sl[hdr_sz as usize..]);
+    let hdr = CDefaultsHdr {
+        magic: SIFT_DEFAULTS_MAGIC,
+        version: SIFT_DEFAULTS_VERSION,
+        flags: 0,
+        stamp,
+        nentries: n as u32,
+        ndropped: nd as u32,
+        values_len: values as u32,
+        reserved: 0,
+    };
+    unsafe { ptr::write_unaligned(buf_sl.as_mut_ptr().cast::<CDefaultsHdr>(), hdr) };
+    dr.stamp = stamp;
+    Ok(unsafe { bytes.into_slice() })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_decode(buf: *const u8, len: u64, out: *mut *mut CSchemaDefaults) -> c_int {

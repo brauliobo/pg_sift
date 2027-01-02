@@ -294,20 +294,13 @@ pub(crate) fn reset_mcxt(cx: &HostMemCtx) {
     // SAFETY: caller ensures no live references into `cx`.
     unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_reset(cx.as_ptr()) };
 }
-#[inline]
-pub(crate) fn mem_cx_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
-    // SAFETY: `cx` is a live memory context.
-    unsafe { crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated(cx.as_ptr(), recurse) }
-}
-#[inline]
-pub(crate) fn mem_used(mem: &mut sift_pg_base::abi::engine::CMemTracker) -> usize {
-    // SAFETY: `mem` is a live memory tracker.
-    unsafe { (crate::host::bindings().crt.sift_mem_used)(mem) }
-}
-#[inline]
-pub(crate) fn xid_horizon_status(hc: &mut crate::host::CXidHorizonCache, xid: u32) -> c_int {
-    // SAFETY: `hc` is an initialized horizon cache.
-    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc, xid) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) mem_cx_allocated(cx: &HostMemCtx, recurse: bool) -> usize => crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated(cx.as_ptr(), recurse);
+    #[inline]
+    pub(crate) mem_used(mem: &mut sift_pg_base::abi::engine::CMemTracker) -> usize => (crate::host::bindings().crt.sift_mem_used)(mem);
+    #[inline]
+    pub(crate) xid_horizon_status(hc: &mut crate::host::CXidHorizonCache, xid: u32) -> c_int => (crate::host::bindings().crt.sift_xid_horizon_status)(hc, xid);
 }
 pub(crate) trait PartSpecExt {
     fn kinds_slice(&self) -> &[c_int];

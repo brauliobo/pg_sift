@@ -193,14 +193,9 @@ pub enum Reads {
     Keys,
 }
 
-fn fanin_cap() -> usize {
-    // SAFETY: the limits are read on the backend thread.
-    unsafe { sift_host_limit_get(c"stage_fanin_cap".as_ptr(), FANIN_CAP as i64) as usize }
-}
-
-fn safe_files() -> usize {
-    // SAFETY: the number is set once, when the server starts.
-    unsafe { pg::max_safe_fds as usize }
+crate::pg_safe_fns! {
+    fanin_cap() -> usize => sift_host_limit_get(c"stage_fanin_cap".as_ptr(), FANIN_CAP as i64) as usize;
+    safe_files() -> usize => pg::max_safe_fds as usize;
 }
 
 impl BuildStage<'_> {

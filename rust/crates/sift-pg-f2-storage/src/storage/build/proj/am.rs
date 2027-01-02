@@ -7,7 +7,7 @@ use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL
 use crate::f2::storage::common::{raw_slice, write_opt};
 use crate::f2::storage::l0::ops::pg::calls::test_fails;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::heap::{heapify, sift_down};
@@ -154,14 +154,14 @@ fn renew_rows(rows: &mut *mut CRowBuf, layout: &CSiftPartSpec, budget: u64) -> R
 }
 fn spill_run_impl(
     rows: &mut *mut CRowBuf,
-    layout: *const c_void,
+    layout: &crate::host::CSiftProjPartSpec,
     kinds: &[c_int],
     budget: u64,
     runs: &mut Vec<SpilledRun>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut sp = ProjectionSpool::open()?;
-        crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort((*rows).cast(), layout.cast());
+        crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort((*rows).cast(), ptr::from_ref(&layout.spec).cast());
         let n = (&**rows).n;
         let ncols = kinds.len();
         let mut cells = vec![CSiftCell::default(); ncols];
@@ -184,26 +184,22 @@ fn spill_run_impl(
             cells: Vec::new(),
             str_bufs: Vec::new(),
         });
-        renew_rows(rows, &*layout.cast(), budget)
+        renew_rows(rows, &layout.spec, budget)
     }
 }
 
-pub(crate) unsafe fn sift_rs_proj_write_part(
+pub(crate) fn sift_rs_proj_write_part(
     heap: &HostRel,
     index: &HostRel,
-    base: *const u8,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    layout: *const c_void,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    base: &crate::host::CDerivedBase,
+    spec: &crate::host::CSiftProjSpec,
+    layout_ref: &crate::host::CSiftProjPartSpec,
+    part: &sift_pg_base::abi::CSiftPartDesc,
     part_id: u32,
-    build: *mut c_void,
+    build: &mut crate::host::SiftDerivedBuild<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let base = &*base.cast();
-        let spec = &*spec.cast();
-        let layout_ref = &*layout.cast::<crate::host::CSiftProjPartSpec>();
-        let build = &mut *build.cast::<crate::host::SiftDerivedBuild<'_>>();
-        let mut write = ProjectionWrite::open(heap, index, base, layout_ref, &*part.cast(), part_id)?;
+        let mut write = ProjectionWrite::open(heap, index, base, layout_ref, part, part_id)?;
         let cursor = write.cursor;
         let budget = (build.budget / 2).max(65_536);
         let kinds = raw_slice(layout_ref.spec.kinds, layout_ref.spec.ncols.max(0) as usize);
@@ -211,7 +207,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
         if tight_mem {
             sift_proj_cursor_max_window(&mut *cursor, 1024);
         }
-        let mut rows = new_rows(&*layout.cast())?;
+        let mut rows = new_rows(&layout_ref.spec)?;
         let mut runs: Vec<SpilledRun> = Vec::new();
         let mut cells = vec![CSiftCell::default(); kinds.len().max(1)];
         let run_res: Result<(), SiftError> = (|| {
@@ -229,7 +225,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let min_scan = if tight_mem { (budget * 3) / 8 } else { budget / 2 };
                 let scan_budget = base_scan.saturating_sub(run_mem).max(min_scan);
                 if rowbuf.n > 0 && rowbuf.mem_bytes >= scan_budget {
-                    spill_run_impl(&mut rows, layout, kinds, budget, &mut runs)?;
+                    spill_run_impl(&mut rows, layout_ref, kinds, budget, &mut runs)?;
                 }
                 sift_r3_pa_rowbuf_add_try(&mut *rows, tid, FROZEN_TRANSACTION_ID, &key, &cells)?;
                 if sift_proj_cursor_at_granule_end(&*cursor) {
@@ -237,7 +233,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= (scan_budget * 3) / 4 {
                         sift_proj_cursor_release_buf(&mut *cursor);
                         sift_r3_pa_mem_release(budget);
-                        spill_run_impl(&mut rows, layout, kinds, budget, &mut runs)?;
+                        spill_run_impl(&mut rows, layout_ref, kinds, budget, &mut runs)?;
                     }
                 }
             }
@@ -246,7 +242,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             if !runs.is_empty() {
                 let rowbuf = &*rows;
                 if rowbuf.n > 0 {
-                    spill_run_impl(&mut rows, layout, kinds, budget, &mut runs)?;
+                    spill_run_impl(&mut rows, layout_ref, kinds, budget, &mut runs)?;
                 }
                 let nc = kinds.len();
                 runs.retain(|run| run.nrows > 0);
@@ -264,7 +260,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= merge_budget {
                         write.flush(index, &layout_ref.spec, &mut *rows)?;
-                        renew_rows(&mut rows, &*layout.cast(), budget)?;
+                        renew_rows(&mut rows, &layout_ref.spec, budget)?;
                     }
 
                     sift_r3_pa_rowbuf_add_try(&mut *rows, run.tid, FROZEN_TRANSACTION_ID, &run.key, &run.cells)?;
@@ -279,7 +275,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             let rowbuf = &*rows;
             if rowbuf.n > 0 {
                 write.flush(index, &layout_ref.spec, &mut *rows)?;
-                renew_rows(&mut rows, &*layout.cast(), budget)?;
+                renew_rows(&mut rows, &layout_ref.spec, budget)?;
             }
             if !rows.is_null() {
                 sift_r3_proj_rowbuf_free(rows.cast());
