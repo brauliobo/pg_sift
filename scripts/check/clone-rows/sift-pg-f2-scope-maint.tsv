@@ -93,7 +93,7 @@
 9	fn	c_layout_to_rust
 3	fn	cd_equal
 6	fn	ci128_add_i64
-8	fn	civil_from_days
+10	fn	civil_from_days
 4	fn	clear_all
 6	fn	clip_span
 11	fn	collect_base_part_cb
@@ -125,7 +125,6 @@
 4	fn	f8_nan_kept
 5	fn	fast_get_cnt_p2
 5	fn	fill
-4	fn	floor_div
 7	fn	fmix64
 7	fn	fmix64
 3	fn	fmt
@@ -162,7 +161,7 @@
 23	fn	mpost_validate_block
 6	fn	new
 11	fn	new
-10	fn	pag_date_month
+7	fn	pag_date_month
 4	fn	payload_pages
 48	fn	plan_dirty_key
 8	fn	preagg_cond_parse_raw_rs

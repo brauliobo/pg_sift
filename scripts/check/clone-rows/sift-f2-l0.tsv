@@ -12,8 +12,6 @@
 5	enum	Stored
 5	enum	Values
 4	fn	bytes
-11	fn	decode
-21	fn	decode
 2	fn	dv_part_takes_delta
 2	fn	elem
 10	fn	filter_pdel_live_only

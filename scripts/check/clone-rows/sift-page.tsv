@@ -9,7 +9,6 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	ZEROS
-11	fn	encode
 5	fn	fmt
 1	text	Read past the % written bytes of block % (segment %).
 1	text	a page sink reserved no blocks

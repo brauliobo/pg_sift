@@ -80,7 +80,6 @@
 10	fn	cache_value
 4	fn	can_leave_out
 5	fn	check_prepared_seg_format
-8	fn	civil_month
 3	fn	clear
 9	fn	cmp_clause
 8	fn	col_rel_scan_info

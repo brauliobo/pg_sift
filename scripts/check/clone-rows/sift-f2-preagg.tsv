@@ -132,7 +132,6 @@
 5	fn	children_by_group
 7	fn	decode
 9	fn	decode
-12	fn	decode
 19	fn	decode_u64_stream_or_zero
 3	fn	dict_bsearch_bytes
 4	fn	elem_group_leaf

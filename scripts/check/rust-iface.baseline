@@ -39,10 +39,10 @@ sift-f2-part out_param 6
 sift-f2-preagg many_args 32
 sift-f2-preagg out_param 52
 sift-f2-scope-store many_args 30
-sift-f2-scope-store out_param 15
+sift-f2-scope-store out_param 14
 sift-f2-tier many_args 1
 sift-f2-wire many_args 1
-sift-f2-wire out_param 11
+sift-f2-wire out_param 10
 sift-ffi extern_c 22
 sift-ffi many_args 2
 sift-ffi out_param 2

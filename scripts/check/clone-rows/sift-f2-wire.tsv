@@ -270,6 +270,7 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
+1	const	WIRE_SIZE
 6	enum	SiftKeyVal
 13	fn	add_granule
 4	fn	array
@@ -277,13 +278,10 @@
 5	fn	check_synopsis_len
 7	fn	count_records
 6	fn	decode
-8	fn	decode
-12	fn	decode
-16	fn	decode
+6	fn	decode
 4	fn	dv_extents_hi
 4	fn	encode
 4	fn	encode
-11	fn	encode
 31	fn	encode_posting
 9	fn	f8_key
 29	fn	finish

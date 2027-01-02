@@ -17,13 +17,6 @@
 1	const	SIFT_TIER_OBJ_V2
 1	const	SIFT_TIER_REMOTE_ONLY
 1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-6	fn	decode
-14	fn	decode
-16	fn	decode
-6	fn	encode
 5	fn	encode_entries
 4	fn	find_mut
 7	fn	push_back
