@@ -71,7 +71,7 @@ impl CSiftStrRef {
     }
 }
 #[inline]
-pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef {
+pub fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef {
     unsafe {
         let (p, len) = if !cv.dcode.is_null() {
             let dict = &*cv.dict;
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn par_src_ints(
 fn case_holds(conds: &[(Option<&[u8]>, &[i64], i64)], r: usize, check_null: bool) -> bool {
     conds.iter().all(|&(isnull, vals, want)| !(check_null && isnull.is_some_and(|s| s[r] != 0)) && vals[r] == want)
 }
-pub(super) unsafe fn fill_strs_impl(
+pub(super) fn fill_strs_impl(
     s: &CParSrc,
     ld: &CParLoad,
     dest: &mut [core::mem::MaybeUninit<CSiftStrRef>],
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn par_src_strs(s_raw: *const c_void, ld_raw: *const c_voi
         fill_strs_impl(&*s_raw.cast::<CParSrc>(), ld, dest, false);
     }
 }
-pub unsafe fn par_fill_int_src(
+pub fn par_fill_int_src(
     s: &CParSrc,
     ld: &CParLoad,
     xor_mask: u64,

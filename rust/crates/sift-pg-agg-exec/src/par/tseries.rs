@@ -70,7 +70,7 @@ fn serial_err(err: &mut CSiftErr, msg: &CStr) -> bool {
     unsafe { sift_err_fill(ptr::from_mut(err).cast(), SIFT_ERR_SERIAL, 0, 0, msg.as_ptr()) };
     false
 }
-unsafe fn bin_column(
+fn bin_column(
     k: &CSiftTsKey,
     c: &CSiftParCol,
     active: &[u64],

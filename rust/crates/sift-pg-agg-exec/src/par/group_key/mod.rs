@@ -132,7 +132,7 @@ pub fn pgk_slot_row(c: &CompactTable, spec: &CSiftParGroupSpec, at: usize, row: 
 ///
 /// # Safety
 /// The texts of `row` point to their bytes.
-pub unsafe fn pgk_add<const RESERVED: bool>(
+pub fn pgk_add<const RESERVED: bool>(
     t: &mut CompactTable,
     spec: &CSiftParGroupSpec,
     row: &CSiftParGroupRow,

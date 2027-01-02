@@ -51,7 +51,7 @@ pub struct CSiftParWinItem {
     pub res_nulls: *mut bool,
 }
 type FrameResult<T> = Result<T, (u32, &'static core::ffi::CStr)>;
-pub unsafe fn sift_par_win_func_ok(fm: &CSiftWinFuncSpec) -> bool {
+pub fn sift_par_win_func_ok(fm: &CSiftWinFuncSpec) -> bool {
     unsafe {
         let flt = fm.arg_type == SVEC_F64;
         if fm.rows_frame
@@ -79,7 +79,7 @@ struct Part<'a> {
 }
 impl Part<'_> {
     #[inline]
-    unsafe fn key_cmp(&self, k: usize, a: usize, b: usize) -> i32 {
+    fn key_cmp(&self, k: usize, a: usize, b: usize) -> i32 {
         unsafe {
             let key = &*self.sp.ord.add(k);
             let na = *(*self.it.ord_null.add(k)).add(a);
@@ -106,9 +106,9 @@ impl Part<'_> {
         }
     }
     #[inline]
-    unsafe fn row_cmp(&self, a: usize, b: usize) -> i32 {
+    fn row_cmp(&self, a: usize, b: usize) -> i32 {
         for k in 0..(self.sp.n_ord as usize) {
-            let r = unsafe { self.key_cmp(k, a, b) };
+            let r = self.key_cmp(k, a, b);
             if r != 0 {
                 return r;
             }
@@ -119,7 +119,7 @@ impl Part<'_> {
         for i in 1..v.len() {
             let x = v[i];
             let mut j = i;
-            while j > 0 && unsafe { self.row_cmp(v[j - 1] as usize, x as usize) } > 0 {
+            while j > 0 && self.row_cmp(v[j - 1] as usize, x as usize) > 0 {
                 v[j] = v[j - 1];
                 j -= 1;
             }
@@ -129,7 +129,7 @@ impl Part<'_> {
     fn merge(&self, src: &[u32], dst: &mut [u32], lo: usize, mid: usize, hi: usize) {
         let (mut i, mut j) = (lo, mid);
         for slot in &mut dst[lo..hi] {
-            let take_j = i >= mid || (j < hi && unsafe { self.row_cmp(src[j] as usize, src[i] as usize) } < 0);
+            let take_j = i >= mid || (j < hi && self.row_cmp(src[j] as usize, src[i] as usize) < 0);
             let from = if take_j { &mut j } else { &mut i };
             *slot = src[*from];
             *from += 1;
@@ -152,7 +152,7 @@ impl Part<'_> {
             v.copy_from_slice(tmp);
         }
     }
-    unsafe fn order_partition(&self) {
+    fn order_partition(&self) {
         unsafe {
             let n = self.hi - self.lo;
             let perm = opt_slice_mut(self.it.perm.add(self.lo), n);
@@ -171,7 +171,7 @@ impl Part<'_> {
             }
         }
     }
-    unsafe fn mark_peers(&self) {
+    fn mark_peers(&self) {
         unsafe {
             let n = self.hi - self.lo;
             let perm = opt_slice(self.it.perm.add(self.lo), n);
@@ -184,7 +184,7 @@ impl Part<'_> {
         }
     }
     #[inline]
-    unsafe fn put(&self, o: usize, f: usize, v: CSiftWinVal, null: bool) {
+    fn put(&self, o: usize, f: usize, v: CSiftWinVal, null: bool) {
         let idx = o * (self.sp.nfuncs as usize) + f;
         unsafe {
             *self.it.res.add(idx) = v;
@@ -192,7 +192,7 @@ impl Part<'_> {
         }
     }
     #[inline]
-    unsafe fn put_arg(&self, o: usize, f: usize, fm: &CSiftWinFuncSpec, row: usize) {
+    fn put_arg(&self, o: usize, f: usize, fm: &CSiftWinFuncSpec, row: usize) {
         unsafe {
             let is_null = *(*self.it.arg_null.add(f)).add(row) != 0;
             let val = if is_null {
@@ -208,7 +208,7 @@ impl Part<'_> {
             self.put(o, f, val, is_null);
         }
     }
-    unsafe fn run_ranks(&self, f: usize, fm: &CSiftWinFuncSpec) {
+    fn run_ranks(&self, f: usize, fm: &CSiftWinFuncSpec) {
         let (mut rank, mut dense) = (0i64, 0i64);
         let peers = unsafe { opt_slice(self.it.peer.add(self.lo), self.hi - self.lo) };
         for (at, &peer) in peers.iter().enumerate() {
@@ -221,16 +221,16 @@ impl Part<'_> {
                 SWIN_RANK => rank,
                 _ => dense,
             };
-            unsafe { self.put(self.lo + at, f, CSiftWinVal::from_i64(val), false) };
+            self.put(self.lo + at, f, CSiftWinVal::from_i64(val), false);
         }
     }
-    unsafe fn run_shifted(&self, f: usize, fm: &CSiftWinFuncSpec) {
+    fn run_shifted(&self, f: usize, fm: &CSiftWinFuncSpec) {
         let n = self.hi - self.lo;
         let perm = unsafe { opt_slice(self.it.perm.add(self.lo), n) };
         let def_val = if fm.has_default { fm.default_val } else { CSiftWinVal::default() };
         for at in 0..n {
             let o = self.lo + at;
-            unsafe {
+            {
                 if fm.kind == SWIN_FIRST_VALUE {
                     self.put_arg(o, f, fm, perm[0] as usize);
                 } else if fm.offset == 0 {
@@ -249,7 +249,7 @@ impl Part<'_> {
             }
         }
     }
-    unsafe fn fold_row(&self, f: usize, fm: &CSiftWinFuncSpec, s: &mut WinFold, row: usize) -> FrameResult<()> {
+    fn fold_row(&self, f: usize, fm: &CSiftWinFuncSpec, s: &mut WinFold, row: usize) -> FrameResult<()> {
         if fm.kind == SWIN_COUNT_STAR {
             s.count += 1;
             return Ok(());
@@ -281,7 +281,7 @@ impl Part<'_> {
         s.count += 1;
         Ok(())
     }
-    unsafe fn run_framed(&self, f: usize, fm: &CSiftWinFuncSpec) -> FrameResult<()> {
+    fn run_framed(&self, f: usize, fm: &CSiftWinFuncSpec) -> FrameResult<()> {
         unsafe {
             let n = self.hi - self.lo;
             let perm = opt_slice(self.it.perm.add(self.lo), n);
@@ -305,7 +305,7 @@ impl Part<'_> {
             Ok(())
         }
     }
-    unsafe fn run_framed_rows_bounded(&self, f: usize, fm: &CSiftWinFuncSpec) -> FrameResult<()> {
+    fn run_framed_rows_bounded(&self, f: usize, fm: &CSiftWinFuncSpec) -> FrameResult<()> {
         unsafe {
             let flt = fm.arg_type == SVEC_F64;
             let plen = self.hi - self.lo;

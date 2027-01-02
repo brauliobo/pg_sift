@@ -188,7 +188,7 @@ pub unsafe fn sift_par_win_spill_open(
         })
     }
 }
-unsafe fn spill_put(s: &CSiftParWinSpill, tag: u64, row: WinRow<'_>) -> Result<(), SiftError> {
+fn spill_put(s: &CSiftParWinSpill, tag: u64, row: WinRow<'_>) -> Result<(), SiftError> {
     unsafe {
         let WinRow { ord, ord_null, arg, arg_null } = row;
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
@@ -422,7 +422,7 @@ fn batch_act(mask: &[u64], r: u32) -> bool {
     mask.is_empty() || ((mask[(r >> 6) as usize] >> (r & 63)) & 1) != 0
 }
 #[inline]
-unsafe fn read_part_key(w: &CSiftAggParWinRun, r: u32) -> (&[i64], &[u8]) {
+fn read_part_key(w: &CSiftAggParWinRun, r: u32) -> (&[i64], &[u8]) {
     unsafe {
         let np = w.n_part.max(0) as usize;
         let part_slots = opt_slice(w.part_slot, np);
@@ -436,7 +436,7 @@ unsafe fn read_part_key(w: &CSiftAggParWinRun, r: u32) -> (&[i64], &[u8]) {
     }
 }
 #[inline]
-unsafe fn read_row_vals(w: &CSiftAggParWinRun, r: u32) -> WinRow<'_> {
+fn read_row_vals(w: &CSiftAggParWinRun, r: u32) -> WinRow<'_> {
     unsafe {
         let no = w.ws.n_ord.max(0) as usize;
         let ord_slots = opt_slice(w.ord_slot, no);

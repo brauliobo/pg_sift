@@ -213,7 +213,7 @@ pub unsafe fn cold_ns(
     }
     Ok(25.0)
 }
-pub unsafe fn unnest_rows(sp: &CSiftAggSpec, fr: f64) -> f64 {
+pub fn unnest_rows(sp: &CSiftAggSpec, fr: f64) -> f64 {
     unsafe {
         let x = sp.ext.as_ref();
         let has_un = x.is_some_and(|x| x.unnest);
@@ -241,7 +241,7 @@ pub unsafe fn unnest_rows(sp: &CSiftAggSpec, fr: f64) -> f64 {
         )
     }
 }
-pub unsafe fn scan_ms_of(sp: &CSiftAggSpec, tups: f64, fr: f64, groups: f64, rscale: f64) -> Result<f64, SiftError> {
+pub fn scan_ms_of(sp: &CSiftAggSpec, tups: f64, fr: f64, groups: f64, rscale: f64) -> Result<f64, SiftError> {
     unsafe {
         let sp_r = sp;
         let tk = sift_agg_exec::par::exec::par_text_key_ns(groups);
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
         )
     }
 }
-unsafe fn unnest_threads_ok(sp: &CSiftAggSpec) -> bool {
+fn unnest_threads_ok(sp: &CSiftAggSpec) -> bool {
     unsafe {
         let sp_r = sp;
         let Some(x) = sp_r.ext.as_ref() else {
@@ -399,7 +399,7 @@ unsafe fn unnest_threads_ok(sp: &CSiftAggSpec) -> bool {
         )
     }
 }
-pub unsafe fn threads_take(sp: &CSiftAggSpec, rd: f64) -> bool {
+pub fn threads_take(sp: &CSiftAggSpec, rd: f64) -> bool {
     unsafe {
         let sp_r = sp;
         let ops = if sp_r.parts.is_empty() {

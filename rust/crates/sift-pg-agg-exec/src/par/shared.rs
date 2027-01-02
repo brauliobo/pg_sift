@@ -165,7 +165,7 @@ impl<'a> Chunk<'a> {
     }
     /// # Safety
     /// Every writer of the exchange has finished: the participants passed the scan barrier.
-    pub unsafe fn committed(self) -> &'a [u8] {
+    pub fn committed(self) -> &'a [u8] {
         let len = self.hdr.committed.load(Ordering::Acquire) as usize;
         unsafe { opt_slice(self.payload, len) }
     }

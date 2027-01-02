@@ -43,10 +43,10 @@ const fn maxalign(n: usize) -> usize {
 pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const CSiftParPartHdr {
     unsafe { refs.byte_add((i as usize) * ref_bytes).cast() }
 }
-pub unsafe fn sift_agg_par_ops<'a>(sp: &CSiftAggSpec, ops: &'a CSiftStoreOps) -> Option<&'a CSiftStoreParOps> {
+pub fn sift_agg_par_ops<'a>(sp: &CSiftAggSpec, ops: &'a CSiftStoreOps) -> Option<&'a CSiftStoreParOps> {
     unsafe { if !sp.ext.is_null() && (*sp.ext).unnest { (*ops.jsonb).unnest_par.as_ref() } else { ops.par.as_ref() } }
 }
-pub unsafe fn sift_agg_src_par(src: &CSiftAggScanSrc) -> Result<&CSiftStoreParOps, SiftError> {
+pub fn sift_agg_src_par(src: &CSiftAggScanSrc) -> Result<&CSiftStoreParOps, SiftError> {
     unsafe {
         sift_agg_par_ops(&*src.spec, &*src.ops)
             .ok_or_else(|| SiftError::invariant("parallel scan source has no parallel operations"))
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNod
         if pn.alone { 0 } else { pn.lookup_rows }
     }
 }
-unsafe fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
+fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
     unsafe {
         let s = &mut *pn.sources.add(k);
         let b = &*pn.base.add(k);
@@ -124,7 +124,7 @@ unsafe fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError
     }
     Ok(())
 }
-pub unsafe fn lookup_keys(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
+pub fn lookup_keys(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
         for k in 0..(pn.nsources as usize) {
@@ -149,7 +149,7 @@ pub unsafe fn lookup_keys(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> {
+pub fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> {
     unsafe {
         let star = sift_pg_base::pg::planner::live(pn.star)?;
         let rc = c_try(|| sift_agg_star_open(star, 0, pn.nsources as u32))?;
@@ -266,7 +266,7 @@ pub unsafe fn sift_agg_par_shape_fill(
         };
     }
 }
-pub unsafe fn sift_agg_par_leader_bytes(pn: &CSiftAggParNode) -> usize {
+pub fn sift_agg_par_leader_bytes(pn: &CSiftAggParNode) -> usize {
     unsafe {
         let mut b = GetMemoryChunkSpace(ptr::from_ref(pn).cast_mut().cast()) + GetMemoryChunkSpace(pn.sources.cast());
         if !pn.plan.refs.is_null() {
@@ -309,7 +309,7 @@ pub unsafe fn par_src_begin(
         })
     }
 }
-pub unsafe fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
+pub fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
     unsafe {
         let cls = if (*pn.spec).rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM };
         let raw = sift_mem_budget_bytes(cls, 1, 1);
@@ -417,7 +417,7 @@ pub unsafe fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
         Ok(gr)
     }
 }
-pub unsafe fn sift_agg_par_node_list_units(pn: &mut CSiftAggParNode) -> u64 {
+pub fn sift_agg_par_node_list_units(pn: &mut CSiftAggParNode) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
@@ -537,7 +537,7 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(pn: *mut CSiftAggParNode, pc
         })
     }
 }
-pub unsafe fn granules_of(pn: &CSiftAggParNode) -> Vec<u32> {
+pub fn granules_of(pn: &CSiftAggParNode) -> Vec<u32> {
     unsafe {
         let n = pn.plan.nrefs as usize;
         let mut g = Vec::with_capacity(n.max(1));
@@ -550,7 +550,7 @@ pub unsafe fn granules_of(pn: &CSiftAggParNode) -> Vec<u32> {
         g
     }
 }
-pub unsafe fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
+pub fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
     unsafe {
         if pn.alone {
             return true;
@@ -578,7 +578,7 @@ pub unsafe fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
         true
     }
 }
-pub unsafe fn rebal_morsels(pn: &CSiftAggParNode, h: ParHdr<'_>) -> Result<(), SiftError> {
+pub fn rebal_morsels(pn: &CSiftAggParNode, h: ParHdr<'_>) -> Result<(), SiftError> {
     unsafe {
         let q = h.morsels();
         if pn.alone || q.n_lanes() <= 1 || q.total() == 0 {

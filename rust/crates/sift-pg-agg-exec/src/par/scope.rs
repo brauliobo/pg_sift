@@ -142,7 +142,7 @@ unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
         });
     }
 }
-unsafe fn scope_fold(r: &mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
+fn scope_fold(r: &mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
     unsafe {
         r.pid = pid;
         let eng = &*r.eng;

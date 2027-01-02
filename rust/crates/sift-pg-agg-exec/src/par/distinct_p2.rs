@@ -41,40 +41,37 @@ const fn dist_pay_last(d: &CSiftParDistinct) -> usize {
     dist_pay_mm(d, d.sp.nmm as u32)
 }
 #[inline]
-unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
+fn keytab_intern_of(t: &mut CSiftKeyTab, e: &[u64]) -> u32 {
     unsafe {
         let k = CSiftTabKey {
-            h: *e,
-            w: e.add(SIFT_KEY_HEAD),
-            p: crate::abi::pg_leaves::u64_p::<u8>(*e.add(1)).cast_const(),
-            len: *e.add(2) as u32,
+            h: e[0],
+            w: e.as_ptr().add(SIFT_KEY_HEAD),
+            p: crate::abi::pg_leaves::u64_p::<u8>(e[1]).cast_const(),
+            len: e[2] as u32,
         };
-        if (*t).direct_n != 0 {
-            let at = (*k.w).wrapping_sub((*t).direct_lo);
-            if at < u64::from((*t).direct_n) { at as u32 } else { SIFT_KEYTAB_NONE }
+        if t.direct_n != 0 {
+            let at = (*k.w).wrapping_sub(t.direct_lo);
+            if at < u64::from(t.direct_n) { at as u32 } else { SIFT_KEYTAB_NONE }
         } else {
             sift_keytab_intern_hashed(t, &k)
         }
     }
 }
 #[inline]
-unsafe fn dist_mm_offer_borrow(s: *mut u64, is_max: bool, p: *const u8, len: u32) {
-    unsafe {
-        let cur_len1 = *s.add(1);
-        let better = if cur_len1 == 0 {
-            true
-        } else {
-            let cur_len = (cur_len1 - 1) as usize;
-            let cur_p = crate::abi::pg_leaves::u64_p::<u8>(*s).cast_const();
-            let a = if len == 0 { &[] } else { crate::guard::opt_slice(p, len as usize) };
-            let b = if cur_len == 0 { &[] } else { crate::guard::opt_slice(cur_p, cur_len) };
-            if is_max { a > b } else { a < b }
-        };
-        if better {
-            *s = p as usize as u64;
-            *s.add(1) = u64::from(len) + 1;
-            *s.add(2) = 0;
-        }
+fn dist_mm_offer_borrow(s: &mut [u64], is_max: bool, bytes: &[u8]) {
+    let cur_len1 = s[1];
+    let better = if cur_len1 == 0 {
+        true
+    } else {
+        let cur_len = (cur_len1 - 1) as usize;
+        let cur_p = crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const();
+        let b = if cur_len == 0 { &[] } else { unsafe { crate::guard::opt_slice(cur_p, cur_len) } };
+        if is_max { bytes > b } else { bytes < b }
+    };
+    if better {
+        s[0] = bytes.as_ptr() as usize as u64;
+        s[1] = (bytes.len() as u64) + 1;
+        s[2] = 0;
     }
 }
 struct P2<'a> {
@@ -91,7 +88,7 @@ struct P2<'a> {
     zero: bool,
 }
 impl<'a> P2<'a> {
-    unsafe fn tab_open(&mut self, part: u32) -> bool {
+    fn tab_open(&mut self, part: u32) -> bool {
         unsafe {
             let bound: u64 = self.scans.iter().map(|w| w.raw.records(part as usize)).sum();
             let grouped = self.d.grouped;
@@ -110,7 +107,7 @@ impl<'a> P2<'a> {
             }
         }
     }
-    unsafe fn tab_grow(&mut self) -> bool {
+    fn tab_grow(&mut self) -> bool {
         let ncap = self.cap * 2;
         unsafe {
             if self.d.grouped {
@@ -134,20 +131,20 @@ impl<'a> P2<'a> {
         self.cap = ncap;
         true
     }
-    unsafe fn tab_room(&mut self, more: u32) -> bool {
+    fn tab_room(&mut self, more: u32) -> bool {
         while (self.count + u64::from(more)) * 2 > self.cap {
-            if !unsafe { self.tab_grow() } {
+            if !self.tab_grow() {
                 return false;
             }
         }
         true
     }
-    unsafe fn scan_threads(&mut self, part: u32, from: fn(&DistScan) -> &RadixOut, fold: ChunkFn) -> bool {
+    fn scan_threads(&mut self, part: u32, from: fn(&DistScan) -> &RadixOut, fold: ChunkFn) -> bool {
         let scans: &'a [DistScan] = self.scans;
         scans.iter().all(|src| from(src).chunks(part as usize).all(|chunk| unsafe { fold(self, src, chunk) }))
     }
 }
-unsafe fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> bool {
+fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
         for vals in chunk.chunks(DIST_TILE) {
             if !p.tab_room(vals.len() as u32) {
@@ -159,17 +156,15 @@ unsafe fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> b
         true
     }
 }
-unsafe fn text_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
-    unsafe {
-        for &code in chunk {
-            if keytab_intern_of(&mut p.v2, src.vals.entry(code as u32).as_ptr()) == SIFT_KEYTAB_NONE {
-                return false;
-            }
+fn text_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
+    for &code in chunk {
+        if keytab_intern_of(&mut p.v2, src.vals.entry(code as u32)) == SIFT_KEYTAB_NONE {
+            return false;
         }
-        true
     }
+    true
 }
-unsafe fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
+fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
         let (src_keys, d) = (&src.keys, p.d);
         let (nsum, nmm) = (usize::from(d.sp.nsum), u32::from(d.sp.nmm));
@@ -178,7 +173,7 @@ unsafe fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> boo
         let words = 1 + pay_last;
         for rec in chunk.chunks_exact(words) {
             let src_id = rec[0] as u32;
-            let id = keytab_intern_of(&mut p.k2, src_keys.entry(src_id).as_ptr());
+            let id = keytab_intern_of(&mut p.k2, src_keys.entry(src_id));
             if id == SIFT_KEYTAB_NONE {
                 return false;
             }
@@ -190,12 +185,11 @@ unsafe fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> boo
                 let mm_off = dist_pay_mm(d, m);
                 let s = &rec[1 + mm_off..][..3];
                 if s[1] != 0 {
-                    dist_mm_offer_borrow(
-                        pay[mm_off..].as_mut_ptr(),
-                        ((mm_max >> m) & 1) != 0,
+                    let bytes = crate::guard::opt_slice(
                         crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const(),
-                        (s[1] - 1) as u32,
+                        (s[1] - 1) as usize,
                     );
+                    dist_mm_offer_borrow(&mut pay[mm_off..], ((mm_max >> m) & 1) != 0, bytes);
                 }
             }
             *src_keys.payload_ptr(src_id).add(pay_last) = u64::from(id);
@@ -203,7 +197,7 @@ unsafe fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> boo
         true
     }
 }
-unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
+fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
         let d = p.d;
         let (direct, vstr) = (d.direct, d.sp.vstr);
@@ -229,7 +223,7 @@ unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bo
                     let g = if direct { kid } else { *src_keys.payload_ptr(kid).add(pay_last) as u32 };
                     let mut v = rp.val;
                     if vstr {
-                        let vid = keytab_intern_of(&mut p.v2, src_vals.entry(v as u32).as_ptr());
+                        let vid = keytab_intern_of(&mut p.v2, src_vals.entry(v as u32));
                         if vid == SIFT_KEYTAB_NONE {
                             return false;
                         }
@@ -248,7 +242,7 @@ unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bo
         true
     }
 }
-unsafe fn keys_out(p: &P2<'_>) -> bool {
+fn keys_out(p: &P2<'_>) -> bool {
     unsafe {
         if p.k2.count == 0 {
             return true;
@@ -284,7 +278,8 @@ unsafe fn keys_out(p: &P2<'_>) -> bool {
         true
     }
 }
-pub unsafe fn sift_dist_phase2(d: &CSiftParDistinct, t: c_int, part: u32, work: *mut CSiftArena) -> bool {
+pub fn sift_dist_phase2(d: &CSiftParDistinct, t: c_int, part: u32, work: &mut CSiftArena) -> bool {
+    let work: *mut CSiftArena = work;
     unsafe {
         let scans = d.scans.sealed();
         let zero_tab = CSiftKeyTab::new_zeroed();

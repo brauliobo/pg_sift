@@ -369,10 +369,10 @@ pub unsafe fn sift_agg_pin_fold_row(
                 kinds[j] = a.kind;
             }
             let (n_slots, v_slots, nsum) = if sh.is_null() {
-                (ptr::null(), ptr::null(), SIFT_PAR_GROUP_MAX_SUM)
+                (None, None, SIFT_PAR_GROUP_MAX_SUM)
             } else {
                 let sh = &*sh;
-                (sh.n_slot.as_ptr(), sh.v_slot.as_ptr(), sh.nsum)
+                (Some(&sh.n_slot[..naggs]), Some(&sh.v_slot[..naggs]), sh.nsum)
             };
             sift_rs_par_pin_fold_accs(
                 naggs as i32,
@@ -402,9 +402,9 @@ pub unsafe fn sift_agg_pin_fold_words(
         let nl = sift_rs_par_pin_fold_word_keys(
             sh_r.nk,
             sh_r.gs.strs,
-            row_r.key.as_ptr(),
+            &row_r.key[..nk],
             &row_r.str_vals[..nk],
-            key.as_mut_ptr(),
+            &mut key[..nk],
             &mut str_in[..nk],
         );
         sift_agg_pin_fold_row(g, spec, row, key.as_ptr(), str_in.as_ptr(), nl, sh);
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     }
 }
 /* ---- 5. par_quals_of & par_quals_apply ---- */
-pub unsafe fn par_quals_of(
+pub fn par_quals_of(
     sp: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CParShape,
@@ -568,7 +568,7 @@ fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
         }
     }
 }
-pub unsafe fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena, err: &mut CSiftErr) -> bool {
+pub fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena, err: &mut CSiftErr) -> bool {
     unsafe {
         let mark = sc_r.used;
         let q_ptr: *const CParQual = sh.q.cast();

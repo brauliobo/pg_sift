@@ -68,7 +68,7 @@ fn agg_folds_overflow(a: &CSiftAggCall) -> bool {
 pub fn par_plain_col(col: &CSiftAggCol) -> bool {
     is_par_plain_col(col.src, col.derive, col.jleaf, col.scale, col.attno, SIFT_AGG_IXPR_VATT as i32, col.typid)
 }
-unsafe fn plan_source(
+fn plan_source(
     sh: &mut CParShape,
     spec: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
@@ -112,7 +112,7 @@ unsafe fn plan_source(
         (source, valid)
     }
 }
-pub unsafe fn par_keys_of(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
+pub fn par_keys_of(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
     unsafe {
         sh.nk = spec.keys.count();
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
@@ -136,7 +136,7 @@ pub unsafe fn par_keys_of(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, s
         true
     }
 }
-pub unsafe fn par_nonnull_flags(l: &CParLoad, cv: &CColView, sc: &mut CSiftArena, err: &mut CSiftErr) -> *mut u64 {
+pub fn par_nonnull_flags(l: &CParLoad, cv: &CColView, sc: &mut CSiftArena, err: &mut CSiftErr) -> *mut u64 {
     unsafe {
         let fl = par_rows_array(sc, l.nact, 8, err).cast::<u64>();
         if !fl.is_null() {
@@ -158,13 +158,7 @@ pub(super) fn missing_slot(err: &mut CSiftErr) -> bool {
     false
 }
 pub(super) type PinSlot<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_abi::handles::SiftPinSlot>;
-pub unsafe fn par_load(
-    shape: &CParShape,
-    sl: PinSlot<'_>,
-    sc: &mut CSiftArena,
-    err: &mut CSiftErr,
-    l: &mut CParLoad,
-) -> bool {
+pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &mut CSiftErr, l: &mut CParLoad) -> bool {
     unsafe {
         let sl = sl.as_ptr().cast_const();
         let memo = sift_pin_memo_new(ptr::from_mut(sc).cast());
@@ -280,25 +274,18 @@ fn par_spec_base_ok(spec: &CSiftAggSpec) -> bool {
         && spec.lock_k == 0
 }
 #[inline]
-unsafe fn add_plain_sum_src(
-    sh: &mut CParShape,
-    first: &dyn Fn(usize) -> c_int,
-    arg: &CSiftAggCol,
-    slot_idx: usize,
-) -> bool {
-    unsafe {
-        if !par_plain_col(arg) {
-            return false;
-        }
-        let at = par_add_leaf(sh, first(arg.attno as usize), false);
-        if at < 0 {
-            return false;
-        }
-        sh.sum_src[slot_idx] = CParSrc { d: ptr::null(), at, cond: [0; 4], _pad0: 0 };
-        true
+fn add_plain_sum_src(sh: &mut CParShape, first: &dyn Fn(usize) -> c_int, arg: &CSiftAggCol, slot_idx: usize) -> bool {
+    if !par_plain_col(arg) {
+        return false;
     }
+    let at = par_add_leaf(sh, first(arg.attno as usize), false);
+    if at < 0 {
+        return false;
+    }
+    sh.sum_src[slot_idx] = CParSrc { d: ptr::null(), at, cond: [0; 4], _pad0: 0 };
+    true
 }
-pub unsafe fn sift_rs_par_grp_shape_core(
+pub fn sift_rs_par_grp_shape_core(
     spec: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CParShape,
@@ -370,7 +357,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
     }
 }
 /* ---- 3. Distinct shape (`threads_pg_ext.c`) ---- */
-pub unsafe fn sift_rs_par_dist_shape(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
+pub fn sift_rs_par_dist_shape(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
     unsafe {
         if !par_spec_base_ok(spec) || spec.affine || !par_keys_of(spec, first, sh) {
             return false;

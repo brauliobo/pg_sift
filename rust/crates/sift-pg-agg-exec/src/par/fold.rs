@@ -78,12 +78,7 @@ fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
         (*one).sorted
     }
 }
-pub unsafe fn tail_build(
-    l: &mut CParLocal,
-    acc: &[Acc],
-    out_acc: &mut [Acc],
-    tc: &mut TailCur,
-) -> Result<bool, SiftError> {
+pub fn tail_build(l: &mut CParLocal, acc: &[Acc], out_acc: &mut [Acc], tc: &mut TailCur) -> Result<bool, SiftError> {
     unsafe {
         let sp = &*(*l.env).spec;
         let g = &*l.g;
@@ -190,7 +185,7 @@ pub unsafe fn combine_accs(
     }
     Ok(())
 }
-pub unsafe fn rec_room(l: &mut CParLocal, len: usize) -> Result<*mut u8, SiftError> {
+pub fn rec_room(l: &mut CParLocal, len: usize) -> Result<*mut u8, SiftError> {
     unsafe {
         if len > l.rec_cap {
             let nc = c_try(|| sift_alloc_grow(l.rec_cap, len, c"a record of a parallel aggregate".as_ptr()))?;
@@ -222,13 +217,7 @@ pub unsafe extern "C" fn park_dist_cb(arg: *mut c_void, si: u32, slot: u32, byte
         pwt_pg_entry(|| park_dist(l, &*l.g, si, slot, opt_slice(bytes.cast(), len as usize)));
     }
 }
-pub(super) unsafe fn park_dist(
-    l: &mut CParLocal,
-    g: &CSiftAggGroup,
-    si: u32,
-    slot: u32,
-    key: &[u8],
-) -> Result<(), SiftError> {
+pub(super) fn park_dist(l: &mut CParLocal, g: &CSiftAggGroup, si: u32, slot: u32, key: &[u8]) -> Result<(), SiftError> {
     unsafe {
         let (bytes, len) = (key.as_ptr().cast::<c_void>(), key.len() as u32);
         let id = (si << 16) | slot;

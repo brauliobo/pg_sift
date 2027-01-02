@@ -266,7 +266,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
         });
     }
 }
-unsafe fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool, SiftError> {
+fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool, SiftError> {
     unsafe {
         let g = l.g;
         let rec = bytes.as_ptr();
@@ -350,7 +350,7 @@ impl MBatch {
             slot: [ptr::null_mut(); 32],
         }
     }
-    unsafe fn flush(&mut self, l: &mut CParLocal) -> Result<(), SiftError> {
+    fn flush(&mut self, l: &mut CParLocal) -> Result<(), SiftError> {
         if self.n == 0 {
             return Ok(());
         }
@@ -646,7 +646,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         });
     }
 }
-pub unsafe fn sift_agg_par_local_cap(e: &CParEnv, bgt: u64) -> u64 {
+pub fn sift_agg_par_local_cap(e: &CParEnv, bgt: u64) -> u64 {
     unsafe {
         let h = &*e.hdr;
         sift_rs_par_local_cap(
@@ -667,7 +667,7 @@ pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut CParLocal) -> *mut C
         })
     }
 }
-pub unsafe fn sift_agg_par_merge_group(r: &mut CSiftAggParRun, g: &mut CSiftAggGroup) {
+pub fn sift_agg_par_merge_group(r: &mut CSiftAggParRun, g: &mut CSiftAggGroup) {
     unsafe {
         pwt_pg_entry(|| {
             let mut into: CParLocal = FromZeros::new_zeroed();

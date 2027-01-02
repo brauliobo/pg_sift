@@ -26,7 +26,7 @@ unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void
         c_try(|| new_fn(env, false))
     }
 }
-unsafe fn check_overflow_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+fn check_overflow_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let h = r.header();
         if h.overflow_risk.load(Ordering::Acquire) == 0 || h.is_aborted() {
@@ -100,7 +100,7 @@ fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         })
     }
 }
-unsafe fn settle_exports(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+fn settle_exports(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         barrier_wait(r)?;
         if r.header().overflow_risk.load(Ordering::Acquire) != 0 {
@@ -110,7 +110,7 @@ unsafe fn settle_exports(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn grouped_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+fn grouped_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let eng = &*r.eng;
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
@@ -150,7 +150,7 @@ unsafe fn radix_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -
         if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
     }
 }
-unsafe fn dist_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+fn dist_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let eng = &*r.eng;
         let h = r.header();
@@ -256,7 +256,7 @@ unsafe fn dist_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) ->
         Ok(false)
     }
 }
-unsafe fn ts_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+fn ts_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let eng = &*r.eng;
         let h = r.header();

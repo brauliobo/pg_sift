@@ -153,30 +153,22 @@ pub unsafe fn keytab_key(e: *const u64) -> CSiftTabKey {
     }
 }
 #[inline]
-unsafe fn dist_cache_seen(cache: *mut CSiftDistCache, hash: u64, tag: u32, bytes: *const u8, len: usize) -> bool {
-    unsafe {
-        if len > SIFT_DIST_CACHE_BYTES {
-            return false;
-        }
-        let e = &mut *cache.add((hash as usize) & (SIFT_DIST_CACHE_SLOTS - 1));
-        if e.len1 == (len as u32) + 1 && e.hash == hash && e.tag == tag {
-            if len == 0 {
-                return true;
-            }
-            let src = crate::guard::opt_slice(bytes, len);
-            if &e.bytes[..len] == src {
-                return true;
-            }
-        }
-        e.hash = hash;
-        e.tag = tag;
-        e.len1 = (len as u32) + 1;
-        if len > 0 {
-            let src = crate::guard::opt_slice(bytes, len);
-            e.bytes[..len].copy_from_slice(src);
-        }
-        false
+fn dist_cache_seen(cache: &mut [CSiftDistCache], hash: u64, tag: u32, bytes: &[u8]) -> bool {
+    let len = bytes.len();
+    if len > SIFT_DIST_CACHE_BYTES {
+        return false;
     }
+    let e = &mut cache[(hash as usize) & (SIFT_DIST_CACHE_SLOTS - 1)];
+    if e.len1 == (len as u32) + 1 && e.hash == hash && e.tag == tag && (len == 0 || &e.bytes[..len] == bytes) {
+        return true;
+    }
+    e.hash = hash;
+    e.tag = tag;
+    e.len1 = (len as u32) + 1;
+    if len > 0 {
+        e.bytes[..len].copy_from_slice(bytes);
+    }
+    false
 }
 pub unsafe fn dist_mm_offer(s: *mut u64, is_max: bool, p: *const u8, len: u32, own: *mut CSiftArena) -> bool {
     unsafe {
@@ -275,7 +267,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
     }
 }
 #[inline]
-unsafe fn row_key(
+fn row_key(
     d: &CSiftParDistinct,
     b: &CSiftParDistinctBatch,
     i: usize,
@@ -295,8 +287,12 @@ unsafe fn row_key(
     }
 }
 #[inline]
-unsafe fn put_value(w: &mut DistScan, route: u64, hash: u64, rec: &[u64]) -> bool {
-    let seen = unsafe { dist_cache_seen(w.cache, hash, 0, rec.as_ptr().cast(), size_of_val(rec)) };
+fn put_value(w: &mut DistScan, route: u64, hash: u64, rec: &[u64]) -> bool {
+    let seen = unsafe {
+        let cache = crate::guard::opt_slice_mut(w.cache, SIFT_DIST_CACHE_SLOTS);
+        let bytes = crate::guard::opt_slice(rec.as_ptr().cast::<u8>(), size_of_val(rec));
+        dist_cache_seen(cache, hash, 0, bytes)
+    };
     seen || w.raw.put(radix_part(route), rec.len(), |r| r.words(rec))
 }
 unsafe fn rows_in(
@@ -411,7 +407,7 @@ unsafe fn rows_in(
         true
     }
 }
-unsafe fn put_du_pair(
+fn put_du_pair(
     d: &CSiftParDistinct,
     w: &mut DistScan,
     hs: &[u64],
@@ -421,11 +417,9 @@ unsafe fn put_du_pair(
     ph: u64,
     store_h32: bool,
 ) -> bool {
-    unsafe {
-        let rec = CSiftDuPair { val, gid1: kid + 1, h32: if store_h32 { ph as u32 } else { 0 } };
-        let route = if d.direct { ph } else { hs[i] };
-        put_value(w, route, ph, &rec.words())
-    }
+    let rec = CSiftDuPair { val, gid1: kid + 1, h32: if store_h32 { ph as u32 } else { 0 } };
+    let route = if d.direct { ph } else { hs[i] };
+    put_value(w, route, ph, &rec.words())
 }
 unsafe extern "C" fn distinct_phase1(
     vd: *mut c_void,
@@ -512,7 +506,7 @@ unsafe extern "C" fn distinct_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    (unsafe { sift_dist_phase2(&*vd.cast(), t, part, work) })
+    (unsafe { sift_dist_phase2(&*vd.cast(), t, part, &mut *work) })
         || fail_mem(unsafe { &mut *err }, c"parallel distinct: the arena of a partition is full")
 }
 unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const CParRange, nleft: u32) {

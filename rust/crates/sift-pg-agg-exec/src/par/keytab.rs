@@ -71,7 +71,7 @@ impl CSiftKeyTab {
     /// # Safety
     /// `id < self.count`, and the caller must not alias another thread's mutable access to the same entry.
     #[inline]
-    pub(crate) unsafe fn payload_ptr(&self, id: u32) -> *mut u64 {
+    pub(crate) fn payload_ptr(&self, id: u32) -> *mut u64 {
         unsafe { self.ent.add((id as usize) * (self.ew as usize) + (self.payoff as usize)) }
     }
 }
@@ -192,7 +192,7 @@ fn grow(t: &mut CSiftKeyTab) -> bool {
     }
     t.scap <= u32::MAX / 2 && slots_alloc(t, t.scap * 2)
 }
-unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
+fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
     unsafe {
         let mut p = k.p;
         if !t.borrow && k.len > 0 && k.len != STR_NULL_LEN {

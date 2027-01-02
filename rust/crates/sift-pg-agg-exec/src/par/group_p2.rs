@@ -45,7 +45,7 @@ fn fold_chunk(sp: &CSiftParGroupSpec, c: &mut CompactTable, partial: bool, chunk
         let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
         rem = &rem[pgk_parse(sp, partial, rem, &mut r, &mut h32)..];
         // SAFETY: the texts of a parsed row point into its record.
-        if !unsafe { pgk_add::<false>(c, sp, &r, Some(&h32)) } {
+        if !pgk_add::<false>(c, sp, &r, Some(&h32)) {
             return false;
         }
     }
@@ -79,7 +79,7 @@ unsafe extern "C" fn group_phase2(
         }
     })
 }
-unsafe fn drain(g: &CSiftParGroup, worker: usize, partial: bool, from: &RadixOut, part: usize) {
+fn drain(g: &CSiftParGroup, worker: usize, partial: bool, from: &RadixOut, part: usize) {
     let Some(emit) = g.hooks.emit else {
         return;
     };
@@ -92,10 +92,10 @@ unsafe fn drain(g: &CSiftParGroup, worker: usize, partial: bool, from: &RadixOut
         }
     }
 }
-unsafe fn flush_fin(g: &CSiftParGroup, results: &[GroupResult]) {
+fn flush_fin(g: &CSiftParGroup, results: &[GroupResult]) {
     for (t, r) in results.iter().enumerate() {
         for p in 0..SIFT_RADIX_PARTS {
-            unsafe { drain(g, t, true, &r.fin, p) };
+            drain(g, t, true, &r.fin, p);
         }
     }
 }
@@ -168,10 +168,10 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const CParRange, nle
     })
 }
 /// One entry for each thread, all zero.
-pub unsafe fn alloc_per_worker<W: FromZeros>(boot: &mut CSiftArena, nw: usize) -> Option<PerWorker<W>> {
-    unsafe { init_per_worker(boot, nw, |_| Some(W::new_zeroed())) }
+pub fn alloc_per_worker<W: FromZeros>(boot: &mut CSiftArena, nw: usize) -> Option<PerWorker<W>> {
+    init_per_worker(boot, nw, |_| Some(W::new_zeroed()))
 }
-pub unsafe fn init_per_worker<W>(
+pub fn init_per_worker<W>(
     boot: &mut CSiftArena,
     nw: usize,
     mut entry: impl FnMut(usize) -> Option<W>,
@@ -192,7 +192,7 @@ pub unsafe fn init_per_worker<W>(
 ///
 /// # Safety
 /// The arena is not reset, and its memory lives, as long as the result is used.
-pub unsafe fn kept_rows_in(arena: &mut CSiftArena, shape: Shape, text: usize) -> Option<KeptRows<'static, ArenaText>> {
+pub fn kept_rows_in(arena: &mut CSiftArena, shape: Shape, text: usize) -> Option<KeptRows<'static, ArenaText>> {
     // SAFETY: the caller keeps the memory of the arena.
     unsafe {
         let (numbers, small) = (arena.slice(shape.numbers())?, arena.slice(shape.small())?);

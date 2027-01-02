@@ -86,7 +86,7 @@ unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
     unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }
 }
 #[inline]
-pub unsafe fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
+pub fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
     unsafe { a.alloc(n, align, false).cast() }
 }
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
@@ -202,7 +202,7 @@ fn ts_add_leaf(leaves: &mut [c_int], nleaves: &mut c_int, lf: c_int) -> c_int {
     *nleaves += 1;
     n as i32
 }
-pub unsafe fn sift_rs_par_ts_shape(
+pub fn sift_rs_par_ts_shape(
     s: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CSiftTsShapeFull,
@@ -308,7 +308,7 @@ pub fn sift_agg_tseries_wanted(sp: &CSiftAggSpec) -> bool {
     let mut sh: CSiftTsShapeFull = FromZeros::new_zeroed();
     let mut leaves = [0; SIFT_TS_LEAVES_MAX];
     let mut nl: c_int = 0;
-    unsafe { sift_rs_par_ts_shape(sp, &|_| 0, &mut sh, &mut leaves, &mut nl) }
+    sift_rs_par_ts_shape(sp, &|_| 0, &mut sh, &mut leaves, &mut nl)
 }
 pub fn sift_agg_pin_wanted(s: &CSiftAggSpec) -> bool {
     s.jmembers.is_null()
@@ -376,7 +376,7 @@ pub unsafe fn sift_agg_pin_slot_cols(
         true
     }
 }
-pub unsafe fn sift_rs_par_ts_fill(
+pub fn sift_rs_par_ts_fill(
     orig: &CSiftTsShapeFull,
     leaves: &[c_int],
     sl: super::run::PinSlot<'_>,

@@ -209,7 +209,7 @@ pub(super) unsafe extern "C" fn delete_units(node: *mut c_void) {
 pub fn sift_agg_par_stream_size() -> usize {
     size_of::<UnitsHdr>() + sift_spool_arena_size(BLCKSZ)
 }
-pub unsafe fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64 {
+pub fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(8);
@@ -384,7 +384,7 @@ pub fn par_reader(h: ParHdr<'_>) -> Result<Option<CSiftAggParReader>, SiftError>
         rec: UnitRecHdr::default(),
     }))
 }
-pub unsafe fn par_reader_close(reader: Option<CSiftAggParReader>) -> Result<(), SiftError> {
+pub fn par_reader_close(reader: Option<CSiftAggParReader>) -> Result<(), SiftError> {
     let Some(CSiftAggParReader { refs, dead, cdview, rref, .. }) = reader else { return Ok(()) };
     unsafe {
         c_try(|| {
@@ -443,7 +443,7 @@ pub unsafe fn par_begin_unit(
     }
 }
 /// Splits the granules of the next unit off `rng` and returns them with the unit's descriptor.
-pub unsafe fn par_read_unit(
+pub fn par_read_unit(
     h: ParHdr<'_>,
     r: Option<&mut CSiftAggParReader>,
     rng: &mut Morsel,
@@ -480,7 +480,7 @@ pub unsafe fn par_read_unit(
         Ok((unit, r.rref.cast_const()))
     }
 }
-pub unsafe fn par_unit_excluded(
+pub fn par_unit_excluded(
     h: ParHdr<'_>,
     r: Option<&CSiftAggParReader>,
     b: Option<&CSiftF2Bound>,

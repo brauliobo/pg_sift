@@ -49,7 +49,7 @@ const fn plain_col(c: &CSiftAggCol, via: u32) -> bool {
     }
     c.src == SAGG_SRC_ATTR && c.derive == 0 && c.jleaf == 0 && c.scale == 0 && c.attno > 0
 }
-pub unsafe fn sift_par_word_shape(sp: &CSiftAggSpec, via: u32, attr_text: bool, sh: &mut CSiftParWordShape) -> bool {
+pub fn sift_par_word_shape(sp: &CSiftAggSpec, via: u32, attr_text: bool, sh: &mut CSiftParWordShape) -> bool {
     unsafe {
         let eligible = !sp.is_table
             && sp.parts.is_empty()

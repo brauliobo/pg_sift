@@ -44,7 +44,7 @@ use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps, CParRange};
 const fn cmp_slot_words(n: u32) -> u64 {
     (n as u64) + 1
 }
-pub unsafe fn par_add_leaf(sh: &mut CParShape, leaf: c_int, codes: bool) -> c_int {
+pub fn par_add_leaf(sh: &mut CParShape, leaf: c_int, codes: bool) -> c_int {
     unsafe {
         pwt_pg_entry(|| {
             if leaf < 0 {
@@ -62,7 +62,7 @@ pub unsafe fn par_add_leaf(sh: &mut CParShape, leaf: c_int, codes: bool) -> c_in
         })
     }
 }
-unsafe fn shape_of(
+fn shape_of(
     sp: &CSiftAggSpec,
     first: &dyn Fn(usize) -> c_int,
     sh: &mut CParShape,
@@ -93,7 +93,7 @@ unsafe fn shape_of(
         false
     }
 }
-unsafe fn fit_threads(sh: &CParShape, ge: u32, rows: u64, mt: c_int) -> Option<(c_int, CParSizes, usize)> {
+fn fit_threads(sh: &CParShape, ge: u32, rows: u64, mt: c_int) -> Option<(c_int, CParSizes, usize)> {
     unsafe {
         let sizes_fn = sh.kind?.sizes?;
         let mut sz = CParSizes::default();
@@ -107,14 +107,12 @@ unsafe fn fit_threads(sh: &CParShape, ge: u32, rows: u64, mt: c_int) -> Option<(
         None
     }
 }
-pub unsafe fn sift_agg_par_wanted(sp: &CSiftAggSpec) -> bool {
-    unsafe {
-        let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
-        base.table = sp.is_table;
-        let mut sh: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
-        shape_of(sp, &|_| 0, &mut sh, &base, ptr::null_mut())
-            && fit_threads(&sh, sp.groups_est, 0, sift_par_pool_threads()).is_some()
-    }
+pub fn sift_agg_par_wanted(sp: &CSiftAggSpec) -> bool {
+    let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
+    base.table = sp.is_table;
+    let mut sh: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
+    shape_of(sp, &|_| 0, &mut sh, &base, ptr::null_mut())
+        && fit_threads(&sh, sp.groups_est, 0, sift_par_pool_threads()).is_some()
 }
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
 fn op_partial(p: &CSiftAggParScan) -> bool {
@@ -309,7 +307,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
 pub unsafe extern "C" fn sift_agg_par_window(p: *mut CSiftAggParScan) -> *mut c_void {
     unsafe { (*p).win }
 }
-unsafe fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
+fn run_replay_from(p: &mut CSiftAggParScan, first: u32) -> Result<(), SiftError> {
     unsafe {
         let items = sift_pin_win_items(p.win.cast());
         for j in first..items {
@@ -442,7 +440,7 @@ fn grp_agg_words(a: &CSiftAggCall) -> i32 {
         agg_exact_float(),
     )
 }
-unsafe fn grp_shape(sp: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
+fn grp_shape(sp: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let mut has_ovf = false;
@@ -504,7 +502,7 @@ unsafe fn grp_shape(sp: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut 
         })
     }
 }
-unsafe fn grp_sizes(sh: &CParShape, ge: u32, rows: u64, nt: c_int, sz: &mut CParSizes) {
+fn grp_sizes(sh: &CParShape, ge: u32, rows: u64, nt: c_int, sz: &mut CParSizes) {
     let gs = &sh.gs;
     let rec_sz = pgk_word_rec_size(gs, false) as u64;
     let slot_w = cmp_slot_words(u32::from(gs.nk) + (sh.nsum as u32) + 1);
@@ -596,6 +594,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             for (j, a) in aggs.iter().enumerate() {
                 kinds[j] = a.kind;
             }
+            let nku = sh.nk.max(0) as usize;
             nl = sift_rs_par_unpack_grp_emit(
                 sh.nk,
                 sh.gs.strs,
@@ -604,13 +603,13 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
                 &kinds[..naggs],
                 sh.gs.float_sums,
                 sh.gs.wide_sums,
-                row.key.as_ptr(),
-                &row.str_vals[..sh.nk.max(0) as usize],
+                &row.key[..nku + usize::from(sh.gs.has_knulls)],
+                &row.str_vals[..nku],
                 row.count,
                 &row.sum[..sh.nsum.max(0) as usize],
                 sh.nsum,
-                key.as_mut_ptr(),
-                &mut str_in[..sh.nk.max(0) as usize],
+                &mut key[..nku],
+                &mut str_in[..nku],
                 accs,
             );
             sift_agg_group_fold_rec((*p).g, key.as_ptr(), str_in.as_ptr(), nl, (*p).acc);

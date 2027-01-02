@@ -137,21 +137,19 @@ pub fn table_each(sp: &CSiftParGroupSpec, c: &CompactTable, mut f: impl FnMut(&C
         f(&r)
     })
 }
-unsafe fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CompactTable, out: &mut RadixOut) -> bool {
-    out.all_or_nothing(|out| table_each(sp, tab, |r| unsafe { pgk_put(&tab.layout, sp, out, true, r) }))
+fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CompactTable, out: &mut RadixOut) -> bool {
+    out.all_or_nothing(|out| table_each(sp, tab, |r| pgk_put(&tab.layout, sp, out, true, r)))
 }
-unsafe fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: &mut CSiftErr) -> bool {
-    unsafe {
-        if !table_to_radix(&g.sp, &w.local, &mut w.pa) {
-            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
-        }
-        w.local.clear();
-        w.radix = true;
-        g.radix.store(true, Ordering::Relaxed);
-        true
+fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: &mut CSiftErr) -> bool {
+    if !table_to_radix(&g.sp, &w.local, &mut w.pa) {
+        return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
     }
+    w.local.clear();
+    w.radix = true;
+    g.radix.store(true, Ordering::Relaxed);
+    true
 }
-unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch, err: &mut CSiftErr) -> bool {
+fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch, err: &mut CSiftErr) -> bool {
     unsafe {
         let mut strbytes = 0usize;
         let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
@@ -176,7 +174,7 @@ unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatc
             || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
     }
 }
-unsafe fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
+fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
     unsafe {
         let nk = g.sp.nk as usize;
         let nsum = g.sp.nsum as usize;
@@ -208,7 +206,7 @@ unsafe fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupB
         true
     }
 }
-unsafe fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
+fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
     unsafe {
         let sp = &g.sp;
         if w.radix && sp.strs == 0 {
@@ -302,7 +300,7 @@ pub unsafe extern "C" fn group_phase1(
         ok
     }
 }
-pub unsafe fn deliver_table(g: &CSiftParGroup, tab: &CompactTable, out: &mut GroupResult) -> bool {
+pub fn deliver_table(g: &CSiftParGroup, tab: &CompactTable, out: &mut GroupResult) -> bool {
     unsafe {
         if g.sp.topk == 0 {
             return table_to_radix(&g.sp, tab, &mut out.fin);

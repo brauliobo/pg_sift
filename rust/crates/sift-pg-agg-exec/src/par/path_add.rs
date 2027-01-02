@@ -302,7 +302,7 @@ unsafe fn lk_ser_why(
         })
     }
 }
-unsafe fn sources_par(sp: &CSiftAggSpec) -> Result<bool, SiftError> {
+fn sources_par(sp: &CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
         let n = sp.parts.len().max(1);
         let mut str_mode = false;

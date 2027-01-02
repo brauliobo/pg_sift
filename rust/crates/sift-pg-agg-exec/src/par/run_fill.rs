@@ -48,7 +48,7 @@ unsafe fn load_granule_knulls(
     }
 }
 #[inline]
-unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: &mut [CSiftStrRef]) {
+fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: &mut [CSiftStrRef]) {
     unsafe {
         let nw = (ld.n as usize).div_ceil(64);
         let mut idx = 0usize;
@@ -80,7 +80,7 @@ unsafe fn fill_sum_pair_checked(
     let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
     ok.then_some((sm, ct))
 }
-pub unsafe fn sift_rs_par_grp_fill(
+pub fn sift_rs_par_grp_fill(
     spec: &CSiftAggSpec,
     shape: &CParShape,
     sl: super::run::PinSlot<'_>,
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_par_grp_fill(
         true
     }
 }
-pub unsafe fn sift_rs_par_dist_fill(
+pub fn sift_rs_par_dist_fill(
     spec: &CSiftAggSpec,
     shape: &CParShape,
     sl: super::run::PinSlot<'_>,
@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_par_dist_fill(
         true
     }
 }
-pub unsafe fn sift_rs_par_rows_fill(
+pub fn sift_rs_par_rows_fill(
     shape: &CParShape,
     sl: super::run::PinSlot<'_>,
     sc: &mut CSiftArena,

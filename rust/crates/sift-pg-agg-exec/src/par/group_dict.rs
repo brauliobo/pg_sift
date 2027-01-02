@@ -227,7 +227,7 @@ pub fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: &mut CS
             continue;
         }
         let (layout, pa) = (&w.local.layout, &mut w.pa);
-        let ok = w.dict.slots[si].for_each_row(|r| unsafe { pgk_put(layout, sp, pa, true, r) });
+        let ok = w.dict.slots[si].for_each_row(|r| pgk_put(layout, sp, pa, true, r));
         if !ok {
             return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
@@ -399,7 +399,7 @@ fn spill_dict_batch_from(
                 Acc::of_f64_sum(batch.fvals[r], 1)
             };
             let row = row_for_code(dh.dict, code, 1, dh.has_fsum, fsum);
-            if !unsafe { pgk_put(&w.local.layout, &g.sp, &mut w.raw, false, &row) } {
+            if !pgk_put(&w.local.layout, &g.sp, &mut w.raw, false, &row) {
                 return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
             }
         }
@@ -475,7 +475,7 @@ pub fn dict_fast_records(folds: &[GroupFold]) -> u64 {
     }
     total
 }
-pub unsafe fn finish_dict_fast(sp: &CSiftParGroupSpec, hooks: &CSiftParGroupHooks, folds: &[GroupFold]) {
+pub fn finish_dict_fast(sp: &CSiftParGroupSpec, hooks: &CSiftParGroupHooks, folds: &[GroupFold]) {
     let Some(emit) = hooks.emit else {
         return;
     };
@@ -543,7 +543,7 @@ pub unsafe fn finish_dict_fast(sp: &CSiftParGroupSpec, hooks: &CSiftParGroupHook
         }
     }
 }
-pub unsafe fn drain_worker_dict(hooks: &CSiftParGroupHooks, wt: &GroupFold, t: c_int) {
+pub fn drain_worker_dict(hooks: &CSiftParGroupHooks, wt: &GroupFold, t: c_int) {
     let Some(emit) = hooks.emit else {
         return;
     };

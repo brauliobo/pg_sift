@@ -75,7 +75,7 @@ pub unsafe fn sift_agg_par_topk_next(
         })
     }
 }
-pub unsafe fn sift_agg_par_topk_end(t: &mut CSiftAggParTopK) {
+pub fn sift_agg_par_topk_end(t: &mut CSiftAggParTopK) {
     unsafe { sift_agg_topk_run_end(&mut *t.run) };
 }
 /* ---- 2. Barrier, Budget, Lifecycle, Guard ---- */
@@ -155,7 +155,7 @@ pub unsafe fn local_next_inner(
         }
     }
 }
-pub unsafe fn par_attach_inner(r: &mut CSiftAggParRun) -> Result<i32, SiftError> {
+pub fn par_attach_inner(r: &mut CSiftAggParRun) -> Result<i32, SiftError> {
     unsafe {
         let h = r.header();
         let pid = h.next_pid.fetch_add(1, Ordering::AcqRel);
@@ -172,7 +172,7 @@ pub unsafe fn par_attach_inner(r: &mut CSiftAggParRun) -> Result<i32, SiftError>
         Ok(phase)
     }
 }
-pub unsafe fn par_leave_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+pub fn par_leave_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         if !r.attached {
             return Ok(());
@@ -184,7 +184,7 @@ pub unsafe fn par_leave_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         })
     }
 }
-pub unsafe fn release_slot_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+pub fn release_slot_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         if r.admitted {
             let rel = c_try(|| sift_par_budget_leave(r.header().budget(), r.generation))?;
@@ -194,7 +194,7 @@ pub unsafe fn release_slot_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError
     }
     Ok(())
 }
-unsafe extern "C" fn guarded_abort_cb() {
+extern "C" fn guarded_abort_cb() {
     GUARDED_RUNS.with(|cell| {
         let mut stack = cell.borrow_mut();
         while let Some(r) = stack.pop() {
@@ -316,7 +316,7 @@ pub unsafe fn par_scan_inner(
 pub unsafe fn sift_agg_par_scan(r: &mut CSiftAggParRun, relief: unsafe extern "C" fn(*mut c_void)) {
     unsafe { pwt_pg_entry(|| par_scan_inner(r, relief)) };
 }
-pub unsafe fn par_export_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+pub fn par_export_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let r_ptr = ptr::from_mut(r);
         let sink = CSiftAggRecSink { put: Some(put_record_cb), room: Some(room_record_cb), arg: r_ptr.cast() };
@@ -336,8 +336,8 @@ pub unsafe fn par_export_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> 
     }
     Ok(())
 }
-pub unsafe fn sift_agg_par_export(r: &mut CSiftAggParRun) {
-    unsafe { pwt_pg_entry(|| par_export_inner(r)) };
+pub fn sift_agg_par_export(r: &mut CSiftAggParRun) {
+    pwt_pg_entry(|| par_export_inner(r));
 }
 pub fn plain_spill_name(c: ParCoord<'_>, pid: u32) -> std::ffi::CString {
     let rescan_gen = c.rescan_gen.load(Ordering::Relaxed);
@@ -400,7 +400,7 @@ pub unsafe fn merge_part_keep_inner(
     }
     Ok(())
 }
-pub unsafe fn claim_part_inner(r: &mut CSiftAggParRun) -> Result<Option<u32>, SiftError> {
+pub fn claim_part_inner(r: &mut CSiftAggParRun) -> Result<Option<u32>, SiftError> {
     check_interrupts()?;
     let Some(claimed) = (unsafe { r.exchange().next_part() }) else {
         return Ok(None);
@@ -408,7 +408,7 @@ pub unsafe fn claim_part_inner(r: &mut CSiftAggParRun) -> Result<Option<u32>, Si
     r.stats.radix_parts_claimed += 1;
     Ok(Some(claimed))
 }
-pub unsafe fn finish_stages_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
+pub fn finish_stages_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let rl = r.rl.cast::<CSiftRadixLocal<'_>>();
         r.rl = ptr::null_mut();
@@ -433,10 +433,10 @@ pub unsafe fn finish_stages_inner(r: &mut CSiftAggParRun) -> Result<(), SiftErro
     }
     Ok(())
 }
-pub unsafe fn sift_agg_par_finish_stages(r: &mut CSiftAggParRun) {
-    unsafe { pwt_pg_entry(|| finish_stages_inner(r)) };
+pub fn sift_agg_par_finish_stages(r: &mut CSiftAggParRun) {
+    pwt_pg_entry(|| finish_stages_inner(r));
 }
-pub unsafe fn par_run_publish_inner(r: &CSiftAggParRun) {
+pub fn par_run_publish_inner(r: &CSiftAggParRun) {
     unsafe {
         if r.stage == SAGG_S_NEW {
             return;

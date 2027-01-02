@@ -330,7 +330,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
         });
     }
 }
-unsafe fn par_node_end_inner(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
+fn par_node_end_inner(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
     unsafe {
         if let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(pn.star.cast()) {
             c_try(|| sift_agg_star_close(star))?;

@@ -1,4 +1,3 @@
-use crate::common::opt_slice;
 use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
 pub use crate::par::derive::CSiftStrRef;
 use core::ffi::{c_char, c_int};
@@ -18,7 +17,7 @@ fn copy_str_keys(nku: usize, strs_mask: u32, rs: &[CSiftStrRef], so: &mut [CSift
     }
     slens
 }
-pub unsafe fn sift_rs_par_unpack_grp_emit(
+pub fn sift_rs_par_unpack_grp_emit(
     nk: c_int,
     strs_mask: u32,
     has_knulls: bool,
@@ -26,36 +25,25 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     agg_kinds: &[u32],
     float_sums: u64,
     wide_sums: u64,
-    row_keys: *const u64,
+    row_keys: &[u64],
     row_strs: &[CSiftStrRef],
     row_count: u64,
     row_sums: &[u64],
     nsum: c_int,
-    key_out: *mut i64,
+    key_out: &mut [i64],
     str_out: &mut [CSiftAggStrIn],
     acc_out: &mut [CSiftAggAccIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let nau = naggs.max(0) as usize;
     let _nsu = nsum.max(0) as usize;
-    let (rk, rs, ak, rsum, ko, so, ao) = unsafe {
-        (
-            opt_slice(row_keys, nku + usize::from(has_knulls)),
-            row_strs,
-            agg_kinds,
-            row_sums,
-            crate::guard::opt_slice_mut(key_out, nku),
-            str_out,
-            acc_out,
-        )
-    };
-    let slens = copy_str_keys(nku, strs_mask, rs, so);
-    let nl = unpack_grp_keys(nku, strs_mask, has_knulls, rk, &slens[..nku], ko);
+    let slens = copy_str_keys(nku, strs_mask, row_strs, str_out);
+    let nl = unpack_grp_keys(nku, strs_mask, has_knulls, row_keys, &slens[..nku], key_out);
     let mut tmp = [UnpackedAcc::default(); 64];
-    unpack_grp_accs(ak, float_sums, wide_sums, row_count, rsum, &mut tmp[..nau]);
+    unpack_grp_accs(agg_kinds, float_sums, wide_sums, row_count, row_sums, &mut tmp[..nau]);
     for j in 0..nau {
         let u = tmp[j];
-        ao[j] = CSiftAggAccIn {
+        acc_out[j] = CSiftAggAccIn {
             n: u.n,
             v0: u.v0,
             v1: u.v1,
@@ -68,23 +56,21 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     }
     nl
 }
-pub unsafe fn sift_rs_par_decode_dkeys(
-    nk: c_int,
+pub fn sift_rs_par_decode_dkeys(
     ktext: &[bool],
     dist_knulls: bool,
     ds_kw: c_int,
-    rk: *const u64,
+    rk: &[u64],
     str_ptr: *const u8,
     str_len: u32,
-    key_out: *mut i64,
+    key_out: &mut [i64],
     str_out: &mut [CSiftAggStrIn],
 ) -> u64 {
-    let nku = nk.max(0) as usize;
     let kwu = ds_kw.max(0) as usize;
-    let (kt, rks, ko, so) = unsafe { (ktext, opt_slice(rk, kwu), crate::guard::opt_slice_mut(key_out, nku), str_out) };
-    let (nl, text_slot) = decode_dist_keys(kt, dist_knulls, kwu, rks, str_len, ko);
+    let (nl, text_slot) = decode_dist_keys(ktext, dist_knulls, kwu, rk, str_len, key_out);
     if let Some(i) = text_slot {
-        so[i] = CSiftAggStrIn { p: if str_ptr.is_null() { c"".as_ptr().cast::<u8>() } else { str_ptr }, len: str_len };
+        str_out[i] =
+            CSiftAggStrIn { p: if str_ptr.is_null() { c"".as_ptr().cast::<u8>() } else { str_ptr }, len: str_len };
     }
     nl
 }
@@ -116,11 +102,11 @@ pub fn sift_rs_par_unpack_dist_accs(
         ao[j] = CSiftAggAccIn { n: u.n, v0: u.v0, v1: u.v1, str_ptr: sp, len: sl, fsum: false, _pad: [0; 3], aux: 0 };
     }
 }
-pub unsafe fn sift_rs_par_pin_fold_accs(
+pub fn sift_rs_par_pin_fold_accs(
     naggs: c_int,
     agg_kinds: &[u32],
-    n_slots: *const i8,
-    v_slots: *const i8,
+    n_slots: Option<&[i8]>,
+    v_slots: Option<&[i8]>,
     row_count: u64,
     row_sums: &[u64],
     nsum: c_int,
@@ -128,20 +114,11 @@ pub unsafe fn sift_rs_par_pin_fold_accs(
 ) {
     let nau = naggs.max(0) as usize;
     let _nsu = nsum.max(0) as usize;
-    let (ak, ns, vs, rs, ao) = unsafe {
-        (
-            agg_kinds,
-            (!n_slots.is_null()).then(|| crate::guard::opt_slice(n_slots, nau)),
-            (!v_slots.is_null()).then(|| crate::guard::opt_slice(v_slots, nau)),
-            row_sums,
-            acc_out,
-        )
-    };
     let mut tmp = [UnpackedAcc::default(); 64];
-    unpack_pin_fold_accs(ak, ns, vs, row_count, rs, &mut tmp[..nau]);
+    unpack_pin_fold_accs(agg_kinds, n_slots, v_slots, row_count, row_sums, &mut tmp[..nau]);
     for j in 0..nau {
         let u = tmp[j];
-        ao[j] = CSiftAggAccIn {
+        acc_out[j] = CSiftAggAccIn {
             n: u.n,
             v0: u.v0,
             v1: u.v1,
@@ -153,19 +130,17 @@ pub unsafe fn sift_rs_par_pin_fold_accs(
         };
     }
 }
-pub unsafe fn sift_rs_par_pin_fold_word_keys(
+pub fn sift_rs_par_pin_fold_word_keys(
     nk: c_int,
     strs_mask: u32,
-    row_keys: *const u64,
+    row_keys: &[u64],
     row_strs: &[CSiftStrRef],
-    key_out: *mut i64,
+    key_out: &mut [i64],
     str_out: &mut [CSiftAggStrIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
-    let (rk, rs, ko, so) =
-        unsafe { (opt_slice(row_keys, nku), row_strs, crate::guard::opt_slice_mut(key_out, nku), str_out) };
-    let slens = copy_str_keys(nku, strs_mask, rs, so);
-    unpack_pin_word_keys(nku, strs_mask, rk, &slens[..nku], ko)
+    let slens = copy_str_keys(nku, strs_mask, row_strs, str_out);
+    unpack_pin_word_keys(nku, strs_mask, row_keys, &slens[..nku], key_out)
 }
 pub fn sift_rs_par_distinct_why(
     ndist: u32,

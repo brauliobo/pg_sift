@@ -43,19 +43,19 @@ pub struct CSiftRadixLocal<'a> {
     has_ht: bool,
     rec: CSiftRecBuf,
 }
-unsafe fn local_alloc<'a>(
+fn local_alloc<'a>(
     c: ParCoord<'a>,
-    sh: *const CSiftRadixShape,
+    sh: Option<&CSiftRadixShape>,
     has_ht: bool,
 ) -> Result<*mut CSiftRadixLocal<'a>, SiftError> {
     let l = palloc0(size_of::<CSiftRadixLocal<'_>>())?.cast::<CSiftRadixLocal<'_>>();
     unsafe {
         (&raw mut (*l).writer).write(ChunkWriter::new(c));
         let l_r = &mut *l;
-        l_r.shape = sh;
+        l_r.shape = sh.map_or(ptr::null(), ptr::from_ref);
         l_r.has_ht = has_ht;
-        if has_ht {
-            c_try(|| sift_rec_table_init(&mut l_r.ht, c.local_cap, &*sh))?;
+        if let Some(sh) = sh.filter(|_| has_ht) {
+            c_try(|| sift_rec_table_init(&mut l_r.ht, c.local_cap, sh))?;
         }
         let cx = mcxt_cur();
         let (stage, stage_own) = sift_pg_base::pg::mcxt::pg_own_box(
@@ -68,10 +68,10 @@ unsafe fn local_alloc<'a>(
     Ok(l)
 }
 pub unsafe fn sift_radix_local_new<'a>(c: ParCoord<'a>, sh: *const CSiftRadixShape) -> *mut CSiftRadixLocal<'a> {
-    unsafe { pwt_pg_entry(|| local_alloc(c, sh, true)) }
+    unsafe { pwt_pg_entry(|| local_alloc(c, sh.as_ref(), true)) }
 }
 pub fn radix_local_new_raw(c: ParCoord<'_>) -> Result<*mut CSiftRadixLocal<'_>, SiftError> {
-    unsafe { local_alloc(c, ptr::null(), false) }
+    local_alloc(c, None, false)
 }
 fn spill_close(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
     unsafe {
@@ -163,7 +163,7 @@ pub unsafe fn sift_radix_put(l: &mut CSiftRadixLocal<'_>, hash: u64, rec: *const
 unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
     unsafe { sift_radix_put(&mut *arg.cast::<CSiftRadixLocal<'_>>(), hash, rec.cast(), len) };
 }
-unsafe fn local_flush(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
+fn local_flush(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
     unsafe {
         let ht = core::mem::take(&mut l.ht);
         let mut rec = l.rec;
@@ -178,7 +178,7 @@ unsafe fn local_flush(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn local_room(l: &mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftError> {
+fn local_room(l: &mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftError> {
     let count = l.ht.count();
     let grow_at = l.ht.grow_at();
     let arena_used = l.ht.arena_used();
@@ -188,7 +188,7 @@ unsafe fn local_room(l: &mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftErr
         || (arena_used > 0
             && (arena_used as usize) + (kl as usize) > (local_cap as usize) * size_of::<CSiftAggSlot64>())
     {
-        unsafe { local_flush(l)? };
+        local_flush(l)?;
     }
     Ok(())
 }
@@ -309,7 +309,7 @@ pub struct CSiftRadixSpillReader {
     cap: u32,
     buf: *mut u8,
 }
-pub unsafe fn sift_radix_spill_reader_new() -> *mut CSiftRadixSpillReader {
+pub fn sift_radix_spill_reader_new() -> *mut CSiftRadixSpillReader {
     unsafe {
         pwt_pg_entry(|| {
             let sr = palloc0(size_of::<CSiftRadixSpillReader>())?.cast::<CSiftRadixSpillReader>();

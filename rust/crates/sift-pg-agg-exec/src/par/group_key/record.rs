@@ -51,7 +51,7 @@ fn put_words(o: &mut RadixOut, part: u32, sp: &CSiftParGroupSpec, partial: bool,
         rec.words(&r.sum[..sp.nsum.into()]);
     })
 }
-unsafe fn put_mixed(
+fn put_mixed(
     o: &mut RadixOut,
     part: u32,
     sp: &CSiftParGroupSpec,
@@ -79,7 +79,7 @@ unsafe fn put_mixed(
         rec.words(&r.sum[..sp.nsum.into()]);
     })
 }
-pub unsafe fn pgk_put(
+pub fn pgk_put(
     layout: &CompactLayout,
     spec: &CSiftParGroupSpec,
     o: &mut RadixOut,
@@ -123,11 +123,7 @@ pub unsafe fn pgk_put_to(
     partial: bool,
     row: &CSiftParGroupRow,
 ) -> bool {
-    if sp.strs != 0 {
-        unsafe { put_mixed(o, part, sp, partial, row, &[0; 32]) }
-    } else {
-        put_words(o, part, sp, partial, row)
-    }
+    if sp.strs != 0 { put_mixed(o, part, sp, partial, row, &[0; 32]) } else { put_words(o, part, sp, partial, row) }
 }
 /// Reads the record at the start of `rec` and returns its words. The texts of `row` point into `rec`.
 pub fn pgk_parse(

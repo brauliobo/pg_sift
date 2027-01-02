@@ -120,7 +120,7 @@ struct BatchRow<'b> {
     texts: [Option<&'b [u8]>; SIFT_PAR_ROWS_MAX_KEYS],
 }
 impl<'b> BatchRow<'b> {
-    unsafe fn read(sp: &CSiftParRowsSpec, b: &'b CSiftParRowsBatch, i: usize) -> Self {
+    fn read(sp: &CSiftParRowsSpec, b: &'b CSiftParRowsBatch, i: usize) -> Self {
         let mut row = Self {
             tid: unsafe { *b.tid.add(i) },
             words: [0; SIFT_PAR_ROWS_MAX_KEYS + 1],
