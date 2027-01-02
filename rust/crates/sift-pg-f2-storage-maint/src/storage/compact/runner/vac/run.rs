@@ -59,18 +59,18 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
         pg_try(move || sift_f2_vac_can_rewrite(output_bytes, nparts))
     }
 
-    fn maint_skip(&mut self, reason: i32) {
-        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip)(reason as u32));
+    fn maint_skip(&mut self, reason: i32) -> Result<(), SiftError> {
+        pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip)(reason as u32))
     }
 
-    fn maint_skip_until(&mut self, reason: i32, xid: u64) {
-        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip_until)(reason as u32, xid));
+    fn maint_skip_until(&mut self, reason: i32, xid: u64) -> Result<(), SiftError> {
+        pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip_until)(reason as u32, xid))
     }
 
-    fn maint_stage_write(&mut self, idx: i32, total: i32) {
-        let _ = pg_try_void(move || {
+    fn maint_stage_write(&mut self, idx: i32, total: i32) -> Result<(), SiftError> {
+        pg_try_void(move || {
             (crate::host::bindings().maint.sift_maint_stage)(SIFT_PHASE_WRITE as u32, idx as u64, total as u64)
-        });
+        })
     }
 
     fn compact_group(
@@ -112,16 +112,16 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
         Ok((ok, bytes_out, fail_reason))
     }
 
-    fn post_group_cleanup(&mut self, bytes_out: u64) {
+    fn post_group_cleanup(&mut self, bytes_out: u64) -> Result<(), SiftError> {
         let cx = self.0.cx;
-        let _ = unsafe {
+        unsafe {
             pg_try_void(move || {
                 sift_f2_trace_step(1, bytes_out);
                 sift_f2d_mcxt_reset(cx);
                 release_chunk();
                 (crate::host::bindings().maint.sift_f2_pace_pay)();
             })
-        };
+        }
     }
 
     fn check_post_more_and_l2(&mut self, progress: bool, written: u64) -> Result<(bool, bool), SiftError> {

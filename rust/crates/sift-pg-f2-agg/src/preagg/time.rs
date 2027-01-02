@@ -114,8 +114,8 @@ fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQual) ->
         if phys < 0 || sift_f2_exc_has(pb.exc.cast(), pb.nexc, o.g(), phys) {
             return Ok(false);
         }
-        let Some(section) = sift_pg_col::host::types::OpenPart::borrow(o.record().part)
-            .ok()
+        let Some(section) = core::ptr::NonNull::new((o.record().part).cast_mut())
+            .map(sift_pg_col::host::types::OpenPart::from_non_null)
             .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
             .and_then(crate::abi_readers::zone_section)
         else {

@@ -378,18 +378,23 @@ pub(crate) fn ord_index_rel(scan: &HostIndexScan) -> &HostRel {
 pub(crate) fn ord_snapshot(scan: &HostIndexScan) -> Result<&sift_abi::HostSnap, SiftError> {
     scan_fields(scan).snapshot()
 }
-pub(crate) fn fetch_end_pg(so: &mut AmScan) {
+pub(crate) fn fetch_end_pg(so: &mut AmScan) -> Result<(), SiftError> {
     unsafe {
-        if !so.slot.is_null() {
+        let r1 = if !so.slot.is_null() {
             let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: so.slot, b1: true);
-            let _ = r.try_call();
             so.slot = ptr::null_mut();
-        }
-        if !so.fetch.is_null() {
+            r.try_call()
+        } else {
+            Ok(())
+        };
+        let r2 = if !so.fetch.is_null() {
             let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: so.fetch, b0: true);
-            let _ = r.try_call();
             so.fetch = ptr::null_mut();
-        }
+            r.try_call()
+        } else {
+            Ok(())
+        };
+        r1.and(r2)
     }
 }
 pub(crate) fn amrescan_copy_keys(scan: &HostIndexScan, keys: &[sift_pg_base::sys::pg::ScanKeyData]) {

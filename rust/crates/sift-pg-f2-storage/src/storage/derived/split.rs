@@ -92,8 +92,8 @@ impl<'a> SplitSourcePart<'a> {
         Ok(cx.switch(|| {
             guard(|| unsafe {
                 let part = sift_part_open_desc(base.as_ptr(), (&raw const source.part).cast(), source.part_id);
-                sift_pg_col::host::types::OpenPart::borrow(part)
-                    .ok()
+                core::ptr::NonNull::new(part)
+                    .map(sift_pg_col::host::types::OpenPart::from_non_null)
                     .map(PartViewRef::from)
                     .map(|part| Self { part, granules: sift_part_granule_dir(base, part.open().raw().as_ref()) })
             })

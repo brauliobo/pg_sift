@@ -303,7 +303,7 @@ pub fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice: u32) -
         if total > u64::from(u32::MAX) {
             return None;
         }
-        let mut out = crate::host::HostBytes::zeroed(total as usize).ok()?;
+        let mut out = crate::storage::common::or_raise(crate::host::HostBytes::zeroed(total as usize));
         let hdr = RdepDirHdr {
             magic: SIFT_RDEP_MAGIC,
             version: SIFT_RDEP_VERSION,

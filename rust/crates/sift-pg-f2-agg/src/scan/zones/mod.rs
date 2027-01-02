@@ -147,8 +147,7 @@ fn read_zone(src: &ZoneSrc<'_>, leaf: c_int, g: u32, out: &mut SiftZone) -> Resu
             return Ok(true);
         }
         let Some(part) = src.part.and_then(|part| {
-            sift_pg_col::host::types::OpenPart::borrow(part)
-                .ok()
+            Some(sift_pg_col::host::types::OpenPart::from_non_null(core::ptr::NonNull::from(part)))
                 .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
         }) else {
             return Ok(false);

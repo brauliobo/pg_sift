@@ -120,11 +120,13 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
 }
 pub unsafe fn sift_rs_fsst_chunk_open(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let opened = chunk_open_impl(c, f);
-        if !matches!(opened, Ok(true)) {
-            sift_fsst_chunk_close(f);
+        match chunk_open_impl(c, f) {
+            Ok(true) => Ok(true),
+            other => {
+                sift_fsst_chunk_close(f);
+                other
+            }
         }
-        opened
     }
 }
 pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {

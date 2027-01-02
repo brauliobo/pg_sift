@@ -21,12 +21,16 @@ pub(crate) fn section_of(part: PartViewRef<'_>, tag: u16) -> Result<PartSection<
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_section(part: *const CSiftPart, tag: u16) -> *const CSecDirEntry {
-    let found = unsafe { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) }
+    let found = core::ptr::NonNull::new((part).cast_mut())
+        .map(sift_pg_col::host::types::OpenPart::from_non_null)
+        .map(PartViewRef::from)
         .and_then(|p| p.section(tag));
     found.map_or(ptr::null(), |s| ptr::from_ref(s.entry()))
 }
 pub unsafe extern "C" fn sift_part_page_block(part: *const CSiftPart, page: u64) -> u32 {
-    unsafe { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) }
+    core::ptr::NonNull::new((part).cast_mut())
+        .map(sift_pg_col::host::types::OpenPart::from_non_null)
+        .map(PartViewRef::from)
         .map_or(0, |p| p.page_block(page))
 }
 pub unsafe extern "C" fn sift_part_read_bytes(

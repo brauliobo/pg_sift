@@ -210,14 +210,14 @@ fn build_and_verify(w: &mut SynthWorld, t: &mut TCheck, mem_budget: usize, flags
                         _ => t.chk(false, "world l2_find"),
                     }
                 }
-                {
-                    let _ = crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta);
+                if let Err(e) = crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta) {
+                    t.chk(false, &format!("world scope_meta_close failed: {e}"));
                 }
             }
         }
-        {
-            drop(out_buf);
-            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm);
+        drop(out_buf);
+        if let Err(e) = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm) {
+            t.chk(false, &format!("world spm_free failed: {e}"));
         }
         (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
     }

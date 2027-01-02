@@ -298,39 +298,40 @@ fn morsel_part<'a>(s: &'a mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<
         Ok(PgRef::from_raw(m.part).ok_or_else(|| sift_host::SiftError::invariant("missing store handle"))?)
     }
 }
-fn morsel_end(s: &mut CSiftStoreScan) {
+fn morsel_end(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
     unsafe {
         let m = &mut *s.morsel;
         if let Some(part) = PgRef::from_raw(m.part) {
             part_close(&part);
         }
-        let _ = super::op_dispatch_scan::release_pending(PgRef::from_raw(m.px), PgRef::from_raw(s.staged_px));
+        let res = super::op_dispatch_scan::release_pending(PgRef::from_raw(m.px), PgRef::from_raw(s.staged_px));
         *(m as *mut CMorselPart) = sift_pg_base::zero::FromZeros::new_zeroed();
+        res
     }
 }
-fn release_indexes(s: &mut CSiftStoreScan) {
+fn release_indexes(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
     unsafe {
         if !s.pxs.is_null() {
             let pxs = s.pxs;
+            s.pxs = ptr::null_mut();
             let _ = super::op_dispatch_scan::release_indexes(
                 pxs.as_ref(),
                 s.staged_px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref().map(|x| x),
             );
-            let _ =
-                crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(pxs));
-            s.pxs = ptr::null_mut();
+            crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(pxs))?;
         }
+        Ok(())
     }
 }
-fn drain_run(s: &mut CSiftStoreScan) {
+fn drain_run(s: &mut CSiftStoreScan) -> Result<(), SiftError> {
     unsafe {
         dlist_foreach_parts(s, |p| part_close(&p));
         if !s.run.is_null() {
             let run = s.run;
-            let _ =
-                crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(run));
             s.run = ptr::null_mut();
+            crate::f2::storage::compact::runner::pg_try::pg_try(move || super::op_dispatch_scan::list_free(run))?;
         }
+        Ok(())
     }
 }
 pub fn sift_store_part_wanted(s: &CSiftStoreScan, has_cd: bool, d: &CSiftPartDesc, dirty: &[bool; 2]) -> bool {
@@ -412,11 +413,11 @@ pub fn sift_f2_store_scan_next_run(scan: &mut CSiftStoreScan, ordered: bool) -> 
         run_store(None, None, || {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
             let res = (|| -> Result<Option<PgRef<'_, sift_abi::PgList>>, SiftError> {
-                drain_run(&mut *s);
+                drain_run(&mut *s)?;
                 let whole = ordered || !(*(*s).o).bound.is_null();
                 while (*s).run.is_null() && (*s).possible {
                     if (*s).source.ordinal == 0 {
-                        release_indexes(&mut *s);
+                        release_indexes(&mut *s)?;
                         let nparts = scan_view(&mut *s)?.npartitions() as c_int;
                         if (*s).next >= nparts {
                             break;
@@ -455,13 +456,12 @@ pub fn sift_f2_store_scan_open(o: &CSiftStoreScanOpts) -> PgRef<'_, CSiftStoreSc
 pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
     unsafe {
         run_store(None, (), || {
-            if !((*s).morsel.is_null()) {
-                morsel_end(&mut *(s));
-            }
-            drain_run(&mut *s);
-            release_indexes(&mut *s);
+            let r1 = if !((*s).morsel.is_null()) { morsel_end(&mut *(s)) } else { Ok(()) };
+            let r2 = drain_run(&mut *s);
+            let r3 = release_indexes(&mut *s);
             let cx = (*s).cx;
-            super::op_dispatch::delete_context(cx)
+            let r4 = super::op_dispatch::delete_context(cx);
+            r1.and(r2).and(r3).and(r4)
         });
     }
 }

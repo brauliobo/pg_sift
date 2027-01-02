@@ -185,8 +185,8 @@ impl CScopeSlot {
                 return Ok(entries.as_ref());
             }
             let part = self.open_part(p)?;
-            let view = sift_pg_col::host::types::OpenPart::borrow(part.as_ptr())
-                .ok()
+            let view = core::ptr::NonNull::new(part.as_ptr())
+                .map(sift_pg_col::host::types::OpenPart::from_non_null)
                 .map(PartViewRef::from)
                 .ok_or_else(|| SiftError::invariant("The part is not open."))?;
             let entries = if let Some(section) = view.section(SEC_VARIANT_EXC) {
@@ -232,7 +232,9 @@ impl CScopeSlot {
 fn read_headers(p: &CScopeParts, s: &CScopeSlot, g: u32, hdrlen: u32) {
     unsafe {
         let dir = super::slot_meta_rt::granule_window(p, s, g);
-        let part = sift_pg_col::host::types::OpenPart::borrow(s.part.get()).ok().map(PartViewRef::from);
+        let part = core::ptr::NonNull::new(s.part.get())
+            .map(sift_pg_col::host::types::OpenPart::from_non_null)
+            .map(PartViewRef::from);
         let gs = sift_pg_w5a_part_section(&*s.part.get(), SEC_GRANULES);
         let end = (s.first.get() + s.count.get()).min(s.phys_first + s.ng);
         let room = sift_pg_w5a_batch_room(p.batch_mem, SLOT_BATCH_MAX_BYTES);
@@ -300,8 +302,8 @@ pub(crate) fn sift_f2s_build_view(
         crate::pg_try_fn(p.relation().as_ptr(), || {
             let head = opt_slice(rec.cast::<u8>(), 8);
             let desc = &*(&raw const gd).cast();
-            if !sift_pg_col::host::types::OpenPart::borrow(s.part.get())
-                .ok()
+            if !core::ptr::NonNull::new(s.part.get())
+                .map(sift_pg_col::host::types::OpenPart::from_non_null)
                 .map(PartViewRef::from)
                 .is_some_and(|part| granule_head_ok(part, head, desc))
             {

@@ -330,13 +330,16 @@ fn scenario_probed(t: &mut TCheck) {
             }
             t.chk(count == exp, "probed subset count mismatch");
         }
-        let line = {
-            let s = format!("probed members={} pairs={}", (&*held).nmembers, (&*held).npairs);
-            let _ = super::pairmap::sift_rs_f2a_spm_free(sub);
-            let _ = super::pairmap::sift_rs_f2a_spm_free(probed);
-            let _ = super::pairmap::sift_rs_f2a_spm_free(held);
-            s
-        };
+        let line = format!("probed members={} pairs={}", (&*held).nmembers, (&*held).npairs);
+        for (name, r) in [
+            ("sub", super::pairmap::sift_rs_f2a_spm_free(sub)),
+            ("probed", super::pairmap::sift_rs_f2a_spm_free(probed)),
+            ("held", super::pairmap::sift_rs_f2a_spm_free(held)),
+        ] {
+            if let Err(e) = r {
+                t.chk(false, &format!("spm_free({name}) failed: {e}"));
+            }
+        }
         t.outl(&line);
     }
 }

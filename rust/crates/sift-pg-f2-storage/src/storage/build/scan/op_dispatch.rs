@@ -340,12 +340,10 @@ pub(super) fn scan_prefetch_pages(rel: &HostRel, part: &CSiftPart, pages: &[u64]
         });
     }
     let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream = sift_pg_base::zero::FromZeros::new_zeroed();
-    let (pgen, pid) = unsafe {
-        sift_pg_col::host::types::OpenPart::borrow(part)
-            .ok()
-            .map(crate::f2::storage::abi::PartViewRef::from)
-            .map_or((0, 0), |pv| (pv.part_gen(), pv.part_id()))
-    };
+    let pv = crate::f2::storage::abi::PartViewRef::from(sift_pg_col::host::types::OpenPart::from_non_null(
+        core::ptr::NonNull::from(part),
+    ));
+    let (pgen, pid) = (pv.part_gen(), pv.part_id());
     crate::f2::manifest::rt::io_meta::ios_begin_reqs(
         &mut ios,
         rel,
@@ -455,8 +453,7 @@ pub(super) fn scan_read_part_dv(
     unsafe {
         pg_try(move || {
             let all_dir = crate::host::sift_part_granule_dir(rel.as_ptr().cast(), part).cast::<CGranuleDesc>();
-            let ng = sift_pg_col::host::types::OpenPart::borrow(part)
-                .ok()
+            let ng = Some(sift_pg_col::host::types::OpenPart::from_non_null(core::ptr::NonNull::from(part)))
                 .map(crate::f2::storage::abi::PartViewRef::from)
                 .map_or(0, |pv| pv.ngranules() as usize);
             let rows: Vec<u16> = (0..ng).map(|gg| (*all_dir.add(gg)).nrows).collect();

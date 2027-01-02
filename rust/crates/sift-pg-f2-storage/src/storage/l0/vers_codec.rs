@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         if total_len >= raw_len {
             return false;
         }
-        let Ok(mut buf) = crate::host::HostBytes::zeroed(total_len as usize) else { return false };
+        let mut buf = crate::storage::common::or_raise(crate::host::HostBytes::zeroed(total_len as usize));
         let hdr = SiftVersV2Hdr {
             magic: SIFT_VERS_V2_MAGIC,
             version: SIFT_VERS_V2_VERSION,

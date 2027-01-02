@@ -135,9 +135,9 @@ impl<'a> Inputs<'a> {
     }
 
     pub(crate) fn part(&self, i: usize) -> Option<crate::storage::abi::PartViewRef<'a>> {
-        unsafe {
-            sift_pg_col::host::types::OpenPart::borrow(self.0[i].part).ok().map(crate::storage::abi::PartViewRef::from)
-        }
+        core::ptr::NonNull::new(self.0[i].part)
+            .map(sift_pg_col::host::types::OpenPart::from_non_null)
+            .map(crate::storage::abi::PartViewRef::from)
     }
 
     pub(crate) fn opened_part(&self, i: usize) -> Result<crate::storage::abi::PartViewRef<'a>, SiftError> {

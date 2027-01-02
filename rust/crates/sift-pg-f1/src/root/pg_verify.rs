@@ -101,14 +101,13 @@ fn keys_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn keys_end(cv: &mut ColVerifyRs<'_>) {
+fn keys_end(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     if cv.keys.is_some() {
         let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.keys.as_ptr(), b1: true);
-        unsafe {
-            let _ = r.try_call();
-        };
         cv.keys = None;
+        unsafe { r.try_call()? };
     }
+    Ok(())
 }
 fn rows_begin(cv: &mut ColVerifyRs<'_>) -> Result<(), SiftError> {
     unsafe {
@@ -349,7 +348,7 @@ pub(super) fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), Sift
         if dup_key(cv)?.is_none() {
             return Ok(());
         }
-        keys_end(cv);
+        keys_end(cv)?;
         keys_begin(cv)?;
         crate::table::f2::pg::lock_page(
             cv.index.as_ptr(),
@@ -526,13 +525,15 @@ pub(super) fn vfy_cleanup(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let mut info = read_shell(sh)?;
         let cv = info.cv.as_mut();
-        keys_end(cv);
-        if cv.rows.is_some() {
+        let k_res = keys_end(cv);
+        let r_res = if cv.rows.is_some() {
             let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr(), b1: true);
             cv.rows = None;
-            r.try_call()?;
-        }
-        Ok(())
+            r.try_call()
+        } else {
+            Ok(())
+        };
+        k_res.and(r_res)
     }
 }
 pub(crate) fn run_col_f1_verify(

@@ -66,8 +66,8 @@ impl CScopeSlot {
             }
             let part = self.open_part(p)?;
             let header = part.as_ref().hdr();
-            let view = sift_pg_col::host::types::OpenPart::borrow(part.as_ptr())
-                .ok()
+            let view = core::ptr::NonNull::new(part.as_ptr())
+                .map(sift_pg_col::host::types::OpenPart::from_non_null)
                 .map(PartViewRef::from)
                 .ok_or_else(|| SiftError::invariant("The part is not open."))?;
             if let Some(section) = view.section(SEC_TID_INDEX) {

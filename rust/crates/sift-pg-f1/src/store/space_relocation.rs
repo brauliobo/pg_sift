@@ -171,8 +171,14 @@ pub(crate) fn f1s_online_fallback_possible(rel: &sift_abi::HostRel) -> bool {
     let ri = rel_info(rel);
     ri.is_index && cut_lock_mode(rel) == PG_ACCESS_EXCLUSIVE_LOCK && !ri.file_is_new && !unsafe { RecoveryInProgress() }
 }
-pub(crate) fn cut_say_truncated_rs(rel: &sift_abi::HostRel, what: &CStr, elevel: i32, freed: u32, online: bool) {
-    let nblks = try_rel_nblocks(rel).unwrap_or(0);
+pub(crate) fn cut_say_truncated_rs(
+    rel: &sift_abi::HostRel,
+    what: &CStr,
+    elevel: i32,
+    freed: u32,
+    online: bool,
+) -> Result<(), SiftError> {
+    let nblks = try_rel_nblocks(rel)?;
     let rname = rel_name_string(rel);
     let ws = what.to_string_lossy();
     let sz = fmt_bytes_str(u64::from(freed) * SIFT_BLCKSZ as u64);
@@ -181,13 +187,13 @@ pub(crate) fn cut_say_truncated_rs(rel: &sift_abi::HostRel, what: &CStr, elevel:
         nblks.wrapping_add(freed),
         if online { ", online" } else { "" }
     );
-    let _ = try_raise_ereport(i64::from(elevel), 0, &msg, None, None);
+    try_raise_ereport(i64::from(elevel), 0, &msg, None, None)
 }
-pub(crate) fn cut_say_relocated_rs(rel: &sift_abi::HostRel, elevel: i32, bytes: u64) {
+pub(crate) fn cut_say_relocated_rs(rel: &sift_abi::HostRel, elevel: i32, bytes: u64) -> Result<(), SiftError> {
     let rname = rel_name_string(rel);
     let sz = fmt_bytes_str(bytes);
     let msg = format!("index \"{rname}\": relocated {sz} from the end of the file into lower free extents");
-    let _ = try_raise_ereport(i64::from(elevel), 0, &msg, None, None);
+    try_raise_ereport(i64::from(elevel), 0, &msg, None, None)
 }
 pub(crate) fn cut_say_skipped_rs(
     rel: &sift_abi::HostRel,

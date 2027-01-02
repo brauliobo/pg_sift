@@ -207,9 +207,9 @@ fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftError> {
         Ok(lr.result_code)
     }
 }
-fn kll_rel_close_op(rel: &HostRel, sub: i32) {
+fn kll_rel_close_op(rel: &HostRel, sub: i32) -> Result<(), SiftError> {
     let mut cr = ColumnProjection { kind: 2, mode: sub, relation: rel.as_ptr().cast(), ..Default::default() };
-    let _ = unsafe { cr.project_result() };
+    unsafe { cr.project_result() }
 }
 fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, SiftError> {
     unsafe {
@@ -233,8 +233,8 @@ fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, Si
             }
             Ok(())
         })();
-        kll_rel_close_op(&*idx.cast::<sift_abi::HostRel>(), 6);
-        step?;
+        let close_r = kll_rel_close_op(&*idx.cast::<sift_abi::HostRel>(), 6);
+        step.and(close_r)?;
         Ok(ok)
     }
 }
@@ -298,8 +298,8 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3
                 }
                 Ok(())
             })();
-            kll_rel_close_op(&*rel.cast::<sift_abi::HostRel>(), 2);
-            inner?;
+            let close_r = kll_rel_close_op(&*rel.cast::<sift_abi::HostRel>(), 2);
+            inner.and(close_r)?;
         }
         Ok(())
     }
@@ -601,12 +601,12 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -
                         )?;
                     }
                 }
-                kll_rel_close_op(&*idx.cast::<sift_abi::HostRel>(), 2);
+                kll_rel_close_op(&*idx.cast::<sift_abi::HostRel>(), 2)?;
             }
             Ok(())
         })();
-        kll_rel_close_op(&*heap.cast::<sift_abi::HostRel>(), 4);
-        body?;
+        let close_r = kll_rel_close_op(&*heap.cast::<sift_abi::HostRel>(), 4);
+        body.and(close_r)?;
         Ok(ok)
     }
 }

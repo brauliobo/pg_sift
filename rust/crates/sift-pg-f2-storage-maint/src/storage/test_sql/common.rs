@@ -274,7 +274,7 @@ pub fn part_open_view_rs<'r>(
     part_id: u32,
 ) -> Result<PartViewRef<'r>, SiftError> {
     let part = part_open_desc_rs(rel, pd, part_id)?;
-    open_part(part).ok().map(PartViewRef::from).ok_or_else(|| SiftError::invariant("the part is not open"))
+    Ok(PartViewRef::from(sift_pg_col::host::types::OpenPart::from_non_null(core::ptr::NonNull::from(part))))
 }
 pub fn part_sections_rs(part: &CSiftPart) -> &[CSecDirEntry] {
     part.secdir()
@@ -350,10 +350,9 @@ pub fn part_write_rows_rs(
     Ok(out)
 }
 pub fn part_dicts_rs<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<Option<&'a CPartDicts>, SiftError> {
-    let p = open_part(part)
-        .ok()
-        .map(crate::f2::storage::abi::PartViewRef::from)
-        .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;
+    let p = crate::f2::storage::abi::PartViewRef::from(sift_pg_col::host::types::OpenPart::from_non_null(
+        core::ptr::NonNull::from(part),
+    ));
     Ok(part_dicts(rel, p)?.map(|dicts| dicts.as_raw()))
 }
 pub fn part_dict_load_rs<'a>(

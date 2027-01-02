@@ -128,7 +128,7 @@ pub(crate) fn online_cut(index: &HostRel, elevel: i32) -> Result<u32, SiftError>
     let freed = res?;
     note_shrink(index, CUT_WHY.with(Cell::get), freed > 0)?;
     if freed > 0 {
-        sift_cut_say_truncated(index, c"index", elevel, freed, true);
+        sift_cut_say_truncated(index, c"index", elevel, freed, true)?;
     }
     Ok(freed)
 }
@@ -353,7 +353,7 @@ pub(crate) fn cut_locked(rel: &HostRel, elevel: i32, budget: u64) -> Result<u32,
     let freed = res?;
     note_shrink(rel, SIFT_SHRINK_OPEN, freed > 0)?;
     if freed > 0 {
-        sift_cut_say_truncated(rel, what, elevel, freed, false);
+        sift_cut_say_truncated(rel, what, elevel, freed, false)?;
     }
     Ok(freed)
 }

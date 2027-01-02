@@ -215,8 +215,8 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
                         if part.is_null() {
                             return Ok(core::ops::ControlFlow::Continue(()));
                         }
-                        let Some(section) = (sift_pg_col::host::types::OpenPart::borrow(part.cast())
-                            .ok()
+                        let Some(section) = (core::ptr::NonNull::new(part.cast())
+                            .map(sift_pg_col::host::types::OpenPart::from_non_null)
                             .map(sift_pg_f2_storage::storage::abi::PartViewRef::from))
                         .and_then(crate::abi_readers::zone_section) else {
                             return Ok(core::ops::ControlFlow::Continue(()));

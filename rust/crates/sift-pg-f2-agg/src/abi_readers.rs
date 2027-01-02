@@ -65,7 +65,9 @@ pub(crate) fn read_zone_at(
     }))
 }
 pub(crate) fn residual_has_zones_sec(or: &GranuleOffer<'_>) -> bool {
-    unsafe { sift_pg_col::host::types::OpenPart::borrow(or.record().part).ok().map(PartViewRef::from) }
+    core::ptr::NonNull::new((or.record().part).cast_mut())
+        .map(sift_pg_col::host::types::OpenPart::from_non_null)
+        .map(PartViewRef::from)
         .and_then(zone_section)
         .is_some()
 }

@@ -264,7 +264,9 @@ pub fn pa_deferred_leaf_zone_impl(load: &F2DeferredLoadCtx, leaf: i32) -> Result
         return Ok(None);
     }
     unsafe {
-        let Some(part) = sift_pg_col::host::types::OpenPart::borrow(load.part.cast()).ok().map(PartViewRef::from)
+        let Some(part) = core::ptr::NonNull::new(load.part.cast_mut().cast())
+            .map(sift_pg_col::host::types::OpenPart::from_non_null)
+            .map(PartViewRef::from)
         else {
             return Ok(None);
         };

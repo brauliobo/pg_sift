@@ -175,8 +175,8 @@ pub trait CompactWalkHost {
     fn single_dead_l0(&mut self, e: &VacPartInfo) -> Result<bool, SiftError>;
     fn l0_crowded(&mut self) -> Result<bool, SiftError>;
     fn pacer_defer_p2(&mut self) -> Result<bool, SiftError>;
-    fn maint_stage_scan(&mut self, idx: i32, total: i32);
-    fn maint_skip(&mut self, reason: i32);
+    fn maint_stage_scan(&mut self, idx: i32, total: i32) -> Result<(), SiftError>;
+    fn maint_skip(&mut self, reason: i32) -> Result<(), SiftError>;
     fn fold_high_cd(&mut self, e: &VacPartInfo) -> Result<(i32, u64, bool), SiftError>;
     fn compact_partition(
         &mut self,
@@ -215,7 +215,7 @@ pub(crate) fn run_compact_walk<H: CompactWalkHost>(
             if e.nparts == 0 || (settle && !host.settle_due(&e)?) {
                 continue;
             }
-            host.maint_stage_scan(i as i32, n as i32);
+            host.maint_stage_scan(i as i32, n as i32)?;
             let before = *written;
             let mut compact = if cursor.compact_part == e.part_id { cursor.compact } else { 0 };
             if settle {
@@ -243,7 +243,7 @@ pub(crate) fn run_compact_walk<H: CompactWalkHost>(
                     && !(e.l0_count >= 2 && host.l0_crowded()?)
                     && host.pacer_defer_p2()?
                 {
-                    host.maint_skip(SIFT_SKIP_PACER_OLTP);
+                    host.maint_skip(SIFT_SKIP_PACER_OLTP)?;
                     (SIFT_MSTEP_DEFERRED, false)
                 } else {
                     host.compact_partition(&e, compact, written)?
@@ -336,9 +336,9 @@ pub trait VacCompactPartHost {
     fn quarantine_bp_for(&mut self, blocks: u64) -> Result<bool, SiftError>;
     fn pacer_should_yield(&mut self, tier: i32) -> Result<bool, SiftError>;
     fn can_rewrite(&mut self, output_bytes: u64, nparts: i32) -> Result<bool, SiftError>;
-    fn maint_skip(&mut self, reason: i32);
-    fn maint_skip_until(&mut self, reason: i32, xid: u64);
-    fn maint_stage_write(&mut self, idx: i32, total: i32);
+    fn maint_skip(&mut self, reason: i32) -> Result<(), SiftError>;
+    fn maint_skip_until(&mut self, reason: i32, xid: u64) -> Result<(), SiftError>;
+    fn maint_stage_write(&mut self, idx: i32, total: i32) -> Result<(), SiftError>;
     fn compact_group(
         &mut self,
         group_idx: usize,
@@ -346,7 +346,7 @@ pub trait VacCompactPartHost {
         keep_level: bool,
         progress: &mut bool,
     ) -> Result<(bool, u64, i32), SiftError>;
-    fn post_group_cleanup(&mut self, bytes_out: u64);
+    fn post_group_cleanup(&mut self, bytes_out: u64) -> Result<(), SiftError>;
     fn check_post_more_and_l2(&mut self, progress: bool, written: u64) -> Result<(bool, bool), SiftError>;
     fn request_l2(&mut self) -> Result<(), SiftError>;
 }
@@ -374,7 +374,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
         let allowed = if ctx.l0_only { g.drains_l0 } else { g.runs_in_mode };
         if !allowed {
             if ctx.l0_only && ctx.paced && r == SIFT_MSTEP_DONE {
-                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE)?;
                 r = SIFT_MSTEP_DEFERRED;
             }
             continue;
@@ -386,7 +386,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
             && host.quarantine_bp_for(g.output_bytes.div_ceil(BLCKSZ as u64))?
         {
             if ctx.paced && r == SIFT_MSTEP_DONE {
-                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE)?;
             }
             if r == SIFT_MSTEP_DONE {
                 r = SIFT_MSTEP_DEFERRED;
@@ -407,7 +407,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
                 },
             );
         }
-        host.maint_stage_write(k as i32, ngroups as i32);
+        host.maint_stage_write(k as i32, ngroups as i32)?;
         let (mut ok, mut bytes_out, mut fail_reason) = host.compact_group(g.index, action, g.keep_level, progress)?;
         if !ok
             && fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV
@@ -429,22 +429,22 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
             }
         }
         *written = written.saturating_add(bytes_out);
-        host.post_group_cleanup(bytes_out);
+        host.post_group_cleanup(bytes_out)?;
     }
 
     if *progress {
         if ctx.paced {
-            host.maint_skip(SIFT_SKIP_NONE);
+            host.maint_skip(SIFT_SKIP_NONE)?;
         }
         r = SIFT_MSTEP_DONE;
     } else if saw_lock_busy {
         if ctx.paced {
-            host.maint_skip(SIFT_SKIP_LOCK_BUSY);
+            host.maint_skip(SIFT_SKIP_LOCK_BUSY)?;
         }
         r = SIFT_MSTEP_BUSY;
     } else if saw_unsettled {
         if ctx.paced {
-            host.maint_skip_until(SIFT_SKIP_UNSETTLED_DV, ctx.horizon_u64);
+            host.maint_skip_until(SIFT_SKIP_UNSETTLED_DV, ctx.horizon_u64)?;
         }
         r = if ctx.l0_count >= SIFT_COMPACT_L0_FANOUT { SIFT_MSTEP_BUSY } else { SIFT_MSTEP_DEFERRED };
     }

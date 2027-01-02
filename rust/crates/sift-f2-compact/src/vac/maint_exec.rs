@@ -91,8 +91,8 @@ pub trait MaintStepHost: CompactWalkHost {
     fn pacer_note_lock_yield(&mut self) -> Result<(), SiftError>;
     fn set_cursor(&mut self, cursor: &VacMaintCursor) -> Result<(), SiftError>;
     fn track_seal_step(&mut self, is_probe: bool, enqueued_at: i64) -> Result<i32, SiftError>;
-    fn maint_stage(&mut self, phase: i32, done: i32, total: i32);
-    fn maint_skip_until(&mut self, reason: i32, xid: u64);
+    fn maint_stage(&mut self, phase: i32, done: i32, total: i32) -> Result<(), SiftError>;
+    fn maint_skip_until(&mut self, reason: i32, xid: u64) -> Result<(), SiftError>;
     fn post_compact_target(&mut self, target: &VacPartInfo, backpressure: bool) -> Result<bool, SiftError>;
     fn chain_after_compact(&mut self, merge_due: bool, backpressure: bool) -> Result<(), SiftError>;
     fn check_struct_pending_reclaim(&mut self) -> Result<bool, SiftError>;
@@ -120,7 +120,7 @@ pub(crate) fn run_flush_slabs<H: MaintStepHost>(
         if state != SIFT_SLAB_DUE {
             continue;
         }
-        host.maint_stage(SIFT_PHASE_SCAN, i as i32, n);
+        host.maint_stage(SIFT_PHASE_SCAN, i as i32, n)?;
         if host.step_spent(budget)? {
             r = SIFT_MSTEP_MORE;
             break;
@@ -139,7 +139,7 @@ pub(crate) fn run_flush_slabs<H: MaintStepHost>(
         return Ok(SIFT_MSTEP_BUSY);
     }
     if r == SIFT_MSTEP_DONE && wait_xid != 0 {
-        host.maint_skip_until(SIFT_SKIP_SNAPSHOT_HELD, wait_xid);
+        host.maint_skip_until(SIFT_SKIP_SNAPSHOT_HELD, wait_xid)?;
         return Ok(SIFT_MSTEP_DEFERRED);
     }
     Ok(r)
@@ -164,12 +164,12 @@ pub(crate) fn run_compact_part_step<H: MaintStepHost>(
             Ok(false)
         })?;
         if !fold_due {
-            host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+            host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE)?;
             return Ok(SIFT_MSTEP_DEFERRED);
         }
     }
     if host.step_active_budget_exceeded(ctx.budget)? {
-        host.maint_skip(SIFT_SKIP_BUDGET_EXHAUSTED);
+        host.maint_skip(SIFT_SKIP_BUDGET_EXHAUSTED)?;
         return Ok(SIFT_MSTEP_DEFERRED);
     }
 
@@ -223,7 +223,7 @@ pub fn run_maint_step<H: MaintStepHost>(host: &mut H, ctx: &MaintStepCtx) -> Res
             let is_p0 = ctx.tier == SIFT_TIER_P0;
             for (i, e) in entries.iter().enumerate() {
                 if host.pend_del_ready(e, is_p0)? {
-                    host.maint_stage(SIFT_PHASE_SCAN, i as i32, n);
+                    host.maint_stage(SIFT_PHASE_SCAN, i as i32, n)?;
                     if host.step_spent(ctx.budget)? {
                         r = SIFT_MSTEP_MORE;
                         break;
@@ -252,7 +252,7 @@ pub fn run_maint_step<H: MaintStepHost>(host: &mut H, ctx: &MaintStepCtx) -> Res
         }
         SIFT_MK_MERGE_PART => {
             if host.quarantine_backpressure()? {
-                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE)?;
                 r = SIFT_MSTEP_DEFERRED;
             } else {
                 host.merge_neighbours()?;
@@ -268,7 +268,7 @@ pub fn run_maint_step<H: MaintStepHost>(host: &mut H, ctx: &MaintStepCtx) -> Res
         }
         SIFT_MK_SCOPE_REFRESH => {
             if host.quarantine_backpressure()? {
-                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+                host.maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE)?;
                 r = SIFT_MSTEP_DEFERRED;
             } else {
                 if host.scope_refresh()? > 0 {
@@ -310,9 +310,9 @@ pub fn run_maint_step<H: MaintStepHost>(host: &mut H, ctx: &MaintStepCtx) -> Res
             }
         }
         SIFT_MK_TRACK_SEAL | SIFT_MK_TRACK_PROBE => {
-            host.maint_stage(SIFT_PHASE_TRACK_SEAL, 0, 1);
+            host.maint_stage(SIFT_PHASE_TRACK_SEAL, 0, 1)?;
             r = host.track_seal_step(ctx.kind == SIFT_MK_TRACK_PROBE, ctx.enqueued_at)?;
-            host.maint_stage(SIFT_PHASE_TRACK_SEAL, i32::from(r == SIFT_MSTEP_DONE), 1);
+            host.maint_stage(SIFT_PHASE_TRACK_SEAL, i32::from(r == SIFT_MSTEP_DONE), 1)?;
         }
         _ => {}
     }
@@ -327,7 +327,7 @@ pub fn run_maint_step<H: MaintStepHost>(host: &mut H, ctx: &MaintStepCtx) -> Res
         && (written > 0 || progress || (ctx.kind != SIFT_MK_SLAB_FLUSH && cur_bytes > ctx.started_bytes))
         && (!ctx.is_index || ctx.indisvalid);
     if standby_skipped {
-        host.maint_skip(SIFT_SKIP_STANDBY_STREAM);
+        host.maint_skip(SIFT_SKIP_STANDBY_STREAM)?;
     }
     Ok(MaintStepOut { step: r, job_kind: maint_job_of(ctx.kind), standby_skipped, note_ok })
 }

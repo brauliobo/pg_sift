@@ -711,6 +711,10 @@ pub struct OpenPart<'a> {
 impl<'a> OpenPart<'a> {
     /// # Safety
     /// The part and its arrays stay open for 'a. Its caches may change through the original pointer.
+    pub const fn from_non_null(raw: core::ptr::NonNull<CSiftPart>) -> Self {
+        Self { raw, borrow: core::marker::PhantomData }
+    }
+
     pub unsafe fn borrow(part: *const CSiftPart) -> Result<Self, SiftError> {
         let raw = core::ptr::NonNull::new(part.cast_mut())
             .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;

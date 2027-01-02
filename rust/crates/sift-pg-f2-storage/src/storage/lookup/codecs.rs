@@ -232,11 +232,13 @@ pub(crate) fn sift_lookup_raw_begin<'a>(
             rc.raw_plan.exempt = ex_mask;
         }
         for i in 0..(n_raw as usize) {
-            let Ok((d, _)) =
-                sift_pg_base::pg::mcxt::pg_own_box(cx_ptr, LookupDictBuilder::new(DERIVED_DICT_BYTES as u64))
-            else {
-                drop(_mcxt);
-                return None;
+            let d = match sift_pg_base::pg::mcxt::pg_own_box(cx_ptr, LookupDictBuilder::new(DERIVED_DICT_BYTES as u64))
+            {
+                Ok((d, _)) => d,
+                Err(e) => {
+                    drop(_mcxt);
+                    crate::storage::common::raise_sift_err(e)
+                }
             };
             rc.dict[i] = d;
         }

@@ -27,7 +27,9 @@ impl ZoneCache {
             return Ok(None);
         }
         unsafe {
-            let Some(part) = sift_pg_col::host::types::OpenPart::borrow(o.record().part).ok().map(PartViewRef::from)
+            let Some(part) = core::ptr::NonNull::new((o.record().part).cast_mut())
+                .map(sift_pg_col::host::types::OpenPart::from_non_null)
+                .map(PartViewRef::from)
             else {
                 return Ok(None);
             };

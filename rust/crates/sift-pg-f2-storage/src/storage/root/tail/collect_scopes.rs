@@ -148,7 +148,9 @@ pub(super) fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u32)]) ->
                     if !at_limit {
                         sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel.as_ptr(), ce, &mut chunk))?;
                     }
-                    let chunk = sift_pg_col::host::types::OpenPart::borrow(chunk).ok().map(PartViewRef::from);
+                    let chunk = core::ptr::NonNull::new(chunk)
+                        .map(sift_pg_col::host::types::OpenPart::from_non_null)
+                        .map(PartViewRef::from);
                     let extra = item.scope_root_blocks + 1 + u64::try_from(part.nextlist_pages()).unwrap_or(0);
                     if !admit_holder(t, chunk, extra) {
                         (*t.resume).scope = i as i32;

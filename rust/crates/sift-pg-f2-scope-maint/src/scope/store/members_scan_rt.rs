@@ -135,11 +135,11 @@ crate::scope::store::pg::pg_safe_fns! {
                 sift_pg_base::pg::mcxt::pg_mcxt_reset((batch).cast())
             };
         }
-        let _ = { sift_rs_f2b_mem_release(&mut *mem.cast()) };
+        let rel_r = sift_rs_f2b_mem_release(&mut *mem.cast());
         {
             sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast())
         };
-        status
+        status.and(rel_r)
     };
 }
 fn members_cubes_scan_inner(

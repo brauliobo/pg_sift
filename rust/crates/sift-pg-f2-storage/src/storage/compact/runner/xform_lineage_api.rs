@@ -134,7 +134,9 @@ pub fn sift_compact_lineage_read_desc(
             return true;
         }
         let part = sift_part_open_desc(rel.as_ptr(), ptr::from_ref(desc).cast(), part_id);
-        let Some(part) = sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) else {
+        let Some(part) =
+            core::ptr::NonNull::new(part).map(sift_pg_col::host::types::OpenPart::from_non_null).map(PartViewRef::from)
+        else {
             return false;
         };
         sift_compact_lineage_read_for_ledger(rel, part, previous, out)

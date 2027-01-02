@@ -78,7 +78,7 @@ pub fn sift_rs_f1_maint_truncate(rel: &HostRel, elevel: i32) -> Result<(), SiftE
     sift_f1s_unlock_rel(rel, held);
     result?;
     if freed > 0 {
-        sift_cut_say_truncated(rel, c"index", elevel, freed, false);
+        sift_cut_say_truncated(rel, c"index", elevel, freed, false)?;
     }
     Ok(())
 }
@@ -168,7 +168,7 @@ pub(crate) fn sift_rs_f1_maint_shrink(rel: &HostRel, elevel: i32) -> Result<u64,
         crate::store::host::try_check_interrupts()?;
     }
     if total > 0 {
-        sift_cut_say_relocated(rel, elevel, total);
+        sift_cut_say_relocated(rel, elevel, total)?;
     }
     Ok(total)
 }

@@ -37,11 +37,12 @@ fn run_schedule(
             let entered = sift_pg_base::pg::PgMcxtGuard::switch((*s.build).guard.context().as_ptr());
             (*s.build).mem = BuildMem::default();
             drop(leader);
+            let mut res = Err::<(), _>(error);
             if !s.leader.cx.is_null() {
-                let _ = participant_end(&mut s.leader);
+                res = res.and(participant_end(&mut s.leader));
             }
             drop(entered);
-            return Err(error);
+            return res;
         }
         leader.finish()?;
         participant_end(&mut s.leader)

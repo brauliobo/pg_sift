@@ -139,12 +139,12 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
         pg_try(move || (crate::host::bindings().maint.sift_pacer_defer)(SIFT_TIER_P2 as u32, rel.oid()))
     }
 
-    fn maint_stage_scan(&mut self, idx: i32, total: i32) {
-        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_stage)(1, idx as u64, total as u64));
+    fn maint_stage_scan(&mut self, idx: i32, total: i32) -> Result<(), SiftError> {
+        pg_try_void(move || (crate::host::bindings().maint.sift_maint_stage)(1, idx as u64, total as u64))
     }
 
-    fn maint_skip(&mut self, reason: i32) {
-        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip)(reason as u32));
+    fn maint_skip(&mut self, reason: i32) -> Result<(), SiftError> {
+        pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip)(reason as u32))
     }
 
     fn fold_high_cd(&mut self, e: &VacPartInfo) -> Result<(i32, u64, bool), SiftError> {
@@ -408,14 +408,12 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
         pg_try(move || sift_f2_track_seal_step(rel, true, is_probe, enqueued_at))
     }
 
-    fn maint_stage(&mut self, phase: i32, done: i32, total: i32) {
-        let _ = pg_try_void(move || {
-            (crate::host::bindings().maint.sift_maint_stage)(phase as u32, done as u64, total as u64)
-        });
+    fn maint_stage(&mut self, phase: i32, done: i32, total: i32) -> Result<(), SiftError> {
+        pg_try_void(move || (crate::host::bindings().maint.sift_maint_stage)(phase as u32, done as u64, total as u64))
     }
 
-    fn maint_skip_until(&mut self, reason: i32, xid: u64) {
-        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip_until)(reason as u32, xid));
+    fn maint_skip_until(&mut self, reason: i32, xid: u64) -> Result<(), SiftError> {
+        pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip_until)(reason as u32, xid))
     }
 
     fn post_compact_target(&mut self, target: &VacPartInfo, backpressure: bool) -> Result<bool, SiftError> {

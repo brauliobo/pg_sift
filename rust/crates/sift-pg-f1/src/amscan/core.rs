@@ -24,7 +24,7 @@ use sift_pg_base::host_result;
 fn col_scan_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
     unsafe {
         ordered_end_impl(so)?;
-        fetch_end_pg(so);
+        fetch_end_pg(so)?;
         sift_r3_mcxt_reset(so.cxt);
         so.batch = allocset_create(so.cxt.as_ref(), c"sift_col scan batch")?.into_raw();
         so.started = false;
@@ -234,7 +234,7 @@ pub(super) fn end_scan(scan: &HostIndexScan) -> Result<(), SiftError> {
         let owner = scan_fields(scan).owner()?;
         let mut so = owner.take().ok_or_else(|| SiftError::invariant("index scan has ended"))?;
         ordered_end_impl(&mut so)?;
-        fetch_end_pg(&mut so);
+        fetch_end_pg(&mut so)?;
         so.dirty_rows += so.source.close()?.unwrap_or_default();
         let dirty = so.dirty_rows;
         amendscan_finish_pg_try(scan, &mut so, dirty)

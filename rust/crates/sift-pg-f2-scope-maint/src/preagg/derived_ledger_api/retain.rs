@@ -112,8 +112,8 @@ fn retained_gens(
                 let part = guard(|| sift_part_open_desc(base_rel.as_ptr(), &source.part, source.part_id))?;
                 sift_compact_lineage_source_gens(
                     base_rel,
-                    sift_pg_col::host::types::OpenPart::borrow(part)
-                        .ok()
+                    core::ptr::NonNull::new(part)
+                        .map(sift_pg_col::host::types::OpenPart::from_non_null)
                         .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
                         .ok_or_else(|| SiftError::invariant("missing source part"))?,
                 )
