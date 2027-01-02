@@ -93,13 +93,13 @@ pub(crate) fn sift_preagg_filter_kind(d: Option<&SiftColDef>) -> u32 {
     let col = c_col_to_safe_meta(dr);
     filter_kind(&col).map_or(0, |k| k as u32)
 }
-pub unsafe extern "C" fn sift_preagg_paths_validate(
-    base: *const SiftColSchema,
-    spec: *const SiftPreaggPathSpec,
-    out: *mut SiftPreaggPaths,
+pub extern "C" fn sift_preagg_paths_validate(
+    base: Option<&SiftColSchema>,
+    sp: &SiftPreaggPathSpec,
+    out: &mut SiftPreaggPaths,
 ) -> *const c_char {
     unsafe {
-        let (Some(schema), sp) = (c_schema_to_safe(base.as_ref()), &*spec) else {
+        let Some(schema) = c_schema_to_safe(base) else {
             return host_alloc_cstr("invalid preagg schema");
         };
         if sp.ndims > SIFT_PREAGG_MAX_DIMS as i32 {
@@ -170,25 +170,24 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_preagg_sketch_path(
-    base: *const SiftColSchema,
+pub extern "C" fn sift_preagg_sketch_path(
+    base: Option<&SiftColSchema>,
     group: c_int,
-    name: *const c_char,
+    name: sift_pg_base::pg::borrow::PgRef<'_, c_char>,
     kll: bool,
     k: u16,
-    out: *mut SiftPreaggSketchSpec,
+    out: &mut SiftPreaggSketchSpec,
 ) -> *const c_char {
-    unsafe {
-        let (Some(schema), nm) = (c_schema_to_safe(base.as_ref()), cstr_str(name)) else {
-            return host_alloc_cstr("invalid preagg schema");
-        };
-        let grp = (group >= 0).then_some(group as usize);
-        match validate_sketch_path(&schema, grp, nm, kll, k) {
-            Ok(spec) => {
-                *out = SiftPreaggSketchSpec { leaf: spec.leaf, kind: spec.kind, k: spec.k, pad: spec.pad };
-                ptr::null()
-            }
-            Err(e) => host_alloc_cstr(&e.to_string()),
+    let Some(schema) = c_schema_to_safe(base) else {
+        return host_alloc_cstr("invalid preagg schema");
+    };
+    let nm = unsafe { cstr_str(name.as_ptr().cast_const()) };
+    let grp = (group >= 0).then_some(group as usize);
+    match validate_sketch_path(&schema, grp, nm, kll, k) {
+        Ok(spec) => {
+            *out = SiftPreaggSketchSpec { leaf: spec.leaf, kind: spec.kind, k: spec.k, pad: spec.pad };
+            ptr::null()
         }
+        Err(e) => host_alloc_cstr(&e.to_string()),
     }
 }

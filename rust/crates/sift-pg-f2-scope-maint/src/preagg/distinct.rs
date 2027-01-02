@@ -203,16 +203,15 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
         true
     }
 }
-pub unsafe extern "C" fn sift_preagg_dist_iter_next(
-    it: *mut SiftPreaggDistIter,
-    value: *mut i64,
-    mult: *mut u32,
+pub extern "C" fn sift_preagg_dist_iter_next(
+    it: Option<&mut SiftPreaggDistIter>,
+    value: Option<&mut i64>,
+    mult: Option<&mut u32>,
 ) -> bool {
+    let (Some(s), Some(value), Some(mult)) = (it, value, mult) else {
+        return false;
+    };
     unsafe {
-        if it.is_null() || value.is_null() || mult.is_null() {
-            return false;
-        }
-        let s = &mut *it;
         let i = s.i;
         if i == s.n {
             s.bad = s.span.len != 0;
@@ -332,7 +331,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
             return if sp.remaining() != 0 { u32::MAX } else { n.min(cap + 1) };
         }
         let (mut v, mut m) = (0i64, 0u32);
-        while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
+        while sift_preagg_dist_iter_next(Some(&mut it), Some(&mut v), Some(&mut m)) {
             if it.i <= cap {
                 let idx = (it.i - 1) as usize;
                 if !values.is_null() {

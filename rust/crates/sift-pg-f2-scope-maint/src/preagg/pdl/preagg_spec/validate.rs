@@ -32,7 +32,11 @@ pub(super) fn preagg_spec(
             return Ok(Some("A preaggregate predicate must use immutable, leakproof built-in functions.".to_owned()));
         }
         let mut paths = <CPdlPaths as FromZeros>::new_zeroed();
-        let why_p = sift_preagg_paths_validate(schema.cast(), (&raw const d.paths).cast(), (&raw mut paths).cast());
+        let why_p = sift_preagg_paths_validate(
+            schema.cast::<crate::preagg::decl::SiftColSchema>().as_ref(),
+            &*(&raw const d.paths).cast(),
+            &mut *(&raw mut paths).cast(),
+        );
         if !why_p.is_null() {
             return Ok(Some(cstr_to_str(why_p).to_owned()));
         }
@@ -167,12 +171,12 @@ pub(super) fn preagg_spec(
                     return Ok(Some("Expected hll(column) or kll(column) in sketches.".to_owned()));
                 }
                 let why_sk = sift_preagg_sketch_path(
-                    schema.cast(),
+                    schema.cast::<crate::preagg::decl::SiftColSchema>().as_ref(),
                     paths.group,
-                    lf,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(lf.cast_mut()).unwrap(),
                     kll,
                     SIFT_KLL_K_DEFAULT,
-                    (&raw mut s_ref.plan.sketches[0][nsk]),
+                    &mut s_ref.plan.sketches[0][nsk],
                 );
                 if !why_sk.is_null() {
                     return Ok(Some(cstr_to_str(why_sk).to_owned()));

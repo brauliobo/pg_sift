@@ -53,7 +53,7 @@ f2c_phase_visit(if dirty.is_some() { F2C_PV_CD_DIRTY_GRANULES } else { F2C_PV_CD
     }
     if !map.is_null() {
         // SAFETY: the map was made above.
-        guard(|| { sift_col_delta_part_map_free(map.cast()) })?;
+        guard(|| { sift_col_delta_part_map_free(map.cast::<sift_abi::handles::SiftColDeltaPartMap>().as_mut()) })?;
     }
     Ok(stale)
     };

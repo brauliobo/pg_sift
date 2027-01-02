@@ -216,7 +216,7 @@ crate::scope::store::pg::pg_safe_fns! {
         CubeBuilder::open(*job, input, granules, outer, build)?.run(outer, build)?;
         guard(|| {
             if !input.cd_map.is_null() {
-                sift_col_delta_part_map_free(input.cd_map.cast());
+                sift_col_delta_part_map_free(input.cd_map.cast::<sift_abi::handles::SiftColDeltaPartMap>().as_mut());
             }
             sift_derived_predicate_end(&mut *input.predicate.cast_mut().cast());
         })?;

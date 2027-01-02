@@ -284,9 +284,9 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(super) request_derived_index(base: *mut u8, oid: u32, changes: i32, dirty: u64, live: &mut u64, have_live: &mut bool,) -> Result<(), SiftError> => { let compressed = (changes & PDL_BASE_COMPRESSED) != 0; let wake = compressed || dirty > 0 || (changes & PDL_BASE_L0_PUBLISHED) != 0; let index = sift_pdl_pg_try_index_open_nowait(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?; if index.is_null() { return Ok(()); } let res = (|| -> Result<(), SiftError> { let index_r = { &*index.cast::<sift_abi::HostRel>() }; if (rel_indflags(Some(index_r)) & 3) == 3 && (compressed || !derived_uses_lookup(index_r)) { let trig = if compressed { PDL_DTRIG_BASE_DV } else { PDL_DTRIG_BASE_L0 }; if wake && derived_refresh_mode_rs(index_r) == PDL_DERIVED_ASYNC { if compressed && !*have_live { let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed(); sift_pdl_pg_col_meta_read(base.cast(), (&raw mut meta).cast())?; *live = meta.total_rows.saturating_sub(u64::from_ne_bytes(meta._mid3)); *have_live = true; } let mut pol = derived_policy_rs(index_r, *live, dirty); if !compressed { pol.trigger = f64::MAX; } if (changes & PDL_BASE_REBUILT) != 0 { pol.flags = derived_building_flag(index_r); } let db = sift_pdl_my_database(); crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig); sift_pdl_pg_f2_queue_refresh(index, (&raw const pol).cast(), u64::from(rel_oid(base.cast())))?; } else if derived_async_build_rs(index_r) && derived_is_building(index_r)? { let db = sift_pdl_my_database(); crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig); derived_request_rs(index_r)?; } } Ok(()) })(); let _ = sift_pdl_pg_relation_close(index, PDL_ACCESS_SHARE_LOCK); res };
 }
 /* ---- C-ABI Exports & Trampolines ---- */
-pub unsafe extern "C" fn sift_rs_pdl_validate_base(value: *const c_char) {
+pub extern "C" fn sift_rs_pdl_validate_base(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
     pg_call(|| {
-        let name = (!value.is_null()).then(|| unsafe { CStr::from_ptr(value) });
+        let name = value.map(|p| unsafe { CStr::from_ptr(p.as_ptr().cast_const()) });
         let _ = derived_base_names_rs(name)?;
         Ok(())
     });
@@ -295,12 +295,8 @@ pub extern "C" fn sift_rs_pdl_owed_refresh(indexoid: u32) {
     let _ = sift_derived_step(indexoid);
 }
 pub extern "C" fn sift_rs_pdl_demand_reset() {
-    {
-        sift_derived_demand_reset()
-    };
+    sift_derived_demand_reset();
 }
 pub extern "C" fn sift_rs_pdl_demand_end_sub(is_abort: bool, my_sub: u32, parent_sub: u32) {
-    {
-        sift_derived_demand_end_sub(is_abort, my_sub, parent_sub)
-    };
+    sift_derived_demand_end_sub(is_abort, my_sub, parent_sub);
 }

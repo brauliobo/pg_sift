@@ -21,6 +21,7 @@ use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::sift_cdi_walk_group;
 use crate::host::{sift_dv_mask64, sift_rowbuf_new};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
@@ -103,10 +104,10 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(super) cd_granule_digest_exec(gm: Option<&CColDeltaGranMap>, att_bloom: u64, inputs: Option<&sift_abi::PgBitmapset>, store: Option<&CF2Store>,) -> CdDigest => { { sift_f2c_phase_visit(66); let Some(gm) = gm else { return CdDigest::default(); }; if att_bloom == 0 || (gm.attnum_bloom & att_bloom) == 0 { return CdDigest::default(); } let mut it = [0u8; 72]; let mut cols = Vec::new(); sift_col_delta_patches_all(it.as_mut_ptr().cast(), ptr::from_ref(gm).cast()); loop { let p = sift_col_delta_patch_next(it.as_mut_ptr().cast()); if p.is_null() { break; } if !patch_relevant(&*p, att_bloom, inputs, store) { continue; } sift_granule_state_digest_col_patch(&mut cols, &*p); } if cols.is_empty() { return CdDigest::default(); } let (mut h0, mut h1) = (0u64, 0u64); for c in cols { let (lo, hi) = sift_f2_part::granule_state::finish_digest((c.hash_lo, c.hash_hi)); h0 ^= lo; h1 ^= hi; } CdDigest { delta_cut: gm.delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 } } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    rowbuf_write_cell_val(rb: &mut CRowBuf, leaf_idx: u16, idx: u32, arr_len: u32, kind: c_int, isnull: bool, tag: u8, iv: i64, fv: f64, s: Option<&[u8]>,) => { { let rb = &*rb; let (li, iu) = (leaf_idx as usize, idx as usize); *(*rb.isnull.add(li)).add(iu) = isnull; if tag != 0 && (*rb.tag.add(li)).is_null() { *rb.tag.add(li) = MemoryContextAllocZero(rb.cx.cast(), arr_len.max(1) as usize).cast(); } if !(*rb.tag.add(li)).is_null() { *(*rb.tag.add(li)).add(iu) = tag; } if kind == SIFT_CELL_INT as i32 { *(*rb.i.add(li)).add(iu) = if isnull { 0 } else { iv }; } else if kind == SIFT_CELL_F8 as i32 { *(*rb.f.add(li)).add(iu) = if isnull { 0.0 } else { fv }; } else { let bytes = s.unwrap_or(&[]); *(*rb.slen.add(li)).add(iu) = if isnull { 0 } else { bytes.len() as u32 }; if isnull { *(*rb.s.add(li)).add(iu) = ptr::null(); } else { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast()); *(*rb.s.add(li)).add(iu) = pnstrdup(bytes.as_ptr().cast(), bytes.len()); drop(_mcxt); } } } };
+    rowbuf_write_cell_val(rb: &mut CRowBuf, leaf_idx: u16, idx: u32, arr_len: u32, kind: c_int, isnull: bool, tag: u8, iv: i64, fv: f64, s: Option<&[u8]>,) => { { let (li, iu, nc, al) = (leaf_idx as usize, idx as usize, rb.ncols.max(0) as usize, arr_len.max(idx + 1) as usize); let isnull_cols = opt_slice(rb.isnull, nc); opt_slice_mut(isnull_cols[li], al)[iu] = isnull; let tag_cols = opt_slice_mut(rb.tag, nc); if tag != 0 && tag_cols[li].is_null() { tag_cols[li] = MemoryContextAllocZero(rb.cx.cast(), arr_len.max(1) as usize).cast(); } if !tag_cols[li].is_null() { opt_slice_mut(tag_cols[li], al)[iu] = tag; } if kind == SIFT_CELL_INT as i32 { opt_slice_mut(opt_slice(rb.i, nc)[li], al)[iu] = if isnull { 0 } else { iv }; } else if kind == SIFT_CELL_F8 as i32 { opt_slice_mut(opt_slice(rb.f, nc)[li], al)[iu] = if isnull { 0.0 } else { fv }; } else { let bytes = s.unwrap_or(&[]); opt_slice_mut(opt_slice(rb.slen, nc)[li], al)[iu] = if isnull { 0 } else { bytes.len() as u32 }; let s_slot = &mut opt_slice_mut(opt_slice(rb.s, nc)[li], al)[iu]; if isnull { *s_slot = ptr::null(); } else { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast()); *s_slot = pnstrdup(bytes.as_ptr().cast(), bytes.len()); drop(_mcxt); } } } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 => { { let rb = &*rb; if rb.parent.is_null() || rb.estart.is_null() { return -1; } let pcol = *rb.parent.add(leaf_idx as usize); if pcol < 0 || c_int::from(pcol) >= rb.ncols || (*rb.estart.add(pcol as usize)).is_null() { return -1; } pcol } };
+    rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 => { { let nc = rb.ncols.max(0) as usize; if rb.parent.is_null() || rb.estart.is_null() { return -1; } let pcol = opt_slice(rb.parent, nc)[leaf_idx as usize]; if pcol < 0 || c_int::from(pcol) >= rb.ncols || opt_slice(rb.estart, nc)[pcol as usize].is_null() { return -1; } pcol } };
 }
 /// Moves column array `*slot` into a copy whose elements `off..off + old_cnt` of `total` become `new_cnt` long.
 fn resize_elem_slot<T: Copy + sift_pg_base::zero::FromZeros>(
@@ -132,7 +133,8 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
         let cell = &*cell;
         let g = &mut *arg.cast::<RowBufGroupPatchCtx>();
         let (rb, li) = (g.rb, leaf_idx as usize);
-        if c_int::from(leaf_idx) >= (&*rb).ncols || !*g.want.add(li) || (*(&*rb).isnull.add(li)).is_null() {
+        let nc = (&*rb).ncols.max(0) as usize;
+        if li >= nc || !opt_slice(g.want, nc)[li] || opt_slice((&*rb).isnull, nc)[li].is_null() {
             return;
         }
         let (idx, arr_len) = if is_elem {
@@ -142,10 +144,10 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             }
             let al = if elem_idx == 0 {
                 let rb_ref = &*rb;
-                let es = *rb_ref.estart.add(pcol as usize);
-                let off = *es.add(g.row as usize);
-                let old_cnt = *es.add(g.row as usize + 1) - off;
-                let total = *es.add(g.nrows as usize);
+                let es = opt_slice(opt_slice(rb_ref.estart, nc)[pcol as usize], g.nrows as usize + 1);
+                let off = es[g.row as usize];
+                let old_cnt = es[g.row as usize + 1] - off;
+                let total = es[g.nrows as usize];
                 let new_total = total - old_cnt + elem_count;
                 if !g.elem_span_set {
                     g.elem_pcol = pcol;
@@ -157,25 +159,27 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                 }
                 if elem_count != old_cnt {
                     let span = (off, old_cnt, elem_count, total);
-                    resize_elem_slot(rb_ref, &mut *rb_ref.isnull.add(li), span);
-                    if !(*rb_ref.tag.add(li)).is_null() {
-                        resize_elem_slot(rb_ref, &mut *rb_ref.tag.add(li), span);
+                    resize_elem_slot(rb_ref, &mut opt_slice_mut(rb_ref.isnull, nc)[li], span);
+                    let tag_slot = &mut opt_slice_mut(rb_ref.tag, nc)[li];
+                    if !tag_slot.is_null() {
+                        resize_elem_slot(rb_ref, tag_slot, span);
                     }
-                    let rk = *rb_ref.kinds.add(li);
+                    let rk = opt_slice(rb_ref.kinds, nc)[li];
                     if rk == SIFT_CELL_INT as i32 {
-                        resize_elem_slot(rb_ref, &mut *rb_ref.i.add(li), span);
+                        resize_elem_slot(rb_ref, &mut opt_slice_mut(rb_ref.i, nc)[li], span);
                     } else if rk == SIFT_CELL_F8 as i32 {
-                        resize_elem_slot(rb_ref, &mut *rb_ref.f.add(li), span);
+                        resize_elem_slot(rb_ref, &mut opt_slice_mut(rb_ref.f, nc)[li], span);
                     } else {
-                        resize_elem_slot(rb_ref, &mut *rb_ref.s.add(li), span);
-                        resize_elem_slot(rb_ref, &mut *rb_ref.slen.add(li), span);
+                        resize_elem_slot(rb_ref, &mut opt_slice_mut(rb_ref.s, nc)[li], span);
+                        resize_elem_slot(rb_ref, &mut opt_slice_mut(rb_ref.slen, nc)[li], span);
                     }
-                    if !(*rb_ref.xpay.add(li)).is_null() {
-                        resize_elem_slot(rb_ref, &mut *rb_ref.xpay.add(li), span);
-                        resize_elem_slot(rb_ref, &mut *rb_ref.xplen.add(li), span);
+                    let xpay_slot = &mut opt_slice_mut(rb_ref.xpay, nc)[li];
+                    if !xpay_slot.is_null() {
+                        resize_elem_slot(rb_ref, xpay_slot, span);
+                        resize_elem_slot(rb_ref, &mut opt_slice_mut(rb_ref.xplen, nc)[li], span);
                     }
-                    *rb_ref.nelem.add(li) = new_total;
-                    *rb_ref.ecap.add(li) = new_total;
+                    opt_slice_mut(rb_ref.nelem, nc)[li] = new_total;
+                    opt_slice_mut(rb_ref.ecap, nc)[li] = new_total;
                 }
                 new_total
             } else {
@@ -205,21 +209,21 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             cell.f,
             s_bytes,
         );
-        let iu = idx as usize;
+        let (iu, al) = (idx as usize, arr_len.max(idx + 1) as usize);
+        let rb_ref = &*rb;
+        let xpay_cols = opt_slice_mut(rb_ref.xpay, nc);
+        let xplen_cols = opt_slice_mut(rb_ref.xplen, nc);
         if !cell.xp.is_null() {
-            let rb_ref = &*rb;
-            if (*rb_ref.xpay.add(li)).is_null() {
+            if xpay_cols[li].is_null() {
                 let cap = arr_len.max(1) as usize;
-                *rb_ref.xpay.add(li) =
-                    MemoryContextAllocZero(rb_ref.cx.cast(), cap * size_of::<*const c_char>()).cast();
-                *rb_ref.xplen.add(li) = MemoryContextAllocZero(rb_ref.cx.cast(), cap * size_of::<u32>()).cast();
+                xpay_cols[li] = MemoryContextAllocZero(rb_ref.cx.cast(), cap * size_of::<*const c_char>()).cast();
+                xplen_cols[li] = MemoryContextAllocZero(rb_ref.cx.cast(), cap * size_of::<u32>()).cast();
             }
-            *(*rb_ref.xpay.add(li)).add(iu) = cell.xp;
-            *(*rb_ref.xplen.add(li)).add(iu) = cell.xplen;
-        } else if !(*(&*rb).xpay.add(li)).is_null() {
-            let rb_ref = &*rb;
-            *(*rb_ref.xpay.add(li)).add(iu) = ptr::null();
-            *(*rb_ref.xplen.add(li)).add(iu) = 0;
+            opt_slice_mut(xpay_cols[li], al)[iu] = cell.xp;
+            opt_slice_mut(xplen_cols[li], al)[iu] = cell.xplen;
+        } else if !xpay_cols[li].is_null() {
+            opt_slice_mut(xpay_cols[li], al)[iu] = ptr::null();
+            opt_slice_mut(xplen_cols[li], al)[iu] = 0;
         }
     }
 }

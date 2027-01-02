@@ -99,7 +99,8 @@ pub unsafe extern "C" fn sift_manifest_read_parts(
 ) -> *mut core::ffi::c_void {
     unsafe { sift_pg_f2_storage::wal_pg::redo::sift_manifest_read_parts(&*a0, &*a1.cast(), &mut *a2) }.cast()
 }
-pub unsafe fn sift_col_delta_part_map_free(source: *mut sift_abi::handles::SiftColDeltaPartMap) {
+pub fn sift_col_delta_part_map_free(source: Option<&mut sift_abi::handles::SiftColDeltaPartMap>) {
+    let source = source.map_or(core::ptr::null_mut(), core::ptr::from_mut);
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
             crate::host::sift_rs_col_delta_part_map_free(source.cast(), eb)

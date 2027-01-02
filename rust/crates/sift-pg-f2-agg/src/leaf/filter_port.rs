@@ -717,7 +717,7 @@ agg_leaf_req!(PreaggSummaryOpen(arg0, arg1), [arg0: *mut HostRel, arg1: *mut sif
 });
 
 agg_leaf_req!(PreaggSampleSoaCube(oid0, index1, cost0, arg0, arg1), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPreaggPart, oid0: u32, oid1: u32, index1: i32, cost0: f64], |r| {
-    let sm = sift_preagg_sample_soa_cube(r.arg0, r.arg1.cast(), r.index1, r.cost0);
+    let sm = sift_preagg_sample_soa_cube(&*r.arg0, &*r.arg1.cast(), r.index1, r.cost0);
     r.oid0 = sm.blocks;
     r.oid1 = sm.lead_keys;
     r.cost0 = sm.cells;

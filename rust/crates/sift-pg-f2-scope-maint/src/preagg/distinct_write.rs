@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
                 return false;
             }
             let (mut taken_rest, mut v, mut m) = (taken_s, 0i64, 0u32);
-            while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
+            while sift_preagg_dist_iter_next(Some(&mut it), Some(&mut v), Some(&mut m)) {
                 let take = taken_rest.iter().take_while(|&&tv| tv == v).count();
                 taken_rest = &taken_rest[take..];
                 let k = take as u32;

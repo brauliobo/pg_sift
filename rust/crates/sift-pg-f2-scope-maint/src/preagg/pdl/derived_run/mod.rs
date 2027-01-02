@@ -70,23 +70,23 @@ struct StoreKindsPrefix {
 }
 const _: () = assert!(core::mem::offset_of!(StoreKindsPrefix, kinds) == 208);
 
-pub unsafe extern "C" fn sift_derived_scalar_datum(
-    store: *const sift_abi::handles::SiftF2Store,
-    att: *mut FormDataPgAttribute,
+pub extern "C" fn sift_derived_scalar_datum(
+    store: &sift_abi::handles::SiftF2Store,
+    att: &mut FormDataPgAttribute,
     leaf: c_int,
     cell: sift_pg_base::abi::sift_types::CSiftCell,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: Option<&mut sift_abi::HostMemCtx>,
 ) -> u64 {
     pg_call_val(|| {
-        let kinds = unsafe { (*store.cast::<StoreKindsPrefix>()).kinds };
+        let kinds = unsafe { (*ptr::from_ref(store).cast::<StoreKindsPrefix>()).kinds };
         let kind = unsafe { *kinds.add(leaf as usize) };
         let val = sift_derived_cell_value(&cell, kind);
         let a = sift_pdl_pg_f2_slot_patch_datum(
             i64::from(leaf),
-            store.cast(),
-            att.cast(),
+            ptr::from_ref(store).cast(),
+            ptr::from_mut(att).cast(),
             (&raw const val).cast(),
-            cx.cast(),
+            cx.map_or(ptr::null_mut(), ptr::from_mut).cast(),
             u64::from(cell.slen),
         )?;
         Ok(a)

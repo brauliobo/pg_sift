@@ -73,7 +73,7 @@ pub(crate) fn sift_f2e_pg_cells_cond_lookup(
     unsafe {
         let pb = &*pb.as_ptr().cast::<crate::preagg::core::abi::CPartBind>();
         let hit = sift_pg_f2_scope::preagg::cond_io::sift_preagg_cond_lookup(
-            pb.cond.cast(),
+            pb.cond.cast::<sift_pg_f2_scope::preagg::cond_io::SiftPreaggCondPart>().as_ref(),
             pb.cube as u16,
             granule,
             cell_idx,

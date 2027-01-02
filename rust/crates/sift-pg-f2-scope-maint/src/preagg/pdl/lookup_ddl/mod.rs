@@ -22,8 +22,10 @@ crate::scope::store::pg::pg_safe_fns! {
 pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
     ereport_err(PDL_ERR_SYNTAX, &format!("invalid list_lookup declaration: expected {expected}"), None, None)
 }
-pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool {
-    crate::host::is_bypass_suffix(unsafe { sift_pg_base::guard::cstr_or_empty(p) })
+pub extern "C" fn sift_rs_pdl_is_bypass_suffix(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> bool {
+    crate::host::is_bypass_suffix(unsafe {
+        sift_pg_base::guard::cstr_or_empty(p.map_or(ptr::null(), |p| p.as_ptr().cast_const()))
+    })
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) list_lookup_parse_rs(p: *const c_char, unnest: *const c_char) -> Result<*mut c_void, SiftError> => { { use crate::host::{LookupDeclErr, lookup_decl, parse_lookup_decl}; use sift_pg_base::pg::{McxtOps as _, McxtRef, xact}; let input = sift_pg_base::guard::cstr_or_empty(p); let unnest = (!unnest.is_null()).then(|| sift_pg_base::guard::cstr_or_empty(unnest)); let parsed = match parse_lookup_decl(input, unnest) { Ok(decl) => decl, Err(LookupDeclErr::UnclosedQuote) => { return ereport_err(PDL_ERR_INVALID_PARAM, "unterminated quoted identifier", None, None) .map(|_| ptr::null_mut()); } Err(LookupDeclErr::Expected(token)) => return syntax_error(token).map(|_| ptr::null_mut()), }; let cx = McxtRef::from_raw(xact::current_context()); let d = cx.boxed(lookup_decl(cx, &parsed)?)?.into_raw(); if let Some(tail) = parsed.where_tail { let where_tail = sift_pg_base::cstr::cstring_lossy(tail); let rw = sift_pdl_pg_parse_where(where_tail.as_ptr().cast())?; let d = &mut *d; d.where_sql = rw.0.cast(); if rw.2 == 0 { syntax_error("a WHERE expression")?; } let mut wp: *const u8 = rw.1.cast(); let skip_ws = |mut q: *const u8| -> *const u8 { while matches!(*q, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b) { q = q.add(1); } q }; wp = skip_ws(wp); let is_bypass = { let mut m = true; for (k, &b) in b"bypass".iter().enumerate() { if *wp.add(k) != b { m = false; break; } } m && (*wp.add(6)).is_ascii_whitespace() }; if is_bypass { wp = skip_ws(wp.add(6)); let id = sift_pdl_pg_ident_take(wp.cast(), c" \t\n\r\x0c\x0b".as_ptr().cast())?; wp = id.0.cast(); let byp = id.1.cast::<c_char>(); d.bypass = byp; if byp.is_null() || *byp == 0 { syntax_error("a name")?; } } wp = skip_ws(wp); if *wp != 0 { syntax_error("the end of the declaration")?; } } Ok(d.cast()) } };

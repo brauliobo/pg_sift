@@ -254,11 +254,11 @@ impl Pass {
                     let attribute = pg::TupleDescAttr((*to).tts_tupleDescriptor, at).cast();
                     let leaf = column.leaf.into();
                     let value = sift_derived_scalar_datum(
-                        ptr::from_ref(store).cast(),
-                        attribute,
+                        &*ptr::from_ref(store).cast(),
+                        &mut *attribute,
                         leaf,
                         cell(column),
-                        memory.as_ptr(),
+                        memory.as_ptr().as_mut(),
                     );
                     values[at].set(value as _);
                     nulls[at].set(false);

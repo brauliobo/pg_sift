@@ -1,21 +1,20 @@
 use crate::preagg::pdl::derived_am::*;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut sift_abi::HostRel, base: *mut sift_abi::HostRel) {
+pub extern "C" fn sift_derived_check_base_alter(heap: &sift_abi::HostRel, base: &sift_abi::HostRel) {
     unsafe {
         pg_call(|| {
             let mut cb = |base_rel: *mut c_void, oid: u32| -> Result<(), SiftError> {
                 let derived = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
                 let ops = derived_ops_rs({ derived.cast::<sift_abi::HostRel>().as_ref() })?;
-                let mut cand = derived_bound_rs(&*heap, { &*derived.cast::<sift_abi::HostRel>() }, {
+                let mut cand = derived_bound_rs(heap, { &*derived.cast::<sift_abi::HostRel>() }, {
                     base_rel.cast::<sift_abi::HostRel>().as_ref()
                 })?;
                 let why_str: Option<String> = if cand.rel.is_null() {
                     Some("the new base definition no longer covers the derived index".to_owned())
                 } else if !ops.base_error.is_null() {
-                    call_ops_base_error(ops, &*heap, { &*derived.cast::<sift_abi::HostRel>() }, &cand)?
+                    call_ops_base_error(ops, heap, { &*derived.cast::<sift_abi::HostRel>() }, &cand)?
                 } else if ops.prepare.is_some() {
-                    if call_ops_prepare(ops, &*heap, { &*derived.cast::<sift_abi::HostRel>() }, &cand, false)?.is_none()
-                    {
+                    if call_ops_prepare(ops, heap, { &*derived.cast::<sift_abi::HostRel>() }, &cand, false)?.is_none() {
                         Some("the new base definition does not satisfy the derived index requirements".to_owned())
                     } else {
                         None
@@ -49,7 +48,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut sift_abi::Host
                 }
                 sift_pdl_pg_index_close(derived, PDL_ACCESS_SHARE_LOCK)
             };
-            let _ = visit_derived_deps(base.cast(), Some(&mut cb))?;
+            let _ = visit_derived_deps(base.as_ptr().cast(), Some(&mut cb))?;
             Ok(())
         });
     }

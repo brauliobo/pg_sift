@@ -112,14 +112,14 @@ pub extern "C" fn sift_preagg_summary_open(
         )
     }
 }
-pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
-    index: *mut sift_abi::HostRel,
-    pp: *const CPreaggPart,
+pub extern "C" fn sift_preagg_sample_soa_cube(
+    index: &sift_abi::HostRel,
+    pp: &CPreaggPart,
     k: c_int,
     fallback: f64,
 ) -> CPreaggSoaSample {
+    let index = index.as_ptr();
     unsafe {
-        let pp = &*pp;
         let cd = &pp.cube[k as usize];
         let sec = sift_part_section(pp.part, pp.sec_tag);
         let ng = pp.hdr.ngranules;
@@ -384,7 +384,7 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
                         out_ref.hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
                         for k in 0..((*pp).hdr.ncubes as usize) {
                             let (st_bytes, st_est_cells) = sift_preagg_part_cube_stats(&*pp, k as c_int);
-                            let sample = sift_preagg_sample_soa_cube(index.as_ptr(), pp, k as c_int, st_est_cells);
+                            let sample = sift_preagg_sample_soa_cube(index, &*pp, k as c_int, st_est_cells);
                             out_ref.cube[k].cube_bytes = st_bytes;
                             out_ref.cube[k].cube_cells = (sample.cells + 0.5).max(0.0) as u64;
                             out_ref.cube[k].soa_blocks = sample.blocks;

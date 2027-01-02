@@ -387,11 +387,11 @@ pub(super) fn sift_pdl_pg_predicate_eval(
                     let datum = if (*st.host).host_kind == SIFT_F2_HOST_TABLE || lanes == 1 {
                         let cell_copy = ptr::read((&raw const cell).cast::<sift_pg_base::abi::sift_types::CSiftCell>());
                         sift_derived_scalar_datum(
-                            base.store.cast(),
-                            fa.cast_mut().cast(),
+                            &*base.store.cast(),
+                            &mut *fa.cast_mut().cast(),
                             leaf as c_int,
                             cell_copy,
-                            (*p.context).ecxt_per_tuple_memory.cast(),
+                            (*p.context).ecxt_per_tuple_memory.cast::<sift_abi::HostMemCtx>().as_mut(),
                         ) as usize
                     } else {
                         let mut vals: [SiftColValue; SIFT_COL_MAX_LANES] =

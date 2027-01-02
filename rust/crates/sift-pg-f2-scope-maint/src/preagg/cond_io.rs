@@ -264,25 +264,20 @@ pub unsafe extern "C" fn sift_preagg_cond_find_stream(
         -1
     }
 }
-pub unsafe extern "C" fn sift_preagg_cond_lookup(
-    cp: *const SiftPreaggCondPart,
+pub extern "C" fn sift_preagg_cond_lookup(
+    cp: Option<&SiftPreaggCondPart>,
     cube_idx: u16,
     granule: u32,
     cell_idx: u32,
     stream_idx: u16,
 ) -> *const SiftPreaggCondEntry {
-    unsafe {
-        let Some(part) = cp.as_ref() else {
-            return ptr::null();
-        };
-        if part.hdr.nentries == 0 || part.entries.is_null() {
-            return ptr::null();
-        }
-        let key = SiftPreaggCondEntry { cube_idx, stream_idx, granule, cell_idx, ..SiftPreaggCondEntry::default() };
-        let entries = sift_pg_base::guard::opt_slice(part.entries, part.hdr.nentries as usize);
-        match entries.binary_search_by(|e| cmp_cond_entry(e, &key)) {
-            Ok(idx) => part.entries.add(idx),
-            Err(_) => ptr::null(),
-        }
+    let Some(part) = cp else {
+        return ptr::null();
+    };
+    if part.hdr.nentries == 0 || part.entries.is_null() {
+        return ptr::null();
     }
+    let key = SiftPreaggCondEntry { cube_idx, stream_idx, granule, cell_idx, ..SiftPreaggCondEntry::default() };
+    let entries = unsafe { sift_pg_base::guard::opt_slice(part.entries, part.hdr.nentries as usize) };
+    entries.binary_search_by(|e| cmp_cond_entry(e, &key)).map_or(ptr::null(), |idx| &raw const entries[idx])
 }
