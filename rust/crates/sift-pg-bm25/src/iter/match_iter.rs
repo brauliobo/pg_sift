@@ -404,99 +404,98 @@ pub(crate) fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result<&'cx m
     }
 }
 pub(crate) fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
-    unsafe {
-        let mut page = iter_next_page(it);
-        if page == SIFT_SB_PAGES {
-            let (mut loaded_sb, mut sb) = (false, 0u32);
-            while iter_find_sb_rs(it, &mut sb)? {
-                let p = &mut *it.plan;
-                let mut bmask = if !p.bridge.is_null() {
-                    let br = &*p.bridge;
-                    Some(BridgeMask {
-                        bridge: p.bridge,
-                        sb: &raw const opt_slice(br.sbs, br.nsbs.max(0) as usize)[it.bridge_pos as usize],
-                        block: -1,
-                        offsets: [OffsetMask::default(); SIFT_BLK_PAGES],
-                    })
-                } else {
-                    None
-                };
-                it.pages.fill(0);
-                it.heap.fill(0);
-                it.spages.fill(0);
-                it.apages.fill(0);
-                let nsegs = p.segments.len();
-                for s in 0..nsegs {
-                    let g = opt_slice(it.grp, nsegs)[s];
-                    if !g.is_null() && (&*g).gid == sb {
-                        let sg = opt_slice(it.sure, nsegs)
-                            .get(s)
-                            .and_then(|&su| su.cast::<crate::SiftCur<'_>>().as_mut())
-                            .and_then(|cur| crate::bitmap_api::cur_seek_eq(cur, sb));
-                        iter_merge(it, s, &*g, false, bmask.as_mut())?;
-                        if let Some(group) = sg {
-                            iter_merge(it, s, group, true, bmask.as_mut())?;
-                        }
+    let mut page = iter_next_page(it);
+    if page == SIFT_SB_PAGES {
+        let (mut loaded_sb, mut sb) = (false, 0u32);
+        while iter_find_sb_rs(it, &mut sb)? {
+            // SAFETY: `it.plan` outlives `it`.
+            let (nsegs, mut bmask) = unsafe {
+                let p = &*it.plan;
+                let bm = p.bridge.as_ref().map(|br| BridgeMask {
+                    bridge: p.bridge,
+                    sb: &raw const opt_slice(br.sbs, br.nsbs.max(0) as usize)[it.bridge_pos as usize],
+                    block: -1,
+                    offsets: [OffsetMask::default(); SIFT_BLK_PAGES],
+                });
+                (p.segments.len(), bm)
+            };
+            it.pages.fill(0);
+            it.heap.fill(0);
+            it.spages.fill(0);
+            it.apages.fill(0);
+            for s in 0..nsegs {
+                let g = unsafe { opt_slice(it.grp, nsegs)[s].as_ref() };
+                if let Some(g) = g
+                    && g.gid == sb
+                {
+                    let sg = unsafe { opt_slice(it.sure, nsegs) }
+                        .get(s)
+                        .and_then(|&su| unsafe { su.cast::<crate::SiftCur<'_>>().as_mut() })
+                        .and_then(|cur| crate::bitmap_api::cur_seek_eq(cur, sb));
+                    iter_merge(it, s, g, false, bmask.as_mut())?;
+                    if let Some(group) = sg {
+                        iter_merge(it, s, group, true, bmask.as_mut())?;
                     }
                 }
-                let p = &mut *it.plan;
-                let mhits = opt_slice(p.mhit, p.nmhit.max(0) as usize);
-                let om_sl = opt_slice_mut(it.om, SIFT_SB_PAGES);
-                while (it.mpos as usize) < mhits.len() {
-                    let h = &mhits[it.mpos as usize];
-                    if sift_block_sb(sift_key_block(h.key)) != sb {
-                        break;
-                    }
-                    it.mpos += 1;
-                    if (it.zero && h.score > 0.0)
-                        || (!p.bridge.is_null() && eval_tidbridge_probe_tid(&*p.bridge, h.key) == SIFT_TIDPROBE_NO)
-                    {
-                        continue;
-                    }
-                    let pg = (sift_key_block(h.key) as usize) & (SIFT_SB_PAGES - 1);
-                    let off = (h.key & 0xFFFF) as usize - 1;
-                    let wd = pg / 64;
-                    let pbit = 1u64 << (pg & 63);
-                    if (it.pages[wd] & pbit) == 0 {
-                        om_sl[pg] = OffsetMask::default();
-                        it.pages[wd] |= pbit;
-                    }
-                    om_sl[pg][off / 64] |= 1u64 << (off & 63);
-                    if h.needs_heap {
-                        it.heap[wd] |= pbit;
-                    }
-                }
-                it.next_sb = sb + 1;
-                p.stats.sb_scanned += 1;
-                if it.pages.iter().any(|&v| v != 0) {
-                    it.sb = sb;
-                    it.page = 0;
-                    loaded_sb = true;
+            }
+            let p = unsafe { &mut *it.plan };
+            let mhits = unsafe { opt_slice(p.mhit, p.nmhit.max(0) as usize) };
+            let om_sl = unsafe { opt_slice_mut(it.om, SIFT_SB_PAGES) };
+            while (it.mpos as usize) < mhits.len() {
+                let h = &mhits[it.mpos as usize];
+                if sift_block_sb(sift_key_block(h.key)) != sb {
                     break;
                 }
+                it.mpos += 1;
+                if (it.zero && h.score > 0.0)
+                    || (!p.bridge.is_null()
+                        && eval_tidbridge_probe_tid(unsafe { &*p.bridge }, h.key) == SIFT_TIDPROBE_NO)
+                {
+                    continue;
+                }
+                let pg = (sift_key_block(h.key) as usize) & (SIFT_SB_PAGES - 1);
+                let off = (h.key & 0xFFFF) as usize - 1;
+                let wd = pg / 64;
+                let pbit = 1u64 << (pg & 63);
+                if (it.pages[wd] & pbit) == 0 {
+                    om_sl[pg] = OffsetMask::default();
+                    it.pages[wd] |= pbit;
+                }
+                om_sl[pg][off / 64] |= 1u64 << (off & 63);
+                if h.needs_heap {
+                    it.heap[wd] |= pbit;
+                }
             }
-            if !loaded_sb {
-                return Ok(false);
+            it.next_sb = sb + 1;
+            p.stats.sb_scanned += 1;
+            if it.pages.iter().any(|&v| v != 0) {
+                it.sb = sb;
+                it.page = 0;
+                loaded_sb = true;
+                break;
             }
-            page = iter_next_page(it);
         }
-        out.blk = (it.sb << SIFT_SB_SHIFT) | (page as u32);
-        out.offmask = *it.om.add(page);
-        out.sure = OffsetMask::default();
-        out.attr_sure = OffsetMask::default();
-        if ((it.apages[page / 64] >> (page & 63)) & 1) != 0 {
-            out.attr_sure = *it.aom.add(page);
+        if !loaded_sb {
+            return Ok(false);
         }
-        out.recheck = ((it.heap[page / 64] >> (page & 63)) & 1) != 0;
-        if out.recheck && ((it.spages[page / 64] >> (page & 63)) & 1) != 0 {
-            out.sure = *it.som.add(page);
-            let mut undecided = 0u64;
-            for k in 0..SIFT_OFFMASK_WORDS {
-                undecided |= out.offmask[k] & !out.sure[k];
-            }
-            out.recheck = undecided != 0;
-        }
-        it.page = (page + 1) as i32;
-        Ok(true)
+        page = iter_next_page(it);
     }
+    out.blk = (it.sb << SIFT_SB_SHIFT) | (page as u32);
+    out.offmask = unsafe { *it.om.add(page) };
+    out.sure = OffsetMask::default();
+    out.attr_sure = OffsetMask::default();
+    if ((it.apages[page / 64] >> (page & 63)) & 1) != 0 {
+        out.attr_sure = unsafe { *it.aom.add(page) };
+    }
+    out.recheck = ((it.heap[page / 64] >> (page & 63)) & 1) != 0;
+    if out.recheck && ((it.spages[page / 64] >> (page & 63)) & 1) != 0 {
+        out.sure = unsafe { *it.som.add(page) };
+        let mut undecided = 0u64;
+        for k in 0..SIFT_OFFMASK_WORDS {
+            undecided |= out.offmask[k] & !out.sure[k];
+        }
+        out.recheck = undecided != 0;
+    }
+    it.page = (page + 1) as i32;
+    Ok(true)
 }
