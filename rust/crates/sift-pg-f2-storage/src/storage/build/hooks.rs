@@ -22,18 +22,14 @@ pub fn sift_f2d_limit_skip_off_max() -> u64 {
     crate::c::limit_of(c"skip_off_max", i64::from(u32::MAX)) as u64
 }
 #[inline]
-pub unsafe fn sift_f2d_part_buf_append_try(
-    buf: *mut CPartBuf,
-    src: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    if len == 0 {
+pub fn sift_f2d_part_buf_append_try(buf: &mut CPartBuf, src: &[u8]) -> Result<(), sift_host::SiftError> {
+    if src.is_empty() {
         return Ok(());
     }
     unsafe {
-        crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(&mut *buf, len)?;
-        sift_pg_base::guard::copy_opt(src, (*buf).data.add((*buf).len as usize), len as usize);
-        (*buf).len += len;
+        crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, src.len() as u64)?;
+        sift_pg_base::guard::copy_opt(src.as_ptr(), buf.data.add(buf.len as usize), src.len());
+        buf.len += src.len() as u64;
     }
     Ok(())
 }
@@ -41,12 +37,12 @@ pub use crate::f2::storage::build::stream::sift_r3_saux_skip_caps as sift_f2d_au
 pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_f2d_part_read_tids_try;
 pub use crate::f2::storage::meta::aux_budget::sift_aux_skip_budget as sift_f2d_aux_skip_budget;
 #[inline]
-pub unsafe fn sift_f2d_part_granule_dir_try(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> Result<*mut CGranuleDesc, sift_host::SiftError> {
+pub fn sift_f2d_part_granule_dir_try<'a>(
+    rel: &'a HostRel,
+    part: &'a sift_pg_col::host::types::CSiftPart,
+) -> Result<sift_pg_base::pg::PgSlice<'a, CGranuleDesc>, sift_host::SiftError> {
     let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
-    Ok(crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?.into_raw().cast())
+    crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)
 }
 #[inline]
 pub fn sift_f2d_cache_room(bytes: u64) -> bool {
@@ -54,12 +50,20 @@ pub fn sift_f2d_cache_room(bytes: u64) -> bool {
 }
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_f2d_xid_fxid_at;
 #[inline]
-pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const sift_abi::HostSnap) {
-    unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(cache.cast(), snap.cast_mut()) };
+pub fn sift_f2d_xid_cache_init(cache: &mut crate::host::CXidCache, snap: Option<&sift_abi::HostSnap>) {
+    unsafe {
+        (crate::host::bindings().crt.sift_xid_cache_init)(
+            core::ptr::from_mut(cache).cast(),
+            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+        )
+    };
 }
 #[inline]
-pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
-    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc.cast(), xid) }
+pub fn sift_f2d_xid_horizon_status(
+    hc: &mut crate::f2::storage::build::metadata_hooks::CXidHorizonPrefix,
+    xid: u32,
+) -> c_int {
+    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(core::ptr::from_mut(hc).cast(), xid) }
 }
 #[inline]
 pub fn sift_f2d_pdel_idx_build(tids: &[u64]) -> *mut c_void {
@@ -118,8 +122,8 @@ pub fn sift_f2d_ndv_add_bytes(ndv: Option<&mut crate::storage::meta::stats::Sift
 }
 pub(crate) use crate::f2::storage::granule::part::sift_part_add_section;
 #[inline]
-pub unsafe fn sift_f2d_l0_gc_init(gc: *mut c_void) {
-    unsafe { (crate::host::bindings().shm.sift_comb_pool_init)(gc.cast()) };
+pub fn sift_f2d_l0_gc_init(gc: &mut sift_abi::handles::SiftL0GroupCommit) {
+    unsafe { (crate::host::bindings().shm.sift_comb_pool_init)(core::ptr::from_mut(gc).cast()) };
 }
 pub use crate::f2::storage::l0::delvec::api::sift_dv_settle as sift_f2d_dv_settle;
 #[inline]
@@ -127,15 +131,11 @@ pub fn sift_f2d_granule_rows() -> u64 {
     crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows() as u64
 }
 #[inline]
-pub unsafe fn sift_f2d_pdel_idx_chain(
-    tids: *const u64,
-    n: c_int,
-    base: *const HostPendingIndex,
-) -> *mut HostPendingIndex {
+pub fn sift_f2d_pdel_idx_chain(tids: &[u64], base: Option<&HostPendingIndex>) -> *mut HostPendingIndex {
     unsafe {
         crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(
-            sift_pg_base::guard::opt_slice(tids, n.max(0) as usize),
-            base.cast::<crate::storage::l0::del::pend::CPendDelIndex>().as_ref(),
+            tids,
+            base.map(|p| &*core::ptr::from_ref(p).cast::<crate::storage::l0::del::pend::CPendDelIndex>()),
         )
         .map_or(core::ptr::null_mut(), |px| core::ptr::from_ref(px).cast_mut().cast())
     }
@@ -143,9 +143,9 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 pub use sift_pg_base::string_info::len as sift_f2d_strinfo_len;
 #[inline]
-pub unsafe fn sift_f2d_mf_read_parts_try(
+pub fn sift_f2d_mf_read_parts_try(
     rel: &HostRel,
-    entry: *const c_void,
+    entry: &sift_f2_manifest::wire::SiftPartitionEntry,
     np_out: &mut c_int,
     parts_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -154,7 +154,7 @@ pub unsafe fn sift_f2d_mf_read_parts_try(
         let st = unsafe {
             crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try(
                 rel.as_ptr(),
-                entry.cast(),
+                ptr::from_ref(entry).cast(),
                 &mut out,
                 np_out,
                 err,

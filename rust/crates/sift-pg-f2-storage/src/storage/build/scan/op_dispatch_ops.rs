@@ -462,7 +462,7 @@ pub(super) fn scan_dict_pred_load(
     unsafe {
         pg_try(move || {
             let kind = if is_fsst { SIFT_DICT_KIND_FSST } else { SIFT_DICT_KIND_STR };
-            let dict = sift_part_dict_load(rel, part, col, kind as i32);
+            let dict = sift_part_dict_load(rel, &*part, col, kind as i32);
             let cf = &mut *cf_ptr;
             let loaded = !dict.is_null();
             let mut count = 0u64;

@@ -39,45 +39,42 @@ pub fn sift_f2d_compact_join_outputs_try(
     horizon: u64,
     res: &mut CSiftCompactResult,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let _sc = ScratchCx::enter(c"sift compact output join".as_ptr())?;
-        let mut at: Vec<_> = slots.iter().map(|&i| &out[i]).collect();
-        let allow_micro =
-            at.first().is_some_and(|d| u32::from(d.flags) & sift_abi::format::SIFT_PART_FLAG_UNKEYED != 0);
-        let mut given = Vec::new();
-        loop {
-            let mut joined = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut result = sift_pg_base::zero::FromZeros::new_zeroed();
-            if sift_f2d_compact_join_scratch_try(
-                rel,
-                part_id,
-                &at,
-                spec,
-                cut,
-                bounds_hold,
-                horizon,
-                false,
-                allow_micro,
-                &mut given,
-                &mut result,
-                &mut joined,
-            )? {
-                sift_f2d_fsm_release_try(rel, &given)?;
-                res.bytes_out += joined.nbytes;
-                res.granules_written += result.granules_written;
-                let n = at.len();
-                out[slots[0]] = joined;
-                for &i in &slots[1..n] {
-                    out[i].nrows = 0;
-                    out[i].header_blk = INVALID_BLOCK_NUMBER;
-                }
-                return Ok(());
+    let _sc = ScratchCx::enter(c"sift compact output join")?;
+    let mut at: Vec<_> = slots.iter().map(|&i| &out[i]).collect();
+    let allow_micro = at.first().is_some_and(|d| u32::from(d.flags) & sift_abi::format::SIFT_PART_FLAG_UNKEYED != 0);
+    let mut given = Vec::new();
+    loop {
+        let mut joined = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut result = sift_pg_base::zero::FromZeros::new_zeroed();
+        if sift_f2d_compact_join_scratch_try(
+            rel,
+            part_id,
+            &at,
+            spec,
+            cut,
+            bounds_hold,
+            horizon,
+            false,
+            allow_micro,
+            &mut given,
+            &mut result,
+            &mut joined,
+        )? {
+            sift_f2d_fsm_release_try(rel, &given)?;
+            res.bytes_out += joined.nbytes;
+            res.granules_written += result.granules_written;
+            let n = at.len();
+            out[slots[0]] = joined;
+            for &i in &slots[1..n] {
+                out[i].nrows = 0;
+                out[i].header_blk = INVALID_BLOCK_NUMBER;
             }
-            if at.len() <= 2 || at.len() < slots.len() {
-                return Ok(());
-            }
-            at.pop();
+            return Ok(());
         }
+        if at.len() <= 2 || at.len() < slots.len() {
+            return Ok(());
+        }
+        at.pop();
     }
 }
 pub(crate) use crate::f2::storage::granule::part::join::sift_r3_parts_joinable as sift_f2d_parts_joinable_try;
@@ -95,7 +92,7 @@ fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
             hc.as_mut_ptr().cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
-        let hs = sift_f2d_xid_horizon_status(hc.as_mut_ptr().cast(), part.max_xid as u32);
+        let hs = sift_f2d_xid_horizon_status(&mut *hc.as_mut_ptr().cast(), part.max_xid as u32);
         hs == SIFT_H_COMMITTED_OLD
     }
 }
@@ -134,7 +131,7 @@ pub fn sift_f2d_compact_join_scratch_try(
     out_desc: &mut CSiftPartDesc,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let _sc = ScratchCx::enter(c"sift compact join inputs".as_ptr())?;
+        let _sc = ScratchCx::enter(c"sift compact join inputs")?;
         let n_us = at_in.len();
         if n_us == 0 {
             return Ok(false);

@@ -286,8 +286,8 @@ fn collect_unsorted_pending_dead(
             crate::storage::l0::del::SIFT_PD_CHAIN_UNSETTLED,
         )?;
         let mut xc: crate::host::CXidCache = sift_pg_base::zero::FromZeros::new_zeroed();
-        let xc_ptr = (&raw mut xc).cast();
-        sift_f2d_xid_cache_init(xc_ptr, snap.map_or(ptr::null(), ptr::from_ref));
+        let xc_ptr: *mut c_void = (&raw mut xc).cast();
+        sift_f2d_xid_cache_init(&mut xc, snap);
         let mut dead = Vec::with_capacity(chain.records.len());
         for r in chain.records {
             if (r.tid & SIFT_PD_TID_SUCC) == 0 && { sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax) } {
@@ -323,7 +323,7 @@ pub fn sift_rs_f2_pending_dead(
 ) -> Result<Vec<u64>, sift_host::SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_f2d_part_pd_head_try(rel, core::ptr::from_ref(entry).cast(), output, eb)
+            sift_f2d_part_pd_head_try(rel, &*core::ptr::from_ref(entry).cast(), output, eb)
         })?;
         let mut dead = collect_unsorted_pending_dead(rel, entry.part_id, head, snap)?.unwrap_or_default();
         dead.sort_unstable();
@@ -360,10 +360,7 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
     unsafe {
         pg_result_out(p_0, ptr::null_mut(), |out| {
             let dead = collect_unsorted_pending_dead(&*p_0, p_1, p_2, p_3.as_ref())?;
-            *out = match dead {
-                Some(v) => sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as i32, p_4),
-                None => sift_f2d_pdel_idx_chain(ptr::null(), 0, p_4),
-            };
+            *out = sift_f2d_pdel_idx_chain(dead.as_deref().unwrap_or(&[]), p_4.as_ref());
             Ok(())
         })
     }

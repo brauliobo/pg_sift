@@ -100,36 +100,37 @@ fn sift_f2d_write_ceiling() -> c_int {
     unsafe { sift_format_write_ceiling }
 }
 
-pub unsafe fn sift_f2d_part_classify_exc_try(
+pub fn sift_f2d_part_classify_exc_try(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    gdir: *const CGranuleDesc,
+    part: &sift_pg_col::host::types::CSiftPart,
+    gdir: Option<&[CGranuleDesc]>,
     g: u32,
     col: c_int,
 ) -> Result<(u16, u8), sift_host::SiftError> {
+    let Some(gd) = gdir.and_then(|d| d.get(g as usize)) else {
+        return Ok((1u16 << SIFT_COLTAG_UNKNOWN, 1));
+    };
+    if g >= part.hdr().ngranules || col < 0 || col >= c_int::from(part.hdr().ncols) {
+        return Ok((1u16 << SIFT_COLTAG_UNKNOWN, 1));
+    }
     unsafe {
-        let p = &*part;
-        if gdir.is_null() || g >= p.hdr().ngranules || col < 0 || col >= c_int::from(p.hdr().ncols) {
-            return Ok((1u16 << SIFT_COLTAG_UNKNOWN, 1));
-        }
-        let gd = gdir.add(g as usize);
-        let ncols = usize::from(p.hdr().ncols).max(1);
+        let ncols = usize::from(part.hdr().ncols).max(1);
         let mut want = vec![false; ncols];
         want[col as usize] = true;
-        let rec = sift_f2d_alloc_huge(None, (*gd).data_len as usize, false)?.into_raw().cast::<core::ffi::c_void>();
+        let rec = sift_f2d_alloc_huge(None, gd.data_len as usize, false)?.into_raw().cast::<core::ffi::c_void>();
         let _rec_guard = crate::f2::storage::common::PgFreePtr(rec.cast());
         let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             sift_pg_col::host::types::PartReader::borrow(rel, part)?,
             g,
-            Some(&want[..usize::from(p.hdr().ncols)]),
-            &*gd,
-            sift_pg_base::guard::opt_slice_mut(rec.cast(), (*gd).data_len as usize),
+            Some(&want[..usize::from(part.hdr().ncols)]),
+            gd,
+            sift_pg_base::guard::opt_slice_mut(rec.cast(), gd.data_len as usize),
         )?;
         let v = crate::f2::storage::granule::core::sift_rs_granule_open_part(
             sift_pg_col::host::types::PartReader::borrow(rel, part)?,
-            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), (*gd).data_len as usize),
-            gd.as_ref(),
+            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), gd.data_len as usize),
+            Some(gd),
         )?;
         crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er)?;
         let mut mask = 0u16;
@@ -173,16 +174,15 @@ pub fn sift_f2d_pin_open_scan_try(
         Ok(pin.as_ptr().cast())
     }
 }
-pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
+pub fn sift_f2d_pin_sync_growth(p: &CSiftF2PartPin) {
     unsafe {
-        let p = &*pin;
         if !p.uncached.get() {
             let mut eb = SiftErrBuf::default();
             let _ = (crate::host::bindings().crt.sift_rs_r3_cache_resync_context)(p.cx, &mut eb);
             let mut ok = false;
             let st = (crate::host::bindings().crt.sift_rs_r3_cache_commit)(&mut ok, &mut eb);
             if st != SiftStatus::Ok || !ok {
-                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_uncache(pin.cast());
+                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_uncache(ptr::from_ref(p).cast_mut().cast());
             }
         }
     }
@@ -215,9 +215,9 @@ pub fn sift_f2d_daymask_open_into(bytes: &[u8], ngranules: u32, cx: Option<&Host
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_xid_cache_snap_type(cache: *const c_void) -> c_int {
+pub fn sift_f2d_xid_cache_snap_type(cache: &sift_abi::handles::SiftXidCache) -> c_int {
     unsafe {
-        let snap = *cache.cast::<*const sift_abi::HostSnap>();
+        let snap = *ptr::from_ref(cache).cast::<*const sift_abi::HostSnap>();
         let (mut snap_type, mut xmin) = (0, 0u32);
         sift_f2d_snap_info(&*snap, &mut snap_type, &mut xmin);
         snap_type
@@ -232,12 +232,9 @@ pub fn sift_f2d_xid_horizon_next(hc: &CXidHorizonPrefix) -> u64 {
     hc.next
 }
 #[inline]
-pub unsafe fn sift_f2d_pdel_idx_may_hit(px: *const c_void, tix_entry: *const c_void) -> bool {
-    unsafe {
-        let p = &*px.cast::<CPendDelIndexFull>();
-        let ix = &*tix_entry.cast::<CSiftTidIndexEntry>();
-        ix.tid_max >= p.tid_min && ix.tid_min <= p.tid_max && (ix.blk_bloom & p.blk_bloom) != 0
-    }
+pub fn sift_f2d_pdel_idx_may_hit(px: &sift_abi::HostPendingIndex, ix: &CSiftTidIndexEntry) -> bool {
+    let p = unsafe { &*ptr::from_ref(px).cast::<CPendDelIndexFull>() };
+    ix.tid_max >= p.tid_min && ix.tid_min <= p.tid_max && (ix.blk_bloom & p.blk_bloom) != 0
 }
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
@@ -265,21 +262,17 @@ pub unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_dv_cursor_init(dc: *mut CDvCursor, dg: *const CDvGran) {
-    unsafe {
-        *dc.cast::<CDvCursor>() = CDvCursor { gran: dg, pos: 0 };
-    }
+pub fn sift_f2d_dv_cursor_init(dc: &mut CDvCursor, dg: Option<&CDvGran>) {
+    *dc = CDvCursor { gran: dg.map_or(ptr::null(), ptr::from_ref), pos: 0 };
 }
 #[inline]
-pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut CDvCursor, row: c_int) -> *const CDvXmaxEntry {
+pub fn sift_f2d_dv_cursor_find(c: &mut CDvCursor, row: c_int) -> *const CDvXmaxEntry {
     unsafe {
-        let c = &mut *dc.cast::<CDvCursor>();
-        if c.gran.is_null() {
+        let Some(g) = c.gran.as_ref() else {
             return ptr::null();
-        }
-        let g = &*c.gran;
+        };
         let r = row as u16;
-        while c.pos < g.ndead && { *g.rows.add(c.pos as usize) } < r {
+        while c.pos < g.ndead && *g.rows.add(c.pos as usize) < r {
             c.pos += 1;
         }
         if c.pos == g.ndead || *g.rows.add(c.pos as usize) != r {

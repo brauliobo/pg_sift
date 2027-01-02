@@ -18,3 +18,15 @@ mod f2 {
     pub use crate::{consts, storage};
 }
 mod host_callbacks;
+#[cfg(feature = "host-pg")]
+macro_rules! pg_safe_fns {
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($g:tt),*>)?($($params:tt)*) $(-> $ret:ty)? => $body:expr;)*) => {$(
+        $(#[$meta])*
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($g),*>)?($($params)*) $(-> $ret)? {
+            unsafe { $body }
+        }
+    )*};
+}
+#[cfg(feature = "host-pg")]
+pub(crate) use pg_safe_fns;

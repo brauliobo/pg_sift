@@ -235,9 +235,8 @@ fn km_save_prev(w: &mut StreamWriter<'_>, last: &[CKeyVal; SIFT_KEY_COLS_MAX]) -
                 for item in last.iter().take(ncols) {
                     if !item.isnull && !item.p.is_null() && item.len > 0 {
                         crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
-                            pbuf,
-                            item.p.cast(),
-                            item.len as u64,
+                            &mut *pbuf,
+                            sift_pg_base::guard::opt_slice(item.p.cast(), item.len as usize),
                         )?;
                     }
                 }

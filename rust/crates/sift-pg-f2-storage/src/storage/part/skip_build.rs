@@ -573,7 +573,7 @@ pub fn sift_rs_skip_build(
         let Some(section) = encode_section(&mut b.streams, ng, caps) else {
             return Ok(false);
         };
-        sift_f2d_part_buf_append_try(out, section.as_ptr(), section.len() as u64)?;
+        sift_f2d_part_buf_append_try(&mut *out, &section)?;
         Ok(true)
     }
 }

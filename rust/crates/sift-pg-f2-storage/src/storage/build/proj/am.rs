@@ -143,7 +143,7 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
     Ok(true)
 }
 fn renew_rows(rows: &mut *mut CRowBuf, layout: &CSiftPartSpec, budget: u64) -> Result<(), SiftError> {
-    unsafe { sift_r3_proj_rowbuf_free((*rows).cast()) };
+    sift_r3_proj_rowbuf_free((*rows).cast());
     *rows = ptr::null_mut();
     sift_r3_pa_mem_release(budget);
     if test_fails(c"proj_rows_renew") {

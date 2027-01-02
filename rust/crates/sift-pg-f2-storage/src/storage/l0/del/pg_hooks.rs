@@ -190,7 +190,7 @@ pub(crate) fn sift_r3_del_lf_snapshot_try(
         let (mut is_idx, mut appends) = (false, 0u64);
         sift_r3_del_rel_is_index_appends(rel, part_id, &mut is_idx, &mut appends);
         *cd_appends_out = appends;
-        let (found, ver, mut ent) = mf_find_entry_inner(rel, part_id, key_lo.as_ptr())?;
+        let (found, ver, mut ent) = mf_find_entry_inner(rel, part_id, Some(key_lo))?;
         *ver_out = ver;
         sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), ptr::from_mut(entry_out).cast::<u8>(), 192);
         if !found {

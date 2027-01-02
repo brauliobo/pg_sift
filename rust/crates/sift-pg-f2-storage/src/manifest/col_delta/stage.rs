@@ -48,14 +48,10 @@ fn stage_allocation(tag: &core::ffi::CStr) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn items_mut(st: &mut CSiftColDeltaStage) -> &mut [CSiftStageColDelta] {
-    unsafe { sift_pg_base::guard::opt_slice_mut(st.items, st.n.max(0) as usize) }
-}
-fn tids_mut(st: &mut CSiftColDeltaStage) -> &mut [u64] {
-    unsafe { sift_pg_base::guard::opt_slice_mut(st.tids, st.tids_cap as usize) }
-}
-fn parts_mut(st: &mut CSiftColDeltaStage) -> &mut [CSiftCdPartBytes] {
-    unsafe { sift_pg_base::guard::opt_slice_mut(st.part_bytes_tab.cast(), st.part_bytes_cap as usize) }
+crate::pg_safe_fns! {
+    items_mut(st: &mut CSiftColDeltaStage) -> &mut [CSiftStageColDelta] => sift_pg_base::guard::opt_slice_mut(st.items, st.n.max(0) as usize);
+    tids_mut(st: &mut CSiftColDeltaStage) -> &mut [u64] => sift_pg_base::guard::opt_slice_mut(st.tids, st.tids_cap as usize);
+    parts_mut(st: &mut CSiftColDeltaStage) -> &mut [CSiftCdPartBytes] => sift_pg_base::guard::opt_slice_mut(st.part_bytes_tab.cast(), st.part_bytes_cap as usize);
 }
 /// The record of a staged item that is not released, as long as its header says.
 fn record_of(it: &CSiftStageColDelta) -> &[u8] {

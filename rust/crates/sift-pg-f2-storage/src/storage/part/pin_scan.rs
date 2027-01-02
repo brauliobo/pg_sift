@@ -1,7 +1,7 @@
 use crate::c::CAbiHost;
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CPartDesc, CRangeZone, CVariantExcSummary, SEC_DYN_JSONB, SEC_TIME_DAYMASK,
-    SEC_VARIANT_EXC, SEC_ZONES, pg_free, sift_f2d_cache_stats_zone, sift_f2d_col_def_store, sift_f2d_col_def_type,
+    SEC_VARIANT_EXC, SEC_ZONES, sift_f2d_cache_stats_zone, sift_f2d_col_def_store, sift_f2d_col_def_type,
     sift_f2d_daymask_open_into, sift_f2d_part_classify_exc_try, sift_f2d_part_granule_dir_try,
     sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth,
 };
@@ -193,25 +193,28 @@ pub fn sift_rs_f2_exc_blocks_pred(
                     let bytes = pin_nexc * core::mem::size_of::<ExcClassEntry>();
                     cache = alloc_typed_in::<u8>(context_ptr(pr.cx.as_ref()), bytes, true)?.cast::<ExcClassEntry>();
                     pr.exc_class = cache.cast();
-                    sift_f2d_pin_sync_growth(ptr::from_mut(pr).cast());
+                    sift_f2d_pin_sync_growth(&*ptr::from_mut(pr).cast());
                 }
+                let part_ref = &*part;
+                let gdir_sl =
+                    (!gdir.is_null()).then(|| sift_pg_base::guard::opt_slice(gdir, part_ref.hdr().ngranules as usize));
                 let ent = &mut sift_pg_base::guard::opt_slice_mut(cache, pin_nexc)[idx];
                 if (ent.flags & EXC_CLS_LOADED) == 0 {
-                    let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col)?;
+                    let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part_ref, gdir_sl, g, col)?;
                     *ent = ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 };
                 }
                 return Ok(class_blocks_pred(ent, def, pred));
             }
-            let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col)?;
+            let part_ref = &*part;
+            let gdir_sl =
+                (!gdir.is_null()).then(|| sift_pg_base::guard::opt_slice(gdir, part_ref.hdr().ngranules as usize));
+            let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part_ref, gdir_sl, g, col)?;
             let cls = ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 };
             return Ok(class_blocks_pred(&cls, def, pred));
         }
-        let owned_gdir = sift_f2d_part_granule_dir_try(rel, part)?;
-        let cls_res = sift_f2d_part_classify_exc_try(rel, part, owned_gdir.cast_const(), g, col);
-        if !owned_gdir.is_null() {
-            pg_free(owned_gdir.cast::<u8>());
-        }
-        let (tm, fl) = cls_res?;
+        let part_ref = &*part;
+        let owned_gdir = sift_f2d_part_granule_dir_try(rel, part_ref)?;
+        let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part_ref, Some(&*owned_gdir), g, col)?;
         let cls = ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 };
         Ok(class_blocks_pred(&cls, def, pred))
     }
@@ -274,7 +277,7 @@ fn classify_exc_lazy<'a>(
             gdir.insert(crate::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?)
         }
     };
-    let (tm, fl) = unsafe { sift_f2d_part_classify_exc_try(rel, part, dir.as_ptr(), granule, col)? };
+    let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part, Some(&*dir), granule, col)?;
     Ok(ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 })
 }
 fn pin_read_optional_sec<'a>(
@@ -329,7 +332,7 @@ pub fn sift_rs_f2_pin_exc<'a>(
                 &[]
             };
             state.set_exceptions(entries);
-            sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
+            sift_f2d_pin_sync_growth(&*ptr::from_mut(state).cast());
         }
         Ok(state.exceptions().unwrap_or_default())
     }
@@ -375,7 +378,7 @@ pub fn sift_rs_f2_pin_zones<'a>(
             state.zones = zones.cast();
         }
         sift_pg_base::guard::opt_slice_mut(zones, ncols as usize)[leaf as usize] = z;
-        sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
+        sift_f2d_pin_sync_growth(&*ptr::from_mut(state).cast());
         if z.is_null() {
             return Ok(None);
         }
@@ -393,7 +396,7 @@ pub fn sift_rs_f2_pin_point<'a>(
             let found = crate::f2::storage::part::point_dir::sift_rs_point_dir_open(reader, cx.as_ref())?;
             state.point = found.map_or(ptr::null_mut(), |dir| dir.into_raw().cast());
             state.point_read = true;
-            sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
+            sift_f2d_pin_sync_growth(&*ptr::from_mut(state).cast());
         }
         Ok(state.point.cast::<sift_abi::handles::SiftPointDir>().as_ref())
     }
@@ -415,7 +418,7 @@ pub fn sift_rs_f2_pin_range_zone<'a>(
                 &[]
             };
             state.set_range_zones(entries);
-            sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
+            sift_f2d_pin_sync_growth(&*ptr::from_mut(state).cast());
         }
         let rzs = state.range_zones().unwrap_or_default();
         Ok(rzs
@@ -438,7 +441,7 @@ pub fn pin_dyn_part<'a>(
             if let Some(buf) = pin_read_optional_sec(rel, state, SEC_DYN_JSONB)? {
                 let part = DynPart::deserialize_with_host(&buf, &CAbiHost)?;
                 state.r#dyn = McxtRef::from_raw(state.cx).own(part)?.as_opaque();
-                sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
+                sift_f2d_pin_sync_growth(&*ptr::from_mut(state).cast());
             }
             state.dyn_read = true;
         }
@@ -467,7 +470,7 @@ pub fn sift_rs_f2_pin_daymask<'a>(
                 if !dm_ptr.is_null() {
                     state.daymask = dm_ptr;
                 }
-                sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
+                sift_f2d_pin_sync_growth(&*ptr::from_mut(state).cast());
             }
             state.daymask_read = true;
         }

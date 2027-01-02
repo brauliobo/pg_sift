@@ -12,7 +12,7 @@ use super::types::{
 };
 use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::structs::{CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::build::scan::sift_f2_bound_excludes;
+use crate::f2::storage::build::scan::f2_bound_excludes;
 use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
 use crate::f2::storage::l0::delvec::api::sift_dv_mask64;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
@@ -524,8 +524,11 @@ fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         }
         let exc_p = pg_pin_exc(pv.sv.rel, p.pin_mut()?)?;
         let has_exc = sift_f2_exc_has(exc_p.as_ptr().cast(), exc_p.len() as c_int, g, leaf);
-        let z = zbase.as_ptr().add(g as usize);
-        if !sift_f2_bound_excludes(o.bound.cast(), z, has_exc) {
+        if !f2_bound_excludes(
+            o.bound.cast::<crate::f2::storage::build::proj_scan::CF2Bound>().as_ref(),
+            Some(&zbase[g as usize]),
+            has_exc,
+        ) {
             return Ok(false);
         }
         if pv.sv.delta.is_none() && p.has_col_delta {

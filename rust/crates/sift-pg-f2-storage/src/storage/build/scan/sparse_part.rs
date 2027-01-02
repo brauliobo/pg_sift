@@ -17,7 +17,7 @@ use crate::f2::storage::build::scan::types::{
     STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE, STAT_ZONE_SKIPPED, ensure_part_cx_guard, exc_blocks_pred_op,
     row_mask_for_granule, scan_pg_set, sift_scan_pg_gran_stat, sift_scan_pg_stat, skip_probe_one,
 };
-use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
+use crate::f2::storage::build::scan::{cur_mcxt, f2_bound_excludes, scan_part_preds_impl};
 use crate::f2::storage::col_delta::check_interrupts;
 use crate::f2::storage::col_delta::srv_scan::{
     sift_cdi_map_exceptions, sift_cdi_map_granule, sift_cdi_map_remaps, sift_cdi_scan_begin_part,
@@ -282,7 +282,7 @@ pub(crate) fn sparse_part_scan_impl(
                 if point_zone(rel, part, zs, bcol, g, &mut bz)? {
                     ensure_exc(rel, s, cd_map, schema, part, part_cx, &mut exc_loaded, &mut exc)?;
                     let bexc = sift_f2_exc_has(exc.as_ptr(), exc.len() as c_int, g, bcol);
-                    if sift_f2_bound_excludes(info.bound, &bz, bexc) {
+                    if f2_bound_excludes(info.bound.as_ref(), Some(&bz), bexc) {
                         sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
                         sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
                         continue;

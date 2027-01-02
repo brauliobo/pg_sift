@@ -258,7 +258,7 @@ fn zstd_for<'a>(
         if zlen < SIFT_ZSTD_DICT_MIN_BYTES {
             return Ok(None);
         }
-        let (cb, cdict) = sift_r3_p1_cdict_in(cx, dict.as_ptr(), zlen)?;
+        let (cb, cdict) = sift_r3_p1_cdict_in(cx, &dict[..zlen])?;
         let Some(dictionary) = cdict.as_ref() else {
             return Ok(None);
         };

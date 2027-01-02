@@ -409,7 +409,7 @@ pub(crate) fn sift_r3_diff_update_try(
                         &mut res,
                     )
                 };
-                reset_mcxt(rowcxt.as_ptr());
+                reset_mcxt(Some(rowcxt));
                 fin_res?;
             }
         }

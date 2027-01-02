@@ -128,25 +128,17 @@ pub(crate) fn jrnl_col_rel_get(index: &HostRel, built_only: bool) -> Result<(boo
     }?;
     Ok((has, rc))
 }
-#[inline]
-pub(crate) fn jrnl_cache_key(index: &HostRel, lineage: u64, att: i16) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_jrnl_cache_key(index.as_ptr(), lineage, att)) }
-}
-#[inline]
-pub(crate) fn jrnl_forget_key(index: &HostRel) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_jrnl_forget_key(index.as_ptr())) }
-}
-#[inline]
-pub(crate) fn jrnl_reset_hint(index: &HostRel, lineage: u64) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_jrnl_reset_hint(index.as_ptr(), lineage)) }
-}
-#[inline]
-pub(crate) fn jrnl_set_full_mask(index: &HostRel, mask: u16) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_jrnl_set_full_mask(index.as_ptr(), mask)) }
-}
-#[inline]
-pub(crate) fn jrnl_xact_hook() -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_xact_hook_try()) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) jrnl_cache_key(index: &HostRel, lineage: u64, att: i16) -> Result<(), SiftError> => sift_pg_base::host_result!(sift_jrnl_cache_key(index.as_ptr(), lineage, att));
+    #[inline]
+    pub(crate) jrnl_forget_key(index: &HostRel) -> Result<(), SiftError> => sift_pg_base::host_result!(sift_jrnl_forget_key(index.as_ptr()));
+    #[inline]
+    pub(crate) jrnl_reset_hint(index: &HostRel, lineage: u64) -> Result<(), SiftError> => sift_pg_base::host_result!(sift_jrnl_reset_hint(index.as_ptr(), lineage));
+    #[inline]
+    pub(crate) jrnl_set_full_mask(index: &HostRel, mask: u16) -> Result<(), SiftError> => sift_pg_base::host_result!(sift_jrnl_set_full_mask(index.as_ptr(), mask));
+    #[inline]
+    pub(crate) jrnl_xact_hook() -> Result<(), SiftError> => sift_pg_base::host_result!(sift_f2s3_jrnl_xact_hook_try());
 }
 #[inline]
 pub(crate) fn jrnl_memo_begin(map_specs: bool) -> Result<u64, SiftError> {
@@ -154,9 +146,9 @@ pub(crate) fn jrnl_memo_begin(map_specs: bool) -> Result<u64, SiftError> {
     unsafe { sift_pg_base::host_result!(sift_jrnl_memo_begin(map_specs, &mut gen_val)) }?;
     Ok(gen_val)
 }
-#[inline]
-pub(crate) fn jrnl_memo_valid(map_specs: bool, generation: u64) -> bool {
-    unsafe { sift_jrnl_memo_valid(map_specs, generation) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) jrnl_memo_valid(map_specs: bool, generation: u64) -> bool => sift_jrnl_memo_valid(map_specs, generation);
 }
 #[inline]
 pub(crate) fn jrnl_hear_deaf(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
@@ -205,9 +197,9 @@ pub(crate) fn jrnl_hear_swap_witness(heap: &HostRel, index: &HostRel) -> Result<
     }?;
     Ok((witness, swap_ok))
 }
-#[inline]
-pub(crate) fn jrnl_send_inval(index: &HostRel, shared: bool) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_send_inval_try(index.as_ptr(), shared)) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) jrnl_send_inval(index: &HostRel, shared: bool) -> Result<(), SiftError> => sift_pg_base::host_result!(sift_f2s3_jrnl_send_inval_try(index.as_ptr(), shared));
 }
 #[inline]
 pub(crate) fn jrnl_changed_attrs(heap: &HostRel, old: &HeapTupleData, repl: &HeapTupleData) -> Result<u64, SiftError> {

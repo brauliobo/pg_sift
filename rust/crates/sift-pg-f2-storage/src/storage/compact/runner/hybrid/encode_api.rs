@@ -235,8 +235,7 @@ pub fn sift_hybrid_encode_slice(
                     pg_result(h.rel.as_ptr(), || {
                         sift_f2d_part_buf_append_try(
                             &mut exb,
-                            (&raw const es).cast(),
-                            size_of::<CVariantExcSummary>() as u64,
+                            core::slice::from_raw_parts((&raw const es).cast(), size_of::<CVariantExcSummary>()),
                         )
                     });
                 }

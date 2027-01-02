@@ -1,6 +1,6 @@
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_table::types::CSiftPartitionEntry;
 #[inline]
@@ -66,9 +66,9 @@ pub fn sift_f2d_key_trusted_gen_read(
     *change_gen_out = meta.key_order_change_gen;
     Ok(())
 }
-pub unsafe fn sift_f2d_part_pd_head_try(
+pub fn sift_f2d_part_pd_head_try(
     rel: &HostRel,
-    entry: *const c_void,
+    entry: &crate::f2::storage::l0::del::CPartitionEntryBuf,
     head_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -76,7 +76,7 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, &*entry.cast(), &mut tv)?;
+            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry, &mut tv)?;
             *head_out = tv.pd_head();
             Ok(())
         })
@@ -100,19 +100,18 @@ impl Drop for TempCxGuard {
         }
     }
 }
-pub unsafe fn sift_f2d_check_l0_try(
+pub fn sift_f2d_check_l0_try(
     rel: &HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    entry: *const CSiftPartitionEntry,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
+    entry: &CSiftPartitionEntry,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cx = TempCxGuard::new(None, c"sift f2 check l0")?;
         let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
-        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, &*entry.cast(), &mut tv)?;
-        let part_id = (*entry.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()).part_id;
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, &*core::ptr::from_ref(entry).cast(), &mut tv)?;
+        let part_id = entry.part_id;
         if tv.l0_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            let spec = &*spec;
             let mut rows = sift_pg_table::rows::new_rows(spec)?;
             crate::f2::storage::l0::ops::slab::read_slab(
                 rel,

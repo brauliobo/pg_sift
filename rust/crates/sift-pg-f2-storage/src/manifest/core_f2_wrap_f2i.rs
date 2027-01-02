@@ -20,9 +20,9 @@ use sift_pg_base::pg_leaf;
 use sift_pg_col::host::types::CSiftPart;
 use sift_pg_sys::pg::UnlockRelationOid;
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
-#[inline]
-pub(crate) fn sift_f2i_pg_horizon_guard_try(rel: &HostRel) -> Result<bool, SiftError> {
-    unsafe { pg_try_call(|| sift_pg_table::host::sift_horizon_read_guard(rel.as_ptr())) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_f2i_pg_horizon_guard_try(rel: &HostRel) -> Result<bool, SiftError> => pg_try_call(|| sift_pg_table::host::sift_horizon_read_guard(rel.as_ptr()));
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_horizon_unguard(rel: &HostRel, guarded: bool) {
@@ -70,13 +70,11 @@ pub(crate) fn sift_f2i_pg_emit_buffer_try(part_id: u64, row: &mut PartRow) -> Re
     let mut a = pg_leaf!(Cf2InspectParts; n0: 2, p0: ptr::from_mut(row), u0: part_id);
     unsafe { a.try_call() }
 }
-#[inline]
-pub(crate) fn sift_f2i_pg_l0_crowded_try(rel: &HostRel) -> Result<bool, SiftError> {
-    unsafe { pg_try_call(|| crate::f2::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded(rel)) }
-}
-#[inline]
-pub(crate) fn sift_f2i_pg_slab_rows_try(rel: &HostRel, part_id: u64, l0_head: u32) -> Result<u32, SiftError> {
-    unsafe { pg_try_call(|| crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel, part_id, l0_head) as u32) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_f2i_pg_l0_crowded_try(rel: &HostRel) -> Result<bool, SiftError> => pg_try_call(|| crate::f2::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded(rel));
+    #[inline]
+    pub(crate) sift_f2i_pg_slab_rows_try(rel: &HostRel, part_id: u64, l0_head: u32) -> Result<u32, SiftError> => pg_try_call(|| crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel, part_id, l0_head) as u32);
 }
 pub(crate) fn pending_range(tids: impl Iterator<Item = u64>) -> (i64, Option<CSiftTidIndexEntry>) {
     let mut range = CSiftTidIndexEntry { tid_min: u64::MAX, tid_max: 0, blk_bloom: 0 };
@@ -112,15 +110,13 @@ pub(crate) fn sift_f2i_pg_pend_del_pages_try(rel: &HostRel, part_id: u64, pd_hea
         .pages
         .len() as i32)
 }
-#[inline]
-pub(crate) fn sift_f2i_pg_fold_due_try(
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_f2i_pg_fold_due_try(
     rel: &HostRel,
     cd: &SiftColDeltaAnchor,
     total_bytes: u64,
-) -> Result<bool, SiftError> {
-    unsafe {
-        pg_try_call(|| sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(ptr::from_ref(cd).cast()), total_bytes))
-    }
+) -> Result<bool, SiftError> => pg_try_call(|| sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(ptr::from_ref(cd).cast()), total_bytes));
 }
 
 #[inline]

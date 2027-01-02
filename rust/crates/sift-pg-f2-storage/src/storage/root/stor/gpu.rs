@@ -602,7 +602,7 @@ pub fn sift_r3_gpu_admit_part_pg(
                     let tidx = sift_f2_pin_tidx(rel, pin);
                     let gdir = pp.granules();
                     for g in 0..ng {
-                        if !{ sift_f2d_pdel_idx_may_hit(w.cur_pdel, (tidx.byte_add((g as usize) * 24)).cast()) } {
+                        if !sift_f2d_pdel_idx_may_hit(&*w.cur_pdel.cast(), &*tidx.byte_add((g as usize) * 24).cast()) {
                             continue;
                         }
                         let tids = sift_r3_part_read_tids(

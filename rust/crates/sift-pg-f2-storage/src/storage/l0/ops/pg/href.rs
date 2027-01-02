@@ -145,7 +145,7 @@ impl HeapRowProjector<'_> {
             )
             .on_relation(self.index)?;
             let taken = take(self);
-            crate::f2::storage::build::du::reset_mcxt(self.rowcxt);
+            crate::f2::storage::build::du::reset_mcxt(self.rowcxt.as_ref());
             call_host(|err| sift_href_reset(self.cur, err))?;
             taken
         }

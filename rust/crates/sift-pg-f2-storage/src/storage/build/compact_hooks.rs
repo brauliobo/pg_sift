@@ -28,14 +28,10 @@ pub(crate) struct ScratchCx {
     pub cx: *mut sift_abi::HostMemCtx,
 }
 impl ScratchCx {
-    pub(crate) unsafe fn enter(name: *const core::ffi::c_char) -> Result<Self, sift_host::SiftError> {
+    pub(crate) fn enter(name: &core::ffi::CStr) -> Result<Self, sift_host::SiftError> {
         unsafe {
             let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-            let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(
-                old.as_ref(),
-                crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(name))?,
-            )?
-            .into_raw();
+            let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old.as_ref(), name)?.into_raw();
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             Ok(Self { _guard: Some(_guard), cx })
         }
@@ -50,21 +46,15 @@ impl Drop for ScratchCx {
     }
 }
 /* ---- Dead bits walk ---- */
-unsafe fn w4b_without_row(
-    mut bits: *mut u64,
-    all: *const u64,
-    rows: u16,
-    row: u16,
-) -> Result<*mut u64, sift_host::SiftError> {
+fn w4b_without_row(bits: &mut *mut u64, all: &[u64], row: u16) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if bits as *const u64 == all {
-            let words = usize::from(rows).div_ceil(64);
-            let cp = alloc_typed::<u64>(words, false)?;
-            sift_pg_base::guard::copy_opt(all, cp, words);
-            bits = cp;
+        if (*bits).cast_const() == all.as_ptr() {
+            let cp = alloc_typed::<u64>(all.len(), false)?;
+            sift_pg_base::guard::copy_opt(all.as_ptr(), cp, all.len());
+            *bits = cp;
         }
-        *bits.add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
-        Ok(bits)
+        *(*bits).add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
+        Ok(())
     }
 }
 
@@ -78,7 +68,7 @@ pub fn sift_f2d_compact_dv_walk_bits_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        let _walk = ScratchCx::enter(c"sift compact dv walk".as_ptr())?;
+        let _walk = ScratchCx::enter(c"sift compact dv walk")?;
         let mut w = DvWalk::begin(rel, d, grows)?;
         dr.stream_len = w.stream().len() as u32;
         let hc_next = sift_f2d_xid_horizon_next(&*ptr::from_ref(hc).cast());
@@ -89,18 +79,18 @@ pub fn sift_f2d_compact_dv_walk_bits_try(
             }
             let id = g.granule_id as usize;
             let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller_cx);
-            let all = sift_r3_dv_gran_bits(&g).inspect_err(|_| sift_dv_gran_free(&mut g))?.leak().as_mut_ptr();
+            let all_sl = sift_r3_dv_gran_bits(&g).inspect_err(|_| sift_dv_gran_free(&mut g))?.leak();
+            let all = all_sl.as_mut_ptr();
             *dr.all.add(id) = all;
             if !sealed {
                 let mut settled = all;
                 let mut committed = all;
-                let grow_id = grows[id];
                 for i in 0..g.ndead as usize {
                     let x = (*g.xmax.add(i)).xmax;
                     if x == 0 {
                         continue;
                     }
-                    let hs = sift_f2d_xid_horizon_status(ptr::from_mut(hc).cast(), x);
+                    let hs = sift_f2d_xid_horizon_status(&mut *ptr::from_mut(hc).cast(), x);
                     if hs == SIFT_H_COMMITTED_OLD {
                         let fx = sift_f2d_xid_fxid_at(hc_next, x);
                         if fx > dr.stripped {
@@ -112,9 +102,9 @@ pub fn sift_f2d_compact_dv_walk_bits_try(
                         dr.unsettled = true;
                     }
                     let row = *g.rows.add(i);
-                    settled = w4b_without_row(settled, all, grow_id, row)?;
+                    w4b_without_row(&mut settled, all_sl, row)?;
                     if hs != SIFT_H_COMMITTED_NEW {
-                        committed = w4b_without_row(committed, all, grow_id, row)?;
+                        w4b_without_row(&mut committed, all_sl, row)?;
                     }
                 }
                 *dr.settled.add(id) = settled;

@@ -122,7 +122,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2_du_op_del2(r: *mut WriteDeletes);
 }
 #[inline]
-pub(crate) unsafe fn res_to_status<T>(res: Result<T, SiftError>, err: *mut SiftErrBuf) -> (Option<T>, SiftStatus) {
+pub(crate) fn res_to_status<T>(res: Result<T, SiftError>, err: &mut SiftErrBuf) -> (Option<T>, SiftStatus) {
     match res {
         Ok(v) => (Some(v), SiftStatus::Ok),
         Err(e) => (None, unsafe { sift_pg_base::guard::write_error(err, &e) }),
@@ -130,15 +130,14 @@ pub(crate) unsafe fn res_to_status<T>(res: Result<T, SiftError>, err: *mut SiftE
 }
 #[inline]
 pub(crate) fn unit_to_status(res: Result<(), SiftError>, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { res_to_status(res, err).1 }
+    res_to_status(res, err).1
 }
-pub(crate) unsafe fn mf_find_entry_inner(
+pub(crate) fn mf_find_entry_inner(
     rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: Option<&[u8; 40]>,
 ) -> Result<(bool, u64, sift_f2_manifest::wire::SiftPartitionEntry), SiftError> {
-    let key = if key_lo.is_null() { None } else { Some(unsafe { &*key_lo.cast::<[u8; 40]>() }) };
-    let (ver, entry) = find_key_ver_inner(rel, key, false)?;
+    let (ver, entry) = find_key_ver_inner(rel, key_lo, false)?;
     Ok((entry.part_id == part_id, ver, entry))
 }
 pub(crate) fn mf_part_tail_read_res(
@@ -167,8 +166,11 @@ pub(crate) fn alloc_small_cx(
     r.delete_result()?;
     Ok(r.snapshot.cast())
 }
-pub(crate) unsafe fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {
-    let mut r = DeleteMetadata { relation: cx.cast(), ..Default::default() };
+pub(crate) fn reset_mcxt(cx: Option<&sift_abi::HostMemCtx>) {
+    let mut r = DeleteMetadata {
+        relation: cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr).cast(),
+        ..Default::default()
+    };
     r.inspect(4);
 }
 pub(crate) fn unlock_release_buf(buf: c_int) {

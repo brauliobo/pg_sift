@@ -190,7 +190,7 @@ pub(crate) fn pg_part_dict_load<'a>(
     // SAFETY: `rel` is open and caller supplies a live `part`.
     unsafe {
         pg_try(move || {
-            crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load(rel, part, col, kind)
+            crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load(rel, &*part, col, kind)
                 .cast::<super::types::CSiftPartDict>()
                 .as_ref()
         })

@@ -4,7 +4,6 @@ use crate::f2::storage::abi::consts::{
     SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_RETAINED, SIFT_DERIVED_UNSETTLED_DV, SIFT_PROJ_MAX_COLS,
 };
 use crate::f2::storage::build::proj::am::{sift_rs_proj_part_reusable, sift_rs_proj_write_part};
-use crate::f2::storage::build::proj_scan::{sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable};
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_compact_lineage_read_for_ledger;
@@ -26,6 +25,7 @@ use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::{BOOLOID, INVALID_BLOCK_NUMBER, JSONBOID, NUMERICOID};
 use sift_f2_derived::{SIFT_PROJ_OVERLAY_DEAD_DENOM, SIFT_PROJ_SORT_DV_OVERLAY_MAX};
 use sift_f2_l0::proj_algo::{proj_carried_sort_unique, proj_merge_lineage_ok};
+use sift_f2_l0::proj_algo::{proj_leaves_unique, proj_oid_fixed_orderable};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
@@ -39,15 +39,11 @@ pub(super) struct ProjBuildSpec {
 }
 /* ---- Direct C-ABI exports for `sift_proj` AM & `f2_storage_leaf_pg.c` ---- */
 pub fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
-    unsafe {
-        let mut res: c_int = 0;
-        let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || sift_rs_proj_oid_orderable(typid, &mut res));
-        if res < 0 {
-            let mut r = ColumnProjection { kind: 6, oid: typid, block: collid, ..Default::default() };
-            return r.project_result().is_ok() && r.result_code != 0;
-        }
-        res != 0
+    if let Some(ok) = proj_oid_fixed_orderable(typid) {
+        return ok;
     }
+    let mut r = ColumnProjection { kind: 6, oid: typid, block: collid, ..Default::default() };
+    r.project_result().is_ok() && r.result_code != 0
 }
 fn proj_stores_all_columns(index: &HostRel) -> bool {
     let mut r = StorageMetadata { kind: 3, mode: 0, relation: index.as_ptr().cast(), ..Default::default() };
@@ -118,13 +114,7 @@ fn derived_proj_spec_inner(
             for i in 0..spec.nkeys as usize {
                 kl[i] = spec.key[i].leaf;
             }
-            let mut uniq = true;
-            let _ = {
-                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
-                    sift_rs_proj_leaves_unique(kl.as_ptr(), spec.nkeys, spec.include.as_ptr(), spec.ninclude, &mut uniq)
-                })
-            };
-            if !uniq {
+            if !proj_leaves_unique(&kl[..spec.nkeys.max(0) as usize], &spec.include[..spec.ninclude.max(0) as usize]) {
                 reason = Some("A projection cannot name a column more than once.".to_owned());
             }
         }

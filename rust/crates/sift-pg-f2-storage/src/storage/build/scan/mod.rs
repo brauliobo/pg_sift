@@ -56,8 +56,8 @@ pub(crate) fn scan_emit_impl(
     scan_pg_set(s, 7, 1);
     Ok(())
 }
-pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exceptions: bool) -> bool {
-    match unsafe { (b.as_ref(), z.as_ref()) } {
+pub(crate) fn f2_bound_excludes(b: Option<&CF2Bound>, z: Option<&SiftZone>, exceptions: bool) -> bool {
+    match (b, z) {
         (Some(br), Some(zr)) => {
             let bound = TopNBound {
                 active: br.active,
@@ -71,6 +71,9 @@ pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exc
         }
         _ => false,
     }
+}
+pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exceptions: bool) -> bool {
+    f2_bound_excludes(unsafe { b.as_ref() }, unsafe { z.as_ref() }, exceptions)
 }
 pub(crate) fn sift_f2_scan_active_rows(active: &[u64], live: u32, n: c_int, rows: &mut [u16]) -> c_int {
     active_rows_sparse(active, live, n.max(0) as usize, rows) as i32

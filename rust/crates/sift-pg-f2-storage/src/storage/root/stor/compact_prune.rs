@@ -209,8 +209,8 @@ pub fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_int, Sif
         let step_res = (|| -> Result<bool, SiftError> {
             let key_a = entries[i].key_lo;
             let key_b = entries[j].key_lo;
-            let (fa, _, ea) = unsafe { mf_find_entry_inner(rel, pid_a, key_a.as_ptr())? };
-            let (fb, _, eb_ent) = unsafe { mf_find_entry_inner(rel, pid_b, key_b.as_ptr())? };
+            let (fa, _, ea) = mf_find_entry_inner(rel, pid_a, Some(&key_a))?;
+            let (fb, _, eb_ent) = mf_find_entry_inner(rel, pid_b, Some(&key_b))?;
             entries[i] = ea;
             entries[j] = eb_ent;
             let join = fa && fb && entries[i].key_hi == entries[j].key_lo && can_join_entries(&entries[i], &entries[j]);

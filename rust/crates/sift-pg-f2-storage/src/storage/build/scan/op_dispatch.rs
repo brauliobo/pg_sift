@@ -66,12 +66,7 @@ pub(super) unsafe fn sift_f2_deferred_leaf_zone(
 }
 pub(crate) use crate::host::sift_dict_pred_prepare;
 #[inline]
-pub unsafe fn sift_part_dict_load(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    col: c_int,
-    kind: c_int,
-) -> *const CSiftPartDict {
+pub fn sift_part_dict_load(rel: &HostRel, part: &CSiftPart, col: c_int, kind: c_int) -> *const CSiftPartDict {
     (unsafe { crate::host::sift_part_dict_load(rel.as_ptr().cast(), part, col, kind) }).cast()
 }
 pub(super) use crate::f2::storage::root::stor::gbuf::sift_f2_pin_hold;

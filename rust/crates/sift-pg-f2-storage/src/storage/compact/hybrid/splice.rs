@@ -233,11 +233,7 @@ fn splice_one_gran_cells(
             }
         })?;
         if !dist_append.is_empty() {
-            sift_f2d_part_buf_append_try(
-                ptr::from_mut(dist).cast::<CPartBuf>(),
-                dist_append.as_ptr(),
-                dist_append.len() as u64,
-            )?;
+            sift_f2d_part_buf_append_try(&mut *ptr::from_mut(dist).cast::<CPartBuf>(), &dist_append)?;
         }
         Ok(())
     }

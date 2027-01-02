@@ -419,7 +419,7 @@ fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut SiftKl
                 dirty_total += e.total_dead + chain;
                 (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                 drop(_part_mcxt);
-                reset_mcxt(partition_cx);
+                reset_mcxt(partition_cx.as_ref());
                 partitions.push((*e, tv));
                 Ok(false)
             });
@@ -436,7 +436,7 @@ fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut SiftKl
                 let _partition_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(partition_cx);
                 let Some(parts) = read_parts_vec(idx, e, None, None, None, None)? else {
                     drop(_partition_mcxt);
-                    reset_mcxt(partition_cx);
+                    reset_mcxt(partition_cx.as_ref());
                     continue;
                 };
                 let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
@@ -528,12 +528,12 @@ fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut SiftKl
                     }
                     too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
                     (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
-                    reset_mcxt(part_cx);
+                    reset_mcxt(part_cx.as_ref());
                 }
                 (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                 drop(_part_mcxt);
                 drop(_partition_mcxt);
-                reset_mcxt(partition_cx);
+                reset_mcxt(partition_cx.as_ref());
             }
             Ok(!too_dirty)
         })();

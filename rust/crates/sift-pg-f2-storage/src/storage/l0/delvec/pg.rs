@@ -242,7 +242,7 @@ fn dv_folds_flush(
         }
         let res = (|| -> Result<c_int, SiftError> {
             let _lock = PartLock::Change.of(rel, part_id).hold(LockMode::EXCLUSIVE)?;
-            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo.as_ptr())?;
+            let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, Some(key_lo))?;
             if !found {
                 return Ok(0);
             }
@@ -372,7 +372,7 @@ pub fn sift_r3_dv_consolidate_try(rel: &HostRel, part_id: u64, key_lo: &BoundByt
         let batch_limit = if (crate::host::bindings().maint.sift_maint_step_active)() { budget / 4 } else { u64::MAX };
         { host_result!((crate::host::bindings().crt.sift_rs_r3_horizon_vac_acquire)(rel.as_ptr(), false)) }?;
         let _vac = DvVacReadGuard(rel.as_ptr().cast());
-        let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo.as_ptr())?;
+        let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, Some(key_lo))?;
         if !found {
             return Ok(0);
         }
@@ -416,7 +416,7 @@ pub fn sift_r3_dv_consolidate_try(rel: &HostRel, part_id: u64, key_lo: &BoundByt
             )?;
             let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
 
-            reset_mcxt(scratch.cast());
+            reset_mcxt(scratch.cast::<sift_abi::HostMemCtx>().as_ref());
             if !folds.is_empty()
                 && (bytes + size > batch_limit || { (crate::host::bindings().crt.sift_mem_pressure)(&mut mem.0, true) }
                     != 0)

@@ -200,11 +200,11 @@ pub(crate) fn sift_r3_shared_codecs_deserialize(
                     pc.nentries += 1;
                 } else if ck[0] == 2 {
                     let rl = rd_u32(&mut cur)?;
-                    let raw = read_alloc(&*cx, &mut cur, rl as usize)?.as_mut_ptr();
-                    let (_cb, cdict) = sift_r3_p1_cdict_in(&*cx, raw.cast(), rl as usize)?;
+                    let raw = read_alloc(&*cx, &mut cur, rl as usize)?;
+                    let (_cb, cdict) = sift_r3_p1_cdict_in(&*cx, raw)?;
                     if !cdict.is_null() {
                         *pc.cdict.add(c) = cdict;
-                        *pc.raw.add(c) = raw;
+                        *pc.raw.add(c) = raw.as_mut_ptr();
                         *pc.rawlen.add(c) = rl;
                         pc.nentries += 1;
                     }

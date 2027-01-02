@@ -58,17 +58,13 @@ pub(crate) fn sift_mf_pg_bump_appends(rel: &HostRel, parts: &[u64]) {
         }
     }
 }
-#[inline]
-pub(crate) fn sift_mf_pg_part_appends(rel: &HostRel, part_id: u32) -> u64 {
-    unsafe { (crate::host::bindings().crt.sift_part_appends)(&rel.locator(), part_id) }
-}
-#[inline]
-pub(crate) fn sift_mf_pg_take_preferred_page_try(rel: &HostRel) -> Result<Option<u32>, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::f2::storage::part::preferred::sift_part_take_preferred_page(rel)) }
-}
-#[inline]
-pub(crate) fn sift_mf_pg_dv_stream_len_try(rel: &HostRel, blk: u32) -> Result<u32, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(rel, blk)) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_mf_pg_part_appends(rel: &HostRel, part_id: u32) -> u64 => (crate::host::bindings().crt.sift_part_appends)(&rel.locator(), part_id);
+    #[inline]
+    pub(crate) sift_mf_pg_take_preferred_page_try(rel: &HostRel) -> Result<Option<u32>, SiftError> => sift_pg_base::pg::pg_try_call(|| crate::f2::storage::part::preferred::sift_part_take_preferred_page(rel));
+    #[inline]
+    pub(crate) sift_mf_pg_dv_stream_len_try(rel: &HostRel, blk: u32) -> Result<u32, SiftError> => sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(rel, blk));
 }
 #[inline]
 pub(crate) fn sift_mf_pg_publish_lock_try(
@@ -86,9 +82,9 @@ pub(crate) fn sift_mf_pg_col_meta_recheck_ver_try(rel: &HostRel, out_ver: &mut u
     };
     Ok(())
 }
-#[inline]
-pub(crate) fn sift_mf_pg_struct_epoch_enter(rel: &HostRel) -> bool {
-    unsafe { (crate::host::bindings().crt.sift_struct_epoch_enter)(rel.as_ptr()) }
+crate::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_mf_pg_struct_epoch_enter(rel: &HostRel) -> bool => (crate::host::bindings().crt.sift_struct_epoch_enter)(rel.as_ptr());
 }
 #[inline]
 pub(crate) fn sift_mf_pg_struct_epoch_leave(rel: &HostRel) {

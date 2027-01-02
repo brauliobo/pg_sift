@@ -176,17 +176,15 @@ pub(super) fn delete_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
 pub(super) fn adopt_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     cache_op(cx, CacheOp::Adopt)
 }
-pub(super) fn cache_room(bytes: usize) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_room)(bytes)) }
-}
-pub(super) fn commit_cache() -> Result<bool, SiftError> {
-    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_commit)()) }
+crate::pg_safe_fns! {
+    pub(super) cache_room(bytes: usize) -> Result<bool, SiftError> => pg_try(move || (crate::host::bindings().crt.sift_cache_room)(bytes));
+    pub(super) commit_cache() -> Result<bool, SiftError> => pg_try(move || (crate::host::bindings().crt.sift_cache_commit)());
 }
 pub(super) fn resync_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     cache_op(cx, CacheOp::Resync)
 }
-pub(super) fn cache_bytes(cx: McxtRef<'_>) -> usize {
-    unsafe { sift_f2c_mem_cx_allocated(cx.as_ptr().cast(), true) }
+crate::pg_safe_fns! {
+    pub(super) cache_bytes(cx: McxtRef<'_>) -> usize => sift_f2c_mem_cx_allocated(cx.as_ptr().cast(), true);
 }
 pub(super) fn attach_recycled() -> Result<(), SiftError> {
     pg_try(move || {
@@ -212,8 +210,8 @@ pub(super) fn register_cache() -> Result<(), SiftError> {
         })
     }
 }
-pub(super) fn invalidate(oid: u32) -> Result<(), SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_invalidate(oid)) }
+crate::pg_safe_fns! {
+    pub(super) invalidate(oid: u32) -> Result<(), SiftError> => pg_try(move || super::types::sift_store_invalidate(oid));
 }
 pub(super) fn register_reset(cx: McxtRef<'_>, cb: &mut CMemCtxCallback) -> Result<(), SiftError> {
     let (cx, cb) = (cx.as_ptr(), ptr::from_mut(cb));
@@ -257,8 +255,8 @@ pub(super) fn has_top_key(def: &CColDef) -> Result<bool, SiftError> {
         })
     }
 }
-pub(super) fn stage_pending(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(rel.as_ptr())) }
+crate::pg_safe_fns! {
+    pub(super) stage_pending(rel: &sift_abi::HostRel) -> Result<bool, SiftError> => pg_try(move || crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(rel.as_ptr()));
 }
 pub(super) fn flush_stage(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -467,8 +465,8 @@ pub(super) fn shred(
     );
     unsafe { pg_try(move || super::types::sift_store_shred(store.cast(), cx, values, nulls, cells.cast(), elem)) }
 }
-pub(super) fn schema(rel: &HostRel) -> Result<&crate::storage::abi::structs::CSiftColSchema, SiftError> {
-    unsafe { pg_try(move || &*super::types::sift_store_schema(rel.as_ptr()).cast()) }
+crate::pg_safe_fns! {
+    pub(super) schema(rel: &HostRel) -> Result<&crate::storage::abi::structs::CSiftColSchema, SiftError> => pg_try(move || &*super::types::sift_store_schema(rel.as_ptr()).cast());
 }
 pub(super) fn att_bloom(
     rel: &HostRel,

@@ -15,7 +15,7 @@ use crate::f2::storage::build::scan::types::{
     STAT_PART_PRUNED, STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE, STAT_ZONE_SKIPPED, exc_blocks_pred_op,
     row_mask_for_granule, scan_pg_set, sift_scan_pg_gran_stat, sift_scan_pg_stat, skip_probe_one,
 };
-use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
+use crate::f2::storage::build::scan::{cur_mcxt, f2_bound_excludes, scan_part_preds_impl};
 use crate::f2::storage::col_delta::srv_scan::{
     CSiftCdiMapSlot, sift_cdi_map_exceptions, sift_cdi_map_granule, sift_cdi_pin_exceptions,
 };
@@ -393,7 +393,7 @@ fn scan_granules(
             if !info.preloaded.is_null() && !bound_zones.is_null() {
                 let bcol = *info.sink_leaves.add(info.bound_sink_leaf as usize);
                 let bexc = sift_f2_exc_has(pp.exc, pp.nexc, g, bcol);
-                if sift_f2_bound_excludes(info.bound, bound_zones.add(g as usize), bexc) {
+                if f2_bound_excludes(info.bound.as_ref(), bound_zones.add(g as usize).as_ref(), bexc) {
                     sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
                     continue;
                 }

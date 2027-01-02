@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
+pub(crate) fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
     crate::f2::storage::l0::rowbuf::sift_rowbuf_free(core::ptr::NonNull::new(rb.cast()));
 }
 pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interrupts_try;
@@ -203,25 +203,23 @@ pub unsafe extern "C" fn sift_proj_cursor_next(p_0: *mut ProjCursor, p_1: *mut *
     }
 }
 pub fn sift_rs_proj_cursor_next(cur: &mut ProjCursor) -> Result<Option<(*const c_void, c_int)>, SiftError> {
-    unsafe {
-        loop {
-            while !cur.one.is_null() {
-                let Some((at, row)) = cur.state.step_row() else {
-                    break;
-                };
-                let dead = sift_r3_proj_dv_dead(&mut cur.io, row, cur.state.backward);
-                if dead == cur.state.dead_only {
-                    return Ok(Some((cur.one.cast_const(), at)));
-                }
+    loop {
+        while !cur.one.is_null() {
+            let Some((at, row)) = cur.state.step_row() else {
+                break;
+            };
+            let dead = sift_r3_proj_dv_dead(&mut cur.io, row, cur.state.backward);
+            if dead == cur.state.dead_only {
+                return Ok(Some((cur.one.cast_const(), at)));
             }
-            if !cur.one.is_null() {
-                sift_r3_proj_rowbuf_free(cur.one);
-                cur.one = ptr::null_mut();
-                cur.state.clear_buf();
-            }
-            if !load_next_impl(cur)? {
-                return Ok(None);
-            }
+        }
+        if !cur.one.is_null() {
+            sift_r3_proj_rowbuf_free(cur.one);
+            cur.one = ptr::null_mut();
+            cur.state.clear_buf();
+        }
+        if !load_next_impl(cur)? {
+            return Ok(None);
         }
     }
 }
@@ -249,8 +247,8 @@ pub unsafe fn sift_proj_cursor_columns(c: *mut ProjCursor, want: *const bool) {
         cur.want = want;
     }
 }
-pub unsafe fn sift_proj_cursor_remap(c: *mut ProjCursor, remap: *const c_void) {
-    if let Some(cur) = unsafe { c.as_mut() } {
+pub fn sift_proj_cursor_remap(cur: Option<&mut ProjCursor>, remap: *const c_void) {
+    if let Some(cur) = cur {
         cur.remap = remap;
     }
 }
@@ -263,13 +261,13 @@ pub(crate) fn sift_proj_cursor_at_granule_end(cur: &ProjCursor) -> bool {
 }
 pub(crate) fn sift_proj_cursor_release_buf(cur: &mut ProjCursor) {
     if !cur.one.is_null() {
-        unsafe { sift_r3_proj_rowbuf_free(cur.one) };
+        sift_r3_proj_rowbuf_free(cur.one);
         cur.one = ptr::null_mut();
         cur.state.clear_buf();
     }
     let done_granule = if cur.max_window > 0 { cur.win_lo >= cur.state.gn } else { cur.state.needs_new_granule() };
     if done_granule && !cur.gcx.is_null() {
-        unsafe { crate::f2::storage::build::du::reset_mcxt(cur.gcx) };
+        crate::f2::storage::build::du::reset_mcxt(unsafe { cur.gcx.as_ref() });
     }
 }
 pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {

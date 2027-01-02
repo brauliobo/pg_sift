@@ -8,7 +8,6 @@ use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL
 use crate::f2::storage::build::du::{WriteDeletes, res_to_status, reset_mcxt};
 use crate::f2::storage::build::metadata_hooks::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
 use crate::f2::storage::build::proj::{sift_proj_cursor_columns, sift_proj_cursor_remap, sift_rs_proj_cursor_open};
-use crate::f2::storage::build::proj_scan::sift_rs_proj_mark_read_columns;
 use crate::f2::storage::common::{corrupt_err, pg_rs_call_out, scope_alloc};
 use crate::f2::storage::granule::codes::sift_rs_granule_point_strs;
 use crate::f2::storage::granule::core::{
@@ -43,6 +42,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
+use sift_f2_l0::proj_algo::proj_mark_read_columns;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
 const SIFT_PROJ_PART_ID: u32 = 1;
@@ -207,13 +207,11 @@ impl<'a> ProjectionWrite<'a> {
                         }
                     }
                 }
-                sift_rs_proj_mark_read_columns(
-                    lay_leaves.as_ptr(),
-                    layout.nlay,
-                    (*base_spec).parent,
-                    s0.ncols,
-                    want.as_mut_ptr(),
-                )?;
+                proj_mark_read_columns(
+                    &lay_leaves[..layout.nlay.max(0) as usize],
+                    sift_pg_base::guard::some_slice((*base_spec).parent, s0.ncols.max(0) as usize),
+                    &mut want[..s0.ncols.max(0) as usize],
+                );
             }
             let mut cur = ptr::null_mut();
             sift_rs_proj_cursor_open(
@@ -227,7 +225,7 @@ impl<'a> ProjectionWrite<'a> {
             if remap.is_null() {
                 sift_proj_cursor_columns(cur, want.as_ptr());
             } else {
-                sift_proj_cursor_remap(cur, remap);
+                sift_proj_cursor_remap(cur.as_mut(), remap);
             }
             Ok(Self { source: src, pred, cursor: cur, _columns: want, writer: None, generation: 0, where_exc: false })
         }
@@ -321,7 +319,7 @@ pub unsafe extern "C" fn sift_proj_read_open(
 ) -> *mut sift_abi::handles::SiftProjRead {
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            let (v, st) = res_to_status(proj_read_open_inner(&*rel, &*d, part_id), eb);
+            let (v, st) = res_to_status(proj_read_open_inner(&*rel, &*d, part_id), &mut *eb);
             if let Some(p) = v {
                 *out = ptr::from_mut(p).cast();
             }
@@ -397,7 +395,7 @@ pub(crate) fn sift_r3_proj_open_granule_try(
 ) -> Result<u16, SiftError> {
     unsafe {
         let gd = &*read.dir.add(g as usize);
-        reset_mcxt(gcx.as_ptr());
+        reset_mcxt(Some(gcx));
         io.rec = ptr::null_mut();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
         let r = (|| -> Result<(), SiftError> {
@@ -418,7 +416,7 @@ pub(crate) fn sift_r3_proj_open_granule_try(
             sift_dv_granule(&*read.dv.cast(), g).map_or(ptr::null(), ptr::from_ref)
         };
         {
-            sift_f2d_dv_cursor_init((&raw mut io.dgc).cast(), dvg);
+            sift_f2d_dv_cursor_init(&mut *(&raw mut io.dgc).cast(), dvg.as_ref());
         }
         Ok(gd.nrows)
     }
@@ -588,7 +586,7 @@ pub(crate) fn sift_r3_proj_dv_dead(io: &mut ProjIo, row: u16, backward: bool) ->
         if backward && !io.dgc.gran.is_null() {
             dead = sift_dv_find(&*io.dgc.gran, row).is_some();
         } else {
-            dead = !{ sift_f2d_dv_cursor_find((&raw mut io.dgc).cast(), c_int::from(row)) }.is_null();
+            dead = !sift_f2d_dv_cursor_find(&mut *(&raw mut io.dgc).cast(), c_int::from(row)).is_null();
         }
         dead
     }

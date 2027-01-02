@@ -335,7 +335,7 @@ pub(crate) fn sift_rs_hyb_rebuild_point_dir_full(
         }
         let body_sl = opt_slice(body.data.cast(), body.len as usize);
         let wire = assemble_point_dir_wire(&kept, body_sl);
-        sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64)?;
+        sift_f2d_part_buf_append_try(&mut *out_buf, &wire)?;
         Ok(true)
     }
 }

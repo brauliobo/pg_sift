@@ -242,8 +242,8 @@ pub fn sift_r3_par_fuse_par_cleanup_try(area: SharedArea, chunk: u64) -> Result<
     let at = { area.address(chunk)? };
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_par_cleanup)(at, area.as_ptr().cast()) })?)
 }
-pub unsafe fn sift_r3_par_worker_begin_try(w: *mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_worker_begin)(w.cast(), toc) })?)
+pub unsafe fn sift_r3_par_worker_begin_try(w: &mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {
+    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_worker_begin)(core::ptr::from_mut(w).cast(), toc) })?)
 }
 pub fn sift_r3_par_worker_enter_globals(index: &HostRel, file_private: bool, outer_b: &mut u32, outer_bulk: &mut u32) {
     let oid = index.oid();

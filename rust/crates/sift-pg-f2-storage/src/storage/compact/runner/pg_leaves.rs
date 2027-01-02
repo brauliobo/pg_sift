@@ -36,7 +36,7 @@ pub(crate) fn sift_r3_compact_group_joinable_try(
     at: &[&CSiftPartDesc],
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let _scratch = crate::storage::build::compact_hooks::ScratchCx::enter(c"sift compact plan joinable".as_ptr())?;
+        let _scratch = crate::storage::build::compact_hooks::ScratchCx::enter(c"sift compact plan joinable")?;
         let mut sources = Vec::with_capacity(at.len());
         for d in at {
             let part = crate::storage::part::base::sift_r3_part_open(rel, d.header_blk, d.part_gen, part_id as u32)?;

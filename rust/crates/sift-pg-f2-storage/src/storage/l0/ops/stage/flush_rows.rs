@@ -528,17 +528,15 @@ fn write_or_reroute(
 }
 
 fn note_flushes(rel: &HostRel, flushed: &[PartRange]) -> Result<(), SiftError> {
-    unsafe {
-        if flushed.is_empty() {
-            return Ok(());
-        }
-        let mut entries = Vec::with_capacity(flushed.len());
-        for part in flushed {
-            let (found, _, entry) = mf_find_entry_inner(rel, part.part_id, part.key_lo.as_ptr())?;
-            if found {
-                entries.push(entry);
-            }
-        }
-        calls::note_flushes(rel, &entries)
+    if flushed.is_empty() {
+        return Ok(());
     }
+    let mut entries = Vec::with_capacity(flushed.len());
+    for part in flushed {
+        let (found, _, entry) = mf_find_entry_inner(rel, part.part_id, Some(&part.key_lo))?;
+        if found {
+            entries.push(entry);
+        }
+    }
+    calls::note_flushes(rel, &entries)
 }

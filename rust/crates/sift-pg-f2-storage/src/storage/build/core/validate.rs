@@ -97,14 +97,15 @@ fn plan_validation(heap: &HostRel, spill: &mut c_int) -> Result<*mut CValidation
         Ok(plan_ptr)
     }
 }
-unsafe fn claim_word(
-    plan_ptr: *mut CValidationPlan,
+fn claim_word(
+    plan: &mut CValidationPlan,
     spill: c_int,
     base_out: &mut u32,
     word_out: &mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         use sift_pg_sys::pg;
+        let plan_ptr = ptr::from_mut(plan);
         let cv = (&raw mut (*plan_ptr).ready).cast();
         let mut waiting = false;
         loop {
@@ -145,58 +146,56 @@ unsafe fn claim_word(
     }
 }
 
-unsafe fn scan_candidates(
+fn scan_candidates(
     heap: &HostRel,
     index: &HostRel,
-    snapshot: *mut HostSnap,
-    plan_ptr: *mut CValidationPlan,
-    build_snap: *mut c_void,
+    snapshot: &HostSnap,
+    plan: &mut CValidationPlan,
+    build_snap: &sift_pg_sys::pg::SnapshotData,
     mut candidate: Candidate<'_>,
     spill: c_int,
     total: &AtomicU64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut scan = ValidationScan::begin(heap, &*snapshot)?;
-        let mut completed = 0u32;
-        let res = (|| -> Result<(), SiftError> {
-            let (mut base, mut bits) = (0u32, 0u64);
-            while claim_word(plan_ptr, spill, &mut base, &mut bits)? {
-                let progress = bits.count_ones();
-                sift_pg_base::pg::check_interrupts()?;
-                while bits != 0 {
-                    let first = bits.trailing_zeros();
-                    let rest = !(bits >> first);
-                    let count = if rest != 0 { rest.trailing_zeros() } else { VALIDATE_BLOCKS_PER_WORD };
-                    let end = first + count;
-                    if !sift_r3_val_scan_tidrange_try(
-                        heap,
-                        index,
-                        snapshot.as_ref(),
-                        &mut scan,
-                        &*build_snap.cast(),
-                        base + first,
-                        base + end - 1,
-                        &mut candidate,
-                    )? {
-                        return Ok(());
-                    }
-                    bits = if end < VALIDATE_BLOCKS_PER_WORD { bits & (u64::MAX << end) } else { 0 };
+    let mut scan = ValidationScan::begin(heap, snapshot)?;
+    let mut completed = 0u32;
+    let res = (|| -> Result<(), SiftError> {
+        let (mut base, mut bits) = (0u32, 0u64);
+        while claim_word(plan, spill, &mut base, &mut bits)? {
+            let progress = bits.count_ones();
+            sift_pg_base::pg::check_interrupts()?;
+            while bits != 0 {
+                let first = bits.trailing_zeros();
+                let rest = !(bits >> first);
+                let count = if rest != 0 { rest.trailing_zeros() } else { VALIDATE_BLOCKS_PER_WORD };
+                let end = first + count;
+                if !sift_r3_val_scan_tidrange_try(
+                    heap,
+                    index,
+                    Some(snapshot),
+                    &mut scan,
+                    build_snap,
+                    base + first,
+                    base + end - 1,
+                    &mut candidate,
+                )? {
+                    return Ok(());
                 }
-                completed += progress;
-                (crate::host::bindings().crt.sift_progress_build_count)(completed.into(), (*plan_ptr).selected.into());
-                if progress != 0 {
-                    sift_r3_val_progress_incr_blocks(progress);
-                }
+                bits = if end < VALIDATE_BLOCKS_PER_WORD { bits & (u64::MAX << end) } else { 0 };
             }
-            Ok(())
-        })();
-        sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
-        (*plan_ptr).completed += completed;
-        sift_r3_par_spin_release(&mut (*plan_ptr).lock);
-        let scanned = scan.end()?;
-        total.fetch_add(scanned, Ordering::SeqCst);
-        res
-    }
+            completed += progress;
+            (crate::host::bindings().crt.sift_progress_build_count)(completed.into(), plan.selected.into());
+            if progress != 0 {
+                sift_r3_val_progress_incr_blocks(progress);
+            }
+        }
+        Ok(())
+    })();
+    sift_r3_par_spin_acquire(&mut plan.lock);
+    plan.completed += completed;
+    sift_r3_par_spin_release(&mut plan.lock);
+    let scanned = scan.end()?;
+    total.fetch_add(scanned, Ordering::SeqCst);
+    res
 }
 fn validation_bytes(plan: &CValidationPlan, build: usize, reference: usize, workers: c_int) -> usize {
     let w = workers as usize;
@@ -278,9 +277,9 @@ fn validate_parallel(
             scan_candidates(
                 heap,
                 index,
-                snapshot.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut()),
-                claims,
-                build_snap,
+                snapshot.ok_or_else(|| SiftError::invariant("missing validation snapshot"))?,
+                &mut *claims,
+                &*build_snap.cast(),
                 Candidate::Collect(&mut c),
                 spill,
                 &(*sh_ptr).scanned,
@@ -347,9 +346,9 @@ pub unsafe fn sift_r3_f2_validate_worker(seg: *mut c_void, toc: *mut c_void) -> 
         let sres = scan_candidates(
             sift_pg_base::pg::held(w.heap),
             sift_pg_base::pg::held(w.index),
-            w.snapshot,
-            plan,
-            build_snap,
+            &*w.snapshot,
+            &mut *plan,
+            &*build_snap.cast(),
             Candidate::Send(handle.cast()),
             -1,
             &(*sh_ptr).scanned,
@@ -439,9 +438,9 @@ pub fn sift_r3_f2_validate_concurrent(
                 scan_candidates(
                     sift_pg_base::pg::held(heap),
                     sift_pg_base::pg::held(index),
-                    snapshot,
-                    plan_ptr,
-                    build_snap,
+                    &*snapshot,
+                    &mut *plan_ptr,
+                    &*build_snap.cast(),
                     Candidate::Insert(&mut ins),
                     spill,
                     &scanned,

@@ -233,10 +233,22 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                     crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow(&mut *w.pa.cast(), new_cap)?;
                     w.pa_cap = new_cap;
                 }
-                let added = sift_r3_bs_preagg_add_granule_try(w.pa.cast(), g, gcols, cnt, gi.dicts.cast(), enc.len)?;
+                let gcols_sl = crate::guard::opt_slice(gcols, cnt.max(0) as usize);
+                let dicts_sl = (!gi.dicts.is_null())
+                    .then(|| crate::guard::opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
+                let added = sift_r3_bs_preagg_add_granule_try(&mut *w.pa.cast(), g, gcols_sl, dicts_sl, enc.len)?;
                 (*gdesc).flags |= SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
-            sift_r3_bs_derived_add_try(w.derived, g, gcols, cnt, gi.dicts.cast(), enc.len)?;
+            let gcols_sl = crate::guard::opt_slice(gcols, cnt.max(0) as usize);
+            let dicts_sl = (!gi.dicts.is_null())
+                .then(|| crate::guard::opt_slice(gi.dicts.cast::<*const core::ffi::c_void>(), cnt.max(0) as usize));
+            sift_r3_bs_derived_add_try(
+                w.derived.cast::<crate::f2::storage::lookup::build_read::SiftDerivedListBuild>().as_mut(),
+                g,
+                gcols_sl,
+                dicts_sl,
+                enc.len,
+            )?;
             w.tid_min = if g == 0 { (*gdesc).tid_min } else { w.tid_min.min((*gdesc).tid_min) };
             w.tid_max = if g == 0 { (*gdesc).tid_max } else { w.tid_max.max((*gdesc).tid_max) };
             crate::f2::storage::granule::part::write::sift_r3_granule_summarize(

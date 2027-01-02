@@ -74,7 +74,7 @@ pub(super) fn build_str_codec(
             let zlen =
                 sift_r3_p1_zstd_train_dict(sift_pg_base::guard::opt_slice_mut(dict.cast(), dict_cap), &sbuf, &sizes);
             if zlen >= SIFT_ZSTD_DICT_MIN_BYTES {
-                let (cb, cdict) = match sift_r3_p1_cdict_in(&*sc.cx, dict.cast(), zlen) {
+                let (cb, cdict) = match sift_r3_p1_cdict_in(&*sc.cx, opt_slice(dict.cast(), zlen)) {
                     Ok(v) => v,
                     Err(e) => {
                         scope_free(dict.cast());

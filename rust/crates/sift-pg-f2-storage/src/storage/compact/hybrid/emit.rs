@@ -97,7 +97,7 @@ pub(crate) fn sift_rs_hyb_emit_assemble_meta<'a>(
             if len == 0 {
                 return Ok(());
             }
-            sift_f2d_part_buf_append_try(buf, ptr, len as u64)?;
+            sift_f2d_part_buf_append_try(&mut *buf, sift_pg_base::guard::opt_slice(ptr, len))?;
             Ok(())
         };
         append_buf(excs_buf, asm.excs.as_ptr().cast(), asm.excs.len() * 16)?;

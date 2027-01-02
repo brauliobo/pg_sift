@@ -47,11 +47,7 @@ pub(crate) fn sift_r3_stream_skip_finish(
         let Some(section) = encode_section_refs(&mut refs, ng, SectionCaps { auto, explicit, offset: off_max }) else {
             return Ok(false);
         };
-        crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
-            out,
-            section.as_ptr().cast(),
-            section.len() as u64,
-        )?;
+        crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(&mut *out, &section)?;
         Ok(true)
     }
 }

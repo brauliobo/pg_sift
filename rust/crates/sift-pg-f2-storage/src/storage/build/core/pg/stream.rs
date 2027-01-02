@@ -115,21 +115,20 @@ pub fn sift_r3_bs_preagg_begin_try(
         Ok((crate::host::bindings().preagg.sift_preagg_v2_begin)(&p, pa_cap, ptr::null_mut()).cast())
     }
 }
-pub unsafe fn sift_r3_bs_preagg_add_granule_try(
-    pa: *mut c_void,
+pub fn sift_r3_bs_preagg_add_granule_try(
+    pa: &mut crate::storage::preagg::v2_stage::CPreaggBuild,
     g: u32,
-    gcols: *const CColIn,
-    cnt: c_int,
-    dicts: *const *const c_void,
+    gcols: &[CColIn],
+    dicts: Option<&[*const c_void]>,
     enc_len: u64,
 ) -> Result<bool, SiftError> {
     Ok(unsafe {
         (crate::host::bindings().preagg.sift_preagg_v2_add_granule)(
-            pa.cast(),
+            ptr::from_mut(pa).cast(),
             g,
-            gcols.cast(),
-            cnt,
-            dicts.cast(),
+            gcols.as_ptr().cast(),
+            gcols.len() as c_int,
+            dicts.map_or(ptr::null(), |d| d.as_ptr()).cast(),
             enc_len,
         )
     })
@@ -147,15 +146,25 @@ pub unsafe fn sift_r3_bs_derived_begin_try(
     *out = built.cast();
     Ok(())
 }
-pub unsafe fn sift_r3_bs_derived_add_try(
-    d: *mut c_void,
+pub fn sift_r3_bs_derived_add_try(
+    d: Option<&mut crate::f2::storage::lookup::build_read::SiftDerivedListBuild>,
     g: u32,
-    gcols: *const CColIn,
-    cnt: c_int,
-    dicts: *const *const c_void,
+    gcols: &[CColIn],
+    dicts: Option<&[*const c_void]>,
     enc_len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    guard(|| unsafe { sift_derived_list_add(d.cast(), g, gcols.cast(), cnt, dicts.cast(), enc_len, ptr::null()) })?;
+    let d_ptr = d.map_or(ptr::null_mut(), ptr::from_mut);
+    guard(|| unsafe {
+        sift_derived_list_add(
+            d_ptr,
+            g,
+            gcols.as_ptr().cast(),
+            gcols.len() as c_int,
+            dicts.map_or(ptr::null(), |ds| ds.as_ptr()).cast(),
+            enc_len,
+            ptr::null(),
+        )
+    })?;
     Ok(())
 }
 pub fn sift_r3_bs_derived_finish_try(
@@ -167,15 +176,14 @@ pub fn sift_r3_bs_derived_finish_try(
     Ok((data.cast(), len))
 }
 /* ---- `p1_codecs_ffi` & `stage_slice_ffi` hooks ---- */
-pub unsafe fn sift_r3_p1_cdict_in(
+pub fn sift_r3_p1_cdict_in(
     cx: &sift_abi::HostMemCtx,
-    raw: *const u8,
-    len: usize,
+    raw: &[u8],
 ) -> Result<(*mut c_void, *mut sift_abi::handles::ZstdCDict), SiftError> {
     Ok(guard(|| unsafe {
         let size = size_of::<pg::MemoryContextCallback>();
         let callback = pg::MemoryContextAllocZero(cx.as_ptr().cast(), size).cast::<pg::MemoryContextCallback>();
-        let cdict = crate::host::sift_colz_zstd_create_cdict(raw.cast(), len);
+        let cdict = crate::host::sift_colz_zstd_create_cdict(raw.as_ptr().cast(), raw.len());
         if cdict.is_null() {
             return (ptr::null_mut(), cdict.cast());
         }

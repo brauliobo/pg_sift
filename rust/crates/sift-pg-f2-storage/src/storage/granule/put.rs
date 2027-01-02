@@ -157,7 +157,10 @@ pub fn sift_rs_granule_chunk_put_buf(
         }
         let mut tmp = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
         sift_rs_granule_chunk_put(&mut tmp, ref_, ir, c)?;
-        let res = sift_f2d_part_buf_append_try(body, tmp.data.cast::<u8>(), tmp.len as u64);
+        let res = sift_f2d_part_buf_append_try(
+            &mut *body,
+            sift_pg_base::guard::opt_slice(tmp.data.cast::<u8>(), tmp.len as usize),
+        );
         sift_f2d_scope_free(tmp.data.cast());
         res
     }
@@ -181,7 +184,7 @@ pub fn sift_rs_granule_assemble_buf(
             nulls |= r.nnonnull != ir.nrows as u32;
             r.len = b.len as u32;
             if b.len > 0 {
-                sift_f2d_part_buf_append_try(out, b.data, b.len)?;
+                sift_f2d_part_buf_append_try(&mut *out, sift_pg_base::guard::opt_slice(b.data, b.len as usize))?;
             }
             sift_pg_base::host_result!(sift_f2d_gran_part_buf_pad8(out))?;
             let ref_off =
@@ -329,9 +332,9 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
     }
 }
 fn pbuf_append_zone(out: &mut CPartBuf, z: &CRangeZone) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2d_part_buf_append_try(out, ptr::from_ref(z).cast::<u8>(), core::mem::size_of::<CRangeZone>() as u64)
-    }
+    sift_f2d_part_buf_append_try(out, unsafe {
+        core::slice::from_raw_parts(ptr::from_ref(z).cast::<u8>(), core::mem::size_of::<CRangeZone>())
+    })
 }
 pub fn sift_rs_range_zone_build(
     out: &mut CPartBuf,

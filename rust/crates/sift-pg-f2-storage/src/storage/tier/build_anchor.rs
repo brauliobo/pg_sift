@@ -32,7 +32,7 @@ pub fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::SiftErr
         let refs = super::policy::tier_refs_impl(rel)?;
         let mut msg: [c_char; 256] = [0; 256];
         for i in 0..(nents.max(0) as usize) {
-            let entry = (ents.cast::<u8>().add(i * PART_ENTRY_SIZE)).cast();
+            let entry = &*ents.cast::<u8>().add(i * PART_ENTRY_SIZE).cast();
             let mut np: c_int = 0;
             let mut parts = ptr::null_mut();
             sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts)?;

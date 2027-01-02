@@ -31,11 +31,7 @@ fn run_key_units_impl(rel: &HostRel, units: &[KeyCheckUnit], next: &AtomicU32) -
             let ures = (|| -> Result<(), SiftError> {
                 sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                 if u.l0 {
-                    crate::storage::build::pruning_hooks::sift_f2d_check_l0_try(
-                        rel,
-                        spec_ptr,
-                        (&raw const u.entry).cast(),
-                    )?;
+                    crate::storage::build::pruning_hooks::sift_f2d_check_l0_try(rel, &*spec_ptr, &u.entry)?;
                 } else {
                     check_part_impl(rel, &*spec_ptr, &u.entry, &u.desc, &mut counts.granules, &mut counts.rows)?;
                     counts.parts += 1;
