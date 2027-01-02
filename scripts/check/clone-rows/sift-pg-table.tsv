@@ -92,7 +92,6 @@
 5	fn	read_page
 2	fn	rel_loc_eq
 5	fn	row_at
-2	fn	row_key
 2	fn	seek_upgrade
 13	fn	sift_cddir_chain_entries
 9	fn	sift_cgord_ends

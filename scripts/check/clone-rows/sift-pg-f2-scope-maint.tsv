@@ -102,7 +102,6 @@
 6	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
-19	fn	default
 9	fn	derived_ledger_should_spool
 8	fn	dict_code
 4	fn	dim_at_mut
@@ -143,12 +142,12 @@
 8	fn	key_takes_part
 5	fn	l1_can_serve
 8	fn	leaf_bin_merge
+4	fn	leaf_direct_exact
 2	fn	leaf_ptr_mut
 7	fn	leaf_slice_mut
 2	fn	loc_eq
 11	fn	map_entry_to_c
 4	fn	map_parent
-6	fn	mark_leaf
 3	fn	matches
 11	fn	measure_fn_from_u32
 3	fn	member_head
@@ -205,7 +204,7 @@
 11	fn	sift_f2s_lineage_has_consumers
 16	fn	sift_f2s_list_part_exact
 15	fn	sift_f2s_mem_open
-11	fn	sift_f2s_replacements
+11	fn	sift_f2s_overlay_open
 3	fn	sift_f8_quiet
 19	fn	sift_fsm_alloc_below
 3	fn	sift_hdr_rings
@@ -245,7 +244,7 @@
 10	fn	sift_rs_f2a_scope_rmask_members
 26	fn	sift_rs_f2a_scope_take_rows
 15	fn	sift_rs_f2a_scube_read_bytes
-8	fn	sift_rs_f2b_am_covers
+9	fn	sift_rs_f2b_am_covers
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known
 22	fn	sift_rs_f2b_rowset_to_cache_entry
@@ -253,6 +252,7 @@
 32	fn	sift_scope_apply_repair
 14	fn	sift_scope_cube_live
 6	fn	sift_scope_day_end
+8	fn	sift_scope_extent_open
 9	fn	sift_scope_key_year_cube
 11	fn	sift_scope_latest
 15	fn	sift_scope_latest_ring

@@ -221,6 +221,7 @@
 2	fn	add_granule
 4	fn	add_piece
 2	fn	address
+9	fn	agg_class
 5	fn	anchor_sane
 9	fn	build_lineage
 19	fn	c_part_to_derived
@@ -239,11 +240,11 @@
 3	fn	default
 11	fn	default
 13	fn	default
-65	fn	del_bulk_locked
+64	fn	del_bulk_locked
 2	fn	drain_retired
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
-7	fn	element_view
+10	fn	element_view
 41	fn	emit_row_from_snap
 18	fn	empty_batch
 17	fn	encode_aos_cell
@@ -277,16 +278,16 @@
 3	fn	lens
 3	fn	list_link
 3	fn	load_be64
+9	fn	locate_remapped
 2	fn	locator
 9	fn	lookup_fast
 3	fn	lowest_class
 6	fn	mark_swept
 12	fn	merge_rows
 4	fn	meta_pool_drain
-5	fn	mf_read_parts
 7	fn	ndv_add_hash
-13	fn	ndv_estimate
 7	fn	new
+9	fn	new
 11	fn	next_run
 7	fn	note_min
 5	fn	p1_int_seen_add
@@ -304,14 +305,12 @@
 5	fn	pg_sqlstate_err
 3	fn	pg_synopsis_may_have_key
 2	fn	pin
-17	fn	pin_predicates
+18	fn	pin_predicates
 3	fn	plannable
 8	fn	point_decode_scalar
 6	fn	policy_row_by_id
 3	fn	pred_nleaves
 6	fn	pred_row
-3	fn	prefetch_advance
-3	fn	prefetch_morsel
 5	fn	push_free_run_step
 4	fn	put
 3	fn	range_width_u32
@@ -324,8 +323,9 @@
 3	fn	read_raw_page
 5	fn	read_root
 7	fn	read_tail_page_inner
+3	fn	read_view
 5	fn	refine
-15	fn	refuse_int
+16	fn	refuse_int
 3	fn	register_xact
 2	fn	rel_locator_eq
 26	fn	remap_is_current_impl
@@ -364,8 +364,6 @@
 8	fn	sift_f2_gbuf_hold
 11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
-9	fn	sift_f2_jsonb_float8_paths_bounded
-9	fn	sift_f2_jsonb_paths_exact
 14	fn	sift_f2_maint_wake
 12	fn	sift_f2_par_plan_stream
 16	fn	sift_f2_part_cfilt
@@ -374,7 +372,6 @@
 10	fn	sift_f2_pin_track_xact
 8	fn	sift_f2_pin_untrack_xact
 12	fn	sift_f2_pin_zones
-5	fn	sift_f2_progress_scopes_done
 9	fn	sift_f2_rel_cut
 8	fn	sift_f2_scan_pin
 10	fn	sift_f2_slab_wanted
@@ -428,8 +425,6 @@
 15	fn	sift_rs_granule_f8
 10	fn	sift_rs_granule_point_f8
 25	fn	sift_rs_lineage_build_from_inputs
-4	fn	sift_rs_plan_cache_on_context_deleted
-6	fn	sift_rs_plan_cache_replace_card
 14	fn	sift_rs_plan_cache_retire
 24	fn	sift_rs_preagg_v2_put_granule_cells
 18	fn	sift_rs_scope_build_member_router
@@ -443,6 +438,7 @@
 3	fn	sift_store_mvcc
 7	fn	sift_transform_encode_inline
 6	fn	sift_transform_event_free
+3	fn	sift_vis_f2_desc
 2	fn	sift_vis_part_inserts_settled
 3	fn	sift_vm_dirty_overlaps_bloom
 4	fn	slab_error
@@ -467,7 +463,7 @@
 3	fn	to_scope_key
 16	fn	to_shape
 6	fn	touch
-11	fn	trim_slab
+9	fn	trim_slab
 3	fn	tv_tail_seq
 9	fn	u32_to_vis
 18	fn	unlocked
@@ -483,7 +479,7 @@
 8	fn	with_cache
 27	fn	with_cached_section
 4	fn	with_victim
-16	fn	zone_admits
+13	fn	zone_admits
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 10	struct	AggVisState
@@ -500,7 +496,10 @@
 7	struct	CF2Unit
 5	struct	CGbufPinSlot
 6	struct	CInspectRelation
+32	struct	CInspectSpace
 10	struct	CJrnlRelMeta
+8	struct	CKeyPred
+5	struct	CKeySpec
 5	struct	CL0HeapRef
 6	struct	CListLookupSource
 12	struct	CLookupRawHdr
@@ -614,6 +613,8 @@
 7	struct	SiftDropResult
 8	struct	SiftGranDepsBuf
 10	struct	SiftKeyPlanC
+7	struct	SiftKeyPredC
+7	struct	SiftKeyValC
 7	struct	SiftMStatsC
 7	struct	SiftMarkRangeC
 8	struct	SiftOptStreamCacheC
@@ -770,15 +771,12 @@
 1	text	a page is not what its reference says
 1	text	a page reference lies past the end of the file
 1	text	a page reference lies past the end of the file
-1	text	a page reference lies past the end of the file
 1	text	a partition tail page carries L0 bounds without an L0 sla
 1	text	a partition tail page carries L0 bounds without an L0 sla
 1	text	a partition tail page counts L0 pages or rows without an L0
 1	text	a partition tail page counts L0 pages or rows without an L0
 1	text	a partition tail page counts pending delete pages or records
 1	text	a partition tail page counts pending delete pages or records
-1	text	a partition tail page has a header this format does not have
-1	text	a partition tail page has a header this format does not have
 1	text	a partition tail page has a header this format does not have
 1	text	a partition tail page has an invalid column delta ancho
 1	text	a partition tail page has an invalid column delta ancho
@@ -789,8 +787,6 @@
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a record is shorter than its heade
-1	text	a ref is added twice or a ref that is dropped is not there
-1	text	a ref is added twice or a ref that is dropped is not there
 1	text	a second walk named other extents or orphans
 1	text	a set of distinct values
 1	text	a set of distinct values
@@ -836,10 +832,10 @@
 1	text	missing granule buffe
 1	text	missing manifest plan
 1	text	missing manifest plan
-1	text	missing refreshed plan
-1	text	missing refreshed plan
 1	text	missing remapped granule
 1	text	missing sealed paths cx
+1	text	missing store part pin
+1	text	missing store part pin
 1	text	missing store part pin
 1	text	missing vacuum dirty set
 1	text	missing vacuum dirty set
@@ -857,8 +853,6 @@
 1	text	sift f2 shared codecs
 1	text	sift index \"%\": part % is in object storage and the tier d
 1	text	sift index \"%\": partitions % and % are not neighbours
-1	text	sift visibility map record of % bytes where % are expected
-1	text	sift visibility map record of % bytes where % are expected
 1	text	sift: a coded string does not decode
 1	text	sift: a coded string does not decode
 1	text	sift: a coded string does not decode
@@ -920,6 +914,7 @@
 1	text	sub-granule key marks require high bounds
 1	text	sub-granule key marks require high bounds
 1	text	the NULL dimensions of its cubes
+1	text	the anchor of a chain is not one of this format
 1	text	the blocks that nothing names
 1	text	the bound of a row holds its leading integer key columns, at
 1	text	the cells of a granule
@@ -981,4 +976,6 @@
 1	text	uilding scope summaries
 1	text	uninitialized bulk write
 1	text	uninitialized read stream
+1	text	uninitialized visibility guard
+1	text	uninitialized visibility guard
 1	text	width_pct must be between 0 and 100

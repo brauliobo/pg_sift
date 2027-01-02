@@ -179,7 +179,7 @@
 10	fn	empty_par_state
 6	fn	equivalence_class
 2	fn	eval_rows_mask
-7	fn	evaluate
+4	fn	evaluate
 9	fn	execute
 7	fn	export_arm_cand_priced
 10	fn	export_explain_begin
@@ -194,7 +194,7 @@
 7	fn	fetch_visible
 6	fn	first_path
 13	fn	fold_begin
-3	fn	foreign_key_enforced
+2	fn	foreign_key_enforced
 11	fn	forget_arms
 8	fn	from
 10	fn	from
@@ -317,9 +317,9 @@
 3	fn	scan_next_row
 10	fn	scan_quals
 11	fn	scan_store_quals
-5	fn	scope_cat_a2
-5	fn	scope_cat_a3
-3	fn	scope_cat_u6
+4	fn	scope_cat_a2
+4	fn	scope_cat_a3
+4	fn	scope_cat_u6
 4	fn	scope_month_reads
 12	fn	scope_pg_call
 7	fn	score_outside
@@ -340,7 +340,6 @@
 3	fn	sift_agg_distinct_tests
 7	fn	sift_agg_fuse_plan_may_raise
 12	fn	sift_agg_fuse_session_dependent
-4	fn	sift_agg_genkeys_equal
 3	fn	sift_agg_genkeys_hash
 5	fn	sift_agg_group_next
 12	fn	sift_agg_guarded_qual
