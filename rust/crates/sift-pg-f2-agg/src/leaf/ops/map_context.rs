@@ -71,14 +71,16 @@ pub(crate) fn sift_pg_map_cell_count_get<C, T>(c: &C, k: c_int, slot: u32, out: 
         if k < 0 || (k as u32) >= u32::from(hdr.ncubes) || slot >= hdr.ngranules {
             return false;
         }
-        let entries = ptr::from_ref(c)
-            .cast::<u8>()
-            .add(core::mem::size_of::<sift_f2_preagg::meta_abi_types::SiftPreaggCellCountsHdr>())
-            .cast::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>();
-        let idx = (k as u64) * u64::from(hdr.ngranules) + u64::from(slot);
-        ptr::from_mut(out)
-            .cast::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>()
-            .write(*entries.add(idx as usize));
+        let hdr_sz = core::mem::size_of::<sift_f2_preagg::meta_abi_types::SiftPreaggCellCountsHdr>();
+        let idx = ((k as u64) * u64::from(hdr.ngranules) + u64::from(slot)) as usize;
+        let entries_off =
+            hdr_sz + (idx + 1) * core::mem::size_of::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>();
+        let raw = sift_pg_base::guard::opt_slice(ptr::from_ref(c).cast::<u8>(), entries_off);
+        let entry = sift_pg_base::guard::opt_slice(
+            raw[hdr_sz..].as_ptr().cast::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>(),
+            idx + 1,
+        )[idx];
+        ptr::from_mut(out).cast::<sift_f2_preagg::meta_abi_types::SiftPreaggGranCount>().write(entry);
         true
     }
 }

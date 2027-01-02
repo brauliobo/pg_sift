@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         })?;
         let aux = drv.aux as usize;
         let has_item = if !ispec.exec.is_null() {
-            let items = ptr::read_unaligned(ispec.exec.cast::<*mut *mut c_void>().add(3));
+            let items = opt_slice(ispec.exec.cast::<*mut *mut c_void>(), 4)[3];
             !items.is_null() && (!opt_slice(items, aux + 1)[aux].is_null())
         } else {
             false
@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
                 cached
             } else {
                 let cx = if ne {
-                    let estate = ptr::read_unaligned(ps.cast::<*mut c_void>().add(2));
+                    let estate = opt_slice(ps.cast::<*mut c_void>(), 3)[2];
                     let mut ei = preaggregate::EsQueryCxt::new(estate.cast());
                     pg_try(|eb| ei.call(eb))?;
                     ei.arg0.cast::<HostMemCtx>()
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
         })?;
         let aux = drv.aux as usize;
         if !ispec.exec.is_null() {
-            let items = ptr::read_unaligned(ispec.exec.cast::<*mut *mut c_void>().add(3));
+            let items = opt_slice(ispec.exec.cast::<*mut *mut c_void>(), 4)[3];
             if !items.is_null() && (!opt_slice(items, aux + 1)[aux].is_null()) {
                 let mut rc = custom_scan::AggPgexprResetCache::new(of_ptr.cast());
                 pg_try(|eb| rc.call(eb))?;
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
 pub(crate) fn two_slot_begin(ctx: &CTwoPreaggCtx) -> Result<PgMcxtGuard, SiftError> {
     unsafe {
         let slot = ctx.sp.probe_slot;
-        let per_tup: *mut HostMemCtx = ptr::read_unaligned(ctx.sp.spine_cx.cast::<*mut HostMemCtx>().add(5));
+        let per_tup = opt_slice(ctx.sp.spine_cx.cast::<*mut HostMemCtx>(), 6)[5];
         let old = PgMcxtGuard::switch(per_tup);
         let mut cl = custom_scan::ExecClearTuple::new(slot.cast());
         pg_try(|eb| cl.call(eb))?;
@@ -578,7 +578,7 @@ pub(crate) fn two_slot_set_datum(ctx: &CTwoPreaggCtx, att: c_int, val: u64, isnu
         let idx = (att - 1) as usize;
 
         opt_slice_mut(sl.arg1.cast::<bool>(), idx + 1)[idx] = isnull;
-        ptr::write_unaligned(sl.arg0.cast::<usize>().add(idx), val as usize);
+        opt_slice_mut(sl.arg0.cast::<usize>(), idx + 1)[idx] = val as usize;
 
         Ok(())
     }

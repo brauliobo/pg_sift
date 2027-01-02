@@ -484,7 +484,10 @@ fn stored_dv(
             let oh = &*o.record().part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
             let (ng, nrows) = if batch_dv { (ph.ngranules, ph.nrows) } else { (oh.ngranules, oh.nrows) };
             let dptr = if batch_dv {
-                dir.cast::<sift_abi::ffi::CSiftGranuleDesc>().add(derived_payload_base_granule(rr) as usize).cast()
+                let g0 = derived_payload_base_granule(rr) as usize;
+                sift_pg_base::guard::opt_slice(dir.cast::<sift_abi::ffi::CSiftGranuleDesc>(), g0 + 1)[g0..]
+                    .as_ptr()
+                    .cast()
             } else {
                 dir
             };

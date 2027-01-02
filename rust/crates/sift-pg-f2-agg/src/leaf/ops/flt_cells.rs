@@ -21,7 +21,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
 use sift_pg_table::col::api::SiftColSchema;
-
 pub(crate) fn sift_f2e_pg_fcols_alloc_init(
     spec: &sift_abi::handles::SiftAggSpec,
     f: &mut SiftPreaggFcols,
@@ -66,14 +65,15 @@ pub(crate) fn sift_f2e_pg_fcols_alloc_init(
                     sift_pg_base::pg::mcxt_current().cast(),
                     flt_expr.cast(),
                     spec_m.cast(),
-                    cl_p.cast::<u8>().add(k * clause_sz).cast(),
+                    sift_pg_base::guard::opt_slice_mut(cl_p.cast::<u8>(), (k + 1) * clause_sz)[k * clause_sz..]
+                        .as_mut_ptr()
+                        .cast(),
                 )
             })?;
         }
         Ok(())
     }
 }
-
 /// The columns of a schema.
 ///
 /// # Safety
@@ -81,13 +81,11 @@ pub(crate) fn sift_f2e_pg_fcols_alloc_init(
 pub(crate) fn schema_defs<'a>(schema: &'a SiftColSchema) -> &'a [SiftColDef] {
     schema.cols()
 }
-
 pub(crate) fn sift_f2e_pg_col_def_flags(d: &SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
     let a = unsafe { preaggregate::ColDefIsWide::new(host_arg(d)).query() };
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
 }
-
 pub(crate) fn sift_f2e_pg_bind_cond_stream<P, B>(
     pa: &P,
     o: &GranuleOffer<'_>,
@@ -136,7 +134,6 @@ pub(crate) fn sift_f2e_pg_bind_cond_stream<P, B>(
         })
     }
 }
-
 pub(crate) fn sift_f2e_pg_residual_part_zone_check(
     o: &GranuleOffer<'_>,
     phys_leaf: c_int,
@@ -174,7 +171,6 @@ pub(crate) fn sift_f2e_pg_residual_part_zone_check(
         Ok(true)
     }
 }
-
 pub(crate) fn sift_f2e_pg_residual_sample_frac(
     heap: &HostRel,
     base: &HostRel,
@@ -291,7 +287,6 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
         Ok(if sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) })
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     g: *mut c_void,
     n: u16,
@@ -316,7 +311,6 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     g: *mut c_void,

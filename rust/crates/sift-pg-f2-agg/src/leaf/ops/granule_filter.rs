@@ -53,7 +53,7 @@ pub fn sift_rs_map_month_day_pair(
                 break;
             }
             let mut ix_a = leaf::primitives::IndexOpen::default();
-            let ix_oid = core::ptr::read_unaligned(ix.cast::<u32>().add(1));
+            let ix_oid = sift_pg_base::guard::opt_slice(ix.cast::<u32>(), 2)[1];
             ix_a.oid1 = ix_oid;
             ix_a.index0 = 1; // AccessShareLock
             pg_try(|eb| ix_a.call(eb))?;

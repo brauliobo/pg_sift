@@ -465,7 +465,10 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
                         if !attr_ptr.is_null() {
                             let hdr = attr_ptr.cast::<DerivedStrHdr>();
                             attr_len = (*hdr).len;
-                            attr_p = hdr.add(1).cast::<c_char>();
+                            let hsz = core::mem::size_of::<DerivedStrHdr>();
+                            attr_p = opt_slice(attr_ptr.cast::<u8>(), hsz + attr_len as usize)[hsz..]
+                                .as_ptr()
+                                .cast::<c_char>();
                         }
                     }
 
@@ -526,7 +529,8 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
                                         if !op.is_null() {
                                             let hdr = op.cast::<DerivedStrHdr>();
                                             let olen = (*hdr).len as usize;
-                                            *slot = Some(opt_slice(hdr.add(1).cast::<u8>(), olen));
+                                            let hsz = core::mem::size_of::<DerivedStrHdr>();
+                                            *slot = Some(&opt_slice(op.cast::<u8>(), hsz + olen)[hsz..]);
                                         }
                                     }
                                 }

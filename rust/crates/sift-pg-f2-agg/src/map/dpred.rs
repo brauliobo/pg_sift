@@ -513,7 +513,10 @@ pub(crate) fn sift_agg_preagg_dpred_eval_mask(
                     let mut rr = expr::F2AsResetContext { free_context: false, context: ec.cast() };
                     pg_try(|eb| sift_f2as_reset_context(&mut rr, eb))?;
                     let mut tr = expr::F2AsTextDatum {
-                        data: dict.bytes.add(offs[code] as usize).cast_mut().cast(),
+                        data: opt_slice(dict.bytes, offs[code + 1] as usize)[offs[code] as usize..]
+                            .as_ptr()
+                            .cast_mut()
+                            .cast(),
                         length: (offs[code + 1] - offs[code]) as c_int,
                         ..Default::default()
                     };

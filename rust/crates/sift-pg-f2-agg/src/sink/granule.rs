@@ -451,20 +451,24 @@ impl Pull {
         let gr = &self.groups[g];
         let es = &mut self.elems[g];
         let off_u = usize::from(off);
+        let cnt_u = usize::from(cnt);
         let word_off = off_u / 64;
+        let words_end = (off_u + cnt_u).div_ceil(64).max(word_off + 1);
         // SAFETY: `off_u + cnt <= granule.n` and `gr.lay`, `poison`, `doc_valid` cover `granule.n`.
         unsafe {
+            let offs = if gr.has_layout { opt_slice(gr.lay.offsets, off_u + cnt_u + 1) } else { &[] };
             es.layout = CSiftArrayLayout {
                 n_parents: u32::from(cnt),
                 n_elems: gr.lay.n_elems,
-                block_elem_off: gr.lay.block_elem_off.add(word_off),
-                lengths: gr.lay.lengths.add(off_u),
-                offsets: gr.lay.offsets.add(off_u),
+                block_elem_off: opt_slice(gr.lay.block_elem_off, words_end)
+                    .get(word_off..)
+                    .map_or(ptr::null(), <[u32]>::as_ptr),
+                lengths: opt_slice(gr.lay.lengths, off_u + cnt_u).get(off_u..).map_or(ptr::null(), <[u32]>::as_ptr),
+                offsets: offs.get(off_u..).map_or(ptr::null(), <[u32]>::as_ptr),
             };
             es.n_elems = gr.n_elems;
-            let offs = if gr.has_layout { opt_slice(gr.lay.offsets, off_u + usize::from(cnt) + 1) } else { &[] };
             es.elem_lo = offs.get(off_u).copied().unwrap_or(0);
-            es.elem_hi = offs.get(off_u + usize::from(cnt)).copied().unwrap_or(0);
+            es.elem_hi = offs.get(off_u + cnt_u).copied().unwrap_or(0);
             es.gcx_gen = self.granule.gcx_gen;
             for c in 0..gr.spec.nchild.max(0) as usize {
                 es.child_data[c] = gr.child_data[c].cast_const();
@@ -472,8 +476,8 @@ impl Pull {
                 es.child_type[c] = gr.child_type[c];
                 es.child_dict[c] = gr.child_dict[c].cast_const();
             }
-            es.poison = self.granule.poison.add(word_off);
-            es.doc_valid = gr.doc_valid.add(word_off);
+            es.poison = opt_slice(self.granule.poison, words_end).get(word_off..).map_or(ptr::null(), <[u64]>::as_ptr);
+            es.doc_valid = opt_slice(gr.doc_valid, words_end).get(word_off..).map_or(ptr::null(), <[u64]>::as_ptr);
         }
     }
 
@@ -515,12 +519,15 @@ impl Pull {
             let part = if self.place.reading { self.place.pd.cast() } else { ptr::null() };
             // SAFETY: `self.out` is a dedicated allocation in `cx`; `tids` and `live` cover `off..off+cnt`.
 
+            let (off_u, cnt_u) = (usize::from(off), usize::from(cnt));
+            let w0 = off_u / 64;
+            let wend = (off_u + cnt_u).div_ceil(64).max(w0 + 1);
             *self.out = CSiftF2ExtBatch {
                 n: cnt,
                 col: self.vec.as_ptr(),
                 masks: self.mask_in.as_ptr().cast(),
-                tid: self.granule.tids.add(usize::from(off)),
-                live: self.granule.live.add(usize::from(off) / 64),
+                tid: opt_slice(self.granule.tids, off_u + cnt_u).get(off_u..).map_or(ptr::null(), <[u64]>::as_ptr),
+                live: opt_slice(self.granule.live, wend).get(w0..).map_or(ptr::null(), <[u64]>::as_ptr),
                 elem: if self.groups.is_empty() { ptr::null() } else { self.elems.as_ptr().cast() },
                 visible,
                 part,

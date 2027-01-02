@@ -13,7 +13,7 @@ use sift_f2_agg::scan::{SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_ex
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_plan::plan::unnest::cursor::unnest_int_cells;
-use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_col::gran::{chunk_api::sift_granule_str_codes, tramps::sift_granule_str_codes_runs};
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 
@@ -222,11 +222,9 @@ impl Pull {
                             let pm = opt_slice_mut(self.granule.poison, pwords);
                             poison_parents_from_exc(offs, lay.n_parents, em, n as u32, pm);
                         }
-                        copy_opt(
-                            tmp.data_mut_ptr().cast::<u8>(),
-                            out_cells.as_ptr().add((at as usize) * es),
-                            usize::from(cnt) * es,
-                        );
+                        let (at_off, nbytes) = ((at as usize) * es, usize::from(cnt) * es);
+                        opt_slice_mut(out_cells.as_ptr(), at_off + nbytes)[at_off..]
+                            .copy_from_slice(opt_slice(tmp.data_mut_ptr().cast::<u8>(), nbytes));
                         for i in 0..usize::from(cnt) {
                             let is_ok = tmp.all_valid || ((tv[i >> 6] >> (i & 63)) & 1) != 0;
                             if is_ok {

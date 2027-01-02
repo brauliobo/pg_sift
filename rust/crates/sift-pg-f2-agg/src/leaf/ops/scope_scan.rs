@@ -69,7 +69,7 @@ pub extern "C" fn sift_rs_scope_begin(
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
         let (exprs, ps, cpriv) = (m.arg2, m.arg6, m.arg7);
         let cplans: *const PgList = core::ptr::with_exposed_provenance(m.value1 as usize);
-        let cs = *ps.cast::<*mut c_void>().add(1);
+        let cs = sift_pg_base::guard::opt_slice(ps.cast::<*mut c_void>(), 2)[1];
         let kp = custom_scan::AggScopePartsKept::new(eflags, cs, ps.cast()).query();
         let kept = kp.arg0;
         let packed_list = pg_list_nth(cpriv.cast::<PgList>().as_ref(), 0).as_ptr();

@@ -233,9 +233,9 @@ fn find_or_add_group(
 ) -> Result<(u32, bool), sift_host::SiftError> {
     Ok(unsafe {
         let nd = usize::from(cd.ndims);
+        let cells = sift_pg_base::guard::opt_slice(gran.cells.cast::<u8>(), (gran.ncells as usize) * csize);
         for c in search_start..gran.ncells as usize {
-            let grp = gran.cells.byte_add(c * csize).cast::<CSiftPreaggGroupHdr>();
-            let gr = &*grp;
+            let gr = &*cells[c * csize..].as_ptr().cast::<CSiftPreaggGroupHdr>();
             if gr.dim_null_mask == nullmask && gr.keys[..nd] == key[..nd] {
                 return Ok((c as u32, false));
             }
@@ -249,13 +249,13 @@ fn find_or_add_group(
         }
         let idx = gran.ncells;
         gran.ncells += 1;
-        let grp = gran.cells.byte_add((idx as usize) * csize).cast::<CSiftPreaggGroupHdr>();
-
-        let payload = sift_pg_base::guard::opt_slice_mut(
-            grp.add(1).cast::<MaybeUninit<u8>>(),
-            csize - size_of::<CSiftPreaggGroupHdr>(),
-        );
-        CSiftPreaggGroupHdr::init_live_cell(&mut *grp.cast(), payload, nullmask, &key[..nd]);
+        let off = (idx as usize) * csize;
+        let hsz = size_of::<CSiftPreaggGroupHdr>();
+        let cell_buf = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
+        let (hdr_bytes, pay_bytes) = cell_buf.split_at_mut(hsz);
+        let payload =
+            sift_pg_base::guard::opt_slice_mut(pay_bytes.as_mut_ptr().cast::<MaybeUninit<u8>>(), pay_bytes.len());
+        CSiftPreaggGroupHdr::init_live_cell(&mut *hdr_bytes.as_mut_ptr().cast(), payload, nullmask, &key[..nd]);
 
         (idx, true)
     })
@@ -543,18 +543,18 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
                 }
             }
             let (cell_idx, created) = find_or_add_group(cd, csize, gran.reborrow(), cap, search_start, nullmask, &key)?;
-            let grp = gran.cells.byte_add(cell_idx as usize * csize).cast::<CSiftPreaggGroupHdr>();
+            let off = cell_idx as usize * csize;
+            let cell = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
             if created && reads_dist != 0 {
                 for d in 0..usize::from(cd.ndistinct) {
                     if ((reads_dist >> d) & 1) == 0 || dist_nulls[d] {
                         continue;
                     }
-                    let rref = &mut *grp.cast::<u8>().add(cd.dist_offset(d)).cast::<SiftPreaggDistRef>();
+                    let rref = &mut *cell[cd.dist_offset(d)..].as_mut_ptr().cast::<SiftPreaggDistRef>();
                     append_patched_i64_dist(gran.reborrow(), rref, dist_vals[d])?;
                 }
             }
-            (*grp).row_count += 1;
-            let cell = sift_pg_base::guard::opt_slice_mut(grp.cast::<u8>(), csize);
+            (*cell.as_mut_ptr().cast::<CSiftPreaggGroupHdr>()).row_count += 1;
             let mut eslot = -1i32;
             if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
                 let leaf = cd.enum_leaf as usize;
@@ -651,8 +651,9 @@ pub(crate) fn sift_r3_rs_preagg_elem_live_replay_row(
         }
         if per_fact {
             for (cell_idx, facts) in &rfa {
-                let grp = gran.cells.byte_add((*cell_idx as usize) * csize).cast::<CSiftPreaggGroupHdr>();
-                sift_r3_pg_live_elem_finish_facts(cd, sift_pg_base::guard::opt_slice_mut(grp.cast(), csize), facts);
+                let off = (*cell_idx as usize) * csize;
+                let cell = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
+                sift_r3_pg_live_elem_finish_facts(cd, cell, facts);
             }
         }
         Ok(true)

@@ -40,38 +40,36 @@ pub(crate) fn map_cell_dims_rs(
     cell: crate::preagg::cells::view::StoredCell<'_>,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut dims = mr.dims & ((1u64 << mr.run.nel().max(0)) - 1);
-        while dims != 0 {
-            let c = dims.trailing_zeros() as usize;
-            dims &= dims - 1;
-            if mr.pb.cdim[c] >= 0 {
-                let d = mr.pb.cdim[c] as usize;
-                if cell.is_null(d as i32) {
-                    continue;
-                }
-                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
-                    &mut mr.ev[c],
-                    Some(&mr.pb.dict[d]),
-                    cell.keys[d],
-                    n,
-                )?;
-                *mr.ev[c].valid_mut_ptr().add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
+    let mut dims = mr.dims & ((1u64 << mr.run.nel().max(0)) - 1);
+    while dims != 0 {
+        let c = dims.trailing_zeros() as usize;
+        dims &= dims - 1;
+        if mr.pb.cdim[c] >= 0 {
+            let d = mr.pb.cdim[c] as usize;
+            if cell.is_null(d as i32) {
+                continue;
             }
+            crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
+                &mut mr.ev[c],
+                Some(&mr.pb.dict[d]),
+                cell.keys[d],
+                n,
+            )?;
+            crate::two::core::spine::set_valid_bit(&mut mr.ev[c], n);
         }
-        if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
-            let run = mr.run;
-            let month = if mr.has_const_month { Some(mr.const_month) } else { cell_period_start(cell, &mr.pb.eb) };
-            if let Some(month) = month {
-                run.out().put_i64(run.key_slot(mr.month_key_idx), n as usize, month);
-            }
-        }
-        if mr.has_period_row {
-            let (dim, pays, lane) = (mr.run.dim(mr.range_dim), &mr.rpay[..mr.run.nkeys()], n as usize);
-            set_period(dim, mr.period_row, pays, &mut mr.rvec, lane..lane + 1)?;
-        }
-        crate::map::dpred::map_dim_cell(mr, cell, n)
     }
+    if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
+        let run = mr.run;
+        let month = if mr.has_const_month { Some(mr.const_month) } else { cell_period_start(cell, &mr.pb.eb) };
+        if let Some(month) = month {
+            run.out().put_i64(run.key_slot(mr.month_key_idx), n as usize, month);
+        }
+    }
+    if mr.has_period_row {
+        let (dim, pays, lane) = (mr.run.dim(mr.range_dim), &mr.rpay[..mr.run.nkeys()], n as usize);
+        set_period(dim, mr.period_row, pays, &mut mr.rvec, lane..lane + 1)?;
+    }
+    crate::map::dpred::map_dim_cell(mr, cell, n)
 }
 #[cfg(feature = "host-pg")]
 #[inline]

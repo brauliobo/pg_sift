@@ -22,7 +22,11 @@ pub(crate) unsafe fn zones_init_input(
             let sp = &*spec;
             if !sp.exec.is_null() {
                 let ps = *sp.exec.cast::<*mut c_void>();
-                if !ps.is_null() { *ps.cast::<*mut c_void>().add(2) } else { ptr::null_mut() }
+                if !ps.is_null() {
+                    sift_pg_base::guard::opt_slice(ps.cast::<*mut c_void>(), 3)[2]
+                } else {
+                    ptr::null_mut()
+                }
             } else {
                 ptr::null_mut()
             }

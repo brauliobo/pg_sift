@@ -63,8 +63,8 @@ fn mark_slot0_derives(
                 let bytes = opt_slice_mut(buf.as_mut_ptr().cast::<u8>(), size_of_val(&buf));
                 sift_f2as_pg_inj_pgexpr_inputs(&*spec, drv, bytes, &mut nin, eb);
             })?;
-            for i in 0..nin as usize {
-                mark_slot0_derives(spec, &*buf.as_ptr().add(i).cast(), need)?;
+            for entry in &buf[..nin as usize] {
+                mark_slot0_derives(spec, &*core::ptr::from_ref(entry).cast(), need)?;
             }
             Ok(())
         }

@@ -88,10 +88,12 @@ fn table_merge_ext(spec: AggSpecView<'_>, rel: &HostRel, o: &mut CSiftStoreScanO
         }
         let total = (o.npreds + next) as usize;
         let all = alloc_typed::<CColPred>(total, false)?;
-        if o.npreds > 0 {
-            copy_opt(o.preds, all, o.npreds as usize);
+        let base = o.npreds as usize;
+        let all_sl = sift_pg_base::guard::opt_slice_mut(all, base + ext.len());
+        if base > 0 {
+            all_sl[..base].copy_from_slice(sift_pg_base::guard::opt_slice(o.preds, base));
         }
-        copy_opt(ext.as_ptr().cast(), all.add(o.npreds as usize), ext.len());
+        copy_opt(ext.as_ptr().cast(), all_sl[base..].as_mut_ptr(), ext.len());
         o.preds = all;
         o.npreds += next;
         o.ext_recheck = true;

@@ -21,7 +21,6 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::shared::CSiftPreaggStored;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::{pg_list_nth, preaggregate};
-
 const UNIT_NONE: u32 = 0;
 const UNIT_WHOLE_PART: u32 = 1;
 const UNIT_PER_GRANULE: u32 = 2;
@@ -33,12 +32,10 @@ const SIFT_GDESC_HAS_PREAGG: u16 = 1 << 1;
 const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
 const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
 const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 1 << 13;
-
 #[inline]
 fn derived_is_slice(record: &SiftDerivedRecord) -> bool {
     (record.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0
 }
-
 #[inline]
 fn derived_granule_span(record: &SiftDerivedRecord) -> u32 {
     if (record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
@@ -49,7 +46,6 @@ fn derived_granule_span(record: &SiftDerivedRecord) -> u32 {
         record.part.ngranules
     }
 }
-
 #[inline]
 fn dv_current(record: &SiftDerivedRecord, desc: &sift_pg_f2_storage::storage::abi::SiftPartDesc) -> bool {
     (record.link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0
@@ -57,7 +53,6 @@ fn dv_current(record: &SiftDerivedRecord, desc: &sift_pg_f2_storage::storage::ab
             == if desc.dv_blk == sift_abi::pg::INVALID_BLOCK_NUMBER { 0 } else { u64::from(desc.dv_gen) }
         && u64::from(record.link.src_ndead) == desc.ndead
 }
-
 pub(crate) fn record_unit(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
@@ -92,7 +87,6 @@ pub(crate) fn record_unit(
     }
     UNIT_NONE
 }
-
 pub(crate) fn offer_reads_partials(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
@@ -110,7 +104,6 @@ pub(crate) fn offer_reads_partials(
             || !dv_current(record, desc)
             || (record.link.flags & SIFT_DERIVED_BATCH_CD) != 0)
 }
-
 pub(crate) fn record_covers_offer(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
@@ -124,11 +117,9 @@ pub(crate) fn record_covers_offer(
         unit == UNIT_PER_GRANULE || unit == UNIT_SINGLE_GRAN || offer_reads_partials(stored, record, o)
     }
 }
-
 pub(crate) fn dead_baked(stored: &CSiftPreaggStored, record: &SiftDerivedRecord, o: &GranuleOffer<'_>) -> bool {
     (record.link.flags & SIFT_DERIVED_BATCH_DV) != 0 || offer_reads_partials(stored, record, o)
 }
-
 pub(crate) fn stored_elem_record<'a>(
     stored: &'a mut CSiftPreaggStored,
     o: &GranuleOffer<'_>,
@@ -161,7 +152,6 @@ pub(crate) fn stored_elem_record<'a>(
         Ok(rec.as_ref().filter(|r| record_covers_offer(stored, r, o)))
     }
 }
-
 pub(crate) fn note_elem_hit(
     stored: Option<&mut CSiftPreaggStored>,
     o: &GranuleOffer<'_>,
@@ -191,7 +181,6 @@ pub(crate) fn note_elem_hit(
         }
     }
 }
-
 pub(crate) fn group_acc_of_f64_sum(hi: f64, lo: f64, n: i64) -> Acc {
     let mut acc = Acc { n, ..Acc::default() };
     if sift_agg_exact_float.load(Ordering::Relaxed) {
@@ -204,7 +193,6 @@ pub(crate) fn group_acc_of_f64_sum(hi: f64, lo: f64, n: i64) -> Acc {
     }
     acc
 }
-
 pub(crate) fn reads_for_aggs(
     cd: &CSiftPreaggCubeDesc,
     aggs: &[CSiftAggCall],
@@ -239,7 +227,6 @@ pub(crate) fn reads_for_aggs(
     }
     reads
 }
-
 pub(crate) fn inputs_att_bloom(inputs: Option<&PgBitmapset>, store: &sift_pg_table::types::CSiftF2Store) -> u64 {
     let Some(inputs) = inputs else { return 0 };
     unsafe {
@@ -259,7 +246,6 @@ pub(crate) fn inputs_att_bloom(inputs: Option<&PgBitmapset>, store: &sift_pg_tab
         bloom
     }
 }
-
 pub(crate) fn member_path<'a>(
     spec: &'a CSiftAggSpec,
     jmember: c_int,
@@ -283,7 +269,6 @@ pub(crate) fn member_path<'a>(
         })
     }
 }
-
 pub(crate) fn veto_reason<'a>(veto: Option<&'a PgList>, oid: u32) -> Option<&'a core::ffi::CStr> {
     let veto = veto?;
     unsafe {
@@ -299,19 +284,24 @@ pub(crate) fn veto_reason<'a>(veto: Option<&'a PgList>, oid: u32) -> Option<&'a 
     }
     None
 }
-
 pub(crate) fn chunks_has_overflow(hdr: Option<&sift_abi::PgNode>, col: c_int) -> bool {
     let Some(hdr) = hdr else { return false };
     if col < 0 {
         return false;
     }
     unsafe {
-        let ch =
-            hdr.as_ptr().cast::<u8>().add(16).cast::<sift_host::sift_abi_types::SiftChunkRef>().add((col + 1) as usize);
-        ((*ch).flags & SIFT_CHUNK_HAS_OVERFLOW) != 0
+        let idx = (col + 1) as usize;
+        let hdr_bytes = sift_pg_base::guard::opt_slice(
+            hdr.as_ptr().cast::<u8>(),
+            16 + (idx + 1) * core::mem::size_of::<sift_host::sift_abi_types::SiftChunkRef>(),
+        );
+        let ch = &sift_pg_base::guard::opt_slice(
+            hdr_bytes[16..].as_ptr().cast::<sift_host::sift_abi_types::SiftChunkRef>(),
+            idx + 1,
+        )[idx];
+        (ch.flags & SIFT_CHUNK_HAS_OVERFLOW) != 0
     }
 }
-
 pub(crate) fn f2_rel_inline_ok(o: &GranuleOffer<'_>) -> bool {
     let rec = o.record();
     let Some(desc) = o.desc() else { return false };
@@ -333,7 +323,6 @@ pub(crate) fn f2_rel_inline_ok(o: &GranuleOffer<'_>) -> bool {
         true
     }
 }
-
 pub(crate) fn pg_bind_single_pred(
     spec: &sift_abi::handles::SiftAggSpec,
     fidx: c_int,
@@ -365,7 +354,6 @@ pub(crate) fn pg_bind_single_pred(
         Ok((predicate.index0 == 1).then_some(predicate))
     }
 }
-
 pub(crate) fn agg_preagg_spec(pa: &CSiftAggPreagg) -> &CSiftAggSpec {
     unsafe { &*pa.spec }
 }

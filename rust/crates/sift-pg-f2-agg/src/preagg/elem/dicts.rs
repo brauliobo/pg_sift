@@ -145,7 +145,8 @@ pub(crate) fn put_dict_vals(
                 for (x, &val) in xs[row..].iter_mut().zip(vals) {
                     let code = dict_code(val, d)? as usize;
                     let (start, end) = (offs[code], offs[code + 1]);
-                    x.write(make_strview(d.bytes.add(start as usize), end - start));
+                    let bytes = &opt_slice(d.bytes, end as usize)[start as usize..];
+                    x.write(make_strview(bytes.as_ptr(), end - start));
                 }
             }
             mut dst => {

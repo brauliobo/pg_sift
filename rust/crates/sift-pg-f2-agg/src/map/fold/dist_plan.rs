@@ -51,19 +51,20 @@ pub(crate) fn map_build_cell_plan_rs(
 
         pl.ncells = 0;
         let nalloc_u = nalloc as usize;
-        let mut next = pl.cells.add(nalloc_u);
+        let buf = opt_slice_mut(pl.cells, (base_bytes as usize) / core::mem::size_of::<u32>());
+        let mut off = nalloc_u;
         let mut column = |enabled: bool| {
             if !enabled {
                 return ptr::null_mut();
             }
-            let start = next;
-            next = next.add(nalloc_u);
+            let start = buf[off..].as_mut_ptr();
+            off += nalloc_u;
             start
         };
         let kdim_first = column(has_kdim);
         pl.mult = column(has_weights);
         pl.ldim_first = column(has_ldim);
-        pl.moff = if mr.use_month_cells { next } else { ptr::null_mut() };
+        pl.moff = if mr.use_month_cells { buf[off..].as_mut_ptr() } else { ptr::null_mut() };
         pl.mrows = ptr::null_mut();
         let scalable = !has_weights || sift_agg_scope_spec_scalable(spec, exact_float_guc()?);
         let (mut mcap, mut mlen) = (0u32, 0u32);
@@ -348,13 +349,9 @@ pub(super) fn next_dist_group(
         let mut zval = 0i64;
         if matches!(agg.dist, DistSource::ZoneConst(_)) {
             let zones = opt_slice(mr.pb.dist_zones, aggs.len());
-            let Some(value) = zone_const(
-                &*zones[j]
-                    .ok_or_else(|| sift_host::SiftError::invariant("missing bound distinct zone"))?
-                    .as_ptr()
-                    .add(or.g() as usize),
-                or.granule_rows(),
-            ) else {
+            let z = crate::two::core::abi::zone_at(zones[j], or.g())
+                .ok_or_else(|| sift_host::SiftError::invariant("missing bound distinct zone"))?;
+            let Some(value) = zone_const(z, or.granule_rows()) else {
                 return Ok(None);
             };
             zval = value;

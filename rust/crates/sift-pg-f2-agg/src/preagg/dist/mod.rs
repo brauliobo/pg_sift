@@ -254,7 +254,7 @@ pub fn sift_agg_preagg_read_zones<'a>(
                 pg_mcxt_alloc(cx, ncols * size_of::<*mut c_void>(), 0, true)?.into_raw().cast::<core::ffi::c_void>();
             part_ref.zone_cache = slots.cast();
         }
-        let slot = &mut *part_ref.zone_cache.add(column);
+        let slot = &mut sift_pg_base::guard::opt_slice_mut(part_ref.zone_cache, ncols)[column];
         if slot.is_null() {
             let zones = pg_mcxt_alloc(cx, bytes, 0, false)?.into_raw().cast::<core::ffi::c_void>();
             let from = (column * bytes) as u64;
@@ -289,11 +289,10 @@ pub(crate) fn dist_zones_ok(
                     .and_then(|z| (!z.is_empty()).then(|| ptr::NonNull::from(z).cast()));
                 *loaded = true;
             }
-            let Some(zone) = *zones else { return Ok(false) };
+            let Some(z) = crate::two::core::abi::zone_at(*zones, o.g()) else { return Ok(false) };
             if sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, o.g(), leaf) {
                 return Ok(false);
             }
-            let z = &*zone.as_ptr().add(o.g() as usize);
             if z.nnull != o.granule_rows() && (z.nnull != 0 || !zone_has_int_range(z) || z.min_bits != z.max_bits) {
                 return Ok(false);
             }

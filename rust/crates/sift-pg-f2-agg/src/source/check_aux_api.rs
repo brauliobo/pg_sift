@@ -195,7 +195,12 @@ pub unsafe extern "C" fn sift_aux_schema(
         (*s).nsort = out.nsort;
         (*s).sort_cols = out.sort_cols;
         (*s).sort_flags = out.sort_flags;
-        (*s).ids = if out.has_ids { sec.add(out.ids_off as usize).cast() } else { ptr::null() };
+        (*s).ids = if out.has_ids {
+            let off = out.ids_off as usize;
+            sift_pg_base::guard::opt_slice(sec, off + 1)[off..].as_ptr().cast()
+        } else {
+            ptr::null()
+        };
     }
     ptr::null()
 }

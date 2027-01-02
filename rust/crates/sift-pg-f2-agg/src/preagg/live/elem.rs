@@ -574,10 +574,11 @@ pub(super) fn append_live_row(
     unsafe {
         sift_pg_pp_note_stat(101);
         let csize = cd.cell_size();
-        let base = gran.cells.add((gran.ncells as usize) * csize);
+        let off = (gran.ncells as usize) * csize;
         gran.ncells += 1;
-        sift_pg_base::guard::opt_slice_mut(base.cast::<u8>(), csize).fill(0);
-        let grp = &mut *base.cast::<CSiftPreaggGroupHdr>();
+        let cell_buf = &mut sift_pg_base::guard::opt_slice_mut(gran.cells.cast::<u8>(), off + csize)[off..];
+        cell_buf.fill(0);
+        let grp = &mut *cell_buf.as_mut_ptr().cast::<CSiftPreaggGroupHdr>();
         grp.row_count = 1;
         let mut bin = SIFT_PAG_NBINS;
         let dict_cx = pa.pcx.as_ref();
@@ -620,7 +621,7 @@ pub(super) fn append_live_row(
             if ((reads.meas >> (m as u32)) & 1) == 0 && usize::from(cd.bin_meas) != m + 1 {
                 continue;
             }
-            let pm = &mut *base.add(144 + m * 48).cast::<CSiftPreaggMeasure>();
+            let pm = &mut *cell_buf[144 + m * 48..].as_mut_ptr().cast::<CSiftPreaggMeasure>();
             let mk = cd.meas_kind[m];
             let mleaf = c_int::from(cd.meas_leaf[m]);
             let mut is_null = false;
@@ -646,7 +647,7 @@ pub(super) fn append_live_row(
                 add_single_f8(pm, f);
                 if usize::from(cd.bin_meas) == m + 1 {
                     bin = pag_bin_f8(cd.bin_cut, f);
-                    let bins = &mut *base.add(144 + (cd.nmeasures as usize) * 48).cast::<[u32; 5]>();
+                    let bins = &mut *cell_buf[144 + (cd.nmeasures as usize) * 48..].as_mut_ptr().cast::<[u32; 5]>();
                     bins[bin] += 1;
                 }
             } else if mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64 {
@@ -665,7 +666,7 @@ pub(super) fn append_live_row(
                 }
                 if usize::from(cd.bin_meas) == m + 1 {
                     bin = pag_bin_i64(cd.bin_cut, x);
-                    let bins = &mut *base.add(144 + (cd.nmeasures as usize) * 48).cast::<[u32; 5]>();
+                    let bins = &mut *cell_buf[144 + (cd.nmeasures as usize) * 48..].as_mut_ptr().cast::<[u32; 5]>();
                     bins[bin] += 1;
                 }
             } else {
@@ -680,7 +681,7 @@ pub(super) fn append_live_row(
                 continue;
             }
             let slot = if cd.bin_meas != 0 { d * (SIFT_PAG_NBINS + 1) + bin } else { d };
-            let rref = &mut *base.add(cd.dist_offset(slot)).cast::<SiftPreaggDistRef>();
+            let rref = &mut *cell_buf[cd.dist_offset(slot)..].as_mut_ptr().cast::<SiftPreaggDistRef>();
             let agg_j = aggs.iter().position(|ab| ab.src == ASRC_DIST && ab.idx == d as i32);
             let dleaf = c_int::from(cd.dist_leaf[d]);
             let (mut x, mut is_null) = (0i64, false);

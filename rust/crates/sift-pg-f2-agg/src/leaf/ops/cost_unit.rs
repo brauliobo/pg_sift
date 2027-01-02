@@ -23,7 +23,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
 use sift_pg_table::col::api::SiftColSchema;
-
 pub(crate) fn sift_f2e_pg_cost_hdr_load_miss(
     index: &HostRel,
     meta: &crate::preagg::core::abi::CSiftColMetaPageData,
@@ -170,7 +169,6 @@ pub(crate) fn sift_f2e_pg_cost_hdr_load_miss(
         res.and(del_res)
     }
 }
-
 fn accum_part_family_meta(
     index: &HostRel,
     rec: Option<&SiftDerivedRecord>,
@@ -209,7 +207,6 @@ fn accum_part_family_meta(
         Ok(true)
     }
 }
-
 pub(crate) fn sift_f2e_pg_cost_hdr_sample_family_meta(
     index: &HostRel,
     meta: &crate::preagg::core::abi::CSiftColMetaPageData,
@@ -315,7 +312,6 @@ pub(crate) fn sift_f2e_pg_cost_hdr_sample_family_meta(
         Ok(has)
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     scan: &crate::scan::fill::CAggScan<'_>,
     plan: &sift_pg_base::abi::agg_types::CSiftParPlan,
@@ -372,13 +368,16 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                         pz.arg0.cast()
                     };
                     let gdirs = opt_slice(gdir, (g_base + ngrans) as usize);
+                    let zs = opt_slice(z, (g_base + ngrans) as usize);
                     let dsts = opt_slice_mut(cur, ngrans as usize);
                     for (j, dst) in dsts.iter_mut().enumerate() {
                         let g = g_base + j as u32;
                         let ex = crate::leaf::preaggregate::F2ExcHas::new(g, nexc, leaf, exc).query();
-                        let zp = if z.is_null() { ptr::null() } else { z.add(g as usize) };
-                        *dst =
-                            sift_rs_unit_zone_from_granule(zp.as_ref(), u32::from(gdirs[g as usize].nrows), ex.flag0);
+                        *dst = sift_rs_unit_zone_from_granule(
+                            zs.get(g as usize),
+                            u32::from(gdirs[g as usize].nrows),
+                            ex.flag0,
+                        );
                     }
                     if !z.is_null() && (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                         let mut xc_buf = [0u64; 256];
@@ -399,10 +398,10 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                                 return Ok(());
                             };
                             if gm.granule_id >= g_base && gm.granule_id < g_base + ngrans {
-                                let dst = cur.add((gm.granule_id - g_base) as usize);
+                                let dst = &mut dsts[(gm.granule_id - g_base) as usize];
                                 for pt in opt_slice(gm.patches, gm.npatches as usize) {
                                     if i32::from(pt.attnum) - 1 == leaf {
-                                        sift_rs_unit_zone_apply_patch(dst.as_mut(), pt.flags, pt.val_bits as i64);
+                                        sift_rs_unit_zone_apply_patch(Some(dst), pt.flags, pt.val_bits as i64);
                                     }
                                 }
                             }
@@ -415,18 +414,16 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                 let _uh = crate::leaf::preaggregate::F2PinUnhold::new(pin.cast()).query();
                 read?;
             }
-            cur = cur.add(ngrans as usize);
+            cur = opt_slice_mut(cur, ngrans as usize)[ngrans as usize..].as_mut_ptr();
         }
         Ok(true)
     }
 }
-
 fn global_record(ledger: &mut SiftDerivedLedger) -> Result<*mut SiftDerivedRecord, SiftError> {
     let mut r = crate::leaf::preaggregate::GlobalRecord::new(ptr::from_mut(ledger).cast(), SIFT_DERIVED_GLOBAL_GEN);
     pg_try(|eb| unsafe { r.call(eb) })?;
     Ok(r.record.cast())
 }
-
 fn ledger_record(
     ledger: &mut SiftDerivedLedger,
     item: &mut SiftDerivedRecord,
@@ -437,7 +434,6 @@ fn ledger_record(
     pg_try(|eb| unsafe { r.call(eb) })?;
     Ok(r.record.cast())
 }
-
 fn read_directory_sample(
     index: &HostRel,
     meta: *const c_void,
@@ -453,7 +449,6 @@ fn read_directory_sample(
     );
     pg_try(|eb| unsafe { r.call(eb) })
 }
-
 pub(crate) fn sift_f2e_pg_tz_date_trunc_eq(d0: i32, d1: i32, stride: i64) -> bool {
     let mut a = leaf::primitives::CalendarUnitName::new(d0, d1, stride);
     unsafe { crate::preagg::core::host::run_pg_res((), || pg_try(|eb| a.call(eb))) };

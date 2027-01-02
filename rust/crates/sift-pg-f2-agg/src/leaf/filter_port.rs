@@ -54,7 +54,6 @@ use sift_pg_table::types::{
     CSiftManifestPublish, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot, CSiftStructRead, CSiftXlog,
     sift_manifest_publish_unlock,
 };
-
 const SIFT_F2_FMT_2_4: u32 = 4;
 const SIFT_COMPAT_PACK_OWNERS: u64 = 1 << 23;
 const SIFT_F24_PLANNER_COST_SYNOPSIS: u64 = 1 << 53;
@@ -89,7 +88,6 @@ const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 const SIFT_DATEBIN_WEEK: i64 = 7 * SIFT_DATEBIN_DAY;
 const SIFT_DATEBIN_QUARTER: i64 = -3;
 const SIFT_DATEBIN_YEAR: i64 = -4;
-
 sift_pg_base::pg_extern! {
     fn sift_agg_vet_fetch(v: *mut sift_abi::handles::SiftAggVet, addr: u64) -> bool;
     fn sift_vm_dirty_build(ds: *mut sift_abi::handles::SiftVmDirtySet, heap: *mut HostRel);
@@ -98,19 +96,15 @@ sift_pg_base::pg_extern! {
     fn sift_pg_pp_note_stat_impl(which: c_int);
     fn sift_derived_part_id(index: *mut HostRel) -> u32;
 }
-
 static LEAF_B_CARD_SHM_BYTES: AtomicUsize = AtomicUsize::new(0);
-
 unsafe extern "C" fn leaf_b_card_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     let n = LEAF_B_CARD_SHM_BYTES.load(Ordering::Relaxed);
     unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, n) };
 }
-
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
-
 #[cold]
 unsafe fn rethrow_pg_error(e: sift_pg_base::pg::PgError) -> ! {
     let err: sift_host::SiftError = e.into();
@@ -120,13 +114,11 @@ unsafe fn rethrow_pg_error(e: sift_pg_base::pg::PgError) -> ! {
     drop(err);
     unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
-
 #[repr(C)]
 struct MapOnlyGranule {
     part_gen: u64,
     g: u32,
 }
-
 #[repr(C)]
 struct DeltaPartArg {
     rel: *mut HostRel,
@@ -136,7 +128,6 @@ struct DeltaPartArg {
     part: *const c_void,
     xc: *mut c_void,
 }
-
 unsafe extern "C" fn leaf_b_skip_other_gran(arg: *mut c_void, o: *const sift_abi::handles::SiftF2GranOffer) -> bool {
     unsafe {
         let only = &*arg.cast::<MapOnlyGranule>();
@@ -144,7 +135,6 @@ unsafe extern "C" fn leaf_b_skip_other_gran(arg: *mut c_void, o: *const sift_abi
         o.desc.is_null() || (*o.desc).part_gen != only.part_gen || o.g != only.g
     }
 }
-
 unsafe extern "C-unwind" fn leaf_b_reads_attno_walk(n: *mut pg::Node, attno: *mut c_void) -> bool {
     if n.is_null() {
         return false;
@@ -156,7 +146,6 @@ unsafe extern "C-unwind" fn leaf_b_reads_attno_walk(n: *mut pg::Node, attno: *mu
         pg::expression_tree_walker_impl(n, Some(leaf_b_reads_attno_walk), attno)
     }
 }
-
 #[repr(C)]
 struct PpWalkCtx {
     mark_cov: unsafe extern "C" fn(*mut c_void, usize, c_int),
@@ -165,7 +154,6 @@ struct PpWalkCtx {
     level: usize,
     record_covered: bool,
 }
-
 unsafe extern "C-unwind" fn leaf_b_pp_walk_sub(n: *mut pg::Node, arg: *mut c_void) -> bool {
     if n.is_null() {
         return false;
@@ -186,7 +174,6 @@ unsafe extern "C-unwind" fn leaf_b_pp_walk_sub(n: *mut pg::Node, arg: *mut c_voi
         pg::expression_tree_walker_impl(n, Some(leaf_b_pp_walk_sub), arg)
     }
 }
-
 unsafe fn leaf_b_pp_walk_q(q: *const pg::Query, c: *mut PpWalkCtx) {
     if q.is_null() {
         return;
@@ -231,7 +218,6 @@ unsafe fn leaf_b_pp_walk_q(q: *const pg::Query, c: *mut PpWalkCtx) {
         }
     }
 }
-
 #[repr(C)]
 struct LateJexprMutCtx {
     slot_raising: unsafe extern "C" fn(*const c_void, c_int) -> c_int,
@@ -239,7 +225,6 @@ struct LateJexprMutCtx {
     arg: *const c_void,
     rslot: *const c_int,
 }
-
 unsafe extern "C-unwind" fn leaf_b_late_jexpr_mut(n: *mut pg::Node, ctx_raw: *mut c_void) -> *mut pg::Node {
     if n.is_null() {
         return ptr::null_mut();
@@ -259,7 +244,6 @@ unsafe extern "C-unwind" fn leaf_b_late_jexpr_mut(n: *mut pg::Node, ctx_raw: *mu
         pg::expression_tree_mutator_impl(n, Some(leaf_b_late_jexpr_mut), ctx_raw)
     }
 }
-
 #[inline]
 const fn preagg_trunc_stride(kind: u8) -> i64 {
     const STRIDES: [i64; 7] = [
@@ -277,7 +261,6 @@ const fn preagg_trunc_stride(kind: u8) -> i64 {
         0
     }
 }
-
 #[inline]
 const fn jvatt_base(jtype: bool, jint: bool, typid: u32) -> i32 {
     if jtype {
@@ -296,7 +279,6 @@ const fn jvatt_base(jtype: bool, jint: bool, typid: u32) -> i32 {
         SIFT_AGG_JTEXT_VATT
     }
 }
-
 macro_rules! agg_leaf_req {
     ($name:ident $(($($input:ident),*))?, [$($field:ident: $ty:ty),*], |$r:ident| $body:expr) => {
         #[derive(Default, Debug, Clone, Copy)]
@@ -341,7 +323,6 @@ macro_rules! agg_leaf_req {
         }
     };
 }
-
 agg_leaf_req!(ColOps(arg0, arg1), [arg0: *mut sift_abi::handles::SiftAggVet, arg1: *mut HostRel], |r| {
     let v = &mut *r.arg0.cast::<CSiftAggVet>();
     let ops = sift_pg_col::am::index_api::sift_col_ops(r.arg1.as_ref());
@@ -356,11 +337,9 @@ agg_leaf_req!(ColOps(arg0, arg1), [arg0: *mut sift_abi::handles::SiftAggVet, arg
         }
     }
 });
-
 agg_leaf_req!(AggVetFetch(value0, arg0), [arg0: *mut sift_abi::handles::SiftAggVet, value0: u64, flag0: bool], |r| {
     r.flag0 = sift_agg_vet_fetch(r.arg0, r.value0);
 });
-
 agg_leaf_req!(VmDirtyBuild(oid1, oid2, arg0, arg1), [arg0: *mut sift_abi::handles::AggVisMap, arg1: *mut HostRel, oid1: u32, oid2: u32, flag0: bool], |r| {
     let m = &mut *r.arg0.cast::<AggVisState>();
     if !m.built {
@@ -370,7 +349,6 @@ agg_leaf_req!(VmDirtyBuild(oid1, oid2, arg0, arg1), [arg0: *mut sift_abi::handle
     }
     r.flag0 = !sift_vm_dirty_overlaps(&m.dirty, r.oid1, r.oid2);
 });
-
 agg_leaf_req!(AggAccCombine(index0, arg0, arg1, arg2), [arg0: *mut sift_abi::handles::SiftAggSpec, arg1: *mut sift_abi::handles::SiftAggGroup, arg2: *mut sift_abi::acc::Acc, index0: i32], |r| {
     let spec = &*r.arg0.cast::<CSiftAggSpec>();
     let group = &mut *r.arg1.cast::<CSiftAggGroup>();
@@ -379,31 +357,36 @@ agg_leaf_req!(AggAccCombine(index0, arg0, arg1, arg2), [arg0: *mut sift_abi::han
     let dst = &mut opt_slice_mut(group.sets()[0].plain, idx + 1)[idx];
     let _ = sift_agg_acc_combine(group_acc_op(call), sift_agg_nan_op(call), dst, &*r.arg2);
 });
-
 agg_leaf_req!(F2CardViewAlloc(oid1, oid2, oid3, arg0, arg1), [arg0: *mut HostRel, arg1: *mut HostMemCtx, oid1: u32, oid2: u32, oid3: u32], |r| {
     let ncols = r.oid1;
     let nparts = r.oid2;
     let nsample = r.oid3;
     let relid = (*r.arg0.cast::<pg::RelationData>()).rd_id;
-    let base = pg::palloc0(sift_f2_card_view_size(ncols, nparts, nsample)).cast::<u8>();
-    let fv = &mut *base.cast::<CF2CardView>();
+    let sz = sift_f2_card_view_size(ncols, nparts, nsample);
+    let base = pg::palloc0(sz).cast::<u8>();
+    let buf = opt_slice_mut(base, sz);
     let mut off = maxalign(size_of::<CF2CardView>());
-    fv.view.cols = base.add(off).cast();
+    let cols = buf[off..].as_mut_ptr().cast();
     off += maxalign((ncols as usize) * size_of::<sift_pg_agg_plan::plan::cost::model::SiftColCardStats>());
-    fv.view.parts = base.add(off).cast();
+    let parts = buf[off..].as_mut_ptr().cast();
     off += maxalign((nparts as usize) * size_of::<sift_pg_agg_plan::plan::cost::model::SiftCardPartition>());
-    fv.view.sample = base.add(off).cast();
+    let sample = buf[off..].as_mut_ptr().cast();
     off += maxalign((nsample as usize) * size_of::<sift_pg_agg_plan::plan::cost::model::SiftSampleGranule>());
-    fv.col_loaded = base.add(off);
+    let col_loaded = buf[off..].as_mut_ptr();
     off += maxalign(ncols as usize);
-    fv.col_zones = base.add(off).cast();
+    let col_zones = buf[off..].as_mut_ptr().cast();
+    let fv = &mut *base.cast::<CF2CardView>();
+    fv.view.cols = cols;
+    fv.view.parts = parts;
+    fv.view.sample = sample;
+    fv.col_loaded = col_loaded;
+    fv.col_zones = col_zones;
     fv.view.col_zones = fv.col_zones.cast();
     fv.view.ensure_col = Some(sift_f2_card_ensure_col);
     fv.cx = r.arg1;
     fv.relid = relid;
     r.arg0 = base.cast();
 });
-
 agg_leaf_req!(View(oid0, flag0, arg0), [
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut sift_abi::handles::SiftCardPartition,
     arg3: *mut sift_abi::handles::SiftSampleGranule, arg4: *mut sift_abi::handles::SiftCardJoint,
@@ -468,12 +451,10 @@ agg_leaf_req!(View(oid0, flag0, arg0), [
         }
     }
 });
-
 agg_leaf_req!(F24ExtWriteAllowed(arg0), [arg0: *mut HostRel, flag0: bool], |r| {
     let relam = (*(*r.arg0.cast::<pg::RelationData>()).rd_rel).relam;
     r.flag0 = sift_f24_ext_write_allowed() && !pg::RecoveryInProgress() && sift_derived_kind(relam) == 0;
 });
-
 agg_leaf_req!(StructReadBegin(arg0, arg1), [arg0: *mut HostRel, arg1: *mut HostMemCtx], |r| {
     let rel = r.arg0;
     let mut rd = MaybeUninit::<CSiftStructRead>::zeroed();
@@ -524,13 +505,11 @@ agg_leaf_req!(StructReadBegin(arg0, arg1), [arg0: *mut HostRel, arg1: *mut HostM
         r.arg0 = ptr::null_mut();
     }
 });
-
 agg_leaf_req!(F2CardBuildFull(oid0, flag0, arg0, arg1, arg2), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPlanSnapshot, arg2: *mut HostMemCtx, oid0: u32, flag0: bool], |r| {
     let rel = r.arg0;
     let out = sift_f2_card_build_full(&*rel, r.flag0, &*r.arg1.cast(), r.arg2.as_ref(), Some(&mut r.oid0));
     r.arg0 = out.cast();
 });
-
 agg_leaf_req!(ManifestPublishLock(arg0, arg1, value0, value1, value2, value3), [arg0: *mut HostRel, arg1: *mut u8, value0: u64, value1: u64, value2: u64, value3: u64], |r| {
     let rel = r.arg0;
     let pub_lock = sift_manifest_publish_lock(rel, pg::LWLockMode::LW_EXCLUSIVE.0 as c_int);
@@ -540,7 +519,9 @@ agg_leaf_req!(ManifestPublishLock(arg0, arg1, value0, value1, value2, value3), [
     let res = sift_pg_base::pg::guard(|| {
         buf = sift_col_meta_lock(rel, SIFT_BUF_LOCK_EXCLUSIVE);
         let page = pg::BufferGetPage(buf);
-        let cur = &*page.cast::<u8>().add(24).cast::<sift_f2_manifest::wire::SiftColMetaPageData>();
+        let cur = &*opt_slice(page.cast::<u8>(), 24 + size_of::<sift_f2_manifest::wire::SiftColMetaPageData>())[24..]
+            .as_ptr()
+            .cast::<sift_f2_manifest::wire::SiftColMetaPageData>();
         let owner_extra = if (cur.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { 16 } else { 0 };
         let base_sz = size_of::<sift_f2_manifest::wire::SiftColMetaPageData>() + owner_extra + usize::from(cur.inline_len);
         if cur.manifest_version == r.value0
@@ -584,7 +565,6 @@ agg_leaf_req!(ManifestPublishLock(arg0, arg1, value0, value1, value2, value3), [
         sift_manifest_publish_unlock(pub_lock);
     }
 });
-
 agg_leaf_req!(DsmAttach(arg0, value0), [arg0: *mut HostRel, value0: u64, flag0: bool], |r| {
     let bytes = r.value0 as usize;
     LEAF_B_CARD_SHM_BYTES.store(bytes, Ordering::Relaxed);
@@ -606,7 +586,6 @@ agg_leaf_req!(DsmAttach(arg0, value0), [arg0: *mut HostRel, value0: u64, flag0: 
         .cast()
     };
 });
-
 agg_leaf_req!(AggCardLeaf(oid0, flag1, arg0, arg1), [
     arg0: *mut c_void, arg1: *mut sift_abi::HostIndexOptInfo, arg2: *mut sift_abi::handles::SiftCardStatsView,
     oid0: u32, oid1: u32, index0: i32, index1: i32, index2: i32, flag0: bool, flag1: bool
@@ -633,13 +612,11 @@ agg_leaf_req!(AggCardLeaf(oid0, flag1, arg0, arg1), [
         r.arg0 = if !r.arg2.is_null() { sift_card_col(r.arg2.cast(), r.oid1).cast_mut().cast() } else { ptr::null_mut() };
     }
 });
-
 agg_leaf_req!(PartOpenDesc(flag0, arg0, arg1), [arg0: *mut HostRel, arg1: *mut sift_pg_base::abi::CSiftPartDesc, oid1: u32, flag0: bool], |r| {
     let rel = r.arg0;
     let pid = if r.flag0 { sift_derived_part_id(rel) } else { r.oid1 };
     r.arg0 = sift_part_open_desc(rel, r.arg1.cast(), pid).cast();
 });
-
 agg_leaf_req!(ParPartEntry(arg0, arg1, arg2, arg3, arg4, arg5), [
     arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftParPartRef, arg2: *mut sift_abi::handles::SiftPart,
     arg3: *mut sift_abi::handles::SiftXidCache, arg4: *mut sift_abi::handles::SiftDeltaReader, arg5: *mut sift_abi::HostSnap
@@ -674,48 +651,38 @@ agg_leaf_req!(ParPartEntry(arg0, arg1, arg2, arg3, arg4, arg5), [
     };
     (sift_f2_delta_ops.open)(rd, ptr::from_ref(&dp).cast());
 });
-
 agg_leaf_req!(PreaggCostSynopsisToFamilyMeta(arg0, arg1), [arg0: *mut sift_abi::handles::SiftPreaggCostSynopsis, arg1: *mut sift_abi::handles::SiftPreaggFamilyMeta], |r| {
     sift_preagg_cost_synopsis_to_family_meta(
         r.arg0.cast::<sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC>().as_ref(),
         &mut *r.arg1.cast(),
     );
 });
-
 agg_leaf_req!(DerivedLedgerRead(arg0, arg1, arg2), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftColMetaPageData, arg2: *mut sift_abi::handles::SiftDerivedLedger, flag0: bool], |r| {
     sift_derived_ledger_read(r.arg0, r.arg1.cast(), r.arg2.cast(), r.flag0);
 });
-
 agg_leaf_req!(DerivedDirRead(flag0, arg0, arg1, arg2, arg3), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftColMetaPageData, arg2: *mut sift_abi::handles::SiftDerivedLedger, arg3: *mut sift_abi::handles::SiftDerivedRecord, flag0: bool], |r| {
     sift_derived_dir_read(r.arg0, r.arg1.cast(), r.arg2.cast(), r.flag0, r.arg3.cast());
 });
-
 agg_leaf_req!(GlobalRecord(ledger, generation), [record: *mut sift_abi::handles::SiftDerivedRecord, ledger: *mut sift_abi::handles::SiftDerivedLedger, generation: u64], |r| {
     r.record = sift_derived_record(r.ledger.cast(), r.generation).cast_mut().cast();
 });
-
 agg_leaf_req!(LedgerRecord(ledger, item, index), [record: *mut sift_abi::handles::SiftDerivedRecord, ledger: *mut sift_abi::handles::SiftDerivedLedger, item: *mut sift_abi::handles::SiftDerivedRecord, index: i32], |r| {
     r.record = sift_derived_get(r.ledger.cast(), r.index, r.item.cast()).cast();
 });
-
 agg_leaf_req!(DerivedCursorFind(value0, arg0, arg1, arg2), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftColMetaPageData, arg2: *mut sift_abi::handles::SiftDerivedLedger, value0: u64, oid1: u32, flag0: bool], |r| {
     let cur = sift_derived_cursor_open(&*r.arg0, &*r.arg1.cast(), &mut *r.arg2.cast());
     r.arg0 = sift_derived_cursor_find(cur, r.arg2.cast(), r.value0, r.oid1, r.flag0).cast_mut().cast();
 });
-
 agg_leaf_req!(HorizonReadGuard(arg0), [arg0: *mut HostRel, flag0: bool], |r| {
     r.flag0 = sift_pg_f2_scope::host::sift_horizon_read_guard(r.arg0);
 });
-
 agg_leaf_req!(HorizonReadUnguard(flag0, arg0), [arg0: *mut HostRel, flag0: bool], |r| {
     sift_pg_f2_scope::host::sift_horizon_read_unguard(r.arg0, r.flag0);
 });
-
 agg_leaf_req!(PreaggSummaryOpen(arg0, arg1), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPart], |r| {
     let rel = r.arg0;
     r.arg0 = sift_preagg_summary_open(&*rel, &*r.arg1.cast()).cast_mut().cast();
 });
-
 agg_leaf_req!(PreaggSampleSoaCube(oid0, index1, cost0, arg0, arg1), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPreaggPart, oid0: u32, oid1: u32, index1: i32, cost0: f64], |r| {
     let sm = sift_preagg_sample_soa_cube(&*r.arg0, &*r.arg1.cast(), r.index1, r.cost0);
     r.oid0 = sm.blocks;
@@ -725,22 +692,18 @@ agg_leaf_req!(PreaggSampleSoaCube(oid0, index1, cost0, arg0, arg1), [arg0: *mut 
     r.arg1 = ptr::null_mut();
     r.index1 = 0;
 });
-
 agg_leaf_req!(PreaggFamilyMetaRead(arg0, arg1, arg2), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPart, arg2: *mut sift_abi::handles::SiftPreaggFamilyMeta, flag0: bool], |r| {
     r.flag0 = sift_preagg_family_meta_read(&*r.arg0, r.arg1.cast::<sift_pg_col::host::types::CSiftPart>().as_ref(), &mut *r.arg2.cast());
 });
-
 agg_leaf_req!(PreaggFamilyMetaScale(cost0, arg0), [arg0: *mut sift_abi::handles::SiftPreaggFamilyMeta, cost0: f64], |r| {
     sift_preagg_family_meta_scale(r.arg0.cast::<sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta>().as_mut(), r.cost0);
 });
-
 agg_leaf_req!(PreaggFamilyMetaAccum(arg0, arg1), [arg0: *mut sift_abi::handles::SiftPreaggFamilyMeta, arg1: *mut sift_abi::handles::SiftPreaggFamilyMeta], |r| {
     sift_preagg_family_meta_accum(
         r.arg0.cast::<sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta>().as_mut(),
         r.arg1.cast::<sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta>().as_ref(),
     );
 });
-
 agg_leaf_req!(AggKeyBin(index1, arg0, arg1, arg2), [arg0: *mut sift_abi::handles::SiftAggPreagg, arg1: *mut sift_abi::handles::PartBind, arg2: *mut sift_abi::handles::SiftVec, index1: i32], |r| {
     let pa = &*r.arg0.cast::<CSiftAggPreagg>();
     let pb = &*r.arg1.cast::<CPartBind>();
@@ -779,7 +742,6 @@ agg_leaf_req!(AggKeyBin(index1, arg0, arg1, arg2), [arg0: *mut sift_abi::handles
     sift_datebin_raise(st);
     v.set_i64_data(out, SVEC_I64);
 });
-
 agg_leaf_req!(F2PullBegin(arg0, arg1, arg2), [arg0: *mut sift_abi::handles::UnRun, arg1: *mut sift_abi::handles::SiftF2GranOffer, arg2: *mut sift_abi::handles::SiftColPred], |r| {
     let u = &mut *r.arg0.cast::<CUnRun>();
     let offer = &*r.arg1.cast::<CSiftF2GranOffer>();
@@ -814,7 +776,6 @@ agg_leaf_req!(F2PullBegin(arg0, arg1, arg2), [arg0: *mut sift_abi::handles::UnRu
     }
     sift_f2_pull_end(sub.cast::<sift_abi::handles::SiftF2Pull>().as_mut());
 });
-
 agg_leaf_req!(LeafBPpWalkQ(value0, flag0, arg0, arg1, arg2, arg3), [arg0: *mut pg::Query, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, value0: u64, flag0: bool], |r| {
     let mut ctx = PpWalkCtx {
         mark_cov: core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, usize, c_int)>(r.arg2),
@@ -825,7 +786,6 @@ agg_leaf_req!(LeafBPpWalkQ(value0, flag0, arg0, arg1, arg2, arg3), [arg0: *mut p
     };
     leaf_b_pp_walk_q(r.arg0, &mut ctx);
 });
-
 agg_leaf_req!(AggMemberVatt(arg0, arg1), [arg0: *mut sift_abi::handles::SiftAggSpec, arg1: *mut sift_abi::handles::AggCol, index1: i32, flag0: bool], |r| {
     let spec = &*r.arg0.cast::<CSiftAggSpec>();
     let c = &*r.arg1.cast::<CAggCol>();
@@ -840,7 +800,6 @@ agg_leaf_req!(AggMemberVatt(arg0, arg1), [arg0: *mut sift_abi::handles::SiftAggS
         r.flag0 = false;
     }
 });
-
 agg_leaf_req!(LeafBLateJexprMut(index1, flag0, arg0, arg1, arg2, arg3), [arg0: *mut sift_abi::PgNode, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut i32, index1: i32, flag0: bool], |r| {
     let slot_raising = core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_void, c_int) -> c_int>(r.arg1);
     if r.flag0 {

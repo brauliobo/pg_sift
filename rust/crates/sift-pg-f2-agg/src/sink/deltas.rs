@@ -138,8 +138,15 @@ impl Pull {
             if (leaf + 1) as u16 >= hdr.nchunks {
                 return false;
             }
-            let chunks_ptr: *const sift_pg_base::abi::sift_types::SiftChunkRef = self.granule.view.hdr.add(1).cast();
-            let flags = opt_slice(chunks_ptr, usize::from(hdr.nchunks))[(leaf + 1) as usize].flags;
+            let hsz = core::mem::size_of_val(hdr);
+            let nch = usize::from(hdr.nchunks);
+            let raw = opt_slice(
+                self.granule.view.hdr.cast::<u8>(),
+                hsz + nch * core::mem::size_of::<sift_pg_base::abi::sift_types::SiftChunkRef>(),
+            );
+            let flags = opt_slice(raw[hsz..].as_ptr().cast::<sift_pg_base::abi::sift_types::SiftChunkRef>(), nch)
+                [(leaf + 1) as usize]
+                .flags;
             if (flags & crate::leaf::pg::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
                 return false;
             }

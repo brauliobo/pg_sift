@@ -426,8 +426,8 @@ impl Pull {
                             let valid_j = b.all_valid || ((b_valid_sl[j >> 6] >> (j & 63)) & 1) != 0;
                             sv_sl[j].write(if valid_j { bool_text(bool_sl[j]) } else { EMPTY_STRVIEW });
                         }
-                        opt_slice_mut(self.vec[idx].data_mut_ptr().add(cnt_u * size_of::<CSiftStrView>()), VEC_PAD)
-                            .fill(0);
+                        let pad_off = cnt_u * size_of::<CSiftStrView>();
+                        opt_slice_mut(self.vec[idx].data_mut_ptr(), pad_off + VEC_PAD)[pad_off..].fill(0);
                     }
                     // SAFETY: `self.vec[idx].data` and `b.valid` live in `cx` / `gran_cx`.
                     self.vec[idx] = CSiftVec::from_parts(CSiftVecParts {

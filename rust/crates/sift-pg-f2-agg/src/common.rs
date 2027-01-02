@@ -64,9 +64,10 @@ pub(crate) fn dict_lookup_str(dict: &sift_pg_agg_exec::CSiftGranuleDict, key: i6
     }
     let code = key as usize;
     unsafe {
-        let off = *dict.off.add(code);
-        let end = *dict.off.add(code + 1);
-        Some((dict.bytes.add(off as usize), end - off))
+        let offs = sift_pg_base::guard::opt_slice(dict.off, code + 2);
+        let (off, end) = (offs[code], offs[code + 1]);
+        let bytes = &sift_pg_base::guard::opt_slice(dict.bytes, end as usize)[off as usize..];
+        Some((bytes.as_ptr(), end - off))
     }
 }
 pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
@@ -131,10 +132,8 @@ pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
 pub(crate) const fn host_arg<T, U>(value: *const T) -> *mut U {
     value.cast::<U>().cast_mut()
 }
-
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
-
 /// The filters with those at `indices` rewritten to `>= values[0]` and `<= values[1]`.
 pub(crate) fn date_bounded_preds(
     preds: &[SiftColPred],
@@ -150,7 +149,6 @@ pub(crate) fn date_bounded_preds(
     }
     preds
 }
-
 /// # Safety
 /// `values` must point to the two writable values of [`date_bounded_preds`].
 pub(crate) unsafe fn set_date_bounds(values: [*mut SiftColValue; 2], lo: i32, hi: i32) {
@@ -158,17 +156,17 @@ pub(crate) unsafe fn set_date_bounds(values: [*mut SiftColValue; 2], lo: i32, hi
         unsafe { (*value).v.i = i64::from(bound) };
     }
 }
-
 pub(crate) struct DateBounds {
     slots: [*mut SiftColPred; 2],
     saved: [SiftColPred; 2],
     values: [*mut SiftColValue; 2],
 }
-
 impl DateBounds {
     pub(crate) unsafe fn install(preds: *mut SiftColPred, indices: [i32; 2], values: [*mut SiftColValue; 2]) -> Self {
         unsafe {
-            let slots = indices.map(|idx| preds.add(idx as usize));
+            let max_len = indices.iter().map(|&idx| idx as usize + 1).max().unwrap_or(0);
+            let sl = sift_pg_base::guard::opt_slice_mut(preds, max_len);
+            let slots = indices.map(|idx| core::ptr::from_mut(&mut sl[idx as usize]));
             let saved = slots.map(|slot| *slot);
             for ((slot, value), op) in slots.into_iter().zip(values).zip([SIFT_COL_CMP_GE, SIFT_COL_CMP_LE]) {
                 let pred = &mut *slot;
@@ -178,12 +176,10 @@ impl DateBounds {
             Self { slots, saved, values }
         }
     }
-
     pub(crate) fn set(&mut self, lo: i32, hi: i32) {
         unsafe { set_date_bounds(self.values, lo, hi) };
     }
 }
-
 impl Drop for DateBounds {
     fn drop(&mut self) {
         for (slot, pred) in self.slots.into_iter().zip(self.saved) {
@@ -191,13 +187,11 @@ impl Drop for DateBounds {
         }
     }
 }
-
 pub(crate) fn set_batch_rows(vec: &mut sift_pg_agg_exec::CSiftVec, n: u32) -> Result<(), sift_host::SiftError> {
     assert!(n as usize <= sift_vec::VEC_LEN);
     *vec = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts { len: n as u16, ..vec.parts() })?;
     Ok(())
 }
-
 pub(crate) fn relation_fields(
     rel: &sift_abi::HostRel,
 ) -> Result<sift_pg_f2_storage::host::ScanRelationFields, sift_host::SiftError> {

@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
                 return Ok((ptr::null_mut(), false));
             }
         }
-        let slot = *(vet.cast::<*mut c_void>().add(3));
+        let slot = sift_pg_base::guard::opt_slice(vet.cast::<*mut c_void>(), 4)[3];
         let mut ga = custom_scan::SlotGetattr::new(i32::from(att), slot.cast());
         pg_try(|eb| ga.call(eb))?;
         if ga.flag0 {
