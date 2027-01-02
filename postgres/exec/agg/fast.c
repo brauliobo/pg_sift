@@ -138,7 +138,6 @@ collect_query_fields(Query *q, int flags, ChildBuf *b)
 }
 
 SiftStatus sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uint64 *out, int cap, int *n_out, SiftErrBuf *err) {
-	SiftStatus st = SIFT_STATUS_OK;
 	Node *n = P(Node, node);
 	ChildBuf b = {.out = out, .n = 0, .cap = cap};
 	*n_out = 0;
@@ -172,7 +171,7 @@ SiftStatus sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_cons
 		}
 		b.n = 0;
 	}
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		CHECK_FOR_INTERRUPTS();
 		(void)(kind == 0   ? expression_tree_walker(n, collect_child_cb, &b)
 			   : kind == 1 ? query_tree_walker((Query *)n, collect_child_cb, &b, flags)
@@ -180,9 +179,8 @@ SiftStatus sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_cons
 			   : kind == 3 ? range_table_walker((List *)n, collect_child_cb, &b, flags)
 						   : false);
 		*n_out = b.n;
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 typedef struct IleMutCtx {
 	IleMutCb cb;

@@ -143,7 +143,7 @@ static List *pdl_raw_parse(const char *sql) {
 	return raw;
 }
 #define PG_LEAF(signature, ...) \
-    extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
+    extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 PG_LEAF(
 	SiftStatus sift_pdl_pg_parse_where(void *p0, void **out_p1, void **out_p2, uint64 *out_u0, SiftErrBuf *error),
 	const char *p = p0, *end = p + strlen(p);
@@ -244,7 +244,6 @@ extern SiftStatus sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrB
 SiftStatus
 sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error)
 {
-	SiftStatus	st;
 
 	if (p0 == p1)
 	{
@@ -266,12 +265,7 @@ sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error)
 				   a->varlevelsup == b->varlevelsup && bms_equal(a->varnullingrels, b->varnullingrels));
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(error, st)
-	{
-		*out_u0 = equal(p0, p1);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY_ERR(error, *out_u0 = equal(p0, p1););
 }
 uint64 sift_pdl_pg_is_notclause(void *p0) { return is_notclause(p0); }
 uint64 sift_pdl_pg_get_notclausearg(void *p0) { return (uintptr_t) get_notclausearg(p0); }

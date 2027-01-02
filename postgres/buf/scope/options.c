@@ -323,7 +323,7 @@ void sift_f2s_phase_visit(uint32 id) {
 		sift_phase_visit(ids[id]);
 }
 #define PG_LEAF(signature, ...) \
-    extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
+    extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 #define PG_READ(signature, ...) extern signature; signature { __VA_ARGS__ }
 uint64 sift_f2s_pg_debug1(void *p0) {
 #ifdef SIFT_TESTING

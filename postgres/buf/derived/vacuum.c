@@ -160,7 +160,7 @@ static List * f2s_pred_with_nonnull(Relation rel, Relation ix, AttrNumber key, A
 	return f2s_add_nonnull(pred, rel, cover);
 }
 #define PG_LEAF(signature, ...) \
-    extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
+    extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_heap_nowait(void *p0, void **out_p1, uint64 *out_u1, uint64 *out_u2,
 													SiftErrBuf *error),
 		Oid hoid = InvalidOid;

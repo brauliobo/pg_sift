@@ -616,7 +616,6 @@ extern SiftStatus sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, Sift
 SiftStatus
 sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	status;
 	Oid			oid = (Oid) arg1;
 
 	if (arg0 == 7)
@@ -640,8 +639,7 @@ sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 				: c->base_type;
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, status)
-		{
+		SIFT_LEAF_TRY(
 			Oid			elem = InvalidOid;
 
 			c->typtype = (uint8) get_typtype(oid);
@@ -661,12 +659,10 @@ sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 				: arg0 == 5 ? ((c->flags >> 2) & 1)
 				: arg0 == 6 ? c->subscript
 				: c->base_type;
-		}
-		SIFT_HOST_CATCH();
-		return status;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, status)
-	{
+	SIFT_LEAF_TRY(
 		Oid			a = InvalidOid;
 
 		out[0] = (arg0 == 0 ? (uint64) (uint8) get_typtype(oid)
@@ -677,9 +673,8 @@ sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 				  : arg0 == 5 ? type_is_array_domain(oid)
 				  : arg0 == 6 ? get_typsubscript(oid, &a)
 				  : getBaseType(oid));
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 
 typedef struct IleOpCache
@@ -713,7 +708,6 @@ extern SiftStatus sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint
 SiftStatus
 sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	status;
 	Oid			op = (Oid) arg1;
 
 	if (arg0 <= 2 && op != InvalidOid && op < FirstNormalObjectId)
@@ -725,8 +719,7 @@ sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 ar
 			out[0] = arg0 == 0 ? fast_p3(out, c->v0, c->v1, c->v2) : fast_p2(out, c->v0, c->v1);
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, status)
-		{
+		SIFT_LEAF_TRY(
 			Oid			a = InvalidOid;
 			Oid			b = InvalidOid;
 			uint64		rv = 0;
@@ -755,12 +748,10 @@ sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 ar
 			}
 			c->kind = (uint8) arg0;
 			c->oid = op;
-		}
-		SIFT_HOST_CATCH();
-		return status;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, status)
-	{
+	SIFT_LEAF_TRY(
 		Oid			a = InvalidOid;
 		Oid			b = InvalidOid;
 		uint64		rv = 0;
@@ -770,7 +761,6 @@ sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 ar
 				  : arg0 == 2 ? (op_input_types(op, &a, &b), fast_p2(out, a, b))
 				  : arg0 == 3 ? (uint64) (uintptr_t) get_mergejoin_opfamilies(op)
 							  : get_opfamily_proc(op, (Oid) arg2, (Oid) arg3, (int16) arg4));
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }

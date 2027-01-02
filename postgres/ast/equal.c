@@ -381,7 +381,6 @@ extern SiftStatus sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf 
 SiftStatus
 sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (id != InvalidOid && id < FirstNormalObjectId && other < FirstNormalObjectId)
 	{
@@ -392,24 +391,17 @@ sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf *err)
 			*out = c->val;
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, st)
-		{
+		SIFT_LEAF_TRY(
 			bool		m = op_mergejoinable(id, other);
 
 			c->op = id;
 			c->other = other;
 			c->val = (uint8) m;
 			*out = m;
-		}
-		SIFT_HOST_CATCH();
-		return st;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = op_mergejoinable(id, other);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = op_mergejoinable(id, other););
 }
 NODE_CALL(sift_ast_typlen(Oid id, uint64 *out, SiftErrBuf *err),
     (uint64) (int64) get_typlen(id))
@@ -426,7 +418,6 @@ extern SiftStatus sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (id != InvalidOid && id < FirstNormalObjectId)
 	{
@@ -437,23 +428,16 @@ sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err)
 			*out = c->flags;
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, st)
-		{
+		SIFT_LEAF_TRY(
 			uint8		fl = (uint8) ((type_is_array(id) ? 1 : 0) | (type_is_rowtype(id) ? 2 : 0));
 
 			c->oid = id;
 			c->flags = fl;
 			*out = fl;
-		}
-		SIFT_HOST_CATCH();
-		return st;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = ((uint64) type_is_array(id) | ((uint64) type_is_rowtype(id) << 1));
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = ((uint64) type_is_array(id) | ((uint64) type_is_rowtype(id) << 1)););
 }
 NODE_CALL(sift_ast_byte_equal(Oid id, uint64 *out, SiftErrBuf *err),
     sift_text_bytes_equal(id))

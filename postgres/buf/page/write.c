@@ -498,7 +498,7 @@ SiftStatus f2e_bulk_end(Relation rel, Relation heap, SiftErrCtx *ctx, SiftF2Trac
 	return status;
 }
 #define PG_LEAF(signature, ...) \
-    extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
+    extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 PG_LEAF(SiftStatus sift_f2s_pg_alloc_set_context_create_internal(void *p0, void *p1, uint64 u1, void **out_p2,
 																 SiftErrBuf *error),
 		(*out_p2) = (u1 != 0 ? AllocSetContextCreateInternal((MemoryContext) p0, (const char *) p1,

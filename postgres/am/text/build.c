@@ -67,14 +67,13 @@ void bm25a_ts_register_hooks(SyscacheCallbackFunction cb) {
 		sift_syscache_register(caches[i], cb, (Datum) 0);
 }
 SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e) {
-	SiftStatus st;
-	SIFT_HOST_TRY(e, st) {
+	SIFT_LEAF_TRY_ERR(e,
 		ErrorData *ed = sift_run_in_subxact(cb, arg, NULL, NULL, 0);
 		*had_err = (ed != NULL);
 		if (ed != NULL)
 			FreeErrorData(ed);
-	} SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 typedef struct BuildScanBridge {
 	void (*cb) (void *, uint32, uint16, Datum *, bool *, bool);

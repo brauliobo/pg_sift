@@ -162,7 +162,7 @@ static void pdl_check_blocks_cb(void *arg) { sift_f2_check_blocks(arg); }
 static bool pdl_bad_pred_fn(Oid fn, void *arg) { return fn >= FirstNormalObjectId || (*(const bool *) arg && !get_func_leakproof(fn)) || func_volatile(fn) != PROVOLATILE_IMMUTABLE; }
 static bool pdl_bad_pred_walk(Node *node, void *arg) { return node != NULL && (check_functions_in_node(node, pdl_bad_pred_fn, arg) || expression_tree_walker(node, pdl_bad_pred_walk, arg)); }
 #define PG_LEAF(signature, ...) \
-    extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
+    extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 PG_LEAF(
 	SiftStatus sift_pdl_pg_read_link(void *p0, void *p1, uint64 u0, uint64 u1, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error),
 	Relation idx = p0;

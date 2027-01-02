@@ -172,14 +172,13 @@ typedef struct ApEqImgCache {
 static ApEqImgCache ap_eq_img_cache[256];
 
 SiftStatus sift_ap_type_layout(Oid oid, ApTypeLayout *out, SiftErrBuf *err) {
-	SiftStatus st;
 	if (oid != InvalidOid && oid < FirstNormalObjectId) {
 		ApTypeLayoutCache *c = &ap_type_layout_cache[oid & 255];
 		if (c->oid == oid) {
 			*out = c->val;
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, st) {
+		SIFT_LEAF_TRY(
 			int16 len;
 			bool byval;
 			char align;
@@ -187,19 +186,17 @@ SiftStatus sift_ap_type_layout(Oid oid, ApTypeLayout *out, SiftErrBuf *err) {
 			c->val = (ApTypeLayout){byval, (uint8) align, get_typcollation(oid), len, get_typavgwidth(oid, -1)};
 			c->oid = oid;
 			*out = c->val;
-		}
-		SIFT_HOST_CATCH();
-		return st;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		int16 len;
 		bool byval;
 		char align;
 		get_typlenbyvalalign(oid, &len, &byval, &align);
 		*out = (ApTypeLayout){byval, (uint8) align, get_typcollation(oid), len, get_typavgwidth(oid, -1)};
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 AP_PG_CALL(sift_ap_type_array, (Oid oid, uint64 *out, SiftErrBuf *err), *out = get_array_type(oid))
 AP_PG_CALL(sift_ap_type_row, (Oid oid, uint64 *out, SiftErrBuf *err), *out = type_is_rowtype(oid))
@@ -216,31 +213,28 @@ SiftStatus sift_ap_type_byval(Oid oid, uint64 *out, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(*out = get_typbyval(oid););
 }
 SiftStatus sift_ap_equal_image(Oid oid, uint64 *out, SiftErrBuf *err) {
-	SiftStatus st;
 	if (oid != InvalidOid && oid < FirstNormalObjectId) {
 		ApEqImgCache *c = &ap_eq_img_cache[oid & 255];
 		if (c->oid == oid && c->val != 0) {
 			*out = (uint64) (c->val - 1);
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, st) {
+		SIFT_LEAF_TRY(
 			Oid opc = GetDefaultOpClass(oid, BTREE_AM_OID);
 			Oid proc = OidIsValid(opc) ? get_opfamily_proc(get_opclass_family(opc), oid, oid, BTEQUALIMAGE_PROC) : InvalidOid;
 			bool ok = OidIsValid(proc) && DatumGetBool(OidFunctionCall1(proc, ObjectIdGetDatum(get_opclass_input_type(opc))));
 			c->oid = oid;
 			c->val = ok ? 2 : 1;
 			*out = (uint64) ok;
-		}
-		SIFT_HOST_CATCH();
-		return st;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		Oid opc = GetDefaultOpClass(oid, BTREE_AM_OID);
 		Oid proc = OidIsValid(opc) ? get_opfamily_proc(get_opclass_family(opc), oid, oid, BTEQUALIMAGE_PROC) : InvalidOid;
 		*out = OidIsValid(proc) && DatumGetBool(OidFunctionCall1(proc, ObjectIdGetDatum(get_opclass_input_type(opc))));
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 AP_PG_CALL(sift_ap_binary_coercible, (Oid source, Oid target, uint64 *out, SiftErrBuf *err), *out = IsBinaryCoercible(source, target))
 AP_PG_CALL(sift_ap_btree_class, (Oid oid, uint64 *out, SiftErrBuf *err), *out = sift_default_btree_opclass(oid))

@@ -297,7 +297,6 @@ static IleProcCache ile_proc_cache[256];
 SiftStatus
 sift_ile_catalog_check(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	status;
 	Oid			oid = (Oid) arg1;
 
 	if (arg0 == 3)
@@ -319,8 +318,7 @@ sift_ile_catalog_check(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 			out[0] = arg0 == 4 ? c->vol : arg0 == 5 ? c->retset : c->rettype;
 			return SIFT_STATUS_OK;
 		}
-		SIFT_HOST_TRY(err, status)
-		{
+		SIFT_LEAF_TRY(
 			char		v = func_volatile(oid);
 
 			c->vol = v == PROVOLATILE_IMMUTABLE ? 0 : v == PROVOLATILE_STABLE ? 1 : 2;
@@ -328,20 +326,17 @@ sift_ile_catalog_check(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 			c->rettype = get_func_rettype(oid);
 			c->oid = oid;
 			out[0] = arg0 == 4 ? c->vol : arg0 == 5 ? c->retset : c->rettype;
-		}
-		SIFT_HOST_CATCH();
-		return status;
+		
+		);
 	}
-	SIFT_HOST_TRY(err, status)
-	{
+	SIFT_LEAF_TRY(
 		out[0] = ((arg0 == 3   ? ile_family_of_user(oid)
 				   : arg0 == 4 ? (func_volatile(oid) == PROVOLATILE_IMMUTABLE ? 0
 								  : func_volatile(oid) == PROVOLATILE_STABLE ? 1 : 2)
 				   : arg0 == 5 ? get_func_retset(oid)
 							   : get_func_rettype(oid)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_ile_children(uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(has_subclass((Oid)arg1) ? find_all_inheritors((Oid)arg1, AccessShareLock, NULL) : NIL))); }
 SiftStatus
