@@ -3,7 +3,6 @@ use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
-use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::ffi::CByteRange;
@@ -12,7 +11,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{census_granule_hdrs, plan_granule_hdr_ranges_gdir};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
 const CHUNK_REF_BYTES: u32 = 16;
 const SIFT_SQL_LEAVES: c_int = 5;
@@ -104,26 +102,21 @@ fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {
     })
 }
 pub fn sift_col_v2_sql(fn_id: c_int, fcinfo: &sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        if fn_id == SIFT_SQL_SECTIONS {
-            return sift_f2_sections(fcinfo.as_ptr());
-        }
-        pg_global::call_out(0usize, |out, eb| {
-            run_ffi(eb, || {
-                if fn_id == SIFT_SQL_LEAVES {
-                    *out = run_f2_leaves(fcinfo)?;
-                    return Ok(());
-                }
-                if fn_id == SIFT_SQL_VERIFY {
-                    sift_f2s3_maint_verify_try(fcinfo)?;
-                    *out = 0;
-                    return Ok(());
-                }
-                sift_f2s3_maint_sql_dispatch_try(fn_id, fcinfo, out)?;
-                Ok(())
-            })
-        })
+    if fn_id == SIFT_SQL_SECTIONS {
+        return unsafe { sift_f2_sections(fcinfo.as_ptr()) };
     }
+    crate::storage::root::root_global_call_out(0usize, || {
+        if fn_id == SIFT_SQL_LEAVES {
+            return run_f2_leaves(fcinfo);
+        }
+        if fn_id == SIFT_SQL_VERIFY {
+            sift_f2s3_maint_verify_try(fcinfo)?;
+            return Ok(0);
+        }
+        let mut out = 0usize;
+        sift_f2s3_maint_sql_dispatch_try(fn_id, fcinfo, &mut out)?;
+        Ok(out)
+    })
 }
 sift_pg_base::pg_status! {
     fn f2e_check_relation(ck: *mut c_void, rel: *mut sift_abi::HostRel);

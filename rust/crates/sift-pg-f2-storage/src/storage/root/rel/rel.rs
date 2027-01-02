@@ -2,9 +2,9 @@ pub use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
-use crate::f2::storage::common::{pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::mf_read_range;
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
@@ -18,7 +18,6 @@ use sift_f2_part::rel_view::{
     TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl, select_time_leaves,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_sys::pg::HeapTupleData;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -116,63 +115,58 @@ pub fn sift_f2_def_map_key(d: &sift_abi::ffi::CSiftColDef) -> bool {
     def_map_key_info(&rel_def_info(d))
 }
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
-    unsafe {
-        if let Some(built) = index.as_ref().and_then(|rel| rel.am_cache()) {
-            let cached =
-                (*built.as_ptr().cast::<sift_pg_col::am::index_options::CSiftColRel>()).f2.cast::<CSiftF2Rel>();
-            if !cached.is_null() {
-                return cached;
-            }
+    if let Some(built) = unsafe { index.as_ref() }.and_then(|rel| rel.am_cache()) {
+        let cached = unsafe {
+            (*built.as_ptr().cast::<sift_pg_col::am::index_options::CSiftColRel>()).f2.cast::<CSiftF2Rel>()
+        };
+        if !cached.is_null() {
+            return cached;
         }
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            run_ffi(eb, || {
-                let (ctx, defs, is_json) = rel_build_prep(&*index)?;
-                if !ctx.cached.is_null() {
-                    *out = ctx.cached;
-                    return Ok(());
+    }
+    let index_ref = unsafe { &*index };
+    crate::storage::root::root_call_out(index_ref, ptr::null_mut(), || unsafe {
+        let (ctx, defs, is_json) = rel_build_prep(index_ref)?;
+        if !ctx.cached.is_null() {
+            return Ok(ctx.cached);
+        }
+        let cx = ctx.indexcxt;
+        let n = usize::try_from(ctx.ncols).unwrap_or(0);
+        let f = alloc_typed_in::<CSiftF2Rel>(cx, 1, true)?;
+        let fr = &mut *f;
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let columns = CSiftF2Rel::allocate_columns(<McxtRef<'_> as McxtOps>::from_raw(ctx.indexcxt), n)?;
+        let mut map_key: *mut bool = ptr::null_mut();
+        for (i, d) in defs.iter().enumerate().take(n) {
+            columns.parent[i] = d.parent;
+            fr.has_groups |= d.kind == SIFT_COLK_GROUP;
+            if is_json[i]
+                && let Some((off, klen)) = def_top_key_info(d)
+            {
+                columns.key_leaf[i] = true;
+                columns.key[i] = d.path.add(off);
+                columns.key_len[i] = klen as u16;
+                columns.key_attno[i] = d.attno;
+                fr.has_keys = true;
+            }
+            if def_map_key_info(d) {
+                if map_key.is_null() {
+                    map_key = alloc_typed_in::<bool>(cx, n.max(1), true)?;
                 }
-                let cx = ctx.indexcxt;
-                let n = usize::try_from(ctx.ncols).unwrap_or(0);
-                let f = alloc_typed_in::<CSiftF2Rel>(cx, 1, true)?;
-                let fr = &mut *f;
-                use sift_pg_base::pg::{McxtOps, McxtRef};
-                let columns = CSiftF2Rel::allocate_columns(<McxtRef<'_> as McxtOps>::from_raw(ctx.indexcxt), n)?;
-                let mut map_key: *mut bool = ptr::null_mut();
-                for (i, d) in defs.iter().enumerate().take(n) {
-                    columns.parent[i] = d.parent;
-                    fr.has_groups |= d.kind == SIFT_COLK_GROUP;
-                    if is_json[i]
-                        && let Some((off, klen)) = def_top_key_info(d)
-                    {
-                        columns.key_leaf[i] = true;
-                        columns.key[i] = d.path.add(off);
-                        columns.key_len[i] = klen as u16;
-                        columns.key_attno[i] = d.attno;
-                        fr.has_keys = true;
-                    }
-                    if def_map_key_info(d) {
-                        if map_key.is_null() {
-                            map_key = alloc_typed_in::<bool>(cx, n.max(1), true)?;
-                        }
-                        *map_key.add(i) = true;
-                    }
-                    columns.kinds[i] = def_kind(d.store);
-                    columns.hints[i] = def_hint(d.store, d.col_type, d.lanes, d.flags, d.has_kinds, d.is_present);
-                    columns.scales[i] = d.scale;
-                }
-                let nk = usize::try_from(ctx.ko_n).unwrap_or(0).min(SIFT_KEY_ORDER_MAX);
-                let mut key_cols = [0u16; SIFT_KEY_ORDER_MAX];
-                for k in 0..nk {
-                    let nm_p = ctx.ko_names[k];
-                    let nm = sift_pg_base::cstr::cstr_bytes(nm_p);
-                    let mut found = -1i32;
-                    for (i, d) in defs.iter().enumerate() {
-                        if !d.path.is_null()
-                            && *d.path == 0
-                            && !d.name.is_null()
-                            && CStr::from_ptr(d.name).to_bytes() == nm
-                        {
-                            let key_ok = d.lanes <= 1
+                *map_key.add(i) = true;
+            }
+            columns.kinds[i] = def_kind(d.store);
+            columns.hints[i] = def_hint(d.store, d.col_type, d.lanes, d.flags, d.has_kinds, d.is_present);
+            columns.scales[i] = d.scale;
+        }
+        let nk = usize::try_from(ctx.ko_n).unwrap_or(0).min(SIFT_KEY_ORDER_MAX);
+        let mut key_cols = [0u16; SIFT_KEY_ORDER_MAX];
+        for k in 0..nk {
+            let nm_p = ctx.ko_names[k];
+            let nm = sift_pg_base::cstr::cstr_bytes(nm_p);
+            let mut found = -1i32;
+            for (i, d) in defs.iter().enumerate() {
+                if !d.path.is_null() && *d.path == 0 && !d.name.is_null() && CStr::from_ptr(d.name).to_bytes() == nm {
+                    let key_ok = d.lanes <= 1
                                 && d.kind == 1 // SIFT_COLK_SCALAR
                                 && (d.store == 1 // SIFT_COLS_INT
                                     || (d.store == 4 // SIFT_COLS_STR
@@ -180,121 +174,114 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                                         && d.parent < 0
                                         && (d.flags & 0x0063) == 0 // LOSSY | ASTEXT | DERIVED
                                         && matches!(d.typid, 25 | 1043 | 2950)));
-                            found = if key_ok { i as i32 } else { -2 };
-                            break;
-                        }
-                    }
-                    let nm_s = sift_pg_base::cstr::cstr_lossy(nm_p);
-                    if found == -2 {
-                        let rn = sift_pg_base::cstr::cstr_lossy(ctx.rel_name);
-                        return Err(SiftError::invalid(format!(
-                            "key_order column \"{nm_s}\" of index \"{rn}\" is not an integer, date, timestamp, boolean, text, uuid or numeric(p <= 18, s) column"
-                        )));
-                    }
-                    if found < 0 {
-                        return Err(SiftError::invalid(format!(
-                            "invalid key_order option \"{nm_s}\": column \"{nm_s}\" is not a column of the index"
-                        )));
-                    }
-                    key_cols[k] = found as u16;
+                    found = if key_ok { i as i32 } else { -2 };
+                    break;
                 }
-                let mut skip_decl: *mut u8 = ptr::null_mut();
-                if !ctx.skip_opt.is_null() {
-                    let opt_str = CStr::from_ptr(ctx.skip_opt).to_str().unwrap_or("");
-                    if !opt_str.is_empty() {
-                        let names: Vec<Option<&str>> = defs
-                            .iter()
-                            .take(n)
-                            .map(|d| if d.name.is_null() { None } else { CStr::from_ptr(d.name).to_str().ok() })
-                            .collect();
-                        let elig: Vec<bool> = defs
-                            .iter()
-                            .take(n)
-                            .map(|d| !d.path.is_null() && *d.path == 0 && d.lane == 0 && !d.name.is_null())
-                            .collect();
-                        match parse_skip_decl(opt_str, &names, &elig) {
-                            Ok(Some(v)) => {
-                                skip_decl = alloc_typed_in(cx, v.len().max(1), true)?;
-                                sift_pg_base::guard::write_slice(skip_decl, v.as_ref());
-                            }
-                            Ok(None) => {}
-                            Err(msg) => {
-                                return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam { msg }));
-                            }
-                        }
-                    }
-                }
-                let metas: Vec<TimeLeafMetaC> = defs
+            }
+            let nm_s = sift_pg_base::cstr::cstr_lossy(nm_p);
+            if found == -2 {
+                let rn = sift_pg_base::cstr::cstr_lossy(ctx.rel_name);
+                return Err(SiftError::invalid(format!(
+                    "key_order column \"{nm_s}\" of index \"{rn}\" is not an integer, date, timestamp, boolean, text, uuid or numeric(p <= 18, s) column"
+                )));
+            }
+            if found < 0 {
+                return Err(SiftError::invalid(format!(
+                    "invalid key_order option \"{nm_s}\": column \"{nm_s}\" is not a column of the index"
+                )));
+            }
+            key_cols[k] = found as u16;
+        }
+        let mut skip_decl: *mut u8 = ptr::null_mut();
+        if !ctx.skip_opt.is_null() {
+            let opt_str = CStr::from_ptr(ctx.skip_opt).to_str().unwrap_or("");
+            if !opt_str.is_empty() {
+                let names: Vec<Option<&str>> = defs
                     .iter()
-                    .map(|d| {
-                        let empty = !d.path.is_null() && *d.path == 0;
-                        TimeLeafMetaC {
-                            parent: d.parent,
-                            flags: d.flags,
-                            store: d.store,
-                            lanes: d.lanes,
-                            lane: d.lane,
-                            kind: d.kind,
-                            col_type: d.col_type,
-                            path_empty: empty,
-                            pad: [0; 2],
-                        }
-                    })
+                    .take(n)
+                    .map(|d| if d.name.is_null() { None } else { CStr::from_ptr(d.name).to_str().ok() })
                     .collect();
-                let (tc, tu) = select_time_leaves(&key_cols[..nk], &metas);
-                fr.time_unit = tu;
-                fr.epoch_kind = ctx.epoch_kind;
-                fr.epoch_mult = ctx.epoch_mult;
-                fr.spec = CSiftPartSpec {
-                    sort_flags: ctx.ko_flags,
-                    preagg: ctx.preagg,
-                    preagg_decl: ctx.preagg_decl,
-                    map_key,
-                    time_col: if ctx.nscope > 0 && ctx.scope_time_leaf >= 0 { ctx.scope_time_leaf + 1 } else { 0 },
-                    time_cols: [c_int::from(tc[0]), c_int::from(tc[1])],
-                    kll: ctx.kll_ptr,
-                    skip_decl,
-                    ..sift_pg_base::zero::FromZeros::new_zeroed()
-                };
-                fr.set_arrays(columns, &key_cols[..nk]);
-                sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast()))?;
-                *out = f;
-                Ok(())
+                let elig: Vec<bool> = defs
+                    .iter()
+                    .take(n)
+                    .map(|d| !d.path.is_null() && *d.path == 0 && d.lane == 0 && !d.name.is_null())
+                    .collect();
+                match parse_skip_decl(opt_str, &names, &elig) {
+                    Ok(Some(v)) => {
+                        skip_decl = alloc_typed_in(cx, v.len().max(1), true)?;
+                        sift_pg_base::guard::write_slice(skip_decl, v.as_ref());
+                    }
+                    Ok(None) => {}
+                    Err(msg) => {
+                        return Err(SiftError::new(sift_host::SiftErrorKind::InvalidParam { msg }));
+                    }
+                }
+            }
+        }
+        let metas: Vec<TimeLeafMetaC> = defs
+            .iter()
+            .map(|d| {
+                let empty = !d.path.is_null() && *d.path == 0;
+                TimeLeafMetaC {
+                    parent: d.parent,
+                    flags: d.flags,
+                    store: d.store,
+                    lanes: d.lanes,
+                    lane: d.lane,
+                    kind: d.kind,
+                    col_type: d.col_type,
+                    path_empty: empty,
+                    pad: [0; 2],
+                }
             })
-        })
-    }
+            .collect();
+        let (tc, tu) = select_time_leaves(&key_cols[..nk], &metas);
+        fr.time_unit = tu;
+        fr.epoch_kind = ctx.epoch_kind;
+        fr.epoch_mult = ctx.epoch_mult;
+        fr.spec = CSiftPartSpec {
+            sort_flags: ctx.ko_flags,
+            preagg: ctx.preagg,
+            preagg_decl: ctx.preagg_decl,
+            map_key,
+            time_col: if ctx.nscope > 0 && ctx.scope_time_leaf >= 0 { ctx.scope_time_leaf + 1 } else { 0 },
+            time_cols: [c_int::from(tc[0]), c_int::from(tc[1])],
+            kll: ctx.kll_ptr,
+            skip_decl,
+            ..sift_pg_base::zero::FromZeros::new_zeroed()
+        };
+        fr.set_arrays(columns, &key_cols[..nk]);
+        sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast()))?;
+        Ok(f)
+    })
 }
 pub unsafe extern "C" fn sift_part_spec_clone_options(
     src: *const CSiftPartSpec,
     cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftPartSpec {
-    unsafe {
-        pg_global::call_out(*src, |out, eb| {
-            run_ffi(eb, || {
-                let s = &*src;
-                let sz = rel_spec_sizes();
-                let copy = |src: &[MaybeUninit<u8>]| -> Result<_, SiftError> {
-                    if src.is_empty() {
-                        return Ok(ptr::null_mut::<c_void>());
-                    }
-                    let dst = alloc_typed_in(cx, src.len(), false)?;
-                    src.as_ptr().copy_to_nonoverlapping(dst, src.len());
-                    Ok(dst.cast())
-                };
-                let nc = usize::try_from(s.ncols).unwrap_or(0);
-                let nci = usize::try_from(s.ncol_ids).unwrap_or(0);
-                let mut spec = *s;
-                spec.preagg_decl = copy(opt_slice(s.preagg_decl.cast(), sz.preagg))?;
-                spec.map_key = copy(opt_slice(s.map_key.cast(), nc))?.cast();
-                spec.kll = copy(opt_slice(s.kll.cast(), sz.kll))?;
-                spec.skip_decl = copy(opt_slice(s.skip_decl.cast(), nc))?.cast();
-                spec.col_ids = copy(opt_slice(s.col_ids.cast(), nci * sz.identity))?;
-                spec.defaults = copy(opt_slice(s.defaults.cast(), s.defaults_len as usize))?;
-                *out = spec;
-                Ok(())
-            })
-        })
-    }
+    let default = unsafe { *src };
+    crate::storage::root::root_global_call_out(default, || unsafe {
+        let s = &*src;
+        let sz = rel_spec_sizes();
+        let copy = |src: &[MaybeUninit<u8>]| -> Result<_, SiftError> {
+            if src.is_empty() {
+                return Ok(ptr::null_mut::<c_void>());
+            }
+            let dst = alloc_typed_in(cx, src.len(), false)?;
+            src.as_ptr().copy_to_nonoverlapping(dst, src.len());
+            Ok(dst.cast())
+        };
+        let nc = usize::try_from(s.ncols).unwrap_or(0);
+        let nci = usize::try_from(s.ncol_ids).unwrap_or(0);
+        let mut spec = *s;
+        spec.preagg_decl = copy(opt_slice(s.preagg_decl.cast(), sz.preagg))?;
+        spec.map_key = copy(opt_slice(s.map_key.cast(), nc))?.cast();
+        spec.kll = copy(opt_slice(s.kll.cast(), sz.kll))?;
+        spec.skip_decl = copy(opt_slice(s.skip_decl.cast(), nc))?.cast();
+        spec.col_ids = copy(opt_slice(s.col_ids.cast(), nci * sz.identity))?;
+        spec.defaults = copy(opt_slice(s.defaults.cast(), s.defaults_len as usize))?;
+        Ok(spec)
+    })
 }
 pub unsafe extern "C" fn sift_f2_key_leaf(f: *const CSiftF2Rel, attno: c_int, key: *const c_char, len: c_int) -> c_int {
     unsafe {
@@ -327,34 +314,30 @@ pub unsafe extern "C" fn sift_f2_key_of(
     isnull: *const bool,
     key: *mut u8,
 ) {
-    unsafe {
-        pg_global::call(|eb| {
-            run_ffi(eb, || {
-                let nc = (*f).ncols();
-                for k in 0..nc {
-                    cells.add(k).write(CSiftCell::default());
-                }
-                let key = key
-                    .cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>()
-                    .as_mut()
-                    .ok_or_else(|| SiftError::invariant("missing key output"))?;
-                rel_key_of(&*f, opt_slice_mut(cells, nc), key.write([0; SIFT_BOUND_BYTES]), |vals| {
-                    sift_pg_base::guard::host_out(0, |out, err| {
-                        super::super::leaf::f2r_key_values(
-                            r.cast(),
-                            f.cast(),
-                            vals.as_mut_ptr().cast(),
-                            tid.cast(),
-                            values.cast(),
-                            isnull,
-                            out,
-                            err,
-                        )
-                    })
-                })
+    crate::storage::root::root_global_call(|| unsafe {
+        let nc = (*f).ncols();
+        for k in 0..nc {
+            cells.add(k).write(CSiftCell::default());
+        }
+        let key = key
+            .cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>()
+            .as_mut()
+            .ok_or_else(|| SiftError::invariant("missing key output"))?;
+        rel_key_of(&*f, opt_slice_mut(cells, nc), key.write([0; SIFT_BOUND_BYTES]), |vals| {
+            sift_pg_base::guard::host_out(0, |out, err| {
+                super::super::leaf::f2r_key_values(
+                    r.cast(),
+                    f.cast(),
+                    vals.as_mut_ptr().cast(),
+                    tid.cast(),
+                    values.cast(),
+                    isnull,
+                    out,
+                    err,
+                )
             })
-        });
-    }
+        })
+    });
 }
 pub unsafe extern "C" fn sift_f2_overflow_large_groups(
     schema: *const SiftColSchema,
@@ -397,31 +380,26 @@ pub unsafe extern "C" fn sift_f2_row(
     elem: *mut *mut CSiftCell,
     key: *mut u8,
 ) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                let nc = (*f).ncols();
-                let n = (*index).column_count();
-                let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
-                for k in 0..nc {
-                    cells.add(k).write(CSiftCell::default());
-                }
-                rel_make_row(
-                    &*index,
-                    &*f,
-                    rowcxt.as_ref(),
-                    &*tid,
-                    row,
-                    opt_slice_mut(cells, nc),
-                    opt_slice_mut(elem.cast(), nc),
-                    key.cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>()
-                        .as_mut()
-                        .map(|dst| dst.write([0; SIFT_BOUND_BYTES])),
-                    false,
-                )
-            })
-        });
-    }
+    let index = unsafe { &*index };
+    crate::storage::root::root_call(index, || unsafe {
+        let nc = (*f).ncols();
+        let n = index.column_count();
+        let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
+        for k in 0..nc {
+            cells.add(k).write(CSiftCell::default());
+        }
+        rel_make_row(
+            index,
+            &*f,
+            rowcxt.as_ref(),
+            &*tid,
+            row,
+            opt_slice_mut(cells, nc),
+            opt_slice_mut(elem.cast(), nc),
+            key.cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>().as_mut().map(|dst| dst.write([0; SIFT_BOUND_BYTES])),
+            false,
+        )
+    });
 }
 pub unsafe extern "C" fn sift_f2_href_row_bounds(
     index: *mut HostRel,
@@ -430,20 +408,17 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
     key: *const u8,
     row_b: *mut SiftL0Bounds,
 ) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                let n = (*index).column_count();
-                let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
-                row_b.cast::<sift_pg_table::types::CL0Bounds>().write(rel_href_bounds(
-                    &*index,
-                    BoundsSource::Index(row),
-                    &*key.cast(),
-                )?);
-                Ok(())
-            })
-        });
-    }
+    let index = unsafe { &*index };
+    crate::storage::root::root_call(index, || unsafe {
+        let n = index.column_count();
+        let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
+        row_b.cast::<sift_pg_table::types::CL0Bounds>().write(rel_href_bounds(
+            index,
+            BoundsSource::Index(row),
+            &*key.cast(),
+        )?);
+        Ok(())
+    });
 }
 pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
     index: *mut HostRel,
@@ -452,18 +427,15 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
     key: *const u8,
     row_b: *mut SiftL0Bounds,
 ) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                row_b.cast::<sift_pg_table::types::CL0Bounds>().write(rel_href_bounds(
-                    &*index,
-                    BoundsSource::Heap(&*heap, &*tup),
-                    &*key.cast(),
-                )?);
-                Ok(())
-            })
-        });
-    }
+    let index = unsafe { &*index };
+    crate::storage::root::root_call(index, || unsafe {
+        row_b.cast::<sift_pg_table::types::CL0Bounds>().write(rel_href_bounds(
+            index,
+            BoundsSource::Heap(&*heap, &*tup),
+            &*key.cast(),
+        )?);
+        Ok(())
+    });
 }
 pub unsafe extern "C" fn sift_f2_stage_row(
     index: *mut HostRel,
@@ -472,74 +444,66 @@ pub unsafe extern "C" fn sift_f2_stage_row(
     heap_tid: *const sift_abi::ffi::CItemPointerData,
     mut by: CStageBy,
 ) {
-    unsafe {
-        let f = sift_f2_rel(index);
-        pg_rs_call(index, |eb| {
-            run_ffi(eb, || {
-                let index = &*index;
-                let sr = rel_stage_prep(index, &*f, &*heap_tid)?;
-                if by.provisional && sr.source == SIFT_STAGE_HEAP_REFS {
-                    return crate::storage::l0::ops::stage::sift_r3_stage_queue_update(
-                        &mut *sr.stage.cast(),
-                        sr.tid,
-                        by,
-                    );
-                }
-                let nc = (*f).ncols().max(1);
-                let mut key = [0u8; SIFT_BOUND_BYTES];
-                let n = index.column_count();
-                let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
-                STAGE_SCRATCH.with(|cell| -> Result<(), SiftError> {
-                    let (cells, elems) = &mut *cell.borrow_mut();
-                    if cells.len() < nc {
-                        cells.resize(nc.max(16), CSiftCell::default());
-                        elems.resize(nc.max(16), ptr::null_mut());
-                    }
-                    if sr.source == SIFT_STAGE_HEAP_REFS {
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.rowcxt);
-                        let res = rel_key_of(&*f, &mut cells[..nc], &mut key, |vals| {
-                            sift_pg_base::guard::host_out(0, |out, err| {
-                                super::super::leaf::f2r_key_values(
-                                    sr.r,
-                                    f.cast(),
-                                    vals.as_mut_ptr().cast(),
-                                    heap_tid.cast(),
-                                    values.cast(),
-                                    isnull,
-                                    out,
-                                    err,
-                                )
-                            })
-                        })
-                        .and_then(|()| rel_href_bounds(index, BoundsSource::Index(row), &key));
-                        drop(_mcxt);
-                        let res = res.and_then(|bounds| {
-                            by.row_bounds = &bounds;
-                            rel_stage_add(index, &sr, &key, by, None)
-                        });
-                        pg_mcxt_reset(sr.rowcxt);
-                        return res;
-                    }
-                    let res = rel_make_row(
-                        index,
-                        &*f,
-                        sr.rowcxt.as_ref(),
-                        &*heap_tid,
-                        row,
-                        &mut cells[..nc],
-                        opt_slice_mut(elems.as_mut_ptr().cast(), nc),
-                        Some(&mut key),
-                        true,
-                    )
-                    .and_then(|()| {
-                        rel_stage_add(index, &sr, &key, by, Some((&cells[..nc], opt_slice(elems.as_ptr().cast(), nc))))
-                    });
-                    pg_mcxt_reset(sr.rowcxt);
-                    res
+    let f = unsafe { sift_f2_rel(index) };
+    let index = unsafe { &*index };
+    crate::storage::root::root_call(index, || unsafe {
+        let sr = rel_stage_prep(index, &*f, &*heap_tid)?;
+        if by.provisional && sr.source == SIFT_STAGE_HEAP_REFS {
+            return crate::storage::l0::ops::stage::sift_r3_stage_queue_update(&mut *sr.stage.cast(), sr.tid, by);
+        }
+        let nc = (*f).ncols().max(1);
+        let mut key = [0u8; SIFT_BOUND_BYTES];
+        let n = index.column_count();
+        let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
+        STAGE_SCRATCH.with(|cell| -> Result<(), SiftError> {
+            let (cells, elems) = &mut *cell.borrow_mut();
+            if cells.len() < nc {
+                cells.resize(nc.max(16), CSiftCell::default());
+                elems.resize(nc.max(16), ptr::null_mut());
+            }
+            if sr.source == SIFT_STAGE_HEAP_REFS {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.rowcxt);
+                let res = rel_key_of(&*f, &mut cells[..nc], &mut key, |vals| {
+                    sift_pg_base::guard::host_out(0, |out, err| {
+                        super::super::leaf::f2r_key_values(
+                            sr.r,
+                            f.cast(),
+                            vals.as_mut_ptr().cast(),
+                            heap_tid.cast(),
+                            values.cast(),
+                            isnull,
+                            out,
+                            err,
+                        )
+                    })
                 })
-            })
-        });
-    }
+                .and_then(|()| rel_href_bounds(index, BoundsSource::Index(row), &key));
+                drop(_mcxt);
+                let res = res.and_then(|bounds| {
+                    by.row_bounds = &bounds;
+                    rel_stage_add(index, &sr, &key, by, None)
+                });
+                pg_mcxt_reset(sr.rowcxt);
+                return res;
+            }
+            let res = rel_make_row(
+                index,
+                &*f,
+                sr.rowcxt.as_ref(),
+                &*heap_tid,
+                row,
+                &mut cells[..nc],
+                opt_slice_mut(elems.as_mut_ptr().cast(), nc),
+                Some(&mut key),
+                true,
+            )
+            .and_then(|()| {
+                rel_stage_add(index, &sr, &key, by, Some((&cells[..nc], opt_slice(elems.as_ptr().cast(), nc))))
+            });
+            pg_mcxt_reset(sr.rowcxt);
+            res
+        })
+    });
 }
 pub extern "C" fn sift_f2_holds_rows(rel: &HostRel) -> bool {
     crate::storage::root::root_call_out(rel, false, || {

@@ -1,11 +1,11 @@
 use super::*;
 use crate::f2::consts::SIFT_SCOPE_READY;
 use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index};
-use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset};
 use crate::f2::storage::root::dml::track::track_readiness;
 use crate::f2::storage::root::entry::sift_rs_f2_check_objects;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ops::ControlFlow;
@@ -158,17 +158,13 @@ fn check_keys_impl(rel: &HostRel) -> Result<String, SiftError> {
     }
 }
 pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut HostRel) -> *mut c_char {
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            run_ffi(eb, || {
-                let text = check_keys_impl(&*rel)?;
-                let copy = pg_alloc_cur(text.len(), false)?;
-                sift_pg_base::guard::write_slice(copy, text.as_ref());
-                *out = copy.cast::<c_char>();
-                Ok(())
-            })
-        })
-    }
+    let rel = unsafe { &*rel };
+    crate::storage::root::root_call_out(rel, ptr::null_mut(), || {
+        let text = check_keys_impl(rel)?;
+        let copy = pg_alloc_cur(text.len(), false)?;
+        unsafe { sift_pg_base::guard::write_slice(copy, text.as_ref()) };
+        Ok(copy.cast::<c_char>())
+    })
 }
 /* ---- Heap TID check (preserves HeapTidTracker two-tier bitmap + sift_mem_trim_os) ---- */
 struct HeapCheckState {

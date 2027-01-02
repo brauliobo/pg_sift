@@ -4,10 +4,8 @@ use super::{
     sift_f2s3_cache_scope_map_write, sift_plan_card_replace, sift_plan_snapshot_account,
 };
 use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
-use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftCardStatsView, SiftF2ScopeLayout, SiftScopeBaseBins, SiftScopeMapMeasures};
@@ -119,12 +117,10 @@ pub unsafe fn sift_plan_scope_map_put(
         }
         let elem_sz = f2r_scope_map_size();
         if sr.scope_maps_ptr().is_null() {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                run_ffi(eb, || {
-                    let ptr = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx().cast(), n as usize * elem_sz, true)?.cast();
-                    sr.set_scope_maps(ptr, n);
-                    Ok(())
-                })
+            crate::storage::root::root_global_call(|| {
+                let ptr = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx().cast(), n as usize * elem_sz, true)?.cast();
+                sr.set_scope_maps(ptr, n);
+                Ok(())
             });
             sift_plan_snapshot_account(sr);
         }

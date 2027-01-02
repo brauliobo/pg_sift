@@ -16,8 +16,7 @@ use crate::f2::manifest::fsm::rehome_coalesce::{rehome_lists, sift_fsm_meta_move
 use crate::f2::manifest::fsm::rt_release::{meta_pool_drain, reclaim_rel};
 use crate::f2::manifest::fsm::shrink::{suffix_blocks, tail_lock, tail_shrink};
 use crate::f2::storage::abi::base::CRelFileLocator;
-use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
-use crate::guard::run_ffi;
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 
 use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relist};
 use super::move_ops::tail_move_pieces;
@@ -381,41 +380,24 @@ pub(super) fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(bool, bool
     }
 }
 
-/// # Safety
-/// `rel` must be open.
 pub fn sift_f2_reclaimable_blocks(rel: &HostRel, hw: u32, top: u32) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel.as_ptr(), 0u64, |out, eb| {
-            run_ffi(eb, || {
-                let mut host = RehomeHost::new(rel, None, 0);
-                let space = host.space()?;
-                *out = rehome::reclaimable(&mut host, &space, hw, top)?;
-                Ok(())
-            })
-        })
-    }
+    crate::storage::root::root_call_out(rel, 0u64, || {
+        let mut host = RehomeHost::new(rel, None, 0);
+        let space = host.space()?;
+        rehome::reclaimable(&mut host, &space, hw, top)
+    })
 }
 
-/// # Safety
-/// `rel` must be a valid open PostgreSQL `Relation`.
 pub fn sift_f2_tail_rehome_settled(rel: &HostRel) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let reason = (*sift_f2s3_tail_stats_ptr()).reason;
-        if reason.is_null() {
-            return false;
-        }
-        if CStr::from_ptr(reason).to_bytes() != b"complete" {
-            return false;
-        }
-
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
-            run_ffi(eb, || {
-                let mut host = RehomeHost::new(rel, None, 0);
-                *out = rehome::settled(&mut host)?;
-                Ok(())
-            })
-        })
+    let reason = unsafe { (*sift_f2s3_tail_stats_ptr()).reason };
+    if reason.is_null() {
+        return false;
     }
+    if unsafe { CStr::from_ptr(reason) }.to_bytes() != b"complete" {
+        return false;
+    }
+    crate::storage::root::root_call_out(rel, false, || {
+        let mut host = RehomeHost::new(rel, None, 0);
+        rehome::settled(&mut host)
+    })
 }

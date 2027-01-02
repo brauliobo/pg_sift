@@ -9,7 +9,6 @@ use crate::f2::storage::root::tail::prims::{
     SIFT_PART_EXT_REMOTE, SIFT_SCOPEREF_HELD, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current,
     sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_scope_root_read_try,
 };
-use crate::guard::run_ffi;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -17,7 +16,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 const CAT_COUNT: usize = NAMES.len();
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
 const PAGE_PAYLOAD_BYTES: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
@@ -334,14 +332,7 @@ fn with_insp_rel<T: Default>(
     for_granules: bool,
     f: impl FnOnce(&HostRel, &CInspRelInfo) -> Result<T, SiftError>,
 ) -> T {
-    unsafe {
-        pg_global::call_out(T::default(), |out, eb| {
-            run_ffi(eb, || {
-                *out = insp_open(relid, for_granules, f)?;
-                Ok(())
-            })
-        })
-    }
+    crate::storage::root::root_global_call_out(T::default(), || insp_open(relid, for_granules, f))
 }
 pub extern "C" fn sift_f2s3_inspect_breakdown_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, exact: bool) -> usize {
     with_insp_rel(relid, false, |rel, info| {

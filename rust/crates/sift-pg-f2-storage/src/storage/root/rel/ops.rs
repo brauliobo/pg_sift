@@ -5,12 +5,10 @@ use crate::abi::{
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
 use crate::f2::storage::common::{pg_rs_call, unsupported_err};
 use crate::f2::storage::root::leaf;
-use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Copy, Clone)]
 struct PendingHash {
     index: u32,
@@ -37,47 +35,41 @@ pub unsafe extern "C" fn sift_f2_init_rel(
     unsafe { pg_rs_call(index, |eb| sift_f2s3_relops_init_rel_try(index, r, names, eb)) };
 }
 pub extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
-    unsafe {
-        let items = PENDING_HASHES.with(|c| {
-            let mut v = c.borrow_mut();
-            if v.is_empty() {
-                return None;
-            }
-            if event == XACT_EVENT_PRE_PREPARE {
-                return Some(Vec::new());
-            }
-            Some(core::mem::take(&mut *v))
-        });
-        let Some(list) = items else {
-            return;
-        };
+    let items = PENDING_HASHES.with(|c| {
+        let mut v = c.borrow_mut();
+        if v.is_empty() {
+            return None;
+        }
         if event == XACT_EVENT_PRE_PREPARE {
-            PENDING_HASHES.with(|c| c.borrow_mut().clear());
-            pg_global::call(|eb| {
-                run_ffi(eb, || {
-                    Err(unsupported_err(
-                        "cannot PREPARE a transaction that renamed a column or changed the options of a sift_col index",
-                        "Commit the ALTER in its own transaction, then run the prepared work.",
-                    ))
-                })
-            });
-            return;
+            return Some(Vec::new());
         }
-        if event == XACT_EVENT_PRE_COMMIT {
-            pg_global::call(|eb| {
-                run_ffi(eb, || {
-                    let mut done = Vec::new();
-                    for p in list.iter().rev() {
-                        if p.superseded_by != 0 || done.contains(&p.index) {
-                            continue;
-                        }
-                        relops_write_hash(p.index, p.hash)?;
-                        done.push(p.index);
-                    }
-                    Ok(())
-                })
-            });
-        }
+        Some(core::mem::take(&mut *v))
+    });
+    let Some(list) = items else {
+        return;
+    };
+    if event == XACT_EVENT_PRE_PREPARE {
+        PENDING_HASHES.with(|c| c.borrow_mut().clear());
+        crate::storage::root::root_global_call(|| {
+            Err(unsupported_err(
+                "cannot PREPARE a transaction that renamed a column or changed the options of a sift_col index",
+                "Commit the ALTER in its own transaction, then run the prepared work.",
+            ))
+        });
+        return;
+    }
+    if event == XACT_EVENT_PRE_COMMIT {
+        crate::storage::root::root_global_call(|| {
+            let mut done = Vec::new();
+            for p in list.iter().rev() {
+                if p.superseded_by != 0 || done.contains(&p.index) {
+                    continue;
+                }
+                relops_write_hash(p.index, p.hash)?;
+                done.push(p.index);
+            }
+            Ok(())
+        });
     }
 }
 pub extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: u32, parent_subid: u32) {

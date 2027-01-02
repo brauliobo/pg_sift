@@ -19,11 +19,11 @@ use crate::f2::manifest::fsm::rt::alloc_below;
 use crate::f2::manifest::fsm::rt_release::reclaim_rel;
 use crate::f2::manifest::fsm::shrink::tail_shrink;
 use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2v_keeps_dead;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::root::pg_prims::{pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point};
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::opt_slice;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -245,26 +245,23 @@ pub fn sift_f2_tail_relocate_ex(
             idle.reason = c"idle".as_ptr();
             *sift_f2s3_tail_stats_ptr() = idle;
         }
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
-            run_ffi(eb, || {
-                let mut host = RelocateHost::new(&*rel, store, horizon);
-                let step = host.step_active()?;
-                let mut cursor = Cursor::default();
-                if step {
-                    sift_tail_cursor_get(rel.as_ptr(), &mut cursor);
-                }
-                let policy = Policy { skip_scope, keep_dead, skip_gen_from };
-                let mut skipped = false;
-                let more = relocate::relocate(&mut host, policy, &mut cursor, &mut skipped)?;
-                if step {
-                    sift_tail_cursor_set(rel.as_ptr(), &cursor);
-                }
-                if skipped && !lock_skipped.is_null() {
-                    *lock_skipped = true;
-                }
-                *out = more;
-                Ok(())
-            })
+        crate::storage::root::root_call_out(rel, false, || {
+            let mut host = RelocateHost::new(rel, store, horizon);
+            let step = host.step_active()?;
+            let mut cursor = Cursor::default();
+            if step {
+                sift_tail_cursor_get(rel.as_ptr(), &mut cursor);
+            }
+            let policy = Policy { skip_scope, keep_dead, skip_gen_from };
+            let mut skipped = false;
+            let more = relocate::relocate(&mut host, policy, &mut cursor, &mut skipped)?;
+            if step {
+                sift_tail_cursor_set(rel.as_ptr(), &cursor);
+            }
+            if skipped && !lock_skipped.is_null() {
+                *lock_skipped = true;
+            }
+            Ok(more)
         })
     }
 }
@@ -293,26 +290,23 @@ pub unsafe fn sift_tail_write_below_cut<T>(
     write_fn: sift_pg_base::callback::HostCallback,
     arg: &mut T,
 ) -> bool {
-    unsafe {
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
-            run_ffi(eb, || {
-                let max = want_blocks.min(SIFT_TAIL_MAX_PIECES) as usize;
-                let mut ext: Vec<CExtent> = if max > 0 { vec![FromZeros::new_zeroed(); max] } else { Vec::new() };
-                let n = if max > 0 { alloc_below(rel, want_blocks, cut, false, &mut ext)? as c_int } else { 0 };
-                let ext_ptr = if n > 0 { ext.as_ptr() } else { ptr::null() };
-                sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(
-                    rel.as_ptr(),
-                    ext_ptr,
-                    n,
-                    guard.map_or(ptr::null_mut(), |g| g.as_ptr().cast()),
-                    write_fn,
-                    ptr::from_mut(arg).cast()
-                ))?;
-                *out = n > 0;
-                Ok(())
-            })
-        })
-    }
+    crate::storage::root::root_call_out(rel, false, || {
+        let max = want_blocks.min(SIFT_TAIL_MAX_PIECES) as usize;
+        let mut ext: Vec<CExtent> = if max > 0 { vec![FromZeros::new_zeroed(); max] } else { Vec::new() };
+        let n = if max > 0 { alloc_below(rel, want_blocks, cut, false, &mut ext)? as c_int } else { 0 };
+        let ext_ptr = if n > 0 { ext.as_ptr() } else { ptr::null() };
+        unsafe {
+            sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(
+                rel.as_ptr(),
+                ext_ptr,
+                n,
+                guard.map_or(ptr::null_mut(), |g| g.as_ptr().cast()),
+                write_fn,
+                ptr::from_mut(arg).cast()
+            ))?
+        };
+        Ok(n > 0)
+    })
 }
 pub extern "C" fn sift_tail_slab_run_start(rel: &HostRel, high_water: u32) -> u32 {
     crate::storage::root::root_call_out(rel, high_water, || slab_run_start(rel, high_water))
