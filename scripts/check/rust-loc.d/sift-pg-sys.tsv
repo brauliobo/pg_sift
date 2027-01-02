@@ -1,4 +1,4 @@
-4415
+4436
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
@@ -25,3 +25,4 @@
 +772	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
 +73	postgres: am/table: port and delete dml.c into Rust
 +59	postgres: ast: port node.c to Rust and delete node.c
++21	postgres: rt: port 22 visibility, DSM/DSA, tablespace, and BM25 warning helpers from hooks.c to Rust (-193 C lines)

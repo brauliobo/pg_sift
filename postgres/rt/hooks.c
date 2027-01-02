@@ -112,12 +112,9 @@ static const relopt_parse_elt sift_relopt_tab[] = {
 	{"dead_rewrite_pct", RELOPT_TYPE_INT, offsetof(SiftOptions, dead_rewrite_pct)}, {"vacuum_truncate", RELOPT_TYPE_BOOL, offsetof(SiftOptions, vacuum_truncate)},
 };
 extern uint32 sift_relopt_kind;
+const void *sift_relopt_tab_ptr(void) { return sift_relopt_tab; }
+int sift_relopt_tab_len(void) { return (int) lengthof(sift_relopt_tab); }
 static void dir_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(2, ptr, 0); }
-static void flag_forget_cb(void *arg) { sift_rs_core_cb(5, arg, 0); }
-static void quarantine_xact_cb(XactEvent ev, void *arg) {
-	if (sift_xact_is_end(ev))
-		sift_rs_core_cb(6, arg, 0);
-}
 static void adjust_indexes(PlannerInfo *root pg_attribute_unused(), Oid relid pg_attribute_unused(), RelOptInfo *rel)
 {
 	const SiftCatalog *cat = sift_catalog();
@@ -173,18 +170,6 @@ SIFT_PG_LEAF(sift_entry_pg_catalog, (int32 arg_i320, uint32 *arg_u320, void *arg
 		ReleaseSysCacheList(cl);
 	}
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_result_set, (int32 arg_i320, void *arg_p0, void **arg_p1, void *arg_p2, uint64 *arg_u640, int32 *arg_i322, SiftErrBuf *err)) {
-	if (arg_i320 == 0)
-		InitMaterializedSRF(arg_p0, 0);
-	else if (arg_i320 == 1)
-		tuplestore_putvalues(((ReturnSetInfo *) ((FunctionCallInfo) arg_p0)->resultinfo)->setResult, ((ReturnSetInfo *) ((FunctionCallInfo) arg_p0)->resultinfo)->setDesc, (*arg_p1), arg_p2);
-	else if (arg_i320 == 2)
-		(*arg_u640) = (uint64) CStringGetTextDatum(arg_p0);
-	else {
-		(*arg_p1) = (void *) sift_relopt_tab;
-		(*arg_i322) = lengthof(sift_relopt_tab);
-	}
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_stats, (uint64 arg_u640, int32 arg_i320, uint64 arg_u641, uint32 arg_u320, uint32 arg_u321, uint64 *arg_u642, SiftErrBuf *err)) {
 	Datum		st3[3] = {Float8GetDatum(1.0), (Datum) arg_u640, Float8GetDatum(0.0)};
 	double sum = arg_i320 == SIFT_NAN_PL8 ? DatumGetFloat8(nan_call2(float8pl, (Datum) arg_u640, (Datum) arg_u641))
@@ -235,41 +220,6 @@ SIFT_PG_LEAF(sift_entry_pg_quarantine_mark, (void *arg_p0, int32 arg_i321, void 
 	sift_meta_quarantine_ops(pk)->quarantine_mark(idx, (pk.flags & SIFT_META_QUARANTINED) != 0, arg_i321, arg_p2);
 	(void) GetCurrentTransactionId();
 	CacheInvalidateRelcacheByRelid(RelationGetRelid(idx));
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_quarantine_worker, (int32 arg_i320, uint32 *arg_u320, void **arg_p0, void **arg_p1, bool *arg_b0, int32 *arg_i321, uint64 arg_u640, SiftErrBuf *err)) {
-	if (arg_i320 == 0)
-		sift_xact_callback(quarantine_xact_cb, NULL);
-	else if (arg_i320 == 1 && !sift_maint_register_worker_oid((*arg_u320), SIFT_WK_QUARANTINE, (*arg_p0)))
-		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId, .rel = (*arg_u320), .kind = SIFT_MK_QUARANTINE_MARK, .tier = SIFT_MAINT_TIER_DEFAULT});
-	else if (arg_i320 == 2)
-		(*arg_p1) = (void *) sift_index_ident((*arg_p0));
-	else if (arg_i320 == 3) {
-		for (MemoryContextCallback *cb = ((MemoryContext) (*arg_p0))->reset_cbs; cb != NULL; cb = cb->next)
-			(*arg_b0) |= cb->func == flag_forget_cb;
-		if (!(*arg_b0))
-			MemoryContextRegisterResetCallback((*arg_p0), (((MemoryContextCallback *) (*arg_p1))->func = flag_forget_cb, (*arg_p1)));
-	} else if (arg_i320 == 4) {
-		ErrorData  *ed = CopyErrorData();
-		const char *tx = ed->detail ? ed->detail : ed->message;
-		(*arg_i321) = ed->sqlerrcode;
-		if (tx != NULL && (*arg_p0) != NULL && arg_u640 > 1) {
-			int			clen = pg_mbcliplen(tx, strlen(tx), (int) arg_u640 - 1);
-			if (clen > 0)
-				memcpy((*arg_p0), tx, (Size) clen);
-		}
-		FreeErrorData(ed);
-	} else if (arg_i320 == 5)
-		(*arg_p1) = sift_may_inspect_rel((*arg_u320)) ? sift_try_open_listed((*arg_u320), AccessShareLock, &(*arg_b0)) : NULL;
-	else if (arg_i320 == 6)
-		relation_close((*arg_p0), AccessShareLock);
-	else if (arg_i320 == 7)
-		(*arg_u320) = sift_maint_worker_connect((Datum) arg_u640, (*arg_p0));
-	else if (arg_i320 == 8)
-		(SetCurrentStatementStartTimestamp(), StartTransactionCommand(), (*arg_p0) = sift_try_open_index((*arg_u320), RowExclusiveLock));
-	else if (arg_i320 == 9)
-		((*arg_p0) ? index_close((*arg_p0), RowExclusiveLock) : (void) 0, CommitTransactionCommand());
-	else if (arg_i320 == 10)
-		AbortCurrentTransaction();
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_named_segment, (void **arg_p2, void *arg_p0, uint64 arg_u640, void *arg_p1, bool *arg_b0, SiftErrBuf *err)) {
 	(*arg_p2) = sift_get_named_dsm_segment(arg_p0, (Size) arg_u640, arg_p1 ? (SiftDsmInit) arg_p1 : dir_init_cb, &(*arg_b0));

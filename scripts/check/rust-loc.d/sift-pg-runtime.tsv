@@ -1,4 +1,4 @@
-35958
+36755
 +19	bug fix: a panic in a callback that yields rows fails the query
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
 +4	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -22,3 +22,5 @@
 +4	runtime: maint,root: eliminate 20 ptr-arith sites and lift 15 unsafe fns to safe
 +11	postgres: am/text: port wbuf.c to Rust pg_am and delete C file
 +807	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
++791	postgres: rt: port 22 visibility, DSM/DSA, tablespace, and BM25 warning helpers from hooks.c to Rust (-193 C lines)
++1	postgres: rt: port 22 visibility, DSM/DSA, tablespace, and BM25 warning helpers from hooks.c to Rust (-193 C lines)

@@ -197,7 +197,12 @@ unsafe extern "C-unwind" fn stream_next_cb(
     let mut eb = SiftErrBuf::zero();
     // SAFETY: `arg` is a live `CSiftVis` pointer and `pb` holds a `u64` per-buffer data slot.
     unsafe {
-        let status = crate::csys::vis::sift_rs_vis_stream_next(arg.cast(), &raw mut blk, &raw mut seq, &raw mut eb);
+        let status = crate::csys::vis::sift_rs_vis_stream_next(
+            arg.cast::<CSiftVis>().as_mut(),
+            Some(&mut blk),
+            Some(&mut seq),
+            Some(&mut eb),
+        );
         if status != SiftStatus::Ok {
             let err = sift_pg_base::guard::err_from_buf(status, &eb);
             pg_ereport(pg_sys::ERROR, ERRCODE_INTERNAL_ERROR, &err.to_string(), None);

@@ -5,6 +5,11 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_host::pg_consts::{
+    SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
+};
+use sift_maint::sched::request::CMaintReq;
 use sift_pg_base::abi::shared_types::CCacheKind;
 use sift_pg_base::guard::{opt_cstr_bytes, opt_slice_mut, write_error};
 use sift_pg_base::pg::error::pg_ereport;
@@ -15,6 +20,7 @@ const TYPEFUNC_COMPOSITE: c_int = 1;
 const PROC_IN_VACUUM: u8 = 0x02;
 const VACUUM_OPTION_PARALLEL_BULKDEL: u8 = 1;
 const ERRCODE_INTERNAL_ERROR: SqlState = SqlState::new(b"XX000");
+const SIFT_WK_QUARANTINE: u32 = 9;
 
 #[unsafe(no_mangle)]
 pub static mut sift_relopt_kind: u32 = 0;
@@ -37,6 +43,166 @@ unsafe extern "C-unwind" {
         err_cx: pg_sys::MemoryContext,
         flags: c_int,
     ) -> *mut pg_sys::ErrorData;
+    fn sift_rs_core_cb(id: u32, a: *mut c_void, b: u64) -> u64;
+    fn sift_relopt_tab_ptr() -> *const c_void;
+    fn sift_relopt_tab_len() -> c_int;
+}
+
+unsafe extern "C-unwind" fn flag_forget_cb(arg: *mut c_void) {
+    // SAFETY: dispatches into the runtime core callback for quarantine flag reset.
+    unsafe {
+        let _ = sift_rs_core_cb(5, arg, 0);
+    }
+}
+
+unsafe extern "C" fn quarantine_xact_cb(ev: c_int, arg: *mut c_void) {
+    if matches!(
+        ev,
+        XACT_EVENT_COMMIT
+            | XACT_EVENT_ABORT
+            | XACT_EVENT_PREPARE
+            | XACT_EVENT_PARALLEL_COMMIT
+            | XACT_EVENT_PARALLEL_ABORT
+    ) {
+        // SAFETY: dispatches into the runtime core callback on xact end.
+        unsafe {
+            let _ = sift_rs_core_cb(6, arg, 0);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_entry_pg_result_set(
+    arg_i320: i32,
+    arg_p0: *mut c_void,
+    arg_p1: *mut *mut c_void,
+    arg_p2: *mut c_void,
+    arg_u640: *mut u64,
+    arg_i322: *mut i32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let res = pg_try_call(|| unsafe {
+        if arg_i320 == 0 {
+            pg_sys::InitMaterializedSRF(arg_p0.cast(), 0);
+        } else if arg_i320 == 1 {
+            let fc = arg_p0.cast::<pg_sys::FunctionCallInfoBaseData>();
+            let rsi = &*(*fc).resultinfo.cast::<pg_sys::ReturnSetInfo>();
+            pg_sys::tuplestore_putvalues(rsi.setResult, rsi.setDesc, (*arg_p1).cast(), arg_p2.cast());
+        } else if arg_i320 == 2 {
+            *arg_u640 = pg_sys::cstring_to_text(arg_p0.cast()) as usize as u64;
+        } else {
+            *arg_p1 = sift_relopt_tab_ptr().cast_mut();
+            *arg_i322 = sift_relopt_tab_len();
+        }
+    });
+    write_err_status(res, err)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_entry_pg_quarantine_worker(
+    arg_i320: i32,
+    arg_u320: *mut u32,
+    arg_p0: *mut *mut c_void,
+    arg_p1: *mut *mut c_void,
+    arg_b0: *mut bool,
+    arg_i321: *mut i32,
+    arg_u640: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let res = pg_try_call(|| unsafe {
+        match arg_i320 {
+            0 => {
+                crate::crt::dispatch::sift_xact_callback(Some(quarantine_xact_cb), ptr::null_mut());
+            }
+            1 => {
+                if !crate::maint::core_ops_req::sift_maint_register_worker_oid(
+                    *arg_u320,
+                    SIFT_WK_QUARANTINE,
+                    (*arg_p0).cast(),
+                ) {
+                    let req = CMaintReq {
+                        db: pg_sys::MyDatabaseId,
+                        rel: *arg_u320,
+                        kind: SIFT_MK_QUARANTINE_MARK,
+                        tier: SIFT_MAINT_TIER_DEFAULT,
+                        ..CMaintReq::default()
+                    };
+                    let _ = crate::maint::runtime::sift_maint_enqueue_here(Some(&req));
+                }
+            }
+            2 => {
+                *arg_p1 = crate::crt::host::memory_transactions::sift_index_ident((*arg_p0).cast()).cast_mut().cast();
+            }
+            3 => {
+                let cx = (*arg_p0).cast::<pg_sys::MemoryContextData>();
+                let mut cb = (*cx).reset_cbs;
+                while !cb.is_null() {
+                    if (*cb)
+                        .func
+                        .is_some_and(|f| ptr::fn_addr_eq(f, flag_forget_cb as unsafe extern "C-unwind" fn(*mut c_void)))
+                    {
+                        *arg_b0 = true;
+                    }
+                    cb = (*cb).next;
+                }
+                if !*arg_b0 {
+                    let mcb = (*arg_p1).cast::<pg_sys::MemoryContextCallback>();
+                    (*mcb).func = Some(flag_forget_cb);
+                    pg_sys::MemoryContextRegisterResetCallback(cx, mcb);
+                }
+            }
+            4 => {
+                let ed = pg_sys::CopyErrorData();
+                let tx = if !(*ed).detail.is_null() { (*ed).detail } else { (*ed).message };
+                *arg_i321 = (*ed).sqlerrcode;
+                if !tx.is_null() && !(*arg_p0).is_null() && arg_u640 > 1 {
+                    let bytes = opt_cstr_bytes(tx);
+                    let clen = pg_sys::pg_mbcliplen(tx, bytes.len() as c_int, (arg_u640 as c_int) - 1);
+                    if clen > 0 {
+                        let n = clen as usize;
+                        opt_slice_mut((*arg_p0).cast::<u8>(), n).copy_from_slice(&bytes[..n]);
+                    }
+                }
+                pg_sys::FreeErrorData(ed);
+            }
+            5 => {
+                *arg_p1 = if crate::crt::host::sql_inspect::sift_may_inspect_rel(*arg_u320) {
+                    crate::crt::host::sql_inspect::sift_try_open_listed(
+                        *arg_u320,
+                        pg_sys::AccessShareLock,
+                        Some(&mut *arg_b0),
+                    )
+                } else {
+                    ptr::null_mut()
+                };
+            }
+            6 => {
+                pg_sys::relation_close((*arg_p0).cast(), pg_sys::AccessShareLock);
+            }
+            7 => {
+                *arg_u320 = crate::maint::core_ops_req::sift_maint_worker_connect(
+                    arg_u640 as usize,
+                    (*arg_p0).cast::<core::mem::MaybeUninit<pg_sys::ErrorContextCallback>>().as_mut(),
+                );
+            }
+            8 => {
+                pg_sys::SetCurrentStatementStartTimestamp();
+                pg_sys::StartTransactionCommand();
+                *arg_p0 = crate::maint::core_ops_req::sift_try_open_index(*arg_u320, pg_sys::RowExclusiveLock).cast();
+            }
+            9 => {
+                if !(*arg_p0).is_null() {
+                    pg_sys::index_close((*arg_p0).cast(), pg_sys::RowExclusiveLock);
+                }
+                pg_sys::CommitTransactionCommand();
+            }
+            10 => {
+                pg_sys::AbortCurrentTransaction();
+            }
+            _ => {}
+        }
+    });
+    write_err_status(res, err)
 }
 
 fn write_err_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
