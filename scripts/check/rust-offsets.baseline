@@ -56,7 +56,6 @@
 1	postgres/buf/page/track.c	RootTrigger	13e326516e2c	C mirror
 1	postgres/buf/scope/options.c	CScopeReloptions	efaa0623b6a8	C mirror
 1	postgres/buf/wal/redo.c	CF2StatusFill	b9d6d4a28fcc	C mirror
-1	postgres/buf/store/agg.c	F2NodeView	d422141dbaa1	C mirror
 1	postgres/buf/tier/compact.c	CMaintQueue	dd7aa484394c	C mirror
 1	postgres/buf/tier/compact.c	CSiftCurl	9446f4110558	C mirror
 1	postgres/buf/wal/journal.c	CJrnlColRelCache	b4d885db25c5	C mirror

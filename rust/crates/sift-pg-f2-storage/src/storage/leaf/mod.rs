@@ -46,6 +46,7 @@ macro_rules! leaf_plain {
         impl super::$name {
             pub(super) fn run(mut self, _: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
                 let $r = &mut self;
+                #[allow(unused_unsafe)]
                 (unsafe { $body }, self)
             }
         }
@@ -161,10 +162,6 @@ pub fn pg_mcxt_mem_allocated(cx: &HostMemCtx) -> usize {
 unsafe extern "C" {
     #[link_name = "sift_f2agg_context_parent"]
     pub fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-    #[link_name = "sift_f2agg_context_huge"]
-    pub fn pg_mcxt_alloc_huge(cx: *mut HostMemCtx, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
-    #[link_name = "sift_f2agg_resize"]
-    pub fn pg_repalloc(ptr: *mut c_void, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
 }
 #[inline]
 pub fn pg_mcxt_alloc(
@@ -282,10 +279,103 @@ pub struct F2NodeView {
     pub use_or: bool,
 }
 pub fn node_view(node: Option<&sift_abi::PgNode>, strip: bool) -> F2NodeView {
-    unsafe extern "C" {
-        fn sift_f2_node_view(node: Option<&sift_abi::PgNode>, strip: bool, out: &mut F2NodeView);
+    use sift_pg_sys::pg::{self as pg, NodeTag};
+    let mut n = node.map_or(ptr::null(), |p| p.as_ptr().cast::<pg::Node>());
+    unsafe {
+        if strip {
+            while !n.is_null() && (*n).type_ == NodeTag::T_RelabelType {
+                n = (*n.cast::<pg::RelabelType>()).arg.cast();
+            }
+        }
+        let mut out = F2NodeView::default();
+        if n.is_null() {
+            return out;
+        }
+        let args: *mut pg::List;
+        match (*n).type_ {
+            NodeTag::T_Var => {
+                let v = &*n.cast::<pg::Var>();
+                return F2NodeView {
+                    kind: 1,
+                    varno: v.varno as i32,
+                    attno: i32::from(v.varattno),
+                    levels_up: v.varlevelsup as i32,
+                    type_id: v.vartype,
+                    collation: v.varcollid,
+                    unextended: v.varnullingrels.is_null(),
+                    ..out
+                };
+            }
+            NodeTag::T_Const => {
+                let v = &*n.cast::<pg::Const>();
+                return F2NodeView {
+                    kind: 2,
+                    value: v.constvalue as u64,
+                    type_id: v.consttype,
+                    const_len: i32::from(v.constlen),
+                    is_null: v.constisnull,
+                    by_value: v.constbyval,
+                    ..out
+                };
+            }
+            NodeTag::T_OpExpr => {
+                let v = &*n.cast::<pg::OpExpr>();
+                (out.kind, out.operator_id, out.function_id, out.collation, args) =
+                    (3, v.opno, v.opfuncid, v.inputcollid, v.args);
+            }
+            NodeTag::T_FuncExpr => {
+                let v = &*n.cast::<pg::FuncExpr>();
+                (out.kind, out.function_id, out.collation, args) = (4, v.funcid, v.inputcollid, v.args);
+            }
+            NodeTag::T_NullTest => {
+                let v = &*n.cast::<pg::NullTest>();
+                return F2NodeView {
+                    kind: 5,
+                    args: v.arg.cast(),
+                    test_kind: v.nulltesttype.0 as i32,
+                    row_test: v.argisrow,
+                    ..out
+                };
+            }
+            NodeTag::T_BoolExpr => {
+                let v = &*n.cast::<pg::BoolExpr>();
+                (out.kind, out.bool_op, args) = (6, v.boolop.0 as i32, v.args);
+            }
+            NodeTag::T_ScalarArrayOpExpr => {
+                let v = &*n.cast::<pg::ScalarArrayOpExpr>();
+                (out.kind, out.operator_id, out.collation, out.use_or, args) =
+                    (7, v.opno, v.inputcollid, v.useOr, v.args);
+            }
+            NodeTag::T_List => {
+                out.kind = 8;
+                args = n.cast_mut().cast();
+            }
+            NodeTag::T_Param => {
+                let v = &*n.cast::<pg::Param>();
+                return F2NodeView {
+                    kind: 9,
+                    type_id: v.paramtype,
+                    collation: v.paramcollid,
+                    param_kind: v.paramkind.0 as i32,
+                    param_id: v.paramid,
+                    typmod: v.paramtypmod,
+                    ..out
+                };
+            }
+            _ => return out,
+        }
+        if !args.is_null() {
+            let len = (*args).length;
+            out.args = args.cast();
+            out.count = len;
+            if len >= 1 {
+                out.first = (*(*args).elements).ptr_value;
+            }
+            if len >= 2 {
+                out.second = (*(*args).elements.add(1)).ptr_value;
+            }
+        }
+        out
+>>>>>>> a96478bb9d6 (storage: buf: port and delete postgres/buf/store/agg.c)
     }
-    let mut view = F2NodeView::default();
-    unsafe { sift_f2_node_view(node, strip, &mut view) };
-    view
 }

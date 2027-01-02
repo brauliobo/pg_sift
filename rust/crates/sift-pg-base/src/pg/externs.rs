@@ -134,7 +134,6 @@ unsafe extern "C" {
     ) -> *mut HostMemCtx;
     pub fn sift_f2e_pg_collation_ascii_lower(collid: u32, err: *mut SiftErrBuf) -> bool;
     pub fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool;
-    pub fn sift_f2e_pg_totals_phase_visit(which: c_int);
     pub fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
     pub fn sift_fsm_scanned_here(rel: *mut HostRel) -> bool;
     #[link_name = "sift_pg_try_call"]

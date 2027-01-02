@@ -13,7 +13,6 @@ sift_pg_base::pg_status! {
     #[link_name = "sift_pg_f2agg_pg_pp_note_stat_impl"]
     pub fn sift_pg_f2agg_pg_pp_note_stat_impl_24_7(s_0: i32);
     pub fn sift_pg_f2agg_float_overflow_error();
-    pub fn sift_pg_f2agg_sift_fail_corrupt(p_0: *mut core::ffi::c_char);
     pub fn sift_pg_f2agg_ereport(p_0: *mut core::ffi::c_char);
     pub fn sift_pg_f2agg_ereport_25_5();
 }

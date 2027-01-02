@@ -220,6 +220,27 @@ pub struct CrtHost {
     pub sift_extension_prepare: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), ()),
     pub sift_check_maintain: sift_pg_base::host_type!(c_unsafe, (u32), ()),
     pub sift_inspect_maintain_table_acl: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), ()),
+    pub sift_mem_init: sift_pg_base::host_type!(
+        c_unsafe,
+        (
+            *mut sift_pg_base::abi::engine::CMemTracker,
+            *const c_char,
+            *mut sift_abi::HostMemCtx,
+            bool,
+            c_int,
+            c_int,
+            c_int
+        ),
+        ()
+    ),
+    pub sift_mem_alloc: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut sift_pg_base::abi::engine::CMemTracker, *mut sift_abi::HostMemCtx, usize),
+        *mut c_void
+    ),
+    pub sift_mem_would_exceed:
+        sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_base::abi::engine::CMemTracker, usize), bool),
+    pub sift_default_btree_opfamily: sift_pg_base::host_type!(c_unsafe, (u32), u32),
     #[cfg(feature = "testing")]
     pub sift_resolve_resource_id: sift_pg_base::host_type!(rs_safe, (&[u8], &[u8]), Option<usize>),
     #[cfg(feature = "testing")]

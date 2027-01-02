@@ -7,8 +7,6 @@ use sift_f2_agg::pred_ext::{
     iin_hash_probe, iin_len_ok, iin_table_nslots, iprefix_test,
 };
 pub use sift_f2_agg::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES};
-#[cfg(all(feature = "host-pg", feature = "testing"))]
-use sift_pg_base::pg::externs::sift_f2e_pg_totals_phase_visit;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::{SiftArrImg, SiftArrStep};
@@ -16,7 +14,7 @@ use sift_shred::has_high_byte;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 #[inline]
 fn arr_phase_visit(which: c_int) {
-    unsafe { sift_f2e_pg_totals_phase_visit(which) };
+    sift_pg_f2_storage::storage::leaf::primitives::leaf_a_phase_visit(which);
 }
 #[cfg(not(all(feature = "host-pg", feature = "testing")))]
 #[inline]

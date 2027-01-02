@@ -72,11 +72,9 @@ pub(crate) struct Merge {
 /// The memory of a merge for each source.
 pub(crate) const HEAD_BYTES: usize = size_of::<Head>();
 #[cfg(feature = "testing")]
-use sift_pg_base::pg::externs::sift_f2e_pg_totals_phase_visit;
-#[cfg(feature = "testing")]
 #[inline]
 pub(crate) fn proj_phase_visit(which: c_int) {
-    unsafe { sift_f2e_pg_totals_phase_visit(which) };
+    sift_pg_f2_storage::storage::leaf::primitives::leaf_a_phase_visit(which);
 }
 #[cfg(not(feature = "testing"))]
 #[inline]

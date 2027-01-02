@@ -39,7 +39,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::leaf::primitives::{float_overflow_error, sift_fail_corrupt};
+use sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values;
 const EMPTY_AGG_DESC: sift_f2_agg::two_preagg::fold_engine::TwoAggDesc =
     sift_f2_agg::two_preagg::fold_engine::TwoAggDesc {
@@ -154,9 +154,7 @@ impl<'a> RsTwoFoldHost<'a> {
                     if let Some(e) = &f.key_err {
                         return Err(e.clone());
                     }
-                    return pg_try(|eb| {
-                        sift_fail_corrupt(c"sift: a dictionary code is past its dictionary".as_ptr().cast_mut(), eb)
-                    });
+                    return Err(SiftError::corrupt_data("sift: a dictionary code is past its dictionary"));
                 }
                 let fk = f.nkeys.max(0) as usize;
                 let row_keys = opt_slice(f.keys, nc * fk);
@@ -181,9 +179,7 @@ impl<'a> RsTwoFoldHost<'a> {
                     let sd =
                         f.shared_dim[i].as_ref().ok_or_else(|| SiftError::invariant("missing shared dimension"))?;
                     if !sd.ok {
-                        return pg_try(|eb| {
-                            sift_fail_corrupt(c"sift: a dictionary code is past its dictionary".as_ptr().cast_mut(), eb)
-                        });
+                        return Err(SiftError::corrupt_data("sift: a dictionary code is past its dictionary"));
                     }
                     staged |= 1u32 << (i as u32);
                     if sd.valid[cell as usize] != 0 {
@@ -606,13 +602,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 let set = &sd.sets[c as usize];
                 self.cur_vals = sd.values.as_ptr().add(set.offset as usize);
                 if set.count == u32::MAX {
-                    pg_try(|eb| {
-                        sift_fail_corrupt(
-                            c"sift: a list of distinct values is longer than its bytes".as_ptr().cast_mut(),
-                            eb,
-                        )
-                    })?;
-                    return Ok(0);
+                    return Err(SiftError::corrupt_data("sift: a list of distinct values is longer than its bytes"));
                 }
                 set.count
             } else if !f.sets.is_null() {
@@ -624,13 +614,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 };
                 self.cur_vals = f.values.add(set.offset as usize);
                 if set.count == u32::MAX {
-                    pg_try(|eb| {
-                        sift_fail_corrupt(
-                            c"sift: a list of distinct values is longer than its bytes".as_ptr().cast_mut(),
-                            eb,
-                        )
-                    })?;
-                    return Ok(0);
+                    return Err(SiftError::corrupt_data("sift: a list of distinct values is longer than its bytes"));
                 }
                 set.count
             } else {
@@ -650,15 +634,9 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 cnt
             };
             if n > cap {
-                pg_try(|eb| {
-                    sift_fail_corrupt(
-                        c"sift: a set of distinct values names more codes than its dictionary holds"
-                            .as_ptr()
-                            .cast_mut(),
-                        eb,
-                    )
-                })?;
-                return Ok(0);
+                return Err(SiftError::corrupt_data(
+                    "sift: a set of distinct values names more codes than its dictionary holds",
+                ));
             }
             self.cur_dict = if is_str { &raw const self.ctx.pb.ddict[d as usize] } else { ptr::null() };
             Ok(n)

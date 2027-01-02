@@ -2,7 +2,6 @@ use super::cache::{
     TwoSharedScanState, two_preagg_has_viable_stored, two_preagg_prune_stored_static, two_preagg_shared_flush_all,
     two_preagg_shared_reset_cache,
 };
-use crate::common::call_eb;
 use crate::preagg::elem_month::CSiftPreaggMonthPlan;
 use crate::proj::ctx::probe_first_granule;
 use crate::sink::core::sift_r3_rs_pull_begin;
@@ -22,7 +21,7 @@ use crate::two::fold::try_gran::two_preagg_try_granule_rs;
 use crate::two::preagg::{
     sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -303,7 +302,7 @@ pub(super) fn cov_add(
             cov.entries = if cov.entries.is_null() {
                 sift_f2pg_two_mcxt_alloc(None, bytes, 0, false)?.into_raw().cast()
             } else {
-                call_eb(|eb| sift_pg_f2_storage::storage::leaf::pg_repalloc(cov.entries.cast::<c_void>(), bytes, eb))?
+                sift_pg_base::pg::guard(|| sift_pg_sys::pg::repalloc(cov.entries.cast(), bytes))?
             }
             .cast::<CSiftTwoGranCov>();
             cov.cap = ncap;

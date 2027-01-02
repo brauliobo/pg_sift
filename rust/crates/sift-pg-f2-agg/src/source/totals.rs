@@ -281,8 +281,9 @@ fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool, SiftE
             let sums = sums_sl.as_ptr();
             let zlen = u64::from(ng) * zsz;
             let zoff = u64::from(phys as u32) * zlen;
-            let zbuf = crate::common::call_eb(|eb| {
-                sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc_huge(t.pcx, zlen as usize, eb)
+            let zbuf = sift_pg_base::pg::guard(|| {
+                let ctx = if t.pcx.is_null() { sift_pg_base::pg::mcxt_current() } else { t.pcx };
+                sift_pg_sys::pg::MemoryContextAllocExtended(ctx.cast(), zlen as usize, sift_pg_sys::pg::MCXT_ALLOC_HUGE)
             })?
             .cast::<SiftZone>();
             if !crate::common::call_eb(|eb| {

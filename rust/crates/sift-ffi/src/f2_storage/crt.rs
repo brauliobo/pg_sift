@@ -142,6 +142,10 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_extension_prepare: crate::sys::crt::host::memory_transactions::sift_extension_prepare,
     sift_check_maintain: crate::sys::crt::host::worker_par::sift_check_maintain,
     sift_inspect_maintain_table_acl: crate::sys::crt::host::sql::sift_inspect_maintain_table_acl,
+    sift_mem_init: crate::sys::crt::host::memory_transactions::sift_mem_init,
+    sift_mem_alloc: crate::sys::crt::host::memory_transactions::sift_mem_alloc,
+    sift_mem_would_exceed: crate::sys::crt::memtrack::sift_mem_would_exceed,
+    sift_default_btree_opfamily: crate::sys::crt::host::misc::sift_default_btree_opfamily,
     #[cfg(feature = "testing")]
     sift_resolve_resource_id: crate::sys::crt::host::cache_prog::resolve_resource_id,
     #[cfg(feature = "testing")]

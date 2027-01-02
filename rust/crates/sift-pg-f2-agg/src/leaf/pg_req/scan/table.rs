@@ -10,8 +10,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_f2_unnest_batch(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftF2ExtBatch);
     pub(crate) fn sift_pg_f2scan_derived_list_mvcc_ok(p_0: *mut sift_abi::handles::SiftDerivedListPart, p_1: *mut sift_abi::HostSnap, b_0: *mut bool);
     pub(crate) fn sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart);
-    #[link_name = "sift_pg_f2agg_mem_end"]
-    pub(crate) fn sift_pg_f2scan_mem_end(p_0: *mut sift_abi::HostMemTracker);
 }
 
 #[repr(C)]
@@ -21,6 +19,7 @@ struct CAggFuseOps {
 }
 
 pg_try_status_fns! {
+    pub(crate) sift_pg_f2scan_mem_end(p_0: *mut sift_abi::HostMemTracker) => (sift_pg_f2_storage::host::bindings().crt.sift_mem_end)(p_0.cast());
     pub(crate) sift_pg_f2scan_tbl_f2_vis_begin(p_0: *mut sift_abi::handles::SiftTblVis, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap) => sift_pg_table::f2::api_cache::sift_tbl_f2_vis_begin(p_0, p_1, p_2);
     pub(crate) sift_pg_f2scan_f2_deletes_heard(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::root::dml::track::sift_f2_deletes_heard(p_0, p_1, p_2);
     pub(crate) sift_pg_f2scan_agg_par_begin(p_0: *mut sift_abi::handles::SiftAggSpec, p_1: *mut sift_abi::handles::SiftAggGroup, p_2: *mut sift_abi::handles::SiftAggRows, p_3: *mut sift_abi::handles::SiftAggScanStats, p_4: *mut i32, p_5: *mut sift_abi::HostRel, p_6: *mut sift_abi::HostSnap, p_7: *mut *mut sift_abi::handles::SiftAggParScan) => *p_7 = sift_pg_agg_exec::par::threads_run::sift_agg_par_begin(p_0.cast(), p_1.cast(), p_2, p_3.cast(), p_4, p_5, p_6, ptr::null(), ptr::null_mut()).cast();
