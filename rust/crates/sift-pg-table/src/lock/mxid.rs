@@ -27,30 +27,34 @@ pub unsafe fn sift_rs_mx_live(s: &CSiftMxMembers, ignore_own: bool, is_cur: IsCu
 pub unsafe fn sift_rs_mx_held_mode(s: &CSiftMxMembers, is_cur: IsCurXidFn) -> c_int {
     unsafe { mxid::mx_held_mode(&s.values(), |x| is_cur(x)) }
 }
-pub unsafe extern "C" fn sift_rs_mx_lower_filter(
-    s: *const CSiftMxMembers,
+pub extern "C" fn sift_rs_mx_lower_filter(
+    s: Option<&CSiftMxMembers>,
     xid: u32,
     keep_mode: c_int,
-    dst: *mut CMultiXactMember,
-    out_n: *mut c_int,
+    dst: Option<sift_pg_base::pg::borrow::PgRef<'_, CMultiXactMember>>,
+    mut out_n: Option<&mut c_int>,
 ) -> bool {
+    if let Some(out) = out_n.as_deref_mut() {
+        *out = 0;
+    }
+    let (Some(m), Some(dst)) = (s, dst) else {
+        return false;
+    };
+    if m.n <= 0 || m.members.is_null() {
+        return false;
+    }
+    let n = m.n as usize;
     unsafe {
-        sift_pg_base::guard::write_opt(out_n, 0);
-        let Some(m) = s.as_ref() else {
-            return false;
-        };
-        if m.n <= 0 || m.members.is_null() || dst.is_null() {
-            return false;
-        }
-        let n = m.n as usize;
         let members = members_to_vec(opt_slice(m.members, n));
         let mut tmp = vec![PgMxMember::default(); n + 1];
         let (above, w) = mxid::mx_lower_filter(&members, xid, keep_mode, &mut tmp);
-        let out = opt_slice_mut(dst, n + 1);
+        let out = opt_slice_mut(dst.as_ptr(), n + 1);
         for (i, item) in tmp.iter().take(w).enumerate() {
             out[i] = CMultiXactMember { xid: item.xid, status: item.status };
         }
-        sift_pg_base::guard::write_opt(out_n, w as i32);
+        if let Some(out) = out_n {
+            *out = w as i32;
+        }
         above
     }
 }

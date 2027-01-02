@@ -349,10 +349,10 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
         });
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *mut sift_abi::handles::SiftF2Store) {
+pub extern "C" fn sift_tbl_f2_apply_key_order(rel: Option<&HostRel>, store: Option<&mut CSiftF2Store>) {
+    let (Some(rel), Some(st)) = (rel, store) else { return };
     unsafe {
-        tbl_pg_void(rel, || {
-            let st = &mut *store.cast::<CSiftF2Store>();
+        tbl_pg_void(rel.as_ptr(), || {
             st.nkey = 0;
             let spec_ptr = st.opts.key_order;
             if spec_ptr.is_null() {
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *
                     let ai = crate::f2::leaf_fast::attribute(attno, &*rel, None)?;
                     if sift_f2s_pair_types(ai.typid as u32, INT8OID)
                         && (*st.kinds.add(sc.member_leaf as usize) == SIFT_CELL_INT as i32
-                            || sift_f2_attr_lossless_str(store.cast(), ai.attr))
+                            || sift_f2_attr_lossless_str(ptr::from_mut(st).cast(), ai.attr))
                     {
                         st.spec.sort_flags[st.nkey as usize] = 0;
                         st.key_cols[st.nkey as usize] = sc.member_leaf as u16;
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut HostRel, store: *
                         return Ok(());
                     }
                 }
-                let pk = crate::f2::pg::primary_key(rel)?;
+                let pk = crate::f2::pg::primary_key(rel.as_ptr())?;
                 let first_pk = pk.attnum as i64;
                 if first_pk > 0 {
                     let ai = crate::f2::leaf_fast::attribute(first_pk, &*rel, None)?;

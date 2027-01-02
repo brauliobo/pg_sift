@@ -155,7 +155,7 @@ fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
 pub unsafe extern "C" fn sift_tbl_is_f2_oid(relid: u32) -> bool {
     unsafe { tbl_pg_val(ptr::null_mut(), || Ok(oid_is_f2_pair(relid)?.0)) }
 }
-pub unsafe extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
+pub extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let (f2, is_s) = oid_is_f2_pair(relid)?;
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
         })
     }
 }
-pub unsafe fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid: u32) {
+pub fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid: u32) {
     let notify = |id: u32| -> Result<(), SiftError> {
         if id == INVALID_OID || !crate::f2::pg::relation_exists(id)? {
             return Ok(());

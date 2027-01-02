@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::LockMode;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt as _};
 use sift_table_f1::options::{OPTION_NAMES, format_int_text};
 use std::borrow::Cow;
 use std::ffi::{CStr, CString};
@@ -108,16 +109,16 @@ pub unsafe extern "C" fn sift_tbl_f1_option_default(name: *const c_char, setting
 fn edit_lock(paths: bool) -> LockMode {
     if paths { LockMode::ACCESS_EXCLUSIVE } else { LockMode::SHARE_UPDATE_EXCLUSIVE }
 }
-pub unsafe extern "C" fn sift_tbl_set_option_rs(relid: u32, name: *const c_char, val: *const c_char) {
+pub extern "C" fn sift_tbl_set_option_rs(relid: u32, name: Option<PgRef<'_, c_char>>, val: Option<PgRef<'_, c_char>>) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let name = if name.is_null() { c"" } else { CStr::from_ptr(name) };
-            let value = if val.is_null() { c"" } else { CStr::from_ptr(val) };
+            let name = name.map_or(c"", |p| CStr::from_ptr(p.as_ptr()));
+            let value = val.map_or(c"", |p| CStr::from_ptr(p.as_ptr()));
             let (rel, _, check) = opt_rel_open(relid, Some(c"sift.table_set_option()"), edit_lock(name == c"paths"))?;
             if check {
                 let ops = pg::format_ops(rel.as_ptr())?;
                 let mut why: *const c_char = ptr::null();
-                if !pg::option_check(ops, rel.as_ptr(), name.as_ptr(), val, (&raw mut why).cast())? {
+                if !pg::option_check(ops, rel.as_ptr(), name.as_ptr(), val.as_ptr(), (&raw mut why).cast())? {
                     let nstr = name.to_str().unwrap_or("");
                     let rname = leaf_fast::relation_name(&rel);
                     let w = cstr_str(why);
@@ -157,10 +158,10 @@ fn require_option(rel: &HostRel, known: bool, name: &CStr) -> Result<(), SiftErr
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_char) {
+pub extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: Option<PgRef<'_, c_char>>) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let name = (!name.is_null()).then(|| CStr::from_ptr(name));
+            let name = name.map(|p| CStr::from_ptr(p.as_ptr()));
             let paths = name.is_none_or(|n| n == c"paths");
             let (rel, known, _) = opt_rel_open(relid, Some(c"sift.table_reset_option()"), edit_lock(paths))?;
             if let Some(key) = name {
@@ -173,27 +174,29 @@ pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_cha
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
+pub extern "C" fn sift_tbl_opt_stored_rs(
     relid: u32,
-    name: *const c_char,
+    name: Option<PgRef<'_, c_char>>,
     effective: bool,
-) -> *mut sift_abi::handles::Varlena {
+) -> Option<PgRef<'static, sift_abi::handles::Varlena>> {
     unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
-            let name = if name.is_null() { c"" } else { CStr::from_ptr(name) };
-            let (rel, known, _) = opt_rel_open(relid, None, LockMode::ACCESS_SHARE)?;
-            require_option(&rel, known, name)?;
-            opt_require_any_priv(&rel)?;
-            if let Some(stored) = config_get_rs(relid, name)? {
-                return pg::option_text(stored.as_ptr());
-            }
-            if !effective {
-                return Ok(ptr::null_mut());
-            }
-            let mut setting: *const c_char = ptr::null();
-            let d = pg::option_default(pg::format_ops(rel.as_ptr())?, name.as_ptr(), (&raw mut setting).cast())?;
-            if d.is_null() { Ok(ptr::null_mut()) } else { pg::option_text(d) }
-        })
-        .cast()
+        PgRef::from_raw(
+            tbl_pg_val(ptr::null_mut(), || {
+                let name = name.map_or(c"", |p| CStr::from_ptr(p.as_ptr()));
+                let (rel, known, _) = opt_rel_open(relid, None, LockMode::ACCESS_SHARE)?;
+                require_option(&rel, known, name)?;
+                opt_require_any_priv(&rel)?;
+                if let Some(stored) = config_get_rs(relid, name)? {
+                    return pg::option_text(stored.as_ptr());
+                }
+                if !effective {
+                    return Ok(ptr::null_mut());
+                }
+                let mut setting: *const c_char = ptr::null();
+                let d = pg::option_default(pg::format_ops(rel.as_ptr())?, name.as_ptr(), (&raw mut setting).cast())?;
+                if d.is_null() { Ok(ptr::null_mut()) } else { pg::option_text(d) }
+            })
+            .cast(),
+        )
     }
 }

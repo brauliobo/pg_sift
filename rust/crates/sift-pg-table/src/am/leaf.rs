@@ -7,7 +7,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt as _};
 use sift_pg_base::sys::pg::{HeapTupleData, MinimalTupleData};
 pub fn sift_cat_oid_rs(relname: &core::ffi::CStr) -> Result<u32, SiftError> {
     let nsp = crate::f2::pg::namespace_oid(c"sift".as_ptr())?;
@@ -184,31 +184,31 @@ pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallInfo) -> *mut HeapTupleData {
+pub extern "C" fn sift_tbl_paths_trg_rs(
+    fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>,
+) -> Option<PgRef<'static, HeapTupleData>> {
     unsafe {
-        let mut old_id: u32 = INVALID_OID;
-        let mut new_id: u32 = INVALID_OID;
-        let mut is_upd = false;
+        let (mut old_id, mut new_id, mut is_upd) = (INVALID_OID, INVALID_OID, false);
         let ret = tbl_pg_ptr(ptr::null_mut(), || {
-            let a = crate::f2::pg::read_trigger(fcinfo, false)?;
-            old_id = a.old_id;
-            new_id = a.new_id;
-            is_upd = a.updated;
+            let a = crate::f2::pg::read_trigger(fcinfo.as_ptr(), false)?;
+            (old_id, new_id, is_upd) = (a.old_id, a.new_id, a.updated);
             Ok(a.tuple.cast())
         });
         sift_tbl_paths_trg_notify(old_id, is_upd, new_id);
-        ret
+        PgRef::from_raw(ret)
     }
 }
-pub unsafe extern "C" fn sift_tblref_in_rs(
-    input: *const c_char,
-    context: *mut sift_abi::PgNode,
-    is_null: *mut bool,
+pub extern "C" fn sift_tblref_in_rs(
+    input: Option<PgRef<'_, c_char>>,
+    context: Option<PgRef<'_, sift_abi::PgNode>>,
+    is_null: Option<&mut bool>,
 ) -> u32 {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let ns = crate::f2::pg::qualified_name(input, context)?;
-            *is_null = ns.is_null();
+            let ns = crate::f2::pg::qualified_name(input.as_ptr(), context.as_ptr())?;
+            if let Some(out) = is_null {
+                *out = ns.is_null();
+            }
             if ns.is_null() {
                 return Ok(INVALID_OID);
             }
@@ -217,12 +217,12 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
         })
     }
 }
-pub unsafe extern "C" fn sift_table_option_values_trg_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> *mut sift_pg_base::sys::pg::HeapTupleData {
+pub extern "C" fn sift_table_option_values_trg_rs(
+    fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>,
+) -> Option<PgRef<'static, HeapTupleData>> {
     unsafe {
-        tbl_pg_ptr(ptr::null_mut(), || {
-            let a = crate::f2::pg::read_trigger(fcinfo, true)?;
+        PgRef::from_raw(tbl_pg_ptr(ptr::null_mut(), || {
+            let a = crate::f2::pg::read_trigger(fcinfo.as_ptr(), true)?;
             let (old_rel, new_rel, is_upd) = (a.old_id, a.new_id, a.updated);
             if is_upd && old_rel != INVALID_OID {
                 opt_invalidate_rs(old_rel)?;
@@ -233,17 +233,17 @@ pub unsafe extern "C" fn sift_table_option_values_trg_rs(
             }
             opt_invalidate_rs(cur_rel)?;
             Ok(a.tuple.cast())
-        })
+        }))
     }
 }
-pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
+pub extern "C" fn sift_table_options_rs(fcinfo: Option<PgRef<'_, sift_abi::HostCallInfo>>, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let (table, _, _) = opt_rel_open(relid, None, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
             opt_require_any_priv(&table)?;
             let rel = table.as_ptr();
             let ops = crate::f2::pg::format_ops(rel)?;
-            let init = crate::f2::pg::option_names(fcinfo, rel)?;
+            let init = crate::f2::pg::option_names(fcinfo.as_ptr(), rel)?;
             for i in 0..(init.count as i64) {
                 let item = crate::f2::pg::option_name(init.names, i as i32)?;
                 let name_cstr: *const c_char = item.name.cast();
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
                 let mut setting: *const c_char = ptr::null();
                 let def = crate::f2::pg::option_default(ops, name_cstr, (&raw mut setting).cast())?;
                 crate::f2::tuple::put_option(
-                    &*fcinfo,
+                    &*fcinfo.as_ptr(),
                     stored.as_deref(),
                     core::ffi::CStr::from_ptr(def.cast()),
                     (!setting.is_null()).then(|| core::ffi::CStr::from_ptr(setting)),

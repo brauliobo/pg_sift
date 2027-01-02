@@ -226,33 +226,36 @@ pub fn sift_tbl_f2_record_delete(rel: &sift_abi::HostRel, tid: u64, cid: u32, ch
         });
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
-    rel: *mut sift_abi::HostRel,
-    tid: *mut CItemPointerData,
-    snapshot: *mut sift_abi::HostSnap,
-    slot: *mut sift_abi::HostSlot,
+pub extern "C" fn sift_tbl_f2_tuple_lock(
+    rel: Option<&sift_abi::HostRel>,
+    tid: Option<&mut CItemPointerData>,
+    snapshot: Option<&sift_abi::HostSnap>,
+    slot: Option<&sift_abi::HostSlot>,
     cid: u32,
     mode: c_int,
     wait_policy: c_int,
     flags: u8,
-    tmfd: *mut TM_FailureData,
+    tmfd: Option<&mut TM_FailureData>,
 ) -> c_int {
+    let (Some(rel), Some(tid), Some(slot), Some(tmfd)) = (rel, tid, slot, tmfd) else {
+        return 0;
+    };
     unsafe {
-        tbl_pg_val(rel, || {
-            lrow_stage_flush_try(&*rel)?;
+        tbl_pg_val(rel.as_ptr(), || {
+            lrow_stage_flush_try(rel)?;
             let mut cur = *tid;
             let mut traversed = false;
             let mut at_latest = false;
-            let mut ctx = RowLockCtx { rel: &*rel, mode, wait_policy, tmfd: &mut *tmfd };
+            let mut ctx = RowLockCtx { rel, mode, wait_policy, tmfd };
             loop {
                 let mut waited = false;
-                let res = ctx.lock_row(cur.to_u64(), snapshot.as_ref(), cid, !at_latest, None, &mut waited, None)?;
+                let res = ctx.lock_row(cur.to_u64(), snapshot, cid, !at_latest, None, &mut waited, None)?;
                 ctx.tmfd.traversed = traversed;
                 if res == TM_BEING_MODIFIED && wait_policy == LOCK_WAIT_SKIP {
                     return Ok(TM_WOULD_BLOCK);
                 }
                 if res == TM_BEING_MODIFIED {
-                    let rname = cstr_str(sift_r3_host_rel_name(rel));
+                    let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                     return Err(raise_pg_err(
                         TABLE_ERR_LOCK_NOT_AVAILABLE,
                         &format!("could not obtain lock on row in relation \"{rname}\""),
@@ -288,7 +291,9 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                 }
                 if res == TM_OK {
                     let _ = TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
-                    lrow_fetch_and_ack_try(&*rel, cur, &*snapshot, &*slot, cid, at_latest, flags)?;
+                    if let Some(snap) = snapshot {
+                        lrow_fetch_and_ack_try(rel, cur, snap, slot, cid, at_latest, flags)?;
+                    }
                     ctx.tmfd.ctid = cur.into();
                     *tid = cur;
                 }

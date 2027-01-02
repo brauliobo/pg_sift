@@ -6,7 +6,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt as _};
 use sift_pg_base::pg::wal::{WalRecord, WalText};
 use sift_pg_sys::pg::{HeapTupleData, MinimalTupleData};
 use sift_table_am::wal::{
@@ -165,20 +165,21 @@ pub fn log_change(
 pub extern "C" fn sift_tbl_wal_rm_identify(info: u8) -> *const c_char {
     sift_rs_tbl_wal_identify(info).map_or(ptr::null(), core::ffi::CStr::as_ptr)
 }
-pub unsafe extern "C" fn sift_tbl_wal_rm_desc(
-    buf: *mut sift_abi::ffi::CStringInfoData,
-    record: *mut sift_pg_sys::pg::XLogReaderState,
+pub extern "C" fn sift_tbl_wal_rm_desc(
+    buf: Option<PgRef<'_, sift_abi::ffi::CStringInfoData>>,
+    record: Option<PgRef<'_, sift_pg_sys::pg::XLogReaderState>>,
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     unsafe {
-        let (mut text, record) = (WalText::new(buf.cast()), WalRecord::new(record.cast()));
+        let (mut text, record) = (WalText::new(buf.as_ptr().cast()), WalRecord::new(record.as_ptr().cast()));
         tbl_pg_void(ptr::null_mut(), || text.push(&sift_rs_tbl_wal_desc(record.op(), record.data())));
     }
 }
-pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
-    ctx: *mut sift_pg_sys::pg::LogicalDecodingContext,
-    buf: *mut sift_pg_sys::pg::XLogRecordBuffer,
+pub extern "C" fn sift_tbl_wal_rm_decode(
+    ctx: Option<PgRef<'_, sift_pg_sys::pg::LogicalDecodingContext>>,
+    buf: Option<PgRef<'_, sift_pg_sys::pg::XLogRecordBuffer>>,
 ) {
+    let buf = buf.as_ptr();
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let record = WalRecord::new(sift_table_pg_buffer_record(buf).cast());
@@ -188,7 +189,7 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
                 return Ok(());
             }
             let action = sift_rs_tbl_wal_action(info);
-            crate::f2::pg::enqueue_change(ctx, buf, action)?;
+            crate::f2::pg::enqueue_change(ctx.as_ptr(), buf, action)?;
             Ok(())
         })
     };

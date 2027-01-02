@@ -68,65 +68,68 @@ pub fn sift_col_delta_sorted_gens(parts: impl Iterator<Item = u64>) -> Vec<u64> 
     gens.sort_unstable();
     gens
 }
-pub unsafe extern "C" fn sift_partition_check(r: *mut sift_abi::HostRel, e: *const SiftPartitionEntry) {
+pub extern "C" fn sift_partition_check(r: Option<&sift_abi::HostRel>, e: Option<&SiftPartitionEntry>) {
+    let (Some(r), Some(e)) = (r, e) else { return };
     unsafe {
-        crate::common::tbl_pg_void(r.cast(), || {
-            crate::leaf::cd_disk::cdxl_check_try(&*r, &*e.cast())?;
-            let rel = sift_pg_base::pg::vacuum::VacuumRel::new(r);
-            Ok(crate::leaf::vac::oldest::check_partition_oldest(rel, &*e.cast())?)
+        crate::common::tbl_pg_void(r.as_ptr().cast(), || {
+            crate::leaf::cd_disk::cdxl_check_try(r, &*ptr::from_ref(e).cast())?;
+            let rel = sift_pg_base::pg::vacuum::VacuumRel::new(r.as_ptr());
+            Ok(crate::leaf::vac::oldest::check_partition_oldest(rel, &*ptr::from_ref(e).cast())?)
         })
     };
 }
-pub unsafe extern "C" fn sift_col_delta_chain_extents(c: *const CSiftColDeltaChain, n: *mut c_int) -> *mut CSiftExtent {
+pub extern "C" fn sift_col_delta_chain_extents(
+    c: Option<&CSiftColDeltaChain>,
+    n: Option<&mut c_int>,
+) -> *mut CSiftExtent {
+    let (Some(c), Some(n)) = (c, n) else { return ptr::null_mut() };
     unsafe {
         crate::common::tbl_pg_val(ptr::null_mut(), || {
-            let extents = sift_rs_col_delta_chain_extents(&*sift_pg_base::pg::mcxt_current(), &*c)?;
+            let extents = sift_rs_col_delta_chain_extents(&*sift_pg_base::pg::mcxt_current(), c)?;
             *n = extents.len() as c_int;
             Ok(extents.into_raw().cast())
         })
     }
 }
-pub unsafe extern "C" fn sift_cddir_chain_entries(
-    a: *const CSiftColDeltaAnchor,
-    r: *const CSiftColDeltaPageReader,
-    e: *mut *mut CSiftColDeltaDirEntry,
-    db: *mut *mut u32,
-    nd: *mut c_int,
+pub extern "C" fn sift_cddir_chain_entries(
+    a: Option<&CSiftColDeltaAnchor>,
+    r: Option<&CSiftColDeltaPageReader>,
+    e: Option<&mut *mut CSiftColDeltaDirEntry>,
+    db: Option<&mut *mut u32>,
+    nd: Option<&mut c_int>,
 ) -> *const c_char {
+    let (Some(a), Some(r), Some(db), Some(nd)) = (a, r, db, nd) else { return ptr::null() };
     unsafe {
         crate::common::tbl_pg_val(ptr::null_mut(), || {
-            let res = sift_rs_cddir_read_dir_chain(&*a, &*r, false)?;
-            *db = res.dir_blks;
-            *nd = res.ndir;
-            if res.why.is_null() && !e.is_null() {
-                *e = res.entries;
+            let res = sift_rs_cddir_read_dir_chain(a, r, false)?;
+            (*db, *nd) = (res.dir_blks, res.ndir);
+            if res.why.is_null() {
+                e.map(|p| *p = res.entries);
             }
             Ok(res.why)
         })
     }
 }
-pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
-    a: *const CSiftColDeltaAnchor,
-    r: *const CSiftColDeltaPageReader,
-    e: *mut *mut CSiftColDeltaDirEntry,
-    c: *mut *mut CSiftCdCoverage,
-    nc: *mut u32,
-    comp: *mut bool,
-    db: *mut *mut u32,
-    nd: *mut c_int,
+pub extern "C" fn sift_cddir_chain_entries_cov(
+    a: Option<&CSiftColDeltaAnchor>,
+    r: Option<&CSiftColDeltaPageReader>,
+    e: Option<&mut *mut CSiftColDeltaDirEntry>,
+    c: Option<&mut *mut CSiftCdCoverage>,
+    nc: Option<&mut u32>,
+    comp: Option<&mut bool>,
+    db: Option<&mut *mut u32>,
+    nd: Option<&mut c_int>,
 ) -> *const c_char {
+    let (Some(a), Some(r), Some(db), Some(nd)) = (a, r, db, nd) else { return ptr::null() };
     unsafe {
         crate::common::tbl_pg_val(ptr::null_mut(), || {
-            let res = sift_rs_cddir_read_dir_chain(&*a, &*r, !c.is_null())?;
-            *db = res.dir_blks;
-            *nd = res.ndir;
-            if !c.is_null() {
-                *c = res.cov;
-                *nc = res.ncov;
-                *comp = res.cov_complete;
+            let res = sift_rs_cddir_read_dir_chain(a, r, c.is_some())?;
+            (*db, *nd) = (res.dir_blks, res.ndir);
+            if let (Some(c), Some(nc), Some(comp)) = (c, nc, comp) {
+                (*c, *nc, *comp) = (res.cov, res.ncov, res.cov_complete);
             }
-            if res.why.is_null() && !e.is_null() {
-                *e = res.entries;
+            if res.why.is_null() {
+                e.map(|p| *p = res.entries);
             }
             Ok(res.why)
         })

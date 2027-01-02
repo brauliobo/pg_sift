@@ -15,6 +15,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt as _};
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::wal::{RedoRead, WalField, WalRecord, WalText, describe};
 use sift_pg_base::wal_record;
@@ -339,21 +340,21 @@ fn cddir_append_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_delta_append_redo(reader: *mut XLogReaderState) {
+pub extern "C" fn sift_col_delta_append_redo(reader: Option<PgRef<'_, XLogReaderState>>) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
     unsafe {
-        let record = WalRecord::new(reader.cast());
+        let record = WalRecord::new(reader.as_ptr().cast());
         let redo = if record.op() == SIFT_XLOG_CDDIR_APPEND { cddir_append_redo } else { col_delta_append_redo };
         crate::common::tbl_pg_void(ptr::null_mut(), || redo(record));
     }
 }
-pub unsafe extern "C" fn sift_col_delta_append_desc(
-    text: *mut sift_pg_sys::pg::StringInfoData,
-    reader: *mut XLogReaderState,
+pub extern "C" fn sift_col_delta_append_desc(
+    text: Option<PgRef<'_, sift_pg_sys::pg::StringInfoData>>,
+    reader: Option<PgRef<'_, XLogReaderState>>,
 ) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     unsafe {
-        let (mut text, record) = (WalText::new(text.cast()), WalRecord::new(reader.cast()));
+        let (mut text, record) = (WalText::new(text.as_ptr().cast()), WalRecord::new(reader.as_ptr().cast()));
         crate::common::tbl_pg_void(ptr::null_mut(), || text.push(&describe_append(record)));
     }
 }

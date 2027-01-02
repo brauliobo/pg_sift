@@ -70,24 +70,29 @@ pub fn rewrite_source_impl(rel: &sift_abi::HostRel) -> Result<u32, SiftError> {
     };
     Ok(cand)
 }
-pub unsafe extern "C" fn sift_check_alter_table_deps(parse: *mut sift_abi::PgNode, named: u32, lock: c_int) {
+pub extern "C" fn sift_check_alter_table_deps(
+    parse: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    named: u32,
+    lock: c_int,
+) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             if named == INVALID_OID {
                 return Ok(());
             }
-            let Some(node) = sift_pg_base::pg::borrow::PgRef::from_raw(parse.cast()) else {
+            let Some(node) = parse else {
                 return Ok(());
             };
             check_alter_deps_leaf(node, named, lock)
         })
     };
 }
-pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut sift_abi::HostCallInfo) {
+pub extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: Option<&sift_abi::HostCallInfo>) {
+    let Some(fcinfo) = fcinfo else { return };
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let prepared_drop = UTIL_STATE.with(|c| c.borrow().prepared_drop);
-            let not_evtrig = derived_ddl_dispatch(&*fcinfo, PgRef::from_raw(prepared_drop.cast()))?;
+            let not_evtrig = derived_ddl_dispatch(fcinfo, PgRef::from_raw(prepared_drop.cast()))?;
             if not_evtrig {
                 return Err(raise_pg_err(
                     TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
@@ -122,20 +127,19 @@ impl Drop for UtilityFinallyGuard {
         UTIL_STATE.with(|c| *c.borrow_mut() = self.prev_state);
     }
 }
-pub unsafe extern "C" fn sift_tbl_utility_run_entry(
-    pstmt: *mut PlannedStmt,
-    parse: *mut sift_abi::PgNode,
-    query: *const c_char,
+pub extern "C" fn sift_tbl_utility_run_entry(
+    pstmt: Option<PgRef<'_, PlannedStmt>>,
+    parse: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    query: Option<PgRef<'_, c_char>>,
     readonly: bool,
     context: c_int,
-    params: *mut ParamListInfoData,
-    env: *mut QueryEnvironment,
-    dest: *mut c_void,
-    qc: *mut QueryCompletion,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+    env: Option<PgRef<'_, QueryEnvironment>>,
+    dest: Option<PgRef<'_, sift_abi::PgNode>>,
+    qc: Option<PgRef<'_, QueryCompletion>>,
 ) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let parse = sift_pg_base::pg::borrow::PgRef::from_raw(parse.cast());
             let pre = run_prepare_leaf(parse)?;
             let rebuilt = rebind_read(pre.reindex)?;
             let brin = brin_check_leaf(parse)?;
@@ -162,7 +166,16 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
                     s.prepared_drop = pre.drop_ptr;
                     s.vacuum_full_rewrite = prev_state.vacuum_full_rewrite || pre.is_vacuum_full;
                 });
-                crate::f2::pg::utility_next(pstmt, query, params, env, dest, qc, readonly, context)?;
+                crate::f2::pg::utility_next(
+                    pstmt.as_ptr(),
+                    query.as_ptr(),
+                    params.as_ptr(),
+                    env.as_ptr(),
+                    dest.as_ptr().cast(),
+                    qc.as_ptr(),
+                    readonly,
+                    context,
+                )?;
             }
             rebind_rebuilt(&rebuilt)?;
             refresh_deferred_derived(&deferred_derived)?;

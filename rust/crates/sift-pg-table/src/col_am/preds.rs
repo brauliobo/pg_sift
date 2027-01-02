@@ -112,34 +112,31 @@ pub unsafe fn sift_rs_col_handed_sel(
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_pred_handed_sel_try(root, path.cast(), infix, out_sel, eb)) }
 }
-pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
-    pat: *const c_char,
+pub extern "C" fn sift_rs_col_like_handed_pattern(
+    pat: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
     len: c_int,
     infix: bool,
-    out_pat: *mut *mut c_char,
-    out_kind: *mut c_int,
-    err: *mut SiftErrBuf,
+    out_pat: Option<&mut *mut c_char>,
+    out_kind: Option<&mut c_int>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let pat_bytes = if pat.is_null() || len <= 0 {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(pat.cast::<u8>(), len.max(0) as usize)
+        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+            let (Some(out_pat), Some(out_kind)) = (out_pat, out_kind) else { return Ok(()) };
+            let pat_bytes = match pat {
+                Some(p) if len > 0 => sift_pg_base::guard::opt_slice(p.as_ptr().cast::<u8>(), len.max(0) as usize),
+                _ => &[],
             };
             let mut buf = vec![0u8; pat_bytes.len() + 1];
             let mut rest = pat_bytes.len();
             let n = like_prefix_bytes(pat_bytes, &mut buf, &mut rest);
             if n > 0 && like_prefix_exact(pat_bytes, rest) {
-                *out_kind = 0;
-                *out_pat = ptr::null_mut();
+                (*out_kind, *out_pat) = (0, ptr::null_mut());
                 return Ok(());
             }
             if n > 0 {
                 let escaped = like_escape(&buf[..n as usize], "", "%");
-                let c_str = pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?;
-                *out_kind = 1;
-                *out_pat = c_str;
+                (*out_kind, *out_pat) = (1, pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?);
                 return Ok(());
             }
             if n == 0 && infix {
@@ -147,22 +144,17 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
                 let shape = sift_like_parse(pat_bytes.as_ptr(), pat_bytes.len() as u32, buf.as_mut_ptr(), &mut run);
                 if (run as usize) >= SIFT_LIKE_INFIX_MIN {
                     if (shape as u32) == SIFT_LIKE_CONTAINS {
-                        *out_kind = 0;
-                        *out_pat = ptr::null_mut();
+                        (*out_kind, *out_pat) = (0, ptr::null_mut());
                         return Ok(());
                     }
                     let escaped = like_escape(&buf[..run as usize], "%", "%");
-                    let c_str = pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?;
-                    *out_kind = 1;
-                    *out_pat = c_str;
+                    (*out_kind, *out_pat) = (1, pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?);
                     return Ok(());
                 }
             }
-            *out_kind = 2;
-            *out_pat = ptr::null_mut();
+            (*out_kind, *out_pat) = (2, ptr::null_mut());
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_eq_pred(

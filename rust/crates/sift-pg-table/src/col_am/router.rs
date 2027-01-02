@@ -272,19 +272,20 @@ pub extern "C" fn sift_rs_col_translatecmptype(cmptype: c_int) -> u16 {
 pub extern "C" fn sift_rs_col_default_class_inval() {
     DEFAULT_CLASS_PRESENT.store(-1, Ordering::Relaxed);
 }
-pub unsafe extern "C" fn sift_rs_col_offers_order(
+pub extern "C" fn sift_rs_col_offers_order(
     creating_extension: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: Option<&mut bool>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+            let Some(out) = out else { return Ok(()) };
             if creating_extension {
                 *out = false;
                 return Ok(());
             }
             let cached = DEFAULT_CLASS_PRESENT.load(Ordering::Relaxed);
-            let present = if cached < 0 {
+            *out = if cached < 0 {
                 let found = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_r3_col_default_opclass_present_try(output, eb)
                 })?;
@@ -293,9 +294,7 @@ pub unsafe extern "C" fn sift_rs_col_offers_order(
             } else {
                 cached != 0
             };
-            *out = present;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

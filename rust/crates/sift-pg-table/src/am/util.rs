@@ -19,7 +19,6 @@ use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::{LockMode, OpenRel};
-use sift_pg_base::sys::pg::DropStmt;
 use sift_pg_sys::pg::Node;
 use sift_table_am::cache_util_engine::classify_alter_index_opt;
 use sift_table_f2::am_util_records::{
@@ -291,11 +290,12 @@ pub fn prepare_drop_indexes_leaf(
     crate::f2::pg::command_increment()?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_tbl_prepare_drop_indexes_rs(stmt: *const DropStmt, sess: *mut c_void) {
+pub extern "C" fn sift_tbl_prepare_drop_indexes_rs(
+    stmt: Option<PgRef<'_, Node>>,
+    sess: Option<PgRef<'_, sift_abi::handles::DropIndexSession>>,
+) {
     unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
-            prepare_drop_indexes_leaf(PgRef::from_raw(stmt.cast()), PgRef::from_raw(sess.cast()))
-        });
+        crate::common::tbl_pg_void(ptr::null_mut(), || prepare_drop_indexes_leaf(stmt, sess));
     }
 }
 pub fn alter_idx_scan_leaf(stmt: PgRef<'_, Node>) -> Result<CAlterIdxScan, SiftError> {

@@ -178,7 +178,7 @@ pub extern "C" fn sift_tbl_track_reindex_build(oid: u32, concurrent: bool) {
 pub fn sift_tbl_defer_derived_build(oid: u32) -> bool {
     sift_rs_util_defer_add(oid)
 }
-pub unsafe extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
+pub extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let xid = GetTopTransactionIdIfAny();
@@ -271,21 +271,22 @@ pub unsafe extern "C" fn sift_concurrent_validation_arm(heap: *mut sift_abi::Hos
 pub extern "C" fn sift_tbl_val_forget_cb(handle: *mut c_void) {
     UTIL.with(|cell| cell.borrow_mut().validations.forget(|b| b.build.cast() == handle));
 }
-pub unsafe extern "C" fn sift_tbl_val_validate_scan(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    snapshot: *mut sift_abi::HostSnap,
-    state: *mut ValidateIndexState,
+pub extern "C" fn sift_tbl_val_validate_scan(
+    heap: Option<&sift_abi::HostRel>,
+    index: Option<&sift_abi::HostRel>,
+    info: Option<PgRef<'_, sift_abi::PgIndexInfo>>,
+    snapshot: Option<&sift_abi::HostSnap>,
+    state: Option<PgRef<'_, ValidateIndexState>>,
 ) {
+    let (Some(heap), Some(index), Some(snapshot)) = (heap, index, snapshot) else { return };
     unsafe {
-        tbl_pg_void(heap, || {
-            let handle = validation_key(&*heap, &*index, false)
+        tbl_pg_void(heap.as_ptr(), || {
+            let handle = validation_key(heap, index, false)
                 .and_then(|key| UTIL.with(|cell| cell.borrow_mut().validations.take(key)))
                 .ok_or_else(|| SiftError::corrupt_data("missing concurrent validation build"))?;
-            let info = PgRef::from_raw(info).ok_or_else(|| SiftError::corrupt_data("missing validation index"))?;
-            let state = PgRef::from_raw(state).ok_or_else(|| SiftError::corrupt_data("missing validation state"))?;
-            val_run_scan_leaf(&*heap, &*index, info, &*snapshot, state, handle)
+            let info = info.ok_or_else(|| SiftError::corrupt_data("missing validation index"))?;
+            let state = state.ok_or_else(|| SiftError::corrupt_data("missing validation state"))?;
+            val_run_scan_leaf(heap, index, info, snapshot, state, handle)
         })
     };
 }

@@ -327,10 +327,10 @@ pub fn sift_lock_2pc_mark_prepared() {
 fn table_to_count() -> Option<&'static crate::leaf::lock::CSiftRowLockTable> {
     unsafe { tbl_pg_val(ptr::null_mut(), || rowlock_table_attach(false)) }
 }
-pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
-    out_table: *mut i64,
-    out_chunks: *mut i64,
-    out_chunks_out: *mut i64,
+pub extern "C" fn sift_tbl_test_rowlock_stats_run(
+    out_table: Option<&mut i64>,
+    out_chunks: Option<&mut i64>,
+    out_chunks_out: Option<&mut i64>,
 ) {
     let (mut in_table, mut in_chunks, mut chunks_out) = (0, 0, 0);
     if let Some(rows) = table_to_count() {
@@ -341,7 +341,9 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
         }
         chunks_out = i64::from(rows.chunks_out());
     }
-    unsafe { (*out_table, *out_chunks, *out_chunks_out) = (in_table, in_chunks, chunks_out) };
+    if let (Some(a), Some(b), Some(c)) = (out_table, out_chunks, out_chunks_out) {
+        (*a, *b, *c) = (in_table, in_chunks, chunks_out);
+    }
 }
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
     let mut n = 0;

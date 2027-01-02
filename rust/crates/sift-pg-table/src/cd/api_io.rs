@@ -25,11 +25,11 @@ use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 /* =========================================================================
  * 2. Point, Scan, IO, MapCache, Maint direct C-ABI exports
  * ========================================================================= */
-pub unsafe extern "C" fn sift_col_delta_data_head(d: *mut CSiftColDeltaDiskReader, tv: *const SiftPartTailView) -> u32 {
+pub extern "C" fn sift_col_delta_data_head(d: Option<&CSiftColDeltaDiskReader>, tv: Option<&SiftPartTailView>) -> u32 {
+    let (Some(dr), Some(tv)) = (d, tv) else { return 0 };
     unsafe {
-        let dr = &*d;
         crate::common::tbl_pg_val(dr.rel, || {
-            let tail = crate::leaf::cd_exec::cdp_tv_info(&*dr.rel, dr.part_id, &*tv.cast())?;
+            let tail = crate::leaf::cd_exec::cdp_tv_info(&*dr.rel, dr.part_id, &*ptr::from_ref(tv).cast())?;
             crate::leaf::cd_exec::cdp_read_dir_head_try(&*dr.rel, dr.part_id, dr.snap_manifest_ver, &tail)
         })
     }
@@ -100,17 +100,21 @@ pub unsafe extern "C" fn sift_col_delta_load_map_pruned(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_delta_load_part_map_view(
-    r: *mut sift_abi::HostRel,
-    e: *const sift_abi::handles::SiftPartitionEntry,
-    tv: *const SiftPartTailView,
+pub extern "C" fn sift_col_delta_load_part_map_view(
+    r: Option<&sift_abi::HostRel>,
+    e: Option<&sift_abi::handles::SiftPartitionEntry>,
+    tv: Option<&SiftPartTailView>,
     pg: u64,
     ng: u32,
-    v: *mut SiftTblVis,
+    v: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTblVis>>,
     smv: u64,
 ) -> *mut SiftColDeltaPartMap {
+    let (Some(r), Some(e), Some(v)) = (r, e, v) else { return ptr::null_mut() };
     let p = CSiftColDeltaPrune { part_gen: pg, granule_lo: 0, granule_hi: 0, by_granule: false, attnum_bloom: 0 };
-    unsafe { sift_col_delta_load_map_pruned(r, e, tv, &p, ng, v, smv, ptr::null_mut()) }
+    let tv = tv.map_or(ptr::null(), ptr::from_ref);
+    unsafe {
+        sift_col_delta_load_map_pruned(r.as_ptr(), ptr::from_ref(e), tv, &p, ng, v.as_ptr(), smv, ptr::null_mut())
+    }
 }
 pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
     r: *mut sift_abi::HostRel,
