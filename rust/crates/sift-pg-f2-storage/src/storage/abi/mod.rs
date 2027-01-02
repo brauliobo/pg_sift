@@ -10,6 +10,8 @@ pub mod plain;
 #[cfg(feature = "host-pg")]
 pub mod structs;
 #[cfg(feature = "host-pg")]
+mod hybrid;
+#[cfg(feature = "host-pg")]
 pub mod views;
 #[cfg(feature = "host-pg")]
 pub use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
