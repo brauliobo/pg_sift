@@ -1,7 +1,8 @@
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::Ordering;
 
+use sift_abi::col::SIFT_COLK_SCALAR;
 use sift_abi::handles::{SiftApiRel, SiftPart};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_abi::{HostCallInfo, HostRel};
@@ -58,7 +59,6 @@ const SIFT_SMETA_OPEN_LAZY_TOPK: u32 = 1;
 const SIFT_CHECK_WHOLE: u64 = 0;
 const SIFT_JOB_NONE: c_int = 0;
 const SIFT_F2_VACUUM_FULL: c_int = 1;
-const SIFT_COLK_SCALAR: u8 = 0;
 const SIFT_API_BM25: u32 = 0;
 const SIFT_API_COL: u32 = 1;
 const SIFT_API_PROJ: u32 = 4;
@@ -74,7 +74,7 @@ unsafe extern "C-unwind" {
 }
 
 #[inline]
-unsafe fn raise_rel_missing(relid: pg::Oid) -> ! {
+fn raise_rel_missing(relid: pg::Oid) -> ! {
     // SAFETY: called inside a PG error-trapped context.
     unsafe {
         if pg::errstart(pg::ERROR, ptr::null()) {
@@ -82,11 +82,11 @@ unsafe fn raise_rel_missing(relid: pg::Oid) -> ! {
             pg::errmsg_internal(c"relation with OID %u does not exist".as_ptr(), relid);
             pg::errfinish(c"sections.rs".as_ptr(), 0, ptr::null());
         }
-        core::hint::unreachable_unchecked()
     }
+    sift_pg_base::guard::diverge_abort("raise_rel_missing")
 }
 
-unsafe fn mt_open_f2(relid: pg::Oid, lock: pg::LOCKMODE, worker: bool) -> pg::Relation {
+fn mt_open_f2(relid: pg::Oid, lock: pg::LOCKMODE, worker: bool) -> pg::Relation {
     // SAFETY: called inside `pg_try_call`.
     unsafe {
         sift_inspect_expect(relid, if worker { ptr::null() } else { c"sift_col".as_ptr() }, ptr::null());
@@ -115,74 +115,55 @@ unsafe fn mt_open_f2(relid: pg::Oid, lock: pg::LOCKMODE, worker: bool) -> pg::Re
     }
 }
 
-unsafe extern "C" fn check_fsm(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        let _ = sift_fsm_check(&*arg.cast::<HostRel>());
-    }
-}
+const STEP_FSM: u8 = 0;
+const STEP_MANIFEST: u8 = 1;
+const STEP_PARTITIONS: u8 = 2;
+const STEP_TIER: u8 = 3;
+const STEP_BLOCKS: u8 = 4;
+const STEP_KEYS: u8 = 5;
+const STEP_JOURNAL: u8 = 6;
+const STEP_HEAP: u8 = 7;
 
-unsafe extern "C" fn check_manifest(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
+fn run_check_kind(rel: &HostRel, kind: u8) {
+    // SAFETY: `rel` is a live open `HostRel` inside a `pg_try_call` frame.
     unsafe {
-        let _ = sift_manifest_check(&*arg.cast::<HostRel>());
-    }
-}
-
-unsafe extern "C" fn check_partitions(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        let rel = &*arg.cast::<HostRel>();
-        let mr = sift_rs_manifest_read_range_impl(rel, None, None);
-        for i in 0..mr.n.max(0) as usize {
-            sift_partition_check(Some(rel), Some(&*mr.entries.add(i).cast()));
+        match kind {
+            STEP_FSM => {
+                let _ = sift_fsm_check(rel);
+            }
+            STEP_MANIFEST => {
+                let _ = sift_manifest_check(rel);
+            }
+            STEP_PARTITIONS => {
+                let mr = sift_rs_manifest_read_range_impl(rel, None, None);
+                for entry in sift_pg_base::slice_i32(mr.entries, mr.n) {
+                    sift_partition_check(Some(rel), Some(&*ptr::from_ref(entry).cast()));
+                }
+            }
+            STEP_TIER => sift_tier_check_remote(rel),
+            STEP_BLOCKS => sift_f2_check_blocks(rel),
+            STEP_KEYS => {
+                let _ = sift_f2_check_keys(rel.as_ptr());
+            }
+            STEP_JOURNAL => sift_f2_journal_check(rel),
+            STEP_HEAP => sift_f2_check_heap(rel),
+            _ => {}
         }
     }
 }
 
-unsafe extern "C" fn check_tier(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        sift_tier_check_remote(&*arg.cast::<HostRel>());
+extern "C" fn check_step_cb<const K: u8>(rel: Option<&HostRel>) {
+    if let Some(rel) = rel {
+        run_check_kind(rel, K);
     }
 }
 
-unsafe extern "C" fn check_blocks(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        sift_f2_check_blocks(&*arg.cast::<HostRel>());
-    }
-}
-
-unsafe extern "C" fn check_keys(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        let _ = sift_f2_check_keys(arg.cast());
-    }
-}
-
-unsafe extern "C" fn check_journal(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        sift_f2_journal_check(&*arg.cast::<HostRel>());
-    }
-}
-
-unsafe extern "C" fn check_heap(arg: *mut c_void) {
-    // SAFETY: `arg` is a live `HostRel`.
-    unsafe {
-        sift_f2_check_heap(&*arg.cast::<HostRel>());
-    }
-}
-
-fn check_relation(ck: *mut c_void, rel: &HostRel) -> Result<(), SiftError> {
-    // SAFETY: `ck` and `rel` are valid for the duration of the check steps.
+fn run_check_steps(ck: *mut pg::RawVoid, rel: &HostRel, steps: &[*mut u8]) -> Result<(), SiftError> {
+    // SAFETY: `ck` and `rel` are valid for the duration of the check steps, and each callback takes `Option<&HostRel>`.
     unsafe {
         pg_try_call(|| {
-            let steps: [unsafe extern "C" fn(*mut c_void); 6] =
-                [check_fsm, check_manifest, check_partitions, check_tier, check_blocks, check_keys];
-            for step in steps {
-                if !sift_check_step(ck.cast(), SIFT_CHECK_WHOLE, step, rel.as_ptr().cast()) {
+            for &step in steps {
+                if !sift_check_step(ck.cast(), SIFT_CHECK_WHOLE, pg::fn_from_ptr(step), rel.as_ptr().cast()) {
                     break;
                 }
             }
@@ -190,43 +171,45 @@ fn check_relation(ck: *mut c_void, rel: &HostRel) -> Result<(), SiftError> {
     }
 }
 
-fn check_journal_step(ck: *mut c_void, rel: &HostRel) -> Result<(), SiftError> {
-    // SAFETY: `ck` and `rel` are valid.
-    unsafe {
-        pg_try_call(|| {
-            let _ = sift_check_step(ck.cast(), SIFT_CHECK_WHOLE, check_journal, rel.as_ptr().cast());
-        })
-    }
+fn check_relation(ck: *mut pg::RawVoid, rel: &HostRel) -> Result<(), SiftError> {
+    run_check_steps(
+        ck,
+        rel,
+        &[
+            check_step_cb::<STEP_FSM> as *mut u8,
+            check_step_cb::<STEP_MANIFEST> as *mut u8,
+            check_step_cb::<STEP_PARTITIONS> as *mut u8,
+            check_step_cb::<STEP_TIER> as *mut u8,
+            check_step_cb::<STEP_BLOCKS> as *mut u8,
+            check_step_cb::<STEP_KEYS> as *mut u8,
+        ],
+    )
 }
 
-fn check_heap_step(ck: *mut c_void, rel: &HostRel) -> Result<(), SiftError> {
-    // SAFETY: `ck` and `rel` are valid.
-    unsafe {
-        pg_try_call(|| {
-            let _ = sift_check_step(ck.cast(), SIFT_CHECK_WHOLE, check_heap, rel.as_ptr().cast());
-        })
-    }
+fn check_journal_step(ck: *mut pg::RawVoid, rel: &HostRel) -> Result<(), SiftError> {
+    run_check_steps(ck, rel, &[check_step_cb::<STEP_JOURNAL> as *mut u8])
+}
+
+fn check_heap_step(ck: *mut pg::RawVoid, rel: &HostRel) -> Result<(), SiftError> {
+    run_check_steps(ck, rel, &[check_step_cb::<STEP_HEAP> as *mut u8])
 }
 
 fn verify(rel: &HostRel, heap: bool) -> Result<(), SiftError> {
     // SAFETY: `rel` is a live relation; PG error traps catch any failure.
     unsafe {
         pg_try_call(|| {
-            let raw = rel.as_ptr().cast::<c_void>();
-            check_fsm(raw);
-            check_manifest(raw);
-            check_partitions(raw);
-            check_tier(raw);
-            check_blocks(raw);
+            for step in [STEP_FSM, STEP_MANIFEST, STEP_PARTITIONS, STEP_TIER, STEP_BLOCKS] {
+                run_check_kind(rel, step);
+            }
             let keys = sift_f2_check_keys(rel.as_ptr());
             let relname = pg::RelationGetRelationName(rel.as_ptr().cast());
             if pg::errstart(pg::NOTICE, ptr::null()) {
                 pg::errmsg_internal(c"sift_col index \"%s\": %s".as_ptr(), relname, keys);
                 pg::errfinish(c"sections.rs".as_ptr(), 0, ptr::null());
             }
-            check_journal(raw);
+            run_check_kind(rel, STEP_JOURNAL);
             if heap {
-                check_heap(raw);
+                run_check_kind(rel, STEP_HEAP);
             }
         })
     }
@@ -235,7 +218,7 @@ fn verify(rel: &HostRel, heap: bool) -> Result<(), SiftError> {
 fn diagnostic_open(
     fcinfo: Option<&HostCallInfo>,
     indexoid: u32,
-    ctx: *mut c_void,
+    ctx: *mut pg::RawVoid,
 ) -> Result<(*mut HostRel, bool), SiftError> {
     // SAFETY: `fcinfo` (when present) and `ctx` are live for the SQL call.
     unsafe {
@@ -280,7 +263,7 @@ fn open(fcinfo: &HostCallInfo, mode: i32) -> Result<(*mut HostRel, u32), SiftErr
     }
 }
 
-fn srf(fcinfo: &HostCallInfo, shape: i32) -> Result<*mut c_void, SiftError> {
+fn srf(fcinfo: &HostCallInfo, shape: i32) -> Result<*mut pg::RawVoid, SiftError> {
     const BREAKDOWN: [u32; 4] = [TEXTOID, INT8OID, NUMERICOID, NUMERICOID];
     const SECTIONS: [u32; 3] = [TEXTOID, TEXTOID, INT8OID];
     const GRANULES: [u32; 11] =
@@ -396,7 +379,7 @@ fn tracking(rel: &HostRel) -> Result<(bool, bool, bool), SiftError> {
     }
 }
 
-fn plan_cut(rel: &HostRel, parts: *const c_void, n: i32, part_id: u64, crowded: bool) -> Result<i32, SiftError> {
+fn plan_cut(rel: &HostRel, parts: *const pg::RawVoid, n: i32, part_id: u64, crowded: bool) -> Result<i32, SiftError> {
     // SAFETY: `rel` is open and `parts` points to `n` part descriptors.
     unsafe {
         pg_try_call(|| {
@@ -597,30 +580,6 @@ fn scope_lens(rel: &HostRel, part: *const SiftPart) -> Result<Option<CInspScopeL
     }
 }
 
-fn derived_parts(
-    rel: &HostRel,
-    visit: unsafe extern "C" fn(
-        *mut HostRel,
-        u64,
-        *const sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc,
-        *mut c_void,
-    ),
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    // SAFETY: `rel` is an open derived relation.
-    unsafe {
-        pg_try_call(|| {
-            let meta = sift_col_meta_read(rel.as_ptr());
-            let _ = sift_pg_f2_scope::preagg::derived_maint_api::inspect::sift_derived_inspect_parts(
-                rel.as_ptr(),
-                (&raw const meta).cast(),
-                Some(core::mem::transmute(visit)),
-                arg,
-            );
-        })
-    }
-}
-
 fn maint_is_busy(rel: &HostRel) -> bool {
     // SAFETY: `rel` is an open relation.
     unsafe { sift_f2_maintenance_busy(rel.as_ptr()) }
@@ -649,6 +608,16 @@ pub(super) const SECTIONS_HOST: SectionsHost = SectionsHost {
     inspect_open,
     inspect_close,
     scope_lens,
-    derived_parts,
+    derived_parts: |rel, visit, arg| unsafe {
+        pg_try_call(|| {
+            let meta = sift_col_meta_read(rel.as_ptr());
+            let _ = sift_pg_f2_scope::preagg::derived_maint_api::inspect::sift_derived_inspect_parts(
+                rel.as_ptr(),
+                (&raw const meta).cast(),
+                Some(pg::fn_from_ptr(visit as *mut u8)),
+                arg,
+            );
+        })
+    },
     maint_is_busy,
 };

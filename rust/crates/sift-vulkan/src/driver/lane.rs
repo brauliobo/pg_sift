@@ -164,17 +164,20 @@ impl Lane {
             if cancelled() {
                 return Err(Fault { status: Status::Cancelled, why: "the query was cancelled".into() });
             }
-            // SAFETY: the fence is the one of the submission.
-            let code = unsafe {
-                (inner.fns.vkWaitForFences)(inner.raw, 1, &self.done.raw, VK_TRUE, WAIT_SLICE.as_nanos() as u64)
+            // SAFETY: the fence is the one of the submission; once signaled, nothing waits for it.
+            let (code, reset) = unsafe {
+                let code =
+                    (inner.fns.vkWaitForFences)(inner.raw, 1, &self.done.raw, VK_TRUE, WAIT_SLICE.as_nanos() as u64);
+                let reset = (code == VK_SUCCESS).then(|| (inner.fns.vkResetFences)(inner.raw, 1, &self.done.raw));
+                (code, reset)
             };
             if code != VK_TIMEOUT {
                 device.check("vkWaitForFences", code)?;
                 // A queue ends its submissions in order, so all before this one are done too.
                 inner.ended.set(self.submission);
-                // SAFETY: nothing waits for the fence.
-                let code = unsafe { (inner.fns.vkResetFences)(inner.raw, 1, &self.done.raw) };
-                device.check("vkResetFences", code)?;
+                if let Some(code) = reset {
+                    device.check("vkResetFences", code)?;
+                }
             } else if start.elapsed() > WAIT_TOTAL {
                 device.give_up(Status::Timeout);
                 let why = format!("a submission did not finish in {} ms", WAIT_TOTAL.as_millis());

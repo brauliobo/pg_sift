@@ -110,9 +110,6 @@ pub fn quar_host_hook_xact() {
         QUAR_XACT_HOOKED.set(true);
     }
 }
-fn index_ident_str(index: &HostRel) -> Result<String, SiftError> {
-    worker_index_ident(index)
-}
 fn reindex_hint(ident: &str, prefix: &str) -> String {
     if prefix.is_empty() {
         format!("REINDEX INDEX {ident} puts it back in service.")
@@ -134,7 +131,7 @@ fn quarantined_msg(nm: &str, kind_desc: &str, detail: &str) -> String {
 }
 pub fn quar_host_warn_skip_try(rel: &HostRel, kind: u32, is_error: bool) -> Result<(), SiftError> {
     let nm = rel.name();
-    let ident = index_ident_str(rel)?;
+    let ident = worker_index_ident(rel)?;
     if is_error {
         quar_ereport_idx(
             PG_ERROR,
@@ -254,23 +251,20 @@ pub fn quarantine_main_rs(main_arg: u64) {
                     drop(e);
                     let _ = pg_try(worker_bgw_abort);
                     pg_try(|| sift_rs_quar_mark_unflaggable_locked(&file));
-                    let log_unflaggable = || {
-                        let name = String::from_utf8_lossy(&name_buf[..name_len]);
-                        let [message, detail, _] = eb.text_bytes();
-                        let why = String::from_utf8_lossy(if detail.is_empty() { message } else { detail });
-                        let msg = sift_pg_base::cstr::cstring_lossy(format!(
-                            "sift index \"{name}\" is out of service in the registry of the server only"
-                        ));
-                        let det = sift_pg_base::cstr::cstring_lossy(format!("Its metapage cannot be flagged: {why}"));
-                        core_ereport(
-                            PG_LOG,
-                            0,
-                            &msg,
-                            Some(c"A restart forgets it until the damage is read again. REINDEX INDEX puts the index back in service."),
-                            Some(&det),
-                        );
-                    };
-                    log_unflaggable();
+                    let name = String::from_utf8_lossy(&name_buf[..name_len]);
+                    let [message, detail, _] = eb.text_bytes();
+                    let why = String::from_utf8_lossy(if detail.is_empty() { message } else { detail });
+                    let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                        "sift index \"{name}\" is out of service in the registry of the server only"
+                    ));
+                    let det = sift_pg_base::cstr::cstring_lossy(format!("Its metapage cannot be flagged: {why}"));
+                    core_ereport(
+                        PG_LOG,
+                        0,
+                        &msg,
+                        Some(c"A restart forgets it until the damage is read again. REINDEX INDEX puts the index back in service."),
+                        Some(&det),
+                    );
                     unflaggable = true;
                 }
             }
@@ -362,7 +356,7 @@ pub fn sift_quarantine_require(index: &HostRel, what: &CStr) {
     pg_try(|| {
         let nm = index.name();
         let wh = what.to_string_lossy();
-        let ident = index_ident_str(index)?;
+        let ident = worker_index_ident(index)?;
         quar_ereport_idx(
             PG_ERROR,
             quarantined_msg(&nm, "index", &format!("{wh} has no result without it")),
@@ -388,7 +382,7 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
     }
     pg_try(|| {
         let nm = rel.name();
-        let ident = index_ident_str(rel)?;
+        let ident = worker_index_ident(rel)?;
         quar_ereport(
             PG_ERROR,
             ERRCODE_SERIALIZATION_FAIL,
