@@ -1,7 +1,7 @@
 use super::identity::bind_lock_identity;
 use super::prims::*;
 use super::*;
-use crate::f2::storage::common::{pg_alloc_cur, pg_rs_call, unsupported_err};
+use crate::f2::storage::common::{pg_alloc_cur, unsupported_err};
 use crate::guard::run_ffi;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -388,9 +388,7 @@ pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut H
     jrnl_call(index, false, || unsafe { journal_ready_inner(&*heap, index) })
 }
 pub fn sift_f2_journal_enable(heap: &HostRel, index: &HostRel, referenced_key: i16) {
-    unsafe {
-        pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || journal_enable_inner(heap, index, referenced_key)));
-    }
+    jrnl_call(index, (), || journal_enable_inner(heap, index, referenced_key));
 }
 pub fn sift_f2_journal_trim(index: &HostRel) -> bool {
     jrnl_call(index, false, || {
@@ -432,15 +430,11 @@ pub fn sift_f2_journal_trim(index: &HostRel) -> bool {
     })
 }
 pub extern "C" fn sift_f2_journal_check(index: &HostRel) {
-    unsafe {
-        pg_rs_call(index.as_ptr(), |eb| {
-            run_ffi(eb, || {
-                if let Some(h) = read_header(index)? {
-                    let mut j = PgJournal::new(index, &h);
-                    let _ = read::count_records(&mut j, h.lineage)?;
-                }
-                Ok(())
-            })
-        });
-    }
+    jrnl_call(index, (), || {
+        if let Some(h) = read_header(index)? {
+            let mut j = PgJournal::new(index, &h);
+            let _ = read::count_records(&mut j, h.lineage)?;
+        }
+        Ok(())
+    });
 }

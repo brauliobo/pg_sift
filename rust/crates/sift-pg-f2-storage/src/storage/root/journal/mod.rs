@@ -242,32 +242,32 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
     recs.truncate(n);
     let mut flushed = 0i32;
 
-    let flush_res = unsafe {
-        sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
-            for grp in recs.chunk_by(|a, b| a.index == b.index) {
-                let idx_oid = grp[0].index;
-                if !with_journal_index(idx_oid, |rel| {
-                    let meta = jrnl_index_meta(rel, false)?;
-                    if meta.skip_write {
-                        flushed += grp.len() as i32;
-                        return Ok(());
-                    }
-                    let Some(h) = read_header(rel)? else {
-                        flushed += grp.len() as i32;
-                        return Ok(());
-                    };
-                    for sgrp in grp.chunk_by(|a, b| a.slot == b.slot) {
-                        append_run(rel, &h, sgrp[0].slot as usize, sgrp, &mut flushed)?;
-                    }
-                    Ok(())
-                })? {
+    let flush_res = match sift_pg_base::pg::guard(|| -> Result<(), SiftError> {
+        for grp in recs.chunk_by(|a, b| a.index == b.index) {
+            let idx_oid = grp[0].index;
+            if !with_journal_index(idx_oid, |rel| {
+                let meta = jrnl_index_meta(rel, false)?;
+                if meta.skip_write {
                     flushed += grp.len() as i32;
+                    return Ok(());
                 }
+                let Some(h) = read_header(rel)? else {
+                    flushed += grp.len() as i32;
+                    return Ok(());
+                };
+                for sgrp in grp.chunk_by(|a, b| a.slot == b.slot) {
+                    append_run(rel, &h, sgrp[0].slot as usize, sgrp, &mut flushed)?;
+                }
+                Ok(())
+            })? {
+                flushed += grp.len() as i32;
             }
-            Ok(())
-        })
-    }
-    .flatten();
+        }
+        Ok(())
+    }) {
+        Ok(res) => res,
+        Err(err) => Err(err.into()),
+    };
     let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
     recs.drain(0..done);
     HELD.with(|cell| {

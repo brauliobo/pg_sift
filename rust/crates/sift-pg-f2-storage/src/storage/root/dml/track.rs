@@ -4,9 +4,7 @@ use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_ST
 use crate::f2::storage::abi::consts::{
     SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_TRACK_PROBED,
 };
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::journal::jrnl_call;
-use crate::guard::run_ffi;
 use crate::host::pg_hash::PgHash;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -118,7 +116,7 @@ pub extern "C" fn sift_f2_track_trigger(fcinfo: &sift_abi::HostCallInfo) -> usiz
     0
 }
 pub fn sift_f2_track_install(heap: &HostRel, index: &HostRel, concurrent: bool) {
-    unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || trk_install(heap, index, concurrent))) };
+    jrnl_call(index, (), || trk_install(heap, index, concurrent));
 }
 pub extern "C" fn sift_f2_track_swap_witness(heap: &HostRel, index: &HostRel, witness: Option<&mut [u32; 2]>) -> bool {
     jrnl_call(index, false, || {
@@ -130,7 +128,7 @@ pub extern "C" fn sift_f2_track_swap_witness(heap: &HostRel, index: &HostRel, wi
     })
 }
 pub fn sift_f2_track_seal(heap: &HostRel, index: &HostRel) {
-    unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || trk_seal(heap, index))) };
+    jrnl_call(index, (), || trk_seal(heap, index));
 }
 pub fn sift_f2_track_seal_step(index: &HostRel, allow_rearm: bool, allow_probe: bool, enqueued_at: i64) -> c_int {
     let _ = (SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_MSTEP_BUSY, MAINT_STEP_GONE);
@@ -232,18 +230,13 @@ pub unsafe extern "C" fn sift_f2_deletes_heard(index: *mut HostRel, heap: *mut H
     unsafe { sift_f2_track_readiness(&*index, &*heap, snap.as_ref()) == SIFT_SCOPE_READY }
 }
 pub extern "C" fn sift_f2_track_state(index: &HostRel, triggers: &mut bool, heard: &mut bool) {
-    unsafe {
-        pg_rs_call(index.as_ptr(), |eb| {
-            run_ffi(eb, || {
-                let ((whole, witness), valid, state_flags, track_witness) =
-                    trk_state(index, |heap| trigger_state(heap, index))?;
-                *triggers = whole;
-                *heard =
-                    valid && whole && (state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && witness.id == track_witness;
-                Ok(())
-            })
-        });
-    }
+    jrnl_call(index, (), || {
+        let ((whole, witness), valid, state_flags, track_witness) =
+            trk_state(index, |heap| trigger_state(heap, index))?;
+        *triggers = whole;
+        *heard = valid && whole && (state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && witness.id == track_witness;
+        Ok(())
+    });
 }
 pub extern "C" fn sift_f2_track_reconcile(index: &HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || trk_reconcile(index)) };

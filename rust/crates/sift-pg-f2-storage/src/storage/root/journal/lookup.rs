@@ -10,9 +10,7 @@ use super::prims::{
     SIFT_KJ_MULTI_SPEC, journal_attr_bit, jrnl_changed_attrs, jrnl_heap_meta, jrnl_index_meta, jrnl_memo_begin,
     jrnl_memo_valid, jrnl_visit, sift_f2s3_jrnl_discover_specs_try,
 };
-use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
-use crate::guard::run_ffi;
+use super::{hold_edit_impl, journal_on_impl, jrnl_call, unaffected_impl, walk_edits_rust};
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
@@ -264,19 +262,14 @@ pub unsafe extern "C" fn sift_f2_journal_added(
     isnull: *const bool,
     heap_tid: &sift_abi::ffi::CItemPointerData,
 ) {
-    unsafe {
-        pg_rs_call(index.as_ptr(), |eb| {
-            run_ffi(eb, || {
-                let columns = index.column_count();
-                let row = JournalRow::index(
-                    index,
-                    sift_pg_base::guard::opt_slice(values.cast(), columns),
-                    sift_pg_base::guard::opt_slice(isnull, columns),
-                )?;
-                journal_added_inner(index, heap, row, heap_tid)
-            })
-        });
-    }
+    jrnl_call(index, (), || {
+        let columns = index.column_count();
+        let (vals, nulls) = unsafe {
+            (sift_pg_base::guard::opt_slice(values.cast(), columns), sift_pg_base::guard::opt_slice(isnull, columns))
+        };
+        let row = JournalRow::index(index, vals, nulls)?;
+        journal_added_inner(index, heap, row, heap_tid)
+    });
 }
 pub fn sift_f2_journal_dirty(
     heap: &HostRel,
@@ -289,60 +282,38 @@ pub fn sift_f2_journal_dirty(
     out: &mut CJournalDirty,
 ) -> c_int {
     *out = CJournalDirty::default();
-    unsafe {
-        pg_rs_call_out(index.as_ptr(), SIFT_CONN_OK, |why_out, eb| {
-            run_ffi(eb, || {
-                if unaffected_impl(heap, index, stamp, snap, attrs)? {
-                    out.ok = true;
-                    out.unchanged = true;
-                    out.map_exact = true;
-                    *why_out = SIFT_CONN_OK;
-                    return Ok(());
-                }
-                let mut col = DirtyCollector::new(spec_sig, spec64);
-                let why = walk_edits_rust(heap, index, stamp, snap, |edit| {
-                    jrnl_visit(21, 1);
-                    col.push_edit(edit);
-                    Ok(())
-                })?;
-                if why != SIFT_CONN_OK {
-                    *why_out = why;
-                    return Ok(());
-                }
-                jrnl_visit(22, 1);
-                if spec_sig != 0 || spec64 != 0 {
-                    jrnl_visit(23, 1);
-                }
-                let res = col.finish();
-                let kv = if res.keys.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    sift_pg_base::pg::mem::alloc_slice_current(&res.keys)?
-                };
-                let mv = if res.maps.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    sift_pg_base::pg::mem::alloc_slice_current(&res.maps)?
-                };
-                out.ok = true;
-                out.has_unkeyed_add = res.has_unkeyed_add;
-                out.map_exact = res.map_exact;
-                out.unchanged = res.unchanged;
-                out.keys = CConnKeys {
-                    keys: kv,
-                    n: res.keys.len() as u32,
-                    cap: res.keys.len() as u32,
-                    ..CConnKeys::default()
-                };
-                out.map_hashes = CConnKeys {
-                    keys: mv,
-                    n: res.maps.len() as u32,
-                    cap: res.maps.len() as u32,
-                    ..CConnKeys::default()
-                };
-                *why_out = SIFT_CONN_OK;
-                Ok(())
-            })
-        })
-    }
+    jrnl_call(index, SIFT_CONN_OK, || {
+        if unaffected_impl(heap, index, stamp, snap, attrs)? {
+            out.ok = true;
+            out.unchanged = true;
+            out.map_exact = true;
+            return Ok(SIFT_CONN_OK);
+        }
+        let mut col = DirtyCollector::new(spec_sig, spec64);
+        let why = walk_edits_rust(heap, index, stamp, snap, |edit| {
+            jrnl_visit(21, 1);
+            col.push_edit(edit);
+            Ok(())
+        })?;
+        if why != SIFT_CONN_OK {
+            return Ok(why);
+        }
+        jrnl_visit(22, 1);
+        if spec_sig != 0 || spec64 != 0 {
+            jrnl_visit(23, 1);
+        }
+        let res = col.finish();
+        let kv =
+            if res.keys.is_empty() { ptr::null_mut() } else { sift_pg_base::pg::mem::alloc_slice_current(&res.keys)? };
+        let mv =
+            if res.maps.is_empty() { ptr::null_mut() } else { sift_pg_base::pg::mem::alloc_slice_current(&res.maps)? };
+        out.ok = true;
+        out.has_unkeyed_add = res.has_unkeyed_add;
+        out.map_exact = res.map_exact;
+        out.unchanged = res.unchanged;
+        out.keys = CConnKeys { keys: kv, n: res.keys.len() as u32, cap: res.keys.len() as u32, ..CConnKeys::default() };
+        out.map_hashes =
+            CConnKeys { keys: mv, n: res.maps.len() as u32, cap: res.maps.len() as u32, ..CConnKeys::default() };
+        Ok(SIFT_CONN_OK)
+    })
 }

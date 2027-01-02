@@ -364,7 +364,6 @@
 8	fn	sift_f2_gbuf_hold
 11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
-11	fn	sift_f2_journal_added
 9	fn	sift_f2_jsonb_float8_paths_bounded
 9	fn	sift_f2_jsonb_paths_exact
 14	fn	sift_f2_maint_wake
