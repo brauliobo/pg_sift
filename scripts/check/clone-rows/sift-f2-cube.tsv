@@ -32,7 +32,7 @@
 9	fn	get
 2	fn	is_same
 4	fn	kdir_end_off
-20	fn	maybe_spill_pf
+10	fn	maybe_spill_pf
 24	fn	maybe_spill_pf
 16	fn	merge_slc_runs
 3	fn	pair_by_key

@@ -47,7 +47,6 @@
 7	struct	ProjLink
 5	struct	ProjPartServe
 9	struct	ProjServeIn
-9	struct	ProjVisIn
 5	struct	V4DirWriteOut
 1	text	An invalid record is in the derived directory.
 1	text	An invalid record is in the derived directory.

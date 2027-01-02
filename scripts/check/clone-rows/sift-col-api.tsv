@@ -68,10 +68,8 @@
 8	struct	CHear
 6	struct	CJournalIdentity
 8	struct	CPartColIdentity
-7	struct	CSecDirEntry
 6	struct	CSiftDvDesc
 6	struct	CSiftF2KllCols
-5	struct	CTidIndexEntry
 7	struct	CVariantExcSummary
 8	struct	CmFormatFlags
 7	struct	CmSnapshot
@@ -82,7 +80,6 @@
 6	struct	SiftCardJoint
 5	struct	SiftCardMcv
 5	struct	SiftCardPartition
-6	struct	SiftCardZone
 19	struct	SiftColCountersFullC
 8	struct	SiftColSBRefC
 9	struct	SiftSampleGranule

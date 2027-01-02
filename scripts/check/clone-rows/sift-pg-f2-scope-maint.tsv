@@ -93,7 +93,7 @@
 9	fn	c_layout_to_rust
 3	fn	cd_equal
 6	fn	ci128_add_i64
-7	fn	civil_from_days
+8	fn	civil_from_days
 4	fn	clear_all
 6	fn	clip_span
 11	fn	collect_base_part_cb

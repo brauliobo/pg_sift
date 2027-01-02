@@ -88,7 +88,6 @@
 4	fn	cur_seek_lim
 3	fn	fmt
 5	fn	inline_bounds
-4	fn	load_tail
 8	fn	make_byte_bm
 3	fn	next_units
 12	fn	parse_alt
@@ -122,14 +121,12 @@
 6	struct	CLive2BoundEntry
 5	struct	CSiftDocSBRef
 6	struct	CSiftFieldDlRef
-10	struct	CSiftLive2HeaderData
 6	struct	CTfCkpt
 5	struct	CTfPos
 7	struct	CUnit
 5	struct	CWinDirEnt
 6	struct	Live2BoundEntry
 6	struct	Query
-7	struct	SiftBm25
 7	struct	SiftEncOpts
 6	struct	WbufPackTerm
 6	struct	WbufSummaryData

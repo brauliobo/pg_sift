@@ -60,7 +60,6 @@
 4	fn	progress_write
 11	fn	prune_gt_avx2
 12	fn	prune_gt_scalar_rs
-7	fn	put_varint
 6	fn	raise_corrupt_blob
 11	fn	raise_query_array_too_long
 6	fn	range
@@ -118,7 +117,6 @@
 7	struct	SiftToken
 13	struct	SiftTopK
 5	struct	WbufFieldHeader
-8	struct	WbufHint
 8	struct	WbufPageHeader
 1	text	% needs % kB, more than % (% kB)
 1	text	A posting lies in a superblock without docs.

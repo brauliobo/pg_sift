@@ -119,14 +119,12 @@
 23	struct	CUnPullStats
 12	struct	CfgColMeta
 6	struct	DualExclCand
-7	struct	F2bScopeRefIdC
 6	struct	FlipFillOp
 5	struct	HandoffPartSlot
 9	struct	ImpactPartInfo
 13	struct	LeafShapeAcc
 9	struct	MapMeasureEntry
 7	struct	PairBtreeCand
-25	struct	PartHeaderData
 5	struct	RouteChunkDir
 14	struct	ScopeDeltaJournalHeader
 9	struct	ScopeEmSpan

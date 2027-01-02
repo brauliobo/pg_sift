@@ -178,13 +178,11 @@
 9	struct	PreaggSecHdr
 6	struct	PreaggSketchSpec
 8	struct	SiftDerivedGranDeps
-12	struct	SiftDerivedLinkHeader
 7	struct	SiftPreaggCellCountsHdr
 14	struct	SiftPreaggCostSynopsisCubeC
 20	struct	SiftPreaggCubeMeta
 11	struct	SiftPreaggFamilyMetaHdr
 5	struct	SiftPreaggGranCount
-9	struct	SiftPreaggSecHdr
 6	struct	SoaReuseResult
 1	text	Too many dimensions in grouping set.
 1	text	aos buffer allocation failed

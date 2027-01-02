@@ -1,5 +1,4 @@
 9	block	emit_forbyte
-1	const	BUCKET_BITS
 1	const	CC_HDRLEN
 1	const	FSST_BUCKETS
 1	const	FSST_ESCAPE
@@ -9,14 +8,12 @@
 13	fn	alp_f4
 13	fn	alp_f8
 8	fn	alp_keys_f4
-6	fn	bucket_idx_of
 9	fn	colz_decompress
 6	fn	decode
 4	fn	decode_all
 6	fn	decode_f8
 9	fn	decode_sel
 6	fn	decode_u32
-7	fn	default
 8	fn	emit_forbit
 3	fn	f8_key
 17	fn	filter_forbit_ranges
@@ -25,17 +22,11 @@
 5	fn	from_u8
 8	fn	from_u8
 10	fn	from_u8
-23	fn	index_table
-20	fn	longest_code
-60	fn	nd_filter
 3	fn	none
-6	fn	set_symbol
 9	struct	CcInfo
 8	struct	CcPolicy
 7	struct	CcScan
 6	struct	CcScanSum
-5	struct	FsstBucket
-10	struct	FsstTable
 10	struct	SiftFsst
 5	struct	SiftFsstBucket
 1	text	ALP patch count overflow

@@ -57,7 +57,6 @@
 2	fn	oldest
 5	struct	DecodedGpuAcc
 5	struct	GpuAccSlot
-8	struct	GpuTopnCand
 6	struct	SiftVkTopk
 1	text	a binned timestamp may be infinite
 1	text	a key whose offsets may overflow

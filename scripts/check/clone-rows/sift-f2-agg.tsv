@@ -344,7 +344,6 @@
 8	struct	CSiftRefusalCandidate
 9	struct	CSiftSampleGranule
 18	struct	F2RsCardKeepMetaC
-9	struct	F2RsPartFpEntryC
 5	struct	F2RsPlanPartStatInC
 18	struct	ParsedCubeDesc
 6	struct	ScaledCubeStats
