@@ -139,7 +139,7 @@ pub unsafe fn sift_scope_apply_repair(
         }
     }
 }
-pub unsafe fn sift_rs_f2a_scope_sub_state_init(
+pub fn sift_rs_f2a_scope_sub_state_init(
     st: &mut SiftKeySubStateC,
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_init(
         Ok(())
     }
 }
-pub unsafe fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
+pub fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
     unsafe {
         let s = &mut *st;
         sift_scube_free(&mut s.all);
@@ -173,11 +173,11 @@ pub unsafe fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
 pub(crate) struct SubStateGuard(pub(crate) SiftKeySubStateC);
 impl Drop for SubStateGuard {
     fn drop(&mut self) {
-        unsafe { sift_scope_sub_state_free(&mut self.0) };
+        sift_scope_sub_state_free(&mut self.0);
     }
 }
 
-pub(super) unsafe fn project_cube_to_shape(
+pub(super) fn project_cube_to_shape(
     c: &mut SiftScopeCubeAccC,
     want: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
@@ -192,16 +192,16 @@ pub(super) unsafe fn project_cube_to_shape(
     core::mem::swap(c, &mut proj.0);
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
+pub(in crate::cube) fn sift_rs_f2a_scope_load_l1_node_state(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     state: &mut SiftKeySubStateC,
 ) -> Result<bool, sift_host::SiftError> {
     let base = if nd.flags & SIFT_L1_REL_OFF != 0 { 0 } else { nd.ref_off };
     let bytes = view_l1_node_span(old, nd, 0, (block_end(nd) - u64::from(base)) as u32)?;
-    unsafe { read_node_block(nd, &bytes, base, state) }
+    read_node_block(nd, &bytes, base, state)
 }
-pub(crate) unsafe fn read_node_block(
+pub(in crate::cube) fn read_node_block(
     nd: &SiftScopeL1NodeC,
     bytes: &[u8],
     base: u32,

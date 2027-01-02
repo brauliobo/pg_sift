@@ -70,7 +70,7 @@ fn sbld_l1_info(b: &mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
         l1pool: &raw mut b.l1pool,
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
+pub(in crate::cube) fn sift_rs_f2a_sbld_encode_l1_node<'a>(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     n: &mut NodeRecC,
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
         Ok(blk)
     }
 }
-pub unsafe fn sift_sbld_release_open_l1(k: &mut KeyAccC) {
+pub fn sift_sbld_release_open_l1(k: &mut KeyAccC) {
     unsafe {
         sift_scube_free(&mut k.l1_all);
         sift_smonth_free(&mut k.l1_months);
@@ -148,17 +148,13 @@ pub unsafe fn sift_sbld_release_open_l1(k: &mut KeyAccC) {
         k.nrefs = 0;
     }
 }
-pub unsafe fn sift_sbld_release_written(k: &mut KeyAccC) {
+pub fn sift_sbld_release_written(k: &mut KeyAccC) {
     unsafe {
         sift_scube_free(&mut k.l2_all);
         excl_acc_free(&mut k.excl);
     }
 }
-unsafe fn open_node_reset(
-    kr: &mut KeyAccC,
-    l1_shape: SiftScopeShapeC,
-    release: bool,
-) -> Result<(), sift_host::SiftError> {
+fn open_node_reset(kr: &mut KeyAccC, l1_shape: SiftScopeShapeC, release: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         kr.first_arrival = kr.narrivals;
         kr.nrefs = 0;
@@ -183,7 +179,7 @@ unsafe fn open_node_reset(
         sift_rs_f2a_scube_init_group(&mut kr.l1_all, l1_shape)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
+pub fn sift_rs_f2a_sbld_fold_l1_to_l2(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -215,7 +211,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_flush_l1(
+pub fn sift_rs_f2a_sbld_flush_l1(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     release: bool,

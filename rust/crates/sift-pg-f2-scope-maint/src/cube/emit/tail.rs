@@ -16,7 +16,7 @@ pub(crate) fn emit_sec_with<T>(
     sift_emit_end_section(out, dir, nsec, s);
     Ok(result)
 }
-unsafe fn emit_stream_sec(
+fn emit_stream_sec(
     out: &mut dyn ScopeOut,
     dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
@@ -25,7 +25,7 @@ unsafe fn emit_stream_sec(
 ) -> Result<(), sift_host::SiftError> {
     emit_sec_with(out, dir, nsec, tag, |out, _| sift_rs_f2a_scope_stream_range(out, sec, 0, sec.len()))
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
+pub(in crate::cube) fn sift_rs_f2a_emit_tail_sections(
     out: &mut dyn ScopeOut,
     dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,

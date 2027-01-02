@@ -4,7 +4,7 @@ use crate::cube::object::root_at;
 use crate::cube::views::PartMap;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-unsafe fn plan_combined_key(
+fn plan_combined_key(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -112,7 +112,7 @@ unsafe fn plan_combined_key(
         Ok(())
     }
 }
-unsafe fn finish_part_swap_job(
+fn finish_part_swap_job(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     keys: &[i64],
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -198,7 +198,7 @@ unsafe fn finish_part_swap_job(
         status
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
+pub(in crate::cube) fn sift_rs_f2a_scope_refresh_parts(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
         finish_part_swap_job(job, &keys, src, stats)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
+pub(in crate::cube) fn sift_rs_f2a_scope_refresh_combined(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,

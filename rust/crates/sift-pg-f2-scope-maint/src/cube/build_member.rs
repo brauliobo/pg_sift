@@ -24,7 +24,7 @@ const fn membership_key(item: SiftMembershipC) -> u64 {
     let run_idx = (item.run as u32) & ((1u32 << 15) - 1);
     ((ord as u64) << 32) | ((inc | run_idx) as u64)
 }
-unsafe fn member_write(m: &mut SiftMembershipsC) -> Result<(), SiftError> {
+fn member_write(m: &mut SiftMembershipsC) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_member(0);
         if !m.sorted && m.n > 1 {
@@ -49,7 +49,7 @@ unsafe fn member_write(m: &mut SiftMembershipsC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
+pub fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
     unsafe {
         if mr.no_uid || mr.nuniq > 64 {
             return u32::from(u16::MAX);
@@ -74,7 +74,7 @@ pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
         uid
     }
 }
-pub unsafe fn sift_sbld_run_put(mr: &mut SiftMembershipsC, start: u32, len: u32, uid: u32, excluded: bool) -> u32 {
+pub fn sift_sbld_run_put(mr: &mut SiftMembershipsC, start: u32, len: u32, uid: u32, excluded: bool) -> u32 {
     let idx = mr.nruns;
     unsafe {
         crate::f2::cube::pg_vec_push_in(
@@ -88,7 +88,7 @@ pub unsafe fn sift_sbld_run_put(mr: &mut SiftMembershipsC, start: u32, len: u32,
     }
     idx
 }
-pub unsafe fn sift_rs_f2a_sbld_member_put(
+pub fn sift_rs_f2a_sbld_member_put(
     mr: &mut SiftMembershipsC,
     ord: u32,
     run_idx: u32,
@@ -204,7 +204,7 @@ fn member_merge(file: &SpillFile, total: u64, out: &SpillFile, first: u64, width
     }
     out.write(&merged)
 }
-pub unsafe fn sift_rs_f2a_sbld_member_next(mr: &mut SiftMembershipsC) -> Result<(), SiftError> {
+pub fn sift_rs_f2a_sbld_member_next(mr: &mut SiftMembershipsC) -> Result<(), SiftError> {
     sift_f2a_phase_visit_member(5);
     if mr.pos == mr.total {
         mr.head = u64::MAX;
@@ -219,7 +219,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_next(mr: &mut SiftMembershipsC) -> Result<
     Ok(())
 }
 /// Merges the sorted runs in `file` until one is left, and goes to its start.
-unsafe fn merge_runs(mr: &mut SiftMembershipsC, mut file: SpillFile) -> Result<SpillFile, SiftError> {
+fn merge_runs(mr: &mut SiftMembershipsC, mut file: SpillFile) -> Result<SpillFile, SiftError> {
     for width in core::iter::successors(Some(u64::from(mr.cap.max(MEMBER_RUN))), |w| w.checked_mul(2))
         .take_while(|&w| w < mr.total)
     {
@@ -235,7 +235,7 @@ unsafe fn merge_runs(mr: &mut SiftMembershipsC, mut file: SpillFile) -> Result<S
     file.rewind()?;
     Ok(file)
 }
-pub unsafe fn sift_rs_f2a_sbld_member_sort(mr: &mut SiftMembershipsC) -> Result<(), SiftError> {
+pub fn sift_rs_f2a_sbld_member_sort(mr: &mut SiftMembershipsC) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_member(4);
         if mr.file.is_none() {

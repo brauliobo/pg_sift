@@ -23,7 +23,7 @@ use sift_host::SiftError;
 pub(crate) mod lookup;
 pub(crate) mod merge;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
-pub(crate) use lookup::sift_rs_f2a_mpost_lookup_parts;
+pub(in crate::cube) use lookup::sift_rs_f2a_mpost_lookup_parts;
 pub use merge::{sift_rs_f2a_mpost_merge_sources, sift_rs_f2a_mpost_refresh_merge};
 const SIFT_RDEP_DIR_HDR_SIZE: u64 = 32;
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -32,7 +32,7 @@ enum LookupStatus {
     Found,
     Corrupt,
 }
-unsafe fn mpost_read_hdr(
+fn mpost_read_hdr(
     s: Section<'_>,
     h: &mut SiftMemberPostHdrC,
     total_blocks: Option<&mut u64>,
@@ -195,7 +195,7 @@ fn mpost_step_member(cur: &mut WireCursor<'_>, cur_mem: &mut i64, member_hi: i64
     }
     true
 }
-pub(super) unsafe fn mpost_read_block_desc(
+pub(super) fn mpost_read_block_desc(
     s: Section<'_>,
     h: &SiftMemberPostHdrC,
     idx: u64,
@@ -203,7 +203,7 @@ pub(super) unsafe fn mpost_read_block_desc(
     let bsz = size_of::<SiftMemberPostBlockC>() as u64;
     s.read(h.blocks_off + idx * bsz)
 }
-pub(super) unsafe fn mpost_with_block_view<R>(
+pub(super) fn mpost_with_block_view<R>(
     s: Section<'_>,
     h: &SiftMemberPostHdrC,
     blk: &SiftMemberPostBlockC,
@@ -212,7 +212,7 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     let raw = s.view(h.data_off + blk.data_off, u64::from(blk.data_len))?;
     run(&raw)
 }
-unsafe fn mpost_validate_block(
+fn mpost_validate_block(
     s: Section<'_>,
     h: &SiftMemberPostHdrC,
     data_cap: u64,
@@ -230,7 +230,7 @@ unsafe fn mpost_validate_block(
     {
         return Ok(false);
     }
-    unsafe {
+    {
         mpost_with_block_view(s, h, blk, |raw| {
             let mut cur = WireCursor::new(raw);
             let mut cur_mem = blk.first_member;
@@ -256,7 +256,7 @@ unsafe fn mpost_validate_block(
         })
     }
 }
-unsafe fn mpost_validate_part(
+fn mpost_validate_part(
     s: Section<'_>,
     h: &SiftMemberPostHdrC,
     nb: u64,
@@ -284,12 +284,12 @@ unsafe fn mpost_validate_part(
     let mut sum_members = 0u64;
     let mut prev_member = 0i64;
     for bi in 0..p.block_count {
-        let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + bi))? };
+        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + bi))?;
         if if bi == 0 { blk.first_member != p.member_lo } else { blk.first_member <= prev_member } {
             return Ok(false);
         }
         let mut last_member = 0i64;
-        if !unsafe { mpost_validate_block(s, h, data_cap, p, &blk, Some(&mut last_member))? } {
+        if !(mpost_validate_block(s, h, data_cap, p, &blk, Some(&mut last_member))?) {
             return Ok(false);
         }
         sum_members += u64::from(blk.nmembers);
@@ -297,54 +297,52 @@ unsafe fn mpost_validate_part(
     }
     Ok(sum_members == u64::from(p.nmembers) && prev_member == p.member_hi)
 }
-pub unsafe fn sift_rs_f2a_mpost_check(s: Section<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_mpost_read(1);
-        let mut h = SiftMemberPostHdrC::default();
-        let mut nb = 0u64;
-        if !mpost_read_hdr(s, &mut h, Some(&mut nb))? {
+pub fn sift_rs_f2a_mpost_check(s: Section<'_>) -> Result<bool, SiftError> {
+    sift_f2a_phase_visit_mpost_read(1);
+    let mut h = SiftMemberPostHdrC::default();
+    let mut nb = 0u64;
+    if !mpost_read_hdr(s, &mut h, Some(&mut nb))? {
+        return Ok(false);
+    }
+    let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
+        s.len() - u64::from(h.reserved) - h.data_off
+    } else {
+        s.len() - h.data_off
+    };
+    if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
+        let raw = s.view(s.len() - u64::from(h.reserved), u64::from(h.reserved))?;
+        let valid = RdepDir::open_checked(&raw).is_ok();
+        drop(raw);
+        if !valid {
             return Ok(false);
         }
-        let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            s.len() - u64::from(h.reserved) - h.data_off
-        } else {
-            s.len() - h.data_off
-        };
-        if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            let raw = s.view(s.len() - u64::from(h.reserved), u64::from(h.reserved))?;
-            let valid = RdepDir::open_checked(&raw).is_ok();
-            drop(raw);
-            if !valid {
-                return Ok(false);
-            }
-        }
-        let psz = size_of::<SiftMemberPostPartC>() as u64;
-        let mut prev_pid = 0u64;
-        for i in 0..h.nparts {
-            let p: SiftMemberPostPartC = s.read(h.parts_off + u64::from(i) * psz)?;
-            if i > 0 && p.part_id <= prev_pid {
-                return Ok(false);
-            }
-            if !mpost_validate_part(s, &h, nb, data_cap, &p)? {
-                return Ok(false);
-            }
-            prev_pid = p.part_id;
-        }
-        for i in 0..nb {
-            let b = mpost_read_block_desc(s, &h, i)?;
-            if b.flags != 0
-                || b.nmembers == 0
-                || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
-                || b.data_off > data_cap
-                || u64::from(b.data_len) > data_cap - b.data_off
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
+    let psz = size_of::<SiftMemberPostPartC>() as u64;
+    let mut prev_pid = 0u64;
+    for i in 0..h.nparts {
+        let p: SiftMemberPostPartC = s.read(h.parts_off + u64::from(i) * psz)?;
+        if i > 0 && p.part_id <= prev_pid {
+            return Ok(false);
+        }
+        if !mpost_validate_part(s, &h, nb, data_cap, &p)? {
+            return Ok(false);
+        }
+        prev_pid = p.part_id;
+    }
+    for i in 0..nb {
+        let b = mpost_read_block_desc(s, &h, i)?;
+        if b.flags != 0
+            || b.nmembers == 0
+            || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
+            || b.data_off > data_cap
+            || u64::from(b.data_len) > data_cap - b.data_off
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
-unsafe fn mpost_lookup_in_part(
+fn mpost_lookup_in_part(
     s: Section<'_>,
     h: &SiftMemberPostHdrC,
     data_cap: u64,
@@ -352,56 +350,54 @@ unsafe fn mpost_lookup_in_part(
     member: i64,
     grans: &mut Vec<u32>,
 ) -> Result<LookupStatus, sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_mpost_read(2);
-        grans.clear();
-        if p.block_count == 0 || member < p.member_lo || member > p.member_hi {
-            return Ok(LookupStatus::Absent);
-        }
-        let lo = sift_host::sort::try_partition_point_usize_err(0, p.block_count as usize, |mid| {
-            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid as u32))?;
-            Ok::<_, sift_host::SiftError>(blk.first_member <= member)
-        })? as u32;
-        if lo == 0 {
-            return Ok(LookupStatus::Absent);
-        }
-        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1))?;
-        if blk.flags != 0
-            || blk.nmembers == 0
-            || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK
-            || blk.data_off > data_cap
-            || u64::from(blk.data_len) > data_cap - blk.data_off
-        {
-            return Ok(LookupStatus::Corrupt);
-        }
-        mpost_with_block_view(s, h, &blk, |raw| {
-            let mut cur = WireCursor::new(raw);
-            let mut cur_mem = blk.first_member;
-            let is_v2 = h.version == SIFT_MPOST_V2_VER;
-            let mut status = LookupStatus::Absent;
-            for i in 0..blk.nmembers {
-                if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, p.member_hi) {
-                    status = LookupStatus::Corrupt;
-                    break;
-                }
-                if cur_mem == member {
-                    let mut ng = 0u32;
-                    let ok = decode_member_grans(&mut cur, is_v2, p.ngranules, Some(grans), Some(&mut ng));
-                    status = if ok && ng > 0 { LookupStatus::Found } else { LookupStatus::Corrupt };
-                    break;
-                }
-                if cur_mem > member {
-                    break;
-                }
-                if !decode_member_grans(&mut cur, is_v2, p.ngranules, None, None) {
-                    status = LookupStatus::Corrupt;
-                    break;
-                }
-            }
-            if status == LookupStatus::Absent && cur.bad {
-                status = LookupStatus::Corrupt;
-            }
-            Ok(status)
-        })
+    sift_f2a_phase_visit_mpost_read(2);
+    grans.clear();
+    if p.block_count == 0 || member < p.member_lo || member > p.member_hi {
+        return Ok(LookupStatus::Absent);
     }
+    let lo = sift_host::sort::try_partition_point_usize_err(0, p.block_count as usize, |mid| {
+        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid as u32))?;
+        Ok::<_, sift_host::SiftError>(blk.first_member <= member)
+    })? as u32;
+    if lo == 0 {
+        return Ok(LookupStatus::Absent);
+    }
+    let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1))?;
+    if blk.flags != 0
+        || blk.nmembers == 0
+        || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK
+        || blk.data_off > data_cap
+        || u64::from(blk.data_len) > data_cap - blk.data_off
+    {
+        return Ok(LookupStatus::Corrupt);
+    }
+    mpost_with_block_view(s, h, &blk, |raw| {
+        let mut cur = WireCursor::new(raw);
+        let mut cur_mem = blk.first_member;
+        let is_v2 = h.version == SIFT_MPOST_V2_VER;
+        let mut status = LookupStatus::Absent;
+        for i in 0..blk.nmembers {
+            if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, p.member_hi) {
+                status = LookupStatus::Corrupt;
+                break;
+            }
+            if cur_mem == member {
+                let mut ng = 0u32;
+                let ok = decode_member_grans(&mut cur, is_v2, p.ngranules, Some(grans), Some(&mut ng));
+                status = if ok && ng > 0 { LookupStatus::Found } else { LookupStatus::Corrupt };
+                break;
+            }
+            if cur_mem > member {
+                break;
+            }
+            if !decode_member_grans(&mut cur, is_v2, p.ngranules, None, None) {
+                status = LookupStatus::Corrupt;
+                break;
+            }
+        }
+        if status == LookupStatus::Absent && cur.bad {
+            status = LookupStatus::Corrupt;
+        }
+        Ok(status)
+    })
 }

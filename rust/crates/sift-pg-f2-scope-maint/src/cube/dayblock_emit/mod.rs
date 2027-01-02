@@ -79,18 +79,16 @@ impl<T: Record> Drop for DayBlockDirectory<T> {
         unsafe { pfree(self.data) }
     }
 }
-unsafe fn stream_cube(
+fn stream_cube(
     out: &mut dyn ScopeOut,
     cube: &SiftScopeCubeAccC,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let mut cb = Vec::new();
-        scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count))?;
-        write_scope_bytes(out, &cb)
-    }
+    let mut cb = Vec::new();
+    scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count))?;
+    write_scope_bytes(out, &cb)
 }
-unsafe fn copy_or_rebind_cube(
+fn copy_or_rebind_cube(
     out: &mut dyn ScopeOut,
     m: &crate::cube::abi::SiftScopeMetaC,
     sec: Section<'_>,
@@ -98,35 +96,33 @@ unsafe fn copy_or_rebind_cube(
     len: u32,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        if len == 0 {
-            return Ok(0);
-        }
-        let can_stream = match &opt {
-            None => m.dset_streams.is_empty() && m.lazy_groups.is_empty(),
-            Some(w) => w.base_src == m,
-        };
-        if can_stream {
-            sift_f2a_scope_stream_range(out, sec, off, u64::from(len))?;
-            return Ok(len);
-        }
-        let mut cb = Vec::new();
-        opt_rebind_cube_vec(&mut cb, Some(m), sec, off, len, opt)?;
-        let out_len = cb.len() as u32;
-        if out_len == len {
-            let prev = sec.view(off, u64::from(len))?;
-            let same = &prev[..len as usize] == cb.as_slice();
-            drop(prev);
-            if same {
-                sift_f2a_scope_stream_range(out, sec, off, u64::from(len))?;
-                return Ok(out_len);
-            }
-        }
-        out.append(&cb)?;
-        Ok(out_len)
+    if len == 0 {
+        return Ok(0);
     }
+    let can_stream = match &opt {
+        None => m.dset_streams.is_empty() && m.lazy_groups.is_empty(),
+        Some(w) => w.base_src == m,
+    };
+    if can_stream {
+        sift_f2a_scope_stream_range(out, sec, off, u64::from(len))?;
+        return Ok(len);
+    }
+    let mut cb = Vec::new();
+    opt_rebind_cube_vec(&mut cb, Some(m), sec, off, len, opt)?;
+    let out_len = cb.len() as u32;
+    if out_len == len {
+        let prev = sec.view(off, u64::from(len))?;
+        let same = &prev[..len as usize] == cb.as_slice();
+        drop(prev);
+        if same {
+            sift_f2a_scope_stream_range(out, sec, off, u64::from(len))?;
+            return Ok(out_len);
+        }
+    }
+    out.append(&cb)?;
+    Ok(out_len)
 }
-unsafe fn read_sec_footer(
+fn read_sec_footer(
     s: Section<'_>,
     rec_size: u64,
     count: &mut u32,
@@ -148,20 +144,14 @@ unsafe fn read_sec_footer(
     *recs_off = slen - 16 - dir_bytes;
     Ok(*recs_off >= *pool)
 }
-unsafe fn first_of_key(
-    s: Section<'_>,
-    off: u64,
-    cnt: u32,
-    size: u64,
-    key_ord: u32,
-) -> Result<u32, sift_host::SiftError> {
+fn first_of_key(s: Section<'_>, off: u64, cnt: u32, size: u64, key_ord: u32) -> Result<u32, sift_host::SiftError> {
     crate::cube::common::lower_bound_u32(cnt, |mid| {
         let mut ko = 0u32;
         s.read(off + u64::from(mid) * size).map(|v| ko = v)?;
         Ok(ko < key_ord)
     })
 }
-unsafe fn copy_dayblock_run(
+fn copy_dayblock_run(
     s: Section<'_>,
     off: u64,
     cnt: u32,
@@ -172,24 +162,22 @@ unsafe fn copy_dayblock_run(
     entries: &mut DayBlockDirectory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
-        let start = first_of_key(s, off, cnt, e_sz, old_ord)?;
-        for i in start..cnt {
-            let mut e: SiftScopeDayBlockEntryC = s.read(off + u64::from(i) * e_sz)?;
-            if e.key_ord != old_ord {
-                break;
-            }
-            let at = out.len() - base;
-            sift_f2a_scope_stream_range(out, s, e.off, u64::from(e.len))?;
-            e.key_ord = new_ord;
-            e.off = at;
-            entries.push(dir_mcxt, 64, e)?;
+    let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
+    let start = first_of_key(s, off, cnt, e_sz, old_ord)?;
+    for i in start..cnt {
+        let mut e: SiftScopeDayBlockEntryC = s.read(off + u64::from(i) * e_sz)?;
+        if e.key_ord != old_ord {
+            break;
         }
-        Ok(())
+        let at = out.len() - base;
+        sift_f2a_scope_stream_range(out, s, e.off, u64::from(e.len))?;
+        e.key_ord = new_ord;
+        e.off = at;
+        entries.push(dir_mcxt, 64, e)?;
     }
+    Ok(())
 }
-unsafe fn copy_year_from_meta(
+fn copy_year_from_meta(
     m: &crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
@@ -199,32 +187,30 @@ unsafe fn copy_year_from_meta(
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (l2_year, _, _) = (m.l2_year.get(), m.dayblocks.get(), m.excl.get());
-        if l2_year.len() == 0 {
-            return Ok(());
-        }
-        let y_sz = size_of::<SiftScopeYearCellC>() as u64;
-        let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
-        let ok = read_sec_footer(l2_year, y_sz, &mut cnt, &mut pool, &mut off)?;
-        if !ok || cnt == 0 {
-            return Ok(());
-        }
-        let start = first_of_key(l2_year, off, cnt, y_sz, old_ord)?;
-        for i in start..cnt {
-            let cell: SiftScopeYearCellC = l2_year.read(off + u64::from(i) * y_sz)?;
-            if cell.key_ord != old_ord {
-                break;
-            }
-            let at = out.len() - base;
-            let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt.as_deref_mut())?;
-            let yc = SiftScopeYearCellC { key_ord: new_ord, year: cell.year, cube_off: at, cube_len: clen, pad: 0 };
-            cells.push(dir_mcxt, 64, yc)?;
-        }
-        Ok(())
+    let (l2_year, _, _) = (m.l2_year.get(), m.dayblocks.get(), m.excl.get());
+    if l2_year.len() == 0 {
+        return Ok(());
     }
+    let y_sz = size_of::<SiftScopeYearCellC>() as u64;
+    let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
+    let ok = read_sec_footer(l2_year, y_sz, &mut cnt, &mut pool, &mut off)?;
+    if !ok || cnt == 0 {
+        return Ok(());
+    }
+    let start = first_of_key(l2_year, off, cnt, y_sz, old_ord)?;
+    for i in start..cnt {
+        let cell: SiftScopeYearCellC = l2_year.read(off + u64::from(i) * y_sz)?;
+        if cell.key_ord != old_ord {
+            break;
+        }
+        let at = out.len() - base;
+        let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt.as_deref_mut())?;
+        let yc = SiftScopeYearCellC { key_ord: new_ord, year: cell.year, cube_off: at, cube_len: clen, pad: 0 };
+        cells.push(dir_mcxt, 64, yc)?;
+    }
+    Ok(())
 }
-pub unsafe fn sift_rs_f2a_emit_years_key(
+pub fn sift_rs_f2a_emit_years_key(
     key_ord: u32,
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
@@ -268,11 +254,11 @@ fn emit_dir_section<T: Record + Default>(
     out.put_all(dir.entries())?;
     write_sec_footer(out, dir.len, 0, pool)
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_years(
+pub(in crate::cube) fn sift_rs_f2a_emit_years(
     out: &mut dyn ScopeOut,
     recs: &[SiftKeyRecC],
 ) -> Result<(), sift_host::SiftError> {
-    emit_dir_section(out, recs, |out, i, rec, base, dir, mcxt| unsafe {
+    emit_dir_section(out, recs, |out, i, rec, base, dir, mcxt| {
         sift_rs_f2a_emit_years_key(i, rec, out, base, dir, mcxt, None)
     })
 }
@@ -281,7 +267,7 @@ pub(crate) mod excl;
 use days::pack_day_table;
 pub use days::*;
 pub use excl::*;
-unsafe fn write_scope_bytes(out: &mut dyn ScopeOut, data: &[u8]) -> Result<u32, sift_host::SiftError> {
+fn write_scope_bytes(out: &mut dyn ScopeOut, data: &[u8]) -> Result<u32, sift_host::SiftError> {
     let len = data.len() as u32;
     out.append(&data[..len as usize])?;
     Ok(len)

@@ -28,7 +28,7 @@ struct TopKCache {
     cap: usize,
 }
 /// Appends the rings of `rec` in the wide or the narrow form.
-pub(super) unsafe fn put_ring_as(
+pub(super) fn put_ring_as(
     out: &mut dyn ScopeOut,
     rec: &SiftKeyRecC,
     wide: bool,
@@ -89,7 +89,7 @@ pub(super) fn pack_block_vec(block: &mut Vec<u8>, legacy: bool) -> Result<bool, 
     }
     Ok(false)
 }
-unsafe fn write_block_vec(
+fn write_block_vec(
     out: &mut Vec<u8>,
     raw_off: u64,
     recs: &mut [SiftKeyRecC],
@@ -128,32 +128,30 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     nrings: u32,
     wide: bool,
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
-        let start = out.len();
-        let rec_sl = if nrecs == 0 { &mut [][..] } else { &mut recs[..nrecs as usize] };
-        let mut block = Vec::new();
-        if n <= 1 {
-            write_block_vec(&mut block, 0, rec_sl, nrings, wide)?;
-            let lz4 = pack_block_vec(&mut block, true)?;
-            out.append(&block)?;
-            return Ok(if lz4 { SIFT_SEC_LZ4 } else { 0 });
-        }
-        let mut dir = vec![SiftScopeTopKBlock64C::default(); n as usize + 1];
-        let mut raw = 0u64;
-        for i in 0..n {
-            let first = (i * SIFT_SCOPE_KEY_BLOCK) as usize;
-            let cnt = (nrecs as usize - first).min(SIFT_SCOPE_KEY_BLOCK as usize);
-            let stored_off = out.len() - start;
-            dir[i as usize] = SiftScopeTopKBlock64C { raw_off: raw, stored_off };
-            block.clear();
-            write_block_vec(&mut block, raw, &mut rec_sl[first..first + cnt], nrings, wide)?;
-            raw += block.len() as u64;
-            pack_block_vec(&mut block, false)?;
-            out.append(&block)?;
-        }
-        let end_stored = out.len() - start;
-        dir[n as usize] = SiftScopeTopKBlock64C { raw_off: raw, stored_off: end_stored };
-        blocks::write_topk_fences_dir(out, &dir)
+    let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
+    let start = out.len();
+    let rec_sl = if nrecs == 0 { &mut [][..] } else { &mut recs[..nrecs as usize] };
+    let mut block = Vec::new();
+    if n <= 1 {
+        write_block_vec(&mut block, 0, rec_sl, nrings, wide)?;
+        let lz4 = pack_block_vec(&mut block, true)?;
+        out.append(&block)?;
+        return Ok(if lz4 { SIFT_SEC_LZ4 } else { 0 });
     }
+    let mut dir = vec![SiftScopeTopKBlock64C::default(); n as usize + 1];
+    let mut raw = 0u64;
+    for i in 0..n {
+        let first = (i * SIFT_SCOPE_KEY_BLOCK) as usize;
+        let cnt = (nrecs as usize - first).min(SIFT_SCOPE_KEY_BLOCK as usize);
+        let stored_off = out.len() - start;
+        dir[i as usize] = SiftScopeTopKBlock64C { raw_off: raw, stored_off };
+        block.clear();
+        write_block_vec(&mut block, raw, &mut rec_sl[first..first + cnt], nrings, wide)?;
+        raw += block.len() as u64;
+        pack_block_vec(&mut block, false)?;
+        out.append(&block)?;
+    }
+    let end_stored = out.len() - start;
+    dir[n as usize] = SiftScopeTopKBlock64C { raw_off: raw, stored_off: end_stored };
+    blocks::write_topk_fences_dir(out, &dir)
 }

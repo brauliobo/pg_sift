@@ -149,7 +149,7 @@ impl SiftEmitStreamState {
             (&mut self.excl_db_pool, &mut self.has_excl_db_pool),
         ]
     }
-    unsafe fn close_all_pools(&mut self) {
+    fn close_all_pools(&mut self) {
         for (p, flag) in self.all_pools_mut() {
             if core::mem::take(flag) {
                 sift_scpool_close(p);
@@ -164,7 +164,7 @@ impl SiftEmitStreamState {
         self.tmp_emonths = DayBlockDirectory::default();
         self.tmp_edbs = DayBlockDirectory::default();
     }
-    unsafe fn sample_peak(&self) {
+    fn sample_peak(&self) {
         unsafe {
             if !self.peak_bytes.is_null() && !self.peak_root.is_null() {
                 let cur = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(self.peak_root), true) as u64;
@@ -185,7 +185,7 @@ unsafe fn init_pool(
     *flag = true;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
+pub fn sift_rs_f2a_scpool_stream_and_close(
     out: &mut dyn ScopeOut,
     p: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
         st
     }
 }
-unsafe fn stream_and_close_pool(
+fn stream_and_close_pool(
     out: &mut dyn ScopeOut,
     p: &mut SiftScopePoolC,
     flag: &mut bool,
@@ -211,13 +211,13 @@ unsafe fn stream_and_close_pool(
     if !*flag {
         return Ok(());
     }
-    let st = unsafe { sift_rs_f2a_scpool_stream_and_close(out, p) };
+    let st = sift_rs_f2a_scpool_stream_and_close(out, p);
     if st.is_ok() {
         *flag = false;
     }
     st
 }
-pub unsafe fn sift_emit_stream_mem_used(st: &SiftEmitStreamState) -> u64 {
+pub fn sift_emit_stream_mem_used(st: &SiftEmitStreamState) -> u64 {
     unsafe { sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(st.mcxt), true) as u64 }
 }
 fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
@@ -234,7 +234,7 @@ fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
     (max_m - 1).min(lim_cap)
 }
 fn stream_share_room(s: &mut SiftEmitStreamState) {
-    let used = unsafe { sift_emit_stream_mem_used(s) };
+    let used = sift_emit_stream_mem_used(s);
     let avail = s.shared_room.saturating_sub(used);
     for (p, flag) in s.all_pools_mut() {
         if *flag && !p.spill.is_open() {
@@ -286,13 +286,13 @@ impl core::ops::DerefMut for EmitStream {
 }
 impl Drop for EmitStream {
     fn drop(&mut self) {
-        unsafe { stream_close(Some(self)) }
+        stream_close(Some(self))
     }
 }
 pub fn sift_emit_stream_opt(st: &mut SiftEmitStreamState) -> Option<&mut SiftOptWritersC> {
     unsafe { st.opt.as_mut() }
 }
-pub unsafe fn sift_emit_stream_set_opt(st: &mut SiftEmitStreamState, opt: Option<&mut SiftOptWritersC>) {
+pub fn sift_emit_stream_set_opt(st: &mut SiftEmitStreamState, opt: Option<&mut SiftOptWritersC>) {
     st.opt = opt.map_or(ptr::null_mut(), ptr::from_mut);
 }
 impl Drop for SiftEmitStreamState {
@@ -309,7 +309,7 @@ impl Drop for SiftEmitStreamState {
         }
     }
 }
-unsafe fn stream_close(st: Option<&mut SiftEmitStreamState>) {
+fn stream_close(st: Option<&mut SiftEmitStreamState>) {
     unsafe {
         let Some(st) = st else {
             return;

@@ -191,7 +191,7 @@ fn l0_expand_entry(
     }
     batch[i as usize]
 }
-pub unsafe fn sift_rs_f2a_emit_l0_section(
+pub fn sift_rs_f2a_emit_l0_section(
     out: &mut dyn ScopeOut,
     dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_emit_parts(
+pub(in crate::cube) fn sift_emit_parts(
     em: &mut SiftEmitC,
     source: Option<&crate::cube::abi::SiftScopePartSourceC>,
     parts: &[SiftScopePartMapEntryC],
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_emit_parts(
     em.hdr.nparts = source.map_or(parts.len() as u32, |s| s.nparts);
     em.hdr.max_part_gen = parts.iter().map(|p| p.part_gen).fold(source.map_or(0, |s| s.max_gen), u64::max);
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
+pub(in crate::cube) fn sift_rs_f2a_emit_l1_node(
     out: &mut dyn ScopeOut,
     l1_start: u64,
     node_id: u32,
@@ -343,7 +343,7 @@ fn decode_sparse_day_id(c: &mut crate::f2::cube::wire::WireCursor<'_>, first: bo
     i32::try_from(next).ok()
 }
 
-unsafe fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
+fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
     use crate::f2::cube::abi::SiftScopeShapeC;
     use crate::f2::cube::dayblock_sparse::{read_day_block, sparse_read_day_inner, sparse_read_header_inner};
     use crate::f2::cube::wire::{WireCursor, wire_unzig};
@@ -355,7 +355,7 @@ unsafe fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
     let Ok(Some((raw, is_sparse))) = read_day_block(bytes, true) else {
         return u64::MAX;
     };
-    let mask = unsafe {
+    let mask = {
         let mut c = WireCursor::new(&raw);
         let mut acc = 0u64;
         if is_sparse {
@@ -410,7 +410,7 @@ unsafe fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
     mask
 }
 
-unsafe fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
+fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
     use crate::f2::cube::dayblock_sparse::read_day_block;
     use crate::f2::cube::wire::{WireCursor, wire_unzig};
     use sift_f2_cube::l1_dayindex::{L1_DAYINDEX_EMPTY_EXCL_MAX, L1_DAYINDEX_EMPTY_EXCL_MIN};
@@ -476,7 +476,7 @@ unsafe fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
     bounds
 }
 
-pub(crate) unsafe fn compute_l1_dayindex_entry(
+pub(in crate::cube) fn compute_l1_dayindex_entry(
     nr: &SiftKeyNodeRecC,
     src_cache: &mut DayIndexCache,
 ) -> Result<sift_f2_cube::l1_dayindex::L1DayIndexEntry, sift_host::SiftError> {

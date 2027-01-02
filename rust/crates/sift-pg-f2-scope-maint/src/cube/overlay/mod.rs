@@ -19,7 +19,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn merge_and_free_cubes(
+pub(super) fn merge_and_free_cubes(
     dst: &mut SiftScopeCubeAccC,
     mut cubes: MemberCubes,
 ) -> Result<(), sift_host::SiftError> {
@@ -67,7 +67,7 @@ use crate::f2::cube::delta::{MemberCubes, fetch_member_cubes, free_member_cubes,
 fn span_last_month(s: &SiftScopeSpanC) -> i32 {
     if s.hi_open { scope_month_of(i64::MAX) } else { scope_month_of(s.hi - 1) }
 }
-unsafe fn old_member(
+fn old_member(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: Option<&SiftScopeL2RootC>,
     e: ScopeEntity<'_>,
@@ -183,7 +183,7 @@ fn has_member(v: &[i64], n: u32, x: i64) -> bool {
     let sl = v;
     sl.binary_search(&x).is_ok()
 }
-pub(crate) unsafe fn for_each_node_part_gen(
+pub(in crate::cube) fn for_each_node_part_gen(
     m: &crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     mut on_gen: impl FnMut(u32, u64) -> Result<bool, sift_host::SiftError>,
@@ -202,14 +202,13 @@ pub(crate) unsafe fn for_each_node_part_gen(
         Ok(true)
     }
 }
-unsafe fn node_has_dead(
+fn node_has_dead(
     m: &crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     e: ScopeEntity<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    let all_clean = unsafe {
-        for_each_node_part_gen(m, nd, |gidx, gen_val| Ok(!e.part_dirty(gen_val)? || e.dead_count(gidx)?.1 == 0))?
-    };
+    let all_clean =
+        { for_each_node_part_gen(m, nd, |gidx, gen_val| Ok(!e.part_dirty(gen_val)? || e.dead_count(gidx)?.1 == 0))? };
     Ok(!all_clean)
 }
 #[inline]

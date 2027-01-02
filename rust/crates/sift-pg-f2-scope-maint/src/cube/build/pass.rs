@@ -21,7 +21,7 @@ fn part_gen_in(parts: &[SiftScopePartMapEntryC], nparts: u32, gidx: u32) -> u64 
     let lo = part_idx_in(parts, gidx);
     if lo < nparts { parts[lo as usize].part_gen } else { 0 }
 }
-pub unsafe fn sift_rs_f2a_scope_build_on_granule(
+pub fn sift_rs_f2a_scope_build_on_granule(
     b: &mut crate::cube::abi::RustScopeBuild,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         status
     }
 }
-pub(crate) unsafe fn build_pass_common(
+pub(in crate::cube) fn build_pass_common(
     b: &mut crate::cube::abi::RustScopeBuild,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: Option<&[u32]>,

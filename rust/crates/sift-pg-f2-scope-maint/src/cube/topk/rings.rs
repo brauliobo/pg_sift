@@ -4,14 +4,14 @@ use super::monthmap::{
 };
 use super::*;
 use sift_abi::heap::{sift_down, sift_up, sort_heap};
-pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
+pub fn sift_rs_f2a_scope_monthmap_granules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
     out: &mut [u32],
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    *n_out = unsafe { monthmap_granules_inner(m, r, month, out)? };
+    *n_out = monthmap_granules_inner(m, r, month, out)?;
     Ok(())
 }
 /* ---- 3. Newest rows & extra rings ---- */
@@ -44,7 +44,7 @@ fn span_month_local(month_id: i32) -> SiftScopeSpanC {
     SiftScopeSpanC { all: false, hi_open: end == i64::MAX, lo: sift_scope_month_start(month_id), hi: end }
 }
 use crate::f2::cube::overlay::span_meets as span_meets_local;
-unsafe fn scan_months(
+fn scan_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     e: ScopeEntity<'_>,
@@ -103,7 +103,7 @@ unsafe fn scan_months(
         Ok(())
     }
 }
-unsafe fn read_key_refs(
+fn read_key_refs(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
 ) -> Result<Vec<SiftScopeGranRefC>, sift_host::SiftError> {
@@ -148,7 +148,7 @@ struct RingGran {
     zmax: i64,
     gr: SiftScopeGranRefC,
 }
-unsafe fn ring_granules(
+fn ring_granules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
@@ -157,23 +157,21 @@ unsafe fn ring_granules(
     hi: i64,
     bound: Option<&SiftScopeNewestC>,
 ) -> Result<Vec<RingGran>, sift_host::SiftError> {
-    unsafe {
-        let refs = read_key_refs(m, r)?;
-        let mut g = Vec::with_capacity(refs.len());
-        for &gr in &refs {
-            let Some((zmin, zmax)) = e.ring_zone(gr.global_granule_idx, ring)? else { continue };
-            if zmax < lo || zmin > hi || bound.is_some_and(|b| zmin > b.time) {
-                continue;
-            }
-            g.push(RingGran { zmax, gr });
+    let refs = read_key_refs(m, r)?;
+    let mut g = Vec::with_capacity(refs.len());
+    for &gr in &refs {
+        let Some((zmin, zmax)) = e.ring_zone(gr.global_granule_idx, ring)? else { continue };
+        if zmax < lo || zmin > hi || bound.is_some_and(|b| zmin > b.time) {
+            continue;
         }
-        sift_host::sort::sort_unstable_by(&mut g[..], &mut |a, b| {
-            b.zmax.cmp(&a.zmax).then_with(|| a.gr.global_granule_idx.cmp(&b.gr.global_granule_idx))
-        });
-        Ok(g)
+        g.push(RingGran { zmax, gr });
     }
+    sift_host::sort::sort_unstable_by(&mut g[..], &mut |a, b| {
+        b.zmax.cmp(&a.zmax).then_with(|| a.gr.global_granule_idx.cmp(&b.gr.global_granule_idx))
+    });
+    Ok(g)
 }
-unsafe fn ring_walk(
+fn ring_walk(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
@@ -181,27 +179,25 @@ unsafe fn ring_walk(
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let g = ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound)?;
-        let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
-        for rg in g {
-            if set.n == set.e.len() && rg.zmax < set.e[0].time {
-                break;
-            }
-            let impure = rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE;
-            let all = (i64::MIN, i64::MAX);
-            let nr = e.scan_ring(rg.gr.global_granule_idx, ring, impure, r.scope_key, all, &mut rows)?;
-            for &row in &rows[..nr as usize] {
-                if bound.is_none_or(|b| NewestSet::older(&row, b)) {
-                    set.offer(row);
-                }
+    let g = ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound)?;
+    let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
+    for rg in g {
+        if set.n == set.e.len() && rg.zmax < set.e[0].time {
+            break;
+        }
+        let impure = rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE;
+        let all = (i64::MIN, i64::MAX);
+        let nr = e.scan_ring(rg.gr.global_granule_idx, ring, impure, r.scope_key, all, &mut rows)?;
+        for &row in &rows[..nr as usize] {
+            if bound.is_none_or(|b| NewestSet::older(&row, b)) {
+                set.offer(row);
             }
         }
-        set.finish();
-        Ok(())
     }
+    set.finish();
+    Ok(())
 }
-unsafe fn latest_ring_raw(
+fn latest_ring_raw(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,

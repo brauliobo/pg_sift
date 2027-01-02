@@ -4,7 +4,7 @@ use crate::cube::evict::spill_codec;
 use sift_pg_base::colz;
 use sift_pg_base::pg::{PgBytes, SpillFile};
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_rs_f2a_em_merge_slot(
+pub fn sift_rs_f2a_em_merge_slot(
     a: &mut SiftEntityMonthAccC,
     dst_slot: u32,
     src_slot: u32,
@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_rehash(a: &mut SiftEntityMonthAccC, cap: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_em_rehash(a: &mut SiftEntityMonthAccC, cap: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         let sz = (cap as usize) * size_of::<u32>();
@@ -129,7 +129,7 @@ pub fn sift_em_set_shard(a: &mut SiftEntityMonthAccC, shard_id: u32, shard_n: u3
     a.shard_id = shard_id;
     a.shard_n = shard_n;
 }
-pub unsafe fn sift_em_set_part(a: Option<&mut SiftEntityMonthAccC>, part_id: u64) {
+pub fn sift_em_set_part(a: Option<&mut SiftEntityMonthAccC>, part_id: u64) {
     let Some(a) = a else {
         return;
     };
@@ -147,7 +147,7 @@ pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC) {
     }
     (a.nruns, a.spills) = (0, 0);
 }
-pub(crate) unsafe fn em_drop_impl(a: Option<&mut SiftEntityMonthAccC>, unwind: bool) {
+pub(in crate::cube) fn em_drop_impl(a: Option<&mut SiftEntityMonthAccC>, unwind: bool) {
     unsafe {
         let Some(ar) = a else {
             return;
@@ -177,8 +177,8 @@ pub(crate) unsafe fn em_drop_impl(a: Option<&mut SiftEntityMonthAccC>, unwind: b
         sift_f2a_em_test_note_sparse_drop();
     }
 }
-pub unsafe fn sift_em_drop(a: Option<&mut SiftEntityMonthAccC>) {
-    unsafe { em_drop_impl(a, false) };
+pub fn sift_em_drop(a: Option<&mut SiftEntityMonthAccC>) {
+    em_drop_impl(a, false);
 }
 #[inline]
 pub fn sift_rs_f2a_em_flush_frame(file: &SpillFile, frame: &mut PgBytes<'_>) -> Result<(), sift_host::SiftError> {
@@ -246,7 +246,7 @@ impl EmRunWriter<'_> {
         let (frame, file) = (unsafe { pg_bytes(1024) }?, SpillFile::for_query()?);
         Ok(Self { file, n: 0, prev: 0, cube: Vec::new(), frame, frame_blk })
     }
-    pub(super) unsafe fn put(
+    pub(super) fn put(
         &mut self,
         k: &EmKeyC,
         cube: &SiftScopeCubeAccC,

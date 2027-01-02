@@ -2,7 +2,7 @@ use super::run_writer::em_close_runs;
 use super::spill::{EmSink, em_merge, em_write_run};
 use super::*;
 use crate::cube::out::ScopeOut;
-pub unsafe fn sift_rs_f2a_em_get(
+pub fn sift_rs_f2a_em_get(
     ar: &mut SiftEntityMonthAccC,
     mut k: EmKeyC,
     part_ok: bool,
@@ -148,55 +148,51 @@ pub unsafe fn sift_rs_f2a_em_get(
         Ok(Some(idx))
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
+pub(in crate::cube) fn sift_rs_f2a_em_add_cube_map(
     ar: Option<&mut SiftEntityMonthAccC>,
     entity_id: i64,
     month_id: i32,
     is_excl: u8,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(ar) = ar else {
-            return Ok(());
-        };
-        if src.row_count == 0 || !em_accept_entity(ar, entity_id)? {
-            return Ok(());
-        }
-        if ar.n > 0 && em_mem_used(ar) > ar.budget {
-            sift_rs_f2a_em_spill(ar)?;
-        }
-        let k = EmKeyC { entity_id, part_id: ar.cur_part_id, month_id, is_excl, pad: [0; 3] };
-        let Some(slot_idx) = sift_rs_f2a_em_get(ar, k, false)? else {
-            return Ok(());
-        };
-        em_slot_add_cube(ar, slot_idx, src, true)
+    let Some(ar) = ar else {
+        return Ok(());
+    };
+    if src.row_count == 0 || !em_accept_entity(ar, entity_id)? {
+        return Ok(());
     }
-}
-unsafe fn em_accept_entity(ar: &mut SiftEntityMonthAccC, entity_id: i64) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if ar.sparse {
-            return Ok(false);
-        }
-        if ar.shard_n > 1 && ((entity_id as u64) % u64::from(ar.shard_n)) != u64::from(ar.shard_id) {
-            return Ok(false);
-        }
-        ar.calls = ar.calls.wrapping_add(1);
-        if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 && sift_rs_f2a_em_aborted(ar)? {
-            return Ok(false);
-        }
-        Ok(true)
+    if ar.n > 0 && em_mem_used(ar) > ar.budget {
+        sift_rs_f2a_em_spill(ar)?;
     }
+    let k = EmKeyC { entity_id, part_id: ar.cur_part_id, month_id, is_excl, pad: [0; 3] };
+    let Some(slot_idx) = sift_rs_f2a_em_get(ar, k, false)? else {
+        return Ok(());
+    };
+    em_slot_add_cube(ar, slot_idx, src, true)
 }
-pub unsafe fn sift_rs_f2a_em_add_cube(
+fn em_accept_entity(ar: &mut SiftEntityMonthAccC, entity_id: i64) -> Result<bool, sift_host::SiftError> {
+    if ar.sparse {
+        return Ok(false);
+    }
+    if ar.shard_n > 1 && ((entity_id as u64) % u64::from(ar.shard_n)) != u64::from(ar.shard_id) {
+        return Ok(false);
+    }
+    ar.calls = ar.calls.wrapping_add(1);
+    if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 && sift_rs_f2a_em_aborted(ar)? {
+        return Ok(false);
+    }
+    Ok(true)
+}
+pub fn sift_rs_f2a_em_add_cube(
     a: Option<&mut SiftEntityMonthAccC>,
     entity_id: i64,
     month_id: i32,
     is_excl: u8,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src) }
+    sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src)
 }
-pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
+pub(in crate::cube) fn sift_rs_f2a_em_add_row_map(
     ar: Option<&mut SiftEntityMonthAccC>,
     entity_id: i64,
     r: &SiftScopeRowsC,
@@ -222,27 +218,25 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
         sift_rs_f2a_em_add_row_key(ar, &k, r, row)
     }
 }
-unsafe fn fold_rows(
+fn fold_rows(
     a: &mut SiftEntityMonthAccC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     entity_id: i64,
     is_excl: u8,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if !src.has_rows() {
-            return Ok(false);
-        }
-        let mut rows = SiftScopeRowsFullC::default();
-        src.rows(gidx, &mut rows)?;
-        let rb = rows.as_rows();
-        for r in 0..rb.n {
-            sift_rs_f2a_em_add_row_map(Some(a), entity_id, rb, r, is_excl)?;
-        }
-        Ok(true)
+    if !src.has_rows() {
+        return Ok(false);
     }
+    let mut rows = SiftScopeRowsFullC::default();
+    src.rows(gidx, &mut rows)?;
+    let rb = rows.as_rows();
+    for r in 0..rb.n {
+        sift_rs_f2a_em_add_row_map(Some(a), entity_id, rb, r, is_excl)?;
+    }
+    Ok(true)
 }
-pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
+pub(in crate::cube) fn sift_rs_f2a_em_fold_granule(
     a: Option<&mut SiftEntityMonthAccC>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -288,7 +282,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
         Ok(false)
     }
 }
-pub unsafe fn sift_rs_f2a_em_finish(
+pub fn sift_rs_f2a_em_finish(
     ar: &mut SiftEntityMonthAccC,
     out: &mut dyn ScopeOut,
 ) -> Result<bool, sift_host::SiftError> {

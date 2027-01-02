@@ -60,7 +60,7 @@ pub unsafe fn sift_scube_shape_dim_note(
         }
     }
 }
-pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: &mut [SiftScopeDimC]) {
+pub fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: &mut [SiftScopeDimC]) {
     let nd = usize::from(sr.ndims);
 
     let (simple, rollups) = dims.split_at_mut(nd);
@@ -164,7 +164,7 @@ unsafe fn widen_record(from: &SiftScopeShapeC, to: &SiftScopeShapeC, src: *const
         }
     }
 }
-pub(crate) unsafe fn scube_widen_inner(
+pub(in crate::cube) fn scube_widen_inner(
     a: &mut SiftScopeCubeAccC,
     to: &SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
@@ -211,11 +211,8 @@ pub(crate) unsafe fn scube_widen_inner(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scube_widen(
-    a: &mut SiftScopeCubeAccC,
-    to: &SiftScopeShapeC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { scube_widen_inner(a, to) }
+pub fn sift_rs_f2a_scube_widen(a: &mut SiftScopeCubeAccC, to: &SiftScopeShapeC) -> Result<(), sift_host::SiftError> {
+    scube_widen_inner(a, to)
 }
 pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,

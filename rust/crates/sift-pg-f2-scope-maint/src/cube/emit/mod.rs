@@ -40,13 +40,13 @@ use sift_pg_f2_storage::host::record_bytes;
 pub(crate) mod object_out;
 pub mod sections;
 pub(crate) mod tail;
-pub(crate) use object_out::sift_rs_f2a_emit_l2_root;
-pub(crate) use sections::{
+pub(in crate::cube) use object_out::sift_rs_f2a_emit_l2_root;
+pub(in crate::cube) use sections::{
     compute_l1_dayindex_entry, sift_emit_end_section, sift_emit_parts, sift_emit_relocate_l1_node,
     sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_block, sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node,
     sift_rs_f2a_scope_stream_range,
 };
-pub(crate) use tail::sift_rs_f2a_emit_tail_sections;
+pub(in crate::cube) use tail::sift_rs_f2a_emit_tail_sections;
 const L0_EMIT_BATCH: usize = 64;
 const L0_UNTIMED_BYTES: usize = 16;
 #[inline]
@@ -111,7 +111,7 @@ pub fn sift_rs_f2a_scope_shift_u32(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe fn sift_rs_f2a_sdict_write(dr: &SiftScopeDictC, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sdict_write(dr: &SiftScopeDictC, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut off = 0u64;
         let len_s = opt_slice(dr.len, (dr.n) as usize);
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_f2a_sdict_write(dr: &SiftScopeDictC, out: &mut dyn ScopeOu
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sdict_write_stream(
+pub fn sift_rs_f2a_sdict_write_stream(
     out: &mut dyn ScopeOut,
     d: &SiftScopeDictC,
     wide: &mut bool,
@@ -229,7 +229,7 @@ pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) 
         in_months == rows
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
+pub(in crate::cube) fn sift_rs_f2a_scope_write_months_ex(
     blk: &mut PgBytes<'_>,
     months: &SiftScopeMonthTableC,
     all_off: u32,
@@ -279,7 +279,7 @@ fn same_cube_inline(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
+pub(in crate::cube) fn sift_rs_f2a_l2_block_ex(
     blk: &mut PgBytes<'_>,
     root: &mut SiftScopeL2RootC,
     all: &SiftScopeCubeAccC,

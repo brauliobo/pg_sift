@@ -3,7 +3,7 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
-unsafe fn coalesce_run(
+fn coalesce_run(
     spec_shape: SiftScopeShapeC,
     spec_flags: u32,
     ns: &[NodeSrc],
@@ -143,7 +143,7 @@ unsafe fn coalesce_run(
         status
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
+pub(in crate::cube) fn sift_rs_f2a_join_key_stream(
     st: &mut SiftEmitStreamState,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     key: i64,

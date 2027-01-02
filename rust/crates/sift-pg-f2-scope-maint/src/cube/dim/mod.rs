@@ -97,7 +97,7 @@ fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> Option<u32> {
         }
     }
 }
-pub(crate) unsafe fn clear_index(d: &SiftScopeDimC) {
+pub(in crate::cube) fn clear_index(d: &SiftScopeDimC) {
     unsafe { pfree(d.ht.take()) };
     d.ht_cap.set(0);
     d.unsorted.set(false);
@@ -135,7 +135,7 @@ const DIM_DOUBLE_MAX: usize = 128 * 1024;
 const fn grown_cap(cap: u32, rec: usize) -> u32 {
     if cap as usize * rec < DIM_DOUBLE_MAX { if cap == 0 { 1 } else { cap * 2 } } else { cap + cap.div_ceil(4) }
 }
-unsafe fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) -> Result<(), SiftError> {
+fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) -> Result<(), SiftError> {
     if need > d.cap {
         let rec = rec_size(s, u32::from(d.nk));
         let cap = need.max(grown_cap(d.cap, rec));
@@ -346,7 +346,7 @@ unsafe fn sdim_sub_with(
         Ok(())
     }
 }
-pub(crate) unsafe fn sdim_sub_checked(
+pub(in crate::cube) fn sdim_sub_checked(
     s: &SiftScopeShapeC,
     ddr: &mut SiftScopeDimC,
     sdr: &SiftScopeDimC,
@@ -361,5 +361,5 @@ pub(crate) unsafe fn sdim_sub_checked(
     }
 }
 pub(crate) mod idix_widen;
-pub(crate) use idix_widen::scube_widen_inner;
+pub(in crate::cube) use idix_widen::scube_widen_inner;
 pub use idix_widen::*;

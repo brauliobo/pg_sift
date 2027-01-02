@@ -127,7 +127,7 @@ fn build_part_dir_vec(
         out
     }
 }
-pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
+pub fn sift_rs_f2a_v3_emit_part_dir(
     out: &mut dyn ScopeOut,
     dir: &mut [crate::cube::abi::SiftScopeSecEntryC],
     nsec: &mut u32,
@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
+pub fn sift_rs_f2a_v3_emit_part_cubes(
     out: &mut dyn ScopeOut,
     dir: &mut [crate::cube::abi::SiftScopeSecEntryC],
     nsec: &mut u32,

@@ -147,17 +147,17 @@ pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i
 #[derive(Debug)]
 pub struct SiftScopeSortC {
     pool: [SiftScopePoolC; 2],
-    pub cx: *mut HostMemCtx,
-    pub budget: *mut SiftScopePoolBudgetC,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) budget: *mut SiftScopePoolBudgetC,
     cmp: Option<SiftSortCmpFn>,
     items: *mut c_char,
-    pub size: u32,
-    pub cap: u32,
-    pub max_cap: u32,
-    pub n: u32,
+    pub(crate) size: u32,
+    pub(crate) cap: u32,
+    pub(crate) max_cap: u32,
+    pub(crate) n: u32,
     runs: u32,
     _reserved: u32,
-    pub unique: bool,
+    pub(crate) unique: bool,
 }
 
 pub(crate) trait SortRecord: crate::cube::abi::Record {
@@ -181,7 +181,7 @@ impl SiftScopeSortC {
     fn current(&mut self) -> &mut SiftScopePoolC {
         &mut self.pool[0]
     }
-    unsafe fn start_run(&mut self, index: usize) -> Result<(), SiftError> {
+    fn start_run(&mut self, index: usize) -> Result<(), SiftError> {
         unsafe {
             let p = &mut self.pool[index];
             sift_rs_f2a_scpool_init_blk(p, sift_pg_base::pg::context(self.cx), (*self.budget).limit, BLCKSZ as u32, 2)?;
@@ -189,11 +189,11 @@ impl SiftScopeSortC {
         }
         Ok(())
     }
-    unsafe fn merge_pass(&mut self) -> Result<(), SiftError> {
+    fn merge_pass(&mut self) -> Result<(), SiftError> {
         sift_f2a_phase_visit_pool(7);
         self.current().seal()?;
 
-        unsafe { self.start_run(1)? };
+        self.start_run(1)?;
         let [src, dst] = &mut self.pool;
         let heads = unsafe { opt_slice_mut(self.items.cast::<u8>(), self.size as usize * 2) };
         let cmp = self.cmp.ok_or_else(|| SiftError::invariant("scope sort: missing comparison"))?;
@@ -262,7 +262,7 @@ fn sort_batch(s: &mut SiftScopeSortC) {
         s.n = out as u32;
     }
 }
-unsafe fn sort_flush(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError> {
+fn sort_flush(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError> {
     unsafe {
         if s.runs == 0 {
             s.start_run(0)?;
@@ -294,7 +294,7 @@ fn sort_grow(s: &mut SiftScopeSortC) -> bool {
         true
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scsort_put<T: SortRecord>(
+pub(in crate::cube) fn sift_rs_f2a_scsort_put<T: SortRecord>(
     sr: &mut SiftScopeSortC,
     record: &T,
 ) -> Result<(), sift_host::SiftError> {
@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_f2a_scsort_finish<'a>(sr: &mut SiftScopeSortC) -> Result<S
         sec.range(count, sec.len() - count)
     }
 }
-pub unsafe fn sift_scsort_close(sr: &mut SiftScopeSortC) {
+pub fn sift_scsort_close(sr: &mut SiftScopeSortC) {
     unsafe {
         pfree(sr.items);
         if sr.runs > 0 {

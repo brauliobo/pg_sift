@@ -139,7 +139,7 @@ pub fn raw_node_val(
         .copied()
         .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope build: missing L1 node"))
 }
-unsafe fn load_end_node_at(
+fn load_end_node_at(
     end: &mut EndNode,
     l1_sec: Section<'_>,
     ev_nodes: Section<'_>,
@@ -169,25 +169,23 @@ unsafe fn load_end_node_at(
         Ok(())
     }
 }
-unsafe fn view_read_cube_from_block(
+fn view_read_cube_from_block(
     block: Section<'_>,
     off: u32,
     len: u32,
     err_msg: &str,
 ) -> Result<SiftScopeCubeAccC, sift_host::SiftError> {
-    unsafe {
-        let bytes = block.view(u64::from(off), u64::from(len))?;
-        let mut c = SiftScopeCubeAccC::default();
-        let mut ok = false;
-        let res = sift_rs_f2a_scube_read_bytes(&bytes, &mut c, true, true, &mut ok);
-        res?;
-        if !ok {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
-        }
-        Ok(c)
+    let bytes = block.view(u64::from(off), u64::from(len))?;
+    let mut c = SiftScopeCubeAccC::default();
+    let mut ok = false;
+    let res = sift_rs_f2a_scube_read_bytes(&bytes, &mut c, true, true, &mut ok);
+    res?;
+    if !ok {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
     }
+    Ok(c)
 }
-unsafe fn decode_merge_block_cube(
+fn decode_merge_block_cube(
     block: Section<'_>,
     off: u32,
     len: u32,
@@ -307,7 +305,7 @@ unsafe fn decode_end_block(
         Ok(())
     }
 }
-unsafe fn fold_coalesced_to_l2(
+fn fold_coalesced_to_l2(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -344,7 +342,7 @@ unsafe fn fold_coalesced_to_l2(
         sift_rs_f2a_sbld_time_cut(&mut *b, k, false)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
+pub fn sift_rs_f2a_sbld_l2_from_nodes(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     l1_sec: Section<'_>,

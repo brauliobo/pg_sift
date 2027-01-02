@@ -4,7 +4,7 @@ use super::*;
 use crate::f2::cube::common::write_sec_footer;
 use crate::f2::cube::pfree;
 use sift_pg_base::guard::opt_slice;
-pub(super) unsafe fn begin_sec(
+pub(super) fn begin_sec(
     out: &mut dyn ScopeOut,
     s: &mut SiftEmitStreamState,
     tag: u16,
@@ -13,17 +13,17 @@ pub(super) unsafe fn begin_sec(
     sift_rs_f2a_emit_begin_section(out, &mut s.dir, &s.nsec, tag, &mut start)?;
     Ok(start)
 }
-unsafe fn stream_pool_and_pad(
+fn stream_pool_and_pad(
     out: &mut dyn ScopeOut,
     p: &mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { stream_and_close_pool(out, p, flag) }?;
+    stream_and_close_pool(out, p, flag)?;
     out.pad()
 }
-unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
-    let start = unsafe { begin_sec(out, s, SEC_SCOPE_EXCL) }?;
-    unsafe { stream_pool_and_pad(out, &mut s.excl_pool, &mut s.has_excl_pool) }?;
+fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
+    let start = begin_sec(out, s, SEC_SCOPE_EXCL)?;
+    stream_pool_and_pad(out, &mut s.excl_pool, &mut s.has_excl_pool)?;
     let mut ft = SiftScopeExclFooterC {
         nkeys: s.nexcl_keys,
         nyears: s.nexcl_years,
@@ -42,7 +42,7 @@ unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamStat
     ];
     for (pool, flag, off_slot) in pools {
         *off_slot = out.len() - start;
-        unsafe { stream_pool_and_pad(out, pool, flag) }?;
+        stream_pool_and_pad(out, pool, flag)?;
     }
     out.put(&ft)?;
     unsafe {
@@ -55,7 +55,7 @@ unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamStat
     };
     Ok(())
 }
-unsafe fn finish_desc_section(
+fn finish_desc_section(
     out: &mut dyn ScopeOut,
     dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
@@ -66,18 +66,16 @@ unsafe fn finish_desc_section(
     has_desc: &mut bool,
     cnt: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut start = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut start)?;
-        stream_pool_and_pad(out, pay, has_pay)?;
-        let pool = out.len() - start;
-        stream_and_close_pool(out, desc, has_desc)?;
-        write_sec_footer(out, cnt, 0, pool)?;
-        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, start);
-        Ok(())
-    }
+    let mut start = 0u64;
+    sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut start)?;
+    stream_pool_and_pad(out, pay, has_pay)?;
+    let pool = out.len() - start;
+    stream_and_close_pool(out, desc, has_desc)?;
+    write_sec_footer(out, cnt, 0, pool)?;
+    sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, start);
+    Ok(())
 }
-pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC) -> Result<(), sift_host::SiftError> {
     let (s, emr) = (&mut *st, em);
     let out = unsafe { s.out.required() }?;
     let mut hdr = emr.hdr;
@@ -108,9 +106,9 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC)
     s.free_tmp_arrays();
     let pool_l1 = out.len() - s.l1_start;
     out.pad()?;
-    unsafe { stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool) }?;
+    stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool)?;
     if s.l1_off64 {
-        unsafe { stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool) }?;
+        stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool)?;
     } else if s.has_l1_hi_pool {
         s.has_l1_hi_pool = false;
         sift_scpool_close(&mut s.l1_hi_pool);
@@ -124,9 +122,9 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC)
             s.l1_start,
         )
     };
-    unsafe { finish_topk_section(out, s) }?;
-    let start = unsafe { begin_sec(out, s, SEC_SCOPE_MONTHMAP) }?;
-    unsafe { stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool) }?;
+    finish_topk_section(out, s)?;
+    let start = begin_sec(out, s, SEC_SCOPE_MONTHMAP)?;
+    stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool)?;
     unsafe {
         sift_emit_end_section(
             out,
@@ -135,11 +133,11 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC)
             start,
         )
     };
-    let start = unsafe { begin_sec(out, s, SEC_SCOPE_L2) }?;
-    unsafe { stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool) }?;
+    let start = begin_sec(out, s, SEC_SCOPE_L2)?;
+    stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool)?;
     let pool_l2 = out.len() - start;
     out.pad()?;
-    unsafe { stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool) }?;
+    stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool)?;
     write_sec_footer(out, s.nkeys, 0, pool_l2)?;
     unsafe {
         sift_emit_end_section(
@@ -169,11 +167,11 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC)
             ),
         ];
         for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
-            unsafe { finish_desc_section(out, &mut s.dir, &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt) }?;
+            finish_desc_section(out, &mut s.dir, &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt)?;
         }
     }
     if s.has_excl {
-        unsafe { finish_excl_section(out, s) }?;
+        finish_excl_section(out, s)?;
     }
     unsafe {
         sift_rs_f2a_emit_tail_sections(
@@ -192,71 +190,58 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(mut st: EmitStream, em: &SiftEmitC)
 
     Ok(())
 }
-unsafe fn dump_shard_pool(
+fn dump_shard_pool(
     out: &mut dyn ScopeOut,
     p: &mut SiftScopePoolC,
     flag: &mut bool,
     off: &mut u64,
     len: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *off = out.len();
-        let res = stream_and_close_pool(out, p, flag);
-        if res.is_ok() {
-            *len = out.len() - *off;
-        }
-        res
+    *off = out.len();
+    let res = stream_and_close_pool(out, p, flag);
+    if res.is_ok() {
+        *len = out.len() - *off;
     }
+    res
 }
-pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
+pub fn sift_rs_f2a_emit_stream_shard_finish(
     mut st: EmitStream,
     out: &mut dyn ScopeOut,
     ft: &mut SiftParShardFooterC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (s, ftr) = (&mut *st, &mut *ft);
-        if !s.shard_mode || s.in_key {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: invalid shard finish state"));
+    let (s, ftr) = (&mut *st, &mut *ft);
+    if !s.shard_mode || s.in_key {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: invalid shard finish state"));
+    }
+    *ftr = SiftParShardFooterC {
+        magic: SIFT_PAR_SHARD_MAGIC,
+        flags: (if s.l1_off64 { SIFT_PAR_SHARD_L1_OFF64 } else { 0 })
+            | (if s.off64 { SIFT_PAR_SHARD_OFF64 } else { 0 }),
+        nkeys: s.nkeys,
+        nnodes: s.nnodes,
+        nyears: s.nyears,
+        ndays: s.ndays,
+        nexcl_keys: s.nexcl_keys,
+        nexcl_years: s.nexcl_years,
+        nexcl_months: s.nexcl_months,
+        nexcl_dbs: s.nexcl_dbs,
+        l1_off: s.l1_start,
+        l1_len: out.len() - s.l1_start,
+        ..SiftParShardFooterC::default()
+    };
+    s.free_tmp_arrays();
+    let mut res =
+        dump_shard_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool, &mut ftr.l1_desc_off, &mut ftr.l1_desc_len);
+    if res.is_ok() {
+        if s.l1_off64 {
+            res =
+                dump_shard_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool, &mut ftr.l1_hi_off, &mut ftr.l1_hi_len);
+        } else if s.has_l1_hi_pool {
+            s.has_l1_hi_pool = false;
+            sift_scpool_close(&mut s.l1_hi_pool);
         }
-        *ftr = SiftParShardFooterC {
-            magic: SIFT_PAR_SHARD_MAGIC,
-            flags: (if s.l1_off64 { SIFT_PAR_SHARD_L1_OFF64 } else { 0 })
-                | (if s.off64 { SIFT_PAR_SHARD_OFF64 } else { 0 }),
-            nkeys: s.nkeys,
-            nnodes: s.nnodes,
-            nyears: s.nyears,
-            ndays: s.ndays,
-            nexcl_keys: s.nexcl_keys,
-            nexcl_years: s.nexcl_years,
-            nexcl_months: s.nexcl_months,
-            nexcl_dbs: s.nexcl_dbs,
-            l1_off: s.l1_start,
-            l1_len: out.len() - s.l1_start,
-            ..SiftParShardFooterC::default()
-        };
-        s.free_tmp_arrays();
-        let mut res = dump_shard_pool(
-            out,
-            &mut s.l1_desc_pool,
-            &mut s.has_l1_desc_pool,
-            &mut ftr.l1_desc_off,
-            &mut ftr.l1_desc_len,
-        );
-        if res.is_ok() {
-            if s.l1_off64 {
-                res = dump_shard_pool(
-                    out,
-                    &mut s.l1_hi_pool,
-                    &mut s.has_l1_hi_pool,
-                    &mut ftr.l1_hi_off,
-                    &mut ftr.l1_hi_len,
-                );
-            } else if s.has_l1_hi_pool {
-                s.has_l1_hi_pool = false;
-                sift_scpool_close(&mut s.l1_hi_pool);
-            }
-        }
-        macro_rules! dump_pools {
+    }
+    macro_rules! dump_pools {
         ($(($cond:expr, $pool:ident, $has:ident, $off:ident, $len:ident)),+ $(,)?) => {
             for (cond, pool, has, off, len) in [
                 $(($cond, &mut s.$pool, &mut s.$has, &mut ftr.$off, &mut ftr.$len)),+
@@ -267,30 +252,29 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             }
         };
     }
-        dump_pools!(
-            (true, topk_pool, has_topk_pool, topk_off, topk_len),
-            (true, mm_pool, has_mm_pool, mm_off, mm_len),
-            (true, l2_pool, has_l2_pool, l2_off, l2_len),
-            (true, root_pool, has_root_pool, root_off, root_len),
-            (s.has_time, year_pool, has_year_pool, year_off, year_len),
-            (s.has_time, year_desc_pool, has_year_desc_pool, year_desc_off, year_desc_len),
-            (s.has_time, day_pool, has_day_pool, day_off, day_len),
-            (s.has_time, day_desc_pool, has_day_desc_pool, day_desc_off, day_desc_len),
-            (s.has_excl, excl_pool, has_excl_pool, excl_off, excl_len),
-            (s.has_excl, excl_key_pool, has_excl_key_pool, excl_key_off, excl_key_len),
-            (s.has_excl, excl_year_pool, has_excl_year_pool, excl_year_off, excl_year_len),
-            (s.has_excl, excl_month_pool, has_excl_month_pool, excl_month_off, excl_month_len),
-            (s.has_excl, excl_db_pool, has_excl_db_pool, excl_db_off, excl_db_len),
-        );
-        if res.is_ok() {
-            res = out.put(ftr);
-        }
-        res?;
-
-        Ok(())
+    dump_pools!(
+        (true, topk_pool, has_topk_pool, topk_off, topk_len),
+        (true, mm_pool, has_mm_pool, mm_off, mm_len),
+        (true, l2_pool, has_l2_pool, l2_off, l2_len),
+        (true, root_pool, has_root_pool, root_off, root_len),
+        (s.has_time, year_pool, has_year_pool, year_off, year_len),
+        (s.has_time, year_desc_pool, has_year_desc_pool, year_desc_off, year_desc_len),
+        (s.has_time, day_pool, has_day_pool, day_off, day_len),
+        (s.has_time, day_desc_pool, has_day_desc_pool, day_desc_off, day_desc_len),
+        (s.has_excl, excl_pool, has_excl_pool, excl_off, excl_len),
+        (s.has_excl, excl_key_pool, has_excl_key_pool, excl_key_off, excl_key_len),
+        (s.has_excl, excl_year_pool, has_excl_year_pool, excl_year_off, excl_year_len),
+        (s.has_excl, excl_month_pool, has_excl_month_pool, excl_month_off, excl_month_len),
+        (s.has_excl, excl_db_pool, has_excl_db_pool, excl_db_off, excl_db_len),
+    );
+    if res.is_ok() {
+        res = out.put(ftr);
     }
+    res?;
+
+    Ok(())
 }
-pub unsafe fn sift_emit_stream_stitch_info(st: &mut SiftEmitStreamState) -> SiftEmitStreamStitchC {
+pub fn sift_emit_stream_stitch_info(st: &mut SiftEmitStreamState) -> SiftEmitStreamStitchC {
     let s = &mut *st;
     SiftEmitStreamStitchC {
         out: s.out,
@@ -360,7 +344,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
         status
     }
 }
-pub unsafe fn sift_key_rec_free(rec: &mut SiftKeyRecC, free_node_blocks: bool) {
+pub fn sift_key_rec_free(rec: &mut SiftKeyRecC, free_node_blocks: bool) {
     unsafe {
         let rr = &mut *rec;
         if !rr.nodes.is_null() {

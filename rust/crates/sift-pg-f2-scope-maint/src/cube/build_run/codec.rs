@@ -25,10 +25,10 @@ fn put_sized(
     out.as_mut_slice()[at..at + 4].copy_from_slice(&len.to_ne_bytes());
     Ok(())
 }
-unsafe fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     put_sized(out, |out| unsafe { sift_rs_f2a_scube_dump(out, c) })
 }
-unsafe fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
+fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
     unsafe {
         let Some(days) = days else {
             return Ok(());
@@ -62,7 +62,7 @@ unsafe fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) ->
         Ok(())
     }
 }
-unsafe fn sday_undump(
+fn sday_undump(
     bytes: &[u8],
     shape: SiftScopeShapeC,
     dst: &mut SiftScopeDayTableC,
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
         put_sized(out, |out| sday_dump(out, days))
     }
 }
-unsafe fn put_rings(out: &mut PgBytes<'_>, ring: &[SiftTopKHeapC]) -> Result<(), SiftError> {
+fn put_rings(out: &mut PgBytes<'_>, ring: &[SiftTopKHeapC]) -> Result<(), SiftError> {
     for rq in ring {
         put_u32(out, rq.n)?;
         out.append(&[u8::from(rq.dropped)])?;
@@ -143,7 +143,7 @@ unsafe fn put_rings(out: &mut PgBytes<'_>, ring: &[SiftTopKHeapC]) -> Result<(),
     }
     Ok(())
 }
-unsafe fn put_mmap(out: &mut PgBytes<'_>, mr: &SiftMonthMapAccC) -> Result<(), SiftError> {
+fn put_mmap(out: &mut PgBytes<'_>, mr: &SiftMonthMapAccC) -> Result<(), SiftError> {
     put_u32(out, mr.n)?;
     for entry in unsafe { opt_slice(mr.e, mr.n as usize) } {
         put_u32(out, entry.month_id as u32)?;
@@ -153,7 +153,7 @@ unsafe fn put_mmap(out: &mut PgBytes<'_>, mr: &SiftMonthMapAccC) -> Result<(), S
     Ok(())
 }
 /// Writes the record of a key to `pool`: its nodes go there from where they are, `buf` holds only its tables.
-pub(super) unsafe fn write_key(
+pub(super) fn write_key(
     nrings: u32,
     pool: &mut dyn ScopeOut,
     k: &KeyAccC,
@@ -203,7 +203,7 @@ fn rd_blob<'a>(r: &mut RawRd<'a>) -> Result<&'a [u8], SiftError> {
     let len = rd_value::<u32>(r)?;
     rd_bytes(r, len as usize)
 }
-unsafe fn rd_and_merge_cube(
+fn rd_and_merge_cube(
     r: &mut RawRd<'_>,
     err_msg: &str,
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
@@ -218,10 +218,10 @@ unsafe fn rd_and_merge_cube(
         merge_fn(&c.0)
     }
 }
-unsafe fn fold_cube(r: &mut RawRd<'_>, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
+fn fold_cube(r: &mut RawRd<'_>, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe { rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| sift_rs_f2a_scube_merge(dst, c)) }
 }
-pub(crate) unsafe fn sift_rs_f2a_key_tables_fold(
+pub(in crate::cube) fn sift_rs_f2a_key_tables_fold(
     shape: SiftScopeShapeC,
     r: &mut RawRd<'_>,
     all: &mut SiftScopeCubeAccC,
@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_rs_f2a_key_tables_fold(
         Ok(())
     }
 }
-unsafe fn fold_rings(
+fn fold_rings(
     v: &mut crate::cube::abi::RustScopeBuild,
     r: &mut RawRd<'_>,
     k: &mut KeyAccC,
@@ -267,20 +267,18 @@ unsafe fn fold_rings(
     }
 }
 
-unsafe fn fold_mmap(r: &mut RawRd<'_>, k: &mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = rd_value::<u32>(r)?;
-        for _ in 0..n {
-            let (mo_u, nord) = (rd_value::<u32>(r)?, rd_value::<u32>(r)?);
-            for _ in 0..nord {
-                let o = rd_value::<u32>(r)?;
-                sift_rs_f2a_mmap_add(&mut k.mmap, mo_u as i32, base + o)?;
-            }
+fn fold_mmap(r: &mut RawRd<'_>, k: &mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
+    let n = rd_value::<u32>(r)?;
+    for _ in 0..n {
+        let (mo_u, nord) = (rd_value::<u32>(r)?, rd_value::<u32>(r)?);
+        for _ in 0..nord {
+            let o = rd_value::<u32>(r)?;
+            sift_rs_f2a_mmap_add(&mut k.mmap, mo_u as i32, base + o)?;
         }
-        Ok(())
     }
+    Ok(())
 }
-pub(super) unsafe fn fold_key_body<'a>(
+pub(super) fn fold_key_body<'a>(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -311,7 +309,7 @@ pub(super) unsafe fn fold_key_body<'a>(
         Ok(())
     }
 }
-pub(super) unsafe fn fold_key(
+pub(super) fn fold_key(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,

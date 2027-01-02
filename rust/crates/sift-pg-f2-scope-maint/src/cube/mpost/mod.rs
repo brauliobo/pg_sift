@@ -21,7 +21,7 @@ use core::mem::size_of;
 use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod serialize;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
-pub(crate) use serialize::{
+pub(in crate::cube) use serialize::{
     sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_mw_close,
     sift_rs_f2a_mpost_mw_serialize,
 };
@@ -63,7 +63,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_close(a: &mut SiftMpostAccC) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_mpost_close(a: &mut SiftMpostAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if !ar.active {
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_f2a_mpost_close(a: &mut SiftMpostAccC) -> Result<(), sift_
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_note(
+pub fn sift_rs_f2a_mpost_note(
     a: &mut SiftMpostAccC,
     part_id: u64,
     member: i64,
@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_f2a_mpost_note(
         sift_rs_f2a_scsort_put(&mut *ar.recs.as_mut_ptr().cast(), &rec)
     }
 }
-pub unsafe fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
+pub fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
     unsafe {
         let ar = {
             sift_f2a_phase_visit_mpost(0);
@@ -142,32 +142,28 @@ fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
         true
     }
 }
-unsafe fn mpost_degrade_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScopeGranHeadC) {
-    unsafe {
-        if h.member.has_min_max {
-            sift_mpost_note_coarse(a, part_id, h.member.min, h.member.max);
-        } else {
-            sift_mpost_note_coarse(a, part_id, i64::MIN, i64::MAX);
-        }
+fn mpost_degrade_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScopeGranHeadC) {
+    if h.member.has_min_max {
+        sift_mpost_note_coarse(a, part_id, h.member.min, h.member.max);
+    } else {
+        sift_mpost_note_coarse(a, part_id, i64::MIN, i64::MAX);
     }
 }
-unsafe fn mpost_begin_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScopeGranHeadC, has_rows: bool) -> bool {
-    unsafe {
-        let ar = {
-            sift_f2a_phase_visit_mpost(1);
-            &*a
-        };
-        if !ar.active || !has_rows {
-            return false;
-        }
-        if !mpost_can_fit(ar, 1) || find_coarse(ar, part_id).is_some() {
-            mpost_degrade_granule(a, part_id, h);
-            return false;
-        }
-        true
+fn mpost_begin_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScopeGranHeadC, has_rows: bool) -> bool {
+    let ar = {
+        sift_f2a_phase_visit_mpost(1);
+        &*a
+    };
+    if !ar.active || !has_rows {
+        return false;
     }
+    if !mpost_can_fit(ar, 1) || find_coarse(ar, part_id).is_some() {
+        mpost_degrade_granule(a, part_id, h);
+        return false;
+    }
+    true
 }
-pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
+pub(in crate::cube) fn sift_rs_f2a_mpost_note_granule(
     a: &mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
@@ -212,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
+pub(in crate::cube) fn sift_rs_f2a_mpost_note_rows(
     a: &mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
@@ -220,31 +216,29 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
     nulls: Option<&[u8]>,
     h: &SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let hr = h;
-        if !mpost_begin_granule(a, part_id, hr, !members.is_empty()) {
-            return Ok(());
-        }
-        let mut uniq: Vec<_> =
-            members.iter().enumerate().filter_map(|(i, &id)| nulls.is_none_or(|v| v[i] == 0).then_some(id)).collect();
-        if uniq.is_empty() {
-            return Ok(());
-        }
-        uniq.sort_unstable();
-        uniq.dedup();
-        if !mpost_can_fit(&*a, uniq.len() as u32) {
-            if hr.member.has_min_max {
-                sift_mpost_note_coarse(&mut *a, part_id, hr.member.min, hr.member.max);
-            } else {
-                sift_mpost_note_coarse(&mut *a, part_id, uniq[0], uniq[uniq.len() - 1]);
-            }
-            return Ok(());
-        }
-        for &mem in &uniq {
-            sift_rs_f2a_mpost_note(a, part_id, mem, gidx)?;
-        }
-        Ok(())
+    let hr = h;
+    if !mpost_begin_granule(a, part_id, hr, !members.is_empty()) {
+        return Ok(());
     }
+    let mut uniq: Vec<_> =
+        members.iter().enumerate().filter_map(|(i, &id)| nulls.is_none_or(|v| v[i] == 0).then_some(id)).collect();
+    if uniq.is_empty() {
+        return Ok(());
+    }
+    uniq.sort_unstable();
+    uniq.dedup();
+    if !mpost_can_fit(&*a, uniq.len() as u32) {
+        if hr.member.has_min_max {
+            sift_mpost_note_coarse(&mut *a, part_id, hr.member.min, hr.member.max);
+        } else {
+            sift_mpost_note_coarse(&mut *a, part_id, uniq[0], uniq[uniq.len() - 1]);
+        }
+        return Ok(());
+    }
+    for &mem in &uniq {
+        sift_rs_f2a_mpost_note(a, part_id, mem, gidx)?;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_mpost_build_layout(
     part_id: u64,
@@ -290,7 +284,7 @@ impl PartMap<'_> {
         }
     }
 }
-pub unsafe fn sift_mpost_local_to_global(pl: &SiftMpostLayoutC, lg: u32, global_out: &mut u32) -> bool {
+pub fn sift_mpost_local_to_global(pl: &SiftMpostLayoutC, lg: u32, global_out: &mut u32) -> bool {
     unsafe {
         let plr = {
             sift_f2a_phase_visit_mpost(3);
@@ -333,7 +327,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
         Ok(())
     }
 }
-pub(crate) unsafe fn mw_push_block_inner(
+pub(in crate::cube) fn mw_push_block_inner(
     w: &mut SiftMpostWriterC,
     first_member: i64,
     bytes: &[u8],

@@ -115,7 +115,7 @@ pub(crate) fn dim_at_mut(a: &mut SiftScopeCubeAccC, i: u32) -> &mut SiftScopeDim
     let n = u32::from(a.shape.ndims);
     if i < n { &mut a.dim[i as usize] } else { &mut a.rollup[(i - n) as usize] }
 }
-pub(crate) unsafe fn sift_scube_sort(a: &SiftScopeCubeAccC) {
+pub(in crate::cube) fn sift_scube_sort(a: &SiftScopeCubeAccC) {
     for i in 0..ndim_all(a) {
         unsafe { sift_sdim_sort(&a.shape, dim_at(a, i)) };
     }
@@ -185,7 +185,7 @@ pub(crate) unsafe fn init_cube(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC
     let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
     unsafe { init_view(a, shape, sift_pg_base::pg::palloc_checked(bytes)?.cast()) }
 }
-pub unsafe fn sift_rs_f2a_scube_init_group(
+pub fn sift_rs_f2a_scube_init_group(
     a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
@@ -208,7 +208,7 @@ pub(crate) use self::{
     sift_rs_f2a_scube_init as scube_init_inner, sift_rs_f2a_scube_init_group as scube_init_group_inner,
     sift_rs_f2a_scube_view as scube_view_inner,
 };
-unsafe fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) -> Result<(), SiftError> {
+fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) -> Result<(), SiftError> {
     unsafe {
         let add = mm_and(a.null_leaves, need);
         if !mm_any(add) {
@@ -239,7 +239,7 @@ unsafe fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) -> Result<
     }
     Ok(())
 }
-unsafe fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) -> Result<(), SiftError> {
+fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) -> Result<(), SiftError> {
     let mut need = SiftMeasMaskC::default();
     for m in 0..u32::from(a.shape.nmeas) {
         let mi = m as usize;
@@ -250,9 +250,9 @@ unsafe fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) ->
             mm_set(&mut need, m);
         }
     }
-    unsafe { grow_leaves(a, need) }
+    grow_leaves(a, need)
 }
-unsafe fn sift_scube_fold_leaves(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+fn sift_scube_fold_leaves(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     unsafe {
         if !mm_any(sr.null_leaves) && !mm_any(dr.null_leaves) {
             for m in 0..u32::from(dr.shape.nmeas) {

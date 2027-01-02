@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Section;
 use sift_f2_cube::shape::meas_cmp_raw;
 use sift_f2_cube::wire_codec::DimWrite;
-pub(crate) unsafe fn opt_stream_read_frame_inner(
+pub(in crate::cube) fn opt_stream_read_frame_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     expect_magic: u32,
     ordinal: u32,

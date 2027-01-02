@@ -15,7 +15,7 @@ pub(crate) fn probe_of(pm: &SiftScopePairMapC) -> Option<&SiftScopePairProbeC> {
     unsafe { pm.probe.cast::<SiftScopePairProbeC>().as_ref() }
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_member_at(
+pub fn sift_f2a_probe_member_at(
     pr: &SiftScopePairProbeC,
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
@@ -26,7 +26,7 @@ pub unsafe fn sift_f2a_probe_member_at(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_ordinal_at(
+pub fn sift_f2a_probe_ordinal_at(
     pr: &SiftScopePairProbeC,
     pos: u64,
     out: &mut u32,
@@ -42,11 +42,7 @@ pub unsafe fn sift_f2a_probe_ordinal_at(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_key_at(
-    pr: &SiftScopePairProbeC,
-    pos: u32,
-    out: &mut i64,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2a_probe_key_at(pr: &SiftScopePairProbeC, pos: u32, out: &mut i64) -> Result<(), sift_host::SiftError> {
     if let Some(f) = pr.key_at {
         let call = || unsafe { f(pr.arg, pos) };
         *out = if super::super::probe_trampolines::infallible_key(f as usize) {
@@ -58,7 +54,7 @@ pub unsafe fn sift_f2a_probe_key_at(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_lower_bound(
+pub fn sift_f2a_probe_lower_bound(
     pr: &SiftScopePairProbeC,
     member: i64,
     out: &mut u32,
@@ -68,7 +64,7 @@ pub unsafe fn sift_f2a_probe_lower_bound(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_lookup_member(
+pub fn sift_f2a_probe_lookup_member(
     pr: &SiftScopePairProbeC,
     member: i64,
     first: &mut u64,
@@ -85,7 +81,7 @@ pub unsafe fn sift_f2a_probe_lookup_member(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_range_hits(
+pub fn sift_f2a_probe_range_hits(
     pr: &SiftScopePairProbeC,
     lo: i64,
     hi: i64,
@@ -97,7 +93,7 @@ pub unsafe fn sift_f2a_probe_range_hits(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_close(pr: &SiftScopePairProbeC) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2a_probe_close(pr: &SiftScopePairProbeC) -> Result<(), sift_host::SiftError> {
     if let Some(f) = pr.close { unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } } else { Ok(()) }
 }
 pub unsafe fn sift_f2a_scope_excl_cube_mask(
@@ -130,7 +126,7 @@ pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
     }
 }
-pub unsafe fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host::SiftError> {
     if i >= n {
         return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: entry index out of range"));
     }

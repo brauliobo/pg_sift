@@ -27,7 +27,7 @@ pub(super) struct RoutePartCur<'a> {
     home_buf: Vec<i64>,
 }
 impl<'a> RoutePartCur<'a> {
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         section: Section<'a>,
         raw: bool,
         retired: &[u64],
@@ -77,68 +77,66 @@ impl<'a> RoutePartCur<'a> {
 impl RouteSource for RoutePartCur<'_> {
     type Error = sift_host::SiftError;
     fn read(&mut self) -> Result<Option<SiftEntRoutePartRecC>, Self::Error> {
-        unsafe {
-            if self.raw {
-                if self.raw_pos >= self.section.len() {
-                    return Ok(None);
-                }
-                let rec = self.section.read(self.raw_pos)?;
-                self.raw_pos += size_of::<SiftEntRoutePartRecC>() as u64;
-                return Ok(Some(rec));
-            }
-            if !self.open {
+        if self.raw {
+            if self.raw_pos >= self.section.len() {
                 return Ok(None);
             }
-            if self.has_parts {
-                let tsz = size_of::<SiftEntRoutePartTripleC>() as u64;
-                while self.tr_pos < self.tr_total {
-                    if self.tr_pos >= self.tr_buf_lo + self.tr_buf_n {
-                        self.tr_buf_lo = self.tr_pos;
-                        self.tr_buf_n = (ROUTE_CUR_BATCH as u32).min(self.tr_total - self.tr_pos);
-                        self.v.s.read_slice(
-                            self.tr_off + u64::from(self.tr_buf_lo) * tsz,
-                            &mut self.tr_buf[..self.tr_buf_n as usize],
-                        )?;
-                    }
-                    let tr = self.tr_buf[(self.tr_pos - self.tr_buf_lo) as usize];
-                    self.tr_pos += 1;
-                    if !self.is_ret.is_empty() && self.is_ret[tr.part_idx as usize] {
-                        continue;
-                    }
-                    let eid = self.entity_id(tr.entity_idx)?;
+            let rec = self.section.read(self.raw_pos)?;
+            self.raw_pos += size_of::<SiftEntRoutePartRecC>() as u64;
+            return Ok(Some(rec));
+        }
+        if !self.open {
+            return Ok(None);
+        }
+        if self.has_parts {
+            let tsz = size_of::<SiftEntRoutePartTripleC>() as u64;
+            while self.tr_pos < self.tr_total {
+                if self.tr_pos >= self.tr_buf_lo + self.tr_buf_n {
+                    self.tr_buf_lo = self.tr_pos;
+                    self.tr_buf_n = (ROUTE_CUR_BATCH as u32).min(self.tr_total - self.tr_pos);
+                    self.v.s.read_slice(
+                        self.tr_off + u64::from(self.tr_buf_lo) * tsz,
+                        &mut self.tr_buf[..self.tr_buf_n as usize],
+                    )?;
+                }
+                let tr = self.tr_buf[(self.tr_pos - self.tr_buf_lo) as usize];
+                self.tr_pos += 1;
+                if !self.is_ret.is_empty() && self.is_ret[tr.part_idx as usize] {
+                    continue;
+                }
+                let eid = self.entity_id(tr.entity_idx)?;
+                return Ok(Some(SiftEntRoutePartRecC {
+                    entity_id: eid,
+                    home: self.keys[tr.home_idx as usize],
+                    part_gen: self.pgens[tr.part_idx as usize],
+                }));
+            }
+        } else {
+            while self.home_pos < self.home_cnt || self.ent_pos < self.v.h.nentities {
+                if self.home_pos < self.home_cnt {
+                    let eid = self.entity_id(self.ent_pos - 1)?;
+                    let hp = self.home_pos as usize;
+                    self.home_pos += 1;
                     return Ok(Some(SiftEntRoutePartRecC {
                         entity_id: eid,
-                        home: self.keys[tr.home_idx as usize],
-                        part_gen: self.pgens[tr.part_idx as usize],
+                        home: self.home_buf[hp],
+                        part_gen: self.fallback_gen,
                     }));
                 }
-            } else {
-                while self.home_pos < self.home_cnt || self.ent_pos < self.v.h.nentities {
-                    if self.home_pos < self.home_cnt {
-                        let eid = self.entity_id(self.ent_pos - 1)?;
-                        let hp = self.home_pos as usize;
-                        self.home_pos += 1;
-                        return Ok(Some(SiftEntRoutePartRecC {
-                            entity_id: eid,
-                            home: self.home_buf[hp],
-                            part_gen: self.fallback_gen,
-                        }));
+                let cnt = loop {
+                    let mut cnt = 0u32;
+                    ent_route_view_homes_inner(&self.v, self.ent_pos, &mut self.home_buf, &mut cnt)?;
+                    if (cnt as usize) <= self.home_buf.len() {
+                        break cnt;
                     }
-                    let cnt = loop {
-                        let mut cnt = 0u32;
-                        ent_route_view_homes_inner(&self.v, self.ent_pos, &mut self.home_buf, &mut cnt)?;
-                        if (cnt as usize) <= self.home_buf.len() {
-                            break cnt;
-                        }
-                        self.home_buf.resize(cnt as usize, 0);
-                    };
-                    self.home_cnt = cnt;
-                    self.home_pos = 0;
-                    self.ent_pos += 1;
-                }
+                    self.home_buf.resize(cnt as usize, 0);
+                };
+                self.home_cnt = cnt;
+                self.home_pos = 0;
+                self.ent_pos += 1;
             }
-            Ok(None)
         }
+        Ok(None)
     }
     fn rewind(&mut self) {
         self.raw_pos = 0;
@@ -154,32 +152,30 @@ impl RouteSource for RoutePartCur<'_> {
 }
 impl RoutePartCur<'_> {
     fn init_section(&mut self, ret_sorted: &[u64], fallback_gen: u64) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            let sec = self.section;
-            let ok = ent_route_view_open_inner(sec, &mut self.v)?;
-            if !ok {
-                return Ok(());
-            }
-            self.open = true;
-            self.fallback_gen = fallback_gen;
-            self.has_parts = (self.v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0;
-            if self.has_parts {
-                let tail_off = sift_ent_route_base_len(&self.v.h);
-                let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
-                let ph: SiftEntRoutePartsHdrC = sec.read(tail_off)?;
-                self.tr_total = ph.nentries;
-                self.tr_off = tail_off + ph_sz + u64::from(ph.nparts) * 8;
-                self.pgens = vec![0u64; ph.nparts as usize];
-                self.keys = vec![0i64; self.v.h.nhome_keys as usize];
-                sec.read_slice(tail_off + ph_sz, &mut self.pgens)?;
-                sec.read_slice(self.v.keys, &mut self.keys)?;
-                if !ret_sorted.is_empty() && ph.nparts > 0 {
-                    self.is_ret = self.pgens.iter().map(|g| ret_sorted.binary_search(g).is_ok()).collect();
-                }
-            } else {
-                self.home_buf = vec![0i64; 16];
-            }
-            Ok(())
+        let sec = self.section;
+        let ok = ent_route_view_open_inner(sec, &mut self.v)?;
+        if !ok {
+            return Ok(());
         }
+        self.open = true;
+        self.fallback_gen = fallback_gen;
+        self.has_parts = (self.v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0;
+        if self.has_parts {
+            let tail_off = sift_ent_route_base_len(&self.v.h);
+            let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
+            let ph: SiftEntRoutePartsHdrC = sec.read(tail_off)?;
+            self.tr_total = ph.nentries;
+            self.tr_off = tail_off + ph_sz + u64::from(ph.nparts) * 8;
+            self.pgens = vec![0u64; ph.nparts as usize];
+            self.keys = vec![0i64; self.v.h.nhome_keys as usize];
+            sec.read_slice(tail_off + ph_sz, &mut self.pgens)?;
+            sec.read_slice(self.v.keys, &mut self.keys)?;
+            if !ret_sorted.is_empty() && ph.nparts > 0 {
+                self.is_ret = self.pgens.iter().map(|g| ret_sorted.binary_search(g).is_ok()).collect();
+            }
+        } else {
+            self.home_buf = vec![0i64; 16];
+        }
+        Ok(())
     }
 }

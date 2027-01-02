@@ -35,7 +35,7 @@ impl TopKBlocks {
     fn raw_len(&self) -> u64 {
         self.fences()[self.count as usize].raw_off
     }
-    unsafe fn publish(&mut self, m: &SiftScopeMetaC) {
+    fn publish(&mut self, m: &SiftScopeMetaC) {
         unsafe { m.topk.set(Section::shared(self, self.raw_len())) };
         m.topk_cx.set(self.cx);
         m.topk_stored.set(self.disk.len());
@@ -69,7 +69,7 @@ impl TopKBlocks {
         }
         Ok(true)
     }
-    unsafe fn load_fences(&mut self) -> Result<bool, SiftError> {
+    fn load_fences(&mut self) -> Result<bool, SiftError> {
         let n = self.count as usize + 1;
         let entry_sz = if self.wide { size_of::<SiftScopeTopKBlock64C>() } else { size_of::<SiftScopeTopKBlockC>() };
         let Some(dir) = self.disk.len().checked_sub((n * entry_sz) as u64).filter(|_| self.count >= 2) else {

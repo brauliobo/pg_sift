@@ -34,7 +34,7 @@ pub(crate) mod merge_sec;
 pub use cursor::{
     sift_rs_f2a_scope_entity_month_cube, sift_rs_f2a_scope_entity_month_presence, sift_rs_f2a_scope_entity_months,
 };
-pub(crate) use merge_sec::{EmMerge, em_merge_sections, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch};
+pub(in crate::cube) use merge_sec::{EmMerge, em_merge_sections, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch};
 const EM_SEC_BATCH: usize = 64;
 #[inline]
 fn mm_clear(m: &mut SiftMeasMaskC, bit: u32) {
@@ -127,7 +127,7 @@ impl<'a> EmOut<'a> {
         self.n += 1;
         Ok(())
     }
-    pub(crate) unsafe fn emit_cube(
+    pub(in crate::cube) fn emit_cube(
         &mut self,
         k: &EmKeyC,
         cube: &SiftScopeCubeAccC,
@@ -142,9 +142,9 @@ impl<'a> EmOut<'a> {
     pub(crate) fn finish(mut self) -> Result<(), SiftError> {
         self.out.pad()?;
         let fences_off = self.len();
-        unsafe { sift_rs_f2a_scpool_stream_and_close(self.out, &mut self.fences) }?;
+        sift_rs_f2a_scpool_stream_and_close(self.out, &mut self.fences)?;
         let entries_off = self.len();
-        unsafe { sift_rs_f2a_scpool_stream_and_close(self.out, &mut self.entries) }?;
+        sift_rs_f2a_scpool_stream_and_close(self.out, &mut self.entries)?;
         self.out.put_all(&self.part_ids)?;
         self.out.put(&SiftScopeEntityMonthHeaderC {
             magic: SIFT_ENT_MONTH_MAGIC,
@@ -258,7 +258,7 @@ pub fn em_seek(m: &SiftScopeMetaC, entity_id: i64) -> Result<Option<(SiftScopeEn
 /// any leaf top2 synthesized when `scube_merge` combines single-value partial
 /// cubes; otherwise parallel/spilled builds diverge from in-memory serial builds.
 #[inline]
-pub(crate) unsafe fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
+pub(in crate::cube) fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
     unsafe {
         if acc.leaf.is_null() {
             return;
@@ -271,11 +271,11 @@ pub(crate) unsafe fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
         }
     }
 }
-unsafe fn read_entity_cube(bytes: &[u8]) -> Result<crate::cube::cube::CubeGuard, SiftError> {
-    unsafe { scube_read_slice(bytes, true, true) }?.ok_or_else(cursor::damaged_cube)
+fn read_entity_cube(bytes: &[u8]) -> Result<crate::cube::cube::CubeGuard, SiftError> {
+    scube_read_slice(bytes, true, true)?.ok_or_else(cursor::damaged_cube)
 }
 
-unsafe fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     if !sift_scope_shape_compatible(&acc.shape, &c.shape) {
         return Err(crate::err_of(
             SiftStatus::ErrCorruptOtherData,

@@ -197,7 +197,7 @@ impl SiftScopeGranSourceC {
             if zone.has_min_max {
                 let mut hit = false;
                 // SAFETY: the caller's pair map is open.
-                unsafe { sift_rs_f2a_spm_range_hits(&*pairs, zone.min, zone.max, &mut hit) }?;
+                sift_rs_f2a_spm_range_hits(&*pairs, zone.min, zone.max, &mut hit)?;
                 if !hit {
                     continue;
                 }

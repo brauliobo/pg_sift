@@ -20,7 +20,7 @@ impl TopKEntry for SiftScopeNewestC {
     }
 }
 #[inline]
-unsafe fn order_view(order: Option<&SiftTopKOrderC>) -> Option<TopKOrderView<'_>> {
+fn order_view(order: Option<&SiftTopKOrderC>) -> Option<TopKOrderView<'_>> {
     let o = order?;
     unsafe {
         if o.nparts == 0 || o.base.is_null() || o.rank.is_null() {
@@ -59,7 +59,7 @@ impl SiftMaxHeapC {
         }
     }
 
-    unsafe fn update(&mut self, f: impl FnOnce(&mut MaxHeapView<'_>)) {
+    fn update(&mut self, f: impl FnOnce(&mut MaxHeapView<'_>)) {
         let cap = self.cap as usize;
         let size = unsafe { opt_slice(self.size, cap) };
         let ord = unsafe { sift_pg_base::guard::opt_slice_mut(self.ord, cap) };
@@ -71,11 +71,11 @@ impl SiftMaxHeapC {
     }
 
     pub unsafe fn set(&mut self, k: u32) {
-        unsafe { self.update(|v| v.set(k)) };
+        self.update(|v| v.set(k));
     }
 
     pub unsafe fn remove(&mut self, k: u32) {
-        unsafe { self.update(|v| v.remove(k)) };
+        self.update(|v| v.remove(k));
     }
 
     pub unsafe fn top(&self) -> u32 {
@@ -85,7 +85,7 @@ impl SiftMaxHeapC {
 pub fn sift_newest_cmp(ar: &SiftScopeNewestC, br: &SiftScopeNewestC) -> i32 {
     newest_cmp(&ar.as_newest(), &br.as_newest())
 }
-pub unsafe fn sift_rs_f2a_topk_order_add(
+pub fn sift_rs_f2a_topk_order_add(
     o: &mut SiftTopKOrderC,
     cx: &HostMemCtx,
     base: u32,
@@ -118,11 +118,11 @@ pub fn sift_topk_invalidate(hr: &mut SiftTopKHeapC) {
     hr.invalid = true;
     hr.excl_bits = 0;
 }
-pub unsafe fn sift_topk_wants(hr: &mut SiftTopKHeapC, time: i64) -> bool {
+pub fn sift_topk_wants(hr: &mut SiftTopKHeapC, time: i64) -> bool {
     let root_time = if hr.n > 0 { unsafe { hr.e.as_ref() }.map(|e| e.time) } else { None };
     topk_wants(hr.invalid, hr.n, hr.depth, root_time, &mut hr.dropped, time)
 }
-pub unsafe fn sift_topk_offer_excl(hr: &mut SiftTopKHeapC, time: i64, gidx: u32, row_ord: u32, excl: bool) {
+pub fn sift_topk_offer_excl(hr: &mut SiftTopKHeapC, time: i64, gidx: u32, row_ord: u32, excl: bool) {
     unsafe {
         if hr.invalid {
             return;
@@ -148,7 +148,7 @@ pub unsafe fn sift_topk_offer_excl(hr: &mut SiftTopKHeapC, time: i64, gidx: u32,
         }
     }
 }
-pub unsafe fn sift_topk_release(hr: &mut SiftTopKHeapC) {
+pub fn sift_topk_release(hr: &mut SiftTopKHeapC) {
     unsafe {
         pfree(hr.e);
         hr.e = ptr::null_mut();
@@ -157,10 +157,10 @@ pub unsafe fn sift_topk_release(hr: &mut SiftTopKHeapC) {
         hr.excl_bits = 0;
     }
 }
-unsafe fn heap_entries(h: &SiftTopKHeapC) -> &[SiftScopeNewestC] {
+fn heap_entries(h: &SiftTopKHeapC) -> &[SiftScopeNewestC] {
     unsafe { opt_slice(h.e, h.n as usize) }
 }
-pub unsafe fn sift_topk_excl_mask(h: &SiftTopKHeapC) -> u64 {
+pub fn sift_topk_excl_mask(h: &SiftTopKHeapC) -> u64 {
     unsafe { topk_excl_mask(heap_entries(h), h.excl_bits, order_view(h.order.as_ref())) }
 }
 pub unsafe fn sift_rs_f2a_topk_write(

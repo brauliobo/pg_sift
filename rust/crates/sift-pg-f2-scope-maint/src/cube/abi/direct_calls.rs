@@ -1,4 +1,4 @@
-pub(crate) use crate::f2::cube::build_run::codec::{
+pub(in crate::cube) use crate::f2::cube::build_run::codec::{
     sift_rs_f2a_key_tables_fold as sift_f2a_key_tables_fold, sift_rs_f2a_key_tables_put as sift_f2a_key_tables_put,
 };
 pub(crate) use crate::f2::cube::emit::sift_rs_f2a_put_refs as sift_f2a_put_refs;
@@ -6,8 +6,8 @@ pub(crate) use crate::f2::cube::ent_month_read::cursor::sift_em_presence_done as
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;
 pub(crate) use crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_ensure_excl as sift_f2a_sbld_ensure_excl;
 pub(crate) use crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_dayblocks_unpack_key as sift_f2a_dayblocks_unpack_key;
-pub(crate) use crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full_ex as sift_f2a_l1_encode_full_ex;
-pub(crate) use crate::f2::cube::object::query::sift_rs_f2a_scope_dayblocks_range_read as sift_f2a_dayblocks_range_read;
+pub(in crate::cube) use crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full_ex as sift_f2a_l1_encode_full_ex;
+pub(in crate::cube) use crate::f2::cube::object::query::sift_rs_f2a_scope_dayblocks_range_read as sift_f2a_dayblocks_range_read;
 pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_plan_drops_part_local as sift_f2a_plan_drops_part_local;
 pub(crate) use crate::f2::cube::topk::monthmap::{
     sift_rs_f2a_scope_monthmap_bucket_granules as sift_f2a_monthmap_bucket_granules,

@@ -4,7 +4,7 @@ use crate::cube::abi::Section;
 use crate::cube::native_v3::v3_route_hdr;
 use crate::cube::out::ScopeOut;
 use sift_pg_f2_storage::host::record_bytes;
-pub(super) unsafe fn read_sec_footer(
+pub(super) fn read_sec_footer(
     sec: Section<'_>,
     rec_size: u32,
     nrec_out: &mut u32,
@@ -37,7 +37,7 @@ pub(super) unsafe fn read_sec_footer(
     *ok_out = true;
     Ok(())
 }
-unsafe fn sec_key_bound(
+fn sec_key_bound(
     sec: Section<'_>,
     recs_off: u64,
     mut lo: u32,
@@ -69,7 +69,7 @@ unsafe fn sec_key_bound(
         Ok(ko < key_ord || (upper && ko == key_ord))
     })? as u32)
 }
-pub(super) unsafe fn patch_desc_section(
+pub(super) fn patch_desc_section(
     out: &mut dyn ScopeOut,
     dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
@@ -156,7 +156,7 @@ fn patch_copy_rec<T: Record>(
     out.put(&rec)
 }
 #[inline]
-pub(super) unsafe fn begin_concat_sec(
+pub(super) fn begin_concat_sec(
     out: &mut dyn ScopeOut,
     dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
@@ -172,7 +172,7 @@ pub(super) unsafe fn begin_concat_sec(
     sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, start_out)?;
     emit_concat_pool(out, *start_out, a, a_len, b, b_len, delta_out, pool_out)
 }
-pub(super) unsafe fn build_patched_pcontrib_pool(
+pub(super) fn build_patched_pcontrib_pool(
     old: &SiftScopeMetaC,
     pat_sec: Section<'_>,
     snap: &RustRefreshJob<'_>,

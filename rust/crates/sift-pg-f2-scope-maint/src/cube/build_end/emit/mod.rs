@@ -6,7 +6,7 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) mod exports;
 pub use self::exports::sift_rs_f2a_sbld_emit;
 use super::*;
-unsafe fn build_end_emit(
+fn build_end_emit(
     b: &mut crate::cube::abi::RustScopeBuild,
 
     em_pool: &mut SiftScopePoolC,

@@ -70,7 +70,7 @@ pub(super) fn pack_day_table(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
+pub fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
@@ -108,11 +108,11 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_dayblocks(
+pub(in crate::cube) fn sift_rs_f2a_emit_dayblocks(
     out: &mut dyn ScopeOut,
     recs: &[SiftKeyRecC],
 ) -> Result<(), sift_host::SiftError> {
-    emit_dir_section(out, recs, |out, i, rec, base, dir, mcxt| unsafe {
+    emit_dir_section(out, recs, |out, i, rec, base, dir, mcxt| {
         sift_rs_f2a_emit_dayblocks_key(i, rec, out, base, dir, mcxt)
     })
 }

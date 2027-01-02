@@ -11,8 +11,8 @@ pub(crate) mod diff;
 pub(crate) use diff::{
     sift_rs_f2a_spm_diff, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_owns_key,
     sift_rs_f2a_spm_primary_key, sift_rs_f2a_spm_range_hits, sift_spm_cluster_auto, sift_spm_first_multi,
-    sift_spm_has_repeat, spm_next_res,
 };
+pub(in crate::cube) use diff::{sift_spm_has_repeat, spm_next_res};
 pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
     unsafe {
         let scope_keys = if pm.nkeys == 0 || pm.scope_keys.is_null() {
@@ -38,12 +38,12 @@ pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
         CsrPairMapView { scope_keys, member_ids, offsets, key_ordinals }
     }
 }
-pub(super) unsafe fn spm_iter_next_key(
+pub(super) fn spm_iter_next_key(
     pmr: &SiftScopePairMapC,
     it: &mut SiftScopeOwnersC,
 ) -> Result<Option<i64>, sift_host::SiftError> {
     let (mut ord, mut more) = (0u32, false);
-    unsafe {
+    {
         diff::spm_next_res(it, &mut ord, &mut more)?;
         if !more {
             return Ok(None);
@@ -53,20 +53,18 @@ pub(super) unsafe fn spm_iter_next_key(
         Ok(Some(kv))
     }
 }
-pub(crate) unsafe fn for_each_owner_key(
+pub(in crate::cube) fn for_each_owner_key(
     pm: &SiftScopePairMapC,
     member: i64,
     mut on_key: impl FnMut(i64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut it = crate::f2::cube::empty_owners();
-        spm_owners_res(pm, member, &mut it)?;
-        let pmr = &*pm;
-        while let Some(kv) = spm_iter_next_key(pmr, &mut it)? {
-            on_key(kv)?;
-        }
-        Ok(())
+    let mut it = crate::f2::cube::empty_owners();
+    spm_owners_res(pm, member, &mut it)?;
+    let pmr = &*pm;
+    while let Some(kv) = spm_iter_next_key(pmr, &mut it)? {
+        on_key(kv)?;
     }
+    Ok(())
 }
 fn alloc_huge_copy<T: Copy>(src: &[T]) -> *mut T {
     let count = src.len().max(1);
@@ -126,13 +124,13 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
         Ok(core::ptr::NonNull::from(sub))
     }
 }
-pub(crate) unsafe fn spm_member_at_res(
+pub(in crate::cube) fn spm_member_at_res(
     pm: &SiftScopePairMapC,
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
     if let Some(pr) = probe_of(pm) {
-        return unsafe { sift_f2a_probe_member_at(pr, pos, out) };
+        return sift_f2a_probe_member_at(pr, pos, out);
     }
     let sp = csr_view(pm).member_at(pos);
     *out = SiftScopeMemberSpanC { id: sp.id, first: sp.first, end: sp.end };
@@ -143,9 +141,9 @@ pub unsafe fn sift_rs_f2a_spm_member_at(
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { spm_member_at_res(pm, pos, out) }
+    spm_member_at_res(pm, pos, out)
 }
-pub(crate) unsafe fn spm_ordinal_at_res(
+pub(in crate::cube) fn spm_ordinal_at_res(
     pm: &SiftScopePairMapC,
     pos: u64,
     out: &mut u32,
@@ -163,37 +161,35 @@ pub unsafe fn sift_rs_f2a_spm_ordinal_at(
     pos: u64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { spm_ordinal_at_res(pm, pos, &mut *out) }
+    spm_ordinal_at_res(pm, pos, &mut *out)
 }
-pub(crate) unsafe fn spm_member_lower_bound_res(
+pub(in crate::cube) fn spm_member_lower_bound_res(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(pr) = probe_of(pm) else {
-            *out = csr_view(pm).member_lower_bound(member);
-            return Ok(());
-        };
-        if pr.lower_bound.is_some() {
-            return sift_f2a_probe_lower_bound(pr, member, out);
-        }
-        *out = crate::cube::common::lower_bound_u32(pm.nmembers, |mid| {
-            let mut sp = SiftScopeMemberSpanC::default();
-            spm_member_at_res(pm, mid, &mut sp)?;
-            Ok(sp.id < member)
-        })?;
-        Ok(())
+    let Some(pr) = probe_of(pm) else {
+        *out = csr_view(pm).member_lower_bound(member);
+        return Ok(());
+    };
+    if pr.lower_bound.is_some() {
+        return sift_f2a_probe_lower_bound(pr, member, out);
     }
+    *out = crate::cube::common::lower_bound_u32(pm.nmembers, |mid| {
+        let mut sp = SiftScopeMemberSpanC::default();
+        spm_member_at_res(pm, mid, &mut sp)?;
+        Ok(sp.id < member)
+    })?;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { spm_member_lower_bound_res(pm, member, &mut *out) }
+    spm_member_lower_bound_res(pm, member, &mut *out)
 }
-pub(crate) unsafe fn spm_key_of_res(
+pub(in crate::cube) fn spm_key_of_res(
     pm: &SiftScopePairMapC,
     ord: u32,
     out: &mut i64,
@@ -221,9 +217,9 @@ pub unsafe fn sift_rs_f2a_spm_key_of(
     ord: u32,
     out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { spm_key_of_res(&*pm, ord, &mut *out) }
+    spm_key_of_res(&*pm, ord, &mut *out)
 }
-pub(crate) unsafe fn spm_key_ordinal_res(
+pub(in crate::cube) fn spm_key_ordinal_res(
     pm: &SiftScopePairMapC,
     key: i64,
     out: &mut i32,
@@ -256,12 +252,12 @@ pub(crate) unsafe fn spm_key_ordinal_res(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_spm_key_ordinal(
+pub fn sift_rs_f2a_spm_key_ordinal(
     pm: &SiftScopePairMapC,
     key: i64,
     out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { spm_key_ordinal_res(pm, key, &mut *out) }
+    spm_key_ordinal_res(pm, key, &mut *out)
 }
 pub unsafe fn sift_rs_f2a_spm_patched(
     pm: &SiftScopePairMapC,
@@ -326,7 +322,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         Ok(())
     }
 }
-unsafe fn free_csr(pm: &SiftScopePairMapC) {
+fn free_csr(pm: &SiftScopePairMapC) {
     unsafe {
         pfree(pm.member_ids);
         pfree(pm.offsets);
@@ -360,7 +356,7 @@ pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sif
     }
     Ok(())
 }
-pub(crate) unsafe fn spm_owners_res(
+pub(in crate::cube) fn spm_owners_res(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut SiftScopeOwnersC,

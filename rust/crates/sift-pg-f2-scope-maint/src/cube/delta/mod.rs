@@ -62,7 +62,7 @@ pub(crate) fn query_need_mask(q: &SiftScopeQueryNeedsC) -> SiftScopeNeedMaskC {
     }
     n
 }
-unsafe fn read_slice_cube_opt(
+fn read_slice_cube_opt(
     m: &SiftScopeMetaC,
     slice_id: u32,
     q: &SiftScopeQueryNeedsC,
@@ -106,7 +106,7 @@ fn heavy_granule(ndead: u32, nrows: u32) -> bool {
 fn ref_sliced(id: u32) -> bool {
     id < SIFT_SCOPE_INLINE_SCAN
 }
-unsafe fn fold_gran_cube(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
+fn fold_gran_cube(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dsh = dst.shape;
         if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
@@ -116,7 +116,7 @@ unsafe fn fold_gran_cube(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -
         }
     }
 }
-unsafe fn rows_cube(
+fn rows_cube(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     gref: &SiftScopeGranRefC,
@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_f2a_scope_cube_take_out(
         Ok(())
     }
 }
-unsafe fn granule_gross(
+fn granule_gross(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     gref: &SiftScopeGranRefC,
@@ -244,7 +244,7 @@ unsafe fn granule_gross(
         rows_cube(m, r, gref, q, e, RowMode::All, shape)
     }
 }
-unsafe fn replace_granule(
+fn replace_granule(
     acc: &mut SiftScopeCubeAccC,
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -269,7 +269,7 @@ unsafe fn replace_granule(
         Ok(ok)
     }
 }
-unsafe fn apply_dead(
+fn apply_dead(
     acc: &mut SiftScopeCubeAccC,
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -297,7 +297,7 @@ unsafe fn apply_dead(
         Ok(ok)
     }
 }
-unsafe fn granule_contribution(
+fn granule_contribution(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     gref: &SiftScopeGranRefC,

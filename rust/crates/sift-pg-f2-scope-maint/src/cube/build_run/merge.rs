@@ -9,7 +9,7 @@ use sift_pg_f2_storage::host::SectionBytes;
 fn run_start(v: &crate::cube::abi::RustScopeBuild, i: u32) -> u64 {
     if i == 0 { 0 } else { unsafe { sift_pg_base::guard::opt_slice(v.run_end, v.nruns as usize)[(i - 1) as usize] } }
 }
-unsafe fn run_write(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC) -> Result<(), sift_host::SiftError> {
+fn run_write(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.acc_cx);
         let mut flush_cx = ptr::null_mut();
@@ -113,7 +113,7 @@ unsafe fn run_write(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC) -> Result<(
         status
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_run_cut(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sbld_run_cut(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sp = {
             let sp = bld_spec(b);
@@ -133,7 +133,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(b: &mut RustScopeBuild) -> Result<(), sif
         st
     }
 }
-unsafe fn cursor_head(c: &mut RawCursors, i: usize) -> Result<(), sift_host::SiftError> {
+fn cursor_head(c: &mut RawCursors, i: usize) -> Result<(), sift_host::SiftError> {
     if c.off[i] < c.end[i] {
         c.head[i] = c.sec.read(c.off[i])?;
         Ok(())
@@ -142,7 +142,7 @@ unsafe fn cursor_head(c: &mut RawCursors, i: usize) -> Result<(), sift_host::Sif
         Ok(())
     }
 }
-unsafe fn cursors_open(
+fn cursors_open(
     v: &crate::cube::abi::RustScopeBuild,
     first: u32,
     n: u32,
@@ -176,7 +176,7 @@ fn cursor_take(c: &mut RawCursors, i: usize) -> Result<SectionBytes<'static>, Si
     c.off[i] += hsz + len;
     Ok(bytes)
 }
-unsafe fn fold_raw_for_merge(
+fn fold_raw_for_merge(
     b: &mut RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -184,32 +184,26 @@ unsafe fn fold_raw_for_merge(
     nodes: &mut Vec<NodeRecC>,
     folded_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rk = rd_value::<RawKey>(r)?;
-        if rk.spill_file >= 0 {
-            *folded_out = false;
-            return Ok(());
-        }
-        let mut run_nodes = Section::EMPTY;
-        fold_key_body(b, sp, k, r, &rk, &mut run_nodes)?;
-        k.l2_from_l1 |= rk.l2_from_l1 != 0;
-        let narr = k.narrivals;
-        for j in 0..rk.nnodes {
-            let mut node: NodeRecC = FromZeros::new_zeroed();
-            sbld_node_at(run_nodes, j, &mut node)?;
-            node.first_arrival += narr;
-            nodes.push(node);
-        }
-        k.narrivals += rk.narrivals;
-        *folded_out = true;
-        Ok(())
+    let rk = rd_value::<RawKey>(r)?;
+    if rk.spill_file >= 0 {
+        *folded_out = false;
+        return Ok(());
     }
+    let mut run_nodes = Section::EMPTY;
+    fold_key_body(b, sp, k, r, &rk, &mut run_nodes)?;
+    k.l2_from_l1 |= rk.l2_from_l1 != 0;
+    let narr = k.narrivals;
+    for j in 0..rk.nnodes {
+        let mut node: NodeRecC = FromZeros::new_zeroed();
+        sbld_node_at(run_nodes, j, &mut node)?;
+        node.first_arrival += narr;
+        nodes.push(node);
+    }
+    k.narrivals += rk.narrivals;
+    *folded_out = true;
+    Ok(())
 }
-unsafe fn runs_merge_level(
-    b: &mut RustScopeBuild,
-    sp: &SiftBuildSpecSnapC,
-    fan: u32,
-) -> Result<(), sift_host::SiftError> {
+fn runs_merge_level(b: &mut RustScopeBuild, sp: &SiftBuildSpecSnapC, fan: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cur_at = b.raw_at;
         let next = (1 - cur_at) as usize;
@@ -347,7 +341,7 @@ unsafe fn runs_merge_level(
         status
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_runs_end(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sbld_runs_end(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sp = bld_spec(b);
         let fan = merge_fan_in(b, &sp);
@@ -444,7 +438,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         Ok(Some(key))
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_raw_close(mut it: Option<&mut SiftSbldRawIterState>) {
+pub fn sift_rs_f2a_sbld_raw_close(mut it: Option<&mut SiftSbldRawIterState>) {
     if let Some(it) = it.as_deref_mut() {
         unsafe {
             let owner = (&*it).owner;

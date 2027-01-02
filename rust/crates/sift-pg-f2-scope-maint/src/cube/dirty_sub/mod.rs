@@ -197,7 +197,7 @@ unsafe fn add_leaves(
         Ok(())
     }
 }
-unsafe fn sub_cube_proj(
+fn sub_cube_proj(
     dst: &mut SiftScopeCubeAccC,
     src: &SiftScopeCubeAccC,
     loss: &mut SiftScopeSubLossC,
@@ -220,7 +220,7 @@ unsafe fn sub_cube_proj(
     unsafe { sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask) }?;
     Ok(mask)
 }
-unsafe fn sub_month_table(
+fn sub_month_table(
     dr: &mut SiftScopeMonthTableC,
     sr: &SiftScopeMonthTableC,
     loss: &mut SiftScopeSubLossC,
@@ -271,7 +271,7 @@ unsafe fn sub_month_table(
     }
 }
 /// Whether `key` had `member` when the summary was built; `None` when the summary cannot tell.
-unsafe fn old_member_owned(
+fn old_member_owned(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: Option<&SiftScopeDirtyC>,
@@ -348,6 +348,6 @@ pub(crate) mod granule;
 pub(crate) mod patch;
 pub(crate) mod subtract;
 use granule::collect_granule_contrib;
-pub(crate) use granule::*;
+pub(in crate::cube) use granule::*;
 pub(crate) use patch::*;
-pub(crate) use subtract::*;
+pub(in crate::cube) use subtract::*;

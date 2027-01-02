@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_f2a_smonth_get(
 }
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
 impl SiftScopeMonthTableC {
-    unsafe fn locate(&self, month: i32) -> Result<usize, usize> {
+    fn locate(&self, month: i32) -> Result<usize, usize> {
         if self.unsorted {
             let index = unsafe { sift_pg_base::guard::opt_slice(self.ht, self.ht_cap as usize) };
             crate::cube::topk::indexed_time(
@@ -283,12 +283,12 @@ impl SiftScopeMonthTableC {
         }
     }
     pub(crate) unsafe fn find_mut(&mut self, month: i32) -> Option<&mut SiftScopeCubeAccC> {
-        let at = unsafe { self.locate(month) }.ok()?;
+        let at = self.locate(month).ok()?;
         Some(unsafe { &mut (*self.e.add(at)).cube })
     }
 }
 pub unsafe fn sift_smonth_find(t: &SiftScopeMonthTableC, month_id: i32) -> Option<&SiftScopeCubeAccC> {
-    let at = unsafe { t.locate(month_id) }.ok()?;
+    let at = t.locate(month_id).ok()?;
     Some(unsafe { &(*t.e.add(at)).cube })
 }
 

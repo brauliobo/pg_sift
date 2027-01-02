@@ -3,7 +3,7 @@ use crate::cube::abi::*;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
 #[inline]
-pub unsafe fn sift_f2a_mpost_close_files(a: &mut SiftMpostAccC) {
+pub fn sift_f2a_mpost_close_files(a: &mut SiftMpostAccC) {
     unsafe { super::cube_bld::close_sort_files(&mut *((&raw mut (*a).recs).cast())) };
 }
 sift_pg_base::pg_plain_fns! {
@@ -24,7 +24,7 @@ pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_mpost_map_gidx(msrc: &SiftScopeMergeSrcC, gidx: u32) -> u32 {
+pub fn sift_f2a_mpost_map_gidx(msrc: &SiftScopeMergeSrcC, gidx: u32) -> u32 {
     unsafe {
         let m = &*msrc;
         sift_f2a_src_map_gidx(
@@ -95,7 +95,7 @@ pub unsafe fn sift_f2a_scope_meta_fit(
             }
         }
     }
-    unsafe { crate::cube::dim::sift_rs_f2a_scube_widen(a, &to) }
+    crate::cube::dim::sift_rs_f2a_scube_widen(a, &to)
 }
 #[inline]
 pub fn sift_f2a_em_budget_limit(budget: usize) -> usize {

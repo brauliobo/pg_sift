@@ -3,7 +3,7 @@ use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
-pub unsafe fn sift_rs_f2a_refresh_run(
+pub fn sift_rs_f2a_refresh_run(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,

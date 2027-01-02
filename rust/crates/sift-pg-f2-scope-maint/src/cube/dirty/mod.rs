@@ -117,54 +117,52 @@ fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<
     v.push(SiftScopeMemberKeyC { member, key });
     Ok(())
 }
-unsafe fn note_pair_changes(
+fn note_pair_changes(
     old: &SiftScopeMetaC,
     pm: &SiftScopePairMapC,
     member: i64,
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let oldr = old;
-        let keys = load_member_keys_vec(old, member)?;
-        let keys: &[i64] = &keys;
-        let mut it = crate::f2::cube::empty_owners();
-        spm_owners_res(pm, member, &mut it)?;
-        let (mut ord, mut more) = (0u32, false);
-        spm_next_res(&mut it, &mut ord, &mut more)?;
-        let (pmr, mut rest) = (pm, keys);
-        while !rest.is_empty() || more {
-            let now = if more {
-                let mut kv = 0i64;
-                spm_key_of_res(pmr, ord, &mut kv)?;
-                kv
-            } else {
-                0
-            };
-            match rest.first() {
-                None => {
+    let oldr = old;
+    let keys = load_member_keys_vec(old, member)?;
+    let keys: &[i64] = &keys;
+    let mut it = crate::f2::cube::empty_owners();
+    spm_owners_res(pm, member, &mut it)?;
+    let (mut ord, mut more) = (0u32, false);
+    spm_next_res(&mut it, &mut ord, &mut more)?;
+    let (pmr, mut rest) = (pm, keys);
+    while !rest.is_empty() || more {
+        let now = if more {
+            let mut kv = 0i64;
+            spm_key_of_res(pmr, ord, &mut kv)?;
+            kv
+        } else {
+            0
+        };
+        match rest.first() {
+            None => {
+                note_push(c, now, member)?;
+                spm_next_res(&mut it, &mut ord, &mut more)?;
+            }
+            Some(&k) if more && now < k => {
+                note_push(c, now, member)?;
+                spm_next_res(&mut it, &mut ord, &mut more)?;
+            }
+            Some(&k) if !more || k < now => {
+                note_push(c, k, member)?;
+                rest = &rest[1..];
+            }
+            Some(_) => {
+                if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
                     note_push(c, now, member)?;
-                    spm_next_res(&mut it, &mut ord, &mut more)?;
                 }
-                Some(&k) if more && now < k => {
-                    note_push(c, now, member)?;
-                    spm_next_res(&mut it, &mut ord, &mut more)?;
-                }
-                Some(&k) if !more || k < now => {
-                    note_push(c, k, member)?;
-                    rest = &rest[1..];
-                }
-                Some(_) => {
-                    if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
-                        note_push(c, now, member)?;
-                    }
-                    rest = &rest[1..];
-                    spm_next_res(&mut it, &mut ord, &mut more)?;
-                }
+                rest = &rest[1..];
+                spm_next_res(&mut it, &mut ord, &mut more)?;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 pub(crate) fn view_l1_node_span<'a>(
     old: &'a SiftScopeMetaC,
@@ -175,7 +173,10 @@ pub(crate) fn view_l1_node_span<'a>(
     let l1b = sift_rs_f2a_scope_l1_base(old, nd)?;
     old.l1.get().view(l1b + u64::from(rel_off), u64::from(len))
 }
-pub(crate) unsafe fn load_member_keys_vec(old: &SiftScopeMetaC, member: i64) -> Result<Vec<i64>, sift_host::SiftError> {
+pub(in crate::cube) fn load_member_keys_vec(
+    old: &SiftScopeMetaC,
+    member: i64,
+) -> Result<Vec<i64>, sift_host::SiftError> {
     unsafe {
         let mut local = [0i64; 16];
         let mut n = 0u32;
@@ -189,17 +190,15 @@ pub(crate) unsafe fn load_member_keys_vec(old: &SiftScopeMetaC, member: i64) -> 
         Ok(big)
     }
 }
-unsafe fn note_owners(
+fn note_owners(
     pm: &SiftScopePairMapC,
     member: i64,
     c: &mut Vec<SiftScopeMemberKeyC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_dirty(0);
-        crate::f2::cube::pairmap::for_each_owner_key(pm, member, |key| note_push(c, key, member))
-    }
+    sift_f2a_phase_visit_dirty(0);
+    crate::f2::cube::pairmap::for_each_owner_key(pm, member, |key| note_push(c, key, member))
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_held_granules(held: &SiftScopeRowHitsC, dirty: &SiftScopeDirtyC) -> Vec<u32> {
+pub(in crate::cube) fn sift_rs_f2a_scope_held_granules(held: &SiftScopeRowHitsC, dirty: &SiftScopeDirtyC) -> Vec<u32> {
     sift_f2a_phase_visit_dirty(3);
     let hits = unsafe { sift_pg_base::guard::opt_slice(held.v, held.n as usize) };
     let mut grans = Vec::new();

@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::abi::SiftScopePoolC;
 use crate::cube::out::ScopeOut;
-pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
+pub(in crate::cube) fn sift_rs_f2a_cow_write_pck2(
     arg: &mut CowOverlayState,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {

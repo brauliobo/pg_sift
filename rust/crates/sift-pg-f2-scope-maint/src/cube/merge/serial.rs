@@ -26,7 +26,7 @@ unsafe fn merge_slc_sections(
     let lists: Vec<&[u8]> = lists.iter().map(Vec::as_slice).collect();
     Ok(sift_f2_cube::list_cube::merge_list_cubes(&lists, Some(&crate::c::CAbiHost))?.unwrap_or_default())
 }
-unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
+fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
     if jr.spec.is_null() {
         return false;
     }
@@ -291,7 +291,7 @@ fn em_has_at_most(sec: Section<'_>, limit: u64) -> Result<bool, sift_host::SiftE
     };
     Ok(u64::from(hdr.nentries) <= limit || u64::from(em_unique_entries(sec, &hdr)?) <= limit)
 }
-unsafe fn merge_entity_months(
+fn merge_entity_months(
     job: &SiftScopeMergeJobC,
     pool: &mut SiftScopePoolC,
     pool_limit: u64,
@@ -319,7 +319,7 @@ unsafe fn merge_entity_months(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
+pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
     job: &SiftScopeMergeJobC,
     merge_keys: impl FnOnce(MergeKeyPass<'_>) -> Result<(), sift_host::SiftError>,
     merge_months: Option<&dyn Fn(&mut dyn ScopeOut) -> Result<(), sift_host::SiftError>>,
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let m0 = unsafe { &*(&*jr.src).meta };
     let root_cx = sift_host_current_mcxt();
     let spec = unsafe { &*jr.spec };
-    let total = unsafe { sift_f2a_scope_merge_granules(jr) };
+    let total = sift_f2a_scope_merge_granules(jr);
     let (part_budget, pool_limit) = merge_limits(spec, 1, 8);
     let mut local_budget = crate::cube::new_pool_budget(part_budget, unsafe { sift_pg_base::pg::context(root_cx) });
     let pb = core::ptr::NonNull::new(spec.pool_budget).unwrap_or_else(|| core::ptr::NonNull::from(&mut local_budget));
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut slice_base = vec![0u32; nsrc.max(1)];
     let l0 =
         core::cell::RefCell::new(MergeL0 { src: unsafe { opt_slice(jr.src, nsrc) }, source: 0, first: 0, cur_off: 0 });
-    let nslices = unsafe { merge_slices(jr, dest, &mut slice_base) }?;
+    let nslices = merge_slices(jr, dest, &mut slice_base)?;
     let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
         let p = &mut em;
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 }
             }
         } else if all_em {
-            status = unsafe { merge_entity_months(jr, em_pool, pool_limit, &mut em.entity_month) };
+            status = merge_entity_months(jr, em_pool, pool_limit, &mut em.entity_month);
         }
     }
     if status.is_ok() {
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             unsafe { sift_f2a_part_source_info(&*spec_source.cast(), &mut _np, &mut _mg, &mut src_has_owners) };
         }
         if !em.part_owners.is_null() || src_has_owners {
-            status = unsafe { sift_rs_f2a_pcontrib_merge_sources(job, pcw, pool_limit, &mut em.part_contrib) };
+            status = sift_rs_f2a_pcontrib_merge_sources(job, pcw, pool_limit, &mut em.part_contrib);
         }
     }
     if status.is_ok() {
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             mp_inited = true;
             unsafe { sift_scpool_attach_budget(mp_pool, pb.as_ptr()) };
             let mut mpok = false;
-            status = unsafe { sift_rs_f2a_mpost_merge_sources(&*job, mp_pool, &mut em.member_postings, &mut mpok) };
+            status = sift_rs_f2a_mpost_merge_sources(&*job, mp_pool, &mut em.member_postings, &mut mpok);
             if status.is_ok() && !mpok {
                 status = Err(crate::err_of(
                     SiftStatus::ErrCorruptOtherData,
@@ -521,10 +521,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 }
             }
             unsafe { merge_sample_peak(jr, sift_pg_base::pg::context(root_cx)) };
-            status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em) };
+            status = sift_rs_f2a_emit_stream_finish(st_ptr, em);
         }
     }
-    unsafe {
+    {
         if mp_inited {
             sift_scpool_close(mp_pool);
         }
@@ -541,7 +541,7 @@ pub struct MergeKeyPass<'a> {
     pub st: &'a mut SiftEmitStreamState,
     pub root_cx: *mut HostMemCtx,
 }
-pub unsafe fn sift_rs_f2a_merge_keys_serial(
+pub fn sift_rs_f2a_merge_keys_serial(
     job: &SiftScopeMergeJobC,
     pass: MergeKeyPass<'_>,
 ) -> Result<(), sift_host::SiftError> {

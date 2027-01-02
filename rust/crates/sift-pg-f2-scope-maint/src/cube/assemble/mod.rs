@@ -26,7 +26,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
-pub(crate) unsafe fn seek_fresh_key(
+pub(in crate::cube) fn seek_fresh_key(
     fresh: &SiftScopeMetaC,
     fresh_ik: &mut u32,
     key: i64,
@@ -48,7 +48,7 @@ pub(super) struct PeekStep {
     pub(super) take_left: bool,
 }
 
-pub(super) unsafe fn peek_merge_step(
+pub(super) fn peek_merge_step(
     meta: Option<&SiftScopeMetaC>,
     idx: u32,
     buf: &mut SiftScopeL2RootC,
@@ -71,7 +71,7 @@ pub(super) unsafe fn peek_merge_step(
         Ok((has, PeekStep { prev_cx, res, take_left }))
     }
 }
-pub(crate) unsafe fn merge_mpost_checked(
+pub(in crate::cube) fn merge_mpost_checked(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
     job: &crate::cube::abi::RustRefreshJob<'_>,
@@ -140,7 +140,7 @@ const SIFT_SCOPE_SPILL_SLOTS_DEFAULT: usize = 2;
 pub(crate) fn shape_needs_pcontrib(sh: &crate::f2::cube::abi::SiftScopeShapeC) -> bool {
     sh.ndims > 0 || sh.nrollups > 0 || sh.ndsets > 0
 }
-pub(crate) unsafe fn scope_slice_at(
+pub(in crate::cube) fn scope_slice_at(
     m: &SiftScopeMetaC,
     i: u32,
     out: &mut SiftScopeL0SliceEntryC,
@@ -210,7 +210,7 @@ fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
+pub(in crate::cube) fn sift_rs_f2a_plan_drops_ex(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &crate::f2::cube::abi::SiftScopePairMapC,
@@ -363,7 +363,7 @@ impl SectionRead for SecCursor<'_> {
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
+pub(in crate::cube) fn sift_rs_f2a_refresh_join_key_stream(
     st: &mut SiftEmitStreamState,
     job: &crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
@@ -375,62 +375,60 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     remap: Option<&RefMapper<'_>>,
     emitted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (pl, oldr, sub_nkeys) = (&*plan, job.old, job.subset()?.nkeys);
-        let old_meta: *const SiftScopeMetaC = if pl.from_overlay { oldr.delta_overlay } else { job.old };
-        let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
-        let src = [
-            SiftJoinSrcC {
-                meta: old_meta,
-                root: pl.old,
-                root_ord: old_ord,
-                gidx_shift: 0,
-                part_gidx_map: ptr::null(),
-                npart_gidx_map: 0,
-                slice_base: 0,
-                dirty_node: pl.dirty_node,
-                dirty_refs: pl.dirty_refs,
-                patched_nodes: pl.patched_nodes,
-                drop: pl.drop,
-                ndrop: pl.ndrop,
-                pad0: 0,
-                taken: pl.taken,
-                ntaken: pl.ntaken,
-                pad1: 0,
-                kept_cube: pl.kept_cube,
-                kept_months: pl.kept_months,
-                kept_days: pl.kept_days,
-                kept_excl: pl.kept_excl,
-            },
-            {
-                let fsrc = SiftJoinSrcC {
-                    meta: fresh,
-                    root: froot.map_or(ptr::null(), ptr::from_ref),
-                    root_ord: u32::MAX,
-                    ..Default::default()
-                };
-                fsrc
-            },
-        ];
-        let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
-        for r in 0..oldr.ntopk_rings {
-            depth[r as usize] = sift_f2a_scope_ring_depth(job.spec, sub_nkeys, r);
-        }
-        sift_rs_f2a_join_key_stream(
-            &mut *st,
-            job.spec,
-            pl.key,
-            &src,
-            2,
-            &depth,
-            oldr.ntopk_rings,
-            wide,
-            false,
-            allow_part_local,
-            remap,
-            emitted_out,
-        )
+    let (pl, oldr, sub_nkeys) = (&*plan, job.old, job.subset()?.nkeys);
+    let old_meta: *const SiftScopeMetaC = if pl.from_overlay { oldr.delta_overlay } else { job.old };
+    let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
+    let src = [
+        SiftJoinSrcC {
+            meta: old_meta,
+            root: pl.old,
+            root_ord: old_ord,
+            gidx_shift: 0,
+            part_gidx_map: ptr::null(),
+            npart_gidx_map: 0,
+            slice_base: 0,
+            dirty_node: pl.dirty_node,
+            dirty_refs: pl.dirty_refs,
+            patched_nodes: pl.patched_nodes,
+            drop: pl.drop,
+            ndrop: pl.ndrop,
+            pad0: 0,
+            taken: pl.taken,
+            ntaken: pl.ntaken,
+            pad1: 0,
+            kept_cube: pl.kept_cube,
+            kept_months: pl.kept_months,
+            kept_days: pl.kept_days,
+            kept_excl: pl.kept_excl,
+        },
+        {
+            let fsrc = SiftJoinSrcC {
+                meta: fresh,
+                root: froot.map_or(ptr::null(), ptr::from_ref),
+                root_ord: u32::MAX,
+                ..Default::default()
+            };
+            fsrc
+        },
+    ];
+    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
+    for r in 0..oldr.ntopk_rings {
+        depth[r as usize] = sift_f2a_scope_ring_depth(job.spec, sub_nkeys, r);
     }
+    sift_rs_f2a_join_key_stream(
+        &mut *st,
+        job.spec,
+        pl.key,
+        &src,
+        2,
+        &depth,
+        oldr.ntopk_rings,
+        wide,
+        false,
+        allow_part_local,
+        remap,
+        emitted_out,
+    )
 }
 fn em_finish_pool(em: &mut SiftEmitC, pool: &mut SiftScopePoolC, have_pool: bool, keep_dm: bool) {
     if have_pool {

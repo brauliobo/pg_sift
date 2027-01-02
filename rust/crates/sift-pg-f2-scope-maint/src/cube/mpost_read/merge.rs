@@ -69,7 +69,7 @@ fn filter_entries_for_pids(
         })
         .unzip()
 }
-unsafe fn read_part_table(sec: Section<'_>, hdr: &SiftMemberPostHdrC) -> Result<Vec<SiftMemberPostPartC>, SiftError> {
+fn read_part_table(sec: Section<'_>, hdr: &SiftMemberPostHdrC) -> Result<Vec<SiftMemberPostPartC>, SiftError> {
     // SAFETY: caller validated `sec` and `hdr` via `mpost_read_hdr`.
     {
         let n = hdr.nparts as usize;
@@ -104,7 +104,7 @@ unsafe fn init_inline_mpost_acc(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn decode_meta_part_cached(
+fn decode_meta_part_cached(
     m: &SiftScopeMetaC,
     layout_cache: &mut Option<MpostLayoutIndex>,
     pid: u64,
@@ -134,7 +134,7 @@ struct WorkerMpostSrc {
     src_parts: Vec<MpostSourcePart>,
 }
 
-pub unsafe fn sift_rs_f2a_mpost_merge_sources(
+pub fn sift_rs_f2a_mpost_merge_sources(
     job: &crate::cube::abi::SiftScopeMergeJobC,
     out_pool: &mut SiftScopePoolC,
     out_sec: &mut SiftScopeSectionC,

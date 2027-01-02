@@ -45,7 +45,7 @@ pub unsafe fn sift_scope_key_refs(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, out:
     unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_key_refs(&*m, &*r, out, &mut *o)) }
 }
 /// Gives a cube that a key has the measures that all of the object covers.
-unsafe fn fitted(
+fn fitted(
     m: &SiftScopeMetaC,
     out: &mut SiftScopeCubeAccC,
     read: impl FnOnce(&mut SiftScopeCubeAccC, &mut bool) -> Result<(), SiftError>,

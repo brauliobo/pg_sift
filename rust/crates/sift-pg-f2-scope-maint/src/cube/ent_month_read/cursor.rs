@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
     }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
+pub(in crate::cube) fn sift_rs_f2a_em_read_cube_presence(
     m: &SiftScopeMetaC,
     hdr: &SiftScopeEntityMonthHeaderC,
     e: &SiftScopeEntityMonthEntryC,
@@ -123,64 +123,55 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     present_io: &mut SiftMeasMaskC,
     skip_io: &mut SiftMeasMaskC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mr, hr, er) = (m, &*hdr, &*e);
-        let mut cbuf = [0u8; 4096];
-        let (sec, at, len) = (mr.entity_month.get(), cube_offset(hr, er)?, er.cube_len as usize);
-        let view;
-        let bytes = if sec.memory().is_none() && len <= cbuf.len() {
-            sec.read_into(at, &mut cbuf[..len])?;
-            &cbuf[..len]
-        } else {
-            view = sec.view(at, len as u64)?;
-            &*view
-        };
-        let mut row_count = 0u64;
-        let mut nnull = [0u64; SIFT_SCOPE_MEAS_CAP as usize];
-        let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
-        let mut nmeas = 0u16;
-        let mut ok = false;
-        let st = sift_rs_f2a_scube_read_leaf_nn(
-            bytes,
-            meas_mask,
-            &mut row_count,
-            &mut nnull,
-            &mut zflags,
-            &mut nmeas,
-            &mut ok,
-        );
-        st?;
-        if !ok {
-            return Err(damaged_cube());
-        }
-        if !require_rows || row_count > 0 {
-            let mut mm = meas_mask;
-            *any_io = true;
-            let (pr, sk) = (&mut *present_io, &mut *skip_io);
-            for att in 0..u32::from(nmeas) {
-                if !mm_any(mm) {
-                    break;
-                }
-                if !mm_test(mm, att) {
-                    continue;
-                }
-                mm_clear(&mut mm, att);
-                let flags = zflags[att as usize];
-                if flags & !(SIFT_SLA_FLOAT | SIFT_SLA_BINS | SIFT_SLA_SUMSQ_OVF | SIFT_SLA_SKIP) != 0 {
-                    return Err(damaged_cube());
-                }
-                if (flags & SIFT_SLA_SKIP) != 0 {
-                    mm_set(sk, att);
-                } else if row_count > nnull[att as usize] {
-                    mm_set(pr, att);
-                }
-            }
-            if mm_any(mm) {
-                *sk = mm_or(*sk, mm);
-            }
-        }
-        Ok(())
+    let (mr, hr, er) = (m, &*hdr, &*e);
+    let mut cbuf = [0u8; 4096];
+    let (sec, at, len) = (mr.entity_month.get(), cube_offset(hr, er)?, er.cube_len as usize);
+    let view;
+    let bytes = if sec.memory().is_none() && len <= cbuf.len() {
+        sec.read_into(at, &mut cbuf[..len])?;
+        &cbuf[..len]
+    } else {
+        view = sec.view(at, len as u64)?;
+        &*view
+    };
+    let mut row_count = 0u64;
+    let mut nnull = [0u64; SIFT_SCOPE_MEAS_CAP as usize];
+    let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
+    let mut nmeas = 0u16;
+    let mut ok = false;
+    let st =
+        sift_rs_f2a_scube_read_leaf_nn(bytes, meas_mask, &mut row_count, &mut nnull, &mut zflags, &mut nmeas, &mut ok);
+    st?;
+    if !ok {
+        return Err(damaged_cube());
     }
+    if !require_rows || row_count > 0 {
+        let mut mm = meas_mask;
+        *any_io = true;
+        let (pr, sk) = (&mut *present_io, &mut *skip_io);
+        for att in 0..u32::from(nmeas) {
+            if !mm_any(mm) {
+                break;
+            }
+            if !mm_test(mm, att) {
+                continue;
+            }
+            mm_clear(&mut mm, att);
+            let flags = zflags[att as usize];
+            if flags & !(SIFT_SLA_FLOAT | SIFT_SLA_BINS | SIFT_SLA_SUMSQ_OVF | SIFT_SLA_SKIP) != 0 {
+                return Err(damaged_cube());
+            }
+            if (flags & SIFT_SLA_SKIP) != 0 {
+                mm_set(sk, att);
+            } else if row_count > nnull[att as usize] {
+                mm_set(pr, att);
+            }
+        }
+        if mm_any(mm) {
+            *sk = mm_or(*sk, mm);
+        }
+    }
+    Ok(())
 }
 
 pub unsafe fn sift_em_presence_done(

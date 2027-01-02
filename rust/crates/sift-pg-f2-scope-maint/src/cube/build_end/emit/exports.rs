@@ -1,5 +1,5 @@
 use super::*;
-pub unsafe fn sift_rs_f2a_sbld_emit(b: &mut crate::cube::abi::RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sbld_emit(b: &mut crate::cube::abi::RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let em_pool =
             &mut *crate::f2::cube::palloc_in(sift_pg_base::pg::context(b.run_cx), size_of::<SiftScopePoolC>(), true)

@@ -15,7 +15,7 @@ fn advance_secheap(heap: &mut Vec<usize>, cur: &mut [EmSecCur<'_>], idx: usize) 
     Ok(())
 }
 
-pub unsafe fn sift_rs_f2a_em_split(
+pub fn sift_rs_f2a_em_split(
     job: &crate::cube::abi::SiftScopeMergeJobC,
     cuts: &mut [i64],
     np: u32,
@@ -97,7 +97,7 @@ struct EmRecord {
     days: SiftEmDayMasksC,
 }
 
-pub(crate) unsafe fn em_merge_sections(
+pub(in crate::cube) fn em_merge_sections(
     secs: &[Section<'_>],
     opts: &EmMerge<'_>,
     out: &mut dyn ScopeOut,

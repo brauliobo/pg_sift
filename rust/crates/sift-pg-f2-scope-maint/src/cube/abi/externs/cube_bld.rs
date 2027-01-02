@@ -15,7 +15,7 @@ pub fn sift_f2a_sbld_evict_l1_info(br: &RustScopeBuild, shape: &mut SiftScopeSha
 pub fn sift_f2a_sbld_bump_l1_flushes(b: &mut RustScopeBuild) {
     b.stats_core[8] += 1;
 }
-pub unsafe fn sift_f2a_sbld_append_node(br: &mut RustScopeBuild, n: &NodeRecC) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2a_sbld_append_node(br: &mut RustScopeBuild, n: &NodeRecC) -> Result<(), sift_host::SiftError> {
     unsafe {
         if br.nnodes == br.capnodes {
             let new_cap = if br.capnodes == 0 { 64 } else { br.capnodes * 2 };
@@ -37,30 +37,28 @@ pub unsafe fn sift_f2a_sbld_append_node(br: &mut RustScopeBuild, n: &NodeRecC) -
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
+pub fn sift_f2a_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
     unsafe { MemoryContextMemAllocated(cx.as_ptr(), recurse) }
 }
 
 #[inline]
-pub unsafe fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: Section<'_>, len: u32) {
+pub fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: Section<'_>, len: u32) {
     unsafe { rec.l2section.set(sec) };
     rec.l2block_len = len;
 }
 
-pub(crate) unsafe fn close_sort_files(s: &mut SiftScopeSortC) {
+pub(in crate::cube) fn close_sort_files(s: &mut SiftScopeSortC) {
     s.close_files();
 }
-pub unsafe fn sift_f2a_sbld_end_close_files(w: &mut RustEndWork) {
-    unsafe {
-        for pool in [&mut w.nodes, &mut w.time_cubes, &mut w.time_directory, &mut w.time_block] {
-            pool.spill.close_files();
-        }
-        for sort in [&mut w.ordered, &mut w.time_order, &mut w.remap] {
-            close_sort_files(sort);
-        }
+pub fn sift_f2a_sbld_end_close_files(w: &mut RustEndWork) {
+    for pool in [&mut w.nodes, &mut w.time_cubes, &mut w.time_directory, &mut w.time_block] {
+        pool.spill.close_files();
+    }
+    for sort in [&mut w.ordered, &mut w.time_order, &mut w.remap] {
+        close_sort_files(sort);
     }
 }
-pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
+pub fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
     unsafe {
         if b.closed {
             return;
@@ -78,7 +76,7 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScopeBuild) {
+pub fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScopeBuild) {
     unsafe {
         if b.closed {
             return;
@@ -138,13 +136,11 @@ pub unsafe fn sift_f2a_pcw_pools_create(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_pcw_pools_abort(p_v: &mut RustPcwPools) {
-    unsafe {
-        let p = &mut *p_v;
-        p.blob_pool.spill.close_files();
-        p.dir_pool.spill.close_files();
-        close_sort_files(&mut p.entry_sort);
-    }
+pub fn sift_f2a_pcw_pools_abort(p_v: &mut RustPcwPools) {
+    let p = &mut *p_v;
+    p.blob_pool.spill.close_files();
+    p.dir_pool.spill.close_files();
+    close_sort_files(&mut p.entry_sort);
 }
 #[inline]
 pub fn sift_f2a_sbld_pcontrib_set_ready(b_v: &mut RustScopeBuild, set_multi: bool, set_ready: bool, ready: bool) {

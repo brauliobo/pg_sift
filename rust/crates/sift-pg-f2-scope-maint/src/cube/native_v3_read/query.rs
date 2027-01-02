@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Record;
 use crate::cube::abi::Section;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
+pub fn sift_rs_f2a_v3_dayrange_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,
@@ -12,12 +12,10 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = v3_days_scan(m, key_ord, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Range(&mut *out))?;
-        Ok(())
-    }
+    *ok_out = v3_days_scan(m, key_ord, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Range(&mut *out))?;
+    Ok(())
 }
-pub unsafe fn sift_rs_f2a_v3_days_cubes_mask(
+pub fn sift_rs_f2a_v3_days_cubes_mask(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,
@@ -28,18 +26,16 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes_mask(
     has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = v3_days_scan(
-            m,
-            key_ord,
-            excl_mode,
-            lo_day,
-            hi_day,
-            meas_mask,
-            DayTarget::Days(day.as_mut_ptr(), has.as_mut_ptr()),
-        )?;
-        Ok(())
-    }
+    *ok_out = v3_days_scan(
+        m,
+        key_ord,
+        excl_mode,
+        lo_day,
+        hi_day,
+        meas_mask,
+        DayTarget::Days(day.as_mut_ptr(), has.as_mut_ptr()),
+    )?;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_v3_days_cubes_need(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -73,19 +69,17 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
     has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_v3_days_cubes_mask(
-            m,
-            key_ord,
-            excl_mode,
-            lo_day,
-            hi_day,
-            crate::f2::cube::extrema::mm_all(),
-            day,
-            has,
-            ok_out,
-        )
-    }
+    sift_rs_f2a_v3_days_cubes_mask(
+        m,
+        key_ord,
+        excl_mode,
+        lo_day,
+        hi_day,
+        crate::f2::cube::extrema::mm_all(),
+        day,
+        has,
+        ok_out,
+    )
 }
 pub unsafe fn sift_rs_f2a_v3_excl_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -132,7 +126,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
         Ok(())
     }
 }
-unsafe fn with_v3_excl_months(
+fn with_v3_excl_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     body: impl FnOnce(&mut SiftScopeMonthTableC) -> Result<(), sift_host::SiftError>,
@@ -157,7 +151,7 @@ unsafe fn with_v3_excl_months(
         Ok(true)
     }
 }
-unsafe fn v3_excl_month_range_inner(
+fn v3_excl_month_range_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_m: i32,
@@ -187,7 +181,7 @@ unsafe fn v3_excl_month_range_inner(
         Ok((ran && have).then_some(acc))
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_v3_excl_month_range_cube(
+pub(in crate::cube) fn sift_rs_f2a_v3_excl_month_range_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     mo_lo: i32,
@@ -209,7 +203,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_excl_month_range_cube(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
+pub fn sift_rs_f2a_v3_excl_year_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,
@@ -217,16 +211,14 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
-        let lo_m = (year - 2000) * 12;
-        let cube = v3_excl_month_range_inner(m, key_ord, lo_m, lo_m + 11)?;
-        *ok_out = cube.is_some();
-        if let Some(cube) = cube {
-            *out = cube;
-        }
-        Ok(())
+    crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
+    let lo_m = (year - 2000) * 12;
+    let cube = v3_excl_month_range_inner(m, key_ord, lo_m, lo_m + 11)?;
+    *ok_out = cube.is_some();
+    if let Some(cube) = cube {
+        *out = cube;
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_v3_key_months(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -304,7 +296,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
         Ok(())
     }
 }
-unsafe fn read_month_range_cells<T: Record + Default>(
+fn read_month_range_cells<T: Record + Default>(
     m: &crate::cube::abi::SiftScopeMetaC,
     sec: Section<'_>,
     dir_off: u64,

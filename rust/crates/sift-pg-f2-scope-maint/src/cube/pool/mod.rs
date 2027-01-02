@@ -19,10 +19,10 @@ use sift_pg_base::pg::PgBytes;
 const _: () = assert!(SIFT_SCOPE_POOL_MAX_INLINE == SIFT_MEM_POOL_MAX_INLINE);
 pub mod sort;
 use sift_abi::pg::BLCKSZ;
+pub(in crate::cube) use sort::sift_rs_f2a_scsort_put;
 pub(crate) use sort::{
-    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish,
-    sift_rs_f2a_scsort_put, sift_scpool_close, sift_scpool_find_source, sift_scpool_section, sift_scsort_close,
-    sift_scsort_init,
+    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish, sift_scpool_close,
+    sift_scpool_find_source, sift_scpool_section, sift_scsort_close, sift_scsort_init,
 };
 #[inline]
 const fn spill_room(limit: u64) -> u64 {

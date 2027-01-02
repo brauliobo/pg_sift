@@ -87,7 +87,7 @@ pub(super) fn find_overlay_root(
     };
     Ok(sift_rs_f2a_scope_l2_find_ord(ov_meta, scope_key)?.map(|(_, root)| root))
 }
-unsafe fn read_month_cube_from(
+fn read_month_cube_from(
     m: &SiftScopeMetaC,
     sec: Section<'_>,
     dir_off: u64,
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
 pub fn sift_bloom_blocks(members: u32) -> u32 {
     ((members.wrapping_mul(10).wrapping_add(255)) / 256).max(1)
 }
-pub unsafe fn sift_bloom_add(bits: &mut [u8], member: i64) {
+pub fn sift_bloom_add(bits: &mut [u8], member: i64) {
     let h = unsafe { sift_f2a_member_hash(member) };
     let blocks = bits.as_chunks_mut::<32>().0;
     let block = &mut blocks[((h >> 32) % blocks.len() as u64) as usize];
@@ -158,7 +158,7 @@ fn bloom_block_has(block: &[u8; 32], h: u64) -> bool {
     }
     true
 }
-unsafe fn sorted_list_has(s: Section<'_>, off: u64, n: u32, member: i64) -> Result<bool, sift_host::SiftError> {
+fn sorted_list_has(s: Section<'_>, off: u64, n: u32, member: i64) -> Result<bool, sift_host::SiftError> {
     Ok(sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| Ok(s.read_nth::<i64>(off, mid)?.cmp(&member)))?
         .is_ok())
 }
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
         Ok(false)
     }
 }
-unsafe fn month_cell(
+fn month_cell(
     s: Section<'_>,
     off: u64,
     nmonths: u32,

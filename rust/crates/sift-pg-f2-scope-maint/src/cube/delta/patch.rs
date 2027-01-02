@@ -91,7 +91,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
+pub(in crate::cube) fn sift_rs_f2a_scope_cube_patch(
     acc: &mut SiftScopeCubeAccC,
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
@@ -110,11 +110,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     all.sort_unstable();
     all.dedup();
     let mut cubes = fetch_member_cubes(e, &all, span_month(q.month))?;
-    let done = unsafe { patch_members(acc, q, &all, &cubes, added, removed) };
+    let done = patch_members(acc, q, &all, &cubes, added, removed);
     unsafe { free_member_cubes(&mut cubes) };
     done
 }
-unsafe fn patch_members(
+fn patch_members(
     acc: &mut SiftScopeCubeAccC,
     q: &SiftScopeQueryNeedsC,
     all: &[i64],
@@ -159,7 +159,7 @@ pub(crate) unsafe fn free_member_cubes(cubes: &mut MemberCubes) {
         unsafe { sift_scube_free(cube) };
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
+pub(in crate::cube) fn sift_rs_f2a_inspect_roots_with_ring(
     m: &SiftScopeMetaC,
     out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {

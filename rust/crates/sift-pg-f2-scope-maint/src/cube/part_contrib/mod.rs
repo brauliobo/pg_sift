@@ -58,21 +58,19 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     i: u32,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = 0;
-        if m.is_native_v3() {
-            return sift_rs_f2a_v3_part_owner_at(m, i, out);
-        }
-        if !m.is_part_aligned() {
-            return Ok(());
-        }
-        let mr = m;
-        if i >= mr.hdr.nparts {
-            return Ok(());
-        }
-        *out = mr.part_owner.get().read(u64::from(i) * 8)?;
-        Ok(())
+    *out = 0;
+    if m.is_native_v3() {
+        return sift_rs_f2a_v3_part_owner_at(m, i, out);
     }
+    if !m.is_part_aligned() {
+        return Ok(());
+    }
+    let mr = m;
+    if i >= mr.hdr.nparts {
+        return Ok(());
+    }
+    *out = mr.part_owner.get().read(u64::from(i) * 8)?;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_scope_granule_part_id(
     m: &SiftScopeMetaC,
@@ -209,7 +207,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
         pools.blob_pool.borrow_source = borrow_source;
     }
 }
-pub unsafe fn sift_rs_f2a_pcw_close(w: &mut SiftPartContribWriterC) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_pcw_close(w: &mut SiftPartContribWriterC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
         if !wr.inited {
@@ -231,7 +229,7 @@ pub unsafe fn sift_rs_f2a_pcw_close(w: &mut SiftPartContribWriterC) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn sift_pcw_abort(w: &mut SiftPartContribWriterC) {
+pub fn sift_pcw_abort(w: &mut SiftPartContribWriterC) {
     unsafe {
         let wr = &*w;
         if wr.inited && !wr.p.is_null() {
@@ -239,7 +237,7 @@ pub unsafe fn sift_pcw_abort(w: &mut SiftPartContribWriterC) {
         }
     }
 }
-unsafe fn pcw_push_entry(
+fn pcw_push_entry(
     wr: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
@@ -291,7 +289,7 @@ unsafe fn pcw_push_entry(
         Ok(())
     }
 }
-unsafe fn append_contribution(
+fn append_contribution(
     w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
@@ -309,15 +307,15 @@ unsafe fn append_contribution(
         pcw_push_entry(wr, key_ord, part_id, off, len)
     }
 }
-pub unsafe fn sift_rs_f2a_pcw_add_bytes(
+pub fn sift_rs_f2a_pcw_add_bytes(
     w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
     bytes: &[u8],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { append_contribution(w, key_ord, part_id, bytes.len() as u32, |pool, _| pool.append(bytes)) }
+    append_contribution(w, key_ord, part_id, bytes.len() as u32, |pool, _| pool.append(bytes))
 }
-pub unsafe fn sift_rs_f2a_pcw_copy_section(
+pub fn sift_rs_f2a_pcw_copy_section(
     w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
@@ -325,5 +323,5 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
     off: u64,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { append_contribution(w, key_ord, part_id, len, |pool, len| pool_take(pool, sec, off, len)) }
+    append_contribution(w, key_ord, part_id, len, |pool, len| pool_take(pool, sec, off, len))
 }

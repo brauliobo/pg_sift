@@ -3,17 +3,12 @@ use crate::cube::gran_source::in_context;
 use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
-pub(super) unsafe fn close_ref(
-    b: &mut crate::cube::abi::RustScopeBuild,
-    k: &mut KeyAccC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if usize::from(k.nrefs) == SIFT_SCOPE_L1_CAP {
-            let release = b.open_live > b.acc_room / 2;
-            sift_rs_f2a_sbld_flush_l1(b, k, release)?;
-        }
-        sift_rs_f2a_sbld_account(&mut *b, k)
+pub(super) fn close_ref(b: &mut crate::cube::abi::RustScopeBuild, k: &mut KeyAccC) -> Result<(), sift_host::SiftError> {
+    if usize::from(k.nrefs) == SIFT_SCOPE_L1_CAP {
+        let release = b.open_live > b.acc_room / 2;
+        sift_rs_f2a_sbld_flush_l1(b, k, release)?;
     }
+    sift_rs_f2a_sbld_account(&mut *b, k)
 }
 fn tail_offer(
     sp: &SiftBuildSpecSnapC,
@@ -26,14 +21,14 @@ fn tail_offer(
         return;
     }
     for ti in t {
-        unsafe { sift_topk_offer_excl(rq, ti.time, gidx, ti.row_ord, excl) };
+        sift_topk_offer_excl(rq, ti.time, gidx, ti.row_ord, excl);
     }
 }
 #[inline]
 fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
     if ring == 0 { &h.time } else { &h.extra_topk[(ring - 1) as usize] }
 }
-pub(super) unsafe fn em_fold_granule(
+pub(super) fn em_fold_granule(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -52,7 +47,7 @@ pub(super) unsafe fn em_fold_granule(
         Ok(())
     }
 }
-pub(super) unsafe fn em_fold_rows(
+pub(super) fn em_fold_rows(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -69,7 +64,7 @@ pub(super) unsafe fn em_fold_rows(
         Ok(())
     }
 }
-pub(super) unsafe fn store_slice(
+pub(super) fn store_slice(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     gidx: u32,
@@ -112,17 +107,17 @@ pub(super) unsafe fn store_slice(
         status
     }
 }
-pub(super) unsafe fn first_owner(
+pub(super) fn first_owner(
     pm: &SiftScopePairMapC,
     member: i64,
     owners: &mut SiftScopeOwnersC,
     first: &mut u32,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { spm_owners_res(pm, member, owners) }?;
-    unsafe { spm_next_res(owners, first, found_out) }
+    spm_owners_res(pm, member, owners)?;
+    spm_next_res(owners, first, found_out)
 }
-pub(super) unsafe fn granule_whole(
+pub(super) fn granule_whole(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,

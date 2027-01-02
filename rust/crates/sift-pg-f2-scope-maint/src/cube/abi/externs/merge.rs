@@ -5,7 +5,7 @@ use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
 use sift_pg_base::pg::PgBytes;
 #[inline]
-pub unsafe fn sift_f2a_part_source_info(
+pub fn sift_f2a_part_source_info(
     source: &SiftScopePartSourceC,
     nparts_out: &mut u32,
     max_gen_out: &mut u64,
@@ -23,7 +23,7 @@ pub unsafe fn sift_f2a_part_source_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { source.writer()?.write_parts(out) }
 }
-unsafe fn write_meas_if(wrote: bool, f: impl FnOnce()) -> Result<bool, sift_host::SiftError> {
+fn write_meas_if(wrote: bool, f: impl FnOnce()) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if wrote {
             sift_pg_base::pg::pg_try_call(f)?;
@@ -32,7 +32,7 @@ unsafe fn write_meas_if(wrote: bool, f: impl FnOnce()) -> Result<bool, sift_host
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_map_meas_write(
+pub fn sift_f2a_map_meas_write(
     buf: &mut PgBytes<'_>,
     maps: &sift_pg_f2_storage::storage::cube::meas::CMapMeasures,
     wrote_out: &mut bool,
@@ -45,7 +45,7 @@ pub unsafe fn sift_f2a_map_meas_write(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_base_bins_write(
+pub fn sift_f2a_base_bins_write(
     buf: &mut PgBytes<'_>,
     bins: &sift_pg_f2_storage::storage::cube::meas::CBaseBins,
     wrote_out: &mut bool,
@@ -59,7 +59,7 @@ pub unsafe fn sift_f2a_base_bins_write(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_list_meas_write(
+pub fn sift_f2a_list_meas_write(
     buf: &mut PgBytes<'_>,
     lists: &sift_pg_f2_storage::storage::cube::meas::CListMeasures,
     wrote_out: &mut bool,
@@ -88,7 +88,7 @@ pub fn sift_f2a_src_map_gidx(map: &[SiftPartGidxMapC], gidx_shift: u32, gidx: u3
     e.global_base + (gidx - e.local_base)
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_join_full_info(
+pub fn sift_f2a_spec_join_full_info(
     spec: &SiftScopeBuildSpecC,
     shape_out: &mut SiftScopeShapeC,
     flags_out: &mut u32,
@@ -120,7 +120,7 @@ pub fn sift_f2a_progress_build_count(done: u32, total: u32) {
     sift_progress_build_count(u64::from(done), u64::from(total));
 }
 #[inline]
-pub unsafe fn sift_f2a_scope_merge_granules(job: &SiftScopeMergeJobC) -> u32 {
+pub fn sift_f2a_scope_merge_granules(job: &SiftScopeMergeJobC) -> u32 {
     unsafe {
         let j = &*job;
         let sp = &*j.spec;
@@ -152,13 +152,13 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC) -> u32 => core::sync::atomic::AtomicU32::from_ptr(plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order)).cast()) .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
 }
 #[inline]
-pub unsafe fn sift_f2a_par_plan_spin_init(plan: &mut SiftScopeParMergePlanC) {
+pub fn sift_f2a_par_plan_spin_init(plan: &mut SiftScopeParMergePlanC) {
     unsafe {
         sift_cf2_rt_spin_init((&raw mut plan.pool_lock).cast());
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_par_plan_slot_acquire(plan: &mut SiftScopeParMergePlanC) -> i32 {
+pub fn sift_f2a_par_plan_slot_acquire(plan: &mut SiftScopeParMergePlanC) -> i32 {
     unsafe {
         let pl = &mut *plan;
         if pl.pool_nslots == 0 {
@@ -180,7 +180,7 @@ pub unsafe fn sift_f2a_par_plan_slot_acquire(plan: &mut SiftScopeParMergePlanC) 
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_par_plan_slot_release(plan: &mut SiftScopeParMergePlanC, slot: i32) {
+pub fn sift_f2a_par_plan_slot_release(plan: &mut SiftScopeParMergePlanC, slot: i32) {
     unsafe {
         let pl = &mut *plan;
         if slot < 0 || (slot as u32) >= pl.pool_nslots {
@@ -202,7 +202,7 @@ pub unsafe fn sift_f2a_handoff_finish(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_writer_abort(hw: &mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter) {
+pub fn sift_f2a_handoff_writer_abort(hw: &mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter) {
     (&mut *hw).lz4.close_files();
 }
 #[inline]
@@ -232,14 +232,14 @@ pub unsafe fn sift_f2a_handoff_reader_close(hr: &mut crate::scope::store::spill_
 }
 pub(crate) use crate::scope::store::spill_handoff::sift_handoff_delete_file as sift_f2a_handoff_delete_file;
 #[inline]
-pub unsafe fn sift_f2a_merge_job_range_done(job: &SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2a_merge_job_range_done(job: &SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let f: unsafe extern "C" fn() = crate::cast_fn_ptr((&*job).range_done);
         sift_pg_base::pg::pg_try_call(|| f())
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_merge_job_await_ranges(job: &SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2a_merge_job_await_ranges(job: &SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job_ref = &*job;
         let f: unsafe extern "C" fn(*const SiftScopeMergeJobC, *mut u8) = crate::cast_fn_ptr(job_ref.await_ranges);

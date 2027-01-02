@@ -4,7 +4,7 @@ use crate::cube::abi::Section;
 use crate::cube::ring_io::pack_block_vec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::host::record_bytes;
-unsafe fn stream_topk_key(
+fn stream_topk_key(
     s: &mut SiftEmitStreamState,
     rec: &SiftKeyRecC,
     out_root: &mut SiftScopeL2RootC,
@@ -52,7 +52,7 @@ unsafe fn stream_topk_key(
         status
     }
 }
-unsafe fn ensure_l1_hi_pool(s: &mut SiftEmitStreamState, mut zeros_before: u32) -> Result<(), sift_host::SiftError> {
+fn ensure_l1_hi_pool(s: &mut SiftEmitStreamState, mut zeros_before: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         if s.has_l1_hi_pool {
             return Ok(());
@@ -80,45 +80,41 @@ pub fn sift_rs_f2a_emit_stream_key_begin(st: &mut SiftEmitStreamState) -> Result
     s.key_l1_count = 0;
     Ok(())
 }
-unsafe fn stitch_l1_desc_with_dayindex(
+fn stitch_l1_desc_with_dayindex(
     st: &mut SiftEmitStreamState,
     d: &SiftScopeL1NodeC,
     hi: u32,
     need_off64: bool,
     dayindex_entry: sift_f2_cube::l1_dayindex::L1DayIndexEntry,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &mut *st;
-        s.l1_desc_pool.append(record_bytes(core::slice::from_ref(&*d)))?;
-        if need_off64 {
-            s.l1_off64 = true;
-        }
-        if s.l1_off64 {
-            if !s.has_l1_hi_pool {
-                ensure_l1_hi_pool(s, s.nnodes)?;
-            }
-            s.l1_hi_pool.append(&hi.to_ne_bytes())?;
-        }
-        if !s.shard_mode {
-            s.l1_dayindex.push(dayindex_entry);
-        }
-        s.nnodes += 1;
-        Ok(())
+    let s = &mut *st;
+    s.l1_desc_pool.append(record_bytes(core::slice::from_ref(&*d)))?;
+    if need_off64 {
+        s.l1_off64 = true;
     }
+    if s.l1_off64 {
+        if !s.has_l1_hi_pool {
+            ensure_l1_hi_pool(s, s.nnodes)?;
+        }
+        s.l1_hi_pool.append(&hi.to_ne_bytes())?;
+    }
+    if !s.shard_mode {
+        s.l1_dayindex.push(dayindex_entry);
+    }
+    s.nnodes += 1;
+    Ok(())
 }
-pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
+pub fn sift_rs_f2a_emit_stream_stitch_l1_desc(
     st: &mut SiftEmitStreamState,
     d: &SiftScopeL1NodeC,
     hi: u32,
     need_off64: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let dr = &*d;
-        let entry = sift_f2_cube::l1_dayindex::l1_dayindex_conservative_entry(dr.day_len > 0, dr.excl_len > 0);
-        stitch_l1_desc_with_dayindex(st, d, hi, need_off64, entry)
-    }
+    let dr = &*d;
+    let entry = sift_f2_cube::l1_dayindex::l1_dayindex_conservative_entry(dr.day_len > 0, dr.excl_len > 0);
+    stitch_l1_desc_with_dayindex(st, d, hi, need_off64, entry)
 }
-pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
+pub fn sift_rs_f2a_emit_stream_l1_node(
     st: &mut SiftEmitStreamState,
     nr: &SiftKeyNodeRecC,
     pool: Section<'_>,
@@ -153,7 +149,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
         Ok(())
     }
 }
-pub(super) unsafe fn stream_record_root(
+pub(super) fn stream_record_root(
     s: &mut SiftEmitStreamState,
     root: &SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
@@ -165,7 +161,7 @@ pub(super) unsafe fn stream_record_root(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
+pub fn sift_rs_f2a_emit_stream_key_finish(
     st: &mut SiftEmitStreamState,
     rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
@@ -236,7 +232,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         Ok(())
     }
 }
-pub(super) unsafe fn finish_topk_section(
+pub(super) fn finish_topk_section(
     out: &mut dyn ScopeOut,
     s: &mut SiftEmitStreamState,
 ) -> Result<(), sift_host::SiftError> {

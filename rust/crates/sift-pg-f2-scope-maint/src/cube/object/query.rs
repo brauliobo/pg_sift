@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     unsafe { sift_f2a_scope_key_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
+pub(in crate::cube) fn sift_rs_f2a_scope_dayblocks_range_read(
     sec: Section<'_>,
     entries_off: u64,
     cnt: u32,
@@ -187,50 +187,47 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
     mut target: DayDestination<'_>,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let lo_mo = scope_month_of(sift_scope_day_start(lo_day));
-        let hi_mo = scope_month_of(sift_scope_day_start(hi_day));
-        let read_entry = |idx: u32| -> Result<SiftScopeDayBlockEntryC, SiftError> { sec.read_nth(entries_off, idx) };
-        let mut lo = crate::f2::cube::lower_bound_u32(cnt, |mid| {
-            let e = read_entry(mid)?;
-            Ok::<_, SiftError>((e.key_ord, e.month_id) < (key_ord, lo_mo))
-        })?;
-        if lo > 0 {
-            let prev = read_entry(lo - 1)?;
-            if prev.key_ord == key_ord && (prev.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
-                lo -= 1;
-            }
+    let lo_mo = scope_month_of(sift_scope_day_start(lo_day));
+    let hi_mo = scope_month_of(sift_scope_day_start(hi_day));
+    let read_entry = |idx: u32| -> Result<SiftScopeDayBlockEntryC, SiftError> { sec.read_nth(entries_off, idx) };
+    let mut lo = crate::f2::cube::lower_bound_u32(cnt, |mid| {
+        let e = read_entry(mid)?;
+        Ok::<_, SiftError>((e.key_ord, e.month_id) < (key_ord, lo_mo))
+    })?;
+    if lo > 0 {
+        let prev = read_entry(lo - 1)?;
+        if prev.key_ord == key_ord && (prev.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
+            lo -= 1;
         }
-        for i in lo..cnt {
-            let e = read_entry(i)?;
-            if e.key_ord != key_ord || e.month_id > hi_mo {
-                break;
-            }
-            if (e.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
-                let last_mo = i64::from(e.month_id) + i64::from(e.day_mask);
-                if i64::from(lo_mo) > last_mo {
-                    continue;
-                }
-            } else {
-                let start = sift_scope_day_of(sift_scope_month_start(e.month_id));
-                let mut want_mask = 0u32;
-                for d in (lo_day.saturating_sub(start)).max(0)..=hi_day.saturating_sub(start).min(30) {
-                    want_mask |= 1u32 << d;
-                }
-                if e.day_mask & want_mask == 0 {
-                    continue;
-                }
-            }
-            if !sec.fits(e.off, u64::from(e.len))
-                || !day_walk_inner(&sec.view(e.off, u64::from(e.len))?, &e, &mut target)?
-            {
-                *ok_out = false;
-                return Ok(());
-            }
-        }
-        *ok_out = true;
-        Ok(())
     }
+    for i in lo..cnt {
+        let e = read_entry(i)?;
+        if e.key_ord != key_ord || e.month_id > hi_mo {
+            break;
+        }
+        if (e.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
+            let last_mo = i64::from(e.month_id) + i64::from(e.day_mask);
+            if i64::from(lo_mo) > last_mo {
+                continue;
+            }
+        } else {
+            let start = sift_scope_day_of(sift_scope_month_start(e.month_id));
+            let mut want_mask = 0u32;
+            for d in (lo_day.saturating_sub(start)).max(0)..=hi_day.saturating_sub(start).min(30) {
+                want_mask |= 1u32 << d;
+            }
+            if e.day_mask & want_mask == 0 {
+                continue;
+            }
+        }
+        if !sec.fits(e.off, u64::from(e.len)) || !day_walk_inner(&sec.view(e.off, u64::from(e.len))?, &e, &mut target)?
+        {
+            *ok_out = false;
+            return Ok(());
+        }
+    }
+    *ok_out = true;
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(

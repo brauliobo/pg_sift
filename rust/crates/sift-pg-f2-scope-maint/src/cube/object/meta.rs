@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         open_range(&mut *m, obj, (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0)
     }
 }
-unsafe fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Result<bool, SiftError> {
+fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Result<bool, SiftError> {
     let lazy = lazy_topk && obj.memory().is_none();
     let Some(tr) = obj.read_tail::<SiftScopeTrailerC>()? else {
         return Ok(false);

@@ -43,7 +43,7 @@ impl RouteIterState<'_> {
 pub(crate) fn ent_route_iter_open<'a>(s: Section<'a>) -> Result<Option<PairIter<'a>>, SiftError> {
     sift_f2a_phase_visit_pck2(13);
     let mut v = SiftRouteViewC::default();
-    if !unsafe { ent_route_view_open_inner(s, &mut v)? } {
+    if !(ent_route_view_open_inner(s, &mut v)?) {
         return Ok(None);
     }
     Ok(Some(PairIter::Route(RouteIterState { v, m_idx: 0, cur_mem: 0, pos: 0, end: 0 })))
@@ -126,131 +126,120 @@ pub(crate) struct Pck2ProbeState<'a> {
     raw_buf: Vec<u8>,
 }
 impl<'a> Pck2ProbeState<'a> {
-    unsafe fn load_block(&mut self, blk_idx: u64) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            if self.cached_blk == blk_idx {
-                return Ok(());
+    fn load_block(&mut self, blk_idx: u64) -> Result<(), sift_host::SiftError> {
+        if self.cached_blk == blk_idx {
+            return Ok(());
+        }
+        sift_f2a_phase_visit_pck2(5);
+        let mut blk = SiftPairBlockV2C::default();
+        pck2_read_block(self.s, &self.h, blk_idx, &mut blk)?;
+        let dlen = blk.data_len as usize;
+        self.raw_buf.resize(dlen, 0);
+        if dlen > 0 {
+            self.s.read_slice(self.h.data_off + blk.data_off, &mut self.raw_buf[..dlen])?;
+        }
+        sift_f2a_phase_visit_pck2(15);
+        let mut cur = WireCursor::new(&self.raw_buf[..dlen]);
+        let mut cur_mem = blk.first_member;
+        let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+        let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+        self.cached_nmem = blk.nmembers;
+        self.cached_off[0] = 0;
+        self.cached_ords.clear();
+        let max_ords = (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64;
+        for i in 0..(blk.nmembers as usize) {
+            if cur.bad {
+                break;
             }
-            sift_f2a_phase_visit_pck2(5);
-            let mut blk = SiftPairBlockV2C::default();
-            pck2_read_block(self.s, &self.h, blk_idx, &mut blk)?;
-            let dlen = blk.data_len as usize;
-            self.raw_buf.resize(dlen, 0);
-            if dlen > 0 {
-                self.s.read_slice(self.h.data_off + blk.data_off, &mut self.raw_buf[..dlen])?;
+            if i > 0 {
+                cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
             }
-            sift_f2a_phase_visit_pck2(15);
-            let mut cur = WireCursor::new(&self.raw_buf[..dlen]);
-            let mut cur_mem = blk.first_member;
-            let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-            let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-            self.cached_nmem = blk.nmembers;
-            self.cached_off[0] = 0;
-            self.cached_ords.clear();
-            let max_ords = (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64;
-            for i in 0..(blk.nmembers as usize) {
+            self.cached_mem[i] = cur_mem;
+            let nd = if singleton { 1 } else { cur.get_var() };
+            let mut k = 0i64;
+            for j in 0..nd {
                 if cur.bad {
                     break;
                 }
-                if i > 0 {
-                    cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
+                let mult = pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
+                let Ok(ord) = self.keys.binary_search(&k) else {
+                    return Err(crate::err_of(SiftStatus::ErrInvariant, "pair checkpoint v2: key not in dictionary"));
+                };
+                if mult > max_ords.saturating_sub(self.cached_ords.len() as u64) {
+                    return Err(crate::err_of_hint(
+                        SiftStatus::ErrLimit,
+                        "too many pair checkpoint ordinals",
+                        "Reduce the number of pairs per member.",
+                    ));
                 }
-                self.cached_mem[i] = cur_mem;
-                let nd = if singleton { 1 } else { cur.get_var() };
-                let mut k = 0i64;
-                for j in 0..nd {
-                    if cur.bad {
-                        break;
-                    }
-                    let mult = pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
-                    let Ok(ord) = self.keys.binary_search(&k) else {
-                        return Err(crate::err_of(
-                            SiftStatus::ErrInvariant,
-                            "pair checkpoint v2: key not in dictionary",
-                        ));
-                    };
-                    if mult > max_ords.saturating_sub(self.cached_ords.len() as u64) {
-                        return Err(crate::err_of_hint(
-                            SiftStatus::ErrLimit,
-                            "too many pair checkpoint ordinals",
-                            "Reduce the number of pairs per member.",
-                        ));
-                    }
-                    for _ in 0..mult {
-                        self.cached_ords.push(ord as u32);
-                    }
+                for _ in 0..mult {
+                    self.cached_ords.push(ord as u32);
                 }
-                self.cached_off[i + 1] = self.cached_ords.len() as u32;
             }
-            if cur.bad || !cur.is_empty() {
-                return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
-            }
-            let _ = self.mcxt;
-            self.cached_blk = blk_idx;
-            Ok(())
+            self.cached_off[i + 1] = self.cached_ords.len() as u32;
         }
+        if cur.bad || !cur.is_empty() {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
+        }
+        let _ = self.mcxt;
+        self.cached_blk = blk_idx;
+        Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
+pub(in crate::cube) fn sift_rs_f2a_pck2_probe_lower_bound(
     arg: &mut Pck2ProbeState<'_>,
     member: i64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = {
-            sift_f2a_phase_visit_pck2(16);
-            *out = 0;
-            &mut *arg
-        };
-        let Some(bidx) = pck2_find_block_opt(p.s, &p.h, member)? else {
-            return Ok(());
-        };
-        p.load_block(bidx)?;
-        let mlo = p.cached_mem[..p.cached_nmem as usize].partition_point(|&m| m < member);
-        *out = p.blk_mem_base[bidx as usize] + (mlo as u32);
-        Ok(())
-    }
+    let p = {
+        sift_f2a_phase_visit_pck2(16);
+        *out = 0;
+        &mut *arg
+    };
+    let Some(bidx) = pck2_find_block_opt(p.s, &p.h, member)? else {
+        return Ok(());
+    };
+    p.load_block(bidx)?;
+    let mlo = p.cached_mem[..p.cached_nmem as usize].partition_point(|&m| m < member);
+    *out = p.blk_mem_base[bidx as usize] + (mlo as u32);
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
+pub(in crate::cube) fn sift_rs_f2a_pck2_probe_member_at(
     arg: &mut Pck2ProbeState<'_>,
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = {
-            sift_f2a_phase_visit_pck2(17);
-            &mut *arg
-        };
-        let lo = p.blk_mem_base[1..=p.h.nblocks as usize].partition_point(|&v| v <= pos);
-        let bidx = lo as u64;
-        p.load_block(bidx)?;
-        let local = (pos - p.blk_mem_base[lo]) as usize;
-        *out = SiftScopeMemberSpanC {
-            id: p.cached_mem[local],
-            first: (bidx << 32) | u64::from(p.cached_off[local]),
-            end: (bidx << 32) | u64::from(p.cached_off[local + 1]),
-        };
-        Ok(())
-    }
+    let p = {
+        sift_f2a_phase_visit_pck2(17);
+        &mut *arg
+    };
+    let lo = p.blk_mem_base[1..=p.h.nblocks as usize].partition_point(|&v| v <= pos);
+    let bidx = lo as u64;
+    p.load_block(bidx)?;
+    let local = (pos - p.blk_mem_base[lo]) as usize;
+    *out = SiftScopeMemberSpanC {
+        id: p.cached_mem[local],
+        first: (bidx << 32) | u64::from(p.cached_off[local]),
+        end: (bidx << 32) | u64::from(p.cached_off[local + 1]),
+    };
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
+pub(in crate::cube) fn sift_rs_f2a_pck2_probe_ordinal_at(
     arg: &mut Pck2ProbeState<'_>,
     pos: u64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = {
-            sift_f2a_phase_visit_pck2(18);
-            &mut *arg
-        };
-        let bidx = pos >> 32;
-        let off = (pos as u32) as usize;
-        p.load_block(bidx)?;
-        *out = p.cached_ords[off];
-        Ok(())
-    }
+    let p = {
+        sift_f2a_phase_visit_pck2(18);
+        &mut *arg
+    };
+    let bidx = pos >> 32;
+    let off = (pos as u32) as usize;
+    p.load_block(bidx)?;
+    *out = p.cached_ords[off];
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: &mut Pck2ProbeState<'_>, pos: u32) -> i64 {
+pub(in crate::cube) fn sift_rs_f2a_pck2_probe_key_at(arg: &mut Pck2ProbeState<'_>, pos: u32) -> i64 {
     let p = {
         sift_f2a_phase_visit_pck2(19);
         &*arg

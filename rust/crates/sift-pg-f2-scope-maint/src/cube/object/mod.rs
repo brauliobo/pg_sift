@@ -252,7 +252,7 @@ fn rings_valid(h: &SiftScopeMetaHeaderC) -> Option<u32> {
             .all(|(i, &leaf)| (i < n - 1) == (leaf >= 0));
     valid.then_some(n as u32)
 }
-unsafe fn topk_unpack(m: &SiftScopeMetaC) -> Result<bool, SiftError> {
+fn topk_unpack(m: &SiftScopeMetaC) -> Result<bool, SiftError> {
     let topk = m.topk.get();
     m.topk_stored.set(topk.len());
     if topk.len() <= 4 || !colz::available(SIFT_CC_ALG_LZ4) {

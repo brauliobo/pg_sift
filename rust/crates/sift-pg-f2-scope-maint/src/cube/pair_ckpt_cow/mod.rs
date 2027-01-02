@@ -22,25 +22,23 @@ use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
-pub(super) unsafe fn for_each_member_span_in_range(
+pub(super) fn for_each_member_span_in_range(
     pmr: &SiftScopePairMapC,
     lo: i64,
     hi: i64,
     mut on_span: impl FnMut(&SiftScopeMemberSpanC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut at = 0u32;
-        spm_member_lower_bound_res(pmr, lo, &mut at)?;
-        for at in at..pmr.nmembers {
-            let mut sp = SiftScopeMemberSpanC::default();
-            spm_member_at_res(pmr, at, &mut sp)?;
-            if sp.id > hi {
-                break;
-            }
-            on_span(&sp)?;
+    let mut at = 0u32;
+    spm_member_lower_bound_res(pmr, lo, &mut at)?;
+    for at in at..pmr.nmembers {
+        let mut sp = SiftScopeMemberSpanC::default();
+        spm_member_at_res(pmr, at, &mut sp)?;
+        if sp.id > hi {
+            break;
         }
-        Ok(())
+        on_span(&sp)?;
     }
+    Ok(())
 }
 pub mod write;
 pub(crate) use write::{sift_rs_f2a_cow_close, sift_rs_f2a_pck2_collect_node_ents};
@@ -95,68 +93,66 @@ impl Drop for CowOverlayState {
         }
     }
 }
-unsafe fn cow_decode_block(
+fn cow_decode_block(
     s: Section<'_>,
     h: &SiftPairCkptV2HdrC,
     bidx: u64,
     raw_buf: &mut Vec<u8>,
     out: &mut CowBlockBuf,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut blk = SiftPairBlockV2C::default();
-        pck2_read_block(s, h, bidx, &mut blk)?;
-        let dlen = blk.data_len as usize;
-        raw_buf.resize(dlen, 0);
-        if dlen > 0 {
-            s.read_slice(h.data_off + blk.data_off, &mut raw_buf[..dlen])?;
+    let mut blk = SiftPairBlockV2C::default();
+    pck2_read_block(s, h, bidx, &mut blk)?;
+    let dlen = blk.data_len as usize;
+    raw_buf.resize(dlen, 0);
+    if dlen > 0 {
+        s.read_slice(h.data_off + blk.data_off, &mut raw_buf[..dlen])?;
+    }
+    let mut cur = WireCursor::new(&raw_buf[..dlen]);
+    let mut cur_mem = blk.first_member;
+    let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+    let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+    out.nmembers = blk.nmembers;
+    out.keys.clear();
+    out.mults.clear();
+    out.npairs = 0;
+    out.run_off[0] = 0;
+    for i in 0..(blk.nmembers as usize) {
+        if cur.bad {
+            break;
         }
-        let mut cur = WireCursor::new(&raw_buf[..dlen]);
-        let mut cur_mem = blk.first_member;
-        let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-        let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-        out.nmembers = blk.nmembers;
-        out.keys.clear();
-        out.mults.clear();
-        out.npairs = 0;
-        out.run_off[0] = 0;
-        for i in 0..(blk.nmembers as usize) {
+        cur_mem = if i > 0 { (cur_mem as u64).wrapping_add(cur.get_var()) as i64 } else { blk.first_member };
+        out.members[i] = cur_mem;
+        let nd = if singleton { 1 } else { cur.get_var() };
+        let mut k = 0i64;
+        for j in 0..nd {
             if cur.bad {
                 break;
             }
-            cur_mem = if i > 0 { (cur_mem as u64).wrapping_add(cur.get_var()) as i64 } else { blk.first_member };
-            out.members[i] = cur_mem;
-            let nd = if singleton { 1 } else { cur.get_var() };
-            let mut k = 0i64;
-            for j in 0..nd {
-                if cur.bad {
-                    break;
-                }
-                let mult = crate::f2::cube::pair_ckpt::pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
-                out.keys.push(k);
-                out.mults.push(mult);
-                out.npairs += mult;
-            }
-            out.run_off[i + 1] = out.keys.len() as u32;
+            let mult = crate::f2::cube::pair_ckpt::pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
+            out.keys.push(k);
+            out.mults.push(mult);
+            out.npairs += mult;
         }
-        if cur.bad || !cur.is_empty() {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
-        }
-        Ok(())
+        out.run_off[i + 1] = out.keys.len() as u32;
     }
+    if cur.bad || !cur.is_empty() {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
+    }
+    Ok(())
 }
 impl CowOverlayState {
-    unsafe fn ensure_cached_blk(&mut self, bidx: u64) -> Result<(), sift_host::SiftError> {
+    fn ensure_cached_blk(&mut self, bidx: u64) -> Result<(), sift_host::SiftError> {
         if self.cached_blk == bidx {
             return Ok(());
         }
-        unsafe {
+        {
             cow_decode_block(self.sec.get(), &self.h, bidx, &mut self.raw_buf, &mut self.cblk)?;
         }
         self.cached_blk = bidx;
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
+pub(in crate::cube) fn sift_rs_f2a_cow_lookup_member(
     arg: &mut CowOverlayState,
     member: i64,
     first: &mut u64,
@@ -205,40 +201,38 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: &mut CowOverlayState, pos: u32) -> i64 {
+pub(in crate::cube) fn sift_rs_f2a_cow_key_at(arg: &mut CowOverlayState, pos: u32) -> i64 {
     let p = &*arg;
     p.cur_keys[pos as usize]
 }
-unsafe fn cow_walk_blocks_range(
+fn cow_walk_blocks_range(
     p: &mut CowOverlayState,
     lo: i64,
     hi: i64,
     mut on_block: impl FnMut(&CowOverlayState) -> Result<bool, sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if p.h.nblocks == 0 {
+    if p.h.nblocks == 0 {
+        return Ok(());
+    }
+    let (mut bidx, mut found) = (0u64, false);
+    sift_rs_f2a_pck2_find_block(p.sec.get(), &p.h, lo, &mut bidx, None, &mut found)?;
+    if !found {
+        bidx = 0;
+    }
+    for bidx in bidx..p.h.nblocks {
+        let mut blk = SiftPairBlockV2C::default();
+        pck2_read_block(p.sec.get(), &p.h, bidx, &mut blk)?;
+        if blk.first_member > hi {
             return Ok(());
         }
-        let (mut bidx, mut found) = (0u64, false);
-        sift_rs_f2a_pck2_find_block(p.sec.get(), &p.h, lo, &mut bidx, None, &mut found)?;
-        if !found {
-            bidx = 0;
+        p.ensure_cached_blk(bidx)?;
+        if !on_block(p)? {
+            return Ok(());
         }
-        for bidx in bidx..p.h.nblocks {
-            let mut blk = SiftPairBlockV2C::default();
-            pck2_read_block(p.sec.get(), &p.h, bidx, &mut blk)?;
-            if blk.first_member > hi {
-                return Ok(());
-            }
-            p.ensure_cached_blk(bidx)?;
-            if !on_block(p)? {
-                return Ok(());
-            }
-        }
-        Ok(())
     }
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
+pub(in crate::cube) fn sift_rs_f2a_cow_range_hits(
     arg: &mut CowOverlayState,
     lo: i64,
     hi: i64,
@@ -271,7 +265,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
+pub(in crate::cube) fn sift_rs_f2a_cow_scan_range(
     arg: &mut CowOverlayState,
     lo: i64,
     hi: i64,

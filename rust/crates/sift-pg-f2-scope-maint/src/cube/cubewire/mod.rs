@@ -222,7 +222,7 @@ fn put_payload(
     }
     mm_any(nulls)
 }
-pub(crate) unsafe fn scube_write_ex_vec(
+pub(in crate::cube) fn scube_write_ex_vec(
     out: &mut Vec<u8>,
     a: &SiftScopeCubeAccC,
     opt: Option<&mut SiftOptWritersC>,
@@ -359,36 +359,34 @@ pub(crate) unsafe fn scube_write_ex_vec(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scube_write_ex(
+pub fn sift_rs_f2a_scube_write_ex(
     out: &mut dyn ScopeOut,
     a: &SiftScopeCubeAccC,
     opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut buf = Vec::new();
-        scube_write_ex_vec(&mut buf, a, opt, top2_min_rows)?;
-        out.append(&buf)
-    }
+    let mut buf = Vec::new();
+    scube_write_ex_vec(&mut buf, a, opt, top2_min_rows)?;
+    out.append(&buf)
 }
 pub unsafe fn sift_rs_f2a_scube_write_opt(
     out: &mut dyn ScopeOut,
     a: &SiftScopeCubeAccC,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS) }
+    sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS)
 }
 pub unsafe fn sift_rs_f2a_scube_write(
     out: &mut dyn ScopeOut,
     a: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scube_write_ex(out, a, None, 2) }
+    sift_rs_f2a_scube_write_ex(out, a, None, 2)
 }
 pub mod dump;
 pub(crate) mod fold;
 pub(crate) mod read;
-pub(crate) use dump::scube_read_slice;
+pub(in crate::cube) use dump::scube_read_slice;
 pub use dump::*;
-pub(crate) use fold::scube_fold_bytes_into;
+pub(in crate::cube) use fold::scube_fold_bytes_into;
 pub use read::*;
-pub(crate) use read::{scube_read_ext_inner, scube_read_header_inner};
+pub(in crate::cube) use read::{scube_read_ext_inner, scube_read_header_inner};

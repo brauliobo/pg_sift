@@ -1,7 +1,7 @@
 use super::unspill::{ensure_l1_excl, fold_months_leaves};
 use super::*;
 use sift_pg_base::zero::FromZeros;
-unsafe fn merge_gran_tables(
+fn merge_gran_tables(
     dst_all: &mut SiftScopeCubeAccC,
     dst_months: &mut SiftScopeMonthTableC,
     dst_days: &mut SiftScopeDayTableC,
@@ -21,7 +21,7 @@ unsafe fn merge_gran_tables(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
+pub fn sift_rs_f2a_sbld_fold_gran_l1_meas(
     b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     gc: &SiftScopeGranCubeC,
@@ -218,7 +218,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
     }
 }
 #[inline]
-pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: &crate::cube::abi::RustScopeBuild) {
+pub fn sift_rs_f2a_sbld_free_member_folds(b: &crate::cube::abi::RustScopeBuild) {
     if !b.fold_cx.is_null() {
         unsafe { sift_f2a_mcxt_reset(b.fold_cx) };
     }
@@ -311,7 +311,7 @@ impl MonthAddCursor {
         Self { cur_mid: None, cur_c: ptr::null_mut(), cur_flat: false, cur_before: 0, cur_nl: SiftMeasMaskC::default() }
     }
     #[inline]
-    unsafe fn flush(&mut self, t: &mut SiftScopeMonthTableC) {
+    fn flush(&mut self, t: &mut SiftScopeMonthTableC) {
         if !self.cur_c.is_null() {
             unsafe {
                 let tr = &mut *t;
@@ -401,7 +401,7 @@ unsafe fn sday_add_row_direct(
         de.row_count += 1;
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
+pub fn sift_rs_f2a_sbld_l1_materialize(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {

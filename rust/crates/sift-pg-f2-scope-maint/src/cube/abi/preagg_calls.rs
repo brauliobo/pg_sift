@@ -5,11 +5,11 @@ pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_
 pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube as sift_f2a_scope_key_gross_cube;
 pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube as sift_f2a_scope_node_gross_cube;
 pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live as sift_f2a_scope_cube_live;
-pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
+pub(in crate::cube) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
 pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
-pub(crate) use crate::f2::cube::emit::sift_rs_f2a_scope_write_months_ex as sift_f2a_scope_write_months_ex;
+pub(in crate::cube) use crate::f2::cube::emit::sift_rs_f2a_scope_write_months_ex as sift_f2a_scope_write_months_ex;
 pub(crate) use crate::f2::cube::evict::sift_rs_f2a_sbld_account as sift_f2a_sbld_preagg_account;
-pub(crate) use crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_excl_merge_key as sift_f2a_scope_excl_merge_key;
+pub(in crate::cube) use crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_excl_merge_key as sift_f2a_scope_excl_merge_key;
 pub(crate) use crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_copy_parts as sift_f2a_v3_copy_parts;
 pub(crate) use crate::f2::cube::native_v3_read::query::{
     sift_rs_f2a_v3_excl_cube as sift_f2a_v3_excl_cube, sift_rs_f2a_v3_excl_months as sift_f2a_v3_excl_months,
@@ -28,7 +28,7 @@ pub(crate) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as 
 pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
 pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
 #[inline]
-pub(crate) unsafe fn sift_f2a_monthmap_buckets(
+pub(in crate::cube) fn sift_f2a_monthmap_buckets(
     meta: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     out: &mut [SiftScopeMonthBucketC],
@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_f2a_monthmap_buckets(
     unsafe { crate::f2::cube::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(meta, r, out, nmonths, &mut got) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_scope_l2_find(
+pub(in crate::cube) fn sift_f2a_scope_l2_find(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key: i64,
     out: &mut SiftScopeL2RootC,
@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     Ok(found.is_some())
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube_mask(
+pub(in crate::cube) fn sift_f2a_v3_excl_dayrange_cube_mask(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
@@ -59,21 +59,19 @@ pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube_mask(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_dayrange_cube(
-            meta,
-            key_ord,
-            true,
-            lo_day,
-            hi_day,
-            crate::f2::cube::extrema::mm_or(need.meas_mask, need.map_mask),
-            out,
-            ok_out,
-        )
-    }
+    crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_dayrange_cube(
+        meta,
+        key_ord,
+        true,
+        lo_day,
+        hi_day,
+        crate::f2::cube::extrema::mm_or(need.meas_mask, need.map_mask),
+        out,
+        ok_out,
+    )
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
+pub(in crate::cube) fn sift_f2a_v3_excl_days_cubes(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
@@ -89,7 +87,7 @@ pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_fold_key(
+pub(in crate::cube) fn sift_f2a_sbld_preagg_fold_key(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     gc: &SiftScopeGranCubeC,

@@ -1,6 +1,6 @@
 use super::*;
 use crate::cube::abi::Section;
-pub unsafe fn sift_rs_f2a_pck2_lookup(
+pub fn sift_rs_f2a_pck2_lookup(
     s: Section<'_>,
     member: i64,
     keys: &mut [i64],
@@ -109,7 +109,7 @@ pub(crate) struct Pck2IterState<'a> {
 impl<'a> Pck2IterState<'a> {
     fn fetch_block(&mut self, idx: u64) -> Result<(), SiftError> {
         sift_f2a_phase_visit_pck2(5);
-        unsafe { pck2_read_block(self.s, &self.h, idx, &mut self.blk)? };
+        pck2_read_block(self.s, &self.h, idx, &mut self.blk)?;
         let dlen = self.blk.data_len as usize;
         self.buf.resize(dlen, 0);
         if dlen > 0 {
@@ -171,7 +171,7 @@ impl<'a> Pck2IterState<'a> {
 }
 pub(crate) fn pck2_iter_open<'a>(s: Section<'a>, start_member: Option<i64>) -> Result<Option<PairIter<'a>>, SiftError> {
     sift_f2a_phase_visit_pck2(8);
-    let Some(h) = (unsafe { pck2_read_hdr_opt(s)? }) else {
+    let Some(h) = pck2_read_hdr_opt(s)? else {
         return Ok(None);
     };
     let mut st = Pck2IterState {
@@ -192,7 +192,7 @@ pub(crate) fn pck2_iter_open<'a>(s: Section<'a>, start_member: Option<i64>) -> R
         && st.h.nblocks > 0
     {
         let (mut bidx, mut found) = (0u64, false);
-        unsafe { sift_rs_f2a_pck2_find_block(s, &st.h, start_member, &mut bidx, None, &mut found)? };
+        sift_rs_f2a_pck2_find_block(s, &st.h, start_member, &mut bidx, None, &mut found)?;
         if found {
             st.blk_idx = bidx + 1;
             st.fetch_block(bidx)?;
@@ -236,7 +236,7 @@ pub(crate) struct SpmIterState<'a> {
 impl SpmIterState<'_> {
     fn next(&mut self) -> Result<Option<SiftPairRunC>, SiftError> {
         sift_f2a_phase_visit_pck2(9);
-        unsafe {
+        {
             while self.pos >= self.span.end {
                 if self.m_idx >= self.pm.nmembers {
                     return Ok(None);
@@ -277,7 +277,7 @@ pub(crate) unsafe fn spm_iter_open<'a>(
         None => 0,
         Some(start) => {
             let mut lb = 0u32;
-            unsafe { spm_member_lower_bound_res(pm, start, &mut lb)? };
+            spm_member_lower_bound_res(pm, start, &mut lb)?;
             lb
         }
     };

@@ -49,15 +49,13 @@ pub(super) unsafe fn load_node_refs_and_pid(
         Ok((refs, nr, pid))
     }
 }
-pub(super) unsafe fn init_sub_state_plain(
+pub(super) fn init_sub_state_plain(
     shape: SiftScopeShapeC,
     has_time: bool,
 ) -> Result<SiftKeySubStateC, sift_host::SiftError> {
-    unsafe {
-        let mut st_out = SiftKeySubStateC::default();
-        sift_rs_f2a_scope_sub_state_init(&mut st_out, shape, has_time, false, false)?;
-        Ok(st_out)
-    }
+    let mut st_out = SiftKeySubStateC::default();
+    sift_rs_f2a_scope_sub_state_init(&mut st_out, shape, has_time, false, false)?;
+    Ok(st_out)
 }
 pub(super) unsafe fn apply_node_patch_and_sub(
     old: &SiftScopeMetaC,
@@ -141,7 +139,9 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     }
 }
 pub(crate) mod patch;
-pub(crate) use patch::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows, sift_scope_slice_swaps};
+pub(in crate::cube) use patch::{
+    sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows, sift_scope_slice_swaps,
+};
 #[inline]
 fn min_slice_rows(nrows: u32) -> u32 {
     if nrows <= 512 { SIFT_SCOPE_MIN_SLICE_ROWS } else { SIFT_SCOPE_MIN_SLICE_ROWS.max(nrows / 4) }
@@ -167,24 +167,22 @@ pub(crate) struct Delta<'a> {
     sub_granules: &'a mut u64,
 }
 impl Delta<'_> {
-    unsafe fn delta_part(&mut self, part_id: u64) -> Result<usize, sift_host::SiftError> {
-        unsafe {
-            sift_f2a_phase_visit_row_delta(0);
-            if let Some(pos) = self.parts.iter().position(|p| p.part_id == part_id) {
-                return Ok(pos);
-            }
-            let mut taken: SiftKeySubStateC = FromZeros::new_zeroed();
-            let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
-            sift_rs_f2a_scope_sub_state_init(&mut taken, self.shape, self.has_time, false, false)?;
-            if let Err(e) = sift_rs_f2a_scope_sub_state_init(&mut live, self.shape, self.has_time, false, false) {
-                sift_scope_sub_state_free(&mut taken);
-                return Err(e);
-            }
-            self.parts.push(DeltaPart { part_id, taken, live });
-            Ok(self.parts.len() - 1)
+    fn delta_part(&mut self, part_id: u64) -> Result<usize, sift_host::SiftError> {
+        sift_f2a_phase_visit_row_delta(0);
+        if let Some(pos) = self.parts.iter().position(|p| p.part_id == part_id) {
+            return Ok(pos);
         }
+        let mut taken: SiftKeySubStateC = FromZeros::new_zeroed();
+        let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
+        sift_rs_f2a_scope_sub_state_init(&mut taken, self.shape, self.has_time, false, false)?;
+        if let Err(e) = sift_rs_f2a_scope_sub_state_init(&mut live, self.shape, self.has_time, false, false) {
+            sift_scope_sub_state_free(&mut taken);
+            return Err(e);
+        }
+        self.parts.push(DeltaPart { part_id, taken, live });
+        Ok(self.parts.len() - 1)
     }
-    unsafe fn free_all(&mut self, keep_outputs: bool) {
+    fn free_all(&mut self, keep_outputs: bool) {
         unsafe {
             sift_f2a_phase_visit_row_delta(4);
             for p in &mut self.parts {
@@ -203,7 +201,7 @@ impl Delta<'_> {
         }
     }
 }
-unsafe fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
+fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
     unsafe {
         let cube = if month == SIFT_SCOPE_NO_MONTH { Some(&st.all) } else { sift_smonth_find(&st.months, month) };
         cube.is_some_and(|c| sift_scube_dset_ids(c, d).binary_search(&id).is_ok())
@@ -233,7 +231,7 @@ struct GranuleFold {
     give: *mut SiftKeySubStateC,
     taken_from: usize,
 }
-unsafe fn fold_granule(
+fn fold_granule(
     dl: &mut Delta<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gref: SiftScopeGranRefC,
@@ -322,7 +320,7 @@ unsafe fn fold_granule(
         status
     }
 }
-unsafe fn put_slice_swap(
+fn put_slice_swap(
     dl: &mut Delta<'_>,
     slice_id: u32,
     gidx: u32,
@@ -348,7 +346,7 @@ unsafe fn put_slice_swap(
         Ok(())
     }
 }
-unsafe fn swap_slice(
+fn swap_slice(
     dl: &mut Delta<'_>,
     gref: SiftScopeGranRefC,
     cube: &mut SiftScopeCubeAccC,
@@ -530,10 +528,7 @@ unsafe fn take_node(
         Ok(ok)
     }
 }
-pub unsafe fn sift_scope_keep_l2(
-    pr: &mut SiftCubeKeyPlanC,
-    l2r: &mut SiftKeySubStateC,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_scope_keep_l2(pr: &mut SiftCubeKeyPlanC, l2r: &mut SiftKeySubStateC) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_row_delta(7);
         let kc = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?.cast::<SiftScopeCubeAccC>();

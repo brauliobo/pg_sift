@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_homes_runs(
+pub fn sift_rs_f2a_homes_runs(
     s: &mut SiftHomeSetC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sr = {
             crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
@@ -121,7 +121,7 @@ pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
         + align8_u64(4 * u64::from(hr.nentities))
         + align8_u64(4 * u64::from(hr.noverflow))
 }
-pub(crate) unsafe fn ent_route_view_open_inner<'a>(
+pub(in crate::cube) fn ent_route_view_open_inner<'a>(
     s: Section<'a>,
     v: &mut SiftRouteViewC<'a>,
 ) -> Result<bool, sift_host::SiftError> {
@@ -163,45 +163,40 @@ pub(crate) unsafe fn ent_route_view_open_inner<'a>(
     v.over = v.refs + align8_u64(4 * u64::from(v.h.nentities));
     Ok(true)
 }
-pub unsafe fn sift_rs_f2a_ent_route_check(s: Section<'_>) -> Result<bool, SiftError> {
-    unsafe { ent_route_view_open_inner(s, &mut SiftRouteViewC::default()) }
+pub fn sift_rs_f2a_ent_route_check(s: Section<'_>) -> Result<bool, SiftError> {
+    ent_route_view_open_inner(s, &mut SiftRouteViewC::default())
 }
 #[inline]
-unsafe fn get_i64(s: Section<'_>, base: u64, i: u32) -> Result<i64, sift_host::SiftError> {
+fn get_i64(s: Section<'_>, base: u64, i: u32) -> Result<i64, sift_host::SiftError> {
     s.read(base + u64::from(i) * 8)
 }
 #[inline]
-unsafe fn get_u32(s: Section<'_>, base: u64, i: u32) -> Result<u32, sift_host::SiftError> {
+fn get_u32(s: Section<'_>, base: u64, i: u32) -> Result<u32, sift_host::SiftError> {
     s.read(base + u64::from(i) * 4)
 }
-pub(crate) unsafe fn route_member_inner(
+pub(in crate::cube) fn route_member_inner(
     v: &SiftRouteViewC<'_>,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ref_w = get_u32(v.s, v.refs, at)?;
-        let (mut first, mut count) = (v.refs / 4 + u64::from(at), 1u32);
-        if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
-            let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
-            if off >= v.h.noverflow {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope route: a reference outside the overflow pool",
-                ));
-            }
-            count = get_u32(v.s, v.over, off)?;
-            off += 1;
-            if count <= 1 || u64::from(off) + u64::from(count) > u64::from(v.h.noverflow) {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvariant,
-                    "scope route: an overflow record that does not fit the pool",
-                ));
-            }
-            first = v.over / 4 + u64::from(off);
+    let ref_w = get_u32(v.s, v.refs, at)?;
+    let (mut first, mut count) = (v.refs / 4 + u64::from(at), 1u32);
+    if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
+        let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
+        if off >= v.h.noverflow {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope route: a reference outside the overflow pool"));
         }
-        let id = get_i64(v.s, v.ids, at)?;
-        *out = SiftScopeMemberSpanC { id, first, end: first + u64::from(count) };
-        Ok(())
+        count = get_u32(v.s, v.over, off)?;
+        off += 1;
+        if count <= 1 || u64::from(off) + u64::from(count) > u64::from(v.h.noverflow) {
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "scope route: an overflow record that does not fit the pool",
+            ));
+        }
+        first = v.over / 4 + u64::from(off);
     }
+    let id = get_i64(v.s, v.ids, at)?;
+    *out = SiftScopeMemberSpanC { id, first, end: first + u64::from(count) };
+    Ok(())
 }

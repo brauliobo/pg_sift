@@ -15,13 +15,7 @@ use core::cell::RefCell;
 sift_pg_base::pg_backend_local! {
     static SCUBE_READ_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
-unsafe fn get_columns(
-    c: &mut WireCursor<'_>,
-    ar: &SiftScopeCubeAccC,
-    dr: &SiftScopeDimC,
-    wire_dim_bins: bool,
-    ext_mode: u8,
-) {
+fn get_columns(c: &mut WireCursor<'_>, ar: &SiftScopeCubeAccC, dr: &SiftScopeDimC, wire_dim_bins: bool, ext_mode: u8) {
     unsafe {
         let nk = u32::from(dr.nk);
         for m in 0..u32::from(ar.shape.nmeas) {
@@ -41,7 +35,7 @@ unsafe fn get_columns(
         }
     }
 }
-unsafe fn get_dim(
+fn get_dim(
     c: &mut WireCursor<'_>,
     a: &mut SiftScopeCubeAccC,
     i: u32,
@@ -138,11 +132,7 @@ unsafe fn get_dim(
     }
     Ok(())
 }
-unsafe fn get_dsets(
-    c: &mut WireCursor<'_>,
-    a: &mut SiftScopeCubeAccC,
-    signed64: bool,
-) -> Result<(), sift_host::SiftError> {
+fn get_dsets(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC, signed64: bool) -> Result<(), sift_host::SiftError> {
     for d in 0..u32::from(a.shape.ndsets) {
         if !unsafe { sift_opt_get_one_dset(c, a, d, signed64) }? {
             c.bad = true;
@@ -151,7 +141,7 @@ unsafe fn get_dsets(
     }
     Ok(())
 }
-unsafe fn get_payload(
+fn get_payload(
     payload: &[u8],
     h: &SiftScopeCubeHeaderC,
     ar: &mut SiftScopeCubeAccC,
@@ -286,7 +276,7 @@ unsafe fn get_payload(
         Ok(true)
     }
 }
-pub(crate) unsafe fn scube_read_header_inner(
+pub(in crate::cube) fn scube_read_header_inner(
     s: Section<'_>,
     off: u64,
     len: u32,
@@ -377,7 +367,7 @@ pub(crate) unsafe fn scube_read_header_inner(
         Ok(h.comp_len == len - *hdr_len)
     }
 }
-unsafe fn read_ext_kind(
+fn read_ext_kind(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
     magic: u32,
     ord: u32,
@@ -418,72 +408,68 @@ unsafe fn read_ext_kind(
         Ok(true)
     }
 }
-unsafe fn load_ext_streams(
+fn load_ext_streams(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
     h: &SiftScopeCubeHeaderC,
     tail: &[u8],
     need: SiftScopeNeedMaskC,
     a: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let Some((dmask, gmask, dord, gord)) = decode_ext_tail(tail, h.flags) else {
+    let Some((dmask, gmask, dord, gord)) = decode_ext_tail(tail, h.flags) else {
+        return Ok(false);
+    };
+    let want_d = need_dset_mask(need);
+    let (ndims, nrollups) = (u32::from(a.shape.ndims), u32::from(a.shape.nrollups));
+    let want_g = crate::f2::cube::extrema::need_group_mask(need, ndims, nrollups);
+    let want_meas = mm_or(need.meas_mask, need.map_mask);
+    if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
+        if !read_ext_kind(
+            m,
+            SIFT_OPT_STREAM_MAGIC_DSET,
+            dord as u32,
+            true,
+            a,
+            u16::from(dmask),
+            u16::from(want_d),
+            false,
+            0,
+            want_meas,
+        )? {
             return Ok(false);
-        };
-        let want_d = need_dset_mask(need);
-        let (ndims, nrollups) = (u32::from(a.shape.ndims), u32::from(a.shape.nrollups));
-        let want_g = crate::f2::cube::extrema::need_group_mask(need, ndims, nrollups);
-        let want_meas = mm_or(need.meas_mask, need.map_mask);
-        if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
-            if !read_ext_kind(
-                m,
-                SIFT_OPT_STREAM_MAGIC_DSET,
-                dord as u32,
-                true,
-                a,
-                u16::from(dmask),
-                u16::from(want_d),
-                false,
-                0,
-                want_meas,
-            )? {
-                return Ok(false);
-            }
         }
-        if (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
-            if !read_ext_kind(
-                m,
-                SIFT_OPT_STREAM_MAGIC_GROUP,
-                gord as u32,
-                false,
-                a,
-                gmask,
-                want_g,
-                need.dim_bins,
-                ext_wire_mode(h.flags),
-                want_meas,
-            )? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
+    if (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
+        if !read_ext_kind(
+            m,
+            SIFT_OPT_STREAM_MAGIC_GROUP,
+            gord as u32,
+            false,
+            a,
+            gmask,
+            want_g,
+            need.dim_bins,
+            ext_wire_mode(h.flags),
+            want_meas,
+        )? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
-pub(crate) unsafe fn scube_read_ext_inner(
+pub(in crate::cube) fn scube_read_ext_inner(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
     s: Section<'_>,
     off: u64,
     len: u32,
     need: SiftScopeNeedMaskC,
 ) -> Result<Option<crate::cube::cube::CubeGuard>, sift_host::SiftError> {
-    unsafe {
-        let mut cube = crate::cube::cube::CubeGuard::default();
-        if !decode_cube(m, s, off, len, need, &mut cube.0)? {
-            return Ok(None);
-        }
-        Ok(Some(cube))
+    let mut cube = crate::cube::cube::CubeGuard::default();
+    if !decode_cube(m, s, off, len, need, &mut cube.0)? {
+        return Ok(None);
     }
+    Ok(Some(cube))
 }
-unsafe fn decode_cube(
+fn decode_cube(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
     s: Section<'_>,
     off: u64,
@@ -491,87 +477,85 @@ unsafe fn decode_cube(
     need: SiftScopeNeedMaskC,
     a: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
-        if !scube_read_header_inner(s, off, len, &mut h, &mut hlen)? {
-            return Ok(false);
-        }
-        len -= hlen;
-        let want_d = need_dset_mask(need);
-        let read_tail = (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0
-            || (want_d != 0 && (h.flags & SIFT_SCUBE_DSET_FRAME) != 0);
-        let view_len = if read_tail { len } else { h.comp_len };
-        let pay_off = off + u64::from(hlen);
-        // Fast prefix-read path for non-in-memory inline uncompressed cubes when
-        // only leaves or dim0 are needed: avoids reading/decompressing the unused
-        // tail of multi-dim cubes from chunked storage and avoids palloc/pfree.
-        if s.memory().is_none()
-            && !read_tail
-            && (h.flags & (SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0
-            && h.comp_len == h.raw_len
-            && (h.nrollups == 0 || m.is_some())
-        {
-            let ndall = u32::from(h.ndims) + u32::from(h.nrollups);
-            let want_g = crate::f2::cube::extrema::need_group_mask(need, u32::from(h.ndims), u32::from(h.nrollups));
-            let prefix_len = if want_g == 0 && h.raw_len > 4096 {
-                4096u32
-            } else if want_g == 1 && ndall > 1 && h.raw_len > 8192 {
-                8192u32
-            } else {
-                h.raw_len
-            };
-            let mut scratch = Vec::new();
-            let got: bool = SCUBE_READ_SCRATCH.with(|cell| -> Result<bool, sift_host::SiftError> {
-                let mut guard = cell.try_borrow_mut();
-                let buf: &mut Vec<u8> = match guard.as_deref_mut() {
-                    Ok(v) => v,
-                    Err(_) => &mut scratch,
-                };
-                buf.resize(prefix_len as usize, 0);
-                s.read_slice(pay_off, &mut buf[..prefix_len as usize])?;
-                if get_payload(buf, &h, a, m, want_d, need)? {
-                    return Ok(true);
-                }
-                if prefix_len < h.raw_len {
-                    buf.resize(h.raw_len as usize, 0);
-                    s.read_into(pay_off + u64::from(prefix_len), &mut buf[prefix_len as usize..])?;
-                    return get_payload(buf, &h, a, m, want_d, need);
-                }
-                Ok(false)
-            })?;
-            return Ok(got);
-        }
-        let p = s.view(pay_off, u64::from(view_len))?;
-        let ok = if (h.flags & SIFT_SCUBE_LZ4) == 0 {
-            if h.comp_len == h.raw_len { get_payload(&p[..h.raw_len as usize], &h, a, m, want_d, need)? } else { false }
-        } else if h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len {
-            false
-        } else {
-            if let Err(e) = require_lz4() {
-                drop(p);
-                return Err(e);
-            }
-            let mut raw = vec![0u8; h.raw_len as usize];
-            let src = &p[..h.comp_len as usize];
-            if lz4_decompress_exact(src, &mut raw) { get_payload(&raw, &h, a, m, want_d, need)? } else { false }
-        };
-        if !ok {
-            return Ok(false);
-        }
-        let tail = &p[h.comp_len as usize..];
-        if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 {
-            return load_ext_streams(m, &h, tail, need, a);
-        }
-        if (h.flags & SIFT_SCUBE_DSET_FRAME) != 0 {
-            if want_d != 0 {
-                let mut cur = WireCursor::new(&tail);
-                get_dsets(&mut cur, a, (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0)?;
-                return Ok(!cur.bad && cur.is_empty());
-            }
-            a.partial = true;
-        }
-        Ok(true)
+    let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
+    if !scube_read_header_inner(s, off, len, &mut h, &mut hlen)? {
+        return Ok(false);
     }
+    len -= hlen;
+    let want_d = need_dset_mask(need);
+    let read_tail = (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0
+        || (want_d != 0 && (h.flags & SIFT_SCUBE_DSET_FRAME) != 0);
+    let view_len = if read_tail { len } else { h.comp_len };
+    let pay_off = off + u64::from(hlen);
+    // Fast prefix-read path for non-in-memory inline uncompressed cubes when
+    // only leaves or dim0 are needed: avoids reading/decompressing the unused
+    // tail of multi-dim cubes from chunked storage and avoids palloc/pfree.
+    if s.memory().is_none()
+        && !read_tail
+        && (h.flags & (SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0
+        && h.comp_len == h.raw_len
+        && (h.nrollups == 0 || m.is_some())
+    {
+        let ndall = u32::from(h.ndims) + u32::from(h.nrollups);
+        let want_g = crate::f2::cube::extrema::need_group_mask(need, u32::from(h.ndims), u32::from(h.nrollups));
+        let prefix_len = if want_g == 0 && h.raw_len > 4096 {
+            4096u32
+        } else if want_g == 1 && ndall > 1 && h.raw_len > 8192 {
+            8192u32
+        } else {
+            h.raw_len
+        };
+        let mut scratch = Vec::new();
+        let got: bool = SCUBE_READ_SCRATCH.with(|cell| -> Result<bool, sift_host::SiftError> {
+            let mut guard = cell.try_borrow_mut();
+            let buf: &mut Vec<u8> = match guard.as_deref_mut() {
+                Ok(v) => v,
+                Err(_) => &mut scratch,
+            };
+            buf.resize(prefix_len as usize, 0);
+            s.read_slice(pay_off, &mut buf[..prefix_len as usize])?;
+            if get_payload(buf, &h, a, m, want_d, need)? {
+                return Ok(true);
+            }
+            if prefix_len < h.raw_len {
+                buf.resize(h.raw_len as usize, 0);
+                s.read_into(pay_off + u64::from(prefix_len), &mut buf[prefix_len as usize..])?;
+                return get_payload(buf, &h, a, m, want_d, need);
+            }
+            Ok(false)
+        })?;
+        return Ok(got);
+    }
+    let p = s.view(pay_off, u64::from(view_len))?;
+    let ok = if (h.flags & SIFT_SCUBE_LZ4) == 0 {
+        if h.comp_len == h.raw_len { get_payload(&p[..h.raw_len as usize], &h, a, m, want_d, need)? } else { false }
+    } else if h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len {
+        false
+    } else {
+        if let Err(e) = require_lz4() {
+            drop(p);
+            return Err(e);
+        }
+        let mut raw = vec![0u8; h.raw_len as usize];
+        let src = &p[..h.comp_len as usize];
+        if lz4_decompress_exact(src, &mut raw) { get_payload(&raw, &h, a, m, want_d, need)? } else { false }
+    };
+    if !ok {
+        return Ok(false);
+    }
+    let tail = &p[h.comp_len as usize..];
+    if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 {
+        return load_ext_streams(m, &h, tail, need, a);
+    }
+    if (h.flags & SIFT_SCUBE_DSET_FRAME) != 0 {
+        if want_d != 0 {
+            let mut cur = WireCursor::new(&tail);
+            get_dsets(&mut cur, a, (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0)?;
+            return Ok(!cur.bad && cur.is_empty());
+        }
+        a.partial = true;
+    }
+    Ok(true)
 }
 pub unsafe fn sift_rs_f2a_scube_read_ext(
     m: Option<&crate::cube::abi::SiftScopeMetaC>,
@@ -582,12 +566,10 @@ pub unsafe fn sift_rs_f2a_scube_read_ext(
     a: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cube = scube_read_ext_inner(m, s, off, len, need)?;
-        *ok_out = cube.is_some();
-        if let Some(cube) = cube {
-            *a = cube.into_inner();
-        }
-        Ok(())
+    let cube = scube_read_ext_inner(m, s, off, len, need)?;
+    *ok_out = cube.is_some();
+    if let Some(cube) = cube {
+        *a = cube.into_inner();
     }
+    Ok(())
 }

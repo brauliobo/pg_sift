@@ -42,7 +42,7 @@ pub(crate) use super::SiftScopeBuildStatsBaseC as BuildStats;
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::stats_test::CScopeBuildStatsIn as BuildStats;
 #[inline]
-pub(crate) unsafe fn sift_f2a_compact_check_defer(
+pub(in crate::cube) fn sift_f2a_compact_check_defer(
     spec_v: &crate::cube::abi::SiftScopeBuildSpecC,
     stats: Option<&mut BuildStats>,
     reason: &'static CStr,
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_em_close_parts(a: &mut SiftEntityMonthAccC) {
+pub(in crate::cube) fn sift_f2a_em_close_parts(a: &mut SiftEntityMonthAccC) {
     unsafe {
         let ar = &mut *a;
         if ar.parted {
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(a: &mut SiftEntityMonthAccC) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
+pub(in crate::cube) fn sift_f2a_sbld_preagg_prepare_part(
     b: &mut crate::cube::abi::RustScopeBuild,
     caller_cx: &HostMemCtx,
     base_gidx: u32,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
+pub(in crate::cube) fn sift_f2a_sbld_preagg_em_add(
     b: &mut crate::cube::abi::RustScopeBuild,
     member: i64,
     month_id: i32,
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
     unsafe { crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(b.em.as_mut(), member, month_id, 0, cube) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
+pub(in crate::cube) fn sift_f2a_sbld_preagg_mpost_note(
     b: &mut crate::cube::abi::RustScopeBuild,
     gidx: u32,
     head: &SiftScopeGranHeadC,
@@ -142,22 +142,20 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
+pub(in crate::cube) fn sift_f2a_sbld_preagg_finish_part(
     b: &mut crate::cube::abi::RustScopeBuild,
     ngranules: u32,
     commit_stats: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if commit_stats {
-            b.stats_core[0] += u64::from(ngranules);
-            b.stats_core[4] += 1;
-            b.run_granules += ngranules;
-        }
-        b.in_granule = false;
-        if commit_stats { crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_enforce_budget(b) } else { Ok(()) }
+    if commit_stats {
+        b.stats_core[0] += u64::from(ngranules);
+        b.stats_core[4] += 1;
+        b.run_granules += ngranules;
     }
+    b.in_granule = false;
+    if commit_stats { crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_enforce_budget(b) } else { Ok(()) }
 }
-pub(crate) unsafe fn sift_f2a_rjob_subbuild(
+pub(in crate::cube) fn sift_f2a_rjob_subbuild(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     mask: &SiftScopeGranMaskC,
@@ -217,7 +215,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
+pub(in crate::cube) fn sift_f2a_refresh_compact_rebuild(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -291,7 +289,7 @@ impl Drop for PostingDependencies<'_> {
         unsafe { crate::host::sift_rdep_builder_free(&mut *self.0) }
     }
 }
-pub(crate) unsafe fn sift_f2a_mpost_build_rdep<'a>(
+pub(in crate::cube) fn sift_f2a_mpost_build_rdep<'a>(
     wr: &'a SiftMpostWriterC,
     dsec: Section<'_>,
 ) -> Result<Option<sift_pg_base::pg::PgSlice<'a, u8>>, sift_host::SiftError> {
@@ -346,7 +344,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep<'a>(
         Ok(crate::host::sift_rdep_builder_finish(rb, wr.nparts).map(|data| data.into_slice()))
     }
 }
-unsafe fn add_part_owned_at(
+fn add_part_owned_at(
     b: &mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
@@ -355,7 +353,5 @@ unsafe fn add_part_owned_at(
     base_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let pid = if part_ids.is_empty() { 0 } else { part_ids[idx] };
-    unsafe {
-        crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(&mut *b, part_gen, ngranules, pid, base_out)
-    }
+    crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(&mut *b, part_gen, ngranules, pid, base_out)
 }

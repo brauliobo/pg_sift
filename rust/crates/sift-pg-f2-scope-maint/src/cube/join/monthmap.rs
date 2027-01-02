@@ -3,7 +3,7 @@ use crate::cube::abi::Section;
 use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 #[inline]
-pub(crate) unsafe fn merge_and_free_days(
+pub(in crate::cube) fn merge_and_free_days(
     td: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     months: Option<&mut SiftScopeMonthTableC>,
@@ -17,7 +17,7 @@ pub(crate) unsafe fn merge_and_free_days(
         result
     }
 }
-unsafe fn merge_excl_into(
+fn merge_excl_into(
     shape: SiftScopeShapeC,
     dstp: &mut crate::cube::KeyExclusion,
     ea: &SiftScopeCubeAccC,
@@ -27,9 +27,9 @@ unsafe fn merge_excl_into(
     let dst = unsafe { dstp.ensure(shape) }?;
     unsafe { sift_rs_f2a_scube_merge(&mut dst.all, &*ea) }?;
     unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em) }?;
-    unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed) }
+    sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed)
 }
-pub(super) unsafe fn decode_node_block(
+pub(super) fn decode_node_block(
     spec_shape: SiftScopeShapeC,
     spec_flags: u32,
     meta: &SiftScopeMetaC,
@@ -194,7 +194,7 @@ pub(super) unsafe fn decode_node_block(
         Ok(())
     }
 }
-unsafe fn join_ring(
+fn join_ring(
     src: &[SiftJoinSrcC],
     ring: u32,
     depth: u32,
@@ -329,7 +329,7 @@ pub(super) unsafe fn join_rings(
         status
     }
 }
-unsafe fn map_months(
+fn map_months(
     m: &SiftScopeMetaC,
     r: Option<&SiftScopeL2RootC>,
     map: &[u32],
@@ -365,7 +365,7 @@ unsafe fn map_months(
         Ok(())
     }
 }
-pub(super) unsafe fn join_monthmap(
+pub(super) fn join_monthmap(
     src: &[SiftJoinSrcC],
     ns: &[NodeSrc],
     nl2_months: u32,

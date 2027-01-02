@@ -1,31 +1,29 @@
 use super::*;
 use crate::cube::object::node_at;
 use crate::scope::store::entity::{RowsAsked, store_span};
-unsafe fn parts_clean(
+fn parts_clean(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     e: ScopeEntity<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut prev = 0u64;
-        for j in 0..r.l1_count {
-            let nd = node_at(m, r.l1_first + j)?;
-            let clean = for_each_node_part_gen(m, &nd, |_, gen_val| {
-                if gen_val == prev {
-                    return Ok(true);
-                }
-                if e.part_dirty(gen_val)? {
-                    return Ok(false);
-                }
-                prev = gen_val;
-                Ok(true)
-            })?;
-            if !clean {
+    let mut prev = 0u64;
+    for j in 0..r.l1_count {
+        let nd = node_at(m, r.l1_first + j)?;
+        let clean = for_each_node_part_gen(m, &nd, |_, gen_val| {
+            if gen_val == prev {
+                return Ok(true);
+            }
+            if e.part_dirty(gen_val)? {
                 return Ok(false);
             }
+            prev = gen_val;
+            Ok(true)
+        })?;
+        if !clean {
+            return Ok(false);
         }
-        Ok(true)
     }
+    Ok(true)
 }
 pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -95,35 +93,33 @@ fn strides_overlap(e: ScopeEntity<'_>, gidx: u32, span: &SiftScopeSpanC) -> Resu
     let strides = e.strides(gidx)?;
     Ok(strides.is_empty() || strides.iter().any(|s| span_meets(span, s.time_min, s.time_max)))
 }
-unsafe fn span_granules(
+fn span_granules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: &SiftScopeSpanC,
     nrefs: u32,
 ) -> Result<Vec<u32>, sift_host::SiftError> {
-    unsafe {
-        let mut ng = 0u32;
-        sift_f2a_monthmap_ngranules(m, r, &mut ng)?;
-        let cap = ng.max(1);
-        let mut ords = vec![0u32; cap as usize];
-        let mut held = vec![0u8; nrefs as usize];
-        let mo_lo = scope_month_of(span.lo);
-        let mo_hi = span_last_month(span);
-        for mo in mo_lo..=mo_hi {
-            let mut k = 0u32;
-            sift_f2a_monthmap_granules(m, r, mo, &mut ords[..cap as usize], &mut k)?;
-            for &o in &ords[..k as usize] {
-                held[o as usize] = 1;
-            }
+    let mut ng = 0u32;
+    sift_f2a_monthmap_ngranules(m, r, &mut ng)?;
+    let cap = ng.max(1);
+    let mut ords = vec![0u32; cap as usize];
+    let mut held = vec![0u8; nrefs as usize];
+    let mo_lo = scope_month_of(span.lo);
+    let mo_hi = span_last_month(span);
+    for mo in mo_lo..=mo_hi {
+        let mut k = 0u32;
+        sift_f2a_monthmap_granules(m, r, mo, &mut ords[..cap as usize], &mut k)?;
+        for &o in &ords[..k as usize] {
+            held[o as usize] = 1;
         }
-        let mut want = Vec::new();
-        for (o, &h) in held.iter().enumerate() {
-            if h != 0 {
-                want.push(o as u32);
-            }
-        }
-        Ok(want)
     }
+    let mut want = Vec::new();
+    for (o, &h) in held.iter().enumerate() {
+        if h != 0 {
+            want.push(o as u32);
+        }
+    }
+    Ok(want)
 }
 unsafe fn key_granules_slice(
     m: &crate::cube::abi::SiftScopeMetaC,

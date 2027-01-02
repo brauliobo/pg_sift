@@ -70,7 +70,7 @@ fn key_takes_part(ctx: &PreaggPartCtx<'_>, ord: u32) -> bool {
             .is_ok()
     }
 }
-unsafe fn mask_aligns_part(mask: Option<&SiftScopeGranMaskC>, nkeys: u32, base_gidx: u32, ngranules: u32) -> bool {
+fn mask_aligns_part(mask: Option<&SiftScopeGranMaskC>, nkeys: u32, base_gidx: u32, ngranules: u32) -> bool {
     unsafe {
         let Some(&SiftScopeGranMaskC { all_lo, all_hi, off, gidx }) = mask else { return true };
         let end_gidx = base_gidx + ngranules;
@@ -199,7 +199,7 @@ fn fill_cell_cube(
     }
     Ok(())
 }
-unsafe fn add_preagg_cell(ctx: &mut PreaggPartCtx<'_>, cr: &SiftScopePreaggCellC) -> Result<(), sift_host::SiftError> {
+fn add_preagg_cell(ctx: &mut PreaggPartCtx<'_>, cr: &SiftScopePreaggCellC) -> Result<(), sift_host::SiftError> {
     unsafe {
         if cr.row_count == 0 {
             return Ok(());

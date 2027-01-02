@@ -46,7 +46,7 @@ pub(super) fn pass_list(
     }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
+pub(in crate::cube) fn sift_rs_f2a_scope_refresh_dirty(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
 }
 /* ---- Touched-key discovery for part swaps ---- */
-pub(super) unsafe fn keys_touched(
+pub(super) fn keys_touched(
     pm: &SiftScopePairMapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
@@ -226,7 +226,7 @@ unsafe fn retire_parts(
         Ok(())
     }
 }
-pub(super) unsafe fn prepare_part_swap(
+pub(super) fn prepare_part_swap(
     job: &mut RustRefreshJob<'_>,
     swap: &SiftScopePartSwapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,

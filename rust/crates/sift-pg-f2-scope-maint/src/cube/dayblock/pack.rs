@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
         Ok(())
     }
 }
-pub unsafe fn sift_syear_free(y: &mut SiftScopeYearTableC) {
+pub fn sift_syear_free(y: &mut SiftScopeYearTableC) {
     unsafe {
         let yr = &mut *y;
         let e_s = sift_pg_base::guard::opt_slice_mut(yr.e, yr.n as usize);
@@ -112,7 +112,7 @@ pub(crate) fn sday_write_cube_vec(
         ..SiftScopeShapeC::default()
     };
     let acc = day_entry_as_cube_direct(t, de, cshape);
-    unsafe { scube_write_ex_vec(out, &acc, None, SIFT_EXT_TOP2_MIN_ROWS) }
+    scube_write_ex_vec(out, &acc, None, SIFT_EXT_TOP2_MIN_ROWS)
 }
 pub fn sift_rs_f2a_sday_write_cube(
     t: &SiftScopeDayTableC,
@@ -218,7 +218,7 @@ pub(crate) fn dayblock_pack_month_vec(
     Ok(())
 }
 
-pub unsafe fn sift_rs_f2a_dayblock_pack_month(
+pub fn sift_rs_f2a_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,
     dt: &SiftScopeDayTableC,

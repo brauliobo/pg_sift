@@ -20,19 +20,19 @@ use core::ptr;
 pub mod plan;
 use crate::f2::cube::dirty_sub::gran_in_ranges;
 use crate::f2::cube::part_contrib::shape_needs_pcontrib;
-pub(crate) use plan::sift_rs_f2a_psub_finish;
-pub(crate) use plan::{
+pub(in crate::cube) use plan::sift_rs_f2a_psub_finish;
+pub(in crate::cube) use plan::{
     sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_sub, sift_rs_f2a_psub_sub_many,
     sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
 };
-unsafe fn count_dirty_granules(old: &SiftScopeMetaC, p: &SiftCubeKeyPlanC) -> Result<u64, sift_host::SiftError> {
+fn count_dirty_granules(old: &SiftScopeMetaC, p: &SiftCubeKeyPlanC) -> Result<u64, sift_host::SiftError> {
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
     }
     let (l1_first, l1_count) = unsafe { ((&*p.old).l1_first, (&*p.old).l1_count) };
     let mut total = 0u64;
     for i in 0..l1_count {
-        let (dn, mask) = unsafe { p.node_dirt(i, l1_count) };
+        let (dn, mask) = p.node_dirt(i, l1_count);
         if !dn && mask == 0 {
             continue;
         }
@@ -49,7 +49,7 @@ fn restore_dirty_masks(p: &mut SiftCubeKeyPlanC, saved_node: &[bool], saved_refs
         unsafe { sift_pg_base::guard::write_slice(p.dirty_refs, sr.as_ref()) };
     }
 }
-pub(super) unsafe fn dirty_parts(
+pub(super) fn dirty_parts(
     old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
 ) -> Result<Option<(Vec<u64>, Vec<u64>)>, sift_host::SiftError> {
@@ -75,7 +75,7 @@ pub(super) unsafe fn dirty_parts(
         Ok((!dparts.is_empty()).then_some((node_pids, dparts)))
     }
 }
-unsafe fn estimate_part_local(
+fn estimate_part_local(
     old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
     retired: &[SiftScopeGranRangeC],
@@ -116,7 +116,7 @@ unsafe fn estimate_part_local(
         Ok(true)
     }
 }
-unsafe fn plan_meas_only_repair(
+fn plan_meas_only_repair(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -180,7 +180,7 @@ unsafe fn plan_meas_only_repair(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
+pub(in crate::cube) fn sift_rs_f2a_plan_key_repair(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -266,7 +266,7 @@ unsafe extern "C" fn dirty_has_cb(arg: *const c_void, _d: u32, id: i64, _month: 
 pub fn sift_dset_gone_dirty(dirty: &SiftScopeDirtyC) -> SiftDsetGoneC {
     SiftDsetGoneC { fn_ptr: dirty_has_cb, arg: ptr::from_ref(dirty).cast() }
 }
-unsafe fn sub_cube_dsets_exact(
+fn sub_cube_dsets_exact(
     dr: &mut SiftScopeCubeAccC,
     gone: &SiftDsetGoneC,
     month: i32,
@@ -291,7 +291,7 @@ unsafe fn sub_cube_dsets_exact(
         }
         dsr.retain(|id| {
             let mut is_gone = false;
-            unsafe { sift_f2a_call_dset_gone(&*gone, d, id, month, part_id, &mut is_gone) }?;
+            sift_f2a_call_dset_gone(&*gone, d, id, month, part_id, &mut is_gone)?;
             Ok(!is_gone)
         })?;
         loss.dsets &= !(1u32 << d);

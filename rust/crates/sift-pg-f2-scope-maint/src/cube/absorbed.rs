@@ -66,12 +66,7 @@ unsafe fn write_hdr_and_pair<H: Record, A: Record, B: Record>(
         out.put_all(b)
     }
 }
-unsafe fn read_deltas(
-    sec: Section<'_>,
-    slen: u64,
-    at: u64,
-    out: &mut SiftScopeAbsorbedC,
-) -> Result<(), sift_host::SiftError> {
+fn read_deltas(sec: Section<'_>, slen: u64, at: u64, out: &mut SiftScopeAbsorbedC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut h = SiftScopeAbsorbedDeltasHdrC::default();
         let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;

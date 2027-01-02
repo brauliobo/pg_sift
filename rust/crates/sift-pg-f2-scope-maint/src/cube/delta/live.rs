@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
         Ok(())
     }
 }
-unsafe fn node_live(
+fn node_live(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     nd: &SiftScopeL1NodeC,
@@ -167,7 +167,7 @@ unsafe fn node_live(
         Ok(false)
     }
 }
-unsafe fn sum_nodes(
+fn sum_nodes(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     refs: &[SiftScopeGranRefC],
@@ -242,7 +242,7 @@ unsafe fn sum_nodes(
         Ok(())
     }
 }
-unsafe fn gone_taken_out(
+fn gone_taken_out(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,

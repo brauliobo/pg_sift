@@ -48,7 +48,7 @@ fn encode_member_grans(
     }
     Ok(())
 }
-unsafe fn append_postings(
+fn append_postings(
     out_pool: &mut dyn ScopeOut,
     hdr: &SiftMemberPostHdrC,
     wr: &SiftMpostWriterC,
@@ -76,7 +76,7 @@ unsafe fn append_postings(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
+pub fn sift_rs_f2a_mpost_mw_serialize(
     w: &mut SiftMpostWriterC,
     out_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
@@ -104,7 +104,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         Ok(sift_scpool_section(out_pool))
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_mw_close(w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_mpost_mw_close(w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
         sift_scpool_close(&mut *wr.data.as_mut_ptr().cast());
@@ -163,7 +163,7 @@ impl PartBuildState {
             blk_nmem: 0,
         }
     }
-    unsafe fn flush_block(&mut self, w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
+    fn flush_block(&mut self, w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
         unsafe {
             if self.blk_nmem == 0 {
                 return Ok(());
@@ -183,12 +183,7 @@ impl PartBuildState {
             Ok(())
         }
     }
-    unsafe fn add_member(
-        &mut self,
-        w: &mut SiftMpostWriterC,
-        member: i64,
-        grans: &[u32],
-    ) -> Result<(), sift_host::SiftError> {
+    fn add_member(&mut self, w: &mut SiftMpostWriterC, member: i64, grans: &[u32]) -> Result<(), sift_host::SiftError> {
         if grans.is_empty() {
             return Ok(());
         }
@@ -213,7 +208,7 @@ impl PartBuildState {
         encode_member_grans(&mut self.blk_buf, &mut self.run_tmp, grans, w.use_v2, &mut self.used_bitmap)?;
         self.blk_nmem += 1;
         if u32::from(self.blk_nmem) == SIFT_MPOST_BLOCK || self.blk_buf.len() >= 32768 {
-            return unsafe { self.flush_block(w) };
+            return self.flush_block(w);
         }
         Ok(())
     }
@@ -231,7 +226,7 @@ fn collect_pids_vec(parts: PartMap<'_>) -> Vec<u64> {
     ids.dedup();
     ids
 }
-pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
+pub(in crate::cube) fn sift_rs_f2a_mpost_finish_ver(
     a: &mut SiftMpostAccC,
     parts: PartMap<'_>,
     use_v2: bool,
@@ -359,7 +354,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         close_res.map(|()| out)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_mpost_finish(
+pub(in crate::cube) fn sift_rs_f2a_mpost_finish(
     a: &mut SiftMpostAccC,
     parts: PartMap<'_>,
     out_pool: &mut SiftScopePoolC,
@@ -369,7 +364,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish(
         sift_rs_f2a_mpost_finish_ver(a, parts, v2, out_pool)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
+pub(in crate::cube) fn sift_rs_f2a_mpost_finish_source(
     a: &mut SiftMpostAccC,
     src: Option<&crate::cube::abi::SiftScopePartSourceC>,
     parts: PartMap<'_>,

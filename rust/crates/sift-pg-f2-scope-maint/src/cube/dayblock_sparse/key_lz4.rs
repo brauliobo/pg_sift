@@ -1,5 +1,5 @@
 use super::*;
-pub(crate) unsafe fn sparse_merge_day_mask_inner(
+pub(in crate::cube) fn sparse_merge_day_mask_inner(
     c: &mut WireCursor<'_>,
     sh: &SiftScopeShapeC,
     vf: u8,
@@ -7,18 +7,16 @@ pub(crate) unsafe fn sparse_merge_day_mask_inner(
     meas_mask: SiftMeasMaskC,
     dst: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut cube = crate::cube::cube::CubeGuard::default();
-        if !sparse_read_day_mask_inner(c, sh, vf, day_id, meas_mask, Some(&mut cube.0))? {
-            return Ok(false);
-        }
-        if dst.cap != 0 && !sift_scope_shape_compatible(&dst.shape, &cube.0.shape) {
-            c.bad = true;
-            return Ok(false);
-        }
-        sday_merge_cube_mask_inner(dst, cube.0.shape, day_id, &cube.0, meas_mask)?;
-        Ok(true)
+    let mut cube = crate::cube::cube::CubeGuard::default();
+    if !sparse_read_day_mask_inner(c, sh, vf, day_id, meas_mask, Some(&mut cube.0))? {
+        return Ok(false);
     }
+    if dst.cap != 0 && !sift_scope_shape_compatible(&dst.shape, &cube.0.shape) {
+        c.bad = true;
+        return Ok(false);
+    }
+    sday_merge_cube_mask_inner(dst, cube.0.shape, day_id, &cube.0, meas_mask)?;
+    Ok(true)
 }
 pub fn sift_rs_f2a_dayblock_pack_key(
     key_ord: u32,
@@ -137,40 +135,38 @@ fn sparse_key_open(
     *cur_mid = i64::from(entry.month_id);
     true
 }
-pub(crate) unsafe fn sparse_key_walk_inner(
+pub(in crate::cube) fn sparse_key_walk_inner(
     c: &mut WireCursor<'_>,
     entry: &SiftScopeDayBlockEntryC,
     target: &mut crate::cube::dayblock::unpack::DayDestination<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut sh = SiftScopeShapeC::default();
-        let (mut vf, mut nmonths, mut cur_mid) = (0u8, 0u64, 0i64);
-        if sparse_key_open(c, entry, &mut sh, &mut vf, &mut nmonths, &mut cur_mid) {
-            for mi in 0..nmonths {
+    let mut sh = SiftScopeShapeC::default();
+    let (mut vf, mut nmonths, mut cur_mid) = (0u8, 0u64, 0i64);
+    if sparse_key_open(c, entry, &mut sh, &mut vf, &mut nmonths, &mut cur_mid) {
+        for mi in 0..nmonths {
+            if c.bad {
+                break;
+            }
+            let mut mask64 = 0u64;
+            if !sparse_read_key_month_hdr(c, mi, &mut cur_mid, &mut mask64) {
+                break;
+            }
+            let mstart = sift_scope_day_of(sift_scope_month_start(cur_mid as i32));
+            for d in 0..31u32 {
                 if c.bad {
                     break;
                 }
-                let mut mask64 = 0u64;
-                if !sparse_read_key_month_hdr(c, mi, &mut cur_mid, &mut mask64) {
-                    break;
+                if ((mask64 >> d) & 1) == 0 {
+                    continue;
                 }
-                let mstart = sift_scope_day_of(sift_scope_month_start(cur_mid as i32));
-                for d in 0..31u32 {
-                    if c.bad {
-                        break;
-                    }
-                    if ((mask64 >> d) & 1) == 0 {
-                        continue;
-                    }
-                    let day_id = mstart + (d as i32);
-                    if !target.read_sparse(c, &sh, vf, day_id)? {
-                        return Ok(false);
-                    }
+                let day_id = mstart + (d as i32);
+                if !target.read_sparse(c, &sh, vf, day_id)? {
+                    return Ok(false);
                 }
             }
         }
-        Ok(!c.bad && c.is_empty())
     }
+    Ok(!c.bad && c.is_empty())
 }
 pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>) {
     let packed = if raw.len() >= 128 && scope_inner_lz4() { lz4_try_compress(raw) } else { None };

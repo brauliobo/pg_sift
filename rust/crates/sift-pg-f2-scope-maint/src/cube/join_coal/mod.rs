@@ -29,7 +29,7 @@ use sift_abi::SiftStatus;
 use sift_pg_base::pg::PgBytes;
 pub(crate) mod merge_l2;
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
-pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
+pub(in crate::cube) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
 const SIFT_SCOPE_EXACT_MEMBERS: u32 = 32;
 const L1_JOIN_MEMBERS_CAP: u32 = 4096;
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
@@ -66,7 +66,7 @@ fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
     }
     (-((total as f64) / 8.0) * (1.0 - (set_bits as f64) / (total as f64)).ln() + 0.5) as u64
 }
-pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
+pub(in crate::cube) fn sift_rs_f2a_l1_encode_full_ex(
     blk: &mut PgBytes<'_>,
     d: &mut SiftScopeL1NodeC,
     refs: &[SiftScopeGranRefC],
@@ -386,13 +386,13 @@ impl Members {
             Self::Exact(ids) => {
                 let mut bits = src.to_vec();
                 for &id in ids.iter() {
-                    unsafe { sift_bloom_add(&mut bits, id) }
+                    sift_bloom_add(&mut bits, id)
                 }
                 *self = Self::Bloom(bits, ids.len() as u64 + count);
             }
             Self::Bloom(bits, n) if mode == SIFT_COAL_MEM_EXACT => {
                 for id in exact {
-                    unsafe { sift_bloom_add(bits, id) }
+                    sift_bloom_add(bits, id)
                 }
                 *n += words.len() as u64;
             }

@@ -60,28 +60,26 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         Ok(())
     }
 }
-unsafe fn pcw_sorted_at(sorted: Section<'_>, i: u32) -> Result<SiftScopePartContribEntryC, sift_host::SiftError> {
+fn pcw_sorted_at(sorted: Section<'_>, i: u32) -> Result<SiftScopePartContribEntryC, sift_host::SiftError> {
     sorted.read_nth(0, i)
 }
-unsafe fn pcw_key_span(sorted: Section<'_>, n: u32, start: u32, multi: &mut bool) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let first = pcw_sorted_at(sorted, start)?;
-        *multi = false;
-        let mut end = start + 1;
-        for i in start + 1..n {
-            let e = pcw_sorted_at(sorted, i)?;
-            if e.key_ord != first.key_ord {
-                break;
-            }
-            if e.part_id != first.part_id {
-                *multi = true;
-            }
-            end = i + 1;
+fn pcw_key_span(sorted: Section<'_>, n: u32, start: u32, multi: &mut bool) -> Result<u32, sift_host::SiftError> {
+    let first = pcw_sorted_at(sorted, start)?;
+    *multi = false;
+    let mut end = start + 1;
+    for i in start + 1..n {
+        let e = pcw_sorted_at(sorted, i)?;
+        if e.key_ord != first.key_ord {
+            break;
         }
-        Ok(end)
+        if e.part_id != first.part_id {
+            *multi = true;
+        }
+        end = i + 1;
     }
+    Ok(end)
 }
-unsafe fn pcw_merge_group(
+fn pcw_merge_group(
     dst: &mut crate::cube::abi::SiftScopePoolC,
     src_sec: Section<'_>,
     sorted: Section<'_>,
@@ -147,7 +145,7 @@ unsafe fn pcw_merge_group(
         Ok(())
     }
 }
-unsafe fn pcw_append_dir_and_seal(
+fn pcw_append_dir_and_seal(
     blob: &mut SiftScopePoolC,
     dir: &mut SiftScopePoolC,
     nentries: u32,
@@ -160,7 +158,7 @@ unsafe fn pcw_append_dir_and_seal(
     Ok(unsafe { sift_scpool_section(blob) })
 }
 
-pub unsafe fn sift_rs_f2a_pcw_finish(
+pub fn sift_rs_f2a_pcw_finish(
     w: &mut SiftPartContribWriterC,
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -269,7 +267,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         Ok(sec)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
+pub fn sift_rs_f2a_sbld_pcontrib_flush_key(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {

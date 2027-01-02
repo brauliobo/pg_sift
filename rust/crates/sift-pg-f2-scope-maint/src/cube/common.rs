@@ -74,7 +74,7 @@ pub(crate) unsafe fn pg_bytes<'a>(cap: usize) -> Result<PgBytes<'a>, SiftError> 
     PgBytes::with_capacity_in(unsafe { McxtRef::from_raw(ptr::null_mut()) }, cap)
 }
 #[inline]
-pub(crate) unsafe fn read_init_opt<T: FromZeros>(
+pub(in crate::cube) fn read_init_opt<T: FromZeros>(
     init_fn: impl FnOnce(&mut T, &mut bool) -> Result<(), sift_host::SiftError>,
 ) -> Result<Option<T>, sift_host::SiftError> {
     let mut val: T = FromZeros::new_zeroed();
@@ -111,7 +111,7 @@ pub(crate) fn lower_bound_u32(
     Ok(sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| is_lt(mid as u32))? as u32)
 }
 #[inline]
-pub(crate) unsafe fn resolve_root_ord(
+pub(in crate::cube) fn resolve_root_ord(
     m: &abi::SiftScopeMetaC,
     root: &abi::SiftScopeL2RootC,
     cached_ord: u32,
@@ -194,7 +194,7 @@ pub(crate) unsafe fn create_temp_mcxt(name: *const core::ffi::c_char) -> Result<
     Ok(cx)
 }
 #[inline]
-pub(crate) unsafe fn for_each_timed_row(
+pub(in crate::cube) fn for_each_timed_row(
     rr: &abi::SiftScopeRowsC,
     selected: impl IntoIterator<Item = u32>,
     mut on_row: impl FnMut(u32, i64) -> Result<(), sift_host::SiftError>,

@@ -90,7 +90,7 @@ fn apply_day_table_repair(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
+pub(in crate::cube) fn sift_rs_f2a_scope_repair_l2_from_l1(
     old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
     patched: &[SiftKeyNodeRecC],
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
+pub(in crate::cube) fn sift_rs_f2a_scope_fold_node_days_range(
     m: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     excl: bool,
@@ -194,46 +194,40 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
     days: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (_mr, ndr) = (m, &*nd);
-        let len = if excl { ndr.excl_len } else { ndr.day_len };
-        if len == 0 {
-            *ok_out = true;
-            return Ok(());
-        }
-        let off = if excl { ndr.excl_off } else { ndr.day_off };
-        let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
-        let bytes = crate::f2::cube::dirty::view_l1_node_span(m, &*nd, off - base, len)?;
-        let res = if excl {
-            crate::f2::cube::dayblock::l1_excl_fold_days_range_inner(
-                &bytes, lo_day, hi_day, meas_mask, None, None, days,
-            )
-            .map(|ok| *ok_out = ok)
-        } else {
-            crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(&bytes, lo_day, hi_day, meas_mask, days, ok_out)
-        };
-        res
+    let (_mr, ndr) = (m, &*nd);
+    let len = if excl { ndr.excl_len } else { ndr.day_len };
+    if len == 0 {
+        *ok_out = true;
+        return Ok(());
     }
+    let off = if excl { ndr.excl_off } else { ndr.day_off };
+    let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
+    let bytes = crate::f2::cube::dirty::view_l1_node_span(m, &*nd, off - base, len)?;
+    let res = if excl {
+        crate::f2::cube::dayblock::l1_excl_fold_days_range_inner(&bytes, lo_day, hi_day, meas_mask, None, None, days)
+            .map(|ok| *ok_out = ok)
+    } else {
+        crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(&bytes, lo_day, hi_day, meas_mask, days, ok_out)
+    };
+    res
 }
-pub unsafe fn sift_rs_f2a_scope_fold_node_days(
+pub fn sift_rs_f2a_scope_fold_node_days(
     m: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     excl: bool,
     days: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_scope_fold_node_days_range(
-            m,
-            nd,
-            excl,
-            i32::MIN,
-            i32::MAX,
-            crate::f2::cube::extrema::mm_all(),
-            days,
-            ok_out,
-        )
-    }
+    sift_rs_f2a_scope_fold_node_days_range(
+        m,
+        nd,
+        excl,
+        i32::MIN,
+        i32::MAX,
+        crate::f2::cube::extrema::mm_all(),
+        days,
+        ok_out,
+    )
 }
 use crate::cube::part_contrib_codec::ColdTables;
 pub(crate) struct ColdSource<'a> {
@@ -280,11 +274,7 @@ impl ColdSource<'_> {
             Ok(true)
         }
     }
-    unsafe fn merge_node(
-        &self,
-        tables: &mut ColdTables,
-        node: &SiftScopeL1NodeC,
-    ) -> Result<bool, sift_host::SiftError> {
+    fn merge_node(&self, tables: &mut ColdTables, node: &SiftScopeL1NodeC) -> Result<bool, sift_host::SiftError> {
         unsafe {
             let shape = self.shape;
             let mut guard = SubStateGuard(SiftKeySubStateC { shape, dual_excl: self.dual, ..Default::default() });

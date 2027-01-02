@@ -170,7 +170,7 @@ unsafe fn grow_part_column<T>(
     };
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
+pub fn sift_rs_f2a_scope_build_add_part_owned(
     b: &mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_build_set_last_phys_first(b: &mut crate::cube::abi::RustScopeBuild, phys_first: u32) {
+pub fn sift_rs_f2a_scope_build_set_last_phys_first(b: &mut crate::cube::abi::RustScopeBuild, phys_first: u32) {
     unsafe {
         if b.nparts > 0 && !b.part_phys_first.is_null() {
             sift_pg_base::guard::opt_slice_mut(b.part_phys_first, b.nparts as usize)[(b.nparts - 1) as usize] =
@@ -302,11 +302,7 @@ fn key_takes(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC, ord:
         sift_pg_base::guard::opt_slice(mr.gidx.add(lo), hi.saturating_sub(lo)).binary_search(&gidx).is_ok()
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_member_note(
-    k: &mut KeyAccC,
-    member: i64,
-    coded: bool,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sbld_member_note(k: &mut KeyAccC, member: i64, coded: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         if k.nrefs == 0 && k.mcount == 0 {
             k.mlo = member;
@@ -369,7 +365,7 @@ pub fn sift_rs_f2a_sbld_ref_append(k: &mut KeyAccC, gidx: u32, slice_id: u32) {
     }
     kr.narrivals += 1;
 }
-pub(super) unsafe fn sbld_prepare_key(
+pub(super) fn sbld_prepare_key(
     b: &mut crate::cube::abi::RustScopeBuild,
     ord: u32,
 ) -> Result<KeyId, sift_host::SiftError> {

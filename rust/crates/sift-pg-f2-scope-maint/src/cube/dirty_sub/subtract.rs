@@ -14,14 +14,14 @@ struct SubLosses {
     time_ex: bool,
 }
 
-unsafe fn sub_gran_checked(
+fn sub_gran_checked(
     l2: &mut SiftKeySubStateC,
     src: &SiftKeySubStateC,
     losses: &mut SubLosses,
     exact: &mut bool,
 ) -> Result<(), SiftError> {
     let mut sok = false;
-    unsafe {
+    {
         sift_rs_f2a_scope_sub_gran_into(
             l2,
             &*src,
@@ -43,7 +43,7 @@ unsafe fn sub_gran_checked(
     Ok(())
 }
 
-unsafe fn repair_l2_from_slices(
+fn repair_l2_from_slices(
     old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
     l2: &mut SiftKeySubStateC,
@@ -111,7 +111,7 @@ unsafe extern "C" fn never_gone_cb(_arg: *const c_void, _d: u32, _id: i64, _mont
     false
 }
 
-pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
+pub(in crate::cube) fn sift_rs_f2a_scope_subtract_key(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,

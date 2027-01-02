@@ -105,7 +105,7 @@ pub fn sift_ring_count(r: &SiftScopeL2RootC, ring: u32) -> u32 {
     let rr = r;
     if ring == 0 { u32::from(rr.topk_count) } else { u32::from(root_extra(rr).extra_count[(ring - 1) as usize]) }
 }
-pub unsafe fn sift_ring_start(r: &SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
+pub fn sift_ring_start(r: &SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
     let mut n = 0u32;
     for j in 0..ring {
         n += sift_ring_count(&*r, j);
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_f2a_rings_write(
     Ok(())
 }
 pub unsafe fn sift_rings_excl_masks(rings: &[SiftTopKHeapC]) -> [u64; SIFT_SCOPE_TOPK_RINGS_CAP] {
-    core::array::from_fn(|i| rings.get(i).map_or(0, |ring| unsafe { sift_topk_excl_mask(ring) }))
+    core::array::from_fn(|i| rings.get(i).map_or(0, |ring| sift_topk_excl_mask(ring)))
 }
 pub(crate) trait TimeEntry {
     fn id(&self) -> i32;
@@ -215,7 +215,7 @@ impl<'a> IdixTable<'a, SiftMonthMapEntryC> {
     }
 }
 impl<T: TimeEntry> IdixTable<'_, T> {
-    unsafe fn rebuild(&mut self) -> Result<(), sift_host::SiftError> {
+    fn rebuild(&mut self) -> Result<(), sift_host::SiftError> {
         let c = (u64::from(self.n) * 2).next_power_of_two().max(128);
         if c > (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64 {
             return Err(crate::err_of_hint(
@@ -251,7 +251,7 @@ impl<T: TimeEntry> IdixTable<'_, T> {
     pub(crate) unsafe fn prepare_insert(&mut self, lo: &mut u32, sorted_max: u32) -> Result<(), sift_host::SiftError> {
         if !*self.unsorted && *lo < self.n {
             if self.n >= sorted_max {
-                unsafe { self.rebuild()? };
+                self.rebuild()?;
                 *self.unsorted = true;
                 *lo = self.n;
             } else {
@@ -263,10 +263,10 @@ impl<T: TimeEntry> IdixTable<'_, T> {
         }
         Ok(())
     }
-    pub(crate) unsafe fn after_insert(&mut self, lo: u32) -> Result<(), sift_host::SiftError> {
+    pub(in crate::cube) fn after_insert(&mut self, lo: u32) -> Result<(), sift_host::SiftError> {
         if *self.unsorted {
             if self.n * 2 > *self.ht_cap {
-                return unsafe { self.rebuild() };
+                return self.rebuild();
             }
             unsafe {
                 note(
@@ -371,7 +371,7 @@ pub fn sift_scope_ring_serves(
     ring < m.ntopk_rings && (leaf_not_null || (!nulls_first && sift_scope_ring_nulls_last(m, ring)))
 }
 /* ---- 2. Month map ---- */
-pub unsafe fn sift_rs_f2a_mmap_add(
+pub fn sift_rs_f2a_mmap_add(
     ar: &mut SiftMonthMapAccC,
     month_id: i32,
     ordinal: u32,
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         Ok(())
     }
 }
-pub unsafe fn sift_mmap_free(a: &mut SiftMonthMapAccC) {
+pub fn sift_mmap_free(a: &mut SiftMonthMapAccC) {
     unsafe {
         let ar = &mut *a;
         let e_s = sift_pg_base::guard::opt_slice(ar.e, (ar.n) as usize);
@@ -431,7 +431,7 @@ pub unsafe fn sift_mmap_free(a: &mut SiftMonthMapAccC) {
         *a = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-unsafe fn remap_arrival(ranges: Section<'_>, arrival: u32) -> Result<u32, sift_host::SiftError> {
+fn remap_arrival(ranges: Section<'_>, arrival: u32) -> Result<u32, sift_host::SiftError> {
     crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
     let rsz = size_of::<SiftArrivalRangeC>() as u64;
     let mut hi = (ranges.len() / rsz) as u32;

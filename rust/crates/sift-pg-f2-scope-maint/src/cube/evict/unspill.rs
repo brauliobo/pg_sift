@@ -4,7 +4,7 @@ use crate::cube::common::pg_bytes;
 use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
-pub unsafe fn sift_rs_f2a_sbld_unspill(
+pub fn sift_rs_f2a_sbld_unspill(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     sec: Section<'_>,
@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
         Ok(())
     }
 }
-unsafe fn spill_l2_months(
+fn spill_l2_months(
     v: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     bytes_out: &mut usize,
@@ -120,7 +120,7 @@ unsafe fn spill_l2_months(
     }
     status
 }
-unsafe fn drop_l2(
+fn drop_l2(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -150,7 +150,7 @@ unsafe fn drop_l2(
         sift_rs_f2a_sbld_account(&mut *b, k)
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
+pub fn sift_rs_f2a_sbld_drop_l2_run(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -185,7 +185,7 @@ unsafe fn take_evict_key(
     sift_pg_base::pg::error::check_interrupts()?;
     Ok(Some(unsafe { sift_pg_base::guard::opt_slice(v.keys, v.nactive as usize)[idx as usize] }))
 }
-unsafe fn drop_largest_l2(
+fn drop_largest_l2(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     did_out: &mut bool,
@@ -200,7 +200,7 @@ unsafe fn drop_largest_l2(
         Ok(())
     }
 }
-unsafe fn flush_largest_open(
+fn flush_largest_open(
     b: &mut crate::cube::abi::RustScopeBuild,
     did_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -231,13 +231,13 @@ fn evict_room(v: &crate::cube::abi::RustScopeBuild) -> usize {
 fn l2_can_drop(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC) -> bool {
     !(unsafe { sift_f2a_temp_file_limit() } == 0 && (sbld_l1_meas_only(sp) || sbld_track_pcontrib(v, sp)))
 }
-unsafe fn fit_l2(
+fn fit_l2(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     room: usize,
 ) -> Result<bool, sift_host::SiftError> {
     let mut dropped = false;
-    unsafe {
+    {
         let (open_live, l2m_live) = (b.open_live, b.l2m_live);
         let left = room.saturating_sub(open_live);
         if !l2_can_drop(b, sp) || l2m_live <= left {
@@ -269,18 +269,18 @@ const fn evict_admit(room: usize) -> usize {
 fn acc_limit_floor(b: &crate::cube::abi::RustScopeBuild) -> usize {
     (b.env_cap / 2).min(512 * 1024)
 }
-unsafe fn envelope_room(b: &crate::cube::abi::RustScopeBuild, used: usize) -> usize {
-    let Some((env_used, env_budget, env_soft)) = (unsafe { sift_f2a_bld_env_info(b) }) else {
+fn envelope_room(b: &crate::cube::abi::RustScopeBuild, used: usize) -> usize {
+    let Some((env_used, env_budget, env_soft)) = sift_f2a_bld_env_info(b) else {
         return usize::MAX;
     };
     let limit = if unsafe { sift_f2a_temp_file_limit() } == 0 { env_budget } else { env_soft };
     let outside = env_used.saturating_sub(used);
     limit.saturating_sub(outside)
 }
-pub unsafe fn sift_rs_f2a_sbld_room(b: &crate::cube::abi::RustScopeBuild, used: usize) -> usize {
-    b.budget.min(unsafe { envelope_room(b, used) })
+pub fn sift_rs_f2a_sbld_room(b: &crate::cube::abi::RustScopeBuild, used: usize) -> usize {
+    b.budget.min(envelope_room(b, used))
 }
-pub unsafe fn sift_rs_f2a_sbld_measure(b: &mut crate::cube::abi::RustScopeBuild) {
+pub fn sift_rs_f2a_sbld_measure(b: &mut crate::cube::abi::RustScopeBuild) {
     unsafe {
         let used = sift_f2a_bld_mem_used(b);
         b.granule_max = b.granule_max.max(used.saturating_sub(b.step_from));
@@ -308,32 +308,26 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: &mut crate::cube::abi::RustScopeBuild)
         );
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_over_budget(b: &crate::cube::abi::RustScopeBuild) -> bool {
+pub fn sift_rs_f2a_sbld_over_budget(b: &crate::cube::abi::RustScopeBuild) -> bool {
     unsafe {
         let acc = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.acc_cx), true);
         let total = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.mcxt), true);
         acc >= b.acc_limit || (total >= sbld_hard_cap(b) && acc >= acc_limit_floor(b))
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
-    b: &mut crate::cube::abi::RustScopeBuild,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_sbld_measure(b);
-        if sift_rs_f2a_sbld_runs_allowed(&*b) {
-            sift_rs_f2a_sbld_cut_if_full(b)?;
-        } else {
-            let mut _over = false;
-            sift_rs_f2a_sbld_evict_if_over(b, &mut _over)?;
-        }
-        b.step_from = sift_f2a_bld_mem_used(b);
-        Ok(())
+pub fn sift_rs_f2a_sbld_enforce_budget(b: &mut crate::cube::abi::RustScopeBuild) -> Result<(), sift_host::SiftError> {
+    sift_rs_f2a_sbld_measure(b);
+    if sift_rs_f2a_sbld_runs_allowed(&*b) {
+        sift_rs_f2a_sbld_cut_if_full(b)?;
+    } else {
+        let mut _over = false;
+        sift_rs_f2a_sbld_evict_if_over(b, &mut _over)?;
     }
+    b.step_from = sift_f2a_bld_mem_used(b);
+    Ok(())
 }
-unsafe fn cut_frees(b: &crate::cube::abi::RustScopeBuild) -> bool {
-    unsafe {
-        sift_rs_f2a_sbld_runs_allowed(b) && b.live.saturating_sub(b.open_live).saturating_sub(b.l2m_live) >= b.acc_room
-    }
+fn cut_frees(b: &crate::cube::abi::RustScopeBuild) -> bool {
+    sift_rs_f2a_sbld_runs_allowed(b) && b.live.saturating_sub(b.open_live).saturating_sub(b.l2m_live) >= b.acc_room
 }
 fn acc_cx_allocated(v: &crate::cube::abi::RustScopeBuild) -> usize {
     unsafe {
@@ -346,92 +340,89 @@ fn acc_cx_allocated(v: &crate::cube::abi::RustScopeBuild) -> usize {
             }
     }
 }
-unsafe fn sbld_cut_needed(b: &crate::cube::abi::RustScopeBuild, can_cut: bool, cut_cap: usize) -> bool {
+fn sbld_cut_needed(b: &crate::cube::abi::RustScopeBuild, can_cut: bool, cut_cap: usize) -> bool {
     can_cut
         && acc_cx_allocated(b) > cut_cap
-        && unsafe { sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.mcxt), true) } > unsafe { sbld_hard_cap(b) }
+        && unsafe { sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.mcxt), true) } > sbld_hard_cap(b)
 }
-pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
+pub fn sift_rs_f2a_sbld_evict_if_over(
     b: &mut crate::cube::abi::RustScopeBuild,
     over_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sp = {
-            let sp = bld_spec(b);
-            (*b).testing_before_evict = (*b).testing_before_evict.max((*b).live);
-            sp
-        };
-        let can_drop_l2 = l2_can_drop(b, &sp);
-        let can_cut = sift_rs_f2a_sbld_runs_allowed(&*b);
-        let acc_lim = b.acc_limit;
-        let cut_cap = acc_lim + evict_slack(acc_lim);
-        let max_iter = (b.nactive) * 2 + 1;
-        let must_cut = |b: &mut crate::cube::abi::RustScopeBuild| {
-            can_cut && sift_f2a_bld_mem_used(b) + 2 * b.write_max > b.env_cap
-        };
-        let mut cut = false;
-        'evict: for _ in 0..max_iter {
-            let mut room = evict_room(b);
-            let mut evicted = false;
-            let dropped = fit_l2(b, &sp, room)?;
-            if dropped {
-                evicted = true;
-                room = evict_room(b);
+    let sp = {
+        let sp = bld_spec(b);
+        (*b).testing_before_evict = (*b).testing_before_evict.max((*b).live);
+        sp
+    };
+    let can_drop_l2 = l2_can_drop(b, &sp);
+    let can_cut = sift_rs_f2a_sbld_runs_allowed(&*b);
+    let acc_lim = b.acc_limit;
+    let cut_cap = acc_lim + evict_slack(acc_lim);
+    let max_iter = (b.nactive) * 2 + 1;
+    let must_cut =
+        |b: &mut crate::cube::abi::RustScopeBuild| can_cut && sift_f2a_bld_mem_used(b) + 2 * b.write_max > b.env_cap;
+    let mut cut = false;
+    'evict: for _ in 0..max_iter {
+        let mut room = evict_room(b);
+        let mut evicted = false;
+        let dropped = fit_l2(b, &sp, room)?;
+        if dropped {
+            evicted = true;
+            room = evict_room(b);
+        }
+        while b.open_live > room || (!can_drop_l2 && b.open_live + b.l2m_live > room) {
+            if must_cut(b) {
+                cut = true;
+                break 'evict;
             }
-            while b.open_live > room || (!can_drop_l2 && b.open_live + b.l2m_live > room) {
-                if must_cut(b) {
-                    cut = true;
-                    break 'evict;
-                }
-                let mut flushed = false;
-                flush_largest_open(b, &mut flushed)?;
-                if !flushed {
-                    break;
-                }
-                evicted = true;
-                let r2 = evict_room(b);
-                fit_l2(b, &sp, r2)?;
-                if sbld_cut_needed(&*b, can_cut, cut_cap) {
-                    cut = true;
-                    break 'evict;
-                }
-                room = evict_room(b);
+            let mut flushed = false;
+            flush_largest_open(b, &mut flushed)?;
+            if !flushed {
+                break;
             }
-            let d3 = fit_l2(b, &sp, room)?;
-            if !d3 && !evicted {
+            evicted = true;
+            let r2 = evict_room(b);
+            fit_l2(b, &sp, r2)?;
+            if sbld_cut_needed(&*b, can_cut, cut_cap) {
+                cut = true;
+                break 'evict;
+            }
+            room = evict_room(b);
+        }
+        let d3 = fit_l2(b, &sp, room)?;
+        if !d3 && !evicted {
+            break;
+        }
+    }
+    if !cut && (b.live > b.acc_room || sift_rs_f2a_sbld_over_budget(&*b)) && !cut_frees(b) {
+        loop {
+            if b.live <= (b.acc_room * 3) / 4 {
+                break;
+            }
+            if must_cut(b) {
+                cut = true;
+                break;
+            }
+            let mut did = false;
+            flush_largest_open(b, &mut did)?;
+            if !did && can_drop_l2 {
+                drop_largest_l2(b, &sp, &mut did)?;
+            }
+            if !did {
+                break;
+            }
+            if sbld_cut_needed(&*b, can_cut, cut_cap) {
                 break;
             }
         }
-        if !cut && (b.live > b.acc_room || sift_rs_f2a_sbld_over_budget(&*b)) && !cut_frees(b) {
-            loop {
-                if b.live <= (b.acc_room * 3) / 4 {
-                    break;
-                }
-                if must_cut(b) {
-                    cut = true;
-                    break;
-                }
-                let mut did = false;
-                flush_largest_open(b, &mut did)?;
-                if !did && can_drop_l2 {
-                    drop_largest_l2(b, &sp, &mut did)?;
-                }
-                if !did {
-                    break;
-                }
-                if sbld_cut_needed(&*b, can_cut, cut_cap) {
-                    break;
-                }
-            }
-        }
-        let peak = &mut b.stats_core[ST_PEAK_LIVE];
-        *peak = core::cmp::max(*peak, b.live as u64);
-        *over_out = cut || b.live > b.acc_room || sbld_cut_needed(&*b, can_cut, cut_cap);
-        Ok(())
     }
+    let peak = &mut b.stats_core[ST_PEAK_LIVE];
+    *peak = core::cmp::max(*peak, b.live as u64);
+    *over_out = cut || b.live > b.acc_room || sbld_cut_needed(&*b, can_cut, cut_cap);
+    Ok(())
 }
 /* ---- Excl, gran cube folding, member folding, and L1 row materialization ---- */
-pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
+pub fn sift_rs_f2a_sbld_ensure_excl(
     b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -448,7 +439,7 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         Ok(())
     }
 }
-pub(crate) unsafe fn ensure_l1_excl(
+pub(in crate::cube) fn ensure_l1_excl(
     v: &crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -465,7 +456,7 @@ pub(crate) unsafe fn ensure_l1_excl(
     }
     Ok(())
 }
-pub(super) unsafe fn fold_months_leaves(
+pub(super) fn fold_months_leaves(
     dst: &mut SiftScopeMonthTableC,
     l1_sh: SiftScopeShapeC,
     src: &SiftScopeMonthTableC,

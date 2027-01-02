@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::views::PartMap;
 use sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER;
-pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
+pub(in crate::cube) fn sift_rs_f2a_mpost_lookup_parts(
     old: &SiftScopeMetaC,
     parts: PartMap<'_>,
     members: &[i64],
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         Ok(())
     }
 }
-pub(super) unsafe fn mw_copy_part_verbatim(
+pub(super) fn mw_copy_part_verbatim(
     w: &mut SiftMpostWriterC,
     src: Section<'_>,
     sh: &SiftMemberPostHdrC,

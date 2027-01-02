@@ -1,6 +1,6 @@
 use super::*;
 use crate::cube::abi::Section;
-pub(crate) unsafe fn dset_fold(
+pub(in crate::cube) fn dset_fold(
     dst: &mut SiftScopeCubeAccC,
     src: &SiftScopeCubeAccC,
     d: usize,
@@ -30,7 +30,7 @@ pub unsafe fn sift_scube_copy(src: &SiftScopeCubeAccC) -> Result<SiftScopeCubeAc
         Ok(copy)
     }
 }
-unsafe fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
     unsafe {
         dr.leaf =
             sift_pg_base::pg::palloc_checked(usize::from(sr.shape.nmeas) * size_of::<SiftScopeLeafAggC>())?.cast();
@@ -218,7 +218,7 @@ impl Drop for CubeGuard {
     }
 }
 
-pub(super) unsafe fn scube_align<'a>(
+pub(super) fn scube_align<'a>(
     dst: &mut SiftScopeCubeAccC,
     src: &'a SiftScopeCubeAccC,
     tmp: &'a mut CubeGuard,
@@ -372,7 +372,7 @@ pub(crate) unsafe fn scube_group_merge_inner(shape: &SiftScopeShapeC, drec: *mut
         }
     }
 }
-pub(crate) unsafe fn read_cube_opt(
+pub(in crate::cube) fn read_cube_opt(
     m: &crate::cube::abi::SiftScopeMetaC,
     sec: Section<'_>,
     off: u64,
@@ -384,7 +384,7 @@ pub(crate) unsafe fn read_cube_opt(
     unsafe { crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(Some(m), sec, off, len, need, &mut out, &mut ok) }?;
     Ok(ok.then_some(out))
 }
-pub(crate) unsafe fn read_cube_checked(
+pub(in crate::cube) fn read_cube_checked(
     m: &crate::cube::abi::SiftScopeMetaC,
     sec: Section<'_>,
     off: u64,
@@ -392,7 +392,7 @@ pub(crate) unsafe fn read_cube_checked(
     need: SiftScopeNeedMaskC,
     msg: &str,
 ) -> Result<SiftScopeCubeAccC, sift_host::SiftError> {
-    unsafe { read_cube_opt(m, sec, off, len, need) }?.ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, msg))
+    read_cube_opt(m, sec, off, len, need)?.ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, msg))
 }
 #[inline]
 pub(crate) fn scube_merge_time(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) {
@@ -413,11 +413,11 @@ pub(crate) fn scube_merge_time(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeA
         );
     }
 }
-pub(crate) unsafe fn scube_fold_leaves_and_time(
+pub(in crate::cube) fn scube_fold_leaves_and_time(
     dr: &mut SiftScopeCubeAccC,
     sr: &SiftScopeCubeAccC,
 ) -> Result<(), SiftError> {
-    unsafe { sift_scube_fold_leaves(dr, sr) }?;
+    sift_scube_fold_leaves(dr, sr)?;
     scube_merge_time(dr, sr);
     dr.row_count += sr.row_count;
     Ok(())
@@ -428,12 +428,12 @@ pub unsafe fn sift_rs_f2a_scube_merge(
 ) -> Result<(), sift_host::SiftError> {
     let mut tmp = CubeGuard::default();
     let dr = &mut *dst;
-    let sr = unsafe { scube_align(dr, &*src_in, &mut tmp) }?;
+    let sr = scube_align(dr, &*src_in, &mut tmp)?;
     let s = dr.shape;
     if !shape_equal_ref(&s, &sr.shape) {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope cube merge: shapes differ"));
     }
-    unsafe { scube_fold_leaves_and_time(dr, sr) }?;
+    scube_fold_leaves_and_time(dr, sr)?;
     let ndall = ndim_all(dr);
     for i in 0..ndall {
         let dd = dim_at_mut(dr, i);
@@ -448,7 +448,7 @@ pub unsafe fn sift_rs_f2a_scube_merge(
         }
     }
     for d in 0..u32::from(s.ndsets) {
-        unsafe { dset_fold(dr, sr, d as usize) }?;
+        dset_fold(dr, sr, d as usize)?;
     }
     dr.partial |= sr.partial;
     Ok(())

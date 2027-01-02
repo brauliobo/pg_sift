@@ -35,7 +35,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 pub(crate) mod serial;
-pub(crate) use serial::{
+pub(in crate::cube) use serial::{
     MergeKeyPass, sift_rs_f2a_merge_keys_serial, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
 };
 const LAYOUT_FLAGS: u32 = SIFT_SMETA_TOPK_WIDE
@@ -53,7 +53,7 @@ const MERGE_SEC_WIN_BYTES: u64 = 16 * 1024;
 const MERGE_SEC_WIN_SLACK: u64 = 2 * 1024;
 use crate::f2::cube::common::em_min_rows;
 #[inline]
-unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: &HostMemCtx) {
+fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: &HostMemCtx) {
     unsafe {
         if !job.peak_bytes.is_null() {
             let cur = sift_f2a_mcxt_mem_allocated(root_cx, true) as u64;
@@ -111,7 +111,7 @@ impl SectionRead for MergeL0<'_> {
         Ok(())
     }
 }
-unsafe fn merge_slices(
+fn merge_slices(
     job: &SiftScopeMergeJobC,
     out: &mut dyn ScopeOut,
     base: &mut [u32],
@@ -180,7 +180,7 @@ fn stream_l0_run(
     }
     sift_rs_f2a_scope_stream_range(out, m.l0.get(), start, bytes)
 }
-unsafe fn find_first_root_ge(m: &SiftScopeMetaC, target: i64, pos_out: &mut u32) -> Result<(), sift_host::SiftError> {
+fn find_first_root_ge(m: &SiftScopeMetaC, target: i64, pos_out: &mut u32) -> Result<(), sift_host::SiftError> {
     *pos_out = crate::cube::common::lower_bound_u32(m.hdr.nkeys, |mid| Ok(root_at(m, mid)?.scope_key < target))?;
     Ok(())
 }
@@ -299,7 +299,7 @@ impl<'a> MergeSrcWin<'a> {
         }
     }
     /// `m` as read through these windows.
-    unsafe fn windowed(&self, m: &SiftScopeMetaC) -> SiftScopeMetaC {
+    fn windowed(&self, m: &SiftScopeMetaC) -> SiftScopeMetaC {
         fn install<T: SectionRead>(field: &SiftScopeSectionC, window: &RefCell<T>) {
             let sec = field.get();
             if sec.is_stream() && !sec.is_empty() && topk_blocks(sec).is_none() {

@@ -12,7 +12,7 @@ impl Drop for TempMcxt {
     }
 }
 
-unsafe fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError> {
+fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError> {
     let mo = scope_month_of(outr.all.time_min);
     let dy = sift_scope_day_of(outr.all.time_min);
     unsafe {
@@ -21,7 +21,7 @@ unsafe fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError>
     }
 }
 
-pub(super) unsafe fn collect_granule_contrib(
+pub(super) fn collect_granule_contrib(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     nd: &SiftScopeL1NodeC,
@@ -146,7 +146,7 @@ pub(super) unsafe fn collect_granule_contrib(
     }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
+pub(in crate::cube) fn sift_rs_f2a_scope_sub_gran_into(
     l2: &mut SiftKeySubStateC,
     g: &SiftKeySubStateC,
     loss_all: &mut SiftScopeSubLossC,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     }
 }
 
-unsafe fn sub_cube_time_tables(
+fn sub_cube_time_tables(
     dst_all: &mut SiftScopeCubeAccC,
     dst_mo: &mut SiftScopeMonthTableC,
     dst_day: &mut SiftScopeDayTableC,
@@ -248,22 +248,20 @@ unsafe fn sub_cube_time_tables(
     ld: &mut SiftScopeSubLossC,
     td: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if dst_all.row_count < src_all.row_count {
+    if dst_all.row_count < src_all.row_count {
+        return Ok(false);
+    }
+    sub_cube_proj(dst_all, src_all, la, false)?;
+    if la.time_lost {
+        *ta = true;
+    }
+    if has_time {
+        if !sub_month_table(dst_mo, src_mo, lm, Some(tm), false)? {
             return Ok(false);
         }
-        sub_cube_proj(dst_all, src_all, la, false)?;
-        if la.time_lost {
-            *ta = true;
+        if sub_days && !sub_day_table(dst_day, src_day, ld, Some(td), false) {
+            return Ok(false);
         }
-        if has_time {
-            if !sub_month_table(dst_mo, src_mo, lm, Some(tm), false)? {
-                return Ok(false);
-            }
-            if sub_days && !sub_day_table(dst_day, src_day, ld, Some(td), false) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
+    Ok(true)
 }

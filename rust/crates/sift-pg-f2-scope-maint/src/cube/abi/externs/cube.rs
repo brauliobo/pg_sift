@@ -19,13 +19,13 @@ pub fn sift_f2a_monthmap_offset(meta: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> 
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_info(spec: &SiftScopeBuildSpecC, member_leaf: &mut i16, time_leaf: &mut i16) {
+pub fn sift_f2a_spec_rings_info(spec: &SiftScopeBuildSpecC, member_leaf: &mut i16, time_leaf: &mut i16) {
     let sp = &*spec;
     *member_leaf = sp.member_leaf;
     *time_leaf = sp.time_leaf;
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: &[i16]) {
+pub fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: &[i16]) {
     unsafe {
         let sp = &mut *spec;
         sp.ntopk_rings = nrings;
@@ -144,7 +144,7 @@ pub unsafe fn sift_f2a_allocset_exact_create(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_call_dset_gone(
+pub fn sift_f2a_call_dset_gone(
     gone: &SiftDsetGoneC,
     d: u32,
     id: i64,

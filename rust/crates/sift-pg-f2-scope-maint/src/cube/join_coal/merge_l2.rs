@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Section;
 use sift_host::SiftError;
 
-unsafe fn merge_kept_src(
+fn merge_kept_src(
     all: &mut SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,
     days: Option<&mut SiftScopeDayTableC>,
@@ -27,61 +27,57 @@ unsafe fn merge_kept_src(
     }
 }
 
-unsafe fn dayblocks_unpack_sec(
+fn dayblocks_unpack_sec(
     sec: Section<'_>,
     entries_off: u64,
     cnt: u32,
     key_ord: u32,
     dst: &mut SiftScopeDayTableC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let lo = crate::f2::cube::lower_bound_u32(cnt, |mid| {
-            let e: SiftScopeDayBlockEntryC = sec.read_nth(entries_off, mid)?;
-            Ok::<_, SiftError>(e.key_ord < key_ord)
-        })?;
-        for i in lo..cnt {
-            let e: SiftScopeDayBlockEntryC = sec.read_nth(entries_off, i)?;
-            if e.key_ord != key_ord {
-                break;
-            }
-            if e.off > sec.len() || u64::from(e.len) > sec.len() - e.off {
-                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dayblock: entry outside section"));
-            }
-            let bytes = sec.view(e.off, u64::from(e.len))?;
-            if !sift_rs_f2a_dayblock_unpack_to_table(&bytes, &e, dst)? {
-                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dayblock: damaged dayblock"));
-            }
+    let lo = crate::f2::cube::lower_bound_u32(cnt, |mid| {
+        let e: SiftScopeDayBlockEntryC = sec.read_nth(entries_off, mid)?;
+        Ok::<_, SiftError>(e.key_ord < key_ord)
+    })?;
+    for i in lo..cnt {
+        let e: SiftScopeDayBlockEntryC = sec.read_nth(entries_off, i)?;
+        if e.key_ord != key_ord {
+            break;
         }
-        Ok(())
+        if e.off > sec.len() || u64::from(e.len) > sec.len() - e.off {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dayblock: entry outside section"));
+        }
+        let bytes = sec.view(e.off, u64::from(e.len))?;
+        if !sift_rs_f2a_dayblock_unpack_to_table(&bytes, &e, dst)? {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dayblock: damaged dayblock"));
+        }
     }
+    Ok(())
 }
 
-pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
+pub fn sift_rs_f2a_scope_dayblocks_unpack_key(
     m: &SiftScopeMetaC,
     key_ord: u32,
     dst: &mut SiftScopeDayTableC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mr = m;
-        if mr.dayblocks.len() < 16 {
-            return Ok(());
-        }
-        let mut f = [0u32; 2];
-        mr.dayblocks.get().read_slice(mr.dayblocks.len() - 16, &mut f)?;
-        let pool: u64 = mr.dayblocks.get().read(mr.dayblocks.len() - 8)?;
-        let esz = size_of::<SiftScopeDayBlockEntryC>() as u64;
-        if f[0] == 0 || u64::from(f[0]) * esz + 16 > mr.dayblocks.len() || pool > mr.dayblocks.len() {
-            return Ok(());
-        }
-        let off = mr.dayblocks.len() - 16 - u64::from(f[0]) * esz;
-        if off < pool {
-            return Ok(());
-        }
-        dayblocks_unpack_sec(mr.dayblocks.get(), off, f[0], key_ord, dst)
+    let mr = m;
+    if mr.dayblocks.len() < 16 {
+        return Ok(());
     }
+    let mut f = [0u32; 2];
+    mr.dayblocks.get().read_slice(mr.dayblocks.len() - 16, &mut f)?;
+    let pool: u64 = mr.dayblocks.get().read(mr.dayblocks.len() - 8)?;
+    let esz = size_of::<SiftScopeDayBlockEntryC>() as u64;
+    if f[0] == 0 || u64::from(f[0]) * esz + 16 > mr.dayblocks.len() || pool > mr.dayblocks.len() {
+        return Ok(());
+    }
+    let off = mr.dayblocks.len() - 16 - u64::from(f[0]) * esz;
+    if off < pool {
+        return Ok(());
+    }
+    dayblocks_unpack_sec(mr.dayblocks.get(), off, f[0], key_ord, dst)
 }
 
-pub(crate) unsafe fn sift_rs_f2a_scope_excl_merge_key(
+pub(in crate::cube) fn sift_rs_f2a_scope_excl_merge_key(
     m: &SiftScopeMetaC,
     key_ord: u32,
     shape: SiftScopeShapeC,
@@ -140,7 +136,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_excl_merge_key(
     }
 }
 
-unsafe fn merge_excl_into(
+fn merge_excl_into(
     dst: &mut crate::cube::KeyExclusion,
     src: &SiftKeyExclC,
     shape: SiftScopeShapeC,
@@ -156,7 +152,7 @@ unsafe fn merge_excl_into(
     }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
+pub(in crate::cube) fn sift_rs_f2a_join_merge_l2_sources(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     src: &[SiftJoinSrcC],
     all: &mut SiftScopeCubeAccC,

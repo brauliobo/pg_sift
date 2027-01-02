@@ -140,7 +140,7 @@ unsafe fn coalesce_end_run<'a>(
         Ok((blk?, j))
     }
 }
-pub(crate) unsafe fn encode_coalesced_l1(
+pub(in crate::cube) fn encode_coalesced_l1(
     blk: &mut PgBytes<'_>,
     d: &mut SiftScopeL1NodeC,
     refs: &[SiftScopeGranRefC],
@@ -176,7 +176,7 @@ fn shift_end_node(cur: &mut EndNode, next: &mut EndNode) {
 fn can_coal_pair(a: &NodeRecC, b: &NodeRecC, nrefs: u32) -> bool {
     a.part_id == b.part_id && a.part_gen == b.part_gen && (nrefs as usize) + usize::from(b.d.nrefs) <= SIFT_SCOPE_L1_CAP
 }
-pub(super) unsafe fn emit_key_nodes_coalesced_stream(
+pub(super) fn emit_key_nodes_coalesced_stream(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     st: &mut SiftEmitStreamState,
@@ -384,7 +384,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         status
     }
 }
-pub(super) unsafe fn emit_node_direct(
+pub(super) fn emit_node_direct(
     st: &mut SiftEmitStreamState,
     l1_sec: Section<'_>,
     nd: &NodeRecC,
@@ -392,29 +392,27 @@ pub(super) unsafe fn emit_node_direct(
     remap: &mut SiftScopeSortC,
     final_g: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut nr = SiftKeyNodeRecC {
-            node: nd.d,
-            block: inline_blk.map_or(ptr::null(), |bytes| bytes.as_ptr().cast()),
-            block_len: nd.block_len,
-            block_off: if inline_blk.is_none() { nd.block_off } else { 0 },
-            ..Default::default()
-        };
-        if inline_blk.is_none()
-            && let Some(bytes) = l1_sec.memory()
-        {
-            nr.block = bytes[nd.block_off as usize..].as_ptr().cast();
-        }
-        sift_rs_f2a_emit_stream_l1_node(st, &nr, l1_sec)?;
-        let ar = SiftArrivalRangeC { first: nd.first_arrival, final_ord: *final_g };
-        let s = sift_rs_f2a_scsort_put(&mut *remap, &ar);
-        if s.is_ok() {
-            *final_g += u32::from(nd.d.nrefs);
-        }
-        s
+    let mut nr = SiftKeyNodeRecC {
+        node: nd.d,
+        block: inline_blk.map_or(ptr::null(), |bytes| bytes.as_ptr().cast()),
+        block_len: nd.block_len,
+        block_off: if inline_blk.is_none() { nd.block_off } else { 0 },
+        ..Default::default()
+    };
+    if inline_blk.is_none()
+        && let Some(bytes) = l1_sec.memory()
+    {
+        nr.block = bytes[nd.block_off as usize..].as_ptr().cast();
     }
+    sift_rs_f2a_emit_stream_l1_node(st, &nr, l1_sec)?;
+    let ar = SiftArrivalRangeC { first: nd.first_arrival, final_ord: *final_g };
+    let s = sift_rs_f2a_scsort_put(&mut *remap, &ar);
+    if s.is_ok() {
+        *final_g += u32::from(nd.d.nrefs);
+    }
+    s
 }
-unsafe fn settle_tables(
+fn settle_tables(
     c: &mut SiftScopeCubeAccC,
     m: &mut SiftScopeMonthTableC,
     d: &mut SiftScopeDayTableC,
@@ -440,7 +438,7 @@ unsafe fn settle_tables(
     }
     Ok(())
 }
-pub(super) unsafe fn settle_key(sp: &SiftBuildSpecSnapC, k: &mut KeyAccC) -> Result<(), sift_host::SiftError> {
+pub(super) fn settle_key(sp: &SiftBuildSpecSnapC, k: &mut KeyAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sh = sp.shape;
         let l1_sh = sbld_l1_shape(sp);
@@ -459,7 +457,7 @@ pub(super) unsafe fn settle_key(sp: &SiftBuildSpecSnapC, k: &mut KeyAccC) -> Res
         Ok(())
     }
 }
-pub(super) unsafe fn release_key_acc(k: &mut KeyAccC) {
+pub(super) fn release_key_acc(k: &mut KeyAccC) {
     unsafe {
         sift_sbld_release_open_l1(k);
         sift_scube_free(&mut k.l2_all);
@@ -473,14 +471,12 @@ pub(super) unsafe fn release_key_acc(k: &mut KeyAccC) {
         pfree(k);
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_stream_room(b: &mut crate::cube::abi::RustScopeBuild) -> u64 {
-    unsafe {
-        let used = sift_f2a_bld_mem_used(b);
-        let room = sift_rs_f2a_sbld_room(b, used);
-        ((room - used.min(room)) / SIFT_EMIT_STREAM_NPOOLS).max(BLCKSZ) as u64
-    }
+pub fn sift_rs_f2a_sbld_stream_room(b: &mut crate::cube::abi::RustScopeBuild) -> u64 {
+    let used = sift_f2a_bld_mem_used(b);
+    let room = sift_rs_f2a_sbld_room(b, used);
+    ((room - used.min(room)) / SIFT_EMIT_STREAM_NPOOLS).max(BLCKSZ) as u64
 }
-pub(super) unsafe fn update_stream_room(
+pub(super) fn update_stream_room(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     st: &mut SiftEmitStreamState,

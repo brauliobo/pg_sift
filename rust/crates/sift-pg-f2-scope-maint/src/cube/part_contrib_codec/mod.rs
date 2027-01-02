@@ -23,7 +23,7 @@ use sift_f2_cube::l1_dayindex::{SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod decode;
-pub(crate) use decode::sift_rs_f2a_pcontrib_fold_blob;
+pub(in crate::cube) use decode::sift_rs_f2a_pcontrib_fold_blob;
 pub(crate) use decode::*;
 #[inline]
 pub(crate) fn pcontrib_hdr_size(bh: &SiftScopePartContribBlobHdrC) -> u32 {
@@ -95,9 +95,9 @@ pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
 }
 impl ColdTables {
     pub(crate) unsafe fn ensure(&mut self, shape: SiftScopeShapeC, has_time: bool) -> Result<(), sift_host::SiftError> {
-        unsafe { self.ensure_opts(shape, has_time, true) }
+        self.ensure_opts(shape, has_time, true)
     }
-    pub(crate) unsafe fn ensure_opts(
+    pub(in crate::cube) fn ensure_opts(
         &mut self,
         shape: SiftScopeShapeC,
         has_time: bool,
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         out.append(&buf)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
+pub(in crate::cube) fn sift_rs_f2a_pcontrib_encode_state_with_days(
     all: &mut SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,
     mut days: Option<&mut SiftScopeDayTableC>,
@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
         st
     }
 }
-unsafe fn fold_months_blob(
+fn fold_months_blob(
     p: &[u8],
     nmonths: u32,
     shape: SiftScopeShapeC,

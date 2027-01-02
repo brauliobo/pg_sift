@@ -49,7 +49,7 @@ impl crate::cube::pool::sort::SortRecord for TimeCellC {
         (self.excl, self.month, self.off)
     }
 }
-unsafe fn save_time(
+fn save_time(
     order: &mut SiftScopeSortC,
     cubes: &mut SiftScopePoolC,
     months: &mut SiftScopeMonthTableC,
@@ -103,7 +103,7 @@ unsafe fn save_time(
         status
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_time_cut(
+pub fn sift_rs_f2a_sbld_time_cut(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     finish: bool,
@@ -151,11 +151,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         Ok(())
     }
 }
-unsafe fn write_cube(
-    out: &mut dyn ScopeOut,
-    cube: &SiftScopeCubeAccC,
-    len_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+fn write_cube(out: &mut dyn ScopeOut, cube: &SiftScopeCubeAccC, len_out: &mut u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let from = out.len();
         sift_rs_f2a_scube_write(out, cube)?;
@@ -172,7 +168,7 @@ struct TimeOutput<'a> {
     year: SiftScopeYearEntryC,
     have_year: bool,
 }
-unsafe fn end_year(out: &mut TimeOutput<'_>, excl: bool) -> Result<(), sift_host::SiftError> {
+fn end_year(out: &mut TimeOutput<'_>, excl: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !out.have_year {
             return Ok(());
@@ -204,7 +200,7 @@ unsafe fn end_year(out: &mut TimeOutput<'_>, excl: bool) -> Result<(), sift_host
         status
     }
 }
-unsafe fn end_month(
+fn end_month(
     out: &mut TimeOutput<'_>,
     excl: bool,
     month: i32,
@@ -265,7 +261,7 @@ unsafe fn end_month(
         Ok(())
     }
 }
-unsafe fn merge_time(
+fn merge_time(
     out: &mut TimeOutput<'_>,
     shape: SiftScopeShapeC,
     order: Section<'_>,
@@ -355,7 +351,7 @@ unsafe fn merge_time(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_time_emit(
+pub fn sift_rs_f2a_sbld_time_emit(
     b: &mut crate::cube::abi::RustScopeBuild,
     st_stream: &mut crate::cube::emit_stream::SiftEmitStreamState,
     k: &mut KeyAccC,

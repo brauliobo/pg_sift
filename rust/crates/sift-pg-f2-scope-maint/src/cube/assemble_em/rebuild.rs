@@ -1,6 +1,6 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-unsafe fn rebuild_affected_em(
+fn rebuild_affected_em(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     sinfo: &SiftRefreshSpecInfoC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -142,7 +142,7 @@ unsafe fn rebuild_affected_em(
         Ok(())
     }
 }
-unsafe fn finish_em_merge_into_pool(
+fn finish_em_merge_into_pool(
     sinfo: &SiftRefreshSpecInfoC,
     fresh: &SiftScopeMetaC,
     added_grans: u64,
@@ -188,7 +188,7 @@ unsafe fn finish_em_merge_into_pool(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
+pub(in crate::cube) fn sift_rs_f2a_refresh_part_local_em(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
         )
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
+pub(in crate::cube) fn sift_rs_f2a_refresh_partial_em(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
@@ -260,74 +260,72 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     out_pool: &mut SiftScopePoolC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
-        sift_f2a_rjob_spec_info(job, &mut sinfo);
-        let oldr = job.old;
-        let old_em = em_read_header(oldr.entity_month.get())?;
-        if !job.part_ids.is_null() && job.ndirty_part_ids > 0 {
-            if old_em.is_some_and(|hdr| hdr.npart_ids > 0) {
-                return sift_rs_f2a_refresh_part_local_em(
-                    job,
-                    fresh,
-                    src,
-                    added_grans,
-                    pool_inline,
-                    &mut *out_pool,
-                    false,
-                    ok_out,
-                );
-            }
+    *ok_out = false;
+    let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
+    sift_f2a_rjob_spec_info(job, &mut sinfo);
+    let oldr = job.old;
+    let old_em = em_read_header(oldr.entity_month.get())?;
+    if !job.part_ids.is_null() && job.ndirty_part_ids > 0 {
+        if old_em.is_some_and(|hdr| hdr.npart_ids > 0) {
+            return sift_rs_f2a_refresh_part_local_em(
+                job,
+                fresh,
+                src,
+                added_grans,
+                pool_inline,
+                &mut *out_pool,
+                false,
+                ok_out,
+            );
         }
-        let old_entries = old_em.map_or(0, |hdr| hdr.nentries);
-        let mut affected = Vec::new();
-        let cok = em_collect_affected_ents(job, fresh, added_grans, &mut affected)?;
-        if !cok {
-            return Ok(());
-        }
-        if affected.len() > EM_AFFECTED_CAP
-            || (live_old_grans > 256 && old_entries > 0 && (affected.len() as u64) * 4 > u64::from(old_entries))
-        {
-            return Ok(());
-        }
-        let mut rebuilt_pool = SiftScopePoolC::new_zeroed();
-        let mut have_rebuilt = false;
-        if !affected.is_empty() {
-            let nwords = (u64::from(job.all_lo).div_ceil(64) as usize).max(1);
-            let mut scan_bits = vec![0u64; nwords];
-            let mok = em_mark_affected_granules(job, src, &affected, live_old_grans, &mut scan_bits)?;
-            if mok {
-                rebuild_affected_em(
-                    job,
-                    &sinfo,
-                    src,
-                    Some(&affected),
-                    &scan_bits,
-                    pool_inline,
-                    &mut rebuilt_pool,
-                    &mut have_rebuilt,
-                )?;
-            }
-            if !mok || !have_rebuilt {
-                if have_rebuilt {
-                    sift_scpool_close(&mut rebuilt_pool);
-                }
-                return Ok(());
-            }
-        }
-        finish_em_merge_into_pool(
-            &sinfo,
-            fresh,
-            added_grans,
-            pool_inline,
-            &mut *out_pool,
-            &mut rebuilt_pool,
-            have_rebuilt,
-            ok_out,
-            Some(oldr.entity_month.get()),
-            &EmMerge { drop_ents: &affected, ..Default::default() },
-        )
     }
+    let old_entries = old_em.map_or(0, |hdr| hdr.nentries);
+    let mut affected = Vec::new();
+    let cok = em_collect_affected_ents(job, fresh, added_grans, &mut affected)?;
+    if !cok {
+        return Ok(());
+    }
+    if affected.len() > EM_AFFECTED_CAP
+        || (live_old_grans > 256 && old_entries > 0 && (affected.len() as u64) * 4 > u64::from(old_entries))
+    {
+        return Ok(());
+    }
+    let mut rebuilt_pool = SiftScopePoolC::new_zeroed();
+    let mut have_rebuilt = false;
+    if !affected.is_empty() {
+        let nwords = (u64::from(job.all_lo).div_ceil(64) as usize).max(1);
+        let mut scan_bits = vec![0u64; nwords];
+        let mok = em_mark_affected_granules(job, src, &affected, live_old_grans, &mut scan_bits)?;
+        if mok {
+            rebuild_affected_em(
+                job,
+                &sinfo,
+                src,
+                Some(&affected),
+                &scan_bits,
+                pool_inline,
+                &mut rebuilt_pool,
+                &mut have_rebuilt,
+            )?;
+        }
+        if !mok || !have_rebuilt {
+            if have_rebuilt {
+                sift_scpool_close(&mut rebuilt_pool);
+            }
+            return Ok(());
+        }
+    }
+    finish_em_merge_into_pool(
+        &sinfo,
+        fresh,
+        added_grans,
+        pool_inline,
+        &mut *out_pool,
+        &mut rebuilt_pool,
+        have_rebuilt,
+        ok_out,
+        Some(oldr.entity_month.get()),
+        &EmMerge { drop_ents: &affected, ..Default::default() },
+    )
 }
 /* ---- In-place section patching (sift_refresh_try_patch) ---- */

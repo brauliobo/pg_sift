@@ -21,65 +21,65 @@ pub use sift_pg_f2_storage::host::SiftScopeL0SliceEntryC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPatchedPartContribC {
-    pub part_id: u64,
-    pub bytes: *mut c_char,
-    pub len: u32,
-    pub pad: u32,
+    pub(crate) part_id: u64,
+    pub(crate) bytes: *mut c_char,
+    pub(crate) len: u32,
+    pub(crate) pad: u32,
 }
 /// C-ABI mirror of `SiftKeyNodeRec` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftKeyNodeRecC {
-    pub node: SiftScopeL1NodeC,
-    pub block: *const c_char,
-    pub block_len: u32,
-    pub pad0: u32,
-    pub block_off: u64,
-    pub from: *const c_void,
-    pub from_ord: u32,
-    pub pad1: u32,
+    pub(crate) node: SiftScopeL1NodeC,
+    pub(crate) block: *const c_char,
+    pub(crate) block_len: u32,
+    pub(crate) pad0: u32,
+    pub(crate) block_off: u64,
+    pub(crate) from: *const c_void,
+    pub(crate) from_ord: u32,
+    pub(crate) pad1: u32,
 }
 sift_pg_base::from_zeros!(SiftKeyNodeRecC);
 /// C-ABI mirror of `SiftCubeKeyPlan` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCubeKeyPlanC {
-    pub key: i64,
-    pub old: *const SiftScopeL2RootC,
-    pub old_root: SiftScopeL2RootC,
-    pub old_ord: u32,
-    pub from_overlay: bool,
-    pub pad0: [u8; 3],
-    pub dirty_node: *mut bool,
-    pub dirty_refs: *mut u64,
-    pub patched_nodes: *mut SiftKeyNodeRecC,
-    pub drop: *mut u32,
-    pub dead_slices: *mut u32,
-    pub mask: *mut u32,
-    pub ndrop: u32,
-    pub ndead: u32,
-    pub nmask: u32,
-    pub kept_len: u32,
-    pub taken: *mut u64,
-    pub slices: *mut c_void,
-    pub ntaken: u32,
-    pub nslices: u32,
-    pub kept_cube: *mut SiftScopeCubeAccC,
-    pub kept_months: *mut SiftScopeMonthTableC,
-    pub kept_days: *mut SiftScopeDayTableC,
-    pub kept_excl: *mut SiftKeyExclC,
-    pub kept_off: u64,
-    pub rebuilt_parts: *mut u64,
-    pub nrebuilt_parts: u32,
-    pub npatched_pcontrib: u32,
-    pub patched_pcontrib: *mut SiftPatchedPartContribC,
+    pub(crate) key: i64,
+    pub(crate) old: *const SiftScopeL2RootC,
+    pub(crate) old_root: SiftScopeL2RootC,
+    pub(crate) old_ord: u32,
+    pub(crate) from_overlay: bool,
+    pub(crate) pad0: [u8; 3],
+    pub(crate) dirty_node: *mut bool,
+    pub(crate) dirty_refs: *mut u64,
+    pub(crate) patched_nodes: *mut SiftKeyNodeRecC,
+    pub(crate) drop: *mut u32,
+    pub(crate) dead_slices: *mut u32,
+    pub(crate) mask: *mut u32,
+    pub(crate) ndrop: u32,
+    pub(crate) ndead: u32,
+    pub(crate) nmask: u32,
+    pub(crate) kept_len: u32,
+    pub(crate) taken: *mut u64,
+    pub(crate) slices: *mut c_void,
+    pub(crate) ntaken: u32,
+    pub(crate) nslices: u32,
+    pub(crate) kept_cube: *mut SiftScopeCubeAccC,
+    pub(crate) kept_months: *mut SiftScopeMonthTableC,
+    pub(crate) kept_days: *mut SiftScopeDayTableC,
+    pub(crate) kept_excl: *mut SiftKeyExclC,
+    pub(crate) kept_off: u64,
+    pub(crate) rebuilt_parts: *mut u64,
+    pub(crate) nrebuilt_parts: u32,
+    pub(crate) npatched_pcontrib: u32,
+    pub(crate) patched_pcontrib: *mut SiftPatchedPartContribC,
 }
 impl SiftCubeKeyPlanC {
     /// Whole-node dirtiness and the dirty reference mask of L1 node `i`.
     ///
     /// # Safety
     /// `dirty_node`, and `dirty_refs` when non-null, must each hold `count` elements.
-    pub(crate) unsafe fn node_dirt(&self, i: u32, count: u32) -> (bool, u64) {
+    pub(in crate::cube) fn node_dirt(&self, i: u32, count: u32) -> (bool, u64) {
         unsafe {
             (
                 sift_pg_base::guard::opt_slice(self.dirty_node, count as usize)[i as usize],
@@ -96,17 +96,17 @@ impl SiftCubeKeyPlanC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeRowHitsC {
-    pub v: *mut SiftScopeRowHitC,
-    pub n: u32,
-    pub cap: u32,
+    pub(crate) v: *mut SiftScopeRowHitC,
+    pub(crate) n: u32,
+    pub(crate) cap: u32,
 }
 /// C-ABI mirror of `SiftScopeGranCube`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeGranCubeC {
-    pub all: *const SiftScopeCubeAccC,
-    pub months: *const SiftScopeMonthTableC,
-    pub days: *const SiftScopeDayTableC,
+    pub(crate) all: *const SiftScopeCubeAccC,
+    pub(crate) months: *const SiftScopeMonthTableC,
+    pub(crate) days: *const SiftScopeDayTableC,
 }
 sift_pg_base::from_zeros!(SiftScopeGranCubeC);
 impl Default for SiftScopeGranCubeC {
@@ -126,108 +126,108 @@ pub struct SiftDsetGoneC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSliceSwapC {
-    pub slice_id: u32,
-    pub pad: u32,
-    pub entry: SiftScopeL0SliceEntryC,
-    pub bytes: *mut c_char,
+    pub(crate) slice_id: u32,
+    pub(crate) pad: u32,
+    pub(crate) entry: SiftScopeL0SliceEntryC,
+    pub(crate) bytes: *mut c_char,
 }
 /// C-ABI mirror of `SiftKeySubState` (1000 bytes).
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct SiftKeySubStateC {
-    pub all: SiftScopeCubeAccC,
-    pub months: SiftScopeMonthTableC,
-    pub days: SiftScopeDayTableC,
-    pub excl: *mut SiftKeyExclC,
-    pub has_time: bool,
-    pub dual_excl: bool,
-    pub null_filt: bool,
-    pub pad: [u8; 5],
-    pub shape: SiftScopeShapeC,
-    pub l1_sh: SiftScopeShapeC,
+    pub(crate) all: SiftScopeCubeAccC,
+    pub(crate) months: SiftScopeMonthTableC,
+    pub(crate) days: SiftScopeDayTableC,
+    pub(crate) excl: *mut SiftKeyExclC,
+    pub(crate) has_time: bool,
+    pub(crate) dual_excl: bool,
+    pub(crate) null_filt: bool,
+    pub(crate) pad: [u8; 5],
+    pub(crate) shape: SiftScopeShapeC,
+    pub(crate) l1_sh: SiftScopeShapeC,
 }
 sift_pg_base::from_zeros!(SiftKeySubStateC);
 /// C-ABI mirror of `SiftMemberships` (120 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftMembershipsC {
-    pub cx: *mut HostMemCtx,
-    pub file: Option<sift_pg_base::pg::SpillFile>,
-    pub items: *mut SiftMembershipC,
-    pub runs: *mut SiftMemberRunC,
-    pub mtab: *mut c_void,
-    pub nuniq: u32,
-    pub nruns: u32,
-    pub capruns: u32,
-    pub n: u32,
-    pub cap: u32,
-    pub pad0: u32,
-    pub total: u64,
-    pub row_total: u64,
-    pub pos: u64,
-    pub head: u64,
-    pub peak: usize,
-    pub sorted: bool,
-    pub no_uid: bool,
-    pub pad1: [u8; 6],
-    pub last_key: u64,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) file: Option<sift_pg_base::pg::SpillFile>,
+    pub(crate) items: *mut SiftMembershipC,
+    pub(crate) runs: *mut SiftMemberRunC,
+    pub(crate) mtab: *mut c_void,
+    pub(crate) nuniq: u32,
+    pub(crate) nruns: u32,
+    pub(crate) capruns: u32,
+    pub(crate) n: u32,
+    pub(crate) cap: u32,
+    pub(crate) pad0: u32,
+    pub(crate) total: u64,
+    pub(crate) row_total: u64,
+    pub(crate) pos: u64,
+    pub(crate) head: u64,
+    pub(crate) peak: usize,
+    pub(crate) sorted: bool,
+    pub(crate) no_uid: bool,
+    pub(crate) pad1: [u8; 6],
+    pub(crate) last_key: u64,
 }
 /// C-ABI mirror of `KeyExclAcc` (840 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct KeyExclAccC {
-    pub all: SiftScopeCubeAccC,
-    pub months: SiftScopeMonthTableC,
-    pub days: SiftScopeDayTableC,
+    pub(crate) all: SiftScopeCubeAccC,
+    pub(crate) months: SiftScopeMonthTableC,
+    pub(crate) days: SiftScopeDayTableC,
 }
 /// C-ABI mirror of `KeyAcc` (2448 bytes).
 #[repr(C)]
 pub struct KeyAccC {
-    pub ord: u32,
-    pub idx: u32,
-    pub scope_key: i64,
-    pub narrivals: u32,
-    pub refs: [SiftScopeGranRefC; SIFT_SCOPE_L1_CAP],
-    pub nrefs: u16,
-    pub impure: bool,
-    pub has_null_time: bool,
-    pub members_unknown: bool,
-    pub pad0: [u8; 7],
-    pub mlo: i64,
-    pub mhi: i64,
-    pub mcount: u32,
-    pub pad1: u32,
-    pub last_member: i64,
-    pub members: *mut i64,
-    pub nmembers: u32,
-    pub capmembers: u32,
-    pub first_arrival: u32,
-    pub pad2: u32,
-    pub l1_all: SiftScopeCubeAccC,
-    pub l1_months: SiftScopeMonthTableC,
-    pub l1_days: SiftScopeDayTableC,
-    pub l1_rows: StringInfoDataC,
-    pub l2_all: SiftScopeCubeAccC,
-    pub l2_months: SiftScopeMonthTableC,
-    pub l2_days: SiftScopeDayTableC,
-    pub l1_excl: *mut KeyExclAccC,
-    pub excl: *mut KeyExclAccC,
-    pub member_total: u64,
-    pub ring: *mut SiftTopKHeapC,
-    pub mmap: SiftMonthMapAccC,
-    pub est_base: usize,
-    pub est_open: usize,
-    pub est_l2m: usize,
-    pub spill_file: i32,
-    pub spill_pad: i32,
-    pub spill_off: i64,
-    pub l2_from_l1: bool,
-    pub pad3: [u8; 3],
-    pub spill_arrival: u32,
-    pub open_part_id: u64,
-    pub open_part_gen: u64,
-    pub pcontrib_flushed: bool,
-    pub pad4: [u8; 7],
+    pub(crate) ord: u32,
+    pub(crate) idx: u32,
+    pub(crate) scope_key: i64,
+    pub(crate) narrivals: u32,
+    pub(crate) refs: [SiftScopeGranRefC; SIFT_SCOPE_L1_CAP],
+    pub(crate) nrefs: u16,
+    pub(crate) impure: bool,
+    pub(crate) has_null_time: bool,
+    pub(crate) members_unknown: bool,
+    pub(crate) pad0: [u8; 7],
+    pub(crate) mlo: i64,
+    pub(crate) mhi: i64,
+    pub(crate) mcount: u32,
+    pub(crate) pad1: u32,
+    pub(crate) last_member: i64,
+    pub(crate) members: *mut i64,
+    pub(crate) nmembers: u32,
+    pub(crate) capmembers: u32,
+    pub(crate) first_arrival: u32,
+    pub(crate) pad2: u32,
+    pub(crate) l1_all: SiftScopeCubeAccC,
+    pub(crate) l1_months: SiftScopeMonthTableC,
+    pub(crate) l1_days: SiftScopeDayTableC,
+    pub(crate) l1_rows: StringInfoDataC,
+    pub(crate) l2_all: SiftScopeCubeAccC,
+    pub(crate) l2_months: SiftScopeMonthTableC,
+    pub(crate) l2_days: SiftScopeDayTableC,
+    pub(crate) l1_excl: *mut KeyExclAccC,
+    pub(crate) excl: *mut KeyExclAccC,
+    pub(crate) member_total: u64,
+    pub(crate) ring: *mut SiftTopKHeapC,
+    pub(crate) mmap: SiftMonthMapAccC,
+    pub(crate) est_base: usize,
+    pub(crate) est_open: usize,
+    pub(crate) est_l2m: usize,
+    pub(crate) spill_file: i32,
+    pub(crate) spill_pad: i32,
+    pub(crate) spill_off: i64,
+    pub(crate) l2_from_l1: bool,
+    pub(crate) pad3: [u8; 3],
+    pub(crate) spill_arrival: u32,
+    pub(crate) open_part_id: u64,
+    pub(crate) open_part_gen: u64,
+    pub(crate) pcontrib_flushed: bool,
+    pub(crate) pad4: [u8; 7],
 }
 impl core::fmt::Debug for KeyAccC {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -272,97 +272,97 @@ impl core::fmt::Debug for SiftScopePreaggCellC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEmitStreamStitchC {
-    pub out: crate::f2::cube::out::OutRef,
-    pub l1_start: u64,
-    pub wide: bool,
-    pub pad0: [u8; 3],
-    pub nrings: u32,
-    pub has_time: bool,
-    pub has_excl: bool,
-    pub pad1: [u8; 6],
-    pub mm_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub l2_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub year_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub year_desc_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub nyears: *mut u32,
-    pub day_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub day_desc_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub ndays: *mut u32,
-    pub excl_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub excl_key_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub excl_year_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub excl_month_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub excl_db_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub nexcl_keys: *mut u32,
-    pub nexcl_years: *mut u32,
-    pub nexcl_months: *mut u32,
-    pub nexcl_dbs: *mut u32,
-    pub nkeys: *mut u32,
-    pub nnodes: *mut u32,
+    pub(crate) out: crate::f2::cube::out::OutRef,
+    pub(crate) l1_start: u64,
+    pub(crate) wide: bool,
+    pub(crate) pad0: [u8; 3],
+    pub(crate) nrings: u32,
+    pub(crate) has_time: bool,
+    pub(crate) has_excl: bool,
+    pub(crate) pad1: [u8; 6],
+    pub(crate) mm_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) l2_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) year_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) year_desc_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) nyears: *mut u32,
+    pub(crate) day_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) day_desc_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) ndays: *mut u32,
+    pub(crate) excl_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) excl_key_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) excl_year_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) excl_month_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) excl_db_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) nexcl_keys: *mut u32,
+    pub(crate) nexcl_years: *mut u32,
+    pub(crate) nexcl_months: *mut u32,
+    pub(crate) nexcl_dbs: *mut u32,
+    pub(crate) nkeys: *mut u32,
+    pub(crate) nnodes: *mut u32,
 }
 sift_pg_base::from_zeros!(SiftEmitStreamStitchC);
 /// C-ABI mirror of `SiftScopePoolBudget` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopePoolBudgetC {
-    pub used: u64,
-    pub peak: u64,
-    pub limit: u64,
-    pub live_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) used: u64,
+    pub(crate) peak: u64,
+    pub(crate) limit: u64,
+    pub(crate) live_cx: *mut sift_abi::HostMemCtx,
 }
 /// C-ABI mirror of `SiftPartContribWriter` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPartContribWriterC {
-    pub cx: *mut HostMemCtx,
-    pub own_cx: *mut HostMemCtx,
-    pub local_budget: SiftScopePoolBudgetC,
-    pub p: *mut c_void,
-    pub pool_inline: u64,
-    pub nentries: u32,
-    pub inited: bool,
-    pub pad: [u8; 3],
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) own_cx: *mut HostMemCtx,
+    pub(crate) local_budget: SiftScopePoolBudgetC,
+    pub(crate) p: *mut c_void,
+    pub(crate) pool_inline: u64,
+    pub(crate) nentries: u32,
+    pub(crate) inited: bool,
+    pub(crate) pad: [u8; 3],
 }
 sift_pg_base::from_zeros!(SiftPartContribWriterC);
 /// C-ABI mirror of `SiftJoinSrc` (128 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftJoinSrcC {
-    pub meta: *const SiftScopeMetaC,
-    pub root: *const SiftScopeL2RootC,
-    pub root_ord: u32,
-    pub pad0: u32,
-    pub dirty_node: *const bool,
-    pub dirty_refs: *const u64,
-    pub patched_nodes: *const SiftKeyNodeRecC,
-    pub kept_cube: *const SiftScopeCubeAccC,
-    pub kept_months: *const SiftScopeMonthTableC,
-    pub kept_days: *const SiftScopeDayTableC,
-    pub kept_excl: *const SiftKeyExclC,
-    pub drop: *const u32,
-    pub taken: *const u64,
-    pub ndrop: u32,
-    pub ntaken: u32,
-    pub gidx_shift: u32,
-    pub pad1: u32,
-    pub part_gidx_map: *const c_void,
-    pub npart_gidx_map: u32,
-    pub slice_base: u32,
+    pub(crate) meta: *const SiftScopeMetaC,
+    pub(crate) root: *const SiftScopeL2RootC,
+    pub(crate) root_ord: u32,
+    pub(crate) pad0: u32,
+    pub(crate) dirty_node: *const bool,
+    pub(crate) dirty_refs: *const u64,
+    pub(crate) patched_nodes: *const SiftKeyNodeRecC,
+    pub(crate) kept_cube: *const SiftScopeCubeAccC,
+    pub(crate) kept_months: *const SiftScopeMonthTableC,
+    pub(crate) kept_days: *const SiftScopeDayTableC,
+    pub(crate) kept_excl: *const SiftKeyExclC,
+    pub(crate) drop: *const u32,
+    pub(crate) taken: *const u64,
+    pub(crate) ndrop: u32,
+    pub(crate) ntaken: u32,
+    pub(crate) gidx_shift: u32,
+    pub(crate) pad1: u32,
+    pub(crate) part_gidx_map: *const c_void,
+    pub(crate) npart_gidx_map: u32,
+    pub(crate) slice_base: u32,
 }
 sift_pg_base::from_zeros!(SiftJoinSrcC);
 /// C-ABI mirror of `SiftMpostAcc` (3056 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftMpostAccC {
-    pub active: bool,
-    pub pad0: [u8; 7],
-    pub recs: [u64; 376],
-    pub coarse: *mut SiftMpostCoarseC,
-    pub ncoarse: u32,
-    pub ccap: u32,
-    pub rec_limit: u64,
-    pub budget: *mut SiftScopePoolBudgetC,
-    pub mcxt: *mut HostMemCtx,
+    pub(crate) active: bool,
+    pub(crate) pad0: [u8; 7],
+    pub(crate) recs: [u64; 376],
+    pub(crate) coarse: *mut SiftMpostCoarseC,
+    pub(crate) ncoarse: u32,
+    pub(crate) ccap: u32,
+    pub(crate) rec_limit: u64,
+    pub(crate) budget: *mut SiftScopePoolBudgetC,
+    pub(crate) mcxt: *mut HostMemCtx,
 }
 sift_pg_base::from_zeros!(SiftMpostAccC);
 impl core::fmt::Debug for SiftMpostAccC {
@@ -377,28 +377,28 @@ impl core::fmt::Debug for SiftMpostAccC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftMpostLayoutC {
-    pub part_id: u64,
-    pub gen_hash: u64,
-    pub ngranules: u32,
-    pub pad0: u32,
-    pub spans: *mut SiftMpostSpanC,
-    pub nspans: u32,
-    pub pad1: u32,
+    pub(crate) part_id: u64,
+    pub(crate) gen_hash: u64,
+    pub(crate) ngranules: u32,
+    pub(crate) pad0: u32,
+    pub(crate) spans: *mut SiftMpostSpanC,
+    pub(crate) nspans: u32,
+    pub(crate) pad1: u32,
 }
 sift_pg_base::from_zeros!(SiftMpostLayoutC);
 /// C-ABI mirror of `SiftMpostWriter` (1512 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftMpostWriterC {
-    pub parts: *mut SiftMemberPostPartC,
-    pub nparts: u32,
-    pub pcap: u32,
-    pub blocks: *mut SiftMemberPostBlockC,
-    pub nblocks: u32,
-    pub bcap: u32,
-    pub data: [u64; 184],
-    pub use_v2: bool,
-    pub pad: [u8; 7],
+    pub(crate) parts: *mut SiftMemberPostPartC,
+    pub(crate) nparts: u32,
+    pub(crate) pcap: u32,
+    pub(crate) blocks: *mut SiftMemberPostBlockC,
+    pub(crate) nblocks: u32,
+    pub(crate) bcap: u32,
+    pub(crate) data: [u64; 184],
+    pub(crate) use_v2: bool,
+    pub(crate) pad: [u8; 7],
 }
 sift_pg_base::from_zeros!(SiftMpostWriterC);
 impl core::fmt::Debug for SiftMpostWriterC {

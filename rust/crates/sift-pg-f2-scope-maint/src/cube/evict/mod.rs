@@ -67,7 +67,7 @@ pub(crate) const ST_SPLIT_GRANULES: usize = 15;
 #[inline]
 pub(crate) fn bld_spec(v: &crate::cube::abi::RustScopeBuild) -> SiftBuildSpecSnapC {
     let mut sp: SiftBuildSpecSnapC = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe {
+    {
         sift_f2a_bld_spec_snap(&v.spec, &mut sp);
         sp
     }
@@ -100,18 +100,16 @@ fn run_start_at(limit: usize, step: usize) -> usize {
     limit - step.clamp(limit / 8, limit / 2)
 }
 /// Keeps in `max` the most that one step has added to the memory of the build.
-pub(crate) unsafe fn step_note(b: &mut crate::cube::abi::RustScopeBuild, from: usize) -> usize {
-    unsafe {
-        let used = sift_f2a_bld_mem_used(b);
-        b.write_max = b.write_max.max(used.saturating_sub(from));
-        used
-    }
+pub(in crate::cube) fn step_note(b: &mut crate::cube::abi::RustScopeBuild, from: usize) -> usize {
+    let used = sift_f2a_bld_mem_used(b);
+    b.write_max = b.write_max.max(used.saturating_sub(from));
+    used
 }
 #[inline]
-pub(crate) unsafe fn sbld_hard_cap(b: &crate::cube::abi::RustScopeBuild) -> usize {
+pub(in crate::cube) fn sbld_hard_cap(b: &crate::cube::abi::RustScopeBuild) -> usize {
     let step = b.granule_max + b.write_max;
     let budget = run_start_at(b.budget, step);
-    let Some((_, env_budget, env_soft)) = (unsafe { sift_f2a_bld_env_info(b) }) else {
+    let Some((_, env_budget, env_soft)) = sift_f2a_bld_env_info(b) else {
         return budget;
     };
     budget.min(run_start_at(b.env_cap + env_budget.saturating_sub(env_soft) / 2, step))
@@ -128,7 +126,7 @@ pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sbld_node_at(
+pub(in crate::cube) fn sbld_node_at(
     nodes: Section<'_>,
     idx: u32,
     out: &mut NodeRecC,
@@ -165,13 +163,13 @@ fn ring_bytes(v: &crate::cube::abi::RustScopeBuild, k: &KeyAccC) -> usize {
         n
     }
 }
-unsafe fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
+fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
     let Some(e) = e else {
         return 0;
     };
     size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + unsafe { sift_scube_bytes(&(&*e).all) }
 }
-unsafe fn excl_l2m_bytes(e: Option<&KeyExclAccC>) -> usize {
+fn excl_l2m_bytes(e: Option<&KeyExclAccC>) -> usize {
     let Some(e) = e else {
         return 0;
     };
@@ -180,10 +178,10 @@ unsafe fn excl_l2m_bytes(e: Option<&KeyExclAccC>) -> usize {
         sift_smonth_bytes(&e.months) + sift_sday_bytes(&e.days)
     }
 }
-unsafe fn excl_acc_bytes(e: Option<&KeyExclAccC>) -> usize {
-    unsafe { excl_base_bytes(e) + excl_l2m_bytes(e) }
+fn excl_acc_bytes(e: Option<&KeyExclAccC>) -> usize {
+    excl_base_bytes(e) + excl_l2m_bytes(e)
 }
-pub unsafe fn sift_rs_f2a_sbld_account(
+pub fn sift_rs_f2a_sbld_account(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -282,7 +280,7 @@ fn spill_head_read(
     *next_pos = pos + 1 + u64::from(len);
     Ok(())
 }
-unsafe fn unspill_months(
+fn unspill_months(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -346,7 +344,7 @@ unsafe fn unspill_months(
         Ok(())
     }
 }
-unsafe fn read_spill_subblock(
+fn read_spill_subblock(
     sec: Section<'_>,
     off: u64,
     len: u32,
@@ -372,35 +370,33 @@ pub unsafe fn read_spill_node_days(
     days: &mut SiftScopeDayTableC,
     excl_days: Option<&mut SiftScopeDayTableC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let d = &nd.d;
-        read_spill_subblock(
-            sec,
-            nd.block_off + u64::from(d.day_off),
-            d.day_len,
-            "scope build: damaged spilled L1 day block",
-            |bytes, ok| {
-                crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                    bytes,
-                    i32::MIN,
-                    i32::MAX,
-                    crate::f2::cube::extrema::mm_all(),
-                    days,
-                    ok,
-                )
-            },
-        )?;
-        read_spill_subblock(
-            sec,
-            nd.block_off + u64::from(d.excl_off),
-            d.excl_len,
-            "scope build: damaged spilled L1 excl block",
-            |bytes, ok| {
-                let days = excl_days.ok_or_else(|| {
-                    sift_host::SiftError::invariant("scope build: spilled exclusions without an accumulator")
-                })?;
-                sift_rs_f2a_l1_excl_fold(bytes, None, None, days, ok)
-            },
-        )
-    }
+    let d = &nd.d;
+    read_spill_subblock(
+        sec,
+        nd.block_off + u64::from(d.day_off),
+        d.day_len,
+        "scope build: damaged spilled L1 day block",
+        |bytes, ok| {
+            crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                bytes,
+                i32::MIN,
+                i32::MAX,
+                crate::f2::cube::extrema::mm_all(),
+                days,
+                ok,
+            )
+        },
+    )?;
+    read_spill_subblock(
+        sec,
+        nd.block_off + u64::from(d.excl_off),
+        d.excl_len,
+        "scope build: damaged spilled L1 excl block",
+        |bytes, ok| {
+            let days = excl_days.ok_or_else(|| {
+                sift_host::SiftError::invariant("scope build: spilled exclusions without an accumulator")
+            })?;
+            sift_rs_f2a_l1_excl_fold(bytes, None, None, days, ok)
+        },
+    )
 }

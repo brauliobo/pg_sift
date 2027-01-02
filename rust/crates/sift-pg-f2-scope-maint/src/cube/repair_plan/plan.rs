@@ -1,7 +1,7 @@
 use super::*;
 use crate::cube::common::pg_bytes;
 use sift_pg_base::zero::FromZeros;
-unsafe fn sub_months_dsets_exact(
+fn sub_months_dsets_exact(
     months: &mut crate::f2::cube::abi::SiftScopeMonthTableC,
     gone: &SiftDsetGoneC,
     part_id: u64,
@@ -19,7 +19,7 @@ unsafe fn sub_months_dsets_exact(
         Ok(rem)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
+pub fn sift_rs_f2a_scope_sub_dsets_exact(
     st_in: &mut SiftKeySubStateC,
     gone: &SiftDsetGoneC,
     part_id: u64,
@@ -74,7 +74,7 @@ impl Drop for PartSubCtx<'_> {
         for e in &mut self.parts {
             if e.loaded {
                 e.loaded = false;
-                unsafe { sift_scope_sub_state_free(&mut e.st) };
+                sift_scope_sub_state_free(&mut e.st);
             }
         }
     }
@@ -100,143 +100,137 @@ pub(crate) fn sift_rs_f2a_psub_begin<'a>(
         parts: Vec::new(),
     }))
 }
-unsafe fn psub_find_or_load<'c>(
+fn psub_find_or_load<'c>(
     ctx: &'c mut PartSubCtx<'_>,
     pid: u64,
 ) -> Result<Option<&'c mut PartSubEntry>, sift_host::SiftError> {
-    unsafe {
-        if let Some(pos) = ctx.parts.iter().position(|e| e.part_id == pid) {
-            return Ok(Some(&mut ctx.parts[pos]));
-        }
-        let zero_st = <SiftKeySubStateC as FromZeros>::new_zeroed();
-        let mut entry = PartSubEntry {
-            part_id: pid,
-            loaded: false,
-            has_days: false,
-            time_all: false,
-            time_mo: false,
-            time_day: false,
-            time_ex: false,
-            loss_all: SiftScopeSubLossC::default(),
-            loss_mo: SiftScopeSubLossC::default(),
-            loss_day: SiftScopeSubLossC::default(),
-            loss_ex: SiftScopeSubLossC::default(),
-            st: zero_st,
-        };
-        if ctx.span.is_empty() {
-            ctx.parts.push(entry);
-            return Ok(ctx.parts.last_mut());
-        }
-        for i in ctx.span.clone() {
-            let cube = ctx.dir.entry(i)?;
-            if cube.part_id != pid {
-                continue;
-            }
-            if !ctx.dir.cubes.fits(cube.off, u64::from(cube.len)) {
-                return Ok(None);
-            }
-            sift_rs_f2a_scope_sub_state_init(&mut entry.st, ctx.shape, ctx.has_time, ctx.dual_excl, ctx.null_filt)?;
-            let blob = ctx.dir.cubes.range(cube.off, u64::from(cube.len)).and_then(|blob| {
-                if blob.len() >= size_of::<SiftScopePartContribBlobHdrC>() as u64 {
-                    entry.has_days = blob.read::<SiftScopePartContribBlobHdrC>(0)?.days_len > 0;
-                }
-                blob.view(0, blob.len())
-            });
-            let bytes = match blob {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    sift_scope_sub_state_free(&mut entry.st);
-                    return Err(e);
-                }
-            };
-            let mut ok = false;
-            let mut excl = crate::cube::KeyExclusion::default();
-            let res = sift_rs_f2a_pcontrib_fold_blob(
-                &bytes,
-                ctx.shape,
-                ctx.has_time,
-                ctx.dual_excl,
-                &mut entry.st.all,
-                &mut entry.st.months,
-                Some(&mut entry.st.days),
-                &mut excl,
-                &mut ok,
-            );
-            drop(bytes);
-            excl.transfer(&mut entry.st.excl);
-            if res.is_err() || !ok {
-                sift_scope_sub_state_free(&mut entry.st);
-                res?;
-                return Ok(None);
-            }
-            entry.loaded = true;
-            ctx.parts.push(entry);
-            return Ok(ctx.parts.last_mut());
-        }
-        Ok(None)
+    if let Some(pos) = ctx.parts.iter().position(|e| e.part_id == pid) {
+        return Ok(Some(&mut ctx.parts[pos]));
     }
+    let zero_st = <SiftKeySubStateC as FromZeros>::new_zeroed();
+    let mut entry = PartSubEntry {
+        part_id: pid,
+        loaded: false,
+        has_days: false,
+        time_all: false,
+        time_mo: false,
+        time_day: false,
+        time_ex: false,
+        loss_all: SiftScopeSubLossC::default(),
+        loss_mo: SiftScopeSubLossC::default(),
+        loss_day: SiftScopeSubLossC::default(),
+        loss_ex: SiftScopeSubLossC::default(),
+        st: zero_st,
+    };
+    if ctx.span.is_empty() {
+        ctx.parts.push(entry);
+        return Ok(ctx.parts.last_mut());
+    }
+    for i in ctx.span.clone() {
+        let cube = ctx.dir.entry(i)?;
+        if cube.part_id != pid {
+            continue;
+        }
+        if !ctx.dir.cubes.fits(cube.off, u64::from(cube.len)) {
+            return Ok(None);
+        }
+        sift_rs_f2a_scope_sub_state_init(&mut entry.st, ctx.shape, ctx.has_time, ctx.dual_excl, ctx.null_filt)?;
+        let blob = ctx.dir.cubes.range(cube.off, u64::from(cube.len)).and_then(|blob| {
+            if blob.len() >= size_of::<SiftScopePartContribBlobHdrC>() as u64 {
+                entry.has_days = blob.read::<SiftScopePartContribBlobHdrC>(0)?.days_len > 0;
+            }
+            blob.view(0, blob.len())
+        });
+        let bytes = match blob {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                sift_scope_sub_state_free(&mut entry.st);
+                return Err(e);
+            }
+        };
+        let mut ok = false;
+        let mut excl = crate::cube::KeyExclusion::default();
+        let res = sift_rs_f2a_pcontrib_fold_blob(
+            &bytes,
+            ctx.shape,
+            ctx.has_time,
+            ctx.dual_excl,
+            &mut entry.st.all,
+            &mut entry.st.months,
+            Some(&mut entry.st.days),
+            &mut excl,
+            &mut ok,
+        );
+        drop(bytes);
+        excl.transfer(&mut entry.st.excl);
+        if res.is_err() || !ok {
+            sift_scope_sub_state_free(&mut entry.st);
+            res?;
+            return Ok(None);
+        }
+        entry.loaded = true;
+        ctx.parts.push(entry);
+        return Ok(ctx.parts.last_mut());
+    }
+    Ok(None)
 }
-unsafe fn psub_with_entry(
+fn psub_with_entry(
     ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
     n: usize,
     ok_out: &mut bool,
     on_loaded: impl FnOnce(&mut PartSubEntry) -> Result<bool, sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(ctx) = ctx.filter(|_| pid != 0 && n != 0) else {
-            *ok_out = true;
-            return Ok(());
-        };
-        let Some(e) = psub_find_or_load(ctx, pid)? else {
-            *ok_out = false;
-            return Ok(());
-        };
-        *ok_out = if e.loaded { on_loaded(e)? } else { true };
-        Ok(())
-    }
+    let Some(ctx) = ctx.filter(|_| pid != 0 && n != 0) else {
+        *ok_out = true;
+        return Ok(());
+    };
+    let Some(e) = psub_find_or_load(ctx, pid)? else {
+        *ok_out = false;
+        return Ok(());
+    };
+    *ok_out = if e.loaded { on_loaded(e)? } else { true };
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2a_psub_sub_many(
+pub(in crate::cube) fn sift_rs_f2a_psub_sub_many(
     ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
     grans: &[SiftKeySubStateC],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        psub_with_entry(ctx, pid, grans.len(), &mut *ok_out, |e| {
-            for item in grans {
-                let mut sok = false;
-                sift_rs_f2a_scope_sub_gran_into(
-                    &mut e.st,
-                    item,
-                    &mut e.loss_all,
-                    &mut e.time_all,
-                    &mut e.loss_mo,
-                    &mut e.time_mo,
-                    &mut e.loss_day,
-                    &mut e.time_day,
-                    &mut e.loss_ex,
-                    &mut e.time_ex,
-                    e.has_days,
-                    &mut sok,
-                )?;
-                if !sok {
-                    return Ok(false);
-                }
+    psub_with_entry(ctx, pid, grans.len(), &mut *ok_out, |e| {
+        for item in grans {
+            let mut sok = false;
+            sift_rs_f2a_scope_sub_gran_into(
+                &mut e.st,
+                item,
+                &mut e.loss_all,
+                &mut e.time_all,
+                &mut e.loss_mo,
+                &mut e.time_mo,
+                &mut e.loss_day,
+                &mut e.time_day,
+                &mut e.loss_ex,
+                &mut e.time_ex,
+                e.has_days,
+                &mut sok,
+            )?;
+            if !sok {
+                return Ok(false);
             }
-            Ok(true)
-        })
-    }
+        }
+        Ok(true)
+    })
 }
-pub(crate) unsafe fn sift_rs_f2a_psub_sub(
+pub(in crate::cube) fn sift_rs_f2a_psub_sub(
     ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
     g: &SiftKeySubStateC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_psub_sub_many(ctx, pid, core::slice::from_ref(g), ok_out) }
+    sift_rs_f2a_psub_sub_many(ctx, pid, core::slice::from_ref(g), ok_out)
 }
-pub unsafe fn sift_rs_f2a_scope_add_gran_into(
+pub fn sift_rs_f2a_scope_add_gran_into(
     dr: &mut SiftKeySubStateC,
     gr: &SiftKeySubStateC,
 ) -> Result<(), sift_host::SiftError> {
@@ -249,21 +243,19 @@ pub unsafe fn sift_rs_f2a_scope_add_gran_into(
         sift_rs_f2a_sday_merge(&mut dr.days, dr.shape, &gr.days)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_psub_add_many(
+pub(in crate::cube) fn sift_rs_f2a_psub_add_many(
     ctx: Option<&mut PartSubCtx<'_>>,
     pid: u64,
     adds: &[SiftKeySubStateC],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_repair_plan();
-        psub_with_entry(ctx, pid, adds.len(), &mut *ok_out, |e| {
-            for item in adds {
-                sift_rs_f2a_scope_add_gran_into(&mut e.st, item)?;
-            }
-            Ok(true)
-        })
-    }
+    sift_f2a_phase_visit_repair_plan();
+    psub_with_entry(ctx, pid, adds.len(), &mut *ok_out, |e| {
+        for item in adds {
+            sift_rs_f2a_scope_add_gran_into(&mut e.st, item)?;
+        }
+        Ok(true)
+    })
 }
 fn psub_has_loss(e: &PartSubEntry) -> bool {
     e.time_all
@@ -275,7 +267,7 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
         || sub_loss_any(&e.loss_day)
         || sub_loss_any(&e.loss_ex)
 }
-pub(crate) unsafe fn sift_rs_f2a_psub_finish(
+pub(in crate::cube) fn sift_rs_f2a_psub_finish(
     ctx: Option<&mut PartSubCtx<'_>>,
     gone: Option<&SiftDsetGoneC>,
     l2: &mut SiftKeySubStateC,

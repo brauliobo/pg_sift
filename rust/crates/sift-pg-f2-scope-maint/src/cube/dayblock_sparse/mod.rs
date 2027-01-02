@@ -243,7 +243,7 @@ pub(crate) fn sparse_read_header_inner(c: &mut WireCursor<'_>, sh: &mut SiftScop
     *vf_out = vf;
     true
 }
-pub(crate) unsafe fn sparse_read_day_mask_inner(
+pub(in crate::cube) fn sparse_read_day_mask_inner(
     c: &mut WireCursor<'_>,
     sh: &SiftScopeShapeC,
     vf: u8,
@@ -384,15 +384,17 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
         Ok(!c.bad)
     }
 }
-pub(crate) unsafe fn sparse_read_day_inner(
+pub(in crate::cube) fn sparse_read_day_inner(
     c: &mut WireCursor<'_>,
     sh: &SiftScopeShapeC,
     vf: u8,
     day_id: i32,
     cube_out: Option<&mut SiftScopeCubeAccC>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { sparse_read_day_mask_inner(c, sh, vf, day_id, crate::f2::cube::extrema::mm_all(), cube_out) }
+    sparse_read_day_mask_inner(c, sh, vf, day_id, crate::f2::cube::extrema::mm_all(), cube_out)
 }
 pub(crate) mod key_lz4;
 pub use key_lz4::*;
-pub(crate) use key_lz4::{lz4_wrap_write_alg_vec, read_day_block, sparse_key_walk_inner, sparse_merge_day_mask_inner};
+pub(in crate::cube) use key_lz4::{
+    lz4_wrap_write_alg_vec, read_day_block, sparse_key_walk_inner, sparse_merge_day_mask_inner,
+};

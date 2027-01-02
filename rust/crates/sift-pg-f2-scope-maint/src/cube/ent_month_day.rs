@@ -114,7 +114,7 @@ pub(crate) fn em_record_span(
     }
     Ok((off, u64::from(e.cube_len) + len))
 }
-pub unsafe fn sift_em_dm_decode(sl: &[u8], wide: bool, out: &mut SiftEmDayMasksC) -> bool {
+pub fn sift_em_dm_decode(sl: &[u8], wide: bool, out: &mut SiftEmDayMasksC) -> bool {
     unsafe {
         {
             *out = sift_pg_base::zero::FromZeros::new_zeroed()

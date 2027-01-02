@@ -26,7 +26,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
-pub(super) unsafe fn load_node_and_hits(
+pub(super) fn load_node_and_hits(
     key_old: &SiftScopeMetaC,
     idx: u32,
     d: Option<&SiftScopeDirtyC>,
@@ -90,7 +90,7 @@ fn hits_add(hits: &mut [Vec<u32>], last: &mut [u32], k: usize, g: u32) {
     last[k] = g + 1;
     hits[k].push(g);
 }
-unsafe fn granules_hit(
+fn granules_hit(
     old: &SiftScopeMetaC,
     parts: PartMap<'_>,
     dirty: &[SiftScopeDirtyC],
@@ -229,7 +229,7 @@ unsafe fn granules_hit(
         status
     }
 }
-unsafe fn held_granules_hit(
+fn held_granules_hit(
     held: Option<&SiftScopeRowHitsC>,
     dirty: &SiftScopeDirtyC,
     below: u32,
@@ -237,14 +237,14 @@ unsafe fn held_granules_hit(
 ) -> Vec<u32> {
     sift_f2a_phase_visit_refresh(4);
     let Some(held) = held else { return Vec::new() };
-    let grans = unsafe { sift_rs_f2a_scope_held_granules(held, dirty) };
+    let grans = sift_rs_f2a_scope_held_granules(held, dirty);
     let end = grans.partition_point(|&g| g < below);
     if end > 0 {
         *hits = union_sorted(hits, &grans[..end]);
     }
     grans
 }
-unsafe fn resolve_old_key<'a>(
+fn resolve_old_key<'a>(
     old: &'a SiftScopeMetaC,
     key: i64,
     buf: &mut SiftScopeL2RootC,
@@ -265,7 +265,7 @@ unsafe fn resolve_old_key<'a>(
         Ok(None)
     }
 }
-unsafe fn plan_dirty_key(
+fn plan_dirty_key(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,

@@ -66,7 +66,7 @@ fn granule_refs(count: impl Fn(*mut SiftScopeGranRefC, *mut u32) -> Result<(), S
     Ok(())
 }
 
-unsafe fn walk(m: &SiftScopeMetaC) -> Result<(), SiftError> {
+fn walk(m: &SiftScopeMetaC) -> Result<(), SiftError> {
     unsafe {
         for i in 0..m.hdr.nkeys.min(MAX_WALK) {
             let root = root_at(m, i)?;
@@ -183,7 +183,7 @@ fn seed_cube(row_count: u64, time_min: i64, time_max: i64) -> SiftScopeCubeAccC 
     SiftScopeCubeAccC { row_count, time_min, time_max, has_time: true, ..SiftScopeCubeAccC::default() }
 }
 
-unsafe fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftError> {
+fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     let cube = seed_cube(5, 864_000, 864_000 + 3600);
     let (mut days, mut months) = (SiftScopeDayTableC::default(), SiftScopeMonthTableC::default());
     let month = 300;
@@ -207,7 +207,7 @@ unsafe fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftEr
     }
 }
 
-unsafe fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
+fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     use crate::cube::ent_month::{finish::*, run_writer::sift_rs_f2a_em_begin};
     let cube = seed_cube(3, 0, 3600);
     let wrote = unsafe {

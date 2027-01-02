@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
+pub fn sift_rs_f2a_pcontrib_merge_sources(
     job: &crate::cube::abi::SiftScopeMergeJobC,
     pcw: &mut SiftPartContribWriterC,
     pool_limit: u64,
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         Ok(())
     }
 }
-pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob<'_>) -> bool {
+pub fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob<'_>) -> bool {
     unsafe {
         let map = job.part_map();
         let Some(ids) = map.owners else { return true };

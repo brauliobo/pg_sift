@@ -6,7 +6,7 @@ use crate::f2::cube::evict::sbld_l1_meas_only;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use sift_pg_base::zero::FromZeros;
 
-unsafe fn direct_fold_l1_run(
+fn direct_fold_l1_run(
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
@@ -193,7 +193,7 @@ unsafe fn cut_apply_excl_run(
         Ok(())
     }
 }
-pub(super) unsafe fn granule_cut(
+pub(super) fn granule_cut(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,

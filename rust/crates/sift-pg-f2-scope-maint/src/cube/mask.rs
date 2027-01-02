@@ -12,7 +12,7 @@ use sift_f2_cube::read_mask::{ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rm
 const fn to_span(s: &SiftScopeSpanC) -> ScopeTimeSpan {
     ScopeTimeSpan { all: s.all, hi_open: s.hi_open, lo: s.lo, hi: s.hi }
 }
-unsafe fn mark_months(
+fn mark_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: ScopeTimeSpan,
@@ -20,29 +20,27 @@ unsafe fn mark_months(
     refs: &[SiftScopeGranRefC],
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut cap = 0u32;
-        sift_f2a_monthmap_ngranules(m, r, &mut cap)?;
-        let mut buckets = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
-        let mut ords = vec![0u32; cap as usize];
-        sift_f2a_monthmap_buckets(m, r, &mut buckets, nmonths)?;
-        let (lo, hi) = span.month_bounds(buckets[0].month_id, buckets[(nmonths - 1) as usize].month_id);
-        for b in &buckets {
-            if b.month_id < lo {
-                break;
-            }
-            if b.month_id <= hi {
-                let mut n = 0u32;
-                sift_f2a_monthmap_bucket_granules(m, r, &*b, &mut ords[..cap as usize], &mut n)?;
-                for &ord in &ords[..n as usize] {
-                    rmask_set_bit(words, refs[ord as usize].global_granule_idx);
-                }
+    let mut cap = 0u32;
+    sift_f2a_monthmap_ngranules(m, r, &mut cap)?;
+    let mut buckets = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
+    let mut ords = vec![0u32; cap as usize];
+    sift_f2a_monthmap_buckets(m, r, &mut buckets, nmonths)?;
+    let (lo, hi) = span.month_bounds(buckets[0].month_id, buckets[(nmonths - 1) as usize].month_id);
+    for b in &buckets {
+        if b.month_id < lo {
+            break;
+        }
+        if b.month_id <= hi {
+            let mut n = 0u32;
+            sift_f2a_monthmap_bucket_granules(m, r, &*b, &mut ords[..cap as usize], &mut n)?;
+            for &ord in &ords[..n as usize] {
+                rmask_set_bit(words, refs[ord as usize].global_granule_idx);
             }
         }
-        Ok(())
     }
+    Ok(())
 }
-unsafe fn mark_key(
+fn mark_key(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: ScopeTimeSpan,
@@ -116,54 +114,50 @@ fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &'a mut 
         sift_pg_base::guard::opt_slice_mut(want, nw)
     }
 }
-unsafe fn mark_keys(
+fn mark_keys(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     span: ScopeTimeSpan,
     words: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for &key in keys {
-            let mut scratch = SiftScopeL2RootC::default();
-            let found = sift_f2a_scope_l2_find(m, key, &mut scratch)?;
-            if found {
-                mark_key(m, &scratch, span, words)?;
-            }
+    for &key in keys {
+        let mut scratch = SiftScopeL2RootC::default();
+        let found = sift_f2a_scope_l2_find(m, key, &mut scratch)?;
+        if found {
+            mark_key(m, &scratch, span, words)?;
         }
-        Ok(())
     }
+    Ok(())
 }
-unsafe fn prepare_rmask<'a>(
+fn prepare_rmask<'a>(
     m: &crate::cube::abi::SiftScopeMetaC,
     or: &'a mut SiftScopeReadMaskC,
 ) -> (&'a mut SiftScopeReadMaskC, &'a mut [u64], u32, u32) {
     let words = alloc_mask(m.hdr.total_granules, or);
     (or, words, m.hdr.nkeys, m.hdr.nparts)
 }
-pub unsafe fn sift_rs_f2a_scope_rmask_build(
+pub fn sift_rs_f2a_scope_rmask_build(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
     span: &SiftScopeSpanC,
     out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (or, words, meta_nkeys, nparts) = prepare_rmask(m, out);
-        let sp = to_span(span);
-        if !keys.is_empty() {
-            mark_keys(m, keys, sp, words)?;
-        } else {
-            for i in 0..meta_nkeys {
-                let root = root_at(m, i)?;
-                mark_key(m, &root, sp, words)?;
-            }
+    let (or, words, meta_nkeys, nparts) = prepare_rmask(m, out);
+    let sp = to_span(span);
+    if !keys.is_empty() {
+        mark_keys(m, keys, sp, words)?;
+    } else {
+        for i in 0..meta_nkeys {
+            let root = root_at(m, i)?;
+            mark_key(m, &root, sp, words)?;
         }
-        if let Some((changed, src)) = changes {
-            mark_changed(m, nparts, changed, src, sp, words)?;
-        }
-        or.kept += rmask_count_ones(words, or.n);
-        Ok(())
     }
+    if let Some((changed, src)) = changes {
+        mark_changed(m, nparts, changed, src, sp, words)?;
+    }
+    or.kept += rmask_count_ones(words, or.n);
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_scope_rmask_members(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -171,18 +165,16 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
     changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
     out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let all = ScopeTimeSpan { all: true, hi_open: true, lo: i64::MIN, hi: 0 };
-        let (or, words, _, nparts) = prepare_rmask(m, out);
-        if !keys.is_empty() {
-            mark_keys(m, keys, all, words)?;
-        }
-        if let Some((changed, src)) = changes {
-            mark_changed(m, nparts, changed, src, all, words)?;
-        }
-        or.kept += rmask_count_ones(words, or.n);
-        Ok(())
+    let all = ScopeTimeSpan { all: true, hi_open: true, lo: i64::MIN, hi: 0 };
+    let (or, words, _, nparts) = prepare_rmask(m, out);
+    if !keys.is_empty() {
+        mark_keys(m, keys, all, words)?;
     }
+    if let Some((changed, src)) = changes {
+        mark_changed(m, nparts, changed, src, all, words)?;
+    }
+    or.kept += rmask_count_ones(words, or.n);
+    Ok(())
 }
 pub(crate) unsafe fn sift_rmask_want_span(k: &SiftScopeReadMaskC, first: u32, n: u32) -> bool {
     let (words, total) = unsafe {

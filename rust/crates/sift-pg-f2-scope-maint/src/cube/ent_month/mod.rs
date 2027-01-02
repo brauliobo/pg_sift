@@ -38,7 +38,7 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) mod finish;
 pub(crate) mod run_writer;
 pub(crate) mod spill;
-pub(crate) use finish::{
+pub(in crate::cube) use finish::{
     sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule, sift_rs_f2a_em_get,
 };
 pub(crate) use run_writer::{
@@ -134,10 +134,10 @@ fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
     sift_em_hll_estimate(&a.hll[..EM_HLL_M]) > lim
         || (!a.drop_part_id && sift_em_hll_estimate(&a.global_hll[..EM_HLL_M]) > lim)
 }
-pub(crate) unsafe fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> &EmSlotHdrC {
+pub(in crate::cube) fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> &EmSlotHdrC {
     unsafe { &*a.slots.add(idx as usize * a.slot_size).cast() }
 }
-pub(crate) unsafe fn em_slot_header_mut(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut EmSlotHdrC {
+pub(in crate::cube) fn em_slot_header_mut(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut EmSlotHdrC {
     unsafe { &mut *a.slots.add(idx as usize * a.slot_size).cast() }
 }
 struct EntityMonthSlot<'a> {
@@ -149,7 +149,7 @@ struct EntityMonthSlot<'a> {
     bins: &'a mut [[u64; 5]],
 }
 impl EntityMonthSlot<'_> {
-    unsafe fn at(a: &mut SiftEntityMonthAccC, idx: u32) -> EntityMonthSlot<'_> {
+    fn at(a: &mut SiftEntityMonthAccC, idx: u32) -> EntityMonthSlot<'_> {
         unsafe {
             let p = a.slots.add(idx as usize * a.slot_size);
             let n = usize::from(a.shape.nmeas);
@@ -167,7 +167,7 @@ impl EntityMonthSlot<'_> {
         }
     }
 }
-unsafe fn em_slot_dims(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut [SiftScopeDimC] {
+fn em_slot_dims(a: &mut SiftEntityMonthAccC, idx: u32) -> &mut [SiftScopeDimC] {
     let n = a.ndim_all as usize;
     unsafe { sift_pg_base::guard::opt_slice_mut(a.slot_dims.add(idx as usize * n), n) }
 }
@@ -371,7 +371,7 @@ fn add_slot_bins(bins: &mut [u64; 5], h: &mut EmSlotHdrC, m: u32, counts: &[u64;
     }
     mm_set(&mut h.bin_mask, m);
 }
-unsafe fn em_slot_add_cube(
+fn em_slot_add_cube(
     a: &mut SiftEntityMonthAccC,
     idx: u32,
     src: &SiftScopeCubeAccC,

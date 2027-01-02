@@ -199,7 +199,7 @@ pub(crate) fn slice_or_vec<'a, T: Copy>(stack: &'a mut [T], heap: &'a mut Vec<T>
     }
 }
 
-unsafe fn fold_dim_sparse(
+fn fold_dim_sparse(
     cr: &mut WireCursor<'_>,
     ar: &mut SiftScopeCubeAccC,
     i: u32,
@@ -465,7 +465,7 @@ unsafe fn fold_dim_sparse(
 /// accumulator without allocating a temporary `SiftScopeCubeAccC` or running
 /// `sift_rs_f2a_scube_merge`. Returns `None` if the wire format uses any flag
 /// or shape that requires the general decode+merge path (leaving `dst` untouched).
-pub(crate) unsafe fn scube_fold_bytes_into(
+pub(in crate::cube) fn scube_fold_bytes_into(
     bytes: &[u8],
     dr: &mut SiftScopeCubeAccC,
 ) -> Result<Option<bool>, sift_host::SiftError> {

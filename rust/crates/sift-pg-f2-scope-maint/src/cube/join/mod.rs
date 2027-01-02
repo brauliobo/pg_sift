@@ -52,7 +52,7 @@ use sift_pg_f2_storage::host::record_bytes;
 use sift_pg_f2_storage::host::record_bytes_mut;
 pub(crate) mod monthmap;
 pub(crate) mod stream;
-pub(crate) use stream::sift_rs_f2a_join_key_stream;
+pub(in crate::cube) use stream::sift_rs_f2a_join_key_stream;
 const NO_ORD: u32 = u32::MAX;
 use crate::cube::common::SIFT_COAL_MEM_BLOOM;
 #[inline]
@@ -129,7 +129,7 @@ fn finish_node_refs(nr: &mut SiftKeyNodeRecC, mut blk: PgBytes<'_>, old_len: u32
     nr.block_len = block_len;
     Ok(())
 }
-unsafe fn rewrite_node_refs_buf(
+fn rewrite_node_refs_buf(
     nr: &mut SiftKeyNodeRecC,
     src_blk: &[u8],
     refs: &[SiftScopeGranRefC],
@@ -149,10 +149,7 @@ unsafe fn encode_refs_si<'a>(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<P
         Ok(blk)
     }
 }
-pub unsafe fn sift_rs_f2a_join_node_refs(
-    nr: &mut SiftKeyNodeRecC,
-    remap: &RefMapper<'_>,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_join_node_refs(nr: &mut SiftKeyNodeRecC, remap: &RefMapper<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nrr = &mut *nr;
         let old_len = nrr.node.ref_len;
@@ -186,7 +183,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         finish_node_refs(nrr, blk, old_len)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
+pub(in crate::cube) fn sift_rs_f2a_join_rec_copy_stream(
     st: &mut SiftEmitStreamState,
     m: &SiftScopeMetaC,
     ord: u32,
@@ -283,7 +280,7 @@ impl NodeLoaded {
     }
 }
 pub(crate) type RefMapper<'a> = dyn Fn(SiftScopeGranRefC) -> Result<SiftScopeGranRefC, sift_host::SiftError> + 'a;
-unsafe fn ensure_refs(
+fn ensure_refs(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
     s: &SiftJoinSrcC,
@@ -321,7 +318,7 @@ unsafe fn ensure_refs(
     nl.refs_decoded = true;
     Ok(())
 }
-unsafe fn load_node(
+fn load_node(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
     s: &SiftJoinSrcC,

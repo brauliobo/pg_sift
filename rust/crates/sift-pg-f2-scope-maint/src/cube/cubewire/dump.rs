@@ -9,13 +9,13 @@ fn need_with_flags(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     need.dim_bins = dim_bins;
     need
 }
-pub(crate) unsafe fn scube_read_slice(
+pub(in crate::cube) fn scube_read_slice(
     bytes: &[u8],
     distinct: bool,
     dim_bins: bool,
 ) -> Result<Option<crate::cube::cube::CubeGuard>, sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
-    unsafe { scube_read_ext_inner(None, bytes.into(), 0, bytes.len() as u32, need) }
+    scube_read_ext_inner(None, bytes.into(), 0, bytes.len() as u32, need)
 }
 pub unsafe fn sift_rs_f2a_scube_read_needs(
     s: Section<'_>,
@@ -29,21 +29,19 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     let need = need_with_flags(distinct, dim_bins);
     unsafe { sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out) }
 }
-pub unsafe fn sift_rs_f2a_scube_read_bytes(
+pub fn sift_rs_f2a_scube_read_bytes(
     bytes: &[u8],
     a: &mut SiftScopeCubeAccC,
     distinct: bool,
     dim_bins: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cube = scube_read_slice(bytes, distinct, dim_bins)?;
-        *ok_out = cube.is_some();
-        if let Some(cube) = cube {
-            *a = cube.into_inner();
-        }
-        Ok(())
+    let cube = scube_read_slice(bytes, distinct, dim_bins)?;
+    *ok_out = cube.is_some();
+    if let Some(cube) = cube {
+        *a = cube.into_inner();
     }
+    Ok(())
 }
 fn get_leaf_nn(
     bytes: &[u8],
@@ -89,7 +87,7 @@ fn get_leaf_nn(
     }
     !c.bad
 }
-pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
+pub fn sift_rs_f2a_scube_read_leaf_nn(
     bytes: &[u8],
     meas_mask: SiftMeasMaskC,
     row_count_out: &mut u64,

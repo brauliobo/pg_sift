@@ -63,7 +63,7 @@ fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
     (u64::from(r.reserved0) << 32) | u64::from(r.topk_off)
 }
 use sift_abi::sorted::set_meets_i64;
-unsafe fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Result<(), sift_host::SiftError> {
+fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Result<(), sift_host::SiftError> {
     let slen = sec.len();
     let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
     if slen < hsz {
@@ -89,7 +89,7 @@ unsafe fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Resul
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_refresh_job_changed(
+pub fn sift_rs_f2a_refresh_job_changed(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     dirty: &[SiftScopeDirtyC],
 ) -> Result<(), sift_host::SiftError> {
@@ -114,7 +114,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
         Ok(())
     }
 }
-unsafe fn em_old_keys(
+fn em_old_keys(
     snap: &RustRefreshJob<'_>,
     e: i64,
     keys: &mut Vec<i64>,
@@ -169,7 +169,7 @@ unsafe fn em_old_keys(
         Ok(())
     }
 }
-unsafe fn em_collect_affected_ents(
+fn em_collect_affected_ents(
     snap: &RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     added_grans: u64,
@@ -246,7 +246,7 @@ unsafe fn em_collect_affected_ents(
         Ok(true)
     }
 }
-unsafe fn em_mark_affected_granules(
+fn em_mark_affected_granules(
     snap: &RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     affected: &[i64],
@@ -332,7 +332,7 @@ unsafe fn em_mark_affected_granules(
         Ok(true)
     }
 }
-unsafe fn em_fold_whole(
+fn em_fold_whole(
     acc: &mut crate::f2::cube::abi::SiftEntityMonthAccC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     g: u32,
@@ -364,5 +364,5 @@ pub(crate) mod patch_sec;
 pub(crate) mod rebuild;
 pub(crate) mod try_patch;
 use patch_sec::{begin_concat_sec, patch_desc_section, read_sec_footer};
-pub(crate) use rebuild::*;
+pub(in crate::cube) use rebuild::*;
 pub(crate) use try_patch::*;

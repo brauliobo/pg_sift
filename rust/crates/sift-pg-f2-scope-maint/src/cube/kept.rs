@@ -19,7 +19,7 @@ use sift_pg_base::zero::FromZeros;
 const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-pub unsafe fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
+pub fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
     if spec.pool_limit != 0 {
         spec.pool_limit
     } else {
@@ -27,7 +27,7 @@ pub unsafe fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSp
         sift_f2a_scope_inline_pool_cap(bytes)
     }
 }
-pub unsafe fn sift_rs_f2a_refresh_kept_init(
+pub fn sift_rs_f2a_refresh_kept_init(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
 ) -> Result<(), sift_host::SiftError> {
@@ -47,7 +47,7 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(&mut T)) 
         }
     }
 }
-pub unsafe fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
+pub fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
     unsafe {
         let pr = &mut *p;
         free_pg_table(pr.kept_cube, sift_scube_free);
@@ -66,7 +66,7 @@ pub unsafe fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
         pr.kept_excl = ptr::null_mut();
     }
 }
-pub unsafe fn sift_rs_f2a_refresh_kept_spool(
+pub fn sift_rs_f2a_refresh_kept_spool(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     p: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_refresh_kept_load(
+pub fn sift_rs_f2a_refresh_kept_load(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
     pr: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_refresh_free_plans(
+pub fn sift_rs_f2a_refresh_free_plans(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

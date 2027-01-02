@@ -55,7 +55,7 @@ fn recompute_time_bounds(ar: &mut SiftScopeCubeAccC, dr: &SiftScopeDayTableC, mr
         }
     }
 }
-unsafe fn repair_node_from_days(
+fn repair_node_from_days(
     ar: &mut SiftScopeCubeAccC,
     mr: &mut SiftScopeMonthTableC,
     dr: &SiftScopeDayTableC,
@@ -157,15 +157,13 @@ unsafe fn repair_node_from_days(
     }
 }
 type TimeTablePair<'a, T> = (&'a mut T, &'a T, &'a mut SiftScopeSubLossC);
-unsafe fn sub_time_tables(
+fn sub_time_tables(
     months: TimeTablePair<'_, SiftScopeMonthTableC>,
     days: TimeTablePair<'_, SiftScopeDayTableC>,
     day_widened: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let months_fit = sub_month_table(months.0, months.1, months.2, Some(&mut false), true)?;
-        Ok(sub_day_table(days.0, days.1, days.2, Some(day_widened), true) && months_fit)
-    }
+    let months_fit = sub_month_table(months.0, months.1, months.2, Some(&mut false), true)?;
+    Ok(sub_day_table(days.0, days.1, days.2, Some(day_widened), true) && months_fit)
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     old: &SiftScopeMetaC,

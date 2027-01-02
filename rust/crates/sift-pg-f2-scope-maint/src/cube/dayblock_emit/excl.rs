@@ -1,7 +1,7 @@
 use super::*;
 use crate::cube::abi::Record;
 use crate::cube::abi::Section;
-unsafe fn copy_excl_from_meta(
+fn copy_excl_from_meta(
     m: &crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
@@ -14,55 +14,52 @@ unsafe fn copy_excl_from_meta(
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let excl = m.excl.get();
-        let Some(ft) = excl.read_tail::<SiftScopeExclFooterC>()? else {
-            return Ok(());
-        };
-        let slen = excl.len();
-        if ft.nkeys == 0 || ft.keys_off > slen || ft.years_off > slen || ft.months_off > slen || ft.dayblocks_off > slen
-        {
-            return Ok(());
-        }
-        let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
-        let at_key = first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord)?;
-        if at_key == ft.nkeys {
-            return Ok(());
-        }
-        let mut ek: SiftScopeExclKeyC = excl.read(ft.keys_off + u64::from(at_key) * ek_sz)?;
-        if ek.key_ord != old_ord {
-            return Ok(());
-        }
-        let at = out.len() - base;
-        let (y_base, m_base) = (years.len, months.len);
-        ek.all_len = copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt.as_deref_mut())?;
-        ek.all_off = at;
-        let mut ctx = ExclCopyCtx { m, excl, out: &mut *out, base, dir_mcxt, opt };
-        ctx.copy_cells(
-            (ft.years_off, ek.year_dir_off, ek.nyears),
-            (years, 32),
-            |yc| (yc.cube_off, yc.cube_len),
-            |yc, at, len| {
-                yc.key_ord = new_ord;
-                yc.cube_off = at;
-                yc.cube_len = len;
-            },
-        )?;
-        ek.year_dir_off = y_base;
-        ctx.copy_cells(
-            (ft.months_off, ek.month_dir_off, ek.nmonths),
-            (months, 64),
-            |mc| (mc.cube_off, mc.cube_len),
-            |mc, at, len| {
-                mc.cube_off = at;
-                mc.cube_len = len;
-            },
-        )?;
-        ek.month_dir_off = m_base;
-        ek.key_ord = new_ord;
-        copy_dayblock_run(excl, ft.dayblocks_off, ft.ndayblocks, old_ord, new_ord, out, base, dbs, dir_mcxt)?;
-        keys.push(dir_mcxt, 32, ek)
+    let excl = m.excl.get();
+    let Some(ft) = excl.read_tail::<SiftScopeExclFooterC>()? else {
+        return Ok(());
+    };
+    let slen = excl.len();
+    if ft.nkeys == 0 || ft.keys_off > slen || ft.years_off > slen || ft.months_off > slen || ft.dayblocks_off > slen {
+        return Ok(());
     }
+    let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
+    let at_key = first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord)?;
+    if at_key == ft.nkeys {
+        return Ok(());
+    }
+    let mut ek: SiftScopeExclKeyC = excl.read(ft.keys_off + u64::from(at_key) * ek_sz)?;
+    if ek.key_ord != old_ord {
+        return Ok(());
+    }
+    let at = out.len() - base;
+    let (y_base, m_base) = (years.len, months.len);
+    ek.all_len = copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt.as_deref_mut())?;
+    ek.all_off = at;
+    let mut ctx = ExclCopyCtx { m, excl, out: &mut *out, base, dir_mcxt, opt };
+    ctx.copy_cells(
+        (ft.years_off, ek.year_dir_off, ek.nyears),
+        (years, 32),
+        |yc| (yc.cube_off, yc.cube_len),
+        |yc, at, len| {
+            yc.key_ord = new_ord;
+            yc.cube_off = at;
+            yc.cube_len = len;
+        },
+    )?;
+    ek.year_dir_off = y_base;
+    ctx.copy_cells(
+        (ft.months_off, ek.month_dir_off, ek.nmonths),
+        (months, 64),
+        |mc| (mc.cube_off, mc.cube_len),
+        |mc, at, len| {
+            mc.cube_off = at;
+            mc.cube_len = len;
+        },
+    )?;
+    ek.month_dir_off = m_base;
+    ek.key_ord = new_ord;
+    copy_dayblock_run(excl, ft.dayblocks_off, ft.ndayblocks, old_ord, new_ord, out, base, dbs, dir_mcxt)?;
+    keys.push(dir_mcxt, 32, ek)
 }
 struct ExclCopyCtx<'a> {
     m: &'a crate::cube::abi::SiftScopeMetaC,
@@ -73,7 +70,7 @@ struct ExclCopyCtx<'a> {
     opt: Option<&'a mut SiftOptWritersC>,
 }
 impl ExclCopyCtx<'_> {
-    unsafe fn copy_cells<T: Record>(
+    fn copy_cells<T: Record>(
         &mut self,
         (dir_off, first, count): (u64, u32, u16),
         (cells, init_cap): (&mut DayBlockDirectory<T>, u32),
@@ -85,15 +82,14 @@ impl ExclCopyCtx<'_> {
             let mut cell: T = self.excl.read(dir_off + u64::from(first + j) * sz)?;
             let at = self.out.len() - self.base;
             let (off, len) = get_cube(&cell);
-            let new_len =
-                unsafe { copy_or_rebind_cube(&mut *self.out, self.m, self.excl, off, len, self.opt.as_deref_mut()) }?;
+            let new_len = copy_or_rebind_cube(&mut *self.out, self.m, self.excl, off, len, self.opt.as_deref_mut())?;
             set_cube(&mut cell, at, new_len);
             cells.push(self.dir_mcxt, init_cap, cell)?;
         }
         Ok(())
     }
 }
-pub(super) unsafe fn emit_year_table_cells(
+pub(super) fn emit_year_table_cells(
     key_ord: u32,
     yt: &crate::f2::cube::abi::SiftScopeYearTableC,
     out: &mut dyn ScopeOut,
@@ -112,19 +108,17 @@ pub(super) unsafe fn emit_year_table_cells(
         Ok(())
     }
 }
-unsafe fn stream_cube_at(
+fn stream_cube_at(
     out: &mut dyn ScopeOut,
     base: u64,
     cube: &SiftScopeCubeAccC,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(u64, u32), sift_host::SiftError> {
-    unsafe {
-        let at = out.len() - base;
-        let clen = stream_cube(out, cube, opt)?;
-        Ok((at, clen))
-    }
+    let at = out.len() - base;
+    let clen = stream_cube(out, cube, opt)?;
+    Ok((at, clen))
 }
-pub unsafe fn sift_rs_f2a_emit_excl_key(
+pub fn sift_rs_f2a_emit_excl_key(
     key_ord: u32,
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
@@ -210,7 +204,7 @@ fn put_dir<T: Record>(
     *off = out.len() - base;
     out.put_all(entries)
 }
-pub(crate) unsafe fn sift_rs_f2a_emit_excl(
+pub(in crate::cube) fn sift_rs_f2a_emit_excl(
     out: &mut dyn ScopeOut,
     recs: &[SiftKeyRecC],
 ) -> Result<(), sift_host::SiftError> {
@@ -221,7 +215,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_excl(
     let mut months = DayBlockDirectory::default();
     let mut dbs = DayBlockDirectory::default();
     for (i, rec) in recs.iter().enumerate() {
-        unsafe {
+        {
             sift_rs_f2a_emit_excl_key(
                 i as u32,
                 rec,

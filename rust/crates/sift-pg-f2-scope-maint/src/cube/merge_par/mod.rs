@@ -74,7 +74,7 @@ fn format_shard_name(prefix: Option<&core::ffi::CStr>, idx: u32) -> ShardNameBuf
     out.buf[pos + d_copy] = 0;
     out
 }
-unsafe fn read_topk_batch(
+fn read_topk_batch(
     reader: &mut CSiftHandoffReader,
     base: u64,
     pos: &mut u64,
@@ -85,8 +85,7 @@ unsafe fn read_topk_batch(
 ) -> Result<(), sift_host::SiftError> {
     let mut len = 0u32;
     for (r, size) in roots.iter().zip(lengths) {
-        *size =
-            if (r.flags & SIFT_L2_HAS_TOPK) != 0 { unsafe { sift_rings_bytes(r, info.nrings, info.wide) } } else { 0 };
+        *size = if (r.flags & SIFT_L2_HAS_TOPK) != 0 { sift_rings_bytes(r, info.nrings, info.wide) } else { 0 };
         len += *size;
     }
     if len == 0 {
@@ -99,7 +98,7 @@ unsafe fn read_topk_batch(
     *pos += u64::from(len);
     Ok(())
 }
-unsafe fn shard_copy_to_write(
+fn shard_copy_to_write(
     hr: &mut CSiftHandoffReader,
     mut off: u64,
     mut len: u64,
@@ -117,7 +116,7 @@ unsafe fn shard_copy_to_write(
     }
     Ok(())
 }
-unsafe fn key_weight(
+fn key_weight(
     job: &SiftScopeMergeJobC,
     o: u32,
     cursor: &mut [u32],
@@ -266,28 +265,26 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     }
 }
 pub(crate) unsafe fn sift_scope_par_merge_set_handoff(plan: &mut SiftScopeParMergePlanC, shm_cap: u64) {
-    unsafe {
-        let pr = &mut *plan;
-        let max_shards = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC) as u32;
-        let total_shards = pr.active_items + pr.em_ranges;
-        pr.pool_nslots = 0;
-        pr.pool_next = 0;
-        pr.pool_free_n = 0;
-        pr.pool_slot_cap = 0;
-        if total_shards == 0 || shm_cap < 4096 {
-            return;
-        }
-        let mut nslots = u64::from(total_shards).min((shm_cap / SHARD_MIN_SLOT).max(1)) as u32;
-        if nslots > max_shards {
-            nslots = max_shards;
-        }
-        pr.pool_slot_cap = (shm_cap / u64::from(nslots)) & !7u64;
-        if pr.pool_slot_cap == 0 {
-            return;
-        }
-        sift_f2a_par_plan_spin_init(pr);
-        pr.pool_nslots = nslots;
+    let pr = &mut *plan;
+    let max_shards = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC) as u32;
+    let total_shards = pr.active_items + pr.em_ranges;
+    pr.pool_nslots = 0;
+    pr.pool_next = 0;
+    pr.pool_free_n = 0;
+    pr.pool_slot_cap = 0;
+    if total_shards == 0 || shm_cap < 4096 {
+        return;
     }
+    let mut nslots = u64::from(total_shards).min((shm_cap / SHARD_MIN_SLOT).max(1)) as u32;
+    if nslots > max_shards {
+        nslots = max_shards;
+    }
+    pr.pool_slot_cap = (shm_cap / u64::from(nslots)) & !7u64;
+    if pr.pool_slot_cap == 0 {
+        return;
+    }
+    sift_f2a_par_plan_spin_init(pr);
+    pr.pool_nslots = nslots;
 }
 unsafe fn merge_members(
     job: &SiftScopeMergeJobC,

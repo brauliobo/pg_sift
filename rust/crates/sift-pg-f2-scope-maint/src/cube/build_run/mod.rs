@@ -103,7 +103,7 @@ fn merge_fan_in(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC) -
     let lim = sbld_merge_pool_limit(v, sp);
     sift_scpool_read_slots(lim, RUN_POOL_BLK).max(2)
 }
-unsafe fn raw_pool_init(
+fn raw_pool_init(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     index: usize,
@@ -119,7 +119,7 @@ unsafe fn raw_pool_init(
         st
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sp = bld_spec(b);
         {
@@ -205,10 +205,10 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
         sift_rs_f2a_sbld_run_begin(b)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_build_em_live(b: &RustScopeBuild) -> bool {
+pub fn sift_rs_f2a_scope_build_em_live(b: &RustScopeBuild) -> bool {
     unsafe { sift_em_live(b.em.as_ref()) }
 }
-unsafe fn sift_rs_f2a_sbld_run_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+fn sift_rs_f2a_sbld_run_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.acc_cx);
         sift_f2a_bld_run_init_pg(b)?;
@@ -231,7 +231,7 @@ unsafe fn sift_rs_f2a_sbld_run_begin(b: &mut RustScopeBuild) -> Result<(), sift_
 pub(crate) struct KeyId(u32);
 
 impl RustScopeBuild {
-    unsafe fn resize_keys(&mut self, old: u32, cap: u32) -> Result<(), sift_host::SiftError> {
+    fn resize_keys(&mut self, old: u32, cap: u32) -> Result<(), sift_host::SiftError> {
         unsafe {
             let count = cap as usize;
             let keys = if old == 0 { ptr::null_mut() } else { self.keys.cast() };
@@ -332,9 +332,9 @@ unsafe fn new_key(
         Ok(core::ptr::NonNull::from(k))
     }
 }
-pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: &crate::cube::abi::SiftScopeBuildSpecC, nkeys: u32, ring: u32) -> u32 {
+pub fn sift_rs_f2a_scope_ring_depth(spec: &crate::cube::abi::SiftScopeBuildSpecC, nkeys: u32, ring: u32) -> u32 {
     let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
-    let sp = unsafe {
+    let sp = {
         sift_f2a_bld_spec_snap(spec, &mut sp);
         sp
     };
@@ -366,7 +366,7 @@ pub fn sift_rs_f2a_scope_build_reports_granule(b: &RustScopeBuild, gidx: u32) ->
     let sp = &b.spec;
     sp.key_shard_n <= 1 || (gidx % sp.key_shard_n) == sp.key_shard_id
 }
-pub unsafe fn sift_rs_f2a_sbld_cut_if_full(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_sbld_cut_if_full(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         if b.nactive == 0 || !sift_rs_f2a_sbld_runs_allowed(&*b) {
             return Ok(());
@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(b: &mut RustScopeBuild) -> Result<(),
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuild) -> bool {
+pub fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuild) -> bool {
     unsafe { sift_f2a_temp_file_limit() != 0 }
 }
 /* ---- Key record serialization & folding ---- */

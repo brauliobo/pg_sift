@@ -15,7 +15,7 @@ struct StitchTarget {
     dst_pool: *mut SiftScopePoolC,
     dst_count: *mut u32,
 }
-unsafe fn copy_and_stitch_descs<T>(
+fn copy_and_stitch_descs<T>(
     hr: &mut CSiftHandoffReader,
     io_buf: &mut [u8],
     key_ord_base: u32,
@@ -27,7 +27,7 @@ unsafe fn copy_and_stitch_descs<T>(
         stitch_descs::<T>(hr, t.desc.0, t.desc.1, t.desc.2, &mut *t.dst_pool, &mut *t.dst_count, key_ord_base, base)
     }
 }
-unsafe fn append_pod_and_inc<T: sift_pg_f2_storage::host::Record>(
+fn append_pod_and_inc<T: sift_pg_f2_storage::host::Record>(
     pool: &mut SiftScopePoolC,
     val: &T,
     count: &mut u32,
@@ -38,7 +38,7 @@ unsafe fn append_pod_and_inc<T: sift_pg_f2_storage::host::Record>(
     }
     res
 }
-unsafe fn stitch_opt_shard(
+fn stitch_opt_shard(
     hr: &mut CSiftHandoffReader,
     raw_len: u64,
     ft: &SiftParShardFooterC,
@@ -200,7 +200,7 @@ pub(crate) struct ParStitchCtx {
     shm: *mut c_char,
 }
 impl ParStitchCtx {
-    unsafe fn close_shard(
+    fn close_shard(
         &self,
         plan: &mut SiftScopeParMergePlanC,
         idx: u32,
@@ -221,7 +221,7 @@ impl ParStitchCtx {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
+pub(in crate::cube) fn sift_rs_f2a_par_stitch_shards(
     job: &SiftScopeMergeJobC,
     pass: MergeKeyPass<'_>,
     ctx: &ParStitchCtx,
@@ -368,10 +368,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_par_stitch_members(
-    out: &mut dyn ScopeOut,
-    ctx: &ParStitchCtx,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_par_stitch_members(out: &mut dyn ScopeOut, ctx: &ParStitchCtx) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_merge_par(1);
         let plan = &mut *ctx.plan;
@@ -409,17 +406,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     prefix: *const c_char,
     shm: *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ctx = ParStitchCtx { plan, fs: fs.cast(), prefix, shm };
-        let months = |out: &mut dyn ScopeOut| sift_rs_f2a_par_stitch_members(out, &ctx);
-        sift_rs_f2a_scope_merge_with(
-            job,
-            |pass| sift_rs_f2a_par_stitch_shards(job, pass, &ctx),
-            if (&*plan).em_ranges > 0 { Some(&months) } else { None },
-        )
-    }
+    let ctx = ParStitchCtx { plan, fs: fs.cast(), prefix, shm };
+    let months = |out: &mut dyn ScopeOut| sift_rs_f2a_par_stitch_members(out, &ctx);
+    sift_rs_f2a_scope_merge_with(
+        job,
+        |pass| sift_rs_f2a_par_stitch_shards(job, pass, &ctx),
+        if (&*plan).em_ranges > 0 { Some(&months) } else { None },
+    )
 }
-unsafe fn rebind_exclusion(
+fn rebind_exclusion(
     section: Section<'_>,
     base: u64,
     offset: &mut u64,
@@ -429,5 +424,5 @@ unsafe fn rebind_exclusion(
 ) -> Result<(), sift_host::SiftError> {
     let source = base + *offset;
     *offset = writer.len();
-    unsafe { rebind_one_cube(section, source, *len, writer, opt, len) }
+    rebind_one_cube(section, source, *len, writer, opt, len)
 }

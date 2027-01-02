@@ -1,6 +1,6 @@
 use super::sections::emit_aligned_block;
 use super::*;
-pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
+pub(in crate::cube) fn sift_rs_f2a_emit_l2_root(
     out: &mut dyn ScopeOut,
     l2_start: u64,
     rec: &SiftKeyRecC,
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe fn sift_rs_f2a_emit_object(
+pub fn sift_rs_f2a_emit_object(
     out: &mut dyn ScopeOut,
     em: &mut SiftEmitC,
     recs: &mut [SiftKeyRecC],

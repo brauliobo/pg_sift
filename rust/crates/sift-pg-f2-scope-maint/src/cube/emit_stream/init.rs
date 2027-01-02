@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
         Ok(raw)
     }
 }
-pub(super) unsafe fn stream_topk_flush_block(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
+pub(super) fn stream_topk_flush_block(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
         s.topk_dir.push(SiftScopeTopKBlock64C { raw_off: s.topk_raw, stored_off: s.topk_pool.len });
@@ -155,7 +155,7 @@ pub(super) unsafe fn stream_topk_flush_block(s: &mut SiftEmitStreamState) -> Res
         st
     }
 }
-pub(super) unsafe fn stream_topk_append_raw(
+pub(super) fn stream_topk_append_raw(
     s: &mut SiftEmitStreamState,
     rec: &SiftKeyRecC,
     bytes: u32,

@@ -65,7 +65,7 @@ pub(super) fn for_each_handoff_batch<T: Record + Default>(
     }
     Ok(())
 }
-pub(super) unsafe fn stitch_l1_nodes(
+pub(super) fn stitch_l1_nodes(
     hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     st: &mut SiftEmitStreamState,
@@ -107,7 +107,7 @@ pub(super) unsafe fn stitch_l1_nodes(
         })
     }
 }
-pub(super) unsafe fn stitch_roots_and_topk(
+pub(super) fn stitch_roots_and_topk(
     hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     st: &mut SiftEmitStreamState,
@@ -225,7 +225,7 @@ fn stitch_batch_pool<T: Record + Default>(
     })?;
     Ok(total)
 }
-pub(super) unsafe fn stitch_excl(
+pub(super) fn stitch_excl(
     hr: &mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     info: &SiftEmitStreamStitchC,
@@ -276,7 +276,7 @@ pub(super) unsafe fn stitch_excl(
         )
     }
 }
-pub(super) unsafe fn rebind_one_cube(
+pub(super) fn rebind_one_cube(
     lr_sec: Section<'_>,
     off: u64,
     len: u32,
@@ -284,18 +284,16 @@ pub(super) unsafe fn rebind_one_cube(
     opt: &mut SiftOptWritersC,
     len_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *len_out = 0;
-        if len == 0 {
-            return Ok(());
-        }
-        let from = dst.len();
-        sift_rs_f2a_opt_rebind_cube(dst, None, lr_sec, off, len, Some(opt))?;
-        *len_out = (dst.len() - from) as u32;
-        Ok(())
+    *len_out = 0;
+    if len == 0 {
+        return Ok(());
     }
+    let from = dst.len();
+    sift_rs_f2a_opt_rebind_cube(dst, None, lr_sec, off, len, Some(opt))?;
+    *len_out = (dst.len() - from) as u32;
+    Ok(())
 }
-pub(super) unsafe fn rebind_l2_root(
+pub(super) fn rebind_l2_root(
     lr_sec: Section<'_>,
     l2_sec_off: u64,
     r: &mut SiftScopeL2RootC,
@@ -304,52 +302,49 @@ pub(super) unsafe fn rebind_l2_root(
     need_off64: &mut bool,
     scratch: &mut Vec<u8>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let src_lo = l2_sec_off + scope_l2_base(r);
-        let base = if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off };
-        let cbase = if (r.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 { src_lo } else { l2_sec_off };
-        let orig_all_abs =
-            if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off + u64::from(r.all_cube_off) };
-        let orig_all_len = r.all_cube_len;
-        scratch.clear();
-        if orig_all_len > 0 {
-            sift_rs_f2a_opt_rebind_cube(scratch, None, lr_sec, orig_all_abs, orig_all_len, Some(opt))?;
-        }
-        r.all_cube_len = scratch.len() as u32;
-        let mut mdir_rel = 0u32;
-        if r.nmonths > 0 {
-            mdir_rel = sift_rs_f2a_opt_rebind_months(
-                None,
-                lr_sec,
-                base + u64::from(r.month_dir_off),
-                u32::from(r.nmonths),
-                cbase,
-                orig_all_abs,
-                orig_all_len,
-                0,
-                r.all_cube_len,
-                opt,
-                scratch,
-            )?;
-        }
-        out.pad()?;
-        let new_l2 = out.len();
-        let blk_len = scratch.len() as u64;
-        out.append(scratch)?;
-        if new_l2 + blk_len <= u64::from(u32::MAX) {
-            r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
-            r.all_cube_off = new_l2 as u32;
-            r.month_dir_off = if r.nmonths > 0 { (new_l2 + u64::from(mdir_rel)) as u32 } else { 0 };
-            r.reserved1[1] &= 0xFFFF_FFFF;
-        } else {
-            r.flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;
-            r.all_cube_off = new_l2 as u32;
-            r.month_dir_off = if r.nmonths > 0 { mdir_rel } else { 0 };
-            r.reserved1[1] = (r.reserved1[1] & 0xFFFF_FFFF) | ((new_l2 >> 32) << 32);
-            *need_off64 = true;
-        }
-        Ok(())
+    let src_lo = l2_sec_off + scope_l2_base(r);
+    let base = if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off };
+    let cbase = if (r.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 { src_lo } else { l2_sec_off };
+    let orig_all_abs = if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off + u64::from(r.all_cube_off) };
+    let orig_all_len = r.all_cube_len;
+    scratch.clear();
+    if orig_all_len > 0 {
+        sift_rs_f2a_opt_rebind_cube(scratch, None, lr_sec, orig_all_abs, orig_all_len, Some(opt))?;
     }
+    r.all_cube_len = scratch.len() as u32;
+    let mut mdir_rel = 0u32;
+    if r.nmonths > 0 {
+        mdir_rel = sift_rs_f2a_opt_rebind_months(
+            None,
+            lr_sec,
+            base + u64::from(r.month_dir_off),
+            u32::from(r.nmonths),
+            cbase,
+            orig_all_abs,
+            orig_all_len,
+            0,
+            r.all_cube_len,
+            opt,
+            scratch,
+        )?;
+    }
+    out.pad()?;
+    let new_l2 = out.len();
+    let blk_len = scratch.len() as u64;
+    out.append(scratch)?;
+    if new_l2 + blk_len <= u64::from(u32::MAX) {
+        r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
+        r.all_cube_off = new_l2 as u32;
+        r.month_dir_off = if r.nmonths > 0 { (new_l2 + u64::from(mdir_rel)) as u32 } else { 0 };
+        r.reserved1[1] &= 0xFFFF_FFFF;
+    } else {
+        r.flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;
+        r.all_cube_off = new_l2 as u32;
+        r.month_dir_off = if r.nmonths > 0 { mdir_rel } else { 0 };
+        r.reserved1[1] = (r.reserved1[1] & 0xFFFF_FFFF) | ((new_l2 >> 32) << 32);
+        *need_off64 = true;
+    }
+    Ok(())
 }
 pub(super) struct OptCellCursor {
     pub(super) cur: HandoffBatchCursor<SiftScopeYearCellC>,
@@ -359,7 +354,7 @@ pub(super) struct OptCellCursor {
     pub(super) dst_pool: *mut SiftScopePoolC,
     pub(super) dst_cnt: *mut u32,
 }
-pub(super) unsafe fn opt_drain_year_cells(
+pub(super) fn opt_drain_year_cells(
     hr: &mut CSiftHandoffReader,
     c: &mut OptCellCursor,
     opt: &mut SiftOptWritersC,

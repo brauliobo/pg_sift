@@ -5,7 +5,7 @@ use crate::f2::cube::abi::SIFT_SMETA_DUAL_EXCL;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes_mut;
-pub(crate) unsafe fn pcontrib_fold_blob_inner(
+pub(in crate::cube) fn pcontrib_fold_blob_inner(
     bytes: &[u8],
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -85,7 +85,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_blob(
+pub(in crate::cube) fn sift_rs_f2a_pcontrib_fold_blob(
     bytes: &[u8],
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -96,10 +96,8 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     excl: &mut crate::cube::KeyExclusion,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = pcontrib_fold_blob_inner(bytes, shape, has_time, dual_excl, all, Some(months), days, excl)?;
-        Ok(())
-    }
+    *ok_out = pcontrib_fold_blob_inner(bytes, shape, has_time, dual_excl, all, Some(months), days, excl)?;
+    Ok(())
 }
 pub(crate) fn pcontrib_hdr(sec: Section<'_>) -> Result<Option<SiftScopePartContribHdrC>, SiftError> {
     let hsz = size_of::<SiftScopePartContribHdrC>() as u64;

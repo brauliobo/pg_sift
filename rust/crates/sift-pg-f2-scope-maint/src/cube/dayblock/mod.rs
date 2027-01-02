@@ -483,7 +483,7 @@ pub(crate) fn sday_merge_slices(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_sday_merge(
+pub fn sift_rs_f2a_sday_merge(
     dst: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     src: &SiftScopeDayTableC,
@@ -499,4 +499,4 @@ pub(crate) mod unpack;
 pub use pack::*;
 pub(crate) use pack::{dayblock_pack_month_vec, dayblock_raw_inner, sday_write_cube_vec};
 pub use unpack::*;
-pub(crate) use unpack::{l1_excl_fold_days_range_inner, l1_excl_fold_inner};
+pub(in crate::cube) use unpack::{l1_excl_fold_days_range_inner, l1_excl_fold_inner};

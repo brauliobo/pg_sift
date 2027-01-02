@@ -19,10 +19,10 @@ use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
-pub(super) unsafe fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
+pub(super) fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
     unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, &mut *ok)) }
 }
-pub(crate) unsafe fn pck2_find_block_opt(
+pub(in crate::cube) fn pck2_find_block_opt(
     s: Section<'_>,
     h: &SiftPairCkptV2HdrC,
     member: i64,
@@ -31,7 +31,7 @@ pub(crate) unsafe fn pck2_find_block_opt(
         return Ok(None);
     }
     let (mut bidx, mut found) = (0u64, false);
-    unsafe {
+    {
         sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, None, &mut found)?;
     }
     Ok(found.then_some(bidx))
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_f2a_pck2_read_hdr(
     }
 }
 #[inline]
-pub(crate) unsafe fn pck2_read_block(
+pub(in crate::cube) fn pck2_read_block(
     s: Section<'_>,
     h: &SiftPairCkptV2HdrC,
     idx: u64,
@@ -116,7 +116,7 @@ pub(crate) unsafe fn pck2_read_block(
     let bsz = size_of::<SiftPairBlockV2C>() as u64;
     s.read(h.blocks_off + idx * bsz).map(|v| *blk = v)
 }
-pub unsafe fn sift_rs_f2a_pck2_check(s: Section<'_>) -> Result<bool, SiftError> {
+pub fn sift_rs_f2a_pck2_check(s: Section<'_>) -> Result<bool, SiftError> {
     unsafe {
         sift_f2a_phase_visit_pck2(0);
         let (mut h, mut hok) = (SiftPairCkptV2HdrC::default(), false);
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
     }
     out.pad()
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
+pub(in crate::cube) fn sift_rs_f2a_pck2_write_iter(
     out: &mut dyn ScopeOut,
     it: &mut PairIter<'_>,
     mcxt: &HostMemCtx,
@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
         sift_rs_f2a_pck2_write_iter(out, &mut it, sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_find_block(
+pub fn sift_rs_f2a_pck2_find_block(
     s: Section<'_>,
     h: &SiftPairCkptV2HdrC,
     member: i64,
@@ -401,25 +401,23 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
     mut blk_out: Option<&mut SiftPairBlockV2C>,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let hr = {
-            sift_f2a_phase_visit_pck2(3);
-            *found_out = false;
-            h
-        };
-        let lo = sift_host::sort::try_partition_point_u64(0, hr.nblocks, |mid| {
-            let mut b = SiftPairBlockV2C::default();
-            pck2_read_block(s, hr, mid, &mut b)?;
-            Ok(b.first_member <= member)
-        })?;
-        if lo == 0 {
-            return Ok(());
-        }
-        *bidx_out = lo - 1;
-        if let Some(blk_out) = blk_out.as_deref_mut() {
-            pck2_read_block(s, hr, lo - 1, &mut *blk_out)?;
-        }
-        *found_out = true;
-        Ok(())
+    let hr = {
+        sift_f2a_phase_visit_pck2(3);
+        *found_out = false;
+        h
+    };
+    let lo = sift_host::sort::try_partition_point_u64(0, hr.nblocks, |mid| {
+        let mut b = SiftPairBlockV2C::default();
+        pck2_read_block(s, hr, mid, &mut b)?;
+        Ok(b.first_member <= member)
+    })?;
+    if lo == 0 {
+        return Ok(());
     }
+    *bidx_out = lo - 1;
+    if let Some(blk_out) = blk_out.as_deref_mut() {
+        pck2_read_block(s, hr, lo - 1, &mut *blk_out)?;
+    }
+    *found_out = true;
+    Ok(())
 }

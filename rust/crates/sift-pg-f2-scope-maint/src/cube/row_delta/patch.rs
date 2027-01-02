@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::gran_source::in_context;
 use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
-unsafe fn with_l2_and_psub(
+fn with_l2_and_psub(
     old: &SiftScopeMetaC,
     p: &mut SiftCubeKeyPlanC,
     on_loaded: impl FnOnce(
@@ -115,7 +115,7 @@ unsafe fn finish_patch_plan(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
+pub(in crate::cube) fn sift_rs_f2a_scope_take_rows(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -423,7 +423,7 @@ unsafe fn patch_mem_node(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
+pub(in crate::cube) fn sift_rs_f2a_scope_patch_membership(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
@@ -512,7 +512,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
         })
     }
 }
-pub unsafe fn sift_scope_free_taken(p: &mut SiftCubeKeyPlanC) {
+pub fn sift_scope_free_taken(p: &mut SiftCubeKeyPlanC) {
     unsafe {
         sift_f2a_phase_visit_row_delta(9);
         let pr = &mut *p;

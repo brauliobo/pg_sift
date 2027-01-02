@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::{Section, SiftScopePoolC};
 use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_init, sift_scpool_section};
 use sift_pg_f2_storage::host::record_bytes;
-unsafe fn route_merge_parts(
+fn route_merge_parts(
     out: &mut dyn ScopeOut,
     secs: &[Section<'_>],
     raw: bool,
@@ -216,7 +216,7 @@ fn flush_entity_homes(
     }
     Ok(())
 }
-unsafe fn stream_and_close_one_pool(
+fn stream_and_close_one_pool(
     out: &mut dyn ScopeOut,
     pool: &mut SiftScopePoolC,
     pad: bool,
@@ -231,36 +231,34 @@ unsafe fn stream_and_close_one_pool(
         st
     }
 }
-pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
+pub fn sift_rs_f2a_ent_route_delta_merge(
     out: &mut dyn ScopeOut,
     old_sec: Section<'_>,
     new_sec: Section<'_>,
     retired_gens: &[u64],
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { route_merge_parts(&mut *out, &[old_sec, new_sec], false, retired_gens, max_part_gen) }
+    route_merge_parts(&mut *out, &[old_sec, new_sec], false, retired_gens, max_part_gen)
 }
-pub unsafe fn sift_rs_f2a_ent_route_union(
+pub fn sift_rs_f2a_ent_route_union(
     out: &mut dyn ScopeOut,
     secs: &[Section<'_>],
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { route_merge_parts(&mut *out, secs, false, &[], max_part_gen) }
+    route_merge_parts(&mut *out, secs, false, &[], max_part_gen)
 }
-pub unsafe fn sift_rs_f2a_ent_route_write_parts(
+pub fn sift_rs_f2a_ent_route_write_parts(
     out: &mut dyn ScopeOut,
     parts: Section<'_>,
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let plen = parts.len();
-        if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
-            return Err(crate::err_of_hint(
-                SiftStatus::ErrLimit,
-                "scope entity route entry count exceeds limit",
-                "Split the scope or reduce the number of parts per summary.",
-            ));
-        }
-        route_merge_parts(&mut *out, &[parts], true, &[], max_part_gen)
+    let plen = parts.len();
+    if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
+        return Err(crate::err_of_hint(
+            SiftStatus::ErrLimit,
+            "scope entity route entry count exceeds limit",
+            "Split the scope or reduce the number of parts per summary.",
+        ));
     }
+    route_merge_parts(&mut *out, &[parts], true, &[], max_part_gen)
 }
