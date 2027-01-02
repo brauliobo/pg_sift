@@ -18,17 +18,17 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{AGG_REFUSE_AGGREGATE, AGG_REFUSE_KEY, SIFT_AGG_SCALE_DATUM};
 use sift_pg_base::pg::McxtOps;
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
-unsafe fn pg_strdup_msg(s: &str) -> Result<*mut c_char, SiftError> {
+fn pg_strdup_msg(s: &str) -> Result<*mut c_char, SiftError> {
     unsafe {
         let raw = crate::common::pg_alloc_bytes(ptr::null_mut(), s.len() + 1, 0, false)?;
         sift_pg_base::guard::write_cstr(raw, s.as_ref());
         Ok(raw.cast::<c_char>())
     }
 }
-pub unsafe fn refused(t: &mut CTwoPlan, code: u32, msg: &str) -> Result<bool, SiftError> {
+pub fn refused(t: &mut CTwoPlan, code: u32, msg: &str) -> Result<bool, SiftError> {
     if t.why.is_null() {
         t.why_code = code;
-        t.why = unsafe { pg_strdup_msg(msg) }?;
+        t.why = pg_strdup_msg(msg)?;
     }
     Ok(false)
 }
@@ -185,7 +185,7 @@ unsafe fn collect_arms(
         Ok(found && t.narms > 0)
     }
 }
-pub unsafe fn arms_of(t: &mut CTwoPlan) -> Result<bool, SiftError> {
+pub fn arms_of(t: &mut CTwoPlan) -> Result<bool, SiftError> {
     unsafe {
         let mut inherited = false;
         let mut column_count = 0;
@@ -256,7 +256,7 @@ unsafe fn input_col(t: &mut CTwoPlan, e: *mut c_void) -> Result<CSiftAggCol, Sif
         Ok(col)
     }
 }
-pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
+pub fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
     unsafe {
         let parse = sift_pg_base::sys::pg_planner_parse(t.root.cast());
         let sets = !sift_pg_base::sys::pg_query_grouping_sets(parse).is_null();
@@ -313,7 +313,7 @@ fn key_index_of(t: &CTwoPlan, sref: u32) -> Result<c_int, SiftError> {
     let group_position = super::ops::group_index(t.root.cast(), u64::from(sref))?;
     Ok(group_position as c_int)
 }
-pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
+pub fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
     unsafe {
         let sets = sift_pg_base::sys::pg_query_grouping_sets(sift_pg_base::sys::pg_planner_parse(t.root.cast()));
         let mut masks = Vec::new();

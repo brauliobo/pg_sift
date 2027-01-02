@@ -94,9 +94,9 @@ unsafe fn input_avg_width(t: &CTwoPlan, e: *const sift_pg_base::sys::pg::Expr, t
         Ok(w)
     }
 }
-pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f64) -> Result<bool, SiftError> {
+pub(super) fn sift_two_gen_fits(t: &CTwoPlan, cells: f64, groups: f64) -> Result<bool, SiftError> {
     unsafe {
-        let spec = (*t).spec;
+        let spec = t.spec;
         if two_gen_can_spill(&*(spec))? {
             return Ok(true);
         }
@@ -121,8 +121,8 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
         if !has_gen_key {
             let est = c_try(|| {
                 estimate_num_groups(
-                    (*t).root.cast(),
-                    (*t).group_exprs.cast(),
+                    t.root.cast(),
+                    t.group_exprs.cast(),
                     cells.max(1.0),
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -134,7 +134,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
             [CTwoGenKeyMeta { is_generic: false, is_text: false, typbyval: true, avg_width: 0 }; SIFT_AGG_MAX_KEYS];
         for i in 0..(&*spec).keys.len() {
             let k = (*spec).keys.as_ptr().add(i);
-            let e = list_nth_ptr(((*t).inputs).cast::<PgList>().as_ref(), i32::from((*k).attno) - 1);
+            let e = list_nth_ptr(t.inputs.cast::<PgList>().as_ref(), i32::from((*k).attno) - 1);
             let typid = c_try(|| getBaseType(exprType(e.cast())))?;
             let is_gen = sift_agg_key_generic(&*spec, &*k);
             let bv = if is_gen { pg_type_len_byval(typid)?.1 } else { true };
@@ -142,7 +142,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
                 is_generic: is_gen,
                 is_text: crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT,
                 typbyval: bv,
-                avg_width: input_avg_width(&*(t), e.cast(), typid)?,
+                avg_width: input_avg_width(t, e.cast(), typid)?,
             };
         }
         Ok(sift_rs_two_gen_fits_generic(
@@ -265,10 +265,7 @@ unsafe fn dead_lookup_probe_cost(
         Ok(best)
     }
 }
-pub(super) unsafe fn sift_two_cohort_worth_stored(
-    t: *const CTwoPlan,
-    stored_arms: *const PgList,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn sift_two_cohort_worth_stored(t: &CTwoPlan, stored_arms: *const PgList) -> Result<bool, SiftError> {
     unsafe {
         let mut stored_specs = [None; 64];
         let mut first_group: *const c_void = ptr::null();
@@ -278,7 +275,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
                 break;
             }
             let si = si as usize;
-            let arm = &*(*t).arm.add(si);
+            let arm = &*t.arm.add(si);
             let (g, sp, rd) = super::ops::inspect_path(arm.path.cast(), !arm.id.is_null())?;
             if rd == TWO_ARM_STORED && sp.is_some() {
                 if first_group.is_null() {
@@ -298,7 +295,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             return Ok(true);
         };
         let star_sel = two_arm_star_sel(first_group.cast(), sp0)?;
-        let probe_cost = dead_lookup_probe_cost((*t).root, first_group, &stored_specs[..nstored])?;
+        let probe_cost = dead_lookup_probe_cost(t.root, first_group, &stored_specs[..nstored])?;
         c_try(|| worth_fn(stored_specs.as_ptr().cast(), nstored as i32, star_sel, probe_cost))
     }
 }

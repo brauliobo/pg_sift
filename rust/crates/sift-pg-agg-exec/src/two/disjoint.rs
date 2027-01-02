@@ -67,7 +67,7 @@ unsafe fn spine_key_in_common_inputs(
         Ok(false)
     }
 }
-unsafe fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32) -> Result<bool, SiftError> {
+fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32) -> Result<bool, SiftError> {
     unsafe {
         if !d.match_quals.is_null() || !t.post_quals.is_null() || d.spine_keys.is_null() {
             return Ok(false);
@@ -116,7 +116,7 @@ unsafe fn spine_join_keys_in_common(t: &CTwoPlan, d: &CTwoDim, common_mask: u32)
         Ok(true)
     }
 }
-unsafe fn arm_id_attno(t: &CTwoPlan, arm_idx: c_int) -> Result<c_int, SiftError> {
+fn arm_id_attno(t: &CTwoPlan, arm_idx: c_int) -> Result<c_int, SiftError> {
     unsafe {
         if arm_idx < 0 || arm_idx >= t.narms {
             return Ok(0);
@@ -143,7 +143,7 @@ unsafe fn arm_id_attno(t: &CTwoPlan, arm_idx: c_int) -> Result<c_int, SiftError>
         Ok(0)
     }
 }
-pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Result<*mut PgBitmapset, SiftError> {
+pub fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -> Result<*mut PgBitmapset, SiftError> {
     unsafe {
         *arm_id_attnos = ptr::null_mut();
         for a in 0..t.narms {
@@ -483,10 +483,10 @@ pub unsafe fn two_arm_cost(
         Ok(cost)
     }
 }
-pub unsafe fn two_arms_stream(specs: &[&CSiftAggSpec], narms: c_int) -> Result<bool, SiftError> {
+pub fn two_arms_stream(specs: &[&CSiftAggSpec], narms: c_int) -> Result<bool, SiftError> {
     if specs.len() as c_int != narms || specs.is_empty() {
         return Ok(false);
     }
-    let can_stream = unsafe { super::ops::stream_specs(specs) }?;
+    let can_stream = super::ops::stream_specs(specs)?;
     Ok(can_stream)
 }

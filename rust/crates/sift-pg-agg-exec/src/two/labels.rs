@@ -125,10 +125,9 @@ fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
+fn keys_label(t: &CTwoPlan) -> Result<*mut u8, SiftError> {
     let mut keys: *mut u8 = ptr::null_mut();
     unsafe {
-        let t = &*t;
         let nk = (*t.spec).keys.count();
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).take(nk as usize) {
             let e = stripped(u64_p(node_fields::target(live(te)?)[0]))?;
@@ -154,9 +153,8 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
     }
     Ok(keys)
 }
-unsafe fn outer_key(t: *const CTwoPlan, a: &CTwoArm, g: *mut u8) -> Result<bool, SiftError> {
+unsafe fn outer_key(t: &CTwoPlan, a: &CTwoArm, g: *mut u8) -> Result<bool, SiftError> {
     unsafe {
-        let t = &*t;
         let nk = (*t.spec).keys.count();
         let sg = stripped(g)?;
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).take(nk as usize) {
@@ -173,11 +171,10 @@ unsafe fn outer_key(t: *const CTwoPlan, a: &CTwoArm, g: *mut u8) -> Result<bool,
         Ok(false)
     }
 }
-unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
+fn cells_label(t: &CTwoPlan) -> Result<*mut c_char, SiftError> {
     let mut buf = String::new();
     let mut seen: *mut u8 = ptr::null_mut();
     unsafe {
-        let t = &*t;
         for k in 0..(t.narms as usize) {
             let a = t.arm.add(k);
             let a = &*a;
@@ -210,13 +207,12 @@ unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
     }
     alloc_null_safe_cstr(&buf)
 }
-unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError> {
+unsafe fn cell_read(t: &CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError> {
     unsafe {
         let arg = if !arg_in.is_null() { stripped(arg_in)? } else { ptr::null_mut() };
         if arg.is_null() || node_tag(PgRef::from_raw(arg.cast())) != PWT_TAG_VAR {
             return Ok(3);
         }
-        let t = &*t;
         let narms = t.narms as usize;
         let mut states = vec![0u8; narms.max(1)];
         for (k, st) in states.iter_mut().enumerate().take(narms) {
@@ -259,7 +255,7 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError
         Ok(sift_rs_two_reduce_cell_read(&states[..t.narms.max(0) as usize]))
     }
 }
-unsafe fn agg_label(t: *const CTwoPlan, n: *mut u8) -> Result<*mut c_char, SiftError> {
+unsafe fn agg_label(t: &CTwoPlan, n: *mut u8) -> Result<*mut c_char, SiftError> {
     unsafe {
         let is_agg = node_tag(PgRef::from_raw(n.cast())) == PWT_TAG_AGGREF;
         let (aggstar, has_dist, fnoid, arg) = if is_agg {
@@ -285,13 +281,12 @@ unsafe fn agg_label(t: *const CTwoPlan, n: *mut u8) -> Result<*mut c_char, SiftE
         alloc_null_safe_cstr(s)
     }
 }
-pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut PgList, SiftError> {
+pub(super) fn sift_two_labels(t: &CTwoPlan) -> Result<*mut PgList, SiftError> {
     unsafe {
         let kl = keys_label(t)?;
         let cl_s = cells_label(t)?;
         let cl = c_try(|| makeString(cl_s))?;
         let mut al: *mut u8 = ptr::null_mut();
-        let t = &*t;
         let nk = (&*t.spec).keys.len();
         let na = (&*t.spec).calls.len();
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).skip(nk).take(na) {
@@ -303,9 +298,8 @@ pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut PgList, 
         c_try(|| lappend(lappend(lappend(ptr::null_mut(), kl.cast()), cl.cast()), al.cast()))
     }
 }
-pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftError> {
+pub(super) fn sift_two_plan_sort(t: &mut CTwoPlan) -> Result<(), SiftError> {
     unsafe {
-        let t = &mut *t;
         let rt_f = node_fields::root(live(t.root)?);
         let rt_e = node_fields::grouping(live(t.root)?);
         let qf = node_fields::query_properties(live(u64_p::<u8>(rt_f[0]))?);
@@ -376,7 +370,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
         Ok(())
     }
 }
-pub(super) unsafe fn sift_two_dist_fuse_key(t: *mut CTwoPlan, a: *const u8, typid: u32) -> Result<i16, SiftError> {
+pub(super) unsafe fn sift_two_dist_fuse_key(t: &mut CTwoPlan, a: *const u8, typid: u32) -> Result<i16, SiftError> {
     unsafe {
         if !sift_agg_two::plan_cost::dist_fuse_class_ok(crate::common::agg_class_of_oid(typid)) {
             return Ok(0);
@@ -400,7 +394,6 @@ pub(super) unsafe fn sift_two_dist_fuse_key(t: *mut CTwoPlan, a: *const u8, typi
         if bt != typid || c_try(|| contain_volatile_functions(base.cast()))? {
             return Ok(0);
         }
-        let t = &mut *t;
         for (i, seen) in list_iter_ptr::<u8>(t.dist_bases.cast()).enumerate() {
             if c_try(|| equal(seen.cast(), base.cast()))? {
                 return Ok((i + 1) as i16);

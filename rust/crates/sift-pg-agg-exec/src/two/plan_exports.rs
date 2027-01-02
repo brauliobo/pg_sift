@@ -247,7 +247,7 @@ pub fn sift_rs_two_find_per_gran_pair(
     *sub_ecol_out = ecol;
     true
 }
-pub unsafe fn sift_rs_two_arm_stored_cells(
+pub fn sift_rs_two_arm_stored_cells(
     arm_rows: f64,
     stored: f64,
     gran_rows: f64,

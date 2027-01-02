@@ -22,7 +22,7 @@ use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntr
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{AGG_REFUSE_GROUP_MEMORY, AGG_REFUSE_NONE};
 use sift_pg_base::sys::pg_layout;
-unsafe fn spine_private(t: &CTwoPlan) -> Result<*mut c_void, SiftError> {
+fn spine_private(t: &CTwoPlan) -> Result<*mut c_void, SiftError> {
     unsafe {
         if t.ndims == 0 {
             return Ok(ptr::null_mut());

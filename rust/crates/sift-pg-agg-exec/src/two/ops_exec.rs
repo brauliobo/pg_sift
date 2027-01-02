@@ -53,10 +53,10 @@ pub(super) unsafe fn find_arm_agg_st(mut p: *mut u8) -> Result<*mut u8, SiftErro
     }
     Ok(ptr::null_mut())
 }
-unsafe fn two_custom_ps(st_ptr: super::abi::TwoState<'_>) -> Result<*mut u8, SiftError> {
+fn two_custom_ps(st_ptr: super::abi::TwoState<'_>) -> Result<*mut u8, SiftError> {
     Ok(unsafe { sift_pg_base::sys::pg_css_custom_ps(st_ptr.as_ptr().cast()) }.cast())
 }
-pub(super) unsafe fn store_dimension(
+pub(super) fn store_dimension(
     slot: &sift_abi::HostSlot,
     source: Option<&sift_abi::HostSlot>,
     offset: usize,
@@ -386,7 +386,7 @@ pub(super) unsafe fn run_stream(
         .cast())
     }
 }
-pub(super) unsafe fn init_groups(state: super::abi::TwoState<'_>) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
+pub(super) fn init_groups(state: super::abi::TwoState<'_>) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     unsafe {
         let st_p = state_tail(state);
         let css_i = fast_scan(&*state.as_ptr().cast());
@@ -398,7 +398,7 @@ pub(super) unsafe fn init_groups(state: super::abi::TwoState<'_>) -> Result<sift
         Ok(guard)
     }
 }
-pub(super) unsafe fn stream_fallback(state: super::abi::TwoState<'_>) -> Result<*mut u8, SiftError> {
+pub(super) fn stream_fallback(state: super::abi::TwoState<'_>) -> Result<*mut u8, SiftError> {
     unsafe {
         let st_p = state_tail(state);
         let css_i = fast_scan(&*state.as_ptr().cast());
@@ -553,7 +553,7 @@ pub(super) unsafe fn compile_grouping(
         Ok(ok)
     }
 }
-pub(super) unsafe fn dimension_widths(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
+pub(super) fn dimension_widths(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
@@ -589,11 +589,7 @@ pub(super) unsafe fn init_slot(
         Ok(())
     }
 }
-unsafe fn next_group(
-    st: &crate::two::abi::CTwoStateTail,
-    slot: &sift_abi::HostSlot,
-    at: &mut i32,
-) -> Result<bool, SiftError> {
+fn next_group(st: &crate::two::abi::CTwoStateTail, slot: &sift_abi::HostSlot, at: &mut i32) -> Result<bool, SiftError> {
     unsafe {
         let raw = slot.as_ptr().cast();
         let vals = sift_pg_base::pg::exec::slot_values(raw).cast();
@@ -612,7 +608,7 @@ unsafe fn next_group(
         }
     }
 }
-pub(super) unsafe fn next_row(state: super::abi::TwoState<'_>) -> Result<*mut u8, SiftError> {
+pub(super) fn next_row(state: super::abi::TwoState<'_>) -> Result<*mut u8, SiftError> {
     unsafe {
         let st = state_tail(state);
         let css = fast_scan(&*state.as_ptr().cast());
@@ -638,7 +634,7 @@ pub(super) unsafe fn next_row(state: super::abi::TwoState<'_>) -> Result<*mut u8
         Ok(if got { sl.cast() } else { ptr::null_mut() })
     }
 }
-pub(super) unsafe fn end_arms(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
+pub(super) fn end_arms(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
@@ -649,7 +645,7 @@ pub(super) unsafe fn end_arms(state: super::abi::TwoState<'_>) -> Result<(), Sif
         Ok(())
     }
 }
-pub(super) unsafe fn shutdown_arms(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
+pub(super) fn shutdown_arms(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
         for arm in list_iter_ptr::<u8>(st_p.arms.cast()) {
@@ -658,7 +654,7 @@ pub(super) unsafe fn shutdown_arms(state: super::abi::TwoState<'_>) -> Result<()
         Ok(())
     }
 }
-pub(super) unsafe fn rescan_arms(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
+pub(super) fn rescan_arms(state: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
         let ps: *mut c_void = state.as_ptr().cast();

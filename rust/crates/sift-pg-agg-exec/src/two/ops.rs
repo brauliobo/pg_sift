@@ -184,7 +184,7 @@ pub(super) unsafe fn dimension_info(
 pub(super) unsafe fn path_costs(path: *const sift_abi::PgNode) -> (f64, f64) {
     unsafe { (path_rows_get(path), path_total_get(path)) }
 }
-pub(super) unsafe fn arm_children_cost(cp: core::ptr::NonNull<c_void>, ispec: &CSiftAggSpec) -> Result<f64, SiftError> {
+pub(super) fn arm_children_cost(cp: core::ptr::NonNull<c_void>, ispec: &CSiftAggSpec) -> Result<f64, SiftError> {
     unsafe {
         let ext = ispec.ext;
         if ext.is_null() || (*ext).ndims <= 0 {
@@ -380,7 +380,7 @@ pub(super) fn scope_cost(spec: &CSiftAggSpec, rows: f64) -> Result<(f64, f64, u3
     let (cost, oid) = if share > 0.0 { read_cost(spec, ops, rows, share)? } else { (0.0, 0) };
     Ok((share, cost, oid))
 }
-pub(super) unsafe fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), SiftError> {
+pub(super) fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), SiftError> {
     unsafe {
         let eligible = spec.derived_list_preagg != 0
             || spec.derived_preagg != 0
@@ -392,7 +392,7 @@ pub(super) unsafe fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), Sif
 pub(super) fn stored_cost(spec: &CSiftAggSpec, cells: f64, share: f64) -> Result<(f64, u32), SiftError> {
     read_cost(spec, preagg_ops(spec)?, cells, share)
 }
-pub(super) unsafe fn stream_specs(specs: &[&CSiftAggSpec]) -> Result<bool, SiftError> {
+pub(super) fn stream_specs(specs: &[&CSiftAggSpec]) -> Result<bool, SiftError> {
     unsafe {
         let first = &*specs[0];
         let ops = c_try(|| sift_store_ops_for_oid(first.relid, first.is_table))?
@@ -447,10 +447,8 @@ pub(super) unsafe fn dimension_cost(arms: *mut PgList, input: *mut c_void) -> Re
     }
 }
 pub(super) fn exceeds_budget(t: &CTwoPlan, cells: f64, groups: f64) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(crate::generic::exports::sift_agg_spec_has_gen(t.spec.cast())
-            && !super::stored_cost::sift_two_gen_fits(t, cells, groups)?)
-    }
+    Ok(crate::generic::exports::sift_agg_spec_has_gen(t.spec.cast())
+        && !super::stored_cost::sift_two_gen_fits(t, cells, groups)?)
 }
 pub(super) unsafe fn fold_cost(
     t: &CTwoPlan,

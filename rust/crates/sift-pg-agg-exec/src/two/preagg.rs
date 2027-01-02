@@ -86,7 +86,7 @@ unsafe fn preagg_arm_plan(
         Ok(true)
     }
 }
-unsafe fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: &mut CTwoHash) -> Result<bool, SiftError> {
+fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: &mut CTwoHash) -> Result<bool, SiftError> {
     unsafe {
         if sift_two_hash_unique_keys(hash) {
             return Ok(true);

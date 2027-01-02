@@ -89,7 +89,7 @@ unsafe extern "C" {
         cov: *const SiftTwoCoverage,
     ) -> *mut sift_abi::handles::TwoFold;
 }
-unsafe fn commit_arm_fold(st: super::abi::TwoState<'_>, afold: &mut super::fold::TwoFold) -> Result<(), SiftError> {
+fn commit_arm_fold(st: super::abi::TwoState<'_>, afold: &mut super::fold::TwoFold) -> Result<(), SiftError> {
     unsafe {
         super::fold::sift_rs_two_fold_finish(afold)?;
         let tail = state_tail(st);
@@ -298,7 +298,7 @@ unsafe fn cohort_star_shareable(lead: *mut c_void, cand: *mut c_void) -> Result<
     }
 }
 fn set_fallback_reason(st: super::abi::TwoState<'_>, reason: &'static core::ffi::CStr) {
-    let tail = unsafe { state_tail(st) };
+    let tail = state_tail(st);
     if tail.fallback_reason.is_null() {
         tail.fallback_reason = reason.as_ptr().cast_mut();
     }

@@ -64,7 +64,7 @@ unsafe extern "C" fn fold_spilled_pair(arg: *mut c_void, cell: *mut sift_abi::Ho
         }
     }
 }
-pub unsafe fn two_fold_unmatched(
+pub fn two_fold_unmatched(
     st_ptr: super::abi::TwoState<'_>,
     fold: &mut TwoFold,
     hash: &mut CTwoHash,
@@ -89,7 +89,7 @@ pub unsafe fn two_fold_unmatched(
         res
     }
 }
-pub unsafe fn two_fold_hashed(
+pub fn two_fold_hashed(
     st_ptr: super::abi::TwoState<'_>,
     fold: &mut TwoFold,
     hash: &mut CTwoHash,
@@ -203,7 +203,7 @@ unsafe fn probe_dims(
         Ok(())
     }
 }
-pub unsafe fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Result<(), SiftError> {
+pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
         if st.ndims == 0 {

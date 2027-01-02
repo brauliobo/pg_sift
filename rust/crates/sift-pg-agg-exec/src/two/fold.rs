@@ -162,7 +162,7 @@ pub unsafe fn sift_two_fold_direct_value(
         true
     }
 }
-unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
+fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         match inp.vtype as u32 {
             SVEC_I32 => {
@@ -188,7 +188,7 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftEr
         Ok(())
     }
 }
-unsafe fn put_input(inp: &mut TwoIn, row: u16, d: usize, isnull: bool) -> Result<(), sift_host::SiftError> {
+fn put_input(inp: &mut TwoIn, row: u16, d: usize, isnull: bool) -> Result<(), sift_host::SiftError> {
     if row == 0 {
         inp.valid = [0; SIFT_VEC_WORDS];
         inp.all_valid = true;
@@ -198,9 +198,9 @@ unsafe fn put_input(inp: &mut TwoIn, row: u16, d: usize, isnull: bool) -> Result
         return Ok(());
     }
     inp.valid[(row >> 6) as usize] |= 1u64 << (row & 63);
-    unsafe { put_val(inp, row, d) }
+    put_val(inp, row, d)
 }
-unsafe fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
+fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = f.n;
         if n == 0 {
@@ -336,7 +336,7 @@ pub struct SiftRsTwoFoldMergeVecsArgs<'a> {
     pub cells: u64,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs<'_>) -> SiftStatus {
+pub fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs<'_>) -> SiftStatus {
     let SiftRsTwoFoldMergeVecsArgs { n, cells, err, .. } = args;
     let res = (|| -> Result<(), sift_host::SiftError> {
         unsafe {
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs<'_>) 
     })();
     unsafe { crate::common::status(res, err) }
 }
-unsafe fn fold_row_in_bcx(
+fn fold_row_in_bcx(
     f: &mut TwoFold,
     eval_input: impl Fn(&mut TwoFold, usize) -> Result<(usize, bool), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_two_fold_cell(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { two_fold_cell(f, cell.cast(), spine.cast()) }
 }
-pub unsafe fn sift_rs_two_fold_finish(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_two_fold_finish(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
     unsafe {
         flush_fold(f)?;
         sift_r3_tf_group_finish(f)?;

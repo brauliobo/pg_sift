@@ -73,7 +73,7 @@ pub fn two_spill_nparts(expect: u64, budget: u64) -> u32 {
     let cap = u64::from(SIFT_SPILL_MIN_PARTS).max(budget / (2 * 8192)) as u32;
     n.min(cap)
 }
-pub unsafe fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
+pub fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
     let nb = ((h.nrows.max(1) as u64) * 2).next_power_of_two();
     h.mask = nb - 1;
     h.unique_keys = true;
@@ -97,7 +97,7 @@ pub unsafe fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
     h.at = -1;
     Ok(())
 }
-unsafe fn new_spill_set(h: &CTwoHash) -> Result<*mut c_void, SiftError> {
+fn new_spill_set(h: &CTwoHash) -> Result<*mut c_void, SiftError> {
     let cx = unsafe { McxtRef::from_raw(h.cx) };
     Ok(cx.own(SpillPartitions::new(h.nparts)?)?.as_opaque())
 }
@@ -234,7 +234,7 @@ pub unsafe fn two_hash_probe(h: &mut CTwoHash, cell: *mut sift_abi::HostSlot) ->
     }
     Ok(())
 }
-pub unsafe fn two_hash_next(h: &mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
+pub fn two_hash_next(h: &mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
     unsafe {
         while h.at >= 0 {
             let idx = h.at as usize;
@@ -317,7 +317,7 @@ pub unsafe fn sift_two_hash_collid(h: &CTwoHash, k: i32) -> u32 {
 pub unsafe fn sift_two_hash_mark_matched(h: &mut CTwoHash, idx: i64) {
     unsafe { (*h.row.add(idx as usize)).matched = true };
 }
-pub unsafe fn sift_two_hash_slot_at(h: &mut CTwoHash, row: i64) -> *mut sift_abi::HostSlot {
+pub fn sift_two_hash_slot_at(h: &mut CTwoHash, row: i64) -> *mut sift_abi::HostSlot {
     unsafe {
         let r = h.row.add(row as usize);
         let r = &mut *r;
@@ -325,7 +325,7 @@ pub unsafe fn sift_two_hash_slot_at(h: &mut CTwoHash, row: i64) -> *mut sift_abi
         sift_r3_th_store_slot(&*h, r).as_ptr()
     }
 }
-pub unsafe fn sift_two_hash_unmatched(h: &mut CTwoHash) -> *mut sift_abi::HostSlot {
+pub fn sift_two_hash_unmatched(h: &mut CTwoHash) -> *mut sift_abi::HostSlot {
     unsafe {
         h.at += 1;
         while h.at < h.nrows {
@@ -356,7 +356,7 @@ pub unsafe fn sift_two_hash_row_at(
         sift_r3_th_store_slot(&*h, r).as_ptr()
     }
 }
-pub unsafe fn sift_two_hash_close(h: &mut CTwoHash) {
+pub fn sift_two_hash_close(h: &mut CTwoHash) {
     unsafe {
         drop([take_spill_set(h.spill), take_spill_set(h.cell_spill)]);
         if !h.record.is_null() {

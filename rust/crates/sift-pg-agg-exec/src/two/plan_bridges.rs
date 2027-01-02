@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_two_mapping_entity_dim(
     let kdims: [i32; SIFT_STAR_MAX_KEYS] = core::array::from_fn(|i| ks[i].dim);
     two_mapping_entity_dim(key_mask, &srcs, &kdims, SIFT_STAR_MAX_DIMS as i32, dims)
 }
-pub unsafe fn sift_rs_two_arm_summary_oid(ispec: &CSiftAggSpec) -> u32 {
+pub fn sift_rs_two_arm_summary_oid(ispec: &CSiftAggSpec) -> u32 {
     unsafe {
         let sp = ispec;
         if !sp.route.is_null() {
@@ -253,7 +253,7 @@ pub unsafe fn sift_two_xdim_keys_match(
         )
     }
 }
-pub unsafe fn sift_rs_two_inner_header_ok(
+pub fn sift_rs_two_inner_header_ok(
     inner: Option<&CSiftAggSpec>,
     allow_vqual: bool,
     allow_month: bool,
@@ -300,11 +300,7 @@ pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
         true
     }
 }
-pub unsafe fn sift_rs_two_plan_header_ok(
-    outer: Option<&CSiftAggSpec>,
-    inner: Option<&CSiftAggSpec>,
-    allow_ext: bool,
-) -> bool {
+pub fn sift_rs_two_plan_header_ok(outer: Option<&CSiftAggSpec>, inner: Option<&CSiftAggSpec>, allow_ext: bool) -> bool {
     let (Some(o), Some(i)) = (outer, inner) else { return false };
     two_plan_header_ok(
         allow_ext,
@@ -349,7 +345,7 @@ pub struct SiftRsTwoCoversAllArgs {
     pub lookup_group_pay: *const u32,
     pub outer_lookup_pay: *const u32,
 }
-pub unsafe fn sift_rs_two_covers_all(
+pub fn sift_rs_two_covers_all(
     SiftRsTwoCoversAllArgs {
         inner_elem,
         common_elem,

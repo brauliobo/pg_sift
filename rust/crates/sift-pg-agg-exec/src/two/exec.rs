@@ -44,7 +44,7 @@ pub unsafe fn sift_two_note_inner_group(st_ptr: super::abi::TwoState<'_>, g: *co
         st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g_r));
     }
 }
-pub unsafe fn sift_two_drop_fold(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftError> {
+pub fn sift_two_drop_fold(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
         if !st.group.is_null() {
@@ -54,7 +54,7 @@ pub unsafe fn sift_two_drop_fold(st_ptr: super::abi::TwoState<'_>) -> Result<(),
         Ok(())
     }
 }
-pub unsafe fn two_open_fold_inner(st_ptr: super::abi::TwoState<'_>) -> Result<*mut TwoFold, SiftError> {
+pub fn two_open_fold_inner(st_ptr: super::abi::TwoState<'_>) -> Result<*mut TwoFold, SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
         let descriptor = sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(st_ptr.as_ptr().cast()));
@@ -106,7 +106,7 @@ pub unsafe fn sift_two_drain_inner_group(
 ) {
     pg_run_void(|| unsafe { drain_inner_group_inner(st_ptr, sub.cast(), css.cast(), igroup, hash, fold) });
 }
-unsafe fn sort_groups(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftError> {
+fn sort_groups(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
         let n = list_len(st.sort.cast::<PgList>().as_ref());
@@ -172,7 +172,7 @@ unsafe fn two_run(st_ptr: super::abi::TwoState<'_>, estate: *mut PgExecutorState
         Ok(())
     }
 }
-unsafe fn two_reset(st_ptr: super::abi::TwoState<'_>) {
+fn two_reset(st_ptr: super::abi::TwoState<'_>) {
     unsafe {
         let st = state_tail(st_ptr);
         if !st.sorted.is_null() {
