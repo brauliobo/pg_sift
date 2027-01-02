@@ -166,36 +166,93 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_lookup(r: *mut expr::F2AsLookup);
     pub(crate) fn sift_f2as_row(r: *mut expr::F2AsRow);
 }
+unsafe extern "C" fn f2as_ord_sink_cb(a: *mut u8, b: *const crate::leaf::pg::CF2Batch) {
+    unsafe {
+        sift_pg_base::pg::frame::global::call(|eb| crate::scan::ord_cursor::sift_r3_rs_ord_sink(a.cast(), b, eb))
+    };
+}
+pub(crate) unsafe extern "C" fn f2as_arms_consume_cb(c: *mut u8, arm: c_int, m: *const u64, na: u16) {
+    unsafe {
+        sift_pg_base::pg::frame::global::call(|eb| {
+            crate::source::scan_arms::sift_r3_rs_arms_consume(c.cast(), arm, m, na, eb)
+        })
+    };
+}
+unsafe extern "C" fn f2as_arms_sink_cb(a: *mut u8, b: Option<&crate::leaf::pg::CF2Batch>) {
+    let Some(b) = b else { return };
+    unsafe {
+        sift_pg_base::pg::frame::global::call(|eb| crate::source::scan_arms::sift_r3_rs_arms_sink(a.cast(), b, eb))
+    };
+}
+pub(crate) unsafe extern "C" fn f2as_arms_mask_cb(c: *mut u8, arm: c_int, l: *const u64, o: *mut u64) -> u16 {
+    let mut r = 0u16;
+    unsafe {
+        sift_pg_base::pg::frame::global::call(|eb| {
+            crate::source::scan_arms::sift_r3_rs_arms_mask(c.cast(), arm, l, o, &mut r, eb)
+        })
+    };
+    r
+}
+unsafe extern "C" fn f2as_hybrid_sink_cb(a: *mut u8, b: *const u8) {
+    unsafe { sift_r3_rs_cb_dispatch(1, a.cast(), b.cast_mut().cast(), ptr::null_mut(), ptr::null_mut(), 0) };
+}
+unsafe extern "C" fn f2as_store_unit_cb(a: *mut u8, st: *mut u8, e: *const u8, tv: *const u8, _v: u64, d: *const u8) {
+    unsafe { sift_r3_rs_cb_dispatch(2, a.cast(), st.cast(), e.cast_mut().cast(), tv.cast_mut().cast(), d as u64) };
+}
+unsafe extern "C" fn f2as_ord_release_cb(a: *mut u8) {
+    unsafe { sift_r3_rs_cb_dispatch(3, a.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) };
+}
+unsafe extern "C" fn f2as_pin_slot_cb(a: *mut u8) {
+    unsafe { sift_r3_rs_cb_dispatch(4, a.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) };
+}
+unsafe extern "C" fn f2as_sort_put_key_cb(s: *mut u8, k: u64) {
+    unsafe { sift_r3_rs_cb_dispatch(6, s.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), k) };
+}
+unsafe extern "C" fn f2as_key_leaf_cb(
+    idx: Option<&sift_abi::HostRel>,
+    att: c_int,
+    k: *const core::ffi::c_char,
+    len: c_int,
+) -> c_int {
+    let Some(idx) = idx else { return -1 };
+    unsafe {
+        let rel = sift_pg_f2_storage::storage::root::rel::rel::sift_f2_rel(idx.as_ptr());
+        sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf(rel, att, k, len)
+    }
+}
+unsafe extern "C" fn f2as_ord_row_qcmp(a: *const u8, b: *const u8, arg: *mut u8) -> c_int {
+    unsafe { crate::scan::ord_cursor::ord_row_cmp(arg.cast(), a.cast(), b.cast()) }
+}
+extern "C" fn f2as_vm_trusted_cb(arg: Option<&mut crate::scan::batch::bridge::CF2AggCtx>) -> bool {
+    let Some(c) = arg else { return false };
+    core::sync::atomic::fence(core::sync::atomic::Ordering::Acquire);
+    let untrusted = unsafe {
+        let mvcc = !c.snap.is_null()
+            && (*c.snap.cast::<sift_pg_sys::pg::SnapshotData>()).snapshot_type
+                == sift_pg_sys::pg::SnapshotType::SNAPSHOT_MVCC;
+        !mvcc
+            || sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_manifest_now(&*c.index) != (*c.plan).manifest_version
+    };
+    c.vm_untrusted |= untrusted;
+    !c.vm_untrusted
+}
 #[inline]
 pub(crate) fn cbs_main() -> [*mut c_void; 10] {
-    let mut callbacks = [ptr::null_mut(); 10];
-    let _ = unsafe {
-        crate::leaf::pg_req::scan::sift_pg_f2scan_agg_preagg_try_granule(
-            &raw mut callbacks[0],
-            &raw mut callbacks[1],
-            &raw mut callbacks[2],
-            &raw mut callbacks[3],
-            &raw mut callbacks[4],
-            &raw mut callbacks[5],
-            &raw mut callbacks[6],
-            &raw mut callbacks[7],
-            &raw mut callbacks[8],
-            &raw mut callbacks[9],
-            &mut SiftErrBuf::default(),
-        )
-    };
-    callbacks
+    [
+        f2as_ord_sink_cb as *const () as *mut c_void,
+        f2as_arms_sink_cb as *const () as *mut c_void,
+        crate::leaf::trampolines::sift_f2_agg_sink as *const () as *mut c_void,
+        crate::preagg::core::granule::sift_agg_preagg_try_granule as *const () as *mut c_void,
+        f2as_hybrid_sink_cb as *const () as *mut c_void,
+        f2as_store_unit_cb as *const () as *mut c_void,
+        f2as_ord_release_cb as *const () as *mut c_void,
+        f2as_pin_slot_cb as *const () as *mut c_void,
+        f2as_key_leaf_cb as *const () as *mut c_void,
+        f2as_sort_put_key_cb as *const () as *mut c_void,
+    ]
 }
 pub(crate) fn cbs_main2() -> [*mut c_void; 2] {
-    let mut callbacks = [ptr::null_mut(); 2];
-    let _ = unsafe {
-        crate::leaf::pg_req::scan::sift_pg_f2scan_value(
-            &raw mut callbacks[0],
-            &raw mut callbacks[1],
-            &mut SiftErrBuf::default(),
-        )
-    };
-    callbacks
+    [f2as_vm_trusted_cb as *const () as *mut c_void, f2as_ord_row_qcmp as *const () as *mut c_void]
 }
 pub(crate) fn cbs_ext() -> expr::F2AsCosts {
     let mut r = expr::F2AsCosts { ..Default::default() };

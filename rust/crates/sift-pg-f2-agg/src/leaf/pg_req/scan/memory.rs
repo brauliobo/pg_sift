@@ -6,17 +6,20 @@ use sift_pg_base::pg_try_status_fns;
 
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_memory_context_mem_allocated(p_0: *mut *mut sift_abi::HostMemCtx, u64_0: *mut u64);
-    pub(crate) fn sift_pg_f2scan_relation_get_descr(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::PgTupleDesc, p_2: *mut *mut sift_abi::PgList, p_3: *mut *mut core::ffi::c_char, p_4: *mut *mut c_void, p_5: *mut *mut i16, b_0: bool, u32_0: *mut u32, u32_1: *mut u32, u32_2: *mut u32, u32_3: *mut u32, u64_0: *mut u64, i32_1: *mut i32);
-    pub(crate) fn sift_pg_f2scan_agg_preagg_try_granule(p_0: *mut *mut c_void, p_1: *mut *mut c_void, p_2: *mut *mut c_void, p_3: *mut *mut c_void, p_4: *mut *mut c_void, p_5: *mut *mut c_void, p_6: *mut *mut c_void, p_7: *mut *mut c_void, p_8: *mut *mut c_void, p_9: *mut *mut c_void);
-    pub(crate) fn sift_pg_f2scan_value(p_0: *mut *mut c_void, p_1: *mut *mut c_void);
     pub(crate) fn sift_pg_f2scan_col_amcanreturn(p_0: *mut sift_abi::HostRel, b_0: *mut bool, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_rel_must_exist(u32_0: *mut u32);
-    pub(crate) fn sift_pg_f2scan_col_plan_memo(p_0: *mut *mut sift_abi::HostMemCtx, p_1: *mut *mut sift_pg_sys::pg::HTAB, u64_0: u64);
-    pub(crate) fn sift_pg_f2scan_col_plan_memo_find_rel(p_0: *mut sift_pg_sys::pg::HTAB, p_1: *mut *mut c_void, b_0: bool, u32_0: u32, u32_1: *mut u32, u64_0: *mut u64);
-    pub(crate) fn sift_pg_f2scan_col_plan_rel_key(p_0: *mut sift_pg_sys::pg::HTAB, p_1: *mut *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPlanRelKey, b_0: bool, u32_0: u32);
-    pub(crate) fn sift_pg_f2scan_pdel_lookup(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPendDelIndex);
-    pub(crate) fn sift_pg_f2scan_f2_pin_slot_attach(p_0: *mut sift_abi::handles::SiftF2PartPin, p_1: *mut sift_abi::handles::SiftF2PinSlot, p_2: *mut sift_abi::handles::SiftF2PartPin);
     pub(crate) fn sift_pg_f2scan_f2_view_part_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut sift_abi::handles::SiftF2Store, p_3: *mut *mut sift_abi::handles::SiftPart, b_0: bool, u32_0: u32);
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct CPlanRelKey {
+    relid: u32,
+    is_table: bool,
+    zero: [u8; 3],
+}
+sift_pg_base::pg_backend_local! {
+    static STATS_HT: core::cell::Cell<(*mut sift_pg_sys::pg::HTAB, u64)> = const { core::cell::Cell::new((ptr::null_mut(), 0)) };
 }
 
 pg_try_status_fns! {
@@ -125,6 +128,88 @@ pg_try_status_fns! {
             let _ = sift_pg_f2_storage::manifest::mf::rt_tail::sift_part_tail_read_ver(&*p_0, &*p_1.cast(), 0, &mut tv);
             tv.l0_head
         };
+    };
+    pub(crate) sift_pg_f2scan_relation_get_descr(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::PgTupleDesc, p_2: *mut *mut sift_abi::PgList, p_3: *mut *mut core::ffi::c_char, p_4: *mut *mut c_void, p_5: *mut *mut i16, b_0: bool, u32_0: *mut u32, u32_1: *mut u32, u32_2: *mut u32, u32_3: *mut u32, u64_0: *mut u64, i32_1: *mut i32) => {
+        let rel = p_0.cast::<sift_pg_sys::pg::RelationData>();
+        let r = &*rel;
+        *p_1 = r.rd_att.cast();
+        *p_2 = sift_pg_sys::pg::RelationGetIndexPredicate(rel).cast();
+        *p_3 = (*r.rd_rel).relname.data.as_mut_ptr();
+        *p_4 = r.rd_options.cast();
+        *p_5 = if r.rd_index.is_null() { ptr::null_mut() } else { (*r.rd_index).indkey.values.as_mut_ptr() };
+        *u32_0 = r.rd_id;
+        *u32_1 = if r.rd_index.is_null() { 0 } else { (*r.rd_index).indrelid };
+        *u32_2 = (*r.rd_rel).relpages as u32;
+        *u32_3 = (*r.rd_rel).relallvisible as u32;
+        *i32_1 = i32::from((*r.rd_rel).relkind);
+        *u64_0 = if b_0 { u64::from(sift_pg_sys::pg::RelationGetNumberOfBlocksInFork(rel, sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM)) } else { 0 };
+    };
+    pub(crate) sift_pg_f2scan_col_plan_memo(p_0: *mut *mut sift_abi::HostMemCtx, p_1: *mut *mut sift_pg_sys::pg::HTAB, u64_0: u64) => {
+        let mut mp = 0u64;
+        let mcx = sift_pg_f2_storage::host::sift_col_plan_memo(&mut mp);
+        *p_0 = mcx;
+        *p_1 = if mcx.is_null() {
+            ptr::null_mut()
+        } else {
+            STATS_HT.with(|cell| {
+                let (mut ht, mut ep) = cell.get();
+                if ep != mp {
+                    let mut ctl: sift_pg_sys::pg::HASHCTL = sift_pg_base::zero::FromZeros::new_zeroed();
+                    ctl.keysize = core::mem::size_of::<CPlanRelKey>();
+                    ctl.entrysize = u64_0 as usize;
+                    ctl.hcxt = mcx.cast();
+                    ht = sift_pg_sys::pg::hash_create(
+                        c"sift planning store stats".as_ptr(),
+                        16,
+                        &ctl,
+                        (sift_pg_sys::pg::HASH_ELEM | sift_pg_sys::pg::HASH_BLOBS | sift_pg_sys::pg::HASH_CONTEXT) as i32,
+                    );
+                    ep = mp;
+                    cell.set((ht, ep));
+                }
+                ht
+            })
+        };
+    };
+    pub(crate) sift_pg_f2scan_col_plan_memo_find_rel(p_0: *mut sift_pg_sys::pg::HTAB, p_1: *mut *mut c_void, b_0: bool, u32_0: u32, u32_1: *mut u32, u64_0: *mut u64) => {
+        let key = CPlanRelKey { relid: u32_0, is_table: b_0, zero: [0; 3] };
+        *u64_0 = sift_pg_sys::pg::SharedInvalidMessageCounter;
+        *u32_1 = sift_pg_sys::pg::GetCurrentCommandId(false);
+        *p_1 = sift_pg_sys::pg::hash_search(p_0, (&raw const key).cast(), sift_pg_sys::pg::HASHACTION::HASH_FIND, ptr::null_mut());
+    };
+    pub(crate) sift_pg_f2scan_col_plan_rel_key(p_0: *mut sift_pg_sys::pg::HTAB, p_1: *mut *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPlanRelKey, b_0: bool, u32_0: u32) => {
+        let mk = CPlanRelKey { relid: u32_0, is_table: b_0, zero: [0; 3] };
+        *p_1 = sift_pg_sys::pg::hash_search(p_0, (&raw const mk).cast(), sift_pg_sys::pg::HASHACTION::HASH_ENTER, ptr::null_mut());
+        ptr::write((*p_2).cast::<CPlanRelKey>(), mk);
+    };
+    pub(crate) sift_pg_f2scan_pdel_lookup(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut *mut sift_abi::handles::SiftPendDelIndex) => {
+        let px = sift_pg_base::pg::mem::alloc_typed_in::<sift_pg_table::types::CSiftPendDelIndex>(ptr::null_mut(), 1, true);
+        if let Ok(px) = px {
+            (*px).lookup = *(&raw const p_0).cast();
+            (*px).arg = p_1;
+            (*px).tid_max = u64::MAX;
+            (*px).blk_bloom = u64::MAX;
+            *p_2 = px.cast();
+        }
+    };
+    pub(crate) sift_pg_f2scan_f2_pin_slot_attach(p_0: *mut sift_abi::handles::SiftF2PartPin, p_1: *mut sift_abi::handles::SiftF2PinSlot, p_2: *mut sift_abi::handles::SiftF2PartPin) => {
+        let slot = &mut *p_1.cast::<sift_pg_f2_storage::storage::root::stor::gbuf::CGbufPinSlot>();
+        let slot_ptr = p_2.cast::<*mut u8>();
+        if !slot_ptr.is_null() {
+            *slot_ptr = p_0.cast();
+        }
+        slot.pin = p_0.cast();
+        slot.slot = slot_ptr;
+        if !p_0.is_null() {
+            let pin = &mut *p_0.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin>();
+            let holds = (&raw mut pin.holds).cast::<sift_pg_sys::pg::dlist_head>();
+            if (*holds).head.next.is_null() {
+                (*holds).head.next = &raw mut (*holds).head;
+                (*holds).head.prev = &raw mut (*holds).head;
+            }
+            sift_pg_base::pg::dlist::push_last(holds, &raw mut slot.node);
+            pin.ext_holds += 1;
+        }
     };
 }
 

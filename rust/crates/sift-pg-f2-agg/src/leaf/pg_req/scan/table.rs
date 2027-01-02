@@ -5,7 +5,6 @@ use sift_pg_base::pg_try_status_fns;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_preagg_record_unit(p_0: *mut sift_abi::handles::SiftPreaggStored, p_1: *mut sift_pg_base::abi::CSiftPartDesc, i32_1: *mut i32);
-    pub(crate) fn sift_pg_f2scan_agg_fuse_dispatch(p_0: *mut sift_abi::handles::SiftAggFuseCohort, p_1: *mut c_void, p_2: *mut u64, u32_0: u32);
     pub(crate) fn sift_pg_f2scan_f2_scope_member_router(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut sift_abi::handles::SiftColPred, p_3: *mut sift_abi::HostMemCtx, p_4: *mut *mut sift_abi::handles::SiftScopeRouter, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_f2_unnest_open(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftAggSpec, p_2: *mut sift_abi::handles::SiftAggGroup, p_3: *mut sift_abi::HostRel, p_4: *mut sift_abi::HostRel, p_5: *mut sift_pg_sys::pg::ScanKeyData, p_6: *mut sift_abi::HostSnap, p_7: *mut sift_abi::handles::SiftAggScanStats, p_8: *mut sift_abi::handles::SiftAggStarRun, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_f2_unnest_batch(p_0: *mut sift_abi::handles::UnRun, p_1: *mut sift_abi::handles::SiftF2ExtBatch);
@@ -13,6 +12,12 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_derived_list_unlock(p_0: *mut sift_abi::handles::SiftDerivedListPart);
     #[link_name = "sift_pg_f2agg_mem_end"]
     pub(crate) fn sift_pg_f2scan_mem_end(p_0: *mut sift_abi::HostMemTracker);
+}
+
+#[repr(C)]
+struct CAggFuseOps {
+    arm_mask: unsafe extern "C" fn(*mut u8, core::ffi::c_int, *const u64, *mut u64) -> u16,
+    consume: unsafe extern "C" fn(*mut u8, core::ffi::c_int, *const u64, u16),
 }
 
 pg_try_status_fns! {
@@ -76,5 +81,9 @@ pg_try_status_fns! {
             None,
             sift_pg_base::pg::borrow::PgRef::from_raw(p_2),
         );
+    };
+    pub(crate) sift_pg_f2scan_agg_fuse_dispatch(p_0: *mut sift_abi::handles::SiftAggFuseCohort, p_1: *mut c_void, p_2: *mut u64, u32_0: u32) => {
+        let ops = CAggFuseOps { arm_mask: super::super::f2as_arms_mask_cb, consume: super::super::f2as_arms_consume_cb };
+        let _ = sift_pg_agg_plan::plan::fuse::scope::sift_agg_fuse_dispatch(&mut *p_0.cast(), (&raw const ops).cast(), p_1.cast(), p_2, u32_0 as u16);
     };
 }

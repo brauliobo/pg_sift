@@ -44,11 +44,6 @@ extern const struct {
 #define sift_granule_array_layout_valid (sift_fn_tbl_24_tramps.sift_granule_array_layout_valid)
 #define sift_granule_tids_head (sift_fn_tbl_24_tramps.sift_granule_tids_head)
 #define sift_lazy_granule_open (sift_fn_tbl_24_tramps.sift_lazy_granule_open)
-#define sift_r3_rs_ord_sink ((SiftStatus (*)(void *arg, const SiftF2Batch *b, SiftErrBuf *err)) sift_vtbl_f2_agg_host[52])
-#define sift_r3_rs_arms_mask ((SiftStatus (*)(void *ctx, int arm, const uint64 *live, uint64 *out, uint16 *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[50])
-#define sift_r3_rs_arms_consume ((SiftStatus (*)(void *ctx, int arm, const uint64 *mask, uint16 na, SiftErrBuf *err)) sift_vtbl_f2_agg_host[49])
-#define sift_r3_rs_arms_sink ((SiftStatus (*)(void *arg, const SiftF2Batch *b, SiftErrBuf *err)) sift_vtbl_f2_agg_host[51])
-extern void sift_r3_rs_cb_dispatch(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
 extern const SiftStoreOps sift_f2_store_ops;
 void sift_f2_agg_format_init(void) {
 	sift_store_ops_register(&sift_f2_store_ops);
@@ -79,53 +74,8 @@ void sift_f2as_pg_phase(int which)
 	(void) which;
 #endif
 }
-static void f2as_ord_sink_cb(void *a, const SiftF2Batch *b) { SIFT_RS_CALL(NULL, sift_r3_rs_ord_sink(a, b, &_sift_eb)); }
-static void f2as_arms_consume_cb(void *c, int arm, const uint64 *m, uint16 na) { SIFT_RS_CALL(NULL, sift_r3_rs_arms_consume(c, arm, m, na, &_sift_eb)); }
-static void f2as_arms_sink_cb(void *a, const SiftF2Batch *b) { SIFT_RS_CALL(NULL, sift_r3_rs_arms_sink(a, b, &_sift_eb)); }
-static uint16 f2as_arms_mask_cb(void *c, int arm, const uint64 *l, uint64 *o)
-{
-	uint16		r = 0;
-	SIFT_RS_CALL(NULL, sift_r3_rs_arms_mask(c, arm, l, o, &r, &_sift_eb));
-	return r;
-}
-static void f2as_hybrid_sink_cb(void *a, const SiftF2Batch *b) { sift_r3_rs_cb_dispatch(1, a, (void *) (uintptr_t) b, NULL, NULL, 0); }
-static void f2as_store_unit_cb(void *a, SiftPlanStream *st, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 v pg_attribute_unused(), const SiftPartDesc *d) {
-	sift_r3_rs_cb_dispatch(2, a, st, (void *) (uintptr_t) e, (void *) (uintptr_t) tv, (uint64) (uintptr_t) d);
-}
-static void f2as_ord_release_cb(void *a) { sift_r3_rs_cb_dispatch(3, a, NULL, NULL, NULL, 0); }
-static void f2as_pin_slot_cb(void *a) { sift_r3_rs_cb_dispatch(4, a, NULL, NULL, NULL, 0); }
-static void f2as_sort_put_key_cb(F2Scan *s, uint64 k) { sift_r3_rs_cb_dispatch(6, s, NULL, NULL, NULL, k); }
-static int f2as_key_leaf_cb(const void *idx, int att, const char *k, int len) { return sift_f2_key_leaf(sift_f2_rel((Relation) idx), att, k, len); }
-static int f2as_ord_row_qcmp(const void *a, const void *b, void *arg) { return ord_row_cmp(arg, a, b); }
-static bool f2as_vm_trusted_cb(void *arg) {
-	F2AggCtx   *c = arg;
-	pg_read_barrier();
-	c->vm_untrusted |= !IsMVCCSnapshot(c->snap) || sift_vis_f2_manifest_now(c->index) != c->plan->manifest_version;
-	return !c->vm_untrusted;
-}
 #include "postgres/ffi.h"
 #include "postgres/callbacks/exec.h"
-static inline SiftPlanRelKey sift_col_plan_rel_key(Oid relid, bool is_table) {
-	SiftPlanRelKey key = {0};
-	key.relid = relid;
-	key.is_table = is_table;
-	return key;
-}
-static inline HTAB * sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan, const char *name, Size keysize, Size entrysize)
-{
-	if (*epoch != plan) {
-		HASHCTL		ctl = {.keysize = keysize, .entrysize = entrysize, .hcxt = cx};
-		*table = hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		*epoch = plan;
-	}
-	return *table;
-}
-static inline void * sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid) {
-	SiftPlanRelKey key = sift_col_plan_rel_key(relid, is_table);
-	*inval = SharedInvalidMessageCounter;
-	*cid = GetCurrentCommandId(false);
-	return hash_search(ht, &key, HASH_FIND, NULL);
-}
 SiftStatus sift_pg_f2scan_memory_context_mem_allocated(void **p_0, uint64 *u64_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Size		d = 0;
 		for (MemoryContext c = CurrentMemoryContext->firstchild; c != (MemoryContext) *(void **) (*p_0); c = c->nextchild)
@@ -133,76 +83,16 @@ SiftStatus sift_pg_f2scan_memory_context_mem_allocated(void **p_0, uint64 *u64_0
 		*(void **) (*p_0) = CurrentMemoryContext->firstchild;
 		(*u64_0) = (uint64) d;
 	); }
-SiftStatus sift_pg_f2scan_relation_get_descr(void *p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, bool b_0, uint32 *u32_0, uint32 *u32_1, uint32 *u32_2, uint32 *u32_3, uint64 *u64_0, int32 *i32_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		Relation	rel = p_0;
-		(*p_1) = RelationGetDescr(rel);
-		(*p_2) = RelationGetIndexPredicate(rel);
-		(*p_3) = (void *) RelationGetRelationName(rel);
-		(*p_4) = rel->rd_options;
-		(*p_5) = rel->rd_index ? rel->rd_index->indkey.values : NULL;
-		(*u32_0) = RelationGetRelid(rel);
-		(*u32_1) = rel->rd_index ? rel->rd_index->indrelid : InvalidOid;
-		(*u32_2) = (uint32) rel->rd_rel->relpages;
-		(*u32_3) = (uint32) rel->rd_rel->relallvisible;
-		(*i32_1) = (int32) rel->rd_rel->relkind;
-		(*u64_0) = b_0 ? (uint64) RelationGetNumberOfBlocks(rel) : 0;
-	); }
-SiftStatus sift_pg_f2scan_agg_preagg_try_granule(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(*p_0) = (void *) f2as_ord_sink_cb;
-		(*p_1) = (void *) f2as_arms_sink_cb;
-		(*p_2) = (void *) sift_f2_agg_sink;
-		(*p_3) = (void *) sift_agg_preagg_try_granule;
-		(*p_4) = (void *) f2as_hybrid_sink_cb;
-		(*p_5) = (void *) f2as_store_unit_cb;
-		(*p_6) = (void *) f2as_ord_release_cb;
-		(*p_7) = (void *) f2as_pin_slot_cb;
-		(*p_8) = (void *) f2as_key_leaf_cb;
-		(*p_9) = (void *) f2as_sort_put_key_cb;
-	); }
-SiftStatus sift_pg_f2scan_value(void **p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(*p_0) = (void *) f2as_vm_trusted_cb;
-		(*p_1) = (void *) f2as_ord_row_qcmp;
-	); }
 SiftStatus sift_pg_f2scan_col_amcanreturn(void *p_0, bool *b_0, int32 i32_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_col_amcanreturn(p_0, i32_1)); }
 SiftStatus sift_pg_f2scan_rel_must_exist(uint32 *u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u32_0) = sift_rel_must_exist((*u32_0))); }
 SiftStatus sift_pg_f2scan_stage_flush(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_stage_flush(p_0)); }
-SiftStatus sift_pg_f2scan_col_plan_memo(void **p_0, void **p_1, uint64 u64_0, SiftErrBuf *err) { SIFT_LEAF_TRY( {
-			static HTAB *stats_ht_s;
-			static uint64 epoch_s;
-			uint64		mp;
-			MemoryContext mcx = sift_col_plan_memo(&mp);
-			(*p_0) = mcx;
-			(*p_1) = mcx ? sift_col_plan_memo_htab(&stats_ht_s, &epoch_s, mcx, mp, "sift planning store stats", sizeof(SiftPlanRelKey), (Size) u64_0) : NULL;
-		}
-	); }
-SiftStatus sift_pg_f2scan_col_plan_memo_find_rel(void *p_0, void **p_1, bool b_0, uint32 u32_0, uint32 *u32_1, uint64 *u64_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = sift_col_plan_memo_find_rel(p_0, u32_0, b_0, u64_0, u32_1)); }
-SiftStatus sift_pg_f2scan_col_plan_rel_key(void *p_0, void **p_1, void **p_2, bool b_0, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY( {
-			SiftPlanRelKey mk = sift_col_plan_rel_key(u32_0, b_0);
-			(*p_1) = hash_search(p_0, &mk, HASH_ENTER, NULL);
-			*(SiftPlanRelKey *) (*p_2) = mk;
-		}
-	); }
-SiftStatus sift_pg_f2scan_pdel_lookup(void *p_0, void *p_1, void **p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_2) = (void *) sift_pdel_lookup((bool (*) (void *, uint64)) p_0, p_1)); }
 SiftStatus sift_pg_f2scan_f2_pin_unhold(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_pin_unhold(p_0)); }
-SiftStatus sift_pg_f2scan_f2_pin_slot_attach(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_pin_slot_attach(p_0, p_1, p_2), ((SiftF2PartPin *) p_0)->ext_holds++); }
 SiftStatus sift_pg_f2scan_f2_view_part_open(void *p_0, void *p_1, void *p_2, void **p_3, bool b_0, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_3) = b_0 ? (void *) sift_f2_view_part_open(p_0, p_2, p_1, u32_0)
 							   : (void *) sift_part_open_desc(p_0, p_1, u32_0));
 }
 SiftStatus sift_pg_f2scan_cdi_snapshot_map(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void **p_5, uint64 u64_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((*p_5) = sift_cdi_snapshot_map((SiftDeltaPart){p_0, p_1, p_2, u64_0, p_3, p_4}));
 }
-SiftStatus sift_pg_f2scan_lazy_granule_open_desc(void *p_0, void *p_1, void *p_2, void *p_3, void **p_4, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		SiftLazyGranule *lg = p_3;
-		(p_2 ? sift_lazy_granule_open_desc(p_0, p_1, u32_0, p_2, lg) : sift_lazy_granule_open(p_0, p_1, u32_0, lg));
-		*(SiftGranuleView *) (*p_4) = sift_granule_open_part(p_0, p_1, lg->rec, lg->gd.data_len, &lg->gd);
-	); }
-SiftStatus sift_pg_f2scan_chunk_open_col(void *p_0, int32 i32_2, int32 *i32_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		SiftChunk	ck;
-		sift_chunk_open_col(p_0, i32_2, &ck);
-		(*i32_3) = ck.nrows;
-		sift_chunk_close(&ck);
-	); }
 SiftStatus sift_pg_f2scan_tier_pf_enqueue(void *p_0, void *p_1, int32 i32_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tier_pf_enqueue(p_0, p_1, i32_1)); }
 SiftStatus sift_pg_f2scan_tier_pf_advance(void *p_0, uint64 u64_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tier_pf_advance(p_0, u64_0)); }
 SiftStatus sift_pg_f2scan_tier_pf_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tier_pf_close(p_0)); }
@@ -213,10 +103,6 @@ SiftStatus sift_pg_f2scan_agg_vet_fetch(void *p_0, bool *b_0, uint64 u64_0, Sift
 SiftStatus sift_pg_f2scan_agg_star_scan_end(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_star_scan_end(p_0, p_1)); }
 SiftStatus sift_pg_f2scan_agg_preagg_attach(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_preagg_attach(p_0, p_1, p_2)); }
 SiftStatus sift_pg_f2scan_preagg_record_unit(void *p_0, void *p_1, int32 *i32_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*i32_1) = (int32) sift_preagg_record_unit(p_0, sift_preagg_stored_part(p_0, p_1), p_1)); }
-SiftStatus sift_pg_f2scan_agg_fuse_dispatch(void *p_0, void *p_1, void *p_2, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_fuse_dispatch(
-		p_0, &(SiftAggFuseOps){.arm_mask = f2as_arms_mask_cb, .consume = f2as_arms_consume_cb}, p_1, p_2,
-		(uint16) u32_0));
-}
 SiftStatus sift_pg_f2scan_f2_scope_member_router(void *p_0, void *p_1, void *p_2, void *p_3, void **p_4, int32 i32_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_4) = (void *) sift_f2_scope_member_router(p_0, p_1, p_2, i32_1, p_3)); }
 SiftStatus sift_pg_f2scan_f2_unnest_open(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void *p_5, void *p_6, void *p_7, void *p_8, int32 i32_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(sift_f2_unnest_open(p_0, p_1, p_2, p_3, p_4, p_5, i32_1, p_6, p_7, p_8));

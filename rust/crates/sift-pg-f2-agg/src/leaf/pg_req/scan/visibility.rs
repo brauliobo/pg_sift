@@ -6,8 +6,6 @@ use sift_pg_base::pg_try_status_fns;
 
 sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_cdi_snapshot_map(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, p_2: *mut sift_abi::handles::SiftPartTailView, p_3: *mut sift_abi::handles::SiftPart, p_4: *mut sift_abi::handles::SiftXidCache, p_5: *mut *mut sift_abi::handles::SiftColDeltaPartMap, u64_0: u64);
-    pub(crate) fn sift_pg_f2scan_lazy_granule_open_desc(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::ffi::CSiftGranuleDesc, p_3: *mut sift_abi::handles::SiftLazyGranule, p_4: *mut *mut sift_abi::handles::SiftGranuleView, u32_0: u32);
-    pub(crate) fn sift_pg_f2scan_chunk_open_col(p_0: *mut sift_abi::handles::SiftGranuleView, i32_2: i32, i32_3: *mut i32);
     pub(crate) fn sift_pg_f2scan_tier_pf_enqueue(p_0: *mut sift_abi::handles::SiftTierPrefetch, p_1: *mut sift_abi::handles::SiftTierRawRange, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_tier_pf_advance(p_0: *mut sift_abi::handles::SiftTierPrefetch, u64_0: u64);
     pub(crate) fn sift_pg_f2scan_tier_pf_close(p_0: *mut sift_abi::handles::SiftTierPrefetch);
@@ -121,6 +119,22 @@ pg_try_status_fns! {
         if w > 0 {
             sift_pg_base::guard::opt_slice_mut(mask_p, w).copy_from_slice(&bs.mask[..w]);
         }
+    };
+    pub(crate) sift_pg_f2scan_lazy_granule_open_desc(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::ffi::CSiftGranuleDesc, p_3: *mut sift_abi::handles::SiftLazyGranule, p_4: *mut *mut sift_abi::handles::SiftGranuleView, u32_0: u32) => {
+        if !p_2.is_null() {
+            sift_pg_col::gran::tramps::sift_lazy_granule_open_desc(p_0, p_1.cast(), u32_0, p_2, p_3.cast());
+        } else {
+            sift_pg_col::gran::tramps::sift_lazy_granule_open(p_0.as_ref(), p_1.as_ref(), u32_0, p_3.as_mut());
+        }
+        let lg = &*p_3.cast::<sift_pg_col::host::types::part::CLazyGranule>();
+        let gv = sift_pg_col::gran::chunk_api::sift_granule_open_part(p_0, p_1.cast(), lg.rec, lg.gd.data_len, &lg.gd);
+        ptr::write((*p_4).cast(), gv);
+    };
+    pub(crate) sift_pg_f2scan_chunk_open_col(p_0: *mut sift_abi::handles::SiftGranuleView, i32_2: i32, i32_3: *mut i32) => {
+        let mut ck: sift_pg_col::host::types::CChunk = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_pg_col::gran::chunk_api::sift_chunk_open(p_0, i32_2 + 1, (&raw mut ck).cast());
+        *i32_3 = ck.nrows;
+        sift_pg_f2_storage::storage::granule::dec::exports::sift_chunk_close(&mut ck);
     };
 }
 

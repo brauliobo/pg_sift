@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<64> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<60> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
     crate::preagg::core::sift_agg_preagg_begin as *const (),
@@ -49,10 +49,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<64> = sift_pg_base::FnTa
     crate::preagg::live::elem::sift_preagg_elem_live_subtract as *const (),
     crate::map::cohort_kmap::sift_preagg_plan_is_month_only as *const (),
     crate::map::dpred::sift_preagg_stored_implied_preds as *const (),
-    crate::source::scan_arms::sift_r3_rs_arms_consume as *const (),
-    crate::source::scan_arms::sift_r3_rs_arms_mask as *const (),
-    crate::source::scan_arms::sift_r3_rs_arms_sink as *const (),
-    crate::scan::ord_cursor::sift_r3_rs_ord_sink as *const (),
     crate::map::cohort_kmap::sift_rs_two_whole_month_days as *const (),
     crate::two::fold::try_gran_exec::sift_rs_two_preagg_try_granule as *const (),
     crate::two::shared::run_multi::sift_rs_two_shared_try_gran_cb as *const (),

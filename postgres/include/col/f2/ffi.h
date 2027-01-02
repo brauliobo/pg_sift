@@ -42,7 +42,6 @@ extern void sift_f2_connect_build(Relation heap, Relation index);
 struct SiftStoreScan;
 typedef void (*SiftPlanEmit) (void *, const SiftParPlan *);
 typedef struct SiftPlanStream SiftPlanStream;
-typedef void (*SiftPlanVisit) (void *, SiftPlanStream *, const SiftPartitionEntry *, const SiftPartTailView *, uint64, const SiftPartDesc *);
 extern Size sift_f2_plan_window(void);
 typedef struct SiftAuxPart
 {

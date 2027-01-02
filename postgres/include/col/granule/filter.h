@@ -105,18 +105,6 @@ sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
 #define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
 #define SIFT_FSST_CHECKPOINT_ROWS 256
 #define sift_chunk_open ((void (*)(const SiftGranuleView *v, int idx, SiftChunk *c)) sift_vtbl_col_host_pg[10])
-static inline void
-sift_granule_check_col(const SiftGranuleView *v, int col)
-{
-	if (col < 0 || col + 1 >= v->hdr->nchunks)
-		SIFT_FAIL_INVALID("sift: column %d is not in the granule", col);
-}
-static inline void
-sift_chunk_open_col(const SiftGranuleView *v, int col, SiftChunk *c)
-{
-	sift_granule_check_col(v, col);
-	sift_chunk_open(v, col + 1, c);
-}
 #define sift_chunk_close ((void (*)(SiftChunk *c)) sift_vtbl_f2_storage_host_pg[10])
 extern uint32 sift_chunk_validity_len(const SiftChunkRef *ref, int nrows);
 #define sift_chunk_nonnull_rows ((uint16 (*)(const SiftChunkRef *ref, const char *p, uint32 len, int nrows, uint16 *out, uint16 cap)) sift_vtbl_col_host_pg[9])

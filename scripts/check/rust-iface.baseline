@@ -101,7 +101,7 @@ sift-pg-f1 many_args 91
 sift-pg-f1 out_param 174
 sift-pg-f1 raw_ptr 195
 sift-pg-f2-agg extern_c 211
-sift-pg-f2-agg many_args 132
+sift-pg-f2-agg many_args 130
 sift-pg-f2-agg out_param 172
 sift-pg-f2-agg raw_ptr 841
 sift-pg-f2-agg rust_raw 485
