@@ -11,7 +11,6 @@ SIFT_TESTING := 1
 include ../common/rules.mk
 $(eval $(call sift_rs_harness,$(OUT),host-pg))
 RS_LINK = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
-KT = ../../tools/kernels
 PGLIB += -L$(shell $(PG_CONFIG) --pkglibdir)
 
 ifndef FZ_DRIVER
@@ -52,7 +51,7 @@ FZ_GC_LDFLAGS += -fuse-ld=lld -Wl,--error-limit=0
 endif
 SIFT_RS_SHIM_CFLAGS += $(FZ_CLANG_WARN) -DSIFT_RS_SHIM_STANDALONE
 CFLAGS += -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
- -Wno-sign-compare $(FZ_CLANG_WARN) -I$(OUT) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
+ -Wno-sign-compare $(FZ_CLANG_WARN) -I$(OUT) $(SIFT_INC) $(SIFT_TEST_INC) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 LDLIBS = -lm -lpthread $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS) $(SIFT_RS_LINK_FLAGS)
 
 BRIDGE   =
@@ -149,7 +148,7 @@ $(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HO
 
 # Standalone sanitizer harnesses built for scripts/run/fuzz.sh, sharing libsift_rs.a and rs_shim without libFuzzer coverage hooks
 TOOL_CFLAGS = -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
- -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
+ -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 TOOL_LINK = $(CC) $(TOOL_CFLAGS) $(FZ_GC_LDFLAGS) -o $@ $(filter-out $(AUTOSTUB_INDEX) $(RS_LINK) $(HOST_PG_LIB),$^) $(RS_GROUP)
 TOOL_AUTOLINK = LC_ALL=C $(TOOL_LINK) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c && $(TOOL_LINK) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
 TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/xactshim.o $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
@@ -157,34 +156,6 @@ TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/xactshim.o $(RS_LINK) $(HOS
 $(OUT)/tool/cpushim.o: $(COMMON)/cpushim.c $(wildcard $(COMMON)/*.h)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(TOOL_CFLAGS) -DSIFT_CPUSHIM_NO_SIFT_K -c -o $@ $<
-
-$(OUT)/tool/codec-%.o: ../../tools/codec/%.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tool/kernels-test.o: ../../tools/kernels/test.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tool/analyze.o: ../../tools/analyze/harness.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tools/codec-test: $(OUT)/tool/codec-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
-	@mkdir -p $(@D)
-	$(TOOL_AUTOLINK)
-
-$(OUT)/tools/codec-fuzz: $(OUT)/tool/codec-fuzz.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
-	@mkdir -p $(@D)
-	$(TOOL_AUTOLINK)
-
-$(OUT)/tools/kernels-test: $(OUT)/tool/kernels-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
-	@mkdir -p $(@D)
-	$(TOOL_AUTOLINK)
-
-$(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
-	@mkdir -p $(@D)
-	$(TOOL_AUTOLINK)
 
 $(OUT)/tools/query: FORCE
 	@mkdir -p $(@D)

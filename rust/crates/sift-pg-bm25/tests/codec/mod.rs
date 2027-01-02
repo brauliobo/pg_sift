@@ -12,6 +12,9 @@ mod differential;
 mod limited;
 mod properties;
 
+pub use differential::sift_codec_sample;
+pub use properties::sift_codec_properties;
+
 use crate::consts::SIFT_GRP_MAXTIDS as MAX_GROUP;
 
 struct Random(u64);

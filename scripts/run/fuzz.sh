@@ -86,15 +86,15 @@ for line in sys.stdin:
 }
 
 prep() {
-	local lf_targets=() rs_colwide=0 rs_gquant=0 t
+	local lf_targets=() rs_codec=0 rs_kernels=0 rs_analyze=0 rs_colwide=0 rs_gquant=0 t
 	add_lf() { local x; for x; do [[ " ${lf_targets[*]-} " == *" $x "* ]] || lf_targets+=("$x"); done; }
 	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		case $t in
-			codec|blob) add_lf "$BIN/lf/tools/codec-test" "$BIN/lf/tools/codec-fuzz" ;;
-			kernels) add_lf "$BIN/lf/tools/kernels-test" ;;
+			codec|blob) rs_codec=1 ;;
+			kernels) rs_kernels=1 ;;
 			colwide) rs_colwide=1 ;;
 			gquant) rs_gquant=1 ;;
-			analyze) add_lf "$BIN/lf/tools/analyze" ;;
+			analyze) rs_analyze=1 ;;
 			query) add_lf "$BIN/lf/tools/query" ;;
 			colchunk|bm25|shred|f2granule|bm25-raw) add_lf "$BIN/lf/${t%-raw}" ;;
 			canary|sql) ;;
@@ -102,19 +102,22 @@ prep() {
 		esac
 	done
 	[[ ${#lf_targets[@]} == 0 ]] || build -C "$REPO/test/fuzz" OUT="$BIN/lf" ${lf_targets[@]+"${lf_targets[@]}"}
+	(( ! rs_codec )) || build_rs_test sift-ffi codec_fuzz "$BIN/lf/tools/codec-fuzz" "host-pg pg${PG_MAJOR:-18} testing"
+	(( ! rs_kernels )) || build_rs_test sift-ffi kernels_fuzz "$BIN/lf/tools/kernels-test" "host-pg pg${PG_MAJOR:-18} testing"
+	(( ! rs_analyze )) || build_rs_test sift-bm25 analyze_fuzz "$BIN/lf/tools/analyze" ""
 	(( ! rs_colwide )) || build_rs_test sift-f1-col colwide_fuzz "$BIN/lf/tools/colwide-test" ""
 	(( ! rs_gquant )) || build_rs_test sift-ffi gquant_fuzz "$BIN/lf/tools/gquant-test" "host-pg pg${PG_MAJOR:-18} testing"
 }
 
-codec() { "$BIN/lf/tools/codec-test" "${FZ_CODEC_ITERS:-$((300 * SCALE))}"; }
+codec() { SIFT_CODEC_ITERS="${FZ_CODEC_ITERS:-$((300 * SCALE))}" "$BIN/lf/tools/codec-fuzz" codec_test --exact --nocapture; }
 
 blob() {
 	local driver="$BIN/lf/tools/codec-fuzz"
-	"$driver" -s 1 -i 10 | grep -F '0 accepted, 1 rejected, 0 failures'
-	"$driver" -s "$SEED" -n $((2000 * SCALE))
+	SIFT_CODEC_SEED=1 SIFT_CODEC_ONLY=10 "$driver" codec_fuzz --exact --nocapture | grep -F '0 accepted, 1 rejected, 0 failures'
+	SIFT_CODEC_SEED="$SEED" SIFT_CODEC_BLOBS="$((2000 * SCALE))" "$driver" codec_fuzz --exact --nocapture
 }
 
-kernels() { "$BIN/lf/tools/kernels-test" "${FZ_KERNELS_MILLIONS:-$(awk -v s="$SCALE" 'BEGIN { print s / 5 }')}" "${FZ_GRID_STRIDE:-1}"; }
+kernels() { SIFT_KERNELS_MILLIONS="${FZ_KERNELS_MILLIONS:-$(awk -v s="$SCALE" 'BEGIN { print s / 5 }')}" SIFT_GRID_STRIDE="${FZ_GRID_STRIDE:-1}" "$BIN/lf/tools/kernels-test" --nocapture; }
 
 # the portable value code of the wide leaf types (128-bit lanes, interval totals, numeric images): random and boundary tests, FZ_COLWIDE_N scales them
 colwide() { SIFT_COLWIDE_N="${FZ_COLWIDE_N:-$SCALE}" "$BIN/lf/tools/colwide-test" --nocapture; }
@@ -122,7 +125,7 @@ colwide() { SIFT_COLWIDE_N="${FZ_COLWIDE_N:-$SCALE}" "$BIN/lf/tools/colwide-test
 # the quantized keys of a compact chunk: every decoder level against the scalar one, on sound and damaged blobs
 gquant() { SIFT_GQUANT_N="${FZ_GQUANT_N:-$SCALE}" "$BIN/lf/tools/gquant-test" --nocapture; }
 
-analyze() { "$BIN/lf/tools/analyze" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
+analyze() { SIFT_ANALYZE_ITERS="${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" SIFT_ANALYZE_SEED="$SEED" "$BIN/lf/tools/analyze" --nocapture; }
 
 # cp_new DIR FILE...: each FILE that exists and DIR does not hold yet copied into it (cp -n of coreutils 9.4 warns and fails on a file it skips)
 cp_new() {

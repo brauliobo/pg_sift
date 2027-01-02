@@ -119,7 +119,7 @@ pub mod fielddl_api;
 pub mod fst_api;
 #[cfg(feature = "codec-harness")]
 #[path = "../tests/codec/mod.rs"]
-mod harness;
+pub mod harness;
 pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod index_access;

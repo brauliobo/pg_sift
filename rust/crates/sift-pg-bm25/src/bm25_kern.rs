@@ -2,9 +2,9 @@ pub use crate::bitmap_abi::SiftBm25;
 #[cfg(not(feature = "simd-none"))]
 use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
-pub(crate) use sift_abi::format::SIFT_OFFMASK_WORDS;
+pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_simd::bm25::TfPosition;
-pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
+pub const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
 pub use sift_bm25::posting::tf::CTfPos as SiftTfPos;
 const _: () =
     assert!(size_of::<SiftTfPos>() == size_of::<TfPosition>() && align_of::<SiftTfPos>() == align_of::<TfPosition>());
