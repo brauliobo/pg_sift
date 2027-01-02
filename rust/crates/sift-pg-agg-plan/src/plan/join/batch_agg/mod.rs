@@ -306,15 +306,17 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         }
         let (r, in_r, out_r, ex) =
             (root.cast::<c_void>(), input_rel.cast::<c_void>(), output_rel.cast::<c_void>(), extra);
-        let (planner, input) = unsafe {
+        let (planner, input, output, root_abi, root_sys) = unsafe {
             (
                 sift_pg_base::pg::planner::live::<sys::PlannerInfo, _>(root)?,
                 sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(input_rel)?,
+                sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(output_rel)?,
+                PgRef::from_raw(r.cast()),
+                PgRef::from_raw(r.cast()),
             )
         };
         let Some(path) = input.cheapest_total_path() else { return Ok(()) };
         let in_path = path.as_ptr().cast::<PgNode>();
-        let output = unsafe { sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(output_rel)? };
         let mut has_native = false;
         let mut lists = RelationPaths::new(output);
         for mut q in lists.paths().of::<sys::Path>().chain(lists.partial().of::<sys::Path>()) {
@@ -326,16 +328,14 @@ pub extern "C" fn sift_agg_batch_agg_paths(
                 break;
             }
         }
-        // SAFETY: `r` is the planner state of this call.
-        let gexprs = crate::plan::pb::core::group_exprs_of_rs(unsafe { PgRef::from_raw(r.cast()) })?;
+        let gexprs = crate::plan::pb::core::group_exprs_of_rs(root_abi)?;
         let gucs = pg_cost_gucs()?;
         let r0 = join_host::structs::planner(planner_node(&r.cast()))?;
         let q0 = join_host::structs::query_flags(r0[0])?;
         let q1 = join_host::structs::query_clauses(r0[0])?;
         let in0 = join_host::structs::relation(planner_node(&in_r.cast()))?;
-        let root = unsafe { PgRef::from_raw(r.cast()) };
         let is_base_rel = (in0[0] & 0xff) == 0
-            && join_host::complex::tail::planner_entry(root, in0[0] >> 32).is_none_or(|r| r.rtekind().0 == 0);
+            && join_host::complex::tail::planner_entry(root_sys, in0[0] >> 32).is_none_or(|r| r.rtekind().0 == 0);
         let fail = u32::from(!gucs.sift_enable_agg)
             | (u32::from(gucs.sift_planning_without_sift_agg) << 1)
             | (u32::from((q0[0] & 0xff) != 1) << 2)

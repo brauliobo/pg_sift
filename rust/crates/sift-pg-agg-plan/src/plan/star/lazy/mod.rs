@@ -378,6 +378,13 @@ fn pick_ix(
     let nk = spec.nkeys;
     let mut ic = [0i16; STAR_MAX_KEYS];
     let mut eq = [0u32; STAR_MAX_KEYS];
+    let (k1, k2, k3) = unsafe {
+        (
+            opt_slice_mut::<i16>(arrs[1].as_ptr().cast(), STAR_MAX_KEYS),
+            opt_slice_mut::<u32>(arrs[2].as_ptr().cast(), STAR_MAX_KEYS),
+            opt_slice_mut(arrs[3].as_ptr().cast(), STAR_MAX_KEYS),
+        )
+    };
     if pix.is_some()
         && match_ix(
             pix,
@@ -390,21 +397,11 @@ fn pick_ix(
             &mut ic,
             &mut eq,
             Some(&mut spec.nconst),
-            unsafe { opt_slice_mut(arrs[3].as_ptr().cast(), STAR_MAX_KEYS) },
+            k3,
         )?
     {
-        unsafe {
-            {
-                let ptr: *mut i16 = arrs[1].as_ptr().cast();
-                opt_slice_mut(ptr, STAR_MAX_KEYS)
-            }
-            .copy_from_slice(&ic);
-            {
-                let ptr: *mut u32 = arrs[2].as_ptr().cast();
-                opt_slice_mut(ptr, STAR_MAX_KEYS)
-            }
-            .copy_from_slice(&eq);
-        }
+        k1.copy_from_slice(&ic);
+        k2.copy_from_slice(&eq);
         let md = if wtb { tb_dir(pix, spec.nconst, spec)? } else { 0 };
         have = true;
         let _ = star_lazy::set_starlazy_heap_fields(lz, heap, pix, limit_ps, iss_ps)?;

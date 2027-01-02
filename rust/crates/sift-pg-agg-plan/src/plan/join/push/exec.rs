@@ -259,14 +259,14 @@ fn push_scan(
     vals: &[i64],
     array: bool,
 ) -> Result<(), SiftError> {
-    let fvar = join_host::boolean_argument(unsafe { PgRef::from_raw(st.key) });
+    let (fvar, mut spec) =
+        unsafe { (join_host::boolean_argument(PgRef::from_raw(st.key)), *st.spec.cast::<CSiftAggSpec>()) };
     let fv = pg_var_info(planner_node(&fvar.as_ptr()))?;
     let mut weights: CSiftScopeWeights = FromZeros::new_zeroed();
     weights.col = CSiftAggCol { attno: i32::from(fv.1), typid: fv.2, ..FromZeros::new_zeroed() };
     weights.sorted = vals.as_ptr();
     weights.nsorted = vals.len() as u32;
     weights.byval = true;
-    let mut spec: CSiftAggSpec = unsafe { *st.spec.cast::<CSiftAggSpec>() };
     if array {
         let q = crate::plan::bridge::pg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&st.key)))?;
         let mut datums: Vec<u64> = Vec::with_capacity(vals.len());

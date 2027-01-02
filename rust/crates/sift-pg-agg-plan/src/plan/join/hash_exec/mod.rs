@@ -380,23 +380,17 @@ fn build_from_puller(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> 
                     (true, Default::default())
                 }
             };
-            {
-                let (_mcxt, pay) = unsafe {
-                    (
-                        sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast()),
-                        crate::guard::opt_slice(mt.tuple.cast::<u8>(), mt.len as usize),
-                    )
-                };
+            unsafe {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast());
+                let pay = crate::guard::opt_slice(mt.tuple.cast::<u8>(), mt.len as usize);
                 gjoin_feed_rs(st, false, key_null, pay)?;
                 if to_dsm && *dsm_ok {
-                    *dsm_ok = unsafe {
-                        join_host::ext::sift_jpar_buf_append(
-                            PgRef::from_raw(st.par_dsm.cast()),
-                            crate::plan::common::c_slice(st.kb.buf.cast(), st.kb.len as usize),
-                            key_null,
-                            pay,
-                        )
-                    };
+                    *dsm_ok = join_host::ext::sift_jpar_buf_append(
+                        PgRef::from_raw(st.par_dsm.cast()),
+                        crate::plan::common::c_slice(st.kb.buf.cast(), st.kb.len as usize),
+                        key_null,
+                        pay,
+                    );
                 }
             }
         }

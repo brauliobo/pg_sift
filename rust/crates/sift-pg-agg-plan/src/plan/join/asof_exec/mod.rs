@@ -89,21 +89,17 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
             if (oe[1] & 0xffff_ffff) == 2 {
                 l = node_ptr(oe[2]);
                 r = node_ptr(oe[3]);
+                let (mut l_r, mut r_r) = unsafe { (PgRef::from_raw(l.cast()), PgRef::from_raw(r.cast())) };
                 let mut opno = oe[0] as u32;
                 if (join_host::jpg_node_tag(planner_node(&l.cast()))? as u32) == 1 {
                     let lv = pg_var_info(planner_node(&l))?;
-                    if lv.3 == 1
-                        && client::bitmap(outer_relids.cast()).member(lv.0 as i32)
-                        && is_dim_var(unsafe { PgRef::from_raw(r.cast()) })?
-                    {
+                    if lv.3 == 1 && client::bitmap(outer_relids.cast()).member(lv.0 as i32) && is_dim_var(r_r)? {
                         mem::swap(&mut l, &mut r);
+                        mem::swap(&mut l_r, &mut r_r);
                         opno = crate::plan::host::pg::operator_info(u64::from(opno))?.commutator as u32;
                     }
                 }
-                if opno != 0
-                    && is_dim_var(unsafe { PgRef::from_raw(l.cast()) })?
-                    && (join_host::jpg_node_tag(planner_node(&r.cast()))? as u32) == 1
-                {
+                if opno != 0 && is_dim_var(l_r)? && (join_host::jpg_node_tag(planner_node(&r.cast()))? as u32) == 1 {
                     let rv = pg_var_info(planner_node(&r))?;
                     let lt = crate::plan::join::pg::pg_expr_type_mod_coll(planner_node(&l))?.0;
                     if rv.3 == 1

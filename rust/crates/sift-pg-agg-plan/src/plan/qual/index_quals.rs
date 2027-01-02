@@ -368,23 +368,19 @@ fn ql_ext_tail(
                         }
                     }
                 }
+                let (vq_list, vq_node) =
+                    unsafe { (PgListRef::from_raw(ap.spec.vqual.cast()), PgRef::from_raw(ap.spec.vqual.cast())) };
                 if ok
                     && in_i32[1] >= 0
                     && !ap.spec.vqual_ordered
                     && !ap.spec.vqual.is_null()
-                    && !super::batch::bq_vx_stable(&batch_input(ap)?, unsafe {
-                        PgListRef::from_raw(ap.spec.vqual.cast())
-                    })?
+                    && !super::batch::bq_vx_stable(&batch_input(ap)?, vq_list)?
                 {
                     ap.why = AGG_REFUSE_WHERE;
                     ok = false;
                 }
                 if ok {
-                    let (fits, vars) = crate::plan::expr::compile::pgexpr_vars(
-                        unsafe { PgRef::from_raw(ap.spec.vqual.cast()) },
-                        SIFT_AGG_BQ_RELID,
-                        0,
-                    )?;
+                    let (fits, vars) = crate::plan::expr::compile::pgexpr_vars(vq_node, SIFT_AGG_BQ_RELID, 0)?;
                     let _ = crate::plan::host::pg::free_deep(vars.as_ptr().cast())?;
                     if !fits {
                         ap.why = AGG_REFUSE_WHERE;
