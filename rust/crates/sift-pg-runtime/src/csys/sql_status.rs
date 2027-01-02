@@ -216,9 +216,14 @@ fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError
         let sp = space_of(&r)?;
         fill_common(row, c, &r, &sp)?;
         if !r.inspect.is_null() {
-            let (rel, space) = (crate::ffi_ptr(&r), crate::ffi_ptr(&sp));
             // SAFETY: the relation is open, and C writes the row only during the call.
-            unsafe { pg::sift_crt_pg_status(rel, ptr::from_mut(row).cast(), space) }?;
+            sift_pg_base::pg::guard(|| unsafe {
+                ((*r.inspect.cast::<sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC>()).status)(
+                    ptr::from_mut(row).cast(),
+                    ptr::from_ref(&r).cast(),
+                    ptr::from_ref(&sp).cast(),
+                );
+            })?;
         }
         let failures = if row.nulls[ST_MAINT_FAILURES] { 0 } else { row.v[ST_MAINT_FAILURES] as i32 };
         row.put_text(ST_STATE, state_of(sp.busy, failures))?;

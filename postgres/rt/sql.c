@@ -4,56 +4,29 @@
  */
 #include "postgres/ffi.h"
 #include "core/ffi.h"
-#include "executor/spi.h"
-#include "executor/instrument.h"
-#include "storage/lock.h"
 #include "storage/proc.h"
 #include "tcop/tcopprot.h"
-#include "utils/acl.h"
 #include "utils/backend_status.h"
-#include "utils/lsyscache.h"
-#include "utils/typcache.h"
-#include "access/heapam.h"
 #include "access/xlogutils.h"
-#include "catalog/namespace.h"
-#include "catalog/pg_authid_d.h"
 #include "catalog/pg_proc.h"
 #include "commands/defrem.h"
 #include "commands/progress.h"
-#include "nodes/makefuncs.h"
-#include "utils/datum.h"
-#include "utils/fmgroids.h"
-#include "utils/json.h"
-#include "utils/jsonfuncs.h"
 #include "agg/ffi.h"
-#include "agg/planning.h"
 #include "agg/two/ffi.h"
-#include "agg/ext.h"
 #include "agg/par/ffi.h"
-#include "agg/expr/pg.h"
-#include "agg/vec.h"
 #include "bm25/ffi.h"
-#include "bm25/runs.h"
-#include "col/f2/cube/int.h"
 #include "col/f2/tier/ffi.h"
 #include "core/runtime.h"
-#include "core/scan_types.h"
-#include "core/f1/lane.h"
 #include "core/f2/ffi.h"
 #include "core/pg.h"
-#include "core/store/ops.h"
 #include "core/sift.h"
 #include "col/ffi.h"
 #include "table/f1/ffi.h"
 #ifdef SIFT_TESTING
 #include "col/f1/ffi.h"
 #include "col/f2/l0/shard_dir.h"
-#include "col/f2/f2.h"
 #include "col/f2/ffi.h"
-#include "col/f2/portable.h"
 #include "col/f2/preagg/ffi.h"
-#include "col/hll.h"
-#include "col/skip/skip.h"
 #include "table/f2/ffi.h"
 #endif
 #include "core/bounds_eval.h"
@@ -366,40 +339,10 @@ SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, ui
 		}
 		*out_ret = pcxt->seg != NULL; CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_space(void *p0, SiftApiSpace *p1, uint64 *out_ret, SiftErrBuf *err))
-	const SiftApiRel *r = p0;
-	*out_ret = (r->inspect->space(r, p1), (uint64) 0);
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_long_words(void *p0, uint64 *out_ret, SiftErrBuf *err))
-	const SiftApiRel *r = p0;
-	*out_ret = (r->inspect == NULL || r->inspect->long_words == NULL || r->inspect->long_words(r->rel));
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_parts(void *p0, PartRow *p1, SiftErrBuf *err))
-	const SiftApiRel *r = p0;
-	Snapshot snap = RegisterSnapshot(GetTransactionSnapshot());
-	PG_TRY(); {
-		if (r->inspect != NULL)
-			r->inspect->parts(p1, r->rel);
-	} PG_FINALLY(); {
-		UnregisterSnapshot(snap);
-	} PG_END_TRY();
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_maintain(void *p0, MaintainResult *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err))
-	const SiftApiRel *r = p0;
-	*out_ret = (r->inspect->maintain(r, p1, u0 != 0), (uint64) 0);
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_status(void *p0, StatusRow *p1, const SiftApiSpace *p2, uint64 *out_ret, SiftErrBuf *err))
-	const SiftApiRel *r = p0;
-	*out_ret = (r->inspect->status(p1, r, p2), (uint64) 0);
-CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_derived_maintain(MaintainResult *p1, uint64 u0, SiftErrBuf *err), sift_derived_maintain((Oid) u0, p1);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_base(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_derived_base_oid(p0, (Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_status(StatusRow *p0, Relation p1, Relation p2, Relation p3, SiftErrBuf *err), sift_derived_status(p0, p1, p2, p3);)
 CRT_ACTION(SiftStatus sift_crt_pg_unapplied(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (sift_tbl_ops_of_major((uint16) u0)->options_unapplied != NULL && sift_tbl_ops_of_major((uint16) u0)->options_unapplied(p0));)
-CRT_BEGIN(SiftStatus sift_crt_pg_backlog(void *p0, uint64 *out_ret, SiftErrBuf *err))
-	const SiftApiRel *r = p0;
-	*out_ret = (r->inspect != NULL && r->inspect->l0_backlog_due != NULL && r->inspect->l0_backlog_due(r->rel));
-CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_backend_status(int64 i1, uint64 *out_u0, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, int64 *out_i2, SiftErrBuf *err))
 	const PgBackendStatus *be = &pgstat_get_local_beentry_by_index((int) i1)->backendStatus;
 	uint64 u[4] = {be->st_databaseid, be->st_progress_command, be->st_progress_param[PROGRESS_CREATEIDX_INDEX_OID], be->st_progress_param[PROGRESS_CREATEIDX_COMMAND]};
@@ -413,32 +356,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_key_fits(uint64 u0, uint64 u1, int64 i1, uint6
 		   *out_ret = (sift_col_numeric_key_fits((int) i1, (Datum) u0) &&
 					   (!u1 || sift_col_numeric_key((int) i1, (Datum) u0, SIFT_COL_ROUND_DOWN) ==
 								   sift_col_numeric_key((int) i1, (Datum) u0, SIFT_COL_ROUND_UP)));)
-CRT_BEGIN(SiftStatus sift_crt_pg_qual_copy(void *p0, uint64 *out_ret, SiftErrBuf *err))
-	bool neg = is_notclause(p0);
-	Node *arg = sift_strip_relabel(neg ? linitial(((BoolExpr *) p0)->args) : (Node *) p0);
-	*out_ret = (uint64) (uintptr_t) (IsA(arg, Var) && exprType(arg) == BOOLOID ? (OpExpr *) make_opclause(BooleanEqualOperator, BOOLOID, false, (Expr *) arg, (Expr *) makeBoolConst(!neg, false), InvalidOid, InvalidOid) : NULL);
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_qual_array(void *p0, void *p1, void *p2, uint64 *out_ret, SiftErrBuf *err))
-	OpExpr *q = p0;
-	Node **lp = p1, **rp = p2;
-	if (IsA(*rp, Var) && IsA(*lp, Const)) {
-		q->opno = get_commutator(q->opno);
-		if (!OidIsValid(q->opno)) {
-			*out_ret = 0;
-			goto done;
-		}
-		q->opfuncid = get_opcode(q->opno);
-		q->args = list_make2(*rp, *lp);
-		*lp = *rp;
-		*rp = lsecond(q->args);
-	}
-	*out_ret = 1;
-done: ; CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_qual_right(void *p0, uint64 *out_ret, SiftErrBuf *err))
-	void *cp = copyObject(p0);
-	((NullTest *) cp)->arg = (Expr *) sift_strip_relabel((Node *) ((NullTest *) cp)->arg);
-	*out_ret = (uint64) (uintptr_t) cp;
-CRT_END
 CRT_READ(uint64 sift_crt_pg_spin_init(slock_t *p0))
 	SpinLockInit(p0);
 	return 0;

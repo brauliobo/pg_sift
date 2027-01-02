@@ -33,8 +33,9 @@ pub(crate) fn sql_l0_backlog_due(rel: &HostRel) -> Result<bool, SiftError> {
         let peek = crate::crt::host::io_meta::sift_meta_peek_format(rel.as_ptr().cast());
         let is_tbl = crate::crt::host::pg_syms::sift_tbl_is_table(rel.as_ptr().cast());
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
-        let mut tmp = CApiRel { rel: rel.as_ptr(), inspect: inspect.cast(), ..CApiRel::default() };
-        Ok(pg::sift_crt_pg_backlog((&raw mut tmp).cast())? != 0)
+        let tmp = CApiRel { rel: rel.as_ptr(), inspect: inspect.cast(), ..CApiRel::default() };
+        let ops = tmp.inspect.cast::<sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC>().as_ref();
+        Ok(sift_pg_base::pg::guard(|| ops.and_then(|o| o.l0_backlog_due).is_some_and(|f| f(tmp.rel)))?)
     }
 }
 fn inspectable_relation(relid: u32) -> Result<u32, SiftError> {

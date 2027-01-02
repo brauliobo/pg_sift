@@ -38,6 +38,7 @@
 #endif
 #include "pgstat.h"
 #include "utils/rel.h"
+#include "utils/memutils.h"
 #include "utils/rls.h"
 #include "utils/snapshot.h"
 #include "utils/syscache.h"

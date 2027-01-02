@@ -1,48 +1,27 @@
 #include "postgres/ffi.h"
 #include "core/pg.h"
-#include "executor/instrument.h"
 #include "optimizer/pathnode.h"
-#include "storage/lock.h"
-#include "storage/proc.h"
-#include "utils/acl.h"
 #include "utils/timestamp.h"
-#include <stdarg.h>
 #include "access/nbtxlog.h"
 #include "access/relation.h"
 #include "access/table.h"
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_control.h"
 #include "catalog/pg_depend.h"
-#include "commands/defrem.h"
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
-#include "optimizer/planner.h"
 #include "postmaster/interrupt.h"
-#include "replication/slot.h"
-#include "replication/walsender_private.h"
-#if PG_VERSION_NUM >= 180000
-#include "storage/aio_internal.h"
-#endif
 #include "tcop/utility.h"
 #include "utils/fmgroids.h"
-#include "utils/formatting.h"
 #include "agg/ffi.h"
-#include "agg/accumulator.h"
-#include "agg/planning.h"
 #include "col/f2/preagg/ffi.h"
-#include "col/granule/filter.h"
 #include "core/ffi.h"
 #include "core/runtime.h"
-#include "core/scan_types.h"
 #include "core/f1/lane.h"
 #include "core/f2/ffi.h"
 #include "core/sift.h"
-#include "core/store/ops.h"
-#include "core/span.h"
 #include "postgres/callbacks/rt.h"
 #define CACHE_BLOCK_MAX (64 * 1024)
 #define PROGRESS_SLOTS 256
-#define SW_BATCH_PAGES 8
 #ifdef BGWORKER_INTERRUPTIBLE
 #define SIFT_BGW_INTERRUPTIBLE BGWORKER_INTERRUPTIBLE
 #else
@@ -370,8 +349,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_create_slab(uint64 u0, uint64 *out_u1, uint64 *
 	*out_u1 = st.totalspace - MemoryContextMemAllocated(cx, false);
 	*out_ret = (uint64) (uintptr_t) cx;
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_cache_oldest(const SiftCacheKind *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = p0->oldest(p0->ctx);)
-CRT_ACTION(SiftStatus sift_crt_pg_evict_one(const SiftCacheKind *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = p0->evict_one(p0->ctx);)
 CRT_ACTION(SiftStatus sift_crt_pg_evict_all(const SiftCacheKind *p0, SiftErrBuf *err), sift_cache_kind_evict_all(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_quote_ident(Relation p0, uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (uint64) (uintptr_t) quote_qualified_identifier(
@@ -383,10 +360,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, SiftPhaseInputs *inpu
            inputs->shared = inputs->active = inputs->leader = sift_bound_value(0);
            inputs->consumers = sift_bound_value(1);
            *out_ret = (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) u0), AccessShareLock);)
-SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err)
-{
-	CRT_TRY *out_ret = (uint64) (uintptr_t) palloc_aligned(mul_size(SW_BATCH_PAGES, sizeof(PGIOAlignedBlock)), PG_IO_ALIGN_SIZE, 0); CRT_FINISH
-}
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_uint(uint64 u0, uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (uint64) ((u0 <= PG_INT64_MAX
 									 ? NumericGetDatum(int64_to_numeric(u0))
@@ -411,7 +384,7 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_disk_limit(uint64 u0, SiftErrBuf *err))
 	if (sift_test_disk_blocks > 0 && (BlockNumber) u0 > (BlockNumber) sift_test_disk_blocks)
 		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: no space left on device"))); /* check-errors: allow */
 #endif
-CRT_END CRT_ACTION(SiftStatus sift_crt_pg_notice(const char *p0, SiftErrBuf *err), ereport(NOTICE, (errmsg("%s", p0)));)
+CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_walk_freelist(Relation p0, void *p1, void *p2, uint64 *out_ret, SiftErrBuf *err))
 	Buffer mb = lock_meta(p0, SIFT_BUF_LOCK_SHARE);
 	BlockNumber hwm = META(BufferGetPage(mb))->high_water;
@@ -484,21 +457,6 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_status_row(void *candidate, void *row, 
 	*error = sift_run_in_subxact(status_candidate, &st, cx, CurrentMemoryContext, rollback ? SIFT_SUBXACT_ROLLBACK : 0);
 	*result = st.result;
 CRT_END CRT_ACTION(SiftStatus sift_crt_pg_extent_add(SiftExtentList *p0, uint64 u0, SiftErrBuf *err), sift_extlist_add(p0, (BlockNumber) u0);)
-SiftStatus sift_crt_pg_read_buffer(Relation index, BlockNumber block, bool timed, uint64 *elapsed, Buffer *buffer, SiftErrBuf *err)
-{
-	CRT_TRY
-		instr_time start, end;
-		if (timed)
-			INSTR_TIME_SET_CURRENT(start);
-		*buffer = ReadBufferExtended(index, MAIN_FORKNUM, block, RBM_NORMAL, sift_maint_ring);
-		*elapsed = 0;
-		if (timed) {
-			INSTR_TIME_SET_CURRENT(end);
-			INSTR_TIME_SUBTRACT(end, start);
-			*elapsed = INSTR_TIME_GET_MICROSEC(end);
-		}
-	CRT_FINISH
-}
 SiftStatus sift_crt_pg_page_data(Relation index, uint64 gen, bool lock, Buffer buf, size_t end, const void **data, SiftErrBuf *err) {
 	bool volatile locked = false;
 	SiftStatus status;
@@ -625,38 +583,14 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_check_maintain(uint64 u0, uint64 u1, ui
 	}
 	*out_ret = missing ? (sift_rel_missing((Oid) u0), (uint64) 0) : 0;
 done: ; CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_class_info(uint64 u0, uint64 u3, void **out_p0, uint64 *out_u1, uint64 *out_u2, uint64 *out_ret, SiftErrBuf *err))
-	HeapTuple t = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) u0));
-	bool nl = true;
-	if (!HeapTupleIsValid(t)) {
-		*out_ret = 0;
-		goto done;
-	}
-	*out_u1 = ((Form_pg_class) GETSTRUCT(t))->relam;
-	*out_u2 = (uint8) ((Form_pg_class) GETSTRUCT(t))->relkind | ((uint64) (uint8) ((Form_pg_class) GETSTRUCT(t))->relpersistence << 8);
-	if (u3)
-		*out_p0 = (SysCacheGetAttr(RELOID, t, Anum_pg_class_reloptions, &nl), nl ? NULL : DatumGetArrayTypePCopy(SysCacheGetAttr(RELOID, t, Anum_pg_class_reloptions, &nl)));
-	*out_ret = (ReleaseSysCache(t), (uint64) 1);
-done: ; CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_index_options(void *p0, void *p2, void **out_p1, void **out_p2, uint64 *out_u0, uint64 *out_ret, SiftErrBuf *err))
 	Relation idx = p0;
 	*out_ret = (*out_p1 = p2 ? (void *) idx->rd_indam->amoptions(PointerGetDatum(p2), false) : NULL, *out_p2 = idx->rd_options, *out_u0 = idx->rd_rel->relam, (uint64) sift_maint_options(idx)->enabled);
-CRT_END CRT_QUERY(uint64 sift_crt_pg_parent(MemoryContext p0), return (uint64) (uintptr_t) (p0->parent);)
-CRT_QUERY(uint64 sift_crt_pg_first_child(MemoryContext p0), return (uint64) (uintptr_t) (p0->firstchild);)
-CRT_QUERY(uint64 sift_crt_pg_next_child(MemoryContext p0), return (uint64) (uintptr_t) (p0->nextchild);)
-CRT_QUERY(uint64 sift_crt_pg_context_name(MemoryContext p0), return (uint64) (uintptr_t) ((void *) p0->name);)
+CRT_END
 CRT_QUERY(uint64 sift_crt_pg_track_lookup(void), return (SIFT_STEP(TRACKED_CONTEXT_LOOKUP), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_notices(void), return (sift_progress_notices && message_level_is_interesting(NOTICE));)
 CRT_QUERY(bool sift_crt_pg_ctype_c(Oid collid), return sift_ctype_is_c(collid);)
 CRT_QUERY(bool sift_crt_pg_deterministic(Oid collid), return (GetDatabaseEncoding() == PG_UTF8 && (pg_newlocale_from_collation(collid))->deterministic);)
-CRT_READ(uint64 sift_crt_pg_log_server(const char *p0))
-	ereport(LOG_SERVER_ONLY, (errhidestmt(true), errhidecontext(true), errmsg_internal("%s", p0)));
-	return 0;
-}
-CRT_READ(uint64 sift_crt_pg_log(const char *msg, const char *detail, const char *hint))
-	ereport(LOG, (errmsg("%s", msg), detail ? errdetail("%s", detail) : 0, hint ? errhint("%s", hint) : 0));
-	return 0;
-}
 CRT_QUERY(uint64 sift_crt_pg_phase_count(void), return SIFT_PHASE_COUNT;)
 CRT_QUERY(uint64 sift_crt_pg_resource_count(void), return SIFT_RESOURCE_COUNT;)
 CRT_QUERY(uint64 sift_crt_pg_progress_slots(void), return (uint64) sift_limit(progress_slots, PROGRESS_SLOTS);)
@@ -715,10 +649,6 @@ uint64 sift_crt_pg_take_refusals(void **p0)
 		foreach_ptr(SiftRefusalNote, p, ns)
 			out[k++] = *p;
 		return (*p0 = out, (uint64) n);
-}
-CRT_READ(uint64 sift_crt_pg_plan_index(const PlanState *p0))
-	const Plan *p = p0->plan;
-	return IsA(p, IndexScan) ? ((const IndexScan *) p)->indexid : IsA(p, IndexOnlyScan) ? ((const IndexOnlyScan *) p)->indexid : IsA(p, BitmapIndexScan) ? ((const BitmapIndexScan *) p)->indexid : InvalidOid;
 }
 CRT_QUERY(uint64 sift_crt_pg_planner(void), return (uint64) (uintptr_t) crt_entry_planner;)
 CRT_QUERY(uint64 sift_crt_pg_rel_paths(void), return (uint64) (uintptr_t) crt_entry_rel_paths;)

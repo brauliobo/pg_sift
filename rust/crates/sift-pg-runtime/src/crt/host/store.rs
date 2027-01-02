@@ -94,8 +94,7 @@ pub(crate) fn sift_qual_host_clause_kind(clause: Node<'_>) -> u32 {
 }
 /// A `Var` or a boolean test written as the comparison it stands for.
 pub(crate) fn sift_qual_host_bool_qual<'a>(clause: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
-    // SAFETY: a live expression.
-    let qual = unsafe { pg::sift_crt_pg_qual_copy(clause.as_ptr())? };
+    let qual = unsafe { store_bool_qual(clause.as_ptr())? };
     Ok(node_of(qual.expose_provenance() as u64))
 }
 /// A copy of an operator expression, and its operands.
@@ -117,13 +116,12 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr<'a>(op: Node<'a>) -> Result<Opti
 /// # Safety
 /// `q` is a copy of an `OpExpr`.
 pub(crate) unsafe fn sift_qual_host_commute_opexpr<'a>(copy: &mut OpCopy<'a>) -> Result<bool, SiftError> {
-    let raw = |n: Option<Node<'a>>| n.map_or(ptr::null_mut(), Node::as_ptr);
-    let (mut left, mut right) = (raw(copy.left), raw(copy.right));
-    let commuted =
-        unsafe { pg::sift_crt_pg_qual_array(copy.q.as_ptr(), (&raw mut left).cast(), (&raw mut right).cast())? };
-    let node = |p: *mut PgNode| node_of(p.expose_provenance() as u64);
-    (copy.left, copy.right) = (node(left), node(right));
-    Ok(commuted != 0)
+    let Some((left, right)) = (unsafe { commute_opexpr_raw(&mut *copy.q.as_ptr().cast(), copy.left, copy.right)? })
+    else {
+        return Ok(false);
+    };
+    (copy.left, copy.right) = (left, right);
+    Ok(true)
 }
 /// # Safety
 /// `q` is an `OpExpr`.
@@ -224,7 +222,11 @@ pub(crate) unsafe fn sift_qual_host_nulltest_inspect<'a>(nt: Node<'a>) -> (bool,
 /// # Safety
 /// `nt` is a `NullTest`.
 pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip<'a>(nt: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
-    let qual = unsafe { pg::sift_crt_pg_qual_right(nt.as_ptr())? };
+    let qual = sift_pg_base::pg::guard(|| unsafe {
+        let cp = sift_pg_sys::pg::copyObjectImpl(nt.as_ptr().cast()).cast::<sift_pg_sys::pg::NullTest>();
+        (*cp).arg = sift_pg_base::pg::ast::strip_relabel((*cp).arg.cast()).cast();
+        cp.cast::<PgNode>()
+    })?;
     Ok(node_of(qual.expose_provenance() as u64))
 }
 #[derive(Copy, Clone)]
@@ -347,10 +349,41 @@ pub unsafe extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *co
         if ops.is_null() { ptr::null() } else { (*ops).order }
     }
 }
+fn commute_opexpr_raw<'a>(
+    op: &mut sift_pg_sys::pg::OpExpr,
+    left: Option<Node<'a>>,
+    right: Option<Node<'a>>,
+) -> Result<Option<(Option<Node<'a>>, Option<Node<'a>>)>, SiftError> {
+    use sift_pg_sys::pg::{self as sp, ListCell, NodeTag};
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let (l, r) = (
+            left.map_or(ptr::null_mut(), Node::as_ptr).cast::<sp::Node>(),
+            right.map_or(ptr::null_mut(), Node::as_ptr).cast::<sp::Node>(),
+        );
+        if !r.is_null() && (*r).type_ == NodeTag::T_Var && !l.is_null() && (*l).type_ == NodeTag::T_Const {
+            op.opno = sp::get_commutator(op.opno);
+            if op.opno == 0 {
+                return None;
+            }
+            op.opfuncid = sp::get_opcode(op.opno);
+            op.args = sp::list_make2_impl(
+                NodeTag::T_List,
+                ListCell { ptr_value: r.cast() },
+                ListCell { ptr_value: l.cast() },
+            );
+            return Some((right, node_of((*sp::list_nth_cell(op.args, 1)).ptr_value.expose_provenance() as u64)));
+        }
+        Some((left, right))
+    })?)
+}
 pub unsafe extern "C" fn sift_store_commute_opexpr(q: *mut PgNode, lp: *mut *mut PgNode, rp: *mut *mut PgNode) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pg::sift_crt_pg_qual_array(q, lp.cast(), rp.cast())? != 0;
+            let (l, r) = (node_of((*lp).expose_provenance() as u64), node_of((*rp).expose_provenance() as u64));
+            if let Some((nl, nr)) = commute_opexpr_raw(&mut *q.cast(), l, r)? {
+                (*lp, *rp, *out) =
+                    (nl.map_or(ptr::null_mut(), Node::as_ptr), nr.map_or(ptr::null_mut(), Node::as_ptr), true);
+            }
             Ok(())
         })
     }
@@ -375,7 +408,21 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
 /// # Safety
 /// `clause` is an expression.
 pub unsafe fn store_bool_qual(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg::sift_crt_pg_qual_copy(clause) }
+    use sift_pg_sys::pg::{self as sp, BoolExpr, NodeTag};
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let n = clause.cast::<sp::Node>();
+        let neg = !n.is_null()
+            && (*n).type_ == NodeTag::T_BoolExpr
+            && (*n.cast::<BoolExpr>()).boolop == sp::BoolExprType::NOT_EXPR;
+        let inner = if neg { (*sp::list_nth_cell((*n.cast::<BoolExpr>()).args, 0)).ptr_value.cast() } else { n };
+        let arg = sift_pg_base::pg::ast::strip_relabel(inner.cast()).cast::<sp::Node>();
+        if !arg.is_null() && (*arg).type_ == NodeTag::T_Var && sp::exprType(arg) == sp::BOOLOID {
+            let rhs = sp::makeBoolConst(!neg, false).cast();
+            sp::make_opclause(sp::BooleanEqualOperator, sp::BOOLOID, false, arg.cast(), rhs, 0, 0).cast()
+        } else {
+            ptr::null_mut()
+        }
+    })?)
 }
 pub unsafe extern "C" fn sift_store_table_qual(t: *const SiftStoreSchema, clause: *mut PgNode) -> *mut PgNode {
     // SAFETY: C passes the schema of a store and an expression, or null.

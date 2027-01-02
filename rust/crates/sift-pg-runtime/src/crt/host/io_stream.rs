@@ -180,7 +180,10 @@ pub unsafe extern "C" fn sift_sw_begin(wt: *mut HostWriteTarget, gen_id: u64) ->
             sw.ext.cap = 16;
             sw.ext.max = max_extents();
             if !wt.is_bulk() {
-                sw.local = pg::sift_crt_pg_alloc_local()?.cast();
+                sw.local = sift_pg_base::pg::guard(|| {
+                    sift_pg_sys::pg::MemoryContextAllocAligned(sift_pg_sys::pg::CurrentMemoryContext, 8 * 8192, 4096, 0)
+                })?
+                .cast();
             }
             Ok(ptr::from_mut(sw))
         })

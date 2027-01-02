@@ -315,3 +315,37 @@ pub(crate) fn sift_crt_pg_index_list(rel: &sift_abi::HostRel) -> Result<Vec<u32>
     })?;
     Ok(out)
 }
+
+pub(crate) fn sift_crt_pg_log(msg: &core::ffi::CStr, detail: Option<&core::ffi::CStr>, hint: Option<&core::ffi::CStr>) {
+    // SAFETY: called on the backend thread with valid NUL-terminated C strings.
+    unsafe {
+        if pg::errstart(pg::LOG, ptr::null()) {
+            let _ = pg::errmsg_internal(c"%s".as_ptr(), msg.as_ptr());
+            if let Some(d) = detail {
+                let _ = pg::errdetail(c"%s".as_ptr(), d.as_ptr());
+            }
+            if let Some(h) = hint {
+                let _ = pg::errhint(c"%s".as_ptr(), h.as_ptr());
+            }
+            pg::errfinish(ptr::null(), 0, ptr::null());
+        }
+    }
+}
+
+pub(crate) fn sift_crt_pg_read_buffer(
+    index: &sift_abi::HostRel,
+    block: u32,
+    timed: bool,
+) -> Result<(i32, u64), SiftError> {
+    let start = timed.then(std::time::Instant::now);
+    let buf = guard(|| unsafe {
+        pg::ReadBufferExtended(
+            index.as_ptr().cast(),
+            pg::ForkNumber::MAIN_FORKNUM,
+            block,
+            pg::ReadBufferMode::RBM_NORMAL,
+            crate::crt::host::memory_transactions::sift_r3_host_maint_ring(),
+        )
+    })?;
+    Ok((buf, start.map_or(0, |s| s.elapsed().as_micros() as u64)))
+}

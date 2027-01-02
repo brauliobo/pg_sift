@@ -185,13 +185,33 @@ struct ClassRow {
 }
 /// The row of a relation in pg_class, as this command sees it; none when it is gone.
 fn class_row(relid: u32, with_options: bool) -> Result<Option<ClassRow>, SiftError> {
-    let mut options = ptr::null_mut();
-    let (mut am, mut kinds) = (0u64, 0u64);
-    let found =
-        unsafe { pg::sift_crt_pg_class_info(relid.into(), with_options.into(), &mut options, &mut am, &mut kinds)? };
-    let [kind, persistence, ..] = kinds.to_le_bytes();
-    let row = ClassRow { am: am as u32, kind, temp: persistence == b't', options: options.cast() };
-    Ok((found != 0).then_some(row))
+    use sift_pg_sys::pg as sys_pg;
+    Ok(guard(|| unsafe {
+        let tup = sys_pg::SearchSysCache1(sys_pg::SysCacheIdentifier::RELOID, relid as usize);
+        if tup.is_null() {
+            return None;
+        }
+        let f = &*sys_pg::GETSTRUCT::<sys_pg::FormData_pg_class>(tup);
+        let (am, kind, temp) = (f.relam, f.relkind as u8, f.relpersistence as u8 == b't');
+        let mut is_null = true;
+        let opts = if with_options {
+            let d = sys_pg::SysCacheGetAttr(
+                sys_pg::SysCacheIdentifier::RELOID,
+                tup,
+                sys_pg::Anum_pg_class_reloptions,
+                &raw mut is_null,
+            );
+            if is_null {
+                ptr::null_mut()
+            } else {
+                sys_pg::pg_detoast_datum_copy(ptr::with_exposed_provenance_mut(d)).cast()
+            }
+        } else {
+            ptr::null_mut()
+        };
+        sys_pg::ReleaseSysCache(tup);
+        Some(ClassRow { am, kind, temp, options: opts })
+    })?)
 }
 pub(crate) unsafe extern "C" fn object_access(
     access: c_int,

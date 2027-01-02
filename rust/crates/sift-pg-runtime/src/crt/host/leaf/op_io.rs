@@ -472,13 +472,10 @@ pub(crate) fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), Si
     Ok(())
 }
 fn prefetch_block(index: &HostRel, blk: u32) -> Result<(), SiftError> {
-    let mut buf = 0;
-    // SAFETY: the relation is open, and a buffer that it gives is released at once.
-    unsafe {
-        pg::sift_crt_pg_read_buffer(index.as_ptr(), blk, false, &mut 0, &mut buf)?;
-        if buf != INVALID_BUFFER {
-            ReleaseBuffer(buf);
-        }
+    let (buf, _) = pg::sift_crt_pg_read_buffer(index, blk, false)?;
+    if buf != INVALID_BUFFER {
+        // SAFETY: `buf` was pinned above.
+        unsafe { ReleaseBuffer(buf) };
     }
     Ok(())
 }

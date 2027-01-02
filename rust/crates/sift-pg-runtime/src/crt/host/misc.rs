@@ -47,7 +47,11 @@ fn children(parent: &HostMemCtx) -> impl Iterator<Item = &HostMemCtx> {
 }
 fn context_name(cx: &HostMemCtx) -> Option<&CStr> {
     // SAFETY: the context is live, and its name is null or a string literal.
-    unsafe { opt_cstr(pg::sift_crt_pg_context_name(cx.as_ptr())) }
+    unsafe {
+        let name =
+            cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_name).cast::<*const c_char>().read();
+        opt_cstr(name)
+    }
 }
 fn has_name(cx: &HostMemCtx, test: impl FnOnce(&[u8]) -> bool) -> bool {
     test(context_name(cx).map_or(b"", CStr::to_bytes))
@@ -128,7 +132,14 @@ pub(crate) fn sift_r3_host_wait_event_new(name: &CStr) -> u32 {
 }
 pub(crate) fn sift_r3_host_census_log(line: &CStr) {
     // SAFETY: `line` is NUL-terminated.
-    unsafe { pg::sift_crt_pg_log_server(line.as_ptr().cast()) };
+    unsafe {
+        if sift_pg_sys::pg::errstart(sift_pg_sys::pg::PG_LOG_SERVER_ONLY, ptr::null()) {
+            let _ = sift_pg_sys::pg::errhidestmt(true);
+            let _ = sift_pg_sys::pg::errhidecontext(true);
+            let _ = sift_pg_sys::pg::errmsg_internal(c"%s".as_ptr(), line.as_ptr());
+            sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+        }
+    };
 }
 
 pub(crate) extern "C" fn sift_resource_identity(

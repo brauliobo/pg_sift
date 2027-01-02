@@ -178,9 +178,9 @@ pub(crate) struct CSiftResource {
     pub limits: StaticStr,
 }
 super::host_fns! {
-    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { pg::sift_crt_pg_parent(cx.as_ptr()).as_ref() };
-    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { pg::sift_crt_pg_first_child(cx.as_ptr()).as_ref() };
-    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { pg::sift_crt_pg_next_child(cx.as_ptr()).as_ref() };
+    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_parent).cast::<*const HostMemCtx>().read().as_ref() };
+    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_firstchild).cast::<*const HostMemCtx>().read().as_ref() };
+    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_nextchild).cast::<*const HostMemCtx>().read().as_ref() };
     pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
         unsafe { super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) }
     };
@@ -231,7 +231,16 @@ pub(crate) fn sift_r3_host_prog_read_io(out_io13: &mut [u64; 13], out_xlog: &mut
 }
 pub(crate) fn sift_r3_host_prog_emit_notice(msg: &CStr) {
     // SAFETY: `msg` is a valid NUL-terminated string.
-    unsafe { pg_global::result(|| pg::sift_crt_pg_notice(crate::ffi_ptr(msg.as_ptr()))) };
+    unsafe {
+        pg_global::result(|| {
+            Ok(sift_pg_base::pg::guard(|| {
+                if sift_pg_sys::pg::errstart(sift_pg_sys::pg::NOTICE, ptr::null()) {
+                    let _ = sift_pg_sys::pg::errmsg_internal(c"%s".as_ptr(), msg.as_ptr());
+                    sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+                }
+            })?)
+        })
+    };
 }
 super::host_fns! { unsafe
     pub fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
@@ -402,11 +411,11 @@ pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftEr
 }
 pub(crate) fn sift_r3_host_cache_call_oldest(kind: &CCacheKind) -> Result<u64, SiftError> {
     // SAFETY: `kind` is a registered cache kind descriptor.
-    unsafe { pg::sift_crt_pg_cache_oldest(crate::ffi_ptr(kind)) }
+    Ok(sift_pg_base::pg::guard(|| unsafe { kind.oldest.map_or(0, |f| f(kind.ctx)) })?)
 }
 pub(crate) fn sift_r3_host_cache_call_evict_one(kind: &CCacheKind) -> Result<bool, SiftError> {
     // SAFETY: `kind` is a registered cache kind descriptor.
-    unsafe { pg::sift_crt_pg_evict_one(crate::ffi_ptr(kind)).map(|v| v != 0) }
+    Ok(sift_pg_base::pg::guard(|| unsafe { kind.evict_one.is_some_and(|f| f(kind.ctx)) })?)
 }
 pub(crate) fn sift_r3_host_cache_call_evict_all(kind: &CCacheKind) -> Result<(), SiftError> {
     // SAFETY: `kind` is a registered cache kind descriptor.

@@ -1,8 +1,8 @@
 use super::{
     AclMode, AclResult, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer, BulkWriteState,
-    Datum, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, LockData, Oid, PGPROC,
-    ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage, TableScanDesc,
-    WalUsage,
+    Datum, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag,
+    Oid, PGPROC, ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
+    TableScanDesc, WalUsage,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -23,6 +23,9 @@ pub const ROLE_PG_MONITOR: Oid = 3373;
 pub const PANIC: c_int = if cfg!(feature = "pg19") { 24 } else { 23 };
 pub const RBM_NORMAL_NO_LOG: ReadBufferMode = ReadBufferMode(4);
 pub const STATE_RUNNING: BackendState = BackendState(if cfg!(feature = "pg17") { 2 } else { 3 });
+pub const Anum_pg_class_reloptions: AttrNumber = if cfg!(feature = "pg17") { 32 } else { 33 };
+pub const PG_LOG_SERVER_ONLY: c_int = 16;
+pub const BooleanEqualOperator: Oid = 91;
 
 #[repr(C)]
 pub struct ReplicationSlotCtlData {
@@ -82,4 +85,8 @@ unsafe extern "C-unwind" {
     ) -> Buffer;
     pub fn LockBufferForCleanup(buffer: Buffer);
     pub fn str_tolower(buff: *const c_char, nbytes: usize, collid: Oid) -> *mut c_char;
+    pub fn errhint(fmt: *const c_char, ...) -> c_int;
+    pub fn errhidestmt(hide_stmt: bool) -> c_int;
+    pub fn errhidecontext(hide_ctx: bool) -> c_int;
+    pub fn list_make2_impl(t: NodeTag, datum1: ListCell, datum2: ListCell) -> *mut List;
 }

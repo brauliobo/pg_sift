@@ -23,6 +23,7 @@ pub use sift_maint::csys_sql_api_wire_types::{
 };
 use sift_pg_base::cstr::cstring_lossy;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC;
 use std::ffi::CString;
 static AM_NAMES: [&CStr; 6] = [c"sift", c"sift_col", c"sift_table", c"sift_proj", c"sift_preagg", c"sift_scope"];
 pub use crate::crt::meta_peek::CMetaPeek;
@@ -59,8 +60,13 @@ impl ApiRel {
     }
     fn maintain(&self, force: bool) -> Result<CMaintainResult, SiftError> {
         let mut done = CMaintainResult::new_zeroed();
-        // SAFETY: the relation is open, and the result is writable.
-        unsafe { pg::sift_crt_pg_maintain(crate::ffi_ptr(&self.0), (&raw mut done).cast(), u64::from(force)) }?;
+        sift_pg_base::pg::guard(|| unsafe {
+            ((*self.0.inspect.cast::<F2InspectOpsC>()).maintain)(
+                ptr::from_ref(&self.0).cast(),
+                ptr::from_mut(&mut done).cast(),
+                force,
+            );
+        })?;
         Ok(done)
     }
 }
@@ -163,7 +169,9 @@ pub(crate) fn space_of(r: &CApiRel) -> Result<CApiSpace, SiftError> {
         space.vblocks_left = i64::from(MAX_BLOCK_NUMBER);
     } else {
         // SAFETY: the relation is open, and the record is writable.
-        unsafe { pg::sift_crt_pg_space(crate::ffi_ptr(r), (&raw mut space).cast()) }?;
+        sift_pg_base::pg::guard(|| unsafe {
+            ((*r.inspect.cast::<F2InspectOpsC>()).space)(ptr::from_ref(r).cast(), ptr::from_mut(&mut space).cast());
+        })?;
     }
     Ok(space)
 }
@@ -184,7 +192,10 @@ pub(crate) fn sift_rs_index_format(relid: u32) -> Result<([usize; 4], [bool; 4])
     let empty = r.peek.status == SIFT_FMT_EMPTY;
     let (major, minor) = if empty { crate::crt::meta_peek::resolve_version(r.relation())? } else { r.version() };
     // SAFETY: the relation is open.
-    let long_words = is_bm25 && unsafe { pg::sift_crt_pg_long_words(crate::ffi_ptr(&r.0)) }? != 0;
+    let long_words = is_bm25
+        && sift_pg_base::pg::guard(|| unsafe {
+            r.0.inspect.cast::<F2InspectOpsC>().as_ref().and_then(|o| o.long_words).is_none_or(|f| f(r.0.rel))
+        })?;
     let readable = || cstring_lossy(format!("{SIFT_COL_FORMAT_MIN_READ} to {SIFT_COL_FORMAT_MAX_READ}"));
     let reads = if is_bm25 { 0 } else { text_datum(&readable())? };
     let values = [usize::from(major), usize::from(minor), usize::from(long_words), reads];
@@ -206,7 +217,19 @@ pub(crate) fn sift_rs_parts_exec(relid: u32, row: &mut CPartResult) -> Result<()
         return Err(pg_err(ERRCODE_WRONG_OBJECT_TYPE, &msg, None, Some("Use sift.segments.")));
     }
     // SAFETY: the relation is open, and the record lives until the rows were written.
-    unsafe { pg::sift_crt_pg_parts(crate::ffi_ptr(&r.0), ptr::from_mut(row).cast()) }
+    unsafe {
+        let snap =
+            sift_pg_base::pg::guard(|| sift_pg_sys::pg::RegisterSnapshot(sift_pg_sys::pg::GetTransactionSnapshot()))?;
+        let res = sift_pg_base::pg::guard(|| {
+            if let Some(ops) = r.0.inspect.cast::<F2InspectOpsC>().as_ref() {
+                (ops.parts)(ptr::from_mut(row).cast(), r.0.rel);
+            }
+        });
+        let unreg = sift_pg_base::pg::guard(|| sift_pg_sys::pg::UnregisterSnapshot(snap));
+        res?;
+        unreg?;
+        Ok(())
+    }
 }
 pub(crate) fn sift_rs_space_exec(
     relid: u32,

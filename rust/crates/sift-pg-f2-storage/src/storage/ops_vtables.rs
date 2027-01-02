@@ -21,7 +21,7 @@ pub struct F2InspectOpsC {
     pub maintain_with_promote: bool,
     pub quarantine_on_write: bool,
     pub long_words: Option<unsafe extern "C" fn(*mut HostRel) -> bool>,
-    pub l0_backlog_due: unsafe extern "C" fn(*mut HostRel) -> bool,
+    pub l0_backlog_due: Option<unsafe extern "C" fn(*mut HostRel) -> bool>,
     pub format_note: [*const c_char; 6],
 }
 unsafe impl Sync for F2InspectOpsC {}
@@ -38,7 +38,7 @@ pub static sift_f2_inspect_ops: F2InspectOpsC = F2InspectOpsC {
     maintain_with_promote: true,
     quarantine_on_write: true,
     long_words: None,
-    l0_backlog_due: crate::manifest::rt::inspect::sift_f2_l0_backlog_due,
+    l0_backlog_due: Some(crate::manifest::rt::inspect::sift_f2_l0_backlog_due),
     format_note: [ptr::null(); 6],
 };
 

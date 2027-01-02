@@ -166,8 +166,7 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
         }
         #[cfg(feature = "testing")]
         let demand_from = pg_syms::pgBufferUsage.shared_blks_read;
-        let (mut buf, mut us) = (0i32, 0u64);
-        pg::sift_crt_pg_read_buffer(sr.index, blk, timed, &mut us, &mut buf)?;
+        let (buf, us) = pg::sift_crt_pg_read_buffer(&*sr.index, blk, timed)?;
         let reads_after = pg_syms::pgBufferUsage.shared_blks_read;
         if reads_after != reads {
             #[cfg(feature = "testing")]

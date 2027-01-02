@@ -362,8 +362,9 @@ pub(crate) fn sift_r3_host_worker_log_refused(
     let msg = format!("sift: no background worker for {name} of {target}\0");
     let detail =
         format!("sift.max_maint_workers is {max_w} and {running} are running; max_worker_processes is {max_p}.\0");
-    // SAFETY: each text ends with a zero byte.
-    unsafe { pg::sift_crt_pg_log(msg.as_ptr().cast(), detail.as_ptr().cast(), hint.as_ptr().cast()) };
+    let msg_c = CStr::from_bytes_until_nul(msg.as_bytes()).unwrap_or(c"");
+    let detail_c = CStr::from_bytes_until_nul(detail.as_bytes()).ok();
+    pg::sift_crt_pg_log(msg_c, detail_c, Some(hint));
 }
 sift_pg_base::pg_backend_local! {
     static WORKER_SLOTS: Cell<Option<&'static [AtomicU64; SIFT_MAINT_MAX_WORKERS]>> = const { Cell::new(None) };
@@ -670,9 +671,9 @@ pub(crate) fn sift_r3_host_ops_log_min_duration() -> i32 {
 }
 /// Logs the line in `msg`, which ends with a zero byte.
 pub(crate) fn sift_r3_host_ops_emit_log(msg: &[c_char; 512], hint: Option<&CStr>) {
-    let hint = hint.map_or(ptr::null(), CStr::as_ptr);
-    // SAFETY: the buffer is zero terminated, and so is the hint.
-    unsafe { pg::sift_crt_pg_log(msg.as_ptr().cast(), ptr::null(), hint.cast()) };
+    // SAFETY: the buffer is zero terminated.
+    let msg_c = unsafe { opt_cstr(msg.as_ptr()) }.unwrap_or(c"");
+    pg::sift_crt_pg_log(msg_c, None, hint);
 }
 pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
     sift_pg_sys::pg::IsTransactionState()

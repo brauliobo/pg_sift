@@ -259,7 +259,14 @@ pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
 pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut PgExplainState) {
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
-            let idx = pg::sift_crt_pg_plan_index(ps.cast_const().cast()) as u32;
+            use sift_pg_sys::pg as sys_pg;
+            let plan = (*ps.cast::<sys_pg::PlanState>()).plan;
+            let idx = match (*plan).type_ {
+                sys_pg::NodeTag::T_IndexScan => (*plan.cast::<sys_pg::IndexScan>()).indexid,
+                sys_pg::NodeTag::T_IndexOnlyScan => (*plan.cast::<sys_pg::IndexOnlyScan>()).indexid,
+                sys_pg::NodeTag::T_BitmapIndexScan => (*plan.cast::<sys_pg::BitmapIndexScan>()).indexid,
+                _ => 0,
+            };
             if idx != 0 {
                 misc::sift_explain_index(es, idx);
             }
