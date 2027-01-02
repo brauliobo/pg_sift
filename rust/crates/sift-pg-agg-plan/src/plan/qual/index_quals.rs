@@ -80,7 +80,7 @@ pub fn idx_var_rs(expr: Option<PgRef<'_, sift_pg_sys::pg::Node>>, col: i32) -> R
     } else {
         col + 1
     };
-    let (et, tm, cl) = expr_type_mod_coll(unsafe { PgRef::from_raw(e) })?;
+    let (et, tm, cl) = expr_type_mod_coll(opt_abi(expr))?;
     make_var(INDEX_VAR, att as i16, base_type_oid(et)?, tm, cl, 0)
 }
 pub fn present_leaf_rs(ap: &CAggPlan, att: i32) -> Result<i32, SiftError> {
@@ -570,10 +570,11 @@ pub fn ql_ext_dispatch(
     let p_ptr = u2p::<CAggPlan>(a);
     let a_p = p_ptr.cast::<PgNode>();
     let b_p = node_ptr(b);
+    let (a_node, b_node) = unsafe { (borrow_node(a_p), borrow_node(b_p)) };
     match op {
         900 => {
             if c == 1 {
-                out[0] = u64::from(cols_api::plan_opfamily_rs(unsafe { borrow_node(a_p) }, b as i32));
+                out[0] = u64::from(cols_api::plan_opfamily_rs(a_node, b as i32));
             } else {
                 let ap = unsafe { &*p_ptr };
                 let amsearch = ap.index.is_null() || ((nodes::index(planner_node(&ap.index.cast()))[1] >> 36) & 1) != 0;
@@ -622,12 +623,10 @@ pub fn ql_ext_dispatch(
         902 => {
             let mut col = zero_col();
             let inf = unsafe { (&*p_ptr).in_filter };
-            let ok =
-                (cols_api::plan_column_rs(unsafe { borrow_node(a_p) }, unsafe { borrow_node(b_p) }, c != 0, &mut col)?
-                    && (col.jmember == 0 || inf))
-                    || (inf
-                        && expr_type_mod_coll(unsafe { PgRef::from_raw(b_p) })?.0 == BOOLOID
-                        && cols_api::plan_expr_column_rs(unsafe { borrow_node(a_p) }, b, &mut col)?);
+            let ok = (cols_api::plan_column_rs(a_node, b_node, c != 0, &mut col)? && (col.jmember == 0 || inf))
+                || (inf
+                    && expr_type_mod_coll(b_node)?.0 == BOOLOID
+                    && cols_api::plan_expr_column_rs(a_node, b, &mut col)?);
             out[0] = u64::from(ok);
             out[1] = u64::from(col.attno as u32) | (u64::from(col.typid) << 32);
             out[2] = u64::from(col.scale as u32) | (u64::from(col.jleaf as u32) << 32);
@@ -757,14 +756,7 @@ pub fn ql_ext_dispatch(
                     let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
                     let pr = node_ptr(make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?);
                     let mut col = zero_col();
-                    if !ap.in_filter
-                        || cols_api::plan_column_rs(
-                            unsafe { borrow_node(a_p) },
-                            unsafe { borrow_node(pr) },
-                            false,
-                            &mut col,
-                        )?
-                    {
+                    if !ap.in_filter || cols_api::plan_column_rs(a_node, unsafe { borrow_node(pr) }, false, &mut col)? {
                         let arg = if ap.in_filter {
                             idx_var_rs(planner_node(&pr), att - 1)?
                         } else {

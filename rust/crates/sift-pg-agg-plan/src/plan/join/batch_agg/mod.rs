@@ -535,5 +535,5 @@ pub fn bagg_plan_path<'pg>(
         planner_list(&cpriv.cast()),
         0,
     )
-    .map(|v| unsafe { PgRef::from_raw(v.as_ptr().cast::<PgNode>()) })
+    .map(crate::pg::opt_abi)
 }

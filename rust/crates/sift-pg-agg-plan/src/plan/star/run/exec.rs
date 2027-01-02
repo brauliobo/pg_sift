@@ -136,8 +136,10 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     }
     let mut rd_buf = [0u64; 256];
     // SAFETY: the buffer is larger than the record, and zero bytes are a valid one.
-    star_read(x, d, budget, unsafe { &mut *rd_buf.as_mut_ptr().cast() })?;
-    let rd_shape = unsafe { &*(rd_buf.as_ptr().cast::<CSiftStarShape>()) };
+    let rd_shape = unsafe {
+        star_read(x, d, budget, &mut *rd_buf.as_mut_ptr().cast())?;
+        &*(rd_buf.as_ptr().cast::<CSiftStarShape>())
+    };
     let dim_cx = if keep {
         dimcache_read_cx_res(unsafe { &mut *r.dc[d].cast() })?.as_ptr().cast::<PgNode>()
     } else if let Some(shared) = share {
@@ -149,6 +151,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     unsafe { sift_star_dim_init(&mut r.dim[d], rd_shape) };
     let dedup = star_filters(rd_shape.mode) && !rd_shape.on && !star_period(rd_shape.mode) && rd_shape.npay == 0;
     let mut spilled = false;
+    let cx = unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) };
     loop {
         let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.qcx.cast()) };
         let next = if !r.keyed_read.is_null() {
@@ -168,30 +171,25 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         let _ = pg::ast_check_stack()?;
         let _ = pg::reset_context(r.rowcx.cast())?;
         let mut row: CSiftStarRow = FromZeros::new_zeroed();
-        let anynull = {
-            let _mcxt_row = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.rowcx.cast()) };
-            // SAFETY: the slot holds a row of this dimension, and `star_read` has filled the buffer.
-            unsafe {
-                star_take_row(
-                    &x.dim[d],
-                    &*rd_buf.as_ptr().cast(),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(slot.cast()),
-                    pres,
-                    &mut row,
-                )?
-            }
+        let anynull = unsafe {
+            let _mcxt_row = sift_pg_base::pg::PgMcxtGuard::switch(r.rowcx.cast());
+            star_take_row(
+                &x.dim[d],
+                &*rd_buf.as_ptr().cast(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(slot.cast()),
+                pres,
+                &mut row,
+            )?
         };
         if anynull {
             r.nulls[d] += 1;
             if pres {
-                r.radix[d]
-                    .open(unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) })?
-                    .put_null(rd_shape, &row)?;
+                r.radix[d].open(cx)?.put_null(rd_shape, &row)?;
             }
             continue;
         }
         if spilled {
-            r.radix[d].open(unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) })?.put(rd_shape, &row)?;
+            r.radix[d].open(cx)?.put(rd_shape, &row)?;
             continue;
         }
         let added = if dedup {
@@ -212,7 +210,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
                     .find(|&n| n >= maxp || sift_star_table_est(rd_shape, er / f64::from(n), avs) <= (budget as f64))
                     .unwrap_or(maxp);
             }
-            let radix = r.radix[d].open(unsafe { sift_pg_base::pg::McxtRef::from_raw(r.cx.cast()) })?;
+            let radix = r.radix[d].open(cx)?;
             radix.spill(&r.dim[d], nparts)?;
             let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
             if let Some(shared) = share.take() {
@@ -265,18 +263,13 @@ pub fn star_record_and_pair(r: &mut CSiftAggStarRun) -> Result<(), SiftError> {
         }
     }
     r.bytes = r.bytes.max(live + peak);
-    if peak > 0 {
-        let _ = star_leaves::budget_update(
-            unsafe { PgRef::from_raw(r.exec_budget().cast()) },
-            unsafe { PgRef::from_raw((&raw mut r.tracked_dim).cast()) },
-            live + peak,
-        )?;
+    unsafe {
+        let (eb, td) = (PgRef::from_raw(r.exec_budget().cast()), PgRef::from_raw((&raw mut r.tracked_dim).cast()));
+        if peak > 0 {
+            let _ = star_leaves::budget_update(eb, td, live + peak)?;
+        }
+        let _ = star_leaves::budget_update(eb, td, live)?;
     }
-    let _ = star_leaves::budget_update(
-        unsafe { PgRef::from_raw(r.exec_budget().cast()) },
-        unsafe { PgRef::from_raw((&raw mut r.tracked_dim).cast()) },
-        live,
-    )?;
     let mut pushes = [false; SIFT_STAR_MAX_DIMS];
     for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
         *slot = star_filters_fact_impl(r, d)?;

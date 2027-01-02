@@ -58,7 +58,7 @@ impl FBuild<'_> {
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if self.canon.is_some() && !bytes.is_empty() {
             let _ = ast::bytes_put(
-                unsafe { PgRef::from_raw(self.canon.as_ptr().cast()) },
+                crate::pg::opt_abi(self.canon),
                 unsafe { PgRef::from_raw(bytes.as_ptr() as *mut PgNode) },
                 bytes.len() as u64,
             )?;

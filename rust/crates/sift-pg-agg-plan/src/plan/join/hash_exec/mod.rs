@@ -118,7 +118,7 @@ pub fn join_plan_path<'pg>(
         planner_list(&cpriv.cast()),
         0,
     )
-    .map(|v| unsafe { PgRef::from_raw(v.as_ptr().cast::<PgNode>()) })
+    .map(opt_abi)
 }
 pub(crate) struct AggJoinState {
     own_slot: *mut PgNode,

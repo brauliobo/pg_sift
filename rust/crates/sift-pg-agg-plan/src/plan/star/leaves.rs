@@ -239,12 +239,12 @@ impl LeavesHost for S1LeavesHost<'_> {
             let mut pin = self.l.base_in;
             let cp = ast::copy_list(self.l.pushed)?;
             self.try_list = ast::append(cp, cl.cast())?;
-            {
-                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast()) };
+            unsafe {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast());
                 comp = crate::plan::s1::qual::split_machine_clause(
-                    unsafe { PgRef::from_raw(self.l.qualcx) },
-                    unsafe { PgRef::from_raw(self.try_list) },
-                    unsafe { PgRef::from_raw((&raw mut pin).cast()) },
+                    PgRef::from_raw(self.l.qualcx),
+                    PgRef::from_raw(self.try_list),
+                    PgRef::from_raw((&raw mut pin).cast()),
                     None,
                     u64::from(self.l.varno),
                 )? != 0;
@@ -286,18 +286,17 @@ impl LeavesHost for S1LeavesHost<'_> {
                 self.l.active_qual = self.l.qual;
                 let mut vq_ptr = ptr::null_mut::<PgNode>();
                 if !self.l.pushed.is_null() {
-                    let (vq_buf, ok) = {
-                        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast()) };
-                        let params = star_leaves::estate_es_param_list_info(unsafe { PgRef::from_raw(self.l.estate) })?;
-                        // Allocate a `SiftAggSplitQuals`-sized block? No, `op 30, 4, 3` compiles into a `SiftAggSplitQuals` whose first field IS `SiftAggVexpr`!
+                    let (vq_buf, ok) = unsafe {
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast());
+                        let params = star_leaves::estate_es_param_list_info(PgRef::from_raw(self.l.estate))?;
                         let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
                         let ok = crate::plan::s1::qual::compile_split_quals(
-                            unsafe { PgRef::from_raw(self.l.qualcx) },
-                            unsafe { PgRef::from_raw(self.l.pushed) },
-                            unsafe { PgRef::from_raw((&raw mut self.l.cur_in).cast()) },
+                            PgRef::from_raw(self.l.qualcx),
+                            PgRef::from_raw(self.l.pushed),
+                            PgRef::from_raw((&raw mut self.l.cur_in).cast()),
                             params,
                             u64::from(self.l.varno),
-                            unsafe { PgRef::from_raw(vq_buf) },
+                            PgRef::from_raw(vq_buf),
                         )? != 0;
                         (vq_buf, ok)
                     };
@@ -313,13 +312,15 @@ impl LeavesHost for S1LeavesHost<'_> {
                         self.l.active_qual = self.l.all_qual;
                     }
                 }
-                let opened = star_leaves::table_open(
-                    u64::from(self.l.indexoid),
-                    u64::from(self.l.cur_in.is_table),
-                    unsafe { PgRef::from_raw(self.l.estate) },
-                    unsafe { PgRef::from_raw((&raw mut self.l.cur_in).cast()) },
-                    unsafe { PgRef::from_raw(vq_ptr.cast()) },
-                )?;
+                let opened = unsafe {
+                    star_leaves::table_open(
+                        u64::from(self.l.indexoid),
+                        u64::from(self.l.cur_in.is_table),
+                        PgRef::from_raw(self.l.estate),
+                        PgRef::from_raw((&raw mut self.l.cur_in).cast()),
+                        PgRef::from_raw(vq_ptr.cast()),
+                    )?
+                };
                 self.l.rel = opened.0.node().as_ptr();
                 self.l.src = opened.1.as_ptr();
             }
@@ -450,9 +451,9 @@ pub(crate) fn dim_leaves_open<'pg>(
         return Ok(None);
     }
     let atts0 = star_leaves::varattnos(tlist.cast(), u64::from(varno))?;
-    let atts = star_leaves::star_leaves_varattnos(unsafe { PgRef::from_raw(quals) }, u64::from(varno), unsafe {
-        PgRef::from_raw(atts0)
-    })?;
+    let atts = unsafe {
+        star_leaves::star_leaves_varattnos(PgRef::from_raw(quals), u64::from(varno), PgRef::from_raw(atts0))?
+    };
     let min_member = if !atts.is_none() { ast::next(atts, -1)? as i32 } else { -1 };
     let ixl = star_leaves::relation_indexes(heap.cast())?.cast::<PgList>();
     let mut oids = [0u32; 128];
@@ -531,7 +532,7 @@ pub(crate) fn dim_leaves_open<'pg>(
         unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::ExecTypeFromTL(tlist.cast())) }?.cast::<PgNode>();
     l.out_slot = pg::single_slot(odesc, 0)?;
     l.econtext = executor::expression_context(ps)?.node().as_ptr();
-    let _ = executor::set_scan_tuple(unsafe { PgRef::from_raw(l.econtext) }, unsafe { PgRef::from_raw(l.scan) });
+    let _ = unsafe { executor::set_scan_tuple(PgRef::from_raw(l.econtext), PgRef::from_raw(l.scan)) };
     l.proj = {
         let input = planner_node::<pg_type::TupleTableSlot>(&l.scan)
             .map_or(core::ptr::null_mut(), |v| v.tts_tuple_descriptor());
@@ -574,8 +575,10 @@ pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<NodeOpt<'_>, Sift
 
 pub(crate) fn dim_leaves_close(l: &mut RustDimLeaves) -> Result<(), SiftError> {
     if !l.src.is_null() {
-        source_close(unsafe { PgRef::from_raw(l.src.cast()) })?;
-        star_leaves::close_source(unsafe { PgRef::from_raw(l.rel) }, l.cur_in.is_table)?;
+        unsafe {
+            source_close(PgRef::from_raw(l.src.cast()))?;
+            star_leaves::close_source(PgRef::from_raw(l.rel), l.cur_in.is_table)?;
+        }
     }
     l.src = ptr::null_mut();
     l.rel = ptr::null_mut();
