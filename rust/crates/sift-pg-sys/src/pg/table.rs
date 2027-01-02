@@ -1,22 +1,14 @@
 use super::{
     Datum, ExprContext, ExprState, IndexFetchTableData, ItemPointer, MinimalTuple, Oid, Relation, ScanDirection,
-    ScanKeyData, ScanOptions, Snapshot, TableAmRoutine, TableScanDesc, TableScanDescData, TupleTableSlot, varlena,
+    ScanKeyData, ScanOptions, Snapshot, TableScanDesc, TableScanDescData, TupleTableSlot, varlena,
 };
 use core::ffi::c_int;
 use core::ptr::null_mut;
 
-/// # Safety
-/// The relation must be open and have a table access method.
-#[inline(always)]
-unsafe fn routine<'a>(relation: Relation) -> &'a TableAmRoutine {
-    // SAFETY: the relation cache keeps the static routine of an open table.
-    unsafe { &*(*relation).rd_tableam }
-}
-
 macro_rules! call {
     ($relation:expr, $callback:ident($($arg:expr),*)) => {
         // SAFETY: GetTableAmRoutine accepts only routines with every required callback set.
-        routine($relation).$callback.unwrap_unchecked()($($arg),*)
+        (*(*$relation).rd_tableam).$callback.unwrap_unchecked()($($arg),*)
     };
 }
 

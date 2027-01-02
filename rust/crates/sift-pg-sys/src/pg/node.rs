@@ -84,26 +84,19 @@ impl Iterator for ListCells {
 }
 
 /// # Safety
-/// `list` must be NIL or stay live, with no cell deleted, for as long as the iterator.
-#[inline(always)]
-unsafe fn foreach_cell(list: *const List) -> ListCells {
-    ListCells { list, next: 0 }
-}
-
-/// # Safety
-/// See [`foreach_cell`]; the list must hold OIDs.
+/// `list` must be NIL or stay live, with no cell deleted, for as long as the iterator; the list must hold OIDs.
 #[inline(always)]
 pub unsafe fn foreach_oid(list: *const List) -> impl Iterator<Item = super::Oid> {
     // SAFETY: the caller keeps the list of OIDs for as long as the iterator.
-    unsafe { foreach_cell(list).map(|cell| (*cell).oid_value) }
+    ListCells { list, next: 0 }.map(|cell| unsafe { (*cell).oid_value })
 }
 
 /// # Safety
-/// See [`foreach_cell`]; the list must hold pointers.
+/// `list` must be NIL or stay live, with no cell deleted, for as long as the iterator; the list must hold pointers.
 #[inline(always)]
 pub unsafe fn foreach<T>(list: *const List) -> impl Iterator<Item = *mut T> {
     // SAFETY: the caller keeps the pointer list for as long as the iterator.
-    unsafe { foreach_cell(list).map(|cell| lfirst(cell)) }
+    ListCells { list, next: 0 }.map(|cell| unsafe { lfirst(cell) })
 }
 
 /// # Safety

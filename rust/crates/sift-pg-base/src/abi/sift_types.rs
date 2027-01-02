@@ -203,13 +203,8 @@ impl SiftColDef {
     /// `path` is null or a valid C string.
     #[inline]
     pub unsafe fn is_present(&self) -> bool {
-        self.path.is_some_and(|p| {
-            // SAFETY: caller upholds `path` is a valid NUL-terminated C string.
-            unsafe { CStr::from_ptr(p.as_ptr()) }
-                .to_bytes()
-                .strip_suffix(b"#present")
-                .is_some_and(|member| !member.is_empty())
-        })
+        // SAFETY: caller upholds `path` is null or a valid NUL-terminated C string.
+        unsafe { self.path() }.is_some_and(|p| p.to_bytes().strip_suffix(b"#present").is_some_and(|m| !m.is_empty()))
     }
 }
 /// C-ABI mirror of `SiftAggKey` (`src/agg/ffi.h`).

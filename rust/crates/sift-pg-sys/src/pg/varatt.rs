@@ -90,17 +90,13 @@ pub unsafe fn SET_VARSIZE(datum: *mut c_void, size: usize) {
 /// `datum` must address a live varlena.
 #[inline(always)]
 pub unsafe fn VARSIZE_ANY_EXHDR(datum: *const c_void) -> usize {
-    // SAFETY: the caller passes a live varlena.
-    unsafe { VARSIZE_ANY(datum) - header_size(datum) }
-}
-
-#[inline(always)]
-unsafe fn header_size(datum: *const c_void) -> usize {
-    // SAFETY: the caller passes a live varlena.
-    match unsafe { first_byte(datum) } {
-        0x01 => VARHDRSZ_EXTERNAL,
-        byte if byte & 0x01 != 0 => DATA_1B,
-        _ => DATA_4B,
+    // SAFETY: the first byte tells the header form, which is initialized in full.
+    unsafe {
+        match first_byte(datum) {
+            0x01 => VARTAG_SIZE(VARTAG_EXTERNAL(datum)),
+            byte if byte & 0x01 != 0 => usize::from(byte >> 1) - DATA_1B,
+            _ => VARSIZE(datum) - DATA_4B,
+        }
     }
 }
 

@@ -45,15 +45,9 @@ pub unsafe fn fetch_att(value: *const c_void, by_value: bool, length: i32) -> Da
             2 => Int16GetDatum(value.cast::<i16>().read()),
             4 => Int32GetDatum(value.cast::<i32>().read()),
             8 => value.cast::<Datum>().read(),
-            _ => unsupported_length(length),
+            _ => super::raise(|| _ = super::errmsg_internal(c"unsupported byval length: %d".as_ptr(), length)),
         }
     }
-}
-
-#[cold]
-unsafe fn unsupported_length(length: i32) -> ! {
-    // SAFETY: the format takes one int.
-    unsafe { super::raise(|| _ = super::errmsg_internal(c"unsupported byval length: %d".as_ptr(), length)) }
 }
 
 /// Raises an ERROR whose text `report` sets with errmsg_internal.

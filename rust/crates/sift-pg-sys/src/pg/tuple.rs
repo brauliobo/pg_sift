@@ -66,30 +66,20 @@ unsafe extern "C-unwind" {
 pub unsafe fn heap_getattr(tuple: HeapTuple, attribute: c_int, descriptor: TupleDesc, is_null: &mut bool) -> Datum {
     // SAFETY: the caller passes a tuple and its descriptor.
     unsafe {
-        let header = &*(*tuple).t_data;
+        let header_ptr = (*tuple).t_data;
+        let header = &*header_ptr;
         if header.t_ctid.ip_posid == VersionedDatumOffsetNumber {
-            sift_shim_datum_check((*tuple).t_data, descriptor);
+            sift_shim_datum_check(header_ptr, descriptor);
         }
         if attribute <= 0 {
-            super::heap_getsysattr(tuple, attribute, descriptor, is_null)
-        } else if attribute > HeapTupleHeaderGetNatts(header) {
-            super::getmissingattr(descriptor, attribute, is_null)
-        } else {
-            fastgetattr(tuple, attribute, descriptor, is_null)
+            return super::heap_getsysattr(tuple, attribute, descriptor, is_null);
         }
-    }
-}
-
-/// # Safety
-/// `attribute` must be a positive attribute number the live tuple stores. Can raise an error.
-#[inline(always)]
-unsafe fn fastgetattr(tuple: HeapTuple, attribute: c_int, descriptor: TupleDesc, is_null: &mut bool) -> Datum {
-    let index = (attribute - 1) as usize;
-    // SAFETY: the caller names an attribute stored in this tuple.
-    unsafe {
-        let header = (*tuple).t_data;
-        if has_infomask(&*header, HEAP_HASNULL) {
-            *is_null = att_isnull(index, (&raw const (*header).t_bits).cast());
+        if attribute > HeapTupleHeaderGetNatts(header) {
+            return super::getmissingattr(descriptor, attribute, is_null);
+        }
+        let index = (attribute - 1) as usize;
+        if has_infomask(header, HEAP_HASNULL) {
+            *is_null = att_isnull(index, (&raw const header.t_bits).cast());
             return if *is_null { 0 } else { super::nocachegetattr(tuple, attribute, descriptor) };
         }
         *is_null = false;
@@ -100,7 +90,7 @@ unsafe fn fastgetattr(tuple: HeapTuple, attribute: c_int, descriptor: TupleDesc,
         if layout.attcacheoff < 0 {
             return super::nocachegetattr(tuple, attribute, descriptor);
         }
-        let value = header.byte_add(usize::from((*header).t_hoff) + layout.attcacheoff as usize).cast::<c_void>();
+        let value = header_ptr.byte_add(usize::from(header.t_hoff) + layout.attcacheoff as usize).cast::<c_void>();
         super::fetch_att(value, layout.attbyval, layout.attlen.into())
     }
 }

@@ -124,8 +124,7 @@ pub fn pg_rewrite_codes() -> &'static [u8; 1024] {
 
 #[inline(always)]
 pub fn pg_rewrite_tag_code(tag: usize) -> u64 {
-    // SAFETY: the host exports an immutable array with this extent.
-    unsafe { tag_code(&sift_pg_rewrite_codes, tag) }
+    tag_code(pg_rewrite_codes(), tag)
 }
 
 #[inline(always)]
@@ -136,29 +135,28 @@ fn tag_code(codes: &[u8; 1024], tag: usize) -> u64 {
 
 #[inline(always)]
 pub fn pg_ap_field(id: u16) -> ApField {
-    // SAFETY: the immutable host table and length come from the same C array.
-    let layout = unsafe { &sift_ap_layout };
     let idx = usize::from(id);
-    if !layout.fields.is_null() && idx < layout.nfields {
-        // SAFETY: `idx < layout.nfields` and `layout.fields` is static immutable storage.
-        unsafe { *layout.fields.add(idx) }
-    } else {
-        ApField::element(0, false)
+    // SAFETY: the immutable host table and length come from the same C array.
+    unsafe {
+        let layout = &sift_ap_layout;
+        if !layout.fields.is_null() && idx < layout.nfields {
+            *layout.fields.add(idx)
+        } else {
+            ApField::element(0, false)
+        }
     }
 }
 
 #[inline(always)]
 pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
-    // SAFETY: the host supplies one three-byte entry per tag up to ntags.
-    let layout = unsafe { &sift_ap_layout };
     let idx = tag as usize;
-    let [ast, plan, path] = if !layout.tags.is_null() && idx < layout.ntags {
-        // SAFETY: `idx < layout.ntags` and `layout.tags` is static immutable storage.
-        unsafe { *layout.tags.add(idx) }
-    } else {
-        [0, 0, 0]
+    // SAFETY: the host supplies one three-byte entry per tag up to ntags.
+    let (invalid, [ast, plan, path]) = unsafe {
+        let layout = &sift_ap_layout;
+        let entry = if !layout.tags.is_null() && idx < layout.ntags { *layout.tags.add(idx) } else { [0, 0, 0] };
+        (layout.invalid, entry)
     };
-    [if ast == 0 { layout.invalid } else { ast }, plan, path]
+    [if ast == 0 { invalid } else { ast }, plan, path]
 }
 
 impl ApField {
