@@ -86,6 +86,23 @@ struct TrackCtxRs {
     hot: *mut c_void,
     recursive: bool,
 }
+impl TrackCtxRs {
+    fn new(cx: *mut sift_abi::HostMemCtx, hot: *mut c_void, recursive: bool) -> *mut Self {
+        Box::into_raw(Box::new(Self {
+            cid: 0,
+            generation: 0,
+            epoch: 0,
+            cx,
+            busy: false,
+            live: false,
+            own: TrackTargetRs::default(),
+            copies: Vec::new(),
+            diff_cx: ptr::null_mut(),
+            hot,
+            recursive,
+        }))
+    }
+}
 impl Drop for TrackCtxRs {
     fn drop(&mut self) {
         self.own.release_pg();
@@ -338,20 +355,7 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
                 leaf::f2r_recursive_track(output, eb)
             })?;
             cur_cx = rc.old;
-            let boxed = Box::new(TrackCtxRs {
-                cid: 0,
-                generation: 0,
-                epoch: 0,
-                cx: rc.cx,
-                busy: false,
-                live: false,
-                own: TrackTargetRs::default(),
-                copies: Vec::new(),
-                diff_cx: ptr::null_mut(),
-                hot: rc.hot,
-                recursive: true,
-            });
-            ctx_ptr = Box::into_raw(boxed);
+            ctx_ptr = TrackCtxRs::new(rc.cx, rc.hot, true);
         } else if ctx_ptr.is_null()
             || (*ctx_ptr).generation != entry_gen
             || (*ctx_ptr).cid != cur_cid
@@ -361,20 +365,7 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
             let rc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                 leaf::f2r_reset_track(entry, output, eb)
             })?;
-            let boxed = Box::new(TrackCtxRs {
-                cid: 0,
-                generation: 0,
-                epoch: 0,
-                cx: entry_cx.cast(),
-                busy: false,
-                live: false,
-                own: TrackTargetRs::default(),
-                copies: Vec::new(),
-                diff_cx: ptr::null_mut(),
-                hot: rc,
-                recursive: false,
-            });
-            ctx_ptr = Box::into_raw(boxed);
+            ctx_ptr = TrackCtxRs::new(entry_cx.cast(), rc, false);
             leaf::f2r_publish_track(entry, ctx_ptr.cast(), trk_ctx_release_cb);
         }
         (*ctx_ptr).busy = true;
@@ -422,24 +413,11 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
             ctx.generation = entry_gen;
         }
         if ctx.live {
-            if ctx.own.index != 0 && ctx.own.journal_att != 0 {
-                journal_ended_inner(
-                    ctx.own.index,
-                    ctx.own.journal_att,
-                    &*tg_rel.cast::<sift_abi::HostRel>(),
-                    &*trig_tup,
-                    new_tup.as_ref(),
-                )?;
-            }
-            for cp in &ctx.copies {
-                if cp.journal_att != 0 {
-                    journal_ended_inner(
-                        cp.index,
-                        cp.journal_att,
-                        &*tg_rel.cast::<sift_abi::HostRel>(),
-                        &*trig_tup,
-                        new_tup.as_ref(),
-                    )?;
+            let heap = &*tg_rel.cast::<sift_abi::HostRel>();
+            let targets = core::iter::once(&ctx.own).filter(|t| t.index != 0).chain(&ctx.copies);
+            for target in targets.clone() {
+                if target.journal_att != 0 {
+                    journal_ended_inner(target.index, target.journal_att, heap, &*trig_tup, new_tup.as_ref())?;
                 }
             }
             let tc = sift_pg_base::guard::host_out(leaf::RootChainTid::default(), |output, eb| {
@@ -447,11 +425,8 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
             })?;
             if !tc.heap_only {
                 let tid = sift_abi::ffi::CItemPointerData { bi_hi: tc.hi, bi_lo: tc.lo, ip_posid: tc.offset };
-                if ctx.own.index != 0 {
-                    stage_for_target(&ctx.own, ctx.diff_cx.as_ref(), &h, &tid)?;
-                }
-                for cp in &ctx.copies {
-                    stage_for_target(cp, ctx.diff_cx.as_ref(), &h, &tid)?;
+                for target in targets {
+                    stage_for_target(target, ctx.diff_cx.as_ref(), &h, &tid)?;
                 }
             }
         }

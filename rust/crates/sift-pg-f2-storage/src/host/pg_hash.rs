@@ -31,7 +31,7 @@ impl<K, V> PgHash<K, V> {
     pub(crate) fn initialized(self) -> bool {
         !self.0.is_null()
     }
-    pub(crate) unsafe fn create(cx: &HostMemCtx, name: &'static CStr) -> Self {
+    pub(crate) fn create(cx: &HostMemCtx, name: &'static CStr) -> Self {
         let mut table = ptr::null_mut();
         unsafe {
             pg_global::call(|err| {

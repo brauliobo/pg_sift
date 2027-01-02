@@ -105,13 +105,6 @@ impl<'a> GranuleOffer<'a> {
         self
     }
 
-    /// The offer with other counts for its granule.
-    #[must_use]
-    pub const fn with_gd(mut self, gd: &'a CGranuleDesc) -> Self {
-        self.0.gd = gd;
-        self
-    }
-
     /// A granule on its own, without the part it is in.
     #[inline]
     pub fn of_granule(g: u32, gd: &'a CGranuleDesc) -> Self {

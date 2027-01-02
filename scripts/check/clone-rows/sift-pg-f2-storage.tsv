@@ -235,7 +235,6 @@
 9	fn	col_op_of
 12	fn	compact_gran_pack
 9	fn	cost_clamp
-4	fn	count_carried_rows
 4	fn	cstr_bytes
 3	fn	default
 11	fn	default
@@ -389,7 +388,7 @@
 4	fn	sift_f2i_pg_emit_buffer_try
 4	fn	sift_f2i_pg_maintain_acl_and_lock_try
 14	fn	sift_f2s3_chk_key_val_try
-8	fn	sift_f2s3_jrnl_ops_inserted_rows
+6	fn	sift_f2s3_jrnl_ops_inserted_rows
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64

@@ -276,19 +276,21 @@ impl SiftDerivedBuild<'_> {
         self.report_rows(read.saturating_sub(self.progress_rows.saturating_sub(reported)));
     }
 
+    fn note_reused_rows(&mut self, copied: u64, carried: u64) {
+        self.copied_rows = self.copied_rows.wrapping_add(copied);
+        self.carried_rows = self.carried_rows.wrapping_add(carried);
+        if self.report_progress {
+            (crate::host::bindings().preagg.sift_progress_build_reused)(copied, carried);
+        }
+    }
+
     /// Counts rows whose summaries were copied into a new payload.
     pub fn count_copied_rows(&mut self, rows: u64) {
-        self.copied_rows = self.copied_rows.wrapping_add(rows);
-        if self.report_progress {
-            (crate::host::bindings().preagg.sift_progress_build_reused)(rows, 0);
-        }
+        self.note_reused_rows(rows, 0);
     }
 
     /// Counts rows whose payload stays.
     pub fn count_carried_rows(&mut self, rows: u64) {
-        self.carried_rows = self.carried_rows.wrapping_add(rows);
-        if self.report_progress {
-            (crate::host::bindings().preagg.sift_progress_build_reused)(0, rows);
-        }
+        self.note_reused_rows(0, rows);
     }
 }

@@ -220,6 +220,18 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
         })
     })
 }
+fn with_flushed_header<T>(
+    index: &HostRel,
+    f: impl FnOnce(&SiftKeyJrnlHeader, Option<&mut PgJournal<'_>>) -> Result<T, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    flush_held_impl()?;
+    let Some(h) = read_header(index)? else {
+        return Ok(None);
+    };
+    let mut j = PgJournal::new(index, &h);
+    let active = ((h.flags & SIFT_KJ_HDR_EMPTY) == 0).then_some(&mut j);
+    f(&h, active).map(Some)
+}
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
     _heap: *mut HostRel,
     index: *mut HostRel,
@@ -227,14 +239,11 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
 ) -> u64 {
     let index = unsafe { &*index };
     jrnl_call(index, 0u64, || {
-        flush_held_impl()?;
-        if let Some(h) = read_header(index)?
-            && (h.flags & SIFT_KJ_HDR_EMPTY) == 0
-        {
-            let mut j = PgJournal::new(index, &h);
-            return read::inserted_rows(&mut j, h.lineage, unsafe { (*stamp).xmin });
-        }
-        Ok(0)
+        Ok(with_flushed_header(index, |h, j| match j {
+            Some(j) => read::inserted_rows(j, h.lineage, unsafe { (*stamp).xmin }),
+            None => Ok(0),
+        })?
+        .unwrap_or(0))
     })
 }
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
@@ -288,19 +297,18 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_state(index: *mut HostRel, lineage: *mut u64, records: *mut u64) -> bool {
     let index = unsafe { &*index };
     jrnl_call(index, false, || {
-        flush_held_impl()?;
-        let Some(h) = read_header(index)? else {
-            return Ok(false);
-        };
-        unsafe {
-            *lineage = h.lineage;
-            *records = 0;
-            if (h.flags & SIFT_KJ_HDR_EMPTY) == 0 {
-                let mut j = PgJournal::new(index, &h);
-                *records = read::count_records(&mut j, h.lineage)?;
+        Ok(with_flushed_header(index, |h, j| {
+            let count = match j {
+                Some(j) => read::count_records(j, h.lineage)?,
+                None => 0,
+            };
+            unsafe {
+                *lineage = h.lineage;
+                *records = count;
             }
-        }
-        Ok(true)
+            Ok(())
+        })?
+        .is_some())
     })
 }
 /* ---- Create / enable / trim / check ---- */

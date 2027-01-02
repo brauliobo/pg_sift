@@ -178,8 +178,10 @@ fn journal_added_inner(
     let mut tag = 0u32;
     let mut spec64 = 0u64;
     let mut map_complete = false;
+    let hold_map_overflow =
+        || hold_edit_impl(index_oid, 0, SIFT_KJ_ACT_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, u64::MAX);
     if set.overflow {
-        hold_edit_impl(index_oid, 0, SIFT_KJ_ACT_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, u64::MAX)?;
+        hold_map_overflow()?;
     } else if set.n > 0 {
         let mut fetched = false;
         let mut fetch_ok = false;
@@ -196,7 +198,7 @@ fn journal_added_inner(
                     fetched = true;
                 }
                 if !fetch_ok {
-                    hold_edit_impl(index_oid, 0, SIFT_KJ_ACT_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, tid, u64::MAX)?;
+                    hold_map_overflow()?;
                     all_ok = false;
                     break;
                 }
