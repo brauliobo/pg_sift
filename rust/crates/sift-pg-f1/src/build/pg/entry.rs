@@ -47,7 +47,7 @@ pub(crate) struct F1IndexBuild {
     initial_buffers: i64,
 }
 impl F1IndexBuild {
-    pub(crate) unsafe fn prepare(
+    pub(crate) fn prepare(
         &mut self,
         heap: &HostRel,
         index: &HostRel,
@@ -143,7 +143,7 @@ impl F1IndexBuild {
         self.parallel_workers = rii2.2;
         Ok(())
     }
-    pub(crate) unsafe fn finish(self, heap: &HostRel, index: &HostRel, choices: c_int) -> Result<(), SiftError> {
+    pub(crate) fn finish(self, heap: &HostRel, index: &HostRel, choices: c_int) -> Result<(), SiftError> {
         if self.scoped {
             unsafe { pg::pop_snapshot() }?;
         }

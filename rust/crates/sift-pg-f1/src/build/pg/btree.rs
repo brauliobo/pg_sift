@@ -148,7 +148,7 @@ fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, SiftErro
     Ok(r as usize)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn colb_btree_best(
+pub(crate) fn colb_btree_best(
     heap: &HostRel,
     index: &HostRel,
     info: &sift_abi::PgIndexInfo,
@@ -351,7 +351,7 @@ pub(crate) unsafe fn colb_btree_best(
         res
     }
 }
-pub(crate) unsafe fn colb_btree_candidates(
+pub(crate) fn colb_btree_candidates(
     index: &HostRel,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
@@ -452,7 +452,7 @@ pub(super) fn btree_feed_next_cb(f: &mut BtFeed, page: &mut [core::mem::MaybeUni
     page[0].write(n as u16);
     Ok(blk)
 }
-pub(crate) unsafe fn colb_btree_scan(
+pub(crate) fn colb_btree_scan(
     b: &mut ColBuild<'_>,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,

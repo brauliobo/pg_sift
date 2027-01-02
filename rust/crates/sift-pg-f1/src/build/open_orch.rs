@@ -62,7 +62,7 @@ pub(crate) fn sift_rs_colb_range_of_val(g: &ColRangesC, v: &SiftColValueC) -> c_
     }
     sift_rs_colb_range_of_key(g, sift_rs_colb_key_of(&g.def, v))
 }
-pub(crate) unsafe fn sift_rs_colb_range_of_row(gr: &ColRangesC, batch: &SiftColBatchC, r: u32) -> c_int {
+pub(crate) fn sift_rs_colb_range_of_row(gr: &ColRangesC, batch: &SiftColBatchC, r: u32) -> c_int {
     unsafe {
         let kv = &*batch.col.add(gr.leaf as usize);
         if kv.nulls.get(r) || kv.ovf.get(r) {
@@ -265,7 +265,7 @@ pub struct ColOpenRs {
     evictions: u64,
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_colb_open_plan(
+pub(crate) fn sift_rs_colb_open_plan(
     cxt: &HostMemCtx,
     sc: &SiftColSchema,
     budget: usize,
@@ -419,7 +419,7 @@ fn open_append(env: &mut ColBuild<'_>, o: &mut ColOpenRs, i: usize) -> Result<()
         Ok(())
     }
 }
-pub(crate) unsafe fn open_take_inner(
+pub(crate) fn open_take_inner(
     env: &mut ColBuild<'_>,
     o: &mut ColOpenRs,
     row: &SiftColRowC,
@@ -470,7 +470,7 @@ pub(crate) unsafe fn open_take_inner(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_colb_open_take_held(env: &mut ColBuild<'_>, or: &mut ColOpenRs) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_colb_open_take_held(env: &mut ColBuild<'_>, or: &mut ColOpenRs) -> Result<(), SiftError> {
     unsafe {
         let batches = core::mem::take(&mut env.held);
         let mut values = RowBuf::default();

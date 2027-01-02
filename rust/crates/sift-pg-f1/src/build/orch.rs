@@ -32,7 +32,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
-pub unsafe fn sift_rs_colb_copy_row(sc: &SiftColSchema, sr: &SiftColRowC, dr: &mut SiftColRowC, mcxt: &HostMemCtx) {
+pub fn sift_rs_colb_copy_row(sc: &SiftColSchema, sr: &SiftColRowC, dr: &mut SiftColRowC, mcxt: &HostMemCtx) {
     unsafe {
         let nc = sr.ncols.max(0) as usize;
         dr.tid = sr.tid;
@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_colb_copy_row(sc: &SiftColSchema, sr: &SiftColRowC, dr: &m
         }
     }
 }
-pub unsafe fn sift_rs_colb_spill_row_bytes<'a>(
+pub fn sift_rs_colb_spill_row_bytes<'a>(
     sc: &SiftColSchema,
     batches: impl Iterator<Item = &'a SiftColBatchC>,
     held_rows: u64,
@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes<'a>(
 }
 use crate::build::pg::ops::{ColBuild, ColSpill, SpillStorage};
 use crate::build::pg::spill::spill_run;
-pub(crate) unsafe fn sift_rs_colb_spill_batch(spill: &mut ColSpill, batch: &SiftColBatchC) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_colb_spill_batch(spill: &mut ColSpill, batch: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         let gr = &spill.g;
         let ng = gr.len();
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(spill: &mut ColSpill, batch: &Sift
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
+pub(crate) fn sift_rs_colb_spill_finish_drain(
     mut spill: ColSpill,
     build: &mut ColBuild<'_>,
 ) -> Result<(), SiftError> {
@@ -285,7 +285,7 @@ pub(super) struct OldSegments {
     pub rows: u64,
     pub refusal: Option<&'static str>,
 }
-pub(super) unsafe fn check_old_segments(
+pub(super) fn check_old_segments(
     view: &HostRel,
     cr: &super::pg::ops::ColRelInfo,
     context: &mut sift_pg_base::pg::PgMemCtx<'_>,

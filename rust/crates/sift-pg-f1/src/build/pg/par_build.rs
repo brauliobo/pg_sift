@@ -130,7 +130,7 @@ impl BuildGate<'_> {
         self.call(4, 0., 0.)
     }
 }
-unsafe fn colp_finish_part(
+fn colp_finish_part(
     mut b: Box<ColBuild<'_>>,
     output: ParallelBuildParts,
     slot: c_int,
@@ -152,7 +152,7 @@ unsafe fn colp_finish_part(
         Ok(())
     }
 }
-unsafe fn participate(
+fn participate(
     build: &ParallelColumnBuild,
     slot: c_int,
     heap: &HostRel,
@@ -197,7 +197,7 @@ struct SharedMerge {
     state: NonNull<c_void>,
     output: NonNull<SiftSegEntry>,
 }
-unsafe fn merge_slices(merge: &SharedMerge, index: &HostRel) -> Result<(), SiftError> {
+fn merge_slices(merge: &SharedMerge, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0:merge.state.as_ptr()).try_run()?;
         let (n, nslices, npart, nmax) = (rs.i32s_3, rs.i32s_4, rs.i32s_5, rs.u64s_0 as i32);
@@ -216,7 +216,7 @@ unsafe fn merge_slices(merge: &SharedMerge, index: &HostRel) -> Result<(), SiftE
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_colp_merge(
+pub(crate) fn sift_colp_merge(
     index: &HostRel,
     in_segs: &[SiftSegEntry],
     nworkers: c_int,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_colp_merge(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_colp_build_impl(
+pub(crate) fn sift_colp_build_impl(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c
         })
     }
 }
-unsafe fn bt_range_of(build: &ParallelColumnBuild, i: u32) -> Result<BtRange, SiftError> {
+fn bt_range_of(build: &ParallelColumnBuild, i: u32) -> Result<BtRange, SiftError> {
     unsafe {
         let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr()).try_run()?;
         let nbound = rs.u64s_2 as u32;
@@ -450,7 +450,7 @@ unsafe fn bt_range_of(build: &ParallelColumnBuild, i: u32) -> Result<BtRange, Si
         })
     }
 }
-unsafe fn bt_participate(
+fn bt_participate(
     build: &ParallelColumnBuild,
     slot: c_int,
     heap: &HostRel,
@@ -493,7 +493,7 @@ unsafe fn bt_participate(
         colp_finish_part(b, output, slot, wt, gate, run_res)
     }
 }
-pub(crate) unsafe fn colb_btree_build_par(
+pub(crate) fn colb_btree_build_par(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
@@ -593,7 +593,7 @@ pub(super) fn btree_worker(rwb: &ParallelWorker) -> Result<(), SiftError> {
         bt_participate(&build, rwb.i32s_2, &*rwb.p4.cast(), &*rwb.p5.cast(), &*rwb.p6)
     }
 }
-pub(super) unsafe fn run_worker(
+pub(super) fn run_worker(
     toc: Option<&sift_pg_sys::pg::shm_toc>,
     work: impl FnOnce(&ParallelWorker) -> Result<(), SiftError>,
 ) {
@@ -625,7 +625,7 @@ fn setup_build(mut rsup: ParallelWorker) -> Result<Option<ParallelColumnBuild>, 
         snapshot: NonNull::new(rsup.p5.cast()).ok_or_else(|| SiftError::invariant("missing build snapshot"))?,
     }))
 }
-unsafe fn launch_build(
+fn launch_build(
     ldr: &sift_abi::HostParallelLeader,
     index: &HostRel,
     nworkers: i32,

@@ -41,20 +41,18 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
         sift_test_col_pick_random.store(0, Ordering::Relaxed);
         sift_test_col_pick_spool_bytes.store(0, Ordering::Relaxed);
     }
-    let init = unsafe {
-        btree_reuse::begin_rebuild(
-            heap,
-            index,
-            info,
-            sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP,
-        )?
-    };
+    let init = btree_reuse::begin_rebuild(
+        heap,
+        index,
+        info,
+        sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP,
+    )?;
     let mut plan = ChosenPlan { source: COLB_HEAP, participants: 1, old: None, btree: None, init };
     if plan.init.early {
         return Ok(plan);
     }
     if !heap_only {
-        plan.old = unsafe { btree_reuse::open_old_index(heap, index, info)? };
+        plan.old = btree_reuse::open_old_index(heap, index, info)?;
     }
     let (mut old_us, mut heap_floor_us) = (f64::MAX, f64::MAX);
     let serves = plan.old.as_ref().is_some_and(|o| o.why.is_none());
@@ -70,7 +68,7 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
     #[cfg(not(feature = "testing"))]
     let bt_ban = false;
     let price = if plan.init.key_cut && !bt_ban {
-        unsafe { btree_reuse::compute_reuse_plan(heap, index, info, &plan.init, old_us, heap_floor_us)? }
+        btree_reuse::compute_reuse_plan(heap, index, info, &plan.init, old_us, heap_floor_us)?
     } else {
         btree_reuse::ReusePlanResult::default()
     };
@@ -119,28 +117,26 @@ pub(crate) fn ambuild_impl(
     info: &PgIndexInfo,
 ) -> Result<crate::build::pg::ops::BuildResult, SiftError> {
     let mut build = entry::F1IndexBuild::default();
-    unsafe { build.prepare(heap, index, info) }?;
+    build.prepare(heap, index, info)?;
     let mut plan = choose_plan(heap, index, info, build.heap_only)?;
     let btree = if plan.source == COLB_BTREE { plan.btree.as_deref() } else { None };
-    let result = unsafe {
-        if plan.source == COLB_OLD {
-            let old = plan.old.as_mut().ok_or_else(|| SiftError::invariant("missing replaced index"))?;
-            Some(btree_reuse::colb_old_build(heap, index, old)?)
-        } else if let Some(bt) = btree
-            && plan.participants > 1
-        {
-            colb_btree_build_par(heap, index, info, bt, plan.participants - 1)?
-        } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {
-            crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)?
-        } else {
-            None
-        }
+    let result = if plan.source == COLB_OLD {
+        let old = plan.old.as_mut().ok_or_else(|| SiftError::invariant("missing replaced index"))?;
+        Some(btree_reuse::colb_old_build(heap, index, old)?)
+    } else if let Some(bt) = btree
+        && plan.participants > 1
+    {
+        colb_btree_build_par(heap, index, info, bt, plan.participants - 1)?
+    } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {
+        crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)?
+    } else {
+        None
     };
     let res = match result {
         Some(r) => r,
-        None => unsafe { crate::build::pg::run::serial_build(heap, index, info, btree)? },
+        None => crate::build::pg::run::serial_build(heap, index, info, btree)?,
     };
     drop(plan);
-    unsafe { build.finish(heap, index, SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP) }?;
+    build.finish(heap, index, SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP)?;
     Ok(res)
 }

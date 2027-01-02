@@ -135,7 +135,7 @@ pub(crate) fn order_layout(
     let minor = if any { SIFT_COL_FORMAT_ORDLAYOUT as i32 } else { 0 };
     Ok(Some(OrderChoice { value: out, cost: Some(cost), minor }))
 }
-pub(crate) unsafe fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStatsC]) -> Option<String> {
+pub(crate) fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStatsC]) -> Option<String> {
     unsafe {
         let mut nm = String::new();
         for (d, stat) in defs.iter().zip(stats) {

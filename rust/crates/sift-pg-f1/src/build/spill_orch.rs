@@ -144,7 +144,7 @@ pub(crate) fn scope_report_msg(
     emit_notice(&msg)?;
     Ok(())
 }
-pub(super) unsafe fn rebuild_buffers(
+pub(super) fn rebuild_buffers(
     index: &HostRel,
     view: &HostRel,
     wt: PgRef<'_, sift_abi::HostWriteTarget>,
@@ -241,7 +241,7 @@ pub(crate) enum SpillStart {
     Spill(Box<ColSpill>),
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_colb_spill_start_run(
+pub(crate) fn sift_rs_colb_spill_start_run(
     index: &HostRel,
     final_name: &str,
     cxt: &HostMemCtx,
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     let held_bytes = heldcxt.allocated();
     let spill_row_bytes = |blk: usize| -> Result<f64, SiftError> {
         let mut pr = 0.0;
-        unsafe { sift_rs_colb_spill_row_bytes(sc, held.iter().map(|b| &**b), held_rows, blk, &mut pr) }?;
+        sift_rs_colb_spill_row_bytes(sc, held.iter().map(|b| &**b), held_rows, blk, &mut pr)?;
         Ok(pr)
     };
     if open_ok {
@@ -298,9 +298,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             };
             let pk_u = spill_row_bytes(SIFT_ROWFILE_BLOCK_MAX)? * f64::from(urows) + (SIFT_ROWFILE_BLOCK_MAX as f64);
             let nr_open = (((budget / 4) as f64) / raw_u).max(1.0) as i32;
-            let op = unsafe {
-                sift_rs_colb_open_plan(cxt, &*sc, budget, entries, ksample, leaf, urows, raw_u, pk_u, nr_open)
-            }?;
+            let op = sift_rs_colb_open_plan(cxt, &*sc, budget, entries, ksample, leaf, urows, raw_u, pk_u, nr_open)?;
             if let Some(op) = op {
                 if let Some((need, space)) = estimate {
                     let allow = space.allowed().max(0.0);
@@ -340,7 +338,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
         let mut cnt = vec![0u64; gn.max(1)];
         for ba in &held {
             for r in 0..ba.nrows {
-                let rg = unsafe { sift_rs_colb_range_of_row(&g, ba, r) }.max(0) as usize;
+                let rg = sift_rs_colb_range_of_row(&g, ba, r).max(0) as usize;
                 cnt[rg] += 1;
             }
         }
@@ -356,7 +354,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                 if refs.len() >= SIFT_CHUNKPLAN_ROWS {
                     break 'collect;
                 }
-                if unsafe { sift_rs_colb_range_of_row(&g, ba, r) } as usize == most {
+                if sift_rs_colb_range_of_row(&g, ba, r) as usize == most {
                     refs.push(SiftColRowRefC { b: &**ba, row: r });
                 }
             }
@@ -402,9 +400,7 @@ need / 1_048_576.0
     let mut spill = Box::new(ColSpill { g, storage, rows: vec![0; gn], cx });
     let b1 = { sift_rs_colb_budget(1) };
     for ba in held {
-        unsafe {
-            sift_rs_colb_spill_batch(&mut spill, ba)?;
-        }
+        sift_rs_colb_spill_batch(&mut spill, ba)?;
         if matches!(spill.storage, SpillStorage::Chunks { .. }) {
             unsafe { host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), &*spill.cx.mcxt().as_ptr(), b1)) }?;
         }

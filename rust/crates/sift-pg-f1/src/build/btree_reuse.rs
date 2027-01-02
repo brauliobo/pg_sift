@@ -73,7 +73,7 @@ fn replaced_locator(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftErro
         }))
     }
 }
-pub(super) unsafe fn open_old_index(
+pub(super) fn open_old_index(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
@@ -155,7 +155,7 @@ impl Drop for ColOld {
         };
     }
 }
-pub(super) unsafe fn colb_old_build(
+pub(super) fn colb_old_build(
     heap: &HostRel,
     index: &HostRel,
     o: &mut ColOld,
@@ -216,7 +216,7 @@ pub(crate) struct RebuildInit {
     pub(crate) early: bool,
     pub(crate) key_cut: bool,
 }
-pub(crate) unsafe fn begin_rebuild(
+pub(crate) fn begin_rebuild(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
@@ -273,7 +273,7 @@ pub(crate) struct ReusePlanResult {
     pub(crate) no_room: bool,
     pub(crate) room_mb: f64,
 }
-pub(super) unsafe fn compute_reuse_plan(
+pub(super) fn compute_reuse_plan(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
@@ -288,10 +288,8 @@ pub(super) unsafe fn compute_reuse_plan(
     if sift_rs_colb_spill_leaf_of(cr.schema(), cr.cut(), u64::from(hblks), rows, budget) >= 0 {
         let mut nm = String::new();
         let mut price = BtPricing { old_us, heap_floor_us, ..BtPricing::default() };
-        let cands = unsafe { colb_btree_candidates(index, heap, info)? };
-        if let Some(bt) =
-            unsafe { colb_btree_best(heap, index, info, &cands, rows, participants, caller, &mut nm, &mut price)? }
-        {
+        let cands = colb_btree_candidates(index, heap, info)?;
+        if let Some(bt) = colb_btree_best(heap, index, info, &cands, rows, participants, caller, &mut nm, &mut price)? {
             out.btrees = nm;
             out.files_priced = price.files_priced;
             if price.files_priced {

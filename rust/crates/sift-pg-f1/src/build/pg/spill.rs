@@ -126,7 +126,7 @@ impl BuildRows for PriceState {
         }
     }
 }
-pub(crate) unsafe fn colb_spill_price(
+pub(crate) fn colb_spill_price(
     heap: &HostRel,
     index: &HostRel,
     info: &sift_abi::PgIndexInfo,
@@ -252,9 +252,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild<'_>) -> Result<bool, SiftError> 
     match started {
         None => return Ok(false),
         Some(SpillStart::Open(mut open)) => {
-            unsafe {
-                sift_rs_colb_open_take_held(b, &mut open)?;
-            }
+            sift_rs_colb_open_take_held(b, &mut open)?;
             b.open = Some(open);
             return Ok(true);
         }
@@ -281,13 +279,11 @@ pub(crate) fn spill_run(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild<'_>, batch: &SiftColBatchC) -> Result<(), SiftError> {
+pub(crate) fn colb_spill_batch(b: &mut ColBuild<'_>, batch: &SiftColBatchC) -> Result<(), SiftError> {
     let s = b.spill.as_mut().ok_or_else(|| SiftError::invariant("colb_spill_batch without spill"))?;
     let mut mt = SiftMemTrackerC::default();
     pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx.mcxt(), { sift_rs_colb_budget(1) })?;
-    unsafe {
-        sift_rs_colb_spill_batch(s, batch)?;
-    }
+    sift_rs_colb_spill_batch(s, batch)?;
     if matches!(s.storage, SpillStorage::Chunks { .. }) {
         pg_mem_assert_within(&mut mt)?;
     }
@@ -307,7 +303,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
         (*b.batch.as_ptr()).keyed = true;
         (*b.batch.as_ptr()).unsorted = true;
     }
-    unsafe { sift_rs_colb_spill_finish_drain(*s, b) }
+    sift_rs_colb_spill_finish_drain(*s, b)
 }
 fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
@@ -392,7 +388,7 @@ impl BuildRows for SampleState<'_> {
         }
     }
 }
-unsafe fn sample_add(sm: &mut SampleState<'_>, scope: c_int) -> Result<(), SiftError> {
+fn sample_add(sm: &mut SampleState<'_>, scope: c_int) -> Result<(), SiftError> {
     unsafe {
         let br = if scope < 0 { sm.b } else { &sm.b.scopes[scope as usize] };
         let leaf = sift_rs_colb_key_leaf(br.r.schema(), br.r.cut());
@@ -409,67 +405,65 @@ unsafe fn sample_add(sm: &mut SampleState<'_>, scope: c_int) -> Result<(), SiftE
         Ok(())
     }
 }
-pub(crate) unsafe fn colb_spill_sample(
+pub(crate) fn colb_spill_sample(
     b: &mut ColBuild<'_>,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let nb = pg_rel_nblocks(heap)?;
-        let nsb = nb.div_ceil(SIFT_SB_PAGES);
-        let mut sm = SampleState {
-            b,
-            stride: 1,
-            seen: 0,
-            next: 0,
-            of: Vec::new(),
-            cx: PgMemCtx::small(b.cxt.mcxt(), c"sift_col build sample")?,
-        };
-        if b.r.key_cut
-            && !b.shared
-            && sift_rs_colb_spill_leaf_of(b.r.schema(), b.r.cut(), u64::from(nb), b.total_rows, b.budget) >= 0
-        {
-            sample_add(&mut sm, -1)?;
-        }
-        for s in 0..b.scopes.len() {
-            let sbr = &b.scopes[s];
-            if !sbr.shared
-                && sift_rs_colb_spill_leaf_of(
-                    sbr.r.schema(),
-                    sbr.r.cut(),
-                    u64::from(nb) * SCOPE_ROWS_FACTOR,
-                    sbr.total_rows,
-                    sbr.budget,
-                ) >= 0
-            {
-                sample_add(&mut sm, s as i32)?;
-            }
-        }
-        if sm.of.is_empty() {
-            return Ok(());
-        }
-        let take = nsb.min(512);
-        sm.stride = ((b.total_rows as f64 / f64::from(nsb.max(1)) * f64::from(take)) / 100_000.0).max(1.0) as u32;
-        for i in 0..take {
-            let st = ((u64::from(i) * u64::from(nsb) / u64::from(take) + u64::from(nsb) / u64::from(take) / 2)
-                * u64::from(SIFT_SB_PAGES)) as u32;
-            if st < nb {
-                let range = ScanRange::Blocks(st, SIFT_SB_PAGES.min(nb - st));
-                index_build_scan(heap, b.index, info, &mut sm, range)?;
-            }
-        }
-        let samples = core::mem::take(&mut sm.of);
-        drop(sm);
-        for mut k in samples {
-            k.keys.sort_unstable();
-            let kb = if k.scope < 0 { &mut *b } else { &mut b.scopes[k.scope as usize] };
-            kb.ksample = k.keys;
-            if k.scope >= 0 && k.rows > 0 {
-                kb.entries = (kb.total_rows as f64 * k.entries as f64 / k.rows as f64) as u64;
-            }
-        }
-        Ok(())
+    let nb = pg_rel_nblocks(heap)?;
+    let nsb = nb.div_ceil(SIFT_SB_PAGES);
+    let mut sm = SampleState {
+        b,
+        stride: 1,
+        seen: 0,
+        next: 0,
+        of: Vec::new(),
+        cx: PgMemCtx::small(b.cxt.mcxt(), c"sift_col build sample")?,
+    };
+    if b.r.key_cut
+        && !b.shared
+        && sift_rs_colb_spill_leaf_of(b.r.schema(), b.r.cut(), u64::from(nb), b.total_rows, b.budget) >= 0
+    {
+        sample_add(&mut sm, -1)?;
     }
+    for s in 0..b.scopes.len() {
+        let sbr = &b.scopes[s];
+        if !sbr.shared
+            && sift_rs_colb_spill_leaf_of(
+                sbr.r.schema(),
+                sbr.r.cut(),
+                u64::from(nb) * SCOPE_ROWS_FACTOR,
+                sbr.total_rows,
+                sbr.budget,
+            ) >= 0
+        {
+            sample_add(&mut sm, s as i32)?;
+        }
+    }
+    if sm.of.is_empty() {
+        return Ok(());
+    }
+    let take = nsb.min(512);
+    sm.stride = ((b.total_rows as f64 / f64::from(nsb.max(1)) * f64::from(take)) / 100_000.0).max(1.0) as u32;
+    for i in 0..take {
+        let st = ((u64::from(i) * u64::from(nsb) / u64::from(take) + u64::from(nsb) / u64::from(take) / 2)
+            * u64::from(SIFT_SB_PAGES)) as u32;
+        if st < nb {
+            let range = ScanRange::Blocks(st, SIFT_SB_PAGES.min(nb - st));
+            index_build_scan(heap, b.index, info, &mut sm, range)?;
+        }
+    }
+    let samples = core::mem::take(&mut sm.of);
+    drop(sm);
+    for mut k in samples {
+        k.keys.sort_unstable();
+        let kb = if k.scope < 0 { &mut *b } else { &mut b.scopes[k.scope as usize] };
+        kb.ksample = k.keys;
+        if k.scope >= 0 && k.rows > 0 {
+            kb.entries = (kb.total_rows as f64 * k.entries as f64 / k.rows as f64) as u64;
+        }
+    }
+    Ok(())
 }
 pub(crate) fn sift_r3_ch_scope_report(
     index: &HostRel,

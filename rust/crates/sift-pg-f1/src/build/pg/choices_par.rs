@@ -471,7 +471,7 @@ pub(crate) fn explain_options_srf(fcinfo: &HostCallInfo) -> Result<ExplainCall<'
     }
 }
 
-pub(crate) unsafe fn sift_col_choices_say(index: &HostRel) {
+pub(crate) fn sift_col_choices_say(index: &HostRel) {
     unsafe {
         pg_global::result(|| sift_rs_col_choices_say(None, index, crate::build::SIFT_CHOICE_CAP));
     }
@@ -501,7 +501,7 @@ thread_local! {
 }
 
 #[cfg(feature = "testing")]
-unsafe fn peak_walk(cx: &sift_abi::HostMemCtx, top: &mut [(CString, usize); 8]) {
+fn peak_walk(cx: &sift_abi::HostMemCtx, top: &mut [(CString, usize); 8]) {
     let r = unsafe { pg::memory_context_mem_allocated(cx.as_ptr().cast()) };
     let self_b = r.3 as usize;
     if let Some(i) = top.iter().position(|slot| self_b > slot.1) {
@@ -545,7 +545,7 @@ pub(crate) fn peak_begin() {
 }
 
 /// Public C/Rust helper `sift_colb_peak_note`.
-pub unsafe fn sift_colb_peak_note() {
+pub fn sift_colb_peak_note() {
     #[cfg(feature = "testing")]
     {
         let r = unsafe { pg::scan_get_current_statement_start_timestamp() };

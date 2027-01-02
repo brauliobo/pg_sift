@@ -74,22 +74,20 @@ pub(crate) fn colb_write_run(b: &mut ColBuild<'_>, last: bool) -> Result<(), Sif
     if b.spill_final {
         b.unit_base += written as u32;
     }
-    unsafe {
-        sift_colb_peak_note();
-        end_segment(b)?;
-        b.lvl[b.segs.len() - 1] = 0;
-        b.held_rows = 0;
-        b.trimmed = 0;
-        if let Some(cx) = b.heldcxt.as_mut() {
-            cx.reset()?;
-        }
+    sift_colb_peak_note();
+    end_segment(b)?;
+    b.lvl[b.segs.len() - 1] = 0;
+    b.held_rows = 0;
+    b.trimmed = 0;
+    if let Some(cx) = b.heldcxt.as_mut() {
+        cx.reset()?;
     }
     if !last {
         colb_make_room(b)?;
     }
     Ok(())
 }
-unsafe fn colb_scope_feed(b: &mut ColBuild<'_>, src: &SiftColBatchC) -> Result<(), SiftError> {
+fn colb_scope_feed(b: &mut ColBuild<'_>, src: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         let Some(mut scope) = b.sfill else { return Ok(()) };
         for s in 0..b.scopes.len() {
@@ -128,7 +126,7 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
     if unsafe { (*b.batch.as_ptr()).nrows } == 0 {
         return Ok(());
     }
-    unsafe { sift_colb_peak_note() };
+    sift_colb_peak_note();
     let cur_batch = b.batch.as_ptr();
     unsafe { colb_scope_feed(b, &*cur_batch)? };
     if b.spill.is_some() {
@@ -248,7 +246,7 @@ fn heap_tuples_est(heap: &HostRel, pages: u32) -> Result<f64, SiftError> {
     Ok(if take > 0 { rows as f64 * f64::from(pages) / f64::from(take) } else { 0.0 })
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn colb_alloc<'i>(
+fn colb_alloc<'i>(
     index: &'i HostRel,
     wt: &'i sift_abi::HostWriteTarget,
     budget_in: usize,
@@ -376,7 +374,7 @@ unsafe fn colb_alloc<'i>(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn colb_begin<'i>(
+pub(crate) fn colb_begin<'i>(
     index: &'i HostRel,
     wt: &'i sift_abi::HostWriteTarget,
     budget: usize,
@@ -410,7 +408,7 @@ pub(crate) unsafe fn colb_begin<'i>(
         Ok(b)
     }
 }
-pub(crate) unsafe fn colb_scan(
+pub(crate) fn colb_scan(
     b: &mut ColBuild<'_>,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
@@ -423,10 +421,10 @@ pub(crate) unsafe fn colb_scan(
             use sift_pg_base::pg::RegisteredSnap;
             let snap = if is_conc { RegisteredSnap::transaction()? } else { RegisteredSnap::latest()? };
             unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, true) };
-            unsafe { colb_btree_scan(b, heap, info, &snap, b.btree, None) }
+            colb_btree_scan(b, heap, info, &snap, b.btree, None)
         } else {
             if b.r.key_cut || b.nscope > 0 {
-                unsafe { colb_spill_sample(b, heap, info)? };
+                colb_spill_sample(b, heap, info)?;
             }
             let index = b.index;
             index_build_scan(heap, index, info, b, ScanRange::Whole)
@@ -437,7 +435,7 @@ pub(crate) unsafe fn colb_scan(
     colb_report_rows(b)?;
     Ok(tuples)
 }
-pub(crate) unsafe fn colb_scan_sb(
+pub(crate) fn colb_scan_sb(
     b: &mut ColBuild<'_>,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
@@ -499,7 +497,7 @@ pub(crate) fn colb_end(b: &mut ColBuild<'_>) -> Result<c_int, SiftError> {
     }
     Ok(b.segs.len() as i32)
 }
-pub(crate) unsafe fn serial_build(
+pub(crate) fn serial_build(
     heap: &HostRel,
     index: &HostRel,
     info: &sift_abi::PgIndexInfo,

@@ -112,7 +112,7 @@ pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> 
         key_cut: r.b5,
     })
 }
-pub(crate) unsafe fn pg_make_row(
+pub(crate) fn pg_make_row(
     col_rel: &SiftColRel,
     tid: &CItemPointerData,
     values: &[usize],
@@ -254,12 +254,12 @@ pub(crate) fn sift_r3_bld_segs_bound(index: &HostRel, nsbs: u32) -> Result<c_int
     let tot = base.saturating_add((cr.nscope as u64).saturating_mul(SIFT_COL_BUILD_RUNS));
     Ok(tot.min(SIFT_DIR_WIDE_MAX_I32 as u64) as i32)
 }
-pub(crate) unsafe fn colb_scan_watch(acc: Option<&sift_abi::handles::ColScanAcc>) {
+pub(crate) fn colb_scan_watch(acc: Option<&sift_abi::handles::ColScanAcc>) {
     unsafe {
         let _ = pg::colb_scan_watch(acc.map_or(ptr::null_mut(), |a| a.as_ptr()).cast());
     };
 }
-pub(crate) unsafe fn colb_scan_report(index: &HostRel, acc: &sift_abi::handles::ColScanAcc) -> Result<(), SiftError> {
+pub(crate) fn colb_scan_report(index: &HostRel, acc: &sift_abi::handles::ColScanAcc) -> Result<(), SiftError> {
     unsafe {
         let env = build_env_info();
         let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index.as_ptr()).try_run()?;
