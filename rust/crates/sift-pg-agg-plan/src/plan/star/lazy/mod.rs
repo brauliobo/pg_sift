@@ -480,22 +480,16 @@ fn pick_ix(
         }
     }
     let qn = node_ptr(native_ast::copy(quals.as_ptr().cast_const())?);
-    if srel != 1 && !qn.is_null() {
-        let _ = qual::change_vars(unsafe { PgRef::from_raw(qn) }, u64::from(srel), 1)?;
-    }
     let qst = if quals.is_some() {
         crate::plan::host::pg::init_qual(quals.as_ptr().cast(), ptr::null_mut())?
     } else {
         ptr::null_mut()
     };
-    let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
-        lz,
-        unsafe { PgRef::from_raw(qn) },
-        unsafe { PgRef::from_raw(qst) },
-        0,
-        0,
-        0,
-    )?;
+    let (qn_r, qst_r) = unsafe { (PgRef::from_raw(qn), PgRef::from_raw(qst)) };
+    if srel != 1 && qn_r.is_some() {
+        let _ = qual::change_vars(qn_r, u64::from(srel), 1)?;
+    }
+    let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(lz, qn_r, qst_r, 0, 0, 0)?;
     Ok(true)
 }
 pub use crate::plan::star::lazy::exec::{sift_star_lazy_close, sift_star_lazy_same, sift_star_lazy_same_pay};

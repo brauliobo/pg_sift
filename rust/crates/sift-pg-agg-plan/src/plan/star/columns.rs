@@ -72,8 +72,9 @@ impl Hoist {
         }
         let outer = self.subparams.len();
         self.has_subplan = true;
-        self.subparams.extend(ast::subplan_paramids(unsafe { PgRef::from_raw(sp) }));
-        let out = tree::mutate(unsafe { borrow_node(sp) }, None, |x| {
+        let sp_r = unsafe { borrow_node(sp) };
+        self.subparams.extend(ast::subplan_paramids(sp_r));
+        let out = tree::mutate(sp_r, None, |x| {
             if x.as_ptr() == sp { Ok(None) } else { Ok(self.node(x.as_ptr())?.map(|v| unsafe { borrow_node(v) })) }
         })?;
         self.subparams.truncate(outer);
@@ -261,14 +262,15 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
     let restype = pg::type_base(pg::expression_info(e.as_ptr())?.ty as u32)? as u32;
     let raises = joined_expr_may_raise(p, e.as_ptr())?;
     let (joined, joined_row) = ext_mut(p).map_or((ptr::null_mut(), false), |x| (x.jexpr.cast::<PgNode>(), x.jexpr_row));
+    let ph = placeholder_above_join(e)?;
+    let (ext_r, gen_r, root_r) =
+        unsafe { (PgRef::from_raw(p.spec.ext.cast()), borrow_node(p.spec.gen_written), PgRef::from_raw(p.root)) };
     let (ok, unordered, last_order, joined_row, scale) = star_joined_col_plan(
-        inlines::sift_agg_ext_piped(unsafe { PgRef::from_raw(p.spec.ext.cast()) }),
+        inlines::sift_agg_ext_piped(ext_r),
         p.derive_raises,
-        cols_api::gen_raises_rs(unsafe { borrow_node(p.spec.gen_written) })?,
+        cols_api::gen_raises_rs(gen_r)?,
         raises,
-        pgexpr_plan_ok(unsafe { PgRef::from_raw(p.root) }, unsafe {
-            PgRef::from_raw(placeholder_above_join(e)?.as_ptr())
-        })?,
+        pgexpr_plan_ok(root_r, crate::pg::opt_abi(ph))?,
         pg::ast_has_vars(e.as_ptr())? != 0,
         type_native(restype)?,
         key && type_generic(restype)? && genkey_supported(restype)?,

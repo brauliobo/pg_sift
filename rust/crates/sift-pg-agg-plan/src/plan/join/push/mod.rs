@@ -844,18 +844,15 @@ pub(crate) fn join_push_paths_impl(
             continue;
         }
         let mode = if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI };
-        unsafe {
+        let (planner_root, fact_rel, lookup) = unsafe {
             use sift_pg_base::pg::planner::live;
+            let (pr, fr, dr) = (live(r)?, live(fact)?, live(dim)?);
             let keys = [(j.fact_attno, PgRef::from_raw(j.dim_var.cast()))];
-            crate::ile::dim_keys::sift_agg_dim_path(live(r)?, live(fact)?, live(dim)?, mode, &keys, |path| {
-                j.dim_path = path.as_ptr().cast()
-            })?
-        }
+            crate::ile::dim_keys::sift_agg_dim_path(pr, fr, dr, mode, &keys, |path| j.dim_path = path.as_ptr().cast())?;
+            (PgRef::from_raw(r.cast()), PgRef::from_raw(fact.cast()), PgRef::from_raw(dim.cast()))
+        };
 
         let mut charged = 1.0;
-        // SAFETY: the planner state, the fact relation and the dimension are live.
-        let (planner_root, fact_rel, lookup) =
-            unsafe { (PgRef::from_raw(r.cast()), PgRef::from_raw(fact.cast()), PgRef::from_raw(dim.cast())) };
         let guess = crate::plan::pb::cost::lookup_keys_guess_rs(planner_root, fact_rel, j.fact_attno as i16, lookup)?;
         if guess <= 1.0 {
             let g = skew_charge(root_n, fact_r, j.fact_attno, dim_r, input_rows)?;

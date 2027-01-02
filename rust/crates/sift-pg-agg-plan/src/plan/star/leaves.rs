@@ -136,11 +136,11 @@ fn ix_pred<'pg>(ix: u64, varno: u32) -> Result<Option<PgRef<'pg, PgNode>>, SiftE
     if pred.is_null() {
         return Ok(None);
     }
-    let cp = node_ptr(native_ast::copy(pred.cast_const())?);
+    let cp_r = unsafe { PgRef::from_raw(node_ptr(native_ast::copy(pred.cast_const())?)) };
     if varno != 1 {
-        let _ = crate::plan::s1::qual::change_vars(unsafe { PgRef::from_raw(cp) }, 1, u64::from(varno))?;
+        let _ = crate::plan::s1::qual::change_vars(cp_r, 1, u64::from(varno))?;
     }
-    Ok(unsafe { PgRef::from_raw(cp) })
+    Ok(cp_r)
 }
 
 fn bm_preds(bm: u64, varno: u32, preds: &mut Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
@@ -171,15 +171,15 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut Option<PgRef<'_, PgNode>>) -> Resul
 
 impl S1LeavesHost<'_> {
     fn add_atts(&mut self, is_tbl: bool, is_f1: bool) -> Result<bool, SiftError> {
+        let (atts, desc) = unsafe { (PgRef::from_raw(self.atts), PgRef::from_raw(self.desc)) };
         let mut x = -1i64;
         loop {
-            x = ast::next(unsafe { PgRef::from_raw(self.atts) }, x)? as i64;
+            x = ast::next(atts, x)? as i64;
             if x < 0 {
                 break;
             }
             let at = (x as i32 + self.first_low) as i16;
-            let sl = star_leaves::tuple_attr(&mut self.l.base_in, unsafe { PgRef::from_raw(self.desc) }, i64::from(at))?
-                as i64 as i32;
+            let sl = star_leaves::tuple_attr(&mut self.l.base_in, desc, i64::from(at))? as i64 as i32;
             if sl < 0 || (is_tbl && !leaves_table_col_ok(is_f1, self.l.base_in.col[sl as usize].r#type)) {
                 return Ok(false);
             }
@@ -550,9 +550,11 @@ pub(crate) fn dim_leaves_open<'pg>(
         .cast()
     };
     // SAFETY: `cx` is a valid PG MemoryContext.
-    let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr().cast(), *rl) }?;
     let _ = size_of::<CStarAggBatch>();
-    Ok(unsafe { PgRef::from_raw(raw) })
+    unsafe {
+        let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr().cast(), *rl)?;
+        Ok(PgRef::from_raw(raw))
+    }
 }
 
 pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<NodeOpt<'_>, SiftError> {

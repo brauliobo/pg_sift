@@ -495,8 +495,9 @@ fn ql_ext_tail(
         917 => {
             if ap.batch_ok {
                 let rows = f64::from_bits(nodes::relation_cost(ap.inputs().base)[1]).max(1.0);
-                let jt = cols_api::plan_json_vars_or_test_rs(unsafe { borrow_node(a_p) }, b, true, true)?;
-                let dn = node_ptr(cols_api::doc_nulls_as_presence_rs(unsafe { borrow_node(a_p) }, jt)?);
+                let a_node = unsafe { borrow_node(a_p) };
+                let jt = cols_api::plan_json_vars_or_test_rs(a_node, b, true, true)?;
+                let dn = node_ptr(cols_api::doc_nulls_as_presence_rs(a_node, jt)?);
                 let ul = unsafe {
                     sift_pg_base::pg::pg_try_call(|| sift_agg_unnest_length_vars(&mut *a_p.cast(), PgRef::from_raw(dn)))
                 }?
@@ -528,9 +529,9 @@ fn ql_ext_tail(
                                 != 0;
                         if c != 0 && hz {
                             let rel = plan_rel_impl(ap)?;
-                            let im = implied_qual_impl(unsafe { borrow_node(ap.root) }, b)?;
+                            let im = implied_qual_impl(opt_abi(ap.inputs().planner), b)?;
                             let iq = if im != 0 { index_qual_impl(ap, im)?.as_ptr() } else { ptr::null_mut() };
-                            let uk = crate::plan::cte::cols::plan_unnest_keys_rs(unsafe { borrow_node(a_p) })?;
+                            let uk = crate::plan::cte::cols::plan_unnest_keys_rs(a_node)?;
                             let ln = if uk {
                                 ptr::null_mut::<PgNode>()
                             } else {
