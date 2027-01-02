@@ -39,12 +39,12 @@ macro_rules! rust_leaf {
         pub struct $name { $(pub $f: $t,)* }
         impl $name {
             #[inline]
-            pub unsafe fn try_call(&mut self) -> Result<(), SiftError> {
+            pub fn try_call(&mut self) -> Result<(), SiftError> {
                 #[allow(unused_variables)] let $s = self;
                 #[allow(unused_unsafe)] unsafe { $body }
             }
             #[inline]
-            pub unsafe fn try_run(mut self) -> Result<Self, SiftError> { unsafe { self.try_call()? }; Ok(self) }
+            pub fn try_run(mut self) -> Result<Self, SiftError> { self.try_call()?; Ok(self) }
         }
     };
 }
@@ -104,13 +104,13 @@ rust_leaf!(Cf2TailView { p1: *mut sift_pg_table::types::CSiftPartTailView, p0: *
         let (mut blks, mut ndir) = (ptr::null_mut(), 0);
         let _mcxt = PgMcxtGuard::switch(s.p2);
         s.p4 = cd_api::sift_cddir_chain_entries_cov(
-            &raw const v.col_delta, &r, (&raw mut v.cd_entries).cast(), (&raw mut v.cd_cov).cast(),
-            &raw mut v.ncd_cov, &raw mut v.cd_cov_complete, &mut blks, &mut ndir,
+            Some(&v.col_delta), Some(&r), Some(&mut *(&raw mut v.cd_entries).cast()), Some(&mut *(&raw mut v.cd_cov).cast()),
+            Some(&mut v.ncd_cov), Some(&mut v.cd_cov_complete), Some(&mut blks), Some(&mut ndir),
         ).cast_mut().cast();
         drop(_mcxt);
         (s.p3, v.ncd_entries) = (blks, i32::from(v.col_delta.npages));
     } else {
-        v.cd_mask = api_io::sift_col_delta_head_mask(&mut d, ptr::from_ref(v).cast());
+        v.cd_mask = api_io::sift_col_delta_head_mask(Some(&mut d), Some(&*ptr::from_ref(v).cast()));
     }
 });
 
@@ -164,7 +164,7 @@ rust_leaf!(Cf2StoreOpen { p0: *mut HostRel, p1: *mut HostMemCtx, p2: *mut SiftPa
         let _mcxt = PgMcxtGuard::switch(s.p1);
         let raw = crate::storage::l0::gbuf::pin_cache::sift_f2_pin_open(s.p0, store.cast(), s.p2.cast(), s.n0);
         let pin = crate::storage::root::stor::gbuf::sift_f2_pin_hold(&*raw.cast());
-        drop_api::sift_part_wide_extents(s.p0, store.cast(), pin.cast(), &mut wide);
+        drop_api::sift_part_wide_extents(&*s.p0, &mut *store.cast(), &mut *pin.cast(), &mut wide);
         crate::storage::root::stor::gbuf::sift_f2_pin_unhold(pin);
         drop(_mcxt);
         if wide.n > 0 && !wide.ext.is_null() {
@@ -180,20 +180,20 @@ rust_leaf!(Cf2DeltaExtents { p0: *mut HostRel, n0: u32, b0: bool, p1: *mut SiftC
     let mut disk = api_io::CSiftColDeltaDiskReader { rel: s.p0, part_id: s.n0, snap_manifest_ver: 0, head_mask: ptr::null_mut() };
     let reader = sift_pg_table::leaf::cd_exec::sift_col_delta_disk_reader(&mut disk);
     let mut chain: crate::manifest::col_delta::CSiftColDeltaChain = FromZeros::new_zeroed();
-    s.b0 = !crate::manifest::fm_entry::sift_col_delta_chain_read(s.p1.cast(), (&raw const reader).cast(), &mut chain).is_null();
+    s.b0 = !crate::manifest::fm_entry::sift_col_delta_chain_read(&*s.p1.cast(), &*(&raw const reader).cast(), &mut chain).is_null();
     if !s.b0 {
         let mut n: c_int = 0;
-        s.p2 = cd_api::sift_col_delta_chain_extents((&raw const chain).cast(), &mut n).cast();
+        s.p2 = cd_api::sift_col_delta_chain_extents(Some(&*(&raw const chain).cast()), Some(&mut n)).cast();
         s.i0 = i64::from(n);
         crate::manifest::col_delta::chain::sift_col_delta_chain_free(&mut chain);
     }
 });
 
 rust_leaf!(Cf2VacuumDelay {} => |_s| guard { pg::vacuum_delay(); });
-rust_leaf!(Cf2Extend { i0: i64, p0: *mut HostRel, n0: u32 } => |s| guard { s.i0 = i64::from((bindings().crt.sift_extend_zeroed_to)(s.p0, s.n0)); });
+rust_leaf!(Cf2Extend { i0: i64, p0: *mut HostRel, n0: u32 } => |s| guard { s.i0 = i64::from((bindings().crt.sift_extend_zeroed_to)(s.p0.as_ref(), s.n0)); });
 rust_leaf!(Cf2LogPages { p0: *mut HostRel, p1: *mut c_void, p2: *mut *mut u8, i0: i64 } => |s| guard { (bindings().crt.sift_log_pages)(s.p0, s.p1.cast(), s.p2.cast(), s.i0 as c_int); });
 rust_leaf!(Cf2DiskFull { n0: u32 } => |s| guard { #[cfg(feature = "testing")] (bindings().crt.sift_test_check_disk_full)(s.n0); });
-rust_leaf!(Cf2Prepare { p0: *mut HostRel } => |s| guard { (bindings().crt.sift_extension_prepare)(s.p0); });
+rust_leaf!(Cf2Prepare { p0: *mut HostRel } => |s| guard { (bindings().crt.sift_extension_prepare)(s.p0.as_ref()); });
 rust_leaf!(Cf2AlignedBlocks { p0: *mut c_void, i0: i64 } => |s| {
     let bytes = usize::try_from(s.i0).unwrap_or(0).saturating_mul(sift_f2_wire::page::BLCKSZ);
     s.p0 = sift_pg_base::pg::gateway::palloc_aligned_checked(bytes, PG_IO_ALIGN_SIZE, false)?.cast();
@@ -222,7 +222,7 @@ rust_leaf!(Cf2CompactCut { b1: bool, p0: *mut HostRel, b0: bool, u0: u64, p1: *m
             time_bounds::sift_f2_store_cut(sift_f2_store_open(s.p0).cast())
         };
         let ch = CSiftCompactChain { l0_crowded: s.b0, rel: s.p0, part_id: s.u0, ..FromZeros::new_zeroed() };
-        let _ = plan_api::sift_compact_plan_chained_cut(s.p1.cast(), s.i0 as c_int, u64::MAX, (&raw const cut).cast(), &ch, &mut cnt);
+        let _ = plan_api::sift_compact_plan_chained_cut(s.p1.cast(), s.i0 as c_int, u64::MAX, Some(&*(&raw const cut).cast()), Some(&ch), Some(&mut cnt));
         s.b3 = cnt > 0;
     }
     if s.b2 {
@@ -241,7 +241,7 @@ rust_leaf!(Cf2Heap { p0: *mut HostRel, b0: bool, b1: bool } => |s| guard {
     let pg_rel = s.p0.cast::<pg::RelationData>();
     let relid = pg::RelationGetRelid(pg_rel);
     let heapoid = if s.b0 { (*(*pg_rel).rd_index).indrelid } else { relid };
-    if s.b0 { (bindings().crt.sift_check_maintain)(relid); } else { (bindings().crt.sift_inspect_maintain_table_acl)(s.p0); }
+    if s.b0 { (bindings().crt.sift_check_maintain)(relid); } else { (bindings().crt.sift_inspect_maintain_table_acl)(s.p0.as_ref()); }
     if !sift_f2_maintenance_busy(s.p0) && pg::ConditionalLockPage(pg_rel, 0xFFFF_F800, EXCLUSIVE_LOCK) {
         s.b1 = pg::ConditionalLockRelationOid(heapoid, SHARE_UPDATE_EXCLUSIVE_LOCK);
         if !s.b1 { sift_f2_maint_lock_release(&*s.p0); }
@@ -296,22 +296,7 @@ fn cf2_visit_idx(idx: usize) {
         0:fsm_repack_lists_newlog_try 0:fsm_repack_write_try 0:add_orphans 0:coalesce 0:cut_into_classes \
         6:flush_run 6:merge_pair 6:advance 0:merge_runs 9:col_delta_part_map_unref 9:col_delta_part_map_ref";
     static MAP: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
-    let map = MAP.get_or_init(|| {
-        let doms: Vec<&[u8]> = DOMS.split(' ').map(str::as_bytes).collect();
-        SPEC.split_whitespace()
-            .map(|tok| {
-                tok.split_once(':')
-                    .and_then(|(d, name)| {
-                        let dom = doms.get(d.as_bytes().first().copied()?.wrapping_sub(b'0') as usize)?;
-                        (bindings().crt.sift_resolve_resource_id)(dom, format!("{name}.visits").as_bytes())
-                    })
-                    .unwrap_or(usize::MAX)
-            })
-            .collect()
-    });
-    if let Some(&rid) = map.get(idx).filter(|&&r| r != usize::MAX) {
-        (bindings().crt.sift_inc_resource_visit)(rid);
-    }
+    crate::host::phase_visit::visit_dense(&MAP, DOMS, SPEC, idx);
 }
 
 rust_peek!(PeekPhase { n0: u32, n1: u32 } => |s| {

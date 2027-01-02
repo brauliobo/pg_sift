@@ -12,10 +12,9 @@ use super::abi::{
 use super::palloc;
 use crate::scope::store::pair_pages_rt::pair_pages;
 use crate::scope::store::spool::{SpoolMemory, Spooled};
-use core::ffi::c_char;
 use core::fmt::Write as _;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 fn sift_f2a_test_probed_pairmap(pairs: &[SiftScopeMemberKeyC]) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -595,30 +594,4 @@ pub fn test_scope_summary(scenario: &str, seed: i64) -> Result<String, sift_host
     }
     let _ = write!(t.out, "failures={}", t.failures);
     Ok(t.out)
-}
-
-pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
-    name: *const c_char,
-    seed: i64,
-    out_ptr: *mut *mut c_char,
-    out_len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            let Some(scenario) = sift_pg_base::guard::opt_cstr(name) else {
-                return Err(crate::err_of(SiftStatus::ErrInvalidParam, "invalid scenario UTF-8"));
-            };
-            let out = test_scope_summary(scenario, seed)?;
-            let bytes = out.as_bytes();
-            let dst = palloc(bytes.len() + 1, false);
-            if dst.is_null() {
-                return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
-            }
-            sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-            *out_ptr = dst.cast();
-            *out_len = bytes.len() as u32;
-            Ok(())
-        }
-    })
 }

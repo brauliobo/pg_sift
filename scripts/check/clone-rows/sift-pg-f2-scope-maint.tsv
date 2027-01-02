@@ -5,6 +5,7 @@
 12	block	repair_node_from_days
 15	block	sift_scope_absorbed_set_cells
 11	block	stitch_roots_and_topk
+1	const	ACCESS_SHARE_LOCK
 1	const	C_COLD_DERIVED
 1	const	C_COLD_LOSSY
 1	const	C_COLT_BOOL
@@ -27,6 +28,8 @@
 1	const	GRANULE_DIR_LEVELS
 1	const	HOST
 1	const	L1_JOIN_MEMBERS_CAP
+1	const	MAP
+1	const	MAP
 1	const	MEMBER_KEY_BYTES
 1	const	PDL_PDIM_DATE_DAY
 1	const	PDL_PDIM_DICT32
@@ -34,6 +37,9 @@
 1	const	PDL_PDIM_TS_YEAR
 1	const	SIFT_AGG_USECS_PER_DAY
 1	const	SIFT_AM_PROJ
+1	const	SIFT_API_BM25
+1	const	SIFT_API_PROJ
+1	const	SIFT_API_SCOPE
 1	const	SIFT_BRIDGE_MAX_HOPS
 1	const	SIFT_CFAM_CAL_DAY
 1	const	SIFT_CFAM_CAL_MONTH
@@ -45,6 +51,7 @@
 1	const	SIFT_F23_LOOKUP_DEPS_V2
 1	const	SIFT_F24_LDEP_V2
 1	const	SIFT_F2S_DIM_STR_MAX
+1	const	SIFT_FORMAT2_MAJOR
 1	const	SIFT_LINEAGE_VERSION
 1	const	SIFT_LOOKUP_BUSY
 1	const	SIFT_LOOKUP_OK
@@ -160,9 +167,11 @@
 3	fn	shape_needs_pcontrib
 4	fn	sift_derived_predicate_end
 10	fn	sift_f2_scope_fuse_finish
+15	fn	sift_f2a_cow_init_probe
 4	fn	sift_f2a_handoff_finish
 12	fn	sift_f2a_map_meas_write
 7	fn	sift_f2b_hook_dv_delta_copy_in
+9	fn	sift_f2c_phase_visit
 10	fn	sift_f2s_derived_readiness
 12	fn	sift_f2s_lists_want
 3	fn	sift_f8_quiet

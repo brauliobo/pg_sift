@@ -121,11 +121,11 @@ uint64 sift_vm_page_reads;
 #define sift_rs_test_f2_compact_step ((const char *(*)(Relation rel, Oid db, Oid relid, uint64 part_id, int tier)) sift_vtbl_f2_storage_host_pg_testing[9])
 #define sift_rs_test_f2_maint_enqueue_part ((const char *(*)(Relation rel, Oid db, Oid relid, int kind, uint64 part_id, const uint8 *key_lo, int tier)) sift_vtbl_f2_storage_host_pg_testing[10])
 #endif
-#define sift_rs_tier_validate_cache_dir_raw ((const char *(*)(const char *dir, const char *data_dir)) sift_vtbl_f2_storage_host_pg[248])
+#define sift_rs_tier_validate_cache_dir_raw ((const char *(*)(const char *dir, const char *data_dir)) sift_vtbl_f2_storage_host_pg[247])
 extern uint64 sift_rs_tier_policies_oldest_cb(void *ctx);
 extern bool sift_rs_tier_policies_evict_one_cb(void *ctx);
 extern void sift_rs_tier_policies_evict_all_cb(void *ctx);
-#define sift_rs_tier_policies_inval_cb ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[245])
+#define sift_rs_tier_policies_inval_cb ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[244])
 #define sift_compact_par_run_shares ((void (*)(Relation rel, void *sh, void *slots)) sift_vtbl_f2_storage_host_pg[40])
 #define sift_maint_par_worker_run ((void (*)(Relation heap, Relation idx, void *queue, void *window)) sift_vtbl_f2_storage_host_pg[172])
 #define sift_rs_drop_parts_before ((void (*)(Oid relid, int64 cutoff, const char *col, SiftDropResult *out)) sift_vtbl_f2_storage_host_pg[230])

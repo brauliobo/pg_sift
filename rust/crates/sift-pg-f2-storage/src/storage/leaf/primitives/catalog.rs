@@ -307,27 +307,7 @@ pub fn leaf_a_phase_visit(which: c_int) {
             62:9:stream_specs 63:9:stream_spec_ok 64:9:stream_arm 65:10:part_of 66:10:expand_partition \
             67:10:f2_agg_topn_open 68:11:preagg_read_zones 69:12:source_view 70:13:validation_cache";
         static MAP: std::sync::OnceLock<[usize; 71]> = std::sync::OnceLock::new();
-        let map = MAP.get_or_init(|| {
-            let doms: Vec<&[u8]> = LEAF_A_DOMS.split(' ').map(str::as_bytes).collect();
-            let mut tbl = [usize::MAX; 71];
-            for tok in LEAF_A_SPEC.split_whitespace() {
-                let mut it = tok.split(':');
-                if let (Some(id), Some(d), Some(name)) = (
-                    it.next().and_then(|s| s.parse::<usize>().ok()),
-                    it.next().and_then(|s| s.parse::<usize>().ok()),
-                    it.next(),
-                ) && let Some(slot) = tbl.get_mut(id)
-                    && let Some(&dom) = doms.get(d)
-                {
-                    *slot = (bindings().crt.sift_resolve_resource_id)(dom, format!("{name}.visits").as_bytes())
-                        .unwrap_or(usize::MAX);
-                }
-            }
-            tbl
-        });
-        if let Some(&rid) = usize::try_from(which).ok().and_then(|i| map.get(i)).filter(|&&r| r != usize::MAX) {
-            (bindings().crt.sift_inc_resource_visit)(rid);
-        }
+        crate::host::phase_visit::visit_sparse(&MAP, LEAF_A_DOMS, LEAF_A_SPEC, which);
     }
     #[cfg(not(feature = "testing"))]
     let _ = which;

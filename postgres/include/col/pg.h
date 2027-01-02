@@ -319,7 +319,7 @@ typedef struct SiftScopeMemoRing
 extern uint64 sift_scope_memo_oldest(void *ctx);
 extern bool sift_scope_memo_evict_oldest(void *ctx);
 extern void sift_scope_journal_fill(Oid heap, const List *journals, Snapshot snap);
-#define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[96])
+#define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[95])
 typedef struct SiftScopeRel
 {
 	char	   *schema;				/* NULL: the schema of the fact table */

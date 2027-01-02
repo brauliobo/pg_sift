@@ -199,7 +199,7 @@ typedef struct SiftPreaggReads
 #include "core/scan_types.h"
 #include "utils/relcache.h"
 extern Datum sift_test_return_i64_row(FunctionCallInfo fcinfo, const int64 *vals, int n);
-#define sift_test_for_each_part ((void (*)(Relation rel, SiftDerivedPartFn fn, void *arg)) sift_vtbl_f2_scope_host_pg_testing[3])
+#define sift_test_for_each_part ((void (*)(Relation rel, SiftDerivedPartFn fn, void *arg)) sift_vtbl_f2_scope_host_pg_testing[2])
 typedef struct SiftPreaggRefreshStats
 {
 	int64		base_granules_decoded;

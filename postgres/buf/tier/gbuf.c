@@ -134,7 +134,7 @@ sift_proj_handler(PG_FUNCTION_ARGS) {
 
 #ifdef SIFT_TESTING
 extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
-#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[249])
+#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[248])
 #define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[220])
 #define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[221])
 #define sift_rs_test_uniq_shm_fill ((int32 (*)(int32 stripe, int32 n, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[13])

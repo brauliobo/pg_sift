@@ -130,7 +130,6 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_xid_cache_init: crate::sys::crt::xid_cache::sift_xid_cache_init,
     sift_xid_cache_status: crate::sys::crt::xid_cache::sift_xid_cache_status,
     sift_xid_horizon_init: crate::sys::crt::xid_cache::sift_xid_horizon_init,
-    sift_part_stripes: crate::sys::crt::host::runtime::sift_part_stripes,
     sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
     sift_fsm_struct_reuse_log: crate::sys::crt::host::sql_inspect::sift_fsm_struct_reuse_log,
     #[cfg(feature = "testing")]

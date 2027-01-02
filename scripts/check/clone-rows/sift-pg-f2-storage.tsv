@@ -30,6 +30,9 @@
 1	const	LIST_ENUM_MAX
 1	const	LIST_MAX
 1	const	LIST_VAL_BYTES
+1	const	MAP
+1	const	MAP
+1	const	MAP
 1	const	MAP_KEY_BYTES
 1	const	MAX_INDEX_TERM_BYTES
 1	const	O_RDONLY
@@ -59,6 +62,7 @@
 1	const	SIFT_BIND_EXT_OP
 1	const	SIFT_BIND_FSST_OP
 1	const	SIFT_BIND_UNDECIDED
+1	const	SIFT_BLK_SCOPE
 1	const	SIFT_BULK_DEL_MIN
 2	const	SIFT_CDCOL_FLAGS_KNOWN
 1	const	SIFT_CDD_FLAG_HAS_BATCH
@@ -323,7 +327,6 @@
 5	fn	read_root
 7	fn	read_tail_page_inner
 3	fn	read_view
-9	fn	record_du_phase_visit
 4	fn	refine
 16	fn	refuse_int
 3	fn	register_xact
@@ -444,6 +447,7 @@
 8	fn	vec_cell_size
 3	fn	view
 7	fn	view_mut
+12	fn	visit_dense
 9	fn	walk_edits_rust
 5	fn	watch_transactions
 10	fn	why_to_u8
@@ -535,19 +539,15 @@
 9	struct	CSkipColDesc
 8	struct	CStrArena
 16	struct	CTail
-22	struct	CTailRelSnap
 5	struct	CachedBlock
 24	struct	ColumnProjection
 5	struct	CombArenaC
 23	struct	DeleteMetadata
-26	struct	F2NodeView
-5	struct	KeyCheckCounts
 5	struct	PackGroupC
 26	struct	PartitionTier
 15	struct	PreparedScan
 11	struct	RootCacheEnv
 8	struct	RootSealOpen
-8	struct	RootSealState
 7	struct	RootTestSeal
 5	struct	RootTestTrackXid
 14	struct	SiftAdaptiveFilter
@@ -724,6 +724,7 @@
 1	text	a page is not what its reference says
 1	text	a page reference lies past the end of the file
 1	text	a page reference lies past the end of the file
+1	text	a page reference lies past the end of the file
 1	text	a partition tail page carries L0 bounds without an L0 sla
 1	text	a partition tail page carries L0 bounds without an L0 sla
 1	text	a partition tail page counts L0 pages or rows without an L0
@@ -761,6 +762,7 @@
 1	text	an inline time daymask granule has span >= 64
 1	text	an inline time daymask granule has span >= 64
 1	text	duplicate key value violates unique constraint \"%\
+1	text	elation with OID % does not exist
 1	text	heap-only tuple (%,%) has no root in table \"%\
 1	text	incomplete unbounded part list
 1	text	index \"%\" cannot be connected: it does not track a key col

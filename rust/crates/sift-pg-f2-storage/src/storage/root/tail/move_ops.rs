@@ -410,7 +410,7 @@ pub(super) fn tail_move_below(
 }
 sift_pg_base::pg_try_status_fns! {
     sift_tail_transform_move_event(rel: *mut HostRel, slot: u32, generation: u64, header: u32, cut: u32, to: *const CExtent, nto: c_int, ok: *mut bool) => {
-        *ok = crate::storage::compact::runner::xform_log_api::sift_transform_move_event(rel, slot, generation, header, cut, to.cast(), nto);
+        *ok = crate::storage::compact::runner::xform_log_api::sift_transform_move_event(&*rel, slot, generation, header, cut, to.cast(), nto);
     };
 }
 sift_pg_base::pg_status! {

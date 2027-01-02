@@ -102,7 +102,6 @@
 14	struct	UnitCursor
 1	text	% index \"%\" is quarantined; maintenance stopped
 1	text	% index \"%\": maintenance failed: %
-1	text	Another statement holds the table, or a table above it, and
 1	text	Did not truncate: the free blocks stay.
 1	text	Did not truncate: the free blocks stay.
 1	text	Inspect SELECT * FROM sift.health(%); or retry with SELECT s
@@ -120,7 +119,6 @@
 1	text	sift relation \"%\": % were not checked, as %
 1	text	sift_col index \"%\" will stay in Format 1
 1	text	sift_col index \"%\": %
-1	text	sift_col index \"%\": its track_changes triggers were not ma
 1	text	sift_col index \"%\": the rewrite chooses again from the dat
 1	text	the checksum of a page sits where sift_page_seal puts it
 1	text	the visibility map of \"%\" is left as it was: the parts tak

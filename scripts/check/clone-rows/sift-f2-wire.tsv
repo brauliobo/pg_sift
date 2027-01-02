@@ -301,7 +301,6 @@
 9	struct	CSiftPreaggSecHdr
 7	struct	CSiftScopeSpan
 5	struct	CSiftStoreTimeWindow
-9	struct	CTailIoSnap
 6	struct	Cursor
 5	struct	DepRef
 6	struct	DerivedBranchEntry
@@ -318,16 +317,11 @@
 6	struct	Pick
 11	struct	RdepDirHdr
 10	struct	RdepEntry
-7	struct	RootHearInfo
-5	struct	RootHearState
 5	struct	RootNewFormat
-10	struct	RootOriginEvidence
 5	struct	RootReadScopeMap
-7	struct	RootReadiness
 5	struct	RootRefreshInfo
 5	struct	RootScopeMapKey
 6	struct	RootSealEligibility
-5	struct	RootSnapshotInfo
 6	struct	ScanCost
 22	struct	ScanCostIn
 5	struct	ScopeKeyStats

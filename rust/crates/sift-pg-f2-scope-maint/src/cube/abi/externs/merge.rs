@@ -143,7 +143,7 @@ pub(crate) fn merge_limits(spec: &SiftScopeBuildSpecC, workers: u32, divisor: u3
         let share = (pb as u64) / u64::from(divisor.max(1));
         let cap = share.min(crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE).max(sift_abi::pg::BLCKSZ as u64);
         // SAFETY: `sift_scope_inline_pool_cap` reads a GUC and computes the cap.
-        unsafe { crate::cube::api_build::sift_scope_inline_pool_cap(cap) }
+        crate::cube::api_build::sift_scope_inline_pool_cap(cap)
     };
     (pb, pool)
 }

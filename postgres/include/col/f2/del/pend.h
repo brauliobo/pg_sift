@@ -392,7 +392,7 @@ struct SiftScopeMeta
 };
 #include "core/sift.h"
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
-#define sift_scope_meta_close ((void (*)(SiftScopeMeta *m)) sift_vtbl_f2_scope_host_pg[112])
+#define sift_scope_meta_close ((void (*)(SiftScopeMeta *m)) sift_vtbl_f2_scope_host_pg[111])
 typedef struct SiftScopeNewest
 {
 	int64 time;
@@ -407,7 +407,7 @@ typedef struct SiftScopeSpan
 	int64 lo;
 	int64 hi;
 } SiftScopeSpan;
-#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[304])
+#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[303])
 #define sift_tstride_read ((bool (*)(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n)) sift_vtbl_f2_storage_host[14])
 typedef struct SiftScopeQueryNeeds
 {

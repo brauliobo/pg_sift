@@ -400,8 +400,6 @@ sift_manifest_read_range
 sift_page_edit_begin
 sift_page_edit_end
 sift_page_edit_extra
-sift_pg_cube_read_mem_par_budget
-sift_pg_cube_read_scope_inline_pool_cap
 sift_pg_exec_custom_scan
 sift_pg_f2_stor_fast1_sift
 sift_pg_f2_stor_fast2

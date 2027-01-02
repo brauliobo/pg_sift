@@ -395,12 +395,10 @@ pub(super) fn tail_relist(
     version: u64,
     key_sig: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        sift_f2s3_tail_visit(4);
-        let mut committed = false;
-        (sift_f2s3_tail_mf_relist_try(rel, e, version, key_sig, &mut committed))?;
-        Ok(committed)
-    }
+    sift_f2s3_tail_visit(4);
+    let mut committed = false;
+    (sift_f2s3_tail_mf_relist_try(rel, e, version, key_sig, &mut committed))?;
+    Ok(committed)
 }
 pub(super) fn tail_rehome_manifest(rel: &HostRel, lo: u32, t: &CTail, key_sig: u32) -> Result<bool, SiftError> {
     unsafe {

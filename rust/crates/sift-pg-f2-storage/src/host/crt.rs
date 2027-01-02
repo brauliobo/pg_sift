@@ -207,19 +207,18 @@ pub struct CrtHost {
     pub sift_xid_cache_status: sift_pg_base::host_type!(c_unsafe, (*mut CXidCache, u32), i32),
     pub sift_xid_horizon_init:
         sift_pg_base::host_type!(c_unsafe, (*mut CXidHorizonCache, sift_pg_core::sys::common::CFullTransactionId), ()),
-    pub sift_part_stripes: sift_pg_base::host_type!(c_unsafe, (), *mut c_void),
     pub sift_quarantine_skips: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u32), bool),
     pub sift_fsm_struct_reuse_log: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, *const c_void, u32), ()),
     #[cfg(feature = "testing")]
     pub sift_shm_manifest_test_postwal_fault: sift_pg_base::host_type!(c_unsafe, (), ()),
-    pub sift_extend_zeroed_to: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u32), c_int),
+    pub sift_extend_zeroed_to: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>, u32), c_int),
     pub sift_log_pages:
         sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, *mut c_int, *mut *mut c_char, c_int), ()),
     #[cfg(feature = "testing")]
     pub sift_test_check_disk_full: sift_pg_base::host_type!(c_unsafe, (u32), ()),
-    pub sift_extension_prepare: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), ()),
+    pub sift_extension_prepare: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>), ()),
     pub sift_check_maintain: sift_pg_base::host_type!(c_unsafe, (u32), ()),
-    pub sift_inspect_maintain_table_acl: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), ()),
+    pub sift_inspect_maintain_table_acl: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>), ()),
     pub sift_mem_init: sift_pg_base::host_type!(
         c_unsafe,
         (

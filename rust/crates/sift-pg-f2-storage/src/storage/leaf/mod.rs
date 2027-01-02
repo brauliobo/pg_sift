@@ -376,6 +376,5 @@ pub fn node_view(node: Option<&sift_abi::PgNode>, strip: bool) -> F2NodeView {
             }
         }
         out
->>>>>>> a96478bb9d6 (storage: buf: port and delete postgres/buf/store/agg.c)
     }
 }

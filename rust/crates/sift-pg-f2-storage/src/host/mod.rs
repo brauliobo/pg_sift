@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 #[cfg(feature = "host-pg")]
 pub mod pg_hash;
 #[cfg(feature = "host-pg")]
+pub mod phase_visit;
+#[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::pg_try_eb;
 mod agg_types;
 pub use agg_types::*;

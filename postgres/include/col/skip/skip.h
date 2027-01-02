@@ -231,7 +231,7 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 	ScopeOptCache opt_cache[5];
 };
-#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[109])
+#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[108])
 #ifndef PGSHIM_H
 #endif
 #ifdef SIFT_TESTING
@@ -337,7 +337,7 @@ typedef struct ScopeCowDir
 	uint32		version;
 	ScopeCowSpan spans[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCowDir;
-#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[110])
+#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[109])
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
 typedef struct SiftScopePlanSynopsisHdr
@@ -584,7 +584,7 @@ typedef struct CProbeEnv
 	bool		is_mvcc;
 	bool		is_serializable;
 } CProbeEnv;
-#define sift_rs_f2b_probe_cache_inval ((void (*)(uint32 hash)) sift_vtbl_f2_scope_host_pg[98])
+#define sift_rs_f2b_probe_cache_inval ((void (*)(uint32 hash)) sift_vtbl_f2_scope_host_pg[97])
 #include "col/f2/preagg/v2.h"
 StaticAssertDecl(sizeof(SiftMeasMask) == 16, "SiftMeasMask Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeShape) == 72, "SiftScopeShape Rust ABI parity");
@@ -612,7 +612,7 @@ typedef enum SiftSkipKind
 	SIFT_SKIP_TRIGRAM_SB = 5
 } SiftSkipKind;
 #define SIFT_SKIP_NKINDS		5
-#define sift_skip_decl_take ((uint8 (*)(const char **pp)) sift_vtbl_f2_storage_host_pg[252])
+#define sift_skip_decl_take ((uint8 (*)(const char **pp)) sift_vtbl_f2_storage_host_pg[251])
 #define SIFT_SKIP_FILTER_MIN_ROWS	2048
 #define SIFT_SKIP_MAX_OFF		PG_UINT32_MAX
 #define SIFT_SKIP_GRAN_PRESENT	0
@@ -639,7 +639,7 @@ typedef struct SiftSkipColDesc
 	uint32		data_off;
 } SiftSkipColDesc;
 StaticAssertDecl(sizeof(SiftSkipColDesc) == 16, "SiftSkipColDesc must be 16 bytes");
-#define sift_skip_build ((bool (*)(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[250])
+#define sift_skip_build ((bool (*)(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[249])
 typedef enum SiftSkipVerdict
 {
 	SIFT_SKIP_PRUNE,			/* no row of the granule passes the predicate */
@@ -647,11 +647,11 @@ typedef enum SiftSkipVerdict
 	SIFT_SKIP_ALL_MATCH			/* every row of the granule passes it (it holds no null): the predicate is not tested */
 } SiftSkipVerdict;
 typedef struct SiftSkipReader SiftSkipReader;
-#define sift_skip_open ((SiftSkipReader *(*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[253])
-#define sift_skip_check ((void (*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[251])
+#define sift_skip_open ((SiftSkipReader *(*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[252])
+#define sift_skip_check ((void (*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[250])
 typedef struct SiftSkipQuery SiftSkipQuery;
 struct SiftPredSet;
 struct SiftDictPredCache;
-#define sift_skip_query ((SiftSkipQuery *(*)(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const struct SiftDictPredCache *dict, struct SiftPredSet *ps)) sift_vtbl_f2_storage_host_pg[255])
-#define sift_skip_probe ((SiftSkipVerdict (*)(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)) sift_vtbl_f2_storage_host_pg[254])
+#define sift_skip_query ((SiftSkipQuery *(*)(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const struct SiftDictPredCache *dict, struct SiftPredSet *ps)) sift_vtbl_f2_storage_host_pg[254])
+#define sift_skip_probe ((SiftSkipVerdict (*)(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)) sift_vtbl_f2_storage_host_pg[253])
 #endif /* SIFT_SKIP_INDEX_H */

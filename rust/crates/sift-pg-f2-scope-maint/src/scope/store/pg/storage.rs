@@ -35,7 +35,7 @@ sift_pg_base::pg_try_status_fns! {
     pub(super) sift_f2s_pg_relation_get_index_list(p0: *mut HostRel, out_p1: *mut *mut sift_abi::PgList) => *out_p1 = sift_pg_base::pg::externs::RelationGetIndexList(p0);
     pub(super) sift_f2s_pg_relation_get_index_predicate(p0: *mut HostRel, out_p1: *mut *mut sift_abi::PgList) => *out_p1 = sift_pg_agg_plan::plan::host::exec::leaf::RelationGetIndexPredicate(p0.cast()).cast();
     pub(super) sift_f2s_pg_relation_get_index_expressions(p0: *mut HostRel, out_p1: *mut *mut sift_abi::PgList) => *out_p1 = sift_pg_agg_plan::plan::host::exec::leaf::RelationGetIndexExpressions(p0.cast()).cast();
-    pub(super) sift_f2s_pg_derived_request_delayed(p0: *mut HostRel) => crate::preagg::pdl::derived_am::sift_derived_request_delayed(p0);
+    pub(super) sift_f2s_pg_derived_request_delayed(p0: *mut HostRel) => crate::preagg::pdl::derived_am::sift_derived_request_delayed(&*p0);
     pub(super) sift_f2s_pg_part_granule_dir(p0: *mut HostRel, p1: *mut sift_pg_col::host::types::CSiftPart, out_p2: *mut *mut sift_abi::ffi::CSiftGranuleDesc) => *out_p2 = chunk_api::sift_part_granule_dir(p0, p1.cast()).cast();
     pub(super) sift_f2s_pg_part_read_granule_cols(p0: *mut HostRel, p1: *mut sift_pg_col::host::types::CSiftPart, p2: *const bool, p3: *const sift_abi::ffi::CSiftGranuleDesc, u1: u64, out_p4: *mut *mut c_char) => *out_p4 = chunk_api::sift_part_read_granule_cols(p0, p1.cast(), u1 as u32, p2, p3.cast_mut().cast());
     pub(super) sift_f2s_pg_part_read_granule_into(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, want: *const bool, gd: *const sift_abi::ffi::CSiftGranuleDesc, rec: *mut c_char, u1: u64) => chunk_api::sift_part_read_granule_into(rel, part.cast(), u1 as u32, want, gd.cast(), rec);
@@ -49,7 +49,7 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub(super) sift_f2s_pg_part_read_tids(p0: *mut HostRel, p1: *mut sift_pg_col::host::types::CSiftPart, p2: *const sift_abi::ffi::CSiftGranuleDesc, u1: u64, out_p3: *mut *mut u64) => *out_p3 = chunk_api::sift_part_read_tids(p0, p1.cast(), p2.cast(), u1 as u32);
     pub(super) sift_f2s_pg_part_dict_load(i0: i64, p0: *mut HostRel, p1: *mut sift_pg_col::host::types::CSiftPart, out_p2: *mut *mut SiftPartDict) => *out_p2 = chunk_api::sift_part_dict_load(p0, p1.cast(), i0 as c_int, c_int::from(SIFT_DICT_KIND_STR)).cast_mut().cast();
-    pub(super) sift_f2s_pg_tier_host_prime(i0: i64, p0: *mut HostRel, p1: *const sift_pg_base::abi::CSiftPartDesc) => sift_pg_f2_storage::storage::tier::build_anchor::sift_tier_host_prime(p0, p1.cast(), i0 as c_int);
+    pub(super) sift_f2s_pg_tier_host_prime(i0: i64, p0: *mut HostRel, p1: *const sift_pg_base::abi::CSiftPartDesc) => sift_pg_f2_storage::storage::tier::build_anchor::sift_tier_host_prime(&*p0, p1.cast(), i0 as c_int);
     pub(super) sift_f2s_pg_granule_open_part(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, rec: *const c_char, gd: *const sift_abi::ffi::CSiftGranuleDesc, view: *mut crate::scope::store::cfg::structs::CGranuleView, u1: u64) => view.cast::<sift_pg_col::host::types::CGranuleView>().write(chunk_api::sift_granule_open_part(rel, part.cast(), rec, u1 as u32, gd.cast()));
     pub(super) sift_f2s_pg_granule_tids(p0: *const SiftGranuleView, p1: *mut u64) => gran_tramps::sift_granule_tids(p0.cast(), p1);
     pub(super) sift_f2s_pg_granule_ints(i0: i64, p0: *const SiftGranuleView, p1: *mut i64, p2: *mut bool) => chunk_api::sift_granule_ints(p0.cast(), i0 as c_int, p1, p2);
@@ -60,7 +60,7 @@ sift_pg_base::pg_try_status_fns! {
     pub(super) sift_f2s_pg_granule_point_ints(i0: i64, p0: *const SiftGranuleView, p1: *const u16, p2: *mut i64, p3: *mut bool, u1: u64) => chunk_api::sift_granule_point_ints(p0.cast(), i0 as c_int, p1, u1 as u16, p2, p3);
     pub(super) sift_f2s_pg_granule_point_f8(i0: i64, p0: *const SiftGranuleView, p1: *const u16, p2: *mut f64, p3: *mut bool, u1: u64) => chunk_api::sift_granule_point_f8(p0.cast(), i0 as c_int, p1, u1 as u16, p2, p3);
     pub(super) sift_f2s_pg_granule_tags(i0: i64, p0: *const SiftGranuleView, p1: *mut u8) => { let _ = chunk_api::sift_granule_tags(p0.cast(), i0 as c_int, p1); };
-    pub(super) sift_f2s_pg_derived_part_id(p0: *mut HostRel, out_u1: *mut u64) => *out_u1 = u64::from(crate::preagg::pdl::derived_am::sift_derived_part_id(p0));
+    pub(super) sift_f2s_pg_derived_part_id(p0: *mut HostRel, out_u1: *mut u64) => *out_u1 = u64::from(crate::preagg::pdl::derived_am::sift_derived_part_id(&*p0));
     pub(super) sift_f2s_pg_dict_pred_prepare(p0: *const SiftColPred, p1: *const SiftPartDict, out_p2: *mut *mut SiftDictPredCache, out_u1: *mut u64) => {
         if p1.is_null() {
             (*out_p2, *out_u1) = (core::ptr::null_mut(), u64::MAX);
@@ -78,7 +78,7 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub(super) sift_f2s_pg_keystore_close(p0: *mut SiftKeyStore) => ks_catalog::sift_keystore_close(p0.cast());
     pub(super) sift_f2s_pg_keystore_word_codes(p0: *mut SiftKeyStore, p1: *const i64, p2: *mut i64, p3: *mut u32, p4: *mut u32, p5: *mut bool, u1: u64, u2: u64, out_u3: *mut u64) => *out_u3 = u64::from(ks_catalog::sift_keystore_word_codes(p0.cast(), p1, u1 as u32, p2.cast(), p3, p4, p5, u2 as u32));
-    pub(super) sift_f2s_pg_keystore_find(i0: i64, p0: *mut HostRel, out_u1: *mut u64) => *out_u1 = u64::from(ks_catalog::sift_keystore_find(p0, i0 as i16));
+    pub(super) sift_f2s_pg_keystore_find(i0: i64, p0: *mut HostRel, out_u1: *mut u64) => *out_u1 = u64::from(ks_catalog::sift_keystore_find(p0.as_ref(), i0 as i16));
     pub(super) sift_f2s_pg_part_page_block(p0: *const SiftPart, u1: u64, out_u2: *mut u64) => *out_u2 = u64::from(sift_pg_f2_storage::storage::part::base::api::sift_part_page_block(p0.cast(), u1));
     pub(super) sift_f2s_pg_buffer_get_block_number(i0: i64, p0: *mut SiftXlog, out_p1: *mut *mut c_char, out_p2: *mut *mut c_char, out_u1: *mut u64) => {
         let x = &*p0.cast::<sift_pg_f2_storage::manifest::pg_io::CSiftXlog>();

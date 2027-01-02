@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<118> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<117> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::level::sift_agg_two_scope_level as *const (),
     crate::preagg::lookup::deps_sec::sift_deps_sec_validate_spec as *const (),
     crate::preagg::lookup::cache::sift_derived_cache_close as *const (),
@@ -91,7 +91,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<118> = sift_pg_base
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_measures as *const (),
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_sketches as *const (),
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_unnest as *const (),
-    crate::cube::inspect_sql::sift_rs_f2a_scope_inspect as *const (),
     crate::scope::store::pg::abs::sift_rs_f2b_abs_find_cb as *const (),
     crate::scope::store::build_cur::sift_rs_f2b_btree_memo_inval as *const (),
     crate::scope::store::pg::probe::sift_rs_f2b_delta_overlap_cb as *const (),
@@ -123,9 +122,8 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<118> = sift_pg_base
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg_testing: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg_testing: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     crate::scope::store::pairs_probe::sift_f2s_pair_fold as *const (),
-    crate::cube::test_harness::sift_rs_f2a_test_scope_summary as *const (),
     crate::preagg::pdl::test_sql::sift_rs_pdl_test_list_visit_desc as *const (),
     crate::preagg::api::test_stats::sift_test_for_each_part as *const (),
     crate::scope::store::stats_test::sift_f2_scope_note_map_sort_put as *const (),

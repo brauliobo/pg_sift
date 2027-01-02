@@ -95,7 +95,6 @@ pub fn sift_rs_bw_walk_partlist(
     )?;
     Ok(finish_walk_blks(walk, list_kind, blks, res))
 }
-pub(crate) const PAGE_PAST_EOF: &str = "a page reference lies past the end of the file";
 pub fn sift_rs_bw_read_tail(
     rel: &HostRel,
     blk: u32,
@@ -103,7 +102,7 @@ pub fn sift_rs_bw_read_tail(
     nblocks: u32,
 ) -> Result<Result<CSiftPartTailView, &'static str>, SiftError> {
     if blk >= nblocks {
-        return Ok(Err(PAGE_PAST_EOF));
+        return Ok(Err("a page reference lies past the end of the file"));
     }
     let page = read_raw_page(rel, blk)?;
     Ok(walk_check_and_decode_tail(&page, blk, part_id).map(CSiftPartTailView::from))
@@ -119,7 +118,7 @@ pub fn sift_rs_bw_walk_journal(
         return Ok(None);
     }
     if jrnl_blk >= nblocks {
-        return Ok(Some(PAGE_PAST_EOF));
+        return Ok(Some("a page reference lies past the end of the file"));
     }
     let page = read_raw_page(rel, jrnl_blk)?;
     let (blks, res) = match walk_journal_blocks(&page, jrnl_blk) {
@@ -178,7 +177,7 @@ pub(crate) fn sift_rs_bw_walk_allocator(
         },
     )
 }
-pub extern "C" fn sift_rs_f2_codec_class(enc: u16) -> u32 {
+pub fn sift_rs_f2_codec_class(enc: u16) -> u32 {
     f2_codec_class(enc)
 }
 pub fn sift_rs_ios_mode_policy(mode: u32, nblocks: u64, nbuffers: i32) -> (u8, bool, u8) {

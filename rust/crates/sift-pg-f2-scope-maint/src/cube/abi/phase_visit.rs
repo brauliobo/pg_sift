@@ -178,13 +178,8 @@ fn record_scope_visit(id: usize) {
         (b"scope_spill_encode", b"spill_read_encoded.visits"),
         (b"scope_spill_encode", b"spill_write.visits"),
     ];
-    static MAP: std::sync::OnceLock<[usize; VISITS.len()]> = std::sync::OnceLock::new();
-    let map = MAP.get_or_init(|| {
-        core::array::from_fn(|i| crate::host::sift_resolve_resource_id(VISITS[i].0, VISITS[i].1).unwrap_or(usize::MAX))
-    });
-    if let Some(&rid) = map.get(id).filter(|&&rid| rid != usize::MAX) {
-        crate::host::sift_inc_resource_visit(rid);
-    }
+    static MAP: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
+    sift_pg_f2_storage::host::phase_visit::visit_pairs(&MAP, &VISITS, id);
 }
 
 #[inline]

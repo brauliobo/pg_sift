@@ -4,8 +4,8 @@ use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, TEXTOID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 use sift_host::SiftError;
 use sift_pg_base::pg::guard;
@@ -95,11 +95,13 @@ fn inspect_row(
                     .cast::<sift_pg_agg_plan::plan::fuse::scope::CScopeSpecsHead>();
                 let no_name = specs.is_null() || c_int::from(sref.scope_ord) >= (*specs).n;
                 let no_cur = match base {
-                    Some(b) => {
-                        !crate::scope::store::am_rt::sift_scope_am_current(b.as_ptr(), rel.as_ptr(), m.as_ptr().cast())
-                    }
+                    Some(b) => !crate::scope::store::am_rt::sift_scope_am_current(
+                        Some(b),
+                        Some(rel),
+                        Some(&*m.as_ptr().cast()),
+                    ),
                     None => !crate::scope::store::cur_rt::pair_currency::sift_f2_scope_current(
-                        rel.as_ptr(),
+                        rel,
                         c_int::from(sref.scope_ord),
                     ),
                 };
@@ -182,7 +184,7 @@ pub fn scope_inspect(
                         }
                         ReleaseSysCache(tup);
                         let h = table_open(heap_oid, 0).cast::<HostRel>();
-                        let b = crate::preagg::pdl::derived_bind::sift_derived_bind(h, rel_ptr);
+                        let b = crate::preagg::pdl::derived_bind::sift_derived_bind(&*h, &*rel_ptr);
                         derived_base.as_mut_ptr().cast::<sift_pg_f2_storage::host::CDerivedBase>().write(b);
                         let mut got = false;
                         if !b.rel.is_null() {
@@ -194,7 +196,10 @@ pub fn scope_inspect(
                                 publication_cost: 0,
                                 build: ptr::null_mut(),
                             };
-                            got = crate::scope::store::am_rt::sift_scope_am_ref(&storage, (&raw mut sref).cast());
+                            got = crate::scope::store::am_rt::sift_scope_am_ref(
+                                Some(&storage),
+                                Some(&mut *(&raw mut sref).cast()),
+                            );
                         }
                         (h, b.rel, got)
                     })?;
@@ -237,22 +242,6 @@ pub fn scope_inspect(
             res?;
             close_res?;
             Ok(())
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    section_sizes: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        // SAFETY: `fcinfo` is a live `FunctionCallInfo` with an OID argument at index 0.
-        unsafe {
-            let call = sift_pg_base::pg::CallArgs::args(&*fcinfo);
-            let mut rows = call.rows()?;
-            scope_inspect(call.value::<u32>(0), &mut rows, section_sizes)
         }
     })
 }

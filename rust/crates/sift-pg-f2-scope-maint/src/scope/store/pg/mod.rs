@@ -37,26 +37,7 @@ pub(crate) fn sift_f2s_phase_visit(id: u32) {
         const F2S_DOMS: &str = "scope.refresh.incremental scope.read.overlay scope.refresh.absorb scope.refresh.part_local col.derived.inputs col.compact.transform_log scope.build.scan scope.build.capture scope.pair.ckpt_v2 scope.native.v3 scope.pair.probe scope.build.project scope.pair.join scope.members.lookup scope.bridge.capture scope.build.merge";
         const F2S_SPEC: &str = "0:span_index 0:scope_cow_read 1:f2s_exclude_absorbed 2:add_hit 2:f2s_absorb 2:fresh_rows 2:with_live_row 2:f2s_moved 1:f2s_parts_meta 2:f2s_absorbed_verify 2:verify_part_rows 1:f2s_patch_counted 1:f2s_gran_counted 2:plain_measure 2:counted_bloom 2:f2s_absorb_deltas 2:moved_rows 2:f2s_diff_deltas 2:plan_deltas_unread 2:f2s_diff_parts_with_mode 3:diff_partition_parts 3:f2s_diff_parts 1:f2s_without_absorbed 1:replace_rows 1:f2s_replacements 1:replace_part 1:selected_rows 2:read_part 2:slot_entry 2:countable_col 4:scope_attrs 0:finish_maps_pick 0:map_key 0:f2s_maps_append 2:f2s_lineage_map_holds 2:f2s_lineage_plan_remap 5:attach_prepared 5:lineage_attach_run 6:input_add 6:capture_entry 6:input_at 6:write_parts 3:write_owners 6:f2s_snapshot 7:f2s_capture 7:f2s_cursor_find 6:f2s_scan 8:ckpt_diff_cb 9:refresh_parts 9:refresh_manifest_part 9:add_v3_slots 10:write_block 10:read_block 10:member_at 10:key_at 10:ordinal_at 10:lower_bound 10:index_layout 10:close_pages 10:view 10:f2s_pair_attach 10:f2s_pair_share 10:new_pages 10:f2s_pair_pages 10:finish_pages 2:maps_hold 9:plan_handoff_map 9:handoff_produced 9:plan_handoff_v3 9:coalesce_runs 5:plan_handoff_map 11:int_dim_card 0:str_dim_scan 0:f2s_dims_append 3:seed_old_dict 0:canon_plan_of 11:batch_alloc 11:read_headers 11:f2s_build_view 11:f2s_project 11:f2s_slot_granule_cols 1:granule_excl_mode 11:f2s_slot_gdesc 1:f2s_project_want 1:decode_sel 11:decode_sel 1:f2s_added_rows 1:load_partitions 12:next_group 12:emit_keys 12:join_via 12:probe_via 13:f2s_read_members 0:f2s_merge_pairs 4:scope_delta_only 14:reap_dead_builds 14:min_build_serial 14:bridge_begin 14:build_exit_cb 14:build_subxact_cb 14:build_begin 14:build_end 6:infer_shapes 7:f2s_clustering 6:f2s_input_buildable 1:part_runs_rows 1:f2s_parts_rows 6:build_serial 3:merge_scope 11:fuse_close 15:f2s_par_begin 15:write_object 15:open_merge_readers 15:range_done 15:finish_ranges 15:collect_objects 2:find_absorbed_parts 2:f2s_deltas_unread 1:map_peak";
         static MAP: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
-        let map = MAP.get_or_init(|| {
-            let doms: Vec<&[u8]> = F2S_DOMS.split(' ').map(str::as_bytes).collect();
-            F2S_SPEC
-                .split_whitespace()
-                .map(|tok| {
-                    tok.split_once(':')
-                        .and_then(|(d, name)| {
-                            let dom = doms.get(d.parse::<usize>().ok()?)?;
-                            (sift_pg_f2_storage::host::bindings().crt.sift_resolve_resource_id)(
-                                dom,
-                                format!("{name}.visits").as_bytes(),
-                            )
-                        })
-                        .unwrap_or(usize::MAX)
-                })
-                .collect()
-        });
-        if let Some(&rid) = map.get(id as usize).filter(|&&r| r != usize::MAX) {
-            (sift_pg_f2_storage::host::bindings().crt.sift_inc_resource_visit)(rid);
-        }
+        sift_pg_f2_storage::host::phase_visit::visit_dense(&MAP, F2S_DOMS, F2S_SPEC, id as usize);
     }
     #[cfg(not(feature = "testing"))]
     let _ = id;

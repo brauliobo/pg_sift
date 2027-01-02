@@ -69,30 +69,7 @@ pub fn sift_f2c_phase_visit(which: c_int) {
         const F2C_DOMS: &str = "col.preagg.rollup_elide col.preagg.soa_codec col.lookup.deps col.lookup.deps_v2 col.compact.hosts col.compact.plan col.preagg.null_patterns col.preagg.overlay scope.read.overlay col.derived.stream col.derived.inputs col.preagg.compact_merge col.derived.lineage col.preagg.refresh col.derived.fair_cursor col.derived.inspect col.derived.locality col.derived.refresh col.derived.schedule col.derived.seek col.derived.v3 col.granule.refresh col.lookup.raw_copy col.preagg.part_stream col.derived.demand col.journal.update col.lookup.alter";
         const F2C_SPEC: &str = "1:0:children 2:0:elide_granule 3:0:group_end 4:0:same_refs 5:0:elide 6:0:fill 7:0:read_filled 10:1:unpack_bins 11:1:get_meas_head 12:1:put_meas_head 13:1:pack_fact_cols 14:1:unpack_fact_cols 15:1:bins_pick_elide 16:1:bins_track_elide 17:1:pack_bins 20:2:bloom_may_match 21:2:deps_vec_push 22:2:range_overlaps_sorted 23:2:gran_deps_finish 24:2:i64_sets_intersect 25:2:map_key_hash 26:2:sort_unique_i64 30:3:deps_sec_validate 31:3:sorted_i64_contains 32:3:deps_pool_parse 33:3:deps_pooled_refs_validate 34:3:deps_ref_iter_next 35:3:varint_put 36:3:varint_get 40:4:add_group_ex 41:4:plan_strays 42:4:strays_of 43:4:match_hosts 44:5:epoch_end 45:5:epoch_ordered 46:5:plan_groups 47:5:compact_plan_all_cut 48:5:attach_l2_overlaps 49:5:plan_overlap 50:6:assemble 51:6:cube_nulls 52:6:gran_nulls_add 53:7:patch_open 54:8:patch_next 55:7:patch_changes 56:7:patch_close 57:9:preagg_index_finish 58:10:mark_inputs 60:11:derived_list_assemble 61:11:serialize_dict_enc 62:11:open_list_merge_sources 63:11:merge_lookup_parts 64:11:rewrite_granule_run 65:12:relink_granules 66:13:granule_digest 67:13:apply_rowbuf 68:9:derived_sources 70:14:derived_carry_records 71:14:derived_copy_granule_prefix 72:14:derived_copy_granule_suffix 73:10:source_current 74:15:derived_dirty_summary 75:15:derived_status 76:15:ledger_gens 77:12:derived_list_refs_match 78:12:preagg_validate_lookup 79:16:merge_settled_epochs 80:16:range_clean_in_plan 81:17:derived_refresh 82:17:live_tail_part 83:17:move_idle_tail 84:18:derived_output_end 85:18:fill_node 86:19:derived_cursor_find 87:19:derived_cursor_open 88:19:probe_leaf 89:9:build_parts 90:9:capture_epochs 91:9:contrib_tree_finish 92:9:derived_dir_write 93:9:derived_lower 94:9:derived_note_prev_tail 95:9:derived_same_records 96:9:derived_source_current 97:9:global_merge 98:9:layout 99:9:merge_opened_parts 100:9:preagg_mark_global_members 101:9:read_epochs 102:9:read_ledger 103:9:read_node 104:9:read_run 105:9:record_at 106:9:retire_records 107:9:retirement_diff 108:9:source_record 109:9:unchanged_sources 110:9:write_epochs 111:20:cursor_leaf_bsearch 112:20:v3_cursor_find 113:20:v3_read_root_branches 114:21:cd_read 115:21:folded_matches 116:2:derived_list_load_deps 117:2:derived_list_open_plan 118:2:lookup_plan_part 119:2:validate_part_records 120:3:deps_copy_slot 121:3:deps_encode_refs 122:3:deps_replay_refs 123:3:deps_sec_serialize 124:22:copy_granule 125:22:order_copied_dims 126:11:preagg_index_merge 127:11:retain_superseded 128:23:read_run 129:23:spill_run 130:13:begin 131:13:dicts_match 132:13:dirty_granules 133:13:image_deletes 134:13:part_dv 135:13:record_current 136:13:same_dictionary 137:13:serialize 138:13:slot 139:13:source_current 140:20:v3_check_branch 141:20:v3_branch_summary 142:18:execute_claims 143:18:flush_claims 144:18:least_loaded 145:18:assign_split 146:18:visit_parts 147:18:dispatch 148:18:derived_parallel_build 149:18:preagg_span_worker 150:18:run_schedule 151:18:derived_schedule 152:24:aborted_rows 153:12:derived_queue_change 154:9:derived_request_for_base_part 155:9:visit_derived_deps 156:9:derived_flush_requests 157:2:deps_base_part_pruned 158:2:dirty_view 159:2:lookup_attrs_mask 160:25:mvcc_lock 161:26:old_lookup_dependency 162:26:clear_lookup_columns 163:26:depend_on_lookup 164:26:list_lookup_reset 165:26:list_lookup_journal_alter 166:26:list_lookup_check_type 167:9:preagg_verdict 168:12:preagg_request_lookup 169:7:pending_mask 170:13:load_part";
         static MAP: std::sync::OnceLock<[usize; 172]> = std::sync::OnceLock::new();
-        let map = MAP.get_or_init(|| {
-            let doms: Vec<&[u8]> = F2C_DOMS.split(' ').map(str::as_bytes).collect();
-            let mut tbl = [usize::MAX; 172];
-            for tok in F2C_SPEC.split_whitespace() {
-                let mut it = tok.split(':');
-                if let (Some(id), Some(d), Some(name)) = (
-                    it.next().and_then(|s| s.parse::<usize>().ok()),
-                    it.next().and_then(|s| s.parse::<usize>().ok()),
-                    it.next(),
-                ) && id < tbl.len()
-                    && let Some(&dom) = doms.get(d)
-                {
-                    tbl[id] = (sift_pg_f2_storage::host::bindings().crt.sift_resolve_resource_id)(
-                        dom,
-                        format!("{name}.visits").as_bytes(),
-                    )
-                    .unwrap_or(usize::MAX);
-                }
-            }
-            tbl
-        });
-        if let Some(&rid) = usize::try_from(which).ok().and_then(|i| map.get(i)).filter(|&&r| r != usize::MAX) {
-            (sift_pg_f2_storage::host::bindings().crt.sift_inc_resource_visit)(rid);
-        }
+        sift_pg_f2_storage::host::phase_visit::visit_sparse(&MAP, F2C_DOMS, F2C_SPEC, which);
     }
     #[cfg(not(feature = "testing"))]
     let _ = which;

@@ -2,21 +2,26 @@
 1	const	IO_STREAM_ON
 1	const	IO_STREAM_ON
 8	fn	f2r_test_sql
-3	fn	sift_derived_btree_xmin_pending
 6	fn	sift_f2c_par_write_wide
-13	fn	sift_f2s3_tail_visit
-92	fn	sift_f2s_phase_visit
-70	fn	sift_f2st_phase_visit
-3	fn	sift_f2v_drop_dsm_wide_fail
+4	fn	sift_f2v_drop_dsm_wide_fail
 3	fn	sift_f2v_par_env
 3	fn	sift_maint_partition_worker
 7	fn	sift_pdl_function
+6	fn	sift_pdl_xmin_pending
 5	fn	sift_set_ttl
 1	sql	CREATE INDEX ON t (x) WHERE (%\n)
 12	struct	CF2StatusFill
+3	struct	ChkKeyCounts
 4	struct	HpStreamState
+5	struct	RootHearInfo
+3	struct	RootHearState
+6	struct	RootOriginEvidence
+3	struct	RootReadiness
+5	struct	RootSealState
+3	struct	RootSnapshotInfo
 4	struct	ScopeReloptions
 13	struct	SiftTierPgOp
+11	struct	TailRelSnap
 8	struct	WideBlkKey
 1	text	List dimension lookup
 1	text	Raise maintenance_work_mem.

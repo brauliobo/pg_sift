@@ -274,24 +274,22 @@ pub(super) fn em_merge(
     }
 }
 pub(super) fn em_write_run(ar: &mut SiftEntityMonthAccC, first: u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut w = EmRunWriter::begin(ar.frame_blk)?;
-        let status = if first == ar.nruns {
-            em_fill_slots(ar, &mut w)
-        } else {
-            sift_f2a_em_gate().and_then(|()| em_merge(ar, first, &mut EmSink::Run(&mut w)).map(|_| ()))
-        };
-        status?;
-        sift_rs_f2a_em_flush_frame(&w.file, &mut w.frame)?;
-        #[cfg(feature = "testing")]
-        crate::f2::cube::abi::sift_f2a_em_spill_debug_log(&w.file, w.n)?;
-        if (first as usize) >= EM_MAX_RUNS {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: run table full"));
-        }
-        ar.runs[first as usize] = EmSpillRunC { f: Some(w.file), n: w.n };
-        ar.nruns = first + 1;
-        Ok(())
+    let mut w = EmRunWriter::begin(ar.frame_blk)?;
+    let status = if first == ar.nruns {
+        em_fill_slots(ar, &mut w)
+    } else {
+        sift_f2a_em_gate().and_then(|()| em_merge(ar, first, &mut EmSink::Run(&mut w)).map(|_| ()))
+    };
+    status?;
+    sift_rs_f2a_em_flush_frame(&w.file, &mut w.frame)?;
+    #[cfg(feature = "testing")]
+    crate::f2::cube::abi::sift_f2a_em_spill_debug_log(&w.file, w.n)?;
+    if (first as usize) >= EM_MAX_RUNS {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: run table full"));
     }
+    ar.runs[first as usize] = EmSpillRunC { f: Some(w.file), n: w.n };
+    ar.nruns = first + 1;
+    Ok(())
 }
 pub fn sift_rs_f2a_em_spill(ar: &mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
