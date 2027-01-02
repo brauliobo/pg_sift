@@ -1,5 +1,5 @@
 use crate::c::CAbiHost;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::preagg::derived::abi::{DerivedBranchEntry, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::epochs::sift_derived_epoch_digest;
 use crate::preagg::derived::pages::DirPages;
@@ -55,7 +55,7 @@ fn root_meta(led: &SiftDerivedLedger) -> V4RootMeta<'_> {
         ext_write_allowed: format_24_ext_write_allowed(),
     }
 }
-unsafe fn write_dir_out_result(
+fn write_dir_out_result(
     blocks: &[u32],
     reused: u64,
     root_blk: u32,
@@ -64,13 +64,11 @@ unsafe fn write_dir_out_result(
     reused_out: &mut u64,
     root_out: &mut u32,
 ) {
-    unsafe {
-        copy_blocks_out(blocks, blocks_out, nblocks_out);
-        *reused_out = reused;
-        *root_out = root_blk;
-    }
+    copy_blocks_out(blocks, blocks_out, nblocks_out);
+    *reused_out = reused;
+    *root_out = root_blk;
 }
-unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out: &mut c_int) {
+fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out: &mut c_int) {
     unsafe {
         let ptr = callback_result(alloc_typed::<u32>(blocks.len().max(1), false));
         if !blocks.is_empty() {
@@ -80,7 +78,7 @@ unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out
         *nblocks_out = blocks.len() as i32;
     }
 }
-pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
+pub(crate) fn sift_rs_derived_v4_dir_write_stream(
     pages: &mut DirPages<'_>,
     ledger: &SiftDerivedLedger,
     sort: NonNull<SiftBlockSort>,
@@ -90,20 +88,18 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     nblocks_out: &mut c_int,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let meta = root_meta(ledger);
-        let mut st = CRecStream(sort);
-        let res = write_v4_dir_stream_io(pages, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
-        copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
-        *root_out = res.root_blk;
-        Ok(())
-    }
+    let meta = root_meta(ledger);
+    let mut st = CRecStream(sort);
+    let res = write_v4_dir_stream_io(pages, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
+    copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
+    *root_out = res.root_blk;
+    Ok(())
 }
 /// The leaf ends and pages of a published directory whose leaves may be kept.
 fn old_leaves(p: &SiftDerivedLedger) -> Option<(&[c_int], &[u32])> {
     (!p.leaf_ends.is_empty() && !p.blocks.is_empty()).then(|| (&p.leaf_ends[..], &p.blocks[..]))
 }
-pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
+pub(crate) fn sift_rs_derived_v4_dir_write_cow(
     pages: &mut DirPages<'_>,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
@@ -116,50 +112,40 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     reused_out: &mut u64,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let meta = root_meta(ledger);
-        let old_dir = previous.filter(|p| p.v4).and_then(|p| {
-            let (leaf_ends, blocks) = old_leaves(p)?;
-            let has_epoch_tree =
-                p.epoch_levels > 0 && !p.epoch_leaf_ends.is_empty() && p.epoch_pages > 0 && !p.epochs.is_empty();
-            let epoch_blocks = blocks.len().saturating_sub(p.epoch_pages as usize);
-            Some(OldV4Dir {
-                nrecords: p.n.max(0) as usize,
-                leaf_ends,
-                blocks,
-                root_blk: p.root_blk,
-                validate_only,
-                old_epoch_tree: has_epoch_tree.then(|| OldEpochTree {
-                    epochs: &p.epochs,
-                    leaf_ends: &p.epoch_leaf_ends,
-                    blocks: &blocks[epoch_blocks..],
-                    levels: usize::from(p.epoch_levels),
-                }),
-            })
-        });
-        let (mut cur_r, mut prev_r_opt) = (ledger, previous);
-        let res = write_v4_dir_io(
-            pages,
-            &mut cur_r,
-            prev_r_opt.as_mut(),
-            &CAbiHost,
-            &meta,
-            old_dir,
-            generation,
-            below,
-            allow_lz4,
-        )?;
-        write_dir_out_result(
-            &res.blocks,
-            res.reused_pages,
-            res.root_blk,
-            blocks_out,
-            nblocks_out,
-            reused_out,
-            root_out,
-        );
-        Ok(())
-    }
+    let meta = root_meta(ledger);
+    let old_dir = previous.filter(|p| p.v4).and_then(|p| {
+        let (leaf_ends, blocks) = old_leaves(p)?;
+        let has_epoch_tree =
+            p.epoch_levels > 0 && !p.epoch_leaf_ends.is_empty() && p.epoch_pages > 0 && !p.epochs.is_empty();
+        let epoch_blocks = blocks.len().saturating_sub(p.epoch_pages as usize);
+        Some(OldV4Dir {
+            nrecords: p.n.max(0) as usize,
+            leaf_ends,
+            blocks,
+            root_blk: p.root_blk,
+            validate_only,
+            old_epoch_tree: has_epoch_tree.then(|| OldEpochTree {
+                epochs: &p.epochs,
+                leaf_ends: &p.epoch_leaf_ends,
+                blocks: &blocks[epoch_blocks..],
+                levels: usize::from(p.epoch_levels),
+            }),
+        })
+    });
+    let (mut cur_r, mut prev_r_opt) = (ledger, previous);
+    let res = write_v4_dir_io(
+        pages,
+        &mut cur_r,
+        prev_r_opt.as_mut(),
+        &CAbiHost,
+        &meta,
+        old_dir,
+        generation,
+        below,
+        allow_lz4,
+    )?;
+    write_dir_out_result(&res.blocks, res.reused_pages, res.root_blk, blocks_out, nblocks_out, reused_out, root_out);
+    Ok(())
 }
 /// How many pages of the directory of `previous` change when the payloads `moved` get new places below `below`.
 pub(crate) fn derived_dir_touched_pages(
@@ -186,7 +172,7 @@ pub(crate) fn derived_dir_touched_pages(
         below,
     })
 }
-pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
+pub(crate) fn sift_rs_derived_v2_v3_dir_write(
     pages: &mut DirPages<'_>,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
@@ -194,8 +180,7 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     v3: bool,
     legacy_21: bool,
     validate_only: bool,
-    root_branches: *const DerivedBranchEntry,
-    nroot_branches: c_int,
+    root_branches: &[DerivedBranchEntry],
     generation: u64,
     below: u32,
     blocks_out: &mut *mut u32,
@@ -203,46 +188,36 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     reused_out: &mut u64,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let meta = root_meta(ledger);
-        let old_dir = previous.filter(|p| p.keyed && !p.v4).and_then(|p| {
-            let (leaf_ends, blocks) = old_leaves(p)?;
-            Some(OldV2V3Dir {
-                nrecords: p.n.max(0) as usize,
-                v3: p.v3,
-                lookup_certified: p.lookup_certified,
-                leaf_ends,
-                blocks,
-                validate_only,
-                root_branches: opt_slice(root_branches, nroot_branches.max(0) as usize),
-                epochs: &p.epochs,
-                epochs_rev: p.epochs_rev,
-                has_epoch_head: p.validated.head != u32::MAX,
-            })
-        });
-        let (mut cur_r, mut prev_r_opt) = (ledger, previous);
-        let mut st_opt = sort.map(CRecStream);
-        let res = write_v2_v3_dir_io(
-            pages,
-            &mut cur_r,
-            st_opt.as_mut(),
-            prev_r_opt.as_mut(),
-            &meta,
-            old_dir,
-            v3,
-            legacy_21,
-            generation,
-            below,
-        )?;
-        write_dir_out_result(
-            &res.blocks,
-            res.reused_pages,
-            res.root_blk,
-            blocks_out,
-            nblocks_out,
-            reused_out,
-            root_out,
-        );
-        Ok(())
-    }
+    let meta = root_meta(ledger);
+    let old_dir = previous.filter(|p| p.keyed && !p.v4).and_then(|p| {
+        let (leaf_ends, blocks) = old_leaves(p)?;
+        Some(OldV2V3Dir {
+            nrecords: p.n.max(0) as usize,
+            v3: p.v3,
+            lookup_certified: p.lookup_certified,
+            leaf_ends,
+            blocks,
+            validate_only,
+            root_branches,
+            epochs: &p.epochs,
+            epochs_rev: p.epochs_rev,
+            has_epoch_head: p.validated.head != u32::MAX,
+        })
+    });
+    let (mut cur_r, mut prev_r_opt) = (ledger, previous);
+    let mut st_opt = sort.map(CRecStream);
+    let res = write_v2_v3_dir_io(
+        pages,
+        &mut cur_r,
+        st_opt.as_mut(),
+        prev_r_opt.as_mut(),
+        &meta,
+        old_dir,
+        v3,
+        legacy_21,
+        generation,
+        below,
+    )?;
+    write_dir_out_result(&res.blocks, res.reused_pages, res.root_blk, blocks_out, nblocks_out, reused_out, root_out);
+    Ok(())
 }

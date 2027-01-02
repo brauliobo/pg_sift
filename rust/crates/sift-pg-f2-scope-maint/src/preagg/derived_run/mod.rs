@@ -187,23 +187,23 @@ pub(crate) unsafe fn sift_host_derived_pstrdup(s: *const core::ffi::c_char) -> *
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_base_rel(base: *const CDerivedBase) -> *mut c_void {
-    if base.is_null() {
-        return ptr::null_mut();
+pub(crate) fn sift_host_derived_base_rel(base: Option<&CDerivedBase>) -> *mut c_void {
+    match base {
+        Some(b) => b.rel.cast(),
+        None => ptr::null_mut(),
     }
-    unsafe { (*base).rel.cast() }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_base_has_rel(base: *const u8) -> bool {
-    unsafe { !sift_host_derived_base_rel(base.cast()).is_null() }
+pub(crate) fn sift_host_derived_base_has_rel(base: Option<&CDerivedBase>) -> bool {
+    !sift_host_derived_base_rel(base).is_null()
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_identity(
-    base: *const u8,
+pub(crate) fn sift_host_derived_identity(
+    base: &CDerivedBase,
     index: Option<&sift_abi::HostRel>,
     out: &mut SiftDerivedLinkHeader,
 ) {
-    unsafe { *out = sift_derived_identity(base.cast(), index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }
+    unsafe { *out = sift_derived_identity(base, index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }
 }
 #[inline]
 pub(crate) fn sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) {

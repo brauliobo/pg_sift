@@ -106,7 +106,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         let can_range_split = by_granule || part_preagg;
         let dirty_parts =
             if can_range_split { ptr::null_mut() } else { host_alloc_array::<SiftDerivedSourcePart>(nu, false) };
-        let base_rel = sift_host_derived_base_rel(base.cast());
+        let base_rel = sift_host_derived_base_rel(base.cast::<crate::preagg::api::abi::CDerivedBase>().as_ref());
         let att_bloom = preagg.map_or(0, |spec| spec.att_bloom);
         let mut ok = true;
         for i in 0..n {

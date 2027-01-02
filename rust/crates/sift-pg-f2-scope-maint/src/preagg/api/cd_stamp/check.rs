@@ -217,7 +217,7 @@ pub(crate) fn images_cover(
     let local = input.local_dicts.cast_const();
     // SAFETY: the caller upholds the same contract.
     let watch = guard(|| unsafe {
-        super::super::exec_read::image_cd_watch_exec(base.store, local.as_ref(), predicate_attrs, base)
+        super::super::exec_read::image_cd_watch_exec(&*base.store, local.as_ref(), predicate_attrs, base)
     })?;
     if watch == 0 {
         return Ok(true);

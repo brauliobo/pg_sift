@@ -26,8 +26,8 @@ unsafe extern "C" {
     pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
 }
 #[inline]
-pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { (*part.cast::<CPart>()).hdr().part_gen }
+pub(crate) fn part_gen_of(part: &sift_pg_col::host::types::CSiftPart) -> u64 {
+    unsafe { (*ptr::from_ref(part).cast::<CPart>()).hdr().part_gen }
 }
 #[inline]
 pub(crate) fn derived_part_share(rec: &SiftDerivedRecord) -> f64 {
@@ -35,11 +35,10 @@ pub(crate) fn derived_part_share(rec: &SiftDerivedRecord) -> f64 {
     f64::from(r.granule_span()) / f64::from(r.part.ngranules.max(1))
 }
 #[inline]
-pub(crate) unsafe fn derived_list_link_flags(section: *const CDerivedListHdr) -> u32 {
-    if section.is_null() {
+pub(crate) fn derived_list_link_flags(section: Option<&CDerivedListHdr>) -> u32 {
+    let Some(hdr) = section else {
         return 0;
-    }
-    let hdr = unsafe { &*section };
+    };
     if (hdr.flags & SIFT_DERIVED_LIST_REFS) != 0 { SIFT_DERIVED_LOOKUP_REFS } else { 0 }
 }
 #[inline]
@@ -95,24 +94,24 @@ pub(crate) unsafe fn part_buf_append(b: &mut SiftPartBuf, src: *const u8, n: usi
     }
 }
 #[inline]
-pub(crate) unsafe fn preagg_wire_layout_buf(raw: *const u8, len: u64) -> u32 {
-    if raw.is_null() {
+pub(crate) fn preagg_wire_layout_buf(slice: &[u8]) -> u32 {
+    if slice.is_empty() {
         return 0;
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice(raw.cast::<u8>(), len as usize) };
     wire_layout_buf(slice)
 }
-pub(crate) unsafe fn preagg_cube_desc_unpack(ver: u16, src: *const u8, dst: *mut SiftPreaggCubeDesc) {
-    unsafe {
-        let is_legacy = ver <= 4;
-        if !is_legacy {
-            sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst.cast::<u8>(), size_of::<SiftPreaggCubeDesc>());
-            return;
+pub(crate) fn preagg_cube_desc_unpack(ver: u16, bytes: &[u8], dst: &mut SiftPreaggCubeDesc) {
+    if ver > 4 {
+        let len = size_of::<SiftPreaggCubeDesc>();
+        if bytes.len() >= len {
+            unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), ptr::from_mut(dst).cast::<u8>(), len) };
         }
-        let bytes = sift_pg_base::guard::opt_slice(src.cast::<u8>(), 88);
-        if let Ok(cd) = PreaggCubeDesc::decode(WireLayout::LegacyV2, bytes) {
-            *dst = cd;
-        }
+        return;
+    }
+    if bytes.len() >= 88
+        && let Ok(cd) = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])
+    {
+        *dst = cd;
     }
 }
 pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {

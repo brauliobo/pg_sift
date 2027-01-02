@@ -346,7 +346,8 @@ pub(super) unsafe fn build_parts_cb<'a>(
                 }
             }
             MemoryContextDelete(part_cx.cast());
-            let base_rel = sift_host_derived_base_rel(base.cast()).cast();
+            let base_rel =
+                sift_host_derived_base_rel(base.cast::<crate::preagg::api::abi::CDerivedBase>().as_ref()).cast();
             crate::pg_result(base_rel, || sources.end(base_rel, step.busy, &mut *build));
         }
         let found = compute_refresh_resume(ComputeRefreshResumeArgs {
@@ -417,11 +418,11 @@ pub(super) unsafe fn build_parts_cb<'a>(
         if step.run.more { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE }
     }
 }
-pub(super) unsafe fn checked_epochs_cb(
+pub(super) fn checked_epochs_cb(
     index: Option<&sift_abi::HostRel>,
     base_rel: &sift_abi::HostRel,
     ops: &crate::preagg::api::abi::CDerivedOps,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: Option<&CPlanSnapshot>,
     previous: &SiftDerivedLedger,
     nlinks: u32,
     check: &mut SiftDerivedLedger,
@@ -430,7 +431,7 @@ pub(super) unsafe fn checked_epochs_cb(
         if !ledger_facts(previous).epochs_checkable(nlinks) {
             return false;
         }
-        let Some(plan) = plan.cast::<CPlanSnapshot>().as_ref() else {
+        let Some(plan) = plan else {
             return false;
         };
         let cd = plan_col_delta_parts(ops, plan);
@@ -444,10 +445,10 @@ pub(super) unsafe fn checked_epochs_cb(
         derived_epochs_current(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), previous, check)
     }
 }
-pub(super) unsafe fn unchanged_sources_cb(
+pub(super) fn unchanged_sources_cb(
     index: &sift_abi::HostRel,
     ops: &crate::preagg::api::abi::CDerivedOps,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: Option<&CPlanSnapshot>,
     previous: &SiftDerivedLedger,
     fresh: &SiftDerivedLedger,
 ) -> CountedArray<u64> {
@@ -460,7 +461,7 @@ pub(super) unsafe fn unchanged_sources_cb(
         {
             return CountedArray::default();
         }
-        let Some(plan) = plan.cast::<CPlanSnapshot>().as_ref() else {
+        let Some(plan) = plan else {
             return CountedArray::default();
         };
         let cd = plan_col_delta_parts(ops, plan);
@@ -475,13 +476,13 @@ pub(super) unsafe fn unchanged_sources_cb(
         })
     }
 }
-pub(super) unsafe fn l1_parts_current_cb(
+pub(super) fn l1_parts_current_cb(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    base: *const c_void,
+    base: &crate::preagg::api::abi::CDerivedBase,
     ops: &crate::preagg::api::abi::CDerivedOps,
     ledger: &SiftDerivedLedger,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: &CPlanSnapshot,
     sync_stamps: bool,
     unchanged: &[u64],
 ) -> bool {
@@ -490,16 +491,6 @@ pub(super) unsafe fn l1_parts_current_cb(
             return false;
         }
         let prev_gens = crate::pg_result_val(Some(index), || ledger.source_count());
-        sift_host_derived_l1_parts_current_pg(
-            heap,
-            index,
-            base.cast(),
-            ops,
-            ledger,
-            plan.cast(),
-            sync_stamps,
-            unchanged,
-            prev_gens,
-        )
+        sift_host_derived_l1_parts_current_pg(heap, index, base, ops, ledger, plan, sync_stamps, unchanged, prev_gens)
     }
 }

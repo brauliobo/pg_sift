@@ -46,14 +46,14 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             return Ok(ptr::null_mut());
         }
         let ncubes = hdr.ncubes as usize;
-        let layout = sift_preagg_wire_layout_buf(pag_sec.cast(), pag_len);
+        let pag_bytes = sift_pg_base::guard::opt_slice(raw, pag_len as usize);
+        let layout = sift_preagg_wire_layout_buf(pag_bytes);
         let mut cubes: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] = sift_pg_base::zero::FromZeros::new_zeroed();
         for k in 0..ncubes {
-            sift_preagg_cube_desc_unpack(
-                hdr.version,
-                raw.add(hdr.cubes_off as usize + k * size_of::<SiftPreaggCubeDesc>()).cast(),
-                &mut cubes[k],
-            );
+            let off = hdr.cubes_off as usize + k * size_of::<SiftPreaggCubeDesc>();
+            if off < pag_bytes.len() {
+                sift_preagg_cube_desc_unpack(hdr.version, &pag_bytes[off..], &mut cubes[k]);
+            }
         }
         let cb = sift_preagg_cond_build_begin(
             &cspec.plan,

@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
 ) -> CdDigest {
     unsafe {
         super::exec_read::cd_granule_digest_exec(
-            gm.cast(),
+            gm.cast::<super::abi::CColDeltaGranMap>().as_ref(),
             att_bloom,
             inputs.as_ref(),
             store.cast::<super::abi::CF2Store>().as_ref(),

@@ -229,12 +229,11 @@ fn accum_soa_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut 
                         let mut rb = 0u64;
                         sift_preagg_soa_gran_inspect(
                             &cd,
-                            raw.as_ptr().add(cell_off).cast(),
-                            span_len as u64,
-                            &mut nb,
+                            &raw[cell_off..cell_off + span_len],
+                            Some(&mut nb),
                             &mut nc,
-                            &mut sb,
-                            &mut rb,
+                            Some(&mut sb),
+                            Some(&mut rb),
                         );
                         agg.total_blocks += i64::from(nb);
                         agg.total_cells += i64::from(nc);

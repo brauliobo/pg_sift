@@ -160,7 +160,13 @@ fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
                 sift_host_derived_capture_epochs_pg(&*c.base_rel.cast(), &*c.plan.cast(), &mut build.ledger);
             }
             if !has_build_op && !c.current && c.same && c.same_mode {
-                build.unchanged = unchanged_sources_cb(&*c.index, c.ops, c.plan.cast(), c.previous, &build.ledger);
+                build.unchanged = unchanged_sources_cb(
+                    &*c.index,
+                    c.ops,
+                    c.plan.cast::<crate::f2::preagg::derived_host_plan::CPlanSnapshot>().as_ref(),
+                    c.previous,
+                    &build.ledger,
+                );
             }
             if !c.info.is_null() && has_build_op && trows > 0 {
                 sift_host_derived_progress_build_parts_raw(&*c.index, trows);
@@ -185,10 +191,10 @@ fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
                 ) && l1_parts_current_cb(
                     &*c.heap,
                     &*c.index,
-                    c.base.cast(),
+                    &*c.base.cast(),
                     c.ops,
                     c.previous,
-                    c.plan.cast(),
+                    &*c.plan.cast(),
                     true,
                     &build.unchanged,
                 )));
@@ -469,7 +475,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         let refresh_start = sift_host_derived_now_and_io(Some(&mut io_snap));
         let mut previous = SiftDerivedLedger::default();
         let build = sift_host_derived_alloc_build();
-        let base_rel = sift_host_derived_base_rel(base.cast());
+        let base_rel = sift_host_derived_base_rel(base.cast::<crate::preagg::api::abi::CDerivedBase>().as_ref());
         let kind = ops.kind;
         let has_build_op = ops.build.is_some();
         let guarded = !base_rel.is_null() && populate && sift_horizon_read_guard(base_rel.cast());
@@ -481,7 +487,9 @@ pub(crate) unsafe fn sift_derived_refresh(
         let build_ref = &mut *build;
         build_ref.budget = sift_host_derived_maint_budget_bytes();
         build_ref.ledger.has_diag = true;
-        sift_host_derived_identity(base, Some(index), &mut build_ref.ledger.header);
+        if let Some(base_ref) = base.cast::<crate::preagg::api::abi::CDerivedBase>().as_ref() {
+            sift_host_derived_identity(base_ref, Some(index), &mut build_ref.ledger.header);
+        }
         let mut plan: *const c_void = ptr::null();
         let mut current = false;
         if populate && !base_rel.is_null() && !has_build_op && info.is_none() {
@@ -502,7 +510,7 @@ pub(crate) unsafe fn sift_derived_refresh(
                     Some(index),
                     &*base_rel.cast::<sift_abi::HostRel>(),
                     ops,
-                    plan.cast(),
+                    plan.cast::<crate::f2::preagg::derived_host_plan::CPlanSnapshot>().as_ref(),
                     &previous,
                     meta_buf.nderived_links,
                     &mut build_ref.ledger,

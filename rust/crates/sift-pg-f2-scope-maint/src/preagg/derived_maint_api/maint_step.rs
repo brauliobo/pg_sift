@@ -77,7 +77,7 @@ fn derived_needs_refresh_impl(index: &sift_abi::HostRel, heap: &sift_abi::HostRe
         let (mut same, mut identity_ok) = (false, false);
         if bound {
             let mut identity = SiftDerivedLinkHeader::default();
-            sift_host_derived_identity(ptr::from_ref(&base_buf).cast(), Some(index), &mut identity);
+            sift_host_derived_identity(&base_buf, Some(index), &mut identity);
             let bsnap = sift_col_meta_read(base_rel);
             identity_ok = sift_derived_same_base(&ledger.header, &identity);
             same = identity_ok && ledger.header.synced_base_manifest_version == bsnap.manifest_version;
@@ -108,7 +108,7 @@ fn derived_needs_refresh_impl(index: &sift_abi::HostRel, heap: &sift_abi::HostRe
                     Some(index),
                     &*base_rel.cast::<sift_abi::HostRel>(),
                     ops,
-                    plan.cast(),
+                    plan.cast::<crate::f2::preagg::derived_host_plan::CPlanSnapshot>().as_ref(),
                     &ledger,
                     meta_buf.nderived_links,
                     &mut check,
@@ -117,16 +117,9 @@ fn derived_needs_refresh_impl(index: &sift_abi::HostRel, heap: &sift_abi::HostRe
             }
             if !same && (epochs_ok || meta_buf.nderived_links == 0) {
                 sift_derived_previous(Some(index), &meta_buf, &mut ledger);
-                same = l1_parts_current_cb(
-                    heap,
-                    index,
-                    ptr::from_ref(&base_buf).cast(),
-                    ops,
-                    &ledger,
-                    plan.cast(),
-                    false,
-                    &[],
-                );
+                if let Some(plan) = plan.cast::<crate::f2::preagg::derived_host_plan::CPlanSnapshot>().as_ref() {
+                    same = l1_parts_current_cb(heap, index, &base_buf, ops, &ledger, plan, false, &[]);
+                }
             }
             if let Some(input) = ledger.input {
                 input.close();

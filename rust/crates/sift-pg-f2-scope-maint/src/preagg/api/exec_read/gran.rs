@@ -139,7 +139,7 @@ unsafe fn eval_granule_selection(
             return Ok(None);
         }
         let mut unknown = false;
-        let sel = selected_rows(base, &*((*input).predicate), rb, &mut unknown);
+        let sel = selected_rows(base, &*((*input).predicate), &*rb, &mut unknown);
         if unknown {
             return Ok(None);
         }
@@ -297,8 +297,8 @@ pub(crate) unsafe fn read_granule_exec(
         Ok(true)
     }
 }
-pub(crate) unsafe fn image_cd_watch_exec(
-    store: *const CF2Store,
+pub(crate) fn image_cd_watch_exec(
+    store: &CF2Store,
     local_dicts: Option<&sift_abi::PgBitmapset>,
     pred_attrs: Option<&sift_abi::PgBitmapset>,
     base: &CDerivedBase,
@@ -308,7 +308,7 @@ pub(crate) unsafe fn image_cd_watch_exec(
         for leaf in
             sift_pg_base::pg::ast::bms_iter(local_dicts.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
         {
-            let att = f2_delta_attnum(&*store, leaf);
+            let att = f2_delta_attnum(store, leaf);
             if att > 0 {
                 watch |= cd_att_bit(att);
             }
@@ -317,10 +317,10 @@ pub(crate) unsafe fn image_cd_watch_exec(
             sift_pg_base::pg::ast::bms_iter(pred_attrs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
         {
             let first = c_int::from(*(*base).leaf.offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize));
-            let attno = c_int::from(*(*store).leaf_attno.add(first as usize));
-            let end = first + sift_f2_store_attr_leaves(store.cast(), attno);
+            let attno = c_int::from(*store.leaf_attno.add(first as usize));
+            let end = first + sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), attno);
             for lf in first..end {
-                let att = f2_delta_attnum(&*store, lf);
+                let att = f2_delta_attnum(store, lf);
                 if att > 0 {
                     watch |= cd_att_bit(att);
                 }
@@ -511,7 +511,8 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             if gm.is_null() {
                 continue;
             }
-            cd_digests_s[g as usize] = cd_granule_digest_exec(gm, att_bloom, input_leaves, base_ref.store.as_ref());
+            cd_digests_s[g as usize] =
+                cd_granule_digest_exec(gm.as_ref(), att_bloom, input_leaves, base_ref.store.as_ref());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.as_ptr());
             let rb = sift_rowbuf_new(layout);
             let gd = &opt_slice(dir, ng as usize)[g as usize];

@@ -405,7 +405,8 @@ unsafe fn finish_list<'s>(
             }
             return Ok(None);
         }
-        let flags = derived_list_link_flags(bytes.cast()) | if has_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 };
+        let flags = derived_list_link_flags(bytes.cast::<crate::shared::CDerivedListHdr>().as_ref())
+            | if has_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 };
         let list = PayloadSection::new(SiftSectionTag::SecDerivedList, opt_slice(bytes, len as usize));
         Ok(Some((list, deps, flags)))
     }

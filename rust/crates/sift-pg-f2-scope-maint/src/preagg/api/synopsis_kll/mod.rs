@@ -161,18 +161,11 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
                 wire.cast(),
             );
             let mut nc = 0u32;
-            if sift_preagg_soa_gran_inspect(
-                cd,
-                wire.cast(),
-                wlen,
-                ptr::null_mut(),
-                &mut nc,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ) {
+            let wire_s = sift_pg_base::guard::opt_slice(wire, wlen as usize);
+            if sift_preagg_soa_gran_inspect(cd, wire_s, None, &mut nc, None, None) {
                 total_cells += u64::from(nc);
                 sampled += 1;
-                lead_ok = lead_ok && sift_preagg_soa_gran_lead_keys(cd, wire.cast(), wlen, &mut blocks, &mut lead_keys);
+                lead_ok = lead_ok && sift_preagg_soa_gran_lead_keys(cd, wire_s, &mut blocks, &mut lead_keys);
             }
             sift_host_free(wire);
         }
@@ -582,7 +575,7 @@ unsafe fn kll_fold_part(
             return false;
         }
         let pp_ref = &*pp;
-        let at = sift_preagg_quantile_sketch_column(&pp_ref.cube[0], pp_ref.sketches[0].as_ptr(), leaf);
+        let at = sift_preagg_quantile_sketch_column(&pp_ref.cube[0], &pp_ref.sketches[0], leaf);
         let mut g0 = 0u32;
         let mut g1 = 0u32;
         if at < 0 || !sift_preagg_quantile_granules(record, pp_ref.hdr.ngranules, &mut g0, &mut g1) {
@@ -680,7 +673,7 @@ unsafe fn fold_quantile(
                         break;
                     }
                     let rec = sift_derived_granule_record(&ledger, pd.part_gen, g);
-                    if !sift_preagg_quantile_record(rec, granular, &mut g, &mut members) {
+                    if !sift_preagg_quantile_record(rec.as_ref(), granular, &mut g, &mut members) {
                         break 'done;
                     }
                 }

@@ -176,10 +176,10 @@ pub(crate) unsafe fn sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, c
         let eff_hw = sift_fsm_effective_high_water(&*index.as_ptr(), hw, nblocks);
         let (mut reusable, mut has_pending) = (0u64, false);
         let mut top = tail_rehome_start(index.as_ptr(), hw, 0);
-        let avail = sift_host_derived_reclaimable_blocks(index.as_ptr(), hw, top, &mut reusable, &mut has_pending);
+        let avail = sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending);
         top = tail_rehome_start(index.as_ptr(), hw, reusable);
         let avail = if top != INVALID_BLOCK_NUMBER {
-            sift_host_derived_reclaimable_blocks(index.as_ptr(), hw, top, &mut reusable, &mut has_pending)
+            sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending)
         } else {
             avail
         };
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, c
         }
         let avail2 = if top != INVALID_BLOCK_NUMBER {
             let (mut dummy_r, mut dummy_p) = (0u64, false);
-            sift_host_derived_reclaimable_blocks(index.as_ptr(), hw, top, &mut dummy_r, &mut dummy_p)
+            sift_host_derived_reclaimable_blocks(index, hw, top, &mut dummy_r, &mut dummy_p)
         } else {
             0
         };
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 break;
             }
             let dir_meta = {
-                let moved: Vec<u64> = opt_slice(parts, nparts as usize).iter().map(|&p| part_gen_of(p)).collect();
+                let moved: Vec<u64> = opt_slice(parts, nparts as usize).iter().map(|&p| part_gen_of(&*p)).collect();
                 derived_dir_touched_pages(previous, &next.records, &moved, cut)
             };
             want_meta += dir_meta;
@@ -424,7 +424,7 @@ pub(super) fn derived_reclaim_at_pct(index: &sift_abi::HostRel, pct: u64) -> boo
         }
         let top = tail_rehome_start(index.as_ptr(), hw, coarse.reusable);
         let (mut dummy_r, mut dummy_p) = (0u64, false);
-        let avail = sift_host_derived_reclaimable_blocks(index.as_ptr(), hw, top, &mut dummy_r, &mut dummy_p);
+        let avail = sift_host_derived_reclaimable_blocks(index, hw, top, &mut dummy_r, &mut dummy_p);
         reclaim_pct_due(avail, nblocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, pct)
     }
 }

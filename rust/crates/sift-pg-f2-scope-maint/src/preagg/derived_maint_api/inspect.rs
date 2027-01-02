@@ -102,22 +102,22 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         n
     }
 }
-unsafe fn compute_derived_state(index: &sift_abi::HostRel, base: *const u8, header: &SiftDerivedLinkHeader) -> u8 {
-    unsafe {
-        let hr = &*header;
-        if !sift_host_derived_base_has_rel(base) || hr.derived_state == SIFT_DERIVED_DETACHED {
-            return SIFT_DERIVED_DETACHED;
-        }
-        if hr.derived_state == 0 {
-            return SIFT_DERIVED_BUILDING;
-        }
-        let mut identity = SiftDerivedLinkHeader::default();
-        sift_host_derived_identity(base, Some(index), &mut identity);
-        if !sift_derived_same_base(header, &identity) {
-            return SIFT_DERIVED_STALE;
-        }
-        hr.derived_state
+fn compute_derived_state(index: &sift_abi::HostRel, base: Option<&CDerivedBase>, header: &SiftDerivedLinkHeader) -> u8 {
+    let Some(base) = base else {
+        return SIFT_DERIVED_DETACHED;
+    };
+    if !sift_host_derived_base_has_rel(Some(base)) || header.derived_state == SIFT_DERIVED_DETACHED {
+        return SIFT_DERIVED_DETACHED;
     }
+    if header.derived_state == 0 {
+        return SIFT_DERIVED_BUILDING;
+    }
+    let mut identity = SiftDerivedLinkHeader::default();
+    sift_host_derived_identity(base, Some(index), &mut identity);
+    if !unsafe { sift_derived_same_base(header, &identity) } {
+        return SIFT_DERIVED_STALE;
+    }
+    header.derived_state
 }
 pub unsafe extern "C" fn sift_derived_note_unusable(
     index: *mut sift_abi::HostRel,
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_derived_note_unusable(
     arm: *const c_char,
 ) {
     unsafe {
-        let st = compute_derived_state(&*index, base.cast(), &*header);
+        let st = compute_derived_state(&*index, base.cast::<CDerivedBase>().as_ref(), &*header);
         sift_host_derived_note_unusable_pg(&*index, st, arm);
     }
 }
@@ -254,7 +254,7 @@ pub(crate) fn status_read(
         } else {
             false
         };
-        let state = compute_derived_state(index, (&raw const binding).cast(), &ledger.header);
+        let state = compute_derived_state(index, Some(&binding), &ledger.header);
         let dirty =
             derived_dirty_summary(heap, index, meta, &binding, &ledger, has_scope_root.then_some(&scope_root), state);
         out.state = state;

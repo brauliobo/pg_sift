@@ -63,18 +63,18 @@ pub(crate) fn sift_host_derived_open_part_rec(
         )
     }
 }
-pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn sift_host_derived_reclaimable_blocks(
+    index: &sift_abi::HostRel,
     hw: u32,
     top: u32,
     reusable_out: &mut u64,
     has_pending_out: &mut bool,
 ) -> u64 {
     unsafe {
-        let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(&*index));
+        let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(index));
         *reusable_out = space.reusable_blocks;
         *has_pending_out = space.quarantine_blocks != 0 || space.struct_pending_blocks != 0;
-        crate::host::sift_f2_reclaimable_blocks(&*index, hw, top)
+        crate::host::sift_f2_reclaimable_blocks(index, hw, top)
     }
 }
 pub(crate) fn sift_host_derived_tail_coarse(index: &sift_abi::HostRel) -> (CColMetaPageData, u32, CTailCoarse) {
@@ -187,7 +187,7 @@ pub(crate) fn sift_host_derived_check_part_open(
         p.cast()
     }
 }
-pub(crate) unsafe fn sift_host_derived_check_route_sec(
+pub(crate) fn sift_host_derived_check_route_sec(
     index: &sift_abi::HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
     data_out: &mut *const c_void,
@@ -331,9 +331,9 @@ pub(crate) unsafe fn sift_host_derived_check_collect_base_parts(
 pub(crate) fn sift_host_derived_check_base_manifest_ver(base_rel: Option<&sift_abi::HostRel>) -> u64 {
     unsafe { sift_col_meta_read(base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())).manifest_version }
 }
-pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
+pub(crate) fn sift_host_derived_check_open_base_dir(
     base_rel: &sift_abi::HostRel,
-    desc: *const SiftPartDesc,
+    desc: &SiftPartDesc,
     part_id: u32,
     ng_out: &mut u32,
     dir_out: &mut *const c_void,

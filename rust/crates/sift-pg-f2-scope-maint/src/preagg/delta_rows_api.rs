@@ -85,7 +85,9 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
         if usize::from(n) > PREAGG_DEAD_MAX {
             return false;
         }
-        sift_preagg_mask_rows(&rows[..usize::from(n)], dead);
+        let rows = &rows[..usize::from(n)];
+        let words = rows.iter().max().map_or(0, |&r| usize::from(r) / 64 + 1);
+        sift_preagg_mask_rows(rows, sift_pg_base::guard::opt_slice_mut(dead, words));
         true
     }
 }

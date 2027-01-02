@@ -33,65 +33,49 @@ pub(crate) fn host_alloc_copy<T: Copy>(src: &[T]) -> *mut T {
         dst
     }
 }
-pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
+pub(crate) fn sift_preagg_soa_gran_inspect(
     _cd: &SiftPreaggCubeDesc,
-    wire: *const c_void,
-    wlen: u64,
-    nblocks_out: *mut u32,
+    bytes: &[u8],
+    nblocks_out: Option<&mut u32>,
     ncells_out: &mut u32,
-    soa_bytes_out: *mut u64,
-    row_bytes_out: *mut u64,
+    soa_bytes_out: Option<&mut u64>,
+    row_bytes_out: Option<&mut u64>,
 ) -> bool {
-    unsafe {
-        if wlen == 0 {
-            return true;
-        }
-        if wire.is_null() {
-            return false;
-        }
-        let Ok(len) = usize::try_from(wlen) else {
-            return false;
-        };
-        let bytes = sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len);
-        let mut sp = ByteReader::new(bytes);
-        let Some(slice_kind) = sp.read::<u8>() else {
+    let wlen = bytes.len() as u64;
+    if wlen == 0 {
+        return true;
+    }
+    let mut sp = ByteReader::new(bytes);
+    let Some(slice_kind) = sp.read::<u8>() else {
+        return false;
+    };
+    if slice_kind == SIFT_SOA_SLICE_ROW {
+        let Some(ncells) = sp.read_varint32() else {
             return false;
         };
-        if slice_kind == SIFT_SOA_SLICE_ROW {
-            let Some(ncells) = sp.read_varint32() else {
-                return false;
-            };
-            if !nblocks_out.is_null() {
-                *nblocks_out = (*nblocks_out).wrapping_add(1);
-            }
-            *ncells_out = ncells_out.wrapping_add(ncells);
-            if !row_bytes_out.is_null() {
-                *row_bytes_out = (*row_bytes_out).wrapping_add(wlen);
-            }
-            return true;
-        }
-        if slice_kind != SIFT_SOA_SLICE_BLOCKS && slice_kind != SIFT_SOA_SLICE_SEEK_BLOCKS {
-            return false;
-        }
-        let (Some(nblocks), Some(ncells)) = (sp.read_varint32(), sp.read_varint32()) else {
-            return false;
-        };
-        if !nblocks_out.is_null() {
-            *nblocks_out = (*nblocks_out).wrapping_add(nblocks);
+        if let Some(nb) = nblocks_out {
+            *nb = nb.wrapping_add(1);
         }
         *ncells_out = ncells_out.wrapping_add(ncells);
-        if !soa_bytes_out.is_null() {
-            *soa_bytes_out = (*soa_bytes_out).wrapping_add(wlen);
+        if let Some(rb) = row_bytes_out {
+            *rb = rb.wrapping_add(wlen);
         }
-        true
+        return true;
     }
-}
-unsafe fn parse_wire_slice<'a>(wire: *const c_void, wlen: u64) -> Option<&'a [u8]> {
-    if wire.is_null() {
-        return None;
+    if slice_kind != SIFT_SOA_SLICE_BLOCKS && slice_kind != SIFT_SOA_SLICE_SEEK_BLOCKS {
+        return false;
     }
-    let len = usize::try_from(wlen).ok()?;
-    Some(unsafe { sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len) })
+    let (Some(nblocks), Some(ncells)) = (sp.read_varint32(), sp.read_varint32()) else {
+        return false;
+    };
+    if let Some(nb) = nblocks_out {
+        *nb = nb.wrapping_add(nblocks);
+    }
+    *ncells_out = ncells_out.wrapping_add(ncells);
+    if let Some(sb) = soa_bytes_out {
+        *sb = sb.wrapping_add(wlen);
+    }
+    true
 }
 unsafe fn finish_empty_or_budget(
     budget_exceeded: bool,
@@ -164,28 +148,21 @@ pub fn record_soa_decode_phase(c_cd: &SiftPreaggCubeDesc, slice_kind: u8, ncells
         unsafe { sift_preagg_read_stats.soa_cells_decoded += ncells as u64 };
     }
 }
-pub(crate) unsafe fn sift_preagg_soa_gran_lead_keys(
+pub(crate) fn sift_preagg_soa_gran_lead_keys(
     cd: &SiftPreaggCubeDesc,
-    wire: *const c_void,
-    wlen: u64,
+    bytes: &[u8],
     nblocks_out: &mut u64,
     lead_keys_out: &mut u64,
 ) -> bool {
-    unsafe {
-        if wlen == 0 {
-            return true;
-        }
-        let Some(bytes) = parse_wire_slice(wire, wlen) else {
-            return false;
-        };
-        let r_cd = cd;
-        let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(r_cd, bytes) else {
-            return false;
-        };
-        *nblocks_out = nblocks_out.wrapping_add(nblocks);
-        *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
-        true
+    if bytes.is_empty() {
+        return true;
     }
+    let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(cd, bytes) else {
+        return false;
+    };
+    *nblocks_out = nblocks_out.wrapping_add(nblocks);
+    *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
+    true
 }
 pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
     cd: *const SiftPreaggCubeDesc,
@@ -365,9 +342,13 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
             *ncells_out = 0;
             return true;
         }
-        let Some(bytes) = parse_wire_slice(wire, wlen) else {
+        if wire.is_null() {
+            return false;
+        }
+        let Ok(len) = usize::try_from(wlen) else {
             return false;
         };
+        let bytes = sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len);
         let r_cd = &*cd;
         #[cfg(feature = "testing")]
         let slice_kind = bytes[0];

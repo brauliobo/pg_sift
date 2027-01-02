@@ -1,5 +1,5 @@
 use super::cond::SiftPreaggCondTerm;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::preagg::derived::abi::SiftDerivedRecord;
 use crate::preagg::derived::ledger::decode_record;
 use crate::shared::SiftPreaggCubeDesc;
@@ -63,23 +63,16 @@ pub(crate) fn sift_preagg_cond_value(term: &mut SiftPreaggCondTerm, store: u8, t
     term.str_val[..value.text.len()].copy_from_slice(value.text);
     true
 }
-pub(crate) unsafe fn sift_preagg_mask_rows(rows: &[u16], dead: *mut u64) {
-    unsafe {
-        let words = rows.iter().max().map_or(0, |&r| usize::from(r) / 64 + 1);
-        mask_rows(rows, opt_slice_mut(dead, words));
-    }
+pub(crate) fn sift_preagg_mask_rows(rows: &[u16], dead: &mut [u64]) {
+    mask_rows(rows, dead);
 }
 pub use crate::f2::preagg::common::SiftPreaggSketchSpec;
-pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
+pub(crate) fn sift_preagg_quantile_sketch_column(
     cube: &SiftPreaggCubeDesc,
-    specs: *const SiftPreaggSketchSpec,
+    specs: &[SiftPreaggSketchSpec],
     leaf: c_int,
 ) -> c_int {
-    let (cube, specs) = unsafe {
-        let cube = &*cube;
-        (cube, opt_slice(specs, usize::from(cube.nsketches)))
-    };
-    let sketches = specs.iter().map(|s| (s.leaf, s.kind));
+    let sketches = specs.iter().take(usize::from(cube.nsketches)).map(|s| (s.leaf, s.kind));
     sketch_column(cube.flags, sketches, leaf).map_or(-1, |at| at as i32)
 }
 pub(crate) fn sift_preagg_quantile_granules(
@@ -101,13 +94,13 @@ pub(crate) fn sift_preagg_quantile_granules(
     *end = g1;
     g1 <= ngranules
 }
-pub(crate) unsafe fn sift_preagg_quantile_record(
-    record: *const SiftDerivedRecord,
+pub(crate) fn sift_preagg_quantile_record(
+    record: Option<&SiftDerivedRecord>,
     granule_links: bool,
     granule: &mut u32,
     members: &mut c_int,
 ) -> bool {
-    let Some(r) = (unsafe { record.as_ref() }) else {
+    let Some(r) = record else {
         return false;
     };
     let l = &r.link;

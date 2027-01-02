@@ -657,7 +657,7 @@ impl<'a> CubeBuilder<'a> {
                     made.summary = Some(PayloadSection::new(SiftSectionTag::SecDerivedList, list));
                 }
                 (made.partials, made.raw) = (PayloadSection::from_input(deps), PayloadSection::from_input(raw));
-                batch.flags |= derived_list_link_flags(list.cast());
+                batch.flags |= derived_list_link_flags(list.cast::<crate::shared::CDerivedListHdr>().as_ref());
                 batch.flags |= if has_refs { SIFT_DERIVED_LOOKUP_REFS } else { 0 };
             } else if let Some(stream) = batch.stream.as_mut().filter(|_| batch.complete) {
                 let summary = stream.finish(self.source.dicts, has_images)?;

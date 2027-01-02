@@ -209,7 +209,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     let (mut bng, mut bdir) = (0u32, ptr::null());
                                     sift_host_derived_check_open_base_dir(
                                         sift_pg_base::pg::held(dv_info.rel.cast::<sift_abi::HostRel>()),
-                                        bp_descs.add(j),
+                                        &*bp_descs.add(j),
                                         *bp_pids.add(j),
                                         &mut bng,
                                         &mut bdir,
