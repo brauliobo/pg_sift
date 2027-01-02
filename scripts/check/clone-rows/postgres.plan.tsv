@@ -1,6 +1,4 @@
-1	const	BM25_END
 2	fn	rel_hold_xact_cb
-5	fn	sift_ap_type_byval
 4	fn	sift_pg_plan_read_pg_write_barrier_3_4
 6	struct	ApCteAdaptiveCx
 6	struct	CWalSenderSample

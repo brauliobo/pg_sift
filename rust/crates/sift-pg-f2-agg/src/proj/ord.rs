@@ -353,9 +353,9 @@ pub(crate) fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: &ScanSt
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostIndexScan, s: *mut F2Scan) {
+pub extern "C" fn sift_f2_scan_prepare(scan: &sift_abi::HostIndexScan, s: &F2Scan) {
     unsafe {
-        pg_global::result(|| f2_scan_prepare_err(&*scan, ScanState::of(&*s.cast())));
+        pg_global::result(|| f2_scan_prepare_err(scan, ScanState::of(&*ptr::from_ref(s).cast())));
     }
 }
 pub(crate) unsafe fn f2_view_datum_err(

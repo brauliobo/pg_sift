@@ -144,15 +144,14 @@ pub(crate) fn sift_r3_rs_proj_ctx_open(
         Ok(ctx.nsrc > 0)
     }
 }
-pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
-    c: *const CSiftAggProjCtx,
-    q: *const CSiftAggProjQuery,
+pub extern "C" fn sift_agg_proj_ctx_choose(
+    c: Option<&CSiftAggProjCtx>,
+    q: Option<&CSiftAggProjQuery>,
 ) -> CSiftAggProjChoice {
+    let (Some(ctx), Some(q)) = (c, q) else {
+        return CSiftAggProjChoice { cand: -1, ..Default::default() };
+    };
     unsafe {
-        if c.is_null() || q.is_null() {
-            return CSiftAggProjChoice { cand: -1, ..Default::default() };
-        }
-        let ctx = &*c;
         let nsrc = ctx.nsrc.max(0) as usize;
         let mut cands: Vec<CSiftAggProjCand> = Vec::with_capacity(nsrc.max(1));
         for s in sift_pg_base::guard::opt_slice(ctx.src, nsrc) {
@@ -176,7 +175,7 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
             sift_r3_pg_proj_ctx_choose_env(ctx, &mut cost, &mut base_order)
         });
         let inp = CSiftAggProjInput {
-            q,
+            q: ptr::from_ref(q),
             cost,
             base_order: if base_order.nkeys > 0 { &base_order } else { ptr::null() },
             base: ctx.base.part,
@@ -220,14 +219,19 @@ pub(crate) fn sift_r3_rs_proj_part_of(
         Err(sift_r3_pg_proj_part_missing_err(sift_pg_base::cstr::c_str(src.name.as_ptr()), gen_id))
     }
 }
-pub unsafe extern "C" fn sift_agg_proj_served_gens(
-    c: *const CSiftAggProjCtx,
-    s: *const CSiftAggProjSource,
-    n_out: *mut c_int,
+pub extern "C" fn sift_agg_proj_served_gens(
+    c: Option<&CSiftAggProjCtx>,
+    s: Option<&CSiftAggProjSource>,
+    n_out: Option<&mut c_int>,
 ) -> *mut u64 {
+    let (Some(ctx), Some(src)) = (c, s) else {
+        if let Some(out) = n_out {
+            *out = 0;
+        }
+        return ptr::null_mut();
+    };
     let result = (|| -> Result<*mut u64, SiftError> {
         Ok(unsafe {
-            let (ctx, src) = (&*c, &*s);
             let nb = ctx.base.n.max(0) as usize;
             let gens = alloc_typed::<u64>(nb.max(1), false)?;
             let mut n = 0usize;
@@ -240,7 +244,9 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
             }
             sift_pg_base::guard::opt_slice_mut(gens, n).sort_unstable();
 
-            sift_pg_base::guard::write_opt(n_out, n as c_int);
+            if let Some(out) = n_out {
+                *out = n as c_int;
+            }
             gens
         })
     })();

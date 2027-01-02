@@ -446,7 +446,6 @@
 2	fn	stages_at_sub
 5	fn	strs_borrow_raw
 6	fn	table_mut
-10	fn	tail_blocks_from
 5	fn	tail_coarse
 2	fn	take
 4	fn	take

@@ -467,23 +467,25 @@ fn build_view(
         Ok(v)
     }
 }
-pub unsafe extern "C" fn sift_f2_card_build_full(
-    rel: *mut HostRel,
+pub extern "C" fn sift_f2_card_build_full(
+    rel: &HostRel,
     is_table: bool,
-    plan: *const CSiftPlanSnapshot,
-    card_cx: *mut HostMemCtx,
-    schema_hash_out: *mut u32,
+    plan: &CSiftPlanSnapshot,
+    card_cx: Option<&HostMemCtx>,
+    schema_hash_out: Option<&mut u32>,
 ) -> *mut CF2CardView {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let meta = sift_pg_scan_rel_meta(rel, is_table)?;
-            sift_pg_base::guard::write_opt(schema_hash_out, meta.schema_hash);
+            let meta = sift_pg_scan_rel_meta(rel.as_ptr(), is_table)?;
+            if let Some(slot) = schema_hash_out {
+                *slot = meta.schema_hash;
+            }
             if meta.ncols <= 0 || meta.ncols > SIFT_COL_SYNOPSIS_MAX_COLS as i32 {
                 return Ok(());
             }
             let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
-            let card_cx = McxtRef::from_raw(card_cx);
-            let v = build_view(&*rel, &meta, &*plan, false, SampleMode::Synopsis, card_cx, &mut sampled)?;
+            let card_cx = McxtRef::from_raw(sift_pg_base::pg::mem::context_ptr(card_cx));
+            let v = build_view(rel, &meta, plan, false, SampleMode::Synopsis, card_cx, &mut sampled)?;
             if v.is_null() {
                 return Ok(());
             }

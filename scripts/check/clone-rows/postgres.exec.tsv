@@ -25,7 +25,6 @@
 12	struct	CohortPrepReq
 8	struct	FuseCtx
 4	struct	LocateUsage
-8	struct	RankPgState
 9	struct	SiftCdScanInfo
 1	text	Sift Streaming Aggregate
 1	text	Sift Two-Level Aggregate

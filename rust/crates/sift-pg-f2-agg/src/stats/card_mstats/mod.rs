@@ -237,7 +237,7 @@ fn fold_mstats_col(
     }
 }
 pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
-    cs: *mut F2ColCardStats,
+    cs: Option<&mut F2ColCardStats>,
     srcs: *const CF2CardMStatsSrc,
     nparts: c_int,
     leaf: c_int,
@@ -245,14 +245,15 @@ pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
     represented_rows: u64,
     total_rows: u64,
 ) {
-    unsafe {
-        let Some(csr) = cs.as_mut() else {
-            return;
-        };
-        let src_slice =
-            if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
-        card_fill_col_stats_impl(csr, src_slice, leaf, read_rows, represented_rows, total_rows);
-    }
+    let Some(csr) = cs else {
+        return;
+    };
+    let src_slice = if nparts <= 0 || srcs.is_null() {
+        &[][..]
+    } else {
+        unsafe { sift_pg_base::guard::opt_slice(srcs, nparts as usize) }
+    };
+    card_fill_col_stats_impl(csr, src_slice, leaf, read_rows, represented_rows, total_rows);
 }
 pub(crate) fn card_fill_col_stats_impl(
     csr: &mut F2ColCardStats,

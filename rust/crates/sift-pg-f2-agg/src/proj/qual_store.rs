@@ -64,11 +64,10 @@ use sift_pg_table::am::router::sift_tbl_is_f2_oid;
 use sift_pg_table::types::CSiftF2Store;
 use std::ffi::CString;
 /* ---- store/schema.c direct PG functions ---- */
-pub unsafe extern "C" fn sift_f2_num64_cell(d: usize, sc: u8, cx: *mut HostMemCtx, c: *mut CSiftCell) {
+pub extern "C" fn sift_f2_num64_cell(d: usize, sc: u8, cx: Option<&HostMemCtx>, cell: &mut CSiftCell) {
     unsafe {
-        let cell = &mut *c;
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(cx)));
             let mut nr = expr::F2AsNumericDatum { datum: d as u64 };
             if sift_f2as_numeric_datum(&mut nr, eb) != SiftStatus::Ok {
                 drop(_old_mcxt.take());
@@ -117,8 +116,12 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
     }
     Ok(dst as usize as u64)
 }
-pub unsafe extern "C" fn sift_f2_num64_exception_datum(p: *const c_char, len: u32, cx: *mut HostMemCtx) -> usize {
-    unsafe { crate::preagg::core::host::run_pg_res(0, || sift_r3_rs_num64_exc_datum_inner(p, len, cx)) as usize }
+pub unsafe extern "C" fn sift_f2_num64_exception_datum(p: *const c_char, len: u32, cx: Option<&HostMemCtx>) -> usize {
+    unsafe {
+        crate::preagg::core::host::run_pg_res(0, || {
+            sift_r3_rs_num64_exc_datum_inner(p, len, sift_pg_base::pg::mem::context_ptr(cx))
+        }) as usize
+    }
 }
 pub unsafe fn sift_r3_rs_store_scopes_inner(rel: &HostRel, s: *mut c_void) -> Result<(), SiftError> {
     unsafe {

@@ -452,12 +452,9 @@ pub unsafe extern "C" fn sift_f2_amcanreturn(index: *mut HostRel, attno: c_int) 
     }
     r
 }
-pub unsafe extern "C" fn sift_f2_returned_tuple(
-    scan: *mut sift_abi::HostIndexScan,
-    s: *mut F2Scan,
-) -> *mut HeapTupleData {
+pub extern "C" fn sift_f2_returned_tuple(scan: &sift_abi::HostIndexScan, s: &F2Scan) -> *mut HeapTupleData {
     unsafe {
-        let state = ScanState::of(&*s.cast());
+        let state = ScanState::of(&*ptr::from_ref(s).cast());
         let nret = state.nret.get();
         let htup = state.htup.get();
         if nret == 0 && !htup.is_null() {
@@ -476,7 +473,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
             if !htup.is_null() {
                 pfree(htup.cast());
             }
-            res = form_tuple(&*scan.cast(), false, pg_layout().iscan_hitupdesc, &vals, &nulls)?;
+            res = form_tuple(&*ptr::from_ref(scan).cast(), false, pg_layout().iscan_hitupdesc, &vals, &nulls)?;
             state.htup.set(res.cast());
             drop(_old_mcxt);
             Ok(())

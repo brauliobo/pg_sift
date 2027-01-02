@@ -15,7 +15,6 @@
 12	fn	sift_ks_visit
 3	fn	sift_pg_f1_datum_get_text_pp
 5	fn	sift_pg_f1_dead_cache_create
-7	fn	sift_pg_f1_delete_wait
 4	fn	sift_pg_f1_merge_pick
 4	fn	sift_pg_f1_merge_pick_dead
 4	fn	sift_pg_f1_pg_class_aclcheck

@@ -222,16 +222,11 @@ pub unsafe fn sift_agg_vis_open(m: *mut AggVisMap, v: *mut SiftAggVet, index: Op
 pub unsafe fn sift_agg_vis_part(m: *mut AggVisMap, d: *const CSiftPartDesc) {
     unsafe { run_pg_res((), || (*m.cast::<VisMap>()).turn_to(d.as_ref())) }
 }
-pub unsafe extern "C" fn sift_agg_vis_init(m: *mut AggVisMap, cx: *mut HostMemCtx) {
-    unsafe { *m.cast::<VisMap>() = VisMap::new(cx.as_ref()) };
+pub extern "C" fn sift_agg_vis_init(m: &mut AggVisMap, cx: Option<&HostMemCtx>) {
+    *VisMap::from_agg_mut(m) = VisMap::new(cx);
 }
-pub unsafe extern "C" fn sift_agg_vis_fence(
-    m: *mut AggVisMap,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-    manifest_ver: u64,
-) {
-    unsafe { (*m.cast::<VisMap>()).fence(&*index, snap.as_ref(), manifest_ver) };
+pub extern "C" fn sift_agg_vis_fence(m: &mut AggVisMap, index: &HostRel, snap: Option<&HostSnap>, manifest_ver: u64) {
+    VisMap::from_agg_mut(m).fence(index, snap, manifest_ver);
 }
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
     unsafe { run_pg_res(false, || (*arg.cast::<VisMap>()).trusted()) }
@@ -239,8 +234,8 @@ pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
 pub extern "C" fn sift_agg_vis_set_sparse(m: &mut AggVisMap, sparse: bool) {
     VisMap::from_agg_mut(m).set_sparse(sparse);
 }
-pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut SiftAggVet, index: *mut HostRel) -> u64 {
-    unsafe { run_pg_res(0, || ask_index_ver(&mut *v.cast(), &*index)) }
+pub extern "C" fn sift_agg_vis_ask_index_ver(v: &mut SiftAggVet, index: &HostRel) -> u64 {
+    unsafe { run_pg_res(0, || ask_index_ver(&mut *ptr::from_mut(v).cast(), index)) }
 }
 pub extern "C" fn sift_agg_vis_part_settled(v: &SiftAggVet, d: Option<&CSiftPartDesc>) -> bool {
     part_settled(unsafe { &*ptr::from_ref(v).cast() }, d)
