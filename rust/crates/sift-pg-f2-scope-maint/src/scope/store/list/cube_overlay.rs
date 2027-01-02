@@ -502,12 +502,52 @@ pub unsafe fn list_cube_overlay(
         if !ok {
             return Ok(None);
         }
-        Ok(Some(ListCubeDeltaOverlay {
-            add_raw: added.finish(Some(&CAbiHost)).ok().flatten(),
-            sub_raw: removed.finish(Some(&CAbiHost)).ok().flatten(),
-            removed_members: removed_by_key,
+        build_overlay_from_parts(
+            added.finish(Some(&CAbiHost)),
+            removed.finish(Some(&CAbiHost)),
+            removed_by_key,
             dead_member_days,
             dirty_member_days,
-        }))
+        )
     }
+}
+
+fn build_overlay_from_parts(
+    add_res: Result<Option<Vec<u8>>, sift_host::SiftError>,
+    sub_res: Result<Option<Vec<u8>>, sift_host::SiftError>,
+    removed_members: HashMap<i64, Vec<i64>>,
+    dead_member_days: HashSet<(i64, i64, i32)>,
+    dirty_member_days: HashSet<(i64, i64, i32)>,
+) -> Result<Option<ListCubeDeltaOverlay>, sift_host::SiftError> {
+    Ok(Some(ListCubeDeltaOverlay {
+        add_raw: add_res?,
+        sub_raw: sub_res?,
+        removed_members,
+        dead_member_days,
+        dirty_member_days,
+    }))
+}
+
+#[test]
+fn overlay_finish_error_is_propagated() {
+    assert!(
+        build_overlay_from_parts(
+            Err(sift_host::SiftError::canceled()),
+            Ok(None),
+            HashMap::new(),
+            HashSet::new(),
+            HashSet::new(),
+        )
+        .is_err()
+    );
+    assert!(
+        build_overlay_from_parts(
+            Ok(None),
+            Err(sift_host::SiftError::canceled()),
+            HashMap::new(),
+            HashSet::new(),
+            HashSet::new(),
+        )
+        .is_err()
+    );
 }
