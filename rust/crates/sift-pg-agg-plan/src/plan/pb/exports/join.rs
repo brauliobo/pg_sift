@@ -34,15 +34,15 @@ pub extern "C" fn sift_agg_fuse_prep_pass(
     nk: Option<&mut i32>,
 ) -> Option<PgRef<'static, sys::ScanKeyData>> {
     let nk = nk?;
-    let raw = planner_entry(|| unsafe {
+    planner_entry(|| unsafe {
         let (c, ar, sr) = (
             PgRef::from_raw(c.as_ptr().cast()),
             PgRef::from_raw(ar.as_ptr().cast()),
             PgRef::from_raw(sr.as_ptr().cast()),
         );
-        Ok(fuse::fuse_prep_pass_rs(c, ar, ps, cx, sr, ip, nk)?.as_ptr())
-    });
-    unsafe { PgRef::from_raw(raw) }
+        let raw = fuse::fuse_prep_pass_rs(c, ar, ps, cx, sr, ip, nk)?.as_ptr();
+        Ok(PgRef::from_raw(raw))
+    })
 }
 pub extern "C" fn sift_agg_resolve_tz(nm: Option<PgRef<'_, core::ffi::c_char>>) -> NodeOpt<'static> {
     unsafe { PgRef::from_raw(planner_entry(|| crate::plan::host::pg::timezone(nm.as_ptr().cast())).cast()) }

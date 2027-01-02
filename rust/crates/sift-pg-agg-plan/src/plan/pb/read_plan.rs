@@ -410,10 +410,11 @@ pub fn plan_no_costlier_plain_rs(
     let (da, db, ca, cb) = (pa.left_disabled as i32, pa.right_disabled as i32, pa.left_cost, pa.right_cost);
     let (has_equiv, equiv) = if da == db && db == 0 {
         let scratch = pg::create_context(core::ptr::null_mut(), c"sift cost compare".as_ptr().cast())?;
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
+        let scratch_ref = unsafe { PgRef::from_raw(scratch.cast()) };
+        let _old_mcxt = super::switch_cx(scratch_ref);
         let res = plan_equiv_cost_rs(plain, rewritten);
         drop(_old_mcxt);
-        let _ = pg_mcxt_delete(unsafe { PgRef::from_raw(scratch.cast()) });
+        let _ = pg_mcxt_delete(scratch_ref);
         (true, res?)
     } else {
         (false, 0.0)

@@ -52,8 +52,10 @@ pub extern "C" fn sift_freg_create(
     cx: Option<sift_pg_base::pg::McxtRef<'_>>,
 ) -> Option<PgRef<'static, crate::plan::ir::shape_refuse::SiftRsFilterReg>> {
     let cx = cx?;
-    let raw = planner_entry(|| crate::plan::pb::core::freg_create_rs(cx).map(ptr::from_mut));
-    unsafe { PgRef::from_raw(raw.cast()) }
+    planner_entry(|| unsafe {
+        let raw = crate::plan::pb::core::freg_create_rs(cx).map(ptr::from_mut)?;
+        Ok(PgRef::from_raw(raw.cast()))
+    })
 }
 pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut HostPlannerInfo, l: *mut HostRelOptInfo) -> *mut c_void {
     // SAFETY: the caller passes its planner state and one of its relations.
@@ -68,9 +70,8 @@ pub extern "C" fn sift_scope_parse(t: Option<PgRef<'_, c_char>>, e: Option<&mut 
         let Some(t) = t else {
             return Ok(ptr::null_mut());
         };
-        match crate::plan::pb::core::scope_parse_rs(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, unsafe {
-            core::ffi::CStr::from_ptr(t.as_ptr())
-        })? {
+        let (cx, text) = unsafe { (sift_pg_base::pg::context(ptr::null_mut()), core::ffi::CStr::from_ptr(t.as_ptr())) };
+        match crate::plan::pb::core::scope_parse_rs(cx, text)? {
             Ok(specs) => Ok(specs.as_ptr()),
             Err(msg) => {
                 let msg = sift_pg_base::pg::gateway::pstrdup_checked(msg.to_str().unwrap_or("invalid scope option"))?;
@@ -232,8 +233,7 @@ pub extern "C" fn sift_agg_card_rel(
     ix: crate::pg::PlanIndexOpt<'_>,
     v: Option<PgRef<'_, SiftCardStatsView>>,
 ) -> bool {
-    let stats = unsafe { super::core::CardStatsView::from_raw(v.as_ptr()) };
-    planner_entry(|| card_prune::card_rel_rs(r, l, ix, stats))
+    planner_entry(|| card_prune::card_rel_rs(r, l, ix, v))
 }
 pub extern "C" fn sift_agg_card_groups(
     r: PlanRootOpt<'_>,
@@ -243,8 +243,7 @@ pub extern "C" fn sift_agg_card_groups(
     g: PgListRef<'_, sys::Node>,
     rw: f64,
 ) -> f64 {
-    let stats = unsafe { super::core::CardStatsView::from_raw(v.as_ptr()) };
-    planner_entry(|| card_groups::card_groups_rs(r, l, ix, stats, g, rw))
+    planner_entry(|| card_groups::card_groups_rs(r, l, ix, v, g, rw))
 }
 pub fn sift_agg_rel_paths(
     root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,

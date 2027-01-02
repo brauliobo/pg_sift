@@ -70,10 +70,11 @@ pub fn open_flags(root: crate::pg::PlanRootOpt<'_>, spec: &CSiftAggSpec) -> Resu
         && !safety::node_has_exec_param_impl(planner_node(&vq))?;
     let sb = crate::plan::pb::sys_ref(root)
         .is_none_or(|r| r.glob().is_none_or(|g| g.bound_params().is_null()) && r.init_plans().is_empty());
-    let ext = unsafe { spec.ext.as_ref() };
+    let (ext, hr) = unsafe {
+        (spec.ext.as_ref(), spec.route.cast::<CSiftAggScopeRoute>().as_ref().is_some_and(|r| r.summary_oid != 0))
+    };
     let un = ext.is_some_and(|x| x.unnest);
     let each = un && ext.is_some_and(|x| x.elem.r#fn == 7 && x.elem.group_leaf >= 0);
-    let hr = unsafe { spec.route.cast::<CSiftAggScopeRoute>().as_ref() }.is_some_and(|r| r.summary_oid != 0);
     Ok(OpenFlagsResult {
         quals: vq,
         flags: u64::from(hr)

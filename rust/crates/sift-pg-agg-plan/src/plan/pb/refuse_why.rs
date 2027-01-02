@@ -285,12 +285,12 @@ pub(crate) fn explain_take_rs<R>(take: impl FnOnce(PgListRef<'_, PgNode>) -> R) 
         st.executed_preagg_cx = ptr::null_mut();
         (n, c, o)
     });
-    let notes = unsafe { PgListRef::from_raw(notes.cast()) };
-    if oids.is_empty() || notes.is_empty() || cx.is_null() {
+    let (notes, cx_ref) =
+        unsafe { (PgListRef::from_raw(notes.cast()), (!cx.is_null()).then(|| sift_pg_base::pg::context(cx))) };
+    let Some(cx_ref) = cx_ref.filter(|_| !oids.is_empty() && !notes.is_empty()) else {
         return Ok(take(notes));
-    }
-    let mut kept =
-        sift_pg_base::pg::build::PgListBuf::<PgRef<'_, PgNode>>::new_in(unsafe { sift_pg_base::pg::context(cx) });
+    };
+    let mut kept = sift_pg_base::pg::build::PgListBuf::<PgRef<'_, PgNode>>::new_in(cx_ref);
     for note in notes.iter().flatten() {
         let (slug, oid) = backend::run::path_properties::note_candidate(note);
         if !(slug == Some("cost") && oid != 0 && oids.contains(&oid)) {

@@ -249,11 +249,7 @@ pub fn hashed_column(
     let expr: *mut PgNode = expr.as_ptr().cast();
     let ix = index.as_ptr();
     let ic = i64::from(safety::index_col_impl(planner_node(&ix.cast()), attno as i16));
-    let lf = if ic >= 0 {
-        unsafe { pg_try_call(|| sift_agg_card_leaf(index, ic as i32) as i64 as u64) }? as i64
-    } else {
-        -1
-    };
+    let lf = if ic >= 0 { i64::from(crate::plan::pb::cost::card_leaf_rs(index, ic as i32)?) } else { -1 };
     if lf >= 0
         && crate::plan::pb::price::with_index_view(index, |view| {
             Ok(match view {

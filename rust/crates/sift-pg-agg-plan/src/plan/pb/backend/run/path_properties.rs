@@ -217,8 +217,10 @@ pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<ResultRow
     start_result(fcinfo, |_| (&[25; 4], 3))
 }
 pub(crate) fn note_candidate(note: PgRef<'_, PgNode>) -> (Option<&str>, u32) {
-    let note = unsafe { &*note.as_ptr().cast::<Refusal>() };
-    (unsafe { crate::plan::pb::cstr_opt(note.slug) }, note.candidate_oid)
+    unsafe {
+        let note = &*note.as_ptr().cast::<Refusal>();
+        (crate::plan::pb::cstr_opt(note.slug), note.candidate_oid)
+    }
 }
 /// Deletes the cache context that the slot owns and empties the slot.
 pub(crate) fn clear_memo(

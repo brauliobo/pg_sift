@@ -168,14 +168,16 @@ pub(crate) fn new_marker<'a>(l: PgListRef<'a, sys::Node>) -> Result<NodeOpt<'a>,
         }
         inspect::string_value(planner_node(&(list_node(sub.cast(), 0)).cast())).as_ptr().cast::<PgNode>()
     };
-    let marker = unsafe { &mut *m.cast::<ScopeMarker>() };
-    marker.ord = crate::plan::host::client::list_int(planner_ints(&(l0 as *mut PgNode)), 0) as i32;
-    marker.member_col = crate::plan::host::client::list_int(planner_ints(&(l0 as *mut PgNode)), 1) as i32;
-    marker.keys = list_ptr(l, 1).cast();
-    marker.why = s_of(2).cast();
-    marker.left = s_of(3).cast();
     // SAFETY: `m` is a newly allocated live `SiftAggMarker`.
-    Ok(unsafe { PgRef::from_raw(m) })
+    unsafe {
+        let marker = &mut *m.cast::<ScopeMarker>();
+        marker.ord = crate::plan::host::client::list_int(planner_ints(&(l0 as *mut PgNode)), 0) as i32;
+        marker.member_col = crate::plan::host::client::list_int(planner_ints(&(l0 as *mut PgNode)), 1) as i32;
+        marker.keys = list_ptr(l, 1).cast();
+        marker.why = s_of(2).cast();
+        marker.left = s_of(3).cast();
+        Ok(PgRef::from_raw(m))
+    }
 }
 pub(crate) fn bind_marker(
     state: NodeOpt<'_>,
