@@ -243,16 +243,14 @@ pg_try! {
         let is = indexbulkdeleteresult.cast::<*mut IndexBulkDeleteResult>();
         let nt = f64::from((*(*rel).rd_rel).reltuples);
         let cb: pg::IndexBulkDeleteCallback = core::ptr::read((&raw const indexbulkdeletecallback).cast());
-        for i in 0..(in_number.max(0) as usize) {
+        let n = in_number.max(0) as usize;
+        let (ir_s, is_s) = (sift_pg_base::guard::opt_slice(ir, n), sift_pg_base::guard::opt_slice_mut(is, n));
+        for (&index, slot) in ir_s.iter().zip(is_s.iter_mut()) {
             let mut iv = core::mem::MaybeUninit::<IndexVacuumInfo>::zeroed();
             let ivp = iv.as_mut_ptr();
-            (*ivp).index = *ir.add(i);
-            (*ivp).heaprel = rel;
-            (*ivp).estimated_count = true;
-            (*ivp).message_level = pg::DEBUG2;
-            (*ivp).num_heap_tuples = nt;
-            (*ivp).strategy = bufferaccessstrategy;
-            *is.add(i) = pg::index_bulk_delete(ivp, *is.add(i), cb, in_arg);
+            ((*ivp).index, (*ivp).heaprel, (*ivp).estimated_count) = (index, rel, true);
+            ((*ivp).message_level, (*ivp).num_heap_tuples, (*ivp).strategy) = (pg::DEBUG2, nt, bufferaccessstrategy);
+            *slot = pg::index_bulk_delete(ivp, *slot, cb, in_arg);
         }
     };
     cleanup_indexes(
@@ -266,15 +264,14 @@ pg_try! {
         let rel: pg::Relation = in_relation.cast();
         let ir = in_relation2.cast::<pg::Relation>();
         let is = indexbulkdeleteresult.cast::<*mut IndexBulkDeleteResult>();
-        for i in 0..(in_number.max(0) as usize) {
+        let n = in_number.max(0) as usize;
+        let (ir_s, is_s) = (sift_pg_base::guard::opt_slice(ir, n), sift_pg_base::guard::opt_slice(is, n));
+        for (&index, &stats) in ir_s.iter().zip(is_s.iter()) {
             let mut iv = core::mem::MaybeUninit::<IndexVacuumInfo>::zeroed();
             let ivp = iv.as_mut_ptr();
-            (*ivp).index = *ir.add(i);
-            (*ivp).heaprel = rel;
-            (*ivp).message_level = pg::DEBUG2;
-            (*ivp).num_heap_tuples = in_count;
-            (*ivp).strategy = bufferaccessstrategy;
-            let res = pg::index_vacuum_cleanup(ivp, *is.add(i));
+            ((*ivp).index, (*ivp).heaprel, (*ivp).message_level) = (index, rel, pg::DEBUG2);
+            ((*ivp).num_heap_tuples, (*ivp).strategy) = (in_count, bufferaccessstrategy);
+            let res = pg::index_vacuum_cleanup(ivp, stats);
             if !res.is_null() {
                 pg::pfree(res.cast());
             }

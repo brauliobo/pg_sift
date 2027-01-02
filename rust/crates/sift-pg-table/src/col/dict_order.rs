@@ -92,9 +92,9 @@ unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *co
     }
 }
 pub fn sift_cdict_find_ordered(d: &SiftCDictC, key: &[u8]) -> i64 {
-    let (view, codes) = unsafe { (CDictView::from_ref(d), opt_slice(d.sorted, d.n as usize)) };
-    let pos = codes.partition_point(|&code| view.entry_bytes(code) < key);
-    codes.get(pos).filter(|&&code| view.entry_bytes(code) == key).map_or(-1, |&code| i64::from(code))
+    let view = unsafe { CDictView::from_ref(d) };
+    let pos = view.sorted.partition_point(|&code| view.entry_bytes(code) < key);
+    view.sorted.get(pos).filter(|&&code| view.entry_bytes(code) == key).map_or(-1, |&code| i64::from(code))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cstrs_contains(
@@ -122,19 +122,15 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         let needle_buf = needle_bytes.to_vec();
         let nd = SiftLikeNeedle::borrow(&needle_buf, fold).unwrap_or_else(SiftLikeNeedle::zero);
         let mut scratch = Vec::new();
-        let (c1, c2) = if nvals >= 3 {
-            let v1 = &*c.add(1);
-            let v2 = &*c.add(2);
-            let s1 = v1.str_bytes();
-            let s2 = v2.str_bytes();
-            (Some(s1), Some(s2))
-        } else {
-            (None, None)
-        };
+        let vals = opt_slice(c, nvals.max(0) as usize);
+        let (c1, c2) =
+            if vals.len() >= 3 { (Some(vals[1].str_bytes()), Some(vals[2].str_bytes())) } else { (None, None) };
+        let offs = opt_slice(off, n as usize + 1);
+        let all_bytes =
+            if bytes.is_null() { &[][..] } else { opt_slice(bytes.cast::<u8>(), offs[n as usize] as usize) };
         for s_idx in 0..(n as usize) {
-            let (o0, o1) = (*off.add(s_idx) as usize, *off.add(s_idx + 1) as usize);
-            let slen = o1 - o0;
-            let hay = if slen == 0 || bytes.is_null() { &[][..] } else { opt_slice(bytes.cast::<u8>().add(o0), slen) };
+            let (o0, o1) = (offs[s_idx] as usize, offs[s_idx + 1] as usize);
+            let hay = if o1 <= o0 || all_bytes.is_empty() { &[][..] } else { &all_bytes[o0..o1] };
             let mut matched = if needle_buf.is_empty() { true } else { nd.find(hay).is_some() };
             if let (Some(rep1), Some(rep2)) = (c1, c2) {
                 let has_special =
@@ -233,8 +229,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         let Some(value) = c.as_ref() else { return 0 };
         let range = sift_csorted_range(&order, op, value);
         let count = range.end - range.start;
-        for i in range {
-            let code = *dr.sorted.add(i as usize);
+        for &code in &CDictView::from_ref(dr).sorted[range.start as usize..range.end as usize] {
             if let Some(w) = words.get_mut((code >> 6) as usize) {
                 *w |= 1u64 << (code & 63);
             }

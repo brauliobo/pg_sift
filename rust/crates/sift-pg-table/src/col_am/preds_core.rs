@@ -257,15 +257,15 @@ pub fn numeric_preds_impl(
                 key_any(p, k);
                 return Ok(true);
             }
-            let (_elemtype, elems, nulls, count) = deconstruct_array_arg(key.sk_argument)?;
-            let vals =
-                pg_alloc_in(ptr::null_mut(), count.max(1) * size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
+            let (_elemtype, elems, nulls) = deconstruct_array_arg(key.sk_argument)?;
+            let vals_ptr = pg_alloc_in(ptr::null_mut(), elems.len().max(1) * size_of::<SiftColValue>(), false)?
+                .cast::<SiftColValue>();
+            let vals = sift_pg_base::guard::opt_slice_mut(vals_ptr, elems.len());
             let mut m = 0usize;
-            for j in 0..count {
-                if *nulls.add(j) {
+            for (&el, &is_null) in elems.iter().zip(nulls) {
+                if is_null {
                     continue;
                 }
-                let el = *elems.add(j);
                 let Some((lo, up)) = numeric_round_bounds(c_int::from(def.scale), el)? else {
                     key_any(p, k);
                     return Ok(true);
@@ -279,7 +279,7 @@ pub fn numeric_preds_impl(
                 }
                 let mut cv = empty_col_value();
                 cv.v.i = lo;
-                vals.add(m).write(cv);
+                vals[m] = cv;
                 m += 1;
             }
             if m == 0 {
@@ -287,7 +287,7 @@ pub fn numeric_preds_impl(
             }
             p.op = SIFT_COL_CMP_IN;
             p.nvals = m as i32;
-            p.vals = vals.cast_const();
+            p.vals = vals_ptr.cast_const();
             return Ok(true);
         }
         let Some((down, up)) = numeric_round_bounds(c_int::from(def.scale), key.sk_argument)? else {
@@ -372,12 +372,14 @@ fn common_constants(def: &SiftColDef, cut: &mut SiftColPred, by: &SiftColPred) -
         }
         let (cslice, bslice) =
             (sift_pg_base::guard::opt_slice(cut.vals, ncut), sift_pg_base::guard::opt_slice(by.vals, nby));
-        let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
+        let kept_ptr = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
+            .cast::<core::mem::MaybeUninit<SiftColValue>>();
+        let kept = sift_pg_base::guard::opt_slice_mut(kept_ptr, ncut);
         let mut m = 0usize;
         if (ncut as i64) * (nby as i64) <= 256 {
             for cv in cslice {
                 if bslice.iter().any(|bv| same_constant(def, cv, bv)) {
-                    kept.add(m).write(*cv);
+                    kept[m].write(*cv);
                     m += 1;
                 }
             }
@@ -405,22 +407,25 @@ fn common_constants(def: &SiftColDef, cut: &mut SiftColPred, by: &SiftColPred) -
             }
             for (a, &keep) in emitted.iter().enumerate() {
                 if keep {
-                    kept.add(m).write(cslice[a]);
+                    kept[m].write(cslice[a]);
                     m += 1;
                 }
             }
         }
-        Ok(commit_narrowed_vals(cut, sift_pg_base::guard::opt_slice_mut(kept.cast(), ncut), m))
+        Ok(commit_narrowed_vals(cut, kept, m))
     }
 }
-pub(super) fn deconstruct_array_arg(arg: usize) -> Result<(u32, *mut usize, *mut bool, usize), sift_host::SiftError> {
-    let (elemtype, elems, nulls, n) = sift_pg_base::guard::host_out(
-        (0u32, ptr::null_mut(), ptr::null_mut(), 0),
-        |(elemtype, elems, nulls, n), eb| unsafe {
-            sift_r3_pred_deconstruct_array_try(arg, elemtype, elems, nulls, n, eb)
-        },
-    )?;
-    Ok((elemtype, elems, nulls, n.max(0) as usize))
+pub(super) fn deconstruct_array_arg(
+    arg: usize,
+) -> Result<(u32, &'static [usize], &'static [bool]), sift_host::SiftError> {
+    unsafe {
+        let (elemtype, elems, nulls, n) = sift_pg_base::guard::host_out(
+            (0u32, ptr::null_mut(), ptr::null_mut(), 0),
+            |(elemtype, elems, nulls, n), eb| sift_r3_pred_deconstruct_array_try(arg, elemtype, elems, nulls, n, eb),
+        )?;
+        let count = n.max(0) as usize;
+        Ok((elemtype, sift_pg_base::guard::opt_slice(elems, count), sift_pg_base::guard::opt_slice(nulls, count)))
+    }
 }
 fn numeric_round_bounds(scale: c_int, datum: usize) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
     if !sift_r3_pred_numeric_fits_try(scale, datum)? {
@@ -456,51 +461,50 @@ fn bounded_constants(list: &mut SiftColPred, bound: &SiftColPred) -> Result<bool
             return Ok(false);
         }
         let lslice = sift_pg_base::guard::opt_slice(list.vals, n);
-        let kept = pg_alloc_in(ptr::null_mut(), n * size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
+        let kept_ptr = pg_alloc_in(ptr::null_mut(), n * size_of::<SiftColValue>(), false)?
+            .cast::<core::mem::MaybeUninit<SiftColValue>>();
+        let kept = sift_pg_base::guard::opt_slice_mut(kept_ptr, n);
         let mut m = 0usize;
         for item in lslice {
             if within_bound(bound, item.v.i) {
-                kept.add(m).write(*item);
+                kept[m].write(*item);
                 m += 1;
             }
         }
-        Ok(commit_narrowed_vals(list, sift_pg_base::guard::opt_slice_mut(kept.cast(), n), m))
+        Ok(commit_narrowed_vals(list, kept, m))
     }
 }
 pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let n = preds.len();
-        for i in 0..n {
-            let col = preds[i].col;
-            if col < 0 {
+    let defs = unsafe { sift_pg_base::guard::opt_slice(k.defs, k.ndefs.max(0) as usize) };
+    let n = preds.len();
+    for i in 0..n {
+        let col = preds[i].col;
+        if col < 0 {
+            continue;
+        }
+        let def = &defs[col as usize];
+        if !sift_col_wbuf_lookup_ok(def, preds[i].op, preds[i].nvals) {
+            continue;
+        }
+        for j in 0..n {
+            if i == j || preds[j].col != col {
                 continue;
             }
-            let def = &*k.defs.add(col as usize);
-            if !sift_col_wbuf_lookup_ok(def, preds[i].op, preds[i].nvals) {
-                continue;
+            let other = preds[j];
+            if sift_col_wbuf_lookup_ok(def, other.op, other.nvals) && !common_constants(def, &mut preds[i], &other)? {
+                return Ok(false);
             }
-            for j in 0..n {
-                if i == j || preds[j].col != col {
-                    continue;
-                }
-                let other = preds[j];
-                if sift_col_wbuf_lookup_ok(def, other.op, other.nvals) && !common_constants(def, &mut preds[i], &other)?
-                {
-                    return Ok(false);
-                }
-                let is_bound =
-                    matches!(other.op, SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE);
-                if is_bound
-                    && other.nvals == 1
-                    && def.col_type != SIFT_COLT_TEXT
-                    && def.col_type != SIFT_COLT_UUID
-                    && !bounded_constants(&mut preds[i], &other)?
-                {
-                    return Ok(false);
-                }
+            let is_bound = matches!(other.op, SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE);
+            if is_bound
+                && other.nvals == 1
+                && def.col_type != SIFT_COLT_TEXT
+                && def.col_type != SIFT_COLT_UUID
+                && !bounded_constants(&mut preds[i], &other)?
+            {
+                return Ok(false);
             }
         }
-        Ok(true)
     }
+    Ok(true)
 }
 use sift_pg_sys::pg::pfree;

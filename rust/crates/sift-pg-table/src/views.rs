@@ -25,6 +25,7 @@ pub struct CDictView<'a> {
     pub off: &'a [u32],
     pub bytes: &'a [u8],
     pub slots: &'a [u64],
+    pub sorted: &'a [u32],
 }
 
 impl<'a> CDictView<'a> {
@@ -36,13 +37,14 @@ impl<'a> CDictView<'a> {
     #[inline]
     pub unsafe fn from_ref(d: &'a SiftCDictC) -> Self {
         let off_len = if d.off.is_null() { 0 } else { (d.n as usize).saturating_add(1) };
-        // SAFETY: caller guarantees `d.off`, `d.bytes`, and `d.slots` match their declared lengths.
+        // SAFETY: caller guarantees `d.off`, `d.bytes`, `d.slots`, and `d.sorted` match their declared lengths.
         unsafe {
             Self {
                 raw: d,
                 off: opt_slice(d.off, off_len),
                 bytes: opt_slice(d.bytes, d.nbytes as usize),
                 slots: opt_slice(d.slots, d.nslots as usize),
+                sorted: opt_slice(d.sorted, d.n as usize),
             }
         }
     }

@@ -167,8 +167,9 @@ pub(crate) fn find_pending_delete(
                 |probe, blk, held| {
                     let buf = pd_lock_page(&*p.rel, blk, p.part_id)?;
                     {
-                        let page = sift_f2_pg_buf_page(buf);
-                        let recs = page.add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()).cast::<PendDelRec>();
+                        let page = &*sift_f2_pg_buf_page(buf).cast::<[u8; BLCKSZ]>();
+                        let recs =
+                            page[SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()..].as_ptr().cast::<PendDelRec>();
                         probe.load(sift_pg_base::guard::opt_slice(recs, held));
                         sift_f2_pg_buf_unlock_release(buf);
                     }
@@ -443,16 +444,16 @@ pub(crate) fn cc_pd_load_try(
                 let mut blk = head;
                 while blk != INVALID_BLOCK_NUMBER {
                     let buf = pd_lock_page(rel, blk, probe.part_id)?;
-                    let page = sift_f2_pg_buf_page(buf);
-                    let pd = &*page.add(SIFT_PAGE_HDR_SIZE).cast::<PendDelPageHdr>();
-                    let used = page_used(&*page.cast::<[u8; BLCKSZ]>());
+                    let page = &*sift_f2_pg_buf_page(buf).cast::<[u8; BLCKSZ]>();
+                    let pd = &*page[SIFT_PAGE_HDR_SIZE..].as_ptr().cast::<PendDelPageHdr>();
+                    let used = page_used(page);
                     let held = used.saturating_sub(size_of::<PendDelPageHdr>()) / size_of::<CPendDelRec>();
-                    let recs = page.add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()).cast::<PendDelRec>();
+                    let recs = page[SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()..].as_ptr().cast::<PendDelRec>();
                     let records = sift_pg_base::guard::opt_slice(recs, held);
                     let result = probe.probe.push_page(blk, records, pd.nrecs);
                     let flags = pd.flags;
                     let next = pd.next_blk;
-                    let st = stamp_of_page(&*page.cast(), blk);
+                    let st = stamp_of_page(page, blk);
                     sift_f2_pg_buf_unlock_release(buf);
                     if let Err(fault) = result {
                         let why = match fault {

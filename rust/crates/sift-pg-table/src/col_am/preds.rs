@@ -343,25 +343,25 @@ pub unsafe fn sift_rs_col_key_preds(
                 } else if (flags & SK_SEARCHARRAY) != 0 && kv.sk_strategy > BT_GT_STRATEGY {
                     key_any(p, k);
                 } else if (flags & SK_SEARCHARRAY) != 0 {
-                    let (elemtype, elems, nulls, count) =
-                        crate::col_am::preds_core::deconstruct_array_arg(kv.sk_argument)?;
+                    let (elemtype, elems, nulls) = crate::col_am::preds_core::deconstruct_array_arg(kv.sk_argument)?;
                     if is_xtime_pair(oid_to_col_type(kv.coltype), oid_to_col_type(elemtype)) {
                         key_any(p, k);
                         continue;
                     }
-                    let vals = pg_alloc_in(ptr::null_mut(), count.max(1) * size_of::<SiftColValue>(), false)?
+                    let vals = pg_alloc_in(ptr::null_mut(), elems.len().max(1) * size_of::<SiftColValue>(), false)?
                         .cast::<SiftColValue>();
+                    let values = sift_pg_base::guard::opt_slice_mut(vals, elems.len());
                     let mut m = 0usize;
                     let mut has_nan = false;
-                    for j in 0..count {
-                        if *nulls.add(j) {
+                    for (&el, &is_null) in elems.iter().zip(nulls) {
+                        if is_null {
                             continue;
                         }
-                        let el = *elems.add(j);
-                        vals.add(m).write(sift_r3_pred_key_value_try(elemtype, kv.typmod, el)?);
+                        let v = sift_r3_pred_key_value_try(elemtype, kv.typmod, el)?;
                         if key_is_float(elemtype) {
-                            has_nan |= (*vals.add(m)).v.f.is_nan();
+                            has_nan |= v.v.f.is_nan();
                         }
+                        values[m] = v;
                         m += 1;
                     }
                     if m == 0 {
@@ -374,7 +374,6 @@ pub unsafe fn sift_rs_col_key_preds(
                     }
                     if kv.sk_strategy != BT_EQ_STRATEGY {
                         let up = kv.sk_strategy == BT_LT_STRATEGY || kv.sk_strategy == BT_LE_STRATEGY;
-                        let values = sift_pg_base::guard::opt_slice_mut(vals, m);
                         let mut best = 0usize;
                         for j in 1..m {
                             let (more, less) = if key_is_float(elemtype) {

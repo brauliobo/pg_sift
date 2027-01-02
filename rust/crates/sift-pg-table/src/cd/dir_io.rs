@@ -223,7 +223,6 @@ pub fn sift_rs_cddir_read_dir_chain(
                 break;
             }
             why = reader.read_page(true, blk, &mut page)?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
-            let p_ptr = page.as_ptr().cast::<c_char>();
             let mut lo = 0;
             let mut hi = 0;
             if why.is_null() {
@@ -237,8 +236,8 @@ pub fn sift_rs_cddir_read_dir_chain(
                 break;
             }
             dir_blks.push(blk);
-            let dp = p_ptr.cast::<u8>().add(sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET);
-            let src_e = dp.add(size_of::<CSiftColDeltaDirHdr>()).cast::<CSiftColDeltaDirEntry>();
+            let dp = &page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..];
+            let src_e = dp[size_of::<CSiftColDeltaDirHdr>()..].as_ptr().cast::<CSiftColDeltaDirEntry>();
             sift_pg_base::guard::copy_opt(src_e, ent_ptr.add(lo as usize), (hi - lo).max(0) as usize);
             if complete && sift_cddir_page_is_v2(&page) {
                 cov_vec.extend(
@@ -250,7 +249,7 @@ pub fn sift_rs_cddir_read_dir_chain(
                 complete = false;
             }
             filled = lo;
-            blk = (*dp.cast::<CSiftColDeltaDirHdr>()).next_dir_blk;
+            blk = (*dp.as_ptr().cast::<CSiftColDeltaDirHdr>()).next_dir_blk;
         }
         if why.is_null() && blk != INVALID_BLOCK_NUMBER {
             why = ERR_LONG.as_ptr();

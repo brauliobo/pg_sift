@@ -184,6 +184,11 @@ fn bi_bulk_insert_try(
         let run_res = (|| -> Result<(), SiftError> {
             let ncols = s.ncols.max(0) as usize;
             for batch in slots.chunks(SIFT_BULK_PACK_ROWS) {
+                let ncells = batch.len() * ncols;
+                let cells = sift_pg_base::guard::opt_slice_mut(b.cells, ncells);
+                let elems = sift_pg_base::guard::opt_slice_mut(b.elem, ncells);
+                let keys = sift_pg_base::guard::opt_slice_mut(b.keys, batch.len());
+                let tids = sift_pg_base::guard::opt_slice_mut(b.tids, batch.len());
                 for (i, &slot) in batch.iter().enumerate() {
                     let attrs = slot_get_all_attrs(slot, s.natts)?;
                     let tid = allocator.next()?;
@@ -196,27 +201,18 @@ fn bi_bulk_insert_try(
                         attrs.values.cast(),
                         attrs.isnull,
                         true,
-                        b.cells.add(i * ncols),
-                        if b.elem.is_null() { ptr::null_mut() } else { b.elem.add(i * ncols) },
-                        (*b.keys.add(i)).as_mut_ptr(),
+                        cells[i * ncols..].as_mut_ptr(),
+                        if elems.is_empty() { ptr::null_mut() } else { elems[i * ncols..].as_mut_ptr() },
+                        keys[i].as_mut_ptr(),
                     );
-                    *b.tids.add(i) = packed;
+                    tids[i] = packed;
                     slot_set_tid(slot, packed, allocator.relid);
                 }
-                let cells = sift_pg_base::guard::opt_slice(b.cells, batch.len() * ncols);
-                let elems = sift_pg_base::guard::opt_slice(b.elem.cast(), batch.len() * ncols);
+                let elems_ref = sift_pg_base::guard::opt_slice(b.elem.cast(), ncells);
                 for i in 0..batch.len() {
                     let range = i * ncols..(i + 1) * ncols;
-                    let groups = if elems.is_empty() { &[] } else { &elems[range.clone()] };
-                    sift_r3_stage_add(
-                        rel,
-                        &mut *ts.as_ptr(),
-                        &*b.keys.add(i),
-                        *b.tids.add(i),
-                        by,
-                        &cells[range],
-                        groups,
-                    )?;
+                    let groups = if elems_ref.is_empty() { &[] } else { &elems_ref[range.clone()] };
+                    sift_r3_stage_add(rel, &mut *ts.as_ptr(), &keys[i], tids[i], by, &cells[range], groups)?;
                 }
                 pg_mcxt_reset(b.batch_cx);
                 sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT)?;

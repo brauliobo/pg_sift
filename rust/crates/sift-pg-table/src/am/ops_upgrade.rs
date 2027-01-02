@@ -32,17 +32,19 @@ pub fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> 
     if att < 1 || att > store.natts || store.path_first.is_null() {
         return -1;
     }
+    let sl = store.slices();
     unsafe {
         let first = *store.path_first.add(att as usize);
         if first < 0 {
             return -1;
         }
         for leaf in first..store.ncols {
-            if i32::from(*store.leaf_attno.add(leaf as usize)) != att {
+            let lu = leaf as usize;
+            if i32::from(sl.leaf_attno[lu]) != att {
                 break;
             }
             let (mut data, mut len) = (core::ptr::null(), 0);
-            if crate::host::sift_f2_def_top_key(store.path_def.add(leaf as usize).cast(), &mut data, &mut len)
+            if crate::host::sift_f2_def_top_key(core::ptr::from_ref(&sl.path_def[lu]).cast(), &mut data, &mut len)
                 && sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) == key
             {
                 return leaf;

@@ -475,14 +475,17 @@ pub fn sift_cgord_build_grouped(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut ent = Vec::with_capacity((nvals + nnull) as usize);
-        for (i, &valid) in opt_slice(ok, n as usize).iter().enumerate() {
+        let (nu, nnu) = (n as usize, nn as usize);
+        let (groups, keys, tids) = (opt_slice(group, nu), opt_slice(key, nu), opt_slice(tid, nu));
+        for (i, &valid) in opt_slice(ok, nu).iter().enumerate() {
             if valid != 0 {
-                ent.push(OrdEnt { group: *group.add(i), key: *key.add(i), code: cpoint_tid_code(*tid.add(i)) });
+                ent.push(OrdEnt { group: groups[i], key: keys[i], code: cpoint_tid_code(tids[i]) });
             }
         }
-        for (i, &valid) in opt_slice(nok, nn as usize).iter().enumerate() {
+        let (ngroups, ntids) = (opt_slice(ngroup, nnu), opt_slice(ntid, nnu));
+        for (i, &valid) in opt_slice(nok, nnu).iter().enumerate() {
             if valid != 0 {
-                ent.push(OrdEnt { group: *ngroup.add(i), key: 0, code: cpoint_tid_code(*ntid.add(i)) });
+                ent.push(OrdEnt { group: ngroups[i], key: 0, code: cpoint_tid_code(ntids[i]) });
             }
         }
         let eff_layout = if dense && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {

@@ -295,7 +295,7 @@ pub fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
     }
 }
 pub fn sift_cdict_plain_valid(d: &SiftCDictC) -> bool {
-    let offs = unsafe { opt_slice(d.off, d.n as usize + 1) };
+    let offs = unsafe { crate::views::CDictView::from_ref(d).off };
     offs[0] == 0
         && offs[d.n as usize] as usize == d.nbytes
         && offs.windows(2).all(|w| w[1] >= w[0] && (w[1] - w[0]) as usize <= SIFT_COL_DICT_MAX_ENTRY)

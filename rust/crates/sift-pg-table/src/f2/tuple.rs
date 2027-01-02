@@ -1,6 +1,6 @@
 use crate::common::cstr_str;
 use crate::f2::pg::{HeapSort, RootSort};
-use crate::host::{mcxt_delete, pg_mcxt_parent, sift_key_from_tid, sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
+use crate::host::{mcxt_delete, pg_mcxt_parent, sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use crate::types::{rd_at, wr_at};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -294,7 +294,7 @@ pub fn next_row(scan: &TableScanDescData, slot: &sift_abi::HostSlot) -> Result<O
     if !crate::f2::pg::next_slot(ptr::from_ref(scan).cast_mut(), slot)? {
         return Ok(None);
     }
-    Ok(Some(unsafe { sift_key_from_tid(&*slot.cast::<u8>().add(pg_layout().slot_tid).cast()) }))
+    Ok(Some(unsafe { rd_at::<sift_abi::ffi::CItemPointerData>(slot, pg_layout().slot_tid).to_u64() }))
 }
 pub fn broken_chain(info: &mut sift_abi::PgIndexInfo) {
     unsafe { wr_at::<bool>(ptr::from_mut(info), pg_layout().index_broken, true) };
@@ -345,20 +345,21 @@ pub fn load_restrictions(relation: &sift_abi::HostRel, parallel: bool) -> Result
                 }
             }
         }
-        let constr: *const c_void = rd_at(desc, pg_layout().desc_constr);
+        let l = pg_layout();
+        let constr: *const c_void = rd_at(desc, l.desc_constr);
         if !constr.is_null() {
-            let ndef = rd_at::<u16>(constr, pg_layout().constr_ndef) as usize;
-            let defval: *const u8 = rd_at(constr, pg_layout().constr_defs);
+            let ndef = rd_at::<u16>(constr, l.constr_ndef) as usize;
+            let defval: *const u8 = rd_at(constr, l.constr_defs);
             for i in 0..ndef {
-                let adbin: *mut c_void = rd_at(defval.add(i * pg_layout().size_attrdefault), pg_layout().default_expr);
+                let adbin: *mut c_void = rd_at(defval, i * l.size_attrdefault + l.default_expr);
                 if crate::f2::pg::calls_function(adbin.cast(), par)? {
                     return Ok(1);
                 }
             }
-            let nchk = rd_at::<u16>(constr, pg_layout().constr_ncheck) as usize;
-            let chk: *const u8 = rd_at(constr, pg_layout().constr_checks);
+            let nchk = rd_at::<u16>(constr, l.constr_ncheck) as usize;
+            let chk: *const u8 = rd_at(constr, l.constr_checks);
             for i in 0..nchk {
-                let ccbin: *mut c_void = rd_at(chk.add(i * pg_layout().size_constrcheck), pg_layout().check_expr);
+                let ccbin: *mut c_void = rd_at(chk, i * l.size_constrcheck + l.check_expr);
                 if crate::f2::pg::calls_function(ccbin.cast(), par)? {
                     return Ok(1);
                 }

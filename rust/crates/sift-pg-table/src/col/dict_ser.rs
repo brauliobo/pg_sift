@@ -140,9 +140,8 @@ fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
             return DICT_TSIG_LO_LG;
         }
         let n = d.n as usize;
-        let offs = opt_slice(d.off, n + 1);
-        let total_bytes = offs.last().copied().unwrap_or(0) as usize;
-        let all_bytes = opt_slice(d.bytes, total_bytes);
+        let view = crate::views::CDictView::from_ref(d);
+        let (offs, all_bytes) = (view.off, view.bytes);
         let mut seen = vec![0u8; 1 << 21];
         let mut distinct = 0u64;
         for k in 0..ns {
@@ -151,9 +150,6 @@ fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
             for pass in 0..2 {
                 for c in lo..hi {
                     let (o0, o1) = (offs[c] as usize, offs[c + 1] as usize);
-                    if o1 - o0 < 3 {
-                        continue;
-                    }
                     for w in all_bytes[o0..o1].windows(3) {
                         let t = usize::from(w[0]) | (usize::from(w[1]) << 8) | (usize::from(w[2]) << 16);
                         if pass == 0 {
@@ -176,7 +172,7 @@ fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
     unsafe {
         let n = d.n as usize;
         let rows = opt_slice(d.rows, n);
-        let sorted = opt_slice(d.sorted, n);
+        let sorted = crate::views::CDictView::from_ref(d).sorted;
         let nb = count_nb(d.n) as usize;
         let mut rec = vec![0u32; (nb + 1) * 2];
         let mut cmin = vec![0u8; nb.div_ceil(4) * 4];
@@ -266,23 +262,22 @@ fn pack_dict_block(
     zip: bool,
     zbuf: &mut [u8],
 ) -> (usize, usize) {
-    unsafe {
-        let mut rawlen = 0usize;
-        if fixed == 0 {
-            for i in 0..cnt {
-                raw[rawlen] = cdict_len(d, (lo + i) as u32) as u8;
-                rawlen += 1;
-            }
+    let v = unsafe { crate::views::CDictView::from_ref(d) };
+    let mut rawlen = 0usize;
+    if fixed == 0 {
+        for i in 0..cnt {
+            raw[rawlen] = v.entry_len((lo + i) as u32) as u8;
+            rawlen += 1;
         }
-        let (b0, b1) = (*d.off.add(lo) as usize, *d.off.add(lo + cnt) as usize);
-        let slen = b1 - b0;
-        if slen > 0 {
-            sift_pg_base::guard::copy_opt(d.bytes.add(b0), raw.as_mut_ptr().add(rawlen), slen);
-            rawlen += slen;
-        }
-        let clen = if zip { colz::compress(SIFT_CC_ALG_ZSTD, 1, &raw[..rawlen], zbuf).unwrap_or(0) } else { 0 };
-        (rawlen, clen)
     }
+    let (b0, b1) = (v.off[lo] as usize, v.off[lo + cnt] as usize);
+    let slen = b1 - b0;
+    if slen > 0 {
+        raw[rawlen..rawlen + slen].copy_from_slice(&v.bytes[b0..b1]);
+        rawlen += slen;
+    }
+    let clen = if zip { colz::compress(SIFT_CC_ALG_ZSTD, 1, &raw[..rawlen], zbuf).unwrap_or(0) } else { 0 };
+    (rawlen, clen)
 }
 fn serialize_blocks(d: &mut SiftCDictC, pol: Option<&SiftCcPolicyC>, mut form: u32) -> Vec<u8> {
     unsafe {
@@ -366,7 +361,7 @@ fn serialize_blocks(d: &mut SiftCDictC, pol: Option<&SiftCcPolicyC>, mut form: u
             while buf.len() % 4 != 0 {
                 buf.push(0);
             }
-            let sorted = opt_slice(d.sorted, n);
+            let sorted = crate::views::CDictView::from_ref(d).sorted;
             if (form & DICT_PERM_PACKED) != 0 {
                 pack_u32_bits(&mut buf, sorted, perm_bits(d.n));
                 while buf.len() % 4 != 0 {
@@ -427,14 +422,14 @@ pub fn sift_cdict_blocks_extra(dr: &SiftCDictC, pol: Option<&SiftCcPolicyC>) -> 
             let (rawlen, clen) = pack_dict_block(dr, fixed, lo, cnt, &mut raw, zip, &mut zbuf);
             blocks += 4 + DICT_BLOCK_HEAD + if clen > 0 && clen < rawlen { clen } else { rawlen };
         }
-        let offs = opt_slice(dr.off, n + 1);
+        let view = crate::views::CDictView::from_ref(dr);
+        let offs = view.off;
         let pn = offs[..n].iter().position(|&o| (o as usize) >= COMPACT_SAMPLE).unwrap_or(n);
         let plain = 4 * (pn + 1) + (offs[pn] as usize);
         let mut compact = plain;
         if zip && plain >= SIFT_CC_MIN_WRAP {
-            let bytes = opt_slice(dr.bytes, dr.nbytes);
             let mut enc = Vec::new();
-            if encode_strs(&mut enc, &offs[..=pn], bytes, &rust_pol, None, &CAbiHost).is_ok() {
+            if encode_strs(&mut enc, &offs[..=pn], view.bytes, &rust_pol, None, &CAbiHost).is_ok() {
                 compact = compact.min(enc.len());
             }
         }
@@ -479,7 +474,8 @@ pub fn sift_cdict_serialize(
         let mut encoded: Vec<u8> = Vec::new();
         let rust_pol = policy_from_c(pol);
         if pol.is_some() && rust_pol.mode != CcMode::None && dr.n <= SIFT_CC_MAXROWS && plain >= SIFT_CC_MIN_WRAP {
-            let (offs, bytes) = (opt_slice(dr.off, n + 1), opt_slice(dr.bytes, dr.nbytes));
+            let view = crate::views::CDictView::from_ref(dr);
+            let (offs, bytes) = (view.off, view.bytes);
             let mut scan = CcScan::default();
             let scan_opt = if dr.scan { Some(&mut scan) } else { None };
             if encode_strs(&mut encoded, offs, bytes, &rust_pol, scan_opt, &CAbiHost).is_ok() {
@@ -511,7 +507,7 @@ pub fn sift_cdict_serialize(
         } else {
             let off_bytes = opt_slice(dr.off.cast::<u8>(), (n + 1) * 4);
             si_append(out, off_bytes)?;
-            si_append(out, opt_slice(dr.bytes, dr.nbytes))
+            si_append(out, crate::views::CDictView::from_ref(dr).bytes)
         }
     }
 }
