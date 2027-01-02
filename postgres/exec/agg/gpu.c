@@ -346,6 +346,8 @@ SiftStatus sift_pg_f2store_agg_preagg_scope_scale_cell(void *p_0, void *p_1, voi
 																	(AggAcc *) p_2, w_1)));
 }
 SiftStatus sift_pg_f2store_agg_linear_fits(void *p_0, void *p_1, void *p_2, uint64 *u_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		SiftI128 sum;
+		(void) u_0;
 		(void) (((AggAcc *) p_2)->n = ((const SiftPreaggMeasure *) p_1)->count_nonnull,
 				(*b_0) = ((const SiftPreaggMeasure *) p_1)->count_nonnull == 0 ||
 						 (sift_agg_linear_fits(&((const PartBind *) p_0)->agg[s_1].lin,
@@ -355,8 +357,8 @@ SiftStatus sift_pg_f2store_agg_linear_fits(void *p_0, void *p_1, void *p_2, uint
 											  (SiftI128){(uint64) ((const SiftPreaggMeasure *) p_1)->u.i.sum_lo,
 														 ((const SiftPreaggMeasure *) p_1)->u.i.sum_hi},
 											  (int64) ((const SiftPreaggMeasure *) p_1)->count_nonnull,
-											  (SiftI128 *) u_0) &&
-						  (acc_set_i128((AggAcc *) p_2, *(SiftI128 *) u_0), true))));
+											  &sum) &&
+						  (acc_set_i128((AggAcc *) p_2, sum), true))));
 }
 SiftStatus sift_pg_f2store_agg_member_path(void **p_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_member_path((const SiftAggSpec *) (*p_0), s_1))); }
 SiftStatus sift_pg_f2store_value(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = p_0 == (void *) sift_f2_unnest_scope_sink); }
