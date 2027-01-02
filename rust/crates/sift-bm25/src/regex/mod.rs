@@ -278,30 +278,22 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    fn all_kids(&self, mut k: i32, mut pred: impl FnMut(usize) -> bool) -> bool {
+        while k >= 0 {
+            if !pred(k as usize) {
+                return false;
+            }
+            k = self.nodes[k as usize].next;
+        }
+        true
+    }
+
     fn nullable(&self, n: usize) -> bool {
         let nd = self.nodes[n];
         match nd.kind {
             NodeKind::Chr | NodeKind::Any | NodeKind::Set => false,
-            NodeKind::Cat => {
-                let mut k = nd.kid;
-                while k >= 0 {
-                    if !self.nullable(k as usize) {
-                        return false;
-                    }
-                    k = self.nodes[k as usize].next;
-                }
-                true
-            }
-            NodeKind::Alt => {
-                let mut k = nd.kid;
-                while k >= 0 {
-                    if self.nullable(k as usize) {
-                        return true;
-                    }
-                    k = self.nodes[k as usize].next;
-                }
-                false
-            }
+            NodeKind::Cat => self.all_kids(nd.kid, |k| self.nullable(k)),
+            NodeKind::Alt => !self.all_kids(nd.kid, |k| !self.nullable(k)),
             NodeKind::Rep => nd.min == 0 || self.nullable(nd.kid as usize),
             NodeKind::Group => self.nullable(nd.kid as usize),
             NodeKind::Empty | NodeKind::Assert | NodeKind::Back | NodeKind::Look => true,
@@ -488,16 +480,7 @@ impl<'a> Compiler<'a> {
                 }
                 self.anchored(k as usize, end)
             }
-            NodeKind::Alt => {
-                let mut k = nd.kid;
-                while k >= 0 {
-                    if !self.anchored(k as usize, end) {
-                        return false;
-                    }
-                    k = self.nodes[k as usize].next;
-                }
-                true
-            }
+            NodeKind::Alt => self.all_kids(nd.kid, |k| self.anchored(k, end)),
             _ => false,
         }
     }

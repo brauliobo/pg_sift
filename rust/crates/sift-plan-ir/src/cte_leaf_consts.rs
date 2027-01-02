@@ -1,34 +1,6 @@
 //! Pure-Rust CTE leaf planner node-kind and field-ID constants (`#![forbid(unsafe_code)]`).
 
-pub const FD_Q_RTABLE: u16 = 2;
-pub const FD_Q_JOINTREE: u16 = 3;
-pub const FD_Q_TLIST: u16 = 4;
-pub const FD_Q_SETOPS: u16 = 5;
-pub const FD_Q_CTES: u16 = 6;
-pub const FD_Q_GCLAUSE: u16 = 7;
-pub const FD_Q_WCLAUSE: u16 = 10;
-pub const FD_Q_HAVING: u16 = 11;
-pub const FD_Q_HAS_GROUP_RTE: u16 = 27;
-pub const FD_RTE_SUBQUERY: u16 = 39;
-pub const FD_RTE_FUNCS: u16 = 41;
-pub const FD_RTE_JOINALIASVARS: u16 = 51;
 pub const FD_ALIAS_COLNAMES: u16 = 54;
-pub const FD_CTE_MAT: u16 = 56;
-pub const FD_CTE_REC: u16 = 57;
-pub const FD_CTE_REFCOUNT: u16 = 58;
-pub const FD_CTE_QUERY: u16 = 59;
-pub const FD_JOIN_LARG: u16 = 60;
-pub const FD_JOIN_RARG: u16 = 61;
-pub const FD_JOIN_QUALS: u16 = 62;
-pub const FD_FROM_LIST: u16 = 67;
-pub const FD_FROM_QUALS: u16 = 68;
-pub const FD_SET_COMBINE_OP: u16 = 70;
-pub const FD_SET_COMBINE_ALL: u16 = 71;
-pub const FD_SET_COMBINE_LARG: u16 = 72;
-pub const FD_SET_COMBINE_RARG: u16 = 73;
-pub const FD_SL_SUBSELECT: u16 = 102;
-pub const FD_WC_PART: u16 = 149;
-pub const FD_SGC_REF: u16 = 152;
 pub const FD_PLAN_QUAL: u16 = 167;
 pub const FD_PLAN_EXTPARAM: u16 = 172;
 pub const NK_QUERY: u8 = 1;

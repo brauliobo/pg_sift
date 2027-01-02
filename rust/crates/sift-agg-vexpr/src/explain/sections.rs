@@ -44,37 +44,36 @@ impl<'a> LineBuilder<'a> {
         }
     }
 
-    fn pct(&mut self, prop: &str, key: &str, pct: f64) {
+    fn emit_or_text(&mut self, op: impl FnOnce() -> ExplainOp, text: impl FnOnce() -> String) {
         if !self.flags.is_text {
-            self.ops.push(ExplainOp::PropFloat {
-                prop: prop.to_owned(),
-                unit: Some("%".to_owned()),
-                val: pct,
-                ndigits: 1,
-            });
+            self.ops.push(op());
         } else {
-            self.push_item(&format!("{pct:.1}% {key}"));
+            self.push_item(&text());
         }
+    }
+
+    fn pct(&mut self, prop: &str, key: &str, pct: f64) {
+        self.emit_or_text(
+            || ExplainOp::PropFloat { prop: prop.to_owned(), unit: Some("%".to_owned()), val: pct, ndigits: 1 },
+            || format!("{pct:.1}% {key}"),
+        );
     }
 
     fn text(&mut self, prop: &str, key: &str, v: &str) {
-        if !self.flags.is_text {
-            self.ops.push(ExplainOp::PropText { prop: prop.to_owned(), val: v.to_owned() });
-        } else {
-            self.push_item(&format!("{key}: {v}"));
-        }
+        self.emit_or_text(
+            || ExplainOp::PropText { prop: prop.to_owned(), val: v.to_owned() },
+            || format!("{key}: {v}"),
+        );
     }
 
     fn bytes(&mut self, prop: &str, key: &str, bytes: i64, keep: bool) {
-        if !self.flags.is_text {
-            self.ops.push(ExplainOp::PropInt { prop: prop.to_owned(), unit: Some("bytes".to_owned()), val: bytes });
+        if self.flags.is_text && bytes == 0 && !keep && !self.flags.verbose {
             return;
         }
-        if bytes == 0 && !keep && !self.flags.verbose {
-            return;
-        }
-        let sz = format_size_text(bytes);
-        self.push_item(&format!("{sz} {key}"));
+        self.emit_or_text(
+            || ExplainOp::PropInt { prop: prop.to_owned(), unit: Some("bytes".to_owned()), val: bytes },
+            || format!("{} {key}", format_size_text(bytes)),
+        );
     }
 
     fn uint_prop(&mut self, prop: &str, unit: Option<&str>, val: u64) {

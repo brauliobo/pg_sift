@@ -314,14 +314,16 @@ fn step_1c(w: &mut Word<'_>) {
     }
 }
 
+fn match_step_suffix(w: &Word<'_>, tab: &[Suffix], min_bra: usize) -> Option<(Suffix, usize)> {
+    let m = longest(w, tab)?;
+    let bra = w.len - m.s.len();
+    (bra >= min_bra).then_some((m, bra))
+}
+
 fn step_2(w: &mut Word<'_>) {
-    let Some(m) = longest(w, STEP2_TAB) else {
+    let Some((m, bra)) = match_step_suffix(w, STEP2_TAB, w.p1) else {
         return;
     };
-    let bra = w.len - m.s.len();
-    if bra < w.p1 {
-        return;
-    }
     if !m.to.is_empty() {
         replace(w, bra, m.to);
     } else if m.s.len() == 3 && bra >= 1 && w.buf[bra - 1] == b'l' {
@@ -332,13 +334,9 @@ fn step_2(w: &mut Word<'_>) {
 }
 
 fn step_3(w: &mut Word<'_>) {
-    let Some(m) = longest(w, STEP3_TAB) else {
+    let Some((m, bra)) = match_step_suffix(w, STEP3_TAB, w.p1) else {
         return;
     };
-    let bra = w.len - m.s.len();
-    if bra < w.p1 {
-        return;
-    }
     if m.to != b"*" {
         replace(w, bra, m.to);
     } else if bra >= w.p2 {
@@ -347,13 +345,9 @@ fn step_3(w: &mut Word<'_>) {
 }
 
 fn step_4(w: &mut Word<'_>) {
-    let Some(m) = longest(w, STEP4_TAB) else {
+    let Some((m, bra)) = match_step_suffix(w, STEP4_TAB, w.p2) else {
         return;
     };
-    let bra = w.len - m.s.len();
-    if bra < w.p2 {
-        return;
-    }
     if m.to != b"*" || (bra >= 1 && (w.buf[bra - 1] == b's' || w.buf[bra - 1] == b't')) {
         w.len = bra;
     }

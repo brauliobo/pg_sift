@@ -396,60 +396,68 @@ fn write_page_cov_items(page: &mut [u8], cov_off: usize, items: &[CdCoverage]) -
     if items.is_empty() { 0 } else { crc32c(&page[cov_off..cov_off + items.len() * COV_ITEM_SIZE]) }
 }
 
-/// Checks whether widening the last entry on a CDDIR v2 page by `batch_bytes` fits.
-pub fn cov_can_widen_last(page: &[u8], batch_bytes: &[u8]) -> bool {
-    if batch_bytes.is_empty() || !page_is_v2(page) {
-        return true;
-    }
-    let h = DirHdr::decode_le(&page[PAGE_DATA_OFF..]);
-    let last_ord = h.total_delta_pages.saturating_sub(1) as u16;
-    let mut add = [CdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
-    let nadd = cov_extract_records(batch_bytes, last_ord, &mut add);
-    let Some((ch_off, cov_off)) = cov_page_offsets(page) else {
-        return false;
-    };
-    let ch = CovHdr::decode_le(&page[ch_off..]);
-    let cur_ncov = ch.ncov as usize;
-    if cov_off + cur_ncov * COV_ITEM_SIZE > page.len() {
-        return false;
-    }
-    let mut cur = Vec::with_capacity(cur_ncov);
-    read_page_cov_items(page, cov_off, cur_ncov, &mut cur);
-    let mut extra = 0u32;
-    for item in &add[..nadd] {
-        if cov_find_exact(&cur, item.part_gen, item.word_no, last_ord).is_none() {
-            extra += 1;
-        }
-    }
-    cov_page_room(page, 0, extra)
+struct WidenPrep {
+    last_ord: u16,
+    add: [CdCoverage; SIFT_CDCOV_PAGE_CAP],
+    nadd: usize,
+    ch_off: usize,
+    cov_off: usize,
+    ch: CovHdr,
 }
 
-/// Widens the coverage block of a CDDIR v2 page in place (caller seals the page after).
-/// Returns false on overflow invariant failure.
-pub fn cov_page_widen_last(page: &mut [u8], batch_bytes: &[u8]) -> bool {
+fn prep_widen_last(page: &[u8], batch_bytes: &[u8]) -> Result<Option<WidenPrep>, ()> {
     if batch_bytes.is_empty() || !page_is_v2(page) {
-        return true;
+        return Ok(None);
     }
     let h = DirHdr::decode_le(&page[PAGE_DATA_OFF..]);
     let last_ord = h.total_delta_pages.saturating_sub(1) as u16;
     let mut add = [CdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
     let nadd = cov_extract_records(batch_bytes, last_ord, &mut add);
     if nadd == 0 {
-        return true;
+        return Ok(None);
     }
     let Some((ch_off, cov_off)) = cov_page_offsets(page) else {
-        return false;
+        return Err(());
     };
-    let mut ch = CovHdr::decode_le(&page[ch_off..]);
-    let orig_ncov = ch.ncov as usize;
-    let max_cov = (PAGE_DATA_OFF + PAGE_PAYLOAD).saturating_sub(cov_off) / COV_ITEM_SIZE;
-    if orig_ncov > max_cov || cov_off + orig_ncov * COV_ITEM_SIZE > page.len() {
+    let ch = CovHdr::decode_le(&page[ch_off..]);
+    if cov_off + (ch.ncov as usize) * COV_ITEM_SIZE > page.len() {
+        return Err(());
+    }
+    Ok(Some(WidenPrep { last_ord, add, nadd, ch_off, cov_off, ch }))
+}
+
+/// Checks whether widening the last entry on a CDDIR v2 page by `batch_bytes` fits.
+pub fn cov_can_widen_last(page: &[u8], batch_bytes: &[u8]) -> bool {
+    let Ok(Some(p)) = prep_widen_last(page, batch_bytes) else {
+        return prep_widen_last(page, batch_bytes).is_ok();
+    };
+    let cur_ncov = p.ch.ncov as usize;
+    let mut cur = Vec::with_capacity(cur_ncov);
+    read_page_cov_items(page, p.cov_off, cur_ncov, &mut cur);
+    let extra = p.add[..p.nadd]
+        .iter()
+        .filter(|item| cov_find_exact(&cur, item.part_gen, item.word_no, p.last_ord).is_none())
+        .count() as u32;
+    cov_page_room(page, 0, extra)
+}
+
+/// Widens the coverage block of a CDDIR v2 page in place (caller seals the page after).
+/// Returns false on overflow invariant failure.
+pub fn cov_page_widen_last(page: &mut [u8], batch_bytes: &[u8]) -> bool {
+    let mut p = match prep_widen_last(page, batch_bytes) {
+        Ok(Some(p)) => p,
+        Ok(None) => return true,
+        Err(()) => return false,
+    };
+    let orig_ncov = p.ch.ncov as usize;
+    let max_cov = (PAGE_DATA_OFF + PAGE_PAYLOAD).saturating_sub(p.cov_off) / COV_ITEM_SIZE;
+    if orig_ncov > max_cov {
         return false;
     }
-    let mut items = Vec::with_capacity((orig_ncov + nadd).min(max_cov));
-    read_page_cov_items(page, cov_off, orig_ncov, &mut items);
-    for item in &add[..nadd] {
-        if let Some(pos) = cov_find_exact(&items[..orig_ncov], item.part_gen, item.word_no, last_ord) {
+    let mut items = Vec::with_capacity((orig_ncov + p.nadd).min(max_cov));
+    read_page_cov_items(page, p.cov_off, orig_ncov, &mut items);
+    for item in &p.add[..p.nadd] {
+        if let Some(pos) = cov_find_exact(&items[..orig_ncov], item.part_gen, item.word_no, p.last_ord) {
             items[pos].granules |= item.granules;
         } else {
             if items.len() >= max_cov {
@@ -460,11 +468,11 @@ pub fn cov_page_widen_last(page: &mut [u8], batch_bytes: &[u8]) -> bool {
     }
     let merged = cov_sort_merge(&mut items);
     items.truncate(merged);
-    let crc = write_page_cov_items(page, cov_off, &items);
-    ch.ncov = merged as u32;
-    ch.cov_crc = crc;
-    ch.encode_le(&mut page[ch_off..ch_off + COV_HDR_SIZE]);
-    let new_used = (cov_off - PAGE_DATA_OFF) + merged * COV_ITEM_SIZE;
+    let crc = write_page_cov_items(page, p.cov_off, &items);
+    p.ch.ncov = merged as u32;
+    p.ch.cov_crc = crc;
+    p.ch.encode_le(&mut page[p.ch_off..p.ch_off + COV_HDR_SIZE]);
+    let new_used = (p.cov_off - PAGE_DATA_OFF) + merged * COV_ITEM_SIZE;
     page_set_used(page, new_used);
     true
 }
