@@ -123,7 +123,7 @@ fn dictseen_pull_emit_cycle() {
     let bytes = b"fooBarBaz";
     let src = CSiftDictSrc { r#gen: 7, n: 3, off: off.as_ptr(), bytes: bytes.as_ptr().cast::<c_char>() };
     // SAFETY: `src` points to valid static dictionary slices.
-    assert!(unsafe { sift_dictseen_fits(&src) });
+    assert!(sift_dictseen_fits(Some(&src)));
 
     let mut d = SiftRsDictSeen::new(1024 * 1024);
     let src = src.view().unwrap();

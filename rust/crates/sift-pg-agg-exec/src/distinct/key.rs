@@ -41,17 +41,14 @@ pub fn sift_dkey_datum_type(typid: u32) -> bool {
 pub fn sift_distinct_f64_bits(v: f64) -> u64 {
     canon_f64_bits(v)
 }
-pub unsafe fn sift_dkey_init(k: *mut CSiftBytes, cx: *mut sift_abi::HostMemCtx) {
-    unsafe {
-        *k = CSiftBytes { cx, buf: ptr::null_mut(), len: 0, cap: 0 };
-    }
+pub fn sift_dkey_init(k: &mut CSiftBytes, cx: *mut sift_abi::HostMemCtx) {
+    *k = CSiftBytes { cx, buf: ptr::null_mut(), len: 0, cap: 0 };
 }
 pub fn sift_dkey_reset(k: &mut CSiftBytes) {
     k.len = 0;
 }
-pub unsafe fn sift_dkey_free(k: *mut CSiftBytes) {
+pub fn sift_dkey_free(kb: &mut CSiftBytes) {
     unsafe {
-        let kb = &mut *k;
         if !kb.buf.is_null() {
             sift_host_free(kb.buf);
         }

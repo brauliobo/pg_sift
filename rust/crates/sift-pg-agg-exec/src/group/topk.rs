@@ -284,10 +284,10 @@ pub fn sift_rs_gtopk_wants_compare(
         compare(i, worst, worst_null, ord)
     })
 }
-pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: *const bool) -> Result<(), SiftError> {
+pub fn sift_rs_gtopk_put(t: &mut CSiftGTopK, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
     unsafe {
-        let vals = opt_slice(values, t.natts as usize);
-        let nulls = opt_slice(isnull, t.natts as usize);
+        let vals = &vals[..vals.len().min(t.natts as usize)];
+        let nulls = &nulls[..nulls.len().min(t.natts as usize)];
         let total = gtopk_row(t, vals, nulls, None)?;
         let vcap = if t.sort.is_null() && t.n == t.k && !t.ties { (*t.rows).vcap } else { 0 };
         let new_row = t.n < t.k || t.ties;
@@ -364,10 +364,9 @@ pub unsafe extern "C" fn sift_gtopk_count(t_ptr: *const CSiftGTopK) -> u32 {
         t.n + t.ntie
     }
 }
-pub unsafe fn sift_rs_gtopk_next(t_ptr: *mut CSiftGTopK) -> Result<Option<(*const u64, *const bool)>, SiftError> {
+pub fn sift_rs_gtopk_next(t: &mut CSiftGTopK) -> Result<Option<(*const u64, *const bool)>, SiftError> {
     unsafe {
-        let t = &mut *t_ptr;
-        if t.at >= sift_gtopk_count(t_ptr) {
+        if t.at >= sift_gtopk_count(t) {
             return Ok(None);
         }
         t.at += 1;

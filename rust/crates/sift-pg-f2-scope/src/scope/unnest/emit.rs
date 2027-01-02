@@ -271,7 +271,7 @@ fn heap_pairs(u: &mut CUnRun, fact: &[CSiftVec], row: u32, read: &[*mut c_void],
         }
         let left = (*u.x).elem.left;
         if whole || (ok && (kept > 0 || left)) {
-            let di = sift_un_emit_derive_ins(&u.em);
+            let di = sift_un_emit_derive_ins(Some(&u.em));
             let mut gon = [false; SIFT_AGG_MAX_DERIVE];
             let mut on = [true; SIFT_AGG_MAX_DERIVE];
             let mut lazy_vec: Vec<bool> = Vec::new();

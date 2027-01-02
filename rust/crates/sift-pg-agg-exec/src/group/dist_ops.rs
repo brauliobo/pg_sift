@@ -423,7 +423,7 @@ crate::pg_safe_fns! {
         for s in 0..g.nsets() as usize {
             group_dist_free_set(g, s);
         }
-        sift_dkey_free(&raw mut g.dkey);
-        sift_dkey_free(&raw mut g.pkey);
+        sift_dkey_free(&mut g.dkey);
+        sift_dkey_free(&mut g.pkey);
     };
 }

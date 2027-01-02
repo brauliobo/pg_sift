@@ -42,20 +42,17 @@ pub struct RsAggBulk {
     pub acc: Vec<Acc>,
 }
 #[inline]
-pub unsafe fn sift_rs_group_acc_of_in(a_raw: *const CSiftAggCall, in_raw: *const CSiftAggAccIn, out: *mut Acc) {
-    unsafe {
-        let (a, inp) = (&*a_raw, &*in_raw);
-        let mut acc = Acc { n: inp.n, v0: inp.v0, v1: inp.v1, aux: if inp.fsum { inp.aux } else { 0 } };
-        let (kind, typid) = (a.kind, a.arg.typid);
-        let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
-        let is_fsum_op = !exact_f
-            && agg_class_of_oid(typid) == SAGG_C_F64
-            && matches!(kind, SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT);
-        if !inp.fsum && is_fsum_op {
-            acc = Acc::of_f64_sum(f64::from_bits(inp.v0), inp.n);
-        }
-        *out = acc;
+pub fn sift_rs_group_acc_of_in(a: &CSiftAggCall, inp: &CSiftAggAccIn, out: &mut Acc) {
+    let mut acc = Acc { n: inp.n, v0: inp.v0, v1: inp.v1, aux: if inp.fsum { inp.aux } else { 0 } };
+    let (kind, typid) = (a.kind, a.arg.typid);
+    let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
+    let is_fsum_op = !exact_f
+        && agg_class_of_oid(typid) == SAGG_C_F64
+        && matches!(kind, SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT);
+    if !inp.fsum && is_fsum_op {
+        acc = Acc::of_f64_sum(f64::from_bits(inp.v0), inp.n);
     }
+    *out = acc;
 }
 pub(crate) unsafe fn group_rec_state(
     g: &mut CSiftAggGroup,

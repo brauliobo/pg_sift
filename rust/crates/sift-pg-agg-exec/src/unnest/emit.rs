@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
         })
     })
 }
-pub unsafe fn sift_rs_un_slot_raising(
+pub fn sift_rs_un_slot_raising(
     di: &super::plan::CSiftUnDeriveIns,
     late_mask: u64,
     read: &[*const c_void],
@@ -88,7 +88,7 @@ pub fn sift_rs_un_slot_holds(
     let on_s = on;
     unnest_slot_holds(ncols.max(0) as usize, nel.max(0) as usize, late_elem_mask, on_s, slot, below)
 }
-pub unsafe fn sift_rs_un_derive_clear(
+pub fn sift_rs_un_derive_clear(
     di: &super::plan::CSiftUnDeriveIns,
     late_mask: u64,
     read: &[*const c_void],

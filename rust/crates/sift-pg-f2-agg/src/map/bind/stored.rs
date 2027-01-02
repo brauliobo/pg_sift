@@ -345,7 +345,7 @@ pub(crate) fn map_list_lookup_init_rs(
         for c in 0..(xr.elem.ncols.clamp(0, 16) as usize) {
             if xr.elem.col_leaf[c] == SIFT_AGG_ORD_LEAF
                 || xr.elem.col_kind[c]
-                || sift_agg_elem_int_bits(&xr.elem, c as c_int) > 0
+                || sift_agg_elem_int_bits(Some(&xr.elem), c as c_int) > 0
             {
                 return Ok(false);
             }

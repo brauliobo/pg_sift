@@ -115,8 +115,8 @@ crate::pg_safe_fns! {
         } else {
             0
         };
-        sift_dkey_init(&raw mut g_ref.dkey, g_ref.cx);
-        sift_dkey_init(&raw mut g_ref.pkey, g_ref.cx);
+        sift_dkey_init(&mut g_ref.dkey, g_ref.cx);
+        sift_dkey_init(&mut g_ref.pkey, g_ref.cx);
         sift_rs_group_dist_fused_init(g)
     };
 }
@@ -284,8 +284,8 @@ crate::pg_safe_fns! {
                 .all(|a| a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && a.arg.derive == 0 && a.fclause == 0)
     };
 }
-pub unsafe fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
-    unsafe { sift_dictseen_fits(src) }
+pub fn group_dist_dict_fits(src: Option<&CSiftDictSrc>) -> bool {
+    sift_dictseen_fits(src)
 }
 crate::pg_safe_fns! {
     pub sift_rs_group_dist_dict_part(

@@ -92,16 +92,14 @@ impl SiftRsDictSeen {
     }
 }
 
-pub unsafe fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
-    unsafe {
-        let Some(s) = src.as_ref() else {
-            return false;
-        };
-        if s.off.is_null() {
-            return false;
-        }
-        let n = s.n as usize;
-        let total = (*s.off.add(n)) as usize;
-        n <= DICTSEEN_MAX_CODES && total <= DICTSEEN_MAX_BYTES
+pub fn sift_dictseen_fits(src: Option<&CSiftDictSrc>) -> bool {
+    let Some(s) = src else {
+        return false;
+    };
+    if s.off.is_null() {
+        return false;
     }
+    let n = s.n as usize;
+    let total = unsafe { (*s.off.add(n)) as usize };
+    n <= DICTSEEN_MAX_CODES && total <= DICTSEEN_MAX_BYTES
 }

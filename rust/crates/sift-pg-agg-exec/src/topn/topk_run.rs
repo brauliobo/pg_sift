@@ -158,18 +158,16 @@ struct GroupOffer<'a> {
 
 impl GroupOffer<'_> {
     fn whole(&self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
-        unsafe {
-            if let Some(h) = &self.having
-                && !sift_r3_topk_having(h, &r.values[..r.natts as usize], &r.isnull[..r.natts as usize])?
-            {
-                return Ok(());
-            }
-            if wants_candidate(r.heap.get(), |pos| Ok((r.values[pos], r.isnull[pos])))? {
-                sift_rs_gtopk_put(r.heap.get_mut(), r.values.as_ptr(), r.isnull.as_ptr())?;
-                r.put += 1;
-            } else {
-                r.refused += 1;
-            }
+        if let Some(h) = &self.having
+            && !sift_r3_topk_having(h, &r.values[..r.natts as usize], &r.isnull[..r.natts as usize])?
+        {
+            return Ok(());
+        }
+        if wants_candidate(r.heap.get(), |pos| Ok((r.values[pos], r.isnull[pos])))? {
+            sift_rs_gtopk_put(r.heap.get_mut(), &r.values, &r.isnull)?;
+            r.put += 1;
+        } else {
+            r.refused += 1;
         }
         Ok(())
     }
@@ -209,7 +207,7 @@ impl GroupOffer<'_> {
                 refresh_count_bar(r, &mut self.bar);
             } else if wants_candidate(r.heap.get(), |pos| c.value(pos))? {
                 c.materialize()?;
-                sift_rs_gtopk_put(r.heap.get_mut(), r.values.as_ptr(), r.isnull.as_ptr())?;
+                sift_rs_gtopk_put(r.heap.get_mut(), &r.values, &r.isnull)?;
                 r.put += 1;
                 refresh_count_bar(r, &mut self.bar);
             } else {
@@ -389,7 +387,7 @@ pub(super) fn sift_rs_topk_run_wants_compare(
 }
 
 pub fn sift_rs_topk_run_put(r: &mut CSiftAggTopKRun, values: &[u64], isnull: &[bool]) -> Result<(), SiftError> {
-    unsafe { sift_rs_gtopk_put(r.heap.get_mut(), values.as_ptr(), isnull.as_ptr())? };
+    sift_rs_gtopk_put(r.heap.get_mut(), values, isnull)?;
     r.put += 1;
     Ok(())
 }

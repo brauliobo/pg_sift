@@ -426,8 +426,8 @@ crate::pg_safe_fns! {
     Ok({ c_try(|| sift_ordered_hypothetical(ga))? } || !first_null)
 };
 }
-pub unsafe fn agg_osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> bool {
-    pg_run(false, || match unsafe { (ga.as_ref(), nulls.as_ref()) } {
+pub fn agg_osa_takes(ga: Option<&AggGenAgg>, first_null: Option<&bool>) -> bool {
+    pg_run(false, || match (ga, first_null) {
         (Some(ga), Some(&first_null)) => osa_takes(ga, first_null),
         _ => Ok(false),
     })

@@ -162,7 +162,7 @@ pub(crate) fn dt_tiered_drain_slot(
             ptr::null_mut()
         };
         let j = g.daggs()[slot as usize] as usize;
-        sift_dkey_init(&raw mut k, g.cx);
+        sift_dkey_init(&mut k, g.cx);
         let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, set.get(g));
         if !set.get(g).dstate.tier.is_null() && *set.get(g).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE {
             let ht = &(*g.set_ptr(set.ordinal() as usize)).ht;
@@ -195,7 +195,7 @@ pub(crate) fn dt_tiered_drain_slot(
                     .and(result)
                 };
                 if let Err(e) = result {
-                    sift_dkey_free(&raw mut k);
+                    sift_dkey_free(&mut k);
                     return Err(e);
                 }
             }
@@ -204,11 +204,11 @@ pub(crate) fn dt_tiered_drain_slot(
         if !set.get(g).dstate.gflat.is_null() && !(*set.get(g).dstate.gflat.add(slot as usize)).is_null() {
             let st = crate::leaf::dist_rows::try_drain_gflat_slot(g, set, slot, &mut k, 5);
             if !st.is_ok() {
-                sift_dkey_free(&raw mut k);
+                sift_dkey_free(&mut k);
                 return st;
             }
         }
-        sift_dkey_free(&raw mut k);
+        sift_dkey_free(&mut k);
         if !ts.is_null() {
             group_dist_note_peak(g);
             *set.get(g).dstate.tiered.add(slot as usize) = ptr::null_mut();
@@ -331,12 +331,12 @@ pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i3
         let Some(fd) = ptr::NonNull::new((*set.get(g).dstate.fused.add(f as usize)).cast()) else { return Ok(()) };
         group_dist_note_peak(g);
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
-        sift_dkey_init(&raw mut k, g.cx);
+        sift_dkey_init(&mut k, g.cx);
         let by_gid = if set.get(g).nk > 0 {
             match GroupSlots::new(&set.get(g).ht) {
                 Ok(p) => Some(p),
                 Err(e) => {
-                    sift_dkey_free(&raw mut k);
+                    sift_dkey_free(&mut k);
                     return Err(e);
                 }
             }
@@ -367,7 +367,7 @@ pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i3
             })
         };
         drop(by_gid);
-        sift_dkey_free(&raw mut k);
+        sift_dkey_free(&mut k);
         group_dist_note_peak(g);
         result
     }

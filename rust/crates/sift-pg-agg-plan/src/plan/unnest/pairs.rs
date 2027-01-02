@@ -639,7 +639,7 @@ fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: &[Option<PgRef<'_, sif
     unsafe {
         sift_rs_un_slot_raising(
             di,
-            sift_rs_un_late_elem_mask(di.late_elem),
+            sift_rs_un_late_elem_mask(di.late_elem.as_ref()),
             opt_slice(read.as_ptr().cast(), read.len()),
             slot,
         )

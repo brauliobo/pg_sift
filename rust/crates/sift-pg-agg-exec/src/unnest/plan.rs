@@ -147,8 +147,8 @@ fn elem_late(el: &crate::abi::spec::CSiftAggXElem, slot: c_int) -> bool {
             el.r#fn == SAGG_E_MEMBERS && el.col_type[su] != TEXTOID
         }
 }
-pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, c: c_int) -> c_int {
-    unsafe { e.as_ref() }.map_or(0, |el| elem_int_bits(el, c))
+pub fn sift_agg_elem_int_bits(e: Option<&crate::abi::spec::CSiftAggXElem>, c: c_int) -> c_int {
+    e.map_or(0, |el| elem_int_bits(el, c))
 }
 pub fn sift_agg_elem_read_type(e: &crate::abi::spec::CSiftAggXElem, c: c_int) -> u32 {
     if c < 0 || (c as usize) >= 16 {

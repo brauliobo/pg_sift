@@ -33,15 +33,12 @@ pub struct CSiftAggSweepLead {
 }
 sift_pg_base::from_zeros!(CSiftAggSweepLead);
 
-unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
-    unsafe {
-        if bin.is_null() {
-            return Some(v);
-        }
-        let b = &*bin.cast::<CSiftAggBin>();
-        let mut out = v;
-        if sift_datebin_row(v, b.origin, b.stride_us, &mut out) == SDB_OK { Some(out) } else { None }
-    }
+fn lead_value(bin: Option<&CSiftAggBin>, v: i64) -> Option<i64> {
+    let Some(b) = bin else {
+        return Some(v);
+    };
+    let mut out = v;
+    if sift_datebin_row(v, b.origin, b.stride_us, &mut out) == SDB_OK { Some(out) } else { None }
 }
 
 fn wide_sweep_key(spec: &CSiftAggSpec) -> bool {
@@ -89,13 +86,10 @@ pub(crate) fn sift_rs_sweep_plan_new(
                 lhi: 0.0,
             };
             if z.exact {
-                let ab =
-                    if !z.vals { Some((0, 0)) } else { lead_value(lead.bin, z.min).zip(lead_value(lead.bin, z.max)) };
-                let lab = if z.loose == 0 {
-                    Some((0, 0))
-                } else {
-                    lead_value(lead.bin, z.lmin).zip(lead_value(lead.bin, z.lmax))
-                };
+                let bin = lead.bin.cast::<CSiftAggBin>().as_ref();
+                let ab = if !z.vals { Some((0, 0)) } else { lead_value(bin, z.min).zip(lead_value(bin, z.max)) };
+                let lab =
+                    if z.loose == 0 { Some((0, 0)) } else { lead_value(bin, z.lmin).zip(lead_value(bin, z.lmax)) };
                 if let (Some((a, b)), Some((la, lb))) = (ab, lab) {
                     u.exact = true;
                     u.rows = z.rows - nnull - z.loose;

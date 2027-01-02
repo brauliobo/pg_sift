@@ -388,7 +388,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         null_raises: sift_agg_elem_null_cast_raises(&*st.el, c as c_int),
                         jtype: false,
                         jbase: 0,
-                        int_bits: sift_agg_elem_int_bits(st.el, c as c_int) as u8,
+                        int_bits: sift_agg_elem_int_bits(st.el.as_ref(), c as c_int) as u8,
                         nan: false,
                     };
                 }

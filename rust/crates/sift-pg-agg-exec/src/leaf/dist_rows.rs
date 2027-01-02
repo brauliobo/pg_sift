@@ -198,9 +198,9 @@ pub fn sift_r3_dist_gflat_move(g: &mut CSiftAggGroup, set: SetIndex, slot: u32) 
 pub(crate) fn dist_gflat_move(g: &mut CSiftAggGroup, set: SetIndex, slot: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
-        sift_dkey_init(&raw mut k, g.cx);
+        sift_dkey_init(&mut k, g.cx);
         let st = try_drain_gflat_slot(g, set, slot, &mut k, 2);
-        sift_dkey_free(&raw mut k);
+        sift_dkey_free(&mut k);
         if st.is_ok() {
             *set.get(g).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
         }
