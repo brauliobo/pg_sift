@@ -78,7 +78,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         let mut w = DvWalk::begin(&*rel, &*d.cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
         let dr = &mut *dead;
         dr.stream_len = w.stream().len() as u32;
-        let hc_next = sift_f2d_xid_horizon_next(hc.cast());
+        let hc_next = sift_f2d_xid_horizon_next(&*hc.cast());
         loop {
             let mut g: CDvGran = FromZeros::new_zeroed();
             if !w.next(&mut g)? {

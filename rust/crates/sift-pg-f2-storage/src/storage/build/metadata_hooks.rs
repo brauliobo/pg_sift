@@ -47,8 +47,8 @@ pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch as sift_f2d_mcx
 use crate::f2::storage::root::stor::sift_f2d_store_open_try;
 
 #[inline]
-pub unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
-    unsafe { (*d).lanes > 1 }
+pub fn sift_f2d_col_def_is_wide(d: &CColDef) -> bool {
+    d.lanes > 1
 }
 #[inline]
 pub unsafe fn sift_f2d_col_def_net_lane(d: *const CColDef) -> bool {
@@ -69,12 +69,12 @@ pub unsafe fn sift_f2d_col_def_is_net_or_usable(def: *const CColDef) -> bool {
             && dr.r#type != SIFT_COLT_TIMETZ)
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_store(def: *const CColDef) -> c_int {
-    c_int::from(unsafe { (*def).store })
+pub fn sift_f2d_col_def_store(def: &CColDef) -> c_int {
+    c_int::from(def.store)
 }
 #[inline]
-pub unsafe fn sift_f2d_col_def_type(def: *const CColDef) -> c_int {
-    c_int::from(unsafe { (*def).r#type })
+pub fn sift_f2d_col_def_type(def: &CColDef) -> c_int {
+    c_int::from(def.r#type)
 }
 pub fn sift_f2d_ensure_gstate_compat_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
@@ -160,15 +160,15 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         Ok((mask, flags))
     }
 }
-pub unsafe fn sift_f2d_pin_open_scan_try(
+pub fn sift_f2d_pin_open_scan_try(
     rel: &HostRel,
-    desc: *const CPartDesc,
+    desc: &CPartDesc,
     part_id: u32,
 ) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let store = sift_f2d_store_open_try(rel)?;
         let store = store.ok_or_else(|| sift_host::SiftError::invariant("part pin requires an open store"))?;
-        let pin = crate::storage::l0::gbuf::sift_r3_pin_open(rel, store, &*desc, part_id, false)?;
+        let pin = crate::storage::l0::gbuf::sift_r3_pin_open(rel, store, desc, part_id, false)?;
         crate::storage::l0::gbuf::sift_f2_pin_mark_scan(pin.as_ref());
         Ok(pin.as_ptr().cast())
     }
@@ -187,12 +187,13 @@ pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
         }
     }
 }
-pub unsafe fn sift_f2d_cache_adopt_and_commit(
-    dcx: *mut HostMemCtx,
-    parent: *mut HostMemCtx,
+pub fn sift_f2d_cache_adopt_and_commit(
+    dcx: sift_pg_base::pg::PgMemCtx<'_>,
+    parent: &HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
+    let dcx = dcx.into_raw();
     unsafe {
-        sift_pg_base::host_result!((crate::host::bindings().crt.sift_rs_r3_cache_adopt_in)(dcx, parent))?;
+        sift_pg_base::host_result!((crate::host::bindings().crt.sift_rs_r3_cache_adopt_in)(dcx, parent.as_ptr()))?;
         let mut ok = false;
         let committed = sift_pg_base::host_result!((crate::host::bindings().crt.sift_rs_r3_cache_commit)(&mut ok));
         if committed.is_err() || !ok {
@@ -201,23 +202,18 @@ pub unsafe fn sift_f2d_cache_adopt_and_commit(
         committed.map(|()| ok)
     }
 }
-pub unsafe fn sift_f2d_daymask_open_into(
-    kept: *const c_void,
-    len: u64,
+pub fn sift_f2d_daymask_open_into(
+    bytes: &[u8],
     ngranules: u32,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     out_ptr: &mut *mut c_void,
 ) {
-    unsafe {
-        *out_ptr = ptr::null_mut();
-        let bytes = sift_pg_base::guard::opt_slice(kept.cast(), len as usize);
-        if let Ok(dm) = crate::storage::meta::daymask::sift_daymask_open(bytes, ngranules) {
-            if let Ok(copy) =
-                alloc_typed_in::<crate::f2::storage::meta::daymask::SiftDaymaskC>(context_ptr(cx.as_ref()), 1, false)
-            {
-                *copy = dm;
-                *out_ptr = copy.cast();
-            }
+    *out_ptr = ptr::null_mut();
+    if let Ok(dm) = crate::storage::meta::daymask::sift_daymask_open(bytes, ngranules) {
+        if let Ok(copy) = alloc_typed_in::<crate::f2::storage::meta::daymask::SiftDaymaskC>(context_ptr(cx), 1, false)
+        {
+            unsafe { *copy = dm };
+            *out_ptr = copy.cast();
         }
     }
 }
@@ -231,12 +227,12 @@ pub unsafe fn sift_f2d_xid_cache_snap_type(cache: *const c_void) -> c_int {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_xid_horizon_value(hc: *const c_void) -> u64 {
-    unsafe { (*hc.cast::<CXidHorizonPrefix>()).horizon }
+pub fn sift_f2d_xid_horizon_value(hc: &CXidHorizonPrefix) -> u64 {
+    hc.horizon
 }
 #[inline]
-pub unsafe fn sift_f2d_xid_horizon_next(hc: *const CXidHorizonPrefix) -> u64 {
-    unsafe { (*hc.cast::<CXidHorizonPrefix>()).next }
+pub fn sift_f2d_xid_horizon_next(hc: &CXidHorizonPrefix) -> u64 {
+    hc.next
 }
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_may_hit(px: *const c_void, tix_entry: *const c_void) -> bool {
@@ -346,7 +342,13 @@ pub unsafe fn sift_f2d_granule_point_strs_try(
         })
     }
 }
-pub unsafe fn sift_f2d_pack_prefix(v: i64, is_null: bool, successor: bool, flags: u32, out: *mut u8) -> bool {
+pub fn sift_f2d_pack_prefix(
+    v: i64,
+    is_null: bool,
+    successor: bool,
+    flags: u32,
+    out: &mut [u8; sift_abi::format::SIFT_BOUND_BYTES],
+) -> bool {
     unsafe {
         use sift_pg_core::sys::root::range::{
             SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_prefix_next, sift_bound_push_key_i64,
@@ -363,7 +365,7 @@ pub unsafe fn sift_f2d_pack_prefix(v: i64, is_null: bool, successor: bool, flags
         if successor && !(sift_bound_prefix_next(&b, &mut next)) {
             return false;
         }
-        sift_bound_pack(if successor { &next } else { &b }, out);
+        sift_bound_pack(if successor { &next } else { &b }, out.as_mut_ptr());
         true
     }
 }
@@ -405,12 +407,11 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_key_bound_image(
-    image: *const u8,
-    bound_flags: *const u8,
-    nbound_keys: c_int,
+pub fn sift_f2d_key_bound_image(
+    image: &[u8; sift_abi::format::SIFT_BOUND_BYTES],
+    bound_flags: &[u8],
     upper: bool,
-    out: *mut u8,
+    out: &mut [u8; crate::f2::consts::SIFT_KEY_BYTES_MAX],
 ) {
     unsafe {
         use crate::f2::consts::SIFT_KEY_BYTES_MAX;
@@ -420,11 +421,10 @@ pub unsafe fn sift_f2d_key_bound_image(
         use sift_pg_core::sys::root::range::{SiftBound, sift_bound_unpack};
         let mut bound: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut len = 0usize;
-        if sift_bound_unpack(image, &mut bound) {
-            let nk = (bound.ncomp as usize).min(nbound_keys.max(0) as usize);
-            for k in 0..nk {
+        if sift_bound_unpack(image.as_ptr(), &mut bound) {
+            let nk = (bound.ncomp as usize).min(bound_flags.len());
+            for (k, &flags) in bound_flags.iter().take(nk).enumerate() {
                 let mut v = SiftKeyValC { p: ptr::null(), len: 0, i: 0, f: 0.0, isnull: false };
-                let flags = *bound_flags.add(k);
                 let c = sift_f2_wire::key_marks::enc::SiftKeyCol { kind: SIFT_KK_INT8, flags };
                 let (comp, value) = bound.comp(k as u32);
                 v.i = value;
@@ -432,17 +432,12 @@ pub unsafe fn sift_f2d_key_bound_image(
                 if (flags & SIFT_KEYCOL_DESC) != 0 {
                     v.i = !v.i;
                 }
-                len += sift_key_enc_val(
-                    &c,
-                    &v,
-                    sift_pg_base::guard::opt_slice_mut(out.add(len), SIFT_KEY_BYTES_MAX - len),
-                    &mut false,
-                ) as usize;
+                len += sift_key_enc_val(&c, &v, &mut out[len..SIFT_KEY_BYTES_MAX], &mut false) as usize;
             }
         }
         let fill = if upper { 0xFFu8 } else { 0u8 };
         if len < SIFT_KEY_BYTES_MAX {
-            sift_pg_base::guard::opt_slice_mut(out.add(len), SIFT_KEY_BYTES_MAX - len).fill(fill);
+            out[len..SIFT_KEY_BYTES_MAX].fill(fill);
         }
     }
 }
@@ -513,7 +508,7 @@ pub fn sift_f2d_skip_kind_is_bloom(kind: c_int) -> bool {
 }
 pub(crate) use crate::f2::storage::granule::filter::sift_r3_granule_filter_compressed_live;
 #[inline]
-pub unsafe fn sift_f2d_mf_read_all_entries_try(
+pub fn sift_f2d_mf_read_all_entries_try(
     rel: &HostRel,
     n_out: &mut c_int,
     ents_out: &mut *mut c_void,

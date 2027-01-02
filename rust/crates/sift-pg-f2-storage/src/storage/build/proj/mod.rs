@@ -15,9 +15,8 @@ pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(core::ptr::NonNull::new(rb.cast())) };
 }
 pub(crate) use crate::c::sift_host_check_interrupts as sift_r3_proj_check_interrupts_try;
-pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(spec: *const CSiftPartSpec) -> Result<(), sift_host::SiftError> {
-    let sp = unsafe { &*spec.cast::<crate::abi::sift_types::CSiftPartSpec>() };
-    if !sp.parent.is_null() {
+pub(crate) fn sift_r3_proj_assert_no_arrays_try(spec: &CSiftPartSpec) -> Result<(), sift_host::SiftError> {
+    if !spec.parent.is_null() {
         return Err(SiftError::invariant("the rows of a projection part hold no arrays"));
     }
     Ok(())
@@ -192,23 +191,26 @@ pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
     unsafe { pg_global::result(|| sift_rs_proj_cursor_progressive(&mut *c)) };
 }
 pub(crate) fn sift_rs_proj_cursor_progressive(cur: &mut ProjCursor) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_proj_assert_no_arrays_try(cur.spec.cast())?;
-        cur.state.progressive = true;
-        Ok(())
-    }
+    sift_r3_proj_assert_no_arrays_try(unsafe { &*cur.spec.cast() })?;
+    cur.state.progressive = true;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_proj_cursor_next(p_0: *mut ProjCursor, p_1: *mut *const c_void, p_2: *mut c_int) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_proj_cursor_next(p_0, p_1, p_2, out)) }
-}
-pub unsafe fn sift_rs_proj_cursor_next(
-    c: *mut ProjCursor,
-    rows_out: *mut *const c_void,
-    r_out: *mut c_int,
-    has_out: *mut bool,
-) -> Result<(), SiftError> {
     unsafe {
-        let cur = &mut *c;
+        pg_global::result_out(false, |out| {
+            if let Some((rows, r)) = sift_rs_proj_cursor_next(&mut *p_0)? {
+                write_opt(p_1, rows);
+                write_opt(p_2, r);
+                write_opt(out, true);
+            } else {
+                write_opt(out, false);
+            }
+            Ok(())
+        })
+    }
+}
+pub fn sift_rs_proj_cursor_next(cur: &mut ProjCursor) -> Result<Option<(*const c_void, c_int)>, SiftError> {
+    unsafe {
         loop {
             while !cur.one.is_null() {
                 let Some((at, row)) = cur.state.step_row() else {
@@ -216,10 +218,7 @@ pub unsafe fn sift_rs_proj_cursor_next(
                 };
                 let dead = sift_r3_proj_dv_dead(&mut cur.io, row, cur.state.backward);
                 if dead == cur.state.dead_only {
-                    write_opt(rows_out, cur.one.cast_const());
-                    write_opt(r_out, at);
-                    write_opt(has_out, true);
-                    return Ok(());
+                    return Ok(Some((cur.one.cast_const(), at)));
                 }
             }
             if !cur.one.is_null() {
@@ -228,8 +227,7 @@ pub unsafe fn sift_rs_proj_cursor_next(
                 cur.state.clear_buf();
             }
             if !load_next_impl(cur)? {
-                write_opt(has_out, false);
-                return Ok(());
+                return Ok(None);
             }
         }
     }
@@ -263,22 +261,14 @@ pub unsafe fn sift_proj_cursor_remap(c: *mut ProjCursor, remap: *const c_void) {
         cur.remap = remap;
     }
 }
-pub(crate) unsafe fn sift_proj_cursor_max_window(c: *mut ProjCursor, max_window: u16) {
-    if let Some(cur) = unsafe { c.as_mut() } {
-        cur.max_window = max_window;
-        cur.win_lo = cur.state.gn;
-    }
+pub(crate) fn sift_proj_cursor_max_window(cur: &mut ProjCursor, max_window: u16) {
+    cur.max_window = max_window;
+    cur.win_lo = cur.state.gn;
 }
-pub(crate) unsafe fn sift_proj_cursor_at_granule_end(c: *const ProjCursor) -> bool {
-    let Some(cur) = (unsafe { c.as_ref() }) else {
-        return true;
-    };
+pub(crate) fn sift_proj_cursor_at_granule_end(cur: &ProjCursor) -> bool {
     cur.one.is_null() || cur.state.one_n <= 0 || cur.state.r < 0 || cur.state.r >= cur.state.one_n
 }
-pub(crate) unsafe fn sift_proj_cursor_release_buf(c: *mut ProjCursor) {
-    let Some(cur) = (unsafe { c.as_mut() }) else {
-        return;
-    };
+pub(crate) fn sift_proj_cursor_release_buf(cur: &mut ProjCursor) {
     if !cur.one.is_null() {
         unsafe { sift_r3_proj_rowbuf_free(cur.one) };
         cur.one = ptr::null_mut();

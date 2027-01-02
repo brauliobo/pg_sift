@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_skip_query<'a>(
         let qr = &mut *query;
         qr.ent = [-1; SKIP_NKINDS + 1];
         let point = pr.op == (SIFT_COL_CMP_EQ as i32) || pr.op == (SIFT_COL_CMP_IN as i32);
-        let store = sift_f2d_col_def_store(ptr::from_ref(def).cast());
+        let store = sift_f2d_col_def_store(&*ptr::from_ref(def).cast());
         if store == (SIFT_COLS_INT as i32) {
             if pr.op < (SIFT_COL_CMP_EQ as i32) || pr.op > (SIFT_COL_CMP_NOTIN as i32) {
                 return Ok(None);

@@ -127,24 +127,22 @@ fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
     r.nan &= sift_f2_nan_passes(p.op);
 }
 fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
-    unsafe {
-        let desc = (flags & SIFT_KEY_DESC) != 0;
-        let nulls_first = (flags & SIFT_KEY_NULLS_FIRST) != 0;
-        let open_below = if desc { r.hi == i64::MAX } else { r.lo == i64::MIN };
-        let mut k = CF2KeyRange { ilo: r.lo, ihi: r.hi, null_only: r.null_only, ..CF2KeyRange::default() };
-        if r.null_only {
-            k.has_lo = sift_f2d_pack_prefix(0, true, false, flags, k.lo.as_mut_ptr());
-            k.has_hi = sift_f2d_pack_prefix(0, true, true, flags, k.hi.as_mut_ptr());
-        } else if r.ints_only {
-            let want_lo = if nulls_first { !r.nan } else { !open_below };
-            let want_hi = nulls_first || !r.nan;
-            let vlo = if desc { r.hi } else { r.lo };
-            let vhi = if desc { r.lo } else { r.hi };
-            k.has_lo = want_lo && sift_f2d_pack_prefix(vlo, false, false, flags, k.lo.as_mut_ptr());
-            k.has_hi = want_hi && sift_f2d_pack_prefix(vhi, false, true, flags, k.hi.as_mut_ptr());
-        }
-        k
+    let desc = (flags & SIFT_KEY_DESC) != 0;
+    let nulls_first = (flags & SIFT_KEY_NULLS_FIRST) != 0;
+    let open_below = if desc { r.hi == i64::MAX } else { r.lo == i64::MIN };
+    let mut k = CF2KeyRange { ilo: r.lo, ihi: r.hi, null_only: r.null_only, ..CF2KeyRange::default() };
+    if r.null_only {
+        k.has_lo = sift_f2d_pack_prefix(0, true, false, flags, &mut k.lo);
+        k.has_hi = sift_f2d_pack_prefix(0, true, true, flags, &mut k.hi);
+    } else if r.ints_only {
+        let want_lo = if nulls_first { !r.nan } else { !open_below };
+        let want_hi = nulls_first || !r.nan;
+        let vlo = if desc { r.hi } else { r.lo };
+        let vhi = if desc { r.lo } else { r.hi };
+        k.has_lo = want_lo && sift_f2d_pack_prefix(vlo, false, false, flags, &mut k.lo);
+        k.has_hi = want_hi && sift_f2d_pack_prefix(vhi, false, true, flags, &mut k.hi);
     }
+    k
 }
 fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
     unsafe {
@@ -338,7 +336,7 @@ fn range_meets(lo: &[u8], hi: &[u8], k: &CF2KeyRange) -> bool {
 }
 fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
     let mut hi = [0u8; SIFT_BOUND_BYTES];
-    let ok = unsafe { sift_f2d_pack_prefix(v, false, true, flags, hi.as_mut_ptr()) };
+    let ok = sift_f2d_pack_prefix(v, false, true, flags, &mut hi);
     ok && &hi[..] <= key
 }
 fn part_meets_list(d_lo: &[u8], d_hi: &[u8], vals: &[i64], flags: u32) -> bool {
@@ -347,7 +345,7 @@ fn part_meets_list(d_lo: &[u8], d_hi: &[u8], vals: &[i64], flags: u32) -> bool {
         return false;
     }
     let mut key = [0u8; SIFT_BOUND_BYTES];
-    unsafe { sift_f2d_pack_prefix(vals[lo], false, false, flags, key.as_mut_ptr()) };
+    sift_f2d_pack_prefix(vals[lo], false, false, flags, &mut key);
     &key[..] <= d_hi
 }
 fn key_bounds_overlap(lo: &[u8], hi: &[u8], ks: &CF2KeySet) -> bool {
@@ -356,23 +354,12 @@ fn key_bounds_overlap(lo: &[u8], hi: &[u8], ks: &CF2KeySet) -> bool {
     }
     let mut first = [0u8; SIFT_KEY_BYTES_MAX];
     let mut last = [0u8; SIFT_KEY_BYTES_MAX];
-    unsafe {
-        sift_f2d_key_bound_image(
-            lo.as_ptr(),
-            ks.bound_flags.as_ptr(),
-            c_int::from(ks.nbound_keys),
-            false,
-            first.as_mut_ptr(),
-        );
-        sift_f2d_key_bound_image(
-            hi.as_ptr(),
-            ks.bound_flags.as_ptr(),
-            c_int::from(ks.nbound_keys),
-            true,
-            last.as_mut_ptr(),
-        );
-        sift_key_plan_overlaps(&*ks.bound_plan.cast(), &first, &last)
-    }
+    let bflags = &ks.bound_flags[..usize::from(ks.nbound_keys).min(ks.bound_flags.len())];
+    let lo_arr: &[u8; SIFT_BOUND_BYTES] = lo.try_into().unwrap_or(&[0; SIFT_BOUND_BYTES]);
+    let hi_arr: &[u8; SIFT_BOUND_BYTES] = hi.try_into().unwrap_or(&[0; SIFT_BOUND_BYTES]);
+    sift_f2d_key_bound_image(lo_arr, bflags, false, &mut first);
+    sift_f2d_key_bound_image(hi_arr, bflags, true, &mut last);
+    unsafe { sift_key_plan_overlaps(&*ks.bound_plan.cast(), &first, &last) }
 }
 pub fn sift_f2_key_range_plan(f: &CSiftF2Rel, range: Option<&CF2KeyRange>, plan: &mut CSiftKeyPlan) -> bool {
     unsafe {
@@ -387,13 +374,13 @@ pub fn sift_f2_key_range_plan(f: &CSiftF2Rel, range: Option<&CF2KeyRange>, plan:
         plan.state = SIFT_KEY_PLAN_RANGES;
         plan.n = 1;
         let r0 = ptr::from_mut(plan).cast::<u8>().add(8);
-        let sflags = f.spec.sort_flags.as_ptr();
+        let sflags = &f.spec.sort_flags[..nbound.max(0) as usize];
         if rr.has_lo {
-            sift_f2d_key_bound_image(rr.lo.as_ptr(), sflags, nbound, false, r0);
+            sift_f2d_key_bound_image(&rr.lo, sflags, false, &mut *r0.cast());
             *r0.add(80) = 1;
         }
         if rr.has_hi {
-            sift_f2d_key_bound_image(rr.hi.as_ptr(), sflags, nbound, true, r0.add(40));
+            sift_f2d_key_bound_image(&rr.hi, sflags, true, &mut *r0.add(40).cast());
             *r0.add(81) = 1;
             *r0.add(82) = 0;
         }

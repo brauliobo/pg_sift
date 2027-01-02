@@ -54,7 +54,8 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
             }
             last = v;
             if kind == (SIFT_CELL_STR as i32) {
-                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), v.p, v.len);
+                let bytes = sift_pg_base::guard::opt_slice(v.p, v.len as usize);
+                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), bytes);
             } else {
                 let bits = if kind == (SIFT_CELL_INT as i32) { v.i } else { v.f.to_bits() as i64 };
                 sift_ndv_add_i64(ndv.as_deref_mut(), bits);
@@ -268,7 +269,8 @@ pub unsafe fn sift_f2_col_stats_codes(
         let mut ndv = sift_col_stats_ndv(b.as_ptr().cast::<SiftColStatsBuilder>().as_mut(), c);
         for i in 0..(dict.n as usize) {
             if (seen[i >> 6] & (1u64 << (i & 63))) != 0 {
-                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), (*dict.p.add(i)).cast::<u8>(), *dict.len.add(i));
+                let bytes = sift_pg_base::guard::opt_slice((*dict.p.add(i)).cast::<u8>(), *dict.len.add(i) as usize);
+                sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), bytes);
             }
         }
     }
@@ -290,7 +292,8 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                 let dr = &*d;
                 let mut ndv = sift_col_stats_ndv(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int);
                 for i in 0..(dr.n as usize) {
-                    sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
+                    let bytes = sift_pg_base::guard::opt_slice((*dr.p.add(i)).cast::<u8>(), *dr.len.add(i) as usize);
+                    sift_f2d_ndv_add_bytes(ndv.as_deref_mut(), bytes);
                 }
                 sift_col_stats_set_ndv_exact(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int, dr.n);
             }

@@ -62,17 +62,8 @@ pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
     unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc.cast(), xid) }
 }
 #[inline]
-pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
-    unsafe {
-        core::ptr::from_mut(
-            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(sift_pg_base::guard::opt_slice(
-                tids,
-                n.max(0) as usize,
-            ))
-            .leak(),
-        )
-        .cast()
-    }
+pub fn sift_f2d_pdel_idx_build(tids: &[u64]) -> *mut c_void {
+    unsafe { core::ptr::from_mut(crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids).leak()).cast() }
 }
 pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
@@ -119,17 +110,8 @@ pub unsafe fn sift_f2d_spec_int_keys(spec: *const sift_abi::handles::SiftAggSpec
     unsafe { crate::f2::storage::l0::rowbuf::spec_int_keys(&*spec.cast()) }
 }
 #[inline]
-pub unsafe fn sift_f2d_ndv_add_bytes(
-    ndv: Option<&mut crate::storage::meta::stats::SiftNdvSketch>,
-    p: *const u8,
-    len: u32,
-) {
-    if len > 0 && p.is_null() {
-        return;
-    }
-    unsafe {
-        crate::f2::storage::meta::stats::sift_ndv_add_bytes(ndv, sift_pg_base::guard::opt_slice(p.cast(), len as usize))
-    };
+pub fn sift_f2d_ndv_add_bytes(ndv: Option<&mut crate::storage::meta::stats::SiftNdvSketch>, bytes: &[u8]) {
+    crate::storage::meta::stats::sift_ndv_add_bytes(ndv, bytes);
 }
 pub(crate) use crate::f2::storage::granule::part::sift_part_add_section;
 #[inline]

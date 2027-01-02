@@ -162,9 +162,10 @@ pub fn sift_rs_part_try_seal(
     d: &mut CPartDesc,
     hc: Option<&mut sift_abi::handles::SiftXidHorizonCache>,
 ) -> Result<bool, sift_host::SiftError> {
-    let hc = hc.map_or(ptr::null_mut(), |h| h.as_ptr().cast());
+    let Some(hc) = hc else { return Ok(false) };
+    let hc: *mut core::ffi::c_void = hc.as_ptr().cast();
     unsafe {
-        let horizon = sift_f2d_xid_horizon_value(hc);
+        let horizon = sift_f2d_xid_horizon_value(&*hc.cast());
         if !sift_part_seal_due(d, horizon) {
             return Ok(false);
         }
@@ -247,7 +248,7 @@ pub fn sift_rs_part_count_visible(
                     seen.push(rec.tid & SIFT_PD_TID_MASK);
                 }
             }
-            if seen.is_empty() { ptr::null_mut() } else { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int) }
+            if seen.is_empty() { ptr::null_mut() } else { sift_f2d_pdel_idx_build(&seen) }
         } else {
             ptr::null_mut()
         };

@@ -222,20 +222,16 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
         let kinds = raw_slice(layout_ref.spec.kinds, layout_ref.spec.ncols.max(0) as usize);
         let tight_mem = budget <= 2 * 1024 * 1024;
         if tight_mem {
-            sift_proj_cursor_max_window(cursor, 1024);
+            sift_proj_cursor_max_window(&mut *cursor, 1024);
         }
         let mut rows = new_rows(&*layout.cast())?;
         let mut runs: Vec<SpilledRun> = Vec::new();
         let mut cells = vec![CSiftCell::default(); kinds.len().max(1)];
         let run_res: Result<(), SiftError> = (|| {
             loop {
-                let mut src_rb = ptr::null();
-                let mut r: c_int = 0;
-                let mut has = false;
-                sift_rs_proj_cursor_next(cursor, &mut src_rb, &mut r, &mut has)?;
-                if !has {
+                let Some((src_rb, r)) = sift_rs_proj_cursor_next(&mut *cursor)? else {
                     break;
-                }
+                };
                 let Some((tid, key)) = write.eval(base, spec, layout_ref, build, &*src_rb.cast(), r, &mut cells)?
                 else {
                     continue;
@@ -249,10 +245,10 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     spill_run_impl(&mut rows, layout, kinds, budget, &mut runs)?;
                 }
                 sift_r3_pa_rowbuf_add_try(&mut *rows, tid, FROZEN_TRANSACTION_ID, key.as_ptr(), cells.as_ptr())?;
-                if sift_proj_cursor_at_granule_end(cursor) {
+                if sift_proj_cursor_at_granule_end(&*cursor) {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= (scan_budget * 3) / 4 {
-                        sift_proj_cursor_release_buf(cursor);
+                        sift_proj_cursor_release_buf(&mut *cursor);
                         sift_r3_pa_mem_release(budget);
                         spill_run_impl(&mut rows, layout, kinds, budget, &mut runs)?;
                     }

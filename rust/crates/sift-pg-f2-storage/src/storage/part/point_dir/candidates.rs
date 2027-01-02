@@ -84,7 +84,7 @@ fn leaf_pred<'a>(
         if dr.lane != 0 && !sift_f2d_col_def_net_lane(d.cast()) {
             return None;
         }
-        if sift_f2d_col_def_is_wide(d.cast()) {
+        if sift_f2d_col_def_is_wide(&*d.cast()) {
             return None;
         }
         if dr.store != SIFT_COLS_INT

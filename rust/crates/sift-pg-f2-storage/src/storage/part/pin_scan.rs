@@ -82,9 +82,7 @@ fn class_blocks_pred(cls: &ExcClassEntry, def: Option<&CColDef>, pred: Option<&C
         SIFT_COL_CMP_EQ | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE | SIFT_COL_CMP_IN => {}
         _ => return true,
     }
-    let (col_type, store) = unsafe {
-        (sift_f2d_col_def_type(ptr::from_ref(def).cast()), sift_f2d_col_def_store(ptr::from_ref(def).cast()))
-    };
+    let (col_type, store) = (sift_f2d_col_def_type(def), sift_f2d_col_def_store(def));
     if col_type == (SIFT_COLT_BOOL as i32) {
         return (cls.tag_mask & ((1u16 << SIFT_COLTAG_BOOLEAN) | (1u16 << SIFT_COLTAG_UNKNOWN))) != 0
             || (cls.flags & EXC_CLS_WIDE_BLOB) != 0;
@@ -466,7 +464,8 @@ pub unsafe fn sift_rs_f2_pin_daymask<'a>(
                 let kept = McxtRef::from_raw(state.cx).copy_slice(&blob)?.into_raw();
                 let (cx, ng) = (state.cx, crate::f2::storage::granule::part::part_ngranules(&*part));
                 let mut dm_ptr = ptr::null_mut();
-                sift_f2d_daymask_open_into(kept.cast(), len, ng, cx, &mut dm_ptr);
+                let kept_slice = sift_pg_base::guard::opt_slice(kept.cast(), len as usize);
+                sift_f2d_daymask_open_into(kept_slice, ng, cx.as_ref(), &mut dm_ptr);
                 if !dm_ptr.is_null() {
                     state.daymask = dm_ptr;
                 }
