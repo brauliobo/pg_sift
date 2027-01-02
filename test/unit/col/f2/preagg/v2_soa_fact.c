@@ -254,6 +254,24 @@ build_legacy_v8_soa_slice(const SiftPreaggCubeDesc *cd, const void *cells, uint3
 	pfree(pres);
 }
 
+typedef struct UnpackIntoArgs
+{
+	const SiftPreaggCubeDesc *cd;
+	const void *wire;
+	uint64		wlen;
+	SiftPartBuf *decoded;
+	uint32	   *ncells;
+	bool		ok;
+} UnpackIntoArgs;
+
+static void
+unpack_into_try(void *arg)
+{
+	UnpackIntoArgs *a = (UnpackIntoArgs *) arg;
+
+	a->ok = sift_preagg_soa_gran_unpack_into(a->cd, a->wire, a->wlen, a->decoded, a->ncells);
+}
+
 static void
 test_soa_v8_float_fact_compat(void)
 {
@@ -482,9 +500,20 @@ test_soa_v8_float_fact_compat(void)
 	/* 5. Truncated new_wire must fail cleanly without crashing or leaking */
 	for (uint64 cut = 1; cut < new_wire.len; cut += Max((uint64) 1, new_wire.len / 23u))
 	{
+		UnpackIntoArgs args = {
+			.cd = &cd,
+			.wire = new_wire.data,
+			.wlen = cut,
+			.decoded = &decoded,
+			.ncells = &ncells,
+			.ok = true,
+		};
+
 		decoded.len = 0;
 		ncells = 0;
-		SIFT_CHECK(!sift_preagg_soa_gran_unpack_into(&cd, new_wire.data, cut, &decoded, &ncells));
+		SIFT_CHECKF(!pgshim_try(unpack_into_try, &args) && pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED,
+					"cut=%llu ok=%d sqlstate=%d msg=%s",
+					(unsigned long long) cut, args.ok, pgshim_sqlstate, pgshim_errmsg);
 	}
 
 	sift_part_buf_free(&raw);
