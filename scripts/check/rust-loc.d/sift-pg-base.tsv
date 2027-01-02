@@ -1,4 +1,4 @@
-14579
+14620
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -26,3 +26,5 @@
 +3	sql: refuse a result row whose column count does not match
 +1	storage: write/maintain: speed up relation cache, quarantine, rowbuf and preagg hot paths
 +111	postgres: rt: port and delete reset.c and port 17 sql.c helpers to Rust
++2	query/plan RLS cache, zero-alloc any_output_child, and StarDimView value fast path
++39	planner exprs fast paths and FxBuildHasher

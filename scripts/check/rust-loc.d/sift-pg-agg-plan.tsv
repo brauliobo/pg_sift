@@ -1,4 +1,4 @@
-181194
+181226
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -25,3 +25,5 @@
 +17	fix mutator fault names and short-circuit flag pointer
 +93	postgres: plan: port ile field readers and delete rescan.c, path/table.c, and maint/worker.c
 +3	agg-plan: scope/order/hybrid/ile: drop 34 more unsafe blocks and type json_order externs
++30	query/plan RLS cache, zero-alloc any_output_child, and StarDimView value fast path
++2	planner exprs fast paths and FxBuildHasher

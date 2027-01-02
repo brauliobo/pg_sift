@@ -1,2 +1,3 @@
-5207
+5208
 +15	planner: compare scope summaries with stored aggregates across partial months
++1	planner exprs fast paths and FxBuildHasher
