@@ -4418,6 +4418,9 @@ VALUE(NOTICE, 18)
 #ifdef NUMERICOID
 VALUE(NUMERICOID, 1700)
 #endif
+#ifdef Natts_pg_class
+VALUE(Natts_pg_class, 33)
+#endif
 #ifdef NoLock
 VALUE(NoLock, 0)
 #endif

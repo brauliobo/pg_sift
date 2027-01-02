@@ -1,3 +1,4 @@
+mod memo;
 mod ops;
 pub(super) use ops::SCOPE_PG;
 
@@ -76,14 +77,14 @@ pub(super) struct SiftScopeRelC {
 }
 #[repr(C)]
 pub(super) struct SiftScopeSpecC {
-    key_name: *mut c_char,
-    fk: *mut c_char,
-    rel: SiftScopeRelC,
-    joined: *mut SiftScopeRelC,
-    via: *mut SiftScopeRelC,
-    cols: *mut List,
-    max_multiplicity: f64,
-    text: *mut c_char,
+    pub(super) key_name: *mut c_char,
+    pub(super) fk: *mut c_char,
+    pub(super) rel: SiftScopeRelC,
+    pub(super) joined: *mut SiftScopeRelC,
+    pub(super) via: *mut SiftScopeRelC,
+    pub(super) cols: *mut List,
+    pub(super) max_multiplicity: f64,
+    pub(super) text: *mut c_char,
 }
 #[repr(C)]
 pub(super) struct ScopeSpecsRaw {
@@ -178,12 +179,6 @@ unsafe extern "C-unwind" {
     static mut sift_plan_work: *mut SiftPlanWork;
     fn sift_pg_progress_save(cmd: *mut c_int, target: *mut Oid, params: *mut i64);
     pub(super) fn sift_f2s3_jrnl_visit(tag: c_int, count: u32);
-    pub(super) fn sift_pg_f1_col_set_option(
-        ptr: *mut RawVoid,
-        name: *mut RawVoid,
-        value: *mut RawVoid,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
 }
 
 #[inline]

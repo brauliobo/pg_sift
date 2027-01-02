@@ -12,7 +12,6 @@ postgres/am/col/granule.c	postgres/am/col/jitter.c
 =======
 postgres/am/col/granule.c	postgres/am/col/jitter.c
 >>>>>>> 506e5aa9e6f (postgres: rt: port text_host.c BM25 runtime leaves to Rust and delete text_host.c)
-postgres/am/scope/memo.c	postgres/am/col/jitter.c
 postgres/rt/session.c	-
 postgres/am/col/jitter.c	postgres/am/col/jitter.c
 postgres/rt/err.c	postgres/buf/page/write.c

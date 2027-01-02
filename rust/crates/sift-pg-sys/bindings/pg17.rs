@@ -7493,6 +7493,13 @@ unsafe extern "C-unwind" {
     pub fn getmissingattr(tupleDesc: TupleDesc, attnum: ::core::ffi::c_int, isnull: *mut bool) -> Datum;
     pub fn heap_copytuple(tuple: HeapTuple) -> HeapTuple;
     pub fn heap_form_tuple(tupleDescriptor: TupleDesc, values: *const Datum, isnull: *const bool) -> HeapTuple;
+    pub fn heap_modify_tuple(
+        tuple: HeapTuple,
+        tupleDesc: TupleDesc,
+        replValues: *const Datum,
+        replIsnull: *const bool,
+        doReplace: *const bool,
+    ) -> HeapTuple;
     pub fn heap_deform_tuple(tuple: HeapTuple, tupleDesc: TupleDesc, values: *mut Datum, isnull: *mut bool);
     pub fn heap_freetuple(htup: HeapTuple);
     pub fn heap_form_minimal_tuple(
@@ -7675,6 +7682,14 @@ unsafe extern "C-unwind" {
     pub fn WaitForParallelWorkersToAttach(pcxt: *mut ParallelContext);
     pub fn WaitForParallelWorkersToFinish(pcxt: *mut ParallelContext);
     pub fn DestroyParallelContext(pcxt: *mut ParallelContext);
+    pub fn transformRelOptions(
+        oldOptions: Datum,
+        defList: *mut List,
+        namspace: *const ::core::ffi::c_char,
+        validnsps: *mut *mut ::core::ffi::c_char,
+        acceptOidsOff: bool,
+        isReset: bool,
+    ) -> Datum;
     pub fn build_reloptions(
         reloptions: Datum,
         validate: bool,
@@ -7683,6 +7698,7 @@ unsafe extern "C-unwind" {
         relopt_elems: *const relopt_parse_elt,
         num_relopt_elems: ::core::ffi::c_int,
     ) -> *mut ::core::ffi::c_void;
+    pub fn index_reloptions(amoptions: amoptions_function, reloptions: Datum, validate: bool) -> *mut bytea;
     pub fn toast_get_compression_id(attr: *mut varlena) -> ToastCompressionId;
     pub static mut pgBufferUsage: BufferUsage;
     pub static mut pgWalUsage: WalUsage;
@@ -8230,6 +8246,7 @@ unsafe extern "C-unwind" {
     pub fn make_and_qual(qual1: *mut Node, qual2: *mut Node) -> *mut Node;
     pub fn make_ands_explicit(andclauses: *mut List) -> *mut Expr;
     pub fn make_ands_implicit(clause: *mut Expr) -> *mut List;
+    pub fn makeDefElem(name: *mut ::core::ffi::c_char, arg: *mut Node, location: ::core::ffi::c_int) -> *mut DefElem;
     pub fn exprType(expr: *const Node) -> Oid;
     pub fn exprTypmod(expr: *const Node) -> int32;
     pub fn strip_implicit_coercions(node: *mut Node) -> *mut Node;
@@ -9474,6 +9491,7 @@ pub const NAMEDATALEN: i32 = 64;
 pub const NAMEOID: Oid = 19;
 pub const NOTICE: i32 = 18;
 pub const NUMERICOID: Oid = 1700;
+pub const Natts_pg_class: i32 = 33;
 pub const NoLock: i32 = 0;
 pub const OIDOID: Oid = 26;
 pub const OUTER_VAR: i32 = -2;

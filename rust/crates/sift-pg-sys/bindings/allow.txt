@@ -2212,3 +2212,9 @@ pg_enc
 pg_verify_mbstr
 GetConfigOption
 pg_regex_t
+transformRelOptions
+index_reloptions
+makeDefElem
+InplaceUpdateTupleLock
+Natts_pg_class
+heap_modify_tuple

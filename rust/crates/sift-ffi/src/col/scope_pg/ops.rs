@@ -10,7 +10,7 @@ use sift_pg_f1::conn::SiftConnKeysC as F1ConnKeysC;
 
 sift_pg_base::pg_plain_fns! {
     sift_sc_set_option(index: *mut HostRel, text: *const c_char, eb: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus => {
-        sift_pg_f1_col_set_option(index.cast(), c"scope".as_ptr().cast_mut().cast(), text.cast_mut().cast(), eb)
+        super::memo::sift_pg_f1_col_set_option(index.cast(), c"scope".as_ptr().cast_mut().cast(), text.cast_mut().cast(), eb)
     };
     make_def_elem(name: *const c_char, val: *const c_char) -> *mut RawVoid => {
         let d = palloc0(size_of::<DefElem>()).cast::<DefElem>();

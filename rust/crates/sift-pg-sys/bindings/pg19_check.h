@@ -4453,6 +4453,9 @@ VALUE(INTERNALOID, 2281)
 #ifdef INTERVALOID
 VALUE(INTERVALOID, 1186)
 #endif
+#ifdef InplaceUpdateTupleLock
+VALUE(InplaceUpdateTupleLock, 7)
+#endif
 #ifdef Int8LessOperator
 VALUE(Int8LessOperator, 412)
 #endif
@@ -4542,6 +4545,9 @@ VALUE(NOTICE, 18)
 #endif
 #ifdef NUMERICOID
 VALUE(NUMERICOID, 1700)
+#endif
+#ifdef Natts_pg_class
+VALUE(Natts_pg_class, 34)
 #endif
 #ifdef NoLock
 VALUE(NoLock, 0)
