@@ -103,8 +103,8 @@ pub(crate) unsafe fn open_sources(
     Ok(())
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) close_sources(srcs: &mut CFuseParSrcs) => { for i in 0..srcs.nsrc.max(0) as usize { let source = &mut *srcs.src.add(i); sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut *srcs.meta_open.add(i)) { res = res.and(sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i))); } (*srcs.readers.add(i)).close(); } srcs.nsrc = 0; };
-    fuse_finish_cx(srcs: &mut CFuseParSrcs, prev: sift_pg_base::pg::PgMcxtGuard, scx: &HostMemCtx, release_os: bool,) -> Result<(), sift_host::SiftError> => { close_sources(srcs); drop(prev); if release_os { sift_pg_mem_delete_release(scx.as_ptr()) } else { host_mcxt_delete(scx.as_ptr()) } };
+    pub(crate) close_sources(srcs: &mut CFuseParSrcs) -> Result<(), sift_host::SiftError> => { let mut res = Ok(()); for i in 0..srcs.nsrc.max(0) as usize { let source = &mut *srcs.src.add(i); sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut *srcs.meta_open.add(i)) { res = res.and(sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i))); } (*srcs.readers.add(i)).close(); } srcs.nsrc = 0; res };
+    fuse_finish_cx(srcs: &mut CFuseParSrcs, prev: sift_pg_base::pg::PgMcxtGuard, scx: &HostMemCtx, release_os: bool,) -> Result<(), sift_host::SiftError> => { let close_r = close_sources(srcs); drop(prev); let del_r = if release_os { sift_pg_mem_delete_release(scx.as_ptr()) } else { host_mcxt_delete(scx.as_ptr()) }; close_r.and(del_r) };
 }
 unsafe fn fuse_run_scopes(
     h_ptr: *mut CFuseHdr,
