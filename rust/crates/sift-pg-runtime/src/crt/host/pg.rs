@@ -159,11 +159,10 @@ pg_ptr_actions! {
     sift_crt_pg_read_view(p0: *mut sift_abi::HostRel) -> *mut SiftDirSnapshot;
     sift_crt_pg_tbm_begin(p0: *mut TIDBitmap) -> *mut u8;
 }
+pub(crate) use sift_pg_base::pg::bounds::{sift_crt_pg_phase_count, sift_crt_pg_resource_count};
 pg_queries! { safe;
     sift_crt_pg_track_lookup();
     sift_crt_pg_notices();
-    sift_crt_pg_phase_count();
-    sift_crt_pg_resource_count();
     sift_crt_pg_progress_slots();
     sift_crt_pg_bounds_version();
     sift_crt_pg_agg_phase();
@@ -196,8 +195,6 @@ pg_queries! {
 }
 pg_ptr_queries! { safe;
     sift_crt_pg_bounds_digest() -> *const c_char;
-    sift_crt_pg_phases() -> *const u8;
-    sift_crt_pg_resources() -> *const u8;
     sift_crt_pg_labels() -> *const u8;
     sift_crt_pg_module_version() -> *const c_char;
     #[cfg(feature = "testing")]

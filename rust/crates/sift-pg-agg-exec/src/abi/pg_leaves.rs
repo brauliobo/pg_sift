@@ -120,7 +120,15 @@ pub fn fast_flags(es: &PgExplainState) -> u64 {
     u64::from(es.verbose()) | (u64::from(es.analyze()) << 1)
 }
 pub fn fast_grant(budget: &crate::abi::par::CSiftParMemBudget) -> u64 {
-    unsafe { sift_fast_grant((budget as *const crate::abi::par::CSiftParMemBudget).cast_mut().cast()) }
+    let reserved = budget.reserved_bytes.load(core::sync::atomic::Ordering::Relaxed);
+    let shared = reserved.wrapping_sub(budget.leader_bytes);
+    let rem = budget.total_budget.saturating_sub(shared).saturating_sub(budget.leader_bytes);
+    let consumers = u64::from(budget.slots.load(core::sync::atomic::Ordering::Relaxed));
+    if consumers == 0 {
+        return 0;
+    }
+    let grant = rem / consumers;
+    if grant >= sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES { grant } else { 0 }
 }
 pub fn fast_relation(rel: &HostRel) -> [u64; 4] {
     // SAFETY: `rel` is a live `RelationData` with non-null `rd_rel`.
@@ -184,7 +192,7 @@ pub fn phase_visit(idx: u64) {
     fast_phase(idx);
 }
 pub fn fast_phase(idx: u64) -> u64 {
-    unsafe { sift_pg_base::pg::externs::sift_fast_phase(idx) }
+    sift_pg_base::pg::fast_phase(idx)
 }
 pub use sift_pg_base::pg::{
     check_interrupts, palloc_checked as palloc, palloc0_checked as palloc0, pstrdup_checked as alloc_null_safe_cstr,

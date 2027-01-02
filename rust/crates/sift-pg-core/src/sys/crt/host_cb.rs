@@ -3,10 +3,6 @@ use core::ffi::c_int;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-sift_pg_base::pg_status! {
-    pub fn sift_agg_pg_children(node: u64, kind: c_int, flags: c_int, skip_const_list: bool, out: *mut u64, cap: c_int, n_out: *mut c_int);
-}
-
 #[inline]
 fn ast_result(call: impl FnOnce(&mut u64, &mut SiftErrBuf) -> SiftStatus) -> Result<u64, SiftError> {
     let mut out = 0;
@@ -215,9 +211,5 @@ pub fn pg_children_into(
     skip_const_list: bool,
     buf: &mut [u64],
 ) -> Result<usize, SiftError> {
-    let mut n = 0;
-    call_host(|eb| unsafe {
-        sift_agg_pg_children(node, kind, flags, skip_const_list, buf.as_mut_ptr(), buf.len() as i32, &mut n, eb)
-    })?;
-    Ok(n as usize)
+    sift_pg_base::pg::tree::pg_children_into(node, kind, flags, skip_const_list, buf)
 }

@@ -3,7 +3,7 @@ pub use crate::pg::externs::{
     index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{PwtScopeUsage, SiftAggRelSource, SiftParMemBudget};
+use sift_abi::handles::{PwtScopeUsage, SiftAggRelSource};
 use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
@@ -56,7 +56,6 @@ unsafe extern "C" {
     ) -> u64;
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_fast_grant(b: *mut SiftParMemBudget) -> u64;
     pub fn sift_pwt_log(level: c_int, message: *const c_char);
     pub fn sift_pwt_error(code: c_int, message: *const c_char, detail: *const c_char, hint: *const c_char);
     pub fn sift_pwt_invariant(message: *const c_char);

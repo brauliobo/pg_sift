@@ -17,7 +17,7 @@ use crate::crt::progress_ops::sift_rs_r3_progress_set_waiting;
 use crate::crt::vis_dsm;
 use crate::csys::dsmreg_entry::sift_dsm_find;
 use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -41,19 +41,7 @@ unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
-/// The declared phases and resources of C.
-unsafe fn static_table<T>(ptr: *const T, count: u64) -> &'static [T] {
-    // SAFETY: C gives its static table and the number of its rows.
-    unsafe { sift_pg_base::guard::opt_slice(ptr, count as usize) }
-}
-fn phases() -> &'static [CSiftPhase] {
-    // SAFETY: C gives its static table and the number of its rows.
-    unsafe { static_table(pg::sift_crt_pg_phases().cast(), pg::sift_crt_pg_phase_count()) }
-}
-fn resources() -> &'static [CSiftResource] {
-    // SAFETY: as above.
-    unsafe { static_table(pg::sift_crt_pg_resources().cast(), pg::sift_crt_pg_resource_count()) }
-}
+use sift_pg_base::pg::bounds::{phases, resources};
 #[cfg(feature = "testing")]
 fn record_phase_visit(which: usize) {
     const CRT_PHASE_NAMES: [&[u8]; 30] = [
@@ -125,58 +113,7 @@ macro_rules! test_setting {
         value
     }};
 }
-/// A string of a static table of C.
-#[repr(transparent)]
-#[derive(Copy, Clone)]
-pub(crate) struct StaticStr(*const c_char);
-impl StaticStr {
-    pub(crate) fn get(self) -> Option<&'static CStr> {
-        // SAFETY: C fills its tables with null or string literals.
-        (!self.0.is_null()).then(|| unsafe { CStr::from_ptr(self.0) })
-    }
-    pub(crate) fn text(self) -> &'static CStr {
-        self.get().unwrap_or_default()
-    }
-    pub(crate) const fn as_ptr(self) -> *const c_char {
-        self.0
-    }
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftPhase {
-    pub id: StaticStr,
-    pub budget: c_int,
-    pub windows: u64,
-    pub operation: StaticStr,
-    pub phase: StaticStr,
-    pub source: StaticStr,
-    pub test_id: StaticStr,
-    pub fixture: StaticStr,
-    pub entry: StaticStr,
-    pub site: StaticStr,
-    pub dimensions: StaticStr,
-    pub variant: StaticStr,
-    pub participants: StaticStr,
-    pub lifecycle: StaticStr,
-    pub pass: StaticStr,
-    pub owners: StaticStr,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftResource {
-    pub phase: c_int,
-    pub unit: c_int,
-    pub kind: c_int,
-    pub unit_name: StaticStr,
-    pub kind_name: StaticStr,
-    pub reduction: c_int,
-    pub role: c_int,
-    pub id: StaticStr,
-    pub expression: StaticStr,
-    pub action: StaticStr,
-    pub site: StaticStr,
-    pub limits: StaticStr,
-}
+pub(crate) use sift_pg_base::pg::bounds::{CSiftPhase, CSiftResource, StaticStr};
 super::host_fns! {
     pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_parent).cast::<*const HostMemCtx>().read().as_ref() };
     pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_firstchild).cast::<*const HostMemCtx>().read().as_ref() };

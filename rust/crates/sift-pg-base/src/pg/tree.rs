@@ -299,3 +299,193 @@ pub fn reads_secured<'a>(query: Query<'a>, secured: &mut impl FnMut(Query<'a>, E
     };
     Ok(query.has_sub_links() && any_query_child(query, QueryWalk::Expressions, &mut sublinks)?)
 }
+
+struct ChildBuf<'a> {
+    out: &'a mut [u64],
+    n: usize,
+}
+
+impl ChildBuf<'_> {
+    #[inline]
+    fn push(&mut self, ptr: *const Node) {
+        if !ptr.is_null() {
+            if self.n < self.out.len() {
+                self.out[self.n] = ptr.addr() as u64;
+            }
+            self.n += 1;
+        }
+    }
+}
+
+unsafe extern "C-unwind" fn collect_child_walker(n: *mut Node, ctx: *mut c_void) -> bool {
+    if !n.is_null() {
+        // SAFETY: `ctx` points to our live `ChildBuf`.
+        unsafe { (&mut *ctx.cast::<ChildBuf<'_>>()).push(n) };
+    }
+    false
+}
+
+unsafe fn is_const_array(n: *const Node) -> bool {
+    // SAFETY: `n` is a non-null PG `Node`.
+    unsafe {
+        if (*n).type_ != NodeTag::T_ArrayExpr {
+            return false;
+        }
+        let arr = &*n.cast::<sys::ArrayExpr>();
+        if arr.multidims {
+            return false;
+        }
+        for elem in PgListRef::<Node>::from_raw(arr.elements.cast()).iter().flatten() {
+            if (*elem.as_ptr()).type_ != NodeTag::T_Const {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+unsafe fn collect_rte_fields(rte: *const sys::RangeTblEntry, flags: c_int, b: &mut ChildBuf<'_>) -> bool {
+    if rte.is_null() {
+        return true;
+    }
+    // SAFETY: `rte` is a valid PG `RangeTblEntry`.
+    unsafe {
+        let r = &*rte;
+        if flags & sys::QTW_EXAMINE_RTES_BEFORE != 0 {
+            b.push(rte.cast());
+        }
+        match r.rtekind {
+            RTEKind::RTE_RELATION => b.push(r.tablesample.cast()),
+            RTEKind::RTE_SUBQUERY => {
+                if flags & sys::QTW_IGNORE_RT_SUBQUERIES == 0 {
+                    b.push(r.subquery.cast());
+                }
+            }
+            RTEKind::RTE_JOIN => {
+                if flags & sys::QTW_IGNORE_JOINALIASES == 0 {
+                    b.push(r.joinaliasvars.cast());
+                }
+            }
+            RTEKind::RTE_FUNCTION => b.push(r.functions.cast()),
+            RTEKind::RTE_TABLEFUNC => b.push(r.tablefunc.cast()),
+            RTEKind::RTE_VALUES => b.push(r.values_lists.cast()),
+            RTEKind::RTE_CTE | RTEKind::RTE_RESULT => {}
+            k if k.0 == 7 => {} // RTE_NAMEDTUPLESTORE
+            _ => return false,
+        }
+        b.push(r.securityQuals.cast());
+        if flags & sys::QTW_EXAMINE_RTES_AFTER != 0 {
+            b.push(rte.cast());
+        }
+        true
+    }
+}
+
+unsafe fn collect_query_fields(q: *const sys::Query, flags: c_int, b: &mut ChildBuf<'_>) -> bool {
+    // SAFETY: `q` is a valid PG `Query`.
+    unsafe {
+        let q = &*q;
+        if q.commandType != CmdType::CMD_SELECT {
+            return false;
+        }
+        #[cfg(not(feature = "pg17"))]
+        if q.hasGroupRTE && flags & sys::QTW_IGNORE_GROUPEXPRS == 0 {
+            return false;
+        }
+        b.push(q.targetList.cast());
+        b.push(q.jointree.cast());
+        b.push(q.setOperations.cast());
+        b.push(q.havingQual.cast());
+        b.push(q.limitOffset.cast());
+        b.push(q.limitCount.cast());
+        b.push(q.windowClause.cast());
+        if flags & sys::QTW_EXAMINE_SORTGROUP != 0 {
+            b.push(q.distinctClause.cast());
+            b.push(q.groupClause.cast());
+            b.push(q.sortClause.cast());
+        }
+        if flags & sys::QTW_IGNORE_CTE_SUBQUERIES == 0 {
+            b.push(q.cteList.cast());
+        }
+        if flags & sys::QTW_IGNORE_RANGE_TABLE == 0 {
+            for rte in PgListRef::<sys::RangeTblEntry>::from_raw(q.rtable.cast()).iter().flatten() {
+                if !collect_rte_fields(rte.as_ptr(), flags, b) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// Collects direct child pointers of a PG AST node (`kind`: 0=expr, 1=query, 2=rte, 3=rtable) into `buf`.
+pub fn pg_children_into(
+    node: u64,
+    kind: i32,
+    flags: i32,
+    skip_const_list: bool,
+    buf: &mut [u64],
+) -> Result<usize, SiftError> {
+    let n: *mut Node = core::ptr::with_exposed_provenance_mut(node as usize);
+    if n.is_null() {
+        return Ok(0);
+    }
+    let mut b = ChildBuf { out: buf, n: 0 };
+    // SAFETY: `n` is a live PG AST node matching `kind`.
+    unsafe {
+        let tag = (*n).type_;
+        if (kind == 0 && matches!(tag, NodeTag::T_Var | NodeTag::T_Const | NodeTag::T_Param))
+            || (skip_const_list && is_const_array(n))
+        {
+            return Ok(0);
+        }
+        let fast_ok = if sys::InterruptPending == 0 {
+            match kind {
+                1 => collect_query_fields(n.cast(), flags, &mut b),
+                2 => collect_rte_fields(n.cast(), flags, &mut b),
+                3 => {
+                    let mut ok = true;
+                    for rte in PgListRef::<sys::RangeTblEntry>::from_raw(n.cast()).iter().flatten() {
+                        if !collect_rte_fields(rte.as_ptr(), flags, &mut b) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    ok
+                }
+                _ => false,
+            }
+        } else {
+            false
+        };
+        if fast_ok {
+            return Ok(b.n);
+        }
+        b.n = 0;
+        super::check_interrupts()?;
+        let ctx = (&raw mut b).cast::<c_void>();
+        super::pg_try_call(|| {
+            sys::check_stack_depth();
+            match kind {
+                0 => {
+                    let _ = sys::expression_tree_walker_impl(n, Some(collect_child_walker), ctx);
+                }
+                1 => {
+                    let _ = sys::query_tree_walker_impl(n.cast(), Some(collect_child_walker), ctx, flags);
+                }
+                2 => {
+                    let _ = sys::range_table_entry_walker_impl(n.cast(), Some(collect_child_walker), ctx, flags);
+                }
+                3 => {
+                    for rte in PgListRef::<sys::RangeTblEntry>::from_raw(n.cast()).iter().flatten() {
+                        if sys::range_table_entry_walker_impl(rte.as_ptr(), Some(collect_child_walker), ctx, flags) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        })?;
+        Ok(b.n)
+    }
+}

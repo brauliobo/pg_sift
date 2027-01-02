@@ -1,7 +1,4 @@
-use super::cache_prog::{
-    CSiftPhase, CSiftResource, sift_r3_host_phase_visit, sift_r3_host_prog_phase_count,
-    sift_r3_host_prog_resource_count,
-};
+use super::cache_prog::{CSiftPhase, CSiftResource, sift_r3_host_phase_visit, sift_r3_host_prog_resource_count};
 use super::pg;
 use crate::crt::host::cache_prog::StaticStr;
 use crate::crt::host::leaf::op;
@@ -72,19 +69,11 @@ pub(super) fn io_byte_name(i: usize) -> Option<&'static CStr> {
 }
 #[inline]
 pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
-    unsafe {
-        let ptr = pg::sift_crt_pg_phases().cast::<CSiftPhase>();
-        let len = sift_r3_host_prog_phase_count() as usize;
-        sift_pg_base::guard::opt_slice(ptr, len)
-    }
+    sift_pg_base::pg::bounds::phases()
 }
 #[inline]
 pub(crate) fn resources_slice() -> &'static [CSiftResource] {
-    unsafe {
-        let ptr = pg::sift_crt_pg_resources().cast::<CSiftResource>();
-        let len = sift_r3_host_prog_resource_count() as usize;
-        sift_pg_base::guard::opt_slice(ptr, len)
-    }
+    sift_pg_base::pg::bounds::resources()
 }
 #[inline]
 fn res_labels_slice() -> &'static [CResLabels] {

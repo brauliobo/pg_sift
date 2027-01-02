@@ -16,6 +16,8 @@ pub mod ast;
 #[cfg(feature = "host-pg")]
 pub mod borrow;
 #[cfg(feature = "host-pg")]
+pub mod bounds;
+#[cfg(feature = "host-pg")]
 pub mod budget;
 #[cfg(feature = "host-pg")]
 pub mod buf;
@@ -155,6 +157,8 @@ pub mod worker;
 pub mod xact;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
+#[cfg(feature = "host-pg")]
+pub use bounds::fast_phase;
 #[cfg(feature = "host-pg")]
 pub use bytes::PgBytes;
 #[cfg(feature = "host-pg")]

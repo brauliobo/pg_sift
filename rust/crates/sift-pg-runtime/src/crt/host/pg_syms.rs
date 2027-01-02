@@ -31,6 +31,8 @@ pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
 use core::ffi::{c_char, c_int, c_long, c_void};
 pub(crate) use sift_abi::ffi::CSiftExtent;
 pub(crate) use sift_abi::pg::INVALID_BUFFER;
+#[cfg(feature = "testing")]
+pub(crate) use sift_pg_base::pg::bounds::sift_backend_visits;
 pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut sift_pg_sys::pg::QueryDesc, c_int);
 pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut sift_pg_sys::pg::QueryDesc);
 pub(crate) type ObjectAccessHook = unsafe extern "C" fn(c_int, u32, u32, c_int, *mut c_void);
@@ -140,7 +142,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_sr_demand: u64;
     #[cfg(feature = "testing")]
-    pub(crate) static mut sift_backend_visits: [u64; 4096];
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_disk_blocks: c_int;
     #[cfg(feature = "testing")]

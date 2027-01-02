@@ -647,7 +647,7 @@ pub(crate) fn read_cdview(
     use sift_table_f2::col_delta::dir_cov::{COV_ITEM_SIZE, PAR_CDVIEW_HDR_SIZE as HEADER, par_cdview_decode_hdr};
     let mut hdr = [0u8; HEADER];
     unsafe {
-        sift_pg_base::pg::externs::sift_fast_phase(10);
+        sift_pg_base::pg::fast_phase(10);
         let spool = &mut *spool.as_ptr().cast::<CSiftSpool<'_>>();
         pg_try_call(|| sift_spool_seek(spool, u64::from(off)))?;
         spool_read_try(spool, &mut hdr)?;
