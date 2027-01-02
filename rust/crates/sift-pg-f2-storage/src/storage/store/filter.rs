@@ -76,6 +76,22 @@ pub(super) fn point_dir<'a>(rel: &HostRel, pin: &'a mut CSiftF2PartPin) -> Resul
             .map(|p| &*p.as_ptr().cast()))
     }
 }
+#[inline]
+fn schema_handle(schema: &CSiftColSchema) -> &sift_abi::handles::SiftColSchema {
+    unsafe { &*ptr::from_ref(schema).cast() }
+}
+#[inline]
+fn cands_ref(c: &CSiftPointCands) -> &crate::storage::part::point_dir::CPointCands {
+    unsafe { &*ptr::from_ref(c).cast() }
+}
+#[inline]
+fn cands_mut(c: &mut CSiftPointCands) -> &mut crate::storage::part::point_dir::CPointCands {
+    unsafe { &mut *ptr::from_mut(c).cast() }
+}
+#[inline]
+fn desc_ref(d: &CSiftPartDesc) -> &crate::f2::storage::abi::base::CPartDesc {
+    unsafe { &*ptr::from_ref(d).cast() }
+}
 #[allow(clippy::too_many_arguments)]
 pub(super) fn point_candidates(
     rel: &HostRel,
@@ -86,71 +102,34 @@ pub(super) fn point_candidates(
     cx: McxtRef<'_>,
     cands_out: &mut CSiftPointCands,
 ) -> Result<bool, SiftError> {
-    let (part, dir, schema, preds, cands_out) = (part, dir, schema, preds, cands_out);
-    let (part, dir, schema, preds_ptr, count, cx, cands_out) = (
-        ptr::from_ref(part).cast_mut(),
-        ptr::from_ref(dir),
-        ptr::from_ref(schema).cast_mut().cast(),
-        preds.as_ptr(),
-        preds.len() as c_int,
-        cx.as_ptr(),
-        ptr::from_mut(cands_out).cast(),
-    );
-    // SAFETY: `rel` is open and caller supplies live part/directory/schema/predicates/context pointers.
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::part::point_dir::candidates::sift_point_dir_cands(
-                rel,
-                &*part,
-                &*dir.cast(),
-                &*schema,
-                sift_pg_base::guard::opt_slice(preds_ptr, count.max(0) as usize),
-                cx.as_ref(),
-                &mut *cands_out,
-            )
-        })
-    }
+    let (schema, cands) = (schema_handle(schema), cands_mut(cands_out));
+    pg_try(move || {
+        crate::f2::storage::part::point_dir::candidates::sift_point_dir_cands(
+            rel,
+            part,
+            dir,
+            schema,
+            preds,
+            Some(cx),
+            cands,
+        )
+    })
 }
 pub(super) fn next_candidate(candidates: &CSiftPointCands, granule: u32) -> Result<u64, SiftError> {
-    let candidates = ptr::from_ref(candidates).cast();
-    // SAFETY: caller supplies a live `CSiftPointCands`.
-    unsafe {
-        pg_try(move || {
-            u64::from(crate::f2::storage::part::point_dir::candidates::sift_point_cands_next(&*candidates, granule))
-        })
-    }
+    let cands = cands_ref(candidates);
+    pg_try(move || u64::from(crate::f2::storage::part::point_dir::candidates::sift_point_cands_next(cands, granule)))
 }
 pub(super) fn candidate_rows(candidates: &CSiftPointCands, dst: &mut [u16], granule: u32) -> Result<c_int, SiftError> {
-    let (candidates, ptr, len) = (ptr::from_ref(candidates).cast(), dst.as_mut_ptr(), dst.len());
-    // SAFETY: caller supplies a live `CSiftPointCands` and writable `dst` row slice.
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::part::point_dir::candidates::sift_point_cands_rows(
-                &*candidates,
-                granule,
-                sift_pg_base::guard::opt_slice_mut(ptr, len),
-            )
-        })
-    }
+    let cands = cands_ref(candidates);
+    pg_try(move || crate::f2::storage::part::point_dir::candidates::sift_point_cands_rows(cands, granule, dst))
 }
 pub(super) fn verify_rows(
     candidates: &CSiftPointCands,
     view: &CGranuleView,
     rows: &mut [u16],
 ) -> Result<c_int, SiftError> {
-    let (candidates, view) = (candidates, view);
-    let (candidates, view, ptr, len) =
-        (ptr::from_ref(candidates).cast(), ptr::from_ref(view), rows.as_mut_ptr(), rows.len());
-    // SAFETY: caller supplies live `candidates` and `view`; `rows` is writable for `rows.len()` entries.
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
-                &*candidates,
-                &*view,
-                sift_pg_base::guard::opt_slice_mut(ptr, len),
-            )
-        })
-    }
+    let cands = cands_ref(candidates);
+    pg_try(move || crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(cands, view, rows))
 }
 pub(super) fn seed_filter(
     rel: &HostRel,
@@ -159,21 +138,10 @@ pub(super) fn seed_filter(
     preds: &[CColPred],
     filter: &mut crate::storage::meta::adaptive::SiftAdaptiveFilter,
 ) -> Result<(), SiftError> {
-    let (part, preds) = (part, preds);
-    let (part, desc, preds_ptr, count, filter) =
-        (ptr::from_ref(part), ptr::from_ref(desc).cast(), preds.as_ptr(), preds.len(), ptr::from_mut(filter));
-    // SAFETY: `rel` is open and caller supplies live part, descriptor, predicates, and filter pointers.
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::part::marks::sift_f2_seed_filter(
-                rel,
-                &*part,
-                &*desc,
-                sift_pg_base::guard::opt_slice(preds_ptr, count),
-                &mut *filter,
-            );
-        })
-    }
+    let desc = desc_ref(desc);
+    pg_try(move || {
+        crate::f2::storage::part::marks::sift_f2_seed_filter(rel, part, desc, preds, filter);
+    })
 }
 pub(super) fn zone_admits(
     rel: &HostRel,

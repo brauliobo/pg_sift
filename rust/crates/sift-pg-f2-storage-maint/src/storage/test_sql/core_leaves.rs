@@ -152,9 +152,9 @@ fn leaves_of_granule(
     let ncols = f.ncols();
     let mut len_cols: Vec<Vec<i64>> = vec![Vec::new(); ncols];
     let mut lnull_cols: Vec<Vec<bool>> = vec![Vec::new(); ncols];
-    let (kinds, parents, defs) = unsafe { (f.kinds(), f.parent(), sift_pg_base::guard::opt_slice(schema.cols, ncols)) };
-    let run = unsafe {
-        (|| -> Result<(), SiftError> {
+    unsafe {
+        let (kinds, parents, defs) = (f.kinds(), f.parent(), sift_pg_base::guard::opt_slice(schema.cols, ncols));
+        let run = (|| -> Result<(), SiftError> {
             for c in 0..ncols {
                 let mut clen: c_int = 0;
                 sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
@@ -246,10 +246,10 @@ fn leaves_of_granule(
                 col_res?;
             }
             Ok(())
-        })()
-    };
-    unsafe { pg_mcxt_delete(row_cx.cast()) };
-    run
+        })();
+        pg_mcxt_delete(row_cx.cast());
+        run
+    }
 }
 pub fn sql_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {

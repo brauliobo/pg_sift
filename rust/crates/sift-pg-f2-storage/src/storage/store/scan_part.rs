@@ -49,8 +49,7 @@ fn gran_remaps_tids(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         if pv.sv.delta.is_none() {
             return Ok(true);
         }
-        let pin =
-            unsafe { p.pin.as_mut() }.ok_or_else(|| SiftError::invariant(super::types_scan::ERR_MISSING_PART_PIN))?;
+        let pin = p.pin_mut()?;
         let gm = pg_col_delta_granule(pv.sv.delta, pv.entry, pin, g)?;
         Ok(gm.as_ref().is_some_and(|gmr| (gmr.attnum_bloom & cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0))
     }
@@ -352,38 +351,32 @@ pub(crate) fn part_release_granule(p: &mut CSiftStorePart) {
     }
 }
 fn part_next_granule_id(p: &CSiftStorePart) -> Result<Option<u32>, SiftError> {
-    unsafe {
-        let r = p.read_mut();
-        if !r.order.is_null() {
-            if r.next == r.norder {
-                return Ok(None);
+    let r = p.read_mut();
+    if let Some(order) = r.order() {
+        let Some(&g) = order.get(r.next as usize) else { return Ok(None) };
+        r.next += 1;
+        return Ok(Some(g));
+    }
+    while r.span < r.nspans {
+        let hi = r.span_bounds(r.span as usize)[1];
+        if r.has_cands {
+            let cand_g = crate::storage::store::filter::next_candidate(&r.cands, r.g)? as u32;
+            if cand_g < hi {
+                r.g = cand_g + 1;
+                return Ok(Some(cand_g));
             }
-            let g = *r.order.add(r.next as usize);
-            r.next += 1;
+            r.g = hi;
+        } else if r.g < hi {
+            let g = r.g;
+            r.g += 1;
             return Ok(Some(g));
         }
-        while r.span < r.nspans {
-            let hi = (*r.spans.items.add(r.span as usize))[1];
-            if r.has_cands {
-                let cn_next = crate::storage::store::filter::next_candidate(&r.cands, r.g)?;
-                let cand_g = cn_next as u32;
-                if cand_g < hi {
-                    r.g = cand_g + 1;
-                    return Ok(Some(cand_g));
-                }
-                r.g = hi;
-            } else if r.g < hi {
-                let g = r.g;
-                r.g += 1;
-                return Ok(Some(g));
-            }
-            r.span += 1;
-            if r.span < r.nspans {
-                r.g = (*r.spans.items.add(r.span as usize))[0];
-            }
+        r.span += 1;
+        if r.span < r.nspans {
+            r.g = r.span_bounds(r.span as usize)[0];
         }
-        Ok(None)
     }
+    Ok(None)
 }
 fn granule_wanted(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     unsafe {

@@ -8,7 +8,7 @@ use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_ref_key};
 use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTierPolicyRow, CSiftTtlPolicy, CTierPgOp, ERRCODE_LOCK_NOT_AVAIL, ERRCODE_NOT_NULL,
     ERRCODE_PREREQ_STATE, ERRCODE_SYSTEM_ERROR, PG_ERROR, POLICY_DATETIME_RANGE, POLICY_INSUFFICIENT_PRIVILEGE,
-    POLICY_INVALID_PARAMETER, POLICY_UNSUPPORTED, WRONG_OBJECT_SQLSTATE, pg_ereport, pg_info, pg_info_rel,
+    POLICY_INVALID_PARAMETER, POLICY_UNSUPPORTED, WRONG_OBJECT_SQLSTATE, pg_ereport, pg_info, pg_info_op, pg_info_rel,
     policy_row_by_relid, sift_tier_backend, sift_tier_cache, sift_tier_time_slot, tier_error, tier_op,
     tier_policy_by_id_impl, tier_refs_impl,
 };
@@ -46,7 +46,7 @@ impl Drop for TierRelCloseGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
             let mut op = CTierPgOp { rel: self.rel, n0: 4, n1: self.lockmode, ..Default::default() };
-            unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
+            pg_info_op(5, &mut op);
         }
     }
 }
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
 }
 fn may_read_policy(relid: u32) -> bool {
     let mut op = CTierPgOp { u0: u64::from(relid), ..Default::default() };
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(6, &mut op) };
+    pg_info_op(6, &mut op);
     op.b0
 }
 pub extern "C" fn sift_rs_tier_sql_status(rsi: Option<&mut sift_pg_sys::pg::ReturnSetInfo>) {
@@ -413,24 +413,23 @@ pub extern "C" fn sift_rs_tier_sql_status(rsi: Option<&mut sift_pg_sys::pg::Retu
             }
             let _guard = TierRelCloseGuard { rel: oop.rel, lockmode: PG_ACCESS_SHARE_LOCK };
             let mut ri = CTierPgOp { rel: oop.rel, ..Default::default() };
-            unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
+            pg_info_op(1, &mut ri);
             if !(may_read_policy(row.relid) && (ri.b1 || ri.b2) && oop.n1 == SIFT_FORMAT2_MAJOR) {
                 continue;
             }
             let mut ro = CTierPgOp { rel: oop.rel, n0: 1, ..Default::default() };
             tier_op(9, &mut ro)?;
-            let refs = unsafe {
-                {
-                    let ptr: *const SiftTierPartRefC = ro.p0.cast();
-                    crate::guard::opt_slice(ptr, ro.n1.max(0) as usize)
-                }
+            let (refs, uri_s) = unsafe {
+                let ptr: *const SiftTierPartRefC = ro.p0.cast();
+                (crate::guard::opt_slice(ptr, ro.n1.max(0) as usize), sift_pg_base::cstr::cstr_lossy(row.uri))
             };
-            let uri_s = unsafe { sift_pg_base::cstr::cstr_lossy(row.uri) };
             let sep = if uri_s.ends_with('/') { "" } else { "/" };
             for r in refs.iter() {
-                let mut key: [c_char; 160] = [0; 160];
-                unsafe { sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r) };
-                let key_s = unsafe { CStr::from_ptr(key.as_ptr()) }.to_string_lossy();
+                let key_s = unsafe {
+                    let mut key: [c_char; 160] = [0; 160];
+                    sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r);
+                    CStr::from_ptr(key.as_ptr()).to_string_lossy().into_owned()
+                };
                 let full_uri = CString::new(format!("{uri_s}{sep}{key_s}")).unwrap_or_default();
                 let mut put = CTierPgOp {
                     p0: rsi.cast(),
@@ -576,9 +575,9 @@ pub extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -> *mut 
     }
 }
 pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(offs: *const i64, lens: *const i64, n: c_int) -> *mut c_char {
-    run_pg_out(None, ptr::null_mut(), || {
+    run_pg_out(None, ptr::null_mut(), || unsafe {
         let nu = n.max(0) as usize;
-        let (os, ls) = unsafe { (crate::guard::opt_slice(offs, nu), crate::guard::opt_slice(lens, nu)) };
+        let (os, ls) = (crate::guard::opt_slice(offs, nu), crate::guard::opt_slice(lens, nu));
         let raw: Vec<SiftTierRawRangeC> =
             os.iter().zip(ls.iter()).map(|(&o, &l)| SiftTierRawRangeC { off: o as u64, len: l as u64 }).collect();
         let out = sift_tier_plan_ranges(&raw)
@@ -587,7 +586,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(offs: *const i64, lens: *
             .collect::<Vec<_>>()
             .join(",");
         let dst = pg_alloc_cur(out.len() + 1, true)?;
-        unsafe { sift_pg_base::guard::write_slice(dst, out.as_ref()) };
+        sift_pg_base::guard::write_slice(dst, out.as_ref());
         Ok(dst.cast())
     })
 }

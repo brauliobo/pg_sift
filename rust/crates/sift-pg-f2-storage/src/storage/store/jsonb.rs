@@ -3,7 +3,7 @@ use super::types::{
     CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_SEC_VARIANT_EXC, partentry_disk_tail_blk,
     pg_check_interrupts, pin_gdir, run_store,
 };
-use super::{store_from_oid_impl, store_open_impl};
+use super::{store_from_oid_ref, store_open_impl};
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CExcReader;
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
@@ -442,7 +442,7 @@ fn sealed_paths(
     }
 }
 pub extern "C" fn sift_f2_jsonb_member_leaf(relid: u32, att: c_int, path: Option<&sift_abi::PgList>) -> c_int {
-    run_store(None, -1, || unsafe { resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 1) })
+    run_store(None, -1, || resolve_jsonb_leaf(store_from_oid_ref(relid)?, att, path, 1))
 }
 pub extern "C" fn sift_f2_jsonb_path_declared(
     relid: u32,
@@ -453,9 +453,7 @@ pub extern "C" fn sift_f2_jsonb_path_declared(
     if is_table {
         return true;
     }
-    run_store(None, false, || unsafe {
-        Ok(resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 2)? != 0)
-    })
+    run_store(None, false, || Ok(resolve_jsonb_leaf(store_from_oid_ref(relid)?, att, path, 2)? != 0))
 }
 pub fn sift_f2_path_granule_exact(
     rel: &sift_abi::HostRel,
@@ -529,10 +527,10 @@ pub extern "C" fn sift_rs_jsonb_key_leaf(
     att: c_int,
     path: Option<&sift_abi::PgList>,
 ) -> c_int {
-    run_store(None, -1, || unsafe {
-        if path.is_some_and(|p| sift_pg_base::pg::list_len(ptr::from_ref(p).cast_mut()) > 1) {
-            return resolve_jsonb_leaf(&*store_from_oid_impl(relid)?.as_ptr(), att, path, 0);
+    run_store(None, -1, || {
+        if path.is_some_and(|p| unsafe { sift_pg_base::pg::list_len(ptr::from_ref(p).cast_mut()) } > 1) {
+            return resolve_jsonb_leaf(store_from_oid_ref(relid)?, att, path, 0);
         }
-        super::op_dispatch_meta::key_leaf(&*store_from_oid_impl(relid)?.as_ptr(), path, att)
+        super::op_dispatch_meta::key_leaf(store_from_oid_ref(relid)?, path, att)
     })
 }

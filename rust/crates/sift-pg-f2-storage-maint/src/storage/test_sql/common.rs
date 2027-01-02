@@ -258,6 +258,15 @@ pub fn part_open_desc_rs<'r>(
         Ok(&mut *part)
     }
 }
+fn part_reader<'a>(
+    rel: &'a HostRel,
+    part: &'a CSiftPart,
+) -> Result<sift_pg_col::host::types::PartReader<'a>, SiftError> {
+    unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part) }
+}
+fn open_part(part: &CSiftPart) -> Result<sift_pg_col::host::types::OpenPart<'_>, SiftError> {
+    unsafe { sift_pg_col::host::types::OpenPart::borrow(part) }
+}
 /// Opens a part to read it.
 pub fn part_open_view_rs<'r>(
     rel: &'r RelGuard,
@@ -265,28 +274,23 @@ pub fn part_open_view_rs<'r>(
     part_id: u32,
 ) -> Result<PartViewRef<'r>, SiftError> {
     let part = part_open_desc_rs(rel, pd, part_id)?;
-    // SAFETY: the part was just opened and only the view names it.
-    unsafe { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) }
-        .ok_or_else(|| SiftError::invariant("the part is not open"))
+    open_part(part).ok().map(PartViewRef::from).ok_or_else(|| SiftError::invariant("the part is not open"))
 }
 pub fn part_sections_rs(part: &CSiftPart) -> &[CSecDirEntry] {
     part.secdir()
 }
 pub fn part_section_rs(part: &CSiftPart, tag: u16) -> Option<CSecDirEntry> {
-    // SAFETY: the caller holds the open part.
     part_sections_rs(part).iter().find(|s| s.tag == tag).copied()
 }
 pub fn part_granule_dir_rs<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<PgSlice<'a, CGranuleDesc>, SiftError> {
-    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
-    sift_r3_part_granule_dir(reader)
+    sift_r3_part_granule_dir(part_reader(rel, part)?)
 }
 pub fn part_read_sec_rs<'a>(
     rel: &'a HostRel,
     part: &'a CSiftPart,
     tag: u16,
 ) -> Result<Option<PgSlice<'a, u8>>, SiftError> {
-    let section = unsafe { sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(rel, part)?, tag)? };
-    Ok(section)
+    sift_f2d_part_read_sec_try(part_reader(rel, part)?, tag)
 }
 pub fn part_section_data_rs(rel: &RelGuard, part: &CSiftPart, tag: u16) -> Result<Vec<u8>, SiftError> {
     Ok(part_read_sec_rs(rel.host(), part, tag)?.map_or_else(Vec::new, |b| b.to_vec()))
@@ -298,15 +302,14 @@ pub fn part_read_sec_bytes_rs(
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
-    unsafe { sift_f2d_part_read_sec_bytes_try(rel, sift_pg_col::host::types::OpenPart::borrow(part)?, sec, off, dst) }
+    sift_f2d_part_read_sec_bytes_try(rel, open_part(part)?, sec, off, dst)
 }
 pub fn part_read_granule_rs<'a>(
     rel: &'a HostRel,
     part: &'a CSiftPart,
     g: u32,
 ) -> Result<(PgSlice<'a, u8>, CGranuleDesc), SiftError> {
-    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
-    let (gd, rec) = sift_r3_part_read_granule_cols(reader, g, None)?;
+    let (gd, rec) = sift_r3_part_read_granule_cols(part_reader(rel, part)?, g, None)?;
     Ok((rec, gd))
 }
 pub fn part_read_tids_rs<'a>(
@@ -321,8 +324,7 @@ pub fn part_read_tids_rs<'a>(
     }
 }
 pub fn part_blocks_rs(part: &CSiftPart) -> Result<Vec<CExtent>, SiftError> {
-    let part = unsafe { sift_pg_col::host::types::OpenPart::borrow(part)? };
-    Ok(crate::f2::storage::abi::PartViewRef::from(part).blocks())
+    Ok(crate::f2::storage::abi::PartViewRef::from(open_part(part)?).blocks())
 }
 pub fn part_write_rs(rel: &HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
     let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -348,14 +350,11 @@ pub fn part_write_rows_rs(
     Ok(out)
 }
 pub fn part_dicts_rs<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<Option<&'a CPartDicts>, SiftError> {
-    let out = unsafe {
-        let p = sift_pg_col::host::types::OpenPart::borrow(part)
-            .ok()
-            .map(crate::f2::storage::abi::PartViewRef::from)
-            .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;
-        part_dicts(rel, p)?.map(|dicts| dicts.as_raw())
-    };
-    Ok(out)
+    let p = open_part(part)
+        .ok()
+        .map(crate::f2::storage::abi::PartViewRef::from)
+        .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;
+    Ok(part_dicts(rel, p)?.map(|dicts| dicts.as_raw()))
 }
 pub fn part_dict_load_rs<'a>(
     rel: &'a HostRel,
@@ -363,8 +362,7 @@ pub fn part_dict_load_rs<'a>(
     col: i32,
     kind: u16,
 ) -> Result<Option<&'a CGranulePartDict>, SiftError> {
-    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
-    Ok(sift_r3_part_dict_load(reader, col, kind)?.map(|d| unsafe { &*ptr::from_ref(d).cast() }))
+    Ok(sift_r3_part_dict_load(part_reader(rel, part)?, col, kind)?.map(|d| unsafe { &*ptr::from_ref(d).cast() }))
 }
 pub fn dir_rows_vec(rel: &HostRel, part: &CSiftPart) -> Result<Vec<u16>, SiftError> {
     let dir = part_granule_dir_rs(rel, part)?;
@@ -482,11 +480,10 @@ pub fn open_part_granule_rs<'a>(
     part: &'a CSiftPart,
     g: u32,
 ) -> Result<(PgSlice<'a, u8>, CGranuleDesc, CGranuleView), SiftError> {
-    unsafe {
-        let (rec, gd) = part_read_granule_rs(rel, part, g)?;
-        let v = sift_rs_granule_open_part(sift_pg_col::host::types::PartReader::borrow(rel, part)?, &rec, Some(&gd))?;
-        Ok((rec, gd, v))
-    }
+    let (rec, gd) = part_read_granule_rs(rel, part, g)?;
+    let reader = part_reader(rel, part)?;
+    let v = unsafe { sift_rs_granule_open_part(reader, &rec, Some(&gd)) }?;
+    Ok((rec, gd, v))
 }
 pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef> {
     unsafe {

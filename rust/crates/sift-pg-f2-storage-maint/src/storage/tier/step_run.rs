@@ -112,7 +112,7 @@ impl SweepListing for SweepRunner<'_> {
     fn sweep(&mut self, key: usize) -> Result<bool, SiftError> {
         self.refresh_refs()?;
         let mut gi = CTierPgOp::default();
-        unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(3, &mut gi) };
+        crate::f2::storage::tier::policy::pg_info_op(3, &mut gi);
         let gate = CTierSweepGate {
             now_s: self.s.now / USECS_PER_SEC,
             grace_s: gi.i0 / USECS_PER_SEC,

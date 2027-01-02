@@ -213,23 +213,20 @@ pub fn arg_text_array(fcinfo: &HostCallInfo, idx: i32) -> Result<Vec<String>, Si
     if n == 0 || c.elements.is_null() {
         return Ok(Vec::new());
     }
-    let ds = unsafe {
-        {
-            let ptr: *const u64 = c.elements.cast();
-            sift_pg_base::guard::opt_slice(ptr, n)
+    unsafe {
+        let ptr: *const u64 = c.elements.cast();
+        let ds = sift_pg_base::guard::opt_slice(ptr, n);
+        let mut out = Vec::with_capacity(n);
+        for &d in ds {
+            let sc = requests::CString { datum: d, ..Default::default() }.run()?;
+            out.push(if sc.text.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(sc.text.cast::<c_char>()).to_string_lossy().into_owned()
+            });
         }
-    };
-    let mut out = Vec::with_capacity(n);
-    for &d in ds {
-        let sc = requests::CString { datum: d, ..Default::default() }.run()?;
-        if sc.text.is_null() {
-            out.push(String::new());
-        } else {
-            let cs = unsafe { CStr::from_ptr(sc.text.cast::<c_char>()) };
-            out.push(cs.to_string_lossy().into_owned());
-        }
+        Ok(out)
     }
-    Ok(out)
 }
 pub fn pg_usage() -> Result<PgUsage, SiftError> {
     let mut c = requests::Usage::default();

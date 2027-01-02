@@ -98,6 +98,9 @@ fn set_unique_stats_locked(bs: &mut BuildStats, stage: Option<&CStageStats>, fai
     bs.unique_stats[2] = read_stage_stat(stage, 12);
     bs.unique_stats[3] = if failed { read_stage_stat(stage, 13) } else { 0 };
 }
+fn stage_ref(stage: Option<&sift_abi::handles::SiftF2StageStats>) -> Option<&CStageStats> {
+    stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() })
+}
 /* ---- C-ABI hooks for build_stats and compact_stats ---- */
 pub unsafe extern "C" fn sift_f2_build_stats_reset() {
     *lock_build() = BuildStats::default();
@@ -111,8 +114,7 @@ pub extern "C" fn sift_f2_build_stats_monotonic() {
 }
 pub extern "C" fn sift_f2_build_unique_stats_error(stage: Option<&sift_abi::handles::SiftF2StageStats>) {
     let mut bs = lock_build();
-    let stage = stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() });
-    set_unique_stats_locked(&mut bs, stage, true);
+    set_unique_stats_locked(&mut bs, stage_ref(stage), true);
 }
 pub fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
     let mut bs = lock_build();
@@ -134,7 +136,7 @@ pub extern "C" fn sift_f2_build_set_stats(
     workers_launched: i32,
 ) {
     let mut bs = lock_build();
-    let stage = stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() });
+    let stage = stage_ref(stage);
     set_unique_stats_locked(&mut bs, stage, false);
     bs.ambuild_temp_bytes = read_stage_stat(stage, 2);
     bs.ambuild_temp_files = read_stage_stat(stage, 3);
@@ -287,10 +289,11 @@ pub fn sql_l0_plan_probe(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         context: (cx).cast(),
         ..Default::default()
     };
+    let plan_ver = |p: *mut u8| unsafe { (*p.cast::<CPlanSnapshotHead>()).manifest_version };
     hc.call()?;
     let before = hc.found;
     plan = hc.plan;
-    let version = unsafe { (*plan.cast::<CPlanSnapshotHead>()).manifest_version };
+    let version = plan_ver(plan);
     let io0 = pg_usage()?;
     hc.plan = plan;
     hc.call()?;
@@ -305,7 +308,7 @@ pub fn sql_l0_plan_probe(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     hc.call()?;
     let after = hc.found;
     plan = hc.plan;
-    let version_after = unsafe { (*plan.cast::<CPlanSnapshotHead>()).manifest_version };
+    let version_after = plan_ver(plan);
     SqlRet::text(&format!("{}|{version}|{}|{version_after}|{blocks}", i32::from(before), i32::from(after)))
 }
 pub fn sql_tail_snapshot(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -437,11 +440,13 @@ pub fn sql_pend_loop(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
         ..Default::default()
     };
     xc.call()?;
-    unsafe { (*xc.data.cast::<CPendDelPageHead>()).next_blk = pd_head };
-    xc.mode = 1;
-    xc.seal = true;
-    xc.call()?;
-    crate::guard::call_host(|eb| unsafe { (crate::host::bindings().crt.sift_rs_r3_cache_discard_all)(eb) })?;
+    unsafe {
+        (*xc.data.cast::<CPendDelPageHead>()).next_blk = pd_head;
+        xc.mode = 1;
+        xc.seal = true;
+        xc.call()?;
+        crate::guard::call_host(|eb| (crate::host::bindings().crt.sift_rs_r3_cache_discard_all)(eb))?;
+    }
     Ok(SqlRet::i32(pages))
 }
 pub fn sql_poke_sealed(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

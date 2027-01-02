@@ -111,11 +111,13 @@ use crate::f2::storage::tier::remote_api::{curl_perform, curl_perform_batch};
 pub(crate) fn env_value(getenv_fn: Option<GetenvFn>, name: &str) -> Option<String> {
     if let Some(f) = getenv_fn {
         let cname = CString::new(name).ok()?;
-        let p = unsafe { f(cname.as_ptr()) };
-        if p.is_null() {
-            return None;
-        }
-        let s = unsafe { CStr::from_ptr(p) }.to_str().ok()?;
+        let s = unsafe {
+            let p = f(cname.as_ptr());
+            if p.is_null() {
+                return None;
+            }
+            CStr::from_ptr(p).to_str().ok()?
+        };
         return (!s.is_empty()).then(|| s.to_owned());
     }
     std::env::var(name).ok().filter(|v| !v.is_empty())

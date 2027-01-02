@@ -122,6 +122,24 @@ impl<'r> RunHostCtx<'r> {
             meta_after: CSiftColMeta::default(),
         }
     }
+    pub(super) fn entry(&self) -> Option<&CSiftPartitionEntry> {
+        unsafe { self.e.as_ref() }
+    }
+    pub(super) fn tr_ref(&self) -> Option<&CSiftF2Trace> {
+        unsafe { self.tr.as_ref() }
+    }
+    pub(super) fn cx_ref(&self) -> Option<&HostMemCtx> {
+        unsafe { self.cx.as_ref() }
+    }
+    pub(super) fn window_ref(&self) -> Option<&CSiftMaintWindow> {
+        unsafe { self.window.as_ref() }
+    }
+    pub(super) fn info_msg_level(&self) -> c_int {
+        unsafe { self.info.as_ref().map_or(0, |i| i.message_level) }
+    }
+    pub(super) fn stats_tuples_removed(&self) -> f64 {
+        unsafe { self.stats.as_ref().map_or(0.0, |s| s.tuples_removed) }
+    }
 }
 pub(crate) use crate::f2::manifest::prog_vm_rt::{
     CSiftF2Trace, sift_f2_say_vacuum, sift_f2_trace_begin, sift_f2_trace_end, sift_f2_trace_phase,

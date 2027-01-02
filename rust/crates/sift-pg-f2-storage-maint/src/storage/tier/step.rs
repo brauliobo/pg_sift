@@ -10,7 +10,9 @@ use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_r
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::f2::storage::tier::policy::{CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op};
+use crate::f2::storage::tier::policy::{
+    CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, pg_info_op, tier_err_msg, tier_op,
+};
 use crate::f2::storage::tier::prefetch::RemoteRange;
 use crate::f2::storage::tier::store::Store;
 use crate::f2::storage::tier::sweep::sift_tier_part_eligible;
@@ -60,7 +62,7 @@ pub(crate) struct TierRun {
     pub(crate) cutoff: i64,
 }
 pub(crate) fn warn_store(what: &str, err: &SiftTierErrC) {
-    let msg = unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy();
+    let msg = tier_err_msg(err);
     let _ = pg_ereport(PG_WARNING, 0, &format!("sift: {what}: {msg}"), None);
 }
 pub(crate) fn my_db_oid() -> u32 {
@@ -74,11 +76,20 @@ fn format_version() -> c_int {
 }
 pub(crate) fn crash_or_gate(kind: c_int) {
     let mut op = CTierPgOp { n0: kind, ..Default::default() };
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(4, &mut op) };
+    pg_info_op(4, &mut op);
 }
 pub(crate) fn unlock_op(rel: &sift_abi::HostRel, kind: c_int) {
     let mut op = CTierPgOp { rel: rel.as_ptr(), n0: kind, ..Default::default() };
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
+    pg_info_op(5, &mut op);
+}
+fn alloc_tier_cx(name: &'static CStr) -> Result<&'static sift_abi::HostMemCtx, SiftError> {
+    unsafe {
+        let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
+            sift_r3_host_alloc_exact_cx(cur, name.as_ptr(), cx, eb)
+        })?;
+        Ok(&*cx)
+    }
 }
 pub(crate) struct TierManifestWalk {
     pub(crate) all: ManifestRange,
@@ -88,13 +99,7 @@ pub(crate) struct TierManifestWalk {
 impl TierManifestWalk {
     pub(crate) fn begin(rel: &sift_abi::HostRel) -> Result<Self, SiftError> {
         let all = { mf_read_range(&*rel, None, None)? };
-        let old = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext };
-        let cx = match sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
-            sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), cx, eb)
-        }) {
-            Ok(cx) => cx,
-            Err(e) => return Err(e),
-        };
+        let cx = alloc_tier_cx(c"sift tier partition")?.as_ptr();
         Ok(Self { all, cx, guard: core::cell::Cell::new(None) })
     }
     fn entries(&self) -> &[CSiftPartitionEntry] {
@@ -499,10 +504,7 @@ impl TierPartitions for TierOutRunner<'_> {
         Ok(unsafe { sift_tier_part_eligible(&*(&raw const self.parts[part]).cast(), self.t.slot, self.t.cutoff) })
     }
     fn upload(&mut self, part: usize) -> Result<TierMove, SiftError> {
-        let cur = unsafe { sift_pg_base::pg::externs::CurrentMemoryContext };
-        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
-            sift_r3_host_alloc_exact_cx(cur, c"sift tier part".as_ptr(), cx, eb)
-        })?;
+        let cx = alloc_tier_cx(c"sift tier part")?.as_ptr();
         let _cg = crate::f2::storage::store::types::StoreMcxtGuard { cx, prev: None };
         let mut rref: SiftTierPartRefC = FromZeros::new_zeroed();
         let mv = {

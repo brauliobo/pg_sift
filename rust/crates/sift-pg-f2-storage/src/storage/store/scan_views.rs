@@ -6,7 +6,7 @@ use super::types::{
     SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_TID_IDX, SIFT_COLK_GROUP, SIFT_COLTAG_WIDE_BLOB, SIFT_DICT_KIND_STR,
     SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, SIFT_VIS_PART_CLEAN, cd_att_bit, run_store,
 };
-use super::types_scan::CSiftStorePart;
+use super::types_scan::{CSiftStorePart, col_map_phys_col, col_view_nulls_tags};
 use crate::f2::manifest::col_delta_idx::patch_next;
 use crate::f2::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_patches_of;
@@ -424,7 +424,7 @@ fn resolve_phys_leaf(p: &CSiftStorePart, ncols: c_int, leaf: c_int) -> c_int {
     if leaf < 0 || leaf >= ncols {
         -1
     } else if let Some(map) = map {
-        c_int::from(unsafe { *map.phys_col.add(leaf as usize) })
+        c_int::from(col_map_phys_col(map, ncols as usize)[leaf as usize])
     } else {
         leaf
     }
@@ -546,37 +546,33 @@ pub(crate) fn store_deferred_load_leaves(p: &mut CSiftStorePart, ls: &[c_int], m
     });
 }
 pub(crate) fn store_deferred_load_elems(p: &mut CSiftStorePart, leaf: c_int, elems_s: &[u16]) {
-    run_store(None, (), || {
-        let (s, o, r) = unsafe { (&*p.s, &*(*p.s).o, &*p.r) };
-        let res = unsafe {
-            let ncols = (*s.store).ncols;
-            if leaf < 0 || leaf >= ncols || elems_s.is_empty() {
-                return Ok(());
-            }
-            let map = (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>();
-            let phys = if !map.is_null() { c_int::from(*(*map).phys_col.add(leaf as usize)) } else { leaf };
-            if phys < 0 {
-                return Ok(());
-            }
-            let _ = pg_gbuf_ensure_chunks(&*o.rel, &mut *r.gb, &[phys + 1])?;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.gcx);
-            let cdef = (*s.store)
-                .schema
-                .as_ref()
-                .map(crate::f2::storage::abi::ColSchemaRef::from_ref)
-                .and_then(|sv| sv.col(leaf as usize));
-
-            let r = crate::storage::store::filter::decode_elems(
-                cdef.map(|d| d),
-                &(*r.gb).view,
-                elems_s,
-                &mut *r.views.add(leaf as usize),
-                phys,
-            )
-            .and_then(|()| patch_loaded_elems(p));
-            drop(_mcxt);
-            r
-        };
+    run_store(None, (), || unsafe {
+        let (s, o, r) = (&*p.s, &*(*p.s).o, &*p.r);
+        let ncols = (*s.store).ncols;
+        if leaf < 0 || leaf >= ncols || elems_s.is_empty() {
+            return Ok(());
+        }
+        let map = (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>();
+        let phys = if !map.is_null() { c_int::from(*(*map).phys_col.add(leaf as usize)) } else { leaf };
+        if phys < 0 {
+            return Ok(());
+        }
+        let _ = pg_gbuf_ensure_chunks(&*o.rel, &mut *r.gb, &[phys + 1])?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.gcx);
+        let cdef = (*s.store)
+            .schema
+            .as_ref()
+            .map(crate::f2::storage::abi::ColSchemaRef::from_ref)
+            .and_then(|sv| sv.col(leaf as usize));
+        let res = crate::storage::store::filter::decode_elems(
+            cdef.map(|d| d),
+            &(*r.gb).view,
+            elems_s,
+            &mut *r.views.add(leaf as usize),
+            phys,
+        )
+        .and_then(|()| patch_loaded_elems(p));
+        drop(_mcxt);
         res
     });
 }
@@ -797,12 +793,12 @@ pub(crate) fn store_scan_refuse_unsure(p: &CSiftStorePart) -> Result<(), SiftErr
     let nc = pv.sv.store.ncols.max(0) as usize;
     let rv = pv.read.view(0, nc, 0);
     let nr = usize::from(pv.read.buffer()?.nrows);
-    let check_cols = unsafe { crate::guard::opt_slice(pv.scan.check_cols, pv.scan.ncheck as usize) };
+    let check_cols = pv.scan.check_cols();
     let mut slices: Vec<(&[bool], &[u8])> = Vec::new();
     for &col in check_cols {
         let v = &rv.views[col as usize];
         if !v.tag.is_null() {
-            slices.push(unsafe { (crate::guard::opt_slice(v.isnull, nr), crate::guard::opt_slice(v.tag, nr)) });
+            slices.push(col_view_nulls_tags(v, nr));
         }
     }
     if !slices.is_empty() && has_unsure_live_row(nr, &pv.read.live[..nr.div_ceil(64)], &slices) {

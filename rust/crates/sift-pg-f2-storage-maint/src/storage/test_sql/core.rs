@@ -402,26 +402,26 @@ pub fn sql_f2_drop_part(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     let (entry, parts) = find_parts_rs(rel.host(), fcinfo, 1, 2)?;
     let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
     let pgen = d.part_gen;
-    let release = unsafe {
-        sift_tier_release_extents(
+    let ver = unsafe {
+        let release = sift_tier_release_extents(
             rel.host(),
             entry.part_id,
             sift_pg_base::guard::opt_slice(parts.as_ptr().cast(), parts.len()),
             &[pgen],
             true,
-        )
-    }?;
-    let ext = unsafe { sift_pg_base::guard::opt_slice(release.ext.cast(), release.n as usize) };
-    let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
-        rel.host(),
-        entry.part_id,
-        &entry.key_lo,
-        &[pgen],
-        &[],
-        0,
-        ext,
-        &[],
-    )?;
+        )?;
+        let ext = sift_pg_base::guard::opt_slice(release.ext.cast(), release.n as usize);
+        crate::f2::storage::test_sql::common::manifest_commit_rs(
+            rel.host(),
+            entry.part_id,
+            &entry.key_lo,
+            &[pgen],
+            &[],
+            0,
+            ext,
+            &[],
+        )?
+    };
     Ok(SqlRet::i64(ver as i64))
 }
 fn split_manifest_part(rel: &HostRel, part_id: u64, lo: &[u8], hi: &[u8]) -> Result<u64, SiftError> {

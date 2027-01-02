@@ -46,9 +46,11 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
+pub extern "C" fn sift_f2_rescan_rel(rel: Option<&HostRel>) {
+    let Some(rel_ref) = rel else { return };
+    let rel = rel_ref.as_ptr();
     unsafe {
-        run_pg_call(rel.as_ref(), || {
+        run_pg_call(Some(rel_ref), || {
             let meta = pg_try(move || sift_f2v_meta_read(&*rel))?;
             let index = sift_f2v_rel_is_index(&*rel);
             if (index && !sift_f2v_rel_indisvalid(&*rel))
@@ -86,9 +88,11 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMaintClaim) -> c_int {
+pub extern "C" fn sift_f2_maint_step(rel: Option<&HostRel>, claim: Option<&CMaintClaim>) -> c_int {
+    let (Some(rel_ref), Some(claim)) = (rel, claim) else { return SIFT_MSTEP_DONE };
+    let rel = rel_ref.as_ptr();
     unsafe {
-        run_pg_call_out(&*rel, SIFT_MSTEP_DONE, || {
+        run_pg_call_out(rel_ref, SIFT_MSTEP_DONE, || {
             let store = pg_try(move || sift_f2_store_open(rel))?;
             let store_ref = &*store;
             let index = (*store_ref.host).host_kind == SIFT_F2_HOST_INDEX;

@@ -53,6 +53,11 @@ pub struct CF2tColSchema {
     pub _pad: [u8; 2],
     pub cols: *const CColDef,
 }
+impl CF2tColSchema {
+    pub(crate) fn cols(&self) -> &[CColDef] {
+        unsafe { sift_pg_base::guard::opt_slice(self.cols, self.ncols.max(0) as usize) }
+    }
+}
 #[repr(C)]
 struct CF2tMetaCommonHead {
     _magic: u32,
@@ -214,17 +219,16 @@ fn meta_flags_edit(
     let mut xc =
         requests::PageUpdate { relation: rel.as_ptr().cast(), mode: 0, buffer: pin.into_buf(), ..Default::default() };
     xc.call()?;
-    let struct_size = unsafe {
+    unsafe {
         let hdr = &mut *xc.data.cast::<CF2tMetaCommonHead>();
         hdr.compat_flags = (hdr.compat_flags | compat_or) & !compat_clear;
         hdr.ro_compat_flags = (hdr.ro_compat_flags | ro_or) & !ro_clear;
-        u64::from(hdr.struct_size)
-    };
-    xc.mode = 1;
-    xc.meta = true;
-    xc.size = struct_size;
-    xc.call()?;
-    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.as_ptr()) };
+        xc.mode = 1;
+        xc.meta = true;
+        xc.size = u64::from(hdr.struct_size);
+        xc.call()?;
+        (crate::host::bindings().crt.sift_meta_memo_inval)(rel.as_ptr());
+    }
     Ok(())
 }
 pub fn sql_set_meta_flags(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -249,22 +253,24 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlR
     };
     xc.call()?;
     let base_end = xc.size as usize;
-    let (done, seal_sz) = unsafe {
+    let done = unsafe {
         let hdr = &*xc.data.cast::<CF2tMetaCommonHead>();
         let ss = hdr.struct_size as usize;
-        if (hdr.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0 && off >= 0 && base_end + (off as usize) < ss {
-            let b = xc.data.cast::<u8>().add(base_end + off as usize);
-            *b ^= 0xFF;
-            (true, Some(ss as u64))
-        } else {
-            (false, None)
-        }
+        let (done, seal_sz) =
+            if (hdr.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0 && off >= 0 && base_end + (off as usize) < ss {
+                let b = xc.data.cast::<u8>().add(base_end + off as usize);
+                *b ^= 0xFF;
+                (true, Some(ss as u64))
+            } else {
+                (false, None)
+            };
+        xc.mode = 1;
+        xc.meta = seal_sz.is_some();
+        xc.size = seal_sz.unwrap_or(0);
+        xc.call()?;
+        (crate::host::bindings().crt.sift_meta_memo_inval)(rel.host().as_ptr());
+        done
     };
-    xc.mode = 1;
-    xc.meta = seal_sz.is_some();
-    xc.size = seal_sz.unwrap_or(0);
-    xc.call()?;
-    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.host().as_ptr()) };
     Ok(SqlRet::bool(done))
 }
 /* ---- vis ---- */
@@ -330,11 +336,9 @@ pub fn sql_f2_vis_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     let guard_ptr = vc.guard;
     let vis_ptr = vc.visibility;
     let heap_pages_off = vc.heap_pages_offset as usize;
-    unsafe {
-        (crate::host::bindings().csys.vis_begin)(vis_ptr.cast(), heap.host().as_ptr(), snap, ptr::null_mut(), 0)
-    }?;
-    let res = (|| -> Result<u64, SiftError> {
-        unsafe {
+    let (visible, heap_pages) = unsafe {
+        (crate::host::bindings().csys.vis_begin)(vis_ptr.cast(), heap.host().as_ptr(), snap, ptr::null_mut(), 0)?;
+        let res = (|| -> Result<u64, SiftError> {
             let mut visible = 0u64;
             for e in &entries {
                 let parts = mf_read_parts(rel.host(), e)?;
@@ -391,11 +395,11 @@ pub fn sql_f2_vis_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                 }
             }
             Ok(visible)
-        }
-    })();
-    let heap_pages = unsafe { vis_ptr.byte_add(heap_pages_off).cast::<u64>().read_unaligned() };
-    unsafe { (crate::host::bindings().csys.sift_vis_end)(vis_ptr.cast()) };
-    let visible = res?;
+        })();
+        let hp = vis_ptr.byte_add(heap_pages_off).cast::<u64>().read_unaligned();
+        (crate::host::bindings().csys.sift_vis_end)(vis_ptr.cast());
+        (res?, hp)
+    };
     let v = [d_i64(visible as i64), d_i64(heap_pages as i64)];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }

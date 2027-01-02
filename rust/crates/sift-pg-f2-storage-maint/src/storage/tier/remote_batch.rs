@@ -14,7 +14,6 @@ use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::obj::ranges_cover;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
 fn verify_batch(
     via: &mut Via<'_>,
     r: &CTierRemote,
@@ -24,8 +23,7 @@ fn verify_batch(
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     let (base, obj) = (stream_base(r), r.ref_data.object());
-    // SAFETY: both arrays have one element for each range of the header, or are null, and live as long as `r`.
-    let (ranges, gens) = unsafe { (r.ranges(), opt_slice_mut(r.verified_gen, r.hdr.nranges as usize)) };
+    let (ranges, gens) = (r.ranges(), r.verified_gens_mut());
     let span_of = |&(first, last): &(u32, u32)| {
         let (f, l) = (ranges[first as usize], ranges[last as usize]);
         (f.off, (l.off + u64::from(l.len) - f.off) as usize)

@@ -7,7 +7,7 @@ use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::host::GranuleOffer;
 use crate::storage::store::pg::pg_part_open_desc;
 use crate::storage::store::scan::store_part_phys_impl;
-use crate::storage::store::store_from_oid_impl;
+use crate::storage::store::store_from_oid_ref;
 use crate::storage::store::types::{
     CPlanSnapshot, CQualInfo, CSiftPreaggPart, CSpecColInfo, CSpecPreaggInfo, JOIN_INNER_EQUI, JOIN_SEMI_EQUI,
     PG_INVALID_BLOCK, PG_NUMERICOID, SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT,
@@ -16,6 +16,7 @@ use crate::storage::store::types::{
     SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
     SOURCE_ATTRIBUTE, SOURCE_ELEMENT, run_store,
 };
+use crate::storage::store::types_scan::store_schema;
 use core::ffi::c_int;
 use core::ptr;
 use sift_cost::model::{SIFT_OPEN_F2_PART_OPS, SIFT_SCOPE_PAGE_OPS};
@@ -83,15 +84,15 @@ impl OrderedCubeMatch<'_> {
             if leaf < 0 {
                 return Ok(false);
             }
-            let Some(dref) = (unsafe { st.schema.as_ref().map(crate::f2::storage::abi::ColSchemaRef::from_ref) })
-                .and_then(|sv| sv.col(raw_leaf as usize))
-            else {
+            let Some(dref) = store_schema(st).and_then(|sv| sv.col(raw_leaf as usize)) else {
                 return Ok(false);
             };
-
-            let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
-            let row_dim =
-                (crate::host::bindings().agg.sift_agg_preagg_row_dim)(unsafe { &*core::ptr::from_ref(dref).cast() });
+            let (has_path, row_dim) = unsafe {
+                (
+                    !dref.path.is_null() && *dref.path != 0,
+                    (crate::host::bindings().agg.sift_agg_preagg_row_dim)(&*core::ptr::from_ref(dref).cast()),
+                )
+            };
             let cls = agg_class(q.vartype);
             let type_ok =
                 if cls == SAGG_C_TEXT as c_int { dref.r#type == SIFT_COLT_TEXT } else { dref.store == SIFT_COLS_INT };
@@ -475,7 +476,7 @@ fn preagg_answered_impl(
 ) -> Result<f64, SiftError> {
     unsafe {
         let sp = &spec.info;
-        let st_ptr = store_from_oid_impl(relid)?.as_ptr();
+        let st_ptr = ptr::from_ref(store_from_oid_ref(relid)?);
         let st = &*st_ptr;
         if !st.spec.preagg || sp.tid_range || sp.has_scope_weights || sp.rows || sp.lock_k > 0 || sp.affine {
             return Ok(0.0);
@@ -537,26 +538,16 @@ fn preagg_answered_impl(
 }
 pub extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
     run_store(None, 0, || {
-        let st = store_from_oid_impl(relid)?.as_ptr();
-        unsafe {
-            if (*st).nkey >= 1 {
-                Ok((*st)
-                    .schema
-                    .as_ref()
-                    .map(crate::f2::storage::abi::ColSchemaRef::from_ref)
-                    .and_then(|sv| sv.col(usize::from((*st).key_cols[0])))
-                    .map_or(0, |c| c_int::from(c.attno)))
-            } else {
-                Ok(0)
-            }
-        }
+        let st = store_from_oid_ref(relid)?;
+        Ok(if st.nkey >= 1 {
+            store_schema(st).and_then(|sv| sv.col(usize::from(st.key_cols[0]))).map_or(0, |c| c_int::from(c.attno))
+        } else {
+            0
+        })
     })
 }
 pub extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
-    run_store(None, false, || {
-        let st = store_from_oid_impl(relid)?.as_ptr();
-        Ok(unsafe { (*st).spec.preagg })
-    })
+    run_store(None, false, || Ok(store_from_oid_ref(relid)?.spec.preagg))
 }
 pub unsafe extern "C" fn sift_rs_preagg_answered(
     relid: u32,
@@ -602,11 +593,11 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
     stored: f64,
     summary_oid_out: *mut u32,
 ) -> f64 {
-    run_store(None, 0.0, || {
+    run_store(None, 0.0, || unsafe {
         if !summary_oid_out.is_null() {
-            unsafe { summary_oid_out.write(0) };
+            summary_oid_out.write(0);
         }
-        let spec = unsafe { PreaggSpec::new(&*spec.cast()) };
+        let spec = PreaggSpec::new(&*spec.cast());
         let sp = &spec.info;
         let uses_scope = spec.uses_scope_summary()?;
         let summary_oid = if uses_scope {
@@ -640,20 +631,17 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             (sp.key_runs > 0).then_some(sp.key_share),
         );
         if !summary_oid_out.is_null() {
-            // SAFETY: caller passed a valid out-pointer when non-null.
-            unsafe { summary_oid_out.write(summary_oid) };
+            summary_oid_out.write(summary_oid);
         }
         use sift_pg_sys::pg::{cpu_operator_cost, seq_page_cost};
-        // SAFETY: Reading PostgreSQL planner cost GUC globals on the backend thread.
-        let (cpu_op, seq_pg) = unsafe { (cpu_operator_cost, seq_page_cost) };
         Ok(preagg_stored_read_cost(
             pages,
             decode_work,
             !uses_scope && sp.has_route,
             SIFT_OPEN_F2_PART_OPS,
             SIFT_SCOPE_PAGE_OPS,
-            cpu_op,
-            seq_pg,
+            cpu_operator_cost,
+            seq_page_cost,
         ))
     })
 }

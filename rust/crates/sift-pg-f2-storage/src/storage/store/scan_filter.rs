@@ -263,7 +263,7 @@ impl PartFilter for StorePartHost<'_> {
         Ok(!op_skip.is_null())
     }
     fn skip_query(&mut self, pred: usize) -> Result<(), SiftError> {
-        let query = unsafe {
+        unsafe {
             let pv = self.p.view();
             let np = pv.sv.preds.len();
             let rv = pv.read.view(np, 0, 0);
@@ -271,15 +271,15 @@ impl PartFilter for StorePartHost<'_> {
             let cdef = pv.sv.schema.and_then(|sv| sv.col(col));
             let cache = rv.cf[pred].part.cast::<crate::f2::storage::abi::base::CDictPredCache>().as_ref();
             let set = pv.scan.pset_mut(pred);
-            crate::storage::store::filter::skip_query(
+            let query = crate::storage::store::filter::skip_query(
                 &mut *pv.read.skip.cast(),
                 cdef.map(|d| d),
                 &rv.phys_preds[pred],
                 cache.map(|c| c),
                 set,
-            )
-        }?;
-        unsafe { self.p.read_mut().sq.add(pred).write(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(query).cast()) };
+            )?;
+            self.p.read_mut().sq.add(pred).write(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(query).cast());
+        }
         Ok(())
     }
     fn point_candidates(&mut self) -> Result<(), SiftError> {

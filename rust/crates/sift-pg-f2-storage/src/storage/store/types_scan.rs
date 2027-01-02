@@ -279,6 +279,31 @@ impl CSiftStoreScan {
         let bytes = super::types::SIFT_PRED_SET_BYTES;
         unsafe { crate::guard::opt_slice_mut(self.psets.cast::<u8>().add(pred * bytes), bytes) }
     }
+
+    #[inline]
+    pub(crate) fn check_cols(&self) -> &[c_int] {
+        unsafe { crate::guard::opt_slice(self.check_cols, self.ncheck.max(0) as usize) }
+    }
+
+    #[inline]
+    pub(crate) fn morsel_mut(&mut self) -> Option<&mut CMorselPart> {
+        unsafe { self.morsel.as_mut() }
+    }
+}
+
+#[inline]
+pub(crate) fn store_schema(st: &CSiftF2Store) -> Option<crate::f2::storage::abi::ColSchemaRef<'_>> {
+    unsafe { st.schema.as_ref().map(crate::f2::storage::abi::ColSchemaRef::from_ref) }
+}
+
+#[inline]
+pub(crate) fn col_map_phys_col(map: &CSiftF2ColMap, nc: usize) -> &[i16] {
+    unsafe { crate::guard::opt_slice(map.phys_col, nc) }
+}
+
+#[inline]
+pub(crate) fn col_view_nulls_tags(v: &CColView, nr: usize) -> (&[bool], &[u8]) {
+    unsafe { (crate::guard::opt_slice(v.isnull, nr), crate::guard::opt_slice(v.tag, nr)) }
 }
 
 /// Borrowed view of an active store part and its parent scan.
@@ -393,6 +418,16 @@ pub(crate) struct PartReadMut<'a> {
 impl CSiftPartRead {
     pub(crate) fn buffer(&self) -> Result<&CSiftF2GranuleBuf, sift_host::SiftError> {
         unsafe { self.gb.as_ref() }.ok_or_else(|| sift_host::SiftError::invariant("missing granule buffer"))
+    }
+
+    #[inline]
+    pub(crate) fn order(&self) -> Option<&[u32]> {
+        unsafe { sift_pg_base::guard::some_slice(self.order, self.norder as usize) }
+    }
+
+    #[inline]
+    pub(crate) fn span_bounds(&self, span: usize) -> [u32; 2] {
+        unsafe { *self.spans.items.add(span) }
     }
 
     #[inline]

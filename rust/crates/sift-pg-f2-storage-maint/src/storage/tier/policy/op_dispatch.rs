@@ -5,7 +5,6 @@ use crate::f2::storage::abi::consts::SIFT_COMPACT_TRY_JOIN;
 use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
-use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -29,7 +28,7 @@ impl CTierSrc {
     /// # Safety
     /// `self.read` reads this range with `self.arg`.
     pub(crate) fn fill(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        unsafe { sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try()) }?;
+        crate::f2::storage::col_delta::check_interrupts()?;
         let Some(read) = self.read else {
             return Ok(());
         };

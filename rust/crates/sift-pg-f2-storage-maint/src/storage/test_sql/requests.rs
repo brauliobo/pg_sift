@@ -198,9 +198,10 @@ pub(super) struct LedgerRecord {
 }
 impl LedgerRecord {
     pub(super) fn call(&mut self) -> Result<(), SiftError> {
-        let ledger = self.ledger.cast::<crate::host::SiftDerivedLedger>();
-        let rec = unsafe { (*ledger).record(self.index as usize) }?;
-        unsafe { self.record.cast::<crate::host::SiftDerivedRecord>().write(rec) };
+        unsafe {
+            let rec = (*self.ledger.cast::<crate::host::SiftDerivedLedger>()).record(self.index as usize)?;
+            self.record.cast::<crate::host::SiftDerivedRecord>().write(rec);
+        }
         Ok(())
     }
 }

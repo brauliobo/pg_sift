@@ -155,8 +155,7 @@ impl PullTest {
         epreds: &[String],
         hint: bool,
     ) -> Result<(), SiftError> {
-        let ncols = schema.ncols.max(0) as usize;
-        let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols) };
+        let cols = schema.cols();
         let mut nv = 0usize;
         for txt in preds {
             let (att, op, val) = parse_pred(txt)?;
@@ -250,9 +249,10 @@ impl PullTest {
         Ok(())
     }
     fn parent_mask(&self, b: &CSiftF2ExtBatch, bcols: &[CSiftVec]) -> [u64; VEC_WORDS] {
+        let live = batch_live(b);
         let mut mask = [0u64; VEC_WORDS];
         for i in 0..u32::from(b.n) {
-            let mut ok = bit_at(unsafe { sift_pg_base::guard::opt_slice(b.live, (b.n as usize).div_ceil(64)) }, i);
+            let mut ok = bit_at(live, i);
             let mut k = 0;
             while ok && k < self.nrt {
                 let v = &bcols[self.rt[k].slot];
@@ -292,11 +292,11 @@ impl PullTest {
         let c1 = (self.ncodes > 1).then_some(self.code_child[1]);
         let coded = es.child_type[c0] == SVEC_DICT32 && c1.is_none_or(|c| es.child_type[c] == SVEC_DICT32);
         if coded {
-            let d0 = unsafe { &*es.child_dict[c0] };
-            let d1 = c1.map(|c| unsafe { &*es.child_dict[c] });
-            let stride = d1.map_or(1, |d| d.n as usize + 1);
-            let mut cells = vec![0u64; (d0.n as usize + 1) * stride];
-            unsafe {
+            let (d0, d1, stride, cells) = unsafe {
+                let d0 = &*es.child_dict[c0];
+                let d1 = c1.map(|c| &*es.child_dict[c]);
+                let stride = d1.map_or(1, |d| d.n as usize + 1);
+                let mut cells = vec![0u64; (d0.n as usize + 1) * stride];
                 (crate::host::bindings().agg.sift_unnest_count_codes)(
                     es.child_data[c0].cast::<u32>(),
                     es.child_valid[c0],
@@ -308,7 +308,8 @@ impl PullTest {
                     hi,
                     cells.as_mut_ptr(),
                 );
-            }
+                (d0, d1, stride, cells)
+            };
             for s0 in 0..=d0.n as usize {
                 for s1 in 0..stride {
                     let cnt = cells[s0 * stride + s1];
@@ -337,53 +338,53 @@ impl PullTest {
         bcols: &[CSiftVec],
         mask: &[u64; VEC_WORDS],
     ) -> Result<(), SiftError> {
-        let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-        let bn = u32::from(b.n);
-        let words = ((bn + 63) / 64) as usize;
-        let poison_s = unsafe { sift_pg_base::guard::opt_slice(es.poison, words) };
-        let mut fallback = [0u64; VEC_WORDS];
-        for w in 0..words {
-            fallback[w] = if es.layout.n_parents < bn { mask[w] } else { mask[w] & poison_s[w] };
-        }
-        self.fallback += count_bits(&fallback, bn);
-        if es.layout.n_parents < bn {
-            return Ok(());
-        }
-        let mut uin = CSiftUnnestIn {
-            lay: &raw const es.layout,
-            parent_mask: mask.as_ptr(),
-            elem_mask: ptr::null(),
-            poison: es.poison,
-            doc_valid: es.doc_valid,
-            left: false,
-        };
-        if mode.starts_with("weights") {
-            uin.left = mode == "weights_left";
-            let mut weight = [0u32; VEC_LEN];
-            let mut answered = [0u64; VEC_WORDS];
-            self.out[0] += unsafe {
-                (crate::host::bindings().agg.sift_unnest_weights)(&uin, weight.as_mut_ptr(), answered.as_mut_ptr())
-            } as i64;
-            check_weights(&uin, &weight, bn)?;
-            check_fallback(&fallback, &answered, bn)?;
-            self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
-            for i in 0..bn {
-                self.out[3] += i64::from(weight[i as usize]) * self.first_col(bcols, i);
+        unsafe {
+            let es = &*b.elem.cast::<CSiftF2ElemStream>();
+            let bn = u32::from(b.n);
+            let words = ((bn + 63) / 64) as usize;
+            let poison_s = sift_pg_base::guard::opt_slice(es.poison, words);
+            let mut fallback = [0u64; VEC_WORDS];
+            for w in 0..words {
+                fallback[w] = if es.layout.n_parents < bn { mask[w] } else { mask[w] & poison_s[w] };
             }
-            return Ok(());
-        }
-        self.grow(es.n_elems);
-        let offsets = unsafe { sift_pg_base::guard::opt_slice(es.layout.offsets, bn as usize + 1) };
-        let (off0, offn) = (offsets[0], offsets[bn as usize]);
-        if mode == "semi" || mode == "any" {
-            if offn > off0 {
-                self.element_hits(es, off0, offn);
+            self.fallback += count_bits(&fallback, bn);
+            if es.layout.n_parents < bn {
+                return Ok(());
             }
-            uin.elem_mask = self.hits.as_ptr();
-            let mut hit = [0u64; VEC_WORDS];
-            if mode == "any" {
-                let mut known = [0u64; VEC_WORDS];
-                unsafe {
+            let mut uin = CSiftUnnestIn {
+                lay: &raw const es.layout,
+                parent_mask: mask.as_ptr(),
+                elem_mask: ptr::null(),
+                poison: es.poison,
+                doc_valid: es.doc_valid,
+                left: false,
+            };
+            if mode.starts_with("weights") {
+                uin.left = mode == "weights_left";
+                let mut weight = [0u32; VEC_LEN];
+                let mut answered = [0u64; VEC_WORDS];
+                self.out[0] +=
+                    (crate::host::bindings().agg.sift_unnest_weights)(&uin, weight.as_mut_ptr(), answered.as_mut_ptr())
+                        as i64;
+                check_weights(&uin, &weight, bn)?;
+                check_fallback(&fallback, &answered, bn)?;
+                self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
+                for i in 0..bn {
+                    self.out[3] += i64::from(weight[i as usize]) * self.first_col(bcols, i);
+                }
+                return Ok(());
+            }
+            self.grow(es.n_elems);
+            let offsets = sift_pg_base::guard::opt_slice(es.layout.offsets, bn as usize + 1);
+            let (off0, offn) = (offsets[0], offsets[bn as usize]);
+            if mode == "semi" || mode == "any" {
+                if offn > off0 {
+                    self.element_hits(es, off0, offn);
+                }
+                uin.elem_mask = self.hits.as_ptr();
+                let mut hit = [0u64; VEC_WORDS];
+                if mode == "any" {
+                    let mut known = [0u64; VEC_WORDS];
                     (crate::host::bindings().agg.sift_unnest_any)(
                         &raw const es.layout,
                         self.hits.as_ptr(),
@@ -392,49 +393,54 @@ impl PullTest {
                         hit.as_mut_ptr(),
                         known.as_mut_ptr(),
                     );
+                    for w in 0..words {
+                        hit[w] &= !fallback[w];
+                        known[w] &= !fallback[w];
+                    }
+                    self.out[0] += count_bits(&hit, bn);
+                    self.out[1] += count_bits(&known, bn);
+                    return Ok(());
                 }
-                for w in 0..words {
-                    hit[w] &= !fallback[w];
-                    known[w] &= !fallback[w];
-                }
-                self.out[0] += count_bits(&hit, bn);
-                self.out[1] += count_bits(&known, bn);
+                let mut answered = [0u64; VEC_WORDS];
+                self.out[0] += i64::from((crate::host::bindings().agg.sift_unnest_semi)(
+                    &uin,
+                    hit.as_mut_ptr(),
+                    answered.as_mut_ptr(),
+                ));
+                check_fallback(&fallback, &answered, bn)?;
+                self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
                 return Ok(());
             }
-            let mut answered = [0u64; VEC_WORDS];
-            self.out[0] += i64::from(unsafe {
-                (crate::host::bindings().agg.sift_unnest_semi)(&uin, hit.as_mut_ptr(), answered.as_mut_ptr())
-            });
-            check_fallback(&fallback, &answered, bn)?;
-            self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
-            return Ok(());
-        }
-        let mut lo = off0;
-        let mut hi = offn;
-        if hi <= lo {
-            return Ok(());
-        }
-        self.element_hits(es, lo, hi);
-        uin.elem_mask = self.hits.as_ptr();
-        self.out[0] += i64::from(unsafe {
-            (crate::host::bindings().agg.sift_unnest_elem_mask)(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi)
-        });
-        if mode == "codes" {
-            self.count_groups(es, lo, hi)?;
-        }
-        if mode == "elems"
-            && let Some(fic) = self.first_int_child
-        {
-            for e in lo..hi {
-                if bit_at(&self.emask, e) {
-                    let (valid, v) = child_int(es, fic, e);
-                    if valid {
-                        self.out[1] += v;
+            let mut lo = off0;
+            let mut hi = offn;
+            if hi <= lo {
+                return Ok(());
+            }
+            self.element_hits(es, lo, hi);
+            uin.elem_mask = self.hits.as_ptr();
+            self.out[0] += i64::from((crate::host::bindings().agg.sift_unnest_elem_mask)(
+                &uin,
+                self.emask.as_mut_ptr(),
+                &mut lo,
+                &mut hi,
+            ));
+            if mode == "codes" {
+                self.count_groups(es, lo, hi)?;
+            }
+            if mode == "elems"
+                && let Some(fic) = self.first_int_child
+            {
+                for e in lo..hi {
+                    if bit_at(&self.emask, e) {
+                        let (valid, v) = child_int(es, fic, e);
+                        if valid {
+                            self.out[1] += v;
+                        }
                     }
                 }
             }
+            Ok(())
         }
-        Ok(())
     }
     fn run_batch(&mut self, mode: &str, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
         let bcols = unsafe { sift_pg_base::guard::opt_slice(b.col, self.spec.ncols.max(0) as usize) };
@@ -442,14 +448,14 @@ impl PullTest {
         if mode != "rows" {
             return self.run_group_batch(mode, b, bcols, &mask);
         }
+        let live = batch_live(b);
         for i in 0..u32::from(b.n) {
             let pass = bit_at(&mask, i);
             self.out[0] += i64::from(pass);
             if pass {
                 self.out[1] += self.first_col(bcols, i);
             }
-            self.out[2] +=
-                i64::from(bit_at(unsafe { sift_pg_base::guard::opt_slice(b.live, (b.n as usize).div_ceil(64)) }, i));
+            self.out[2] += i64::from(bit_at(live, i));
         }
         Ok(())
     }
@@ -476,9 +482,15 @@ impl PullTest {
     }
 }
 #[inline]
+fn batch_live(b: &CSiftF2ExtBatch) -> &[u64] {
+    unsafe { sift_pg_base::guard::opt_slice(b.live, (b.n as usize).div_ceil(64)) }
+}
+#[inline]
 fn child_int(es: &CSiftF2ElemStream, c: usize, e: u32) -> (bool, i64) {
-    let v = unsafe { es.child_data[c].cast::<u8>().byte_add((e as usize) * 8).cast::<i64>().read_unaligned() };
-    (bit_at(unsafe { sift_pg_base::guard::opt_slice(es.child_valid[c], (es.n_elems as usize).div_ceil(64)) }, e), v)
+    unsafe {
+        let v = es.child_data[c].cast::<u8>().byte_add((e as usize) * 8).cast::<i64>().read_unaligned();
+        (bit_at(sift_pg_base::guard::opt_slice(es.child_valid[c], (es.n_elems as usize).div_ceil(64)), e), v)
+    }
 }
 fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
     unsafe {
@@ -490,21 +502,21 @@ fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
     }
 }
 fn view_str(es: &CSiftF2ElemStream, c: usize, e: u32) -> Option<String> {
-    if !bit_at(unsafe { sift_pg_base::guard::opt_slice(es.child_valid[c], (es.n_elems as usize).div_ceil(64)) }, e) {
-        return None;
-    }
-    let bytes = unsafe {
+    unsafe {
+        if !bit_at(sift_pg_base::guard::opt_slice(es.child_valid[c], (es.n_elems as usize).div_ceil(64)), e) {
+            return None;
+        }
         let views_p: *const CStrViewRaw = es.child_data[c].cast();
         let views = sift_pg_base::guard::opt_slice(views_p, e as usize + 1);
         let v = &views[e as usize];
-        if v.len <= 12 {
+        let bytes = if v.len <= 12 {
             let raw = sift_pg_base::guard::opt_slice(core::ptr::from_ref(v).cast::<u8>(), 16);
             &raw[4..4 + v.len as usize]
         } else {
             sift_pg_base::guard::opt_slice(v.tail_or_ptr as *const u8, v.len as usize)
-        }
-    };
-    Some(String::from_utf8_lossy(bytes).into_owned())
+        };
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
 }
 fn check_fallback(want: &[u64; VEC_WORDS], got: &[u64; VEC_WORDS], n: u32) -> Result<(), SiftError> {
     for w in 0..((n + 63) / 64) as usize {
@@ -523,19 +535,19 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     let mut seen = [0u32; VEC_LEN];
     let mut unused = [0u64; VEC_WORDS];
     let mut cur = CSiftUnnestCursor::default();
-    while !unsafe { (crate::host::bindings().agg.sift_unnest_done)(uin, &cur) } {
-        let m = unsafe {
-            (crate::host::bindings().agg.sift_unnest_expand)(
+    unsafe {
+        while !(crate::host::bindings().agg.sift_unnest_done)(uin, &cur) {
+            let m = (crate::host::bindings().agg.sift_unnest_expand)(
                 uin,
                 &mut cur,
                 pidx.as_mut_ptr(),
                 eidx.as_mut_ptr(),
                 VEC_LEN as u32,
                 unused.as_mut_ptr(),
-            )
-        };
-        for &p in &pidx[..m as usize] {
-            seen[p as usize] += 1;
+            );
+            for &p in &pidx[..m as usize] {
+                seen[p as usize] += 1;
+            }
         }
     }
     for p in 0..n as usize {

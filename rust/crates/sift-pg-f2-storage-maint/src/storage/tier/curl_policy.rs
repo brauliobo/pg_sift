@@ -274,7 +274,7 @@ fn drain_multi_info(c: &CSiftCurl, st: &mut CurlState) {
     }
 }
 type CurlState = CurlMultiState<Box<CCurlXferData>>;
-unsafe fn curl_st(c: &CSiftCurl) -> &mut CurlState {
+fn curl_st(c: &CSiftCurl) -> &mut CurlState {
     unsafe { &mut *c.rs.cast::<CurlState>() }
 }
 fn release_xfer(
@@ -439,7 +439,7 @@ pub(crate) fn sift_rs_curl_multi_pop(
     }
 }
 pub(crate) fn sift_rs_curl_multi_cancel(c: &CSiftCurl, target: u64) -> Result<(), sift_host::SiftError> {
-    let st = unsafe { curl_st(c) };
+    let st = curl_st(c);
     if let Some(xf) = st.remove_by_id(target) {
         release_xfer(c, Some(st), xf);
     }

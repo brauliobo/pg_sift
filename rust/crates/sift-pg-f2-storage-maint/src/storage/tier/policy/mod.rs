@@ -93,37 +93,47 @@ pub extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: usize) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: usize) {
     let handles = POLICY_SESSION.with(|s| s.borrow_mut().evict_all());
-    for h in handles {
-        unsafe { opened_close(&mut *(h as *mut Opened)) };
-    }
-    refs_cache_forget(0, 0, 0, true);
     let cx = POLICY_CX.with(Cell::get);
-    if cx != 0 {
-        unsafe { pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx) };
+    unsafe {
+        for h in handles {
+            opened_close(&mut *(h as *mut Opened));
+        }
+        refs_cache_forget(0, 0, 0, true);
+        if cx != 0 {
+            pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx);
+        }
     }
 }
 pub extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
     POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
 }
+pub(crate) fn pg_info_op(kind: c_int, op: &mut CTierPgOp) {
+    unsafe { sift_tier_pg_info(kind, op) };
+}
 pub(crate) fn pg_info(kind: c_int) -> CTierPgOp {
     let mut gi = CTierPgOp::default();
-    unsafe { sift_tier_pg_info(kind, &mut gi) };
+    pg_info_op(kind, &mut gi);
     gi
 }
 pub(crate) fn pg_info_rel(kind: c_int, rel: &sift_abi::HostRel) -> CTierPgOp {
     let mut gi = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
-    unsafe { sift_tier_pg_info(kind, &mut gi) };
+    pg_info_op(kind, &mut gi);
     gi
+}
+pub(crate) fn tier_err_msg(err: &SiftTierErrC) -> std::borrow::Cow<'_, str> {
+    unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy()
 }
 fn ensure_policy_cx() -> Result<&'static sift_abi::HostMemCtx, SiftError> {
     let cur = POLICY_CX.with(Cell::get);
-    if cur != 0 {
-        return Ok(unsafe { &*(cur as *mut sift_abi::HostMemCtx) });
-    }
-    let mut op = CTierPgOp::default();
-    tier_op(5, &mut op)?;
-    POLICY_CX.with(|c| c.set(op.p0 as usize));
-    Ok(unsafe { &*op.p0.cast() })
+    let ptr = if cur != 0 {
+        cur as *mut sift_abi::HostMemCtx
+    } else {
+        let mut op = CTierPgOp::default();
+        tier_op(5, &mut op)?;
+        POLICY_CX.with(|c| c.set(op.p0 as usize));
+        op.p0.cast()
+    };
+    Ok(unsafe { &*ptr })
 }
 pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
     let (need, seen, pairs) = POLICY_SESSION.with(|s| {
@@ -192,20 +202,17 @@ fn with_opened<T>(policy_id: u32, use_entry: impl FnOnce(&mut Opened) -> Result<
     }
 }
 fn keep_policy(or: &mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftError> {
-    let copy = |text: Option<&CStr>| match text {
-        Some(text) => unsafe { copy_policy_text(&*or.cx, text).map(|s| s.as_ptr().cast_mut()) },
-        None => Ok(ptr::null_mut()),
-    };
-    or.policy = CSiftTierPolicy {
-        policy_id: p.policy_id,
-        uri: copy((!p.uri.is_null()).then(|| unsafe { CStr::from_ptr(p.uri) }))?,
-        endpoint: copy((!p.endpoint.is_null()).then(|| unsafe { CStr::from_ptr(p.endpoint) }))?,
-        move_after_us: p.move_after_us,
-        cache_mb: p.cache_mb,
-        scope_id: p.scope_id,
-        db_oid: p.db_oid,
-        ..Default::default()
-    };
+    unsafe {
+        let cx = &*or.cx;
+        let copy = |s: *const c_char| -> Result<*mut c_char, SiftError> {
+            if s.is_null() {
+                Ok(ptr::null_mut())
+            } else {
+                copy_policy_text(cx, CStr::from_ptr(s)).map(|c| c.as_ptr().cast_mut())
+            }
+        };
+        or.policy = CSiftTierPolicy { uri: copy(p.uri)?, endpoint: copy(p.endpoint)?, ..*p };
+    }
     or.loaded = true;
     let sig = sig_from_pol(&or.policy);
     POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(ptr::from_mut(or) as usize, sig));
@@ -256,21 +263,15 @@ pub(crate) fn tier_backend_try_impl<'a>(
     }
 }
 pub(crate) fn tier_error(st: c_int, err: &SiftTierErrC, what: &str) -> SiftError {
-    let code = if st == SIFT_TIER_E_NO_CURL {
-        POLICY_UNSUPPORTED
-    } else if st == SIFT_TIER_E_NO_CRED {
-        ERRCODE_INVALID_AUTH
-    } else if st == SIFT_TIER_E_ARG || st == SIFT_TIER_E_URI || st == SIFT_TIER_E_TOO_LARGE {
-        POLICY_INVALID_PARAMETER
-    } else if st == SIFT_TIER_E_CORRUPT || st == SIFT_TIER_E_MISMATCH {
-        ERRCODE_DATA_CORRUPTED
-    } else if st == SIFT_TIER_E_NOT_FOUND {
-        ERRCODE_UNDEFINED_OBJECT
-    } else {
-        ERRCODE_IO_ERROR
+    let code = match st {
+        SIFT_TIER_E_NO_CURL => POLICY_UNSUPPORTED,
+        SIFT_TIER_E_NO_CRED => ERRCODE_INVALID_AUTH,
+        SIFT_TIER_E_ARG | SIFT_TIER_E_URI | SIFT_TIER_E_TOO_LARGE => POLICY_INVALID_PARAMETER,
+        SIFT_TIER_E_CORRUPT | SIFT_TIER_E_MISMATCH => ERRCODE_DATA_CORRUPTED,
+        SIFT_TIER_E_NOT_FOUND => ERRCODE_UNDEFINED_OBJECT,
+        _ => ERRCODE_IO_ERROR,
     };
-    let emsg = unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy();
-    SiftError::host_sqlstate(code as u32, format!("sift: {what}: {emsg}"))
+    SiftError::host_sqlstate(code as u32, format!("sift: {what}: {}", tier_err_msg(err)))
 }
 pub unsafe extern "C" fn sift_tier_raise(st: c_int, err: *const SiftTierErrC, what: *const c_char) {
     unsafe {

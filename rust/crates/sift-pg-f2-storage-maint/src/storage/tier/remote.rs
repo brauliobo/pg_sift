@@ -109,34 +109,33 @@ fn remote_load(via: &mut Via<'_>, r: &mut CTierRemote, tier_err: &mut SiftTierEr
     };
     let img_len = r.hdr.header_len as usize;
     r.image = pg_alloc_cur(img_len, true)?;
-    // SAFETY: the image was just allocated with this length, and nothing else refers to it.
-    let image = unsafe { opt_slice_mut(r.image, img_len) };
-    if let Err(rc) = read_verified(via, r, hdr_sz, image, tier_err, |image, tier_err| {
-        if crc32c_extend(0, image) == r.hdr.image_crc32c {
-            return Ok(());
+    unsafe {
+        let image = opt_slice_mut(r.image, img_len);
+        if let Err(rc) = read_verified(via, r, hdr_sz, image, tier_err, |image, tier_err| {
+            if crc32c_extend(0, image) == r.hdr.image_crc32c {
+                return Ok(());
+            }
+            let msg = format!("the header image of object {} has the wrong checksum", r.name());
+            Err(write_tier_err(tier_err, SIFT_TIER_E_CORRUPT, &msg))
+        })? {
+            return Ok(rc);
         }
-        let msg = format!("the header image of object {} has the wrong checksum", r.name());
-        Err(write_tier_err(tier_err, SIFT_TIER_E_CORRUPT, &msg))
-    })? {
-        return Ok(rc);
-    }
-    let mut tail = vec![0u8; (r.hdr.total_len - r.hdr.footer_off) as usize];
-    let ranges = match read_verified(via, r, r.hdr.footer_off, &mut tail, tier_err, |tail, err| {
-        parse_base_tail(&r.hdr, tail).map_err(|e| parse_error(err, e))
-    })? {
-        Ok(ranges) => ranges,
-        Err(rc) => return Ok(rc),
-    };
-    if !ranges.is_empty() {
-        r.ranges = unsafe { pg::context(pg::xact::current_context()) }.alloc_slice(&ranges)?.as_mut_ptr();
+        let mut tail = vec![0u8; (r.hdr.total_len - r.hdr.footer_off) as usize];
+        let ranges = match read_verified(via, r, r.hdr.footer_off, &mut tail, tier_err, |tail, err| {
+            parse_base_tail(&r.hdr, tail).map_err(|e| parse_error(err, e))
+        })? {
+            Ok(ranges) => ranges,
+            Err(rc) => return Ok(rc),
+        };
+        if !ranges.is_empty() {
+            r.ranges = pg::context(pg::xact::current_context()).alloc_slice(&ranges)?.as_mut_ptr();
+        }
     }
     alloc_verified_gen(r)?;
     Ok(SIFT_TIER_OK)
 }
 pub(crate) fn range_verified_resident(cache: &TierCache, r: &CTierRemote, i: usize) -> bool {
-    // SAFETY: both arrays have one element for each range of the header, or are null.
-    let (gens, ranges) = unsafe { (opt_slice(r.verified_gen, r.hdr.nranges as usize), r.ranges()) };
-    let (Some(&seen), Some(g)) = (gens.get(i), ranges.get(i)) else { return false };
+    let (Some(&seen), Some(g)) = (r.verified_gens().get(i), r.ranges().get(i)) else { return false };
     seen != 0 && cache.slot_gen(r.ref_data.object(), stream_base(r) + g.off, u64::from(g.len)) == seen
 }
 
@@ -180,9 +179,7 @@ fn verify_run_ranges(
         return Ok(rc);
     }
     if track_gen {
-        // SAFETY: the array has one element for each range of the header, or is null.
-        let gens = unsafe { opt_slice_mut(r.verified_gen, r.hdr.nranges as usize) };
-        for (seen, g) in gens.iter_mut().skip(first).zip(run) {
+        for (seen, g) in r.verified_gens_mut().iter_mut().skip(first).zip(run) {
             *seen = via.cache.slot_gen(r.ref_data.object(), base + g.off, u64::from(g.len));
         }
     }
@@ -323,8 +320,7 @@ fn read_resident(
     }
     if rc == SIFT_TIER_OK && stage.had_miss() {
         // SAFETY: the array has one element for each range of the header, or is null.
-        let gens = unsafe { opt_slice_mut(r.verified_gen, r.hdr.nranges as usize) };
-        gens[ranges].fill(0);
+        r.verified_gens_mut()[ranges].fill(0);
         return Ok((rc, false));
     }
     Ok((rc, true))

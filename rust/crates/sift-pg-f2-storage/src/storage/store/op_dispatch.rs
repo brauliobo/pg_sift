@@ -148,22 +148,33 @@ unsafe extern "C" fn store_subxact_end_cb_rs(event: c_int, my_subid: u32, parent
         super::sift_rs_store_subxact_end(event == 1, my_subid, parent_subid);
     }
 }
-pub(super) fn adopt_in_xact(cx: McxtRef<'_>) -> Result<(), SiftError> {
+enum CacheOp {
+    AdoptInXact,
+    Delete,
+    Adopt,
+    Resync,
+}
+fn cache_op(cx: McxtRef<'_>, op: CacheOp) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
     unsafe {
-        pg_try(move || {
-            let top = sift_pg_base::pg::externs::TopTransactionContext;
-            (crate::host::bindings().crt.sift_cache_adopt_in)(cx, top);
+        pg_try(move || match op {
+            CacheOp::AdoptInXact => {
+                (crate::host::bindings().crt.sift_cache_adopt_in)(cx, sift_pg_base::pg::externs::TopTransactionContext);
+            }
+            CacheOp::Delete => (crate::host::bindings().crt.sift_cache_delete_context)(cx),
+            CacheOp::Adopt => (crate::host::bindings().crt.sift_cache_adopt)(cx),
+            CacheOp::Resync => (crate::host::bindings().crt.sift_cache_resync_context)(cx),
         })
     }
 }
+pub(super) fn adopt_in_xact(cx: McxtRef<'_>) -> Result<(), SiftError> {
+    cache_op(cx, CacheOp::AdoptInXact)
+}
 pub(super) fn delete_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
-    let cx = cx.as_ptr();
-    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_delete_context)(cx)) }
+    cache_op(cx, CacheOp::Delete)
 }
 pub(super) fn adopt_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
-    let cx = cx.as_ptr();
-    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_adopt)(cx)) }
+    cache_op(cx, CacheOp::Adopt)
 }
 pub(super) fn cache_room(bytes: usize) -> Result<bool, SiftError> {
     unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_room)(bytes)) }
@@ -172,8 +183,7 @@ pub(super) fn commit_cache() -> Result<bool, SiftError> {
     unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_commit)()) }
 }
 pub(super) fn resync_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
-    let cx = cx.as_ptr();
-    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_resync_context)(cx)) }
+    cache_op(cx, CacheOp::Resync)
 }
 pub(super) fn cache_bytes(cx: McxtRef<'_>) -> usize {
     unsafe { sift_f2c_mem_cx_allocated(cx.as_ptr().cast(), true) }

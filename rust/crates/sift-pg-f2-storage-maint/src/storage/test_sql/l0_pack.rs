@@ -101,13 +101,11 @@ pub fn sql_spec_owns_declarations(fcinfo: &sift_abi::HostCallInfo) -> Result<Sql
     sc.kind = 1;
     sc.call()?;
     let f2rel = sc.store.cast::<CSiftF2Rel>();
-    let stage_ptr = unsafe { sift_r3_stage_get(rel.host(), &(*f2rel).spec) }?.as_ptr();
-    let (store_spec, store_cx, stage_spec, stage_cx) = unsafe {
+    let ok = unsafe {
+        let stage_ptr = sift_r3_stage_get(rel.host(), &(*f2rel).spec)?.as_ptr();
         let sp = &*stage_ptr;
-        ((*store).spec, (*store).cx.cast::<u8>(), sp.spec, sp.cx)
+        owns_declarations(&(*store).spec, &*(*store).cx.cast())? && owns_declarations(&sp.spec, &*sp.cx)?
     };
-    let ok =
-        unsafe { owns_declarations(&store_spec, &*store_cx.cast())? && owns_declarations(&stage_spec, &*stage_cx)? };
     Ok(SqlRet::bool(ok))
 }
 pub fn sql_stage_spec_abort(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

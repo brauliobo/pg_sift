@@ -45,24 +45,25 @@ fn multipart_complete(
     let mut body_ptr = ptr::null_mut();
     let mut r = CCurlReq { upload: (&raw const src).cast(), grow: &mut body_ptr, ..CCurlReq::default() };
     let mut rc = s3_request(b, "POST", Some(key), query, 0, 0, &hex, &mut r, tier_err)?;
-    // SAFETY: the request leaves the body null or a string that ends with a zero byte, and it is freed below.
-    let body_s = unsafe { cstr_or_empty(body_ptr) };
-    if rc == SIFT_TIER_OK {
-        if r.status / 100 != 2 {
-            rc = http_fail(&r, tier_err, "completion of the multipart upload", key);
-        } else if let Some(etag) = parse_complete_etag_xml(body_s) {
-            info.etag = [0; 64];
-            let eb = etag.as_bytes();
-            let n = eb.len().min(63);
-            for (d, &ch) in info.etag[..n].iter_mut().zip(&eb[..n]) {
-                *d = ch as c_char;
+    unsafe {
+        let body_s = cstr_or_empty(body_ptr);
+        if rc == SIFT_TIER_OK {
+            if r.status / 100 != 2 {
+                rc = http_fail(&r, tier_err, "completion of the multipart upload", key);
+            } else if let Some(etag) = parse_complete_etag_xml(body_s) {
+                info.etag = [0; 64];
+                let eb = etag.as_bytes();
+                let n = eb.len().min(63);
+                for (d, &ch) in info.etag[..n].iter_mut().zip(&eb[..n]) {
+                    *d = ch as c_char;
+                }
+            } else {
+                rc = http_fail(&r, tier_err, "completion of the multipart upload", key);
             }
-        } else {
-            rc = http_fail(&r, tier_err, "completion of the multipart upload", key);
         }
-    }
-    if !body_ptr.is_null() {
-        unsafe { sift_host_free(body_ptr) };
+        if !body_ptr.is_null() {
+            sift_host_free(body_ptr);
+        }
     }
     Ok(rc)
 }

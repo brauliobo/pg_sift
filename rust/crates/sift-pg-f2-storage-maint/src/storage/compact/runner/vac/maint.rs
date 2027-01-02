@@ -54,22 +54,20 @@ impl PgMaintHost<'_, '_> {
 
     fn read_entries(&mut self, key_lo: Option<&[u8; 40]>) -> Result<Vec<VacPartInfo>, SiftError> {
         let (rel, claim) = (self.ctx.rel, self.ctx.claim);
-        let rd = {
-            pg_try(move || {
-                if let Some(key_lo) = key_lo {
-                    sift_manifest_read_leaf_from(rel, key_lo)
-                } else {
-                    sift_f2v_maint_read_claim(rel, claim)
-                }
-            })?
+        let rd = pg_try(move || match key_lo {
+            Some(key_lo) => sift_manifest_read_leaf_from(rel, key_lo),
+            None => sift_f2v_maint_read_claim(rel, claim),
+        })?;
+        let infos = unsafe {
+            let slice = opt_slice(rd.entries, rd.n.max(0) as usize);
+            self.last_raw = slice.to_vec();
+            let infos = self.last_raw.iter().map(entry_to_info).collect();
+            let ptr = rd.entries;
+            if !ptr.is_null() {
+                pg_try_void(move || pg_free(ptr))?;
+            }
+            infos
         };
-        let slice = unsafe { opt_slice(rd.entries, rd.n.max(0) as usize) };
-        self.last_raw = slice.to_vec();
-        let infos = self.last_raw.iter().map(entry_to_info).collect();
-        let ptr = rd.entries;
-        if !ptr.is_null() {
-            unsafe { pg_try_void(move || pg_free(ptr))? };
-        }
         Ok(infos)
     }
 }
@@ -85,9 +83,11 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
 
     fn find_fresh(&mut self, part_id: u64, key_lo: &[u8; 40]) -> Result<Option<VacPartInfo>, SiftError> {
         let rel = self.ctx.rel;
-        let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
-        let fp = &raw mut fresh;
-        let found = unsafe { pg_try(move || sift_manifest_find_entry(rel, part_id, Some(key_lo), &mut *fp))? };
+        let (found, fresh) = pg_try(move || {
+            let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let found = sift_manifest_find_entry(rel, part_id, Some(key_lo), &mut fresh);
+            (found, fresh)
+        })?;
         if found {
             self.fresh_raw = fresh;
             Ok(Some(entry_to_info(&fresh)))
@@ -269,11 +269,9 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn del_bulk_fold(&mut self, e: &VacPartInfo) -> Result<(), SiftError> {
         let raw = self.raw_for(e);
         let (rel, store) = (self.ctx.rel, self.ctx.store);
-        {
-            pg_try_void(move || {
-                let _ = sift_del_bulk(rel, raw.part_id, &raw.key_lo, &[], true, &store.spec);
-            })
-        }
+        pg_try_void(move || {
+            let _ = sift_del_bulk(rel, raw.part_id, &raw.key_lo, &[], true, &store.spec);
+        })
     }
 
     fn step_spent(&mut self, budget: u64) -> Result<bool, SiftError> {
@@ -346,11 +344,9 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
 
     fn merge_neighbours(&mut self) -> Result<(), SiftError> {
         let rel = self.ctx.rel;
-        {
-            pg_try_void(move || {
-                let _ = sift_compact_merge_neighbours(rel);
-            })
-        }
+        pg_try_void(move || {
+            let _ = sift_compact_merge_neighbours(rel);
+        })
     }
 
     fn pack_tails(&mut self) -> Result<(), SiftError> {
@@ -425,17 +421,15 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn post_compact_target(&mut self, target: &VacPartInfo, backpressure: bool) -> Result<bool, SiftError> {
         let raw = self.raw_for(target);
         let (rel, horizon) = (self.ctx.rel, self.ctx.horizon);
-        {
-            pg_try(move || {
-                let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
-                sift_f2_vac_seal_parts(rel, horizon, Some(&raw));
-                let due = !backpressure
-                    && sift_manifest_find_entry(rel, raw.part_id, Some(&raw.key_lo), &mut fresh)
-                    && sift_compact_merge_due(rel, &fresh);
-                sift_f2s_bridge_prune(rel);
-                due
-            })
-        }
+        pg_try(move || {
+            let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
+            sift_f2_vac_seal_parts(rel, horizon, Some(&raw));
+            let due = !backpressure
+                && sift_manifest_find_entry(rel, raw.part_id, Some(&raw.key_lo), &mut fresh)
+                && sift_compact_merge_due(rel, &fresh);
+            sift_f2s_bridge_prune(rel);
+            due
+        })
     }
 
     fn chain_after_compact(&mut self, merge_due: bool, backpressure: bool) -> Result<(), SiftError> {
@@ -501,11 +495,7 @@ pub(super) fn run_note_flushes_host(
         settle_min,
         |i| {
             let fe = entries[i];
-            {
-                pg_try_void(move || {
-                    sift_f2_maint_request_settle(rel, fe.part_id, &fe.key_lo);
-                })
-            }
+            pg_try_void(move || sift_f2_maint_request_settle(rel, fe.part_id, &fe.key_lo))
         },
         |i| {
             let fe = entries[i];
@@ -531,19 +521,16 @@ pub(super) fn run_note_flushes_host(
         },
         |i, kind, tier, urg, hor| {
             let fe = entries[i];
-            {
-                pg_try_void(move || {
-                    let _ = sift_f2_vac_request_parts(rel, kind, tier, urg, fe.part_id, Some(&fe.key_lo), true, hor);
-                })
-            }
+            pg_try_void(move || {
+                let _ = sift_f2_vac_request_parts(rel, kind, tier, urg, fe.part_id, Some(&fe.key_lo), true, hor);
+            })
         },
         |i, kind| {
             let fe = entries[i];
-            unsafe {
-                pg_try_void(move || {
-                    let _ = sift_f2_maint_request(rel.as_ptr(), kind, fe.part_id, fe.key_lo.as_ptr());
-                })
-            }
+            pg_try_void(move || {
+                let _ =
+                    crate::storage::compact::runner::vac::run::maint_request(rel, kind, fe.part_id, Some(&fe.key_lo));
+            })
         },
     )?;
     Ok(waits)

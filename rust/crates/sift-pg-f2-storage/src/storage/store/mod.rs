@@ -129,17 +129,20 @@ fn store_xact_find(rel: &sift_abi::HostRel, relid: u32) -> Result<Option<PgRef<'
             (b.att_gen, b.idx_gen)
         });
         let lookup = STORE_XACT.with(|t| t.borrow().find_from(relid, ag, ig, start));
-        match lookup {
+        let hit = match lookup {
             StoreXactLookup::Miss => return Ok(None),
-            StoreXactLookup::Hit(h) => return Ok(unsafe { PgRef::from_raw(h as *mut CSiftF2Store) }),
+            StoreXactLookup::Hit(h) => Some(h),
             StoreXactLookup::NeedsVerify { slot, handle, need_att, need_idx, att_sig, idx_sig } => {
                 let (ag2, ig2, stale) = verify_stale(rel, need_att, need_idx, att_sig, idx_sig)?;
                 let verified = STORE_XACT.with(|t| t.borrow_mut().finish_verify(slot, handle, ag2, ig2, stale));
-                if let Some(h) = verified {
-                    return Ok(unsafe { PgRef::from_raw(h as *mut CSiftF2Store) });
+                if verified.is_none() {
+                    start = slot + 1;
                 }
-                start = slot + 1;
+                verified
             }
+        };
+        if let Some(h) = hit {
+            return Ok(unsafe { PgRef::from_raw(h as *mut CSiftF2Store) });
         }
     }
     Ok(None)
@@ -321,6 +324,10 @@ pub(crate) fn store_from_oid_impl(relid: u32) -> Result<PgRef<'static, CSiftF2St
     rel.keep_lock();
     res
 }
+pub(crate) fn store_from_oid_ref(relid: u32) -> Result<&'static CSiftF2Store, SiftError> {
+    let st = store_from_oid_impl(relid)?;
+    Ok(unsafe { &*st.as_ptr() })
+}
 #[inline]
 pub(crate) fn leaf_is_path_impl(s: Option<&CSiftF2Store>, leaf: c_int) -> bool {
     let s = s;
@@ -449,11 +456,13 @@ pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut
 }
 pub fn sift_table_scope_option(rel: &sift_abi::HostRel) -> Result<Option<&core::ffi::CStr>, SiftError> {
     let store = store_open_impl(rel)?.as_ptr();
-    let scope = unsafe { (*store).opts.scope };
-    if scope.is_null() {
-        return Ok(None);
+    unsafe {
+        let scope = (*store).opts.scope;
+        if scope.is_null() {
+            return Ok(None);
+        }
+        crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(scope)).map(Some)
     }
-    unsafe { crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(scope)).map(Some) }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_rel_invalidate(relid: u32) {

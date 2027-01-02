@@ -88,13 +88,9 @@ fn col_rel_schema(rel: &HostRel) -> Result<&'static CF2tColSchema, SiftError> {
     Ok(unsafe { &*schema })
 }
 fn leaf_of(schema: &CF2tColSchema, label: &str) -> Result<usize, SiftError> {
-    let n = schema.ncols as usize;
-    if n > 0 && !schema.cols.is_null() {
-        let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, n) };
-        for (i, d) in cols.iter().enumerate() {
-            if col_def_label(d) == label {
-                return Ok(i);
-            }
+    for (i, d) in schema.cols().iter().enumerate() {
+        if col_def_label(d) == label {
+            return Ok(i);
         }
     }
     Err(err_msg(format!("the index has no leaf \"{label}\"")))
@@ -105,8 +101,7 @@ where
 {
     let schema = col_rel_schema(rel.host())?;
     let leaf = leaf_of(schema, label)?;
-    let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) };
-    let col_def = &cols[leaf];
+    let col_def = &schema.cols()[leaf];
     for_each_part_rs(rel.host(), |e, pd| {
         let part = part_open_desc_rs(rel, pd, e.part_id as u32)?;
         let Some(zs) = part_section_rs(&part, SEC_ZONES) else {

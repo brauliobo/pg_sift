@@ -519,7 +519,7 @@ pub fn sift_f2_store_morsel_set_cdview(
     scan: &mut CSiftStoreScan,
     spool: ptr::NonNull<sift_abi::handles::SiftSpool>,
 ) -> Result<(), SiftError> {
-    let m = unsafe { scan.morsel.as_mut() }.ok_or_else(|| SiftError::invariant("missing table morsel"))?;
+    let m = scan.morsel_mut().ok_or_else(|| SiftError::invariant("missing table morsel"))?;
     m.cdview = Some(spool);
     Ok(())
 }

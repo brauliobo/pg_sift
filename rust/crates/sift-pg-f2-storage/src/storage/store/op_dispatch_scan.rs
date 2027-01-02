@@ -223,28 +223,24 @@ pub(super) fn unref_buffer(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), S
     }
 }
 pub(super) fn decode_buffer(buffer: &mut CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(buffer, phys, kind);
-        })
-    }
+    unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(buffer, phys, kind)) }
 }
 pub(super) fn begin_delta<'a>(
     rel: &HostRel,
     vis: &mut CSiftTblVis,
     cx: McxtRef<'a>,
 ) -> Result<PgRef<'a, sift_abi::handles::SiftColDeltaScan>, SiftError> {
-    let mut scan = core::ptr::null_mut();
     unsafe {
+        let mut scan = core::ptr::null_mut();
         crate::host::sift_rs_col_delta_scan_begin(
             &*rel.as_ptr(),
             ptr::from_mut(vis).cast(),
             sift_pg_base::pg::context(cx.as_ptr()),
             false,
             &mut scan,
-        )
-    }?;
-    Ok(unsafe { PgRef::from_raw(scan.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing store handle"))? })
+        )?;
+        PgRef::from_raw(scan.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing store handle"))
+    }
 }
 pub(super) fn attach_delta(
     delta: &sift_abi::handles::SiftColDeltaScan,
@@ -260,8 +256,7 @@ pub(super) fn attach_delta(
     }
 }
 pub(super) fn has_delta(rel: &HostRel, entry: &CSiftPartitionEntry) -> Result<bool, SiftError> {
-    let entry = ptr::from_ref(entry).cast();
-    unsafe { pg_try(move || part_has_col_delta(rel, &*entry)) }
+    pg_try(move || part_has_col_delta(rel, entry))
 }
 pub(super) fn matching_view<'a>(
     rel: &HostRel,

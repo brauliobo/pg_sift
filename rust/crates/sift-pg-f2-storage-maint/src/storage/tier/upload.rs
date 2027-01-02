@@ -51,6 +51,12 @@ impl CTierRemote {
     pub(crate) fn ranges(&self) -> &[RemoteRange] {
         unsafe { sift_pg_base::guard::opt_slice(self.ranges, self.hdr.nranges as usize) }
     }
+    pub(crate) fn verified_gens(&self) -> &[u64] {
+        unsafe { sift_pg_base::guard::opt_slice(self.verified_gen, self.hdr.nranges as usize) }
+    }
+    pub(crate) fn verified_gens_mut(&self) -> &mut [u64] {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.verified_gen, self.hdr.nranges as usize) }
+    }
     pub(crate) fn name(&self) -> &str {
         // SAFETY: the name is written once, when the part is opened, and ends with a zero byte.
         unsafe { cstr_or_empty(self.key.as_ptr()) }
@@ -72,9 +78,10 @@ pub(crate) fn stream_base(r: &CTierRemote) -> u64 {
 }
 #[inline]
 fn ref_hash(sha: &[u8; SHA256_LEN]) -> [u64; 2] {
-    let mut out = [0u64; 2];
-    unsafe { sift_pg_base::guard::copy_opt(sha.as_ptr(), out.as_mut_ptr().cast::<u8>(), 16) };
-    out
+    [
+        u64::from_ne_bytes(sha[0..8].try_into().unwrap_or([0; 8])),
+        u64::from_ne_bytes(sha[8..16].try_into().unwrap_or([0; 8])),
+    ]
 }
 pub(super) fn parse_error(err: &mut SiftTierErrC, e: sift_f2_tier::TierError) -> i32 {
     write_tier_err(err, super::core::map_tier_status(e.status), &e.msg)

@@ -160,39 +160,35 @@ pub(crate) fn curl_perform_batch(
     requests: &mut [CSiftCurlReq],
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let (rc, held) = sift_rs_curl_perform_batch(c, requests, tier_err)?;
-        if let Some(held) = held {
-            sift_curl_c_free_err(held);
-            return Err(SiftError::invalid("curl batch callback failed"));
-        }
-        sift_pg_base::host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try())?;
-        Ok(rc)
+    let (rc, held) = sift_rs_curl_perform_batch(c, requests, tier_err)?;
+    if let Some(held) = held {
+        sift_curl_c_free_err(held);
+        return Err(SiftError::invalid("curl batch callback failed"));
     }
+    crate::f2::storage::col_delta::check_interrupts()?;
+    Ok(rc)
 }
 pub(crate) fn curl_perform(
     c: &CSiftCurl,
     r: &mut CSiftCurlReq,
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let mut attempt: c_int = 1;
-        loop {
-            let res = sift_rs_curl_perform_once(c, r, tier_err)?;
-            if let Some(held) = res.held {
-                sift_curl_c_free_err(held);
-                return Err(SiftError::invalid("curl callback failed"));
-            }
-            if res.aborted {
-                sift_pg_base::host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try())?;
-            }
-            if !res.again || attempt == CURL_RETRY_ATTEMPTS || (&*r).cleanup {
-                return Ok(res.rc);
-            }
-            let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(attempt, res.retry_after_s)).unwrap_or(0);
-            pg_try_void(move || sift_curl_c_wait_nap(ms))?;
-            attempt += 1;
+    let mut attempt: c_int = 1;
+    loop {
+        let res = sift_rs_curl_perform_once(c, r, tier_err)?;
+        if let Some(held) = res.held {
+            sift_curl_c_free_err(held);
+            return Err(SiftError::invalid("curl callback failed"));
         }
+        if res.aborted {
+            crate::f2::storage::col_delta::check_interrupts()?;
+        }
+        if !res.again || attempt == CURL_RETRY_ATTEMPTS || r.cleanup {
+            return Ok(res.rc);
+        }
+        let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(attempt, res.retry_after_s)).unwrap_or(0);
+        pg_try_void(move || sift_curl_c_wait_nap(ms))?;
+        attempt += 1;
     }
 }
 pub extern "C" fn sift_curl_perform(
