@@ -474,16 +474,18 @@ pub fn find_key_at_with(
     through(pages, |read_page| find_key_at(root_blk, root_level, key, read_page))
 }
 
-fn find_key_at(
+fn descend_to_leaf(
     root_blk: BlockNo,
     root_level: u16,
     key: Option<&BoundBytes>,
     read_page: PageReadFn<'_>,
-) -> Result<(SiftPartitionEntry, usize), SiftError> {
+) -> Result<(Vec<SiftPartitionEntry>, usize, usize, BlockNo), SiftError> {
     let mut blk = root_blk;
     let mut pages = 0usize;
+    let mut path_hi = 0u32;
     let mut page = [0u8; BLCKSZ];
     for level in (1..=root_level).rev() {
+        path_hi = path_hi.max(blk.as_u32());
         read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
         pages += 1;
         validate_partdir_page_buf(&page, blk, level)?;
@@ -491,11 +493,22 @@ fn find_key_at(
         let idx = key.map_or(0, |k| int_search(&keys, k));
         blk = BlockNo::new(keys[idx].child_blk);
     }
+    path_hi = path_hi.max(blk.as_u32());
     read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
     pages += 1;
     validate_partdir_page_buf(&page, blk, 0)?;
     let entries = decode_dir_leaf(&page)?;
     let idx = key.map_or(0, |k| leaf_search(&entries, k));
+    Ok((entries, idx, pages, BlockNo::new(path_hi)))
+}
+
+fn find_key_at(
+    root_blk: BlockNo,
+    root_level: u16,
+    key: Option<&BoundBytes>,
+    read_page: PageReadFn<'_>,
+) -> Result<(SiftPartitionEntry, usize), SiftError> {
+    let (entries, idx, pages, _) = descend_to_leaf(root_blk, root_level, key, read_page)?;
     Ok((entries[idx], pages))
 }
 
@@ -516,25 +529,8 @@ fn read_leaf_from(
     lo: &BoundBytes,
     read_page: PageReadFn<'_>,
 ) -> Result<(Vec<SiftPartitionEntry>, usize, BlockNo), SiftError> {
-    let mut blk = root_blk;
-    let mut pages = 0usize;
-    let mut path_hi = 0u32;
-    let mut page = [0u8; BLCKSZ];
-    for level in (1..=root_level).rev() {
-        path_hi = path_hi.max(blk.as_u32());
-        read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
-        pages += 1;
-        validate_partdir_page_buf(&page, blk, level)?;
-        let keys = decode_dir_interior(&page)?;
-        blk = BlockNo::new(keys[int_search(&keys, lo)].child_blk);
-    }
-    path_hi = path_hi.max(blk.as_u32());
-    read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
-    pages += 1;
-    validate_partdir_page_buf(&page, blk, 0)?;
-    let entries = decode_dir_leaf(&page)?;
-    let start = leaf_search(&entries, lo);
-    Ok((entries[start..].to_vec(), pages, BlockNo::new(path_hi)))
+    let (entries, start, pages, path_hi) = descend_to_leaf(root_blk, root_level, Some(lo), read_page)?;
+    Ok((entries[start..].to_vec(), pages, path_hi))
 }
 
 /// Takes the `PartDir` entries one at a time, in key order.

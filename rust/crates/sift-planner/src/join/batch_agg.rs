@@ -243,26 +243,24 @@ pub fn bagg_mask_direct_valid(
     }
 }
 
+#[inline]
+fn active_word_bits(n: u16, nwords: usize, active_mask: Option<&[u64]>, w: usize) -> u64 {
+    match active_mask {
+        Some(m) => m.get(w).copied().unwrap_or(0),
+        None if w + 1 < nwords || (n & 63) == 0 => u64::MAX,
+        None => (1u64 << (n & 63)) - 1,
+    }
+}
+
 /// Evaluates `COUNT(*) FILTER (WHERE ...)` directly into `i64` data and valid bitmap (no PG expr eval).
 pub fn bagg_fill_count_filt(n: u16, active_mask: Option<&[u64]>, dst_i64: &mut [i64], dst_valid: &mut [u64]) {
     dst_valid.fill(0);
     let nwords = (n as usize).div_ceil(64).min(dst_valid.len());
-    let tail_mask = if (n & 63) == 0 { u64::MAX } else { (1u64 << (n & 63)) - 1 };
     for (w, dst) in dst_valid.iter_mut().enumerate().take(nwords) {
-        let mut bits = match active_mask {
-            Some(m) => m.get(w).copied().unwrap_or(0),
-            None => {
-                if w + 1 < nwords {
-                    u64::MAX
-                } else {
-                    tail_mask
-                }
-            }
-        };
+        let mut bits = active_word_bits(n, nwords, active_mask, w);
         *dst = bits;
         while bits != 0 {
-            let b = bits.trailing_zeros();
-            let r = w * 64 + b as usize;
+            let r = w * 64 + bits.trailing_zeros() as usize;
             if r < dst_i64.len() {
                 dst_i64[r] = 1;
             }
@@ -280,22 +278,11 @@ pub fn bagg_extract_active_rows(
 ) -> u16 {
     dst_valid.fill(0);
     let nwords = (n as usize).div_ceil(64);
-    let tail_mask = if (n & 63) == 0 { u64::MAX } else { (1u64 << (n & 63)) - 1 };
     let mut out_len = 0usize;
     for w in 0..nwords {
-        let mut bits = match active_mask {
-            Some(m) => m.get(w).copied().unwrap_or(0),
-            None => {
-                if w + 1 < nwords {
-                    u64::MAX
-                } else {
-                    tail_mask
-                }
-            }
-        };
+        let mut bits = active_word_bits(n, nwords, active_mask, w);
         while bits != 0 {
-            let b = bits.trailing_zeros();
-            let r = (w * 64 + b as usize) as u16;
+            let r = (w * 64 + bits.trailing_zeros() as usize) as u16;
             if out_len < rows_dst.len() {
                 rows_dst[out_len] = r;
                 out_len += 1;

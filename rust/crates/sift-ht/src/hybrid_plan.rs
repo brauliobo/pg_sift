@@ -379,21 +379,7 @@ pub(crate) const fn hyb_type_usable(typid: u32) -> bool {
 
 #[inline]
 pub(crate) const fn hyb_point_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        HYB_OID_INT2
-            | HYB_OID_INT4
-            | HYB_OID_INT8
-            | HYB_OID_DATE
-            | HYB_OID_TIMESTAMP
-            | HYB_OID_TIMESTAMPTZ
-            | HYB_OID_BOOL
-            | HYB_OID_FLOAT4
-            | HYB_OID_FLOAT8
-            | HYB_OID_TEXT
-            | HYB_OID_VARCHAR
-            | HYB_OID_NUMERIC
-    )
+    typid == HYB_OID_NUMERIC || (typid != HYB_OID_UUID && hyb_type_usable(typid))
 }
 
 #[inline]

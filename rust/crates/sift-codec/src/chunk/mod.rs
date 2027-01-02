@@ -342,16 +342,26 @@ impl<'a> CcChunk<'a> {
         self.root.unwrap_node().tag
     }
 
-    /// Decodes all `n` keys into `dst[..n]` (`sift_cc_decode`).
-    pub fn decode(&self, dst: &mut [i64]) -> Result<(), SiftError> {
+    #[inline]
+    fn decode_into<T>(
+        &self,
+        dst: &mut [T],
+        err_msg: &'static str,
+        f: impl FnOnce(&CcNode<'_>, &mut [T]) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError> {
         let n = self.n as usize;
         if dst.len() < n {
-            return Err(corrupt("decode destination buffer too small"));
+            return Err(corrupt(err_msg));
         }
         if n > 0 {
-            decode::nd_i64(&self.root, &mut dst[..n])?;
+            f(&self.root, &mut dst[..n])?;
         }
         Ok(())
+    }
+
+    /// Decodes all `n` keys into `dst[..n]` (`sift_cc_decode`).
+    pub fn decode(&self, dst: &mut [i64]) -> Result<(), SiftError> {
+        self.decode_into(dst, "decode destination buffer too small", decode::nd_i64)
     }
 
     /// Decodes the first `min(w, n)` keys into `dst` (`sift_cc_decode_head`).
@@ -372,14 +382,7 @@ impl<'a> CcChunk<'a> {
 
     /// Decodes low 32 bits of each key into `dst[..n]` (`sift_cc_decode_u32`).
     pub fn decode_u32(&self, dst: &mut [u32]) -> Result<(), SiftError> {
-        let n = self.n as usize;
-        if dst.len() < n {
-            return Err(corrupt("decode_u32 destination buffer too small"));
-        }
-        if n > 0 {
-            decode::nd_u32(&self.root, 0, &mut dst[..n])?;
-        }
-        Ok(())
+        self.decode_into(dst, "decode_u32 destination buffer too small", |r, d| decode::nd_u32(r, 0, d))
     }
 
     /// Decodes `key - min` as `u32` when `CCF_OFF32` is set (`sift_cc_decode_off32`).
@@ -387,26 +390,13 @@ impl<'a> CcChunk<'a> {
         if !self.is_off32() {
             return Ok(false);
         }
-        let n = self.n as usize;
-        if dst.len() < n {
-            return Err(corrupt("decode_off32 destination buffer too small"));
-        }
-        if n > 0 {
-            decode::nd_u32(&self.root, self.min, &mut dst[..n])?;
-        }
+        self.decode_into(dst, "decode_off32 destination buffer too small", |r, d| decode::nd_u32(r, self.min, d))?;
         Ok(true)
     }
 
     /// Decodes an F4/F8 chunk directly to `f64` values (`sift_cc_decode_f8`).
     pub fn decode_f8(&self, dst: &mut [f64]) -> Result<(), SiftError> {
-        let n = self.n as usize;
-        if dst.len() < n {
-            return Err(corrupt("decode_f8 destination buffer too small"));
-        }
-        if n > 0 {
-            decode::nd_f8(&self.root, &mut dst[..n])?;
-        }
-        Ok(())
+        self.decode_into(dst, "decode_f8 destination buffer too small", decode::nd_f8)
     }
 
     /// Decodes contiguous range `[start, start + dst.len())` (`sift_cc_decode_range`).

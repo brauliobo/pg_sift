@@ -315,32 +315,38 @@ impl RollupCellIndex {
     }
 
     #[inline]
-    fn insert_canonical(&mut self, rc: u32, nm: u16, keys: &[i64]) {
-        if (self.entries.len() + 1) * 2 > self.slots.len() {
-            self.grow();
-        }
+    fn probe_slot(&self, h: u64, nm: u16, keys: &[i64]) -> Result<usize, usize> {
         let ndims = self.ndims;
-        let h = hash_rollup_key(nm, keys);
         let mask = self.slots.len() - 1;
         let mut pos = (h as usize) & mask;
         loop {
             let raw = self.slots[pos];
             if raw == 0 {
-                let idx = self.entries.len() as u32;
-                self.entries.push(RollupEntry { hash: h, rc, nm });
-                self.entry_keys.extend_from_slice(keys);
-                self.slots[pos] = idx + 1;
-                return;
+                return Err(pos);
             }
             let idx = (raw - 1) as usize;
             let e = self.entries[idx];
             if e.hash == h && e.nm == nm {
                 let base = idx * ndims;
                 if self.entry_keys[base..base + ndims] == *keys {
-                    return;
+                    return Ok(idx);
                 }
             }
             pos = (pos + 1) & mask;
+        }
+    }
+
+    #[inline]
+    fn insert_canonical(&mut self, rc: u32, nm: u16, keys: &[i64]) {
+        if (self.entries.len() + 1) * 2 > self.slots.len() {
+            self.grow();
+        }
+        let h = hash_rollup_key(nm, keys);
+        if let Err(pos) = self.probe_slot(h, nm, keys) {
+            let idx = self.entries.len() as u32;
+            self.entries.push(RollupEntry { hash: h, rc, nm });
+            self.entry_keys.extend_from_slice(keys);
+            self.slots[pos] = idx + 1;
         }
     }
 
@@ -349,25 +355,8 @@ impl RollupCellIndex {
         if self.slots.is_empty() {
             return None;
         }
-        let ndims = self.ndims;
         let h = hash_rollup_key(nm, keys);
-        let mask = self.slots.len() - 1;
-        let mut pos = (h as usize) & mask;
-        loop {
-            let raw = self.slots[pos];
-            if raw == 0 {
-                return None;
-            }
-            let idx = (raw - 1) as usize;
-            let e = self.entries[idx];
-            if e.hash == h && e.nm == nm {
-                let base = idx * ndims;
-                if self.entry_keys[base..base + ndims] == *keys {
-                    return Some(e.rc);
-                }
-            }
-            pos = (pos + 1) & mask;
-        }
+        self.probe_slot(h, nm, keys).ok().map(|idx| self.entries[idx].rc)
     }
 
     #[inline]

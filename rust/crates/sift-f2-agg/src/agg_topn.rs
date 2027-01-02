@@ -243,6 +243,16 @@ fn drop_worse_than_theta_chunks(
     pruned
 }
 
+#[inline]
+const fn theta_cmp_op(desc: bool, strict: bool) -> CmpOp {
+    match (desc, strict) {
+        (true, true) => CmpOp::Gt,
+        (true, false) => CmpOp::Ge,
+        (false, true) => CmpOp::Lt,
+        (false, false) => CmpOp::Le,
+    }
+}
+
 /// Prunes candidate rows in `cand` whose leading `i64` key is worse than non-null `th`.
 pub fn drop_worse_than_theta_i64(
     cand: &mut [u64],
@@ -254,14 +264,8 @@ pub fn drop_worse_than_theta_i64(
     nulls_first: bool,
     strict: bool,
 ) -> u32 {
-    let op = match (desc, strict) {
-        (true, true) => CmpOp::Gt,
-        (true, false) => CmpOp::Ge,
-        (false, true) => CmpOp::Lt,
-        (false, false) => CmpOp::Le,
-    };
-    let limit = n.min(vals.len());
-    drop_worse_than_theta_chunks(cand, isnull, limit, nulls_first, |keep, r0, len| {
+    let op = theta_cmp_op(desc, strict);
+    drop_worse_than_theta_chunks(cand, isnull, n.min(vals.len()), nulls_first, |keep, r0, len| {
         cmp_i64(keep, &vals[r0..r0 + len], op, th);
     })
 }
@@ -277,15 +281,8 @@ pub fn drop_worse_than_theta_f64(
     nulls_first: bool,
     strict: bool,
 ) -> u32 {
-    let op = match (desc, strict) {
-        (true, true) => CmpOp::Gt,
-        (true, false) => CmpOp::Ge,
-        (false, true) => CmpOp::Lt,
-        (false, false) => CmpOp::Le,
-    };
-    let th_f64 = f64_from_order_i64(th);
-    let limit = n.min(vals.len());
-    drop_worse_than_theta_chunks(cand, isnull, limit, nulls_first, |keep, r0, len| {
+    let (op, th_f64) = (theta_cmp_op(desc, strict), f64_from_order_i64(th));
+    drop_worse_than_theta_chunks(cand, isnull, n.min(vals.len()), nulls_first, |keep, r0, len| {
         cmp_f64(keep, &vals[r0..r0 + len], op, th_f64);
     })
 }

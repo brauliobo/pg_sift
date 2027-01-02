@@ -298,28 +298,24 @@ pub struct ZoneIntOut {
     pub max: i64,
 }
 
+#[inline]
+const fn enc_zone_flags(enc: u16) -> u32 {
+    (if (enc & SIFT_ENC_KEY_ALL_ABSENT) != 0 { SIFT_ZONE_KEY_ALL_ABSENT } else { 0 })
+        | (if (enc & SIFT_ENC_KEY_ALL_PRESENT) != 0 { SIFT_ZONE_KEY_ALL_PRESENT } else { 0 })
+}
+
 pub fn compute_zone_int(vals: &[i64], isnull: Option<&[u8]>, enc: u16) -> ZoneIntOut {
-    let mut flags = SIFT_ZONE_NONE;
-    let mut nnull = 0u32;
-    let mut min = 0i64;
-    let mut max = 0i64;
+    let mut flags = SIFT_ZONE_NONE | enc_zone_flags(enc);
+    let (mut nnull, mut min, mut max) = (0u32, 0i64, 0i64);
     for (r, &v) in vals.iter().enumerate() {
         if isnull.is_some_and(|m| m[r] != 0) {
             nnull += 1;
         } else if (flags & SIFT_ZONE_NONE) != 0 {
-            min = v;
-            max = v;
+            (min, max) = (v, v);
             flags &= !SIFT_ZONE_NONE;
         } else {
-            min = min.min(v);
-            max = max.max(v);
+            (min, max) = (min.min(v), max.max(v));
         }
-    }
-    if (enc & SIFT_ENC_KEY_ALL_ABSENT) != 0 {
-        flags |= SIFT_ZONE_KEY_ALL_ABSENT;
-    }
-    if (enc & SIFT_ENC_KEY_ALL_PRESENT) != 0 {
-        flags |= SIFT_ZONE_KEY_ALL_PRESENT;
     }
     ZoneIntOut { flags, nnull, min, max }
 }
@@ -334,10 +330,8 @@ pub struct ZoneF8Out {
 }
 
 pub fn compute_zone_f8(vals: &[f64], isnull: Option<&[u8]>, enc: u16) -> ZoneF8Out {
-    let mut flags = SIFT_ZONE_NONE;
-    let mut nnull = 0u32;
-    let mut fmin = 0.0f64;
-    let mut fmax = 0.0f64;
+    let mut flags = SIFT_ZONE_NONE | enc_zone_flags(enc);
+    let (mut nnull, mut fmin, mut fmax) = (0u32, 0.0f64, 0.0f64);
     for (r, &raw) in vals.iter().enumerate() {
         if isnull.is_some_and(|m| m[r] != 0) {
             nnull += 1;
@@ -347,20 +341,12 @@ pub fn compute_zone_f8(vals: &[f64], isnull: Option<&[u8]>, enc: u16) -> ZoneF8O
             if v.is_nan() {
                 flags |= SIFT_ZONE_HAS_NAN;
             } else if (flags & SIFT_ZONE_NONE) != 0 {
-                fmin = v;
-                fmax = v;
+                (fmin, fmax) = (v, v);
                 flags &= !SIFT_ZONE_NONE;
             } else {
-                fmin = fmin.min(v);
-                fmax = fmax.max(v);
+                (fmin, fmax) = (fmin.min(v), fmax.max(v));
             }
         }
-    }
-    if (enc & SIFT_ENC_KEY_ALL_ABSENT) != 0 {
-        flags |= SIFT_ZONE_KEY_ALL_ABSENT;
-    }
-    if (enc & SIFT_ENC_KEY_ALL_PRESENT) != 0 {
-        flags |= SIFT_ZONE_KEY_ALL_PRESENT;
     }
     ZoneF8Out { flags, nnull, fmin, fmax }
 }
