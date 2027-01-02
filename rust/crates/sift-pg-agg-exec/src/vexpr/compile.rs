@@ -68,8 +68,8 @@ impl Comp<'_> {
         self.p.n_ops += 1;
         idx as i32
     }
-    fn alloc_slot(cur: &mut i32, peak: &mut u8, fail: &mut bool, name: &'static core::ffi::CStr, max: usize) -> i32 {
-        if i64::from(*cur) >= limit_get(name, max as i64) {
+    fn alloc_slot(cur: &mut i32, peak: &mut u8, fail: &mut bool, limit: i64, max: usize) -> i32 {
+        if i64::from(*cur) >= limit {
             *fail = true;
             return (max - 1) as i32;
         }
@@ -79,10 +79,12 @@ impl Comp<'_> {
         id
     }
     fn reg_alloc(&mut self) -> i32 {
-        Self::alloc_slot(&mut self.nregs, &mut self.p.n_regs, &mut self.fail, c"vexpr_regs", SIFT_VEXPR_MAX_REGS)
+        let lim = limit_get(c"vexpr_regs", SIFT_VEXPR_MAX_REGS as i64);
+        Self::alloc_slot(&mut self.nregs, &mut self.p.n_regs, &mut self.fail, lim, SIFT_VEXPR_MAX_REGS)
     }
     fn mask_alloc(&mut self) -> i32 {
-        Self::alloc_slot(&mut self.nmasks, &mut self.p.n_masks, &mut self.fail, c"vexpr_masks", SIFT_VEXPR_MAX_MASKS)
+        let lim = limit_get(c"vexpr_masks", SIFT_VEXPR_MAX_MASKS as i64);
+        Self::alloc_slot(&mut self.nmasks, &mut self.p.n_masks, &mut self.fail, lim, SIFT_VEXPR_MAX_MASKS)
     }
     fn patch_skip(&mut self, at: i32) {
         self.p.ops[at as usize].aux = i32::from(self.p.n_ops) - at - 1;

@@ -76,9 +76,10 @@ pub fn reset_arms_state(st: &mut RefuseState) {
 
 fn set_refuse_flag(f: impl FnOnce(&mut RefuseState)) {
     REFUSE.with(|r| {
-        let mut st = r.borrow_mut();
-        f(&mut st);
-        set_explain_from_state(&st);
+        if let Ok(mut st) = r.try_borrow_mut() {
+            f(&mut st);
+            set_explain_from_state(&st);
+        }
     });
 }
 

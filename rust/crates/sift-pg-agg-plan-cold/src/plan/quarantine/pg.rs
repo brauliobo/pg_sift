@@ -145,7 +145,7 @@ pub fn quar_host_warn_skip_try(rel: &HostRel, kind: u32, is_error: bool) -> Resu
         let act = if kind == 0 { "the write was not indexed" } else { "VACUUM skipped it" };
         quar_ereport_idx(
             PG_WARNING,
-            quarantined_msg(&nm, "index", act),
+            format!("sift index \"{nm}\" is quarantined; {act}"),
             reindex_hint(&ident, "Queries and maintenance run without it."),
         )
     }
