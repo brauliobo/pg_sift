@@ -121,8 +121,9 @@ struct ProbeBegin {
     fetch: *mut sift_pg_sys::pg::IndexFetchTableData,
     predicate: *mut sift_pg_sys::pg::ExprState,
 }
-unsafe fn bm25a_same_key(idx: sift_pg_sys::pg::Relation, a: &[u64], an: &[bool], b: &[u64], bn: &[bool]) -> bool {
-    let nkeys = unsafe { (*(*idx).rd_index).indnkeyatts } as usize;
+fn bm25a_same_key(idx: &sift_pg_sys::pg::RelationData, a: &[u64], an: &[bool], b: &[u64], bn: &[bool]) -> bool {
+    let nkeys = unsafe { (*idx.rd_index).indnkeyatts } as usize;
+    let collations = unsafe { crate::guard::opt_slice(idx.rd_indcollation, nkeys) };
     for k in 0..nkeys {
         if an[k] || bn[k] {
             if an[k] != bn[k] {
@@ -131,7 +132,7 @@ unsafe fn bm25a_same_key(idx: sift_pg_sys::pg::Relation, a: &[u64], an: &[bool],
             continue;
         }
         unsafe {
-            let typid = (*sift_pg_sys::pg::TupleDescAttr((*idx).rd_att, k)).atttypid;
+            let typid = (*sift_pg_sys::pg::TupleDescAttr(idx.rd_att, k)).atttypid;
             let tc = sift_pg_sys::pg::lookup_type_cache(typid, sift_pg_sys::pg::TYPECACHE_EQ_OPR_FINFO as i32);
             if (*tc).eq_opr == 0 {
                 let ty_name = sift_pg_sys::pg::format_type_be((*tc).type_id);
@@ -144,9 +145,12 @@ unsafe fn bm25a_same_key(idx: sift_pg_sys::pg::Relation, a: &[u64], an: &[bool],
                     sift_pg_sys::pg::errfinish(core::ptr::null(), 0, core::ptr::null());
                 }
             }
-            let coll = *(*idx).rd_indcollation.add(k);
-            let eq =
-                sift_pg_sys::pg::FunctionCall2Coll(&raw mut (*tc).eq_opr_finfo, coll, a[k] as usize, b[k] as usize);
+            let eq = sift_pg_sys::pg::FunctionCall2Coll(
+                &raw mut (*tc).eq_opr_finfo,
+                collations[k],
+                a[k] as usize,
+                b[k] as usize,
+            );
             if eq == 0 {
                 return false;
             }
@@ -211,7 +215,7 @@ impl Prober {
             segs_valid: false,
         })
     }
-    unsafe fn fetch_dirty_tuple(&self, blk: u32, off: u16, dirty: &mut sift_pg_sys::pg::SnapshotData) -> bool {
+    fn fetch_dirty_tuple(&self, blk: u32, off: u16, dirty: &mut sift_pg_sys::pg::SnapshotData) -> bool {
         let mut tid = sift_pg_sys::pg::ItemPointerData {
             ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 },
             ip_posid: off,
@@ -269,7 +273,7 @@ impl Prober {
                             rn.as_mut_ptr(),
                         );
                         let rv_u64: [u64; INDEX_MAX_KEYS] = core::array::from_fn(|i| rv[i] as u64);
-                        if bm25a_same_key(self.state.index.cast(), values, isnull, &rv_u64, &rn) {
+                        if bm25a_same_key(&*self.state.index.cast(), values, isnull, &rv_u64, &rn) {
                             status = if dirty.xmax == 0 { 1 } else { 2 };
                         }
                     }

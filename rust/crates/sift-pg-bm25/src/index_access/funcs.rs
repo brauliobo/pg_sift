@@ -197,7 +197,7 @@ fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
     let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
     let dep = bm25a_query_deparse_try(q)?;
-    crate::index_access::with_current(|cx| bm25a_cstring_to_text_try(&dep, cx)).map(Some)
+    bm25a_cstring_to_text_try(&dep).map(Some)
 }
 fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -239,7 +239,7 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
         }
         bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
     }
-    crate::index_access::with_current(|cx| bm25a_cstring_to_text_try(&dep_bytes, cx)).map(Some)
+    bm25a_cstring_to_text_try(&dep_bytes).map(Some)
 }
 fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
     let args = fcinfo.args();
@@ -258,20 +258,18 @@ fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, Sift
 fn match_any_impl(fcinfo: &HostCallInfo) -> Result<bool, SiftError> {
     let args = fcinfo.args();
     // SAFETY: argument 1 is a non-null text Datum and the call supplies the type of argument 0.
-    unsafe {
-        let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
-        with_match_cache(fcinfo, q.bytes(), 0, |c, query, parent| {
-            let outfn = match &mut c.outfn {
-                Some(f) => f,
-                None => c.outfn.insert(type_outfn_setup_rs(args.arg_type(0)?, parent)?),
-            };
-            let cstr = outfn_call_rs(outfn, args.value::<i64>(0) as u64)?;
-            let res = bm25a_query_match_doc_try(query, &mut c.analyzer, cstr.to_bytes());
-            bm25a_pfree(cstr.as_ptr().cast_mut());
-            c.analyzer.reset();
-            res
-        })
-    }
+    let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
+    with_match_cache(fcinfo, q.bytes(), 0, |c, query, parent| {
+        let outfn = match &mut c.outfn {
+            Some(f) => f,
+            None => c.outfn.insert(type_outfn_setup_rs(args.arg_type(0)?, parent)?),
+        };
+        let cstr = outfn_call_rs(outfn, args.value::<i64>(0) as u64)?;
+        let res = bm25a_query_match_doc_try(query, &mut c.analyzer, cstr.to_bytes());
+        unsafe { bm25a_pfree(cstr.as_ptr().cast_mut()) };
+        c.analyzer.reset();
+        res
+    })
 }
 fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -279,41 +277,38 @@ fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> 
         return Ok(None);
     }
     let idx = args.value::<u32>(4);
-    // SAFETY: non-null arguments of `sift_highlight` are text Datums.
-    unsafe {
-        let tag_bytes = |i: usize, def: &[u8]| -> Result<Vec<u8>, SiftError> {
-            if args.is_null(i) {
-                Ok(def.to_vec())
-            } else {
-                Ok(DetoastedText::from_datum(args.value::<i64>(i) as u64)?.bytes().to_vec())
-            }
-        };
-        let start_tag = tag_bytes(2, b"<b>")?;
-        let stop_tag = tag_bytes(3, b"</b>")?;
-        let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
-        let rendered = with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
-            if c.hl.is_none() {
-                let mut hl = HighlightSet::default();
-                hl_populate(&mut hl, query.root.as_ref())?;
-                c.hl = Some(hl);
-            }
-            let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
-            let dbytes = doc.bytes();
-            let words = c.analyzer.tokens(dbytes)?;
-            let toks: Vec<_> = words.iter().map(|word| (word.term.as_slice(), word.start, word.end)).collect();
-            let rendered = c.hl.as_ref().map_or_else(
-                || dbytes.to_vec(),
-                |hl| {
-                    hl.render(dbytes, &toks, &start_tag, &stop_tag, |node_id, tb| {
-                        sift_query_leaf_match(&*(node_id as *const SiftQNode), tb)
-                    })
-                },
-            );
-            c.analyzer.reset();
-            Ok(rendered)
-        })?;
-        bm25a_cstring_to_text_try(&rendered, McxtRef::from_raw(ptr::null_mut())).map(Some)
-    }
+    let tag_bytes = |i: usize, def: &'static [u8]| -> Result<std::borrow::Cow<'_, [u8]>, SiftError> {
+        if args.is_null(i) {
+            Ok(std::borrow::Cow::Borrowed(def))
+        } else {
+            Ok(std::borrow::Cow::Owned(DetoastedText::from_datum(args.value::<i64>(i) as u64)?.bytes().to_vec()))
+        }
+    };
+    let start_tag = tag_bytes(2, b"<b>")?;
+    let stop_tag = tag_bytes(3, b"</b>")?;
+    let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
+    let rendered = with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
+        if c.hl.is_none() {
+            let mut hl = HighlightSet::default();
+            hl_populate(&mut hl, unsafe { query.root.as_ref() })?;
+            c.hl = Some(hl);
+        }
+        let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
+        let dbytes = doc.bytes();
+        let words = c.analyzer.tokens(dbytes)?;
+        let toks: Vec<_> = words.iter().map(|word| (word.term.as_slice(), word.start, word.end)).collect();
+        let rendered = c.hl.as_ref().map_or_else(
+            || dbytes.to_vec(),
+            |hl| {
+                hl.render(dbytes, &toks, &start_tag, &stop_tag, |node_id, tb| {
+                    sift_query_leaf_match(unsafe { &*(node_id as *const SiftQNode) }, tb)
+                })
+            },
+        );
+        c.analyzer.reset();
+        Ok(rendered)
+    })?;
+    bm25a_cstring_to_text_try(&rendered).map(Some)
 }
 struct QuietSubxactCtx<'a> {
     q_text: &'a [u8],

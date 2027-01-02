@@ -472,9 +472,9 @@ pub(crate) fn cscan_begin_call(
     let mut k = info.k;
     if k == 0 && !info.explain_only && lim_n > 0 {
         let n = lim_n.min(2);
-        let opts: Vec<Option<i64>> = (0..n).map(|i| (!lim_nulls[i]).then_some(lim_vals[i])).collect();
+        let opts = [0, 1].map(|i| (i < n && !lim_nulls[i]).then_some(lim_vals[i]));
         let hint_max = limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
-        k = cscan_limit_hint(&opts, hint_max);
+        k = cscan_limit_hint(&opts[..n], hint_max);
     }
     let ncols = (info.ncols.max(0) as usize).min(256);
     let state = CScanState {

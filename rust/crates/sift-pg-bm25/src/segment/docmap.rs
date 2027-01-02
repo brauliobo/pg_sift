@@ -247,7 +247,10 @@ pub(crate) fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<()
         }
         let ix = &mut *dm.ix;
         let om_all = crate::guard::opt_slice(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS);
-        let mut row = dm.row0;
+        let rec = crate::guard::opt_slice(dm.rec, dm.reclen as usize);
+        let bad_len = || seg_corrupt_err(seg, c"DOCMAP record row bytes do not match record length.");
+        let row0_off = dm.row0.addr().checked_sub(dm.rec.addr()).filter(|&o| o <= rec.len()).ok_or_else(bad_len)?;
+        let mut rows_rem = &rec[row0_off..];
         let (mut k, mut ndocs, mut nslots) = (0usize, 0u32, 0u32);
         for p in 0..SIFT_SB_PAGES {
             ix.rows[p] = ptr::null();
@@ -260,22 +263,22 @@ pub(crate) fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<()
             if maxoff == 0 || maxoff > SIFT_MAX_OFFSET {
                 return Err(seg_corrupt_err(seg, c"DOCMAP record has an empty or oversized page."));
             }
+            let (_, rest) = rows_rem.split_at_checked(dl_row_bytes(dm.dlcode, maxoff)).ok_or_else(bad_len)?;
             ix.before[p] = ndocs;
             ix.maskidx[p] = k as u8;
             k += 1;
-            ix.rows[p] = row;
+            ix.rows[p] = rows_rem.as_ptr();
             ix.rowlen[p] = maxoff as u16;
             ix.xoff[p] = nslots;
             nslots += ((maxoff + 15) & !15) as u32;
-            row = row.add(dl_row_bytes(dm.dlcode, maxoff));
+            rows_rem = rest;
             ndocs += om.iter().map(|&w| pc64(w)).sum::<u32>();
         }
         if ndocs != dm.current.ndocs {
             return Err(seg_corrupt_err(seg, c"DOCMAP record doc count does not match directory entry."));
         }
-        let used = row.offset_from(dm.rec.cast_const());
-        if used < 0 || (used as u64) > dm.reclen || align4(used as u64) != dm.reclen {
-            return Err(seg_corrupt_err(seg, c"DOCMAP record row bytes do not match record length."));
+        if align4((rec.len() - rows_rem.len()) as u64) != dm.reclen {
+            return Err(bad_len());
         }
         dm.xslots = nslots;
         dm.xdone.fill(0);

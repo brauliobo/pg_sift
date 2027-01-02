@@ -37,8 +37,7 @@ pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usiz
     };
 }
 /* ---- Maint & Step C-ABI exports + callbacks ---- */
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn bm25_stamp_failure(flags: &mut u32, total: &mut u32) {
+pub(crate) fn bm25_stamp_failure(flags: &mut u32, total: &mut u32) {
     (*flags, *total) = sift_bm25::planner_rules::step_stamp_failure_meta(*flags, *total);
 }
 #[cfg(not(feature = "host-embed"))]
@@ -73,7 +72,7 @@ bm25_exports! {
     #[unsafe(no_mangle)] pub extern "C" fn merge_next(index: &sift_abi::HostRel, force: bool, goal: c_int, propagate: bool, busy: Option<&mut u64>) -> c_int => val(Some(index), 0, { let mut b = 0u64; let rc = step::merge_next(TextIndex::from_rel(index), force, goal, propagate, &mut b)?; if let Some(slot) = busy && b != 0 { *slot = b; } Ok(rc) });
     pub(crate) extern "C" fn bm25_promote_step_cb(oid: u32, start: i64, _last: bool) -> c_int => val(None, 0, maint::worker_step(oid, start, maint::Job::Promote));
     pub(crate) extern "C" fn bm25_merge_step_cb(oid: u32, start: i64, _last: bool) -> c_int => val(None, 0, maint::worker_step(oid, start, maint::Job::Merge));
-    #[unsafe(no_mangle)] pub extern "C" fn bm25_run_step(index: &sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(Some(index), 0, run_step_callback(index, propagate, super::run_step::MaintenanceStep { callback, arg }));
+    pub extern "C" fn bm25_run_step(index: &sift_abi::HostRel, propagate: bool, callback: StepFn, arg: *mut c_void) -> i32 => val(Some(index), 0, run_step_callback(index, propagate, super::run_step::MaintenanceStep { callback, arg }));
 }
 bm25_exports! {
     pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(&InsertCall { index: TextIndex::from_rel(&*index.cast()), heap: &*heap.cast(), values: crate::guard::opt_slice(values.cast(), (*info).ii_NumIndexAttrs as usize), nulls: crate::guard::opt_slice(nulls, (*info).ii_NumIndexAttrs as usize), tid: &*row.cast(), info: info.cast(), check: check_unique.0 as c_int }));
@@ -83,11 +82,11 @@ bm25_exports! {
     pub extern "C" fn sift_read_promote_worker_main(main_arg: usize) => void(None, maint::worker_main(main_arg as u64, true));
     pub extern "C" fn unclaim(index: &sift_abi::HostRel, seg_gen: u64) => void(Some(index), step::unclaim(index, seg_gen));
     pub extern "C" fn sift_bm25_report_exhaustion(index: &sift_abi::HostRel) => void(Some(index), step::report_exhaustion(TextIndex::from_rel(index)));
-    #[unsafe(no_mangle)] pub extern "C" fn bm25_bd_imm_cb(index: &sift_abi::HostRel, entry: &SiftSegEntry, cb: RowIsDead, state: *mut c_void, stats: &mut sift_pg_base::sys::pg::IndexBulkDeleteResult) => void(Some(index), { let counts = maint::bulkdelete_immutable(TextIndex::from_rel(index), entry, |tid| crate::dispatch::host_try(|| unsafe { cb(tid, state) }))?; counts.add_to(stats); Ok(()) });
+    pub fn bm25_bd_imm_cb(index: &sift_abi::HostRel, entry: &SiftSegEntry, cb: RowIsDead, state: *mut c_void, stats: &mut sift_pg_base::sys::pg::IndexBulkDeleteResult) => void(Some(index), { let counts = maint::bulkdelete_immutable(TextIndex::from_rel(index), entry, |tid| crate::dispatch::host_try(|| unsafe { cb(tid, state) }))?; counts.add_to(stats); Ok(()) });
     #[unsafe(no_mangle)] pub extern "C" fn bm25_refresh_dead_cb(index: &sift_abi::HostRel) => void(Some(index), maint::refresh_dead_tables(TextIndex::from_rel(index)));
-    #[unsafe(no_mangle)] pub(crate) extern "C" fn bm25_stage_subxact(commit: bool, abort: bool, mine: u32, parent: u32) => void(None, { wbuf::stage_subxact(abort, commit, mine, parent); Ok(()) });
-    #[unsafe(no_mangle)] pub(crate) extern "C" fn bm25_rel_paths(root: Option<&sift_abi::HostPlannerInfo>, rel: Option<&sift_abi::HostRelOptInfo>, rti: u32, rte: Option<&sift_pg_sys::pg::RangeTblEntry>) => void(None, unsafe { sift_pg_base::pg::planning::planning(root.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast(), |query| super::plan::set_rel_pathlist(query.root(), query.required(rel.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, rti, query.required(rte.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()))?)) });
-    #[unsafe(no_mangle)] pub(crate) extern "C" fn bm25_join_paths(root: Option<&sift_abi::HostPlannerInfo>, join: Option<&sift_abi::HostRelOptInfo>, outer: Option<&sift_abi::HostRelOptInfo>, inner: Option<&sift_abi::HostRelOptInfo>, kind: i32, extra: Option<&sift_pg_sys::pg::JoinPathExtraData>) => void(None, unsafe { sift_pg_base::pg::planning::planning(root.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast(), |query| super::plan::set_join_pathlist(query.root(), query.required(join.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, query.required(outer.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, query.required(inner.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, kind, query.given(extra.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut())))) });
+    pub(crate) fn bm25_stage_subxact(commit: bool, abort: bool, mine: u32, parent: u32) => void(None, { wbuf::stage_subxact(abort, commit, mine, parent); Ok(()) });
+    pub(crate) fn bm25_rel_paths(root: Option<&sift_abi::HostPlannerInfo>, rel: Option<&sift_abi::HostRelOptInfo>, rti: u32, rte: Option<&sift_pg_sys::pg::RangeTblEntry>) => void(None, unsafe { sift_pg_base::pg::planning::planning(root.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast(), |query| super::plan::set_rel_pathlist(query.root(), query.required(rel.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, rti, query.required(rte.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()))?)) });
+    pub(crate) fn bm25_join_paths(root: Option<&sift_abi::HostPlannerInfo>, join: Option<&sift_abi::HostRelOptInfo>, outer: Option<&sift_abi::HostRelOptInfo>, inner: Option<&sift_abi::HostRelOptInfo>, kind: i32, extra: Option<&sift_pg_sys::pg::JoinPathExtraData>) => void(None, unsafe { sift_pg_base::pg::planning::planning(root.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast(), |query| super::plan::set_join_pathlist(query.root(), query.required(join.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, query.required(outer.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, query.required(inner.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast())?, kind, query.given(extra.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut())))) });
 }
 bm25_exports! {
     pub(crate) unsafe extern "C" fn bm25_wbuf_fill_piece_cb(cp: *mut c_void, _np: *mut c_void, arg: *mut c_void) => void(ptr::null_mut(), wbuf::fill_piece_cb(&mut *cp.cast::<PageBytes>(), &*arg.cast()));

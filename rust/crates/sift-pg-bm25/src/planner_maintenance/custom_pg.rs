@@ -125,6 +125,11 @@ unsafe extern "C-unwind" fn score_tree_walker(node: *mut Node, ctx: *mut c_void)
     }
 }
 
+struct ReturningCtx<'a> {
+    plan: *mut ModifyTable,
+    seen: Option<PgRef<'a, sift_abi::PgList>>,
+}
+
 unsafe extern "C-unwind" fn returning_mut_cb(node: *mut Node, ctx: *mut c_void) -> *mut Node {
     if node.is_null() {
         return ptr::null_mut();
@@ -134,13 +139,10 @@ unsafe extern "C-unwind" fn returning_mut_cb(node: *mut Node, ctx: *mut c_void) 
             let cat = &*sift_pg_base::pg::externs::sift_catalog();
             let fid = (*node.cast::<FuncExpr>()).funcid;
             if fid == cat.score_func || fid == cat.max_score_func {
-                let rs = ctx.cast::<*mut c_void>();
-                let mt = (*rs).cast::<ModifyTable>();
-                let tlist = (*(*mt).plan.lefttree).targetlist;
-                let mut seen = PgRef::from_raw((*rs.add(1)).cast());
+                let rs = &mut *ctx.cast::<ReturningCtx<'_>>();
+                let tlist = (*(*rs.plan).plan.lefttree).targetlist;
                 let found = PgRef::from_raw(node.cast())
-                    .and_then(|n| bm25_returning_lookup_rs(n, &mut seen, PgRef::from_raw(tlist.cast())));
-                *rs.add(1) = seen.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+                    .and_then(|n| bm25_returning_lookup_rs(n, &mut rs.seen, PgRef::from_raw(tlist.cast())));
                 if let Some(r) = found {
                     return r.as_ptr().cast();
                 }
@@ -569,8 +571,8 @@ c_leaf!(modify_targets(plan: *mut PgNode) -> *mut PgList => {
 });
 
 c_try!(mutate_returning(plan: *mut PgNode, expr: *mut PgNode) -> *mut c_void => {
-    let mut rs: [*mut c_void; 2] = [plan.cast(), ptr::null_mut()];
-    pg::expression_tree_mutator_impl(expr.cast(), Some(returning_mut_cb), rs.as_mut_ptr().cast()).cast()
+    let mut rs = ReturningCtx { plan: plan.cast(), seen: None };
+    pg::expression_tree_mutator_impl(expr.cast(), Some(returning_mut_cb), ptr::from_mut(&mut rs).cast()).cast()
 });
 
 c_leaf!(set_returning(plan: *mut PgNode, lists: *mut c_void) => {
@@ -816,8 +818,7 @@ c_leaf!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, config
     let (k1, b) = crate::bm25::index_k1_b(index);
         let snap = &*snapshot;
         let meta = &*snap.meta.as_ptr().cast::<sift_f1_store::store_abi_types::CSiftF1MetaPage>();
-        let segs =
-            sift_pg_base::guard::opt_slice(snapshot.add(1).cast::<crate::SiftSegEntry>(), snap.nsegs.max(0) as usize);
+        let segs = crate::dispatch::live::pg_dir_segs(&*snapshot.cast());
         let has_layout = segs.iter().any(|s| s.kind == 1 || (s.kind == 2 && s.ndocs > 0));
         let differs = meta.analyzer_hash != layout as u32 && has_layout;
         if meta.k1 != k1 || meta.b != b || differs {

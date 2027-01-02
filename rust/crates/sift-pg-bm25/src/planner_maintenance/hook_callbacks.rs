@@ -168,7 +168,7 @@ pub(crate) fn bm25_returning_lookup_rs<'a>(
 }
 /// `kind`: 1 before a commit, 2 at the end of a transaction, 3 around a statement. The guard is entered to flush staged rows or to raise an
 /// error that a callback without a guard kept.
-pub extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: Option<&mut c_int>) {
+pub fn sift_rs_bm25_stage_event(kind: c_int, speculating: Option<&mut c_int>) {
     use crate::planner_maintenance::wbuf_stage::{flush_all_stages, free_stages, staged_any};
     unsafe {
         if kind == 2 {
@@ -189,11 +189,7 @@ pub extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: Option<&mut
         }
     }
 }
-pub extern "C" fn sift_rs_bm25_score_planner_prep(
-    parse: &mut sift_pg_base::sys::pg::Query,
-    enable_scan: bool,
-    has_am: bool,
-) {
+pub fn sift_rs_bm25_score_planner_prep(parse: &mut sift_pg_base::sys::pg::Query, enable_scan: bool, has_am: bool) {
     if !has_am {
         return;
     }
@@ -252,7 +248,7 @@ pub extern "C" fn sift_rs_bm25_score_planner_prep(
         Ok(())
     });
 }
-pub extern "C" fn sift_rs_bm25_upper_paths(
+pub fn sift_rs_bm25_upper_paths(
     r: Option<&sift_abi::HostPlannerInfo>,
     st: c_int,
     in_rel: Option<&sift_abi::HostRelOptInfo>,
