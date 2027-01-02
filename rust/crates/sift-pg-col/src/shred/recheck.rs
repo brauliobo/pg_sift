@@ -135,32 +135,33 @@ impl CSiftShredRecheck {
             (cd.ty, cd.group)
         };
         let cr3 = value.to_cr3();
-        let text = host_out(ptr::null_mut(), |o, eb| unsafe {
-            crate::leaves::values::sift_cm_recheck_value_text(ptr::from_ref(&cr3).cast_mut().cast(), o, eb)
-        })?
-        .cast::<core::ffi::c_char>();
-        if is_textual(ty) && self.col_mode(col) == SRC_TEXTIO {
-            let text = HostFree(text);
-            let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(text.0) };
-            sh.with_any_length(|sh| sh.string(bytes))?;
-            return Ok(true);
-        }
         let (mut ok, mut ival, mut fval) = (false, 0i64, 0.0f64);
-        // SAFETY: `self.in_fns` has `ncols` entries, `self.err_cx` is valid, and `text` is a `palloc`'d C string consumed by the callee.
-        let edata = host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_r3_recheck_input_call_safe(
-                self.in_fns,
-                col as c_int,
-                ty,
-                self.err_cx,
-                text,
-                &mut ok,
-                &mut ival,
-                &mut fval,
-                output,
-                eb,
-            )
-        })?;
+        // SAFETY: `self.in_fns` has `ncols` entries, `self.err_cx` is valid, and `text` is a `palloc`'d C string.
+        let edata = unsafe {
+            let text = host_out(ptr::null_mut(), |o, eb| {
+                crate::leaves::values::sift_cm_recheck_value_text(ptr::from_ref(&cr3).cast_mut().cast(), o, eb)
+            })?
+            .cast::<core::ffi::c_char>();
+            if is_textual(ty) && self.col_mode(col) == SRC_TEXTIO {
+                let text = HostFree(text);
+                sh.with_any_length(|sh| sh.string(sift_pg_base::cstr::cstr_bytes(text.0)))?;
+                return Ok(true);
+            }
+            host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_recheck_input_call_safe(
+                    self.in_fns,
+                    col as c_int,
+                    ty,
+                    self.err_cx,
+                    text,
+                    &mut ok,
+                    &mut ival,
+                    &mut fval,
+                    output,
+                    eb,
+                )
+            })?
+        };
         if !ok {
             if self.err.is_null() {
                 self.err = edata;

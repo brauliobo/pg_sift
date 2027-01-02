@@ -93,9 +93,11 @@ fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key
     Ok(0)
 }
 pub(super) fn open_scope_table(oid: u32) -> Result<OpenRel, SiftError> {
-    let rel = guard(|| unsafe { table_open(oid, ACCESS_SHARE_LOCK) })?;
     // SAFETY: take over this open, keeping the lock until commit.
-    unsafe { OpenRel::from_open(rel) }.ok_or_else(|| SiftError::invariant("missing scope table"))
+    unsafe {
+        let rel = guard(|| table_open(oid, ACCESS_SHARE_LOCK))?;
+        OpenRel::from_open(rel).ok_or_else(|| SiftError::invariant("missing scope table"))
+    }
 }
 
 fn open_path(

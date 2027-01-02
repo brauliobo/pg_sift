@@ -185,19 +185,19 @@ pub unsafe extern "C" fn sift_col_ric_origin(index: *mut HostRel) -> u32 {
 }
 fn open_origin(heap: &HostRel, index: &HostRel) -> Result<Option<(OpenRel, bool)>, SiftError> {
     let ric = ric_origin_oid(index);
-    let origin = if ric != INVALID_OID {
-        ric
-    } else {
-        unsafe {
+    // SAFETY: host transfers an AccessShareLock open on a matching origin.
+    unsafe {
+        let origin = if ric != INVALID_OID {
+            ric
+        } else {
             let name = sift_pg_base::cstr::cstring_lossy(index.name());
             crate::host::table::sift_col_repack_index_oid(name.as_ptr())
-        }
-    };
-    let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_r3_th_open_copy_origin(heap.as_ptr(), index.as_ptr(), origin, out, eb)
-    })?;
-    // SAFETY: the host transfers an AccessShareLock open on a matching origin.
-    Ok(unsafe { OpenRel::from_raw(raw, LockMode::ACCESS_SHARE) }.map(|rel| (rel, ric != INVALID_OID)))
+        };
+        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_r3_th_open_copy_origin(heap.as_ptr(), index.as_ptr(), origin, out, eb)
+        })?;
+        Ok(OpenRel::from_raw(raw, LockMode::ACCESS_SHARE).map(|rel| (rel, ric != INVALID_OID)))
+    }
 }
 pub fn sift_rs_col_swap_origin_evidence(
     heap: &HostRel,

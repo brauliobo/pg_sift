@@ -19,15 +19,15 @@ impl<'a> ShredSpecView<'a> {
     /// and the group arrays and all reachable nodes must remain valid for `'a`.
     #[inline]
     pub unsafe fn from_ref(spec: &'a CSiftShredSpec) -> Self {
-        Self {
-            raw: spec,
-            // SAFETY: caller guarantees `cols` is valid for `ncols`.
-            cols: unsafe { sift_pg_base::view::slice_i32(spec.cols, spec.ncols) },
-            // SAFETY: caller guarantees `groups` is valid for `ngroups`.
-            groups: unsafe { sift_pg_base::view::slice_i32(spec.groups, spec.ngroups) },
-            // SAFETY: caller guarantees `root` is null or valid for `'a`.
-            root: unsafe { spec.root.as_ref() },
-            fingerprint: spec.fingerprint,
+        // SAFETY: caller guarantees `cols`, `groups`, and `root` are valid for `'a`.
+        unsafe {
+            Self {
+                raw: spec,
+                cols: sift_pg_base::view::slice_i32(spec.cols, spec.ncols),
+                groups: sift_pg_base::view::slice_i32(spec.groups, spec.ngroups),
+                root: spec.root.as_ref(),
+                fingerprint: spec.fingerprint,
+            }
         }
     }
 
@@ -72,12 +72,13 @@ impl<'a> ShredNodeView<'a> {
     /// `key[..len]` and `node` pointers), and `node.elem` null or valid for `'a`.
     #[inline]
     pub unsafe fn from_ref(node: &'a CSiftShredNode) -> Self {
-        Self {
-            raw: node,
-            // SAFETY: caller guarantees `members` is valid for `nmembers`.
-            members: unsafe { sift_pg_base::view::slice_i32(node.members, node.nmembers) },
-            // SAFETY: caller guarantees `elem` is null or valid for `'a`.
-            elem: unsafe { node.elem.as_ref() },
+        // SAFETY: caller guarantees `members` and `elem` are valid for `'a`.
+        unsafe {
+            Self {
+                raw: node,
+                members: sift_pg_base::view::slice_i32(node.members, node.nmembers),
+                elem: node.elem.as_ref(),
+            }
         }
     }
 

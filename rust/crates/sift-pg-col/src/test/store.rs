@@ -438,20 +438,20 @@ pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mu
         }
         142 => {
             let mut loc = [0u64; SIFT_CFSTAT_COUNT];
-            unsafe { granules::sift_cm_filter_counts(loc.as_mut_ptr().cast(), fcinfo.args().value::<bool>(0)) };
             let mut vals = [0usize; SIFT_CFSTAT_COUNT];
-            for i in 0..SIFT_CFSTAT_COUNT {
-                vals[i] = loc[i] as usize;
-            }
             let mut out = 0usize;
             unsafe {
+                granules::sift_cm_filter_counts(loc.as_mut_ptr().cast(), fcinfo.args().value::<bool>(0));
+                for i in 0..SIFT_CFSTAT_COUNT {
+                    vals[i] = loc[i] as usize;
+                }
                 host_result!(crate::pg_prim::sift_cpg_tuple_form_datum(
                     fcinfo,
                     vals.as_ptr(),
                     [false; SIFT_CFSTAT_COUNT].as_ptr(),
                     &mut out
-                ))
-            }?;
+                ))?;
+            }
             Ok(out)
         }
         143 => Ok(sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len() as u32 as usize),
@@ -555,9 +555,11 @@ pub(super) fn next_stored_unit<'a>(
         if !next_unit(ts, &mut unit)? {
             return Ok(None);
         }
-        if let Some((segment, number)) = unsafe { sift_col_unit_stored(&unit) } {
-            let segment = ptr::from_ref(segment).cast_mut().cast();
-            return Ok(unsafe { PgRef::from_raw(segment) }.map(|seg| (seg, number)));
+        unsafe {
+            if let Some((segment, number)) = sift_col_unit_stored(&unit) {
+                let segment = ptr::from_ref(segment).cast_mut().cast();
+                return Ok(PgRef::from_raw(segment).map(|seg| (seg, number)));
+            }
         }
     }
 }

@@ -124,8 +124,8 @@ const COL_AM_FNS: [*const c_void; 11] = [
     route_ambeginscan as *const _,
     route_amcanreturn as *const _,
 ];
-pub unsafe extern "C" fn sift_rs_col_am_fns(fns: *mut *mut c_void) {
-    unsafe { fns.cast::<*const c_void>().copy_from_nonoverlapping(COL_AM_FNS.as_ptr(), COL_AM_FNS.len()) };
+pub extern "C" fn sift_rs_col_am_fns(fns: &mut [*const c_void; 11]) {
+    *fns = COL_AM_FNS;
 }
 pub extern "C" fn sift_rs_col_opt_validator_fn(id: c_int) -> *const c_void {
     const TABLE: [*const c_void; 25] = [
@@ -251,11 +251,11 @@ pub unsafe extern "C" fn sift_ixscan_init2(
     unsafe { s.write(sift_ixscan_init(&*rel, &*ix, &*snap, nkeys, Some(&atts))) };
 }
 pub unsafe extern "C" fn sift_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut ScanKeyData) {
-    let ix = unsafe { (*s).ix };
     unsafe {
+        let ix = (*s).ix;
         let keys = opt_slice_mut(keys, (*s).nkeys as usize);
-        pg_result(ix, || sift_rs_ixscan_rescan(&mut *s, keys))
-    };
+        pg_result(ix, || sift_rs_ixscan_rescan(&mut *s, keys));
+    }
 }
 pub extern "C" fn sift_ixscan_next_slot(s: Option<&mut CSiftIxScan>) -> *mut sift_abi::HostSlot {
     let Some(s) = s else { return ptr::null_mut() };

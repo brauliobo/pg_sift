@@ -258,21 +258,18 @@ impl CSiftShred {
 
     pub fn peek_target(&self) -> Option<ShredNodeView<'_>> {
         let frames = self.frames_slice();
-        if frames.is_empty() {
-            if self.root_done {
-                return None;
-            }
-            // SAFETY: `self.spec` root is valid for `'self`.
-            return self.spec().root.map(|r| unsafe { ShredNodeView::from_ref(r) });
-        }
-        let f = frames.last()?;
-        let nv = f.node_view()?;
-        let ptr = if nv.raw.kind == N_OBJ {
-            f.pending
-        } else if f.truncated {
-            ptr::null()
+        let ptr = if frames.is_empty() {
+            if self.root_done { ptr::null() } else { self.spec().root.map_or(ptr::null(), ptr::from_ref) }
         } else {
-            nv.raw.elem
+            let f = frames.last()?;
+            let nv = f.node_view()?;
+            if nv.raw.kind == N_OBJ {
+                f.pending
+            } else if f.truncated {
+                ptr::null()
+            } else {
+                nv.raw.elem
+            }
         };
         // SAFETY: `ptr` is null or a node from `self.spec`.
         unsafe { ptr.as_ref().map(|n| ShredNodeView::from_ref(n)) }

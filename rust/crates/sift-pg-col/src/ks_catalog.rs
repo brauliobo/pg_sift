@@ -40,9 +40,8 @@ const KS_TAM_FNS: [*const c_void; 14] = [
     (vs_refuse_ibld as *const u8).cast(),
 ];
 
-pub unsafe extern "C" fn sift_rs_ks_tam_fns(fns: *mut *mut c_void) {
-    // SAFETY: C caller guarantees `fns` has space for 14 table AM function pointers.
-    unsafe { fns.cast::<*const c_void>().copy_from_nonoverlapping(KS_TAM_FNS.as_ptr(), KS_TAM_FNS.len()) };
+pub extern "C" fn sift_rs_ks_tam_fns(fns: &mut [*const c_void; 14]) {
+    *fns = KS_TAM_FNS;
 }
 
 fn ks_candidate(heap: &HostRel, col: &CStr, pass: i32, nsp: u32) -> Result<(*mut c_char, u32), SiftError> {
