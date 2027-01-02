@@ -2,7 +2,7 @@ use sift_pg_agg_exec::host::PlanQualHooks;
 #[cfg(feature = "host-pg")]
 use {
     crate::agg::plan::{qual::batch, s1::host::s1_pg_call},
-    sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt},
+    sift_pg_base::pg::borrow::PgRefOpt,
 };
 pub const PLAN_QUAL: PlanQualHooks = PlanQualHooks {
     #[cfg(feature = "host-pg")]
@@ -18,28 +18,15 @@ pub const PLAN_QUAL: PlanQualHooks = PlanQualHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_qual_scankeys: crate::agg::plan::qual::exports::sift_agg_qual_scankeys,
     #[cfg(feature = "host-pg")]
-    sift_agg_source_over_quals: |cx, inner, inp, sq| unsafe {
+    sift_agg_source_over_quals: |cx, inner, inp, sq| {
         s1_pg_call(core::ptr::null_mut(), || {
-            let cx =
-                PgRef::from_raw(cx.cast()).ok_or_else(|| sift_host::SiftError::invalid("sift: null source context"))?;
-            Ok(batch::source_over_quals(cx, PgRef::from_raw(inner.cast()), &*inp.cast(), PgRef::from_raw(sq.cast()))?
-                .as_ptr()
-                .cast())
+            let cx = cx.ok_or_else(|| sift_host::SiftError::invalid("sift: null source context"))?;
+            Ok(batch::source_over_quals(cx, inner, unsafe { &*core::ptr::from_ref(inp).cast() }, sq)?.as_ptr().cast())
         })
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_split_quals: |cx, root, quals, relid, params, inp, out| unsafe {
-        s1_pg_call(false, || {
-            batch::split_quals(
-                PgRef::from_raw(cx.cast()),
-                PgRef::from_raw(root.cast()),
-                PgListRef::from_raw(quals.cast()),
-                relid,
-                PgRef::from_raw(params.cast()),
-                PgRef::from_raw(inp.cast()),
-                PgRef::from_raw(out.cast()),
-            )
-        })
+    sift_agg_split_quals: |cx, root, quals, relid, params, inp, out| {
+        s1_pg_call(false, || batch::split_quals(cx, root, quals, relid, params, inp, out))
     },
     #[cfg(feature = "host-pg")]
     sift_agg_split_quals_columns: batch::split_quals_columns,

@@ -414,7 +414,15 @@ pub fn scan_into_inner(l: &mut CParLocal) -> Result<(), SiftError> {
                 } else {
                     Ok(())
                 };
-                r.and_then(|()| c_try(|| sift_agg_group_scan_sink((*l).g, park_dist_cb, l.cast())))
+                r.and_then(|()| {
+                    c_try(|| {
+                        sift_agg_group_scan_sink(
+                            &mut *(*l).g,
+                            park_dist_cb,
+                            sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()),
+                        )
+                    })
+                })
             };
             drop(_old_mcxt);
             res?;

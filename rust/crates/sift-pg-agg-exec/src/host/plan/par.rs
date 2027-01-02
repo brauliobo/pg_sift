@@ -3,7 +3,7 @@
 crate::agg_exec_hooks! {
     plan_par: PlanParHooks;
     #[cfg(feature = "host-pg")] [] safe fn par_arena_full(a: &crate::group::cmp::CSiftArena, err: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::par::tseries::CSiftErr>>) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_rows_array(scratch: *mut crate::group::cmp::CSiftArena, n: u32, size: usize, err: *mut crate::par::tseries::CSiftErr) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [] safe fn par_rows_array(scratch: &mut crate::group::cmp::CSiftArena, n: u32, size: usize, err: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::par::tseries::CSiftErr>>) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [] safe fn par_serial(err: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::par::tseries::CSiftErr>>, why: &core::ffi::CStr) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_affine_holds(aff_lo: i64, aff_hi: i64, key: &[u64], knulls: Option<&[u64]>) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_arenas_size(nthreads: core::ffi::c_int, sz: &crate::shared::plan::par_compute::CParSizes) -> Option<usize>;
@@ -33,7 +33,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_pick_workers(serial_ms: f64, scan_ms: f64, rows: f64, groups_raw: f64, pairs: f64, nkeys: core::ffi::c_int, values: bool, max_by_granules: core::ffi::c_int, par_setup_cost: f64, par_tuple_cost: f64) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_threads_share(scan: f64, serial: f64, pool_threads: core::ffi::c_int) -> f64;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_total_cost(serial_total: f64, once_total: f64, serial_ms: f64, par_ms: f64, forced: bool) -> f64;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_dist_fill_value(rec: *mut u8, rlen: u32, flags: u16, slot: u32, hash: u64, value: u64, mask: u64, prefix: *const u8, plen: u32);
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_dist_fill_value(rec: &mut [core::mem::MaybeUninit<u8>], flags: u16, slot: u32, hash: u64, value: u64, mask: u64, prefix: &[u8]);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_coord_size(coord_sizeof: usize, morsel1_sizeof: usize, shm_align: usize, max_chunks: u32, n_workers: core::ffi::c_int) -> usize;

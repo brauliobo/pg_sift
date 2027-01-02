@@ -103,7 +103,7 @@ fn exec_agg_path_avgs_ok_inner(run: AggScanRun<'_>, snap: &HostSnap) -> Result<b
             let sp = run.source_info(k)?.spec;
             let mut leaf_ids = Vec::new();
             for agg in sp.calls.iter() {
-                if sift_agg_path_avg_needs_check(agg) {
+                if sift_agg_path_avg_needs_check(Some(agg)) {
                     leaf_ids.push(agg.arg.jleaf - 1);
                 }
             }

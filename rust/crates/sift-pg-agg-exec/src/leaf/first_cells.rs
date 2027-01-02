@@ -467,11 +467,9 @@ pub fn sift_r3_cells_grouped_slots(
     chunk: u16,
     keys: &[Option<&CSiftVec>],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            crate::host::group_grouped_slots(g, set, chunk, keys.as_ptr().cast());
-        })
-    }
+    super::direct::try_pg(|| {
+        crate::host::group_grouped_slots(g, set, chunk, keys);
+    })
 }
 pub fn sift_r3_cells_leave_pg(
     g: &mut CSiftAggGroup,

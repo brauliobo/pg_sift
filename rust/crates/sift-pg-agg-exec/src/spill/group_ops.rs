@@ -173,7 +173,7 @@ pub(crate) fn native_group_spill_set(g: &mut CSiftAggGroup, index: SetIndex) -> 
         }
         let ht = &mut (*set).ht;
         release_set_text(g, ht)?;
-        crate::hash::table::sift_ht_clear(ht);
+        crate::hash::table::sift_ht_clear(&mut *ht);
         crate::hash::table::shrink_to(ht, cap)?;
         g.spilled = true;
         Ok(())

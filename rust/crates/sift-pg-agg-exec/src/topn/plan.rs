@@ -376,13 +376,7 @@ pub fn compile_keys(p: &mut TopNPlan<'_>) -> Result<bool, SiftError> {
             p.spec.collation[nk] = c_try(|| exprCollation(sort))?;
             if nk == 0 {
                 p.lead = PgRef::<Node>::from_raw(e.cast()).and_then(PgRef::cast);
-                if c_try(|| {
-                    sift_agg_var_nonnull(
-                        p.root.as_ptr().cast(),
-                        p.rel.as_ptr().cast(),
-                        p.lead.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
-                    )
-                })? {
+                if sift_agg_var_nonnull(p.root, PgRef::from_raw(p.rel.as_ptr().cast()), p.lead)? {
                     p.spec.order[0].nulls_first = reverse;
                 }
             }

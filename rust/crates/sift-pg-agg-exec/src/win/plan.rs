@@ -239,13 +239,13 @@ fn window_finish<'a>(p: &mut WinPlan<'a>, pathkeys: PgListRef<'a, c_void>, rows:
         let cur_cx = McxtRef::from_raw(mcxt_cur());
         if !c_try(|| {
             sift_agg_split_quals(
-                cur_cx.as_ptr().cast(),
-                p.root.as_ptr(),
-                p.quals.as_ptr().cast(),
+                PgRef::from_raw(cur_cx.as_ptr().cast()),
+                PgRef::from_raw(p.root.as_ptr().cast()),
+                PgListRef::from_raw(p.quals.as_ptr().cast()),
                 relid,
-                ptr::null_mut(),
-                (&raw mut inp).cast(),
-                (&raw mut probe).cast(),
+                None,
+                PgRef::from_raw((&raw mut inp).cast()),
+                PgRef::from_raw((&raw mut probe).cast()),
             )
         })? {
             return Ok(false);

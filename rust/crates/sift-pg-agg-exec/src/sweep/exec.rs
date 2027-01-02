@@ -220,7 +220,7 @@ fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
     unsafe {
         let g = *w.band.add(b as usize);
         let (mut puts, mut bytes) = (0u64, 0u64);
-        sift_agg_group_spill_stats(&*g.cast(), &raw mut puts, &raw mut bytes);
+        sift_agg_group_spill_stats(&*g.cast(), &mut puts, &mut bytes);
         w.spills += puts;
         c_try(|| {
             sift_agg_group_free(g);

@@ -1,7 +1,7 @@
 use sift_pg_agg_exec::host::F2Hooks;
 pub const F2: F2Hooks = F2Hooks {
     #[cfg(feature = "host-pg")]
-    sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
+    sift_agg_pgexpr_item: |s, d, out| unsafe { crate::f2::agg::map::kmap::sift_agg_pgexpr_item(s, d, out) },
     #[cfg(feature = "host-pg")]
     sift_pg_map_single_key_bridge_spec: crate::f2::agg::map::contract::sift_pg_map_single_key_bridge_spec,
     #[cfg(feature = "host-pg")]

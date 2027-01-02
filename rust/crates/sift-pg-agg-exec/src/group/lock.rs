@@ -67,67 +67,56 @@ pub fn sift_lock_set_build(
     dst.n = vals.len() as u8;
     dst.v[..vals.len()].copy_from_slice(vals);
 }
-pub unsafe fn sift_lock_set_rows(
-    ls: *const CSiftLockSet,
-    k0: *const CSiftVec,
-    mask: *const u64,
+pub fn sift_lock_set_rows(
+    set: &CSiftLockSet,
+    vec: &CSiftVec,
+    in_mask: &[u64],
     n_raw: u16,
-    out: *mut u64,
+    out_mask: &mut [u64],
 ) -> u16 {
-    unsafe {
-        if ls.is_null() || k0.is_null() || mask.is_null() || out.is_null() || n_raw == 0 {
-            return 0;
-        }
-        let (set, vec) = (&*ls, &*k0);
-        let n = usize::from(n_raw).min(VEC_LEN);
-        let nw = n.div_ceil(64);
-        let (vals, in_mask, out_mask) = (
-            {
-                let ptr: *const i64 = vec.data_mut_ptr().cast();
-                crate::guard::opt_slice(ptr, n)
-            },
-            crate::guard::opt_slice(mask, nw),
-            crate::guard::opt_slice_mut(out, nw),
-        );
+    if n_raw == 0 {
+        return 0;
+    }
+    let n = usize::from(n_raw).min(VEC_LEN);
+    let nw = n.div_ceil(64).min(in_mask.len()).min(out_mask.len());
+    let (vals, valid_opt) = unsafe {
+        let ptr: *const i64 = vec.data_mut_ptr().cast();
+        let vals = crate::guard::opt_slice(ptr, n);
         let valid_opt = if !vec.all_valid && !vec.valid_mut_ptr().is_null() {
             Some(crate::guard::opt_slice(vec.valid_mut_ptr(), nw))
         } else {
             None
         };
-        let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
-        let mut kept = 0u16;
-        for w in 0..nw {
-            let mut active = in_mask[w];
-            if let Some(vwords) = valid_opt {
-                active &= vwords[w];
-            }
-            let mut word = 0u64;
-            while active != 0 {
-                let bit = active.trailing_zeros() as usize;
-                active &= active - 1;
-                let r = w * 64 + bit;
-                if r < n && set_vals.contains(&vals[r]) {
-                    word |= 1u64 << bit;
-                    kept += 1;
-                }
-            }
-            out_mask[w] = word;
+        (vals, valid_opt)
+    };
+    let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
+    let mut kept = 0u16;
+    for w in 0..nw {
+        let mut active = in_mask[w];
+        if let Some(vwords) = valid_opt {
+            active &= vwords[w];
         }
-        kept
+        let mut word = 0u64;
+        while active != 0 {
+            let bit = active.trailing_zeros() as usize;
+            active &= active - 1;
+            let r = w * 64 + bit;
+            if r < n && set_vals.contains(&vals[r]) {
+                word |= 1u64 << bit;
+                kept += 1;
+            }
+        }
+        out_mask[w] = word;
     }
+    kept
 }
-pub unsafe fn sift_lock_compact(sel: *mut u16, slots: *mut *mut CSiftAggSlot64, n: u16) -> u16 {
-    if sel.is_null() || slots.is_null() || n == 0 {
-        return 0;
-    }
-    let len = usize::from(n);
-    let (sel_slice, slot_slice) =
-        unsafe { (crate::guard::opt_slice_mut(sel, len), crate::guard::opt_slice_mut(slots, len)) };
+pub fn sift_lock_compact(sel: &mut [u16], slots: &mut [*mut CSiftAggSlot64]) -> u16 {
+    let len = sel.len().min(slots.len());
     let mut m = 0usize;
     for k in 0..len {
-        if !slot_slice[k].is_null() {
-            sel_slice[m] = sel_slice[k];
-            slot_slice[m] = slot_slice[k];
+        if !slots[k].is_null() {
+            sel[m] = sel[k];
+            slots[m] = slots[k];
             m += 1;
         }
     }

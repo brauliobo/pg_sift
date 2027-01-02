@@ -329,13 +329,11 @@ fn two_add_group_stats(g: Option<&crate::group::abi::CSiftAggGroup>, ex: &mut CS
         return;
     };
     let (mut puts, mut bytes) = (0u64, 0u64);
-    unsafe {
-        sift_agg_group_spill_stats(g_r, &mut puts, &mut bytes);
-        let parts = sift_agg_group_spill_parts(g_r);
-        let peak = sift_agg_group_bytes(g_r);
-        let budget = sift_agg_group_budget(g_r);
-        sift_rs_two_add_group_stats(ex, puts, bytes, parts, peak, budget, sum_peak);
-    }
+    sift_agg_group_spill_stats(g_r, &mut puts, &mut bytes);
+    let parts = sift_agg_group_spill_parts(g_r);
+    let peak = sift_agg_group_bytes(g_r);
+    let budget = sift_agg_group_budget(g_r);
+    sift_rs_two_add_group_stats(ex, puts, bytes, parts, peak, budget, sum_peak);
 }
 pub fn two_explain_routes(
     st_ptr: super::abi::TwoState<'_>,

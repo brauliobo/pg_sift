@@ -6,7 +6,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_end(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort);
     #[cfg(feature = "host-pg")] [] safe fn sift_bsort_set_bound(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort, bound: i64);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_spilled_bytes(s: *const crate::shared::plan::order_bsort::CSiftBlockSort) -> u64;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_bsort_begin_raw(parent: *mut core::ffi::c_void, budget: u64, bound: i64, random_access: bool, parallel_safe: bool, cmp: Option<crate::shared::plan::order_bsort::SiftBsRawCmp>, cmp_arg: *mut core::ffi::c_void, out: *mut *mut crate::shared::plan::order_bsort::CSiftBlockSort, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_begin_raw(parent: sift_pg_base::pg::McxtRef<'_>, budget: u64, bound: i64, random_access: bool, parallel_safe: bool, cmp: Option<crate::shared::plan::order_bsort::SiftBsRawCmp>, cmp_arg: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>) -> Result<*mut crate::shared::plan::order_bsort::CSiftBlockSort, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_finish(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_put_bytes(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort, data: &[u8]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_put_raw(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort, k0: u64, data: &[u8]) -> Result<(), sift_host::SiftError>;
@@ -19,7 +19,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_put_slot(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, slot: *mut sift_abi::HostSlot);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_rescan(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_skip(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, n: i64) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_bsort_next_raw(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, out: *mut *const u8, out_len: *mut u32, has_row_out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_next_raw<'a>(s: &'a mut crate::shared::plan::order_bsort::CSiftBlockSort) -> Result<Option<&'a [u8]>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_tourn_create(sp: &sift_planner::tourn_sched::SiftTournSpec, max_bytes: u64) -> Result<Box<crate::shared::plan::order_tournament::SiftRsTournament>, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_rs_tourn_drop(t: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_tourn_expand_end(tr: &mut crate::shared::plan::order_tournament::SiftRsTournament, saved_base: u32);

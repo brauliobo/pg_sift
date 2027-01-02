@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         op.imm.imm_i64 as i32,
                         (op.flags & VEXPR_FLAG_CONST_B) != 0,
                         u32::from(op.op),
-                        run.chk.as_ptr(),
+                        &run.chk,
                         n,
                         &mut run.fail,
                     );
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         op.imm.imm_f64,
                         (op.flags & VEXPR_FLAG_CONST_B) != 0,
                         u32::from(op.op),
-                        run.chk.as_ptr(),
+                        &run.chk,
                         n,
                         &mut run.fail,
                     );

@@ -188,12 +188,8 @@ pub fn sift_r3_rw_update_set(
     keyvec: &[Option<&crate::abi::vec::CSiftVec>],
     argvec: &[Option<&crate::abi::vec::CSiftVec>],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let bs = crate::common::batch_sel_all(n);
-        crate::guard::call_host(|err| {
-            sift_rs_group_update_set(g, set_idx, &bs, keyvec.as_ptr().cast(), argvec.as_ptr().cast(), err)
-        })
-    }
+    let bs = crate::common::batch_sel_all(n);
+    sift_rs_group_update_set(g, set_idx, &bs, keyvec, argvec)
 }
 pub fn sift_r3_rw_group_finish(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {

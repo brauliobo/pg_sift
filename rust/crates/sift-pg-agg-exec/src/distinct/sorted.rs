@@ -11,7 +11,7 @@ use core::ptr;
 use sift_agg_exec::distinct_pack::{DIST_PACK_MAX, dist_group_bytes, dist_unpack};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::McxtRef;
 
 /// Sorts packed records of a slot, a group and a value: groups by their hash, and each value of a hash together.
@@ -33,13 +33,20 @@ impl<'a> SortedRecords<'a> {
     /// Sorts in `cx` within `budget` bytes, by `order` or else by the bytes of the records.
     pub fn begin(cx: McxtRef<'a>, budget: u64, order: Option<&'a GroupedOrder>) -> Result<Self, SiftError> {
         let (compare, arg) = match order {
-            Some(order) => (compare_grouped as _, ptr::from_ref(order).cast_mut().cast()),
+            Some(order) => (compare_grouped as _, ptr::from_ref(order).cast_mut().cast::<sift_abi::PgNode>()),
             None => (sift_bsort_bytes_cmp as _, ptr::null_mut()),
         };
-        let mut sort = ptr::null_mut();
-        let cx = ptr::from_ref(cx).cast_mut().cast();
-        // SAFETY: the context and the order outlive the sort.
-        unsafe { host_result!(sift_rs_bsort_begin_raw(cx, budget, -1, false, true, Some(compare), arg, &mut sort)) }?;
+        let sort = unsafe {
+            sift_rs_bsort_begin_raw(
+                sift_pg_base::pg::McxtRef::from_raw(ptr::from_ref(cx).cast_mut().cast()),
+                budget,
+                -1,
+                false,
+                true,
+                Some(compare),
+                sift_pg_base::pg::borrow::PgRef::from_raw(arg),
+            )
+        }?;
         Ok(Self { sort, by_bytes: order.is_none(), borrowed: PhantomData })
     }
 
@@ -56,12 +63,8 @@ impl<'a> SortedRecords<'a> {
     }
 
     pub fn next_record(&mut self) -> Result<Option<&[u8]>, SiftError> {
-        let (mut data, mut len, mut has_row) = (ptr::null(), 0, false);
         // SAFETY: the sort is open, and a record stays in place until the next call.
-        unsafe {
-            host_result!(sift_rs_bsort_next_raw(self.sort, &mut data, &mut len, &mut has_row))?;
-            Ok(has_row.then(|| opt_slice(data, len as usize)))
-        }
+        sift_rs_bsort_next_raw(unsafe { &mut *self.sort })
     }
 
     pub fn spilled_bytes(&self) -> u64 {

@@ -453,12 +453,8 @@ fn put_one(f: &mut CSiftFusedDistinct, gid: u32, val: u64, mask: u64, h: u64) ->
 }
 
 /// Returns current tracked memory bytes held by `SiftFusedDistinct`.
-///
-/// # Safety
-/// `f` must be null or a valid `SiftFusedDistinct`.
-pub unsafe fn sift_fused_bytes(f: *const CSiftFusedDistinct) -> u64 {
-    // SAFETY: null-checked valid pointer.
-    unsafe { f.as_ref() }.map_or(0, fused_bytes_of)
+pub fn sift_fused_bytes(f: Option<&CSiftFusedDistinct>) -> u64 {
+    f.map_or(0, fused_bytes_of)
 }
 
 /// Attaches an optional testing `SiftDuStats` counter sink to `f`.

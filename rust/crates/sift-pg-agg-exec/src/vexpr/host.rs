@@ -27,8 +27,8 @@ crate::pg_safe_fns! {
     pg_run(ptr::null_mut(), || DistSet::create({ McxtRef::from_raw(ptr::null_mut()) }))
 };
 }
-pub unsafe fn sift_dist_add(s: *mut DistSet, v: u64) -> bool {
-    pg_run(false, || unsafe { (*s).add(v) })
+pub fn sift_dist_add(s: &mut DistSet, v: u64) -> bool {
+    pg_run(false, || s.add(v))
 }
 static HT_SIMD_INIT_DONE: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn ht_rebind_cb(cpu: *const CSiftCpu) {
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
         if !t.two_level {
             if !only_spilled && t.single.count() > 0 {
                 c_try(|| crate::host::sift_gspill_put_ht(sp_ref.as_ptr(), &raw mut t.single))?;
-                sift_ht_clear(&raw mut t.single);
+                sift_ht_clear(&mut t.single);
                 t.count = 0;
             }
             return Ok(());
