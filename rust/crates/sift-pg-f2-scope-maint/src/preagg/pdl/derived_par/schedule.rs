@@ -119,7 +119,7 @@ unsafe fn dispatch(
 }
 
 #[cfg(feature = "testing")]
-unsafe fn report_schedule(s: &CSchedule, workers: c_int, dsm: usize) {
+fn report_schedule(s: &CSchedule, workers: c_int, dsm: usize) {
     // SAFETY: the build and its output are live until the caller closes the schedule.
     unsafe {
         let out = (*s.build).ledger.output;
@@ -157,7 +157,7 @@ unsafe fn report_schedule(s: &CSchedule, workers: c_int, dsm: usize) {
     }
 }
 
-pub(crate) unsafe fn sift_derived_schedule(
+pub(crate) fn sift_derived_schedule(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     base: &CDerivedBase,

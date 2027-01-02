@@ -102,10 +102,10 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         });
     }
 }
-pub(crate) unsafe fn sift_host_derived_note_building(index: &sift_abi::HostRel, is_scope: bool) {
+pub(crate) fn sift_host_derived_note_building(index: &sift_abi::HostRel, is_scope: bool) {
     crate::host::sift_maint_note_derived_building(rel_oid(index.as_ptr().cast()), is_scope);
 }
-pub(crate) unsafe fn sift_host_derived_publish_hooks(
+pub(crate) fn sift_host_derived_publish_hooks(
     info: Option<&sift_abi::PgIndexInfo>,
     is_proj: bool,
     has_prev: bool,
@@ -136,7 +136,7 @@ pub(crate) fn sift_host_derived_now_and_io(io: Option<&mut [u64; 32]>) -> i64 {
 pub(crate) fn sift_host_derived_log_io_debug(has_io: bool, io: &[u64; 32]) {
     pg_call(|| sift_pdl_pg_elog(io.as_ptr().cast_mut().cast(), u64::from(has_io)));
 }
-pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: &mut CStepOpen) -> bool {
+pub(crate) fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: &mut CStepOpen) -> bool {
     unsafe {
         pg_call_val(|| {
             let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 1)?;

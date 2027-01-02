@@ -61,7 +61,7 @@ pub struct SiftPreaggCostSynopsisC {
 ///
 /// # Safety
 /// The context outlives `'a`.
-unsafe fn copy_section<'a>(section: Option<Vec<u8>>) -> Result<Option<&'a [u8]>, SiftError> {
+fn copy_section<'a>(section: Option<Vec<u8>>) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(bytes) = section.filter(|bytes| !bytes.is_empty()) else {
         return Ok(None);
     };
@@ -125,7 +125,7 @@ pub(crate) unsafe fn patched_contrib_section<'a>(
     let parts = |inputs: &[SiftContribPatchInputC]| -> Vec<_> { inputs.iter().map(part).collect() };
     let patched = patch_contrib_sections(&part(prior), &parts(added), &parts(retired), format_24_ext_write_allowed());
     // SAFETY: the caller upholds the same contract.
-    unsafe { copy_section(patched) }
+    copy_section(patched)
 }
 impl SiftPreaggCostSynopsisC {
     /// The family statistics that the synopsis carries, or empty ones.

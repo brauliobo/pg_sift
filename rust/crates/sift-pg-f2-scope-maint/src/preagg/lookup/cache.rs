@@ -67,7 +67,7 @@ unsafe fn validation_room(c: &CDerivedListCache, reserve: usize) -> bool {
     }
 }
 #[inline]
-unsafe fn cache_room(cx: Option<&sift_abi::HostMemCtx>, need: usize, budget: usize) -> bool {
+fn cache_room(cx: Option<&sift_abi::HostMemCtx>, need: usize, budget: usize) -> bool {
     unsafe {
         MemoryContextMemAllocated(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), true) + cache_charge(need)
             <= budget

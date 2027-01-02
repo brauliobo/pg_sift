@@ -46,7 +46,7 @@ pub(crate) fn publish_diff(
 ///
 /// # Safety
 /// Nothing reads the records through a copy of the ledger during the call.
-pub(crate) unsafe fn order_ledger(l: &mut SiftDerivedLedger) {
+pub(crate) fn order_ledger(l: &mut SiftDerivedLedger) {
     let mode = l.header.link_mode;
     let order = |a: &SiftDerivedRecord, b: &SiftDerivedRecord| {
         compare_ledger_records(

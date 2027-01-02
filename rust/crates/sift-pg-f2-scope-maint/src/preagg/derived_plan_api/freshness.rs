@@ -94,7 +94,7 @@ impl<'a> SourceCheck<'a> {
     fn deltas_current(&self, source: &SiftDerivedSourcePart) -> Result<bool, SiftError> {
         let Self { index, base, spec, snapshot, ledger, .. } = *self;
         // SAFETY: as in `record_current`.
-        Ok(!unsafe { stale_granules(index, base, spec, snapshot, ledger, source, None) }?)
+        Ok(!stale_granules(index, base, spec, snapshot, ledger, source, None)?)
     }
 
     fn lookups_certified(&self) -> Result<bool, SiftError> {
@@ -164,14 +164,14 @@ impl<'a> SourceCheck<'a> {
 ///
 /// # Safety
 /// The relation is open, and what the records point to is valid. `meta` is its metapage when present.
-pub(crate) unsafe fn derived_epochs_sufficient(
+pub(crate) fn derived_epochs_sufficient(
     index: Option<&HostRel>,
     ops: &CDerivedOps,
     meta: Option<&crate::preagg::api::abi::CColMetaPageData>,
     ledger: &SiftDerivedLedger,
 ) -> bool {
     // SAFETY: the caller upholds the same contract.
-    unsafe {
+    {
         ledger.header.derived_state == SIFT_DERIVED_READY
             && (ops.kind != SIFT_AM_PREAGG
                 || ops.check_source.is_none()

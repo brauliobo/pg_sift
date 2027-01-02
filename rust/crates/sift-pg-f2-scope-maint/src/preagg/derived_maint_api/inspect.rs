@@ -137,7 +137,7 @@ fn lag_buffer(text: &str) -> [u8; LAG_TEXT_CAP] {
     buffer[..n].copy_from_slice(&text.as_bytes()[..n]);
     buffer
 }
-unsafe fn derived_dirty_summary(
+fn derived_dirty_summary(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     meta: &CColMetaPageData,
@@ -232,7 +232,7 @@ unsafe fn derived_dirty_summary(
         dirty
     }
 }
-pub(crate) unsafe fn status_read(
+pub(crate) fn status_read(
     heap: &sift_abi::HostRel,
     base: Option<&sift_abi::HostRel>,
     index: &sift_abi::HostRel,

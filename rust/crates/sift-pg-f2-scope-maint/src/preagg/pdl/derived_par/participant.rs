@@ -250,7 +250,7 @@ impl Finished<'_> {
     ///
     /// # Safety
     /// Every pointer of `env` is live and used by nobody else during the call.
-    pub(super) unsafe fn collect(&self, env: BuildEnv, workers: c_int) -> Result<(), SiftError> {
+    pub(super) fn collect(&self, env: BuildEnv, workers: c_int) -> Result<(), SiftError> {
         let shared = self.build();
         let (config, totals) = (shared.config(), shared.progress());
         let total = |n: &AtomicU64| n.load(Ordering::SeqCst);
@@ -279,7 +279,7 @@ impl Finished<'_> {
         }
     }
 
-    unsafe fn write_ranges(&self, env: BuildEnv) -> Result<(), SiftError> {
+    fn write_ranges(&self, env: BuildEnv) -> Result<(), SiftError> {
         let part = &self.build().parts()[0];
         // SAFETY: as for `collect`.
         unsafe {
@@ -291,7 +291,7 @@ impl Finished<'_> {
         }
     }
 
-    unsafe fn collect_links(&self, env: BuildEnv, workers: c_int) -> Result<(), SiftError> {
+    fn collect_links(&self, env: BuildEnv, workers: c_int) -> Result<(), SiftError> {
         for at in 0..workers {
             let (rows, records) = self.links(at)?;
             // SAFETY: as for `collect`.
@@ -306,11 +306,7 @@ impl Finished<'_> {
 }
 
 /// Appends `records` to the ledger of `env`, tracking the new parts until the build publishes them.
-unsafe fn append_records(
-    env: BuildEnv,
-    records: &[SiftDerivedRecord],
-    priors: &[SiftDerivedRecord],
-) -> Result<(), SiftError> {
+fn append_records(env: BuildEnv, records: &[SiftDerivedRecord], priors: &[SiftDerivedRecord]) -> Result<(), SiftError> {
     let part_id = derived_part_id_rs(unsafe { &*env.index });
     let carried = |generation| priors.iter().any(|p| p.link.derived_gen == generation);
     // SAFETY: as for `Finished::collect`.

@@ -210,7 +210,7 @@ unsafe fn borrow_dicts_filtered<'a>(
             .collect()
     }
 }
-unsafe fn borrow_cols_filtered<'a>(cslice: &'a [SiftColIn], nrows: usize, need_str_vals: &[bool]) -> Vec<FoldCol<'a>> {
+fn borrow_cols_filtered<'a>(cslice: &'a [SiftColIn], nrows: usize, need_str_vals: &[bool]) -> Vec<FoldCol<'a>> {
     let ncols = cslice.len();
     unsafe {
         let mut out = Vec::with_capacity(ncols);

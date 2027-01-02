@@ -99,7 +99,7 @@ impl SharedBuild {
     /// # Safety
     /// `leader` was set up with [`shared_bytes`] of the view and the part area `config` describes, its workers
     /// have not started, and `view` takes `config.view_bytes` when it is packed.
-    pub(super) unsafe fn create(
+    pub(super) fn create(
         leader: &BuildLeader,
         common: ParCommonHead,
         config: BuildConfig,
@@ -151,7 +151,7 @@ impl SharedBuild {
 
     /// # Safety
     /// `snapshot` and `cx` are live for as long as the returned view.
-    pub(super) unsafe fn open_view<'v>(
+    pub(super) fn open_view<'v>(
         &self,
         snapshot: &sift_abi::HostSnap,
         cx: &sift_abi::HostMemCtx,
@@ -378,7 +378,7 @@ impl Finished<'_> {
     ///
     /// # Safety
     /// Nobody uses the bytes once the current context is gone.
-    pub(super) unsafe fn range_data(&self, at: usize) -> Result<&[u8], SiftError> {
+    pub(super) fn range_data(&self, at: usize) -> Result<&[u8], SiftError> {
         let range = &self.ranges()[at];
         if range.buffer_offset != SPILLED {
             // SAFETY: `stage` put the range there, and nobody writes to it after `wait`.

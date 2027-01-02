@@ -65,7 +65,7 @@ unsafe fn open_range(index: *mut HostRel, ncols: c_int, range: &PreaggRange, dat
         CPreaggMergePart::whole(index, sift_preagg_part_open(index, part), ptr::null())
     }
 }
-unsafe fn merge_ranges<'a>(
+fn merge_ranges<'a>(
     index: &HostRel,
     spec: &CPreaggIndexSpec,
     ranges: &[PreaggRange],
@@ -130,7 +130,7 @@ fn write_range(
 ///
 /// # Safety
 /// The index is open, the ranges are sections of `spec`, and the current context outlives the call.
-pub(crate) unsafe fn sift_preagg_write_ranges(
+pub(crate) fn sift_preagg_write_ranges(
     index: &HostRel,
     source: &SiftDerivedSourcePart,
     spec: &CPreaggIndexSpec,
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
 ///
 /// # Safety
 /// The base has an open store, and the current context outlives the spec.
-pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: &mut CPreaggIndexSpec, base: &CDerivedBase) {
+pub(crate) fn sift_preagg_spec_mark_inputs(spec: &mut CPreaggIndexSpec, base: &CDerivedBase) {
     f2c_phase_visit(F2C_PV_MARK_INPUTS);
     let plan = &spec.plan;
     // SAFETY: the caller upholds the same contract.
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
     }
 }
 /// Brings the summaries of a preaggregate of the whole index up to the parts that a refresh has recorded.
-unsafe fn finish_global(
+fn finish_global(
     index: &HostRel,
     spec: &CPreaggIndexSpec,
     previous: Option<&SiftDerivedLedger>,
@@ -266,9 +266,9 @@ unsafe fn finish_global(
     }
 }
 /// Keeps the global summaries a partial step leaves valid.
-unsafe fn carry_global_nodes(previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+fn carry_global_nodes(previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
     // SAFETY: the caller upholds the same contract.
-    let deltas = unsafe { GlobalDeletes::of(build) }.map_or(0, |deletes| deletes.parts.count());
+    let deltas = GlobalDeletes::of(build).map_or(0, |deletes| deletes.parts.count());
     let keep = keep_root(build.has_missing_prev, build.global_member_invalidated, build.repacked_global_delta, deltas);
     for at in previous.lower(SIFT_DERIVED_CONTRIB_GEN_BASE)?..previous.len() {
         let record = previous.record(at)?;
@@ -289,7 +289,7 @@ struct GlobalRoot<'a, 'b> {
 }
 impl<'a, 'b> GlobalRoot<'a, 'b> {
     /// The record of the root that covers the refreshed ledger, without a payload when no member is left.
-    unsafe fn follow(
+    fn follow(
         index: &'a HostRel,
         spec: &'a CPreaggIndexSpec,
         previous: Option<&SiftDerivedLedger>,
@@ -310,7 +310,7 @@ impl<'a, 'b> GlobalRoot<'a, 'b> {
             }
         }
         // SAFETY: the caller upholds the same contract.
-        let deltas = unsafe { GlobalDeletes::of(build) };
+        let deltas = GlobalDeletes::of(build);
         let state = RootState {
             incremental: tally.incremental(old_members, build.repacked_global_delta, prior.is_some()),
             has_prior: prior.is_some(),
@@ -321,7 +321,7 @@ impl<'a, 'b> GlobalRoot<'a, 'b> {
         let mut root = Self { index, spec, build, old_members, tally, record: SiftDerivedRecord::default() };
         root.record.link.src_gen = SIFT_DERIVED_GLOBAL_GEN;
         // SAFETY: as above.
-        let kept = unsafe {
+        let kept = {
             match (tally.step(state), &prior, previous, deltas) {
                 (GlobalStep::Drop, ..) => return Ok(root.record),
                 (GlobalStep::Reuse, Some(prior), ..) => return Ok(*prior),
@@ -336,12 +336,12 @@ impl<'a, 'b> GlobalRoot<'a, 'b> {
         };
         if root.record.link.derived_gen == 0 {
             // SAFETY: as above.
-            unsafe { root.merge(kept) }?;
+            root.merge(kept)?;
         }
         Ok(root.record)
     }
     /// Keeps `payload` as the root when no member is missing in it, else as an input of the merge.
-    unsafe fn keep(&mut self, payload: &Payload<'_>, rows: u64) -> Result<OpenPart, SiftError> {
+    fn keep(&mut self, payload: &Payload<'_>, rows: u64) -> Result<OpenPart, SiftError> {
         let shape = PayloadShape { level: 1, ncols: self.spec.plan.ncols, rows, ngranules: 1, granule_rows: 0 };
         if self.tally.added == 0 {
             payload.write(self.index, shape, &mut self.record, &mut self.build.guard)?;
@@ -352,20 +352,20 @@ impl<'a, 'b> GlobalRoot<'a, 'b> {
         Ok(part)
     }
     /// Takes the members that left out of the published root; `None` when that is not possible.
-    unsafe fn subtract_members(
+    fn subtract_members(
         &mut self,
         prior: &SiftDerivedRecord,
         previous: &SiftDerivedLedger,
     ) -> Result<Option<OpenPart>, SiftError> {
         let retired = self.old_members - self.tally.retained;
         // SAFETY: the caller upholds the same contract.
-        unsafe {
+        {
             let left = global_subtract_ledger(self.index, previous, &self.build.ledger, prior, retired as usize)?;
             left.map(|payload| self.keep(&payload, self.tally.total_nrows)).transpose()
         }
     }
     /// Takes newly deleted rows out of the published root; `None` when that is not possible.
-    unsafe fn subtract_rows(
+    fn subtract_rows(
         &mut self,
         prior: &SiftDerivedRecord,
         deletes: &GlobalDeletes,
@@ -379,7 +379,7 @@ impl<'a, 'b> GlobalRoot<'a, 'b> {
         }
     }
     /// Merges the members the root lacks: into what `kept` leaves of the published root, else all of them.
-    unsafe fn merge(&mut self, kept: Option<(&SiftDerivedRecord, OpenPart)>) -> Result<(), SiftError> {
+    fn merge(&mut self, kept: Option<(&SiftDerivedRecord, OpenPart)>) -> Result<(), SiftError> {
         let inputs = self.tally.merge_inputs(kept.is_some());
         let largest = self.tally.largest.max(kept.map_or(0, |(prior, _)| prior.part.nbytes));
         let (index, spec, count) = (self.index, self.spec, inputs.max(0) as usize);

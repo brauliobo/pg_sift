@@ -78,7 +78,7 @@ pub(super) struct SourceDeltas<'a> {
 impl SourceDeltas<'_> {
     /// # Safety
     /// The map is one of the base or null, and a guard catches the errors that PostgreSQL raises.
-    pub(super) unsafe fn digest(&self, granule: u32) -> CdDigest {
+    pub(super) fn digest(&self, granule: u32) -> CdDigest {
         if self.map.is_null() {
             return CdDigest::default();
         }
@@ -161,7 +161,7 @@ pub fn stamp_at(stamps: Option<GranuleStates<'_>>, slot: u32) -> CdDigest {
 ///
 /// # Safety
 /// The index is open, the deletes are those of the part or null, and the current context outlives `'a`.
-pub(super) unsafe fn stamp_section<'a>(
+pub(super) fn stamp_section<'a>(
     index: &HostRel,
     digests: Option<&[CdDigest]>,
     deletes: Option<sift_pg_f2_storage::storage::abi::Deletes<'_>>,

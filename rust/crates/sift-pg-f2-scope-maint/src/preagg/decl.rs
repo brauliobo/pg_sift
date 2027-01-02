@@ -106,7 +106,7 @@ pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
     col.path = (!path_b.is_empty()).then(|| bytes_to_string(path_b));
     col
 }
-pub(crate) unsafe fn c_schema_to_safe(s: Option<&SiftColSchema>) -> Option<ColSchema> {
+pub(crate) fn c_schema_to_safe(s: Option<&SiftColSchema>) -> Option<ColSchema> {
     let sr = s?;
     let cols = sr.cols().iter().map(|d| c_col_to_safe(d)).collect();
     Some(ColSchema { cols })

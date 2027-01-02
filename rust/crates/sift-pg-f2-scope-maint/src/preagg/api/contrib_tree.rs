@@ -168,10 +168,7 @@ impl TreeBuild<'_> {
     ///
     /// # Safety
     /// The leaves are payloads of the index.
-    unsafe fn nodes(
-        &mut self,
-        leaves: &[SiftDerivedRecord],
-    ) -> Result<Option<Vec<(SiftDerivedRecord, bool)>>, SiftError> {
+    fn nodes(&mut self, leaves: &[SiftDerivedRecord]) -> Result<Option<Vec<(SiftDerivedRecord, bool)>>, SiftError> {
         let published = self.previous.map_or_else(|| Ok(PublishedContrib::default()), PublishedContrib::read)?;
         let stream_caps = self.spec.stream_caps.summary_flags | SIFT_PSTREAM_ADDITIVE;
         let leaf = |leaf: &SiftDerivedRecord| {
@@ -202,7 +199,7 @@ impl TreeBuild<'_> {
                     ContributionNode::new(record, sources_of(sources), record.granule, Default::default())
                 } else {
                     // SAFETY: the caller upholds the same contract.
-                    let Some(node) = (unsafe { self.node(place, sources, &children, prior) })? else {
+                    let Some(node) = (self.node(place, sources, &children, prior))? else {
                         return Ok(None);
                     };
                     node
@@ -219,7 +216,7 @@ impl TreeBuild<'_> {
     }
 
     /// Makes and writes the node over `sources`. Returns `None` if they cannot be merged within the budget.
-    unsafe fn node(
+    fn node(
         &mut self,
         place: ContribPlace,
         sources: &[ContributionNode],
@@ -247,7 +244,7 @@ impl TreeBuild<'_> {
     }
 
     /// The payload of `prior` once it has the `children` of now, if that is less work than to merge them all.
-    unsafe fn update<'p>(
+    fn update<'p>(
         &self,
         prior: &SiftDerivedRecord,
         previous: &SiftDerivedLedger,
@@ -295,7 +292,7 @@ impl TreeBuild<'_> {
     }
 
     /// The payload of all `sources` together.
-    unsafe fn rebuild<'p>(&self, sources: &[ContributionNode]) -> Result<Option<Payload<'p>>, SiftError> {
+    fn rebuild<'p>(&self, sources: &[ContributionNode]) -> Result<Option<Payload<'p>>, SiftError> {
         let sizes: Vec<_> = sources.iter().map(|node| node.record.part.nbytes).collect();
         let fixed = size_of::<PartCodes>()
             + size_of::<CPreaggMergePart>()
@@ -372,7 +369,7 @@ impl TreeBuild<'_> {
         }
     }
 
-    unsafe fn write(
+    fn write(
         &mut self,
         place: ContribPlace,
         payload: Payload<'_>,
@@ -424,7 +421,7 @@ impl TreeBuild<'_> {
 }
 
 /// Lowest and highest group keys of a part, or empty bounds if it has no groups.
-unsafe fn key_bounds(index: &HostRel, part: &CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
+fn key_bounds(index: &HostRel, part: &CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
     // SAFETY: the caller passes an open part, and the cells of a granule have their number.
     unsafe {
         let Some(summary) = sift_preagg_part_open(index.as_ptr(), part).as_ref() else {
@@ -489,7 +486,7 @@ pub(crate) fn mark_global_members(
 ///
 /// # Safety
 /// The index is open, and both ledgers are its own.
-pub(crate) unsafe fn contrib_tree_finish(
+pub(crate) fn contrib_tree_finish(
     index: &HostRel,
     spec: &CPreaggIndexSpec,
     previous: Option<&SiftDerivedLedger>,
@@ -511,7 +508,7 @@ pub(crate) unsafe fn contrib_tree_finish(
     let blocks = UncommittedGuard::new(index);
     let mut tree = TreeBuild { index, spec, previous, budget: build.budget, blocks };
     // SAFETY: the caller upholds the same contract.
-    let nodes = unsafe { tree.nodes(&leaves) };
+    let nodes = tree.nodes(&leaves);
     let Ok(Some(nodes)) = nodes else {
         tree.blocks.finish(false);
         #[cfg(feature = "testing")]

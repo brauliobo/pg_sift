@@ -89,7 +89,7 @@ impl<'a> FoldedDeltas<'a> {
     ///
     /// # Safety
     /// The record is one of the index.
-    pub(crate) unsafe fn matches(
+    pub(crate) fn matches(
         &self,
         record: &SiftDerivedRecord,
         source: &CSiftCompactLineageSrc,
@@ -152,7 +152,7 @@ impl<'a> FoldedDeltas<'a> {
     ///
     /// # Safety
     /// As for [`matches`](Self::matches).
-    pub(crate) unsafe fn clean(
+    pub(crate) fn clean(
         &self,
         record: &SiftDerivedRecord,
         source: &CSiftCompactLineageSrc,
@@ -165,7 +165,7 @@ impl<'a> FoldedDeltas<'a> {
         let merged = self.states.and_then(|states| states.find(first_slot + granule));
         // SAFETY: the caller upholds the same contract.
         Ok((!dv_miss || is_gran_dv_clean(link.src_dv_gen, link.src_ndead, granule_flags, merged))
-            && unsafe { self.matches(record, source, first_slot, granule..granule + 1, true) }?)
+            && self.matches(record, source, first_slot, granule..granule + 1, true)?)
     }
 }
 
@@ -176,7 +176,7 @@ struct UnknownColumns;
 ///
 /// # Safety
 /// The index is open.
-pub(crate) unsafe fn deletes_aligned(
+pub(crate) fn deletes_aligned(
     index: &HostRel,
     ledger: &SiftDerivedLedger,
     source: &CSiftCompactLineageSrc,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn deletes_aligned(
         }
         seen_target |= link.src_dv_gen == source.dv_gen && link.src_ndead == source.ndead;
         // SAFETY: the caller has the index open, and the record is one of it.
-        let Some(own) = unsafe { slice_dead_rows(index, &record, source, slot..slot.saturating_add(span)) }? else {
+        let Some(own) = slice_dead_rows(index, &record, source, slot..slot.saturating_add(span))? else {
             return Ok(false);
         };
         dead += own;
@@ -211,7 +211,7 @@ pub(crate) unsafe fn deletes_aligned(
 }
 
 /// How many rows some granules of a stored part left out, unless its deletes cannot be compared with those of `source`.
-unsafe fn slice_dead_rows(
+fn slice_dead_rows(
     index: &HostRel,
     record: &SiftDerivedRecord,
     source: &CSiftCompactLineageSrc,

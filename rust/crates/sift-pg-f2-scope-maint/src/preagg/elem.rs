@@ -53,7 +53,7 @@ fn list_group(rows: &SiftRows, group1: u16) -> bool {
     let parent_g1 = unsafe { (*rows.cols.add(usize::from(group1 - 1))).group1 };
     parent_g1 == 0 && !map_group(rows, group1)
 }
-pub(crate) unsafe fn elem_cube_flags(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> u8 {
+pub(crate) fn elem_cube_flags(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> u8 {
     unsafe {
         let key = &*rows.cols.add(c);
         let dp = dicts.get(c).copied().flatten();
@@ -188,7 +188,7 @@ fn add_cube(
     let g1 = unsafe { (*rows.cols.add(dims[dims.len() - 1] as usize)).group1 };
     add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist);
 }
-pub(crate) unsafe fn joint_fits_group(
+pub(crate) fn joint_fits_group(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     flags: u8,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn joint_fits_group(
         groups < cap
     }
 }
-unsafe fn joint_fits(
+fn joint_fits(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     flags: u8,
@@ -251,7 +251,7 @@ unsafe fn joint_fits(
         joint_fits_group(rows, dicts, flags, g1, dims, dkind, cap)
     }
 }
-unsafe fn joint_prefix(
+fn joint_prefix(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     flags: u8,
@@ -267,7 +267,7 @@ unsafe fn joint_prefix(
         dkind[d] = dkind[n];
         dims[n] = dim;
         dkind[n] = kind;
-        if n == 0 || unsafe { joint_fits(rows, dicts, flags, &dims[..=n], &dkind[..=n], cap) } {
+        if n == 0 || joint_fits(rows, dicts, flags, &dims[..=n], &dkind[..=n], cap) {
             n += 1;
         }
     }
@@ -285,7 +285,7 @@ fn list_declared(rows: &SiftRows, l: usize) -> bool {
     }
     false
 }
-unsafe fn list_dims(
+fn list_dims(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     l: usize,
@@ -336,12 +336,7 @@ fn group_has_buckets(rows: &SiftRows, group1: u16) -> bool {
         false
     }
 }
-pub(crate) unsafe fn pick_enum_leaf(
-    rows: &SiftRows,
-    dicts: &[Option<&SiftDictEnc>],
-    group1: u16,
-    dims: &[c_int],
-) -> c_int {
+pub(crate) fn pick_enum_leaf(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], group1: u16, dims: &[c_int]) -> c_int {
     unsafe {
         if dicts.is_empty() {
             return -1;
@@ -369,7 +364,7 @@ pub(crate) unsafe fn pick_enum_leaf(
         best
     }
 }
-pub(crate) unsafe fn attach_elem_enum(
+pub(crate) fn attach_elem_enum(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     cd: &mut SiftPreaggCubeDesc,
@@ -383,21 +378,21 @@ pub(crate) unsafe fn attach_elem_enum(
     for (i, slot) in dims.iter_mut().enumerate().take(nd) {
         *slot = c_int::from(cd.dim_leaf[i]);
     }
-    let el = unsafe { pick_enum_leaf(rows, dicts, group1, &dims[..nd]) };
+    let el = pick_enum_leaf(rows, dicts, group1, &dims[..nd]);
     if el < 0 {
         return;
     }
     cd.flags |= SIFT_PCUBE_ELEM_ENUM | if cd.bin_meas != 0 { SIFT_PCUBE_ELEM_ENUM_NN } else { 0 };
     cd.enum_leaf = el as u16;
 }
-unsafe fn add_list_cubes(
+fn add_list_cubes(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
     l: usize,
     dist: &[c_int],
 ) {
-    unsafe {
+    {
         let declared = list_declared(rows, l);
         let bucketed = group_has_buckets(rows, (l + 1) as u16);
         let groups = if declared { SIFT_PAG_DECLARED_GROUPS } else { PAG_MAP_GROUPS };
@@ -467,7 +462,7 @@ fn elem_group_tier(rows: &SiftRows, group1: u16) -> c_int {
     }
     2
 }
-pub(crate) unsafe fn add_tier_cubes(
+pub(crate) fn add_tier_cubes(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
@@ -539,7 +534,7 @@ pub(crate) fn cube_exists_group(
     }
     false
 }
-pub(crate) unsafe fn add_map_row_cube(
+pub(crate) fn add_map_row_cube(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
@@ -549,7 +544,7 @@ pub(crate) unsafe fn add_map_row_cube(
     cube_idx: usize,
     dist: &[c_int],
 ) {
-    unsafe {
+    {
         let elem = plan.cube[cube_idx];
         let flags = elem.flags & SIFT_PCUBE_KIND;
         let key = c_int::from(elem.dim_leaf[0]);

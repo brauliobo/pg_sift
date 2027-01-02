@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
 ///
 /// # Safety
 /// The ledgers are those of `index`, and the current context outlives `'a`.
-pub(crate) unsafe fn global_subtract_ledger<'a>(
+pub(crate) fn global_subtract_ledger<'a>(
     index: &HostRel,
     previous: &SiftDerivedLedger,
     current: &SiftDerivedLedger,

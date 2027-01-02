@@ -244,7 +244,7 @@ unsafe fn rowbuf_write_cell_val(
         }
     }
 }
-unsafe fn rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 {
+fn rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 {
     unsafe {
         let rb = &*rb;
         if rb.parent.is_null() || rb.estart.is_null() {

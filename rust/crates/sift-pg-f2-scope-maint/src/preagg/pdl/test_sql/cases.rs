@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_host_test_list_emit_cube(
         f2t_srf_put_rs(rsi, &v, &[false; 5])
     });
 }
-pub(crate) unsafe fn sift_host_rel_is_derived(rel: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_host_rel_is_derived(rel: &sift_abi::HostRel) -> bool {
     unsafe { sift_am_oid_is_derived(rel_am(rel.as_ptr().cast())) }
 }
 pub(crate) fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {

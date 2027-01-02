@@ -168,7 +168,7 @@ unsafe fn read_list_hdr(
         where_str
     }
 }
-pub(crate) unsafe fn sift_preagg_certified_lookup_current(
+pub(crate) fn sift_preagg_certified_lookup_current(
     index: Option<&HostRel>,
     meta: Option<&crate::preagg::api::abi::CColMetaPageData>,
     ledger: &SiftDerivedLedger,
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_preagg_family_meta_read(
         ok
     }
 }
-pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: &HostRel) {
+pub(crate) fn sift_preagg_family_meta_ensure_compat(index: &HostRel) {
     use sift_f2_wire::caps::SIFT_F24_CUBE_FAMILY_META;
     unsafe {
         let meta = sift_col_meta_read(index.as_ptr());

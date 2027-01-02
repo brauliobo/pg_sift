@@ -112,7 +112,7 @@ impl<'a> CubeJob<'a> {
     ///
     /// # Safety
     /// The base is open, and `cx` is current.
-    pub(super) unsafe fn open_part<'c>(self, cx: McxtRef<'c>) -> Result<OpenPart<'c>, SiftError> {
+    pub(super) fn open_part<'c>(self, cx: McxtRef<'c>) -> Result<OpenPart<'c>, SiftError> {
         let CubeJob { base, part, part_id, .. } = self;
         // SAFETY: the caller upholds the same contract, and the part is one of the base.
         Ok(guard(|| unsafe {
@@ -133,7 +133,7 @@ impl<'a> CubeJob<'a> {
     ///
     /// # Safety
     /// The base is open, and `granules` are those of the part.
-    pub(super) unsafe fn settled_deletes<'c>(
+    pub(super) fn settled_deletes<'c>(
         self,
         granules: &[CSiftGranuleDesc],
     ) -> Result<Option<sift_pg_f2_storage::storage::abi::Deletes<'c>>, SiftError> {
@@ -206,7 +206,7 @@ struct CubeBuilder<'a> {
 ///
 /// # Safety
 /// The relations of the job are open, and `build` is a refresh of its index.
-pub(crate) unsafe fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+pub(crate) fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
     // SAFETY: the current context outlives this call.
     let outer = unsafe { McxtRef::from_raw(ptr::null_mut()) };
     // SAFETY: the caller upholds the same contract.
@@ -348,12 +348,12 @@ impl<'a> CubeBuilder<'a> {
         })
     }
 
-    unsafe fn run(mut self, outer: McxtRef<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+    fn run(mut self, outer: McxtRef<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
         let mut batch_cx = PgMemCtx::growing(outer, c"sift preagg payload")?;
         let mut next = Some(self.job.first);
         while let Some(start) = next.filter(|&start| start < self.job.end) {
             // SAFETY: the guard takes the errors that PostgreSQL raises, before they leave the context.
-            next = batch_cx.mcxt().switch(|| guard(|| unsafe { self.advance(start, build) }))??;
+            next = batch_cx.mcxt().switch(|| guard(|| self.advance(start, build)))??;
             batch_cx.reset()?;
         }
         Ok(())
@@ -363,9 +363,9 @@ impl<'a> CubeBuilder<'a> {
     ///
     /// # Safety
     /// Here and below: a guard catches the errors that PostgreSQL raises.
-    unsafe fn advance(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Option<u32>, SiftError> {
+    fn advance(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Option<u32>, SiftError> {
         // SAFETY: the caller upholds the same contract.
-        unsafe {
+        {
             match self.carry(start, build)? {
                 Carried::Until(next) => Ok(Some(next)),
                 Carried::Not(stop) => self.rebuild(start, stop, build),
@@ -374,7 +374,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Reads granules from `start` on again, at most up to `stop`, and writes the payload that they make.
-    unsafe fn rebuild(
+    fn rebuild(
         &mut self,
         start: u32,
         mut stop: u32,
@@ -466,7 +466,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Adds granules until `stop` or until the batch is full. Returns `false` if another backend waits for a lock.
-    unsafe fn fill(
+    fn fill(
         &mut self,
         batch: &mut CubeBatch<'_>,
         stop: u32,
@@ -512,7 +512,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Copies the stored summary of the next granule, if it still holds.
-    unsafe fn copy_stored(
+    fn copy_stored(
         &self,
         batch: &mut CubeBatch<'_>,
         digest: CdDigest,
@@ -557,7 +557,7 @@ impl<'a> CubeBuilder<'a> {
         Ok(true)
     }
 
-    unsafe fn copy_cubes(&self, batch: &mut CubeBatch<'_>, prior: &PriorCubes<'_>, stored_slot: u32) -> bool {
+    fn copy_cubes(&self, batch: &mut CubeBatch<'_>, prior: &PriorCubes<'_>, stored_slot: u32) -> bool {
         let (desc, slot) = (&self.source.granules[batch.next as usize], batch.next - batch.start);
         // SAFETY: the caller upholds the same contract.
         unsafe {
@@ -602,7 +602,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Summarizes the rows of the next granule.
-    unsafe fn scan(&self, batch: &mut CubeBatch<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
+    fn scan(&self, batch: &mut CubeBatch<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
         let desc = &self.source.granules[batch.next as usize];
         // SAFETY: the caller upholds the same contract.
         batch.complete &= unsafe {
@@ -640,7 +640,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Makes the sections of a batch. Returns `None` if they have to be made again without partial aggregates.
-    unsafe fn finish(&self, batch: &mut CubeBatch<'a>) -> Result<Option<CubeSections<'a>>, SiftError> {
+    fn finish(&self, batch: &mut CubeBatch<'a>) -> Result<Option<CubeSections<'a>>, SiftError> {
         let (mut made, count, ncols) = (CubeSections::default(), batch.next - batch.start, self.job.spec.plan.ncols);
         let has_images = batch.images.is_some();
         if let Some(images) = batch.images.take() {
@@ -682,7 +682,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Makes the summary of partial aggregates, or drops both if they have none.
-    unsafe fn roll_up(&self, made: &mut CubeSections<'_>, ngranules: u32, rows: u64) {
+    fn roll_up(&self, made: &mut CubeSections<'_>, ngranules: u32, rows: u64) {
         let partials = made.partials.filter(|partials| partials.is(SiftSectionTag::SecPreaggRollup));
         let Some(partials) = partials.filter(|_| made.summary.is_none()) else {
             return;
@@ -704,7 +704,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Leaves the sections of a batch for the leader, or writes them.
-    unsafe fn keep(
+    fn keep(
         &self,
         batch: &CubeBatch<'_>,
         made: &mut CubeSections<'_>,

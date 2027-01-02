@@ -150,7 +150,7 @@ fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
         (nonnull, bad)
     }
 }
-unsafe fn col_info(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> ColInfo {
+fn col_info(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> ColInfo {
     unsafe {
         let (col, dc) = (&*rows.cols.add(c), rows.preagg_decl.as_ref());
         let buckets = dc.is_some_and(|d| d.nbuckets > 0);
@@ -205,7 +205,7 @@ unsafe fn col_info(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) ->
         ci
     }
 }
-pub(crate) unsafe fn sift_pag_plan_key(c: &SiftColIn, dict: Option<&SiftDictEnc>, kind: u32, r: c_int) -> Option<i64> {
+pub(crate) fn sift_pag_plan_key(c: &SiftColIn, dict: Option<&SiftDictEnc>, kind: u32, r: c_int) -> Option<i64> {
     unsafe {
         let ru = r as usize;
         if kind == u32::from(SIFT_PDIM_NULLFLAG) {
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_pag_plan_key(c: &SiftColIn, dict: Option<&SiftDictEnc>
         }
     }
 }
-unsafe fn groups_fit(
+fn groups_fit(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     ci: &[ColInfo],
@@ -408,14 +408,14 @@ fn bucket_dist(rows: &SiftRows, ci: &[ColInfo], nc: usize, gstart: &[c_int], ng:
         nedist
     }
 }
-pub(crate) unsafe fn sift_pag_derived_dist(
+pub(crate) fn sift_pag_derived_dist(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     ncols: c_int,
     dist: &mut [c_int; SIFT_PREAGG_MAX_DIST],
 ) -> usize {
     let nc = ncols.max(0) as usize;
-    let info: Vec<_> = (0..nc).map(|c| unsafe { col_info(rows, dicts, c) }).collect();
+    let info: Vec<_> = (0..nc).map(|c| col_info(rows, dicts, c)).collect();
     bucket_dist(rows, &info, nc, &[0, rows.nrows], 1, dist)
 }
 pub unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
@@ -427,13 +427,7 @@ pub unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
         plan.cube[0].max_groups_per_gran = 1;
     }
 }
-unsafe fn plan_rows(
-    rows: &SiftRows,
-    dicts: &[Option<&SiftDictEnc>],
-    gstart: &[c_int],
-    ng: usize,
-    plan: &mut SiftPreaggPlan,
-) {
+fn plan_rows(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], gstart: &[c_int], ng: usize, plan: &mut SiftPreaggPlan) {
     unsafe {
         let nc = rows.ncols.max(0) as usize;
         sift_preagg_basic_plan(rows.ncols, plan);
@@ -503,7 +497,7 @@ unsafe fn plan_rows(
         }
     }
 }
-unsafe fn leaf_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], leaf: usize, is_str: bool, is_flt: bool) -> bool {
+fn leaf_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], leaf: usize, is_str: bool, is_flt: bool) -> bool {
     unsafe {
         if leaf >= rows.ncols.max(0) as usize {
             return false;
@@ -518,7 +512,7 @@ unsafe fn leaf_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], leaf: usiz
         c.kind == if is_flt { SIFT_CELL_F8 } else { SIFT_CELL_INT }
     }
 }
-unsafe fn plan_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], plan: &SiftPreaggPlan) -> bool {
+fn plan_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], plan: &SiftPreaggPlan) -> bool {
     unsafe {
         let nc = rows.ncols.max(0) as usize;
         for k in 0..(plan.ncubes.max(0) as usize) {

@@ -69,14 +69,14 @@ fn span_ok(off: u32, len: u32, limit: u64) -> bool {
     let uo = u64::from(off);
     uo >= (size_of::<CDerivedListHdr>() as u64) && uo <= limit && u64::from(len) <= limit - uo
 }
-unsafe fn list_corrupt(list: &SiftDerivedListPart, message: &CStr, detail: Option<&CStr>) -> ! {
+fn list_corrupt(list: &SiftDerivedListPart, message: &CStr, detail: Option<&CStr>) -> ! {
     unsafe {
         let detail = detail.map_or(ptr::null(), CStr::as_ptr);
         sift_host_lookup_seg_corrupt(list.source, (*list.part).hdr().part_gen, message.as_ptr(), detail)
     }
 }
-unsafe fn refs_corrupt(list: &SiftDerivedListPart) -> ! {
-    unsafe { list_corrupt(list, c"A derived list granule reference is truncated.", None) }
+fn refs_corrupt(list: &SiftDerivedListPart) -> ! {
+    list_corrupt(list, c"A derived list granule reference is truncated.", None)
 }
 unsafe fn read_dl_hdr_checked(
     rel: &sift_abi::HostRel,
@@ -197,7 +197,7 @@ unsafe fn read_list_deps(list: &SiftDerivedListPart, tail: &'static [u8]) {
         list.set_list_deps(deps);
     }
 }
-unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
+fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
     unsafe {
         let sec = sift_part_section(list.part, SEC_LOOKUP_DEPS);
         if sec.is_null() {
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
         }
     }
 }
-unsafe fn load_deps(list: &SiftDerivedListPart) {
+fn load_deps(list: &SiftDerivedListPart) {
     unsafe {
         if list.deps_loaded() {
             return;
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) 
     unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
 pub unsafe fn sift_derived_list_granule_dependent(list: &SiftDerivedListPart, g: u32) -> bool {
-    unsafe { load_deps(list) };
+    load_deps(list);
     list.is_dependent(g)
 }
 pub unsafe extern "C" fn sift_derived_list_matches_view(

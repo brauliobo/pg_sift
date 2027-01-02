@@ -82,8 +82,7 @@ pub(crate) unsafe fn merge_global(
         // SAFETY: the current context outlives the passes.
         let to = if count > fan { Some(unsafe { Runs::begin((build.budget / 16) as usize) }?) } else { None };
         // SAFETY: the caller upholds the same contract.
-        let longest =
-            unsafe { merge.run(GlobalPass { from, to, count, fan, input_bytes, limit }, &mut batch, record, build) }?;
+        let longest = merge.run(GlobalPass { from, to, count, fan, input_bytes, limit }, &mut batch, record, build)?;
         close(from)?;
         let (Some(longest), Some(runs)) = (longest, to) else {
             close(to)?;
@@ -102,7 +101,7 @@ fn close(runs: Option<Runs>) -> Result<(), SiftError> {
 impl GlobalMerge<'_> {
     /// Merges the inputs of a pass, some at a time. Returns the size of the largest result, or `None` if some inputs
     /// take more than the budget.
-    unsafe fn run(
+    fn run(
         &mut self,
         pass: GlobalPass,
         batch: &mut PgMemCtx<'_>,
@@ -114,7 +113,7 @@ impl GlobalMerge<'_> {
         for first in (0..pass.count).step_by(pass.fan) {
             let (before, cx) = (written(), batch.mcxt());
             // SAFETY: the guard takes the errors that PostgreSQL raises, before they leave the context.
-            let merged = cx.switch(|| guard(|| unsafe { self.merge_some(&pass, first, cx, record, build) }))??;
+            let merged = cx.switch(|| guard(|| self.merge_some(&pass, first, cx, record, build)))??;
             batch.reset()?;
             if !merged {
                 return Ok(None);
@@ -125,7 +124,7 @@ impl GlobalMerge<'_> {
     }
 
     /// Merges the inputs from the one at `first` on. A guard catches the errors that PostgreSQL raises.
-    unsafe fn merge_some(
+    fn merge_some(
         &mut self,
         pass: &GlobalPass,
         first: usize,

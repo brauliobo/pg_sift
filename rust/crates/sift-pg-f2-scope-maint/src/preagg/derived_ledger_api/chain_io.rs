@@ -102,12 +102,12 @@ fn col_meta_base_size(m: &CColMetaPageData) -> usize {
     let base = size_of::<CColMetaPageData>() + if (m.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { 16 } else { 0 };
     base + usize::from(m.inline_len)
 }
-pub(super) unsafe fn sift_host_derived_meta_info(
+pub(super) fn sift_host_derived_meta_info(
     index: Option<&sift_abi::HostRel>,
     meta: &CColMetaPageData,
     out: &mut CDerivedMetaInfo,
 ) {
-    unsafe {
+    {
         let m = &*meta;
         let kind = sift_host_derived_check_kind(index);
         let dir_mask = SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE;
@@ -515,7 +515,7 @@ unsafe fn ledger_write_body(
         }
     }
 }
-pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
+pub(super) fn sift_host_derived_ledger_write_below_pg(
     index: &sift_abi::HostRel,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,

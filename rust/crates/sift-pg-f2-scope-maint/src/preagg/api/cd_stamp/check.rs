@@ -29,7 +29,7 @@ use sift_pg_f2_storage::storage::lookup::impact::mark_granules;
 ///
 /// # Safety
 /// The relations are open, and what the base and the records point to is valid.
-pub(crate) unsafe fn stale_granules(
+pub(crate) fn stale_granules(
     index: &HostRel,
     base: &CDerivedBase,
     spec: Option<&CPreaggIndexSpec>,
@@ -53,7 +53,7 @@ pub(crate) unsafe fn stale_granules(
             if by_granule { record.granule..record.granule + record.granule_span() } else { 0..part.ngranules };
         stale |= dirty.is_none() && record.link.derived_gen == 0
             // SAFETY: as above.
-            || unsafe { record_stale(index, &deltas, &record, granules, dirty.as_deref_mut()) }?;
+            || record_stale(index, &deltas, &record, granules, dirty.as_deref_mut())?;
         if !by_granule || (stale && dirty.is_none()) {
             break;
         }
@@ -67,7 +67,7 @@ pub(crate) unsafe fn stale_granules(
 
 /// # Safety
 /// As for [`stale_granules`].
-unsafe fn record_stale(
+fn record_stale(
     index: &HostRel,
     deltas: &SourceDeltas<'_>,
     record: &SiftDerivedRecord,
@@ -97,7 +97,7 @@ unsafe fn record_stale(
     };
     let first = record.granule - record.slice_offset();
     // SAFETY: the caller upholds the same contract.
-    Ok(guard(|| unsafe {
+    Ok(guard(|| {
         let mut stale = false;
         for g in granules {
             if cd_equal(deltas.digest(g), stamp_at(stamps, g - first)) {
@@ -117,7 +117,7 @@ unsafe fn record_stale(
 ///
 /// # Safety
 /// The index is open, and `granules` are those of the base part.
-pub(crate) unsafe fn part_deletes<'a>(
+pub(crate) fn part_deletes<'a>(
     index: &HostRel,
     record: &SiftDerivedRecord,
     granules: &[CSiftGranuleDesc],

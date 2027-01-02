@@ -75,7 +75,7 @@ impl<'a> MergeInputs<'a> {
     /// # Safety
     /// The parts are payloads of `index`, and `cx` is current. Here and below: a guard catches the errors that
     /// PostgreSQL raises.
-    pub unsafe fn open<'p>(
+    pub fn open<'p>(
         cx: McxtRef<'a>,
         index: &'a HostRel,
         spec: &'a CPreaggIndexSpec,
@@ -173,7 +173,7 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Keeps the dictionaries of the only payload. Returns `false` if it lacks one.
-    pub unsafe fn keep_dicts(&mut self) -> Result<bool, SiftError> {
+    pub fn keep_dicts(&mut self) -> Result<bool, SiftError> {
         for leaf in self.leaves() {
             // SAFETY: the caller upholds the same contract.
             let dict = unsafe { part_dictionary(sift_pg_base::pg::held(self.index.as_ptr()), &*self.parts[0], leaf) }?;
@@ -187,7 +187,7 @@ impl<'a> MergeInputs<'a> {
 
     /// Makes dictionaries with the strings of all payloads. Returns `false` if a payload lacks one, or if they are
     /// too large.
-    pub unsafe fn unite_dicts(&mut self) -> Result<bool, SiftError> {
+    pub fn unite_dicts(&mut self) -> Result<bool, SiftError> {
         let (nparts, codes) = (self.parts.len(), self.cx.alloc_zeroed_slice::<*const u32>(self.parts.len())?);
         for leaf in self.leaves() {
             let (index, parts, image) = (self.index.as_ptr(), self.parts.as_ptr(), self.is_image(leaf));
@@ -219,7 +219,7 @@ impl<'a> MergeInputs<'a> {
     ///
     /// # Safety
     /// As for [`open`](Self::open), and there is an open list for each part, all of the same lookup.
-    pub unsafe fn unite_list_dicts(&mut self, lists: &[&SiftDerivedListPart]) -> Result<bool, SiftError> {
+    pub fn unite_list_dicts(&mut self, lists: &[&SiftDerivedListPart]) -> Result<bool, SiftError> {
         let sources = self.cx.alloc_zeroed_slice::<*const SiftPartDictC>(lists.len())?;
         let ndicts = usize::from(lists[0].hdr.n_out).min(self.derived_dicts.len());
         for at in 0..ndicts {
@@ -246,7 +246,7 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Adds the strings of corrected rows that the dictionaries lack. Returns `false` if one cannot be added.
-    pub unsafe fn add_strings(&mut self, rows: &PreaggCorrsOut) -> Result<bool, SiftError> {
+    pub fn add_strings(&mut self, rows: &PreaggCorrsOut) -> Result<bool, SiftError> {
         // SAFETY: the rows have their spans and their payload, and the dictionaries were just made.
         let missing = unsafe {
             let spans: Vec<_> = rows.corrs.iter().map(|row| (row.payload_off, row.payload_len)).collect();
@@ -346,7 +346,7 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Opens the list of each payload. Returns `None` if one lacks it, or if they are not of the same lookup.
-    pub unsafe fn open_lists(&self) -> Result<Option<&'a [&'a SiftDerivedListPart]>, SiftError> {
+    pub fn open_lists(&self) -> Result<Option<&'a [&'a SiftDerivedListPart]>, SiftError> {
         let mut lists: Vec<&SiftDerivedListPart> = Vec::with_capacity(self.parts.len());
         for &part in self.parts {
             // SAFETY: the caller upholds the same contract, and the list lives as long as its payload.
@@ -367,7 +367,7 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Merges the section of a tag that each payload has. Returns `None` if they cannot be merged.
-    pub unsafe fn merge_sections(
+    pub fn merge_sections(
         &self,
         tag_of: impl Fn(usize) -> SiftSectionTag,
         granularity: u8,
@@ -427,7 +427,7 @@ impl<'a> MergeInputs<'a> {
     }
 
     /// Adds the dictionaries of the result to its payload.
-    pub unsafe fn push_dicts(&self, payload: &mut Payload<'_>) -> Result<(), SiftError> {
+    pub fn push_dicts(&self, payload: &mut Payload<'_>) -> Result<(), SiftError> {
         // SAFETY: the caller upholds the same contract.
         unsafe { payload.push_dicts(self.dicts.as_ptr().cast(), self.dicts.len() as c_int, 0) }
     }

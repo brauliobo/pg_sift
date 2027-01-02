@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
     let sketches = specs.iter().map(|s| (s.leaf, s.kind));
     sketch_column(cube.flags, sketches, leaf).map_or(-1, |at| at as i32)
 }
-pub(crate) unsafe fn sift_preagg_quantile_granules(
+pub(crate) fn sift_preagg_quantile_granules(
     record: &SiftDerivedRecord,
     ngranules: u32,
     first: &mut u32,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_preagg_quantile_record(
     *members += c_int::from(is_global_member(l.flags));
     step > 0
 }
-pub(crate) unsafe fn sift_preagg_quantile_global_covers(
+pub(crate) fn sift_preagg_quantile_global_covers(
     global: Option<&SiftDerivedRecord>,
     members: c_int,
     parts: c_int,

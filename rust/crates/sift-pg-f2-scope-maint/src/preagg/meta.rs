@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
         true
     }
 }
-pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: Option<&SiftPreaggCubeDesc>) -> u16 {
+pub(crate) fn sift_preagg_cube_cal_transforms(cd: Option<&SiftPreaggCubeDesc>) -> u16 {
     let Some(c) = cd else {
         return 0;
     };
@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: Option<&SiftPreaggCubeD
     }
     mask
 }
-pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: Option<&SiftPreaggCubeDesc>) -> u64 {
+pub(crate) fn sift_preagg_cube_dims_hash(cd: Option<&SiftPreaggCubeDesc>) -> u64 {
     let Some(c) = cd else {
         return 0;
     };
@@ -254,11 +254,7 @@ pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: Option<&SiftPreaggCubeDesc>)
     }
     fmix64(h)
 }
-pub(crate) unsafe fn sift_preagg_cube_state_caps(
-    cd: Option<&SiftPreaggCubeDesc>,
-    pag_flags: u32,
-    ncond_streams: u16,
-) -> u32 {
+pub(crate) fn sift_preagg_cube_state_caps(cd: Option<&SiftPreaggCubeDesc>, pag_flags: u32, ncond_streams: u16) -> u32 {
     let Some(c) = cd else {
         return 0;
     };

@@ -192,7 +192,7 @@ fn cursor_leaf_bsearch(
         .filter(|r| r.link.src_gen == pgen && r.granule <= granule && record_end(ledger, r) > u64::from(granule))
         .copied()
 }
-unsafe fn read_cursor_node(
+fn read_cursor_node(
     cursor: &mut CSiftDerivedCursor,
     leaves: &mut [SiftDerivedRecord],
     ledger: &mut SiftDerivedLedger,
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
         cursor
     }
 }
-unsafe fn seek_node(
+fn seek_node(
     cursor: &mut CSiftDerivedCursor,
     leaves: &mut [SiftDerivedRecord],
     ledger: &SiftDerivedLedger,
@@ -444,7 +444,7 @@ pub unsafe fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftD
     }
 }
 /// Ends the output of a build. When the build was not published its payloads give back their blocks.
-pub(crate) unsafe fn sift_derived_output_end(build: &mut SiftDerivedBuild<'_>) {
+pub(crate) fn sift_derived_output_end(build: &mut SiftDerivedBuild<'_>) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_OUTPUT_END);
     unsafe {
         let guard = &(*build).guard;

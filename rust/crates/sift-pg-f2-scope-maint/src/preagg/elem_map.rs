@@ -228,7 +228,7 @@ fn is_primary_bucket_cube(rows: &SiftRows, plan: &SiftPreaggPlan, k: usize) -> b
         true
     }
 }
-unsafe fn add_map_row_dim_cubes(
+fn add_map_row_dim_cubes(
     rows: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
@@ -243,7 +243,7 @@ unsafe fn add_map_row_dim_cubes(
     cand_kinds: &[u8],
     dist: &[c_int],
 ) {
-    unsafe {
+    {
         let groups = if flags == SIFT_PCUBE_ELEMENTS { PAG_MAP_ROW_ELEM_GROUPS } else { PAG_MAP_ROW_GROUPS };
         let mut emitted = 0usize;
         for i in 0..cand_dims.len() {
@@ -282,7 +282,7 @@ unsafe fn add_map_row_dim_cubes(
         }
     }
 }
-pub(crate) unsafe fn sift_pag_add_map_row_cubes(
+pub(crate) fn sift_pag_add_map_row_cubes(
     r: &SiftRows,
     dicts: &[Option<&SiftDictEnc>],
     pl: &mut SiftPreaggPlan,

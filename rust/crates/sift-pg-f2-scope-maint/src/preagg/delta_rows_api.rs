@@ -50,7 +50,7 @@ struct OfferRowInfo {
     nrows: u16,
 }
 #[inline]
-unsafe fn offer_info(o: &CF2GranOffer) -> OfferRowInfo {
+fn offer_info(o: &CF2GranOffer) -> OfferRowInfo {
     unsafe {
         let offer = &*o;
         let gm = if offer.vis == SIFT_GVIS_HEAP { offer.patch } else { ptr::null() };

@@ -149,7 +149,7 @@ impl MergeRunHost for StoredRuns<'_, '_> {
             return Ok(LookupState::Unusable);
         };
         // SAFETY: the record is one of the index.
-        unsafe { lookups.state(&self.records[rec_slot], phys_off) }
+        lookups.state(&self.records[rec_slot], phys_off)
     }
 
     fn check_cd_folded(
@@ -163,7 +163,7 @@ impl MergeRunHost for StoredRuns<'_, '_> {
     ) -> Result<bool, SiftError> {
         let (record, source) = (&self.records[rec_slot], &self.job.lineage.sources[si as usize]);
         // SAFETY: the record is one of the index.
-        unsafe { self.job.folded.matches(record, source, src_base, sg..sg + span, dv_aligned) }
+        self.job.folded.matches(record, source, src_base, sg..sg + span, dv_aligned)
     }
 
     fn check_dict_remap(&mut self, si: u32) -> Result<Option<bool>, SiftError> {
@@ -191,7 +191,7 @@ struct Relink<'j, 'a> {
 ///
 /// # Safety
 /// The relations of the job are open, and `build` is a refresh of its index.
-pub(super) unsafe fn relink<'a, 'b: 'a>(
+pub(super) fn relink<'a, 'b: 'a>(
     job: &PreaggMergeJob<'a>,
     build: &mut SiftDerivedBuild<'b>,
 ) -> Result<bool, SiftError> {
@@ -202,7 +202,7 @@ pub(super) unsafe fn relink<'a, 'b: 'a>(
     };
     let mut scratch = PgMemCtx::growing(job.cx, c"sift preagg relink")?;
     // SAFETY: the caller upholds the same contract.
-    unsafe {
+    {
         let Some(mut runs) = relink.plan(granules)? else {
             return Ok(false);
         };
@@ -238,7 +238,7 @@ fn append_written(record: &SiftDerivedRecord, build: &mut SiftDerivedBuild<'_>) 
 
 impl<'a> Relink<'_, 'a> {
     /// Cuts the part into runs. Returns `None` if the stored summaries of the sources cannot be used.
-    unsafe fn plan(&self, granules: &[CSiftCompactLineageGran]) -> Result<Option<Vec<GranuleRun>>, SiftError> {
+    fn plan(&self, granules: &[CSiftCompactLineageGran]) -> Result<Option<Vec<GranuleRun>>, SiftError> {
         let job = self.job;
         let opts = MergeRunPlanOpts {
             has_lookup: job.has_lookup(),
@@ -261,7 +261,7 @@ impl<'a> Relink<'_, 'a> {
     }
 
     /// Writes the runs that cannot be linked as they are. Blocks are given back unless all of them are written.
-    unsafe fn rewrite(
+    fn rewrite(
         &self,
         runs: &mut [GranuleRun],
         scratch: &mut PgMemCtx<'_>,
@@ -270,7 +270,7 @@ impl<'a> Relink<'_, 'a> {
         // SAFETY: the index is open, and the guard ends here.
         let mut stage = UncommittedGuard::new(self.job.cubes.index);
         // SAFETY: the caller upholds the same contract.
-        let written = unsafe { self.rewrite_staged(runs, scratch, &mut stage) };
+        let written = self.rewrite_staged(runs, scratch, &mut stage);
         if matches!(written, Ok(true)) {
             build.guard.absorb(&mut stage)?;
         } else {
@@ -279,7 +279,7 @@ impl<'a> Relink<'_, 'a> {
         written
     }
 
-    unsafe fn rewrite_staged(
+    fn rewrite_staged(
         &self,
         runs: &mut [GranuleRun],
         scratch: &mut PgMemCtx<'_>,
@@ -292,7 +292,7 @@ impl<'a> Relink<'_, 'a> {
                 return Ok(false);
             }
             // SAFETY: the caller upholds the same contract.
-            run.written = unsafe { self.write(core::slice::from_ref(run), scratch, stage) }?;
+            run.written = self.write(core::slice::from_ref(run), scratch, stage)?;
             if run.written.is_none() {
                 if !run.plan.needs_corr {
                     return Ok(false);
@@ -341,7 +341,7 @@ impl<'a> Relink<'_, 'a> {
 
     /// Reads the rows of a run again, without a limit for the step. Granules that only their neighbors keep from
     /// being used are written instead.
-    unsafe fn build_again(
+    fn build_again(
         &self,
         run: &GranuleRun,
         granules: &[CSiftCompactLineageGran],
@@ -352,7 +352,7 @@ impl<'a> Relink<'_, 'a> {
         (build.scan_cap, build.no_yield) = (0, true);
         let correctable = run.plan.span > 1 && (self.job.folded.is_relevant() || run.plan.apply_dv);
         // SAFETY: the caller upholds the same contract.
-        let built = unsafe {
+        let built = {
             if run.plan.needs_corr && correctable {
                 self.build_changed(run, granules, scratch, build)
             } else {
@@ -363,7 +363,7 @@ impl<'a> Relink<'_, 'a> {
         built
     }
 
-    unsafe fn build_changed(
+    fn build_changed(
         &self,
         run: &GranuleRun,
         granules: &[CSiftCompactLineageGran],
@@ -375,14 +375,14 @@ impl<'a> Relink<'_, 'a> {
         let is_clean = |at: u32| {
             let flags = granules[(plan.out_gran + at) as usize].flags;
             // SAFETY: the record is one of the index.
-            unsafe { job.folded.clean(&run.record, source, flags, first_slot, plan.src_gran + at, plan.apply_dv) }
+            job.folded.clean(&run.record, source, flags, first_slot, plan.src_gran + at, plan.apply_dv)
         };
         let clean = (0..plan.span).map(is_clean).collect::<Result<Vec<_>, _>>()?;
         let mut at = 0;
         for alike in clean.chunk_by(|a, b| a == b) {
             let some = run.uncorrected(at, alike.len() as u32);
             // SAFETY: the caller upholds the same contract.
-            unsafe {
+            {
                 let written = if alike[0] { self.write(&[some], scratch, &mut build.guard)? } else { None };
                 match written {
                     Some(record) => append_written(&record, build)?,
@@ -395,7 +395,7 @@ impl<'a> Relink<'_, 'a> {
     }
 
     /// Writes the granules of runs that follow each other into one payload. Returns `None` if that is not possible.
-    unsafe fn write(
+    fn write(
         &self,
         runs: &[GranuleRun],
         scratch: &mut PgMemCtx<'_>,
@@ -403,14 +403,14 @@ impl<'a> Relink<'_, 'a> {
     ) -> Result<Option<SiftDerivedRecord>, SiftError> {
         let cx = scratch.mcxt();
         // SAFETY: the caller upholds the same contract.
-        let written = cx.switch(|| guard(|| unsafe { self.write_in(cx, runs, blocks) }))??;
+        let written = cx.switch(|| guard(|| self.write_in(cx, runs, blocks)))??;
         scratch.reset()?;
         Ok(written)
     }
 
     /// # Safety
     /// Here and below: `cx` is current, and a guard catches the errors that PostgreSQL raises.
-    unsafe fn write_in(
+    fn write_in(
         &self,
         cx: McxtRef<'_>,
         runs: &[GranuleRun],
@@ -499,7 +499,7 @@ impl<'a> Relink<'_, 'a> {
     }
 
     /// Makes one list of those of the runs, with the merged `summary`.
-    unsafe fn move_lists<'s>(
+    fn move_lists<'s>(
         &self,
         runs: &[GranuleRun],
         lists: &[&SiftDerivedListPart],
@@ -540,7 +540,7 @@ impl<'a> Relink<'_, 'a> {
     }
 
     /// Makes the section of what the granules of the runs depend on. Says also whether any key has some.
-    unsafe fn move_deps<'s>(
+    fn move_deps<'s>(
         &self,
         runs: &[GranuleRun],
         lists: &[&SiftDerivedListPart],

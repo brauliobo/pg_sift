@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_preagg_part_open(
         })
     }
 }
-unsafe fn read_preagg<T>(
+fn read_preagg<T>(
     rel: Option<&sift_abi::HostRel>,
     part: Option<&CPreaggPart>,
     read: impl FnOnce(PreaggSection<'_>) -> Result<T, sift_host::SiftError>,

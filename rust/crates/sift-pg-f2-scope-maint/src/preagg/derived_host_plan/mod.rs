@@ -231,10 +231,7 @@ unsafe fn base_sources(
     })??;
     Ok(sources)
 }
-pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
-    index: &sift_abi::HostRel,
-    scope_root: &SiftDerivedRecord,
-) -> bool {
+pub(crate) fn sift_host_derived_scope_pairs_changed(index: &sift_abi::HostRel, scope_root: &SiftDerivedRecord) -> bool {
     unsafe {
         let mut one = SiftDerivedLedger::default();
         let root = core::slice::from_ref(&*scope_root);
@@ -474,7 +471,7 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
+pub(crate) fn sift_host_derived_progress_build_parts_begin(
     index: &sift_abi::HostRel,
     info: Option<&sift_abi::PgIndexInfo>,
     total_rows: u64,
@@ -490,11 +487,11 @@ pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_build_parts_raw(index: &sift_abi::HostRel, total_rows: u64) {
+pub(crate) fn sift_host_derived_progress_build_parts_raw(index: &sift_abi::HostRel, total_rows: u64) {
     unsafe { sift_f2_progress_parts(&*index.as_ptr(), total_rows, 0) }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_phase_finish(info: Option<&sift_abi::PgIndexInfo>) {
+pub(crate) fn sift_host_derived_progress_phase_finish(info: Option<&sift_abi::PgIndexInfo>) {
     unsafe {
         if info.is_none() {
             sift_progress_build_phase(c"finish".as_ptr(), 0);
@@ -503,7 +500,7 @@ pub(crate) unsafe fn sift_host_derived_progress_phase_finish(info: Option<&sift_
         }
     }
 }
-pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
+pub(crate) fn sift_host_derived_capture_epochs_pg(
     base_rel: &sift_abi::HostRel,
     plan: &CPlanSnapshot,
     ledger: &mut SiftDerivedLedger,

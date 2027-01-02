@@ -96,7 +96,7 @@ unsafe fn build_as_worker(
     }
 }
 
-pub(crate) unsafe fn sift_derived_refresh_max_workers(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> c_int {
+pub(crate) fn sift_derived_refresh_max_workers(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> c_int {
     let fl = sift_pdl_maintenance_flags();
     let max_pw = sift_pdl_max_workers();
     let max_pmw = sift_pdl_max_maintenance_workers();
@@ -132,7 +132,7 @@ impl Run<'_> {
     ///
     /// # Safety
     /// Every pointer of `env` is live and used by nobody else during the call.
-    unsafe fn execute(mut self, env: BuildEnv) -> Result<bool, SiftError> {
+    fn execute(mut self, env: BuildEnv) -> Result<bool, SiftError> {
         // SAFETY: `env` is live, and the leader outlives the mapping of its areas.
         unsafe {
             let view = (*env.build).lookup_view;
@@ -202,7 +202,7 @@ impl Run<'_> {
 ///
 /// # Safety
 /// `info` is null for a refresh; every pointer of `env` is live and used by nobody else during the call.
-pub(crate) unsafe fn sift_derived_parallel_build(
+pub(crate) fn sift_derived_parallel_build(
     env: BuildEnv,
     info: Option<&sift_abi::PgIndexInfo>,
     parts: &[SiftDerivedSourcePart],
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
 ///
 /// # Safety
 /// Every pointer of `env` is live and used by nobody else during the call.
-pub(crate) unsafe fn sift_derived_refresh_dirty_ranges(
+pub(crate) fn sift_derived_refresh_dirty_ranges(
     env: BuildEnv,
     previous: &SiftDerivedLedger,
     parts: &[SiftDerivedSourcePart],
@@ -298,6 +298,6 @@ pub(crate) unsafe fn sift_derived_refresh_dirty_ranges(
             priors,
         };
         // SAFETY: as required of the caller.
-        unsafe { run.execute(env) }
+        run.execute(env)
     })
 }

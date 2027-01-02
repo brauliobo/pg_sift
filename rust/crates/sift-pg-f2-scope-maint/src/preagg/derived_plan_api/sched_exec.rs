@@ -194,7 +194,7 @@ fn part_done(s: &mut CSchedule, rows: u64) {
         }
     }
 }
-unsafe fn flush_claims(s: &mut CSchedule) {
+fn flush_claims(s: &mut CSchedule) {
     unsafe {
         sift_host_sched_phase_visit(1);
         let p = &mut s.leader;
@@ -235,7 +235,7 @@ unsafe fn flush_claims(s: &mut CSchedule) {
         opt_slice_mut(head, s.participants as usize).fill(-1);
     }
 }
-unsafe fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: usize, first: u32, end: u32) {
+fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: usize, first: u32, end: u32) {
     unsafe {
         if s.participants == 1 {
             let p = &mut s.leader;
@@ -293,7 +293,7 @@ fn least_loaded(s: &CSchedule) -> usize {
     sift_host_sched_phase_visit(2);
     least_loaded_worker(unsafe { opt_slice_mut(s.loads, s.participants.max(0) as usize) })
 }
-unsafe fn assign_split(s: &mut CSchedule, src: &SiftDerivedSourcePart) {
+fn assign_split(s: &mut CSchedule, src: &SiftDerivedSourcePart) {
     unsafe {
         sift_host_sched_phase_visit(3);
         let ng = src.part.ngranules;
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     }
 }
 /// The leader may be in a scratch context here, and the ledger lives as long as its guard.
-unsafe fn add_epoch(build: &mut SiftDerivedBuild<'_>, source: &SiftDerivedSourcePart) {
+fn add_epoch(build: &mut SiftDerivedBuild<'_>, source: &SiftDerivedSourcePart) {
     // SAFETY: the context of the guard outlives the build, and only the leader has its ledger.
     unsafe {
         pg_global::result(|| {

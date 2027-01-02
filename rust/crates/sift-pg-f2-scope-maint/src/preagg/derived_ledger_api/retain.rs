@@ -104,7 +104,7 @@ pub(crate) unsafe fn derived_retire_push(
 ///
 /// # Safety
 /// `base_rel` is open, and the sources are parts of it.
-unsafe fn retained_gens(
+fn retained_gens(
     base_rel: &sift_abi::HostRel,
     pending: RecordSpool<SiftDerivedSourcePart>,
 ) -> Result<Vec<u64>, SiftError> {
@@ -137,7 +137,7 @@ unsafe fn retained_gens(
 ///
 /// # Safety
 /// `base_rel` is open, the sources are parts of it, and nothing else uses the build.
-pub(super) unsafe fn derived_retain_superseded(
+pub(super) fn derived_retain_superseded(
     base_rel: &sift_abi::HostRel,
     previous: &SiftDerivedLedger,
     build: &mut SiftDerivedBuild<'_>,
@@ -148,7 +148,7 @@ pub(super) unsafe fn derived_retain_superseded(
         return Ok(());
     }
     // SAFETY: the caller upholds the same contract.
-    let retain = unsafe { retained_gens(base_rel, pending)? };
+    let retain = retained_gens(base_rel, pending)?;
     if retain.is_empty() {
         return Ok(());
     }

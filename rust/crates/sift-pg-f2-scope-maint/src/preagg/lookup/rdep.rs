@@ -154,7 +154,7 @@ fn is_unmarked(changed: Option<&[u8]>, g: u32) -> bool {
     changed.is_some_and(|bits| bits[(g >> 3) as usize] & (1u8 << (g & 7)) == 0)
 }
 /// `bits`, when the changed granules of the list are known.
-unsafe fn find_changed<'a>(
+fn find_changed<'a>(
     list: &SiftDerivedListPart,
     cache: Option<&sift_abi::HostLookupCache>,
     ng: u32,
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
         current
     }
 }
-unsafe fn rdep_slot_current(
+fn rdep_slot_current(
     list: &SiftDerivedListPart,
     g: u32,
     cache: Option<&sift_abi::HostLookupCache>,
@@ -231,7 +231,7 @@ unsafe fn rdep_slot_current(
         current
     }
 }
-pub(crate) unsafe fn sift_derived_list_refs_current(
+pub(crate) fn sift_derived_list_refs_current(
     list: &SiftDerivedListPart,
     first_slot: u32,
     nslots: u32,

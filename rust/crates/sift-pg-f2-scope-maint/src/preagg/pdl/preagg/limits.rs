@@ -21,7 +21,7 @@ pub(crate) fn sift_f2c_limit_preagg_rleaves() -> c_int {
 pub fn sift_f2c_limit_preagg_off_max() -> u64 {
     sift_pdl_max_offset()
 }
-pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: Option<&sift_abi::PgList>) -> u64 {
+pub(crate) fn sift_preagg_family_predicate_hash(predicate: Option<&sift_abi::PgList>) -> u64 {
     if predicate.is_none() {
         return 0;
     }
@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: Option<&sift_a
     })
 }
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
-pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: &core::ffi::CStr) -> ! {
+pub(crate) fn sift_host_preagg_fail_corrupt(msg: &core::ffi::CStr) -> ! {
     pg_call(|| sift_pdl_pg_fail_corrupt(msg.as_ptr()));
     sift_pg_base::guard::diverge_abort("sift_host_preagg_fail_corrupt")
 }
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
 ///
 /// # Safety
 /// The deletes have their granules, and the current context outlives `'a`.
-pub(crate) unsafe fn store_deletes<'a>(deletes: &CDv) -> Result<&'a [u8], SiftError> {
+pub(crate) fn store_deletes<'a>(deletes: &CDv) -> Result<&'a [u8], SiftError> {
     let (data, len) = sift_pdl_pg_serialize_dv(ptr::from_ref(deletes).cast())?;
     // SAFETY: the leaf allocated this many bytes.
     Ok(unsafe { opt_slice(data.cast::<u8>(), len as usize) })
@@ -224,10 +224,7 @@ pub(crate) unsafe fn store_deletes<'a>(deletes: &CDv) -> Result<&'a [u8], SiftEr
 ///
 /// # Safety
 /// As for `store_deletes`.
-pub(crate) unsafe fn store_granule_deletes<'a>(
-    deletes: &CDv,
-    granules: &[CSiftGranuleDesc],
-) -> Result<&'a [u8], SiftError> {
+pub(crate) fn store_granule_deletes<'a>(deletes: &CDv, granules: &[CSiftGranuleDesc]) -> Result<&'a [u8], SiftError> {
     let granules = granules.as_ptr().cast_mut().cast();
     let (data, len) = sift_pdl_pg_serialize_dv_chain(ptr::from_ref(deletes).cast(), granules)?;
     // SAFETY: as above.
@@ -254,7 +251,7 @@ pub(crate) fn read_part_deletes<'a>(
     // SAFETY: `sift_pdl_pg_read_dv` allocates a valid `CDv` in the current memory context.
     Ok(unsafe { raw.as_ref().map(|dv| sift_pg_f2_storage::storage::abi::Deletes::from_ref(dv)) })
 }
-pub(crate) unsafe fn sift_host_preagg_synopsis_allowed(index: Option<&sift_abi::HostRel>) -> bool {
+pub(crate) fn sift_host_preagg_synopsis_allowed(index: Option<&sift_abi::HostRel>) -> bool {
     pg_call_val(|| {
         let a = sift_pdl_pg_f24_cost_synopsis_write_allowed();
         Ok(a != 0 && rel_am(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) == sift_pdl_preagg_am())

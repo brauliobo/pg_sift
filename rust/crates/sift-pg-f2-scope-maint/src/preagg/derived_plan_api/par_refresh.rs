@@ -33,7 +33,7 @@ use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::derived::split::{RangeSplit, StalePart};
 /// Reports what a refresh planned and did, or that there was nothing to do.
-pub(crate) unsafe fn derived_report_telemetry(
+pub(crate) fn derived_report_telemetry(
     totals: Option<&PlanTotals>,
     build: Option<&SiftDerivedBuild<'_>>,
     defer_reasons: u16,

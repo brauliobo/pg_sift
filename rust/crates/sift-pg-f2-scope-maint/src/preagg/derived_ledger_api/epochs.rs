@@ -138,7 +138,7 @@ const fn derived_ledger_should_spool(nrecords: u64, record_bytes: u64, budget_by
     }
 }
 
-unsafe fn read_ledger(
+fn read_ledger(
     index: Option<&sift_abi::HostRel>,
     meta: &crate::preagg::api::abi::CColMetaPageData,
     ledger: &mut SiftDerivedLedger,
@@ -201,12 +201,12 @@ pub unsafe extern "C" fn sift_derived_ledger_read(
 ) {
     unsafe { read_ledger(index.cast::<sift_abi::HostRel>().as_ref(), &*meta.cast(), &mut *ledger, header_only, false) };
 }
-pub(crate) unsafe fn sift_derived_previous(
+pub(crate) fn sift_derived_previous(
     index: Option<&sift_abi::HostRel>,
     meta: &crate::preagg::api::abi::CColMetaPageData,
     ledger: &mut SiftDerivedLedger,
 ) {
-    unsafe {
+    {
         let mut mi = CDerivedMetaInfo::default();
         sift_host_derived_meta_info(index, meta, &mut mi);
         read_ledger(index, meta, ledger, false, !mi.is_scope);
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_derived_retire_records(
         }
     }
 }
-pub(crate) unsafe fn derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 {
+pub(crate) fn derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 {
     use crate::f2::consts::LINK_CAP;
     unsafe {
         let mut extents = previous.blocks.len() as u64;
@@ -459,7 +459,7 @@ pub(crate) unsafe fn derived_ledger_write_cost(index: &sift_abi::HostRel, previo
         sift_maint_page_write_cost(Some(index), 4 + chain_pages + 5 * releases)
     }
 }
-pub(crate) unsafe fn sift_derived_ledger_write_below(
+pub(crate) fn sift_derived_ledger_write_below(
     index: &sift_abi::HostRel,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,

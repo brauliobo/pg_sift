@@ -62,7 +62,7 @@ impl GlobalDeletes {
 
     /// # Safety
     /// `build` is a refresh of a preaggregate.
-    pub(crate) unsafe fn of<'a>(build: &SiftDerivedBuild<'_>) -> Option<&'a Self> {
+    pub(crate) fn of<'a>(build: &SiftDerivedBuild<'_>) -> Option<&'a Self> {
         // SAFETY: the build of a preaggregate has this state or null, in a context that outlives the refresh.
         unsafe { build.am_state.cast::<Self>().as_ref() }
     }
@@ -97,7 +97,7 @@ impl<'a> ChangeFold<'a> {
     /// # Safety
     /// Here and below: the relations of the job are open, the record is one of the index, `build` is a refresh of
     /// it, and the current context outlives the call.
-    pub(super) unsafe fn columns(&self, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
+    pub(super) fn columns(&self, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
         let CubeJob { base, spec, part, part_id, .. } = *self.job;
         let (link, has_deletes) = (&self.old.link, part.dv_blk != INVALID_BLOCK_NUMBER);
         let (dv_gen, ndead) = if has_deletes { (part.dv_gen, part.ndead) } else { (0, 0) };
@@ -230,7 +230,7 @@ impl<'a> ChangeFold<'a> {
     }
 
     /// Takes out the rows that were deleted. Returns `false` if the part has to be read again.
-    pub(super) unsafe fn deletes(&self, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
+    pub(super) fn deletes(&self, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
         let CubeJob { heap, index, base, spec, part, .. } = *self.job;
         let (link, known) = (&self.old.link, u64::from(self.old.link.src_ndead));
         let fits = part.ndead.checked_sub(known).is_some_and(|new| preagg_part_delta_ok(part.nrows, new));
@@ -270,7 +270,7 @@ impl<'a> ChangeFold<'a> {
 
     /// The rows that the summary counts and `deletes` have, and how many rows their granules have.
     /// Returns `None` if they cannot be taken out of the summary.
-    unsafe fn new_deletes(
+    fn new_deletes(
         &self,
         prior: Option<Deletes<'_>>,
         deletes: Deletes<'_>,
@@ -307,7 +307,7 @@ impl<'a> ChangeFold<'a> {
             }
             if let Some(filter) = filter {
                 // SAFETY: the filter is of the part.
-                let Some(passing) = (unsafe { filter.retain(granule, desc, &mut rows[..count]) })? else {
+                let Some(passing) = (filter.retain(granule, desc, &mut rows[..count]))? else {
                     return Ok(None);
                 };
                 count = passing;
@@ -323,7 +323,7 @@ impl<'a> ChangeFold<'a> {
     }
 
     /// Writes the summary without some rows, or links it once more if there are none.
-    unsafe fn take_out(
+    fn take_out(
         &self,
         dead: &[FoldDeadRows],
         deletes: Deletes<'_>,

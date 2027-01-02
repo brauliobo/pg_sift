@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         )
     }
 }
-pub(super) unsafe fn derived_reclaim_at_pct(index: &sift_abi::HostRel, pct: u64) -> bool {
+pub(super) fn derived_reclaim_at_pct(index: &sift_abi::HostRel, pct: u64) -> bool {
     unsafe {
         let (meta, nblocks, coarse) = sift_host_derived_tail_coarse(index);
         let hw = meta.high_water;

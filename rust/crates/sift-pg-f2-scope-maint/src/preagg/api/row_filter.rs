@@ -51,7 +51,7 @@ impl RowFilter<'_> {
     ///
     /// # Safety
     /// `desc` is the granule of the part, and the rows are in it.
-    pub(crate) unsafe fn retain(
+    pub(crate) fn retain(
         &self,
         granule: u32,
         desc: &CSiftGranuleDesc,
@@ -68,7 +68,7 @@ impl RowFilter<'_> {
     ///
     /// # Safety
     /// As for [`retain`](Self::retain), and both are lists of deletes of the part.
-    pub(crate) unsafe fn passes_no_new_delete(
+    pub(crate) fn passes_no_new_delete(
         &self,
         granule: u32,
         desc: &CSiftGranuleDesc,

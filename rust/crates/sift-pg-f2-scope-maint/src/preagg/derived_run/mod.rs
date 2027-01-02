@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_col_meta_read(rel: *mut sift_abi::HostRel) -> CColMeta
 
 use sift_pg_base::abi::counted::CountedArray;
 #[inline]
-pub(crate) unsafe fn sift_host_derived_ops_parallel_ok(
+pub(crate) fn sift_host_derived_ops_parallel_ok(
     ops: &CDerivedOps,
     spec: &crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_host_derived_ops_reuse_check(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_ops_refresh_needed(
+pub(crate) fn sift_host_derived_ops_refresh_needed(
     ops: &CDerivedOps,
     base_rel: Option<&sift_abi::HostRel>,
     index: &sift_abi::HostRel,
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_host_derived_identity(
     unsafe { *out = sift_derived_identity(base.cast(), index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) {
+pub(crate) fn sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) {
     unsafe {
         sift_derived_base_close(base_buf, heap.as_ptr());
         let b = &*base_buf;
@@ -243,7 +243,7 @@ pub(crate) fn sift_host_derived_step_budget_spent() -> bool {
     sift_maint_step_spent(sift_f2_step_budget())
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_maint_can_write_pages(index: Option<&sift_abi::HostRel>, pages: u64) -> bool {
+pub(crate) fn sift_host_derived_maint_can_write_pages(index: Option<&sift_abi::HostRel>, pages: u64) -> bool {
     unsafe { sift_maint_step_can_write_est(sift_f2_step_budget(), sift_maint_page_write_cost(index, pages), false) }
 }
 #[inline]

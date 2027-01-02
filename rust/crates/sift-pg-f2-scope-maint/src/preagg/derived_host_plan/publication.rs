@@ -143,13 +143,13 @@ pub(crate) unsafe fn sift_host_derived_plan_hydrate(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: &SiftDerivedBuild<'_>) {
+pub(crate) fn sift_host_derived_scope_snapshot_end(build: &SiftDerivedBuild<'_>) {
     unsafe {
         build.mem.finish();
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_scope_post_publish(
+pub(crate) fn sift_host_derived_scope_post_publish(
     index: &sift_abi::HostRel,
     superseded: &SiftPartDesc,
     build: &SiftDerivedBuild<'_>,
@@ -161,10 +161,7 @@ pub(crate) unsafe fn sift_host_derived_scope_post_publish(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
-    index: &sift_abi::HostRel,
-    build: &SiftDerivedBuild<'_>,
-) -> bool {
+pub(crate) fn sift_host_derived_scope_needs_repack(index: &sift_abi::HostRel, build: &SiftDerivedBuild<'_>) -> bool {
     unsafe {
         (*build)
             .ledger
@@ -174,7 +171,7 @@ pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool {
     unsafe { sift_preagg_index_granularity(index.as_ptr()) == SIFT_PREAGG_GLOBAL }
 }
 #[inline]
@@ -190,7 +187,7 @@ pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {
     sift_maint_step_can_write_est(sift_f2_step_budget(), cost, true)
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_phase(name: &core::ffi::CStr, total: u64) {
+pub(crate) fn sift_host_derived_progress_phase(name: &core::ffi::CStr, total: u64) {
     unsafe { sift_progress_build_phase(name.as_ptr(), total) }
 }
 #[inline]
@@ -202,7 +199,7 @@ pub(crate) fn sift_host_derived_step_watch_rel(oid: u32) {
     sift_maint_step_watch_rel(oid)
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_index_quarantined(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_host_derived_index_quarantined(index: &sift_abi::HostRel) -> bool {
     unsafe { sift_index_quarantined(index.as_ptr()) }
 }
 #[inline]
@@ -210,7 +207,7 @@ pub(crate) fn sift_host_derived_skip_dep_quarantined() {
     crate::host::sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY as _)
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_begin_rollup(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_host_derived_progress_begin_rollup(index: &sift_abi::HostRel) -> bool {
     unsafe { sift_progress_begin(index.as_ptr(), SIFT_JOB_ROLLUP) }
 }
 #[inline]
@@ -218,21 +215,21 @@ pub(crate) fn sift_host_derived_progress_end_more(began: bool, more: bool) {
     sift_progress_end_more(began, more)
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_new_gen(index: &sift_abi::HostRel) -> u64 {
+pub(crate) fn sift_host_derived_new_gen(index: &sift_abi::HostRel) -> u64 {
     unsafe { sift_manifest_new_gen(index.as_ptr(), 1) }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_tail_shrink_standby(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_host_derived_tail_shrink_standby(index: &sift_abi::HostRel) -> bool {
     unsafe { pod_cast::<_, CTailShrinkRes>(crate::host::sift_fsm_tail_shrink(&*index.as_ptr(), false)).standby_skipped }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_request_tail_shrink(index: &sift_abi::HostRel) {
+pub(crate) fn sift_host_derived_request_tail_shrink(index: &sift_abi::HostRel) {
     unsafe {
         let _ = crate::host::sift_f2_maint_request(index.as_ptr(), SIFT_MK_TAIL_SHRINK, 0, ptr::null());
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_meta_note_ok(index: &sift_abi::HostRel, start_ts: i64) {
+pub(crate) fn sift_host_derived_meta_note_ok(index: &sift_abi::HostRel, start_ts: i64) {
     unsafe { sift_col_meta_note_ok(&*index.as_ptr(), SIFT_JOB_ROLLUP, start_ts, false) }
 }
 #[inline]

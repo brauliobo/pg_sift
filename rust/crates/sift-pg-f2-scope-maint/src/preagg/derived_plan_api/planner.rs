@@ -195,7 +195,7 @@ impl<'a> DirtyPlan<'a> {
     ///
     /// # Safety
     /// The relations are open, and what the inputs point to is valid for `'a`.
-    pub(crate) unsafe fn build(
+    pub(crate) fn build(
         inputs: DerivedPlanInputs<'a>,
         sources: &[SiftDerivedSourcePart],
         purpose: Purpose,
@@ -535,7 +535,7 @@ impl<'a> Planner<'a> {
         let scratch = PgMemCtx::growing(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift derived part plan")?;
         let (granules, rows, bytes) = scratch.mcxt().switch(|| {
             // SAFETY: `DirtyPlan::build` promises that the inputs are valid.
-            let diff = unsafe { DeleteDiff::open(&self.inputs, spec, previous, &source, self.by_granule) }?;
+            let diff = DeleteDiff::open(&self.inputs, spec, previous, &source, self.by_granule)?;
             self.budget.charge(diff.bytes_read());
             if !stale.base_current {
                 part.rebuild_reasons |= diff.compare(&mut stale.bits)?;

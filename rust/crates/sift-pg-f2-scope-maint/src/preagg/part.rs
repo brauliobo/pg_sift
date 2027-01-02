@@ -63,7 +63,7 @@ pub(crate) fn preagg_cost_synopsis_may_carry(ledger: &SiftDerivedLedger, previou
     let diff_b = cur_b.abs_diff(prev_b);
     diff_b.saturating_mul(10) <= prev_b
 }
-pub(crate) unsafe fn part_buf_reserve(b: &mut SiftPartBuf, extra: u64) {
+pub(crate) fn part_buf_reserve(b: &mut SiftPartBuf, extra: u64) {
     unsafe {
         let buf = &mut *b;
         let need = buf.len.saturating_add(extra);
@@ -115,7 +115,7 @@ pub(crate) unsafe fn preagg_cube_desc_unpack(ver: u16, src: *const u8, dst: *mut
         }
     }
 }
-pub(crate) unsafe fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
+pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
     let (p, ku) = (&*pp, k as usize);
     let cd = &p.cube[ku];
     let start = cd.cells_off;

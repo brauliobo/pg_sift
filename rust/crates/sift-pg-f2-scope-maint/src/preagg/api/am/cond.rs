@@ -139,7 +139,7 @@ impl CubeSource<'_> {
     ///
     /// # Safety
     /// As for `write`.
-    pub(in crate::preagg::api) unsafe fn push_family(
+    pub(in crate::preagg::api) fn push_family(
         &self,
         payload: &mut Payload<'_>,
         made: &CubeSections<'_>,

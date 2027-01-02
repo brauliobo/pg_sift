@@ -10,7 +10,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_col::host::types::CSiftPart;
 use sift_pg_f2_storage::host::SiftPartDictC;
 /// Borrows the strings of a stored part dictionary in code order.
-pub(crate) unsafe fn part_dict_strings<'a>(d: &SiftPartDictC) -> Vec<&'a [u8]> {
+pub(crate) fn part_dict_strings<'a>(d: &SiftPartDictC) -> Vec<&'a [u8]> {
     if d.n == 0 || d.off.is_null() {
         return Vec::new();
     }
@@ -22,7 +22,7 @@ pub(crate) unsafe fn part_dict_strings<'a>(d: &SiftPartDictC) -> Vec<&'a [u8]> {
     }
 }
 /// Borrows the strings of a dictionary under construction in code order.
-pub(crate) unsafe fn dict_enc_strings<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
+pub(crate) fn dict_enc_strings<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
     unsafe {
         let strings = opt_slice(d.p.cast_const(), d.n as usize);
         let lens = opt_slice(d.len.cast_const(), d.n as usize);
@@ -30,7 +30,7 @@ pub(crate) unsafe fn dict_enc_strings<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
     }
 }
 /// The string of a code of a dictionary under construction.
-pub(crate) unsafe fn dict_enc_string<'a>(d: &SiftDictEnc, code: u32) -> Option<&'a [u8]> {
+pub(crate) fn dict_enc_string<'a>(d: &SiftDictEnc, code: u32) -> Option<&'a [u8]> {
     // SAFETY: the caller has the dictionary open, and it has a string for each code below `n`.
     (code < d.n).then(|| unsafe { opt_slice((*d.p.add(code as usize)).cast(), *d.len.add(code as usize) as usize) })
 }

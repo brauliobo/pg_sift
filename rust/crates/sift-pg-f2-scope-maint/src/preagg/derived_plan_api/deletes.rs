@@ -66,7 +66,7 @@ struct Compared<'a> {
 impl<'a> DeleteDiff<'a> {
     /// # Safety
     /// The relations are open, and what the records point to is valid. The current context outlives the value.
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         inputs: &'a DerivedPlanInputs<'a>,
         spec: &'a CPreaggIndexSpec,
         previous: &'a SiftDerivedLedger,
@@ -101,7 +101,7 @@ impl<'a> DeleteDiff<'a> {
     pub(super) fn compare_deltas(&self, dirty: &mut [u64]) -> Result<bool, SiftError> {
         let DerivedPlanInputs { index, base, snapshot, .. } = *self.inputs;
         // SAFETY: `open` promises that the inputs are valid.
-        unsafe { stale_granules(index, base, Some(self.spec), snapshot, self.previous, self.source, Some(dirty)) }
+        stale_granules(index, base, Some(self.spec), snapshot, self.previous, self.source, Some(dirty))
     }
 
     /// Marks the granules whose records do not say what the part holds now, and says why.
@@ -332,7 +332,7 @@ impl<'a> Compared<'a> {
         };
         let granule = &self.diff.granules[g as usize];
         // SAFETY: the filter is of this part, which is open, and so are the deletes.
-        unsafe { rows.passes_no_new_delete(g, granule, (stored, stored_slot), self.deletes) }
+        rows.passes_no_new_delete(g, granule, (stored, stored_slot), self.deletes)
     }
 
     fn close(self) -> Result<(), SiftError> {

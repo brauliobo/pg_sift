@@ -73,7 +73,7 @@ pub(super) struct PriorCubes<'a> {
 impl PriorCubes<'_> {
     /// # Safety
     /// The payload has the granule `slot`.
-    unsafe fn is_stale(&self, slot: u32) -> bool {
+    fn is_stale(&self, slot: u32) -> bool {
         if self.lookup.is_null() || self.lookup_current {
             return false;
         }
@@ -106,7 +106,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Links the stored payload at `start` once more, as far as its granules did not change.
-    pub(super) unsafe fn carry(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Carried, SiftError> {
+    pub(super) fn carry(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Carried, SiftError> {
         let (spec, end) = (self.job.spec, self.job.end);
         let linked = self.layout.by_granule || (self.layout.partials && self.links_granules());
         if self.job.stage.is_some() || self.old.is_none() || !linked {
@@ -219,14 +219,14 @@ impl<'a> CubeBuilder<'a> {
         Ok(stop)
     }
 
-    pub(super) unsafe fn digest(&self, granule: u32) -> CdDigest {
+    pub(super) fn digest(&self, granule: u32) -> CdDigest {
         let (map, spec, base) = (self.source.input.cd_map.cast_const(), self.job.spec, self.job.base);
         // SAFETY: the caller upholds the same contract.
-        unsafe { SourceDeltas { map, spec, base }.digest(granule) }
+        SourceDeltas { map, spec, base }.digest(granule)
     }
 
     /// Whether a stored summary was made of the rows that the granule has now.
-    pub(super) unsafe fn has_same_rows(
+    pub(super) fn has_same_rows(
         &self,
         prior: &PriorCubes<'_>,
         record: &SiftDerivedRecord,
@@ -256,24 +256,19 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Whether the stored record of a granule can be linked as it is.
-    unsafe fn is_clean(
-        &self,
-        prior: &PriorCubes<'_>,
-        record: &SiftDerivedRecord,
-        granule: u32,
-    ) -> Result<bool, SiftError> {
+    fn is_clean(&self, prior: &PriorCubes<'_>, record: &SiftDerivedRecord, granule: u32) -> Result<bool, SiftError> {
         if !prior.own_deletes && prior.deletes.is_some_and(|d| d.dead_count(granule) > 0) {
             return Ok(false);
         }
         // SAFETY: the caller upholds the same contract.
-        unsafe {
+        {
             Ok(!prior.is_stale(record.payload_range().slot(granule))
                 && self.has_same_rows(prior, record, granule, self.digest(granule))?)
         }
     }
 
     /// Opens the payload of `record`, unless it is open. `remap` asks for its dictionaries too.
-    pub(super) unsafe fn open_prior(
+    pub(super) fn open_prior(
         &mut self,
         record: Option<SiftDerivedRecord>,
         remap: bool,
@@ -291,7 +286,7 @@ impl<'a> CubeBuilder<'a> {
             self.prior = Prior::default();
             self.prior_cx.reset()?;
             // SAFETY: the caller upholds the same contract. What is opened is dropped before its context.
-            let cubes = self.prior_cx.mcxt().switch(|| unsafe { self.open_cubes(&record, maps_codes, build) })?;
+            let cubes = self.prior_cx.mcxt().switch(|| self.open_cubes(&record, maps_codes, build))?;
             self.prior.cubes = cubes;
         }
         self.prior.record = Some(record);
@@ -299,7 +294,7 @@ impl<'a> CubeBuilder<'a> {
     }
 
     /// Opens the summaries of a stored record in the current context.
-    unsafe fn open_cubes(
+    fn open_cubes(
         &self,
         record: &SiftDerivedRecord,
         maps_codes: bool,
@@ -430,7 +425,7 @@ impl<'a> CubeBuilder<'a> {
 
     /// Takes the images of the dictionaries from the payload at `start`, if they hold every string up to a granule,
     /// which it returns.
-    pub(super) unsafe fn reuse_images(&self, start: u32, stop: u32) -> Result<Option<u32>, SiftError> {
+    pub(super) fn reuse_images(&self, start: u32, stop: u32) -> Result<Option<u32>, SiftError> {
         let other = SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_HAS_WHERE_EXC;
         let stored = if self.old.is_some() { self.stored_record(start)? } else { None };
         let stored = stored.filter(|stored| stored.granule <= start && stored.link.derived_gen != 0);

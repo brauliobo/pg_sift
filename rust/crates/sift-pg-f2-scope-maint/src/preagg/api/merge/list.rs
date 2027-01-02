@@ -78,7 +78,7 @@ struct ListMerge<'j, 'a> {
 ///
 /// # Safety
 /// The relations of the job are open, and `build` is a refresh of its index.
-pub(super) unsafe fn merge_lists<'a, 'b: 'a>(
+pub(super) fn merge_lists<'a, 'b: 'a>(
     job: &PreaggMergeJob<'a>,
     build: &mut SiftDerivedBuild<'b>,
 ) -> Result<bool, SiftError> {
@@ -89,11 +89,9 @@ pub(super) unsafe fn merge_lists<'a, 'b: 'a>(
     let context = PgMemCtx::growing(job.cx, c"sift merge lists")?;
     let cx = context.mcxt();
     // SAFETY: the caller upholds the same contract. The lists live in the context.
-    let merged = cx.switch(|| unsafe {
-        match ListMerge::open(job, granules, build)? {
-            Some(merge) => merge.write(cx, build),
-            None => Ok(None),
-        }
+    let merged = cx.switch(|| match ListMerge::open(job, granules, build)? {
+        Some(merge) => merge.write(cx, build),
+        None => Ok(None),
     })?;
     let Some(record) = merged else {
         return Ok(false);
@@ -105,7 +103,7 @@ pub(super) unsafe fn merge_lists<'a, 'b: 'a>(
 
 impl<'j, 'a> ListMerge<'j, 'a> {
     /// Finds the stored payload of each granule, in the current context.
-    unsafe fn open(
+    fn open(
         job: &'j PreaggMergeJob<'a>,
         granules: &[CSiftCompactLineageGran],
         build: &SiftDerivedBuild<'a>,
@@ -122,7 +120,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                 continue;
             }
             // SAFETY: as above.
-            let state = unsafe { merge.find(origin, build)?.then(|| merge.state(origin, &mut lookups)).transpose()? };
+            let state = merge.find(origin, build)?.then(|| merge.state(origin, &mut lookups)).transpose()?;
             let stored = merge.stored.len().saturating_sub(1);
             let place = |recompute_routes| {
                 let slot = merge.stored[stored].record.payload_range().slot(origin.src_granule);
@@ -140,11 +138,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
     }
 
     /// Makes the payload of a granule the last of `stored`. Returns `false` if it cannot be merged.
-    unsafe fn find(
-        &mut self,
-        origin: &CSiftCompactLineageGran,
-        build: &SiftDerivedBuild<'_>,
-    ) -> Result<bool, SiftError> {
+    fn find(&mut self, origin: &CSiftCompactLineageGran, build: &SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
         const UNUSABLE: u32 = SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD;
         let (source, granule) = (origin.src_idx, origin.src_granule);
         let has = |record: &SiftDerivedRecord| record.payload_range().contains(granule);
@@ -183,16 +177,12 @@ impl<'j, 'a> ListMerge<'j, 'a> {
     }
 
     /// Whether the granule, which is in the last payload, agrees with its rows and with the lookup tables of today.
-    unsafe fn state(
-        &self,
-        origin: &CSiftCompactLineageGran,
-        lookups: &mut LookupCheck<'_>,
-    ) -> Result<LookupState, SiftError> {
+    fn state(&self, origin: &CSiftCompactLineageGran, lookups: &mut LookupCheck<'_>) -> Result<LookupState, SiftError> {
         let StoredList { record, first_slot, .. } = &self.stored[self.stored.len() - 1];
         let (source, granule) = (&self.job.lineage.sources[origin.src_idx as usize], origin.src_granule);
         let dv_miss = record.link.src_dv_gen != source.dv_gen || record.link.src_ndead != source.ndead;
         // SAFETY: the record is one of the index.
-        unsafe {
+        {
             if !self.job.folded.clean(record, source, origin.flags, *first_slot, granule, dv_miss)? {
                 return Ok(LookupState::Changed);
             }
@@ -204,11 +194,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
     ///
     /// # Safety
     /// As for [`merge_lists`], and `cx` is current.
-    unsafe fn write(
-        &self,
-        cx: McxtRef<'_>,
-        build: &mut SiftDerivedBuild<'_>,
-    ) -> Result<Option<SiftDerivedRecord>, SiftError> {
+    fn write(&self, cx: McxtRef<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<Option<SiftDerivedRecord>, SiftError> {
         let (job, spec, base) = (self.job, self.job.cubes.spec, self.job.cubes.base);
         let (index, part, desc) = (job.cubes.index, ptr::from_ref(job.part), job.cubes.part);
         let ngranules = desc.ngranules;
@@ -349,7 +335,7 @@ struct ListGranuleReader<'c> {
 }
 
 impl<'c> ListGranuleReader<'c> {
-    unsafe fn open<'a: 'c>(job: &PreaggMergeJob<'a>, cx: McxtRef<'c>) -> Result<Self, SiftError> {
+    fn open<'a: 'c>(job: &PreaggMergeJob<'a>, cx: McxtRef<'c>) -> Result<Self, SiftError> {
         let (heap, spec) = (job.cubes.heap, job.cubes.spec);
         // SAFETY: the caller has the relations open.
         let predicate = guard(|| unsafe { sift_derived_predicate_begin(heap, spec.predicate) })?;

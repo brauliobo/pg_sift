@@ -27,7 +27,7 @@ pub(crate) fn sift_host_sched_build_gate(_completed: u64) {
 fn claim_name(index: c_int) -> Result<CString, SiftError> {
     CString::new(format!("claim-{index}")).map_err(|_| SiftError::invariant("invalid claim name"))
 }
-pub(crate) unsafe fn sift_host_sched_claim_spool_create(p: &CParticipant, i: c_int) -> RecordSpool<SiftDerivedRecord> {
+pub(crate) fn sift_host_sched_claim_spool_create(p: &CParticipant, i: c_int) -> RecordSpool<SiftDerivedRecord> {
     unsafe {
         crate::pg_result_val(None, || {
             let nm = claim_name(i)?;
@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_host_sched_claim_spool_create(p: &CParticipant, i: c_i
         })
     }
 }
-pub(crate) unsafe fn sift_host_sched_claim_spool_open(
+pub(crate) fn sift_host_sched_claim_spool_open(
     p: &CParticipant,
     i: c_int,
     rf: &CSpoolRef,
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_host_sched_claim_spool_open(
         })
     }
 }
-pub(crate) unsafe fn sift_host_sched_claim_spool_delete(p: &CParticipant, i: c_int, rf: &CSpoolRef) {
+pub(crate) fn sift_host_sched_claim_spool_delete(p: &CParticipant, i: c_int, rf: &CSpoolRef) {
     pg_call(|| unsafe {
         let nm = claim_name(i)?;
         sift_pdl_pg_spool_delete(
@@ -127,7 +127,7 @@ unsafe fn span_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void)
 }
 
 /// Executes the claims of every window the leader fills until it finishes the phase.
-unsafe fn work_on_claims(participant: &mut CParticipant) -> Result<(), SiftError> {
+fn work_on_claims(participant: &mut CParticipant) -> Result<(), SiftError> {
     // SAFETY: `span_worker` owns the participant, whose window and base it keeps live.
     unsafe {
         let window = participant.window;

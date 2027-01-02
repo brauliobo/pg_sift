@@ -52,7 +52,7 @@ impl CubeSource<'_> {
     /// # Safety
     /// The sections are of this source, its deletes and dictionaries are open, and the current context outlives
     /// the call.
-    pub(super) unsafe fn write(
+    pub(super) fn write(
         &self,
         made: &CubeSections<'_>,
         mut record: SiftDerivedRecord,
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
 ///
 /// # Safety
 /// The relations of the job are open, the job is all of the source, and `build` is a refresh of its index.
-pub(crate) unsafe fn index_source(
+pub(crate) fn index_source(
     job: &CubeJob<'_>,
     patched: bool,
     build: &mut SiftDerivedBuild<'_>,
@@ -194,13 +194,13 @@ pub(crate) unsafe fn index_source(
         if folds && !by_granule && !has_lookup && !has(SIFT_DERIVED_BATCH_CD) && !sliced {
             let fold = ChangeFold { job, old };
             // SAFETY: as above.
-            if unsafe { if patched { fold.columns(build) } else { fold.deletes(build) } }? {
+            if if patched { fold.columns(build) } else { fold.deletes(build) }? {
                 return Ok(());
             }
         }
     }
     // SAFETY: as above.
-    unsafe { build_cubes(&job.only(first..part.ngranules), build) }
+    build_cubes(&job.only(first..part.ngranules), build)
 }
 
 /// Appends the stored records of a source again, whose new deletes are not settled yet.

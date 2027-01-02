@@ -200,7 +200,7 @@ impl<'a> PreaggMergeJob<'a> {
         Ok(false)
     }
 
-    unsafe fn merge<'b: 'a>(&self, build: &mut SiftDerivedBuild<'b>) -> Result<bool, SiftError> {
+    fn merge<'b: 'a>(&self, build: &mut SiftDerivedBuild<'b>) -> Result<bool, SiftError> {
         let granularity = self.cubes.spec.granularity;
         let links_granules = build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let relinks = self.by_granule()
@@ -210,7 +210,7 @@ impl<'a> PreaggMergeJob<'a> {
                 && links_granules
                 && self.has_sliced_source()?);
         // SAFETY: the caller upholds the same contract.
-        unsafe {
+        {
             if !relinks {
                 return merge_whole(self, build);
             }
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
 }
 
 /// Appends the summaries of a part to the ledger, if they can be made from those of its sources.
-unsafe fn merge_source(
+fn merge_source(
     cubes: CubeJob<'_>,
     previous: &SiftDerivedLedger,
     build: &mut SiftDerivedBuild<'_>,
@@ -354,7 +354,7 @@ fn carry_unread_columns(
 }
 
 /// Merges the one summary that each source has.
-unsafe fn merge_whole(job: &PreaggMergeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
+fn merge_whole(job: &PreaggMergeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
     let (spec, desc, hdr) = (job.cubes.spec, job.cubes.part, &job.lineage.view.hdr);
     let sources = job.lineage.sources;
     if spec.ncond_streams > 0 || hdr.flags & SIFT_CLNG_WHOLE_PARTS == 0 || hdr.out_nrows != desc.nrows {
@@ -396,7 +396,7 @@ unsafe fn merge_whole(job: &PreaggMergeJob<'_>, build: &mut SiftDerivedBuild<'_>
         job.corrections.filter(|_| !filters.is_empty()).map(|rows| Corrections { rows, filters: &filters });
     let partials = wants_partials && can_roll_up;
     // SAFETY: the caller upholds the same contract.
-    let merged = guard(|| unsafe { write_whole(job, &records, base_dicts, partials, corrections, build) })??;
+    let merged = guard(|| write_whole(job, &records, base_dicts, partials, corrections, build))??;
     let Some(mut record) = merged else {
         return Ok(false);
     };
@@ -428,7 +428,7 @@ fn correction_filter(
 ) -> Result<Option<Option<SiftPreaggCorrFilterC>>, SiftError> {
     let (link, granules) = (&record.link, 0..source.ngranules);
     // SAFETY: the record is one of the index.
-    let matches = |dv_aligned| unsafe { job.folded.matches(record, source, first, granules.clone(), dv_aligned) };
+    let matches = |dv_aligned| job.folded.matches(record, source, first, granules.clone(), dv_aligned);
     if matches(false)? {
         return Ok(Some(None));
     }
@@ -455,7 +455,7 @@ fn correction_filter(
 }
 
 /// Merges whole summaries into one payload. A guard catches the errors that PostgreSQL raises.
-unsafe fn write_whole(
+fn write_whole(
     job: &PreaggMergeJob<'_>,
     records: &[SiftDerivedRecord],
     base_dicts: bool,
@@ -466,7 +466,7 @@ unsafe fn write_whole(
     let CubeJob { index, spec, part: desc, .. } = job.cubes;
     let mode = if job.by_granule() { SIFT_PREAGG_GRANULE } else { SIFT_PREAGG_PART };
     // SAFETY: the caller upholds the same contract, and the records are those of the index.
-    unsafe {
+    {
         let mut inputs = MergeInputs::open(job.cx, index, spec, records.iter().map(|record| &record.part))?;
         let has_dicts = if base_dicts {
             !inputs.has_images() && inputs.take_base_dicts(job, |at| at as u32)?

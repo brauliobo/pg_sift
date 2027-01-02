@@ -133,10 +133,7 @@ pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred
         dst.str_val[..src.str_val.len()].copy_from_slice(&src.str_val);
     }
 }
-pub(crate) unsafe fn sift_preagg_cond_pred_equal(
-    a: Option<&SiftPreaggCondPred>,
-    b: Option<&SiftPreaggCondPred>,
-) -> bool {
+pub(crate) fn sift_preagg_cond_pred_equal(a: Option<&SiftPreaggCondPred>, b: Option<&SiftPreaggCondPred>) -> bool {
     let (Some(pa), Some(pb)) = (a, b) else {
         return false;
     };

@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_derived_bind(
     });
     out
 }
-pub(crate) unsafe fn sift_derived_base_quarantined(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_derived_base_quarantined(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
     pg_call_val(|| {
         let oid = derived_base_oid_rs(heap, rel_oid(index.as_ptr().cast()))?;
         if oid == 0 || oid == rel_oid(heap.as_ptr().cast()) {

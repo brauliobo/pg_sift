@@ -168,7 +168,7 @@ unsafe fn oracle_ints(
         }
     }
 }
-unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: &CGranuleView, oc: &mut OracleCols) {
+fn oracle_read(cd: &SiftPreaggCubeDesc, v: &CGranuleView, oc: &mut OracleCols) {
     unsafe {
         let nr = oc.nr;
         for d in 0..usize::from(cd.ndims) {
@@ -356,7 +356,7 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
     };
     val_ok && (!nonnan || min_f == o.fmin)
 }
-unsafe fn dist_matches(
+fn dist_matches(
     rel: &sift_abi::HostRel,
     pp: &CPreaggPart,
     cd: &SiftPreaggCubeDesc,

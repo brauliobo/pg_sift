@@ -2,7 +2,7 @@ use super::*;
 use core::ffi::c_void;
 use sift_pg_sys::pg::IndexBuildResult;
 use sift_pg_sys::pg::IndexVacuumInfo;
-pub(crate) unsafe fn sift_derived_async_build(index: &sift_abi::HostRel) -> bool {
+pub(crate) fn sift_derived_async_build(index: &sift_abi::HostRel) -> bool {
     derived_async_build_rs(index)
 }
 pub(crate) unsafe fn sift_derived_refresh_mode(index: &sift_abi::HostRel) -> c_int {
@@ -41,7 +41,7 @@ pub unsafe extern "C" fn sift_derived_register_options() -> u32 {
         Ok(a as u32)
     })
 }
-pub(crate) unsafe fn sift_derived_ops(index: Option<&sift_abi::HostRel>) -> &'static CDerivedOps {
+pub(crate) fn sift_derived_ops(index: Option<&sift_abi::HostRel>) -> &'static CDerivedOps {
     unsafe { crate::pg_result_val(index, || derived_ops_rs(index)) }
 }
 #[unsafe(no_mangle)]

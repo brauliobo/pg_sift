@@ -94,7 +94,7 @@ impl<'a> LookupCheck<'a> {
     ///
     /// # Safety
     /// The record is one of the index.
-    pub unsafe fn state(&mut self, record: &SiftDerivedRecord, slot: u32) -> Result<LookupState, SiftError> {
+    pub fn state(&mut self, record: &SiftDerivedRecord, slot: u32) -> Result<LookupState, SiftError> {
         if record.link.derived_gen == 0 {
             return Ok(LookupState::Unusable);
         }
@@ -103,7 +103,7 @@ impl<'a> LookupCheck<'a> {
             return Ok(if is_stored { LookupState::Current } else { LookupState::Unusable });
         }
         // SAFETY: the caller upholds the same contract.
-        unsafe {
+        {
             if self.payload.as_ref().is_none_or(|(open, _)| !open.shares_payload(record)) {
                 self.payload = None;
                 self.payload_cx.reset()?;
@@ -118,7 +118,7 @@ impl<'a> LookupCheck<'a> {
     ///
     /// # Safety
     /// Here and below: as for [`state`](Self::state), and a guard catches the errors that PostgreSQL raises.
-    unsafe fn open_payload(&self, record: &SiftDerivedRecord) -> PayloadState {
+    fn open_payload(&self, record: &SiftDerivedRecord) -> PayloadState {
         let (index, spec, view) = (self.index.as_ptr(), ptr::from_ref(self.spec).cast(), self.view.handle.as_ptr());
         let (previous, mut stamps_matched) = (self.previous, false);
         // SAFETY: the caller upholds the same contract, and the view outlives the check.
@@ -157,7 +157,7 @@ impl<'a> LookupCheck<'a> {
         }
     }
 
-    unsafe fn slot_state(&mut self, slot: u32) -> Result<LookupState, SiftError> {
+    fn slot_state(&mut self, slot: u32) -> Result<LookupState, SiftError> {
         let Some((_, state)) = &mut self.payload else {
             return Ok(LookupState::Unusable);
         };
@@ -202,7 +202,7 @@ impl<'a> LookupCheck<'a> {
 }
 
 /// Finds the granules of a list with a changed key, in the current context.
-unsafe fn changed_keys(
+fn changed_keys(
     list: &mut SiftDerivedListPart,
     ngranules: u32,
     cache: Option<&sift_abi::HostLookupCache>,

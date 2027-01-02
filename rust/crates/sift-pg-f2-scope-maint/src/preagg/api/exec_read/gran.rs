@@ -562,7 +562,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
 ///
 /// # Safety
 /// The changes are those of the part, and the current context outlives `'a`.
-pub(crate) unsafe fn patch_cd_section_exec<'a>(
+pub(crate) fn patch_cd_section_exec<'a>(
     spec: &CPreaggIndexSpec,
     section: &'a [u8],
     ngranules: u32,

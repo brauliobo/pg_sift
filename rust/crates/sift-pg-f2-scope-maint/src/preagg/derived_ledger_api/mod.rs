@@ -71,7 +71,7 @@ pub unsafe fn sift_derived_granule_record(
 ) -> *const SiftDerivedRecord {
     unsafe { found_record(ledger, |ledger| ledger.find_granule(src_gen, g)) }
 }
-pub(crate) unsafe fn derived_same_records(a: &SiftDerivedLedger, b: &SiftDerivedLedger) -> bool {
+pub(crate) fn derived_same_records(a: &SiftDerivedLedger, b: &SiftDerivedLedger) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SAME_RECORDS);
     unsafe { a.n == b.n && crate::pg_result_val(None, || ledgers_equal(a, b, false)) }
 }

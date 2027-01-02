@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_host_derived_part_blocks(
         crate::host::sift_part_blocks(p, n_out).cast()
     }
 }
-pub(crate) unsafe fn sift_host_derived_part_extents_cost(index: &sift_abi::HostRel, desc: &SiftPartDesc) -> u64 {
+pub(crate) fn sift_host_derived_part_extents_cost(index: &sift_abi::HostRel, desc: &SiftPartDesc) -> u64 {
     unsafe {
         let p = &*(sift_part_open_desc(index.as_ptr(), desc, sift_derived_part_id(index.as_ptr())).cast::<CPart>());
         1 + (p.nextlist_pages() as u64) + u64::from(p.hdr().total_extents)
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
         crate::host::sift_f2_reclaimable_blocks(&*index, hw, top)
     }
 }
-pub(crate) unsafe fn sift_host_derived_tail_coarse(index: &sift_abi::HostRel) -> (CColMetaPageData, u32, CTailCoarse) {
+pub(crate) fn sift_host_derived_tail_coarse(index: &sift_abi::HostRel) -> (CColMetaPageData, u32, CTailCoarse) {
     unsafe {
         let nblocks = sift_host_derived_rel_nblocks(Some(index));
         let meta = sift_col_meta_read(index.as_ptr());
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         }
     }
 }
-pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
+pub(crate) fn sift_host_derived_reclaim_pacer_defer(
     index: Option<&sift_abi::HostRel>,
     claim: &sift_abi::handles::SiftMaintClaim,
 ) -> bool {
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
         false
     }
 }
-pub(crate) unsafe fn sift_host_derived_tail_shrink(
+pub(crate) fn sift_host_derived_tail_shrink(
     index: &sift_abi::HostRel,
     aggressive: bool,
     standby_skipped_out: &mut bool,
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_host_derived_check_route_sec(
         *len_out = bytes.len() as u64;
     }
 }
-pub(crate) unsafe fn sift_host_derived_check_preagg_part(
+pub(crate) fn sift_host_derived_check_preagg_part(
     index: &sift_abi::HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
 ) {
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
         );
     }
 }
-pub(crate) unsafe fn sift_host_derived_check_scope_cow_part(
+pub(crate) fn sift_host_derived_check_scope_cow_part(
     index: &sift_abi::HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
 ) {
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_host_derived_check_scope_cow_part(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_check_part_blocks(part: &mut sift_pg_col::host::types::CSiftPart) {
+pub(crate) fn sift_host_derived_check_part_blocks(part: &mut sift_pg_col::host::types::CSiftPart) {
     let mut n = 0;
     unsafe {
         let _ = crate::host::sift_part_blocks(part, &mut n);
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_host_derived_check_collect_base_parts(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_check_base_manifest_ver(base_rel: Option<&sift_abi::HostRel>) -> u64 {
+pub(crate) fn sift_host_derived_check_base_manifest_ver(base_rel: Option<&sift_abi::HostRel>) -> u64 {
     unsafe { sift_col_meta_read(base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())).manifest_version }
 }
 pub(crate) unsafe fn sift_host_derived_check_open_base_dir(

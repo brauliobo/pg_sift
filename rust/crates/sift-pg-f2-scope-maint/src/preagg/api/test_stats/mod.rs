@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_test_preagg_storage_breakdown(rel: &sift_abi::HostRel, agg
 pub unsafe fn sift_rs_test_preagg_soa_info(rel: &sift_abi::HostRel, agg_out: *mut CPreaggSoaInfoAgg) {
     unsafe { sift_test_for_each_part(rel.as_ptr(), visit_soa_cb, agg_out.cast()) };
 }
-pub unsafe fn sift_rs_test_preagg_contrib_tree_state(rel: &sift_abi::HostRel, fallbacks: i64, vals_out: &mut [i64]) {
+pub fn sift_rs_test_preagg_contrib_tree_state(rel: &sift_abi::HostRel, fallbacks: i64, vals_out: &mut [i64]) {
     unsafe {
         let vals = vals_out;
         vals.fill(0);
@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(rel: &sift_abi::HostRel, fa
         ledger.blocks.free();
     }
 }
-pub unsafe fn sift_rs_test_derived_granule_coverage(rel: &sift_abi::HostRel, target_gen: u64, vals_out: &mut [i64]) {
+pub fn sift_rs_test_derived_granule_coverage(rel: &sift_abi::HostRel, target_gen: u64, vals_out: &mut [i64]) {
     unsafe {
         let vals = vals_out;
         vals.fill(0);
@@ -367,7 +367,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(rel: &sift_abi::HostRel, tar
         ledger.blocks.free();
     }
 }
-pub unsafe fn sift_rs_test_f2_preagg_run(
+pub fn sift_rs_test_f2_preagg_run(
     rel: &sift_abi::HostRel,
     d: &SiftPartDesc,
     part_id: u32,
@@ -423,7 +423,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         true
     }
 }
-pub unsafe fn sift_rs_test_f2_tstride_verify(
+pub fn sift_rs_test_f2_tstride_verify(
     rel: &sift_abi::HostRel,
     part: &CPart,
     n: c_int,
@@ -459,7 +459,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
         *strides_out = strides;
     }
 }
-pub unsafe fn sift_rs_test_f2_part_digest_one(
+pub fn sift_rs_test_f2_part_digest_one(
     rel: &sift_abi::HostRel,
     pd: &SiftPartDesc,
     part_id: u32,

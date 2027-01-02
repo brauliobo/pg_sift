@@ -20,7 +20,7 @@ pub struct SiftPreaggMergeDictsC {
 }
 impl SiftPreaggMergeDictsC {
     /// Returns the number of strings in the merged dictionary of `leaf`, or `None` if the leaf has no dictionary.
-    pub(crate) unsafe fn dict_len(&self, leaf: u16) -> Option<u32> {
+    pub(crate) fn dict_len(&self, leaf: u16) -> Option<u32> {
         let (dicts, n, at) = if leaf >= SIFT_DERIVED_LEAF_BASE {
             (self.derived, self.nderived, leaf - SIFT_DERIVED_LEAF_BASE)
         } else {
@@ -38,7 +38,7 @@ pub(crate) struct PartCodes {
     pub derived: [*const u32; 2],
 }
 impl PartCodes {
-    pub(crate) unsafe fn map(&self, leaf: u16, code: u32) -> u32 {
+    pub(crate) fn map(&self, leaf: u16, code: u32) -> u32 {
         unsafe {
             let map = if leaf >= SIFT_DERIVED_LEAF_BASE {
                 self.derived.get(usize::from(leaf - SIFT_DERIVED_LEAF_BASE)).copied().unwrap_or(ptr::null())
@@ -84,13 +84,13 @@ pub(crate) unsafe fn emit_merged_groups(
     dist: &mut SiftPartBuf,
 ) -> Result<bool, SiftError> {
     let (mut cell_bytes, mut dist_bytes) = (Vec::new(), Vec::new());
-    let dict_len = |leaf| dicts.and_then(|d| unsafe { d.dict_len(leaf) });
+    let dict_len = |leaf| dicts.and_then(|d| d.dict_len(leaf));
     if groups.emit_groups(&dict_len, cells.len, dist.len, &mut cell_bytes, &mut dist_bytes).is_none() {
         return Ok(false);
     }
-    unsafe { append_sections(cells, &cell_bytes, dist, &dist_bytes) }
+    append_sections(cells, &cell_bytes, dist, &dist_bytes)
 }
-pub(crate) unsafe fn append_sections(
+pub(crate) fn append_sections(
     cells: &mut SiftPartBuf,
     cell_bytes: &[u8],
     dist: &mut SiftPartBuf,

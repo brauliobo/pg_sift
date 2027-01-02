@@ -283,7 +283,7 @@ unsafe fn collect_sample_records(
         nsamples > 0
     }
 }
-pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
+pub(crate) fn sift_preagg_cost_synopsis_build(
     index: Option<&sift_abi::HostRel>,
     ledger: &SiftDerivedLedger,
     root_blk: u32,

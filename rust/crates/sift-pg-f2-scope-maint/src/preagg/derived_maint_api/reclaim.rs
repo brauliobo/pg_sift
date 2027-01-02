@@ -21,36 +21,34 @@ use sift_f2_derived::host_io::ledger_queries::{EvalReclaimPreCoarseArgs, eval_re
 use sift_f2_derived::orchestrate::Reclaim;
 use sift_f2_derived::schedule_exec::precheck_tail_pinned;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub(crate) unsafe fn derived_reclaim_due(index: &sift_abi::HostRel) -> bool {
-    unsafe { derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT) }
+pub(crate) fn derived_reclaim_due(index: &sift_abi::HostRel) -> bool {
+    derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT)
 }
-pub(crate) unsafe fn derived_reclaim_pre(index: &sift_abi::HostRel, blocks: u32, is_preagg: bool) -> Reclaim {
-    unsafe {
-        let c: CTailCoarse = crate::preagg::common::pod_cast(crate::host::sift_fsm_tail_coarse(index, blocks, blocks));
-        let (clean, need_bloat, q_bloat) = eval_reclaim_pre_coarse(EvalReclaimPreCoarseArgs {
-            blocks,
-            is_preagg,
-            reusable: c.reusable,
-            quarantine: c.quarantine,
-            struct_pending: c.struct_pending,
-            total: c.total,
-            min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS,
-            pre_bloat_pct: SIFT_DERIVED_PRE_BLOAT_PCT,
-            free_pct: SIFT_TAIL_SHRINK_FREE_PCT,
-        });
-        Reclaim {
-            clean,
-            bloated: need_bloat && derived_reclaim_at_pct(index, SIFT_DERIVED_PRE_BLOAT_PCT),
-            quarantined_bloat: q_bloat,
-        }
+pub(crate) fn derived_reclaim_pre(index: &sift_abi::HostRel, blocks: u32, is_preagg: bool) -> Reclaim {
+    let c: CTailCoarse = crate::preagg::common::pod_cast(crate::host::sift_fsm_tail_coarse(index, blocks, blocks));
+    let (clean, need_bloat, q_bloat) = eval_reclaim_pre_coarse(EvalReclaimPreCoarseArgs {
+        blocks,
+        is_preagg,
+        reusable: c.reusable,
+        quarantine: c.quarantine,
+        struct_pending: c.struct_pending,
+        total: c.total,
+        min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS,
+        pre_bloat_pct: SIFT_DERIVED_PRE_BLOAT_PCT,
+        free_pct: SIFT_TAIL_SHRINK_FREE_PCT,
+    });
+    Reclaim {
+        clean,
+        bloated: need_bloat && derived_reclaim_at_pct(index, SIFT_DERIVED_PRE_BLOAT_PCT),
+        quarantined_bloat: q_bloat,
     }
 }
-pub(crate) unsafe fn derived_fresh_tail(
+pub(crate) fn derived_fresh_tail(
     index: &sift_abi::HostRel,
     blocks_before: u32,
     meta_out: &mut Option<CColMetaPageData>,
 ) -> bool {
-    unsafe {
+    {
         let mut nblocks = 0u32;
         let _ = sift_host_derived_meta_hw(index, &mut nblocks);
         if nblocks <= blocks_before {
@@ -63,7 +61,7 @@ pub(crate) unsafe fn derived_fresh_tail(
         is_fresh_tail(nblocks, blocks_before, hw, post_free, SIFT_TAIL_SHRINK_MIN_BLOCKS)
     }
 }
-unsafe fn derived_tail_pinned(index: Option<&sift_abi::HostRel>, meta: &CColMetaPageData, cut: u32) -> bool {
+fn derived_tail_pinned(index: Option<&sift_abi::HostRel>, meta: &CColMetaPageData, cut: u32) -> bool {
     unsafe {
         let mut previous = SiftDerivedLedger::default();
         sift_derived_previous(index, meta, &mut previous);
@@ -117,7 +115,7 @@ unsafe fn derived_tail_pinned(index: Option<&sift_abi::HostRel>, meta: &CColMeta
         pinned
     }
 }
-unsafe fn rehome_tail_meta_slabs(index: &sift_abi::HostRel) -> bool {
+fn rehome_tail_meta_slabs(index: &sift_abi::HostRel) -> bool {
     unsafe {
         let (meta_buf, nblocks, _) = sift_host_derived_tail_coarse(index);
         let raw_hw = meta_buf.high_water;
@@ -139,7 +137,7 @@ unsafe fn rehome_tail_meta_slabs(index: &sift_abi::HostRel) -> bool {
         sift_host_derived_rehome_meta_slabs_pg(index, cut, hw, pinned)
     }
 }
-pub(crate) unsafe fn derived_reclaim_after(
+pub(crate) fn derived_reclaim_after(
     index: &sift_abi::HostRel,
     claim: Option<&SiftMaintClaim>,
     skip_gen_from: u64,

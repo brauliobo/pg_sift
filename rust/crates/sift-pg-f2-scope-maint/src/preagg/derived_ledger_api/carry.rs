@@ -145,7 +145,7 @@ impl SourceRefresh<'_> {
     ///
     /// # Safety
     /// `index` is open and has the operations `ops`.
-    pub(crate) unsafe fn carry_prefix(
+    pub(crate) fn carry_prefix(
         &self,
         index: &HostRel,
         ops: &crate::preagg::api::abi::CDerivedOps,

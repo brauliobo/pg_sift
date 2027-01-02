@@ -51,11 +51,7 @@ pub const fn should_reclaim_after_step(
     step_more || (changed && !spent && !fresh_tail && standby_ok)
 }
 
-unsafe fn derived_needs_refresh_impl(
-    index: &sift_abi::HostRel,
-    heap: &sift_abi::HostRel,
-    check_refresh_mode: bool,
-) -> bool {
+fn derived_needs_refresh_impl(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, check_refresh_mode: bool) -> bool {
     unsafe {
         let ops = sift_derived_ops(Some(index));
         let async_b = sift_derived_async_build(index);
@@ -193,10 +189,10 @@ pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRe
         })
     }
 }
-pub(crate) unsafe fn sift_derived_needs_refresh(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
-    unsafe { derived_needs_refresh_impl(index, heap, false) }
+pub(crate) fn sift_derived_needs_refresh(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
+    derived_needs_refresh_impl(index, heap, false)
 }
-unsafe fn derived_step_impl(indexoid: u32, mut res: Option<&mut CManifestMaintainResult>) -> c_int {
+fn derived_step_impl(indexoid: u32, mut res: Option<&mut CManifestMaintainResult>) -> c_int {
     unsafe {
         let start = sift_host_derived_now_and_io(None);
         let wal_before = sift_host_derived_wal_bytes();
@@ -331,7 +327,7 @@ unsafe fn derived_step_impl(indexoid: u32, mut res: Option<&mut CManifestMaintai
     }
 }
 pub extern "C" fn sift_derived_step(indexoid: u32) -> c_int {
-    unsafe { derived_step_impl(indexoid, None) }
+    derived_step_impl(indexoid, None)
 }
 pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifestMaintainResult) {
     unsafe {
