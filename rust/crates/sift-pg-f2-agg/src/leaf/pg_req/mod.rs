@@ -227,14 +227,14 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
     unsafe { try_pg_err(err, f) }
 }
 #[inline]
-unsafe fn target_mcxt(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    if cx.is_null() { unsafe { sift_pg_base::pg::mcxt_current() } } else { cx }
+fn target_mcxt(cx: Option<&HostMemCtx>) -> *mut HostMemCtx {
+    cx.map_or_else(|| unsafe { sift_pg_base::pg::mcxt_current() }, HostMemCtx::as_ptr)
 }
 pub(crate) unsafe fn f2_palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void {
     let sz = bytes.max(1);
     unsafe {
         try_pg_or(err, ptr::null_mut(), || {
-            let t = target_mcxt(cx);
+            let t = target_mcxt(cx.as_ref());
             if zero {
                 sift_pg_base::pg::server::MemoryContextAllocZero(t, sz)
             } else {
@@ -253,8 +253,13 @@ pub(crate) unsafe fn f2_palloc_aligned(
 ) -> *mut c_void {
     unsafe {
         try_pg_or(err, ptr::null_mut(), || {
-            sift_pg_base::pg::server::MemoryContextAllocAligned(target_mcxt(cx), bytes.max(1), align, flags as c_int)
-                .cast()
+            sift_pg_base::pg::server::MemoryContextAllocAligned(
+                target_mcxt(cx.as_ref()),
+                bytes.max(1),
+                align,
+                flags as c_int,
+            )
+            .cast()
         })
     }
 }
@@ -406,7 +411,7 @@ pub(crate) unsafe fn f2_err_msg(code: i32, msg: &std::ffi::CStr, err: *mut SiftE
 pub(crate) unsafe fn f2_pstrdup(cx: *mut sift_abi::HostMemCtx, s: *const c_void, err: *mut SiftErrBuf) -> *mut c_void {
     unsafe {
         try_pg_or(err, ptr::null_mut(), || {
-            sift_pg_base::pg::externs::MemoryContextStrdup(target_mcxt(cx), s.cast()).cast()
+            sift_pg_base::pg::externs::MemoryContextStrdup(target_mcxt(cx.as_ref()), s.cast()).cast()
         })
     }
 }

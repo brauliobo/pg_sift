@@ -280,25 +280,25 @@ pub unsafe fn sift_store_prefetch_close(p: *mut c_void) {
     }
 }
 /* ---- sink_ext / agg_read / store_schema_ops ---- */
-pub unsafe extern "C" fn sift_f2_pull_begin(
-    rel: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
-    spec: *const c_void,
+pub extern "C" fn sift_f2_pull_begin(
+    rel: &sift_abi::HostRel,
+    snap: Option<&sift_abi::HostSnap>,
+    spec: &sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullSpec,
 ) -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_r3_rs_pull_begin(&*rel, snap, &*spec.cast())?;
+            *out = sift_r3_rs_pull_begin(rel, snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr), spec)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
-    unsafe { pg_global::result(|| sift_r3_rs_pull_end(p)) }
+pub extern "C" fn sift_f2_pull_end(p: Option<&mut sift_abi::handles::SiftF2Pull>) {
+    unsafe { pg_global::result(|| sift_r3_rs_pull_end(p.map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()))) }
 }
-pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
+pub extern "C" fn sift_f2_pull_next(p: Option<&mut sift_abi::handles::SiftF2Pull>) -> *const c_void {
     unsafe {
         pg_global::result_out(ptr::null(), |out| {
-            *out = sift_r3_rs_pull_next(p)?.cast();
+            *out = sift_r3_rs_pull_next(p.map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()))?.cast();
             Ok(())
         })
     }

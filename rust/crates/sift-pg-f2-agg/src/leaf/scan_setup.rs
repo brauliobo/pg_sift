@@ -25,8 +25,8 @@ pub(crate) unsafe fn sift_agg_preagg_star_ok(spec: *const sift_abi::handles::Sif
     unsafe { sift_pg_agg_plan::plan::node::misc::sift_agg_preagg_star_ok(spec.cast()) }
 }
 #[inline]
-unsafe fn sift_agg_par_window(par: *mut sift_abi::handles::SiftAggParScan) -> *mut c_void {
-    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_window(par.cast()).cast() }
+fn sift_agg_par_window(par: &mut sift_abi::handles::SiftAggParScan) -> *mut c_void {
+    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_window(par.as_ptr().cast()).cast() }
 }
 /* ---- AggRead / AggTableArms / AggScanArms / Frontier / Prefetch leaves ---- */
 pub unsafe fn sift_f2as_pg_rel_open_pair(
@@ -309,7 +309,7 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
             let par = r_ptr7.cast::<sift_abi::handles::SiftAggParScan>().as_ref();
             (&mut *scan).par = par;
             if let Some(par) = par {
-                o.pinwin = sift_agg_par_window(par.as_ptr().cast());
+                o.pinwin = sift_agg_par_window(&mut *par.as_ptr().cast());
             }
         }
     }

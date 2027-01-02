@@ -149,11 +149,6 @@ pub unsafe fn sift_f2as_pg_pfree(ptr_v: *mut c_void) {
     unsafe { pfree(ptr_v.cast()) };
 }
 /* ---- Core rel/store/stage/pin/cdi/granule/slab/scan leaves ---- */
-pub unsafe fn sift_f2as_pg_rel_kind(rel: *mut HostRel) -> c_char {
-    let mut eb = SiftErrBuf::zero();
-    let (_, r_fields) = unsafe { crate::leaf::pg_req::f2_rel_fields(rel.cast(), false, &mut eb) };
-    r_fields.kind as c_char
-}
 pub unsafe fn sift_f2as_pg_f2_rel(rel: *mut HostRel, err: *mut SiftErrBuf) -> *const CSiftF2Rel {
     let mut r_ptr1 = core::ptr::null_mut();
     let _ = unsafe { scan::sift_pg_f2scan_f2_rel(rel.cast(), &raw mut r_ptr1, err) };

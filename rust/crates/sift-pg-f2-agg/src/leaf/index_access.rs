@@ -47,19 +47,18 @@ fn nan_next_table() -> [u8; 4] {
 }
 use crate::leaf::scan_planning::scan_mask_empty_rs as sift_scan_mask_empty;
 #[inline]
-unsafe fn sift_f2_pin_slot_detach(s: *mut CSiftF2PinSlot) {
+fn sift_f2_pin_slot_detach(sr: &mut CSiftF2PinSlot) {
+    if sr.pin.is_null() {
+        return;
+    }
     unsafe {
-        let sr = &mut *s;
-        if sr.pin.is_null() {
-            return;
-        }
         sift_pg_base::pg::dlist::unlink(&raw mut sr.node);
         if !sr.slot.is_null() {
             *sr.slot = ptr::null_mut();
         }
-        sr.pin = ptr::null_mut();
-        sr.slot = ptr::null_mut();
     }
+    sr.pin = ptr::null_mut();
+    sr.slot = ptr::null_mut();
 }
 /* ---- Ordered scan & AM leaves (for scan_api.rs) ---- */
 pub unsafe fn sift_f2as_pg_am_beginscan(
@@ -473,7 +472,9 @@ pub unsafe fn sift_f2as_pg_ord_part_slot_open(
 }
 pub unsafe fn sift_f2as_pg_pin_slot_detach(slot: *mut CSiftF2PinSlot, pin: *mut CSiftF2PartPin) {
     unsafe {
-        sift_f2_pin_slot_detach(slot);
+        if let Some(slot) = slot.as_mut() {
+            sift_f2_pin_slot_detach(slot);
+        }
         (*pin).ext_holds -= 1;
         sift_f2_pin_release(pin.cast());
     }

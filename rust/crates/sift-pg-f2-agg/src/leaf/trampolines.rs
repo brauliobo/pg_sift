@@ -72,18 +72,18 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     }
     r
 }
-pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
+pub extern "C" fn sift_preagg_elem_patch_matches_group(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    p: *const sift_pg_base::abi::CSiftColDeltaPatch,
+    cd: Option<&CSiftPreaggCubeDesc>,
+    p: Option<&sift_pg_base::abi::CSiftColDeltaPatch>,
 ) -> bool {
     let mut r = false;
     unsafe {
         pg_global::result(|| {
             r = elem_patch_matches_group_rs(
                 o,
-                cd.as_ref(),
-                p.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>().as_ref(),
+                cd,
+                p.map(|p| &*core::ptr::from_ref(p).cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>()),
             )?;
             Ok(())
         });

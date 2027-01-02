@@ -208,18 +208,16 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
         sv.arg0.cast()
     }
 }
-unsafe fn join_next(plans: *mut sift_abi::PgList, slot: *mut sift_abi::HostSlot) -> *mut c_void {
+fn join_next(plans: Option<&sift_abi::PgList>, slot: &sift_abi::HostSlot) -> *mut c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, err| {
-            let mut next = leaf::custom_scan::ExecProcNode::new(
-                pg_list_nth(plans.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast(),
-            );
+            let mut next = leaf::custom_scan::ExecProcNode::new(pg_list_nth(plans, 0).as_ptr().cast());
             let status = next.call(err);
             if status != sift_abi::SiftStatus::Ok || next.flag0 {
                 return status;
             }
-            let mut copy = leaf::custom_scan::ExecCopySlot::new(slot.cast(), next.arg0.cast());
-            *out = slot.cast();
+            let mut copy = leaf::custom_scan::ExecCopySlot::new(slot.as_ptr().cast(), next.arg0.cast());
+            *out = slot.as_ptr().cast();
             copy.call(err)
         })
     }
@@ -227,7 +225,7 @@ unsafe fn join_next(plans: *mut sift_abi::PgList, slot: *mut sift_abi::HostSlot)
 unsafe extern "C" fn join_next_cb(ss: *mut c_void) -> *mut c_void {
     unsafe {
         let m = leaf::custom_scan::Spec::new(ss).query();
-        join_next(m.arg1.cast(), m.arg8.cast())
+        join_next(m.arg1.cast::<sift_abi::PgList>().as_ref(), &*m.arg8.cast())
     }
 }
 #[unsafe(no_mangle)]
@@ -244,7 +242,7 @@ pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut sift_abi::PgCustomScanSta
             sift_pg_base::pg::frame::pg_rs_call(st.rel, |err| start.call(err));
         }
         let slot = if !st.from_summary && (*st.spec).fallback_final {
-            join_next(m.arg1.cast(), m.arg9.cast())
+            join_next(m.arg1.cast::<sift_abi::PgList>().as_ref(), &*m.arg9.cast())
         } else {
             let mut es = leaf::custom_scan::ExecScan::new(node.cast());
             es.arg1 = if st.from_summary {
