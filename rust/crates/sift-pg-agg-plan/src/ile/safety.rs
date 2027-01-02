@@ -10,7 +10,7 @@ use crate::plan::consts::AGG_CMP_NE;
 use core::ffi::c_int;
 
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};

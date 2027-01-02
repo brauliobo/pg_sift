@@ -39,7 +39,6 @@
 8	fn	sift_col_hear_may_make
 8	fn	sift_col_key_preds
 8	fn	sift_col_swap_origin
-8	fn	sift_col_track_deaf
 10	fn	sift_conn_parents
 12	fn	sift_conn_route_serving
 6	fn	sift_f2_kll_type_ok

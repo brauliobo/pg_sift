@@ -4,7 +4,6 @@ use crate::pg::NodeOpt;
 use crate::plan::host::pg::{PathCandidate, RelationPaths};
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{pg_gucs, pg_list_nth, rs_void, snapshot};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;

@@ -14,7 +14,6 @@
 3	fn	borrow
 6	fn	bridge_slices
 2	fn	def_arrlen_lane
-6	fn	def_is_image
 12	fn	default
 2	fn	fmt
 11	fn	from

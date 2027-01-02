@@ -3,7 +3,7 @@
 //! - `src/col/f2/scope/replace.c`
 
 use crate::scope::store::structs::ScopeHandle;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 

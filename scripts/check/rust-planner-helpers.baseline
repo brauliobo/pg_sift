@@ -3,10 +3,10 @@ borrow_node	294
 node_ptr	1527
 p2u	142
 planner_ints	63
-planner_list	504
-planner_node	2312
+planner_list	502
+planner_node	2303
 planner_oids	57
 planner_operator	87
-required_node	532
+required_node	530
 u64_const	96
 u64_ptr	333

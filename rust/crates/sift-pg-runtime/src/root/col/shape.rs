@@ -42,9 +42,10 @@ use crate::col::types::{
 struct Unit<'a>(&'a SiftColUnit);
 impl<'a> Unit<'a> {
     fn shape(self, col: c_int) -> c_int {
-        let unit = unsafe { &*ptr::from_ref(self.0).cast::<sift_pg_col::host::types::SiftColUnitC>() };
-        unit.src_ref()
-            .map_or(0, |src| unsafe { (*crate::f1::scan::source::ops::sift_col_def(src.as_ptr(), col)).shape() })
+        unsafe {
+            let unit = &*ptr::from_ref(self.0).cast::<sift_pg_col::host::types::SiftColUnitC>();
+            unit.src_ref().map_or(0, |src| (*crate::f1::scan::source::ops::sift_col_def(src.as_ptr(), col)).shape())
+        }
     }
     fn filter(self, preds: &[SiftColPred], rows: &mut SiftColSel) -> bool {
         let unit = ptr::from_ref(self.0).cast();

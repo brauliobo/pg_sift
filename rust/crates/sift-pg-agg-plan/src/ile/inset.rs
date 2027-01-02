@@ -9,7 +9,6 @@ use crate::ile_pg_entry;
 use crate::pg::planner_node;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
@@ -247,7 +246,7 @@ pub extern "C" fn sift_agg_inset_of(
 pub extern "C" fn sift_agg_text_cost(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     rel: Option<PgRef<'_, sys::RelOptInfo>>,
-    text: crate::pg::NodeOpt<'_>,
+    text: Option<PgRef<'_, sys::IndexOptInfo>>,
     quals: PgListRef<'_, sift_pg_sys::Node>,
     arms: PgListRef<'_, sift_pg_sys::Node>,
     touch: Option<&mut f64>,

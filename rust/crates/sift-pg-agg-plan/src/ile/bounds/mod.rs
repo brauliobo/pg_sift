@@ -7,7 +7,6 @@ mod shift;
 use super::native;
 use crate::ile_pg_entry;
 use core::ffi::c_int;
-use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_agg_exec::bounds::Range;
 use sift_host::SiftError;

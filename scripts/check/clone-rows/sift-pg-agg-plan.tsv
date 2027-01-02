@@ -116,7 +116,8 @@
 8	fn	agg_class_of
 3	fn	agg_ext_piped
 2	fn	agg_ext_stream
-6	fn	agg_mode_finish
+4	fn	agg_mode_finish
+3	fn	agg_rel_security_ok
 4	fn	aggregate_kind
 11	fn	ap_pb_mut_tramp
 2	fn	append_dim_str_node
@@ -224,6 +225,7 @@
 12	fn	init_child
 7	fn	init_scan
 3	fn	init_scan_keys
+3	fn	initplan_ok
 7	fn	int8_op
 3	fn	int_key_type
 5	fn	integer_key
@@ -352,7 +354,7 @@
 8	fn	sift_agg_genkeys_equal
 3	fn	sift_agg_genkeys_hash
 7	fn	sift_agg_group_new
-6	fn	sift_agg_group_next
+5	fn	sift_agg_group_next
 12	fn	sift_agg_guarded_qual
 5	fn	sift_agg_having_filter_push
 7	fn	sift_agg_index_addr_frac
@@ -360,7 +362,7 @@
 10	fn	sift_agg_join_paths
 13	fn	sift_agg_make_path
 6	fn	sift_agg_marker_unpack
-14	fn	sift_agg_month_expr_derive
+10	fn	sift_agg_month_expr_derive
 18	fn	sift_agg_null_range_of
 9	fn	sift_agg_pgexpr_bind
 8	fn	sift_agg_pgexpr_eval
@@ -382,6 +384,7 @@
 17	fn	sift_rs_ap_plan_lateral_share_alternative
 7	fn	sift_rs_par_win_elem_size
 3	fn	sift_rs_par_zone_bound_type
+5	fn	sift_scope_key_datum
 6	fn	sift_star_chunks
 4	fn	sift_star_dense_shape
 8	fn	sift_star_gather_bits
@@ -663,6 +666,9 @@
 1	text	the mutator visits a node
 1	text	the normal plan is estimated cheaper than the scan
 1	text	the planner has no such entry
+1	text	the planner has no such object
+1	text	the planner has no such object
+1	text	the planner has no such object
 1	text	the planner has no such object
 1	text	the query does not imply the predicate of the derived or bas
 1	text	the query does not match the stored order, grouping, measure

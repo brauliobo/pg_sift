@@ -108,8 +108,6 @@
 7	fn	mix64
 10	fn	pag_month_first_day
 4	fn	part_has_time
-4	fn	partentry_bounds_time0
-1	fn	partentry_l0_blk
 3	fn	pdel_may_hit
 4	fn	plan_op_note_oid
 3	fn	pp_delta_close
@@ -180,6 +178,7 @@
 7	fn	sift_pg_map_eval_jexpr
 6	fn	sift_pg_map_family_meta_read
 8	fn	sift_pg_map_group_update_cells
+6	fn	sift_pg_map_host_schema
 3	fn	sift_pg_map_list_append
 6	fn	sift_pg_map_month_invariant_derive
 5	fn	sift_pg_map_pgexpr_vars

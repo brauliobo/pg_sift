@@ -250,7 +250,6 @@
 41	fn	emit_row_from_snap
 18	fn	empty_batch
 17	fn	encode_aos_cell
-4	fn	entry_idle
 5	fn	entry_pack_count
 10	fn	exc_payload
 5	fn	f64_order_i64
@@ -302,7 +301,7 @@
 5	fn	part_buf_free
 7	fn	part_buf_reserve_cur
 8	fn	part_pd_head
-1	fn	partentry_disk_tail_blk
+2	fn	partentry_disk_tail_blk
 22	fn	pdel_has
 3	fn	pdel_may_hit
 5	fn	pg_sqlstate_err
@@ -412,7 +411,6 @@
 12	fn	sift_part_key_marks
 8	fn	sift_part_read_section_prefix
 2	fn	sift_part_seal_due
-8	fn	sift_part_try_seal
 7	fn	sift_part_write
 8	fn	sift_part_write_cost
 7	fn	sift_pend_del_stamp

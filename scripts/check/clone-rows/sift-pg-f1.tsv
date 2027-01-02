@@ -71,7 +71,6 @@
 12	fn	am_heap_str
 10	fn	arena_rebuild_release_cb
 8	fn	before
-15	fn	bind_dict_count
 4	fn	bit_is_set
 4	fn	bit_is_set
 6	fn	blocks_to_extents
@@ -95,7 +94,7 @@
 3	fn	cstr_of
 10	fn	cvals_shrink
 2	fn	def_arrlen_head
-2	fn	def_arrlen_head
+2	fn	def_arrlen_lane
 4	fn	def_is_shape
 5	fn	dict_count
 6	fn	dict_peek_or_look
@@ -108,9 +107,8 @@
 3	fn	fmt_bytes_str
 4	fn	for_values
 3	fn	from_rs_tomb
-5	fn	gexact_cx_impl
 2	fn	given
-6	fn	gkept_find_free_impl
+5	fn	gkept_find_free_impl
 12	fn	gord_keys
 16	fn	gord_window
 5	fn	gorder_count
@@ -131,6 +129,7 @@
 3	fn	key_from_tid
 4	fn	key_of
 3	fn	keys
+1	fn	leaf_wide
 5	fn	live2_copy_into_edit
 4	fn	live_read_byte_at
 5	fn	lock_meta
@@ -145,7 +144,7 @@
 2	fn	open_groups
 2	fn	opt_connect
 3	fn	order_array_options
-17	fn	page_offsets_all_inner
+21	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
 6	fn	pg_realloc
@@ -172,31 +171,34 @@
 2	fn	segs
 2	fn	segw_blob_mem
 8	fn	set_release_cb
-13	fn	sift_b3_zone_compile
 6	fn	sift_col_dv_settled
 6	fn	sift_col_f1_sections
 12	fn	sift_col_index_attno_in
 13	fn	sift_col_index_ref
 3	fn	sift_col_ordered_type
+9	fn	sift_col_rescan
 6	fn	sift_col_zones
 12	fn	sift_colk_heap_sbs
-15	fn	sift_conn_changed_by
+17	fn	sift_conn_changed
+9	fn	sift_conn_rows_of
 8	fn	sift_cpagg_check
 11	fn	sift_cpagg_cube
 5	fn	sift_cpagg_rollup_syntax
 4	fn	sift_cpg_ch_help_row
 14	fn	sift_cunit_parse
 16	fn	sift_cwbuf_append
+9	fn	sift_cwbuf_flush
+9	fn	sift_cwbuf_rotate
+8	fn	sift_cwbuf_seal
+9	fn	sift_cwbuf_seal_vacuum
 6	fn	sift_dir_read
 8	fn	sift_dir_read_segs
 9	fn	sift_f1_src_filter_key
-12	fn	sift_f1_src_read_presence
 3	fn	sift_f1lt_stats_add
 8	fn	sift_f1s_wt_put_page_try
 8	fn	sift_f1s_wt_release_try
 7	fn	sift_lane_extents
 13	fn	sift_lane_link
-13	fn	sift_lane_rotate
 6	fn	sift_live2_bounds_header
 6	fn	sift_live2_dead
 5	fn	sift_live2_dead_all
@@ -204,6 +206,7 @@
 3	fn	sift_live2_dirty
 6	fn	sift_live2_region
 4	fn	sift_live_clear
+9	fn	sift_rs_b2_mops_promote_next
 5	fn	sift_rs_chunkspool_read_into
 3	fn	sift_rs_chunkspool_seal
 15	fn	sift_rs_col_maint_sql
@@ -514,8 +517,10 @@
 1	text	missing parallel leade
 1	text	missing parallel leade
 1	text	missing range context
+1	text	missing scan snapshot
 1	text	missing scope relation
 1	text	missing scope run schema
+1	text	missing tombstone log
 1	text	missing wide column allocation
 1	text	missing wide column allocation
 1	text	missing write transaction
@@ -528,6 +533,8 @@
 1	text	olumn track triggers enabled again
 1	text	onnect = 'off' on the index turns it off.
 1	text	scope \"%\": % entries for % rows (% per row)
+1	text	scope index % out of range
+1	text	scope index % out of range
 1	text	sift col write buffer batches
 1	text	sift index \"%\" is corrupted
 1	text	sift index \"%\" is corrupted
@@ -571,6 +578,8 @@
 1	text	sift_col scope run slice
 1	text	sift_col verify segment
 1	text	sift_col: leaf % (attribute %%%) holds strings over % bytes;
+1	text	sift_col: page index % is outside the unit
+1	text	sift_col: page index % is outside the unit
 1	text	sift_col: the addresses of a segment cut by key name no unit
 1	text	sift_col: the directory of a key-cut unit is not read
 1	text	sift_table \"%\" has % segments

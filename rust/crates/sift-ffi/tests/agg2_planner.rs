@@ -2,7 +2,6 @@
 //! Time-bound cutover modules.
 #![cfg(feature = "host-pg")]
 
-use core::ffi::c_char;
 use core::ptr;
 
 use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_I32, SVEC_I64};

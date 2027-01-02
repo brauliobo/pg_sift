@@ -85,7 +85,6 @@
 3	fn	batch_active
 10	fn	bind_batch_vecs
 3	fn	bound_type
-6	fn	bound_value
 12	fn	buckets_reduce
 3	fn	cal_bit
 11	fn	cal_cover_dates
