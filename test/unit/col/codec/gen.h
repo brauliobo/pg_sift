@@ -1,6 +1,6 @@
 /*
- * col/codec/gen.h - the test chunks of the codec (typical and adversarial shapes of key columns), shared by the in-backend regress test
- * (col/codec/test.c) and the standalone harness (tools/colcodec/test.c). Test code only; it needs no backend.
+ * col/codec/gen.h - the test chunks of the codec (typical and adversarial shapes of key columns), used by the in-backend regress test
+ * (col/codec/test.c). Test code only; it needs no backend.
  *
  * The includer defines, before including this file, `CcgRng` (the generator state) and `static inline uint64 ccg_next(CcgRng *r)` (the next
  * 64 random bits).

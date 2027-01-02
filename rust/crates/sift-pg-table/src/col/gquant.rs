@@ -261,9 +261,10 @@ pub extern "C" fn sift_gq_decode_for(level: c_int) -> SiftGqDecode {
     let _ = level;
     gq_decode_scalar
 }
-pub fn sift_gq_decode(bytes: &[u8], first: i64, kmin: &mut [i64]) -> Option<u32> {
-    let dec = sift_gq_decode_for(sift_simd::cpu_state().active_level() as i32);
+pub fn sift_gq_decode_for_level(level: c_int, bytes: &[u8], first: i64, kmin: &mut [i64]) -> Option<u32> {
+    let dec = sift_gq_decode_for(level);
     let mut shift = 0;
+    // SAFETY: `dec` only reads `bytes[..len]` and writes up to `kmin.len()` elements of `kmin`.
     unsafe {
         dec(
             bytes.as_ptr(),
@@ -275,6 +276,9 @@ pub fn sift_gq_decode(bytes: &[u8], first: i64, kmin: &mut [i64]) -> Option<u32>
         )
     }
     .then_some(shift)
+}
+pub fn sift_gq_decode(bytes: &[u8], first: i64, kmin: &mut [i64]) -> Option<u32> {
+    sift_gq_decode_for_level(sift_simd::cpu_state().active_level() as i32, bytes, first, kmin)
 }
 pub extern "C" fn sift_gq_kmax(kmin: i64, sh: u32) -> i64 {
     let w: u64 = if sh >= 63 { i64::MAX as u64 } else { (1u64 << sh) - 1 };

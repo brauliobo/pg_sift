@@ -67,15 +67,33 @@ canary() {
 	echo "ASan aborted the backend and reported the overflow"
 }
 
+build_rs_test() {
+	local pkg=$1 test=$2 dst=$3 features=$4 exe target=${CARGO_TARGET_DIR:-$REPO/rust/target}
+	local feat_args=()
+	[[ -z $features ]] || feat_args=(--no-default-features --features "$features")
+	mkdir -p "$(dirname "$dst")"
+	exe=$(CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$target" cargo test \
+		--manifest-path "$REPO/rust/Cargo.toml" -p "$pkg" --test "$test" \
+		--profile sift-opt --locked --no-run --message-format=json \
+		"${feat_args[@]}" 2>>"$OUT/build.log" |
+		python3 -I -c 'import json,sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m.get("executable"):
+        print(m["executable"])')
+	[[ -n $exe && -x $exe ]] || { cat "$OUT/build.log"; return 1; }
+	cp "$exe" "$dst"
+}
+
 prep() {
-	local lf_targets=() t
+	local lf_targets=() rs_colwide=0 rs_gquant=0 t
 	add_lf() { local x; for x; do [[ " ${lf_targets[*]-} " == *" $x "* ]] || lf_targets+=("$x"); done; }
 	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		case $t in
 			codec|blob) add_lf "$BIN/lf/tools/codec-test" "$BIN/lf/tools/codec-fuzz" ;;
 			kernels) add_lf "$BIN/lf/tools/kernels-test" ;;
-			colwide) add_lf "$BIN/lf/tools/colwide-test" ;;
-			gquant) add_lf "$BIN/lf/tools/gquant-test" ;;
+			colwide) rs_colwide=1 ;;
+			gquant) rs_gquant=1 ;;
 			analyze) add_lf "$BIN/lf/tools/analyze" ;;
 			query) add_lf "$BIN/lf/tools/query" ;;
 			colchunk|bm25|shred|f2granule|bm25-raw) add_lf "$BIN/lf/${t%-raw}" ;;
@@ -84,6 +102,8 @@ prep() {
 		esac
 	done
 	[[ ${#lf_targets[@]} == 0 ]] || build -C "$REPO/test/fuzz" OUT="$BIN/lf" ${lf_targets[@]+"${lf_targets[@]}"}
+	(( ! rs_colwide )) || build_rs_test sift-f1-col colwide_fuzz "$BIN/lf/tools/colwide-test" ""
+	(( ! rs_gquant )) || build_rs_test sift-ffi gquant_fuzz "$BIN/lf/tools/gquant-test" "host-pg pg${PG_MAJOR:-18} testing"
 }
 
 codec() { "$BIN/lf/tools/codec-test" "${FZ_CODEC_ITERS:-$((300 * SCALE))}"; }
@@ -97,10 +117,10 @@ blob() {
 kernels() { "$BIN/lf/tools/kernels-test" "${FZ_KERNELS_MILLIONS:-$(awk -v s="$SCALE" 'BEGIN { print s / 5 }')}" "${FZ_GRID_STRIDE:-1}"; }
 
 # the portable value code of the wide leaf types (128-bit lanes, interval totals, numeric images): random and boundary tests, FZ_COLWIDE_N scales them
-colwide() { "$BIN/lf/tools/colwide-test" "${FZ_COLWIDE_N:-$SCALE}"; }
+colwide() { SIFT_COLWIDE_N="${FZ_COLWIDE_N:-$SCALE}" "$BIN/lf/tools/colwide-test" --nocapture; }
 
 # the quantized keys of a compact chunk: every decoder level against the scalar one, on sound and damaged blobs
-gquant() { "$BIN/lf/tools/gquant-test" "${FZ_GQUANT_N:-$SCALE}"; }
+gquant() { SIFT_GQUANT_N="${FZ_GQUANT_N:-$SCALE}" "$BIN/lf/tools/gquant-test" --nocapture; }
 
 analyze() { "$BIN/lf/tools/analyze" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
 

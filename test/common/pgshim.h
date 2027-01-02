@@ -1,5 +1,5 @@
 /*
- * pgshim.h - the backend of the standalone harnesses (test/unit, test/fuzz, tools/colcodec, tools/analyze, tools/query): the allocation, string
+ * pgshim.h - the backend of the standalone harnesses (test/unit, test/fuzz, tools/analyze): the allocation, string
  * and error symbols of the sources under test, so that they link and run without a server, under AddressSanitizer and UBSan.
  *
  * Every palloc is its own malloc, so that AddressSanitizer sees any overrun, with the limits of the real allocator (more than 1 GB

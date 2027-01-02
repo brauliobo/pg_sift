@@ -6,13 +6,13 @@
 const W128_MAXPOS: u128 = (1u128 << 127) - 1;
 const W128_MAXNEG: u128 = 1u128 << 127;
 const EXP_BIAS: i64 = 1 << 23;
-const SIFT_NIMG_EXP_MAX: i64 = 131_072;
+pub const SIFT_NIMG_EXP_MAX: i64 = 131_072;
 const SIFT_NIMG_EXP_MIN: i64 = -32_768;
-const SIFT_NIMG_DSCALE_MAX: i32 = 16_383;
+pub const SIFT_NIMG_DSCALE_MAX: i32 = 16_383;
 
 pub const SIFT_W128_OK: i32 = 0;
 pub const SIFT_W128_ABOVE: i32 = 1;
-pub(crate) const SIFT_W128_BELOW: i32 = -1;
+pub const SIFT_W128_BELOW: i32 = -1;
 pub const SIFT_W128_INEXACT: i32 = 2;
 pub const SIFT_W128_BAD: i32 = 3;
 
