@@ -18,14 +18,13 @@ pub unsafe extern "C" fn sift_rs_gq_encode(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let run = || {
+        sift_pg_base::guard::run_ffi(err, || {
             let mut buf = Vec::new();
             let written = sift_gq_encode(sift_pg_base::guard::opt_slice(key, m as usize), q, &mut buf);
             si_append(out.cast(), &buf)?;
             sift_pg_base::guard::write_opt(len, written);
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, run)
+        })
     }
 }
 pub fn sift_gq_encode(keys: &[i64], q: u32, buf: &mut Vec<u8>) -> u32 {

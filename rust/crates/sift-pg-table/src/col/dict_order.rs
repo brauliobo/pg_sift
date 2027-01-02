@@ -53,7 +53,7 @@ pub unsafe fn cdict_sort(dr: &mut SiftCDictC) {
         }
     }
 }
-unsafe fn sift_csorted_bound(sr: &SiftCSortedC, cr: &SiftColValueC, after: bool) -> u32 {
+fn sift_csorted_bound(sr: &SiftCSortedC, cr: &SiftColValueC, after: bool) -> u32 {
     unsafe {
         sift_host::sort::partition_point_usize(0, sr.n as usize, |m| {
             let mut len = 0u32;
@@ -63,7 +63,7 @@ unsafe fn sift_csorted_bound(sr: &SiftCSortedC, cr: &SiftColValueC, after: bool)
         }) as u32
     }
 }
-unsafe fn sift_csorted_range(s: &SiftCSortedC, op: c_int, c: &SiftColValueC) -> core::ops::Range<u32> {
+fn sift_csorted_range(s: &SiftCSortedC, op: c_int, c: &SiftColValueC) -> core::ops::Range<u32> {
     unsafe {
         let sr = s;
         let (f, t) = match op as u32 {

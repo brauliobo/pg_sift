@@ -61,23 +61,18 @@ pub fn ops_ptr_for_major(major: u16) -> Result<*const c_void, sift_host::SiftErr
 }
 pub unsafe fn sift_rs_col_ops_of_major(major: u16, out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let ops = ops_ptr_for_major(major)?;
-            *out = ops;
+        crate::guard::run_ffi(err, || {
+            *out = ops_ptr_for_major(major)?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let major = sift_new_relation_format_major();
-            let ops = ops_ptr_for_major(major)?;
-            *out = ops;
+        crate::guard::run_ffi(err, || {
+            *out = ops_ptr_for_major(sift_new_relation_format_major())?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {

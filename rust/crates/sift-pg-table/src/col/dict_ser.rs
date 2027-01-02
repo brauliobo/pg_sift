@@ -286,7 +286,7 @@ fn pack_dict_block(
         (rawlen, clen)
     }
 }
-unsafe fn serialize_blocks(d: &mut SiftCDictC, pol: Option<&SiftCcPolicyC>, mut form: u32) -> Vec<u8> {
+fn serialize_blocks(d: &mut SiftCDictC, pol: Option<&SiftCcPolicyC>, mut form: u32) -> Vec<u8> {
     unsafe {
         let n = d.n as usize;
         let fixed = detect_fixed_len(d);

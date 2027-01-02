@@ -73,7 +73,7 @@ pub fn sift_rs_cddir_parts_summary(parts: &[CSiftColDeltaBatch]) -> (u64, u64, u
     }
     (lo, hi, tbits)
 }
-pub unsafe fn sift_rs_cddir_cov_batches_extract(
+pub fn sift_rs_cddir_cov_batches_extract(
     rel: &HostRel,
     blks: &[u32],
     parts: &[CSiftColDeltaBatch],
@@ -105,7 +105,7 @@ fn merge_coverage(all: &mut Vec<CSiftCdCoverage>) {
     let n = sift_cddir_cov_sort_merge(all) as usize;
     all.truncate(n);
 }
-pub unsafe fn sift_rs_cddir_cov_chunk_take(
+pub fn sift_rs_cddir_cov_chunk_take(
     rel: &HostRel,
     blks: &[u32],
     parts: &[CSiftColDeltaBatch],
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
 ) -> Result<usize, sift_host::SiftError> {
     let mut take = parts.len().min(SIFT_CDDIR_MAX_ENTRIES as usize);
     while take > 1 {
-        let cov = unsafe { sift_rs_cddir_cov_batches_extract(rel, &blks[..take], &parts[..take], first_ord)? };
+        let cov = sift_rs_cddir_cov_batches_extract(rel, &blks[..take], &parts[..take], first_ord)?;
         let need = size_of::<CSiftColDeltaDirHdr>()
             + take * size_of::<CSiftColDeltaDirEntry>()
             + size_of::<CSiftCdCovHdr>()

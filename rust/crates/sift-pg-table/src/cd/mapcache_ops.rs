@@ -172,7 +172,7 @@ pub struct ColDeltaMapcacheGetReq<'a0, 'a1> {
     pub settled_out: &'a1 mut bool,
     pub hit_out: *mut bool,
 }
-pub unsafe fn sift_rs_col_delta_mapcache_get(
+pub fn sift_rs_col_delta_mapcache_get(
     ColDeltaMapcacheGetReq {
         rel,
         entry,

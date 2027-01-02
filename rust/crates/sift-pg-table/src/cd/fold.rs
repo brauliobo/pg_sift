@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
     fold_short: bool,
     gens: &mut Vec<u64>,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rank = unsafe { cdfo_fold_gens_collect_rs(rel, entry, parts, horizon, fold_short)? };
+    let mut rank = cdfo_fold_gens_collect_rs(rel, entry, parts, horizon, fold_short)?;
     sort_density(&mut rank);
     let mut listed: std::collections::HashSet<_> = gens.iter().copied().collect();
     gens.extend(

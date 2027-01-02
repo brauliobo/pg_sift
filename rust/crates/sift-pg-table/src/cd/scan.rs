@@ -218,7 +218,7 @@ struct ScanGranule<'a> {
     map: PgRef<'a, CSiftColDeltaPartMap>,
     changes: PgRef<'a, CSiftColDeltaGranMap>,
 }
-unsafe fn scan_granule_impl<'a>(
+fn scan_granule_impl<'a>(
     s: &'a mut SiftColDeltaScanRs,
     entry: &CSiftPartitionEntry,
     pin: Option<&CSiftF2PartPin>,

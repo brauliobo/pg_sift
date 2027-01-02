@@ -41,7 +41,7 @@ pub fn strip_auto_list(opt: &str) -> (&str, bool) {
     }
     (p, false)
 }
-pub(super) unsafe fn cpagg_dim_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
+pub(super) fn cpagg_dim_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
     unsafe {
         let Some(sr) = s else {
             return false;

@@ -450,7 +450,7 @@ pub fn sift_cgord_pos_open(s: &mut SiftCGOrdSeekC, kb: &[u8], ab: &[u8], m: u32)
     s.ab = ptr::null();
     seek_open_keys(s, kb, m, i64::from(sift_abi::bytes::u32_at(ab, 0)))
 }
-unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64]) {
+fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64]) {
     unsafe {
         let kw = sift_pg_base::guard::opt_slice(s.kw, b + 1)[b];
         let w = u32::from(kw & 0x7F);
@@ -471,11 +471,9 @@ unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64]) {
 pub unsafe fn sift_cgord_pos_decode(s: &SiftCGOrdSeekC, b: u32, pos: &mut [i64]) {
     let base = b as usize * SIFT_CGORD_SUB;
     let end = (base + SIFT_CGORD_SUB).min(s.m as usize);
-    unsafe {
-        seek_decode_keys(s, b as usize, &mut pos[base..end]);
-    }
+    seek_decode_keys(s, b as usize, &mut pos[base..end]);
 }
-unsafe fn seek_sub(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64], addr: &mut [u64]) -> bool {
+fn seek_sub(s: &SiftCGOrdSeekC, b: usize, key: &mut [i64], addr: &mut [u64]) -> bool {
     unsafe {
         let am = sift_pg_base::guard::opt_slice(s.am, 2 * b + 2);
         let gw = u32::from(am[2 * b]);
@@ -508,16 +506,14 @@ pub unsafe fn sift_cgord_seek_decode(s: &SiftCGOrdSeekC, b: u32, keys: &mut [i64
     if base >= end || end > keys.len() || end > addrs.len() {
         return false;
     }
-    unsafe { seek_sub(s, b as usize, &mut keys[base..end], &mut addrs[base..end]) }
+    seek_sub(s, b as usize, &mut keys[base..end], &mut addrs[base..end])
 }
 pub unsafe fn sift_cgord_seek_get(sr: &SiftCGOrdSeekC, i: u32) -> Option<(i64, u64)> {
-    unsafe {
-        if i >= sr.m {
-            return None;
-        }
-        let mut k = [0i64; SIFT_CGORD_SUB];
-        let mut a = [0u64; SIFT_CGORD_SUB];
-        let (b, r) = ((i as usize) / SIFT_CGORD_SUB, (i as usize) % SIFT_CGORD_SUB);
-        seek_sub(sr, b, &mut k[..=r], &mut a[..=r]).then_some((k[r], a[r]))
+    if i >= sr.m {
+        return None;
     }
+    let mut k = [0i64; SIFT_CGORD_SUB];
+    let mut a = [0u64; SIFT_CGORD_SUB];
+    let (b, r) = ((i as usize) / SIFT_CGORD_SUB, (i as usize) % SIFT_CGORD_SUB);
+    seek_sub(sr, b, &mut k[..=r], &mut a[..=r]).then_some((k[r], a[r]))
 }

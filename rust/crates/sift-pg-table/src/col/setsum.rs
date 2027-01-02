@@ -150,7 +150,7 @@ pub(super) fn exact_at(s: &SetSummary<'_>, i: u32) -> u64 {
     runs_get(bytes, s.aux, i)
 }
 pub unsafe fn sift_cset_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
-    (unsafe { cpagg_dim_ok(s, dr) })
+    cpagg_dim_ok(s, dr)
         || (dr.kind == SIFT_COLK_SCALAR && dr.parent < 0 && dr.store == SIFT_COLS_STR && dr.col_type == SIFT_COLT_UUID)
 }
 pub unsafe fn sift_cset_pres_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> bool {
@@ -214,13 +214,12 @@ pub unsafe extern "C" fn sift_rs_cset_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let run = || {
+        sift_pg_base::guard::run_ffi(err, || {
             let set = sift_cset_build(sift_pg_base::guard::opt_slice(keys, nd as usize), limit);
             si_append(out, set.as_deref().unwrap_or_default())?;
             sift_pg_base::guard::write_opt(built, set.is_some());
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, run)
+        })
     }
 }
 pub fn sift_cset_build(ks: &[i64], limit: u32) -> Option<Vec<u8>> {
@@ -374,7 +373,7 @@ pub unsafe extern "C" fn sift_rs_cset_build_pres(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let run = || {
+        sift_pg_base::guard::run_ffi(err, || {
             let col = PaggColumn {
                 keys: sift_pg_base::guard::opt_slice(keys, n as usize),
                 n,
@@ -385,8 +384,7 @@ pub unsafe extern "C" fn sift_rs_cset_build_pres(
             si_append(out, set.as_deref().unwrap_or_default())?;
             sift_pg_base::guard::write_opt(built, set.is_some());
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, run)
+        })
     }
 }
 pub fn sift_cset_build_pres(cr: &PaggColumn<'_>, max_bytes: usize) -> Option<Vec<u8>> {

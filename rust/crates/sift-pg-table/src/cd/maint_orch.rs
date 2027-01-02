@@ -154,7 +154,7 @@ pub(super) struct McBuildSlotCtx<'a, 'w, 'sk> {
     pub bst: u32,
     pub sk: &'sk mut SettledCtx<'sk>,
 }
-pub(super) unsafe fn mc_build_slot_rs(
+pub(super) fn mc_build_slot_rs(
     McBuildSlotCtx { rel, e, vt, ver, vis, a, spg, rpg, ng, g, sg, bbloom, w, bmap, bgens, bst, sk }: McBuildSlotCtx<
         '_,
         '_,

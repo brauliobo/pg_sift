@@ -156,13 +156,7 @@ impl Trail {
         true
     }
 }
-pub unsafe fn trail_open_anchor(
-    t: &mut Trail,
-    rel: &HostRel,
-    pid: u64,
-    a: CSiftColDeltaAnchor,
-    pre: Option<&Trail>,
-) -> bool {
+pub fn trail_open_anchor(t: &mut Trail, rel: &HostRel, pid: u64, a: CSiftColDeltaAnchor, pre: Option<&Trail>) -> bool {
     *t = Trail::default();
     if a.delta_head_blkno == u32::MAX || a.npages == 0 {
         return false;
@@ -313,7 +307,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut FoldState, pg: u64
 fn active_trail<'a>(trail: &'a mut Trail, pre: &'a mut Trail) -> &'a mut Trail {
     if trail.npages > 0 { trail } else { pre }
 }
-unsafe fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> Option<&CSiftColDeltaGranMap> {
+fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> Option<&CSiftColDeltaGranMap> {
     let gen_idx = f.gens.partition_point(|&x| x < pg) as c_int;
     let t = active_trail(&mut f.trail, &mut f.pre);
     if t.npages <= 0 {

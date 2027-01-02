@@ -49,7 +49,7 @@ impl<'a> ParsedDict<'a> {
         unsafe { sift_cdict_plain_valid(self.0) }.then(|| self.into_mut())
     }
 }
-unsafe fn parse_blocks<'a>(
+fn parse_blocks<'a>(
     mcxt: Option<&'a HostMemCtx>,
     p: &[u8],
     form_raw: u32,

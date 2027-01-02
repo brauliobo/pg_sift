@@ -173,7 +173,7 @@ unsafe fn resize<T>(cx: &HostMemCtx, old: *mut T, count: usize) -> Result<*mut T
     }
     Ok(p.cast())
 }
-unsafe fn grow_leaf(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<(), SiftError> {
+fn grow_leaf(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<(), SiftError> {
     unsafe {
         let new_cap = if l.cap > 0 { l.cap * 2 } else { 256 };
         let hsize = 2 * new_cap;
@@ -199,12 +199,12 @@ unsafe fn grow_leaf(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn add_group(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<u32, SiftError> {
+fn add_group(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<u32, SiftError> {
     if l.ng == SIFT_KTAB_MAX_GROUPS {
         return Ok(KT_NONE);
     }
     if l.ng == l.cap {
-        unsafe { grow_leaf(cx, l)? };
+        grow_leaf(cx, l)?;
     }
     let g = l.ng;
     l.ng += 1;

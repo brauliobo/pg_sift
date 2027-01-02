@@ -254,12 +254,10 @@ pub unsafe fn sift_rs_conn_serving_index(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let oid = serving_index_impl(&*parent, key, want_major)?;
-            *out_oid = oid;
+        sift_pg_base::guard::run_ffi(err, || {
+            *out_oid = serving_index_impl(&*parent, key, want_major)?;
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        })
     }
 }
 fn serving_parent_impl(

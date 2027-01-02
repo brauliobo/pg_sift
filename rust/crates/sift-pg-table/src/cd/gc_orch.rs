@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_col_delta_oldest(
         oldest
     }
 }
-unsafe fn oldest_record_writer(t: &mut Trail) -> Result<Option<u64>, sift_host::SiftError> {
+fn oldest_record_writer(t: &mut Trail) -> Result<Option<u64>, sift_host::SiftError> {
     let mut oldest = 0;
     for i in 0..t.npages {
         unsafe {
@@ -253,7 +253,7 @@ unsafe fn oldest_record_writer(t: &mut Trail) -> Result<Option<u64>, sift_host::
     }
     Ok(Some(oldest))
 }
-pub unsafe fn cdfo_fold_gens_collect_rs(
+pub fn cdfo_fold_gens_collect_rs(
     rel: &HostRel,
     entry: &sift_f2_manifest::wire::SiftPartitionEntry,
     parts: &[sift_f2_manifest::wire::SiftPartDesc],

@@ -27,7 +27,7 @@ use sift_pg_core::sys::common::CFullTransactionId;
 /* =========================================================================
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
  * ========================================================================= */
-pub unsafe fn sift_col_delta_compact_stream(
+pub fn sift_col_delta_compact_stream(
     src: &CSiftColDeltaPageSource,
     gens: &[u64],
     live: &[u64],

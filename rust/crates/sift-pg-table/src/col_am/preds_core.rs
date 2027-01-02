@@ -431,11 +431,7 @@ fn numeric_round_bounds(scale: c_int, datum: usize) -> Result<Option<(i64, i64)>
         Ok(Some((down, up)))
     }
 }
-unsafe fn commit_narrowed_vals(
-    pred: &mut SiftColPred,
-    kept: &mut [core::mem::MaybeUninit<SiftColValue>],
-    m: usize,
-) -> bool {
+fn commit_narrowed_vals(pred: &mut SiftColPred, kept: &mut [core::mem::MaybeUninit<SiftColValue>], m: usize) -> bool {
     if m == 0 || m == kept.len() {
         unsafe { pfree(kept.as_mut_ptr().cast()) };
         return m > 0;

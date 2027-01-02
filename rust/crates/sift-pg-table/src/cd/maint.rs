@@ -23,7 +23,7 @@ use sift_table_f2::col_delta::chain;
 unsafe fn read_hdr(rec: *const u8) -> SiftColDeltaEntryHdr {
     unsafe { ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>()) }
 }
-pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
+pub fn sift_rs_cdf_stage_by_part_blocks(
     stage: &CSiftColDeltaStage,
     pressure: bool,
     serializable: bool,
@@ -189,7 +189,7 @@ impl std::fmt::Debug for McCollectPageCtx<'_, '_, '_, '_, '_, '_, '_> {
             .finish_non_exhaustive()
     }
 }
-pub unsafe fn sift_rs_mc_collect_page(
+pub fn sift_rs_mc_collect_page(
     McCollectPageCtx {
         blk,
         pg,

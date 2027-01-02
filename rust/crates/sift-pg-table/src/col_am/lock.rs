@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift
 }
 pub unsafe fn sift_rs_col_drain_writers(relid: u32, mode: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let slice = sift_r3_lock_get_conflicts_try(relid, mode)?;
             if !slice.is_empty() {
                 let count = slice.len() as c_int;
@@ -157,13 +157,12 @@ pub unsafe fn sift_rs_col_drain_writers(relid: u32, mode: c_int, err: *mut SiftE
             }
             host_result!(sift_r3_lock_wait_for_lockers_try(relid, mode))?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let mut is_evtrig = false;
             let parse = sift_r3_lock_evtrig_parsetree(&*fcinfo, &mut is_evtrig);
             if !is_evtrig {
@@ -179,7 +178,6 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *
                 lock_build_heap_impl(&stmt)?;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

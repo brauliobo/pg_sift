@@ -36,7 +36,7 @@ fn raise_damage(msg: &str) -> sift_host::SiftError {
     let c_msg = CString::new(msg).unwrap_or_default();
     cdxl_damage_try(&c_msg).err().unwrap_or_else(|| sift_host::SiftError::invariant(msg))
 }
-pub unsafe fn sift_rs_col_delta_xlog_append(
+pub fn sift_rs_col_delta_xlog_append(
     rel: &HostRel,
     buf: c_int,
     dbuf: c_int,

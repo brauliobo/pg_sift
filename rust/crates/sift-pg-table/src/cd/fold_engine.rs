@@ -17,7 +17,7 @@ use sift_pg_base::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
 
 use sift_table_f2::col_delta::fold_engine::{self, FoldSession};
 use sift_table_f2::col_delta::watch_exec::cd_record_cut;
-unsafe fn walk_folded_trail_recs(
+fn walk_folded_trail_recs(
     trail: &mut Trail,
     npages: c_int,
     gens: &[u64],
@@ -60,37 +60,35 @@ unsafe fn walk_folded_trail_recs(
         Ok(None)
     }
 }
-pub unsafe fn sift_rs_cdfo_fold_gens_collect(
+pub fn sift_rs_cdfo_fold_gens_collect(
     trail: &mut Trail,
     parts: &[sift_f2_manifest::wire::SiftPartDesc],
     hz: &CSiftColDeltaHorizon,
 ) -> Result<(Vec<FoldDensityItem>, Option<&'static CStr>), SiftError> {
-    unsafe {
-        let part_in: Vec<_> = parts
-            .iter()
-            .map(|p| (p.part_gen, p.nbytes, p.ext_flags & sift_abi::format::SIFT_PART_EXT_REMOTE != 0))
-            .collect();
-        let (live, mut rank) = fold_engine::init_fold_density(&part_in);
-        let npages = trail.npages;
+    let part_in: Vec<_> = parts
+        .iter()
+        .map(|p| (p.part_gen, p.nbytes, p.ext_flags & sift_abi::format::SIFT_PART_EXT_REMOTE != 0))
+        .collect();
+    let (live, mut rank) = fold_engine::init_fold_density(&part_in);
+    let npages = trail.npages;
 
-        let why = walk_folded_trail_recs(
-            trail,
-            npages,
-            &live,
-            &live,
-            hz,
-            || Ok(()),
-            |_i, _seq, _pg, _base, _rec, h| {
-                let is_remap = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 && h.ncols == 1;
-                fold_engine::record_fold_density(&live, &mut rank, h.part_gen, is_remap, u64::from(h.rec_bytes));
-                Ok(())
-            },
-        )?;
-        rank.truncate(parts.len());
-        Ok((rank, why))
-    }
+    let why = walk_folded_trail_recs(
+        trail,
+        npages,
+        &live,
+        &live,
+        hz,
+        || Ok(()),
+        |_i, _seq, _pg, _base, _rec, h| {
+            let is_remap = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 && h.ncols == 1;
+            fold_engine::record_fold_density(&live, &mut rank, h.part_gen, is_remap, u64::from(h.rec_bytes));
+            Ok(())
+        },
+    )?;
+    rank.truncate(parts.len());
+    Ok((rank, why))
 }
-pub unsafe fn sift_rs_fold_open_scan(
+pub fn sift_rs_fold_open_scan(
     trail: &mut Trail,
     gens: &[u64],
     live: &[u64],

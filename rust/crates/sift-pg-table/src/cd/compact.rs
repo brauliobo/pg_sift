@@ -333,7 +333,7 @@ fn carry_put(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_carry_feed(
+pub fn sift_rs_col_delta_carry_feed(
     emit: &mut impl FnMut(&mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError>,
     c: &mut SiftColDeltaCarryRs,
     fates: &[u8],
@@ -389,7 +389,7 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_carry_end(
+pub fn sift_rs_col_delta_carry_end(
     emit: &mut impl FnMut(&mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError>,
     mut c: SiftColDeltaCarryRs,
 ) -> Result<(), sift_host::SiftError> {

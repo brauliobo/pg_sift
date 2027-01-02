@@ -83,8 +83,7 @@ pub unsafe fn sift_rs_col_am_return_walk(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let s = cstr_str(opt);
+        crate::guard::run_ffi(err, || {
             let target = match r.cast::<CSiftColRel>().as_mut() {
                 None => None,
                 Some(rel) => Some((
@@ -93,15 +92,12 @@ pub unsafe fn sift_rs_col_am_return_walk(
                         .ok_or_else(|| sift_host::SiftError::invariant("missing return column descriptor"))?,
                 )),
             };
-            let res = return_walk_impl(s, target)?;
-            let ptr_out = match res {
+            *out_err = match return_walk_impl(cstr_str(opt), target)? {
                 None => ptr::null(),
                 Some(msg) => pg_strdup_in(ptr::null_mut(), msg.as_bytes())?.cast_const(),
             };
-            *out_err = ptr_out;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_option_error(
@@ -111,11 +107,10 @@ pub unsafe fn sift_rs_col_option_error(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let (opt, val, why) = (cstr_str(option), cstr_str(value), cstr_str(reason));
             Err(raise_pg_err(TABLE_ERR_INVALID_PARAM, &format!("invalid {opt} option \"{val}\": {why}"), None, None))
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_validate_opt(validator_id: c_int, value: *const c_char) -> Result<(), sift_host::SiftError> {

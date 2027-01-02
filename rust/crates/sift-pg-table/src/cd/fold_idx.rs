@@ -212,7 +212,7 @@ impl SiftRsFoldIdx {
         }
     }
 }
-pub unsafe fn sift_rs_fold_idx_gran_digest(granule_id: u32, gm: Option<&CSiftColDeltaGranMap>) -> u64 {
+pub fn sift_rs_fold_idx_gran_digest(granule_id: u32, gm: Option<&CSiftColDeltaGranMap>) -> u64 {
     let Some(gm) = gm else {
         return 0;
     };
@@ -234,7 +234,7 @@ pub struct FoldDigest {
     pub hi: u64,
     pub cols: Vec<GranuleColDigest>,
 }
-pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(gm: &CSiftColDeltaGranMap) -> Option<FoldDigest> {
+pub fn sift_rs_fold_idx_gran_state_from_gm(gm: &CSiftColDeltaGranMap) -> Option<FoldDigest> {
     unsafe {
         let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_all(&mut it, gm);
@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(gm: &CSiftColDeltaGranMap) -> 
         Some(FoldDigest { cut: gm.delta_cut, lo: h0, hi: h1, cols })
     }
 }
-pub unsafe fn sift_rs_fold_apply_row_tids(gm: &CSiftColDeltaGranMap, dst: &mut [u64]) {
+pub fn sift_rs_fold_apply_row_tids(gm: &CSiftColDeltaGranMap, dst: &mut [u64]) {
     let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
     unsafe {
         sift_col_delta_patches_all(&mut it, gm);

@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_cddir_read_entries(
         Ok(why)
     }
 }
-pub unsafe fn sift_rs_col_delta_chain_extents<'a>(
+pub fn sift_rs_col_delta_chain_extents<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
     c: &CSiftColDeltaChain,
 ) -> Result<sift_pg_base::pg::PgSlice<'a, CSiftExtent>, sift_host::SiftError> {

@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         u32::MAX
     }
 }
-unsafe fn cdict_intern(dr: &mut SiftCDictC, slice: &[u8], max_value: u64) -> Option<u32> {
+fn cdict_intern(dr: &mut SiftCDictC, slice: &[u8], max_value: u64) -> Option<u32> {
     unsafe {
         cdict_ready(dr);
         let hash = cdict_hash(slice);

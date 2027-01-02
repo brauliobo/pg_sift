@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_col_delta_head_mask(
     };
     Ok(mask)
 }
-pub unsafe fn sift_rs_col_delta_fresh_entry(
+pub fn sift_rs_col_delta_fresh_entry(
     rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: &[u8; 40],

@@ -47,14 +47,7 @@ struct PgDiskDirHost<'a> {
 }
 impl PgDiskDirHost<'_> {
     fn extract_cov_range(&self, at: usize, len: usize, first_ord: u32) -> Result<Vec<CSiftCdCoverage>, SiftError> {
-        unsafe {
-            sift_rs_cddir_cov_batches_extract(
-                self.ctx.rel,
-                &self.blks[at..at + len],
-                &self.parts[at..at + len],
-                first_ord,
-            )
-        }
+        sift_rs_cddir_cov_batches_extract(self.ctx.rel, &self.blks[at..at + len], &self.parts[at..at + len], first_ord)
     }
     fn run_cov_op(
         &mut self,
@@ -136,9 +129,7 @@ impl DiskDirHost for PgDiskDirHost<'_> {
         Ok(out)
     }
     fn cov_chunk_take(&mut self, at: usize, rem: usize, first_ord: u32) -> Result<usize, SiftError> {
-        unsafe {
-            sift_rs_cddir_cov_chunk_take(self.ctx.rel, &self.blks[at..at + rem], &self.parts[at..at + rem], first_ord)
-        }
+        sift_rs_cddir_cov_chunk_take(self.ctx.rel, &self.blks[at..at + rem], &self.parts[at..at + rem], first_ord)
     }
     fn alloc_meta_page(&mut self) -> Result<u32, SiftError> {
         Ok(self.ctx.alloc_meta())

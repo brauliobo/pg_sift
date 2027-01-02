@@ -121,7 +121,7 @@ struct BlockBuildMeta<'a> {
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
 }
-unsafe fn build_block(
+fn build_block(
     source: BlockBuildSource<'_>,
     meta: BlockBuildMeta<'_>,
     mut blob: ptr::NonNull<SiftBlobC>,
@@ -426,16 +426,14 @@ pub unsafe fn sift_rs_cgord_build(
         } else {
             SIFT_CGORD_L_WHOLE
         };
-    unsafe {
-        let Some(blob) = ptr::NonNull::new(out) else {
-            return Ok(());
-        };
-        build_block(
-            BlockBuildSource { ent, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
-            BlockBuildMeta { collid: 0, strs: None, strver: 0, head, vtotal, layout: eff_layout, plain: ptr::null() },
-            blob,
-        )
-    }
+    let Some(blob) = ptr::NonNull::new(out) else {
+        return Ok(());
+    };
+    build_block(
+        BlockBuildSource { ent, read_fn: Some(read_fn), nvals, nnull, gcol: 0, grouped: false, dense },
+        BlockBuildMeta { collid: 0, strs: None, strver: 0, head, vtotal, layout: eff_layout, plain: ptr::null() },
+        blob,
+    )
 }
 #[derive(Debug)]
 pub struct SiftCgordBuildGroupedArgs {

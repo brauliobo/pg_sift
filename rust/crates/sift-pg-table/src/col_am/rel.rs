@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_col_build_rel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        sift_pg_base::guard::run_ffi(err, || {
             let layouts = sift_r3_rel_present_layouts_try(&*index);
             let (mut r, mut r_hash) =
                 sift_r3_rel_build_with_try(&*index, McxtRef::from_raw(mcxt.as_ptr()), layouts[0])?;
@@ -124,18 +124,18 @@ pub unsafe fn sift_rs_col_build_rel(
                     let (o, o_hash) =
                         sift_r3_rel_build_with_try(&*index, McxtRef::from_raw(mcxt.as_ptr()), layouts[i])?;
                     if o_hash == hash {
-                        r = o;
-                        r_hash = o_hash;
+                        (r, r_hash) = (o, o_hash);
                         break;
                     }
                 }
             }
-            let stale = stored && r_hash != hash;
-            let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
-            *out_rel = sift_r3_rel_set_status_flags(r, stale, out_flag);
+            *out_rel = sift_r3_rel_set_status_flags(
+                r,
+                stored && r_hash != hash,
+                stored && (flags & SIFT_META_QUARANTINED) != 0,
+            );
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_rekey(
@@ -243,15 +243,14 @@ pub unsafe fn sift_rs_col_plan_memo(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        sift_pg_base::guard::run_ffi(err, || {
             let (cx, plan) = plan_memo_impl()?;
             if !cx.is_null() && !plan_out.is_null() {
                 *plan_out = plan;
             }
             *cx_out = cx;
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_plan_cache_memo(
@@ -260,7 +259,7 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        sift_pg_base::guard::run_ffi(err, || {
             let snap = sift_r3_rel_cache_snap_state();
             let (inval, cid) = (snap.invalidation, snap.command as u32);
             let (xmin, xmax, xcnt) = (snap.xmin as u32, snap.xmax as u32, snap.count as u32);
@@ -320,11 +319,9 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                 }
                 st.cache_seq
             });
-            *epoch_out = epoch;
-            *cx_out = cx;
+            (*epoch_out, *cx_out) = (epoch, cx);
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_col_plan_rel(index: &HostRel, out_rel: *mut *const c_void) -> Result<(), sift_host::SiftError> {

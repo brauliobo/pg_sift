@@ -250,7 +250,7 @@ fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
     }
     hash_bytes(&buf)
 }
-unsafe fn schema_build_c(mcxt: Option<&HostMemCtx>, defs: &[SiftColDef]) -> *mut SiftColSchema {
+fn schema_build_c(mcxt: Option<&HostMemCtx>, defs: &[SiftColDef]) -> *mut SiftColSchema {
     unsafe {
         let n = defs.len();
         let mcxt = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
