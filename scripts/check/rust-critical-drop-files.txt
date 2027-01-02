@@ -32,7 +32,6 @@ rust/crates/sift-pg-agg-exec/src/two/abi.rs
 rust/crates/sift-pg-agg-exec/src/two/cohorts.rs
 rust/crates/sift-pg-agg-exec/src/two/direct.rs
 rust/crates/sift-pg-agg-exec/src/two/exec.rs
-rust/crates/sift-pg-agg-exec/src/two/join_plan.rs
 rust/crates/sift-pg-agg-exec/src/two/ops_exec.rs
 rust/crates/sift-pg-agg-exec/src/two/stored_cost.rs
 rust/crates/sift-pg-agg-exec/src/unnest/leaf.rs
@@ -176,7 +175,6 @@ rust/crates/sift-pg-f2-scope-maint/src/scope/store/pairs_rt.rs
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/pg/delta_keys.rs
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/pg/lin/derived.rs
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/pg/page_patch.rs
-rust/crates/sift-pg-f2-scope-maint/src/scope/store/pg/part_manifest.rs
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/prebuilt_refresh.rs
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/route_rt/member_router.rs
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/slot_rt.rs

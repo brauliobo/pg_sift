@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 import re
 
 from rust_ratchet import growth, read_rows
@@ -164,31 +165,11 @@ CLEANUP_CALLEE = re.compile(
     r"(?:close|free|delete|unlock|release|park|end|reset|destroy|drop|abort|leave|ereport|elog|warn|notice|progress|cleanup|cancel|detach)",
     re.I,
 )
-CRITICAL_DROP_FILES = frozenset({
-    "rust/crates/sift-pg-agg-exec/src/abi/host_shims.rs",
-    "rust/crates/sift-pg-agg-exec/src/filter/eval.rs",
-    "rust/crates/sift-pg-agg-exec/src/pipe/exec.rs",
-    "rust/crates/sift-pg-agg-plan/src/ile/util.rs",
-    "rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan.rs",
-    "rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_compile.rs",
-    "rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/two_level_mat_cte_arm.rs",
-    "rust/crates/sift-pg-col/src/scope/host_a2.rs",
-    "rust/crates/sift-pg-col/src/scope/journal_helpers.rs",
-    "rust/crates/sift-pg-f1/src/leaf/write_buffer_hooks.rs",
-    "rust/crates/sift-pg-f1/src/track/row_changes.rs",
-    "rust/crates/sift-pg-f1/src/track/track.rs",
-    "rust/crates/sift-pg-f2-scope/src/scope/exec/run/execution.rs",
-    "rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_dim.rs",
-    "rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_overlay.rs",
-    "rust/crates/sift-pg-table/src/leaf/lock/tier1.rs",
-    "rust/crates/sift-pg-table/src/leaf/lock_ops.rs",
-    "rust/crates/sift-pg-table/src/leaf/slot_fetch/ops.rs",
-    "rust/crates/sift-pg-table/src/lock/row.rs",
-    "rust/crates/sift-pg-table/src/lock/tier1.rs",
-    "rust/crates/sift-pg-f2-storage/src/manifest/core_f2_wrap_mf.rs",
-    "rust/crates/sift-pg-f2-storage/src/manifest/mf/rt_tail.rs",
-    "rust/crates/sift-pg-runtime/src/root/col/dictcache.rs",
-})
+CRITICAL_DROP_FILES = frozenset(
+    line.strip()
+    for line in (Path(__file__).with_name("rust-critical-drop-files.txt")).read_text().splitlines()
+    if line.strip() and not line.strip().startswith("#")
+)
 CAUGHT = set("pg_try pg_try_call try_pg c_try host_try host_out call_eb call_host call_host_ptr call_host_init host_result! guard guard_with".split())
 CALL_NAME = re.compile(r"(?:(\.)|([A-Z]\w*)::)?\b(\w+!?)(?:::<[^;(){}]*>)?\s*$")
 IMPL = re.compile(r"\b(?:impl|trait)\s*(?:<[^;{}]*?>\s*)?(?:\w+::)*([A-Z]\w*)[^;{}]*\{")
