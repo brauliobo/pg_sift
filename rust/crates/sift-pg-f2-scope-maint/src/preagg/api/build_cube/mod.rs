@@ -601,30 +601,28 @@ impl<'a> CubeBuilder<'a> {
     /// Summarizes the rows of the next granule.
     fn scan(&self, batch: &mut CubeBatch<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
         let desc = &self.source.granules[batch.next as usize];
-        // SAFETY: the caller upholds the same contract; `sift_preagg_refresh_stats` is a backend counter.
+        batch.complete &= sift_preagg_add_granule(
+            batch.cubes,
+            batch.stream.as_mut(),
+            batch.lookup,
+            batch.next,
+            batch.next - batch.start,
+            desc,
+            self.source.input,
+            self.job.spec,
+            &self.columns,
+            self.source.dicts,
+            batch.images.as_mut(),
+        )?;
+        let rows = u64::from(desc.nrows);
+        build.granules_read += 1;
+        build.base_rows_rescanned += rows;
+        build.scanned_bytes += u64::from(desc.data_len);
+        batch.decoded_rows += rows;
+        #[cfg(feature = "testing")]
+        // SAFETY: `sift_preagg_refresh_stats` is a backend counter.
         unsafe {
-            batch.complete &= sift_preagg_add_granule(
-                batch.cubes,
-                batch.stream.as_mut(),
-                batch.lookup,
-                batch.next,
-                batch.next - batch.start,
-                desc,
-                self.source.input,
-                self.job.spec,
-                &self.columns,
-                self.source.dicts,
-                batch.images.as_mut(),
-            )?;
-            let rows = u64::from(desc.nrows);
-            build.granules_read += 1;
-            build.base_rows_rescanned += rows;
-            build.scanned_bytes += u64::from(desc.data_len);
-            batch.decoded_rows += rows;
-            #[cfg(feature = "testing")]
-            {
-                sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
-            }
+            sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
         }
         Ok(())
     }
