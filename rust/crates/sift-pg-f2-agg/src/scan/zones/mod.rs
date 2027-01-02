@@ -275,34 +275,9 @@ pub fn sift_f2_zone_admits(
 ) -> Result<bool, SiftError> {
     zone_admits(&zone_src_pinned(rel, pin), schema, z, g, nrows, exc, phys)
 }
-fn tree_leaves(z: &CSiftColPrune, leaves: &mut [bool]) {
-    unsafe {
-        if z.has_safe_guard && z.safe_col >= 0 {
-            leaves[z.safe_col as usize] = true;
-        }
-        if (!z.sip.is_null() || !z.set.is_null()) && z.key_col >= 0 {
-            leaves[z.key_col as usize] = true;
-        }
-        if z.range_head > 0 {
-            leaves[(z.range_head - 1) as usize] = true;
-        } else {
-            for pred in crate::guard::opt_slice(z.preds, z.npreds.max(0) as usize) {
-                let col = pred.col;
-                if col >= 0 {
-                    leaves[col as usize] = true;
-                }
-            }
-        }
-        for kid in crate::guard::opt_slice(z.kids, z.nkids.max(0) as usize) {
-            tree_leaves(kid, leaves);
-        }
-    }
-}
 pub fn sift_f2_prune_leaves(zones: &[CSiftColPrune], leaves: &mut [bool]) {
     for zone in zones {
-        {
-            tree_leaves(zone, leaves)
-        };
+        zone.mark_leaves(leaves);
     }
 }
 pub fn sift_f2_zones_leaves(s: &sift_abi::HostF2Scan, leaves: &mut [bool]) {

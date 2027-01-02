@@ -132,8 +132,10 @@ impl<'a> GranuleViewRef<'a> {
             return &[];
         }
         // SAFETY: `CGranuleHeader` is immediately followed by `nchunks` `CChunkRef`s.
-        let base = unsafe { (hdr as *const CGranuleHeader).add(1).cast::<CChunkRef>() };
-        unsafe { opt_slice(base, n) }
+        unsafe {
+            let base = (hdr as *const CGranuleHeader).add(1).cast::<CChunkRef>();
+            opt_slice(base, n)
+        }
     }
 
     #[inline]
@@ -203,9 +205,14 @@ impl<'a> PartViewRef<'a> {
     }
 
     #[inline]
+    const fn immutable_part(&self) -> &'a sift_pg_col::host::types::CSiftPart {
+        // SAFETY: the part is open for `'a` and callers only read its immutable header/directory fields.
+        unsafe { self.open.raw().as_ref() }
+    }
+
+    #[inline]
     pub const fn hdr(&self) -> &'a CPartHeaderData {
-        // SAFETY: the part is open for `'a` and its header does not change.
-        unsafe { self.open.raw().as_ref().hdr() }
+        self.immutable_part().hdr()
     }
 
     #[inline]
@@ -240,13 +247,12 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub fn nextlist_pages(&self) -> c_int {
-        // SAFETY: as in `hdr`.
-        unsafe { self.open.raw().as_ref() }.nextlist_pages()
+        self.immutable_part().nextlist_pages()
     }
 
     #[inline]
     pub fn secdir(&self) -> &'a [CSecDirEntry] {
-        unsafe { self.open.raw().as_ref().secdir() }
+        self.immutable_part().secdir()
     }
 
     /// Binary-searches the sorted section directory by `tag`.
@@ -264,22 +270,22 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub fn extents(&self) -> &'a [CExtent] {
-        unsafe { self.open.raw().as_ref().extents() }
+        self.immutable_part().extents()
     }
 
     #[inline]
     pub fn pagestart(&self) -> &'a [u64] {
-        unsafe { self.open.raw().as_ref().pagestart() }
+        self.immutable_part().pagestart()
     }
 
     #[inline]
     pub fn extlist_pages(&self) -> &'a [u32] {
-        unsafe { self.open.raw().as_ref().extlist_pages() }
+        self.immutable_part().extlist_pages()
     }
 
     #[inline]
     pub fn inline_payload(&self) -> &'a [u8] {
-        unsafe { self.open.raw().as_ref().inline_payload().unwrap_or_default() }
+        self.immutable_part().inline_payload().unwrap_or_default()
     }
 
     #[inline]

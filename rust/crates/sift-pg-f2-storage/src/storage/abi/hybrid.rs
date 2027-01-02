@@ -49,6 +49,37 @@ const _: () = {
     assert!(size_of::<CVariantExcSummary>() == size_of::<ExcRaw>());
 };
 
+/// Borrowed slices parsed once from [`CSiftHybridOutGran`].
+#[derive(Copy, Clone, Debug)]
+pub struct HybridOutGranView<'a> {
+    pub rec_bytes: Option<&'a [u8]>,
+    pub tids: &'a [u64],
+    pub excs: &'a [ExcRaw],
+    pub exc_summaries: &'a [CVariantExcSummary],
+    pub range_zones: &'a [RangeZoneRaw],
+    pub tstrides: &'a [TStrideRaw],
+    pub vers: &'a [RowVerRaw],
+    pub rew_pa_bytes: Option<&'a [u8]>,
+    pub rew_pa_hdr: Option<&'a CSiftPreaggSecHdr>,
+    pub rew_skip_bytes: Option<&'a [u8]>,
+    pub derived_bytes: Option<&'a [u8]>,
+}
+
+/// Column-indexed slices borrowed from [`CSiftHybridOutGran`].
+#[derive(Copy, Clone, Debug)]
+pub struct HybridOutGranCols<'a> {
+    pub zones: &'a [ZoneRaw],
+    pub zones_raw: &'a [ZoneRaw],
+    pub out_col_digests: Option<&'a [CTransformColDigest]>,
+}
+
+/// Borrowed view parsed once from [`CSiftHybridCtx`].
+#[derive(Copy, Clone, Debug)]
+pub struct HybridCtxView<'a> {
+    pub range_types: Option<&'a [u32]>,
+    pub spill_file: Option<&'a sift_abi::HostBufFile>,
+}
+
 impl CSiftHybridOutGran {
     #[inline]
     pub const fn nrows(&self) -> usize {
@@ -65,10 +96,54 @@ impl CSiftHybridOutGran {
         !self.rec.is_null()
     }
 
+    /// Parses all self-sized pointer/length pairs of this output granule once.
+    #[inline]
+    pub fn view(&self) -> HybridOutGranView<'_> {
+        let nrows = self.nrows();
+        let pa_len = usize::try_from(self.rew_pa_len).ok();
+        let skip_len = usize::try_from(self.rew_skip_len).ok();
+        let derived_len = usize::try_from(self.derived_len).ok();
+        let hdr_ok = pa_len.is_some_and(|len| {
+            !self.rew_pa_sec.is_null()
+                && len >= size_of::<CSiftPreaggSecHdr>()
+                && (self.rew_pa_sec as usize).is_multiple_of(align_of::<CSiftPreaggSecHdr>())
+        });
+        // SAFETY: each non-null pointer in `CSiftHybridOutGran` points to its paired
+        // count of initialized elements for the lifetime of `&self`.
+        unsafe {
+            HybridOutGranView {
+                rec_bytes: some_slice(self.rec.cast::<u8>(), self.data_len()),
+                tids: some_slice(self.tids, nrows).unwrap_or(&[]),
+                excs: slice_i32(self.excs.cast::<ExcRaw>(), self.nexcs),
+                exc_summaries: slice_i32(self.excs.cast::<CVariantExcSummary>(), self.nexcs),
+                range_zones: slice_i32(self.rz.cast::<RangeZoneRaw>(), self.nrz),
+                tstrides: some_slice(self.tstrides.cast::<TStrideRaw>(), self.ntstrides as usize).unwrap_or(&[]),
+                vers: some_slice(self.vers.cast::<RowVerRaw>(), nrows).unwrap_or(&[]),
+                rew_pa_bytes: pa_len.and_then(|len| some_slice(self.rew_pa_sec.cast::<u8>(), len)),
+                rew_pa_hdr: if hdr_ok { opt_ref(self.rew_pa_sec.cast::<CSiftPreaggSecHdr>()) } else { None },
+                rew_skip_bytes: skip_len.and_then(|len| some_slice(self.rew_skip_sec.cast::<u8>(), len)),
+                derived_bytes: derived_len.and_then(|len| some_slice(self.derived_sec.cast::<u8>(), len)),
+            }
+        }
+    }
+
+    /// Parses column-sized slices (`zones`, `out_col_digests`) for `ncols` columns.
+    #[inline]
+    pub fn cols_view(&self, ncols: usize) -> HybridOutGranCols<'_> {
+        // SAFETY: `zones` and `out_col_digests` are null or point to `ncols` initialized entries for `&self`.
+        unsafe {
+            let zones_raw = some_slice(self.zones.cast::<ZoneRaw>(), ncols).unwrap_or(&[]);
+            HybridOutGranCols {
+                zones: if self.is_pass { &[] } else { zones_raw },
+                zones_raw,
+                out_col_digests: some_slice(self.out_col_digests.cast::<CTransformColDigest>(), ncols),
+            }
+        }
+    }
+
     #[inline]
     pub fn rec_bytes(&self) -> Option<&[u8]> {
-        // SAFETY: `rec` is null or points to `gd.data_len` initialized bytes for `&self`.
-        unsafe { some_slice(self.rec.cast::<u8>(), self.data_len()) }
+        self.view().rec_bytes
     }
 
     #[inline]
@@ -78,92 +153,67 @@ impl CSiftHybridOutGran {
 
     #[inline]
     pub fn tids(&self) -> &[u64] {
-        // SAFETY: `tids` is null or points to `gd.nrows` initialized `u64` entries for `&self`.
-        unsafe { some_slice(self.tids, self.nrows()) }.unwrap_or(&[])
+        self.view().tids
     }
 
     #[inline]
     pub fn zones(&self, ncols: usize) -> &[ZoneRaw] {
-        if self.is_pass {
-            return &[];
-        }
-        self.zones_raw(ncols)
+        self.cols_view(ncols).zones
     }
 
     #[inline]
     pub fn zones_raw(&self, ncols: usize) -> &[ZoneRaw] {
-        // SAFETY: `zones` is null or points to `ncols` initialized `ZoneRaw` entries for `&self`.
-        unsafe { some_slice(self.zones.cast::<ZoneRaw>(), ncols) }.unwrap_or(&[])
+        self.cols_view(ncols).zones_raw
     }
 
     #[inline]
     pub fn excs(&self) -> &[ExcRaw] {
-        // SAFETY: `excs` is null or points to `nexcs` initialized `ExcRaw` entries for `&self`.
-        unsafe { slice_i32(self.excs.cast::<ExcRaw>(), self.nexcs) }
+        self.view().excs
     }
 
     #[inline]
     pub fn exc_summaries(&self) -> &[CVariantExcSummary] {
-        // SAFETY: `excs` is null or points to `nexcs` initialized `CVariantExcSummary` entries for `&self`.
-        unsafe { slice_i32(self.excs.cast::<CVariantExcSummary>(), self.nexcs) }
+        self.view().exc_summaries
     }
 
     #[inline]
     pub fn range_zones(&self) -> &[RangeZoneRaw] {
-        // SAFETY: `rz` is null or points to `nrz` initialized `RangeZoneRaw` entries for `&self`.
-        unsafe { slice_i32(self.rz.cast::<RangeZoneRaw>(), self.nrz) }
+        self.view().range_zones
     }
 
     #[inline]
     pub fn tstrides(&self) -> &[TStrideRaw] {
-        // SAFETY: `tstrides` is null or points to `ntstrides` initialized `TStrideRaw` entries for `&self`.
-        unsafe { some_slice(self.tstrides.cast::<TStrideRaw>(), self.ntstrides as usize) }.unwrap_or(&[])
+        self.view().tstrides
     }
 
     #[inline]
     pub fn vers(&self) -> &[RowVerRaw] {
-        // SAFETY: `vers` is null or points to `gd.nrows` initialized `RowVerRaw` entries for `&self`.
-        unsafe { some_slice(self.vers.cast::<RowVerRaw>(), self.nrows()) }.unwrap_or(&[])
+        self.view().vers
     }
 
     #[inline]
     pub fn out_col_digests(&self, ncols: usize) -> Option<&[CTransformColDigest]> {
-        // SAFETY: `out_col_digests` is null or points to `ncols` initialized digests for `&self`.
-        unsafe { some_slice(self.out_col_digests.cast::<CTransformColDigest>(), ncols) }
+        self.cols_view(ncols).out_col_digests
     }
 
     #[inline]
     pub fn rew_pa_bytes(&self) -> Option<&[u8]> {
-        let len = usize::try_from(self.rew_pa_len).ok()?;
-        // SAFETY: `rew_pa_sec` is null or points to `rew_pa_len` initialized bytes for `&self`.
-        unsafe { some_slice(self.rew_pa_sec.cast::<u8>(), len) }
+        self.view().rew_pa_bytes
     }
 
     #[inline]
     pub fn rew_pa_hdr(&self) -> Option<&CSiftPreaggSecHdr> {
-        let len = usize::try_from(self.rew_pa_len).ok()?;
-        if self.rew_pa_sec.is_null()
-            || len < size_of::<CSiftPreaggSecHdr>()
-            || !(self.rew_pa_sec as usize).is_multiple_of(align_of::<CSiftPreaggSecHdr>())
-        {
-            return None;
-        }
-        // SAFETY: non-null, aligned, and `rew_pa_len` covers `CSiftPreaggSecHdr`.
-        unsafe { opt_ref(self.rew_pa_sec.cast::<CSiftPreaggSecHdr>()) }
+        self.view().rew_pa_hdr
     }
 
     #[inline]
     pub fn rew_skip_bytes(&self) -> Option<&[u8]> {
-        let len = usize::try_from(self.rew_skip_len).ok()?;
-        // SAFETY: `rew_skip_sec` is null or points to `rew_skip_len` initialized bytes for `&self`.
-        unsafe { some_slice(self.rew_skip_sec.cast::<u8>(), len) }
+        self.view().rew_skip_bytes
     }
 
     #[inline]
     pub fn derived_bytes(&self) -> Option<&[u8]> {
-        let len = usize::try_from(self.derived_len).ok()?;
-        // SAFETY: `derived_sec` is null or points to `derived_len` initialized bytes for `&self`.
-        unsafe { some_slice(self.derived_sec.cast::<u8>(), len) }
+        self.view().derived_bytes
     }
 }
 
@@ -179,9 +229,20 @@ impl<'a> CSiftHybridCtx<'a> {
     }
 
     #[inline]
+    pub fn view(&self) -> HybridCtxView<'_> {
+        // SAFETY: `range_types` is null or points to `spec.ncols` OIDs, and `spill_file`
+        // is null or points to an open `HostBufFile` for `&self`.
+        unsafe {
+            HybridCtxView {
+                range_types: some_slice(self.range_types, self.ncols()),
+                spill_file: opt_ref(self.spill_file),
+            }
+        }
+    }
+
+    #[inline]
     pub fn range_types(&self) -> Option<&[u32]> {
-        // SAFETY: `range_types` is null or points to `spec.ncols` initialized OIDs for `&self`.
-        unsafe { some_slice(self.range_types, self.ncols()) }
+        self.view().range_types
     }
 
     #[inline]
@@ -191,8 +252,7 @@ impl<'a> CSiftHybridCtx<'a> {
 
     #[inline]
     pub fn spill_file(&self) -> Option<&sift_abi::HostBufFile> {
-        // SAFETY: `spill_file` is null or points to an open `HostBufFile` for `&self`.
-        unsafe { opt_ref(self.spill_file) }
+        self.view().spill_file
     }
 
     #[inline]

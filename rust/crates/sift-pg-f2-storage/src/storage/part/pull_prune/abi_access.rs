@@ -99,6 +99,45 @@ const _: () = {
     assert!(offset_of!(CSiftF2PullPrune, dm_hi) == 3608);
 };
 
+#[derive(Copy, Clone, Debug)]
+struct DaymaskView<'a> {
+    grans: &'a [SiftDaymaskGran],
+    payload: &'a [u8],
+}
+
+#[derive(Copy, Clone, Debug)]
+struct ColPruneView<'a> {
+    preds: &'a [CColPred],
+    kids: &'a [CSiftColPrune],
+    set_keys: &'a [i64],
+}
+
+#[derive(Copy, Clone, Debug)]
+struct LazyGranuleView<'a> {
+    part: Option<&'a CSiftPart>,
+    loaded: &'a [bool],
+    rec_bytes: Option<&'a [u8]>,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct PullPruneView<'a> {
+    index: Option<&'a HostRel>,
+    part: Option<&'a CSiftPart>,
+    preds: &'a [CColPred],
+    elems: &'a [CColPred],
+    elem_dict_none: &'a [bool],
+    zone_tests: &'a [CSiftColPrune],
+    exc: &'a [CVariantExcSummary],
+    patch: &'a [CVariantExcSummary],
+    cf_ok: &'a [bool],
+    active_cf: &'a [CSiftCfiltPred],
+    spans: &'a [[u32; 2]],
+    daymask: Option<&'a CSiftDaymask>,
+    router: Option<&'a sift_abi::handles::SiftScopeRouter>,
+    zones_section: Option<&'a CSecDirEntry>,
+    granule_dir: &'a [CGranuleDesc],
+}
+
 impl CSiftDaymask {
     #[inline]
     pub const fn col_idx(&self) -> c_int {
@@ -116,9 +155,19 @@ impl CSiftDaymask {
     }
 
     #[inline]
+    fn view(&self) -> DaymaskView<'_> {
+        // SAFETY: `grans` and `payload` are null or valid for `ngranules` / `payload_len` elements for `&self`.
+        unsafe {
+            DaymaskView {
+                grans: some_slice(self.grans.cast::<SiftDaymaskGran>(), self.ngranules as usize).unwrap_or(&[]),
+                payload: some_slice(self.payload, self.payload_len as usize).unwrap_or(&[]),
+            }
+        }
+    }
+
+    #[inline]
     pub fn grans(&self) -> &[SiftDaymaskGran] {
-        // SAFETY: `grans` is null or points to `ngranules` initialized `SiftDaymaskGran` entries for `&self`.
-        unsafe { some_slice(self.grans.cast::<SiftDaymaskGran>(), self.ngranules as usize) }.unwrap_or(&[])
+        self.view().grans
     }
 
     #[inline]
@@ -128,8 +177,7 @@ impl CSiftDaymask {
 
     #[inline]
     pub fn payload(&self) -> &[u8] {
-        // SAFETY: `payload` is null or points to `payload_len` initialized bytes for `&self`.
-        unsafe { some_slice(self.payload, self.payload_len as usize) }.unwrap_or(&[])
+        self.view().payload
     }
 
     /// Reinterprets this `SiftDaymask` view as [`SiftDaymaskC`], which shares the identical C-ABI layout.
@@ -148,21 +196,30 @@ impl CSiftDaymask {
 
 impl CSiftColPrune {
     #[inline]
+    fn view(&self) -> ColPruneView<'_> {
+        // SAFETY: `preds`, `kids`, and `set` are null or valid for their paired counts for `&self`.
+        unsafe {
+            ColPruneView {
+                preds: slice_i32(self.preds, self.npreds),
+                kids: slice_i32(self.kids, self.nkids),
+                set_keys: some_slice(self.set, self.nset as usize).unwrap_or(&[]),
+            }
+        }
+    }
+
+    #[inline]
     pub fn preds(&self) -> &[CColPred] {
-        // SAFETY: `preds` is null or points to `npreds` initialized `CColPred` entries for `&self`.
-        unsafe { slice_i32(self.preds, self.npreds) }
+        self.view().preds
     }
 
     #[inline]
     pub fn kids(&self) -> &[CSiftColPrune] {
-        // SAFETY: `kids` is null or points to `nkids` initialized `CSiftColPrune` entries for `&self`.
-        unsafe { slice_i32(self.kids, self.nkids) }
+        self.view().kids
     }
 
     #[inline]
     pub fn set_keys(&self) -> &[i64] {
-        // SAFETY: `set` is null or points to `nset` initialized `i64` keys for `&self`.
-        unsafe { some_slice(self.set, self.nset as usize) }.unwrap_or(&[])
+        self.view().set_keys
     }
 
     #[inline]
@@ -215,9 +272,20 @@ impl CSiftColPrune {
 
 impl CSiftLazyGranule {
     #[inline]
+    fn view(&self) -> LazyGranuleView<'_> {
+        // SAFETY: `part`, `loaded`, and `rec` are null or valid for `nchunks` / `gd.data_len` elements for `&self`.
+        unsafe {
+            LazyGranuleView {
+                part: opt_ref(self.part),
+                loaded: some_slice(self.loaded, self.nchunks as usize).unwrap_or(&[]),
+                rec_bytes: some_slice(self.rec.cast::<u8>(), self.gd.data_len as usize),
+            }
+        }
+    }
+
+    #[inline]
     pub fn part(&self) -> Option<&CSiftPart> {
-        // SAFETY: `part` is null or points to a valid `CSiftPart` for `&self`.
-        unsafe { opt_ref(self.part) }
+        self.view().part
     }
 
     #[inline]
@@ -232,8 +300,7 @@ impl CSiftLazyGranule {
 
     #[inline]
     pub fn loaded(&self) -> &[bool] {
-        // SAFETY: `loaded` is null or points to `nchunks` initialized booleans for `&self`.
-        unsafe { some_slice(self.loaded, self.nchunks as usize) }.unwrap_or(&[])
+        self.view().loaded
     }
 
     #[inline]
@@ -249,77 +316,92 @@ impl CSiftLazyGranule {
 
     #[inline]
     pub fn rec_bytes(&self) -> Option<&[u8]> {
-        // SAFETY: `rec` is null or points to `gd.data_len` initialized bytes for `&self`.
-        unsafe { some_slice(self.rec.cast::<u8>(), self.gd.data_len as usize) }
+        self.view().rec_bytes
     }
 }
 
 impl CSiftF2PullPrune {
     #[inline]
+    fn view(&self) -> PullPruneView<'_> {
+        let active_cf_ptr = if !self.part_cf.is_null() { self.part_cf } else { self.cf };
+        // SAFETY: each non-null pointer in `CSiftF2PullPrune` points to its paired
+        // count of initialized elements for the lifetime of `&self`.
+        unsafe {
+            let part = opt_ref(self.part);
+            let ng = part.map_or(0, |p| p.hdr().ngranules as usize);
+            PullPruneView {
+                index: opt_ref(self.index),
+                part,
+                preds: slice_i32(self.pred, self.npred),
+                elems: slice_i32(self.elem, self.nelem),
+                elem_dict_none: slice_i32(self.elem_dict_none, self.nelem),
+                zone_tests: slice_i32(self.zone_tests, self.nzone_tests),
+                exc: slice_i32(self.exc, self.nexc),
+                patch: slice_i32(self.patch, self.npatch),
+                cf_ok: slice_i32(self.cf_ok, self.npred),
+                active_cf: slice_i32(active_cf_ptr, self.npred),
+                spans: slice_i32(self.spans.items, self.nspans),
+                daymask: opt_ref(self.daymask),
+                router: opt_ref(self.router.cast()),
+                zones_section: opt_ref(self.zs),
+                granule_dir: some_slice(self.dir, ng).unwrap_or(&[]),
+            }
+        }
+    }
+
+    #[inline]
     pub fn index(&self) -> Option<&HostRel> {
-        // SAFETY: `index` is null or points to an open `HostRel` for `&self`.
-        unsafe { opt_ref(self.index) }
+        self.view().index
     }
 
     #[inline]
     pub fn part(&self) -> Option<&CSiftPart> {
-        // SAFETY: `part` is null or points to an open `CSiftPart` for `&self`.
-        unsafe { opt_ref(self.part) }
+        self.view().part
     }
 
     #[inline]
     pub fn preds(&self) -> &[CColPred] {
-        // SAFETY: `pred` is null or points to `npred` initialized `CColPred` entries for `&self`.
-        unsafe { slice_i32(self.pred, self.npred) }
+        self.view().preds
     }
 
     #[inline]
     pub fn elems(&self) -> &[CColPred] {
-        // SAFETY: `elem` is null or points to `nelem` initialized `CColPred` entries for `&self`.
-        unsafe { slice_i32(self.elem, self.nelem) }
+        self.view().elems
     }
 
     #[inline]
     pub fn elem_dict_none(&self) -> &[bool] {
-        // SAFETY: `elem_dict_none` is null or points to `nelem` initialized booleans for `&self`.
-        unsafe { slice_i32(self.elem_dict_none, self.nelem) }
+        self.view().elem_dict_none
     }
 
     #[inline]
     pub fn zone_tests(&self) -> &[CSiftColPrune] {
-        // SAFETY: `zone_tests` is null or points to `nzone_tests` initialized `CSiftColPrune` entries for `&self`.
-        unsafe { slice_i32(self.zone_tests, self.nzone_tests) }
+        self.view().zone_tests
     }
 
     #[inline]
     pub fn exc(&self) -> &[CVariantExcSummary] {
-        // SAFETY: `exc` is null or points to `nexc` initialized `CVariantExcSummary` entries for `&self`.
-        unsafe { slice_i32(self.exc, self.nexc) }
+        self.view().exc
     }
 
     #[inline]
     pub fn patch(&self) -> &[CVariantExcSummary] {
-        // SAFETY: `patch` is null or points to `npatch` initialized `CVariantExcSummary` entries for `&self`.
-        unsafe { slice_i32(self.patch, self.npatch) }
+        self.view().patch
     }
 
     #[inline]
     pub fn cf_ok(&self) -> &[bool] {
-        // SAFETY: `cf_ok` is null or points to `npred` initialized booleans for `&self`.
-        unsafe { slice_i32(self.cf_ok, self.npred) }
+        self.view().cf_ok
     }
 
     #[inline]
     pub fn active_cf(&self) -> &[CSiftCfiltPred] {
-        let ptr = if !self.part_cf.is_null() { self.part_cf } else { self.cf };
-        // SAFETY: `part_cf`/`cf` is null or points to `npred` initialized `CSiftCfiltPred` entries for `&self`.
-        unsafe { slice_i32(ptr, self.npred) }
+        self.view().active_cf
     }
 
     #[inline]
     pub fn spans(&self) -> &[[u32; 2]] {
-        // SAFETY: `spans.items` is null or points to `nspans` initialized `[u32; 2]` spans for `&self`.
-        unsafe { slice_i32(self.spans.items, self.nspans) }
+        self.view().spans
     }
 
     #[inline]
@@ -330,29 +412,22 @@ impl CSiftF2PullPrune {
 
     #[inline]
     pub fn daymask(&self) -> Option<&CSiftDaymask> {
-        // SAFETY: `daymask` is null or points to a valid `CSiftDaymask` for `&self`.
-        unsafe { opt_ref(self.daymask) }
+        self.view().daymask
     }
 
     #[inline]
     pub fn router(&self) -> Option<&sift_abi::handles::SiftScopeRouter> {
-        // SAFETY: `router` is null or points to a valid `SiftScopeRouter` for `&self`.
-        unsafe { opt_ref(self.router.cast()) }
+        self.view().router
     }
 
     #[inline]
     pub fn zones_section(&self) -> Option<&CSecDirEntry> {
-        // SAFETY: `zs` is null or points to a valid `CSecDirEntry` for `&self`.
-        unsafe { opt_ref(self.zs) }
+        self.view().zones_section
     }
 
     #[inline]
     pub fn granule_dir(&self) -> &[CGranuleDesc] {
-        let Some(part) = self.part() else {
-            return &[];
-        };
-        // SAFETY: `dir` is null or points to `part.hdr().ngranules` initialized `CGranuleDesc` entries for `&self`.
-        unsafe { some_slice(self.dir, part.hdr().ngranules as usize) }.unwrap_or(&[])
+        self.view().granule_dir
     }
 
     #[inline]
@@ -367,11 +442,12 @@ impl CSiftF2PullPrune {
             return None;
         }
         let ng = self.part()?.hdr().ngranules as usize;
-        // SAFETY: `zones` is null or points to `npred + nelem` zone-array pointers for `&self`.
-        let slots = unsafe { some_slice(self.zones, total) }?;
-        let zk = *slots.get(pred_or_elem_idx)?;
-        // SAFETY: each non-null `zones[k]` points to `ng` initialized `CZone` entries for `&self`.
-        unsafe { some_slice(zk.cast_const(), ng) }?.get(g as usize)
+        // SAFETY: `zones` is null or points to `npred + nelem` zone-array pointers, each
+        // null or pointing to `ng` initialized `CZone` entries for `&self`.
+        unsafe {
+            let zk = *some_slice(self.zones, total)?.get(pred_or_elem_idx)?;
+            some_slice(zk.cast_const(), ng)?.get(g as usize)
+        }
     }
 
     #[inline]

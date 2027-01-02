@@ -19,10 +19,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let npred = prr.npred;
         let pred = prr.pred;
         let nelem = prr.nelem;
-        let elem = prr.elem;
         let nzt = prr.nzone_tests;
-        let zt = prr.zone_tests;
-        let tests = sift_pg_base::guard::opt_slice(zt.cast::<super::abi::CSiftColPrune>(), nzt.max(0) as usize);
         let nleaf = npred + nelem;
         prr.part = part;
         prr.zs = if nzt > 0 { sift_f2d_part_section(part, SEC_ZONES) } else { ptr::null() };
@@ -39,8 +36,10 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let dm = sift_f2d_pin_daymask_try(index, pin)?;
             let dm_p = dm.map_or(ptr::null(), ptr::from_ref).cast::<CSiftDaymask>();
             prr.daymask = dm_p;
-            if !dm_p.is_null() && npred > 0 {
-                let dm_col = c_int::from((&*dm_p).col);
+            if let Some(dmr) = prr.daymask()
+                && npred > 0
+            {
+                let dm_col = dmr.col_idx();
                 let mut dm_use = false;
                 let mut dm_lo = 0i64;
                 let mut dm_hi = 0i64;
@@ -67,19 +66,16 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let sch = schema_of(index)?;
         let sc_ncols = sch.ncols_raw();
         let mut pruned_leaf = vec![false; sc_ncols.max(1) as usize];
-        let predicates = sift_pg_base::guard::opt_slice(pred, npred as usize);
-        let elements = sift_pg_base::guard::opt_slice(elem, nelem as usize);
-        let leaves = predicates.iter().chain(elements).map(|p| p.col);
-        for col in leaves.clone() {
+        for col in prr.preds().iter().chain(prr.elems()).map(|p| p.col) {
             if col >= 0 && (col as usize) < pruned_leaf.len() {
                 pruned_leaf[col as usize] = true;
             }
         }
-        if nzt > 0 {
-            (crate::host::bindings().agg.sift_f2_prune_leaves)(tests, &mut pruned_leaf);
+        for z in prr.zone_tests() {
+            z.mark_leaves(&mut pruned_leaf);
         }
-        if !prr.daymask.is_null() {
-            let dm_col = usize::from((&*prr.daymask).col);
+        if let Some(dmr) = prr.daymask() {
+            let dm_col = dmr.col_usize();
             if dm_col < pruned_leaf.len() {
                 pruned_leaf[dm_col] = true;
             }
@@ -115,6 +111,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.npatch = patches.len() as c_int;
         let zone_slots = sift_pg_base::guard::opt_slice_mut(zones, nleaf as usize);
         let by_leaf = sift_pg_base::guard::opt_slice_mut(zbl, part_ncols as usize);
+        let leaves = prr.preds().iter().chain(prr.elems()).map(|p| p.col);
         for (slot, leaf) in zone_slots.iter_mut().zip(leaves) {
             let zp = crate::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf)?
                 .map_or(ptr::null_mut(), |zones| zones.as_ptr().cast_mut());
@@ -125,7 +122,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         if !zbl.is_null() {
             let mut leaves = vec![false; part_ncols.max(1) as usize];
-            (crate::host::bindings().agg.sift_f2_prune_leaves)(tests, &mut leaves);
+            for z in prr.zone_tests() {
+                z.mark_leaves(&mut leaves);
+            }
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && by_leaf[leaf].is_null() {
                     let zp = crate::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin, leaf as c_int)?
@@ -136,6 +135,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         let edn = alloc_typed::<bool>(nelem.max(1) as usize, true)?;
         prr.elem_dict_none = edn;
+        let elements = prr.elems();
         for (element, slot) in elements.iter().zip(sift_pg_base::guard::opt_slice_mut(edn, elements.len())) {
             sift_f2d_elem_dict_none_try(index, part, element, slot)?;
         }
@@ -164,22 +164,21 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             })?;
         }
         prr.nspans = nspans;
-        let items = prr.spans.items;
         let mut kept = 0u32;
-        for &sp in sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) {
+        for &sp in prr.spans() {
             kept += sp[1] - sp[0];
         }
         stats.granules_key_skipped += i64::from(ng - kept);
-        let router = prr.router;
-        if !router.is_null() {
+        if let Some(router) = prr.router() {
+            let rptr = router.as_ptr();
             nspans = crate::f2::storage::cube::scope::sift_scope_router_filter_spans(
-                router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                rptr.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
                 pgen,
-                sift_pg_base::view::counted_mut(items, nspans),
+                prr.spans_mut(),
             );
             prr.nspans = nspans;
             let mut after = 0u32;
-            for &sp in sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) {
+            for &sp in prr.spans() {
                 after += sp[1] - sp[0];
             }
             stats.granules_router_skipped += i64::from(kept - after);
@@ -234,14 +233,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_pull_prune_range(prr: &mut CSiftF2PullPrune, lo: u32, hi: u32) {
-    let nspans = prr.nspans.max(0) as usize;
-    let items = prr.spans.items;
-    let sp =
-        if nspans == 0 || items.is_null() { &[] } else { unsafe { sift_pg_base::guard::opt_slice(items, nspans) } };
-    prr.span = sp.partition_point(|s| s[1] <= lo) as c_int;
-    prr.next = lo;
-    prr.end = hi;
+pub fn sift_f2_pull_prune_range(prr: &mut CSiftF2PullPrune, lo: u32, hi: u32) {
+    prr.set_range(lo, hi);
 }
 pub(super) fn zones_rule_out(
     pr: &CSiftF2PullPrune,
@@ -251,24 +244,28 @@ pub(super) fn zones_rule_out(
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let cols = schema_of(&*pr.index)?.cols_ptr();
+        let Some(index) = pr.index() else {
+            return Ok(false);
+        };
+        let cols = schema_of(index)?.cols_ptr();
         let npred = pr.npred;
-        let pred = pr.pred;
-        let elem = pr.elem;
-        let zones = sift_pg_base::guard::opt_slice(pr.zones, (from + n) as usize);
+        let preds = pr.preds();
+        let elems = pr.elems();
         let psets = pr.psets.cast::<u8>();
         for k in from..(from + n) {
-            let p = if k < npred { pred.add(k as usize) } else { elem.add((k - npred) as usize) };
-            let zk = zones[k as usize];
-            if zk.is_null() {
+            let p = if k < npred {
+                preds.get(k as usize)
+            } else {
+                elems.get((k - npred) as usize)
+            };
+            let (Some(pr_ref), Some(zone)) = (p, pr.zone_for_granule(k as usize, g)) else {
                 continue;
-            }
-            let pr_ref = &*p;
-            let exc = pr_has_exc(pr, g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
+            };
+            let exc = pr.has_exc(g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
             let cdef = cols.add(pr_ref.col as usize).cast();
             let pset = psets.add((k as usize) * SIFT_PRED_SET_SIZE).cast();
             let mut verdict: c_int = 0;
-            sift_f2d_zone_verdict_try(cdef, p, zk.add(g as usize), nrows, exc, pset, &mut verdict)?;
+            sift_f2d_zone_verdict_try(cdef, ptr::from_ref(pr_ref), ptr::from_ref(zone), nrows, exc, pset, &mut verdict)?;
             if verdict == Z_NONE {
                 return Ok(true);
             }
@@ -289,19 +286,14 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
         let part = prr.part;
         let pgen =
             sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?.part_gen();
-        let dir = prr.dir;
         let npred = prr.npred;
-        let pred = prr.pred;
-        let zones = prr.zones;
         let skip = prr.skip;
         let sq = prr.sq;
         let index = prr.index;
-        let dm = prr.daymask;
         let dm_use = prr.dm_use;
         let dm_lo = prr.dm_lo;
         let dm_hi = prr.dm_hi;
         let nzt = prr.nzone_tests;
-        let zs = prr.zs;
         let zbl = prr.zone_by_leaf.cast::<*const CZone>();
         loop {
             let span = prr.span;
@@ -330,43 +322,43 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 stats.granules_router_skipped += 1;
                 continue;
             }
-            let nrows = u32::from((*dir.add(at as usize)).nrows);
+            let nrows = u32::from(prr.granule_desc(at).map_or(0, |d| d.nrows));
             let mut zskip = zones_rule_out(prr, 0, npred, at, nrows)?;
-            if !zskip && dm_use && !dm.is_null() {
-                let dm_col = c_int::from((&*dm).col);
-                if !pr_has_exc(prr, at, dm_col, true)
-                    && !pr_has_exc(prr, at, dm_col, false)
-                    && !crate::f2::storage::meta::daymask::sift_daymask_overlaps(
-                        dm.cast::<crate::storage::meta::daymask::SiftDaymaskC>().as_ref(),
-                        at,
-                        dm_lo,
-                        dm_hi,
-                    )
+            if !zskip
+                && dm_use
+                && let Some(dmr) = prr.daymask()
+            {
+                let dm_col = dmr.col_idx();
+                if !prr.has_exc(at, dm_col, true)
+                    && !prr.has_exc(at, dm_col, false)
+                    && !dmr.overlaps(at, dm_lo, dm_hi)
                 {
                     zskip = true;
                 }
             }
             if !zskip
                 && nzt > 0
-                && let Some(dmr) = dm.as_ref()
+                && let Some(dmr) = prr.daymask()
                 && subgran::daymask_zone_tests_skip(prr, dmr, at)
             {
                 zskip = true;
             }
             if !zskip && nzt > 0 {
-                let view = prr.view();
-                let schema = schema_of(view.index)?;
+                let Some(idx_ref) = prr.index() else {
+                    break;
+                };
+                let schema = schema_of(idx_ref)?;
                 zskip = sift_pg_base::pg::pg_try_call(|| {
                     (crate::host::bindings().agg.sift_f2_prune_exclude_part)(
-                        view.index,
-                        view.zone_tests,
+                        idx_ref,
+                        prr.zone_tests(),
                         &*ptr::from_ref(schema).cast(),
                         &*part,
-                        zs.cast::<crate::storage::abi::base::CSecDirEntry>().as_ref(),
+                        prr.zones_section(),
                         sift_pg_base::guard::opt_slice(zbl.cast(), usize::from((&*part).hdr().ncols)),
                         at,
                         nrows,
-                        view.exc,
+                        prr.exc(),
                     )
                 })??;
             }
@@ -380,12 +372,13 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     if sqk.is_null() {
                         continue;
                     }
-                    let p = &*pred.add(k);
-                    if pr_has_exc(prr, at, p.col, p.op == (SIFT_COL_CMP_KEY_EXISTS as i32)) {
+                    let Some(p) = prr.preds().get(k) else {
+                        continue;
+                    };
+                    if prr.has_exc(at, p.col, p.op == (SIFT_COL_CMP_KEY_EXISTS as i32)) {
                         continue;
                     }
-                    let zk = *zones.add(k);
-                    let no_nulls = !zk.is_null() && (*zk.add(at as usize)).nnull == 0;
+                    let no_nulls = prr.zone_for_granule(k, at).is_some_and(|z| z.nnull == 0);
                     let mut kind: c_int = 0;
                     let mut res: c_int = 0;
                     sift_f2d_skip_probe_kind_try(
