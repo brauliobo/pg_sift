@@ -1,5 +1,5 @@
 pub use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 pub use sift_f2_part::meta_mstats_abi_types::{
     SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST, SIFT_MCOL_IS_HASH,
@@ -106,6 +106,82 @@ pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
 const fn range_ok(off: u64, sz: u64, total: u64) -> bool {
     off <= total && sz <= total - off
 }
+fn mstats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftMStatsC, &'static CStr> {
+    let len = bytes.len() as u64;
+    if bytes.len() < core::mem::size_of::<SiftMStatsHdr>() {
+        return Err(c"the mergeable statistics are shorter than their header");
+    }
+    // SAFETY: length >= `size_of::<SiftMStatsHdr>()` verified above.
+    let hdr = unsafe { ptr::read_unaligned(bytes.as_ptr().cast::<SiftMStatsHdr>()) };
+    if hdr.magic != SIFT_MSTATS_MAGIC || hdr.version != SIFT_MSTATS_VERSION {
+        return Err(c"the mergeable statistics have another magic or version");
+    }
+    if hdr.flags != 0 {
+        return Err(c"the mergeable statistics have flags this build does not know");
+    }
+    if hdr.ncols != ncols || (ngranules != 0 && hdr.ngranules != ngranules) {
+        return Err(c"the mergeable statistics are of another schema or part than the one read");
+    }
+    if usize::from(hdr.njoints) > SIFT_MSTATS_JOINT_MAX {
+        return Err(c"the mergeable statistics have more joint pairs than allowed");
+    }
+    let dir_end = (core::mem::size_of::<SiftMStatsHdr>() as u64)
+        + u64::from(hdr.ncols) * (core::mem::size_of::<SiftMStatsCol>() as u64)
+        + u64::from(hdr.njoints) * (core::mem::size_of::<SiftMStatsJoint>() as u64);
+    if dir_end > len {
+        return Err(c"the mergeable statistics directory extends past the section");
+    }
+    let cols_off = core::mem::size_of::<SiftMStatsHdr>();
+    let joints_off = cols_off + usize::from(hdr.ncols) * core::mem::size_of::<SiftMStatsCol>();
+    let local = SiftMStatsC {
+        base: bytes.as_ptr(),
+        len,
+        hdr,
+        cols: bytes[cols_off..].as_ptr(),
+        joints: bytes[joints_off..].as_ptr(),
+    };
+    for c in 0..usize::from(hdr.ncols) {
+        let mc = sift_mstats_col_get(Some(&local), c as i32);
+        if usize::from(mc.n_mcv) > SIFT_MSTATS_MCV_MAX
+            || (mc.n_hist != 0 && usize::from(mc.n_hist) != SIFT_MSTATS_HIST_BINS)
+        {
+            return Err(c"the mergeable statistics have invalid MCV or histogram counts");
+        }
+        if (mc.flags & SIFT_MCOL_HAS_NDV) != 0
+            && (u64::from(mc.ndv_off) < dir_end || !range_ok(u64::from(mc.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len))
+        {
+            return Err(c"the mergeable statistics NDV sketch lies outside the section");
+        }
+        if (mc.flags & SIFT_MCOL_HAS_MCV) != 0
+            && mc.n_mcv > 0
+            && (u64::from(mc.mcv_off) < dir_end
+                || !range_ok(
+                    u64::from(mc.mcv_off),
+                    u64::from(mc.n_mcv) * (core::mem::size_of::<SiftMStatsMcv>() as u64),
+                    len,
+                ))
+        {
+            return Err(c"the mergeable statistics MCV list lies outside the section");
+        }
+        if (mc.flags & SIFT_MCOL_HAS_HIST) != 0
+            && mc.n_hist > 0
+            && (u64::from(mc.hist_off) < dir_end
+                || !range_ok(u64::from(mc.hist_off), (u64::from(mc.n_hist) + 1) * 8, len))
+        {
+            return Err(c"the mergeable statistics histogram lies outside the section");
+        }
+    }
+    for j in 0..usize::from(hdr.njoints) {
+        let mj = sift_mstats_joint_get(&local, j as i32);
+        if mj.col_a >= hdr.ncols || mj.col_b >= hdr.ncols || mj.col_a == mj.col_b {
+            return Err(c"the mergeable statistics joint pair names an invalid column");
+        }
+        if u64::from(mj.ndv_off) < dir_end || !range_ok(u64::from(mj.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len) {
+            return Err(c"the mergeable statistics joint NDV sketch lies outside the section");
+        }
+    }
+    Ok(local)
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_open(
     blob: *const c_void,
@@ -114,78 +190,19 @@ pub unsafe extern "C" fn sift_mstats_open(
     ngranules: u32,
     ms: *mut SiftMStatsC,
 ) -> *const c_char {
-    unsafe {
-        if blob.is_null() || (len as usize) < core::mem::size_of::<SiftMStatsHdr>() {
-            return c"the mergeable statistics are shorter than their header".as_ptr();
-        }
-        let hdr = ptr::read_unaligned(blob.cast::<SiftMStatsHdr>());
-        if hdr.magic != SIFT_MSTATS_MAGIC || hdr.version != SIFT_MSTATS_VERSION {
-            return c"the mergeable statistics have another magic or version".as_ptr();
-        }
-        if hdr.flags != 0 {
-            return c"the mergeable statistics have flags this build does not know".as_ptr();
-        }
-        if hdr.ncols != ncols || (ngranules != 0 && hdr.ngranules != ngranules) {
-            return c"the mergeable statistics are of another schema or part than the one read".as_ptr();
-        }
-        if usize::from(hdr.njoints) > SIFT_MSTATS_JOINT_MAX {
-            return c"the mergeable statistics have more joint pairs than allowed".as_ptr();
-        }
-        let dir_end = (core::mem::size_of::<SiftMStatsHdr>() as u64)
-            + u64::from(hdr.ncols) * (core::mem::size_of::<SiftMStatsCol>() as u64)
-            + u64::from(hdr.njoints) * (core::mem::size_of::<SiftMStatsJoint>() as u64);
-        if dir_end > len {
-            return c"the mergeable statistics directory extends past the section".as_ptr();
-        }
-        let base = blob.cast::<u8>();
-        let cols = base.add(core::mem::size_of::<SiftMStatsHdr>());
-        let joints = cols.add(usize::from(hdr.ncols) * core::mem::size_of::<SiftMStatsCol>());
-        let local = SiftMStatsC { base, len, hdr, cols, joints };
-        for c in 0..usize::from(hdr.ncols) {
-            let mc = sift_mstats_col_get(Some(&local), c as i32);
-            if usize::from(mc.n_mcv) > SIFT_MSTATS_MCV_MAX
-                || (mc.n_hist != 0 && usize::from(mc.n_hist) != SIFT_MSTATS_HIST_BINS)
-            {
-                return c"the mergeable statistics have invalid MCV or histogram counts".as_ptr();
+    if blob.is_null() {
+        return c"the mergeable statistics are shorter than their header".as_ptr();
+    }
+    // SAFETY: caller provides `len` readable bytes at `blob` and optional writable `ms`.
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize) };
+    match mstats_open(bytes, ncols, ngranules) {
+        Ok(local) => {
+            if !ms.is_null() {
+                unsafe { ptr::write(ms, local) };
             }
-            if (mc.flags & SIFT_MCOL_HAS_NDV) != 0
-                && (u64::from(mc.ndv_off) < dir_end
-                    || !range_ok(u64::from(mc.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len))
-            {
-                return c"the mergeable statistics NDV sketch lies outside the section".as_ptr();
-            }
-            if (mc.flags & SIFT_MCOL_HAS_MCV) != 0
-                && mc.n_mcv > 0
-                && (u64::from(mc.mcv_off) < dir_end
-                    || !range_ok(
-                        u64::from(mc.mcv_off),
-                        u64::from(mc.n_mcv) * (core::mem::size_of::<SiftMStatsMcv>() as u64),
-                        len,
-                    ))
-            {
-                return c"the mergeable statistics MCV list lies outside the section".as_ptr();
-            }
-            if (mc.flags & SIFT_MCOL_HAS_HIST) != 0
-                && mc.n_hist > 0
-                && (u64::from(mc.hist_off) < dir_end
-                    || !range_ok(u64::from(mc.hist_off), (u64::from(mc.n_hist) + 1) * 8, len))
-            {
-                return c"the mergeable statistics histogram lies outside the section".as_ptr();
-            }
+            ptr::null()
         }
-        for j in 0..usize::from(hdr.njoints) {
-            let mj = sift_mstats_joint_get(&local, j as i32);
-            if mj.col_a >= hdr.ncols || mj.col_b >= hdr.ncols || mj.col_a == mj.col_b {
-                return c"the mergeable statistics joint pair names an invalid column".as_ptr();
-            }
-            if u64::from(mj.ndv_off) < dir_end || !range_ok(u64::from(mj.ndv_off), SIFT_MSTATS_NDV_REGS as u64, len) {
-                return c"the mergeable statistics joint NDV sketch lies outside the section".as_ptr();
-            }
-        }
-        if !ms.is_null() {
-            ptr::write(ms, local);
-        }
-        ptr::null()
+        Err(msg) => msg.as_ptr(),
     }
 }
 pub extern "C" fn sift_mstats_col_get(ms: Option<&SiftMStatsC>, c: i32) -> SiftMStatsCol {

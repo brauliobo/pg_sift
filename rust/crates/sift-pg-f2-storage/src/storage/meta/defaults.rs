@@ -68,19 +68,24 @@ fn value_ok(v: &CDefaultVal) -> bool {
         v.kind == SIFT_DEFAULT_INT || v.kind == SIFT_DEFAULT_F8
     }
 }
+fn default_str_bytes(v: &CDefaultVal) -> &[u8] {
+    // SAFETY: string defaults hold `slen` readable bytes at `s`.
+    unsafe { sift_pg_base::guard::opt_slice(v.s, v.slen as usize) }
+}
+fn default_entries(d: &CSchemaDefaults) -> &[CDefaultVal] {
+    // SAFETY: `e` holds `n` initialized default entries owned by `d`.
+    unsafe { sift_pg_base::guard::opt_slice(d.e, d.n.max(0) as usize) }
+}
+fn dropped_attnums(d: &CSchemaDefaults) -> &[i16] {
+    // SAFETY: `dropped` holds `ndropped` initialized attnums owned by `d`.
+    unsafe { sift_pg_base::guard::opt_slice(d.dropped, d.ndropped.max(0) as usize) }
+}
 fn find_default(d: &CSchemaDefaults, attnum: i16) -> Option<&CDefaultVal> {
-    if d.n <= 0 || d.e.is_null() {
-        return None;
-    }
-    let arr = unsafe { sift_pg_base::guard::opt_slice(d.e, d.n.max(0) as usize) };
+    let arr = default_entries(d);
     arr.binary_search_by_key(&attnum, |e| e.attnum).ok().map(|i| &arr[i])
 }
 fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
-    if d.ndropped <= 0 || d.dropped.is_null() {
-        return false;
-    }
-    let arr = unsafe { sift_pg_base::guard::opt_slice(d.dropped, d.ndropped.max(0) as usize) };
-    arr.binary_search(&attnum).is_ok()
+    dropped_attnums(d).binary_search(&attnum).is_ok()
 }
 pub fn sift_defaults_new() -> Option<PgBox<'static, CSchemaDefaults>> {
     unsafe { PgBox::from_raw(alloc_typed::<CSchemaDefaults>(1, true).unwrap_or_else(|e| raise_sift_err(e))) }
@@ -420,28 +425,24 @@ fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
     if a.slen == 0 {
         return true;
     }
-    let sa = unsafe { sift_pg_base::guard::opt_slice(a.s, a.slen as usize) };
-    let sb = unsafe { sift_pg_base::guard::opt_slice(b.s, b.slen as usize) };
-    sa == sb
+    default_str_bytes(a) == default_str_bytes(b)
 }
 pub fn sift_defaults_check(pr: &CSchemaDefaults, cr: &CSchemaDefaults, bad_attnum: &mut i16) -> c_int {
-    unsafe {
-        for pe in sift_pg_base::guard::opt_slice(pr.e, pr.n.max(0) as usize) {
-            if let Some(ce) = find_default(cr, pe.attnum)
-                && !val_equal(ce, pe)
-            {
-                *bad_attnum = pe.attnum;
-                return SIFT_DEFAULTS_MISMATCH;
-            }
+    for pe in default_entries(pr) {
+        if let Some(ce) = find_default(cr, pe.attnum)
+            && !val_equal(ce, pe)
+        {
+            *bad_attnum = pe.attnum;
+            return SIFT_DEFAULTS_MISMATCH;
         }
-        for &att in sift_pg_base::guard::opt_slice(pr.dropped, pr.ndropped.max(0) as usize) {
-            if !is_dropped(cr, att) {
-                *bad_attnum = att;
-                return SIFT_DEFAULTS_MISMATCH;
-            }
-        }
-        SIFT_DEFAULTS_OK
     }
+    for &att in dropped_attnums(pr) {
+        if !is_dropped(cr, att) {
+            *bad_attnum = att;
+            return SIFT_DEFAULTS_MISMATCH;
+        }
+    }
+    SIFT_DEFAULTS_OK
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_defaults_status_text(st: c_int) -> *const c_char {

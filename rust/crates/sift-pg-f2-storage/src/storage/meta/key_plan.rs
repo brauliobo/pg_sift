@@ -493,11 +493,10 @@ fn build_ranges<'a>(
             _ => usize::from(!p.vals.is_null()),
         };
         wire.clear();
-        unsafe {
-            for v in sift_pg_base::guard::opt_slice(p.vals, cnt) {
-                if let Some(wv) = c_val_to_wire(&spec.cols[col_idx], v) {
-                    wire.push(wv);
-                }
+        // SAFETY: `p.vals` holds `cnt` predicate values for the call.
+        for v in unsafe { sift_pg_base::guard::opt_slice(p.vals, cnt) } {
+            if let Some(wv) = c_val_to_wire(&spec.cols[col_idx], v) {
+                wire.push(wv);
             }
         }
         add_pred(spec, &mut con[col_idx], p.col, p.op, p.nan, &wire);
@@ -530,15 +529,16 @@ pub(crate) fn sift_key_plan_build_in(
     vals: &[i64],
     plan: &mut MaybeUninit<SiftKeyPlanC>,
 ) {
-    unsafe {
-        let mut tail = *sp;
-        let mut prefix = [0u8; SIFT_KEY_BYTES_MAX as usize];
-        let lead_len = encode_key_val(&sp.cols[0], WireKeyVal::Int(0), &mut prefix[..usize::from(tail.key_bytes)])
-            .map_or(0, |(n, _)| n);
-        tail.key_bytes = tail.key_bytes.saturating_sub(lead_len as u8);
+    let mut tail = *sp;
+    let mut prefix = [0u8; SIFT_KEY_BYTES_MAX as usize];
+    let lead_len = encode_key_val(&sp.cols[0], WireKeyVal::Int(0), &mut prefix[..usize::from(tail.key_bytes)])
+        .map_or(0, |(n, _)| n);
+    tail.key_bytes = tail.key_bytes.saturating_sub(lead_len as u8);
 
-        let pl = build_ranges(&tail, preds, 1, plan);
-        if pl.state == SIFT_KEY_PLAN_RANGES {
+    let pl = build_ranges(&tail, preds, 1, plan);
+    if pl.state == SIFT_KEY_PLAN_RANGES {
+        // SAFETY: allocates and initializes one `SiftKeyLeadPlan` in the current PG memory context.
+        let lp = unsafe {
             let lp =
                 alloc_typed::<SiftKeyLeadPlan>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
             ptr::write(
@@ -550,8 +550,9 @@ pub(crate) fn sift_key_plan_build_in(
                     row: SiftMarkRangeC::default(),
                 },
             );
-            pl.lead = lp;
-        }
+            lp
+        };
+        pl.lead = lp;
     }
 }
 pub unsafe extern "C" fn sift_key_plan_build(

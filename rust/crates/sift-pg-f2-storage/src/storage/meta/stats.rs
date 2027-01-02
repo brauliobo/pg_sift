@@ -70,33 +70,31 @@ pub extern "C" fn sift_col_stats_size(ncols: u16, with_nulls: bool) -> u64 {
         + if with_nulls { nc * 8 } else { 0 }
 }
 pub fn sift_col_stats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftColStatsC, &'static CStr> {
-    unsafe {
-        let blob = bytes.as_ptr();
-        if bytes.len() < core::mem::size_of::<SiftColStatsHdr>() {
-            return Err(c"the column statistics are shorter than their header");
-        }
-        let hdr = ptr::read_unaligned(blob.cast::<SiftColStatsHdr>());
-        if hdr.magic != SIFT_COL_STATS_MAGIC || hdr.version != SIFT_COL_STATS_VERSION {
-            return Err(c"the column statistics have another magic or version");
-        }
-        if (hdr.flags & !SIFT_COLSTATS_HAS_NULLS) != 0 {
-            return Err(c"the column statistics have flags this build does not know");
-        }
-        if hdr.ncols != ncols || hdr.ngranules != ngranules {
-            return Err(c"the column statistics are of another schema or part than the one read");
-        }
-        let has_nulls = (hdr.flags & SIFT_COLSTATS_HAS_NULLS) != 0;
-        if bytes.len() as u64 != sift_col_stats_size(hdr.ncols, has_nulls) {
-            return Err(c"the column statistics are not the size their header says");
-        }
-        let recs = blob.add(core::mem::size_of::<SiftColStatsHdr>());
-        let nulls = if has_nulls {
-            recs.add(usize::from(ncols) * core::mem::size_of::<SiftPartColStat>())
-        } else {
-            ptr::null()
-        };
-        Ok(SiftColStatsC { hdr: blob.cast(), recs, nulls })
+    if bytes.len() < core::mem::size_of::<SiftColStatsHdr>() {
+        return Err(c"the column statistics are shorter than their header");
     }
+    // SAFETY: `bytes.len() >= size_of::<SiftColStatsHdr>()` verified above.
+    let hdr = unsafe { ptr::read_unaligned(bytes.as_ptr().cast::<SiftColStatsHdr>()) };
+    if hdr.magic != SIFT_COL_STATS_MAGIC || hdr.version != SIFT_COL_STATS_VERSION {
+        return Err(c"the column statistics have another magic or version");
+    }
+    if (hdr.flags & !SIFT_COLSTATS_HAS_NULLS) != 0 {
+        return Err(c"the column statistics have flags this build does not know");
+    }
+    if hdr.ncols != ncols || hdr.ngranules != ngranules {
+        return Err(c"the column statistics are of another schema or part than the one read");
+    }
+    let has_nulls = (hdr.flags & SIFT_COLSTATS_HAS_NULLS) != 0;
+    if bytes.len() as u64 != sift_col_stats_size(hdr.ncols, has_nulls) {
+        return Err(c"the column statistics are not the size their header says");
+    }
+    let recs_off = core::mem::size_of::<SiftColStatsHdr>();
+    let nulls = if has_nulls {
+        bytes[recs_off + usize::from(ncols) * core::mem::size_of::<SiftPartColStat>()..].as_ptr()
+    } else {
+        ptr::null()
+    };
+    Ok(SiftColStatsC { hdr: bytes.as_ptr().cast(), recs: bytes[recs_off..].as_ptr(), nulls })
 }
 pub fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat {
     if c < 0 {
