@@ -49,9 +49,9 @@ impl SiftTblPagePdelRs {
         if let Some(index) = self.cache.touch_get(key) {
             return Ok(unsafe { index.as_ref() });
         }
-        let index = {
-            let _cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
-            unsafe { pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)? }
+        let index = unsafe {
+            let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+            pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)?
                 .map_or(core::ptr::null_mut(), |p| p.as_ptr())
         };
         let entry = unsafe { index.as_ref() };

@@ -61,40 +61,39 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
-    scan: *mut sift_pg_sys::pg::IndexFetchTableData,
-    tid: *const CItemPointerData,
-    snap: *mut sift_abi::HostSnap,
-    slot: *mut sift_abi::HostSlot,
-    call_again: *mut bool,
-    all_dead: *mut bool,
+pub extern "C" fn sift_tbl_f2_index_fetch_tuple(
+    scan: Option<&sift_pg_sys::pg::IndexFetchTableData>,
+    tid: Option<&CItemPointerData>,
+    snap: Option<&sift_abi::HostSnap>,
+    slot: Option<&sift_abi::HostSlot>,
+    call_again: Option<&mut bool>,
+    all_dead: Option<&mut core::mem::MaybeUninit<bool>>,
 ) -> bool {
-    // SAFETY: caller passes valid fetch scan, tid, snapshot, and slot.
+    let (Some(scan), Some(tid), Some(snap), Some(slot), Some(call_again)) = (scan, tid, snap, slot, call_again) else {
+        return false;
+    };
+    // SAFETY: `scan` is a valid `F2FetchShell` prefix; `tid`, `snap`, `slot`, and output flags are valid.
     unsafe {
-        let rel = (*scan.cast::<F2FetchShell>()).rel;
+        let shell = core::ptr::from_ref(scan).cast::<F2FetchShell>().cast_mut();
+        let rel = (*shell).rel;
         crate::common::tbl_pg_val(rel, || {
             let packed = item_ptr_bound_pack(*tid);
-            let fetch = (*scan.cast::<F2FetchShell>()).state();
-            let found = crate::leaf::slot_fetch::fetch_one(fetch, packed, &*snap, &*slot)?;
+            let fetch = (*shell).state();
+            let found = crate::leaf::slot_fetch::fetch_one(fetch, packed, snap, slot)?;
             *call_again = false;
-            crate::leaf::slot_fetch::ft_index_finish_try(
-                &*rel,
-                packed,
-                &*snap,
-                found,
-                all_dead.cast::<core::mem::MaybeUninit<bool>>().as_mut(),
-            )?;
+            crate::leaf::slot_fetch::ft_index_finish_try(&*rel, packed, snap, found, all_dead)?;
             Ok(found)
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
-    scan: *mut sift_pg_sys::pg::IndexFetchTableData,
-    tid: *const CItemPointerData,
+pub extern "C" fn sift_tbl_f2_fetch_order(
+    scan: Option<&sift_pg_sys::pg::IndexFetchTableData>,
+    tid: Option<&CItemPointerData>,
 ) -> u64 {
-    // SAFETY: caller passes valid fetch scan and tid pointer.
+    let (Some(scan), Some(tid)) = (scan, tid) else { return 0 };
+    // SAFETY: `scan` is a valid `F2FetchShell` prefix and `tid` is valid.
     unsafe {
-        let rel = (*scan.cast::<F2FetchShell>()).rel;
+        let rel = (*core::ptr::from_ref(scan).cast::<F2FetchShell>()).rel;
         crate::common::tbl_pg_val(rel, || crate::leaf::slot_fetch::ft_fetch_order_try(&*rel, item_ptr_bound_pack(*tid)))
     }
 }

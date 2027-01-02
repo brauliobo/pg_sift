@@ -62,50 +62,52 @@ ddl_tramp! { void
 pub fn sift_tbl_f2_paths_ready(rel: &sift_abi::HostRel, store: &crate::types::CSiftF2Store) -> bool {
     unsafe { crate::common::tbl_pg_val(rel.as_ptr(), || crate::leaf::aux::pth_ready_try(rel, store)) }
 }
-pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut sift_abi::HostRel) {
-    // SAFETY: caller passes valid relation pointer.
-    unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::ddl::ddl_flush_all_slabs_try(&*rel)) }
+pub extern "C" fn sift_tbl_f2_flush_all_slabs(rel: Option<&sift_abi::HostRel>) {
+    let Some(rel) = rel else { return };
+    // SAFETY: `rel` is a valid relation handle.
+    unsafe { crate::common::tbl_pg_void(rel.as_ptr(), || crate::leaf::ddl::ddl_flush_all_slabs_try(rel)) }
 }
-pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
-    scan: *mut sift_abi::HostScan,
-    scanstate: *mut SampleScanState,
+pub extern "C" fn sift_tbl_f2_scan_sample_next_block(
+    scan: Option<&mut sift_abi::HostScan>,
+    scanstate: Option<&mut SampleScanState>,
 ) -> bool {
-    // SAFETY: caller passes valid scan and sample state pointers.
+    let (Some(scan), Some(scanstate)) = (scan, scanstate) else { return false };
+    // SAFETY: `scan` and `scanstate` are valid handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(&mut *scan, &mut *scanstate)
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr(), || {
+            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate)
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
-    scan: *mut sift_abi::HostScan,
-    scanstate: *mut SampleScanState,
-    slot: *mut sift_abi::HostSlot,
+pub extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
+    scan: Option<&mut sift_abi::HostScan>,
+    scanstate: Option<&mut SampleScanState>,
+    slot: Option<&sift_abi::HostSlot>,
 ) -> bool {
-    // SAFETY: caller passes valid scan, sample state, and slot pointers.
+    let (Some(scan), Some(scanstate), Some(slot)) = (scan, scanstate, slot) else { return false };
+    // SAFETY: `scan`, `scanstate`, and `slot` are valid handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
-            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(&mut *scan, &mut *scanstate, &*slot)
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr(), || {
+            crate::f2::page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate, slot)
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
-    scan: *mut sift_abi::HostScan,
-    slot: *mut sift_abi::HostSlot,
-    recheck: *mut bool,
-    lossy_pages: *mut u64,
-    exact_pages: *mut u64,
+pub extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
+    scan: Option<&mut sift_abi::HostScan>,
+    slot: Option<&sift_abi::HostSlot>,
+    recheck: Option<&mut core::mem::MaybeUninit<bool>>,
+    lossy_pages: Option<&mut u64>,
+    exact_pages: Option<&mut u64>,
 ) -> bool {
-    // SAFETY: caller passes valid scan, slot, and bitmap output pointers.
+    let (Some(scan), Some(slot), Some(recheck), Some(lossy_pages), Some(exact_pages)) =
+        (scan, slot, recheck, lossy_pages, exact_pages)
+    else {
+        return false;
+    };
+    // SAFETY: `scan`, `slot`, and bitmap output pointers are valid handles.
     unsafe {
-        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(&*scan).as_ptr(), || {
-            crate::leaf::page_smp::smp_bitmap_next_try(
-                &mut *scan,
-                &*slot,
-                &mut *recheck.cast(),
-                &mut *lossy_pages,
-                &mut *exact_pages,
-            )
+        crate::common::tbl_pg_val(sift_pg_tbl_scan_rel(scan).as_ptr(), || {
+            crate::leaf::page_smp::smp_bitmap_next_try(scan, slot, recheck, lossy_pages, exact_pages)
         })
     }
 }

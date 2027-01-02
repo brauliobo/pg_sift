@@ -37,12 +37,13 @@ pub unsafe fn sift_tbl_f2_vis_row(
 }
 pub use crate::f2::mvcc::sift_rs_tbl_f2_vis_granule as sift_tbl_f2_vis_granule;
 pub use crate::leaf::mvcc::predicate_scan_try as sift_tbl_f2_predicate_scan;
-pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
-    rel: *mut sift_abi::HostRel,
-    slot: *mut sift_abi::HostSlot,
-    snap: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
+    rel: Option<&sift_abi::HostRel>,
+    slot: Option<&sift_abi::HostSlot>,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> bool {
-    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::mvcc::tuple_satisfies_try(&*rel, &*slot, &*snap)) }
+    let (Some(rel), Some(slot), Some(snap)) = (rel, slot, snap) else { return false };
+    unsafe { crate::common::tbl_pg_val(rel.as_ptr(), || crate::leaf::mvcc::tuple_satisfies_try(rel, slot, snap)) }
 }
 /* ---- chain cache ---- */
 /* ---- granule / frame / row-pack cache ---- */
