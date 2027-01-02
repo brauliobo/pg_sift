@@ -314,17 +314,16 @@ pub(crate) fn load_decode_payload(
         super::op_dispatch_ops::scan_granule_tids_head(v, lim, unsafe { opt_slice_mut(tids_out, nu) })?;
     }
     if let Some(gm_ref) = gm {
+        let tids_opt = payload_tids.then(|| unsafe { opt_slice_mut(tids_out, n.max(1) as usize) });
         if defer {
-            if payload_tids {
-                unsafe { sift_rs_cdi_remap_tids(gm_ref, opt_slice_mut(tids_out, n as usize))? };
+            if let Some(ts) = tids_opt {
+                sift_rs_cdi_remap_tids(gm_ref, &mut ts[..n as usize])?;
             }
-            hit = gran_remaps(Some(gm_ref)) && px.is_some();
         } else {
             let gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v, n };
-            let tids_opt = payload_tids.then(|| unsafe { opt_slice_mut(tids_out, n.max(1) as usize) });
             super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, tids_opt, n, &gl)?;
-            hit = gran_remaps(Some(gm_ref)) && px.is_some();
         }
+        hit = gran_remaps(Some(gm_ref)) && px.is_some();
     }
     Ok((hit, tids_out))
 }

@@ -95,12 +95,13 @@ impl StageFile {
     /// As for [`Self::create`].
     pub fn open(cx: &HostMemCtx, set: SharedFiles, name: SpillName) -> Result<Self, SiftError> {
         const O_RDONLY: i32 = 0;
-        // SAFETY: the caller promises that the context is live.
-        let _in = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
         let name = name.text();
-        // SAFETY: the set is attached, and the name ends with a zero byte.
-        let file = guard(|| unsafe { pg::BufFileOpenFileSet(set.0, name.as_ptr().cast(), O_RDONLY, false) })?;
-        Ok(Self(file))
+        // SAFETY: the context is live, the set is attached, and `name` ends with a NUL byte.
+        unsafe {
+            let _in = PgMcxtGuard::switch(cx.as_ptr());
+            let file = guard(|| pg::BufFileOpenFileSet(set.0, name.as_ptr().cast(), O_RDONLY, false))?;
+            Ok(Self(file))
+        }
     }
 
     /// Where the next write goes after a write or a seek.

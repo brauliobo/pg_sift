@@ -42,21 +42,25 @@ pub fn sift_f2d_col_def_is_wide(d: &CColDef) -> bool {
 }
 #[inline]
 pub unsafe fn sift_f2d_col_def_net_lane(d: *const CColDef) -> bool {
-    let dr = unsafe { &*d };
-    dr.lane > 0
-        && (dr.flags & SIFT_COLD_SHAPE) != 0
-        && unsafe { (*d.sub(usize::from(dr.lane)).cast::<SiftColDef>()).shape() } == SIFT_COL_SHAPE_INET
+    unsafe {
+        let dr = &*d;
+        dr.lane > 0
+            && (dr.flags & SIFT_COLD_SHAPE) != 0
+            && (*d.sub(usize::from(dr.lane)).cast::<SiftColDef>()).shape() == SIFT_COL_SHAPE_INET
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_col_def_is_net_or_usable(def: *const CColDef) -> bool {
-    let dr = unsafe { &*def };
-    (unsafe { sift_f2d_col_def_net_lane(def) })
-        || (dr.parent < 0
-            && dr.lane == 0
-            && dr.lanes <= 1
-            && (dr.flags & SIFT_COLD_LOSSY) == 0
-            && dr.r#type != SIFT_COLT_VARLENA
-            && dr.r#type != SIFT_COLT_TIMETZ)
+    unsafe {
+        let dr = &*def;
+        sift_f2d_col_def_net_lane(def)
+            || (dr.parent < 0
+                && dr.lane == 0
+                && dr.lanes <= 1
+                && (dr.flags & SIFT_COLD_LOSSY) == 0
+                && dr.r#type != SIFT_COLT_VARLENA
+                && dr.r#type != SIFT_COLT_TIMETZ)
+    }
 }
 #[inline]
 pub fn sift_f2d_col_def_store(def: &CColDef) -> c_int {
@@ -74,15 +78,13 @@ pub fn sift_f2d_ensure_gstate_compat_try(rel: &HostRel) -> Result<(), sift_host:
     Ok(())
 }
 pub fn sift_f2d_meta_read_f2(rel: Option<&HostRel>) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
-    unsafe {
-        let Some(rel) = rel else { return Ok(None) };
-        if !(crate::host::bindings().crt.sift_meta_is_f2)(rel.as_ptr()) {
-            return Ok(None);
-        }
-        let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
-        let f25_allowed = sift_f2d_format_version() >= 25 && sift_f2d_write_ceiling() >= 25;
-        Ok(Some((meta.common.format_minor, meta.common.compat_flags, f25_allowed)))
+    let Some(rel) = rel else { return Ok(None) };
+    if !unsafe { (crate::host::bindings().crt.sift_meta_is_f2)(rel.as_ptr()) } {
+        return Ok(None);
     }
+    let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
+    let f25_allowed = sift_f2d_format_version() >= 25 && sift_f2d_write_ceiling() >= 25;
+    Ok(Some((meta.common.format_minor, meta.common.compat_flags, f25_allowed)))
 }
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
 #[inline]

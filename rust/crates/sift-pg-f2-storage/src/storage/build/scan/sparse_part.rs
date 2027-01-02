@@ -212,11 +212,15 @@ pub(crate) fn sparse_part_scan_impl(
         let mut gds = [CGranuleDesc::default(); SPARSE_PART_MAX_GRANULES];
         let mut tix = [CTidIndexEntry { tid_min: 0, tid_max: 0, blk_bloom: 0 }; SPARSE_PART_MAX_GRANULES];
         let mut has_tix = [false; SPARSE_PART_MAX_GRANULES];
-        let mut decided = vec![false; SPARSE_PART_MAX_GRANULES * np];
-        let mut exceptions = vec![false; SPARSE_PART_MAX_GRANULES * np];
-        let mut pred_z = vec![SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 }; SPARSE_PART_MAX_GRANULES * np];
-        let mut has_pred_z = vec![false; SPARSE_PART_MAX_GRANULES * np];
-        let mut surv = Vec::with_capacity(SPARSE_PART_MAX_GRANULES);
+        let bstride = SPARSE_PART_MAX_GRANULES * np;
+        let mut bools = vec![false; 3 * bstride + 2 * np];
+        let (decided, rest) = bools.split_at_mut(bstride);
+        let (exceptions, rest) = rest.split_at_mut(bstride);
+        let (has_pred_z, rest) = rest.split_at_mut(bstride);
+        let (oe, gdec) = rest.split_at_mut(np);
+        let mut pred_z = vec![SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 }; bstride];
+        let mut surv = [0usize; SPARSE_PART_MAX_GRANULES];
+        let mut nsurv = 0usize;
         let mut pp: CPartPreds = FromZeros::new_zeroed();
         scan_pg_set(s, 2, from_ref(d) as usize);
         scan_pg_set(s, 1, 0);
@@ -237,7 +241,7 @@ pub(crate) fn sparse_part_scan_impl(
             s,
             &gids[..ngu],
             &mut pred_z,
-            &mut has_pred_z,
+            has_pred_z,
         )?;
         let zone_by_leaf = super::op_dispatch_ops::scan_prune_preload_zones(rel, s, part, zs)?;
         let zbl_opt = zone_by_leaf.as_deref();
@@ -401,16 +405,17 @@ pub(crate) fn sparse_part_scan_impl(
             } else if !info.bridge_seen.is_null() {
                 *info.bridge_seen += 1;
             }
-            if surv.len() < SPARSE_PART_MAX_GRANULES {
-                surv.push(i);
+            if nsurv < SPARSE_PART_MAX_GRANULES {
+                surv[nsurv] = i;
+                nsurv += 1;
             }
         }
-        if surv.is_empty() {
+        if nsurv == 0 {
             return Ok(true);
         }
         ensure_exc(rel, s, cd_map, schema, part, part_cx, &mut exc_loaded, &mut exc)?;
         if !exc.is_empty() {
-            for &i in &surv {
+            for &i in &surv[..nsurv] {
                 let g = gids[i];
                 for (k, p) in info.predicates().iter().enumerate() {
                     let he = if patched {
@@ -429,7 +434,7 @@ pub(crate) fn sparse_part_scan_impl(
         pp.nexc = exc.len() as c_int;
         if !scan_part_preds_impl(rel, s, schema, part, exc, &mut pp)? {
             sift_scan_pg_stat(STAT_PART_PRUNED, 1);
-            sift_scan_pg_gran_stat(s, GSTAT_PRUNED_DICT, surv.len() as u64);
+            sift_scan_pg_gran_stat(s, GSTAT_PRUNED_DICT, nsurv as u64);
             return Ok(true);
         }
         if !info.flag(FLG_AF_SEEN_ANY) {
@@ -459,8 +464,9 @@ pub(crate) fn sparse_part_scan_impl(
             }
         }
         if let Some(skip_ref) = pp.skip.cast::<CSkipReader>().as_mut() {
-            let mut kept = Vec::with_capacity(surv.len());
-            for &i in &surv {
+            let mut nkept = 0usize;
+            for idx in 0..nsurv {
+                let i = surv[idx];
                 let g = gids[i];
                 let mut ok = true;
                 for (k, &sqk) in opt_slice(pp.sq, info.npreds.max(0) as usize).iter().enumerate() {
@@ -488,27 +494,26 @@ pub(crate) fn sparse_part_scan_impl(
                     }
                 }
                 if ok {
-                    kept.push(i);
+                    surv[nkept] = i;
+                    nkept += 1;
                 }
             }
-            surv = kept;
+            nsurv = nkept;
         }
-        if surv.is_empty() {
+        if nsurv == 0 {
             return Ok(true);
         }
         if info.flag(FLG_SURVEY) {
-            sift_scan_pg_gran_stat(s, GSTAT_SURVEY, surv.len() as u64);
+            sift_scan_pg_gran_stat(s, GSTAT_SURVEY, nsurv as u64);
             return Ok(true);
         }
-        sparse_prefetch_granules(rel, s, info.flag(FLG_SURVEY), part, &gds, &surv)?;
+        sparse_prefetch_granules(rel, s, info.flag(FLG_SURVEY), part, &gds, &surv[..nsurv])?;
         let mut dv: *mut c_void = ptr::null_mut();
         let mut dv_loaded = d.dv_blk == INVALID_BLK;
         let gcx = ExactCxGuard::new(McxtRef::from_raw(info.cx), c"sift f2 granule")?;
         let mut oz = vec![ptr::null::<SiftZone>(); np];
-        let mut oe = vec![false; np];
         let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
-        let mut gdec = vec![false; np];
-        for &i in &surv {
+        for &i in &surv[..nsurv] {
             check_interrupts()?;
             let g = gids[i];
             let mask = row_mask_for_granule(s, has_rm, g, usize::from(gds[i].nrows));
@@ -569,7 +574,7 @@ pub(crate) fn sparse_part_scan_impl(
                     part,
                     Some(&gds[i]),
                     &exceptions[i * np..(i + 1) * np],
-                    &mut gdec,
+                    gdec,
                     &mut cand,
                 )?;
                 if ncand >= 0 {
@@ -589,7 +594,7 @@ pub(crate) fn sparse_part_scan_impl(
                     gcx.as_mcxt(),
                     g,
                     &mut lg,
-                    &mut gdec,
+                    gdec,
                     &exceptions[i * np..(i + 1) * np],
                     mask,
                     ncand,

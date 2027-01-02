@@ -200,25 +200,23 @@ pub fn sift_r3_bld_ambuild_epilogue_try(
     tiny: bool,
     fused: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (scoped, standby_blocks) = build_scopes(heap, index, info.ii_Concurrent, fused)?;
-        sift_fsm_mark_clean_init(index);
-        if tiny || scoped {
-            let _ = sift_compact_pack_tails(index.as_ptr());
-        }
-        if standby_blocks {
-            reclaim_rel(index, false, false)?;
-        }
-        tail_shrink(index, false)?;
-        if info.ii_Concurrent {
-            crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-index-build-done")?;
-        }
-        finish_index(heap, index, info.ii_Concurrent, res_in, start, choices)?;
-        if !info.ii_Concurrent {
-            request_derived(index, BaseChange::REBUILT)?;
-        }
-        Ok(())
+    let (scoped, standby_blocks) = build_scopes(heap, index, info.ii_Concurrent, fused)?;
+    sift_fsm_mark_clean_init(index);
+    if tiny || scoped {
+        let _ = unsafe { sift_compact_pack_tails(index.as_ptr()) };
     }
+    if standby_blocks {
+        reclaim_rel(index, false, false)?;
+    }
+    tail_shrink(index, false)?;
+    if info.ii_Concurrent {
+        crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-index-build-done")?;
+    }
+    finish_index(heap, index, info.ii_Concurrent, res_in, start, choices)?;
+    if !info.ii_Concurrent {
+        request_derived(index, BaseChange::REBUILT)?;
+    }
+    Ok(())
 }
 
 /// Builds the scope summaries that the build has not written with the parts, and says whether the index has any and

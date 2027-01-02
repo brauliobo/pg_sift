@@ -147,8 +147,7 @@ pub unsafe fn sift_rs_proj_cursor_open(
     dead_only: bool,
     out: &mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
-    let source = unsafe { ProjSource::Part(rel, &*d.cast(), part_id) };
-    *out = create_cursor_impl(source, unsafe { &*spec }, dead_only)?;
+    *out = unsafe { create_cursor_impl(ProjSource::Part(rel, &*d.cast(), part_id), &*spec, dead_only)? };
     Ok(())
 }
 pub unsafe extern "C" fn sift_proj_cursor_seek(

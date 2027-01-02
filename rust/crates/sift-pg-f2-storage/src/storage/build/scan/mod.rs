@@ -32,9 +32,8 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_l0::scan_algo::{
-    TopNBound, active_rows_sparse, apply_dead_to_live, bound_excludes, build_col_has_exc, collect_payload_chunks,
-    collect_pred_chunks, first_reaching_partition, last_overlapping_partition, part_skipped_bsearch,
-    scan_bitmap_answers,
+    TopNBound, active_rows_sparse, apply_dead_to_live, bound_excludes, collect_payload_chunks, collect_pred_chunks,
+    first_reaching_partition, last_overlapping_partition, part_skipped_bsearch, scan_bitmap_answers,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
@@ -73,7 +72,7 @@ pub(crate) fn f2_bound_excludes(b: Option<&CF2Bound>, z: Option<&SiftZone>, exce
     }
 }
 pub unsafe fn sift_f2_bound_excludes(b: *const CF2Bound, z: *const SiftZone, exceptions: bool) -> bool {
-    f2_bound_excludes(unsafe { b.as_ref() }, unsafe { z.as_ref() }, exceptions)
+    unsafe { f2_bound_excludes(b.as_ref(), z.as_ref(), exceptions) }
 }
 pub(crate) fn sift_f2_scan_active_rows(active: &[u64], live: u32, n: c_int, rows: &mut [u16]) -> c_int {
     active_rows_sparse(active, live, n.max(0) as usize, rows) as i32
@@ -129,7 +128,7 @@ pub(crate) fn scan_sink_bitmap_impl(
     op_dispatch_ops::scan_call_sink(s, &batch)
 }
 pub unsafe extern "C" fn compile_preds(s: *mut sift_abi::HostF2Scan, schema: *const CSiftColSchema) {
-    run_pg(None, || filters::compile(unsafe { &*s }, unsafe { &*schema }));
+    unsafe { run_pg(None, || filters::compile(&*s, &*schema)) };
 }
 
 pub(crate) fn part_cfilt_typed(
@@ -146,8 +145,13 @@ pub(crate) fn part_cfilt_typed(
     }
     let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
     let col_has_exc = (!exc.is_empty()).then(|| {
-        let ecols: Vec<i32> = exc.iter().map(|e| i32::from(e.col)).collect();
-        build_col_has_exc(&ecols, sv.ncols())
+        let mut flags = vec![false; sv.ncols()];
+        for e in exc {
+            if let Some(f) = flags.get_mut(usize::from(e.col)) {
+                *f = true;
+            }
+        }
+        flags
     });
     for ((p, &ok_k), cfk) in preds.iter().zip(cf_ok).zip(cf) {
         let Some(col_def) = sv.col(p.col as usize) else {
@@ -227,32 +231,26 @@ pub(crate) fn scan_part_preds_impl(
         return Ok(true);
     }
     let np = info.npreds as usize;
-    let (sq_ptr, cf_ptr) = unsafe {
-        let sq = pg_alloc_cur(np * size_of::<usize>(), true)?.cast::<*mut core::ffi::c_void>();
-        let cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast::<CSiftCfiltPred>();
-        sift_pg_base::guard::copy_opt(info.cf, cf, np);
-        (sq, cf)
-    };
-    pp.sq = sq_ptr;
-    pp.cf = cf_ptr;
-    let (preds, cf_ok, cf_sl) = unsafe {
-        (
-            info.predicates(),
-            sift_pg_base::guard::opt_slice(info.cf_ok, np),
-            sift_pg_base::guard::opt_slice_mut(cf_ptr, np),
-        )
-    };
-    if !part_cfilt_typed(rel, part, schema, exc, preds, cf_ok, cf_sl)? {
-        return Ok(false);
-    }
-    let skip_ptr = op_dispatch_ops::scan_skip_open(rel, part)?;
-    pp.skip = skip_ptr.cast();
-    if let Some(skip_ref) = unsafe { skip_ptr.as_mut() } {
-        let sq_sl = unsafe { sift_pg_base::guard::opt_slice_mut(sq_ptr, np) };
-        for (k, p) in preds.iter().enumerate() {
-            let dc =
-                unsafe { cf_sl[k].part.cast::<crate::f2::storage::store::types_scan::CSiftDictPredCache>().as_ref() };
-            sq_sl[k] = op_dispatch_ops::scan_skip_query(s, schema, p.col, k, skip_ref, p, dc)?.cast();
+    unsafe {
+        let sq_ptr = pg_alloc_cur(np * size_of::<usize>(), true)?.cast::<*mut core::ffi::c_void>();
+        let cf_ptr = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast::<CSiftCfiltPred>();
+        sift_pg_base::guard::copy_opt(info.cf, cf_ptr, np);
+        pp.sq = sq_ptr;
+        pp.cf = cf_ptr;
+        let preds = info.predicates();
+        let cf_ok = sift_pg_base::guard::opt_slice(info.cf_ok, np);
+        let cf_sl = sift_pg_base::guard::opt_slice_mut(cf_ptr, np);
+        if !part_cfilt_typed(rel, part, schema, exc, preds, cf_ok, cf_sl)? {
+            return Ok(false);
+        }
+        let skip_ptr = op_dispatch_ops::scan_skip_open(rel, part)?;
+        pp.skip = skip_ptr.cast();
+        if let Some(skip_ref) = skip_ptr.as_mut() {
+            let sq_sl = sift_pg_base::guard::opt_slice_mut(sq_ptr, np);
+            for (k, p) in preds.iter().enumerate() {
+                let dc = cf_sl[k].part.cast::<crate::f2::storage::store::types_scan::CSiftDictPredCache>().as_ref();
+                sq_sl[k] = op_dispatch_ops::scan_skip_query(s, schema, p.col, k, skip_ref, p, dc)?.cast();
+            }
         }
     }
     Ok(true)
@@ -265,16 +263,24 @@ pub(crate) fn load_pred_chunks_impl(
     decided: &[bool],
 ) -> Result<(), SiftError> {
     let info = CScanPgInfo::load(s);
-    let np = info.npreds.max(0) as usize;
-    let mut pcols = Vec::with_capacity(np);
-    let mut pnleaves = Vec::with_capacity(np);
-    for p in { info.predicates() } {
-        pcols.push(p.col);
-        pnleaves.push(scan_col_flags(schema, p.col, Some(p)).0);
-    }
-    let nloaded = (schema.ncols()) + 1;
-    let ld = unsafe { crate::guard::opt_slice(lg.loaded, nloaded) };
-    let chunks = collect_pred_chunks(&pcols, &pnleaves, decided, ld);
+    let preds = info.predicates();
+    let ld = unsafe { crate::guard::opt_slice(lg.loaded, schema.ncols() + 1) };
+    let chunks = if preds.len() <= 16 {
+        let (mut pcols, mut pnleaves) = ([0i32; 16], [0i32; 16]);
+        for (i, p) in preds.iter().enumerate() {
+            pcols[i] = p.col;
+            pnleaves[i] = scan_col_flags(schema, p.col, Some(p)).0;
+        }
+        collect_pred_chunks(&pcols[..preds.len()], &pnleaves[..preds.len()], decided, ld)
+    } else {
+        let mut pcols = Vec::with_capacity(preds.len());
+        let mut pnleaves = Vec::with_capacity(preds.len());
+        for p in preds {
+            pcols.push(p.col);
+            pnleaves.push(scan_col_flags(schema, p.col, Some(p)).0);
+        }
+        collect_pred_chunks(&pcols, &pnleaves, decided, ld)
+    };
     load_chunks_and_stat(rel, s, lg, &chunks)
 }
 pub(crate) fn load_payload_chunks_impl(

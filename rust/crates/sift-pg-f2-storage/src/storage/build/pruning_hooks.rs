@@ -1,7 +1,7 @@
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 use core::ffi::c_int;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_table::types::CSiftPartitionEntry;
 #[inline]
 pub fn sift_f2d_skip_probe_kind_try(
@@ -82,32 +82,15 @@ pub fn sift_f2d_part_pd_head_try(
         })
     }
 }
-struct TempCxGuard {
-    cx: *mut HostMemCtx,
-}
-impl TempCxGuard {
-    fn new(parent: Option<&HostMemCtx>, name: &core::ffi::CStr) -> Result<Self, sift_host::SiftError> {
-        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        let parent = parent.or_else(|| unsafe { old.as_ref() });
-        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name)?.into_raw();
-        Ok(Self { cx })
-    }
-}
-impl Drop for TempCxGuard {
-    fn drop(&mut self) {
-        unsafe {
-            crate::f2::storage::common::pg_mcxt_delete(self.cx);
-        }
-    }
-}
 pub fn sift_f2d_check_l0_try(
     rel: &HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
     entry: &CSiftPartitionEntry,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cx = TempCxGuard::new(None, c"sift f2 check l0")?;
-        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old.as_ref(), c"sift f2 check l0")?;
+        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.mcxt().as_ptr());
         let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
         crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, &*core::ptr::from_ref(entry).cast(), &mut tv)?;
         let part_id = entry.part_id;
@@ -137,9 +120,11 @@ pub fn sift_f2d_check_l0_try(
 pub fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let meta = read_col_meta_page_res(rel)?;
-        let cx = TempCxGuard::new(None, c"sift f2 check objects")?;
-        let part_cx = TempCxGuard::new(cx.cx.as_ref(), c"sift f2 check object part")?;
-        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old.as_ref(), c"sift f2 check objects")?;
+        let part_cx =
+            crate::f2::storage::abi::base::sift_f2d_mcxt_create(Some(cx.mcxt()), c"sift f2 check object part")?;
+        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.mcxt().as_ptr());
         let dir = sift_f2_manifest::scopedir::read_scope_dir(
             &crate::c::CAbiHost,
             sift_host::RelHandle::from_raw(rel.as_ptr()),
@@ -151,7 +136,7 @@ pub fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host::SiftEr
             {
                 continue;
             }
-            let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cx);
+            let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.mcxt().as_ptr());
             let part =
                 crate::f2::storage::part::base::sift_r3_part_open(&*rel, r.header_blk, r.meta_gen, 0)?.into_raw();
             sift_pg_base::pg::error::check_interrupts()?;
@@ -168,7 +153,7 @@ pub fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host::SiftEr
                 ))?;
             }
             drop(_part_mcxt);
-            crate::f2::storage::common::pg_mcxt_reset(part_cx.cx);
+            crate::f2::storage::common::pg_mcxt_reset(part_cx.mcxt().as_ptr());
         }
         Ok(())
     }

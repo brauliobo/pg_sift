@@ -314,13 +314,14 @@ pub(crate) fn ensure_part_cx_guard<'a>(
     let info = CScanPgInfo::load(s);
     let mut part_cx = info.part_cx;
     let use_part_cx = always_use || !info.flag(FLG_HAS_PINWIN);
-    if use_part_cx && part_cx.is_null() {
-        let parent = unsafe { McxtRef::from_raw(info.cx) };
-        part_cx = ExactCxGuard::new(parent, c"sift f2 scan part")?.into_raw();
-        scan_pg_set(s, 6, part_cx as usize);
+    unsafe {
+        if use_part_cx && part_cx.is_null() {
+            part_cx = ExactCxGuard::new(McxtRef::from_raw(info.cx), c"sift f2 scan part")?.into_raw();
+            scan_pg_set(s, 6, part_cx as usize);
+        }
+        let cx = part_cx.as_ref();
+        Ok((PartCxResetGuard(if use_part_cx { cx } else { None }), cx))
     }
-    let cx = unsafe { part_cx.as_ref() };
-    Ok((PartCxResetGuard(if use_part_cx { cx } else { None }), cx))
 }
 pub(crate) fn rel_key_sig(rel: &HostRel) -> u32 {
     let mut f_ptr = ptr::null();
@@ -388,9 +389,11 @@ pub(crate) fn row_mask_for_granule<'a>(
         return None;
     }
     let mut mop = CScanOp { s: s.as_ptr(), g, ..Default::default() };
-    unsafe { sift_scan_pg_misc_cb_c(10, &mut mop) };
-    let p = mop.p0.cast::<u64>();
-    (!p.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(p, nrows.div_ceil(64)) })
+    unsafe {
+        sift_scan_pg_misc_cb_c(10, &mut mop);
+        let p = mop.p0.cast::<u64>();
+        (!p.is_null()).then(|| sift_pg_base::guard::opt_slice(p, nrows.div_ceil(64)))
+    }
 }
 pub(crate) fn load_dead_mask(
     dg: Option<&CDvGran>,

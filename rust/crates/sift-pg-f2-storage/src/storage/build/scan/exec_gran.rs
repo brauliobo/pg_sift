@@ -313,7 +313,8 @@ fn scan_granules(
         let tix = (!tix_ptr.is_null()).then(|| opt_slice(tix_ptr, ng));
         let np = info.npreds.max(1) as usize;
         let preds = info.predicates();
-        let mut zones = vec![ptr::null::<SiftZone>(); np];
+        let mut zbuf = vec![ptr::null::<SiftZone>(); 2 * np];
+        let (zones, offer_zones) = zbuf.split_at_mut(np);
         for (k, p) in preds.iter().enumerate() {
             let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, p.col)?;
             zones[k] = if zp.is_null() { ptr::null() } else { &opt_slice(zp, ng)[g0 as usize] };
@@ -327,8 +328,12 @@ fn scan_granules(
         };
         let bound_zones = (!bound_zones_ptr.is_null()).then(|| opt_slice(bound_zones_ptr, ng));
         let gcx = ExactCxGuard::new(McxtRef::from_raw(info.cx), c"sift f2 granule")?;
-        let mut win_dec = vec![false; SIFT_PF_WINDOW_GRANULES * np];
-        let mut win_exc = vec![false; SIFT_PF_WINDOW_GRANULES * np];
+        let wstride = SIFT_PF_WINDOW_GRANULES * np;
+        let mut bbuf = vec![false; 2 * wstride + 3 * np];
+        let (win_dec, rest) = bbuf.split_at_mut(wstride);
+        let (win_exc, rest) = rest.split_at_mut(wstride);
+        let (offer_exc, rest) = rest.split_at_mut(np);
+        let (dec_buf, exc_buf) = rest.split_at_mut(np);
         let mut win = CGranuleWindow {
             skipped: [false; SIFT_PF_WINDOW_GRANULES],
             decided: win_dec.as_mut_ptr(),
@@ -336,11 +341,7 @@ fn scan_granules(
             base: g0,
             end: g0,
         };
-        let mut offer_zones = vec![ptr::null::<SiftZone>(); np];
-        let mut offer_exc = vec![false; np];
         let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
-        let mut dec_buf = vec![false; np];
-        let mut exc_buf = vec![false; np];
         let pp_exc = opt_slice(pp.exc, pp.nexc.max(0) as usize);
         let has_rm = info.flag(FLG_HAS_ROW_MASK);
         for g in g0..g1 {
@@ -388,8 +389,8 @@ fn scan_granules(
                     bound_zones,
                     window: &mut win,
                     tix,
-                    offer_zones: &mut offer_zones,
-                    offer_exc: &mut offer_exc,
+                    offer_zones,
+                    offer_exc,
                 })?;
             }
             let wi = if info.preloaded.is_null() { (g - win.base) as usize } else { 0 };
@@ -459,7 +460,7 @@ fn scan_granules(
                 } else if !info.cands.is_null() {
                     sift_point_cands_rows(&*info.cands.cast(), g, &mut cand)
                 } else {
-                    scan_sparse_rows_impl(rel, s, schema, part, gd_opt, exc_sl, &mut dec_buf, &mut cand)?
+                    scan_sparse_rows_impl(rel, s, schema, part, gd_opt, exc_sl, dec_buf, &mut cand)?
                 };
                 if ncand >= 0 {
                     sift_scan_pg_stat(STAT_SPARSE, 1);
@@ -489,7 +490,7 @@ fn scan_granules(
                     gcx.as_mcxt(),
                     g,
                     &mut lg,
-                    &mut dec_buf,
+                    dec_buf,
                     exc_sl,
                     mask,
                     ncand,
