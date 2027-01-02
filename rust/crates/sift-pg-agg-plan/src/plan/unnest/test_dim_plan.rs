@@ -20,19 +20,19 @@ use crate::plan::qual::filter::doc_present_var;
 use crate::plan::star::columns;
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::{
-    TAG_AGGREF, TAG_NULLTEST, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINDOWFUNC, cb_finish,
+    TAG_AGGREF, TAG_NULLTEST, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINDOWFUNC,
     check_stack_and_interrupts, expr_collation, expr_typmod, lappend, list_len, list_make2, list_nth, list_ptrs,
-    make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy, pg_equal, requests,
+    make_ands_explicit, make_bool_const, make_var, node_inspect, pg_copy, pg_equal, requests,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::plan::quals_in_order_inner;
 use crate::plan::unnest::{NodeList, PlanResult};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BOOLOID;
-use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode};
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -308,22 +308,7 @@ fn run_res_mutator<'un>(mut n: NodeOpt<'un>, c: &mut TestResCtx<'un>) -> PlanRes
         if ni.tag == TAG_VAR {
             c.ok = false;
         }
-        mutator_recurse(n.as_ptr().cast(), res_mutator_cb, ptr::from_mut(c).cast()).map(|p| PgRef::from_raw(p))
-    }
-}
-unsafe extern "C" fn res_mutator_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(
-            || run_res_mutator(PgRef::from_raw(n.cast()), &mut *ctx.cast()).map(|p| p.as_ptr().cast()),
-            n.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
+        crate::plan::unnest::host::mutate_with(n, c, run_res_mutator)
     }
 }
 pub(crate) fn unnest_test_elem_col_impl(

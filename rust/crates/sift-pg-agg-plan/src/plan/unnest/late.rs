@@ -13,8 +13,8 @@ use crate::plan::tail::rows_out::{below_join_strip_mut, placeholder_values_impl}
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX, TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE,
-    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, cb_finish, lappend, list_concat, list_concat_copy, list_copy, list_first,
-    list_len, list_make1, list_make2, list_nth, list_ptrs, make_bool_const, mcxt_alloc, mutator_recurse, node_children,
+    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, lappend, list_concat, list_concat_copy, list_copy, list_first,
+    list_len, list_make1, list_make2, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_children,
     node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
@@ -25,7 +25,7 @@ use crate::plan::unnest::test_eval::elem_eval_inner;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{PgExprContext, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgExprContext, PgNode};
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
@@ -55,24 +55,7 @@ fn to_exec<'un>(n: NodeOpt<'un>, t: &mut ToExec) -> PlanResult<NodeOpt<'un>> {
         return Ok(unsafe { PgRef::from_raw(v) });
     }
     t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);
-    mutator_recurse(n.as_ptr().cast(), to_exec_mut_cb, ptr::from_mut(t).cast()).map(|p| unsafe { PgRef::from_raw(p) })
-}
-
-unsafe extern "C" fn to_exec_mut_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    // SAFETY: `to_exec` passes `&mut ToExec` as `ctx` for the duration of `mutator_recurse`.
-    unsafe {
-        cb_finish(
-            || to_exec(PgRef::from_raw(n.cast()), &mut *ctx.cast::<ToExec>()).map(|p| p.as_ptr().cast()),
-            n,
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+    crate::plan::unnest::host::mutate_with(n, t, to_exec)
 }
 
 fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {

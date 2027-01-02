@@ -16,7 +16,7 @@ pub use crate::plan::unnest::elements_quals::{
     elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
 };
 use crate::plan::unnest::host::{
-    TAG_AGGREF, TAG_COERCEVIAIO, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_SAOP, TAG_VAR, cb_finish, expr_collation,
+    TAG_AGGREF, TAG_COERCEVIAIO, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_SAOP, TAG_VAR, expr_collation,
     expr_input_collation, expr_type, expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend,
     list_first, list_len, list_make1, list_nth, list_ptrs, make_const, make_string_cstr, make_var, mcxt_alloc_aligned,
     node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
@@ -26,12 +26,12 @@ use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::rules::sift_agg_table_elem_type;
 use crate::plan::unnest::{NodeList, PlanResult};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
 use sift_abi::pg::{FIRST_NORMAL_OID, TEXTOID};
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -402,29 +402,17 @@ fn elem_reads_mut_node<'un>(n: NodeOpt<'un>, c: &mut ElemReadsCtx<'un>) -> PlanR
         let relid = c.p.inputs().element.map_or(0, |r| r.relid());
         return make_var(relid, SIFT_AGG_ELEM_VATT + col.slot, expr_type(n)?, expr_typmod(n)?, expr_collation(n)?, 0);
     }
-    let root = c.p.root;
-    let in_short = &raw mut c.in_short;
-    pg::short_mutate(n.as_ptr().cast(), elem_reads_mut_cb, ptr::from_mut(c).cast(), root.cast(), in_short.cast())
-        .map(|p| unsafe { PgRef::from_raw(p) })
-}
-unsafe extern "C" fn elem_reads_mut_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    // SAFETY: `elem_reads_mut_node` passes `&mut ElemReadsCtx` as `ctx` for the mutation walk.
-    unsafe {
-        cb_finish(
-            || {
-                elem_reads_mut_node(PgRef::from_raw(n.cast()), &mut *ctx.cast::<ElemReadsCtx<'_>>())
-                    .map(|p| p.as_ptr().cast())
-            },
-            n.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+    let root = c.p.inputs().planner.as_ptr();
+    let mut in_short = c.in_short;
+    let out = crate::plan::unnest::host::short_mutate_with(
+        n,
+        unsafe { PgRef::from_raw(root.cast()) },
+        &mut in_short,
+        c,
+        elem_reads_mut_node,
+    )?;
+    c.in_short = in_short;
+    Ok(out)
 }
 pub(crate) fn elem_reads_as_vars_impl<'un>(
     p: Option<PgRef<'_, CAggPlan>>,

@@ -17,7 +17,7 @@ use crate::plan::host::unnest::ops::{
 use crate::plan::unnest::host::{
     TAG_PHV, TAG_QUERY, TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_base_type,
     get_commutator, get_opcode, lappend, list_concat, list_copy, list_make1, list_nth, make_ands_explicit,
-    make_ands_implicit, make_const, mutator_recurse, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
+    make_ands_implicit, make_const, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_void;
@@ -163,28 +163,9 @@ fn run_strip_nulling<'un>(n: NodeOpt<'un>, c: &mut StripNullingCtx) -> PlanResul
     }
     if ni.tag == TAG_QUERY {
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
-        return host_pg::mutate_query(n.as_ptr().cast(), strip_nulling_cb, (&raw mut nested).cast(), 0)
-            .map(|p| unsafe { PgRef::from_raw(p) });
+        return crate::plan::unnest::host::mutate_query_with(n, &mut nested, 0, run_strip_nulling);
     }
-    mutator_recurse(n.as_ptr().cast(), strip_nulling_cb, ptr::from_mut(c).cast()).map(|p| unsafe { PgRef::from_raw(p) })
-}
-unsafe extern "C" fn strip_nulling_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(
-            || {
-                run_strip_nulling(PgRef::from_raw(n.cast()), &mut *ctx.cast::<StripNullingCtx>())
-                    .map(|p| p.as_ptr().cast())
-            },
-            n.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+    crate::plan::unnest::host::mutate_with(n, c, run_strip_nulling)
 }
 pub(super) fn local_column(v: PgRef<'_, pg::Var>, rti: u32) -> bool {
     v.varno() as u32 == rti && v.varlevelsup() == 0 && v.varattno() > 0

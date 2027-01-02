@@ -15,8 +15,8 @@ use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_DISTINCTEXPR, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
-    TAG_VAR, agg_type_native, cb_finish, expr_type, get_commutator, get_opcode, lappend, lappend_int, list_first,
-    list_len, list_make1, list_make2, list_nth, list_ptrs, make_var, mcxt_current, mutator_recurse, node_inspect,
+    TAG_VAR, agg_type_native, expr_type, get_commutator, get_opcode, lappend, lappend_int, list_first,
+    list_len, list_make1, list_make2, list_nth, list_ptrs, make_var, mcxt_current, node_inspect,
     pg_copy, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{pgexpr_renumber, pgexpr_vars};
@@ -25,11 +25,10 @@ use crate::plan::unnest::late::late_where_plan_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::plan::quals_in_order_inner;
 use crate::plan::unnest::recordset::json_type_inner;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SCMP_EQ, SCMP_NE};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
@@ -221,22 +220,7 @@ fn elem_cols_mut_node<'un>(n: NodeOpt<'un>, ctx: &mut CAggPlan) -> PlanResult<No
             let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(ctx.elem_rel.cast()))?.i32s[0] as u32;
             return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
         }
-        mutator_recurse(n.as_ptr().cast(), elem_cols_mut_cb, ptr::from_mut(ctx).cast()).map(|p| PgRef::from_raw(p))
-    }
-}
-unsafe extern "C" fn elem_cols_mut_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(
-            || elem_cols_mut_node(PgRef::from_raw(n.cast()), &mut *ctx.cast()).map(|p| p.as_ptr().cast()),
-            n.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
+        crate::plan::unnest::host::mutate_with(n, ctx, elem_cols_mut_node)
     }
 }
 fn elem_pg_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {

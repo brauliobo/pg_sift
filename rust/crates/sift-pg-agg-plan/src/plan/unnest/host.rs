@@ -374,3 +374,60 @@ pub fn make_opclause<'un>(
 pub fn pull_varnos_of_level<'un>(root: PlanRootOpt<'un>, n: NodeOpt<'un>, level: i32) -> PlanResult<NodeOpt<'un>> {
     pg::ast_varnos_at_level(n.as_ptr(), root.as_ptr().cast(), level.into()).map(|p| unsafe { PgRef::from_raw(p) })
 }
+struct MutatorRun<'a, 'un, C> {
+    ctx: &'a mut C,
+    step: fn(NodeOpt<'un>, &mut C) -> PlanResult<NodeOpt<'un>>,
+}
+unsafe extern "C" fn mutator_run_cb<C>(
+    n: *mut core::ffi::c_void,
+    ctx: *mut core::ffi::c_void,
+    st: *mut sift_abi::SiftStatus,
+    err: *mut sift_abi::SiftErrBuf,
+) -> *mut core::ffi::c_void {
+    // SAFETY: `mutate_with` / `mutate_query_with` / `short_mutate_with` pass `&mut MutatorRun<C>` for this walk.
+    unsafe {
+        let run = &mut *ctx.cast::<MutatorRun<'_, '_, C>>();
+        cb_finish(
+            || (run.step)(PgRef::from_raw(n.cast()), run.ctx).map(|p| p.as_ptr().cast()),
+            n,
+            PgRef::from_raw(st),
+            PgRef::from_raw(err),
+        )
+    }
+}
+pub(super) fn mutate_with<'un, C>(
+    n: NodeOpt<'un>,
+    ctx: &mut C,
+    step: fn(NodeOpt<'un>, &mut C) -> PlanResult<NodeOpt<'un>>,
+) -> PlanResult<NodeOpt<'un>> {
+    let mut run = MutatorRun { ctx, step };
+    mutator_recurse(n.as_ptr().cast(), mutator_run_cb::<C>, ptr::from_mut(&mut run).cast())
+        .map(|p| unsafe { PgRef::from_raw(p) })
+}
+pub(super) fn mutate_query_with<'un, C>(
+    n: NodeOpt<'un>,
+    ctx: &mut C,
+    flags: i32,
+    step: fn(NodeOpt<'un>, &mut C) -> PlanResult<NodeOpt<'un>>,
+) -> PlanResult<NodeOpt<'un>> {
+    let mut run = MutatorRun { ctx, step };
+    pg::mutate_query(n.as_ptr().cast(), mutator_run_cb::<C>, ptr::from_mut(&mut run).cast(), flags)
+        .map(|p| unsafe { PgRef::from_raw(p) })
+}
+pub(super) fn short_mutate_with<'un, C>(
+    n: NodeOpt<'un>,
+    root: PlanRootOpt<'_>,
+    in_short: &mut core::ffi::c_int,
+    ctx: &mut C,
+    step: fn(NodeOpt<'un>, &mut C) -> PlanResult<NodeOpt<'un>>,
+) -> PlanResult<NodeOpt<'un>> {
+    let mut run = MutatorRun { ctx, step };
+    pg::short_mutate(
+        n.as_ptr().cast(),
+        mutator_run_cb::<C>,
+        ptr::from_mut(&mut run).cast(),
+        root.as_ptr().cast(),
+        ptr::from_mut(in_short).cast(),
+    )
+    .map(|p| unsafe { PgRef::from_raw(p) })
+}

@@ -179,55 +179,64 @@ pub unsafe fn load_derive_pgexpr(
     let it = pgexpr_item(spec, d)?;
     Ok(Some(it))
 }
-pub fn throw_errdata(ed: NodeOpt<'_>) -> PlanResult<()> {
+fn run_vexpr(op: i32, fill: impl FnOnce(&mut requests::VectorExpr)) -> PlanResult<requests::VectorExpr> {
+    let mut r = requests::VectorExpr::default();
+    r.i32s[0] = op;
+    fill(&mut r);
+    r.execute()
+}
+fn run_pipe(op: i32, fill: impl FnOnce(&mut requests::PipeExec)) -> PlanResult<requests::PipeExec> {
     let mut r = requests::PipeExec::default();
-    r.i32s[0] = 12;
-    r.arg0 = ed.as_ptr();
-    r.execute()?;
+    r.i32s[0] = op;
+    fill(&mut r);
+    r.execute()
+}
+pub fn throw_errdata(ed: NodeOpt<'_>) -> PlanResult<()> {
+    run_pipe(12, |r| r.arg0 = ed.as_ptr())?;
     Ok(())
 }
 pub fn pgexpr_item(spec: &CSiftAggSpec, d: &CSiftAggDerive) -> PlanResult<CSiftAggPgItem> {
     let mut item = pgexpr_item_zero();
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 1;
-    r.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
-    r.arg1 = core::ptr::from_ref(d).cast_mut().cast();
-    r.arg2 = (&raw mut item).cast();
-    r.execute()?;
+    run_vexpr(1, |r| {
+        r.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
+        r.arg1 = core::ptr::from_ref(d).cast_mut().cast();
+        r.arg2 = (&raw mut item).cast();
+    })?;
     Ok(item)
 }
 pub fn pgexpr_vars<'un>(e: NodeOpt<'un>, relid: u32, level: i32) -> PlanResult<(bool, NodeOpt<'un>)> {
     let mut vars: *mut u8 = core::ptr::null_mut();
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = level;
-    r.u32s[0] = relid;
-    r.arg0 = e.as_ptr();
-    r.arg1 = (&raw mut vars).cast();
-    let ok = r.execute()?.u64s[0] != 0;
+    let ok = run_vexpr(8, |r| {
+        r.i32s[1] = level;
+        r.u32s[0] = relid;
+        r.arg0 = e.as_ptr();
+        r.arg1 = (&raw mut vars).cast();
+    })?
+    .u64s[0]
+        != 0;
     Ok((ok, unsafe { PgRef::from_raw(vars.cast()) }))
 }
 pub fn pgexpr_renumber<'un>(e: NodeOpt<'un>, relid: u32, level: i32, vars: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 9;
-    r.i32s[1] = level;
-    r.u32s[0] = relid;
-    r.arg0 = e.as_ptr();
-    r.arg1 = vars.as_ptr();
-    Ok(unsafe { PgRef::from_raw(r.execute()?.arg0) })
+    let out = run_vexpr(9, |r| {
+        r.i32s[1] = level;
+        r.u32s[0] = relid;
+        r.arg0 = e.as_ptr();
+        r.arg1 = vars.as_ptr();
+    })?;
+    Ok(unsafe { PgRef::from_raw(out.arg0) })
 }
 pub fn pgexpr_open<'un>(
     cx: sift_pg_base::pg::McxtRef<'un>,
     e: NodeOpt<'un>,
     pin: &[CSiftAggPgIn],
 ) -> PlanResult<NodeOpt<'un>> {
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 3;
-    r.i32s[1] = pin.len() as i32;
-    r.arg0 = cx.as_ptr().cast();
-    r.arg2 = e.as_ptr();
-    r.arg3 = pin.as_ptr() as *mut PgNode;
-    Ok(unsafe { PgRef::from_raw(r.execute()?.arg0) })
+    let out = run_vexpr(3, |r| {
+        r.i32s[1] = pin.len() as i32;
+        r.arg0 = cx.as_ptr().cast();
+        r.arg2 = e.as_ptr();
+        r.arg3 = pin.as_ptr() as *mut PgNode;
+    })?;
+    Ok(unsafe { PgRef::from_raw(out.arg0) })
 }
 pub(super) fn pgexpr_eval(
     pg: PgRef<'_, sift_abi::handles::SiftAggPgExpr>,
@@ -235,13 +244,12 @@ pub(super) fn pgexpr_eval(
     bs: &CSiftBatchSel,
     out: Option<&mut CSiftVxOut>,
 ) -> PlanResult<()> {
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = if out.is_some() { 5 } else { 4 };
-    r.arg0 = pg.as_ptr().cast();
-    r.arg1 = inputs.as_ptr().cast_mut().cast();
-    r.arg2 = ptr::from_ref(bs).cast_mut().cast();
-    r.arg3 = out.map_or(ptr::null_mut(), |v| ptr::from_mut(v).cast());
-    r.execute()?;
+    run_vexpr(if out.is_some() { 5 } else { 4 }, |r| {
+        r.arg0 = pg.as_ptr().cast();
+        r.arg1 = inputs.as_ptr().cast_mut().cast();
+        r.arg2 = ptr::from_ref(bs).cast_mut().cast();
+        r.arg3 = out.map_or(ptr::null_mut(), |v| ptr::from_mut(v).cast());
+    })?;
     Ok(())
 }
 pub fn pgexpr_info<'un>(
@@ -249,12 +257,11 @@ pub fn pgexpr_info<'un>(
     set_params: NodeOpt<'un>,
     set_restype: u32,
 ) -> PlanResult<(i32, Option<PgRef<'un, bool>>, Option<PgRef<'un, u64>>)> {
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 10;
-    r.arg0 = pg.as_ptr();
-    r.arg2 = set_params.as_ptr();
-    r.u32s[0] = set_restype;
-    let out = r.execute()?;
+    let out = run_vexpr(10, |r| {
+        r.arg0 = pg.as_ptr();
+        r.arg2 = set_params.as_ptr();
+        r.u32s[0] = set_restype;
+    })?;
     unsafe { Ok((out.i32s[0], PgRef::from_raw(out.arg0.cast()), PgRef::from_raw(out.arg1.cast()))) }
 }
 pub fn clause_bind(quals: NodeList<'_>, spec: &CSiftAggSpec) -> PlanResult<Option<CSiftClause>> {
@@ -263,23 +270,22 @@ pub fn clause_bind(quals: NodeList<'_>, spec: &CSiftAggSpec) -> PlanResult<Optio
     crate::plan::qual::clause::bind_existing(cx, quals, spec)
 }
 pub fn star_dim<'un>(star: NodeOpt<'un>, dim_idx: i32) -> PlanResult<Option<PgRef<'un, CSiftStarDim>>> {
-    let mut r = requests::PipeExec::default();
-    r.i32s[0] = 9;
-    r.i32s[1] = dim_idx;
-    r.arg0 = star.as_ptr();
-    Ok(unsafe { PgRef::from_raw(r.execute()?.arg0.cast()) })
+    let out = run_pipe(9, |r| {
+        r.i32s[1] = dim_idx;
+        r.arg0 = star.as_ptr();
+    })?;
+    Ok(unsafe { PgRef::from_raw(out.arg0.cast()) })
 }
 pub fn star_probe<'star>(
     dim: Option<PgRef<'star, CSiftStarDim>>,
     pr: &CSiftStarProbe,
     out: &mut [u32],
 ) -> PlanResult<()> {
-    let mut r = requests::PipeExec::default();
-    r.i32s[0] = 10;
-    r.arg0 = dim.as_ptr().cast();
-    r.arg1 = core::ptr::from_ref(pr).cast_mut().cast();
-    r.arg2 = out.as_mut_ptr().cast();
-    r.execute()?;
+    run_pipe(10, |r| {
+        r.arg0 = dim.as_ptr().cast();
+        r.arg1 = core::ptr::from_ref(pr).cast_mut().cast();
+        r.arg2 = out.as_mut_ptr().cast();
+    })?;
     Ok(())
 }
 pub fn pipe_run(
@@ -287,12 +293,11 @@ pub fn pipe_run(
     out: &[Option<PgRef<'_, core::mem::MaybeUninit<CSiftVec>>>],
     bs: &mut CSiftBatchSel,
 ) -> PlanResult<()> {
-    let mut r = requests::PipeExec::default();
-    r.i32s[0] = 3;
-    r.arg0 = pipe.as_ptr().cast();
-    r.arg1 = out.as_ptr() as *mut PgNode;
-    r.arg2 = core::ptr::from_mut(bs).cast();
-    r.execute()?;
+    run_pipe(3, |r| {
+        r.arg0 = pipe.as_ptr().cast();
+        r.arg1 = out.as_ptr() as *mut PgNode;
+        r.arg2 = core::ptr::from_mut(bs).cast();
+    })?;
     Ok(())
 }
 crate::plan::host::pg::pg_direct!(pub pipe_gated(
