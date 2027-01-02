@@ -287,7 +287,7 @@ pub extern "C" fn sift_col_swap_origin_evidence(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
+pub extern "C" fn sift_col_track_awaits_update() -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = sift_rs_col_track_awaits_update()?;

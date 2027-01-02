@@ -223,7 +223,7 @@ pub extern "C" fn sift_col_ops_of_major(major: u16) -> *const SiftColFormatOps {
 pub extern "C" fn sift_col_flush_held() {
     unsafe { pg_global::result(|| sift_rs_col_flush_held()) };
 }
-pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
+pub extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
     unsafe { pg_global::call(|eb| sift_rs_col_drain_writers(relid, mode, eb)) };
 }
 pub extern "C" fn sift_ix_att_pos(ix: Option<&sift_abi::HostRel>, att: i16) -> c_int {

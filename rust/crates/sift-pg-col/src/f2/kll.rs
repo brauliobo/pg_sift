@@ -236,16 +236,17 @@ pub fn sift_rs_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<
         return Ok(None);
     }
     let part_gen = part.hdr().part_gen;
-    if let Some(section) = unsafe {
-        crate::host::f2_part::sift_r3_part_read_section(crate::host::types::PartReader::borrow(rel, part)?, 0x020C)
-    }? {
-        if sec_check(&section).is_ok() {
+    unsafe {
+        if let Some(section) =
+            crate::host::f2_part::sift_r3_part_read_section(crate::host::types::PartReader::borrow(rel, part)?, 0x020C)?
+            && sec_check(&section).is_ok()
+        {
             return Ok(Some(section));
         }
+        let mut eb = SiftErrBuf::default();
+        let st = sift_r3_kll_damage_data(rel, part_gen, &mut eb);
+        Err(sift_pg_base::guard::err_from_buf(st, &eb))
     }
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_kll_damage_data(rel, part_gen, &mut eb) };
-    Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
 pub fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {
     unsafe {

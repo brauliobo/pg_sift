@@ -627,50 +627,47 @@ pub fn sift_rs_scope_changed(
 }
 pub use super::journal_helpers::resolve_tagatt_rs as sift_rs_scope_journal_tagatt;
 pub fn sift_rs_scope_start(index: &HostRel, read_after: bool) -> Result<(), SiftError> {
-    let bc_upgrade = unsafe { crate::ks::sift_ks_binary_upgrade() };
-    if bc_upgrade {
-        return Ok(());
-    }
-    let nscope = (super::decl::specs_count(index)? as usize).min(SIFT_SCOPE_MAX);
-    let mut js: Vec<_> = (0..nscope).map(|i| ScopeJournals::empty(index, i as c_int)).collect();
-    let mut all = Vec::new();
-    let mut rel_oids = Vec::new();
-    let mut jidx_oids = Vec::new();
-    for ji in &mut js {
-        if journals_open(ji)? {
-            for k in 0..ji.n {
-                let pair = ji.pair(k)?;
-                all.push((pair, ji.skey[k]));
-                rel_oids.push(pair.table.oid());
-                jidx_oids.push(pair.index.oid());
+    unsafe {
+        if crate::ks::sift_ks_binary_upgrade() {
+            return Ok(());
+        }
+        let nscope = (super::decl::specs_count(index)? as usize).min(SIFT_SCOPE_MAX);
+        let mut js: Vec<_> = (0..nscope).map(|i| ScopeJournals::empty(index, i as c_int)).collect();
+        let mut all = Vec::new();
+        let mut rel_oids = Vec::new();
+        let mut jidx_oids = Vec::new();
+        for ji in &mut js {
+            if journals_open(ji)? {
+                for k in 0..ji.n {
+                    let pair = ji.pair(k)?;
+                    all.push((pair, ji.skey[k]));
+                    rel_oids.push(pair.table.oid());
+                    jidx_oids.push(pair.index.oid());
+                }
             }
         }
-    }
-    if !all.is_empty() {
-        let mut ordered = vec![0u32; all.len()];
-        let mut nordered = 0u32;
-        unsafe {
+        if !all.is_empty() {
+            let mut ordered = vec![0u32; all.len()];
+            let mut nordered = 0u32;
             sift_rs_f2b_journal_order_start(
                 rel_oids.as_ptr(),
                 jidx_oids.as_ptr(),
                 all.len() as u32,
                 ordered.as_mut_ptr(),
                 &mut nordered,
-            )
-        }?;
-        for &idx in &ordered[..nordered as usize] {
-            let (pair, skey) = all[idx as usize];
-            unsafe {
+            )?;
+            for &idx in &ordered[..nordered as usize] {
+                let (pair, skey) = all[idx as usize];
                 sift_pg_base::host_result!(super::ffi::sift_sc_enable(
                     pair.table.as_ptr(),
                     pair.index.as_ptr(),
                     read_after,
                     skey
-                ))
-            }?;
+                ))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 pub(super) fn take_journals_loop(
     j: &ScopeJournals<'_>,

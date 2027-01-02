@@ -311,12 +311,14 @@ impl OpenKeyStore {
         Self(ptr::NonNull::from(store).cast())
     }
     pub fn read<T>(mut self, read: impl FnOnce(&mut SiftKeyStore) -> Result<T, SiftError>) -> Result<T, SiftError> {
-        let store = unsafe { self.0.as_mut() };
-        let result = read(store);
-        let closed = unsafe { sift_rs_ks_close(Some(store)) };
-        let value = result?;
-        closed?;
-        Ok(value)
+        unsafe {
+            let store = self.0.as_mut();
+            let result = read(store);
+            let closed = sift_rs_ks_close(Some(store));
+            let value = result?;
+            closed?;
+            Ok(value)
+        }
     }
 }
 

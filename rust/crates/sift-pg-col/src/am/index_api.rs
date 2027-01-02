@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_col_is_index(idx: *mut HostRel) -> bool {
     let info = unsafe { cm_rel_info(idx) };
     info.is_col
 }
-pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
+pub extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
             let oc_oc: *mut c_void;
@@ -91,7 +91,7 @@ pub extern "C" fn sift_col_format_major(idx: Option<&HostRel>) -> u16 {
     let format_flags = unsafe { access::sift_cm_format_flags((ops as *mut u8).cast()) };
     format_flags.major as u16
 }
-pub unsafe extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
+pub extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
     unsafe { pg_global::result_out(0, |out| sift_rs_col_oid_format(oid, true, out)) }
 }
 

@@ -312,22 +312,22 @@ impl CSiftShred {
     }
 
     fn take_target(&mut self) -> Result<Option<ActiveTarget<'_>>, SiftError> {
+        // The tree is immutable and allocated separately from the document being updated.
+        let ptr_view =
+            |p: *const crate::host::types::CSiftShredNode| unsafe { p.as_ref().map(|n| ShredNodeView::from_ref(n)) };
         if self.frames_slice().is_empty() {
             let root = if self.root_done { ptr::null() } else { self.spec().root.map_or(ptr::null(), ptr::from_ref) };
             self.root_done = true;
-            // The tree is immutable and allocated separately from the document being updated.
-            return Ok(unsafe { root.as_ref().map(|n| ShredNodeView::from_ref(n)) }
-                .map(|node| ActiveTarget { sh: self, node }));
+            return Ok(ptr_view(root).map(|node| ActiveTarget { sh: self, node }));
         }
         let Some(&top) = self.frames_slice().last() else { return Ok(None) };
-        let Some(nv) = (unsafe { top.node.as_ref().map(|n| ShredNodeView::from_ref(n)) }) else { return Ok(None) };
+        let Some(nv) = ptr_view(top.node) else { return Ok(None) };
         let (kind, group, pgroup, elem) = (nv.raw.kind, nv.raw.group, nv.raw.pgroup, nv.element());
         if kind == N_OBJ {
             if let Some(f) = self.frames_slice_mut().last_mut() {
                 f.pending = ptr::null();
             }
-            return Ok(unsafe { top.pending.as_ref().map(|n| ShredNodeView::from_ref(n)) }
-                .map(|node| ActiveTarget { sh: self, node }));
+            return Ok(ptr_view(top.pending).map(|node| ActiveTarget { sh: self, node }));
         }
         if top.truncated {
             return Ok(None);

@@ -134,8 +134,10 @@ pub(super) fn or_constants(q: &sift_abi::PgNode) -> Result<Option<OrConstants<'_
     }
 }
 pub fn sift_r3_rel_desc_attname(desc: &sift_abi::PgTupleDesc, attno: c_int) -> &core::ffi::CStr {
-    let aq = unsafe { attribute_info(desc.as_ptr(), attno as i16) };
-    if aq.name.is_null() { c"" } else { unsafe { core::ffi::CStr::from_ptr(aq.name) } }
+    unsafe {
+        let aq = attribute_info(desc.as_ptr(), attno as i16);
+        if aq.name.is_null() { c"" } else { core::ffi::CStr::from_ptr(aq.name) }
+    }
 }
 pub fn sift_r3_rel_present_layouts_try(index: &HostRel) -> [u32; 3] {
     unsafe {
