@@ -156,6 +156,8 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_page_edit_end: |r, e, n| unsafe { sift_pg_f1::store::page_edit::sift_page_edit_end(r, e, n) },
     #[cfg(feature = "host-pg")]
+    sift_tbl_ops_raw: |r| unsafe { sift_pg_table::am::dml_pg::sift_tbl_ops(r).cast() },
+    #[cfg(feature = "host-pg")]
     sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
     #[cfg(feature = "host-pg")]
     sift_maint_inputs: sift_pg_agg_plan_cold::plan::maint::entry::sift_maint_inputs,

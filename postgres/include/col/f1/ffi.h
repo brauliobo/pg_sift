@@ -354,11 +354,13 @@ extern const SiftPreaggOps f1_preagg_ops;
 extern const SiftJsonbOps f1_jsonb_ops;
 extern const SiftHybridOps f1_hybrid_ops;
 extern const SiftScopeOps sift_f1_scope_ops;
+#ifndef SIFT_COL_F2_SCAN_INT_H
 struct SiftStoreQuals
 {
 	List	   *clauses;
 	EState	   *estate;
 };
+#endif
 struct SiftCardStatsView;
 extern const struct SiftCardStatsView *sift_f1_card_view(Oid relid, bool is_table);
 extern int sift_f1_card_leaf(Oid relid, int col);

@@ -161,8 +161,6 @@ pub(super) struct SiftOptionsHead {
 }
 
 unsafe extern "C" {
-    #[link_name = "sift_tbl_ops"]
-    fn bm25_tbl_format_ops(rel: *mut HostRel) -> *const TableFormatOpsHead;
     pub(super) fn sift_filter_build(
         tbm: *mut pg::TIDBitmap,
         maxbytes: pg::Size,
@@ -261,7 +259,7 @@ bm25_helpers! {
     pub(super) tbl_slot_getattr(rel: &HostRel, slot: &mut TupleTableSlot, attnum: c_int, isnull: &mut bool) -> Datum => {
         let r = rel.as_ptr();
         if sift_pg_base::pg::externs::sift_tbl_is_table(r) {
-            let ops = bm25_tbl_format_ops(r);
+            let ops = crate::bm25::sift_tbl_ops_raw(r).cast::<TableFormatOpsHead>();
             if !ops.is_null() && let Some(f) = (*ops).slot_getattr_single {
                 return f(slot, attnum, isnull);
             }

@@ -232,7 +232,14 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                 let r = with_segment(&*index, &*e, &*scx, |seg| {
                     crate::seg::maint_exports::bulkdelete(
                         seg,
-                        |key| crate::leaf::pg::key_to_tid(key, (cb as *mut u8).cast(), st).map(|v| v != 0),
+                        |key| {
+                            let blk = (key >> 16) as u32;
+                            let mut tid = sift_pg_sys::pg::ItemPointerData {
+                                ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 },
+                                ip_posid: (key & 0xFFFF) as u16,
+                            };
+                            sift_pg_base::pg::pg_try_call(|| cb((&raw mut tid).cast(), st))
+                        },
                         &mut *res.cast(),
                     )?;
                     Ok(())

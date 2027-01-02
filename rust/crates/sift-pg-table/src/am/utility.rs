@@ -159,7 +159,7 @@ pub fn rebind_read(concurrent: bool) -> Result<Vec<RebuiltIndex>, SiftError> {
         return Ok(out);
     }
     let arg = (&raw mut out).cast();
-    crate::f2::pg::read_policies(c"tier_policies".as_ptr(), (rebind_push_cb as *mut u8).cast(), arg)?;
+    crate::f2::pg::read_policies(c"tier_policies".as_ptr(), rebind_push_cb, arg)?;
     Ok(out)
 }
 pub fn rebind_rebuilt(items: &[RebuiltIndex]) -> Result<(), SiftError> {

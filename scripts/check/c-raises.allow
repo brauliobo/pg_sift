@@ -226,9 +226,6 @@ sift_scope_test_reloptions
 sift_shm_host_backoff_no_cfi
 sift_tail_cursor_get
 sift_tbl_f2_pg_log
-sift_tbl_init
-sift_tbl_leaf_q
-sift_tbl_ops
 sift_util_scope_longjmp
 sift_vector_arithmetic
 sift_vector_cast

@@ -994,11 +994,11 @@ gran_try_fns! {
         sb_append(s, &raw const b, 1);
     };
     pub sift_r3_gpw_tid_hash_add_try(b: *mut CTidHashBuild, tids: *const u64, nrows: u16) =>
-        vtbl_call!(sift_vtbl_f2_storage_host_pg, 263, (b => *mut CTidHashBuild, tids => *const u64, u32::from(nrows) => u32));
+        vtbl_call!(sift_vtbl_f2_storage_host_pg, 262, (b => *mut CTidHashBuild, tids => *const u64, u32::from(nrows) => u32));
     pub sift_r3_gpw_tid_hash_begin_try(b: *mut CTidHashBuild, nrows: u64, ng: u32, len_out: *mut u64) =>
-        vtbl_call!(sift_vtbl_f2_storage_host_pg, 264, (b => *mut CTidHashBuild, nrows => u64, ng => u32, len_out => *mut u64));
+        vtbl_call!(sift_vtbl_f2_storage_host_pg, 263, (b => *mut CTidHashBuild, nrows => u64, ng => u32, len_out => *mut u64));
     pub sift_r3_gpw_tid_hash_build_try(rows: ConstHandle, level: u16, gstart: *const c_int, ng: c_int, has_rpack: bool, len_out: *mut u64, out: *mut *mut c_char) =>
-        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 262, (rows => ConstHandle, level => u16, gstart => *const c_int, ng => c_int, has_rpack => bool, len_out => *mut u64) -> *mut c_char);
+        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 261, (rows => ConstHandle, level => u16, gstart => *const c_int, ng => c_int, has_rpack => bool, len_out => *mut u64) -> *mut c_char);
     pub sift_r3_gpw_tid_hash_end_try(b: *mut CTidHashBuild, dir: *const CGranuleDesc, ng: u32, out: *mut *mut c_char) =>
-        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 265, (b => *mut CTidHashBuild, dir => *const CGranuleDesc, ng => u32) -> *mut c_char);
+        *out = vtbl_call!(sift_vtbl_f2_storage_host_pg, 264, (b => *mut CTidHashBuild, dir => *const CGranuleDesc, ng => u32) -> *mut c_char);
 }

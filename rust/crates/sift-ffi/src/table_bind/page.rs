@@ -162,6 +162,10 @@ pub(super) static TABLE: PageHost = PageHost {
     page_edit_end: |r, e, n| unsafe {
         sift_pg_f1::store::page_edit::sift_page_edit_end(r, e, n);
     },
+    meta_resolve_major: |r| unsafe { crate::sys::crt::host::io_meta::sift_meta_resolve_major(r.as_ref()) },
+    owner_sql: |rel, q| unsafe {
+        crate::sys::crt::host::misc::sift_owner_sql(rel, q.cast::<sift_abi::handles::SiftOwnerSql>().as_ref())
+    },
     recycle: |r, b, a, n| unsafe {
         sift_pg_f1::store::entry::sift_recycle(r);
         sift_pg_f1::store::entry::sift_maint_orphan_sweep(r.cast());

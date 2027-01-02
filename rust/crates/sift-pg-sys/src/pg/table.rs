@@ -691,4 +691,82 @@ unsafe extern "C-unwind" {
     pub fn untransformRelOptions(options: Datum) -> *mut super::List;
     #[cfg(not(feature = "pg17"))]
     pub fn tbm_end_iterate(iterator: *mut super::TBMIterator);
+    pub fn table_block_relation_size(rel: Relation, forkNumber: super::ForkNumber) -> u64;
+    pub fn GetIndexAmRoutineByAmId(amoid: Oid, noerror: bool) -> *mut super::IndexAmRoutine;
+    pub fn LockRelationIdForSession(lockrelid: *mut super::LockRelId, lockmode: super::LOCKMODE);
+    pub fn UnlockRelationIdForSession(lockrelid: *mut super::LockRelId, lockmode: super::LOCKMODE);
+    pub fn EnsurePortalSnapshotExists();
+    pub fn regclassout(fcinfo: super::FunctionCallInfo) -> Datum;
+    pub fn RelationBuildPublicationDesc(relation: Relation, pubdesc: *mut super::PublicationDesc);
+    pub fn s_lock(
+        lock: *mut super::slock_t,
+        file: *const core::ffi::c_char,
+        line: c_int,
+        func: *const core::ffi::c_char,
+    ) -> c_int;
+    pub fn ReorderBufferProcessXid(rb: *mut super::ReorderBuffer, xid: super::TransactionId, lsn: super::XLogRecPtr);
+    pub fn SnapBuildCurrentState(builder: *mut super::SnapBuild) -> SnapBuildState;
+    pub fn SnapBuildProcessChange(
+        builder: *mut super::SnapBuild,
+        xid: super::TransactionId,
+        lsn: super::XLogRecPtr,
+    ) -> bool;
+    pub fn filter_by_origin_cb_wrapper(ctx: *mut super::LogicalDecodingContext, origin_id: super::RepOriginId) -> bool;
+    pub fn ReorderBufferAllocChange(rb: *mut super::ReorderBuffer) -> *mut super::ReorderBufferChange;
+    pub fn ReorderBufferAllocTupleBuf(rb: *mut super::ReorderBuffer, tuple_len: super::Size) -> super::HeapTuple;
+    pub fn ReorderBufferQueueChange(
+        rb: *mut super::ReorderBuffer,
+        xid: super::TransactionId,
+        lsn: super::XLogRecPtr,
+        change: *mut super::ReorderBufferChange,
+        toast_insert: bool,
+    );
+}
+
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct SnapBuildState(pub u32);
+impl SnapBuildState {
+    pub const SNAPBUILD_FULL_SNAPSHOT: SnapBuildState = SnapBuildState(1);
+}
+
+pub const RELEASE_PRIO_RELCACHE_REFS: i32 = 300;
+pub const WAL_LEVEL_LOGICAL: i32 = 2;
+pub const XLOG_INCLUDE_ORIGIN: i32 = 1;
+
+impl super::ObjectType {
+    pub const OBJECT_INDEX: super::ObjectType = super::ObjectType(20);
+}
+
+impl super::ProcessUtilityContext {
+    pub const PROCESS_UTILITY_TOPLEVEL: super::ProcessUtilityContext = super::ProcessUtilityContext(0);
+}
+
+impl super::NodeTag {
+    #[cfg(feature = "pg17")]
+    pub const T_CreateStmt: super::NodeTag = super::NodeTag(157);
+    #[cfg(not(feature = "pg17"))]
+    pub const T_CreateStmt: super::NodeTag = super::NodeTag(160);
+    #[cfg(feature = "pg17")]
+    pub const T_TruncateStmt: super::NodeTag = super::NodeTag(195);
+    #[cfg(not(feature = "pg17"))]
+    pub const T_TruncateStmt: super::NodeTag = super::NodeTag(198);
+    #[cfg(feature = "pg17")]
+    pub const T_RenameStmt: super::NodeTag = super::NodeTag(212);
+    #[cfg(not(feature = "pg17"))]
+    pub const T_RenameStmt: super::NodeTag = super::NodeTag(215);
+    #[cfg(feature = "pg17")]
+    pub const T_AlterObjectSchemaStmt: super::NodeTag = super::NodeTag(214);
+    #[cfg(not(feature = "pg17"))]
+    pub const T_AlterObjectSchemaStmt: super::NodeTag = super::NodeTag(217);
+    #[cfg(feature = "pg17")]
+    pub const T_ClusterStmt: super::NodeTag = super::NodeTag(235);
+    #[cfg(feature = "pg18")]
+    pub const T_ClusterStmt: super::NodeTag = super::NodeTag(238);
+    #[cfg(feature = "pg19")]
+    pub const T_ClusterStmt: super::NodeTag = super::NodeTag(238);
+    #[cfg(feature = "pg17")]
+    pub const T_DiscardStmt: super::NodeTag = super::NodeTag(242);
+    #[cfg(not(feature = "pg17"))]
+    pub const T_DiscardStmt: super::NodeTag = super::NodeTag(245);
 }

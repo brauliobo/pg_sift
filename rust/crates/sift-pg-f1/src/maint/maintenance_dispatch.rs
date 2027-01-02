@@ -42,6 +42,35 @@ pub(super) struct HeapDeadRs<'a> {
     ord: Option<&'a c_int>,
     scx: &'a sift_abi::HostMemCtx,
 }
+impl HeapDeadRs<'_> {
+    pub(super) fn is_dead(&self, key: u64) -> Result<bool, SiftError> {
+        let blk = (key >> 16) as u32;
+        if blk >= self.nblocks {
+            return Ok(true);
+        }
+        let mut tid = sift_pg_sys::pg::ItemPointerData {
+            ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 },
+            ip_posid: (key & 0xFFFF) as u16,
+        };
+        let mut ag = false;
+        let mut ad = false;
+        sift_pg_base::pg::pg_try_call(|| unsafe {
+            let scan = self.scan.as_ptr().cast::<sift_pg_sys::pg::IndexFetchTableData>();
+            let tam = (*(*scan).rel).rd_tableam;
+            if let Some(f) = (*tam).index_fetch_tuple {
+                let _ = f(
+                    scan,
+                    &raw mut tid,
+                    &raw mut sift_pg_sys::pg::SnapshotAnyData,
+                    self.slot.as_ptr().cast(),
+                    &raw mut ag,
+                    &raw mut ad,
+                );
+            }
+            ad
+        })
+    }
+}
 pub(crate) fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u64) -> Result<Option<Directory>, SiftError> {
     let index = relation.as_ptr();
     unsafe {

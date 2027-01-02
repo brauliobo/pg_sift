@@ -70,26 +70,21 @@ pub(super) fn sift_rs_maint_reap_overflow_scan(
     scx: &mut PgMemCtx<'_>,
     segs_sl: &[SiftSegEntry],
     ord_sl: &[c_int],
-    dead_fn: PgRef<'_, c_void>,
+    _dead_fn: PgRef<'_, c_void>,
     dead_arg: &mut super::maintenance_dispatch::HeapDeadRs<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        for &idx in ord_sl {
-            let e = &segs_sl[idx as usize];
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            with_open_seg(index, e, scx.mcxt(), |seg| {
-                let _ = reap_overflow(seg, |key| {
-                    crate::leaf::pg::key_to_tid(key, dead_fn.as_ptr(), core::ptr::from_mut(dead_arg).cast())
-                        .map(|v| v != 0)
-                })?;
-                Ok(())
-            })?;
-            scx.reset()?;
+    for &idx in ord_sl {
+        let e = &segs_sl[idx as usize];
+        if e.kind != SIFT_SEG_IMMUTABLE {
+            continue;
         }
-        Ok(())
+        with_open_seg(index, e, scx.mcxt(), |seg| {
+            let _ = reap_overflow(seg, |key| dead_arg.is_dead(key))?;
+            Ok(())
+        })?;
+        scx.reset()?;
     }
+    Ok(())
 }
 pub(crate) fn sift_rs_maint_repair_scan(
     index: &HostRel,

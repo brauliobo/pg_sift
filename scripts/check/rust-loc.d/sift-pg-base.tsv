@@ -1,4 +1,4 @@
-15883
+15905
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -39,3 +39,4 @@
 +112	exec: scan: port 33 store, invalidation, lock, scan-count, and col-delta helpers from delta.c to Rust (-287 C LOC)
 +1	table: leaf: port and delete postgres/am/table/leaf.c
 +197	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
++22	postgres: am/table: port and delete dml.c into Rust

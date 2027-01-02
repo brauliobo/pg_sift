@@ -145,6 +145,8 @@ rs_unsafe fn sift_in_backoff(meta: *const u8) -> bool;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_stats_share(s: i32, n: i64);
 #[cfg(feature = "host-pg")]
+rs_unsafe fn sift_scope_specs_present(idx: &HostRel) -> bool;
+#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_errctx_pop(ctx: &mut CErrCtx);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_errctx_push(ctx: &mut CErrCtx, relid: u32);

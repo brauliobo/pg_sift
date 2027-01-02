@@ -231,6 +231,8 @@ c_unsafe fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapsho
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_page_edit_end(index: *mut sift_abi::HostRel, e: *mut sift_abi::handles::SiftPageEdit, n: c_int);
 #[cfg(feature = "host-pg")]
+rs_unsafe fn sift_tbl_ops_raw(rel: *mut sift_abi::HostRel) -> *const u8;
+#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_dir_version(index: &sift_abi::HostRel) -> u32;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_dir_corpus_stats(index: &sift_abi::HostRel) -> Result<Option<(u64,u64,u64)>,SiftError>;

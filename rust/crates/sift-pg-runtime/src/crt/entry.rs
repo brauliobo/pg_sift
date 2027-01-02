@@ -156,7 +156,6 @@ sift_pg_base::pg_extern! {
     fn sift_hybrid_init();
     fn sift_agg_cte_init();
     fn sift_agg_order_init();
-    fn sift_tbl_init();
     fn sift_vm_xlog_init();
 }
 pub(super) use crate::bm25::pg_a::ts::sift_analyze_validate_stemmer;
@@ -175,6 +174,7 @@ use crate::maint::step_drain_ops::sift_maint_drain_install;
 use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
+use sift_pg_table::am::dml_pg::sift_tbl_init;
 pub fn core_ereport(level: i32, code: i32, msg: &CStr, hint: Option<&CStr>, detail: Option<&CStr>) {
     unsafe { pg_global::call(|err| core_ereport_err(level, code, msg, hint, detail, err)) };
 }

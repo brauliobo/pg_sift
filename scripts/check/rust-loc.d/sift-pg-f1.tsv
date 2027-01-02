@@ -1,4 +1,4 @@
-127315
+127554
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
@@ -22,3 +22,4 @@
 +891	postgres: am/table: port and delete page.c into Rust
 +1	postgres: am/text: port wbuf.c to Rust pg_am and delete C file
 +1813	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
++239	postgres: am/table: port and delete dml.c into Rust

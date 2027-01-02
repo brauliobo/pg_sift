@@ -132,9 +132,6 @@ leaves! {
     safe_result cseg_dict_cached = sift_pg_f1_cseg_dict_cached(seg: &crate::seg::SiftColSegmentC, col: i64) -> (out_result: *mut SiftCDict);
     safe_result relation_get = sift_pg_f1_relation_get(hrel: u64, hatt: i64) -> (out_result: u64, out_ptr: *mut HostRel, out_flag: bool, out_num: i64, out_flag2: bool, out_value: u64);
     safe_result read_buffer = sift_pg_f1_read_buffer(ptr: &HostRel, value: u64, blk: u64, att: i64, wide: bool, two: bool) -> (out_result: u64, out_num: i64);
-    safe_result segment_error = sift_pg_f1_segment_error(ptr: &HostRel, fmt: i64) -> ();
-    safe_result dir_copy = sift_pg_f1_dir_copy(dir: &SiftDirSnapshot) -> (out_result: *mut SiftDirSnapshot);
-    result key_to_tid = sift_pg_f1_key_to_tid(key: u64, fn_ptr: *mut c_void, arg: *mut c_void) -> (out_result: u64);
     safe_result command_counter_increment = sift_pg_command_counter_increment() -> ();
     result dict_get = sift_pg_f1_dict_get(dict: *const SiftSrcDict, code: u64, len: *mut u32, buf: *mut c_char) -> (out_result: *mut c_char);
     result numeric_input = sift_pg_f1_numeric_input(txt: *const c_char, ptr: *mut c_void) -> (out_result: u64);
@@ -221,14 +218,7 @@ queries! {
     safe_query cube_group_limit = sift_pg_f1_cube_group_limit() -> (out_result: u64);
     safe_query keymap_typid = sift_pg_f1_keymap_typid(km: &CSiftKeyMap) -> (out_result: u64);
     safe_query keymap_collation = sift_pg_f1_keymap_collation(pr: &CSiftKeyMap) -> (out_result: u64);
-    safe_query attno = sift_pg_f1_attno(ptr: &CSiftColDef, ptr2: &HostRel) -> (out_result: u64);
-    safe_query index_options = sift_pg_f1_index_options(ptr: &HostRel) -> (out_result: u64, out_flag: bool, out_flag2: bool, out_flag3: bool, out_flag4: bool, out_num: i64);
-    query index_attribute = sift_pg_f1_index_attribute(ptr: *mut c_void, position: i64) -> (out_result: u64, out_position: i64, out_num: i64, out_flag: bool, out_ptr: *mut c_void, out_value: u64, out_num2: i64, out_num3: i64);
-    safe_query scope_time_leaf = sift_pg_f1_scope_time_leaf(ptr: &SiftColRel, scope: i64) -> (out_result: u64, out_num: i64);
     safe_query hook = sift_pg_f1_hook(head: &mut SiftScopeFillHead) -> ();
-    query meta_floor_get = sift_pg_f1_meta_floor_get(ptr: *mut c_void, meta: *const SiftMetaPageData, scope: i64) -> (out_result: *mut c_void);
-    query meta_floor_set = sift_pg_f1_meta_floor_set(meta: *mut SiftMetaPageData, scope: i64, stamp: *const c_void) -> ();
-    safe_query rd_locator = sift_pg_f1_rd_locator(seg: &crate::seg::SiftColSegmentC) -> (out_result: u64, out_value: u64);
     query fill_u = sift_pg_f1_fill_u(ptr: *mut SiftCUnitView, seg: *mut c_void, value: u64) -> ();
     safe_query look = sift_pg_f1_look(ptr: &mut DictLook, kind: i64) -> ();
     query dict_count = sift_pg_f1_dict_count(view: *mut c_void, ptr: *mut DictLook) -> (out_result: u64, out_view: *mut SiftColDict);
@@ -250,4 +240,123 @@ queries! {
     safe_query set_buffer_hint = sift_pg_f1_set_buffer_hint(ptr: &HostRel, ptr2: &crate::wbuf::SiftCWbufHintC) -> ();
     safe_query reader_shm_register_before_exit = sift_pg_f1_reader_shm_register_before_exit() -> ();
     safe_query ring_slot = sift_pg_f1_ring_slot() -> (out_result: u64);
+}
+
+pub(crate) fn segment_error(ptr: &HostRel, fmt: i64) -> Result<(), SiftError> {
+    let relname = unsafe {
+        let rel = ptr.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+        sift_pg_base::cstr::cstr_lossy((*(*rel).rd_rel).relname.data.as_ptr())
+    };
+    let max_read = i64::from(crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ);
+    let hint = if fmt > max_read {
+        "Use a newer pg_sift, or REINDEX."
+    } else {
+        "REINDEX; segments of a pre-release column format are not read."
+    };
+    Err(SiftError::host_sqlstate(
+        325, // ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE ("55000")
+        format!("index \"{relname}\" has a segment of column format 1.{fmt}, this build reads 1.1 to 1.{max_read}"),
+    )
+    .with_hint(hint))
+}
+
+pub(crate) fn dir_copy(dir: &SiftDirSnapshot) -> Result<*mut SiftDirSnapshot, SiftError> {
+    sift_pg_base::pg::pg_try_call(|| unsafe {
+        crate::store::directory_exports::sift_dir_copy(core::ptr::from_ref(dir).cast()).cast()
+    })
+}
+
+pub(crate) fn attno(ptr: &CSiftColDef, ptr2: &HostRel) -> u64 {
+    if !ptr.path.is_null() && unsafe { *ptr.path } != 0 {
+        return 0;
+    }
+    unsafe {
+        let rel = ptr2.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+        i64::from(*(*(*rel).rd_index).indkey.values.as_ptr().add((ptr.attno - 1) as usize)) as u64
+    }
+}
+
+pub(crate) fn index_options(ptr: &HostRel) -> (u64, bool, bool, bool, bool, i64) {
+    unsafe {
+        let idx = ptr.as_ptr();
+        let f1 = sift_pg_col::am::tramps::sift_col_options_key_order_auto(idx);
+        let f2 = sift_pg_col::am::tramps::sift_col_options_key_cut_auto(Some(ptr));
+        let opts = sift_pg_col::am::relation_access::sift_col_options(idx).cast::<u8>();
+        // `array_lengths` and `dict_lookup` are at fixed offsets in `SiftColOptions` (checked via `sift_pg_col`).
+        let (arr_len, dict_lkp) = if opts.is_null() {
+            (0i32, 0i32)
+        } else {
+            (
+                core::ptr::read_unaligned(opts.add(144).cast::<i32>()),
+                core::ptr::read_unaligned(opts.add(148).cast::<i32>()),
+            )
+        };
+        let f3 = dict_lkp == 0;
+        let f4 = crate::root::rowkey::sift_col_row_key_on(idx);
+        let has_scope = crate::host::sift_scope_specs_present(ptr);
+        (u64::from(has_scope), f1, f2, f3, f4, i64::from(arr_len))
+    }
+}
+
+pub(crate) unsafe fn index_attribute(ptr: *mut c_void, position: i64) -> AttributeInfo {
+    unsafe {
+        let idx = ptr.cast::<sift_pg_sys::pg::RelationData>();
+        let a = sift_pg_sys::pg::TupleDescAttr((*idx).rd_att, position as usize);
+        let ind = &*(*idx).rd_index;
+        let pos = i64::from(*ind.indkey.values.as_ptr().add(position as usize));
+        (
+            u64::from((*a).atttypid),
+            pos,
+            i64::from((*a).attlen),
+            (*a).attbyval,
+            (*a).attname.data.as_ptr().cast_mut().cast(),
+            u64::from(ind.indrelid),
+            i64::from(ind.indnatts),
+            i64::from(ind.indnkeyatts),
+        )
+    }
+}
+
+pub(crate) fn scope_time_leaf(ptr: &SiftColRel, scope: i64) -> (u64, i64) {
+    unsafe {
+        let r = &*core::ptr::from_ref(ptr).cast::<sift_pg_col::am::index_options::CSiftColRel>();
+        let sc = &*r.schema.cast::<crate::table::col::api::SiftColSchema>();
+        let leaf = r.scope_leaf[scope as usize];
+        let tl = sift_pg_col::scope::tramps::sift_scope_time_leaf(sc.cols().as_ptr().cast(), sc.ncols() as i32);
+        (i64::from(tl) as u64, i64::from(leaf))
+    }
+}
+
+const META_SCOPE_FLOOR_OFF: usize = 400;
+const META_SCOPE_PAID_OFF: usize = 592;
+const SCOPE_FLOOR_BYTES: usize = 3 * 16;
+
+pub(crate) unsafe fn meta_floor_get(ptr: *mut c_void, meta: *const SiftMetaPageData, scope: i64) -> *mut c_void {
+    unsafe {
+        let src = meta.cast::<u8>().add(META_SCOPE_FLOOR_OFF + (scope as usize) * SCOPE_FLOOR_BYTES);
+        sift_pg_base::guard::copy_opt(src, ptr.cast::<u8>(), SCOPE_FLOOR_BYTES);
+        ptr
+    }
+}
+
+pub(crate) unsafe fn meta_floor_set(meta: *mut SiftMetaPageData, scope: i64, stamp: *const c_void) {
+    unsafe {
+        let dst = meta.cast::<u8>().add(META_SCOPE_FLOOR_OFF + (scope as usize) * SCOPE_FLOOR_BYTES);
+        let cur = sift_pg_base::guard::opt_slice(dst, SCOPE_FLOOR_BYTES);
+        let next = sift_pg_base::guard::opt_slice(stamp.cast::<u8>(), SCOPE_FLOOR_BYTES);
+        if cur != next {
+            core::ptr::write_unaligned(
+                meta.cast::<u8>().add(META_SCOPE_PAID_OFF + (scope as usize) * 8).cast::<u64>(),
+                0,
+            );
+        }
+        sift_pg_base::guard::copy_opt(stamp.cast::<u8>(), dst, SCOPE_FLOOR_BYTES);
+    }
+}
+
+pub(crate) fn rd_locator(seg: &crate::seg::SiftColSegmentC) -> (u64, u64) {
+    unsafe {
+        let idx = seg.index.cast::<sift_pg_sys::pg::RelationData>();
+        (u64::from((*idx).rd_locator.dbOid), u64::from((*idx).rd_locator.relNumber))
+    }
 }

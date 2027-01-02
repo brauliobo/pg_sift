@@ -23,8 +23,6 @@ postgres/am/col/rel.c	allocate*2	sift_root_pg_cache
 postgres/am/col/rel.c	allocate*2 loop*3	sift_col_make_row
 postgres/am/col/rel.c	loop	sift_root_pg_stats
 postgres/am/col/rel.c	read	sift_root_pg_page
-postgres/am/table/dml.c	allocate loop*3 write	sift_table_pg_lock_index_heap
-postgres/am/table/dml.c	callback	t_cluster t_idx_build t_upd
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
 postgres/ast/node.c	loop	sift_ap_method_flags
 postgres/ast/inspect.c		sift_ca_phase

@@ -1,4 +1,8 @@
 pub mod col_opts;
+#[cfg(feature = "host-pg")]
+pub mod dml_leaves;
+#[cfg(feature = "host-pg")]
+pub mod dml_pg;
 pub mod leaf;
 pub mod ops_upgrade;
 pub mod opts;

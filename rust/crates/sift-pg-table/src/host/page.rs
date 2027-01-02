@@ -69,6 +69,8 @@ pub struct PageHost {
     pub page_edit_begin: unsafe fn(*mut SiftPageEdit, i32, usize),
     pub page_edit_extra: unsafe fn(*mut SiftPageEdit, usize, usize),
     pub page_edit_end: unsafe fn(*mut HostRel, *mut SiftPageEdit, i32),
+    pub meta_resolve_major: unsafe fn(*mut HostRel) -> u16,
+    pub owner_sql: unsafe fn(u32, *const u8),
     pub recycle: unsafe fn(*mut HostRel, bool, u64, i32),
     pub segment_dirty: unsafe fn(*mut SiftColSegment, u32) -> bool,
     pub unit_sb: unsafe fn(*mut SiftColSegment, u32) -> u32,

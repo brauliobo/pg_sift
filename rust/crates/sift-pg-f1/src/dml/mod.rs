@@ -62,6 +62,8 @@ pub mod seg_maint;
 #[cfg(feature = "host-pg")]
 pub(crate) mod segment;
 #[cfg(feature = "host-pg")]
+pub mod sql_entries;
+#[cfg(feature = "host-pg")]
 pub mod stor_direct;
 pub mod store_ks;
 pub mod table;

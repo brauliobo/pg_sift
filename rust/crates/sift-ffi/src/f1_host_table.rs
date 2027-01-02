@@ -181,6 +181,7 @@ pg_services! {
         crate::sys::maint::core_ops_req::in_backoff(if meta.is_null() { None } else { Some(&*meta.cast()) })
     },
     sift_stats_share: |s, n| sift_pg_agg_exec::pipe::sql::sift_stats_share(s, n),
+    sift_scope_specs_present: |idx| !sift_pg_agg_plan::plan::pb::exports::sift_scope_specs(idx).is_null(),
     sift_errctx_pop: |ctx| errctx_extlock::sift_errctx_pop(ctx),
     sift_errctx_push: |ctx, relid| errctx_extlock::sift_errctx_push(ctx, relid),
     sift_errctx_push_diagnostic: |ctx, relid| errctx_extlock::sift_errctx_push_diagnostic(ctx, relid),

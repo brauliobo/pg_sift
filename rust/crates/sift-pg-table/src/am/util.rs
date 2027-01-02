@@ -481,7 +481,7 @@ pub fn ddl_indexes_leaf(tag: &core::ffi::CStr, out: &mut Vec<u32>) -> Result<(),
     unsafe extern "C" fn push(arg: *mut c_void, oid: u32) {
         unsafe { (&mut *arg.cast::<Vec<u32>>()).push(oid) };
     }
-    crate::f2::pg::collect_addresses(tag.as_ptr(), (push as *mut u8).cast(), (out as *mut Vec<u32>).cast())?;
+    crate::f2::pg::collect_addresses(tag.as_ptr(), push, (out as *mut Vec<u32>).cast())?;
     Ok(())
 }
 pub fn lock_renamed_index(oid: u32) -> Result<(), SiftError> {

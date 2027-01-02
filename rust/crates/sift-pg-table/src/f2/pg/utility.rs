@@ -31,13 +31,13 @@ pg_try! {
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_index_delete_info(in_relation: *mut sift_abi::HostRel, tm_indexdeleteop: *mut TmIndexDeleteOp, out_visibility: *mut *mut GlobalVisState, out_count: *mut i32);
 }
-pg_call!(delete_policy(in_str: *const core::ffi::c_char, in_str2: *const core::ffi::c_char, in_oid: u32) => sift_table_pg_delete_policy);
-pg_call!(read_policies(
-    in_str: *const core::ffi::c_char,
-    rebindpushcb: *mut c_void,
-    in_arg: *mut c_void
-) => sift_table_pg_read_policies);
-pg_call!(rebind_policy(in_str: *const core::ffi::c_char, in_oid: u32, in_oid2: u32) => sift_table_pg_rebind_policy);
+pg_try! {
+    delete_policy(in_str: *const core::ffi::c_char, in_str2: *const core::ffi::c_char, in_oid: u32) => crate::am::dml_leaves::delete_policy(in_str, in_str2, in_oid);
+    read_policies(in_str: *const core::ffi::c_char, rebindpushcb: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *const u8), in_arg: *mut c_void) => {
+        crate::am::dml_leaves::read_policies(in_str, rebindpushcb, in_arg);
+    };
+    rebind_policy(in_str: *const core::ffi::c_char, in_oid: u32, in_oid2: u32) => crate::am::dml_leaves::rebind_policy(in_str, in_oid, in_oid2);
+}
 #[derive(Debug, Default)]
 pub struct ConfigNext {
     pub tuple: *mut HeapTupleData,
@@ -160,22 +160,34 @@ pg_call!(read_trigger(
     updated: bool,
     tuple: *mut HeapTupleData
 } => sift_table_pg_read_trigger);
-pg_call!(publication(
-    in_relation: *mut sift_abi::HostRel
-) -> Publication { ok: bool, published: bool, xid: u64 } => sift_table_pg_publication);
-pg_call!(slot_decodes() -> bool => sift_table_pg_slot_decodes);
-pg_call!(log_change(
-    in_relation: *mut sift_abi::HostRel,
-    minimaltuple: *mut MinimalTupleData,
-    in_tuple: *mut HeapTupleData,
-    in_flags: u8
-) => sift_table_pg_log_change);
-pg_call!(enqueue_change(
+#[derive(Debug, Default)]
+pub struct Publication {
+    pub ok: bool,
+    pub published: bool,
+    pub xid: u64,
+}
+pg_try! {
+    publication(in_relation: *mut sift_abi::HostRel) -> Publication => {
+        let (ok, published, xid) = crate::am::dml_leaves::publication(in_relation);
+        Publication { ok, published, xid }
+    };
+    slot_decodes() -> bool => crate::am::dml_leaves::slot_decodes();
+    log_change(in_relation: *mut sift_abi::HostRel, minimaltuple: *mut MinimalTupleData, in_tuple: *mut HeapTupleData, in_flags: u8) => {
+        crate::am::dml_leaves::log_change(in_relation, minimaltuple, in_tuple, in_flags)
+    };
+}
+#[inline]
+pub fn enqueue_change(
     logicaldecodingcontext: *mut LogicalDecodingContext,
     xlogrecordbuffer: *mut XLogRecordBuffer,
-    in_number: i32
-) => sift_table_pg_enqueue_change);
-pg_call!(damaged_change(xlogrecordbuffer: *mut XLogRecordBuffer, in_number: u32) => sift_table_pg_damaged_change);
+    in_number: i32,
+) -> Result<(), SiftError> {
+    crate::am::dml_leaves::enqueue_change(logicaldecodingcontext, xlogrecordbuffer, in_number)
+}
+#[inline]
+pub fn damaged_change(xlogrecordbuffer: *mut XLogRecordBuffer, in_number: u32) -> Result<(), SiftError> {
+    crate::am::dml_leaves::damaged_change(xlogrecordbuffer, in_number)
+}
 pg_try! {
     text_datum(in_str: *const core::ffi::c_char) -> usize => sift_pg_sys::pg::cstring_to_text(in_str) as usize;
     option_text(in_str: *const core::ffi::c_char) -> *mut c_void => sift_pg_sys::pg::cstring_to_text(in_str).cast();
@@ -266,31 +278,52 @@ pub fn index_delete_info(
     Ok(output)
 }
 pg_call!(reindex_ready(in_oid: u32, in_xid: u32) -> bool => sift_table_pg_reindex_ready);
-pg_call!(validation_build() -> ValidationBuild { build: *mut BuildSnapshot, context: *mut sift_abi::HostMemCtx } => sift_table_pg_validation_build);
-pg_call!(validation_begin(in_relation: *mut sift_abi::HostRel) => sift_table_pg_validation_begin);
-pg_call!(validation_end(
-    in_relation: *mut sift_abi::HostRel,
-    buildsnapshot: *mut BuildSnapshot
-) -> *mut sift_abi::HostSnap => sift_table_pg_validation_end);
-pg_call!(drop_session(
-    in_relation: *mut sift_abi::HostRel,
-    dropindexsession: *mut DropIndexSession,
-    in_list: *mut sift_abi::PgList,
-    in_oid: u32
-) => sift_table_pg_drop_session);
-pg_call!(collect_addresses(
+#[derive(Debug, Default)]
+pub struct ValidationBuild {
+    pub build: *mut BuildSnapshot,
+    pub context: *mut sift_abi::HostMemCtx,
+}
+pg_try! {
+    validation_build() -> ValidationBuild => {
+        let (build, context) = crate::am::dml_leaves::validation_build();
+        ValidationBuild { build, context }
+    };
+    validation_begin(in_relation: *mut sift_abi::HostRel) => crate::am::dml_leaves::validation_begin(in_relation);
+    validation_end(in_relation: *mut sift_abi::HostRel, buildsnapshot: *mut BuildSnapshot) -> *mut sift_abi::HostSnap => {
+        crate::am::dml_leaves::validation_end(in_relation, buildsnapshot)
+    };
+    drop_session(in_relation: *mut sift_abi::HostRel, dropindexsession: *mut DropIndexSession, in_list: *mut sift_abi::PgList, in_oid: u32) => {
+        crate::am::dml_leaves::drop_session(in_relation, dropindexsession, in_list, in_oid)
+    };
+    utility_next(
+        plannedstmt: *mut PlannedStmt,
+        in_str: *const core::ffi::c_char,
+        paramlistinfo: *mut ParamListInfoData,
+        queryenvironment: *mut QueryEnvironment,
+        destreceiver: *mut c_void,
+        querycompletion: *mut QueryCompletion,
+        in_bool: bool,
+        processutilitycontext: i32,
+    ) => {
+        let cx = sift_pg_sys::pg::ProcessUtilityContext(processutilitycontext as u32);
+        crate::am::dml_pg::tbl_utility_next(
+            plannedstmt,
+            in_str,
+            in_bool,
+            cx,
+            paramlistinfo,
+            queryenvironment,
+            destreceiver.cast(),
+            querycompletion,
+        )
+    };
+}
+#[inline]
+pub fn collect_addresses(
     in_str: *const core::ffi::c_char,
-    oidpushcb: *mut c_void,
-    in_arg: *mut c_void
-) => sift_table_pg_collect_addresses);
-pg_call!(utility_next(
-    plannedstmt: *mut PlannedStmt,
-    in_str: *const core::ffi::c_char,
-    paramlistinfo: *mut ParamListInfoData,
-    queryenvironment: *mut QueryEnvironment,
-    destreceiver: *mut c_void,
-    querycompletion: *mut QueryCompletion,
-    in_bool: bool,
-    processutilitycontext: i32
-) => sift_table_pg_utility_next);
+    oidpushcb: unsafe extern "C" fn(*mut c_void, u32),
+    in_arg: *mut c_void,
+) -> Result<(), SiftError> {
+    crate::am::dml_leaves::collect_addresses(in_str, oidpushcb, in_arg)
+}
 pg_call!(constraint_attr(in_str: *const core::ffi::c_char, in_oid: u32) -> i16 => sift_table_pg_constraint_attr);

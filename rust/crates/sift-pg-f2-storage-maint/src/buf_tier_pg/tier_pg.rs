@@ -83,9 +83,10 @@ struct SpiReadBox {
     found: bool,
 }
 
+use sift_pg_base::pg::externs::sift_tbl_is_table;
+
 unsafe extern "C" {
     static sift_format_version: c_int;
-    fn sift_tbl_is_table(rel: *mut HostRel) -> bool;
     fn sift_f2_rel_invalidate(relid: u32);
     fn sift_cache_create_context(name: *const c_char) -> *mut HostMemCtx;
     fn sift_cache_register(kind: *const CacheKind);

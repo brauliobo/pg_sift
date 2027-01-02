@@ -11,9 +11,9 @@ use sift_pg_sys::pg::{
     get_table_am_oid, object_ownercheck, pg_class_aclmask,
 };
 
+pub(crate) use crate::am::dml_pg::sift_tbl_ops;
 use sift_pg_sys::pg::{defGetBoolean, defGetInt32, has_subclass as pg_has_subclass};
 unsafe extern "C" {
-    pub(crate) fn sift_tbl_ops(rel: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps;
     fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
         lockmode: c_int,
@@ -58,7 +58,7 @@ pg_try! {
     owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => object_ownercheck(in_oid2, in_oid, if in_oid2b != 0 { in_oid2b } else { sift_pg_sys::pg::GetUserId() });
     index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList => RelationGetIndexList(in_relation);
     acl_mask(in_oid: u32, in_mask: u64) -> u64 => pg_class_aclmask(in_oid, sift_pg_sys::pg::GetUserId(), in_mask, AclMaskHow::ACLMASK_ANY);
-    format_ops(in_relation: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps => sift_tbl_ops(in_relation);
+    format_ops(in_relation: *mut sift_abi::HostRel) -> *mut SiftTableFormatOps => sift_tbl_ops(in_relation).cast_mut();
     lock_relation(in_oid: u32, in_mode: i32) => LockRelationOid(in_oid, in_mode);
     children(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => find_inheritance_children(in_oid, in_mode);
     append(in_list: *mut sift_abi::PgList, in_arg: *mut c_void) -> *mut sift_abi::PgList => pg_server::lappend(in_list, in_arg);
@@ -119,11 +119,9 @@ pg_try! {
     close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_pg_base::pg::externs::table_close(in_relation, in_mode);
     close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_pg_base::pg::externs::index_close(in_relation, in_mode);
 }
-pg_call!(lock_index_heap(
-    rangevar: *mut RangeVar,
-    in_mode: i32,
-    in_mode2: i32
-) -> u32 => sift_table_pg_lock_index_heap);
+pg_try! {
+    lock_index_heap(rangevar: *mut RangeVar, in_mode: i32, in_mode2: i32) -> u32 => crate::am::dml_leaves::lock_index_heap(rangevar, in_mode, in_mode2);
+}
 pg_call!(has_extension() -> bool => sift_table_pg_has_extension);
 pg_try! {
     drop_bases(in_relation: *mut sift_abi::HostRel, in_list: *mut sift_abi::PgList, in_bool: bool) -> *mut sift_abi::PgList => {

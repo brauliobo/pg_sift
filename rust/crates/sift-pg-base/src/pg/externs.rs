@@ -175,7 +175,6 @@ unsafe extern "C" {
     pub fn sift_catalog_write_ok() -> bool;
     pub fn sift_pg_raise_status(frame: *mut SiftFfiFrame, st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
-    pub fn sift_tbl_is_table(rel: *mut HostRel) -> bool;
     pub fn sift_scope_am_options(index: *mut HostRel, options: *mut c_void);
     pub fn sift_xid_unassignable() -> bool;
     pub static sift_dead_rewrite_pct: c_int;
@@ -192,6 +191,29 @@ unsafe extern "C" {
     pub static mut error_context_stack: *mut sift_pg_sys::pg::ErrorContextCallback;
     pub static mut pg_global_prng_state: [u64; 2];
     pub static mut sift_maint_ring: *mut BufferAccessStrategyData;
+}
+#[cfg(feature = "host-pg")]
+static SIFT_TBL_ROUTINE_PTR: core::sync::atomic::AtomicPtr<sift_pg_sys::pg::TableAmRoutine> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+#[cfg(feature = "host-pg")]
+pub fn register_tbl_routine(routine: *const sift_pg_sys::pg::TableAmRoutine) {
+    SIFT_TBL_ROUTINE_PTR.store(routine.cast_mut(), core::sync::atomic::Ordering::Relaxed);
+}
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_tbl_is_table(rel: *mut HostRel) -> bool {
+    let routine = SIFT_TBL_ROUTINE_PTR.load(core::sync::atomic::Ordering::Relaxed);
+    !rel.is_null()
+        && !routine.is_null()
+        && unsafe { (*rel.cast::<sift_pg_sys::pg::RelationData>()).rd_tableam == routine }
+}
+#[cfg(not(feature = "host-pg"))]
+pub unsafe extern "C" fn sift_tbl_is_table(_rel: *mut HostRel) -> bool {
+    false
+}
+#[cfg(feature = "host-pg")]
+pub fn sift_pg_table_routine_ptr() -> *const sift_pg_sys::pg::TableAmRoutine {
+    SIFT_TBL_ROUTINE_PTR.load(core::sync::atomic::Ordering::Relaxed)
 }
 #[cfg(feature = "testing")]
 std::thread_local! {

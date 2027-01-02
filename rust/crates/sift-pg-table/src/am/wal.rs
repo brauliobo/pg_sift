@@ -184,7 +184,7 @@ pub extern "C" fn sift_tbl_wal_rm_decode(
     let buf = buf.as_ptr();
     unsafe {
         crate::am::pg_void(None, || {
-            let record = WalRecord::new(sift_table_pg_buffer_record(buf).cast());
+            let record = WalRecord::new((*buf).record.cast());
             let info = record.op();
             if !sift_rs_tbl_wal_validate(info, record.data()) {
                 crate::f2::pg::damaged_change(buf, record.data().len() as u32)?;
@@ -196,6 +196,4 @@ pub extern "C" fn sift_tbl_wal_rm_decode(
         })
     };
 }
-sift_pg_base::pg_extern! {
-    fn sift_table_pg_buffer_record(buf: *mut sift_pg_sys::pg::XLogRecordBuffer) -> *mut sift_pg_sys::pg::XLogReaderState;
-}
+sift_pg_base::pg_extern! {}

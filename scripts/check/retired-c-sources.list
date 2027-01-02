@@ -3424,3 +3424,4 @@ postgres/am/table/f1_store.c
 postgres/test/core.c
 postgres/exec/agg/topn.c
 postgres/am/table/leaf.c
+postgres/am/table/dml.c

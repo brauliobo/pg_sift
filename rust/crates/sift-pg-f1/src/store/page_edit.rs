@@ -41,17 +41,6 @@ unsafe extern "C-unwind" {
     static sift_test_col_net: bool;
     #[cfg(feature = "testing")]
     static sift_test_space_error: bool;
-    fn sift_tbl_priced_index_cost(
-        root: *mut pg_sys::PlannerInfo,
-        path: *mut pg_sys::IndexPath,
-        loop_count: f64,
-        startup: *mut f64,
-        total: *mut f64,
-        selectivity: *mut f64,
-        correlation: *mut f64,
-        pages: *mut f64,
-        price: unsafe extern "C-unwind" fn(*mut pg_sys::PlannerInfo, *const pg_sys::IndexPath, f64, f64) -> f64,
-    );
 }
 
 #[inline]
@@ -572,7 +561,7 @@ unsafe extern "C-unwind" fn f1_tbl_icost(
     c: *mut f64,
     pg: *mut f64,
 ) {
-    unsafe { sift_tbl_priced_index_cost(r, p, l, s, t, sel, c, pg, f1_tbl_scan_price) };
+    unsafe { crate::table::am::dml_pg::sift_tbl_priced_index_cost(r, p, l, s, t, sel, c, pg, f1_tbl_scan_price) };
 }
 
 unsafe extern "C-unwind" fn f1_tbl_bcost(
@@ -585,7 +574,7 @@ unsafe extern "C-unwind" fn f1_tbl_bcost(
     c: *mut f64,
     pg: *mut f64,
 ) {
-    unsafe { sift_tbl_priced_index_cost(r, p, l, s, t, sel, c, pg, f1_tbl_bm_price) };
+    unsafe { crate::table::am::dml_pg::sift_tbl_priced_index_cost(r, p, l, s, t, sel, c, pg, f1_tbl_bm_price) };
 }
 
 unsafe extern "C-unwind" fn f1_tbl_price_reads_hook(
