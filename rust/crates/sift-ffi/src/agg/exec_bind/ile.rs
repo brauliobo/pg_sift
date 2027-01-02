@@ -95,4 +95,6 @@ pub const ILE: IleHooks = IleHooks {
     sift_agg_rel_owned: sift_pg_agg_plan::ile::util::sift_agg_rel_owned,
     #[cfg(feature = "host-pg")]
     sift_agg_rel_sorted_by: sift_pg_agg_plan::ile::util::sift_agg_rel_sorted_by,
+    #[cfg(feature = "host-pg")]
+    sift_agg_quals_in_order: sift_pg_agg_plan::plan::unnest::plan::sift_agg_quals_in_order,
 };

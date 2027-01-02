@@ -253,7 +253,7 @@ pub(crate) fn pack_spec(sp: &CSiftAggSpec) -> Result<PgListRef<'_, sys::Node>, S
         } else {
             ptr::null_mut()
         };
-        let prune_l = crate::hooks::sift_agg_part_prune_pack(sp).cast();
+        let prune_l = crate::hooks::sift_agg_part_prune_pack(Some(sp)).cast();
         let marker_l = native::unpack_ptr(4, sp.marker.cast(), ptr::null_mut(), 0)?;
         let route_l = native::unpack_ptr(6, sp.route.cast(), ptr::null_mut(), 0)?;
         let ab = mem::size_of_val::<[i16]>(&sp.part_atts);

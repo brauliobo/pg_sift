@@ -89,11 +89,11 @@ BarrierArriveAndWait
 BarrierAttach
 BarrierDetach
 BarrierInit
+BeginInternalSubTransaction
 BgWorkerStartTime
 BgWorkerStart_ConsistentState
 BgWorkerStart_RecoveryFinished
 BgwHandleStatus
-BeginInternalSubTransaction
 BitString
 BitmapAndPath
 BitmapHeapPath
@@ -190,6 +190,7 @@ CreateComments
 CreateExecutorState
 CreateExprContext
 CreateParallelContext
+CreatePartitionDirectory
 CreateStandaloneExprContext
 CreateTemplateTupleDesc
 CreateTrigStmt
@@ -482,6 +483,7 @@ HEAP_NATTS_MASK
 HEAP_TABLE_AM_OID
 HEAP_XMAX_INVALID
 HTAB
+HTEqualStrategyNumber
 Hash
 HashJoin
 HashPath
@@ -737,6 +739,7 @@ OutputFunctionCall
 PARAM_EXEC
 PARAM_EXTERN
 PARAM_SUBLINK
+PARTITION_STRATEGY_HASH
 PGC_SIGHUP
 PGC_SUSET
 PGC_S_DATABASE
@@ -802,8 +805,15 @@ Param
 ParamKind
 ParamListInfoData
 ParamPathInfo
+PartitionDescData
+PartitionDirectoryLookup
+PartitionKeyData
+PartitionPruneContext
 PartitionPruneInfo
+PartitionPruneStep
+PartitionPruneStepOp
 PartitionSchemeData
+PartitionedRelPruneInfo
 Path
 PathKey
 PathTarget
@@ -1227,9 +1237,9 @@ ValidateIndexState
 ValuesScan
 Var
 VariableStatData
-WAIT_EVENT_PARALLEL_FINISH
 WAIT_EVENT_BUFFILE_READ
 WAIT_EVENT_BUFFILE_WRITE
+WAIT_EVENT_PARALLEL_FINISH
 WAL_LEVEL_REPLICA
 WARNING
 WJB_BEGIN_ARRAY
@@ -1447,6 +1457,7 @@ enable_indexonlyscan
 enable_indexscan
 enable_mergejoin
 enable_nestloop
+enable_partition_pruning
 enable_seqscan
 enable_sort
 enlargeStringInfo
@@ -1534,6 +1545,7 @@ get_func_retset
 get_func_rettype
 get_hash_memory_limit
 get_index_am_oid
+get_matching_partitions
 get_mergejoin_opfamilies
 get_namespace_name
 get_namespace_oid
@@ -1715,6 +1727,7 @@ make_notclause
 make_op
 make_opclause
 make_orclause
+make_partition_pruneinfo
 make_pathkeys_for_sortclauses
 make_pathtarget_from_tlist
 make_range

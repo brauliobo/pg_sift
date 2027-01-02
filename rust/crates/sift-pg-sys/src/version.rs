@@ -180,7 +180,7 @@ pub unsafe fn strip_disable_cost(cost: f64) -> f64 {
     #[cfg(feature = "pg17")]
     unsafe {
         let dc = pg::disable_cost;
-        if cost >= dc { cost - (cost / dc).floor() * dc } else { cost }
+        if cost >= dc { cost - ((cost / dc) as i64 as f64) * dc } else { cost }
     }
     #[cfg(not(feature = "pg17"))]
     {
@@ -198,5 +198,30 @@ pub unsafe fn index_nulls_not_distinct(ix: *const pg::IndexOptInfo) -> bool {
     #[cfg(not(feature = "pg17"))]
     unsafe {
         (*ix).nullsnotdistinct
+    }
+}
+
+/// Builds a `PartitionPruneInfo` for `parentrel` across PG 17 (direct pointer) and PG 18+ (`root.partPruneInfos` index).
+pub unsafe fn make_partition_pruneinfo(
+    root: *mut pg::PlannerInfo,
+    parentrel: *mut pg::RelOptInfo,
+    subpaths: *mut pg::List,
+    prunequal: *mut pg::List,
+) -> *mut pg::PartitionPruneInfo {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::make_partition_pruneinfo(root, parentrel, subpaths, prunequal)
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        let at = pg::make_partition_pruneinfo(root, parentrel, subpaths, prunequal);
+        if at < 0 {
+            return null_mut();
+        }
+        let list = (*root).partPruneInfos;
+        if list.is_null() || at >= (*list).length {
+            return null_mut();
+        }
+        (*(*list).elements.add(at as usize)).ptr_value.cast()
     }
 }

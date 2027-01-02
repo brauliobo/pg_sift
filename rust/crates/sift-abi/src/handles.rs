@@ -47,8 +47,6 @@ opaque_handle!(
     PartBind,
     PartPreds,
     PartRow,
-    PruneKeepCx,
-    PruneLevel,
     PwtScopeUsage,
     R3HashRow,
     R3TwoHash,

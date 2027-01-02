@@ -239,11 +239,6 @@ postgres/plan/maint/catalog.c	allocate	sift_ks_needs
 postgres/plan/maint/catalog.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
 postgres/plan/maint/catalog.c	loop	ile_rte_check_conjs
 postgres/plan/maint/catalog.c	loop*3	ile_family_of_user
-postgres/plan/qual/prune.c	allocate	sift_prune_begin
-postgres/plan/qual/prune.c	allocate loop	sift_prune_levels
-postgres/plan/qual/prune.c	allocate*2	sift_prune_init
-postgres/plan/qual/prune.c	loop	init_step_exprs match_level sift_prune_prepare
-postgres/plan/qual/prune.c	loop*2	part_key_eq
 postgres/rt/session.c	allocate	sift_crt_pg_alloc_local sift_crt_pg_index_list sift_crt_pg_take_refusals
 postgres/rt/session.c	callback	crt_entry_rel_info crt_entry_simple_rel
 postgres/rt/session.c	loop	sift_crt_pg_depend_next

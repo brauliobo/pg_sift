@@ -494,16 +494,9 @@ sift_collation_deterministic(Oid collid)
 #define ROWCMP_EQ	ROWCOMPARE_EQ
 #endif
 #if PG_VERSION_NUM >= 180000
-static inline PartitionPruneInfo *
-sift_pruneinfo_at(PlannerInfo *root, int at)
-{
-	return at < 0 ? NULL : list_nth_node(PartitionPruneInfo, root->partPruneInfos, at);
-}
-#define sift_make_partition_pruneinfo(root, parent, subpaths, quals)	sift_pruneinfo_at(root, make_partition_pruneinfo(root, parent, subpaths, quals))
 #define SIFT_APPEND_HAS_PART_PRUNE(node)		((node)->part_prune_index >= 0)
 #define SIFT_MERGEAPPEND_HAS_PART_PRUNE(node)	((node)->part_prune_index >= 0)
 #else
-#define sift_make_partition_pruneinfo(root, parent, subpaths, quals)	make_partition_pruneinfo(root, parent, subpaths, quals)
 #define SIFT_APPEND_HAS_PART_PRUNE(node)		((node)->part_prune_info != NULL)
 #define SIFT_MERGEAPPEND_HAS_PART_PRUNE(node)	((node)->part_prune_info != NULL)
 #endif

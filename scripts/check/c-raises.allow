@@ -534,15 +534,6 @@ sift_plan_sort_cost
 sift_planner_init
 sift_preagg_test_reloptions
 sift_proj_test_reloptions
-sift_prune_end
-sift_prune_make
-sift_prune_match
-sift_prune_paths
-sift_prune_prepare
-sift_prune_relations
-sift_prune_rewrite
-sift_prune_share
-sift_prune_startup
 sift_pwt_buffer_fetch
 sift_pwt_bytes
 sift_pwt_chunk

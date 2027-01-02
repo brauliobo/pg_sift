@@ -12,6 +12,8 @@ pub mod open;
 #[cfg(feature = "host-pg")]
 pub mod prune;
 #[cfg(feature = "host-pg")]
+mod prune_pg;
+#[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 pub mod stats;
 #[cfg(feature = "host-pg")]

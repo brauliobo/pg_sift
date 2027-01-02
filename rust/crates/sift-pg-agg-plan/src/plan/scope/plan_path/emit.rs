@@ -488,7 +488,7 @@ pub fn add_path_parts(
             }
         }
         let p = &parts[0];
-        let share = pg_try_call(|| sift_agg_part_prune_start_share(root, &prune, nparts))?;
+        let share = pg_try_call(|| sift_agg_part_prune_start_share(PgRef::from_raw(root), Some(&prune), nparts))?;
         let sexprs = scope_exprs(p)?;
         let cp_exprs = custom.path().pathtarget().map_or(0, |t| p2u(t.exprs().as_ptr()));
         let r8 = scope_pg::planner_limits(planner_node(&root.cast()));
@@ -514,7 +514,7 @@ pub fn add_path_parts(
         if p.spec.scan {
             cpriv = lappend(lappend(cpriv, scans)?, prices)?;
         }
-        cpriv = lappend(cpriv, p2u(pg_try_call(|| sift_agg_part_prune_pack(&prune))?))?;
+        cpriv = lappend(cpriv, p2u(pg_try_call(|| sift_agg_part_prune_pack(Some(&prune)))?))?;
         psafe &= PgListRef::<sys::Path>::from_raw(u2p(cpaths))
             .iter()
             .flatten()

@@ -41,4 +41,5 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts: *const core::ffi::c_int, n: core::ffi::c_int) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_quals_in_order(root: *mut sift_abi::HostPlannerInfo, infos: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
 }
