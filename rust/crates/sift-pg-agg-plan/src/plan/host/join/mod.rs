@@ -5,7 +5,6 @@ pub mod complex;
 pub mod ext;
 #[cfg(feature = "host-pg")]
 pub mod structs;
-use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::hooks::runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create;
 pub use crate::pg::p2u;
 use crate::pg::{NodeOpt, opt_abi, planner_list, planner_node, required_node};
@@ -84,15 +83,6 @@ pub(crate) use pg::{
     null_tuple, parallel_inner, project, project_path, restrict_info, result_desc,
     unique_ptr as list_append_unique_ptr,
 };
-pub fn variables(a: NodeOpt<'_>, b: Option<PgRef<'_, sys::PlannerInfo>>, c: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = if c == 0 {
-        (pg::ast_varnos(b.as_ptr().cast::<PgNode>(), a.as_ptr())?) as usize as u64
-    } else {
-        (crate::plan::host::pg::ast_var_clause(a.as_ptr(), i64::from(PVC_RECURSE_PLACEHOLDERS))?) as usize as u64
-    };
-    Ok(out)
-}
 pub fn make_const<'pg>(
     a: u64,
     value0: u64,

@@ -78,9 +78,14 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             9 => return join_host::structs::operator(PgRef::from_raw(p_u64(a))),
             10 => out[0] = join_host::structs::expression_type(PgRef::from_raw(p_u64(a)))?[0],
             11 => {
-                out[0] =
-                    join_host::variables({ PgRef::from_raw(node_ptr(a).cast()) }, planner_node(&node_ptr(b).cast()), 0)?
-                        [0]
+                out[0] = u64_p(
+                    crate::plan::host::rewrite::throwing::varnos(
+                        planner_node(&node_ptr(a)),
+                        planner_node(&node_ptr(b)),
+                        u64::MAX,
+                    )?
+                    .as_ptr(),
+                )
             }
             12 => out[0] = u64_p(node_raw(crate::plan::bridge::ast_helpers::plain_var_impl(PgRef::from_raw(p_u64(a))))),
             13 => {

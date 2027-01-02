@@ -193,15 +193,8 @@ fn rows_out_ext(
             let relid = crate::plan::host::join::complex::tail::planner_entry(root, rel0[0] & 0xFFFF)
                 .map_or(0, |r| u64::from(r.relid()));
             let named = node_ptr(copy_object(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&ag)))?);
-            let vnos = throwing::varnos(
-                unsafe { PgRef::from_raw(ap.root.cast()) },
-                crate::pg::planner_node(&ag.cast()),
-                u64::MAX,
-            )?
-            .as_ptr()
-            .cast::<PgNode>();
-            let (vnos_set, rel_set) =
-                unsafe { (PgSet::from_raw(vnos.cast()), PgSet::from_raw(crate::pg::u64_ptr(rel0[1]))) };
+            let vnos_set = throwing::varnos(ap.inputs().planner, crate::pg::planner_node(&ag), u64::MAX)?;
+            let rel_set = unsafe { PgSet::from_raw(crate::pg::u64_ptr(rel0[1])) };
             let desc = if !bms_is_subset(vnos_set, rel_set)? {
                 {
                     let root = root.ok_or_else(|| SiftError::invariant("missing planner root"))?;

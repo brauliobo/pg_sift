@@ -4,6 +4,7 @@ use crate::plan::abi::join::{
 };
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
+use crate::plan::host::rewrite::throwing::varnos;
 use crate::plan::join::pg::{
     bms_copy, bms_del, bms_from_u32s, bms_is_subset, bms_members, bms_overlap, bms_singleton, bms_union, list_append,
     list_concat_copy, p_u64, pg_cost_gucs, pg_var_info, u64_p,
@@ -305,10 +306,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
             }
             keyed |= !jd.null_safe[k]
                 && !crate::ile::safety::node_nonstrict_impl(planner_node(&pr.cast()))?
-                && client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(
-                    join_host::variables(None, planner_node(&pr.cast()), 0)?[0],
-                ))
-                .member(erelid as i32);
+                && varnos(None, planner_node(&pr.cast()), u64::MAX)?.contains(erelid as u32);
         }
         if !keyed || !jd.on.is_null() {
             return Ok(false);
@@ -586,21 +584,15 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
             }
             for ri in client::list_ptrs(lst.cast()) {
                 let cl = node_ptr(join_host::structs::restriction(planner_node(&ri), 0)?[0]);
-                let vn = join_host::variables(unsafe { PgRef::from_raw(root.cast()) }, planner_node(&cl.cast()), 0)?[0];
+                let vn = u64_p(varnos(root_r.cast(), planner_node(&cl), u64::MAX)?.as_ptr());
                 non_elem |= bms_overlap(vn, u64_p(drels))? && !bms_overlap(vn, elem)?;
             }
         }
         let nkeys = sh.dim[i].nkeys.max(0) as usize;
         let mut ek = 0u32;
         for k in 0..nkeys {
-            if client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(
-                join_host::variables(
-                    unsafe { PgRef::from_raw(root.cast()) },
-                    planner_node(&(sh.dim[i].probe[k] as *mut PgNode).cast()),
-                    0,
-                )?[0],
-            ))
-            .member(erelid as i32)
+            if varnos(root_r.cast(), planner_node(&sh.dim[i].probe[k].cast_mut().cast()), u64::MAX)?
+                .contains(erelid as u32)
             {
                 ek |= 1u32 << k;
             }

@@ -596,9 +596,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn expr_pull_varnos(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(
-            throwing::varnos(unsafe { PgRef::from_raw(node_ptr(a).cast()) }, planner_node(&node_ptr(b).cast()), c)?
-                .as_ptr()
-                .cast::<PgNode>(),
+            throwing::varnos(planner_node(&node_ptr(a)), planner_node(&node_ptr(b)), c)?.as_ptr().cast::<PgNode>(),
         ))
     }
     fn expr_ret_set(&self, a: u64) -> Result<u64, Self::Error> {

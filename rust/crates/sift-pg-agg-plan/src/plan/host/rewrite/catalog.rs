@@ -4,7 +4,7 @@ use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use std::ffi::CString;
 pub fn deterministic(value3: u64) -> Result<u64, SiftError> {
@@ -228,12 +228,9 @@ pub fn equality_operator(value0: u64) -> Result<(u64, u64), SiftError> {
     let a = pg::equality_operator(value0)?;
     Ok((a.eq, a.reverse))
 }
-pub fn qual_cost(
-    value0: Option<PgRef<'_, sys::PlannerInfo>>,
-    value1: PgListRef<'_, sift_pg_sys::Node>,
-) -> Result<(u64, u64), SiftError> {
-    let a = pg::qual_cost(value0.as_ptr().cast::<PgNode>(), value1.as_ptr().cast::<PgNode>(), 0)?;
-    Ok((a.startup.to_bits(), a.per_tuple.to_bits()))
+pub fn qual_cost(expr: PgRef<'_, sys::Node>, root: PgRef<'_, sys::PlannerInfo>) -> Result<(f64, f64), SiftError> {
+    let cost = pg::qual_cost(expr.as_ptr().cast(), root.as_ptr().cast(), 0)?;
+    Ok((cost.startup, cost.per_tuple))
 }
 pub(crate) use pg::call_binary_bool;
 pub(crate) use pg::call_unary;

@@ -44,10 +44,9 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/lazy.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/mod.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/host/inlines.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/mod.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	3
-rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	18
+rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/catalog.rs	5

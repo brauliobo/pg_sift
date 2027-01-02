@@ -112,9 +112,9 @@ pub fn expr_role_impl(
     }
     let ir = shape_ir_basic(sh)?;
     let (mut vm, mut bad_lvl) = (RelMask::default(), false);
-    let vars = node_ptr(join_host::variables(unsafe { PgRef::from_raw(e.cast()) }, None, 1)?[0]);
-    for v in client::list_ptrs(vars.cast()) {
-        let (varno, _, _, lvl, _, _, _) = pg_var_info(planner_node(&v))?;
+    let vars = expr.map(sift_pg_base::pg::planner::vars).transpose()?.unwrap_or_default();
+    for v in vars.iter().flatten() {
+        let (varno, _, _, lvl, _, _, _) = pg_var_info(v.cast())?;
         if lvl != 0 || varno >= 256 {
             bad_lvl = true;
         } else {
@@ -312,7 +312,7 @@ pub fn equivalence_keys(
                 };
                 let pv = crate::plan::bridge::ast_helpers::plain_var(e_r);
                 let vr = node_ptr(bms_intersect(
-                    join_host::variables({ PgRef::from_raw(root.cast()) }, planner_node(&e.cast()), 0)?[0],
+                    u64_p(sift_pg_base::pg::planner::varnos(root_r.cast(), e_r)?.as_ptr()),
                     base,
                 )?);
                 let mx = pv.map(PgRef::node).unwrap_or(e_r);
@@ -642,7 +642,7 @@ pub fn unique_on_keys(root: PgRef<'_, sys::Node>, d: &CSiftAggJoinDim) -> Result
     for k in 0..nk {
         let key = if !d.kexpr[k].is_null() { d.kexpr[k].cast_mut() } else { d.key[k].cast_mut() };
         if bms_is_subset(
-            join_host::variables(unsafe { PgRef::from_raw(root.cast()) }, planner_node(&key.cast()), 0)?[0],
+            u64_p(sift_pg_base::pg::planner::varnos(planner_node(&root), required_node(&key.cast())?)?.as_ptr()),
             krel_bms,
         )? {
             keys[k] = UniqueIndexKey {

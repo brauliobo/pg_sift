@@ -101,8 +101,8 @@ pub fn sort_exprs_cost(root: PgRef<'_, sys::PlannerInfo>, rows: f64) -> Result<f
         if tag_of(planner_node(&e)) == TAG_VAR {
             continue;
         }
-        let qc = catalog::qual_cost(planner_node(&e.cast()), planner_list(&root.as_ptr().cast()))?;
-        cost += f64::from_bits(qc.0) + f64::from_bits(qc.1) * rows;
+        let (startup, per_tuple) = catalog::qual_cost(required_node(&e)?, root)?;
+        cost += startup + per_tuple * rows;
     }
     Ok(cost)
 }
@@ -201,9 +201,10 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     });
                 }
                 12 => {
-                    let qc = catalog::qual_cost(planner_node(&node_ptr(a).cast()), planner_list(&ap_ro.root.cast()))?;
+                    let (_, per_tuple) =
+                        catalog::qual_cost(required_node(&node_ptr(a))?, required_node(&ap_ro.root.cast())?)?;
                     let cpu_op = snapshot::planner_settings().operator_cost;
-                    out[0] = u64::from(f64::from_bits(qc.1) > 10.0 * cpu_op);
+                    out[0] = u64::from(per_tuple > 10.0 * cpu_op);
                 }
                 13 => {
                     let lists = ap_ro.inputs().output.map(RelationPaths::new);

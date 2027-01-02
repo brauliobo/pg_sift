@@ -36,23 +36,16 @@ pub fn nonnullable<'pg>(value0: u64) -> Result<Option<PgRef<'pg, sift_abi::PgBit
     pg::ast_nonnullable(crate::plan::bridge::ir::pg_ptr(value0)).map(|p| unsafe { PgRef::from_raw(p.cast()) })
 }
 pub fn varnos<'pg>(
-    value0: crate::pg::NodeOpt<'_>,
-    value1: Option<PgRef<'_, sys::PlannerInfo>>,
-    value2: u64,
-) -> Result<Option<PgRef<'pg, sift_abi::PgBitmapset>>, SiftError> {
-    let p0 = value0.as_ptr();
-    let p1 = value1.as_ptr().cast::<PgNode>();
-
-    Ok(unsafe {
-        PgRef::from_raw(
-            (if value2 == u64::MAX {
-                pg::ast_varnos(p1, p0)?
-            } else {
-                pg::ast_varnos_at_level(p1, p0, value2 as i64)?
-            })
-            .cast(),
-        )
-    })
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    expr: Option<PgRef<'pg, sys::Node>>,
+    level: u64,
+) -> Result<sift_pg_base::pg::borrow::PgSet<'pg>, SiftError> {
+    let Some(expr) = expr else { return Ok(sift_pg_base::pg::borrow::PgSet::EMPTY) };
+    if level == u64::MAX {
+        return sift_pg_base::pg::planner::varnos(root, expr);
+    }
+    let set = pg::ast_varnos_at_level(expr.as_ptr().cast(), root.as_ptr().cast(), level as i64)?;
+    Ok(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(set.cast()) })
 }
 pub(crate) use pg::bool_const;
 pub fn coerce(value0: u64, value1: u64, value2: u64, value3: u64, value4: u64) -> Result<u64, SiftError> {

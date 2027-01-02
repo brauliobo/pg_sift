@@ -85,7 +85,6 @@ fn shape_ok(
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
-    let root: *mut PgNode = root_r.as_ptr().cast();
     let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
     if !dim_rels_ok(planner, sh)?
         || !equivalence_keys(root_r, base_set, sh)?
@@ -142,9 +141,7 @@ fn shape_ok(
         rvars.reserve(resid_iter.len());
         for ri in resid_iter {
             let cl = node_ptr(join_host::structs::restriction(PgRef::from_raw(ri.cast()), 0)?[0]);
-            let vnos =
-                node_ptr(join_host::variables({ PgRef::from_raw(root.cast()) }, planner_node(&cl.cast()), 0)?[0]);
-            rvars.push(bms_relmask(PgSet::from_raw(vnos.cast())));
+            rvars.push(bms_relmask(sift_pg_base::pg::planner::varnos(Some(planner), required_node(&cl)?)?));
         }
     }
     let is_join = validate_join_shape(&ir, &rvars) && !pushes_semi_keys(planner, sh, rows)?;

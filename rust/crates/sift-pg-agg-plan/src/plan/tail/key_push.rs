@@ -16,7 +16,7 @@ use crate::plan::bridge::pg::{
     run_pg, tag_of, tlist_add,
 };
 use crate::plan::fields::{list_node, required, typed};
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::pt::PtRestHost;
@@ -300,14 +300,8 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
     let p = ptr::from_mut(ap);
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
-        let vnos = throwing::varnos(
-            unsafe { PgRef::from_raw(ap.root.cast()) },
-            crate::pg::planner_node(&c.as_ptr().cast()),
-            u64::MAX,
-        )?
-        .as_ptr()
-        .cast::<PgNode>();
-        bms_is_member(erelid, unsafe { PgSet::from_raw(vnos.cast()) })?
+        let vnos = throwing::varnos(ap.inputs().planner, crate::pg::tagged(c), u64::MAX)?;
+        bms_is_member(erelid, vnos)?
     } else {
         false
     };
