@@ -324,68 +324,66 @@ pub fn two_find_per_gran_pair(
     a1_out: &mut c_int,
     sub_ecol_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let sp = spec;
-        if pg_bms_num_members(non_disjoint) != 2 || !pg_bms_is_subset(non_disjoint, eligible) || sp.keys.count() == 0 {
-            return Ok(false);
-        }
-        let x0 = pg_bms_next_member(non_disjoint, -1);
-        let x1 = pg_bms_next_member(non_disjoint, x0);
-        let common_mask = sift_rs_two_common_key_mask(sp);
-        if common_mask == 0 || !exec_spine_keys_in_common(sp, inputs, dims, dim_kind, common_mask)? {
-            return Ok(false);
-        }
-        let nk = sp.keys.len().min(SIFT_AGG_MAX_KEYS);
-        let mut k0_kinds = [0u8; SIFT_AGG_MAX_KEYS];
-        let mut k1_kinds = [0u8; SIFT_AGG_MAX_KEYS];
-        let mut k0_idx = [0; SIFT_AGG_MAX_KEYS];
-        let mut k1_idx = [0; SIFT_AGG_MAX_KEYS];
-        let mut k0_null = [false; SIFT_AGG_MAX_KEYS];
-        let mut k1_null = [false; SIFT_AGG_MAX_KEYS];
-        for k in 0..nk {
-            let mut left_null = false;
-            let mut right_null = false;
-            let mut left_index = 0;
-            let mut right_index = 0;
-            let mut left_kind = 0;
-            let mut right_kind = 0;
-
-            crate::guard::call_host(|_| {
-                pg::sift_two_pg_key(
-                    &mut left_null,
-                    &mut right_null,
-                    i64::from(x0),
-                    i64::from(x1),
-                    k as i64,
-                    &mut left_index,
-                    &mut right_index,
-                    ptr::from_ref(plans).cast_mut(),
-                    &mut left_kind,
-                    &mut right_kind,
-                )
-            })?;
-            k0_kinds[k] = left_kind as u8;
-            k0_idx[k] = left_index as c_int;
-            k0_null[k] = k0_kinds[k] == STWO_KEY_CONST && left_null;
-            k1_kinds[k] = right_kind as u8;
-            k1_idx[k] = right_index as c_int;
-            k1_null[k] = k1_kinds[k] == STWO_KEY_CONST && right_null;
-        }
-        Ok(sift_rs_two_find_per_gran_pair(
-            x0,
-            x1,
-            common_mask,
-            &k0_kinds[..sp.keys.len()],
-            &k0_idx[..sp.keys.len()],
-            &k0_null[..sp.keys.len()],
-            &k1_kinds[..sp.keys.len()],
-            &k1_idx[..sp.keys.len()],
-            &k1_null[..sp.keys.len()],
-            a0_out,
-            a1_out,
-            sub_ecol_out,
-        ))
+    let sp = spec;
+    if pg_bms_num_members(non_disjoint) != 2 || !pg_bms_is_subset(non_disjoint, eligible) || sp.keys.count() == 0 {
+        return Ok(false);
     }
+    let x0 = pg_bms_next_member(non_disjoint, -1);
+    let x1 = pg_bms_next_member(non_disjoint, x0);
+    let common_mask = sift_rs_two_common_key_mask(sp);
+    if common_mask == 0 || !exec_spine_keys_in_common(sp, inputs, dims, dim_kind, common_mask)? {
+        return Ok(false);
+    }
+    let nk = sp.keys.len().min(SIFT_AGG_MAX_KEYS);
+    let mut k0_kinds = [0u8; SIFT_AGG_MAX_KEYS];
+    let mut k1_kinds = [0u8; SIFT_AGG_MAX_KEYS];
+    let mut k0_idx = [0; SIFT_AGG_MAX_KEYS];
+    let mut k1_idx = [0; SIFT_AGG_MAX_KEYS];
+    let mut k0_null = [false; SIFT_AGG_MAX_KEYS];
+    let mut k1_null = [false; SIFT_AGG_MAX_KEYS];
+    for k in 0..nk {
+        let mut left_null = false;
+        let mut right_null = false;
+        let mut left_index = 0;
+        let mut right_index = 0;
+        let mut left_kind = 0;
+        let mut right_kind = 0;
+
+        crate::guard::call_host(|_| {
+            pg::sift_two_pg_key(
+                &mut left_null,
+                &mut right_null,
+                i64::from(x0),
+                i64::from(x1),
+                k as i64,
+                &mut left_index,
+                &mut right_index,
+                ptr::from_ref(plans).cast_mut(),
+                &mut left_kind,
+                &mut right_kind,
+            )
+        })?;
+        k0_kinds[k] = left_kind as u8;
+        k0_idx[k] = left_index as c_int;
+        k0_null[k] = k0_kinds[k] == STWO_KEY_CONST && left_null;
+        k1_kinds[k] = right_kind as u8;
+        k1_idx[k] = right_index as c_int;
+        k1_null[k] = k1_kinds[k] == STWO_KEY_CONST && right_null;
+    }
+    Ok(sift_rs_two_find_per_gran_pair(
+        x0,
+        x1,
+        common_mask,
+        &k0_kinds[..sp.keys.len()],
+        &k0_idx[..sp.keys.len()],
+        &k0_null[..sp.keys.len()],
+        &k1_kinds[..sp.keys.len()],
+        &k1_idx[..sp.keys.len()],
+        &k1_null[..sp.keys.len()],
+        a0_out,
+        a1_out,
+        sub_ecol_out,
+    ))
 }
 pub fn two_arm_cost(
     arm_path: &sift_abi::PgNode,

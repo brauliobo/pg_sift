@@ -377,9 +377,7 @@ pub(crate) fn dt_fused_create(
     avail: u64,
 ) -> Result<ptr::NonNull<sift_abi::handles::SiftFusedDistinct>, sift_host::SiftError> {
     let mut value = ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_fused_create(cx.as_ptr(), &mut value, avail, eb))?;
-    }
+    crate::guard::call_host(|eb| super::leaves::sift_pg_fused_create(cx.as_ptr(), &mut value, avail, eb))?;
     ptr::NonNull::new(value).ok_or_else(|| sift_host::SiftError::invariant("missing fused distinct table"))
 }
 pub fn sift_r3_dt_fused_emit_mask_to_dist(

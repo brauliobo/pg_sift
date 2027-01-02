@@ -11,8 +11,9 @@ unsafe extern "C" {
     pub fn bms_copy(a: *const sift_abi::PgBitmapset) -> *mut sift_abi::PgBitmapset;
     pub fn bms_del_member(a: *mut sift_abi::PgBitmapset, x: c_int) -> *mut sift_abi::PgBitmapset;
     pub fn sift_gpu_pg_cursor(es: *const sift_pg_base::sys::pg::EState, eflags: c_int) -> u32;
-    pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut u8;
 }
+#[cfg(feature = "host-pg")]
+pub use crate::two::window_pg::sift_tgv_two_state_tail;
 #[cfg(feature = "host-pg")]
 sift_pg_base::pg_try_status_fns! {
     pub sift_apc_rank_cxt_new(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char, out: *mut *mut sift_abi::HostMemCtx) => {

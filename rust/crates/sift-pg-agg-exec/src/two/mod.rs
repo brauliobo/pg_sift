@@ -44,3 +44,5 @@ pub mod spine;
 pub mod stored_cost;
 #[cfg(feature = "host-pg")]
 pub mod topn_pg;
+#[cfg(feature = "host-pg")]
+pub mod window_pg;

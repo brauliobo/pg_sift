@@ -96,16 +96,10 @@ pub(crate) fn sift_r3_sp_tx_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host
     }
 }
 pub fn sift_r3_sp_mem_begin(g: &mut CSiftAggGroup, spills: bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_mem(core::ptr::from_mut(g).cast(), 0, u64::from(spills), eb)
-        })
-    }
+    crate::guard::call_host(|eb| super::leaves::sift_pg_mem(core::ptr::from_mut(g).cast(), 0, u64::from(spills), eb))
 }
 pub(crate) fn sift_r3_sp_mem_check(mt: &mut CSiftMemTracker, exact: bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_mem(ptr::from_mut(mt).cast(), 1, u64::from(exact), eb))
-    }
+    crate::guard::call_host(|eb| super::leaves::sift_pg_mem(ptr::from_mut(mt).cast(), 1, u64::from(exact), eb))
 }
 pub fn sift_r3_sp_install_own_cbs(set: &mut CAggSet) {
     unsafe { super::direct::sift_leaf_install(ptr::from_mut(set).cast()) };
@@ -214,11 +208,9 @@ pub fn sift_r3_vet_is_mvcc(v: &CSiftAggVet) -> bool {
 }
 pub fn sift_r3_vet_vm_all_visible(v: &mut CSiftAggVet, blk: u32) -> Result<bool, sift_host::SiftError> {
     let mut visible = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_vet(ptr::from_mut(v).cast(), u64::from(blk), &mut visible, eb)
-        })?;
-    }
+    crate::guard::call_host(|eb| {
+        super::leaves::sift_pg_vet(ptr::from_mut(v).cast(), u64::from(blk), &mut visible, eb)
+    })?;
     Ok(visible != 0)
 }
 pub fn sift_r3_vet_vm_trusted(v: &CSiftAggVet) -> Result<bool, sift_host::SiftError> {
@@ -240,20 +232,16 @@ pub fn sift_r3_vet_prefetch_block(v: &CSiftAggVet, blk: u32) -> Result<(), sift_
 pub fn sift_r3_vet_fetch_blkoff(v: &mut CSiftAggVet, blk: u32, off: u16) -> Result<bool, sift_host::SiftError> {
     let mut offset = u64::from(off);
     let mut found = 0;
-    unsafe {
-        crate::guard::call_host(|err| {
-            super::leaves::sift_pg_vet_fetch(ptr::from_mut(v).cast(), 3, u64::from(blk), &mut offset, &mut found, err)
-        })?;
-    }
+    crate::guard::call_host(|err| {
+        super::leaves::sift_pg_vet_fetch(ptr::from_mut(v).cast(), 3, u64::from(blk), &mut offset, &mut found, err)
+    })?;
     Ok(found != 0)
 }
 pub fn sift_r3_vet_fetch_ctid(v: &mut CSiftAggVet, addr: u64) -> Result<Option<u64>, sift_host::SiftError> {
     let mut found = 0;
     let mut ctid = 0;
-    unsafe {
-        crate::guard::call_host(|err| {
-            super::leaves::sift_pg_vet_fetch(ptr::from_mut(v).cast(), 4, addr, &mut found, &mut ctid, err)
-        })?;
-    }
+    crate::guard::call_host(|err| {
+        super::leaves::sift_pg_vet_fetch(ptr::from_mut(v).cast(), 4, addr, &mut found, &mut ctid, err)
+    })?;
     Ok((found != 0).then_some(ctid))
 }

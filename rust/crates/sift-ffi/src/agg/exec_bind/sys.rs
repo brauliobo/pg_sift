@@ -96,4 +96,8 @@ pub const SYS: SysHooks = SysHooks {
     sift_dsm_why: crate::sys::csys::shm_dsmreg::sift_dsm_why,
     #[cfg(feature = "host-pg")]
     sift_pwt_progress_enter: crate::sys::crt::progress_ops::sift_pwt_progress_enter,
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    sift_mem_assert_within: |t| unsafe { crate::sys::crt::test::mem_leak::sift_mem_assert_within(t) },
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    sift_mem_assert_sample: |t| unsafe { crate::sys::crt::test::mem_leak::sift_mem_assert_sample(t.as_ref()) },
 };

@@ -101,11 +101,6 @@ postgres/exec/sort/bsort.c	allocate loop	keyed_tuple
 postgres/exec/sort/bsort.c	allocate*6 loop*3	sift_bsort_tuple_init
 postgres/exec/sort/bsort.c	loop	sift_fuse_derived tgv_ints_to_bms
 postgres/exec/sort/bsort.c	loop*2	bsort_tuple_cmp_inner
-postgres/exec/agg/window.c	allocate loop*3	sift_two_pg_compatible
-postgres/exec/agg/window.c	allocate*2	sift_two_pg_begin
-postgres/exec/agg/window.c	loop	sift_two_pg_pair_source
-postgres/exec/agg/window.c	loop*2	tgv_same_dim_plan_ex
-postgres/exec/agg/window.c	loop*4	sift_pg_rw_fifo
 postgres/exec/agg/state.c	allocate loop*2	sift_ca_shape
 postgres/exec/agg/state.c	callback	ca_shape_init
 postgres/exec/agg/state.c	loop	sift_ca_expression

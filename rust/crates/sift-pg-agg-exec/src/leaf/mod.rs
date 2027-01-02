@@ -7,6 +7,8 @@ pub mod first_cells;
 pub mod grp_compact;
 pub mod grp_rec_out;
 pub(crate) mod leaves;
+#[cfg(feature = "host-pg")]
+pub(crate) mod leaves_pg;
 pub mod rows_th;
 pub mod spill_stream;
 pub mod win_topk;

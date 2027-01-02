@@ -46,4 +46,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn dsm_try(name: &core::ffi::CStr, size: usize, init: sift_pg_base::pg::shmem::SiftDsmInitFn) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_dsm_why() -> *const core::ffi::c_char;
     #[cfg(feature = "host-pg")] [] safe fn sift_pwt_progress_enter(rel: Option<&sift_abi::HostRel>, limit: u64);
+    #[cfg(all(feature = "host-pg", feature = "testing"))] [unsafe] unsafe fn sift_mem_assert_within(t_ptr: *mut sift_abi::HostMemTracker);
+    #[cfg(all(feature = "host-pg", feature = "testing"))] [unsafe] unsafe fn sift_mem_assert_sample(t_ptr: *mut sift_abi::HostMemTracker);
 }

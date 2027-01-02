@@ -39,4 +39,10 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_text_qual_holds(q: &sift_abi::handles::SiftTextQual, bytes: &[u8]) -> bool;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_fetch_cost(is_table: bool) -> f64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_join_path_info(cp: *const core::ffi::c_void, jt: *mut core::ffi::c_int, rl: *mut *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_scope_route_same(a: *const core::ffi::c_void, b: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_two_ext_plan_f2(outer_ptr: *const core::ffi::c_void, outer_inputs: *const sift_abi::PgList, inner_ptr: *const core::ffi::c_void, sub_tlist: *const sift_abi::PgList, inner_tlist: *const sift_abi::PgList, id_attno: core::ffi::c_int, unused_left_dim: core::ffi::c_int, allow_vqual: bool, allow_month: bool, spine_cell_keys: *const sift_abi::PgList, spine_cell_quals: *const sift_abi::PgList, out: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_two_unused_left_dim(x_ptr: *const core::ffi::c_void, states: *const sift_abi::PgList) -> core::ffi::c_int;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_two_bind_dead_lookup_plan(dim_ptr: *const core::ffi::c_void, ps: *mut core::ffi::c_void, fact: *mut core::ffi::c_void, lookup_ptr: *mut core::ffi::c_void, cx: *mut sift_abi::HostMemCtx);
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_agg_kind(a: *const sift_pg_base::sys::pg::Aggref, k: *mut u32) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_case_when(cond: *const sift_pg_base::sys::pg::Node, e: *const sift_pg_base::sys::pg::Node) -> *mut sift_abi::PgNode;
 }

@@ -99,3 +99,20 @@ pub fn pg_ereport_full(sqlstate: sift_host::SqlState, msg: &str, detail: Option<
         }
     }
 }
+
+/// Cross-version `sift_tupdesc_finalize` (`TupleDescFinalize` on PG 19+, no-op on PG 17/18).
+///
+/// # Safety
+/// `desc` must be a valid `TupleDesc`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn tupdesc_finalize(desc: sift_pg_sys::pg::TupleDesc) {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        sift_pg_sys::pg::TupleDescFinalize(desc);
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        let _ = desc;
+    }
+}

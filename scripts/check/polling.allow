@@ -1,5 +1,4 @@
 # FILE	text of the line	why the wait is a timer (a new row needs a reason that an event cannot do the work)
-postgres/exec/agg/window.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (int)num0,	sift_nap host hook for agg exec wait/backoff
 postgres/am/col/f1_maint.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
 postgres/am/col/jitter.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
 postgres/buf/wal/journal.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only

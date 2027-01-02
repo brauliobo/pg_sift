@@ -176,5 +176,30 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         sift_rs_stats_misses_sorted_order: root::sift_rs_stats_misses_sorted_order,
         #[cfg(feature = "host-pg")]
         sift_rs_stats_rollup_miss: root::sift_rs_stats_rollup_miss,
+        #[cfg(feature = "host-pg")]
+        group_tables_next: |g, values, isnull| {
+            crate::agg::plan::group::node::group_tables_next(
+                sift_pg_base::pg::borrow::PgRef::from_raw(g),
+                sift_pg_base::pg::borrow::PgRef::from_raw(values),
+                sift_pg_base::pg::borrow::PgRef::from_raw(isnull),
+            )
+        },
+        #[cfg(feature = "host-pg")]
+        sift_agg_genkeys_typid: |g, k| {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_typid(
+                sift_pg_base::pg::borrow::PgRef::from_raw(g.cast()),
+                k,
+            )
+        },
+        #[cfg(feature = "host-pg")]
+        sift_agg_genkeys_apply: |g, bs, keyvec, insert| {
+            crate::agg::plan::group::genkeys::sift_agg_genkeys_apply(
+                sift_pg_base::pg::borrow::PgRef::from_raw(g.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(bs.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(keyvec.cast()),
+                insert,
+            )
+            .map_or(core::ptr::null(), |r| r.as_ptr().cast())
+        },
     }
 };

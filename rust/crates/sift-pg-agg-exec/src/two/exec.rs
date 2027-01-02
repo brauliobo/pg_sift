@@ -260,7 +260,7 @@ pub extern "C" fn sift_tgv_two_next(ss: Option<&mut PgCustomScanState>) -> *mut 
     }
 }
 pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut sift_abi::PgNode) -> *mut sift_abi::HostSlot {
-    pg_run(ptr::null_mut(), || unsafe {
+    pg_run(ptr::null_mut(), || {
         let mut tuple_slot = core::ptr::null_mut();
         crate::guard::call_host(|err| pg::sift_two_pg_exec(node.cast(), &mut tuple_slot, err))?;
         Ok(tuple_slot.cast())

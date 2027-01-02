@@ -296,9 +296,7 @@ pub fn pg_pull_vars(n: Option<&sift_abi::PgNode>, include_aggs: bool) -> Result<
 pub fn pg_exec_proc_node(arm: &mut sift_pg_base::sys::pg::PlanState) -> Result<Option<*mut u8>, SiftError> {
     let mut has_row = false;
     let mut tuple_slot = core::ptr::null_mut();
-    crate::guard::call_host(|eb| unsafe {
-        pg::sift_two_pg_next(&mut has_row, ptr::from_mut(arm).cast(), &mut tuple_slot, eb)
-    })?;
+    crate::guard::call_host(|eb| pg::sift_two_pg_next(&mut has_row, ptr::from_mut(arm).cast(), &mut tuple_slot, eb))?;
     Ok((has_row && !tuple_slot.is_null()).then_some(tuple_slot.cast()))
 }
 pub(super) fn output<T>(f: impl FnOnce(&mut *mut T, *mut SiftErrBuf) -> SiftStatus) -> Result<*mut T, SiftError> {

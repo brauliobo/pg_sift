@@ -36,19 +36,17 @@ pub fn two_fold_pair(
 ) -> Result<(), SiftError> {
     let cell_p = cell.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
     let sp_p = sp.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
-    unsafe {
-        let st = state_tail(st_ptr);
-        if !st.post.is_null() {
-            let mut qualifies = false;
-            crate::guard::call_host(|eb| {
-                pg::sift_two_pg_qual(&mut qualifies, st.post.cast(), st.post_cx.cast(), cell_p.cast(), sp_p.cast(), eb)
-            })?;
-            if !qualifies {
-                return Ok(());
-            }
+    let st = state_tail(st_ptr);
+    if !st.post.is_null() {
+        let mut qualifies = false;
+        crate::guard::call_host(|eb| {
+            pg::sift_two_pg_qual(&mut qualifies, st.post.cast(), st.post_cx.cast(), cell_p.cast(), sp_p.cast(), eb)
+        })?;
+        if !qualifies {
+            return Ok(());
         }
-        super::fold::sift_rs_two_fold_cell(fold, cell, sp)
     }
+    super::fold::sift_rs_two_fold_cell(fold, cell, sp)
 }
 struct TwoSpillEmit<'a> {
     st: super::abi::TwoState<'a>,

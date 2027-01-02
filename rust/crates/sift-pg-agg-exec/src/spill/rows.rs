@@ -351,60 +351,56 @@ pub unsafe fn sift_rs_group_rows_hold(
     values: *mut usize,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let may_raise = !g.r#gen.is_null() || g.may_overflow || g.merge_raises;
-        let Some(rows) = rows_mut(g) else { return Ok(false) };
-        if let Some(held) = &rows.held {
-            return Ok(held.is_some());
-        }
-        if !may_raise || !rows.has_more() {
-            rows.held = Some(None);
-            return Ok(false);
-        }
-        let mut fifo = CSiftAggFifo { row_cx: ptr::null_mut(), store: ptr::null_mut() };
-        let mut slot = ptr::null_mut();
-        crate::guard::call_host(|err| {
-            crate::leaf::leaves::sift_pg_rw_fifo(
-                ptr::from_mut(g).cast(),
-                g.cx.cast(),
-                ptr::from_mut(&mut fifo).cast(),
-                values.cast(),
-                isnull,
-                &mut slot,
-                0,
-                &mut 0,
-                err,
-            )
-        })?;
-        if let Some(rows) = rows_mut(g) {
-            rows.held = Some(Some(HeldGroups { fifo, slot }));
-        }
-        Ok(true)
+    let may_raise = !g.r#gen.is_null() || g.may_overflow || g.merge_raises;
+    let Some(rows) = rows_mut(g) else { return Ok(false) };
+    if let Some(held) = &rows.held {
+        return Ok(held.is_some());
     }
+    if !may_raise || !rows.has_more() {
+        rows.held = Some(None);
+        return Ok(false);
+    }
+    let mut fifo = CSiftAggFifo { row_cx: ptr::null_mut(), store: ptr::null_mut() };
+    let mut slot = ptr::null_mut();
+    crate::guard::call_host(|err| {
+        crate::leaf::leaves::sift_pg_rw_fifo(
+            ptr::from_mut(g).cast(),
+            g.cx.cast(),
+            ptr::from_mut(&mut fifo).cast(),
+            values.cast(),
+            isnull,
+            &mut slot,
+            0,
+            &mut 0,
+            err,
+        )
+    })?;
+    if let Some(rows) = rows_mut(g) {
+        rows.held = Some(Some(HeldGroups { fifo, slot }));
+    }
+    Ok(true)
 }
 pub unsafe fn sift_rs_group_rows_held_next(
     g: &mut CSiftAggGroup,
     values: *mut usize,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(held) = rows_mut(g).and_then(|rows| rows.held.as_mut()?.as_mut()) else { return Ok(false) };
-        let mut found = 0;
-        crate::guard::call_host(|err| {
-            crate::leaf::leaves::sift_pg_rw_fifo(
-                ptr::from_mut(&mut held.fifo).cast(),
-                held.slot.cast(),
-                values.cast(),
-                isnull.cast(),
-                ptr::null_mut(),
-                &mut ptr::null_mut(),
-                1,
-                &mut found,
-                err,
-            )
-        })?;
-        Ok(found != 0)
-    }
+    let Some(held) = rows_mut(g).and_then(|rows| rows.held.as_mut()?.as_mut()) else { return Ok(false) };
+    let mut found = 0;
+    crate::guard::call_host(|err| {
+        crate::leaf::leaves::sift_pg_rw_fifo(
+            ptr::from_mut(&mut held.fifo).cast(),
+            held.slot.cast(),
+            values.cast(),
+            isnull.cast(),
+            ptr::null_mut(),
+            &mut ptr::null_mut(),
+            1,
+            &mut found,
+            err,
+        )
+    })?;
+    Ok(found != 0)
 }
 pub fn sift_rs_group_rows_free(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
