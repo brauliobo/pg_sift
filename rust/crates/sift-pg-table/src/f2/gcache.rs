@@ -148,7 +148,7 @@ fn g_evict_to(limit: usize, extra: usize, keep: Option<&GranuleCacheKey>) {
         drop_g_slot(victim);
     }
 }
-pub unsafe fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) -> Result<(), sift_host::SiftError> {
     crate::leaf::sift_f2_pg_phase_visit_tbl(1)?;
     let key = to_gkey(*key_ptr);
     let hit = GC.with(|c| c.borrow().g_get(&key).map(|s| (s.c_entry, s.gb)));
@@ -251,7 +251,7 @@ pub fn sift_rs_f2_gcache_has(rel: &HostRel, store: &CSiftF2Store, pin: &CSiftF2P
         st.g_inited && st.g_get(&key).is_some_and(|s| ptr::eq(s.pin, pin))
     })
 }
-pub unsafe fn sift_rs_f2_gcache_get<'a>(
+pub fn sift_rs_f2_gcache_get<'a>(
     rel: &HostRel,
     store: &CSiftF2Store,
     pin: &'a CSiftF2PartPin,

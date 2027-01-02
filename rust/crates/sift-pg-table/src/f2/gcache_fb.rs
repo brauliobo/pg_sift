@@ -74,7 +74,7 @@ pub(crate) enum FrameCell {
     Float(f64),
     Text(CStrCell),
 }
-pub(crate) unsafe fn frame_cell(
+pub(crate) fn frame_cell(
     rel: &HostRel,
     gb: &CSiftF2GranuleBuf,
     phys: c_int,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn frame_cell(
         Ok(Some(read(&e)))
     }
 }
-pub(crate) unsafe fn with_row_pack_block<T>(
+pub(crate) fn with_row_pack_block<T>(
     rel: &HostRel,
     pin: &crate::types::CSiftF2PartPin,
     blk: u32,

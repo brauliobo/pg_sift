@@ -497,7 +497,7 @@ pub struct DdlCommand {
     pub partition: *mut c_void,
     pub kind: u64,
 }
-pub unsafe fn ddl_command(command: &sift_abi::PgNode) -> DdlCommand {
+pub fn ddl_command(command: &sift_abi::PgNode) -> DdlCommand {
     let command = ptr::from_ref(command);
     unsafe {
         let mut output: DdlCommand = Default::default();

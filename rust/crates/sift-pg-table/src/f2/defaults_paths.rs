@@ -14,7 +14,7 @@ use sift_table_am::dispatch::{
 use std::ffi::CString;
 const SIFT_TBL_F2_MAX_COLS_DEFAULT: c_int = 1600;
 use crate::leaf::aux::{pth_option_val_try, pth_table_paths_try, pth_validate_spec_try};
-unsafe fn compute_path_hash(meta: &CColDef) -> u32 {
+fn compute_path_hash(meta: &CColDef) -> u32 {
     unsafe {
         let (path, name) = (cstr_bytes(meta.path), cstr_bytes(meta.name));
         let (below, tag) =
@@ -139,7 +139,7 @@ pub fn sift_rs_tbl_f2_paths_check_opt(
     let expl = explicit_paths(value)?;
     validate_paths_spec(rel, expl.as_deref())
 }
-pub unsafe fn sift_rs_tbl_f2_path_identity(def: &CColDef) -> (u8, u16) {
-    let h = unsafe { compute_path_hash(def) };
+pub fn sift_rs_tbl_f2_path_identity(def: &CColDef) -> (u8, u16) {
+    let h = compute_path_hash(def);
     ((h >> 16) as u8, h as u16)
 }

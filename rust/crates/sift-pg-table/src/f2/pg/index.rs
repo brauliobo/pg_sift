@@ -34,9 +34,7 @@ pg_call!(serializable() -> bool => sift_table_pg_serializable);
 pg_call!(relation_get(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_relation_get);
 #[inline]
 pub unsafe fn chunk_context<T>(chunk: &T) -> sift_pg_base::pg::McxtRef<'_> {
-    let cx =
-        unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(core::ptr::from_ref(chunk).cast_mut().cast()) };
-    unsafe { &*cx }
+    unsafe { &*sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(core::ptr::from_ref(chunk).cast_mut().cast()) }
 }
 pg_call!(column_expr(
     in_relation: *mut sift_abi::HostRel,

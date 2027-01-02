@@ -30,13 +30,15 @@ pub unsafe fn sift_rs_tbl_f2_vis_granule(
     pdel: Option<&CSiftPendDelIndex>,
     sel: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, sift_host::SiftError> {
-    if unsafe { vis_inserts_try(v, gb, sel)? } == 0 {
-        return Ok(0);
+    unsafe {
+        if vis_inserts_try(v, gb, sel)? == 0 {
+            return Ok(0);
+        }
+        vis_deletes_try(v, gb, pdel, sel)
     }
-    unsafe { vis_deletes_try(v, gb, pdel, sel) }
 }
 impl SiftTblPagePdelRs {
-    pub(crate) unsafe fn get(
+    pub(crate) fn get(
         &mut self,
         part_id: u64,
         pd_head: u32,

@@ -87,7 +87,7 @@ struct CcRelInfo {
     tail_or_pd: u32,
     appends: u64,
 }
-unsafe fn read_cc_rel_info(rel: &HostRel, entry: &CSiftPartitionEntry) -> CcRelInfo {
+fn read_cc_rel_info(rel: &HostRel, entry: &CSiftPartitionEntry) -> CcRelInfo {
     let raw = unsafe { cc_rel_info(rel, entry) };
     CcRelInfo {
         loc: to_cache_loc(raw.loc),
@@ -111,7 +111,7 @@ pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
         delete_slot_cx(Some(s));
     }
 }
-pub(crate) unsafe fn with_pending_log<T>(
+pub(crate) fn with_pending_log<T>(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     captured_version: u64,
@@ -212,7 +212,7 @@ pub(crate) unsafe fn with_pending_log<T>(
         run(log_ptr.cast::<PendDelLogRs>().as_mut())
     }
 }
-pub(crate) unsafe fn col_delta_log_fits(
+pub(crate) fn col_delta_log_fits(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     a: &CSiftColDeltaAnchor,
@@ -286,7 +286,7 @@ pub(crate) unsafe fn col_delta_log_fits(
         Ok(fits)
     }
 }
-pub(crate) unsafe fn with_delta_log(
+pub(crate) fn with_delta_log(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,

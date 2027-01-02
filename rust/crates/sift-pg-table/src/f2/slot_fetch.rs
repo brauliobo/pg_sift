@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_rs_tbl_f2_tuple_fetch_row_version(
         Ok(found)
     }
 }
-pub(crate) unsafe fn sift_rs_tbl_f2_store_locked_row(
+pub(crate) fn sift_rs_tbl_f2_store_locked_row(
     rel: &HostRel,
     store: sift_pg_base::pg::borrow::PgRef<'_, crate::types::CSiftF2Store>,
     loc: &mut crate::types::CSiftF2Loc,

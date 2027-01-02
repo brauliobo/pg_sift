@@ -88,7 +88,7 @@ pub(crate) unsafe fn page_emit_impl(
         Ok(true)
     }
 }
-unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Result<(), sift_host::SiftError> {
+fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Result<(), sift_host::SiftError> {
     unsafe {
         sm.blk = SAMPLE_INVALID_BLOCK;
         let rel = &*pg.rel;
@@ -129,7 +129,7 @@ unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Re
         Ok(())
     }
 }
-pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
+pub fn sift_rs_tbl_f2_scan_sample_next_block(
     scan: &mut sift_abi::HostScan,
     scanstate: &mut sift_pg_sys::pg::SampleScanState,
 ) -> Result<bool, sift_host::SiftError> {
@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
+pub fn sift_rs_tbl_f2_scan_sample_next_tuple(
     scan: &mut sift_abi::HostScan,
     scanstate: &mut sift_pg_sys::pg::SampleScanState,
     slot: &sift_abi::HostSlot,

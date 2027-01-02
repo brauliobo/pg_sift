@@ -150,7 +150,7 @@ pub fn integer_row(fc: &sift_abi::HostCallInfo, vals: &[i64]) -> Result<u64, Sif
     crate::f2::pg::result_row(ptr::from_ref(fc).cast_mut(), values.as_mut_ptr(), [false; 8].as_mut_ptr())
         .map(|row| row as u64)
 }
-pub unsafe fn hot_unchanged(
+pub fn hot_unchanged(
     relation: &sift_abi::HostRel,
     attrs: Option<&sift_pg_sys::pg::Bitmapset>,
     old: &HeapTupleData,
@@ -182,7 +182,7 @@ pub struct IndexBuild {
     pub mvcc: bool,
     pub oldest: u32,
 }
-pub unsafe fn index_build(
+pub fn index_build(
     relation: &sift_abi::HostRel,
     info: &sift_abi::PgIndexInfo,
     scan: Option<&TableScanDescData>,
@@ -277,20 +277,20 @@ pub fn sort_finish(
     state.slot = crate::f2::pg::minimal_slot(ptr::from_ref(desc).cast_mut())?;
     Ok(state)
 }
-pub unsafe fn next_row(scan: &TableScanDescData, slot: &sift_abi::HostSlot) -> Result<Option<u64>, SiftError> {
+pub fn next_row(scan: &TableScanDescData, slot: &sift_abi::HostSlot) -> Result<Option<u64>, SiftError> {
     let slot = slot.as_ptr();
     if !crate::f2::pg::next_slot(ptr::from_ref(scan).cast_mut(), slot)? {
         return Ok(None);
     }
     Ok(Some(unsafe { sift_key_from_tid(slot.cast::<u8>().add(pg_layout().slot_tid).cast()) }))
 }
-pub unsafe fn broken_chain(info: &mut sift_abi::PgIndexInfo) {
+pub fn broken_chain(info: &mut sift_abi::PgIndexInfo) {
     unsafe { wr_at::<bool>(ptr::from_mut(info), pg_layout().index_broken, true) };
 }
 pub fn drop_sort(state: HeapSort) -> Result<(), SiftError> {
     crate::f2::pg::drop_slot(state.slot).and(crate::f2::pg::end_sort(state.sort))
 }
-pub unsafe fn put_root(state: &RootSort, root: u64, own: u64) -> Result<(), SiftError> {
+pub fn put_root(state: &RootSort, root: u64, own: u64) -> Result<(), SiftError> {
     let put = state.input;
     crate::f2::pg::clear_slot(put)?;
     unsafe {

@@ -56,10 +56,7 @@ pub fn sift_rs_tbl_f2_schema_identities(bytes: &[u8]) -> Result<Option<Vec<CPart
             .collect(),
     ))
 }
-pub unsafe fn sift_rs_tbl_f2_ddl_before(
-    rel: &HostRel,
-    stmt: PgRef<'_, AlterTableStmt>,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_tbl_f2_ddl_before(rel: &HostRel, stmt: PgRef<'_, AlterTableStmt>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e = ddl_before_try(rel, stmt)?;
         if e.kind == 0 {

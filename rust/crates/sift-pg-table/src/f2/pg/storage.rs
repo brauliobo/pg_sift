@@ -118,7 +118,7 @@ pg_call!(parallel_end(parleader: *mut SiftParLeader) => sift_table_pg_parallel_e
 pg_call!(worker_begin(parworker: *mut SiftParWorker, in_shm_toc: *mut c_void) => sift_table_pg_worker_begin);
 pg_call!(worker_end(parworker: *mut SiftParWorker) => sift_table_pg_worker_end);
 #[inline]
-pub unsafe fn err_segment(in_errctx: &mut SiftErrCtx, in_amount: u64) {
+pub fn err_segment(in_errctx: &mut SiftErrCtx, in_amount: u64) {
     unsafe { sift_table_pg_err_segment(in_errctx, in_amount) };
 }
 pg_call!(lane_extents(
@@ -152,13 +152,13 @@ pg_call!(batch_version(
 ) => sift_table_pg_batch_version);
 pg_call!(write_begin(in_relation: *mut sift_abi::HostRel, writemode: i32) -> *mut sift_abi::HostWriteTarget => sift_table_pg_write_begin);
 #[inline]
-pub unsafe fn write_expect(writetarget: &mut sift_abi::HostWriteTarget, in_amount: u64) {
+pub fn write_expect(writetarget: &mut sift_abi::HostWriteTarget, in_amount: u64) {
     unsafe { sift_table_pg_write_expect(writetarget, in_amount) };
 }
 pg_call!(write_finish(writetarget: *mut sift_abi::HostWriteTarget) => sift_table_pg_write_finish);
 pg_call!(segment_dirty(colsegment: *mut SiftColSegment, in_number: u32) -> bool => sift_table_pg_segment_dirty);
 #[inline]
-pub unsafe fn unit_sb(colsegment: &SiftColSegment, in_number: u32) -> u32 {
+pub fn unit_sb(colsegment: &SiftColSegment, in_number: u32) -> u32 {
     let mut output: u32 = Default::default();
     unsafe { sift_table_pg_unit_sb(core::ptr::from_ref(colsegment).cast_mut(), in_number, &mut output) };
     output
