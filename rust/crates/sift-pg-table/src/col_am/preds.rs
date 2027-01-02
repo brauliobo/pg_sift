@@ -51,13 +51,6 @@ pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_
     }
     0
 }
-pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c_char) -> c_int {
-    let mut n = 0u32;
-    unsafe {
-        sift_like_parse(pat.cast::<u8>(), len.max(0) as u32, best.cast::<u8>(), &mut n);
-    }
-    n as c_int
-}
 pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) -> c_int {
     if preds.is_null() || n <= 0 {
         return 0;

@@ -47,15 +47,16 @@ pub extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
 }
 /* ---- chain cache ---- */
 /* ---- granule / frame / row-pack cache ---- */
-pub unsafe extern "C" fn sift_f2_gcache_get(
-    rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    pin: *mut sift_abi::handles::SiftF2PartPin,
+pub extern "C" fn sift_f2_gcache_get(
+    rel: Option<&sift_abi::HostRel>,
+    store: Option<&crate::types::CSiftF2Store>,
+    pin: Option<&crate::types::CSiftF2PartPin>,
     g: u32,
 ) -> *mut c_void {
+    let (Some(rel), Some(store), Some(pin)) = (rel, store, pin) else { return core::ptr::null_mut() };
     unsafe {
-        sift_pg_base::pg::entry::run(rel, || {
-            Ok(crate::f2::gcache::sift_rs_f2_gcache_get(&*rel, &*store, &*pin.cast(), g)?.as_ptr().cast())
+        sift_pg_base::pg::entry::run(rel.as_ptr(), || {
+            Ok(crate::f2::gcache::sift_rs_f2_gcache_get(rel, store, pin, g)?.as_ptr().cast())
         })
     }
 }

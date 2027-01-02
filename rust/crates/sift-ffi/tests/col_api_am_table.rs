@@ -228,8 +228,8 @@ fn ident_schema_and_arr_img_roundtrip() {
     uuid.col_type = SIFT_COLT_UUID;
     assert!(sift_cset_leaf_ok(None, &uuid));
     let mut layout = [0];
-    let names = [c"id".as_ptr()];
-    let err = unsafe { sift_cgord_layout_parse(c"compact: id".as_ptr(), schema, names.as_ptr(), layout.as_mut_ptr()) };
+    let names = [c"id"];
+    let err = sift_cgord_layout_parse(Some(c"compact: id"), Some(schema), Some(&names), Some(&mut layout));
     assert!(err.is_null());
     assert_ne!(layout[0], 0);
     let wire = cschema_serialize_vec(Some(schema));
@@ -445,8 +445,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     assert_eq!(ords[..2], [3, 2]);
     assert!(!sift_crun_entries(&run, &run_blob[16..18], 1, &mut ords[..2]));
     assert!(sift_crun_matches(&def, &rcol, &[], &run_blob));
-    // SAFETY: valid syntax string.
-    assert!(unsafe { sift_crun_syntax(c"a, b".as_ptr()) }.is_null());
+    assert!(sift_crun_syntax(Some(c"a, b")).is_null());
 
     // 3. setsum roundtrip
     let skeys = [10i64, 20, 50, 100];
@@ -455,10 +454,8 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     assert!(sift_cset_may_hold(&cset, 20, 20));
     assert!(!sift_cset_may_hold(&cset, 21, 49));
     assert!(matches_keys(&cset, &skeys));
-    unsafe {
-        assert!(sift_cset_keys_syntax(c"auto: a, b".as_ptr()).is_null());
-        assert!(sift_cpoint_syntax(c"auto: a, b".as_ptr()).is_null());
-    }
+    assert!(sift_cset_keys_syntax(Some(c"auto: a, b")).is_null());
+    assert!(sift_cpoint_syntax(Some(c"auto: a, b")).is_null());
     assert_ne!(sift_cpoint_hash(1), sift_cpoint_hash(2));
 
     // 4. dict create/intern/find
@@ -493,8 +490,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
 
     // 5. gorder layout & live checks
     assert_eq!(sift_cgord_layout_pick(1, 100), 0);
-    // SAFETY: syntax-only parse.
-    let g_err = unsafe { sift_cgord_layout_parse(c"compact".as_ptr(), ptr::null(), ptr::null(), ptr::null_mut()) };
+    let g_err = sift_cgord_layout_parse(Some(c"compact"), None, None, None);
     assert!(g_err.is_null());
 
     let segs = [

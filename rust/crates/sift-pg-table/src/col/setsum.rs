@@ -2,7 +2,7 @@ use crate::col::api::{SiftColDef, SiftColSchema, def_has_kinds};
 use crate::col::ktab::{SIFT_COL_MAX_COLS, SiftCPaggSpecHeadC};
 use crate::col::runs::{PaggColumn, cpagg_dim_ok, resolve_auto_leaf_list_c};
 use crate::host_helpers::{host_limit, si_append};
-use core::ffi::c_char;
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
@@ -160,41 +160,31 @@ pub fn sift_cset_pres_leaf_ok(s: Option<&SiftColSchema>, dr: &SiftColDef) -> boo
         && !def_has_kinds(dr)
         && matches!(dr.col_type, SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_DATE)
 }
-pub unsafe fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_char {
-    if opt.is_null() {
-        return ptr::null();
-    }
-    unsafe { resolve_auto_leaf_list_c(opt, None, ptr::null(), ptr::null_mut(), None, |_, _| true, ptr::null()) }
+pub fn sift_cset_keys_syntax(opt: Option<&CStr>) -> *const c_char {
+    opt.map_or(ptr::null(), |opt| resolve_auto_leaf_list_c(Some(opt), None, None, None, None, |_, _| true, c""))
 }
-pub unsafe fn sift_cset_keys_parse(
-    opt: *const c_char,
-    s: *const SiftColSchema,
-    names: *const *const c_char,
-    spec: *mut SiftCPaggSpecHeadC,
+pub fn sift_cset_keys_parse(
+    opt: Option<&CStr>,
+    s: Option<&SiftColSchema>,
+    names: Option<&[&CStr]>,
+    spec: Option<&mut SiftCPaggSpecHeadC>,
 ) -> *const c_char {
-    unsafe {
-        if spec.is_null() {
-            return ptr::null();
+    let Some(sp) = spec else { return ptr::null() };
+    let err = resolve_auto_leaf_list_c(
+        opt,
+        s,
+        names,
+        Some(&mut sp.set),
+        Some(&mut sp.keyauto),
+        |sc, def| sift_cset_leaf_ok(Some(sc), def),
+        c"not a plain integer, text or uuid column",
+    );
+    if let Some(sr) = s.filter(|_| err.is_null()) {
+        for (c, col) in sr.cols().iter().take(SIFT_COL_MAX_COLS).enumerate() {
+            sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, col);
         }
-        let sp = &mut *spec;
-        let s = s.as_ref();
-        let err = resolve_auto_leaf_list_c(
-            opt,
-            s,
-            names,
-            sp.set.as_mut_ptr(),
-            Some(&mut sp.keyauto),
-            |sc, def| sift_cset_leaf_ok(Some(sc), def),
-            c"not a plain integer, text or uuid column".as_ptr(),
-        );
-        if let Some(sr) = s.filter(|_| err.is_null()) {
-            let cols = sr.cols();
-            for (c, col) in cols.iter().take(SIFT_COL_MAX_COLS).enumerate() {
-                sp.pres[c] = sp.set[c] && sift_cset_pres_leaf_ok(s, col);
-            }
-        }
-        err
     }
+    err
 }
 pub fn sift_cset_keys(col: &PaggColumn<'_>, keys: &mut Vec<i64>) {
     keys.clear();

@@ -259,11 +259,9 @@ pub extern "C" fn sift_cdi_flush_remapped_delete(index: Option<&HostRel>, st: Op
 }
 use sift_table_f2::col_delta::chain::index_max_pages;
 fn stage_event(index: &HostRel, st: &mut CTxnStage, event: u64) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| crate::host::sift_col_delta_stage_event(index.as_ptr(), st, event as c_int, 0, 0))?;
-        sift_cdi_cache_staged_changed(st);
-        Ok(())
-    }
+    crate::host::sift_col_delta_stage_event(Some(index), Some(st), event as c_int, 0, 0);
+    sift_cdi_cache_staged_changed(st);
+    Ok(())
 }
 struct RowUpdate<'a> {
     index: &'a HostRel,

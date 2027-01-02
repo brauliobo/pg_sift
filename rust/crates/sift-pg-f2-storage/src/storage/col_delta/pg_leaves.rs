@@ -225,7 +225,7 @@ pub(crate) fn sift_cd_pg_walk_reverse_try(
                 head_mask: ptr::null_mut(),
             };
             let reader = crate::host::sift_col_delta_disk_reader(&mut disk);
-            let why = crate::host::sift_col_delta_walk_reverse(ptr::from_ref(anchor).cast(), &reader, visit);
+            let why = crate::host::sift_col_delta_walk_reverse(&*ptr::from_ref(anchor).cast(), &reader, visit);
             (!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))
         })
     }

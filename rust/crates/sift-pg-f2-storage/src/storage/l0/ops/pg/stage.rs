@@ -90,11 +90,8 @@ pub fn sift_r3_stg_host_event_try(
     a: u32,
     b: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: as the caller promises.
-    unsafe {
-        let tell = st.host_event.ok_or_else(|| SiftError::invariant("a stage of a table has no event function"))?;
-        Ok(guard(|| tell(rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), st, event, a, b))?)
-    }
+    let tell = st.host_event.ok_or_else(|| SiftError::invariant("a stage of a table has no event function"))?;
+    Ok(guard(|| tell(rel, Some(st), event, a, b))?)
 }
 /// Whether the table staged a row with an address from `lo` to `hi`.
 ///

@@ -89,7 +89,7 @@ pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool,
 pub(crate) fn dict_full(owner: &DictLookup<'_>, view: &mut SiftColDictC) -> Result<(), SiftError> {
     let l = borrow_lookup(owner)?;
     let d = cseg_dict(Segment::for_lookup(&l), l.col)?;
-    unsafe { sift_cdict_view(d.map_or(ptr::null(), |d| d.as_ptr().cast_const()), view.id, view) };
+    sift_cdict_view(d.map(|d| unsafe { &*d.as_ptr() }), view.id, Some(view));
     Ok(())
 }
 pub(crate) fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: &mut SiftColDictC) -> Result<bool, SiftError> {

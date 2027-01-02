@@ -2,8 +2,7 @@ use crate::col::api::SiftColSchema;
 use crate::col::runs::resolve_auto_leaf_list_c;
 use crate::col::setsum::sift_cset_leaf_ok;
 use crate::host_helpers::si_append;
-use core::ffi::c_char;
-use core::ptr;
+use core::ffi::{CStr, c_char};
 use sift_abi::hash::fmix64;
 use sift_abi::varint::put_varint;
 use sift_host::SiftError;
@@ -47,26 +46,24 @@ fn pk_put(buf: &mut [u8], at: u64, v: u64) {
 fn pk_maxrun(e: &[(i64, u64)], rbits: u32) -> u32 {
     e.chunk_by(|a, b| ((a.0 as u64) >> rbits) == ((b.0 as u64) >> rbits)).map(<[_]>::len).max().unwrap_or(0) as u32
 }
-pub unsafe fn sift_cpoint_spec_parse(
-    opt: *const c_char,
-    s: *const SiftColSchema,
-    names: *const *const c_char,
-    leaf: *mut bool,
+pub fn sift_cpoint_spec_parse(
+    opt: Option<&CStr>,
+    s: Option<&SiftColSchema>,
+    names: Option<&[&CStr]>,
+    leaf: Option<&mut [bool]>,
 ) -> *const c_char {
-    unsafe {
-        resolve_auto_leaf_list_c(
-            opt,
-            s.as_ref(),
-            names,
-            leaf,
-            None,
-            |sc, def| def.parent < 0 && sift_cset_leaf_ok(Some(sc), def),
-            c"not a plain integer, text or uuid column of the top level".as_ptr(),
-        )
-    }
+    resolve_auto_leaf_list_c(
+        opt,
+        s,
+        names,
+        leaf,
+        None,
+        |sc, def| def.parent < 0 && sift_cset_leaf_ok(Some(sc), def),
+        c"not a plain integer, text or uuid column of the top level",
+    )
 }
-pub unsafe fn sift_cpoint_syntax(opt: *const c_char) -> *const c_char {
-    unsafe { sift_cpoint_spec_parse(opt, ptr::null(), ptr::null(), ptr::null_mut()) }
+pub fn sift_cpoint_syntax(opt: Option<&CStr>) -> *const c_char {
+    sift_cpoint_spec_parse(opt, None, None, None)
 }
 pub fn sift_cpoint_hash(key: i64) -> u64 {
     fmix64(key as u64)

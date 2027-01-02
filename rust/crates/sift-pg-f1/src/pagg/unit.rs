@@ -19,7 +19,6 @@ use crate::seg::segment::Segment;
 use crate::seg::sets_exports::{unit_presence, unit_sketch};
 use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
@@ -323,7 +322,7 @@ fn attach_seg_dict_view(
         if handle.is_str(dim) {
             let cdict = crate::seg::hooks::seg_checked(handle, |s| cseg_dict(s, dim))?;
             let id = (handle.entry.seg_gen << 8) | (dim as u64);
-            sift_cdict_view(cdict.map_or(ptr::null(), |d| d.as_ptr().cast_const()), id, dict);
+            sift_cdict_view(cdict.map(|d| &*d.as_ptr()), id, Some(dict));
         } else if zero_if_non_str {
             *dict = FromZeros::new_zeroed();
         }

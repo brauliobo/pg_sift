@@ -316,21 +316,16 @@ unsafe extern "C" fn cdict_order_cb(octx: *const c_void, rows: u64) -> *const u3
         d.sorted
     }
 }
-pub unsafe extern "C" fn sift_cdict_view(d: *const SiftCDictC, id: u64, view: *mut SiftColDictC) {
-    if d.is_null() || view.is_null() {
-        return;
-    }
-    unsafe {
-        let dr = &*d;
-        *view = SiftColDictC {
-            n: dr.n,
-            off: dr.off,
-            bytes: dr.bytes.cast::<c_char>(),
-            id,
-            order: Some(cdict_order_cb),
-            octx: d.cast(),
-            get: None,
-            gctx: ptr::null(),
-        };
-    }
+pub extern "C" fn sift_cdict_view(d: Option<&SiftCDictC>, id: u64, view: Option<&mut SiftColDictC>) {
+    let (Some(dr), Some(view)) = (d, view) else { return };
+    *view = SiftColDictC {
+        n: dr.n,
+        off: dr.off,
+        bytes: dr.bytes.cast::<c_char>(),
+        id,
+        order: Some(cdict_order_cb),
+        octx: ptr::from_ref(dr).cast(),
+        get: None,
+        gctx: ptr::null(),
+    };
 }

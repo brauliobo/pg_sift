@@ -93,18 +93,16 @@ pub fn sift_col_delta_watch_read(
         })
     }
 }
-pub unsafe fn sift_col_delta_walk_reverse(
-    anchor: *const CSiftColDeltaAnchor,
-    reader: *const CSiftColDeltaPageReader,
+pub fn sift_col_delta_walk_reverse(
+    anchor: &CSiftColDeltaAnchor,
+    reader: &CSiftColDeltaPageReader,
     visit: PageVisit<'_, ReverseVisitFn>,
 ) -> *const c_char {
-    unsafe {
-        pg_global::result_out(ptr::null(), |why| {
-            let mut host = PgWalkReverseHost { reader, visit };
-            *why = run_walk_reverse(&mut host, to_walk_anchor(&*anchor))?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
-            Ok(())
-        })
-    }
+    pg_global::result_out(ptr::null(), |why| {
+        let mut host = PgWalkReverseHost { reader, visit };
+        *why = run_walk_reverse(&mut host, to_walk_anchor(anchor))?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
+        Ok(())
+    })
 }
 struct ForeignVisitCtx {
     part_gen: u64,

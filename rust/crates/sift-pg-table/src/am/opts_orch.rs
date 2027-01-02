@@ -84,25 +84,29 @@ fn f1_opt_check_rs<'a>(id: c_int, value: &'a CStr) -> Result<Cow<'a, CStr>, Sift
         }
     }
 }
-pub unsafe extern "C" fn sift_tbl_f1_option_default(name: *const c_char, setting: *mut *const c_char) -> *mut c_char {
-    unsafe {
-        crate::am::pg_val(None, || {
+pub extern "C" fn sift_tbl_f1_option_default(
+    name: Option<PgRef<'_, c_char>>,
+    setting: Option<&mut *const c_char>,
+) -> *mut c_char {
+    crate::am::pg_val(None, || {
+        if let Some(setting) = setting {
             *setting = ptr::null();
-            let id = f1_opt_require_rs(if name.is_null() { c"" } else { CStr::from_ptr(name) })? as usize;
-            let (kind, unit, _, _) = F1_OPT_META[id];
-            match kind {
-                0 => crate::common::pg_strdup_in(
-                    ptr::null_mut(),
-                    if leaf_fast::f1_default_bool(id) { b"on" } else { b"off" },
-                ),
-                1 => {
-                    let text = format_int_text(leaf_fast::f1_default_i32(id), unit as i32);
-                    crate::common::pg_strdup_in(ptr::null_mut(), text.as_bytes())
-                }
-                _ => crate::common::pg_strdup_in(ptr::null_mut(), leaf_fast::f1_default_text(id).to_bytes()),
+        }
+        let nm = name.map_or(c"", |p| unsafe { CStr::from_ptr(p.as_ptr()) });
+        let id = f1_opt_require_rs(nm)? as usize;
+        let (kind, unit, _, _) = F1_OPT_META[id];
+        match kind {
+            0 => crate::common::pg_strdup_in(
+                ptr::null_mut(),
+                if leaf_fast::f1_default_bool(id) { b"on" } else { b"off" },
+            ),
+            1 => {
+                let text = format_int_text(leaf_fast::f1_default_i32(id), unit as i32);
+                crate::common::pg_strdup_in(ptr::null_mut(), text.as_bytes())
             }
-        })
-    }
+            _ => crate::common::pg_strdup_in(ptr::null_mut(), leaf_fast::f1_default_text(id).to_bytes()),
+        }
+    })
 }
 fn edit_lock(paths: bool) -> LockMode {
     if paths { LockMode::ACCESS_EXCLUSIVE } else { LockMode::SHARE_UPDATE_EXCLUSIVE }

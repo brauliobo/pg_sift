@@ -68,7 +68,7 @@ impl CSiftManifestRoute {
     }
 }
 /// Tells the table what becomes of the rows that it staged: the relation, the stage, the event and its two numbers.
-pub type StageEventFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *mut CTxnStage, c_int, u32, u32);
+pub type StageEventFn = extern "C" fn(Option<&sift_abi::HostRel>, Option<&mut CTxnStage>, c_int, u32, u32);
 /// Whether what the table staged has a row with an address in a range.
 pub type StageHoldsFn = unsafe extern "C" fn(*const crate::types::CSiftColDeltaStage, u64, u64) -> bool;
 /// Row addresses that a command queued to be read and staged later.

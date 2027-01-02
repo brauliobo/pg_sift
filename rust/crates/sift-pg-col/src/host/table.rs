@@ -39,15 +39,15 @@ host_group! { table: TableHost {
         code: u32,
         len: *mut u32
     ) -> *const c_char;
-    raw sift_cgord_layout_parse(
-        opt: *const c_char,
-        s: *const crate::host::types::SiftColSchema,
-        names: *const *const c_char,
-        want: *mut u8
+    safe sift_cgord_layout_parse(
+        opt: Option<&core::ffi::CStr>,
+        s: Option<&crate::host::types::SiftColSchema>,
+        names: Option<&[&core::ffi::CStr]>,
+        want: Option<&mut [u8]>
     ) -> *const c_char;
-    raw sift_cpoint_syntax(opt: *const c_char) -> *const c_char;
-    raw sift_crun_syntax(opt: *const c_char) -> *const c_char;
-    raw sift_cset_keys_syntax(opt: *const c_char) -> *const c_char;
+    safe sift_cpoint_syntax(opt: Option<&core::ffi::CStr>) -> *const c_char;
+    safe sift_crun_syntax(opt: Option<&core::ffi::CStr>) -> *const c_char;
+    safe sift_cset_keys_syntax(opt: Option<&core::ffi::CStr>) -> *const c_char;
     #[cfg(feature = "host-pg")]
     raw sift_col_repack_index_oid(name: *const c_char) -> u32;
     #[cfg(feature = "host-pg")]

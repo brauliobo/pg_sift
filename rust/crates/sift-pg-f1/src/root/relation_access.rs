@@ -93,7 +93,8 @@ pub(super) fn relops_init_prepare_rs<'a>(
             }
         }
         let kc_val = opt_cstr(index, 10);
-        let kc_e = sift_cset_keys_parse(kc_val.map_or(ptr::null(), CStr::as_ptr), schema, names_c, pagg.cast());
+        let names_v: Vec<&CStr> = names_sl.iter().map(|&p| p.map_or(c"", |r| CStr::from_ptr(r.as_ptr()))).collect();
+        let kc_e = sift_cset_keys_parse(kc_val, schema.as_ref(), Some(&names_v), Some(&mut *pagg.cast()));
         if !kc_e.is_null() {
             col_opt_err_rs(c"key_columns", kc_val, CStr::from_ptr(kc_e))?;
         }
@@ -161,8 +162,8 @@ pub(crate) fn relops_init_specs_part2_rs(
             }
         }
         let ol_opt = opt_cstr(index, 12);
-        let e =
-            sift_cgord_layout_parse(ol_opt.map_or(ptr::null(), CStr::as_ptr), schema, names_c, pg.glayout.as_mut_ptr());
+        let names_v: Vec<&CStr> = names_sl.iter().map(|&p| CStr::from_ptr(p)).collect();
+        let e = sift_cgord_layout_parse(ol_opt, Some(&*schema), Some(&names_v), Some(&mut pg.glayout));
         if !e.is_null() {
             col_opt_err_rs(c"order_layout", ol_opt, CStr::from_ptr(e))?;
         }
@@ -256,11 +257,12 @@ pub(crate) fn relops_init_specs_part2_rs(
         if let Err(msg) = hll(hll_names.as_bytes()) {
             col_opt_err_rs(c"sketches", opt_cstr(index, 14), &cstr_of(&msg))?;
         }
+        let names_v: Vec<&CStr> = names_sl.iter().map(|&p| CStr::from_ptr(p)).collect();
         for (id, key, columns) in
-            [(1, c"point_tid_columns", pg.point_tid.as_mut_ptr()), (4, c"count_columns", pg.count.as_mut_ptr())]
+            [(1, c"point_tid_columns", &mut pg.point_tid[..]), (4, c"count_columns", &mut pg.count[..])]
         {
             let opt = opt_cstr(index, id);
-            let e = sift_cpoint_spec_parse(opt.map_or(ptr::null(), CStr::as_ptr), schema, names_c, columns);
+            let e = sift_cpoint_spec_parse(opt, Some(&*schema), Some(&names_v), Some(columns));
             if !e.is_null() {
                 col_opt_err_rs(key, opt_cstr(index, id), CStr::from_ptr(e))?;
             }

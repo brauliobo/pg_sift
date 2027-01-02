@@ -93,8 +93,12 @@ impl<'unit> ScanUnit<'_, 'unit> {
         {
             view.id = self.dict_id(col);
         } else {
-            let dict = self.dict(col)?.map_or(ptr::null_mut(), |d| d.as_ptr());
-            unsafe { crate::table::col::dict::sift_cdict_view(dict, self.dict_id(col), &mut view) };
+            let dict = self.dict(col)?;
+            crate::table::col::dict::sift_cdict_view(
+                dict.map(|d| unsafe { &*d.as_ptr() }),
+                self.dict_id(col),
+                Some(&mut view),
+            );
         }
         Ok(view)
     }

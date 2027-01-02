@@ -181,25 +181,19 @@ pub fn sift_col_delta_mapcache_get(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_delta_stage_event(
-    r: *mut sift_abi::HostRel,
-    st: *mut crate::types::CTxnStage,
+pub extern "C" fn sift_col_delta_stage_event(
+    r: Option<&sift_abi::HostRel>,
+    st: Option<&mut crate::types::CTxnStage>,
     ev: c_int,
     sub: u32,
     par: u32,
 ) {
-    unsafe {
-        crate::common::tbl_pg_void(r.as_ref(), || {
-            crate::leaf::cd_maint::cdf_stage_event_try(
-                r.as_ref(),
-                sift_pg_base::pg::borrow::PgRef::from_raw(st)
-                    .ok_or_else(|| sift_host::SiftError::invariant("missing column delta stage"))?,
-                ev,
-                sub,
-                par,
-            )
-        })
-    };
+    crate::common::tbl_pg_void(r, || {
+        let st = st.ok_or_else(|| sift_host::SiftError::invariant("missing column delta stage"))?;
+        let st_ref = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(st) }
+            .ok_or_else(|| sift_host::SiftError::invariant("missing column delta stage"))?;
+        crate::leaf::cd_maint::cdf_stage_event_try(r, st_ref, ev, sub, par)
+    });
 }
 pub unsafe fn sift_col_delta_gc(r: *mut c_void, p: u64, k: *const u8, fx: CFullTransactionId) -> CSiftColDeltaGc {
     unsafe {

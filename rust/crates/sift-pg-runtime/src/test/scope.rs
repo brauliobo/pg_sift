@@ -107,8 +107,15 @@ pub fn sift_test_tbl_par_scan(call: SqlCall<'_>) -> Result<i64, PgError> {
     let step_c = std::ffi::CString::new(step).map_err(|_| SiftError::invariant("NUL in step"))?;
     let win = sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window() as i64;
     let mut out = 0i64;
-    // SAFETY: `step_c` is NUL-terminated and `out`/`eb` are live stack slots.
-    rs_call(|eb| unsafe { sift_rs_test_tbl_par_scan_run(call.value::<u32>(0), step_c.as_ptr(), win, &mut out, eb) })?;
+    rs_call(|eb| unsafe {
+        sift_rs_test_tbl_par_scan_run(
+            call.value::<u32>(0),
+            sift_pg_base::pg::borrow::PgRef::from_raw(step_c.as_ptr().cast_mut()),
+            win,
+            Some(&mut out),
+            Some(eb),
+        )
+    })?;
     Ok(out)
 }
 
@@ -145,8 +152,9 @@ pub fn sift_test_f2_locate_ref(call: SqlCall<'_>) -> Result<bool, PgError> {
 #[pg_entry(sql)]
 pub fn sift_test_tbl_scan_work(_call: SqlCall<'_>) -> Result<SqlText, PgError> {
     let mut buf = [0 as c_char; 256];
-    // SAFETY: `buf` is a live writable buffer of length 256.
-    unsafe { sift_rs_test_scan_work_fmt(buf.as_mut_ptr(), buf.len()) };
+    unsafe {
+        sift_rs_test_scan_work_fmt(sift_pg_base::pg::borrow::PgRef::from_raw(buf.as_mut_ptr()), buf.len());
+    }
     cstr_buf_to_text(&buf)
 }
 
@@ -168,13 +176,13 @@ pub fn sift_test_f2_filter_pages(call: SqlCall<'_>) -> Result<i64, PgError> {
             })?;
             rs_call(|eb| {
                 sift_rs_test_filter_pages_run(
-                    rel.cast(),
-                    snap.cast(),
-                    pages,
+                    rel.cast::<HostRel>().as_mut(),
+                    snap.cast::<sift_abi::HostSnap>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(pages),
                     npages,
                     call.value::<i32>(2),
-                    &mut growth,
-                    eb,
+                    Some(&mut growth),
+                    Some(eb),
                 )
             })?;
             Ok(growth)
@@ -271,12 +279,12 @@ pub fn sift_test_plan_pages(call: SqlCall<'_>) -> Result<SqlText, PgError> {
                 pg_sys::index_rescan(scan, ptr::null_mut(), 0, ptr::null_mut(), 0);
                 pg_sys::index_rescan(probe, ptr::null_mut(), 0, ptr::null_mut(), 0);
                 sift_rs_test_plan_index_run(
-                    index.cast(),
-                    scan.cast(),
-                    probe.cast(),
+                    index.cast::<HostRel>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(scan.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(probe.cast()),
                     bytes,
                     SIFT_PAR_PART_REF_SIZE,
-                    buf.as_mut_ptr(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(buf.as_mut_ptr()),
                     buf.len(),
                 );
                 pg_sys::index_endscan(probe);
@@ -288,13 +296,13 @@ pub fn sift_test_plan_pages(call: SqlCall<'_>) -> Result<SqlText, PgError> {
             let rel = guard(|| pg_sys::table_open(oid, ACCESS_SHARE_LOCK))?;
             let res = rs_call(|eb| {
                 sift_rs_test_plan_table_run(
-                    rel.cast(),
-                    snap.cast(),
+                    rel.cast::<HostRel>().as_mut(),
+                    snap.cast::<sift_abi::HostSnap>().as_mut(),
                     bytes,
                     SIFT_PAR_PART_REF_SIZE,
-                    buf.as_mut_ptr(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(buf.as_mut_ptr()),
                     buf.len(),
-                    eb,
+                    Some(eb),
                 )
             });
             let close = guard(|| table_close(rel.cast(), ACCESS_SHARE_LOCK));

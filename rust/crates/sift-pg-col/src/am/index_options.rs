@@ -143,7 +143,7 @@ pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) ->
         };
         match validator_id {
             1 => e = sift_cc_policy_validate_list(v),
-            2 => e = sift_cset_keys_syntax(v),
+            2 => e = sift_cset_keys_syntax((!v.is_null()).then(|| CStr::from_ptr(v))),
             3 => {
                 let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
                 let mut off = false;
@@ -163,10 +163,10 @@ pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) ->
             5 | 7 => e = syntax(sift_cpagg_rows_syntax(sift_pg_base::guard::opt_cstr(v)))?,
             8 => e = syntax(sift_cpagg_calendar_syntax(sift_pg_base::guard::opt_cstr(v)))?,
             10 | 12 => {
-                e = sift_crun_syntax(sift_cpagg_auto_list(text).0.as_ptr());
+                e = sift_crun_syntax(Some(sift_cpagg_auto_list(text).0));
             }
-            11 => e = sift_cgord_layout_parse(v, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()),
-            13 => e = sift_crun_syntax(v),
+            11 => e = sift_cgord_layout_parse((!v.is_null()).then(|| CStr::from_ptr(v)), None, None, None),
+            13 => e = sift_crun_syntax((!v.is_null()).then(|| CStr::from_ptr(v))),
             14 => {
                 let mut cols = [<CSiftKllSpecCol as FromZeros>::new_zeroed(); 2 * SIFT_KLL_COLUMNS_PER_PART];
                 let mut n = 0u32;
@@ -209,7 +209,7 @@ pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) ->
                     &mut decl,
                 );
             }
-            18 | 19 => e = sift_cpoint_syntax(v),
+            18 | 19 => e = sift_cpoint_syntax((!v.is_null()).then(|| CStr::from_ptr(v))),
             21 => {
                 e = sift_skip_index_syntax(if v.is_null() { c"" } else { core::ffi::CStr::from_ptr(v) })
                     .map_or(ptr::null(), core::ffi::CStr::as_ptr)

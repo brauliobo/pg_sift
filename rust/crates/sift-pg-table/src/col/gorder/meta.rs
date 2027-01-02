@@ -7,7 +7,7 @@ use crate::col::gorder::read::SIFT_CGORD_ROWS;
 use crate::col::gorder::read::SIFT_CGORD_ROWS_FINE;
 use crate::col::ktab::SIFT_COL_MAX_COLS;
 use crate::col::runs::{resolve_leaf_list_c, sift_crun_leaf_ok};
-use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
+use crate::host_helpers::host_strdup_bytes;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -102,92 +102,86 @@ fn parse_layout_word(word: &str) -> Result<u8, String> {
         other => Err(format!("unknown layout \"{other}\" (auto, whole or compact)")),
     }
 }
-pub unsafe fn sift_cgord_layout_parse(
-    opt: *const c_char,
-    s: *const SiftColSchema,
-    names: *const *const c_char,
-    want: *mut u8,
+pub fn sift_cgord_layout_parse(
+    opt: Option<&core::ffi::CStr>,
+    s: Option<&SiftColSchema>,
+    names: Option<&[&core::ffi::CStr]>,
+    mut want: Option<&mut [u8]>,
 ) -> *const c_char {
-    unsafe {
-        let raw = if opt.is_null() {
-            ""
-        } else {
-            match core::str::from_utf8(cstr_bytes(opt)) {
-                Ok(v) => v,
-                Err(_) => return c"invalid order_layout option".as_ptr(),
-            }
-        };
-        let p = raw.trim_matches(' ');
-        if p.is_empty() {
-            return ptr::null();
-        }
-        if !p.contains(':') {
-            let layout = match parse_layout_word(p) {
-                Ok(l) => l,
-                Err(msg) => {
-                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
-                }
-            };
-            if !s.is_null() && !want.is_null() {
-                let cols = (&*s).cols();
-                let want_s = sift_pg_base::guard::opt_slice_mut(want, cols.len());
-                for (c, col) in cols.iter().enumerate() {
-                    if sift_cgord_leaf_ok(col) {
-                        want_s[c] = layout;
-                    }
-                }
-            }
-            return ptr::null();
-        }
-        let mut seen = [false; SIFT_COL_MAX_COLS];
-        for item in p.split(';') {
-            if item.is_empty() {
-                continue;
-            }
-            let Some((lhs, rhs)) = item.split_once(':') else {
-                return c"expected 'layout: column, column; layout: column'".as_ptr();
-            };
-            let layout = match parse_layout_word(lhs.trim_matches(' ')) {
-                Ok(l) => l,
-                Err(msg) => {
-                    return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
-                }
-            };
-            let list = rhs.trim_matches(' ');
-            if list.is_empty() {
-                return c"empty column list".as_ptr();
-            }
-            let mut on = [false; SIFT_COL_MAX_COLS];
-            let err = resolve_leaf_list_c(
-                list.as_bytes(),
-                s.as_ref(),
-                names,
-                on.as_mut_ptr(),
-                |_, def| sift_cgord_leaf_ok(def),
-                c"not an integer, date or timestamp column".as_ptr(),
-            );
-            if !err.is_null() {
-                return err;
-            }
-            if !s.is_null() && !want.is_null() {
-                let n = (&*s).ncols().min(SIFT_COL_MAX_COLS);
-                let names_s = sift_pg_base::guard::opt_slice(names, n);
-                let want_s = sift_pg_base::guard::opt_slice_mut(want, n);
-                for (c, &is_on) in on.iter().enumerate().take(n) {
-                    if is_on {
-                        if seen[c] {
-                            let cname = String::from_utf8_lossy(cstr_bytes(names_s[c]));
-                            let msg = format!("column \"{cname}\" is in two layouts");
-                            return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
-                        }
-                        seen[c] = true;
-                        want_s[c] = layout;
-                    }
-                }
-            }
-        }
-        ptr::null()
+    let raw = match opt {
+        None => "",
+        Some(v) => match v.to_str() {
+            Ok(v) => v,
+            Err(_) => return c"invalid order_layout option".as_ptr(),
+        },
+    };
+    let p = raw.trim_matches(' ');
+    if p.is_empty() {
+        return ptr::null();
     }
+    if !p.contains(':') {
+        let layout = match parse_layout_word(p) {
+            Ok(l) => l,
+            Err(msg) => return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) },
+        };
+        if let (Some(sr), Some(want_s)) = (s, want.as_deref_mut()) {
+            for (c, col) in sr.cols().iter().enumerate() {
+                if sift_cgord_leaf_ok(col)
+                    && let Some(slot) = want_s.get_mut(c)
+                {
+                    *slot = layout;
+                }
+            }
+        }
+        return ptr::null();
+    }
+    let mut seen = [false; SIFT_COL_MAX_COLS];
+    for item in p.split(';') {
+        if item.is_empty() {
+            continue;
+        }
+        let Some((lhs, rhs)) = item.split_once(':') else {
+            return c"expected 'layout: column, column; layout: column'".as_ptr();
+        };
+        let layout = match parse_layout_word(lhs.trim_matches(' ')) {
+            Ok(l) => l,
+            Err(msg) => return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) },
+        };
+        let list = rhs.trim_matches(' ');
+        if list.is_empty() {
+            return c"empty column list".as_ptr();
+        }
+        let mut on = [false; SIFT_COL_MAX_COLS];
+        let err = resolve_leaf_list_c(
+            list.as_bytes(),
+            s,
+            names,
+            Some(&mut on),
+            |_, def| sift_cgord_leaf_ok(def),
+            c"not an integer, date or timestamp column",
+        );
+        if !err.is_null() {
+            return err;
+        }
+        if let (Some(sr), Some(want_s)) = (s, want.as_deref_mut()) {
+            let n = sr.ncols().min(SIFT_COL_MAX_COLS);
+            let names_s = names.unwrap_or(&[]);
+            for (c, &is_on) in on.iter().enumerate().take(n) {
+                if is_on {
+                    if seen[c] {
+                        let cname = names_s.get(c).map_or_else(Default::default, |n| n.to_string_lossy());
+                        let msg = format!("column \"{cname}\" is in two layouts");
+                        return unsafe { host_strdup_bytes(ptr::null_mut(), msg.as_bytes()) };
+                    }
+                    seen[c] = true;
+                    if let Some(slot) = want_s.get_mut(c) {
+                        *slot = layout;
+                    }
+                }
+            }
+        }
+    }
+    ptr::null()
 }
 fn cmp_bytes(a: &[u8], b: &[u8]) -> c_int {
     match a.cmp(b) {
