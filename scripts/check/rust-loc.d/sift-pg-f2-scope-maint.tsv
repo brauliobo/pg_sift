@@ -1,4 +1,4 @@
-144747
+144748
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -28,3 +28,4 @@
 +4	buf/wal: port and delete postgres/buf/wal/redo.c into wal_pg::redo
 +32	scope: store: use schema.ncols in store_cols and eliminate 75 raw pointer offsets across 15 modules
 +1	postgres: exec/agg: port and delete derived.c
++1	preagg: type distinct_add/write as safe refs and replace 31 raw ptr adds with slices

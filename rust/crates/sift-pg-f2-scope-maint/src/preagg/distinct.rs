@@ -93,10 +93,10 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) dist_slots_ptr(a: &SiftPreaggDistinct) -> *mut u16 => { { dist_mult_ptr(a).add(usize::from(a.cap)).cast::<u16>() } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) dist_probe(a: &SiftPreaggDistinct, v: i64) -> usize => { { let mask = 2 * usize::from(a.cap) - 1; let slots = dist_slots_ptr(a); let mut at = (fmix64(v as u64) as usize) & mask; loop { let s = *slots.add(at); if s == 0 || *a.vals.add(usize::from(s - 1)) == v { return at; } at = (at + 1) & mask; } } };
+    pub(crate) dist_probe(a: &SiftPreaggDistinct, v: i64) -> usize => { { let cap = usize::from(a.cap); let mask = 2 * cap - 1; let slots = sift_pg_base::guard::opt_slice(dist_slots_ptr(a), 2 * cap); let vals = sift_pg_base::guard::opt_slice(a.vals, cap); let mut at = (fmix64(v as u64) as usize) & mask; loop { let s = slots[at]; if s == 0 || vals[usize::from(s - 1)] == v { return at; } at = (at + 1) & mask; } } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) dist_grow(a: &mut SiftPreaggDistinct) => { { let cap: u16 = if a.cap == 0 { 4 } else { a.cap * 2 }; let extra = if a.packed { 2 * size_of::<u16>() } else { 0 }; let bytes = usize::from(cap) * (size_of::<i64>() + size_of::<u32>() + extra); let vals = callback_result(alloc_typed::<u8>(bytes, false)).cast::<i64>(); if a.n > 0 && !a.vals.is_null() { let n = usize::from(a.n); sift_pg_base::guard::copy_opt(a.vals, vals, n); let old_mult = dist_mult_ptr(a); let new_mult = vals.add(usize::from(cap)).cast::<u32>(); sift_pg_base::guard::copy_opt(old_mult, new_mult, n); host_free_ptr(a.vals); } a.vals = vals; a.cap = cap; if a.packed { let slots = dist_slots_ptr(a); sift_pg_base::guard::opt_slice_mut(slots, 2 * usize::from(cap)).fill(0); let vals_s = sift_pg_base::guard::opt_slice(a.vals, usize::from(a.n)); for i in 0..a.n { let v = vals_s[usize::from(i)]; let at = dist_probe(a, v); *slots.add(at) = i + 1; } } } };
+    pub(crate) dist_grow(a: &mut SiftPreaggDistinct) => { { let cap: u16 = if a.cap == 0 { 4 } else { a.cap * 2 }; let extra = if a.packed { 2 * size_of::<u16>() } else { 0 }; let bytes = usize::from(cap) * (size_of::<i64>() + size_of::<u32>() + extra); let vals = callback_result(alloc_typed::<u8>(bytes, false)).cast::<i64>(); if a.n > 0 && !a.vals.is_null() { let n = usize::from(a.n); sift_pg_base::guard::copy_opt(a.vals, vals, n); let old_mult = dist_mult_ptr(a); let new_mult = vals.add(usize::from(cap)).cast::<u32>(); sift_pg_base::guard::copy_opt(old_mult, new_mult, n); host_free_ptr(a.vals); } a.vals = vals; a.cap = cap; if a.packed { let slots_s = sift_pg_base::guard::opt_slice_mut(dist_slots_ptr(a), 2 * usize::from(cap)); slots_s.fill(0); let vals_s = sift_pg_base::guard::opt_slice(a.vals, usize::from(a.n)); for i in 0..a.n { let v = vals_s[usize::from(i)]; let at = dist_probe(a, v); slots_s[at] = i + 1; } } } };
 }
 pub unsafe extern "C" fn sift_preagg_dist_iter_init(
     it: *mut SiftPreaggDistIter,
@@ -330,15 +330,18 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
             }
             return if sp.remaining() != 0 { u32::MAX } else { n.min(cap + 1) };
         }
+        let values_s =
+            if values.is_null() { &mut [] } else { sift_pg_base::guard::opt_slice_mut(values, cap as usize) };
+        let mult_s = if mult.is_null() { &mut [] } else { sift_pg_base::guard::opt_slice_mut(mult, cap as usize) };
         let (mut v, mut m) = (0i64, 0u32);
         while sift_preagg_dist_iter_next(Some(&mut it), Some(&mut v), Some(&mut m)) {
             if it.i <= cap {
                 let idx = (it.i - 1) as usize;
-                if !values.is_null() {
-                    *values.add(idx) = v;
+                if let Some(slot) = values_s.get_mut(idx) {
+                    *slot = v;
                 }
-                if !mult.is_null() {
-                    *mult.add(idx) = m;
+                if let Some(slot) = mult_s.get_mut(idx) {
+                    *slot = m;
                 }
             }
         }
@@ -359,6 +362,7 @@ pub unsafe fn sift_preagg_dist_decode(
         let mode = r.mode & SIFT_PDIST_MODE_MASK;
         let bslice =
             if r.len == 0 || bytes.is_null() { &[] } else { sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)) };
+        let out_s = if out.is_null() { &mut [] } else { sift_pg_base::guard::opt_slice_mut(out, cap as usize) };
         let mut n = 0u32;
         match mode {
             SIFT_PDIST_U32_LIST => {
@@ -367,7 +371,7 @@ pub unsafe fn sift_preagg_dist_decode(
                     if n == cap {
                         return cap + 1;
                     }
-                    *out.add(n as usize) = i64::from(v);
+                    out_s[n as usize] = i64::from(v);
                     n += 1;
                 }
                 n
@@ -397,7 +401,7 @@ pub unsafe fn sift_preagg_dist_decode(
                         bslice[off + 6],
                         bslice[off + 7],
                     ]);
-                    *out.add(n as usize) = v;
+                    out_s[n as usize] = v;
                     n += 1;
                 }
                 n
@@ -406,14 +410,14 @@ pub unsafe fn sift_preagg_dist_decode(
                 if cap == 0 {
                     return 1;
                 }
-                *out = i64::from(r.off as i32);
+                out_s[0] = i64::from(r.off as i32);
                 1
             }
             SIFT_PDIST_INLINE_U32 => {
                 if cap == 0 {
                     return 1;
                 }
-                *out = i64::from(r.off);
+                out_s[0] = i64::from(r.off);
                 1
             }
             SIFT_PDIST_I64_DELTA | SIFT_PDIST_I64_FIXED | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED => {
@@ -427,7 +431,7 @@ pub unsafe fn sift_preagg_dist_decode(
                             return cap + 1;
                         }
                         let tz = bits.trailing_zeros();
-                        *out.add(n as usize) = (i as i64) * 8 + i64::from(tz);
+                        out_s[n as usize] = (i as i64) * 8 + i64::from(tz);
                         n += 1;
                         bits &= bits - 1;
                     }

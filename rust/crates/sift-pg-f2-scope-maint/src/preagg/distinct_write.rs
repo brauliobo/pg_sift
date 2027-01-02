@@ -13,15 +13,14 @@ use sift_f2_preagg::wire::{
 };
 use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
-pub unsafe extern "C" fn sift_preagg_distinct_add(
-    a: *mut SiftPreaggDistinct,
+pub extern "C" fn sift_preagg_distinct_add(
+    acc: &mut SiftPreaggDistinct,
     v: i64,
-    dict: *const SiftDictEnc,
+    dict: Option<&SiftDictEnc>,
     count: u32,
 ) {
     unsafe {
-        let acc = &mut *a;
-        if let Some(d) = dict.as_ref() {
+        if let Some(d) = dict {
             if acc.over {
                 return;
             }
@@ -40,7 +39,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
                 acc.bm = new_bm;
                 acc.bm_bytes = new_bytes;
             }
-            *acc.bm.add(byte_idx) |= 1u8 << ((v as u32) & 7);
+            sift_pg_base::guard::opt_slice_mut(acc.bm, usize::from(acc.bm_bytes))[byte_idx] |= 1u8 << ((v as u32) & 7);
             return;
         }
         if acc.over {
@@ -52,15 +51,15 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
         let mut slot = 0usize;
         let pos = if acc.packed {
             slot = dist_probe(acc, v);
-            let s = *dist_slots_ptr(acc).add(slot);
+            let s = sift_pg_base::guard::opt_slice(dist_slots_ptr(acc), 2 * usize::from(acc.cap))[slot];
             if s == 0 { usize::from(acc.n) } else { usize::from(s - 1) }
         } else {
             let n = usize::from(acc.n);
             sift_pg_base::guard::opt_slice(acc.vals, n).iter().position(|&x| x == v).unwrap_or(n)
         };
         if pos < usize::from(acc.n) {
-            let mp = dist_mult_ptr(acc).add(pos);
-            *mp = mult_add(*mp, count);
+            let mults = sift_pg_base::guard::opt_slice_mut(dist_mult_ptr(acc), usize::from(acc.cap));
+            mults[pos] = mult_add(mults[pos], count);
             return;
         }
         let limit = if acc.packed { SIFT_PAG_DIST_PACKED_MAX } else { SIFT_PAG_DIST_LIST_MAX };
@@ -74,12 +73,13 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
                 slot = dist_probe(acc, v);
             }
         }
+        let cap = usize::from(acc.cap);
         if acc.packed {
-            *dist_slots_ptr(acc).add(slot) = acc.n + 1;
+            sift_pg_base::guard::opt_slice_mut(dist_slots_ptr(acc), 2 * cap)[slot] = acc.n + 1;
         }
         let idx = usize::from(acc.n);
-        *dist_mult_ptr(acc).add(idx) = count;
-        *acc.vals.add(idx) = v;
+        sift_pg_base::guard::opt_slice_mut(dist_mult_ptr(acc), cap)[idx] = count;
+        sift_pg_base::guard::opt_slice_mut(acc.vals, cap)[idx] = v;
         acc.n += 1;
     }
 }
@@ -224,15 +224,14 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
         true
     }
 }
-pub unsafe extern "C" fn sift_preagg_distinct_write(
-    dist: *mut SiftPartBuf,
-    a: *mut SiftPreaggDistinct,
-    dict: *const SiftDictEnc,
+pub extern "C" fn sift_preagg_distinct_write(
+    dbuf: &mut SiftPartBuf,
+    acc: &mut SiftPreaggDistinct,
+    dict: Option<&SiftDictEnc>,
 ) -> SiftPreaggDistRef {
     unsafe {
-        let (dbuf, acc) = (&mut *dist, &mut *a);
         let mut r = SiftPreaggDistRef { off: dbuf.len as u32, len: 0, mode: 0, count: 0 };
-        if let Some(d) = dict.as_ref() {
+        if let Some(d) = dict {
             if acc.over {
                 r.mode = SIFT_PDIST_OVERFLOW;
                 return r;
@@ -288,15 +287,13 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
             let n = usize::from(acc.n);
             let mut items: Vec<(i64, u32)> = Vec::with_capacity(n);
             if n > 0 && !acc.vals.is_null() {
-                let mults = dist_mult_ptr(acc);
-                for (i, &v) in sift_pg_base::guard::opt_slice(acc.vals, n).iter().enumerate() {
-                    let c = *mults.add(i);
-                    items.push((v, c));
-                }
+                let mults = sift_pg_base::guard::opt_slice(dist_mult_ptr(acc), n);
+                let vals = sift_pg_base::guard::opt_slice(acc.vals, n);
+                items.extend(vals.iter().copied().zip(mults.iter().copied()));
             }
             sift_host::sort::sort_unstable_by_key(&mut items[..], |&(v, _)| v);
             let mut w = SiftPreaggSetWriter::zero();
-            sift_preagg_set_begin(&mut w, &mut *dist);
+            sift_preagg_set_begin(&mut w, dbuf);
             loop {
                 for &(v, c) in &items {
                     sift_preagg_set_put(&mut w, v, c);
@@ -313,5 +310,5 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_preagg_distinct_remap(dist: *mut SiftPartBuf, ref_ptr: *const SiftPreaggDistRef, bytes: *const u8, dict: *const SiftDictEnc,) -> SiftPreaggDistRef => { { let (r, d) = (*ref_ptr, &*dict); let mut remapped = SiftPreaggDistinct { n: 0, cap: 0, packed: false, over: false, bm_bytes: 0, vals: ptr::null_mut(), bm: ptr::null_mut(), }; if r.mode == SIFT_PDIST_INLINE_U32 { let mapped = *d.row_codes.add(r.off as usize); sift_preagg_distinct_add(&mut remapped, i64::from(mapped), dict, 1); } else if r.mode == SIFT_PDIST_DICT_BM { let bslice = sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)); for (i, &b) in bslice.iter().enumerate() { let mut bits = u32::from(b); while bits != 0 { let code = i * 8 + (bits.trailing_zeros() as usize); let mapped = *d.row_codes.add(code); sift_preagg_distinct_add(&mut remapped, i64::from(mapped), dict, 1); bits &= bits - 1; } } } else { let bslice = sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)); for chunk in bslice.chunks_exact(4) { let code = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]); let mapped = *d.row_codes.add(code as usize); sift_preagg_distinct_add(&mut remapped, i64::from(mapped), dict, 1); } } let res = sift_preagg_distinct_write(dist, &mut remapped, dict); if !remapped.bm.is_null() { host_free_ptr(remapped.bm); } res } };
+    pub sift_preagg_distinct_remap(dist: *mut SiftPartBuf, ref_ptr: *const SiftPreaggDistRef, bytes: *const u8, dict: *const SiftDictEnc,) -> SiftPreaggDistRef => { { let (r, d) = (*ref_ptr, &*dict); let mut remapped = SiftPreaggDistinct { n: 0, cap: 0, packed: false, over: false, bm_bytes: 0, vals: ptr::null_mut(), bm: ptr::null_mut(), }; if r.mode == SIFT_PDIST_INLINE_U32 { let mapped = *d.row_codes.add(r.off as usize); sift_preagg_distinct_add(&mut remapped, i64::from(mapped), Some(d), 1); } else if r.mode == SIFT_PDIST_DICT_BM { let bslice = sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)); for (i, &b) in bslice.iter().enumerate() { let mut bits = u32::from(b); while bits != 0 { let code = i * 8 + (bits.trailing_zeros() as usize); let mapped = *d.row_codes.add(code); sift_preagg_distinct_add(&mut remapped, i64::from(mapped), Some(d), 1); bits &= bits - 1; } } } else { let bslice = sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)); for chunk in bslice.chunks_exact(4) { let code = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]); let mapped = *d.row_codes.add(code as usize); sift_preagg_distinct_add(&mut remapped, i64::from(mapped), Some(d), 1); } } let res = sift_preagg_distinct_write(&mut *dist, &mut remapped, Some(d)); if !remapped.bm.is_null() { host_free_ptr(remapped.bm); } res } };
 }
