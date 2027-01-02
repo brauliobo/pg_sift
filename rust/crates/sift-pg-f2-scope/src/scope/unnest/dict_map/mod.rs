@@ -417,16 +417,16 @@ pub(crate) fn dict_reset_inner(u: &mut CUnRun) {
         dm.dict_keep = ptr::null_mut();
     }
 }
-pub(crate) unsafe fn use_dict_inner(
+pub(crate) fn use_dict_inner(
     u: &mut CUnRun,
     dm: &mut UnDictMapState,
-    dict: *const CSiftGranuleDict,
+    dref: &CSiftGranuleDict,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if dict_cache_valid(dict, dm.dict_gen) {
+        if dict_cache_valid(dref, dm.dict_gen) {
             return Ok(true);
         }
-        let (dref, nd) = (&*dict, (*u.spec).nderive.max(0) as usize);
+        let nd = (*u.spec).nderive.max(0) as usize;
         let cap = (dref.n + 1) as usize;
         let words = cap.div_ceil(64) + 1;
         let mut drv_w = [0u64; SIFT_AGG_MAX_DERIVE];
@@ -660,7 +660,7 @@ pub(super) fn build_dim_key_vec(
         CSiftVec::from_parts(parts)
     }
 }
-pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo: *const u32, ntodo: u32) {
+pub(crate) fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo_sl: &[u32]) {
     unsafe {
         let dim_p = (&*u.pipe).dim[d];
         let (dim, dref) = (&*dim_p, &*dm.dict);
@@ -672,7 +672,6 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
         let dim_row_s = sift_pg_base::guard::opt_slice_mut(dd.dim_row, cap);
         let dim_multi_s = sift_pg_base::guard::opt_slice_mut(dd.dim_multi, cap);
         let dim_next_s = sift_pg_base::guard::opt_slice(dim.next, dim.nrows as usize);
-        let todo_sl = sift_pg_base::guard::opt_slice(todo, ntodo as usize);
         for batch in todo_sl.chunks(VEC_LEN) {
             let cnt = batch.len();
             let mut key_sv = [CSiftStrView::empty(); VEC_LEN];
@@ -749,7 +748,8 @@ pub(crate) fn resolve_todo_all(
                 eval_expr_on_todo(dm.gcx, pg, kt, tl, tbv, dm.dict_sv, dn, dm.todo.as_ptr(), ntodo, kd, kv, kout)?;
             }
             if dm.dims[d].dim_1key {
-                probe_1key_todo(u, dm, d, dm.todo.as_ptr(), ntodo);
+                let todo_buf: Vec<u32> = dm.todo[..ntodo as usize].to_vec();
+                probe_1key_todo(u, dm, d, &todo_buf);
             }
         }
         Ok(())

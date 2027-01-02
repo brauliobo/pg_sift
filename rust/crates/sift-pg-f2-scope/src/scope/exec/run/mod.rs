@@ -636,10 +636,10 @@ fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorState) -> R
     }
 }
 
-pub unsafe extern "C" fn sift_rs_scope_run(
-    st_ptr: *mut PgCustomScanState,
-    estate: *mut PgExecutorState,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_scope_run(
+    st_ptr: &mut PgCustomScanState,
+    estate: &PgExecutorState,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, { unsafe { scope_run_impl(&mut *st_ptr, &*estate) } })
+    sift_pg_base::ffi_guard!(err.map_or(ptr::null_mut(), ptr::from_mut), { scope_run_impl(st_ptr, estate) })
 }

@@ -67,7 +67,7 @@ pub unsafe fn dict_fill_slot_inner(
         };
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
         let (dict, codes, valid) = (es.child_dict[0], es.child_data[0], es.child_valid[0]);
-        if !use_dict_inner(u, dm, dict)? {
+        if !use_dict_inner(u, dm, &*dict)? {
             sl.serial_only = needs_serial;
             return Ok(());
         }

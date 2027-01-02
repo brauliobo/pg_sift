@@ -143,17 +143,15 @@ pub(crate) unsafe fn same_expr_nodes(ast: *const CSiftAggState, a: *mut c_void, 
     }
 }
 /* ---- Two-stream date key check (`two_stream_dates.c`) ---- */
-unsafe fn as_func_call(n: *const c_void, fid: u32, nargs: c_int) -> Option<*const c_void> {
-    if n.is_null() {
-        return None;
-    }
+fn as_func_call(n: Option<&sift_abi::PgNode>, fid: u32, nargs: c_int) -> Option<*const c_void> {
+    let n = n?;
     let mut ni = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(n, false, &mut ni) };
+    unsafe { u_pg_node_unpack(ptr::from_ref(n).cast(), false, &mut ni) };
     (ni.kind == UN_NODE_FUNCEXPR && ni.oid == fid && ni.i1 == nargs && !ni.p1.is_null()).then_some(ni.p1)
 }
-unsafe fn date_range_safe(
-    dim: *const CSiftStarDim,
-    base: *const u8,
+fn date_range_safe(
+    dim: Option<&CSiftStarDim>,
+    base: Option<&u8>,
     iv_m: i32,
     iv_d: i32,
     iv_t: i64,
@@ -163,29 +161,30 @@ unsafe fn date_range_safe(
         return false;
     }
     let (lo, hi) = two_stream_date_bounds(MONTH_BIN_FIRST_DAY, MONTH_BIN_LAST_DAY, iv_m, iv_d, iv_t);
-    if !base.is_null() {
+    if let Some(base) = base {
         lo <= hi && unsafe { t_pg_date_in_range(base, lo, hi) }
-    } else {
-        let dr = unsafe { &*dim };
+    } else if let Some(dr) = dim {
         dr.hull_min >= lo && dr.hull_max <= hi
+    } else {
+        false
     }
 }
-unsafe fn bounded_shift(
+fn bounded_shift(
     x: &CSiftAggExt,
     d: c_int,
-    dim: *const CSiftStarDim,
-    base: *const u8,
-    shift: *const sift_abi::PgNode,
+    dim: Option<&CSiftStarDim>,
+    base: Option<&u8>,
+    shift: Option<&sift_abi::PgNode>,
 ) -> bool {
     unsafe {
         if !date_range_safe(dim, base, 0, 0, 0, true) {
             return false;
         }
-        if shift.is_null() {
+        let Some(shift) = shift else {
             return true;
-        }
+        };
         let mut si = CUNodeInfo::default();
-        u_pg_node_unpack(shift.cast(), false, &mut si);
+        u_pg_node_unpack(ptr::from_ref(shift).cast(), false, &mut si);
         if si.kind == UN_NODE_CONST {
             if si.oid != UN_OID_INTERVAL {
                 return false;
@@ -194,7 +193,7 @@ unsafe fn bounded_shift(
                 return true;
             }
             let (mut sp, mut sl, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
-            u_pg_const_extract(shift.cast(), 1, &mut sp, &mut sl, &mut im, &mut id, &mut it, &mut fin);
+            u_pg_const_extract(ptr::from_ref(shift).cast(), 1, &mut sp, &mut sl, &mut im, &mut id, &mut it, &mut fin);
             return date_range_safe(dim, base, im, id, it, fin);
         }
         if si.kind != UN_NODE_VAR || si.i2 <= 0 || si.i2 > x.nrcol {
@@ -204,7 +203,9 @@ unsafe fn bounded_shift(
         if c.src != UN_SRC_DIM || c.dim != d || c.typid != UN_OID_INTERVAL {
             return false;
         }
-        let dr = &*dim;
+        let Some(dr) = dim else {
+            return false;
+        };
         let pay = c.slot as usize;
         let nrows = dr.nrows as usize;
         let dnull = opt_slice(dr.dnull[pay], nrows.div_ceil(64));
@@ -240,75 +241,78 @@ unsafe fn bounded_shift(
     }
 }
 pub(crate) unsafe fn two_stream_date_key(x: &CSiftAggExt, n: *const c_void, dims: &CSiftAggPipe) -> bool {
-    let mut shift: *const c_void = ptr::null();
-    let mut base = n;
-    if let Some(dargs) = unsafe { as_func_call(n, F_DATE_TIMESTAMP, 1) } {
-        let arg = unsafe { sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
-        let mut oi = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(arg, false, &mut oi) };
-        if oi.kind == UN_NODE_OPEXPR && oi.i1 == 2 && (oi.oid2 == F_DATE_PL_INTERVAL || oi.oid2 == F_INTERVAL_PL_DATE) {
-            let a0 = unsafe { sift_r3_pg_list_nth(oi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
-            let a1 = oi.p2;
-            if oi.oid2 == F_DATE_PL_INTERVAL {
-                base = a0;
-                shift = a1;
-            } else {
-                shift = a0;
-                base = a1;
+    unsafe {
+        let mut shift: *const c_void = ptr::null();
+        let mut base = n;
+        if let Some(dargs) = as_func_call(n.cast::<sift_abi::PgNode>().as_ref(), F_DATE_TIMESTAMP, 1) {
+            let arg = sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+            let mut oi = CUNodeInfo::default();
+            u_pg_node_unpack(arg, false, &mut oi);
+            if oi.kind == UN_NODE_OPEXPR
+                && oi.i1 == 2
+                && (oi.oid2 == F_DATE_PL_INTERVAL || oi.oid2 == F_INTERVAL_PL_DATE)
+            {
+                let a0 = sift_r3_pg_list_nth(oi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+                let a1 = oi.p2;
+                if oi.oid2 == F_DATE_PL_INTERVAL {
+                    base = a0;
+                    shift = a1;
+                } else {
+                    shift = a0;
+                    base = a1;
+                }
             }
         }
-    }
-    if !shift.is_null() && unsafe { t_pg_node_pred(base, ptr::null(), 1) } {
-        let mut si = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(shift, false, &mut si) };
-        if si.kind == UN_NODE_CONST && unsafe { bounded_shift(x, -1, ptr::null(), base.cast(), shift.cast()) } {
-            return true;
-        }
-        for d in 0..(x.ndims.max(0) as usize) {
-            if x.dim[d].mode == UN_J_RANGE_SMALL
-                && unsafe { bounded_shift(x, d as c_int, dims.dim[d], base.cast(), shift.cast()) }
-            {
+        let shift_ref = shift.cast::<sift_abi::PgNode>().as_ref();
+        if !shift.is_null() && t_pg_node_pred(base, ptr::null(), 1) {
+            let mut si = CUNodeInfo::default();
+            u_pg_node_unpack(shift, false, &mut si);
+            if si.kind == UN_NODE_CONST && bounded_shift(x, -1, None, base.cast::<u8>().as_ref(), shift_ref) {
                 return true;
             }
+            for d in 0..(x.ndims.max(0) as usize) {
+                if x.dim[d].mode == UN_J_RANGE_SMALL
+                    && bounded_shift(x, d as c_int, dims.dim[d].as_ref(), base.cast::<u8>().as_ref(), shift_ref)
+                {
+                    return true;
+                }
+            }
         }
-    }
-    let (tz, dargs) = if let Some(a) = unsafe { as_func_call(base, F_DATE_TIMESTAMPTZ, 1) } {
-        (true, a)
-    } else if let Some(a) = unsafe { as_func_call(base, F_DATE_TIMESTAMP, 1) } {
-        (false, a)
-    } else {
-        return false;
-    };
-    let pick = |tz_oid, plain_oid| if tz { tz_oid } else { plain_oid };
-    let a0 = unsafe { sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
-    let Some(targs) =
-        (unsafe { as_func_call(a0, pick(F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP), 2) })
-    else {
-        return false;
-    };
-    let (u_node, ts_arg) = unsafe {
-        (
-            sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
-            sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
-        )
-    };
-    let Some(ts_args) = (unsafe { as_func_call(ts_arg, pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1) }) else {
-        return false;
-    };
-    let v_node = unsafe { sift_r3_pg_list_nth(ts_args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
-    let mut ui = CUNodeInfo::default();
-    let mut vi = CUNodeInfo::default();
-    unsafe {
+        let base_ref = base.cast::<sift_abi::PgNode>().as_ref();
+        let (tz, dargs) = if let Some(a) = as_func_call(base_ref, F_DATE_TIMESTAMPTZ, 1) {
+            (true, a)
+        } else if let Some(a) = as_func_call(base_ref, F_DATE_TIMESTAMP, 1) {
+            (false, a)
+        } else {
+            return false;
+        };
+        let pick = |tz_oid, plain_oid| if tz { tz_oid } else { plain_oid };
+        let a0 = sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let Some(targs) = as_func_call(
+            a0.cast::<sift_abi::PgNode>().as_ref(),
+            pick(F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP),
+            2,
+        ) else {
+            return false;
+        };
+        let u_node = sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let ts_arg = sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
+        let Some(ts_args) =
+            as_func_call(ts_arg.cast::<sift_abi::PgNode>().as_ref(), pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1)
+        else {
+            return false;
+        };
+        let v_node = sift_r3_pg_list_nth(ts_args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let mut ui = CUNodeInfo::default();
+        let mut vi = CUNodeInfo::default();
         u_pg_node_unpack(u_node, false, &mut ui);
         u_pg_node_unpack(v_node, false, &mut vi);
-    }
-    if ui.kind != UN_NODE_CONST || ui.b1 || vi.kind != UN_NODE_VAR || vi.i2 <= 0 || vi.i2 > x.nrcol {
-        return false;
-    }
-    let (mut sp, mut slen, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
-    unsafe {
+        if ui.kind != UN_NODE_CONST || ui.b1 || vi.kind != UN_NODE_VAR || vi.i2 <= 0 || vi.i2 > x.nrcol {
+            return false;
+        }
+        let (mut sp, mut slen, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
         u_pg_const_extract(u_node, 0, &mut sp, &mut slen, &mut im, &mut id, &mut it, &mut fin);
-        if !(sift_rs_two_stream_trunc_unit_ok(opt_slice(sp.cast::<u8>(), slen as usize), slen as usize)) {
+        if !sift_rs_two_stream_trunc_unit_ok(opt_slice(sp.cast::<u8>(), slen as usize), slen as usize) {
             return false;
         }
         for d in 0..(x.ndims.max(0) as usize) {
@@ -316,19 +320,22 @@ pub(crate) unsafe fn two_stream_date_key(x: &CSiftAggExt, n: *const c_void, dims
             if xd.mode == UN_J_RANGE_SMALL && xd.kx[0] == 0 && xd.ftype[0] == UN_OID_DATE {
                 let c = xdim_key_col(xd, 0);
                 if agg_col_same(&x.rcol[(vi.i2 - 1) as usize], &c)
-                    && bounded_shift(x, d as c_int, dims.dim[d].cast(), ptr::null(), shift.cast())
+                    && bounded_shift(x, d as c_int, dims.dim[d].as_ref(), None, shift_ref)
                 {
                     return true;
                 }
             }
         }
+        false
     }
-    false
 }
 /* ---- Plan eligibility & matching (`two_stream_plan.c`) ---- */
-unsafe fn test_parts_quiet(parts: *const sift_abi::PgList) -> bool {
+fn test_parts_quiet(parts: Option<&sift_abi::PgList>) -> bool {
+    let Some(parts) = parts else {
+        return true;
+    };
     unsafe {
-        for qs in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()) {
+        for qs in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ptr::from_ref(parts).cast_mut().cast()) {
             for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(qs.cast()) {
                 let mut ni = CUNodeInfo::default();
                 u_pg_node_unpack(q, false, &mut ni);
@@ -387,9 +394,9 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             || t.dim >= 0
             || unsafe { t_pg_node_pred(tq, ptr::null(), 3) }
             || (l1.is_null() && ext_stream(x, t.stream as usize).r#fn != UN_E_UNNEST)
-            || !unsafe { test_parts_quiet(l0.cast()) }
+            || !test_parts_quiet(unsafe { l0.cast::<sift_abi::PgList>().as_ref() })
             || !unsafe { t_pg_node_pred(l1, ptr::null(), 1) }
-            || !unsafe { test_parts_quiet(l2.cast()) }
+            || !test_parts_quiet(unsafe { l2.cast::<sift_abi::PgList>().as_ref() })
         {
             return false;
         }

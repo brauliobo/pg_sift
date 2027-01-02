@@ -38,7 +38,7 @@ pub(crate) fn dict_begin_batch(
         dm.dict = es.child_dict[0];
         dm.codes = es.child_data[0].cast();
         dm.valid0 = es.child_valid[0];
-        if !use_dict_inner(u, dm, dm.dict)? {
+        if !use_dict_inner(u, dm, &*dm.dict)? {
             dm.batch_active = false;
         }
         Ok(())
@@ -66,7 +66,7 @@ pub(crate) fn dict_elem_keep(
         let dict = es.child_dict[0];
         let dref = &*dict;
         if !dict_cache_valid(dict, dm.keep_gen) || dm.dict_keep.is_null() {
-            if !use_dict_inner(u, dm, dict)? {
+            if !use_dict_inner(u, dm, &*dict)? {
                 return Ok(());
             }
             let nent = (dref.n + 1) as usize;
@@ -283,19 +283,22 @@ unsafe fn gather_fact_col(
         Ok(dst)
     }
 }
-pub(crate) unsafe fn dict_emit_pairs_inner(
+pub(crate) fn dict_emit_pairs_inner(
     u: &mut CUnRun,
-    fact: *const CSiftVec,
-    elems: *const CSiftVec,
+    fact: &[CSiftVec],
+    elems: Option<&[CSiftVec]>,
     m: u32,
     handled_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *handled_out = false;
-        if u.dict_map.is_null() || elems.is_null() {
+        let Some(elems) = elems else {
+            return Ok(());
+        };
+        if u.dict_map.is_null() || elems.is_empty() {
             return Ok(());
         }
-        let (dm, elem0) = (&mut *u.dict_map.cast::<UnDictMapState>(), &*elems);
+        let (dm, elem0) = (&mut *u.dict_map.cast::<UnDictMapState>(), &elems[0]);
         if !dm.batch_active || elem0.ty() != SVEC_DICT32 {
             return Ok(());
         }
@@ -328,7 +331,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         let nan_refused = UnnestPipeView::new(&u.em).nan_refused();
         for i in 0..em_ncols {
             if dm.fact_need[i] {
-                let out_i = gather_fact_col(u, fact, i, m)?;
+                let out_i = gather_fact_col(u, fact.as_ptr(), i, m)?;
                 if nan_refused[i]
                     && sift_rs_mask_has_nan(
                         opt_slice((&*out_i).nan_ptr(), usize::from(u.obs.n_raw).div_ceil(64).min(VEC_WORDS)),
@@ -367,7 +370,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 m,
             )
         };
-        for (c, elem) in opt_slice(elems, u.nel as usize).iter().enumerate().skip(1) {
+        for (c, elem) in elems.iter().enumerate().skip(1) {
             if u.eused[c] {
                 gather(u.ncols as usize + c, elem, view.eidx(count))?;
             }
@@ -484,13 +487,13 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                     &mut dd.match_buf[..m as usize],
                 )
             } else {
-                resolve_2key_matches(u, dm, fact, d, m)?
+                resolve_2key_matches(u, dm, fact.as_ptr(), d, m)?
             };
             if has_multi {
                 if !dm.dims[d].dim_1key {
                     let asl = dm.dims[d].attr_slot as usize;
                     if !dm.fact_need[asl] {
-                        gather_fact_col(u, fact, asl, m)?;
+                        gather_fact_col(u, fact.as_ptr(), asl, m)?;
                     }
                 }
                 any_multi = true;

@@ -71,9 +71,9 @@ pub(crate) fn par_next_batch(
                 mask[w] &= !hm[w];
             }
             if u.pulled > u.seen {
-                let u_fv = u.fv;
-                fold_heap_fallback(u, b, u_fv, &hm, words, true, false)?;
-                heap_flush_inner(u, u.fv)?;
+                let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
+                fold_heap_fallback(u, b, fv_sl, &hm, words, true, false)?;
+                heap_flush_inner(u, fv_sl)?;
             }
             if mask.iter().any(|&w| w != 0) {
                 return Ok(Some(batch));
@@ -129,7 +129,7 @@ pub(crate) fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result<(), Si
         };
         let mut none = [0u64; VEC_WORDS];
         u.parent_match_mask = 0;
-        expand_unnest_loop(u, &un_in, sl.base.col.as_ptr(), sl.base.elem.as_ptr(), &mut none, false)
+        expand_unnest_loop(u, &un_in, &sl.base.col, Some(&sl.base.elem[..u.nel.max(0) as usize]), &mut none, false)
     }
 }
 

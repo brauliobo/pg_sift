@@ -243,11 +243,11 @@ pub(crate) fn unnest_materialize_dict_inner(
         Ok(())
     }
 }
-pub(super) unsafe fn expand_unnest_loop(
+pub(super) fn expand_unnest_loop(
     u: &mut CUnRun,
     un_in: &CSiftUnnestIn,
-    fact: *const CSiftVec,
-    elems: *const CSiftVec,
+    fact: &[CSiftVec],
+    elems: Option<&[CSiftVec]>,
     fallback: &mut [u64],
     check_reject: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -273,10 +273,10 @@ pub(super) unsafe fn expand_unnest_loop(
         Ok(())
     }
 }
-pub(super) unsafe fn fold_heap_fallback(
+pub(super) fn fold_heap_fallback(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
-    cols: *const CSiftVec,
+    cols: &[CSiftVec],
     heap_mask: &[u64; VEC_WORDS],
     words: usize,
     check_pulled: bool,
@@ -425,6 +425,7 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
         dict_begin_batch(u, b, &mut ev)?;
         let mut fallback = [0u64; VEC_WORDS];
         let row_tests = (*u.x).row_tests;
+        let fv_sl = crate::guard::opt_slice(u.fv, u.ncols.max(0) as usize);
         if row_tests {
             let mut m = 0u32;
             for w in 0..words {
@@ -437,13 +438,13 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
                     *u.eidx.add(m as usize) = UN_GATHER_NONE;
                     m += 1;
                     if m == UN_BATCH_LIMIT {
-                        emit_pairs_inner(u, u.fv, ptr::null(), m)?;
+                        emit_pairs_inner(u, fv_sl, None, m)?;
                         m = 0;
                     }
                 }
             }
             if m > 0 {
-                emit_pairs_inner(u, u.fv, ptr::null(), m)?;
+                emit_pairs_inner(u, fv_sl, None, m)?;
             }
         } else {
             let mut keep = ptr::null();
@@ -491,7 +492,7 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
                 doc_valid: es0.doc_valid,
                 left: (*u.x).elem.left,
             };
-            expand_unnest_loop(u, &un_in, u.fv, ev.as_ptr(), &mut fallback, true)?;
+            expand_unnest_loop(u, &un_in, fv_sl, Some(&ev[..u.nel.max(0) as usize]), &mut fallback, true)?;
             if !u.stream_rejected.is_null() && *u.stream_rejected {
                 return Ok(());
             }
@@ -501,10 +502,9 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
         for w in 0..words {
             hm[w] = fallback[w] & u.bs.mask[w];
         }
-        let cols = u.fv;
-        fold_heap_fallback(u, b, cols, &hm, words, false, true)?;
+        fold_heap_fallback(u, b, fv_sl, &hm, words, false, true)?;
         if u.stream_rejected.is_null() || !*u.stream_rejected {
-            heap_flush_inner(u, u.fv)?;
+            heap_flush_inner(u, fv_sl)?;
         }
         Ok(())
     }
