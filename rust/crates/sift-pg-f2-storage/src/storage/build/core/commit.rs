@@ -82,8 +82,7 @@ impl Build<'_> {
             self.route_ended(range, outs.ended(at)?)?;
             outs.clear(at)?;
         }
-        // SAFETY: the index is open.
-        unsafe { sift_r3_bs_shred_reset_keys_try(self.index) }
+        sift_r3_bs_shred_reset_keys_try(self.index)
     }
 
     /// Gives back the parts that were not committed.
@@ -105,12 +104,9 @@ impl Build<'_> {
 
     /// Lets the summaries be written along with the parts, if the index has any.
     pub fn fuse_begin(&mut self) -> Result<(), SiftError> {
-        // SAFETY: the relations are open.
-        unsafe {
-            if self.fuse.is_null() && sift_r3_bs_fuse_can_begin_try(self.index)? {
-                let (ranges, participants) = (self.ranges.len() as c_int, self.participants.max(1));
-                self.fuse = sift_r3_bs_fuse_begin_try(self.heap, self.index, ranges, participants)?;
-            }
+        if self.fuse.is_null() && sift_r3_bs_fuse_can_begin_try(self.index)? {
+            let (ranges, participants) = (self.ranges.len() as c_int, self.participants.max(1));
+            self.fuse = sift_r3_bs_fuse_begin_try(self.heap, self.index, ranges, participants)?;
         }
         Ok(())
     }
@@ -182,8 +178,7 @@ impl Build<'_> {
         let _ = self.fuse_end(unwind);
         if let Some(stage) = self.stage.take() {
             stage.close();
-            // SAFETY: `begin_stage` set the statistics, which the stage no longer counts in.
-            unsafe { sift_r3_st_stats_set_cur(None) };
+            sift_r3_st_stats_set_cur(None);
         }
     }
 }

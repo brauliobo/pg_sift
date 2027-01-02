@@ -134,8 +134,7 @@ impl Build<'_> {
         stage.flush(&self.rows, &self.ended, &self.ranges)?;
         self.ended.clear();
         self.rows.clear();
-        // SAFETY: the index is open.
-        unsafe { sift_r3_bs_shred_reset_keys_try(self.index) }
+        sift_r3_bs_shred_reset_keys_try(self.index)
     }
 
     /// Reads the cells of a row, and its key.
@@ -202,8 +201,7 @@ impl Build<'_> {
             Some(stage) if stage.is_full(&self.rows, self.ended.len()) => self.flush_stage(),
             None if self.is_run_full() => {
                 self.write_run()?;
-                // SAFETY: this only shows the phase.
-                unsafe { sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SCAN) };
+                sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SCAN);
                 Ok(())
             }
             _ => Ok(()),

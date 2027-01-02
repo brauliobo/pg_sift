@@ -21,7 +21,7 @@ const SIFT_F2_GATE_VALIDATE_DONE: c_int = 83;
 
 /* ---- `build_ffi/validate.rs` hooks ---- */
 
-pub unsafe fn sift_r3_val_concurrent_scan_try(
+pub fn sift_r3_val_concurrent_scan_try(
     heap: &HostRel,
     index: &HostRel,
     scan: Option<&sift_abi::HostIndexScan>,
@@ -53,12 +53,12 @@ pub unsafe fn sift_r3_val_capture_try(
         copy
     })?)
 }
-pub unsafe fn sift_r3_val_heap_blocks(heap: &HostRel) -> Result<u64, SiftError> {
+pub fn sift_r3_val_heap_blocks(heap: &HostRel) -> Result<u64, SiftError> {
     let mut blocks = 0;
     crate::guard::call_host(|err| unsafe { sift_bl_val_heap_blocks(heap.as_ptr(), &mut blocks, err) })?;
     Ok(blocks)
 }
-pub unsafe fn sift_r3_val_open_temp_try() -> Result<c_int, SiftError> {
+pub fn sift_r3_val_open_temp_try() -> Result<c_int, SiftError> {
     Ok(guard(|| unsafe {
         pg::PrepareTempTablespaces();
         pg::OpenTemporaryFile(false)
@@ -86,10 +86,10 @@ fn plan_file_done(done: isize, bytes: usize, what: &str) -> Result<(), SiftError
     let reason = unsafe { sift_pg_base::cstr::cstr_lossy(pg::pg_strerror(errno)) };
     Err(PgError::new(SqlState::new(b"58030"), format!("could not {what} validation plan: {reason}")).into())
 }
-pub unsafe fn sift_r3_val_file_close(fd: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_val_file_close(fd: c_int) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { pg::FileClose(fd) })?)
 }
-pub unsafe fn sift_r3_val_fill_vm_window_try(
+pub fn sift_r3_val_fill_vm_window_try(
     heap: &HostRel,
     vm_buf: &mut c_int,
     nblocks: u32,
@@ -122,12 +122,12 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
     *vm_buf = vm;
     Ok(sel)
 }
-pub unsafe fn sift_r3_val_release_vm_buf(vm_buf: c_int) {
+pub fn sift_r3_val_release_vm_buf(vm_buf: c_int) {
     if vm_buf != sift_abi::pg::INVALID_BUFFER {
         unsafe { pg::ReleaseBuffer(vm_buf) };
     }
 }
-pub unsafe fn sift_r3_val_progress_incr_blocks(progress: u32) {
+pub fn sift_r3_val_progress_incr_blocks(progress: u32) {
     unsafe {
         pg::pgstat_progress_parallel_incr_param(pg::PROGRESS_SCAN_BLOCKS_DONE, i64::from(progress));
     }
@@ -138,7 +138,7 @@ pub unsafe fn sift_r3_val_restore_snap_try(raw: *const u8) -> Result<*mut c_void
 pub unsafe fn sift_r3_val_est_snap_space(snap: *mut sift_abi::HostSnap) -> usize {
     unsafe { pg::EstimateSnapshotSpace(snap.cast()) }
 }
-pub unsafe fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c_int, SiftError> {
+pub fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c_int, SiftError> {
     let relation: pg::Relation = heap.as_ptr().cast();
     Ok(guard(|| unsafe {
         let planned = pg::MemoryContextAllocZero(pg::CurrentMemoryContext, size_of::<pg::RelOptInfo>());
@@ -163,7 +163,7 @@ pub unsafe fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c
         workers
     })?)
 }
-pub unsafe fn sift_r3_val_debug_query_len() -> usize {
+pub fn sift_r3_val_debug_query_len() -> usize {
     unsafe { sift_bl_debug_query_len() }
 }
 pub unsafe fn sift_r3_val_setup_par_try(
@@ -208,7 +208,7 @@ pub unsafe fn sift_r3_val_worker_mq_attach_try(
         pg::shm_mq_attach(queue, seg.cast(), ptr::null_mut()).cast()
     })?)
 }
-pub unsafe fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> Result<(), SiftError> {
+pub fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> Result<(), SiftError> {
     let rel = index.as_ptr();
     guard(|| unsafe {
         (crate::host::bindings().crt.sift_progress_build)(rel, rel, c"validate".as_ptr());
@@ -219,7 +219,7 @@ pub unsafe fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> 
     })?;
     test_gate(SIFT_F2_GATE_VALIDATE_PLAN)
 }
-pub unsafe fn sift_r3_val_progress_finish_try(completed: u32) -> Result<(), SiftError> {
+pub fn sift_r3_val_progress_finish_try(completed: u32) -> Result<(), SiftError> {
     guard(|| unsafe {
         pg::pgstat_progress_update_param(pg::PROGRESS_SCAN_BLOCKS_DONE as c_int, i64::from(completed));
     })?;
@@ -228,7 +228,7 @@ pub unsafe fn sift_r3_val_progress_finish_try(completed: u32) -> Result<(), Sift
 pub fn sift_r3_val_snapshot_usage() -> (pg::BufferUsage, pg::WalUsage) {
     unsafe { (pg::pgBufferUsage, pg::pgWalUsage) }
 }
-pub unsafe fn sift_r3_val_log_done(
+pub fn sift_r3_val_log_done(
     heap: &HostRel,
     blocks_before: u64,
     worker_blocks: u64,

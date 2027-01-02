@@ -15,10 +15,10 @@ use sift_pg_base::pg::guard;
 use sift_pg_sys::pg;
 
 /* ---- `build_ffi/externs.rs` hooks ---- */
-pub unsafe fn sift_r3_bs_count_stream_part() -> Result<(), SiftError> {
+pub fn sift_r3_bs_count_stream_part() -> Result<(), SiftError> {
     crate::guard::call_host(|err| unsafe { sift_bl_count_stream_part(err) })
 }
-pub unsafe fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, SiftError> {
     let rel = index.as_ptr();
     Ok(guard(|| unsafe {
         let invalid = (*rel.cast::<pg::RelationData>()).rd_index.as_ref().is_some_and(|index| !index.indisvalid);
@@ -27,7 +27,7 @@ pub unsafe fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, Sif
             && !pg::IsBinaryUpgrade
     })?)
 }
-pub unsafe fn sift_r3_bs_fuse_begin_try(
+pub fn sift_r3_bs_fuse_begin_try(
     heap: &HostRel,
     index: &HostRel,
     ranges: c_int,
@@ -37,7 +37,7 @@ pub unsafe fn sift_r3_bs_fuse_begin_try(
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_begin)(heap, index, ranges, npart) })?
         .cast())
 }
-pub unsafe fn sift_r3_bs_fuse_part_try(
+pub fn sift_r3_bs_fuse_part_try(
     fuse: &sift_abi::handles::SiftF2ScopeFuse,
     range: c_int,
     part_id: u64,
@@ -52,7 +52,7 @@ pub unsafe fn sift_r3_bs_fuse_part_try(
         )
     })?)
 }
-pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: &sift_abi::handles::SiftF2ScopeFuse) -> Result<(), SiftError> {
+pub fn sift_r3_bs_fuse_flush_try(fuse: &sift_abi::handles::SiftF2ScopeFuse) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_flush)(fuse.as_ptr().cast()) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_decide_try(
@@ -83,7 +83,7 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     })?
     .cast())
 }
-pub unsafe fn sift_r3_bs_fuse_finish_try(
+pub fn sift_r3_bs_fuse_finish_try(
     fuse: &sift_abi::handles::SiftF2ScopeFuse,
     mode: c_int,
 ) -> Result<u32, SiftError> {
@@ -91,7 +91,7 @@ pub unsafe fn sift_r3_bs_fuse_finish_try(
         (crate::host::bindings().scope.sift_f2_scope_fuse_finish)(fuse.as_ptr().cast(), mode as u8)
     })?)
 }
-pub unsafe fn sift_r3_bs_fuse_end_try(
+pub fn sift_r3_bs_fuse_end_try(
     fuse: &sift_abi::handles::SiftF2ScopeFuse,
     unwind: bool,
 ) -> Result<(), SiftError> {
@@ -111,7 +111,7 @@ pub unsafe fn sift_r3_bs_manifest_commit_many_try(
     commit_many_inner(index, unsafe { sift_pg_base::guard::opt_slice(edits.cast(), nedits.max(0) as usize) })
         .map(|_| ())
 }
-pub unsafe fn sift_r3_bs_shred_reset_keys_try(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_r3_bs_shred_reset_keys_try(index: &HostRel) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { sift_bl_shred_reset_keys(index.as_ptr()) })?)
 }
 pub unsafe fn sift_r3_bs_preagg_begin_try(

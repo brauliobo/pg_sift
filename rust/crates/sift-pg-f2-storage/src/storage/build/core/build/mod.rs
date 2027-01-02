@@ -204,8 +204,7 @@ impl<'r> Build<'r> {
         }
         // SAFETY: the relation is open for as long as the build, which owns the context; the caller promises the rest.
         self.stage = Some(unsafe { BuildStage::new((self.index, self.rel), plan, shared, stats, self.cx)? });
-        // SAFETY: `close` takes them back.
-        unsafe { sift_r3_st_stats_set_cur(Some(stats)) };
+        sift_r3_st_stats_set_cur(Some(stats));
         Ok(())
     }
 
@@ -233,8 +232,7 @@ impl<'r> Build<'r> {
                 return Ok(next);
             }
         }
-        // SAFETY: the index is open.
-        unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) }
+        sift_r3_bld_manifest_new_gen_try(self.index, 1)
     }
 
     /// The generation for the next part of `range`.
@@ -244,8 +242,7 @@ impl<'r> Build<'r> {
         };
         self.gens_taken.resize(self.ranges.len(), false);
         if core::mem::replace(&mut self.gens_taken[range], true) {
-            // SAFETY: the index is open.
-            return unsafe { sift_r3_bld_manifest_new_gen_try(self.index, 1) };
+            return sift_r3_bld_manifest_new_gen_try(self.index, 1);
         }
         Ok(gens.first + range as u64)
     }

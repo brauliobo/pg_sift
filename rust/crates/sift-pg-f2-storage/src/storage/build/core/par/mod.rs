@@ -256,8 +256,7 @@ pub unsafe fn sift_r3_f2_build_workers(
     info: &mut sift_pg_sys::pg::IndexInfo,
 ) -> Result<c_int, SiftError> {
     let (mut asked, mut blocks, mut rows) = (0, 0, 0.0);
-    // SAFETY: the caller promises it.
-    unsafe { sift_r3_par_workers_info_try(heap, info, &mut asked, &mut blocks, &mut rows)? };
+    sift_r3_par_workers_info_try(heap, info, &mut asked, &mut blocks, &mut rows)?;
     if asked < 1 || blocks == 0 {
         return Ok(0);
     }

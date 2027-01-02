@@ -65,7 +65,7 @@ unsafe extern "C-unwind" fn build_tuple(
 }
 
 /// The size of the heap and of its TOAST table, and how many rows the planner expects.
-pub unsafe fn sift_r3_bld_sample_plan_try(
+pub fn sift_r3_bld_sample_plan_try(
     heap: &HostRel,
     pages_out: &mut u32,
     tuples_out: &mut f64,
@@ -94,7 +94,7 @@ struct SampleContext<'a, 'b, 'r> {
     predicate: *mut pg::ExprState,
 }
 
-pub unsafe fn sift_r3_bld_sample_visit_try(
+pub fn sift_r3_bld_sample_visit_try(
     heap: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
     plan: &CColSample,
@@ -142,7 +142,7 @@ unsafe extern "C" fn sample_slot(slot: *mut c_void, range: c_int, context: *mut 
     }
 }
 
-pub unsafe fn sift_r3_bld_forget_file_try(rel: &HostRel) -> Result<(), SiftError> {
+pub fn sift_r3_bld_forget_file_try(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let loc = (*rel.as_ptr()).locator();
         sift_r3_stage_discard(rel)?;

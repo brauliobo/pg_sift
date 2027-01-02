@@ -32,7 +32,7 @@ use sift_pg_sys::pg;
 pub unsafe fn sift_r3_bld_manifest_commit_try(index: &HostRel, edit: &CManifestEdit) -> Result<(), SiftError> {
     unsafe { manifest_commit_inner(index, &*ptr::from_ref(edit).cast()).map(|_| ()) }
 }
-pub unsafe fn sift_r3_bld_manifest_new_gen_try(index: &HostRel, n: c_int) -> Result<u64, SiftError> {
+pub fn sift_r3_bld_manifest_new_gen_try(index: &HostRel, n: c_int) -> Result<u64, SiftError> {
     new_gen_inner(index, n as u32)
 }
 pub fn sift_r3_bld_manifest_split_empty_try(
@@ -55,10 +55,10 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_bld_f2_progress_phase(phase: c_int) {
+pub fn sift_r3_bld_f2_progress_phase(phase: c_int) {
     sift_f2_progress_phase(phase);
 }
-pub unsafe fn sift_r3_bld_read_ended_try(
+pub fn sift_r3_bld_read_ended_try(
     heap: &HostRel,
     at: CItemPointerData,
     xmin: &mut u32,
@@ -69,13 +69,13 @@ pub unsafe fn sift_r3_bld_read_ended_try(
     *held_out = if guard(|| unsafe { sift_tbl_is_table(heap.as_ptr()) })? {
         guard(|| unsafe { sift_heap_probe_ended(heap, at.to_u64(), xmin, cmin, &mut *ptr::from_mut(del).cast()) })?
     } else {
-        unsafe { read_ended_heap(heap, at, xmin, cmin, del) }?
+        read_ended_heap(heap, at, xmin, cmin, del)?
     };
     Ok(())
 }
 
 /// Whether the dead version of a row of a heap at `at` was ended by a transaction that did not abort, and by whom.
-unsafe fn read_ended_heap(
+fn read_ended_heap(
     heap: &HostRel,
     at: CItemPointerData,
     xmin: &mut u32,
@@ -113,10 +113,10 @@ unsafe fn read_ended_heap(
     }
 }
 
-pub unsafe fn sift_r3_bld_stats_monotonic() {
+pub fn sift_r3_bld_stats_monotonic() {
     unsafe { sift_bl_stats_monotonic() };
 }
-pub unsafe fn sift_r3_bld_stats_set(
+pub fn sift_r3_bld_stats_set(
     stats: &[core::sync::atomic::AtomicU64; 15],
     ranges: i32,
     parts_written: i32,
@@ -124,10 +124,10 @@ pub unsafe fn sift_r3_bld_stats_set(
 ) {
     unsafe { sift_bl_stats_set(stats.as_ptr().cast(), ranges, parts_written, workers) };
 }
-pub unsafe fn sift_r3_bld_stats_on_error() {
+pub fn sift_r3_bld_stats_on_error() {
     unsafe { sift_bl_stats_on_error() };
 }
-pub unsafe fn sift_r3_bld_set_col_building(oid: u32) {
+pub fn sift_r3_bld_set_col_building(oid: u32) {
     unsafe {
         let _ = sift_bl_set_col_building(oid);
     }
@@ -142,10 +142,10 @@ pub struct BuildInfo {
 pub fn sift_r3_bld_info_flags(info: &sift_pg_sys::pg::IndexInfo) -> BuildInfo {
     BuildInfo { is_unique: info.ii_Unique, is_concurrent: info.ii_Concurrent, workers: info.ii_ParallelWorkers }
 }
-pub unsafe fn sift_r3_bld_gate_scan_try() -> Result<(), SiftError> {
+pub fn sift_r3_bld_gate_scan_try() -> Result<(), SiftError> {
     test_gate(SIFT_F2_GATE_BUILD_SCAN)
 }
-pub unsafe fn sift_r3_bld_gate_write_try() -> Result<(), SiftError> {
+pub fn sift_r3_bld_gate_write_try() -> Result<(), SiftError> {
     test_gate(SIFT_F2_GATE_BUILD_WRITE)
 }
 /// The steps of a build where a test can hold the process, with the numbers of `include/core/span.h`.

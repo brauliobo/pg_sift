@@ -41,7 +41,13 @@ pub struct CColSample {
     pub capacity: c_int,
     pub nranges: c_int,
     pub _pad: u64,
-    pub rows: *mut c_void,
+    rows: *mut c_void,
+}
+impl CColSample {
+    #[inline]
+    pub fn has_rows(&self) -> bool {
+        !self.rows.is_null()
+    }
 }
 const _: () = assert!(size_of::<CColSample>() == 40);
 
@@ -67,13 +73,9 @@ fn sample_capacity(est_bytes: f64, budget: usize) -> c_int {
 }
 
 /// How to sample `heap` for a build with `budget`.
-///
-/// # Safety
-/// The relation must be open.
-pub unsafe fn sample_plan(heap: &HostRel, budget: usize, is_concurrent: bool) -> Result<CColSample, SiftError> {
+pub fn sample_plan(heap: &HostRel, budget: usize, is_concurrent: bool) -> Result<CColSample, SiftError> {
     let (mut pages, mut tuples, mut toast_pages) = (0, 0.0, 0);
-    // SAFETY: the caller promises it.
-    unsafe { sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages)? };
+    sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages)?;
     let capacity = sample_capacity((f64::from(pages) + f64::from(toast_pages)) * BLCKSZ as f64, budget);
     let page_budget = if is_concurrent { ((u64::from(pages) * 7 / 100) as u32).max(1) } else { pages };
     let nranges = page_budget.min(SIFT_BUILD_SAMPLE_RANGES) as c_int;
@@ -236,8 +238,7 @@ impl Build<'_> {
         (crate::host::bindings().crt.sift_progress_build_count)(sample.keys.len() as u64, plan.capacity as u64);
         let row = sample.row_bytes()?;
         let held = core::mem::replace(&mut sample.rows, new_rows(&sample.build.rel.spec)?).mem_bytes();
-        // SAFETY: the index is open.
-        unsafe { sift_r3_bs_shred_reset_keys_try(&*index)? };
+        sift_r3_bs_shred_reset_keys_try(&*index)?;
         (crate::host::bindings().crt.sift_mem_release_os)(held);
         let Some(row) = row else {
             return Ok(Vec::new());
@@ -251,8 +252,7 @@ impl Build<'_> {
             return Ok(Vec::new());
         }
         if !sample.has_range_inversion && sample.inversions * 200 <= sample.keys.len() {
-            // SAFETY: this only counts the build.
-            unsafe { sift_r3_bld_stats_monotonic() };
+            sift_r3_bld_stats_monotonic();
             return Ok(Vec::new());
         }
         let pool = maintenance.min(pool_memory(build.budget) as f64 * workers);

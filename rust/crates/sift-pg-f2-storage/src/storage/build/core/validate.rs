@@ -204,7 +204,7 @@ fn validation_bytes(plan: &CValidationPlan, build: usize, reference: usize, work
     let mut bytes =
         core::mem::size_of::<CBuildSnapshot>() + build + reference + plan_size(plan.capacity) + (w + 1) * local;
     if w > 0 {
-        let qlen = unsafe { sift_r3_val_debug_query_len() };
+        let qlen = sift_r3_val_debug_query_len();
         bytes += VALIDATE_STORE_KB * 1024
             + w * VALIDATE_QUEUE_BYTES
             + plan_size(plan.capacity)

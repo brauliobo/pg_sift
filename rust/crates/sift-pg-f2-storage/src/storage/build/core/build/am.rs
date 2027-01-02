@@ -105,7 +105,7 @@ unsafe fn build_index(
         let done = (|| -> Result<(), SiftError> {
             let (first, mut plan, sample_cx) = sift_r3_bld_ambuild_setup_try(heap, index, info, &choices, &*cx)?;
             let build = made.insert(first);
-            if plan.rows.is_null() && has_int_key(build) {
+            if !plan.has_rows() && has_int_key(build) {
                 plan = sample_plan(heap, build.budget, sift_r3_bld_info_flags(info).is_concurrent)?;
             }
             build.split(info, &plan)?;

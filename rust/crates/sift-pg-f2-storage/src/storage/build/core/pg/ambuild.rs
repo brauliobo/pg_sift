@@ -52,7 +52,7 @@ struct IndexFacts {
     track_deletes: u64,
 }
 
-unsafe fn index_facts(index: &HostRel) -> Result<IndexFacts, SiftError> {
+fn index_facts(index: &HostRel) -> Result<IndexFacts, SiftError> {
     Ok(guard(|| unsafe {
         let columns = &*sift_col_rel(index.as_ptr()).cast::<CSiftColRel>();
         let schema_hash = (*columns.schema).hash;
@@ -63,7 +63,7 @@ unsafe fn index_facts(index: &HostRel) -> Result<IndexFacts, SiftError> {
     })?)
 }
 
-pub unsafe fn sift_r3_bld_ambuild_prelude_try(
+pub fn sift_r3_bld_ambuild_prelude_try(
     heap: &HostRel,
     index: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
@@ -88,7 +88,7 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
 }
 
 /// Reads what the index says before the build takes any row: its options, its connections and its scope.
-unsafe fn resolve_index(
+fn resolve_index(
     heap: &HostRel,
     index: &HostRel,
     info: &mut pg::IndexInfo,
@@ -123,7 +123,7 @@ unsafe fn resolve_index(
     })?)
 }
 
-pub unsafe fn sift_r3_bld_ambuild_setup_try<'r>(
+pub fn sift_r3_bld_ambuild_setup_try<'r>(
     heap: &'r HostRel,
     index: &'r HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
@@ -149,7 +149,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try<'r>(
 }
 
 /// Resolves the options that a sample decides, and says which the first flush still has to resolve.
-unsafe fn resolve_options(
+fn resolve_options(
     heap: &HostRel,
     index: &HostRel,
     concurrent: bool,
@@ -177,7 +177,7 @@ unsafe fn resolve_options(
 }
 
 /// Frees the sample and starts the scan of the heap.
-pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
+pub fn sift_r3_bld_ambuild_after_ranges_try(
     _index: &HostRel,
     sample_cx: sift_pg_base::pg::PgMemCtx<'_>,
     heap: &HostRel,
@@ -192,7 +192,7 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     })?)
 }
 
-pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
+pub fn sift_r3_bld_ambuild_epilogue_try(
     heap: &HostRel,
     index: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
@@ -225,7 +225,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
 
 /// Builds the scope summaries that the build has not written with the parts, and says whether the index has any and
 /// whether a standby holds back the blocks at the end of the relation.
-unsafe fn build_scopes(
+fn build_scopes(
     heap: &HostRel,
     index: &HostRel,
     concurrent: bool,
@@ -252,7 +252,7 @@ unsafe fn build_scopes(
 }
 
 /// Reports the build, installs change tracking and connects the index.
-unsafe fn finish_index(
+fn finish_index(
     heap: &HostRel,
     index: &HostRel,
     concurrent: bool,
@@ -288,7 +288,7 @@ unsafe fn finish_index(
     })?)
 }
 
-pub unsafe fn sift_r3_bld_ambuildempty_try(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_r3_bld_ambuildempty_try(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let f = sift_f2_rel(index.as_ptr());
         let facts = index_facts(index)?;

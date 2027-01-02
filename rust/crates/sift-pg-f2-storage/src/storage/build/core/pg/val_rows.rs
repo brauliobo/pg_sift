@@ -202,7 +202,7 @@ fn collect(candidates: &mut CCandidateRows, position: i64) -> Result<(), SiftErr
     })?)
 }
 
-pub unsafe fn sift_r3_val_cands_begin_try(
+pub fn sift_r3_val_cands_begin_try(
     payload_kb: c_int,
 ) -> Result<(pg::TupleDesc, *mut pg::Tuplestorestate), SiftError> {
     Ok(guard(|| unsafe {
