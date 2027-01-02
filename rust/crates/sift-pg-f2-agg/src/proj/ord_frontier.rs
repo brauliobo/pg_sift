@@ -14,7 +14,7 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartDesc, CSift
 use sift_pg_f2_storage::storage::build::scan::types::CF2Unit;
 use sift_pg_table::types::CPlanSnapshot;
 /* ---- Frontier walk_begin & partition_step ---- */
-pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
+pub(crate) fn sift_f2as_pg_frontier_walk_begin(
     rel: &HostRel,
     state: &ScanState,
     held: &CPlanSnapshot,

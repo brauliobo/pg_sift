@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_sort_slot_put(
         )
     }
 }
-pub(crate) unsafe fn sift_f2as_pg_ord_slab_seek(
+pub(crate) fn sift_f2as_pg_ord_slab_seek(
     ordered: &OrderedScan,
     cursor: &mut OrderedCursor,
     want: i64,
@@ -170,26 +170,26 @@ pub(crate) unsafe fn sift_f2as_pg_ord_slab_seek(
         Ok(())
     }
 }
-unsafe fn publish_tuple(scan: &sift_abi::HostIndexScan, slot: *mut *mut c_void, off: usize, tuple: *mut c_void) {
+unsafe fn publish_tuple(scan: &sift_abi::HostIndexScan, slot: &mut *mut c_void, off: usize, tuple: *mut c_void) {
+    *slot = tuple;
     unsafe {
-        *slot = tuple;
         scan.as_ptr().byte_add(off).cast::<*mut c_void>().write(tuple);
     }
 }
-unsafe fn form_tuple(
+fn form_tuple(
     scan: &sift_abi::HostIndexScan,
     index_only: bool,
     desc_off: usize,
-    vp: *const usize,
-    np: *const bool,
+    vp: &[usize],
+    np: &[bool],
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let desc = scan.as_ptr().byte_add(desc_off).cast::<*mut c_void>().read();
         let mut fr = expr::F2AsTupleForm {
             is_index: index_only,
             descriptor: desc.cast(),
-            values: crate::common::host_arg(vp),
-            nulls: np.cast_mut(),
+            values: crate::common::host_arg(vp.as_ptr()),
+            nulls: np.as_ptr().cast_mut(),
             ..Default::default()
         };
         pg_try(|eb| sift_f2as_tuple_form(&mut fr, eb))?;
@@ -238,9 +238,11 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
         let (vp, np) = if from_slab {
             let slot = &*slab_get.cast::<sift_abi::HostSlot>();
             returned_values(state, slot, &mut vals, &mut nulls)?;
-            (vals.as_ptr(), nulls.as_ptr())
+            (&vals[..], &nulls[..])
         } else {
-            (vals_in.cast::<usize>(), nulls_in)
+            let nret = state.nret.get().max(0) as usize;
+            let vp_ptr = vals_in.cast::<usize>();
+            (sift_pg_base::guard::opt_slice(vp_ptr, nret), sift_pg_base::guard::opt_slice(nulls_in, nret))
         };
         if ordered.itup_ok {
             if !ordered.itup.is_null() {
@@ -248,7 +250,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
             }
             {
                 let it = form_tuple(scan, true, layout.iscan_itupdesc, vp, np)?;
-                publish_tuple(scan, &raw mut ordered.itup, layout.iscan_itup, it);
+                publish_tuple(scan, &mut ordered.itup, layout.iscan_itup, it);
                 sift_pg_base::guard::copy_opt(scan.as_ptr().cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
         } else {
@@ -257,7 +259,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
             }
             {
                 let hit = form_tuple(scan, false, layout.iscan_hitupdesc, vp, np)?;
-                publish_tuple(scan, state.htup.as_ptr(), layout.iscan_hitup, hit);
+                publish_tuple(scan, &mut *state.htup.as_ptr(), layout.iscan_hitup, hit);
             }
             if !from_slab {
                 MemoryContextReset(ordered.rowcx);
@@ -328,7 +330,7 @@ pub unsafe extern "C" fn sift_f2_call_part_sink(
         r.accepted
     }
 }
-pub unsafe fn sift_r3_pg_scan_col_keys(index: &HostRel) -> Result<CColKeys, SiftError> {
+pub fn sift_r3_pg_scan_col_keys(index: &HostRel) -> Result<CColKeys, SiftError> {
     unsafe {
         let Some(r_rel) = private_relation(index)? else {
             return Ok(sift_pg_base::zero::FromZeros::new_zeroed());
@@ -474,7 +476,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
             if !htup.is_null() {
                 pfree(htup.cast());
             }
-            res = form_tuple(&*scan.cast(), false, pg_layout().iscan_hitupdesc, vals.as_ptr(), nulls.as_ptr())?;
+            res = form_tuple(&*scan.cast(), false, pg_layout().iscan_hitupdesc, &vals, &nulls)?;
             state.htup.set(res.cast());
             drop(_old_mcxt);
             Ok(())

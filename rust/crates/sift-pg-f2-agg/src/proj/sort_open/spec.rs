@@ -169,7 +169,8 @@ impl SortSpec {
 
     /// # Safety
     /// `plan` must be a list that [`pack`](Self::pack) made, and it must outlive the result.
-    pub(crate) unsafe fn unpack(plan: *mut List) -> Result<Self, SiftError> {
+    pub(crate) fn unpack(plan: Option<&List>) -> Result<Self, SiftError> {
+        let plan = plan.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
         // SAFETY: the caller upholds it.
         let (ints, nodes) = unsafe {
             let nodes = pg::foreach::<Node>(plan).collect::<Vec<_>>();

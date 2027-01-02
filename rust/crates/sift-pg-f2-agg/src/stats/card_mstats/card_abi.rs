@@ -10,7 +10,7 @@ use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 /// C-ABI mirror of `CardRel` (`src/col/f2/agg/card_int.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CCardRel {
+pub(crate) struct CCardRel {
     pub ncols: c_int,
     pub timed: bool,
     pub schema_hash: u32,

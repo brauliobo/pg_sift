@@ -31,11 +31,10 @@ const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
     (d.flags & flag) != 0 && d.time_min[slot as usize] <= d.time_max[slot as usize]
 }
 #[inline]
-unsafe fn scan_rest_into_topk(
+fn scan_rest_into_topk(
     s: &mut SortScan,
     heap: &mut HeapRows,
-    skip: *const u64,
-    nskip: c_int,
+    skip: &[u64],
     leaves: &[c_int],
     nleaves: c_int,
 ) -> Result<bool, SiftError> {
@@ -44,8 +43,8 @@ unsafe fn scan_rest_into_topk(
         sift_r3_pg_sort_scan_rest(
             &*sink.scan.h,
             sink.scan.cv.plan.cast(),
-            skip,
-            nskip,
+            skip.as_ptr(),
+            skip.len() as c_int,
             leaves,
             nleaves,
             take_rest_row,
@@ -152,7 +151,7 @@ fn drain_parts_topk(
                         &*s.ctx_storage,
                         i,
                         srv.serve,
-                        matches.first().map_or(ptr::null(), |link| ptr::from_ref(link).cast()),
+                        matches.first().map(|link| &*ptr::from_ref(link).cast()),
                     )?;
                     for proj_gen in generations {
                         let read = sift_r3_pg_sort_open_read(&*s.src_ptr, proj_gen)?;
@@ -206,7 +205,7 @@ fn open_part_streams(
             &*s.ctx_storage,
             i,
             srv.serve,
-            matches.first().map_or(ptr::null(), |link| ptr::from_ref(link).cast()),
+            matches.first().map(|link| &*ptr::from_ref(link).cast()),
         )?;
         for proj_gen in generations {
             let read = sift_r3_pg_sort_open_read(&*s.src_ptr, proj_gen)?;
@@ -370,7 +369,7 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
         s.stats.nbase = s.cv.nbase - nskip;
         if drain_topk {
             s.merge = Some(Merge::new(order, q.limit, 1));
-            if !scan_rest_into_topk(s, heap, skip, nskip, &leaves, nleaves)? {
+            if !scan_rest_into_topk(s, heap, sift_pg_base::guard::opt_slice(skip, nskip.max(0) as usize), &leaves, nleaves)? {
                 return Ok(false);
             }
             if !drain_parts_topk(s, heap, q, &preds_vec, nproj, first_kind)? {
@@ -396,7 +395,7 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
         }
         host_mcxt_delete(s.seek_cx)?;
         s.seek_cx = ptr::null_mut();
-        if !scan_rest_into_topk(s, heap, skip, nskip, &leaves, nleaves)? {
+        if !scan_rest_into_topk(s, heap, sift_pg_base::guard::opt_slice(skip, nskip.max(0) as usize), &leaves, nleaves)? {
             return Ok(false);
         }
         s.add_kept(heap)?;

@@ -209,15 +209,15 @@ pub(crate) struct RestSink<'a> {
 }
 
 impl RestSink<'_> {
-    unsafe fn take(&mut self, tid: u64, row: *const CSiftCell) -> Result<(), SiftError> {
+    fn take(&mut self, tid: u64, row: &[CSiftCell]) -> Result<(), SiftError> {
         let scan = &mut *self.scan;
-        // SAFETY: the caller passes a row with the cells of all columns.
+        // SAFETY: `row` holds the cells of all store columns.
         unsafe {
-            let filter = scan.test_rest || !ProjectionRow::new(&scan.hv.preds, row).decidable();
+            let filter = scan.test_rest || !ProjectionRow::new(&scan.hv.preds, row.as_ptr()).decidable();
             if (filter || !scan.hv.heap.is_null()) && !self.heap.accepts(None, tid, filter)? {
                 return Ok(());
             }
-            let row = SortedRow::new(tid, row, scan.hv.store_ncols.max(0) as usize);
+            let row = SortedRow::new(tid, row.as_ptr(), row.len());
             scan.rest_over |= !scan.rest.as_mut().map_or(Ok(false), |rest| rest.add(row, false))?;
         }
         scan.stats.nrest_rows += 1;
@@ -226,11 +226,12 @@ impl RestSink<'_> {
 }
 
 pub(crate) unsafe extern "C" fn take_rest_row(sink: *mut c_void, tid: u64, row: *const CSiftCell) {
-    // SAFETY: `scan_rest_into_topk` passes its sink.
+    // SAFETY: `scan_rest_into_topk` passes its sink and a row with all store columns.
     let sink = unsafe { &mut *sink.cast::<RestSink<'_>>() };
     if sink.err.is_none() {
-        // SAFETY: the scan passes a row with the cells of all columns.
-        sink.err = unsafe { sink.take(tid, row) }.err();
+        let ncols = sink.scan.hv.store_ncols.max(0) as usize;
+        let row = unsafe { sift_pg_base::guard::opt_slice(row, ncols) };
+        sink.err = sink.take(tid, row).err();
     }
 }
 fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {

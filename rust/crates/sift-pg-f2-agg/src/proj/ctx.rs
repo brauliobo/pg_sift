@@ -359,7 +359,7 @@ pub(crate) fn sift_r3_pg_proj_key_fill_vals(
         res
     }
 }
-pub(crate) unsafe fn probe_first_granule(
+pub(crate) fn probe_first_granule(
     heap: &HostRel,
     base: &HostRel,
     snap: Option<&sift_abi::HostSnap>,

@@ -54,14 +54,14 @@ fn col_def_is_wide(d: &CColDef) -> bool {
         )
         || (d.store == SIFT_COLS_STR && matches!(d.r#type, SIFT_COLT_BYTEA | SIFT_COLT_UUID))
 }
-unsafe fn f2as_range_col(
+fn f2as_range_col(
     agg_input: &CSiftAggInput,
     schema: &CSiftColSchema,
-    first: *const c_int,
-    n: *const c_void,
+    first: &[c_int],
+    n: Option<&sift_abi::PgNode>,
 ) -> Result<*const CColDef, SiftError> {
     unsafe {
-        let nr = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(n).as_ref())?;
+        let nr = crate::scan::zones_dyn::read_node(n)?;
         if nr.kind != 3 {
             return Ok(ptr::null());
         }
@@ -74,7 +74,7 @@ unsafe fn f2as_range_col(
         let is_table = agg_input.is_table;
         for a in 0..agg_input.nkeys.max(0) as usize {
             let ka: i32 = if is_table { (a + 1) as i32 } else { i32::from(agg_input.keys[a]) };
-            let fa = *first.add(a + 1);
+            let fa = first[a + 1];
             if ka == nr.attribute && fa >= 0 {
                 let d = schema.cols_ptr().add(fa as usize);
                 return Ok(if is_table || col_def_is_range_shape(&*d) { d } else { ptr::null() });
@@ -133,7 +133,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                     return Ok(false);
                 }
                 let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
-                let Some(d) = f2as_range_col(agg_input, schema, first, farg0)?.as_ref() else {
+                let first_sl = opt_slice(first, agg_input.nkeys.max(0) as usize + 1);
+                let Some(d) = f2as_range_col(agg_input, schema, first_sl, farg0.cast::<sift_abi::PgNode>().as_ref())?.as_ref() else {
                     return Ok(false);
                 };
                 let upper = ar.identifier == F_UPPER_ANYRANGE;
@@ -167,7 +168,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 out_ref.range_type = range_type;
                 return Ok(true);
             }
-            let d_ptr = f2as_range_col(agg_input, schema, first, arg)?;
+            let first_sl = opt_slice(first, agg_input.nkeys.max(0) as usize + 1);
+            let d_ptr = f2as_range_col(agg_input, schema, first_sl, arg.cast::<sift_abi::PgNode>().as_ref())?;
             let Some(d) = d_ptr.as_ref() else {
                 return Ok(false);
             };
@@ -227,8 +229,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         Ok(false)
     }
 }
-unsafe fn f2as_sample_admits(
-    view: *mut c_void,
+fn f2as_sample_admits(
+    view: &mut sift_abi::handles::SiftCardStatsView,
     schema: &CSiftColSchema,
     test: &CSiftColPrune,
     g: u32,
@@ -241,7 +243,7 @@ unsafe fn f2as_sample_admits(
                 index: col,
                 column: col - i32::from((*d).lane),
                 sample: g,
-                view: view.cast(),
+                view: ptr::from_mut(view).cast(),
                 predicates: d.cast_mut().cast(),
                 spec: crate::common::host_arg(core::ptr::from_ref(pred)),
                 ..Default::default()
@@ -302,7 +304,7 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const si
                 let mut keep = 0u32;
                 'sample: for g in 0..ns {
                     for t in &tests[..n] {
-                        if !f2as_sample_admits(cv.view.cast(), schema, t, g)? {
+                        if !f2as_sample_admits(&mut *cv.view.cast(), schema, t, g)? {
                             continue 'sample;
                         }
                     }

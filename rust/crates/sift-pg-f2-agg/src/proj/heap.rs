@@ -66,10 +66,7 @@ impl HeapRows {
         unsafe { &*self.slot.cast() }
     }
 
-    /// # Safety
-    /// Call it in a guard, with a live slot of this table.
-    unsafe fn fetch(&self, addr: u64, slot: *mut TupleTableSlot) -> bool {
-        // SAFETY: the caller upholds it.
+    fn fetch(&self, addr: u64, slot: &mut TupleTableSlot) -> bool {
         unsafe {
             let ip_blkid = BlockIdData { bi_hi: (addr >> 32) as u16, bi_lo: (addr >> 16) as u16 };
             let mut tid = ItemPointerData { ip_blkid, ip_posid: addr as u16 };
@@ -112,7 +109,7 @@ impl HeapRows {
         // SAFETY: the kept rows are owned here, and the guard catches an error.
         let row = memory.switch(|| {
             guard(|| unsafe {
-                if !self.fetch(addr, self.slot) || (filter && !self.passes()) {
+                if !self.fetch(addr, &mut *self.slot) || (filter && !self.passes()) {
                     return None;
                 }
                 if let Some((_, old)) = old {
@@ -163,7 +160,7 @@ impl HeapRows {
         let direct = to.same_kind(self.slot());
         let into = if direct { to } else { self.slot() };
         // SAFETY: the slot keeps rows as the table does, and the guard catches an error.
-        let found = guard(|| unsafe { self.fetch(addr, into.as_ptr().cast()) })?;
+        let found = guard(|| self.fetch(addr, unsafe { &mut *into.as_ptr().cast::<TupleTableSlot>() }))?;
         if found && !direct {
             to.copy_from(into)?;
         }

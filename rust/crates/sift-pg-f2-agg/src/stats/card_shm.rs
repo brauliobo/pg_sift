@@ -173,11 +173,11 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
     }
     if empty >= 0 { empty } else { (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as i32 }
 }
-pub(crate) unsafe fn card_shm_make_key_impl(
+pub(crate) fn card_shm_make_key_impl(
     rel: &HostRel,
-    cr: *const c_void,
+    cr: &crate::stats::card_mstats::CCardRel,
     is_table: bool,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: &crate::stats::card_mstats::CSiftPlanSnapshot,
     has_l0: bool,
     out: &mut CCardShmKey,
 ) -> Result<bool, SiftError> {
@@ -192,8 +192,8 @@ pub(crate) unsafe fn card_shm_make_key_impl(
         let mut total_parts = 0u32;
         sift_f2e_pg_card_shm_make_key_inputs(
             rel.as_ptr(),
-            cr,
-            plan,
+            ptr::from_ref(cr).cast(),
+            ptr::from_ref(plan).cast(),
             &mut slabs_in_mem,
             &mut ncols,
             &mut timed,

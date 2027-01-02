@@ -23,7 +23,6 @@ use crate::proj::node;
 use crate::proj::sort_ios::sift_r3_rs_sort_bound_fixed;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BYTEAOID, NUMERICOID};
 use sift_abi::{HostRel, SiftStatus};
@@ -41,7 +40,7 @@ use sift_pg_base::pg::{PgError, entry, guard};
 use sift_pg_f2_scope::preagg::proj_build::sift_proj_columns_of_store;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_sys::pg::{self, PlannerInfo, RangeTblEntry, RelOptInfo, ScanKeyData, set_rel_pathlist_hook_type};
+use sift_pg_sys::pg::{self, PlannerInfo, RangeTblEntry, RelOptInfo, set_rel_pathlist_hook_type};
 
 unsafe extern "C-unwind" {
     fn sift_add_path(rel: *mut RelOptInfo, path: *mut pg::Path);
@@ -161,17 +160,20 @@ fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, Sif
         return Ok(false);
     }
     unsafe {
-        if !sift_r3_rs_sort_bound_fixed(sh.limit_count)? || !sift_r3_rs_sort_bound_fixed(sh.limit_offset)? {
+        if !sift_r3_rs_sort_bound_fixed(sh.limit_count.cast::<sift_abi::PgNode>().as_ref())?
+            || !sift_r3_rs_sort_bound_fixed(sh.limit_offset.cast::<sift_abi::PgNode>().as_ref())?
+        {
             return Ok(false);
         }
         Ok(limit_rows(root)? > 0)
     }
 }
-unsafe fn shape_ok(
+fn shape_ok(
     root: PgRef<'_, PlannerInfo>,
     rel: &sift_abi::HostRel,
-    rte: *mut sift_abi::PgNode,
+    rte: Option<&mut sift_abi::PgNode>,
 ) -> Result<Option<CPgSortShape>, SiftError> {
+    let rte = rte.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let sh = sift_pg_ps_shape(root.as_ptr().cast(), rel.as_ptr(), rte);
         if !sh.base_ok {
@@ -214,9 +216,15 @@ impl SortPlanCtx<'_> {
             if self.ix.is_null() { &[][..] } else { unsafe { opt_slice(self.ix_keys, self.ix_ncols.max(0) as usize) } };
         sort_plan_store_att(self.ix.is_null(), natts, keys, attno)
     }
-    unsafe fn add_order(&mut self, pk: *const c_void) -> Result<bool, SiftError> {
+    fn add_order(&mut self, pk: &sift_abi::PgNode) -> Result<bool, SiftError> {
         unsafe {
-            let Some(ok) = sift_pg_ps_order_key(self.root.as_ptr().cast(), self.rel.cast(), self.heap, pk)? else {
+            let Some(ok) = sift_pg_ps_order_key(
+                self.root.as_ptr().cast(),
+                self.rel.cast(),
+                self.heap,
+                ptr::from_ref(pk).cast(),
+            )?
+            else {
                 return Ok(false);
             };
             let att = self.store_att(ok.att);
@@ -267,9 +275,9 @@ impl SortPlanCtx<'_> {
             self.kept.clear();
             let picked = sift_r3_pg_proj_am_pick(
                 &*self.derived.cast(),
-                ptr::addr_of!(self.binding).cast(),
-                ptr::addr_of!(self.cols).cast(),
-                ptr::addr_of_mut!(self.derived_spec).cast(),
+                &self.binding,
+                &self.cols,
+                &mut self.derived_spec,
                 self.sh.tuples,
                 &mut self.base_rows,
             )?;
@@ -277,8 +285,8 @@ impl SortPlanCtx<'_> {
                 return Ok(false);
             }
             self.kept = sift_proj_spec_uses(&self.derived_spec, &self.cols);
-            for pk in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.query_pathkeys.cast()) {
-                if !self.add_order(pk)? {
+            for pk in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.sh.query_pathkeys.cast()) {
+                if !self.add_order(&*pk)? {
                     return Ok(false);
                 }
             }
@@ -289,10 +297,8 @@ impl SortPlanCtx<'_> {
             let owner_td = rel_descr(&*self.owner.cast())?;
             let Some(preds) = sift_r3_rs_proj_preds_of_keys(
                 &*self.store,
-                owner_td.cast(),
-                keys.as_ptr().cast(),
-                keys.len() as c_int,
-                size_of::<ScanKeyData>(),
+                owner_td.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                &keys,
                 &*sift_host_current_mcxt(),
             )?
             else {
@@ -394,16 +400,18 @@ unsafe extern "C-unwind" fn offer_paths(
         }
         entry::run(ptr::null_mut(), || {
             planning(root, |plan| {
-                Ok(plan.given(rel).map_or(Ok(()), |rel| add_projection_paths(plan, rel, rte.cast()))?)
+                Ok(plan.given(rel).map_or(Ok(()), |rel| {
+                    add_projection_paths(plan, rel, rte.cast::<sift_abi::PgNode>().as_mut())
+                })?)
             })
         });
     }
 }
 
-unsafe fn add_projection_paths(
+fn add_projection_paths(
     plan: Planning<'_>,
     rel: PgRef<'_, RelOptInfo>,
-    rte: *mut sift_abi::PgNode,
+    rte: Option<&mut sift_abi::PgNode>,
 ) -> Result<(), SiftError> {
     unsafe {
         let am = (*(crate::host().sift_catalog)()).proj_am;
@@ -495,7 +503,7 @@ unsafe fn add_projection_paths(
                     ctx.ix = if ctx.owner.is_null() || ctx.owner == heap.cast() {
                         ptr::null_mut()
                     } else {
-                        sift_r3_pg_proj_am_base_index(&*rel.cast(), ctx.owner.cast())?
+                        sift_r3_pg_proj_am_base_index(&*rel.cast(), &*ctx.owner.cast())?
                     };
                     if !ctx.ix.is_null() {
                         let (mut keys, mut index) = (ptr::null_mut(), ctx.ix);
@@ -552,7 +560,7 @@ unsafe fn add_projection_paths(
             closed(loop_res, pp_table_close(heap.cast(), NO_LOCK))?;
         }
         if !node::offered(&*rel.cast()) {
-            sift_r3_pg_proj_index_advice(root.cast(), &*rel.cast(), sh.rte_relid)?;
+            sift_r3_pg_proj_index_advice(&mut *root.cast(), &*rel.cast(), sh.rte_relid)?;
         }
         Ok(())
     }

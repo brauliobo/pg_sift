@@ -1,12 +1,11 @@
 use crate::proj::sort::sift_r3_pg_sort_bound_fixed;
-use core::ffi::c_void;
 use sift_host::SiftError;
 
 pub const SORT_IOS_MAX: usize = 8;
 
-pub(crate) unsafe fn sift_r3_rs_sort_bound_fixed(e: *const c_void) -> Result<bool, SiftError> {
-    if e.is_null() {
+pub(crate) fn sift_r3_rs_sort_bound_fixed(e: Option<&sift_abi::PgNode>) -> Result<bool, SiftError> {
+    let Some(e) = e else {
         return Ok(true);
-    }
-    unsafe { sift_r3_pg_sort_bound_fixed(e) }
+    };
+    sift_r3_pg_sort_bound_fixed(e)
 }

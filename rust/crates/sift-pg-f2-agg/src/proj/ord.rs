@@ -47,22 +47,24 @@ use sift_pg_table::col_am::preds::sift_col_preds_keep;
 fn xtime_pair(a: u32, b: u32) -> bool {
     matches!((a, b), (1082, 1114 | 1184) | (1114, 1082 | 1184) | (1184, 1082 | 1114))
 }
-unsafe fn f2as_row_bound_err(
-    r_rel: *const CSiftColRelPrefix,
+fn f2as_row_bound_err(
+    r_rel: &CSiftColRelPrefix,
     f_rel: &sift_pg_table::types::CSiftF2Rel,
-    desc: *mut sift_abi::PgTupleDesc,
+    desc: &mut sift_abi::PgTupleDesc,
     rk: &ScanKeyData,
     bound: &mut crate::scan::layout::RowBound,
     lead: &mut sift_pg_col::host::types::CColPred,
-    lead_val: *mut sift_pg_col::host::types::CColValue,
+    lead_val: &mut sift_pg_col::host::types::CColValue,
 ) -> Result<bool, SiftError> {
+    let desc = ptr::from_mut(desc);
+    let lead_val = ptr::from_mut(lead_val);
     unsafe {
         let op = rk.sk_strategy;
         if op < BTLESS || op > BTGREATER || op == BTEQUAL {
             return Ok(false);
         }
         let sub = rk.sk_argument as *const ScanKeyData;
-        let first: *const c_int = (&*r_rel).first;
+        let first: *const c_int = r_rel.first;
         let mut n = 0usize;
         let mut m = sub;
         loop {
@@ -119,7 +121,7 @@ unsafe fn f2as_row_bound_err(
         Ok(true)
     }
 }
-pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: &ScanState) -> Result<(), SiftError> {
+pub(crate) fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: &ScanState) -> Result<(), SiftError> {
     unsafe {
         let index_scan = &mut *scan.as_ptr().cast::<IndexScanDescData>();
         let idx_rel = index_scan.indexRelation;
@@ -228,13 +230,13 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: 
             let lv = call_eb(|eb| f2_palloc_in(scx, 48, false, eb))?;
             let np = state.npred.get();
             if f2as_row_bound_err(
-                r_rel.cast(),
+                &*r_rel.cast(),
                 &*f_rel.cast(),
-                itupdesc.cast(),
+                &mut *itupdesc.cast(),
                 &*row,
                 &mut *state.rowcmp[nrowcmp as usize].as_ptr(),
                 &mut *preds.cast::<sift_pg_col::host::types::CColPred>().add(np as usize),
-                lv.cast(),
+                &mut *lv.cast(),
             )? {
                 state.npred.set(np + 1);
                 state.nrowcmp.set(nrowcmp + 1);

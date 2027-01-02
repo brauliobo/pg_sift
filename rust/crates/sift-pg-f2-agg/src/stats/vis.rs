@@ -114,7 +114,7 @@ impl VisMap {
         for from in (lo..=hi).step_by(0x1_0000) {
             let to = hi.min(from.saturating_add(0xFFFF));
             let vmbuf = &mut self.0.vmbuf;
-            if !guard(|| (from..=to).all(|blk| unsafe { page_all_visible(heap, blk, vmbuf) }))? {
+            if !guard(|| (from..=to).all(|blk| page_all_visible(heap, blk, vmbuf)))? {
                 return Ok(false);
             }
             check_interrupts()?;
@@ -135,9 +135,7 @@ impl VisMap {
     }
 }
 
-/// # Safety
-/// Runs in a guard. `heap` is an open heap, and `vmbuf` is 0 or a page of its map that this backend has pinned.
-unsafe fn page_all_visible(heap: &HostRel, blk: u32, vmbuf: &mut c_int) -> bool {
+fn page_all_visible(heap: &HostRel, blk: u32, vmbuf: &mut c_int) -> bool {
     let status = unsafe { pg::visibilitymap_get_status(heap.as_ptr().cast(), blk, vmbuf) };
     i32::from(status) & pg::VISIBILITYMAP_ALL_VISIBLE != 0
 }
@@ -184,7 +182,7 @@ pub struct VetPage<'a> {
 ///
 /// # Safety
 /// The relations and the snapshot of `vet` and the index of `guard` are open.
-pub unsafe fn vet_row(
+pub fn vet_row(
     vet: &mut CSiftAggVet,
     part: &mut CSiftVisF2Guard,
     page: VetPage<'_>,
@@ -194,7 +192,7 @@ pub unsafe fn vet_row(
     if blk != *page.blk {
         *page.blk = blk;
         *page.visible = unsafe { pg_snapshot_is_mvcc(vet.snap.as_ref()) }
-            && guard(|| unsafe { page_all_visible(&*vet.heap, blk, &mut vet.vmbuf) })?
+            && guard(|| page_all_visible(unsafe { &*vet.heap }, blk, &mut vet.vmbuf))?
             && is_current(part)?;
     }
     if *page.visible {

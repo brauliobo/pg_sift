@@ -35,8 +35,8 @@ pub struct PartDead {
     pub pend: *const c_void,
     pub guard: CSiftVisF2Guard,
 }
-pub(crate) unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void) -> Result<bool, SiftError> {
-    let mut r = expr::F2AsImmutable { expression: crate::common::host_arg(e), ..Default::default() };
+pub(crate) fn sift_r3_pg_sort_bound_fixed(e: &sift_abi::PgNode) -> Result<bool, SiftError> {
+    let mut r = expr::F2AsImmutable { expression: crate::common::host_arg(ptr::from_ref(e)), ..Default::default() };
     pg_try(|eb| unsafe { sift_f2as_immutable(&mut r, eb) })?;
     Ok(r.immutable)
 }
@@ -186,11 +186,11 @@ pub(crate) fn sift_r3_pg_sort_pps_fill_want(part_spec: &CSiftProjPartSpec, leave
         }
     }
 }
-pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
+pub(crate) fn sift_r3_pg_sort_part_dead_new(
     proj_ctx: &CSiftAggProjCtx,
     i: c_int,
     serve: u8,
-    link: *const sift_pg_agg_exec::f2_proj::CSiftProjLink,
+    link: Option<&sift_pg_agg_exec::f2_proj::CSiftProjLink>,
 ) -> Result<(*mut PartDead, *mut CSiftVisF2Guard), SiftError> {
     unsafe {
         let d_ptr = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<PartDead>(), true, eb))?.cast::<PartDead>();
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
             } else {
                 ptr::null()
             };
-            if !sift_proj_dv_unchanged(&*part_i.cast(), (!link.is_null()).then(|| &*link.cast())) {
+            if !sift_proj_dv_unchanged(&*part_i.cast(), link.map(|l| &*ptr::from_ref(l).cast())) {
                 d.dv_dead = crate::proj::host::sift_r3_pg_host_dv_dead(&*proj_ctx.h, &proj_ctx.base, i)?;
             }
         }

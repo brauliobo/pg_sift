@@ -28,16 +28,16 @@ pub(super) fn rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> {
     Ok(unsafe { pp_relation_get_descr(rel.as_ptr().cast()) }?.cast())
 }
 #[inline]
-unsafe fn ps_node(n: *const c_void, strip: bool) -> CPgNodeView {
+fn ps_node(n: Option<&sift_abi::PgNode>, strip: bool) -> CPgNodeView {
+    let mut v = CPgNodeView::default();
     unsafe {
-        let mut v = CPgNodeView::default();
-        sift_pg_pp_node_view(n, strip, &mut v);
-        v
+        sift_pg_pp_node_view(n.map_or(ptr::null(), ptr::from_ref).cast(), strip, &mut v);
     }
+    v
 }
 #[inline]
-unsafe fn ps_rel_var(relid: c_int, n: *const c_void) -> Option<(i16, u32)> {
-    let v = unsafe { ps_node(n, true) };
+fn ps_rel_var(relid: c_int, n: Option<&sift_abi::PgNode>) -> Option<(i16, u32)> {
+    let v = ps_node(n, true);
     (v.kind == 5 && v.varno == relid && v.varlevelsup == 0 && v.subkind > 0).then_some((v.subkind as i16, v.typid))
 }
 enum QualKey {
@@ -45,24 +45,24 @@ enum QualKey {
     Residual,
     Key(FilterKey),
 }
-unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const c_int) -> Result<QualKey, SiftError> {
+fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: &mut sift_abi::PgNode, att_first: &[c_int]) -> Result<QualKey, SiftError> {
     unsafe {
-        let mut cvf = leaf::custom_scan::ContainVolatileFunctions::new(ri);
+        let mut cvf = leaf::custom_scan::ContainVolatileFunctions::new(ptr::from_mut(ri).cast());
         sift_pg_base::pg::error::pg_try(|eb| cvf.call(eb))?;
         if !cvf.flag0 {
             return Ok(QualKey::Reject);
         }
         let clause = cvf.arg0;
-        let cv = ps_node(clause, false);
+        let cv = ps_node(clause.cast::<sift_abi::PgNode>().as_ref(), false);
         if cv.kind == 3 {
             if cv.flag {
                 return Ok(QualKey::Residual);
             }
-            let Some((ha, typid)) = ps_rel_var(ctx.sh.relid, cv.inner) else {
+            let Some((ha, typid)) = ps_rel_var(ctx.sh.relid, cv.inner.cast::<sift_abi::PgNode>().as_ref()) else {
                 return Ok(QualKey::Residual);
             };
             let att = ctx.store_att(ha);
-            if att <= 0 || *att_first.add(att as usize) < 0 {
+            if att <= 0 || att_first.get(att as usize).copied().unwrap_or(-1) < 0 {
                 return Ok(QualKey::Residual);
             }
             let nf = SK_ISNULL | if cv.subkind == 0 { SK_SEARCHNULL } else { SK_SEARCHNOTNULL };
@@ -82,8 +82,8 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
             let mut l0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast_const();
             let mut r0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr().cast_const();
             let mut op = cv.opno;
-            let lv = ps_node(l0, false);
-            let rv = ps_node(r0, false);
+            let lv = ps_node(l0.cast::<sift_abi::PgNode>().as_ref(), false);
+            let rv = ps_node(r0.cast::<sift_abi::PgNode>().as_ref(), false);
             if lv.kind == 6 && rv.kind != 6 {
                 core::mem::swap(&mut l0, &mut r0);
                 op = pp_expr_commutator(op)?;
@@ -107,7 +107,7 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
         let (is_const, r_ok) = if synth_bool {
             (true, true)
         } else {
-            let rv = ps_node(r, false);
+            let rv = ps_node(r.cast::<sift_abi::PgNode>().as_ref(), false);
             if rv.kind == 6 {
                 (true, !rv.flag)
             } else if rv.kind == 7 && rv.subkind == PARAM_EXTERN {
@@ -119,7 +119,7 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
         if !r_ok {
             return Ok(QualKey::Residual);
         }
-        let Some((ha, _)) = ps_rel_var(ctx.sh.relid, l) else {
+        let Some((ha, _)) = ps_rel_var(ctx.sh.relid, l.cast::<sift_abi::PgNode>().as_ref()) else {
             return Ok(QualKey::Residual);
         };
         let r_typid = if synth_bool {
@@ -131,7 +131,7 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
             ty
         };
         let att = ctx.store_att(ha);
-        if att <= 0 || *att_first.add(att as usize) < 0 {
+        if att <= 0 || att_first.get(att as usize).copied().unwrap_or(-1) < 0 {
             return Ok(QualKey::Residual);
         }
         let Some((st, func)) = ps_op_strategy(opno)? else {
@@ -159,16 +159,17 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
 impl SortPlanCtx<'_> {
     pub(super) fn compile_quals(&mut self) -> Result<bool, SiftError> {
         unsafe {
-            let (_, att_first, _, _) = store_fields(&*self.store);
+            let (natts, att_first, _, _) = store_fields(&*self.store);
+            let att_first = sift_pg_base::guard::opt_slice(att_first, (natts.max(0) as usize) + 1);
             let owner_td = rel_descr(&*self.owner.cast())?;
             let mut residual: *mut c_void = ptr::null_mut();
-            for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.baserestrictinfo.cast()) {
+            for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.sh.baserestrictinfo.cast()) {
                 let mut accepted = false;
-                match qual_key_of(self, ri, att_first)? {
+                match qual_key_of(self, &mut *ri, att_first)? {
                     QualKey::Reject => return Ok(false),
                     QualKey::Residual => {}
                     QualKey::Key(key) => {
-                        let leaf = *att_first.add(key.att as usize) as usize;
+                        let leaf = att_first[key.att as usize] as usize;
                         if self.kept.is_empty() || self.kept[leaf] {
                             let (scan_key, _) = key.scan_key(None)?;
                             accepted = sift_r3_rs_proj_pred_of_key(
@@ -185,7 +186,7 @@ impl SortPlanCtx<'_> {
                     }
                 }
                 if !accepted {
-                    if !ps_pred_implied_by(self.derived, self.ix, ri)? {
+                    if !ps_pred_implied_by(self.derived, self.ix, ri.cast())? {
                         residual = pg_lappend(residual.cast(), ri.cast())?.cast();
                     }
                 }

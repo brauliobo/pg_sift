@@ -10,7 +10,7 @@ use super::sort_open::{
 use crate::common::call_eb;
 use crate::leaf::ops::pp_f2_store_open_owner;
 use crate::preagg::core::abi::CSiftAggProjHost;
-use core::{ffi::CStr, mem::size_of, ptr};
+use core::{ffi::CStr, ptr};
 use sift_abi::{HostMemCtx, HostRel, HostSlot, PgCustomScanState, PgExplainState};
 use sift_host::SiftError;
 use sift_pg_agg_plan::ile::keys_src::sift_agg_source_enter;
@@ -36,7 +36,7 @@ pub(crate) static PATH: PathMethods = PathMethods::new::<ProjectionScan>(Project
 /// The projection that the plan node reads, or zero when it is another kind of node.
 pub fn projection_of(plan: &CustomScan) -> Result<Oid, SiftError> {
     // SAFETY: `ProjectionScan::plan` made the node from a packed path.
-    if SCAN.made(plan) { Ok(unsafe { SortSpec::unpack(plan.custom_private)? }.derived) } else { Ok(0) }
+    if SCAN.made(plan) { Ok(SortSpec::unpack(unsafe { plan.custom_private.as_ref() })?.derived) } else { Ok(0) }
 }
 
 /// Whether the relation has a path of this node.
@@ -108,10 +108,8 @@ impl ProjectionScan {
         unsafe {
             let preds = sift_r3_rs_proj_preds_of_keys(
                 &*self.store,
-                (*owner).rd_att.cast(),
-                keys.as_ptr().cast(),
-                nkeys,
-                size_of::<ScanKeyData>(),
+                (*owner).rd_att.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                keys,
                 memory,
             )?;
             let Some(preds) = preds else {
@@ -332,7 +330,7 @@ impl CustomNode for ProjectionScan {
 
     fn slots(plan: &CustomScan) -> Result<Slots, PgError> {
         // SAFETY: `plan_path` made the node from a packed path.
-        let spec = unsafe { SortSpec::unpack(plan.custom_private)? };
+        let spec = SortSpec::unpack(unsafe { plan.custom_private.as_ref() })?;
         Ok(match spec {
             SortSpec { stored: Some(_), .. } => Slots::Virtual,
             SortSpec { index: 0, .. } => Slots::Table(sift_f2_slot_ops()),
@@ -342,7 +340,7 @@ impl CustomNode for ProjectionScan {
 
     fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
         // SAFETY: as in `slots`.
-        let spec = unsafe { SortSpec::unpack(node.plan().custom_private)? };
+        let spec = SortSpec::unpack(unsafe { node.plan().custom_private.as_ref() })?;
         // SAFETY: the planner locked the relations of the plan, and the guard catches an error.
         let (index, derived) = guard(|| unsafe {
             let open = |oid| if oid == 0 { ptr::null_mut() } else { pg::index_open(oid, AccessShareLock) };
@@ -427,7 +425,7 @@ impl CustomNode for ProjectionScan {
 impl PlanPath for ProjectionScan {
     fn plan<'a>(path: &ChosenPath<'a>) -> Result<&'a mut CustomScan, PgError> {
         // SAFETY: the planner hook packed the private data of the path.
-        let spec = unsafe { SortSpec::unpack(path.path().custom_private)? };
+        let spec = SortSpec::unpack(unsafe { path.path().custom_private.as_ref() })?;
         for oid in [spec.index, spec.derived].into_iter().filter(|&oid| oid != 0) {
             path.depends_on(oid)?;
         }

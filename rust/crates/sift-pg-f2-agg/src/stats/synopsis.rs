@@ -274,12 +274,13 @@ pub(crate) fn synopsis_load_meta_view_impl(
         v
     }
 }
-unsafe fn load_synopsis_tail(
+fn load_synopsis_tail(
     rel: &HostRel,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: Option<&sift_abi::handles::SiftPlanSnapshot>,
     schema_hash: u32,
     ncols: u32,
 ) -> Result<Option<(Box<CSiftColPlanSynopsis>, CSynMetaInfo, CSynPlanInfo, u64)>, SiftError> {
+    let plan = plan.map_or(ptr::null(), ptr::from_ref).cast();
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
@@ -291,9 +292,9 @@ unsafe fn load_synopsis_tail(
         Ok(decoded.then_some((syn, mi, pi, live)))
     }
 }
-pub(crate) unsafe fn synopsis_load_view_impl(
+pub(crate) fn synopsis_load_view_impl(
     rel: &HostRel,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: &crate::stats::card_mstats::CSiftPlanSnapshot,
     schema_hash: u32,
     ncols: u32,
     timed: bool,
@@ -302,7 +303,8 @@ pub(crate) unsafe fn synopsis_load_view_impl(
     card_cx: &sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let Some((syn, mi, pi, live)) = load_synopsis_tail(rel, plan, schema_hash, ncols)? else {
+        let snap = ptr::from_ref(plan).cast::<sift_abi::handles::SiftPlanSnapshot>().as_ref();
+        let Some((syn, mi, pi, live)) = load_synopsis_tail(rel, snap, schema_hash, ncols)? else {
             return Ok(ptr::null_mut());
         };
         if mi.nscopes != 0 {
@@ -351,7 +353,7 @@ pub unsafe fn sift_col_plan_synopsis_has_preagg(
     unsafe {
         crate::preagg::core::host::run_pg_res(false, || {
             *known_out = false;
-            let Some((syn, _mi, pi, live)) = load_synopsis_tail(rel, plan.cast(), 0, 0)? else {
+            let Some((syn, _mi, pi, live)) = load_synopsis_tail(rel, plan.as_ref(), 0, 0)? else {
                 return Ok(false);
             };
             if syn.hdr.manifest_version > pi.manifest_version

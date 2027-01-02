@@ -1,4 +1,5 @@
-pub(super) use super::card_abi::{CCardRel, CF2CardPart, CSiftVariantExcSummary};
+pub(crate) use super::card_abi::CCardRel;
+pub(super) use super::card_abi::{CF2CardPart, CSiftVariantExcSummary};
 pub use super::card_abi::{CF2CardView, CSiftPlanPartList, CSiftPlanSnapshot};
 use super::card_leaf::{copy_chosen_parts, sample_unheld, sift_f2_card_ensure_col};
 use super::{CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl};
@@ -578,14 +579,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                             store: meta.store,
                         };
                         let mut shm_key = CCardShmKey::default();
-                        let can_shm = card_shm_make_key_impl(
-                            rel,
-                            ptr::addr_of!(cr).cast(),
-                            is_table,
-                            plan_ptr.cast(),
-                            has_l0,
-                            &mut shm_key,
-                        )?;
+                        let can_shm = card_shm_make_key_impl(rel, &cr, is_table, plan, has_l0, &mut shm_key)?;
                         let mut cc = leaf::primitives::CacheCreateContextIn {
                             arg1: c"sift cache card stats".as_ptr().cast_mut(),
                             ..Default::default()
@@ -601,7 +595,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                         } else {
                             view = synopsis_load_view_impl(
                                 rel,
-                                plan_ptr.cast(),
+                                plan,
                                 meta.schema_hash,
                                 meta.ncols as u32,
                                 meta.timed,

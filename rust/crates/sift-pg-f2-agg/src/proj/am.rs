@@ -174,9 +174,9 @@ pub fn sift_r3_pg_proj_am_indexes(rel: &sift_abi::HostRel) -> Result<*mut c_void
         Ok(idxs)
     }
 }
-pub unsafe fn sift_r3_pg_proj_am_base_index(rel: &sift_abi::HostRel, base: *mut u8) -> Result<*mut c_void, SiftError> {
+pub fn sift_r3_pg_proj_am_base_index(rel: &sift_abi::HostRel, base: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let br_fields = crate::common::relation_fields(&*base.cast())?;
+        let br_fields = crate::common::relation_fields(base)?;
         let rr = planner_relation(rel)?;
         let want_oid = br_fields.oid;
         let list = rr.indexes;
@@ -205,14 +205,18 @@ unsafe fn proj_quar_guard(
     pg_try(|eb| unsafe { sift_f2as_quarantine_guard(&mut gr, eb) })?;
     Ok(gr.allowed)
 }
-pub unsafe fn sift_r3_pg_proj_am_pick(
+pub fn sift_r3_pg_proj_am_pick(
     idx: &HostRel,
-    base: *const u8,
-    cols: *const c_void,
-    spec: *mut sift_abi::handles::SiftAggSpec,
+    base: &crate::preagg::core::abi::CSiftDerivedBase,
+    cols: &sift_pg_agg_exec::f2_proj::CSiftProjColumns,
+    spec: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     all: f64,
-    rest: *mut f64,
+    rest: &mut f64,
 ) -> Result<bool, SiftError> {
+    let base = ptr::from_ref(base).cast::<u8>();
+    let cols = ptr::from_ref(cols).cast::<c_void>();
+    let spec = ptr::from_mut(spec).cast::<sift_abi::handles::SiftAggSpec>();
+    let rest = ptr::from_mut(rest);
     unsafe {
         let mut qr = expr::F2AsQuarantined { relation: idx.as_ptr().cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_quarantined(&mut qr, eb))?;
@@ -393,11 +397,12 @@ fn f2as_cov_proj_base(rel: &HostRel, req: Option<&mut PgBitmapset>) -> Result<*c
         Ok(ptr::null())
     }
 }
-pub unsafe fn sift_r3_pg_proj_index_advice(
-    root: *mut sift_abi::HostPlannerInfo,
+pub fn sift_r3_pg_proj_index_advice(
+    root: &mut sift_abi::HostPlannerInfo,
     rel: &HostRel,
     table: u32,
 ) -> Result<(), SiftError> {
+    let root = ptr::from_mut(root);
     unsafe {
         let mut rtr = expr::F2AsPlannerKeys { root: root.cast(), ..Default::default() };
         let relr = planner_relation(rel)?;

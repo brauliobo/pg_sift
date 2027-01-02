@@ -330,21 +330,16 @@ pub(crate) fn sift_r3_rs_proj_pred_of_key(
         sift_r3_pg_proj_key_fill_vals(sk, kc as u32, meta.leaf_scale, meta.arg, st, is_array, out, vals_sl, cx)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
+pub(crate) fn sift_r3_rs_proj_preds_of_keys(
     store: &sift_pg_table::types::CSiftF2Store,
-    td: *const sift_abi::PgTupleDesc,
-    keys: *const c_void,
-    nkeys: c_int,
-    sk_stride: usize,
+    td: Option<&sift_abi::PgTupleDesc>,
+    keys: &[sift_pg_sys::pg::ScanKeyData],
     cx: &HostMemCtx,
 ) -> Result<Option<*mut CSiftProjPred>, SiftError> {
     unsafe {
-        let n = nkeys.max(0) as usize;
-        let preds = alloc_typed_in::<CSiftProjPred>(cx.as_ptr(), n.max(1), false)?;
-
-        for i in 0..n {
-            let sk_i = &*keys.byte_add(i * sk_stride).cast::<sift_pg_sys::pg::ScanKeyData>();
-            if !sift_r3_rs_proj_pred_of_key(store, td.as_ref(), sk_i, &mut *preds.add(i), cx)? {
+        let preds = alloc_typed_in::<CSiftProjPred>(cx.as_ptr(), keys.len().max(1), false)?;
+        for (i, sk_i) in keys.iter().enumerate() {
+            if !sift_r3_rs_proj_pred_of_key(store, td, sk_i, &mut *preds.add(i), cx)? {
                 return Ok(None);
             }
         }
