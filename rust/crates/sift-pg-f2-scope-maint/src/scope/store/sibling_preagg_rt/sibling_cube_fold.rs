@@ -1,8 +1,7 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran};
+use super::super::sibling_preagg::{PreaggGranWireFfi, decode_preagg_gran, fill_preagg_cell, zeroed_preagg_cell};
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
-use crate::f2::cube::abi::SiftScopePreaggCellC;
 use crate::scope::store::cfg::structs::{CPartDict, sift_pg_part_dict_load};
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
 use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
@@ -199,7 +198,7 @@ crate::scope::store::pg::pg_safe_fns! {
             }
             host_mcxt_reset(sp.read_cx)?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.read_cx);
-            let mut all_grans: Vec<(*mut SiftScopePreaggCellC, u32)> = Vec::new();
+            let mut all_grans: Vec<Vec<sift_f2_scope_store::sibling_preagg_exec::DecodedPreaggCell>> = Vec::new();
             let mut total_cells = 0u64;
             let cand_res: Result<bool, sift_host::SiftError> = (|| {
                 for rs_rec in &recs {
@@ -232,10 +231,8 @@ crate::scope::store::pg::pg_safe_fns! {
                     else {
                         return Ok(false);
                     };
-                    let dc_ptrs: [*const i64; SIFT_SCOPE_DIMS_CAP] = core::array::from_fn(|d| {
-                        if dmaps.code[d].is_empty() { ptr::null() } else { dmaps.code[d].as_ptr() }
-                    });
-                    let dc_lens: [u32; SIFT_SCOPE_DIMS_CAP] = core::array::from_fn(|d| dmaps.code[d].len() as u32);
+                    let dc_slices: [&[i64]; SIFT_SCOPE_DIMS_CAP] =
+                        core::array::from_fn(|d| dmaps.code[d].as_slice());
                     let cd = &pp.cube[ci];
                     let wire = PreaggGranWireFfi {
                         cell_size: sift_pg_w4_pag_cell_size(cd),
@@ -269,33 +266,21 @@ crate::scope::store::pg::pg_safe_fns! {
                             &mut gran,
                         )?;
                         total_cells += u64::from(gran.ncells);
-                        let (mut dec_ok, mut cells_p, mut ncells) = (false, ptr::null_mut(), 0u32);
                         if total_cells * 4 > sub_nrows {
                             return Ok(false);
                         }
-                        sift_pg_base::guard::call_host(|eb| {
-                            crate::guard::run_ffi(eb, || {
-                                let raw = sift_pg_base::guard::opt_slice(
-                                    gran.cells.cast::<u8>(),
-                                    (gran.ncells as usize).saturating_mul(wire.cell_size as usize),
-                                );
-                                sift_rs_f2b_preagg_decode_gran(
-                                    raw,
-                                    gran.ncells,
-                                    &wire,
-                                    &dc_ptrs,
-                                    &dc_lens,
-                                    &dmaps.key_to_slot,
-                                    &mut dec_ok,
-                                    &mut cells_p,
-                                    &mut ncells,
-                                )
-                            })
-                        })?;
-                        if !dec_ok {
+                        let raw = sift_pg_base::guard::opt_slice(
+                            gran.cells.cast::<u8>(),
+                            (gran.ncells as usize).saturating_mul(wire.cell_size as usize),
+                        );
+                        let Some(decoded) =
+                            decode_preagg_gran(raw, gran.ncells, &wire, &dc_slices, &dmaps.key_to_slot)
+                        else {
                             return Ok(false);
+                        };
+                        if !decoded.is_empty() {
+                            all_grans.push(decoded);
                         }
-                        all_grans.push((cells_p, ncells));
                     }
                 }
                 Ok(true)
@@ -304,9 +289,12 @@ crate::scope::store::pg::pg_safe_fns! {
             if !cand_res? {
                 continue;
             }
-            for (cells_p, ncells) in all_grans {
-                for cell in sift_pg_base::guard::opt_slice(cells_p, ncells as usize) {
-                    visit(cell)?;
+            // Reuse one zero-initialized cell buffer instead of materializing 16 KB per cell.
+            let mut cell = zeroed_preagg_cell();
+            for gran_cells in all_grans {
+                for src in &gran_cells {
+                    fill_preagg_cell(&mut cell, src);
+                    visit(&cell)?;
                 }
             }
             sift_pg_base::pg::mcxt::pg_mcxt_reset((sp.read_cx).cast());

@@ -235,42 +235,40 @@ pub(crate) fn f2r_memo_valid(generation: u64) -> bool {
 /// # Safety
 /// `fcinfo` and `out` must be valid pointers; `err` valid or null.
 pub(crate) unsafe fn f2r_trigger(fcinfo: *mut HostCallInfo, out: *mut RootTrigger, err: *mut SiftErrBuf) -> SiftStatus {
-    let res = guard(|| {
-        // SAFETY: `fcinfo` is a PostgreSQL trigger call info with `TriggerData` in `context`.
-        unsafe {
-            let td = (*fcinfo.cast::<pg::FunctionCallInfoBaseData>()).context.cast::<pg::TriggerData>();
-            let is_row = trigger_fired_for_row((*td).tg_event);
-            (*out).is_row = is_row;
-            if is_row {
-                let tgoid = (*(*td).tg_trigger).tgoid;
-                let e = sift_pg_col::am::connection_api::sift_col_track_entry(tgoid);
-                (*out).td = td.cast();
-                (*out).entry = e.cast();
-                (*out).tg_rel = (*td).tg_relation.cast();
-                (*out).trig_tup = (*td).tg_trigtuple;
-                (*out).new_tup = (*td).tg_newtuple;
-                (*out).entry_cx = (*e).cx;
-                (*out).old_state = (*e).state;
-                (*out).index_oid = (*e).index;
-                (*out).generation = (*e).generation;
-                (*out).cid = pg::GetCurrentCommandId(false);
-                (*out).epoch = sift_stage_epoch();
-                (*out).tgoid = tgoid;
-                (*out).is_update = trigger_fired_by_update((*td).tg_event);
-                #[cfg(feature = "testing")]
-                {
-                    (*out).test_no_track = (&raw const sift_test_no_track).read();
-                    (*out).muted = (*e).muted;
-                }
-                #[cfg(not(feature = "testing"))]
-                {
-                    (*out).test_no_track = false;
-                    (*out).muted = false;
-                }
+    // SAFETY: `fcinfo` is a PostgreSQL trigger call info with `TriggerData` in `context`.
+    let res: Result<(), SiftError> = (|| unsafe {
+        let td = (*fcinfo.cast::<pg::FunctionCallInfoBaseData>()).context.cast::<pg::TriggerData>();
+        let is_row = trigger_fired_for_row((*td).tg_event);
+        (*out).is_row = is_row;
+        if is_row {
+            let tgoid = (*(*td).tg_trigger).tgoid;
+            let e = sift_pg_col::am::connection_api::col_track_entry_try(tgoid)?;
+            (*out).td = td.cast();
+            (*out).entry = e.cast();
+            (*out).tg_rel = (*td).tg_relation.cast();
+            (*out).trig_tup = (*td).tg_trigtuple;
+            (*out).new_tup = (*td).tg_newtuple;
+            (*out).entry_cx = (*e).cx;
+            (*out).old_state = (*e).state;
+            (*out).index_oid = (*e).index;
+            (*out).generation = (*e).generation;
+            (*out).cid = pg::GetCurrentCommandId(false);
+            (*out).epoch = sift_stage_epoch();
+            (*out).tgoid = tgoid;
+            (*out).is_update = trigger_fired_by_update((*td).tg_event);
+            #[cfg(feature = "testing")]
+            {
+                (*out).test_no_track = (&raw const sift_test_no_track).read();
+                (*out).muted = (*e).muted;
+            }
+            #[cfg(not(feature = "testing"))]
+            {
+                (*out).test_no_track = false;
+                (*out).muted = false;
             }
         }
-    })
-    .map_err(SiftError::from);
+        Ok(())
+    })();
     // SAFETY: caller guarantees `err` is valid or null.
     super::write_status(unsafe { err.as_mut() }, res)
 }
@@ -589,36 +587,38 @@ pub(crate) unsafe fn f2r_chain_tid(
     out: *mut RootChainTid,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = guard(|| {
-        // SAFETY: resolves HOT chain root TID from trigger data and memoized roots.
-        unsafe {
-            let td = &*td.cast::<pg::TriggerData>();
-            let heap_only =
-                trigger_fired_by_update(td.tg_event) && heap_tuple_header_is_heap_only((*td.tg_newtuple).t_data);
-            (*out).heap_only = heap_only;
-            if !heap_only {
-                let mut tid = (*td.tg_trigtuple).t_self;
-                #[cfg(feature = "testing")]
-                let no_root = (&raw const sift_test_no_chain_root).read();
-                #[cfg(not(feature = "testing"))]
-                let no_root = false;
-                if heap_tuple_header_is_heap_only((*td.tg_trigtuple).t_data) && !no_root {
-                    let root_off = sift_pg_col::am::connection_api::sift_chain_root(
+    // SAFETY: resolves HOT chain root TID from trigger data; only guards the rare HOT-chain lookup.
+    unsafe {
+        let td = &*td.cast::<pg::TriggerData>();
+        let heap_only =
+            trigger_fired_by_update(td.tg_event) && heap_tuple_header_is_heap_only((*td.tg_newtuple).t_data);
+        (*out).heap_only = heap_only;
+        if !heap_only {
+            let mut tid = (*td.tg_trigtuple).t_self;
+            #[cfg(feature = "testing")]
+            let no_root = (&raw const sift_test_no_chain_root).read();
+            #[cfg(not(feature = "testing"))]
+            let no_root = false;
+            if heap_tuple_header_is_heap_only((*td.tg_trigtuple).t_data) && !no_root {
+                let res = guard(|| {
+                    sift_pg_col::am::connection_api::sift_chain_root(
                         roots.cast::<sift_pg_col::am::tramps::CChainRootsPrefix>().as_mut(),
                         td.tg_relation.cast::<HostRel>().as_ref(),
                         (&raw const tid).cast::<CItemPointerData>().as_ref(),
-                    );
-                    tid.ip_posid = root_off;
+                    )
+                })
+                .map_err(SiftError::from);
+                match res {
+                    Ok(root_off) => tid.ip_posid = root_off,
+                    Err(e) => return super::write_status(err.as_mut(), Err(e)),
                 }
-                (*out).hi = tid.ip_blkid.bi_hi;
-                (*out).lo = tid.ip_blkid.bi_lo;
-                (*out).offset = tid.ip_posid;
             }
+            (*out).hi = tid.ip_blkid.bi_hi;
+            (*out).lo = tid.ip_blkid.bi_lo;
+            (*out).offset = tid.ip_posid;
         }
-    })
-    .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
+    }
+    SiftStatus::Ok
 }
 
 /// # Safety
