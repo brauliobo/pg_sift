@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 use sift_host::SiftError;
 
+use crate::fsst_c_table::{SiftFsst, index_table, load_le_bytes, longest_code, set_symbol};
 use crate::{corrupt, fib64, read_u32_le};
 
 pub const FSST_MAX_SYMBOLS: usize = 255;
@@ -20,160 +21,29 @@ pub const FSST_BUCKETS: usize = 512;
 const GENERATIONS: usize = 5;
 const LITERAL: usize = 256;
 const IDS: usize = LITERAL + 256;
-const BUCKET_BITS: u32 = 9;
-
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-struct FsstBucket {
-    prefix: u16,
-    at: u8,
-    n: u8,
-}
 
 /// Static FSST symbol table (`SiftFsst`).
 #[derive(Clone, Debug)]
-pub struct FsstTable {
-    nsym: usize,
-    len: [u8; 256],
-    sym: [[u8; FSST_SYMBOL_BYTES]; 256],
-    mask: [u64; 256],
-    single: [u8; 256],
-    maxlen: [u8; 256],
-    bucket: [FsstBucket; FSST_BUCKETS],
-    order: [u8; FSST_MAX_SYMBOLS],
-}
+pub struct FsstTable(pub(crate) SiftFsst);
 
 impl Default for FsstTable {
     fn default() -> Self {
-        let mut t = Self {
-            nsym: 0,
-            len: [0; 256],
-            sym: [[0; FSST_SYMBOL_BYTES]; 256],
-            mask: [0; 256],
-            single: [FSST_ESCAPE; 256],
-            maxlen: [1; 256],
-            bucket: [FsstBucket::default(); FSST_BUCKETS],
-            order: [0; FSST_MAX_SYMBOLS],
-        };
-        t.index_table();
-        t
+        let mut inner = SiftFsst::default();
+        index_table(&mut inner);
+        Self(inner)
     }
-}
-
-#[inline]
-fn bucket_hash(prefix: u32) -> usize {
-    (prefix.wrapping_mul(0x9E37_79B1) >> (32 - BUCKET_BITS)) as usize
-}
-
-#[inline]
-fn load_le_bytes(s: &[u8]) -> u64 {
-    let mut buf = [0u8; 8];
-    let n = s.len().min(8);
-    buf[..n].copy_from_slice(&s[..n]);
-    u64::from_le_bytes(buf)
 }
 
 impl FsstTable {
     #[inline]
     pub const fn nsym(&self) -> usize {
-        self.nsym
+        self.0.nsym as usize
     }
 
     #[inline]
     pub fn symbol(&self, code: u8) -> Option<&[u8]> {
         let idx = usize::from(code);
-        if idx < self.nsym { Some(&self.sym[idx][..usize::from(self.len[idx])]) } else { None }
-    }
-
-    fn set_symbol(&mut self, code: usize, bytes: &[u8]) {
-        self.sym[code] = [0u8; FSST_SYMBOL_BYTES];
-        let l = bytes.len();
-        self.sym[code][..l].copy_from_slice(bytes);
-        self.len[code] = l as u8;
-        self.mask[code] = if l == 8 { u64::MAX } else { (1u64 << (8 * l)) - 1 };
-    }
-
-    #[inline]
-    fn sym_prefix(&self, code: usize) -> u32 {
-        u32::from(self.sym[code][0]) | (u32::from(self.sym[code][1]) << 8)
-    }
-
-    fn bucket_idx_of(&mut self, prefix: u32) -> usize {
-        let mut h = bucket_hash(prefix);
-        while self.bucket[h].n != 0 && u32::from(self.bucket[h].prefix) != prefix {
-            h = (h + 1) & (FSST_BUCKETS - 1);
-        }
-        self.bucket[h].prefix = prefix as u16;
-        h
-    }
-
-    fn index_table(&mut self) {
-        let mut fill = [0u8; FSST_BUCKETS];
-        self.set_symbol(usize::from(FSST_ESCAPE), &[]);
-        self.len[usize::from(FSST_ESCAPE)] = 1;
-        self.single.fill(FSST_ESCAPE);
-        self.maxlen.fill(1);
-        self.bucket.fill(FsstBucket::default());
-        self.order.fill(0);
-
-        for c in 0..self.nsym {
-            let b = usize::from(self.sym[c][0]);
-            self.maxlen[b] = self.maxlen[b].max(self.len[c]);
-            if self.len[c] > 1 {
-                let prefix = self.sym_prefix(c);
-                let bi = self.bucket_idx_of(prefix);
-                self.bucket[bi].n += 1;
-            } else if self.single[b] == FSST_ESCAPE {
-                self.single[b] = c as u8;
-            }
-        }
-        let mut at = 0u32;
-        for bk in &mut self.bucket {
-            bk.at = at as u8;
-            at += u32::from(bk.n);
-        }
-        for c in 0..self.nsym {
-            if self.len[c] == 1 {
-                continue;
-            }
-            let prefix = self.sym_prefix(c);
-            let bi = self.bucket_idx_of(prefix);
-            let bk_at = usize::from(self.bucket[bi].at);
-            let mut i = bk_at + usize::from(fill[bi]);
-            fill[bi] += 1;
-            while i > bk_at && self.len[usize::from(self.order[i - 1])] < self.len[c] {
-                self.order[i] = self.order[i - 1];
-                i -= 1;
-            }
-            self.order[i] = c as u8;
-        }
-    }
-
-    #[inline]
-    fn longest(&self, w: u64, n: usize) -> u8 {
-        if n < 2 {
-            return self.single[(w & 0xFF) as usize];
-        }
-        let prefix = (w & 0xFFFF) as u32;
-        let mut h = bucket_hash(prefix);
-        while self.bucket[h].n != 0 {
-            let bk = self.bucket[h];
-            if u32::from(bk.prefix) == prefix {
-                let start = usize::from(bk.at);
-                let end = start + usize::from(bk.n);
-                for &code in &self.order[start..end] {
-                    let ci = usize::from(code);
-                    if usize::from(self.len[ci]) <= n {
-                        let sym_w = u64::from_le_bytes(self.sym[ci]);
-                        if ((w ^ sym_w) & self.mask[ci]) == 0 {
-                            return code;
-                        }
-                    }
-                }
-                break;
-            }
-            h = (h + 1) & (FSST_BUCKETS - 1);
-        }
-        self.single[(w & 0xFF) as usize]
+        if idx < self.nsym() { Some(&self.0.sym[idx][..usize::from(self.0.len[idx])]) } else { None }
     }
 
     /// Trains an FSST symbol table on `strings` using 5 greedy generations
@@ -218,12 +88,12 @@ impl FsstTable {
         let mut rest = s;
         while let Some(&b0) = rest.first() {
             let w = load_le_bytes(rest);
-            let code = self.longest(w, rest.len());
+            let code = longest_code(&self.0, w, rest.len());
             out.push(code);
             if code == FSST_ESCAPE {
                 out.push(b0);
             }
-            rest = &rest[usize::from(self.len[usize::from(code)])..];
+            rest = &rest[usize::from(self.0.len[usize::from(code)])..];
         }
         out.len() - start
     }
@@ -238,22 +108,22 @@ impl FsstTable {
         if nsym > FSST_MAX_SYMBOLS || src.len() < 4 + nsym {
             return Err(corrupt("FSST symbol table size out of range"));
         }
-        let mut t = Self { nsym, ..Self::default() };
+        let mut inner = SiftFsst { nsym: nsym as u32, ..SiftFsst::default() };
         let mut at = 4 + nsym;
         for c in 0..nsym {
             let l = usize::from(src[4 + c]);
             if !(1..=FSST_SYMBOL_BYTES).contains(&l) || src.len() - at < l {
                 return Err(corrupt("FSST symbol length invalid or truncated"));
             }
-            t.set_symbol(c, &src[at..at + l]);
+            set_symbol(&mut inner, c, &src[at..at + l]);
             at += l;
         }
         let padded = align8(at);
         if padded > src.len() {
             return Err(corrupt("FSST symbol table padding truncated"));
         }
-        t.index_table();
-        Ok((t, padded))
+        index_table(&mut inner);
+        Ok((Self(inner), padded))
     }
 
     /// Decodes a single FSST-encoded string into `out` (`sift_fsst_decode`).
@@ -269,11 +139,11 @@ impl FsstTable {
                 rest = after;
             } else {
                 let ci = usize::from(code);
-                if ci >= self.nsym {
+                if ci >= self.nsym() {
                     return Err(corrupt("FSST stream contains unknown symbol code"));
                 }
-                let l = usize::from(self.len[ci]);
-                out.extend_from_slice(&self.sym[ci][..l]);
+                let l = usize::from(self.0.len[ci]);
+                out.extend_from_slice(&self.0.sym[ci][..l]);
                 rest = tail;
             }
         }
@@ -388,8 +258,8 @@ impl Counts {
         self.live.clear();
         for id in 0..IDS {
             if id < LITERAL {
-                self.word[id] = u64::from_le_bytes(t.sym[id]);
-                self.len[id] = t.len[id];
+                self.word[id] = u64::from_le_bytes(t.0.sym[id]);
+                self.len[id] = t.0.len[id];
             } else {
                 self.word[id] = (id - LITERAL) as u64;
                 self.len[id] = 1;
@@ -405,10 +275,10 @@ fn code_sample(t: &FsstTable, sample: &[&[u8]], mut cn: Option<&mut Counts>) -> 
         let mut prev = IDS;
         while let Some(&b0) = rest.first() {
             let w = load_le_bytes(rest);
-            let code = t.longest(w, rest.len());
+            let code = longest_code(&t.0, w, rest.len());
             let id = if code == FSST_ESCAPE { LITERAL + usize::from(b0) } else { usize::from(code) };
             coded += 1 + u64::from(code == FSST_ESCAPE);
-            rest = &rest[usize::from(t.len[usize::from(code)])..];
+            rest = &rest[usize::from(t.0.len[usize::from(code)])..];
             if let Some(counts) = cn.as_deref_mut() {
                 counts.single[id] += 1;
                 if prev != IDS && usize::from(counts.len[prev]) + usize::from(counts.len[id]) <= FSST_SYMBOL_BYTES {
@@ -437,10 +307,10 @@ fn next_table(t: &mut FsstTable, sample: &[&[u8]], cn: &mut Counts) {
     let mut cands: Vec<Cand> = cn.live.iter().map(|&idx| cn.slots[idx]).collect();
     sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| cmp_cand_best(a, b));
     let m = cands.len().min(FSST_MAX_SYMBOLS);
-    t.nsym = m;
+    t.0.nsym = m as u32;
     for (i, c) in cands.iter().take(m).enumerate() {
         let bytes = c.key.to_le_bytes();
-        t.set_symbol(i, &bytes[..usize::from(c.len)]);
+        set_symbol(&mut t.0, i, &bytes[..usize::from(c.len)]);
     }
-    t.index_table();
+    index_table(&mut t.0);
 }

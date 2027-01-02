@@ -461,44 +461,78 @@ pub(super) fn nd_filter(
         set_zeros(bits, nd.n);
         return Ok(());
     }
+    nd_filter_ranges(nd, &[(lo, hi)], sub, off32, live, bits)
+}
+
+fn nd_filter_ranges(
+    nd: &CcNode<'_>,
+    ranges: &[(i64, i64)],
+    sub: i64,
+    off32: bool,
+    live: Option<&[u64]>,
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
+    let filter_dec = |bits: &mut [u64]| -> Result<(), SiftError> {
+        if ranges.len() == 1 {
+            filter_decoded(nd, ranges[0].0, ranges[0].1, sub, off32, bits)
+        } else {
+            filter_decoded_two(nd, ranges[0].0, ranges[0].1, ranges[1].0, ranges[1].1, sub, off32, bits)
+        }
+    };
     match nd.tag {
         CcTag::Const => {
-            if nd.base >= lo && nd.base <= hi {
+            if ranges.iter().any(|&(lo, hi)| nd.base >= lo && nd.base <= hi) {
                 set_ones(bits, nd.n);
             } else {
                 set_zeros(bits, nd.n);
             }
             Ok(())
         }
-        CcTag::ForBit => filter_forbit_ranges(nd, &[(lo, hi)], live, bits),
+        CcTag::ForBit => filter_forbit_ranges(nd, ranges, live, bits),
         CcTag::ForByte => {
-            if !filter_forbyte_ranges(nd, &[(lo, hi)], live, bits)? {
-                filter_decoded(nd, lo, hi, sub, off32, bits)?;
+            if !filter_forbyte_ranges(nd, ranges, live, bits)? {
+                filter_dec(bits)?;
             }
             Ok(())
         }
         CcTag::Rle => {
             let mut rb = vec![0u64; bit_words(nd.nruns)];
-            nd_filter(nd.child_a()?, lo, hi, sub, off32, None, &mut rb)?;
+            nd_filter_ranges(nd.child_a()?, ranges, sub, off32, None, &mut rb)?;
             emit_runs(nd, &rb, bits);
             Ok(())
         }
         CcTag::Dict => {
-            let cl = nd.dict.partition_point(|&v| v < lo);
-            let ch = nd.dict.partition_point(|&v| v <= hi);
-            if cl >= ch {
+            let mut sub_ranges = [(0i64, 0i64); 2];
+            let mut nsub = 0usize;
+            for &(lo, hi) in ranges {
+                let cl = nd.dict.partition_point(|&v| v < lo);
+                let ch = nd.dict.partition_point(|&v| v <= hi);
+                if cl < ch {
+                    sub_ranges[nsub] = (cl as i64, (ch - 1) as i64);
+                    nsub += 1;
+                }
+            }
+            if nsub == 0 {
                 set_zeros(bits, nd.n);
                 Ok(())
             } else {
-                nd_filter(nd.child_b()?, cl as i64, (ch - 1) as i64, 0, true, live, bits)
+                nd_filter_ranges(nd.child_b()?, &sub_ranges[..nsub], 0, true, live, bits)
             }
         }
         CcTag::Alp => {
-            let (dlo, dhi) = alp_digit_range(nd, lo, hi);
-            if dlo > dhi {
+            let mut sub_ranges = [(0i64, 0i64); 2];
+            let mut nsub = 0usize;
+            for &(lo, hi) in ranges {
+                let (dlo, dhi) = alp_digit_range(nd, lo, hi);
+                if dlo <= dhi {
+                    sub_ranges[nsub] = (dlo, dhi);
+                    nsub += 1;
+                }
+            }
+            if nsub == 0 {
                 set_zeros(bits, nd.n);
             } else {
-                nd_filter(nd.child_a()?, dlo, dhi, nd.dmin, true, live, bits)?;
+                nd_filter_ranges(nd.child_a()?, &sub_ranges[..nsub], nd.dmin, true, live, bits)?;
             }
             let ekeys = nd.ekeys_slice()?;
             for (k, &p) in nd.pos.iter().enumerate() {
@@ -506,38 +540,37 @@ pub(super) fn nd_filter(
                 let w = (p / 64) as usize;
                 let mask = 1u64 << (p % 64);
                 bits[w] &= !mask;
-                if key >= lo && key <= hi {
+                if ranges.iter().any(|&(lo, hi)| key >= lo && key <= hi) {
                     bits[w] |= mask;
                 }
             }
             Ok(())
         }
         CcTag::Delta => {
-            if !filter_delta_ranges(nd, &[(lo, hi)], live, bits)? {
-                filter_decoded(nd, lo, hi, sub, off32, bits)?;
+            if !filter_delta_ranges(nd, ranges, live, bits)? {
+                filter_dec(bits)?;
             }
             Ok(())
         }
         CcTag::Scale => {
             let g = nd.mind as u64;
-            let (wlo, whi) = if hi < nd.base {
-                (1u64, 0u64)
-            } else {
-                let d = if lo <= nd.base { 0 } else { (lo as u64).wrapping_sub(nd.base as u64) };
-                let wlo = d / g + u64::from(d % g != 0);
-                let whi = (hi as u64).wrapping_sub(nd.base as u64) / g;
-                (wlo, whi)
-            };
-            if wlo > whi || wlo > (i64::MAX as u64) {
+            let mut sub_ranges = [(0i64, 0i64); 2];
+            let mut nsub = 0usize;
+            for &(lo, hi) in ranges {
+                if let Some(pair) = scale_range(nd.base, g, lo, hi) {
+                    sub_ranges[nsub] = pair;
+                    nsub += 1;
+                }
+            }
+            if nsub == 0 {
                 set_zeros(bits, nd.n);
                 Ok(())
             } else {
-                let whi_clamped = whi.min(i64::MAX as u64);
-                nd_filter(nd.child_a()?, wlo as i64, whi_clamped as i64, 0, off32, live, bits)
+                nd_filter_ranges(nd.child_a()?, &sub_ranges[..nsub], 0, off32, live, bits)
             }
         }
-        CcTag::Wrap => nd_filter(nd.child_a()?, lo, hi, sub, off32, live, bits),
-        CcTag::DeltaByte | CcTag::Bss => filter_decoded(nd, lo, hi, sub, off32, bits),
+        CcTag::Wrap => nd_filter_ranges(nd.child_a()?, ranges, sub, off32, live, bits),
+        CcTag::DeltaByte | CcTag::Bss => filter_dec(bits),
     }
 }
 
@@ -678,107 +711,6 @@ fn filter_decoded_two(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn nd_filter_two(
-    nd: &CcNode<'_>,
-    lo1: i64,
-    hi1: i64,
-    lo2: i64,
-    hi2: i64,
-    sub: i64,
-    off32: bool,
-    live: Option<&[u64]>,
-    bits: &mut [u64],
-) -> Result<(), SiftError> {
-    match nd.tag {
-        CcTag::Const => {
-            let hit = (nd.base >= lo1 && nd.base <= hi1) || (nd.base >= lo2 && nd.base <= hi2);
-            if hit {
-                set_ones(bits, nd.n);
-            } else {
-                set_zeros(bits, nd.n);
-            }
-            Ok(())
-        }
-        CcTag::ForBit => filter_forbit_ranges(nd, &[(lo1, hi1), (lo2, hi2)], live, bits),
-        CcTag::ForByte => {
-            if !filter_forbyte_ranges(nd, &[(lo1, hi1), (lo2, hi2)], live, bits)? {
-                filter_decoded_two(nd, lo1, hi1, lo2, hi2, sub, off32, bits)?;
-            }
-            Ok(())
-        }
-        CcTag::Rle => {
-            let mut rb = vec![0u64; bit_words(nd.nruns)];
-            nd_filter_two(nd.child_a()?, lo1, hi1, lo2, hi2, sub, off32, None, &mut rb)?;
-            emit_runs(nd, &rb, bits);
-            Ok(())
-        }
-        CcTag::Dict => {
-            let (cl1, ch1) = (nd.dict.partition_point(|&v| v < lo1), nd.dict.partition_point(|&v| v <= hi1));
-            let (cl2, ch2) = (nd.dict.partition_point(|&v| v < lo2), nd.dict.partition_point(|&v| v <= hi2));
-            match (cl1 < ch1, cl2 < ch2) {
-                (false, false) => {
-                    set_zeros(bits, nd.n);
-                    Ok(())
-                }
-                (true, false) => nd_filter(nd.child_b()?, cl1 as i64, (ch1 - 1) as i64, 0, true, live, bits),
-                (false, true) => nd_filter(nd.child_b()?, cl2 as i64, (ch2 - 1) as i64, 0, true, live, bits),
-                (true, true) => nd_filter_two(
-                    nd.child_b()?,
-                    cl1 as i64,
-                    (ch1 - 1) as i64,
-                    cl2 as i64,
-                    (ch2 - 1) as i64,
-                    0,
-                    true,
-                    live,
-                    bits,
-                ),
-            }
-        }
-        CcTag::Alp => {
-            let (dlo1, dhi1) = alp_digit_range(nd, lo1, hi1);
-            let (dlo2, dhi2) = alp_digit_range(nd, lo2, hi2);
-            match (dlo1 <= dhi1, dlo2 <= dhi2) {
-                (false, false) => set_zeros(bits, nd.n),
-                (true, false) => nd_filter(nd.child_a()?, dlo1, dhi1, nd.dmin, true, live, bits)?,
-                (false, true) => nd_filter(nd.child_a()?, dlo2, dhi2, nd.dmin, true, live, bits)?,
-                (true, true) => nd_filter_two(nd.child_a()?, dlo1, dhi1, dlo2, dhi2, nd.dmin, true, live, bits)?,
-            }
-            let ekeys = nd.ekeys_slice()?;
-            for (k, &p) in nd.pos.iter().enumerate() {
-                let key = read_i64_le(ekeys, k * 8)?;
-                let w = (p / 64) as usize;
-                let mask = 1u64 << (p % 64);
-                bits[w] &= !mask;
-                if (key >= lo1 && key <= hi1) || (key >= lo2 && key <= hi2) {
-                    bits[w] |= mask;
-                }
-            }
-            Ok(())
-        }
-        CcTag::Delta => {
-            if !filter_delta_ranges(nd, &[(lo1, hi1), (lo2, hi2)], live, bits)? {
-                filter_decoded_two(nd, lo1, hi1, lo2, hi2, sub, off32, bits)?;
-            }
-            Ok(())
-        }
-        CcTag::Scale => {
-            let g = nd.mind as u64;
-            match (scale_range(nd.base, g, lo1, hi1), scale_range(nd.base, g, lo2, hi2)) {
-                (None, None) => {
-                    set_zeros(bits, nd.n);
-                    Ok(())
-                }
-                (Some((l, h)), None) | (None, Some((l, h))) => nd_filter(nd.child_a()?, l, h, 0, off32, live, bits),
-                (Some((l1, h1)), Some((l2, h2))) => nd_filter_two(nd.child_a()?, l1, h1, l2, h2, 0, off32, live, bits),
-            }
-        }
-        CcTag::Wrap => nd_filter_two(nd.child_a()?, lo1, hi1, lo2, hi2, sub, off32, live, bits),
-        CcTag::DeltaByte | CcTag::Bss => filter_decoded_two(nd, lo1, hi1, lo2, hi2, sub, off32, bits),
-    }
-}
-
 impl super::CcChunk<'_> {
     /// Single-pass compressed 2-range filter `(x in [lo1, hi1]) | (x in [lo2, hi2])`
     /// with optional live-row bitmask.
@@ -813,7 +745,7 @@ impl super::CcChunk<'_> {
                 if a1 >= b0 || a1.saturating_add(1) >= b0 {
                     return self.filter_live(a0, a1.max(b1), live, bits);
                 }
-                nd_filter_two(&self.root, a0, a1, b0, b1, self.min, self.is_off32(), live, &mut bits[..nw])
+                nd_filter_ranges(&self.root, &[(a0, a1), (b0, b1)], self.min, self.is_off32(), live, &mut bits[..nw])
             }
         }
     }

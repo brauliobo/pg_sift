@@ -113,16 +113,7 @@ pub fn index_table(t: &mut SiftFsst) {
 }
 
 pub fn write_rust_table_to_c(src: &FsstTable, dst: &mut SiftFsst) {
-    dst.nsym = src.nsym() as u32;
-    dst.len.fill(0);
-    dst.sym.fill([0u8; FSST_SYMBOL_BYTES]);
-    dst.mask.fill(0);
-    for c in 0..src.nsym() {
-        if let Some(bytes) = src.symbol(c as u8) {
-            set_symbol(dst, c, bytes);
-        }
-    }
-    index_table(dst);
+    *dst = src.0.clone();
 }
 
 #[inline]

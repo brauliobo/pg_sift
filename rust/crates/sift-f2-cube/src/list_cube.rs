@@ -464,22 +464,22 @@ impl ListCubeBuilder {
         }
     }
 
+    fn ensure_spill(&mut self) -> bool {
+        if self.spill.is_none() {
+            match SlcSpillState::create() {
+                Ok(sp) => self.spill = Some(sp),
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
     fn maybe_spill_slc(&mut self) {
         if self.cells.len() < self.spill_cells {
             return;
         }
-        if self.spill.is_none() {
-            match SlcSpillState::create() {
-                Ok(sp) => self.spill = Some(sp),
-                Err(_) => {
-                    self.invalidate_all();
-                    self.cells.clear();
-                    return;
-                }
-            }
-        }
-        if let Some(ref mut sp) = self.spill
-            && sp.write_slc_run(&mut self.cells, &self.groups).is_err()
+        if !self.ensure_spill()
+            || self.spill.as_mut().is_some_and(|sp| sp.write_slc_run(&mut self.cells, &self.groups).is_err())
         {
             self.invalidate_all();
             self.cells.clear();
@@ -490,18 +490,8 @@ impl ListCubeBuilder {
         if self.pf.cells.len() < self.spill_cells {
             return;
         }
-        if self.spill.is_none() {
-            match SlcSpillState::create() {
-                Ok(sp) => self.spill = Some(sp),
-                Err(_) => {
-                    self.invalidate_all();
-                    self.pf.cells.clear();
-                    return;
-                }
-            }
-        }
-        if let Some(ref mut sp) = self.spill
-            && sp.write_pf_run(&mut self.pf.cells, &self.groups).is_err()
+        if !self.ensure_spill()
+            || self.spill.as_mut().is_some_and(|sp| sp.write_pf_run(&mut self.pf.cells, &self.groups).is_err())
         {
             self.invalidate_all();
             self.pf.cells.clear();
