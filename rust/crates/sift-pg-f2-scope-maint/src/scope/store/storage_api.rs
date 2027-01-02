@@ -114,10 +114,9 @@ pub extern "C" fn sift_scope_extent_open(
     rel: Option<&sift_abi::HostRel>,
     ext: Option<&CScopeChunkExtent>,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    let (Some(rel), Some(ext)) = (rel, ext) else {
-        return ptr::null_mut();
-    };
-    unsafe { crate::pg_result_val(Some(rel), || sift_rs_f2b_scope_extent_open(rel, ext)).as_ptr() }
+    rel.zip(ext).map_or(ptr::null_mut(), |(rel, ext)| unsafe {
+        crate::pg_result_val(Some(rel), || sift_rs_f2b_scope_extent_open(rel, ext)).as_ptr()
+    })
 }
 pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     rel: *mut sift_abi::HostRel,

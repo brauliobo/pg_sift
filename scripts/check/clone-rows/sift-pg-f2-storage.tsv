@@ -280,7 +280,6 @@
 3	fn	lens
 3	fn	list_link
 3	fn	load_be64
-9	fn	locate_remapped
 2	fn	locator
 9	fn	lookup_fast
 3	fn	lowest_class
@@ -499,7 +498,6 @@
 7	struct	CF2Unit
 5	struct	CGbufPinSlot
 6	struct	CInspectRelation
-32	struct	CInspectSpace
 10	struct	CJrnlRelMeta
 8	struct	CKeyPred
 5	struct	CKeySpec

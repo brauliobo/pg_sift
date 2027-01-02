@@ -204,7 +204,6 @@
 11	fn	sift_f2s_lineage_has_consumers
 16	fn	sift_f2s_list_part_exact
 15	fn	sift_f2s_mem_open
-11	fn	sift_f2s_overlay_open
 3	fn	sift_f8_quiet
 19	fn	sift_fsm_alloc_below
 3	fn	sift_hdr_rings
@@ -252,7 +251,6 @@
 32	fn	sift_scope_apply_repair
 14	fn	sift_scope_cube_live
 6	fn	sift_scope_day_end
-8	fn	sift_scope_extent_open
 9	fn	sift_scope_key_year_cube
 11	fn	sift_scope_latest
 15	fn	sift_scope_latest_ring

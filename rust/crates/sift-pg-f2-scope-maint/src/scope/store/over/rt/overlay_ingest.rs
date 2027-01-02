@@ -493,13 +493,6 @@ fn overlay_open_inner(
     }
 }
 pub(crate) fn sift_f2s_overlay_open(p_ptr: &mut CScopeParts, plan_ptr: &CPlanSnapshot, m_ptr: &SiftScopeMetaC) -> bool {
-    let mut aok = false;
-    unsafe {
-        let rel = (*p_ptr).relation().as_ptr();
-        crate::pg_result(rel, || {
-            aok = overlay_open_inner(p_ptr, plan_ptr, m_ptr)?;
-            Ok(())
-        });
-    }
-    aok
+    let rel = p_ptr.relation().as_ptr();
+    unsafe { crate::pg_result_val(rel.as_ref(), || overlay_open_inner(p_ptr, plan_ptr, m_ptr)) }
 }

@@ -102,6 +102,10 @@ impl<'a> CandSet<'a> {
         }
         self.slots[h]
     }
+    fn indices_for(&self, tid: u64) -> impl Iterator<Item = usize> + '_ {
+        let start = self.first_for(tid).checked_sub(1).map_or(self.order.ord.len(), |s| s as usize);
+        self.order.ord[start..].iter().map(|&idx| idx as usize).take_while(move |&i| self.order.recs[i].tid == tid)
+    }
 }
 fn locate_remapped(target: &DeletePart<'_>, cs: &CandSet<'_>, done: &mut [bool], mk: &mut Vec<CDvMark>) {
     let Some(batch) = target.remap else { return };
@@ -111,12 +115,7 @@ fn locate_remapped(target: &DeletePart<'_>, cs: &CandSet<'_>, done: &mut [bool],
         if target.dead(mr.granule_id, mr.row) {
             continue;
         }
-        let first = cs.first_for(mr.new_tid);
-        if first == 0 {
-            continue;
-        }
-        for &idx in o.ord[(first - 1) as usize..].iter().take_while(|&&idx| o.recs[idx as usize].tid == mr.new_tid) {
-            let i = idx as usize;
+        for i in cs.indices_for(mr.new_tid) {
             if !done[i] {
                 let rec = o.recs[i];
                 mk.push(CDvMark { granule: mr.granule_id, row: mr.row, _pad: 0, xmax: rec.xmax, cmax: rec.cmax });
@@ -266,17 +265,12 @@ fn mark_granule(
 
     for (r, &tid) in tids.iter().enumerate() {
         let r = r as u16;
-        let first = cs.first_for(tid);
-        if first == 0 || target.dead(g, r) {
+        if target.dead(g, r) {
             continue;
         }
-        for &idx in o.ord[(first - 1) as usize..].iter().take_while(|&&idx| o.recs[idx as usize].tid == tid) {
-            let i = idx as usize;
-            if !done[i] {
-                done[i] = true;
-                hits.push((i as u32, r));
-                break;
-            }
+        if let Some(i) = cs.indices_for(tid).find(|&i| !done[i]) {
+            done[i] = true;
+            hits.push((i as u32, r));
         }
     }
     sift_host::sort::sort_unstable_by_key(&mut hits[..], |h| h.0);
