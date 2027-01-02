@@ -3,12 +3,7 @@
 //! Matches `src/core/varint.h`, `src/core/cpu.h`, `src/bm25/analyze/analyze.c`,
 //! `src/bm25/posting/posting.h`, and `src/core/f1/live/live.c` bit-for-bit.
 
-use sift_abi::hash::fmix64;
 use sift_abi::varint::get_varint_upto;
-
-const K1: u64 = 0x9E37_79B1_85EB_CA87;
-const K2: u64 = 0xC2B2_AE3D_27D4_EB4F;
-const K3: u64 = 0x27D4_EB2F_1656_67C5;
 
 /// Reads an unsigned LEB128 varint of at most 63 bits (`sift_get_varint_n`).
 #[inline]
@@ -42,54 +37,8 @@ pub const fn get_u24(src: [u8; 3]) -> u32 {
     (src[0] as u32) | ((src[1] as u32) << 8) | ((src[2] as u32) << 16)
 }
 
-#[inline]
-fn load_le4(p: &[u8]) -> u64 {
-    u64::from(u32::from_le_bytes([p[0], p[1], p[2], p[3]]))
-}
-
-#[inline]
-fn load_le8(p: &[u8]) -> u64 {
-    u64::from_le_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]])
-}
-
-#[inline]
-fn load_tail(p: &[u8]) -> u64 {
-    let n = p.len();
-    if n >= 4 {
-        load_le4(p) | (load_le4(&p[n - 4..]) << (8 * (n - 4)))
-    } else {
-        u64::from(p[0]) | (u64::from(p[n / 2]) << (8 * (n / 2))) | (u64::from(p[n - 1]) << (8 * (n - 1)))
-    }
-}
-
-#[inline]
-const fn mix_lane(h: u64, w: u64) -> u64 {
-    let h = h.wrapping_add(w.wrapping_mul(K2));
-    h.rotate_left(31).wrapping_mul(K1)
-}
-
-/// Stable 64-bit term hash matching `sift_term_hash64` in `src/bm25/analyze/analyze.c`.
-#[inline]
-pub fn term_hash64(term: &[u8]) -> u64 {
-    let mut h = K3 ^ (term.len() as u64).wrapping_mul(K1);
-    let mut rest = term;
-    while rest.len() >= 8 {
-        h = mix_lane(h, load_le8(rest));
-        rest = &rest[8..];
-    }
-    if !rest.is_empty() {
-        h = mix_lane(h, load_tail(rest));
-    }
-    fmix64(h)
-}
-
-/// Stable 32-bit term hash (high 32 bits of [`term_hash64`]), matching `sift_term_hash`.
-#[inline]
-pub fn term_hash(term: &[u8]) -> u32 {
-    (term_hash64(term) >> 32) as u32
-}
-
 pub use sift_abi::bytes::fnv1a_32;
+pub use sift_abi::hash::{term_hash, term_hash64};
 
 /// 64-bit FNV-1a hash used for long-term hashing and FST state registry.
 #[inline]

@@ -52,39 +52,13 @@ fn short_batch(bytes: usize) -> SiftError {
     SiftError::corrupt_index(format!("sift: a slab batch of {bytes} bytes is shorter than its header"))
 }
 
-#[inline]
-pub const fn zigzag(v: i64) -> u64 {
-    ((v << 1) ^ (v >> 63)) as u64
-}
-
-#[inline]
-pub const fn unzigzag(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ (-((v & 1) as i64))
-}
-
-#[inline]
-pub fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        buf.push(((v as u8) & 0x7F) | 0x80);
-        v >>= 7;
-    }
-    buf.push(v as u8);
-}
+pub use sift_abi::varint::{put_varint, unzigzag, zigzag};
 
 pub fn get_varint(data: &[u8], pos: &mut usize) -> Result<u64, SiftError> {
-    let mut v = 0u64;
-    for (step, &b) in data[*pos..].iter().enumerate() {
-        let shift = step * 7;
-        if shift >= 64 {
-            break;
-        }
-        v |= u64::from(b & 0x7F) << shift;
-        if (b & 0x80) == 0 {
-            *pos += step + 1;
-            return Ok(v);
-        }
-    }
-    Err(SiftError::corrupt_index("sift: a compact slab batch ends inside a number"))
+    let (v, used) = sift_abi::varint::get_varint_upto(&data[*pos..], 64)
+        .ok_or_else(|| SiftError::corrupt_index("sift: a compact slab batch ends inside a number"))?;
+    *pos += used;
+    Ok(v)
 }
 
 pub fn take_slice<'a>(data: &'a [u8], pos: &mut usize, n: usize) -> Result<&'a [u8], SiftError> {

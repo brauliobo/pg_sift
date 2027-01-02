@@ -107,39 +107,9 @@ const SIFT_DATEBIN_WEEK: i64 = -2;
 const SIFT_DATEBIN_QUARTER: i64 = -3;
 const SIFT_DATEBIN_YEAR: i64 = -4;
 
-#[inline]
-const fn pag_floor_div(a: i64, b: i64) -> i64 {
-    let q = a / b;
-    if a % b != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
-}
-
-#[inline]
-const fn pag_date_month(day: i32) -> i32 {
-    let z = day as i64 + 10957 + 719468;
-    let era = pag_floor_div(z, 146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    ((y - 2000) * 12 + (m - 1)) as i32
-}
-
-#[inline]
-const fn pag_month_first_day(month_id: i32) -> i32 {
-    let fm = pag_floor_div(month_id as i64, 12);
-    let mut y = 2000 + fm;
-    let m = (month_id as i64 - fm * 12) + 1;
-    if m <= 2 {
-        y -= 1;
-    }
-    let era = pag_floor_div(y, 400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    (era * 146097 + doe - 719468 - 10957) as i32
-}
+use sift_abi::calendar::{
+    date_month as pag_date_month, floor_div as pag_floor_div, month_first_day as pag_month_first_day,
+};
 
 #[inline]
 const fn ts_finite(t: i64) -> bool {

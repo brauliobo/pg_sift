@@ -76,6 +76,47 @@ pub const fn tid_block_bit(tid: u64) -> u64 {
     1 << ((tid >> 16).wrapping_mul(SIFT_FIB64) >> 58)
 }
 
+const TERM_K1: u64 = 0x9E37_79B1_85EB_CA87;
+
+#[inline]
+const fn term_mix_lane(h: u64, w: u64) -> u64 {
+    h.wrapping_add(w.wrapping_mul(SIFT_XXP64_2)).rotate_left(31).wrapping_mul(TERM_K1)
+}
+
+#[inline]
+fn term_load_tail(p: &[u8]) -> u64 {
+    let n = p.len();
+    if n >= 4 {
+        let lo = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+        let hi = u32::from_le_bytes([p[n - 4], p[n - 3], p[n - 2], p[n - 1]]);
+        u64::from(lo) | (u64::from(hi) << (8 * (n - 4)))
+    } else {
+        u64::from(p[0]) | (u64::from(p[n / 2]) << (8 * (n / 2))) | (u64::from(p[n - 1]) << (8 * (n - 1)))
+    }
+}
+
+/// Stable 64-bit term/chunk hash matching `sift_term_hash64` (`src/bm25/analyze/analyze.c`).
+#[inline]
+pub fn term_hash64(data: &[u8]) -> u64 {
+    let mut h = SIFT_XXP64_5 ^ (data.len() as u64).wrapping_mul(TERM_K1);
+    let chunks = data.chunks_exact(8);
+    let rem = chunks.remainder();
+    for c in chunks {
+        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        h = term_mix_lane(h, w);
+    }
+    if !rem.is_empty() {
+        h = term_mix_lane(h, term_load_tail(rem));
+    }
+    fmix64(h)
+}
+
+/// Stable 32-bit term/chunk hash (high 32 bits of [`term_hash64`]), matching `sift_term_hash`.
+#[inline]
+pub fn term_hash(data: &[u8]) -> u32 {
+    (term_hash64(data) >> 32) as u32
+}
+
 /// Fast non-cryptographic word-folding hasher (`FxHash`).
 #[derive(Clone, Debug, Default)]
 pub struct FxHasher {

@@ -490,22 +490,7 @@ pub fn put_varint_u64(v: u64, dst: &mut [u8], pos: &mut usize) {
 
 /// Decodes a bounded LEB128 `u64` varint from `src`, returning `(bytes_consumed, value)`.
 pub fn decode_varint_u64(src: &[u8]) -> Option<(usize, u64)> {
-    let mut val = 0u64;
-    let mut shift = 0u32;
-    for (idx, &b) in src.iter().enumerate() {
-        if shift == 63 && b > 1 {
-            return None;
-        }
-        val |= u64::from(b & 0x7F) << shift;
-        if (b & 0x80) == 0 {
-            return Some((idx + 1, val));
-        }
-        shift += 7;
-        if shift >= 64 {
-            return None;
-        }
-    }
-    None
+    sift_abi::varint::get_varint_upto(src, 64).map(|(v, n)| (n, v))
 }
 
 /// Decodes a bounded LEB128 `u32` varint from `src`, returning `(bytes_consumed, value)`.

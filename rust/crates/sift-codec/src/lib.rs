@@ -80,47 +80,7 @@ pub const fn fib64(x: u64) -> u64 {
     x.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
-const HASH_K1: u64 = 0x9E37_79B1_85EB_CA87;
-const HASH_K2: u64 = 0xC2B2_AE3D_27D4_EB4F;
-const HASH_K3: u64 = 0x27D4_EB2F_1656_67C5;
-
-#[inline]
-fn hash_mix(h: u64, w: u64) -> u64 {
-    h.wrapping_add(w.wrapping_mul(HASH_K2)).rotate_left(31).wrapping_mul(HASH_K1)
-}
-
-#[inline]
-fn hash_load_tail(p: &[u8]) -> u64 {
-    let n = p.len();
-    if n >= 4 {
-        let lo = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
-        let hi = u32::from_le_bytes([p[n - 4], p[n - 3], p[n - 2], p[n - 1]]);
-        u64::from(lo) | (u64::from(hi) << (8 * (n - 4)))
-    } else {
-        u64::from(p[0]) | (u64::from(p[n / 2]) << (8 * (n / 2))) | (u64::from(p[n - 1]) << (8 * (n - 1)))
-    }
-}
-
-/// Exact 64-bit checksum/term hash matching `sift_term_hash64` (`bm25/analyze/analyze.c`).
-pub(crate) fn term_hash64(data: &[u8]) -> u64 {
-    let mut h = HASH_K3 ^ (data.len() as u64).wrapping_mul(HASH_K1);
-    let chunks = data.chunks_exact(8);
-    let rem = chunks.remainder();
-    for c in chunks {
-        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
-        h = hash_mix(h, w);
-    }
-    if !rem.is_empty() {
-        h = hash_mix(h, hash_load_tail(rem));
-    }
-    fmix64(h)
-}
-
-/// Exact 32-bit chunk trailer checksum matching `sift_term_hash` (`bm25/analyze/analyze.c`).
-#[inline]
-pub(crate) fn term_hash(data: &[u8]) -> u32 {
-    (term_hash64(data) >> 32) as u32
-}
+pub(crate) use sift_abi::hash::term_hash;
 
 pub(crate) use sift_abi::align::pad8;
 pub(crate) use sift_abi::bytes::{push_i64_le as put_i64_le, push_u32_le as put_u32_le};
