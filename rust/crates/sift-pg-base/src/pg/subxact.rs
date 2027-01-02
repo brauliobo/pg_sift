@@ -34,19 +34,20 @@ fn roll_back() {
 
 fn run<T>(body: impl FnOnce() -> Result<T, SiftError>, end: impl FnOnce()) -> Result<Result<T, SiftError>, SiftError> {
     // SAFETY: the backend's own state, read and set back on its thread.
-    let outer = unsafe { (CurrentMemoryContext, CurrentResourceOwner) };
-    let in_outer_context = || unsafe { CurrentMemoryContext = outer.0 };
-    guard(|| unsafe { BeginInternalSubTransaction(ptr::null()) })?;
-    in_outer_context();
-    let done = guard(body).and_then(|result| {
-        let value = result.map_err(|error| PgError::from(error).in_current_context())?;
-        guard(end)?;
-        Ok(value)
-    });
-    let undone = if done.is_err() { guard(roll_back) } else { Ok(()) };
-    in_outer_context();
-    // SAFETY: as above.
-    unsafe { CurrentResourceOwner = outer.1 };
+    let (done, undone) = unsafe {
+        let outer = (CurrentMemoryContext, CurrentResourceOwner);
+        guard(|| BeginInternalSubTransaction(ptr::null()))?;
+        CurrentMemoryContext = outer.0;
+        let done = guard(body).and_then(|result| {
+            let value = result.map_err(|error| PgError::from(error).in_current_context())?;
+            guard(end)?;
+            Ok(value)
+        });
+        let undone = if done.is_err() { guard(roll_back) } else { Ok(()) };
+        CurrentMemoryContext = outer.0;
+        CurrentResourceOwner = outer.1;
+        (done, undone)
+    };
     undone?;
     match done.map_err(SiftError::from) {
         Err(error) if ends_statement(&error)? => Err(error),

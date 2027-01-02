@@ -64,10 +64,6 @@ pub fn plan_subquery<'a>(
     // SAFETY: both are live, and the new planner state lives in the context of its parent.
     unsafe { live(guard(|| version::plan_subquery(raw(parent), raw(query), name))?) }
 }
-pub fn output_param(root: Root<'_>, kind: u32, collation: u32) -> Result<*mut sys::Param, SiftError> {
-    // SAFETY: the planner state is live.
-    Ok(guard(|| unsafe { sys::SS_make_initplan_output_param(raw(root), kind, -1, collation) })?)
-}
 pub fn add_array_init_plan(root: Root<'_>, subroot: Root<'_>, param: PgRef<'_, sys::Param>) -> Result<(), SiftError> {
     let path = final_path(subroot, false)?.ok_or_else(|| SiftError::invariant("a planned subquery has no path"))?;
     // SAFETY: both planner states are live; the new init plan is the last of the list.
@@ -110,10 +106,6 @@ pub fn add_index_paths(
     }
     added?;
     Ok(forced)
-}
-pub fn seqscan_path(root: Root<'_>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<*mut sys::Path, SiftError> {
-    // SAFETY: the planner state and the relation are live.
-    Ok(guard(|| unsafe { sys::create_seqscan_path(raw(root), raw(rel), ptr::null_mut(), 0) })?)
 }
 pub fn costs_less(a: PgRef<'_, sys::Path>, b: PgRef<'_, sys::Path>) -> Result<bool, SiftError> {
     // SAFETY: both paths are live.
@@ -254,13 +246,6 @@ pub fn array_len(array: PgRef<'_, sys::ArrayType>) -> Result<i32, SiftError> {
     // SAFETY: the dimensions of an array follow its header.
     Ok(guard(|| unsafe { sys::ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast()) })?)
 }
-pub fn selectivity(root: Root<'_>, clauses: Clauses<'_>, relid: u32) -> Result<f64, SiftError> {
-    let kind = sys::JoinType::JOIN_INNER;
-    // SAFETY: the planner state and the clauses are live.
-    Ok(guard(|| unsafe {
-        sys::clauselist_selectivity(raw(root), raw_list(clauses), relid as c_int, kind, ptr::null_mut())
-    })?)
-}
 /// How many distinct values the statistics give; 0 when they are needed and absent, or only a default.
 pub fn known_distinct_values(root: Root<'_>, expr: PgRef<'_, Node>, analyzed: bool) -> Result<f64, SiftError> {
     distinct_values(root, expr, analyzed).map(|(values, default)| if default { 0.0 } else { values })
@@ -292,10 +277,6 @@ pub fn eval_cost(root: Root<'_>, clause: PgRef<'_, Node>) -> Result<(f64, f64), 
         (cost.startup, cost.per_tuple)
     })?)
 }
-pub fn implies(clauses: Clauses<'_>, predicate: Clauses<'_>) -> Result<bool, SiftError> {
-    // SAFETY: both lists are live.
-    Ok(guard(|| unsafe { sys::predicate_implied_by(raw_list(predicate), raw_list(clauses), false) })?)
-}
 pg_reads! {
     pub fn is_volatile(expr: Option<PgRef<'_, Node>>) -> bool = contain_volatile_functions(raw_node(expr));
     pub fn has_subplans(expr: Option<PgRef<'_, Node>>) -> bool = contain_subplans(raw_node(expr));
@@ -303,6 +284,24 @@ pg_reads! {
     pub fn is_dummy(rel: PgRef<'_, sys::RelOptInfo>) -> bool = is_dummy_rel(raw(rel));
     pub fn reads_level(expr: Option<PgRef<'_, Node>>, level: u32) -> bool =
         contain_vars_of_level(raw_node(expr), level as c_int);
+    pub fn output_param(root: Root<'_>, kind: u32, collation: u32) -> *mut sys::Param =
+        SS_make_initplan_output_param(raw(root), kind, -1, collation);
+    pub fn seqscan_path(root: Root<'_>, rel: PgRef<'_, sys::RelOptInfo>) -> *mut sys::Path =
+        create_seqscan_path(raw(root), raw(rel), ptr::null_mut(), 0);
+    pub fn selectivity(root: Root<'_>, clauses: Clauses<'_>, relid: u32) -> f64 =
+        clauselist_selectivity(raw(root), raw_list(clauses), relid as c_int, sys::JoinType::JOIN_INNER, ptr::null_mut());
+    pub fn implies(clauses: Clauses<'_>, predicate: Clauses<'_>) -> bool =
+        predicate_implied_by(raw_list(predicate), raw_list(clauses), false);
+    pub fn strict_vars(clause: PgRef<'_, Node>) -> *mut sys::List = find_nonnullable_vars(raw(clause).cast());
+    pub fn add_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> () =
+        add_column_to_pathtarget(raw(target), raw(expr).cast(), 0);
+    pub fn add_new_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> () =
+        add_new_column_to_pathtarget(raw(target), raw(expr).cast());
+}
+pub fn cost_target(root: Root<'_>, target: PgRef<'_, sys::PathTarget>) -> Result<(), SiftError> {
+    // SAFETY: both are live.
+    guard(|| unsafe { sys::set_pathtarget_cost_width(raw(root), raw(target)) })?;
+    Ok(())
 }
 /// Whether the expression has an aggregate or a window function.
 pub fn has_aggregates(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
@@ -310,27 +309,10 @@ pub fn has_aggregates(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> 
     // SAFETY: the expression is live, or null.
     Ok(guard(|| unsafe { sys::contain_agg_clause(node) || sys::contain_window_function(node) })?)
 }
-pub fn strict_vars(clause: PgRef<'_, Node>) -> Result<*mut sys::List, SiftError> {
-    // SAFETY: the clause is live.
-    Ok(guard(|| unsafe { sys::find_nonnullable_vars(raw(clause).cast()) })?)
-}
 
 pub fn empty_target() -> Result<PgRef<'static, sys::PathTarget>, SiftError> {
     // SAFETY: the new target lives in the planner context.
     unsafe { live(guard(|| sys::create_empty_pathtarget())?) }
-}
-pub fn add_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> Result<(), SiftError> {
-    // SAFETY: both are live, and the target takes the expression.
-    Ok(guard(|| unsafe { sys::add_column_to_pathtarget(raw(target), raw(expr).cast(), 0) })?)
-}
-pub fn add_new_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> Result<(), SiftError> {
-    // SAFETY: both are live, and the target takes the expression.
-    Ok(guard(|| unsafe { sys::add_new_column_to_pathtarget(raw(target), raw(expr).cast()) })?)
-}
-pub fn cost_target(root: Root<'_>, target: PgRef<'_, sys::PathTarget>) -> Result<(), SiftError> {
-    // SAFETY: both are live.
-    guard(|| unsafe { sys::set_pathtarget_cost_width(raw(root), raw(target)) })?;
-    Ok(())
 }
 pub fn range_ref(rti: u32) -> Result<*mut sys::RangeTblRef, SiftError> {
     // SAFETY: the new node is zeroed, as every node starts.

@@ -251,11 +251,3 @@ pub unsafe fn sift_shm_host_lwlock_acq(lock: *mut sift_pg_sys::pg::LWLock, exclu
     // SAFETY: the caller passes an initialized lock.
     unsafe { LWLockAcquire(lock.cast(), mode) };
 }
-
-/// # Safety
-/// This process holds `lock`.
-#[inline]
-pub unsafe fn sift_shm_host_lwlock_rel(lock: *mut sift_pg_sys::pg::LWLock) {
-    // SAFETY: the caller holds the lock.
-    unsafe { LWLockRelease(lock.cast()) };
-}

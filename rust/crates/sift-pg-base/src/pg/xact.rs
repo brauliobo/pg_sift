@@ -93,18 +93,17 @@ pub fn current_xid() -> Result<u32, SiftError> {
 pub fn files_to_delete(on_commit: bool) -> Result<Vec<CRelFileLocator>, SiftError> {
     assert_backend_thread();
     let mut files = core::ptr::null_mut();
-    // SAFETY: the call writes the place it is given, and `guard` catches what it raises.
-    let count = guard(|| unsafe { pg::smgrGetPendingDeletes(on_commit, &raw mut files) })?;
-    // SAFETY: the call returned that many files, or null for none.
-    let list = unsafe { crate::guard::opt_slice(files, usize::try_from(count).unwrap_or(0)) };
     let file =
         |at: &pg::RelFileLocator| CRelFileLocator { spc_oid: at.spcOid, db_oid: at.dbOid, rel_number: at.relNumber };
-    let copy = list.iter().map(file).collect();
-    if !files.is_null() {
-        // SAFETY: the list is palloc memory, and its last use was above.
-        guard(|| unsafe { pg::pfree(files.cast()) })?;
+    // SAFETY: `smgrGetPendingDeletes` fills `files` with `count` palloc'd entries, which we copy and free.
+    unsafe {
+        let count = guard(|| pg::smgrGetPendingDeletes(on_commit, &raw mut files))?;
+        let copy = crate::guard::opt_slice(files, usize::try_from(count).unwrap_or(0)).iter().map(file).collect();
+        if !files.is_null() {
+            guard(|| pg::pfree(files.cast()))?;
+        }
+        Ok(copy)
     }
-    Ok(copy)
 }
 
 /// Keeps interrupts waiting until it is dropped.

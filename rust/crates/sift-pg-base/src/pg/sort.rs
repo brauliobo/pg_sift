@@ -81,7 +81,7 @@ impl<'p> RowSorter<'p> {
         let get = self.get;
         // SAFETY: the slot lets go of the last row before the sort that holds it ends.
         guard(|| unsafe {
-            clear(get);
+            clear(&mut *get);
             pg::tuplesort_end(state);
         })
     }
@@ -108,7 +108,7 @@ impl<'p> RowSorter<'p> {
         self.row[..SORT_VARLENA_HEADER].copy_from_slice(&header.to_ne_bytes());
         // SAFETY: a virtual slot has room for each column. It refers to the row until the sort has copied it.
         unsafe {
-            clear(slot);
+            clear(&mut *slot);
             let mut keys = keys.into_iter();
             for at in 0..last {
                 let key = keys.next().flatten();
@@ -147,7 +147,9 @@ impl<'p> RowSorter<'p> {
             }
         })?;
         // SAFETY: the column is a bytea that is neither compressed nor stored elsewhere, in the memory of the sort.
-        Ok(row.map(|row| unsafe { inline_bytes(ptr::with_exposed_provenance(row as usize)) }))
+        Ok(row
+            .and_then(|row| unsafe { super::borrow::PgRef::from_raw(ptr::with_exposed_provenance::<u8>(row as usize)) })
+            .map(inline_bytes))
     }
 
     /// The kilobytes of temporary files, or `None` when the rows fit into memory.
@@ -174,11 +176,9 @@ impl Drop for RowSorter<'_> {
     }
 }
 
-/// # Safety
-/// `slot` is live.
-unsafe fn clear(slot: *mut pg::TupleTableSlot) {
+fn clear(slot: &mut pg::TupleTableSlot) {
     // SAFETY: each kind of slot has this function.
-    unsafe { (*(*slot).tts_ops).clear.unwrap_unchecked()(slot) };
+    unsafe { (*slot.tts_ops).clear.unwrap_unchecked()(ptr::from_mut(slot)) };
 }
 
 fn varlena_header(len: usize) -> Result<u32, SiftError> {
@@ -188,9 +188,8 @@ fn varlena_header(len: usize) -> Result<u32, SiftError> {
     Ok((len as u32) << 2)
 }
 
-/// # Safety
-/// `value` is a varlena with its bytes in place, live for `'a`.
-unsafe fn inline_bytes<'a>(value: *const u8) -> &'a [u8] {
+fn inline_bytes<'a>(value: super::borrow::PgRef<'a, u8>) -> &'a [u8] {
+    let value = value.as_ptr().cast_const();
     // SAFETY: the first byte says how long the header is, and the header how long the value is.
     unsafe {
         let (header, len) = match *value {

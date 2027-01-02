@@ -79,11 +79,8 @@ fn options(out: &PgExplainState) -> Options {
     Options { analyze, verbose, is_text: format == pg::ExplainFormat::EXPLAIN_FORMAT_TEXT }
 }
 
-/// A list of the texts for the time of one call.
-///
-/// # Safety
-/// It must run in a guard.
-unsafe fn texts(items: &[&CStr]) -> *mut List {
+/// A list of the texts for the time of one call. Must run in a guard.
+fn texts(items: &[&CStr]) -> *mut List {
     // SAFETY: the caller has a guard, and the list is made here.
     items.iter().fold(ptr::null_mut(), |list, item| unsafe { pg::lappend(list, item.as_ptr().cast_mut().cast()) })
 }

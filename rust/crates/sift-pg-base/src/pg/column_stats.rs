@@ -2,8 +2,8 @@
 
 use core::ffi::c_int;
 use sift_pg_sys::pg::{
-    self, AttStatsSlot, Datum, FormData_pg_statistic, GETSTRUCT, HeapTuple, Int16GetDatum, InvalidOid,
-    ObjectIdGetDatum, Relation, RelationGetDescr, SysCacheIdentifier, TupleDescAttr,
+    self, AttStatsSlot, Datum, FormData_pg_statistic, GETSTRUCT, Int16GetDatum, InvalidOid, ObjectIdGetDatum, Relation,
+    RelationGetDescr, SysCacheIdentifier, TupleDescAttr,
 };
 
 use super::{PgError, guard};
@@ -40,9 +40,10 @@ impl ColumnStats {
             if tuple.is_null() {
                 return None;
             }
+            let tup = &*tuple;
             let row = &*GETSTRUCT::<FormData_pg_statistic>(tuple);
             let column = &*TupleDescAttr(RelationGetDescr(table), attribute as usize - 1);
-            let correlation = read_slot(tuple, pg::STATISTIC_KIND_CORRELATION, pg::ATTSTATSSLOT_NUMBERS, |slot| {
+            let correlation = read_slot(tup, pg::STATISTIC_KIND_CORRELATION, pg::ATTSTATSSLOT_NUMBERS, |slot| {
                 (slot.nnumbers > 0).then(|| f64::from((*slot.numbers).abs()))
             });
             let value = |datum: usize| match column.attlen {
@@ -51,7 +52,7 @@ impl ColumnStats {
                 _ => datum as i64,
             };
             let range = if column.attbyval {
-                read_slot(tuple, pg::STATISTIC_KIND_HISTOGRAM, pg::ATTSTATSSLOT_VALUES, |slot| {
+                read_slot(tup, pg::STATISTIC_KIND_HISTOGRAM, pg::ATTSTATSSLOT_VALUES, |slot| {
                     (slot.nvalues > 1)
                         .then(|| (value(*slot.values), value(*slot.values.add(slot.nvalues as usize - 1))))
                 })
@@ -71,18 +72,16 @@ impl ColumnStats {
     }
 }
 
-/// # Safety
-/// Only under a guard, with a row of `pg_statistic`.
-unsafe fn read_slot<T>(
-    tuple: HeapTuple,
+fn read_slot<T>(
+    tuple: &pg::HeapTupleData,
     kind: c_int,
     flags: c_int,
     read: impl FnOnce(&AttStatsSlot) -> Option<T>,
 ) -> Option<T> {
     let mut slot = AttStatsSlot::new_zeroed();
-    // SAFETY: the caller has a guard and a row of the catalog.
+    // SAFETY: the caller has a guard and a live row of `pg_statistic`.
     unsafe {
-        if !pg::get_attstatsslot(&raw mut slot, tuple, kind, InvalidOid, flags) {
+        if !pg::get_attstatsslot(&raw mut slot, core::ptr::from_ref(tuple).cast_mut(), kind, InvalidOid, flags) {
             return None;
         }
         let value = read(&slot);

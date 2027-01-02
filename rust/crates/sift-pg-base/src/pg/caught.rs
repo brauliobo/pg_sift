@@ -165,22 +165,18 @@ impl PgError {
     }
 
     /// Raises the error in PostgreSQL. `frame` names the relation that damage reports refer to.
-    ///
-    /// # Safety
-    /// No frame between here and PostgreSQL may hold a value that needs `Drop`, and `frame` must be
-    /// popped and initialized.
     #[cold]
-    pub(super) unsafe fn raise(self, frame: *mut CSiftFfiFrame) -> ! {
+    pub(super) fn raise(self, frame: &mut CSiftFfiFrame) -> ! {
         let mut buf = SiftErrBuf::zero();
         // SAFETY: the context of the caller is live, and the buffer is plain data that PostgreSQL copies before it jumps.
         unsafe {
             self.0.write_text_to_buf(&mut buf);
             if let Some(report) = self.report() {
-                attach(&mut buf, report, NonNull::new((*frame).caller_cx));
+                attach(&mut buf, report, NonNull::new(frame.caller_cx));
             }
             let status = self.0.status();
             drop(self);
-            sift_pg_raise_status(frame.cast(), status, &raw const buf)
+            sift_pg_raise_status(core::ptr::from_mut(frame).cast(), status, &raw const buf)
         }
     }
 }

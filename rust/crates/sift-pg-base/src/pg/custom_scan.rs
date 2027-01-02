@@ -292,22 +292,20 @@ unsafe extern "C-unwind" fn create<N: CustomNode>(plan: *mut CustomScan) -> *mut
 }
 
 /// Runs a callback of the executor with its node.
-///
-/// # Safety
-/// As [`entry::run`], and `css` is the node that PostgreSQL passed.
 #[inline]
-unsafe fn on_node<T, F>(css: *mut CustomScanState, body: F) -> T
+fn on_node<T, F>(css: Option<&CustomScanState>, body: F) -> T
 where
     F: FnOnce(&PgCustomScanState) -> Result<T, PgError>,
 {
-    // SAFETY: the caller upholds both contracts.
+    let css = css.map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut());
+    // SAFETY: `css` is the live node passed by PostgreSQL, and the frame holds no Drop values.
     unsafe { entry::run(ptr::null_mut(), || body(live(css.cast::<PgCustomScanState>(), "node")?.as_ref())) }
 }
 
 unsafe extern "C-unwind" fn begin<N: CustomNode>(css: *mut CustomScanState, _estate: *mut EState, flags: i32) {
     // SAFETY: the executor calls this once per node, and the frame holds only plain values.
     unsafe {
-        on_node(css, |node| {
+        on_node(css.as_ref(), |node| {
             let state = N::begin(node, flags)?;
             (*node.as_ptr().cast::<NodeState>()).owned = node.executor()?.memory().own(state)?.as_opaque();
             Ok(())
@@ -323,7 +321,7 @@ unsafe extern "C-unwind" fn exec<N: CustomNode>(css: *mut CustomScanState) -> *m
 unsafe extern "C-unwind" fn next<N: CustomNode>(ss: *mut ScanState) -> *mut TupleTableSlot {
     // SAFETY: `exec` passed the scan state at the start of its node.
     unsafe {
-        on_node(ss.cast(), |node| {
+        on_node(ss.cast::<CustomScanState>().as_ref(), |node| {
             let mut state = owned::<N>(node)?;
             let Some(row) = running(&mut state)?.next(node)? else {
                 return Ok(ptr::null_mut());
@@ -354,25 +352,20 @@ unsafe extern "C-unwind" fn recheck<N: CustomNode>(ss: *mut ScanState, slot: *mu
 }
 
 /// The plans below the node, that of `start_outer` last.
-///
-/// # Safety
-/// The node is live.
-unsafe fn children(css: *mut CustomScanState) -> impl Iterator<Item = *mut PlanState> {
-    // SAFETY: the caller upholds it.
-    unsafe {
-        let outer = (*css).ss.ps.lefttree;
-        pg::foreach::<PlanState>((*css).custom_ps).chain((!outer.is_null()).then_some(outer))
-    }
+fn children(css: &CustomScanState) -> impl Iterator<Item = *mut PlanState> {
+    let outer = css.ss.ps.lefttree;
+    // SAFETY: the node is live.
+    unsafe { pg::foreach::<PlanState>(css.custom_ps) }.chain((!outer.is_null()).then_some(outer))
 }
 
 unsafe extern "C-unwind" fn rescan<N: CustomNode>(css: *mut CustomScanState) {
     // SAFETY: as in `begin`; the children are live until the node ends.
     unsafe {
-        on_node(css, |node| {
+        on_node(css.as_ref(), |node| {
             running(&mut owned::<N>(node)?)?.rescan(node)?;
             guard(|| {
                 let changed = (*css).ss.ps.chgParam;
-                for child in children(css) {
+                for child in children(&*css) {
                     if !changed.is_null() {
                         pg::UpdateChangedParamSet(child, changed);
                     }
@@ -389,11 +382,11 @@ unsafe extern "C-unwind" fn rescan<N: CustomNode>(css: *mut CustomScanState) {
 unsafe extern "C-unwind" fn end<N: CustomNode>(css: *mut CustomScanState) {
     // SAFETY: as in `rescan`.
     unsafe {
-        on_node(css, |node| {
+        on_node(css.as_ref(), |node| {
             if let Some(state) = owned::<N>(node)?.and_then(PgOwned::take) {
                 state.end(node)?;
             }
-            guard(|| children(css).for_each(|child| pg::ExecEndNode(child)))
+            guard(|| children(&*css).for_each(|child| pg::ExecEndNode(child)))
         });
     }
 }
@@ -405,7 +398,7 @@ unsafe extern "C-unwind" fn explain<N: CustomNode>(
 ) {
     // SAFETY: as in `begin`, and PostgreSQL passed a live EXPLAIN state and list.
     unsafe {
-        on_node(css, |node| {
+        on_node(css.as_ref(), |node| {
             let out = live(es.cast::<PgExplainState>(), "EXPLAIN state")?.as_ref();
             if let Some(state) = owned::<N>(node)?.as_mut().and_then(PgOwned::get) {
                 state.explain(node, ancestors.as_ref(), out)?;

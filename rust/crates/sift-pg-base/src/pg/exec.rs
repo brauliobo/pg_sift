@@ -2,22 +2,9 @@
 
 use core::ffi::c_int;
 
-use sift_pg_sys::{TupleTableSlot, pg_slot_desc, pg_slot_isnull, pg_slot_nvalid, pg_slot_values};
+use sift_pg_sys::{TupleTableSlot, pg_slot_isnull, pg_slot_nvalid, pg_slot_values};
 
 use super::externs;
-
-/// Returns the number of attributes in `slot`'s descriptor (zero FFI, `0` when null).
-///
-/// # Safety
-/// `slot` must be null or a live `TupleTableSlot` with an initialized `tts_tupleDescriptor`.
-#[inline(always)]
-pub unsafe fn slot_natts(slot: *const TupleTableSlot) -> usize {
-    if slot.is_null() {
-        return 0;
-    }
-    let desc = unsafe { pg_slot_desc(slot).cast::<sift_pg_sys::pg::TupleDescData>().as_ref() };
-    desc.map_or(0, |desc| desc.natts.max(0) as usize)
-}
 
 /// Returns the raw `tts_values` pointer of `slot` (zero FFI, null when `slot` is null).
 ///

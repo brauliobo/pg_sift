@@ -30,15 +30,12 @@ unsafe fn link(prev: *mut dlist_node, node: *mut dlist_node, next: *mut dlist_no
 }
 
 /// The end of the list, which is linked to itself first when the head is still zeros.
-unsafe fn end(list: *mut dlist_head) -> *mut dlist_node {
-    // SAFETY: the callers pass a live list.
-    unsafe {
-        let end = &raw mut (*list).head;
-        if (*end).next.is_null() {
-            *end = dlist_node { prev: end, next: end };
-        }
-        end
+fn end(list: &mut dlist_head) -> *mut dlist_node {
+    let end = &raw mut list.head;
+    if list.head.next.is_null() {
+        list.head = dlist_node { prev: end, next: end };
     }
+    end
 }
 
 /// # Safety
@@ -47,7 +44,7 @@ unsafe fn end(list: *mut dlist_head) -> *mut dlist_node {
 pub unsafe fn push_first(list: *mut dlist_head, node: *mut dlist_node) {
     // SAFETY: the caller upholds the contract.
     unsafe {
-        let end = end(list);
+        let end = end(&mut *list);
         link(end, node, (*end).next);
     }
 }
@@ -58,7 +55,7 @@ pub unsafe fn push_first(list: *mut dlist_head, node: *mut dlist_node) {
 pub unsafe fn push_last(list: *mut dlist_head, node: *mut dlist_node) {
     // SAFETY: the caller upholds the contract.
     unsafe {
-        let end = end(list);
+        let end = end(&mut *list);
         link((*end).prev, node, end);
     }
 }

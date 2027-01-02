@@ -72,25 +72,6 @@ pub unsafe fn pg_try_in_mcxt_or<T, F: FnOnce() -> T>(
     }
 }
 
-/// Executes `f` inside `PG_TRY()` / `PG_CATCH()`, writing its result into `out` on success
-/// or `default` on error.
-///
-/// # Safety
-/// Same as [`pg_try_call`].
-#[inline]
-pub unsafe fn pg_try_out<T, F: FnOnce() -> T>(out: &mut T, default: T, f: F) -> Result<(), SiftError> {
-    match unsafe { pg_try_call(f) } {
-        Ok(v) => {
-            *out = v;
-            Ok(())
-        }
-        Err(e) => {
-            *out = default;
-            Err(e)
-        }
-    }
-}
-
 /// Generates compact `unsafe fn name(args..., err: *mut SiftErrBuf) -> SiftStatus` wrappers
 /// backed by [`pg_try_eb`].
 #[macro_export]

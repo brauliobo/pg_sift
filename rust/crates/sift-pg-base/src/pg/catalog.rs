@@ -3,30 +3,11 @@
 //! Callers invoking functions that may `ereport(ERROR)` (e.g., syscache misses or
 //! allocations) should wrap the enclosing operation in [`super::pg_try_call`].
 
-use core::ffi::c_char;
-
 use sift_pg_sys::pg::HeapTupleData;
 
 use super::externs;
 use super::server;
 use super::types::SysCacheId;
-
-/// Copies a `palloc`'d PostgreSQL C string into an owned `String` and `pfree`s it.
-///
-/// # Safety
-/// `ptr` must be null or a `palloc`'d NUL-terminated C string.
-#[inline]
-unsafe fn take_palloc_string(ptr: *mut c_char) -> Option<String> {
-    if ptr.is_null() {
-        return None;
-    }
-    // SAFETY: `ptr` is a NUL-terminated string that PostgreSQL allocated with `palloc`, per caller contract.
-    unsafe {
-        let s = crate::cstr::cstr_lossy(ptr).into_owned();
-        externs::pfree(ptr.cast::<u8>());
-        Some(s)
-    }
-}
 
 /// Returns the commutator operator OID for `opno`, or `InvalidOid` (0).
 ///
@@ -40,16 +21,6 @@ pub use server::get_commutator as op_commutator;
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
 pub use sift_pg_sys::pg::op_strict;
 
-/// Returns the volatility category (`'i'`, `'s'`, `'v'`) of operator `opno`.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn op_volatile(opno: u32) -> u8 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::op_volatile(opno) as u8 }
-}
-
 /// Returns the function name for `funcid`, or `None` if not found.
 ///
 /// # Safety
@@ -57,7 +28,15 @@ pub unsafe fn op_volatile(opno: u32) -> u8 {
 #[inline]
 pub unsafe fn func_name(funcid: u32) -> Option<String> {
     // SAFETY: `get_func_name` returns null or a `palloc`'d C string.
-    unsafe { take_palloc_string(sift_pg_sys::pg::get_func_name(funcid)) }
+    unsafe {
+        let ptr = sift_pg_sys::pg::get_func_name(funcid);
+        if ptr.is_null() {
+            return None;
+        }
+        let s = crate::cstr::cstr_lossy(ptr).into_owned();
+        externs::pfree(ptr.cast::<u8>());
+        Some(s)
+    }
 }
 
 /// Returns the namespace OID of function `funcid`.

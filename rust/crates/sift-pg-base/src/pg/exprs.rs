@@ -55,9 +55,7 @@ pub fn integer(expr: Option<Expr<'_>>) -> Option<i64> {
     }
 }
 
-/// # Safety
-/// `value` must be a value of type text.
-pub(super) unsafe fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError> {
+pub(super) fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError> {
     // SAFETY: a text value is a varlena.
     let packed = guard(|| unsafe { super::server::pg_detoast_datum_packed(value as *mut _) })?;
     let mut len = 0;
@@ -67,19 +65,15 @@ pub(super) unsafe fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError>
         Ok(opt_slice(start.cast::<u8>(), len as usize).to_vec())
     }
 }
-/// # Safety
-/// `value` must be a value of type text.
-unsafe fn string_of(value: sys::Datum) -> Result<String, SiftError> {
-    // SAFETY: as the caller promises.
-    Ok(String::from_utf8_lossy(&unsafe { text_bytes(value) }?).into_owned())
+fn string_of(value: sys::Datum) -> Result<String, SiftError> {
+    Ok(String::from_utf8_lossy(&text_bytes(value)?).into_owned())
 }
 fn text_value(constant: PgRef<'_, sys::Const>) -> Option<sys::Datum> {
     constant.value().filter(|_| constant.consttype() == TEXTOID)
 }
 /// The value of a constant of type text that is not NULL.
 pub fn text(constant: PgRef<'_, sys::Const>) -> Result<Option<String>, SiftError> {
-    // SAFETY: the constant is of this type.
-    text_value(constant).map(|value| unsafe { string_of(value) }).transpose()
+    text_value(constant).map(string_of).transpose()
 }
 /// A string node with the value of a constant of type text that is not NULL.
 pub fn text_node<'a>(constant: PgRef<'a, sys::Const>) -> Result<Option<Expr<'a>>, SiftError> {
@@ -244,34 +238,33 @@ pub fn folded(expr: Expr<'_>) -> Result<Expr<'_>, SiftError> {
 pub fn function_of(operator: u32, known: u32) -> Result<u32, SiftError> {
     if known != 0 { Ok(known) } else { opcode(operator) }
 }
-/// # Safety
-/// `list` must be a new list of OIDs that nothing else reads.
-unsafe fn oids(list: *mut sys::List) -> Result<Vec<u32>, SiftError> {
-    // SAFETY: the caller hands over the list.
+fn oids(list: Option<PgRef<'_, sys::List>>) -> Result<Vec<u32>, SiftError> {
+    let Some(list) = list else { return Ok(Vec::new()) };
+    // SAFETY: the caller hands over a newly allocated list of OIDs.
     unsafe {
-        let oids = PgOidList::from_raw(list.cast()).iter().collect();
-        guard(|| sys::list_free(list))?;
+        let oids = PgOidList::from_raw(list.as_ptr().cast()).iter().collect();
+        guard(|| sys::list_free(list.as_ptr()))?;
         Ok(oids)
     }
 }
 /// The operator families in which a merge join can use the operator.
 pub fn merge_families(operator: u32) -> Result<Vec<u32>, SiftError> {
     // SAFETY: the catalog lookup takes any OID and gives a new list.
-    unsafe { oids(guard(|| sys::get_mergejoin_opfamilies(operator))?) }
+    oids(unsafe { PgRef::from_raw(guard(|| sys::get_mergejoin_opfamilies(operator))?) })
 }
 /// The relation and every relation below it, which stay locked for reads; none when it has no child.
 pub fn relation_tree(relid: u32) -> Result<Vec<u32>, SiftError> {
     let lock = sys::AccessShareLock as c_int;
     // SAFETY: the catalog lookups take any OID and give a new list.
-    unsafe {
-        oids(guard(|| {
+    oids(unsafe {
+        PgRef::from_raw(guard(|| {
             if sys::has_subclass(relid) {
                 sys::find_all_inheritors(relid, lock, ptr::null_mut())
             } else {
                 ptr::null_mut()
             }
         })?)
-    }
+    })
 }
 /// Whether the user may read every relation of the query.
 pub fn may_read(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
@@ -404,7 +397,7 @@ pub fn integer_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Optio
 /// The items of a constant array of texts; `None` for NULL and for a constant of another type.
 pub fn text_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<String>>>, SiftError> {
     array_items(constant, |kind| match kind {
-        TEXTOID => Some(|item| unsafe { string_of(item) }),
+        TEXTOID => Some(string_of),
         _ => None,
     })
 }

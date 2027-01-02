@@ -3,9 +3,8 @@ macro_rules! pg_reads {
     ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),*) -> $out:ty = $read:ident($($value:expr),*);)*) => {$(
         #[inline]
         $vis fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
-            $(let $arg = $value;)*
-            // SAFETY: these PostgreSQL reads take scalar values and borrowed nodes and retain no pointer.
-            Ok(super::guard(|| unsafe { sift_pg_sys::pg::$read($($arg),*) })?)
+            // SAFETY: these PostgreSQL calls take scalar values and borrowed nodes and retain no pointer.
+            Ok(super::guard(|| unsafe { sift_pg_sys::pg::$read($($value),*) })?)
         }
     )*};
 }
@@ -212,7 +211,7 @@ pub use table_scan::{ArrayValue, RowValue, TableRow, TableRows};
 #[cfg(feature = "host-pg")]
 pub use temp_file::TempFile;
 #[cfg(feature = "host-pg")]
-pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
+pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or};
 #[cfg(feature = "host-pg")]
 pub use types::{BudgetKind, BufferLock, LockMode, SysCacheId};
 #[cfg(feature = "host-pg")]

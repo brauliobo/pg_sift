@@ -226,7 +226,7 @@ impl SpillFile {
             (open.file, core::mem::take(&mut open.buffer), ahead, used)
         })?;
         if !ahead {
-            self.write_out(file, &buffer)?;
+            self.write_out(&buffer)?;
         } else if used < buffer.len() {
             // SAFETY: the file is open, and that many bytes were read before.
             guard(|| unsafe { BufFileSeek(file, 0, -((buffer.len() - used) as i64), SEEK_CUR) })?;
@@ -235,19 +235,23 @@ impl SpillFile {
         self.open(|open| open.buffer = buffer)
     }
 
-    fn write_out(&self, file: *mut BufFile, bytes: &[u8]) -> Result<(), SiftError> {
+    fn write_out(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if bytes.is_empty() {
             return Ok(());
         }
-        if self.open(|open| open.room)? == 0 {
-            return Err(SiftError::invariant("a spill file that was opened to be read cannot be written"));
-        }
-        self.open(|open| open.unwritten = true)?;
+        let file = self.open(|open| {
+            if open.room == 0 {
+                return Err(SiftError::invariant("a spill file that was opened to be read cannot be written"));
+            }
+            open.unwritten = true;
+            Ok(open.file)
+        })??;
         // SAFETY: the file is open.
         Ok(guard(|| unsafe { BufFileWrite(file, bytes.as_ptr().cast(), bytes.len()) })?)
     }
 
-    fn read_in(&self, file: *mut BufFile, dst: &mut [u8]) -> Result<usize, SiftError> {
+    fn read_in(&self, dst: &mut [u8]) -> Result<usize, SiftError> {
+        let file = self.file()?;
         // SAFETY: the file is open and `dst` has room for its length.
         let got = guard(|| unsafe { BufFileRead(file, dst.as_mut_ptr().cast(), dst.len()) })?;
         self.open(|open| open.unwritten = false)?;
@@ -276,13 +280,12 @@ impl SpillFile {
     #[cold]
     fn read_more(&self, dst: &mut [u8]) -> Result<usize, SiftError> {
         self.settle()?;
-        let file = self.file()?;
         if dst.len() >= BUFFER / 2 {
-            return self.read_in(file, dst);
+            return self.read_in(dst);
         }
         let mut buffer = self.open(|open| core::mem::take(&mut open.buffer))?;
         buffer.resize(BUFFER, 0);
-        let got = self.read_in(file, &mut buffer)?;
+        let got = self.read_in(&mut buffer)?;
         buffer.truncate(got);
         self.open(|open| (open.buffer, open.ahead) = (buffer, true))?;
         self.read_held(dst)
@@ -298,7 +301,7 @@ impl SpillFile {
     fn write_more(&self, bytes: &[u8]) -> Result<(), SiftError> {
         self.settle()?;
         if bytes.len() >= BUFFER / 2 || !self.hold(bytes.len(), |buffer| buffer.extend_from_slice(bytes))? {
-            self.write_out(self.file()?, bytes)?;
+            self.write_out(bytes)?;
         }
         Ok(())
     }

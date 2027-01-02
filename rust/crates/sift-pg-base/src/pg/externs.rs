@@ -1,4 +1,4 @@
-pub use super::shmem::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+pub use super::shmem::sift_shm_host_lwlock_acq;
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::abi::pg_types::CMallinfo2;
@@ -209,7 +209,6 @@ unsafe extern "C" {
     pub fn sift_pg_relation_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
 
     // Direct PostgreSQL 17/18/19-portable catalog symbols.
-    pub fn op_volatile(opno: u32) -> c_char;
     pub fn get_rel_tablespace(relid: u32) -> u32;
     pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_pg_sys::pg::HeapTupleData;
     pub(crate) fn SearchSysCache3(

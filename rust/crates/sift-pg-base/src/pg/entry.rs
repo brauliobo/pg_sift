@@ -357,20 +357,17 @@ pub(super) unsafe fn run_raw(relation: *mut HostRel, state: *mut (), call: unsaf
                 .unwrap_or_else(|payload| Err(panic_error(payload)))
         });
         if result.is_err() || kept::any() {
-            settle(result, frame.as_mut_ptr());
+            settle(result, &mut *frame.as_mut_ptr());
         }
     }
 }
 
-/// # Safety
-/// As [`run`], with the popped frame of the entry.
 #[cold]
 #[inline(never)]
-unsafe fn settle(result: Result<(), PgError>, frame: *mut CSiftFfiFrame) {
+fn settle(result: Result<(), PgError>, frame: &mut CSiftFfiFrame) {
     if let Err(error) = fail_with_kept_panic(result) {
         kept::discard();
-        // SAFETY: the caller upholds the same contract, and `raise` consumes the last Rust value.
-        unsafe { error.raise(frame) }
+        error.raise(frame)
     }
 }
 

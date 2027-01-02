@@ -68,7 +68,7 @@ impl SetRows<'_> {
     /// The types of the columns that the query expects.
     pub fn column_types(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
         // SAFETY: `InitMaterializedSRF` set the descriptor, which lives as long as the query.
-        unsafe { column_types_ptr((*self.info.as_ptr()).setDesc.cast()) }
+        column_types_ptr(unsafe { &*(*self.info.as_ptr()).setDesc.cast() })
     }
 
     /// # Safety
@@ -92,15 +92,13 @@ impl SetRows<'_> {
 /// `desc` is the descriptor of a row, and stays alive while the types are read.
 pub unsafe fn column_types(desc: &sift_abi::PgTupleDesc) -> impl ExactSizeIterator<Item = u32> + '_ {
     // SAFETY: the caller upholds the contract.
-    unsafe { column_types_ptr(ptr::from_ref(desc).cast()) }
+    column_types_ptr(unsafe { &*ptr::from_ref(desc).cast() })
 }
 
-/// # Safety
-/// `desc` is the descriptor of a row, and stays alive while the types are read.
-unsafe fn column_types_ptr(desc: *const sift_pg_sys::pg::TupleDescData) -> impl ExactSizeIterator<Item = u32> {
-    // SAFETY: the caller upholds the contract.
+fn column_types_ptr(desc: &sift_pg_sys::pg::TupleDescData) -> impl ExactSizeIterator<Item = u32> + '_ {
+    let desc = ptr::from_ref(desc);
+    // SAFETY: the descriptor is live and has this many columns.
     let count = unsafe { sift_pg_sys::pg_tupdesc_natts(desc) };
-    // SAFETY: the descriptor has this many columns.
     (0..usize::try_from(count).unwrap_or(0))
         .map(move |at| unsafe { sift_pg_sys::pg_att_type(sift_pg_sys::pg_tupdesc_full_attr(desc, at)) })
 }
@@ -169,20 +167,16 @@ impl CallArgs for HostCallInfo {
     #[inline]
     fn args(&self) -> SqlCall<'_> {
         // SAFETY: a `&HostCallInfo` is the running call.
-        unsafe { SqlCall::from_raw(self.as_ptr().cast()) }
+        SqlCall::from_raw(unsafe { &*self.as_ptr().cast() })
     }
 }
 
-impl SqlCall<'_> {
-    /// # Safety
-    /// The function manager passed `call`, and keeps it and its `nargs` arguments alive and unchanged.
+impl<'a> SqlCall<'a> {
     #[inline]
-    unsafe fn from_raw(call: *const FunctionCallInfoBaseData) -> Self {
-        // SAFETY: the caller upholds the contract.
-        unsafe {
-            let nargs = usize::from((*call).nargs.unsigned_abs());
-            Self(&*call, crate::guard::opt_slice((&raw const (*call).args).cast(), nargs))
-        }
+    fn from_raw(call: &'a FunctionCallInfoBaseData) -> Self {
+        let nargs = usize::from(call.nargs.unsigned_abs());
+        // SAFETY: the function manager keeps `call` and its `nargs` arguments alive.
+        Self(call, unsafe { crate::guard::opt_slice((&raw const call.args).cast(), nargs) })
     }
 
     pub(super) const fn as_ptr(&self) -> *mut sift_pg_sys::pg::FunctionCallInfoBaseData {
@@ -209,7 +203,7 @@ impl SqlCall<'_> {
     /// The bytes of the `text` argument `index`, or `None` when it is NULL or was not passed.
     pub fn text(&self, index: usize) -> Result<Option<Vec<u8>>, SiftError> {
         // SAFETY: the caller knows from the SQL declaration that the argument is a text.
-        self.datum(index).map(|datum| unsafe { exprs::text_bytes(datum) }).transpose()
+        self.datum(index).map(exprs::text_bytes).transpose()
     }
 
     /// The type of argument `index` in the calling query.
@@ -236,7 +230,7 @@ impl SqlCall<'_> {
             unsafe { server::sift_result_desc(self.as_ptr().cast(), &raw mut desc, err) }
         })?;
         // SAFETY: PostgreSQL made the descriptor in the memory of this call.
-        Ok(unsafe { column_types_ptr(desc.cast_const().cast()) })
+        Ok(column_types_ptr(unsafe { &*desc.cast_const().cast() }))
     }
 
     /// The row that this function returns.
@@ -276,7 +270,7 @@ where
     // SAFETY: the function manager keeps the call and its `nargs` arguments alive and unchanged.
     unsafe {
         let datum = entry::run(ptr::null_mut(), move || {
-            let datum = body(SqlCall::from_raw(call))?.into_datum();
+            let datum = body(SqlCall::from_raw(&*call))?.into_datum();
             Ok((datum.is_none(), datum.unwrap_or_default()))
         });
         (*call).isnull = datum.0;
