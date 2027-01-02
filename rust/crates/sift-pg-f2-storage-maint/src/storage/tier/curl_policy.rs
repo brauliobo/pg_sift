@@ -277,6 +277,29 @@ type CurlState = CurlMultiState<Box<CCurlXferData>>;
 unsafe fn curl_st(c: &CSiftCurl) -> &mut CurlState {
     unsafe { &mut *c.rs.cast::<CurlState>() }
 }
+fn release_xfer(
+    cr: &CSiftCurl,
+    st: Option<&mut CurlState>,
+    xf: sift_f2_tier::curl_state::CurlXferSlot<Box<CCurlXferData>>,
+) {
+    unsafe {
+        if xf.added && xf.easy != 0 {
+            (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
+        }
+        if let Some(h) = ptr::NonNull::new(xf.easy as *mut c_void) {
+            match st {
+                Some(st) => easy_release(cr, st, Easy(h), false),
+                None => (cr.easy_cleanup)(h.as_ptr()),
+            }
+        }
+        if xf.headers != 0 {
+            (cr.slist_free_all)((xf.headers as *mut u8).cast());
+        }
+        if let Some(error) = ptr::NonNull::new(xf.xfer_box.held.cast()) {
+            sift_curl_c_free_err(CallbackError(error));
+        }
+    }
+}
 fn curl_state_close_inner(cr: &mut CSiftCurl) {
     unsafe {
         let raw = cr.rs;
@@ -285,18 +308,7 @@ fn curl_state_close_inner(cr: &mut CSiftCurl) {
             return;
         };
         for xf in st.drain_all() {
-            if xf.added && xf.easy != 0 {
-                (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
-            }
-            if xf.easy != 0 {
-                (cr.easy_cleanup)((xf.easy as *mut u8).cast());
-            }
-            if xf.headers != 0 {
-                (cr.slist_free_all)((xf.headers as *mut u8).cast());
-            }
-            if let Some(error) = ptr::NonNull::new(xf.xfer_box.held.cast()) {
-                sift_curl_c_free_err(CallbackError(error));
-            }
+            release_xfer(cr, None, xf);
         }
         for easy in st.drain_pool() {
             (cr.easy_cleanup)((easy as *mut u8).cast());
@@ -427,25 +439,11 @@ pub(crate) fn sift_rs_curl_multi_pop(
     }
 }
 pub(crate) fn sift_rs_curl_multi_cancel(c: &CSiftCurl, target: u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (cr, st) = (&*c, curl_st(&*c));
-        let Some(xf) = st.remove_by_id(target) else {
-            return Ok(());
-        };
-        if xf.added && xf.easy != 0 {
-            (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
-        }
-        if let Some(h) = ptr::NonNull::new(xf.easy as *mut c_void) {
-            easy_release(cr, st, Easy(h), false);
-        }
-        if xf.headers != 0 {
-            (cr.slist_free_all)((xf.headers as *mut u8).cast());
-        }
-        if let Some(error) = ptr::NonNull::new(xf.xfer_box.held.cast()) {
-            sift_curl_c_free_err(CallbackError(error));
-        }
-        Ok(())
+    let st = unsafe { curl_st(c) };
+    if let Some(xf) = st.remove_by_id(target) {
+        release_xfer(c, Some(st), xf);
     }
+    Ok(())
 }
 fn drain_completed_xfers(
     c: &CSiftCurl,

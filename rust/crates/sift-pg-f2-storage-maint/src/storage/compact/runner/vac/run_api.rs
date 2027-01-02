@@ -203,7 +203,7 @@ pub struct SiftF2VacCompactGroupArgs {
     pub res: *mut CSiftCompactResult,
     pub progress: *mut bool,
 }
-pub fn sift_f2_vac_compact_group(
+pub unsafe fn sift_f2_vac_compact_group(
     SiftF2VacCompactGroupArgs {
         rel,
         spec,

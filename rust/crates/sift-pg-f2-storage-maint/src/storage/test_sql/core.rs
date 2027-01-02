@@ -424,16 +424,19 @@ pub fn sql_f2_drop_part(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     )?;
     Ok(SqlRet::i64(ver as i64))
 }
+fn split_manifest_part(rel: &HostRel, part_id: u64, lo: &[u8], hi: &[u8]) -> Result<u64, SiftError> {
+    let mut c = requests::SplitManifest { relation: rel.as_ptr().cast(), ..Default::default() };
+    c.part_id = part_id;
+    c.low = lo.as_ptr() as *mut _;
+    c.high = hi.as_ptr() as *mut _;
+    c.call()?;
+    Ok(c.part_id)
+}
 pub fn sql_f2_split(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;
     let lo = arg_bound_rs(fcinfo, 2)?;
     let sp = encode_key(arg_i64(fcinfo, 3)?);
-    let mut c = requests::SplitManifest { relation: rel.host().as_ptr().cast(), ..Default::default() };
-    c.part_id = arg_i64(fcinfo, 1)? as u64;
-    c.low = lo.as_ptr() as *mut _;
-    c.high = sp.as_ptr() as *mut _;
-    c.call()?;
-    Ok(SqlRet::i64(c.part_id as i64))
+    Ok(SqlRet::i64(split_manifest_part(rel.host(), arg_i64(fcinfo, 1)? as u64, &lo, &sp)? as i64))
 }
 pub fn sql_f2_split_many(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;
@@ -443,12 +446,7 @@ pub fn sql_f2_split_many(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let step = arg_i64(fcinfo, 4)?;
     for i in 1..=n {
         let sp = encode_key(i64::from(i) * step);
-        let mut c = requests::SplitManifest { relation: rel.host().as_ptr().cast(), ..Default::default() };
-        c.part_id = id;
-        c.low = lo.as_ptr() as *mut _;
-        c.high = sp.as_ptr() as *mut _;
-        c.call()?;
-        id = c.part_id;
+        id = split_manifest_part(rel.host(), id, &lo, &sp)?;
         lo = sp;
     }
     Ok(SqlRet::i32(n))

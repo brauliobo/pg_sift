@@ -54,6 +54,16 @@ pub fn sql_f2_alloc(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError
     let v = [d_i64(i64::from(e.start)), d_i32(e.nblocks as i32)];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
+fn emit_extents(
+    rsi: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::ReturnSetInfo>,
+    extents: &[CExtent],
+) -> Result<SqlRet, SiftError> {
+    for ex in extents {
+        let v = [d_i64(i64::from(ex.start)), d_i32(ex.nblocks as i32)];
+        srf_put(rsi, &v, &[false; 2])?;
+    }
+    Ok(SqlRet::Void)
+}
 pub fn sql_f2_alloc_below(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
@@ -65,11 +75,7 @@ pub fn sql_f2_alloc_below(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     c.extents = ext.as_mut_ptr().cast();
     c.capacity = (F2T_FSM_NCLASSES + 1) as i64;
     c.call()?;
-    for ex in &ext[..c.count as usize] {
-        let v = [d_i64(i64::from(ex.start)), d_i32(ex.nblocks as i32)];
-        srf_put(rsi, &v, &[false; 2])?;
-    }
-    Ok(SqlRet::Void)
+    emit_extents(rsi, &ext[..c.count as usize])
 }
 pub fn sql_f2_alloc_stream(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;
@@ -81,11 +87,7 @@ pub fn sql_f2_alloc_stream(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Si
     c.extents = ext.as_mut_ptr().cast();
     c.capacity = ext.len() as i64;
     c.call()?;
-    for ex in &ext[..c.count as usize] {
-        let v = [d_i64(i64::from(ex.start)), d_i32(ex.nblocks as i32)];
-        srf_put(rsi, &v, &[false; 2])?;
-    }
-    Ok(SqlRet::Void)
+    emit_extents(rsi, &ext[..c.count as usize])
 }
 pub fn sql_f2_meta_alloc(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;

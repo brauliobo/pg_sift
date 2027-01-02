@@ -26,19 +26,7 @@ const F2T_FIRST_SLAB_BLKNO: u32 = 2;
 const F2T_OWNER_HEIGHT: i32 = 4;
 const F2T_PART_FLAG_PACKED_SLOT: u16 = 1 << 11;
 use crate::f2::storage::abi::consts::F2T_SOURCE_PAGE_PARTS;
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CRouteStats {
-    entries: u64,
-    descents: u64,
-    pages: u64,
-    misses: u64,
-    checks: u64,
-    moved: u64,
-    stages: u64,
-    deletes: u64,
-}
-sift_pg_base::from_zeros!(CRouteStats);
+use sift_f2_manifest::manifest_mf_io_abi_types::CSiftRouteStats as CRouteStats;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct COwnerStats {
@@ -68,7 +56,7 @@ pub fn sql_stage_routes(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
     };
     let s = unsafe {
         let copy = sift_route_stats;
-        sift_route_stats = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_route_stats = CRouteStats::default();
         copy
     };
     let vals = [
