@@ -64,7 +64,7 @@ fn hash_inputs(cols: &[MemoCol<'_>], r: usize) -> u64 {
                 SvecSlice::StrView(xs) => {
                     let sv = &xs[r];
                     let mut sh = u64::from(sv.len);
-                    for &b in unsafe { sv.as_bytes() } {
+                    for &b in sv.as_bytes() {
                         sh = (sh ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
                     }
                     sh
@@ -96,7 +96,7 @@ fn inputs_equal(cols: &[MemoCol<'_>], a: usize, b: usize) -> bool {
             SvecSlice::StrView(xs) => {
                 let (sa, sb) = (&xs[a], &xs[b]);
                 sa.len == sb.len && {
-                    let (ba, bb) = unsafe { (sa.as_bytes(), sb.as_bytes()) };
+                    let (ba, bb) = (sa.as_bytes(), sb.as_bytes());
                     ba.as_ptr() == bb.as_ptr() || ba == bb
                 }
             }

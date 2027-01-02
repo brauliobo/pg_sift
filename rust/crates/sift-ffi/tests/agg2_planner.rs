@@ -151,7 +151,7 @@ fn series_matching() {
     let mut lo_vals = [1i32, 10, 5];
     let mut hi_vals = [3i32, 8, 5];
     // SAFETY: `lo_vals` and `hi_vals` outlive `lo_v` and `hi_v` and cover 3 `i32` lanes.
-    let (lo_v, hi_v) = unsafe {
+    let (lo_v, hi_v) = {
         let lo_v = CSiftVec::from_parts(CSiftVecParts {
             data: lo_vals.as_mut_ptr().cast(),
             valid: ptr::null_mut(),
@@ -344,7 +344,7 @@ fn lazy_shared_inline_key_borrows_the_input_view() {
     let mut row: CSiftStarRow = FromZeros::new_zeroed();
     let mut keys = LazyKeys::default();
     keys.strs[0] = sift_pg_agg_exec::abi::vec::make_strview(b"abc");
-    unsafe {
+    {
         sift_rs_lazy_shared_finish_row(&view, &entry, &keys, 0, &mut row);
         assert_eq!(row.key_p[0], keys.strs[0].as_ptr().cast());
     }

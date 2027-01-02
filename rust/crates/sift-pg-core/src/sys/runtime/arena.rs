@@ -153,10 +153,10 @@ pub unsafe extern "C" fn sift_arena_create(cx: *mut sift_abi::HostMemCtx, cap: u
 pub extern "C" fn sift_alloc_aligned(n: usize, align: usize) -> *mut u8 {
     alloc_or_raise(n, Some(align), false)
 }
-pub unsafe extern "C" fn sift_alloc(n: usize) -> *mut u8 {
+pub extern "C" fn sift_alloc(n: usize) -> *mut u8 {
     alloc_or_raise(n, None, false)
 }
-pub unsafe extern "C" fn sift_alloc0(n: usize) -> *mut u8 {
+pub extern "C" fn sift_alloc0(n: usize) -> *mut u8 {
     alloc_or_raise(n, None, true)
 }
 pub unsafe extern "C" fn sift_free(p: *mut c_void) {

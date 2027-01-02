@@ -16,7 +16,7 @@ unsafe extern "C" fn pwt_guard_xact(ev: c_int, _arg: *mut c_void) {
         run_guard_abort();
     }
 }
-unsafe extern "C" fn pwt_guard_exit(_code: c_int, _arg: usize) {
+extern "C" fn pwt_guard_exit(_code: c_int, _arg: usize) {
     run_guard_abort();
 }
 pub fn sift_pwt_guard_hook(cb: Option<unsafe extern "C" fn()>) {
@@ -71,7 +71,7 @@ pub extern "C" fn sift_agg_live_register() {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, scale: c_int) -> u64 {
+pub extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, scale: c_int) -> u64 {
     unsafe extern "C" {
         fn DirectFunctionCall3Coll(
             func: unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64,

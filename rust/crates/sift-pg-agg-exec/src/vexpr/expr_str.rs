@@ -253,6 +253,6 @@ pub extern "C" fn sift_vx_affine_check_range(
     };
     let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
     // SAFETY: caller passes valid `key` covering `bs.n_raw` rows.
-    let kv = unsafe { VecView::with_len(key_ref, n_raw) };
+    let kv = VecView::with_len(key_ref, n_raw);
     with_int_col!(&kv, |get| check_affine_range(&bs_ref.mask, kv.valid(), n_raw, lo, hi, get))
 }

@@ -43,7 +43,7 @@ impl CSiftAggGpu {
     ///
     /// # Safety
     /// The node context must still own the run and all consumers of its parts must have finished.
-    pub unsafe fn end(&mut self) {
+    pub fn end(&mut self) {
         // SAFETY: a node keeps its run until its context goes.
         let plan = self.run.and_then(|mut run| unsafe { run.as_mut() }.scanned.plan.take());
         plan.into_iter().for_each(GpuPlanBox::close);

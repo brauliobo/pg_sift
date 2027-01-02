@@ -174,7 +174,7 @@ pub(super) fn touches_sift(root: PlanRoot<'_>) -> Result<bool, SiftError> {
 pub(super) fn publish_fallback(root: PlanRoot<'_>, rel: PlanRel<'_>) -> Result<(), SiftError> {
     use crate::index_access::requests::{CostScan, PublishPath, Request};
     let relation = rel.as_ptr().cast();
-    let cost = unsafe { CostScan { root: root.as_ptr().cast(), relation, ..Default::default() }.invoke()? };
+    let cost = CostScan { root: root.as_ptr().cast(), relation, ..Default::default() }.invoke()?;
     let (startup, total) = sift_bm25::score_fallback::fb_path_costs(
         cost.total_cost,
         cost.tuples,
@@ -182,7 +182,7 @@ pub(super) fn publish_fallback(root: PlanRoot<'_>, rel: PlanRel<'_>) -> Result<(
         cost.operator_cost,
         f64::from_bits(cost.tuple_cost_bits),
     );
-    unsafe { PublishPath { startup, total, relation }.invoke()? };
+    PublishPath { startup, total, relation }.invoke()?;
     Ok(())
 }
 pg_function!(finish_tlist<'a>(plan: PlanNode<'a>) -> () => crate::bm25::sift_agg_window_finish_tlist(plan));

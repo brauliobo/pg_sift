@@ -358,13 +358,13 @@ pub(super) fn sync_table_partition(name: *mut core::ffi::c_char, attaching: bool
 }
 /* ---- C-ABI Exports ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_kind(am: u32) -> c_int {
+pub extern "C" fn sift_derived_kind(am: u32) -> c_int {
     derived_kind_rs(am)
 }
 pub fn is_derived_am(am: u32) -> bool {
     derived_kind_rs(am) != 0
 }
-pub unsafe extern "C" fn sift_am_oid_is_derived(am: u32) -> bool {
+pub extern "C" fn sift_am_oid_is_derived(am: u32) -> bool {
     is_derived_am(am)
 }
 pub unsafe extern "C" fn sift_derived_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32 {

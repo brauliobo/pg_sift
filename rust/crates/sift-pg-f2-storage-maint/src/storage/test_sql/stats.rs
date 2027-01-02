@@ -102,7 +102,7 @@ fn stage_ref(stage: Option<&sift_abi::handles::SiftF2StageStats>) -> Option<&CSt
     stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() })
 }
 /* ---- C-ABI hooks for build_stats and compact_stats ---- */
-pub unsafe extern "C" fn sift_f2_build_stats_reset() {
+pub extern "C" fn sift_f2_build_stats_reset() {
     *lock_build() = BuildStats::default();
     unsafe {
         sift_f2_stage_stats_cur = ptr::null_mut();

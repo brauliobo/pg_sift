@@ -316,7 +316,7 @@ impl OpenKeyStore {
     }
 }
 
-pub unsafe extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut SiftKeyStore {
+pub extern "C" fn sift_keystore_open(store: u32, lock: c_int) -> *mut SiftKeyStore {
     crate::common::global_entry_out(ptr::null_mut(), || Ok(sift_rs_ks_open_epoch(store, lock, 0)?.0.as_ptr()))
 }
 

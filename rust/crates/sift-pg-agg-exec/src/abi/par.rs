@@ -261,13 +261,13 @@ impl CSiftAggParRun {
     /// # Safety
     /// The run is attached to a shared block that stays mapped for `'a`.
     #[inline]
-    pub unsafe fn header<'a>(&self) -> ParHdr<'a> {
+    pub fn header<'a>(&self) -> ParHdr<'a> {
         unsafe { ParHdr::from_raw(self.hdr) }
     }
     /// # Safety
     /// As for [`Self::header`], and the strategy has a radix exchange.
     #[inline]
-    pub unsafe fn exchange<'a>(&self) -> ParCoord<'a> {
+    pub fn exchange<'a>(&self) -> ParCoord<'a> {
         unsafe { ParCoord::from_raw(self.coord) }
     }
 }

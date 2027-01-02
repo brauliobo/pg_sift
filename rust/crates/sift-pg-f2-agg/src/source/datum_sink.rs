@@ -202,7 +202,7 @@ pub(crate) fn sift_f2_agg_scan_leaves(
     context: McxtRef<'_>,
 ) -> Result<ScanArray<c_int>, SiftError> {
     // SAFETY: as the caller promises.
-    let mut leaves = unsafe { ScanArray::with_capacity_in(context, scan.cols.len().max(1)) }?;
+    let mut leaves = ScanArray::with_capacity_in(context, scan.cols.len().max(1))?;
     for col in scan.cols.iter().filter(|col| col.leaf >= 0) {
         leaves.push(col.leaf)?;
     }

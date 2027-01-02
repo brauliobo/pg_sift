@@ -27,7 +27,7 @@ pub struct CSliceFoldFallback {
 }
 #[inline]
 pub(super) fn selected_float(v: &CSiftVec, row: usize) -> Result<f64, SiftError> {
-    match unsafe { SvecSlice::selected(v, row) } {
+    match SvecSlice::selected(v, row) {
         Some(SvecSlice::F64(bits)) => Ok(f64::from_bits(bits[0])),
         _ => Err(SiftError::invariant("invalid float vector lane")),
     }

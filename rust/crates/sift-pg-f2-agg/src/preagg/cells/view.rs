@@ -18,7 +18,7 @@ pub struct PreaggCells<'a> {
 impl<'a> PreaggCells<'a> {
     /// # Safety
     /// `gran.cells` holds `gran.ncells` initialized cells, aligned to 8 bytes and laid out by `cube`; nobody writes them for `'a`.
-    pub unsafe fn new(gran: &'a CPreaggGran, cube: &'a CSiftPreaggCubeDesc) -> Self {
+    pub fn new(gran: &'a CPreaggGran, cube: &'a CSiftPreaggCubeDesc) -> Self {
         Self { gran, cube, size: cube.cell_size() }
     }
     pub fn cube(self) -> &'a CSiftPreaggCubeDesc {

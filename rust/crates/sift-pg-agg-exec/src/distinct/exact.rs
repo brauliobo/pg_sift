@@ -306,13 +306,13 @@ impl RsDistinct {
     }
     fn same_key(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
         // SAFETY: the callers of `add_key` promise it for each key.
-        unsafe { self.keys.equal(a, b) }
+        self.keys.equal(a, b)
     }
     /// Counts `key` in `slot`, unless it is there.
     ///
     /// # Safety
     /// Unless the groups are bytes, the set of groups wrote the group that `key` starts with.
-    pub unsafe fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), SiftError> {
+    pub fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), SiftError> {
         let h = self.hash_key(slot, key);
         self.st.adds += 1;
         if let Some(part) = self.spilled_part(h, key) {
@@ -589,7 +589,7 @@ impl RsDistinct {
                 let k = dist_unpack(raw, &mut scratch);
                 let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
                 // SAFETY: a caller of `add_key` gave the key.
-                unsafe { child.add_key(slot, &k[4..]) }?;
+                child.add_key(slot, &k[4..])?;
             }
             spill.drop_part(p);
             child.finish_all(&Cell::new(None), emit)?;

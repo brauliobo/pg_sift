@@ -57,11 +57,11 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_struct_epoch_hold: crate::sys::crt::host::shm::sift_struct_epoch_hold,
     #[cfg(feature = "host-pg")]
-    sift_store_ops_for_oid: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast() },
+    sift_store_ops_for_oid: |a0, a1| crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast(),
     #[cfg(feature = "host-pg")]
-    sift_store_ops_require: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() },
+    sift_store_ops_require: |a0, a1| crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast(),
     #[cfg(feature = "host-pg")]
-    sift_store_order_ops: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast() },
+    sift_store_order_ops: |a0, a1| crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast(),
     #[cfg(feature = "host-pg")]
     sift_mem_budget_bytes: crate::sys::crt::memtrack::sift_mem_budget_bytes,
     #[cfg(feature = "host-pg")]

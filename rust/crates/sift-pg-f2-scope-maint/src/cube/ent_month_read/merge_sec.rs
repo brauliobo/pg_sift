@@ -102,80 +102,78 @@ pub(in crate::cube) fn em_merge_sections(
     opts: &EmMerge<'_>,
     out: &mut dyn ScopeOut,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut cur: Vec<EmSecCur<'_>> = secs.iter().map(|&sec| EmSecCur::new(sec)).collect();
-        let mut heap: Vec<usize> = Vec::with_capacity(secs.len());
-        for (s, &sec) in secs.iter().enumerate() {
-            if sec.is_empty() {
-                continue;
-            }
-            let Some(hdr) = em_read_header(sec)?.filter(|hdr| hdr.nentries > 0) else {
-                continue;
-            };
-            cur[s].hdr = hdr;
-            cur[s].load_parts()?;
-            if let Some(lo) = opts.lo {
-                cur[s].pos = em_lower_bound(sec, &hdr, lo)?;
-            }
-            if let Some(hi) = opts.hi {
-                cur[s].hdr.nentries = em_lower_bound(sec, &hdr, hi)?;
-            }
-            if s == 0 {
-                cur[s].drop_ents = opts.drop_ents;
-                cur[s].drop_parts = opts.drop_parts;
-            }
-            cur[s].next()?;
-            if cur[s].valid {
-                heap.push(s);
-                sift_up(&mut heap, |&a, &b| em_secheap_before(&cur, a, b));
-            }
+    let mut cur: Vec<EmSecCur<'_>> = secs.iter().map(|&sec| EmSecCur::new(sec)).collect();
+    let mut heap: Vec<usize> = Vec::with_capacity(secs.len());
+    for (s, &sec) in secs.iter().enumerate() {
+        if sec.is_empty() {
+            continue;
         }
-        if heap.is_empty() {
-            return Ok(());
-        }
-        let mut eo = EmOut::new(out, opts.pool_limit, opts.budget)?;
-        let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
-        let read_record = |c: &EmSecCur<'_>, e: &SiftScopeEntityMonthEntryC| -> Result<EmRecord, SiftError> {
-            let (off, len) = em_record_span(c.sec, &c.hdr, e)?;
-            let bytes = c.sec.view(off, len)?;
-            let (cube, masks) = bytes.split_at(e.cube_len as usize);
-            let mut days = SiftEmDayMasksC::new_zeroed();
-            if !masks.is_empty() && !sift_em_dm_decode(masks, e.day_mask_len == SIFT_EM_DM_WIDE_LEN, &mut days) {
-                return Err(SiftError::corrupt_index("damaged entity-month day mask"));
-            }
-            Ok(EmRecord { cube: read_entity_cube(cube)?, days })
+        let Some(hdr) = em_read_header(sec)?.filter(|hdr| hdr.nentries > 0) else {
+            continue;
         };
-        while !heap.is_empty() {
-            let s0 = heap[0];
-            let best = cur[s0].k;
-            let e0 = cur[s0].cur;
-            sift_pg_base::pg::error::check_interrupts()?;
-            advance_secheap(&mut heap, &mut cur, s0)?;
-            if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
-                let (src, len) = em_record_span(cur[s0].sec, &cur[s0].hdr, &e0)?;
-                let (flush_prev, off) = coal.push(s0, src, len, eo.len());
-                if let Some(sp) = flush_prev {
-                    sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
-                }
-                eo.push(&best, off, e0.cube_len, e0.day_mask_len)?;
-            } else {
-                if let Some(sp) = coal.flush() {
-                    sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
-                }
-                let mut acc = read_record(&cur[s0], &e0)?;
-                while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
-                    let sr = heap[0];
-                    let next = read_record(&cur[sr], &cur[sr].cur)?;
-                    em_merge_cube(&mut acc.cube.0, &next.cube.0)?;
-                    sift_em_dm_merge(&mut acc.days, &next.days);
-                    advance_secheap(&mut heap, &mut cur, sr)?;
-                }
-                eo.emit_cube(&best, &acc.cube.0, &acc.days)?;
-            }
+        cur[s].hdr = hdr;
+        cur[s].load_parts()?;
+        if let Some(lo) = opts.lo {
+            cur[s].pos = em_lower_bound(sec, &hdr, lo)?;
         }
-        if let Some(sp) = coal.flush() {
-            sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
+        if let Some(hi) = opts.hi {
+            cur[s].hdr.nentries = em_lower_bound(sec, &hdr, hi)?;
         }
-        eo.finish()
+        if s == 0 {
+            cur[s].drop_ents = opts.drop_ents;
+            cur[s].drop_parts = opts.drop_parts;
+        }
+        cur[s].next()?;
+        if cur[s].valid {
+            heap.push(s);
+            sift_up(&mut heap, |&a, &b| em_secheap_before(&cur, a, b));
+        }
     }
+    if heap.is_empty() {
+        return Ok(());
+    }
+    let mut eo = EmOut::new(out, opts.pool_limit, opts.budget)?;
+    let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
+    let read_record = |c: &EmSecCur<'_>, e: &SiftScopeEntityMonthEntryC| -> Result<EmRecord, SiftError> {
+        let (off, len) = em_record_span(c.sec, &c.hdr, e)?;
+        let bytes = c.sec.view(off, len)?;
+        let (cube, masks) = bytes.split_at(e.cube_len as usize);
+        let mut days = SiftEmDayMasksC::new_zeroed();
+        if !masks.is_empty() && !sift_em_dm_decode(masks, e.day_mask_len == SIFT_EM_DM_WIDE_LEN, &mut days) {
+            return Err(SiftError::corrupt_index("damaged entity-month day mask"));
+        }
+        Ok(EmRecord { cube: read_entity_cube(cube)?, days })
+    };
+    while !heap.is_empty() {
+        let s0 = heap[0];
+        let best = cur[s0].k;
+        let e0 = cur[s0].cur;
+        sift_pg_base::pg::error::check_interrupts()?;
+        advance_secheap(&mut heap, &mut cur, s0)?;
+        if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
+            let (src, len) = em_record_span(cur[s0].sec, &cur[s0].hdr, &e0)?;
+            let (flush_prev, off) = coal.push(s0, src, len, eo.len());
+            if let Some(sp) = flush_prev {
+                sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
+            }
+            eo.push(&best, off, e0.cube_len, e0.day_mask_len)?;
+        } else {
+            if let Some(sp) = coal.flush() {
+                sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
+            }
+            let mut acc = read_record(&cur[s0], &e0)?;
+            while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
+                let sr = heap[0];
+                let next = read_record(&cur[sr], &cur[sr].cur)?;
+                em_merge_cube(&mut acc.cube.0, &next.cube.0)?;
+                sift_em_dm_merge(&mut acc.days, &next.days);
+                advance_secheap(&mut heap, &mut cur, sr)?;
+            }
+            eo.emit_cube(&best, &acc.cube.0, &acc.days)?;
+        }
+    }
+    if let Some(sp) = coal.flush() {
+        sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
+    }
+    eo.finish()
 }

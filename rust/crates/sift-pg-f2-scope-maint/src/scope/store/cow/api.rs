@@ -69,6 +69,6 @@ pub unsafe fn sift_handoff_reader_open(
         pg_global::result(|| r.open(shm.cast(), len, fs, sift_pg_base::cstr::c_str(name)));
     }
 }
-pub(crate) unsafe fn sift_handoff_reader_close(r: &mut CSiftHandoffReader) {
+pub(crate) fn sift_handoff_reader_close(r: &mut CSiftHandoffReader) {
     r.close();
 }

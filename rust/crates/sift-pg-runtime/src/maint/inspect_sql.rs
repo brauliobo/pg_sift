@@ -26,13 +26,13 @@ pub fn host_rss_sample() -> [u64; 4] {
         (sift_mem_maint_kb() as u64) * 1024,
         sift_mem_rss_anon_bytes(),
         // SAFETY: adds up the caches of this process.
-        unsafe { sift_cache_total_bytes() } as u64,
+        sift_cache_total_bytes() as u64,
         sift_mem_heap_free_bytes() as u64,
     ]
 }
 pub fn host_rss_trim(full_trim: bool) -> u64 {
     if full_trim {
-        unsafe { sift_cache_discard_all() };
+        sift_cache_discard_all();
     }
     sift_mem_trim_os();
     sift_mem_rss_anon_bytes()

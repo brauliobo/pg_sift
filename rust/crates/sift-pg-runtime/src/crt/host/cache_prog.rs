@@ -246,7 +246,7 @@ pub(crate) fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, Sif
 pub(crate) fn sift_r3_host_prog_register_hooks() {
     if !PROG_HOOKS_DONE.replace(true) {
         // SAFETY: the callbacks live as long as the backend.
-        unsafe {
+        {
             shm_budget::sift_shm_register_before_exit(prog_exit_cb, 0);
             sift_xact_callback(Some(prog_xact_cb), ptr::null_mut());
             sift_subxact_callback(Some(prog_subxact_cb), ptr::null_mut());
@@ -344,18 +344,18 @@ pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_total_bytes() -> usize {
+pub extern "C" fn sift_cache_total_bytes() -> usize {
     unsafe { pg_global::call_out(0usize, |out, eb| sift_rs_r3_cache_total_bytes(out, eb)) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_room(need: usize) -> bool {
+pub extern "C" fn sift_cache_room(need: usize) -> bool {
     unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_cache_room(need, out, eb)) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_commit() -> bool {
+pub extern "C" fn sift_cache_commit() -> bool {
     unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_cache_commit(out, eb)) }
 }
-pub unsafe extern "C" fn sift_cache_discard_all() {
+pub extern "C" fn sift_cache_discard_all() {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_discard_all(eb)) };
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_define_gucs;

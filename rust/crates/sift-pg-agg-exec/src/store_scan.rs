@@ -55,7 +55,7 @@ pub trait UnitZones {
     ///
     /// # Safety
     /// `plan` is a listing of this scan, and `out` has room for each of its granules.
-    unsafe fn zones(&self, _plan: &CSiftParPlan, _attno: i16, _out: &mut [CSiftUnitZone]) -> Result<bool, SiftError> {
+    fn zones(&self, _plan: &CSiftParPlan, _attno: i16, _out: &mut [CSiftUnitZone]) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
@@ -135,7 +135,7 @@ pub struct ParUnit<'a> {
 impl<'a> ParUnit<'a> {
     /// # Safety
     /// The full record belongs to the reading scan and lives for `'a`.
-    pub unsafe fn new(header: NonNull<CSiftParPartHdr>) -> Self {
+    pub fn new(header: NonNull<CSiftParPartHdr>) -> Self {
         Self { header, life: PhantomData }
     }
 

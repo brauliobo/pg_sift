@@ -63,7 +63,7 @@ macro_rules! vector_types {
             /// # Safety
             /// The lane at `row` must be initialized.
             #[inline]
-            pub(crate) unsafe fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
+            pub(crate) fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
                 match v.ty() {
                     $($tag => {
                         let p = v.data_mut_ptr().cast::<$ty>().cast_const();
@@ -169,7 +169,7 @@ impl<'a> VecView<'a> {
             return None;
         }
         // SAFETY: The view guarantees storage for this row and the tag determines its stride.
-        unsafe { SvecSlice::selected(v, row) }
+        SvecSlice::selected(v, row)
     }
 
     #[inline]

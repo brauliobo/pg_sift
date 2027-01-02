@@ -157,7 +157,7 @@ impl ScanHost<'_, '_> {
 impl GpuScanHost<SiftError> for ScanHost<'_, '_> {
     fn open_plan(&mut self) -> Result<GpuPlanView, SiftError> {
         // SAFETY: the plan is dropped with this context or closed before.
-        let (plan, view) = unsafe { GpuPlanBox::open(&self.query.reads, self.cx) }?;
+        let (plan, view) = GpuPlanBox::open(&self.query.reads, self.cx)?;
         self.plan = Some(plan);
         Ok(view)
     }

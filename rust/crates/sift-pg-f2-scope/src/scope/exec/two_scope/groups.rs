@@ -145,7 +145,7 @@ impl CellColumn {
             (vec.typid, vec.typlen, vec.typbyval) = (typ.typid, typ.len, typ.byval);
         }
         (vec.data, vec.valid, vec.len) = (self.data.as_mut_ptr().cast(), self.valid.as_mut_ptr(), n as u16);
-        unsafe { CSiftVec::from_parts(vec) }
+        CSiftVec::from_parts(vec)
     }
 }
 

@@ -39,7 +39,7 @@ impl FusedDistGroup {
         }
         self.valid.fill(0);
         // SAFETY: `self._data` and `self.valid` are owned by `self` with `len = 0`.
-        self.vec = unsafe {
+        self.vec = {
             CSiftVec::from_parts(CSiftVecParts {
                 data: self._data.as_mut_ptr().cast(),
                 valid: self.valid.as_mut_ptr(),

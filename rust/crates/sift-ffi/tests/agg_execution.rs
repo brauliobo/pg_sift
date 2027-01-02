@@ -78,7 +78,7 @@ fn gather_width_and_rows() {
 
     let mut src_vals = [10i64, 20, 30, 40];
     // SAFETY: `src_vals` outlives `src` and covers 4 `i64` lanes.
-    let src = unsafe {
+    let src = {
         CSiftVec::from_parts(CSiftVecParts {
             data: src_vals.as_mut_ptr().cast(),
             valid: ptr::null_mut(),
@@ -126,7 +126,7 @@ fn dictseen_pull_emit_cycle() {
     assert!(unsafe { sift_dictseen_fits(&src) });
 
     let mut d = SiftRsDictSeen::new(1024 * 1024);
-    let src = unsafe { src.view() }.unwrap();
+    let src = src.view().unwrap();
     assert!(d.batch(&src, &[0, 2, 0, 1], &[0b1011], None));
     assert_eq!(d.exact(), Some(3));
     assert_eq!(d.count(), 3);
@@ -139,7 +139,7 @@ fn dictseen_pull_emit_cycle() {
 
     let offsets = [0u32, 0, 3, 6];
     let part = CSiftDictSrc { r#gen: 8, n: 3, off: offsets.as_ptr(), bytes: bytes.as_ptr().cast() };
-    let part = unsafe { part.view() }.unwrap();
+    let part = part.view().unwrap();
     d.part(&part);
     d.drain();
     let mut keys = d.pending().collect::<Vec<_>>();

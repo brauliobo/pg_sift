@@ -200,7 +200,7 @@ pub fn sift_flip7_types_numeric_wide_datum(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round: c_int) -> i64 {
+pub extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round: c_int) -> i64 {
     // SAFETY: C caller guarantees `value` is a valid `Numeric` datum with no Rust `Drop` frames on the stack.
     unsafe {
         if let Some(key) = (round == 0).then(|| sift_col_numeric_key_exact(scale, value)).flatten() {

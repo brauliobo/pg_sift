@@ -245,7 +245,7 @@ pub(crate) fn is_mapped(handle: u32) -> bool {
 ///
 /// # Safety
 /// Nothing in this process may use the segment any more.
-pub(crate) unsafe fn detach_mapping(handle: u32) -> bool {
+pub(crate) fn detach_mapping(handle: u32) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
         let segment = dsm_find_mapping(handle);
@@ -295,7 +295,7 @@ fn pin_segment(entry: &DsmDirEnt, segment: *mut DsmSegment, is_new: bool) -> Res
 ///
 /// # Safety
 /// `init` must make a valid table from `size` zeroed bytes.
-pub(crate) unsafe fn create_entry(
+pub(crate) fn create_entry(
     entry: &DsmDirEnt,
     name: &CStr,
     size: usize,
@@ -432,7 +432,7 @@ unsafe extern "C" fn attach_cb(arg: *mut c_void) {
 ///
 /// # Safety
 /// `init` must make a valid table from `size` zeroed bytes.
-pub(crate) unsafe fn attach_in_subtransaction(
+pub(crate) fn attach_in_subtransaction(
     name: &CStr,
     size: usize,
     init: SiftDsmInitFn,

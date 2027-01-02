@@ -37,7 +37,7 @@ impl SiftKll {
     }
 
     // Only the suffix starting at lvl[0] contains initialized samples.
-    pub(crate) unsafe fn levels(&self) -> KllLevels<'_> {
+    pub(crate) fn levels(&self) -> KllLevels<'_> {
         let values = unsafe { opt_slice(self.items.wrapping_add(self.lvl[0] as usize), self.retained() as usize) };
         KllLevels { sketch: self, values }
     }

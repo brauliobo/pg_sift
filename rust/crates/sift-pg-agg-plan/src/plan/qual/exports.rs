@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(bq: *mut PgNode, safe_pr
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
+pub extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
     // SAFETY: pure catalog lookup wrapped in PG error boundary.
     pg_call_ret(0, || batch::qual_private_strategy_rs(opno, opfamily))
 }

@@ -413,15 +413,15 @@ pub unsafe extern "C" fn sift_rs_pdl_validate_base(value: *const c_char) {
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_rs_pdl_owed_refresh(indexoid: u32) {
+pub extern "C" fn sift_rs_pdl_owed_refresh(indexoid: u32) {
     let _ = sift_derived_step(indexoid);
 }
-pub unsafe extern "C" fn sift_rs_pdl_demand_reset() {
+pub extern "C" fn sift_rs_pdl_demand_reset() {
     {
         sift_derived_demand_reset()
     };
 }
-pub unsafe extern "C" fn sift_rs_pdl_demand_end_sub(is_abort: bool, my_sub: u32, parent_sub: u32) {
+pub extern "C" fn sift_rs_pdl_demand_end_sub(is_abort: bool, my_sub: u32, parent_sub: u32) {
     {
         sift_derived_demand_end_sub(is_abort, my_sub, parent_sub)
     };

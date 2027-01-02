@@ -167,7 +167,7 @@ pub fn sift_kll_sec_build<'a>(
 ) -> Result<Option<Vec<u8>>, sift_host::SiftError> {
     let mut owned = Vec::new();
     for (col, granule, sketch) in input {
-        let Some(kll) = kll_to_rust(unsafe { sketch.levels() })? else {
+        let Some(kll) = kll_to_rust(sketch.levels())? else {
             return Ok(None);
         };
         owned.push((col, granule, kll));

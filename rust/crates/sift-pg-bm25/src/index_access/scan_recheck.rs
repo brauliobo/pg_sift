@@ -355,7 +355,7 @@ pub(crate) fn fb_scan_op_rs(
             scan: pg_handles.0.as_ptr().cast(),
             ..Default::default()
         };
-        let a = unsafe { a.invoke() }?;
+        let a = a.invoke()?;
         return Ok((a.matched, unsafe { PgRef::from_raw(a.slot.cast()) }));
     }
     unsafe {

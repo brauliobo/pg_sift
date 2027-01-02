@@ -131,7 +131,7 @@ impl SourceRefresh<'_> {
                 let pending = match self.pending {
                     Some(pending) => pending,
                     // SAFETY: the current context is the one of the refresh, which ends the spool in `end`.
-                    None => *self.pending.insert(unsafe { RecordSpool::begin((build.budget / 16) as usize)? }),
+                    None => *self.pending.insert(RecordSpool::begin((build.budget / 16) as usize)?),
                 };
                 pending.push(source)?;
             }

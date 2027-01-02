@@ -53,11 +53,11 @@ sift_pg_base::from_zeros!(SiftScopeGranSourceC);
 impl SiftScopeGranSourceC {
     /// # Safety
     /// `parts` must be what the functions of `ops` take and must outlive the source and its copies.
-    pub unsafe fn new(parts: &CScopeParts, ops: &'static SourceOps) -> Self {
+    pub fn new(parts: &CScopeParts, ops: &'static SourceOps) -> Self {
         Self { data: core::ptr::from_ref(parts).cast(), ops: Some(ops), moves: core::ptr::null(), nmoves: 0 }
     }
     #[cfg(feature = "testing")]
-    pub(super) unsafe fn synthetic<T>(data: &T, ops: &'static SourceOps) -> Self {
+    pub(super) fn synthetic<T>(data: &T, ops: &'static SourceOps) -> Self {
         Self { data: core::ptr::from_ref(data).cast(), ops: Some(ops), moves: core::ptr::null(), nmoves: 0 }
     }
     fn scope(&self) -> Option<&'static GranuleOps> {
@@ -70,7 +70,7 @@ impl SiftScopeGranSourceC {
     ///
     /// # Safety
     /// `moves` must outlive the returned source.
-    pub unsafe fn renumbered(self, moves: &[GranuleMove]) -> Self {
+    pub fn renumbered(self, moves: &[GranuleMove]) -> Self {
         Self { moves: moves.as_ptr(), nmoves: moves.len() as u64, ..self }
     }
     pub(crate) fn parts(&self) -> *mut CScopeParts {

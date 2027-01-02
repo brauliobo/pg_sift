@@ -101,7 +101,7 @@ fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     }
 }
 fn settle_exports(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
-    unsafe {
+    {
         barrier_wait(r)?;
         if r.header().overflow_risk.load(Ordering::Acquire) != 0 {
             check_overflow_inner(r)?;

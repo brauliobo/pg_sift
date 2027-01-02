@@ -371,7 +371,7 @@ pub extern "C" fn sift_rs_rows_text_at(
     len_out: Option<&mut u32>,
 ) {
     let (Some(v), Some(ptr_out), Some(len_out)) = (v, ptr_out, len_out) else { return };
-    unsafe {
+    {
         let row_u = usize::from(row);
         let bytes = crate::views::VecView::with_len(v, row_u + 1).str_at(row_u);
         *len_out = bytes.len() as u32;

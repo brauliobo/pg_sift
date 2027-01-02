@@ -139,7 +139,7 @@ impl<'a> RsGenKey<'a> {
         }
     }
 
-    pub unsafe fn free(key: Option<NonNull<Self>>) {
+    pub fn free(key: Option<NonNull<Self>>) {
         let Some(key) = key else { return };
         let k_ptr = key.as_ptr();
         // SAFETY: caller transfers ownership of `k_ptr` allocated in `RsGenKey::new`.

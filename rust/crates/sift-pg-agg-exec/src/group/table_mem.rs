@@ -31,7 +31,7 @@ impl TableMem {
     fn alloc(self, bytes: usize, align: usize, zero: bool) -> *mut c_void {
         // SAFETY: the constructors were promised live memory.
         match unsafe { self.arena.as_mut() } {
-            Some(arena) => unsafe { arena.alloc(bytes, align, zero) },
+            Some(arena) => arena.alloc(bytes, align, zero),
             None => unsafe { allocate(self.cx, bytes, align, zero) }.unwrap_or(ptr::null_mut()).cast(),
         }
     }

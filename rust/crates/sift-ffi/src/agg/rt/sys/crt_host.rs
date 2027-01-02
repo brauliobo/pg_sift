@@ -65,7 +65,7 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     store_ops_for_oid: guarded!(
         |oid, is_table| crate::sys::crt::host::store::sift_store_ops_for_oid(oid, is_table).cast()
     ),
-    sift_store_ops_require: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() },
+    sift_store_ops_require: |a0, a1| crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast(),
     store_order_ops: guarded!(|oid, is_table| crate::sys::crt::host::store::sift_store_order_ops(oid, is_table).cast()),
     store_table_operand_exact: crate::sys::csys::store_qual::sift_rs_store_table_operand_exact,
     store_table_qual: guarded!(|schema, clause| crate::sys::crt::host::store::sift_store_table_qual(schema, clause)),

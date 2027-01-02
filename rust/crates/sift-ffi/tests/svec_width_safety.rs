@@ -18,17 +18,15 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
     // 1. SVEC_BOOL 1-byte vector in sift_rs_par_win_vec_cell.
     let mut bool_buf = [0u8, 1, 0, 1];
     // SAFETY: `bool_vec` covers 4 valid 1-byte lanes.
-    let bool_vec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: bool_buf.as_mut_ptr(),
-            len: 4,
-            all_valid: true,
-            dense: true,
-            r#type: SVEC_BOOL,
-            ..Default::default()
-        })
-        .unwrap()
-    };
+    let bool_vec = CSiftVec::from_parts(CSiftVecParts {
+        data: bool_buf.as_mut_ptr(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_BOOL,
+        ..Default::default()
+    })
+    .unwrap();
     let mut is_null = 1u8;
     assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 0, &mut is_null), 0);
     assert_eq!(is_null, 0);
@@ -38,17 +36,15 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
     // 2. SVEC_I32 4-byte DATE source in sift_datebin_batch.
     let mut days = [0i32, 1, 2, 10];
     // SAFETY: `days` covers 4 `i32` lanes.
-    let date_vec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: days.as_mut_ptr().cast(),
-            len: 4,
-            all_valid: true,
-            dense: true,
-            r#type: SVEC_I32,
-            ..Default::default()
-        })
-        .unwrap()
-    };
+    let date_vec = CSiftVec::from_parts(CSiftVecParts {
+        data: days.as_mut_ptr().cast(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_I32,
+        ..Default::default()
+    })
+    .unwrap();
     let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
     bs.n_raw = 4;
     bs.n_active = 4;
@@ -66,17 +62,15 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
     // 3. SVEC_BOOL flag + SVEC_I32 key in sift_agg_found_apply.
     let mut keys = [10i32, 20, 30, 40];
     // SAFETY: `keys` covers 4 `i32` lanes.
-    let key_vec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: keys.as_mut_ptr().cast(),
-            len: 4,
-            all_valid: true,
-            dense: true,
-            r#type: SVEC_I32,
-            ..Default::default()
-        })
-        .unwrap()
-    };
+    let key_vec = CSiftVec::from_parts(CSiftVecParts {
+        data: keys.as_mut_ptr().cast(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_I32,
+        ..Default::default()
+    })
+    .unwrap();
     let mut present_keys = [30i64];
     let empty_keys =
         CSiftConnKeys { keys: ptr::null_mut(), kept: ptr::null_mut(), added: ptr::null_mut(), n: 0, cap: 0, nkept: 0 };
@@ -100,17 +94,15 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
 
     let mut bool_buf = [0xAAu8; 16];
     // SAFETY: `bool_buf` covers 4 1-byte lanes.
-    let mut bvec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: bool_buf.as_mut_ptr(),
-            len: 4,
-            all_valid: true,
-            dense: true,
-            r#type: SVEC_BOOL,
-            ..Default::default()
-        })
-        .unwrap()
-    };
+    let mut bvec = CSiftVec::from_parts(CSiftVecParts {
+        data: bool_buf.as_mut_ptr(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_BOOL,
+        ..Default::default()
+    })
+    .unwrap();
     // SAFETY: `bvec` points to a 16-byte buffer; writing 4 SVEC_BOOL lanes must only touch bytes 0..4.
     {
         sift_agg_preagg_dict_str_vec(&mut bvec, None, 1, 0).unwrap();
@@ -123,17 +115,15 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
 
     let mut d32_buf = [0xDEAD_BEEFu32; 4];
     // SAFETY: `d32_buf` covers 2 `u32` lanes.
-    let mut dvec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: d32_buf.as_mut_ptr().cast(),
-            len: 2,
-            all_valid: true,
-            dense: true,
-            r#type: SVEC_DICT32,
-            ..Default::default()
-        })
-        .unwrap()
-    };
+    let mut dvec = CSiftVec::from_parts(CSiftVecParts {
+        data: d32_buf.as_mut_ptr().cast(),
+        len: 2,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_DICT32,
+        ..Default::default()
+    })
+    .unwrap();
     // SAFETY: `dvec` points to 4 u32 lanes; writing 2 SVEC_DICT32 lanes must only touch lanes 0..2.
     {
         sift_agg_preagg_dict_str_vec(&mut dvec, None, 42, 0).unwrap();
@@ -153,8 +143,7 @@ fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
         [(base, u32::MAX), (base, SVEC_NUM256), (ptr::null_mut(), SVEC_I32), (base.wrapping_add(1), SVEC_I32)]
     {
         // SAFETY: `len = 0` forms no slice; every layout is rejected before storage is touched.
-        let mut v =
-            unsafe { CSiftVec::from_parts(CSiftVecParts { data, len: 0, r#type: tag, ..Default::default() }) }.unwrap();
+        let mut v = CSiftVec::from_parts(CSiftVecParts { data, len: 0, r#type: tag, ..Default::default() }).unwrap();
         // SAFETY: every layout is rejected before the vector storage is touched.
         assert!(sift_agg_preagg_dict_str_vec(&mut v, None, 7, 0).is_err());
     }
@@ -182,15 +171,13 @@ fn preagg_text_codes_outside_the_dictionary_are_corruption() {
     let empty = CSiftKeyDict::zero();
     let mut lanes = [CSiftStrView::empty(); 2];
     // SAFETY: `lanes` covers 2 `CSiftStrView` lanes.
-    let mut v = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: lanes.as_mut_ptr().cast(),
-            len: 2,
-            r#type: SVEC_STRVIEW,
-            ..Default::default()
-        })
-        .unwrap()
-    };
+    let mut v = CSiftVec::from_parts(CSiftVecParts {
+        data: lanes.as_mut_ptr().cast(),
+        len: 2,
+        r#type: SVEC_STRVIEW,
+        ..Default::default()
+    })
+    .unwrap();
     // SAFETY: `v` covers two text lanes, and every dictionary outlives the calls.
     {
         for (keys, code) in [(Some(&dict), 2), (Some(&dict), -1), (Some(&empty), 0), (None, 0)] {

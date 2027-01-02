@@ -286,50 +286,48 @@ pub fn sift_rs_f2a_em_finish(
     ar: &mut SiftEntityMonthAccC,
     out: &mut dyn ScopeOut,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_em(2);
-        if ar.sparse || sift_rs_f2a_em_aborted(ar)? {
-            return Ok(false);
-        }
-        em_hll_union(ar);
-        if em_too_sparse(ar) && !sift_rs_f2a_em_collapse_parts(ar)? {
-            sift_em_drop(Some(ar));
-            return Ok(false);
-        }
-        sift_rs_f2a_em_drain_parts(ar)?;
-        if ar.sparse {
-            return Ok(false);
-        }
-        if ar.n == 0 && ar.nruns == 0 {
-            return Ok(true);
-        }
-        if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
-            let raw_entries = u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
-            if raw_entries > u64::from(ar.max_entries)
-                || sift_em_hll_estimate(&ar.hll[..EM_HLL_M]) > f64::from(ar.max_entries) * 0.85
-            {
-                let _collapsed = sift_rs_f2a_em_collapse_parts(ar)?;
-            }
-        }
-        while ar.nruns + u32::from(ar.n != 0) > ar.fan_in {
-            let total = ar.nruns + u32::from(ar.n != 0);
-            let take = 2 + (total - 2) % (ar.fan_in - 1);
-            let first = ar.nruns - take + u32::from(ar.n != 0);
-            em_write_run(ar, first)?;
-            em_release_dims(ar, false);
-            ar.n = 0;
-        }
-        let mut eo = EmOut::new(out, 0, None)?;
-        let (max_entries, abort_flag) = (ar.max_entries, ar.abort_flag);
-        let res = em_merge(ar, 0, &mut EmSink::Finish(&mut eo, max_entries, abort_flag));
-        em_release_dims(ar, true);
-        ar.n = 0;
-        ar.last_valid = false;
-        em_close_runs(ar);
-        let ok = res?;
-        if ok {
-            eo.finish()?;
-        }
-        Ok(ok)
+    sift_f2a_phase_visit_em(2);
+    if ar.sparse || sift_rs_f2a_em_aborted(ar)? {
+        return Ok(false);
     }
+    em_hll_union(ar);
+    if em_too_sparse(ar) && !sift_rs_f2a_em_collapse_parts(ar)? {
+        sift_em_drop(Some(ar));
+        return Ok(false);
+    }
+    sift_rs_f2a_em_drain_parts(ar)?;
+    if ar.sparse {
+        return Ok(false);
+    }
+    if ar.n == 0 && ar.nruns == 0 {
+        return Ok(true);
+    }
+    if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
+        let raw_entries = u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
+        if raw_entries > u64::from(ar.max_entries)
+            || sift_em_hll_estimate(&ar.hll[..EM_HLL_M]) > f64::from(ar.max_entries) * 0.85
+        {
+            let _collapsed = sift_rs_f2a_em_collapse_parts(ar)?;
+        }
+    }
+    while ar.nruns + u32::from(ar.n != 0) > ar.fan_in {
+        let total = ar.nruns + u32::from(ar.n != 0);
+        let take = 2 + (total - 2) % (ar.fan_in - 1);
+        let first = ar.nruns - take + u32::from(ar.n != 0);
+        em_write_run(ar, first)?;
+        em_release_dims(ar, false);
+        ar.n = 0;
+    }
+    let mut eo = EmOut::new(out, 0, None)?;
+    let (max_entries, abort_flag) = (ar.max_entries, ar.abort_flag);
+    let res = em_merge(ar, 0, &mut EmSink::Finish(&mut eo, max_entries, abort_flag));
+    em_release_dims(ar, true);
+    ar.n = 0;
+    ar.last_valid = false;
+    em_close_runs(ar);
+    let ok = res?;
+    if ok {
+        eo.finish()?;
+    }
+    Ok(ok)
 }

@@ -57,7 +57,7 @@ impl core::fmt::Debug for EmOut<'_> {
     }
 }
 impl<'a> EmOut<'a> {
-    pub(crate) unsafe fn new(
+    pub(crate) fn new(
         out: &'a mut dyn ScopeOut,
         pool_limit: u64,
         budget: Option<core::ptr::NonNull<SiftScopePoolBudgetC>>,

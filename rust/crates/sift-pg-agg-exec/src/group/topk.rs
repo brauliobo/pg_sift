@@ -392,10 +392,8 @@ pub unsafe fn sift_rs_gtopk_next(t_ptr: *mut CSiftGTopK) -> Result<Option<(*cons
     }
 }
 pub fn sift_gtopk_end(t: &mut CSiftGTopK) {
-    unsafe {
-        if t.sort.is_null() {
-            return;
-        }
-        sift_r3_gtopk_sort_end(t);
+    if t.sort.is_null() {
+        return;
     }
+    sift_r3_gtopk_sort_end(t);
 }

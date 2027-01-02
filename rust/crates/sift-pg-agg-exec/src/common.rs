@@ -222,15 +222,15 @@ pub const fn int_width_of_oid(typid: u32) -> u8 {
 }
 #[inline]
 pub fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
-    unsafe { VecView::with_len(v, r + 1) }.int_at(r)
+    VecView::with_len(v, r + 1).int_at(r)
 }
 #[inline]
 pub fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
-    unsafe { VecView::with_len(v, r + 1) }.is_valid(r)
+    VecView::with_len(v, r + 1).is_valid(r)
 }
 #[inline]
 pub fn vec_is_nan(v: &CSiftVec, r: usize) -> bool {
-    unsafe { VecView::with_len(v, r + 1) }.is_nan(r)
+    VecView::with_len(v, r + 1).is_nan(r)
 }
 #[inline]
 pub fn batch_sel_all(n: u16) -> crate::abi::vec::CSiftBatchSel {
@@ -292,7 +292,7 @@ impl<'a> ByteCursor<'a> {
         self.pos = end;
     }
     #[inline]
-    pub unsafe fn put_pod<T: Copy>(&mut self, v: &T) {
+    pub fn put_pod<T: Copy>(&mut self, v: &T) {
         let bytes = unsafe { opt_slice(core::ptr::from_ref(v).cast::<u8>(), core::mem::size_of::<T>()) };
         self.put_bytes(bytes);
     }

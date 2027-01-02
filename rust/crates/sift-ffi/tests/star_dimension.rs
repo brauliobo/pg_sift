@@ -18,7 +18,7 @@ fn hash_form_reads_payload_and_compares_keys() {
     (dim.col[0], dim.len[0], dim.null[0]) = (key_at.as_mut_ptr(), key_len.as_mut_ptr(), key_null.as_mut_ptr());
     (dim.col[1], dim.len[1], dim.null[1]) = (pay.as_mut_ptr(), pay_len.as_mut_ptr(), pay_null.as_mut_ptr());
     // SAFETY: each column holds the five rows that are read.
-    unsafe {
+    {
         assert_eq!(
             [0, 2].map(|row| (dim.rows().pay_null(0, row), dim.rows().pay_bits(0, row), dim.rows().pay_len(0, row))),
             [(false, 7, 0), (false, 9, 2)]
@@ -49,7 +49,7 @@ fn dense_form_extends_the_sign_of_narrow_payload() {
     ] {
         (dim.shape.pwidth[0], dim.dpay[0]) = (width, data);
         // SAFETY: the payload, null and length arrays hold 66 rows.
-        unsafe {
+        {
             assert_eq!(dim.rows().pay_bits(0, 64) as i64, -3, "width {width}");
             assert_eq!(
                 (dim.rows().pay_null(0, 64), dim.rows().pay_null(0, 65), dim.rows().pay_len(0, 65)),
@@ -74,7 +74,7 @@ fn two_key_rows(kcls: u32, columns: &mut [[u64; 4]; 2], lens: &mut [u32; 4], nul
 unsafe fn index_rows(dim: &mut CSiftStarDim, heads: &mut [u32; 16], links: &mut [u32; 4]) {
     for row in (0..dim.nrows as usize).rev() {
         // SAFETY: the caller's key columns hold every row.
-        let (hash, rows) = unsafe { (sift_star_row_hash(dim, row as u32), dim.rows()) };
+        let (hash, rows) = (sift_star_row_hash(dim, row as u32), dim.rows());
         let mut slot = hash as usize % heads.len();
         while heads[slot] != 0 && !rows.same_keys(heads[slot] as usize - 1, row) {
             slot = (slot + 1) % heads.len();
@@ -121,7 +121,7 @@ fn dense_form_finds_the_slots_it_holds() {
     let mut dim: Box<CSiftStarDim> = Box::new(FromZeros::new_zeroed());
     (dim.dense, dim.shape.nkeys, dim.dbase, dim.dcap, dim.dhas) = (true, 1, -2, 65, held.as_mut_ptr());
     // SAFETY: the bitmap covers the 65 slots.
-    unsafe {
+    {
         assert_eq!([1, 62, 0, 63, -3, i64::MIN].map(|key| dim.rows().find_int(key)), [4, 65, 0, 0, 0, 0]);
         assert!(dim.rows().keys_unique());
     }
@@ -144,7 +144,7 @@ fn payload_compares_by_value_and_reads_intervals() {
     }
     dim.null[0] = nulls.as_mut_ptr();
     // SAFETY: the columns hold four rows and the arena holds each string and the interval.
-    let rows = unsafe { dim.rows() };
+    let rows = dim.rows();
     for (a, b, mask, same) in [(0, 1, 3, true), (0, 2, 1, false), (0, 2, 2, false), (0, 3, 1, false), (0, 3, 2, true)] {
         assert_eq!(rows.same_payload(a, b, mask), same, "rows {a} and {b}, payload {mask:b}");
     }

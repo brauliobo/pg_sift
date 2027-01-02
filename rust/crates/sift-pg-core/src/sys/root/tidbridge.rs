@@ -53,7 +53,7 @@ struct Slots<'a> {
 }
 impl<'a> Slots<'a> {
     /// Both arrays belong to this map and hold mask + 1 initialized slots.
-    unsafe fn borrow(m: &'a mut SiftTidBridgeMap) -> Self {
+    fn borrow(m: &'a mut SiftTidBridgeMap) -> Self {
         let len = if m.key.is_null() { 0 } else { m.mask as usize + 1 };
         unsafe { Self { keys: opt_slice_mut(m.key, len), vals: opt_slice_mut(m.val, len), count: &mut m.n } }
     }
@@ -146,7 +146,7 @@ pub struct BridgeBuilder<'a> {
 impl<'a> BridgeBuilder<'a> {
     /// # Safety
     /// The bridge owns its pools and maps in a live context for the full borrow.
-    pub unsafe fn borrow(br: &'a mut SiftTidBridge) -> Self {
+    pub fn borrow(br: &'a mut SiftTidBridge) -> Self {
         Self { br }
     }
     fn pools(&mut self) -> Pools<'_> {
@@ -328,11 +328,7 @@ impl<'a> BridgeBuilder<'a> {
         Ok(Some((rec, page, bit, already)))
     }
     fn find_page(&mut self, blk: u32) -> u32 {
-        if self.br.hot_blk == blk {
-            self.br.hot_page
-        } else {
-            unsafe { Slots::borrow(&mut self.br.page_map) }.find(blk)
-        }
+        if self.br.hot_blk == blk { self.br.hot_page } else { Slots::borrow(&mut self.br.page_map).find(blk) }
     }
     fn add_entry(&mut self, key: u64, has: u32, score: f32, loc: SiftTidRowLoc) -> Result<(), SiftError> {
         unsafe {

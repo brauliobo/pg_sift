@@ -156,7 +156,7 @@ impl CPartSort {
                 has_nan = true;
             }
         }
-        let v = unsafe {
+        let v = {
             CSiftVec::from_parts(CSiftVecParts {
                 data: self.obuf[c],
                 valid: valid.as_mut_ptr(),
@@ -297,13 +297,11 @@ pub fn sift_win_ps_type_ok(t: u32) -> bool {
     matches!(t, SVEC_I32 | SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_NUM128 | SVEC_STRVIEW | SVEC_BOOL | SVEC_DATUM)
 }
 pub fn sv_cmp(a: &CSiftStrView, b: &CSiftStrView, collid: u32) -> Result<i32, sift_host::SiftError> {
-    unsafe {
-        if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
-            let c = sift_r3_ps_varstr_cmp(a.as_bytes(), b.as_bytes(), collid)?;
-            return Ok(i32::from(c > 0) - i32::from(c < 0));
-        }
-        Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
+    if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
+        let c = sift_r3_ps_varstr_cmp(a.as_bytes(), b.as_bytes(), collid)?;
+        return Ok(i32::from(c > 0) - i32::from(c < 0));
     }
+    Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
 }
 pub fn cell_cmp(c: &PsCol, i: usize, j: usize, collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {

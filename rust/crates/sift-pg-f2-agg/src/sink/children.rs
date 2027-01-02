@@ -178,7 +178,7 @@ impl Pull {
         let mut filled = 0usize;
         let mut tv = [0u64; VEC_WORDS];
         // SAFETY: `tmp_cells` and `tv` live for the duration of this function.
-        let mut tmp = unsafe {
+        let mut tmp = {
             CSiftVec::from_parts(CSiftVecParts {
                 data: tmp_cells.as_ptr().cast(),
                 valid: tv.as_mut_ptr(),

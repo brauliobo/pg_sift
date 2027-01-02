@@ -424,7 +424,7 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) 
     let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
     sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
     // SAFETY: the check reads the catalog by the OID.
-    if opts.enabled && unsafe { sift_am_oid_is_derived(maintenance_reads::access_method(rel)) } {
+    if opts.enabled && sift_am_oid_is_derived(maintenance_reads::access_method(rel)) {
         let wr = sift_pacer_wal_rate_kbps();
         pg_call(|| pg::am_oid_is_derived(rel, i64::from(opts.delay), i64::from(wr)));
     }

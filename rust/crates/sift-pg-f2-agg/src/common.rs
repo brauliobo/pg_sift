@@ -40,7 +40,7 @@ pub(crate) unsafe fn make_sift_vec(
     dict: *const c_void,
 ) -> Result<sift_pg_agg_exec::CSiftVec, sift_host::SiftError> {
     // SAFETY: caller provides backing buffers valid for `len` lanes of `r#type`.
-    unsafe {
+    {
         sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
             data: data.cast(),
             valid,
@@ -194,9 +194,7 @@ impl Drop for DateBounds {
 
 pub(crate) fn set_batch_rows(vec: &mut sift_pg_agg_exec::CSiftVec, n: u32) -> Result<(), sift_host::SiftError> {
     assert!(n as usize <= sift_vec::VEC_LEN);
-    *vec = unsafe {
-        sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts { len: n as u16, ..vec.parts() })
-    }?;
+    *vec = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts { len: n as u16, ..vec.parts() })?;
     Ok(())
 }
 

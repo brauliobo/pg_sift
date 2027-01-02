@@ -308,16 +308,16 @@ pub fn sift_two_hash_nrows(h: &CTwoHash) -> i64 {
 pub fn sift_two_hash_nkeys(h: &CTwoHash) -> i32 {
     h.nkeys
 }
-pub unsafe fn sift_two_hash_null_safe(h: &CTwoHash, k: i32) -> bool {
+pub fn sift_two_hash_null_safe(h: &CTwoHash, k: i32) -> bool {
     unsafe { *h.null_safe.add(k as usize) }
 }
-pub unsafe fn sift_two_hash_spine_typid(h: &CTwoHash, k: i32) -> u32 {
+pub fn sift_two_hash_spine_typid(h: &CTwoHash, k: i32) -> u32 {
     unsafe { *h.spine_typid.add(k as usize) }
 }
-pub unsafe fn sift_two_hash_collid(h: &CTwoHash, k: i32) -> u32 {
+pub fn sift_two_hash_collid(h: &CTwoHash, k: i32) -> u32 {
     unsafe { *h.coll.add(k as usize) }
 }
-pub unsafe fn sift_two_hash_mark_matched(h: &mut CTwoHash, idx: i64) {
+pub fn sift_two_hash_mark_matched(h: &mut CTwoHash, idx: i64) {
     unsafe { (*h.row.add(idx as usize)).matched = true };
 }
 pub fn sift_two_hash_slot_at(h: &mut CTwoHash, row: i64) -> *mut sift_abi::HostSlot {

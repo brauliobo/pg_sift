@@ -60,7 +60,7 @@ pub extern "C" fn sift_tourn_page_frontier(t: &CSiftTournament, capacity: u32) {
         pg_global::result(|| sift_rs_tourn_page_frontier(&mut *t.rs.as_ptr(), capacity));
     }
 }
-pub unsafe extern "C" fn sift_tourn_push(
+pub extern "C" fn sift_tourn_push(
     t: &CSiftTournament,
     kind: u32,
     part_slot: u32,

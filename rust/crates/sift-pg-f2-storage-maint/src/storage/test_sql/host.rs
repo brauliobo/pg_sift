@@ -348,7 +348,7 @@ impl RelGuard {
         // SAFETY: the relation is open until the guard is dropped.
         unsafe { &*self.rel }
     }
-    pub unsafe fn into_host<'a>(self) -> &'a HostRel {
+    pub fn into_host<'a>(self) -> &'a HostRel {
         let r = self.rel;
         core::mem::forget(self);
         unsafe { &*r }

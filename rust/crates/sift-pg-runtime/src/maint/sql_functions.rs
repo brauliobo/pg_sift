@@ -111,7 +111,7 @@ fn row<const N: usize>(call: &SqlCall<'_>, values: [usize; N], nulls: [bool; N])
 
 fn may_read_stats() -> bool {
     // SAFETY: it reads the role of the session, inside its transaction.
-    unsafe { sift_may_read_stats() }
+    sift_may_read_stats()
 }
 
 #[pg_entry(sql)]

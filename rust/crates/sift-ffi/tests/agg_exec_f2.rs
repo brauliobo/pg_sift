@@ -166,7 +166,7 @@ fn expr_str_utf8_upper_url_host_and_strview() {
     // SAFETY: valid slice pointer.
     let sv = unsafe { sift_vx_strview(host_bytes.as_ptr(), host_bytes.len() as u32) };
     // SAFETY: `sv` holds inline bytes.
-    assert_eq!(unsafe { sv.as_bytes() }, b"example.com");
+    assert_eq!(sv.as_bytes(), b"example.com");
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn strview_round_trips_inline_and_external_bytes() {
     for len in 0..=bytes.len() {
         let input = &bytes[..len];
         let view = unsafe { sift_vx_strview(input.as_ptr(), len as u32) };
-        assert_eq!(unsafe { view.as_bytes() }, input);
+        assert_eq!(view.as_bytes(), input);
     }
 }
 
@@ -364,7 +364,7 @@ fn group_lock_rows_and_compact() {
     ls.v[1] = 42;
     let mut data = [1i64, 7, 9, 42];
     // SAFETY: `data` outlives `k0` and covers 4 `i64` lanes.
-    let k0 = unsafe {
+    let k0 = {
         CSiftVec::from_parts(CSiftVecParts {
             data: data.as_mut_ptr().cast(),
             valid: ptr::null_mut(),

@@ -16,7 +16,7 @@ pub fn add_text_rows(
     slots: &mut [usize],
 ) -> Result<(), SiftError> {
     let max_row = sel.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
-    let vv = unsafe { VecView::with_len(vec, max_row) };
+    let vv = VecView::with_len(vec, max_row);
     let (table, known) = (&mut groups.table, &mut groups.code_texts);
     if vv.ty() == SVEC_DICT32 {
         let Some(dict) = vv.dict() else {
@@ -50,7 +50,7 @@ pub fn add_text_rows(
     for (&row, out) in sel.iter().zip(slots) {
         let row = usize::from(row);
         let slot = if vv.is_valid(row) {
-            let text = unsafe { views[row].as_bytes() };
+            let text = views[row].as_bytes();
             table.find_text(compact_str_tag(text), text).ok_or_else(text_memory_error)?
         } else {
             table.null_group()

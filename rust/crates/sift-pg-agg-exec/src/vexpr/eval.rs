@@ -204,11 +204,11 @@ impl CSiftVexprCtx {
     }
     #[inline]
     fn vec_parts(parts: CSiftVecParts) -> Result<CSiftVec, SiftError> {
-        unsafe { CSiftVec::from_parts(parts) }
+        CSiftVec::from_parts(parts)
     }
     #[inline]
     fn vec_view(v: &CSiftVec, n: usize) -> VecView<'_> {
-        unsafe { VecView::with_len(v, n) }
+        VecView::with_len(v, n)
     }
     #[inline]
     fn own_reg(&mut self, reg: usize, ty: u32, scale: i16, n: u16) -> Result<(), SiftError> {
@@ -233,7 +233,7 @@ impl CSiftVexprCtx {
     #[inline]
     fn own_view_mut(&mut self, reg: usize, n: usize) -> VecViewMut<'_> {
         // SAFETY: `own_reg` backed `self.regs[reg]` with an exclusive owned slice of `self.bufs`.
-        unsafe { VecViewMut::with_len(&mut self.regs[reg], n) }
+        VecViewMut::with_len(&mut self.regs[reg], n)
     }
     /// Copies `dst`'s buffer into `self.scratch` when `a` (or optional `b`) aliases `dst`.
     fn detach_alias(

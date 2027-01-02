@@ -202,7 +202,7 @@ fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_two_fold_empty(f: Option<&TwoFold>) -> bool {
+pub fn sift_two_fold_empty(f: Option<&TwoFold>) -> bool {
     unsafe {
         let Some(f) = f else { return false };
         if f.cells != 0 || f.n != 0 {
@@ -241,7 +241,7 @@ pub unsafe fn sift_two_fold_empty(f: Option<&TwoFold>) -> bool {
         true
     }
 }
-pub unsafe fn sift_two_fold_partials(f: &mut TwoFold, disjoint: u32) {
+pub fn sift_two_fold_partials(f: &mut TwoFold, disjoint: u32) {
     unsafe {
         let g = f.group;
         (*g.cast::<CSiftAggGroup>()).merge_cells = true;

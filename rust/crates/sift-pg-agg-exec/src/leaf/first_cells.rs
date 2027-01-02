@@ -18,7 +18,7 @@ use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot};
 use sift_pg_base::pg::{SpillFile, SpillPos};
-pub unsafe fn sift_r3_first_init_pg(
+pub fn sift_r3_first_init_pg(
     cx: &HostMemCtx,
     desc: &sift_abi::PgTupleDesc,
     keys: &CSiftAggFirstKeys,

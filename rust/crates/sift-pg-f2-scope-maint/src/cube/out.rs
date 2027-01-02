@@ -70,7 +70,7 @@ sift_pg_base::from_zeros!(OutRef);
 impl OutRef {
     /// # Safety
     /// `out` outlives every copy of the reference, and nobody else uses it while [`Self::get`] lends it.
-    pub unsafe fn new(out: &mut (dyn ScopeOut + 'static)) -> Self {
+    pub fn new(out: &mut (dyn ScopeOut + 'static)) -> Self {
         Self(Some(NonNull::from(out)))
     }
     pub fn is_none(self) -> bool {
@@ -78,18 +78,18 @@ impl OutRef {
     }
     /// # Safety
     /// As for [`Self::get`].
-    pub unsafe fn borrow_source(self) -> *const c_void {
-        unsafe { self.get() }.map_or(ptr::null(), |out| out.borrow_source())
+    pub fn borrow_source(self) -> *const c_void {
+        self.get().map_or(ptr::null(), |out| out.borrow_source())
     }
     /// # Safety
     /// As for [`Self::new`]: no other borrow of the output is in use.
-    pub unsafe fn get<'a>(self) -> Option<&'a mut (dyn ScopeOut + 'static)> {
+    pub fn get<'a>(self) -> Option<&'a mut (dyn ScopeOut + 'static)> {
         self.0.map(|mut out| unsafe { out.as_mut() })
     }
     /// # Safety
     /// As for [`Self::get`].
-    pub unsafe fn required<'a>(self) -> Result<&'a mut (dyn ScopeOut + 'static), SiftError> {
-        unsafe { self.get() }.ok_or_else(|| SiftError::invariant("scope build: no output"))
+    pub fn required<'a>(self) -> Result<&'a mut (dyn ScopeOut + 'static), SiftError> {
+        self.get().ok_or_else(|| SiftError::invariant("scope build: no output"))
     }
 }
 

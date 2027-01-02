@@ -1,7 +1,7 @@
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_part_id;
 #[inline]
 pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
-    unsafe { (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _ }
+    (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _
 }
 use super::abi::{CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftPreaggPart};
 

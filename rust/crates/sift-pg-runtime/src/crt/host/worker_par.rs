@@ -430,7 +430,7 @@ pub(crate) fn sift_r3_host_worker_queue_enter_io() {
 }
 pub(crate) fn sift_r3_host_worker_register_held_exit() {
     // SAFETY: the callback lives as long as the backend.
-    unsafe { shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0) };
+    shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0);
 }
 #[inline]
 pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
@@ -475,7 +475,7 @@ pub(crate) fn sift_r3_host_par_leader_participation() -> bool {
 }
 pub(crate) fn sift_r3_host_par_register_exit() {
     // SAFETY: the callback lives as long as the backend.
-    unsafe { shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0) };
+    shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
 }
 /// The two counters of a barrier of ours, and its condition variable behind the second.
 fn barrier_words(b: &SiftParBarrier) -> (&AtomicU32, &AtomicU32, *mut ConditionVariable) {
@@ -769,7 +769,7 @@ unsafe extern "C-unwind" fn maint_errctx_cb(arg: *mut c_void) {
     }
 }
 /// Names the index in the context of the errors of a maintenance worker, through an entry that outlives them.
-pub unsafe fn sift_maint_context(entry: &mut MaybeUninit<ErrorContextCallback>, indexoid: u32) {
+pub fn sift_maint_context(entry: &mut MaybeUninit<ErrorContextCallback>, indexoid: u32) {
     // SAFETY: the caller keeps the entry for as long as the process runs.
     unsafe {
         let entry = entry.write(ErrorContextCallback {

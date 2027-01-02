@@ -122,7 +122,7 @@ pub(crate) fn before_exit(func: PgOnExitCb, arg: usize) -> Result<(), sift_host:
         .ok_or_else(|| sift_host::SiftError::invariant("sift: too many shared memory exit callbacks"))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
+pub extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
     // SAFETY: as the caller promises.
     unsafe { pg_global::result(|| before_exit(func, arg)) };
 }
@@ -232,7 +232,7 @@ pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
 fn return_at_exit() {
     if !BUDGET.with_data(|s| core::mem::replace(&mut s.exit_registered, true)) {
         // SAFETY: the callback is a static function that takes any argument.
-        unsafe { sift_shm_register_before_exit(return_credits_exit_cb, 1) };
+        sift_shm_register_before_exit(return_credits_exit_cb, 1);
         sift_xact_callback(Some(shm_budget_xact_cb), ptr::null_mut());
     }
 }

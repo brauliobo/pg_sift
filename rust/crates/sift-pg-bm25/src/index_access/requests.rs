@@ -2,11 +2,11 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) trait Request: Default {
-    unsafe fn invoke(self) -> Result<Self, SiftError>;
+    fn invoke(self) -> Result<Self, SiftError>;
     fn run_ok(init: impl FnOnce(&mut Self)) -> Result<Self, SiftError> {
         let mut r = Self::default();
         init(&mut r);
-        unsafe { r.invoke() }
+        r.invoke()
     }
     fn run_checked(init: impl FnOnce(&mut Self)) -> Self {
         crate::host::unwrap_or_raise(Self::run_ok(init))
@@ -21,7 +21,7 @@ macro_rules! request {
             fn $call(request: &mut $name, err: &mut SiftErrBuf) -> SiftStatus;
         }
         impl Request for $name {
-            unsafe fn invoke(mut self) -> Result<Self, SiftError> {
+            fn invoke(mut self) -> Result<Self, SiftError> {
                 crate::guard::call_host(|err| unsafe { $call(&mut self, err) })?;
                 Ok(self)
             }

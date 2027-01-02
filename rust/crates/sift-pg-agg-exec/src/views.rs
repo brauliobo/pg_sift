@@ -28,7 +28,7 @@ impl<'a> DictView<'a> {
     /// # Safety
     /// `d.off` must be valid for `d.n + 1` elements and `d.bytes` valid for `d.off[d.n]` bytes.
     #[inline]
-    pub unsafe fn new(d: &'a CSiftGranuleDict) -> Self {
+    pub fn new(d: &'a CSiftGranuleDict) -> Self {
         let n = d.n as usize;
         let off = unsafe { opt_slice(d.off, n + 1) };
         let total = off.get(n).copied().unwrap_or(0) as usize;
@@ -133,7 +133,7 @@ impl<'a> VecView<'a> {
     /// `raw.data`, `raw.valid`, `raw.nan`, and `raw.dict` (when non-null) must be
     /// valid for `raw.len` elements of `raw.r#type`.
     #[inline]
-    pub unsafe fn new(raw: &'a CSiftVec) -> Self {
+    pub fn new(raw: &'a CSiftVec) -> Self {
         Self { raw, len: raw.len() }
     }
 
@@ -143,7 +143,7 @@ impl<'a> VecView<'a> {
     /// `raw.data`, `raw.valid`, `raw.nan`, and `raw.dict` (when non-null) must be
     /// valid for `len` elements of `raw.r#type`.
     #[inline]
-    pub unsafe fn with_len(raw: &'a CSiftVec, len: usize) -> Self {
+    pub fn with_len(raw: &'a CSiftVec, len: usize) -> Self {
         Self { raw, len }
     }
 
@@ -309,7 +309,7 @@ impl<'a> VecView<'a> {
             self.dict().map_or(&[], |d| d.entry(code))
         } else {
             let sv = &self.strviews()[r];
-            unsafe { sv.as_bytes() }
+            sv.as_bytes()
         }
     }
 }
@@ -328,7 +328,7 @@ impl<'a> VecViewMut<'a> {
     /// `raw.data` and `raw.valid` (when non-null) must be exclusively writable for
     /// `raw.len` elements of `raw.r#type`.
     #[inline]
-    pub unsafe fn new(raw: &'a mut CSiftVec) -> Self {
+    pub fn new(raw: &'a mut CSiftVec) -> Self {
         let len = raw.len();
         Self { raw, len }
     }
@@ -339,7 +339,7 @@ impl<'a> VecViewMut<'a> {
     /// `raw.data` and `raw.valid` (when non-null) must be exclusively writable for
     /// `len` elements of `raw.r#type`.
     #[inline]
-    pub unsafe fn with_len(raw: &'a mut CSiftVec, len: usize) -> Self {
+    pub fn with_len(raw: &'a mut CSiftVec, len: usize) -> Self {
         Self { raw, len }
     }
 
@@ -518,7 +518,7 @@ impl<'a> PipeView<'a> {
     /// Non-null pointers inside `raw` (`spec`, `gate`, `r#type`, `typlen`, `typbyval`,
     /// `key_slot`, `arg_slot`, `dim`) must be valid for the lifetime `'a`.
     #[inline]
-    pub unsafe fn new(raw: &'a CSiftAggPipe) -> Self {
+    pub fn new(raw: &'a CSiftAggPipe) -> Self {
         Self { raw }
     }
 

@@ -199,7 +199,7 @@ pub(crate) fn dist_create_for_set(
 }
 impl DistinctWrap {
     pub(crate) fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), sift_host::SiftError> {
-        unsafe { self.cx.switch(|| self.rs.add_key(slot, key)) }
+        self.cx.switch(|| self.rs.add_key(slot, key))
     }
     pub(crate) fn add_dkey(&mut self, slot: u32, key: &CSiftBytes) -> Result<(), sift_host::SiftError> {
         unsafe { self.add_key(slot, opt_slice(key.buf.cast(), key.len as usize)) }

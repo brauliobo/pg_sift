@@ -71,41 +71,39 @@ pub(super) fn store_slice(
     cube: &SiftScopeCubeAccC,
     id_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let out: &mut dyn ScopeOut = match sp.output.get() {
-            Some(out) => out,
-            None => &mut v.l0pool,
-        };
-        let entry_bytes = scope_l0_entry_bytes(sp.time_leaf < 0) as u64;
-        let off = out.len();
-        let id = u64::from(sp.slice_base) + (&v.entries_pool).len / entry_bytes;
-        if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
-            return Err(crate::err_of_hint(
-                SiftStatus::ErrLimit,
-                "too many level-0 scope slices",
-                "Use fewer keys per member or cluster the scope.",
-            ));
-        }
-        let cr = cube;
-        let mut e = SiftScopeL0SliceEntryC {
-            global_granule_idx: gidx,
-            row_count: cr.row_count as u32,
-            cube_off: off as u32,
-            cube_len: 0,
-            time_min: if cr.has_time { cr.time_min } else { 0 },
-            time_max: if cr.has_time { cr.time_max } else { 0 },
-        };
-        let from = out.len();
-        sift_rs_f2a_scube_write_opt(out, cube, None)?;
-        e.cube_len = (out.len() - from) as u32;
-        #[cfg(feature = "testing")]
-        crate::cube::fanout::hash_entry(&mut v.fanout.hash, &e);
-        let status = v.entries_pool.append(record_bytes(core::slice::from_ref(&e)));
-        if status.is_ok() {
-            *id_out = id as u32;
-        }
-        status
+    let out: &mut dyn ScopeOut = match sp.output.get() {
+        Some(out) => out,
+        None => &mut v.l0pool,
+    };
+    let entry_bytes = scope_l0_entry_bytes(sp.time_leaf < 0) as u64;
+    let off = out.len();
+    let id = u64::from(sp.slice_base) + (&v.entries_pool).len / entry_bytes;
+    if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
+        return Err(crate::err_of_hint(
+            SiftStatus::ErrLimit,
+            "too many level-0 scope slices",
+            "Use fewer keys per member or cluster the scope.",
+        ));
     }
+    let cr = cube;
+    let mut e = SiftScopeL0SliceEntryC {
+        global_granule_idx: gidx,
+        row_count: cr.row_count as u32,
+        cube_off: off as u32,
+        cube_len: 0,
+        time_min: if cr.has_time { cr.time_min } else { 0 },
+        time_max: if cr.has_time { cr.time_max } else { 0 },
+    };
+    let from = out.len();
+    sift_rs_f2a_scube_write_opt(out, cube, None)?;
+    e.cube_len = (out.len() - from) as u32;
+    #[cfg(feature = "testing")]
+    crate::cube::fanout::hash_entry(&mut v.fanout.hash, &e);
+    let status = v.entries_pool.append(record_bytes(core::slice::from_ref(&e)));
+    if status.is_ok() {
+        *id_out = id as u32;
+    }
+    status
 }
 pub(super) fn first_owner(
     pm: &SiftScopePairMapC,

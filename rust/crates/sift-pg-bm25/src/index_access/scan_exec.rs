@@ -602,7 +602,7 @@ pub(crate) fn cscan_keyed_op_rs(
     a.value = *tid_io;
     a.size = held as u64;
     a.score = f64::from(*score_io);
-    let a = unsafe { a.invoke() }?;
+    let a = a.invoke()?;
     *tid_io = a.value;
     *score_io = a.score as f32;
     *out_ptr = core::ptr::NonNull::new(a.context.cast()).map(super::keyed_scan::KeyedRow);

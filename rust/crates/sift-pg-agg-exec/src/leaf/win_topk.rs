@@ -336,7 +336,7 @@ pub fn sift_r3_gtopk_sort_next(t: &mut CSiftGTopK) -> Result<(&[u64], &[bool]), 
         Ok((crate::guard::opt_slice(values, t.natts as usize), crate::guard::opt_slice(nulls, t.natts as usize)))
     }
 }
-pub unsafe fn sift_r3_gtopk_sort_end(t: &mut CSiftGTopK) {
+pub fn sift_r3_gtopk_sort_end(t: &mut CSiftGTopK) {
     unsafe {
         crate::shared::externs::tuplesort_end(t.sort);
         crate::abi::pg_sys::ExecDropSingleTupleTableSlot(t.in_slot);

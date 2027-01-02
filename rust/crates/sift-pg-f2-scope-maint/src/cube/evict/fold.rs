@@ -334,7 +334,7 @@ impl MonthAddCursor {
         }
     }
     #[inline]
-    unsafe fn add_row(
+    fn add_row(
         &mut self,
         t: &mut SiftScopeMonthTableC,
         shape: SiftScopeShapeC,

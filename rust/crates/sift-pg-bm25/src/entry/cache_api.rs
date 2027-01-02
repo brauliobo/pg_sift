@@ -49,7 +49,7 @@ fn pg_semi_snapshot_ok(snap: &sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 1;
     a.context = snap.as_ptr().cast();
-    let a = unwrap_or_raise(unsafe { a.invoke() });
+    let a = unwrap_or_raise(a.invoke());
     *xmax_out = a.value;
     a.success
 }
@@ -76,7 +76,7 @@ pub(crate) fn pg_misc_stat_inc(kind: c_int) {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 2;
     a.kind = i64::from(kind);
-    unwrap_or_raise(unsafe { a.invoke() });
+    unwrap_or_raise(a.invoke());
 }
 /* =========================================================================
  * 3. HitSpill (`bm25/tbc_pg_host.c` part 1)

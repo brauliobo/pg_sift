@@ -163,7 +163,7 @@ fn lexize_pg(cfg: u32, kind: TokenKind, input: &[u8]) -> Result<Option<Vec<u8>>,
             lexemes: buf.as_mut_ptr().cast(),
             result: core::ptr::from_mut(&mut res).cast(),
         };
-        unsafe { request.invoke() }?;
+        request.invoke()?;
         let bytes = &buf[..(res.len.max(0) as usize).min(buf.len())];
         match res.status {
             0 => continue,

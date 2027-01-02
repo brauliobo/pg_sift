@@ -137,7 +137,7 @@ struct AttLeaves<'a> {
     is_json: bool,
 }
 impl<'a> AttLeaves<'a> {
-    unsafe fn from_leaves(lv: &'a CSiftAggLeaves, att: c_int) -> Option<Self> {
+    fn from_leaves(lv: &'a CSiftAggLeaves, att: c_int) -> Option<Self> {
         if att < 0 || lv.schema.is_null() || lv.first.is_null() || lv.nleaves.is_null() {
             return None;
         }
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(r: *const CSiftAggLeaves, att:
     group
 }
 pub fn sift_agg_unnest_member_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int, name: &CStr) -> c_int {
-    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+    let Some(lv) = AttLeaves::from_leaves(r, att) else {
         return -1;
     };
     let name_b = name.to_bytes();
@@ -254,7 +254,7 @@ fn seed_map_elem(
     true
 }
 pub fn sift_rs_un_seed_each(r: &CSiftAggLeaves, el: &mut CSiftAggXElem, mkey: Option<&CStr>, att: c_int) -> bool {
-    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+    let Some(lv) = AttLeaves::from_leaves(r, att) else {
         return false;
     };
     seed_map_elem(&lv, el, mkey.map(CStr::to_bytes), att, true)
@@ -265,7 +265,7 @@ pub fn sift_rs_un_seed_object_keys(
     mkey: Option<&CStr>,
     att: c_int,
 ) -> bool {
-    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+    let Some(lv) = AttLeaves::from_leaves(r, att) else {
         return false;
     };
     seed_map_elem(&lv, el, mkey.map(CStr::to_bytes), att, false)
@@ -277,7 +277,7 @@ pub fn sift_rs_un_seed_unnest_array(
     att: c_int,
     is_table: bool,
 ) -> bool {
-    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+    let Some(lv) = AttLeaves::from_leaves(r, att) else {
         return false;
     };
     let cls = agg_class_of_oid(elem_oid);
@@ -307,7 +307,7 @@ pub fn sift_rs_un_seed_unnest_array(
     el.col_leaf[0] >= 0 || (!is_table && el.group_leaf < 0 && seed_image_elems(&lv, el, elem_oid, att))
 }
 pub fn sift_rs_un_present_leaf(r: &CSiftAggLeaves, att: c_int) -> c_int {
-    let Some(lv) = (att > 0).then(|| unsafe { AttLeaves::from_leaves(r, att) }).flatten() else {
+    let Some(lv) = (att > 0).then(|| AttLeaves::from_leaves(r, att)).flatten() else {
         return -1;
     };
     let mut leaf: c_int = -1;
@@ -343,7 +343,7 @@ pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
 }
 pub fn sift_agg_elems_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
-    let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
+    let Some(lv) = AttLeaves::from_leaves(r, att) else {
         return -1;
     };
     let Some(gpath) = lv.col(group).and_then(|c| lv.col_path(c)) else {

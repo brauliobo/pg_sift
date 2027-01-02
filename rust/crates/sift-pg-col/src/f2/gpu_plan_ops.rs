@@ -23,7 +23,7 @@ pub struct GpuPlanBox {
 impl GpuPlanBox {
     /// # Safety
     /// The box is not used after `mcxt` is reset, and the relation stays open until then.
-    pub unsafe fn open(q: &GpuColumns<'_>, mcxt: McxtRef<'_>) -> Result<(Self, GpuPlanView), SiftError> {
+    pub fn open(q: &GpuColumns<'_>, mcxt: McxtRef<'_>) -> Result<(Self, GpuPlanView), SiftError> {
         // SAFETY: the caller keeps the parent alive; both contexts belong to this plan.
         unsafe {
             let cx = mcxt.child(c"sift gpu plan")?;

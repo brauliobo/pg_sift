@@ -34,7 +34,7 @@ pub struct CSiftPredStr {
 impl CSiftPredStr {
     /// # Safety
     /// The string stays readable and unchanged for `'a`.
-    unsafe fn as_slice<'a>(self) -> &'a [u8] {
+    fn as_slice<'a>(self) -> &'a [u8] {
         unsafe { opt_slice(self.bytes, self.len as usize) }
     }
 }
@@ -310,7 +310,7 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> Result<bool, SiftError>
 pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> Result<bool, SiftError> {
     let idx = r as usize;
     // SAFETY: `r` is within the valid row range of `vec`.
-    let vv = unsafe { VecView::with_len(vec, idx + 1) };
+    let vv = VecView::with_len(vec, idx + 1);
     let val = pred_value(&vv, idx, s.kind);
     in_set_has(s, &val)
 }
@@ -389,7 +389,7 @@ fn eval_dict32_fast(
     }
     let mut lut = [0u8; 4096];
     let mut matches = 0usize;
-    let target = if !is_set && p.s.len > 0 { unsafe { p.s.as_slice() } } else { &[] };
+    let target = if !is_set && p.s.len > 0 { p.s.as_slice() } else { &[] };
     for (c, slot) in lut.iter_mut().enumerate().take(dn) {
         let bytes = dict.entry(c);
         let hit = if is_set {
@@ -473,12 +473,12 @@ fn evaluate<'a>(
                 };
                 eval_scalar_cmp_mask(words, v.raw().all_valid, valid, col, p.op, p.i, p.f, &res, &mut any);
             } else {
-                let needle = (p.op == SPO_LIKE).then(|| unsafe { p.needle.view() });
+                let needle = (p.op == SPO_LIKE).then(|| p.needle.view());
                 let text_matches = |bytes: &[u8]| {
                     if let Some(nd) = &needle {
                         return nd.shape_holds(p.like, bytes);
                     }
-                    let eq = bytes.len() == p.s.len as usize && bytes == unsafe { p.s.as_slice() };
+                    let eq = bytes.len() == p.s.len as usize && bytes == p.s.as_slice();
                     eq == (p.op == FILTER_SPO_EQ)
                 };
                 for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {

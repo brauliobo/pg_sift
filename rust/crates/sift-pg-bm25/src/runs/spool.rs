@@ -50,7 +50,7 @@ impl RunSpool {
     }
 
     pub(crate) fn local(bytes: usize) -> Result<Self, SiftError> {
-        Self::new(NonNull::new(spool_try!(sift_spool_budget(bytes))?))
+        Self::new(NonNull::new(host_try(|| sift_spool_budget(bytes))?))
     }
 
     /// # Safety

@@ -69,7 +69,7 @@ impl<'r> OutCols<'r> {
         assert!(sift_gather_width(vtype) <= sift_gather_width(self.vtype(slot)), "values wider than their slot");
         let (data, valid) =
             (self.data[slot as usize].as_ptr().cast::<u8>(), self.valid[slot as usize].as_ptr().cast::<u64>());
-        let vec = unsafe {
+        let vec = {
             CSiftVec::from_parts(CSiftVecParts {
                 data,
                 valid,

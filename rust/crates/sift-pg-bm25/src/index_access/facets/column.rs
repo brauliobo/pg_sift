@@ -107,7 +107,7 @@ impl<'a> Matches<'a> {
 
     fn add_page(&mut self, block: u32, rows: &PageRows) -> Result<(), PgError> {
         // SAFETY: this value owns the rows.
-        guard(|| unsafe { BridgeBuilder::borrow(self.rows).add_page_mask(block, rows) })??;
+        guard(|| BridgeBuilder::borrow(self.rows).add_page_mask(block, rows))??;
         Ok(())
     }
 

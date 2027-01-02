@@ -455,7 +455,7 @@ pub unsafe fn sift_rs_group_compact_batch(
     } else {
         match keys {
             Some(TextKeys::Codes(codes, dict)) => key_rows(c, g, kvs, n, |c, r| c.code_id(dict, codes[r] as usize)),
-            Some(TextKeys::Views(views)) => key_rows(c, g, kvs, n, |c, r| c.text_id(unsafe { views[r].as_bytes() })),
+            Some(TextKeys::Views(views)) => key_rows(c, g, kvs, n, |c, r| c.text_id(views[r].as_bytes())),
             None => key_rows(c, g, kvs, n, |_, _| CMP_NO_ID),
         }
         for (k, slot) in slots.iter_mut().enumerate().take(n.into()) {

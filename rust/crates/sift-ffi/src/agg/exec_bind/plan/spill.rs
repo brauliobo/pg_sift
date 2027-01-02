@@ -3,7 +3,7 @@ use crate::agg::plan::spill::{ht, set::RsGroupSpill};
 use sift_pg_agg_exec::host::PlanSpillHooks;
 pub const PLAN_SPILL: PlanSpillHooks = PlanSpillHooks {
     #[cfg(feature = "host-pg")]
-    sift_genkey_free: |a0| unsafe { ht::RsGenKey::free(core::ptr::NonNull::new(a0.cast())) },
+    sift_genkey_free: |a0| ht::RsGenKey::free(core::ptr::NonNull::new(a0.cast())),
     #[cfg(feature = "host-pg")]
     sift_genkey_intern: |a0, a1| unsafe { ht::sift_genkey_intern(&mut *a0.cast(), a1) },
     #[cfg(feature = "host-pg")]

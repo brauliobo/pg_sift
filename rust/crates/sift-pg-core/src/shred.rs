@@ -79,7 +79,7 @@ impl CSiftLikeNeedle {
     /// # Safety
     /// The pattern allocation must remain readable and unchanged for this borrow.
     #[inline]
-    pub unsafe fn view(&self) -> SiftLikeNeedle<'_> {
+    pub fn view(&self) -> SiftLikeNeedle<'_> {
         SiftLikeNeedle { raw: *self, bytes: unsafe { opt_slice(self.bytes, self.len()) } }
     }
 }
@@ -228,7 +228,7 @@ pub(crate) fn like_find_preflight<'a>(nd: Option<&'a CSiftLikeNeedle>, hay: &'a 
     if hay.len() < n.len() || n.bytes.is_null() {
         return FindPreflight::Done(-1);
     }
-    FindPreflight::Search(*n, unsafe { n.view() }.as_bytes(), hay)
+    FindPreflight::Search(*n, n.view().as_bytes(), hay)
 }
 #[inline(always)]
 pub(crate) fn like_verify_slice(needle: &[u8], fold: bool, at: &[u8]) -> bool {

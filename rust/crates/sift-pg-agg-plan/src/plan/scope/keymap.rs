@@ -18,7 +18,7 @@ use sift_pg_table::col::dict::{SiftCDictC, cdict_slice, sift_cdict_create, sift_
 use sift_pg_table::col::dict_order::sift_cdict_str;
 /* ---- 3. Col Scope Keys Catalog / Keystore Glue ---- */
 pub use sift_pg_base::abi::engine::CSiftKeyMap;
-pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {
+pub extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {
     let mut res = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         let mut f = 0u64;
@@ -52,7 +52,7 @@ fn with_value_bytes<T>(
     };
     result
 }
-pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
+pub extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
     crate::plan::scope::pg_leaf::scope_pg_call(0, || with_value_bytes(typid, d, |bytes| Ok(hash_member(bytes))))
 }
 pub unsafe extern "C" fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64 {

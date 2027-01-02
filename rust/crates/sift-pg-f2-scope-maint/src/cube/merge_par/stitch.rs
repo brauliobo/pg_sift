@@ -74,38 +74,36 @@ pub(super) fn stitch_l1_nodes(
     l1_node_base: u32,
     io_buf: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if ft.nnodes == 0 {
-            return Ok(());
-        }
-        let shard_off64 = (ft.flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
-        let out = info.out.required()?;
-        out.pad()?;
-        let l1_byte_base = out.len() - info.l1_start;
-        shard_copy_to_write(hr, ft.l1_off, ft.l1_len, out, io_buf)?;
-        let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
-        let mut his = [0u32; SHARD_DESC_BATCH];
-        for_each_handoff_batch(hr, ft.l1_desc_off, ft.nnodes, &mut nodes, |hr, done, batch| {
-            let take = batch.len();
-            if shard_off64 {
-                hr.read_at(ft.l1_hi_off + u64::from(done) * 4, record_bytes_mut(&mut his[..take]))?;
-            }
-            for (i, d_in) in batch.iter().enumerate() {
-                let mut d = *d_in;
-                let local_hi = if shard_off64 { his[i] } else { 0 };
-                let local_at = (u64::from(local_hi) << 32) | u64::from(d.ref_off);
-                let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { d.ref_off };
-                let blen = (sift_block_end(&d) - u64::from(old_base)) as u32;
-                let new_at = l1_byte_base + local_at;
-                d.node_id += l1_node_base;
-                d.key_ordinal += key_ord_base;
-                let (new_hi, need_off64) =
-                    crate::f2::cube::emit::sections::relocate_l1_node_wide(&mut d, old_base, new_at, blen);
-                sift_rs_f2a_emit_stream_stitch_l1_desc(&mut *st, &d, new_hi, need_off64)?;
-            }
-            Ok(())
-        })
+    if ft.nnodes == 0 {
+        return Ok(());
     }
+    let shard_off64 = (ft.flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
+    let out = info.out.required()?;
+    out.pad()?;
+    let l1_byte_base = out.len() - info.l1_start;
+    shard_copy_to_write(hr, ft.l1_off, ft.l1_len, out, io_buf)?;
+    let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
+    let mut his = [0u32; SHARD_DESC_BATCH];
+    for_each_handoff_batch(hr, ft.l1_desc_off, ft.nnodes, &mut nodes, |hr, done, batch| {
+        let take = batch.len();
+        if shard_off64 {
+            hr.read_at(ft.l1_hi_off + u64::from(done) * 4, record_bytes_mut(&mut his[..take]))?;
+        }
+        for (i, d_in) in batch.iter().enumerate() {
+            let mut d = *d_in;
+            let local_hi = if shard_off64 { his[i] } else { 0 };
+            let local_at = (u64::from(local_hi) << 32) | u64::from(d.ref_off);
+            let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { d.ref_off };
+            let blen = (sift_block_end(&d) - u64::from(old_base)) as u32;
+            let new_at = l1_byte_base + local_at;
+            d.node_id += l1_node_base;
+            d.key_ordinal += key_ord_base;
+            let (new_hi, need_off64) =
+                crate::f2::cube::emit::sections::relocate_l1_node_wide(&mut d, old_base, new_at, blen);
+            sift_rs_f2a_emit_stream_stitch_l1_desc(&mut *st, &d, new_hi, need_off64)?;
+        }
+        Ok(())
+    })
 }
 pub(super) fn stitch_roots_and_topk(
     hr: &mut CSiftHandoffReader,

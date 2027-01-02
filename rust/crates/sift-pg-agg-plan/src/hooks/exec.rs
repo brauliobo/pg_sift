@@ -14,12 +14,10 @@ pub extern "C" fn sift_agg_scaled_numeric_export(
     a0: sift_pg_agg_abi::exec_window::CWinI128,
     a1: core::ffi::c_int,
 ) -> u64 {
-    unsafe {
-        sift_pg_agg_exec::compat::execution_kernels::host_shims::sift_agg_scaled_numeric(
-            sift_abi::ffi::CSiftI128 { lo: a0.lo, hi: a0.hi },
-            a1,
-        )
-    }
+    sift_pg_agg_exec::compat::execution_kernels::host_shims::sift_agg_scaled_numeric(
+        sift_abi::ffi::CSiftI128 { lo: a0.lo, hi: a0.hi },
+        a1,
+    )
 }
 pub use sift_pg_agg_exec::compat::execution_kernels::host_shims::sift_agg_scaled_numeric as host_shims_sift_agg_scaled_numeric;
 pub use sift_pg_agg_exec::compat::execution_kernels::leaf::dist::sift_r3_dist_hash_budget;

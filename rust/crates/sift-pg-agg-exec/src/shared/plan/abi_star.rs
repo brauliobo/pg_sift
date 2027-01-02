@@ -87,7 +87,7 @@ impl CSiftStarDim {
     /// # Safety
     /// Every column of the form in use holds `nrows` rows (`dcap` in the dense form), and `arena` holds `arena_used` bytes.
     #[inline]
-    pub unsafe fn rows(&self) -> StarRows<'_> {
+    pub fn rows(&self) -> StarRows<'_> {
         StarRows(self)
     }
 }

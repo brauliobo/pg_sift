@@ -239,7 +239,7 @@ pub(super) struct EmRunWriter<'a> {
     pub(super) frame_blk: u32,
 }
 impl EmRunWriter<'_> {
-    pub(super) unsafe fn begin(frame_blk: u32) -> Result<Self, sift_host::SiftError> {
+    pub(super) fn begin(frame_blk: u32) -> Result<Self, sift_host::SiftError> {
         let (frame, file) = (pg_bytes(1024)?, SpillFile::for_query()?);
         Ok(Self { file, n: 0, prev: 0, cube: Vec::new(), frame, frame_blk })
     }

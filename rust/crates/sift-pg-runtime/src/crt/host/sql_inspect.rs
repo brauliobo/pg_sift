@@ -79,7 +79,7 @@ pub(crate) fn heap_of_rel(relid: u32) -> u32 {
         }
     }
 }
-pub unsafe extern "C" fn sift_may_read_stats() -> bool {
+pub extern "C" fn sift_may_read_stats() -> bool {
     // SAFETY: a check of the roles of the current user.
     unsafe { has_privs_of_role(GetUserId(), ROLE_PG_READ_ALL_STATS) }
 }

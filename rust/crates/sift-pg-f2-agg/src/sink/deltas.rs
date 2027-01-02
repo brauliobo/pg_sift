@@ -170,7 +170,7 @@ impl Pull {
             }
         }
         // SAFETY: `pv` lives in `cx`.
-        *v = unsafe { CSiftVec::from_parts(CSiftVecParts { valid: pv, all_valid: false, ..v.parts() }) }?;
+        *v = CSiftVec::from_parts(CSiftVecParts { valid: pv, all_valid: false, ..v.parts() })?;
         Ok(())
     }
 

@@ -574,11 +574,9 @@ pub(crate) fn upsert_lenpfx_lazy(
     ht_upsert_lenpfx_slow(ht, hash, bytes)
 }
 pub(crate) fn upsert_str(t: &mut CSiftSaltedHT, v: &CSiftStrView) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
-    unsafe {
-        let bytes = v.as_bytes();
-        let key = InsertKey::Wide(bytes.as_ptr(), v.len, ptr::null(), 0, 0);
-        ht_probe_insert(t, hash_bytes(bytes), key, false)
-    }
+    let bytes = v.as_bytes();
+    let key = InsertKey::Wide(bytes.as_ptr(), v.len, ptr::null(), 0, 0);
+    ht_probe_insert(t, hash_bytes(bytes), key, false)
 }
 #[inline(always)]
 fn probe_inline_slot(t: &CSiftSaltedHT, hash: u64, key_v: [u64; 2]) -> (*mut CSiftAggSlot64, u32) {

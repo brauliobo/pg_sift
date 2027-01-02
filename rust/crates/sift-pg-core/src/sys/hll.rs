@@ -31,7 +31,7 @@ const fn pack_ent(reg: u32, rank: u32) -> u32 {
 impl SiftHll {
     /// # Safety
     /// The sketch's host context is still live and owns its allocations.
-    pub unsafe fn reset(&mut self) {
+    pub fn reset(&mut self) {
         unsafe {
             crate::guard::free_opt(self.e);
             crate::guard::free_opt(self.r);

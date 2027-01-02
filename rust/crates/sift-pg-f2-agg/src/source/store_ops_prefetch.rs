@@ -340,7 +340,7 @@ impl UnitZones for CAggScan<'_> {
         true
     }
 
-    unsafe fn zones(&self, plan: &CSiftParPlan, attno: i16, out: &mut [CSiftUnitZone]) -> Result<bool, SiftError> {
+    fn zones(&self, plan: &CSiftParPlan, attno: i16, out: &mut [CSiftUnitZone]) -> Result<bool, SiftError> {
         unsafe { crate::scan::unit_zones::sift_f2e_pg_unit_zones_run(self, plan, attno, out.as_mut_ptr()) }
     }
 }

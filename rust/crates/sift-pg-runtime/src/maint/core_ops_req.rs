@@ -265,7 +265,7 @@ fn open_index_table_first(
         }
     }
 }
-pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel {
+pub extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel {
     sift_try_open_index_under(indexoid, lock, lock).cast()
 }
 pub extern "C" fn sift_try_open_index_under(indexoid: u32, table_lock: c_int, index_lock: c_int) -> *mut c_void {

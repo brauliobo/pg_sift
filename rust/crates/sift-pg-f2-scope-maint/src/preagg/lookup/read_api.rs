@@ -57,7 +57,7 @@ fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
     }
 }
 #[inline]
-unsafe fn entry_out_slice<'a>(entry: Option<&CDerivedLookupEntry>, idx: usize) -> Option<&'a [u8]> {
+fn entry_out_slice<'a>(entry: Option<&CDerivedLookupEntry>, idx: usize) -> Option<&'a [u8]> {
     unsafe {
         let s = entry?.out[idx];
         let len = s.as_ref()?.len as usize;
@@ -118,7 +118,7 @@ unsafe fn read_dl_hdr_checked(
     }
 }
 /// Puts a list in a memory context of its own and makes that the current one.
-unsafe fn new_list(
+fn new_list(
     rel: &sift_abi::HostRel,
     part: &CSiftPart,
     hdr: CDerivedListHdr,
@@ -189,7 +189,7 @@ fn list_deps_start(hdr: &CDerivedListHdr) -> u64 {
     align8(u64::from(hdr.dict_off[last]) + u64::from(hdr.dict_len[last]))
 }
 /// Reads what the list section itself says. `tail` is the end of its prefix, and lives as long as the list.
-unsafe fn read_list_deps(list: &SiftDerivedListPart, tail: &'static [u8]) {
+fn read_list_deps(list: &SiftDerivedListPart, tail: &'static [u8]) {
     unsafe {
         let Some(deps) = ListDeps::parse(tail, list.hdr.flags, (*list.part).hdr().ngranules) else {
             list_corrupt(list, c"The derived list has invalid granule dependencies.", None)
@@ -212,11 +212,7 @@ fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
         }
     }
 }
-unsafe fn derived_list_open_impl(
-    rel: &sift_abi::HostRel,
-    part: &CSiftPart,
-    load_deps: bool,
-) -> *mut SiftDerivedListPart {
+fn derived_list_open_impl(rel: &sift_abi::HostRel, part: &CSiftPart, load_deps: bool) -> *mut SiftDerivedListPart {
     unsafe {
         let part_ref = &*part;
         let sec = sift_part_section(part, SEC_DERIVED_LIST);
@@ -434,7 +430,7 @@ fn listed_entities(refs: DepRefs<'_>, only_changed: Option<&SiftLookupDirtyView>
     Some(entities)
 }
 /// Looks up the entities of `refs` in one go, when the cache can do that by an index.
-unsafe fn prefetch_entities(
+fn prefetch_entities(
     list: &SiftDerivedListPart,
     cache: &sift_abi::HostLookupCache,
     refs: DepRefs<'_>,

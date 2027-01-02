@@ -177,7 +177,7 @@ pub fn init_per_worker<W>(
     mut entry: impl FnMut(usize) -> Option<W>,
 ) -> Option<PerWorker<W>> {
     let bytes = size_of::<W>().checked_mul(nw)?;
-    let entries = unsafe { boot.alloc(bytes, SIFT_ARENA_ALIGN.max(align_of::<W>()), false) }.cast::<W>();
+    let entries = boot.alloc(bytes, SIFT_ARENA_ALIGN.max(align_of::<W>()), false).cast::<W>();
     if entries.is_null() {
         return None;
     }
@@ -194,7 +194,7 @@ pub fn init_per_worker<W>(
 /// The arena is not reset, and its memory lives, as long as the result is used.
 pub fn kept_rows_in(arena: &mut CSiftArena, shape: Shape, text: usize) -> Option<KeptRows<'static, ArenaText>> {
     // SAFETY: the caller keeps the memory of the arena.
-    unsafe {
+    {
         let (numbers, small) = (arena.slice(shape.numbers())?, arena.slice(shape.small())?);
         Some(KeptRows::new(shape, numbers, small, ArenaText::in_arena(arena, text)?))
     }

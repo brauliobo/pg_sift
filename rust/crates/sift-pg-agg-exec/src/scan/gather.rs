@@ -149,6 +149,6 @@ pub fn sift_vec_gather_nan(
             bits[i >> 6] |= ((word >> (row & 63)) & 1) << (i & 63);
         }
     }
-    *out = unsafe { CSiftVec::from_parts(CSiftVecParts { nan: bits.as_ptr(), ..out.parts() }) }?;
+    *out = CSiftVec::from_parts(CSiftVecParts { nan: bits.as_ptr(), ..out.parts() })?;
     Ok(())
 }

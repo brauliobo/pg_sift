@@ -251,7 +251,7 @@ impl First {
             cx: cx.as_ptr(),
             k: *keys,
             budget,
-            pg_state: unsafe { sift_r3_first_init_pg(cx, desc, keys)? },
+            pg_state: sift_r3_first_init_pg(cx, desc, keys)?,
             cur: ptr::null_mut(),
             pending: ptr::null_mut(),
             npending: 0,

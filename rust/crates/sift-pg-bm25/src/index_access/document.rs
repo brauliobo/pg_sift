@@ -181,7 +181,7 @@ impl<'r> BuildRow<'r> {
         let mut toasted = [0usize; INDEX_MAX_KEYS];
         let mut packed = [false; INDEX_MAX_KEYS];
         // SAFETY: the row belongs to this index and every non-null key is stored as varlena.
-        let a = unsafe {
+        let a = {
             DocumentSizes {
                 index: self.keys.index.as_ptr(),
                 values: self.values.as_ptr().cast_mut().cast(),

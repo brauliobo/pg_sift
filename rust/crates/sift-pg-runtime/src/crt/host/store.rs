@@ -278,7 +278,7 @@ pub extern "C" fn sift_store_ops_register(ops: Option<&CStoreOps>) {
     unsafe { pg_global::result(|| register(ops)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const CStoreOps {
+pub extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const CStoreOps {
     let env = read_store_memo_env();
     if env.in_tx && relid != 0 && !env.quar {
         let hit = STORE_MEMO.with(|c| {
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
     ops
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *const CStoreOps {
+pub extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *const CStoreOps {
     unsafe {
         pg_global::result_out(ptr::null(), |out| {
             *out = require_store_of(relid, is_table)?;
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *const COrderOps {
+pub extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *const COrderOps {
     unsafe {
         let ops = sift_store_ops_for_oid(relid, is_table);
         if ops.is_null() { ptr::null() } else { (*ops).order }

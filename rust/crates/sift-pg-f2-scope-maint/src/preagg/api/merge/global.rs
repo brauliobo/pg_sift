@@ -80,7 +80,7 @@ pub(crate) unsafe fn merge_global(
             return Ok(false);
         }
         // SAFETY: the current context outlives the passes.
-        let to = if count > fan { Some(unsafe { Runs::begin((build.budget / 16) as usize) }?) } else { None };
+        let to = if count > fan { Some(Runs::begin((build.budget / 16) as usize)?) } else { None };
         // SAFETY: the caller upholds the same contract.
         let longest = merge.run(GlobalPass { from, to, count, fan, input_bytes, limit }, &mut batch, record, build)?;
         close(from)?;

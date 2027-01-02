@@ -109,7 +109,7 @@ pub(crate) struct BitmapGroupRef<'a> {
 impl SiftGrp {
     // SAFETY: off holds one initialized row per set page for this kernel call.
     #[inline(always)]
-    pub(crate) unsafe fn view(&self) -> BitmapGroupRef<'_> {
+    pub(crate) fn view(&self) -> BitmapGroupRef<'_> {
         let bytes = unsafe { sift_pg_base::guard::opt_slice(self.off, grp_npages(self.pages) * self.w as usize) };
         BitmapGroupRef { gid: self.gid, base: self.base, pages: self.pages, w: self.w, bytes }
     }
@@ -212,7 +212,7 @@ pub(crate) unsafe fn combine(
         }
     };
     let lhs = BitmapGroupRef { gid: a.gid, base: a.base, w: a.w, pages: a.pages, bytes: left };
-    let pages = combine_rows(lhs, unsafe { b.view() }, candidates, w, op, dst, wide);
+    let pages = combine_rows(lhs, b.view(), candidates, w, op, dst, wide);
     SiftGrp { gid: a.gid, w, base: 0, n: 0, pages, off: buf }
 }
 #[inline(always)]

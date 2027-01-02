@@ -153,7 +153,7 @@ impl<'a> CubeStream<'a> {
         let runs = match self.runs {
             Some(runs) => runs,
             // SAFETY: the spool lives in the context of the stream.
-            None => self.cx.switch(|| unsafe { RecordSpool::begin((self.groups.budget.cap / 2) as usize) })?,
+            None => self.cx.switch(|| RecordSpool::begin((self.groups.budget.cap / 2) as usize))?,
         };
         self.runs = Some(runs);
         for word in [section.len() as u64, self.groups.state.rows] {

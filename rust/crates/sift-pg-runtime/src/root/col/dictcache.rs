@@ -94,13 +94,13 @@ fn is_too_large(size: usize) -> bool {
     size > sift_cache_limit_bytes() / 2
 }
 pub(super) fn has_room(size: usize) -> bool {
-    !is_too_large(size) && unsafe { sift_cache_room(size) }
+    !is_too_large(size) && sift_cache_room(size)
 }
 /// Counts what a cached entry grew by, and gives it up when the budget has no room for that.
 pub(super) fn settle_growth(id: u64, bytes: usize) {
     let Some((cx, size)) = cache().grow(id, bytes) else { return };
     unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
-    if !is_too_large(size) && unsafe { sift_cache_commit() } {
+    if !is_too_large(size) && sift_cache_commit() {
         return;
     }
     let (cx, is_unused) = cache().detach_by_id(id, true);

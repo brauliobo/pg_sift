@@ -68,7 +68,7 @@ pub fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
         out
     }
 }
-pub unsafe extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
+pub extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     vx_ext_numeric_from_i128(v, scale)
 }
 pub extern "C" fn vx_ext_num_arith(

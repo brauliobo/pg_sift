@@ -299,7 +299,7 @@ impl EpochTable {
     }
 }
 
-unsafe extern "C" fn epoch_exit_cb(_code: c_int, _arg: usize) {
+extern "C" fn epoch_exit_cb(_code: c_int, _arg: usize) {
     if let Some(table) = mapped_epoch_table() {
         table.clear();
     }

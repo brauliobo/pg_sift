@@ -20,7 +20,7 @@ unsafe impl<T> FromZeros for ScanArray<T> {}
 impl<T: FromZeros> ScanArray<T> {
     /// # Safety
     /// `context` must live for as long as the array is read.
-    pub unsafe fn with_capacity_in(context: McxtRef<'_>, cap: usize) -> Result<Self, SiftError> {
+    pub fn with_capacity_in(context: McxtRef<'_>, cap: usize) -> Result<Self, SiftError> {
         let room = c_int::try_from(cap).map_err(|_| SiftError::invariant("array too long for its count"))?;
         Ok(Self { count: 0, cap: room, items: context.alloc_zeroed_slice(cap)?.as_mut_ptr() })
     }
@@ -31,7 +31,7 @@ impl<T: FromZeros> ScanArray<T> {
     /// `context` must live for as long as the array is read.
     pub fn zeroed_in(context: McxtRef<'_>, len: usize) -> Result<Self, SiftError> {
         // SAFETY: as the caller promises.
-        let empty = unsafe { Self::with_capacity_in(context, len) }?;
+        let empty = Self::with_capacity_in(context, len)?;
         Ok(Self { count: empty.cap, ..empty })
     }
 

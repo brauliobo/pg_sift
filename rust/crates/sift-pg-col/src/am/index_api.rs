@@ -94,7 +94,7 @@ pub extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
     unsafe { pg_global::result_out(0, |out| sift_rs_col_oid_format(oid, true, out)) }
 }
 
-pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
+pub extern "C" fn sift_col_index_stale(oid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             let idx = guard(|| index_open(oid, ACCESS_SHARE_LOCK))?;

@@ -104,7 +104,7 @@ pub trait PartSource {
 impl SiftScopePartSourceC {
     /// # Safety
     /// The source of the parts is alive, and nobody else uses it during the write.
-    pub unsafe fn writer<'a>(&self) -> Result<&'a mut dyn PartSource, sift_host::SiftError> {
+    pub fn writer<'a>(&self) -> Result<&'a mut dyn PartSource, sift_host::SiftError> {
         self.parts
             .map(|mut parts| unsafe { parts.as_mut() } as _)
             .ok_or_else(|| sift_host::SiftError::invariant("scope parts: no source"))

@@ -27,7 +27,7 @@ impl CShmArena {
     #[inline]
     /// # Safety
     /// The arena bounds describe live, exclusively writable storage and alignment is a power of two.
-    pub unsafe fn alloc(&mut self, n: usize, align: usize, zero: bool) -> *mut c_void {
+    pub fn alloc(&mut self, n: usize, align: usize, zero: bool) -> *mut c_void {
         let pad = (self.base as usize).wrapping_add(self.used).wrapping_neg() & (align - 1);
         let need = match pad.checked_add(n) {
             Some(v) if v <= self.cap.saturating_sub(self.used) => v,
@@ -48,8 +48,8 @@ impl CShmArena {
     ///
     /// # Safety
     /// The arena is not reset, and its memory lives, as long as the slice is used.
-    pub unsafe fn slice<'a, T: FromZeros>(&mut self, n: usize) -> Option<&'a mut [T]> {
-        let p = unsafe { self.alloc(n.checked_mul(size_of::<T>())?, align_of::<T>(), true) }.cast::<T>();
+    pub fn slice<'a, T: FromZeros>(&mut self, n: usize) -> Option<&'a mut [T]> {
+        let p = self.alloc(n.checked_mul(size_of::<T>())?, align_of::<T>(), true).cast::<T>();
         // SAFETY: the memory is new, aligned and zero, which is a value of `T`; the caller keeps it.
         (!p.is_null()).then(|| unsafe { opt_slice_mut(p, n) })
     }

@@ -26,7 +26,7 @@ pub unsafe fn host_alloc_typed<T>(mcxt: *mut sift_abi::HostMemCtx, count: usize,
 }
 impl<'a, T> HostArray<'a, T> {
     /// The capacity is the number of slots owned by this filter.
-    unsafe fn append_slot(mut self, cap: &mut i64, val: T) -> Result<&'a mut T, SiftError> {
+    fn append_slot(mut self, cap: &mut i64, val: T) -> Result<&'a mut T, SiftError> {
         self.reserve_one(cap)?;
         unsafe {
             let slot = self.storage.add(self.len);
@@ -40,7 +40,7 @@ pub struct FilterBuilder<'a>(&'a mut SiftFilter);
 impl<'a> FilterBuilder<'a> {
     /// # Safety
     /// The filter owns both arrays in a live memory context throughout this borrow.
-    pub unsafe fn borrow(f: &'a mut SiftFilter) -> Self {
+    pub fn borrow(f: &'a mut SiftFilter) -> Self {
         Self(f)
     }
     fn open_sb(&mut self, sb: u32) -> Result<usize, SiftError> {
@@ -149,7 +149,7 @@ pub struct FilterRows<'a> {
 impl<'a> FilterRows<'a> {
     /// # Safety
     /// Both arrays are initialized and remain readable for the borrow.
-    pub unsafe fn borrow(f: &'a SiftFilter) -> Self {
+    pub fn borrow(f: &'a SiftFilter) -> Self {
         unsafe { Self { sbs: opt_slice(f.sb, f.nsb.max(0) as usize), rows: opt_slice(f.row, f.nrow.max(0) as usize) } }
     }
     pub fn has(&self, key: u64) -> bool {

@@ -109,7 +109,7 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
     }
 }
 /// The condition of a view with its end mark, or nothing.
-unsafe fn view_condition(view: &CDerivedListBuildView) -> &[u8] {
+fn view_condition(view: &CDerivedListBuildView) -> &[u8] {
     if view.where_str.is_null() {
         return &[];
     }
@@ -120,9 +120,9 @@ unsafe fn view_condition(view: &CDerivedListBuildView) -> &[u8] {
 ///
 /// # Safety
 /// `view` is null or a view.
-pub(crate) unsafe fn sift_derived_list_view_pack_size(view: Option<&CDerivedListBuildView>) -> usize {
+pub(crate) fn sift_derived_list_view_pack_size(view: Option<&CDerivedListBuildView>) -> usize {
     // SAFETY: the caller upholds the same contract.
-    unsafe {
+    {
         view.map_or(0, |view| {
             size_of::<ViewPackMeta>().saturating_add(view.probe_bytes).saturating_add(view_condition(view).len())
         })

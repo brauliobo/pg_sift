@@ -34,7 +34,7 @@ pub fn sift_datebin_batch_run(
     err_row: Option<&mut u32>,
 ) -> u32 {
     let n = dst.len().min(usize::from(iv.len()));
-    let input = unsafe { VecView::with_len(iv, n) };
+    let input = VecView::with_len(iv, n);
     let (xs, valid) = (input.i64s(), input.valid());
     let stride = b_ref.stride_us;
     let res = if matches!(stride, DATEBIN_MONTH | DATEBIN_WEEK | DATEBIN_QUARTER | DATEBIN_YEAR) {

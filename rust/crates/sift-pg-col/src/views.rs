@@ -18,7 +18,7 @@ impl<'a> ShredSpecView<'a> {
     /// `spec.cols` must be null or valid for `spec.ncols`, `spec.groups` for `spec.ngroups`,
     /// and the group arrays and all reachable nodes must remain valid for `'a`.
     #[inline]
-    pub unsafe fn from_ref(spec: &'a CSiftShredSpec) -> Self {
+    pub fn from_ref(spec: &'a CSiftShredSpec) -> Self {
         // SAFETY: caller guarantees `cols`, `groups`, and `root` are valid for `'a`.
         unsafe {
             Self {
@@ -71,7 +71,7 @@ impl<'a> ShredNodeView<'a> {
     /// `node.members` must be null or valid for `node.nmembers.max(0)` items (each with valid
     /// `key[..len]` and `node` pointers), and `node.elem` null or valid for `'a`.
     #[inline]
-    pub unsafe fn from_ref(node: &'a CSiftShredNode) -> Self {
+    pub fn from_ref(node: &'a CSiftShredNode) -> Self {
         // SAFETY: caller guarantees `members` and `elem` are valid for `'a`.
         unsafe {
             Self {
@@ -92,7 +92,7 @@ impl<'a> ShredNodeView<'a> {
     }
 
     pub fn element(&self) -> Option<Self> {
-        self.elem.map(|n| unsafe { Self::from_ref(n) })
+        self.elem.map(|n| Self::from_ref(n))
     }
 
     /// Returns the key bytes of member `idx` of this object node.

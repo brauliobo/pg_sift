@@ -16,7 +16,7 @@ pub(crate) fn bm25a_doc_slot_values_try(
     values: &mut [u64],
     isnull: &mut [bool],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         requests::FormKeys {
             slot: slot.as_ptr(),
             info: info.as_ptr(),
@@ -43,6 +43,6 @@ pub(crate) fn bm25a_unique_dir_read_try<'a>(
         ..Default::default()
     };
     // SAFETY: `index` is open and `meta_out` is a writable `Bm25aDirMeta`.
-    let a = unsafe { request.invoke() }?;
+    let a = request.invoke()?;
     Ok(unsafe { &*a.directory.cast() })
 }

@@ -200,7 +200,7 @@ fn vector_rejects_invalid_bitmap() {
     let buf = words.as_mut_ptr().cast::<u8>().wrapping_add(1).cast();
     let fail = CVexprFail { row: 0, kind: 0, at: 0, host: ptr::null_mut() };
     // SAFETY: the one-row vector borrows lane. Zero rows request no bitmap reads or writes.
-    unsafe {
+    {
         let mut v = CSiftVec::from_parts(CSiftVecParts {
             data: ptr::from_mut(&mut lane).cast(),
             len: 1,

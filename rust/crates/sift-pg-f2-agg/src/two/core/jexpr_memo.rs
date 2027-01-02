@@ -40,7 +40,7 @@ impl LookupDedupTable {
         if h == 0 || h >= self.done.len() || self.done[h] != 0 {
             return;
         }
-        let (rows, pay) = (unsafe { dim.rows() }, self.pay_mask);
+        let (rows, pay) = (dim.rows(), self.pay_mask);
         let mut reps: Vec<u32> = Vec::with_capacity(8);
         for row in rows.chain(head).take(if dim.unique_keys { 1 } else { usize::MAX }) {
             let same = |&prev: &u32| rows.same_payload(prev as usize - 1, row as usize - 1, pay);

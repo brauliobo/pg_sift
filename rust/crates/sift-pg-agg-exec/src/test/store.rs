@@ -431,7 +431,7 @@ fn filter_ids(
     for col in cols {
         let data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true)?.cast();
         let valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true)?.cast();
-        let mut v = unsafe {
+        let mut v = {
             CSiftVec::from_parts(CSiftVecParts {
                 data,
                 valid,

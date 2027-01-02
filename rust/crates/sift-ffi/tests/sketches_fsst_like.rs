@@ -135,7 +135,7 @@ fn sbbf_ffi_parity_across_levels() {
     let mut hashes = Vec::new();
     for i in 0..128i64 {
         // SAFETY: pure integer hash.
-        let h = unsafe { sift_sbbf_hash_i64(i * 17 - 3) };
+        let h = sift_sbbf_hash_i64(i * 17 - 3);
         hashes.push(h);
         // SAFETY: `blocks` and `blocks_atomic` hold `nb` 32-byte blocks.
         unsafe {

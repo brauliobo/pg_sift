@@ -474,7 +474,7 @@ impl Pull {
             let val = cx.alloc_zeroed::<u64>(VEC_WORDS)?;
             col.valid = val;
             // SAFETY: `data` and `val` are allocated in `cx` for `VEC_LEN` rows.
-            self.vec[i] = unsafe {
+            self.vec[i] = {
                 CSiftVec::from_parts(CSiftVecParts {
                     data: data.as_ptr().cast(),
                     valid: val,
@@ -642,7 +642,7 @@ impl Pull {
             let v = &mut self.vec[i];
             // SAFETY: `nan_p` holds `VEC_WORDS` u64s in `cx`.
             if v.nan_ptr() != nan_p {
-                *v = unsafe { CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() }) }?;
+                *v = CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() })?;
             }
         } else {
             words[word] &= !bit;

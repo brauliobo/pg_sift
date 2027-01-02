@@ -159,7 +159,7 @@ pub struct GpuShared {
 impl GpuShared {
     /// # Safety
     /// No other process may use this segment before initialization finishes.
-    pub unsafe fn init(storage: &mut core::mem::MaybeUninit<Self>, tranche: c_int) {
+    pub fn init(storage: &mut core::mem::MaybeUninit<Self>, tranche: c_int) {
         let at = storage.as_mut_ptr();
         const { assert!(core::mem::offset_of!(Slot, page) + SIFT_GPU_STAGE_BYTES == size_of::<Slot>()) };
         let head = size_of::<ShmLock<Slot>>() - SIFT_GPU_STAGE_BYTES;

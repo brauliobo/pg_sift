@@ -176,7 +176,7 @@ impl<F: Borrow<SpillFile>> Spill<F> {
     ///
     /// # Safety
     /// `mcxt` outlives the spill.
-    pub(crate) unsafe fn for_file(file: F, mcxt: &HostMemCtx) -> Self {
+    pub(crate) fn for_file(file: F, mcxt: &HostMemCtx) -> Self {
         let mut block = 0;
         unsafe {
             cube_reads::sift_pg_cube_read_spill_block(&raw mut block);

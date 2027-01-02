@@ -83,7 +83,7 @@ use crate::host::sift_agg_key_generic;
 use crate::host::{sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a};
 #[inline]
 pub fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
-    unsafe { a.alloc(n, align, false).cast() }
+    a.alloc(n, align, false).cast()
 }
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
 pub unsafe extern "C" fn sift_par_star_shape(sp: *const CSiftAggSpec, sh: *mut CSiftParWordShape) -> bool {

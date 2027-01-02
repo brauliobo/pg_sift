@@ -5,7 +5,7 @@ use sift_pg_sys::pg::IndexVacuumInfo;
 pub(crate) fn sift_derived_async_build(index: &sift_abi::HostRel) -> bool {
     derived_async_build_rs(index)
 }
-pub(crate) unsafe fn sift_derived_refresh_mode(index: &sift_abi::HostRel) -> c_int {
+pub(crate) fn sift_derived_refresh_mode(index: &sift_abi::HostRel) -> c_int {
     derived_refresh_mode_rs(index)
 }
 pub unsafe extern "C" fn sift_derived_parse_options(
@@ -325,9 +325,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
             sift_pdl_pg_concurrent_validation_remember(heap.cast(), index.cast())?;
         }
         #[cfg(feature = "testing")]
-        unsafe {
-            crate::host::sift_f2_build_stats_reset()
-        };
+        crate::host::sift_f2_build_stats_reset();
         sift_pdl_pg_f2_progress_parts(index.cast(), 0, 0)?;
         sift_pdl_pg_f2_progress_heap(heap.cast())?;
         if base.rel.is_null() {

@@ -53,7 +53,7 @@ pub fn sift_agg_vet_fence<T>(vet: &mut CSiftAggVet, trusted: HybridTrusted, arg:
 fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host::SiftError> {
     let blk = (addr >> 16) as u32;
     if blk != v.vm_blk {
-        v.vm_visible = unsafe { sift_r3_vet_vm_all_visible(v, blk)? };
+        v.vm_visible = sift_r3_vet_vm_all_visible(v, blk)?;
         v.vm_blk = blk;
     }
     Ok(v.vm_visible)
@@ -99,7 +99,7 @@ fn prefetch_to(v: &CSiftAggVet, dirty: &[VetRow], pf: usize, mut nblocks: i32) -
             return Ok(i);
         }
         if i == 0 || row.blk != dirty[i - 1].blk {
-            unsafe { sift_r3_vet_prefetch_block(v, row.blk) }?;
+            sift_r3_vet_prefetch_block(v, row.blk)?;
             nblocks -= 1;
         }
     }
@@ -186,42 +186,40 @@ pub fn sift_rs_agg_tid_mask(
     n: i32,
     bs: &mut CSiftBatchSel,
 ) -> Result<u16, sift_host::SiftError> {
-    unsafe {
-        let (v_ref, bs_ref) = (v, bs);
-        let words = (n.max(0) as usize).div_ceil(64);
-        let mut active = 0u16;
-        for (w, mask_word) in bs_ref.mask.iter_mut().enumerate().take(words) {
-            let mut bits = *mask_word;
-            while bits != 0 {
-                let tz = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let r = w * 64 + tz;
-                let keep = if lo < hi {
-                    let addr = tid[off as usize + r];
-                    if v_ref.heap.is_null() {
-                        addr >= lo && addr < hi
+    let (v_ref, bs_ref) = (v, bs);
+    let words = (n.max(0) as usize).div_ceil(64);
+    let mut active = 0u16;
+    for (w, mask_word) in bs_ref.mask.iter_mut().enumerate().take(words) {
+        let mut bits = *mask_word;
+        while bits != 0 {
+            let tz = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let r = w * 64 + tz;
+            let keep = if lo < hi {
+                let addr = tid[off as usize + r];
+                if v_ref.heap.is_null() {
+                    addr >= lo && addr < hi
+                } else {
+                    let blk = (addr >> 16) as u32;
+                    let lo_blk = (lo >> 16) as u32;
+                    let hi_blk = ((hi - 1) >> 16) as u32;
+                    if blk < lo_blk || blk > hi_blk {
+                        false
+                    } else if blk > lo_blk && blk < hi_blk {
+                        true
                     } else {
-                        let blk = (addr >> 16) as u32;
-                        let lo_blk = (lo >> 16) as u32;
-                        let hi_blk = ((hi - 1) >> 16) as u32;
-                        if blk < lo_blk || blk > hi_blk {
-                            false
-                        } else if blk > lo_blk && blk < hi_blk {
-                            true
-                        } else {
-                            sift_r3_vet_fetch_ctid(v_ref, addr)?.is_some_and(|ctid| ctid >= lo && ctid < hi)
-                        }
+                        sift_r3_vet_fetch_ctid(v_ref, addr)?.is_some_and(|ctid| ctid >= lo && ctid < hi)
                     }
-                } else {
-                    false
-                };
-                if keep {
-                    active += 1;
-                } else {
-                    *mask_word &= !(1u64 << (r & 63));
                 }
+            } else {
+                false
+            };
+            if keep {
+                active += 1;
+            } else {
+                *mask_word &= !(1u64 << (r & 63));
             }
         }
-        Ok(finish_mask(bs_ref, n, active))
     }
+    Ok(finish_mask(bs_ref, n, active))
 }

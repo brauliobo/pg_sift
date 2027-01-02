@@ -166,7 +166,7 @@ fn merge_retained(
 ) -> Result<(), SiftError> {
     let Some(records) = build.ledger.output.records else { return Ok(()) };
     // SAFETY: the current context is the one of the build, like for the spool that this one replaces.
-    let merged = unsafe { RecordSpool::begin((build.budget / 16) as usize)? };
+    let merged = RecordSpool::begin((build.budget / 16) as usize)?;
     let (mut next, mut kept) = (None, None);
     let (mut read, mut at, mut skip_gen) = (0, 0, 0);
     records.rewind()?;

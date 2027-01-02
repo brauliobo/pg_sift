@@ -62,7 +62,7 @@ impl GpuShared {
         }
     }
 }
-unsafe extern "C" fn at_exit(_code: c_int, _arg: usize) {
+extern "C" fn at_exit(_code: c_int, _arg: usize) {
     if let Ok(Some(shared)) = gpu_shared(false) {
         shared.leave();
     }

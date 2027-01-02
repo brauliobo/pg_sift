@@ -121,7 +121,7 @@ pub(crate) fn sql_maint_f2_probe(a_u0: u64) -> Result<bool, SiftError> {
 }
 pub(crate) fn sql_relid_is_der(a_u0: u64) -> bool {
     let am = crate::crt::host::leaf::queries::relid_relam(a_u0 as u32);
-    unsafe { crate::crt::host::pg_syms::sift_am_oid_is_derived(am) }
+    crate::crt::host::pg_syms::sift_am_oid_is_derived(am)
 }
 pub(crate) struct StatusPeek<'a> {
     pub(crate) is_readable: bool,

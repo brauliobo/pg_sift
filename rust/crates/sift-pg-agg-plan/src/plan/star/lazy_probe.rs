@@ -263,7 +263,7 @@ fn lazy_key_eq(
             let len = mk.slen[k] as usize;
             if len > 0 {
                 let a = &arena[mk.soff[k] as usize..][..len];
-                if a != unsafe { keys.strs[k].as_bytes() } {
+                if a != keys.strs[k].as_bytes() {
                     return false;
                 }
             }
@@ -277,7 +277,7 @@ fn lazy_key_eq(
 fn fill_memo_key(v: &CLazyProbeView, arena: Arena, mk: &mut CLazyMemoKey, keys: &LazyKeys) {
     for k in 0..v.nkeys as usize {
         if u32::from(v.key_cls[k]) == SSC_STR {
-            mk.soff[k] = arena.put(v, unsafe { keys.strs[k].as_bytes() });
+            mk.soff[k] = arena.put(v, keys.strs[k].as_bytes());
             mk.slen[k] = keys.strs[k].len;
         } else {
             mk.ival[k] = keys.ints[k];

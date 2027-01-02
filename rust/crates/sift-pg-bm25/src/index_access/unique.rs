@@ -135,7 +135,7 @@ impl Prober {
         index: &sift_abi::HostRel,
         segcx: Option<McxtRef<'_>>,
     ) -> Result<Self, SiftError> {
-        let state = unsafe {
+        let state = {
             ProbeBegin { heap: heap.as_ptr(), index: index.as_ptr(), copy_slot: segcx.is_some(), ..Default::default() }
                 .invoke()
         }?;
@@ -163,7 +163,7 @@ impl Prober {
             offset: off,
             ..Default::default()
         };
-        let a = unsafe { row.invoke() }?;
+        let a = row.invoke()?;
         Ok(Bm25aProbeRowOut { status: a.status, xwait: a.xid, token: a.token })
     }
     fn fetch_row(
@@ -181,7 +181,7 @@ impl Prober {
             offset,
             ..Default::default()
         };
-        Ok(unsafe { row.invoke() }?.found)
+        Ok(row.invoke()?.found)
     }
 }
 impl Drop for Prober {

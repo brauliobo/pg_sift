@@ -342,7 +342,7 @@ fn spool_begin_try<'a>(budget: usize) -> Result<*mut CSiftSpool<'a>, SiftError> 
         Ok(raw)
     }
 }
-pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut SiftSpool {
+pub extern "C" fn sift_spool_budget(budget: usize) -> *mut SiftSpool {
     raise_if_err(spool_begin_try(budget)).cast()
 }
 pub extern "C" fn sift_spool_begin() -> *mut c_void {
@@ -593,7 +593,7 @@ enum RecordBatch<'a, T> {
 impl<T: Copy> RecordSpool<T> {
     /// # Safety
     /// The current memory context must live for as long as a copy of the result is used.
-    pub unsafe fn begin(budget: usize) -> Result<Self, sift_host::SiftError> {
+    pub fn begin(budget: usize) -> Result<Self, sift_host::SiftError> {
         // SAFETY: the caller keeps the context, and the new spool is empty.
         unsafe { spool_begin_try(budget).map(|spool| Self::from_raw(spool)) }
     }

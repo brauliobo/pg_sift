@@ -391,7 +391,7 @@ impl ExprEvalHost for Evaluation<'_> {
         use sift_pg_agg_exec::views::{SelView, VecView};
         let sel = SelView::new(self.sel.ok_or_else(|| SiftError::invariant("step grouping needs a batch selection"))?);
         // SAFETY: the calendar expression's timestamp vector covers the whole input batch.
-        let input = unsafe { VecView::with_len(self.input(0), sel.n_raw()) };
+        let input = VecView::with_len(self.input(0), sel.n_raw());
         crate::plan::host::exec::bridge::step_runs(&self.x.step, input, sel, heads_mask, head_of)
     }
     fn copy_eval_from_head(&mut self, dst: u16, src: u16) {
@@ -457,7 +457,7 @@ pub(super) fn publish_result(
     let native = x.res_native;
     let r#type = if native { res_vec_type } else { SVEC_DATUM };
     // SAFETY: `out.data` and `out.valid` are initialized for `sel.n_raw` lanes by the caller.
-    out.vec = unsafe {
+    out.vec = {
         CSiftVec::from_parts(CSiftVecParts {
             data: out.data,
             valid: out.valid.as_mut_ptr(),

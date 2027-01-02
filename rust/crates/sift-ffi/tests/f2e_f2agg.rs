@@ -240,7 +240,7 @@ fn preagg_measures_keep_cell_and_fact_boundaries() {
             cell[fact + 7] = base + 6;
         }
         let gran = CPreaggGran { cells: words.as_mut_ptr().cast(), ncells: 2, ..Default::default() };
-        let cells = unsafe { PreaggCells::new(&gran, &cube) };
+        let cells = PreaggCells::new(&gran, &cube);
         for (i, cell) in cells.iter().enumerate() {
             let base = i as u64 * 100;
             assert_eq!(cell.row_count, base + 50);
@@ -284,7 +284,7 @@ fn preagg_fact_bins_and_distinct_sets_keep_their_own_slots() {
         }
     }
     let gran = CPreaggGran { cells: words.as_mut_ptr().cast(), ncells: 2, ..Default::default() };
-    for (i, cell) in unsafe { PreaggCells::new(&gran, &cube) }.iter().enumerate() {
+    for (i, cell) in PreaggCells::new(&gran, &cube).iter().enumerate() {
         let base = i as u32 * 100;
         assert_eq!(cell.aggregate_bins(false)[0], base + 1);
         assert_eq!(cell.aggregate_bins(true)[0], base + 2);

@@ -74,7 +74,7 @@ fn sbbf_probe_slice(blocks: &[[u8; SBBF_BLOCK_BYTES]], hash: u64) -> bool {
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sbbf_hash_i64(v: i64) -> u64 {
+pub extern "C" fn sift_sbbf_hash_i64(v: i64) -> u64 {
     hash_i64(v)
 }
 #[unsafe(no_mangle)]

@@ -282,7 +282,7 @@ pub(crate) struct PartBuffers<'a> {
 }
 impl<'a> PartBuffers<'a> {
     pub fn read(src: &'a crate::cube::abi::SiftScopePartSourceC) -> Result<Self, sift_host::SiftError> {
-        let source = unsafe { src.writer() }?;
+        let source = src.writer()?;
         let n = src.nparts;
         let room = |size: usize| crate::cube::common::pg_bytes(n.max(1) as usize * size + 1);
         let mut parts = room(size_of::<SiftScopePartMapEntryC>())?;

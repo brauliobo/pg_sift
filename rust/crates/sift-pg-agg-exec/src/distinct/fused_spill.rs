@@ -126,13 +126,13 @@ impl RsFusedSpill {
     }
     fn gkey_equal(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
         // SAFETY: the callers of `put` promise it for each key.
-        unsafe { self.keys.equal(a, b) }
+        self.keys.equal(a, b)
     }
     /// Adds the aggregates of `mask` to the pair of a group and a value.
     ///
     /// # Safety
     /// Unless the groups are bytes, the set of groups wrote `gkey`.
-    pub unsafe fn put(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), SiftError> {
+    pub fn put(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), SiftError> {
         self.cx.switch(|| self.put_record(gkey, val, mask))
     }
 

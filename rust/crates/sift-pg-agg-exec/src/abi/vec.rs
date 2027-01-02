@@ -55,7 +55,7 @@ impl CSiftStrView {
         Self { len: 0, prefix: [0; 4], u: CSiftStrViewTail { offset: 0 } }
     }
     #[inline]
-    pub unsafe fn as_ptr(&self) -> *const u8 {
+    pub fn as_ptr(&self) -> *const u8 {
         if self.len as usize <= STRVIEW_INLINE_MAX {
             ptr::addr_of!(self.prefix).cast()
         } else {
@@ -63,7 +63,7 @@ impl CSiftStrView {
         }
     }
     #[inline]
-    pub unsafe fn as_bytes(&self) -> &[u8] {
+    pub fn as_bytes(&self) -> &[u8] {
         unsafe { crate::guard::opt_slice(self.as_ptr(), self.len as usize) }
     }
 }

@@ -61,7 +61,7 @@ pub(crate) fn bm25a_query_match_doc_try(
     guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(query, analyzer, text, length) })
 }
 pub(crate) fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
-    let a = unsafe {
+    let a = {
         requests::KeyEqual {
             type_id: typid.into(),
             collation: collation.into(),
@@ -96,7 +96,7 @@ impl requests::SupportStats {
                 })
                 .transpose()
         };
-        unsafe { release.invoke()? };
+        release.invoke()?;
         estimate
     }
 }
@@ -105,7 +105,7 @@ pub(crate) fn bm25a_matchsel_extract_try(
     args: PlanList<'_>,
     var_relid: c_int,
 ) -> Result<Option<f64>, SiftError> {
-    let a = unsafe {
+    let a = {
         requests::Restriction {
             relid: i64::from(var_relid),
             root: root.as_ptr().cast(),
@@ -119,7 +119,7 @@ pub(crate) fn bm25a_matchsel_extract_try(
 }
 pub(crate) fn bm25a_support_inspect_try(req: PlanNode<'_>, out: &mut Bm25aSupportInfo) -> Result<(), SiftError> {
     // SAFETY: `req` is a live planner support request node and `out` is writable.
-    unsafe { requests::InspectSupport { request: req.as_ptr().cast(), info: ptr::from_mut(out).cast() }.invoke() }?;
+    requests::InspectSupport { request: req.as_ptr().cast(), info: ptr::from_mut(out).cast() }.invoke()?;
     Ok(())
 }
 pub(crate) fn bm25a_support_sel_try(
@@ -127,11 +127,11 @@ pub(crate) fn bm25a_support_sel_try(
     root: PlanRoot<'_>,
     index: u32,
 ) -> Result<Option<f64>, SiftError> {
-    let a = unsafe { requests::SupportStats { request: req.as_ptr().cast(), ..Default::default() }.invoke() }?;
+    let a = requests::SupportStats { request: req.as_ptr().cast(), ..Default::default() }.invoke()?;
     a.estimate(root, Some(index))
 }
 pub(crate) fn bm25a_support_set_sel(req: PlanNode<'_>, sel: f64) {
     let a = requests::SetSelectivity { selectivity: sel, request: req.as_ptr().cast() };
     // SAFETY: `req` is a live planner support request node.
-    crate::host::unwrap_or_raise(unsafe { a.invoke() });
+    crate::host::unwrap_or_raise(a.invoke());
 }

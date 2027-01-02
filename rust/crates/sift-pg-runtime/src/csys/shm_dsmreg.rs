@@ -187,7 +187,7 @@ pub(crate) fn open(name: &CStr, size: usize, init: SiftDsmInitFn, how: DsmOpen) 
         entry.free();
     }
     // SAFETY: as the caller promises.
-    match unsafe { host::create_entry(entry, name, size, init) }? {
+    match host::create_entry(entry, name, size, init)? {
         Ok((handle, at)) => {
             entry.users.fetch_or(how.keep_warm, Ordering::AcqRel);
             entry.fill(key, build, size as u64, handle);
@@ -212,7 +212,7 @@ pub(crate) fn unmap(name: &CStr, size: usize) -> Result<(), SiftError> {
     if let Some(entry) = directory.find(name.to_bytes(), host::code_id().to_bytes(), size as u64, limit)
         && let Some(handle) = entry.segment()
         // SAFETY: as the caller promises.
-        && unsafe { host::detach_mapping(handle) }
+        && host::detach_mapping(handle)
         && entry.is_idle()
     {
         host::unpin_segment(handle)?;

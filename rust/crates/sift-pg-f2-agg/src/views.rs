@@ -31,7 +31,7 @@ pub type PlanView<'a> = F2PlanView<'a>;
 impl<'a> F2PlanView<'a> {
     #[inline]
     pub fn from_optional(plan: Option<&'a CSiftPlanSnapshot>) -> Option<Self> {
-        plan.map(|plan| unsafe { Self::from_ref(plan) })
+        plan.map(|plan| Self::from_ref(plan))
     }
 
     /// Parses a `CSiftPlanSnapshot` reference into a borrowed `PlanView`.
@@ -40,7 +40,7 @@ impl<'a> F2PlanView<'a> {
     /// Non-null `partitions` and `tails` pointers in `plan` must point
     /// to at least `plan.npartitions.max(0)` valid elements for `'a`.
     #[inline]
-    pub unsafe fn from_ref(plan: &'a CSiftPlanSnapshot) -> Self {
+    pub fn from_ref(plan: &'a CSiftPlanSnapshot) -> Self {
         Self { raw: plan, partitions: plan.partitions(), tails: plan.tails() }
     }
 
@@ -147,7 +147,7 @@ impl<'a> ParView<'a> {
     /// # Safety
     /// Non-null pointer fields in `par` must be valid for `'a`.
     #[inline]
-    pub unsafe fn from_ref(par: &'a CSiftAggPreagg) -> Self {
+    pub fn from_ref(par: &'a CSiftAggPreagg) -> Self {
         // SAFETY: caller guarantees pointer validity for `'a`.
         let (spec, vet, agg_leaves, quals, stored_quals) = unsafe {
             let spec = par.spec.as_ref();
@@ -238,7 +238,7 @@ impl<'a> ScanBatchView<'a> {
     /// # Safety
     /// The batch owns `ncols` writable column descriptors and valid row buffers for `'a`.
     #[inline]
-    pub unsafe fn from_ref(batch: &'a F2ScanBatch, ncols: usize) -> Self {
+    pub fn from_ref(batch: &'a F2ScanBatch, ncols: usize) -> Self {
         let n = batch.n.max(0) as usize;
         let words = n.div_ceil(64);
         // SAFETY: caller guarantees pointer validity for `'a`.

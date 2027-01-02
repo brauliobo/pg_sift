@@ -317,7 +317,7 @@ pub(crate) fn preagg_end_inner(par: &mut CSiftAggPreagg) -> Result<(), SiftError
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_finish(
+pub extern "C" fn sift_agg_preagg_finish(
     pa: Option<&mut CSiftAggPreagg>,
     spec: Option<&CSiftAggSpec>,
     index: Option<&sift_abi::HostRel>,

@@ -31,7 +31,7 @@ impl GroupKeys {
 
     /// # Safety
     /// The generic datum comparator and its context must outlive the counters.
-    pub(crate) unsafe fn for_set(g: &CSiftAggGroup, set: &CAggSet) -> Self {
+    pub(crate) fn for_set(g: &CSiftAggGroup, set: &CAggSet) -> Self {
         if set.nk == 0 || g.gkeys.is_null() {
             return Self::BYTES;
         }
@@ -72,7 +72,7 @@ impl GroupKeys {
     ///
     /// # Safety
     /// Unless the groups are bytes, the set of groups wrote both keys.
-    pub unsafe fn equal(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
+    pub fn equal(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
         if a == b {
             return Ok(true);
         }

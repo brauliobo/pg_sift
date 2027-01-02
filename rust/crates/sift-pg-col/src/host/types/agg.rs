@@ -67,7 +67,7 @@ impl CSiftVec {
     /// # Safety
     /// `data` must hold `rows` initialized values of `T` for `'a`.
     #[inline]
-    pub unsafe fn values<'a, T>(&self, rows: usize) -> &'a [T] {
+    pub fn values<'a, T>(&self, rows: usize) -> &'a [T] {
         let data: *const T = self.data.cast();
         unsafe { sift_pg_base::guard::opt_slice(data, rows) }
     }
@@ -106,7 +106,7 @@ impl CSiftVec {
     ///   indices for the same lifetime.
     /// - When `p.dict` is non-null, it must point to a valid granule dictionary for the same
     ///   lifetime.
-    pub unsafe fn from_parts(p: CSiftVecParts) -> Result<Self, SiftError> {
+    pub fn from_parts(p: CSiftVecParts) -> Result<Self, SiftError> {
         if p.len > 0 {
             let align = match p.r#type {
                 SVEC_BOOL | SVEC_UUID => 1,

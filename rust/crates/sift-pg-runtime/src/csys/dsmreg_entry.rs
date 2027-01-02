@@ -122,7 +122,7 @@ fn attach(
         return Ok((ptr::null_mut(), false));
     } else {
         // SAFETY: as the caller promises.
-        match unsafe { host::attach_in_subtransaction(name, size, init, what, test_fail) }? {
+        match host::attach_in_subtransaction(name, size, init, what, test_fail)? {
             Ok(at) => return Ok((at, false)),
             Err(no_room) => no_room,
         }
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_dsm_entry(
 }
 
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_dsm_test_leak_user() {
+pub extern "C" fn sift_dsm_test_leak_user() {
     let leak = || {
         if registry::test_leak_user() {
             return Ok(());
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_dsm_test_leak_user() {
 }
 
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
+pub extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
     let swap = || {
         registry::test_magic(magic)?.ok_or_else(|| {
             let why = registry::no_room().why;

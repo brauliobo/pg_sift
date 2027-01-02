@@ -181,7 +181,7 @@ fn upsert_strview_pass(
     null_hash: Option<u64>,
 ) -> Result<(), SiftError> {
     let views = v.strviews();
-    unsafe {
+    {
         for (k, &r16) in sel.iter().enumerate() {
             let r = usize::from(r16);
             let is_null = !v.is_valid(r);

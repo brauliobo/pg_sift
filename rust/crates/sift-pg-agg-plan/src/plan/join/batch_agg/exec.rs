@@ -133,7 +133,7 @@ fn setup_col(
         ce.data = crate::plan::host::pg::aligned(cx, (SIFT_VEC_LEN * pl.cell_size + SIFT_VEC_PAD) as u64, 64, 4)?;
         ce.valid = join_host::context_zero(cx, (SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
         // SAFETY: `ce.data` and `ce.valid` are freshly allocated in `cx`; `len = 0`.
-        ce.vec = unsafe {
+        ce.vec = {
             CSiftVec::from_parts(CSiftVecParts {
                 data: ce.data.cast(),
                 valid: ce.valid,

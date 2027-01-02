@@ -69,7 +69,7 @@ pub fn close() {
     });
 }
 
-unsafe extern "C" fn at_exit(_code: c_int, _arg: usize) {
+extern "C" fn at_exit(_code: c_int, _arg: usize) {
     close();
 }
 unsafe extern "C" fn at_transaction_end(event: c_int, _arg: *mut c_void) {

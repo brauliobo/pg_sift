@@ -60,7 +60,7 @@ use crate::f2::preagg::common::{
 };
 use crate::host::sift_ixscan_end;
 #[inline]
-unsafe fn validation_room(c: &CDerivedListCache, reserve: usize) -> bool {
+fn validation_room(c: &CDerivedListCache, reserve: usize) -> bool {
     unsafe {
         let v = c.validation;
         v.is_null() || !sift_mem_would_exceed(v.cast(), reserve)

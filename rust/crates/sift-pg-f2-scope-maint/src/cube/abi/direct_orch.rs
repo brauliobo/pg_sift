@@ -17,25 +17,23 @@ pub(crate) fn sift_f2a_rjob_subbuild_spec_init(
     slice_base: u32,
     out: &mut SiftScopePoolC,
 ) -> super::SiftScopeBuildSpecC {
-    unsafe {
-        let j = &*job_v;
-        let old = &*j.old;
-        let mut bs = *j.spec;
-        bs.slice_base = slice_base;
-        bs.flags |= old.hdr.flags & super::SIFT_SMETA_L1_MEAS_ONLY;
-        bs.l1_full_shape = j.all_hi > j.all_lo
-            && (old.hdr.flags & super::SIFT_SMETA_L1_MEAS_ONLY) != 0
-            && super::shape_needs_pcontrib(j.spec.shape);
-        if j.nretired_gens == 0 && j.all_lo == j.all_hi {
-            bs.flags &= !super::SIFT_SMETA_ENTITY_MONTH;
-        } else if (old.hdr.flags & super::SIFT_SMETA_ENTITY_MONTH) != 0 {
-            bs.flags |= super::SIFT_SMETA_ENTITY_MONTH;
-        } else {
-            bs.flags &= !super::SIFT_SMETA_ENTITY_MONTH;
-        }
-        bs.output = OutRef::new(out);
-        bs
+    let j = &*job_v;
+    let old = &*j.old;
+    let mut bs = *j.spec;
+    bs.slice_base = slice_base;
+    bs.flags |= old.hdr.flags & super::SIFT_SMETA_L1_MEAS_ONLY;
+    bs.l1_full_shape = j.all_hi > j.all_lo
+        && (old.hdr.flags & super::SIFT_SMETA_L1_MEAS_ONLY) != 0
+        && super::shape_needs_pcontrib(j.spec.shape);
+    if j.nretired_gens == 0 && j.all_lo == j.all_hi {
+        bs.flags &= !super::SIFT_SMETA_ENTITY_MONTH;
+    } else if (old.hdr.flags & super::SIFT_SMETA_ENTITY_MONTH) != 0 {
+        bs.flags |= super::SIFT_SMETA_ENTITY_MONTH;
+    } else {
+        bs.flags &= !super::SIFT_SMETA_ENTITY_MONTH;
     }
+    bs.output = OutRef::new(out);
+    bs
 }
 #[cfg(not(feature = "testing"))]
 pub(crate) use super::SiftScopeBuildStatsBaseC as BuildStats;

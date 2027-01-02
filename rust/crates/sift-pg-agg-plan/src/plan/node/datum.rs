@@ -37,7 +37,7 @@ pub struct CSiftBatchIter {
 
 #[inline]
 pub fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    unsafe { VecView::with_len(v, r + 1) }.is_nan(r)
+    VecView::with_len(v, r + 1).is_nan(r)
 }
 
 #[inline]

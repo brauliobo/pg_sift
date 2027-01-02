@@ -22,7 +22,7 @@ pub(crate) fn topk_blocks(sec: Section<'_>) -> Option<*mut TopKBlocks> {
     sec.reader().map(core::cell::UnsafeCell::get)
 }
 impl TopKBlocks {
-    unsafe fn of<'s>(sec: Section<'_>) -> Option<&'s mut Self> {
+    fn of<'s>(sec: Section<'_>) -> Option<&'s mut Self> {
         sec.reader::<Self>().map(core::cell::UnsafeCell::get).map(|blocks| unsafe { &mut *blocks })
     }
     fn fences(&self) -> &[SiftScopeTopKBlock64C] {
@@ -216,7 +216,7 @@ pub fn sift_rs_f2a_scope_topk_can_append(old: &SiftScopeMetaC, add_len: u64) -> 
     if !old.topk_raw.get().is_null() {
         return Ok(false);
     }
-    let Some(b) = (unsafe { TopKBlocks::of(old.topk.get()) }) else {
+    let Some(b) = TopKBlocks::of(old.topk.get()) else {
         return Ok(!old.topk_packed.get());
     };
     if !b.ensure_loaded()? || b.count == 0 {
@@ -226,7 +226,7 @@ pub fn sift_rs_f2a_scope_topk_can_append(old: &SiftScopeMetaC, add_len: u64) -> 
     Ok(end.raw_off - last.raw_off + add_len <= u64::from(b.cap))
 }
 fn topk_ranges(sec: Section<'_>) -> Result<Vec<(u64, u64)>, SiftError> {
-    let mut ranges = match unsafe { TopKBlocks::of(sec) } {
+    let mut ranges = match TopKBlocks::of(sec) {
         None => vec![(0, sec.len())],
         Some(_) if sec.is_empty() => Vec::new(),
         Some(b) => {
@@ -244,50 +244,48 @@ pub(in crate::cube) fn sift_rs_f2a_scope_topk_append_blocks(
     pat: Section<'_>,
     out: &mut dyn ScopeOut,
 ) -> Result<(u16, u64), SiftError> {
-    unsafe {
-        let old_topk = old.topk.get();
-        let Some(b) = TopKBlocks::of(old_topk) else {
-            if !old_topk.is_empty() {
-                sift_f2a_scope_stream_range(out, old_topk, 0, old_topk.len())?;
-            }
-            for (off, len) in topk_ranges(pat)? {
-                sift_f2a_scope_stream_range(out, pat, off, len)?;
-            }
-            return Ok((0, old_topk.len()));
-        };
-        let n = b.count;
-        let (la, lz) = b.block(n - 1);
-        let (last_raw, last_stored) = (lz.raw_off - la.raw_off, lz.stored_off - la.stored_off);
-        if pat.is_empty() {
-            sift_f2a_scope_stream_range(out, b.disk, 0, b.disk.len())?;
-            let flags = if b.wide { SIFT_SEC_TOPK_BLOCKS64 } else { SIFT_SEC_TOPK_BLOCKS };
-            return Ok((flags as u16, lz.raw_off));
-        }
-        if la.stored_off > 0 {
-            sift_f2a_scope_stream_range(out, b.disk, 0, la.stored_off)?;
-        }
-        let new_raw = last_raw + pat.len();
-        let mut raw = vec![0u8; new_raw as usize];
-        let (kept, added) = raw.split_at_mut(last_raw as usize);
-        if last_stored == last_raw {
-            b.disk.read_into(la.stored_off, kept)?;
-        } else {
-            kept.copy_from_slice(b.unpack(n - 1)?);
+    let old_topk = old.topk.get();
+    let Some(b) = TopKBlocks::of(old_topk) else {
+        if !old_topk.is_empty() {
+            sift_f2a_scope_stream_range(out, old_topk, 0, old_topk.len())?;
         }
         for (off, len) in topk_ranges(pat)? {
-            pat.read_into(off, &mut added[off as usize..(off + len) as usize])?;
+            sift_f2a_scope_stream_range(out, pat, off, len)?;
         }
-        let packed = (last_stored < last_raw && colz::available(SIFT_CC_ALG_LZ4))
-            .then(|| lz4_try_compress(&raw))
-            .flatten()
-            .filter(|c| new_raw <= (c.len() as u64).saturating_mul(255));
-        let bytes = packed.as_deref().unwrap_or(&raw);
-        out.append(bytes)?;
-        let mut fences = b.fences().to_vec();
-        fences[n as usize] =
-            SiftScopeTopKBlock64C { raw_off: lz.raw_off + pat.len(), stored_off: la.stored_off + bytes.len() as u64 };
-        Ok((write_topk_fences_dir(out, &fences)? as u16, lz.raw_off))
+        return Ok((0, old_topk.len()));
+    };
+    let n = b.count;
+    let (la, lz) = b.block(n - 1);
+    let (last_raw, last_stored) = (lz.raw_off - la.raw_off, lz.stored_off - la.stored_off);
+    if pat.is_empty() {
+        sift_f2a_scope_stream_range(out, b.disk, 0, b.disk.len())?;
+        let flags = if b.wide { SIFT_SEC_TOPK_BLOCKS64 } else { SIFT_SEC_TOPK_BLOCKS };
+        return Ok((flags as u16, lz.raw_off));
     }
+    if la.stored_off > 0 {
+        sift_f2a_scope_stream_range(out, b.disk, 0, la.stored_off)?;
+    }
+    let new_raw = last_raw + pat.len();
+    let mut raw = vec![0u8; new_raw as usize];
+    let (kept, added) = raw.split_at_mut(last_raw as usize);
+    if last_stored == last_raw {
+        b.disk.read_into(la.stored_off, kept)?;
+    } else {
+        kept.copy_from_slice(b.unpack(n - 1)?);
+    }
+    for (off, len) in topk_ranges(pat)? {
+        pat.read_into(off, &mut added[off as usize..(off + len) as usize])?;
+    }
+    let packed = (last_stored < last_raw && colz::available(SIFT_CC_ALG_LZ4))
+        .then(|| lz4_try_compress(&raw))
+        .flatten()
+        .filter(|c| new_raw <= (c.len() as u64).saturating_mul(255));
+    let bytes = packed.as_deref().unwrap_or(&raw);
+    out.append(bytes)?;
+    let mut fences = b.fences().to_vec();
+    fences[n as usize] =
+        SiftScopeTopKBlock64C { raw_off: lz.raw_off + pat.len(), stored_off: la.stored_off + bytes.len() as u64 };
+    Ok((write_topk_fences_dir(out, &fences)? as u16, lz.raw_off))
 }
 pub(super) fn write_topk_fences_dir(
     out: &mut dyn ScopeOut,

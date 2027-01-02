@@ -280,7 +280,7 @@ impl Pull {
             all
         };
         // SAFETY: `p_valid` and `v.data` live in `cx` for `cnt` rows.
-        *v = unsafe {
+        *v = {
             CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_STRVIEW,
                 dict: ptr::null(),

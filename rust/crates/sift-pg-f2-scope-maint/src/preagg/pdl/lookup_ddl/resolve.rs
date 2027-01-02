@@ -473,6 +473,6 @@ pub unsafe extern "C" fn sift_list_lookup_validate(value: *const c_char) {
         });
     }
 }
-pub unsafe extern "C" fn sift_list_lookup_prepare_error(code: c_int) -> bool {
+pub extern "C" fn sift_list_lookup_prepare_error(code: c_int) -> bool {
     is_prepare_error(code)
 }

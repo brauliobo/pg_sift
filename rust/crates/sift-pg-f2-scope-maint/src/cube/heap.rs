@@ -30,7 +30,7 @@ fn order_view(order: Option<&SiftTopKOrderC>) -> Option<TopKOrderView<'_>> {
     }
 }
 impl SiftMaxHeapC {
-    pub unsafe fn grow(&mut self, cap: u32) -> Result<(), sift_host::SiftError> {
+    pub fn grow(&mut self, cap: u32) -> Result<(), sift_host::SiftError> {
         if cap <= self.cap {
             return Ok(());
         }
@@ -51,7 +51,7 @@ impl SiftMaxHeapC {
         Ok(())
     }
 
-    pub unsafe fn release(&mut self) {
+    pub fn release(&mut self) {
         let heap = core::mem::take(self);
         unsafe {
             pfree(heap.ord);

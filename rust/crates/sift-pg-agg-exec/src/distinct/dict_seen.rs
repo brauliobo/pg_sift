@@ -15,7 +15,7 @@ pub struct CSiftDictSrc {
 impl CSiftDictSrc {
     /// # Safety
     /// The offsets and byte storage must stay live for the borrow.
-    pub unsafe fn view(&self) -> Option<DictSrc<'_>> {
+    pub fn view(&self) -> Option<DictSrc<'_>> {
         if self.off.is_null() {
             return None;
         }

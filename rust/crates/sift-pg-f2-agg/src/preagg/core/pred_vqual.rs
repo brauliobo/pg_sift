@@ -250,7 +250,7 @@ pub(crate) fn sift_agg_preagg_vqual_implied(vq: &CSiftPreaggVqual, dim: &CSiftSt
         return false;
     }
     let n = vq.nspans.max(0) as usize;
-    let (lo, hi) = unsafe { dim.rows() }.range_bounds();
+    let (lo, hi) = dim.rows().range_bounds();
     vq_ranges_implied(&vq.lo[..n], &vq.hi[..n], lo, hi, dim.shape.lo_inc, dim.shape.hi_inc)
 }
 pub extern "C" fn sift_agg_preagg_map_vqual_bind(

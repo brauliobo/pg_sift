@@ -157,7 +157,7 @@ fn ensure_rows(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
 fn put_cell(to: &mut RowWriter, column: Option<&CSiftVec>, row: usize) -> Result<(), SiftError> {
     let Some(v) = column else { return to.put(None) };
     // SAFETY: the vector has `row + 1` values.
-    let values = unsafe { VecView::with_len(v, row + 1) };
+    let values = VecView::with_len(v, row + 1);
     let is_text = matches!(v.ty(), SVEC_STRVIEW | SVEC_DICT32);
     let mut kind =
         ColumnKind { vtype: if is_text { SVEC_STRVIEW } else { v.ty() }, scale: v.scale, ..ColumnKind::default() };

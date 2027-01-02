@@ -53,7 +53,7 @@ pub(crate) fn bm25a_cscan_begin_leaf_try(
     ))
 }
 pub(crate) fn bm25a_cscan_rescan_leaf(pg_handles: &ScanHandles, node: &sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { requests::Rescan { scan: pg_handles.0.as_ptr().cast(), state: node.as_ptr().cast() }.invoke() }.map(drop)
+    requests::Rescan { scan: pg_handles.0.as_ptr().cast(), state: node.as_ptr().cast() }.invoke().map(drop)
 }
 pub(crate) fn bm25a_cscan_fill_slot_try(
     pg_handles: &ScanHandles,
@@ -72,7 +72,7 @@ pub(crate) fn bm25a_cscan_count_slot_try<'a>(
     idx: c_int,
     scalar_n: i64,
 ) -> Result<crate::index_access::scan_exec::ScanSlot<'a>, SiftError> {
-    let a = unsafe {
+    let a = {
         requests::CountSlot {
             index: i64::from(idx),
             count: scalar_n,
@@ -87,10 +87,10 @@ pub(crate) fn bm25a_cscan_count_slot_try<'a>(
 }
 pub(crate) fn bm25a_cscan_count_tuples(pg_handles: &ScanHandles, n: i64) -> Result<(), SiftError> {
     let a = requests::CountTuples { count: n, scan: pg_handles.0.as_ptr().cast() };
-    unsafe { a.invoke() }.map(drop)
+    a.invoke().map(drop)
 }
 pub(crate) fn bm25a_cscan_epq_fetch_try(pg_handles: &ScanHandles) -> Result<bool, SiftError> {
-    let a = unsafe { requests::FetchEpq { scan: pg_handles.0.as_ptr().cast(), ..Default::default() }.invoke() }?;
+    let a = requests::FetchEpq { scan: pg_handles.0.as_ptr().cast(), ..Default::default() }.invoke()?;
     Ok(a.found)
 }
 pub(crate) fn bm25a_cscan_attr_append(
@@ -104,7 +104,7 @@ pub(crate) fn bm25a_cscan_attr_append(
         scan: pg_handles.0.as_ptr().cast(),
         data: set.into_raw().cast(),
     };
-    unsafe { a.invoke() }.map(drop)
+    a.invoke().map(drop)
 }
 pub(crate) use crate::index_access::scan_exec::cscan_keyed_row_bytes_rs as bm25a_cscan_keyed_row_bytes;
 pub(crate) use crate::rank_search::sift_rank_next_k as bm25a_cscan_rank_next_k;
@@ -126,5 +126,5 @@ pub(crate) fn bm25a_fb_plan_leaf_try(
         reads_score: rscore.as_mut_ptr().cast(),
         ..Default::default()
     };
-    Ok(unsafe { request.invoke() }?.count as usize)
+    Ok(request.invoke()?.count as usize)
 }

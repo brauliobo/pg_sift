@@ -14,7 +14,7 @@ fn gone() -> SiftError {
 }
 fn vector(rows: u16, ColumnValues { kind, words, valid, nan }: ColumnValues<'_>) -> Result<CSiftVec, SiftError> {
     // SAFETY: `words`, `valid`, and `nan` come from `RowBatch` and live for the batch.
-    unsafe {
+    {
         CSiftVec::from_parts(CSiftVecParts {
             data: words.as_mut_ptr().cast(),
             all_valid: valid.is_none(),

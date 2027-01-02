@@ -119,35 +119,33 @@ pub fn sift_rs_f2a_emit_stream_l1_node(
     nr: &SiftKeyNodeRecC,
     pool: Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &mut *st;
-        if !s.in_key {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: l1_node without key_begin"));
-        }
-        let (mut d, mut hi) = (SiftScopeL1NodeC::default(), 0u32);
-        sift_rs_f2a_emit_l1_node(
-            s.out.required()?,
-            s.l1_start,
-            s.nnodes,
-            s.nkeys,
-            &*nr,
-            pool,
-            &mut d,
-            &mut hi,
-            &mut s.l1_off64,
-        )?;
-        let entry = if !s.shard_mode {
-            compute_l1_dayindex_entry(nr, &mut s.l1_dayindex_cache)?
-        } else {
-            sift_f2_cube::l1_dayindex::L1DayIndexEntry::empty()
-        };
-        stitch_l1_desc_with_dayindex(s, &d, hi, s.l1_off64, entry)?;
-        s.key_l1_count += 1;
-        if (s.key_l1_count & 15) == 0 || s.key_l1_count == 1 {
-            s.sample_peak();
-        }
-        Ok(())
+    let s = &mut *st;
+    if !s.in_key {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: l1_node without key_begin"));
     }
+    let (mut d, mut hi) = (SiftScopeL1NodeC::default(), 0u32);
+    sift_rs_f2a_emit_l1_node(
+        s.out.required()?,
+        s.l1_start,
+        s.nnodes,
+        s.nkeys,
+        &*nr,
+        pool,
+        &mut d,
+        &mut hi,
+        &mut s.l1_off64,
+    )?;
+    let entry = if !s.shard_mode {
+        compute_l1_dayindex_entry(nr, &mut s.l1_dayindex_cache)?
+    } else {
+        sift_f2_cube::l1_dayindex::L1DayIndexEntry::empty()
+    };
+    stitch_l1_desc_with_dayindex(s, &d, hi, s.l1_off64, entry)?;
+    s.key_l1_count += 1;
+    if (s.key_l1_count & 15) == 0 || s.key_l1_count == 1 {
+        s.sample_peak();
+    }
+    Ok(())
 }
 pub(super) fn stream_record_root(
     s: &mut SiftEmitStreamState,

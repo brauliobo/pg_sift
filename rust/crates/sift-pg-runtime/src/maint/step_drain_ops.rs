@@ -82,7 +82,7 @@ pub extern "C" fn sift_rs_maint_rel_vac_wait_body(relid: u32) {
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool {
+pub extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool {
     if relid == 0 || recovery_in_progress() || unsafe { externs::sift_pg_is_parallel_worker() } {
         return false;
     }
@@ -128,7 +128,7 @@ pub fn sift_maint_rel_vacuum_compacted(relid: u32, parts: &[u64]) {
         table.purge_rel(db, relid, Some(Settled { seq, parts: Some(&has) }));
     }
 }
-pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool) {
+pub extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool) {
     let mut seq = 0u64;
     let db = my_db_id();
     if relid == 0 || !sift_rs_vac_holds_end(db, relid, succeeded, keep_hold, &mut seq) {

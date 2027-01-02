@@ -195,11 +195,9 @@ extern "C" fn guarded_abort_cb() {
         let mut stack = cell.borrow_mut();
         while let Some(r) = stack.pop() {
             if let Some(r) = unsafe { r.as_mut() } {
-                unsafe {
-                    r.header().abort();
-                    let _ = par_leave_inner(r);
-                    let _ = release_slot_inner(r);
-                }
+                r.header().abort();
+                let _ = par_leave_inner(r);
+                let _ = release_slot_inner(r);
             }
         }
     });
@@ -398,7 +396,7 @@ pub unsafe fn merge_part_keep_inner(
 }
 pub fn claim_part_inner(r: &mut CSiftAggParRun) -> Result<Option<u32>, SiftError> {
     check_interrupts()?;
-    let Some(claimed) = (unsafe { r.exchange().next_part() }) else {
+    let Some(claimed) = r.exchange().next_part() else {
         return Ok(None);
     };
     r.stats.radix_parts_claimed += 1;

@@ -149,7 +149,7 @@ pub(crate) fn take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut CSiftE
         (out, n as c_int)
     }
 }
-pub(crate) unsafe fn sift_derived_part_hi_block(p: &CSiftPart) -> u32 {
+pub(crate) fn sift_derived_part_hi_block(p: &CSiftPart) -> u32 {
     let pi = part_tail_info(p);
     part_hi_block(pi.header_blk, pi.stream_hi, pi.extlist_pages)
 }
@@ -160,7 +160,7 @@ pub(super) fn tail_rehome_start(index: &sift_abi::HostRel, hw: u32, reusable: u6
     }
     top
 }
-pub(crate) unsafe fn sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, cut_out: &mut u32) -> bool {
+pub(crate) fn sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, cut_out: &mut u32) -> bool {
     let mut nblocks = 0u32;
     let _ = sift_host_derived_meta_hw(index, &mut nblocks);
     let eff_hw = sift_fsm_effective_high_water(index, hw, nblocks);

@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuild
         v.cache_failed = false;
     }
 }
-unsafe fn prepare_view(index: &sift_abi::HostRel, binding: Option<&CListLookupSource>) -> CDerivedListBuildView {
+fn prepare_view(index: &sift_abi::HostRel, binding: Option<&CListLookupSource>) -> CDerivedListBuildView {
     unsafe {
         let mut view = <CDerivedListBuildView as FromZeros>::new_zeroed();
         let enabled = if let Some(binding) = binding {
@@ -449,10 +449,7 @@ unsafe fn prepare_view(index: &sift_abi::HostRel, binding: Option<&CListLookupSo
 pub unsafe fn sift_derived_list_prepare(index: *mut sift_abi::HostRel) -> CDerivedListBuildView {
     unsafe { prepare_view(&*index, None) }
 }
-pub(crate) unsafe fn sift_derived_list_prepare_on(
-    source: &CListLookupSource,
-    defer_busy: bool,
-) -> CDerivedListBuildView {
+pub(crate) fn sift_derived_list_prepare_on(source: &CListLookupSource, defer_busy: bool) -> CDerivedListBuildView {
     unsafe {
         let src = source;
         let mut view = prepare_view(sift_pg_base::pg::held((*src).index), Some(src));
@@ -523,7 +520,7 @@ pub unsafe fn sift_host_lookup_begin_open(
         cache.cast()
     }
 }
-pub(crate) unsafe fn sift_lookup_planner_open(
+pub(crate) fn sift_lookup_planner_open(
     index: &sift_abi::HostRel,
     source: &CListLookupSource,
     p: &mut CLookupPlannerFull,
@@ -541,7 +538,7 @@ pub(crate) unsafe fn sift_lookup_planner_open(
         p.owns_locks = !p.view.probe.is_null();
     }
 }
-pub(crate) unsafe fn sift_lookup_planner_close(p: &mut CLookupPlannerFull) {
+pub(crate) fn sift_lookup_planner_close(p: &mut CLookupPlannerFull) {
     if !p.ready {
         return;
     }

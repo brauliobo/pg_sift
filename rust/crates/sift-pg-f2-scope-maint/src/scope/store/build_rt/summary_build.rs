@@ -333,7 +333,7 @@ impl ScopeBuild<'_> {
             publication_cost: 0,
         }
     }
-    pub(crate) unsafe fn build(self, prebuild: bool) -> CSiftManifestScopeRef {
+    pub(crate) fn build(self, prebuild: bool) -> CSiftManifestScopeRef {
         unsafe {
             let mut cfg = ptr::read(self.base);
             self.build_storage_summary(&self.storage(), &mut cfg, None, prebuild, SIFT_SMETA_L2_ONLY, None)

@@ -24,7 +24,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
-pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
+pub extern "C" fn sift_agg_preagg_base_scan_rows(
     root: &sift_abi::HostPlannerInfo,
     rel: Option<&sift_abi::HostRelOptInfo>,
     baserel: u32,
@@ -106,7 +106,7 @@ fn price_plan_cand(cand: &CSiftRefusalCandidate, cand_cost: f64, normal: f64) ->
         )
     })
 }
-pub unsafe extern "C" fn sift_agg_preagg_choose(
+pub extern "C" fn sift_agg_preagg_choose(
     root: &sift_abi::HostPlannerInfo,
     rel: Option<&sift_abi::HostRelOptInfo>,
     baserel: u32,

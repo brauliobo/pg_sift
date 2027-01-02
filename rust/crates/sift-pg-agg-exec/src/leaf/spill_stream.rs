@@ -216,7 +216,7 @@ pub fn sift_r3_rw_free_held(
 pub fn sift_r3_vet_is_mvcc(v: &CSiftAggVet) -> bool {
     unsafe { super::direct::sift_leaf_mvcc(v.snap) }
 }
-pub unsafe fn sift_r3_vet_vm_all_visible(v: &mut CSiftAggVet, blk: u32) -> Result<bool, sift_host::SiftError> {
+pub fn sift_r3_vet_vm_all_visible(v: &mut CSiftAggVet, blk: u32) -> Result<bool, sift_host::SiftError> {
     let mut visible = 0;
     unsafe {
         crate::guard::call_host(|eb| {
@@ -234,7 +234,7 @@ pub fn sift_r3_vet_vm_trusted(v: &CSiftAggVet) -> Result<bool, sift_host::SiftEr
 pub fn sift_r3_vet_prefetch_dist(v: &CSiftAggVet, max_dist: i32) -> i32 {
     unsafe { super::direct::sift_leaf_prefetch(v.heap.cast(), max_dist) }
 }
-pub unsafe fn sift_r3_vet_prefetch_block(v: &CSiftAggVet, blk: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_vet_prefetch_block(v: &CSiftAggVet, blk: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
             super::direct::PrefetchBuffer(v.heap.cast(), 0, blk);
@@ -251,7 +251,7 @@ pub fn sift_r3_vet_fetch_blkoff(v: &mut CSiftAggVet, blk: u32, off: u16) -> Resu
     }
     Ok(found != 0)
 }
-pub unsafe fn sift_r3_vet_fetch_ctid(v: &mut CSiftAggVet, addr: u64) -> Result<Option<u64>, sift_host::SiftError> {
+pub fn sift_r3_vet_fetch_ctid(v: &mut CSiftAggVet, addr: u64) -> Result<Option<u64>, sift_host::SiftError> {
     let mut found = 0;
     let mut ctid = 0;
     unsafe {

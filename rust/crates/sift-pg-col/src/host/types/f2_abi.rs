@@ -637,7 +637,7 @@ impl CSiftF2PartPin {
     /// # Safety
     /// The part and directory belong to this pin's context. The header and directory stay
     /// initialized and immutable until the last holder releases the pin.
-    pub unsafe fn set_part(&mut self, part: &mut CSiftPart, directory: &[CGranuleDesc]) -> Result<(), SiftError> {
+    pub fn set_part(&mut self, part: &mut CSiftPart, directory: &[CGranuleDesc]) -> Result<(), SiftError> {
         if directory.len() != part.hdr().ngranules as usize {
             return Err(SiftError::invariant("granule directory length differs from part header"));
         }
@@ -681,7 +681,7 @@ impl CSiftF2PartPin {
 
     /// # Safety
     /// The entries must remain immutable in the pin context for its lifetime.
-    pub unsafe fn set_exceptions(&mut self, entries: &[CVariantExcSummary]) {
+    pub fn set_exceptions(&mut self, entries: &[CVariantExcSummary]) {
         self.exc = if entries.is_empty() { core::ptr::null_mut() } else { entries.as_ptr().cast_mut() };
         self.nexc = entries.len() as c_int;
         self.exc_read = true;
@@ -693,7 +693,7 @@ impl CSiftF2PartPin {
 
     /// # Safety
     /// The entries must remain immutable in the pin context for its lifetime.
-    pub unsafe fn set_range_zones(&mut self, entries: &[CRangeZone]) {
+    pub fn set_range_zones(&mut self, entries: &[CRangeZone]) {
         self.range_zones = if entries.is_empty() { core::ptr::null() } else { entries.as_ptr() };
         self.nrange_zones = entries.len() as c_int;
         self.range_zones_read = true;

@@ -469,7 +469,7 @@ pub(crate) fn mark_global_members(
         return Ok(());
     };
     // SAFETY: the spool lives for the rest of the build.
-    let updated = unsafe { RecordSpool::begin((build.budget / 16) as usize) }?;
+    let updated = RecordSpool::begin((build.budget / 16) as usize)?;
     records.rewind()?;
     for _ in 0..build.ledger.len() {
         let mut record = records.read()?;

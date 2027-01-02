@@ -107,7 +107,7 @@ impl MergeColumn {
         if matches!(self.cells, Cells::Datum(_)) {
             (vec.typid, vec.typlen) = (self.typid, -1);
         }
-        { CSiftVec::from_parts(vec) }
+        CSiftVec::from_parts(vec)
     }
 }
 }

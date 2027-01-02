@@ -463,40 +463,36 @@ pub(crate) fn visit_source_columns(
     }
 }
 pub(crate) fn cols_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let spec = &*sr.spec;
-        let filters = sr.argvec.iter().skip(spec.filter_vec());
-        for v in
-            sr.keyvec.iter().chain(filters).map(|v| v.cast_const()).chain(sr.scope_member().map(core::ptr::from_ref))
-        {
-            visit_source_columns(&mut sr.cols, &sr.derived, v.addr(), &mut |c| {
-                c.stage = c.stage.min(SAGG_STAGE_GROUP_FILTER)
-            });
-        }
-        let (mut any_only, mut any_gated, mut prev_stage) = (false, false, 0u8);
-        for (k, c) in sr.cols.iter_mut().enumerate() {
-            if c.lane && k > 0 {
-                c.stage = prev_stage;
-            }
-            prev_stage = c.stage;
-            c.vec = CSiftVec::from_parts(CSiftVecParts {
-                r#type: agg_class_vec_type(c.cls),
-                typid: if c.cls == SAGG_C_DATUM { c.typid } else { 0 },
-                typlen: c.typlen,
-                typbyval: c.typbyval,
-                ..c.vec.parts()
-            })?;
-            any_only |= col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype);
-            any_gated |= !c.lane && c.stage == SAGG_STAGE_ARG && c.gates != 0 && !c.ungated;
-        }
-        if !any_only && (!any_gated || spec.nfilters == 0) {
-            return Ok(());
-        }
-        if sift_pg_sf_bind_gates(sr, any_only)? {
-            sr.has_gated_args = any_gated;
-        }
-        Ok(())
+    let spec = &*sr.spec;
+    let filters = sr.argvec.iter().skip(spec.filter_vec());
+    for v in sr.keyvec.iter().chain(filters).map(|v| v.cast_const()).chain(sr.scope_member().map(core::ptr::from_ref)) {
+        visit_source_columns(&mut sr.cols, &sr.derived, v.addr(), &mut |c| {
+            c.stage = c.stage.min(SAGG_STAGE_GROUP_FILTER)
+        });
     }
+    let (mut any_only, mut any_gated, mut prev_stage) = (false, false, 0u8);
+    for (k, c) in sr.cols.iter_mut().enumerate() {
+        if c.lane && k > 0 {
+            c.stage = prev_stage;
+        }
+        prev_stage = c.stage;
+        c.vec = CSiftVec::from_parts(CSiftVecParts {
+            r#type: agg_class_vec_type(c.cls),
+            typid: if c.cls == SAGG_C_DATUM { c.typid } else { 0 },
+            typlen: c.typlen,
+            typbyval: c.typbyval,
+            ..c.vec.parts()
+        })?;
+        any_only |= col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype);
+        any_gated |= !c.lane && c.stage == SAGG_STAGE_ARG && c.gates != 0 && !c.ungated;
+    }
+    if !any_only && (!any_gated || spec.nfilters == 0) {
+        return Ok(());
+    }
+    if sift_pg_sf_bind_gates(sr, any_only)? {
+        sr.has_gated_args = any_gated;
+    }
+    Ok(())
 }
 pub(crate) fn ensure_col_leaves_impl(
     sr: &CAggScan<'_>,

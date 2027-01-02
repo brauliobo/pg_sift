@@ -392,7 +392,7 @@ impl TidArea {
     }
 }
 
-unsafe extern "C" fn leave_area_cb(_code: c_int, _arg: usize) {
+extern "C" fn leave_area_cb(_code: c_int, _arg: usize) {
     leave_area();
 }
 

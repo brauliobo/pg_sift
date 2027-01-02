@@ -21,7 +21,7 @@ pub(in crate::cube) fn sift_f2a_part_source_write(
     source: &SiftScopePartSourceC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { source.writer()?.write_parts(out) }
+    source.writer()?.write_parts(out)
 }
 fn write_meas_if(wrote: bool, f: impl FnOnce()) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -226,7 +226,7 @@ pub unsafe fn sift_f2a_handoff_reader_open(
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_handoff_reader_close(hr: &mut crate::scope::store::spill_handoff::CSiftHandoffReader) {
-    unsafe { crate::f2::scope::store::cow::api::sift_handoff_reader_close(&mut *hr) };
+    crate::f2::scope::store::cow::api::sift_handoff_reader_close(&mut *hr);
 }
 pub(crate) use crate::scope::store::spill_handoff::sift_handoff_delete_file as sift_f2a_handoff_delete_file;
 #[inline]

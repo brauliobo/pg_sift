@@ -537,7 +537,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
     }
     fn dist_set_vtype(&mut self, vtype: u32) -> Result<(), SiftError> {
         // SAFETY: `self.ctx.dv` holds a pre-allocated buffer; only its type tag is updated.
-        let next = unsafe {
+        let next = {
             sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
                 r#type: vtype,
                 ..self.ctx.dv.parts()
