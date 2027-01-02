@@ -287,14 +287,9 @@ sift_pg_base::pg_try_res_fns! {
             (1, copy, l as u64)
         } else { (0, ptr::null_mut(), 0) }
     };
-    pub(crate) tuplesort_rescan(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_rescan(ts);
     pub(crate) cbatch_create(cx: &sift_abi::HostMemCtx, schema: *const sift_abi::handles::SiftColSchema) -> *mut sift_abi::handles::SiftColBatch => crate::core::batch::sift_cbatch_create(cx.as_ptr(), schema.cast()).cast();
     pub(crate) cbatch_reset(ptr: *mut sift_abi::handles::SiftColBatch, sb: u64) -> () => crate::core::batch::sift_cbatch_reset(ptr.cast(), sb as u32);
     pub(crate) cbatch_mark_dead(ptr: *mut sift_abi::handles::SiftColBatch, keys: *const u64, num: i64) -> () => crate::core::batch_dead::sift_cbatch_mark_dead(ptr.cast::<sift_pg_col::host::types::SiftColBatchC>().as_mut(), keys.as_ref(), num as c_int);
-    pub(crate) test_gate() -> () => {
-        #[cfg(feature = "testing")]
-        { unsafe extern "C" { static sift_test_rebuild_gate: bool; fn sift_test_wait(key: c_int); } if sift_test_rebuild_gate { sift_test_wait(11); } }
-    };
     pub(crate) check_pending_slots(_idx: *mut core::ffi::c_void, _records: *const core::ffi::c_void, _length: u64) -> () => ();
     pub(crate) count_page_rows(heap: &HostRel, blkno: u64, strat: *mut sift_pg_sys::pg::BufferAccessStrategyData) -> u64 => {
         let buf = sift_pg_sys::pg::ReadBufferExtended(heap.as_ptr().cast(), sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM, blkno as u32, sift_pg_sys::pg::ReadBufferMode::RBM_NORMAL, strat);
@@ -312,10 +307,6 @@ sift_pg_base::pg_try_res_fns! {
         sift_pg_sys::pg::UnlockReleaseBuffer(buf);
         rows
     };
-    pub(crate) memory_context_switch_to(cx: &sift_abi::HostMemCtx, si: *mut sift_abi::ffi::CStringInfoData) -> () => {
-        let _g = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        sift_pg_sys::pg::initStringInfo(si.cast());
-    };
     pub(crate) batch(fill: *mut sift_abi::handles::SiftColFill, ptr: *mut sift_abi::handles::SiftColBatch) -> () => {
         if let Some(f) = (*fill.cast::<sift_pg_col::host::types::SiftColFillC>()).batch { f(fill.cast(), ptr.cast()); }
     };
@@ -324,9 +315,6 @@ sift_pg_base::pg_try_res_fns! {
             ptr::write(ptr.cast(), f(fill.cast(), idx as c_int));
         }
         ptr.cast()
-    };
-    pub(crate) scope_journals(fill: *const sift_abi::handles::SiftColFill, scope: i64) -> u64 => {
-        (*fill.cast::<sift_pg_col::host::types::SiftColFillC>()).scope_journals.map_or(0, |f| i64::from(f(fill.cast(), scope as c_int)) as u64)
     };
     pub(crate) scope_stamp(ptr: *mut core::ffi::c_void, fill: *const sift_abi::handles::SiftColFill, scope: i64, journal: i64) -> *mut sift_abi::ffi::CSiftConnStamp => {
         if let Some(f) = (*fill.cast::<sift_pg_col::host::types::SiftColFillC>()).scope_stamp {
@@ -540,4 +528,45 @@ sift_pg_base::pg_plain_fns! {
         for i in 0..natts { if (*sift_pg_sys::pg::TupleDescAttr(desc, i)).atttypid == 3802 { return 1; } }
         0
     };
+}
+pub(crate) fn tuplesort_rescan(ts: &mut sift_pg_sys::pg::Tuplesortstate) -> Result<(), SiftError> {
+    // SAFETY: `ts` is a live PostgreSQL tuplesort state.
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::tuplesort_rescan(ts)) }
+}
+pub(crate) fn test_gate() -> Result<(), SiftError> {
+    #[cfg(feature = "testing")]
+    // SAFETY: test-only rebuild gate hook.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            unsafe extern "C" {
+                static sift_test_rebuild_gate: bool;
+                fn sift_test_wait(key: c_int);
+            }
+            if sift_test_rebuild_gate {
+                sift_test_wait(11);
+            }
+        })
+    }
+    #[cfg(not(feature = "testing"))]
+    Ok(())
+}
+pub(crate) fn memory_context_switch_to(
+    cx: &sift_abi::HostMemCtx,
+    si: &mut crate::table::col::gorder::StringInfoDataC,
+) -> Result<(), SiftError> {
+    // SAFETY: `cx` is a live memory context and `si` is a writable StringInfoData.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let _g = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+            sift_pg_sys::pg::initStringInfo(ptr::from_mut(si).cast());
+        })
+    }
+}
+pub(crate) fn scope_journals(fill: &crate::abi::bm::SiftColFillC, scope: i64) -> Result<u64, SiftError> {
+    // SAFETY: `fill` is a live `SiftColFillC` callback table.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            fill.scope_journals.map_or(0, |f| i64::from(f(ptr::from_ref(fill).cast(), scope as c_int)) as u64)
+        })
+    }
 }

@@ -1,4 +1,6 @@
+1	const	ERRCODE_OUT_OF_MEMORY
 1	const	READ_STREAM_USE_BATCHING
+1	const	RelationRelationId
 4	fn	VARSIZE_ANY_EXHDR
 2	fn	from
 2	fn	from

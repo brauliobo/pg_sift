@@ -6,6 +6,7 @@
 1	const	SIFT_PREAGG_V2_VERSION
 8	enum	SiftPacerTier
 1	sql	ALTER INDEX % SET (key_order = 'off'), then REINDEX INDEX %
+1	sql	ALTER INDEX % SET (point_tid_columns = 'off') keeps a choice
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then REINDEX INDE
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
