@@ -205,72 +205,68 @@ pub(super) fn sift_rs_ls_seek<'s>(
     bytes: impl ListBytes<'s>,
     target: u32,
 ) -> Result<bool, &'static CStr> {
-    unsafe {
-        let ls = &mut c.u.ls;
-        let mut i = ls.i;
-        if !ls.tids.is_empty() {
-            i = gallop_tid(&ls.tids[..], i, target);
-        }
-        let gid = loop {
-            let window = ls_window(ls, bytes, &mut i, target)?;
-            let Some(&last) = window.last() else { return Ok(cur_ended(c)) };
-            if tid_gid(last) >= target {
-                let at = window.partition_point(|&tid| tid_gid(tid) < target);
-                i += at as u32;
-                break tid_gid(window[at]);
-            }
-            i += window.len() as u32;
-        };
-        let base = i;
-        let dst = c.buf.bytes();
-        let w = ls.w;
-        let mut b = sift_bm25::bitmap::ffi_wrap::GroupBuilder::new(w as usize, super::chunk::mask_writer(dst))?;
-        'group: loop {
-            let window = ls_window(ls, bytes, &mut i, target)?;
-            if window.is_empty() {
-                break;
-            }
-            let mut taken = 0;
-            for &tid in window {
-                if tid_gid(tid) != gid {
-                    i += taken;
-                    break 'group;
-                }
-                let pg = tid_blk(tid) & (crate::seg_abi::SIFT_SB_PAGES as u32 - 1);
-                b.add(pg, tid_off(tid) - 1)?;
-                taken += 1;
-            }
-            i += taken;
-        }
-        let pages = b.finish();
-        let buf = dst.as_ptr().cast();
-        ls.i = i;
-        Ok(cur_found(c, SiftGrp { gid, w, base, n: i - base, pages, off: buf }))
+    let ls = unsafe { &mut c.u.ls };
+    let mut i = ls.i;
+    if !ls.tids.is_empty() {
+        i = gallop_tid(&ls.tids[..], i, target);
     }
+    let gid = loop {
+        let window = ls_window(ls, bytes, &mut i, target)?;
+        let Some(&last) = window.last() else { return Ok(cur_ended(c)) };
+        if tid_gid(last) >= target {
+            let at = window.partition_point(|&tid| tid_gid(tid) < target);
+            i += at as u32;
+            break tid_gid(window[at]);
+        }
+        i += window.len() as u32;
+    };
+    let base = i;
+    let dst = c.buf.bytes();
+    let w = ls.w;
+    let mut b = sift_bm25::bitmap::ffi_wrap::GroupBuilder::new(w as usize, super::chunk::mask_writer(dst))?;
+    'group: loop {
+        let window = ls_window(ls, bytes, &mut i, target)?;
+        if window.is_empty() {
+            break;
+        }
+        let mut taken = 0;
+        for &tid in window {
+            if tid_gid(tid) != gid {
+                i += taken;
+                break 'group;
+            }
+            let pg = tid_blk(tid) & (crate::seg_abi::SIFT_SB_PAGES as u32 - 1);
+            b.add(pg, tid_off(tid) - 1)?;
+            taken += 1;
+        }
+        i += taken;
+    }
+    let pages = b.finish();
+    let buf = dst.as_ptr().cast();
+    ls.i = i;
+    Ok(cur_found(c, SiftGrp { gid, w, base, n: i - base, pages, off: buf }))
 }
 pub(super) fn sift_rs_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Result<Vec<u32>, &'static CStr> {
-    unsafe {
-        let ls = &c.u.ls;
-        let mut groups = Vec::with_capacity(capacity);
-        let mut push = |tid| {
-            let gid = tid_gid(tid);
-            if groups.last() != Some(&gid) {
-                groups.push(gid);
-            }
-        };
-        if !ls.tids.is_empty() {
-            ls.tids.iter().copied().for_each(push);
-        } else {
-            let (mut at, mut prev) = (ls.cb.end, ls.prev);
-            for i in (0..ls.n).step_by(SIFT_LIST_BLOCK) {
-                let b = ls.block(&ls.data, at, prev, i)?;
-                b.decode_slice(&ls.data, ls.ob, 0, 0, b.count, &mut push).map_err(|e| bitmap_err_cstr(&e))?;
-                at = b.end;
-                prev = b.last_key();
-            }
+    let ls = unsafe { &c.u.ls };
+    let mut groups = Vec::with_capacity(capacity);
+    let mut push = |tid| {
+        let gid = tid_gid(tid);
+        if groups.last() != Some(&gid) {
+            groups.push(gid);
         }
-        Ok(groups)
+    };
+    if !ls.tids.is_empty() {
+        ls.tids.iter().copied().for_each(push);
+    } else {
+        let (mut at, mut prev) = (ls.cb.end, ls.prev);
+        for i in (0..ls.n).step_by(SIFT_LIST_BLOCK) {
+            let b = ls.block(&ls.data, at, prev, i)?;
+            b.decode_slice(&ls.data, ls.ob, 0, 0, b.count, &mut push).map_err(|e| bitmap_err_cstr(&e))?;
+            at = b.end;
+            prev = b.last_key();
+        }
     }
+    Ok(groups)
 }
 
 fn list_extent(ls: &super::SiftCurLs<'_>) -> Result<(u64, u64, usize), &'static CStr> {
@@ -338,57 +334,55 @@ pub(super) fn sift_rs_cur_grouped_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8
 /// # Safety
 /// `SIFT_KERN_PAD` bytes past `blob_sl` are readable: the kernels read group rows in place.
 pub(super) fn sift_rs_cur_blob_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
-    unsafe {
-        let len = blob_sl.len();
-        if len < 3 {
-            return Err(c"blob header is invalid");
-        }
-        let b0 = blob_sl[0];
-        if ((b0 >> 4) & !(SIFT_F_TF | SIFT_F_POFF64)) != 0 {
-            return Err(c"blob header is invalid");
-        }
-        let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
-        let kind = c_int::from(b0 & 15);
-        if kind == SIFT_LIST {
-            if ((b0 >> 4) & SIFT_F_POFF64) != 0 {
-                return Err(c"blob header is invalid");
-            }
-            let ob = u32::from(blob_sl[1]);
-            if ob > SIFT_LIST_OB_MAX {
-                return Err(c"LIST offset bits out of range");
-            }
-            let Some((nn, used)) = get_varint_upto(&blob_sl[2..], 56) else {
-                return Err(c"LIST header overruns the blob");
-            };
-            let mut data = &blob_sl[2 + used..];
-            if nn > u64::from(u32::MAX) || (wtf && data.is_empty()) {
-                return Err(c"LIST header overruns the blob");
-            }
-            let n = nn as u32;
-            c.init_list(n, ob, sift_w_for(1u32 << ob));
-            if wtf {
-                c.ub1 = u32::from(data[0]);
-                data = &data[1..];
-            }
-            c.u.ls.data = PostingSlice::new(blob_sl);
-            c.u.ls.cb.end = blob_sl.len() - data.len();
-            if wtf {
-                let (_, _, at) = list_extent(&c.u.ls)?;
-                if blob_sl.len() - at < (n as usize).div_ceil(2) {
-                    return Err(c"LIST tf stream overruns the blob");
-                }
-                c.tf = PostingSlice::new(&blob_sl[at..][..(n as usize).div_ceil(2)]);
-            }
-            return Ok(());
-        }
-        if kind != SIFT_GROUPED {
-            return Err(c"blob kind is unknown");
-        }
-        if len < 12 {
-            return Err(c"GROUPED header overruns the blob");
-        }
-        sift_rs_cur_grouped_init(c, blob_sl)
+    let len = blob_sl.len();
+    if len < 3 {
+        return Err(c"blob header is invalid");
     }
+    let b0 = blob_sl[0];
+    if ((b0 >> 4) & !(SIFT_F_TF | SIFT_F_POFF64)) != 0 {
+        return Err(c"blob header is invalid");
+    }
+    let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
+    let kind = c_int::from(b0 & 15);
+    if kind == SIFT_LIST {
+        if ((b0 >> 4) & SIFT_F_POFF64) != 0 {
+            return Err(c"blob header is invalid");
+        }
+        let ob = u32::from(blob_sl[1]);
+        if ob > SIFT_LIST_OB_MAX {
+            return Err(c"LIST offset bits out of range");
+        }
+        let Some((nn, used)) = get_varint_upto(&blob_sl[2..], 56) else {
+            return Err(c"LIST header overruns the blob");
+        };
+        let mut data = &blob_sl[2 + used..];
+        if nn > u64::from(u32::MAX) || (wtf && data.is_empty()) {
+            return Err(c"LIST header overruns the blob");
+        }
+        let n = nn as u32;
+        c.init_list(n, ob, sift_w_for(1u32 << ob));
+        if wtf {
+            c.ub1 = u32::from(data[0]);
+            data = &data[1..];
+        }
+        c.u.ls.data = PostingSlice::new(blob_sl);
+        c.u.ls.cb.end = blob_sl.len() - data.len();
+        if wtf {
+            let (_, _, at) = list_extent(unsafe { &c.u.ls })?;
+            if blob_sl.len() - at < (n as usize).div_ceil(2) {
+                return Err(c"LIST tf stream overruns the blob");
+            }
+            c.tf = PostingSlice::new(&blob_sl[at..][..(n as usize).div_ceil(2)]);
+        }
+        return Ok(());
+    }
+    if kind != SIFT_GROUPED {
+        return Err(c"blob kind is unknown");
+    }
+    if len < 12 {
+        return Err(c"GROUPED header overruns the blob");
+    }
+    sift_rs_cur_grouped_init(c, blob_sl)
 }
 pub(super) fn sift_rs_cur_tids_init<'p>(c: &mut SiftCur<'p>, tids: &'p [u64]) {
     let maxoff = tids.iter().copied().map(tid_off).max().unwrap_or(1);
@@ -421,43 +415,40 @@ pub(super) fn sift_rs_or_heap_build(op: &mut super::SiftCurOp<'_>) -> usize {
     heap.len()
 }
 pub fn sift_rs_or_merge_at(c: &mut SiftCur<'_>, mg: u32, hlen: c_int) {
-    unsafe {
-        let c = &mut *c;
-        let hlen_u = hlen.max(0) as usize;
-        let kids = &c.u.op.heap.entries()[..hlen_u];
-        let mut acc: Option<SiftGrp> = None;
-        let mut nb = 0usize;
-        let mut stk = [0usize; 40];
-        let (mut nstk, mut i) = (0usize, 0usize);
-        loop {
-            if i < hlen_u {
-                let k = kids[i].read();
-                if k.state == 1 && k.g.gid == mg {
-                    acc = Some(if let Some(prev) = acc {
-                        c.buf.combine(nb, &prev, &k.g, &mut c.g, super::cursor_ops::Combine::Or);
-                        nb += 1;
-                        c.g
-                    } else {
-                        k.g
-                    });
-                    if 2 * i + 2 < hlen_u {
-                        stk[nstk] = 2 * i + 2;
-                        nstk += 1;
-                    }
-                    i = 2 * i + 1;
-                    continue;
+    let hlen_u = hlen.max(0) as usize;
+    let kids = &unsafe { &c.u.op }.heap.entries()[..hlen_u];
+    let mut acc: Option<SiftGrp> = None;
+    let mut nb = 0usize;
+    let mut stk = [0usize; 40];
+    let (mut nstk, mut i) = (0usize, 0usize);
+    loop {
+        if i < hlen_u {
+            let k = kids[i].read();
+            if k.state == 1 && k.g.gid == mg {
+                acc = Some(if let Some(prev) = acc {
+                    c.buf.combine(nb, &prev, &k.g, &mut c.g, super::cursor_ops::Combine::Or);
+                    nb += 1;
+                    c.g
+                } else {
+                    k.g
+                });
+                if 2 * i + 2 < hlen_u {
+                    stk[nstk] = 2 * i + 2;
+                    nstk += 1;
                 }
-            }
-            if nstk != 0 {
-                nstk -= 1;
-                i = stk[nstk];
-            } else {
-                break;
+                i = 2 * i + 1;
+                continue;
             }
         }
-        if let Some(group) = acc {
-            c.g = group;
+        if nstk != 0 {
+            nstk -= 1;
+            i = stk[nstk];
+        } else {
+            break;
         }
-        c.state = 1;
     }
+    if let Some(group) = acc {
+        c.g = group;
+    }
+    c.state = 1;
 }

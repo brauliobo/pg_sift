@@ -102,56 +102,54 @@ pub(super) fn kids_skip(
 }
 pub(super) fn kids_mask(rs: &RankSeg<'_>, b: usize, live: u32, wk: &mut RankWork) {
     wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
-    unsafe {
-        for i in 0..rs.ug.len() {
-            let Some(g) = rs.ug[i].as_ref().filter(|_| !rs.kidskip[i]) else { continue };
-            let mut pm = block_pages(&g.pages, b);
-            if pm == 0 {
-                continue;
-            }
-            let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES) as u32;
-            while pm != 0 {
-                let pg = pm.trailing_zeros() as usize;
-                if ((live >> pg) & 1) != 0 {
-                    let mut tmp = OffsetMask::default();
+    for i in 0..rs.ug.len() {
+        let Some(g) = rs.ug[i].as_ref().filter(|_| !rs.kidskip[i]) else { continue };
+        let mut pm = block_pages(&g.pages, b);
+        if pm == 0 {
+            continue;
+        }
+        let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES) as u32;
+        while pm != 0 {
+            let pg = pm.trailing_zeros() as usize;
+            if ((live >> pg) & 1) != 0 {
+                let mut tmp = OffsetMask::default();
+                unsafe {
                     sift_pg_base::guard::copy_opt(
                         g.off.add((idx as usize) * (g.w as usize)),
                         tmp.as_mut_ptr().cast(),
                         g.w as usize,
                     );
-                    let nw = (g.w as usize).div_ceil(8);
-                    for (dst, &src) in wk.res[pg].iter_mut().zip(tmp.iter()).take(nw) {
-                        *dst |= src;
-                    }
                 }
-                idx += 1;
-                pm &= pm - 1;
+                let nw = (g.w as usize).div_ceil(8);
+                for (dst, &src) in wk.res[pg].iter_mut().zip(tmp.iter()).take(nw) {
+                    *dst |= src;
+                }
             }
+            idx += 1;
+            pm &= pm - 1;
         }
     }
 }
 fn term_bases(t: &mut RkTerm<'_>, g: &SiftGrp) {
-    unsafe {
-        let mut n = 0u32;
-        t.based = true;
-        t.tf_whole = false;
-        t.nblk_tf = 0;
-        t.all_tf1 = crate::posting_tf_api::sift_post_group_all_tf1(t.gc.write());
-        if t.all_tf1 && !crate::posting_api::sift_post_has_bmw128(t.gc.read()) {
-            return;
-        }
-        let size = sift_bm25::bitmap::pages_count(&g.pages) as usize * g.w as usize;
-        let mut offsets = sift_pg_base::guard::opt_slice(g.off, size);
-        for b in 0..SIFT_BLKS_PER_SB {
-            let np = pc64(block_pages(&g.pages, b)) as usize;
-            let len = np * (g.w as usize);
-            t.base[b] = n;
-            let (block, rest) = offsets.split_at(len);
-            n += (crate::active_kernels().popcount)(block.as_ptr(), block.len()) as u32;
-            offsets = rest;
-        }
-        t.base[SIFT_BLKS_PER_SB] = n;
+    let mut n = 0u32;
+    t.based = true;
+    t.tf_whole = false;
+    t.nblk_tf = 0;
+    t.all_tf1 = crate::posting_tf_api::sift_post_group_all_tf1(t.gc.write());
+    if t.all_tf1 && !crate::posting_api::sift_post_has_bmw128(t.gc.read()) {
+        return;
     }
+    let size = sift_bm25::bitmap::pages_count(&g.pages) as usize * g.w as usize;
+    let mut offsets = unsafe { sift_pg_base::guard::opt_slice(g.off, size) };
+    for b in 0..SIFT_BLKS_PER_SB {
+        let np = pc64(block_pages(&g.pages, b)) as usize;
+        let len = np * (g.w as usize);
+        t.base[b] = n;
+        let (block, rest) = offsets.split_at(len);
+        n += unsafe { (crate::active_kernels().popcount)(block.as_ptr(), block.len()) } as u32;
+        offsets = rest;
+    }
+    t.base[SIFT_BLKS_PER_SB] = n;
 }
 pub(super) fn term_block_tf<'a>(
     t: &'a mut RkTerm<'_>,
@@ -195,117 +193,111 @@ pub(crate) fn block_terms_rs(
     ub: &mut [f32],
 ) -> Result<bool, SiftError> {
     let nl = p.nleaves as usize;
-    unsafe {
-        let seg = p.segments.get_mut(rs.s);
-        let seg_nf = seg_nfields_rs(seg)?;
-        for (i, ub_i) in ub.iter_mut().enumerate().take(nl) {
-            *ub_i = 0.0;
-            let l = &*p.leaves.add(i);
-            if !l.scoring {
-                continue;
-            }
-            let nt = *l.nterms.add(rs.s) as usize;
-            let first = rs.first[i];
-            for j in 0..nt {
-                let t = &mut rs.term[first + j];
-                let group = term_group(t, b).copied();
-                t.act = group.is_some();
-                if let Some(g) = &group {
-                    let mut v = t.ubw * f32::from(t.eff_bb[b]);
-                    if crate::posting_api::sift_post_has_bmw128(t.gc.read()) {
-                        let bm = if l.field != 0 && p.fscored && seg_nf > 0 {
-                            &p.bmf[usize::from(l.field - 1)]
-                        } else {
-                            &p.bm
-                        };
-                        if !t.based {
-                            term_bases(t, g);
-                        }
-                        let gbase = g.base;
-                        let bmw_ub = crate::posting_tf_api::sift_post_bmw128_ub(
-                            t.gc.read(),
-                            gbase + t.base[b],
-                            gbase + t.base[b + 1],
-                            bm.k1,
-                            bm.b,
-                            bm.avgdl,
-                            t.w,
-                        );
-                        if bmw_ub >= 0.0 && bmw_ub < v {
-                            v = bmw_ub;
-                        }
+    let seg = p.segments.get_mut(rs.s);
+    let seg_nf = seg_nfields_rs(seg)?;
+    let leaves = unsafe { sift_pg_base::guard::opt_slice(p.leaves, nl) };
+    for (i, ub_i) in ub.iter_mut().enumerate().take(nl) {
+        *ub_i = 0.0;
+        let l = &leaves[i];
+        if !l.scoring {
+            continue;
+        }
+        let nt = unsafe { *l.nterms.add(rs.s) } as usize;
+        let first = rs.first[i];
+        for j in 0..nt {
+            let t = &mut rs.term[first + j];
+            let group = term_group(t, b).copied();
+            t.act = group.is_some();
+            if let Some(g) = &group {
+                let mut v = t.ubw * f32::from(t.eff_bb[b]);
+                if crate::posting_api::sift_post_has_bmw128(t.gc.read()) {
+                    let bm =
+                        if l.field != 0 && p.fscored && seg_nf > 0 { &p.bmf[usize::from(l.field - 1)] } else { &p.bm };
+                    if !t.based {
+                        term_bases(t, g);
                     }
-                    t.blk_ub = v;
-                    if v > *ub_i {
-                        *ub_i = v;
+                    let gbase = g.base;
+                    let bmw_ub = crate::posting_tf_api::sift_post_bmw128_ub(
+                        t.gc.read(),
+                        gbase + t.base[b],
+                        gbase + t.base[b + 1],
+                        bm.k1,
+                        bm.b,
+                        bm.avgdl,
+                        t.w,
+                    );
+                    if bmw_ub >= 0.0 && bmw_ub < v {
+                        v = bmw_ub;
                     }
-                } else {
-                    t.blk_ub = 0.0;
                 }
+                t.blk_ub = v;
+                if v > *ub_i {
+                    *ub_i = v;
+                }
+            } else {
+                t.blk_ub = 0.0;
             }
         }
-        let total: f64 = ub.iter().take(nl).map(|&v| f64::from(v)).sum();
-        let slack = sum_ub_slack(p.nleaves);
-        if total * slack <= f64::from(theta) {
-            return Ok(false);
-        }
-        for (i, &ub_i) in ub.iter().enumerate().take(nl) {
-            let l = &*p.leaves.add(i);
-            let nt = *l.nterms.add(rs.s) as usize;
-            if !l.scoring || nt <= 1 {
-                continue;
-            }
-            let other = total - f64::from(ub_i);
-            let first = rs.first[i];
-            for j in 0..nt {
-                let t = &mut rs.term[first + j];
-                let v = if t.act { t.blk_ub } else { 0.0 };
-                t.act = t.act && (v >= ub_i || (other + f64::from(v)) * slack > f64::from(theta));
-            }
-        }
-        Ok(true)
     }
+    let total: f64 = ub.iter().take(nl).map(|&v| f64::from(v)).sum();
+    let slack = sum_ub_slack(p.nleaves);
+    if total * slack <= f64::from(theta) {
+        return Ok(false);
+    }
+    for (i, &ub_i) in ub.iter().enumerate().take(nl) {
+        let l = &leaves[i];
+        let nt = unsafe { *l.nterms.add(rs.s) } as usize;
+        if !l.scoring || nt <= 1 {
+            continue;
+        }
+        let other = total - f64::from(ub_i);
+        let first = rs.first[i];
+        for j in 0..nt {
+            let t = &mut rs.term[first + j];
+            let v = if t.act { t.blk_ub } else { 0.0 };
+            t.act = t.act && (v >= ub_i || (other + f64::from(v)) * slack > f64::from(theta));
+        }
+    }
+    Ok(true)
 }
 pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg<'_>, b: usize, theta: f32) -> u32 {
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
-    unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize).iter().enumerate() {
-            if !l.scoring {
-                continue;
-            }
-            let nt = *l.nterms.add(rs.s) as usize;
-            let first = rs.first[i];
-            if nt == 1 {
-                let t = &rs.term[first];
-                if t.act
-                    && let Some(g) = term_group(t, b)
-                {
-                    let v = t.blk_ub;
-                    let mut m = block_pages(&g.pages, b);
-                    while m != 0 {
-                        pub_arr[m.trailing_zeros() as usize] += v;
-                        m &= m - 1;
-                    }
-                }
-                continue;
-            }
-            let mut lm = [0.0f32; SIFT_BLK_PAGES];
-            for j in 0..nt {
-                let t = &rs.term[first + j];
-                let Some(g) = term_group(t, b).filter(|_| t.act) else { continue };
+    for (i, l) in unsafe { sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize) }.iter().enumerate() {
+        if !l.scoring {
+            continue;
+        }
+        let nt = unsafe { *l.nterms.add(rs.s) } as usize;
+        let first = rs.first[i];
+        if nt == 1 {
+            let t = &rs.term[first];
+            if t.act
+                && let Some(g) = term_group(t, b)
+            {
                 let v = t.blk_ub;
                 let mut m = block_pages(&g.pages, b);
                 while m != 0 {
-                    let pg = m.trailing_zeros() as usize;
-                    if v > lm[pg] {
-                        lm[pg] = v;
-                    }
+                    pub_arr[m.trailing_zeros() as usize] += v;
                     m &= m - 1;
                 }
             }
-            for pg in 0..SIFT_BLK_PAGES {
-                pub_arr[pg] += lm[pg];
+            continue;
+        }
+        let mut lm = [0.0f32; SIFT_BLK_PAGES];
+        for j in 0..nt {
+            let t = &rs.term[first + j];
+            let Some(g) = term_group(t, b).filter(|_| t.act) else { continue };
+            let v = t.blk_ub;
+            let mut m = block_pages(&g.pages, b);
+            while m != 0 {
+                let pg = m.trailing_zeros() as usize;
+                if v > lm[pg] {
+                    lm[pg] = v;
+                }
+                m &= m - 1;
             }
+        }
+        for pg in 0..SIFT_BLK_PAGES {
+            pub_arr[pg] += lm[pg];
         }
     }
     let mut live = 0u32;

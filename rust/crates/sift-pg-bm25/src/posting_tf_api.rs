@@ -39,39 +39,36 @@ pub fn sift_post_bmw128_ub(
     if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
 }
 pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
-    unsafe {
-        let mut slot = core::mem::take(&mut c.cur.stream);
-        if let Some(stream) = slot.get_mut().filter(|s| s.state.is_list) {
-            stream.state.list_span_idx = 0;
-            c.cur.init_list(0, u32::from(stream.state.list_ob), stream.state.list_w);
-        } else if let Some(stream) = slot.get() {
-            c.cur.reset();
-            c.cur.seek = Some(gr_seek);
-            c.cur.cur_kind = 1;
-            c.cur.u.gr = crate::SiftCurGr {
-                ng: c.ng,
-                total: c.info.df,
-                plen: stream.state.plen,
-                wide: stream.state.wide,
-                ..Default::default()
-            };
-        } else if !c.resident.blob.is_empty() {
-            if let Err(msg) = crate::cursor_list::sift_rs_cur_blob_init(
-                &mut c.cur,
-                &c.resident.blob.get()[..c.info.codec_len as usize],
-            ) {
-                sift_codec_corrupt(msg.as_ptr());
-            }
-            if !c.resident.restarts.is_empty() {
-                c.cur.u.ls.restarts = c.resident.restarts;
-                c.cur.u.ls.post_off = c.info.post_off;
-            }
-        } else {
-            crate::cursor_list::sift_rs_cur_tids_init(&mut c.cur, c.inline.get());
+    let mut slot = core::mem::take(&mut c.cur.stream);
+    if let Some(stream) = slot.get_mut().filter(|s| s.state.is_list) {
+        stream.state.list_span_idx = 0;
+        c.cur.init_list(0, u32::from(stream.state.list_ob), stream.state.list_w);
+    } else if let Some(stream) = slot.get() {
+        c.cur.reset();
+        c.cur.seek = Some(gr_seek);
+        c.cur.cur_kind = 1;
+        c.cur.u.gr = crate::SiftCurGr {
+            ng: c.ng,
+            total: c.info.df,
+            plen: stream.state.plen,
+            wide: stream.state.wide,
+            ..Default::default()
+        };
+    } else if !c.resident.blob.is_empty() {
+        if let Err(msg) =
+            crate::cursor_list::sift_rs_cur_blob_init(&mut c.cur, &c.resident.blob.get()[..c.info.codec_len as usize])
+        {
+            unsafe { sift_codec_corrupt(msg.as_ptr()) };
         }
-        c.cur.stream = slot;
-        c.next = CTfPos { rank: 0, nib: 0, esc: 0 };
+        if !c.resident.restarts.is_empty() {
+            c.cur.u.ls.restarts = c.resident.restarts;
+            c.cur.u.ls.post_off = c.info.post_off;
+        }
+    } else {
+        crate::cursor_list::sift_rs_cur_tids_init(&mut c.cur, c.inline.get());
     }
+    c.cur.stream = slot;
+    c.next = CTfPos { rank: 0, nib: 0, esc: 0 };
 }
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
     unsafe { post_rewind(&mut *c) }
@@ -101,124 +98,121 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mu
     }
 }
 pub(super) fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingSlice<'p, CGroupBounds>> {
-    unsafe {
-        pg_post_phase(6);
-        if c.bounds.bound() {
-            return Some(c.bounds);
-        }
-        if let Some(stream) = c.cur.stream.get() {
-            if !stream.state.is_list {
-                return None;
-            }
-            let mut gids = Vec::new();
-            post_rewind(c);
-            while let Some(g) = sift_next(&mut c.cur) {
-                gids.push(g.gid);
-            }
-            uniform_bounds(c, Some(&gids), 0, gids.len());
-            post_rewind(c);
-        } else if c.resident.score_count() != 0 {
-            let mut handle = None;
-            let bytes = (c.ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
-            let kept = !c.sr.is_null() && !c.uncached && c.ng >= BOUNDS_CACHE_MIN_NG;
-            let bounds = if kept {
-                let Cached { hit, obj, handle: pin } = crate::host::unwrap_or_raise(pg_segcache_get_sr(
-                    &mut *c.sr,
-                    SIFT_SEGCACHE_BOUNDS,
-                    c.info.post_off,
-                    bytes,
-                    c.mcxt,
-                ));
-                let bounds = obj.cast::<CGroupBounds>();
-                handle = pin;
-                if hit {
-                    c.bounds = PostingSlice::new(opt_slice(bounds, c.ng as usize));
-                    return Some(c.bounds);
-                }
-                bounds
-            } else {
-                host_alloc_arr_checked::<CGroupBounds>(c.mcxt, c.ng as usize, false, true)
-                    .as_mut_ptr()
-                    .cast::<CGroupBounds>()
-            };
-            let bounds = opt_slice_mut(bounds, c.ng as usize);
-            pg_post_phase(3);
-            let keys_bytes = &c.resident.blob[12..];
-            let keys_ptr = keys_bytes.as_ptr().cast::<u32>();
-            expand_bounds(opt_slice(keys_ptr, c.ng as usize), &c.resident.scores_decoded(), &c.resident.rows, bounds);
-            if let Some(pin) = handle {
-                pin.ready();
-            }
-            c.bounds = PostingSlice::new(bounds);
-        } else {
-            let (mut lo, mut hi) = (0u32, 0u32);
-            post_rewind(c);
-            if !c.resident.blob.is_empty() && c.info.df > SIFT_SPAN_MIN_DF {
-                (lo, hi) = sift_cur_gid_span(&c.cur);
-            }
-            let (mode, cnt) = post_bounds_span_plan(!c.resident.blob.is_empty(), c.info.df, lo, hi);
-            if mode < 0 {
-                raise_corrupt_blob(&c.info);
-            }
-            if mode > 0 {
-                uniform_bounds(c, None, lo, cnt);
-            } else {
-                let gids = sift_cur_gids(&c.cur, cnt);
-                uniform_bounds(c, Some(&gids), 0, gids.len());
-            }
-            post_rewind(c);
-        }
-        Some(c.bounds)
+    pg_post_phase(6);
+    if c.bounds.bound() {
+        return Some(c.bounds);
     }
+    if let Some(stream) = c.cur.stream.get() {
+        if !stream.state.is_list {
+            return None;
+        }
+        let mut gids = Vec::new();
+        post_rewind(c);
+        while let Some(g) = sift_next(&mut c.cur) {
+            gids.push(g.gid);
+        }
+        uniform_bounds(c, Some(&gids), 0, gids.len());
+        post_rewind(c);
+    } else if c.resident.score_count() != 0 {
+        let mut handle = None;
+        let bytes = (c.ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
+        let kept = !c.sr.is_null() && !c.uncached && c.ng >= BOUNDS_CACHE_MIN_NG;
+        let bounds = if kept {
+            let Cached { hit, obj, handle: pin } = crate::host::unwrap_or_raise(pg_segcache_get_sr(
+                unsafe { &mut *c.sr },
+                SIFT_SEGCACHE_BOUNDS,
+                c.info.post_off,
+                bytes,
+                c.mcxt,
+            ));
+            let bounds = obj.cast::<CGroupBounds>();
+            handle = pin;
+            if hit {
+                c.bounds = PostingSlice::new(unsafe { opt_slice(bounds, c.ng as usize) });
+                return Some(c.bounds);
+            }
+            bounds
+        } else {
+            host_alloc_arr_checked::<CGroupBounds>(c.mcxt, c.ng as usize, false, true)
+                .as_mut_ptr()
+                .cast::<CGroupBounds>()
+        };
+        let bounds = unsafe { opt_slice_mut(bounds, c.ng as usize) };
+        pg_post_phase(3);
+        let keys_bytes = &c.resident.blob[12..];
+        let keys_ptr = keys_bytes.as_ptr().cast::<u32>();
+        expand_bounds(
+            unsafe { opt_slice(keys_ptr, c.ng as usize) },
+            &c.resident.scores_decoded(),
+            &c.resident.rows,
+            bounds,
+        );
+        if let Some(pin) = handle {
+            pin.ready();
+        }
+        c.bounds = PostingSlice::new(bounds);
+    } else {
+        let (mut lo, mut hi) = (0u32, 0u32);
+        post_rewind(c);
+        if !c.resident.blob.is_empty() && c.info.df > SIFT_SPAN_MIN_DF {
+            (lo, hi) = sift_cur_gid_span(&c.cur);
+        }
+        let (mode, cnt) = post_bounds_span_plan(!c.resident.blob.is_empty(), c.info.df, lo, hi);
+        if mode < 0 {
+            raise_corrupt_blob(&c.info);
+        }
+        if mode > 0 {
+            uniform_bounds(c, None, lo, cnt);
+        } else {
+            let gids = sift_cur_gids(&c.cur, cnt);
+            uniform_bounds(c, Some(&gids), 0, gids.len());
+        }
+        post_rewind(c);
+    }
+    Some(c.bounds)
 }
 pub fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor<'_>) -> bool {
-    unsafe {
-        if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
-            return false;
-        }
-        if (c_ref.info.flags & SIFT_TERM_ALL_TF1) != 0 {
-            return true;
-        }
-        if let Some(stream) = c_ref.cur.stream.get_mut().filter(|s| !s.state.is_list) {
-            let (st, mut host) = stream.parts();
-            return unwrap_or_raise(st.group_all_tf1(&mut host, c_ref.cur.u.gr.i));
-        }
-        c_ref.resident.score_count() != 0
-            && (c_ref.resident.score(c_ref.cur.u.gr.i as usize).flags & SIFT_GS_ALL_TF1) != 0
+    if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
+        return false;
     }
+    if (c_ref.info.flags & SIFT_TERM_ALL_TF1) != 0 {
+        return true;
+    }
+    if let Some(stream) = c_ref.cur.stream.get_mut().filter(|s| !s.state.is_list) {
+        let (st, mut host) = stream.parts();
+        return unwrap_or_raise(st.group_all_tf1(&mut host, unsafe { c_ref.cur.u.gr.i }));
+    }
+    c_ref.resident.score_count() != 0
+        && (c_ref.resident.score(unsafe { c_ref.cur.u.gr.i } as usize).flags & SIFT_GS_ALL_TF1) != 0
 }
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
 fn list_tf_seek(c: &CSiftPostingCursor<'_>, r: u32) -> CTfPos {
-    unsafe {
-        let data = &c.resident;
-        let Ok(pos) =
-            sift_bm25::posting::tf::list_tf_seek(c.next, r, &data.restarts, data.l1(), data.nibbles(), c.info.nnib)
-        else {
-            sift_codec_corrupt(c"tf stream: the L1 bits count more nibbles than the stream holds".as_ptr());
-        };
-        pos
-    }
+    let data = &c.resident;
+    let Ok(pos) =
+        sift_bm25::posting::tf::list_tf_seek(c.next, r, &data.restarts, data.l1(), data.nibbles(), c.info.nnib)
+    else {
+        unsafe { sift_codec_corrupt(c"tf stream: the L1 bits count more nibbles than the stream holds".as_ptr()) };
+    };
+    pos
 }
 fn tf_check_bounds(c: &CSiftPostingCursor<'_>, pos: CTfPos, n: u32) {
-    unsafe {
-        let data = &c.resident;
-        let rc = sift_bm25::posting::tf::tf_check_bounds(
-            data.l1(),
-            data.nibbles(),
-            c.info.nnib,
-            data.escapes().len() as u64,
-            pos,
-            n,
-        );
-        if rc == 1 {
-            sift_codec_corrupt(c"tf stream: a group starts past the nibbles".as_ptr());
-        }
-        if rc == 2 {
-            sift_codec_corrupt(c"tf stream: the nibbles of a group are not inside the stream".as_ptr());
-        }
-        if rc == 3 {
-            sift_codec_corrupt(c"tf stream: the escape bytes of a group are not inside the stream".as_ptr());
-        }
+    let data = &c.resident;
+    let rc = sift_bm25::posting::tf::tf_check_bounds(
+        data.l1(),
+        data.nibbles(),
+        c.info.nnib,
+        data.escapes().len() as u64,
+        pos,
+        n,
+    );
+    if rc == 1 {
+        unsafe { sift_codec_corrupt(c"tf stream: a group starts past the nibbles".as_ptr()) };
+    }
+    if rc == 2 {
+        unsafe { sift_codec_corrupt(c"tf stream: the nibbles of a group are not inside the stream".as_ptr()) };
+    }
+    if rc == 3 {
+        unsafe { sift_codec_corrupt(c"tf stream: the escape bytes of a group are not inside the stream".as_ptr()) };
     }
 }
 fn decode_frequencies(
@@ -229,61 +223,63 @@ fn decode_frequencies(
     tf: &mut [MaybeUninit<u8>],
     is_block: bool,
 ) {
-    unsafe {
-        let base = c.cur.g.base;
-        if c.info.flags & SIFT_TERM_INLINE != 0 {
-            tf[..cnt as usize].write_copy_of_slice(&c.info.inline_tf[(base + off) as usize..][..cnt as usize]);
-            return;
-        }
-        if sift_post_group_all_tf1(c) {
-            tf[..cnt as usize].fill(MaybeUninit::new(1));
-            return;
-        }
-        if u64::from(base) + u64::from(n) > u64::from(c.info.df) {
-            sift_codec_corrupt(c"tf stream: a group lies past the last posting".as_ptr());
-        }
-        if let Some(stream) = c.cur.stream.get_mut() {
-            let (st, mut host) = stream.parts();
-            host.tf = tf;
-            unwrap_or_raise(st.decode_tf_range(
-                &mut host,
-                if st.is_list { 0 } else { c.cur.u.gr.i },
+    let base = c.cur.g.base;
+    if c.info.flags & SIFT_TERM_INLINE != 0 {
+        tf[..cnt as usize].write_copy_of_slice(&c.info.inline_tf[(base + off) as usize..][..cnt as usize]);
+        return;
+    }
+    if sift_post_group_all_tf1(c) {
+        tf[..cnt as usize].fill(MaybeUninit::new(1));
+        return;
+    }
+    if u64::from(base) + u64::from(n) > u64::from(c.info.df) {
+        unsafe { sift_codec_corrupt(c"tf stream: a group lies past the last posting".as_ptr()) };
+    }
+    if let Some(stream) = c.cur.stream.get_mut() {
+        let (st, mut host) = stream.parts();
+        host.tf = tf;
+        unwrap_or_raise(st.decode_tf_range(
+            &mut host,
+            if st.is_list { 0 } else { unsafe { c.cur.u.gr.i } },
+            base,
+            n,
+            off,
+            cnt,
+            is_block,
+        ));
+        return;
+    }
+    let mut pos = if c.resident.score_count() == 0 {
+        list_tf_seek(c, base + off)
+    } else {
+        let place = unsafe { c.cur.u.gr.i };
+        let gs = c.resident.score(place as usize);
+        if is_block {
+            let data = &c.resident;
+            let Ok(pos) = grouped_block_tf_seek(
                 base,
                 n,
                 off,
-                cnt,
-                is_block,
-            ));
-            return;
-        }
-        let mut pos = if c.resident.score_count() == 0 {
-            list_tf_seek(c, base + off)
-        } else {
-            let place = c.cur.u.gr.i;
-            let gs = c.resident.score(place as usize);
-            if is_block {
-                let data = &c.resident;
-                let Ok(pos) = grouped_block_tf_seek(
-                    base,
-                    n,
-                    off,
-                    &gs,
-                    place,
-                    data.checkpoints.as_chunks().0,
-                    data.l1(),
-                    data.nibbles(),
-                    c.info.nnib,
-                ) else {
-                    sift_codec_corrupt(c"tf stream: the nibbles before a block are not inside the stream".as_ptr());
+                &gs,
+                place,
+                data.checkpoints.as_chunks().0,
+                data.l1(),
+                data.nibbles(),
+                c.info.nnib,
+            ) else {
+                unsafe {
+                    sift_codec_corrupt(c"tf stream: the nibbles before a block are not inside the stream".as_ptr())
                 };
-                pos
-            } else {
-                CTfPos { rank: base, nib: gs.nib_base, esc: gs.esc_base }
-            }
-        };
-        tf_check_bounds(c, pos, cnt);
-        pg_post_stat(if is_block { 10 } else { 11 }, 1);
-        pg_post_stat(12, u64::from(cnt));
+            };
+            pos
+        } else {
+            CTfPos { rank: base, nib: gs.nib_base, esc: gs.esc_base }
+        }
+    };
+    tf_check_bounds(c, pos, cnt);
+    pg_post_stat(if is_block { 10 } else { 11 }, 1);
+    pg_post_stat(12, u64::from(cnt));
+    unsafe {
         let k = &*sift_kern.load(Ordering::Relaxed);
         (k.tf_decode)(
             tf.as_mut_ptr().cast(),
@@ -293,9 +289,9 @@ fn decode_frequencies(
             ptr::from_mut(&mut pos).cast(),
             cnt,
         );
-        if !is_block || c.resident.score_count() == 0 {
-            c.next = pos;
-        }
+    }
+    if !is_block || c.resident.score_count() == 0 {
+        c.next = pos;
     }
 }
 pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor<'_>, tf: *mut u8) {

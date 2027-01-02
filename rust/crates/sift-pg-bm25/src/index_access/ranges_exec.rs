@@ -110,52 +110,49 @@ fn rwrite_terms(
     rw: &mut CSiftSegmentWriter<'_>,
     budget: usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rinfo = sh.ranges()?;
-        if !(0..rinfo.nranges).contains(&i) {
-            Err(SiftError::invariant(format!("range {i} of {}", rinfo.nranges)))?
-        }
-        let BuildStorage { cut_ptr: cuts, seg_ptr, .. } = sh.storage();
-        let lo = if i > 0 { cuts.add((i - 1) as usize) } else { ptr::null() };
-        let hi = if i < rinfo.nranges - 1 { cuts.add(i as usize) } else { ptr::null() };
-        count_visit(VISIT_WRITE_TERMS);
-        if rinfo.nsegs == 0 {
-            let starts_ref = sh.run_starts()?;
-            let mut nm = [0u8; 48];
-            let off_sp = RunSpool::open(sh.files(), fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref)?;
-            let nruns = rinfo.nruns as usize;
-            let nb = nruns * size_of::<u64>();
-            let st_raw = alloc_typed::<u64>(None, nruns, false, false)?.as_mut_ptr().cast::<u64>();
-            let mut rs = Vec::with_capacity(nruns);
-            off_sp.seek((i as u64) * (nb as u64))?;
-            off_sp.read(crate::guard::opt_slice_mut(st_raw.cast(), nb))?;
-            drop(off_sp);
-            sh.test_step(TestStep::StartBytes { range: i, bytes: nb as u64 })?;
-            for k in 0..nruns {
-                let rr = host_alloc_zero_checked::<CSiftRun>(None).as_mut_ptr().cast::<CSiftRun>();
-                let file = sh.run(k)?;
-                let run = &mut *rr;
-                run.files = sh.files();
-                run.worker = file.worker;
-                run.id = file.id;
-                run.storage = file.storage;
-                rs.push(run);
-            }
-            sift_runs_write_range(&mut rs, budget, opt_slice(st_raw, nruns), lo.as_ref(), hi.as_ref(), rw)?;
-            return Ok(());
-        }
-        let seg_entries = seg_ptr;
-        let cxt = pg_mcxt_current();
-        let mut segs = Vec::with_capacity(rinfo.nsegs as usize);
-        for entry in opt_slice(seg_entries, rinfo.nsegs as usize) {
-            segs.push(open_segment(idx, entry, &*cxt, true)?);
-        }
-        let result = sift_segs_write_range(&mut segs, budget, lo.as_ref(), hi.as_ref(), rw);
-        for seg in segs {
-            sift_seg_close(seg);
-        }
-        result?;
+    let rinfo = sh.ranges()?;
+    if !(0..rinfo.nranges).contains(&i) {
+        Err(SiftError::invariant(format!("range {i} of {}", rinfo.nranges)))?
     }
+    let BuildStorage { cut_ptr: cuts, seg_ptr, .. } = sh.storage();
+    let lo = if i > 0 { unsafe { cuts.add((i - 1) as usize).as_ref() } } else { None };
+    let hi = if i < rinfo.nranges - 1 { unsafe { cuts.add(i as usize).as_ref() } } else { None };
+    count_visit(VISIT_WRITE_TERMS);
+    if rinfo.nsegs == 0 {
+        let starts_ref = sh.run_starts()?;
+        let mut nm = [0u8; 48];
+        let off_sp = RunSpool::open(sh.files(), fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref)?;
+        let nruns = rinfo.nruns as usize;
+        let nb = nruns * size_of::<u64>();
+        let st_raw = alloc_typed::<u64>(None, nruns, false, false)?.as_mut_ptr().cast::<u64>();
+        let mut rs = Vec::with_capacity(nruns);
+        off_sp.seek((i as u64) * (nb as u64))?;
+        off_sp.read(unsafe { crate::guard::opt_slice_mut(st_raw.cast(), nb) })?;
+        drop(off_sp);
+        sh.test_step(TestStep::StartBytes { range: i, bytes: nb as u64 })?;
+        for k in 0..nruns {
+            let rr = host_alloc_zero_checked::<CSiftRun>(None).as_mut_ptr().cast::<CSiftRun>();
+            let file = sh.run(k)?;
+            let run = unsafe { &mut *rr };
+            run.files = sh.files();
+            run.worker = file.worker;
+            run.id = file.id;
+            run.storage = file.storage;
+            rs.push(run);
+        }
+        sift_runs_write_range(&mut rs, budget, unsafe { opt_slice(st_raw, nruns) }, lo, hi, rw)?;
+        return Ok(());
+    }
+    let cxt = unsafe { &*pg_mcxt_current() };
+    let mut segs = Vec::with_capacity(rinfo.nsegs as usize);
+    for entry in unsafe { opt_slice(seg_ptr, rinfo.nsegs as usize) } {
+        segs.push(open_segment(idx, entry, cxt, true)?);
+    }
+    let result = sift_segs_write_range(&mut segs, budget, lo, hi, rw);
+    for seg in segs {
+        sift_seg_close(seg);
+    }
+    result?;
     Ok(())
 }
 pub(crate) fn ranges_write_one_rs(
@@ -165,116 +162,102 @@ pub(crate) fn ranges_write_one_rs(
     i: c_int,
     budget: usize,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
-            Ok({
-                let (cx, old) = mcxt_enter_small(c"sift range")?;
-                let BuildStorage { ref_p, f21, .. } = sh.storage();
-                let files = sh.files();
-                let mut post = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, i, 'p'))?;
-                let ent = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, i, 'e'))?;
-                let rw = sift_segw_begin_range(post.begin_stream()?, &ent, &*ref_p.cast(), cx, f21)?;
-                sift_segw_spool(rw, sift_merge_term_bytes(budget));
-                rwrite_terms(sh, idx, i, rw, budget)?;
-                let files = RangeFiles {
-                    terms: sift_segw_range_terms(rw),
-                    worker_postings: sift_segw_range_postings(rw),
-                    postings: post.export()?,
-                    entries: ent.export()?,
-                };
-                unwrap_or_raise(sh.finish_range(i, files));
-                pg_mem_sample();
-                drop(old);
-                pg_mcxt_delete(Some(cx));
-            })
-        })
-        .flatten()
-    }
+    crate::host::guarded(|| -> Result<_, sift_host::SiftError> {
+        let (cx, old) = mcxt_enter_small(c"sift range")?;
+        let BuildStorage { ref_p, f21, .. } = sh.storage();
+        let files = sh.files();
+        let mut post = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, i, 'p'))?;
+        let ent = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, i, 'e'))?;
+        let rw = sift_segw_begin_range(post.begin_stream()?, &ent, unsafe { &*ref_p.cast() }, cx, f21)?;
+        sift_segw_spool(rw, sift_merge_term_bytes(budget));
+        rwrite_terms(sh, idx, i, rw, budget)?;
+        let files = RangeFiles {
+            terms: sift_segw_range_terms(rw),
+            worker_postings: sift_segw_range_postings(rw),
+            postings: post.export()?,
+            entries: ent.export()?,
+        };
+        unwrap_or_raise(sh.finish_range(i, files));
+        pg_mem_sample();
+        drop(old);
+        pg_mcxt_delete(Some(cx));
+        Ok(())
+    })
 }
 pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
-            Ok({
-                let (cx, old) = mcxt_enter_small(c"sift range fst")?;
-                let files = sh.files();
-                let mut out = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, 0, 'f'))?;
-                let stream = out.begin_stream()?;
-                let mut fst = FstStream::new()?;
-                let rinfo = unwrap_or_raise(sh.ranges());
-                let nr = if rinfo.seg_gen == g { rinfo.nranges } else { 0 };
-                let mut ord = 0u64;
-                for i in 0..nr {
-                    unwrap_or_raise(sh.wait(Wait::Range(i)));
-                    let RangeFiles { entries: er, terms: nterms, .. } = unwrap_or_raise(sh.range(i));
-                    let ent = RunSpool::open(files, fmt_rfile(&mut [0; 48], g, i, 'e'), er)?;
-                    for j in 0..nterms {
-                        let mut term = [0u8; SIFT_MAX_TERM_BYTES];
-                        let (l, info) = sift_segw_range_entry(&ent, &mut term)?;
-                        fst.add(&term[..l as usize], ord / (sift_bm25::dict::SIFT_DICT_BLOCK as u64), |chunk| {
-                            crate::seg_abi::seg_sw_write(stream, chunk)
-                        })?;
-                        ord += 1;
-                        if ord == 1 {
-                            unwrap_or_raise(sh.test_step(TestStep::DictionaryProgress));
-                        }
-                        if (info.flags & (SIFT_TERM_INLINE | SIFT_TERM_POS)) == (SIFT_TERM_INLINE | SIFT_TERM_POS) {
-                            ent.skip(info.pos_len as usize)?;
-                        }
-                        if (j & 1023) == 0 {
-                            unwrap_or_raise(check_interrupts_err());
-                        }
-                    }
-                    rclose_ent(sh, g, i, ent)?;
+    crate::host::guarded(|| -> Result<_, sift_host::SiftError> {
+        let (cx, old) = mcxt_enter_small(c"sift range fst")?;
+        let files = sh.files();
+        let mut out = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, 0, 'f'))?;
+        let stream = out.begin_stream()?;
+        let mut fst = FstStream::new()?;
+        let rinfo = unwrap_or_raise(sh.ranges());
+        let nr = if rinfo.seg_gen == g { rinfo.nranges } else { 0 };
+        let mut ord = 0u64;
+        for i in 0..nr {
+            unwrap_or_raise(sh.wait(Wait::Range(i)));
+            let RangeFiles { entries: er, terms: nterms, .. } = unwrap_or_raise(sh.range(i));
+            let ent = RunSpool::open(files, fmt_rfile(&mut [0; 48], g, i, 'e'), er)?;
+            for j in 0..nterms {
+                let mut term = [0u8; SIFT_MAX_TERM_BYTES];
+                let (l, info) = sift_segw_range_entry(&ent, &mut term)?;
+                fst.add(&term[..l as usize], ord / (sift_bm25::dict::SIFT_DICT_BLOCK as u64), |chunk| {
+                    crate::seg_abi::seg_sw_write(stream, chunk)
+                })?;
+                ord += 1;
+                if ord == 1 {
+                    unwrap_or_raise(sh.test_step(TestStep::DictionaryProgress));
                 }
-                let est = fst.estimate();
-                fst.finish(|chunk| crate::seg_abi::seg_sw_write(stream, chunk))?;
-                unwrap_or_raise(sh.set_dictionary(out.export()?, est));
-                drop(old);
-                pg_mcxt_delete(Some(cx));
-                unwrap_or_raise(sh.finish_dictionary());
-            })
-        })
-        .flatten()
-    }
+                if (info.flags & (SIFT_TERM_INLINE | SIFT_TERM_POS)) == (SIFT_TERM_INLINE | SIFT_TERM_POS) {
+                    ent.skip(info.pos_len as usize)?;
+                }
+                if (j & 1023) == 0 {
+                    unwrap_or_raise(check_interrupts_err());
+                }
+            }
+            rclose_ent(sh, g, i, ent)?;
+        }
+        let est = fst.estimate();
+        fst.finish(|chunk| crate::seg_abi::seg_sw_write(stream, chunk))?;
+        unwrap_or_raise(sh.set_dictionary(out.export()?, est));
+        drop(old);
+        pg_mcxt_delete(Some(cx));
+        unwrap_or_raise(sh.finish_dictionary());
+        Ok(())
+    })
 }
 pub(crate) fn ranges_stream_worker_rs(sh: &BuildShare, idx: &HostRel, seg: &DsmSegment) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
-            Ok({
-                let rinfo = unwrap_or_raise(sh.ranges());
-                let BuildStorage { ref_p, f21, .. } = sh.storage();
-                let mq = guarded_call(|| attach_queue(sh, QueueEndpoint::Sender { segment: seg }))??;
-                let snd = RefCell::new(RangeSend { mq, used: 0, buf: [0u8; RANGE_MESSAGE_BYTES] });
-                for i in (rinfo.worker_num..rinfo.nranges).step_by(rinfo.writers.max(1) as usize) {
-                    let (cx, old) = mcxt_enter_small(c"sift resident range")?;
-                    let stream = sift_sw_begin_emit(Some(rsend_bytes_entry), ptr::from_ref(&snd).cast_mut().cast());
-                    let rw = sift_segw_begin_range(&mut *stream, &snd, &*ref_p.cast(), cx, f21)?;
-                    rwrite_terms(sh, idx, i, rw, rinfo.writer_mem)?;
-                    snd.write_bytes(&[0])?;
-                    if snd.borrow().used > 0 {
-                        rsend_flush(&mut snd.borrow_mut())?;
-                    }
-                    drop(old);
-                    pg_mcxt_delete(Some(cx));
-                }
-                snd.into_inner().mq.detach()?;
-                unwrap_or_raise(sh.finish_stream());
-            })
-        })
-        .flatten()
-    }
+    crate::host::guarded(|| -> Result<_, sift_host::SiftError> {
+        let rinfo = unwrap_or_raise(sh.ranges());
+        let BuildStorage { ref_p, f21, .. } = sh.storage();
+        let mq = guarded_call(|| attach_queue(sh, QueueEndpoint::Sender { segment: seg }))??;
+        let snd = RefCell::new(RangeSend { mq, used: 0, buf: [0u8; RANGE_MESSAGE_BYTES] });
+        for i in (rinfo.worker_num..rinfo.nranges).step_by(rinfo.writers.max(1) as usize) {
+            let (cx, old) = mcxt_enter_small(c"sift resident range")?;
+            let stream = unsafe { sift_sw_begin_emit(Some(rsend_bytes_entry), ptr::from_ref(&snd).cast_mut().cast()) };
+            let rw = sift_segw_begin_range(unsafe { &mut *stream }, &snd, unsafe { &*ref_p.cast() }, cx, f21)?;
+            rwrite_terms(sh, idx, i, rw, rinfo.writer_mem)?;
+            snd.write_bytes(&[0])?;
+            if snd.borrow().used > 0 {
+                rsend_flush(&mut snd.borrow_mut())?;
+            }
+            drop(old);
+            pg_mcxt_delete(Some(cx));
+        }
+        snd.into_inner().mq.detach()?;
+        unwrap_or_raise(sh.finish_stream());
+        Ok(())
+    })
 }
 pub(crate) fn ranges_stitch_plan_fits_rs(sh: &BuildShare) -> Result<bool, SiftError> {
-    unsafe {
-        let rinfo = sh.ranges()?;
-        let BuildStorage { seg_ptr, budget, .. } = sh.storage();
-        let mut plan = CSegReadPlan::default();
-        let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
-        for i in 0..(rinfo.nsegs as usize) {
-            sift_seg_read_plan_add(&mut plan, &*seg_ptr.add(i));
-        }
-        Ok(sift_seg_read_plan_fits(&plan, cand))
+    let rinfo = sh.ranges()?;
+    let BuildStorage { seg_ptr, budget, .. } = sh.storage();
+    let mut plan = CSegReadPlan::default();
+    let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
+    for seg in unsafe { opt_slice(seg_ptr, rinfo.nsegs as usize) } {
+        sift_seg_read_plan_add(&mut plan, seg);
     }
+    Ok(sift_seg_read_plan_fits(&plan, cand))
 }
 pub(crate) fn ranges_stitch_one_rs(
     sh: &BuildShare,
@@ -282,28 +265,23 @@ pub(crate) fn ranges_stitch_one_rs(
     g: c_int,
     i: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
-            Ok({
-                let rinfo = unwrap_or_raise(sh.ranges());
-                let BuildStorage { ref_p, .. } = sh.storage();
-                let RangeFiles { postings: pr, entries: er, terms: nterms, worker_postings } =
-                    unwrap_or_raise(sh.range(i));
-                let files = sh.files();
-                let mut pnm = [0u8; 48];
-                let post = RunSpool::open(files, fmt_rfile(&mut pnm, g, i, 'p'), pr)?;
-                let ent = RunSpool::open(files, fmt_rfile(&mut [0; 48], g, i, 'e'), er)?;
-                if rinfo.nsegs > 0 && i == 0 {
-                    unwrap_or_raise(sh.test_step(TestStep::MergeSpill));
-                }
-                sift_segw_adopt_range(writer, post, &ent, nterms, &*ref_p.cast())?;
-                unwrap_or_raise(sh.test_step(TestStep::Postings(worker_postings)));
-                rclose_ent(sh, g, i, ent)?;
-                unwrap_or_raise(files.delete(fmt_rfile(&mut pnm, g, i, 'p'), pr));
-            })
-        })
-        .flatten()
-    }
+    crate::host::guarded(|| -> Result<_, sift_host::SiftError> {
+        let rinfo = unwrap_or_raise(sh.ranges());
+        let BuildStorage { ref_p, .. } = sh.storage();
+        let RangeFiles { postings: pr, entries: er, terms: nterms, worker_postings } = unwrap_or_raise(sh.range(i));
+        let files = sh.files();
+        let mut pnm = [0u8; 48];
+        let post = RunSpool::open(files, fmt_rfile(&mut pnm, g, i, 'p'), pr)?;
+        let ent = RunSpool::open(files, fmt_rfile(&mut [0; 48], g, i, 'e'), er)?;
+        if rinfo.nsegs > 0 && i == 0 {
+            unwrap_or_raise(sh.test_step(TestStep::MergeSpill));
+        }
+        sift_segw_adopt_range(writer, post, &ent, nterms, unsafe { &*ref_p.cast() })?;
+        unwrap_or_raise(sh.test_step(TestStep::Postings(worker_postings)));
+        rclose_ent(sh, g, i, ent)?;
+        unwrap_or_raise(files.delete(fmt_rfile(&mut pnm, g, i, 'p'), pr));
+        Ok(())
+    })
 }
 pub(crate) fn ranges_stitch_finish_rs(
     sh: &BuildShare,
@@ -337,37 +315,31 @@ pub(crate) fn ranges_prepare_write_rs(
     writer_mem: usize,
     sref: &CSiftScoreRef,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let rinfo = unwrap_or_raise(sh.ranges());
-            let BuildStorage { cut_ptr, npart, .. } = sh.storage();
-            let knob = test_setting(KNOB_RANGE_BYTES);
-            let min_bytes = if knob > 0 { knob as u64 } else { RANGE_BYTES };
-            let target = (MAX_RANGES as c_int).min(RANGES_PER_PARTICIPANT * if spool { npart } else { writers });
-            let mut pl = <CSiftRunPlan as sift_pg_base::zero::FromZeros>::new_zeroed();
+    guarded_call(|| {
+        let rinfo = unwrap_or_raise(sh.ranges());
+        let BuildStorage { cut_ptr, npart, .. } = sh.storage();
+        let knob = test_setting(KNOB_RANGE_BYTES);
+        let min_bytes = if knob > 0 { knob as u64 } else { RANGE_BYTES };
+        let target = (MAX_RANGES as c_int).min(RANGES_PER_PARTICIPANT * if spool { npart } else { writers });
+        let mut pl = <CSiftRunPlan as sift_pg_base::zero::FromZeros>::new_zeroed();
 
-            let mut nm = [0u8; 48];
-            let nc = sift_runs_cuts(
-                rs,
-                min_bytes,
-                target,
-                &mut pl,
-                fmt_rfile(&mut nm, rinfo.seg_gen + 1, 0, 's'),
-                crate::guard::opt_slice_mut(cut_ptr, target.saturating_sub(1).max(0) as usize),
-            );
-            #[cfg(feature = "testing")]
-            LAST_RUN_PLAN.with(|c| *c.borrow_mut() = Some(pl));
-            if nc > 0 {
-                for (i, run) in rs.iter().enumerate() {
-                    let CSiftRun { worker, id, storage, .. } = **run;
-                    unwrap_or_raise(sh.set_run(i, RunFile { worker, id, storage }));
-                }
-                unwrap_or_raise(sh.set_run_starts(pl.starts));
-                unwrap_or_raise(sh.plan(rs.len(), 0, writer_mem, sref));
+        let mut nm = [0u8; 48];
+        let nc =
+            sift_runs_cuts(rs, min_bytes, target, &mut pl, fmt_rfile(&mut nm, rinfo.seg_gen + 1, 0, 's'), unsafe {
+                crate::guard::opt_slice_mut(cut_ptr, target.saturating_sub(1).max(0) as usize)
+            });
+        #[cfg(feature = "testing")]
+        LAST_RUN_PLAN.with(|c| *c.borrow_mut() = Some(pl));
+        if nc > 0 {
+            for (i, run) in rs.iter().enumerate() {
+                let CSiftRun { worker, id, storage, .. } = **run;
+                unwrap_or_raise(sh.set_run(i, RunFile { worker, id, storage }));
             }
-            nc
-        })
-    }
+            unwrap_or_raise(sh.set_run_starts(pl.starts));
+            unwrap_or_raise(sh.plan(rs.len(), 0, writer_mem, sref));
+        }
+        nc
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ranges_exec_write_rs(

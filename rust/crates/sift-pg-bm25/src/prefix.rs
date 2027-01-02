@@ -185,76 +185,72 @@ fn union_spill_start(u: &mut UnionCtx<'_>) -> Result<(), SiftError> {
 }
 fn union_postings(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<(), SiftError> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
-    unsafe {
-        if (info.flags & SIFT_TERM_INLINE) != 0 {
-            if !u.spilled && !u.direct() && (u.total + u64::from(info.df)) * 4 > u.budget {
-                union_spill_start(u)?;
-            }
-            for i in 0..(info.df as usize) {
-                let key = info.inline_keys[i];
-                let gid = gid_of(key);
-                let tf = if u.scoring { info.inline_tf[i] } else { 1 };
-                u.check_key(gid, key)?;
-                if gid < u.from || gid > u.to {
-                    continue;
-                }
-                if u.spilled {
-                    let rec = SpillRec { gid, val: (slot_of(key) << 8) | u32::from(tf) };
-                    let pidx = ((gid - u.from) / u.width) as usize;
-                    spill_write(&mut u.parts[pidx], &[rec])?;
-                } else {
-                    u.add_posting(gid, key, tf)?;
-                }
-            }
-            return Ok(());
+    if (info.flags & SIFT_TERM_INLINE) != 0 {
+        if !u.spilled && !u.direct() && (u.total + u64::from(info.df)) * 4 > u.budget {
+            union_spill_start(u)?;
         }
-        let pc = seg_post_open(u.seg, info, Some(u.tcxt), false);
-        seg_sr_unlock(&mut u.seg.sr);
-        let cur = crate::posting_api::sift_post_cursor(pc);
-        let mut group = cur_seek(&mut *cur, u.from);
-        while let Some(g) = group.filter(|g| g.gid <= u.to) {
-            let n = u64::from(crate::chunk::sift_grp_count(g) as u32);
-            check_interrupts_err()?;
-            if !u.spilled && !u.direct() && (u.total + n) * 4 > u.budget {
-                union_spill_start(u)?;
-            }
-            let need = (n as usize).max(256);
-            if u.tids.len() < need {
-                u.tids.resize(need, 0);
-                u.tf.resize(need + SIFT_KERN_PAD, 0);
-            }
-            let k = crate::chunk::sift_grp_tids(
-                g,
-                None,
-                sift_pg_base::guard::opt_slice_mut(u.tids.as_mut_ptr().cast(), u.tids.len()),
-            ) as usize;
-            if u.scoring {
-                sift_post_group_tf(pc, u.tf.as_mut_ptr());
+        for i in 0..(info.df as usize) {
+            let key = info.inline_keys[i];
+            let gid = gid_of(key);
+            let tf = if u.scoring { info.inline_tf[i] } else { 1 };
+            u.check_key(gid, key)?;
+            if gid < u.from || gid > u.to {
+                continue;
             }
             if u.spilled {
-                u.check_key(g.gid, 1)?;
-                let pidx = ((g.gid - u.from) / u.width) as usize;
-                for j in (0..k).step_by(SPILL_IO_CAP) {
-                    let m = (k - j).min(SPILL_IO_CAP);
-                    for (r, slot) in buf.iter_mut().enumerate().take(m) {
-                        let key = u.tids[j + r];
-                        let tf = if u.scoring { u.tf[j + r] } else { 1 };
-                        u.check_key(g.gid, key)?;
-                        *slot = SpillRec { gid: g.gid, val: (slot_of(key) << 8) | u32::from(tf) };
-                    }
-                    spill_write(&mut u.parts[pidx], &buf[..m])?;
-                }
+                let rec = SpillRec { gid, val: (slot_of(key) << 8) | u32::from(tf) };
+                let pidx = ((gid - u.from) / u.width) as usize;
+                spill_write(&mut u.parts[pidx], &[rec])?;
             } else {
-                for j in 0..k {
-                    let key = u.tids[j];
-                    let tf = if u.scoring { u.tf[j] } else { 1 };
-                    u.add_posting(g.gid, key, tf)?;
-                }
+                u.add_posting(gid, key, tf)?;
             }
-            group = cur_next(&mut *cur);
         }
-        pg_mcxt_reset(Some(u.tcxt));
+        return Ok(());
     }
+    let pc = seg_post_open(u.seg, info, Some(u.tcxt), false);
+    seg_sr_unlock(&mut u.seg.sr);
+    let cur = unsafe { &mut *crate::posting_api::sift_post_cursor(pc) };
+    let mut group = cur_seek(cur, u.from);
+    while let Some(g) = group.filter(|g| g.gid <= u.to) {
+        let n = u64::from(crate::chunk::sift_grp_count(g) as u32);
+        check_interrupts_err()?;
+        if !u.spilled && !u.direct() && (u.total + n) * 4 > u.budget {
+            union_spill_start(u)?;
+        }
+        let need = (n as usize).max(256);
+        if u.tids.len() < need {
+            u.tids.resize(need, 0);
+            u.tf.resize(need + SIFT_KERN_PAD, 0);
+        }
+        let k = crate::chunk::sift_grp_tids(g, None, unsafe {
+            sift_pg_base::guard::opt_slice_mut(u.tids.as_mut_ptr().cast(), u.tids.len())
+        }) as usize;
+        if u.scoring {
+            unsafe { sift_post_group_tf(pc, u.tf.as_mut_ptr()) };
+        }
+        if u.spilled {
+            u.check_key(g.gid, 1)?;
+            let pidx = ((g.gid - u.from) / u.width) as usize;
+            for j in (0..k).step_by(SPILL_IO_CAP) {
+                let m = (k - j).min(SPILL_IO_CAP);
+                for (r, slot) in buf.iter_mut().enumerate().take(m) {
+                    let key = u.tids[j + r];
+                    let tf = if u.scoring { u.tf[j + r] } else { 1 };
+                    u.check_key(g.gid, key)?;
+                    *slot = SpillRec { gid: g.gid, val: (slot_of(key) << 8) | u32::from(tf) };
+                }
+                spill_write(&mut u.parts[pidx], &buf[..m])?;
+            }
+        } else {
+            for j in 0..k {
+                let key = u.tids[j];
+                let tf = if u.scoring { u.tf[j] } else { 1 };
+                u.add_posting(g.gid, key, tf)?;
+            }
+        }
+        group = cur_next(cur);
+    }
+    pg_mcxt_reset(Some(u.tcxt));
     Ok(())
 }
 fn union_term(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<bool, SiftError> {
@@ -502,85 +498,83 @@ pub(crate) fn build_union<'a>(
     mcxt: Option<&'a sift_abi::HostMemCtx>,
     info: &mut SiftTermInfo,
 ) -> Result<(Option<&'a [u8]>, u8, u64), SiftError> {
-    unsafe {
-        let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)?;
-        let tcxt = match mcxt_create(Some(cx), c"sift prefix term", false) {
-            Ok(t) => t,
-            Err(e) => {
-                pg_mcxt_delete(Some(cx));
-                return Err(e);
+    let cx = unsafe { mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)? };
+    let tcxt = match mcxt_create(Some(cx), c"sift prefix term", false) {
+        Ok(t) => t,
+        Err(e) => {
+            pg_mcxt_delete(Some(cx));
+            return Err(e);
+        }
+    };
+    *info = sift_pg_base::zero::FromZeros::new_zeroed();
+    let nfields = match seg_nfields_rs(seg) {
+        Ok(v) => v,
+        Err(e) => {
+            pg_mcxt_delete(Some(cx));
+            return Err(e);
+        }
+    };
+    let field = match m.bounds().0.first() {
+        Some(&b) if sift_field_term(b, nfields.max(0) as usize) => c_int::from(b - SIFT_FIELD_BASE) + 1,
+        _ => 0,
+    };
+    let dictionary = unsafe { &mut *seg.dict };
+    let mut u = UnionCtx {
+        seg,
+        scoring,
+        min_bound: min_bound.clamp(0, 255) as u8,
+        left_out: 0,
+        cx,
+        tcxt,
+        sb: BTreeMap::new(),
+        total: 0,
+        writer: None,
+        field,
+        rf,
+        budget: eval_prefix_budget(),
+        from: sb_lo,
+        to: sb_hi,
+        acc: Vec::new(),
+        dirty: [0; (1 << SLOT_BITS) / 64 / 64],
+        spilled: false,
+        nterms: 0,
+        parts: Vec::new(),
+        width: 0,
+        tids: Vec::new(),
+        tf: Vec::new(),
+        keys: Vec::new(),
+        mtf: Vec::new(),
+        dl: Vec::new(),
+    };
+    let res = (|| -> Result<_, SiftError> {
+        eval_prefix_stat(STAT_PASSES, 1);
+        eval_prefix_stat(STAT_DICT_SCANS, 1);
+        let scanned = dictionary.scan_matcher(m, |_, info| union_term(&mut u, info));
+        seg_sr_release(&mut u.seg.sr);
+        scanned?;
+        if !u.direct() && !u.spilled {
+            eval_prefix_stat(STAT_PEAK, u.total);
+        }
+        if u.spilled {
+            let parts = core::mem::take(&mut u.parts);
+            union_emit_parts(&mut u, parts)?;
+        } else if u.direct() {
+            union_emit(&mut u, sb_lo)?;
+        } else {
+            for gid in sb_lo..=sb_hi {
+                union_emit(&mut u, gid)?;
             }
+        }
+        let blob = match &mut u.writer {
+            Some(writer) => writer.end_term_mem(info, mcxt)?,
+            None => None,
         };
-        *info = sift_pg_base::zero::FromZeros::new_zeroed();
-        let nfields = match seg_nfields_rs(seg) {
-            Ok(v) => v,
-            Err(e) => {
-                pg_mcxt_delete(Some(cx));
-                return Err(e);
-            }
-        };
-        let field = match m.bounds().0.first() {
-            Some(&b) if sift_field_term(b, nfields.max(0) as usize) => c_int::from(b - SIFT_FIELD_BASE) + 1,
-            _ => 0,
-        };
-        let dictionary = &mut *seg.dict;
-        let mut u = UnionCtx {
-            seg,
-            scoring,
-            min_bound: min_bound.clamp(0, 255) as u8,
-            left_out: 0,
-            cx: cx,
-            tcxt: tcxt,
-            sb: BTreeMap::new(),
-            total: 0,
-            writer: None,
-            field,
-            rf,
-            budget: eval_prefix_budget(),
-            from: sb_lo,
-            to: sb_hi,
-            acc: Vec::new(),
-            dirty: [0; (1 << SLOT_BITS) / 64 / 64],
-            spilled: false,
-            nterms: 0,
-            parts: Vec::new(),
-            width: 0,
-            tids: Vec::new(),
-            tf: Vec::new(),
-            keys: Vec::new(),
-            mtf: Vec::new(),
-            dl: Vec::new(),
-        };
-        let res = (|| -> Result<_, SiftError> {
-            eval_prefix_stat(STAT_PASSES, 1);
-            eval_prefix_stat(STAT_DICT_SCANS, 1);
-            let scanned = dictionary.scan_matcher(m, |_, info| union_term(&mut u, info));
-            seg_sr_release(&mut u.seg.sr);
-            scanned?;
-            if !u.direct() && !u.spilled {
-                eval_prefix_stat(STAT_PEAK, u.total);
-            }
-            if u.spilled {
-                let parts = core::mem::take(&mut u.parts);
-                union_emit_parts(&mut u, parts)?;
-            } else if u.direct() {
-                union_emit(&mut u, sb_lo)?;
-            } else {
-                for gid in sb_lo..=sb_hi {
-                    union_emit(&mut u, gid)?;
-                }
-            }
-            let blob = match &mut u.writer {
-                Some(writer) => writer.end_term_mem(info, mcxt)?,
-                None => None,
-            };
-            info.ldf = info.df;
-            info.slot = -1;
-            Ok((blob, u.left_out, u.nterms))
-        })();
-        spill_close_all(&mut u.parts);
-        drop(u);
-        pg_mcxt_delete(Some(cx));
-        res
-    }
+        info.ldf = info.df;
+        info.slot = -1;
+        Ok((blob, u.left_out, u.nterms))
+    })();
+    spill_close_all(&mut u.parts);
+    drop(u);
+    pg_mcxt_delete(Some(cx));
+    res
 }

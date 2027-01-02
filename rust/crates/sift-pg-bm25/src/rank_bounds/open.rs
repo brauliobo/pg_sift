@@ -230,103 +230,95 @@ fn rank_open_seg(r: &mut Ranker<'_>, s: usize) -> Result<(), SiftError> {
     Ok(())
 }
 fn choose_mode_fast(r: &Ranker<'_>) -> c_int {
-    unsafe {
-        let forced = rank_test_mode();
-        if forced >= 0 {
-            return forced;
-        }
-        let p = &*r.plan;
-        let nl = p.nleaves.max(0) as usize;
-        let ns = p.segments.len();
-        let leaves = opt_slice(p.leaves, nl);
-        let leaf_sbs = |leaf: usize| -> u64 {
-            let nterms = opt_slice(leaves[leaf].nterms, ns);
-            let mut n = 0u64;
-            for (s, &nt) in nterms.iter().enumerate() {
-                if r.seg[s].root.get().is_some() {
-                    for j in 0..(nt as usize) {
-                        n += r.seg[s].term[r.seg[s].first[leaf] + j].ngb.max(0) as u64;
-                    }
-                }
-            }
-            n
-        };
-        let mut nscoring: c_int = 0;
-        let mut nrequired: c_int = 0;
-        let mut sum = 0u64;
-        let mut required_min = u64::MAX;
-        let mut hi = 0.0f32;
-        let mut lo = f32::INFINITY;
-        for (i, l) in leaves.iter().enumerate() {
-            if l.scoring {
-                nscoring += 1;
-                sum += leaf_sbs(i);
-                let mut gmax = 0.0f32;
-                for seg in &r.seg[..ns] {
-                    if seg.root.get().is_some() && seg.lmax[i] > gmax {
-                        gmax = seg.lmax[i];
-                    }
-                }
-                if gmax > hi {
-                    hi = gmax;
-                }
-                if gmax < lo {
-                    lo = gmax;
-                }
-            }
-        }
-        let root = &*p.root;
-        if root.kind == EN_AND {
-            for &ch_ptr in opt_slice(root.child, root.nchild.max(0) as usize) {
-                let ch = &*ch_ptr;
-                if ch.kind == EN_LEAF && leaves[ch.leaf as usize].scoring {
-                    nrequired += 1;
-                    required_min = required_min.min(leaf_sbs(ch.leaf as usize));
-                }
-            }
-        }
-        if r.k <= 0 {
-            return if root.kind == EN_AND { SIFT_RM_CONJUNCTIVE } else { SIFT_RM_MAXSCORE_SB };
-        }
-        if nrequired >= 2 {
-            return SIFT_RM_CONJUNCTIVE;
-        }
-        let wm_units = ((rank_work_mem_kb().max(1) as u64) * 1024) / (size_of::<CUnit>() as u64) / 8;
-        let max_u = (rank_limit_batch_units() as u64).min(wm_units);
-        let skew = hi / lo.max(1e-6f32);
-        if nscoring > rank_limit_batch_leaves()
-            || (if nrequired == 1 { required_min } else { sum }) > max_u
-            || (nscoring >= 3 && skew >= RANK_SKEW)
-        {
-            return SIFT_RM_MAXSCORE_SB;
-        }
-        SIFT_RM_BATCH_BMW
+    let forced = rank_test_mode();
+    if forced >= 0 {
+        return forced;
     }
+    let p = unsafe { &*r.plan };
+    let nl = p.nleaves.max(0) as usize;
+    let ns = p.segments.len();
+    let leaves = unsafe { opt_slice(p.leaves, nl) };
+    let leaf_sbs = |leaf: usize| -> u64 {
+        let nterms = unsafe { opt_slice(leaves[leaf].nterms, ns) };
+        let mut n = 0u64;
+        for (s, &nt) in nterms.iter().enumerate() {
+            if r.seg[s].root.get().is_some() {
+                for j in 0..(nt as usize) {
+                    n += r.seg[s].term[r.seg[s].first[leaf] + j].ngb.max(0) as u64;
+                }
+            }
+        }
+        n
+    };
+    let mut nscoring: c_int = 0;
+    let mut nrequired: c_int = 0;
+    let mut sum = 0u64;
+    let mut required_min = u64::MAX;
+    let mut hi = 0.0f32;
+    let mut lo = f32::INFINITY;
+    for (i, l) in leaves.iter().enumerate() {
+        if l.scoring {
+            nscoring += 1;
+            sum += leaf_sbs(i);
+            let mut gmax = 0.0f32;
+            for seg in &r.seg[..ns] {
+                if seg.root.get().is_some() && seg.lmax[i] > gmax {
+                    gmax = seg.lmax[i];
+                }
+            }
+            if gmax > hi {
+                hi = gmax;
+            }
+            if gmax < lo {
+                lo = gmax;
+            }
+        }
+    }
+    let root = unsafe { &*p.root };
+    if root.kind == EN_AND {
+        for &ch_ptr in unsafe { opt_slice(root.child, root.nchild.max(0) as usize) } {
+            let ch = unsafe { &*ch_ptr };
+            if ch.kind == EN_LEAF && leaves[ch.leaf as usize].scoring {
+                nrequired += 1;
+                required_min = required_min.min(leaf_sbs(ch.leaf as usize));
+            }
+        }
+    }
+    if r.k <= 0 {
+        return if root.kind == EN_AND { SIFT_RM_CONJUNCTIVE } else { SIFT_RM_MAXSCORE_SB };
+    }
+    if nrequired >= 2 {
+        return SIFT_RM_CONJUNCTIVE;
+    }
+    let wm_units = ((rank_work_mem_kb().max(1) as u64) * 1024) / (size_of::<CUnit>() as u64) / 8;
+    let max_u = (rank_limit_batch_units() as u64).min(wm_units);
+    let skew = hi / lo.max(1e-6f32);
+    if nscoring > rank_limit_batch_leaves()
+        || (if nrequired == 1 { required_min } else { sum }) > max_u
+        || (nscoring >= 3 && skew >= RANK_SKEW)
+    {
+        return SIFT_RM_MAXSCORE_SB;
+    }
+    SIFT_RM_BATCH_BMW
 }
 pub(crate) fn rank_open_rs(r: &mut Ranker<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let p = &*r.plan;
-        let ns = p.segments.len();
-
-        r.seg = (0..ns).map(|_| RankSeg::default()).collect();
-        r.units = None;
-        r.windowed = false;
-        crate::eval::prefetch_blobs(&*r.plan)?;
-        for s in 0..ns {
-            check_interrupts_err()?;
-            rank_open_seg(r, s)?;
-            seg_sr_release(&mut (&mut *r.plan).segments.get_mut(s).sr);
-        }
-        r.mode = choose_mode_fast(r);
+    let ns = unsafe { (&*r.plan).segments.len() };
+    r.seg = (0..ns).map(|_| RankSeg::default()).collect();
+    r.units = None;
+    r.windowed = false;
+    crate::eval::prefetch_blobs(unsafe { &*r.plan })?;
+    for s in 0..ns {
+        check_interrupts_err()?;
+        rank_open_seg(r, s)?;
+        seg_sr_release(&mut unsafe { &mut *r.plan }.segments.get_mut(s).sr);
     }
+    r.mode = choose_mode_fast(r);
     Ok(())
 }
 pub(crate) fn rank_widen_rs(r: &mut Ranker<'_>, theta: f32) -> Result<(), SiftError> {
-    unsafe {
-        widen(&mut *r.plan, theta)?;
-        r.deferred = !tail_settled(&mut *r.plan, f32::NEG_INFINITY)?;
-        rank_open_rs(r)
-    }
+    widen(unsafe { &mut *r.plan }, theta)?;
+    r.deferred = !tail_settled(unsafe { &mut *r.plan }, f32::NEG_INFINITY)?;
+    rank_open_rs(r)
 }
 /// Begins a search that ends with the context of its plan, or earlier through `rank_end`.
 ///
@@ -337,81 +329,80 @@ pub(crate) fn rank_begin<'cx>(
     k: i64,
     verify: crate::count::Verifier,
 ) -> Result<ContextBox<Ranker<'cx>>, SiftError> {
-    unsafe {
-        let plan = core::ptr::from_mut(p);
-        let tmpcx = mcxt_create(p.mcxt.as_ref(), c"sift candidate", false)?;
-        let mut wk = RankWork::new_boxed();
-        for f in 0..(p.nfields as usize) {
-            if p.scoring && ((p.fmask >> f) & 1) != 0 {
-                wk.fknorm[f] = Some(Box::new(crate::rank_abi::AlignedF32Block([0.0f32; BLK_SLOTS])));
-            }
+    let plan = core::ptr::from_mut(p);
+    let mcxt = unsafe { p.mcxt.as_ref() };
+    let tmpcx = mcxt_create(mcxt, c"sift candidate", false)?;
+    let mut wk = RankWork::new_boxed();
+    for f in 0..(p.nfields as usize) {
+        if p.scoring && ((p.fmask >> f) & 1) != 0 {
+            wk.fknorm[f] = Some(Box::new(crate::rank_abi::AlignedF32Block([0.0f32; BLK_SLOTS])));
         }
-        let nl = p.nleaves.max(1) as usize;
-        let mut rank = ContextBox::new(
-            p.mcxt.as_ref(),
-            Ranker {
-                plan,
-                verify,
-                tmpcx: tmpcx.as_ptr(),
-                seg: Vec::new(),
-                units: None,
-                windowed: false,
-                floor: f32::NEG_INFINITY,
-                deferred: false,
-                mode: SIFT_RM_BATCH_BMW,
-                wk,
-                leafub: vec![0.0; nl],
-                ord: vec![0; nl],
-                rest: vec![0.0; nl],
-                leaf_has: vec![false; nl],
-                ubp: vec![None; nl],
-                k,
-                big_k: 0,
-                hit: Vec::new(),
-                hot: HashMap::new(),
-                nhit: 0,
-                pos: 0,
-                spill_all: false,
-                spill: None,
-                spill_ok: false,
-                spill_head: None,
-                searched: false,
-                fb_read0: 0,
-                fb_kept0: 0,
-                dropping: false,
-                fb_read: 0,
-                fb_kept: 0,
-                fb_want: 0,
-                complete: false,
-                ties: false,
-                group_floor: ptr::null_mut(),
-                par: None,
-                par_active: false,
-                par_seg: false,
-                phrpos: ptr::null_mut(),
-                verification: std::rc::Rc::new(Verification { plan, segment: core::cell::Cell::new(-1) }),
-                posok: false,
-            },
-        )?;
-        let r = &mut *rank;
-        if p.nphr > 0 {
-            r.phrpos = crate::phrase_api::posctx_create(p);
-        }
-        if p.complement {
-            widen(p, f32::NEG_INFINITY)?;
-            if p.score_root.is_null() {
-                return Ok(rank);
-            }
-        } else {
-            let warmed = warm_begin(p, k)?;
-            if !warmed && (k <= 0 || sift_plan_tail_doomed(p)) {
-                widen(p, f32::NEG_INFINITY)?;
-            }
-        }
-        r.deferred = !tail_settled(p, f32::NEG_INFINITY)?;
-        rank_open_rs(r)?;
-        Ok(rank)
     }
+    let nl = p.nleaves.max(1) as usize;
+    let mut rank = ContextBox::new(
+        mcxt,
+        Ranker {
+            plan,
+            verify,
+            tmpcx: tmpcx.as_ptr(),
+            seg: Vec::new(),
+            units: None,
+            windowed: false,
+            floor: f32::NEG_INFINITY,
+            deferred: false,
+            mode: SIFT_RM_BATCH_BMW,
+            wk,
+            leafub: vec![0.0; nl],
+            ord: vec![0; nl],
+            rest: vec![0.0; nl],
+            leaf_has: vec![false; nl],
+            ubp: vec![None; nl],
+            k,
+            big_k: 0,
+            hit: Vec::new(),
+            hot: HashMap::new(),
+            nhit: 0,
+            pos: 0,
+            spill_all: false,
+            spill: None,
+            spill_ok: false,
+            spill_head: None,
+            searched: false,
+            fb_read0: 0,
+            fb_kept0: 0,
+            dropping: false,
+            fb_read: 0,
+            fb_kept: 0,
+            fb_want: 0,
+            complete: false,
+            ties: false,
+            group_floor: ptr::null_mut(),
+            par: None,
+            par_active: false,
+            par_seg: false,
+            phrpos: ptr::null_mut(),
+            verification: std::rc::Rc::new(Verification { plan, segment: core::cell::Cell::new(-1) }),
+            posok: false,
+        },
+    )?;
+    let r = &mut *rank;
+    if p.nphr > 0 {
+        r.phrpos = crate::phrase_api::posctx_create(p);
+    }
+    if p.complement {
+        widen(p, f32::NEG_INFINITY)?;
+        if p.score_root.is_null() {
+            return Ok(rank);
+        }
+    } else {
+        let warmed = warm_begin(p, k)?;
+        if !warmed && (k <= 0 || sift_plan_tail_doomed(p)) {
+            widen(p, f32::NEG_INFINITY)?;
+        }
+    }
+    r.deferred = !tail_settled(p, f32::NEG_INFINITY)?;
+    rank_open_rs(r)?;
+    Ok(rank)
 }
 /// # Safety
 /// The ranker is live, and the search of `par` outlives it.
