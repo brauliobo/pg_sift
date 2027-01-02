@@ -311,18 +311,17 @@ pub fn sift_win_spill_put(sp: &mut CSiftWinSpill, tag: u64, states: &[u8], cells
             sp.seq += 1;
             vals[2 * n].set(seq as usize);
             let payload = encode_row(&mut *sp.codec, &sp.typlen, tag, states, cells)?;
-            let (pl_ptr, pl_len) = (payload.as_ptr(), payload.len());
+            let pl_len = payload.len();
             if sp.raw_keys {
                 let key_bytes = 2 * n * size_of::<u64>();
                 let len = key_bytes + VARHDR_BYTES + pl_len;
                 let grow = c_try(|| sift_alloc_grow(0, len, c"a row of a window that spills"))?;
                 let row = palloc(grow)?.cast::<u8>();
-                copy_opt(vals.as_ptr().cast::<u8>(), row, key_bytes);
+                let row_s = opt_slice_mut(row, len);
+                row_s[..key_bytes].copy_from_slice(opt_slice(vals.as_ptr().cast::<u8>(), key_bytes));
                 let hdr = ((VARHDR_BYTES + pl_len) as u32) << 2;
-                copy_opt((&raw const hdr).cast::<u8>(), row.add(key_bytes), VARHDR_BYTES);
-                if pl_len > 0 {
-                    copy_opt(pl_ptr, row.add(key_bytes + VARHDR_BYTES), pl_len);
-                }
+                row_s[key_bytes..key_bytes + VARHDR_BYTES].copy_from_slice(&hdr.to_ne_bytes());
+                row_s[key_bytes + VARHDR_BYTES..].copy_from_slice(&payload);
                 c_try(|| sift_bsort_put_raw(sp.ts.cast(), seq as u64, row.cast(), len as u32))?;
             } else {
                 let _ = c_try(|| sift_alloc_grow(0, VARHDR_BYTES + pl_len, c"a row of a window that spills"))?;
@@ -351,9 +350,15 @@ impl<'a> SpillRowOut<'a> {
         unsafe {
             Self {
                 cx: out.cx,
-                tag: &mut *out.tag.add(row),
-                cells: out.col.iter().zip(esz).take(ncols).map(|(c, &sz)| opt_slice_mut(c.add(row * sz), sz)).collect(),
-                states: out.state.iter().take(ncols).map(|&st| &mut *st.add(row)).collect(),
+                tag: &mut opt_slice_mut(out.tag, row + 1)[row],
+                cells: out
+                    .col
+                    .iter()
+                    .zip(esz)
+                    .take(ncols)
+                    .map(|(&c, &sz)| &mut opt_slice_mut(c, (row + 1) * sz)[row * sz..])
+                    .collect(),
+                states: out.state.iter().take(ncols).map(|&st| &mut opt_slice_mut(st, row + 1)[row]).collect(),
             }
         }
     }
@@ -400,6 +405,9 @@ fn step_peers(
         *needed = dst.is_some();
     }
     unsafe {
+        let no = sp.spec.n_ord.max(0) as usize;
+        let ords = opt_slice(sp.spec.ord, no);
+        let keq = opt_slice_mut(sp.keq, no * FMGR_INFO_SIZE);
         (*sp.codec).step_peer_changes(
             &need[..n],
             codes,
@@ -408,8 +416,8 @@ fn step_peers(
             &mut counts[..n],
             |k, kind, a, b| {
                 if matches!(kind, SpillKeyKind::Text | SpillKeyKind::Numeric | SpillKeyKind::Datum) {
-                    let fl = sp.keq.add(k * FMGR_INFO_SIZE).cast();
-                    let coll = (*sp.spec.ord.add(k)).collid;
+                    let fl = keq[k * FMGR_INFO_SIZE..].as_mut_ptr().cast();
+                    let coll = ords[k].collid;
                     return Ok(c_try(|| FunctionCall2Coll(fl, coll, a, b))? & 0xff != 0);
                 }
                 let ra = pwt_unpack(a)?;
@@ -421,7 +429,7 @@ fn step_peers(
             || MemoryContextReset(sp.prev_cx),
             |k, kind, val| {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.prev_cx);
-                let slot = (*sp.spec.ord.add(k)).slot as usize;
+                let slot = ords[k].slot as usize;
                 let (byval, len) = if kind == SpillKeyKind::Datum {
                     (sp.typbyval[slot], i32::from(sp.typlen[slot]))
                 } else {
@@ -468,7 +476,7 @@ fn next_row(sp: &mut CSiftWinSpill) -> Result<Option<WindowSpillRow<'_>>, SiftEr
                 return Ok(None);
             }
             c_try(|| sift_pg_base::pg::exec::slot_getsomeattrs(sp.slot_out.cast(), slot.column_count() as i32))?;
-            let r = pwt_unpack(*vals.add(keys + 1))?;
+            let r = pwt_unpack(opt_slice(vals, keys + 2)[keys + 1])?;
             opt_slice(u64_p(r[0]), r[1] as usize)
         };
         Ok(Some(WindowSpillRow { spill: sp, keys: opt_slice(vals, keys), nulls: opt_slice(nulls, keys), payload }))

@@ -331,23 +331,28 @@ fn vec_row_bytes(v: Option<&sift_pg_col::host::types::SiftVec>, r: u16) -> Resul
     let Some(v) = v else {
         return Ok(0);
     };
+    let ru = usize::from(r);
     unsafe {
-        let valid = v.all_valid || ((*v.valid.add((r >> 6) as usize) >> (r & 63)) & 1) != 0;
+        let valid = v.all_valid || ((opt_slice(v.valid, (ru >> 6) + 1)[ru >> 6] >> (ru & 63)) & 1) != 0;
         if !valid {
             return Ok(0);
         }
         let data: *const u8 = v.data.cast();
         if v.vtype == (SVEC_STRVIEW as i32) {
-            let len: u32 = ptr::read_unaligned(data.add((r as usize) * 16).cast::<u32>());
-            return Ok(4 + len as u64);
+            let b = opt_slice(data, (ru + 1) * 16);
+            let len = u32::from_ne_bytes(b[ru * 16..ru * 16 + 4].try_into().unwrap_or([0; 4]));
+            return Ok(4 + u64::from(len));
         }
         if v.vtype == (SVEC_DICT32 as i32) {
-            let off: *const u32 = (*v.dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
-            let c: u32 = ptr::read_unaligned(data.add((r as usize) * 4).cast::<u32>());
-            return Ok(4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64);
+            let dict = &*v.dict.cast::<crate::abi::vec::CSiftGranuleDict>();
+            let b = opt_slice(data, (ru + 1) * 4);
+            let c = u32::from_ne_bytes(b[ru * 4..(ru + 1) * 4].try_into().unwrap_or([0; 4])) as usize;
+            let offs = opt_slice(dict.off, c + 2);
+            return Ok(4 + u64::from(offs[c + 1] - offs[c]));
         }
         if v.vtype == (SVEC_DATUM as i32) && !v.typbyval {
-            let d: usize = ptr::read_unaligned(data.add((r as usize) * 8).cast::<usize>());
+            let b = opt_slice(data, (ru + 1) * 8);
+            let d = usize::from_ne_bytes(b[ru * 8..(ru + 1) * 8].try_into().unwrap_or([0; 8]));
             return sift_r3_sp_datum_size(d, v.typlen);
         }
         Ok(8)
@@ -362,16 +367,18 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
 ) -> Result<u64, SiftError> {
     unsafe {
         let mut bytes: u64 = 0;
+        let spec = &*g.spec;
         if set.wide {
+            let kvs = opt_slice(keyvec, spec.keys.len());
             for &k in &set.kidx[..set.nk.max(0) as usize] {
-                bytes +=
-                    vec_row_bytes((*keyvec.add(k as usize)).cast::<sift_pg_col::host::types::SiftVec>().as_ref(), r)?;
+                bytes += vec_row_bytes(kvs[k as usize].cast::<sift_pg_col::host::types::SiftVec>().as_ref(), r)?;
             }
         }
         if g.own_recs {
-            for (j, call) in (*g.spec).calls.iter().enumerate() {
+            let avs = opt_slice(argvec, spec.calls.len());
+            for (j, call) in spec.calls.iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
-                    bytes += vec_row_bytes((*argvec.add(j)).cast::<sift_pg_col::host::types::SiftVec>().as_ref(), r)?;
+                    bytes += vec_row_bytes(avs[j].cast::<sift_pg_col::host::types::SiftVec>().as_ref(), r)?;
                 }
             }
         }

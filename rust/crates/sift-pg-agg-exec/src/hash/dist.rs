@@ -116,9 +116,13 @@ impl DistSet {
         // SAFETY: a cell of a wide set comes from `put`, which wrote the entry and its bytes there. Chunks move only
         // under `&mut self`, and what is in them never changes.
         {
-            let chunk = *self.chunk.add((at >> DIST_CHUNK_BITS) as usize);
-            let entry = chunk.add((at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize).cast::<DistinctEntry>();
-            ((*entry).hash, opt_slice(entry.add(1).cast(), (*entry).len as usize))
+            let chunk = opt_slice(self.chunk, self.nchunk as usize)[(at >> DIST_CHUNK_BITS) as usize];
+            let off = (at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize;
+            let hdr_sz = size_of::<DistinctEntry>();
+            let hdr_b = opt_slice(chunk, off + hdr_sz);
+            let entry = &*hdr_b[off..].as_ptr().cast::<DistinctEntry>();
+            let full = opt_slice(chunk, off + hdr_sz + entry.len as usize);
+            (entry.hash, &full[off + hdr_sz..])
         }
     };
         resize(&mut self, cap: u32) -> Result<(), SiftError> => {
@@ -179,7 +183,7 @@ impl DistSet {
         {
             if self.nchunk > 0 && need <= DIST_CHUNK_MAX {
                 let cap = self.arena_cap.max(DIST_MIN_ARENA).max(need.next_power_of_two()).min(DIST_CHUNK_MAX);
-                let last = self.chunk.add(self.nchunk as usize - 1);
+                let last = &mut opt_slice_mut(self.chunk, self.nchunk as usize)[self.nchunk as usize - 1];
                 *last = resize(*last, cap as usize)?;
                 self.arena_bytes += cap - self.arena_cap;
                 self.arena_cap = cap;
@@ -197,7 +201,8 @@ impl DistSet {
                 .cast();
                 self.chunk_cap = chunk_cap;
             }
-            *self.chunk.add(self.nchunk as usize) = allocate(self.cxt, cap as usize, 8, false)?;
+            opt_slice_mut(self.chunk, self.chunk_cap as usize)[self.nchunk as usize] =
+                allocate(self.cxt, cap as usize, 8, false)?;
             self.nchunk += 1;
             self.arena_used = 0;
             self.arena_cap = cap;
@@ -211,12 +216,15 @@ impl DistSet {
         let size = align_up(size_of::<DistinctEntry>() + bytes.len(), 8);
         self.arena_room(size as u64)?;
         let last = self.nchunk as usize - 1;
+        let used = self.arena_used as usize;
         let at = ((last as u64) << DIST_CHUNK_BITS) + self.arena_used;
         // SAFETY: `arena_room` left `size` bytes free behind `arena_used`, which is a multiple of eight.
         {
-            let entry = (*self.chunk.add(last)).add(self.arena_used as usize).cast::<DistinctEntry>();
-            entry.write(DistinctEntry { hash, len, pad: 0 });
-            sift_pg_base::guard::write_slice(entry.add(1).cast(), bytes);
+            let chunk = opt_slice(self.chunk, self.nchunk as usize)[last];
+            let dst = opt_slice_mut(chunk, self.arena_cap as usize);
+            let hdr_sz = size_of::<DistinctEntry>();
+            dst[used..].as_mut_ptr().cast::<DistinctEntry>().write(DistinctEntry { hash, len, pad: 0 });
+            dst[used + hdr_sz..used + hdr_sz + bytes.len()].copy_from_slice(bytes);
         }
         self.arena_used += size as u64;
         Ok(at + 1)

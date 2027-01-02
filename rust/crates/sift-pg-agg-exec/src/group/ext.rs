@@ -13,7 +13,7 @@ use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP};
 use sift_abi::pg::VARHDRSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub const SIFT_MOM_OVERFLOW: i64 = 1;
 const SIFT_TSLOT_INLINE_MAX: usize = 8;
 use crate::abi::{agg::CSiftTextArena, handles::resize_text};
@@ -59,15 +59,16 @@ pub unsafe fn group_sum_f64_batch(a: &mut Acc, v: *const f64, mask: *const u64, 
         let (mut bin, mut positive_zero) = (-1, false);
         let n_u = usize::from(n);
         let words = n_u.div_ceil(64);
-        for w in 0..words {
-            let mut bits = *mask.add(w);
+        let (vals, masks) = (opt_slice(v, n_u), opt_slice(mask, words));
+        for (w, &mw) in masks.iter().enumerate() {
+            let mut bits = mw;
             if w + 1 == words && (n_u & 63) != 0 {
                 bits &= (1u64 << (n_u & 63)) - 1;
             }
             while bits != 0 {
                 let r = (w << 6) + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                let b = (*v.add(r)).to_bits();
+                let b = vals[r].to_bits();
                 if (b << 1) == 0 {
                     positive_zero |= b == 0;
                     continue;
@@ -77,8 +78,7 @@ pub unsafe fn group_sum_f64_batch(a: &mut Acc, v: *const f64, mask: *const u64, 
                 }
             }
         }
-        let sum =
-            if bin >= 0 { sift_simd::agg::sum_f64(opt_slice(v, n_u), Some(opt_slice(mask, words)), 0.0) } else { 0.0 };
+        let sum = if bin >= 0 { sift_simd::agg::sum_f64(vals, Some(masks), 0.0) } else { 0.0 };
         if !sum.is_finite() {
             return false;
         }
@@ -270,11 +270,12 @@ unsafe fn string_append(
         } else {
             crate::abi::pg_leaves::u64_p::<u8>(s.v0)
         };
+        let dst_s = opt_slice_mut(dst, need);
         if seplen > 0 {
-            sift_pg_base::guard::copy_opt(sep_b, dst.add(oldlen), seplen);
+            dst_s[oldlen..oldlen + seplen].copy_from_slice(opt_slice(sep_b, seplen));
         }
         if len > 0 {
-            sift_pg_base::guard::copy_opt(p, dst.add(oldlen + seplen), len);
+            dst_s[oldlen + seplen..need].copy_from_slice(opt_slice(p, len));
         }
         s.v1 = need as i64;
         s.n += add_n;
@@ -344,8 +345,9 @@ pub unsafe fn sift_rs_group_ext_plain(
 ) -> SiftStatus {
     unsafe {
         let tx = &mut g.tx;
+        let take_s = opt_slice(take, usize::from(n_raw).div_ceil(64));
         let batch = (0..usize::from(n_raw)).try_for_each(|r| {
-            if (*take.add(r >> 6) >> (r & 63)) & 1 != 0 && vec_is_valid(&*v, r) {
+            if ((take_s[r >> 6] >> (r & 63)) & 1) != 0 && vec_is_valid(&*v, r) {
                 fold_row(tx, call, &mut *acc, &*v, r as u16)?;
             }
             Ok(())

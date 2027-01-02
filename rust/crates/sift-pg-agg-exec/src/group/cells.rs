@@ -24,6 +24,7 @@ use crate::common::{
 use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_abi::float::NanRule;
+use sift_pg_base::guard::opt_slice_mut;
 
 use crate::group::abi::{CAggSet, CSiftAggGroup, call_fusable, group_dist_tiers};
 
@@ -73,13 +74,14 @@ pub(super) unsafe fn dist_nan(
     // SAFETY: reads `spec->agg[agg]`, `v->nan`, and folds NaN rows through safe trampoline.
     unsafe {
         let set = g.set_ptr(index.ordinal() as usize);
-        let a = (*g.spec).calls.as_ptr().add(agg as usize);
+        let calls = &(&*g.spec).calls;
+        let a = &calls[agg as usize];
         let vref = &*v;
-        if vref.nan_ptr().is_null() || (take.is_null() && group_dist_tiers(g) && call_fusable(&*a)) {
+        if vref.nan_ptr().is_null() || (take.is_null() && group_dist_tiers(g) && call_fusable(a)) {
             return Ok(());
         }
         if !take.is_null() {
-            let plain = (*set).plain;
+            let plain = &mut opt_slice_mut((*set).plain, calls.len())[agg as usize];
             let nw = (n_raw as usize).div_ceil(64);
             for (w, &word) in opt_slice(take, nw).iter().enumerate() {
                 let rest = (n_raw as usize) - (w << 6);
@@ -88,19 +90,21 @@ pub(super) unsafe fn dist_nan(
                     let r = (w << 6) + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     if acc_nan_row(vref, r) {
-                        sift_r3_cells_fold_row(g, &*a, &mut *plain.add(agg as usize), vref, r as u16)?;
+                        sift_r3_cells_fold_row(g, a, plain, vref, r as u16)?;
                     }
                 }
             }
             return Ok(());
         }
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
-        let agg_off = *g.off.add(agg as usize) as usize;
+        let agg_off = opt_slice(g.off, calls.len())[agg as usize] as usize;
+        let stride = (*ht).ext_stride() as usize;
         for k in 0..(n as usize) {
             let r = g.sel[k];
-            if acc_nan_row(vref, usize::from(r)) && group_row_takes(g, &*a, r) {
-                let acc = (*ht).state_ptr(g.slots[k]).add(agg_off).cast::<Acc>();
-                sift_r3_cells_fold_row(g, &*a, &mut *acc, vref, r)?;
+            if acc_nan_row(vref, usize::from(r)) && group_row_takes(g, a, r) {
+                let st = opt_slice_mut((*ht).state_ptr(g.slots[k]), stride);
+                let acc = &mut *st[agg_off..].as_mut_ptr().cast::<Acc>();
+                sift_r3_cells_fold_row(g, a, acc, vref, r)?;
             }
         }
     }
@@ -148,14 +152,15 @@ impl<'a> ExtLoc<'a> {
 
 unsafe fn merge_rows_op(
     g: &mut CSiftAggGroup,
-    a: *const crate::abi::spec::CSiftAggCall,
-    plain_dst: *mut Acc,
+    a: &crate::abi::spec::CSiftAggCall,
+    mut plain_dst: Option<&mut Acc>,
     ext_ptrs: &[*mut u8],
     count: usize,
-    take: *const u64,
+    take: &[u64],
     has_filter: bool,
     is_dense: bool,
-    acc_j: *const Acc,
+    accs: &[Acc],
+    j: usize,
     naggs: usize,
     agg_off: usize,
     op: AccOp,
@@ -164,13 +169,15 @@ unsafe fn merge_rows_op(
     unsafe {
         for k in 0..count {
             let r = if is_dense { k } else { usize::from(g.sel[k]) };
-            if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
+            if has_filter && ((take[r >> 6] >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
-            let src = acc_j.add(r * naggs);
-            if (*dst).merge(op, nan, &*src).is_err() {
-                sift_r3_cells_merge_acc(g, &*a, &mut *dst, &*src)?;
+            let dst = plain_dst.as_deref_mut().unwrap_or_else(|| {
+                &mut *opt_slice_mut(ext_ptrs[k], agg_off + size_of::<Acc>())[agg_off..].as_mut_ptr().cast::<Acc>()
+            });
+            let src = &accs[r * naggs + j];
+            if dst.merge(op, nan, src).is_err() {
+                sift_r3_cells_merge_acc(g, a, dst, src)?;
             }
         }
     }
@@ -220,25 +227,27 @@ unsafe fn cells_merge_chunk(
             &[]
         };
 
+        let max_r = usize::from(g.sel[count_us - 1]) + 1;
+        let accs = opt_slice(acc, max_r * naggs);
+        let plain_s = opt_slice_mut(plain_base, naggs);
+
         macro_rules! for_each_row {
-            ($has_filter:expr, $take:expr, $acc_j:expr, $body:expr) => {
+            ($has_filter:expr, $take:expr, $j:expr, $body:expr) => {
                 if !$has_filter && is_dense {
-                    let mut src = $acc_j;
                     for k in 0..count_us {
-                        $body(k, &*src);
-                        src = src.add(naggs);
+                        $body(k, &accs[k * naggs + $j]);
                     }
                 } else if !$has_filter {
                     for (k, &sr) in g.sel[..count_us].iter().enumerate() {
-                        $body(k, &*$acc_j.add(usize::from(sr) * naggs));
+                        $body(k, &accs[usize::from(sr) * naggs + $j]);
                     }
                 } else {
                     for (k, &sr) in g.sel[..count_us].iter().enumerate() {
                         let r = usize::from(sr);
-                        if ((*$take.add(r >> 6) >> (r & 63)) & 1) == 0 {
+                        if (($take[r >> 6] >> (r & 63)) & 1) == 0 {
                             continue;
                         }
-                        $body(k, &*$acc_j.add(r * naggs));
+                        $body(k, &accs[r * naggs + $j]);
                     }
                 }
             };
@@ -248,7 +257,6 @@ unsafe fn cells_merge_chunk(
         let modes = opt_slice(agg_mode, naggs);
         let offs = opt_slice(g.off, naggs);
         for (j, call) in aggs.iter().enumerate() {
-            let a = ptr::from_ref(call);
             let mode = if modes.is_empty() { SIFT_CELL_AGG_FILTER } else { modes[j] };
             if mode == SIFT_CELL_AGG_SKIP {
                 continue;
@@ -258,44 +266,46 @@ unsafe fn cells_merge_chunk(
             }
             let has_filter = filters && mode == SIFT_CELL_AGG_FILTER;
             let mut taken = 0u16;
-            let take = if has_filter {
-                crate::group::filter_derive::group_filter_take(g, &*a, &*bs, &mut taken)
-            } else {
-                (*bs).mask.as_ptr()
-            };
+            let take = opt_slice(
+                if has_filter {
+                    crate::group::filter_derive::group_filter_take(g, call, &*bs, &mut taken)
+                } else {
+                    (*bs).mask.as_ptr()
+                },
+                sift_vec::VEC_WORDS,
+            );
             let agg_off = offs[j] as usize;
-            let acc_j = acc.add(j);
-            let plain_dst = if plain_base.is_null() { ptr::null_mut() } else { plain_base.add(j) };
+            let ext_acc = |k: usize| -> &mut Acc {
+                &mut *opt_slice_mut(ext_ptrs[k], agg_off + size_of::<Acc>())[agg_off..].as_mut_ptr().cast::<Acc>()
+            };
             match call.kind {
                 SAGG_COUNT | SAGG_COUNT_STAR => {
-                    if let Some(pd) = plain_dst.as_mut() {
+                    if let Some(pd) = plain_s.get_mut(j) {
                         let (mut dn, mut daux) = (pd.n, pd.aux);
-                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: &Acc| {
+                        for_each_row!(has_filter, take, j, |_k: usize, src: &Acc| {
                             dn += src.n;
                             daux += src.aux;
                         });
-                        pd.n = dn;
-                        pd.aux = daux;
+                        (pd.n, pd.aux) = (dn, daux);
                     } else {
-                        for_each_row!(has_filter, take, acc_j, |k: usize, src: &Acc| {
-                            let dst = &mut *ext_ptrs[k].add(agg_off).cast::<Acc>();
+                        for_each_row!(has_filter, take, j, |k: usize, src: &Acc| {
+                            let dst = ext_acc(k);
                             dst.n += src.n;
                             dst.aux += src.aux;
                         });
                     }
                 }
                 SAGG_COUNT_DISTINCT => {
-                    if let Some(pd) = plain_dst.as_mut() {
+                    if let Some(pd) = plain_s.get_mut(j) {
                         let (mut dv0, mut daux) = (pd.v0, pd.aux);
-                        for_each_row!(has_filter, take, acc_j, |_k: usize, src: &Acc| {
+                        for_each_row!(has_filter, take, j, |_k: usize, src: &Acc| {
                             dv0 = dv0.wrapping_add(src.v0);
                             daux |= src.aux;
                         });
-                        pd.v0 = dv0;
-                        pd.aux = daux;
+                        (pd.v0, pd.aux) = (dv0, daux);
                     } else {
-                        for_each_row!(has_filter, take, acc_j, |k: usize, src: &Acc| {
-                            let dst = &mut *ext_ptrs[k].add(agg_off).cast::<Acc>();
+                        for_each_row!(has_filter, take, j, |k: usize, src: &Acc| {
+                            let dst = ext_acc(k);
                             dst.v0 = dst.v0.wrapping_add(src.v0);
                             dst.aux |= src.aux;
                         });
@@ -304,11 +314,11 @@ unsafe fn cells_merge_chunk(
                 k if is_gen_kind(k) || is_ext_call(k, call.arg.typid) => {
                     for k in 0..count_us {
                         let r = usize::from(g.sel[k]);
-                        if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
+                        if has_filter && ((take[r >> 6] >> (r & 63)) & 1) == 0 {
                             continue;
                         }
-                        let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
-                        sift_r3_cells_merge_acc(g, call, &mut *dst, &*acc_j.add(r * naggs))?;
+                        let dst = plain_s.get_mut(j).unwrap_or_else(|| ext_acc(k));
+                        sift_r3_cells_merge_acc(g, call, dst, &accs[r * naggs + j])?;
                     }
                 }
                 kind => {
@@ -317,20 +327,32 @@ unsafe fn cells_merge_chunk(
                     match op {
                         AccOp::SumInt | AccOp::SumF64 => {
                             let int = op == AccOp::SumInt;
-                            if let Some(dst) = plain_dst.as_mut() {
-                                for_each_row!(has_filter, take, acc_j, |_k: usize, src: &Acc| merge_sum(
+                            if let Some(dst) = plain_s.get_mut(j) {
+                                for_each_row!(has_filter, take, j, |_k: usize, src: &Acc| merge_sum(
                                     dst, int, nan, src
                                 ));
                             } else {
-                                for_each_row!(has_filter, take, acc_j, |k: usize, src: &Acc| {
-                                    merge_sum(&mut *ext_ptrs[k].add(agg_off).cast::<Acc>(), int, nan, src);
+                                for_each_row!(has_filter, take, j, |k: usize, src: &Acc| {
+                                    merge_sum(ext_acc(k), int, nan, src);
                                 });
                             }
                         }
                         AccOp::None => {}
                         other => merge_rows_op(
-                            g, a, plain_dst, ext_ptrs, count_us, take, has_filter, is_dense, acc_j, naggs, agg_off,
-                            other, nan,
+                            g,
+                            call,
+                            plain_s.get_mut(j),
+                            ext_ptrs,
+                            count_us,
+                            take,
+                            has_filter,
+                            is_dense,
+                            accs,
+                            j,
+                            naggs,
+                            agg_off,
+                            other,
+                            nan,
                         )?,
                     }
                 }
@@ -639,7 +661,7 @@ pub unsafe fn sift_rs_cells_dist_update(
             if buf.is_null() {
                 return SiftStatus::ErrOom;
             }
-            *buf.add(aggs[0] as usize) = single_dist_arg;
+            opt_slice_mut(buf, spec_naggs)[aggs[0] as usize] = single_dist_arg;
             owned_argvec = buf;
             buf.cast_const()
         };
@@ -666,46 +688,31 @@ pub unsafe fn sift_rs_cells_dist_update(
         (*g).filters_active = filters && (*g).nfilters > 0;
         (*g).codes_in_flight = !(*g).gkeys.is_null();
 
-        let nsets = g.nsets();
-        let sets_base = g.set_ptr(0);
-        let spec = &*g.spec;
-        let const_groups = spec.constant_groups;
+        let nsets = g.nsets() as usize;
+        let const_groups = (&*g.spec).constant_groups;
         let kind = ChunkKind::Dist { aggs, argvec };
-
-        let mut fail_st = SiftStatus::Ok;
-        'sets: for s in 0..nsets {
-            let set = sets_base.add(s as usize);
-            if (*set).nk == 0 {
-                (*set).plain_row |= const_groups;
-                let st = crate::common::status(
-                    cells_dist_plain(g, SetIndex::at(s as u32), aggs, argvec, &*bs, filters),
-                    err,
-                );
-                if !st.is_ok() {
-                    fail_st = st;
-                    break 'sets;
-                }
-            } else {
-                let st = crate::common::status(cells_for_chunks(g, SetIndex::at(s as u32), &*(bs), keyvec, &kind), err);
-                if !st.is_ok() {
-                    fail_st = st;
-                    break 'sets;
-                }
-                if nsets > 1 && s + 1 < nsets {
-                    let st = crate::common::status(crate::spill::group_ops::sift_rs_group_spill_if_over(g), err);
-                    if !st.is_ok() {
-                        fail_st = st;
-                        break 'sets;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            for s in 0..nsets {
+                let set = g.set_ptr(s);
+                if (*set).nk == 0 {
+                    (*set).plain_row |= const_groups;
+                    cells_dist_plain(g, SetIndex::at(s as u32), aggs, argvec, &*bs, filters)?;
+                } else {
+                    cells_for_chunks(g, SetIndex::at(s as u32), &*bs, keyvec, &kind)?;
+                    if nsets > 1 && s + 1 < nsets {
+                        crate::spill::group_ops::sift_rs_group_spill_if_over(g)?;
                     }
                 }
             }
-        }
+            Ok(())
+        })();
         g.codes_in_flight = false;
-        let leave_st = if fail_st.is_ok() {
-            crate::common::status(sift_r3_cells_leave_pg(&mut *g, _mcxt), err)
-        } else {
-            drop(_mcxt);
-            fail_st
+        let leave_st = match res {
+            Ok(()) => crate::common::status(sift_r3_cells_leave_pg(&mut *g, _mcxt), err),
+            Err(e) => {
+                drop(_mcxt);
+                crate::common::status(Err(e), err)
+            }
         };
         sift_pg_base::guard::free_opt(owned_argvec);
         leave_st

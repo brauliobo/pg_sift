@@ -204,7 +204,8 @@ fn decompose_join(t: &CTwoPlan, p: &sift_pg_base::sys::pg::Path, steps: &mut Vec
 fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: Option<&PgList>) -> Result<bool, SiftError> {
     let restrictlist = restrictlist.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let dkind = (*t.dim.add(dim_idx as usize)).kind;
+        let nd = t.ndims.max(0) as usize;
+        let dkind = sift_pg_base::guard::opt_slice(t.dim, nd)[dim_idx as usize].kind;
         for ri in crate::abi::pg_leaves::list_iter_ptr::<u8>(restrictlist.cast()) {
             let pushed_down = sift_pg_base::sys::pg_rinfo_is_pushed_down(ri.cast());
             let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast());
@@ -219,11 +220,11 @@ fn dim_join(t: &mut CTwoPlan, dim_idx: c_int, restrictlist: Option<&PgList>) -> 
             if post {
                 t.post_quals = pg_lappend(t.post_quals.as_mut(), e.cast())?;
             } else {
-                let d = &mut *t.dim.add(dim_idx as usize);
+                let d = &mut sift_pg_base::guard::opt_slice_mut(t.dim, nd)[dim_idx as usize];
                 d.match_quals = pg_lappend(d.match_quals.as_mut(), e.cast())?;
             }
         }
-        Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
+        Ok(!sift_pg_base::guard::opt_slice(t.dim, nd)[dim_idx as usize].cell_keys.is_null())
     }
 }
 fn try_join_path(t: &mut CTwoPlan, p: &sift_pg_base::sys::pg::Path) -> Result<bool, SiftError> {
@@ -243,7 +244,7 @@ fn try_join_path(t: &mut CTwoPlan, p: &sift_pg_base::sys::pg::Path) -> Result<bo
         for (d, step) in steps.iter().enumerate() {
             let (valid, dimension_rows, dimension_width, columns, relids, cheapest) =
                 super::ops::dimension_info(&mut *t.root, &mut *step.dim)?;
-            let dim = &mut *t.dim.add(d);
+            let dim = &mut sift_pg_base::guard::opt_slice_mut(t.dim, steps.len())[d];
             dim.rel = step.dim.cast();
             dim.rels = relids;
             dim.path = cheapest.cast();
@@ -337,10 +338,10 @@ pub fn two_from(t: &mut CTwoPlan, cand: &mut sift_abi::HostRelOptInfo) -> Result
         for p in crate::abi::pg_leaves::list_iter_ptr::<u8>(pathlist.cast()) {
             let mut trial = *t;
             if try_join_path(&mut trial, &*p.cast())? {
-                let mut dcost = 0.0f64;
-                for d in 0..trial.ndims {
-                    dcost += sift_pg_base::sys::pg_path_total((*trial.dim.add(d as usize)).path.cast());
-                }
+                let dcost: f64 = sift_pg_base::guard::opt_slice(trial.dim, trial.ndims.max(0) as usize)
+                    .iter()
+                    .map(|dim| sift_pg_base::sys::pg_path_total(dim.path.cast()))
+                    .sum();
                 if best_cost < 0.0 || dcost < best_cost {
                     best = trial;
                     best_cost = dcost;

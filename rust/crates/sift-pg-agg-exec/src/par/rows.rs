@@ -17,6 +17,7 @@ use sift_abi::HostRel;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::kept_rows::{KeptRows, Row, RowOrder, Shape, merge};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_core::sys::runtime::par_run::{CParArenas, CParCfg, CParOps};
 use sift_pg_core::sys::runtime::shm_par::{sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill};
@@ -124,22 +125,22 @@ struct BatchRow<'b> {
 }
 impl<'b> BatchRow<'b> {
     fn read(sp: &CSiftParRowsSpec, b: &'b CSiftParRowsBatch, i: usize) -> Self {
+        let nb = b.n as usize;
         unsafe {
             let mut row = Self {
-                tid: *b.tid.add(i),
+                tid: opt_slice(b.tid, nb)[i],
                 words: [0; SIFT_PAR_ROWS_MAX_KEYS + 1],
                 texts: [None; SIFT_PAR_ROWS_MAX_KEYS],
             };
             let nkeys = usize::from(sp.nkeys);
             for j in 0..nkeys {
                 let is_null = if sp.is_str[j] {
-                    let text = *b.str_vals[j].add(i);
-                    row.texts[j] =
-                        (text.len != SIFT_STR_NULL).then(|| crate::guard::opt_slice(text.p, text.len as usize));
+                    let text = opt_slice(b.str_vals[j], nb)[i];
+                    row.texts[j] = (text.len != SIFT_STR_NULL).then(|| opt_slice(text.p, text.len as usize));
                     row.texts[j].is_none()
                 } else {
-                    row.words[j] = *b.key[j].add(i) as u64;
-                    !b.isnull[j].is_null() && *b.isnull[j].add(i) != 0
+                    row.words[j] = opt_slice(b.key[j], nb)[i] as u64;
+                    opt_slice(b.isnull[j], nb).get(i).is_some_and(|&n| n != 0)
                 };
                 row.words[nkeys] |= u64::from(is_null) << j;
             }
@@ -163,11 +164,12 @@ fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) ->
     if sp.is_str[0] || bound == 0 {
         return false;
     }
+    let nb = b.n as usize;
     unsafe {
-        if !b.isnull[0].is_null() && *b.isnull[0].add(i) != 0 {
+        if opt_slice(b.isnull[0], nb).get(i).is_some_and(|&n| n != 0) {
             return !sp.nulls_first[0];
         }
-        sift_bound_key_i64(*b.key[0].add(i), sp.desc[0]) < bound
+        sift_bound_key_i64(opt_slice(b.key[0], nb)[i], sp.desc[0]) < bound
     }
 }
 unsafe extern "C" fn rows_phase1(

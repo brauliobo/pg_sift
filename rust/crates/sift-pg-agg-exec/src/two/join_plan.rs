@@ -119,10 +119,7 @@ pub fn two_fold_hashed(
                     eb,
                 )
             })?;
-            return match se.err {
-                None => Ok(()),
-                Some(e) => Err(e),
-            };
+            return se.err.map_or(Ok(()), Err);
         }
         if !sift_two_hash_spilled(hash) && sift_two_hash_nrows(hash) == 0 && !sift_two_hash_left(hash) {
             return Ok(());
@@ -146,12 +143,13 @@ pub fn two_fold_hashed(
     }
 }
 fn store_dim(st: &CTwoStateTail, d: c_int, sp: Option<&sift_abi::HostSlot>) -> Result<(), SiftError> {
+    let nd = st.ndims.max(0) as usize;
     unsafe {
         super::ops_exec::store_dimension(
             &*st.dim_slot.cast(),
             sp,
-            *st.dim_off.add(d as usize) as usize,
-            *st.dim_ncols.add(d as usize) as usize,
+            opt_slice(st.dim_off, nd)[d as usize] as usize,
+            opt_slice(st.dim_ncols, nd)[d as usize] as usize,
         )
     }
 }
@@ -168,7 +166,7 @@ fn probe_dims(
         let Some((hash, rest)) = hashes.split_first_mut() else {
             return two_fold_pair(st_ptr, fold, cell, st.dim_slot.cast::<sift_abi::HostSlot>().as_ref());
         };
-        let kind = *st.dim_kind.add(d as usize);
+        let kind = sift_pg_base::guard::opt_slice(st.dim_kind, st.ndims.max(0) as usize)[d as usize];
         crate::guard::call_host(|eb| {
             pg::sift_two_pg_probe(
                 st.hash_cx.cast(),
@@ -256,8 +254,9 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                 return Err(SiftError::invariant("missing dimension hash table"));
             }
             // Empty INNER or SEMI dimension short-circuits before executing arms (matches PG HashJoin).
+            let kinds = sift_pg_base::guard::opt_slice(st.dim_kind, nd);
             for (d, h) in hashes.iter().enumerate() {
-                let kind = *st.dim_kind.add(d);
+                let kind = kinds[d];
                 if (kind == TWO_DIM_INNER || kind == TWO_DIM_SEMI)
                     && !sift_two_hash_spilled(h)
                     && sift_two_hash_nrows(h) == 0
@@ -289,7 +288,7 @@ pub fn two_fold_arms(st_ptr: super::abi::TwoState<'_>, fold: &mut TwoFold) -> Re
                     super::fold::sift_rs_two_fold_finish(afold)?;
                     let folded_group = (afold).group;
                     let idx = st.n_arm_groups as usize;
-                    *st.arm_groups.add(idx) = folded_group;
+                    opt_slice_mut(st.arm_groups, idx + 1)[idx] = folded_group;
                     st.n_arm_groups += 1;
                     st.cells += sift_two_fold_cells(afold);
                     st.disjoint_folds += 1;
@@ -450,23 +449,11 @@ pub fn two_explain_arms(
 fn arms_scan_compatible(a: &sift_abi::handles::SiftAggState, b: &sift_abi::handles::SiftAggState) -> bool {
     let (a, b) = (ptr::from_ref(a).cast_mut(), ptr::from_ref(b).cast_mut());
     unsafe {
-        let mut available = false;
-        let mut same_quals = false;
-        let mut sources_a = 0;
-        let mut sources_b = 0;
-        let mut keys_a = 0;
-        let mut keys_b = 0;
-        let mut estate_addr = 0;
-        let mut plan_a = core::ptr::null_mut();
-        let mut plan_b = core::ptr::null_mut();
-        let mut paths_a = core::ptr::null_mut();
-        let mut paths_b = core::ptr::null_mut();
-        let mut f = 0;
-        let mut summaries = 0;
-        let mut ordinals = 0;
-        let mut relation_ids = 0;
-        let mut index_ids = 0;
-        let mut dimensions = 0;
+        let (mut available, mut same_quals) = (false, false);
+        let (mut sources_a, mut sources_b, mut keys_a, mut keys_b, mut estate_addr) = (0, 0, 0, 0, 0);
+        let (mut plan_a, mut plan_b, mut paths_a, mut paths_b) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        let (mut f, mut summaries, mut ordinals, mut relation_ids, mut index_ids, mut dimensions) = (0, 0, 0, 0, 0, 0);
         sift_pg_base::pg::frame::global::result(|| {
             crate::guard::call_host(|_| {
                 pg::sift_two_pg_pair_source(
@@ -492,43 +479,42 @@ fn arms_scan_compatible(a: &sift_abi::handles::SiftAggState, b: &sift_abi::handl
                 )
             })
         });
-        if !available {
-            return false;
-        }
-        if !sift_agg_two::exec_plan::arms_scan_meta_compat(
-            sources_a as c_int,
-            sources_b as c_int,
-            (f & 1) != 0,
-            (f & 2) != 0,
-            (f & 4) != 0,
-            (f & 8) != 0,
-            (f & 16) != 0,
-            (f & 32) != 0,
-            (f & 64) != 0,
-            (f & 128) != 0,
-            (f & 256) != 0,
-            (f & 512) != 0,
-            (f & 1024) != 0,
-            (summaries & 0xffff_ffff) as u32,
-            (summaries >> 32) as u32,
-            (ordinals & 0xffff_ffff) as u32,
-            (ordinals >> 32) as u32,
-            (f & 2048) != 0,
-            (f & 4096) != 0,
-            (f & 8192) != 0,
-            (f & 16384) != 0,
-            (f & 32768) != 0,
-            (f & 65536) != 0,
-            (f & 131072) != 0,
-            (relation_ids & 0xffff_ffff) as u32,
-            (relation_ids >> 32) as u32,
-            (index_ids & 0xffff_ffff) as u32,
-            (index_ids >> 32) as u32,
-            keys_a as c_int,
-            keys_b as c_int,
-            (dimensions & 0xffff_ffff) as u32,
-            (dimensions >> 32) as u32,
-        ) {
+        if !available
+            || !sift_agg_two::exec_plan::arms_scan_meta_compat(
+                sources_a as c_int,
+                sources_b as c_int,
+                (f & 1) != 0,
+                (f & 2) != 0,
+                (f & 4) != 0,
+                (f & 8) != 0,
+                (f & 16) != 0,
+                (f & 32) != 0,
+                (f & 64) != 0,
+                (f & 128) != 0,
+                (f & 256) != 0,
+                (f & 512) != 0,
+                (f & 1024) != 0,
+                summaries as u32,
+                (summaries >> 32) as u32,
+                ordinals as u32,
+                (ordinals >> 32) as u32,
+                (f & 2048) != 0,
+                (f & 4096) != 0,
+                (f & 8192) != 0,
+                (f & 16384) != 0,
+                (f & 32768) != 0,
+                (f & 65536) != 0,
+                (f & 131072) != 0,
+                relation_ids as u32,
+                (relation_ids >> 32) as u32,
+                index_ids as u32,
+                (index_ids >> 32) as u32,
+                keys_a as c_int,
+                keys_b as c_int,
+                dimensions as u32,
+                (dimensions >> 32) as u32,
+            )
+        {
             return false;
         }
         if (f & 1) != 0 {
@@ -654,14 +640,9 @@ pub fn two_pair_rollup_ok(
         ) {
             return Ok(false);
         }
-        let mut pay0 = [0u32; 16];
-        let mut pay1 = [0u32; 16];
-        let mut equivalent = false;
+        let (mut pay0, mut pay1, mut equivalent) = ([0u32; 16], [0u32; 16], false);
         let mut compatible_metadata = void_ptr(outer_spec);
-        let mut lookup_dims = 0;
-        let mut filter_union = 0;
-        let mut key_flags = 0;
-        let mut aggregate_counts = 0;
+        let (mut lookup_dims, mut filter_union, mut key_flags, mut aggregate_counts) = (0, 0, 0, 0);
         crate::guard::call_host(|eb| {
             pg::sift_two_pg_compatible(
                 identity,
@@ -686,49 +667,34 @@ pub fn two_pair_rollup_ok(
         if !equivalent {
             return Ok(false);
         }
-        let metadata = compatible_metadata;
-        let meta_i = metadata.cast::<c_int>();
-        let ok_meta = {
-            let p0_mrl = *meta_i;
-            let p1_mrl = *meta_i.add(1);
-            let p0_dld = *meta_i.add(2);
-            let p1_dld = *meta_i.add(3);
-            let p0_med = *meta_i.add(4);
-            let p1_med = *meta_i.add(5);
-            let p0_nsk = *meta_i.add(6);
-            let p1_nsk = *meta_i.add(7);
-            let p0_mdr = *meta_i.add(8);
-            let p1_mdr = *meta_i.add(9);
-            let p0_mip = *meta_i.add(10);
-            let p1_mip = *meta_i.add(11);
-            let n_lpay = *meta_i.add(12);
-            sift_rs_two_pair_rollup_meta_ok(
-                sub_ecol,
-                p0_mrl,
-                p1_mrl,
-                p0_dld,
-                p1_dld,
-                p0_med,
-                p1_med,
-                (lookup_dims & 0xffff_ffff) as u32,
-                (lookup_dims >> 32) as u32,
-                &pay0[..n_lpay.max(0) as usize],
-                &pay1[..n_lpay.max(0) as usize],
-                filter_union,
-                p0_nsk,
-                p1_nsk,
-                (key_flags & 1) != 0,
-                (key_flags & 2) != 0,
-                (key_flags & 4) != 0,
-                (key_flags & 8) != 0,
-                (aggregate_counts & 0xffff_ffff) as u32,
-                (aggregate_counts >> 32) as u32,
-                p0_mdr,
-                p1_mdr,
-                p0_mip,
-                p1_mip,
-            )
-        };
+        let meta_p: *const c_int = compatible_metadata.cast();
+        let m = sift_pg_base::guard::opt_slice(meta_p, 13);
+        let ok_meta = sift_rs_two_pair_rollup_meta_ok(
+            sub_ecol,
+            m[0],
+            m[1],
+            m[2],
+            m[3],
+            m[4],
+            m[5],
+            (lookup_dims & 0xffff_ffff) as u32,
+            (lookup_dims >> 32) as u32,
+            &pay0[..m[12].max(0) as usize],
+            &pay1[..m[12].max(0) as usize],
+            filter_union,
+            m[6],
+            m[7],
+            (key_flags & 1) != 0,
+            (key_flags & 2) != 0,
+            (key_flags & 4) != 0,
+            (key_flags & 8) != 0,
+            (aggregate_counts & 0xffff_ffff) as u32,
+            (aggregate_counts >> 32) as u32,
+            m[8],
+            m[9],
+            m[10],
+            m[11],
+        );
         if !ok_meta {
             return Ok(false);
         }

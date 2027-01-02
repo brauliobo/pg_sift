@@ -25,6 +25,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_COUNT_DISTINCT, SAGG_STDDEV_POP, SAGG_SUM_DISTINCT, SAGG_VAR_SAMP};
 use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::{grp_agg_words, is_par_plain_col, pack_nonnull_flags};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /// C-ABI mirror of `ParShape` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -76,7 +77,7 @@ fn plan_source(
 ) -> (CParSrc, bool) {
     unsafe {
         let text = agg_class_of_oid(col.typid) == SAGG_C_TEXT;
-        let d = if col.derive > 0 { spec.derive.as_ptr().add((col.derive - 1) as usize) } else { ptr::null() };
+        let d = if col.derive > 0 { &raw const spec.derive[(col.derive - 1) as usize] } else { ptr::null() };
         let mut source = CParSrc { d, at: 0, cond: [0; 4], _pad0: 0 };
         let valid = (|| {
             if d.is_null() {
@@ -142,10 +143,10 @@ pub fn par_nonnull_flags(l: &CParLoad, cv: &CColView, sc: &mut CSiftArena, err: 
             par_rows_array(sc, l.nact, 8, sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(err))).cast::<u64>();
         if !fl.is_null() {
             let nw = (l.n as usize).div_ceil(64);
-            let act = crate::guard::opt_slice(l.active, nw);
+            let act = opt_slice(l.active, nw);
             let nulls = cv.isnull.cast::<bool>();
-            let nul = crate::guard::opt_slice(nulls, l.n as usize);
-            let dst = crate::guard::opt_slice_mut(fl, l.nact as usize);
+            let nul = opt_slice(nulls, l.n as usize);
+            let dst = opt_slice_mut(fl, l.nact as usize);
             pack_nonnull_flags(l.n, act, nul, dst);
         }
         fl
@@ -188,7 +189,7 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
             let Some(rows_s) = sc.slice::<u16>(l.nact as usize) else {
                 return par_arena_full(&*sc, sift_pg_base::pg::borrow::PgRef::from_raw(err));
             };
-            let act_s = crate::guard::opt_slice(l.active, (l.n as usize).div_ceil(64));
+            let act_s = opt_slice(l.active, (l.n as usize).div_ceil(64));
             let nrows = extract_active_u16(l.n, act_s, rows_s);
             rows = Some(&rows_s[..nrows as usize]);
         }
@@ -197,16 +198,18 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
         if l.cv.is_null() {
             return par_arena_full(&*sc, sift_pg_base::pg::borrow::PgRef::from_raw(err));
         }
-        for i in 0..(shape.nleaves.max(0) as usize) {
+        let nl = shape.nleaves.max(0) as usize;
+        let (leaves, codes, cvs) = (opt_slice(shape.leaf, nl), opt_slice(shape.codes, nl), opt_slice_mut(l.cv, nl));
+        for i in 0..nl {
             if !sift_pin_slot_view_a(
                 &*sl.cast(),
                 &*ptr::from_mut(sc).cast(),
                 &*ptr::from_mut(err).cast(),
                 &*memo.cast(),
-                *shape.leaf.add(i),
-                *shape.codes.add(i),
+                leaves[i],
+                codes[i],
                 rows,
-                &mut *l.cv.add(i).cast(),
+                &mut *(&raw mut cvs[i]).cast(),
             ) {
                 return false;
             }
@@ -215,7 +218,7 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
     }
 }
 pub fn par_fill_count_arg(src: &CParSrc, ld: &CParLoad, sc: &mut CSiftArena, err: &mut CSiftErr) -> Option<*const u64> {
-    let cnt = par_nonnull_flags(ld, unsafe { &*ld.cv.add(src.at as usize) }, sc, err);
+    let cnt = par_nonnull_flags(ld, unsafe { &opt_slice(ld.cv, src.at as usize + 1)[src.at as usize] }, sc, err);
     (!cnt.is_null()).then_some(cnt)
 }
 pub fn par_fill_sum_pair(
@@ -237,10 +240,10 @@ pub fn par_fill_sum_pair(
             src,
             ld,
             0,
-            crate::guard::opt_slice_mut(sm, nact as usize),
+            opt_slice_mut(sm, nact as usize),
             None,
             0,
-            Some(crate::guard::opt_slice_mut(ct, nact as usize)),
+            Some(opt_slice_mut(ct, nact as usize)),
         )
         .is_none()
         {

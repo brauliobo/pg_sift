@@ -114,8 +114,9 @@ pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNod
 }
 fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
     unsafe {
-        let s = &mut *pn.sources.add(k);
-        let b = &*pn.base.add(k);
+        let ns = pn.nsources.max(0) as usize;
+        let s = &mut opt_slice_mut(pn.sources, ns)[k];
+        let b = &opt_slice(pn.base, ns)[k];
         if s.keys != b.keys {
             c_try(|| pfree(s.keys.cast()))?;
         }
@@ -127,11 +128,12 @@ fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
 pub fn lookup_keys(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
-        for k in 0..(pn.nsources as usize) {
-            let b = &*pn.base.add(k);
+        let ns = pn.nsources.max(0) as usize;
+        for k in 0..ns {
+            let b = &opt_slice(pn.base, ns)[k];
             if !b.index.is_null() {
                 keys_reset(pn, k)?;
-                let s = &mut *pn.sources.add(k);
+                let s = &mut opt_slice_mut(pn.sources, ns)[k];
                 let max_in = (*(*b.ops).zone).in_keys_max;
                 s.keys = c_try(|| {
                     sift_agg_star_scan_keys(
@@ -392,22 +394,20 @@ pub fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
         for k in 0..ns {
             staged[k] = u64::from(pn.plan.nstaged);
             for i in 0..each[k].nrefs {
-                let dst = &mut *pn.plan.refs.byte_add((pn.plan.nrefs as usize) * rb).cast::<CSiftParPartHdr>();
+                let off = (pn.plan.nrefs as usize) * rb;
+                let dst_b = &mut opt_slice_mut(pn.plan.refs.cast::<u8>(), off + rb)[off..off + rb];
                 pn.plan.nrefs += 1;
-                sift_pg_base::guard::copy_opt(
-                    ptr::from_ref(plan_ref(&each[k], i)).cast::<u8>(),
-                    ptr::from_mut(dst).cast::<u8>(),
-                    each[k].ref_bytes,
-                );
+                dst_b[..each[k].ref_bytes]
+                    .copy_from_slice(opt_slice(ptr::from_ref(plan_ref(&each[k], i)).cast::<u8>(), each[k].ref_bytes));
+                let dst = &mut *dst_b.as_mut_ptr().cast::<CSiftParPartHdr>();
                 dst.child_idx = k as u16;
                 gr += u64::from(dst.ngranules);
             }
             if each[k].nstaged != 0 {
-                sift_pg_base::guard::copy_opt(
-                    each[k].staged_dead,
-                    pn.plan.staged_dead.add(pn.plan.nstaged as usize),
-                    each[k].nstaged as usize,
-                );
+                let off = pn.plan.nstaged as usize;
+                let cnt = each[k].nstaged as usize;
+                opt_slice_mut(pn.plan.staged_dead, off + cnt)[off..off + cnt]
+                    .copy_from_slice(opt_slice(each[k].staged_dead, cnt));
             }
             pn.plan.nstaged += each[k].nstaged;
             if !each[k].staged_dead.is_null() {

@@ -150,16 +150,10 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             let rm = c_try(|| room_fn(sarg, slot_hash, base as u32))?;
                             if !rm.is_null() {
                                 h.len = base as u32;
-                                sift_pg_base::guard::copy_opt(
-                                    (&raw const h).cast::<u8>(),
-                                    rm,
-                                    size_of::<CSiftAggRecHdr>(),
-                                );
-                                sift_pg_base::guard::copy_opt(
-                                    acc.cast::<u8>(),
-                                    rm.add(size_of::<CSiftAggRecHdr>()),
-                                    accs,
-                                );
+                                let hdr_sz = size_of::<CSiftAggRecHdr>();
+                                let dst = opt_slice_mut(rm, base);
+                                dst[..hdr_sz].copy_from_slice(opt_slice((&raw const h).cast::<u8>(), hdr_sz));
+                                dst[hdr_sz..hdr_sz + accs].copy_from_slice(opt_slice(acc.cast::<u8>(), accs));
                                 continue;
                             }
                         }
@@ -208,30 +202,20 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             check_record_size(rl)?;
                             h.len = rl as u32;
                             let rec = rec_room(&mut *l_ptr, rl)?;
-                            if rl > base + klen {
-                                opt_slice_mut(rec.add(base + klen), rl - base - klen).fill(0);
-                            }
+                            let hdr_sz = size_of::<CSiftAggRecHdr>();
+                            let rec_s = opt_slice_mut(rec, rl);
+                            rec_s[base + klen..].fill(0);
                             if klen != 0 {
-                                sift_pg_base::guard::copy_opt(kb, rec.add(base), klen);
+                                rec_s[base..base + klen].copy_from_slice(opt_slice(kb, klen));
                             }
-                            if (*l_ptr).tail.len != 0 {
-                                sift_pg_base::guard::copy_opt(
-                                    (*l_ptr).tail.buf,
-                                    rec.add(base + klen),
-                                    (*l_ptr).tail.len,
-                                );
+                            let tlen = (*l_ptr).tail.len;
+                            if tlen != 0 {
+                                rec_s[base + klen..base + klen + tlen]
+                                    .copy_from_slice(opt_slice((*l_ptr).tail.buf, tlen));
                             }
-                            sift_pg_base::guard::copy_opt(
-                                (&raw const h).cast::<u8>(),
-                                rec,
-                                size_of::<CSiftAggRecHdr>(),
-                            );
+                            rec_s[..hdr_sz].copy_from_slice(opt_slice((&raw const h).cast::<u8>(), hdr_sz));
                             let src_acc = if has_tail { out_vec.as_ptr() } else { acc };
-                            sift_pg_base::guard::copy_opt(
-                                src_acc.cast::<u8>(),
-                                rec.add(size_of::<CSiftAggRecHdr>()),
-                                accs,
-                            );
+                            rec_s[hdr_sz..hdr_sz + accs].copy_from_slice(opt_slice(src_acc.cast::<u8>(), accs));
                             c_try(|| put_fn(sarg, rec, h.len))?;
                             if !more {
                                 break;
@@ -269,7 +253,6 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
 fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool, SiftError> {
     unsafe {
         let g = l.g;
-        let rec = bytes.as_ptr();
         if (h.flags & AGGREC_DIST_INT) != 0 {
             if l.dist.is_null() {
                 l.dist = c_try(|| sift_agg_par_dist_new(&mut *g))?.cast();
@@ -278,22 +261,22 @@ fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool
             return Ok(false);
         }
         let set = &mut *(*g).set_ptr(h.set_idx as usize);
+        let accs_off = size_of::<CSiftAggRecHdr>();
         if (h.flags & AGGREC_DIST) != 0 {
-            let payload = rec.add(size_of::<CSiftAggRecHdr>());
             group_dist_add(
                 &mut *g,
                 SetIndex::at(h.set_idx as u32),
                 h.key.u64s[0] as u32,
-                payload,
+                bytes[accs_off..].as_ptr(),
                 h.key.u64s[1] as u32,
             )?;
             return Ok(false);
         }
         let naggs = (&*(*l.env).spec).calls.len();
-        let accs_off = size_of::<CSiftAggRecHdr>();
         let kb_off = accs_off + naggs * size_of::<Acc>();
-        let accs = opt_slice(rec.add(accs_off).cast::<Acc>(), naggs);
-        let kb = rec.add(kb_off);
+        let accs_p: *const Acc = bytes[accs_off..].as_ptr().cast();
+        let accs = opt_slice(accs_p, naggs);
+        let kb = bytes[kb_off..].as_ptr();
         let mut tail = &bytes[kb_off..];
         if (h.flags & AGGREC_PLAIN) != 0 {
             combine_accs(l, opt_slice_mut(set.plain, naggs), accs, tail)?;
@@ -311,7 +294,8 @@ fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool
         } else {
             c_try(|| sift_ht_upsert(&raw mut set.ht, h.hash64, (&raw const h.key).cast(), &raw mut found))?
         };
-        let dst = opt_slice_mut(set.ht.state_ptr(slot).cast::<Acc>(), naggs);
+        let dst_p: *mut Acc = set.ht.state_ptr(slot).cast();
+        let dst = opt_slice_mut(dst_p, naggs);
         combine_accs(l, dst, accs, tail)?;
         Ok(true)
     }
@@ -371,13 +355,16 @@ impl MBatch {
                     self.slot.as_mut_ptr(),
                 );
             })?;
+            let hdr_sz = size_of::<CSiftAggRecHdr>();
+            let tail_off = hdr_sz + accs_bytes;
             for i in 0..self.n {
                 let rlen = (*self.rec[i].cast::<CSiftAggRecHdr>()).len as usize;
-                let dst = opt_slice_mut(set.ht.state_ptr(self.slot[i]).cast::<Acc>(), naggs);
-                let src = opt_slice(self.rec[i].add(size_of::<CSiftAggRecHdr>()).cast::<Acc>(), naggs);
-                let tail_off = size_of::<CSiftAggRecHdr>() + accs_bytes;
-                let tail = opt_slice(self.rec[i].add(tail_off), rlen.saturating_sub(tail_off));
-                combine_accs(l, dst, src, tail)?;
+                let rec_s = opt_slice(self.rec[i], rlen);
+                let dst_p: *mut Acc = set.ht.state_ptr(self.slot[i]).cast();
+                let dst = opt_slice_mut(dst_p, naggs);
+                let src_p: *const Acc = rec_s[hdr_sz..].as_ptr().cast();
+                let src = opt_slice(src_p, naggs);
+                combine_accs(l, dst, src, &rec_s[tail_off.min(rlen)..])?;
             }
             self.n = 0;
         }
@@ -527,7 +514,7 @@ unsafe extern "C" fn par_lset_dist(loc: *mut c_void, sl: u32, tot: u64) {
         if !group_dist_valued(&*g, sl) {
             let g = &*g;
             let dagg = g.daggs()[sl as usize] as usize;
-            (*(*g.set_ptr(0)).plain.add(dagg)).v0 = tot;
+            opt_slice_mut((*g.set_ptr(0)).plain, (&*g.spec).calls.len())[dagg].v0 = tot;
         }
     }
 }

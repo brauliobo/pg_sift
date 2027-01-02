@@ -9,7 +9,7 @@ use crate::hash::fused::FUSED_TILE as FUSED_TILE_LEN;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::SetIndex;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 struct FusedTile {
     gids: [u32; FUSED_TILE_LEN],
     vals: [u64; FUSED_TILE_LEN],
@@ -60,9 +60,10 @@ crate::pg_safe_fns! {
         if fused_moved(set_index.get(g), f) {
             return Ok(0);
         }
+        let nf = g.nfused().max(0) as usize;
         let ds = &(*set).dstate;
-        let fd_slot = ds.fused.add(f as usize);
-        let moved = ds.fused_moved.add(f as usize);
+        let fd_slot = &raw mut opt_slice_mut(ds.fused, nf)[f as usize];
+        let moved = &raw mut opt_slice_mut(ds.fused_moved, nf)[f as usize];
         let self_bytes = sift_fused_bytes((*fd_slot).cast::<crate::hash::fused::CSiftFusedDistinct>().as_ref());
         let avail = avail_dist_budget(g, self_bytes);
         if (*fd_slot).is_null() {
@@ -340,15 +341,17 @@ crate::pg_safe_fns! {
     v: &CSiftVec,
     n: u16,
 ) -> Result<(), sift_host::SiftError> => {
-        let slot = *g.dslot.add(j as usize) as usize;
-        let f = *g.dfused.add(slot);
-        let arm_bit = 1u64 << (*g.dfused_arm.add(slot) as u32);
-        let a = (*g.spec).calls.as_ptr().add(j as usize);
+        let spec = &*g.spec;
+        let slot = opt_slice(g.dslot, spec.calls.len())[j as usize] as usize;
+        let nd = g.ndist().max(0) as usize;
+        let f = opt_slice(g.dfused, nd)[slot];
+        let arm_bit = 1u64 << (opt_slice(g.dfused_arm, nd)[slot] as u32);
+        let a = &spec.calls[j as usize];
         ensure_fused_arrays(g, set_index)?;
         let mut t = FusedTile::new();
         for k in 0..(n as usize) {
             let r = g.sel[k];
-            if !row_takes_value(g, set_index, &*a, v, k, j as usize) {
+            if !row_takes_value(g, set_index, a, v, k, j as usize) {
                 continue;
             }
             let s = g.slots[k];

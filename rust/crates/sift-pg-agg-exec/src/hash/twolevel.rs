@@ -7,6 +7,7 @@ use crate::hash::dist::DistSet;
 use core::ptr;
 use sift_host::SiftError;
 use sift_ht::hash::hash_radix;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 const fn tlht_bucket_of(hash: u64) -> usize {
     hash_radix(hash, 8)
@@ -54,15 +55,15 @@ crate::pg_safe_fns! {
             sift_pg_base::guard::copy_opt(src.state_ptr(slot_ref), dst.state_ptr(ns), dst.ext_stride as usize);
         }
         if src.ext_dist_off != SIFT_HT_NO_EXT && !src.inline_ext {
-            let src_set = src.state_ptr(slot_ref).add(src.ext_dist_off as usize).cast::<*mut DistSet>();
-            *src_set = ptr::null_mut();
+            let st = opt_slice_mut(src.state_ptr(slot_ref), src.ext_stride as usize);
+            *st[src.ext_dist_off as usize..].as_mut_ptr().cast::<*mut DistSet>() = ptr::null_mut();
         }
     }
     Ok(())
 };
     pub(crate) init(tl: &mut CSiftTwoLevelHT, shape: &CSiftRadixShape, min_slots: u32) -> Result<(), SiftError> => {
     let cx = {
-        sift_pg_base::guard::opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
+        opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         let cxt = sift_host_current_mcxt();
         tl.cxt = cxt;
         (!cxt.is_null()).then(|| <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cxt))
@@ -104,7 +105,7 @@ crate::pg_safe_fns! {
     src: &mut CSiftSaltedHT,
 ) -> Result<(), SiftError> => {
     {
-        sift_pg_base::guard::opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
+        opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         tl.cxt = if !src.cxt.is_null() { src.cxt } else { sift_host_current_mcxt() };
     }
     tl.shape = *shape;
@@ -155,17 +156,19 @@ pub(crate) unsafe fn upsert_batch(
             return Ok(());
         }
         t.epoch += 1;
-        for i in 0..n as usize {
-            let hash = *hashes.add(i);
+        let nu = n as usize;
+        let (hashes_s, keys_s, slots_s) = (opt_slice(hashes, nu), opt_slice(keys, nu), opt_slice_mut(slots, nu));
+        for i in 0..nu {
+            let hash = hashes_s[i];
             let b = tlht_bucket_of(hash);
             let bucket = ensure_bucket(t, b, SIFT_HT_MIN_SLOTS)?;
             let generation = bucket.gen_id;
-            let (slot, found) = table::upsert_inline(bucket, hash, &*keys.add(i))?;
-            *slots.add(i) = slot;
+            let (slot, found) = table::upsert_inline(bucket, hash, &keys_s[i])?;
+            slots_s[i] = slot;
             if bucket.gen_id != generation {
-                for (j, &prev) in sift_pg_base::guard::opt_slice(hashes, i).iter().enumerate() {
+                for (j, &prev) in hashes_s[..i].iter().enumerate() {
                     if tlht_bucket_of(prev) == b {
-                        *slots.add(j) = sift_ht_find(Some(bucket), prev, Some(&*keys.add(j)));
+                        slots_s[j] = sift_ht_find(Some(bucket), prev, Some(&keys_s[j]));
                     }
                 }
             }
@@ -253,6 +256,6 @@ pub unsafe extern "C" fn sift_tlht_destroy(tl: *mut CSiftTwoLevelHT) {
                 }
             }
         }
-        sift_pg_base::guard::opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
+        opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
     }
 }

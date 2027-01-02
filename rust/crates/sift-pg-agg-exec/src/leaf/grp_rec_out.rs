@@ -29,7 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
     FSUM_BITS, FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NAN, FSUM_NINF, FSUM_PINF, FSUM_POS_ZERO,
 };
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub fn group_key_datums_rs(
     g: &CSiftAggGroup,
     set: &CAggSet,
@@ -272,19 +272,25 @@ pub fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) ->
         let n = sift_rs_group_bulk_view(g, &mut keys, &mut nulls, &mut accs);
         let result = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
-            let (calls, naggs, nkeys) = (spec.calls.as_ptr(), spec.calls.len(), spec.keys.len());
-            for r in 0..n as usize {
-                let null_mask = *nulls.add(r);
+            let (naggs, nkeys, nu) = (spec.calls.len(), spec.keys.len(), n as usize);
+            let (nulls_s, keys_s, accs_s, offs) = (
+                opt_slice(nulls, nu),
+                opt_slice(keys, nu * nkeys),
+                opt_slice(accs, nu * naggs),
+                opt_slice(g.off, naggs),
+            );
+            for r in 0..nu {
                 if (*g.set_ptr(0)).nk > 0 {
                     sift_rs_group_table_only(g, crate::spill::group::SetIndex::at(0))?;
                 }
-                let state = group_rec_state(g, keys.add(r * nkeys), ptr::null(), null_mask)?;
-                for j in 0..naggs {
+                let state = group_rec_state(g, keys_s[r * nkeys..].as_ptr(), ptr::null(), nulls_s[r])?;
+                let st_s = opt_slice_mut(state, g.stride as usize);
+                for (j, call) in spec.calls.iter().enumerate() {
                     super::sift_r3_cells_merge_acc(
                         g,
-                        &*calls.add(j),
-                        &mut *state.add(*g.off.add(j) as usize).cast(),
-                        &*accs.add(r * naggs + j),
+                        call,
+                        &mut *st_s[offs[j] as usize..].as_mut_ptr().cast(),
+                        &accs_s[r * naggs + j],
                     )?;
                 }
                 sift_rs_group_spill_if_over(g)?;
@@ -307,19 +313,16 @@ pub fn sift_rs_group_bulk_next(
         if !sift_rs_group_bulk_pop(g, &mut key, &mut nulls, &mut acc) {
             return Ok(false);
         }
+        let (key_s, acc_s) = (opt_slice(key, spec.keys.len()), opt_slice(acc, spec.calls.len()));
         for i in 0..set.nk as usize {
             let k = set.kidx[i] as usize;
             let nul = ((nulls >> i) & 1) != 0;
             isnull[k] = nul;
-            if nul {
-                values[k] = 0;
-            } else {
-                values[k] = int_datum(spec.keys[k].typid, *key.add(k))? as usize;
-            }
+            values[k] = if nul { 0 } else { int_datum(spec.keys[k].typid, key_s[k])? as usize };
         }
-        for j in 0..spec.calls.len() {
+        for (j, call) in spec.calls.iter().enumerate() {
             let dst = spec.keys.len() + j;
-            let (v, null) = agg_datum(g, &spec.calls[j], &*acc.add(j), set.mask)?;
+            let (v, null) = agg_datum(g, call, &acc_s[j], set.mask)?;
             (values[dst], isnull[dst]) = (v as usize, null);
         }
         Ok(true)
@@ -331,8 +334,9 @@ pub fn sift_rs_group_bulk_any(g: &CSiftAggGroup, callback: super::GroupAccFn) ->
         let n = sift_rs_group_bulk_view(g, ptr::null_mut(), ptr::null_mut(), &mut accs);
         let naggs = (&*g.spec).calls.len();
         let mask = (*g.set_ptr(0)).mask;
-        for r in 0..n as usize {
-            if super::direct::try_pg(|| callback(core::ptr::from_ref(g).cast(), mask, accs.add(r * naggs)))? {
+        let accs_s = opt_slice(accs, (n as usize) * naggs);
+        for chunk in accs_s.chunks_exact(naggs) {
+            if super::direct::try_pg(|| callback(core::ptr::from_ref(g).cast(), mask, chunk.as_ptr()))? {
                 return Ok(true);
             }
         }
@@ -357,12 +361,11 @@ pub fn sift_rs_group_fold_rec(
         let spec = &*g.spec;
         let bulk_slot = sift_rs_group_bulk_alloc_slot(g, key.as_ptr(), key_nulls);
         if !bulk_slot.is_null() {
-            for j in 0..spec.calls.len() {
+            let slots = opt_slice_mut(bulk_slot, spec.calls.len());
+            for (j, (call, dst)) in spec.calls.iter().zip(slots.iter_mut()).enumerate() {
                 let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
-                sift_rs_group_acc_of_in(&spec.calls[j], &acc[j], &mut inp);
-                let st = sift_pg_base::guard::run_ffi(err, || {
-                    sift_rs_group_merge_acc(g, &spec.calls[j], &mut *bulk_slot.add(j), &inp)
-                });
+                sift_rs_group_acc_of_in(call, &acc[j], &mut inp);
+                let st = sift_pg_base::guard::run_ffi(err, || sift_rs_group_merge_acc(g, call, dst, &inp));
                 if !st.is_ok() {
                     return st;
                 }
@@ -378,11 +381,11 @@ pub fn sift_rs_group_fold_rec(
             Ok(state) => state,
             Err(e) => return crate::guard::write_error(err, &e),
         };
-        for j in 0..spec.calls.len() {
-            let a = &spec.calls[j];
+        let (st_s, offs) = (opt_slice_mut(state, g.stride as usize), opt_slice(g.off, spec.calls.len()));
+        for (j, a) in spec.calls.iter().enumerate() {
             let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
             sift_rs_group_acc_of_in(a, &acc[j], &mut inp);
-            let dst = state.add(*g.off.add(j) as usize);
+            let dst = st_s[offs[j] as usize..].as_mut_ptr();
             let ai = &acc[j];
             if !ai.str_ptr.is_null() {
                 let st = super::leaves::sift_pg_dist_callback(

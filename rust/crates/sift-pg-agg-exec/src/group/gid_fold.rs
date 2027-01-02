@@ -14,7 +14,7 @@ use sift_host::SiftError;
 use core::ptr;
 use sift_abi::pg::NUMERICOID;
 use sift_agg_vexpr::gid::{SMALL_N, map_slots, try_fast_f64_sum};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::bits::{mask_and, mask_to_sel16};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
 #[repr(C)]
@@ -42,9 +42,14 @@ pub(crate) unsafe fn fold_groups<T: Copy>(
     fold: impl Fn(T, usize) -> T,
 ) {
     unsafe {
-        for &row in opt_slice(sel, usize::from(n)) {
+        let sel_s = opt_slice(sel, usize::from(n));
+        let max_r = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
+        let gids = opt_slice(gid, max_r);
+        let max_g = sel_s.iter().map(|&r| gids[usize::from(r)] as usize).max().map_or(0, |m| m + 1);
+        let accs = opt_slice_mut(acc, max_g);
+        for &row in sel_s {
             let row = usize::from(row);
-            let slot = acc.add(*gid.add(row) as usize);
+            let slot = &mut accs[gids[row] as usize];
             *slot = fold(*slot, row);
         }
     }
@@ -56,7 +61,12 @@ pub(crate) unsafe fn sum_groups<V: Copy + Into<i64>>(
     sel: *const u16,
     n: u16,
 ) {
-    unsafe { fold_groups(acc, gid, sel, n, |sum, row| sum.wrapping_add((*values.add(row)).into())) };
+    unsafe {
+        let sel_s = opt_slice(sel, usize::from(n));
+        let max_r = sel_s.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
+        let vals = opt_slice(values, max_r);
+        fold_groups(acc, gid, sel, n, |sum, row| sum.wrapping_add(vals[row].into()));
+    }
 }
 crate::pg_safe_fns! {
     pub(super) gid_compute_minmax(
@@ -69,14 +79,16 @@ crate::pg_safe_fns! {
     sel_use: &[u16],
 ) -> Result<(), SiftError> => {
     {
+        let max_r = sel_use.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
         match SvecPtr::from_vec(v) {
             Some(SvecPtr::F64(data)) => {
+                let vals = opt_slice(data, max_r);
                 fmn.fill(f64::INFINITY);
                 fmx.fill(f64::NEG_INFINITY);
                 for &row in sel_use {
                     let row = usize::from(row);
                     let group = gid_by_row[row] as usize;
-                    let x = f64::from_bits(*data.add(row));
+                    let x = f64::from_bits(vals[row]);
                     let (lo, hi) = (&mut fmn[group], &mut fmx[group]);
                     let (a, b) = (*lo, *hi);
                     if !(a < x) && (!x.is_nan() || a.is_nan() || a > b) {
@@ -88,12 +100,13 @@ crate::pg_safe_fns! {
                 }
             }
             Some(SvecPtr::I64(data) | SvecPtr::Num64(data)) => {
+                let vals = opt_slice(data, max_r);
                 imn.fill(i64::MAX);
                 imx.fill(i64::MIN);
                 for &row in sel_use {
                     let row = usize::from(row);
                     let group = gid_by_row[row] as usize;
-                    let x = *data.add(row);
+                    let x = vals[row];
                     imn[group] = imn[group].min(x);
                     imx[group] = imx[group].max(x);
                 }
@@ -149,8 +162,10 @@ crate::pg_safe_fns! {
                 }
             }
             Some(SvecPtr::I64(data) | SvecPtr::Num64(data)) => {
+                let max_r = sel.iter().copied().map(usize::from).max().map_or(0, |m| m + 1);
+                let vals = opt_slice(data, max_r);
                 fold_groups(sum.as_mut_ptr(), gid_by_row.as_ptr(), sel.as_ptr(), nv, |total, row| {
-                    i128::from(total).wrapping_add(i128::from(*data.add(row))).into()
+                    i128::from(total).wrapping_add(i128::from(vals[row])).into()
                 });
             }
             _ => return Err(SiftError::invariant("invalid group sum vector")),
@@ -189,7 +204,8 @@ crate::pg_safe_fns! {
 ) => {
         if kind == SAGG_COUNT_STAR && fclause == 0 {
             for &slot in gslots {
-                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<Acc>();
+                let st = opt_slice_mut(set_slot_ext(set, slot), off + core::mem::size_of::<Acc>());
+                let acc = &mut *st[off..].as_mut_ptr().cast::<Acc>();
                 acc.n += 1;
             }
             return;
@@ -209,10 +225,10 @@ crate::pg_safe_fns! {
     fb_out: &mut [CSliceFoldFallback],
 ) -> usize => {
         let spec = &*g.spec;
-        let (naggs, aggs, offs) = (spec.calls.len(), spec.calls.as_ptr(), g.off);
+        let (naggs, offs) = (spec.calls.len(), opt_slice(g.off, spec.calls.len()));
         let gslots = &g.slots[..usize::from(n)];
         let mut n_fb = 0usize;
-        for (j, a) in sift_pg_base::guard::opt_slice(aggs, naggs).iter().enumerate() {
+        for (j, a) in spec.calls[..naggs].iter().enumerate() {
             let cls = agg_col_class(a.arg.typid, a.arg.scale);
             let dist_fusable = a.kind == SAGG_COUNT_DISTINCT
                 && a.nxcols == 0
@@ -220,16 +236,7 @@ crate::pg_safe_fns! {
             if dist_tiers && dist_fusable {
                 continue;
             }
-            gid_fold_fallback_or_count_star(
-                set,
-                gslots,
-                j,
-                a.kind,
-                a.fclause,
-                (*offs.add(j)) as usize,
-                fb_out,
-                &mut n_fb,
-            );
+            gid_fold_fallback_or_count_star(set, gslots, j, a.kind, a.fclause, offs[j] as usize, fb_out, &mut n_fb);
         }
         n_fb
     };
@@ -247,7 +254,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
 ) -> Result<usize, SiftError> {
     unsafe {
         let spec = &*g.spec;
-        let (naggs, aggs, offs) = (spec.calls.len(), spec.calls.as_ptr(), g.off);
+        let (naggs, offs) = (spec.calls.len(), g.off);
         let (gsel, gslots) = (g.sel.as_ptr(), &g.slots[..usize::from(n)]);
         let filters_active = g.filters_active;
         let fmasks = g.fmasks.cast_const();
@@ -266,11 +273,12 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
         let mut imx_buf = [0i64; CAP];
         let (mut ng, mut mapped, mut n_fb) = (0usize, false, 0usize);
         let sel_v = &mut sel_v[..];
-        for (j, a) in sift_pg_base::guard::opt_slice(aggs, naggs).iter().enumerate() {
+        let (offs_s, argvec_s) = (opt_slice(offs, naggs), opt_slice(argvec, naggs));
+        for (j, a) in spec.calls[..naggs].iter().enumerate() {
             let (kind, typid, scale, derive) = (a.kind, a.arg.typid, a.arg.scale, a.arg.derive);
             let (nxcols, fclause) = (a.nxcols, a.fclause);
-            let off = (*offs.add(j)) as usize;
-            let v_ptr = (*argvec.add(j)).cast_const();
+            let off = offs_s[j] as usize;
+            let v_ptr = argvec_s[j].cast_const();
             let cls = agg_col_class(typid, scale);
             let dist_fusable = kind == SAGG_COUNT_DISTINCT
                 && nxcols == 0
@@ -347,7 +355,8 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                         if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
                             for &r in &sel_v[..usize::from(nv_cur)] {
                                 let slot = uniq[gid_by_row_buf[usize::from(r)] as usize];
-                                let acc = &mut *set_slot_ext(set, slot).add(off).cast::<Acc>();
+                                let st = opt_slice_mut(set_slot_ext(set, slot), off + core::mem::size_of::<Acc>());
+                                let acc = &mut *st[off..].as_mut_ptr().cast::<Acc>();
                                 acc.n += 1;
                             }
                         } else if n_fb < fb_out.len() {
@@ -363,22 +372,25 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     }
                     (sel_v.as_ptr(), &cnt_buf[..ng], nv_cur)
                 };
+                let acc_at = |bg: usize| -> *mut Acc {
+                    opt_slice_mut(set_slot_ext(set, uniq[bg]), off + core::mem::size_of::<Acc>())[off..]
+                        .as_mut_ptr()
+                        .cast()
+                };
                 if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
                     for (bg, &c_bg) in cnt_use.iter().enumerate() {
-                        let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
-                        acc.n += c_bg;
+                        (*acc_at(bg)).n += c_bg;
                     }
                 } else if kind == SAGG_SUM || kind == SAGG_AVG {
                     let v = &*v_ptr;
                     if v.ty() == SVEC_F64 {
-                        let acc = |bg: usize| set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
                         let try_ok = try_fast_f64_sum(
                             &gid_by_row_buf,
                             crate::guard::opt_slice(sel_use, usize::from(nv)),
                             cnt_use,
                             |r| selected_float(v, r),
-                            |bg| (*acc(bg)).fsum_has_nan(),
-                            |bg, sum, bin, zero, n| (*acc(bg)).fsum_add_bin(sum, bin, zero, n),
+                            |bg| (*acc_at(bg)).fsum_has_nan(),
+                            |bg, sum, bin, zero, n| (*acc_at(bg)).fsum_add_bin(sum, bin, zero, n),
                         )?;
                         if !try_ok && n_fb < fb_out.len() {
                             fb_out[n_fb] = CSliceFoldFallback { agg_idx: j as i32, kind: 3, fc, vbits };
@@ -390,7 +402,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     gid_sum_i128(&mut sum128[..ng], v, &gid_by_row_buf, opt_slice(sel_use, usize::from(nv)))?;
                     for (bg, &c_bg) in cnt_use.iter().enumerate() {
                         if c_bg > 0 {
-                            let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
+                            let acc = &mut *acc_at(bg);
                             acc.add_int(sum128[bg].into());
                             acc.n += c_bg;
                         }
@@ -414,7 +426,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     }
                     for (bg, &c_bg) in cnt_use.iter().enumerate() {
                         if c_bg > 0 {
-                            let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
+                            let acc = &mut *acc_at(bg);
                             if is_f64 {
                                 let buf = if is_min { &fmn_buf } else { &fmx_buf };
                                 acc.offer_f64(is_min, buf[bg]);

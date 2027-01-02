@@ -108,7 +108,7 @@ unsafe extern "C" fn pop_fb(v: *mut c_void, it: u32) {
     unsafe {
         let r = v.cast::<CSiftAggPinRun>();
         let np = (*r).npending as usize;
-        *(*r).pending.add(np) = it;
+        opt_slice_mut((*r).pending, np + 1)[np] = it;
         (*r).npending = (np + 1) as u32;
     }
 }
@@ -122,34 +122,22 @@ unsafe extern "C" fn pop_p1(
     e: *mut CSiftErr,
 ) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
-        let Some(f) = sift_par_group_ops.phase1 else {
-            return false;
-        };
-        f((*v.cast::<CSiftAggPinRun>()).grp, t, l, h, s, d, e)
+        sift_par_group_ops.phase1.is_some_and(|f| f((*v.cast::<CSiftAggPinRun>()).grp, t, l, h, s, d, e))
     })
 }
 unsafe extern "C" fn pop_prep(v: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
-        let Some(f) = sift_par_group_ops.prepare else {
-            return false;
-        };
-        f((*v.cast::<CSiftAggPinRun>()).grp, t, e)
+        sift_par_group_ops.prepare.is_some_and(|f| f((*v.cast::<CSiftAggPinRun>()).grp, t, e))
     })
 }
 unsafe extern "C" fn pop_seal(v: *mut c_void, np: *mut u32, e: *mut CSiftErr) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
-        let Some(f) = sift_par_group_ops.seal else {
-            return false;
-        };
-        f((*v.cast::<CSiftAggPinRun>()).grp, np, e)
+        sift_par_group_ops.seal.is_some_and(|f| f((*v.cast::<CSiftAggPinRun>()).grp, np, e))
     })
 }
 unsafe extern "C" fn pop_p2(v: *mut c_void, t: c_int, p: u32, w: *mut CSiftArena, e: *mut CSiftErr) -> bool {
     sift_pg_base::ffi_catch_keep!(false, unsafe {
-        let Some(f) = sift_par_group_ops.phase2 else {
-            return false;
-        };
-        f((*v.cast::<CSiftAggPinRun>()).grp, t, p, w, e)
+        sift_par_group_ops.phase2.is_some_and(|f| f((*v.cast::<CSiftAggPinRun>()).grp, t, p, w, e))
     })
 }
 unsafe extern "C" fn pop_fin(v: *mut c_void) {
@@ -561,13 +549,16 @@ pub fn par_quals_of(
 fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
     unsafe {
         if !cv.dcode.is_null() {
-            let code = *cv.dcode.add(r) as usize;
+            let code = opt_slice(cv.dcode, r + 1)[r] as usize;
             let dict = &*cv.dict;
-            let off0 = *dict.off.add(code);
-            let off1 = *dict.off.add(code + 1);
-            CSiftStrRef { p: dict.bytes.add(off0 as usize).cast(), len: off1 - off0 }
+            let offs = opt_slice(dict.off, code + 2);
+            let (off0, off1) = (offs[code], offs[code + 1]);
+            CSiftStrRef {
+                p: opt_slice(dict.bytes.cast::<u8>(), off1 as usize)[off0 as usize..].as_ptr(),
+                len: off1 - off0,
+            }
         } else {
-            CSiftStrRef { p: *cv.s.add(r), len: *cv.slen.add(r) }
+            CSiftStrRef { p: opt_slice(cv.s, r + 1)[r], len: opt_slice(cv.slen, r + 1)[r] }
         }
     }
 }
@@ -582,7 +573,7 @@ pub fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena,
             if ld.nact == 0 {
                 break;
             }
-            let cv = &*ld.cv.add(q.at as usize);
+            let cv = &opt_slice(ld.cv, q.at as usize + 1)[q.at as usize];
             if q.kind == PQK_INT {
                 let kept = if ld.active.is_null() || cv.isnull.is_null() || cv.i.is_null() {
                     None

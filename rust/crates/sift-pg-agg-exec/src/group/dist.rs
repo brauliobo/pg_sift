@@ -136,12 +136,13 @@ pub(crate) unsafe fn group_dist_emit_mask(
         } else {
             crate::leaf::dist::dist_group_state(&mut *g, &mut *set, opt_slice(prefix, plen as usize))?.as_ptr()
         };
-        let (off, fg_ref) = (g.off, &*fg);
+        let (offs, fg_ref) = (opt_slice(g.off, (&*g.spec).calls.len()), &*fg);
         while mask != 0 {
             let arm = mask.trailing_zeros() as usize;
-            let agg_j = fg_ref.aggs[arm] as usize;
-            let acc = state.add(*off.add(agg_j) as usize).cast::<Acc>();
-            (*acc).v0 += 1;
+            let off = offs[fg_ref.aggs[arm] as usize] as usize;
+            let st = opt_slice_mut(state, off + size_of::<Acc>());
+            let acc = &mut *st[off..].as_mut_ptr().cast::<Acc>();
+            acc.v0 += 1;
             mask &= mask - 1;
         }
         if nk > 0 {
@@ -187,9 +188,9 @@ pub unsafe fn flat_add(
         crate::group::dist_ops::ensure_dist_slot_pair(cx, &mut ds.flat, &mut ds.flat_moved, nd)?;
         let (flat_arr, moved_arr) = (ds.flat, ds.flat_moved);
         let mut done = 0u32;
-        if !*moved_arr.add(slot as usize) {
-            let fslot = flat_arr.add(slot as usize);
-            if (*fslot).is_null() {
+        if !opt_slice(moved_arr, nd)[slot as usize] {
+            let fslot = &mut opt_slice_mut(flat_arr, nd)[slot as usize];
+            if fslot.is_null() {
                 *fslot = crate::pipe::pg_exec::sift_du64_create(
                     sift_pg_base::pg::McxtRef::from_raw(cx),
                     g_r.dist_budget / (g_r.nsets() as u64 * nd as u64),
@@ -230,12 +231,12 @@ pub(crate) struct DictIndex {
 impl DictIndex {
     crate::pg_safe_fns! {
         pub(crate) entry(self, g: &mut CSiftAggGroup) -> Result<&mut DictSlot, SiftError> => {
+            let nd = g.ndist().max(1) as usize;
             let ds = &mut (*g.set_ptr(self.set.ordinal() as usize)).dstate;
             if ds.dict.is_null() {
-                let nd = g.ndist().max(1) as usize;
                 ds.dict = crate::common::pg_alloc_bytes(g.cx, nd * size_of::<DictSlot>(), 8, true)?.cast();
             }
-            Ok(&mut *ds.dict.add(self.slot as usize))
+            Ok(&mut opt_slice_mut(ds.dict, nd)[self.slot as usize])
         };
         prepare(self, g: &mut CSiftAggGroup) -> Result<(), SiftError> => {
             if self.entry(g)?.seen.is_none() {
@@ -254,7 +255,8 @@ impl DictIndex {
         run: impl FnOnce(&mut SiftRsDictSeen) -> T,
     ) -> Result<T, SiftError> {
         unsafe {
-            let entry = self.set.get(g).dstate.dict.add(self.slot as usize);
+            let nd = g.ndist().max(0) as usize;
+            let entry = &raw mut opt_slice_mut(self.set.get(g).dstate.dict, nd)[self.slot as usize];
             let seen = (*entry).seen.as_mut().ok_or_else(|| SiftError::invariant("missing DISTINCT dictionary"))?;
             let result = run(seen.get_mut());
             for (i, bytes) in (*entry).seen.iter().flat_map(|d| d.get().pending()).enumerate() {
@@ -323,14 +325,13 @@ pub(crate) fn group_dist_dict_drain(
             if (*set).dstate.dict.is_null() {
                 continue;
             }
-            for k in 0..nd {
-                let entry = (*set).dstate.dict.add(k);
-                if (*entry).direct {
+            for (k, entry) in opt_slice_mut((*set).dstate.dict, nd).iter_mut().enumerate() {
+                if entry.direct {
                     continue;
                 }
-                let Some(seen) = (*entry).seen.as_mut() else { continue };
+                let Some(seen) = entry.seen.as_mut() else { continue };
                 seen.get_mut().drain();
-                for (i, bytes) in (*entry).seen.iter().flat_map(|d| d.get().pending()).enumerate() {
+                for (i, bytes) in entry.seen.iter().flat_map(|d| d.get().pending()).enumerate() {
                     let key = &mut g.dkey;
                     prepare_dict_key(key, i, bytes)?;
                     let (buf, len) = (key.buf, key.len);
@@ -365,8 +366,9 @@ pub unsafe fn sift_rs_group_dist_plain(
 ) -> Result<(), sift_host::SiftError> {
     let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
-        let a = &(&*g.spec).calls[j as usize];
-        let slot = *g.dslot.add(j as usize) as u32;
+        let spec = &*g.spec;
+        let a = &spec.calls[j as usize];
+        let slot = opt_slice(g.dslot, spec.calls.len())[j as usize] as u32;
         let row_key = dist_by_row(a);
         let has_put = g.dist_put.is_some();
         let spec = &*g.spec;

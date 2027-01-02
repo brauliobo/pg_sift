@@ -145,22 +145,16 @@ impl RsWinx {
             if !crate::common::vec_is_valid(v, r) {
                 return WinxCell::null_cell();
             }
-            match arg_type {
-                SVEC_F64 => {
-                    let bits = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r)).to_bits();
-                    WinxCell::from_i128(i128::from(bits))
-                }
-                SVEC_NUM128 => {
-                    let p = &*v.data_mut_ptr().cast::<CSiftI128>().add(r);
-                    let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
-                    WinxCell::from_i128(x)
-                }
-                SVEC_BOOL => WinxCell::from_i128(i128::from(*v.data_mut_ptr().cast::<u8>().add(r) != 0)),
-                SVEC_I32 => {
-                    WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))))
-                }
-                _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r)))),
-            }
+            let raw = v.data_mut_ptr().cast::<u8>();
+            let at = |w: usize| &sift_pg_base::guard::opt_slice(raw, (r + 1) * w)[r * w..(r + 1) * w];
+            let val = match arg_type {
+                SVEC_F64 => i128::from(u64::from_ne_bytes(at(8).try_into().unwrap_or([0; 8]))),
+                SVEC_NUM128 => i128::from_ne_bytes(at(16).try_into().unwrap_or([0; 16])),
+                SVEC_BOOL => i128::from(at(1)[0] != 0),
+                SVEC_I32 => i128::from(i32::from_ne_bytes(at(4).try_into().unwrap_or([0; 4]))),
+                _ => i128::from(i64::from_ne_bytes(at(8).try_into().unwrap_or([0; 8]))),
+            };
+            WinxCell::from_i128(val)
         }
     }
     fn default_cell(fn_spec: &CSiftWinxFunc) -> WinxCell {
@@ -305,7 +299,8 @@ impl RsWinx {
                 let is_min = fn_spec.kind == SWX_MIN;
                 match fn_spec.arg_type {
                     SVEC_F64 => {
-                        let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r));
+                        let b = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>(), (r + 1) * 8);
+                        let x = f64::from_ne_bytes(b[r * 8..(r + 1) * 8].try_into().unwrap_or([0; 8]));
                         if winx_is_var(fn_spec.kind) {
                             if !sift_winvar_f64_add(&mut s.vf, x) {
                                 return Err(range_error("value out of range: overflow"));
@@ -323,8 +318,8 @@ impl RsWinx {
                         }
                     }
                     SVEC_NUM128 => {
-                        let p = &*v.data_mut_ptr().cast::<CSiftI128>().add(r);
-                        let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
+                        let b = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>(), (r + 1) * 16);
+                        let x = i128::from_ne_bytes(b[r * 16..(r + 1) * 16].try_into().unwrap_or([0; 16]));
                         if s.n == 0 || if is_min { x < s.ext } else { x > s.ext } {
                             s.ext = x;
                         }

@@ -16,6 +16,7 @@ use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::{
     pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 use crate::host::sift_pin_slot_job;
@@ -41,7 +42,7 @@ fn load_granule_knulls(
             if kn.is_null() {
                 return None;
             }
-            sift_pg_base::guard::opt_slice_mut(kn, ld.nact as usize).fill(0);
+            opt_slice_mut(kn, ld.nact as usize).fill(0);
         }
         Some((ld.nact, kn))
     }
@@ -49,14 +50,16 @@ fn load_granule_knulls(
 #[inline]
 fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: &mut [CSiftStrRef]) {
     unsafe {
-        let nw = (ld.n as usize).div_ceil(64);
+        let n = ld.n as usize;
+        let active = opt_slice(ld.active, n.div_ceil(64));
+        let isnull = opt_slice(cv.isnull, n);
         let mut idx = 0usize;
-        for w in 0..nw {
-            let mut bits = *ld.active.add(w);
+        for (w, &aw) in active.iter().enumerate() {
+            let mut bits = aw;
             while bits != 0 {
                 let r = w * 64 + (bits.trailing_zeros() as usize);
                 bits &= bits - 1;
-                dst[idx] = if *cv.isnull.add(r) != 0 {
+                dst[idx] = if isnull[r] != 0 {
                     CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL }
                 } else {
                     par_str_at(ld, cv, r)
@@ -102,12 +105,12 @@ pub fn sift_rs_par_grp_fill(
             && shape.key_src[0].d.is_null()
             && (shape.gs.nsum == 0 || (shape.gs.nsum == 4 && shape.gs.float_sums == 1))
         {
-            let cv_key = &*ld.cv.add(shape.key_src[0].at as usize);
+            let cv_key = &opt_slice(ld.cv, shape.key_src[0].at as usize + 1)[shape.key_src[0].at as usize];
             if !cv_key.dcode.is_null() && !cv_key.dict.is_null() {
                 let dict = &*cv_key.dict;
                 let has_fsum = shape.gs.nsum == 4;
                 let (fvals, f_isnull, f_ok) = if has_fsum {
-                    let cv_f = &*ld.cv.add(shape.sum_src[0].at as usize);
+                    let cv_f = &opt_slice(ld.cv, shape.sum_src[0].at as usize + 1)[shape.sum_src[0].at as usize];
                     (cv_f.f, cv_f.isnull, !cv_f.f.is_null())
                 } else {
                     (ptr::null(), ptr::null(), true)
@@ -138,7 +141,7 @@ pub fn sift_rs_par_grp_fill(
                 if s.is_null() {
                     return false;
                 }
-                fill_strs_impl(&shape.key_src[j], &ld, crate::guard::opt_slice_mut(s.cast(), nact as usize), true);
+                fill_strs_impl(&shape.key_src[j], &ld, opt_slice_mut(s.cast(), nact as usize), true);
                 o.str_vals[j] = s;
             } else {
                 let k = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
@@ -149,8 +152,8 @@ pub fn sift_rs_par_grp_fill(
                     &shape.key_src[j],
                     &ld,
                     PAR_SIGN_FLIP,
-                    crate::guard::opt_slice_mut(k, nact as usize),
-                    (!kn.is_null()).then(|| crate::guard::opt_slice_mut(kn, nact as usize)),
+                    opt_slice_mut(k, nact as usize),
+                    (!kn.is_null()).then(|| opt_slice_mut(kn, nact as usize)),
                     j as u32,
                     None,
                 )
@@ -168,15 +171,15 @@ pub fn sift_rs_par_grp_fill(
             && !sift_rs_par_affine_holds(
                 spec.aff_lo,
                 spec.aff_hi,
-                crate::guard::opt_slice(o.key[0], nact as usize),
-                (!kn.is_null()).then(|| crate::guard::opt_slice(kn, nact as usize)),
+                opt_slice(o.key[0], nact as usize),
+                (!kn.is_null()).then(|| opt_slice(kn, nact as usize)),
             )
         {
             return par_serial(PgRef::from_raw(err), c"a first key out of the range of the keys elided");
         }
         let aggs = &*spec.calls;
         let nw = (ld.n as usize).div_ceil(64);
-        let act_s = crate::guard::opt_slice(ld.active, nw);
+        let act_s = opt_slice(ld.active, nw);
         let mut m = 0usize;
         for a in aggs {
             if a.kind == SAGG_COUNT_STAR {
@@ -189,7 +192,7 @@ pub fn sift_rs_par_grp_fill(
                 o.arg[m] = cnt;
                 m += 1;
             } else if (a.kind == SAGG_SUM || a.kind == SAGG_AVG) && ((shape.gs.float_sums >> m) & 1) != 0 {
-                let cv = &*ld.cv.add(shape.sum_src[m].at as usize);
+                let cv = &opt_slice(ld.cv, shape.sum_src[m].at as usize + 1)[shape.sum_src[m].at as usize];
                 let mut ws = [ptr::null_mut::<u64>(); 4];
                 for (k, wslot) in ws.iter_mut().enumerate() {
                     *wslot = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
@@ -198,12 +201,12 @@ pub fn sift_rs_par_grp_fill(
                     }
                     o.arg[m + k] = *wslot;
                 }
-                let [w0, w1, w2, w3] = ws.map(|word| crate::guard::opt_slice_mut(word, nact as usize));
+                let [w0, w1, w2, w3] = ws.map(|word| opt_slice_mut(word, nact as usize));
                 pack_fsum_active(
                     ld.n,
                     act_s,
-                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
-                    crate::guard::opt_slice(cv.f, ld.n as usize),
+                    opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    opt_slice(cv.f, ld.n as usize),
                     w0,
                     w1,
                     w2,
@@ -220,10 +223,7 @@ pub fn sift_rs_par_grp_fill(
                     if hi.is_null() {
                         return false;
                     }
-                    pack_wide_sum_hi(
-                        crate::guard::opt_slice(sm, nact as usize),
-                        crate::guard::opt_slice_mut(hi, nact as usize),
-                    );
+                    pack_wide_sum_hi(opt_slice(sm, nact as usize), opt_slice_mut(hi, nact as usize));
                     o.arg[m + 1] = hi;
                     o.arg[m + 2] = ct;
                     m += 3;
@@ -232,7 +232,7 @@ pub fn sift_rs_par_grp_fill(
                     m += 2;
                 }
             } else {
-                let cv = &*ld.cv.add(shape.sum_src[m].at as usize);
+                let cv = &opt_slice(ld.cv, shape.sum_src[m].at as usize + 1)[shape.sum_src[m].at as usize];
                 let hs = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
                 let vl = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
                 if hs.is_null() || vl.is_null() {
@@ -242,11 +242,11 @@ pub fn sift_rs_par_grp_fill(
                 pack_minmax_active(
                     ld.n,
                     act_s,
-                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
-                    (!f8).then(|| crate::guard::opt_slice(cv.i, ld.n as usize)),
-                    f8.then(|| crate::guard::opt_slice(cv.f, ld.n as usize)),
-                    crate::guard::opt_slice_mut(hs, nact as usize),
-                    crate::guard::opt_slice_mut(vl, nact as usize),
+                    opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    (!f8).then(|| opt_slice(cv.i, ld.n as usize)),
+                    f8.then(|| opt_slice(cv.f, ld.n as usize)),
+                    opt_slice_mut(hs, nact as usize),
+                    opt_slice_mut(vl, nact as usize),
                 );
                 o.arg[m] = hs;
                 o.arg[m + 1] = vl;
@@ -283,15 +283,15 @@ pub fn sift_rs_par_dist_fill(
                 return false;
             }
             if shape.ktext[i] {
-                fill_strs_impl(&shape.key_src[i], &ld, crate::guard::opt_slice_mut(buf.cast(), nact as usize), true);
+                fill_strs_impl(&shape.key_src[i], &ld, opt_slice_mut(buf.cast(), nact as usize), true);
                 out.kstr = buf.cast();
             } else {
                 let Some(sn) = par_fill_int_src(
                     &shape.key_src[i],
                     &ld,
                     0,
-                    crate::guard::opt_slice_mut(buf.cast(), nact as usize),
-                    (!kn.is_null()).then(|| crate::guard::opt_slice_mut(kn, nact as usize)),
+                    opt_slice_mut(buf.cast(), nact as usize),
+                    (!kn.is_null()).then(|| opt_slice_mut(kn, nact as usize)),
                     i as u32,
                     None,
                 ) else {
@@ -328,24 +328,24 @@ pub fn sift_rs_par_dist_fill(
             }
         }
         for k in 0..(shape.ds.nmm as usize) {
-            let cv = &*ld.cv.add(shape.mm_at[k] as usize);
+            let cv = &opt_slice(ld.cv, shape.mm_at[k] as usize + 1)[shape.mm_at[k] as usize];
             let s =
                 par_rows_array(&mut *sc, nact, size_of::<CSiftStrRef>(), PgRef::from_raw(err)).cast::<CSiftStrRef>();
             if s.is_null() {
                 return false;
             }
-            pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(s, nact as usize));
+            pack_active_str_col(&ld, cv, opt_slice_mut(s, nact as usize));
             out.mm[k] = s;
         }
         if !shape.ds.novalue {
-            let cv = &*ld.cv.add(shape.val_at as usize);
+            let cv = &opt_slice(ld.cv, shape.val_at as usize + 1)[shape.val_at as usize];
             if shape.ds.vstr {
                 let s = par_rows_array(&mut *sc, nact, size_of::<CSiftStrRef>(), PgRef::from_raw(err))
                     .cast::<CSiftStrRef>();
                 if s.is_null() {
                     return false;
                 }
-                pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(s, nact as usize));
+                pack_active_str_col(&ld, cv, opt_slice_mut(s, nact as usize));
                 out.vstr = s;
             } else {
                 let v = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
@@ -356,11 +356,11 @@ pub fn sift_rs_par_dist_fill(
                 let nw = (ld.n as usize).div_ceil(64);
                 pack_dist_i64_active(
                     ld.n,
-                    crate::guard::opt_slice(ld.active, nw),
-                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
-                    crate::guard::opt_slice(cv.i, ld.n as usize),
-                    crate::guard::opt_slice_mut(v, nact as usize),
-                    crate::guard::opt_slice_mut(nl, nact as usize),
+                    opt_slice(ld.active, nw),
+                    opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    opt_slice(cv.i, ld.n as usize),
+                    opt_slice_mut(v, nact as usize),
+                    opt_slice_mut(nl, nact as usize),
                 );
                 out.val = v;
                 out.vnull = nl;
@@ -411,25 +411,20 @@ pub fn sift_rs_par_rows_fill(
             }
         }
         let nw = (ld.n as usize).div_ceil(64);
-        let act_s = crate::guard::opt_slice(ld.active, nw);
-        pack_rows_tids(
-            ld.n,
-            act_s,
-            sift_pin_slot_job(&*sl.as_ptr().cast()),
-            crate::guard::opt_slice_mut(tid, nact as usize),
-        );
+        let act_s = opt_slice(ld.active, nw);
+        pack_rows_tids(ld.n, act_s, sift_pin_slot_job(&*sl.as_ptr().cast()), opt_slice_mut(tid, nact as usize));
         for j in 0..nk {
-            let cv = &*ld.cv.add(shape.rkey_at[j] as usize);
+            let cv = &opt_slice(ld.cv, shape.rkey_at[j] as usize + 1)[shape.rkey_at[j] as usize];
             if shape.rs.is_str[j] {
-                pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(str_ptrs[j], nact as usize));
+                pack_active_str_col(&ld, cv, opt_slice_mut(str_ptrs[j], nact as usize));
             } else {
                 pack_rows_i64_key(
                     ld.n,
                     act_s,
-                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
-                    crate::guard::opt_slice(cv.i, ld.n as usize),
-                    crate::guard::opt_slice_mut(key_ptrs[j], nact as usize),
-                    crate::guard::opt_slice_mut(nul_ptrs[j], nact as usize),
+                    opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    opt_slice(cv.i, ld.n as usize),
+                    opt_slice_mut(key_ptrs[j], nact as usize),
+                    opt_slice_mut(nul_ptrs[j], nact as usize),
                 );
             }
         }

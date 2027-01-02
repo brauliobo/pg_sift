@@ -4,6 +4,7 @@ use crate::abi::vec::CSiftBatchSel;
 use crate::consts::SIFT_AGG_MAX_DERIVE;
 use crate::filter::eval::{CSiftClause, sift_clause_eval};
 use crate::filter::pivot::sift_fmasks_free;
+use crate::guard::opt_slice_mut;
 pub use crate::host::sift_agg_vec_col;
 use crate::host::{sift_agg_vec_fclause, sift_vn_prefix_of};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -201,13 +202,12 @@ pub(crate) unsafe fn bind_filters(
 ) -> Result<*mut CSiftClause, sift_host::SiftError> {
     use crate::abi::pg_leaves::{c_try, invariant_check, mcxt_alloc};
     unsafe {
-        let n = (*spec).nfilters;
-        let clauses = mcxt_alloc(&*cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
-        for (f, q) in crate::abi::pg_leaves::list_iter_ptr::<u8>((*spec).filter.cast()).take(n as usize).enumerate() {
-            let f = f as i32;
-            let ok = c_try(|| {
-                crate::host::sift_agg_clause_bind(cx.cast(), q.cast(), spec.cast(), clauses.add(f as usize).cast())
-            })?;
+        let n = (*spec).nfilters.max(0) as usize;
+        let clauses = mcxt_alloc(&*cx, n * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
+        let clauses_s = opt_slice_mut(clauses.cast::<core::mem::MaybeUninit<CSiftClause>>(), n);
+        for (dst, q) in clauses_s.iter_mut().zip(crate::abi::pg_leaves::list_iter_ptr::<u8>((*spec).filter.cast())) {
+            let ok =
+                c_try(|| crate::host::sift_agg_clause_bind(cx.cast(), q.cast(), spec.cast(), dst.as_mut_ptr().cast()))?;
             invariant_check(ok, message)?;
         }
         Ok(clauses)
@@ -277,14 +277,15 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
     unsafe {
         let mut g = g_raw.cast::<CSiftAggGroup>().as_mut();
         group_filter_invalidate(g.as_deref_mut());
+        let dv_s = opt_slice_mut(dv, nd.max(0) as usize);
         let mut later = false;
-        for k in 0..(nd.max(0) as usize) {
+        for (k, d) in dv_s.iter_mut().enumerate() {
             if let Some(gr) = g.as_deref()
                 && gr.dclause[k] != 0
             {
                 later = true;
             } else {
-                sift_agg_derived_eval(&mut *dv.add(k), &*bs);
+                sift_agg_derived_eval(d, &*bs);
             }
         }
         if !later {
@@ -297,11 +298,11 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         group_filter_eval(gr, &*bs, av);
         group_filter_cache(gr, &*bs);
         drop(_old_mcxt);
-        for k in 0..(nd.max(0) as usize) {
+        for (k, d) in dv_s.iter_mut().enumerate() {
             if gr.dclause[k] != 0 {
                 let mut rows: CSiftBatchSel = FromZeros::new_zeroed();
                 (*gr.fmasks).union_rows(gr.dclause[k], &*bs, &mut rows);
-                sift_agg_derived_eval(&mut *dv.add(k), &rows);
+                sift_agg_derived_eval(d, &rows);
             }
         }
     }

@@ -15,7 +15,7 @@ pub(crate) struct TopRow {
     pub(crate) values: *mut u64,
     pub(crate) isnull: *mut bool,
     pub(crate) vbuf: *mut u8,
-    vcap: u32,
+    pub(crate) vcap: u32,
 }
 #[repr(C)]
 #[derive(Debug)]

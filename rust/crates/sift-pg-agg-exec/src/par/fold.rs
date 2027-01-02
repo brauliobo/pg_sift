@@ -234,10 +234,8 @@ pub(super) fn park_dist(l: &mut CParLocal, g: &CSiftAggGroup, si: u32, slot: u32
         } else if !g.gkeys.is_null() {
             group_dist_key_hash(bytes.cast())
         } else {
-            let (mut pl, mut nl) = (0u32, 0u64);
-            let b = bytes.cast::<u8>();
-            sift_pg_base::guard::copy_opt(b, (&raw mut pl).cast(), 4);
-            sift_pg_base::guard::copy_opt(b.add(4), (&raw mut nl).cast(), 8);
+            let pl = u32::from_ne_bytes(key[..4].try_into().unwrap_or([0; 4]));
+            let nl = u64::from_ne_bytes(key[4..12].try_into().unwrap_or([0; 8]));
             let len = if set.wide {
                 (pl - 8) as usize
             } else if set.packed {
@@ -245,7 +243,7 @@ pub(super) fn park_dist(l: &mut CParLocal, g: &CSiftAggGroup, si: u32, slot: u32
             } else {
                 8
             };
-            group_group_hash(set, crate::guard::opt_slice(b.add(12), len), nl)
+            group_group_hash(set, &key[12..12 + len], nl)
         };
         let sz = maxalign(size_of::<CSiftAggRecHdr>() + (len as usize));
         check_record_size(sz)?;
@@ -259,12 +257,11 @@ pub(super) fn park_dist(l: &mut CParLocal, g: &CSiftAggGroup, si: u32, slot: u32
         hd.key.u64s[0] = u64::from(slot);
         hd.key.u64s[1] = u64::from(len);
         let rec = rec_room(l, sz)?;
-        sift_pg_base::guard::copy_opt((&raw const hd).cast::<u8>(), rec, size_of::<CSiftAggRecHdr>());
-        sift_pg_base::guard::copy_opt(bytes.cast::<u8>(), rec.add(size_of::<CSiftAggRecHdr>()), len as usize);
-        let tail_off = size_of::<CSiftAggRecHdr>() + (len as usize);
-        if sz > tail_off {
-            opt_slice_mut(rec.add(tail_off), sz - tail_off).fill(0);
-        }
+        let hdr_sz = size_of::<CSiftAggRecHdr>();
+        let rec_s = opt_slice_mut(rec, sz);
+        rec_s[..hdr_sz].copy_from_slice(opt_slice((&raw const hd).cast::<u8>(), hdr_sz));
+        rec_s[hdr_sz..hdr_sz + key.len()].copy_from_slice(key);
+        rec_s[hdr_sz + key.len()..].fill(0);
         let e = &*l.env;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(e.cx);
         let put = sift_pg_base::guard::require_cb(e.dist_put, "dist_put")?;
@@ -358,7 +355,8 @@ unsafe extern "C" fn batch_to_local_cb(
 fn open_scan(e: &mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     let e: *mut CParEnv = e;
     unsafe {
-        let src = &*(*e).sources.add(ch as usize);
+        let nsrc = (*e).nsources.max(0) as usize;
+        let src = &opt_slice((*e).sources, nsrc)[ch as usize];
         let ops = sift_agg_src_par(src)?;
         let begin_fn = sift_pg_base::guard::require_cb(ops.begin, "begin")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).scan_cx);
@@ -379,7 +377,7 @@ fn open_scan(e: &mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::SiftAgg
                     e.cast(),
                 )
             })?;
-            *(*e).scan.add(ch as usize) = sc;
+            opt_slice_mut((*e).scan, nsrc)[ch as usize] = sc;
             par_begin_unit(
                 ParHdr::from_raw((*e).hdr),
                 (*e).reader.cast::<super::units::CSiftAggParReader>().as_ref(),
@@ -565,13 +563,11 @@ pub unsafe extern "C" fn par_smorsel(loc: *mut c_void, m: *const Morsel, st: *mu
                 let (u, rf) =
                     par_read_unit(hdr, (*e).reader.cast::<super::units::CSiftAggParReader>().as_mut(), &mut rng)?;
                 let k = u32::from((*rf).child_idx);
-                let sc = if !(*(*e).scan.add(k as usize)).is_null() {
-                    *(*e).scan.add(k as usize)
-                } else {
-                    open_scan(&mut *e, k)?
-                };
+                let nsrc = (*e).nsources.max(0) as usize;
+                let sc_p = opt_slice((*e).scan, nsrc)[k as usize];
+                let sc = if !sc_p.is_null() { sc_p } else { open_scan(&mut *e, k)? };
                 let morsel_fn = sift_pg_base::guard::require_cb(
-                    sift_agg_src_par(&*(*e).sources.add(k as usize))?.morsel,
+                    sift_agg_src_par(&opt_slice((*e).sources, nsrc)[k as usize])?.morsel,
                     "morsel",
                 )?;
                 c_try(|| morsel_fn(sc, (*l).g, rf, u.first, u.n))?;

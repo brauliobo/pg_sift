@@ -8,6 +8,7 @@ use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_ht::hash::du64_pair_hash;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 const DIST_TILE: usize = 256;
 const DIST_FIRST_CAP: u64 = 1024;
@@ -65,7 +66,7 @@ fn dist_mm_offer_borrow(s: &mut [u64], is_max: bool, bytes: &[u8]) {
     } else {
         let cur_len = (cur_len1 - 1) as usize;
         let cur_p = crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const();
-        let b = if cur_len == 0 { &[] } else { unsafe { crate::guard::opt_slice(cur_p, cur_len) } };
+        let b = if cur_len == 0 { &[] } else { unsafe { opt_slice(cur_p, cur_len) } };
         if is_max { bytes > b } else { bytes < b }
     };
     if better {
@@ -118,8 +119,8 @@ impl<'a> P2<'a> {
                     return false;
                 }
                 sift_du64g_rehash(
-                    crate::guard::opt_slice_mut(n.cast(), ncap as usize),
-                    crate::guard::opt_slice(self.pairs.cast(), self.cap as usize),
+                    opt_slice_mut(n.cast(), ncap as usize),
+                    opt_slice(self.pairs.cast(), self.cap as usize),
                 );
                 self.pairs = n;
             } else {
@@ -127,10 +128,7 @@ impl<'a> P2<'a> {
                 if n.is_null() {
                     return false;
                 }
-                sift_du64_rehash(
-                    crate::guard::opt_slice_mut(n, ncap as usize),
-                    crate::guard::opt_slice(self.flat, self.cap as usize),
-                );
+                sift_du64_rehash(opt_slice_mut(n, ncap as usize), opt_slice(self.flat, self.cap as usize));
                 self.flat = n;
             }
         }
@@ -157,7 +155,7 @@ fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> bool {
                 return false;
             }
             p.zero = p.zero || vals.contains(&0);
-            p.count += u64::from(sift_du64_dedup_slice(crate::guard::opt_slice_mut(p.flat, p.cap as usize), vals));
+            p.count += u64::from(sift_du64_dedup_slice(opt_slice_mut(p.flat, p.cap as usize), vals));
         }
         true
     }
@@ -191,14 +189,11 @@ fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
                 let mm_off = dist_pay_mm(d, m);
                 let s = &rec[1 + mm_off..][..3];
                 if s[1] != 0 {
-                    let bytes = crate::guard::opt_slice(
-                        crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const(),
-                        (s[1] - 1) as usize,
-                    );
+                    let bytes = opt_slice(crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const(), (s[1] - 1) as usize);
                     dist_mm_offer_borrow(&mut pay[mm_off..], ((mm_max >> m) & 1) != 0, bytes);
                 }
             }
-            *src_keys.payload_ptr(src_id).add(pay_last) = u64::from(id);
+            opt_slice_mut(src_keys.payload_ptr(src_id), pay_last + 1)[pay_last] = u64::from(id);
         }
         true
     }
@@ -209,9 +204,7 @@ fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
         let (direct, vstr) = (d.direct, d.sp.vstr);
         let as_written = direct && !vstr;
         let pay_last = dist_pay_last(d);
-        let tab: &CSiftKeyTab = if direct { &p.scans[p.t].keys } else { &p.k2 };
-        let distinct = tab.payload_ptr(0).add(pay_last);
-        let (step, src_keys, src_vals) = (tab.ew as usize, &src.keys, &src.vals);
+        let (src_keys, src_vals) = (&src.keys, &src.vals);
         let (pairs, _) = chunk.as_chunks::<2>();
         for pairs in pairs.chunks(DIST_TILE) {
             let m = pairs.len();
@@ -226,7 +219,8 @@ fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
                 for dst_p in &mut tile[..m] {
                     let rp = *dst_p;
                     let kid = rp.gid1 - 1;
-                    let g = if direct { kid } else { *src_keys.payload_ptr(kid).add(pay_last) as u32 };
+                    let g =
+                        if direct { kid } else { opt_slice(src_keys.payload_ptr(kid), pay_last + 1)[pay_last] as u32 };
                     let mut v = rp.val;
                     if vstr {
                         let vid = keytab_intern_of(&mut p.v2, src_vals.entry(v as u32));
@@ -239,12 +233,15 @@ fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
                 }
             }
             let fresh = sift_du64g_dedup_bucket(
-                crate::guard::opt_slice_mut(p.pairs.cast(), p.cap as usize),
-                crate::guard::opt_slice_mut(tile.as_mut_ptr().cast(), m),
+                opt_slice_mut(p.pairs.cast(), p.cap as usize),
+                opt_slice_mut(tile.as_mut_ptr().cast(), m),
             );
+            let tab: &CSiftKeyTab = if direct { &p.scans[p.t].keys } else { &p.k2 };
+            let step = tab.ew as usize;
+            let distinct_s = opt_slice_mut(tab.payload_ptr(0), (tab.count as usize) * step);
             for item in tile.iter().take(fresh as usize) {
-                let idx = (item.gid1 - 1) as usize * step;
-                *distinct.add(idx) += 1;
+                let idx = (item.gid1 - 1) as usize * step + pay_last;
+                distinct_s[idx] += 1;
             }
             p.count += u64::from(fresh);
         }
@@ -271,11 +268,9 @@ fn keys_out(p: &P2<'_>) -> bool {
             let o = &mut *o;
             o.next = ptr::null_mut();
             o.n = p.k2.count;
-            sift_pg_base::guard::copy_opt(
-                words.as_ptr().cast::<u8>(),
-                o_raw.cast::<u8>().add(size_of::<DistOut>()),
-                bytes,
-            );
+            let hdr_sz = size_of::<DistOut>();
+            opt_slice_mut(o_raw.cast::<u8>(), hdr_sz + bytes)[hdr_sz..]
+                .copy_from_slice(opt_slice(words.as_ptr().cast::<u8>(), bytes));
             let w = &mut *p.d.results.own(p.t);
             if w.out.is_null() {
                 w.out = o;

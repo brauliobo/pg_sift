@@ -9,6 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_ht::hash::hash1;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
 const DICT_PAIRS_CAP: usize = 4 * VEC_LEN;
 const DICT_PAIRS_PROBE: usize = 8;
@@ -63,20 +64,21 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         let spec = &*g.spec;
         let set = &mut *g.set_ptr(index.ordinal() as usize);
         let fclause = spec.calls[j as usize].fclause;
-        let fbits = if fclause > 0 && g.filters_active { (*g.fmasks).bits(fclause - 1).as_ptr() } else { ptr::null() };
+        let fbits = (fclause > 0 && g.filters_active).then(|| (*g.fmasks).bits(fclause - 1));
         let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
-        let src_bytes = *kd.d.off.add(kd.d.n as usize);
-        let slot_idx = (*g.dslot.add(j as usize)) as usize;
+        let src_bytes = opt_slice(kd.d.off, kd.d.n as usize + 1)[kd.d.n as usize];
+        let slot_idx = opt_slice(g.dslot, spec.calls.len())[j as usize] as usize;
         let (ndist, cx, ht_gen) = (g.ndist() as usize, g.cx, set.ht.gen_id());
         let mut dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
             dpairs = pg_alloc_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true)?.cast();
             set.dstate.dpairs = dpairs.cast();
         }
-        let mut p_ptr = *dpairs.add(slot_idx);
+        let dpairs_s = opt_slice_mut(dpairs, ndist);
+        let mut p_ptr = dpairs_s[slot_idx];
         if p_ptr.is_null() {
             p_ptr = pg_alloc_bytes(cx, size_of::<AggDictPairs>(), 8, true)?.cast();
-            *dpairs.add(slot_idx) = p_ptr;
+            dpairs_s[slot_idx] = p_ptr;
         }
         let pairs = &mut *p_ptr;
         if kd.gen_id == 0
@@ -87,23 +89,18 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             || pairs.ht_gen != ht_gen
         {
             pairs.next_epoch();
-            pairs.gen_id = kd.gen_id;
-            pairs.n = kd.d.n;
-            pairs.bytes = src_bytes;
-            pairs.ht_gen = ht_gen;
+            (pairs.gen_id, pairs.n, pairs.bytes, pairs.ht_gen) = (kd.gen_id, kd.d.n, src_bytes, ht_gen);
         }
         let rows = g.sel[..usize::from(n)].last().map_or(0, |&r| usize::from(r) + 1);
         let codes = match SvecSlice::from_raw(v.ty(), v.data_mut_ptr(), rows) {
             Some(SvecSlice::Dict32(codes)) => codes,
             _ => &[],
         };
+        let (mr, ms) = (opt_slice_mut(miss_rows, usize::from(n)), opt_slice_mut(miss_slots, usize::from(n)));
         let mut nm = 0usize;
         for (&r, &slot) in g.sel[..usize::from(n)].iter().zip(&g.slots) {
             let ru = usize::from(r);
-            if !fbits.is_null() && (((*fbits.add(ru >> 6)) >> (ru & 63)) & 1) == 0 {
-                continue;
-            }
-            if !vec_is_valid(v, ru) {
+            if fbits.is_some_and(|fb| ((fb[ru >> 6] >> (ru & 63)) & 1) == 0) || !vec_is_valid(v, ru) {
                 continue;
             }
             let Some(&code) = codes.get(ru) else {
@@ -113,8 +110,8 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             if pairs.seen(pair) {
                 continue;
             }
-            *miss_rows.add(nm) = r;
-            *miss_slots.add(nm) = slot;
+            mr[nm] = r;
+            ms[nm] = slot;
             nm += 1;
         }
         Ok(nm as u16)

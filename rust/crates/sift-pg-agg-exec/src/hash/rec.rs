@@ -10,6 +10,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 const REC_STATE: u32 = 1;
 const REC_DISTINCT: u32 = 2;
@@ -136,7 +137,7 @@ pub(crate) unsafe fn flush(
             if shape.ext_dist_off == SIFT_HT_NO_EXT {
                 continue;
             }
-            let set = *(*t).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*const DistSet>();
+            let set = *t.state(slot)[shape.ext_dist_off as usize..].as_ptr().cast::<*const DistSet>();
             if set.is_null() {
                 continue;
             }
@@ -158,22 +159,25 @@ pub(crate) unsafe fn flush(
 }
 pub unsafe fn sift_rec_order_key(sh: &CSiftRadixShape, rec: *const u8) -> CSiftRecOrderKey {
     unsafe {
-        let (shape, kind, key_at) = (sh, rec.add(4).cast::<u32>().read_unaligned(), rec.add(REC_HDR_SIZE + 8));
-        let key_words = key_at.cast::<[u64; 2]>().read_unaligned();
-        let mut out = CSiftRecOrderKey { kind, nulls: 0, key: key_at, klen: 16, value: ptr::null(), vlen: 0 };
-        if shape.wide_key {
+        let len = rec.cast::<u32>().read_unaligned() as usize;
+        let r = opt_slice(rec, len);
+        let kind = u32::from_ne_bytes(r[4..8].try_into().unwrap_or([0; 4]));
+        let key_at = &r[REC_HDR_SIZE + 8..];
+        let key_words = key_at.as_ptr().cast::<[u64; 2]>().read_unaligned();
+        let mut out = CSiftRecOrderKey { kind, nulls: 0, key: key_at.as_ptr(), klen: 16, value: ptr::null(), vlen: 0 };
+        if sh.wide_key {
             out.nulls = key_words[1];
             out.klen = key_words[0] as u32;
-            let off = if kind == REC_STATE { REC_STATE_FIXED + shape.ext_stride as usize } else { REC_DIST_FIXED };
-            out.key = rec.add(off);
+            let off = if kind == REC_STATE { REC_STATE_FIXED + sh.ext_stride as usize } else { REC_DIST_FIXED };
+            out.key = r[off..].as_ptr();
         }
         if kind == REC_DISTINCT {
-            out.value = key_at.add(16);
+            out.value = key_at[16..].as_ptr();
             out.vlen = 8;
         } else if kind == REC_DISTINCT_BYTES {
-            let vlen = (key_at.add(16).cast::<u64>().read_unaligned()) as u32;
-            let voff = REC_DIST_FIXED + if shape.wide_key { out.klen as usize } else { 0 };
-            out.value = rec.add(voff);
+            let vlen = u64::from_ne_bytes(key_at[16..24].try_into().unwrap_or([0; 8])) as u32;
+            let voff = REC_DIST_FIXED + if sh.wide_key { out.klen as usize } else { 0 };
+            out.value = r[voff..].as_ptr();
             out.vlen = vlen;
         }
         out
@@ -186,7 +190,8 @@ pub(crate) unsafe fn set_distinct_count(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ht, offset) = (&*merge.ht, (*merge.shape).ext_dist_off as usize);
-        *(*ht).state_ptr(slot).add(offset).cast() = DistSet::counted(McxtRef::from_raw(ht.cxt), count)?;
+        let state = opt_slice_mut((*ht).state_ptr(slot), ht.ext_stride as usize);
+        *state[offset..].as_mut_ptr().cast() = DistSet::counted(McxtRef::from_raw(ht.cxt), count)?;
     }
     Ok(())
 }
@@ -236,16 +241,14 @@ unsafe fn initialize(shape: &CSiftRadixShape, slot: *mut CSiftAggSlot64, dst: *m
 pub(crate) unsafe fn merge_state(m: &mut CSiftRecMerge, rec: *const u8) -> Result<*mut CSiftAggSlot64, SiftError> {
     unsafe {
         let shape = &*m.shape;
-        let src = rec.add(REC_HDR_SIZE).cast::<CSiftAggSlot64>().read_unaligned();
+        let rlen = rec.cast::<u32>().read_unaligned() as usize;
+        let r = opt_slice(rec, rlen);
+        let src = r[REC_HDR_SIZE..].as_ptr().cast::<CSiftAggSlot64>().read_unaligned();
         let stride = (*m.ht).ext_stride as usize;
-        let ext = rec.add(REC_STATE_FIXED);
-        let bytes = ext.add(stride);
+        let ext = &r[REC_STATE_FIXED..REC_STATE_FIXED + stride];
+        let bytes = r[REC_STATE_FIXED + stride..].as_ptr();
         let (slot, dst, fresh) = upsert(m, src.hash64, &src.key, bytes)?;
-        let src_ext = if shape.merge.is_null() {
-            ptr::null()
-        } else {
-            aligned_ext(m, sift_pg_base::guard::opt_slice(ext, stride))?
-        };
+        let src_ext = if shape.merge.is_null() { ptr::null() } else { aligned_ext(m, ext)? };
         if fresh {
             initialize(shape, slot, dst)?;
         }
@@ -265,7 +268,9 @@ pub(crate) unsafe fn merge_state(m: &mut CSiftRecMerge, rec: *const u8) -> Resul
 pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), SiftError> {
     unsafe {
         let shape = &*(*m).shape;
-        let kind = rec.add(4).cast::<u32>().read_unaligned();
+        let rlen = rec.cast::<u32>().read_unaligned() as usize;
+        let r = opt_slice(rec, rlen);
+        let kind = u32::from_ne_bytes(r[4..8].try_into().unwrap_or([0; 4]));
         if kind >= SIFT_REC_OWN {
             let merge: unsafe extern "C" fn(*const CSiftRadixShape, *mut CSiftRecMerge, *const u8) =
                 fn_ptr(shape.merge_rec.cast());
@@ -275,14 +280,15 @@ pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), 
             return merge_state(&mut *m, rec).map(|_| ());
         }
         let m = &mut *m;
-        let [hash, lo, hi, value] = rec.add(REC_HDR_SIZE).cast::<[u64; 4]>().read_unaligned();
-        let bytes = rec.add(REC_DIST_FIXED);
-        let (slot, dst, fresh) = upsert(m, hash, &[lo, hi], bytes)?;
+        let [hash, lo, hi, value] = r[REC_HDR_SIZE..].as_ptr().cast::<[u64; 4]>().read_unaligned();
+        let bytes = &r[REC_DIST_FIXED..];
+        let (slot, dst, fresh) = upsert(m, hash, &[lo, hi], bytes.as_ptr())?;
         if fresh {
             initialize(shape, slot, dst)?;
         }
         let ht = &*m.ht;
-        let set = &mut *(*ht).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*mut DistSet>();
+        let state = opt_slice_mut((*ht).state_ptr(slot), ht.ext_stride as usize);
+        let set = &mut *state[shape.ext_dist_off as usize..].as_mut_ptr().cast::<*mut DistSet>();
         let before = if set.is_null() {
             *set = DistSet::create(McxtRef::from_raw(ht.cxt))?;
             0
@@ -291,7 +297,7 @@ pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), 
         };
         if kind == REC_DISTINCT_BYTES {
             let key_len = if shape.wide_key { lo as usize } else { 0 };
-            let payload = crate::guard::opt_slice(bytes.add(key_len), value as u32 as usize);
+            let payload = &bytes[key_len..key_len + value as u32 as usize];
             (**set).add_hashed(sift_ht::hash::hash_bytes(payload), payload)?;
         } else {
             (**set).add(value)?;

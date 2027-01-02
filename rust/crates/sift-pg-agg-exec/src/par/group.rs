@@ -17,6 +17,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_agg_exec::par::kept_rows::KeptRows;
 use sift_ht::hash::hash1;
 pub use sift_pg_base::abi::consts::{PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::par_run::{CParArenas, OverflowDrainFn};
@@ -185,15 +186,15 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -
             for (i, hi) in h.iter_mut().enumerate().take(m) {
                 let mut k = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
                 for (j, kj) in k.iter_mut().enumerate().take(nk) {
-                    *kj = *b.key[j].add(base + i);
+                    *kj = opt_slice(b.key[j], n_rows)[base + i];
                 }
                 *hi = words_hash(&k, nk, cnt_hi);
             }
             for (i, &hi) in h.iter().enumerate().take(m) {
                 let row = base + i;
                 let ok = w.raw.put(radix_part(hi), words, |rec| {
-                    for col in b.key[..nk].iter().chain(&b.arg[..nsum]) {
-                        rec.word(*col.add(row));
+                    for &col in b.key[..nk].iter().chain(&b.arg[..nsum]) {
+                        rec.word(opt_slice(col, n_rows)[row]);
                     }
                 });
                 if !ok {
@@ -212,8 +213,8 @@ fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> b
         }
         if sp.has_knulls && sp.nk == 2 && sp.strs == 0 && sp.nsum == 4 && sp.float_sums == 1 {
             let n = b.n as usize;
-            let [keys, nulls] = b.key[..2].as_chunks::<2>().0[0].map(|col| crate::guard::opt_slice(col, n));
-            let args = b.arg[..4].as_chunks::<4>().0[0].map(|col| crate::guard::opt_slice(col, n));
+            let [keys, nulls] = b.key[..2].as_chunks::<2>().0[0].map(|col| opt_slice(col, n));
+            let args = b.arg[..4].as_chunks::<4>().0[0].map(|col| opt_slice(col, n));
             let nan = float_sum_nan_rule(sp.avg_sums & 1 != 0);
             let sum0 = w.local.layout.sum0;
             for (i, (&key, &null)) in keys.iter().zip(nulls).enumerate() {
@@ -226,18 +227,17 @@ fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> b
         }
         let mut r: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
         r.count = 1;
-        let nk = sp.nk as usize;
-        let nsum = sp.nsum as usize;
-        for i in 0..(b.n as usize) {
+        let (nk, nsum, n) = (sp.nk as usize, sp.nsum as usize, b.n as usize);
+        for i in 0..n {
             for j in 0..nk {
                 if is_str_key(sp, j) {
-                    r.str_vals[j] = *b.str_vals[j].add(i);
+                    r.str_vals[j] = opt_slice(b.str_vals[j], n)[i];
                 } else {
-                    r.key[j] = *b.key[j].add(i);
+                    r.key[j] = opt_slice(b.key[j], n)[i];
                 }
             }
             for m in 0..nsum {
-                r.sum[m] = *b.arg[m].add(i);
+                r.sum[m] = opt_slice(b.arg[m], n)[i];
             }
             let ok = if w.radix {
                 pgk_put(&w.local.layout, sp, &mut w.raw, false, &r)

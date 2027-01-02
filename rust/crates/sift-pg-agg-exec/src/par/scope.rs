@@ -292,27 +292,23 @@ pub unsafe fn sift_agg_par_run(
             let src_r = &*src;
             let mw = max_parallel_workers_per_gather.min(max_parallel_workers);
             *why = ptr::null();
-            if mw <= 0 {
+            let reason = if mw <= 0 {
                 return Ok(0);
-            }
-            if !sift_parallel_scan {
-                *why = c"sift.parallel_scan is off".as_ptr();
-                return Ok(0);
-            }
-            if (*src_r.ops).par.is_null() {
-                *why = c"its format has no parallel scan".as_ptr();
-                return Ok(0);
-            }
-            if is_parallel_worker() {
-                *why = c"it runs in a parallel worker".as_ptr();
-                return Ok(0);
-            }
-            if fast_mvcc(&*snap.cast()) == 0 {
-                *why = c"its snapshot is no MVCC snapshot".as_ptr();
-                return Ok(0);
-            }
-            if !shareable(&*src_r.spec)? {
-                *why = c"an aggregate, a group key or an expression it computes has no merge of the partial states of workers".as_ptr();
+            } else if !sift_parallel_scan {
+                Some(c"sift.parallel_scan is off")
+            } else if (*src_r.ops).par.is_null() {
+                Some(c"its format has no parallel scan")
+            } else if is_parallel_worker() {
+                Some(c"it runs in a parallel worker")
+            } else if fast_mvcc(&*snap.cast()) == 0 {
+                Some(c"its snapshot is no MVCC snapshot")
+            } else if !shareable(&*src_r.spec)? {
+                Some(c"an aggregate, a group key or an expression it computes has no merge of the partial states of workers")
+            } else {
+                None
+            };
+            if let Some(msg) = reason {
+                *why = msg.as_ptr();
                 return Ok(0);
             }
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift parallel scope scan".as_ptr()))?;
@@ -376,37 +372,29 @@ pub unsafe fn sift_agg_par_run(
                     let seg: *mut u8 = u64_p(pinfo[2]);
                     let toc: *mut u8 = u64_p(pinfo[3]);
                     if !seg.is_null() {
-                        let si = c_try(|| shm_toc_allocate(toc.cast(), offset_of!(ScopeInHdr, spec) + sl))?
-                            .cast::<ScopeInHdr>();
+                        let si_len = offset_of!(ScopeInHdr, spec) + sl;
+                        let si = c_try(|| shm_toc_allocate(toc.cast(), si_len))?.cast::<ScopeInHdr>();
                         let rt = c_try(|| shm_toc_allocate(toc.cast(), rtk_sz))?.cast::<c_char>();
                         let sn = c_try(|| shm_toc_allocate(toc.cast(), snap_sz))?.cast::<c_char>();
                         let ch = c_try(|| shm_toc_allocate(toc.cast(), rs))?;
                         let us = c_try(|| shm_toc_allocate(toc.cast(), ub))?;
                         (*si).member_col = mcol;
-                        sift_pg_base::guard::copy_opt(
-                            ss.cast::<u8>(),
-                            si.cast::<u8>().add(offset_of!(ScopeInHdr, spec)),
-                            sl,
-                        );
+                        opt_slice_mut(si.cast::<u8>(), si_len)[offset_of!(ScopeInHdr, spec)..]
+                            .copy_from_slice(opt_slice(ss.cast::<u8>(), sl));
                         c_try(|| shm_toc_insert(toc.cast(), 2, si.cast()))?;
-                        let mut o = rt;
                         let nrt = psrc.nrt;
-                        sift_pg_base::guard::copy_opt((&raw const nrt).cast::<u8>(), o.cast(), 4);
-                        o = o.add(4);
+                        let rt_b = opt_slice_mut(rt.cast::<u8>(), rtk_sz);
+                        rt_b[..4].copy_from_slice(&nrt.to_ne_bytes());
+                        let mut o = rt_b[4..].as_mut_ptr().cast::<c_char>();
                         for i in 0..nrt {
-                            let r = pwt_key_read(
-                                sift_pg_base::guard::opt_slice(psrc.rtkeys.cast(), nrt as usize),
-                                i as usize,
-                            )?;
-                            c_try(|| {
-                                datumSerialize(r[0], r[1] != 0, r[2] != 0, r[3] as i64 as i32, &raw mut o);
-                            })?;
+                            let r = pwt_key_read(opt_slice(psrc.rtkeys.cast(), nrt as usize), i as usize)?;
+                            c_try(|| datumSerialize(r[0], r[1] != 0, r[2] != 0, r[3] as i64 as i32, &raw mut o))?;
                         }
                         c_try(|| shm_toc_insert(toc.cast(), 7, rt.cast()))?;
                         if !members.is_null() {
                             let msz = fast_size(&*members.cast()) as usize;
                             let mp = c_try(|| shm_toc_allocate(toc.cast(), msz))?;
-                            sift_pg_base::guard::copy_opt(members.cast::<u8>(), mp.cast(), msz);
+                            opt_slice_mut(mp.cast::<u8>(), msz).copy_from_slice(opt_slice(members.cast::<u8>(), msz));
                             c_try(|| shm_toc_insert(toc.cast(), 3, mp))?;
                         }
                         if let Some(wt_r) = wt.as_ref() {
@@ -414,27 +402,21 @@ pub unsafe fn sift_agg_par_run(
                             let wsz = wts_size(opt_slice(wt_r.entries, n), wt_r.byval, wt_r.typlen)?;
                             let sh = c_try(|| shm_toc_allocate(toc.cast(), wsz))?.cast::<ScopeWtsHdr>();
                             let sh_r = &mut *sh;
-                            sh_r.col = wt_r.col;
-                            sh_r.mask = wt_r.mask;
-                            sh_r.byval = wt_r.byval;
-                            sh_r.typlen = wt_r.typlen;
-                            let sh_entries =
-                                sh.byte_add(offset_of!(ScopeWtsHdr, entries)).cast::<CSiftScopeMemberWeight>();
-                            sift_pg_base::guard::copy_opt(wt_r.entries, sh_entries, n);
-                            let by = sh_entries.add(n).cast::<u8>();
+                            (sh_r.col, sh_r.mask, sh_r.byval, sh_r.typlen) =
+                                (wt_r.col, wt_r.mask, wt_r.byval, wt_r.typlen);
+                            let ent_off = offset_of!(ScopeWtsHdr, entries);
+                            let sh_b = opt_slice_mut(sh.cast::<u8>(), wsz);
+                            let sh_entries_p: *mut CSiftScopeMemberWeight = sh_b[ent_off..].as_mut_ptr().cast();
+                            let src_ent = opt_slice(wt_r.entries, n);
+                            opt_slice_mut(sh_entries_p, n).copy_from_slice(src_ent);
+                            let by_off = ent_off + n * size_of::<CSiftScopeMemberWeight>();
                             let mut off = 0usize;
                             if !wt_r.byval {
-                                for (dst_e, e) in
-                                    opt_slice_mut(sh_entries, n).iter_mut().zip(opt_slice(wt_r.entries, n))
-                                {
+                                for (dst_e, e) in opt_slice_mut(sh_entries_p, n).iter_mut().zip(src_ent) {
                                     if e.count != 0 {
-                                        let tl = i32::from(wt_r.typlen);
-                                        let sz = c_try(|| datumGetSize(e.member, false, tl))?;
-                                        sift_pg_base::guard::copy_opt(
-                                            u64_p::<u8>(e.member).cast_const(),
-                                            by.add(off),
-                                            sz,
-                                        );
+                                        let sz = c_try(|| datumGetSize(e.member, false, i32::from(wt_r.typlen)))?;
+                                        sh_b[by_off + off..by_off + off + sz]
+                                            .copy_from_slice(opt_slice(u64_p::<u8>(e.member).cast_const(), sz));
                                         dst_e.member = off as u64;
                                         off += maxalign(sz);
                                     }

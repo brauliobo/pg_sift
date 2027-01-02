@@ -31,6 +31,7 @@ use sift_abi::pg::{DATEOID, FLOAT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::planner::live;
@@ -201,10 +202,10 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(inputs: *mut u8, natts: c_i
             let len = pg_list_len(p_u64(inputs));
             let out = mcxt_alloc0(&*mcxt_cur().cast(), (len.max(1) as usize) * size_of::<TwoDirectInput>())?
                 .cast::<TwoDirectInput>();
-            for (i, inp_node) in
-                crate::abi::pg_leaves::list_iter_ptr::<u8>(inputs.cast()).take(len as usize).enumerate()
+            for (inp, inp_node) in opt_slice_mut(out, len as usize)
+                .iter_mut()
+                .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(inputs.cast()))
             {
-                let inp = &mut *out.add(i);
                 let mut n = strip_relabel(p_u64(inp_node))?;
                 if node_tag(n)? == TAG_CASEEXPR {
                     n = direct_case(inp, n, natts)?;
@@ -491,22 +492,23 @@ pub fn sift_two_hash_unique_for_exprs(h: &mut CTwoHash, exprs: Option<&sift_abi:
                 let (mut uniq, mut brows, mut chash) = (true, Vec::new(), Vec::new());
                 let (mut vals, mut nulls, mut ht) = (Vec::new(), Vec::new(), Vec::new());
                 let mut next = Vec::new();
-                for b in 0..=h.mask {
+                let (buckets, rows) =
+                    (opt_slice(h.bucket, (h.mask + 1) as usize), opt_slice(h.row, h.nrows.max(0) as usize));
+                for &head in buckets {
                     if !uniq {
                         break;
                     }
-                    let head = *h.bucket.add(b as usize);
-                    if head < 0 || (*h.row.add(head as usize)).next < 0 {
+                    if head < 0 || rows[head as usize].next < 0 {
                         continue;
                     }
                     brows.clear();
                     let mut cur = head;
                     while cur >= 0 {
                         brows.push(cur);
-                        cur = (*h.row.add(cur as usize)).next;
+                        cur = rows[cur as usize].next;
                     }
                     let m = brows.len();
-                    if m == 2 && !spine_rows_equal(h, &*h.row.add(brows[0] as usize), &*h.row.add(brows[1] as usize))? {
+                    if m == 2 && !spine_rows_equal(h, &rows[brows[0] as usize], &rows[brows[1] as usize])? {
                         continue;
                     }
                     let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
@@ -526,7 +528,7 @@ pub fn sift_two_hash_unique_for_exprs(h: &mut CTwoHash, exprs: Option<&sift_abi:
                         if !uniq {
                             break;
                         }
-                        let r = &*h.row.add(brows[p] as usize);
+                        let r = &rows[brows[p] as usize];
                         let slot = sift_r3_th_store_slot(h, r);
                         let mut eh = 0u64;
                         for k in 0..nv {
@@ -554,8 +556,7 @@ pub fn sift_two_hash_unique_for_exprs(h: &mut CTwoHash, exprs: Option<&sift_abi:
                         let mut q = ht[(chash[p] as usize) & hm];
                         while q >= 0 {
                             let qu = q as usize;
-                            let mut same =
-                                chash[qu] == chash[p] && spine_rows_equal(h, r, &*h.row.add(brows[qu] as usize))?;
+                            let mut same = chash[qu] == chash[p] && spine_rows_equal(h, r, &rows[brows[qu] as usize])?;
                             let mut k = 0usize;
                             while same && k < nv {
                                 let np = nulls[p * nv + k];
@@ -636,12 +637,12 @@ pub(super) fn new_fold(
             let nin = ninputs.max(1) as usize;
             f.inp = mcxt_alloc0(&*cx.cast(), nin * size_of::<TwoIn>())?.cast::<TwoIn>();
             f.vec = mcxt_alloc0(&*cx.cast(), nin * size_of::<SiftVec>())?.cast::<SiftVec>();
-            for idx in 0..(ninputs.max(0) as usize) {
+            let inps = opt_slice_mut(f.inp, ninputs.max(0) as usize);
+            for (idx, inp) in inps.iter_mut().enumerate() {
                 let e = u64_p::<c_void>(crate::abi::pg_leaves::p_u64(crate::abi::pg_leaves::list_nth_ptr(
                     inputs.cast::<PgList>().as_ref(),
                     (idx as u64) as i32,
                 )));
-                let inp = &mut *f.inp.add(idx);
                 let typid = c_try(|| getBaseType(exprType(e.cast())))?;
                 let vtype = crate::host::sift_agg_vec_type_of(typid);
                 inp.typid = typid;
@@ -661,14 +662,15 @@ pub(super) fn new_fold(
             let nv = sp.vectors().max(1);
             f.keyvec = mcxt_alloc0(&*cx.cast(), nk * size_of::<*mut u8>())?.cast();
             f.argvec = mcxt_alloc0(&*cx.cast(), nv * size_of::<*mut u8>())?.cast();
-            for i in 0..sp.keys.len() {
-                let att = sp.keys[i].attno;
-                *f.keyvec.add(i) = f.vec.add((att - 1) as usize).cast();
+            let vecs = opt_slice_mut(f.vec, nin);
+            let keyvecs = opt_slice_mut(f.keyvec, sp.keys.len());
+            for (dst, key) in keyvecs.iter_mut().zip(&*sp.keys) {
+                *dst = (&raw mut vecs[(key.attno - 1) as usize]).cast();
             }
-            for j in 0..sp.calls.len() {
-                let a = &sp.calls[j];
+            let argvecs = opt_slice_mut(f.argvec, sp.calls.len());
+            for (dst, a) in argvecs.iter_mut().zip(&*sp.calls) {
                 if a.kind != SAGG_COUNT_STAR && a.kind != SAGG_GROUPING {
-                    *f.argvec.add(j) = f.vec.add((a.arg.attno - 1) as usize).cast();
+                    *dst = (&raw mut vecs[(a.arg.attno - 1) as usize]).cast();
                 }
             }
             f.bs = mcxt_alloc_aligned(&*cx.cast(), size_of::<CSiftBatchSel>(), 64, true)?.cast();

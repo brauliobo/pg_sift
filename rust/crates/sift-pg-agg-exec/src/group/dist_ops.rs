@@ -34,10 +34,10 @@ crate::pg_safe_fns! {
         let nd = g.ndist().max(0) as usize;
         let (gflats, tiers) = (ds.gflat, ds.tier);
         for k in 0..nd {
-            if !(*gflats.add(k)).is_null() {
+            if !opt_slice(gflats, nd)[k].is_null() {
                 crate::leaf::dist_rows::dist_gflat_move(g, set_index, k as u32)?;
             }
-            *tiers.add(k) = DIST_TIER_MOVED;
+            opt_slice_mut(tiers, nd)[k] = DIST_TIER_MOVED;
         }
     }
     Ok(())
@@ -77,8 +77,8 @@ crate::pg_safe_fns! {
         let set_r = &mut *set;
         let (cx, nd) = (g.cx, g.ndist() as usize);
         ensure_dist_slot_pair(cx, &mut set_r.dstate.gflat, &mut set_r.dstate.tier, nd)?;
-        let gslot = set_r.dstate.gflat.add(slot as usize);
-        if (*gslot).is_null() {
+        let gslot = &mut opt_slice_mut(set_r.dstate.gflat, nd)[slot as usize];
+        if gslot.is_null() {
             *gslot = crate::pipe::pg_exec::sift_du64g_create(
                 McxtRef::from_raw(cx),
                 (*g).dist_budget / ((*g).nsets() as u64 * nd as u64),
@@ -98,11 +98,11 @@ pub unsafe fn sift_rs_group_dist_group_rows(
     n: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let a = (*g.spec).calls.as_ptr().add(j as usize);
-        let nxcols = (*a).nxcols;
-        let slot = *(*g).dslot.add(j as usize) as u32;
         let spec = &*(*g).spec;
         let at = j as usize;
+        let a = &spec.calls[at];
+        let nxcols = a.nxcols;
+        let slot = opt_slice((*g).dslot, spec.calls.len())[at] as u32;
         let width = if spec.calls[at].nxcols > 0 { spec.extra_vec(at + 1) } else { at + 1 };
         let input = crate::leaf::dist::DistinctInput::from_batch(
             spec,
@@ -114,9 +114,9 @@ pub unsafe fn sift_rs_group_dist_group_rows(
         if nxcols == 0 && v.ty() == SVEC_DICT32 {
             return sift_r3_dist_dict_rows(g, set_index, j, input, n);
         }
-        let flat = !dist_by_row(&*a);
+        let flat = !dist_by_row(a);
         if flat && group_dist_tiers(g) {
-            return if *g.dfused.add(slot as usize) >= 0 {
+            return if opt_slice(g.dfused, g.ndist().max(0) as usize)[slot as usize] >= 0 {
                 sift_rs_group_dist_fused_single(g, set_index, j, v, n)
             } else {
                 sift_rs_group_dist_tiered_rows(g, set_index, j, input, n)
@@ -344,8 +344,7 @@ crate::pg_safe_fns! {
     pub group_dist_recycle(g: &mut CSiftAggGroup) => {
         g.dist_done = false;
         let (nsets, sets) = (g.nsets() as usize, g.set_ptr(0));
-        for s in 0..nsets {
-            let set = &mut *sets.add(s);
+        for set in opt_slice_mut(sets, nsets) {
             reset_set_dstate(g, set, false);
         }
     };
@@ -366,17 +365,18 @@ crate::pg_safe_fns! {
                             continue;
                         }
                         for k in 0..nd {
-                            let ent = (*set).dstate.dict.add(k);
-                            if (*ent).seen.is_some() && !(*ent).mixed {
+                            let ent = &mut opt_slice_mut((*set).dstate.dict, nd)[k];
+                            if ent.seen.is_some() && !ent.mixed {
                                 let index = DictIndex { set: SetIndex::at(s as u32), slot: k as u32 };
                                 let (ok, cnt) = index.update(g, |d| {
                                     let count = d.exact();
                                     (count.is_some(), count.unwrap_or_else(|| d.count()))
                                 })?;
-                                (*ent).direct = ok && !(*ent).mixed;
-                                (*ent).direct_n = cnt;
+                                let ent = &mut opt_slice_mut((*set).dstate.dict, nd)[k];
+                                ent.direct = ok && !ent.mixed;
+                                ent.direct_n = cnt;
                             } else {
-                                (*ent).direct = false;
+                                ent.direct = false;
                             }
                         }
                     }
@@ -398,11 +398,12 @@ crate::pg_safe_fns! {
                         let dicts = opt_slice((*set).dstate.dict, nd);
                         let flats = opt_slice((*set).dstate.flat, nd);
                         let daggs = g.daggs();
+                        let plain = opt_slice_mut((*set).plain, (&*g.spec).calls.len());
                         for (k, &dagg) in daggs.iter().enumerate() {
                             if dist_valued(g, k as u32) {
                                 continue;
                             }
-                            let acc = &mut *(*set).plain.add(dagg as usize);
+                            let acc = &mut plain[dagg as usize];
                             if !dicts.is_empty() && dicts[k].direct {
                                 acc.v0 += dicts[k].direct_n;
                             } else if !flats.is_empty() && !flats[k].is_null() {

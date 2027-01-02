@@ -170,8 +170,8 @@ fn winx_bind_var_arg(
             return Ok(None);
         }
         let col = &inp.col[slot as usize];
-        *w.arg_slot.add(f) = slot;
-        *w.arg_typid.add(f) = atype;
+        sift_pg_base::guard::opt_slice_mut(w.arg_slot, f + 1)[f] = slot;
+        sift_pg_base::guard::opt_slice_mut(w.arg_typid, f + 1)[f] = atype;
         fs.arg_type = col.r#type;
         fs.scale = i32::from(col.scale);
         Ok(Some(atype))
@@ -227,8 +227,8 @@ fn func_of(
 ) -> Result<bool, SiftError> {
     unsafe {
         fs.filter = -1;
-        *w.arg_slot.add(f) = -1;
-        *w.arg_typid.add(f) = 0;
+        sift_pg_base::guard::opt_slice_mut(w.arg_slot, f + 1)[f] = -1;
+        sift_pg_base::guard::opt_slice_mut(w.arg_typid, f + 1)[f] = 0;
         *shape = CSiftWinShapeFunc::default();
         let Some(mut kind) = kind_of(wf, |name| sift_agg_exec::win::plan::winx_kind_by_name(name.to_bytes()))? else {
             return Ok(false);
@@ -269,8 +269,9 @@ fn func_of(
             fs.filter = w.spec.nfilters;
             w.spec.nfilters += 1;
         }
-        let res_oid = sift_agg_exec::win::plan::winx_result_oid(kind, *w.arg_typid.add(f));
-        *w.res_typid.add(f) = res_oid;
+        let res_oid =
+            sift_agg_exec::win::plan::winx_result_oid(kind, sift_pg_base::guard::opt_slice(w.arg_typid, f + 1)[f]);
+        sift_pg_base::guard::opt_slice_mut(w.res_typid, f + 1)[f] = res_oid;
         Ok(wintype == res_oid)
     }
 }
@@ -373,7 +374,7 @@ pub(super) fn sift_agg_winx_datum(w: &CSiftAggWinx, fu: usize, val: &CSiftWinxVa
                     return Ok(val.f.to_bits());
                 }
                 let w128 = CWinI128 { lo: val.w.lo, hi: val.w.hi };
-                if *w.res_typid.add(fu) == NUMERICOID {
+                if sift_pg_base::guard::opt_slice(w.res_typid, fu + 1)[fu] == NUMERICOID {
                     return c_try(|| sift_agg_scaled_numeric(w128, fs.scale));
                 }
                 let expect_hi = if (val.w.lo as i64) < 0 { -1 } else { 0 };
@@ -414,7 +415,7 @@ pub(super) fn sift_agg_winx_datum(w: &CSiftAggWinx, fu: usize, val: &CSiftWinxVa
                     let w128 = CWinI128 { lo: val.i as u64, hi: if val.i < 0 { -1 } else { 0 } };
                     return c_try(|| sift_agg_scaled_numeric(w128, fs.scale));
                 }
-                Ok(sift_abi::datum::from_int(*w.arg_typid.add(fu), val.i) as u64)
+                Ok(sift_abi::datum::from_int(sift_pg_base::guard::opt_slice(w.arg_typid, fu + 1)[fu], val.i) as u64)
             }
             _ => Ok(val.i as u64),
         }

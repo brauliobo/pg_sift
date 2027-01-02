@@ -12,6 +12,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, PgExprContext};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg;
@@ -239,8 +240,7 @@ pub fn sift_r3_gtopk_init_pg(t: &mut CSiftGTopK) -> Result<(), SiftError> {
         let n = t.nitems.max(0) as usize;
         let ss = pg::MemoryContextAllocZero(t.cx.cast(), n.max(1) * size_of::<pg::SortSupportData>())
             .cast::<pg::SortSupportData>();
-        for i in 0..n {
-            let slot = &mut *ss.add(i);
+        for (i, slot) in opt_slice_mut(ss, n).iter_mut().enumerate() {
             slot.ssup_cxt = t.cx.cast();
             slot.ssup_collation = t.items[i].collid;
             slot.ssup_nulls_first = t.items[i].nulls_first;
@@ -262,7 +262,8 @@ pub fn sift_r3_gtopk_cmp_item(
     b_null: bool,
 ) -> Result<i32, SiftError> {
     super::direct::try_pg(|| unsafe {
-        pg::apply_sort_comparator(va as usize, a_null, vb as usize, b_null, t.ssup.add(i as usize))
+        let ssup = opt_slice_mut(t.ssup, t.nitems.max(0) as usize);
+        pg::apply_sort_comparator(va as usize, a_null, vb as usize, b_null, &raw mut ssup[i as usize])
     })
 }
 pub(crate) fn gtopk_row(
@@ -278,16 +279,17 @@ pub(crate) fn gtopk_row(
         let natts = (*d).natts.max(0) as usize;
         if let Some(r) = dst {
             let mut at = 0usize;
+            let (r_vals, r_nulls) = (opt_slice_mut(r.values, natts), opt_slice_mut(r.isnull, natts));
+            let vbuf = opt_slice_mut(r.vbuf, r.vcap as usize);
             for c in 0..natts {
                 let att = &*pg::TupleDescAttr(d, c);
-                *r.isnull.add(c) = isnull[c];
+                r_nulls[c] = isnull[c];
                 if isnull[c] || att.attbyval {
-                    *r.values.add(c) = if isnull[c] { 0 } else { values[c] };
+                    r_vals[c] = if isnull[c] { 0 } else { values[c] };
                 } else {
                     let sz = pg::datumGetSize(values[c] as usize, false, i32::from(att.attlen));
-                    let dst_ptr = r.vbuf.add(at);
-                    sift_pg_base::guard::copy_opt(pg::DatumGetPointer::<u8>(values[c] as usize), dst_ptr, sz);
-                    *r.values.add(c) = dst_ptr.addr() as u64;
+                    vbuf[at..at + sz].copy_from_slice(opt_slice(pg::DatumGetPointer::<u8>(values[c] as usize), sz));
+                    r_vals[c] = vbuf[at..].as_ptr().addr() as u64;
                     at += maxalign(sz);
                 }
             }

@@ -546,15 +546,17 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                 return Ok(0);
             };
             let n_us = n as usize;
-            let mut hashes_buf = [core::mem::MaybeUninit::<u64>::uninit(); FUSED_TILE];
+            let (gids_s, vals_s, masks_s) = (
+                sift_pg_base::guard::opt_slice(gids, n_us),
+                sift_pg_base::guard::opt_slice(vals, n_us),
+                sift_pg_base::guard::opt_slice(masks, n_us),
+            );
+            let mut hashes = [0u64; FUSED_TILE];
             for base in (0..n_us).step_by(FUSED_TILE) {
                 let m = FUSED_TILE.min(n_us - base);
-                let hashes_ptr = hashes_buf.as_mut_ptr().cast::<u64>();
-                let gp = gids.add(base);
-                let vp = vals.add(base);
-                let mp = masks.add(base);
+                let (gp, vp, mp) = (&gids_s[base..base + m], &vals_s[base..base + m], &masks_s[base..base + m]);
                 for k in 0..m {
-                    *hashes_ptr.add(k) = du64_pair_hash(*vp.add(k), *gp.add(k));
+                    hashes[k] = du64_pair_hash(vp[k], gp[k]);
                 }
                 let mut accepted = 0u64;
                 let mut split_at = 0usize;
@@ -563,10 +565,10 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     let mut grow_limit = (fd.cap * 7) / 10;
                     #[cfg(target_arch = "x86_64")]
                     {
-                        let pre = m.min(FUSED_AHEAD);
-                        for k in 0..pre {
+                        let tab = sift_pg_base::guard::opt_slice(fd.tab, fd.cap);
+                        for &h in &hashes[..m.min(FUSED_AHEAD)] {
                             core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                                fd.tab.add((*hashes_ptr.add(k) as usize) & mask_cap).cast(),
+                                (&raw const tab[(h as usize) & mask_cap]).cast(),
                             );
                         }
                     }
@@ -574,14 +576,14 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     for i in 0..m {
                         #[cfg(target_arch = "x86_64")]
                         if i + FUSED_AHEAD < m {
+                            let tab = sift_pg_base::guard::opt_slice(fd.tab, fd.cap);
                             core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                                fd.tab.add((*hashes_ptr.add(i + FUSED_AHEAD) as usize) & mask_cap).cast(),
+                                (&raw const tab[(hashes[i + FUSED_AHEAD] as usize) & mask_cap]).cast(),
                             );
                         }
-                        let mk = *mp.add(i);
+                        let mk = mp[i];
                         if mk != 0 {
-                            let (gid, val, h) = (*gp.add(i), *vp.add(i), *hashes_ptr.add(i));
-                            let st = table_put_fast_in(fd, mask_cap, grow_limit, gid, val, mk, h)?;
+                            let st = table_put_fast_in(fd, mask_cap, grow_limit, gp[i], vp[i], mk, hashes[i])?;
                             if st != TABLE_PUT_OK {
                                 if st == TABLE_PUT_OOM {
                                     if let Some(st) = fd.stats.as_mut() {
@@ -607,13 +609,14 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     for i in split_at..m {
                         #[cfg(target_arch = "x86_64")]
                         if i + 8 < m {
+                            let bks = sift_pg_base::guard::opt_slice(fd.bk, FUSED_BUCKETS);
                             core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                                fd.bk.add(fused_bucket_of(*hashes_ptr.add(i + 8))).cast(),
+                                (&raw const bks[fused_bucket_of(hashes[i + 8])]).cast(),
                             );
                         }
-                        let mk = *mp.add(i);
+                        let mk = mp[i];
                         if mk != 0 {
-                            if !bucket_put_fast(fd, *gp.add(i), *vp.add(i), mk, *hashes_ptr.add(i), thresh)? {
+                            if !bucket_put_fast(fd, gp[i], vp[i], mk, hashes[i], thresh)? {
                                 if let Some(st) = fd.stats.as_mut() {
                                     st.accepted += accepted;
                                 }

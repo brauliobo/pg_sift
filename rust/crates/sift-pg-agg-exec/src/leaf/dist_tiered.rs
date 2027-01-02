@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 const SIFT_TIER_EMPTY: u32 = 0;
 const SIFT_TIER_INLINE: u32 = 1;
@@ -68,7 +68,8 @@ fn add_count(set: &CAggSet, slots: Option<&GroupSlots<'_>>, gid: u32, offset: us
         } else {
             set.ht.state_ptr_at(gid)
         };
-        let acc = &mut *base.add(offset).cast::<Acc>();
+        let buf = opt_slice_mut(base, offset + core::mem::size_of::<Acc>());
+        let acc = &mut *buf[offset..].as_mut_ptr().cast::<Acc>();
         acc.v0 = acc.v0.wrapping_add(n);
     }
 }
@@ -76,11 +77,12 @@ unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut 
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let c = &*arg.cast::<DrainCtx<'_>>();
+            let offs = opt_slice(c.g.off, (&*c.g.spec).calls.len());
             while mask != 0 {
                 let bit = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
                 let agg_i = c.fg.aggs[bit] as usize;
-                add_count(c.set, c.by_gid, gid, *c.g.off.add(agg_i) as usize, 1);
+                add_count(c.set, c.by_gid, gid, offs[agg_i] as usize, 1);
             }
         }
     })
@@ -93,9 +95,9 @@ pub(crate) fn with_fused_spill(
     write: impl FnOnce(&mut CSiftAggGroup, &mut RsFusedSpill) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let set = set.get(g);
-        let slot = set.dstate.fused_spill.add(f as usize);
-        let mut spill = if let Some(spill) = (*slot).take() {
+        let nf = g.nfused().max(0) as usize;
+        let set_r = set.get(g);
+        let mut spill = if let Some(spill) = opt_slice_mut(set_r.dstate.fused_spill, nf)[f as usize].take() {
             spill
         } else {
             let avail = match avail_override {
@@ -114,11 +116,11 @@ pub(crate) fn with_fused_spill(
                     if lim > 0 { av.min(lim as u64) } else { av }
                 }
             };
-            let (cx, keys) = (McxtRef::from_raw(g.cx), crate::distinct::group_keys::GroupKeys::for_set(g, set));
+            let (cx, keys) = (McxtRef::from_raw(g.cx), crate::distinct::group_keys::GroupKeys::for_set(g, set_r));
             FusedSpill::new(cx, RsFusedSpill::new(cx, keys, avail, g.exec_budget)?)?
         };
         let result = write(g, spill.get_mut());
-        *slot = Some(spill);
+        opt_slice_mut(set.get(g).dstate.fused_spill, nf)[f as usize] = Some(spill);
         result
     }
 }
@@ -156,20 +158,20 @@ pub(crate) fn dt_tiered_drain_slot(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
-        let ts = if !set.get(g).dstate.tiered.is_null() {
-            *set.get(g).dstate.tiered.add(slot as usize)
-        } else {
-            ptr::null_mut()
-        };
+        let nd = g.ndist().max(0) as usize;
+        let ts = opt_slice(set.get(g).dstate.tiered, nd).get(slot as usize).copied().unwrap_or(ptr::null_mut());
         let j = g.daggs()[slot as usize] as usize;
+        let off = opt_slice(g.off, (&*g.spec).calls.len())[j] as usize;
         sift_dkey_init(&mut k, g.cx);
         let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, set.get(g));
-        if !set.get(g).dstate.tier.is_null() && *set.get(g).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE {
+        if opt_slice(set.get(g).dstate.tier, nd).get(slot as usize).is_some_and(|&t| t == DIST_TIER_ACTIVE) {
             let ht = &(*g.set_ptr(set.ordinal() as usize)).ht;
+            let stride = ht.ext_stride() as usize;
             for at in ht.occupied() {
                 let s = ht.slot_ptr(at);
-                let acc = ht.state_ptr(s).add(*g.off.add(j) as usize).cast::<Acc>();
-                let result = if groups_in_pairs && tiered_tag(&*acc) == 0 {
+                let state = opt_slice_mut(ht.state_ptr(s), stride);
+                let acc = &mut *state[off..].as_mut_ptr().cast::<Acc>();
+                let result = if groups_in_pairs && tiered_tag(acc) == 0 {
                     crate::group::dist_ops::group_dist_note_group(g, set, s)
                 } else {
                     let mut result = Ok(());
@@ -177,7 +179,7 @@ pub(crate) fn dt_tiered_drain_slot(
                     super::direct::try_pg(|| {
                         crate::pipe::pg_exec::sift_tiered_drain_acc(
                             ts.cast::<crate::pipe::pg_exec::CSiftTieredSet>().as_mut(),
-                            &mut *acc,
+                            acc,
                             |val| {
                                 if result.is_ok() {
                                     result = crate::leaf::dist_rows::group_dist_add_pair(
@@ -199,9 +201,9 @@ pub(crate) fn dt_tiered_drain_slot(
                     return Err(e);
                 }
             }
-            *set.get(g).dstate.tier.add(slot as usize) = DIST_TIER_IDLE;
+            opt_slice_mut(set.get(g).dstate.tier, nd)[slot as usize] = DIST_TIER_IDLE;
         }
-        if !set.get(g).dstate.gflat.is_null() && !(*set.get(g).dstate.gflat.add(slot as usize)).is_null() {
+        if opt_slice(set.get(g).dstate.gflat, nd).get(slot as usize).is_some_and(|p| !p.is_null()) {
             let st = crate::leaf::dist_rows::try_drain_gflat_slot(g, set, slot, &mut k, 5);
             if !st.is_ok() {
                 sift_dkey_free(&mut k);
@@ -211,7 +213,7 @@ pub(crate) fn dt_tiered_drain_slot(
         sift_dkey_free(&mut k);
         if !ts.is_null() {
             group_dist_note_peak(g);
-            *set.get(g).dstate.tiered.add(slot as usize) = ptr::null_mut();
+            opt_slice_mut(set.get(g).dstate.tiered, nd)[slot as usize] = ptr::null_mut();
             super::direct::try_pg(|| {
                 crate::group::dist_tiered::sift_tiered_free(ts);
             })?;
@@ -228,12 +230,13 @@ pub(crate) fn dt_gflat_emit(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let agg_i = g.daggs()[k as usize] as usize;
-        let off = *g.off.add(agg_i) as usize;
+        let off = opt_slice(g.off, (&*g.spec).calls.len())[agg_i] as usize;
+        let nd = g.ndist().max(0) as usize;
         let set = set.get(g);
         if set.ht.inline_ext() && by_gid_io.is_none() {
             *by_gid_io = Some(GroupSlots::new(&set.ht)?);
         }
-        let flat = *set.dstate.gflat.add(k as usize);
+        let flat = opt_slice(set.dstate.gflat, nd)[k as usize];
         super::direct::try_pg(|| {
             let flat = &mut *flat.cast::<crate::pipe::pg_exec::CSiftDu64G>();
             crate::pipe::pg_exec::sift_du64g_set_budget(flat, avail);
@@ -251,6 +254,7 @@ pub(crate) fn dt_fused_finish_one(
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let nf = g.nfused().max(0) as usize;
         let set = set.get(g);
         if set.nk > 0 && set.ht.inline_ext() && by_gid_io.is_none() {
             *by_gid_io = Some(GroupSlots::new(&set.ht)?);
@@ -258,7 +262,7 @@ pub(crate) fn dt_fused_finish_one(
         let mut ctx = DrainCtx { g, set, by_gid: by_gid_io.as_ref(), fg: &g.fused_groups()[f as usize] };
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_fused_each(
-                (*set.dstate.fused.add(f as usize)).cast(),
+                opt_slice(set.dstate.fused, nf)[f as usize].cast(),
                 (fused_finish_cb as *const ()).cast(),
                 (&raw mut ctx).cast(),
                 avail,
@@ -328,7 +332,10 @@ macro_rules! emit_fused_mask_bits {
 
 pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(fd) = ptr::NonNull::new((*set.get(g).dstate.fused.add(f as usize)).cast()) else { return Ok(()) };
+        let nf = g.nfused().max(0) as usize;
+        let Some(fd) = ptr::NonNull::new(opt_slice(set.get(g).dstate.fused, nf)[f as usize].cast()) else {
+            return Ok(());
+        };
         group_dist_note_peak(g);
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
         sift_dkey_init(&mut k, g.cx);
@@ -343,7 +350,7 @@ pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i3
         } else {
             None
         };
-        *set.get(g).dstate.fused.add(f as usize) = ptr::null_mut();
+        opt_slice_mut(set.get(g).dstate.fused, nf)[f as usize] = ptr::null_mut();
 
         let result = if g.dist_put.is_some() {
             let dslots = g.fused_groups()[f as usize].dslots;
