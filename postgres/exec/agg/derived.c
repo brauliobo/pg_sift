@@ -246,32 +246,25 @@ SiftStatus sift_pg_f2exec_outer_plan_state(void **p_0, void **p_1, void **p_2, v
 		}
 		*s_1 = list_length(state->state->es_range_table);
 	); }
-SiftStatus sift_pg_f2exec_exec_rt_fetch(void **p_0, uint32 *w_0, uint32 *w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		uint32 result_w0 = exec_rt_fetch((Index) (*w_1), ((PlanState *) (*p_0))->state)->relid;
-		uint32 result_w1 = (uint32) exec_rt_fetch((Index) (*w_1), ((PlanState *) (*p_0))->state)->rtekind;
-		bool result_b0 = exec_rt_fetch((Index) (*w_1), ((PlanState *) (*p_0))->state)->inh;
-		(*b_0) = result_b0;
-		(*p_0) = 0;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2exec_exec_rt_fetch(void **p_0, uint32 *w_0, uint32 *w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		uint32 _in_w_1 = *w_1;
+		*w_0 = exec_rt_fetch((Index) _in_w_1, ((PlanState *) _in_p_0)->state)->relid;
+		*w_1 = (uint32) exec_rt_fetch((Index) _in_w_1, ((PlanState *) _in_p_0)->state)->rtekind;
+		*b_0 = exec_rt_fetch((Index) _in_w_1, ((PlanState *) _in_p_0)->state)->inh;
+		*p_0 = 0;
+	);
 }
-SiftStatus sift_pg_f2exec_paramno(void **p_0, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		int32 result_s0 = ((const NestLoopParam *) (*p_0))->paramno;
-		int32 result_s1 = ((const NestLoopParam *) (*p_0))->paramval
-							  ? (int32) ((const NestLoopParam *) (*p_0))->paramval->varno
+SiftStatus sift_pg_f2exec_paramno(void **p_0, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*s_0 = ((const NestLoopParam *) _in_p_0)->paramno;
+		*s_1 = ((const NestLoopParam *) _in_p_0)->paramval
+							  ? (int32) ((const NestLoopParam *) _in_p_0)->paramval->varno
 							  : 0;
-		int32 result_s2 =
-			((const NestLoopParam *) (*p_0))->paramval ? ((const NestLoopParam *) (*p_0))->paramval->varattno : 0;
-		bool result_b0 = ((const NestLoopParam *) (*p_0))->paramval != NULL;
-		(*b_0) = result_b0;
-		(*p_0) = 0;
-		(*s_0) = result_s0;
-		(*s_1) = result_s1;
-		(*s_2) = result_s2;
-		(void) 0;
-	})));
+		*s_2 = ((const NestLoopParam *) _in_p_0)->paramval ? ((const NestLoopParam *) _in_p_0)->paramval->varattno : 0;
+		*b_0 = ((const NestLoopParam *) _in_p_0)->paramval != NULL;
+		*p_0 = 0;
+	);
 }
 SiftStatus sift_pg_f2exec_int_key(void **p_0, int64 *i_0, uint64 *u_0, uint32 *w_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(ParamListInfo pli = (ParamListInfo) (*p_0);

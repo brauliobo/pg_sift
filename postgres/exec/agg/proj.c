@@ -166,71 +166,50 @@ SiftStatus sift_pg_f2exec_limit_or(void **p_0, void **p_1, void **p_2, void **p_
 						bool *b_1, bool *b_2, bool *b_3, bool *b_4, double *f_0, double *f_1, double *f_2,
 						double *f_3, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(({
-		void *result_p0 = ((PlannerInfo *) (*p_0))->parse->limitCount;
-		void *result_p1 = ((PlannerInfo *) (*p_0))->parse->limitOffset;
-		void *result_p2 = ((PlannerInfo *) (*p_0))->query_pathkeys;
-		void *result_p3 = ((RelOptInfo *) (*p_1))->baserestrictinfo;
-		void *result_p4 = ((RelOptInfo *) (*p_1))->reltarget;
-		void *result_p5 = ((RelOptInfo *) (*p_1))->reltarget->exprs;
-		uint32 result_w0 = ((RangeTblEntry *) (*p_2))->relid;
-		uint32 result_w1 = ((RelOptInfo *) (*p_1))->pages;
-		uint32 result_w2 = (uint32) sift_limit_or(proj_cols, F2C_PROJ_MAX_COLS);
-		uint32 result_w3 = ((RelOptInfo *) (*p_1))->reltablespace;
-		uint32 result_w4 =
-			(uint32) (((PlannerInfo *) (*p_0))->parse->commandType == CMD_SELECT &&
-					  !((PlannerInfo *) (*p_0))->parse->hasAggs &&
-					  !((PlannerInfo *) (*p_0))->parse->hasWindowFuncs &&
-					  !((PlannerInfo *) (*p_0))->parse->hasTargetSRFs &&
-					  !((PlannerInfo *) (*p_0))->parse->groupClause &&
-					  !((PlannerInfo *) (*p_0))->parse->distinctClause &&
-					  !((PlannerInfo *) (*p_0))->parse->setOperations &&
-					  !agg_query_has_rls((PlannerInfo *) (*p_0)) && !((PlannerInfo *) (*p_0))->parse->rowMarks &&
-					  IS_SIMPLE_REL((RelOptInfo *) (*p_1)) &&
-					  bms_equal(((PlannerInfo *) (*p_0))->all_baserels,
-								((RelOptInfo *) (*p_1))->reloptkind == RELOPT_OTHER_MEMBER_REL
-									? ((RelOptInfo *) (*p_1))->top_parent_relids
-									: ((RelOptInfo *) (*p_1))->relids) &&
-					  !((RelOptInfo *) (*p_1))->lateral_relids &&
-					  ((RangeTblEntry *) (*p_2))->rtekind == RTE_RELATION &&
-					  ((RangeTblEntry *) (*p_2))->relkind == RELKIND_RELATION && !((RangeTblEntry *) (*p_2))->inh &&
-					  !((RangeTblEntry *) (*p_2))->tablesample &&
-					  agg_rel_security_ok((PlannerInfo *) (*p_0), (RelOptInfo *) (*p_1)));
-		int32 result_s0 = (int32) ((RelOptInfo *) (*p_1))->relid;
-		double result_f0 = ((RelOptInfo *) (*p_1))->rows;
-		double result_f1 = ((RelOptInfo *) (*p_1))->tuples;
-		double result_f2 = ((RelOptInfo *) (*p_1))->allvisfrac;
-		double result_f3 = cpu_operator_cost;
-		uint64 result_u0 = (uint64) (uintptr_t) &cpu_tuple_cost;
-		bool result_b0 = ((PlannerInfo *) (*p_0))->query_pathkeys != NIL;
-		bool result_b1 = ((PlannerInfo *) (*p_0))->query_pathkeys == ((PlannerInfo *) (*p_0))->sort_pathkeys;
-		bool result_b2 = ((PlannerInfo *) (*p_0))->parse->limitCount != NULL;
-		bool result_b3 = ((PlannerInfo *) (*p_0))->parse->limitOffset != NULL;
-		bool result_b4 = ((PlannerInfo *) (*p_0))->parse->limitOption == LIMIT_OPTION_COUNT;
-		(*b_0) = result_b0;
-		(*b_1) = result_b1;
-		(*b_2) = result_b2;
-		(*b_3) = result_b3;
-		(*b_4) = result_b4;
-		(*f_0) = result_f0;
-		(*f_1) = result_f1;
-		(*f_2) = result_f2;
-		(*f_3) = result_f3;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*p_3) = result_p3;
-		(*p_4) = result_p4;
-		(*p_5) = result_p5;
-		(*s_0) = result_s0;
-		(*u_0) = result_u0;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(*w_2) = result_w2;
-		(*w_3) = result_w3;
-		(*w_4) = result_w4;
-		(void) 0;
-	}));
+	SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		void *_in_p_1 = *p_1;
+		void *_in_p_2 = *p_2;
+		*p_0 = ((PlannerInfo *) _in_p_0)->parse->limitCount;
+		*p_1 = ((PlannerInfo *) _in_p_0)->parse->limitOffset;
+		*p_2 = ((PlannerInfo *) _in_p_0)->query_pathkeys;
+		*p_3 = ((RelOptInfo *) _in_p_1)->baserestrictinfo;
+		*p_4 = ((RelOptInfo *) _in_p_1)->reltarget;
+		*p_5 = ((RelOptInfo *) _in_p_1)->reltarget->exprs;
+		*w_0 = ((RangeTblEntry *) _in_p_2)->relid;
+		*w_1 = ((RelOptInfo *) _in_p_1)->pages;
+		*w_2 = (uint32) sift_limit_or(proj_cols, F2C_PROJ_MAX_COLS);
+		*w_3 = ((RelOptInfo *) _in_p_1)->reltablespace;
+		*w_4 = (uint32) (((PlannerInfo *) _in_p_0)->parse->commandType == CMD_SELECT &&
+					  !((PlannerInfo *) _in_p_0)->parse->hasAggs &&
+					  !((PlannerInfo *) _in_p_0)->parse->hasWindowFuncs &&
+					  !((PlannerInfo *) _in_p_0)->parse->hasTargetSRFs &&
+					  !((PlannerInfo *) _in_p_0)->parse->groupClause &&
+					  !((PlannerInfo *) _in_p_0)->parse->distinctClause &&
+					  !((PlannerInfo *) _in_p_0)->parse->setOperations &&
+					  !agg_query_has_rls((PlannerInfo *) _in_p_0) && !((PlannerInfo *) _in_p_0)->parse->rowMarks &&
+					  IS_SIMPLE_REL((RelOptInfo *) _in_p_1) &&
+					  bms_equal(((PlannerInfo *) _in_p_0)->all_baserels,
+								((RelOptInfo *) _in_p_1)->reloptkind == RELOPT_OTHER_MEMBER_REL
+									? ((RelOptInfo *) _in_p_1)->top_parent_relids
+									: ((RelOptInfo *) _in_p_1)->relids) &&
+					  !((RelOptInfo *) _in_p_1)->lateral_relids &&
+					  ((RangeTblEntry *) _in_p_2)->rtekind == RTE_RELATION &&
+					  ((RangeTblEntry *) _in_p_2)->relkind == RELKIND_RELATION && !((RangeTblEntry *) _in_p_2)->inh &&
+					  !((RangeTblEntry *) _in_p_2)->tablesample &&
+					  agg_rel_security_ok((PlannerInfo *) _in_p_0, (RelOptInfo *) _in_p_1));
+		*s_0 = (int32) ((RelOptInfo *) _in_p_1)->relid;
+		*f_0 = ((RelOptInfo *) _in_p_1)->rows;
+		*f_1 = ((RelOptInfo *) _in_p_1)->tuples;
+		*f_2 = ((RelOptInfo *) _in_p_1)->allvisfrac;
+		*f_3 = cpu_operator_cost;
+		*u_0 = (uint64) (uintptr_t) &cpu_tuple_cost;
+		*b_0 = ((PlannerInfo *) _in_p_0)->query_pathkeys != NIL;
+		*b_1 = ((PlannerInfo *) _in_p_0)->query_pathkeys == ((PlannerInfo *) _in_p_0)->sort_pathkeys;
+		*b_2 = ((PlannerInfo *) _in_p_0)->parse->limitCount != NULL;
+		*b_3 = ((PlannerInfo *) _in_p_0)->parse->limitOffset != NULL;
+		*b_4 = ((PlannerInfo *) _in_p_0)->parse->limitOption == LIMIT_OPTION_COUNT;
+	);
 }
 SiftStatus sift_pg_f2exec_pathkey_sortop(void **p_0, void **p_1, void **p_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const PathKey *pk = (const PathKey *) (*p_2);
@@ -326,43 +305,26 @@ SiftStatus sift_pg_f2exec_exec_store_virtual_tuple(void **p_0, SiftErrBuf *err) 
 SiftStatus sift_pg_f2exec_exec_store_all_null_tuple(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecStoreAllNullTuple((TupleTableSlot *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_analyze(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((ExplainState *) p_0)->analyze)); }
 SiftStatus sift_pg_f2exec_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, int32 *s_0, int32 *s_1, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(({
-		void *result_p0 = &((ScopeState *) (*p_0))->spec;
-		void *result_p1 = ((ScopeState *) (*p_0))->css.custom_ps;
-		void *result_p2 = ((CustomScan *) ((ScopeState *) (*p_0))->css.ss.ps.plan)->custom_exprs;
-		void *result_p3 = ((CustomScan *) ((ScopeState *) (*p_0))->css.ss.ps.plan)->custom_scan_tlist;
-		void *result_p4 = ((ScopeState *) (*p_0))->css.ss.ps.ps_ExprContext;
-		void *result_p5 =
-			((ScopeState *) (*p_0))->css.ss.ps.state ? ((ScopeState *) (*p_0))->css.ss.ps.state->es_snapshot : NULL;
-		void *result_p6 = &((ScopeState *) (*p_0))->css.ss.ps;
-		void *result_p7 = ((CustomScan *) ((ScopeState *) (*p_0))->css.ss.ps.plan)->custom_private;
-		void *result_p8 = ((ScopeState *) (*p_0))->css.ss.ss_ScanTupleSlot;
-		void *result_p9 = ((ScopeState *) (*p_0))->css.ss.ps.ps_ProjInfo
-							  ? ((ScopeState *) (*p_0))->css.ss.ps.ps_ProjInfo->pi_state.resultslot
-							  : ((ScopeState *) (*p_0))->css.ss.ss_ScanTupleSlot;
-		uint64 result_u0 = (uint64) (uintptr_t) &((ScopeState *) (*p_0))->xs;
-		uint64 result_u1 =
-			(uint64) (uintptr_t) ((CustomScan *) ((ScopeState *) (*p_0))->css.ss.ps.plan)->custom_plans;
-		int32 result_s0 = list_length(((ScopeState *) (*p_0))->css.custom_ps);
-		int32 result_s1 = list_length(((CustomScan *) ((ScopeState *) (*p_0))->css.ss.ps.plan)->custom_exprs);
-		bool result_b0 = ((ScopeState *) (*p_0))->css.ss.ps.instrument != NULL;
-		(*b_0) = result_b0;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*p_3) = result_p3;
-		(*p_4) = result_p4;
-		(*p_5) = result_p5;
-		(*p_6) = result_p6;
-		(*p_7) = result_p7;
-		(*p_8) = result_p8;
-		(*p_9) = result_p9;
-		(*s_0) = result_s0;
-		(*s_1) = result_s1;
-		(*u_0) = result_u0;
-		(*u_1) = result_u1;
-		(void) 0;
-	}));
+	SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*p_0 = &((ScopeState *) _in_p_0)->spec;
+		*p_1 = ((ScopeState *) _in_p_0)->css.custom_ps;
+		*p_2 = ((CustomScan *) ((ScopeState *) _in_p_0)->css.ss.ps.plan)->custom_exprs;
+		*p_3 = ((CustomScan *) ((ScopeState *) _in_p_0)->css.ss.ps.plan)->custom_scan_tlist;
+		*p_4 = ((ScopeState *) _in_p_0)->css.ss.ps.ps_ExprContext;
+		*p_5 = ((ScopeState *) _in_p_0)->css.ss.ps.state ? ((ScopeState *) _in_p_0)->css.ss.ps.state->es_snapshot : NULL;
+		*p_6 = &((ScopeState *) _in_p_0)->css.ss.ps;
+		*p_7 = ((CustomScan *) ((ScopeState *) _in_p_0)->css.ss.ps.plan)->custom_private;
+		*p_8 = ((ScopeState *) _in_p_0)->css.ss.ss_ScanTupleSlot;
+		*p_9 = ((ScopeState *) _in_p_0)->css.ss.ps.ps_ProjInfo
+							  ? ((ScopeState *) _in_p_0)->css.ss.ps.ps_ProjInfo->pi_state.resultslot
+							  : ((ScopeState *) _in_p_0)->css.ss.ss_ScanTupleSlot;
+		*u_0 = (uint64) (uintptr_t) &((ScopeState *) _in_p_0)->xs;
+		*u_1 = (uint64) (uintptr_t) ((CustomScan *) ((ScopeState *) _in_p_0)->css.ss.ps.plan)->custom_plans;
+		*s_0 = list_length(((ScopeState *) _in_p_0)->css.custom_ps);
+		*s_1 = list_length(((CustomScan *) ((ScopeState *) _in_p_0)->css.ss.ps.plan)->custom_exprs);
+		*b_0 = ((ScopeState *) _in_p_0)->css.ss.ps.instrument != NULL;
+	);
 }
 SiftStatus sift_pg_f2exec_pg_try(void **p_0, void *p_1, int32 s_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const bool	prev = sift_agg_defer_route_init;
@@ -396,17 +358,13 @@ SiftStatus sift_pg_f2exec_free_tuple_desc(void *p_0, SiftErrBuf *err) { SIFT_LEA
 SiftStatus sift_pg_f2exec_create_standalone_expr_context(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? CreateStandaloneExprContext() : CreateExprContext((EState *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_tuplestore_gettupleslot(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = tuplestore_gettupleslot((Tuplestorestate *) p_0, true, false, (TupleTableSlot *) p_1))); }
 SiftStatus sift_pg_f2exec_exec_scan(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ExecScan(&((CustomScanState *) (*p_0))->ss, (ExecScanAccessMtd) p_1, leaf_c_recheck))); }
-SiftStatus sift_pg_f2exec_tts_values(void **p_0, void **p_1, void **p_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((TupleTableSlot *) (*p_0))->tts_values;
-		void *result_p1 = ((TupleTableSlot *) (*p_0))->tts_isnull;
-		void *result_p2 = ((TupleTableSlot *) (*p_0))->tts_tupleDescriptor;
-		int32 result_s0 = ((TupleTableSlot *) (*p_0))->tts_tupleDescriptor->natts;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*s_0) = result_s0;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2exec_tts_values(void **p_0, void **p_1, void **p_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*p_0 = ((TupleTableSlot *) _in_p_0)->tts_values;
+		*p_1 = ((TupleTableSlot *) _in_p_0)->tts_isnull;
+		*p_2 = ((TupleTableSlot *) _in_p_0)->tts_tupleDescriptor;
+		*s_0 = ((TupleTableSlot *) _in_p_0)->tts_tupleDescriptor->natts;
+	);
 }
 SiftStatus sift_pg_f2exec_agg_scope_parts_kept(void **p_0, void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_agg_scope_parts_kept((CustomScan *) (*p_0), (PlanState *) p_1, s_1))); }
 SiftStatus sift_pg_f2exec_agg_scope_spec_unpack(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_scope_spec_unpack((List *) (*p_0)))); }

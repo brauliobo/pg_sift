@@ -120,22 +120,17 @@ SiftStatus sift_pg_f2store_agg_limit_of(void **p_0, void **p_1, void **p_2, void
 		(void) 0;
 	})));
 }
-SiftStatus sift_pg_f2store_indexkeys(void **p_0, void **p_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((const IndexOptInfo *) (*p_2))->indexkeys;
-		uint32 result_w0 = ((const IndexOptInfo *) (*p_2))->indexoid;
-		uint32 result_w1 = ((const IndexOptInfo *) (*p_2))->relam;
-		uint32 result_w2 = (((const IndexOptInfo *) (*p_2))->hypothetical ? 1u : 0u) |
-						   (((const IndexOptInfo *) (*p_2))->indpred != NIL ? 2u : 0u) |
-						   (((const IndexOptInfo *) (*p_2))->predOK ? 4u : 0u);
-		int32 result_s0 = ((const IndexOptInfo *) (*p_2))->ncolumns;
-		(*p_0) = result_p0;
-		(*p_2) = 0;
-		(*s_0) = result_s0;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(*w_2) = result_w2;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2store_indexkeys(void **p_0, void **p_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_2 = *p_2;
+		*p_0 = ((const IndexOptInfo *) _in_p_2)->indexkeys;
+		*w_0 = ((const IndexOptInfo *) _in_p_2)->indexoid;
+		*w_1 = ((const IndexOptInfo *) _in_p_2)->relam;
+		*w_2 = (((const IndexOptInfo *) _in_p_2)->hypothetical ? 1u : 0u) |
+						   (((const IndexOptInfo *) _in_p_2)->indpred != NIL ? 2u : 0u) |
+						   (((const IndexOptInfo *) _in_p_2)->predOK ? 4u : 0u);
+		*s_0 = ((const IndexOptInfo *) _in_p_2)->ncolumns;
+		*p_2 = 0;
+	);
 }
 SiftStatus sift_pg_f2store_list_append_unique_oid(void *p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((PlannerInfo *) p_0)->glob->relationOids = list_append_unique_oid(((PlannerInfo *) p_0)->glob->relationOids, (Oid) w_1))); }
 SiftStatus sift_pg_f2store_agg_arm_candidate_priced(void *p_1, void *p_2, double f_0, double f_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_arm_candidate_priced(p_1 ? "sift_proj" : "sift_preagg", p_2, f_0,
@@ -317,15 +312,12 @@ SiftStatus sift_pg_f2store_agg_vexpr_filter(void *p_0, void *p_1, void *p_2, voi
 	SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_agg_vexpr_filter((SiftVexprCtx *) p_0, (const SiftAggVexpr *) p_1,
 																  (const SiftAggBatch *) p_2, (uint64 *) p_3)));
 }
-SiftStatus sift_pg_f2store_es_query_cxt(void **p_0, void **p_1, void **p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((EState *) (*p_0))->es_query_cxt;
-		void *result_p1 = ((EState *) (*p_0))->es_snapshot;
-		void *result_p2 = ((EState *) (*p_0))->es_param_list_info;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2store_es_query_cxt(void **p_0, void **p_1, void **p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*p_0 = ((EState *) _in_p_0)->es_query_cxt;
+		*p_1 = ((EState *) _in_p_0)->es_snapshot;
+		*p_2 = ((EState *) _in_p_0)->es_param_list_info;
+	);
 }
 SiftStatus sift_pg_f2store_f2_tid_set(void *p_0, void *p_1, void *p_2, uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ItemPointerData tid;

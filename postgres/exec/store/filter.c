@@ -165,25 +165,17 @@ SiftStatus sift_pg_f2store_col_meta_read_inline(void *p_0, void **p_1, uint64 *u
 		const SiftColMetaPageData m = sift_col_meta_read_inline((Relation) p_0, (SiftPartitionEntry **) p_1, s_1);
 		(*u_2) = m.common.compat_flags, (*u_3) = m.manifest_version, (*u_4) = m.total_rows, (*u_5) = m.total_dead, (*u_6) = m.total_bytes, (*w_0) = m.common.format_minor, (*w_1) = m.nscopes, (*w_2) = m.npartitions;
 	); }
-SiftStatus sift_pg_f2store_partitions(void **p_0, void **p_1, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = (void *) ((const SiftPlanSnapshot *) (*p_0))->partitions;
-		void *result_p1 = (void *) ((const SiftPlanSnapshot *) (*p_0))->partlists;
-		uint64 result_u0 = ((const SiftPlanSnapshot *) (*p_0))->manifest_version;
-		uint64 result_u1 = ((const SiftPlanSnapshot *) (*p_0))->total_rows;
-		uint64 result_u2 = ((const SiftPlanSnapshot *) (*p_0))->total_dead;
-		uint64 result_u3 = ((const SiftPlanSnapshot *) (*p_0))->total_bytes;
-		int32 result_s0 = ((const SiftPlanSnapshot *) (*p_0))->npartitions;
-		bool result_b0 = ((const SiftPlanSnapshot *) (*p_0))->slabs_in_memory;
-		(*b_0) = result_b0;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*s_0) = result_s0;
-		(*u_0) = result_u0;
-		(*u_1) = result_u1;
-		(*u_2) = result_u2;
-		(*u_3) = result_u3;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2store_partitions(void **p_0, void **p_1, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*p_0 = (void *) ((const SiftPlanSnapshot *) _in_p_0)->partitions;
+		*p_1 = (void *) ((const SiftPlanSnapshot *) _in_p_0)->partlists;
+		*u_0 = ((const SiftPlanSnapshot *) _in_p_0)->manifest_version;
+		*u_1 = ((const SiftPlanSnapshot *) _in_p_0)->total_rows;
+		*u_2 = ((const SiftPlanSnapshot *) _in_p_0)->total_dead;
+		*u_3 = ((const SiftPlanSnapshot *) _in_p_0)->total_bytes;
+		*s_0 = ((const SiftPlanSnapshot *) _in_p_0)->npartitions;
+		*b_0 = ((const SiftPlanSnapshot *) _in_p_0)->slabs_in_memory;
+	);
 }
 SiftStatus sift_pg_f2store_f2_card_view_alloc(void **p_0, void *p_1, uint32 w_1, uint32 w_2, uint32 w_3, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_f2_card_view_alloc(w_1, w_2, w_3, (MemoryContext) p_1,
 														   RelationGetRelid((Relation) (*p_0)))));
@@ -406,17 +398,14 @@ SiftStatus sift_pg_f2store_f2_pin_hold(void **p_0, void **p_1, void **p_2, void 
 				  });
 	); }
 SiftStatus sift_pg_f2store_lazy_granule_open_desc(void **p_0, void **p_1, void **p_2, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(SiftLazyGranule lg; sift_lazy_granule_open_desc((Relation) (*p_0), (const SiftPart *) (*p_1),
-																  (*w_1), (const SiftGranuleDesc *) (*p_2), &lg),
-									  ({
-										  void *result_p0 = lg.rec;
-										  void *result_p1 = (void *) sift_granule_open_part( (Relation) (*p_0), (const SiftPart *) (*p_1), lg.rec, lg.gd.data_len, &lg.gd)
+																  (*w_1), (const SiftGranuleDesc *) (*p_2), &lg);
+		void *_in_p_0 = *p_0;
+		void *_in_p_1 = *p_1;
+		*p_0 = lg.rec;
+		*p_1 = (void *) sift_granule_open_part( (Relation) _in_p_0, (const SiftPart *) _in_p_1, lg.rec, lg.gd.data_len, &lg.gd)
 																.hdr;
-										  (*p_0) = result_p0;
-										  (*p_1) = result_p1;
-										  (*p_2) = 0;
-										  (*w_1) = 0;
-										  (void) 0;
-									  });
+		*p_2 = 0;
+		*w_1 = 0;
 	); }
 SiftStatus sift_pg_f2store_lazy_granule_load(void *p_0, void *p_1, void *p_2, uint64 *u_0, int32 *s_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = sift_lazy_granule_load((Relation) p_0, (SiftLazyGranule *) p_1,
 														  p_2 ? (const int *) p_2 : s_0, s_1)));
@@ -437,20 +426,15 @@ SiftStatus sift_pg_f2store_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sif
 SiftStatus sift_pg_f2store_f2_view_part_open(void **p_0, void *p_1, void *p_2, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_view_part_open((Relation) (*p_0), (const SiftF2Store *) p_1,
 																   (const SiftPartDesc *) p_2, s_0)));
 }
-SiftStatus sift_pg_f2store_derived_link_gen(void **p_1, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(({
-		uint64 result_u0 = sizeof(SiftDerivedLinkHeader);
-		uint64 result_u1 = sizeof(SiftPreaggFamilyMeta);
-		uint64 result_u2 = ((const SiftColMetaPageData *) (*p_1))->derived_link_gen;
-		uint32 result_w0 = ((const SiftColMetaPageData *) (*p_1))->derived_link_blk;
-		uint32 result_w1 = ((const SiftColMetaPageData *) (*p_1))->nderived_links;
-		(*p_1) = 0;
-		(*u_0) = result_u0;
-		(*u_1) = result_u1;
-		(*u_2) = result_u2;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(void) 0;
-	}));
+SiftStatus sift_pg_f2store_derived_link_gen(void **p_1, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_1 = *p_1;
+		*u_0 = sizeof(SiftDerivedLinkHeader);
+		*u_1 = sizeof(SiftPreaggFamilyMeta);
+		*u_2 = ((const SiftColMetaPageData *) _in_p_1)->derived_link_gen;
+		*w_0 = ((const SiftColMetaPageData *) _in_p_1)->derived_link_blk;
+		*w_1 = ((const SiftColMetaPageData *) _in_p_1)->nderived_links;
+		*p_1 = 0;
+	);
 }
 SiftStatus sift_pg_f2store_hdr(void *p_0, void *p_1, uint64 *u_0, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(memcpy(p_1, &((const SiftPreaggCostSynopsis *) p_0)->hdr.link_hdr, sizeof(SiftDerivedLinkHeader)),
 				  (*w_0) = ((const SiftPreaggCostSynopsis *) p_0)->hdr.flags,

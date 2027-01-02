@@ -417,55 +417,32 @@ SiftStatus sift_pg_f2agg_catalog_23_0(uint64 *u_0, uint64 *u_1, uint64 *u_2, uin
 						   uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, bool *b_0,
 						   bool *b_1, bool *b_2, bool *b_3, bool *b_4, bool *b_5, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(({
-		uint64 result_u0 = SharedInvalidMessageCounter;
-		uint64 result_u1 = (uint64) work_mem * 1024;
-		uint64 result_u2 = (uint64) get_hash_memory_limit();
-		uint64 result_u3 = (uint64) MaxAllocSize;
-		uint64 result_u4 = am_leaf_plan;
-		uint32 result_w0 = GetCurrentCommandId(false);
-		uint32 result_w1 = MyDatabaseId;
-		uint32 result_w2 = sift_catalog()->preagg_am;
-		uint32 result_w3 = sift_f2_granule_rows();
-		uint32 result_w4 = (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES);
-		uint32 result_w5 = (uint32) MyProcPid;
-		int32 result_s0 = work_mem;
-		bool result_b0 = sift_enable_scan;
-		bool result_b1 = sift_agg_force;
-		bool result_b2 = sift_agg_arms_noted();
-		bool result_b3 = IsolationIsSerializable();
-		bool result_b4 = RecoveryInProgress();
-		bool result_b5 = sift_agg_exact_float;
-		(*b_0) = result_b0;
-		(*b_1) = result_b1;
-		(*b_2) = result_b2;
-		(*b_3) = result_b3;
-		(*b_4) = result_b4;
-		(*b_5) = result_b5;
-		(*s_0) = result_s0;
-		(*u_0) = result_u0;
-		(*u_1) = result_u1;
-		(*u_2) = result_u2;
-		(*u_3) = result_u3;
-		(*u_4) = result_u4;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(*w_2) = result_w2;
-		(*w_3) = result_w3;
-		(*w_4) = result_w4;
-		(*w_5) = result_w5;
-		(void) 0;
-	}));
+	SIFT_LEAF_TRY(
+		*u_0 = SharedInvalidMessageCounter;
+		*u_1 = (uint64) work_mem * 1024;
+		*u_2 = (uint64) get_hash_memory_limit();
+		*u_3 = (uint64) MaxAllocSize;
+		*u_4 = am_leaf_plan;
+		*w_0 = GetCurrentCommandId(false);
+		*w_1 = MyDatabaseId;
+		*w_2 = sift_catalog()->preagg_am;
+		*w_3 = sift_f2_granule_rows();
+		*w_4 = (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES);
+		*w_5 = (uint32) MyProcPid;
+		*s_0 = work_mem;
+		*b_0 = sift_enable_scan;
+		*b_1 = sift_agg_force;
+		*b_2 = sift_agg_arms_noted();
+		*b_3 = IsolationIsSerializable();
+		*b_4 = RecoveryInProgress();
+		*b_5 = sift_agg_exact_float;
+	);
 }
-SiftStatus sift_pg_f2agg_catalog_23_1(uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(({
-		uint32 result_w0 = sift_catalog()->proj_am;
-		bool result_b0 = zone_is_utc(session_timezone);
-		bool result_b1 = IsolationUsesXactSnapshot();
-		(*b_0) = result_b0;
-		(*b_1) = result_b1;
-		(*w_0) = result_w0;
-		(void) 0;
-	}));
+SiftStatus sift_pg_f2agg_catalog_23_1(uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		*w_0 = sift_catalog()->proj_am;
+		*b_0 = zone_is_utc(session_timezone);
+		*b_1 = IsolationUsesXactSnapshot();
+	);
 }
 SiftStatus sift_pg_f2agg_leaf_a_phase_visit(int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(leaf_a_phase_visit(s_0)); }
 SiftStatus sift_pg_f2agg_sift_el_add(uint64 u_0, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_EL_ADD((SiftExecLateStatId) s_0, u_0)); }

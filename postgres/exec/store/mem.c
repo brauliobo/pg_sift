@@ -232,14 +232,12 @@ SiftStatus sift_pg_f2store_kind(void **p_0, void **p_1, int64 *i_0, uint32 *w_0,
 											  (void) 0;
 										  })));
 }
-SiftStatus sift_pg_f2store_col_def_is_wide(void **p_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		bool result_b0 = sift_col_def_is_wide((const SiftColDef *) (*p_0));
-		bool result_b1 = sift_col_def_has_path((const SiftColDef *) (*p_0));
-		(*b_0) = result_b0;
-		(*b_1) = result_b1;
-		(*p_0) = 0;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2store_col_def_is_wide(void **p_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*b_0 = sift_col_def_is_wide((const SiftColDef *) _in_p_0);
+		*b_1 = sift_col_def_has_path((const SiftColDef *) _in_p_0);
+		*p_0 = 0;
+	);
 }
 SiftStatus sift_pg_f2store_cells(void **p_0, void **p_1, uint32 *w_0, uint32 *w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const SiftPreaggGran *gran = *p_0;
@@ -249,32 +247,19 @@ SiftStatus sift_pg_f2store_cells(void **p_0, void **p_1, uint32 *w_0, uint32 *w_
 		*w_1 = gran->granule;
 		*b_0 = gran->pruned_all;
 	); }
-SiftStatus sift_pg_f2store_rel_106_4(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, uint64 *u_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((const SiftF2GranOffer *) (*p_0))->rel;
-		void *result_p1 = (void *) ((const SiftF2GranOffer *) (*p_0))->part;
-		void *result_p2 = (void *) ((const SiftF2GranOffer *) (*p_0))->gd;
-		void *result_p3 = (void *) ((const SiftF2GranOffer *) (*p_0))->patch;
-		void *result_p4 = (void *) ((const SiftF2GranOffer *) (*p_0))->patch_attno;
-		void *result_p5 = (void *) ((const SiftF2GranOffer *) (*p_0))->schema;
-		uint64 result_u0 =
-			((const SiftF2GranOffer *) (*p_0))->patch ? ((const SiftF2GranOffer *) (*p_0))->patch->attnum_bloom : 0;
-		uint32 result_w0 = ((const SiftF2GranOffer *) (*p_0))->g;
-		uint32 result_w1 =
-			((const SiftF2GranOffer *) (*p_0))->gd ? ((const SiftF2GranOffer *) (*p_0))->gd->nrows : 0;
-		uint32 result_w2 =
-			((const SiftF2GranOffer *) (*p_0))->part ? ((const SiftF2GranOffer *) (*p_0))->part->hdr.ncols : 0;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*p_3) = result_p3;
-		(*p_4) = result_p4;
-		(*p_5) = result_p5;
-		(*u_0) = result_u0;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(*w_2) = result_w2;
-		(void) 0;
-	})));
+SiftStatus sift_pg_f2store_rel_106_4(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, uint64 *u_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*p_0 = ((const SiftF2GranOffer *) _in_p_0)->rel;
+		*p_1 = (void *) ((const SiftF2GranOffer *) _in_p_0)->part;
+		*p_2 = (void *) ((const SiftF2GranOffer *) _in_p_0)->gd;
+		*p_3 = (void *) ((const SiftF2GranOffer *) _in_p_0)->patch;
+		*p_4 = (void *) ((const SiftF2GranOffer *) _in_p_0)->patch_attno;
+		*p_5 = (void *) ((const SiftF2GranOffer *) _in_p_0)->schema;
+		*u_0 = ((const SiftF2GranOffer *) _in_p_0)->patch ? ((const SiftF2GranOffer *) _in_p_0)->patch->attnum_bloom : 0;
+		*w_0 = ((const SiftF2GranOffer *) _in_p_0)->g;
+		*w_1 = ((const SiftF2GranOffer *) _in_p_0)->gd ? ((const SiftF2GranOffer *) _in_p_0)->gd->nrows : 0;
+		*w_2 = ((const SiftF2GranOffer *) _in_p_0)->part ? ((const SiftF2GranOffer *) _in_p_0)->part->hdr.ncols : 0;
+	);
 }
 SiftStatus sift_pg_f2store_unconstify(void **p_0, void **p_1, void **p_2, uint32 *w_0, uint32 *w_1, int32 *s_1, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*b_0) ? (void) (unconstify(SiftPart *, ((const SiftF2GranOffer *) (*p_0))->part)->zone_cache =

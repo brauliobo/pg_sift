@@ -218,19 +218,15 @@ SiftStatus sift_pg_f2exec_strcmp(void **p_0, void **p_1, void **p_2, bool *b_0, 
 							 ((SiftAggState *) n)->sources[0].ops->jsonb->unnest_two_level != NULL;
 		done: ;
 	); }
-SiftStatus sift_pg_f2exec_css(void **p_0, void **p_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(({
-		void *result_p0 = ((const SiftAggState *) (*p_0))->css.ss.ps.state->es_snapshot;
-		void *result_p1 = ((const SiftAggState *) (*p_0))->css.ss.ps.state->es_query_cxt;
-		int32 result_s0 = ((const SiftAggState *) (*p_0))->nsources > 0
-							  ? ((const SiftAggState *) (*p_0))->sources[0].ops->zone->in_keys_max
+SiftStatus sift_pg_f2exec_css(void **p_0, void **p_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		void *_in_p_0 = *p_0;
+		*p_0 = ((const SiftAggState *) _in_p_0)->css.ss.ps.state->es_snapshot;
+		*p_1 = ((const SiftAggState *) _in_p_0)->css.ss.ps.state->es_query_cxt;
+		*s_0 = ((const SiftAggState *) _in_p_0)->nsources > 0
+							  ? ((const SiftAggState *) _in_p_0)->sources[0].ops->zone->in_keys_max
 							  : 0;
-		bool result_b0 = ((const SiftAggState *) (*p_0))->arm.started;
-		(*b_0) = result_b0;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*s_0) = result_s0;
-		(void) 0;
-	}));
+		*b_0 = ((const SiftAggState *) _in_p_0)->arm.started;
+	);
 }
 SiftStatus sift_pg_f2exec_agg_unique_column(uint32 w_1, uint32 w_2, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_unique_column((Oid) w_1, (AttrNumber) s_1, (Oid) w_2))); }
 SiftStatus sift_pg_f2exec_two_fold_direct_inputs(void **p_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_two_fold_direct_inputs((List *) (*p_0), s_1))); }
