@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut sift_abi::HostRel) 
         false
     }
 }
-pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const SiftColFormatOps {
+pub extern "C" fn sift_col_ops_of_major(major: u16) -> *const SiftColFormatOps {
     unsafe {
         pg_global::call_out(ptr::null(), |out, eb| sift_rs_col_ops_of_major(major, core::ptr::from_mut(out).cast(), eb))
     }

@@ -121,7 +121,7 @@ unsafe extern "C" {
     static sift_test_col_open_stats: [c_char; 256];
 }
 static OPEN_STATS_UNUSED: AtomicPtr<c_char> = AtomicPtr::new(ptr::null_mut());
-unsafe extern "C-unwind" fn show_open_stats() -> *const c_char {
+extern "C-unwind" fn show_open_stats() -> *const c_char {
     (&raw const sift_test_col_open_stats).cast()
 }
 /// # Safety

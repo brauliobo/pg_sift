@@ -189,13 +189,13 @@ pub unsafe extern "C" fn sift_col_index_defs(idx: *mut HostRel) -> *const CSiftC
         &r.meta
     }
 }
-pub unsafe extern "C" fn sift_col_leaf_name(idx: *mut HostRel, def: *const SiftColDef) -> *const c_char {
+pub extern "C" fn sift_col_leaf_name(idx: Option<&HostRel>, def: Option<&SiftColDef>) -> *const c_char {
+    let (Some(idx), Some(d)) = (idx, def) else { return ptr::null() };
     unsafe {
-        let d = &*def;
         if let Some(path) = d.path().filter(|p| !p.is_empty()) {
             return path.as_ptr();
         }
-        let info = cm_rel_info(idx);
+        let info = cm_rel_info(idx.as_ptr());
         let aq = attribute_info(info.desc, d.attno);
         aq.name
     }
@@ -348,14 +348,15 @@ pub fn sift_jrnl_vouches(h: &HostRel, idx: &HostRel, st: Option<&CSiftConnStamp>
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_journal_read_stamp(
-    rel: *mut HostRel,
-    st: *const SiftConnStampC,
-    s: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_scope_journal_read_stamp(
+    rel: Option<&HostRel>,
+    st: Option<&SiftConnStampC>,
+    s: Option<&HostSnap>,
 ) -> SiftConnStampC {
+    let (Some(rel), Some(st)) = (rel, st) else { return SiftConnStampC::default() };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, SiftConnStampC::default(), |out| {
-            sift_rs_scope_journal_read_stamp(&*rel, st.cast(), s.as_ref(), ptr::from_mut(out).cast())
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), SiftConnStampC::default(), |out| {
+            sift_rs_scope_journal_read_stamp(rel, ptr::from_ref(st).cast(), s, ptr::from_mut(out).cast())
         })
     }
 }

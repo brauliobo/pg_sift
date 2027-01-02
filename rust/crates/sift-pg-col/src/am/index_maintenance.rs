@@ -21,28 +21,32 @@ pub fn sift_r3_col_vacuum_stats_try() -> Result<*mut IndexBulkDeleteResult, Sift
     sift_pg_base::pg::mcxt::pg_alloc_cur(core::mem::size_of::<IndexBulkDeleteResult>(), true).map(|p| p.cast())
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe extern "C" fn route_amcostestimate(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut sift_pg_base::sys::pg::IndexPath,
+pub(super) extern "C" fn route_amcostestimate(
+    root: Option<&mut sift_abi::HostPlannerInfo>,
+    path: Option<&mut sift_pg_base::sys::pg::IndexPath>,
     lc: f64,
-    st: *mut f64,
-    tot: *mut f64,
-    sel: *mut f64,
-    cor: *mut f64,
-    pgs: *mut f64,
+    st: Option<&mut f64>,
+    tot: Option<&mut f64>,
+    sel: Option<&mut f64>,
+    cor: Option<&mut f64>,
+    pgs: Option<&mut f64>,
 ) {
-    // SAFETY: caller passes valid planner cost estimate pointers.
+    let (Some(root), Some(path), Some(st), Some(tot), Some(sel), Some(cor), Some(pgs)) =
+        (root, path, st, tot, sel, cor, pgs)
+    else {
+        return;
+    };
     unsafe {
         sift_pg_base::pg::frame::global::call(|eb| {
             crate::guard::run_ffi(eb, || {
                 sift_pg_base::host_result!(access::sift_cm_estimate_cost(
-                    path.cast(),
-                    st.cast(),
-                    tot.cast(),
-                    sel.cast(),
-                    cor.cast(),
-                    pgs as usize as u64,
-                    root.cast(),
+                    ptr::from_mut(path).cast(),
+                    ptr::from_mut(st).cast(),
+                    ptr::from_mut(tot).cast(),
+                    ptr::from_mut(sel).cast(),
+                    ptr::from_mut(cor).cast(),
+                    ptr::from_mut(pgs) as usize as u64,
+                    ptr::from_mut(root).cast(),
                     lc,
                 ))
             })
