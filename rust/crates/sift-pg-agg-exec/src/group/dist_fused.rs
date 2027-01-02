@@ -42,20 +42,21 @@ fn row_arm_mask(fg: &CAggFusedGroup, frows: Option<&[u64]>, r: u16) -> u64 {
     }
     mask
 }
-fn fused_try_add_batch(
+crate::pg_safe_fns! {
+    fused_try_add_batch(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
     gids: &[u32],
     vals: &[u64],
     masks: &[u64],
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> => {
     let n = gids.len() as u32;
     if vals.len() != gids.len() || masks.len() != gids.len() {
         return Err(sift_host::SiftError::invariant("inconsistent fused aggregate batch lengths"));
     }
     let set = g.set_ptr(set_index.ordinal() as usize);
-    unsafe {
+    {
         if fused_moved(set_index.get(g), f) {
             return Ok(0);
         }
@@ -82,15 +83,15 @@ fn fused_try_add_batch(
         }
         Ok(done)
     }
-}
-fn fused_flush_tile(
+};
+    fused_flush_tile(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
     t: &FusedTile,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), sift_host::SiftError> => {
     let set = g.set_ptr(set_index.ordinal() as usize);
-    unsafe {
+    {
         let done = fused_try_add_batch(g, set_index, f, &t.gids[..t.m], &t.vals[..t.m], &t.masks[..t.m])?;
         if (done as usize) == t.m {
             return Ok(());
@@ -102,6 +103,7 @@ fn fused_flush_tile(
         }
     }
     Ok(())
+};
 }
 fn fused_tile_push(
     g: &mut CSiftAggGroup,
@@ -150,15 +152,15 @@ pub unsafe fn sift_rs_group_dist_fused_direct_slice(
     }
 }
 
-pub fn sift_rs_group_dist_fused_group_arms(
+crate::pg_safe_fns! {
+    pub sift_rs_group_dist_fused_group_arms(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
     vref: &CSiftVec,
     arms: u64,
     n: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         ensure_fused_arrays(g, set_index)?;
         g.with_fused_group(f, |g, fg| {
             let frows = if g.filters_active && fg.fclause_mask != 0 { Some((*g.fmasks).rows()) } else { None };
@@ -186,7 +188,7 @@ pub fn sift_rs_group_dist_fused_group_arms(
             }
             fused_finish_tile(g, set_index, f, &t)
         })
-    }
+    };
 }
 #[inline]
 fn fused_emit_or_push(
@@ -241,15 +243,15 @@ enum FusedMode<'a> {
     Group(u16),
     Plain(&'a CSiftBatchSel),
 }
-fn run_dist_fused(
+crate::pg_safe_fns! {
+    run_dist_fused(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
     argvec: &[Option<&CSiftVec>],
     mode: FusedMode<'_>,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> SiftStatus => {
         crate::common::status(
             g.with_fused_group(f, |g, fg| {
                 if fg.multi_vec {
@@ -306,7 +308,7 @@ fn run_dist_fused(
             }),
             err,
         )
-    }
+    };
 }
 pub unsafe fn sift_rs_group_dist_fused_group(
     g: &mut CSiftAggGroup,
@@ -330,14 +332,14 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     let args = unsafe { opt_slice(argvec.cast::<Option<&CSiftVec>>(), (*(*g.spec).calls).len()) };
     run_dist_fused(g, set_index, f, args, FusedMode::Plain(bs), err)
 }
-pub fn sift_rs_group_dist_fused_single(
+crate::pg_safe_fns! {
+    pub sift_rs_group_dist_fused_single(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     j: i32,
     v: &CSiftVec,
     n: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let slot = *g.dslot.add(j as usize) as usize;
         let f = *g.dfused.add(slot);
         let arm_bit = 1u64 << (*g.dfused_arm.add(slot) as u32);
@@ -362,15 +364,14 @@ pub fn sift_rs_group_dist_fused_single(
             )?;
         }
         fused_finish_tile(g, set_index, f, &t)
-    }
-}
-pub(crate) fn group_dist_fused_merge_batch(
+    };
+    pub(crate) group_dist_fused_merge_batch(
     g: &mut CSiftAggGroup,
     set_index: SetIndex,
     f: i32,
     batch: &sift_agg_exec::par::radix_buf::FusedSlotBatch,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
+    {
         ensure_fused_arrays(g, set_index)?;
         let b = &batch.base;
         let done = fused_try_add_batch(g, set_index, f, &b.gid, &b.val, &batch.mask)? as usize;
@@ -397,4 +398,5 @@ pub(crate) fn group_dist_fused_merge_batch(
         }
     }
     Ok(())
+};
 }

@@ -11,9 +11,10 @@ pub struct CSiftLockSet {
     pub n: u8,
     pub v: [i64; LOCK_SET_MAX],
 }
+crate::pg_safe_fns! {
 #[inline]
 #[cfg(feature = "host-pg")]
-fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackSpec>) -> Option<i64> {
+    slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackSpec>) -> Option<i64> => {
     if ht.key_is_wide() {
         if (slot.key[1] & 1) != 0 {
             return None;
@@ -22,7 +23,7 @@ fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackS
             return None;
         }
         // SAFETY: this occupied slot belongs to the wide table, which owns its length-prefixed key.
-        let bytes = unsafe {
+        let bytes = {
             let mut len = 0;
             let data = crate::abi::inline::sift_ht_wide_key(ht, slot, &mut len);
             crate::guard::opt_slice(data, len as usize)
@@ -33,6 +34,7 @@ fn slot_key0(ht: &CSiftSaltedHt, slot: &CSiftAggSlot64, pack: Option<&CSiftPackS
         return spec.unpack(slot.key, 0);
     }
     if slot.key[1] == 0 { Some(slot.key[0] as i64) } else { None }
+};
 }
 #[cfg(feature = "host-pg")]
 pub fn sift_lock_set_build(

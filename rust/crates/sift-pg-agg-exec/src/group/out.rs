@@ -33,9 +33,10 @@ pub unsafe fn group_call_may_overflow(a_raw: *const CSiftAggCall) -> bool {
     }
     agg_is_ext(kind, typid) || !sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed)
 }
+crate::pg_safe_fns! {
 #[inline]
-fn state_may_overflow(a: &CSiftAggCall, acc: &Acc) -> bool {
-    if !unsafe { group_call_may_overflow(ptr::from_ref(a).cast()) } {
+    state_may_overflow(a: &CSiftAggCall, acc: &Acc) -> bool => {
+    if !{ group_call_may_overflow(ptr::from_ref(a).cast()) } {
         return false;
     }
     let kind = a.kind;
@@ -49,6 +50,7 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &Acc) -> bool {
     let top = ((((acc.n as u64) >> SIFT_AGG_FSUM_HI_SHIFT) & 0xff) as i32) - 1;
     let is_f4_sum = typid == FLOAT4OID && kind_base(kind) == SAGG_SUM;
     top >= if is_f4_sum { SIFT_AGG_FSUM_F4_SAFE_TOP } else { SIFT_AGG_FSUM_F8_SAFE_TOP }
+};
 }
 pub unsafe extern "C" fn group_acc_may_overflow(
     g_raw: *const sift_abi::handles::SiftAggGroup,

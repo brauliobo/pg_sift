@@ -61,7 +61,6 @@
 8	fn	f2_type_oid
 8	fn	f64_order_i64
 5	fn	fallback_work
-9	fn	fcol_dim
 7	fn	fmix64
 2	fn	from_meta
 14	fn	get_or_open_lookup_cache

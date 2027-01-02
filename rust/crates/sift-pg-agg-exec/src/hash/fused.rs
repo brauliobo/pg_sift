@@ -27,26 +27,23 @@ struct FusedBucket {
 }
 
 impl FusedBucket {
+    crate::pg_safe_fns! {
     #[inline]
-    fn push(&mut self, entry: FusedSlot) {
+        push(&mut self, entry: FusedSlot) => {
         assert!(self.n < self.cap);
         // SAFETY: Only the prefix before n is initialized. The next slot is reserved.
-        unsafe { self.p.add(self.n as usize).write(entry) };
+        { self.p.add(self.n as usize).write(entry) };
         self.n += 1;
-    }
-
-    fn entries(&mut self) -> &mut [FusedSlot] {
-        // SAFETY: Each successful push initializes exactly one more slot.
-        unsafe { opt_slice_mut(self.p, self.n as usize) }
-    }
-
-    fn release(&mut self) -> u64 {
+    };
+        entries(&mut self) -> &mut [FusedSlot] => { opt_slice_mut(self.p, self.n as usize) };
+        release(&mut self) -> u64 => {
         let old = core::mem::take(self);
         if !old.p.is_null() {
             // SAFETY: This bucket owns the allocation until it is released.
-            unsafe { sift_host_free(old.p) };
+            { sift_host_free(old.p) };
         }
         u64::from(old.cap) * size_of::<FusedSlot>() as u64
+    };
     }
 }
 
@@ -89,21 +86,15 @@ fn fused_bytes_of(f: &CSiftFusedDistinct) -> u64 {
 }
 
 impl CSiftFusedDistinct {
+    crate::pg_safe_fns! {
     #[inline]
-    fn stats_mut(&self) -> Option<&mut SiftDuStats> {
-        unsafe { self.stats.as_mut() }
-    }
+        stats_mut(&self) -> Option<&mut SiftDuStats> => { self.stats.as_mut() };
     #[inline]
-    fn buckets(&self) -> &[FusedBucket] {
-        unsafe { opt_slice(self.bk, FUSED_BUCKETS) }
-    }
+        buckets(&self) -> &[FusedBucket] => { opt_slice(self.bk, FUSED_BUCKETS) };
     #[inline]
-    fn buckets_mut(&mut self) -> &mut [FusedBucket] {
-        unsafe { opt_slice_mut(self.bk, FUSED_BUCKETS) }
-    }
+        buckets_mut(&mut self) -> &mut [FusedBucket] => { opt_slice_mut(self.bk, FUSED_BUCKETS) };
     #[inline]
-    fn table_mut(&mut self) -> &mut [FusedSlot] {
-        unsafe { opt_slice_mut(self.tab, self.cap) }
+        table_mut(&mut self) -> &mut [FusedSlot] => { opt_slice_mut(self.tab, self.cap) };
     }
 }
 
@@ -131,14 +122,15 @@ fn bucket_ordered(b: &mut FusedBucket, stats: Option<&mut SiftDuStats>) {
     }
 }
 
-fn bucket_dedup(
+crate::pg_safe_fns! {
+    bucket_dedup(
     f: &mut CSiftFusedDistinct,
     bi: usize,
     is_final: bool,
     window: u64,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> => {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    Ok(unsafe {
+    Ok({
         let bucket = &mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi];
         let bn = bucket.n;
         if let Some(st) = f.stats.as_mut() {
@@ -165,6 +157,7 @@ fn bucket_dedup(
         }
         true
     })
+};
 }
 
 fn admit_alloc_zeroed<T>(f: &mut CSiftFusedDistinct, cap: u64) -> Result<Option<*mut T>, sift_host::SiftError> {
@@ -175,10 +168,11 @@ fn admit_alloc_zeroed<T>(f: &mut CSiftFusedDistinct, cap: u64) -> Result<Option<
     Ok(Some(palloc_aligned_in_checked(f.cx, bytes as usize, 8, true)?.cast::<T>()))
 }
 
-fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> Result<bool, sift_host::SiftError> {
+crate::pg_safe_fns! {
+    grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> Result<bool, sift_host::SiftError> => {
     let Some(slots) = admit_alloc_zeroed::<u32>(f, cap)? else { return Ok(false) };
     // SAFETY: Allocate initialized slots before replacing the previous allocation.
-    unsafe {
+    {
         if !f.scratch.is_null() {
             sift_host_free(f.scratch);
         }
@@ -189,6 +183,7 @@ fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> Result<
         }
     }
     Ok(true)
+};
 }
 
 pub(crate) const FUSED_TILE: usize = 256;
@@ -223,9 +218,10 @@ fn buckets_reduce(f: &mut CSiftFusedDistinct, is_final: bool, window: u64) -> Re
     Ok(true)
 }
 
-fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -> Result<bool, sift_host::SiftError> {
+crate::pg_safe_fns! {
+    bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -> Result<bool, sift_host::SiftError> => {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    Ok(unsafe {
+    Ok({
         let thresh = (f.radix_cap.saturating_mul(2)).max(f.kept);
         if f.fresh >= thresh {
             if !buckets_reduce(f, false, u64::MAX)? {
@@ -271,13 +267,12 @@ fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -> Resul
         f.reduced = false;
         true
     })
-}
-
+};
 #[cold]
 #[inline(never)]
-fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::SiftError> {
+    convert_to_buckets(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::SiftError> => {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    Ok(unsafe {
+    Ok({
         let live = fused_bytes_of(f);
         let dir_bytes = (FUSED_BUCKETS * size_of::<FusedBucket>()) as u64;
         if !admit(f, live.saturating_add(dir_bytes)) {
@@ -328,21 +323,21 @@ fn convert_to_buckets(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::Sif
         }
         true
     })
-}
-
+};
 #[cold]
 #[inline(never)]
-fn table_grow(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::SiftError> {
+    table_grow(f: &mut CSiftFusedDistinct) -> Result<bool, sift_host::SiftError> => {
     let new_cap = f.cap.saturating_mul(2);
     let Some(dst) = admit_alloc_zeroed::<FusedSlot>(f, new_cap as u64)? else { return Ok(false) };
     // SAFETY: `f.tab[..f.cap]` and `dst[..new_cap]` are valid disjoint slices; frees old `f.tab`.
-    unsafe {
+    {
         fused_flat_rehash(opt_slice(f.tab, f.cap), opt_slice_mut(dst, new_cap));
         sift_host_free(f.tab);
     }
     f.tab = dst;
     f.cap = new_cap;
     Ok(true)
+};
 }
 
 #[cold]

@@ -116,40 +116,42 @@ impl CSiftSaltedHT {
     fn ctrl_len(&self) -> usize {
         if self.ctrl.is_null() { 0 } else { self.capacity as usize + SIFT_HT_GROUP_WIDTH }
     }
+    crate::pg_safe_fns! {
     #[inline]
-    pub(super) fn ctrl(&self) -> &[u8] {
+        pub(super) ctrl(&self) -> &[u8] => {
         let len = self.ctrl_len();
         // SAFETY: `hash` allocates and initializes the control bytes together with `capacity`.
-        unsafe { sift_pg_base::guard::opt_slice(self.ctrl, len) }
-    }
+        { sift_pg_base::guard::opt_slice(self.ctrl, len) }
+    };
     #[cfg(feature = "host-pg")]
     #[inline]
-    pub(super) fn ctrl_mut(&mut self) -> &mut [u8] {
+        pub(super) ctrl_mut(&mut self) -> &mut [u8] => {
         let len = self.ctrl_len();
         // SAFETY: as in `ctrl`, and the table is borrowed for writing.
-        unsafe { sift_pg_base::guard::opt_slice_mut(self.ctrl, len) }
-    }
+        { sift_pg_base::guard::opt_slice_mut(self.ctrl, len) }
+    };
     #[inline]
-    pub(super) fn ext_slab_mut(&mut self) -> &mut [u8] {
+        pub(super) ext_slab_mut(&mut self) -> &mut [u8] => {
         let len = if self.ext_slab.is_null() { 0 } else { self.ext_cap as usize * self.ext_stride as usize };
         // SAFETY: `hash` allocates and zeroes `ext_slab` together with `ext_cap` and `ext_stride`.
-        unsafe { sift_pg_base::guard::opt_slice_mut(self.ext_slab, len) }
-    }
+        { sift_pg_base::guard::opt_slice_mut(self.ext_slab, len) }
+    };
     /// The wide key bytes of an occupied slot of this table, or empty if inline.
     ///
     /// # Safety
     /// `slot` must be an occupied slot of this table.
     #[cfg(feature = "host-pg")]
     #[inline]
-    pub(super) fn wide_key_bytes<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] {
+        pub(super) wide_key_bytes<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] => {
         if !self.key_is_wide {
             return &[];
         }
-        unsafe {
+        {
             let wk = crate::abi::pg_leaves::u64_p::<crate::abi::inline::WideKeyHdr>(slot.key[0]).cast_const();
             let bytes = wk.cast::<u8>().add(size_of::<crate::abi::inline::WideKeyHdr>());
             sift_pg_base::guard::opt_slice(bytes, (*wk).len as usize)
         }
+    };
     }
     /// The first occupied slot from `pos` on, or `capacity`.
     #[inline]
@@ -169,14 +171,16 @@ impl CSiftSaltedHT {
         core::iter::successors(Some(self.next_occupied(0)), move |&at| Some(self.next_occupied(at + 1)))
             .take_while(move |&at| at < self.capacity)
     }
+    crate::pg_safe_fns! {
     /// The slot at `at` when a group has it.
     #[inline]
-    pub fn slot(&self, at: u32) -> Option<&CSiftAggSlot64> {
+        pub slot(&self, at: u32) -> Option<&CSiftAggSlot64> => {
         if at >= self.capacity || self.ctrl()[at as usize] & 0x80 == 0 {
             return None;
         }
         // SAFETY: `at` is below `capacity`, and a slot is written before its control byte.
-        Some(unsafe { &*self.slot_ptr(at) })
+        Some({ &*self.slot_ptr(at) })
+    };
     }
     #[inline]
     pub fn groups(&self) -> impl Iterator<Item = &CSiftAggSlot64> {
@@ -190,26 +194,28 @@ impl CSiftSaltedHT {
     pub const fn slot_ptr(&self, at: u32) -> *mut CSiftAggSlot64 {
         self.slots.wrapping_add(at as usize)
     }
+    crate::pg_safe_fns! {
     /// The aggregate state of a group of this table.
     #[inline]
-    pub fn state<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] {
+        pub state<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] => {
         let stride = self.ext_stride as usize;
         if self.inline_ext {
             return &slot.agg_raw[..stride];
         }
         let len = if self.ext_slab.is_null() { 0 } else { self.ext_cap as usize * stride };
         // SAFETY: `hash` allocates and zeroes the states together with `ext_cap`.
-        let states = unsafe { sift_pg_base::guard::opt_slice(self.ext_slab, len) };
+        let states = { sift_pg_base::guard::opt_slice(self.ext_slab, len) };
         &states[slot.ext_idx as usize * stride..][..stride]
-    }
+    };
     /// The aggregate state of the group at `at`, when there is one.
-    pub fn state_mut(&mut self, at: u32) -> Option<&mut [u8]> {
+        pub state_mut(&mut self, at: u32) -> Option<&mut [u8]> => {
         let (stride, ext_idx) = (self.ext_stride as usize, self.slot(at)?.ext_idx);
         if self.inline_ext {
             // SAFETY: the slot is occupied, and the table is borrowed for writing.
-            return Some(unsafe { &mut (&mut (*self.slot_ptr(at)).agg_raw)[..stride] });
+            return Some({ &mut (&mut (*self.slot_ptr(at)).agg_raw)[..stride] });
         }
         Some(&mut self.ext_slab_mut()[ext_idx as usize * stride..][..stride])
+    };
     }
     /// The address of the state with the number `ext_idx`, for a writer that cannot borrow the table.
     ///

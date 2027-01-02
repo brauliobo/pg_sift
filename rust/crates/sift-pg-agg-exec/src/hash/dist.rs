@@ -39,7 +39,8 @@ pub struct DistSet {
     cxt: *mut sift_abi::HostMemCtx,
 }
 impl DistSet {
-    fn alloc(cxt: McxtRef<'_>, final_count: u64) -> Result<*mut Self, SiftError> {
+    crate::pg_safe_fns! {
+        alloc(cxt: McxtRef<'_>, final_count: u64) -> Result<*mut Self, SiftError> => {
         let cxt = ptr::from_ref(cxt).cast_mut();
         let empty = Self {
             cells: ptr::null_mut(),
@@ -57,19 +58,19 @@ impl DistSet {
             cxt,
         };
         // SAFETY: the allocation has the size of a set and an alignment of eight bytes, which is that of a set.
-        unsafe {
+        {
             let set = allocate(cxt, size_of::<Self>(), 8, false)?.cast::<Self>();
             set.write(empty);
             Ok(set)
         }
-    }
-
+    };
     /// An empty set in `cxt`.
-    pub(crate) fn create(cxt: McxtRef<'_>) -> Result<*mut Self, SiftError> {
+        pub(crate) create(cxt: McxtRef<'_>) -> Result<*mut Self, SiftError> => {
         let set = Self::alloc(cxt, 0)?;
         // SAFETY: `set` was made above and nothing else has it.
-        unsafe { (*set).resize(DIST_MIN_CELLS).inspect_err(|_| sift_host_free(set))? };
+        { (*set).resize(DIST_MIN_CELLS).inspect_err(|_| sift_host_free(set))? };
         Ok(set)
+    };
     }
 
     /// A set that is only the number of its values.
@@ -106,32 +107,24 @@ impl DistSet {
         size_of::<Self>() as u64 + u64::from(self.cap) * size_of::<u64>() as u64 + self.arena_bytes
     }
 
-    fn cells(&self) -> &[u64] {
-        // SAFETY: `resize` alone sets the two, to an allocation of `cap` cells it filled.
-        unsafe { opt_slice(self.cells, self.cap as usize) }
-    }
-
-    fn cells_mut(&mut self) -> &mut [u64] {
-        // SAFETY: as in `cells`; the set is borrowed for as long as the cells are.
-        unsafe { opt_slice_mut(self.cells, self.cap as usize) }
-    }
-
+    crate::pg_safe_fns! {
+        cells(&self) -> &[u64] => { opt_slice(self.cells, self.cap as usize) };
+        cells_mut(&mut self) -> &mut [u64] => { opt_slice_mut(self.cells, self.cap as usize) };
     /// The hash and the bytes of the value `cell` of a wide set stands for.
-    fn entry(&self, cell: u64) -> (u64, &[u8]) {
+        entry(&self, cell: u64) -> (u64, &[u8]) => {
         let at = cell - 1;
         // SAFETY: a cell of a wide set comes from `put`, which wrote the entry and its bytes there. Chunks move only
         // under `&mut self`, and what is in them never changes.
-        unsafe {
+        {
             let chunk = *self.chunk.add((at >> DIST_CHUNK_BITS) as usize);
             let entry = chunk.add((at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize).cast::<DistinctEntry>();
             ((*entry).hash, opt_slice(entry.add(1).cast(), (*entry).len as usize))
         }
-    }
-
-    fn resize(&mut self, cap: u32) -> Result<(), SiftError> {
+    };
+        resize(&mut self, cap: u32) -> Result<(), SiftError> => {
         let mask = cap - 1;
         // SAFETY: the allocation holds `cap` zeroed cells; frees old `self.cells` after rehashing.
-        unsafe {
+        {
             let new = allocate(self.cxt, cap as usize * size_of::<u64>(), 8, true)?.cast::<u64>();
             let cells = opt_slice_mut(new, cap as usize);
             for &cell in self.cells().iter().filter(|&&cell| cell != 0) {
@@ -148,6 +141,7 @@ impl DistSet {
             (self.cells, self.cap) = (new, cap);
         }
         Ok(())
+    };
     }
 
     /// A set takes words or byte strings, as its first value says.
@@ -174,14 +168,15 @@ impl DistSet {
         self.resize((self.cap << 1).max(DIST_MIN_CELLS))
     }
 
+    crate::pg_safe_fns! {
     /// Makes room for `size` more bytes in the last chunk, or in a new one.
-    fn arena_room(&mut self, size: u64) -> Result<(), SiftError> {
+        arena_room(&mut self, size: u64) -> Result<(), SiftError> => {
         let need = self.arena_used + size;
         if self.nchunk > 0 && need <= self.arena_cap {
             return Ok(());
         }
         // SAFETY: `chunk` has room for `chunk_cap` chunks and `nchunk` of them are allocations of this set.
-        unsafe {
+        {
             if self.nchunk > 0 && need <= DIST_CHUNK_MAX {
                 let cap = self.arena_cap.max(DIST_MIN_ARENA).max(need.next_power_of_two()).min(DIST_CHUNK_MAX);
                 let last = self.chunk.add(self.nchunk as usize - 1);
@@ -209,23 +204,23 @@ impl DistSet {
             self.arena_bytes += cap;
         }
         Ok(())
-    }
-
+    };
     /// Stores a byte string and gives its cell.
-    fn put(&mut self, hash: u64, bytes: &[u8]) -> Result<u64, SiftError> {
+        put(&mut self, hash: u64, bytes: &[u8]) -> Result<u64, SiftError> => {
         let len = u32::try_from(bytes.len()).map_err(|_| SiftError::invariant("a distinct value of over 4 GB"))?;
         let size = align_up(size_of::<DistinctEntry>() + bytes.len(), 8);
         self.arena_room(size as u64)?;
         let last = self.nchunk as usize - 1;
         let at = ((last as u64) << DIST_CHUNK_BITS) + self.arena_used;
         // SAFETY: `arena_room` left `size` bytes free behind `arena_used`, which is a multiple of eight.
-        unsafe {
+        {
             let entry = (*self.chunk.add(last)).add(self.arena_used as usize).cast::<DistinctEntry>();
             entry.write(DistinctEntry { hash, len, pad: 0 });
             sift_pg_base::guard::write_slice(entry.add(1).cast(), bytes);
         }
         self.arena_used += size as u64;
         Ok(at + 1)
+    };
     }
 
     /// Adds a word; false when the set has it.

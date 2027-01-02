@@ -250,14 +250,16 @@ impl CompactTable {
         let cap = self.texts.cap();
         fits::<Text>(if n <= cap { cap } else { n.max(2 * cap).max(1024) })
     }
-    fn bytes_for(&self, need: usize) -> Option<usize> {
+    crate::pg_safe_fns! {
+        bytes_for(&self, need: usize) -> Option<usize> => {
         let cap = self.bytes.cap();
         if cap != 0 && need <= cap {
             return Some(cap);
         }
         // SAFETY: the name is a C string.
-        let limit = unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) } as usize;
+        let limit = { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) } as usize;
         (need <= limit).then(|| cap.saturating_mul(2).max(need).max(4096).min(limit))
+    };
     }
     /// The bytes of the table while it takes `n` more texts of `bytes` bytes in all, `None` when it cannot.
     pub fn peak_with_texts(&self, n: usize, bytes: usize) -> Option<usize> {

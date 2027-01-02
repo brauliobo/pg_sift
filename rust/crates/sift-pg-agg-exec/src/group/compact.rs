@@ -27,10 +27,12 @@ const CMP_FIRST_CAP: u64 = 1024;
 const CMP_ROWS_MAX: u64 = 1u64 << 31;
 const CMP_MAX_KW: usize = 8;
 use crate::consts::{CMP_MAX_WORDS, CMP_NO_ID};
+crate::pg_safe_fns! {
 #[inline]
-fn spill_arena_limit() -> u64 {
-    let lim = unsafe { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) };
+    spill_arena_limit() -> u64 => {
+    let lim = { sift_host_limit_get(c"max_wide_alloc_bytes".as_ptr(), PG_MAX_ALLOC_SIZE as i64) };
     (lim.max(0) as u64) / 2
+};
 }
 #[inline]
 pub const fn state_words(call: &CSiftAggCall) -> i32 {
@@ -173,8 +175,10 @@ fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, spec: &CSiftAggSpec) -> Option
     (CMP_FIRST_CAP * slot_bytes <= avail && u64::from(spec.groups_est) * slot_bytes * 12 / 5 <= avail)
         .then_some(CompactPlan { layout, pack, text_key, sums_of_32_bits })
 }
-pub fn group_compact_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
-    unsafe { compact_plan(g, set, &*g.spec) }.is_some()
+crate::pg_safe_fns! {
+    pub group_compact_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool => {
+    { compact_plan(g, set, &*g.spec) }.is_some()
+};
 }
 fn cap_for(g: &CSiftAggGroup, spec: &CSiftAggSpec, sw: usize) -> u64 {
     let slot_bytes = (sw as u64) * 8;
@@ -192,8 +196,9 @@ fn cap_for(g: &CSiftAggGroup, spec: &CSiftAggSpec, sw: usize) -> u64 {
     }
     cap
 }
-fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, SiftError> {
-    let (spec, mem) = unsafe { (&*g.spec, TableMem::context(g.cx)) };
+crate::pg_safe_fns! {
+    compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, SiftError> => {
+    let (spec, mem) = { (&*g.spec, TableMem::context(g.cx)) };
     if g.spilled || set.ht.count() != 0 || !set.tlht.is_null() || !set.spill.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -225,11 +230,12 @@ fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CompactGroups, S
         text_failed: false,
         emitted: TableBuf::new(mem),
     };
-    unsafe {
+    {
         let place = pg_alloc_bytes(g.cx, size_of::<CompactGroups>(), 8, true)?.cast::<CompactGroups>();
         place.write(groups);
         Ok(place)
     }
+};
 }
 impl CompactGroups {
     /// Forgets the codes of another dictionary.
@@ -270,12 +276,12 @@ enum TextKeys<'a> {
     Views(&'a [CSiftStrView]),
 }
 impl<'a> TextKeys<'a> {
+    crate::pg_safe_fns! {
     /// `None` for a vector without text storage, which only a batch of NULL keys may have.
     ///
     /// # Safety
     /// The first `rows` lanes of `kv` are initialized, and its dictionary is valid when it has codes.
-    fn new(kv: &'a CSiftVec, rows: usize) -> Option<Self> {
-        unsafe {
+        new(kv: &'a CSiftVec, rows: usize) -> Option<Self> => {
             match SvecSlice::from_raw(kv.ty(), kv.data_mut_ptr(), rows)? {
                 SvecSlice::Dict32(codes) => {
                     let dict = DictView::new(&*kv.dict_ptr().cast::<CSiftGranuleDict>());
@@ -284,23 +290,24 @@ impl<'a> TextKeys<'a> {
                 SvecSlice::StrView(views) => Some(Self::Views(views)),
                 _ => None,
             }
-        }
+        };
     }
 }
-fn compact_str_fits(
+crate::pg_safe_fns! {
+    compact_str_fits(
     c: &mut CompactGroups,
     g: &CSiftAggGroup,
     kv: VecView<'_>,
     keys: Option<TextKeys<'_>>,
     n: usize,
     budget: u64,
-) -> Result<bool, SiftError> {
+) -> Result<bool, SiftError> => {
     if keys.is_none() && g.sel[..n].iter().any(|&r| kv.is_valid(usize::from(r))) {
         return Err(SiftError::invariant("invalid compact text vector"));
     }
     let d_ptr = if kv.raw().ty() == SVEC_DICT32 { kv.raw().dict_ptr().cast::<CSiftKeyDict>() } else { ptr::null() };
     if !d_ptr.is_null() {
-        let (kd, total_bytes) = unsafe {
+        let (kd, total_bytes) = {
             let kd = &*d_ptr;
             (kd, *kd.d.off.add(kd.d.n as usize) as usize)
         };
@@ -334,6 +341,7 @@ fn compact_str_fits(
         nstr += 1;
     }
     Ok(c.peak(added, if c.table.layout.strm { 0 } else { nstr }) <= budget)
+};
 }
 fn count_keys(
     c: &mut CompactGroups,

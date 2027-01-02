@@ -24,20 +24,21 @@ fn table_init_in_ctx(
     }
     Ok(())
 }
-fn ensure_bucket(tl: &mut CSiftTwoLevelHT, b: usize, min_slots: u32) -> Result<&mut CSiftSaltedHT, SiftError> {
+crate::pg_safe_fns! {
+    ensure_bucket(tl: &mut CSiftTwoLevelHT, b: usize, min_slots: u32) -> Result<&mut CSiftSaltedHT, SiftError> => {
     let (shape, cxt) = (tl.shape, tl.cxt);
     let bht = &mut tl.buckets[b];
     if !tl.bucket_init[b] {
         let slots = min_slots.max(SIFT_HT_MIN_SLOTS);
         let cx = (!cxt.is_null())
-            .then(|| unsafe { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cxt) });
+            .then(|| { <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cxt) });
         table_init_in_ctx(bht, slots, &shape, cx)?;
         tl.bucket_init[b] = true;
     }
     Ok(bht)
-}
-fn copy_slot_into(dst: &mut CSiftSaltedHT, src: &CSiftSaltedHT, slot_ref: &CSiftAggSlot64) -> Result<(), SiftError> {
-    unsafe {
+};
+    copy_slot_into(dst: &mut CSiftSaltedHT, src: &CSiftSaltedHT, slot_ref: &CSiftAggSlot64) -> Result<(), SiftError> => {
+    {
         let (ns, _) = if src.key_is_wide {
             let kb = src.wide_key_bytes(slot_ref);
             let key = table::InsertKey::Wide(kb.as_ptr(), kb.len() as u32, ptr::null(), 0, slot_ref.key[1]);
@@ -58,9 +59,9 @@ fn copy_slot_into(dst: &mut CSiftSaltedHT, src: &CSiftSaltedHT, slot_ref: &CSift
         }
     }
     Ok(())
-}
-pub(crate) fn init(tl: &mut CSiftTwoLevelHT, shape: &CSiftRadixShape, min_slots: u32) -> Result<(), SiftError> {
-    let cx = unsafe {
+};
+    pub(crate) init(tl: &mut CSiftTwoLevelHT, shape: &CSiftRadixShape, min_slots: u32) -> Result<(), SiftError> => {
+    let cx = {
         sift_pg_base::guard::opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         let cxt = sift_host_current_mcxt();
         tl.cxt = cxt;
@@ -69,8 +70,8 @@ pub(crate) fn init(tl: &mut CSiftTwoLevelHT, shape: &CSiftRadixShape, min_slots:
     tl.shape = *shape;
     let sh = tl.shape;
     table_init_in_ctx(&mut tl.single, min_slots, &sh, cx)
-}
-pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
+};
+    pub(crate) convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> => {
     if t.two_level {
         return Ok(());
     }
@@ -93,16 +94,16 @@ pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
         return moved;
     }
     t.count = u64::from(single.count());
-    unsafe { sift_ht_destroy(&mut single) };
+    { sift_ht_destroy(&mut single) };
     t.two_level = true;
     Ok(())
-}
-pub(crate) fn init_from_ht(
+};
+    pub(crate) init_from_ht(
     tl: &mut CSiftTwoLevelHT,
     shape: &CSiftRadixShape,
     src: &mut CSiftSaltedHT,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
+    {
         sift_pg_base::guard::opt_slice_mut(ptr::from_mut(tl).cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         tl.cxt = if !src.cxt.is_null() { src.cxt } else { sift_host_current_mcxt() };
     }
@@ -110,6 +111,7 @@ pub(crate) fn init_from_ht(
     tl.single = core::mem::take(src);
     tl.count = u64::from(tl.single.count());
     convert(tl)
+};
 }
 pub(crate) fn upsert(
     t: &mut CSiftTwoLevelHT,
@@ -218,8 +220,8 @@ pub(crate) fn plan_evict(
     }
     Ok(planned)
 }
-pub fn sift_rs_tlht_finish_evict_bucket(t: &mut CSiftTwoLevelHT, b: u32, count_eviction: bool) {
-    unsafe {
+crate::pg_safe_fns! {
+    pub sift_rs_tlht_finish_evict_bucket(t: &mut CSiftTwoLevelHT, b: u32, count_eviction: bool) => {
         let bi = b as usize;
         if bi >= SIFT_TWOLEVEL_BUCKETS || !t.bucket_init[bi] {
             return;
@@ -234,7 +236,7 @@ pub fn sift_rs_tlht_finish_evict_bucket(t: &mut CSiftTwoLevelHT, b: u32, count_e
         if count_eviction {
             t.evictions += 1;
         }
-    }
+    };
 }
 pub unsafe extern "C" fn sift_tlht_destroy(tl: *mut CSiftTwoLevelHT) {
     unsafe {

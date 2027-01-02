@@ -25,20 +25,19 @@ impl TextMemory for ArenaText {
     fn limit(&self) -> usize {
         self.limit
     }
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: `in_arena` reserved the memory, and `reach` wrote these bytes.
-        unsafe { opt_slice(self.base, self.ready) }
-    }
-    fn reach(&mut self, len: usize) -> &mut [u8] {
+    crate::pg_safe_fns! {
+        bytes(&self) -> &[u8] => { opt_slice(self.base, self.ready) };
+        reach(&mut self, len: usize) -> &mut [u8] => {
         assert!(len <= self.limit, "a text ends behind its memory");
         // SAFETY: the bytes up to `limit` belong to this value, and those from `ready` on are written first.
-        unsafe {
+        {
             if len > self.ready {
                 zero_slice(self.base.add(self.ready), len - self.ready);
                 self.ready = len;
             }
             opt_slice_mut(self.base, self.ready)
         }
+    };
     }
 }
 const _: () = assert!(size_of::<CSiftArena>() == 32);

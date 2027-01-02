@@ -56,11 +56,12 @@ pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     });
     out
 }
-fn dkey_varlena_inner(k: &mut CSiftBytes, d: u64, trim_blanks: bool) -> Result<(), SiftError> {
+crate::pg_safe_fns! {
+    dkey_varlena_inner(k: &mut CSiftBytes, d: u64, trim_blanks: bool) -> Result<(), SiftError> => {
     let mut data = ptr::null_mut();
     let mut copy = ptr::null_mut();
     // SAFETY: `d` is a PostgreSQL varlena datum; `copy` is freed if allocated.
-    unsafe {
+    {
         let len = c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))?;
         let res = key::bytes(k, data.cast(), len);
         if !copy.is_null() {
@@ -68,10 +69,8 @@ fn dkey_varlena_inner(k: &mut CSiftBytes, d: u64, trim_blanks: bool) -> Result<(
         }
         res
     }
-}
-fn dkey_datum_inner(k: &mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
-    // SAFETY: `d` is a valid PostgreSQL datum of type `typid`.
-    unsafe {
+};
+    dkey_datum_inner(k: &mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> => {
         match typid {
             BOOLOID => key::integer(k, i64::from(d != 0)),
             INT2OID => key::integer(k, i64::from(d as i16)),
@@ -95,16 +94,14 @@ fn dkey_datum_inner(k: &mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftEr
                 "Plan the query without Sift Aggregate (SET sift.enable_agg = off).",
             )),
         }
-    }
-}
-pub(crate) fn sift_dkey_vec(k: &mut CSiftBytes, v: &CSiftVec, row: u16) -> Result<(), SiftError> {
-    unsafe {
+    };
+    pub(crate) sift_dkey_vec(k: &mut CSiftBytes, v: &CSiftVec, row: u16) -> Result<(), SiftError> => {
         if key::vector(k, v, u32::from(row), ptr::null())? {
             let r = usize::from(row);
             dkey_datum_inner(k, v.typid, VecView::with_len(v, r + 1).u64s()[r])?;
         }
         Ok(())
-    }
+    };
 }
 pub fn sift_distinct_row_key_res(
     k: &mut CSiftBytes,

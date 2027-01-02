@@ -164,8 +164,8 @@ fn agg_cubeable(spec: &CSiftAggSpec, a: &CSiftAggCall, sketches: bool, paths: bo
         _ => false,
     }
 }
-pub fn agg_preagg_star_ok_inner(spec: Option<&CSiftAggSpec>) -> bool {
-    unsafe {
+crate::pg_safe_fns! {
+    pub agg_preagg_star_ok_inner(spec: Option<&CSiftAggSpec>) -> bool => {
         let Some(spec) = spec else {
             return false;
         };
@@ -217,10 +217,8 @@ pub fn agg_preagg_star_ok_inner(spec: Option<&CSiftAggSpec>) -> bool {
             }
         }
         true
-    }
-}
-fn key_cubeable(spec: &CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool {
-    unsafe {
+    };
+    key_cubeable(spec: &CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool => {
         let sp = spec;
         if i < 0 || i >= sp.keys.count() {
             return false;
@@ -248,7 +246,7 @@ fn key_cubeable(spec: &CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool 
             return true;
         }
         plain_cls && !sift_agg_key_generic(spec, k)
-    }
+    };
 }
 pub fn sift_agg_key_cubeable(spec: &CSiftAggSpec, i: c_int) -> bool {
     key_cubeable(spec, i, false, false)
@@ -304,8 +302,8 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut Acc) -> *mut SiftHll {
         sift_host_approx_ensure_acc(ga.cast(), acc)
     }
 }
-fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
-    unsafe {
+crate::pg_safe_fns! {
+    hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 => {
         match SvecSlice::selected(v, r) {
             Some(SvecSlice::I32(xs)) => hash_i32(&CAbiHost, xs[0]),
             Some(SvecSlice::I64(xs)) if approx_i64_uses_i32_hash(typid) => hash_i32(&CAbiHost, xs[0] as i32),
@@ -333,7 +331,7 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
                 Err(sift_host::SiftError::invariant("invalid approximate aggregate vector"))
             }),
         }
-    }
+    };
 }
 pub unsafe fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut Acc, v: *const CSiftVec, r: u16) {
     unsafe {

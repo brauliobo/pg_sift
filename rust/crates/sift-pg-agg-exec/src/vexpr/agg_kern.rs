@@ -11,12 +11,13 @@ pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u6
         if len == 0 || p.is_null() { &[] } else { unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) } };
     hash_lenpfx(bytes)
 }
-pub fn sift_aggk_hash_str_batch(
+crate::pg_safe_fns! {
+    pub sift_aggk_hash_str_batch(
     hashes: &mut [u64],
     views: &[SiftStrView],
     valid_s: Option<&[u64]>,
     sel_s: Option<&[u16]>,
-) {
+) => {
     for (k, out_h) in hashes.iter_mut().enumerate() {
         let r = sel_s.map_or(k, |s| usize::from(s[k]));
         if let Some(val) = valid_s
@@ -32,9 +33,10 @@ pub fn sift_aggk_hash_str_batch(
             inline[4..12].copy_from_slice(&s.u.to_le_bytes());
             hash_lenpfx(&inline[..slen])
         } else {
-            let bytes = unsafe { crate::guard::opt_slice(core::ptr::with_exposed_provenance(s.u as usize), slen) };
+            let bytes = { crate::guard::opt_slice(core::ptr::with_exposed_provenance(s.u as usize), slen) };
             hash_lenpfx(bytes)
         };
         *out_h = hash1(hv);
     }
+};
 }

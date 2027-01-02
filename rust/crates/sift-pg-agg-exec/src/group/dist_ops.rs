@@ -23,9 +23,10 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-pub(crate) fn group_dist_gflat_flush(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
+crate::pg_safe_fns! {
+    pub(crate) group_dist_gflat_flush(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> => {
     let set = g.set_ptr(set_index.ordinal() as usize);
-    unsafe {
+    {
         let ds = &(*set).dstate;
         if ds.gflat.is_null() {
             return Ok(());
@@ -40,15 +41,16 @@ pub(crate) fn group_dist_gflat_flush(g: &mut CSiftAggGroup, set_index: SetIndex)
         }
     }
     Ok(())
-}
-pub(crate) fn group_dist_enter_spill(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> {
+};
+    pub(crate) group_dist_enter_spill(g: &mut CSiftAggGroup, set_index: SetIndex) -> Result<(), sift_host::SiftError> => {
     let set = g.set_ptr(set_index.ordinal() as usize);
-    unsafe {
+    {
         crate::group::dist_tiered::group_dist_flush_set(g, set_index)?;
         group_dist_gflat_flush(g, set_index)?;
         (*set).dstate.phase = DIST_PHASE_SPILLED;
     }
     Ok(())
+};
 }
 pub const fn group_dist_groups_in_pairs(g: &CSiftAggGroup, set: &CAggSet) -> bool {
     g.dist_only && !g.dist_done && g.dist_put.is_none() && !set.is_compact()
@@ -65,9 +67,10 @@ pub(crate) unsafe fn group_dist_note_group(
         crate::group::dist::group_dist_dist_of(g, set_index)?.add_key(slot, key)
     }
 }
-fn gflat_of(g: &mut CSiftAggGroup, set_index: SetIndex, slot: u32) -> Result<*mut c_void, sift_host::SiftError> {
+crate::pg_safe_fns! {
+    gflat_of(g: &mut CSiftAggGroup, set_index: SetIndex, slot: u32) -> Result<*mut c_void, sift_host::SiftError> => {
     let set = g.set_ptr(set_index.ordinal() as usize);
-    unsafe {
+    {
         if !group_dist_fast(set_index.get(g), slot) || (g.dist_done && (*set).dstate.dist.is_some()) {
             return Ok(ptr::null_mut());
         }
@@ -85,6 +88,7 @@ fn gflat_of(g: &mut CSiftAggGroup, set_index: SetIndex, slot: u32) -> Result<*mu
         }
         Ok(*gslot)
     }
+};
 }
 pub unsafe fn sift_rs_group_dist_group_rows(
     g: &mut CSiftAggGroup,
@@ -215,8 +219,8 @@ pub(crate) unsafe fn group_dist_add_dkey(
         crate::group::dist::group_dist_dist_of(g, index)?.add_dkey(slot, &*k)
     }
 }
-fn dist_state_release(owner: &CSiftAggGroup, set: &mut CAggSet) {
-    unsafe {
+crate::pg_safe_fns! {
+    dist_state_release(owner: &CSiftAggGroup, set: &mut CAggSet) => {
         let nd = owner.ndist() as usize;
         let ds = &set.dstate;
         if !ds.dict.is_null() {
@@ -236,14 +240,12 @@ fn dist_state_release(owner: &CSiftAggGroup, set: &mut CAggSet) {
         group_dist_tiered_free_set(owner, set);
         group_dist_gflat_free(nd, set);
         group_dist_dict_pairs_free(nd, set);
-    }
-}
-pub fn alloc_i32_pair(n: usize) -> Result<(*mut i32, *mut i32), sift_host::SiftError> {
-    unsafe {
+    };
+    pub alloc_i32_pair(n: usize) -> Result<(*mut i32, *mut i32), sift_host::SiftError> => {
         let a = crate::common::pg_alloc_bytes(ptr::null_mut(), n * 4, 4, false)?.cast::<i32>();
         let b = crate::common::pg_alloc_bytes(ptr::null_mut(), n * 4, 4, false)?.cast::<i32>();
         Ok((a, b))
-    }
+    };
 }
 pub unsafe fn ensure_dist_slot_pair<T>(
     cx: *mut HostMemCtx,
@@ -332,32 +334,26 @@ fn reset_set_dstate(owner: &mut CSiftAggGroup, set: &mut CAggSet, free_dist: boo
     set.dstate = sift_pg_base::zero::FromZeros::new_zeroed();
     set.dstate.dist = dist;
 }
-fn group_dist_free_set(owner: &mut CSiftAggGroup, index: usize) {
-    unsafe {
+crate::pg_safe_fns! {
+    group_dist_free_set(owner: &mut CSiftAggGroup, index: usize) => {
         group_dist_note_peak(owner);
         let set = &mut *owner.set_ptr(index);
         reset_set_dstate(owner, set, true);
         set.dstate.phase = DIST_PHASE_FINISHED;
-    }
-}
-pub fn group_dist_recycle(g: &mut CSiftAggGroup) {
-    unsafe {
+    };
+    pub group_dist_recycle(g: &mut CSiftAggGroup) => {
         g.dist_done = false;
         let (nsets, sets) = (g.nsets() as usize, g.set_ptr(0));
         for s in 0..nsets {
             let set = &mut *sets.add(s);
             reset_set_dstate(g, set, false);
         }
-    }
-}
-pub(crate) fn group_dist_count(g: &mut CSiftAggGroup, k: u32) -> Result<u64, sift_host::SiftError> {
-    unsafe {
+    };
+    pub(crate) group_dist_count(g: &mut CSiftAggGroup, k: u32) -> Result<u64, sift_host::SiftError> => {
         crate::leaf::dist::dist_finish_d(g, SetIndex::at(0), false)?;
         Ok((*g.set_ptr(0)).dstate.dist.as_ref().map_or(0, |d| d.counter().count_of(k)))
-    }
-}
-pub fn sift_rs_group_dist_finish(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+    };
+    pub sift_rs_group_dist_finish(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus => {
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
                 group_dist_note_peak(g);
@@ -422,14 +418,12 @@ pub fn sift_rs_group_dist_finish(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) ->
             })(),
             err,
         )
-    }
-}
-pub fn group_dist_free(g: &mut CSiftAggGroup) {
-    unsafe {
+    };
+    pub group_dist_free(g: &mut CSiftAggGroup) => {
         for s in 0..g.nsets() as usize {
             group_dist_free_set(g, s);
         }
         sift_dkey_free(&raw mut g.dkey);
         sift_dkey_free(&raw mut g.pkey);
-    }
+    };
 }

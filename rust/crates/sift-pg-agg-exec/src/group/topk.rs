@@ -62,20 +62,21 @@ pub fn sift_gtopk_row_bytes(ncols: i32, copied: usize) -> usize {
 fn tie_bytes(t: &CSiftGTopK) -> usize {
     sift_gtopk_row_bytes(t.natts, 0)
 }
+crate::pg_safe_fns! {
 #[inline]
-fn worst_row(t: &CSiftGTopK) -> Option<&TopRow> {
+    worst_row(t: &CSiftGTopK) -> Option<&TopRow> => {
     if !t.sort.is_null() {
         if !t.bar.values.is_null() { Some(&t.bar) } else { None }
     } else if t.n == t.k {
-        Some(unsafe { &*t.rows })
+        Some({ &*t.rows })
     } else {
         None
     }
-}
-fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
+};
+    rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> => {
     for i in 0..t.nitems {
         let c = t.items[i as usize].pos as usize;
-        let r = unsafe {
+        let r = {
             sift_r3_gtopk_cmp_item(t, i, *a.values.add(c), *a.isnull.add(c), *b.values.add(c), *b.isnull.add(c))?
         };
         if r != 0 {
@@ -83,12 +84,15 @@ fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
         }
     }
     Ok(0)
+};
 }
 fn row_after(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<bool, SiftError> {
     rows_cmp(t, a, b).map(|c| c > 0)
 }
-fn restore_top(t: &CSiftGTopK, n: usize) -> Result<(), SiftError> {
-    try_sift_down(unsafe { opt_slice_mut(t.rows, n) }, 0, |a, b| row_after(t, a, b))
+crate::pg_safe_fns! {
+    restore_top(t: &CSiftGTopK, n: usize) -> Result<(), SiftError> => {
+    try_sift_down({ opt_slice_mut(t.rows, n) }, 0, |a, b| row_after(t, a, b))
+};
 }
 pub unsafe fn grow_pg_array<T>(
     cx: *mut HostMemCtx,
@@ -102,9 +106,10 @@ pub unsafe fn grow_pg_array<T>(
     *cap = new_cap;
     Ok(())
 }
-fn fill_row(t: &mut CSiftGTopK, r: &mut TopRow, values: &[u64], isnull: &[bool], total: u64) -> Result<(), SiftError> {
+crate::pg_safe_fns! {
+    fill_row(t: &mut CSiftGTopK, r: &mut TopRow, values: &[u64], isnull: &[bool], total: u64) -> Result<(), SiftError> => {
     let ncols = t.natts as usize;
-    unsafe {
+    {
         if r.values.is_null() {
             let v = allocate(t.cx, ncols * size_of::<u64>(), 8, false)?;
             let n = allocate(t.cx, ncols * size_of::<bool>(), 1, false)?;
@@ -124,29 +129,29 @@ fn fill_row(t: &mut CSiftGTopK, r: &mut TopRow, values: &[u64], isnull: &[bool],
         }
         gtopk_row(t, values, isnull, Some(r)).map(|_| ())
     }
-}
-fn row_free(t: &mut CSiftGTopK, r: &TopRow) {
+};
+    row_free(t: &mut CSiftGTopK, r: &TopRow) => {
     t.vbytes = t.vbytes.saturating_sub(r.vcap as usize);
-    unsafe {
+    {
         if !r.vbuf.is_null() {
             sift_host_free(r.vbuf);
         }
         sift_host_free(r.values);
         sift_host_free(r.isnull);
     }
-}
-fn ties_clear(t: &mut CSiftGTopK) {
+};
+    ties_clear(t: &mut CSiftGTopK) => {
     let ntie = t.ntie as usize;
-    unsafe {
+    {
         for &r in sift_pg_base::guard::opt_slice(t.tie, ntie) {
             row_free(t, &r);
         }
     }
     t.vbytes = t.vbytes.saturating_sub(ntie * tie_bytes(t));
     t.ntie = 0;
-}
-fn tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> {
-    unsafe {
+};
+    tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> => {
+    {
         if t.ntie == t.tiecap {
             let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<TopRow>()) as u32;
             let ncap = (t.tiecap * 2).max(64).min(max_cap);
@@ -157,9 +162,8 @@ fn tie_add(t: &mut CSiftGTopK, r: TopRow) -> Result<(), SiftError> {
         t.vbytes += tie_bytes(t);
     }
     Ok(())
-}
-fn ties_put(t: &mut CSiftGTopK, values: &[u64], isnull: &[bool], total: u64) -> Result<(), SiftError> {
-    unsafe {
+};
+    ties_put(t: &mut CSiftGTopK, values: &[u64], isnull: &[bool], total: u64) -> Result<(), SiftError> => {
         let (mut fresh, old) = (TopRow::default(), *t.rows);
         fill_row(t, &mut fresh, values, isnull, total)?;
         match rows_cmp(t, &fresh, &old) {
@@ -184,10 +188,9 @@ fn ties_put(t: &mut CSiftGTopK, values: &[u64], isnull: &[bool], total: u64) -> 
             }
             Err(st) => Err(st),
         }
-    }
-}
-fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
-    unsafe {
+    };
+    spill(t: &mut CSiftGTopK) -> Result<(), SiftError> => {
+    {
         sift_r3_gtopk_sort_begin(t)?;
         let put_to_sort = |t: &mut CSiftGTopK, r: TopRow| -> Result<(), SiftError> {
             check_interrupts()?;
@@ -213,6 +216,7 @@ fn spill(t: &mut CSiftGTopK) -> Result<(), SiftError> {
         t.vbytes = 0;
     }
     Ok(())
+};
 }
 pub unsafe fn sift_rs_gtopk_new(
     cx: *mut HostMemCtx,
@@ -325,8 +329,9 @@ pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: 
         restore_top(t, t.n as usize)
     }
 }
-pub fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> {
-    unsafe {
+crate::pg_safe_fns! {
+    pub sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> => {
+    {
         if !t.sort.is_null() {
             return c_try(|| crate::shared::externs::tuplesort_performsort(t.sort.cast()));
         }
@@ -339,9 +344,8 @@ pub fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> {
         }
     }
     Ok(())
-}
-pub fn sift_gtopk_worst(t: &CSiftGTopK, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
-    unsafe {
+};
+    pub sift_gtopk_worst(t: &CSiftGTopK, item: i32, value: &mut u64, isnull: &mut bool) -> bool => {
         let Some(worst) = worst_row(t) else {
             return false;
         };
@@ -349,7 +353,7 @@ pub fn sift_gtopk_worst(t: &CSiftGTopK, item: i32, value: &mut u64, isnull: &mut
         *value = *worst.values.add(pos);
         *isnull = *worst.isnull.add(pos);
         true
-    }
+    };
 }
 pub unsafe extern "C" fn sift_gtopk_count(t_ptr: *const CSiftGTopK) -> u32 {
     let t = unsafe { &*t_ptr };

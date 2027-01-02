@@ -52,8 +52,8 @@ pub fn dist_by_row(a: &CSiftAggCall) -> bool {
 pub fn dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
     crate::abi::inline::group_dist_valued(g, slot)
 }
-pub fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
-    unsafe {
+crate::pg_safe_fns! {
+    pub dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 => {
         let self_b = set.dstate.dist.as_ref().map_or(0, |d| d.bytes());
         let live = group_dist_live_bytes(g_ref);
         let other = live.saturating_sub(self_b);
@@ -71,10 +71,8 @@ pub fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
         let nsets = g_ref.nsets() as u64;
         let share = if nsets <= 1 { db } else { avail.max((db / nsets).min(32 * 1024)) };
         share.min(room).max(32 * 1024)
-    }
-}
-pub fn sift_rs_group_dist_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    };
+    pub sift_rs_group_dist_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> => {
         let g_ref = &mut *g;
         let spec = &*g_ref.spec;
         let naggs = spec.calls.len();
@@ -120,7 +118,7 @@ pub fn sift_rs_group_dist_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::S
         sift_dkey_init(&raw mut g_ref.dkey, g_ref.cx);
         sift_dkey_init(&raw mut g_ref.pkey, g_ref.cx);
         sift_rs_group_dist_fused_init(g)
-    }
+    };
 }
 pub(crate) unsafe fn group_dist_emit_mask(
     g: &mut CSiftAggGroup,
@@ -155,11 +153,11 @@ pub(crate) unsafe fn group_dist_emit_mask(
 pub unsafe fn group_dist_key_hash(key: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(key.cast::<DistKeyHdr>()).hash }
 }
-pub(crate) fn group_dist_dist_of(
+crate::pg_safe_fns! {
+    pub(crate) group_dist_dist_of(
     g: &mut CSiftAggGroup,
     index: SetIndex,
-) -> Result<&mut crate::leaf::dist::DistinctWrap, sift_host::SiftError> {
-    unsafe {
+) -> Result<&mut crate::leaf::dist::DistinctWrap, sift_host::SiftError> => {
         let set = g.set_ptr(index.ordinal() as usize);
         if let Some(d) = &mut (*set).dstate.dist {
             return Ok(d.get_mut());
@@ -172,7 +170,7 @@ pub(crate) fn group_dist_dist_of(
         let budget = dist_set_budget(g, &*set);
         let d = crate::leaf::dist::dist_create_for_set(g, &*set, budget)?;
         Ok((*set).dstate.dist.insert(d).get_mut())
-    }
+    };
 }
 pub unsafe fn flat_add(
     g: &mut CSiftAggGroup,
@@ -214,12 +212,14 @@ pub unsafe fn flat_add(
     }
     Ok(())
 }
-fn prepare_dict_key(key: &mut crate::group::abi::CSiftBytes, i: usize, bytes: &[u8]) -> Result<(), SiftError> {
+crate::pg_safe_fns! {
+    prepare_dict_key(key: &mut crate::group::abi::CSiftBytes, i: usize, bytes: &[u8]) -> Result<(), SiftError> => {
     if i & 4095 == 0 {
         crate::abi::pg_leaves::check_interrupts()?;
     }
     crate::distinct::key::sift_dkey_reset(key);
-    unsafe { crate::distinct::key::bytes(key, bytes.as_ptr().cast(), bytes.len() as u32) }
+    { crate::distinct::key::bytes(key, bytes.as_ptr().cast(), bytes.len() as u32) }
+};
 }
 
 #[derive(Clone, Copy)]
@@ -228,19 +228,16 @@ pub(crate) struct DictIndex {
     pub(crate) slot: u32,
 }
 impl DictIndex {
-    pub(crate) fn entry(self, g: &mut CSiftAggGroup) -> Result<&mut DictSlot, SiftError> {
-        unsafe {
+    crate::pg_safe_fns! {
+        pub(crate) entry(self, g: &mut CSiftAggGroup) -> Result<&mut DictSlot, SiftError> => {
             let ds = &mut (*g.set_ptr(self.set.ordinal() as usize)).dstate;
             if ds.dict.is_null() {
                 let nd = g.ndist().max(1) as usize;
                 ds.dict = crate::common::pg_alloc_bytes(g.cx, nd * size_of::<DictSlot>(), 8, true)?.cast();
             }
             Ok(&mut *ds.dict.add(self.slot as usize))
-        }
-    }
-
-    fn prepare(self, g: &mut CSiftAggGroup) -> Result<(), SiftError> {
-        unsafe {
+        };
+        prepare(self, g: &mut CSiftAggGroup) -> Result<(), SiftError> => {
             if self.entry(g)?.seen.is_none() {
                 let base = if g.dist_put.is_none() { g.dist_budget / 2 } else { sift_r3_dist_hash_budget() };
                 let budget = base / (g.nsets() as u64 * g.ndist() as u64);
@@ -248,7 +245,7 @@ impl DictIndex {
                 self.entry(g)?.seen = Some(crate::leaf::dist::DictCounter::new(cx, SiftRsDictSeen::new(budget))?);
             }
             Ok(())
-        }
+        };
     }
 
     pub(crate) fn update<T>(
@@ -274,8 +271,8 @@ impl DictIndex {
         }
     }
 }
-pub fn group_dist_dict_only(g: &CSiftAggGroup) -> bool {
-    unsafe {
+crate::pg_safe_fns! {
+    pub group_dist_dict_only(g: &CSiftAggGroup) -> bool => {
         let spec = &*g.spec;
         g.nsets() == 1
             && (*g.set_ptr(0)).nk == 0
@@ -285,17 +282,18 @@ pub fn group_dist_dict_only(g: &CSiftAggGroup) -> bool {
                 .calls
                 .iter()
                 .all(|a| a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && a.arg.derive == 0 && a.fclause == 0)
-    }
+    };
 }
 pub unsafe fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
     unsafe { sift_dictseen_fits(src) }
 }
-pub fn sift_rs_group_dist_dict_part(
+crate::pg_safe_fns! {
+    pub sift_rs_group_dist_dict_part(
     g: &mut CSiftAggGroup,
     attno: i32,
     src: &CSiftDictSrc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
+    {
         let spec = &*g.spec;
         let naggs = spec.calls.len();
         let aggs = &spec.calls[..naggs];
@@ -311,6 +309,7 @@ pub fn sift_rs_group_dist_dict_part(
         }
     }
     Ok(())
+};
 }
 pub(crate) fn group_dist_dict_drain(
     g: &mut CSiftAggGroup,
@@ -342,8 +341,8 @@ pub(crate) fn group_dist_dict_drain(
     }
     Ok(())
 }
-pub fn group_dist_dict_load(g: &CSiftAggGroup) -> u64 {
-    unsafe {
+crate::pg_safe_fns! {
+    pub group_dist_dict_load(g: &CSiftAggGroup) -> u64 => {
         let nd = g.ndist().max(0) as usize;
         let mut n = 0u64;
         for set in g.sets() {
@@ -354,7 +353,7 @@ pub fn group_dist_dict_load(g: &CSiftAggGroup) -> u64 {
             }
         }
         n
-    }
+    };
 }
 pub unsafe fn sift_rs_group_dist_plain(
     g: &mut CSiftAggGroup,

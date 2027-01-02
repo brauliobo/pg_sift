@@ -28,12 +28,14 @@ impl TableMem {
     pub const unsafe fn arena(arena: *mut CSiftArena) -> Self {
         Self { arena, cx: ptr::null_mut() }
     }
-    fn alloc(self, bytes: usize, align: usize, zero: bool) -> *mut c_void {
+    crate::pg_safe_fns! {
+        alloc(self, bytes: usize, align: usize, zero: bool) -> *mut c_void => {
         // SAFETY: the constructors were promised live memory.
-        match unsafe { self.arena.as_mut() } {
+        match { self.arena.as_mut() } {
             Some(arena) => arena.alloc(bytes, align, zero),
-            None => unsafe { allocate(self.cx, bytes, align, zero) }.unwrap_or(ptr::null_mut()).cast(),
+            None => { allocate(self.cx, bytes, align, zero) }.unwrap_or(ptr::null_mut()).cast(),
         }
+    };
     }
 }
 /// A growable array. Its owner frees it: the memory outlives an error only until its context goes.
@@ -62,14 +64,15 @@ impl<T: Copy + FromZeros> TableBuf<T> {
     pub const fn cap(&self) -> usize {
         self.cap
     }
+    crate::pg_safe_fns! {
     /// Makes room for `cap` values in all. `false`: the memory is used up, and nothing changed.
-    pub fn grow_to(&mut self, cap: usize) -> bool {
+        pub grow_to(&mut self, cap: usize) -> bool => {
         if cap <= self.cap {
             return true;
         }
         let Some(bytes) = cap.checked_mul(size_of::<T>()) else { return false };
         // SAFETY: the old memory belongs to this value and holds `len` values.
-        unsafe {
+        {
             let ptr = if self.mem.arena.is_null() && !self.ptr.is_null() {
                 resize(self.ptr.cast(), bytes).unwrap_or(ptr::null_mut()).cast::<T>()
             } else {
@@ -86,16 +89,16 @@ impl<T: Copy + FromZeros> TableBuf<T> {
         }
         self.cap = cap;
         true
-    }
+    };
     /// Adds values behind the others. The caller made room with [`grow_to`](Self::grow_to).
-    pub fn extend(&mut self, values: &[T]) {
+        pub extend(&mut self, values: &[T]) => {
         assert!(values.len() <= self.cap - self.len, "values without room");
         // SAFETY: the room behind the values belongs to this value.
-        unsafe { copy_opt(values.as_ptr(), self.ptr.add(self.len), values.len()) };
+        { copy_opt(values.as_ptr(), self.ptr.add(self.len), values.len()) };
         self.len += values.len();
-    }
+    };
     /// Forgets the values and holds `len` times `value`.
-    pub fn reset(&mut self, len: usize, value: T) -> bool {
+        pub reset(&mut self, len: usize, value: T) -> bool => {
         self.len = 0;
         if len > self.cap {
             self.free();
@@ -105,31 +108,30 @@ impl<T: Copy + FromZeros> TableBuf<T> {
         }
         for at in 0..len {
             // SAFETY: `at` is below the capacity.
-            unsafe { self.ptr.add(at).write(value) };
+            { self.ptr.add(at).write(value) };
         }
         self.len = len;
         true
-    }
-    pub fn free(&mut self) {
+    };
+        pub free(&mut self) => {
         if self.mem.arena.is_null() && !self.ptr.is_null() {
             // SAFETY: the memory came from `allocate`, and nothing refers to it.
-            unsafe { sift_host_free(self.ptr) };
+            { sift_host_free(self.ptr) };
         }
         *self = Self::new(self.mem);
+    };
     }
 }
 impl<T> Deref for TableBuf<T> {
     type Target = [T];
+    crate::pg_safe_fns! {
     #[inline(always)]
-    fn deref(&self) -> &[T] {
-        // SAFETY: `len` values are initialized.
-        unsafe { opt_slice(self.ptr, self.len) }
+        deref(&self) -> &[T] => { opt_slice(self.ptr, self.len) };
     }
 }
 impl<T> DerefMut for TableBuf<T> {
+    crate::pg_safe_fns! {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut [T] {
-        // SAFETY: `len` values are initialized, and this value is their only owner.
-        unsafe { opt_slice_mut(self.ptr, self.len) }
+        deref_mut(&mut self) -> &mut [T] => { opt_slice_mut(self.ptr, self.len) };
     }
 }

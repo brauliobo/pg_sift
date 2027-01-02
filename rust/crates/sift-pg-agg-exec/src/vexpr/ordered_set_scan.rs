@@ -39,24 +39,26 @@ sift_pg_base::pg_status! {
     fn sift_osa_sample(arr: bool, frac: f64, n: i32, zeros: i32, lo: f64, hi: f64, out: *mut f64);
     fn sift_osa_accum(out: *mut f64);
 }
-pub fn osa_round_pair(array: bool) -> (bool, bool) {
+crate::pg_safe_fns! {
+    pub osa_round_pair(array: bool) -> (bool, bool) => {
     pg_run((false, false), || {
         let flags = osa_round_cached(array, |arr, frac, n, zeros, lo, hi| {
-            let out = sift_pg_base::guard::host_out(0.0, |out, err| unsafe {
+            let out = sift_pg_base::guard::host_out(0.0, |out, err| {
                 sift_osa_sample(arr, frac, n, zeros, lo, hi, out, err)
             })?;
             Ok(out)
         })?;
         Ok((flags.prop, flags.lerp))
     })
-}
-pub fn osa_accum_fused_val() -> bool {
+};
+    pub osa_accum_fused_val() -> bool => {
     pg_run(false, || {
         osa_accum_fused_cached(|| {
-            let out = sift_pg_base::guard::host_out(0.0, |out, err| unsafe { sift_osa_accum(out, err) })?;
+            let out = sift_pg_base::guard::host_out(0.0, |out, err| { sift_osa_accum(out, err) })?;
             Ok(out)
         })
     })
+};
 }
 unsafe extern "C" {
     fn sift_ordered_eligible(agg: *const Aggref) -> bool;
@@ -109,12 +111,12 @@ pub struct ExplainStateSnap {
     pub par_heap_reread_rows: u64,
     pub par_topk_dropped: u64,
 }
-fn explain_doc_reads_inner(
+crate::pg_safe_fns! {
+    explain_doc_reads_inner(
     sp: &CSiftAggSpec,
     desc: Option<PgRef<'_, sift_abi::PgTupleDesc>>,
     es: &PgExplainState,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let mut expansion: Vec<std::ffi::CString> = Vec::new();
         if let Some(ext) = sp.ext.as_ref() {
             if ext.unnest && !ext.row_tests {
@@ -180,7 +182,7 @@ fn explain_doc_reads_inner(
             es.words(c"Expanded Value Source", &format!("{att}.*.value"))?;
         }
         Ok(())
-    }
+    };
 }
 fn explain_parts_inner(sp: &CSiftAggSpec, es: &PgExplainState) -> Result<(), SiftError> {
     if sp.parts.is_empty() {
@@ -197,15 +199,16 @@ fn explain_parts_inner(sp: &CSiftAggSpec, es: &PgExplainState) -> Result<(), Sif
     }
     Ok(())
 }
-fn explain_preagg_inner(
+crate::pg_safe_fns! {
+    explain_preagg_inner(
     sp: &CSiftAggSpec,
     st: &CSiftAggScanStats,
     es: &PgExplainState,
     analyze: bool,
-) -> Result<(), SiftError> {
+) -> Result<(), SiftError> => {
     let oid = if st.derived_preagg_oid != 0 { st.derived_preagg_oid } else { sp.derived_preagg };
     if oid != 0 && (!analyze || st.derived_preagg_used) {
-        unsafe {
+        {
             let name = c_try(|| get_rel_name(oid))?;
             if !name.is_null() {
                 es.text(c"Derived Index", CStr::from_ptr(name))?;
@@ -213,6 +216,7 @@ fn explain_preagg_inner(
         }
     }
     Ok(())
+};
 }
 pub unsafe extern "C" fn exec_agg_explain(
     node: *mut sift_abi::PgCustomScanState,
@@ -344,7 +348,8 @@ pub unsafe extern "C" fn exec_agg_explain(
         Ok(())
     });
 }
-pub fn open_scan_run_inner(
+crate::pg_safe_fns! {
+    pub open_scan_run_inner(
     spec: &CSiftAggSpec,
     group: Option<PgRef<'_, c_void>>,
     ops: &crate::abi::win_topn::CSiftStoreOps,
@@ -352,8 +357,7 @@ pub fn open_scan_run_inner(
     heap: &HostRel,
     index: Option<&HostRel>,
     stats: &mut CSiftAggScanStats,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let inp = open_scan_inputs(estate, heap, index)?;
         let vectors: Box<ScanVectors> = Box::new(core::array::from_fn(|_| Default::default()));
         if !sift_rs_open_scan_bind_slots(&mut inp.col, &mut inp.ncols, spec, None, None) {
@@ -409,18 +413,18 @@ pub fn open_scan_run_inner(
         let close_res = open_scan_close(src);
         run_res?;
         close_res
-    }
-}
+    };
 /// Whether the ordered-set aggregate can read its input as columns.
-pub fn osa_eligible(agg: PgRef<'_, Aggref>) -> Result<bool, SiftError> {
-    unsafe { c_try(|| sift_ordered_eligible(agg.as_ptr())) }
+    pub osa_eligible(agg: PgRef<'_, Aggref>) -> Result<bool, SiftError> => { c_try(|| sift_ordered_eligible(agg.as_ptr())) };
 }
 pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const Aggref) -> bool {
     pg_run(false, || unsafe { PgRef::from_raw(a) }.map_or(Ok(false), osa_eligible))
 }
+crate::pg_safe_fns! {
 /// Whether the aggregate takes a row, whose first argument may be NULL.
-pub fn osa_takes(ga: &AggGenAgg, first_null: bool) -> Result<bool, SiftError> {
-    Ok(unsafe { c_try(|| sift_ordered_hypothetical(ga))? } || !first_null)
+    pub osa_takes(ga: &AggGenAgg, first_null: bool) -> Result<bool, SiftError> => {
+    Ok({ c_try(|| sift_ordered_hypothetical(ga))? } || !first_null)
+};
 }
 pub unsafe fn agg_osa_takes(ga: *const AggGenAgg, nulls: *const bool) -> bool {
     pg_run(false, || match unsafe { (ga.as_ref(), nulls.as_ref()) } {

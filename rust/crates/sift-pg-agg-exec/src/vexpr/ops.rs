@@ -42,17 +42,18 @@ const fn arith_opcode(op: u8) -> VecOpCode {
         _ => VecOpCode::Abs,
     }
 }
-pub fn exec_cmp_vec(
+crate::pg_safe_fns! {
+    pub exec_cmp_vec(
     ty: u32,
     cmp: i32,
     a: &VecView<'_>,
     b: Option<&VecView<'_>>,
     op: &CSiftVecOp,
     out: &mut [u64; VEC_WORDS],
-) {
+) => {
     out.fill(0);
     // SAFETY: `imm_i64` and `imm_f64` are plain scalar fields in the `CSiftVecOpImm` union.
-    let (imm_i64, imm_f64) = unsafe { (op.imm.imm_i64, op.imm.imm_f64) };
+    let (imm_i64, imm_f64) = { (op.imm.imm_i64, op.imm.imm_f64) };
     if b.is_none() {
         let sop = cmp_to_simd_op(cmp);
         match ty {
@@ -81,6 +82,7 @@ pub fn exec_cmp_vec(
         }
         _ => eval_cmp_typed(a.f64s(), b.map(VecView::f64s), imm_f64, out, |x, y| cmp_i32_res(cmp, f8_cmp(x, y))),
     }
+};
 }
 pub fn exec_cast_values(
     ty: u32,

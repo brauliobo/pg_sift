@@ -49,6 +49,17 @@ macro_rules! agg_exec_hook {
         }
     };
 }
+#[doc(hidden)]
+#[macro_export]
+macro_rules! pg_safe_fns {
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($lt:lifetime),* $(,)?>)?($($params:tt)*) $(-> $ret:ty)? => $body:expr;)*) => {$(
+        $(#[$meta])*
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($lt),*>)?($($params)*) $(-> $ret)? {
+            unsafe { $body }
+        }
+    )*};
+}
 mod agg;
 mod f1;
 mod f2;

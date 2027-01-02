@@ -77,14 +77,11 @@
 8	fn	agg_class_of_oid
 3	fn	agg_is_ext
 5	fn	aggk_hash1
-8	fn	avail_dist_budget
 3	fn	batch_active
 3	fn	bound_type
 10	fn	buckets_reduce
 5	fn	cached_wait_event
 3	fn	cal_bit
-2	fn	call_fusable
-2	fn	col_is_plain_date
 8	fn	const_int4
 19	fn	derive
 12	fn	dist_cache_seen
@@ -103,7 +100,6 @@
 2	fn	get
 5	fn	group_close
 6	fn	group_compact_any
-5	fn	group_dist_fast
 15	fn	grp_fill
 8	fn	int_width_of_oid
 2	fn	key_has_bin
@@ -165,7 +161,6 @@
 2	fn	sift_un_fn_late
 3	fn	slice_bit
 3	fn	slot
-3	fn	state_mut
 6	fn	to_frame_desc
 7	fn	tree_has_any_tag
 2	fn	ts_plain

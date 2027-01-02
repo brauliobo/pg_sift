@@ -22,8 +22,10 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_register};
-pub fn sift_dist_new() -> *mut DistSet {
-    pg_run(ptr::null_mut(), || DistSet::create(unsafe { McxtRef::from_raw(ptr::null_mut()) }))
+crate::pg_safe_fns! {
+    pub sift_dist_new() -> *mut DistSet => {
+    pg_run(ptr::null_mut(), || DistSet::create({ McxtRef::from_raw(ptr::null_mut()) }))
+};
 }
 pub unsafe fn sift_dist_add(s: *mut DistSet, v: u64) -> bool {
     pg_run(false, || unsafe { (*s).add(v) })
@@ -233,13 +235,14 @@ pub unsafe extern "C" fn sift_tlht_evict_coldest(
         Ok(count as u32)
     })
 }
-fn spill_bucket(
+crate::pg_safe_fns! {
+    spill_bucket(
     tl: &mut CSiftTwoLevelHT,
     sp: PgRef<'_, SiftGroupSpill>,
     b: u32,
     eviction: bool,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
+    {
         let bucket = &raw mut tl.buckets[b as usize];
         if (*bucket).count() > 0 {
             c_try(|| crate::host::sift_gspill_put_bucket_ht(&mut *sp.as_ptr(), b, &*bucket))?;
@@ -247,6 +250,7 @@ fn spill_bucket(
         sift_rs_tlht_finish_evict_bucket(tl, b, eviction);
     }
     Ok(())
+};
 }
 pub unsafe extern "C" fn sift_tlht_flush_to_spill(
     tl: *mut CSiftTwoLevelHT,

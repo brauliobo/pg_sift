@@ -317,6 +317,7 @@
 16	fn	refuse_int
 3	fn	register_xact
 2	fn	rel_locator_eq
+6	fn	release
 5	fn	remap_own_end
 2	fn	remove
 5	fn	remove_entry

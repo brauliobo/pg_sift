@@ -93,8 +93,9 @@ pub(crate) unsafe fn group_rec_state(
 fn bulk_bytes_calc(nkeys: usize, naggs: usize, n: u64) -> u64 {
     n.saturating_mul((nkeys * size_of::<i64>() + size_of::<u64>() + naggs * size_of::<Acc>()) as u64)
 }
-pub fn sift_agg_group_bulk_begin(g: &mut CSiftAggGroup, records: u64) -> bool {
-    let (g, spec, set0_nk) = unsafe {
+crate::pg_safe_fns! {
+    pub sift_agg_group_bulk_begin(g: &mut CSiftAggGroup, records: u64) -> bool => {
+    let (g, spec, set0_nk) = {
         let spec = &*g.spec;
         let set0_nk = (*g.set_ptr(0)).nk;
         (g, spec, set0_nk)
@@ -134,15 +135,14 @@ pub fn sift_agg_group_bulk_begin(g: &mut CSiftAggGroup, records: u64) -> bool {
     });
     g.bulk = Box::into_raw(b).cast();
     true
-}
-pub fn sift_agg_group_bulk_end(g: &mut CSiftAggGroup) {
+};
+    pub sift_agg_group_bulk_end(g: &mut CSiftAggGroup) => {
     let b = g.bulk.cast::<RsAggBulk>();
     if !b.is_null() {
-        unsafe { (*b).open = false };
+        { (*b).open = false };
     }
-}
-pub fn group_bulk_bytes(g: &CSiftAggGroup) -> u64 {
-    unsafe {
+};
+    pub group_bulk_bytes(g: &CSiftAggGroup) -> u64 => {
         let b = g.bulk.cast::<RsAggBulk>();
         if b.is_null() {
             0
@@ -150,16 +150,14 @@ pub fn group_bulk_bytes(g: &CSiftAggGroup) -> u64 {
             let br = &*b;
             bulk_bytes_calc(br.nkeys, br.naggs, br.cap as u64)
         }
-    }
-}
-pub fn group_bulk_free(g: &mut CSiftAggGroup) {
-    unsafe {
+    };
+    pub group_bulk_free(g: &mut CSiftAggGroup) => {
         let b = g.bulk.cast::<RsAggBulk>();
         if !b.is_null() {
             sift_pg_base::guard::drop_raw_box(b);
             g.bulk = ptr::null_mut();
         }
-    }
+    };
 }
 pub unsafe fn sift_rs_group_bulk_alloc_slot(g: &mut CSiftAggGroup, key: *const i64, key_nulls: u64) -> *mut Acc {
     unsafe {
@@ -184,8 +182,8 @@ pub unsafe fn sift_rs_group_bulk_alloc_slot(g: &mut CSiftAggGroup, key: *const i
         b.acc.as_mut_ptr().add(abase)
     }
 }
-pub fn sift_rs_group_bulk_needs_flush(g: &CSiftAggGroup) -> bool {
-    unsafe {
+crate::pg_safe_fns! {
+    pub sift_rs_group_bulk_needs_flush(g: &CSiftAggGroup) -> bool => {
         if g.bulk.is_null() {
             return false;
         }
@@ -197,7 +195,7 @@ pub fn sift_rs_group_bulk_needs_flush(g: &CSiftAggGroup) -> bool {
         };
         let cmp_cnt = set0.compact().map_or(0, |c| c.table.len());
         cnt != 0 || cmp_cnt != 0 || g.spilled
-    }
+    };
 }
 pub unsafe fn sift_rs_group_bulk_view(
     g: &CSiftAggGroup,

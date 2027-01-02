@@ -18,8 +18,8 @@ use crate::consts::SIFT_REC_OWN;
 const REC_HDR_SIZE: usize = 8;
 const REC_STATE_FIXED: usize = REC_HDR_SIZE + size_of::<CSiftAggSlot64>(); // 72
 const REC_DIST_FIXED: usize = REC_HDR_SIZE + 8 + 16 + 8; // 40
-fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
-    unsafe {
+crate::pg_safe_fns! {
+    rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> => {
         if len <= b.cap as usize {
             return Ok(());
         }
@@ -43,15 +43,13 @@ fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
         b.p = new_p;
         b.cap = cap as u32;
         Ok(())
-    }
-}
-fn build_state(
+    };
+    build_state(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
     sh: &CSiftRadixShape,
     sr: &CSiftAggSlot64,
-) -> Result<u32, SiftError> {
-    unsafe {
+) -> Result<u32, SiftError> => {
         let kb = ht.wide_key_bytes(sr);
         let len = align_up(REC_STATE_FIXED + (ht.ext_stride as usize) + kb.len(), 8);
         rec_buf_reserve(b, len)?;
@@ -76,17 +74,15 @@ fn build_state(
         }
         buf[at..at + kb.len()].copy_from_slice(kb);
         Ok(len as u32)
-    }
-}
-fn build_distinct(
+    };
+    build_distinct(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
     sr: &CSiftAggSlot64,
     kind: u32,
     v: u64,
     bytes: &[u8],
-) -> Result<u32, SiftError> {
-    unsafe {
+) -> Result<u32, SiftError> => {
         let kb = ht.wide_key_bytes(sr);
         let len = align_up(REC_DIST_FIXED + kb.len() + bytes.len(), 8);
         rec_buf_reserve(b, len)?;
@@ -102,7 +98,7 @@ fn build_distinct(
         cur.put_bytes(kb);
         cur.put_bytes(bytes);
         Ok(len as u32)
-    }
+    };
 }
 pub(crate) unsafe fn flush(
     ht: *const CSiftSaltedHT,
@@ -194,11 +190,12 @@ pub(crate) unsafe fn set_distinct_count(
     }
     Ok(())
 }
-fn aligned_ext(m: &mut CSiftRecMerge, ext: &[u8]) -> Result<*const u8, SiftError> {
+crate::pg_safe_fns! {
+    aligned_ext(m: &mut CSiftRecMerge, ext: &[u8]) -> Result<*const u8, SiftError> => {
     if ext.is_empty() {
         return Ok(ptr::null());
     }
-    unsafe {
+    {
         let ht = &*m.ht;
         if m.ext_copy.is_null() {
             m.ext_copy = allocate(ht.cxt, ext.len(), 16, false)?.cast();
@@ -206,6 +203,7 @@ fn aligned_ext(m: &mut CSiftRecMerge, ext: &[u8]) -> Result<*const u8, SiftError
         sift_pg_base::guard::write_slice(m.ext_copy, ext);
         Ok(m.ext_copy)
     }
+};
 }
 unsafe fn upsert(
     m: &CSiftRecMerge,

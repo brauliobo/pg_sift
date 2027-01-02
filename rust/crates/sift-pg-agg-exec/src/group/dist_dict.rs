@@ -120,8 +120,8 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         Ok(nm as u16)
     }
 }
-pub fn group_dist_dict_pairs_free(ndist: usize, set: &mut CAggSet) {
-    unsafe {
+crate::pg_safe_fns! {
+    pub group_dist_dict_pairs_free(ndist: usize, set: &mut CAggSet) => {
         let dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
             return;
@@ -131,5 +131,5 @@ pub fn group_dist_dict_pairs_free(ndist: usize, set: &mut CAggSet) {
         }
         sift_host_free(dpairs);
         set.dstate.dpairs = ptr::null_mut();
-    }
+    };
 }

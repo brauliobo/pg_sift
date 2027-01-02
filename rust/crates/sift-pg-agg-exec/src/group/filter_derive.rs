@@ -13,8 +13,8 @@ use core::ptr;
 use sift_abi::handles::SiftAggGroup;
 use sift_agg_group::filter::{CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume};
 use sift_pg_base::zero::FromZeros;
-pub fn group_derive_init(g: &mut CSiftAggGroup) {
-    unsafe {
+crate::pg_safe_fns! {
+    pub group_derive_init(g: &mut CSiftAggGroup) => {
         let (g, spec) = {
             let spec = &*g.spec;
             (g, spec)
@@ -57,7 +57,7 @@ pub fn group_derive_init(g: &mut CSiftAggGroup) {
                 g.dclause[k] = 0;
             }
         }
-    }
+    };
 }
 pub fn sift_agg_group_set_filter_all_true(g: Option<&mut CSiftAggGroup>, mask: u64) {
     if let Some(g) = g {
@@ -161,8 +161,8 @@ pub unsafe extern "C" fn group_filter_use(
         group_filter_eval(g, bs, argvec);
     }
 }
-pub fn group_filter_take(g: &CSiftAggGroup, a: &CSiftAggCall, bs: &CSiftBatchSel, n_out: &mut u16) -> *const u64 {
-    unsafe {
+crate::pg_safe_fns! {
+    pub group_filter_take(g: &CSiftAggGroup, a: &CSiftAggCall, bs: &CSiftBatchSel, n_out: &mut u16) -> *const u64 => {
         let fclause = a.fclause;
         if fclause == 0 {
             *n_out = bs.n_active;
@@ -174,15 +174,13 @@ pub fn group_filter_take(g: &CSiftAggGroup, a: &CSiftAggCall, bs: &CSiftBatchSel
             *n_out = bitmap_popcount(&bits[..words]);
             bits.as_ptr()
         }
-    }
-}
-pub fn group_filter_free(g: &mut CSiftAggGroup) {
-    unsafe {
+    };
+    pub group_filter_free(g: &mut CSiftAggGroup) => {
         if !g.fmasks.is_null() {
             sift_fmasks_free(g.fmasks);
         }
         g.fmasks = ptr::null_mut();
-    }
+    };
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -215,11 +213,12 @@ pub(crate) unsafe fn bind_filters(
         Ok(clauses)
     }
 }
+crate::pg_safe_fns! {
 #[cfg(feature = "host-pg")]
-pub fn group_filter_init(g: &mut CSiftAggGroup) {
+    pub group_filter_init(g: &mut CSiftAggGroup) => {
     use crate::abi::pg_leaves::pwt_pg_entry;
     use crate::filter::pivot::sift_fmasks_create;
-    unsafe {
+    {
         pwt_pg_entry(|| {
             let sp = &*g.spec;
             g.nfilters = sp.nfilters;
@@ -232,6 +231,7 @@ pub fn group_filter_init(g: &mut CSiftAggGroup) {
             Ok(())
         });
     }
+};
 }
 #[cfg(feature = "host-pg")]
 pub extern "C" fn sift_agg_derived_eval(dv: &mut CSiftAggDerived, bs: &CSiftBatchSel) {

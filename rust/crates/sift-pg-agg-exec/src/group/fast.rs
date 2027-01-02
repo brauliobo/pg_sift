@@ -73,15 +73,17 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
     let cap = cur.max(4096).max(need.checked_next_power_of_two().unwrap_or(PG_MAX_ALLOC_SIZE)).min(PG_MAX_ALLOC_SIZE);
     Some(cap)
 }
+crate::pg_safe_fns! {
 #[cold]
 #[inline(never)]
-fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
+    batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> => {
     let new_cap = grow_cap(wb.cap, need).ok_or_else(|| {
         SiftError::limit("the keys of a batch of groups exceed MaxAllocSize", "Group by a shorter value.")
     })?;
-    wb.buf = unsafe { resize(wb.buf.cast(), new_cap)? }.cast();
+    wb.buf = { resize(wb.buf.cast(), new_cap)? }.cast();
     wb.cap = new_cap;
     Ok(())
+};
 }
 #[inline(always)]
 fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
@@ -200,12 +202,13 @@ fn upsert_strview_pass(
         Ok(())
     }
 }
+crate::pg_safe_fns! {
 #[inline(always)]
-fn write_len_bytes(b: &mut CSiftWideBatch, at: &mut usize, src: &[u8]) -> Result<(), SiftError> {
+    write_len_bytes(b: &mut CSiftWideBatch, at: &mut usize, src: &[u8]) -> Result<(), SiftError> => {
     let slen = src.len() as u32;
     let need = *at + 4 + src.len();
     batch_room(b, need)?;
-    unsafe {
+    {
         ptr::write_unaligned(b.buf.add(*at).cast::<u32>(), slen);
         if !src.is_empty() {
             sift_pg_base::guard::write_slice(b.buf.add(*at + 4), src);
@@ -213,17 +216,18 @@ fn write_len_bytes(b: &mut CSiftWideBatch, at: &mut usize, src: &[u8]) -> Result
     }
     *at = need;
     Ok(())
-}
+};
 #[inline(always)]
-fn append_meta_key(b: &mut CSiftWideBatch, at: &mut usize, v: &VecView<'_>, r: usize) -> Result<(), SiftError> {
+    append_meta_key(b: &mut CSiftWideBatch, at: &mut usize, v: &VecView<'_>, r: usize) -> Result<(), SiftError> => {
     if v.ty() == SVEC_DICT32 || v.ty() == SVEC_STRVIEW {
         return write_len_bytes(b, at, v.str_at(r));
     }
     let need = *at + 8;
     batch_room(b, need)?;
-    unsafe { ptr::write_unaligned(b.buf.add(*at).cast::<i64>(), v.int_at(r)) };
+    { ptr::write_unaligned(b.buf.add(*at).cast::<i64>(), v.int_at(r)) };
     *at = need;
     Ok(())
+};
 }
 pub unsafe fn wide_batch_build(
     b: &mut CSiftWideBatch,

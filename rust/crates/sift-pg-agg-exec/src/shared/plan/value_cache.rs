@@ -35,13 +35,15 @@ struct CacheSlot {
 }
 sift_pg_base::from_zeros!(CacheSlot);
 impl CacheSlot {
-    fn holds(&self, hash: u64, key: &ValueKey<'_>) -> bool {
+    crate::pg_safe_fns! {
+        holds(&self, hash: u64, key: &ValueKey<'_>) -> bool => {
         self.hash == hash
             && match key {
                 ValueKey::Int(v) => self.ikey == *v,
                 // SAFETY: `reserve` stored `text_len` bytes at `text`, in the context of the cache.
-                ValueKey::Text(b) => unsafe { opt_slice(self.text, self.text_len as usize) == *b },
+                ValueKey::Text(b) => { opt_slice(self.text, self.text_len as usize) == *b },
             }
+    };
     }
 }
 
@@ -90,13 +92,9 @@ impl<'a> ValueCache<'a> {
             disabled: false,
         })
     }
-    fn slots(&self) -> &[CacheSlot] {
-        // SAFETY: `slots` holds `cap` zeroed or written slots in the live context of the cache.
-        unsafe { opt_slice(self.slots, self.cap as usize) }
-    }
-    fn slots_mut(&mut self) -> &mut [CacheSlot] {
-        // SAFETY: as in `slots`, and `&mut self` is the only access to them.
-        unsafe { opt_slice_mut(self.slots, self.cap as usize) }
+    crate::pg_safe_fns! {
+        slots(&self) -> &[CacheSlot] => { opt_slice(self.slots, self.cap as usize) };
+        slots_mut(&mut self) -> &mut [CacheSlot] => { opt_slice_mut(self.slots, self.cap as usize) };
     }
     pub fn context(&self) -> McxtRef<'a> {
         self.cx
@@ -169,17 +167,19 @@ impl<'a> ValueCache<'a> {
         }
         slots[idx] = slot;
     }
-    fn grow(&mut self) -> Result<(), SiftError> {
+    crate::pg_safe_fns! {
+        grow(&mut self) -> Result<(), SiftError> => {
         let old_cap = self.cap as usize;
         let grown = self.cx.zeroed_slice(old_cap * 2)?.leak();
         for slot in self.slots().iter().filter(|s| s.hash != 0) {
             Self::place(grown, *slot);
         }
         // SAFETY: the old table came from the same context and is not used again.
-        unsafe { sift_host_free(self.slots) };
+        { sift_host_free(self.slots) };
         self.slots = grown.as_mut_ptr();
         self.cap *= 2;
         self.mem_bytes += old_cap * size_of::<CacheSlot>();
         Ok(())
+    };
     }
 }

@@ -103,27 +103,26 @@ impl<'a> StarRows<'a> {
     const fn rows(self) -> usize {
         if self.0.dense { self.0.dcap as usize } else { self.0.nrows as usize }
     }
+    crate::pg_safe_fns! {
     /// The first row of each key, by hash. Rows are 1-based and 0 is none. The dense form and a period have no heads.
     #[inline]
-    pub fn heads(self) -> &'a [u32] {
-        unsafe { star_slice(self.0.head, self.0.ht_cap as usize) }
-    }
+        pub heads(self) -> &'a [u32] => { star_slice(self.0.head, self.0.ht_cap as usize) };
     /// The next row of the same key, by row.
     #[inline]
-    pub fn links(self) -> &'a [u32] {
-        unsafe { star_slice(self.0.next, if self.0.dense { 0 } else { self.0.nrows as usize }) }
+        pub links(self) -> &'a [u32] => { star_slice(self.0.next, if self.0.dense { 0 } else { self.0.nrows as usize }) };
     }
     /// The row after `row` with the same key. Rows are 1-based and 0 is none.
     #[inline]
     pub fn next_row(self, row: u32) -> u32 {
         row.checked_sub(1).and_then(|at| self.links().get(at as usize)).copied().unwrap_or(0)
     }
+    crate::pg_safe_fns! {
     /// The first row whose integer keys are all `key`, 1-based, or 0.
-    pub fn find_int(self, key: i64) -> u32 {
+        pub find_int(self, key: i64) -> u32 => {
         let dim = self.0;
         if dim.dense {
             let slot = (key as u64).wrapping_sub(dim.dbase as u64);
-            let held = unsafe { star_slice(dim.dhas, self.rows().div_ceil(64)) };
+            let held = { star_slice(dim.dhas, self.rows().div_ceil(64)) };
             let holds = slot < u64::from(dim.dcap)
                 && held.get(slot as usize >> 6).is_some_and(|word| word >> (slot & 63) & 1 != 0);
             return if holds { slot as u32 + 1 } else { 0 };
@@ -132,6 +131,7 @@ impl<'a> StarRows<'a> {
         star_probe(self.heads(), keys.clone().map(|_| star_mix64(key as u64)), |row| {
             keys.clone().all(|k| self.key_is_int(k, row, key))
         })
+    };
     }
     /// Whether no two rows match the same key.
     pub fn keys_unique(self) -> bool {
@@ -144,10 +144,12 @@ impl<'a> StarRows<'a> {
     pub fn chain(self, row: u32) -> impl Iterator<Item = u32> + use<'a> {
         core::iter::successors(Some(row), move |&row| Some(self.next_row(row))).take_while(|&row| row != 0)
     }
+    crate::pg_safe_fns! {
     #[inline]
-    pub fn range_bounds(self) -> (&'a [i64], &'a [i64]) {
+        pub range_bounds(self) -> (&'a [i64], &'a [i64]) => {
         let ranges = self.0.nrng as usize;
-        unsafe { (star_slice(self.0.rng_lo, ranges), star_slice(self.0.rng_hi, ranges)) }
+        { (star_slice(self.0.rng_lo, ranges), star_slice(self.0.rng_hi, ranges)) }
+    };
     }
     /// Whether key `key` of `row` is `want`. The dense form keeps no keys.
     #[inline]
@@ -165,17 +167,13 @@ impl<'a> StarRows<'a> {
     const fn pay_col(self, pay: usize) -> usize {
         if self.0.dense { pay } else { self.0.shape.nkeys as usize + pay }
     }
+    crate::pg_safe_fns! {
     #[inline]
-    fn nulls(self, col: usize) -> &'a [u8] {
-        unsafe { opt_slice(self.0.null[col], self.rows()) }
-    }
+        nulls(self, col: usize) -> &'a [u8] => { opt_slice(self.0.null[col], self.rows()) };
     #[inline]
-    fn dense_nulls(self, pay: usize) -> &'a [u64] {
-        unsafe { opt_slice(self.0.dnull[pay], self.rows().div_ceil(64)) }
-    }
+        dense_nulls(self, pay: usize) -> &'a [u64] => { opt_slice(self.0.dnull[pay], self.rows().div_ceil(64)) };
     #[inline]
-    fn lens(self, col: usize) -> &'a [u32] {
-        unsafe { opt_slice(if self.0.dense { self.0.dlen[col] } else { self.0.len[col] }, self.rows()) }
+        lens(self, col: usize) -> &'a [u32] => { opt_slice(if self.0.dense { self.0.dlen[col] } else { self.0.len[col] }, self.rows()) };
     }
     #[inline]
     fn values<const N: usize>(self, col: usize) -> &'a [[u8; N]] {
@@ -183,9 +181,9 @@ impl<'a> StarRows<'a> {
             unsafe { opt_slice(if self.0.dense { self.0.dpay[col] } else { self.0.col[col].cast() }, self.rows() * N) };
         bytes.as_chunks().0
     }
+    crate::pg_safe_fns! {
     #[inline]
-    fn arena(self) -> &'a [u8] {
-        unsafe { opt_slice(self.0.arena.cast::<u8>(), self.0.arena_used as usize) }
+        arena(self) -> &'a [u8] => { opt_slice(self.0.arena.cast::<u8>(), self.0.arena_used as usize) };
     }
     #[inline]
     fn string(self, at: u64, len: u32) -> &'a [u8] {

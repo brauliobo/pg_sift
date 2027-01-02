@@ -64,16 +64,14 @@ impl<'a> VexprInput<'a> {
     pub(super) unsafe fn from_raw(raw: *const CSiftVexprIn) -> Result<Self, SiftError> {
         unsafe { raw.as_ref() }.map(Self).ok_or_else(|| SiftError::invariant("missing vexpr input"))
     }
+    crate::pg_safe_fns! {
     #[inline]
-    fn col(&self, idx: usize) -> CSiftVec {
-        unsafe { *self.0.cols.add(idx) }
-    }
+        col(&self, idx: usize) -> CSiftVec => { *self.0.cols.add(idx) };
     #[inline]
-    fn mask(&self, idx: usize, nw: usize) -> (Option<&'a [u64]>, &'a [u64]) {
-        unsafe {
+        mask(&self, idx: usize, nw: usize) -> (Option<&'a [u64]>, &'a [u64]) => {
             let m = &*self.0.masks.add(idx);
             ((!m.valid.is_null()).then(|| opt_slice(m.valid, nw)), opt_slice(m.bits, nw))
-        }
+        };
     }
 }
 /// C-ABI mirror of `SiftVexprOut`.
@@ -125,10 +123,9 @@ fn blend_lanes<T: Copy>(dst: &mut [T], src: &[T], mask: &[u64]) {
         }
     }
 }
+crate::pg_safe_fns! {
 #[inline]
-fn op_imm_scalars(op: &CSiftVecOp) -> (i64, usize, f64) {
-    // SAFETY: `imm_i64`, `value`, and `imm_f64` are plain scalar union fields.
-    unsafe { (op.imm.imm_i64, op.imm.value, op.imm.imm_f64) }
+    op_imm_scalars(op: &CSiftVecOp) -> (i64, usize, f64) => { (op.imm.imm_i64, op.imm.value, op.imm.imm_f64) };
 }
 #[repr(C)]
 pub(super) struct VexprExtReq {
@@ -162,12 +159,14 @@ impl CSiftVexprCtx {
     pub(super) fn batch_cxt(&self) -> *mut HostMemCtx {
         self.batch_cxt
     }
-    pub(super) fn reset_batch_cxt(&mut self) -> Result<(), SiftError> {
+    crate::pg_safe_fns! {
+        pub(super) reset_batch_cxt(&mut self) -> Result<(), SiftError> => {
         if !self.batch_cxt.is_null() {
             // SAFETY: `self.batch_cxt` is managed by this live context and C vector ops.
-            unsafe { sift_pg_base::pg::mcxt::host_mcxt_reset(self.batch_cxt)? };
+            { sift_pg_base::pg::mcxt::host_mcxt_reset(self.batch_cxt)? };
         }
         Ok(())
+    };
     }
     pub(super) fn build_ext_req(&mut self, op: &CSiftVecOp, run: &mut CSiftVexprRun, act: u32, n: u16) -> VexprExtReq {
         let (dst, oa) = (usize::from(op.dst), usize::from(op.a));
@@ -197,10 +196,9 @@ impl CSiftVexprCtx {
             n,
         }
     }
+    crate::pg_safe_fns! {
     #[inline]
-    fn reg_buf(&self, reg: usize) -> *mut u8 {
-        // SAFETY: `new_context`/`alloc_bufs` allocates `SIFT_VEXPR_MAX_REGS * self.reg_bytes` bytes.
-        unsafe { self.bufs.add(reg * self.reg_bytes) }
+        reg_buf(&self, reg: usize) -> *mut u8 => { self.bufs.add(reg * self.reg_bytes) };
     }
     #[inline]
     fn vec_parts(parts: CSiftVecParts) -> Result<CSiftVec, SiftError> {
@@ -235,20 +233,21 @@ impl CSiftVexprCtx {
         // SAFETY: `own_reg` backed `self.regs[reg]` with an exclusive owned slice of `self.bufs`.
         VecViewMut::with_len(&mut self.regs[reg], n)
     }
+    crate::pg_safe_fns! {
     /// Copies `dst`'s buffer into `self.scratch` when `a` (or optional `b`) aliases `dst`.
-    fn detach_alias(
+        detach_alias(
         &mut self,
         a: &mut CSiftVec,
         mut b: Option<&mut CSiftVec>,
         dst: usize,
         bytes: usize,
-    ) -> Result<(), SiftError> {
+    ) -> Result<(), SiftError> => {
         let dst_buf = self.reg_buf(dst).cast_const();
         let alias_a = ptr::eq(a.data_mut_ptr().cast_const(), dst_buf);
         let alias_b = b.as_ref().is_some_and(|bv| ptr::eq(bv.data_mut_ptr().cast_const(), dst_buf));
         if alias_a || alias_b {
             // SAFETY: `dst_buf` and `self.scratch` are disjoint owned buffers of at least `self.reg_bytes`.
-            unsafe { sift_pg_base::guard::copy_opt(dst_buf, self.scratch, bytes.min(self.reg_bytes)) };
+            { sift_pg_base::guard::copy_opt(dst_buf, self.scratch, bytes.min(self.reg_bytes)) };
             if alias_a {
                 *a = Self::vec_parts(CSiftVecParts { data: self.scratch, ..a.parts() })?;
             }
@@ -257,6 +256,7 @@ impl CSiftVexprCtx {
             }
         }
         Ok(())
+    };
     }
     fn put_nan(
         &mut self,
@@ -284,9 +284,10 @@ impl CSiftVexprCtx {
         self.regs[dst] = Self::vec_parts(CSiftVecParts { nan: self.nan[dst].as_ptr(), ..self.regs[dst].parts() })?;
         Ok(())
     }
-    fn alloc_bufs(&mut self, reg_bytes: usize) -> Result<(), SiftError> {
+    crate::pg_safe_fns! {
+        alloc_bufs(&mut self, reg_bytes: usize) -> Result<(), SiftError> => {
         // SAFETY: `self.cxt` is the live context from `new_context`; `bufs`/`scratch` were allocated in it.
-        unsafe {
+        {
             let bufs = allocate(self.cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, true)?.cast::<u8>();
             let scratch = match allocate(self.cxt, reg_bytes, 64, true) {
                 Ok(p) => p.cast::<u8>(),
@@ -304,6 +305,7 @@ impl CSiftVexprCtx {
             self.reg_bytes = reg_bytes;
         }
         Ok(())
+    };
     }
     pub(super) fn begin(&mut self, prog: &CSiftVexprProg, active: &[u64], n: u16) -> Result<CSiftVexprRun, SiftError> {
         if prog.wide && self.reg_bytes < REG_BYTES_WIDE {
@@ -361,12 +363,13 @@ impl CSiftVexprCtx {
         out.true_bits = if p.out_is_bool { self.m[idx].v.as_ptr() } else { ptr::null() };
         out.known_bits = if p.out_is_bool { self.m[idx].k.as_ptr() } else { ptr::null() };
     }
-    pub(super) fn step(
+    crate::pg_safe_fns! {
+        pub(super) step(
         &mut self,
         prog: &CSiftVexprProg,
         input: &VexprInput<'_>,
         r: &mut CSiftVexprRun,
-    ) -> Result<u32, SiftError> {
+    ) -> Result<u32, SiftError> => {
         let (n, n_usize, nw, tail) = (r.n, usize::from(r.n), r.nw, r.tail);
         while r.pc < prog.n_ops {
             let op = &prog.ops[r.pc as usize];
@@ -413,7 +416,7 @@ impl CSiftVexprCtx {
                     let a = self.regs[oa];
                     self.own_reg(dst, ty, op.scale, n)?;
                     // SAFETY: `a` holds `n_usize` elements of `ty` and `regs[dst]` is an owned buffer.
-                    let av = unsafe {
+                    let av = {
                         sift_pg_base::guard::copy_opt(
                             a.data_mut_ptr(),
                             self.regs[dst].data_mut_ptr(),
@@ -496,7 +499,7 @@ impl CSiftVexprCtx {
                     let a = self.regs[oa];
                     self.own_reg(dst, ty, op.scale, n)?;
                     // SAFETY: `a` holds `n_usize` elements; copy into `dst` when buffers differ, then scale in-place.
-                    unsafe {
+                    {
                         let av = VecView::with_len(&a, n_usize);
                         for w in 0..nw {
                             self.valid[dst][w] = vword(nw, tail, &av, w);
@@ -633,7 +636,7 @@ impl CSiftVexprCtx {
                     let in_v = self.regs[oa];
                     // SAFETY: `op.imm.set` is a live `CSiftInSet`; `in_v` holds `n_usize` elements.
                     let (set, in_view) =
-                        unsafe { (&*op.imm.set.cast::<CSiftInSet>(), VecView::with_len(&in_v, n_usize)) };
+                        { (&*op.imm.set.cast::<CSiftInSet>(), VecView::with_len(&in_v, n_usize)) };
                     let act_v = self.m[act].v;
                     let neg = (op.flags & VEXPR_FLAG_NOT_IN) != 0;
                     for (w, &aw) in act_v.iter().enumerate().take(nw) {
@@ -787,28 +790,29 @@ impl CSiftVexprCtx {
             }
         }
         Ok(VX_ACT_DONE)
+    };
     }
 }
-pub fn sift_rs_vexpr_ctx_new(cxt: McxtRef<'_>, out: &mut *mut CSiftVexprCtx, err: &mut SiftErrBuf) -> SiftStatus {
+crate::pg_safe_fns! {
+    pub sift_rs_vexpr_ctx_new(cxt: McxtRef<'_>, out: &mut *mut CSiftVexprCtx, err: &mut SiftErrBuf) -> SiftStatus => {
     match new_context(cxt) {
         Ok(ctx) => {
             *out = ctx;
             SiftStatus::Ok
         }
-        Err(e) => unsafe { crate::guard::write_error(err, &e) },
+        Err(e) => { crate::guard::write_error(err, &e) },
     }
-}
-pub(crate) fn new_context(cxt: McxtRef<'_>) -> Result<*mut CSiftVexprCtx, SiftError> {
+};
+    pub(crate) new_context(cxt: McxtRef<'_>) -> Result<*mut CSiftVexprCtx, SiftError> => {
     let cxt_p = cxt.as_ptr();
-    unsafe {
+    {
         let ctx = allocate(cxt_p, size_of::<CSiftVexprCtx>(), 64, true)?.cast::<CSiftVexprCtx>();
         (*ctx).cxt = cxt_p;
         (*ctx).alloc_bufs(REG_BYTES_NARROW).inspect_err(|_| sift_host_free(ctx))?;
         Ok(ctx)
     }
-}
-pub fn sift_rs_vexpr_ctx_free_mem(c: &mut CSiftVexprCtx) {
-    unsafe {
+};
+    pub sift_rs_vexpr_ctx_free_mem(c: &mut CSiftVexprCtx) => {
         for p in [&mut c.bufs, &mut c.scratch] {
             if !p.is_null() {
                 sift_host_free(*p);
@@ -816,5 +820,5 @@ pub fn sift_rs_vexpr_ctx_free_mem(c: &mut CSiftVexprCtx) {
             }
         }
         sift_host_free(ptr::from_mut(c));
-    }
+    };
 }

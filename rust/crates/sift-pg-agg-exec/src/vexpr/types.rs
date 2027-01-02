@@ -38,12 +38,14 @@ impl<'a> VexprNode<'a> {
     pub unsafe fn from_raw(ptr: *const CSiftVexprNode) -> Option<Self> {
         unsafe { ptr.as_ref() }.map(Self)
     }
-    pub fn arg(self, idx: usize) -> Option<Self> {
+    crate::pg_safe_fns! {
+        pub arg(self, idx: usize) -> Option<Self> => {
         if idx >= usize::from(self.0.nargs) {
             return None;
         }
         // SAFETY: `from_raw` guarantees reachable `args[..nargs]` are null or live for `'a`.
-        self.0.args.get(idx).and_then(|&p| unsafe { p.as_ref() }).map(Self)
+        self.0.args.get(idx).and_then(|&p| { p.as_ref() }).map(Self)
+    };
     }
 }
 impl Deref for VexprNode<'_> {
@@ -61,10 +63,9 @@ pub const fn is_bool_node(n: &CSiftVexprNode) -> bool {
         _ => false,
     }
 }
+crate::pg_safe_fns! {
 #[inline]
-pub fn limit_get(name: &'static CStr, def: i64) -> i64 {
-    // SAFETY: `name` is a static NUL-terminated C string.
-    unsafe { sift_host_limit_get(name.as_ptr(), def) }
+    pub limit_get(name: &'static CStr, def: i64) -> i64 => { sift_host_limit_get(name.as_ptr(), def) };
 }
 pub fn arity_ok(n: &CSiftVexprNode) -> bool {
     let (min, max) = match n.kind {

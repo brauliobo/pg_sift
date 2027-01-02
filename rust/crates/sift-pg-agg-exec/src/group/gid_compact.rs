@@ -33,7 +33,8 @@ fn update_float(state: &[Cell<u64>; 4], change: impl FnOnce(&mut Acc)) {
     change(&mut acc);
     state.iter().zip(acc.words()).for_each(|(cell, word)| cell.set(word));
 }
-pub(crate) fn sift_rs_group_compact_gid_fold(
+crate::pg_safe_fns! {
+    pub(crate) sift_rs_group_compact_gid_fold(
     c: &mut CompactGroups,
     g: &CSiftAggGroup,
     slots: &[usize],
@@ -41,8 +42,7 @@ pub(crate) fn sift_rs_group_compact_gid_fold(
     gid_buf: &mut [u32; VEC_LEN],
     uniq_buf: &mut [usize; VEC_LEN],
     fallback: &mut [usize],
-) -> Result<usize, SiftError> {
-    unsafe {
+) -> Result<usize, SiftError> => {
         let n = slots.len() as u16;
         let words = Cell::from_mut(c.table.words_mut()).as_slice_of_cells();
         let gsel = g.sel.as_ptr();
@@ -200,5 +200,5 @@ pub(crate) fn sift_rs_group_compact_gid_fold(
             }
         }
         Ok(n_fb)
-    }
+    };
 }

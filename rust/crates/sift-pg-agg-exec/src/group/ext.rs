@@ -86,15 +86,16 @@ pub unsafe fn group_sum_f64_batch(a: &mut Acc, v: *const f64, mask: *const u64, 
         true
     }
 }
+crate::pg_safe_fns! {
 #[inline]
-fn mom_add(acc: &mut Acc, x: f64, fused: bool) {
+    mom_add(acc: &mut Acc, x: f64, fused: bool) => {
     let n0 = acc.n as f64;
     let n = n0 + 1.0;
     let cur_sx = f64::from_bits(acc.v0);
     let mut cur_sxx = f64::from_bits(acc.v1 as u64);
     let sx = cur_sx + x;
     if acc.n > 0 {
-        let tmp = if fused { unsafe { fma(x, n, -sx) } } else { (x * n) - sx };
+        let tmp = if fused { { fma(x, n, -sx) } } else { (x * n) - sx };
         cur_sxx += tmp * tmp / (n * n0);
         if sx.is_infinite() || cur_sxx.is_infinite() {
             if !cur_sx.is_infinite() && !x.is_infinite() {
@@ -108,6 +109,7 @@ fn mom_add(acc: &mut Acc, x: f64, fused: bool) {
     acc.v0 = sx.to_bits();
     acc.v1 = cur_sxx.to_bits() as i64;
     acc.n += 1;
+};
 }
 #[inline]
 fn mom_merge(d: &mut Acc, s: &Acc) {
@@ -179,17 +181,18 @@ unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
         }
     }
 }
+crate::pg_safe_fns! {
 #[inline]
-fn tslot_bytes(s: &Acc) -> &[u8] {
+    tslot_bytes(s: &Acc) -> &[u8] => {
     let mut len = 0u32;
-    unsafe {
+    {
         let ptr_b = crate::abi::inline::sift_tslot_bytes(ptr::from_ref(s).cast(), &raw mut len);
         opt_slice(ptr_b.cast(), len as usize)
     }
-}
-fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), SiftError> {
+};
+    tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), SiftError> => {
     let (p, len) = (bytes.as_ptr(), bytes.len());
-    unsafe {
+    {
         let room = ((s.aux as u64) >> 8) as usize;
         if len <= SIFT_TSLOT_INLINE_MAX {
             if room > 0 {
@@ -215,6 +218,7 @@ fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), S
         s.v1 = len as i64;
         Ok(())
     }
+};
 }
 fn tslot_offer(ar: &mut CSiftTextArena, s: &mut Acc, is_min: bool, bytes: &[u8]) -> Result<(), SiftError> {
     if s.n > 0 {
@@ -277,14 +281,14 @@ unsafe fn string_append(
         Ok(())
     }
 }
-pub fn fold_row(
+crate::pg_safe_fns! {
+    pub fold_row(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     acc: &mut Acc,
     v: &CSiftVec,
     r: u16,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let (kind, ru) = (a.kind, usize::from(r));
         match kind {
             SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
@@ -327,7 +331,7 @@ pub fn fold_row(
                 }
             }
         }
-    }
+    };
 }
 pub unsafe fn sift_rs_group_ext_plain(
     g: &mut CSiftAggGroup,
@@ -349,17 +353,18 @@ pub unsafe fn sift_rs_group_ext_plain(
         status(batch, err)
     }
 }
-pub(crate) fn group_ext_merge_text(
+crate::pg_safe_fns! {
+    pub(crate) group_ext_merge_text(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     d: &mut Acc,
     s: &Acc,
     bytes: &[u8],
-) -> Result<(), SiftError> {
+) -> Result<(), SiftError> => {
     if s.n == 0 {
         return Ok(());
     }
-    unsafe {
+    {
         if a.kind == SAGG_STRING_AGG {
             string_append(ar, d, a.sep.cast(), bytes, s.n)
         } else {
@@ -368,6 +373,7 @@ pub(crate) fn group_ext_merge_text(
             Ok(())
         }
     }
+};
 }
 pub unsafe fn sift_rs_group_ext_merge(
     g: &mut CSiftAggGroup,

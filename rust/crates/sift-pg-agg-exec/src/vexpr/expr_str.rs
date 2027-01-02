@@ -46,14 +46,16 @@ pub unsafe fn sift_vx_out_init_sized(
     }
     Ok(())
 }
-fn init_output(o: &mut CSiftVxOut, cx: Option<&HostMemCtx>, elem_bytes: usize) -> Result<(), sift_host::SiftError> {
-    unsafe {
+crate::pg_safe_fns! {
+    init_output(o: &mut CSiftVxOut, cx: Option<&HostMemCtx>, elem_bytes: usize) -> Result<(), sift_host::SiftError> => {
+    {
         sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(o).cast::<u8>(), size_of::<CSiftVxOut>()).fill(0);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
         let cx_ptr = cx.map_or(core::ptr::null_mut(), |c| core::ptr::from_ref(c).cast_mut());
         o.data = palloc_aligned_in_checked(cx_ptr, total, VEC_ALIGN, true)?.cast();
     };
     Ok(())
+};
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCtx) {
@@ -63,11 +65,12 @@ pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCt
         }
     }
 }
+crate::pg_safe_fns! {
 #[inline]
-fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
+    make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) => {
     let valid_ptr = o.valid.as_mut_ptr();
     // SAFETY: `o.data` and `o.valid` are initialized for `n_raw` lanes by `sift_vx_out_init_sized`.
-    o.vec = unsafe {
+    o.vec = {
         sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             data: o.data,
             valid: valid_ptr,
@@ -78,6 +81,7 @@ fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
             ..Default::default()
         }))
     };
+};
 }
 macro_rules! with_int_col {
     ($v:expr, |$get:ident| $body:expr) => {

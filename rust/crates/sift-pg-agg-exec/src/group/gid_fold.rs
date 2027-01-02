@@ -58,7 +58,8 @@ pub(crate) unsafe fn sum_groups<V: Copy + Into<i64>>(
 ) {
     unsafe { fold_groups(acc, gid, sel, n, |sum, row| sum.wrapping_add((*values.add(row)).into())) };
 }
-pub(super) fn gid_compute_minmax(
+crate::pg_safe_fns! {
+    pub(super) gid_compute_minmax(
     v: &CSiftVec,
     fmn: &mut [f64],
     fmx: &mut [f64],
@@ -66,8 +67,8 @@ pub(super) fn gid_compute_minmax(
     imx: &mut [i64],
     gid_by_row: &[u32],
     sel_use: &[u16],
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
+    {
         match SvecPtr::from_vec(v) {
             Some(SvecPtr::F64(data)) => {
                 fmn.fill(f64::INFINITY);
@@ -101,6 +102,7 @@ pub(super) fn gid_compute_minmax(
         }
     }
     Ok(())
+};
 }
 #[inline]
 pub fn gid_compact_sel(rows: &[u16], m0: Option<&[u64]>, m1: Option<&[u64]>, out: &mut [u16]) -> u16 {
@@ -129,14 +131,15 @@ pub fn gid_compact_sel(rows: &[u16], m0: Option<&[u64]>, m1: Option<&[u64]>, out
     }
     nv as u16
 }
-pub(super) fn gid_sum_i128(
+crate::pg_safe_fns! {
+    pub(super) gid_sum_i128(
     sum: &mut [CSiftI128],
     v: &CSiftVec,
     gid_by_row: &[u32],
     sel: &[u16],
-) -> Result<(), SiftError> {
+) -> Result<(), SiftError> => {
     let nv = sel.len() as u16;
-    unsafe {
+    {
         match SvecPtr::from_vec(v) {
             Some(SvecPtr::I32(data)) => {
                 let mut sum64 = [0i64; VEC_LEN];
@@ -154,6 +157,7 @@ pub(super) fn gid_sum_i128(
         }
     }
     Ok(())
+};
 }
 #[inline]
 pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) -> *mut u8 {
@@ -172,7 +176,8 @@ pub(crate) unsafe fn set_slot_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
         }
     }
 }
-fn gid_fold_fallback_or_count_star(
+crate::pg_safe_fns! {
+    gid_fold_fallback_or_count_star(
     set: &CAggSet,
     gslots: &[*mut CSiftAggSlot64],
     j: usize,
@@ -181,8 +186,7 @@ fn gid_fold_fallback_or_count_star(
     off: usize,
     fb_out: &mut [CSliceFoldFallback],
     n_fb: &mut usize,
-) {
-    unsafe {
+) => {
         if kind == SAGG_COUNT_STAR && fclause == 0 {
             for &slot in gslots {
                 let acc = &mut *set_slot_ext(set, slot).add(off).cast::<Acc>();
@@ -195,17 +199,15 @@ fn gid_fold_fallback_or_count_star(
                 CSliceFoldFallback { agg_idx: j as i32, kind: u8::from(agg_is_gen(kind)), fc: 0, vbits: ptr::null() };
             *n_fb += 1;
         }
-    }
-}
+    };
 #[inline(never)]
-fn gid_fold_slice_noscratch(
+    gid_fold_slice_noscratch(
     g: &CSiftAggGroup,
     set: &CAggSet,
     n: u16,
     dist_tiers: bool,
     fb_out: &mut [CSliceFoldFallback],
-) -> usize {
-    unsafe {
+) -> usize => {
         let spec = &*g.spec;
         let (naggs, aggs, offs) = (spec.calls.len(), spec.calls.as_ptr(), g.off);
         let gslots = &g.slots[..usize::from(n)];
@@ -230,7 +232,7 @@ fn gid_fold_slice_noscratch(
             );
         }
         n_fb
-    }
+    };
 }
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]

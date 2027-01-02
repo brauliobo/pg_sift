@@ -112,14 +112,10 @@ impl CAggSet {
     pub const fn is_compact(&self) -> bool {
         !self.cmp.is_null()
     }
+    crate::pg_safe_fns! {
     /// The compact table that the set has until something comes that it cannot hold.
-    pub fn compact(&self) -> Option<&CompactGroups> {
-        // SAFETY: `own_compact` was promised a table that this set owns.
-        unsafe { self.cmp.cast::<CompactGroups>().as_ref() }
-    }
-    pub fn compact_mut(&mut self) -> Option<&mut CompactGroups> {
-        // SAFETY: as in `compact`.
-        unsafe { self.cmp.cast::<CompactGroups>().as_mut() }
+        pub compact(&self) -> Option<&CompactGroups> => { self.cmp.cast::<CompactGroups>().as_ref() };
+        pub compact_mut(&mut self) -> Option<&mut CompactGroups> => { self.cmp.cast::<CompactGroups>().as_mut() };
     }
     /// # Safety
     /// `groups` is NULL or a table that nothing else refers to; it lives until [`take_compact`](Self::take_compact).
@@ -238,16 +234,12 @@ impl CSiftAggGroup {
     pub const fn nsets(&self) -> c_int {
         self.nsets
     }
+    crate::pg_safe_fns! {
     /// The grouping sets.
     #[inline]
-    pub fn sets(&self) -> &[CAggSet] {
-        // SAFETY: `own_sets` got the array.
-        unsafe { opt_slice(self.set, self.nsets.max(0) as usize) }
-    }
+        pub sets(&self) -> &[CAggSet] => { opt_slice(self.set, self.nsets.max(0) as usize) };
     #[inline]
-    pub fn sets_mut(&mut self) -> &mut [CAggSet] {
-        // SAFETY: as in `sets`, and the group is borrowed for writing.
-        unsafe { opt_slice_mut(self.set, self.nsets.max(0) as usize) }
+        pub sets_mut(&mut self) -> &mut [CAggSet] => { opt_slice_mut(self.set, self.nsets.max(0) as usize) };
     }
     /// The address of a set, for a writer that uses the group beside it. Valid as long as the group.
     #[inline]
@@ -263,11 +255,10 @@ impl CSiftAggGroup {
     pub const fn ndist(&self) -> c_int {
         self.ndist
     }
+    crate::pg_safe_fns! {
     /// The aggregate of each distinct slot.
     #[inline]
-    pub fn daggs(&self) -> &[c_int] {
-        // SAFETY: `own_daggs` got the array.
-        unsafe { opt_slice(self.dagg, self.ndist.max(0) as usize) }
+        pub daggs(&self) -> &[c_int] => { opt_slice(self.dagg, self.ndist.max(0) as usize) };
     }
     /// # Safety
     /// `dagg` has `n` initialized values that live as long as the group and belong to it alone.
@@ -285,11 +276,10 @@ impl CSiftAggGroup {
         let plan = self.fused_plan;
         unsafe { run(self, &*plan.add(f as usize)) }
     }
+    crate::pg_safe_fns! {
     /// The groups of distinct counts that share a column.
     #[inline]
-    pub fn fused_groups(&self) -> &[CAggFusedGroup] {
-        // SAFETY: `own_fused_groups` got the array.
-        unsafe { opt_slice(self.fused_plan, self.nfused.max(0) as usize) }
+        pub fused_groups(&self) -> &[CAggFusedGroup] => { opt_slice(self.fused_plan, self.nfused.max(0) as usize) };
     }
     /// # Safety
     /// `plan` has `n` initialized values that live as long as the group and belong to it alone.

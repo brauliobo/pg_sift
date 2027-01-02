@@ -117,6 +117,7 @@
 8	fn	array_query_finish
 29	fn	asof_plan_path
 4	fn	ast_type_layout
+8	fn	attr_col_ok
 4	fn	attribute_layout
 5	fn	begin_contexts
 2	fn	begin_final_call

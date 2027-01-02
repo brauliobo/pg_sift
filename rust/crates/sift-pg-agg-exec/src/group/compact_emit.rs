@@ -43,14 +43,15 @@ pub fn compact_key(c: &CompactGroups, at: usize, i: usize) -> Option<i64> {
 pub fn compact_text(c: &CompactGroups, at: usize, id: i64) -> &[u8] {
     if c.table.layout.strm { c.table.own_text(at) } else { c.table.text(id as u32) }
 }
-pub(crate) fn compact_upsert(
+crate::pg_safe_fns! {
+    pub(crate) compact_upsert(
     g: &mut CSiftAggGroup,
     set: &mut CAggSet,
     c: &CompactGroups,
     at: usize,
-) -> Result<*mut CSiftAggSlot64, sift_host::SiftError> {
+) -> Result<*mut CSiftAggSlot64, sift_host::SiftError> => {
     use crate::hash::table::{reserve, upsert_batch};
-    unsafe {
+    {
         let ht = &mut set.ht;
         reserve(ht, 1)?;
         let Some(text_key) = c.text_key else {
@@ -78,16 +79,17 @@ pub(crate) fn compact_upsert(
         }
         crate::spill::group::insert_wide(ht, buf, nulls)
     }
+};
 }
 pub fn group_compact_bytes(set: &CAggSet) -> u64 {
     set.compact().map_or(0, CompactGroups::bytes)
 }
-pub fn group_compact_free(set: &mut CAggSet) {
-    unsafe {
+crate::pg_safe_fns! {
+    pub group_compact_free(set: &mut CAggSet) => {
         let groups = set.take_compact();
         if let Some(c) = groups.as_mut() {
             c.free();
             sift_host_free(groups);
         }
-    }
+    };
 }

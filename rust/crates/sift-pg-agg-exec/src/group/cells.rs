@@ -49,14 +49,16 @@ pub unsafe extern "C" fn sift_agg_group_takes_cells(g: *const CSiftAggGroup) -> 
     !unsafe { (*g).frozen }
 }
 
-pub fn sift_rs_group_table_only(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> {
-    unsafe {
+crate::pg_safe_fns! {
+    pub sift_rs_group_table_only(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> => {
+    {
         let set = g.set_ptr(index.ordinal() as usize);
         (*set).ht.set_lock_at(0);
         crate::leaf::first_cells::sift_r3_cells_table_only_pg(g, index)?;
         (*set).cmp_off = true;
     }
     Ok(())
+};
 }
 
 pub(super) unsafe fn dist_nan(
@@ -112,23 +114,21 @@ enum ExtLoc<'a> {
 }
 
 impl<'a> ExtLoc<'a> {
+    crate::pg_safe_fns! {
     #[inline(always)]
-    fn resolve(set: &'a CAggSet) -> Self {
+        resolve(set: &'a CAggSet) -> Self => {
         if set.nk == 0 {
             return Self::Plain(set.plain);
         }
         // SAFETY: the set owns its two-level table.
-        match unsafe { set.tlht.cast::<CSiftTwoLevelHT>().as_ref() } {
+        match { set.tlht.cast::<CSiftTwoLevelHT>().as_ref() } {
             Some(t) if t.two_level => Self::TwoLevel(&t.buckets),
             Some(t) => Self::Table(&t.single),
             None => Self::Table(&set.ht),
         }
-    }
-
+    };
     #[inline(always)]
-    fn fill_ext_ptrs(&self, slots: &[*mut CSiftAggSlot64], out: &mut [MaybeUninit<*mut u8>; VEC_LEN]) {
-        // SAFETY: the slots are those of the rows of this batch, and it adds no more groups.
-        unsafe {
+        fill_ext_ptrs(&self, slots: &[*mut CSiftAggSlot64], out: &mut [MaybeUninit<*mut u8>; VEC_LEN]) => {
             match self {
                 Self::Plain(_) => {}
                 Self::Table(table) => {
@@ -142,7 +142,7 @@ impl<'a> ExtLoc<'a> {
                     }
                 }
             }
-        }
+        };
     }
 }
 
@@ -355,15 +355,16 @@ enum ChunkKind<'a> {
     },
 }
 
-fn cells_for_chunks(
+crate::pg_safe_fns! {
+    cells_for_chunks(
     g: &mut CSiftAggGroup,
     index: SetIndex,
     bs: &CSiftBatchSel,
     keyvec: &[Option<&CSiftVec>],
     kind: &ChunkKind<'_>,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), sift_host::SiftError> => {
     // SAFETY: runs `group_table_only` and processes selection in budget-safe chunks.
-    unsafe {
+    {
         let set = g.set_ptr(index.ordinal() as usize);
         let n = mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
         let row_cap = group_batch_chunk_cap(g);
@@ -404,6 +405,7 @@ fn cells_for_chunks(
         }
     }
     Ok(())
+};
 }
 
 /// Rust entrypoint for `sift_agg_group_merge_cells` / `update_cells` / `update_cells_prov`.
@@ -421,12 +423,12 @@ struct CellsUpdateInnerArgs<'a> {
     dist_aggs: &'a [i32],
 }
 
-fn cells_update_inner(
+crate::pg_safe_fns! {
+    cells_update_inner(
     CellsUpdateInnerArgs { g, bs, keyvec, argvec, acc, eval_fclause_mask, agg_mode, dist_aggs }: CellsUpdateInnerArgs<
         '_,
     >,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         if g.frozen {
             return Err(sift_host::SiftError::invariant(
                 "cells reached a table that sends the rows of its other groups away",
@@ -503,7 +505,7 @@ fn cells_update_inner(
         }
         (*g).codes_in_flight = false;
         sift_r3_cells_leave_pg(&mut *g, _mcxt)
-    }
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -555,12 +557,13 @@ pub struct SiftRsCellsUpdateWithDistArgs<'a> {
     pub err: *mut SiftErrBuf,
 }
 
+crate::pg_safe_fns! {
 /// Fused entrypoint that updates both regular cell accumulators and scalar distinct
 /// aggregates using a single group hash lookup per batch chunk.
 ///
 /// # Safety
 /// `g`, `bs_in`, `keyvec`, `acc`, `dist_aggs_ptr`, `dist_argvec`, `err` must be valid.
-pub fn sift_rs_cells_update_with_dist(
+    pub sift_rs_cells_update_with_dist(
     SiftRsCellsUpdateWithDistArgs {
         g,
         bs_in,
@@ -571,8 +574,7 @@ pub fn sift_rs_cells_update_with_dist(
         dist_argvec,
         err,
     }: SiftRsCellsUpdateWithDistArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+) -> SiftStatus => {
         let dist_aggs = crate::guard::opt_slice(dist_aggs_ptr, ndist_aggs.max(0) as usize);
         crate::common::status(
             cells_update_inner(CellsUpdateInnerArgs {
@@ -587,7 +589,7 @@ pub fn sift_rs_cells_update_with_dist(
             }),
             err,
         )
-    }
+    };
 }
 /// Rust entrypoint for `sift_agg_group_update_dist_cells` / `_prov` / `_batch` / `merge_dist`.
 ///
