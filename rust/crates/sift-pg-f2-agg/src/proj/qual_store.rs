@@ -148,8 +148,10 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(rel: &HostRel, s: *mut c_void) -> Re
         let natts = store.natts;
         let att_first = opt_slice(store.att_first, natts.max(0) as usize + 1);
         let tc0 = store.spec.time_cols[0] as i16;
-        for i in 0..n.max(0) as usize {
-            let sp = specs.items.as_ptr().add(i).read();
+        let nu = n.max(0) as usize;
+        let items = opt_slice(specs.items.as_ptr(), nu);
+        let scopes_sl = opt_slice_mut(scopes.cast::<sift_pg_table::common::CScopeDecl>(), nu);
+        for (i, &sp) in items.iter().enumerate() {
             let fk: *const c_char = (&*sp).fk;
             let att = if fk.is_null() {
                 0
@@ -169,11 +171,11 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(rel: &HostRel, s: *mut c_void) -> Re
                 .unwrap_or_default();
                 return pg_try(|eb| f2_err_msg(ERRCODE_UNDEFINED_COLUMN, &msg, eb));
             }
-            scopes.cast::<sift_pg_table::common::CScopeDecl>().add(i).write(sift_pg_table::common::CScopeDecl {
+            scopes_sl[i] = sift_pg_table::common::CScopeDecl {
                 spec: sp.cast(),
                 member_leaf: member,
                 time_leaf: i32::from(tc0) - 1,
-            });
+            };
         }
         store.nscopes = n;
         Ok(())
@@ -259,8 +261,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: &HostRel, s: *mut c_void) -> R
             call_eb(|eb| f2_palloc_in(ptr::null_mut(), ncols.max(1) as usize * 8, false, eb))?.cast::<*const c_char>();
         cp.cast::<*mut c_void>().write(pol);
         let names_sl = opt_slice_mut(names, ncu);
-        let sch_cols = opt_slice(schema.cols_ptr(), ncu);
-        for (dst, col) in names_sl.iter_mut().zip(sch_cols.iter()) {
+        for (dst, col) in names_sl.iter_mut().zip(schema.cols()) {
             *dst = col.name;
         }
         let mut cc_def = [0u8; 8];
@@ -309,42 +310,46 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: &HostRel, s: *mut c_void) -> R
             let option = call_eb(|eb| f2_pstrdup(cx.cast(), skip_opt.cast(), eb))?;
             sp.cast::<SkipPolicy>().write(SkipPolicy { source: option.cast(), decl });
             let att_first = store.att_first;
-            let mut p = skip_opt.cast::<u8>();
+            let bytes = sift_pg_base::cstr::cstr_bytes(skip_opt);
+            let mut pos = 0usize;
             let mut any = false;
-            while *p != 0 {
-                while (*p).is_ascii_whitespace() || *p == b',' {
-                    p = p.add(1);
+            while pos < bytes.len() {
+                while pos < bytes.len() && (bytes[pos].is_ascii_whitespace() || bytes[pos] == b',') {
+                    pos += 1;
                 }
-                if *p == 0 {
+                if pos >= bytes.len() {
                     break;
                 }
-                let (ns, nl) = if *p == b'"' {
-                    p = p.add(1);
-                    let start = p;
-                    while *p != 0 && *p != b'"' {
-                        p = p.add(1);
+                let needle = if bytes[pos] == b'"' {
+                    pos += 1;
+                    let start = pos;
+                    while pos < bytes.len() && bytes[pos] != b'"' {
+                        pos += 1;
                     }
-                    let len = p.offset_from(start) as usize;
-                    if *p == b'"' {
-                        p = p.add(1);
+                    let slice = &bytes[start..pos];
+                    if pos < bytes.len() && bytes[pos] == b'"' {
+                        pos += 1;
                     }
-                    (start, len)
+                    slice
                 } else {
-                    let start = p;
-                    while *p != 0 && *p != b':' && *p != b',' && !(*p).is_ascii_whitespace() {
-                        p = p.add(1);
+                    let start = pos;
+                    while pos < bytes.len()
+                        && bytes[pos] != b':'
+                        && bytes[pos] != b','
+                        && !bytes[pos].is_ascii_whitespace()
+                    {
+                        pos += 1;
                     }
-                    (start, p.offset_from(start) as usize)
+                    &bytes[start..pos]
                 };
-                let mut p_mut = p.cast::<c_char>();
+                let mut p_mut = bytes[pos..].as_ptr().cast::<c_char>();
                 let mut tr = expr::F2AsSkipDecl { declaration: (&raw mut p_mut).cast(), ..Default::default() };
                 pg_try(|eb| sift_f2as_skip_decl(&mut tr, eb))?;
-                p = p_mut.cast::<u8>();
+                pos = (p_mut.cast::<u8>().addr()).saturating_sub(bytes.as_ptr().addr()).min(bytes.len());
                 let fl = tr.count as u8;
-                if fl == 0 || nl == 0 {
+                if fl == 0 || needle.is_empty() {
                     continue;
                 }
-                let needle = sift_pg_base::guard::opt_slice(ns, nl);
                 let td_n = if natts > 0 {
                     crate::scan::zones_dyn::attribute(desc.cast::<sift_abi::PgTupleDesc>().as_ref(), 0)?.columns
                 } else {

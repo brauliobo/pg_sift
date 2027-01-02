@@ -80,7 +80,8 @@ crate::scan::pg_safe_fns! {
             let cu = code as usize;
             let offs = opt_slice(dict.off, cu + 2);
             let (off0, off1) = (offs.get(cu).copied().unwrap_or(0) as usize, offs.get(cu + 1).copied().unwrap_or(0) as usize);
-            return make_str_view(dict.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32);
+            let bytes = &opt_slice(dict.bytes.cast::<u8>(), off1)[off0..];
+            return make_str_view(bytes.as_ptr(), bytes.len() as u32);
         }
         if table && r.tag == SIFT_COLTAG_WIDE_BLOB {
             let mut len = 0u32;
@@ -128,8 +129,8 @@ fn fill_exceptions_impl(
         let read_again = &mut s.read_again;
         let cr = &mut s.cols[col_idx];
         let ms = mask;
-        let xpays = opt_slice(cv.xpay.add(off), n);
-        let xplens = opt_slice(cv.xplen.add(off), n);
+        let xpays = &opt_slice(cv.xpay, off + n)[off..];
+        let xplens = &opt_slice(cv.xplen, off + n)[off..];
         if cr.cls == SAGG_C_I64 && !cr.jint {
             for i in 0..n {
                 if !is_exception(cv, off + i) || ((ms.get(i >> 6).copied().unwrap_or(0) >> (i & 63)) & 1) == 0 {
@@ -221,7 +222,7 @@ fn fill_col_impl(
                 fill_typed_vec(
                     cx,
                     cr,
-                    opt_slice(cv.f.add(off).cast::<core::mem::MaybeUninit<f64>>(), n),
+                    &opt_slice(cv.f.cast::<core::mem::MaybeUninit<f64>>(), off + n)[off..],
                     SVEC_F64,
                     can_borrow,
                 )?;
@@ -244,7 +245,7 @@ fn fill_col_impl(
                     fill_typed_vec(
                         cx,
                         cr,
-                        opt_slice(cv.dcode.add(off).cast::<core::mem::MaybeUninit<u32>>(), n),
+                        &opt_slice(cv.dcode.cast::<core::mem::MaybeUninit<u32>>(), off + n)[off..],
                         SVEC_DICT32,
                         can_borrow,
                     )?;
@@ -259,8 +260,7 @@ fn fill_col_impl(
                     let out_ptr: *mut CSiftStrView = buf.as_ptr().cast();
                     let out = opt_slice_mut(out_ptr, n);
                     if cv.kind == SIFT_CELL_INT {
-                        let iv = opt_slice(cv.i.add(off), n);
-                        for (dst, &val) in out.iter_mut().zip(iv.iter()) {
+                        for (dst, &val) in out.iter_mut().zip(win.i.iter()) {
                             let bytes = if val != 0 { TRUE_BYTES } else { FALSE_BYTES };
                             *dst = make_str_view(bytes.as_ptr(), bytes.len() as u32);
                         }
@@ -290,7 +290,7 @@ fn fill_col_impl(
                 fill_typed_vec(
                     cx,
                     cr,
-                    opt_slice(cv.i.add(off).cast::<core::mem::MaybeUninit<i64>>(), n),
+                    &opt_slice(cv.i.cast::<core::mem::MaybeUninit<i64>>(), off + n)[off..],
                     SVEC_I64,
                     can_borrow,
                 )?;
@@ -425,7 +425,12 @@ pub(crate) fn visit_source_columns(
             visit_source_columns(cols, derived, ptr::from_ref(&prefix.out_vec).addr(), visit);
         }
         let conditions = (*dv.d.cast::<CSiftAggDerive>()).ncond.clamp(0, 4) as usize;
-        let inputs = if dv.pg.is_null() { 0 } else { ptr::read_unaligned(dv.pg.add(64).cast::<c_int>()).clamp(0, 256) };
+        let inputs = if dv.pg.is_null() {
+            0
+        } else {
+            let b: [u8; 4] = opt_slice(dv.pg, 68)[64..68].try_into().unwrap_or([0; 4]);
+            c_int::from_ne_bytes(b).clamp(0, 256)
+        };
         for &input in dv.cond[..conditions].iter().chain(&dv.pgin[..inputs as usize]) {
             visit_source_columns(cols, derived, input.addr(), visit);
         }

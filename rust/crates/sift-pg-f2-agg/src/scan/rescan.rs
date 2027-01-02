@@ -98,24 +98,20 @@ fn rescan_part_drop(mut pin: PartPin) -> Result<(), SiftError> {
 }
 crate::scan::pg_safe_fns! {
     col_at(c: &RcCol, r: usize) -> i64 => {
-    {
         if c.wide {
-            core::ptr::read_unaligned(c.v.cast::<i64>().add(r))
+            opt_slice(c.v.cast::<i64>(), r + 1)[r]
         } else {
-            i64::from(core::ptr::read_unaligned(c.v.cast::<i32>().add(r)))
+            i64::from(opt_slice(c.v.cast::<i32>(), r + 1)[r])
         }
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     tid_at(gr: &RcGranule, r: usize) -> u64 => {
-    {
         if gr.tid_wide {
-            core::ptr::read_unaligned(gr.tid.cast::<u64>().add(r))
+            opt_slice(gr.tid.cast::<u64>(), r + 1)[r]
         } else {
-            gr.tid_base.wrapping_add(u64::from(core::ptr::read_unaligned(gr.tid.cast::<u32>().add(r))))
+            gr.tid_base.wrapping_add(u64::from(opt_slice(gr.tid.cast::<u32>(), r + 1)[r]))
         }
-    }
     };
 }
 #[inline]
@@ -175,8 +171,8 @@ fn keep_wide_or_narrow<W: Copy, N: Copy>(
             p.cast()
         } else {
             let p = alloc_typed_in::<N>(cx.as_ptr(), src.len(), false)?;
-            for (i, &val) in src.iter().enumerate() {
-                p.add(i).write(narrow(val));
+            for (dst, &val) in opt_slice_mut(p, src.len()).iter_mut().zip(src) {
+                *dst = narrow(val);
             }
             p.cast()
         };

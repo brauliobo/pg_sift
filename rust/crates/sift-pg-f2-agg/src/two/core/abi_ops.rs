@@ -215,34 +215,31 @@ pub fn apply_lookup_cert(
         apply_lookup_stamp_pair(&r.lookup_stamp, entity_stamp, lookup_stamp, led_r.is_none());
     }
 }
-crate::scan::pg_safe_fns! {
-    pub vstr_make(bytes: &[u8]) -> CTwoKeyValue => {
-    let mut kv = CTwoKeyValue::default();
+pub fn vstr_make(bytes: &[u8]) -> CTwoKeyValue {
+    let mut buf = [0u8; 16];
     let len = bytes.len() as u32;
-    let dst = kv.words.as_mut_ptr().cast::<u8>();
-    // SAFETY: `kv.words` is 16 bytes (4-byte len + 12-byte inline or 4-byte prefix + 8-byte ptr).
-    {
-        dst.cast::<u32>().write(len);
-        if len <= 12 {
-            if len > 0 {
-                sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst.add(4), bytes.len());
-            }
-        } else {
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst.add(4), 4);
-            dst.add(8).cast::<*const u8>().write(bytes.as_ptr());
-        }
+    buf[..4].copy_from_slice(&len.to_ne_bytes());
+    if len <= 12 {
+        buf[4..4 + bytes.len()].copy_from_slice(bytes);
+    } else {
+        buf[4..8].copy_from_slice(&bytes[..4]);
+        buf[8..16].copy_from_slice(&(bytes.as_ptr().expose_provenance() as u64).to_ne_bytes());
     }
-    kv
-    };
+    CTwoKeyValue {
+        words: [
+            u64::from_ne_bytes(buf[..8].try_into().unwrap_or([0; 8])),
+            u64::from_ne_bytes(buf[8..].try_into().unwrap_or([0; 8])),
+        ],
+    }
 }
 crate::scan::pg_safe_fns! {
     pub vstr_bytes(kv: &CTwoKeyValue) -> &[u8] => {
-    let base = kv.words.as_ptr().cast::<u8>();
-    {
-        let len = base.cast::<u32>().read();
-        let ptr = if len <= 12 { base.add(4) } else { base.add(8).cast::<*const u8>().read() };
-        sift_pg_base::guard::opt_slice(ptr, len as usize)
-    }
+        let len = u32::from_ne_bytes(kv.words[0].to_ne_bytes()[..4].try_into().unwrap_or([0; 4])) as usize;
+        if len <= 12 {
+            &opt_slice(kv.words.as_ptr().cast::<u8>(), 16)[4..4 + len]
+        } else {
+            opt_slice(ptr::with_exposed_provenance(kv.words[1] as usize), len)
+        }
     };
 }
 #[inline]

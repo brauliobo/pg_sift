@@ -46,12 +46,13 @@ fn f2_sort_put_slot_row(
             let nret = state.nret.get().max(0) as usize;
             let mut cells = Vec::with_capacity(nret + 1 + nkey.max(0) as usize);
             cells.push((0, key0 as usize));
+            let cols = schema.cols();
             for j in 0..nret {
                 let rl = state.ret_leaf[j].get() as usize;
                 let mut dv = 0usize;
                 if let Some(column) = slot.column(j + 1)
                     && f2_view_datum_err(
-                        schema.cols_ptr().add(rl),
+                        ptr::from_ref(&cols[rl]),
                         ptr::from_ref(&views[rl]),
                         r_idx,
                         &mut dv,
@@ -347,12 +348,13 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     spec_int_keys_rs(sp: &CSiftPartSpec) -> c_int => {
-    {
         sift_pg_base::guard::opt_slice(sp.sort_cols, sp.nsort.max(0) as usize)
             .iter()
-            .take_while(|&&col| (*sp.kinds.add(col as usize)) as u32 == sift_abi::agg::SIFT_CELL_INT)
+            .take_while(|&&col| {
+                sift_pg_base::guard::opt_slice(sp.kinds, col as usize + 1).last().copied().unwrap_or(0) as u32
+                    == sift_abi::agg::SIFT_CELL_INT
+            })
             .count() as c_int
-    }
     };
 }
 pub unsafe extern "C" fn sift_f2_scan_lead_range(
@@ -370,15 +372,13 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
             let f_rel = &*fr_ptr1.cast::<sift_pg_table::types::CSiftF2Rel>();
             if spec_int_keys_rs(&f_rel.spec) > 0 {
                 let kc0 = i32::from(f_rel.key_cols()[0]);
-                let keys = keys.cast::<sift_pg_sys::pg::ScanKeyData>();
-                for i in 0..nkeys.max(0) as usize {
-                    let sk = keys.add(i);
-                    let attno = (*sk).sk_attno;
-                    if *ck.first.add(attno as usize) == kc0 {
+                for sk in sift_pg_base::guard::opt_slice(keys, nkeys.max(0) as usize) {
+                    let attno = sk.sk_attno as usize;
+                    if sift_pg_base::guard::opt_slice(ck.first, attno + 1).last().copied() == Some(kc0) {
                         let mut pred = [0u8; 5 * 32];
                         let mut kp = expr::F2AsColPreds {
                             count: 1,
-                            spec: crate::common::host_arg(sk),
+                            spec: crate::common::host_arg(ptr::from_ref(sk)),
                             predicates: pred.as_mut_ptr().cast(),
                             keys: (&raw mut ck).cast(),
                             ..Default::default()
@@ -396,7 +396,11 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
                             };
                             pg_try(|eb| sift_f2as_key_set(&mut kr, eb))?;
                             if kr.valid {
-                                sift_pg_base::guard::copy_opt(ks.as_ptr().add(1688), (&raw mut out).cast::<u8>(), 104);
+                                sift_pg_base::guard::copy_opt(
+                                    ks[1688..1792].as_ptr(),
+                                    (&raw mut out).cast::<u8>(),
+                                    104,
+                                );
                             }
                         }
                         break;
@@ -411,19 +415,20 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) f2_amcanreturn_err(index: &HostRel, attno: c_int) -> Result<bool, SiftError> => {
-    {
         if sift_index_known_out(index.as_ptr()) {
             return Ok(false);
         }
         let Some(r_rel) = private_relation(index)? else {
             return Ok(false);
         };
+        let att = attno as usize;
         let first: *const c_int = (*r_rel.cast::<CSiftColRelPrefix>()).first;
         let col_rel = &*r_rel.cast::<sift_pg_col::am::index_options::CSiftColRel>();
-        let d = &*col_rel.meta.cols.cast::<CColDef>().add(*first.add(attno as usize) as usize);
+        let leaf = sift_pg_base::guard::opt_slice(first, att + 1)[att] as usize;
+        let d = &sift_pg_base::guard::opt_slice(col_rel.meta.cols.cast::<CColDef>(), leaf + 1)[leaf];
         if d.r#type == SIFT_COLT_OTHER {
-            Ok(*col_rel.ret.add(attno as usize)
-                && *col_rel.nleaves.add(attno as usize) == 1
+            Ok(sift_pg_base::guard::opt_slice(col_rel.ret, att + 1)[att]
+                && sift_pg_base::guard::opt_slice(col_rel.nleaves, att + 1)[att] == 1
                 && !d.path.is_null()
                 && *d.path == 0)
         } else {
@@ -431,7 +436,6 @@ crate::scan::pg_safe_fns! {
             pg_try(|eb| scan::sift_pg_f2scan_col_amcanreturn(index.as_ptr().cast(), &raw mut ar_flag0, attno, eb))?;
             Ok(ar_flag0)
         }
-    }
     };
 }
 pub unsafe extern "C" fn sift_f2_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {

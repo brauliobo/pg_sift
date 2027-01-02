@@ -238,10 +238,8 @@ impl<'a> RsTwoFoldHost<'a> {
                 if self.ctx.kv_buf[i].ty() != TWO_SVEC_I32 || ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
                     continue;
                 }
-                ptr::write_unaligned(
-                    self.ctx.kv_buf[i].data_mut_ptr().cast::<i32>().add(n as usize),
-                    grp.keys[d as usize] as i32,
-                );
+                opt_slice_mut(self.ctx.kv_buf[i].data_mut_ptr().cast::<i32>(), n as usize + 1)[n as usize] =
+                    grp.keys[d as usize] as i32;
                 set_valid_bit(&mut self.ctx.kv_buf[i], n);
             }
             if self.ctx.has_period_row {
@@ -262,7 +260,8 @@ impl<'a> RsTwoFoldHost<'a> {
     pub(super) fn slot_for(&self, sp_idx: u32) -> Option<ptr::NonNull<sift_abi::HostSlot>> {
         if sp_idx != u32::MAX {
             unsafe {
-                let row = *self.ctx.sp.probe_rows.add((self.sp_offset + sp_idx) as usize);
+                let idx = (self.sp_offset + sp_idx) as usize;
+                let row = opt_slice(self.ctx.sp.probe_rows, idx + 1)[idx];
                 ptr::NonNull::new(sift_two_hash_slot_at(&mut *self.ctx.sp.hash.cast::<CTwoHash>(), row).cast())
             }
         } else {
@@ -370,11 +369,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let start = g as usize * naggs;
             let src = &worker.raw_accs[start..start + naggs];
             if naggs != 0 {
-                copy_opt(
-                    src.as_ptr().cast::<u8>(),
-                    self.ctx.acc.add(n as usize * naggs).cast::<u8>(),
-                    size_of_val(src),
-                );
+                let dst = &mut opt_slice_mut(self.ctx.acc, (n as usize + 1) * naggs)[n as usize * naggs..];
+                copy_opt(src.as_ptr().cast::<u8>(), dst.as_mut_ptr().cast::<u8>(), size_of_val(src));
             }
         }
         Ok(())
@@ -391,7 +387,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let mut cmatch = 1u32;
             if !f.month_count.is_null() {
                 cmatch = opt_slice(f.month_count, nc).get(c as usize).copied().unwrap_or(0);
-                self.rows = f.month_rows.add((c as usize) * (f.month_stride as usize));
+                let off = (c as usize) * (f.month_stride as usize);
+                self.rows = opt_slice(f.month_rows, off + cmatch as usize)[off..].as_ptr();
             } else if f.use_month_cells {
                 let (dim, pays) = (self.ctx.range_table(), &self.ctx.rpay[..(&*self.ctx.outer_spec).keys.len()]);
                 cmatch = two_preagg_month_matches(dim, pays, &f.bind, &*grp_p, self.ctx.match_rows.slots())?;
@@ -456,7 +453,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let put = self.cell_dims(&*grp_p, c, slot, n);
             put?;
             let naggs = (&*self.ctx.outer_spec).calls.len();
-            let dst = self.ctx.acc.add((n as usize) * naggs);
+            let dst = &mut opt_slice_mut(self.ctx.acc, (n as usize + 1) * naggs)[n as usize * naggs..];
             let ok = if f.acc.is_null() {
                 if self.cur_acc_cell != c {
                     let zm = opt_slice(f.null_sub_zero_mask, nc).get(c as usize).copied().unwrap_or(0);
@@ -477,13 +474,13 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     self.cur_acc_cell = c;
                 }
                 if self.cur_acc_ok {
-                    copy_opt(self.cur_acc.as_ptr(), dst, naggs);
+                    dst.copy_from_slice(&self.cur_acc[..naggs]);
                     true
                 } else {
                     false
                 }
             } else if opt_slice(f.acc_ok, nc).get(c as usize).copied().unwrap_or(false) {
-                copy_opt(f.acc.add((c as usize) * naggs), dst, naggs);
+                dst.copy_from_slice(&opt_slice(f.acc, (c as usize + 1) * naggs)[c as usize * naggs..]);
                 true
             } else {
                 false
@@ -492,7 +489,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 return pg_try(|eb| float_overflow_error(eb));
             }
             if self.ctx.lookup_mult > 1 {
-                two_preagg_scale_accs(self.ctx, sift_pg_base::guard::opt_slice_mut(dst, naggs), self.ctx.lookup_mult)?;
+                two_preagg_scale_accs(self.ctx, dst, self.ctx.lookup_mult)?;
             }
             for fg in &mut self.fused_dist {
                 fg.push_row(n)?;
@@ -506,7 +503,6 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let slot = self.slot_for(spine_idx);
             let put = self.cell_dims(&*grp_p, c, slot, n);
             put?;
-            let vals = self.cur_vals.add(val_off as usize);
             if take > 1 {
                 let nkeys = (&*self.ctx.outer_spec).keys.len();
                 for k in 0..nkeys {
@@ -525,7 +521,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     crate::map_helpers::set_bits_range(vwords, (n + 1) as usize..(n + take) as usize);
                 }
             }
-            let val_sl = opt_slice(vals, take as usize);
+            let val_sl = &opt_slice(self.cur_vals, (val_off + take) as usize)[val_off as usize..];
             let put = put_dict_vals(&self.ctx.dv, self.cur_dict.as_ref(), val_sl, n as usize);
             put?;
         }
@@ -545,7 +541,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
     fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64> {
         unsafe {
             let offer = &self.o;
-            let z = &*self.ctx.pb.dist_zones[agg_j]?.as_ptr().add(offer.g() as usize);
+            let g = offer.g() as usize;
+            let z = &opt_slice(self.ctx.pb.dist_zones[agg_j]?.as_ptr(), g + 1)[g];
             let nrows = offer.granule_rows();
             (z.nnull != nrows).then_some(z.min_bits as i64)
         }
@@ -600,10 +597,10 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let slot = f.set_slot[d as usize][bin as usize];
             let n = if let Some(sd) = f.shared_dist.get(slot as usize).and_then(Option::as_ref) {
                 let set = &sd.sets[c as usize];
-                self.cur_vals = sd.values.as_ptr().add(set.offset as usize);
                 if set.count == u32::MAX {
                     return Err(SiftError::corrupt_data("sift: a list of distinct values is longer than its bytes"));
                 }
+                self.cur_vals = sd.values[set.offset as usize..].as_ptr();
                 set.count
             } else if !f.sets.is_null() {
                 let nsets = f.nsets.max(0) as usize;
@@ -612,16 +609,18 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 else {
                     return Ok(0);
                 };
-                self.cur_vals = f.values.add(set.offset as usize);
                 if set.count == u32::MAX {
                     return Err(SiftError::corrupt_data("sift: a list of distinct values is longer than its bytes"));
                 }
+                let off = set.offset as usize;
+                self.cur_vals = opt_slice(f.values, off + set.count as usize)[off..].as_ptr();
                 set.count
             } else {
                 let read;
                 let bytes = if dref.len != 0 {
                     if !f.dist_bytes.is_null() {
-                        f.dist_bytes.add((u64::from(dref.off) - f.dist_off) as usize)
+                        let off = (u64::from(dref.off) - f.dist_off) as usize;
+                        opt_slice(f.dist_bytes, off + dref.len as usize)[off..].as_ptr()
                     } else {
                         read = distinct_values(&f.gran, dref)?;
                         read.as_ptr()

@@ -22,7 +22,6 @@ use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -112,8 +111,9 @@ crate::scan::pg_safe_fns! {
         }
         if cursor_advance(c)? {
             s.nheap += 1;
-            *s.heap_of.add(s.nheap as usize - 1) = c_ptr;
-            sift_up(opt_slice_mut(s.heap_of, s.nheap as usize), |&a, &b| cur_before(&*s.store, &*a, &*b));
+            let heap = opt_slice_mut(s.heap_of, s.nheap as usize);
+            heap[s.nheap as usize - 1] = c_ptr;
+            sift_up(heap, |&a, &b| cur_before(&*s.store, &*a, &*b));
         }
         Ok(())
     };
@@ -191,34 +191,20 @@ fn put_col(
     unsafe {
         let ic = &s.in_r.col[i];
         let store = &*s.store;
-        let schema = &*store.schema;
-        let defs: *const SiftColDef = schema.cols_ptr().cast();
+        let defs = (*store.schema).cols();
         if ic.r#type == SVEC_DATUM {
-            let datum = f2_table_datum_err(
-                &*defs.add(leaf).cast(),
-                ic.typid,
-                s.typlen[i],
-                s.bare[i],
-                cv,
-                r as i32,
-                o.cx.as_ref(),
-            )?;
-            let ok = datum.is_some();
-            let d = datum.unwrap_or(0);
-            if ok {
+            let datum = f2_table_datum_err(&defs[leaf], ic.typid, s.typlen[i], s.bare[i], cv, r as i32, o.cx.as_ref())?;
+            if datum.is_some() {
                 set_bit(opt_slice_mut(o.valid[i], o.words), n, true);
             }
-            ptr::write_unaligned(o.data[i].cast::<u64>().add(n), d as u64);
+            opt_slice_mut(o.data[i].cast::<u64>(), n + 1)[n] = datum.unwrap_or(0) as u64;
             return Ok(());
         }
         let row = ColRow::at(cv, r, 0);
         let valid = !row.isnull;
         if !valid && row.tag != 0 {
             if ic.typid != NUMERICOID || row.tag != SIFT_COLTAG_UNSURE {
-                let name = opt_slice(defs, leaf + 1)
-                    .last()
-                    .and_then(|d| d.name())
-                    .map_or(ptr::null(), core::ffi::CStr::as_ptr);
+                let name = defs.get(leaf).map_or(ptr::null(), |d| d.name);
                 return sift_pg_base::pg::error::pg_try(|eb| {
                     leaf::primitives::Ereport { arg0: name.cast_mut(), ..Default::default() }.call(eb)
                 });
@@ -230,9 +216,9 @@ fn put_col(
             set_bit(opt_slice_mut(o.valid[i], o.words), n, true);
         }
         match ic.r#type {
-            SVEC_I32 => ptr::write_unaligned(o.data[i].cast::<i32>().add(n), row.i as i32),
-            SVEC_BOOL => ptr::write_unaligned(o.data[i].cast::<u8>().add(n), u8::from(valid && row.i != 0)),
-            SVEC_F64 => ptr::write_unaligned(o.data[i].cast::<f64>().add(n), row.f),
+            SVEC_I32 => opt_slice_mut(o.data[i].cast::<i32>(), n + 1)[n] = row.i as i32,
+            SVEC_BOOL => opt_slice_mut(o.data[i].cast::<u8>(), n + 1)[n] = u8::from(valid && row.i != 0),
+            SVEC_F64 => opt_slice_mut(o.data[i].cast::<f64>(), n + 1)[n] = row.f,
             SVEC_STRVIEW => {
                 let mut sv = if valid { text_view_at(cv, r, s.in_r.is_table) } else { CSiftStrView::empty() };
                 if sv.len > 12 {
@@ -240,9 +226,9 @@ fn put_col(
                     sift_pg_base::guard::copy_opt(sv.u.ptr, own, sv.len as usize);
                     sv.u.ptr = own;
                 }
-                *o.data[i].cast::<CSiftStrView>().add(n) = sv;
+                opt_slice_mut(o.data[i].cast::<CSiftStrView>(), n + 1)[n] = sv;
             }
-            _ => ptr::write_unaligned(o.data[i].cast::<i64>().add(n), row.i),
+            _ => opt_slice_mut(o.data[i].cast::<i64>(), n + 1)[n] = row.i,
         }
         Ok(())
     }
@@ -398,7 +384,8 @@ pub(super) fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
         let dst_words = n.div_ceil(64);
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             let w = src_col_width(s.in_r.col[i].r#type);
-            sift_pg_base::guard::copy_opt(s.gran.data[i].cast::<u8>().add(p0 * w), s.out.data[i].cast::<u8>(), n * w);
+            let src_bytes = &opt_slice(s.gran.data[i].cast::<u8>(), (p0 + n) * w)[p0 * w..];
+            opt_slice_mut(s.out.data[i].cast::<u8>(), n * w).copy_from_slice(src_bytes);
             let _ = slice_bitmask_words(
                 opt_slice(s.gran.valid[i], src_words),
                 p0,
@@ -431,7 +418,7 @@ pub(super) fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
                 opt_slice_mut(s.out.mbits[m], dst_words),
             );
         }
-        sift_pg_base::guard::copy_opt(s.par_tag.add(p0), s.tag.as_mut_ptr(), n);
+        s.tag[..n].copy_from_slice(&opt_slice(s.par_tag, p0 + n)[p0..]);
         s.par_pos += n as c_int;
         Ok(n as c_int)
     }
