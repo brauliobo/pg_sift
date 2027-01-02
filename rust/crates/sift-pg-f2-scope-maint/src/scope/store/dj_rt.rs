@@ -29,9 +29,9 @@ pub(crate) use crate::scope::store::pg::{
 use crate::shared::CSecInput;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
-use sift_abi::HostRel;
 use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_DJ_HDR_LEN, SIFT_SCOPE_DJ_INLINE_CAP, ScopeDeltaJournalHeader};
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;

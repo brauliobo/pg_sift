@@ -372,10 +372,7 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str<'a>(
     want_leaf: c_int,
 ) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(pi) = (unsafe {
-        sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
-            &*spec_v.cast::<sift_abi::handles::SiftAggSpec>(),
-            f,
-        )
+        sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(&*spec_v.cast::<sift_abi::handles::SiftAggSpec>(), f)
     })?
     else {
         return Ok(None);

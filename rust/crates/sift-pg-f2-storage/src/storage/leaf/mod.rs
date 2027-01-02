@@ -109,7 +109,8 @@ pub unsafe fn pg_bind_single_pred(
         }
         let mut clause = vec![0u8; info.value0 as usize];
         let expr = pg_list_nth(info.arg1.cast::<sift_abi::PgList>().as_ref(), fidx).as_ptr();
-        let (st, bound) = AggClauseBind::new(expr.cast(), spec.as_ptr(), clause.as_mut_ptr().cast()).with_status(&mut eb);
+        let (st, bound) =
+            AggClauseBind::new(expr.cast(), spec.as_ptr(), clause.as_mut_ptr().cast()).with_status(&mut eb);
         if st != SiftStatus::Ok {
             return Err(crate::storage::common::err_from_buf(st, &eb));
         }
