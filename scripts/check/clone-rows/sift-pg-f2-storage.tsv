@@ -114,6 +114,7 @@
 1	const	SIFT_L0_GC_MAX_BYTES
 1	const	SIFT_L0_HEAPREF_HARD_PAGES
 1	const	SIFT_L0_HEAPREF_MAX_PAGES
+1	const	SIFT_L0_HOT_SLOTS
 1	const	SIFT_L0_SLAB_ADAPT_MAX_PAGES
 1	const	SIFT_L0_SLAB_REV
 1	const	SIFT_L0_SLAB_WATCHDOG_PAGES
@@ -139,6 +140,7 @@
 1	const	SIFT_PREAGG_SEEK_VERSION
 1	const	SIFT_PREAGG_SOA_VERSION
 1	const	SIFT_PREAGG_VERSION
+1	const	SIFT_PROGRESS_UNITS
 1	const	SIFT_PROJ_PART_ID
 1	const	SIFT_PROJ_SEC_KEY_MARKS
 1	const	SIFT_PT_L0_SLAB_U32
@@ -183,6 +185,7 @@
 1	const	SIFT_SQL_VERIFY
 1	const	SIFT_SQL_WORKER_HISTORY
 1	const	SIFT_SQL_WORKER_STATE
+1	const	SIFT_TEST_PHASE_COL_TAIL
 1	const	SIFT_TID_HASH_MAGIC
 1	const	SIFT_TID_HASH_VER_V3
 1	const	SIFT_TIER_ETAG_LEN
@@ -197,6 +200,7 @@
 1	const	SIFT_XL_PART_TAIL_LEGACY_SIZE
 1	const	SKIP_WRITE
 1	const	SPILLED_FANIN
+1	const	TABLE
 1	const	TID_INDEX_ENTRY_SIZE
 1	const	TID_VISIT_BATCH_GRANULES
 1	const	VM_BLOCKS_PER_BYTE
@@ -241,6 +245,7 @@
 5	fn	encode_measure_aos
 5	fn	entry_pack_count
 10	fn	exc_payload
+4	fn	f2r_take_tid
 5	fn	f64_order_i64
 3	fn	f8_exact_int
 5	fn	fills_last_page
@@ -264,6 +269,7 @@
 7	fn	key_hash
 12	fn	kll_f2_index_with_col
 5	fn	l0_describe
+10	fn	l0_visit_ids
 8	fn	leaf_type
 6	fn	leak
 3	fn	lens
@@ -333,6 +339,7 @@
 15	fn	scan_zones_exclude
 4	fn	set_tid
 2	fn	sfbs_blk_cache_evict_all_cb
+12	fn	sift_bl_par_beginscan
 7	fn	sift_cdi_schema_parent
 14	fn	sift_cf_cc_filter
 2	fn	sift_cfilt_stat_set_hook
@@ -455,6 +462,7 @@
 12	struct	CDiffEnv
 14	struct	CF2Batch
 8	struct	CF2Bound
+12	struct	CF2DiffEnv
 7	struct	CF2Unit
 5	struct	CGbufPinSlot
 6	struct	CInspectRelation
@@ -538,19 +546,12 @@
 15	struct	PreparedScan
 7	struct	RootBoundsSpec
 11	struct	RootCacheEnv
-5	struct	RootCopyTarget
-5	struct	RootLiveTarget
 9	struct	RootMakeRow
-6	struct	RootPrepareTrack
-5	struct	RootRecursiveTrack
 8	struct	RootSealOpen
 8	struct	RootSealState
-8	struct	RootStageOpen
 7	struct	RootStageRow
 7	struct	RootTestSeal
 5	struct	RootTestTrackXid
-8	struct	RootTrackTarget
-18	struct	RootTrigger
 14	struct	SiftAdaptiveFilter
 10	struct	SiftCfDeltaVert
 8	struct	SiftCfFor

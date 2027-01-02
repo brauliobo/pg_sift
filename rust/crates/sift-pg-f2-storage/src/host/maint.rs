@@ -59,4 +59,15 @@ pub struct MaintHost {
     pub sift_vacuum_rewrite_budget: sift_pg_base::host_type!(c_safe, (bool), u64),
     pub sift_vacuum_say_deferred: sift_pg_base::host_type!(c_safe, (c_int, u64), ()),
     pub sift_vacuum_snapshot_blocked: sift_pg_base::host_type!(rs_safe, (), bool),
+    pub sift_quarantine_skips: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u32), bool),
+    #[cfg(feature = "testing")]
+    pub sift_f2_build_set_stats:
+        sift_pg_base::host_type!(rs_safe, (Option<&sift_abi::handles::SiftF2StageStats>, i32, i32, i32), ()),
+    #[cfg(feature = "testing")]
+    pub sift_f2_build_stats_monotonic: sift_pg_base::host_type!(rs_safe, (), ()),
+    #[cfg(feature = "testing")]
+    pub sift_f2_build_stats_reset: sift_pg_base::host_type!(rs_safe, (), ()),
+    #[cfg(feature = "testing")]
+    pub sift_f2_build_unique_stats_error:
+        sift_pg_base::host_type!(rs_safe, (Option<&sift_abi::handles::SiftF2StageStats>), ()),
 }

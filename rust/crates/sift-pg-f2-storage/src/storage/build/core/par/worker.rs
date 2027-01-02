@@ -156,8 +156,7 @@ unsafe fn build_worker(segment: *mut c_void, toc: *mut c_void) -> Result<(), Sif
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_build_worker(segment: *mut DsmSegment, toc: *mut c_void) {
+pub unsafe fn sift_rs_f2_build_worker(segment: *mut DsmSegment, toc: *mut c_void) {
     // SAFETY: PostgreSQL calls this in a worker that the leader launched.
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || build_worker(segment.cast(), toc)) };
 }

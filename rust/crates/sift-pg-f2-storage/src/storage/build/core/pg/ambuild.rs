@@ -71,20 +71,18 @@ pub fn sift_r3_bld_ambuild_prelude_try(
     start_out: &mut i64,
     choices_out: &mut SiftF2Choices,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let relid = index.oid();
-        *start_out = pg::GetCurrentTimestamp();
-        let outer_b = sift_bl_set_col_building(relid);
-        let outer_bulk = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(0);
-        *outer_out = outer_b;
-        let _ = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(outer_bulk);
-        let _ = sift_bl_set_col_building(outer_b);
-        let workers = sift_r3_f2_build_workers(heap, info)?;
-        sift_r3_bld_forget_file_try(index)?;
-        resolve_index(heap, index, info, workers, choices_out)?;
-        let _ = sift_bl_set_col_building(relid);
-        Ok(())
-    }
+    let relid = index.oid();
+    *start_out = pg::GetCurrentTimestamp();
+    let outer_b = sift_bl_set_col_building(relid);
+    let outer_bulk = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(0);
+    *outer_out = outer_b;
+    let _ = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(outer_bulk);
+    let _ = sift_bl_set_col_building(outer_b);
+    let workers = sift_r3_f2_build_workers(heap, info)?;
+    sift_r3_bld_forget_file_try(index)?;
+    resolve_index(heap, index, info, workers, choices_out)?;
+    let _ = sift_bl_set_col_building(relid);
+    Ok(())
 }
 
 /// Reads what the index says before the build takes any row: its options, its connections and its scope.

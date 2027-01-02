@@ -63,10 +63,10 @@ pub fn sift_r3_par_add_worker_batches(sh_slot: &mut c_int) {
     unsafe { sift_bl_par_add_worker_batches(core::ptr::from_mut(sh_slot)) };
 }
 pub fn sift_r3_par_merge_worker_batches(sh_val: c_int) {
-    unsafe { sift_bl_par_merge_worker_batches(sh_val) };
+    sift_bl_par_merge_worker_batches(sh_val);
 }
 pub fn sift_r3_par_set_col_workers(n: c_int) {
-    unsafe { sift_bl_par_set_col_workers(n) };
+    sift_bl_par_set_col_workers(n);
 }
 pub fn sift_r3_par_tuplesort_est(np: c_int) -> Result<usize, SiftError> {
     let mut size = 0;
@@ -247,16 +247,12 @@ pub unsafe fn sift_r3_par_worker_begin_try(w: *mut CParWorker, toc: *mut c_void)
 }
 pub fn sift_r3_par_worker_enter_globals(index: &HostRel, file_private: bool, outer_b: &mut u32, outer_bulk: &mut u32) {
     let oid = index.oid();
-    unsafe {
-        *outer_b = sift_bl_set_col_building(oid);
-        *outer_bulk = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(if file_private { oid } else { 0 });
-    }
+    *outer_b = sift_bl_set_col_building(oid);
+    *outer_bulk = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(if file_private { oid } else { 0 });
 }
 pub fn sift_r3_par_worker_leave_globals(outer_b: u32, outer_bulk: u32) {
-    unsafe {
-        let _ = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(outer_bulk);
-        let _ = sift_bl_set_col_building(outer_b);
-    }
+    let _ = crate::f2::manifest::rt::bulk::sift_bulk_run_set_building(outer_bulk);
+    let _ = sift_bl_set_col_building(outer_b);
 }
 /* ---- `build_ffi/stage_abi.rs` hooks ---- */
 pub fn sift_r3_st_stats_set_cur(stats: Option<&[core::sync::atomic::AtomicU64; 15]>) {

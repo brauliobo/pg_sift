@@ -114,7 +114,7 @@ fn read_ended_heap(
 }
 
 pub fn sift_r3_bld_stats_monotonic() {
-    unsafe { sift_bl_stats_monotonic() };
+    sift_bl_stats_monotonic();
 }
 pub fn sift_r3_bld_stats_set(
     stats: &[core::sync::atomic::AtomicU64; 15],
@@ -125,12 +125,10 @@ pub fn sift_r3_bld_stats_set(
     unsafe { sift_bl_stats_set(stats.as_ptr().cast(), ranges, parts_written, workers) };
 }
 pub fn sift_r3_bld_stats_on_error() {
-    unsafe { sift_bl_stats_on_error() };
+    sift_bl_stats_on_error();
 }
 pub fn sift_r3_bld_set_col_building(oid: u32) {
-    unsafe {
-        let _ = sift_bl_set_col_building(oid);
-    }
+    let _ = sift_bl_set_col_building(oid);
 }
 /// What `CREATE INDEX` asks for.
 #[derive(Copy, Clone, Debug)]

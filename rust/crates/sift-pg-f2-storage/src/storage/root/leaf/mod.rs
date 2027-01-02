@@ -1,4 +1,3 @@
-use crate::f2::storage::l0::ops::CL0Bounds;
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
 mod order_pg;
@@ -15,7 +14,13 @@ pub(super) use order_pg::{
     f2r_withhold_order,
 };
 mod outputs;
-pub(super) use outputs::*;
+pub(super) use crate::buf_page_pg::track::{
+    f2r_begin_memo, f2r_chain_tid, f2r_copy_target, f2r_diff_context, f2r_extract_key, f2r_flush_delete,
+    f2r_live_target, f2r_memo_valid, f2r_mute_track, f2r_note_tid, f2r_prepare_track, f2r_publish_track,
+    f2r_recursive_track, f2r_register_track, f2r_reset_diff, f2r_reset_track, f2r_stage_close, f2r_stage_open,
+    f2r_stage_update, f2r_take_tid, f2r_track_target, f2r_trigger,
+};
+pub(crate) use outputs::*;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(super) fn f2r_test_init_hash(
@@ -47,12 +52,6 @@ unsafe extern "C" {
         arg: *const c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn f2r_register_track(
-        xact: unsafe extern "C" fn(),
-        subxact: unsafe extern "C" fn(u32),
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn f2r_publish_track(entry: *mut c_void, state: *mut c_void, release: unsafe extern "C" fn(*mut c_void));
 }
 sift_pg_base::pg_extern! {
     pub(super) fn f2r_count_hits();
@@ -79,12 +78,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_def_info(def: *const c_void, info: *mut sift_abi::PgIndexInfo);
     pub(super) fn f2r_schema_def_info(schema: *const sift_abi::handles::SiftColSchema, col: i32, info: *mut sift_abi::PgIndexInfo);
     pub(super) fn f2r_rel_sizes(out: *mut RootRelSizes);
-    pub(super) fn f2r_take_tid(rel: *mut HostRel, tid: *const c_void, out: *mut RootTakeTid);
-    pub(super) fn f2r_begin_memo(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootBeginMemo);
-    pub(super) fn f2r_memo_valid(generation: u64) -> bool;
-    pub(super) fn f2r_mute_track(rel: *mut HostRel, entry: *mut c_void);
-    pub(super) fn f2r_stage_close(rel: *mut HostRel, ctx: *mut sift_abi::handles::SiftErrCtx);
-    pub(super) fn f2r_reset_diff(slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx);
     pub(super) fn f2r_snapshot_info(snap: *mut HostSnap, out: *mut RootSnapshotInfo);
 }
 sift_pg_base::pg_status! {
@@ -117,20 +110,6 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_bounds_spec(rel: *mut HostRel, out: *mut RootBoundsSpec);
     pub(super) fn f2r_time_value(rel: *mut HostRel, heap: *mut HostRel, tup: *mut sift_pg_sys::pg::HeapTupleData, values: *const usize, isnull: *const bool, val: *mut u8, col: i32, from_tuple: bool, out: *mut RootTimeValue);
     pub(super) fn f2r_stage_row(rel: *mut HostRel, f: *const c_void, tid: *const c_void, out: *mut RootStageRow);
-    pub(super) fn f2r_note_tid(rel: *mut HostRel, tid: *const c_void, out: *mut RootNoteTid);
-    pub(super) fn f2r_trigger(fcinfo: *mut HostCallInfo, out: *mut RootTrigger);
-    pub(super) fn f2r_track_target(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, heap: *mut HostRel, ia: *mut i16, ha: *mut i16, out: *mut RootTrackTarget);
-    pub(super) fn f2r_prepare_track(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, heap: *mut HostRel, out: *mut RootPrepareTrack);
-    pub(super) fn f2r_extract_key(td: *mut sift_abi::PgTupleDesc, tid: *const c_void, idx: *mut sift_abi::HostRel, cells: *mut c_void, key: *mut u8, info: *mut sift_abi::PgIndexInfo, estate: *mut PgExecutorState, slot: *mut sift_abi::HostSlot, pred: *mut c_void, iatt: *const i16, hatt: *const i16, bounds: *mut CL0Bounds, direct: bool, is_new: bool, out: *mut RootExtractKey);
-    pub(super) fn f2r_recursive_track(out: *mut RootRecursiveTrack);
-    pub(super) fn f2r_reset_track(entry: *mut c_void, out: *mut *mut c_void);
-    pub(super) fn f2r_live_target(oid: u32, out: *mut RootLiveTarget);
-    pub(super) fn f2r_copy_target(oid: u32, out: *mut RootCopyTarget);
-    pub(super) fn f2r_diff_context(cx: *mut sift_abi::HostMemCtx, idx: *mut sift_abi::HostRel, live: bool, out: *mut *mut sift_abi::HostMemCtx);
-    pub(super) fn f2r_chain_tid(td: *mut sift_abi::PgTupleDesc, roots: *mut c_void, out: *mut RootChainTid);
-    pub(super) fn f2r_stage_open(td: *mut sift_abi::PgTupleDesc, ctx: *mut c_void, tid: *const c_void, oid: u32, out: *mut RootStageOpen);
-    pub(super) fn f2r_flush_delete(rel: *mut HostRel, stage: *mut sift_abi::handles::SiftTxnStage, tid: u64, out: *mut RootFlushDelete);
-    pub(super) fn f2r_stage_update(td: *mut sift_abi::PgTupleDesc, idx: *mut sift_abi::HostRel, stage: *mut sift_abi::handles::SiftTxnStage, range: *mut c_void, cx: *mut HostMemCtx, info: *mut sift_abi::PgIndexInfo, estate: *mut PgExecutorState, slot: *mut HostSlot, pred: *mut c_void, tid: u64, queued: bool, direct: bool, kept: bool, out: *mut bool);
     pub(super) fn f2r_hear_info(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootHearInfo);
     pub(super) fn f2r_origin_evidence(rel: *mut HostRel, idx: *mut sift_abi::HostRel, check: bool, concurrent: bool, out: *mut RootOriginEvidence);
     pub(super) fn f2r_hear_step(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut i32);

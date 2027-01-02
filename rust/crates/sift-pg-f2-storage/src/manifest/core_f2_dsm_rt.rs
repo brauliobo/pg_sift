@@ -34,7 +34,7 @@ const MC_QDIR_OFF: usize = 2_176;
 const MC_DYN_SLOTS_OFF: usize = 10_624;
 const MC_MC_OFF: usize = 534_912;
 const SIFT_MC_SLOT_SIZE: usize = 512;
-const SIFT_COMB_QUEUE_SIZE: usize = 128;
+pub(crate) const SIFT_COMB_QUEUE_SIZE: usize = 128;
 fn check_shm_region(region: &[UnsafeCell<u8>], need: usize, align: usize) -> Result<(), SiftError> {
     if region.len() < need {
         return Err(SiftError::invariant(format!(

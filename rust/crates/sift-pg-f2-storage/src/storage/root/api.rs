@@ -16,9 +16,7 @@ pub struct CSiftChunkOpts {
     pub framed: bool,
     pub framed_large: bool,
 }
-unsafe extern "C" {
-    fn f2e_granule_raise(st: SiftStatus, eb: *const SiftErrBuf) -> !;
-}
+pub(crate) use crate::buf_page_pg::track::{f2e_append_chunk, f2e_filter_note, f2e_granule_raise};
 #[inline]
 pub(crate) fn check_granule_st(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
@@ -65,10 +63,4 @@ pub unsafe extern "C" fn sift_cf_cc_filter(
         f2e_filter_note(tag, handled);
         handled
     }
-}
-unsafe extern "C" {
-    fn f2e_filter_note(tag: u8, handled: bool);
-}
-sift_pg_base::pg_status! {
-    pub(crate) fn f2e_append_chunk(dst: *mut u8, data: *const u8, len: usize, pad: bool);
 }

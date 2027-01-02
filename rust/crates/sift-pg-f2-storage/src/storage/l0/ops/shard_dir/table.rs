@@ -300,7 +300,7 @@ impl Drop for HeldHotSlab {
     }
 }
 
-pub extern "C" fn sift_r3_l0_hot_release_held_on_exit() {
+pub fn sift_r3_l0_hot_release_held_on_exit() {
     HELD.with_borrow_mut(|held| held.drain(..).for_each(HotSlab::unpin));
 }
 

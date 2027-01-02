@@ -149,6 +149,7 @@
 14	fn	sift_ht_upsert_wide_lazy
 21	fn	sift_r3_dt_fused_emit_mask_to_dist
 5	fn	sift_r3_gtopk_sort_end
+5	fn	sift_r3_th_finish_eval
 8	fn	sift_r3_vet_fetch_ctid
 10	fn	sift_radix_local_upsert
 11	fn	sift_rs_group_dist_fused_plain

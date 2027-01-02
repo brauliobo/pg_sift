@@ -1,10 +1,12 @@
 //! What the row buffer asks of PostgreSQL and of the state that C keeps for it.
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+#[cfg(feature = "testing")]
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta_helpers::xid_fxid_at;
 use sift_f2_manifest::{BoundBytes, SiftPartitionEntry};
 use sift_host::SiftError;
@@ -12,8 +14,13 @@ use sift_pg_base::pg::{RelFields as _, guard};
 use sift_pg_sys::pg;
 
 use crate::abi::consts::SIFT_MK_SLAB_FLUSH;
+use crate::buf_page_pg::build::{
+    sift_l0_my_shard, sift_l0_note, sift_l0_phase_visit, sift_stage_note_flush, sift_stage_note_sub_scan,
+    sift_test_dsm_fails,
+};
 use crate::f2::manifest::mf::io::sift_route_stats;
 use crate::f2::storage::l0::ops::{SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
+#[cfg(feature = "testing")]
 use crate::guard::call_host;
 
 /// What a writer or a flush of the row buffer counts, for tests to read; `SiftL0Event` in C.
@@ -38,22 +45,10 @@ pub enum L0Gate {
     HotSeal = 67,
 }
 
+#[cfg(feature = "testing")]
 sift_pg_base::pg_status! {
-    fn sift_l0_hot_table(out: &mut *mut c_void);
-    fn sift_l0_part_queue(rel: *mut HostRel, part_id: u64, streak: &mut *mut AtomicU32, epochs: &mut *mut AtomicU32);
-    #[cfg(feature = "testing")]
     fn sift_test_shard_wait(rel: *mut HostRel, part_id: u64, shard: u32, second: bool);
-    #[cfg(feature = "testing")]
     fn sift_test_hot_exit(part_id: u64);
-}
-
-unsafe extern "C" {
-    safe fn sift_l0_note(event: c_int);
-    safe fn sift_l0_phase_visit(group: c_int, which: c_int);
-    safe fn sift_l0_my_shard() -> u32;
-    safe fn sift_stage_note_flush();
-    safe fn sift_stage_note_sub_scan();
-    safe fn sift_test_dsm_fails(tag: *const c_char) -> bool;
 }
 
 pub fn note(event: L0Event) {
@@ -76,7 +71,7 @@ pub fn sift_r3_sf_phase_visit(which: c_int) {
 
 /// Whether a test wants the step `tag` to fail.
 pub fn test_fails(tag: &CStr) -> bool {
-    sift_test_dsm_fails(tag.as_ptr())
+    sift_test_dsm_fails(tag)
 }
 #[cfg(feature = "testing")]
 pub fn gate(at: L0Gate) -> Result<(), SiftError> {
@@ -244,10 +239,7 @@ pub fn queue_derived(rel: &HostRel, change: BaseChange, runs: &[(u32, usize)]) -
 
 /// The shared table of slabs that several writers fill, or null without shared memory.
 pub fn hot_table() -> Result<Option<core::ptr::NonNull<sift_abi::handles::SiftL0HotTable>>, SiftError> {
-    // SAFETY: attaches to the table once, on the backend thread.
-    let mut table = ptr::null_mut();
-    call_host(|err| unsafe { sift_l0_hot_table(&mut table, err) })?;
-    Ok(core::ptr::NonNull::new(table.cast()))
+    crate::buf_page_pg::build::hot_table()
 }
 /// The shard that this backend writes to.
 pub fn my_shard() -> u32 {
@@ -267,12 +259,8 @@ struct PartQueue {
 
 impl PartQueue {
     fn of(rel: &HostRel, part_id: u64) -> Result<Self, SiftError> {
-        let (mut streak, mut epochs) = (ptr::null_mut(), ptr::null_mut());
-        // SAFETY: the queue counters stay in shared memory for the lifetime of the server.
-        unsafe {
-            call_host(|err| sift_l0_part_queue(rel.as_ptr(), part_id, &mut streak, &mut epochs, err))?;
-            Ok(Self { streak: &*streak, hot_epochs: &*epochs })
-        }
+        let (streak, hot_epochs) = crate::buf_page_pg::build::part_queue(rel, part_id)?;
+        Ok(Self { streak, hot_epochs })
     }
     fn is_streak(&self) -> bool {
         self.streak.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK

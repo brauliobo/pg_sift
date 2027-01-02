@@ -781,3 +781,10 @@ SiftStatus sift_cm_types_values_to_datum(const void *p0, const void *p1, void *c
 			memcpy(&word, v->v.s, (int16) typlen), (*result_out = fetch_att(&word, true, (int16) typlen));
 		} MemoryContextSwitchTo(old));
 }
+_Thread_local SiftCfCcStats sift_cf_cc_stats;
+void sift_cf_cc_stats_note(uint8 tag, bool handled) {
+	if (!handled)
+		sift_cf_cc_stats.declined++;
+	else if (tag < lengthof(sift_cf_cc_stats.node))
+		sift_cf_cc_stats.node[tag]++;
+}

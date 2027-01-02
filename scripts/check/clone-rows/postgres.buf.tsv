@@ -1,5 +1,4 @@
 1	const	F2R_LEGACY
-1	const	F2R_NO_ROOT
 1	const	IO_STREAM_ON
 1	const	IO_STREAM_ON
 8	fn	f2r_test_sql

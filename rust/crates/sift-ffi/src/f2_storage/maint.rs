@@ -45,4 +45,14 @@ pub(super) const MAINT_HOST: MaintHost = MaintHost {
     sift_vacuum_rewrite_budget: crate::sys::maint::vacuum::sift_vacuum_rewrite_budget,
     sift_vacuum_say_deferred: crate::sys::maint::vacuum::sift_vacuum_say_deferred,
     sift_vacuum_snapshot_blocked: crate::sys::maint::vacuum::sift_vacuum_snapshot_blocked,
+    sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
+    #[cfg(feature = "testing")]
+    sift_f2_build_set_stats: sift_pg_f2_storage_maint::storage::test_sql::stats::sift_f2_build_set_stats,
+    #[cfg(feature = "testing")]
+    sift_f2_build_stats_monotonic: sift_pg_f2_storage_maint::storage::test_sql::stats::sift_f2_build_stats_monotonic,
+    #[cfg(feature = "testing")]
+    sift_f2_build_stats_reset: sift_pg_f2_storage_maint::storage::test_sql::stats::sift_f2_build_stats_reset,
+    #[cfg(feature = "testing")]
+    sift_f2_build_unique_stats_error:
+        sift_pg_f2_storage_maint::storage::test_sql::stats::sift_f2_build_unique_stats_error,
 };

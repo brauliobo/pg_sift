@@ -519,3 +519,15 @@ pub unsafe fn att_notnull_xmin(rel: pg::Relation, snap: pg::Snapshot, attnum: pg
         }
     }
 }
+
+/// Begins a parallel table scan across PG 17/18 (2 args) and PG 19 (3 args with `SO_NONE = 0`).
+pub unsafe fn begin_parallel_table_scan(rel: pg::Relation, pscan: pg::ParallelTableScanDesc) -> pg::TableScanDesc {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        pg::table_beginscan_parallel(rel, pscan, 0)
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        pg::table_beginscan_parallel(rel, pscan)
+    }
+}

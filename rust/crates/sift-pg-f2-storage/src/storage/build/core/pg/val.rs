@@ -165,7 +165,7 @@ pub fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c_int, S
     })?)
 }
 pub fn sift_r3_val_debug_query_len() -> usize {
-    unsafe { sift_bl_debug_query_len() }
+    sift_bl_debug_query_len()
 }
 pub fn sift_r3_val_setup_par_try(
     ldr: &mut CParLeader,

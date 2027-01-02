@@ -106,6 +106,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_par_barrier_join: crate::sys::crt::parbuild::sift_par_barrier_join,
     sift_par_barrier_leave: crate::sys::crt::parbuild::sift_par_barrier_leave,
     sift_part_shard_stripe: crate::sys::crt::part_lock::sift_part_shard_stripe,
+    sift_part_stripes: sift_pg_runtime::crt::host::runtime::sift_part_stripes,
     sift_progress_begin: crate::sys::crt::progress_ops::sift_progress_begin,
     sift_progress_build_count: crate::sys::crt::progress_ops::sift_progress_build_count,
     sift_progress_build_mem: crate::sys::crt::progress_ops::sift_progress_build_mem,

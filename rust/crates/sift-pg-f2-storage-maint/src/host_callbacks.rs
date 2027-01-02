@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<309> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<307> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -221,7 +221,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<309> = sift_pg_ba
     crate::storage::root::stor::gbuf::sift_r3_gbuf_on_subxact as *const (),
     crate::storage::root::stor::gbuf::sift_r3_gbuf_on_xact_end as *const (),
     crate::storage::granule::part::join::sift_r3_join_fill as *const (),
-    crate::storage::l0::ops::shard_dir::table::sift_r3_l0_hot_release_held_on_exit as *const (),
     crate::storage::l0::gbuf::pin_cache::sift_r3_pin_cache_invalidate as *const (),
     crate::storage::root::stor::gbuf::sift_r3_pin_hold_gone_cb as *const (),
     crate::storage::l0::uniq::shm::sift_r3_uniq_shm_test_active as *const (),
@@ -238,7 +237,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<309> = sift_pg_ba
     crate::manifest::core_walk_meta::sift_rs_f2_codec_class as *const (),
     crate::manifest::core_io::sift_rs_f2_crc32c as *const (),
     crate::manifest::rt::inspect::sift_rs_f2_preagg_bytes as *const (),
-    crate::storage::build::core::validate::sift_rs_f2_validate_worker as *const (),
     crate::manifest::rt::io_meta::sift_rs_ios_next_block_cb as *const (),
     crate::storage::build::bl::sift_rs_l0_apply_page as *const (),
     crate::manifest::mf::rt_parts::sift_rs_manifest_new_gen_impl as *const (),

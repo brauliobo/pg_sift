@@ -329,7 +329,7 @@ pub unsafe fn sift_r3_f2_validation_capture(
     }
 }
 pub use crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks as sift_f2_validation_heap_blocks;
-pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut sift_abi::handles::DsmSegment, p_1: *mut c_void) {
+pub unsafe fn sift_rs_f2_validate_worker(p_0: *mut sift_abi::handles::DsmSegment, p_1: *mut c_void) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_f2_validate_worker(p_0.cast(), p_1))
     };

@@ -4,6 +4,8 @@ use sift_pg_base::{abi, c};
 use sift_pg_core::codec_policy;
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{codec, kll, shred, sketches};
+#[cfg(feature = "host-pg")]
+pub(crate) mod buf_page_pg;
 pub mod consts;
 pub mod guard;
 pub mod host;

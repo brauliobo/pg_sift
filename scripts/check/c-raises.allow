@@ -46,13 +46,8 @@ datumCopy
 dsa_get_address
 f1_sql
 f2e_probe_close
-f2e_skip_caps
 f2e_vac_release
-f2r_begin_memo
 f2r_error_note
-f2r_memo_valid
-f2r_reset_diff
-f2r_take_tid
 f2r_write_scope_map
 f2t_record_result
 f2t_srf_begin

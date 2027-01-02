@@ -183,18 +183,7 @@ pub unsafe extern "C" fn sift_prefix_get_head(
     check_granule_st(st, &eb);
     consumed
 }
-unsafe extern "C" {
-    fn f2e_skip_caps(
-        aux: *mut sift_abi::handles::SiftAuxBudget,
-        auto_cap: *mut u64,
-        explicit_cap: *mut u64,
-        off_max: *mut u64,
-    );
-}
-sift_pg_base::pg_status! {
-    fn f2e_append_string(dst: *mut u8, data: *const u8, len: usize);
-    fn f2e_append_part(dst: *mut u8, data: *const u8, len: usize);
-}
+use crate::buf_page_pg::track::{f2e_append_part, f2e_append_string, f2e_skip_caps};
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<2> =
     sift_pg_base::FnTable([sift_scope_map_meas_write as *const (), sift_scope_base_bins_write as *const ()]);

@@ -184,6 +184,7 @@ pub struct CrtHost {
     pub sift_par_barrier_leave: sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_base::abi::engine::CParMember), ()),
     pub sift_part_shard_stripe:
         sift_pg_base::host_type!(c_unsafe, (*const sift_abi::ffi::CRelFileLocator, u64, u32), u32),
+    pub sift_part_stripes: sift_pg_base::host_type!(c_safe, (), *mut c_void),
     pub sift_progress_begin: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, i32), bool),
     pub sift_progress_build_count: sift_pg_base::host_type!(c_safe, (u64, u64), ()),
     pub sift_progress_build_mem: sift_pg_base::host_type!(c_safe, (u64, u64, u64), ()),

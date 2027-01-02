@@ -1,8 +1,8 @@
 use super::{
     AclMode, AclResult, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer, BulkWriteState,
     Datum, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag,
-    Oid, PGPROC, ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
-    TableScanDesc, WalUsage,
+    Oid, PGPROC, ParallelTableScanDesc, ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData,
+    SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, Trigger, WalUsage, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -33,6 +33,22 @@ pub const Anum_pg_depend_classid: AttrNumber = 1;
 pub const Anum_pg_depend_objid: AttrNumber = 2;
 pub const Anum_pg_depend_refclassid: AttrNumber = 4;
 pub const Anum_pg_depend_refobjid: AttrNumber = 5;
+pub const WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN: u32 = 134_217_767;
+pub const TRIGGER_EVENT_UPDATE: u32 = 0x2;
+pub const TRIGGER_EVENT_OPMASK: u32 = 0x3;
+pub const TRIGGER_EVENT_ROW: u32 = 0x4;
+pub const HEAP_ONLY_TUPLE: u16 = 0x8000;
+
+#[repr(C)]
+pub struct TriggerData {
+    pub type_: NodeTag,
+    pub tg_event: u32,
+    pub tg_relation: Relation,
+    pub tg_trigtuple: HeapTuple,
+    pub tg_newtuple: HeapTuple,
+    pub tg_trigger: *mut Trigger,
+    _tail: [usize; 5],
+}
 
 #[repr(C)]
 pub struct FormData_pg_depend {
@@ -108,4 +124,14 @@ unsafe extern "C-unwind" {
     pub fn errhidecontext(hide_ctx: bool) -> c_int;
     pub fn list_make2_impl(t: NodeTag, datum1: ListCell, datum2: ListCell) -> *mut List;
     pub fn pgstat_get_local_beentry_by_index(idx: c_int) -> *mut core::ffi::c_void;
+    pub fn pgstat_assoc_relation(rel: Relation);
+    pub fn tuplesort_estimate_shared(nWorkers: c_int) -> Size;
+    pub fn tuplesort_initialize_shared(sc: *mut Sharedsort, nWorkers: c_int, seg: *mut dsm_segment);
+    pub fn tuplesort_attach_shared(sc: *mut Sharedsort, seg: *mut dsm_segment);
+    pub fn table_parallelscan_estimate(rel: Relation, snapshot: Snapshot) -> Size;
+    pub fn table_parallelscan_initialize(rel: Relation, pscan: ParallelTableScanDesc, snapshot: Snapshot);
+    #[cfg(not(feature = "pg19"))]
+    pub fn table_beginscan_parallel(relation: Relation, pscan: ParallelTableScanDesc) -> TableScanDesc;
+    #[cfg(feature = "pg19")]
+    pub fn table_beginscan_parallel(relation: Relation, pscan: ParallelTableScanDesc, flags: u32) -> TableScanDesc;
 }

@@ -102,17 +102,17 @@ fn stage_ref(stage: Option<&sift_abi::handles::SiftF2StageStats>) -> Option<&CSt
     stage.map(|s| unsafe { &*ptr::from_ref(s).cast::<CStageStats>() })
 }
 /* ---- C-ABI hooks for build_stats and compact_stats ---- */
-pub extern "C" fn sift_f2_build_stats_reset() {
+pub fn sift_f2_build_stats_reset() {
     *lock_build() = BuildStats::default();
     unsafe {
         sift_f2_stage_stats_cur = ptr::null_mut();
         sift_test_derived_entity_batches = 0;
     }
 }
-pub extern "C" fn sift_f2_build_stats_monotonic() {
+pub fn sift_f2_build_stats_monotonic() {
     lock_build().sample_monotonic = true;
 }
-pub extern "C" fn sift_f2_build_unique_stats_error(stage: Option<&sift_abi::handles::SiftF2StageStats>) {
+pub fn sift_f2_build_unique_stats_error(stage: Option<&sift_abi::handles::SiftF2StageStats>) {
     let mut bs = lock_build();
     set_unique_stats_locked(&mut bs, stage_ref(stage), true);
 }
@@ -129,7 +129,7 @@ pub extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
 pub fn sift_f2_build_set_derived_workers(workers_launched: i32) {
     lock_build().workers_launched = workers_launched;
 }
-pub extern "C" fn sift_f2_build_set_stats(
+pub fn sift_f2_build_set_stats(
     stage: Option<&sift_abi::handles::SiftF2StageStats>,
     partitions: i32,
     parts_written: i32,

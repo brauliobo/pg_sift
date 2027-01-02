@@ -208,7 +208,7 @@ pub(super) fn trk_catmemo_begin(heap: &HostRel, index: &HostRel) -> leaf::RootBe
     c
 }
 pub(super) fn trk_memo_valid(generation: u64) -> bool {
-    unsafe { leaf::f2r_memo_valid(generation) }
+    leaf::f2r_memo_valid(generation)
 }
 pub(super) fn trk_readiness_info(
     index: &HostRel,

@@ -69,6 +69,12 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
 pub extern "C" fn sift_col_rel_built(idx: Option<&HostRel>) -> *const c_void {
     idx.and_then(RelFields::am_cache).map_or(ptr::null(), |p| p.as_ptr().cast())
 }
+
+pub fn sift_col_ops_tracks_addresses(idx: &HostRel) -> bool {
+    let ops = sift_col_ops(Some(idx)).cast::<super::relation_access::ColFormatOpsVtbl>();
+    // SAFETY: `sift_col_ops` returns a static `ColFormatOpsVtbl` or null.
+    !ops.is_null() && unsafe { (*ops).tracks_addresses }
+}
 pub extern "C" fn sift_col_ops(idx: Option<&HostRel>) -> *const c_void {
     let Some(idx) = idx else { return ptr::null() };
     let raw = idx.as_ptr();

@@ -318,12 +318,9 @@
 6	struct	Pick
 11	struct	RdepDirHdr
 10	struct	RdepEntry
-5	struct	RootBeginMemo
-6	struct	RootChainTid
 7	struct	RootHearInfo
 5	struct	RootHearState
 5	struct	RootNewFormat
-10	struct	RootNoteTid
 10	struct	RootOriginEvidence
 5	struct	RootReadScopeMap
 7	struct	RootReadiness
@@ -332,7 +329,6 @@
 5	struct	RootScopeMapKey
 6	struct	RootSealEligibility
 5	struct	RootSnapshotInfo
-7	struct	RootTakeTid
 6	struct	ScanCost
 22	struct	ScanCostIn
 5	struct	ScopeKeyStats
