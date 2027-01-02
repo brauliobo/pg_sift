@@ -1,6 +1,6 @@
 #ifndef SIFT_CALLBACKS_EXEC_H
 #define SIFT_CALLBACKS_EXEC_H
-#include "callbacks/common.h"
+#include "common.h"
 #define agg_aggref_raises ((bool (*)(const Aggref *a)) sift_vtbl_agg_plan_ile[14])
 #define agg_gen_datum ((Datum (*)(AggGen *gen, int j, AggAcc *acc, bool *isnull)) sift_vtbl_agg_exec_host_pg[1])
 #define agg_gen_fold ((void (*)(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)) sift_vtbl_agg_exec_host_pg[2])

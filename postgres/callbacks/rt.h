@@ -1,6 +1,6 @@
 #ifndef SIFT_CALLBACKS_RT_H
 #define SIFT_CALLBACKS_RT_H
-#include "callbacks/common.h"
+#include "common.h"
 #define agg_explain_begin ((void (*)(void)) sift_vtbl_agg_plan_host_pg[0])
 #define agg_explain_take ((List * (*)(void)) sift_vtbl_agg_plan_host_pg[2])
 #define alloc_blocks ((BlockNumber (*)(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got)) sift_vtbl_f1_store[24])

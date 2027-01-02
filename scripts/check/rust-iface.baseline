@@ -9,7 +9,7 @@ sift-agg-two many_args 17
 sift-agg-vexpr many_args 14
 sift-agg-vexpr out_param 14
 sift-bm25 many_args 40
-sift-bm25 out_param 41
+sift-bm25 out_param 40
 sift-codec many_args 6
 sift-codec out_param 25
 sift-col-am many_args 10
@@ -35,7 +35,7 @@ sift-f2-l0 out_param 3
 sift-f2-manifest many_args 21
 sift-f2-manifest out_param 3
 sift-f2-part many_args 7
-sift-f2-part out_param 7
+sift-f2-part out_param 6
 sift-f2-preagg many_args 32
 sift-f2-preagg out_param 52
 sift-f2-scope-store many_args 30
@@ -85,7 +85,7 @@ sift-pg-base raw_ptr 541
 sift-pg-base rust_raw 261
 sift-pg-bm25 extern_c 241
 sift-pg-bm25 many_args 45
-sift-pg-bm25 out_param 93
+sift-pg-bm25 out_param 92
 sift-pg-bm25 raw_ptr 426
 sift-pg-col extern_c 265
 sift-pg-col many_args 36

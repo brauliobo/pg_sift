@@ -381,6 +381,7 @@ typedef struct SiftScopeLeg
 } SiftScopeLeg;
 #define sift_scope_njournals(s) ((s)->joined != NULL ? SIFT_SCOPE_JOURNALS : 1)
 extern List *sift_scope_index_predicate(Oid indexoid);
+extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
 typedef struct SiftScopeStale SiftScopeStale;
 struct SiftColSegment;
 typedef struct SiftScopeStamps SiftScopeStamps;

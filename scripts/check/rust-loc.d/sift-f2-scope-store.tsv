@@ -1,2 +1,2 @@
-10781
+10778
 +36	Move the compact directory check from sift-pg-f2-scope-maint to the wire codec for regression testing.

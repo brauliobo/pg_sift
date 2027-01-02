@@ -1,7 +1,7 @@
 #ifndef SIFT_CALLBACKS_TEST_H
 #define SIFT_CALLBACKS_TEST_H
 #include "datatype/timestamp.h"
-#include "callbacks/common.h"
+#include "common.h"
 #define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[20])
 #define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[21])
 #define sift_agg_card_query ((void (*)(const List *clauses, Index relid, const IndexOptInfo *ix, SiftAggCardQuery *out)) sift_vtbl_agg_plan_host_pg[41])

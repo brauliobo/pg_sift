@@ -321,4 +321,8 @@ typedef struct ColScanOpaque
 	bool		ordpair;
 	void	   *state;
 } ColScanOpaque;
+extern MemoryContext sift_rs_gkept_evict_pick(bool *evicted);
+extern uint64 sift_rs_gkept_oldest(void);
+extern void sift_rs_scope_floor_lower_cb(SiftMetaPageData *meta, const SiftDirectoryData *dir, const SiftScopeStamps *mine);
+extern void sift_rs_scope_floor_put_cb(SiftMetaPageData *meta, const SiftScopeStamps *fs);
 #endif /* SIFT_TABLE_F1_FFI_H */

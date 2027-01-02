@@ -520,4 +520,6 @@ typedef struct SiftTblTidPool
 	OffsetNumber next_off;
 } SiftTblTidPool;
 struct SiftTblBulkState;
+extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
+extern bool keycols_col_stats(Relation heap, AttrNumber hatt, double *ndistinct, double *corr, int32 *width);
 #endif /* SIFT_COL_FFI_H */

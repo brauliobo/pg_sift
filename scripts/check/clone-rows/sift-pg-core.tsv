@@ -20,13 +20,11 @@
 14	fn	grp_count_mask_inline
 3	fn	grp_npages
 3	fn	grp_tids
-8	fn	kll_fill_caps
 9	fn	ld_upto8_s
 8	fn	mode_from_u32
 10	fn	or2
 15	fn	sbbf_probe_word_avx2
 6	fn	sift_cc_policy_validate_list
-7	fn	sift_fmix64
 20	fn	sift_like_find_neon
 4	fn	sift_tidbridge_add_rowloc
 4	fn	sift_tidbridge_add_tid

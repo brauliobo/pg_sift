@@ -262,7 +262,6 @@
 16	fn	from
 16	fn	from
 2	fn	from_shape
-7	fn	fsst_hash
 9	fn	granule_span
 5	fn	has_exception
 5	fn	hash_locator

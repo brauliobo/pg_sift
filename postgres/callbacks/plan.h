@@ -1,7 +1,7 @@
 #ifndef SIFT_CALLBACKS_PLAN_H
 #define SIFT_CALLBACKS_PLAN_H
 #include "datatype/timestamp.h"
-#include "callbacks/common.h"
+#include "common.h"
 #define agg_date_in_range ((bool (*)(Node *n, int32 lo, int32 hi)) sift_vtbl_agg_plan_ile[0])
 #define agg_explain_planned ((void (*)(const struct PlannedStmt *ps)) sift_vtbl_agg_plan_host_pg[1])
 #define agg_int_const_in ((bool (*)(Node *n, int64 lo, int64 hi, bool null_ok)) sift_vtbl_agg_plan_ile[1])

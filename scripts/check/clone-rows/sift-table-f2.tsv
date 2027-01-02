@@ -77,7 +77,7 @@
 1	const	WATCH_OPAQUE_GEN_OFF
 1	const	WATCH_PAGE_DATA_OFF
 5	fn	bits
-8	fn	cd_cell_digest
+5	fn	cd_cell_digest
 6	fn	conflicts
 11	fn	cov_can_widen_last
 4	fn	cx_gone

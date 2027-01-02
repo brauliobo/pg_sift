@@ -806,4 +806,8 @@ sift_ident_take(const char **pp, const char *stops)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return res;
 }
+extern const SiftColDef *sift_col_def(const SiftColSource *src, int col);
+extern uint32 sift_col_sel_count(SiftColSel *sel);							/* recounts */
+extern uint32 sift_col_sel_idx(const SiftColSel *sel, uint32 *idx);		/* positions of the set bits (room for sel->count + SIFT_COL_IDXPAD) */
+extern const struct SiftMetaPageData *sift_col_source_meta(const SiftColSource *src);
 #endif							/* SIFT_COL_H */

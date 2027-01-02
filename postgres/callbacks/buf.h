@@ -1,7 +1,7 @@
 #ifndef SIFT_CALLBACKS_BUF_H
 #define SIFT_CALLBACKS_BUF_H
 #include "datatype/timestamp.h"
-#include "callbacks/common.h"
+#include "common.h"
 #define load_rest ((void (*)(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids)) sift_vtbl_f2_storage_host_pg[1])
 #define sift_agg_colstat_forget ((void (*)(const RelFileLocator *rel)) sift_vtbl_f2_agg_stats[0])
 #define sift_agg_date_trunc_source ((const Expr * (*)(const Expr *expr, int64 *stride_us)) sift_vtbl_agg_plan_host_pg[55])

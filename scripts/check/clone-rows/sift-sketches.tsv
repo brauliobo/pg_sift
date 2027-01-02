@@ -14,9 +14,7 @@
 5	fn	add_hash
 5	fn	insert_hash
 13	fn	merge_sorted
-6	fn	mix64
 7	fn	ndv_add_inline
-7	fn	splitmix64_next
 1	text	SEC_KLL shorter than 16-byte heade
 1	text	a column is listed once in hll(...)
 1	text	a column is listed once in kll(...)

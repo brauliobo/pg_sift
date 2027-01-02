@@ -161,7 +161,7 @@
 3	fn	mm_clear
 23	fn	mpost_validate_block
 6	fn	new
-3	fn	next_u64
+11	fn	new
 10	fn	pag_date_month
 4	fn	payload_pages
 48	fn	plan_dirty_key

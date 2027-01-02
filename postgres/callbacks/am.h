@@ -1,7 +1,7 @@
 #ifndef SIFT_CALLBACKS_AM_H
 #define SIFT_CALLBACKS_AM_H
 #include "datatype/timestamp.h"
-#include "callbacks/common.h"
+#include "common.h"
 #define maint_bulkdelete_tomb ((void (*)(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats)) sift_vtbl_f1_root[14])
 #define reads_score_of ((bool (*)(Node *node, Index relid)) sift_vtbl_bm25_planner_maintenance_exports_plan[0])
 #define rel_secured ((bool (*)(PlannerInfo *root, RelOptInfo *rel)) sift_vtbl_bm25_planner_maintenance_exports_plan[1])

@@ -41,7 +41,6 @@
 6	fn	scope_day_end
 8	fn	sdict_find_empty_slot
 6	fn	sift_up
-8	fn	varint_len
 13	fn	write_pf_run
 6	struct	CsrPairMapView
 7	struct	EmKeyC

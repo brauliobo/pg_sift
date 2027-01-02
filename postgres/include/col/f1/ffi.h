@@ -561,4 +561,5 @@ extern int maint_merge_workers;
 extern bool maint_after_build;
 extern const SiftMaintOps sift_maint_col_ops;
 typedef struct DvSettle DvSettle;
+extern const struct SiftF1ReaderOps *sift_f1_reader_of(bool is_table);
 #endif /* SIFT_COL_F1_FFI_H */
