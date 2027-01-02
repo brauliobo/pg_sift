@@ -34,19 +34,10 @@ pub struct UnDictDrv {
     pub data: *mut u8,
     pub valid: *mut u64,
 }
+sift_pg_base::from_zeros!(UnDictDrv);
 impl Default for UnDictDrv {
     fn default() -> Self {
-        Self {
-            active: false,
-            vtype: 0,
-            width: 0,
-            typlen: 0,
-            typbyval: false,
-            pg: ptr::null_mut(),
-            slot: 0,
-            data: ptr::null_mut(),
-            valid: ptr::null_mut(),
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 pub struct UnDictDim {

@@ -71,27 +71,38 @@ pub(crate) enum Value<'a> {
     Int(i64),
     Text(&'a [u8]),
 }
+macro_rules! opt_ptr_slice {
+    ($p:expr, $n:expr) => {
+        NonNull::new($p.cast_mut().cast()).map(|p| opt_slice(p.as_ptr(), $n))
+    };
+}
+macro_rules! collect_measures {
+    ($src:expr, $n:expr, |$m:ident| $minf:expr, $maxf:expr) => {
+        (0..$src.nmeas.max(0) as usize)
+            .map(|$m| Measure {
+                leaf: $src.meas[$m],
+                nn: opt_slice($src.nn[$m], $n),
+                sum: opt_ptr_slice!($src.sum[$m], $n),
+                sumf: opt_ptr_slice!($src.sumf[$m], $n),
+                min: opt_ptr_slice!($src.min[$m], $n),
+                max: opt_ptr_slice!($src.max[$m], $n),
+                minf: $minf,
+                maxf: $maxf,
+            })
+            .collect()
+    };
+}
 impl<'a> Groups<'a> {
     fn of(h: &SiftSrcHistC) -> Self {
         let n = h.ngroups as usize;
         unsafe {
-            let measures = (0..h.nmeas.max(0) as usize).map(|m| Measure {
-                leaf: h.meas[m],
-                nn: opt_slice(h.nn[m], n),
-                sum: NonNull::new(h.sum[m].cast_mut().cast()).map(|p| opt_slice(p.as_ptr(), n)),
-                sumf: NonNull::new(h.sumf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                min: NonNull::new(h.min[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                max: NonNull::new(h.max[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                minf: None,
-                maxf: None,
-            });
             Self {
                 has_null: h.has_null,
                 grain: h.grain,
                 count: opt_slice(h.count, n),
                 key: opt_slice(h.key, n),
                 dict: Dict::of(h.dict.as_ref()),
-                measures: measures.collect(),
+                measures: collect_measures!(h, n, |_m| None, None),
             }
         }
     }
@@ -136,20 +147,14 @@ impl<'a> Rollup<'a> {
             let dims = (0..r.ndims.max(0) as usize).map(|j| GroupDim {
                 leaf: r.dim[j],
                 key: opt_slice(r.key[j], n),
-                isnull: NonNull::new(r.isnull[j].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
+                isnull: opt_ptr_slice!(r.isnull[j], n),
                 dict: Dict::of(r.dict[j].as_ref()),
             });
-            let measures = (0..r.nmeas.max(0) as usize).map(|m| Measure {
-                leaf: r.meas[m],
-                nn: opt_slice(r.nn[m], n),
-                sum: NonNull::new(r.sum[m].cast_mut().cast()).map(|p| opt_slice(p.as_ptr(), n)),
-                sumf: NonNull::new(r.sumf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                min: NonNull::new(r.min[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                max: NonNull::new(r.max[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                minf: NonNull::new(r.minf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-                maxf: NonNull::new(r.maxf[m].cast_mut()).map(|p| opt_slice(p.as_ptr(), n)),
-            });
-            Self { count: opt_slice(r.count, n), dims: dims.collect(), measures: measures.collect() }
+            Self {
+                count: opt_slice(r.count, n),
+                dims: dims.collect(),
+                measures: collect_measures!(r, n, |m| opt_ptr_slice!(r.minf[m], n), opt_ptr_slice!(r.maxf[m], n)),
+            }
         }
     }
     /// The counts and measures without a key: a fold takes its keys from the dimensions.

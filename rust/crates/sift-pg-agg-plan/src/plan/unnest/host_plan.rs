@@ -259,29 +259,29 @@ pub fn star_dim<'un>(star: NodeOpt<'un>, dim_idx: i32) -> PlanResult<Option<PgRe
     })?;
     Ok(opt_node!(out.arg0))
 }
+macro_rules! run_pipe_args3 {
+    ($op:expr, $a0:expr, $a1:expr, $a2:expr) => {{
+        run_pipe($op, |r| {
+            r.arg0 = $a0;
+            r.arg1 = $a1;
+            r.arg2 = $a2;
+        })?;
+        Ok(())
+    }};
+}
 pub fn star_probe<'star>(
     dim: Option<PgRef<'star, CSiftStarDim>>,
     pr: &CSiftStarProbe,
     out: &mut [u32],
 ) -> PlanResult<()> {
-    run_pipe(10, |r| {
-        r.arg0 = dim.as_ptr().cast();
-        r.arg1 = core::ptr::from_ref(pr).cast_mut().cast();
-        r.arg2 = out.as_mut_ptr().cast();
-    })?;
-    Ok(())
+    run_pipe_args3!(10, dim.as_ptr().cast(), core::ptr::from_ref(pr).cast_mut().cast(), out.as_mut_ptr().cast())
 }
 pub fn pipe_run(
     pipe: Option<PgRef<'_, CSiftAggPipe>>,
     out: &[Option<PgRef<'_, core::mem::MaybeUninit<CSiftVec>>>],
     bs: &mut CSiftBatchSel,
 ) -> PlanResult<()> {
-    run_pipe(3, |r| {
-        r.arg0 = pipe.as_ptr().cast();
-        r.arg1 = out.as_ptr() as *mut PgNode;
-        r.arg2 = core::ptr::from_mut(bs).cast();
-    })?;
-    Ok(())
+    run_pipe_args3!(3, pipe.as_ptr().cast(), out.as_ptr() as *mut PgNode, core::ptr::from_mut(bs).cast())
 }
 crate::plan::host::pg::pg_direct!(pub pipe_gated(
     pipe: Option<PgRef<'_, CSiftAggPipe>>,

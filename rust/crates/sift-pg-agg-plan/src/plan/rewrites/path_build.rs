@@ -412,6 +412,26 @@ pub unsafe extern "C" fn sift_agg_explain_count(es: *mut sift_abi::PgExplainStat
     }
 }
 
+macro_rules! make_agg_path_ffi {
+    ($default:expr, $output_rel:expr, $methods:expr, $startup:expr, $total:expr, $rows:expr, $pathkeys:expr, $custom_private:expr, $custom_paths:expr, |$p:ident| $finish:expr) => {
+        unsafe {
+            run_pg($default, || {
+                let $p = make_path_impl(
+                    PgRef::from_raw($output_rel.cast()),
+                    PgRef::from_raw($methods.cast()),
+                    $startup,
+                    $total,
+                    $rows,
+                    PgListRef::from_raw($pathkeys.cast()),
+                    PgListRef::from_raw($custom_private.cast()),
+                    PgListRef::from_raw($custom_paths.cast()),
+                )?;
+                $finish
+            })
+        }
+    };
+}
+
 pub unsafe extern "C" fn sift_agg_add_path(
     output_rel: *mut HostRelOptInfo,
     methods: *const c_void,
@@ -422,22 +442,8 @@ pub unsafe extern "C" fn sift_agg_add_path(
     custom_private: *mut PgList,
     custom_paths: *mut PgList,
 ) {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg((), || {
-            make_path_impl(
-                PgRef::from_raw(output_rel.cast()),
-                PgRef::from_raw(methods.cast()),
-                startup,
-                total,
-                rows,
-                PgListRef::from_raw(pathkeys.cast()),
-                PgListRef::from_raw(custom_private.cast()),
-                PgListRef::from_raw(custom_paths.cast()),
-            )?
-            .publish(&mut RelationPaths::new(required_node(&output_rel.cast())?))
-        });
-    }
+    make_agg_path_ffi!((), output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths, |p| p
+        .publish(&mut RelationPaths::new(required_node(&output_rel.cast())?)));
 }
 
 pub unsafe extern "C" fn sift_agg_make_path(
@@ -450,22 +456,18 @@ pub unsafe extern "C" fn sift_agg_make_path(
     custom_private: *mut PgList,
     custom_paths: *mut PgList,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            (make_path_impl(
-                PgRef::from_raw(output_rel.cast()),
-                PgRef::from_raw(methods.cast()),
-                startup,
-                total,
-                rows,
-                PgListRef::from_raw(pathkeys.cast()),
-                PgListRef::from_raw(custom_private.cast()),
-                PgListRef::from_raw(custom_paths.cast()),
-            ))
-            .map(|p| p.into_raw().cast())
-        })
-    }
+    make_agg_path_ffi!(
+        ptr::null_mut(),
+        output_rel,
+        methods,
+        startup,
+        total,
+        rows,
+        pathkeys,
+        custom_private,
+        custom_paths,
+        |p| Ok(p.into_raw().cast())
+    )
 }
 
 pub unsafe extern "C" fn sift_agg_make_parallel_path(

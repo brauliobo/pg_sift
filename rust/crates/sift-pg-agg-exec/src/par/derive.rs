@@ -96,6 +96,27 @@ pub fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef {
         CSiftStrRef { p, len }
     }
 }
+macro_rules! par_dispatch_int_src {
+    ($s:expr, $ld:expr, $cv:expr, $n:expr, |$src:ident| $on_plain:expr, |$len_at:ident| $on_strlen:expr, |$ts_src:ident, $aux:ident| $on_ts:expr) => {
+        if $s.d.is_null() {
+            let $src = crate::guard::opt_slice($cv.i, $n);
+            $on_plain
+        } else {
+            let d = &*$s.d;
+            if d.kind == SVD_STRLEN {
+                let $len_at = |r| {
+                    let v = par_str_at($ld, $cv, r);
+                    u64::from(vx_strlen(d, opt_slice(v.p, v.len as usize)))
+                };
+                $on_strlen
+            } else {
+                let $ts_src = crate::guard::opt_slice($cv.i, $n);
+                let $aux = d.aux;
+                $on_ts
+            }
+        }
+    };
+}
 pub unsafe extern "C" fn par_src_ints(
     s_raw: *const c_void,
     ld_raw: *const c_void,
@@ -103,33 +124,27 @@ pub unsafe extern "C" fn par_src_ints(
     out: *mut u64,
 ) -> bool {
     unsafe {
-        let (s, ld, cv, active, out_s) = {
-            let s = &*s_raw.cast::<CParSrc>();
-            let ld = &*ld_raw.cast::<CParLoad>();
-            let cv = &opt_slice(ld.cv, (s.at + 1) as usize)[s.at as usize];
-            let words = (ld.n as usize).div_ceil(64);
-            let active = opt_slice(ld.active, words);
-            let out_s = opt_slice_mut(out, ld.nact as usize);
-            (s, ld, cv, active, out_s)
-        };
+        let s = &*s_raw.cast::<CParSrc>();
+        let ld = &*ld_raw.cast::<CParLoad>();
+        let cv = &opt_slice(ld.cv, (s.at + 1) as usize)[s.at as usize];
         let n = ld.n as usize;
-        if s.d.is_null() {
-            let src = opt_slice(cv.i, n);
-            gather_active_i64(active, src, xor_mask, out_s);
-            return true;
-        }
-        let d = &*s.d;
-        if d.kind == SVD_STRLEN {
-            for_each_active_bit(active, |i, r| {
-                out_s[i] = {
-                    let v = par_str_at(ld, cv, r);
-                    u64::from(vx_strlen(d, opt_slice(v.p, v.len as usize))) ^ xor_mask
-                };
-            });
-            return true;
-        }
-        let src = opt_slice(cv.i, n);
-        extract_active_ts(active, src, d.aux, xor_mask, out_s)
+        let active = opt_slice(ld.active, n.div_ceil(64));
+        let out_s = opt_slice_mut(out, ld.nact as usize);
+        par_dispatch_int_src!(
+            s,
+            ld,
+            cv,
+            n,
+            |src| {
+                gather_active_i64(active, src, xor_mask, out_s);
+                true
+            },
+            |len_at| {
+                for_each_active_bit(active, |i, r| out_s[i] = len_at(r) ^ xor_mask);
+                true
+            },
+            |src, aux| extract_active_ts(active, src, aux, xor_mask, out_s)
+        )
     }
 }
 #[inline]
@@ -212,22 +227,15 @@ pub fn par_fill_int_src(
         let n = ld.n as usize;
         let active = opt_slice(ld.active, n.div_ceil(64));
         let isnull_s = opt_slice(cv.isnull, n);
-        let (all_ok, had_null) = if s.d.is_null() {
-            let src = opt_slice(cv.i, n);
-            (true, fill_active_int_plain(active, src, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s))
-        } else {
-            let d = &*s.d;
-            if d.kind == SVD_STRLEN {
-                let had_n = fill_active_int_with(active, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s, |r| {
-                    let v = par_str_at(ld, cv, r);
-                    u64::from(vx_strlen(d, opt_slice(v.p, v.len as usize)))
-                });
-                (true, had_n)
-            } else {
-                let src = opt_slice(cv.i, n);
-                fill_active_int_extract(active, src, isnull_s, d.aux, xor_mask, out_s, kn_s, kbit, nc_s)
-            }
-        };
+        let (all_ok, had_null) = par_dispatch_int_src!(
+            s,
+            ld,
+            cv,
+            n,
+            |src| (true, fill_active_int_plain(active, src, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s)),
+            |len_at| (true, fill_active_int_with(active, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s, len_at)),
+            |src, aux| fill_active_int_extract(active, src, isnull_s, aux, xor_mask, out_s, kn_s, kbit, nc_s)
+        );
         all_ok.then_some(had_null)
     }
 }

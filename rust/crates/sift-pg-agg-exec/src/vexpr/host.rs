@@ -133,6 +133,15 @@ pub unsafe extern "C" fn sift_ht_upsert(
         Ok(out)
     })
 }
+macro_rules! ht_upsert_wide_ffi {
+    ($ht:expr, $hash:expr, $key:expr, $len:expr, $nulls:expr, $found:expr, $lazy:expr) => {
+        pg_run(ptr::null_mut(), || unsafe {
+            let (out, f) = table::upsert_wide($ht, $hash, $key, $len, $nulls, $lazy)?;
+            *$found = f;
+            Ok(out)
+        })
+    };
+}
 pub unsafe fn sift_ht_upsert_wide(
     ht: &mut CSiftSaltedHT,
     hash: u64,
@@ -141,11 +150,7 @@ pub unsafe fn sift_ht_upsert_wide(
     nulls: u64,
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    pg_run(ptr::null_mut(), || unsafe {
-        let (out, f) = table::upsert_wide(ht, hash, key, len, nulls, false)?;
-        *found = f;
-        Ok(out)
-    })
+    ht_upsert_wide_ffi!(ht, hash, key, len, nulls, found, false)
 }
 pub unsafe fn sift_ht_upsert_wide_lazy(
     ht: &mut CSiftSaltedHT,
@@ -155,11 +160,7 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
     nulls: u64,
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    pg_run(ptr::null_mut(), || unsafe {
-        let (out, f) = table::upsert_wide(ht, hash, key, len, nulls, true)?;
-        *found = f;
-        Ok(out)
-    })
+    ht_upsert_wide_ffi!(ht, hash, key, len, nulls, found, true)
 }
 pub fn sift_ht_upsert_str(ht: &mut CSiftSaltedHT, v: &CSiftStrView, found: &mut bool) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || {

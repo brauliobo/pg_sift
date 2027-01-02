@@ -374,6 +374,22 @@ pub fn sift_proj_host_fill_col(rel: &HostRel, store: &sift_pg_table::types::CSif
 pub(crate) struct ProjectionSpool {
     file: *mut c_void,
 }
+macro_rules! spool_io {
+    ($self:expr, $mode:expr, $ptr:expr, $len:expr) => {{
+        if $len == 0 {
+            return Ok(());
+        }
+        let mut r = PartitionTier {
+            partition: $ptr,
+            value: $len as u64,
+            kind: 14,
+            mode: $mode,
+            relation: $self.file.cast(),
+            ..Default::default()
+        };
+        r.read_result()
+    }};
+}
 impl ProjectionSpool {
     pub(crate) fn open() -> Result<Self, SiftError> {
         let mut r = PartitionTier { kind: 14, ..Default::default() };
@@ -381,32 +397,10 @@ impl ProjectionSpool {
         Ok(Self { file: r.relation.cast() })
     }
     pub(crate) fn write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        if data.is_empty() {
-            return Ok(());
-        }
-        let mut r = PartitionTier {
-            partition: data.as_ptr().cast_mut().cast(),
-            value: data.len() as u64,
-            kind: 14,
-            mode: 1,
-            relation: self.file.cast(),
-            ..Default::default()
-        };
-        r.read_result()
+        spool_io!(self, 1, data.as_ptr().cast_mut().cast(), data.len())
     }
     pub(crate) fn read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.is_empty() {
-            return Ok(());
-        }
-        let mut r = PartitionTier {
-            partition: dst.as_mut_ptr().cast(),
-            value: dst.len() as u64,
-            kind: 14,
-            mode: 2,
-            relation: self.file.cast(),
-            ..Default::default()
-        };
-        r.read_result()
+        spool_io!(self, 2, dst.as_mut_ptr().cast(), dst.len())
     }
     pub(crate) fn rewind(&mut self) -> Result<(), SiftError> {
         PartitionTier { kind: 14, mode: 3, relation: self.file.cast(), ..Default::default() }.read_result()

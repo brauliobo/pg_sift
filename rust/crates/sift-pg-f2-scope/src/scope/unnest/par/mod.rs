@@ -407,6 +407,14 @@ unsafe extern "C" fn op_fallback_cb(ctx: *mut c_void, item: u32) {
         }
     })
 }
+macro_rules! par_group_op_call {
+    ($ctx:expr, $op:ident $(, $arg:expr)*) => {
+        unsafe {
+            let r = &*$ctx.cast::<UnParState>();
+            (sift_par_group_ops.$op.unwrap_unchecked())(r.grp $(, $arg)*)
+        }
+    };
+}
 unsafe extern "C" fn op_phase1_cb(
     ctx: *mut c_void,
     t: i32,
@@ -416,22 +424,13 @@ unsafe extern "C" fn op_phase1_cb(
     d: *mut u32,
     e: *mut CShmErr,
 ) -> bool {
-    unsafe {
-        let r = &*ctx.cast::<UnParState>();
-        (sift_par_group_ops.phase1.unwrap_unchecked())(r.grp, t, lo, hi, sc.cast(), d, e.cast())
-    }
+    par_group_op_call!(ctx, phase1, t, lo, hi, sc.cast(), d, e.cast())
 }
 unsafe extern "C" fn op_prepare_cb(ctx: *mut c_void, t: i32, e: *mut CShmErr) -> bool {
-    unsafe {
-        let r = &*ctx.cast::<UnParState>();
-        (sift_par_group_ops.prepare.unwrap_unchecked())(r.grp, t, e.cast())
-    }
+    par_group_op_call!(ctx, prepare, t, e.cast())
 }
 unsafe extern "C" fn op_seal_cb(ctx: *mut c_void, np: *mut u32, e: *mut CShmErr) -> bool {
-    unsafe {
-        let r = &*ctx.cast::<UnParState>();
-        (sift_par_group_ops.seal.unwrap_unchecked())(r.grp, np, e.cast())
-    }
+    par_group_op_call!(ctx, seal, np, e.cast())
 }
 unsafe extern "C" fn op_phase2_cb(
     ctx: *mut c_void,
@@ -440,16 +439,10 @@ unsafe extern "C" fn op_phase2_cb(
     w: *mut sift_pg_core::sys::runtime::shm_par::CShmArena,
     e: *mut CShmErr,
 ) -> bool {
-    unsafe {
-        let r = &*ctx.cast::<UnParState>();
-        (sift_par_group_ops.phase2.unwrap_unchecked())(r.grp, t, p, w.cast(), e.cast())
-    }
+    par_group_op_call!(ctx, phase2, t, p, w.cast(), e.cast())
 }
 unsafe extern "C" fn op_finish_cb(ctx: *mut c_void) {
-    unsafe {
-        let r = &*ctx.cast::<UnParState>();
-        (sift_par_group_ops.finish.unwrap_unchecked())(r.grp);
-    }
+    par_group_op_call!(ctx, finish);
 }
 unsafe extern "C" fn op_ovf_cb(_ctx: *mut c_void, _l: *const crate::shared::CParRange, _n: u32) {}
 unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const sift_pg_agg_exec::par::group_key::CSiftParGroupRow) {

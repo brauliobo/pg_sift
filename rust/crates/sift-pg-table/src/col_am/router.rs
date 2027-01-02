@@ -173,6 +173,17 @@ fn route_vacuum_common(
         sift_r3_col_vacuum_stats_try()
     }
 }
+macro_rules! route_vacuum_ffi {
+    ($index:expr, $stats:expr, $out:expr, |$res:ident, $eb:ident| $call:expr) => {
+        unsafe {
+            *$out = route_vacuum_common($index, sift_pg_base::pg::borrow::PgRef::from_raw($stats.cast()), || {
+                host_out(ptr::null_mut(), |$res, $eb| $call)
+            })?
+            .cast();
+            Ok(())
+        }
+    };
+}
 pub unsafe fn sift_rs_col_route_ambulkdelete(
     index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
@@ -181,15 +192,9 @@ pub unsafe fn sift_rs_col_route_ambulkdelete(
     cb_state: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = route_vacuum_common(index, sift_pg_base::pg::borrow::PgRef::from_raw(stats.cast()), || {
-            host_out(ptr::null_mut(), |res, eb| {
-                sift_r3_col_ambulkdelete_run_try(info.cast(), stats.cast(), cb, cb_state, res, eb)
-            })
-        })?
-        .cast();
-        Ok(())
-    }
+    route_vacuum_ffi!(index, stats, out, |res, eb| {
+        sift_r3_col_ambulkdelete_run_try(info.cast(), stats.cast(), cb, cb_state, res, eb)
+    })
 }
 pub unsafe fn sift_rs_col_route_amvacuumcleanup(
     index: &HostRel,
@@ -197,13 +202,12 @@ pub unsafe fn sift_rs_col_route_amvacuumcleanup(
     stats: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = route_vacuum_common(index, sift_pg_base::pg::borrow::PgRef::from_raw(stats.cast()), || {
-            host_out(ptr::null_mut(), |res, eb| sift_r3_col_amvacuumcleanup_run_try(info.cast(), stats.cast(), res, eb))
-        })?
-        .cast();
-        Ok(())
-    }
+    route_vacuum_ffi!(index, stats, out, |res, eb| sift_r3_col_amvacuumcleanup_run_try(
+        info.cast(),
+        stats.cast(),
+        res,
+        eb
+    ))
 }
 pub unsafe fn sift_rs_col_route_ambuildphasename(
     phase: i64,

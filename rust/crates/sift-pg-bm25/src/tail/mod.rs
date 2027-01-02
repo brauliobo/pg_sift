@@ -37,39 +37,36 @@ pub fn sift_plan_remember_theta(plan: &mut CSiftPlan, k: i64, theta: f32) {
         }
     }
 }
-pub(crate) fn tail_settled(plan: &mut CSiftPlan, theta: f32) -> Result<bool, SiftError> {
-    if plan.ndeferred == 0 {
-        return Ok(true);
-    }
-    let sum = seg_ub_sums(plan)?;
-    for i in 0..(plan.nleaves.max(0) as usize) {
-        if !plan.leaves_mut()[i].deferred {
-            continue;
-        }
-        for s in 0..plan.segments.len() {
-            if !seg_settled(plan, i, s, theta, &sum) {
-                return Ok(false);
+macro_rules! for_each_deferred_seg {
+    ($plan:expr, |$i:ident, $s:ident, $sum:ident| $body:block) => {
+        if $plan.ndeferred != 0 {
+            let $sum = seg_ub_sums($plan)?;
+            for $i in 0..($plan.nleaves.max(0) as usize) {
+                if !$plan.leaves_mut()[$i].deferred {
+                    continue;
+                }
+                for $s in 0..$plan.segments.len() {
+                    $body
+                }
             }
         }
-    }
+    };
+}
+pub(crate) fn tail_settled(plan: &mut CSiftPlan, theta: f32) -> Result<bool, SiftError> {
+    for_each_deferred_seg!(plan, |i, s, sum| {
+        if !seg_settled(plan, i, s, theta, &sum) {
+            return Ok(false);
+        }
+    });
     Ok(true)
 }
 pub(crate) fn widen(plan: &mut CSiftPlan, theta: f32) -> Result<(), SiftError> {
-    if plan.ndeferred == 0 {
-        return Ok(());
-    }
-    let sum = seg_ub_sums(plan)?;
-    for i in 0..(plan.nleaves.max(0) as usize) {
-        if !plan.leaves_mut()[i].deferred {
-            continue;
+    for_each_deferred_seg!(plan, |i, s, sum| {
+        check_interrupts_err()?;
+        if !seg_settled(plan, i, s, theta, &sum) {
+            widen_seg(plan, i, s, theta, true, &sum)?;
         }
-        for s in 0..plan.segments.len() {
-            check_interrupts_err()?;
-            if !seg_settled(plan, i, s, theta, &sum) {
-                widen_seg(plan, i, s, theta, true, &sum)?;
-            }
-        }
-    }
+    });
     Ok(())
 }
 crate::pg_safe_fns! {

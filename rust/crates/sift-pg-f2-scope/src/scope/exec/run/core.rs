@@ -256,6 +256,17 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
 }
 }
 
+macro_rules! scope_bool_i64_slice_ffi {
+    ($vals:expr, $nvals:expr, |$slice:ident| $call:expr) => {
+        unsafe {
+            pg_global::result_out(false, |ok| {
+                let $slice = crate::guard::opt_slice($vals, $nvals.max(0) as usize);
+                $call.map(|v| *ok = v)
+            })
+        }
+    };
+}
+
 pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     meta: *const SiftScopeMetaC,
     keys: *const i64,
@@ -263,12 +274,7 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     hi: i64,
     want: c_int,
 ) -> bool {
-    unsafe {
-        pg_global::result_out(false, |ok| {
-            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-            meta_topk_in_reach_impl(&*meta, ks, hi, want).map(|v| *ok = v)
-        })
-    }
+    scope_bool_i64_slice_ffi!(keys, nkeys, |ks| meta_topk_in_reach_impl(&*meta, ks, hi, want))
 }
 
 fn members_covered(base: Oid, summary: Oid, ord: i32, key: i64, members: &[i64]) -> Result<bool, SiftError> {
@@ -303,12 +309,7 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     vals: *const i64,
     nvals: c_int,
 ) -> bool {
-    unsafe {
-        pg_global::result_out(false, |ok| {
-            let members = crate::guard::opt_slice(vals, nvals.max(0) as usize);
-            members_covered(base_oid, summary_oid, ord, key, members).map(|v| *ok = v)
-        })
-    }
+    scope_bool_i64_slice_ffi!(vals, nvals, |members| members_covered(base_oid, summary_oid, ord, key, members))
 }
 
 crate::scope::leaf::pg_safe_fns! {

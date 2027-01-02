@@ -263,18 +263,22 @@ fn decode_column<'a, T: FromZeros + Copy + Default + 'a>(
     crate::storage::granule::dec::chunk_close_impl(&mut c);
     result
 }
+fn decode_granule_scalar<T: FromZeros + Copy + Default>(
+    v: &CGranuleView,
+    col: c_int,
+    out: &mut [T],
+    isnull: &mut [bool],
+    read: impl FnOnce(&CChunk, &mut [T]) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
+    decode_column(v, col, |n| (&mut out[..n], &mut isnull[..n]), read)
+}
 pub fn sift_rs_granule_ints(
     v: &CGranuleView,
     col: c_int,
     out: &mut [i64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    decode_column(
-        v,
-        col,
-        |n| (&mut out[..n], &mut isnull[..n]),
-        |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values),
-    )
+    decode_granule_scalar(v, col, out, isnull, |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values))
 }
 pub fn sift_rs_granule_f8(
     v: &CGranuleView,
@@ -282,12 +286,7 @@ pub fn sift_rs_granule_f8(
     out: &mut [f64],
     isnull: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    decode_column(
-        v,
-        col,
-        |n| (&mut out[..n], &mut isnull[..n]),
-        |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values),
-    )
+    decode_granule_scalar(v, col, out, isnull, |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values))
 }
 fn point_decode_scalar<T: FromZeros + Copy + Default>(
     v: &CGranuleView,

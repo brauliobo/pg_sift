@@ -7,7 +7,6 @@ use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 #[cfg(feature = "host-pg")]
 use crate::scope::journal::SiftConnStampC;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_BOUND_PAYLOAD;
 pub use sift_col_api::f1_abi_types::{CSiftDvDesc, SiftCSuperLeafC};
@@ -46,7 +45,7 @@ impl SiftColUnitC {
     /// # Safety
     /// `src` and `priv_ptr` must be valid for the open unit's lifetime.
     pub fn set_handles<S, P>(&mut self, src: &mut S, priv_ptr: &mut P) {
-        (self.src, self.priv_ptr) = (ptr::from_mut(src).cast(), ptr::from_mut(priv_ptr).cast());
+        (self.src, self.priv_ptr) = (core::ptr::from_mut(src).cast(), core::ptr::from_mut(priv_ptr).cast());
     }
 }
 #[cfg(feature = "host-pg")]
@@ -225,26 +224,7 @@ pub struct SiftColPruneC {
 sift_pg_base::from_zeros!(SiftColPruneC);
 impl Default for SiftColPruneC {
     fn default() -> Self {
-        Self {
-            preds: ptr::null(),
-            npreds: 0,
-            any: false,
-            nkids: 0,
-            kids: ptr::null(),
-            range_head: 0,
-            range_type: 0,
-            sip: ptr::null(),
-            set: ptr::null(),
-            nset: 0,
-            key_col: 0,
-            sip_stats: ptr::null_mut(),
-            has_safe_guard: false,
-            safe_allow_inf: false,
-            safe_type: 0,
-            safe_col: 0,
-            safe_lo: 0,
-            safe_hi: 0,
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 /// C-ABI mirror of `SiftCPaggSpec` in `src/col/f1/portable.h`.

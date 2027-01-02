@@ -178,6 +178,24 @@ unsafe extern "C" fn star_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow
         sift_agg_pin_fold_words(&mut *r.g, &*r.spec, &raw const r.sh, row);
     }
 }
+macro_rules! finish_pin_run {
+    ($name:expr, $gs:expr, $leaf:expr, $nleaves:expr, $scratch:expr, $prep:expr, $fill:expr, $fold:expr, $arg:expr, $bulk:expr, $spec:expr, $stats:expr, $idx:expr, $snap:expr, $ok:expr, $parg:expr) => {{
+        let d = CSiftAggPinDesc {
+            name: $name.as_ptr(),
+            gs: $gs,
+            leaf: $leaf,
+            nleaves: $nleaves,
+            _pad: 0,
+            scratch_bytes: $scratch,
+            prepare: $prep,
+            fill: Some($fill),
+            fold: Some($fold),
+            arg: ptr::from_mut($arg).cast(),
+            bulk: $bulk,
+        };
+        pinrun_new_inner(&raw const d, $spec, $stats, $idx, $snap, $ok.cast(), $parg.cast())
+    }};
+}
 pub unsafe fn sift_agg_star_pin_begin(
     spec: &CSiftAggSpec,
     g: &mut CSiftAggGroup,
@@ -211,20 +229,24 @@ pub unsafe fn sift_agg_star_pin_begin(
             for (dst, c) in r.leaf.iter_mut().zip(cols_s) {
                 *dst = c.leaf;
             }
-            let d = CSiftAggPinDesc {
-                name: c"star".as_ptr(),
-                gs: r.sh.gs,
-                leaf: r.leaf.as_ptr(),
-                nleaves: nc,
-                _pad: 0,
-                scratch_bytes: 8usize << 20,
-                prepare: Some(star_prep_cb),
-                fill: Some(star_fill_cb),
-                fold: Some(star_fold_cb),
-                arg: ptr::from_mut(r).cast(),
-                bulk: ptr::null_mut(),
-            };
-            pinrun_new_inner(&raw const d, spec, stats, idx, snap, ok.cast(), parg.cast())
+            finish_pin_run!(
+                c"star",
+                r.sh.gs,
+                r.leaf.as_ptr(),
+                nc,
+                8usize << 20,
+                Some(star_prep_cb),
+                star_fill_cb,
+                star_fold_cb,
+                r,
+                ptr::null_mut(),
+                spec,
+                stats,
+                idx,
+                snap,
+                ok,
+                parg
+            )
         })
     }
 }
@@ -367,20 +389,25 @@ pub unsafe fn sift_agg_tseries_begin(
             }
             t.g = g;
             let gs = t.sh.gs;
-            let d = CSiftAggPinDesc {
-                name: c"tseries".as_ptr(),
+            let (leaf, nleaves) = (t.leaf.as_ptr(), t.nleaves);
+            finish_pin_run!(
+                c"tseries",
                 gs,
-                leaf: t.leaf.as_ptr(),
-                nleaves: t.nleaves,
-                _pad: 0,
-                scratch_bytes: 2usize << 20,
-                prepare: None,
-                fill: Some(ts_fill_cb),
-                fold: Some(ts_fold_cb),
-                arg: ptr::from_mut(t).cast(),
-                bulk: g,
-            };
-            pinrun_new_inner(&raw const d, sp, st, idx, snap, ok.cast(), parg.cast())
+                leaf,
+                nleaves,
+                2usize << 20,
+                None,
+                ts_fill_cb,
+                ts_fold_cb,
+                t,
+                g,
+                sp,
+                st,
+                idx,
+                snap,
+                ok,
+                parg
+            )
         })
     }
 }

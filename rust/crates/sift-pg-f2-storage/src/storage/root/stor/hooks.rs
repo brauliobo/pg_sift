@@ -149,18 +149,23 @@ pub fn sift_f2d_range_zone_read_try<'a>(
         Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(r.result.cast(), r.mode.max(0) as usize)))
     }
 }
+macro_rules! xid_meta_check {
+    ($mode:expr, $rel:expr, $xid:expr, $cid:expr, $is_ins:expr) => {{
+        let mut r = StorageMetadata {
+            result_code: i32::from($is_ins),
+            oid: $xid,
+            block: $cid,
+            kind: 5,
+            mode: $mode,
+            relation: $rel,
+            ..Default::default()
+        };
+        r.inspect();
+        r.mode != 0
+    }};
+}
 pub fn sift_f2d_xid_snapshot_sees(snap: &sift_abi::HostSnap, xid: u32, cid: u32, is_ins: bool) -> bool {
-    let mut r = StorageMetadata {
-        result_code: i32::from(is_ins),
-        oid: xid,
-        block: cid,
-        kind: 5,
-        mode: 2,
-        relation: snap.as_ptr().cast(),
-        ..Default::default()
-    };
-    r.inspect();
-    r.mode != 0
+    xid_meta_check!(2, snap.as_ptr().cast(), xid, cid, is_ins)
 }
 pub fn sift_f2d_xid_visible_cached(
     cache: &mut sift_abi::handles::SiftXidCache,
@@ -168,17 +173,7 @@ pub fn sift_f2d_xid_visible_cached(
     cid: u32,
     is_ins: bool,
 ) -> bool {
-    let mut r = StorageMetadata {
-        result_code: i32::from(is_ins),
-        oid: xid,
-        block: cid,
-        kind: 5,
-        mode: 3,
-        relation: ptr::from_mut(cache).cast(),
-        ..Default::default()
-    };
-    r.inspect();
-    r.mode != 0
+    xid_meta_check!(3, ptr::from_mut(cache).cast(), xid, cid, is_ins)
 }
 pub fn sift_f2d_prefetch_blocks_try(rel: &HostRel, blks: &[u32], err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = StorageAccess {

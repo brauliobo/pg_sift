@@ -28,18 +28,25 @@ fn write_meas_if(wrote: bool, f: impl FnOnce()) -> Result<bool, sift_host::SiftE
     }
     Ok(wrote)
 }
+macro_rules! meas_write_ffi {
+    ($cond:expr, $wrote_out:expr, $call:expr) => {
+        unsafe {
+            *$wrote_out = write_meas_if($cond, || $call)?;
+            Ok(())
+        }
+    };
+}
 #[inline]
 pub fn sift_f2a_map_meas_write(
     buf: &mut PgBytes<'_>,
     maps: &sift_pg_f2_storage::storage::cube::meas::CMapMeasures,
     wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *wrote_out = write_meas_if(maps.n > 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_write(buf.as_mut_ptr().cast(), maps)
-        })?;
-        Ok(())
-    }
+    meas_write_ffi!(
+        maps.n > 0,
+        wrote_out,
+        sift_pg_f2_storage::storage::root::scope_api::sift_scope_map_meas_write(buf.as_mut_ptr().cast(), maps)
+    )
 }
 #[inline]
 pub fn sift_f2a_base_bins_write(
@@ -47,13 +54,12 @@ pub fn sift_f2a_base_bins_write(
     bins: &sift_pg_f2_storage::storage::cube::meas::CBaseBins,
     wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let m = bins.bin_meas.w;
-        *wrote_out = write_meas_if((m[0] | m[1]) != 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_write(buf.as_mut_ptr().cast(), bins)
-        })?;
-        Ok(())
-    }
+    let m = bins.bin_meas.w;
+    meas_write_ffi!(
+        (m[0] | m[1]) != 0,
+        wrote_out,
+        sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_write(buf.as_mut_ptr().cast(), bins)
+    )
 }
 #[inline]
 pub fn sift_f2a_list_meas_write(
@@ -61,15 +67,11 @@ pub fn sift_f2a_list_meas_write(
     lists: &sift_pg_f2_storage::storage::cube::meas::CListMeasures,
     wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *wrote_out = write_meas_if(lists.n > 0, || {
-            sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_write(
-                &mut *buf.as_mut_ptr().cast(),
-                &*lists,
-            )
-        })?;
-        Ok(())
-    }
+    meas_write_ffi!(
+        lists.n > 0,
+        wrote_out,
+        sift_pg_f2_storage::storage::root::scope_api::sift_scope_list_meas_write(&mut *buf.as_mut_ptr().cast(), lists)
+    )
 }
 #[inline]
 pub fn sift_f2a_src_map_gidx(map: &[SiftPartGidxMapC], gidx_shift: u32, gidx: u32) -> u32 {

@@ -42,19 +42,10 @@ pub struct CTailItem {
     pub(super) scope_slot: u32,
     pub(super) scope_root_blocks: u64,
 }
+sift_pg_base::from_zeros!(CTailItem);
 impl Default for CTailItem {
     fn default() -> Self {
-        Self {
-            entry: core::ptr::null(),
-            packed: false,
-            level: 0,
-            generation: 0,
-            scope_ord: 0,
-            scope_header: 0,
-            inline_extents: 0,
-            scope_slot: 0,
-            scope_root_blocks: 0,
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 /// C-ABI mirror of `SiftTailPart` (`src/col/f2/portable.h`).

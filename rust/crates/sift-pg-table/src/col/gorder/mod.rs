@@ -408,6 +408,13 @@ pub struct SiftRsCgordBuildArgs {
     pub layout: c_int,
     pub out: *mut SiftBlobC,
 }
+fn effective_cgord_layout(dense: bool, vtotal: u32, nvals: u32, layout: c_int) -> c_int {
+    if dense && vtotal == 0 && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
+        layout
+    } else {
+        SIFT_CGORD_L_WHOLE
+    }
+}
 pub fn sift_rs_cgord_build(
     read_fn: ReadEntries<'_>,
     SiftRsCgordBuildArgs { mut nvals, mut nnull, dense, ends, layout, out }: SiftRsCgordBuildArgs,
@@ -419,12 +426,7 @@ pub fn sift_rs_cgord_build(
     } else {
         None
     };
-    let eff_layout =
-        if dense && vtotal == 0 && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
-            layout
-        } else {
-            SIFT_CGORD_L_WHOLE
-        };
+    let eff_layout = effective_cgord_layout(dense, vtotal, nvals, layout);
     let Some(blob) = ptr::NonNull::new(out) else {
         return Ok(());
     };
@@ -488,11 +490,7 @@ pub fn sift_cgord_build_grouped(
                 ent.push(OrdEnt { group: ngroups[i], key: 0, code: cpoint_tid_code(ntids[i]) });
             }
         }
-        let eff_layout = if dense && nvals > 8 * sift_cgord_ends() && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
-            layout
-        } else {
-            SIFT_CGORD_L_WHOLE
-        };
+        let eff_layout = effective_cgord_layout(dense, 0, nvals, layout);
         let Some(blob) = ptr::NonNull::new(out) else {
             return Ok(());
         };

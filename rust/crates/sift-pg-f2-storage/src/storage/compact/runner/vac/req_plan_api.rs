@@ -201,38 +201,32 @@ pub fn maint_request(rel: &HostRel, kind: c_int, part: Option<(u64, &[u8; 40])>)
     let (id, key) = part.map_or((0, None), |(id, key)| (id, Some(key)));
     pg_try(|| sift_f2_maint_request_tier(rel, kind, SIFT_MAINT_TIER_DEFAULT, id, key))
 }
+macro_rules! maint_req_ffi {
+    ($rel:expr, $kind:expr, $delay:expr, $part_id:expr, $key_lo:expr, $wake:expr) => {
+        unsafe {
+            sift_f2_vac_request_parts(
+                &*$rel,
+                $kind,
+                SIFT_MAINT_TIER_DEFAULT,
+                $delay,
+                $part_id,
+                $key_lo.cast::<[u8; 40]>().as_ref(),
+                $wake,
+                0,
+            )
+        }
+    };
+}
 pub unsafe extern "C" fn sift_f2_maint_request(
     rel: *mut HostRel,
     kind: c_int,
     part_id: u64,
     key_lo: *const u8,
 ) -> bool {
-    unsafe {
-        sift_f2_vac_request_parts(
-            &*rel,
-            kind,
-            SIFT_MAINT_TIER_DEFAULT,
-            0,
-            part_id,
-            key_lo.cast::<[u8; 40]>().as_ref(),
-            false,
-            0,
-        )
-    }
+    maint_req_ffi!(rel, kind, 0, part_id, key_lo, false)
 }
 pub unsafe extern "C" fn sift_f2_maint_wake(rel: *mut HostRel, kind: c_int, part_id: u64, key_lo: *const u8) -> bool {
-    unsafe {
-        sift_f2_vac_request_parts(
-            &*rel,
-            kind,
-            SIFT_MAINT_TIER_DEFAULT,
-            1000,
-            part_id,
-            key_lo.cast::<[u8; 40]>().as_ref(),
-            true,
-            0,
-        )
-    }
+    maint_req_ffi!(rel, kind, 1000, part_id, key_lo, true)
 }
 /* ---- vacuum/plan.c ---- */
 pub fn sift_f2_vac_plan_budget(budget: u64) -> u64 {

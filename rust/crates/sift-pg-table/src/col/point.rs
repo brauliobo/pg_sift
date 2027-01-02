@@ -301,6 +301,19 @@ pub struct SiftCpointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub words: &'a3 mut u32,
     pub nrows: &'a4 mut u32,
 }
+macro_rules! finish_point_build {
+    ($keys:expr, $vals:expr, $has_tids:expr, $opts:expr, $par:expr, $out:expr, $nslots:expr, $nkeys:expr, $words:expr) => {{
+        let (st, params, bytes) = point_build($keys, $vals, $has_tids, $opts);
+        sift_pg_base::guard::write_opt($par, params);
+        if let Some(buf) = bytes {
+            si_append($out, &buf)?;
+        }
+        *$nslots = st.nslots;
+        *$nkeys = st.nkeys;
+        *$words = st.words;
+        st
+    }};
+}
 pub fn sift_cpoint_build(
     SiftCpointBuildArgs {
         key,
@@ -318,19 +331,17 @@ pub fn sift_cpoint_build(
     }: SiftCpointBuildArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (st, params, bytes) = point_build(
+        let st = finish_point_build!(
             opt_slice(key, n as usize),
             opt_slice(row, n as usize).iter().copied().map(u64::from),
             false,
             (dense, exact, packed),
+            par,
+            out,
+            nslots,
+            nkeys,
+            words
         );
-        sift_pg_base::guard::write_opt(par, params);
-        if let Some(buf) = bytes {
-            si_append(out, &buf)?;
-        }
-        *nslots = st.nslots;
-        *nkeys = st.nkeys;
-        *words = st.words;
         *nrows = st.nrows;
         Ok(())
     }
@@ -352,19 +363,17 @@ pub fn sift_cpoint_build_tids(
     SiftCpointBuildTidsArgs { key, tid, n, exact, packed, par, out, nslots, nkeys, words }: SiftCpointBuildTidsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (st, params, bytes) = point_build(
+        finish_point_build!(
             opt_slice(key, n as usize),
             opt_slice(tid, n as usize).iter().copied(),
             !tid.is_null(),
             (0, exact, packed),
+            par,
+            out,
+            nslots,
+            nkeys,
+            words
         );
-        sift_pg_base::guard::write_opt(par, params);
-        if let Some(buf) = bytes {
-            si_append(out, &buf)?;
-        }
-        *nslots = st.nslots;
-        *nkeys = st.nkeys;
-        *words = st.words;
         Ok(())
     }
 }

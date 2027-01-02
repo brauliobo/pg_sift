@@ -40,31 +40,45 @@ pub struct CPreaggGranCount {
     pub prunable_dim_mask: u16,
 }
 use crate::map::cover::combine::zone_has_int_range;
+macro_rules! for_each_map_dim_slot {
+    ($dc:expr, |$attr_slot:ident| $on_attr:expr, $on_shift:expr, |$m_slot:ident| $on_month:expr, |$lp:ident| $on_ldim:expr, |$kp:ident| $on_kdim:expr) => {{
+        for i in 0..($dc.nattr.max(0) as usize) {
+            let $attr_slot = $dc.attr[i].slot;
+            $on_attr;
+        }
+        if $dc.month_shifted {
+            if $dc.month_in_jexpr {
+                $on_shift;
+            } else {
+                let $m_slot = $dc.month_date_slot;
+                $on_month;
+            }
+        }
+        let mut mask = $dc.ldim_pay_used;
+        while mask != 0 {
+            let $lp = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            $on_ldim;
+        }
+        let mut mask = $dc.kdim_pay_used;
+        while mask != 0 {
+            let $kp = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            $on_kdim;
+        }
+    }};
+}
 pub(crate) fn sift_agg_map_dim_emit_prep(mr: &mut CMapPreagg<'_>, n: u32) -> Result<(), sift_host::SiftError> {
     let run = mr.run;
     let dc = &mut mr.dim_ctx;
-    for i in 0..(dc.nattr.max(0) as usize) {
-        run.out().set_rows(dc.attr[i].slot, n)?;
-    }
-    if dc.month_shifted {
-        if dc.month_in_jexpr {
-            set_batch_rows(&mut dc.shift_vec, n)?;
-        } else {
-            run.out().set_rows(dc.month_date_slot, n)?;
-        }
-    }
-    let mut mask = dc.ldim_pay_used;
-    while mask != 0 {
-        let p = mask.trailing_zeros() as usize;
-        mask &= mask - 1;
-        set_batch_rows(&mut dc.lvec[p], n)?;
-    }
-    let mut mask = dc.kdim_pay_used;
-    while mask != 0 {
-        let p = mask.trailing_zeros() as usize;
-        mask &= mask - 1;
-        set_batch_rows(&mut dc.kvec[p], n)?;
-    }
+    for_each_map_dim_slot!(
+        dc,
+        |slot| run.out().set_rows(slot, n)?,
+        set_batch_rows(&mut dc.shift_vec, n)?,
+        |slot| run.out().set_rows(slot, n)?,
+        |p| set_batch_rows(&mut dc.lvec[p], n)?,
+        |p| set_batch_rows(&mut dc.kvec[p], n)?
+    );
     Ok(())
 }
 pub(crate) fn sift_agg_map_dim_build_keys(mr: &mut CMapPreagg<'_>, n: u32) -> Result<(), sift_host::SiftError> {
@@ -108,28 +122,14 @@ pub fn sift_agg_map_dim_batch_reset(mr: &mut CMapPreagg<'_>) {
     unsafe {
         let run = mr.run;
         let dc = &mr.dim_ctx;
-        for i in 0..(dc.nattr.max(0) as usize) {
-            run.out().clear_valid(dc.attr[i].slot);
-        }
-        if dc.month_shifted {
-            if dc.month_in_jexpr {
-                sift_pg_base::guard::opt_slice_mut(dc.shift_valid, VEC_WORDS).fill(0);
-            } else {
-                run.out().clear_valid(dc.month_date_slot);
-            }
-        }
-        let mut mask = dc.ldim_pay_used;
-        while mask != 0 {
-            let p = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            sift_pg_base::guard::opt_slice_mut(dc.lvalid[p], VEC_WORDS).fill(0);
-        }
-        let mut mask = dc.kdim_pay_used;
-        while mask != 0 {
-            let p = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            sift_pg_base::guard::opt_slice_mut(dc.kvalid[p], VEC_WORDS).fill(0);
-        }
+        for_each_map_dim_slot!(
+            dc,
+            |slot| run.out().clear_valid(slot),
+            sift_pg_base::guard::opt_slice_mut(dc.shift_valid, VEC_WORDS).fill(0),
+            |slot| run.out().clear_valid(slot),
+            |p| sift_pg_base::guard::opt_slice_mut(dc.lvalid[p], VEC_WORDS).fill(0),
+            |p| sift_pg_base::guard::opt_slice_mut(dc.kvalid[p], VEC_WORDS).fill(0)
+        );
     }
 }
 pub(crate) fn map_dim_eval_jexpr_rs(mr: &mut CMapPreagg<'_>, bs: &CSiftBatchSel) -> Result<(), sift_host::SiftError> {

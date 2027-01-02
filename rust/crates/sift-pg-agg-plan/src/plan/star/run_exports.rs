@@ -298,6 +298,16 @@ fn build_intersect_in(
         budget: rr.budget,
     })
 }
+macro_rules! star_pushes_ffi {
+    ($r:expr, |$isin:ident| $call:expr) => {
+        pg_call_ret(0, || {
+            let mut pushes = [false; SIFT_STAR_MAX_DIMS];
+            let isin = build_intersect_in($r, &mut pushes)?;
+            let $isin = crate::plan::join::pg::ref_as_node(&isin);
+            Ok($call? as c_int)
+        })
+    };
+}
 pub unsafe extern "C" fn sift_agg_star_attr_pushes(
     r: *const CSiftAggStarRun,
     att: *mut c_int,
@@ -307,20 +317,15 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
     push: *mut c_void,
 ) -> c_int {
     unsafe {
-        pg_call_ret(0, || {
-            let mut pushes = [false; SIFT_STAR_MAX_DIMS];
-            let isin = build_intersect_in(&*r, &mut pushes)?;
-
-            Ok(star_leaves::intersect_pushes(
-                PgRef::from_raw((&raw const isin) as *mut PgNode),
-                PgRef::from_raw(1 as *mut PgNode),
-                PgRef::from_raw(att.cast()),
-                PgRef::from_raw(xdim.cast()),
-                PgRef::from_raw(dim.cast()),
-                PgRef::from_raw(key.cast()),
-                push as usize as i64,
-            )? as c_int)
-        })
+        star_pushes_ffi!(&*r, |isin| star_leaves::intersect_pushes(
+            isin,
+            PgRef::from_raw(1 as *mut PgNode),
+            PgRef::from_raw(att.cast()),
+            PgRef::from_raw(xdim.cast()),
+            PgRef::from_raw(dim.cast()),
+            PgRef::from_raw(key.cast()),
+            push as usize as i64,
+        ))
     }
 }
 pub extern "C" fn sift_agg_star_elem_pushes(
@@ -331,12 +336,7 @@ pub extern "C" fn sift_agg_star_elem_pushes(
     push: crate::pg::NodeOpt<'_>,
 ) -> c_int {
     let Some(r) = r else { return 0 };
-    pg_call_ret(0, || {
-        let mut pushes = [false; SIFT_STAR_MAX_DIMS];
-        let isin = build_intersect_in(r, &mut pushes)?;
-        Ok(star_leaves::star_intersect_pushes(crate::plan::join::pg::ref_as_node(&isin), elem, dim, key, push)?
-            as c_int)
-    })
+    star_pushes_ffi!(r, |isin| star_leaves::star_intersect_pushes(isin, elem, dim, key, push))
 }
 pub fn sift_agg_star_close(r: &mut CSiftAggStarRun) {
     unsafe {

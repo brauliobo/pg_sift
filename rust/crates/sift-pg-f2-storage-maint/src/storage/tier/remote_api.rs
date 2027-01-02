@@ -73,6 +73,14 @@ pub extern "C" fn sift_tier_remote_open(
         })
     }
 }
+macro_rules! tier_pg_out {
+    ($default:expr, $body:expr) => {
+        pg_global::result_out($default, |rc| {
+            *rc = $body?;
+            Ok(())
+        })
+    };
+}
 pub extern "C" fn sift_tier_remote_read(
     via: Option<&CTierVia>,
     r: Option<&mut CTierRemote>,
@@ -82,12 +90,7 @@ pub extern "C" fn sift_tier_remote_read(
     err: &mut SiftTierErrC,
 ) -> c_int {
     let (Some(via), Some(r)) = (via, r) else { return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG };
-    unsafe {
-        pg_global::result_out(SIFT_TIER_OK, |rc| {
-            *rc = remote_read_impl(via, r, off, opt_slice_mut(dst.as_ptr(), len as usize), err)?;
-            Ok(())
-        })
-    }
+    tier_pg_out!(SIFT_TIER_OK, unsafe { remote_read_impl(via, r, off, opt_slice_mut(dst.as_ptr(), len as usize), err) })
 }
 pub extern "C" fn sift_tier_remote_read_ranges(
     via: Option<&CTierVia>,
@@ -98,15 +101,12 @@ pub extern "C" fn sift_tier_remote_read_ranges(
     err: &mut SiftTierErrC,
 ) -> c_int {
     let (Some(via), Some(r)) = (via, r) else { return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG };
-    unsafe {
+    tier_pg_out!(SIFT_TIER_OK, unsafe {
         sift_tier_phase_visit(6);
-        pg_global::result_out(SIFT_TIER_OK, |rc| {
-            let ranges = sift_pg_base::guard::opt_slice(reqs.as_ptr(), nreqs.max(0) as usize);
-            let size = ranges.iter().map(super::remote_batch::slot_of).map(|s| s.end).max().unwrap_or(0);
-            *rc = sift_rs_tier_remote_read_ranges(via, r, ranges, opt_slice_mut(dst.as_ptr().cast(), size), err)?;
-            Ok(())
-        })
-    }
+        let ranges = sift_pg_base::guard::opt_slice(reqs.as_ptr(), nreqs.max(0) as usize);
+        let size = ranges.iter().map(super::remote_batch::slot_of).map(|s| s.end).max().unwrap_or(0);
+        sift_rs_tier_remote_read_ranges(via, r, ranges, opt_slice_mut(dst.as_ptr().cast(), size), err)
+    })
 }
 
 const CURL_RETRY_ATTEMPTS: c_int = 4;
@@ -117,10 +117,7 @@ pub(crate) fn sift_curl_multi_submit(
     ud: usize,
     err: &mut SiftTierErrC,
 ) -> Result<u64, c_int> {
-    pg_global::result_out(Err(SIFT_TIER_OK), |out| {
-        *out = sift_rs_curl_multi_submit(c, owner, r, ud, err)?;
-        Ok(())
-    })
+    tier_pg_out!(Err(SIFT_TIER_OK), sift_rs_curl_multi_submit(c, owner, r, ud, err))
 }
 pub(crate) fn sift_curl_multi_step(
     c: &CSiftCurl,
@@ -129,10 +126,7 @@ pub(crate) fn sift_curl_multi_step(
     owner_inflight: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> c_int {
-    pg_global::result_out(SIFT_TIER_OK, |rc| {
-        *rc = sift_rs_curl_multi_step(c, owner, wait_ms, owner_inflight, err)?;
-        Ok(())
-    })
+    tier_pg_out!(SIFT_TIER_OK, sift_rs_curl_multi_step(c, owner, wait_ms, owner_inflight, err))
 }
 pub(crate) fn sift_curl_multi_pop(c: &CSiftCurl, owner: usize, err: &mut SiftTierErrC) -> Option<(usize, c_int)> {
     {

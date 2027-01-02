@@ -189,6 +189,21 @@ fn begin_inputs(ga: *mut c_void, cx: *mut c_void, kb: c_int) -> Result<(), SiftE
     let _ = crate::host::s1_open_mode_table(ga, sort, cx as usize as u64, kb as u32 as u64)?;
     Ok(())
 }
+macro_rules! ensure_acc_init_and_strict {
+    ($ag:expr, $ga:expr, $acc:expr, $bit:expr) => {{
+        if ($acc.n & AGGGEN_INIT) == 0 {
+            init_acc($ag, $ga, $acc)?;
+        }
+        ($acc.n, (crate::host::s1_aggregate_properties($ga)?.3 & $bit) != 0)
+    }};
+}
+macro_rules! copy_first_trans_val {
+    ($ag:expr, $ga:expr, $acc:expr, $f:expr, $val:expr) => {{
+        $acc.v0 = crate::host::s1_copy_transition_value(ptr::from_mut($ag).cast(), $ga, $val)?;
+        $acc.n = $f & !(AGGGEN_NOVAL | AGGGEN_NULL);
+        return Ok(());
+    }};
+}
 pub unsafe fn gen_advance(
     ag: &mut CAggGen,
     ga: *mut c_void,
@@ -198,11 +213,7 @@ pub unsafe fn gen_advance(
 ) -> Result<(), SiftError> {
     unsafe {
         let gah = &*ga.cast::<CAggGenAggHead>();
-        if (acc.n & AGGGEN_INIT) == 0 {
-            init_acc(ag, ga, acc)?;
-        }
-        let f = acc.n;
-        let strict = (crate::host::s1_aggregate_properties(ga)?.3 & 1) != 0;
+        let (f, strict) = ensure_acc_init_and_strict!(ag, ga, acc, 1);
         let ntrans = gah.ntrans as usize;
         if strict {
             for k in 0..ntrans {
@@ -211,9 +222,7 @@ pub unsafe fn gen_advance(
                 }
             }
             if (f & AGGGEN_NOVAL) != 0 {
-                acc.v0 = crate::host::s1_copy_transition_value(ptr::from_mut(ag).cast(), ga, *args)?;
-                acc.n = f & !(AGGGEN_NOVAL | AGGGEN_NULL);
-                return Ok(());
+                copy_first_trans_val!(ag, ga, acc, f, *args);
             }
             if (f & AGGGEN_NULL) != 0 {
                 return Ok(());
@@ -238,18 +247,12 @@ pub fn gen_combine(ag: &mut CAggGen, j: c_int, da: &mut Acc, sa: &Acc) -> Result
     if (sa.n & AGGGEN_INIT) == 0 {
         return Ok(());
     }
-    if (da.n & AGGGEN_INIT) == 0 {
-        init_acc(ag, ga, da)?;
-    }
-    let f = da.n;
-    let comb_strict = (crate::host::s1_aggregate_properties(ga)?.3 & 2) != 0;
+    let (f, comb_strict) = ensure_acc_init_and_strict!(ag, ga, da, 2);
     if (sa.n & AGGGEN_NULL) != 0 && comb_strict {
         return Ok(());
     }
     if comb_strict && (f & AGGGEN_NULL) != 0 {
-        da.v0 = crate::host::s1_copy_transition_value(ptr::from_mut(ag).cast(), ga, sa.v0)?;
-        da.n = f & !(AGGGEN_NULL | AGGGEN_NOVAL);
-        return Ok(());
+        copy_first_trans_val!(ag, ga, da, f, sa.v0);
     }
     let _ = crate::host::s1_call_combine(
         ptr::from_mut(ag).cast(),

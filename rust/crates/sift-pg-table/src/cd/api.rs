@@ -100,15 +100,7 @@ pub extern "C" fn sift_cddir_chain_entries(
     db: Option<&mut *mut u32>,
     nd: Option<&mut c_int>,
 ) -> *const c_char {
-    let (Some(a), Some(r), Some(db), Some(nd)) = (a, r, db, nd) else { return ptr::null() };
-    crate::am::pg_val(None, || {
-        let res = sift_rs_cddir_read_dir_chain(a, r, false)?;
-        (*db, *nd) = (res.dir_blks, res.ndir);
-        if res.why.is_null() {
-            e.map(|p| *p = res.entries);
-        }
-        Ok(res.why)
-    })
+    sift_cddir_chain_entries_cov(a, r, e, None, None, None, db, nd)
 }
 pub extern "C" fn sift_cddir_chain_entries_cov(
     a: Option<&CSiftColDeltaAnchor>,

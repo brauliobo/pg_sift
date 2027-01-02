@@ -98,27 +98,34 @@ pub fn sql_scan_counters(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     ];
     Ok(SqlRet::Datum(datum_i64_array(&vals)?))
 }
+macro_rules! sql_stat_array_reset {
+    ($fcinfo:expr, $stat:ident, |$s:ident| $vals:expr) => {{
+        let reset = arg_bool($fcinfo, 0)?;
+        let vals = unsafe {
+            let $s = $stat;
+            if reset {
+                $stat = sift_pg_base::zero::FromZeros::new_zeroed();
+            }
+            $vals
+        };
+        Ok(SqlRet::Datum(datum_i64_array(&vals)?))
+    }};
+}
 pub fn sql_prune_counters(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let reset = arg_bool(fcinfo, 0)?;
-    let vals = unsafe {
-        let st = sift_f2_scan_stats;
-        if reset {
-            sift_f2_scan_stats = sift_pg_base::zero::FromZeros::new_zeroed();
-        }
-        [st.parts_read, st.parts_time_skipped, st.partitions_time_skipped]
-    };
-    Ok(SqlRet::Datum(datum_i64_array(&vals)?))
+    sql_stat_array_reset!(fcinfo, sift_f2_scan_stats, |st| [
+        st.parts_read,
+        st.parts_time_skipped,
+        st.partitions_time_skipped
+    ])
 }
 pub fn sql_plan_cache(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let reset = arg_bool(fcinfo, 0)?;
-    let vals = unsafe {
-        let c = sift_plan_cache_stats;
-        if reset {
-            sift_plan_cache_stats = sift_pg_base::zero::FromZeros::new_zeroed();
-        }
-        [c.hits, c.refreshes, c.builds, c.private_builds, c.partlists_read]
-    };
-    Ok(SqlRet::Datum(datum_i64_array(&vals)?))
+    sql_stat_array_reset!(fcinfo, sift_plan_cache_stats, |c| [
+        c.hits,
+        c.refreshes,
+        c.builds,
+        c.private_builds,
+        c.partlists_read
+    ])
 }
 pub fn sql_plan_cache_shm(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;

@@ -64,6 +64,16 @@ fn decoded_dv(
         Err(reason) => Some(reason),
     }
 }
+macro_rules! dvd_deserialize_ffi {
+    ($bytes:expr, $len:expr, $why:expr, |$bs:ident| $call:expr) => {
+        pg_call_res(None, || {
+            let $bs = unsafe { sift_pg_base::guard::opt_slice($bytes.cast(), $len as usize) };
+            let mut out = ptr::null_mut();
+            *$why = decoded_dv($call?, |v| out = v).map_or(ptr::null(), core::ffi::CStr::as_ptr);
+            Ok(out)
+        })
+    };
+}
 pub unsafe extern "C" fn sift_dvd_deserialize(
     bytes: *const c_char,
     len: u32,
@@ -73,15 +83,9 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
     ops: &CDvOps,
     why: &mut *const c_char,
 ) -> *mut CDv {
-    pg_call_res(None, || {
-        let (bytes, rows) = unsafe {
-            let bytes = sift_pg_base::guard::opt_slice(bytes.cast(), len as usize);
-            (bytes, sift_pg_base::guard::opt_slice(granule_rows, stream_granules(bytes)))
-        };
-        let mut out = ptr::null_mut();
-        *why = decoded_dv(sift_r3_dvd_deserialize(bytes, part_gen, dv_gen, rows, ops)?, |v| out = v)
-            .map_or(ptr::null(), core::ffi::CStr::as_ptr);
-        Ok(out)
+    dvd_deserialize_ffi!(bytes, len, why, |bs| {
+        let rows = unsafe { sift_pg_base::guard::opt_slice(granule_rows, stream_granules(bs)) };
+        sift_r3_dvd_deserialize(bs, part_gen, dv_gen, rows, ops)
     })
 }
 pub unsafe extern "C" fn sift_dvd_deserialize_packed(
@@ -93,15 +97,9 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
     ops: &CDvOps,
     why: &mut *const c_char,
 ) -> *mut CDv {
-    pg_call_res(None, || {
-        let (bytes, dir) = unsafe {
-            let bytes = sift_pg_base::guard::opt_slice(bytes.cast(), len as usize);
-            (bytes, sift_pg_base::guard::some_slice(dir, stream_granules(bytes)))
-        };
-        let mut out = ptr::null_mut();
-        *why = decoded_dv(sift_r3_dvd_deserialize_packed(bytes, nrows, grow, dir, ops)?, |v| out = v)
-            .map_or(ptr::null(), core::ffi::CStr::as_ptr);
-        Ok(out)
+    dvd_deserialize_ffi!(bytes, len, why, |bs| {
+        let dir = unsafe { sift_pg_base::guard::some_slice(dir, stream_granules(bs)) };
+        sift_r3_dvd_deserialize_packed(bs, nrows, grow, dir, ops)
     })
 }
 pub fn sift_dv_stamp(rel: &sift_abi::HostRel, dv_blk: u32) -> CChainStamp {
