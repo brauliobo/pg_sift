@@ -236,190 +236,62 @@ fn eval_conj_chunk_ffi(cj: &XTestConj, ev: &[CSiftVec], abs_at: usize, cnt: usiz
     eval_conj_base_ffi(cj, ev, abs_at, cnt, bits);
     apply_kcol_jnull(cj.kcol, ev, abs_at, cnt, bits);
 }
-fn xtest_unpack_inputs<'a>(
-    ev: *const CSiftVec,
-    nev: i32,
-    offsets_in: *const u32,
-    np: usize,
-    held: *const u64,
-    doc_valid: *const u64,
-) -> (&'a [CSiftVec], &'a [u32], &'a [u64], Option<&'a [u64]>) {
-    unsafe {
-        let pwords = np.div_ceil(64);
-        let evs = sift_pg_base::guard::opt_slice(ev, nev as usize);
-        let offs = sift_pg_base::guard::opt_slice(offsets_in, np + 1);
-        let held_sl = sift_pg_base::guard::opt_slice(held, VEC_WORDS);
-        let dv_sl = if doc_valid.is_null() { None } else { Some(opt_slice(doc_valid, pwords)) };
-        (evs, offs, held_sl, dv_sl)
-    }
-}
-pub unsafe fn sift_rs_xtest_eval_item(
-    ptr: *mut XTestEngine,
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_xtest_eval_item(
+    eng: &mut XTestEngine,
     k: i32,
-    ev: *const CSiftVec,
-    nev: i32,
-    offsets_in: *const u32,
+    evs: &[CSiftVec],
+    offs_in: &[u32],
     n_parents: u32,
-    held: *const u64,
-    doc_valid: *const u64,
-    yes_out: *mut u64,
-    known_out: *mut u64,
-    elems_tested_out: *mut u64,
+    held_sl: &[u64; VEC_WORDS],
+    dv_sl: Option<&[u64]>,
+    yes: &mut [u64; VEC_WORDS],
+    known: &mut [u64; VEC_WORDS],
+    elems_tested_out: &mut u64,
 ) -> bool {
-    unsafe {
-        if ptr.is_null()
-            || k < 0
-            || ev.is_null()
-            || nev <= 0
-            || offsets_in.is_null()
-            || held.is_null()
-            || yes_out.is_null()
-            || known_out.is_null()
-        {
-            return false;
-        }
-        let eng = &mut *ptr;
-        let ku = k as usize;
-        if ku >= eng.items.len() || !eng.items[ku].active {
-            return false;
-        }
-        let np = n_parents as usize;
-        let pwords = np.div_ceil(64);
-        let (evs, offs_in, held_sl, dv_sl) = xtest_unpack_inputs(ev, nev, offsets_in, np, held, doc_valid);
-        let yes = &mut *yes_out.cast::<[u64; VEC_WORDS]>();
-        let known = &mut *known_out.cast::<[u64; VEC_WORDS]>();
-        let base = offs_in[0] & !63u32;
-        let hi_total = offs_in[np] - base;
-        eng.reserve_keep((hi_total as usize).max(1));
-        let nparts = eng.items[ku].parts.len();
-        let mut prior = [0u64; VEC_WORDS];
-        let mut scratch = [0u64; VEC_WORDS];
-        let mut tested = 0u64;
-        for p in 0..nparts {
-            let mut always_false = false;
-            for cj in &mut eng.items[ku].parts[p].conj {
-                prepare_conj_dict(cj, evs);
-                let vvec = &evs[cj.vcol];
-                if cj.is_text
-                    && vvec.ty() == SVEC_DICT32
-                    && !vvec.dict_ptr().is_null()
-                    && cj.op == (SCMP_EQ as u32)
-                    && cj.nmatch == 0
-                {
-                    always_false = true;
-                    break;
-                }
-            }
-            if always_false {
-                yes.fill(0);
-                if p == 0 {
-                    for w in 0..pwords {
-                        known[w] = held_sl[w] & dv_sl.map_or(!0u64, |dv| dv[w]);
-                    }
-                    for slot in known.iter_mut().skip(pwords) {
-                        *slot = 0;
-                    }
-                }
+    let ku = k as usize;
+    if k < 0 || evs.is_empty() || offs_in.is_empty() || ku >= eng.items.len() || !eng.items[ku].active {
+        return false;
+    }
+    let np = n_parents as usize;
+    let pwords = np.div_ceil(64);
+    let base = offs_in[0] & !63u32;
+    let hi_total = offs_in[np] - base;
+    eng.reserve_keep((hi_total as usize).max(1));
+    let nparts = eng.items[ku].parts.len();
+    let mut prior = [0u64; VEC_WORDS];
+    let mut scratch = [0u64; VEC_WORDS];
+    let mut tested = 0u64;
+    for p in 0..nparts {
+        let mut always_false = false;
+        for cj in &mut eng.items[ku].parts[p].conj {
+            prepare_conj_dict(cj, evs);
+            let vvec = &evs[cj.vcol];
+            if cj.is_text
+                && vvec.ty() == SVEC_DICT32
+                && !vvec.dict_ptr().is_null()
+                && cj.op == (SCMP_EQ as u32)
+                && cj.nmatch == 0
+            {
+                always_false = true;
                 break;
             }
-            let pmask: &[u64] = if p == 0 { held_sl } else { &prior };
-            coalesce_active_spans_based(offs_in, base, np, hi_total, pmask, dv_sl, &mut eng.spans);
-            let pt = &eng.items[ku].parts[p];
-            for &(span_lo, span_hi) in &eng.spans {
-                let shi = span_hi as usize;
-                for at in (span_lo as usize..shi).step_by(VEC_LEN) {
-                    let cnt = VEC_LEN.min(shi - at);
-                    let nwords = cnt.div_ceil(64);
-                    let abs_at = (base as usize) + at;
-                    tested += cnt as u64;
-                    let mut acc = [0u64; VEC_WORDS];
-                    eval_conj_chunk_ffi(&pt.conj[0], evs, abs_at, cnt, &mut acc);
-                    for cj in pt.conj.iter().skip(1) {
-                        if acc[..nwords].iter().all(|&w| w == 0) {
-                            break;
-                        }
-                        let mut cbits = [0u64; VEC_WORDS];
-                        eval_conj_chunk_ffi(cj, evs, abs_at, cnt, &mut cbits);
-                        for w in 0..nwords {
-                            acc[w] &= cbits[w];
-                        }
-                    }
-                    eng.keep[(at / 64)..(at / 64 + nwords)].copy_from_slice(&acc[..nwords]);
+        }
+        if always_false {
+            yes.fill(0);
+            if p == 0 {
+                for w in 0..pwords {
+                    known[w] = held_sl[w] & dv_sl.map_or(!0u64, |dv| dv[w]);
+                }
+                for slot in known.iter_mut().skip(pwords) {
+                    *slot = 0;
                 }
             }
-            unnest_any_parents_based(
-                offs_in,
-                base,
-                np,
-                &eng.keep,
-                pmask,
-                dv_sl,
-                yes,
-                if p == 0 { known } else { &mut scratch },
-            );
-            if p + 1 < nparts {
-                prior = *yes;
-            }
+            break;
         }
-        if let Some(total) = elems_tested_out.as_mut() {
-            *total = total.wrapping_add(tested);
-        }
-        true
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_xtest_eval_pair(
-    ptr: *mut XTestEngine,
-    k1: i32,
-    k2: i32,
-    ev: *const CSiftVec,
-    nev: i32,
-    offsets_in: *const u32,
-    n_parents: u32,
-    held: *const u64,
-    doc_valid: *const u64,
-    yes1_out: *mut u64,
-    known1_out: *mut u64,
-    yes2_out: *mut u64,
-    known2_out: *mut u64,
-    elems_tested_out: *mut u64,
-) -> bool {
-    unsafe {
-        if ptr.is_null()
-            || k1 < 0
-            || k2 < 0
-            || ev.is_null()
-            || nev <= 0
-            || offsets_in.is_null()
-            || held.is_null()
-            || yes1_out.is_null()
-            || known1_out.is_null()
-            || yes2_out.is_null()
-            || known2_out.is_null()
-        {
-            return false;
-        }
-        let eng = &mut *ptr;
-        let (ku1, ku2) = (k1 as usize, k2 as usize);
-        if ku1 >= eng.items.len() || ku2 >= eng.items.len() || !eng.items[ku1].active || !eng.items[ku2].active {
-            return false;
-        }
-        let np = n_parents as usize;
-        let (evs, offs_in, held_sl, dv_sl) = xtest_unpack_inputs(ev, nev, offsets_in, np, held, doc_valid);
-        let yes1 = &mut *yes1_out.cast::<[u64; VEC_WORDS]>();
-        let known1 = &mut *known1_out.cast::<[u64; VEC_WORDS]>();
-        let yes2 = &mut *yes2_out.cast::<[u64; VEC_WORDS]>();
-        let known2 = &mut *known2_out.cast::<[u64; VEC_WORDS]>();
-        let base = offs_in[0] & !63u32;
-        let hi_total = offs_in[np] - base;
-        let elem_cap = (hi_total as usize).max(1);
-        eng.reserve_keep(elem_cap);
-        eng.reserve_keep2(elem_cap);
-        prepare_conj_dict(&mut eng.items[ku1].parts[0].conj[0], evs);
-        coalesce_active_spans_based(offs_in, base, np, hi_total, held_sl, dv_sl, &mut eng.spans);
-        let cj1 = &eng.items[ku1].parts[0].conj[0];
-        let kcol2 = eng.items[ku2].parts[0].conj[0].kcol;
-        let mut tested = 0u64;
+        let pmask: &[u64] = if p == 0 { held_sl } else { &prior };
+        coalesce_active_spans_based(offs_in, base, np, hi_total, pmask, dv_sl, &mut eng.spans);
+        let pt = &eng.items[ku].parts[p];
         for &(span_lo, span_hi) in &eng.spans {
             let shi = span_hi as usize;
             for at in (span_lo as usize..shi).step_by(VEC_LEN) {
@@ -427,23 +299,96 @@ pub unsafe fn sift_rs_xtest_eval_pair(
                 let nwords = cnt.div_ceil(64);
                 let abs_at = (base as usize) + at;
                 tested += cnt as u64;
-                let mut acc1 = [0u64; VEC_WORDS];
-                let mut acc2 = [0u64; VEC_WORDS];
-                let vvalid = eval_conj_base_ffi(cj1, evs, abs_at, cnt, &mut acc1);
-                complement_chunk_bits(&acc1, cnt, vvalid, &mut acc2);
-                apply_kcol_jnull(cj1.kcol, evs, abs_at, cnt, &mut acc1);
-                apply_kcol_jnull(kcol2, evs, abs_at, cnt, &mut acc2);
-                let dst = at / 64;
-                eng.keep[dst..(dst + nwords)].copy_from_slice(&acc1[..nwords]);
-                eng.keep2[dst..(dst + nwords)].copy_from_slice(&acc2[..nwords]);
+                let mut acc = [0u64; VEC_WORDS];
+                eval_conj_chunk_ffi(&pt.conj[0], evs, abs_at, cnt, &mut acc);
+                for cj in pt.conj.iter().skip(1) {
+                    if acc[..nwords].iter().all(|&w| w == 0) {
+                        break;
+                    }
+                    let mut cbits = [0u64; VEC_WORDS];
+                    eval_conj_chunk_ffi(cj, evs, abs_at, cnt, &mut cbits);
+                    for w in 0..nwords {
+                        acc[w] &= cbits[w];
+                    }
+                }
+                eng.keep[(at / 64)..(at / 64 + nwords)].copy_from_slice(&acc[..nwords]);
             }
         }
-        unnest_any_parents_pair_based(
-            offs_in, base, np, &eng.keep, &eng.keep2, held_sl, dv_sl, yes1, yes2, known1, known2,
+        unnest_any_parents_based(
+            offs_in,
+            base,
+            np,
+            &eng.keep,
+            pmask,
+            dv_sl,
+            yes,
+            if p == 0 { known } else { &mut scratch },
         );
-        if let Some(total) = elems_tested_out.as_mut() {
-            *total = total.wrapping_add(tested);
+        if p + 1 < nparts {
+            prior = *yes;
         }
-        true
     }
+    *elems_tested_out = elems_tested_out.wrapping_add(tested);
+    true
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_xtest_eval_pair(
+    eng: &mut XTestEngine,
+    k1: i32,
+    k2: i32,
+    evs: &[CSiftVec],
+    offs_in: &[u32],
+    n_parents: u32,
+    held_sl: &[u64; VEC_WORDS],
+    dv_sl: Option<&[u64]>,
+    yes1: &mut [u64; VEC_WORDS],
+    known1: &mut [u64; VEC_WORDS],
+    yes2: &mut [u64; VEC_WORDS],
+    known2: &mut [u64; VEC_WORDS],
+    elems_tested_out: &mut u64,
+) -> bool {
+    let (ku1, ku2) = (k1 as usize, k2 as usize);
+    if k1 < 0
+        || k2 < 0
+        || evs.is_empty()
+        || offs_in.is_empty()
+        || ku1 >= eng.items.len()
+        || ku2 >= eng.items.len()
+        || !eng.items[ku1].active
+        || !eng.items[ku2].active
+    {
+        return false;
+    }
+    let np = n_parents as usize;
+    let base = offs_in[0] & !63u32;
+    let hi_total = offs_in[np] - base;
+    let elem_cap = (hi_total as usize).max(1);
+    eng.reserve_keep(elem_cap);
+    eng.reserve_keep2(elem_cap);
+    prepare_conj_dict(&mut eng.items[ku1].parts[0].conj[0], evs);
+    coalesce_active_spans_based(offs_in, base, np, hi_total, held_sl, dv_sl, &mut eng.spans);
+    let cj1 = &eng.items[ku1].parts[0].conj[0];
+    let kcol2 = eng.items[ku2].parts[0].conj[0].kcol;
+    let mut tested = 0u64;
+    for &(span_lo, span_hi) in &eng.spans {
+        let shi = span_hi as usize;
+        for at in (span_lo as usize..shi).step_by(VEC_LEN) {
+            let cnt = VEC_LEN.min(shi - at);
+            let nwords = cnt.div_ceil(64);
+            let abs_at = (base as usize) + at;
+            tested += cnt as u64;
+            let mut acc1 = [0u64; VEC_WORDS];
+            let mut acc2 = [0u64; VEC_WORDS];
+            let vvalid = eval_conj_base_ffi(cj1, evs, abs_at, cnt, &mut acc1);
+            complement_chunk_bits(&acc1, cnt, vvalid, &mut acc2);
+            apply_kcol_jnull(cj1.kcol, evs, abs_at, cnt, &mut acc1);
+            apply_kcol_jnull(kcol2, evs, abs_at, cnt, &mut acc2);
+            let dst = at / 64;
+            eng.keep[dst..(dst + nwords)].copy_from_slice(&acc1[..nwords]);
+            eng.keep2[dst..(dst + nwords)].copy_from_slice(&acc2[..nwords]);
+        }
+    }
+    unnest_any_parents_pair_based(offs_in, base, np, &eng.keep, &eng.keep2, held_sl, dv_sl, yes1, yes2, known1, known2);
+    *elems_tested_out = elems_tested_out.wrapping_add(tested);
+    true
 }

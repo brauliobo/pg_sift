@@ -488,7 +488,7 @@ pub fn emit_map_each_group(
         let spec = SpecView::new(sp);
         let lists = spec.lists();
         let (cols, sp_aggs) = spec.output();
-        let c_leaf = opt_slice(c.leaf, use_attno as usize + 1);
+        let att_nnull = crate::f2::scope::exec::map_each::cube_leaf_at(c, use_attno as usize).map_or(0, |l| l.nnull);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
         for (i, &ci) in cols.iter().enumerate() {
@@ -508,8 +508,7 @@ pub fn emit_map_each_group(
                 let mut call = sp_aggs[ci as usize];
                 let is_map = ci < 32 && ((sp.map_agg_mask >> (ci as u32)) & 1) != 0;
                 let agg_c = if is_map { use_c } else { c };
-                if !is_map && call.kind != SAGG_COUNT_STAR && (nslots_in_g > 1 || c_leaf[use_attno as usize].nnull > 0)
-                {
+                if !is_map && call.kind != SAGG_COUNT_STAR && (nslots_in_g > 1 || att_nnull > 0) {
                     *inexact = true;
                     return Ok(false);
                 }
@@ -537,7 +536,7 @@ pub fn emit_map_each_group(
                 }
             } else if fill_common_col(sp, grain, key, month, member_key_datum, ci, &mut v[i])? {
             } else if ci == SCOPE_COL_KEYS {
-                if c_leaf[use_attno as usize].nnull > 0 || nslots_in_g > 1 {
+                if att_nnull > 0 || nslots_in_g > 1 {
                     *inexact = true;
                     return Ok(false);
                 }

@@ -235,9 +235,11 @@ impl CScopeStateTail {
         }
         // The copy initializes its destination. Only the prefix before idx is readable.
         {
-            self.pcubes.add(idx).write(crate::f2::cube::cube::sift_scube_copy(cube)?);
-            self.pkey.add(idx).write(key);
-            self.pmonth.add(idx).write(month);
+            let cap = self.cap_pending as usize;
+            let cubes = sift_pg_base::guard::opt_slice_mut(self.pcubes.cast::<core::mem::MaybeUninit<SiftScopeCubeAccC>>(), cap);
+            cubes[idx].write(crate::f2::cube::cube::sift_scube_copy(cube)?);
+            sift_pg_base::guard::opt_slice_mut(self.pkey, cap)[idx] = key;
+            sift_pg_base::guard::opt_slice_mut(self.pmonth, cap)[idx] = month;
         }
         self.npending += 1;
         Ok(())

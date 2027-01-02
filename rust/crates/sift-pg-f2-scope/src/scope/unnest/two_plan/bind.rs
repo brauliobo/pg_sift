@@ -167,13 +167,13 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
 
 }
 }
-unsafe fn bind_dim(
+fn bind_dim(
     arm: &mut StreamArm,
     is_base: bool,
     base_spec: &CSiftAggSpec,
-    a_p: *const CSiftStarDim,
+    a: &CSiftStarDim,
     d: usize,
-    b_p: *const CSiftStarDim,
+    b: &CSiftStarDim,
     j: usize,
 ) -> bool {
     unsafe {
@@ -181,8 +181,7 @@ unsafe fn bind_dim(
         let (x, y) = (&*arm_spec.ext, &*base_spec.ext);
         let xd = &x.dim[d];
         let yd = &y.dim[j];
-        let (a, b) = (&*a_p, &*b_p);
-        if a_p != b_p {
+        if !ptr::eq(a, b) {
             let ok = if !a.lazy.is_null() || !b.lazy.is_null() {
                 sift_star_lazy_same(
                     sift_pg_base::pg::borrow::PgRef::from_raw(a.lazy.cast()),
@@ -297,7 +296,7 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
             }
             let start_j = if is_base { d } else { 0 };
             if let Some(j) =
-                (start_j..ynd).find(|&j| ((used >> j) & 1) == 0 && bind_dim(arm, is_base, bspec, a_p, d, bp.dim[j], j))
+                (start_j..ynd).find(|&j| ((used >> j) & 1) == 0 && bind_dim(arm, is_base, bspec, &*a_p, d, &*bp.dim[j], j))
             {
                 used |= 1u32 << j;
             } else if xnd == ynd {

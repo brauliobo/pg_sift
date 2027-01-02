@@ -294,80 +294,87 @@ pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
         }
 
 }
-pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CSiftAggStreamIn; UN_XSTREAMS]) -> u32 {
-            if u.xtest.is_null() {
-            return 0;
-        }
-        let xt = &mut *u.xtest.cast::<UnXTestState>();
-        if !u.pull.is_null() {
-            let ps = u.source_stats();
-            xt.dict_grans = ps.child_dict_granules;
-            xt.str_grans = ps.child_str_granules;
-        }
-        let words = (b.n as usize).div_ceil(64);
-        let mut handled = 0u32;
-        for k in 0..xt.ntests {
-            match sift_rs_xtest_plan(xt.rs.cast::<XTestEngine>().as_ref(), k as i32) {
-                XTestExecPlan::PairedWith(_) => continue,
-                XTestExecPlan::CopyFrom(prev) => {
-                    if ((handled >> prev) & 1) != 0 {
-                        for w in 0..words {
-                            u.yes[k][w] = u.yes[prev][w];
-                            u.known[k][w] = u.known[prev][w];
-                        }
-                        handled |= 1u32 << k;
+pub(crate) fn xtest_eval_inner(
+    u: &mut CUnRun,
+    b: &CSiftF2ExtBatch,
+    ev: &[[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS],
+    in_arr: &[CSiftAggStreamIn; UN_XSTREAMS],
+) -> u32 {
+    if u.xtest.is_null() {
+        return 0;
+    }
+    let xt = &mut *u.xtest.cast::<UnXTestState>();
+    if !u.pull.is_null() {
+        let ps = u.source_stats();
+        xt.dict_grans = ps.child_dict_granules;
+        xt.str_grans = ps.child_str_granules;
+    }
+    let np = usize::from(b.n);
+    let words = np.div_ceil(64);
+    let mut handled = 0u32;
+    let unpack = |st: &CSiftAggStreamIn| {
+        (opt_slice((*st.lay).offsets, np + 1), (!st.doc_valid.is_null()).then(|| opt_slice(st.doc_valid, words)))
+    };
+    let eng = &mut *xt.rs.cast::<XTestEngine>();
+    for k in 0..xt.ntests {
+        match sift_rs_xtest_plan(Some(eng), k as i32) {
+            XTestExecPlan::PairedWith(_) => continue,
+            XTestExecPlan::CopyFrom(prev) => {
+                if ((handled >> prev) & 1) != 0 {
+                    for w in 0..words {
+                        u.yes[k][w] = u.yes[prev][w];
+                        u.known[k][w] = u.known[prev][w];
                     }
-                    continue;
+                    handled |= 1u32 << k;
                 }
-                XTestExecPlan::EvalPair(k2) => {
-                    let st = &in_arr[xt.stream[k]];
-                    let offs = (*st.lay).offsets;
-                    let (y1, y2) = (u.yes[k].as_mut_ptr(), u.yes[k2].as_mut_ptr());
-                    let (k1, k2p) = (u.known[k].as_mut_ptr(), u.known[k2].as_mut_ptr());
-                    let ok = sift_rs_xtest_eval_pair(
-                        xt.rs.cast(),
-                        k as i32,
-                        k2 as i32,
-                        st.ev,
-                        UN_XELEM_COLS as i32,
-                        offs,
-                        u32::from(b.n),
-                        u.held.as_ptr(),
-                        st.doc_valid,
-                        y1,
-                        k1,
-                        y2,
-                        k2p,
-                        &raw mut (*u.stats).xtest_elems_tested,
-                    );
-                    if ok {
-                        handled |= (1u32 << k) | (1u32 << k2);
-                    }
-                    continue;
+                continue;
+            }
+            XTestExecPlan::EvalPair(k2) => {
+                let s_idx = xt.stream[k];
+                let (offs, dv) = unpack(&in_arr[s_idx]);
+                let [y1, y2] = u.yes.get_disjoint_mut([k, k2]).unwrap();
+                let [k1, k2m] = u.known.get_disjoint_mut([k, k2]).unwrap();
+                let ok = sift_rs_xtest_eval_pair(
+                    eng,
+                    k as i32,
+                    k2 as i32,
+                    &ev[s_idx],
+                    offs,
+                    u32::from(b.n),
+                    &u.held,
+                    dv,
+                    y1,
+                    k1,
+                    y2,
+                    k2m,
+                    &mut (*u.stats).xtest_elems_tested,
+                );
+                if ok {
+                    handled |= (1u32 << k) | (1u32 << k2);
                 }
-                XTestExecPlan::EvalSolo => {}
+                continue;
             }
-            let st = &in_arr[xt.stream[k]];
-            let offs = (*st.lay).offsets;
-            let ok = sift_rs_xtest_eval_item(
-                xt.rs.cast(),
-                k as i32,
-                st.ev,
-                UN_XELEM_COLS as i32,
-                offs,
-                u32::from(b.n),
-                u.held.as_ptr(),
-                st.doc_valid,
-                u.yes[k].as_mut_ptr(),
-                u.known[k].as_mut_ptr(),
-                &raw mut (*u.stats).xtest_elems_tested,
-            );
-            if ok {
-                handled |= 1u32 << k;
-            }
+            XTestExecPlan::EvalSolo => {}
         }
-        handled
-
+        let s_idx = xt.stream[k];
+        let (offs, dv) = unpack(&in_arr[s_idx]);
+        let ok = sift_rs_xtest_eval_item(
+            eng,
+            k as i32,
+            &ev[s_idx],
+            offs,
+            u32::from(b.n),
+            &u.held,
+            dv,
+            &mut u.yes[k],
+            &mut u.known[k],
+            &mut (*u.stats).xtest_elems_tested,
+        );
+        if ok {
+            handled |= 1u32 << k;
+        }
+    }
+    handled
 }
 pub(crate) fn xtest_materialize_rem(
     u: &mut CUnRun,
@@ -427,7 +434,7 @@ pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), Si
                 in_arr[s] = CSiftAggStreamIn { lay: &es.layout, doc_valid: es.doc_valid, ev: ev[s].as_ptr() };
             }
             path_recheck(u, b);
-            let handled = xtest_eval_inner(u, b, &in_arr);
+            let handled = xtest_eval_inner(u, b, &ev, &in_arr);
             let rem = ((1u32 << nt) - 1) & !handled;
             if rem != 0 {
                 xtest_materialize_rem(u, b, &mut ev, rem)?;
