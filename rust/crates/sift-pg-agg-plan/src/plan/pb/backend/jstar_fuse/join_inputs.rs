@@ -307,19 +307,21 @@ pub(crate) fn lazy_index(
     nc: i32,
     dir: i32,
 ) -> Result<(), SiftError> {
-    let lazy = unsafe { &mut *lz.as_ptr().cast::<super::super::abi::LazyIndex>() };
-    if lazy.close_index && !lazy.index.is_null() {
-        pg::index_close(lazy.index.cast(), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+    unsafe {
+        let lazy = &mut *lz.as_ptr().cast::<super::super::abi::LazyIndex>();
+        if lazy.close_index && !lazy.index.is_null() {
+            pg::index_close(lazy.index.cast(), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+        }
+        let n = lazy.spec.nkeys as usize;
+        let count = nc as usize;
+        lazy.idx_col[..n].copy_from_slice(crate::guard::opt_slice(ic.as_ptr().cast(), n));
+        lazy.key_eq_proc[..n].copy_from_slice(crate::guard::opt_slice(ep.as_ptr().cast(), n));
+        lazy.const_skey[..count].copy_from_slice(crate::guard::opt_slice(cs.as_ptr(), count));
+        lazy.spec.nconst = nc;
+        lazy.index = ix.as_ptr().cast();
+        lazy.close_index = true;
+        lazy.spec.dir = dir;
     }
-    let n = lazy.spec.nkeys as usize;
-    let count = nc as usize;
-    lazy.idx_col[..n].copy_from_slice(unsafe { crate::guard::opt_slice(ic.as_ptr().cast(), n) });
-    lazy.key_eq_proc[..n].copy_from_slice(unsafe { crate::guard::opt_slice(ep.as_ptr().cast(), n) });
-    lazy.const_skey[..count].copy_from_slice(unsafe { crate::guard::opt_slice(cs.as_ptr(), count) });
-    lazy.spec.nconst = nc;
-    lazy.index = ix.as_ptr().cast();
-    lazy.close_index = true;
-    lazy.spec.dir = dir;
     Ok(())
 }
 pub(crate) fn has_tests(plan: NodeOpt<'_>) -> bool {

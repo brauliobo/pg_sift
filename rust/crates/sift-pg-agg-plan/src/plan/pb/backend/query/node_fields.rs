@@ -100,8 +100,11 @@ pub(crate) fn memo_ring(ring: &mut MemoRing) -> impl ExactSizeIterator<Item = Sc
     let bytes: &mut [core::mem::MaybeUninit<u8>] =
         unsafe { crate::guard::opt_slice_mut(ring.ring.cast(), ring.stride * ring.n as usize) };
     bytes.chunks_exact_mut(ring.stride).map(|bytes| {
-        let slot = unsafe { &*bytes.as_ptr().cast::<ScopeMemoHeader>() };
-        ScopeMemoEntry { context: unsafe { PgRef::from_raw(slot.cx) }, used: slot.used, bytes }
+        let (context, used) = unsafe {
+            let slot = &*bytes.as_ptr().cast::<ScopeMemoHeader>();
+            (PgRef::from_raw(slot.cx), slot.used)
+        };
+        ScopeMemoEntry { context, used, bytes }
     })
 }
 pub fn why_desc_natts(p0: PgRef<'_, sift_pg_sys::pg::TupleDescData>) -> u64 {

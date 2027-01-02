@@ -35,7 +35,8 @@ pub(crate) fn deparse_context<'a>(oid: u64) -> Result<NodeOpt<'a>, SiftError> {
 }
 pub(crate) fn advice_column<'a>(b: NodeOpt<'a>, at: i64) -> Result<(NodeOpt<'a>, u64), SiftError> {
     let b = b.as_ptr();
-    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(b)? });
+    let sys_rel = unsafe { sift_pg_base::pg::planner::live(b)? };
+    let relation_info = inspect::relation_info(sys_rel);
     let mut r1 = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(r1, scope_catalog, u = [1], p = [b], i = [1])?;
     let is_ix = !r1.object.is_null();
@@ -51,7 +52,7 @@ pub(crate) fn advice_column<'a>(b: NodeOpt<'a>, at: i64) -> Result<(NodeOpt<'a>,
         return Ok((None, 0));
     }
     let an = pg::attribute_name(ho, hat, 1)?;
-    let relation_attr = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(b)? }, at);
+    let relation_attr = inspect::relation_attr(sys_rel, at);
     // SAFETY: `an` is null or a live palloc'd C string.
     Ok((unsafe { PgRef::from_raw(an) }, relation_attr.ty))
 }
@@ -234,9 +235,9 @@ pub(crate) fn compile_path<'a>(
     if !plan_bind_impl(unsafe { PgRef::from_raw(ptr::from_mut(ap).cast()) }, source, relation)? {
         return Ok(None);
     }
-    let features = inspect::features(unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() });
-    ap.check_path_avg = unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() }.is_some_and(|ops| !ops.zone.is_null())
-        && features.json & (1 << 13) != 0;
+    let ops = unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() };
+    let features = inspect::features(ops);
+    ap.check_path_avg = ops.is_some_and(|ops| !ops.zone.is_null()) && features.json & (1 << 13) != 0;
     let ok = crate::plan::rewrites::plan::compile_on_impl(ap, tagged(group.extra), group.expressions)?;
     Ok(Some((ap, ok)))
 }

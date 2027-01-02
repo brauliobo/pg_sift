@@ -255,16 +255,17 @@ pub fn expression_cost(
     let derive = ptr::from_ref(&spec.derive[position as usize]);
     let spec = ptr::from_ref(spec);
     let mut item = [0u64; 1024];
-    // SAFETY: the spec has `position` derived expressions, and the item has room for one.
-    unsafe { pg_try_call(|| sift_agg_pgexpr_item(spec.cast(), derive.cast(), item.as_mut_ptr().cast())) }?;
-    // SAFETY: the item was just filled, and its columns follow the header.
-    let header = unsafe { &*item.as_ptr().cast::<SiftAggPgItemHdr>() };
+    // SAFETY: the spec has `position` derived expressions, the item has room for one, and its columns follow the header.
+    let (header, columns) = unsafe {
+        pg_try_call(|| sift_agg_pgexpr_item(spec.cast(), derive.cast(), item.as_mut_ptr().cast()))?;
+        let header = &*item.as_ptr().cast::<SiftAggPgItemHdr>();
+        let col_ptr = item.as_ptr().cast::<u8>().wrapping_add(size_of::<SiftAggPgItemHdr>()).cast::<CSiftAggCol>();
+        (header, crate::guard::opt_slice(col_ptr, header.nin.max(0) as usize))
+    };
     let cost = pg::qual_cost(header.expr.cast(), root.as_ptr(), 0)?;
     let mut read = read.as_ptr().cast::<sift_abi::PgBitmapset>();
     let first = i64::from(consts::FIRST_LOW_INVALID_HEAP_ATT);
-    let columns = item.as_ptr().cast::<u8>().wrapping_add(size_of::<SiftAggPgItemHdr>());
-    for j in 0..header.nin as usize {
-        let column = unsafe { &*columns.cast::<CSiftAggCol>().add(j) };
+    for column in columns {
         let (source, attribute) = (column.src, i64::from(column.attno));
         if source == 0 && attribute > 0 {
             read = pg::bms_add_member(read.cast(), attribute - first)?.cast();

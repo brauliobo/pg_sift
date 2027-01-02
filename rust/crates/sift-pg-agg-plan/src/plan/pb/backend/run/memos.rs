@@ -210,24 +210,27 @@ pub(crate) fn publish_legs(
     call_host(|err| sift_ap_legs_memo_next(&mut slot, err))?;
     // SAFETY: C gives the number of one of its slots.
     let slot = sift_ap_legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
-    let context = cache_context(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, c"sift cache scope legs")?;
-    // SAFETY: the context was just made.
-    let switched = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr()) };
+    let (context, switched) = unsafe {
+        let context = cache_context(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache scope legs")?;
+        let switched = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
+        (context, switched)
+    };
     let mut copies = *legs;
     for leg in copies.iter_mut().take(count.max(0) as usize) {
         leg.pred = pg::ast_copy(leg.pred.cast())?.cast();
         leg.via_pred = pg::ast_copy(leg.via_pred.cast())?.cast();
     }
     drop(switched);
-    // SAFETY: the slot is static, and the context was just made.
-    let published = unsafe { memo_publish(PgRef::from_raw(slot.cast()), context)? };
-    // SAFETY: the ring selected this slot and publication has finished.
-    let s = unsafe { &mut *slot };
-    if published {
-        (s.index, s.scope, s.gen_id, s.n, s.legs) = (rel, scope, generation, count, copies);
-    } else {
-        s.legs = Default::default();
-        (s.index, s.n) = (0, 0);
+    // SAFETY: the slot is static, the context was just made, and publication finishes before writing fields.
+    unsafe {
+        let published = memo_publish(PgRef::from_raw(slot.cast()), context)?;
+        let s = &mut *slot;
+        if published {
+            (s.index, s.scope, s.gen_id, s.n, s.legs) = (rel, scope, generation, count, copies);
+        } else {
+            s.legs = Default::default();
+            (s.index, s.n) = (0, 0);
+        }
     }
     Ok(())
 }

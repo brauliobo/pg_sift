@@ -230,9 +230,7 @@ pub(crate) fn explain_scope_marker(
         );
         exp_int(c"Scope Key Count", ck)?;
         exp_txt(c"Scope Row Matching", c"Once per member".as_ptr() as *mut PgNode)?;
-        if crate::plan::host::join::explainstate_analyze(unsafe { PgRef::from_raw(es.cast()) })? != 0
-            && !marker.qual.is_null()
-        {
+        if crate::plan::host::join::explainstate_analyze(explain)? != 0 && !marker.qual.is_null() {
             exp_int(c"Scope Members", marker.members)?;
             exp_int(c"Scope Storage Units Skipped", marker.units_skipped)?;
         }

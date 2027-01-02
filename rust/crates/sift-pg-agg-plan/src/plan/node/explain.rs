@@ -26,27 +26,17 @@ pub fn explain_meta(es: &PgExplainState) -> Result<(bool, bool, bool, bool), Sif
     ca::explain_flags(es)
 }
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::explain::{Explain as _, Property};
-use sift_pg_sys::pg::{ExplainPropertyFloat, ExplainPropertyList, ExplainPropertyListNested};
+use sift_pg_sys::pg::{ExplainPropertyList, ExplainPropertyListNested};
 #[derive(Debug, Clone, Copy)]
 pub struct Explain<'a>(pub &'a PgExplainState);
 impl<'a> Explain<'a> {
     pub fn text(self, prop: &str, val: &str) -> Result<(), SiftError> {
-        let p = cstring_lossy(prop);
-        let v = cstring_lossy(val);
-        unsafe { host_result!(crate::hooks::explain_text(self.0.as_ptr(), p.as_ptr(), v.as_ptr())) }
+        Ok(self.0.text(&cstring_lossy(prop), &cstring_lossy(val))?)
     }
     pub(crate) fn int(self, prop: &CStr, unit: Option<&str>, val: i64) -> Result<(), SiftError> {
-        let u = unit.map(cstring_lossy);
-        unsafe {
-            host_result!(crate::hooks::explain_int(
-                self.0.as_ptr(),
-                prop.as_ptr(),
-                u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-                val
-            ))
-        }
+        let unit = unit.map(cstring_lossy);
+        Ok(self.0.measure(prop, unit.as_deref(), Property::Integer(val))?)
     }
     pub fn uint(self, prop: &str, unit: Option<&str>, val: u64) -> Result<(), SiftError> {
         let unit = unit.map(cstring_lossy);
@@ -56,11 +46,9 @@ impl<'a> Explain<'a> {
         if names.is_empty() {
             return Ok(());
         }
-        let mut labels = unsafe { PgListBuf::<PgRef<'_, c_char>>::new_in(context(ptr::null_mut())) };
-        for name in names {
-            labels.push(unsafe { PgRef::from_raw(pg_strdup_cx(ptr::null_mut(), &name)?.cast()) })?;
-        }
-        self.list(prop, labels.into_list(), false)
+        let owned: Vec<_> = names.iter().map(|s| cstring_lossy(s)).collect();
+        let refs: Vec<&CStr> = owned.iter().map(|s| s.as_c_str()).collect();
+        Ok(self.0.measure(prop, None, Property::List(&refs))?)
     }
     pub fn list(self, prop: &CStr, labels: PgListRef<'_, c_char>, nested: bool) -> Result<(), SiftError> {
         let emit = if nested { ExplainPropertyListNested } else { ExplainPropertyList };
@@ -79,19 +67,8 @@ impl<'a> Explain<'a> {
                 ExplainOp::PropInt { prop, unit, val } => self.int(&cstring_lossy(prop), unit.as_deref(), *val)?,
                 ExplainOp::PropUInt { prop, unit, val } => self.uint(prop, unit.as_deref(), *val)?,
                 ExplainOp::PropFloat { prop, unit, val, ndigits } => {
-                    let p = cstring_lossy(prop);
                     let u = unit.as_deref().map(cstring_lossy);
-                    unsafe {
-                        c_try(|| {
-                            ExplainPropertyFloat(
-                                p.as_ptr(),
-                                u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-                                *val,
-                                *ndigits,
-                                self.0.as_ptr().cast(),
-                            )
-                        })?;
-                    }
+                    self.0.measure(&cstring_lossy(prop), u.as_deref(), Property::Float(*val, *ndigits))?;
                 }
             }
         }
