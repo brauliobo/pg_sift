@@ -1,5 +1,4 @@
 use super::pg;
-use super::sift_fc_host_my_pid;
 use crate::crt::cachebudget::CCacheKind;
 use crate::crt::cachebudget_evict::{
     sift_rs_r3_cache_commit, sift_rs_r3_cache_discard_all, sift_rs_r3_cache_room, sift_rs_r3_cache_total_bytes,
@@ -116,10 +115,14 @@ macro_rules! test_setting {
     }};
 }
 pub(crate) use sift_pg_base::pg::bounds::{CSiftPhase, CSiftResource, StaticStr};
+fn mcxt_link(cx: &HostMemCtx, off: usize) -> Option<&HostMemCtx> {
+    // SAFETY: `cx` is a live MemoryContextData and `off` is a link field offset from `sift_pg_layout`.
+    unsafe { cx.as_ptr().cast::<u8>().byte_add(off).cast::<*const HostMemCtx>().read().as_ref() }
+}
 super::host_fns! {
-    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_parent).cast::<*const HostMemCtx>().read().as_ref() };
-    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_firstchild).cast::<*const HostMemCtx>().read().as_ref() };
-    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => unsafe { cx.as_ptr().cast::<u8>().byte_add(sift_pg_base::sys::pg_layout().mcxt_nextchild).cast::<*const HostMemCtx>().read().as_ref() };
+    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::pg_layout().mcxt_parent);
+    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::pg_layout().mcxt_firstchild);
+    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => mcxt_link(cx, sift_pg_base::sys::pg_layout().mcxt_nextchild);
     pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
         unsafe { super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr)) }
     };
@@ -216,7 +219,7 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_prog_resource_count() -> i32 => pg::sift_crt_pg_resource_count() as i32;
     pub(crate) fn sift_r3_host_prog_slots_limit() -> i32 => pg::sift_crt_pg_progress_slots() as i32;
     pub(crate) fn sift_r3_host_prog_table_try() -> *mut CProgressShm => unsafe { sift_dsm_try(PROGRESS_NAME.as_ptr(), PROGRESS_TOTAL, progress_dsm_init).cast() };
-    pub(crate) fn sift_r3_host_my_pid() -> i32 => unsafe { sift_fc_host_my_pid() };
+    pub(crate) fn sift_r3_host_my_pid() -> i32 => unsafe { sift_pg_sys::pg::MyProcPid };
     pub(crate) fn sift_r3_host_my_db() -> u32 => unsafe { u64::from(super::pg_syms::MyDatabaseId) as u32 };
     pub(crate) fn sift_r3_host_prog_test_off() -> bool => test_setting!(sift_test_progress_off) != 0;
     pub(crate) fn sift_r3_host_prog_resource_phase(res_id: i32) -> i32 => resources().get(res_id as usize).map_or(-1, |r| r.phase);

@@ -128,7 +128,13 @@ impl CSiftRowLockTable {
         if SPARE.get() == 0 {
             self.ensure_area(true);
             if let Some(area) = AREA.get() {
-                let at = unsafe { sift_shm_host_dsa_alloc_nooom(area.as_ptr(), size_of::<RowLockChunk>()) };
+                let at = unsafe {
+                    sift_pg_sys::pg::dsa_allocate_extended(
+                        area.as_ptr().cast(),
+                        size_of::<RowLockChunk>(),
+                        sift_pg_sys::pg::DSA_ALLOC_NO_OOM,
+                    )
+                };
                 SPARE.set(at);
                 self.chunks_out.fetch_add(u32::from(at != 0), Ordering::SeqCst);
             }

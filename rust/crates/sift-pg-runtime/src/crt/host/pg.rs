@@ -127,7 +127,6 @@ pg_actions! {
     sift_crt_pg_store_release(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::ffi::CSiftExtent, i1: i64);
     sift_crt_pg_derived_maintain(p1: *mut MaintainResult, u0: u64);
     sift_crt_pg_derived_status(p0: *mut StatusRow, p1: *mut sift_abi::HostRel, p2: *mut sift_abi::HostRel, p3: *mut sift_abi::HostRel);
-    sift_crt_pg_backend_status(i1: i64, out_u0: *mut u64, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64, out_i2: *mut i64);
 }
 pg_ret_actions! { safe;
     sift_crt_pg_numeric_uint(u0: u64);

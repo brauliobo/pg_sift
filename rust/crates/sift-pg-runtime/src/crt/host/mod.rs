@@ -34,8 +34,8 @@ pub(crate) use crate::abi::consts::{
 };
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) use crate::pg::externs::{
-    sift_fc_host_my_pid, sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
-    sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
+    sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts, sift_r3_host_now_us,
+    sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
 use core::ffi::c_char;
 use core::ptr;

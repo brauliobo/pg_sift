@@ -526,10 +526,6 @@ sift_scope_am_owner
 sift_scope_test_reloptions
 sift_shm_first
 sift_shm_host_backoff_no_cfi
-sift_shm_host_dsa_addr
-sift_shm_host_dsa_alloc_nooom
-sift_shm_host_dsa_alloc_zero_nooom
-sift_shm_host_dsa_free
 sift_shred_pay_jsonb
 sift_sql_pg_cost
 sift_sql_pg_limit

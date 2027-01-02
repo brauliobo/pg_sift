@@ -107,4 +107,5 @@ unsafe extern "C-unwind" {
     pub fn errhidestmt(hide_stmt: bool) -> c_int;
     pub fn errhidecontext(hide_ctx: bool) -> c_int;
     pub fn list_make2_impl(t: NodeTag, datum1: ListCell, datum2: ListCell) -> *mut List;
+    pub fn pgstat_get_local_beentry_by_index(idx: c_int) -> *mut core::ffi::c_void;
 }

@@ -37,6 +37,8 @@
 #define SIFT_AIO_HANDED_OUT_IO 0
 #endif
 #include "pgstat.h"
+#include "utils/backend_status.h"
+#include "commands/progress.h"
 #include "utils/rel.h"
 #include "utils/memutils.h"
 #include "utils/rls.h"

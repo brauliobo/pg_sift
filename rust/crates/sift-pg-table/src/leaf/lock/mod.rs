@@ -1,8 +1,6 @@
 use crate::common::{sift_f2_pg_tranche, sift_tbl_f2_pg_log};
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::externs::{
-    sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_alloc_nooom,
-};
+use sift_pg_base::pg::externs::{sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi};
 use sift_pg_base::zero::FromZeros;
 mod rows;
 mod shared;

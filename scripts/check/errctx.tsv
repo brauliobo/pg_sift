@@ -7,7 +7,7 @@ postgres/include/col/f1/ffi.h	postgres/am/col/jitter.c
 postgres/rt/text_host.c	postgres/am/text/match.c
 postgres/am/col/granule.c	postgres/am/col/jitter.c
 postgres/am/scope/memo.c	postgres/am/col/jitter.c
-postgres/rt/sql.c	-
+postgres/rt/session.c	-
 postgres/am/col/jitter.c	postgres/am/col/jitter.c
 postgres/buf/store/agg.c	postgres/buf/page/write.c
 postgres/buf/derived/rel.c	postgres/buf/page/write.c

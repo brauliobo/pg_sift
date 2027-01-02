@@ -228,9 +228,17 @@ pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
     unsafe {
         let (mut oids, mut reindex) = (Vec::new(), Vec::new());
         let nbe = sift_pg_sys::pg::pgstat_fetch_stat_numbackends();
-        for idx in 1..=(nbe as i64) {
-            let (mut ba_u0, mut ba_u1, mut ba_u2, mut ba_u3, mut ba_i2) = (0u64, 0u64, 0u64, 0u64, 0i64);
-            pg::sift_crt_pg_backend_status(idx, &mut ba_u0, &mut ba_u1, &mut ba_u2, &mut ba_u3, &mut ba_i2)?;
+        let l = sift_pg_base::sys::pg_layout();
+        for idx in 1..=(nbe as c_int) {
+            let (ba_u0, ba_u1, ba_u2, ba_u3, ba_i2) = sift_pg_base::pg::guard(|| {
+                let be = sift_pg_sys::pg::pgstat_get_local_beentry_by_index(idx).cast::<u8>();
+                let db = u64::from(be.byte_add(l.be_dbid).cast::<u32>().read());
+                let cmd = u64::from(be.byte_add(l.be_prog_cmd).cast::<u32>().read());
+                let idx_oid = be.byte_add(l.be_prog_param6).cast::<u64>().read();
+                let prog_cmd = be.byte_add(l.be_prog_param0).cast::<u64>().read();
+                let pid = be.byte_add(l.be_procpid).cast::<i32>().read();
+                (db, cmd, idx_oid, prog_cmd, pid)
+            })?;
             if ba_u0 == u64::from(MyDatabaseId)
                 && ba_u1 == u64::from(ProgressCommandType::PROGRESS_COMMAND_CREATE_INDEX.0)
             {
@@ -238,7 +246,7 @@ pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
                     oids.push(ba_u2 as u32);
                 }
                 if ba_u3 == PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY {
-                    reindex.push(ba_i2 as i32);
+                    reindex.push(ba_i2);
                 }
             }
         }

@@ -6,7 +6,6 @@ use crate::abi::consts::SIFT_DHASH_SHARDS;
 use crate::common::DsaAttachReq;
 use crate::crt::host::pg;
 use crate::crt::host::shm::{sift_shm_host_dsa_detach, sift_shm_host_mcxt_delete};
-use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::segments::AreaState;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
@@ -21,6 +20,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::shmem::{CacheLine, ShmLock};
 use sift_pg_base::zero::zero_slice;
+use sift_pg_sys::pg::{DSA_ALLOC_NO_OOM, DSA_ALLOC_ZERO, dsa_allocate_extended, dsa_free, dsa_get_address};
 use sift_shm::slot_math::{DHashLayout, dhash_bucket_idx, dhash_next_nbuckets, dhash_shard_idx};
 
 pub use sift_pg_f2_storage::host::CDHashPin;
@@ -113,7 +113,7 @@ impl<'a> Nodes<'a> {
         let (segment, offset) = (pointer >> OFFSET_BITS, (pointer & ((1 << OFFSET_BITS) - 1)) as usize);
         if segment != self.segment {
             // SAFETY: as the caller promises. The segment stays mapped while the allocation lives.
-            self.base = unsafe { sift_shm_host_dsa_addr(self.area, pointer) }.wrapping_sub(offset);
+            self.base = unsafe { dsa_get_address(self.area.cast(), pointer).cast::<u8>() }.wrapping_sub(offset);
             self.segment = segment;
         }
         self.base.wrapping_add(offset)
@@ -121,7 +121,7 @@ impl<'a> Nodes<'a> {
 
     fn alloc(&self, bytes: usize) -> Option<u64> {
         // SAFETY: the area is attached.
-        let pointer = unsafe { sift_shm_host_dsa_alloc_zero_nooom(self.area, bytes) };
+        let pointer = unsafe { dsa_allocate_extended(self.area.cast(), bytes, DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM) };
         (pointer != INVALID_DSA_POINTER).then_some(pointer)
     }
 
@@ -130,7 +130,7 @@ impl<'a> Nodes<'a> {
     fn free(&mut self, pointer: u64) {
         self.segment = u64::MAX;
         // SAFETY: as the caller promises.
-        unsafe { sift_shm_host_dsa_free(self.area, pointer) };
+        unsafe { dsa_free(self.area.cast(), pointer) };
     }
 
     #[inline(always)]

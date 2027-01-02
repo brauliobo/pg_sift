@@ -1,5 +1,5 @@
 # The engine threads: the pool, the arena and the operators of src/agg that run on pool threads, on the host stand-in of agg/par/host.c.
-POOL_LIB = postgres/rt/session.c postgres/rt/sql.c core/par/radix.c core/par/topk.c
+POOL_LIB = postgres/rt/session.c core/par/radix.c core/par/topk.c
 HOST         = $(B)/agg/par/host.o
 GROUP_LIB    = agg/par/group.c agg/par/group_key.c core/nan_fold.c agg/group/cmp.c agg/distinct/u64.c
 DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c
@@ -34,9 +34,9 @@ FX_agg/par/distinct = $(HOST)
 LIB_agg/par/derive = agg/par/derive.c
 LIB_agg/par/tseries = $(POOL_LIB) agg/par/tseries.c $(GROUP_LIB) $(WINDOW_LIB)
 FX_agg/par/tseries = $(HOST)
-LIB_agg/par/star = $(SINK_LIB) postgres/exec/agg/state.c agg/par/star.c postgres/exec/agg/fast.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_host.c postgres/rt/hooks.c postgres/rt/session.c postgres/rt/sql.c postgres/plan/path/rel.c postgres/ast/walk.c postgres/plan/cost/stats.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
+LIB_agg/par/star = $(SINK_LIB) postgres/exec/agg/state.c agg/par/star.c postgres/exec/agg/fast.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_host.c postgres/rt/hooks.c postgres/rt/session.c postgres/plan/path/rel.c postgres/ast/walk.c postgres/plan/cost/stats.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
 FX_agg/par/star = $(HOST) $(FX_CONTEXT) $(B)/agg/par/pipe_stubs.o
-LIB_agg/par/unnest = $(SINK_LIB) postgres/exec/agg/state.c agg/par/unnest.c postgres/exec/agg/fast.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_host.c postgres/rt/hooks.c postgres/rt/session.c postgres/rt/sql.c postgres/plan/path/rel.c postgres/ast/walk.c postgres/plan/cost/stats.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c agg/unnest/unnest.c agg/unnest/pairs.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
+LIB_agg/par/unnest = $(SINK_LIB) postgres/exec/agg/state.c agg/par/unnest.c postgres/exec/agg/fast.c postgres/exec/agg/pipe.c host_pg/agg_exec_inset_host.c postgres/rt/hooks.c postgres/rt/session.c postgres/plan/path/rel.c postgres/ast/walk.c postgres/plan/cost/stats.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c agg/unnest/unnest.c agg/unnest/pairs.c agg/distinct/pg.c agg/expr/coal.c agg/filter/pg.c agg/join/found.c agg/star/lazy_probe.c
 FX_agg/par/unnest = $(HOST) $(FX_CONTEXT) $(B)/agg/par/pipe_stubs.o
 LIB_agg/par/win = agg/par/winpart.c agg/window.c agg/win/frame.c $(WINDOW_LIB)
 FX_agg/par/win = $(HOST)

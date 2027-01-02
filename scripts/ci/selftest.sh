@@ -163,7 +163,7 @@ if [[ $MODE == --selftest ]]; then
 		# the assertions family of a pull request: the tests that run workers exist, and the file that starts them is a trigger
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_JOBS ]] && n=$((n + 1)); done
 		(( n >= 20 )) || { echo "FAIL: the assertions family ASSERT_JOBS selects $n regression tests, want 20 or more"; bad=1; }
-		grep -qE "$ASSERT_MARK" "$REPO/postgres/rt/sql.c" || { echo "FAIL: postgres/rt/sql.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
+		grep -qE "$ASSERT_MARK" "$REPO/postgres/rt/session.c" || { echo "FAIL: postgres/rt/session.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
 		# the fast tier: a source file runs the tests of its own area (agg: not the ones only the table area owns), a core file all of them
 		fast_agg=$(areas_fast_regex rust/crates/sift-pg-agg-exec/src/lib.rs) fast_core=$(areas_fast_regex postgres/rt/session.c)
 		fast_fsm=$(areas_fast_regex rust/crates/sift-f2-fsm/src/lib.rs)

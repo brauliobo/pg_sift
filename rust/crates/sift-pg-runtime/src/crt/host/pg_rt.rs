@@ -366,13 +366,19 @@ impl CDependScan {
     }
 }
 
+macro_rules! guarded {
+    ({ $($body:tt)* }) => {
+        guard(|| unsafe { $($body)* })
+    };
+}
+
 pub(crate) fn sift_crt_pg_depend_begin(
     s: &mut CDependScan,
     classid: u32,
     objid: u32,
     dep: bool,
 ) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe {
+    Ok(guarded!({
         s.dependents = dep;
         s.catalog = pg::table_open(pg::DependRelationId, pg::AccessShareLock);
         let mut k = [MaybeUninit::<pg::ScanKeyData>::uninit(); 2];
@@ -392,7 +398,7 @@ pub(crate) fn sift_crt_pg_depend_next(
     s: &mut CDependScan,
     e: &mut crate::abi::pg_types::CDependEdge,
 ) -> Result<bool, SiftError> {
-    Ok(guard(|| unsafe {
+    Ok(guarded!({
         loop {
             let t = pg::systable_getnext(s.scan);
             if t.is_null() {
@@ -423,14 +429,14 @@ pub(crate) fn sift_crt_pg_depend_next(
 }
 
 pub(crate) fn sift_crt_pg_depend_end(s: &mut CDependScan) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe {
+    Ok(guarded!({
         pg::systable_endscan(s.scan);
         pg::table_close(s.catalog, pg::AccessShareLock);
     })?)
 }
 
 pub(crate) fn sift_crt_pg_quote_ident(rel: &sift_abi::HostRel) -> Result<core::ptr::NonNull<c_char>, SiftError> {
-    Ok(guard(|| unsafe {
+    Ok(guarded!({
         let r = rel.as_ptr().cast::<pg::RelationData>();
         let ns = if crate::crt::errctx_extlock::sift_extension_any_held() {
             ptr::null()

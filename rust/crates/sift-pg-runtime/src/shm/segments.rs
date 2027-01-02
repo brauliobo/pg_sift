@@ -9,7 +9,6 @@ use crate::crt::host::pg_syms::{
 };
 use crate::csys::dsmreg_entry::{dsm_find, dsm_try};
 use crate::csys::shm_dsmreg::note_mapped_bytes;
-use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::dhash::{CDHashLocal, DHashCtrl, DHashTable};
 use crate::shm::lease::{LeaseHead, LeaseSlot, LeaseTable, sift_lease_slot_count};
 use crate::shm::retired::Overflow;
@@ -26,6 +25,7 @@ use sift_pg_base::pg::guard;
 use sift_pg_base::pg::shmem::{ShmGuard, ShmLock};
 use sift_pg_base::zero::zero_slice;
 use sift_pg_f2_storage::storage::tier::index::TierIndex;
+use sift_pg_sys::pg::{DSA_ALLOC_NO_OOM, DSA_ALLOC_ZERO, dsa_allocate_extended, dsa_free, dsa_get_address};
 use sift_shm::RelFileLocator;
 
 const LINE: usize = 128;
@@ -364,13 +364,13 @@ impl TidArea {
     pub(crate) fn chunk(&self, pointer: u64) -> &'static [CShmTidLease; CHUNK_SLOTS] {
         // SAFETY: only `new_chunk` makes these pointers. The chunk has room for the leases after the next
         // line, is zeroed, and stays until the last process has left.
-        unsafe { &*aligned(sift_shm_host_dsa_addr(self.area.cast(), pointer).cast()).cast() }
+        unsafe { &*aligned(dsa_get_address(self.area.cast(), pointer).cast()).cast() }
     }
 
     pub(crate) fn new_chunk(&self) -> Option<(u64, &'static [CShmTidLease; CHUNK_SLOTS])> {
         let bytes = size_of::<[CShmTidLease; CHUNK_SLOTS]>() + LINE;
         // SAFETY: the area is attached.
-        let pointer = unsafe { sift_shm_host_dsa_alloc_zero_nooom(self.area.cast(), bytes) };
+        let pointer = unsafe { dsa_allocate_extended(self.area.cast(), bytes, DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM) };
         (pointer != INVALID_DSA_POINTER).then(|| (pointer, self.chunk(pointer)))
     }
 
@@ -417,7 +417,7 @@ fn leave_area() {
     if last {
         for pointer in dynamic.shards.iter().flat_map(|chunks| chunks.take_all()) {
             // SAFETY: no process uses the chunk any more, and its pointer is gone.
-            unsafe { sift_shm_host_dsa_free(area.area.cast(), pointer) };
+            unsafe { dsa_free(area.area.cast(), pointer) };
         }
         dynamic.area.handle.store(0, Ordering::Relaxed);
     }
