@@ -154,7 +154,7 @@ fn strs_view(
                 )?;
                 Ok(())
             }) {
-                opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+                opt_slice_mut(dc.cast::<u8>(), nu * size_of::<u32>() + SIFT_VEC_PAD)[nu * size_of::<u32>()..].fill(0);
                 cv.dcode = dc.cast_const();
                 cv.dict = d;
                 return;
@@ -164,21 +164,18 @@ fn strs_view(
         }
         #[cfg(feature = "testing")]
         note_str_view_alloc();
-        {
-            let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
-            let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
-            let sc = sift_alloc(nu * size_of::<CStrCell>()).cast::<CStrCell>();
-            if !memo.is_some_and(|m| sift_cfstr_memo_strs_in(m, v, c, ptr::null(), n as u16, sc)) {
-                sift_granule_strs(v, c, sc.cast());
-            }
-            for (r, &cell) in opt_slice(sc, nu).iter().enumerate() {
-                *sp.add(r) = cell.p;
-                *sl.add(r) = cell.len;
-                nl[r] = cell.isnull;
-            }
-            cv.s = sp.cast_const();
-            cv.slen = sl.cast_const();
+        let sp = sift_alloc(nu * size_of::<*const c_char>()).cast::<*const c_char>();
+        let sl = sift_alloc(nu * size_of::<u32>()).cast::<u32>();
+        let sc = sift_alloc(nu * size_of::<CStrCell>()).cast::<CStrCell>();
+        if !memo.is_some_and(|m| sift_cfstr_memo_strs_in(m, v, c, ptr::null(), n as u16, sc)) {
+            sift_granule_strs(v, c, sc.cast());
         }
+        let (sp_sl, sl_sl) = (opt_slice_mut(sp, nu), opt_slice_mut(sl, nu));
+        for (r, &cell) in opt_slice(sc, nu).iter().enumerate() {
+            (sp_sl[r], sl_sl[r], nl[r]) = (cell.p, cell.len, cell.isnull);
+        }
+        cv.s = sp.cast_const();
+        cv.slen = sl.cast_const();
     }
 }
 fn sparse_codes(
@@ -220,7 +217,7 @@ fn sparse_scalar_view<'a, T: Copy>(
             sift_alloc(nru * size_of::<T>()).cast::<T>()
         };
         let dst = sift_alloc(nu * size_of::<T>() + SIFT_VEC_PAD).cast::<T>();
-        opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+        opt_slice_mut(dst.cast::<u8>(), nu * size_of::<T>() + SIFT_VEC_PAD)[nu * size_of::<T>()..].fill(0);
         let values = opt_slice_mut(sv.cast::<MaybeUninit<T>>(), nru);
         read(values);
         let output = opt_slice_mut(dst.cast(), nu);
@@ -323,7 +320,11 @@ fn decode_view(
         let nu = n.max(0) as usize;
         let hdr = v.hdr;
         let has_chunk = !hdr.is_null() && c >= 0 && (c + 1) < c_int::from((*hdr).nchunks);
-        let chunk_flags = if has_chunk { (*hdr.add(1).cast::<CChunkRef>().add((c + 1) as usize)).flags } else { 0 };
+        let chunk_flags = if has_chunk {
+            opt_slice(hdr.add(1).cast::<CChunkRef>(), usize::from((*hdr).nchunks))[(c + 1) as usize].flags
+        } else {
+            0
+        };
         let all_valid = rows.is_some()
             && def.store != SIFT_COLS_STR
             && def.store != SIFT_COLS_VAR
@@ -343,12 +344,12 @@ fn decode_view(
             sparse_view(memo, v, c, n, codes, rows, (!all_valid).then(|| opt_slice_mut(nl, nu)), &mut cv);
         } else if cv.kind == SIFT_CELL_INT {
             let iv = sift_alloc(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
-            opt_slice_mut(iv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+            opt_slice_mut(iv.cast::<u8>(), nu * size_of::<i64>() + SIFT_VEC_PAD)[nu * size_of::<i64>()..].fill(0);
             sift_granule_ints(v, c, iv, nl);
             cv.i = iv.cast_const();
         } else if cv.kind == SIFT_CELL_F8 {
             let fv = sift_alloc(nu * size_of::<f64>() + SIFT_VEC_PAD).cast::<f64>();
-            opt_slice_mut(fv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+            opt_slice_mut(fv.cast::<u8>(), nu * size_of::<f64>() + SIFT_VEC_PAD)[nu * size_of::<f64>()..].fill(0);
             sift_granule_f8(v, c, fv, nl);
             cv.f = fv.cast_const();
         } else {

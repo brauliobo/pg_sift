@@ -82,21 +82,23 @@ fn derived_proj_spec_inner(
         } else {
             None
         };
+        let cols_sl = sift_pg_base::guard::opt_slice(cols.col, cols.n.max(0) as usize);
         for i in 0..td_natts as usize {
             if reason.is_some() {
                 break;
             }
             let att = index.index_attno(i).unwrap_or(0);
-            let leaf = if att > 0 { *base.leaf.add(att as usize) } else { -1 };
-            if leaf < 0 || !{ (*cols.col.add(leaf as usize)).usable } {
+            let leaf =
+                if att > 0 { sift_pg_base::guard::opt_slice(base.leaf, att as usize + 1)[att as usize] } else { -1 };
+            if leaf < 0 || !cols_sl[leaf as usize].usable {
                 reason = Some("Key and included columns must have scalar columnar values.".to_owned());
             } else if (i as i32) >= nkeys {
                 spec.include[spec.ninclude as usize] = leaf;
                 spec.ninclude += 1;
             } else if let (Some(col), Some(key)) = (index.column(i), index.index_key(i)) {
                 let typid = col.type_id;
-                let (coll, col_kind) = (key.collation, (*cols.col.add(leaf as usize)).kind);
-                if !{ sift_derived_proj_orderable(typid, coll) } || (typid == NUMERICOID && col_kind != SIFT_CELL_INT) {
+                let (coll, col_kind) = (key.collation, cols_sl[leaf as usize].kind);
+                if !sift_derived_proj_orderable(typid, coll) || (typid == NUMERICOID && col_kind != SIFT_CELL_INT) {
                     reason = Some("A sort key needs a supported type and bytewise collation.".to_owned());
                 } else {
                     let opt = key.options as u16;
@@ -111,8 +113,8 @@ fn derived_proj_spec_inner(
         }
         if reason.is_none() {
             let mut kl = [0i16; SIFT_PROJ_MAX_COLS];
-            for i in 0..spec.nkeys as usize {
-                kl[i] = spec.key[i].leaf;
+            for (dst, key) in kl.iter_mut().zip(&spec.key[..spec.nkeys.max(0) as usize]) {
+                *dst = key.leaf;
             }
             if !proj_leaves_unique(&kl[..spec.nkeys.max(0) as usize], &spec.include[..spec.ninclude.max(0) as usize]) {
                 reason = Some("A projection cannot name a column more than once.".to_owned());
@@ -133,19 +135,19 @@ fn derived_proj_spec_inner(
                 if bit < 0 {
                     break;
                 }
-                let leaf = *base.leaf.add((bit + FIRST_LOW_INVALID_HEAP_ATT) as usize);
-                if leaf < 0 || !{ (*cols.col.add(leaf as usize)).usable } {
+                let att = (bit + FIRST_LOW_INVALID_HEAP_ATT) as usize;
+                let leaf = sift_pg_base::guard::opt_slice(base.leaf, att + 1)[att];
+                if leaf < 0 || !cols_sl[leaf as usize].usable {
                     reason = Some("A projection predicate must use scalar columnar values.".to_owned());
                     break;
                 }
             }
         }
-        if reason.is_none() && {
-            (crate::host::bindings().preagg.sift_proj_layout_width)(
+        if reason.is_none()
+            && (crate::host::bindings().preagg.sift_proj_layout_width)(
                 ptr::from_ref(spec).cast(),
                 ptr::from_ref(cols).cast(),
-            )
-        } > SIFT_PROJ_LAYOUT_MAX as c_int
+            ) > SIFT_PROJ_LAYOUT_MAX as c_int
         {
             reason = Some(
                 "The projection is too wide. Use INCLUDE or WITH (include = 'explicit') to select columns.".to_owned(),
@@ -198,30 +200,26 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
             return ptr::null_mut();
         };
         let p = p_raw.cast::<ProjBuildSpec>();
-        if !{
-            sift_derived_proj_spec(
-                index,
-                base_ptr.cast(),
-                (&raw const cols).cast(),
-                ptr::addr_of_mut!((*p).spec).cast(),
-                creating,
-            )
-        } {
+        if !sift_derived_proj_spec(
+            index,
+            base_ptr.cast(),
+            (&raw const cols).cast(),
+            ptr::addr_of_mut!((*p).spec).cast(),
+            creating,
+        ) {
             return ptr::null_mut();
         }
-        {
-            (crate::host::bindings().preagg.sift_proj_part_spec)(
-                &*base.store.cast(),
-                &*ptr::addr_of!((*p).spec).cast(),
-                &*(&raw const cols).cast(),
-                &mut *ptr::addr_of_mut!((*p).layout).cast(),
-            );
-        }
+        (crate::host::bindings().preagg.sift_proj_part_spec)(
+            &*base.store.cast(),
+            &*ptr::addr_of!((*p).spec).cast(),
+            &*(&raw const cols).cast(),
+            &mut *ptr::addr_of_mut!((*p).layout).cast(),
+        );
         let s0 = &*base.store.cast::<sift_pg_table::types::CSiftF2Store>();
-        let leaf_attno = s0.leaf_attno;
+        let leaf_attno = sift_pg_base::guard::opt_slice(s0.leaf_attno, s0.spec.ncols.max(0) as usize);
         let mut bloom: u64 = 0;
-        for i in 0..(*p).layout.nlay as usize {
-            let mut att = i32::from(*leaf_attno.add((*p).layout.lay[i].leaf as usize));
+        for lay in &(&(*p).layout.lay)[..(*p).layout.nlay as usize] {
+            let mut att = i32::from(leaf_attno[lay.leaf as usize]);
             if att > 0 {
                 att = (*base.rel).index_attno(att as usize - 1).map_or(att, i32::from);
             }

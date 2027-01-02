@@ -277,17 +277,17 @@ fn merge_from_blob(
 }
 pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<(), SiftError> {
     unsafe {
-        let cap = (d.n * 2).max(16).next_power_of_two();
-        let mask = cap - 1;
-        let slots = scope_alloc((cap as usize) * 4, false)?.leak().as_mut_ptr().cast::<i32>();
-        sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (cap as usize) * 4).fill(0xFF);
-        for (i, &sp) in opt_slice(d.p, d.n as usize).iter().enumerate() {
-            let sl = *d.len.add(i);
+        let cap = (d.n * 2).max(16).next_power_of_two() as usize;
+        let mask = (cap - 1) as u32;
+        let slots = scope_alloc(cap * 4, false)?.leak().as_mut_ptr().cast::<i32>();
+        let slots_sl = sift_pg_base::guard::opt_slice_mut(slots, cap);
+        slots_sl.fill(-1);
+        for (i, (&sp, &sl)) in opt_slice(d.p, d.n as usize).iter().zip(opt_slice(d.len, d.n as usize)).enumerate() {
             let mut at = hash_bytes(opt_slice(sp.cast::<u8>(), sl as usize)) & mask;
-            while *slots.add(at as usize) >= 0 {
+            while slots_sl[at as usize] >= 0 {
                 at = (at + 1) & mask;
             }
-            *slots.add(at as usize) = i as i32;
+            slots_sl[at as usize] = i as i32;
         }
         lk.slots = slots;
         lk.mask = mask;
@@ -309,14 +309,13 @@ fn build_shared_dict<'a>(
             return Ok(None);
         }
         let dn = acc.dict_n as usize;
+        let (d_lens, d_offs, d_freqs) =
+            (opt_slice(acc.dict_len, dn), opt_slice(acc.dict_off, dn), opt_slice(acc.dict_freq, dn));
+        let d_buf = opt_slice(acc.dict_bytes.data.cast::<u8>(), acc.dict_bytes.len.max(0) as usize);
         let mut order: Vec<usize> = (0..dn).collect();
         let entry_bytes = |idx: usize| -> &[u8] {
-            let l = *acc.dict_len.add(idx) as usize;
-            if l == 0 {
-                &[]
-            } else {
-                opt_slice(acc.dict_bytes.data.add(*acc.dict_off.add(idx) as usize).cast::<u8>(), l)
-            }
+            let (off, l) = (d_offs[idx] as usize, d_lens[idx] as usize);
+            if l == 0 { &[] } else { &d_buf[off..off + l] }
         };
         sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| entry_bytes(a).cmp(entry_bytes(b)));
         let maxnd = sift_part_dict_max(m.non_null_count);
@@ -334,13 +333,15 @@ fn build_shared_dict<'a>(
         scol.dict_str = d.p;
         scol.dict_len = d.len;
         scol.dict_freq = scope_alloc(dn * 8, false)?.leak().as_mut_ptr().cast();
+        let (out_len, out_p, out_freq) = (
+            sift_pg_base::guard::opt_slice_mut(d.len, dn),
+            sift_pg_base::guard::opt_slice_mut(d.p, dn),
+            sift_pg_base::guard::opt_slice_mut(scol.dict_freq, dn),
+        );
         for (i, &id) in order.iter().enumerate() {
-            let len = *acc.dict_len.add(id);
-            let word = opt_slice(acc.dict_bytes.data.add(*acc.dict_off.add(id) as usize).cast(), len as usize);
-            let sp = copy_sample_str(cx, word)?.as_ptr().cast();
-            *d.len.add(i) = len;
-            *d.p.add(i) = sp;
-            *scol.dict_freq.add(i) = *acc.dict_freq.add(id);
+            out_len[i] = d_lens[id];
+            out_p[i] = copy_sample_str(cx, entry_bytes(id))?.as_ptr().cast();
+            out_freq[i] = d_freqs[id];
         }
         Ok(use_part_dict.then_some(d))
     }
