@@ -270,6 +270,28 @@ pub struct CTwoPreaggCtx {
     pub sp: CTwoSpineState,
 }
 sift_pg_base::from_zeros!(CTwoPreaggCtx);
+impl CTwoPreaggCtx {
+    #[inline]
+    pub(crate) fn outer_spec(&self) -> &CSiftAggSpec {
+        // SAFETY: `outer_spec` is set for the lifetime of the preagg context.
+        unsafe { &*self.outer_spec }
+    }
+    #[inline]
+    pub(crate) fn un_run(&self) -> &CTwoUnRun {
+        // SAFETY: `u` is set for the lifetime of the preagg context.
+        unsafe { &*self.u }
+    }
+    #[inline]
+    pub(crate) fn ext(&self) -> Option<&CSiftTwoExtPlan> {
+        // SAFETY: `ext` is null or valid for the lifetime of the preagg context.
+        unsafe { self.ext.as_ref() }
+    }
+    #[inline]
+    pub(crate) fn plan(&self) -> &CSiftTwoCellsPlan {
+        // SAFETY: `plan` is set for the lifetime of the preagg context.
+        unsafe { &*self.plan }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDerivedListBindCtx {

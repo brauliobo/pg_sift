@@ -28,16 +28,7 @@ pub(crate) fn ord_emit_row_impl(
     unsafe {
         let index_scan = &*scan.as_ptr().cast::<IndexScanDescData>();
         if !index_scan.xs_want_itup {
-            return sift_f2as_pg_ord_form_tuple(
-                &*scan.as_ptr().cast(),
-                ordered,
-                ptr::null_mut(),
-                ptr::null(),
-                ptr::null(),
-                tid,
-                maybe,
-                false,
-            );
+            return sift_f2as_pg_ord_form_tuple(&*scan.as_ptr().cast(), ordered, None, &[], &[], tid, maybe, false);
         }
         let state = ScanState::of(&*ordered.s.cast());
         let nret = state.nret.get().max(0) as usize;
@@ -51,9 +42,9 @@ pub(crate) fn ord_emit_row_impl(
             return sift_f2as_pg_ord_form_tuple(
                 &*scan.as_ptr().cast(),
                 ordered,
-                slab_get.cast(),
-                vals.as_mut_ptr(),
-                nulls.as_mut_ptr(),
+                slab_get.cast::<sift_abi::HostSlot>().as_ref(),
+                &vals,
+                &nulls,
                 tid,
                 maybe,
                 true,
@@ -152,16 +143,7 @@ pub(crate) fn ord_emit_row_impl(
                 nulls[att] = !ok;
             }
         }
-        sift_f2as_pg_ord_form_tuple(
-            &*scan.as_ptr().cast(),
-            ordered,
-            ptr::null_mut(),
-            vals.as_ptr(),
-            nulls.as_ptr(),
-            tid,
-            maybe,
-            false,
-        )
+        sift_f2as_pg_ord_form_tuple(&*scan.as_ptr().cast(), ordered, None, &vals, &nulls, tid, maybe, false)
     }
 }
 pub(crate) fn scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> {
@@ -194,7 +176,7 @@ pub(crate) fn scan_sort_put_impl(
         if state.sort.get().is_null() {
             call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(state.host().as_ptr().cast(), eb))?;
         }
-        sift_f2as_pg_scan_sort_put_row(state, schema, key, views.map_or(ptr::null(), <[_]>::as_ptr), r)
+        sift_f2as_pg_scan_sort_put_row(state, schema, key, views.unwrap_or(&[]), r)
     }
 }
 pub(crate) fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {

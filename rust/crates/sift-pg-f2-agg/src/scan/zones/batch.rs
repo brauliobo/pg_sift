@@ -98,11 +98,14 @@ fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
     if p.nvals != 1 || p.vals.is_null() {
         return None;
     }
-    let v0 = unsafe { &*p.vals };
-    if v0.isnull || v0.overflow {
-        return None;
-    }
-    let vi = unsafe { v0.v.i };
+    // SAFETY: `p.vals` is non-null with `p.nvals == 1` and holds an integer union payload.
+    let vi = unsafe {
+        let v0 = &*p.vals;
+        if v0.isnull || v0.overflow {
+            return None;
+        }
+        v0.v.i
+    };
     match p.op {
         SIFT_COL_CMP_EQ => Some((vi, vi, true)),
         SIFT_COL_CMP_GE => Some((vi, i64::MAX, true)),

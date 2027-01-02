@@ -16,11 +16,15 @@ pub fn native_attr(ty: u32, dict: Option<&CSiftKeyDict>, value: i64) -> Option<C
         TWO_SVEC_STRVIEW => {
             let d = &dict?.d;
             let code = usize::try_from(value).ok().filter(|&i| i < d.n as usize)?;
-            let offsets = unsafe { sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1) };
-            let start = *offsets.get(code)? as usize;
-            let end = *offsets.get(code + 1)? as usize;
-            let bytes = unsafe { sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>(), *offsets.last()? as usize) };
-            return Some(vstr_make(bytes.get(start..end)?));
+            // SAFETY: dictionary owns `d.n + 1` offsets and `offsets.last()` bytes.
+            let slice = unsafe {
+                let offsets = sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1);
+                let start = *offsets.get(code)? as usize;
+                let end = *offsets.get(code + 1)? as usize;
+                let bytes = sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>(), *offsets.last()? as usize);
+                bytes.get(start..end)?
+            };
+            return Some(vstr_make(slice));
         }
         TWO_SVEC_I32 => u64::from(value as u32),
         TWO_SVEC_BOOL => u64::from(value != 0),

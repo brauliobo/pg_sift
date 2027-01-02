@@ -229,11 +229,13 @@ impl RestSink<'_> {
 
 pub(crate) unsafe extern "C" fn take_rest_row(sink: *mut c_void, tid: u64, row: *const CSiftCell) {
     // SAFETY: `scan_rest_into_topk` passes its sink and a row with all store columns.
-    let sink = unsafe { &mut *sink.cast::<RestSink<'_>>() };
-    if sink.err.is_none() {
-        let ncols = sink.scan.hv.store_ncols.max(0) as usize;
-        let row = unsafe { sift_pg_base::guard::opt_slice(row, ncols) };
-        sink.err = sink.take(tid, row).err();
+    unsafe {
+        let sink = &mut *sink.cast::<RestSink<'_>>();
+        if sink.err.is_none() {
+            let ncols = sink.scan.hv.store_ncols.max(0) as usize;
+            let row = sift_pg_base::guard::opt_slice(row, ncols);
+            sink.err = sink.take(tid, row).err();
+        }
     }
 }
 fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {

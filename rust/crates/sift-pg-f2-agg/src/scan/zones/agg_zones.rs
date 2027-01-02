@@ -284,14 +284,20 @@ pub(crate) fn zone_tests_impl<'a>(
             };
             (cr.schema.cast_const(), cr.first.cast_const(), cr.natts as usize, ptr::null_mut(), Some(cr))
         };
-        let leaves = guard::opt_slice(first.add(1), natts);
+        let first_sl = guard::opt_slice(first, natts + 1);
+        let leaves = &first_sl[1..];
         let prune_n = spec.vqual_prune_n.max(0) as usize;
         for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast()).take(prune_n) {
             if (n as usize) >= SIFT_AGG_MAX_SETS {
                 break;
             }
-            let rt_ok =
-                sift_r3_pg_agg_range_test(in_b.as_ref(), &*schema.cast(), first, clause, &mut zones[n as usize])?;
+            let rt_ok = sift_r3_pg_agg_range_test(
+                in_b.as_ref(),
+                &*schema.cast(),
+                first_sl,
+                clause.cast::<sift_abi::PgNode>().as_ref(),
+                &mut zones[n as usize],
+            )?;
             if rt_ok {
                 n += 1;
                 continue;
@@ -347,12 +353,12 @@ pub(crate) fn zone_tests_impl<'a>(
             }
         }
         sift_r3_pg_agg_time_bound_zones(
-            core::ptr::from_ref(spec).cast(),
+            spec,
             in_b.as_ref(),
             &*schema.cast(),
-            first,
-            params,
-            zones.as_mut_ptr().cast(),
+            first_sl,
+            params.as_mut(),
+            zones,
             &mut n,
         )?;
         if let Some(star) = star {

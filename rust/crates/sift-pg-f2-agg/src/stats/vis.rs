@@ -33,6 +33,14 @@ impl VisMap {
         // SAFETY: `VisMap` is `#[repr(transparent)]` over `AggVisState` (`AggVisMap` in C).
         unsafe { &mut *ptr::from_mut(m).cast::<Self>() }
     }
+    fn vet_ref(v: &SiftAggVet) -> &CSiftAggVet {
+        // SAFETY: `SiftAggVet` is the C-ABI handle for `CSiftAggVet`.
+        unsafe { &*ptr::from_ref(v).cast() }
+    }
+    fn vet_mut(v: &mut SiftAggVet) -> &mut CSiftAggVet {
+        // SAFETY: `SiftAggVet` is the C-ABI handle for `CSiftAggVet`.
+        unsafe { &mut *ptr::from_mut(v).cast() }
+    }
 
     /// A map that trusts no page.
     pub fn new(cx: Option<&HostMemCtx>) -> Self {
@@ -123,12 +131,15 @@ impl VisMap {
 
     /// Gives back the pinned page and the copy of the map.
     pub fn close(&mut self) -> Result<(), SiftError> {
-        if self.0.vmbuf != 0 {
-            let vmbuf = core::mem::take(&mut self.0.vmbuf);
-            guard(|| unsafe { pg::ReleaseBuffer(vmbuf) })?;
-        }
-        if core::mem::take(&mut self.0.built) {
-            unsafe { sift_vm_dirty_free(&mut self.0.dirty) };
+        // SAFETY: `vmbuf` and `dirty` are owned by this `VisMap`.
+        unsafe {
+            if self.0.vmbuf != 0 {
+                let vmbuf = core::mem::take(&mut self.0.vmbuf);
+                guard(|| pg::ReleaseBuffer(vmbuf))?;
+            }
+            if core::mem::take(&mut self.0.built) {
+                sift_vm_dirty_free(&mut self.0.dirty);
+            }
         }
         Ok(())
     }
@@ -153,16 +164,19 @@ pub fn ask_index(vet: &mut CSiftAggVet, index: &HostRel) -> Result<(), SiftError
 
 /// As [`ask_index`], with the version of the manifest that the answer is for.
 pub fn ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u64, SiftError> {
-    let (readiness, version) = unsafe { track_readiness(index, &*vet.heap, vet.snap.as_ref())? };
-    if readiness == SIFT_SCOPE_READY {
-        vet.heard_xmin = unsafe { sift_vis_snap_xmin(vet.snap) };
+    // SAFETY: `index`, `vet.heap`, and `vet.snap` are open for the scan.
+    unsafe {
+        let (readiness, version) = track_readiness(index, &*vet.heap, vet.snap.as_ref())?;
+        if readiness == SIFT_SCOPE_READY {
+            vet.heard_xmin = sift_vis_snap_xmin(vet.snap);
+        }
+        let Some(version) = version else {
+            let mut now = 0;
+            sift_rs_vis_f2_manifest_now(index, &mut now)?;
+            return Ok(now);
+        };
+        Ok(version)
     }
-    let Some(version) = version else {
-        let mut now = 0;
-        unsafe { sift_rs_vis_f2_manifest_now(&*index, &mut now)? };
-        return Ok(now);
-    };
-    Ok(version)
 }
 
 /// Whether the snapshot of `vet` sees every row of `part`, as told by the part alone.
@@ -188,18 +202,21 @@ pub fn vet_row(
     addr: u64,
 ) -> Result<bool, SiftError> {
     let blk = (addr >> 16) as u32;
-    if blk != *page.blk {
-        *page.blk = blk;
-        *page.visible = unsafe { pg_snapshot_is_mvcc(vet.snap.as_ref()) }
-            && guard(|| page_all_visible(unsafe { &*vet.heap }, blk, &mut vet.vmbuf))?
-            && is_current(part)?;
+    // SAFETY: the relations and snapshot of `vet` are open for the scan.
+    unsafe {
+        if blk != *page.blk {
+            *page.blk = blk;
+            *page.visible = pg_snapshot_is_mvcc(vet.snap.as_ref())
+                && guard(|| page_all_visible(&*vet.heap, blk, &mut vet.vmbuf))?
+                && is_current(part)?;
+        }
+        if *page.visible {
+            return Ok(true);
+        }
+        let mut fetch = leaf::preaggregate::AggVetFetch::new(addr, ptr::from_mut(vet).cast());
+        pg_try(|eb| fetch.call(eb))?;
+        Ok(fetch.flag0)
     }
-    if *page.visible {
-        return Ok(true);
-    }
-    let mut fetch = leaf::preaggregate::AggVetFetch::new(addr, ptr::from_mut(vet).cast());
-    pg_try(|eb| unsafe { fetch.call(eb) })?;
-    Ok(fetch.flag0)
 }
 
 /// Opens `m` for the rows that `v` vets, and lets `v` trust it.
@@ -235,10 +252,10 @@ pub extern "C" fn sift_agg_vis_set_sparse(m: &mut AggVisMap, sparse: bool) {
     VisMap::from_agg_mut(m).set_sparse(sparse);
 }
 pub extern "C" fn sift_agg_vis_ask_index_ver(v: &mut SiftAggVet, index: &HostRel) -> u64 {
-    unsafe { run_pg_res(0, || ask_index_ver(&mut *ptr::from_mut(v).cast(), index)) }
+    run_pg_res(0, || ask_index_ver(VisMap::vet_mut(v), index))
 }
 pub extern "C" fn sift_agg_vis_part_settled(v: &SiftAggVet, d: Option<&CSiftPartDesc>) -> bool {
-    part_settled(unsafe { &*ptr::from_ref(v).cast() }, d)
+    part_settled(VisMap::vet_ref(v), d)
 }
 pub extern "C" fn sift_agg_vis_range_all_visible(
     m: &mut AggVisMap,

@@ -1,4 +1,4 @@
-89364
+89415
 +4	bug fix: collation errors reach the caller as errors
 +22	bug fix: count days once when stored months and days are combined
 +187	col: vec: encapsulate CSiftVec buffer, length, and type fields behind from_parts
@@ -7,3 +7,4 @@
 +20	preagg: read stored delete-list horizon ops at the record field
 +3	bug fix: size parallel scan bitmaps for the full store batch
 +9	bug fix: check shared unnest field offsets to prevent a crash on empty filters
++51	f2-agg: scan, two, proj, stats: make 7 helpers safe and trim 25 unsafe blocks

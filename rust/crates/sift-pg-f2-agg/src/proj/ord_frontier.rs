@@ -99,26 +99,27 @@ pub(crate) fn sift_f2as_pg_frontier_walk_begin(
         ))
     }
 }
-pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
+pub(crate) fn sift_f2as_pg_frontier_partition_step(
     rel: &HostRel,
     state: &ScanState,
-    plan: *const CPlanSnapshot,
-    tails: *const CSiftPartTailView,
-    snap: *mut sift_abi::HostSnap,
-    staged_px: *const c_void,
+    snapshot: &CPlanSnapshot,
+    tails: &[CSiftPartTailView],
+    snap: Option<&sift_abi::HostSnap>,
+    staged_px: Option<&c_void>,
     pi: c_int,
     emit: &mut dyn FnMut(&CF2Unit) -> Result<(), SiftError>,
     mut visit: impl FnMut(c_int, &CSiftPartDesc, &CSiftPartTailView),
 ) -> Result<bool, SiftError> {
+    let snap = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+    let staged_px = staged_px.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
         pg_try(|eb| scan::sift_pg_f2scan_f2_rel(rel.as_ptr().cast(), (&raw mut fr_ptr1).cast(), eb))?;
         let f_rel = &mut *fr_ptr1.cast::<CSiftF2Rel>();
-        let snapshot = &*plan.cast::<CPlanSnapshot>();
         let e_ref = &snapshot.partitions()[pi as usize];
         let e = ptr::from_ref(e_ref);
-        let tv = tails.add(pi as usize);
-        let tv_ref = &*tv;
+        let tv_ref = &tails[pi as usize];
+        let tv = ptr::from_ref(tv_ref);
         let nparts: c_int = snapshot.partition_nparts(pi as usize) as c_int;
         let mut keys = state.keys.get();
         let hi = if keys.hull.has_hi { (&raw mut keys.hull.hi).cast::<u8>() } else { ptr::null_mut() };

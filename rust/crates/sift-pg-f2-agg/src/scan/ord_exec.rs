@@ -123,13 +123,13 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                 }
                 if !sort_ptr.is_null() {
                     sift_f2as_pg_phase(9);
-                    let res = sift_f2as_pg_ord_sort_slot_put(ordered, cursor, false, o_ptr.cast(), b_ptr, r as i32);
+                    let res = sift_f2as_pg_ord_sort_slot_put(ordered, cursor, false, &*o_ptr.cast(), &*b_ptr, r as i32);
                     cursor.nrows = 0;
                     res?;
                     continue;
                 }
                 if slab_sorting {
-                    let res = sift_f2as_pg_ord_sort_slot_put(ordered, cursor, true, o_ptr.cast(), b_ptr, r as i32);
+                    let res = sift_f2as_pg_ord_sort_slot_put(ordered, cursor, true, &*o_ptr.cast(), &*b_ptr, r as i32);
                     cursor.slab_nrows += 1;
                     cursor.nrows = 0;
                     res?;

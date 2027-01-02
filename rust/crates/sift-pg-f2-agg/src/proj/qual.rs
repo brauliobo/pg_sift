@@ -94,15 +94,15 @@ fn fill_bounds(preds: &mut [CColPred], vals: &mut [CColValue], col: i32, bounds:
         pred.vals = val;
     }
 }
-pub unsafe fn sift_r3_pg_agg_range_test(
+pub fn sift_r3_pg_agg_range_test(
     agg_input: &CSiftAggInput,
     schema: &CSiftColSchema,
-    first: *const c_int,
-    q: *const c_void,
+    first: &[c_int],
+    q: Option<&sift_abi::PgNode>,
     out_ref: &mut CSiftColPrune,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let qr = crate::scan::zones_dyn::read_node(crate::common::host_arg::<_, sift_abi::PgNode>(q).as_ref())?;
+        let qr = crate::scan::zones_dyn::read_node(q)?;
         if qr.kind == 1 {
             let args = qr.arguments;
             if sift_r3_pg_list_len(args.cast::<sift_abi::PgList>().as_ref()) != 2 {
@@ -133,9 +133,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                     return Ok(false);
                 }
                 let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
-                let first_sl = opt_slice(first, agg_input.nkeys.max(0) as usize + 1);
                 let Some(d) =
-                    f2as_range_col(agg_input, schema, first_sl, farg0.cast::<sift_abi::PgNode>().as_ref())?.as_ref()
+                    f2as_range_col(agg_input, schema, first, farg0.cast::<sift_abi::PgNode>().as_ref())?.as_ref()
                 else {
                     return Ok(false);
                 };
@@ -170,8 +169,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 out_ref.range_type = range_type;
                 return Ok(true);
             }
-            let first_sl = opt_slice(first, agg_input.nkeys.max(0) as usize + 1);
-            let d_ptr = f2as_range_col(agg_input, schema, first_sl, arg.cast::<sift_abi::PgNode>().as_ref())?;
+            let d_ptr = f2as_range_col(agg_input, schema, first, arg.cast::<sift_abi::PgNode>().as_ref())?;
             let Some(d) = d_ptr.as_ref() else {
                 return Ok(false);
             };
@@ -214,7 +212,13 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             .cast::<CSiftColPrune>();
             let mut n = 0;
             for a in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()).take(nargs.max(0) as usize) {
-                if sift_r3_pg_agg_range_test(agg_input, schema, first, a, &mut *kids.add(n as usize))? {
+                if sift_r3_pg_agg_range_test(
+                    agg_input,
+                    schema,
+                    first,
+                    a.cast::<sift_abi::PgNode>().as_ref(),
+                    &mut *kids.add(n as usize),
+                )? {
                     n += 1;
                 } else if any {
                     return Ok(false);
@@ -279,17 +283,23 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const si
             let sampled = (|| {
                 let rel_prefix = &*r_rel.cast::<CSiftColRelPrefix>();
                 let schema = &*rel_prefix.schema.cast::<CSiftColSchema>();
-                let first = rel_prefix.first;
                 let mut input = Box::<CSiftAggInput>::new(sift_pg_base::zero::FromZeros::new_zeroed());
                 let mut ir = expr::F2AsInitInput { input: ptr::from_mut(input.as_mut()).cast(), relation: rel.cast() };
                 pg_try(|eb| sift_f2as_init_input(&mut ir, eb))?;
+                let first = opt_slice(rel_prefix.first, input.nkeys.max(0) as usize + 1);
                 let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut n = 0;
                 for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
                     if n >= SIFT_AGG_MAX_SETS {
                         break;
                     }
-                    if sift_r3_pg_agg_range_test(&input, schema, first, q, &mut tests[n])? {
+                    if sift_r3_pg_agg_range_test(
+                        &input,
+                        schema,
+                        first,
+                        q.cast::<sift_abi::PgNode>().as_ref(),
+                        &mut tests[n],
+                    )? {
                         n += 1;
                     }
                 }
@@ -318,17 +328,17 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const si
         })
     }
 }
-pub unsafe fn sift_r3_pg_agg_time_bound_zones(
-    spec: *const sift_abi::handles::SiftAggSpec,
+pub fn sift_r3_pg_agg_time_bound_zones(
+    agg_spec: &CSiftAggSpec,
     agg_input: &CSiftAggInput,
     col_schema: &CSiftColSchema,
-    first: *const c_int,
-    params: *mut c_void,
-    zones: *mut CSiftColPrune,
-    n_io: *mut c_int,
+    first: &[c_int],
+    params: Option<&mut c_void>,
+    zones: &mut [CSiftColPrune],
+    n_io: &mut c_int,
 ) -> Result<(), SiftError> {
+    let params = params.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let agg_spec = &*spec.cast::<CSiftAggSpec>();
         let vqual = agg_spec.vqual;
         let vqual_prune_n: c_int = agg_spec.vqual_prune_n;
         let is_table = agg_input.is_table;
@@ -394,7 +404,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             }
             let mut leaf = -1;
             if att > 0 {
-                let fa = *first.add(att as usize);
+                let fa = first[att as usize];
                 if fa >= 0 && fa < col_schema.ncols_raw() {
                     let d = &*col_schema.cols_ptr().add(fa as usize);
                     if d.parent < 0
@@ -446,7 +456,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                     (tb.vartype, tb.safe_allow_inf, tb.safe_lo, tb.safe_hi)
                 };
             }
-            zones.add(*n_io as usize).write_unaligned(zone);
+            zones[*n_io as usize] = zone;
             *n_io += 1;
         }
     }

@@ -413,18 +413,19 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(rel: &HostRel, s: *mut c_void) -> R
 }
 /* ---- SiftStoreOps vtable Rust implementations ---- */
 pub extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
-    let rk = unsafe { get_rel_relkind(relid) };
-    if is_table {
-        (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW as core::ffi::c_char)
-            && unsafe { sift_tbl_is_f2_oid(relid) }
-    } else if rk == RELKIND_INDEX as core::ffi::c_char {
-        let mut r_index1: i32 = Default::default();
-        unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_col_index_oid_engine(relid, &raw mut r_index1, eb))
-        };
-        r_index1 == SIFT_FORMAT2_MAJOR && !unsafe { sift_col_index_stale(relid) }
-    } else {
-        false
+    // SAFETY: PG catalog lookups on `relid` inside a live backend.
+    unsafe {
+        let rk = get_rel_relkind(relid);
+        if is_table {
+            (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW as core::ffi::c_char)
+                && sift_tbl_is_f2_oid(relid)
+        } else if rk == RELKIND_INDEX as core::ffi::c_char {
+            let mut r_index1: i32 = Default::default();
+            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_col_index_oid_engine(relid, &raw mut r_index1, eb));
+            r_index1 == SIFT_FORMAT2_MAJOR && !sift_col_index_stale(relid)
+        } else {
+            false
+        }
     }
 }
 pub unsafe extern "C" fn sift_r3_rs_f2_schema(

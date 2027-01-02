@@ -100,6 +100,13 @@ pub(crate) struct TwoFoldGran {
     pub input: [TwoDistInput; TWO_MAX_DIST * TWO_DIST_BINS],
     pub shared_dist: [Option<std::rc::Rc<TwoSharedDist>>; TWO_MAX_DIST * TWO_DIST_BINS],
 }
+impl TwoFoldGran {
+    #[inline]
+    pub(crate) fn sel_slice(&self) -> &[u32] {
+        // SAFETY: `sel` holds `nsel` selected cell indices.
+        unsafe { opt_slice(self.sel, self.nsel as usize) }
+    }
+}
 #[repr(C)]
 pub(crate) struct TwoPreaggBatchBox {
     pub(super) cb: CMemoryContextCallback,
@@ -745,10 +752,13 @@ pub(super) fn prep_next(batch: &TwoPreaggBatchBox, state: Option<&mut TwoParWork
     true
 }
 pub(super) unsafe extern "C" fn batch_worker(worker: c_int, arg: *mut c_void) {
-    let batch = unsafe { &*arg.cast::<TwoPreaggBatchBox>() };
-    // SAFETY: `states` has a state for each prepared worker, and the pool runs each worker number once.
-    let mut state = (batch.can_reduce && worker < batch.nworkers_prepared)
-        .then(|| unsafe { &mut *batch.states.add(worker as usize) });
+    // SAFETY: `arg` is a live `TwoPreaggBatchBox` and `states` has a state for each prepared worker.
+    let (batch, mut state) = unsafe {
+        let batch = &*arg.cast::<TwoPreaggBatchBox>();
+        let state =
+            (batch.can_reduce && worker < batch.nworkers_prepared).then(|| &mut *batch.states.add(worker as usize));
+        (batch, state)
+    };
     sift_pg_base::ffi_catch_keep!((), while prep_next(batch, state.as_deref_mut()) {});
 }
 pub(super) unsafe extern "C" fn batch_stop(arg: *mut c_void) {

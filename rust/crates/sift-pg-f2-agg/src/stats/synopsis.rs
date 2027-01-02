@@ -107,32 +107,33 @@ fn decode_with_meta(
     if (mi.compat_flags & SIFT_F25_COL_SYNOPSIS) == 0 || tail.len() < size_of::<CSiftColPlanSynopsisHdr>() {
         return false;
     }
-    let hdr = unsafe { ptr::read_unaligned(tail.as_ptr().cast::<CSiftColPlanSynopsisHdr>()) };
-    if hdr.magic != SIFT_COL_SYNOPSIS_MAGIC
-        || hdr.version != SIFT_COL_SYNOPSIS_VERSION
-        || hdr.ncols == 0
-        || (hdr.ncols as usize) > SIFT_COL_SYNOPSIS_MAX_COLS
-        || (hdr.njoints as usize) > SIFT_CARD_JOINT_MAX
-        || hdr.manifest_version == 0
-        || hdr.manifest_version > mi.manifest_version
-        || (schema_hash != 0 && hdr.schema_hash != schema_hash)
-        || (ncols != 0 && u32::from(hdr.ncols) != ncols)
-    {
-        return false;
-    }
-    let expected = synopsis_bytes(hdr.ncols, hdr.njoints);
-    if tail.len() != expected {
-        return false;
-    }
-    let crc_from = offset_of!(CSiftColPlanSynopsisHdr, manifest_version);
-    let crc = unsafe { sift_crc32c(tail[crc_from..].as_ptr().cast(), tail.len() - crc_from) };
-    if crc != hdr.crc32c {
-        return false;
-    }
-    out.hdr = hdr;
-    let col_bytes = (hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
-    let mut off = size_of::<CSiftColPlanSynopsisHdr>();
+    // SAFETY: `tail.len() >= size_of::<CSiftColPlanSynopsisHdr>()` and `tail.len() == expected` checked before copies.
     unsafe {
+        let hdr = ptr::read_unaligned(tail.as_ptr().cast::<CSiftColPlanSynopsisHdr>());
+        if hdr.magic != SIFT_COL_SYNOPSIS_MAGIC
+            || hdr.version != SIFT_COL_SYNOPSIS_VERSION
+            || hdr.ncols == 0
+            || (hdr.ncols as usize) > SIFT_COL_SYNOPSIS_MAX_COLS
+            || (hdr.njoints as usize) > SIFT_CARD_JOINT_MAX
+            || hdr.manifest_version == 0
+            || hdr.manifest_version > mi.manifest_version
+            || (schema_hash != 0 && hdr.schema_hash != schema_hash)
+            || (ncols != 0 && u32::from(hdr.ncols) != ncols)
+        {
+            return false;
+        }
+        let expected = synopsis_bytes(hdr.ncols, hdr.njoints);
+        if tail.len() != expected {
+            return false;
+        }
+        let crc_from = offset_of!(CSiftColPlanSynopsisHdr, manifest_version);
+        let crc = sift_crc32c(tail[crc_from..].as_ptr().cast(), tail.len() - crc_from);
+        if crc != hdr.crc32c {
+            return false;
+        }
+        out.hdr = hdr;
+        let col_bytes = (hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
+        let mut off = size_of::<CSiftColPlanSynopsisHdr>();
         sift_pg_base::guard::copy_opt(tail[off..].as_ptr(), out.cols.as_mut_ptr().cast::<u8>(), col_bytes);
         off += col_bytes;
         if hdr.njoints > 0 {

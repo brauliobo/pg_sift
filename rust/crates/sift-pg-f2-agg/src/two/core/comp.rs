@@ -80,7 +80,7 @@ pub(crate) fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &Granule
     }
 }
 pub(crate) fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) -> bool {
-    let s = unsafe { ctx.ext.as_ref().map_or(ptr::null(), |e| e.pair_check_grans as *const u8) };
+    let s = ctx.ext().map_or(ptr::null(), |e| e.pair_check_grans as *const u8);
     s.is_null() || unsafe { gran_set_contains(s.cast::<TwoGranSetBox>().as_ref(), o) }
 }
 pub(crate) fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) {

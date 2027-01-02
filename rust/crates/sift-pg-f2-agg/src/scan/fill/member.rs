@@ -345,8 +345,11 @@ pub(super) fn leaf_cell(s: &CAggScan<'_>, v: &CColView, i: usize) -> Cell {
     }
 }
 fn not_array_cell(batch_cx: &HostMemCtx, tag: u8) -> Result<Cell, SiftError> {
-    let (pay_out, plen_out) = unsafe { mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, batch_cx.as_ptr()) }?;
-    Ok(Cell::jsonb(unsafe { crate::guard::opt_slice(pay_out, plen_out as usize) }))
+    // SAFETY: `mem_jb_not_array_payload` allocates `plen_out` bytes in `batch_cx`.
+    unsafe {
+        let (pay_out, plen_out) = mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, batch_cx.as_ptr())?;
+        Ok(Cell::jsonb(crate::guard::opt_slice(pay_out, plen_out as usize)))
+    }
 }
 fn length_cell(s: &mut CAggScan<'_>, col_idx: usize, g: &CColView, r: usize, tid: u64) -> Result<Cell, SiftError> {
     unsafe {

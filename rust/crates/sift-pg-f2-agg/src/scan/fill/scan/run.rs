@@ -263,11 +263,12 @@ pub(crate) fn scan_run<'a>(
         let router = sr.router.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast::<SiftScopeRouter>().as_ref();
         set_router_visibility(sr, router);
         if (sr.shortcuts & SC_STAT) != 0 {
+            let first = sift_pg_base::guard::opt_slice(meta.first, meta.natts + 1);
             sr.stat = colstat_begin_impl(
                 spec,
                 sr.group.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
                 index,
-                meta.first,
+                first,
                 &*cur_cx.cast(),
             )?
             .as_mut();

@@ -87,8 +87,11 @@ impl Order {
     }
 
     pub(crate) fn compare(self, a: &SortedRow, b: &SortedRow) -> Ordering {
-        // SAFETY: `new` requires them.
-        let (spec, cols) = unsafe { (&*self.spec, &*self.cols) };
+        // SAFETY: `new` requires `spec` and `cols` with valid column definitions.
+        let (spec, col_defs) = unsafe {
+            let cols = &*self.cols;
+            (&*self.spec, sift_pg_base::guard::opt_slice(cols.col, cols.n.max(0) as usize))
+        };
         let nkeys = spec.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
         for key in &spec.key[..nkeys] {
             let leaf = key.leaf as usize;
@@ -96,8 +99,7 @@ impl Order {
             let order = match (x.isnull, y.isnull) {
                 (true, true) => continue,
                 (false, false) => {
-                    // SAFETY: the order names one of the columns.
-                    let order = match unsafe { (*cols.col.add(leaf)).kind } {
+                    let order = match col_defs[leaf].kind {
                         SIFT_CELL_F8 => pg_f8_cmp(x.f, y.f).cmp(&0),
                         SIFT_CELL_STR => a.text(leaf).cmp(b.text(leaf)),
                         _ => x.i.cmp(&y.i),

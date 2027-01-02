@@ -393,22 +393,24 @@ pub fn walk_units_frontier(
 ) -> Result<(), SiftError> {
     unsafe {
         let state = ScanState::of(scan);
+        let snap_opt = snap;
         let snap = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
         let (wv, total_parts) = sift_f2as_pg_frontier_walk_begin(rel, state, plan, staged)?;
         if wv.bound.is_null() {
             return Ok(());
         }
         let read_bound = || (&*wv.bound).to_frontier();
+        let tails = sift_pg_base::guard::opt_slice(wv.tails.cast(), wv.npartitions.max(0) as usize);
         let mut cands: Vec<FrontierPart> = Vec::with_capacity(total_parts);
         for pi in wv.first..wv.npartitions {
             pg_try(|eb| sift_host_check_interrupts(eb))?;
             if !sift_f2as_pg_frontier_partition_step(
                 rel,
                 state,
-                wv.plan_hydrated.cast(),
-                wv.tails.cast(),
-                snap,
-                wv.staged_px,
+                &*wv.plan_hydrated.cast(),
+                tails,
+                snap_opt,
+                wv.staged_px.as_ref(),
                 pi,
                 emit,
                 |pj, desc, tv| {

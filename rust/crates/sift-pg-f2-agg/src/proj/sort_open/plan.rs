@@ -211,9 +211,12 @@ pub(super) struct SortPlanCtx<'p> {
 }
 impl SortPlanCtx<'_> {
     pub(super) fn store_att(&self, attno: i16) -> c_int {
-        let (natts, _, _, _) = store_fields(unsafe { &*self.store });
-        let keys =
-            if self.ix.is_null() { &[][..] } else { unsafe { opt_slice(self.ix_keys, self.ix_ncols.max(0) as usize) } };
+        // SAFETY: `self.store` is open and `self.ix_keys` holds `self.ix_ncols` keys when `self.ix` is non-null.
+        let (natts, keys) = unsafe {
+            let (natts, _, _, _) = store_fields(&*self.store);
+            let keys = if self.ix.is_null() { &[][..] } else { opt_slice(self.ix_keys, self.ix_ncols.max(0) as usize) };
+            (natts, keys)
+        };
         sort_plan_store_att(self.ix.is_null(), natts, keys, attno)
     }
     fn add_order(&mut self, pk: &sift_abi::PgNode) -> Result<bool, SiftError> {

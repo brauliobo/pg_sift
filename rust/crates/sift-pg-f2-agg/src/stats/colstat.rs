@@ -134,11 +134,11 @@ pub unsafe extern "C" fn sift_agg_colstat_forget(rel: *const CRelFileLocator) {
         }
     }
 }
-pub(crate) unsafe fn colstat_begin_impl(
+pub(crate) fn colstat_begin_impl(
     spec: &CSiftAggSpec,
     g: *mut c_void,
     index: &HostRel,
-    first: *const c_int,
+    first: &[c_int],
     cx: &sift_abi::HostMemCtx,
 ) -> Result<*mut AggColStat, SiftError> {
     if !crate::abi_readers::plain_aggregate(spec)
@@ -155,7 +155,7 @@ pub(crate) unsafe fn colstat_begin_impl(
             return Ok(ptr::null_mut());
         }
         kinds.push(a.kind);
-        let lf = if a.kind == SAGG_COUNT_STAR { -1 } else { unsafe { *first.offset(a.arg.attno as i16 as isize) } };
+        let lf = if a.kind == SAGG_COUNT_STAR { -1 } else { first[a.arg.attno as usize] };
         raw_leaves.push(lf);
     }
     let n = naggs.max(1);

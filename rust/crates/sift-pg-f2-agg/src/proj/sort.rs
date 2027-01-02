@@ -106,21 +106,21 @@ pub(crate) fn sift_r3_pg_sort_row_dead(pd: &PartDead, tid: u64) -> Result<bool, 
 }
 pub(crate) fn sift_r3_pg_sort_host_view(h: &CSiftAggProjHost) -> Result<CProjHostView, SiftError> {
     // SAFETY: the caller passes a complete host.
-    let store = unsafe { &*h.store };
-    let has_pred = !h.derived.is_null()
-        && !call_eb(|eb| unsafe { crate::leaf::pg_req::f2_rel_fields(h.derived.cast(), false, eb).1 })?
-            .predicate
-            .is_null();
-    Ok(CProjHostView {
-        derived: h.derived.cast(),
-        derived_has_pred: has_pred,
-        rel: h.rel,
-        store: h.store,
-        heap: h.heap,
-        preds: unsafe { sift_pg_base::abi::counted::CountedArray::from_raw(h.preds.cast(), h.npreds.max(0) as usize)? },
-        store_ncols: store.ncols,
-        time_cols: store.spec.time_cols.map(|col| col as i16),
-    })
+    unsafe {
+        let store = &*h.store;
+        let has_pred = !h.derived.is_null()
+            && !call_eb(|eb| crate::leaf::pg_req::f2_rel_fields(h.derived.cast(), false, eb).1)?.predicate.is_null();
+        Ok(CProjHostView {
+            derived: h.derived.cast(),
+            derived_has_pred: has_pred,
+            rel: h.rel,
+            store: h.store,
+            heap: h.heap,
+            preds: sift_pg_base::abi::counted::CountedArray::from_raw(h.preds.cast(), h.npreds.max(0) as usize)?,
+            store_ncols: store.ncols,
+            time_cols: store.spec.time_cols.map(|col| col as i16),
+        })
+    }
 }
 type OpenedSource = (*mut CSiftAggProjCtx, CProjCtxView, *const CSiftAggProjSource, CProjSrcView);
 pub(crate) fn sift_r3_pg_sort_ctx_alloc_open(

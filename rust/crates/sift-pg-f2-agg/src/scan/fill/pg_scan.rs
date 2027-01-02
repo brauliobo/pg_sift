@@ -84,10 +84,12 @@ impl ScanRelation {
             Self::Index => server::index_open,
             Self::Relation => server::relation_open,
         };
-        let result = unsafe { sift_pg_base::pg::pg_try_call(|| open(relid, lock.as_raw())) }?;
-        // SAFETY: opened here, in `lock`.
-        unsafe { OpenRel::from_raw(result.cast(), lock) }
-            .ok_or_else(|| sift_host::SiftError::invariant("the relation was not opened"))
+        // SAFETY: opened here in `lock` and wrapped in `OpenRel`.
+        unsafe {
+            let result = sift_pg_base::pg::pg_try_call(|| open(relid, lock.as_raw()))?;
+            OpenRel::from_raw(result.cast(), lock)
+        }
+        .ok_or_else(|| sift_host::SiftError::invariant("the relation was not opened"))
     }
 }
 #[inline]
@@ -95,8 +97,14 @@ pub(crate) fn pg_estate_info(
     estate: &sift_abi::PgExecutorState,
 ) -> Result<(&HostMemCtx, Option<&HostSnap>), sift_host::SiftError> {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::EsQueryCxt::new(estate.as_ptr().cast());
-    sift_pg_base::pg::error::pg_try(|eb| unsafe { a.call(eb) })?;
-    let cx = unsafe { a.arg0.cast::<HostMemCtx>().as_ref() }
-        .ok_or_else(|| sift_host::SiftError::invariant("missing executor query context"))?;
-    Ok((cx, unsafe { a.arg1.cast::<HostSnap>().as_ref() }))
+    // SAFETY: `estate` is a live PG EState whose query context and snapshot outlive the call.
+    unsafe {
+        sift_pg_base::pg::error::pg_try(|eb| a.call(eb))?;
+        let cx = a
+            .arg0
+            .cast::<HostMemCtx>()
+            .as_ref()
+            .ok_or_else(|| sift_host::SiftError::invariant("missing executor query context"))?;
+        Ok((cx, a.arg1.cast::<HostSnap>().as_ref()))
+    }
 }

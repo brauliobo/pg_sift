@@ -83,12 +83,12 @@ fn f2_sort_put_slot_row(
         result
     }
 }
-pub(crate) unsafe fn sift_f2as_pg_ord_sort_slot_put(
+pub(crate) fn sift_f2as_pg_ord_sort_slot_put(
     ordered: &OrderedScan,
     cursor: &mut OrderedCursor,
     to_slab: bool,
-    row: *const COrdRow,
-    b: *const CF2Batch,
+    header: &COrdRow,
+    b: &CF2Batch,
     r_idx: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -103,9 +103,8 @@ pub(crate) unsafe fn sift_f2as_pg_ord_sort_slot_put(
         } else {
             (state.sort.get(), state.put.get().cast())
         };
-        let header = &*row;
         let schema = &*ordered.schema;
-        let views = sift_pg_base::guard::opt_slice((*b).views, schema.ncols().max(0) as usize);
+        let views = sift_pg_base::guard::opt_slice(b.views, schema.ncols().max(0) as usize);
         f2_sort_put_slot_row(
             state,
             schema,
@@ -206,12 +205,12 @@ fn returned_values(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
+pub(crate) fn sift_f2as_pg_ord_form_tuple(
     scan: &sift_abi::HostIndexScan,
     ordered: &mut OrderedScan,
-    slab_get: *mut sift_abi::HostSlot,
-    vals_in: *const u64,
-    nulls_in: *const bool,
+    slab_get: Option<&sift_abi::HostSlot>,
+    vals_in: &[u64],
+    nulls_in: &[bool],
     tid: u64,
     maybe: bool,
     from_slab: bool,
@@ -233,13 +232,16 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
         let mut vals = [0usize; 32];
         let mut nulls = [true; 32];
         let (vp, np) = if from_slab {
-            let slot = &*slab_get.cast::<sift_abi::HostSlot>();
+            let slot = slab_get.ok_or_else(|| SiftError::invariant("missing slab slot"))?;
             returned_values(state, slot, &mut vals, &mut nulls)?;
             (&vals[..], &nulls[..])
         } else {
             let nret = state.nret.get().max(0) as usize;
-            let vp_ptr = vals_in.cast::<usize>();
-            (sift_pg_base::guard::opt_slice(vp_ptr, nret), sift_pg_base::guard::opt_slice(nulls_in, nret))
+            let n = nret.min(vals_in.len()).min(vals.len());
+            for (dst, &v) in vals[..n].iter_mut().zip(&vals_in[..n]) {
+                *dst = v as usize;
+            }
+            (&vals[..n], &nulls_in[..n.min(nulls_in.len())])
         };
         if ordered.itup_ok {
             if !ordered.itup.is_null() {
@@ -267,15 +269,14 @@ pub(crate) unsafe fn sift_f2as_pg_ord_form_tuple(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2as_pg_scan_sort_put_row(
+pub(crate) fn sift_f2as_pg_scan_sort_put_row(
     state: &ScanState,
     schema: &CSiftColSchema,
     key: u64,
-    views: *const CColView,
+    views: &[CColView],
     r_idx: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let views = sift_pg_base::guard::opt_slice(views, schema.ncols().max(0) as usize);
         f2_sort_put_slot_row(
             state,
             schema,

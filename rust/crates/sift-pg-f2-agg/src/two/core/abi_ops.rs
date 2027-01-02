@@ -252,11 +252,12 @@ pub fn preagg_span_ref(span: Option<&mut CPreaggSpan>) {
 #[inline]
 pub fn preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) {
     if let Some(mut span) = span {
-        let s = unsafe { span.as_mut() };
-        s.refs -= 1;
-        if s.refs == 0 {
-            let owned = s.owned;
-            unsafe {
+        // SAFETY: caller transfers one reference to `span`.
+        unsafe {
+            let s = span.as_mut();
+            s.refs -= 1;
+            if s.refs == 0 {
+                let owned = s.owned;
                 if !owned.is_null() {
                     super::pg::sift_f2pg_two_pfree(owned);
                 }

@@ -166,7 +166,7 @@
 12	fn	sift_rs_two_preagg_try_granule
 3	fn	spec_distinct
 4	fn	spec_int_keys_rs
-4	fn	spine_probe_begin
+2	fn	spine_probe_begin
 6	fn	table_fill_slice
 6	fn	table_tag
 2	fn	text_datum_pg
