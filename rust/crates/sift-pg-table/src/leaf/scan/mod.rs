@@ -424,8 +424,10 @@ pub fn sift_tbl_f2_scan_row_alive(sc: &sift_abi::HostScan) -> bool {
 pub fn sift_tbl_f2_scan_saw_col_delta(sc: &sift_abi::HostScan) -> bool {
     scan_rs(sc).saw_col_delta
 }
-pub unsafe extern "C" fn sift_tbl_f2_scan_set_prune(sc: *mut sift_abi::HostScan, p: *const SiftTblF2Prune) {
-    unsafe { scan_rs_mut(&mut *sc) }.prune = p.cast_mut().cast();
+pub extern "C" fn sift_tbl_f2_scan_set_prune(sc: Option<&mut sift_abi::HostScan>, p: Option<&SiftTblF2Prune>) {
+    if let Some(sc) = sc {
+        scan_rs_mut(sc).prune = p.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast());
+    }
 }
 pub fn sift_tbl_f2_scan_location(sc: &sift_abi::HostScan) -> CSiftF2Loc {
     let s = scan_rs(sc);

@@ -12,9 +12,7 @@ fn set_state(slot: &sift_abi::HostSlot, state: Option<&mut SlotStateRs>) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_init(s: Option<&mut sift_abi::HostSlot>) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     unsafe {
         common::tbl_pg_void(ptr::null_mut(), || {
@@ -29,9 +27,7 @@ pub extern "C" fn sift_rs_f2_sl_init(s: Option<&mut sift_abi::HostSlot>) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_release(s: Option<&mut sift_abi::HostSlot>) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     if si.f2_rs.is_null() {
         return;
@@ -50,9 +46,7 @@ pub extern "C" fn sift_rs_f2_sl_release(s: Option<&mut sift_abi::HostSlot>) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_clear(s: Option<&mut sift_abi::HostSlot>) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     unsafe {
         if !si.f2_rs.is_null() {
@@ -72,9 +66,7 @@ pub extern "C" fn sift_rs_f2_sl_clear(s: Option<&mut sift_abi::HostSlot>) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_getsome(s: Option<&mut sift_abi::HostSlot>, n: c_int) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     let lim = n.min(si.natts as c_int);
     unsafe {
@@ -85,9 +77,7 @@ pub extern "C" fn sift_rs_f2_sl_getsome(s: Option<&mut sift_abi::HostSlot>, n: c
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_getsys(s: Option<&mut sift_abi::HostSlot>, a: c_int, isn: Option<&mut bool>) -> usize {
-    let (Some(slot), Some(isn)) = (s, isn) else {
-        return 0;
-    };
+    let (Some(slot), Some(isn)) = (s, isn) else { return 0 };
     if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
         let (val, is_null) = unsafe { crate::common::tbl_pg_val(ptr::null_mut(), || slot_virtual_getsysattr(slot, a)) };
         *isn = is_null;
@@ -130,9 +120,7 @@ pub extern "C" fn sift_rs_f2_sl_is_cur(s: Option<&mut sift_abi::HostSlot>) -> bo
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_fill_all(s: Option<&mut sift_abi::HostSlot>) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     let (natts, prev) = (si.natts as c_int, si.nvalid as c_int);
     unsafe {
@@ -154,9 +142,7 @@ pub extern "C" fn sift_rs_f2_sl_fill_all(s: Option<&mut sift_abi::HostSlot>) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_mat(s: Option<&mut sift_abi::HostSlot>) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     sift_rs_f2_sl_fill_all(Some(slot));
     let si = slot_inspect(slot);
     unsafe {
@@ -199,9 +185,7 @@ pub fn sift_f2_slot_note_epq_ack(slot: &sift_abi::HostSlot, l: RelFileLocator, t
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_slot_set_want(s: Option<&mut sift_abi::HostSlot>, want: Option<&sift_abi::PgBitmapset>) {
-    let Some(slot) = s else {
-        return;
-    };
+    let Some(slot) = s else { return };
     let si = slot_inspect(slot);
     if !si.is_f2 {
         return;
@@ -386,9 +370,7 @@ pub(crate) unsafe fn ft_store_locked_step_try(
         return Ok(None);
     }
     with_manifest_publish_shared(rel, || {
-        let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? else {
-            return Ok(Some(false));
-        };
+        let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? else { return Ok(Some(false)) };
         hold_location(&now)?;
         unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
         *loc = now;

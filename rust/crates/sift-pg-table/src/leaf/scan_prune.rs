@@ -110,9 +110,7 @@ fn pr_kp(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
 }
 #[inline]
 fn cmap_direct(map: Option<&CSiftF2ColMapPrefix>, lf: usize) -> c_int {
-    let Some(m) = map else {
-        return lf as c_int;
-    };
+    let Some(m) = map else { return lf as c_int };
     unsafe {
         if sift_pg_base::guard::opt_slice(m.mode, lf + 1)[lf] == 0 {
             c_int::from(sift_pg_base::guard::opt_slice(m.phys_col, lf + 1)[lf])
@@ -172,93 +170,85 @@ pub(crate) fn pr_granule_try(
     g: u32,
     gm: Option<&CSiftColDeltaGranMap>,
 ) -> Result<bool, sift_host::SiftError> {
-    let pin_raw = pin_ref.as_ptr();
-    if gm.is_some_and(|gm| (gm.attnum_bloom & pm.attnum_bloom) != 0) {
-        return Ok(false);
-    }
-    let np = pm.npreds.max(0) as usize;
-    let preds;
-    if unsafe {
-        preds = sift_pg_base::guard::opt_slice(pm.preds, np);
+    unsafe {
+        let pin_raw = pin_ref.as_ptr();
+        if gm.is_some_and(|gm| (gm.attnum_bloom & pm.attnum_bloom) != 0) {
+            return Ok(false);
+        }
+        let np = pm.npreds.max(0) as usize;
+        let preds = sift_pg_base::guard::opt_slice(pm.preds, np);
         let sets = (!pm.psets.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(pm.psets, np));
-        sift_f2_store_zones_exclude(&*rel, &*ptr::from_ref(st).cast(), &mut *pin_raw.cast(), preds, g, sets)
-    } {
-        return Ok(true);
-    }
-    let (part, map, schema_cols, st_kinds, psets) = unsafe {
+        if sift_f2_store_zones_exclude(&*rel, &*ptr::from_ref(st).cast(), &mut *pin_raw.cast(), preds, g, sets) {
+            return Ok(true);
+        }
         let pin = &*pin_raw;
         let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
         let ncols = st.ncols.max(0) as usize;
         let schema = &*st.schema;
         let psets_ptr = pm.psets;
-        (
+        let (part, schema_cols, st_kinds, psets) = (
             pin.part_ptr(),
-            map,
             schema.cols(),
             sift_pg_base::guard::opt_slice(st.kinds, ncols),
             sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
-        )
-    };
-    if pm.part_cached != part.cast() {
-        if pm.part_cxt.is_null() {
-            let cur = unsafe { &*sift_r3_mcxt_current() };
-            pm.part_cxt = crate::leaf::alloc_mcxt(cur, c"sift_tbl_f2_prune_part")?.as_ptr().cast();
-        } else {
-            unsafe { pg_mcxt_reset(pm.part_cxt) };
-        }
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pm.part_cxt) };
-        pm.part_cached = part.cast();
-        pm.part_dict = vec![ptr::null_mut(); np];
-        pm.part_sq = vec![ptr::null_mut(); np];
-        pm.part_miss = vec![false; np];
-        pm.part_skip = unsafe { sift_skip_open(rel, part).cast() };
-        for (k, pr) in preds.iter().enumerate() {
-            let lf = pr.col as usize;
-            let ph = cmap_direct(map, lf);
-            let df = &raw const schema_cols[lf];
-            if ph < 0
-                || st_kinds[lf] != SIFT_CELL_STR as i32
-                || pr.op >= 100
-                || unsafe { sift_f2_undecided(df.cast(), ptr::from_ref(pr).cast()) }
-            {
-                continue;
+        );
+        if pm.part_cached != part.cast() {
+            if pm.part_cxt.is_null() {
+                let cur = &*sift_r3_mcxt_current();
+                pm.part_cxt = crate::leaf::alloc_mcxt(cur, c"sift_tbl_f2_prune_part")?.as_ptr().cast();
+            } else {
+                pg_mcxt_reset(pm.part_cxt);
             }
-            if let Some(cache) = unsafe { dict_pred_prepare(rel, &*part, ph, pr) }? {
-                pm.part_dict[k] = cache.as_ptr();
-                let d = unsafe { &*cache.as_ptr() };
-                pm.part_miss[k] = d.n_matches + d.n_maybe == 0;
-            }
-            if !pm.part_skip.is_null() {
-                let pset_k = &raw mut psets[k];
-                pm.part_sq[k] = unsafe {
-                    sift_skip_query(
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pm.part_cxt);
+            pm.part_cached = part.cast();
+            pm.part_dict = vec![ptr::null_mut(); np];
+            pm.part_sq = vec![ptr::null_mut(); np];
+            pm.part_miss = vec![false; np];
+            pm.part_skip = sift_skip_open(rel, part).cast();
+            for (k, pr) in preds.iter().enumerate() {
+                let lf = pr.col as usize;
+                let ph = cmap_direct(map, lf);
+                let df = &raw const schema_cols[lf];
+                if ph < 0
+                    || st_kinds[lf] != SIFT_CELL_STR as i32
+                    || pr.op >= 100
+                    || sift_f2_undecided(df.cast(), ptr::from_ref(pr).cast())
+                {
+                    continue;
+                }
+                if let Some(cache) = dict_pred_prepare(rel, &*part, ph, pr)? {
+                    pm.part_dict[k] = cache.as_ptr();
+                    let d = &*cache.as_ptr();
+                    pm.part_miss[k] = d.n_matches + d.n_maybe == 0;
+                }
+                if !pm.part_skip.is_null() {
+                    let pset_k = &raw mut psets[k];
+                    pm.part_sq[k] = sift_skip_query(
                         pm.part_skip.cast(),
                         df.cast(),
                         ptr::from_ref(pr).cast(),
                         pm.part_dict[k].cast(),
                         pset_k.cast(),
                     )
-                    .cast()
-                };
+                    .cast();
+                }
             }
+            drop(_old_mcxt);
         }
-        drop(_old_mcxt);
-    }
-    let mut nexc = 0i32;
-    let exc = unsafe { sift_f2_pin_exc(rel.as_ptr(), pin_raw.cast(), &mut nexc) };
-    let mut ex = false;
-    for (k, pr) in preds.iter().enumerate() {
-        if ex {
-            break;
-        }
-        let lf = pr.col as usize;
-        let ph = cmap_direct(map, lf);
-        if ph < 0 {
-            continue;
-        }
-        if pm.part_miss[k]
-            && !unsafe {
-                sift_f2_exc_blocks_pred(
+        let mut nexc = 0i32;
+        let exc = sift_f2_pin_exc(rel.as_ptr(), pin_raw.cast(), &mut nexc);
+        let mut ex = false;
+        for (k, pr) in preds.iter().enumerate() {
+            if ex {
+                break;
+            }
+            let lf = pr.col as usize;
+            let ph = cmap_direct(map, lf);
+            if ph < 0 {
+                continue;
+            }
+            if pm.part_miss[k]
+                && !sift_f2_exc_blocks_pred(
                     rel,
                     pin_raw.cast(),
                     part,
@@ -269,30 +259,29 @@ pub(crate) fn pr_granule_try(
                     g,
                     ph,
                 )
-            }
-        {
-            ex = true;
-        } else if !pm.part_sq[k].is_null() {
-            let z = unsafe { sift_f2_pin_zones(rel, &*pin_raw.cast(), ph) };
-            let z_ptr = z.cast::<CSiftZone>();
-            let zones = unsafe { sift_pg_base::guard::opt_slice(z_ptr, g as usize + 1) };
-            let no_nulls = zones.get(g as usize).is_some_and(|zn| zn.nnull == 0);
-            if unsafe { sift_skip_probe(rel, part, pm.part_skip.cast(), pm.part_sq[k].cast(), g, no_nulls) }
-                == SIFT_SKIP_PRUNE
             {
                 ex = true;
+            } else if !pm.part_sq[k].is_null() {
+                let z = sift_f2_pin_zones(rel, &*pin_raw.cast(), ph);
+                let z_ptr = z.cast::<CSiftZone>();
+                let zones = sift_pg_base::guard::opt_slice(z_ptr, g as usize + 1);
+                let no_nulls = zones.get(g as usize).is_some_and(|zn| zn.nnull == 0);
+                if sift_skip_probe(rel, part, pm.part_skip.cast(), pm.part_sq[k].cast(), g, no_nulls) == SIFT_SKIP_PRUNE
+                {
+                    ex = true;
+                }
             }
         }
+        Ok(ex)
     }
-    Ok(ex)
 }
 pub(crate) fn pr_rows_try(
     p: &PruneStateRs,
     gb: &mut CSiftF2GranuleBuf,
     selection: &mut [u64],
 ) -> Result<u16, sift_host::SiftError> {
-    let sel = selection.as_mut_ptr();
-    let (map, nrows, schema_cols, leaf_attno, st_kinds, att_first, preds, psets) = unsafe {
+    unsafe {
+        let sel = selection.as_mut_ptr();
         let st = &*gb.store;
         let pin = &*gb.pin;
         let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
@@ -302,67 +291,62 @@ pub(crate) fn pr_rows_try(
         let natts = (st.natts.max(0) as usize) + 1;
         let schema = &*st.schema;
         let psets_ptr = p.psets;
-        (
-            map,
-            nrows,
+        let (schema_cols, leaf_attno, st_kinds, att_first, preds, psets) = (
             schema.cols(),
             sift_pg_base::guard::opt_slice(st.leaf_attno, ncols),
             sift_pg_base::guard::opt_slice(st.kinds, ncols),
             sift_pg_base::guard::opt_slice(st.att_first, natts),
             sift_pg_base::guard::opt_slice(p.preds, np),
             sift_pg_base::guard::opt_slice_mut(psets_ptr, np),
-        )
-    };
-    for (k, pr) in preds.iter().enumerate() {
-        let lf = pr.col as usize;
-        let at = leaf_attno[lf] as usize;
-        let ph = cmap_direct(map, lf);
-        let kd = st_kinds[lf] as u32;
-        let nleaves =
-            unsafe { crate::host::sift_f2_pred_nleaves(schema_cols.as_ptr().cast(), ptr::from_ref(pr).cast()) };
-        let kind_mismatch =
-            map.is_some_and(|m| u32::from(unsafe { sift_pg_base::guard::opt_slice(m.phys_kind, lf + 1)[lf] }) != kd);
-        if att_first[at] != lf as c_int
-            || ph < 0
-            || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)
-            || kind_mismatch
-            || nleaves != 1
-        {
-            continue;
-        }
-        let phu = ph as usize;
-        let pset_k = &raw mut psets[k];
-        let df = &raw const schema_cols[lf];
-        if kd == SIFT_CELL_STR {
-            let mut done = false;
-            if gb.patch.is_none() {
-                let mut cd = vec![0u32; nrows];
-                let mut nl = vec![false; nrows];
-                let mut tg = vec![0u8; nrows];
-                let mut dt: CSiftGranuleDict = FromZeros::new_zeroed();
-                let has_codes = granule_str_codes(gb, ph, &mut cd, &mut nl, &mut dt)?;
-                let wb = if has_codes {
-                    granule_tags_fill(gb, ph, &mut tg);
-                    tags_has_wide_blob(&tg)
-                } else {
-                    true
-                };
-                if !wb {
-                    let v = CColView {
-                        kind: SIFT_CELL_STR,
-                        i: ptr::null(),
-                        f: ptr::null(),
-                        s: ptr::null(),
-                        slen: ptr::null(),
-                        isnull: nl.as_ptr(),
-                        tag: tg.as_ptr(),
-                        keyp: ptr::null(),
-                        xpay: ptr::null(),
-                        xplen: ptr::null(),
-                        dcode: cd.as_ptr(),
-                        dict: ptr::from_ref(&dt),
+        );
+        for (k, pr) in preds.iter().enumerate() {
+            let lf = pr.col as usize;
+            let at = leaf_attno[lf] as usize;
+            let ph = cmap_direct(map, lf);
+            let kd = st_kinds[lf] as u32;
+            let nleaves = crate::host::sift_f2_pred_nleaves(schema_cols.as_ptr().cast(), ptr::from_ref(pr).cast());
+            let kind_mismatch =
+                map.is_some_and(|m| u32::from(sift_pg_base::guard::opt_slice(m.phys_kind, lf + 1)[lf]) != kd);
+            if att_first[at] != lf as c_int
+                || ph < 0
+                || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)
+                || kind_mismatch
+                || nleaves != 1
+            {
+                continue;
+            }
+            let phu = ph as usize;
+            let pset_k = &raw mut psets[k];
+            let df = &raw const schema_cols[lf];
+            if kd == SIFT_CELL_STR {
+                let mut done = false;
+                if gb.patch.is_none() {
+                    let mut cd = vec![0u32; nrows];
+                    let mut nl = vec![false; nrows];
+                    let mut tg = vec![0u8; nrows];
+                    let mut dt: CSiftGranuleDict = FromZeros::new_zeroed();
+                    let has_codes = granule_str_codes(gb, ph, &mut cd, &mut nl, &mut dt)?;
+                    let wb = if has_codes {
+                        granule_tags_fill(gb, ph, &mut tg);
+                        tags_has_wide_blob(&tg)
+                    } else {
+                        true
                     };
-                    unsafe {
+                    if !wb {
+                        let v = CColView {
+                            kind: SIFT_CELL_STR,
+                            i: ptr::null(),
+                            f: ptr::null(),
+                            s: ptr::null(),
+                            slen: ptr::null(),
+                            isnull: nl.as_ptr(),
+                            tag: tg.as_ptr(),
+                            keyp: ptr::null(),
+                            xpay: ptr::null(),
+                            xplen: ptr::null(),
+                            dcode: cd.as_ptr(),
+                            dict: ptr::from_ref(&dt),
+                        };
                         sift_f2_pred_refuse(
                             df.cast(),
                             ptr::from_ref(pr).cast(),
@@ -370,39 +354,37 @@ pub(crate) fn pr_rows_try(
                             ptr::from_ref(&v),
                             c_int::from(gb.nrows),
                             sel,
-                        )
-                    }?;
-                    done = true;
-                }
-            }
-            if !done {
-                if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
-                    sift_r3_gbuf_decode(gb, ph, SIFT_CELL_STR as c_int)?;
-                }
-                let tg = unsafe { sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu] };
-                if !tags_has_wide_blob(unsafe { sift_pg_base::guard::opt_slice(tg, nrows) }) {
-                    let mut ss = Vec::with_capacity(nrows);
-                    let mut ln = Vec::with_capacity(nrows);
-                    let col_s = unsafe { sift_pg_base::guard::opt_slice(gb.col_s, phu + 1)[phu] };
-                    for &sc in unsafe { sift_pg_base::guard::opt_slice(col_s, nrows) } {
-                        ss.push(sc.p);
-                        ln.push(sc.len);
+                        )?;
+                        done = true;
                     }
-                    let v = CColView {
-                        kind: SIFT_CELL_STR,
-                        i: ptr::null(),
-                        f: ptr::null(),
-                        s: ss.as_ptr(),
-                        slen: ln.as_ptr(),
-                        isnull: unsafe { sift_pg_base::guard::opt_slice(gb.col_isnull, phu + 1)[phu] },
-                        tag: tg,
-                        keyp: ptr::null(),
-                        xpay: ptr::null(),
-                        xplen: ptr::null(),
-                        dcode: ptr::null(),
-                        dict: ptr::null(),
-                    };
-                    unsafe {
+                }
+                if !done {
+                    if !sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] {
+                        sift_r3_gbuf_decode(gb, ph, SIFT_CELL_STR as c_int)?;
+                    }
+                    let tg = sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu];
+                    if !tags_has_wide_blob(sift_pg_base::guard::opt_slice(tg, nrows)) {
+                        let mut ss = Vec::with_capacity(nrows);
+                        let mut ln = Vec::with_capacity(nrows);
+                        let col_s = sift_pg_base::guard::opt_slice(gb.col_s, phu + 1)[phu];
+                        for &sc in sift_pg_base::guard::opt_slice(col_s, nrows) {
+                            ss.push(sc.p);
+                            ln.push(sc.len);
+                        }
+                        let v = CColView {
+                            kind: SIFT_CELL_STR,
+                            i: ptr::null(),
+                            f: ptr::null(),
+                            s: ss.as_ptr(),
+                            slen: ln.as_ptr(),
+                            isnull: sift_pg_base::guard::opt_slice(gb.col_isnull, phu + 1)[phu],
+                            tag: tg,
+                            keyp: ptr::null(),
+                            xpay: ptr::null(),
+                            xplen: ptr::null(),
+                            dcode: ptr::null(),
+                            dict: ptr::null(),
+                        };
                         sift_f2_pred_refuse(
                             df.cast(),
                             ptr::from_ref(pr).cast(),
@@ -410,35 +392,33 @@ pub(crate) fn pr_rows_try(
                             ptr::from_ref(&v),
                             c_int::from(gb.nrows),
                             sel,
-                        )
-                    }?;
+                        )?;
+                    }
                 }
+            } else {
+                if !sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] {
+                    sift_r3_gbuf_decode(gb, ph, kd as c_int)?;
+                }
+                let v = CColView {
+                    kind: kd,
+                    i: sift_pg_base::guard::opt_slice(gb.col_i, phu + 1)[phu],
+                    f: sift_pg_base::guard::opt_slice(gb.col_f, phu + 1)[phu],
+                    s: ptr::null(),
+                    slen: ptr::null(),
+                    isnull: sift_pg_base::guard::opt_slice(gb.col_isnull, phu + 1)[phu],
+                    tag: sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu],
+                    keyp: ptr::null(),
+                    xpay: ptr::null(),
+                    xplen: ptr::null(),
+                    dcode: ptr::null(),
+                    dict: ptr::null(),
+                };
+                let p_v = ptr::from_ref(&v);
+                sift_f2_pred_refuse(df.cast(), ptr::from_ref(pr).cast(), pset_k, p_v, c_int::from(gb.nrows), sel)?;
             }
-        } else {
-            if !unsafe { sift_pg_base::guard::opt_slice(gb.col_decoded, phu + 1)[phu] } {
-                sift_r3_gbuf_decode(gb, ph, kd as c_int)?;
-            }
-            let v = CColView {
-                kind: kd,
-                i: unsafe { sift_pg_base::guard::opt_slice(gb.col_i, phu + 1)[phu] },
-                f: unsafe { sift_pg_base::guard::opt_slice(gb.col_f, phu + 1)[phu] },
-                s: ptr::null(),
-                slen: ptr::null(),
-                isnull: unsafe { sift_pg_base::guard::opt_slice(gb.col_isnull, phu + 1)[phu] },
-                tag: unsafe { sift_pg_base::guard::opt_slice(gb.col_tag, phu + 1)[phu] },
-                keyp: ptr::null(),
-                xpay: ptr::null(),
-                xplen: ptr::null(),
-                dcode: ptr::null(),
-                dict: ptr::null(),
-            };
-            let p_v = ptr::from_ref(&v);
-            unsafe {
-                sift_f2_pred_refuse(df.cast(), ptr::from_ref(pr).cast(), pset_k, p_v, c_int::from(gb.nrows), sel)
-            }?;
         }
+        Ok(sel_popcount(selection, gb.nrows))
     }
-    Ok(sel_popcount(selection, gb.nrows))
 }
 pub unsafe fn pr_init_hook() {
     unsafe { sift_f2_pg_pr_init_hook() };
@@ -567,9 +547,7 @@ pub(super) fn sp_next_partition_try(
         sp_rd_dir(rel, c, rt.block, usize::from(rt.level), w)?;
         c.started = true;
     }
-    let Some(mut lv) = (0..=usize::from(rt.level)).find(|&lv| c.next[lv] != c.count[lv]) else {
-        return Ok(false);
-    };
+    let Some(mut lv) = (0..=usize::from(rt.level)).find(|&lv| c.next[lv] != c.count[lv]) else { return Ok(false) };
     while lv > 0 {
         let b = c.children[lv - 1][c.next[lv] as usize];
         c.next[lv] += 1;
@@ -694,9 +672,7 @@ pub extern "C" fn sift_rs_epq_reg_mt_enter(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_pg_base::sys::pg::PlanState) -> *const c_void {
     let mk = EPQ_LEFT_REG.with(|m| m.borrow().get(&(ps as usize)).copied());
-    let Some(mk) = mk else {
-        return ptr::null();
-    };
+    let Some(mk) = mk else { return ptr::null() };
     EPQ_MT_REG.with(|m| {
         if let Some(e) = m.borrow().get(&mk) {
             crate::cd::epq::sift_rs_epq_scope_clear(e.scope_id);
