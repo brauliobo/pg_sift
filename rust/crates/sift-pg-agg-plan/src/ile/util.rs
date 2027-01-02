@@ -80,14 +80,13 @@ pub fn live_paths(root: Root<'_>, stage: c_int, input: Rel<'_>, output: Rel<'_>,
     })
 }
 /* ---- Store dispatch ---- */
-pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
+pub extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_owned_impl(relid, is_table) })
 }
-pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
+pub extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_ordered_impl(relid, is_table) })
 }
-/// SAFETY: the input keeps its partition attribute map live for all keys.
-pub(crate) unsafe fn input_holds_impl(i: &SiftAggInputC, att: c_int, cls: u32) -> Result<bool, SiftError> {
+pub(crate) fn input_holds_impl(i: &SiftAggInputC, att: c_int, cls: u32) -> Result<bool, SiftError> {
     let ops = crate::hooks::store_ops_for_oid(i.indexoid, i.is_table)?.cast_mut().cast::<PgNode>();
     if ops.is_null() {
         return Ok(false);
@@ -128,7 +127,7 @@ pub(crate) fn with_card_view<R>(
     read(unsafe { PgRef::from_raw(view.cast()) })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const SiftCardStatsView {
+pub extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const SiftCardStatsView {
     ile_pg_entry!(ptr::null(), { with_card_view(reloid, is_table, |view| Ok(view.as_ptr().cast_const().cast())) })
 }
 pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftError> {

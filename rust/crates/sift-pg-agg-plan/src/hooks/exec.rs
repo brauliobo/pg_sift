@@ -8,9 +8,9 @@ pub unsafe extern "C" fn sift_agg_par_admit(
     unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_agg_par_admit(a0.cast(), a1) }
 }
 pub use sift_pg_agg_exec::compat::execution_kernels::handles::{group_int_datum, sift_agg_pipe_cells};
-const _: unsafe extern "C" fn(sift_pg_agg_abi::exec_window::CWinI128, core::ffi::c_int) -> u64 =
+const _: extern "C" fn(sift_pg_agg_abi::exec_window::CWinI128, core::ffi::c_int) -> u64 =
     sift_agg_scaled_numeric_export;
-pub unsafe extern "C" fn sift_agg_scaled_numeric_export(
+pub extern "C" fn sift_agg_scaled_numeric_export(
     a0: sift_pg_agg_abi::exec_window::CWinI128,
     a1: core::ffi::c_int,
 ) -> u64 {

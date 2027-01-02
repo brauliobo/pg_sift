@@ -340,7 +340,7 @@ pub(crate) fn dimension_paths<'a>(
     }
     Ok((candidates, native))
 }
-pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
+pub fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
     let root = live_root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
     if !s.elem.is_null() {
         return Ok(());

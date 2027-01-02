@@ -125,7 +125,7 @@ fn qual_cols(rel: Rel<'_>, key: i16, filter_only: bool) -> Result<PgSet<'_>, Sif
     }
     Ok(unsafe { PgSet::from_raw(cols.cast()) })
 }
-pub unsafe extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
+pub extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
     ile_pg_entry!(0, { table_lead_impl(relid) })
 }
 fn tbl_scan_price(root: Root<'_>, rel: Rel<'_>, relid: u32, ncols_read: i32) -> Result<(f64, f64), SiftError> {

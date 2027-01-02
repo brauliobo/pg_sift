@@ -7,14 +7,14 @@ pub fn exists_in_stmt(
     out: Option<PgRef<'_, Node>>,
     extra: Option<PgRef<'_, Node>>,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_agg_exists_in_stmt(rel, out, extra) }
+    sift_agg_exists_in_stmt(rel, out, extra)
 }
 pub fn exists_join_clause(
     root: PgRef<'_, PlannerInfo>,
     sh: &CSiftAggJoinShape,
     ri: PgRef<'_, RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_agg_exists_join_clause(root, sh, ri) }
+    sift_agg_exists_join_clause(root, sh, ri)
 }
 pub fn exists_join(
     root: PgRef<'_, PlannerInfo>,
@@ -29,5 +29,5 @@ pub fn exists_exists_split<'a>(
     sh: &mut CSiftAggJoinShape,
     ri: PgRef<'a, RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_agg_exists_split(root, sh, ri) }
+    sift_agg_exists_split(root, sh, ri)
 }

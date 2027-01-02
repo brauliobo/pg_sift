@@ -405,7 +405,7 @@ pub fn keyed_dim_may_raise(
         return Ok(true);
     }
     // SAFETY: the planner keeps the relations and the lists of the shape.
-    let own = unsafe { KeyShape::read(shape)? };
+    let own = KeyShape::read(shape)?;
     if let Some(json_type) = elements.json_type
         && expr_typeof_checked(&mut PgAstBridge, address(root), own.fact.relid(), 1, address(elements.arg), json_type)?
     {

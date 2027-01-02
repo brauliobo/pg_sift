@@ -51,7 +51,7 @@ pub fn compile_dim_set(plan: &mut ScopePlan<'_>, test: PgRef<'_, ScalarArrayOpEx
     let wanted = if test.use_or() { i64::from(BTEQUAL_STRATEGY_NUMBER) } else { AGG_CMP_NE };
     let (operator, typid) = (test.opno(), exprs::type_of(Some(value))?);
     // SAFETY: an expression names an existing operator.
-    let strategy = guard(|| unsafe { agg_op_strategy(operator, typid) })?;
+    let strategy = guard(|| agg_op_strategy(operator, typid))?;
     if i64::from(strategy) != wanted || !is_runtime_stable(set)? {
         return Ok(false);
     }

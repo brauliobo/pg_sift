@@ -566,7 +566,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let subq = self.lrte.subquery().ok_or_else(|| SiftError::invariant("missing lateral subquery"))?;
         let Some(query) = ungated_sub(subq, &self.t, self.attrs, self.map, self.fl_low)? else { return Ok(None) };
         let root = self.root;
-        let shape = unsafe { KeyShape::read(self.sh)? };
+        let shape = KeyShape::read(self.sh)?;
         let columns = outer_cols_impl(query)?;
         if !outer_cols_match(columns, &self.t.keys) {
             return Ok(None);

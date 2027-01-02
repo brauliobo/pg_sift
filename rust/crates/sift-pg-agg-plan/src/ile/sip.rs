@@ -154,7 +154,7 @@ impl RsSipState {
 
 /* ---- Shared public SIP helpers ---- */
 #[allow(clippy::too_many_arguments)]
-unsafe fn sip_emit_row_slices<'a>(
+fn sip_emit_row_slices<'a>(
     slot: PgRef<'a, sift_abi::HostSlot>,
     src: PgRef<'_, CSiftAggSource>,
     b: &CSiftAggBatch,
@@ -265,7 +265,7 @@ fn sip_hash_text(data: &[u8]) -> u64 {
     sift_ht::hash1(sift_ht::hash_lenpfx(data))
 }
 
-unsafe fn sip_build<'a>(
+fn sip_build<'a>(
     st: &RsSipState,
     css: Scan<'_>,
     estate: Estate<'_>,
@@ -338,7 +338,7 @@ unsafe fn sip_build<'a>(
     }
 }
 
-unsafe fn sip_bind_dsm(st: &mut RsSipState, dsm: PgRef<'_, CSipParDsm>) {
+fn sip_bind_dsm(st: &mut RsSipState, dsm: PgRef<'_, CSipParDsm>) {
     // SAFETY: `dsm` points to an initialized DSM segment live until parallel shutdown.
     unsafe {
         let dsm = dsm.as_ptr();
@@ -398,7 +398,7 @@ fn sip_key_input(
     sip_add_key_col_impl(inp, unsafe { planner::live(mv)? })
 }
 
-unsafe fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Result<(), SiftError> {
+fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Result<(), SiftError> {
     let ints = st.parameters();
     let pushed = list_nth(st.private(), SIFT_SIP_PRIV_FACT_QUALS).as_ptr().cast::<sift_abi::PgNode>();
     let src_oid = list_nth_int(ints, 0) as u32;
@@ -442,10 +442,8 @@ unsafe fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Res
         let budget = leaf::sip_budget()?;
         // SAFETY: `css`, `estate`, and `st.cx` are live PG handles.
         st.sip = NonNull::new(
-            unsafe {
-                sip_build(st, css, estate, McxtRef::from_raw(cx.cast()), inp.col[slot as usize].r#type as u32, budget)?
-            }
-            .as_ptr(),
+            sip_build(st, css, estate, unsafe { McxtRef::from_raw(cx.cast()) }, inp.col[slot as usize].r#type as u32, budget)?
+                .as_ptr(),
         );
     }
     st.stats = CSiftSipStats::default();
@@ -476,7 +474,7 @@ unsafe fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Res
     Ok(())
 }
 
-unsafe fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
+fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
     if let Some(src) = st.src.take() {
         // SAFETY: `st.src` was opened by `sift_rs_agg_sip_wrap` and has not been closed.
         unsafe { ((*src.as_ptr()).close)(src.as_ptr()) };
@@ -567,9 +565,9 @@ pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut sift_pg_sys::pg::ScanState) 
     })
 }
 
-unsafe fn sip_release_reset(st: &mut RsSipState) -> Result<(), SiftError> {
+fn sip_release_reset(st: &mut RsSipState) -> Result<(), SiftError> {
     // SAFETY: caller owns live `st`.
-    unsafe { sip_release(st)? };
+    sip_release(st)?;
     st.dsm = None;
     st.sip = None;
     st.par_state = empty_par_state();

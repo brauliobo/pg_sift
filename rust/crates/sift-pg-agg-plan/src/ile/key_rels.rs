@@ -52,7 +52,7 @@ enum Role {
 }
 impl<'a> KeyShape<'a> {
     /// SAFETY: as `PgRef::from_raw` for every pointer of `shape`.
-    pub unsafe fn read(shape: &CSiftAggJoinShape) -> Result<Self, SiftError> {
+    pub fn read(shape: &CSiftAggJoinShape) -> Result<Self, SiftError> {
         // SAFETY: the caller gives live pointers of these types.
         unsafe {
             let tests = PgListRef::<CSiftAggExistsTestDim>::from_raw(shape.test_dims.cast());

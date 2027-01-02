@@ -109,7 +109,7 @@ fn target_exprs(rel: Option<Rel<'_>>) -> Expr<'_> {
 }
 /// # Safety
 /// `rel` and `out` are relations of the planner, `extra` is its grouping data.
-pub unsafe fn sift_agg_exists_in_stmt(
+pub fn sift_agg_exists_in_stmt(
     rel: PgRef<'_, Node>,
     out: Option<PgRef<'_, Node>>,
     extra: Option<PgRef<'_, Node>>,
@@ -245,7 +245,7 @@ impl<'a> Split<'a> {
 }
 /// # Safety
 /// The relations of `sh` belong to the planner of `root`.
-pub unsafe fn sift_agg_exists_split<'a>(
+pub fn sift_agg_exists_split<'a>(
     root: Root<'a>,
     sh: &mut CSiftAggJoinShape,
     ri: Clause<'a>,
@@ -295,7 +295,7 @@ pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<Expr<'_>, Sift
     let expr = native::operand_ptr(16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32, ptr::null_mut())?;
     Ok(unsafe { PgRef::from_raw(expr.cast()) })
 }
-pub unsafe fn sift_agg_exists_split_values(
+pub fn sift_agg_exists_split_values(
     sx: &CSiftAggExistsSplit,
 ) -> Result<PgListRef<'_, Node>, sift_host::SiftError> {
     unsafe {
@@ -389,7 +389,7 @@ pub fn sift_agg_exists_join(
 }
 /// # Safety
 /// The relations of `s` belong to the planner of `root`.
-pub unsafe fn sift_agg_exists_join_clause(
+pub fn sift_agg_exists_join_clause(
     root: Root<'_>,
     s: &CSiftAggJoinShape,
     ri: Clause<'_>,

@@ -58,26 +58,28 @@ pub fn root_rte_has_rls_impl(
 pub fn rel_security_ok_impl(planner: Root<'_>, rel: Option<PgRef<'_, sys::RelOptInfo>>) -> Found {
     rel.map_or(Ok(false), |rel| rls::is_open(planner, rel))
 }
-pub unsafe extern "C" fn agg_rel_security_ok(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> bool {
+pub extern "C" fn agg_rel_security_ok(
+    root: Option<Root<'_>>,
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+) -> bool {
     ile_pg_entry!(false, {
-        rel_security_ok_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&rel.cast()))
+        let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
+        rel_security_ok_impl(root, rel)
     })
 }
 pub(crate) fn relid_has_rls_impl(relid: u32) -> Found {
     rls::relation_has_policies(relid)
 }
-pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
+pub extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
     ile_pg_entry!(true, { relid_has_rls_impl(relid) })
 }
 
 /* Sorts, windows and aggregates */
 
-pub unsafe extern "C" fn agg_sort_raises(clauses: *mut PgList, targets: *mut PgList) -> bool {
-    ile_pg_entry!(true, {
-        sort_raises(crate::pg::planner_list(&clauses.cast()), crate::pg::planner_list(&targets.cast()))
-    })
+pub extern "C" fn agg_sort_raises(clauses: PgListRef<'_, Node>, targets: PgListRef<'_, Node>) -> bool {
+    ile_pg_entry!(true, { sort_raises(clauses, targets) })
 }
-pub unsafe extern "C" fn agg_window_frame_raises(options: c_int, start: Expr<'_>, end: Expr<'_>) -> bool {
+pub extern "C" fn agg_window_frame_raises(options: c_int, start: Expr<'_>, end: Expr<'_>) -> bool {
     ile_pg_entry!(true, { outputs::frame_raises(options, [start, end]) })
 }
 pub fn limit_raises_impl(limit: Expr<'_>) -> Found {
@@ -101,7 +103,7 @@ pub fn agg_aggref_trans_raises(call: Expr<'_>) -> Found {
 pub(crate) fn type_user_compared_impl(kind: u32) -> Found {
     support::is_user_compared(kind)
 }
-pub unsafe extern "C" fn agg_type_user_compared(kind: u32) -> bool {
+pub extern "C" fn agg_type_user_compared(kind: u32) -> bool {
     ile_pg_entry!(true, { type_user_compared_impl(kind) })
 }
 pub(crate) fn btree_pair_user_proc_impl(family: u32, left: u32, right: u32) -> Found {
@@ -110,7 +112,7 @@ pub(crate) fn btree_pair_user_proc_impl(family: u32, left: u32, right: u32) -> F
 pub fn query_derives_raising_impl(node: Query<'_>) -> Found {
     support::derives_raising(node)
 }
-pub unsafe extern "C" fn agg_type_equal_image(kind: u32, collation: u32) -> bool {
+pub extern "C" fn agg_type_equal_image(kind: u32, collation: u32) -> bool {
     ile_pg_entry!(false, { type_equal_image_impl(kind, collation) })
 }
 pub(crate) fn type_equal_image_impl(kind: u32, collation: u32) -> Found {
@@ -133,14 +135,14 @@ pub(crate) fn op_strategy_impl(operator: u32, kind: u32) -> Result<c_int, SiftEr
     let negates = negator != 0 && native_ast::strategy(negator, family as u32)? as i32 == BTEQUAL_STRATEGY_NUMBER;
     Ok(if negates { AGG_CMP_NE } else { 0 })
 }
-pub unsafe extern "C" fn agg_op_strategy(operator: u32, kind: u32) -> c_int {
+pub extern "C" fn agg_op_strategy(operator: u32, kind: u32) -> c_int {
     ile_pg_entry!(0, { op_strategy_impl(operator, kind) })
 }
 pub fn index_complete_impl(index: Option<PgRef<'_, sys::IndexOptInfo>>) -> Found {
     let words = fields::index(index.as_ptr().cast());
     Ok(words[0] == 0 && (words[1] == 0 || words[2] != 0))
 }
-pub unsafe extern "C" fn agg_index_complete(index: Option<PgRef<'_, sys::IndexOptInfo>>) -> bool {
+pub extern "C" fn agg_index_complete(index: Option<PgRef<'_, sys::IndexOptInfo>>) -> bool {
     ile_pg_entry!(false, { index_complete_impl(index) })
 }
 pub(crate) fn index_col_impl(index: Option<PgRef<'_, sys::IndexOptInfo>>, column: i16) -> i32 {
@@ -159,14 +161,14 @@ pub unsafe extern "C" fn agg_index_col(index: *const HostIndexOptInfo, column: i
 pub(crate) fn node_has_extern_param_impl(node: Option<PgRef<'_, sys::Node>>) -> Found {
     refs::has_param(node, Some(ParamKind::PARAM_EXTERN), false)
 }
-pub unsafe extern "C" fn agg_node_has_extern_param(node: Option<PgRef<'_, sys::Node>>) -> bool {
+pub extern "C" fn agg_node_has_extern_param(node: Option<PgRef<'_, sys::Node>>) -> bool {
     ile_pg_entry!(false, { node_has_extern_param_impl(node) })
 }
 pub(crate) fn query_has_extern_param_impl(node: Expr<'_>) -> Found {
     refs::has_param(node, Some(ParamKind::PARAM_EXTERN), true)
 }
-pub unsafe extern "C" fn agg_query_has_extern_param(node: *const PgNode) -> bool {
-    ile_pg_entry!(false, { query_has_extern_param_impl(crate::pg::planner_node(&node.cast_mut().cast())) })
+pub extern "C" fn agg_query_has_extern_param(node: Expr<'_>) -> bool {
+    ile_pg_entry!(false, { query_has_extern_param_impl(node) })
 }
 pub(crate) fn node_has_exec_param_impl(node: Expr<'_>) -> Found {
     refs::has_param(node, Some(ParamKind::PARAM_EXEC), false)
@@ -192,7 +194,7 @@ pub(crate) fn node_nonstrict_impl(node: Expr<'_>) -> Found {
 pub(crate) fn node_null_on_null_impl(node: Option<PgRef<'_, sys::Node>>) -> Found {
     refs::is_null_on_null(node)
 }
-pub unsafe extern "C" fn agg_node_null_on_null(node: Option<PgRef<'_, sys::Node>>) -> bool {
+pub extern "C" fn agg_node_null_on_null(node: Option<PgRef<'_, sys::Node>>) -> bool {
     ile_pg_entry!(false, { node_null_on_null_impl(node) })
 }
 pub fn outer_refs_node_impl(node: Expr<'_>, depth: c_int) -> Found {
@@ -201,7 +203,7 @@ pub fn outer_refs_node_impl(node: Expr<'_>, depth: c_int) -> Found {
 pub(crate) fn query_outer_refs_impl(node: NodeOpt<'_>) -> Found {
     as_query(crate::pg::tagged(node)).map_or(Ok(false), |query| refs::query_has_outer_refs(None, query))
 }
-pub unsafe fn agg_query_has_outer_refs(node: NodeOpt<'_>) -> bool {
+pub fn agg_query_has_outer_refs(node: NodeOpt<'_>) -> bool {
     ile_pg_entry!(false, { query_outer_refs_impl(node) })
 }
 pub(crate) fn planned_query_has_outer_refs_impl(planner: Root<'_>) -> Found {
@@ -216,8 +218,11 @@ pub fn initplan_ok_impl(planner: Root<'_>, param: Option<PgRef<'_, sys::Param>>)
     let root = planner;
     raise::init_plan_of(root, param).map_or(Ok(false), |plan| raise::init_plan_is_quiet(root, plan))
 }
-pub unsafe extern "C" fn initplan_ok(root: *mut HostPlannerInfo, param: Option<PgRef<'_, sys::Param>>) -> bool {
-    ile_pg_entry!(false, { initplan_ok_impl(crate::pg::required_node(&root.cast())?, param) })
+pub extern "C" fn initplan_ok(root: Option<Root<'_>>, param: Option<PgRef<'_, sys::Param>>) -> bool {
+    ile_pg_entry!(false, {
+        let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
+        initplan_ok_impl(root, param)
+    })
 }
 pub(crate) fn subplan_ok_impl(planner: Root<'_>, plan: Option<PgRef<'_, sys::SubPlan>>) -> Found {
     plan.map_or(Ok(false), |plan| raise::hashed_plan_is_quiet(planner, plan))
@@ -242,8 +247,8 @@ pub(crate) use super::raise::inner_quals as agg_inner_quals;
 pub fn rte_raises_itself_impl(entry: Option<PgRef<'_, sys::RangeTblEntry>>) -> Found {
     entry.map_or(Ok(false), raise::entry_raises_itself)
 }
-pub unsafe extern "C" fn agg_rte_raises_itself(entry: *const PgNode) -> bool {
-    ile_pg_entry!(true, { rte_raises_itself_impl(crate::pg::planner_node(&entry.cast_mut().cast())) })
+pub extern "C" fn agg_rte_raises_itself(entry: Option<PgRef<'_, sys::RangeTblEntry>>) -> bool {
+    ile_pg_entry!(true, { rte_raises_itself_impl(entry) })
 }
 pub fn node_raises_itself_impl(node: Option<PgRef<'_, sys::Node>>) -> Found {
     node.map_or(Ok(false), raise::node_raises_itself)
@@ -251,15 +256,15 @@ pub fn node_raises_itself_impl(node: Option<PgRef<'_, sys::Node>>) -> Found {
 pub fn node_may_raise_impl(node: Expr<'_>) -> Found {
     RaiseWalk::default().answer(node)
 }
-pub unsafe extern "C" fn agg_node_may_raise(node: *mut PgNode) -> bool {
-    ile_pg_entry!(true, { node_may_raise_impl(crate::pg::planner_node(&node.cast())) })
+pub extern "C" fn agg_node_may_raise(node: Expr<'_>) -> bool {
+    ile_pg_entry!(true, { node_may_raise_impl(node) })
 }
 pub(crate) fn unplanned_node_may_raise_impl(node: Expr<'_>) -> Found {
     let flags = RaiseFlags { unplanned: true, ..RaiseFlags::default() };
     RaiseWalk { flags, ..RaiseWalk::default() }.answer(node)
 }
-pub unsafe extern "C" fn agg_unplanned_node_may_raise(node: *mut PgNode) -> bool {
-    ile_pg_entry!(true, { unplanned_node_may_raise_impl(crate::pg::planner_node(&node.cast())) })
+pub extern "C" fn agg_unplanned_node_may_raise(node: Expr<'_>) -> bool {
+    ile_pg_entry!(true, { unplanned_node_may_raise_impl(node) })
 }
 pub(crate) fn node_quiet_impl(node: Expr<'_>) -> Found {
     Ok(!planner::is_volatile(node)? && !planner::has_subplans(node)? && !RaiseWalk::default().answer(node)?)
@@ -387,18 +392,12 @@ pub(crate) fn planned_virtual_opt_impl(planner: Option<Root<'_>>, node: Expr<'_>
     walk.flags.ignore_bc_trunc = ignore_bc_trunc;
     walk.answer(node)
 }
-pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
-    root: *mut HostPlannerInfo,
-    node: *mut PgNode,
+pub extern "C" fn agg_planned_virtual_expr_may_raise_opt(
+    root: Option<Root<'_>>,
+    node: Expr<'_>,
     ignore_bc_trunc: bool,
 ) -> bool {
-    ile_pg_entry!(true, {
-        planned_virtual_opt_impl(
-            crate::pg::planner_node(&root.cast()),
-            crate::pg::planner_node(&node.cast()),
-            ignore_bc_trunc,
-        )
-    })
+    ile_pg_entry!(true, { planned_virtual_opt_impl(root, node, ignore_bc_trunc) })
 }
 pub(crate) fn planned_dim_may_raise_impl(planner: Root<'_>, node: Expr<'_>) -> Found {
     let flags = RaiseFlags { unrun: true, ..RaiseFlags::default() };

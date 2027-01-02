@@ -565,7 +565,7 @@ fn text_heap_begin(
     t.heap = Some(TextHeap { vis, info, estate, slot, relation, tmp });
     Ok(())
 }
-pub unsafe fn sift_agg_text_open<'cx>(
+pub fn sift_agg_text_open<'cx>(
     spec: &CSiftAggSpec,
     heap: PgRef<'_, HostRel>,
     snap: PgRef<'_, sift_abi::HostSnap>,

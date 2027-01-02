@@ -93,7 +93,7 @@ pub(super) fn binding(
     })
 }
 
-unsafe fn array_ints_impl<'a>(
+fn array_ints_impl<'a>(
     keep: McxtRef<'a>,
     arr: Expr<'_>,
     vartype: u32,
