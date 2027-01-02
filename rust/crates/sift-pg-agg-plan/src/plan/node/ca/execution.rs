@@ -13,7 +13,6 @@ use sift_pg_agg_abi::CSiftAggScanArm;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_base::guard::{call_host, opt_slice};
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{ParallelContext, Plan, PlanState};
@@ -150,10 +149,7 @@ pub fn runtime(
     estate: Option<&PgExecutorState>,
     idx: i32,
 ) -> Result<bool, SiftError> {
-    let ep = if f0 { need(estate, "executor state")?.as_ptr() } else { ptr::null_mut() };
-    let mut f2 = false;
-    unsafe { host_result!(sift_ca_runtime(f0, f1, &mut f2, f3, st.as_ptr(), ep, idx))? };
-    Ok(f2)
+    sift_ca_runtime(f0, f1, f3, st, if f0 { Some(need(estate, "executor state")?) } else { None }, idx)
 }
 
 pub fn scan_rows(
@@ -198,9 +194,7 @@ pub fn unnest_arms(
 }
 
 pub fn exact_paths(st: &SiftAggState, paths: PgSet<'_>, idx: i32) -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { host_result!(sift_ca_exact(&mut ok, st.as_ptr(), paths.as_ptr().cast(), idx))? };
-    Ok(ok)
+    sift_ca_exact(st, paths, idx)
 }
 
 pub fn enter_source(fallback: bool, st: &SiftAggState, estate: Option<&PgExecutorState>) -> Result<(), SiftError> {
@@ -242,13 +236,7 @@ pub fn describe_scan(st: &SiftAggState, estate: &PgExecutorState) -> Result<(), 
 }
 
 pub fn retain(op: RetainOp<'_>) -> Result<bool, SiftError> {
-    let (flag1, st, arg1, keep) = match op {
-        RetainOp::Cohort(st, cohort, keep) => (true, st, cohort.as_ptr(), keep.as_ptr().cast()),
-        RetainOp::PathAvgs(st, estate) => (false, st, estate.as_ptr().cast(), ptr::null_mut()),
-    };
-    let mut valid = false;
-    call_host(|err| unsafe { sift_ca_retain(&mut valid, flag1, st, arg1, keep, err) })?;
-    Ok(valid)
+    sift_ca_retain(op)
 }
 
 pub fn fuse_lead<'a>(
@@ -321,14 +309,7 @@ pub fn fallback_slot(state: &SiftAggState) -> Result<Option<PgRef<'_, HostSlot>>
 }
 
 pub fn node_op<'a>(op: NodeOp<'a>) -> Result<Option<PgRef<'a, HostSlot>>, SiftError> {
-    let (f0, f1, f2, a0, a1, mut a2) = match op {
-        NodeOp::RescanFallback(st) => (true, false, false, Some(st), ptr::null_mut(), None),
-        NodeOp::End(ps) => (false, true, false, None, ps.as_ptr(), None),
-        NodeOp::Next(ps) => (false, false, true, None, ps.as_ptr(), None),
-        NodeOp::AppendSlot(batch, slot) => (false, false, false, None, ptr::from_mut(batch).cast(), Some(slot)),
-    };
-    call_host(|err| unsafe { sift_ca_rescan_node(f0, f1, f2, a0, a1, &mut a2, err) })?;
-    Ok(a2.and_then(|s| unsafe { PgRef::from_raw(s.as_ptr()) }))
+    sift_ca_rescan_node(op)
 }
 
 pub fn end_scan(f0: bool, f1: bool, st: &SiftAggState) -> Result<(), SiftError> {

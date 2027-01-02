@@ -1,6 +1,7 @@
 //! Execution leaves for `SiftAggState` (ported from `postgres/exec/scan/explain.c`).
 #![allow(clippy::too_many_arguments)]
 
+use super::RetainOp;
 use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_unpack};
 use crate::ile::periodic_text::sift_agg_text_chunk;
 use crate::plan::fuse::api::sift_agg_fuse_arm_ok;
@@ -13,12 +14,12 @@ use crate::plan::pb::exports::join::{sift_agg_fuse_describe, sift_agg_fuse_prep_
 use crate::plan::qual::exports::{sift_agg_qual_scankeys, sift_agg_qual_specialize_optional};
 use crate::plan::scope::route_plan::{sift_agg_scope_route_begin, sift_agg_scope_router};
 use crate::plan::star::run_exports::{sift_agg_star_begin, sift_agg_star_fact};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::handles::{SiftAggFuseCohort, SiftAggStarRun, SiftAggState};
-use sift_abi::{HostSlot, PgBitmapset, PgExecutorState, PgExprContext, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, PgExecutorState, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_agg_abi::CSiftAggScanArm;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -32,7 +33,7 @@ use sift_pg_agg_exec::scan::prune::sift_agg_part_prune_exec;
 use sift_pg_agg_exec::shared::exec::CSiftAggBudget;
 use sift_pg_agg_exec::two::direct::sift_agg_rows_given_k;
 use sift_pg_base::guard::{opt_slice, write_error};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{
@@ -182,8 +183,7 @@ pub(super) fn sift_ca_source(
             if src.ops.is_null() {
                 let flags = pg_call(|| sift_pg_bm25::bm25::sift_meta_peek_format(src.index))?.flags;
                 pg_call(|| sift_pg_bm25::bm25::sift_quarantine_net(src.index, flags))?;
-                let name_ptr = (*(*index).rd_rel).relname.data.as_ptr();
-                let name = CStr::from_ptr(name_ptr).to_string_lossy();
+                let name = sift_pg_base::cstr::from_chars(&(*(*index).rd_rel).relname.data).to_string_lossy();
                 return Err(SiftError::new(SiftErrorKind::Serialization {
                     msg: format!(
                         "sift index \"{name}\" left service after the statement was planned; the statement must be planned again"
@@ -221,83 +221,83 @@ pub(super) fn sift_ca_child<'a>(
     })
 }
 
-pub(super) unsafe fn sift_ca_runtime(
+pub(super) fn sift_ca_runtime(
     flag0: bool,
     flag1: bool,
-    flag2: &mut bool,
     flag3: bool,
-    arg0: *mut SiftAggState,
-    arg1: *mut PgExecutorState,
+    arg0: &SiftAggState,
+    arg1: Option<&PgExecutorState>,
     index0: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `err` is provided by `host_result!`.
-    run_err(unsafe { &mut *err }, || {
-        // SAFETY: `arg0` is a live `SiftAggState` and `index0` indexes `sources`.
-        unsafe {
-            let (css, tail) = state_parts(arg0);
-            let ecx = css.ss.ps.ps_ExprContext;
-            let src = &mut *tail.sources.add(index0 as usize);
-            if flag1 {
-                pg_call(|| ExecIndexEvalRuntimeKeys(ecx, src.rtkeys, src.nrt))?;
-                for i in 0..src.nrt.max(0) as usize {
-                    let rt = &*src.rtkeys.add(i);
-                    let sk = &mut *rt.scan_key;
-                    if (sk.sk_flags & SK_ISNULL as i32) == 0 {
-                        let (mut tl, mut bv) = (0i16, false);
-                        let ty = pg_call(|| exprType((*rt.key_expr).expr.cast()))?;
-                        pg_call(|| get_typlenbyval(ty, &raw mut tl, &raw mut bv))?;
-                        if !bv {
-                            sk.sk_argument = pg_call(|| datumCopy(sk.sk_argument, false, i32::from(tl)))?;
-                        }
+) -> Result<bool, SiftError> {
+    let mut changed = false;
+    // SAFETY: `arg0` is a live `SiftAggState`, `index0` is bounds-checked, and `arg1` is required for `flag0`.
+    unsafe {
+        let (css, tail) = state_parts(arg0.as_ptr());
+        if index0 < 0 || index0 >= tail.nsources {
+            return Err(SiftError::invariant("source index out of range"));
+        }
+        let ecx = css.ss.ps.ps_ExprContext;
+        let src = &mut *tail.sources.add(index0 as usize);
+        if flag1 {
+            pg_call(|| ExecIndexEvalRuntimeKeys(ecx, src.rtkeys, src.nrt))?;
+            for i in 0..src.nrt.max(0) as usize {
+                let rt = &*src.rtkeys.add(i);
+                let sk = &mut *rt.scan_key;
+                if (sk.sk_flags & SK_ISNULL as i32) == 0 {
+                    let (mut tl, mut bv) = (0i16, false);
+                    let ty = pg_call(|| exprType((*rt.key_expr).expr.cast()))?;
+                    pg_call(|| get_typlenbyval(ty, &raw mut tl, &raw mut bv))?;
+                    if !bv {
+                        sk.sk_argument = pg_call(|| datumCopy(sk.sk_argument, false, i32::from(tl)))?;
                     }
                 }
-            } else if flag0 {
-                let sp = pg_call(|| sift_agg_spec_of_source(tail.spec.cast::<CSiftAggSpec>().as_ref(), index0))?;
-                src.spec = sp.cast();
-                *flag2 = pg_call(|| {
-                    sift_agg_qual_specialize_optional(
-                        src.spec.cast_mut().as_mut(),
-                        PgRef::from_raw(src.index.cast()),
-                        src.spec == tail.spec.cast_const(),
-                    )
-                })?;
-                if !src.index.is_null() {
-                    let sp_r = &*src.spec;
-                    pg_call(|| {
-                        sift_agg_qual_scankeys(
-                            (&raw mut css.ss.ps).cast(),
-                            sp_r.jsonqual.cast(),
-                            src.index.cast(),
-                            sp_r.indexqual.cast(),
-                            0,
-                            (&raw mut src.keys).cast(),
-                            &raw mut src.nkeys,
-                            (&raw mut src.rtkeys).cast(),
-                            &raw mut src.nrt,
-                        );
-                    })?;
-                    src.router = pg_call(|| sift_agg_scope_router(src.spec.cast()))?.cast();
-                } else if let Some(zone) = (*src.ops).zone.as_ref()
-                    && let Some(compile) = zone.compile_quals
-                {
-                    let sp_r = &*src.spec;
-                    let qcx = (*arg1.cast::<EState>()).es_query_cxt;
-                    src.quals =
-                        pg_call(|| compile(src.heap.cast(), sp_r.indexqual.cast(), sp_r.jsonqual.cast(), qcx.cast()))?
-                            .cast();
-                }
-            } else if flag3 {
-                src.router = pg_call(|| sift_agg_scope_router(src.spec.cast()))?.cast();
-            } else if src.index.is_null()
-                && let Some(zone) = (*src.ops).zone.as_ref()
-                && let Some(bind) = zone.bind_quals
-            {
-                pg_call(|| bind(src.heap.cast(), src.quals.cast(), ecx.cast()))?;
             }
+        } else if flag0 {
+            let estate = arg1.ok_or_else(|| SiftError::invariant("missing executor state"))?;
+            let sp = pg_call(|| sift_agg_spec_of_source(tail.spec.cast::<CSiftAggSpec>().as_ref(), index0))?;
+            src.spec = sp.cast();
+            changed = pg_call(|| {
+                sift_agg_qual_specialize_optional(
+                    src.spec.cast_mut().as_mut(),
+                    PgRef::from_raw(src.index.cast()),
+                    src.spec == tail.spec.cast_const(),
+                )
+            })?;
+            if !src.index.is_null() {
+                let sp_r = &*src.spec;
+                pg_call(|| {
+                    sift_agg_qual_scankeys(
+                        (&raw mut css.ss.ps).cast(),
+                        sp_r.jsonqual.cast(),
+                        src.index.cast(),
+                        sp_r.indexqual.cast(),
+                        0,
+                        (&raw mut src.keys).cast(),
+                        &raw mut src.nkeys,
+                        (&raw mut src.rtkeys).cast(),
+                        &raw mut src.nrt,
+                    );
+                })?;
+                src.router = pg_call(|| sift_agg_scope_router(src.spec.cast()))?.cast();
+            } else if let Some(zone) = (*src.ops).zone.as_ref()
+                && let Some(compile) = zone.compile_quals
+            {
+                let sp_r = &*src.spec;
+                let qcx = (*estate.as_ptr().cast::<EState>()).es_query_cxt;
+                src.quals =
+                    pg_call(|| compile(src.heap.cast(), sp_r.indexqual.cast(), sp_r.jsonqual.cast(), qcx.cast()))?
+                        .cast();
+            }
+        } else if flag3 {
+            src.router = pg_call(|| sift_agg_scope_router(src.spec.cast()))?.cast();
+        } else if src.index.is_null()
+            && let Some(zone) = (*src.ops).zone.as_ref()
+            && let Some(bind) = zone.bind_quals
+        {
+            pg_call(|| bind(src.heap.cast(), src.quals.cast(), ecx.cast()))?;
         }
-        Ok(())
-    })
+    }
+    Ok(changed)
 }
 
 pub(super) fn sift_ca_scan_rows(
@@ -488,26 +488,19 @@ pub(super) fn sift_ca_unnest(
     })
 }
 
-pub(super) unsafe fn sift_ca_exact(
-    flag0: &mut bool,
-    arg0: *mut SiftAggState,
-    arg1: *mut PgBitmapset,
-    index0: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `err` is provided by `host_result!`.
-    run_err(unsafe { &mut *err }, || {
-        // SAFETY: `src.ops.jsonb.paths_exact` is valid when invoked by `exact_paths`.
-        unsafe {
-            let (_, tail) = state_parts(arg0);
-            let src = &*tail.sources.add(index0 as usize);
-            let rel = if !src.index.is_null() { src.index } else { src.heap };
-            let f: unsafe extern "C" fn(*mut c_void, bool, *const PgBitmapset) -> bool =
-                sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*(*src.ops).jsonb).paths_exact.cast());
-            *flag0 = pg_call(|| f(rel.cast(), src.index.is_null(), arg1))?;
+pub(super) fn sift_ca_exact(arg0: &SiftAggState, paths: PgSet<'_>, index0: i32) -> Result<bool, SiftError> {
+    // SAFETY: `arg0` and `paths` are live; `index0` is bounds-checked against `tail.nsources`.
+    unsafe {
+        let (_, tail) = state_parts(arg0.as_ptr());
+        if index0 < 0 || index0 >= tail.nsources {
+            return Err(SiftError::invariant("source index out of range"));
         }
-        Ok(())
-    })
+        let src = &*tail.sources.add(index0 as usize);
+        let rel = if !src.index.is_null() { src.index } else { src.heap };
+        let f: unsafe extern "C" fn(*mut c_void, bool, *const sift_abi::PgBitmapset) -> bool =
+            sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*(*src.ops).jsonb).paths_exact.cast());
+        pg_call(|| f(rel.cast(), src.index.is_null(), paths.as_ptr().cast()))
+    }
 }
 
 pub(super) fn sift_ca_enter(
@@ -704,36 +697,27 @@ pub(super) fn sift_ca_describe(arg0: &SiftAggState, arg1: &PgExecutorState, err:
     })
 }
 
-pub(super) unsafe fn sift_ca_retain(
-    flag0: &mut bool,
-    flag1: bool,
-    arg0: &SiftAggState,
-    arg1: *mut SiftAggFuseCohort,
-    arg2: *mut PgBitmapset,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_err(err, || {
-        // SAFETY: `arg1` is either `SiftAggFuseCohort` (`flag1`) or `EState` (`!flag1`).
-        unsafe {
-            *flag0 = if flag1 {
-                pg_call(|| {
-                    sift_agg_fuse_keep(
-                        &mut *arg1.cast::<sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort>(),
-                        PgRef::from_raw(arg2.cast()),
-                    )
-                })?
-            } else {
-                let snap = (*arg1.cast::<EState>()).es_snapshot;
+pub(super) fn sift_ca_retain(op: RetainOp<'_>) -> Result<bool, SiftError> {
+    // SAFETY: each `RetainOp` variant carries live typed references.
+    unsafe {
+        match op {
+            RetainOp::Cohort(_, cohort, keep) => pg_call(|| {
+                sift_agg_fuse_keep(
+                    &mut *cohort.as_ptr().cast::<sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort>(),
+                    PgRef::from_raw(keep.as_ptr().cast()),
+                )
+            }),
+            RetainOp::PathAvgs(st, estate) => {
+                let snap = (*estate.as_ptr().cast::<EState>()).es_snapshot;
                 pg_call(|| {
                     exec_agg_path_avgs_ok(
-                        PgRef::from_raw(arg0.as_ptr().cast()),
+                        PgRef::from_raw(st.as_ptr().cast()),
                         snap.cast::<sift_abi::HostSnap>().as_ref(),
                     )
-                })?
-            };
+                })
+            }
         }
-        Ok(())
-    })
+    }
 }
 
 pub(super) fn sift_ca_lead<'a>(

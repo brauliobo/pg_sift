@@ -1,12 +1,13 @@
 //! State accessors and output leaves for `SiftAggState` (split from `scan_exec.rs`).
 #![allow(clippy::too_many_arguments)]
 
+use super::NodeOp;
 use super::scan_exec::{pg_call, run_err, spec_has_out_from, state_parts};
 use crate::ile::keys_src::sift_agg_rescan_child;
 use crate::ile::safety::agg_node_has_extern_param;
 use crate::plan::fuse::api::sift_agg_fuse_const_params;
 use crate::plan::group::order::{sift_agg_order_end, sift_agg_order_next, sift_agg_order_run, sift_agg_order_sweep};
-use crate::plan::join::batch_pipe::{CSiftPipeBatch, sift_pipe_batch_append_slot};
+use crate::plan::join::batch_pipe::sift_pipe_batch_append_slot;
 use crate::plan::node::callbacks::sift_ca_agg_group_next;
 use crate::plan::scope::route_plan::{sift_agg_scope_route_bind_star, sift_agg_scope_route_clear_star};
 use crate::plan::star::run_exports::sift_agg_star_open;
@@ -311,36 +312,30 @@ pub(super) fn sift_ca_fallback<'a>(
     })
 }
 
-pub(super) unsafe fn sift_ca_rescan_node<'a>(
-    flag0: bool,
-    flag1: bool,
-    flag2: bool,
-    arg0: Option<&'a SiftAggState>,
-    arg1: *mut PlanState,
-    arg2: &mut Option<&'a HostSlot>,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_err(err, || {
-        // SAFETY: caller selects the matching live pointer variant for the operation.
-        unsafe {
-            if flag0 {
-                let st = arg0.ok_or_else(|| SiftError::invariant("missing agg state"))?;
+pub(super) fn sift_ca_rescan_node<'a>(op: NodeOp<'a>) -> Result<Option<PgRef<'a, HostSlot>>, SiftError> {
+    // SAFETY: each `NodeOp` variant carries live typed references.
+    unsafe {
+        match op {
+            NodeOp::RescanFallback(st) => {
                 let (css, tail) = state_parts(st.as_ptr());
                 pg_call(|| sift_agg_rescan_child((&raw mut css.ss.ps).cast(), tail.pg_fallback.cast()))?;
-            } else if flag1 {
-                pg_call(|| ExecEndNode(arg1))?;
-            } else if flag2 {
-                let slot = pg_call(|| (*arg1).ExecProcNode.map_or(ptr::null_mut(), |f| f(arg1)))?;
-                *arg2 = slot.cast::<HostSlot>().as_ref();
-            } else {
-                let slot = arg2.map_or(ptr::null_mut(), |s| s.as_ptr());
-                pg_call(|| {
-                    sift_pipe_batch_append_slot(arg1.cast::<CSiftPipeBatch>().as_mut(), PgRef::from_raw(slot.cast()))
-                })?;
+                Ok(None)
+            }
+            NodeOp::End(ps) => {
+                pg_call(|| ExecEndNode(ps.as_ptr()))?;
+                Ok(None)
+            }
+            NodeOp::Next(ps) => {
+                let p = ps.as_ptr();
+                let slot = pg_call(|| (*p).ExecProcNode.map_or(ptr::null_mut(), |f| f(p)))?;
+                Ok(PgRef::from_raw(slot.cast()))
+            }
+            NodeOp::AppendSlot(batch, slot) => {
+                pg_call(|| sift_pipe_batch_append_slot(Some(batch), PgRef::from_raw(slot.as_ptr().cast())))?;
+                Ok(None)
             }
         }
-        Ok(())
-    })
+    }
 }
 
 pub(super) fn sift_ca_end(flag0: bool, flag1: bool, arg0: &SiftAggState, err: &mut SiftErrBuf) -> SiftStatus {

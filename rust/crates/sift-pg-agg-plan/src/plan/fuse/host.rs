@@ -5,8 +5,8 @@ use super::exec_safety::{
 };
 use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
 use crate::ile::safety::{
-    agg_aggref_raises, agg_node_may_raise, agg_planned_expr_may_raise, agg_planned_virtual_expr_may_raise_opt,
-    agg_sort_raises, agg_type_user_compared,
+    agg_aggref_raises, agg_node_may_raise, agg_planned_virtual_expr_may_raise_opt, agg_sort_raises,
+    agg_type_user_compared, planned_expression_raises,
 };
 use crate::plan::abi::unnest::{pgexpr_item_zero, vatt_col};
 use crate::plan::host::inlines::sift_agg_vatt_is_json;
@@ -50,97 +50,71 @@ impl Drop for FuseRelGuard {
     }
 }
 
-unsafe fn ints_to_bms(vals: &[i32]) -> *mut pg::Bitmapset {
+fn ints_to_bms(vals: &[i32]) -> Result<FuseBmsGuard, SiftError> {
+    if vals.iter().any(|&v| v < 0) {
+        return Err(SiftError::invalid("negative bitmapset member"));
+    }
     let mut b = ptr::null_mut();
     // SAFETY: `bms_add_member` allocates/extends a PG `Bitmapset` in `CurrentMemoryContext`.
     unsafe {
-        for &v in vals {
-            b = pg::bms_add_member(b, v);
-        }
+        pg_try_call(|| {
+            for &v in vals {
+                b = pg::bms_add_member(b, v);
+            }
+            b
+        })
     }
-    b
+    .map(FuseBmsGuard)
 }
 
-unsafe fn fuse_expr_may_raise(root: *mut pg::PlannerInfo, n: *const pg::Node) -> bool {
-    if n.is_null() {
+fn fuse_expr_may_raise(root: Option<PgRef<'_, pg::PlannerInfo>>, n: Option<PgRef<'_, pg::Node>>) -> bool {
+    let Some(n) = n else { return false };
+    if let Some(root) = root {
+        planned_expression_raises(root, Some(n)).unwrap_or(true)
+    } else {
+        // SAFETY: `n` is a live PG `Node`; caller runs inside `pg_try_call`.
+        agg_node_may_raise(Some(n)) || unsafe { pg::contain_subplans(n.as_ptr()) }
+    }
+}
+
+fn fuse_virtual_expr_may_raise(root: Option<PgRef<'_, pg::PlannerInfo>>, n: Option<PgRef<'_, pg::Node>>) -> bool {
+    n.is_some() && agg_planned_virtual_expr_may_raise_opt(root, n, false)
+}
+
+fn gen_agg_raises(root: Option<PgRef<'_, pg::PlannerInfo>>, a: PgRef<'_, pg::Aggref>, rv: bool) -> bool {
+    let (args, dargs, filter) = (a.args(), a.aggdirectargs(), a.aggfilter());
+    let (args_n, dargs_n) = (args.node(), dargs.node());
+    let bad = if rv {
+        fuse_expr_may_raise(root, args_n) || fuse_expr_may_raise(root, dargs_n) || fuse_expr_may_raise(root, filter)
+    } else {
+        fuse_virtual_expr_may_raise(root, args_n)
+            || fuse_virtual_expr_may_raise(root, dargs_n)
+            || fuse_virtual_expr_may_raise(root, filter)
+    };
+    if bad || agg_sort_raises(a.aggorder(), args) || agg_sort_raises(a.aggdistinct(), args) {
+        return true;
+    }
+    let fnoid = a.aggfnoid();
+    if fnoid == FUSE_STRING_AGG_TEXT_TEXT || fnoid == FUSE_STRING_AGG_BYTEA_BYTEA {
         return false;
     }
-    // SAFETY: `root` is null or a live `PlannerInfo` and `n` is a live PG `Node`.
-    unsafe {
-        if !root.is_null() {
-            agg_planned_expr_may_raise(root.cast(), n.cast_mut().cast())
-        } else {
-            agg_node_may_raise(PgRef::from_raw(n.cast_mut())) || pg::contain_subplans(n.cast_mut())
-        }
-    }
-}
-
-unsafe fn fuse_virtual_expr_may_raise(root: *mut pg::PlannerInfo, n: *const pg::Node) -> bool {
-    if n.is_null() {
-        return false;
-    }
-    // SAFETY: `root` is null or a live `PlannerInfo` and `n` is a live PG `Node`.
-    unsafe { agg_planned_virtual_expr_may_raise_opt(PgRef::from_raw(root), PgRef::from_raw(n.cast_mut()), false) }
-}
-
-unsafe fn gen_agg_raises(root: *mut pg::PlannerInfo, a: *const pg::Aggref, rv: bool) -> bool {
-    // SAFETY: `a` is a live PG `Aggref` node.
-    unsafe {
-        let ar = &*a;
-        let bad = if rv {
-            fuse_expr_may_raise(root, ar.args.cast())
-                || fuse_expr_may_raise(root, ar.aggdirectargs.cast())
-                || fuse_expr_may_raise(root, ar.aggfilter.cast())
-        } else {
-            fuse_virtual_expr_may_raise(root, ar.args.cast())
-                || fuse_virtual_expr_may_raise(root, ar.aggdirectargs.cast())
-                || fuse_virtual_expr_may_raise(root, ar.aggfilter.cast())
-        };
-        if bad
-            || agg_sort_raises(PgListRef::from_raw(ar.aggorder.cast()), PgListRef::from_raw(ar.args.cast()))
-            || agg_sort_raises(PgListRef::from_raw(ar.aggdistinct.cast()), PgListRef::from_raw(ar.args.cast()))
-        {
-            return true;
-        }
-        if ar.aggfnoid == FUSE_STRING_AGG_TEXT_TEXT || ar.aggfnoid == FUSE_STRING_AGG_BYTEA_BYTEA {
+    if (fnoid == FUSE_PERCENTILE_CONT_FLOAT8_FLOAT8 || fnoid == FUSE_PERCENTILE_DISC_FLOAT8_ANYELEMENT)
+        && a.aggkind() == AGGKIND_ORDERED_SET
+        && dargs.len() == 1
+        && let Some(c) = dargs.get(0).and_then(PgRef::cast::<pg::Const>)
+        && !c.constisnull()
+        && c.consttype() == FLOAT8OID
+    {
+        let v = f64::from_bits(c.constvalue() as u64);
+        if !v.is_nan() && (0.0..=1.0).contains(&v) {
             return false;
         }
-        if (ar.aggfnoid == FUSE_PERCENTILE_CONT_FLOAT8_FLOAT8 || ar.aggfnoid == FUSE_PERCENTILE_DISC_FLOAT8_ANYELEMENT)
-            && ar.aggkind == AGGKIND_ORDERED_SET
-        {
-            let dargs = PgListRef::<pg::Node>::from_raw(ar.aggdirectargs.cast());
-            if dargs.len() == 1
-                && let Some(first) = dargs.iter().next().flatten()
-            {
-                let nd = first.as_ptr();
-                if (*nd).type_ == pg::NodeTag::T_Const {
-                    let c = &*nd.cast::<pg::Const>();
-                    if !c.constisnull && c.consttype == FLOAT8OID {
-                        let v = f64::from_bits(c.constvalue as u64);
-                        if !v.is_nan() && (0.0..=1.0).contains(&v) {
-                            return false;
-                        }
-                    }
-                }
-            }
-        }
-        agg_aggref_raises(PgRef::from_raw(a.cast_mut().cast()))
     }
+    agg_aggref_raises(Some(a.node()))
 }
 
-unsafe fn unwrap_list_first(q: *const pg::Node) -> *const pg::Node {
-    // SAFETY: `q` is a live PG `Node`; if `T_List`, returns its first element.
-    unsafe {
-        if (*q).type_ == pg::NodeTag::T_List {
-            PgListRef::<pg::Node>::from_raw(q.cast_mut().cast())
-                .iter()
-                .next()
-                .flatten()
-                .map_or(ptr::null(), |n| n.as_ptr().cast_const())
-        } else {
-            q
-        }
-    }
+fn unwrap_list_first<'a>(q: PgRef<'a, pg::Node>) -> Option<PgRef<'a, pg::Node>> {
+    q.list().map_or(Some(q), |l| l.get(0))
 }
 
 pub(super) fn fuse_raises(
@@ -152,59 +126,51 @@ pub(super) fn fuse_raises(
     // SAFETY: `root` and `node` are null or valid PG planner nodes.
     unsafe {
         pg_try_call(|| {
-            let r = root.as_ptr().cast::<pg::PlannerInfo>();
-            let nd = node.as_ptr().cast::<pg::Node>().cast_const();
+            let r: Option<PgRef<'_, pg::PlannerInfo>> = PgRef::from_raw(root.as_ptr().cast());
+            let nd: Option<PgRef<'_, pg::Node>> = PgRef::from_raw(node.as_ptr().cast());
             let mut bad = false;
             let mut dr = false;
             match kind {
                 0 => bad = fuse_expr_may_raise(r, nd),
                 1 => bad = fuse_virtual_expr_may_raise(r, nd),
                 3 => {
-                    for a in PgListRef::<pg::Aggref>::from_raw(nd.cast_mut().cast()).iter().flatten() {
-                        bad |= gen_agg_raises(r, a.as_ptr(), written);
+                    for a in PgListRef::<pg::Aggref>::from_raw(node.as_ptr().cast()).iter().flatten() {
+                        bad |= gen_agg_raises(r, a, written);
                     }
                 }
                 4 => {
-                    for tq in PgListRef::<pg::List>::from_raw(nd.cast_mut().cast()).iter().flatten() {
+                    for tq in PgListRef::<pg::List>::from_raw(node.as_ptr().cast()).iter().flatten() {
                         let elems = PgListRef::<pg::Node>::from_raw(tq.as_ptr().cast());
                         let mut it = elems.iter();
                         let first = it.next().flatten();
                         let second = it.next().flatten();
                         let third = it.next().flatten();
-                        if let Some(s) = second {
-                            bad |= fuse_expr_may_raise(r, s.as_ptr());
-                        }
+                        bad |= fuse_expr_may_raise(r, second);
                         if let Some(f) = first {
                             for ql in PgListRef::<pg::List>::from_raw(f.as_ptr().cast()).iter().flatten() {
                                 for q in PgListRef::<pg::Node>::from_raw(ql.as_ptr().cast()).iter().flatten() {
-                                    bad |= fuse_virtual_expr_may_raise(r, unwrap_list_first(q.as_ptr()));
+                                    bad |= fuse_virtual_expr_may_raise(r, unwrap_list_first(q));
                                 }
                             }
                         }
                         if let Some(t) = third {
                             for al in PgListRef::<pg::List>::from_raw(t.as_ptr().cast()).iter().flatten() {
                                 for q in PgListRef::<pg::Node>::from_raw(al.as_ptr().cast()).iter().flatten() {
-                                    bad |= fuse_virtual_expr_may_raise(r, unwrap_list_first(q.as_ptr()));
+                                    bad |= fuse_virtual_expr_may_raise(r, unwrap_list_first(q));
                                 }
                             }
                         }
                     }
                 }
                 5 => {
-                    for q in PgListRef::<pg::Node>::from_raw(nd.cast_mut().cast()).iter().flatten() {
-                        bad |= fuse_virtual_expr_may_raise(r, unwrap_list_first(q.as_ptr()));
+                    for q in PgListRef::<pg::Node>::from_raw(node.as_ptr().cast()).iter().flatten() {
+                        bad |= fuse_virtual_expr_may_raise(r, unwrap_list_first(q));
                     }
                 }
                 6 => {
-                    for it in PgListRef::<pg::List>::from_raw(nd.cast_mut().cast()).iter().flatten() {
-                        let first = PgListRef::<pg::Node>::from_raw(it.as_ptr().cast())
-                            .iter()
-                            .next()
-                            .flatten()
-                            .map_or(ptr::null_mut(), |n| n.as_ptr());
-                        if !first.is_null()
-                            && agg_planned_virtual_expr_may_raise_opt(PgRef::from_raw(r), PgRef::from_raw(first), true)
-                        {
+                    for it in PgListRef::<pg::List>::from_raw(node.as_ptr().cast()).iter().flatten() {
+                        let first = PgListRef::<pg::Node>::from_raw(it.as_ptr().cast()).get(0);
+                        if first.is_some() && agg_planned_virtual_expr_may_raise_opt(r, first, true) {
                             bad = true;
                         } else if fuse_virtual_expr_may_raise(r, first) {
                             dr = true;
@@ -370,9 +336,9 @@ pub(super) fn fuse_paths(
 
         let _rel_guard = FuseRelGuard(if src_idx < 0 { host_rel.cast() } else { ptr::null_mut() });
 
-        let (f8b, exb) = pg_try_call(|| (ints_to_bms(f8_leaves), ints_to_bms(exact_leaves)))?;
-        let _f8_guard = FuseBmsGuard(f8b);
-        let _ex_guard = FuseBmsGuard(exb);
+        let _f8_guard = ints_to_bms(f8_leaves)?;
+        let _ex_guard = ints_to_bms(exact_leaves)?;
+        let (f8b, exb) = (_f8_guard.0, _ex_guard.0);
 
         let jsonb = if !ops.is_null() { (*ops).jsonb } else { ptr::null() };
         let not_cheap = if src_idx < 0 && !jsonb.is_null() && !(*jsonb).paths_plan_cheap.is_null() {
@@ -467,8 +433,8 @@ pub(super) fn fuse_exact(ctx: &CFuseCtx, leaves: &[i32]) -> Result<bool, SiftErr
         let s = &*ctx.spec;
         let x = &*s.ext;
         let fact = &*ctx.fact.cast::<CSiftAggScanSrc>();
-        let paths = pg_try_call(|| ints_to_bms(leaves))?;
-        let _guard = FuseBmsGuard(paths);
+        let _guard = ints_to_bms(leaves)?;
+        let paths = _guard.0;
         let rel = if !fact.index.is_null() { fact.index } else { fact.heap };
         let f: RecordsetExactFn = core::mem::transmute((*(*fact.ops).jsonb).recordset_exact);
         pg_try_call(|| f(rel, s.is_table, x.elem.group_leaf, paths))

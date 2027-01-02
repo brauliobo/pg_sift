@@ -1,6 +1,7 @@
 //! Deparse, rewrite, walk, and plan/relation inspection leaves (ported from `postgres/exec/scan/explain.c`).
 #![allow(clippy::too_many_arguments)]
 
+use super::{DeparseContext, RewriteSrc};
 use crate::ile::inset::sift_agg_array_ints;
 use crate::ile::keys_src::sift_agg_plan_scan_quals;
 use crate::ile::periodic_text::sift_agg_periodic_ranges;
@@ -22,10 +23,12 @@ use core::sync::atomic::Ordering;
 use sift_abi::handles::SiftAggInput;
 use sift_abi::{PgExplainState, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_agg_abi::core_periodic::CSiftAggRangeSet;
 use sift_pg_agg_exec::abi::host_shims::sift_agg_two_plan_methods_ptr;
 use sift_pg_agg_exec::abi::misc::sift_enable_dim_cache;
 use sift_pg_agg_exec::two::exec::sift_agg_two_input_states;
-use sift_pg_base::guard::write_error;
+use sift_pg_base::guard::{opt_slice, write_error};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg::{
@@ -58,24 +61,6 @@ fn pg_call<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
     guard(f).map_err(SiftError::from)
 }
 
-#[inline]
-unsafe fn node_tag(n: *const Node) -> NodeTag {
-    // SAFETY: caller ensures `n` is non-null and starts with `NodeTag`.
-    unsafe { (*n).type_ }
-}
-
-#[inline]
-unsafe fn list_len(l: *const List) -> c_int {
-    // SAFETY: `l` is either null (`NIL`) or a live PG `List`.
-    if l.is_null() { 0 } else { unsafe { (*l).length } }
-}
-
-#[inline]
-unsafe fn list_nth_ptr(l: *const List, idx: usize) -> *mut c_void {
-    // SAFETY: caller ensures `l` is non-null and `idx < (*l).length`.
-    unsafe { (*(*l).elements.add(idx)).ptr_value }
-}
-
 #[repr(C)]
 struct ExprRewrite {
     mode: u32,
@@ -97,7 +82,7 @@ unsafe extern "C-unwind" fn ca_mut_m(n: *mut Node, ctx: *mut c_void) -> *mut Nod
     // SAFETY: PG mutator callback invoked with live `Node` and `ExprRewrite` context.
     unsafe {
         let c = &*(ctx.cast::<ExprRewrite>());
-        let tag = node_tag(n);
+        let tag = (*n).type_;
         if (c.mode == 0 && tag == NodeTag::T_Var)
             || (c.mode == 1 && tag == NodeTag::T_Var && (*n.cast::<Var>()).varno == INDEX_VAR as i32)
         {
@@ -155,7 +140,7 @@ unsafe extern "C-unwind" fn ca_ps_walk_w(ps: *mut PlanState, ctx: *mut c_void) -
     unsafe {
         let c = &mut *(ctx.cast::<CaPlanWalk>());
         let pl = (*ps).plan;
-        let tag = node_tag(pl.cast());
+        let tag = (*pl).type_;
         if c.mode == 0 {
             if matches!(
                 tag,
@@ -207,7 +192,7 @@ pub(super) fn sift_ca_deparse<'a>(
             let mut m = ExprRewrite { mode: 2, relid: 0, source: ptr::null_mut() };
             let out = pg_call(|| {
                 let rewritten = ca_mut_m(arg1.as_ptr(), (&raw mut m).cast());
-                let range = bms_add_range(ptr::null_mut(), 1, list_len(st.rtable));
+                let range = bms_add_range(ptr::null_mut(), 1, PgListRef::<Node>::from_raw(st.rtable).len() as c_int);
                 let names = select_rtable_names_for_explain(st.rtable, range);
                 let dpctx = deparse_context_for_plan_tree(&raw mut st, names);
                 deparse_expression(rewritten, dpctx, flag0, false)
@@ -218,66 +203,56 @@ pub(super) fn sift_ca_deparse<'a>(
     })
 }
 
-pub(super) unsafe fn sift_ca_context<'a>(
-    flag0: bool,
-    arg0: *mut PgNode,
-    arg1: *mut PgNode,
-    arg2: &mut PgListRef<'a, Node>,
-    oid1: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_err(err, || {
-        // SAFETY: `arg0`/`arg1` match `ExplainState`/`CustomScanState` (`flag0`) or `Relation` (`!flag0`).
-        unsafe {
-            let list = pg_call(|| {
-                if flag0 {
-                    let es = &*arg0.cast::<ExplainState>();
-                    let css = &*arg1.cast::<CustomScanState>();
-                    set_deparse_context_plan(es.deparse_cxt, css.ss.ps.plan, arg2.as_ptr())
-                } else if !arg0.is_null() {
-                    let rel = &*arg0.cast::<RelationData>();
-                    deparse_context_for((*rel.rd_rel).relname.data.as_ptr(), rel.rd_id)
-                } else {
-                    deparse_context_for(get_rel_name(oid1), oid1)
-                }
-            })?;
-            *arg2 = PgListRef::from_raw(list);
-        }
-        Ok(())
-    })
+pub(super) fn sift_ca_context<'a>(op: DeparseContext<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
+    // SAFETY: `op` carries live `ExplainState`/`CustomScanState`/`Relation` borrows.
+    let list = unsafe {
+        pg_call(|| match op {
+            DeparseContext::Plan(es, css, ancestors) => {
+                let es = &*es.as_ptr().cast::<ExplainState>();
+                let css = &*css.as_ptr().cast::<CustomScanState>();
+                set_deparse_context_plan(es.deparse_cxt, css.ss.ps.plan, ancestors.as_ptr())
+            }
+            DeparseContext::Relation(_, heap) => {
+                let rel = &*heap.as_ptr().cast::<RelationData>();
+                deparse_context_for((*rel.rd_rel).relname.data.as_ptr(), rel.rd_id)
+            }
+            DeparseContext::Oid(_, oid) => deparse_context_for(get_rel_name(oid), oid),
+        })?
+    };
+    Ok(unsafe { PgListRef::from_raw(list) })
 }
 
-pub(super) unsafe fn sift_ca_rewrite(
+pub(super) fn sift_ca_rewrite(
     flag0: bool,
     flag1: bool,
     flag2: bool,
     flag3: bool,
     arg0: PgRef<'_, Node>,
     arg1: PgListRef<'_, Node>,
-    arg2: *mut PgNode,
-    arg3: &mut *mut PgNode,
+    src: RewriteSrc<'_>,
     oid1: u32,
     oid2: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_err(err, || {
-        // SAFETY: `arg0` and `arg1` are live PG nodes.
-        unsafe {
-            let mut m = ExprRewrite { mode: oid1, relid: oid2, source: arg2.cast() };
-            let out: *mut c_void = pg_call(|| {
-                let n = if flag1 { ca_mut_m(arg0.as_ptr(), (&raw mut m).cast()) } else { arg0.as_ptr() };
-                if flag2 {
-                    n.cast()
-                } else if flag3 {
-                    nodeToString(n.cast()).cast()
-                } else {
-                    deparse_expression(n, arg1.as_ptr(), flag0, false).cast()
-                }
-            })?;
-            *arg3 = out.cast();
-        }
-        Ok(())
-    })
+) -> Result<*mut PgNode, SiftError> {
+    let source = match src {
+        RewriteSrc::None => ptr::null_mut(),
+        RewriteSrc::Index(rel) => rel.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
+        RewriteSrc::Params(p) => p.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
+    };
+    // SAFETY: `arg0`, `arg1`, and `source` are live PG nodes for this call.
+    unsafe {
+        let mut m = ExprRewrite { mode: oid1, relid: oid2, source };
+        let out: *mut c_void = pg_call(|| {
+            let n = if flag1 { ca_mut_m(arg0.as_ptr(), (&raw mut m).cast()) } else { arg0.as_ptr() };
+            if flag2 {
+                n.cast()
+            } else if flag3 {
+                nodeToString(n.cast()).cast()
+            } else {
+                deparse_expression(n, arg1.as_ptr(), flag0, false).cast()
+            }
+        })?;
+        Ok(out.cast())
+    }
 }
 
 pub(super) fn sift_ca_cut<'a>(
@@ -319,7 +294,11 @@ pub(super) fn sift_ca_step<'a>(
             let mut col: *const Var = ptr::null();
             let mut loc = false;
             let vs = if flag0 { ptr::null_mut() } else { pg_call(|| pull_var_clause(arg0.as_ptr(), 0))? };
-            let first = if !vs.is_null() { list_nth_ptr(vs, 0) } else { ptr::null_mut() };
+            let first: *mut c_void = if !vs.is_null() {
+                PgListRef::<Node>::from_raw(vs).get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast())
+            } else {
+                ptr::null_mut()
+            };
             let st = if flag0 {
                 pg_call(|| sift_agg_bq_step(PgRef::from_raw(arg0.as_ptr().cast())))?
             } else if !first.is_null() {
@@ -374,11 +353,12 @@ pub(super) fn sift_ca_alias<'a>(
     // SAFETY: `index0` is a 1-based range table index within `es.rtable`.
     unsafe {
         let es = &*(*arg1).as_ptr().cast::<ExplainState>();
-        let rte = &*list_nth_ptr(es.rtable, (index0 - 1) as usize).cast::<RangeTblEntry>();
+        let idx = usize::try_from(index0 - 1).ok();
+        let rte = idx.and_then(|i| PgListRef::<RangeTblEntry>::from_raw(es.rtable).get(i));
         *arg0 = None;
-        *arg2 = PgRef::from_raw((*rte.eref).aliasname);
+        *arg2 = rte.and_then(|r| PgRef::from_raw((*(*r.as_ptr()).eref).aliasname));
         *oid0 = 0;
-        *oid1 = rte.rtekind.0;
+        *oid1 = rte.map_or(0, |r| (*r.as_ptr()).rtekind.0);
     }
     SiftStatus::Ok
 }
@@ -437,48 +417,34 @@ pub(super) fn sift_ca_param(
     })
 }
 
-pub(super) unsafe fn sift_ca_array(
-    flag0: &mut bool,
-    arg0: &mut *mut PgNode,
-    arg1: &mut *mut PgNode,
-    arg2: &mut *mut PgNode,
-    arg3: &mut *mut PgNode,
-    index0: &mut i32,
-    oid1: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `err` is provided by `host_result!`.
-    run_err(unsafe { &mut *err }, || {
-        // SAFETY: `*arg0`..`*arg2` are live PG pointers from `array_ints`.
-        unsafe {
-            let mut vals: *const i64 = ptr::null();
-            let mut n = 0i32;
-            let estate = if !(*arg2).is_null() {
-                (*(*arg2).cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).estate
-            } else {
-                ptr::null_mut()
-            };
-            let ok = pg_call(|| {
-                sift_agg_array_ints(
-                    &*CurrentMemoryContext.cast(),
-                    PgRef::from_raw((*arg0).cast()),
-                    oid1,
-                    PgRef::from_raw((*arg1).cast()),
-                    PgRef::from_raw(estate.cast()),
-                    false,
-                    Some(&mut vals),
-                    Some(&mut n),
-                )
-            })?;
-            *arg0 = ptr::null_mut();
-            *arg1 = ptr::null_mut();
-            *arg2 = ptr::null_mut();
-            *arg3 = vals.cast_mut().cast();
-            *index0 = n;
-            *flag0 = ok;
-        }
-        Ok(())
-    })
+pub(super) fn sift_ca_array<'a>(
+    expr: PgRef<'a, Node>,
+    vt: u32,
+    params: Option<PgRef<'a, ParamListInfoData>>,
+    input: Option<&SiftAggInput>,
+) -> Result<Option<&'a [i64]>, SiftError> {
+    // SAFETY: `expr`, `params`, and `input` are live PG planner values for this call.
+    unsafe {
+        let mut vals: *const i64 = ptr::null();
+        let mut n = 0i32;
+        let estate = match input {
+            Some(inp) => (*inp.as_ptr().cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).estate,
+            None => ptr::null_mut(),
+        };
+        let ok = pg_call(|| {
+            sift_agg_array_ints(
+                &*CurrentMemoryContext.cast(),
+                Some(expr),
+                vt,
+                params,
+                PgRef::from_raw(estate.cast()),
+                false,
+                Some(&mut vals),
+                Some(&mut n),
+            )
+        })?;
+        Ok(ok.then(|| opt_slice(vals, n.max(0) as usize)))
+    }
 }
 
 pub(super) unsafe fn sift_ca_restriction(
@@ -495,7 +461,7 @@ pub(super) unsafe fn sift_ca_restriction(
     unsafe {
         let n = (*arg0).cast::<Node>();
         *arg0 = ptr::null_mut();
-        let tag = (!n.is_null()).then(|| node_tag(n));
+        let tag = (!n.is_null()).then(|| (*n).type_);
         *arg1 = if tag == Some(NodeTag::T_RestrictInfo) { (*n.cast::<RestrictInfo>()).clause.cast() } else { n.cast() };
         *arg2 = if !n.is_null() && input_b0 { nodeToString(n.cast()).cast() } else { ptr::null_mut() };
         *value0 = if tag == Some(NodeTag::T_Const) { (*n.cast::<Const>()).constvalue as u64 } else { 0 };
@@ -531,33 +497,27 @@ pub(super) fn sift_ca_add_var(
     })
 }
 
-pub(super) unsafe fn sift_ca_ranges(
-    flag0: &mut bool,
-    arg0: *mut PgNode,
-    arg1: *mut PgNode,
-    arg2: *mut PgNode,
-    arg3: *mut PgNode,
-    arg4: *mut PgNode,
-    oid1: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `err` is provided by `host_result!`.
-    run_err(unsafe { &mut *err }, || {
-        // SAFETY: `arg0`..`arg4` are live PG pointers from `ca::ranges`.
-        unsafe {
-            *flag0 = pg_call(|| {
-                sift_agg_periodic_ranges(
-                    &*arg0.cast(),
-                    PgRef::from_raw(arg1.cast()),
-                    oid1,
-                    PgRef::from_raw(arg2.cast()),
-                    arg3.cast::<sift_pg_agg_abi::f1_abi_src::SiftAggInputC>().as_mut(),
-                    arg4.cast::<sift_pg_agg_abi::core_periodic::CSiftAggRangeSet>().as_mut(),
-                )
-            })?;
-        }
-        Ok(())
-    })
+pub(super) fn sift_ca_ranges(
+    keep: McxtRef<'_>,
+    cl: PgRef<'_, Node>,
+    relid: u32,
+    params: Option<PgRef<'_, ParamListInfoData>>,
+    input: &SiftAggInput,
+    out: &mut CSiftAggRangeSet,
+) -> Result<bool, SiftError> {
+    // SAFETY: all arguments are live typed borrows for `sift_agg_periodic_ranges`.
+    unsafe {
+        pg_call(|| {
+            sift_agg_periodic_ranges(
+                &*keep.as_ptr().cast(),
+                Some(cl),
+                relid,
+                params,
+                input.as_ptr().cast::<sift_pg_agg_abi::f1_abi_src::SiftAggInputC>().as_mut(),
+                Some(out),
+            )
+        })
+    }
 }
 
 pub(super) fn sift_ca_session(

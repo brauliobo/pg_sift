@@ -395,13 +395,7 @@ pub fn deparse<'a>(
 }
 
 pub fn context<'a>(op: DeparseContext<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
-    let (flag0, a0, a1, mut a2, oid1) = match op {
-        DeparseContext::Plan(es, css, ancestors) => (true, es.as_ptr().cast(), css.as_ptr().cast(), ancestors, 0),
-        DeparseContext::Relation(_, heap) => (false, heap.as_ptr().cast(), NULL, PgListRef::default(), 0),
-        DeparseContext::Oid(_, oid) => (false, NULL, NULL, PgListRef::default(), oid),
-    };
-    call_host(|err| unsafe { sift_ca_context(flag0, a0, a1, &mut a2, oid1, err) })?;
-    Ok(a2)
+    sift_ca_context(op)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -416,14 +410,7 @@ pub fn rewrite(
     oid1: u32,
     oid2: u32,
 ) -> Result<Ptr, SiftError> {
-    let a2 = match src {
-        RewriteSrc::None => NULL,
-        RewriteSrc::Index(rel) => rel.map_or(NULL, |r| r.as_ptr().cast()),
-        RewriteSrc::Params(p) => p.map_or(NULL, |p| p.as_ptr().cast()),
-    };
-    let mut a3 = NULL;
-    call_host(|err| unsafe { sift_ca_rewrite(f0, f1, f2, f3, node, dpctx, a2, &mut a3, oid1, oid2, err) })?;
-    Ok(a3)
+    sift_ca_rewrite(f0, f1, f2, f3, node, dpctx, src, oid1, oid2)
 }
 
 pub fn cut_agg<'a>(agg: PgRef<'a, Node>, dpctx: PgListRef<'a, Node>) -> Result<Option<&'a CStr>, SiftError> {
@@ -471,16 +458,7 @@ pub fn array_ints<'a>(
     params: Option<PgRef<'a, ParamListInfoData>>,
     input: Option<&SiftAggInput>,
 ) -> Result<Option<&'a [i64]>, SiftError> {
-    let (mut ok, mut e, mut p, mut inp, mut out, mut len) = (
-        false,
-        expr.as_ptr().cast(),
-        params.map_or(NULL, |x| x.as_ptr().cast()),
-        input.map_or(NULL, |x| x.as_ptr().cast()),
-        NULL,
-        0i32,
-    );
-    unsafe { host_result!(sift_ca_array(&mut ok, &mut e, &mut p, &mut inp, &mut out, &mut len, vt))? };
-    Ok(ok.then(|| unsafe { sift_pg_base::guard::opt_slice(out.cast(), len as usize) }))
+    sift_ca_array(expr, vt, params, input)
 }
 
 request!(
@@ -521,19 +499,7 @@ pub fn ranges(
     input: &SiftAggInput,
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe {
-        host_result!(sift_ca_ranges(
-            &mut ok,
-            keep.as_ptr().cast(),
-            cl.as_ptr().cast(),
-            params.map_or(NULL, |x| x.as_ptr().cast()),
-            input.as_ptr().cast(),
-            ptr::from_mut(out).cast(),
-            relid
-        ))?;
-    }
-    Ok(ok)
+    sift_ca_ranges(keep, cl, relid, params, input, out)
 }
 
 pub fn session_flags(sub: i32, node: Option<PgRef<'_, Node>>) -> Result<(bool, bool, bool, bool), SiftError> {
