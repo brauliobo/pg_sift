@@ -94,7 +94,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
     scope_pg: sift_pg_col::host::scope_pg::ScopePgHost {},
     sys: sift_pg_col::host::sys::SysHost {
         #[cfg(feature = "host-pg")]
-        #[cfg(feature = "host-pg")]
         sift_cache_kind_at: sift_pg_runtime::crt::cachebudget_evict::sift_cache_kind_at,
         #[cfg(feature = "host-pg")]
         sift_cache_limit_bytes: sift_pg_runtime::crt::cachebudget_evict::sift_cache_limit_bytes,

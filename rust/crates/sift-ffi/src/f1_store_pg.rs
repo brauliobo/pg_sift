@@ -284,9 +284,9 @@ sift_pg_base::pg_try_status_fns! {
                 }
                 sift_page_edit_end(a.p0.cast(), ed.as_mut_ptr().cast(), 1);
             }
-            10 => {
+            10 => if let Some(tomb) = PgRef::from_raw(a.p2.cast()) {
                 let mut ed = [MaybeUninit::<PageEditBuf>::zeroed(); 2];
-                sift_pg_f1::tomb::page_access::sift_tomb_edit(&*a.p1.cast::<CSiftTombAppend>(), PgRef::from_raw(a.p2.cast()).unwrap_unchecked(), &mut *ed.as_mut_ptr().cast::<SiftPageEdit>());
+                sift_pg_f1::tomb::page_access::sift_tomb_edit(&*a.p1.cast::<CSiftTombAppend>(), tomb, &mut *ed.as_mut_ptr().cast::<SiftPageEdit>());
                 sift_page_edit_end(a.p0.cast(), ed.as_mut_ptr().cast(), 2);
             }
             _ => {}
@@ -516,14 +516,14 @@ sift_pg_base::pg_try_status_fns! {
             3 => a.p2 = sift_pg_runtime::maint::core_ops_req::sift_mops_open_maintain(a.p0.cast::<HostMaintOps>().as_ref(), a.n2),
             4 => a.b0 = sift_pg_runtime::maint::core::sift_maint_lock(a.p1.cast::<HostRel>().as_ref(), a.b0),
             5 => a.b0 = (*a.p0.cast::<SiftMaintOpsPrefix>()).rewrite_due.is_some_and(|f| !f(a.p1.cast()).is_null()),
-            6 => { let mut busy = 0u64; a.b0 = (*a.p0.cast::<SiftMaintOpsPrefix>()).merge_next.unwrap_unchecked()(a.p1.cast(), false, SIFT_GOAL_BACKGROUND, true, &raw mut busy) == SIFT_STEP_DONE; }
+            6 => { let mut busy = 0u64; a.b0 = (*a.p0.cast::<SiftMaintOpsPrefix>()).merge_next.is_some_and(|f| f(a.p1.cast(), false, SIFT_GOAL_BACKGROUND, true, &raw mut busy) == SIFT_STEP_DONE); }
             7 => sift_pg_runtime::maint::vacuum::sift_mops_reclaim_space(a.p0.cast::<HostMaintOps>().as_ref(), a.p1.cast::<HostRel>().as_ref(), pg::DEBUG1 as c_int),
             8 => sift_pg_runtime::crt::host::worker_par::sift_worker_ok(a.p1.cast(), a.n2 as c_int, a.i0),
             9 => sift_pg_runtime::crt::host::sql::sift_inspect_maintain_table_acl(a.p1.cast::<HostRel>().as_ref()),
             10 => a.p2 = sift_pg_runtime::crt::host::memory_transactions::sift_mem_allocset_create(a.p0.cast(), a.p1.cast()).cast(),
             12 => { let seg = a.p0.cast::<SiftColSegmentC>().as_ref(); a.p2 = if sift_pg_f1::leaf::segment_exports::sift_cseg_net_due(seg) { sift_pg_f1::leaf::segment_exports::sift_cseg_net_build(seg).cast() } else { ptr::null_mut() }; }
             13 => { let mut nx = 0 as c_int; a.u0 = sift_pg_f1::maint::fold_hooks::sift_col_net_write(PgRef::from_raw(a.p1.cast()), &*a.p0.cast::<SiftColSegmentC>(), &*a.p2.cast::<SiftSegEntry>(), &mut *a.p3.cast::<StringInfoDataC>(), &mut nx); }
-            14 => { let s = &mut *a.p0.cast::<SiftF1SrcC<'_>>(); (s.rd_ops().vet)(PgRef::from_raw(s.src_raw().cast()).unwrap_unchecked(), &s.unit, PgRef::from_raw(a.p1.cast())); }
+            14 => { let s = &mut *a.p0.cast::<SiftF1SrcC<'_>>(); if let Some(src) = PgRef::from_raw(s.src_raw().cast()) { (s.rd_ops().vet)(src, &s.unit, PgRef::from_raw(a.p1.cast())); } }
             15 => {
                 let (s, tag) = (&*a.p0.cast::<SiftF1SrcC<'_>>(), a.p1.cast::<u64>());
                 if s.hot_raw().is_null() { a.p2 = tag.cast(); } else {
@@ -536,7 +536,7 @@ sift_pg_base::pg_try_status_fns! {
                     a.p2 = a.p3;
                 }
             }
-            16 => { let s = &*a.p0.cast::<SiftF1SrcC<'_>>(); a.b0 = s.bridge_raw().is_null() || s.rd_ops().unit_bridge.is_none_or(|f| f(PgRef::from_raw(s.src_raw().cast()).unwrap_unchecked(), &s.unit, s.bridge_raw().as_ref())); }
+            16 => { let s = &*a.p0.cast::<SiftF1SrcC<'_>>(); a.b0 = s.bridge_raw().is_null() || s.rd_ops().unit_bridge.is_none_or(|f| PgRef::from_raw(s.src_raw().cast()).is_some_and(|src| f(src, &s.unit, s.bridge_raw().as_ref()))); }
             18 => if !a.p0.is_null() {
                 let ops = &*a.p0.cast::<SiftMaintOpsPrefix>();
                 if a.n1 == 0 { if let Some(f) = ops.relocated { f(a.p1.cast(), a.u0, a.u1, a.u2); } }
