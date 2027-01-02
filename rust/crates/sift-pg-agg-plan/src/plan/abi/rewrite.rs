@@ -319,6 +319,9 @@ pub(crate) struct PlanInputs<'a> {
     pub price: Option<PgRef<'a, CSiftAggAggPrice>>,
     pub fallback: Option<PgRef<'a, sys::Path>>,
     pub has_text: bool,
+    pub test_dims: PgListRef<'a, sys::Node>,
+    pub sub_qual: Option<PgRef<'a, sys::RestrictInfo>>,
+    pub key_quals: PgListRef<'a, sys::Node>,
 }
 
 impl<'a> PlanInputs<'a> {
@@ -343,8 +346,67 @@ impl CAggPlan {
                 price: PgRef::from_raw(self.scan.cast()),
                 fallback: PgRef::from_raw(self.numeric_fallback),
                 has_text: !self.text.is_null(),
+                test_dims: PgListRef::from_raw(self.test_dims.cast_mut().cast()),
+                sub_qual: PgRef::from_raw(self.sub_qual),
+                key_quals: PgListRef::from_raw(self.key_quals.cast()),
             }
         }
+    }
+
+    pub(crate) fn has_tests(&self) -> bool {
+        !self.tests.is_null()
+    }
+
+    pub(crate) fn tests_slice(&self) -> Result<&[crate::plan::unnest::exists::TestBuilt], SiftError> {
+        if self.tests.is_null() {
+            return Ok(&[]);
+        }
+        // SAFETY: `self.tests` was stored by `store_tests` via `McxtRef::own` and is never mutated afterward.
+        let owned = unsafe {
+            sift_pg_base::pg::PgOwned::<Vec<crate::plan::unnest::exists::TestBuilt>>::from_opaque(self.tests.cast())
+        }?;
+        Ok(owned.into_mut().map_or(&[], |v| v.as_slice()))
+    }
+
+    pub(crate) fn store_tests(
+        &mut self,
+        tests: Vec<crate::plan::unnest::exists::TestBuilt>,
+    ) -> Result<(), SiftError> {
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        if tests.is_empty() {
+            self.tests = ptr::null_mut();
+            return Ok(());
+        }
+        // SAFETY: runs on the backend thread with the planner's `CurrentMemoryContext` active.
+        let owned = unsafe { McxtRef::from_raw(ptr::null_mut()) }.own(tests)?;
+        self.tests = owned.as_opaque().cast();
+        Ok(())
+    }
+
+    pub(crate) fn elem_map_slice(&self, len: usize) -> &[c_int] {
+        // SAFETY: `elem_map` is null or holds at least `len` slot mappings.
+        unsafe { sift_pg_base::guard::opt_slice(self.elem_map, len) }
+    }
+
+    pub(crate) fn set_elem_rel(&mut self, rel: NodeOpt<'_>) {
+        self.elem_rel = rel.as_ptr().cast();
+    }
+
+    pub(crate) fn set_xseed(&mut self, seed: Option<PgRef<'_, CSiftAggExt>>) {
+        self.xseed = seed.as_ptr();
+    }
+
+    pub(crate) fn bind_relations(
+        &mut self,
+        root: crate::pg::PlanRootOpt<'_>,
+        fact: crate::pg::PlanRelOpt<'_>,
+        input: crate::pg::PlanRelOpt<'_>,
+        output: crate::pg::PlanRelOpt<'_>,
+    ) {
+        self.root = root.as_ptr();
+        self.rel = fact.as_ptr();
+        self.pg_input = input.as_ptr();
+        self.out = output.as_ptr();
     }
 
     pub(crate) fn seed(&self) -> Option<&CSiftAggExt> {

@@ -94,10 +94,12 @@ fn new_plan<'un>(
 ) -> PlanResult<PgRef<'un, CAggPlan>> {
     let plan = sift_pg_base::pg::mem::alloc_typed::<CAggPlan>(1, true)?;
     unsafe {
-        (*plan).root = root.as_ptr();
-        (*plan).rel = fact.as_ptr().cast();
-        (*plan).pg_input = input_rel.as_ptr();
-        (*plan).out = out_rel.as_ptr().cast();
+        (*plan).bind_relations(
+            root,
+            PgRef::from_raw(fact.as_ptr().cast()),
+            input_rel,
+            PgRef::from_raw(out_rel.as_ptr().cast()),
+        );
         sift_pg_base::pg::planner::live(plan)
     }
 }

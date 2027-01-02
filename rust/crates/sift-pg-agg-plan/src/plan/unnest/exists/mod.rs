@@ -61,7 +61,7 @@ pub(super) struct TestCand {
 }
 
 #[derive(Debug)]
-pub(super) struct TestBuilt {
+pub(crate) struct TestBuilt {
     pub(super) cand: TestCand,
     pub(super) index: c_int,
     pub(super) test: CSiftAggXTest,
@@ -627,7 +627,7 @@ fn add_cmp(p: &mut CAggPlan, b: &mut TestBuilt, clause: NodeOpt<'_>, group: c_in
     Ok(true)
 }
 
-unsafe fn add_or(
+fn add_or(
     p: &mut CAggPlan,
     b: &mut TestBuilt,
     or_args: PgListRef<'_, Node>,
@@ -669,7 +669,7 @@ fn bind_case_node<'un>(n: NodeOpt<'un>, c: &TestCand) -> PlanResult<NodeOpt<'un>
     )
 }
 
-pub(super) unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> PlanResult<bool> {
+pub(super) fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> PlanResult<bool> {
     // SAFETY: `p.xseed` and `b.elem_rel` are live PG planner handles.
     unsafe {
         let cand = b.cand;
