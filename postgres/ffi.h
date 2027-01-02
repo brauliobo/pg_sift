@@ -105,6 +105,11 @@ static inline struct varlena *sift_varlena_packed(uint64 d) {
 	return _sift_leaf_st; \
 } while (0)
 #define SIFT_LEAF_TRY_MCXT(...) SIFT_LEAF_TRY_MCXT_ERR(err, __VA_ARGS__)
+#ifdef SIFT_TESTING
+#define SIFT_TEST_LEAF_TRY(...) SIFT_LEAF_TRY(__VA_ARGS__)
+#else
+#define SIFT_TEST_LEAF_TRY(...) do { (void) err; return SIFT_STATUS_OK; } while (0)
+#endif
 #define PG_LEAF(signature, ...) \
 	extern signature; signature { SIFT_LEAF_TRY_ERR(error, __VA_ARGS__); }
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params

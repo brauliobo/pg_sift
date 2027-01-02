@@ -488,37 +488,22 @@ SiftStatus sift_pg_f1_pg_class_aclcheck(void *ptr, uint64 flags, SiftErrBuf *err
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col indexes cannot be used on table \"%s\", which has row-level security", RelationGetRelationName(heap)), errhint("Run the statement as the table owner or as a role with BYPASSRLS; the normal plan applies the policies."))));
 }
 SiftStatus sift_pg_f1_test_read_fail(int64 col, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-#ifdef SIFT_TESTING
+	SIFT_TEST_LEAF_TRY(
 		if (sift_test_col_read_fail > 0 && --sift_test_col_read_fail == 0)
 		ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("sift test: the read of leaf %d failed", (int) col)));
-#endif
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	);
 }
 SiftStatus sift_pg_f1_test_order_fail(SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-#ifdef SIFT_TESTING
+	SIFT_TEST_LEAF_TRY(
 		if (sift_test_col_gkept_fail)
 		elog(ERROR, "kept order of the write buffer: injected failure before the order takes its new arrays"); /* check-errors: allow */
-#endif
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	);
 }
 SiftStatus sift_pg_f1_open_gate(SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-#ifdef SIFT_TESTING
-		SIFT_COL_OPEN_GATE();
-#endif
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	SIFT_TEST_LEAF_TRY(SIFT_COL_OPEN_GATE(););
 }
 SiftStatus sift_pg_f1_paranoid_read(void *heap, void *snap_p, const char *unit, uint64 blk, uint64 off, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-#ifdef SIFT_TESTING
+	SIFT_TEST_LEAF_TRY(
 		{
 			Snapshot	snap = snap_p;
 			Buffer		buf = ReadBuffer(heap, (BlockNumber) blk);
@@ -548,10 +533,7 @@ SiftStatus sift_pg_f1_paranoid_read(void *heap, void *snap_p, const char *unit, 
 					 snap->xmin, snap->xmax, PageIsAllVisible(page));
 			UnlockReleaseBuffer(buf);
 		}
-#endif
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	);
 }
 SiftStatus sift_pg_f1_lane_layout_error(bool flag, void *src, uint64 value, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, if (flag)
