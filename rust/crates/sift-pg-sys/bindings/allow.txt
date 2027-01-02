@@ -40,6 +40,7 @@ Alias
 AllocSetContextCreateInternal
 AlterTableStmt
 AlternativeSubPlan
+Anum_pg_class_oid
 Anum_pg_constraint_confkey
 Anum_pg_constraint_conkey
 Anum_pg_constraint_conpfeqop
@@ -79,10 +80,17 @@ BPCHAROID
 BRIN_AM_OID
 BTEQUALIMAGE_PROC
 BTEqualStrategyNumber
+BTGreaterEqualStrategyNumber
 BTGreaterStrategyNumber
 BTLessStrategyNumber
 BTORDER_PROC
+BTP_DELETED
+BTP_HALF_DEAD
+BTP_LEAF
+BTPageOpaqueData
 BTREE_AM_OID
+BT_IS_POSTING
+BT_OFFSET_MASK
 BUFFER_LOCK_EXCLUSIVE
 BUFFER_LOCK_SHARE
 BUFFER_LOCK_UNLOCK
@@ -183,6 +191,7 @@ CheckForSerializableConflictOut
 CheckRelationLockedByMe
 CheckRelationOidLockedByMe
 CheckXidAlive
+ClassOidIndexId
 CoalesceExpr
 CoerceToDomain
 CoerceViaIO
@@ -336,6 +345,7 @@ ExecShutdownNode
 ExecStoreAllNullTuple
 ExecStoreHeapTuple
 ExecStoreMinimalTuple
+ExecStorePinnedBufferHeapTuple
 ExecStoreVirtualTuple
 ExecTypeFromTL
 ExecutorFinish_hook
@@ -404,6 +414,7 @@ F_JSON_BUILD_OBJECT_ANY
 F_LENGTH_BPCHAR
 F_LENGTH_TEXT
 F_OCTET_LENGTH_TEXT
+F_OIDEQ
 F_PERCENTILE_CONT_FLOAT8_FLOAT8
 F_PERCENTILE_DISC_FLOAT8_ANYELEMENT
 F_RANGE_CONTAINED_BY
@@ -496,6 +507,7 @@ GetOldestNonRemovableTransactionId
 GetOuterUserId
 GetSQLCurrentDate
 GetSessionUserId
+GetTempTablespaces
 GetTopFullTransactionId
 GetTopFullTransactionIdIfAny
 GetTopTransactionId
@@ -535,8 +547,11 @@ HeapTupleHeaderGetCmin
 HistoricSnapshotActive
 HotStandbyState
 INDEXRELID
+INDEX_ALT_TID_MASK
 INDEX_ATTR_BITMAP_IDENTITY_KEY
 INDEX_MAX_KEYS
+INDEX_NULL_MASK
+INDEX_SIZE_MASK
 INDEX_VAR
 INETOID
 INFO
@@ -556,6 +571,7 @@ IS_NOT_UNKNOWN
 IS_NULL
 IS_TRUE
 IS_UNKNOWN
+IncrBufferRefCount
 IncrementVarSublevelsUp
 IncrementalSort
 IncrementalSortPath
@@ -600,6 +616,7 @@ InvalidBlockNumber
 InvalidMultiXactId
 InvalidOid
 InvalidStrategy
+InvalidSubTransactionId
 InvalidXLogRecPtr
 IsBinaryCoercible
 IsBinaryUpgrade
@@ -665,6 +682,7 @@ LOCKTAG_ADVISORY
 LOCKTAG_PAGE
 LOCKTAG_RELATION_EXTEND
 LOG
+LP_DEAD
 LP_NORMAL
 LWLock
 LWLockAcquire
@@ -702,6 +720,7 @@ MACADDR8OID
 MACADDROID
 MAIN_FORKNUM
 MAXIMUM_ALIGNOF
+MAXPGPATH
 MAX_GENERIC_XLOG_PAGES
 MCXT_ALLOC_HUGE
 MCXT_ALLOC_NO_OOM
@@ -722,6 +741,7 @@ MemoryContextAllocAligned
 MemoryContextAllocExtended
 MemoryContextAllocZero
 MemoryContextCallback
+MemoryContextData
 MemoryContextDelete
 MemoryContextDeleteChildren
 MemoryContextGetParent
@@ -861,6 +881,9 @@ PVC_INCLUDE_WINDOWFUNCS
 PVC_RECURSE_AGGREGATES
 PVC_RECURSE_PLACEHOLDERS
 PVC_RECURSE_WINDOWFUNCS
+P_FIRSTKEY
+P_HIKEY
+P_NONE
 Page
 PageGetFreeSpace
 PageHeaderData
@@ -887,6 +910,8 @@ PartitionedRelPruneInfo
 Path
 PathKey
 PathTarget
+PgStat_TableCounts
+PgStat_TableStatus
 PlaceHolderInfo
 PlaceHolderVar
 Plan
@@ -894,6 +919,7 @@ PlanState
 PlannedStmt
 PlannerGlobal
 PlannerInfo
+PlannerParamItem
 Pointer
 PopActiveSnapshot
 PredicateLockRelation
@@ -1022,6 +1048,7 @@ RelationGetIndexPredicate
 RelationGetIndexScan
 RelationGetNumberOfBlocksInFork
 RelationIdGetRelation
+RelationRelationId
 RelationTruncate
 ReleaseBuffer
 ReleaseCurrentSubTransaction
@@ -1229,6 +1256,7 @@ TableSampleClause
 TableScanDesc
 TableScanDescData
 TargetEntry
+TempTablespacePath
 TerminateBackgroundWorker
 TidPath
 TidRangePath
@@ -1382,6 +1410,7 @@ XactReadOnly
 XidInMVCCSnapshot
 XmlExpr
 _PG_init
+_bt_get_endpoint
 aclcheck_error
 addRTEPermissionInfo
 add_column_to_pathtarget
@@ -1516,6 +1545,7 @@ cpu_index_tuple_cost
 cpu_operator_cost
 cpu_tuple_cost
 create_agg_path
+create_bitmap_heap_path
 create_empty_pathtarget
 create_gather_path
 create_index_path
@@ -1632,6 +1662,7 @@ find_join_rel
 find_nonnullable_vars
 find_option
 fix_opfuncids
+flatCopyTargetEntry
 float4
 float4in
 float4pl
@@ -1762,6 +1793,7 @@ heap_free_minimal_tuple
 heap_freetuple
 heap_get_root_tuples
 heap_getsysattr
+heap_hot_search_buffer
 heap_setscanlimits
 heap_tuple_from_minimal_tuple
 hot_standby_feedback
@@ -1903,6 +1935,7 @@ max_worker_processes
 min_parallel_table_scan_size
 months
 negate_clause
+nocache_index_getattr
 nocachegetattr
 nodeToString
 now
@@ -2119,6 +2152,7 @@ tlist_member
 toast_datum_size
 toast_get_compression_id
 toast_raw_datum_size
+truncate_useless_pathkeys
 try_index_open
 try_relation_open
 try_table_open

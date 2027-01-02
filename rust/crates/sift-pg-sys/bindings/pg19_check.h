@@ -1452,6 +1452,12 @@ AT(shm_toc_estimator, number_of_keys, 8)
 SIZE(MultiXactMember, 8)
 AT(MultiXactMember, xid, 0)
 AT(MultiXactMember, status, 4)
+SIZE(BTPageOpaqueData, 16)
+AT(BTPageOpaqueData, btpo_prev, 0)
+AT(BTPageOpaqueData, btpo_next, 4)
+AT(BTPageOpaqueData, btpo_level, 8)
+AT(BTPageOpaqueData, btpo_flags, 12)
+AT(BTPageOpaqueData, btpo_cycleid, 14)
 SIZE(BackgroundWorker, 1472)
 AT(BackgroundWorker, bgw_name, 0)
 AT(BackgroundWorker, bgw_type, 96)
@@ -2689,6 +2695,10 @@ AT(PlaceHolderInfo, ph_eval_at, 16)
 AT(PlaceHolderInfo, ph_lateral, 24)
 AT(PlaceHolderInfo, ph_needed, 32)
 AT(PlaceHolderInfo, ph_width, 40)
+SIZE(PlannerParamItem, 24)
+AT(PlannerParamItem, type, 0)
+AT(PlannerParamItem, item, 8)
+AT(PlannerParamItem, paramId, 16)
 SIZE(SemiAntiJoinFactors, 16)
 AT(SemiAntiJoinFactors, outer_match_frac, 0)
 AT(SemiAntiJoinFactors, match_count, 8)
@@ -2869,6 +2879,19 @@ AT(QueryDesc, estate, 80)
 AT(QueryDesc, planstate, 88)
 AT(QueryDesc, already_executed, 96)
 AT(QueryDesc, query_instr, 104)
+SIZE(MemoryContextData, 80)
+AT(MemoryContextData, type, 0)
+AT(MemoryContextData, isReset, 4)
+AT(MemoryContextData, allowInCritSection, 5)
+AT(MemoryContextData, mem_allocated, 8)
+AT(MemoryContextData, methods, 16)
+AT(MemoryContextData, parent, 24)
+AT(MemoryContextData, firstchild, 32)
+AT(MemoryContextData, prevchild, 40)
+AT(MemoryContextData, nextchild, 48)
+AT(MemoryContextData, name, 56)
+AT(MemoryContextData, ident, 64)
+AT(MemoryContextData, reset_cbs, 72)
 SIZE(instr_time, 8)
 AT(instr_time, ticks, 0)
 SIZE(BufferUsage, 128)
@@ -3058,6 +3081,27 @@ AT(LOCKTAG, locktag_field3, 8)
 AT(LOCKTAG, locktag_field4, 12)
 AT(LOCKTAG, locktag_type, 14)
 AT(LOCKTAG, locktag_lockmethodid, 15)
+SIZE(PgStat_TableCounts, 112)
+AT(PgStat_TableCounts, numscans, 0)
+AT(PgStat_TableCounts, tuples_returned, 8)
+AT(PgStat_TableCounts, tuples_fetched, 16)
+AT(PgStat_TableCounts, tuples_inserted, 24)
+AT(PgStat_TableCounts, tuples_updated, 32)
+AT(PgStat_TableCounts, tuples_deleted, 40)
+AT(PgStat_TableCounts, tuples_hot_updated, 48)
+AT(PgStat_TableCounts, tuples_newpage_updated, 56)
+AT(PgStat_TableCounts, truncdropped, 64)
+AT(PgStat_TableCounts, delta_live_tuples, 72)
+AT(PgStat_TableCounts, delta_dead_tuples, 80)
+AT(PgStat_TableCounts, changed_tuples, 88)
+AT(PgStat_TableCounts, blocks_fetched, 96)
+AT(PgStat_TableCounts, blocks_hit, 104)
+SIZE(PgStat_TableStatus, 136)
+AT(PgStat_TableStatus, id, 0)
+AT(PgStat_TableStatus, shared, 4)
+AT(PgStat_TableStatus, trans, 8)
+AT(PgStat_TableStatus, counts, 16)
+AT(PgStat_TableStatus, relation, 128)
 SIZE(PgStat_StatTabEntry, 224)
 AT(PgStat_StatTabEntry, numscans, 0)
 AT(PgStat_StatTabEntry, lastscan, 8)
@@ -3588,6 +3632,7 @@ VALUE(T_PlaceHolderVar, 321)
 VALUE(T_SpecialJoinInfo, 322)
 VALUE(T_AppendRelInfo, 324)
 VALUE(T_PlaceHolderInfo, 326)
+VALUE(T_PlannerParamItem, 330)
 VALUE(T_PlannedStmt, 334)
 VALUE(T_Result, 335)
 VALUE(T_ModifyTable, 337)
@@ -3881,6 +3926,9 @@ VALUE(AccessExclusiveLock, 8)
 #ifdef AccessShareLock
 VALUE(AccessShareLock, 1)
 #endif
+#ifdef Anum_pg_class_oid
+VALUE(Anum_pg_class_oid, 1)
+#endif
 #ifdef Anum_pg_constraint_confkey
 VALUE(Anum_pg_constraint_confkey, 22)
 #endif
@@ -3947,6 +3995,9 @@ VALUE(BTEQUALIMAGE_PROC, 4)
 #ifdef BTEqualStrategyNumber
 VALUE(BTEqualStrategyNumber, 3)
 #endif
+#ifdef BTGreaterEqualStrategyNumber
+VALUE(BTGreaterEqualStrategyNumber, 4)
+#endif
 #ifdef BTGreaterStrategyNumber
 VALUE(BTGreaterStrategyNumber, 5)
 #endif
@@ -3956,8 +4007,23 @@ VALUE(BTLessStrategyNumber, 1)
 #ifdef BTORDER_PROC
 VALUE(BTORDER_PROC, 1)
 #endif
+#ifdef BTP_DELETED
+VALUE(BTP_DELETED, 4)
+#endif
+#ifdef BTP_HALF_DEAD
+VALUE(BTP_HALF_DEAD, 16)
+#endif
+#ifdef BTP_LEAF
+VALUE(BTP_LEAF, 1)
+#endif
 #ifdef BTREE_AM_OID
 VALUE(BTREE_AM_OID, 403)
+#endif
+#ifdef BT_IS_POSTING
+VALUE(BT_IS_POSTING, 8192)
+#endif
+#ifdef BT_OFFSET_MASK
+VALUE(BT_OFFSET_MASK, 4095)
 #endif
 #ifdef BYTEAOID
 VALUE(BYTEAOID, 17)
@@ -3979,6 +4045,9 @@ VALUE(CONSTRAINT_UNIQUE, 117)
 #endif
 #ifdef C_COLLATION_OID
 VALUE(C_COLLATION_OID, 950)
+#endif
+#ifdef ClassOidIndexId
+VALUE(ClassOidIndexId, 2662)
 #endif
 #ifdef ConstraintRelationId
 VALUE(ConstraintRelationId, 2606)
@@ -4420,8 +4489,17 @@ VALUE(HEAP_XMAX_INVALID, 2048)
 #ifdef HTEqualStrategyNumber
 VALUE(HTEqualStrategyNumber, 1)
 #endif
+#ifdef INDEX_ALT_TID_MASK
+VALUE(INDEX_ALT_TID_MASK, 8192)
+#endif
 #ifdef INDEX_MAX_KEYS
 VALUE(INDEX_MAX_KEYS, 32)
+#endif
+#ifdef INDEX_NULL_MASK
+VALUE(INDEX_NULL_MASK, 32768)
+#endif
+#ifdef INDEX_SIZE_MASK
+VALUE(INDEX_SIZE_MASK, 8191)
 #endif
 #ifdef INDEX_VAR
 VALUE(INDEX_VAR, -3)
@@ -4474,6 +4552,9 @@ VALUE(InvalidOid, 0)
 #ifdef InvalidStrategy
 VALUE(InvalidStrategy, 0)
 #endif
+#ifdef InvalidSubTransactionId
+VALUE(InvalidSubTransactionId, 0)
+#endif
 #ifdef InvalidXLogRecPtr
 VALUE(InvalidXLogRecPtr, 0)
 #endif
@@ -4501,6 +4582,9 @@ VALUE(LOCKTAG_RELATION_EXTEND, 1)
 #ifdef LOG
 VALUE(LOG, 15)
 #endif
+#ifdef LP_DEAD
+VALUE(LP_DEAD, 3)
+#endif
 #ifdef LP_NORMAL
 VALUE(LP_NORMAL, 1)
 #endif
@@ -4512,6 +4596,9 @@ VALUE(MACADDROID, 829)
 #endif
 #ifdef MAXIMUM_ALIGNOF
 VALUE(MAXIMUM_ALIGNOF, 8)
+#endif
+#ifdef MAXPGPATH
+VALUE(MAXPGPATH, 1024)
 #endif
 #ifdef MAX_GENERIC_XLOG_PAGES
 VALUE(MAX_GENERIC_XLOG_PAGES, 4)
@@ -4687,6 +4774,15 @@ VALUE(PVC_RECURSE_PLACEHOLDERS, 32)
 #ifdef PVC_RECURSE_WINDOWFUNCS
 VALUE(PVC_RECURSE_WINDOWFUNCS, 8)
 #endif
+#ifdef P_FIRSTKEY
+VALUE(P_FIRSTKEY, 2)
+#endif
+#ifdef P_HIKEY
+VALUE(P_HIKEY, 1)
+#endif
+#ifdef P_NONE
+VALUE(P_NONE, 0)
+#endif
 #ifdef QTW_DONT_COPY_QUERY
 VALUE(QTW_DONT_COPY_QUERY, 64)
 #endif
@@ -4793,6 +4889,9 @@ VALUE(RM_EXPERIMENTAL_ID, 128)
 VALUE(RM_GENERIC_ID, 20)
 #ifdef ROLE_PG_READ_ALL_STATS
 VALUE(ROLE_PG_READ_ALL_STATS, 3375)
+#endif
+#ifdef RelationRelationId
+VALUE(RelationRelationId, 1259)
 #endif
 #ifdef RowExclusiveLock
 VALUE(RowExclusiveLock, 3)

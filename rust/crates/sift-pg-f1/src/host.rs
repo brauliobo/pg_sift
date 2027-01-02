@@ -385,4 +385,18 @@ rs_unsafe fn sift_meta_peek_format_major(rel: *mut HostRel) -> u16;
 c_unsafe fn sift_vis_count(heap: *mut HostRel, nblocks: u32, visible: *mut u32, clean: *mut u32);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_list_lookup_format1(index: *mut HostRel);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn agg_rel_security_ok(root: Option<PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>>, rel: Option<PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>>) -> bool;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn agg_unplanned_node_may_raise(node: Option<PgRef<'_, sift_pg_base::sys::pg::Node>>) -> bool;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_default_btree_opclass(type_oid: u32) -> u32;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_mem_assert_within(t_ptr: *mut sift_abi::HostMemTracker);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_meta_peek_format(rel: *mut HostRel) -> sift_host::engine_abi_types::CMetaPeek;
+#[cfg(feature = "host-pg")]
+rs_safe fn sift_scope_specs(ix: &HostRel) -> *mut sift_abi::handles::SiftScopeSpecs;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_wt_release(wt: *mut HostWriteTarget, ext: *mut c_void, n: i32);
 }

@@ -921,6 +921,20 @@ pub unsafe fn index_scan_set_instrument(iscan: pg::IndexScanDesc, ps: *mut pg::P
     }
 }
 
+/// Increments `iscan->instrument->nsearches` when present (PG 18/19; no-op on PG 17).
+pub unsafe fn index_scan_count_search(iscan: pg::IndexScanDesc) {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        if !iscan.is_null() && !(*iscan).instrument.is_null() {
+            (*(*iscan).instrument).nsearches += 1;
+        }
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let _ = iscan;
+    }
+}
+
 /// Converts a PostgreSQL `Numeric` to `i64` without throwing, returning `(value, failed)`.
 pub unsafe fn numeric_int8(num: pg::Numeric) -> (i64, bool) {
     #[cfg(feature = "pg19")]

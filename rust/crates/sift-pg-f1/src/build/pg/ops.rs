@@ -304,8 +304,7 @@ pub(crate) fn colb_scan_report(index: &HostRel, acc: &sift_abi::handles::ColScan
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1a1_cb(
+pub fn sift_rs_f1a1_cb(
     id: u32,
     a: Option<PgRef<'_, c_void>>,
     b: Option<PgRef<'_, c_void>>,
@@ -332,8 +331,7 @@ pub extern "C" fn sift_rs_f1a1_cb(
         }
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1a1_cb_try(
+pub fn sift_rs_f1a1_cb_try(
     id: u32,
     a: Option<PgRef<'_, c_void>>,
     b: Option<PgRef<'_, c_void>>,

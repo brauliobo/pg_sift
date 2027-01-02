@@ -49,16 +49,16 @@ pub struct SiftOrdBoundC {
 sift_pg_base::from_zeros!(SiftOrdBoundC);
 #[repr(C)]
 #[derive(Debug)]
-struct ColScanOpaqueC {
-    hdr_ops: *const c_void,
-    cxt: *mut HostMemCtx,
-    batch: *mut HostMemCtx,
-    scx: *mut HostMemCtx,
-    want: *mut c_void,
-    project: bool,
-    ordered: bool,
-    ordpair: bool,
-    state: *mut c_void,
+pub(crate) struct ColScanOpaqueC {
+    pub(crate) hdr_ops: *const c_void,
+    pub(crate) cxt: *mut HostMemCtx,
+    pub(crate) batch: *mut HostMemCtx,
+    pub(crate) scx: *mut HostMemCtx,
+    pub(crate) want: *mut c_void,
+    pub(crate) project: bool,
+    pub(crate) ordered: bool,
+    pub(crate) ordpair: bool,
+    pub(crate) state: *mut c_void,
 }
 
 #[derive(Debug)]

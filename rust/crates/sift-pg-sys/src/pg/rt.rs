@@ -1,8 +1,8 @@
 use super::{
     AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, BufFile, Buffer, BufferUsage,
     BulkWriteBuffer, BulkWriteState, Datum, ExplainState, FmgrInfo, ForkNumber, FunctionCallInfo, HeapTuple,
-    HeapTupleHeader, ItemPointer, JsonTypeCategory, JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List,
-    ListCell, LockData, NameData, Node, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber, RangeVar,
+    HeapTupleHeader, JsonTypeCategory, JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell,
+    LockData, NameData, Node, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber, RangeVar,
     ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
     Sharedsort, Size, Snapshot, TableScanDesc, TransactionId, Trigger, TupleDesc, WalUsage, XLogRecPtr, XactCallback,
     dsm_handle, dsm_segment,
@@ -17,7 +17,6 @@ pub const SECURITY_RESTRICTED_OPERATION: c_int = 0x0002;
 pub const IndexRelationId: Oid = 2610;
 pub const Anum_pg_index_indrelid: AttrNumber = 2;
 pub const IndexIndrelidIndexId: Oid = 2678;
-pub const RelationRelationId: Oid = 1259;
 pub const ERRCODE_WARNING: c_int = 64;
 pub const ERRCODE_OUT_OF_MEMORY: c_int = 8389;
 pub const ERRCODE_NULL_VALUE_NOT_ALLOWED: c_int = 0x0400_0082;
@@ -280,15 +279,6 @@ unsafe extern "C-unwind" {
         overhead_bytes_per_tuple: Size,
         usable_bytes_per_page: Size,
     );
-    pub fn heap_hot_search_buffer(
-        tid: ItemPointer,
-        relation: Relation,
-        buffer: Buffer,
-        snapshot: Snapshot,
-        heapTuple: HeapTuple,
-        all_dead: *mut bool,
-        first_call: bool,
-    ) -> bool;
     pub fn json_categorize_type(typoid: Oid, is_jsonb: bool, tcategory: *mut JsonTypeCategory, outfuncoid: *mut Oid);
     pub fn get_fn_expr_variadic(flinfo: *mut FmgrInfo) -> bool;
     pub fn extract_variadic_args(

@@ -320,6 +320,13 @@ pg_services! {
         let mut scale = 0;
         types::sift_col_numeric_scale(Some(att), Some(&mut scale)).then_some(scale)
     },
+    agg_rel_security_ok: |root, rel| sift_pg_agg_plan::ile::safety::agg_rel_security_ok(root, rel),
+    agg_unplanned_node_may_raise: |node| sift_pg_agg_plan::ile::safety::agg_unplanned_node_may_raise(node),
+    sift_default_btree_opclass: |t| sift_pg_runtime::crt::host::misc::sift_default_btree_opclass(t),
+    sift_mem_assert_within: |t| sift_pg_runtime::crt::test::mem_leak::sift_mem_assert_within(t),
+    sift_meta_peek_format: |r| sift_pg_runtime::crt::host::io_meta::sift_meta_peek_format(r),
+    sift_scope_specs: |ix| sift_pg_agg_plan::plan::pb::exports::sift_scope_specs(ix),
+    sift_wt_release: |wt, ext, n| sift_pg_runtime::crt::host::io_stream::sift_wt_release(wt, ext.cast(), n),
 }
 pub fn register() {
     register_host(&TABLE);

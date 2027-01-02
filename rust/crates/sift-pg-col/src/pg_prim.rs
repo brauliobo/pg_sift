@@ -150,8 +150,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_mem_budget_bytes(kind: c_int, npart: c_int, div: c_int) -> usize;
-    fn sift_wt_begin(index: &HostRel, mode: c_int) -> *mut sift_abi::HostWriteTarget;
-    fn sift_wt_finish(wt: *mut sift_abi::HostWriteTarget);
+    pub fn sift_wt_begin(index: &HostRel, mode: c_int) -> *mut sift_abi::HostWriteTarget;
+    pub fn sift_wt_finish(wt: *mut sift_abi::HostWriteTarget);
 }
 
 sift_pg_base::pg_try_status_fns! {
