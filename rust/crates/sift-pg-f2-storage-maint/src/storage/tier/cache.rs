@@ -106,14 +106,17 @@ impl Via<'_> {
     }
 }
 
-pub unsafe extern "C" fn sift_tier_cache_prime(
-    cache: *mut TierCache,
-    be: *mut crate::f2::storage::tier::io::CTierBackend,
-    keys: *const *const c_char,
-    refs: *const SiftTierPartRefC,
+pub extern "C" fn sift_tier_cache_prime(
+    cache: Option<&mut TierCache>,
+    be: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::f2::storage::tier::io::CTierBackend>>,
+    keys: Option<sift_pg_base::pg::borrow::PgRef<'_, *const c_char>>,
+    refs: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTierPartRefC>>,
     n: c_int,
     err: &mut SiftTierErrC,
 ) -> c_int {
+    use sift_pg_base::pg::borrow::PgRefOpt;
+    let cache = cache.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+    let (be, keys, refs) = (be.as_ptr(), keys.as_ptr().cast_const(), refs.as_ptr().cast_const());
     // SAFETY: the caller passes the open cache and store of one policy, and `n` keys and references.
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {

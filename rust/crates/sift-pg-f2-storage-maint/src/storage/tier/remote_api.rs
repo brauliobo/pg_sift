@@ -19,6 +19,7 @@ use sift_abi::HostRel;
 use sift_abi::ffi::CByteRange;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 #[derive(Debug)]
 pub struct SiftTierPfTableStepArgs<'a> {
@@ -36,32 +37,37 @@ pub fn sift_tier_pf_table_step(args: SiftTierPfTableStepArgs<'_>, wanted: impl F
     }
 }
 
-pub unsafe extern "C" fn sift_tier_check_object(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    rref: *const SiftTierPartRefC,
+pub extern "C" fn sift_tier_check_object(
+    be: Option<PgRef<'_, CTierBackend>>,
+    key: Option<PgRef<'_, c_char>>,
+    rref: Option<&SiftTierPartRefC>,
     err: &mut SiftTierErrC,
 ) -> c_int {
+    let Some(rref) = rref else { return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG };
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            if let Some(mut store) = Store::borrow(sift_pg_base::pg::borrow::PgRef::from_raw(be)) {
-                *rc = sift_rs_tier_check_object(&mut store, sift_pg_base::guard::cstr_or_empty(key), &*rref, err)?;
+            if let Some(mut store) = Store::borrow(be) {
+                *rc =
+                    sift_rs_tier_check_object(&mut store, sift_pg_base::guard::cstr_or_empty(key.as_ptr()), rref, err)?;
             }
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_tier_remote_open(
-    via: *const CTierVia,
-    key: *const c_char,
-    rref: *const SiftTierPartRefC,
-    out: *mut *mut CTierRemote,
+pub extern "C" fn sift_tier_remote_open(
+    via: Option<&CTierVia>,
+    key: Option<PgRef<'_, c_char>>,
+    rref: Option<&SiftTierPartRefC>,
+    out: Option<&mut *mut CTierRemote>,
     err: &mut SiftTierErrC,
 ) -> c_int {
+    let (Some(via), Some(rref), Some(out)) = (via, rref, out) else {
+        return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG;
+    };
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
             *out = ptr::null_mut();
-            match sift_rs_tier_remote_open(&*via, sift_pg_base::guard::cstr_or_empty(key), &*rref, err)? {
+            match sift_rs_tier_remote_open(via, sift_pg_base::guard::cstr_or_empty(key.as_ptr()), rref, err)? {
                 Ok(remote) => *out = remote.into_raw(),
                 Err(status) => *rc = status,
             }
@@ -69,35 +75,37 @@ pub unsafe extern "C" fn sift_tier_remote_open(
         })
     }
 }
-pub unsafe extern "C" fn sift_tier_remote_read(
-    via: *const CTierVia,
-    r: *mut CTierRemote,
+pub extern "C" fn sift_tier_remote_read(
+    via: Option<&CTierVia>,
+    r: Option<&mut CTierRemote>,
     off: u64,
     len: u64,
-    dst: *mut u8,
+    dst: Option<PgRef<'_, u8>>,
     err: &mut SiftTierErrC,
 ) -> c_int {
+    let (Some(via), Some(r)) = (via, r) else { return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG };
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            *rc = remote_read_impl(&*via, &mut *r, off, opt_slice_mut(dst, len as usize), err)?;
+            *rc = remote_read_impl(via, r, off, opt_slice_mut(dst.as_ptr(), len as usize), err)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_tier_remote_read_ranges(
-    via: *const CTierVia,
-    r: *mut CTierRemote,
-    reqs: *const CByteRange,
+pub extern "C" fn sift_tier_remote_read_ranges(
+    via: Option<&CTierVia>,
+    r: Option<&mut CTierRemote>,
+    reqs: Option<PgRef<'_, CByteRange>>,
     nreqs: c_int,
-    dst: *mut c_char,
+    dst: Option<PgRef<'_, c_char>>,
     err: &mut SiftTierErrC,
 ) -> c_int {
+    let (Some(via), Some(r)) = (via, r) else { return sift_f2_wire::tier_core_wire_types::SIFT_TIER_E_ARG };
     unsafe {
         sift_tier_phase_visit(6);
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            let ranges = sift_pg_base::guard::opt_slice(reqs, nreqs.max(0) as usize);
+            let ranges = sift_pg_base::guard::opt_slice(reqs.as_ptr(), nreqs.max(0) as usize);
             let size = ranges.iter().map(super::remote_batch::slot_of).map(|s| s.end).max().unwrap_or(0);
-            *rc = sift_rs_tier_remote_read_ranges(&*via, &mut *r, ranges, opt_slice_mut(dst.cast(), size), err)?;
+            *rc = sift_rs_tier_remote_read_ranges(via, r, ranges, opt_slice_mut(dst.as_ptr().cast(), size), err)?;
             Ok(())
         })
     }

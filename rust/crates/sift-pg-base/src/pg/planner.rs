@@ -242,11 +242,6 @@ pub fn deconstruct(array: PgRef<'_, sys::ArrayType>) -> Result<ArrayValues, Sift
 pub unsafe fn array_values(value: sys::Datum) -> Result<ArrayValues, SiftError> {
     unsafe { deconstruct(live(guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value)))?)?) }
 }
-
-pub fn array_len(array: PgRef<'_, sys::ArrayType>) -> Result<i32, SiftError> {
-    // SAFETY: the dimensions of an array follow its header.
-    Ok(pg_guard!(ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast()))?)
-}
 /// How many distinct values the statistics give; 0 when they are needed and absent, or only a default.
 pub fn known_distinct_values(root: Root<'_>, expr: PgRef<'_, Node>, analyzed: bool) -> Result<f64, SiftError> {
     distinct_values(root, expr, analyzed).map(|(values, default)| if default { 0.0 } else { values })
@@ -279,6 +274,8 @@ pub fn eval_cost(root: Root<'_>, clause: PgRef<'_, Node>) -> Result<(f64, f64), 
     })?)
 }
 pg_reads! {
+    pub fn array_len(array: PgRef<'_, sys::ArrayType>) -> i32 =
+        ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast());
     pub fn is_volatile(expr: Option<PgRef<'_, Node>>) -> bool = contain_volatile_functions(raw_node(expr));
     pub fn has_subplans(expr: Option<PgRef<'_, Node>>) -> bool = contain_subplans(raw_node(expr));
     pub fn has_children(relid: u32) -> bool = has_subclass(relid);

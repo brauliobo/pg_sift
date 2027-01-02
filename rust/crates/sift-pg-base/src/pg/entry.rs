@@ -374,8 +374,7 @@ fn settle(result: Result<(), PgError>, frame: &mut CSiftFfiFrame) {
 #[cold]
 fn panic_error(payload: Box<dyn core::any::Any + Send>) -> PgError {
     let mut buf = sift_abi::SiftErrBuf::zero();
-    // SAFETY: the buffer is local and writable.
-    let status = unsafe { crate::guard::report_panic(&raw mut buf, payload) };
+    let status = crate::guard::report_panic(Some(&mut buf), payload);
     crate::guard::err_from_buf(status, &buf).into()
 }
 

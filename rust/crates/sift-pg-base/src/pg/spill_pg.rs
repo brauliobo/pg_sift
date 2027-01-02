@@ -111,10 +111,8 @@ extern "C-unwind" fn owner_ended(key: Datum) {
 impl SpillFile {
     /// A file for the rest of the transaction. It survives a subtransaction that rolls back.
     pub fn for_transaction() -> Result<Self, SiftError> {
-        // SAFETY: read on the backend thread, which alone changes it.
-        let owner = unsafe { TopTransactionResourceOwner };
-        // SAFETY: `owned_by` runs this in a transaction.
-        Self::owned_by(owner, BUFFER, || unsafe { BufFileCreateTemp(false) })
+        // SAFETY: read on the backend thread, and `owned_by` runs this in a transaction.
+        unsafe { Self::owned_by(TopTransactionResourceOwner, BUFFER, || BufFileCreateTemp(false)) }
     }
 
     /// A file for the query or the subtransaction that runs now.
@@ -399,22 +397,17 @@ fn too_short() -> SiftError {
 impl Drop for SpillFile {
     fn drop(&mut self) {
         let Some(Open { file, owner, memory, unwritten, .. }) = self.take() else { return };
-        // SAFETY: the owner has not ended, so it knows this key and the file is open.
-        let close = || unsafe { BufFileClose(file) };
-        // SAFETY: as above, and only the file used the memory, which goes after it.
-        let memory = unsafe {
+        // SAFETY: the owner has not ended, so it knows this key, the file is open, and only the file used `memory`.
+        unsafe {
+            let close = || BufFileClose(file);
             ResourceOwnerForget(owner, self.key(), &raw const SPILL_FILE.0);
-            PgMemCtx::from_owned(memory)
-        };
-        if unwritten {
-            // The file is of no use any more, so a failure to write its last bytes is not reported.
-            // The resource owner then closes it.
-            drop(guard(close));
-        } else {
-            // Without buffered data PostgreSQL only logs what fails here. No guard: this also runs
-            // while a memory context is reset.
-            close();
+            let memory = PgMemCtx::from_owned(memory);
+            if unwritten {
+                drop(guard(close));
+            } else {
+                close();
+            }
+            drop(memory);
         }
-        drop(memory);
     }
 }

@@ -92,7 +92,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
                 let ok = sift_f2_vac_compact_group(SiftF2VacCompactGroupArgs {
                     rel: rel.as_ptr(),
                     spec,
-                    e,
+                    e: e.map_or(ptr::null(), ptr::from_ref),
                     gens: g.gens,
                     ngens: g.n,
                     action,
@@ -101,7 +101,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
                     scoped,
                     horizon,
                     cut,
-                    cx,
+                    cx: cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
                     res: &mut res,
                     progress: &mut prog,
                 });
@@ -113,7 +113,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
     }
 
     fn post_group_cleanup(&mut self, bytes_out: u64) -> Result<(), SiftError> {
-        let cx = self.0.cx;
+        let cx = self.0.cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
         unsafe {
             pg_try_void(move || {
                 sift_f2_trace_step(1, bytes_out);
@@ -282,7 +282,7 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
         unsafe {
             (*buf.cast::<OwedCompactHdr>()).n = vr.mr.n;
             sift_pg_base::guard::copy_opt(vr.mr.entries.cast::<u8>(), buf.add(size_of::<OwedCompactHdr>()), bytes);
-            let info = vr.info;
+            let info = vr.info.map_or(ptr::null_mut(), |i| ptr::from_ref(i).cast_mut());
             pg_try_void(move || {
                 if !(crate::host::bindings().maint.sift_vacuum_owes)(info, owed_lookup_compact, buf.cast()) {
                     pg_free(buf);
@@ -525,7 +525,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
     }
 
     fn owe_tail(&mut self) -> Result<bool, SiftError> {
-        let info = self.0.info;
+        let info = self.0.info.map_or(ptr::null_mut(), |i| ptr::from_ref(i).cast_mut());
         unsafe { pg_try(move || (crate::host::bindings().maint.sift_vacuum_owes)(info, owed_tail, ptr::null())) }
     }
 
@@ -659,7 +659,7 @@ pub(crate) fn run_fold_high_cd_host(
                     let ok = sift_f2_vac_compact_group(SiftF2VacCompactGroupArgs {
                         rel: rel.as_ptr(),
                         spec,
-                        e,
+                        e: e.map_or(ptr::null(), ptr::from_ref),
                         gens: gen_ptr,
                         ngens: 1,
                         action: SIFT_COMPACT_TRY_JOIN,
@@ -668,13 +668,13 @@ pub(crate) fn run_fold_high_cd_host(
                         scoped,
                         horizon,
                         cut,
-                        cx,
+                        cx: cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
                         res: &mut res,
                         progress: &mut p,
                     });
                     if ok {
                         sift_f2_trace_step(1, res.bytes_out);
-                        sift_f2d_mcxt_reset(cx);
+                        sift_f2d_mcxt_reset(cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr));
                     }
                     (crate::host::bindings().maint.sift_f2_pace_pay)();
                     (ok, res.bytes_out, p)

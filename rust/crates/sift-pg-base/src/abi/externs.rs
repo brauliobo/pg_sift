@@ -4,7 +4,7 @@ unsafe extern "C" {
     pub fn MemoryContextDelete(cx: *mut HostMemCtx);
     pub fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
     pub fn dlclose(handle: *mut c_void) -> c_int;
-    pub fn getpid() -> c_int;
+    pub safe fn getpid() -> c_int;
     pub fn sift_host_current_mcxt() -> *mut HostMemCtx;
     pub fn sift_host_alloc_huge(
         cx: *mut HostMemCtx,

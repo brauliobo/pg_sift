@@ -10,7 +10,14 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: bool, out_buf: *mut c_char, cap: usize) {
+pub extern "C" fn sift_rs_test_transform_log_stats(
+    relid: u32,
+    reset: bool,
+    out_buf: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    cap: usize,
+) {
+    use sift_pg_base::pg::borrow::PgRefOpt;
+    let out_buf = out_buf.as_ptr();
     run_pg_out(None, (), || unsafe {
         let (mut r, mut h, mut w, mut s) = (0u64, 0u64, 0u64, 0u64);
         crate::storage::compact::runner::xform_rcache_api::sift_xform_test_stats_take(
@@ -65,40 +72,39 @@ pub extern "C" fn sift_rs_test_f2_policy(rel: Option<&HostRel>, relid: u32, kind
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
-    rel: *mut HostRel,
+pub extern "C" fn sift_rs_test_f2_claim_route(
+    rel: Option<&HostRel>,
     db: u32,
     relid: u32,
     kind: c_int,
     part_id: u64,
-    key_lo: *const u8,
-    out3: *mut i64,
+    key_lo: Option<&[u8; 40]>,
+    out3: Option<&mut [i64; 3]>,
 ) {
     unsafe {
         unsafe extern "C" {
             static sift_test_manifest_full_reads: u64;
         }
-        run_pg_out(rel.as_ref(), (), || {
+        run_pg_out(rel, (), || {
             let mut claim = CMaintClaim::default();
             claim.db = db;
             claim.rel = relid;
             claim.kind = kind as u32;
             claim.tier = 1; // SIFT_TIER_P1
             claim.part_id = part_id;
-            sift_pg_base::guard::copy_opt(key_lo, claim.part_key.raw.as_mut_ptr(), 40);
+            if let Some(key_lo) = key_lo {
+                claim.part_key.raw = *key_lo;
+            }
             let full = sift_test_manifest_full_reads;
             crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.set(0));
             let cp = &claim;
-            let res = pg_try(move || {
-                crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel.as_ref(), Some(cp))
-            });
+            let res =
+                pg_try(move || crate::storage::compact::runner::vac::maint_api::sift_f2_maint_step(rel, Some(cp)));
             let vis = crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.replace(u64::MAX));
             let step = res?;
-
-            *out3 = i64::from(step);
-            *out3.add(1) = (sift_test_manifest_full_reads - full) as i64;
-            *out3.add(2) = vis as i64;
-
+            if let Some(out3) = out3 {
+                *out3 = [i64::from(step), (sift_test_manifest_full_reads - full) as i64, vis as i64];
+            }
             Ok(())
         });
     }
@@ -129,18 +135,20 @@ pub extern "C" fn sift_rs_test_f2_compact_step(
     })
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
-    rel: *mut HostRel,
+pub extern "C" fn sift_rs_test_f2_maint_enqueue_part(
+    rel: Option<&HostRel>,
     db: u32,
     relid: u32,
     kind: c_int,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: Option<&[u8; 40]>,
     tier: c_int,
 ) -> *const c_char {
+    let Some(rel_ref) = rel else { return ptr::null() };
+    let rel = rel_ref.as_ptr();
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        run_pg_out(rel.as_ref(), ptr::null(), || {
+        run_pg_out(Some(rel_ref), ptr::null(), || {
             if part_id == 0 || !matches!(kind, 1 | 2 | 3 | 11 | 13) {
                 pg_ereport(
                     PG_ERROR,
@@ -153,12 +161,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
-                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
-                    &*rel,
-                    part_id,
-                    key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
-                    &mut *ep,
-                )
+                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(rel_ref, part_id, key_lo, &mut *ep)
             })?;
             if !found {
                 let mut ri = CTierPgOp { rel, ..Default::default() };
@@ -178,10 +181,12 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             req.kind = kind as u32;
             req.tier = tier;
             req.part_id = part_id;
-            sift_pg_base::guard::copy_opt(key_lo, (&raw mut req.part_key).cast::<u8>(), 40);
+            if let Some(key_lo) = key_lo {
+                req.part_key.raw = *key_lo;
+            }
             let rp = &raw const req;
             let enq = pg_try(move || {
-                sift_vac_rel_close_nolock(&*rel);
+                sift_vac_rel_close_nolock(rel_ref);
                 (crate::host::bindings().maint.sift_maint_enqueue_here)(rp)
             })?;
             Ok((crate::host::bindings().crt.sift_maint_enq_name)(enq))

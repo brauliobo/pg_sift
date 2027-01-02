@@ -22,6 +22,14 @@ macro_rules! backend_global {
 }
 
 macro_rules! backend_state {
+    ($(#[$doc:meta])* unsafe $name:ident($($arg:ident: $arg_ty:ty)?) -> $ty:ty, $call:expr) => {
+        $(#[$doc])*
+        pub fn $name($($arg: $arg_ty)?) -> $ty {
+            assert_backend_thread();
+            // SAFETY: backend-thread state read checked above.
+            unsafe { $call }
+        }
+    };
     ($(#[$doc:meta])* $name:ident($($arg:ident: $arg_ty:ty)?) -> $ty:ty, $call:expr) => {
         $(#[$doc])*
         pub fn $name($($arg: $arg_ty)?) -> $ty {
@@ -44,8 +52,8 @@ backend_global!(isolation_level -> i32, XactIsoLevel);
 backend_global!(top_transaction_context -> pg::MemoryContext, TopTransactionContext);
 backend_global!(current_memory_context -> pg::MemoryContext, CurrentMemoryContext);
 
-backend_state!(recovery_in_progress() -> bool, unsafe { pg::RecoveryInProgress() });
-backend_state!(current_command_id() -> u32, unsafe { pg::GetCurrentCommandId(false) });
+backend_state!(unsafe recovery_in_progress() -> bool, pg::RecoveryInProgress());
+backend_state!(unsafe current_command_id() -> u32, pg::GetCurrentCommandId(false));
 backend_state!(current_subxact() -> u32, pg::GetCurrentSubTransactionId());
 backend_state!(in_parallel_mode() -> bool, pg::IsInParallelMode());
 backend_state!(
@@ -55,11 +63,11 @@ backend_state!(
 backend_state!(xid_is_current(xid: u32) -> bool, pg::TransactionIdIsCurrentTransactionId(xid));
 backend_state!(
     /// The next transaction id of the cluster, with its epoch.
-    next_full_xid() -> u64, unsafe { pg::ReadNextFullTransactionId().value }
+    unsafe next_full_xid() -> u64, pg::ReadNextFullTransactionId().value
 );
 backend_state!(
     /// How many transactions of the cluster with an id have ended; other backends change it.
-    completion_count() -> u64, unsafe { (&raw const (*pg::TransamVariables).xactCompletionCount).read_volatile() }
+    unsafe completion_count() -> u64, (&raw const (*pg::TransamVariables).xactCompletionCount).read_volatile()
 );
 
 /// Does a transaction with this id run anywhere in the cluster?

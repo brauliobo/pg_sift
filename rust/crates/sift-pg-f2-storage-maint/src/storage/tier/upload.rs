@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::{SIFT_TIER_CHUNK, sift_r3_tier_single_put_max};
 pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
@@ -16,7 +15,7 @@ use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 pub use sift_f2_tier::wire::RemoteIdxEntry;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
-use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::cstr::from_chars;
 /// C-ABI mirror of `SiftTierIdxLeafCache` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,8 +57,7 @@ impl CTierRemote {
         unsafe { sift_pg_base::guard::opt_slice_mut(self.verified_gen, self.hdr.nranges as usize) }
     }
     pub(crate) fn name(&self) -> &str {
-        // SAFETY: the name is written once, when the part is opened, and ends with a zero byte.
-        unsafe { cstr_or_empty(self.key.as_ptr()) }
+        from_chars(&self.key).to_str().unwrap_or("")
     }
 }
 pub use sift_abi::ffi::CByteRange;
@@ -134,25 +132,23 @@ fn digest_stored(
     sha_out: &mut [u8; SHA256_LEN],
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(len.max(1)) as usize];
-        let mut hasher = Sha256::new();
-        let (mut crc, mut rc) = (0u32, SIFT_TIER_OK);
-        for off in (0..len).step_by(SIFT_TIER_CHUNK as usize) {
-            let n = SIFT_TIER_CHUNK.min(len - off);
-            sift_pg_base::host_result!(sift_host_check_interrupts())?;
-            let chunk = &mut buf[..n as usize];
-            rc = be.read(key, off, chunk, tier_err)?;
-            if rc != SIFT_TIER_OK {
-                break;
-            }
-            hasher.update(chunk);
-            crc = crc32c_extend(crc, chunk);
+    let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(len.max(1)) as usize];
+    let mut hasher = Sha256::new();
+    let (mut crc, mut rc) = (0u32, SIFT_TIER_OK);
+    for off in (0..len).step_by(SIFT_TIER_CHUNK as usize) {
+        let n = SIFT_TIER_CHUNK.min(len - off);
+        sift_pg_base::guard::check_interrupts()?;
+        let chunk = &mut buf[..n as usize];
+        rc = be.read(key, off, chunk, tier_err)?;
+        if rc != SIFT_TIER_OK {
+            break;
         }
-        *sha_out = hasher.finalize();
-        *crc_out = crc;
-        Ok(rc)
+        hasher.update(chunk);
+        crc = crc32c_extend(crc, chunk);
     }
+    *sha_out = hasher.finalize();
+    *crc_out = crc;
+    Ok(rc)
 }
 fn check_stored(
     be: &mut Store<'_>,
@@ -163,62 +159,60 @@ fn check_stored(
     sha: &[u8; SHA256_LEN],
     tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let (rc, info) = be.head(key, tier_err)?;
-        if rc != SIFT_TIER_OK {
-            return Ok(rc);
+    let (rc, info) = be.head(key, tier_err)?;
+    if rc != SIFT_TIER_OK {
+        return Ok(rc);
+    }
+    let put_etag = from_chars(&put_info.etag).to_str().unwrap_or("");
+    let got_etag = from_chars(&info.etag).to_str().unwrap_or("");
+    let etag_diff = !put_etag.is_empty() && !got_etag.is_empty() && put_etag != got_etag;
+    if info.len != obj.hdr.total_len || etag_diff {
+        return Ok(write_tier_err(
+            tier_err,
+            SIFT_TIER_E_MISMATCH,
+            &format!(
+                "the store holds {} bytes (ETag differs: {}), {} were put",
+                info.len,
+                if put_etag != got_etag { "yes" } else { "no" },
+                obj.hdr.total_len
+            ),
+        ));
+    }
+    let src = CTierSrc::from(obj.source());
+    if obj.is_v2 {
+        let rc2 = same_bytes(be, key, &src, obj.root_off, u64::from(obj.root_len), tier_err)?;
+        if rc2 != SIFT_TIER_OK {
+            return Ok(rc2);
         }
-        let put_etag = cstr_or_empty(put_info.etag.as_ptr());
-        let got_etag = cstr_or_empty(info.etag.as_ptr());
-        let etag_diff = !put_etag.is_empty() && !got_etag.is_empty() && put_etag != got_etag;
-        if info.len != obj.hdr.total_len || etag_diff {
+    } else {
+        let rc2 = same_bytes(be, key, &src, 0, size_of::<SiftRemotePartHeaderC>() as u64, tier_err)?;
+        if rc2 != SIFT_TIER_OK {
+            return Ok(rc2);
+        }
+        let rc3 = same_bytes(be, key, &src, obj.hdr.footer_off, obj.tail.len() as u64, tier_err)?;
+        if rc3 != SIFT_TIER_OK {
+            return Ok(rc3);
+        }
+        if let Err(e) = parse_base_tail(&obj.hdr, &obj.tail) {
+            return Ok(parse_error(tier_err, e));
+        }
+    }
+    if be.is_local() {
+        let mut got_crc = 0u32;
+        let mut got_sha = [0u8; SHA256_LEN];
+        let rcd = digest_stored(be, key, obj.hdr.total_len, &mut got_crc, &mut got_sha, tier_err)?;
+        if rcd != SIFT_TIER_OK {
+            return Ok(rcd);
+        }
+        if got_crc != crc || &got_sha != sha {
             return Ok(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_MISMATCH,
-                &format!(
-                    "the store holds {} bytes (ETag differs: {}), {} were put",
-                    info.len,
-                    if put_etag != got_etag { "yes" } else { "no" },
-                    obj.hdr.total_len
-                ),
+                "the object read back does not have the digest of the object put",
             ));
         }
-        let src = CTierSrc::from(obj.source());
-        if obj.is_v2 {
-            let rc2 = same_bytes(be, key, &src, obj.root_off, u64::from(obj.root_len), tier_err)?;
-            if rc2 != SIFT_TIER_OK {
-                return Ok(rc2);
-            }
-        } else {
-            let rc2 = same_bytes(be, key, &src, 0, size_of::<SiftRemotePartHeaderC>() as u64, tier_err)?;
-            if rc2 != SIFT_TIER_OK {
-                return Ok(rc2);
-            }
-            let rc3 = same_bytes(be, key, &src, obj.hdr.footer_off, obj.tail.len() as u64, tier_err)?;
-            if rc3 != SIFT_TIER_OK {
-                return Ok(rc3);
-            }
-            if let Err(e) = parse_base_tail(&obj.hdr, &obj.tail) {
-                return Ok(parse_error(tier_err, e));
-            }
-        }
-        if be.is_local() {
-            let mut got_crc = 0u32;
-            let mut got_sha = [0u8; SHA256_LEN];
-            let rcd = digest_stored(be, key, obj.hdr.total_len, &mut got_crc, &mut got_sha, tier_err)?;
-            if rcd != SIFT_TIER_OK {
-                return Ok(rcd);
-            }
-            if got_crc != crc || &got_sha != sha {
-                return Ok(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_MISMATCH,
-                    "the object read back does not have the digest of the object put",
-                ));
-            }
-        }
-        Ok(SIFT_TIER_OK)
     }
+    Ok(SIFT_TIER_OK)
 }
 fn verify_object(
     be: &mut Store<'_>,
@@ -292,7 +286,7 @@ pub(super) fn sift_rs_tier_upload_opts(
                 tail[12..16].copy_from_slice(&obj.root_crc32c.to_le_bytes());
                 tail[16..24].copy_from_slice(&obj.root_digest.to_le_bytes());
             } else {
-                let es = cstr_or_empty(info.etag.as_ptr()).as_bytes();
+                let es = from_chars(&info.etag).to_bytes();
                 let n = es.len().min(24);
                 tail[..n].copy_from_slice(&es[..n]);
             }

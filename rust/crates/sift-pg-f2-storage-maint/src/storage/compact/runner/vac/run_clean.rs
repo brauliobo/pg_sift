@@ -277,7 +277,7 @@ pub(crate) fn end_run(vr: &RunHostCtx<'_>, meta: &CSiftColMeta, lock_skipped: bo
         let stats = &mut *vr.stats;
         stats.num_pages = sift_f2d_rel_nblocks(vr.rel);
         stats.num_index_tuples = (meta.total_rows - meta.total_dead) as f64;
-        sift_f2_say_vacuum(&*vr.tr, (&*vr.info).message_level, stats.tuples_removed, lock_skipped);
+        sift_f2_say_vacuum(&*vr.tr, vr.info_msg_level(), stats.tuples_removed, lock_skipped);
         sift_f2_trace_end(vr.tr);
         (crate::host::bindings().maint.sift_f2_pace_pay)();
     }
@@ -331,8 +331,8 @@ pub fn sift_f2_vac_fold_high_cd(
             sift_pg_base::guard::opt_slice_mut(gens.cast(), np as usize),
         );
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
-        hctx.e = e;
-        hctx.cx = cx.as_ptr();
+        hctx.e = Some(e);
+        hctx.cx = Some(cx);
         hctx.fold_gens = gens;
         hctx.keep_dead = keep_dead;
         hctx.scoped = n > 0 && (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr());

@@ -334,13 +334,14 @@ impl<R: RelKind> OpenRel<R> {
         oid: u32,
         lock: LockMode,
     ) -> Result<Option<Self>, PgError> {
-        // SAFETY: the functions above take any object id, and raise for one that they refuse.
-        let rel = guard(|| unsafe { with(oid, lock.as_raw()) })?;
-        let Some(rel) = NonNull::new(rel.cast()) else { return Ok(None) };
-        let open = Self { rel, unlock: lock, kind: PhantomData };
-        // SAFETY: `open` holds the relation open, and closes it when the kind is refused.
-        narrow::<R>(unsafe { rel.as_ref() })?;
-        Ok(Some(open))
+        // SAFETY: `with` takes any OID; `open` holds the relation open and closes it when `narrow` refuses.
+        unsafe {
+            let rel = guard(|| with(oid, lock.as_raw()))?;
+            let Some(rel) = NonNull::new(rel.cast()) else { return Ok(None) };
+            let open = Self { rel, unlock: lock, kind: PhantomData };
+            narrow::<R>(rel.as_ref())?;
+            Ok(Some(open))
+        }
     }
 }
 

@@ -265,7 +265,7 @@ fn part_reader<'a>(
     unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part) }
 }
 fn open_part(part: &CSiftPart) -> Result<sift_pg_col::host::types::OpenPart<'_>, SiftError> {
-    unsafe { sift_pg_col::host::types::OpenPart::borrow(part) }
+    Ok(sift_pg_col::host::types::OpenPart::from_non_null(core::ptr::NonNull::from(part)))
 }
 /// Opens a part to read it.
 pub fn part_open_view_rs<'r>(

@@ -104,7 +104,7 @@ impl<'p> RowSorter<'p> {
         write(&mut self.row)?;
         let header = varlena_header(self.row.len())?;
         self.row[..SORT_VARLENA_HEADER].copy_from_slice(&header.to_ne_bytes());
-        // SAFETY: a virtual slot has room for each column. It refers to the row until the sort has copied it.
+        // SAFETY: a virtual slot has room for each column; it refers to the row until the sort copies it.
         unsafe {
             clear(&mut *slot);
             let mut keys = keys.into_iter();
@@ -115,12 +115,11 @@ impl<'p> RowSorter<'p> {
             }
             *(*slot).tts_isnull.add(last) = false;
             *(*slot).tts_values.add(last) = self.row.as_ptr().expose_provenance() as pg::Datum;
+            Ok(guard(|| {
+                pg::ExecStoreVirtualTuple(slot);
+                pg::tuplesort_puttupleslot(state, slot);
+            })?)
         }
-        // SAFETY: the sort runs, and each column of the slot is set.
-        Ok(guard(|| unsafe {
-            pg::ExecStoreVirtualTuple(slot);
-            pg::tuplesort_puttupleslot(state, slot);
-        })?)
     }
 
     /// Sorts the rows. [`next`](Self::next) then gives them back in order.
@@ -137,17 +136,16 @@ impl<'p> RowSorter<'p> {
             return Ok(None);
         }
         let (state, slot, column) = (self.state, self.get, self.keys as c_int + 1);
-        let row = guard(|| {
-            // SAFETY: the sort is done, and the slot has the columns of its rows.
-            unsafe {
+        // SAFETY: the sort is done, the slot has the columns of its rows, and the column is an inline bytea.
+        unsafe {
+            let row = guard(|| {
                 let found = pg::tuplesort_gettupleslot(state, true, false, slot, ptr::null_mut());
                 found.then(|| pg::slot_getattr(slot, column, &mut false))
-            }
-        })?;
-        // SAFETY: the column is a bytea that is neither compressed nor stored elsewhere, in the memory of the sort.
-        Ok(row
-            .and_then(|row| unsafe { super::borrow::PgRef::from_raw(ptr::with_exposed_provenance::<u8>(row as usize)) })
-            .map(inline_bytes))
+            })?;
+            Ok(row
+                .and_then(|row| super::borrow::PgRef::from_raw(ptr::with_exposed_provenance::<u8>(row as usize)))
+                .map(inline_bytes))
+        }
     }
 
     /// The kilobytes of temporary files, or `None` when the rows fit into memory.

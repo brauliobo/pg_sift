@@ -90,7 +90,7 @@ pub unsafe fn run_ffi_raw(
     unsafe {
         let result = match panic::catch_unwind(AssertUnwindSafe(|| call(data))) {
             Ok(result) => result,
-            Err(payload) => return report_panic(err_out, payload),
+            Err(payload) => return report_panic(err_out.as_mut(), payload),
         };
         if result.is_ok() && !kept::any() { SiftStatus::Ok } else { settle_ffi(err_out.as_mut(), result) }
     }
@@ -370,14 +370,9 @@ pub unsafe fn status_out<T>(res: Result<T, SiftError>, out: *mut T, err_out: *mu
 
 pub use crate::pg::error::check_interrupts;
 
-/// # Safety
-/// `err_out` must be null or a valid, writable `SiftErrBuf`.
-#[cold]
-#[inline(never)]
-pub(crate) unsafe fn report_panic(err_out: *mut SiftErrBuf, payload: Box<dyn Any + Send>) -> SiftStatus {
+pub(crate) fn report_panic(err_out: Option<&mut SiftErrBuf>, payload: Box<dyn Any + Send>) -> SiftStatus {
     drop(payload);
-    // SAFETY: the caller upholds the same contract.
-    unsafe { report_last_panic(err_out.as_mut()) }
+    report_last_panic(err_out)
 }
 
 fn report_last_panic(err: Option<&mut SiftErrBuf>) -> SiftStatus {

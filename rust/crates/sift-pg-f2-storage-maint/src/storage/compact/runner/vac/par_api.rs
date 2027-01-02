@@ -87,21 +87,21 @@ pub extern "C" fn sift_vm_dirty_capture(
 pub extern "C" fn sift_vm_dirty_build(ds: Option<&mut sift_abi::handles::SiftVmDirtySet>, heap: Option<&HostRel>) {
     let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
 }
-pub unsafe extern "C" fn sift_maint_par_worker_run(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    queue_p: *mut c_void,
-    window_p: *mut c_void,
+pub extern "C" fn sift_maint_par_worker_run(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    queue_p: Option<PgRef<'_, CMaintQueue>>,
+    window_p: Option<PgRef<'_, CSiftMaintWindow>>,
 ) {
     unsafe {
-        if !heap.is_null() {
+        if let Some(heap) = heap {
             crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(true);
-            (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(heap);
-            sift_maint_par_drain(&*heap, PgRef::from_raw(queue_p.cast()), PgRef::from_raw(window_p.cast()));
-            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(heap);
+            (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(heap.as_ptr());
+            sift_maint_par_drain(heap, queue_p, window_p);
+            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(heap.as_ptr());
             crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(false);
-        } else {
-            sift_maint_par_drain(&*index, PgRef::from_raw(queue_p.cast()), PgRef::from_raw(window_p.cast()));
+        } else if let Some(index) = index {
+            sift_maint_par_drain(index, queue_p, window_p);
         }
     }
 }

@@ -21,7 +21,7 @@ use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::obj::ranges_cover;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 /// Reads bytes of the object and hands them to `verify`; only verified bytes stay in the cache.
 fn read_verified<T>(
     via: &mut Via<'_>,
@@ -70,15 +70,17 @@ fn remote_load_v2(via: &mut Via<'_>, r: &mut CTierRemote, tier_err: &mut SiftTie
         Ok(p) => p,
         Err(rc) => return Ok(rc),
     };
-    let cx = unsafe { pg::context(pg::xact::current_context()) };
-    r.hdr = parsed.header;
-    r.image = cx.alloc_slice(&parsed.image)?.as_mut_ptr();
-    if !parsed.inline_ranges.is_empty() {
-        r.ranges = cx.alloc_slice(&parsed.inline_ranges)?.as_mut_ptr();
-    }
-    if !parsed.root_entries.is_empty() {
-        r.root_entries = cx.alloc_slice(&parsed.root_entries)?.as_mut_ptr();
-    }
+    pg::mcxt::with_current(|cx| -> Result<(), SiftError> {
+        r.hdr = parsed.header;
+        r.image = cx.alloc_slice(&parsed.image)?.as_mut_ptr();
+        if !parsed.inline_ranges.is_empty() {
+            r.ranges = cx.alloc_slice(&parsed.inline_ranges)?.as_mut_ptr();
+        }
+        if !parsed.root_entries.is_empty() {
+            r.root_entries = cx.alloc_slice(&parsed.root_entries)?.as_mut_ptr();
+        }
+        Ok(())
+    })?;
     r.index_levels = parsed.root_meta.index_levels;
     r.root_nentries = parsed.root_meta.nentries;
     if r.index_levels == 0 {
@@ -108,9 +110,9 @@ fn remote_load(via: &mut Via<'_>, r: &mut CTierRemote, tier_err: &mut SiftTierEr
         Err(rc) => return Ok(rc),
     };
     let img_len = r.hdr.header_len as usize;
-    r.image = pg_alloc_cur(img_len, true)?;
-    unsafe {
-        let image = opt_slice_mut(r.image, img_len);
+    let rc_opt = pg::mcxt::with_current(|cx| -> Result<Option<c_int>, SiftError> {
+        let image = cx.alloc_zeroed_slice(img_len)?;
+        r.image = image.as_mut_ptr();
         if let Err(rc) = read_verified(via, r, hdr_sz, image, tier_err, |image, tier_err| {
             if crc32c_extend(0, image) == r.hdr.image_crc32c {
                 return Ok(());
@@ -118,18 +120,22 @@ fn remote_load(via: &mut Via<'_>, r: &mut CTierRemote, tier_err: &mut SiftTierEr
             let msg = format!("the header image of object {} has the wrong checksum", r.name());
             Err(write_tier_err(tier_err, SIFT_TIER_E_CORRUPT, &msg))
         })? {
-            return Ok(rc);
+            return Ok(Some(rc));
         }
         let mut tail = vec![0u8; (r.hdr.total_len - r.hdr.footer_off) as usize];
         let ranges = match read_verified(via, r, r.hdr.footer_off, &mut tail, tier_err, |tail, err| {
             parse_base_tail(&r.hdr, tail).map_err(|e| parse_error(err, e))
         })? {
             Ok(ranges) => ranges,
-            Err(rc) => return Ok(rc),
+            Err(rc) => return Ok(Some(rc)),
         };
         if !ranges.is_empty() {
-            r.ranges = pg::context(pg::xact::current_context()).alloc_slice(&ranges)?.as_mut_ptr();
+            r.ranges = cx.alloc_slice(&ranges)?.as_mut_ptr();
         }
+        Ok(None)
+    })?;
+    if let Some(rc) = rc_opt {
+        return Ok(rc);
     }
     alloc_verified_gen(r)?;
     Ok(SIFT_TIER_OK)

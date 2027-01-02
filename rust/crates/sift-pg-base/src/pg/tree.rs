@@ -342,97 +342,72 @@ unsafe extern "C-unwind" fn collect_child_walker(n: *mut Node, ctx: VoidPtr) -> 
     false
 }
 
-unsafe fn is_const_array(n: *const Node) -> bool {
-    // SAFETY: `n` is a non-null PG `Node`.
-    unsafe {
-        if (*n).type_ != NodeTag::T_ArrayExpr {
-            return false;
+fn is_const_array(n: PgRef<'_, Node>) -> bool {
+    let Some(arr) = n.cast::<sys::ArrayExpr>() else { return false };
+    !arr.multidims() && arr.elements().iter().flatten().all(|elem| elem.tag() == NodeTag::T_Const)
+}
+
+fn collect_rte_fields(rte: PgRef<'_, sys::RangeTblEntry>, flags: c_int, b: &mut ChildBuf<'_>) -> bool {
+    if flags & sys::QTW_EXAMINE_RTES_BEFORE != 0 {
+        b.push(rte.as_ptr().cast());
+    }
+    match rte.rtekind() {
+        RTEKind::RTE_RELATION => b.push(rte.tablesample().map_or(core::ptr::null(), |n| n.as_ptr().cast())),
+        RTEKind::RTE_SUBQUERY => {
+            if flags & sys::QTW_IGNORE_RT_SUBQUERIES == 0 {
+                b.push(rte.subquery().map_or(core::ptr::null(), |n| n.as_ptr().cast()));
+            }
         }
-        let arr = &*n.cast::<sys::ArrayExpr>();
-        if arr.multidims {
-            return false;
+        RTEKind::RTE_JOIN => {
+            if flags & sys::QTW_IGNORE_JOINALIASES == 0 {
+                b.push(rte.joinaliasvars().as_ptr().cast());
+            }
         }
-        for elem in PgListRef::<Node>::from_raw(arr.elements.cast()).iter().flatten() {
-            if (*elem.as_ptr()).type_ != NodeTag::T_Const {
+        RTEKind::RTE_FUNCTION => b.push(rte.functions().as_ptr().cast()),
+        RTEKind::RTE_TABLEFUNC => b.push(rte.tablefunc().map_or(core::ptr::null(), |n| n.as_ptr().cast())),
+        RTEKind::RTE_VALUES => b.push(rte.values_lists().as_ptr().cast()),
+        RTEKind::RTE_CTE | RTEKind::RTE_RESULT => {}
+        k if k.0 == 7 => {} // RTE_NAMEDTUPLESTORE
+        _ => return false,
+    }
+    b.push(rte.security_quals().as_ptr().cast());
+    if flags & sys::QTW_EXAMINE_RTES_AFTER != 0 {
+        b.push(rte.as_ptr().cast());
+    }
+    true
+}
+
+fn collect_query_fields(q: PgRef<'_, sys::Query>, flags: c_int, b: &mut ChildBuf<'_>) -> bool {
+    if q.command_type() != CmdType::CMD_SELECT {
+        return false;
+    }
+    #[cfg(not(feature = "pg17"))]
+    if q.has_group_rte() && flags & sys::QTW_IGNORE_GROUPEXPRS == 0 {
+        return false;
+    }
+    b.push(q.target_list().as_ptr().cast());
+    b.push(q.jointree().map_or(core::ptr::null(), |n| n.as_ptr().cast()));
+    b.push(q.set_operations().map_or(core::ptr::null(), |n| n.as_ptr().cast()));
+    b.push(q.having_qual().map_or(core::ptr::null(), |n| n.as_ptr().cast()));
+    b.push(q.limit_offset().map_or(core::ptr::null(), |n| n.as_ptr().cast()));
+    b.push(q.limit_count().map_or(core::ptr::null(), |n| n.as_ptr().cast()));
+    b.push(q.window_clause().as_ptr().cast());
+    if flags & sys::QTW_EXAMINE_SORTGROUP != 0 {
+        b.push(q.distinct_clause().as_ptr().cast());
+        b.push(q.group_clause().as_ptr().cast());
+        b.push(q.sort_clause().as_ptr().cast());
+    }
+    if flags & sys::QTW_IGNORE_CTE_SUBQUERIES == 0 {
+        b.push(q.cte_list().as_ptr().cast());
+    }
+    if flags & sys::QTW_IGNORE_RANGE_TABLE == 0 {
+        for rte in q.rtable().of::<sys::RangeTblEntry>() {
+            if !collect_rte_fields(rte, flags, b) {
                 return false;
             }
         }
-        true
     }
-}
-
-unsafe fn collect_rte_fields(rte: *const sys::RangeTblEntry, flags: c_int, b: &mut ChildBuf<'_>) -> bool {
-    if rte.is_null() {
-        return true;
-    }
-    // SAFETY: `rte` is a valid PG `RangeTblEntry`.
-    unsafe {
-        let r = &*rte;
-        if flags & sys::QTW_EXAMINE_RTES_BEFORE != 0 {
-            b.push(rte.cast());
-        }
-        match r.rtekind {
-            RTEKind::RTE_RELATION => b.push(r.tablesample.cast()),
-            RTEKind::RTE_SUBQUERY => {
-                if flags & sys::QTW_IGNORE_RT_SUBQUERIES == 0 {
-                    b.push(r.subquery.cast());
-                }
-            }
-            RTEKind::RTE_JOIN => {
-                if flags & sys::QTW_IGNORE_JOINALIASES == 0 {
-                    b.push(r.joinaliasvars.cast());
-                }
-            }
-            RTEKind::RTE_FUNCTION => b.push(r.functions.cast()),
-            RTEKind::RTE_TABLEFUNC => b.push(r.tablefunc.cast()),
-            RTEKind::RTE_VALUES => b.push(r.values_lists.cast()),
-            RTEKind::RTE_CTE | RTEKind::RTE_RESULT => {}
-            k if k.0 == 7 => {} // RTE_NAMEDTUPLESTORE
-            _ => return false,
-        }
-        b.push(r.securityQuals.cast());
-        if flags & sys::QTW_EXAMINE_RTES_AFTER != 0 {
-            b.push(rte.cast());
-        }
-        true
-    }
-}
-
-unsafe fn collect_query_fields(q: *const sys::Query, flags: c_int, b: &mut ChildBuf<'_>) -> bool {
-    // SAFETY: `q` is a valid PG `Query`.
-    unsafe {
-        let q = &*q;
-        if q.commandType != CmdType::CMD_SELECT {
-            return false;
-        }
-        #[cfg(not(feature = "pg17"))]
-        if q.hasGroupRTE && flags & sys::QTW_IGNORE_GROUPEXPRS == 0 {
-            return false;
-        }
-        b.push(q.targetList.cast());
-        b.push(q.jointree.cast());
-        b.push(q.setOperations.cast());
-        b.push(q.havingQual.cast());
-        b.push(q.limitOffset.cast());
-        b.push(q.limitCount.cast());
-        b.push(q.windowClause.cast());
-        if flags & sys::QTW_EXAMINE_SORTGROUP != 0 {
-            b.push(q.distinctClause.cast());
-            b.push(q.groupClause.cast());
-            b.push(q.sortClause.cast());
-        }
-        if flags & sys::QTW_IGNORE_CTE_SUBQUERIES == 0 {
-            b.push(q.cteList.cast());
-        }
-        if flags & sys::QTW_IGNORE_RANGE_TABLE == 0 {
-            for rte in PgListRef::<sys::RangeTblEntry>::from_raw(q.rtable.cast()).iter().flatten() {
-                if !collect_rte_fields(rte.as_ptr(), flags, b) {
-                    return false;
-                }
-            }
-        }
-        true
-    }
+    true
 }
 
 /// Collects direct child pointers of a PG AST node (`kind`: 0=expr, 1=query, 2=rte, 3=rtable) into `buf`.
@@ -444,32 +419,26 @@ pub fn pg_children_into(
     buf: &mut [u64],
 ) -> Result<usize, SiftError> {
     let n: *mut Node = core::ptr::with_exposed_provenance_mut(node as usize);
-    if n.is_null() {
-        return Ok(0);
-    }
-    let mut b = ChildBuf { out: buf, n: 0 };
-    // SAFETY: `n` is a live PG AST node matching `kind`.
+    // SAFETY: `n` is null or a live PG AST node matching `kind`.
     unsafe {
-        let tag = (*n).type_;
+        let Some(node_ref) = PgRef::<Node>::from_raw(n) else {
+            return Ok(0);
+        };
+        let mut b = ChildBuf { out: buf, n: 0 };
+        let tag = node_ref.tag();
         if (kind == 0 && matches!(tag, NodeTag::T_Var | NodeTag::T_Const | NodeTag::T_Param))
-            || (skip_const_list && is_const_array(n))
+            || (skip_const_list && is_const_array(node_ref))
         {
             return Ok(0);
         }
         let fast_ok = if sys::InterruptPending == 0 {
             match kind {
-                1 => collect_query_fields(n.cast(), flags, &mut b),
-                2 => collect_rte_fields(n.cast(), flags, &mut b),
-                3 => {
-                    let mut ok = true;
-                    for rte in PgListRef::<sys::RangeTblEntry>::from_raw(n.cast()).iter().flatten() {
-                        if !collect_rte_fields(rte.as_ptr(), flags, &mut b) {
-                            ok = false;
-                            break;
-                        }
-                    }
-                    ok
-                }
+                1 => node_ref.cast::<sys::Query>().is_some_and(|q| collect_query_fields(q, flags, &mut b)),
+                2 => node_ref.cast::<sys::RangeTblEntry>().is_some_and(|r| collect_rte_fields(r, flags, &mut b)),
+                3 => PgListRef::<sys::RangeTblEntry>::from_raw(n.cast())
+                    .iter()
+                    .flatten()
+                    .all(|rte| collect_rte_fields(rte, flags, &mut b)),
                 _ => false,
             }
         } else {

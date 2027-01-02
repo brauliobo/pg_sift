@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::{LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC,
@@ -252,8 +251,7 @@ impl CFileBe {
             },
         };
         while page.keys.len() < LISTING_CAP {
-            // SAFETY: the call is guarded and takes no argument.
-            unsafe { sift_pg_base::host_result!(sift_host_check_interrupts()) }?;
+            sift_pg_base::guard::check_interrupts()?;
             let name = match entries.next() {
                 None => return Ok(SIFT_TIER_OK),
                 Some(Err(e)) => return Ok(write_tier_err(err, SIFT_TIER_E_IO, &format!("listing {prefix}: {e}"))),

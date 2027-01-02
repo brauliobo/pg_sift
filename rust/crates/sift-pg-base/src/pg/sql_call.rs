@@ -240,12 +240,11 @@ impl<'a> SqlCall<'a> {
     /// The types of the columns of the row that this function is declared to return.
     pub fn row_column_types(&self) -> Result<impl ExactSizeIterator<Item = u32> + '_, SiftError> {
         let mut desc = ptr::null_mut();
-        crate::guard::call_host(|err| {
-            // SAFETY: the call is live, and the function reports its error in `err`.
-            unsafe { server::sift_result_desc(self.as_ptr().cast(), &raw mut desc, err) }
-        })?;
-        // SAFETY: PostgreSQL made the descriptor in the memory of this call.
-        Ok(column_types_ptr(unsafe { &*desc.cast_const().cast() }))
+        // SAFETY: the call is live, and PostgreSQL makes the descriptor in the memory of this call.
+        unsafe {
+            crate::guard::call_host(|err| server::sift_result_desc(self.as_ptr().cast(), &raw mut desc, err))?;
+            Ok(column_types_ptr(&*desc.cast_const().cast()))
+        }
     }
 
     /// The row that this function returns.

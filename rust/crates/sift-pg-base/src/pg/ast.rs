@@ -13,26 +13,21 @@ use super::borrow::{PgCellIter, PgIntList, PgOidList, PgRef, PgRefOpt};
 use super::externs;
 use super::server;
 
-/// Reads the `NodeTag` of a nullable PostgreSQL `Node`, returning `T_Invalid` for null.
-///
-/// # Safety
-/// If non-null, `node` must point to a live PostgreSQL `Node`.
-#[inline(always)]
-pub unsafe fn node_tag(node: *const Node) -> i32 {
-    if node.is_null() {
-        return pg_layout().t_invalid;
-    }
-    // SAFETY: Caller guarantees `node` is a live PostgreSQL `Node`.
-    unsafe { pg_node_tag(node) }
-}
-
-/// Strips outer `RelabelType` wrappers from an expression without FFI hops.
-///
-/// # Safety
-/// If non-null, `expr` must point to a live PostgreSQL `Expr` tree.
-#[inline(always)]
-pub unsafe fn strip_relabel(expr: *mut Expr) -> *mut Expr {
-    unsafe { PgRef::from_raw(expr.cast()) }.and_then(super::exprs::unrelabeled).as_ptr().cast()
+crate::pg_plain_fns! {
+    /// Reads the `NodeTag` of a nullable PostgreSQL `Node`, returning `T_Invalid` for null.
+    pub node_tag(node: *const Node) -> i32 => if node.is_null() { pg_layout().t_invalid } else { pg_node_tag(node) };
+    /// Strips outer `RelabelType` wrappers from an expression without FFI hops.
+    pub strip_relabel(expr: *mut Expr) -> *mut Expr => PgRef::from_raw(expr.cast()).and_then(super::exprs::unrelabeled).as_ptr().cast();
+    /// Iterates over every `i32` element in a PostgreSQL `IntList`.
+    pub list_iter_int(list: *const List) -> PgListIntIter => PgIntList::from_raw(list).iter();
+    /// Iterates over every `Oid` element in a PostgreSQL `OidList`.
+    pub list_iter_oid(list: *const List) -> PgListOidIter => PgOidList::from_raw(list).iter();
+    /// Frees the cells of a PostgreSQL `List` via `list_free()` (no-op for `NIL`).
+    pub list_free(list: *mut List) -> () => if !list.is_null() { externs::list_free(list.cast()); };
+    /// Returns `true` when `bms` is null or has no set bits (zero FFI).
+    pub bms_is_empty(bms: *const Bitmapset) -> bool => pg_bitmap_words(bms).iter().all(|&w| w == 0);
+    /// Structural equality of two PostgreSQL `Node` trees via `equal()`.
+    pub nodes_equal(a: *const Node, b: *const Node) -> bool => server::equal(a.cast(), b.cast());
 }
 
 /// Decoded fields of a PostgreSQL `Var` node (zero-FFI).
@@ -120,50 +115,7 @@ pub unsafe fn list_iter_ptr<T>(list: *const List) -> PgListPtrIter<T> {
 
 pub type PgListIntIter = PgCellIter<'static, i32>;
 pub type PgListOidIter = PgCellIter<'static, u32>;
-
-/// Iterates over every `i32` element in a PostgreSQL `IntList`.
-///
-/// # Safety
-/// `list` must be null (`NIL`) or a live `IntList` for the lifetime of the iterator.
-#[inline(always)]
-pub unsafe fn list_iter_int(list: *const List) -> PgListIntIter {
-    // SAFETY: Caller guarantees `list` is null or a live `IntList`.
-    unsafe { PgIntList::from_raw(list) }.iter()
-}
-
 pub use crate::pg::list::list_oids;
-
-/// Iterates over every `Oid` element in a PostgreSQL `OidList`.
-///
-/// # Safety
-/// `list` must be null (`NIL`) or a live `OidList` for the lifetime of the iterator.
-#[inline(always)]
-pub unsafe fn list_iter_oid(list: *const List) -> PgListOidIter {
-    // SAFETY: Caller guarantees `list` is null or a live `OidList`.
-    unsafe { PgOidList::from_raw(list) }.iter()
-}
-
-/// Frees the cells of a PostgreSQL `List` via `list_free()` (no-op for `NIL`).
-///
-/// # Safety
-/// `list` must be null (`NIL`) or a live PostgreSQL `List` owned by the caller.
-#[inline(always)]
-pub unsafe fn list_free(list: *mut List) {
-    if !list.is_null() {
-        // SAFETY: Caller guarantees `list` is a live PostgreSQL `List`.
-        unsafe { externs::list_free(list.cast()) };
-    }
-}
-
-/// Returns `true` when `bms` is null or has no set bits (zero FFI).
-///
-/// # Safety
-/// `bms` must be null or a live PostgreSQL `Bitmapset`.
-#[inline(always)]
-pub unsafe fn bms_is_empty(bms: *const Bitmapset) -> bool {
-    // SAFETY: Caller guarantees `bms` is null or a live `Bitmapset`.
-    unsafe { pg_bitmap_words(bms) }.iter().all(|&w| w == 0)
-}
 
 /// Zero-FFI iterator over all set member indices in a PostgreSQL `Bitmapset`.
 #[derive(Debug)]
@@ -211,14 +163,4 @@ pub unsafe fn copy_node<T>(node: *const T) -> *mut T {
     }
     // SAFETY: Caller guarantees `node` is a live PostgreSQL node.
     unsafe { server::copyObjectImpl(node.cast()) }.cast()
-}
-
-/// Structural equality of two PostgreSQL `Node` trees via `equal()`.
-///
-/// # Safety
-/// Both pointers must be null or live PostgreSQL `Node`s.
-#[inline(always)]
-pub unsafe fn nodes_equal(a: *const Node, b: *const Node) -> bool {
-    // SAFETY: Caller guarantees both pointers are null or live `Node`s.
-    unsafe { server::equal(a.cast(), b.cast()) }
 }

@@ -21,13 +21,14 @@ impl<'a, T: PgNodeType> PgBox<'a, T> {
     /// A copy of `source` and all below it, in the current memory context, which lives at least as long as `source`,
     /// as for every copy of these bindings.
     pub fn copy_of(source: PgRef<'a, T>) -> Result<Self, SiftError> {
-        // SAFETY: the node is live.
-        let copy = pg_guard!(copyObjectImpl(source.as_ptr().cast()))?;
-        // SAFETY: the copy is a new node.
-        let node = unsafe { PgRef::<pg::Node>::from_raw(copy.cast()) }.and_then(PgRef::cast::<T>);
-        // SAFETY: a fresh chunk that holds a `T`, that nothing else points to.
-        node.and_then(|node| unsafe { Self::from_raw(node.as_ptr()) })
-            .ok_or_else(|| SiftError::invariant("a copy has the type of its node"))
+        // SAFETY: the node is live; the copy is a fresh chunk of the same node type.
+        unsafe {
+            let copy = guard(|| pg::copyObjectImpl(source.as_ptr().cast()))?;
+            PgRef::<pg::Node>::from_raw(copy.cast())
+                .and_then(PgRef::cast::<T>)
+                .and_then(|node| Self::from_raw(node.as_ptr()))
+                .ok_or_else(|| SiftError::invariant("a copy has the type of its node"))
+        }
     }
 
     /// The node for calls that read it, or write below it, while the owner keeps it.
@@ -100,14 +101,15 @@ pub trait McxtOps<'a>: Sized {
 
     /// Makes a context that PostgreSQL deletes together with this one, or earlier when its user deletes it.
     fn child(self, name: &'static CStr) -> Result<McxtRef<'a>, PgError> {
-        // SAFETY: this borrow keeps the parent alive, the name is static, and the guard catches an error.
-        let cx = guard(|| unsafe {
-            let sizes = (pg::ALLOCSET_DEFAULT_MINSIZE, pg::ALLOCSET_DEFAULT_INITSIZE, pg::ALLOCSET_DEFAULT_MAXSIZE);
-            let parent = self.mcxt().as_ptr().cast();
-            pg::AllocSetContextCreateInternal(parent, name.as_ptr(), sizes.0 as _, sizes.1 as _, sizes.2 as _)
-        })?;
-        // SAFETY: the new context lives as long as its parent, unless its user deletes it.
-        Ok(unsafe { Self::from_raw(cx.cast()) })
+        // SAFETY: this borrow keeps the parent alive, the name is static, and the new context lives as long as its parent.
+        unsafe {
+            let cx = guard(|| {
+                let sizes = (pg::ALLOCSET_DEFAULT_MINSIZE, pg::ALLOCSET_DEFAULT_INITSIZE, pg::ALLOCSET_DEFAULT_MAXSIZE);
+                let parent = self.mcxt().as_ptr().cast();
+                pg::AllocSetContextCreateInternal(parent, name.as_ptr(), sizes.0 as _, sizes.1 as _, sizes.2 as _)
+            })?;
+            Ok(Self::from_raw(cx.cast()))
+        }
     }
 
     /// Runs `release(arg)` when this context is reset or deleted. Register before you take what it gives back.

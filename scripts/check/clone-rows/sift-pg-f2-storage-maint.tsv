@@ -43,7 +43,6 @@
 1	fn	quota_total
 3	fn	request_tier
 3	fn	settle
-14	fn	sift_curl_multi_step
 4	fn	single_dead_l0
 3	fn	slab_flush_at
 4	fn	sql_clear_meta_flags

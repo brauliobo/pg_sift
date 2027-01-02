@@ -64,10 +64,10 @@ const _: () = assert!(size_of::<CSiftColMeta>() == 432);
 pub(crate) struct RunHostCtx<'r> {
     pub rel: &'r HostRel,
     pub spec: &'r CSiftPartSpec,
-    pub e: *const CSiftPartitionEntry,
+    pub e: Option<&'r CSiftPartitionEntry>,
     pub horizon: u64,
     pub cut: CSiftCompactCut,
-    pub cx: *mut HostMemCtx,
+    pub cx: Option<&'r HostMemCtx>,
     pub groups: *mut CSiftCompactGroup,
     pub fold_gens: *const u64,
     pub cmode: c_int,
@@ -75,7 +75,7 @@ pub(crate) struct RunHostCtx<'r> {
     pub keep_dead: bool,
     pub scoped: bool,
     pub l0_only: bool,
-    pub info: *mut IndexVacuumInfo,
+    pub info: Option<&'r IndexVacuumInfo>,
     pub stats: *mut IndexBulkDeleteResult,
     pub vmode: c_int,
     pub tr: *mut CSiftF2Trace,
@@ -95,10 +95,10 @@ impl<'r> RunHostCtx<'r> {
         Self {
             rel,
             spec,
-            e: ptr::null(),
+            e: None,
             horizon,
             cut,
-            cx: ptr::null_mut(),
+            cx: None,
             groups: ptr::null_mut(),
             fold_gens: ptr::null(),
             cmode: 0,
@@ -106,7 +106,7 @@ impl<'r> RunHostCtx<'r> {
             keep_dead: false,
             scoped: false,
             l0_only: false,
-            info: ptr::null_mut(),
+            info: None,
             stats: ptr::null_mut(),
             vmode: 0,
             tr: ptr::null_mut(),
@@ -123,19 +123,19 @@ impl<'r> RunHostCtx<'r> {
         }
     }
     pub(super) fn entry(&self) -> Option<&CSiftPartitionEntry> {
-        unsafe { self.e.as_ref() }
+        self.e
     }
     pub(super) fn tr_ref(&self) -> Option<&CSiftF2Trace> {
         unsafe { self.tr.as_ref() }
     }
     pub(super) fn cx_ref(&self) -> Option<&HostMemCtx> {
-        unsafe { self.cx.as_ref() }
+        self.cx
     }
     pub(super) fn window_ref(&self) -> Option<&CSiftMaintWindow> {
         unsafe { self.window.as_ref() }
     }
     pub(super) fn info_msg_level(&self) -> c_int {
-        unsafe { self.info.as_ref().map_or(0, |i| i.message_level) }
+        self.info.map_or(0, |i| i.message_level)
     }
     pub(super) fn stats_tuples_removed(&self) -> f64 {
         unsafe { self.stats.as_ref().map_or(0.0, |s| s.tuples_removed) }
@@ -371,8 +371,8 @@ pub fn sift_f2_vac_compact_partition(
         sift_f2v_limits_cd_fold(&mut _mp, &mut _fb, &mut l0_max);
         let dead_scale = sift_f2_compact_policy(rel.as_ptr()).dead_scale;
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
-        hctx.e = e;
-        hctx.cx = cx.as_ptr();
+        hctx.e = Some(e);
+        hctx.cx = Some(cx);
         hctx.groups = groups;
         hctx.cmode = mode;
         hctx.compact = compact;
@@ -409,14 +409,17 @@ pub fn sift_f2_vac_compact_partition(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_vacuum_run_step(
-    info: *mut IndexVacuumInfo,
-    mut stats: *mut IndexBulkDeleteResult,
+pub extern "C" fn sift_f2_vacuum_run_step(
+    info: Option<&mut IndexVacuumInfo>,
+    stats: Option<&mut IndexBulkDeleteResult>,
     mode: c_int,
-    step_out: *mut c_int,
+    step_out: Option<&mut c_int>,
 ) -> *mut IndexBulkDeleteResult {
+    let Some(info_ref) = info else { return ptr::null_mut() };
+    let info = ptr::from_mut(info_ref);
+    let mut stats = stats.map_or(ptr::null_mut(), ptr::from_mut);
+    let step_out = step_out.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let info_ref = &*info;
         let rel: *mut HostRel = info_ref.index.cast();
         run_pg_call_out(sift_pg_base::pg::held(rel), stats, || {
             sift_f2v_visit(3);
@@ -501,8 +504,8 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 errctx: ptr::null_mut(),
             };
             let mut hctx = RunHostCtx::base(&*rel, &(&*f).spec, horizon, cut);
-            hctx.cx = cx;
-            hctx.info = info;
+            hctx.cx = Some(&*cx);
+            hctx.info = Some(&*info);
             hctx.stats = stats;
             hctx.vmode = mode;
             hctx.tr = tr.as_mut_ptr();
@@ -535,11 +538,11 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_vacuum_run(
-    info: *mut IndexVacuumInfo,
-    stats: *mut IndexBulkDeleteResult,
+pub extern "C" fn sift_f2_vacuum_run(
+    info: Option<&mut IndexVacuumInfo>,
+    stats: Option<&mut IndexBulkDeleteResult>,
     mode: c_int,
 ) -> *mut IndexBulkDeleteResult {
-    unsafe { sift_f2_vacuum_run_step(info, stats, mode, ptr::null_mut()) }
+    sift_f2_vacuum_run_step(info, stats, mode, None)
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

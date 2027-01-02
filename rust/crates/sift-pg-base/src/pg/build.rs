@@ -36,30 +36,27 @@ impl<'a, C: PgCell> PgListBuf<'a, C> {
     pub fn extend(&mut self, items: &[C::Item]) -> Result<(), PgError> {
         let (list, kind) = (self.list.as_ptr(), C::list_tag());
         let before = self.list().len();
-        let grown = self.cx.switch(|| {
-            guard(|| {
-                items.iter().fold(list, |list, &item| {
-                    let cell = C::cell(item);
-                    // SAFETY: the list is NIL or of this kind, and the cell holds what the kind says.
-                    unsafe {
+        // SAFETY: `list` is NIL or of this kind and uniquely owned; on error it still has at least `before` items.
+        unsafe {
+            let grown = self.cx.switch(|| {
+                guard(|| {
+                    items.iter().fold(list, |list, &item| {
+                        let cell = C::cell(item);
                         match kind {
                             NodeTag::T_IntList => pg::lappend_int(list, cell.int_value),
                             NodeTag::T_OidList => pg::lappend_oid(list, cell.oid_value),
                             _ => pg::lappend(list, cell.ptr_value),
                         }
-                    }
+                    })
                 })
-            })
-        });
-        // SAFETY: `list` is live and uniquely owned here; on error it still has at least `before` items.
-        unsafe {
+            });
             match grown {
                 Ok(list) => self.list = PgCells::from_raw(list),
                 Err(_) if before > 0 => (*list).length = before as i32,
                 Err(_) => {}
             }
+            grown.map(drop)
         }
-        grown.map(drop)
     }
 
     #[inline]

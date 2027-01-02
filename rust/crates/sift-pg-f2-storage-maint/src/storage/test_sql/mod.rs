@@ -175,13 +175,14 @@ fn dispatch_sql(id: i32, fcinfo: &mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_test_sql(
+pub extern "C" fn sift_rs_f2_test_sql(
     id: i32,
     fcinfo: Option<&mut sift_abi::HostCallInfo>,
     out: Option<&mut u64>,
     isnull: Option<&mut bool>,
-    err: *mut SiftErrBuf,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(::core::ptr::null_mut(), ::core::ptr::from_mut);
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let (Some(fcinfo), Some(out), Some(isnull)) = (fcinfo, out, isnull) else {
@@ -206,13 +207,14 @@ pub unsafe extern "C" fn sift_rs_f2_test_sql(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_test_subxact(
+pub extern "C" fn sift_rs_f2_test_subxact(
     kind: i32,
     rel: Option<&HostRel>,
     mode: i32,
     check: bool,
-    err: *mut SiftErrBuf,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(::core::ptr::null_mut(), ::core::ptr::from_mut);
     unsafe { sift_pg_base::guard::run_ffi(err, || decoders::dispatch_subxact(kind, rel, mode, check)) }
 }
 #[unsafe(no_mangle)]

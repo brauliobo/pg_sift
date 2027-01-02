@@ -422,25 +422,25 @@ pub fn sql_pend_loop(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
     }
     let mut pages = 1i32;
     let mut last = pd_head;
-    loop {
-        let pin = BufPin::read(rel.host(), 0, last, BUF_LOCK_SHARE)?;
-        let next = unsafe { (*pin.data.cast::<CPendDelPageHead>()).next_blk };
-        drop(pin);
-        if next == INVALID_BLOCK_NUMBER {
-            break;
-        }
-        last = next;
-        pages += 1;
-    }
-    let pin = BufPin::read(rel.host(), 0, last, BUF_LOCK_EXCL)?;
-    let mut xc = requests::PageUpdate {
-        relation: rel.host().as_ptr().cast(),
-        mode: 0,
-        buffer: pin.into_buf(),
-        ..Default::default()
-    };
-    xc.call()?;
     unsafe {
+        loop {
+            let pin = BufPin::read(rel.host(), 0, last, BUF_LOCK_SHARE)?;
+            let next = (*pin.data.cast::<CPendDelPageHead>()).next_blk;
+            drop(pin);
+            if next == INVALID_BLOCK_NUMBER {
+                break;
+            }
+            last = next;
+            pages += 1;
+        }
+        let pin = BufPin::read(rel.host(), 0, last, BUF_LOCK_EXCL)?;
+        let mut xc = requests::PageUpdate {
+            relation: rel.host().as_ptr().cast(),
+            mode: 0,
+            buffer: pin.into_buf(),
+            ..Default::default()
+        };
+        xc.call()?;
         (*xc.data.cast::<CPendDelPageHead>()).next_blk = pd_head;
         xc.mode = 1;
         xc.seal = true;

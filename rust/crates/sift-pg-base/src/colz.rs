@@ -72,7 +72,7 @@ unsafe extern "C" {
         target_output_size: c_int,
         dst_capacity: c_int,
     ) -> c_int;
-    fn ZSTD_compressBound(src_size: usize) -> usize;
+    safe fn ZSTD_compressBound(src_size: usize) -> usize;
     fn ZSTD_isError(code: usize) -> c_uint;
     fn ZSTD_createCCtx() -> *mut sift_abi::handles::ZstdCCtx;
     fn ZSTD_freeCCtx(cctx: *mut sift_abi::handles::ZstdCCtx) -> usize;
@@ -189,13 +189,13 @@ impl ZstdTls {
 }
 #[cfg(all(feature = "host-pg", target_os = "linux"))]
 unsafe extern "C" {
-    fn gettid() -> c_int;
+    safe fn gettid() -> c_int;
 }
 #[cfg(all(feature = "host-pg", target_os = "linux"))]
 use crate::abi::externs::getpid;
 #[cfg(all(feature = "host-pg", target_os = "macos"))]
 unsafe extern "C" {
-    fn pthread_main_np() -> c_int;
+    safe fn pthread_main_np() -> c_int;
 }
 #[cfg(feature = "host-pg")]
 fn is_worker_thread(pool_flag: bool) -> bool {
@@ -207,13 +207,11 @@ fn is_worker_thread(pool_flag: bool) -> bool {
         // On Linux, a PostgreSQL backend's main thread has tid == pid; spawned
         // worker pthreads (even without `sift_colz_thread_init`) must never
         // touch PostgreSQL MemoryContexts.
-        // SAFETY: `getpid` and `gettid` are infallible, thread-safe libc calls.
-        unsafe { gettid() != getpid() }
+        gettid() != getpid()
     }
     #[cfg(target_os = "macos")]
     {
-        // SAFETY: `pthread_main_np` is an infallible, thread-safe libc call.
-        unsafe { pthread_main_np() == 0 }
+        pthread_main_np() == 0
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -345,8 +343,7 @@ pub extern "C" fn sift_colz_bound(alg: c_int, n: usize) -> usize {
             return 0;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            // SAFETY: pure size computation in libzstd.
-            return unsafe { ZSTD_compressBound(n) };
+            return ZSTD_compressBound(n);
         }
         0
     }
@@ -421,45 +418,40 @@ pub unsafe extern "C" fn sift_colz_compress(
     cap: usize,
 ) -> usize {
     #[cfg(feature = "host-pg")]
-    {
+    unsafe {
         if alg == c_int::from(SIFT_CC_ALG_LZ4) {
             if n > LZ4_MAX_INPUT_SIZE {
                 return 0;
             }
             let cap_i = cap.min(c_int::MAX as usize) as c_int;
-            let r = unsafe {
-                if level >= 3 {
-                    LZ4_compress_HC(src.cast(), dst.cast(), n as c_int, cap_i, level)
-                } else {
-                    LZ4_compress_default(src.cast(), dst.cast(), n as c_int, cap_i)
-                }
+            let r = if level >= 3 {
+                LZ4_compress_HC(src.cast(), dst.cast(), n as c_int, cap_i, level)
+            } else {
+                LZ4_compress_default(src.cast(), dst.cast(), n as c_int, cap_i)
             };
             return if r > 0 { r as usize } else { 0 };
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             let zl = if level != 0 { level } else { 3 };
             let capped = n > 65_536 && zl > 3;
-            // SAFETY: caller guarantees `src[..n]` is readable and `dst[..cap]` is writable.
-            unsafe {
-                let mut cp = ZSTD_getCParams(if capped { zl.min(12) } else { zl }, n as u64, 0);
-                if capped {
-                    cp.chain_log = cp.chain_log.min(16);
-                    cp.hash_log = cp.hash_log.min(16);
-                }
-                let cx = zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(cp));
-                let r = if !cx.is_null()
-                    && capped
-                    && ZSTD_isError(ZSTD_CCtx_reset(cx, ZSTD_RESET_SESSION_AND_PARAMETERS)) == 0
-                    && ZSTD_isError(ZSTD_CCtx_setCParams(cx, cp)) == 0
-                {
-                    ZSTD_compress2(cx, dst.cast(), cap, src.cast(), n)
-                } else if !cx.is_null() {
-                    ZSTD_compressCCtx(cx, dst.cast(), cap, src.cast(), n, zl)
-                } else {
-                    ZSTD_compress(dst.cast(), cap, src.cast(), n, zl)
-                };
-                return if ZSTD_isError(r) != 0 { 0 } else { r };
+            let mut cp = ZSTD_getCParams(if capped { zl.min(12) } else { zl }, n as u64, 0);
+            if capped {
+                cp.chain_log = cp.chain_log.min(16);
+                cp.hash_log = cp.hash_log.min(16);
             }
+            let cx = zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(cp));
+            let r = if !cx.is_null()
+                && capped
+                && ZSTD_isError(ZSTD_CCtx_reset(cx, ZSTD_RESET_SESSION_AND_PARAMETERS)) == 0
+                && ZSTD_isError(ZSTD_CCtx_setCParams(cx, cp)) == 0
+            {
+                ZSTD_compress2(cx, dst.cast(), cap, src.cast(), n)
+            } else if !cx.is_null() {
+                ZSTD_compressCCtx(cx, dst.cast(), cap, src.cast(), n, zl)
+            } else {
+                ZSTD_compress(dst.cast(), cap, src.cast(), n, zl)
+            };
+            return if ZSTD_isError(r) != 0 { 0 } else { r };
         }
         0
     }
@@ -477,23 +469,19 @@ pub unsafe extern "C" fn sift_colz_decompress(
     rawlen: usize,
 ) -> bool {
     #[cfg(feature = "host-pg")]
-    {
+    unsafe {
         if alg == c_int::from(SIFT_CC_ALG_LZ4) {
-            if clen > c_int::MAX as usize || rawlen > c_int::MAX as usize {
-                return false;
-            }
-            return unsafe { LZ4_decompress_safe(src.cast(), dst.cast(), clen as c_int, rawlen as c_int) }
-                == rawlen as c_int;
+            return clen <= c_int::MAX as usize
+                && rawlen <= c_int::MAX as usize
+                && LZ4_decompress_safe(src.cast(), dst.cast(), clen as c_int, rawlen as c_int) == rawlen as c_int;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            unsafe {
-                let dctx = zstd_dctx_get();
-                if dctx.is_null() || clen == 0 {
-                    return ZSTD_decompress(dst.cast(), rawlen, src.cast(), clen) == rawlen;
-                }
-                let bytes = crate::guard::opt_slice(src.cast::<u8>(), clen);
-                return ZSTD_decompressDCtx(dctx, dst.cast(), rawlen, bytes.as_ptr(), bytes.len()) == rawlen;
+            let dctx = zstd_dctx_get();
+            if dctx.is_null() || clen == 0 {
+                return ZSTD_decompress(dst.cast(), rawlen, src.cast(), clen) == rawlen;
             }
+            let bytes = crate::guard::opt_slice(src.cast::<u8>(), clen);
+            return ZSTD_decompressDCtx(dctx, dst.cast(), rawlen, bytes.as_ptr(), bytes.len()) == rawlen;
         }
         false
     }
@@ -505,26 +493,22 @@ pub unsafe extern "C" fn sift_colz_decompress(
 }
 pub unsafe fn sift_colz_decompress_prefix(alg: c_int, src: *const u8, clen: usize, dst: *mut u8, len: usize) -> bool {
     #[cfg(feature = "host-pg")]
-    {
+    unsafe {
         if alg == c_int::from(SIFT_CC_ALG_LZ4) {
-            if clen > c_int::MAX as usize || len > c_int::MAX as usize {
-                return false;
-            }
-            return unsafe { LZ4_decompress_safe_partial(src, dst, clen as c_int, len as c_int, len as c_int) }
-                == len as c_int;
+            return clen <= c_int::MAX as usize
+                && len <= c_int::MAX as usize
+                && LZ4_decompress_safe_partial(src, dst, clen as c_int, len as c_int, len as c_int) == len as c_int;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
-            unsafe {
-                let cx = ZSTD_createDCtx();
-                if cx.is_null() {
-                    return false;
-                }
-                let mut input = ZstdInBuffer { src, size: clen, pos: 0 };
-                let mut output = ZstdOutBuffer { dst, size: len, pos: 0 };
-                let rc = ZSTD_decompressStream(cx, &mut output, &mut input);
-                ZSTD_freeDCtx(cx);
-                return ZSTD_isError(rc) == 0 && output.pos == len;
+            let cx = ZSTD_createDCtx();
+            if cx.is_null() {
+                return false;
             }
+            let mut input = ZstdInBuffer { src, size: clen, pos: 0 };
+            let mut output = ZstdOutBuffer { dst, size: len, pos: 0 };
+            let rc = ZSTD_decompressStream(cx, &mut output, &mut input);
+            ZSTD_freeDCtx(cx);
+            return ZSTD_isError(rc) == 0 && output.pos == len;
         }
         false
     }

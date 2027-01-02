@@ -16,11 +16,12 @@ use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::remote_api::{sift_tier_remote_open, sift_tier_remote_read_ranges};
 use crate::f2::storage::tier::step::ttl_unmark_all_impl;
 use crate::f2::storage::tier::step_run::tier_reclaim_impl;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_f2_tier::cache::CacheStats;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use std::ffi::CString;
 const SIFT_RETENTION_ACL: u64 = 24;
 const POLICY_NO_LOCK: c_int = 0;
@@ -181,18 +182,21 @@ fn new_scope_id() -> Result<u64, SiftError> {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
+pub extern "C" fn sift_rs_tier_sql_set_policy(
     relid: u32,
-    uri: *const c_char,
-    move_after: *const c_void,
-    endpoint: *const c_char,
+    uri: Option<PgRef<'_, c_char>>,
+    move_after: Option<&sift_pg_sys::pg::Interval>,
+    endpoint: Option<PgRef<'_, c_char>>,
 ) -> bool {
+    let (uri, endpoint) = (uri.as_ptr().cast_const(), endpoint.as_ptr().cast_const());
     unsafe {
         run_pg_out(None, false, || {
             require_superuser("set a tier policy")?;
             let guard = open_f2_rel(relid, ACL_MAINTAIN, "sift.set_tier_policy()")?;
             let rel = guard.host();
-            let ma_us = require_positive_interval(&*move_after.cast(), "move_after")?;
+            let ma_ref = move_after.ok_or_else(|| SiftError::invalid("move_after is required"))?;
+            let ma_us = require_positive_interval(ma_ref, "move_after")?;
+            let move_after_ptr = ptr::from_ref(ma_ref).cast_mut().cast();
             let mut sop = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
             tier_op(21, &mut sop)?;
             let store = &*sop.p0.cast::<CSiftF2Store>();
@@ -215,7 +219,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
                     rel: rel.as_ptr(),
                     n0: 0,
                     s0: uri,
-                    p0: move_after.cast_mut(),
+                    p0: move_after_ptr,
                     s1: endpoint,
                     u0: scope,
                     ..Default::default()
@@ -236,8 +240,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
                 if same_uri && same_ep {
                     changed = old.move_after_us != ma_us;
                     if changed {
-                        let mut uop =
-                            CTierPgOp { rel: rel.as_ptr(), n0: 1, p0: move_after.cast_mut(), ..Default::default() };
+                        let mut uop = CTierPgOp { rel: rel.as_ptr(), n0: 1, p0: move_after_ptr, ..Default::default() };
                         tier_op(4, &mut uop)?;
                     }
                 } else {
@@ -288,12 +291,13 @@ pub fn sift_ttl_rearm_rocompat(rel: &sift_abi::HostRel) -> bool {
         Ok(true)
     })
 }
-pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
+pub extern "C" fn sift_rs_tier_sql_set_ttl(
     relid: u32,
-    col: *const c_char,
+    col: Option<PgRef<'_, c_char>>,
     clear: bool,
-    retention: *const c_void,
+    retention: Option<&sift_pg_sys::pg::Interval>,
 ) -> bool {
+    let col = col.as_ptr().cast_const();
     unsafe {
         run_pg_out(None, false, || {
             let mut pre = CTierPgOp { n0: 3, u0: u64::from(relid), ..Default::default() };
@@ -325,10 +329,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                     set_ttl_flag(rel, false)?;
                 }
             } else {
-                let interval = retention
-                    .cast::<sift_pg_sys::pg::Interval>()
-                    .as_ref()
-                    .ok_or_else(|| SiftError::invalid("retention is required to set a TTL"))?;
+                let interval = retention.ok_or_else(|| SiftError::invalid("retention is required to set a TTL"))?;
                 require_positive_interval(interval, "retention")?;
                 let mut pub_op = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
                 tier_op(23, &mut pub_op)?;
@@ -375,8 +376,13 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                 if had && sift_pg_base::cstr::cstr_bytes(old.col) != sift_pg_base::cstr::cstr_bytes(col) {
                     ttl_unmark_all_impl(rel)?;
                 }
-                let mut pop =
-                    CTierPgOp { rel: rel.as_ptr(), n0: 3, s0: col, p0: retention.cast_mut(), ..Default::default() };
+                let mut pop = CTierPgOp {
+                    rel: rel.as_ptr(),
+                    n0: 3,
+                    s0: col,
+                    p0: ptr::from_ref(interval).cast_mut().cast(),
+                    ..Default::default()
+                };
                 tier_op(4, &mut pop)?;
                 set_ttl_flag(rel, true)?;
                 had = true;
@@ -393,15 +399,11 @@ fn may_read_policy(relid: u32) -> bool {
 pub extern "C" fn sift_rs_tier_sql_status(rsi: Option<&mut sift_pg_sys::pg::ReturnSetInfo>) {
     let Some(rsi) = rsi else { return };
     let rsi = ptr::from_mut(rsi);
-    run_pg(None, || {
+    run_pg(None, || unsafe {
         let mut all = CTierPgOp::default();
         tier_op(3, &mut all)?;
-        let rows = unsafe {
-            {
-                let ptr: *const CSiftTierPolicyRow = all.p0.cast();
-                crate::guard::opt_slice(ptr, all.n0.max(0) as usize)
-            }
-        };
+        let rows_ptr = all.p0.cast::<CSiftTierPolicyRow>();
+        let rows = crate::guard::opt_slice(rows_ptr, all.n0.max(0) as usize);
         for row in rows {
             if !may_read_policy(row.relid) {
                 continue;
@@ -419,17 +421,14 @@ pub extern "C" fn sift_rs_tier_sql_status(rsi: Option<&mut sift_pg_sys::pg::Retu
             }
             let mut ro = CTierPgOp { rel: oop.rel, n0: 1, ..Default::default() };
             tier_op(9, &mut ro)?;
-            let (refs, uri_s) = unsafe {
-                let ptr: *const SiftTierPartRefC = ro.p0.cast();
-                (crate::guard::opt_slice(ptr, ro.n1.max(0) as usize), sift_pg_base::cstr::cstr_lossy(row.uri))
-            };
+            let refs_ptr = ro.p0.cast::<SiftTierPartRefC>();
+            let refs = crate::guard::opt_slice(refs_ptr, ro.n1.max(0) as usize);
+            let uri_s = sift_pg_base::cstr::cstr_lossy(row.uri);
             let sep = if uri_s.ends_with('/') { "" } else { "/" };
             for r in refs.iter() {
-                let key_s = unsafe {
-                    let mut key: [c_char; 160] = [0; 160];
-                    sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r);
-                    CStr::from_ptr(key.as_ptr()).to_string_lossy().into_owned()
-                };
+                let mut key: [c_char; 160] = [0; 160];
+                sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r);
+                let key_s = CStr::from_ptr(key.as_ptr()).to_string_lossy();
                 let full_uri = CString::new(format!("{uri_s}{sep}{key_s}")).unwrap_or_default();
                 let mut put = CTierPgOp {
                     p0: rsi.cast(),
@@ -489,7 +488,9 @@ pub extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 
             let mut key: [c_char; 160] = [0; 160];
             sift_tier_ref_key(key.as_mut_ptr(), key.len(), policy.scope_id, r0);
             let (mut remote, mut err) = (ptr::null_mut(), SiftTierErrC::default());
-            if sift_tier_remote_open(&via, key.as_ptr(), r0, &mut remote, &mut err) != SIFT_TIER_OK {
+            if sift_tier_remote_open(Some(&via), PgRef::from_raw(key.as_ptr()), Some(r0), Some(&mut remote), &mut err)
+                != SIFT_TIER_OK
+            {
                 return Err(tier_error(err.code, &err, "cannot open the remote part"));
             }
             let CacheStats { hits, misses, shared_hits, .. } = *(*via.cache).stats();
@@ -506,7 +507,14 @@ pub extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) -> i64 
                 CByteRange { off: off0, len: 1, dst_off: 2 },
             ];
             let mut bytes: [c_char; 3] = [0; 3];
-            let rc = sift_tier_remote_read_ranges(&via, &mut *remote, reqs.as_ptr(), 3, bytes.as_mut_ptr(), &mut err);
+            let rc = sift_tier_remote_read_ranges(
+                Some(&via),
+                Some(&mut *remote),
+                PgRef::from_raw(reqs.as_ptr()),
+                3,
+                PgRef::from_raw(bytes.as_mut_ptr()),
+                &mut err,
+            );
             if rc != SIFT_TIER_OK {
                 return Err(tier_error(err.code, &err, "cannot read the remote part"));
             }
@@ -574,10 +582,14 @@ pub extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -> *mut 
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(offs: *const i64, lens: *const i64, n: c_int) -> *mut c_char {
+pub extern "C" fn sift_rs_tier_test_plan_ranges(
+    offs: Option<PgRef<'_, i64>>,
+    lens: Option<PgRef<'_, i64>>,
+    n: c_int,
+) -> *mut c_char {
     run_pg_out(None, ptr::null_mut(), || unsafe {
         let nu = n.max(0) as usize;
-        let (os, ls) = (crate::guard::opt_slice(offs, nu), crate::guard::opt_slice(lens, nu));
+        let (os, ls) = (crate::guard::opt_slice(offs.as_ptr(), nu), crate::guard::opt_slice(lens.as_ptr(), nu));
         let raw: Vec<SiftTierRawRangeC> =
             os.iter().zip(ls.iter()).map(|(&o, &l)| SiftTierRawRangeC { off: o as u64, len: l as u64 }).collect();
         let out = sift_tier_plan_ranges(&raw)

@@ -5,7 +5,6 @@
 1	const	BLK_WIDTH_MASK
 1	const	HOST
 1	const	IO_BUF
-1	const	PREFETCH_PAGES
 1	const	RANGE_BYTES
 1	const	RICE_BITS
 1	const	SELF_PROMOTE_SEALED
@@ -27,6 +26,7 @@
 5	fn	add
 5	fn	andnot_into
 17	fn	attr_get_val
+8	fn	attr_to_datum
 5	fn	bm25a_support_sel_try
 11	fn	c_info_to_meta
 2	fn	call_void
@@ -37,6 +37,7 @@
 3	fn	dl_row_bytes_pack
 4	fn	eval_index_k1_b
 15	fn	expand_scalar_rs
+10	fn	fb_exec_call
 3	fn	free
 14	fn	from
 3	fn	header_add_fields
@@ -74,13 +75,13 @@
 6	struct	CSegCurs
 7	struct	CSiftAttrTest
 7	struct	CSiftFieldDlTrailer
-10	struct	CSiftGroupCounts
 22	struct	CSiftQNode
 6	struct	CSiftQuery
 6	struct	CSiftScoreRef
 15	struct	CSiftSegHeaderData
 5	struct	EvalMultiRange
 5	struct	PostingSlice
+5	struct	ScanColDesc
 11	struct	SiftAnalyzerConfig
 8	struct	SiftAttrCodes
 12	struct	SiftBuildParLayoutC

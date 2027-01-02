@@ -178,7 +178,7 @@
 3	fn	sift_hdr_rings
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
-15	fn	sift_pck2_overlay_pairmap
+19	fn	sift_pck2_overlay_pairmap
 14	fn	sift_pg_part_dict_load
 11	fn	sift_pg_scope_key_datum
 9	fn	sift_pg_scope_object_open
@@ -203,7 +203,6 @@
 9	fn	sift_scope_key_year_cube
 15	fn	sift_scope_latest_ring
 5	fn	sift_scope_month_first
-6	fn	sift_scope_sub_state_free
 10	fn	sift_sday_add_rows
 4	fn	sift_sday_bytes
 13	fn	sift_spm_patched
@@ -324,7 +323,6 @@
 1	text	The derived list section is damaged: %.
 1	text	The lookup dependencies section is damaged: %.
 1	text	The part has no usable TID index.
-1	text	The part is not open.
 1	text	The part is not open.
 1	text	The part is not open.
 1	text	The preaggregate granule directory has too many records.

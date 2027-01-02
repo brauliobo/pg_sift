@@ -63,11 +63,13 @@ pub fn advance(call: &SqlCall<'_>, wins: Ordering) -> Result<Option<AnyDatum>, P
 /// Joins the states of two processes. The first one wins a tie.
 pub fn combine(call: &SqlCall<'_>, wins: Ordering) -> Result<Option<AnyDatum>, PgError> {
     let memory = aggregate_memory(call)?;
-    match (state_of(call, 0), state_of(call, 1)) {
-        (state, None) => Ok(state.map(to_datum)),
-        // SAFETY: `other` and `state` were allocated by `store` in aggregate memory contexts.
-        (None, Some(other)) => unsafe { start(memory, &*(*other).types, (*other).best) }.map(Some),
-        (Some(state), Some(other)) => unsafe { offer(&mut *state, memory, (*other).best, wins) }.map(Some),
+    // SAFETY: `other` and `state` were allocated by `store` in aggregate memory contexts.
+    unsafe {
+        match (state_of(call, 0), state_of(call, 1)) {
+            (state, None) => Ok(state.map(to_datum)),
+            (None, Some(other)) => start(memory, &*(*other).types, (*other).best).map(Some),
+            (Some(state), Some(other)) => offer(&mut *state, memory, (*other).best, wins).map(Some),
+        }
     }
 }
 
@@ -181,16 +183,18 @@ fn start(memory: &HostMemCtx, types: &Types, row: ArgRow) -> Result<AnyDatum, Pg
 
 fn offer(state: &mut State, memory: &HostMemCtx, row: ArgRow, wins: Ordering) -> Result<AnyDatum, PgError> {
     // SAFETY: `state.types` lives for the aggregate call site.
-    let types = unsafe { &mut *state.types };
-    let compared = guard(|| unsafe {
-        pg::FunctionCall2Coll(&raw mut types.compare, types.collation, row.order, state.best.order) as i32
-    })?;
-    if compared.cmp(&0) == wins {
-        let old = core::mem::replace(&mut state.best, copy_row(types, memory, row)?);
-        guard(|| {
-            types.order.free(old.order);
-            old.value.into_iter().for_each(|value| types.value.free(value));
+    unsafe {
+        let types = &mut *state.types;
+        let compared = guard(|| {
+            pg::FunctionCall2Coll(&raw mut types.compare, types.collation, row.order, state.best.order) as i32
         })?;
+        if compared.cmp(&0) == wins {
+            let old = core::mem::replace(&mut state.best, copy_row(types, memory, row)?);
+            guard(|| {
+                types.order.free(old.order);
+                old.value.into_iter().for_each(|value| types.value.free(value));
+            })?;
+        }
     }
     Ok(to_datum(ptr::from_mut(state)))
 }

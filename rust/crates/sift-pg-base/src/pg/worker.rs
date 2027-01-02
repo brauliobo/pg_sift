@@ -176,23 +176,23 @@ impl core::fmt::Debug for Worker {
 impl Worker {
     /// Takes over the signals of the process, and fails when another build of the library started it.
     pub fn enter() -> Result<Self, PgError> {
-        // SAFETY: the server sets the entry of a worker before it calls the library, and keeps it.
-        let entry = unsafe { pg::MyBgworkerEntry.as_ref() }
-            .ok_or_else(|| SiftError::invariant("this process is not a background worker"))?;
-        let started_by = text(&entry.bgw_extra[EXTRA_BYTES..]);
-        let build = core::str::from_utf8(library_build()).unwrap_or("");
-        if started_by != &build[..build.len().min(BUILD_BYTES - 1)] {
-            return Err(other_build(build, started_by));
-        }
-        guard(|| {
-            // SAFETY: both are handlers of the server for such a process.
-            unsafe {
+        // SAFETY: the server sets `MyBgworkerEntry` before calling the library; both signal handlers are server-owned.
+        unsafe {
+            let entry = pg::MyBgworkerEntry
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("this process is not a background worker"))?;
+            let started_by = text(&entry.bgw_extra[EXTRA_BYTES..]);
+            let build = core::str::from_utf8(library_build()).unwrap_or("");
+            if started_by != &build[..build.len().min(BUILD_BYTES - 1)] {
+                return Err(other_build(build, started_by));
+            }
+            guard(|| {
                 set_signal_handler(super::externs::SIGTERM, Some(pg::die));
                 set_signal_handler(SIGHUP, Some(pg::SignalHandlerForConfigReload));
                 pg::BackgroundWorkerUnblockSignals();
-            }
-        })?;
-        Ok(Self(entry))
+            })?;
+            Ok(Self(entry))
+        }
     }
 
     pub const fn arg(&self) -> usize {

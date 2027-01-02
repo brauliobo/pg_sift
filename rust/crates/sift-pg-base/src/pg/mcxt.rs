@@ -7,9 +7,17 @@ use sift_pg_sys::pg::{
     ALLOCSET_DEFAULT_MAXSIZE, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE,
     AllocSetContextCreateInternal,
 };
-#[inline]
-pub unsafe fn mcxt_current() -> *mut HostMemCtx {
-    unsafe { CurrentMemoryContext }
+crate::pg_plain_fns! {
+    pub mcxt_current() -> *mut HostMemCtx => CurrentMemoryContext;
+    pub mcxt_reset(cx: *mut HostMemCtx) -> () => if !cx.is_null() { MemoryContextReset(cx); };
+    pub mcxt_delete(cx: *mut HostMemCtx) -> () => if !cx.is_null() { MemoryContextDelete(cx); };
+    pub mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize => if cx.is_null() { 0 } else { MemoryContextMemAllocated(cx, recurse) };
+    pub host_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> => if cx.is_null() { Ok(()) } else { Ok(guard(|| MemoryContextReset(cx))?) };
+    pub host_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> => if cx.is_null() { Ok(()) } else { Ok(guard(|| MemoryContextDelete(cx))?) };
+    pub pg_mcxt_reset(cx: *mut HostMemCtx) -> () => { let _ = host_mcxt_reset(cx); };
+    pub pg_mcxt_delete(cx: *mut HostMemCtx) -> () => { let _ = host_mcxt_delete(cx); };
+    /// A small context below `parent`, or below the current one when `parent` is null.
+    pub mcxt_create_small(parent: *mut HostMemCtx, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> => Ok(PgMemCtx::small(McxtRef::from_raw(parent), name)?.into_raw());
 }
 #[inline]
 pub unsafe fn mcxt_switch(new_cx: *mut HostMemCtx) -> *mut HostMemCtx {
@@ -177,54 +185,9 @@ impl Drop for PgMemCtx<'_> {
         unsafe { pg_mcxt_delete(self.cx.as_ptr()) };
     }
 }
-#[inline]
-pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        unsafe { MemoryContextReset(cx) };
-    }
-}
-#[inline]
-pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        unsafe { MemoryContextDelete(cx) };
-    }
-}
-#[inline]
-pub unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    if cx.is_null() { 0 } else { unsafe { MemoryContextMemAllocated(cx, recurse) } }
-}
-#[inline]
-pub unsafe fn host_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    if cx.is_null() {
-        return Ok(());
-    }
-    Ok(guard(|| unsafe { MemoryContextReset(cx) })?)
-}
-#[inline]
-pub unsafe fn host_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    if cx.is_null() {
-        return Ok(());
-    }
-    Ok(guard(|| unsafe { MemoryContextDelete(cx) })?)
-}
-#[inline]
-pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
-    let _ = unsafe { host_mcxt_reset(cx) };
-}
-#[inline]
-pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
-    let _ = unsafe { host_mcxt_delete(cx) };
-}
 /// A small context below the current one.
 pub fn mcxt_create_small_here(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
     with_current(|parent| Ok(PgMemCtx::small(parent, name)?.into_raw()))
-}
-/// A small context below `parent`, or below the current one when `parent` is null.
-///
-/// # Safety
-/// A `parent` that is not null is a live context.
-pub unsafe fn mcxt_create_small(parent: *mut HostMemCtx, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(PgMemCtx::small(unsafe { McxtRef::from_raw(parent) }, name)?.into_raw())
 }
 pub fn pg_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     super::mem::palloc_aligned_in_checked(cx, bytes, 0, zero)

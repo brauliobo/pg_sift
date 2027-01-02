@@ -132,13 +132,15 @@ impl PgError {
     #[cold]
     pub fn of_constraint(self, table: &HostRel, name: &str, detail: Option<Vec<u8>>) -> Self {
         // SAFETY: the relation is open, so its row of pg_class is there. The name is null or a copy in the current context.
-        let schema = guard(|| unsafe {
-            let class = (*table.as_ptr().cast::<pg::RelationData>()).rd_rel;
-            pg::get_namespace_name((*class).relnamespace)
-        });
-        let schema = match schema {
-            Ok(name) => NonNull::new(name).map(|name| unsafe { CStr::from_ptr(name.as_ptr()) }.to_owned()),
-            Err(error) => return error,
+        let schema = unsafe {
+            let schema = guard(|| {
+                let class = (*table.as_ptr().cast::<pg::RelationData>()).rd_rel;
+                pg::get_namespace_name((*class).relnamespace)
+            });
+            match schema {
+                Ok(name) => NonNull::new(name).map(|name| CStr::from_ptr(name.as_ptr()).to_owned()),
+                Err(error) => return error,
+            }
         };
         self.edit(|report| {
             (report.schema_name, report.table_name) = (schema, CString::new(table.name()).ok());

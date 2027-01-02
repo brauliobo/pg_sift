@@ -110,15 +110,22 @@ pub extern "C" fn f2t_find_parts(
         })
     }
 }
-pub unsafe extern "C" fn f2t_find_gen(parts: *mut CSiftPartDesc, n: c_int, pgen: u64) -> *mut CSiftPartDesc {
+pub extern "C" fn f2t_find_gen(
+    parts: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftPartDesc>>,
+    n: c_int,
+    pgen: u64,
+) -> *mut CSiftPartDesc {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
-                if n > 0 && !parts.is_null() {
-                    let s = sift_pg_base::guard::opt_slice(parts, n.max(0) as usize);
+                if n > 0
+                    && let Some(parts) = parts
+                {
+                    let ptr = parts.as_ptr();
+                    let s = sift_pg_base::guard::opt_slice(ptr, n.max(0) as usize);
                     for (idx, p) in s.iter().enumerate() {
                         if p.part_gen == pgen {
-                            *out = parts.add(idx);
+                            *out = ptr.add(idx);
                             return Ok(());
                         }
                     }

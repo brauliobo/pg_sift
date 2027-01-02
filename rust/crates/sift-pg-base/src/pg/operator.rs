@@ -47,22 +47,7 @@ pub fn sorts_by_bytes(collation: u32) -> Result<bool, PgError> {
 
 /// Whether `sortop` orders descending (`>`).
 pub fn ordering_op_desc(sortop: u32) -> Result<bool, PgError> {
-    let (mut of, mut oi) = (0u32, 0u32);
-    // SAFETY: `get_ordering_op_properties` writes to our stack locals.
-    guard(|| unsafe {
-        #[cfg(feature = "pg17")]
-        {
-            let mut cs = 0i16;
-            pg::get_ordering_op_properties(sortop, &raw mut of, &raw mut oi, &raw mut cs);
-            cs == 5
-        }
-        #[cfg(not(feature = "pg17"))]
-        {
-            let mut cs = pg::CompareType::COMPARE_EQ;
-            pg::get_ordering_op_properties(sortop, &raw mut of, &raw mut oi, &raw mut cs);
-            cs == pg::CompareType(5)
-        }
-    })
+    Ok(descending(sortop)?.unwrap_or(false))
 }
 
 /// The operator family of a key column of an index, counted from 1.

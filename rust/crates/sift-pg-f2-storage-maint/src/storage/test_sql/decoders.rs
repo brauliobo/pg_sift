@@ -375,10 +375,8 @@ fn tid_hash_case(rel: &HostRel, mode: i32) -> Result<(), SiftError> {
     push_pod(&mut s, &slot);
     let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_TID_HASH, &s)];
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-    unsafe {
-        let part = sift_pg_col::host::types::OpenPart::borrow(&*part)?;
-        sift_rs_tid_hash_find(rel, part.into(), 1, tid, None).map(drop)
-    }
+    let part = sift_pg_col::host::types::OpenPart::from_non_null(ptr::NonNull::from(&*part));
+    sift_rs_tid_hash_find(rel, part.into(), 1, tid, None).map(drop)
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -543,42 +541,39 @@ pub fn sql_dec_damage(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
     }
 }
 pub fn sql_dec_section(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    unsafe {
-        let rel = RelGuard::write_raw(fcinfo)?;
-        let mode = arg_i32(fcinfo, 1)?;
-        let mut schema = [0u16; 8];
-        schema[0] = 2;
-        schema[1] = 1;
-        let sb = sift_pg_base::guard::opt_slice(schema.as_ptr().cast::<u8>(), 16);
-        let mut pt = Vec::new();
-        let phdr = PointHdr { magic: F2T_POINT_MAGIC, version: F2T_POINT_VERSION, ncols: 1 };
-        let pcol = PointCol {
-            leaves: [0, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF],
-            nleaves: 1,
-            key_kind: 0,
-            log2_buckets: 1,
-            pad: 0,
-            flags: 0,
-            nentries: 1,
-            off_buckets: (size_of::<PointHdr>() + size_of::<PointCol>()) as u32,
-            off_entries: (size_of::<PointHdr>() + size_of::<PointCol>() + 3 * size_of::<u32>()) as u32,
-        };
-        let buckets = [0u32, u32::from(mode == 0), if mode == 0 { 7 } else { 1 }];
-        let entry: u32 = if mode == 0 { 0 } else { 1u32 << F2T_POINT_ROW_BITS };
-        push_pod(&mut pt, &phdr);
-        push_pod(&mut pt, &pcol);
-        push_pod(&mut pt, &buckets);
-        push_pod(&mut pt, &entry);
-        let preagg = [if mode == 3 { 7u32 } else { 0u32 }, 0u32];
-        let preagg_b = sift_pg_base::guard::opt_slice(preagg.as_ptr().cast::<u8>(), 8);
-        let sec1 = if mode < 2 {
-            make_sec(SEC_POINT, &pt)
-        } else {
-            make_sec(SEC_PREAGG, if mode == 2 { &preagg_b[..4] } else { preagg_b })
-        };
-        let secs = [make_sec(SEC_SCHEMA, sb), sec1];
-        let (d, _) = write_part_desc(rel.host(), 2, 0, 1, &secs)?;
-        commit_add_part(rel.host(), &d)?;
-        Ok(SqlRet::Void)
-    }
+    let rel = RelGuard::write_raw(fcinfo)?;
+    let mode = arg_i32(fcinfo, 1)?;
+    let mut sb = [0u8; 16];
+    sb[0..2].copy_from_slice(&2u16.to_ne_bytes());
+    sb[2..4].copy_from_slice(&1u16.to_ne_bytes());
+    let mut pt = Vec::new();
+    let phdr = PointHdr { magic: F2T_POINT_MAGIC, version: F2T_POINT_VERSION, ncols: 1 };
+    let pcol = PointCol {
+        leaves: [0, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF],
+        nleaves: 1,
+        key_kind: 0,
+        log2_buckets: 1,
+        pad: 0,
+        flags: 0,
+        nentries: 1,
+        off_buckets: (size_of::<PointHdr>() + size_of::<PointCol>()) as u32,
+        off_entries: (size_of::<PointHdr>() + size_of::<PointCol>() + 3 * size_of::<u32>()) as u32,
+    };
+    let buckets = [0u32, u32::from(mode == 0), if mode == 0 { 7 } else { 1 }];
+    let entry: u32 = if mode == 0 { 0 } else { 1u32 << F2T_POINT_ROW_BITS };
+    push_pod(&mut pt, &phdr);
+    push_pod(&mut pt, &pcol);
+    push_pod(&mut pt, &buckets);
+    push_pod(&mut pt, &entry);
+    let mut preagg_b = [0u8; 8];
+    preagg_b[0..4].copy_from_slice(&(if mode == 3 { 7u32 } else { 0u32 }).to_ne_bytes());
+    let sec1 = if mode < 2 {
+        make_sec(SEC_POINT, &pt)
+    } else {
+        make_sec(SEC_PREAGG, if mode == 2 { &preagg_b[..4] } else { &preagg_b })
+    };
+    let secs = [make_sec(SEC_SCHEMA, &sb), sec1];
+    let (d, _) = write_part_desc(rel.host(), 2, 0, 1, &secs)?;
+    commit_add_part(rel.host(), &d)?;
+    Ok(SqlRet::Void)
 }

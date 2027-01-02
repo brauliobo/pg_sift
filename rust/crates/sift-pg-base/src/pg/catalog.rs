@@ -111,14 +111,7 @@ pub fn search_syscache3(id: SysCacheId, key1: usize, key2: usize, key3: usize) -
     unsafe { externs::SearchSysCache3(id.as_raw(), key1, key2, key3) }
 }
 
-/// Releases a syscache tuple returned by `search_syscache*()` (no-op if null).
-///
-/// # Safety
-/// If non-null, `tup` must be a live syscache tuple owned by the caller.
-#[inline(always)]
-pub unsafe fn release_syscache(tup: *mut HeapTupleData) {
-    if !tup.is_null() {
-        // SAFETY: `tup` is non-null and owned by the caller.
-        unsafe { externs::ReleaseSysCache(tup) };
-    }
+crate::pg_plain_fns! {
+    /// Releases a syscache tuple returned by `search_syscache*()` (no-op if null).
+    pub release_syscache(tup: *mut HeapTupleData) -> () => if !tup.is_null() { externs::ReleaseSysCache(tup); };
 }

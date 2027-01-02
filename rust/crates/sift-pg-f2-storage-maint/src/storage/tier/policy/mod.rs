@@ -121,7 +121,7 @@ pub(crate) fn pg_info_rel(kind: c_int, rel: &sift_abi::HostRel) -> CTierPgOp {
     gi
 }
 pub(crate) fn tier_err_msg(err: &SiftTierErrC) -> std::borrow::Cow<'_, str> {
-    unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy()
+    sift_pg_base::cstr::from_chars(&err.msg).to_string_lossy()
 }
 fn ensure_policy_cx() -> Result<&'static sift_abi::HostMemCtx, SiftError> {
     let cur = POLICY_CX.with(Cell::get);
@@ -273,11 +273,13 @@ pub(crate) fn tier_error(st: c_int, err: &SiftTierErrC, what: &str) -> SiftError
     };
     SiftError::host_sqlstate(code as u32, format!("sift: {what}: {}", tier_err_msg(err)))
 }
-pub unsafe extern "C" fn sift_tier_raise(st: c_int, err: *const SiftTierErrC, what: *const c_char) {
+pub extern "C" fn sift_tier_raise(st: c_int, err: Option<&SiftTierErrC>, what: Option<PgRef<'_, c_char>>) {
+    use sift_pg_base::pg::borrow::PgRefOpt;
+    let Some(err) = err else { return };
     unsafe {
         run_pg(None, || {
-            let w = sift_pg_base::cstr::cstr_lossy(what);
-            Err(tier_error(st, &*err, &w))
+            let w = sift_pg_base::cstr::cstr_lossy(what.as_ptr());
+            Err(tier_error(st, err, &w))
         });
     }
 }

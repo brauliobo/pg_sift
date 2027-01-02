@@ -7,7 +7,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_pg_sys::pg::{self, InterruptPending, ItemPointerData, Relation, ScanDirection};
 
 use super::borrow::PgOidList;
-use super::{IndexRel, LockMode, OpenRel, PgError, TableRows, guard};
+use super::{IndexRel, LockMode, OpenRel, PgError, RelFields as _, TableRows, guard};
 
 /// Rows or entries of an index with the same fault.
 #[derive(Clone, Copy, Debug, Default)]
@@ -35,11 +35,7 @@ pub fn btrees_of(table: &HostRel) -> Result<Vec<OpenRel<IndexRel>>, PgError> {
         .iter()
         .map(|index| OpenRel::<IndexRel>::open(index, LockMode::ACCESS_SHARE))
         .collect::<Result<Vec<_>, _>>()?;
-    indexes.retain(|index| {
-        let index: Relation = index.as_ptr().cast();
-        // SAFETY: the index is open.
-        unsafe { (*(*index).rd_rel).relam == pg::BTREE_AM_OID && (*(*index).rd_index).indisvalid }
-    });
+    indexes.retain(|index| index.access_method() == pg::BTREE_AM_OID && index.index().is_some_and(|i| i.valid));
     Ok(indexes)
 }
 

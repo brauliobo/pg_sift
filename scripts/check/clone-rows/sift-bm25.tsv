@@ -108,7 +108,6 @@
 5	fn	to_le_bytes
 2	fn	unexpected_tok_err
 7	struct	Bm25Params
-5	struct	Bm25aColDesc
 6	struct	Bm25aDirMeta
 5	struct	CGroupBounds
 7	struct	CGroupScore

@@ -290,18 +290,22 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
         }
     });
 }
-pub unsafe extern "C" fn sift_tier_pf_enqueue(pf: *mut RustTierPrefetch, raw: *const CTierRawRange, nraw: c_int) {
+pub extern "C" fn sift_tier_pf_enqueue(
+    pf: Option<&mut RustTierPrefetch>,
+    raw: Option<sift_pg_base::pg::borrow::PgRef<'_, CTierRawRange>>,
+    nraw: c_int,
+) {
+    let (Some(state), Some(raw)) = (pf, raw) else { return };
+    if nraw <= 0 {
+        return;
+    }
     unsafe {
-        if pf.is_null() || nraw <= 0 || raw.is_null() {
-            return;
-        }
-        let owner = pf as usize;
-        let state = &mut *pf;
+        let owner = ptr::from_mut(state) as usize;
         state.poll(owner, 0);
         let remote = state.remote.as_ref();
         let stream_len = remote.hdr.stream_len;
         let ranges = remote.ranges();
-        let raw_s = opt_slice(raw, nraw as usize);
+        let raw_s = opt_slice(raw.as_ptr(), nraw as usize);
         let mut desired: Vec<RawRange> = Vec::new();
         for item in raw_s {
             if item.len == 0 || item.off.saturating_add(item.len) > stream_len {
@@ -442,7 +446,7 @@ pub(crate) fn sift_rs_tier_pf_table_step(
             }
             *next_g = hi;
             if nraw > 0 {
-                sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as i32);
+                sift_tier_pf_enqueue(pf.as_mut(), sift_pg_base::pg::borrow::PgRef::from_raw(raw.as_ptr()), nraw as i32);
             }
         }
         let dg = gdir_s[g as usize];

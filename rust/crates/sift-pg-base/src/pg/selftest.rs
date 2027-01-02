@@ -507,8 +507,18 @@ fn built_values(calls: Calls) -> Result<bool, PgError> {
     let oids = PgListBuf::<u32>::list_in(cx, &[PG_CLASS, u32::MAX])?;
     let numbers = ints.len() == 41 && ints.get(0) == Some(-1) && ints.iter().sum::<i32>() == 279;
     let numbers = numbers && oids.iter().eq([PG_CLASS, u32::MAX]);
-    // SAFETY: the new node lives in the context.
-    let node = unsafe { PgRef::<Node>::from_raw(cx.switch(|| guard(|| pg::makeBoolConst(true, false)))?) };
+    let (node, slots) = unsafe {
+        // SAFETY: the new node lives in the context; the open table keeps its descriptor.
+        let node = PgRef::<Node>::from_raw(cx.switch(|| guard(|| pg::makeBoolConst(true, false)))?);
+        let table = OpenRel::<TableRel>::open(PG_CLASS, LockMode::ACCESS_SHARE)?;
+        let slot = OwnedTupleSlot::for_table(cx, &table)?;
+        let columns = &*(*table.as_ptr().cast::<pg::RelationData>()).rd_att.cast::<PgTupleDesc>();
+        let kept = OwnedTupleSlot::new_in(cx, columns, SlotKind::Virtual)?;
+        let failed = calls.raise().is_err();
+        let slots =
+            failed && slot.is_empty() && slot.column_count() > 30 && slot.same_columns(&kept) && !slot.same_kind(&kept);
+        (node, slots)
+    };
     let nodes = PgListBuf::<PgRef<'_, Node>>::list_in(cx, &[node, None])?;
     let typed = nodes.get(0).map(PgRef::expr_type).transpose()? == Some(pg::BOOLOID);
     let typed =
@@ -520,15 +530,6 @@ fn built_values(calls: Calls) -> Result<bool, PgError> {
     set.remove(64)?;
     let refused = set.insert(u32::MAX).is_err();
     let members = refused && set.set().contains(200) && set.into_set().iter().eq([3, 200]);
-    let table = OpenRel::<TableRel>::open(PG_CLASS, LockMode::ACCESS_SHARE)?;
-    let slots = {
-        let slot = OwnedTupleSlot::for_table(cx, &table)?;
-        // SAFETY: the open table keeps its descriptor.
-        let columns = unsafe { &*(*table.as_ptr().cast::<pg::RelationData>()).rd_att.cast::<PgTupleDesc>() };
-        let kept = OwnedTupleSlot::new_in(cx, columns, SlotKind::Virtual)?;
-        let failed = calls.raise().is_err();
-        failed && slot.is_empty() && slot.column_count() > 30 && slot.same_columns(&kept) && !slot.same_kind(&kept)
-    };
     Ok(nil && numbers && typed && members && slots)
 }
 
@@ -753,9 +754,9 @@ fn make_shared_files() -> Result<i64, SiftError> {
 pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
     let key = call.arg::<i64>(1).unwrap_or_default();
     let mut files = shared_files(key);
-    // SAFETY: the set lives as long as this function and has no other process to attach to.
-    let set = unsafe { FileSetRef::from_raw(ptr::NonNull::from(&mut files)) };
     let step = call.arg::<i32>(0).unwrap_or_default();
+    // SAFETY: `files` lives as long as this function; `MyProcPid` is a backend global.
+    let (set, my_pid) = unsafe { (FileSetRef::from_raw(ptr::NonNull::from(&mut files)), MyProcPid) };
     match step {
         0 => return make_shared_files(),
         1 | 5 => {
@@ -764,8 +765,7 @@ pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
             file.finish()?;
         }
         2 => {
-            // SAFETY: reads a global of the backend.
-            if unsafe { MyProcPid } == files.creator_pid {
+            if my_pid == files.creator_pid {
                 return Err(SiftError::invalid("not in another process"));
             }
             let file = SpillFile::open_in(set, c"part")?;
