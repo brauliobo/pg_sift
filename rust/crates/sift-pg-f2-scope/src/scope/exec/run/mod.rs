@@ -1,3 +1,4 @@
+use sift_pg_base::guard::opt_slice_mut;
 pub mod abi;
 pub mod core;
 pub mod cube;
@@ -283,7 +284,7 @@ fn read_one_source(
                 st.buf_cubes = false;
                 let mut ok_ovf = r1?;
                 let n = st.npending.max(0) as usize;
-                let pending = sift_pg_base::guard::opt_slice_mut(st.pcubes, n);
+                let pending = opt_slice_mut(st.pcubes, n);
                 let keys = crate::guard::opt_slice(st.pkey, n);
                 let months = crate::guard::opt_slice(st.pmonth, n);
                 if ok_ovf {

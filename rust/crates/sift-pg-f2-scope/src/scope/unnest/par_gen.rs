@@ -10,7 +10,7 @@ use crate::shared::{
     CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn, CSiftVec,
     CSiftVecParts,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DICT32, SVEC_F64,
@@ -19,6 +19,7 @@ use sift_abi::agg::{
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
@@ -265,18 +266,14 @@ pub(super) fn build_par_plan(u: &CUnRun, sh: &mut CSiftParWordShape) -> Option<U
     }
     Some(plan)
 }
-pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const CUnRun) -> bool {
-    if u_ptr.is_null() {
+pub(crate) fn sift_f2_unnest_par_ok(u: Option<&CUnRun>) -> bool {
+    let Some(u) = u else {
         return false;
-    }
-    let u = unsafe { &*u_ptr };
+    };
     let mut sh: CSiftParWordShape = FromZeros::new_zeroed();
     if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
         return true;
     }
-    let Some(u) = (unsafe { u_ptr.as_ref() }) else {
-        return false;
-    };
     build_par_plan(u, &mut sh).is_some()
 }
 #[inline]
@@ -490,7 +487,7 @@ unsafe fn star_probe_check_multi(
         for k in 0..nkeys {
             pr.key[k] = keys[k];
         }
-        sift_rs_star_probe(&*dim_p, &pr, sift_pg_base::guard::opt_slice_mut(out_match.cast(), usize::from(pr.n)));
+        sift_rs_star_probe(&*dim_p, &pr, opt_slice_mut(out_match.cast(), usize::from(pr.n)));
         let dim = &*dim_p;
         if !dim.unique_keys {
             let nu = n as usize;
@@ -507,8 +504,8 @@ unsafe fn star_probe_check_multi(
     }
 }
 #[inline]
-unsafe fn set_worker_err(err: *mut c_void, code: u32, msg: *const c_char) {
-    unsafe { sift_err_fill(err.cast(), code, 0, 0, msg) };
+fn set_worker_err(err: Option<&mut c_void>, code: u32, msg: &'static core::ffi::CStr) {
+    unsafe { sift_err_fill(err.map_or(ptr::null_mut(), ptr::from_mut).cast(), code, 0, 0, msg.as_ptr()) };
 }
 pub(super) fn par_gen_fill(
     plan: &UnParPlan,
@@ -520,7 +517,7 @@ pub(super) fn par_gen_fill(
 ) -> bool {
     unsafe {
         if sl.serial_only {
-            set_worker_err(err, SIFT_ERR_SERIAL, c"non-dict granule".as_ptr());
+            set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"non-dict granule");
             return false;
         }
         let (mut pmask, mut pm_bits) = (sl.base.mask, plan.parent_dim_mask);
@@ -539,7 +536,7 @@ pub(super) fn par_gen_fill(
                 plan.dnkeys[d],
                 w.pmatch[d].as_mut_ptr(),
             ) {
-                set_worker_err(err, SIFT_ERR_SERIAL, c"multi-match dimension key".as_ptr());
+                set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"multi-match dimension key");
                 return false;
             }
             if plan.dmode[d] == UN_J_INNER_EQUI {
@@ -587,7 +584,7 @@ pub(super) fn par_gen_fill(
             for d in 0..plan.ndims {
                 if ((plan.dict_dim_mask >> d) & 1) != 0 {
                     if ((sl.dict_dim_mask >> d) & 1) == 0 {
-                        set_worker_err(err, SIFT_ERR_SERIAL, c"missing dict dim".as_ptr());
+                        set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"missing dict dim");
                         return false;
                     }
                     let ncodes = sl.dict_n as usize + 1;
@@ -600,7 +597,7 @@ pub(super) fn par_gen_fill(
                             if e == SIFT_UNNEST_NONE { sl.dict_n as usize } else { dict_codes[e as usize] as usize };
                         w.match_buf[d][i] = dim_rows[code];
                         if dim_multis[code] != 0 {
-                            set_worker_err(err, SIFT_ERR_SERIAL, c"multi-match dimension key".as_ptr());
+                            set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"multi-match dimension key");
                             return false;
                         }
                     }
@@ -612,7 +609,7 @@ pub(super) fn par_gen_fill(
                     let mut kptrs = [ptr::null::<CSiftVec>(); SIFT_STAR_MAX_KEYS];
                     for (k, kptr) in kptrs.iter_mut().enumerate().take(plan.dnkeys[d]) {
                         if !build_probe_vec(plan, w, sl, k, &plan.dkey[d][k], m) {
-                            set_worker_err(err, SIFT_ERR_SERIAL, c"unsupported probe key".as_ptr());
+                            set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"unsupported probe key");
                             return false;
                         }
                         *kptr = ptr::addr_of!(w.dkey_v[k]);
@@ -625,7 +622,7 @@ pub(super) fn par_gen_fill(
                         plan.dnkeys[d],
                         w.match_buf[d].as_mut_ptr(),
                     ) {
-                        set_worker_err(err, SIFT_ERR_SERIAL, c"multi-match dimension key".as_ptr());
+                        set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"multi-match dimension key");
                         return false;
                     }
                 }
@@ -644,9 +641,9 @@ pub(super) fn par_gen_fill(
                     bits &= bits - 1;
                     if out_n >= UNNEST_PAIR_CAPACITY {
                         set_worker_err(
-                            err,
+                            err.as_mut(),
                             SIFT_ERR_ARENA_FULL,
-                            c"the pairs of the item are more than the sink holds".as_ptr(),
+                            c"the pairs of the item are more than the sink holds",
                         );
                         return false;
                     }
@@ -665,7 +662,7 @@ pub(super) fn par_gen_fill(
                         } else {
                             let kw = if ok { (iv as u64) ^ GROUP_SIGN_BIT } else { GROUP_NULL_WORD };
                             if ok && kw == GROUP_NULL_WORD {
-                                set_worker_err(err, SIFT_ERR_SERIAL, c"the NULL key word is the scan's".as_ptr());
+                                set_worker_err(err.as_mut(), SIFT_ERR_SERIAL, c"the NULL key word is the scan's");
                                 return false;
                             }
                             w.key[j][out_n] = kw;

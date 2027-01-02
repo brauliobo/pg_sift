@@ -21,6 +21,7 @@ use crate::shared::CScopeSpec;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
+use sift_host::SiftError;
 
 use core::mem::size_of;
 use sift_abi::PgCustomScanState;
@@ -43,14 +44,14 @@ pub(super) fn hash_group_datums(
     vals: &[Datum],
     nulls: &[bool],
     idx_bias: u64,
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<u32, SiftError> {
     let mut hash = 0u32;
     let groups = { dimension_groups(ext, ngroup_key_dims) };
     for i in 0..ngroup_key_dims {
         let h = if nulls[i] {
             0x9e37_79b9u32
         } else {
-            let group = groups.get(i).ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
+            let group = groups.get(i).ok_or_else(|| SiftError::invalid("missing dim ext"))?;
             { group.hash_value(vals[i]) }?
         };
         hash = mix_hash_component(hash, h, (i as u64 + idx_bias).wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -64,14 +65,14 @@ pub(super) fn group_datums_eq(
     a_nulls: &[bool],
     b_vals: &[Datum],
     b_nulls: &[bool],
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let groups = { dimension_groups(ext, ngroup_key_dims) };
     for i in 0..ngroup_key_dims {
         if a_nulls[i] != b_nulls[i] {
             return Ok(false);
         }
         if !b_nulls[i] {
-            let group = groups.get(i).ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
+            let group = groups.get(i).ok_or_else(|| SiftError::invalid("missing dim ext"))?;
             if !{ group.equal(a_vals[i], b_vals[i]) }? {
                 return Ok(false);
             }
@@ -105,7 +106,7 @@ pub(super) fn query_ent_month_dist<'a>(
     bucket: i32,
     cube: &'a SiftScopeCubeAccC,
     arg: &mut PgCustomScanState,
-) -> Result<Option<EntMonthDistPrep<'a>>, sift_host::SiftError> {
+) -> Result<Option<EntMonthDistPrep<'a>>, SiftError> {
     let em = pg_scope_ent_month_info(sc);
     if let Some((mo_lo, mo_hi, ids)) = resolve_ent_month_dist_ids(sp, sc, w, grain, bucket, cube, Some(arg))? {
         let span = if mo_lo == SIFT_SCOPE_NO_MONTH {
@@ -211,11 +212,7 @@ pub(super) fn query_ent_month_dist<'a>(
         has_live_changes: false,
     }))
 }
-pub(super) fn prepare_gone_checked(
-    sc: &ScopeHandle,
-    span: ScopeSpanC,
-    inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+pub(super) fn prepare_gone_checked(sc: &ScopeHandle, span: ScopeSpanC, inexact: &mut bool) -> Result<bool, SiftError> {
     let gone_ok = sc.prepare_gone(to_f2b_span(span))?;
     if !gone_ok {
         *inexact = true;
@@ -239,15 +236,15 @@ pub(super) fn for_each_ent_month_cube(
     c_ref: &SiftScopeCubeAccC,
     scratch_name: &'static core::ffi::CStr,
     inexact: &mut bool,
-    mut body: impl FnMut(usize, &SiftScopeCubeAccC, &mut bool) -> Result<(), sift_host::SiftError>,
-) -> Result<bool, sift_host::SiftError> {
+    mut body: impl FnMut(usize, &SiftScopeCubeAccC, &mut bool) -> Result<(), SiftError>,
+) -> Result<bool, SiftError> {
     let ids = prep.ids.as_slice();
     let meta_ptr = core::ptr::from_ref(sc.meta());
     let mut reader = open_ent_dist_reader(sc)?;
     let mut scratch_cx = crate::f2::scope::exec::run::pg::pg_mcxt_create(None, scratch_name)?;
 
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx.mcxt().as_ptr()) };
-    let mut ret_err: Option<sift_host::SiftError> = None;
+    let mut ret_err: Option<SiftError> = None;
     if prep.dp.nedges == 0 {
         for (ei, &id) in ids.iter().enumerate() {
             if *inexact {
@@ -390,7 +387,7 @@ pub(super) fn match_and_resolve_dim_cell(
     rvals: &mut [Datum],
     rnulls: &mut [bool],
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let matched = sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact);
     if *inexact || !matched {
         return Ok(false);
@@ -464,7 +461,7 @@ fn map_dim_vals_hash(
     ngroup_key_dims: usize,
     vals: &[Datum],
     nulls: &[bool],
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<u32, SiftError> {
     hash_group_datums(ext, ngroup_key_dims, vals, nulls, 1)
 }
 pub(crate) struct DimBucketKey<'a> {
@@ -482,7 +479,7 @@ impl DimBucketKey<'_> {
         mut extra_eq: impl FnMut(&B) -> bool,
         bucket_datums: impl Fn(&B) -> (&[Datum], &[bool]),
         make: Option<impl FnOnce() -> B>,
-    ) -> Result<Option<usize>, sift_host::SiftError> {
+    ) -> Result<Option<usize>, SiftError> {
         let mask = (ht.len() - 1) as u32;
         let mut h = self.hash & mask;
         while ht[h as usize] != 0 {
@@ -514,7 +511,7 @@ fn find_map_dim_bucket(
     nulls: &[bool],
     naggs: usize,
     create: bool,
-) -> Result<Option<usize>, sift_host::SiftError> {
+) -> Result<Option<usize>, SiftError> {
     let key = DimBucketKey { ext, ngroup_key_dims, hash: (fmix64(grp_idx as u64) as u32) ^ vhash, vals, nulls };
     key.probe(
         buckets,
@@ -545,8 +542,8 @@ impl EntDimScan<'_> {
         rvals: &mut [Datum],
         rnulls: &mut [bool],
         inexact: &mut bool,
-        mut f: impl FnMut(&[i64], &[SiftScopeGroupMC], &[Datum], &[bool], &mut bool) -> Result<(), sift_host::SiftError>,
-    ) -> Result<(), sift_host::SiftError> {
+        mut f: impl FnMut(&[i64], &[SiftScopeGroupMC], &[Datum], &[bool], &mut bool) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError> {
         let Some(esd) = sift_f2_scope_ent_dim_view(self.sp, ec) else {
             *inexact = true;
             return Ok(());
@@ -595,7 +592,7 @@ fn count_dim_distinct(
     ht: &mut [u32],
     arg: &mut PgCustomScanState,
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let w_cur = pg_scope_ext_w_cur(ext);
     let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, arg)? else {
         *inexact = true;
@@ -688,7 +685,7 @@ pub fn sift_rs_scope_map_dim_emit(
     grain: u32,
     arg: &mut PgCustomScanState,
     inexact: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     {
         pg_scope_phase_visit_map_dim();
         let info = SpecView::new(sp_ref).spec_info(Some(sc));
@@ -723,22 +720,20 @@ pub fn sift_rs_scope_map_dim_emit(
         let mut rnulls = vec![false; ngd];
         let rsz = scope_rec_size(&c.shape, nk);
         let mut inex = false;
-        let cell_at =
-            |idx: u32,
-             rvals: &mut [Datum],
-             rnulls: &mut [bool],
-             inex: &mut bool|
-             -> Result<Option<crate::f2::scope::exec::map_each::DimRecSlices<'_>>, sift_host::SiftError> {
-                check_interrupts_rs()?;
-                let rv = dim_rec_at(sd, &c.shape, nk, rsz, idx);
-                if rv.cnt == 0 {
-                    return Ok(None);
-                }
-                let ok = match_and_resolve_dim_cell(
-                    sp_ref, sc, dx_ref, ext_ref, rv.keys, &dim_slot, true, rvals, rnulls, inex,
-                )?;
-                Ok(ok.then_some(rv))
-            };
+        let cell_at = |idx: u32,
+                       rvals: &mut [Datum],
+                       rnulls: &mut [bool],
+                       inex: &mut bool|
+         -> Result<Option<crate::f2::scope::exec::map_each::DimRecSlices<'_>>, SiftError> {
+            check_interrupts_rs()?;
+            let rv = dim_rec_at(sd, &c.shape, nk, rsz, idx);
+            if rv.cnt == 0 {
+                return Ok(None);
+            }
+            let ok =
+                match_and_resolve_dim_cell(sp_ref, sc, dx_ref, ext_ref, rv.keys, &dim_slot, true, rvals, rnulls, inex)?;
+            Ok(ok.then_some(rv))
+        };
         for i in 0..sd.ngroups {
             let rv_opt = cell_at(i, &mut rvals, &mut rnulls, &mut inex)?;
             if inex {

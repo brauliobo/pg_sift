@@ -15,6 +15,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_f2_agg::unnest::parallel_streams::{ParThreadsFitArgs, copy_bits_shifted, copy_valid_bits, par_threads_fit};
+use sift_host::SiftError;
 use sift_pg_agg_exec::par::group_p2::sift_par_group_ops;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::CShmErr;
@@ -49,7 +50,7 @@ struct UnParState {
     nbatch: u32,
     cursor: UnCursor,
     folded: Vec<u8>,
-    cb_err: Option<sift_host::SiftError>,
+    cb_err: Option<SiftError>,
 }
 impl UnParState {
     fn element_bytes(&self, es: &CSiftF2ElemStream, elem: u32) -> usize {
@@ -467,13 +468,15 @@ fn log_par_done(nbatch: u32, nthreads: i32, kept: bool) {
     );
     unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
 }
-pub(crate) unsafe fn agg_unnest_par_inner(
+pub(crate) fn agg_unnest_par_inner(
     u: &mut CUnRun,
-    spec_p: *const CSiftAggSpec,
-    g: *mut c_void,
+    spec: &CSiftAggSpec,
+    g: Option<&mut c_void>,
     eused: u32,
     ran_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
+    let spec_p: *const CSiftAggSpec = spec;
+    let g = g.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         *ran_out = false;
         let ncols = u.ncols.max(0) as usize;
@@ -543,7 +546,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 SiftStatus::Ok
             }
         })?;
-        let res = (|| -> Result<bool, sift_host::SiftError> {
+        let res = (|| -> Result<bool, SiftError> {
             let mut slots = Vec::with_capacity(nslots);
             for _ in 0..nslots {
                 slots.push(alloc_slot(pg_cx, ncols, nel, eused, &types)?);
@@ -553,9 +556,9 @@ pub(crate) unsafe fn agg_unnest_par_inner(
             let (mut un_ptr, mut sink_ptr) = (ptr::null_mut(), ptr::null_mut());
             let mut ar_ptr = ptr::null_mut();
             u_pg_par_setup(
-                pg_cx,
-                (&raw const sh).cast(),
-                u.pipe,
+                &*pg_cx,
+                &sh,
+                &*u.pipe,
                 plan_active,
                 nthreads,
                 ncols as i32,
@@ -638,13 +641,14 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 return Err(e);
             }
             if let ParEnd::Refused(werr) = end {
-                let rst = u_pg_err_rethrow(u.host.cast(), (&raw const werr).cast());
+                let rst = u_pg_err_rethrow(&*u.host, &*(&raw const werr).cast::<c_void>());
                 log_par_done(state.nbatch, nthreads, false);
                 rst?;
                 return Ok(false);
             }
             let mut kept = false;
-            if let Err(e) = u_pg_gsink_finish(state.sink, matches!(end, ParEnd::Whole), par_fold_cb, ctx_ptr, &mut kept)
+            if let Err(e) =
+                u_pg_gsink_finish(&mut *state.sink, matches!(end, ParEnd::Whole), par_fold_cb, &mut *ctx_ptr, &mut kept)
             {
                 log_par_done(state.nbatch, nthreads, false);
                 return Err(e);

@@ -19,11 +19,7 @@ pub(crate) fn f2s_pg_phase_visit(id: u32) {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(50 + (id as i32)).query() };
     }
 }
-pub(crate) fn store_result_row(
-    st: &mut PgCustomScanState,
-    v: &mut [Datum],
-    n: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn store_result_row(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let mut m = leaf::custom_scan::Spec::new(st.as_ptr().cast());
         m.call(err);

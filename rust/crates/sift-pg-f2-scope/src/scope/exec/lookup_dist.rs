@@ -22,6 +22,7 @@ use sift_f2_agg::scope::merge_lookup::{
     ScopeAggregate, ScopeLeafMergeView, fmix64, mix_hash_component,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
+use sift_host::SiftError;
 fn extract_lookup_keys(
     tbl: &crate::f2::scope::exec::lookup_prep::LookupTable,
     lk: &LookupJoinSpec,
@@ -31,7 +32,7 @@ fn extract_lookup_keys(
     member_id: i64,
     map_key: Datum,
     inexact: &mut bool,
-) -> Result<Option<([i64; SCOPE_LOOKUP_MAX_KEYS], [usize; SCOPE_LOOKUP_MAX_KEYS])>, sift_host::SiftError> {
+) -> Result<Option<([i64; SCOPE_LOOKUP_MAX_KEYS], [usize; SCOPE_LOOKUP_MAX_KEYS])>, SiftError> {
     let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
     let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
     for j in 0..tbl.nkeys {
@@ -76,11 +77,7 @@ struct LookupProbe<'a> {
     map_key: Datum,
 }
 impl LookupProbe<'_> {
-    fn run(
-        &self,
-        inexact: &mut bool,
-        mut on_match: impl FnMut(usize, bool) -> bool,
-    ) -> Result<(), sift_host::SiftError> {
+    fn run(&self, inexact: &mut bool, mut on_match: impl FnMut(usize, bool) -> bool) -> Result<(), SiftError> {
         let tbl = &self.ls.tables[self.k];
         let Some((ik, tk)) = extract_lookup_keys(
             tbl,
@@ -116,7 +113,7 @@ fn probe_lookup_table(
     member_id: i64,
     map_key: Datum,
     inexact: &mut bool,
-) -> Result<Option<usize>, sift_host::SiftError> {
+) -> Result<Option<usize>, SiftError> {
     let mut found = None;
     LookupProbe { ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key }.run(inexact, |h, _| {
         found = Some(h);
@@ -135,7 +132,7 @@ fn probe_lookup_table_all(
     map_key: Datum,
     out: &mut Vec<usize>,
     inexact: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     LookupProbe { ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key }.run(inexact, |h, has_dups| {
         out.push(h);
         has_dups
@@ -178,7 +175,7 @@ pub(crate) fn resolve_all_lookups(
     lvals: &mut [Datum],
     lnulls: &mut [bool],
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     if lookup_specs.len() > 16 {
         *inexact = true;
         return Ok(false);
@@ -206,9 +203,9 @@ pub(crate) fn for_each_lookup_match<F>(
     lnulls: &mut [bool],
     inexact: &mut bool,
     mut on_match: F,
-) -> Result<(), sift_host::SiftError>
+) -> Result<(), SiftError>
 where
-    F: FnMut(&[Datum], &[bool], &mut bool) -> Result<(), sift_host::SiftError>,
+    F: FnMut(&[Datum], &[bool], &mut bool) -> Result<(), SiftError>,
 {
     if lookup_specs.len() > 16 {
         *inexact = true;
@@ -271,7 +268,7 @@ fn lookup_bucket_hash(
     dnulls: &[bool],
     lvals: &[Datum],
     lnulls: &[bool],
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<u32, SiftError> {
     let mut hash = fmix64(map_grp as u64) as u32;
     if info.by_month {
         hash ^= fmix64((bucket as u32 as u64).wrapping_add(0x9e37_79b9_7f4a_7c15)) as u32;
@@ -314,7 +311,7 @@ pub(crate) fn find_or_add_bucket(
     lnulls: &[bool],
     create: bool,
     inexact: &mut bool,
-) -> Result<Option<usize>, sift_host::SiftError> {
+) -> Result<Option<usize>, SiftError> {
     let hash = lookup_bucket_hash(info, ext, ls, map_grp, bucket, member_id, dvals, dnulls, lvals, lnulls)?;
     let mut mask = acc.ht_cap - 1;
     let mut h = (hash as usize) & mask;
@@ -509,7 +506,7 @@ impl LookupAccum {
         grain: u32,
         arg: &mut PgCustomScanState,
         inexact: &mut bool,
-    ) -> Result<bool, sift_host::SiftError> {
+    ) -> Result<bool, SiftError> {
         let Some(ls) = pg_scope_ext_lookup_ptr(ext) else {
             *inexact = true;
             return Ok(false);

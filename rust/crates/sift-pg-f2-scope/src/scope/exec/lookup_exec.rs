@@ -18,6 +18,7 @@ use sift_abi::PgCustomScanState;
 use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
+use sift_host::SiftError;
 impl LookupAccum {
     fn new(
         sp: &CScopeSpec,
@@ -26,7 +27,7 @@ impl LookupAccum {
         key: Datum,
         grain: u32,
         inexact: &mut bool,
-    ) -> Result<Option<Self>, sift_host::SiftError> {
+    ) -> Result<Option<Self>, SiftError> {
         if pg_scope_ext_lookup_ptr(ext).is_none() {
             *inexact = true;
             return Ok(None);
@@ -104,9 +105,9 @@ impl LookupAccum {
         bucket: i32,
         inexact: &mut bool,
         mut on_bucket: F,
-    ) -> Result<(), sift_host::SiftError>
+    ) -> Result<(), SiftError>
     where
-        F: FnMut(&mut Self, usize, &mut bool) -> Result<(), sift_host::SiftError>,
+        F: FnMut(&mut Self, usize, &mut bool) -> Result<(), SiftError>,
     {
         let lookup_specs = core::mem::take(&mut self.lookup_specs);
         let dvals = core::mem::take(&mut self.dvals);
@@ -159,7 +160,7 @@ impl LookupAccum {
         attno: i32,
         map_gen: u32,
         inexact: &mut bool,
-    ) -> Result<(), sift_host::SiftError> {
+    ) -> Result<(), SiftError> {
         let mgrp = if map_slot >= 0 { self.slot_grp[map_slot as usize] } else { 0 };
         self.for_each_bucket(
             info,
@@ -231,7 +232,7 @@ impl LookupAccum {
         bucket: i32,
         is_member: bool,
         inexact: &mut bool,
-    ) -> Result<(), sift_host::SiftError> {
+    ) -> Result<(), SiftError> {
         let Some(ls) = pg_scope_ext_lookup_ptr(ext) else {
             *inexact = true;
             return Ok(());
@@ -380,7 +381,7 @@ impl LookupAccum {
         sp: &CScopeSpec,
         ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
         arg: &mut PgCustomScanState,
-    ) -> Result<(), sift_host::SiftError> {
+    ) -> Result<(), SiftError> {
         if self.buckets.is_empty() {
             if SpecView::new(sp).is_scalar() {
                 return pg_lookup_emit_zero(sp, self.key, arg);
@@ -424,7 +425,7 @@ pub fn sift_rs_scope_lookup_emit(
     grain: u32,
     arg_ref: &mut PgCustomScanState,
     inexact: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let info = SpecView::new(sp_ref).spec_info(Some(sc));
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp_ref, &info, ext_ref, key, grain, &mut inex)? else {
@@ -488,7 +489,7 @@ pub(crate) fn sift_rs_scope_lookup_read_member(
     kdatum: Datum,
     nkeys: u32,
     emit_arg: &mut PgCustomScanState,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let grain = read.time_grain;
     let info = SpecView::new(sp_ref).spec_info(Some(sc));
     let mut inex = false;

@@ -14,6 +14,7 @@ use sift_f2_agg::unnest::dict_pair::{
     UDM_PAIR_HT_CAP, dict_pair_finish_batch, dict_pair_lookup_batch, gather_1key_dim_matches, gather_u32_indexed,
 };
 use sift_f2_agg::unnest::two_stream_exec::{dict_scatter_keep, fill_dense_mask};
+use sift_host::SiftError;
 use sift_pg_agg_plan::plan::views::UnnestPipeView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -23,7 +24,7 @@ pub(crate) fn dict_begin_batch(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     _ev: &mut [CSiftVec; UN_XELEM_COLS],
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if u.dict_map.is_null() {
             return Ok(());
@@ -49,7 +50,7 @@ pub(crate) fn dict_elem_keep(
     b: &CSiftF2ExtBatch,
     _ev: &[CSiftVec; UN_XELEM_COLS],
     keep_out: &mut *const u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         *keep_out = ptr::null();
         if u.dict_map.is_null() || u.eev.is_null() {
@@ -97,7 +98,7 @@ pub(crate) fn dict_elem_keep(
                 dense: true,
                 ..Default::default()
             })?;
-            u_pg_elem_eval(u.eev, &dv, 0, nent as u32, ptr::null(), dm.dict_keep)?;
+            u_pg_elem_eval(&mut *u.eev, &dv, 0, nent as u32, None, &mut *dm.dict_keep)?;
             dm.keep_gen = dref.gcx_gen;
         }
         let words = ((es.n_elems as usize).div_ceil(64) + 1) as u32;
@@ -118,7 +119,7 @@ pub(crate) fn dict_elem_keep(
         Ok(())
     }
 }
-fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), sift_host::SiftError> {
+fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) -> Result<(), SiftError> {
     unsafe {
         let slot0 = u.ncols as usize;
         let n = (&*dm.dict).n;
@@ -159,7 +160,7 @@ fn bind_elem0_dict(
     elem0: &CSiftVec,
     m: u32,
     all_valid: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let slot0 = u.ncols as usize;
     let view = UnnestPipeView::new(&u.em);
     unsafe {
@@ -177,18 +178,18 @@ fn bind_elem0_dict(
         Ok(())
     }
 }
-unsafe fn resolve_2key_matches(
+fn resolve_2key_matches(
     u: &mut CUnRun,
     dm: &mut UnDictMapState,
-    fact: *const CSiftVec,
+    fact: &[CSiftVec],
     d: usize,
     m: u32,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         let dim_p = (&*u.pipe).dim[d];
         let (dim, dn) = (&*dim_p, (&*dm.dict).n);
         let dd = &mut dm.dims[d];
-        let av = &opt_slice(fact, dd.attr_slot as usize + 1)[dd.attr_slot as usize];
+        let av = &fact[dd.attr_slot as usize];
         let mut miss_row = [0u16; VEC_LEN];
         let mut miss_uid = [0u16; VEC_LEN];
         let mut uniq_attr = [0i64; VEC_LEN];
@@ -257,7 +258,7 @@ unsafe fn resolve_2key_matches(
     }
 }
 #[inline]
-fn gather_fact_col(u: &CUnRun, fact: &[CSiftVec], slot: usize, m: u32) -> Result<*mut CSiftVec, sift_host::SiftError> {
+fn gather_fact_col(u: &CUnRun, fact: &[CSiftVec], slot: usize, m: u32) -> Result<*mut CSiftVec, SiftError> {
     unsafe {
         let view = UnnestPipeView::new(&u.em);
         let nc = u.ncols as usize;
@@ -284,7 +285,7 @@ pub(crate) fn dict_emit_pairs_inner(
     elems: Option<&[CSiftVec]>,
     m: u32,
     handled_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         *handled_out = false;
         let Some(elems) = elems else {
@@ -413,14 +414,14 @@ pub(crate) fn dict_emit_pairs_inner(
             for k in 0..nd {
                 if !dm.drv[k].active {
                     if spec.derive[k].kind == UN_SVD_PG_EXPR {
-                        u_pg_un_emit_op(&mut u.em, 1, ptr::null(), ptr::null(), 0, k as i32)?;
+                        u_pg_un_emit_op(&mut u.em, 1, None, None, 0, k as i32)?;
                     } else {
-                        u_pg_un_emit_op(&mut u.em, 3, ptr::null(), ptr::null(), m, k as i32)?;
+                        u_pg_un_emit_op(&mut u.em, 3, None, None, m, k as i32)?;
                     }
                 }
             }
         } else if nd > 0 {
-            u_pg_un_emit_op(&mut u.em, 2, ptr::null(), ptr::null(), m, 0)?;
+            u_pg_un_emit_op(&mut u.em, 2, None, None, m, 0)?;
         }
         if u.row_slot >= 0 {
             sift_un_emit_row_numbers(&u.em, m);
@@ -451,7 +452,7 @@ pub(crate) fn dict_emit_pairs_inner(
                 };
             }
             pipe.rows_out += u64::from(u.obs.n_active);
-            u_pg_pipe_sink(u.pipe, &u.obs)?;
+            u_pg_pipe_sink(&mut *u.pipe, &u.obs)?;
             *handled_out = true;
             return Ok(());
         }
@@ -482,7 +483,7 @@ pub(crate) fn dict_emit_pairs_inner(
                     &mut dd.match_buf[..m as usize],
                 )
             } else {
-                resolve_2key_matches(u, dm, fact.as_ptr(), d, m)?
+                resolve_2key_matches(u, dm, fact, d, m)?
             };
             if has_multi {
                 if !dm.dims[d].dim_1key {

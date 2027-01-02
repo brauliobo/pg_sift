@@ -6,19 +6,22 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_scope_plan::or_keys::{Arm, Disjunction, Restriction};
 
-pub(super) unsafe fn where_key(
-    host: *mut sift_abi::HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub(super) fn where_key(
+    host: &sift_abi::HostRel,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     es: Option<&sift_abi::PgExecutorState>,
-    q: *const c_void,
+    q: Option<&PgNode>,
     bq: bool,
 ) -> Result<Option<ScanKeyData>, SiftError> {
+    let store_p = store.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let mut k: ScanKeyData = FromZeros::new_zeroed();
         let mut qi = CUNodeInfo::default();
@@ -27,7 +30,7 @@ pub(super) unsafe fn where_key(
             if qi.b1 {
                 return Ok(None);
             }
-            let att = u_pg_att_map(host, store, qi.p1, bq);
+            let att = u_pg_att_map(host, store, qi.p1.as_ref(), bq);
             if att == 0 {
                 return Ok(None);
             }
@@ -44,15 +47,15 @@ pub(super) unsafe fn where_key(
         }
         let mut opno = qi.oid;
         let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
-        let a0 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
-        let a1 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
+        let a0 = sift_r3_pg_list_nth(qi.p1.cast::<PgList>().as_ref(), 0).as_ptr();
+        let a1 = sift_r3_pg_list_nth(qi.p1.cast::<PgList>().as_ref(), 1).as_ptr();
         let mut rhs = a1;
-        let mut att = u_pg_att_map(host, store, a0, bq);
+        let mut att = u_pg_att_map(host, store, a0.as_ref(), bq);
         if !saop && att == 0 {
-            att = u_pg_att_map(host, store, a1, bq);
+            att = u_pg_att_map(host, store, a1.as_ref(), bq);
             if att != 0 {
                 let comm = u_pg_commutator(opno)?;
-                u_pg_op_strategy(host, store, att, opno)?;
+                u_pg_op_strategy(host.as_ptr(), store_p, att, opno)?;
                 if comm == 0 {
                     return Ok(None);
                 }
@@ -63,10 +66,10 @@ pub(super) unsafe fn where_key(
         if att == 0 {
             return Ok(None);
         }
-        let Some((rt, rv, rn)) = u_pg_eval_rhs(es, rhs)? else {
+        let Some((rt, rv, rn)) = u_pg_eval_rhs(es, rhs.as_ref())? else {
             return Ok(None);
         };
-        let strat = u_pg_op_strategy(host, store, att, opno)?;
+        let strat = u_pg_op_strategy(host.as_ptr(), store_p, att, opno)?;
         if strat == 0 {
             return Ok(None);
         }
@@ -89,19 +92,20 @@ pub(super) unsafe fn where_key(
         Ok(Some(k))
     }
 }
-unsafe fn flatten_bool(n: *const c_void, want_op: c_int, out: &mut Vec<*const c_void>, lim: usize) -> bool {
+fn flatten_bool(n: Option<&PgNode>, want_op: c_int, out: &mut Vec<*const c_void>, lim: usize) -> bool {
+    let n_p: *const c_void = n.map_or(ptr::null(), |p| p.as_ptr().cast());
     unsafe {
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(n, true, &mut ni);
         if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == want_op {
-            for a in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ni.p1.cast()) {
-                if !flatten_bool(a, want_op, out, lim) {
+            for a in list_iter_ptr::<c_void>(ni.p1.cast()) {
+                if !flatten_bool(a.cast::<PgNode>().as_ref(), want_op, out, lim) {
                     return false;
                 }
             }
             return true;
         }
-        out.push(n);
+        out.push(n_p);
         out.len() <= lim
     }
 }
@@ -112,22 +116,22 @@ pub(super) struct OrKeys {
     pub exact: bool,
 }
 
-pub(super) unsafe fn where_or_keys(
-    host: *mut sift_abi::HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub(super) fn where_or_keys(
+    host: &sift_abi::HostRel,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     es: Option<&sift_abi::PgExecutorState>,
-    or_expr: *const c_void,
+    or_expr: Option<&PgNode>,
     bq: bool,
     out: &mut [ScanKeyData; INDEX_MAX_KEYS],
     mut allow_null: Option<&mut [bool; INDEX_MAX_KEYS]>,
 ) -> Result<OrKeys, SiftError> {
+    let or_void = or_expr.map(|p| unsafe { &*p.as_ptr().cast::<c_void>() });
     unsafe {
-        let (_, natts) = u_pg_rel_desc(host, !store.is_null())?;
+        let (_, natts) = u_pg_rel_desc(host, store.is_some())?;
         let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES).max(1) as usize;
         let mut oi = CUNodeInfo::default();
         u_pg_node_unpack(or_expr, false, &mut oi);
-        if natts <= 0 || (natts as usize) > INDEX_MAX_KEYS || oi.p1.is_null() || t_pg_node_pred(or_expr, ptr::null(), 7)
-        {
+        if natts <= 0 || (natts as usize) > INDEX_MAX_KEYS || oi.p1.is_null() || t_pg_node_pred(or_void, None, 7) {
             return Ok(OrKeys::default());
         }
         let mut arms: Vec<*const c_void> = Vec::new();
@@ -137,7 +141,7 @@ pub(super) unsafe fn where_or_keys(
         let mut plan = Disjunction::default();
         for arm in arms {
             let mut terms = Vec::new();
-            let complete = flatten_bool(arm, UN_BOOL_AND, &mut terms, lim);
+            let complete = flatten_bool(arm.cast::<PgNode>().as_ref(), UN_BOOL_AND, &mut terms, lim);
             let mut branch = Arm::new(natts as usize, lim, terms.len());
             if !complete {
                 branch.unsupported();
@@ -148,12 +152,12 @@ pub(super) unsafe fn where_or_keys(
                         continue;
                     }
                     let mut ti = CUNodeInfo::default();
-                    u_pg_node_unpack(t, true, &mut ti);
+                    u_pg_node_unpack(t.cast::<PgNode>().as_ref(), true, &mut ti);
                     if ti.kind == UN_NODE_CONST {
                         branch.constant(ti.oid == UN_OID_BOOL && (ti.b1 || ti.val == 0));
                         continue;
                     }
-                    let Some(k) = where_key(host, store, es, t, bq)? else {
+                    let Some(k) = where_key(host, store, es, t.cast::<PgNode>().as_ref(), bq)? else {
                         branch.unsupported();
                         continue;
                     };

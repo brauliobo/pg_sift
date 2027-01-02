@@ -11,26 +11,28 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_abi::{PgList, PgNode};
 use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::exec::XTestExecPlan;
 use sift_f2_agg::unnest::exec::active_elem_range;
 use sift_host::SiftError;
 use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{F_INT2GT, F_INT4GT, F_INT8GT};
-unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
+fn unpack_elem_var_const(q: Option<&PgNode>) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
     unsafe {
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(q, false, &mut ni);
         if ni.kind != UN_NODE_OPEXPR || ni.i1 != 2 {
             return None;
         }
-        let v_node = sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let v_node = sift_r3_pg_list_nth(ni.p1.cast::<PgList>().as_ref(), 0).as_ptr();
         let (c_node, mut vi, mut ci) = (ni.p2, CUNodeInfo::default(), CUNodeInfo::default());
-        u_pg_node_unpack(v_node, false, &mut vi);
-        u_pg_node_unpack(c_node, false, &mut ci);
+        u_pg_node_unpack(v_node.cast::<PgNode>().as_ref(), false, &mut vi);
+        u_pg_node_unpack(c_node.cast::<PgNode>().as_ref(), false, &mut ci);
         if vi.kind != UN_NODE_VAR || vi.i1 != UN_INDEX_VAR || ci.kind != UN_NODE_CONST || ci.b1 {
             return None;
         }
@@ -91,7 +93,7 @@ fn map_int_cmp_op(fid: u32) -> Option<u32> {
         _ => None,
     }
 }
-unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> Result<Option<ParsedConj>, SiftError> {
+fn parse_elem_cmp(q: Option<&PgNode>, st: &CUnStream, allow_kind: bool) -> Result<Option<ParsedConj>, SiftError> {
     unsafe {
         let Some((fid, ni, vi, ci, c_node)) = unpack_elem_var_const(q) else {
             return Ok(None);
@@ -110,7 +112,16 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
             }
             let (mut sp, mut slen) = (ptr::null(), 0u32);
             let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
-            u_pg_const_extract(c_node, 0, &mut sp, &mut slen, &mut m, &mut d, &mut t, &mut fin);
+            u_pg_const_extract(
+                c_node.cast::<PgNode>().as_ref(),
+                0,
+                &mut sp,
+                &mut slen,
+                &mut m,
+                &mut d,
+                &mut t,
+                &mut fin,
+            );
             return Ok(Some(ParsedConj {
                 vcol: col,
                 kcol: -1,
@@ -136,7 +147,7 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
         Ok(None)
     }
 }
-unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
+fn parse_jnull_kind(q: Option<&PgNode>, st: &CUnStream) -> Option<c_int> {
     unsafe {
         let (fid, _ni, vi, ci, _c_node) = unpack_elem_var_const(q)?;
         if fid != F_INT8EQ || ci.oid != UN_OID_INT8 {
@@ -154,7 +165,7 @@ unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
         Some(col)
     }
 }
-unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Result<Option<ParsedConj>, SiftError> {
+fn parse_conjunct(q: Option<&PgNode>, st: &CUnStream) -> Result<Option<ParsedConj>, SiftError> {
     unsafe {
         if let Some(cj) = parse_elem_cmp(q, st, true)? {
             return Ok(Some(cj));
@@ -163,20 +174,21 @@ unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Result<Option<Pars
         u_pg_node_unpack(q, false, &mut ni);
         if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
             let (a, b) = (
-                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
-                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
+                sift_r3_pg_list_nth(ni.p1.cast::<PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(ni.p1.cast::<PgList>().as_ref(), 1).as_ptr(),
             );
-            if let Some(mut cj) = parse_elem_cmp(a, st, false)? {
+            let (a_ref, b_ref) = (a.cast::<PgNode>().as_ref(), b.cast::<PgNode>().as_ref());
+            if let Some(mut cj) = parse_elem_cmp(a_ref, st, false)? {
                 if cj.op == SCMP_NE as u32 {
-                    if let Some(kc) = parse_jnull_kind(b, st) {
+                    if let Some(kc) = parse_jnull_kind(b_ref, st) {
                         cj.kcol = kc;
                         return Ok(Some(cj));
                     }
                 }
             }
-            if let Some(mut cj) = parse_elem_cmp(b, st, false)? {
+            if let Some(mut cj) = parse_elem_cmp(b_ref, st, false)? {
                 if cj.op == SCMP_NE as u32 {
-                    if let Some(kc) = parse_jnull_kind(a, st) {
+                    if let Some(kc) = parse_jnull_kind(a_ref, st) {
                         cj.kcol = kc;
                         return Ok(Some(cj));
                     }
@@ -196,30 +208,27 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
         let rs = sift_rs_xtest_new(u.ntests);
         let mut xt = Box::new(UnXTestState { rs, ntests: nt, stream: [0; UN_XTESTS], dict_grans: 0, str_grans: 0 });
         let mut promoted = [[false; UN_XELEM_COLS]; UN_XSTREAMS];
-        for (k, tq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast())
-            .take(u.ntests.max(0) as usize)
-            .enumerate()
-        {
+        for (k, tq) in list_iter_ptr::<c_void>(x.test_quals.cast()).take(u.ntests.max(0) as usize).enumerate() {
             let (parts, ors) = (
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr(),
+                sift_r3_pg_list_nth(tq.cast::<PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(tq.cast::<PgList>().as_ref(), 2).as_ptr(),
             );
             let spec_xt = &x.test[k];
             let s_idx = spec_xt.stream as usize;
             xt.stream[k] = s_idx;
-            let nparts = sift_r3_pg_list_len(parts.cast::<sift_abi::PgList>().as_ref());
+            let nparts = sift_r3_pg_list_len(parts.cast::<PgList>().as_ref());
             let mut ok =
                 spec_xt.dim < 0 && spec_xt.ncmps == 0 && ors.is_null() && !parts.is_null() && nparts > 0 && nparts <= 8;
             if ok {
                 sift_rs_xtest_item_begin(xt.rs.cast::<XTestEngine>().as_mut(), k as i32, spec_xt.stream, nparts);
-                for (p, quals) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()).enumerate() {
-                    let q_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast());
+                for (p, quals) in list_iter_ptr::<c_void>(parts.cast()).enumerate() {
+                    let q_it = list_iter_ptr::<c_void>(quals.cast());
                     if q_it.len() == 0 {
                         ok = false;
                         break;
                     }
                     for q in q_it {
-                        let Some(cj) = parse_conjunct(q, &u.st[s_idx])? else {
+                        let Some(cj) = parse_conjunct(q.cast::<PgNode>().as_ref(), &u.st[s_idx])? else {
                             ok = false;
                             break;
                         };
@@ -244,9 +253,9 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
             sift_rs_xtest_item_commit(xt.rs.cast::<XTestEngine>().as_mut(), k as i32, ok);
             let el_image = (*u.st[s_idx].el).image;
             if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
-                for quals in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()) {
-                    for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-                        if let Some(cj) = parse_conjunct(q, &u.st[s_idx])? {
+                for quals in list_iter_ptr::<c_void>(parts.cast()) {
+                    for q in list_iter_ptr::<c_void>(quals.cast()) {
+                        if let Some(cj) = parse_conjunct(q.cast::<PgNode>().as_ref(), &u.st[s_idx])? {
                             let vc = cj.vcol as usize;
                             if cj.is_text && !promoted[s_idx][vc] {
                                 promoted[s_idx][vc] = true;
@@ -368,7 +377,7 @@ pub(crate) fn xtest_materialize_rem(
     b: &CSiftF2ExtBatch,
     ev: &mut [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS],
     rem: u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let x = &*u.x;
         for s in 0..(u.nst.max(0) as usize) {
@@ -401,7 +410,7 @@ pub(crate) fn xtest_materialize_rem(
         Ok(())
     }
 }
-pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
+pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
     unsafe {
         let words = (b.n as usize).div_ceil(64);
         MemoryContextReset(u.bcx);
@@ -427,7 +436,7 @@ pub(crate) fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), si
             let rem = ((1u32 << nt) - 1) & !handled;
             if rem != 0 {
                 xtest_materialize_rem(u, b, &mut ev, rem)?;
-                u_pg_row_tests_eval(u, in_arr.as_ptr(), rem)?;
+                u_pg_row_tests_eval(u, &in_arr, rem)?;
             }
             let x = &*u.x;
             for k in 0..nt {

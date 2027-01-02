@@ -221,18 +221,19 @@ impl<'a> StreamScan<'a> {
     ///
     /// # Safety
     /// The nodes, the fold and the spine of the scan are alive, and `cx` is a memory context for it.
-    pub(crate) unsafe fn run(&self, cx: *mut HostMemCtx) -> Result<bool, SiftError> {
+    pub(crate) fn run(&self, cx: Option<&HostMemCtx>) -> Result<bool, SiftError> {
+        let cx_p = cx.map_or(ptr::null_mut(), |p| p.as_ptr());
         unsafe {
-            let scan_cx = u_pg_mcxt_create_rs(cx, c"sift two streaming scan")?;
+            let scan_cx = u_pg_mcxt_create_rs(cx_p, c"sift two streaming scan")?;
             let current = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
-            let result = self.run_in(scan_cx);
+            let result = self.run_in(&*scan_cx);
             drop(current);
             MemoryContextDelete(scan_cx);
             result
         }
     }
 
-    unsafe fn run_in(&self, cx: *mut HostMemCtx) -> Result<bool, SiftError> {
+    fn run_in(&self, cx: &HostMemCtx) -> Result<bool, SiftError> {
         unsafe {
             let state = &mut *self.plan.base().state;
             let source = &*state.sources;
@@ -243,9 +244,18 @@ impl<'a> StreamScan<'a> {
             let (mut keys, mut nkeys, mut in_keys) = (source.keys, source.nkeys, 0);
             let snapshot = t_pg_ast_meta(state, None, None, Some(&mut in_keys));
             if !state.star.is_null() && !source.index.is_null() {
-                u_pg_star_scan_keys(state.star, source.index, keys, 0, in_keys, &mut keys, &mut nkeys)?;
+                u_pg_star_scan_keys(
+                    &mut *state.star,
+                    &*source.index,
+                    keys.as_mut(),
+                    0,
+                    in_keys,
+                    &mut keys,
+                    &mut nkeys,
+                )?;
             }
-            let run = &mut *pg_alloc_rs(cx, ptr::null_mut(), 0, size_of::<CUnRun>(), 64, true)?.cast::<CUnRun>();
+            let run =
+                &mut *pg_alloc_rs(cx.as_ptr(), ptr::null_mut(), 0, size_of::<CUnRun>(), 64, true)?.cast::<CUnRun>();
             let null = ptr::null_mut();
             let (heap, index, stats) = (source.heap, source.index, &mut state.stats);
             unnest_open_run_inner(
@@ -264,7 +274,7 @@ impl<'a> StreamScan<'a> {
         }
     }
 
-    unsafe fn pull(&self, cx: *mut HostMemCtx, run: &mut CUnRun) -> Result<bool, SiftError> {
+    fn pull(&self, cx: &HostMemCtx, run: &mut CUnRun) -> Result<bool, SiftError> {
         unsafe {
             let first = &run.st[0];
             let (group, elem) = (&mut *run.ps.group, &*first.el);
@@ -302,9 +312,9 @@ impl<'a> StreamScan<'a> {
     }
 
     /// The sink for the slices, or `None` when there is not enough memory for one.
-    unsafe fn sink<'s>(
+    fn sink<'s>(
         &'s self,
-        cx: *mut HostMemCtx,
+        cx: &HostMemCtx,
         outputs: &'s [Vec<ArmOutput>],
         types: &'s [u32],
         whole: bool,
@@ -339,8 +349,7 @@ impl<'a> StreamScan<'a> {
 
     fn batches(&self, run: &mut CUnRun, shared: &ScanShared<'_>) -> Result<(), SiftError> {
         while !shared.rejected.get() && shared.sink.borrow().is_some() {
-            let batch = unsafe { sift_r3_rs_pull_next(run.pull) }?;
-            let Some(batch) = (unsafe { batch.as_ref() }) else {
+            let Some(batch) = (unsafe { sift_r3_rs_pull_next(run.pull)?.as_ref() }) else {
                 break;
             };
             check_interrupts_rs()?;

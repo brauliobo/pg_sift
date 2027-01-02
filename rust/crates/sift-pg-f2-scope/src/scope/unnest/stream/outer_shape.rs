@@ -1,7 +1,7 @@
 //! Turns the outer query of a stream into plain data that every thread can use.
 
 use super::codes::Codes;
-use crate::f2::scope::leaf::unnest_pairs::{t_pg_detoast_str, t_pg_node_pred};
+use crate::f2::scope::leaf::unnest_pairs::{t_pg_coll_deterministic, t_pg_detoast_str};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{StreamArm, StreamOutput, StreamPlan};
 use crate::host::{
@@ -47,7 +47,7 @@ impl StreamArm {
             let output = |out: &StreamOutput| {
                 if !out.constant.is_null() {
                     let mut node = CUNodeInfo::default();
-                    u_pg_node_unpack(out.constant.cast(), false, &mut node);
+                    u_pg_node_unpack(out.constant.cast::<sift_abi::PgNode>().as_ref(), false, &mut node);
                     ArmOutput::Constant { typid: node.oid, value: (!node.b1).then_some(node.val) }
                 } else if out.slot < nkeys {
                     ArmOutput::Key(self.key[out.slot as usize] as u8)
@@ -75,7 +75,7 @@ const fn is_text(typid: u32) -> bool {
 }
 
 fn deterministic(collid: u32) -> bool {
-    unsafe { t_pg_node_pred(ptr::with_exposed_provenance(collid as usize), ptr::null(), 8) }
+    t_pg_coll_deterministic(collid)
 }
 
 /// Values of the outer keys that are not in the dictionaries of the arms. Their words are negative.
@@ -103,7 +103,7 @@ impl Literals {
             text = Some(bytes.into());
         }
         let mut copy = 0;
-        unsafe { u_pg_datum_copy(ptr::null_mut(), datum, false, -1, &mut copy) }?;
+        u_pg_datum_copy(None, datum, false, -1, &mut copy)?;
         self.texts.push(text);
         self.datums.push(copy);
         Ok(!(self.datums.len() as i64 - 1))
@@ -129,14 +129,15 @@ pub(crate) struct SpineTable {
 impl SpineTable {
     /// # Safety
     /// The keys are columns of the arms, and the table is alive.
-    pub(crate) unsafe fn new(hash: *mut CTwoHash, keys: *const PgList) -> Self {
+    pub(crate) fn new(hash: *mut CTwoHash, keys: Option<&PgList>) -> Self {
+        let keys_p = keys.map_or(ptr::null(), |k| k.as_ptr().cast_const());
         unsafe {
             let key = |column: *mut c_void| {
                 let mut node = CUNodeInfo::default();
-                u_pg_node_unpack(column, false, &mut node);
+                u_pg_node_unpack(column.cast::<sift_abi::PgNode>().as_ref(), false, &mut node);
                 (node.i2 as usize - 1, node.oid)
             };
-            Self { hash, keys: list_iter_ptr(keys.cast()).map(key).collect() }
+            Self { hash, keys: list_iter_ptr(keys_p.cast()).map(key).collect() }
         }
     }
 }
@@ -168,7 +169,7 @@ pub(crate) struct OuterBuilder<'a> {
 impl<'a> OuterBuilder<'a> {
     /// # Safety
     /// The plan, its nodes and the fold are alive for `'a`, and the memory context of the scan is the current one.
-    pub(crate) unsafe fn new(
+    pub(crate) fn new(
         plan: &'a StreamPlan,
         outputs: &'a [Vec<ArmOutput>],
         inputs: &'a [TwoDirectInput],

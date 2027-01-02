@@ -22,6 +22,7 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 /// Member ceiling for clean entity-month presence/cursor distinct scans.
 pub(crate) const EM_DIST_MAX_MEMBERS: u32 = 65_536;
@@ -82,7 +83,7 @@ pub fn sift_f2_scope_build_slot_groups(
     sp: &CScopeSpec,
     slot_grp: &mut [i32],
     grp_rep: &mut [i32],
-) -> Result<i32, sift_host::SiftError> {
+) -> Result<i32, SiftError> {
     let info = SpecView::new(sp).spec_info(None);
     let mut ng = 0i32;
     for i in 0..info.nmap_active {
@@ -228,11 +229,7 @@ pub fn sift_f2_scope_map_dim_acc(
 fn cube_dset_at(c: &SiftScopeCubeAccC, slot: usize) -> Option<&crate::shared::SiftScopeDSetC> {
     (slot < usize::from(c.shape.ndsets)).then(|| unsafe { c.dset[slot].as_ref() }).flatten()
 }
-fn read_exact_dset_count(
-    c: &SiftScopeCubeAccC,
-    slot: u32,
-    inexact: &mut bool,
-) -> Result<Option<u64>, sift_host::SiftError> {
+fn read_exact_dset_count(c: &SiftScopeCubeAccC, slot: u32, inexact: &mut bool) -> Result<Option<u64>, SiftError> {
     let idx = slot as usize;
     if c.shape.ndsets <= slot as u8 || cube_dset_at(c, idx).is_some_and(|d| d.overflow) {
         *inexact = true;
@@ -248,7 +245,7 @@ pub(crate) fn fetch_scope_live_members(
     sp: &CScopeSpec,
     key: i64,
     codes: Option<KeyCodes<'_>>,
-) -> Result<Option<Vec<i64>>, sift_host::SiftError> {
+) -> Result<Option<Vec<i64>>, SiftError> {
     if codes.is_none() && ![INT2OID, INT4OID, INT8OID].contains(&sp.key_type) {
         return Ok(None);
     }
@@ -260,7 +257,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
     c: &'a SiftScopeCubeAccC,
     arg: Option<&mut PgCustomScanState>,
     max_members: u32,
-) -> Result<Option<DistMemberIds<'a>>, sift_host::SiftError> {
+) -> Result<Option<DistMemberIds<'a>>, SiftError> {
     if let Some(d) = cube_dset_at(c, 0) {
         if !d.overflow {
             if d.count() > max_members {
@@ -322,14 +319,8 @@ pub(crate) fn accumulate_presence_dist(
     ngrps: usize,
     grp_dist: &mut [u64],
     inexact: &mut bool,
-    mut probe: impl FnMut(
-        i64,
-        &mut SiftMeasMaskC,
-        &mut SiftMeasMaskC,
-        &mut bool,
-        &mut bool,
-    ) -> Result<(), sift_host::SiftError>,
-) -> Result<bool, sift_host::SiftError> {
+    mut probe: impl FnMut(i64, &mut SiftMeasMaskC, &mut SiftMeasMaskC, &mut bool, &mut bool) -> Result<(), SiftError>,
+) -> Result<bool, SiftError> {
     for &id in ids {
         check_interrupts_rs()?;
         let (mut present, mut skip) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
@@ -362,7 +353,7 @@ pub(crate) fn resolve_ent_month_dist_ids<'a>(
     bucket: i32,
     cube: &'a SiftScopeCubeAccC,
     arg: Option<&mut PgCustomScanState>,
-) -> Result<Option<(i32, i32, DistMemberIds<'a>)>, sift_host::SiftError> {
+) -> Result<Option<(i32, i32, DistMemberIds<'a>)>, SiftError> {
     let info = SpecView::new(sp).spec_info(Some(sc));
     let em = pg_scope_ent_month_info(sc);
     let Some((lo, hi)) = map_dim_dist_months(info.by_month, w_ref, grain, bucket) else {
@@ -389,7 +380,7 @@ pub(crate) fn run_em_presence_dist(
     ngrps: usize,
     grp_dist: &mut [u64],
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let (lo, hi) = mrange.or(drange).unwrap_or((0, 0));
     accumulate_presence_dist(
         ids,
@@ -449,7 +440,7 @@ impl<'a> EmCubeReader<'a> {
     pub(crate) fn open(
         meta: &'a crate::f2::cube::abi::SiftScopeMetaC,
         need: crate::f2::cube::abi::SiftScopeNeedMaskC,
-    ) -> Result<Self, sift_host::SiftError> {
+    ) -> Result<Self, SiftError> {
         let hdr = crate::f2::cube::ent_month_read::em_header(meta)?;
         Ok(Self { meta, hdr, need, last_eid: 0, last_at: 0, has_cursor: false })
     }
@@ -463,7 +454,7 @@ impl<'a> EmCubeReader<'a> {
         span: Option<sift_f2_agg::scope::exec_ext::ScopeSpanC>,
         out: &mut SiftScopeCubeAccC,
         inexact: &mut bool,
-    ) -> Result<bool, sift_host::SiftError> {
+    ) -> Result<bool, SiftError> {
         let Some(hdr) = self.hdr else {
             *inexact = true;
             return Ok(false);
@@ -579,7 +570,7 @@ impl<'a> EmCubeReader<'a> {
         }
     }
 }
-pub(crate) fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader<'_>, sift_host::SiftError> {
+pub(crate) fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader<'_>, SiftError> {
     let mut need = to_cube_need(sc.need());
     (need.distinct, need.dset_mask, need.dim_bins) = (false, 0, false);
     EmCubeReader::open(sc.meta(), need)
@@ -598,7 +589,7 @@ fn compute_map_each_dist(
     grp_dist: &mut [u64],
     arg: &mut PgCustomScanState,
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let mut grp_masks = [SiftMeasMaskC::default(); SIFT_SCOPE_LAYOUT_MEAS];
     let mut grp_idx = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
     let (mut ngrps, mut need_mask) = (0usize, SiftMeasMaskC::default());
@@ -750,7 +741,7 @@ pub fn sift_rs_scope_map_each_emit(
     member_key_datum: Datum,
     arg: &mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let spec_v = SpecView::new(sp_ref);
         let info = spec_v.spec_info(sc);

@@ -142,7 +142,7 @@ pub(crate) struct FoldTarget<'a> {
 impl<'a> FoldTarget<'a> {
     /// # Safety
     /// The fold, its inputs, the spine and the slot live for `'a`.
-    pub(crate) unsafe fn new(
+    pub(crate) fn new(
         fold: *mut TwoFold,
         inputs: *const TwoDirectInput,
         outputs: &'a [Vec<ArmOutput>],

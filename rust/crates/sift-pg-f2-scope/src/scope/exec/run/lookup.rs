@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::pg::TEXTOID;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 
@@ -95,10 +96,9 @@ impl LookupHost {
         // SAFETY: the list holds the map measures of the scope, whose third item is their key.
         unsafe {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let entries = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
-                spec.lists().map_measures.map_or(ptr::null(), |m| ptr::from_ref(m).cast()),
-            )
-            .take(n);
+            let entries =
+                list_iter_ptr::<c_void>(spec.lists().map_measures.map_or(ptr::null(), |m| ptr::from_ref(m).cast()))
+                    .take(n);
             let text = |entry: *mut c_void| {
                 let s = list_str(&*entry.cast::<sift_abi::PgList>(), 2);
                 cstring_to_text(s)

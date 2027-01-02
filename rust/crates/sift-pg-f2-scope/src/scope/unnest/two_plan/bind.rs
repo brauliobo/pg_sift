@@ -8,10 +8,13 @@ use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, CSiftStarDim};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_abi::{PgList, PgNode};
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
+use sift_host::SiftError;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 struct SameColCtx<'a> {
@@ -24,9 +27,9 @@ unsafe extern "C" fn same_col_cb(arg: *mut c_void, a: *const CSiftAggCol, b: *co
         same_col(ctx.arm, ctx.base, &*a, &*b)
     }
 }
-unsafe fn same_resid(arm: &StreamArm, base: &CSiftAggSpec, l: *mut sift_abi::PgList, r: *mut sift_abi::PgList) -> bool {
+fn same_resid(arm: &StreamArm, base: &CSiftAggSpec, l: Option<&PgList>, r: Option<&PgList>) -> bool {
     let mut ctx = SameColCtx { arm, base };
-    unsafe { t_pg_same_resid(&*arm.state, base.ext, l, r, same_col_cb, (&raw mut ctx).cast()) }
+    t_pg_same_resid(unsafe { &*arm.state }, unsafe { &*base.ext }, l, r, same_col_cb, &mut ctx)
 }
 fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     if a.src != b.src || a.typid != b.typid || a.scale != b.scale {
@@ -37,11 +40,9 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         if a.src == UN_SRC_DIM {
             return if a.dim == UN_JOINED_DIM {
                 b.dim == UN_JOINED_DIM && {
-                    let jl =
-                        sift_r3_pg_list_nth((*spec.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), a.slot).as_ptr();
-                    let jr =
-                        sift_r3_pg_list_nth((*base.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), b.slot).as_ptr();
-                    same_resid(arm, base, jl.cast(), jr.cast())
+                    let jl = sift_r3_pg_list_nth((*spec.ext).jexpr.cast::<PgList>().as_ref(), a.slot).as_ptr();
+                    let jr = sift_r3_pg_list_nth((*base.ext).jexpr.cast::<PgList>().as_ref(), b.slot).as_ptr();
+                    same_resid(arm, base, jl.cast::<PgList>().as_ref(), jr.cast::<PgList>().as_ref())
                 }
             } else {
                 arm.dim[a.dim as usize] == b.dim && arm.pay[a.dim as usize][a.slot as usize] == b.slot
@@ -59,7 +60,9 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         let mut iy: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
         sift_agg_pgexpr_item(spec, da, &mut *ix);
         sift_agg_pgexpr_item(base, db, &mut *iy);
-        if ix.nin != iy.nin || !same_expr_nodes(arm.state, ix.expr.cast(), iy.expr.cast()) {
+        if ix.nin != iy.nin
+            || !same_expr_nodes(&*arm.state, ix.expr.cast::<c_void>().as_ref(), iy.expr.cast::<c_void>().as_ref())
+        {
             return false;
         }
         for i in 0..(ix.nin.max(0) as usize) {
@@ -196,9 +199,9 @@ unsafe fn bind_dim(
                     return false;
                 }
             } else {
-                let kl = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1).as_ptr();
-                let kr = sift_r3_pg_list_nth(y.kexpr.cast::<sift_abi::PgList>().as_ref(), yd.kx[k] - 1).as_ptr();
-                if !same_resid(arm, base_spec, kl.cast(), kr.cast()) {
+                let kl = sift_r3_pg_list_nth(x.kexpr.cast::<PgList>().as_ref(), xd.kx[k] - 1).as_ptr();
+                let kr = sift_r3_pg_list_nth(y.kexpr.cast::<PgList>().as_ref(), yd.kx[k] - 1).as_ptr();
+                if !same_resid(arm, base_spec, kl.cast::<PgList>().as_ref(), kr.cast::<PgList>().as_ref()) {
                     return false;
                 }
             }
@@ -222,7 +225,7 @@ unsafe fn bind_dim(
             arm.pay[d][p] = if is_base { p as c_int } else { q as c_int };
         }
         arm.dim[d] = j as c_int;
-        if same_resid(arm, base_spec, x.on[d].cast(), y.on[j].cast()) {
+        if same_resid(arm, base_spec, x.on[d].cast::<PgList>().as_ref(), y.on[j].cast::<PgList>().as_ref()) {
             return true;
         }
         arm.dim[d] = -1;
@@ -247,7 +250,7 @@ fn in_isect(ds: &[*const CSiftStarDim], s: &CSiftStarDim, r: u32) -> bool {
     }
     true
 }
-fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
+fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<(), SiftError> {
     unsafe {
         *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
@@ -261,10 +264,10 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
         let mut bp: CSiftAggPipe = FromZeros::new_zeroed();
         let (a_star, b_star) = (arm_state.star, base_state.star);
         if !a_star.is_null() {
-            u_pg_star_attach(a_star, &mut ap, false)?;
+            u_pg_star_attach(&mut *a_star, &mut ap, false)?;
         }
         if !b_star.is_null() {
-            u_pg_star_attach(b_star, &mut bp, false)?;
+            u_pg_star_attach(&mut *b_star, &mut bp, false)?;
         }
         let ynd = y.ndims.max(0) as usize;
         let xnd = x.ndims.max(0) as usize;
@@ -367,10 +370,12 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
         if !live_lk && !plan.residual {
             return Ok(());
         }
-        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.jexpr.cast()) {
-            let pg_ok = t_pg_node_pred(q, ptr::null(), 5)
-                && (!t_pg_node_pred(q, ptr::null(), 6) || same_expr_nodes(arm.state, q, q));
-            if !pg_ok && !(t_pg_node_pred(q, ptr::null(), 4) && two_stream_date_key(x, q, &ap)) {
+        for q in list_iter_ptr::<c_void>(x.jexpr.cast()) {
+            let pg_ok = t_pg_node_pred(q.as_ref(), None, 5)
+                && (!t_pg_node_pred(q.as_ref(), None, 6) || same_expr_nodes(&*arm.state, q.as_ref(), q.as_ref()));
+            if !pg_ok
+                && !(t_pg_node_pred(q.as_ref(), None, 4) && two_stream_date_key(x, q.cast::<PgNode>().as_ref(), &ap))
+            {
                 return Ok(());
             }
         }
@@ -407,22 +412,22 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
                 return Ok(());
             }
         }
-        if !t_pg_node_pred(spec.filter, bspec.filter, 0) {
+        if !t_pg_node_pred(spec.filter.as_ref(), bspec.filter.as_ref(), 0) {
             return Ok(());
         }
         let mut common: *mut c_void = ptr::null_mut();
-        let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
-        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.resid.cast()) {
+        let cur_cx = u_pg_mcxt_ctx(None, 1);
+        for q in list_iter_ptr::<c_void>(x.resid.cast()) {
             let (mut k, mut nt) = (-1i32, CUNodeInfo::default());
-            u_pg_node_unpack(q, false, &mut nt);
+            u_pg_node_unpack(q.cast::<PgNode>().as_ref(), false, &mut nt);
             if nt.kind == UN_NODE_NULLTEST && !nt.b1 && nt.i1 == UN_NT_IS_NOT_NULL {
                 let ex = nt.p1.cast_mut();
                 let mut exi = CUNodeInfo::default();
-                u_pg_node_unpack(ex, false, &mut exi);
+                u_pg_node_unpack(ex.cast::<PgNode>().as_ref(), false, &mut exi);
                 for (kk, c) in bspec_keys.iter().enumerate() {
                     if c.src == UN_SRC_DIM && c.dim == UN_JOINED_DIM {
-                        let je = sift_r3_pg_list_nth(y.jexpr.cast::<sift_abi::PgList>().as_ref(), c.slot).as_ptr();
-                        if same_resid(arm, bspec, ex.cast(), je.cast()) {
+                        let je = sift_r3_pg_list_nth(y.jexpr.cast::<PgList>().as_ref(), c.slot).as_ptr();
+                        if same_resid(arm, bspec, ex.cast::<PgList>().as_ref(), je.cast::<PgList>().as_ref()) {
                             k = kk as i32;
                             break;
                         }
@@ -438,7 +443,7 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
             if k >= 0 {
                 arm.notnull |= 1u32 << k;
             } else {
-                if t_pg_node_pred(q, ptr::null(), 2) {
+                if t_pg_node_pred(q.as_ref(), None, 2) {
                     return Ok(());
                 }
                 common = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
@@ -451,11 +456,11 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
             plan.resid = common.cast();
         }
         let res_ptr = plan.resid;
-        *ok_out = same_resid(&plan.arms[arm_idx], bspec, common.cast(), res_ptr);
+        *ok_out = same_resid(&plan.arms[arm_idx], bspec, common.cast::<PgList>().as_ref(), res_ptr.as_ref());
         Ok(())
     }
 }
-pub(crate) fn two_stream_bind_inner(plan: &mut StreamPlan, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
+pub(crate) fn two_stream_bind_inner(plan: &mut StreamPlan, ok_out: &mut bool) -> Result<(), SiftError> {
     unsafe {
         *ok_out = false;
         let (bi, mut b_ok) = (plan.base_idx, false);
@@ -483,9 +488,9 @@ pub(crate) fn two_stream_bind_inner(plan: &mut StreamPlan, ok_out: &mut bool) ->
         for (a, ag) in base.calls.iter().enumerate() {
             let fc = ag.fclause;
             if fc > 0 {
-                let fl = sift_r3_pg_list_nth(base.filter.cast::<sift_abi::PgList>().as_ref(), fc - 1).as_ptr();
+                let fl = sift_r3_pg_list_nth(base.filter.cast::<PgList>().as_ref(), fc - 1).as_ptr();
                 let mut cb_ok = false;
-                u_pg_clause_bind(fl.cast(), base, &mut plan.filter[a], &mut cb_ok)?;
+                u_pg_clause_bind(fl.cast::<PgList>().as_ref(), base, &mut plan.filter[a], &mut cb_ok)?;
                 if !cb_ok {
                     return Ok(());
                 }

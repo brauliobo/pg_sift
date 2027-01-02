@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::list_iter_ptr;
 mod derived;
 use self::derived::derived_dimension;
 use super::abi::{
@@ -231,11 +232,10 @@ pub fn dim_prepare_common(
             }
         }
         let dx_joins = opt_slice_mut(dx.joins, ndj);
-        for (k, dps) in
-            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(cm.ps_list.map_or(ptr::null(), |list| list.as_ptr().cast()))
-                .skip(layout.ps_dim_joins.0.max(0) as usize)
-                .take(ndj)
-                .enumerate()
+        for (k, dps) in list_iter_ptr::<c_void>(cm.ps_list.map_or(ptr::null(), |list| list.as_ptr().cast()))
+            .skip(layout.ps_dim_joins.0.max(0) as usize)
+            .take(ndj)
+            .enumerate()
         {
             let rc = prepare_one_dim_join(
                 &mut *dps.cast::<sift_pg_sys::pg::PlanState>(),

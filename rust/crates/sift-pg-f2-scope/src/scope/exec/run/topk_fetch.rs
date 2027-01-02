@@ -16,6 +16,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_sys::pg::ExprState;
@@ -273,7 +274,7 @@ pub fn topk_run(
                 return Ok(false);
             };
             let ktype = bctx.key_type();
-            let quals_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(td.quals.cast());
+            let quals_it = list_iter_ptr::<c_void>(td.quals.cast());
             let mut qstates = Vec::with_capacity(quals_it.len());
             for qe in quals_it {
                 qstates.push(init_expr(None, &*qe.cast())?.0.cast::<ExprState>());

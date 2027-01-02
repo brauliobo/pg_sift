@@ -21,11 +21,13 @@ pub(crate) struct Codes<'a> {
 impl<'a> Codes<'a> {
     /// # Safety
     /// The memory context lives for `'a`.
-    pub(crate) unsafe fn new(cx: *mut HostMemCtx, spec: &CSiftAggSpec) -> Result<Self, SiftError> {
-        let keys = unsafe { t_pg_genkeys_new(cx, spec) }?;
-        let is_coded = |&key: &c_int| !keys.is_null() && unsafe { sift_agg_genkeys_is(keys.cast(), key) };
-        let coded = (0..spec.keys.count()).filter(is_coded).fold(0, |coded, key| coded | 1 << key);
-        Ok(Self { keys, coded, life: PhantomData })
+    pub(crate) fn new(cx: &HostMemCtx, spec: &CSiftAggSpec) -> Result<Self, SiftError> {
+        unsafe {
+            let keys = t_pg_genkeys_new(cx, spec)?;
+            let is_coded = |&key: &c_int| !keys.is_null() && sift_agg_genkeys_is(keys.cast(), key);
+            let coded = (0..spec.keys.count()).filter(is_coded).fold(0, |coded, key| coded | 1 << key);
+            Ok(Self { keys, coded, life: PhantomData })
+        }
     }
 
     pub(crate) const fn has(&self, key: usize) -> bool {
@@ -41,14 +43,14 @@ impl<'a> Codes<'a> {
 
     pub(crate) fn intern(&self, key: usize, datum: usize) -> Result<i64, SiftError> {
         // SAFETY: as in `datum`; the value is one that PostgreSQL made for a key of this type.
-        unsafe { t_pg_genkeys_intern(self.keys, key as c_int, datum) }
+        t_pg_genkeys_intern(unsafe { &mut *self.keys }, key as c_int, datum)
     }
 
     /// The keys of a slice with codes in place of values. `None` when the dictionaries outgrow the budget.
     ///
     /// # Safety
     /// `keys` holds the columns of the slice, one for each key of the arm.
-    pub(crate) unsafe fn apply<'k>(
+    pub(crate) fn apply<'k>(
         &self,
         rows: &'k CSiftBatchSel,
         keys: &'k [*mut CSiftVec],
@@ -64,7 +66,7 @@ impl<'a> Codes<'a> {
                 return Ok(None);
             };
             let (mut coded, mut ok) = (keys.as_ptr(), false);
-            t_pg_genkeys_slice_apply(self.keys.cast(), left, rows, keys.as_ptr(), &mut coded, &mut ok)?;
+            t_pg_genkeys_slice_apply(&mut *self.keys.cast(), left, rows, keys, &mut coded, &mut ok)?;
             Ok((ok && bytes() <= budget).then(|| opt_slice(coded, keys.len())))
         }
     }

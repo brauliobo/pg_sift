@@ -14,6 +14,7 @@ pub use sift_f2_scope_store::exec_run_abi_types::{
     SCOPE_FCLAUSE_DIST_DIM, SDFLT_IN_SET, SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS,
     SIFT_SCOPE_KEY_REL_MAX_KEYS,
 };
+use sift_host::SiftError;
 pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
 pub const SCOPE_FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
 pub const SCOPE_FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
@@ -198,12 +199,7 @@ pub struct DerivedDimCache(pub *mut CSiftScopeDerivedDim);
 impl CScopeStateTail {
     /// # Safety
     /// The scan owns the buffers and the source cube is separate from them.
-    pub(super) fn push_pending(
-        &mut self,
-        cube: &SiftScopeCubeAccC,
-        key: i64,
-        month: i32,
-    ) -> Result<(), sift_host::SiftError> {
+    pub(super) fn push_pending(&mut self, cube: &SiftScopeCubeAccC, key: i64, month: i32) -> Result<(), SiftError> {
         let idx = self.npending as usize;
         if idx >= SIFT_SCOPE_DIM_JOIN_MAX_KEYS {
             self.inexact = true;
@@ -214,7 +210,7 @@ impl CScopeStateTail {
             let _rows = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.rcx) };
             const { assert!(SIFT_SCOPE_DIM_JOIN_MAX_KEYS <= i32::MAX as usize / 2) };
             let cap = if idx == 0 { 16 } else { idx * 2 };
-            let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, sift_host::SiftError> {
+            let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, SiftError> {
                 if old.is_null() {
                     return crate::scope::exec::run::pg::pg_alloc(bytes, false);
                 }

@@ -19,6 +19,7 @@ use sift_pg_agg_exec::abi::par::{CSiftParPartHdr, CSiftParPlan};
 use sift_pg_agg_exec::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::abi::win_topn::{CSiftStoreParOps, ScanEmit};
 use sift_pg_agg_exec::group::abi::CSiftAggGroup;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_base::pg::mcxt::{mcxt_current, mcxt_delete, mcxt_reset, pg_own_box};
@@ -185,7 +186,7 @@ unsafe extern "C" fn unit_begin(scan: *mut SiftAggScan, view: *const u64, nview:
         pg_global::result(|| {
             let p = &mut *scan.cast::<UnnestParticipant>();
             if p.u.format1.is_null() {
-                return p.begin_pull(sift_f2_staged_index(sift_pg_base::guard::opt_slice(view, nview as usize)));
+                return p.begin_pull(sift_f2_staged_index(opt_slice(view, nview as usize)));
             }
             p.view = if nview > 0 { view.cast() } else { ptr::null() };
             Ok(())
@@ -258,14 +259,14 @@ impl UnnestParticipant {
             }
             if !self.u.where_empty {
                 return u_pg_par_plan_scan(
-                    self.heap,
-                    self.index,
-                    self.u.snap,
-                    to.router.cast(),
+                    &*self.heap,
+                    &*self.index,
+                    &*self.u.snap,
+                    to.router.cast::<c_void>().as_ref(),
                     to.bytes,
-                    to.emit,
-                    to.arg,
-                    to.out,
+                    to.emit.as_ref(),
+                    to.arg.as_mut(),
+                    to.out.as_mut(),
                 );
             }
             if let Some(out) = to.out.as_mut() {
@@ -334,7 +335,7 @@ impl GranuleOffers {
         unsafe {
             if self.stored.get().is_none() {
                 let _in_scan = PgMcxtGuard::switch(self.cx);
-                self.stored.set(Some(u_pg_map_begin(self.run.get())?));
+                self.stored.set(Some(u_pg_map_begin(&mut *self.run.get())?));
             }
             match self.stored.get().filter(|map| !map.is_null()) {
                 Some(map) => {

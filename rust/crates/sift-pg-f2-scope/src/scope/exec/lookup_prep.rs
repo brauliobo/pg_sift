@@ -6,6 +6,7 @@ use core::mem::size_of;
 use sift_f2_agg::scope::merge_lookup::{
     SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
 };
+use sift_host::SiftError;
 const SIFT_SCOPE_LOOKUP_MAX_ROWS: usize = 16384;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 #[inline]
@@ -96,7 +97,7 @@ pub(crate) fn table_tuple_hash(
     tbl: &LookupTable,
     ik: &[i64],
     tk: &[Datum],
-) -> Result<u32, sift_host::SiftError> {
+) -> Result<u32, SiftError> {
     let mut hash = 0u32;
     for j in 0..tbl.nkeys {
         let h = if lkey_is_int(tbl.key_kind[j]) {
@@ -115,7 +116,7 @@ pub(crate) fn table_tuple_eq(
     slot: usize,
     ik: &[i64],
     tk: &[Datum],
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let base = slot * tbl.nkeys;
     for j in 0..tbl.nkeys {
         if lkey_is_int(tbl.key_kind[j]) {
@@ -135,7 +136,7 @@ fn table_insert(
     used_bytes: &mut usize,
     budget: usize,
     row: &LookupRow,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let LookupRow { ints: ik, texts: tk, vals, nulls } = row;
     let (nk, no) = (tbl.nkeys, tbl.nout);
     if tbl.nrows * 2 >= tbl.cap {
@@ -207,7 +208,7 @@ fn read_table(
     spec: &LookupJoinSpec,
     map_keys: &[Datum],
     used_bytes: &mut usize,
-) -> Result<Option<LookupTable>, sift_host::SiftError> {
+) -> Result<Option<LookupTable>, SiftError> {
     let (nkeys, nout, cap) = (spec.nkeys.max(0) as usize, spec.nout.max(0) as usize, 16usize);
     *used_bytes += lookup_table_array_bytes(cap as u32, nkeys, nout);
     if *used_bytes > host.budget {
@@ -252,7 +253,7 @@ impl LookupState {
     pub(crate) fn prepare(
         css: &mut sift_abi::PgCustomScanState,
         sp: &crate::shared::CScopeSpec,
-    ) -> Result<Option<Self>, sift_host::SiftError> {
+    ) -> Result<Option<Self>, SiftError> {
         let spec = super::views::SpecView::new(sp);
         let info = spec.spec_info(None);
         // SAFETY: the caller's promise about both is passed on.

@@ -13,6 +13,8 @@ pub use sift_abi::agg::SVEC_DATUM;
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_f2_agg::unnest_run_consts::*;
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 
 use sift_vec::VEC_WORDS;
 #[inline]
@@ -29,7 +31,7 @@ pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
 pub(crate) unsafe fn u_pg_mcxt_create_rs(
     parent: *mut sift_abi::HostMemCtx,
     name: &'static core::ffi::CStr,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
         let p = unsafe { crate::pg::externs::sift_f2agg_mcxt_create(parent, name.as_ptr(), err) };
         if p.is_null() {
@@ -504,7 +506,7 @@ pub unsafe fn pg_alloc_rs(
     sz: usize,
     align: usize,
     zero: bool,
-) -> Result<*mut u8, sift_host::SiftError> {
+) -> Result<*mut u8, SiftError> {
     unsafe {
         if old.is_null() {
             return Ok(crate::host::pg_mcxt_alloc(cx.as_ref(), sz, align, zero)?.into_raw().cast());
@@ -513,7 +515,7 @@ pub unsafe fn pg_alloc_rs(
             let p: *mut u8 = {
                 let resized = sift_pg_base::c::sift_host_realloc(old, core::ptr::null_mut(), sz, err);
                 if !resized.is_null() && sz > old_sz {
-                    sift_pg_base::guard::opt_slice_mut(resized.add(old_sz), sz - old_sz).fill(0);
+                    opt_slice_mut(resized.add(old_sz), sz - old_sz).fill(0);
                 }
                 resized
             };
@@ -527,13 +529,8 @@ pub unsafe fn pg_alloc_rs(
     }
 }
 #[inline]
-pub unsafe fn pg_alloc_slice<T>(
-    cx: *mut sift_abi::HostMemCtx,
-    count: usize,
-    zero: bool,
-) -> Result<*mut T, sift_host::SiftError> {
-    let bytes =
-        count.checked_mul(size_of::<T>()).ok_or_else(|| sift_host::SiftError::oom("allocation size overflow", ""))?;
+pub unsafe fn pg_alloc_slice<T>(cx: *mut sift_abi::HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
+    let bytes = count.checked_mul(size_of::<T>()).ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     unsafe { pg_alloc_rs(cx, core::ptr::null_mut(), 0, bytes, 0, zero) }.map(|p| p.cast())
 }
 #[inline]
@@ -541,11 +538,9 @@ pub unsafe fn pg_rel_meta_query(
     host: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,
     open_store: bool,
-) -> Result<
-    (*const sift_pg_table::types::CSiftF2Store, *mut sift_pg_table::types::CSiftF2Store, bool, c_int),
-    sift_host::SiftError,
-> {
-    unsafe { u_pg_rel_meta(host.cast(), store, open_store) }
+) -> Result<(*const sift_pg_table::types::CSiftF2Store, *mut sift_pg_table::types::CSiftF2Store, bool, c_int), SiftError>
+{
+    u_pg_rel_meta(unsafe { &*host.cast() }, unsafe { store.as_ref() }, open_store)
 }
 #[inline]
 pub fn opt_ptr<T>(s: &[T]) -> *const T {
@@ -556,6 +551,6 @@ pub fn opt_mut_ptr<T>(s: &mut [T]) -> *mut T {
     if s.is_empty() { core::ptr::null_mut() } else { s.as_mut_ptr() }
 }
 #[inline]
-pub unsafe fn un_rmt_root_cx(u: &CUnRun) -> *mut sift_abi::HostMemCtx {
+pub fn un_rmt_root_cx(u: &CUnRun) -> *mut sift_abi::HostMemCtx {
     unsafe { (*u.rmt.as_ptr().cast::<*mut c_void>().add(1)).cast() }
 }

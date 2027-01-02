@@ -54,10 +54,11 @@ pub(crate) struct Format1Source {
 
 impl Format1Source {
     /// A source of `host` that PostgreSQL frees with the current memory context.
-    pub(crate) unsafe fn new(host: *mut HostRel, is_table: bool, snap: *mut HostSnap) -> Result<*mut Self, SiftError> {
+    pub(crate) fn new(host: &HostRel, is_table: bool, snap: &HostSnap) -> Result<*mut Self, SiftError> {
+        let host_p = host.as_ptr();
         let mut source = Self {
-            host,
-            snap,
+            host: host_p,
+            snap: snap.as_ptr(),
             input: FromZeros::new_zeroed(),
             ncols: 0,
             elems: Vec::new(),
@@ -77,7 +78,7 @@ impl Format1Source {
         // SAFETY: `host` is an open relation and the two input types have one layout.
         unsafe {
             let init = if is_table { sift_agg_input_init_table } else { sift_agg_input_init_rel };
-            init((&raw mut source.input).cast(), host);
+            init((&raw mut source.input).cast(), host_p);
             source.input.ncols = 0;
             Ok(pg_own_box(ptr::null_mut(), source)?.0)
         }

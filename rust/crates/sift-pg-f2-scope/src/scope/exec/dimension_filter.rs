@@ -12,6 +12,7 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, dim_set_match};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
+use sift_host::SiftError;
 pub(crate) struct DimGroupMeta<'a> {
     pub table: Option<PkTableView<'a>>,
     pub dim: i32,
@@ -250,7 +251,7 @@ fn resolve_one_dim_group(
     rvals: &mut [Datum],
     rnulls: &mut [bool],
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let Ok(su) = usize::try_from(s) else {
         return Ok(false);
     };
@@ -269,7 +270,7 @@ fn resolve_one_dim_group(
         if !inputs.present {
             return Ok(false);
         }
-        let dim = inputs.derived(su).ok_or_else(|| sift_host::SiftError::invariant("missing derived dimension"))?;
+        let dim = inputs.derived(su).ok_or_else(|| SiftError::invariant("missing derived dimension"))?;
         let r = eval_derived_dim(sc, dim, keys, dim_slot, inexact)?;
         if *inexact {
             return Ok(false);
@@ -305,7 +306,7 @@ fn resolve_dim_out_prepared(
     rvals: &mut [Datum],
     rnulls: &mut [bool],
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     for (s, gm) in prep.gmetas.iter().enumerate() {
         if !resolve_one_dim_group(sp, sc, s as i32, gm, &prep.inputs, keys, &prep.dim_slot, rvals, rnulls, inexact)? {
             return Ok(false);
@@ -322,7 +323,7 @@ pub fn sift_rs_scope_resolve_dim_out(
     rvals: &mut [Datum],
     rnulls: &mut [bool],
     inexact: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let info = SpecView::new(sp).spec_info(Some(sc));
     let inputs = { DimInputs::new(sp, ext) };
     for s in 0..info.ngroup_dims {
@@ -411,7 +412,7 @@ fn find_or_insert_ext(
     vals: &[Datum],
     nulls: &[bool],
     naggs: usize,
-) -> Result<usize, sift_host::SiftError> {
+) -> Result<usize, SiftError> {
     let hash = crate::f2::scope::exec::map_dim::hash_group_datums(ext, ngroup_key_dims, vals, nulls, 0)?;
     Ok(crate::f2::scope::exec::map_dim::DimBucketKey { ext, ngroup_key_dims, hash, vals, nulls }
         .probe(
@@ -440,7 +441,7 @@ pub fn sift_rs_scope_dim_emit_common(
     grain: u32,
     arg: &mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     {
         let info = SpecView::new(sp_ref).spec_info(Some(sc));
         if info.map_each {

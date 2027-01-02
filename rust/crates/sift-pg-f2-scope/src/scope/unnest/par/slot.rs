@@ -7,6 +7,7 @@ use core::{fmt, ptr};
 use sift_abi::SiftStatus;
 pub(super) use sift_abi::agg::SIFT_UN_CHUNK_ELEMS;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
+use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -175,7 +176,7 @@ pub(super) unsafe fn fill_slot_elem_vec(
     width: usize,
     type_id: u32,
     dict_ptr: *const c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let (vtype, w) = if !dict_ptr.is_null() { (SVEC_DICT32, size_of::<u32>()) } else { (type_id, width) };
     // SAFETY: next_chunk caps nelems at SIFT_UN_CHUNK_ELEMS. The slot owns the copied data,
     // initialized validity bitmap and dictionary snapshot until the worker finishes.
@@ -223,7 +224,7 @@ pub(super) unsafe fn own_strings(
     v: &mut CSiftVec,
     n: usize,
     mask: *const u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if v.ty() != SVEC_STRVIEW {
             return Ok(());
@@ -287,7 +288,7 @@ pub(super) unsafe fn alloc_slot(
     nel: usize,
     eused: u32,
     types: &[u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
-) -> Result<Box<UnParSlotFull>, sift_host::SiftError> {
+) -> Result<Box<UnParSlotFull>, SiftError> {
     unsafe {
         let mut sl: Box<UnParSlotFull> = Box::new(UnParSlotFull::default());
         sl.base.ncols = ncols as c_int;

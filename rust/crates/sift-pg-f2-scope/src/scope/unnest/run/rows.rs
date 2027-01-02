@@ -106,7 +106,7 @@ pub(crate) fn pre_vet_add(
             pre_vet_add_isnull(u, r, first_leaf);
             return Ok(());
         }
-        let (td, _) = u_pg_rel_desc(u.host.cast(), false)?;
+        let (td, _) = u_pg_rel_desc(&*u.host, false)?;
         let sch = &*r.schema;
         let mut ck = make_col_keys(sch, r.first, td, false, false);
         let mut pred: SiftColPred = FromZeros::new_zeroed();
@@ -190,7 +190,7 @@ pub(crate) fn pre_vet_add(
                     dst.s = CSiftPredStr { bytes: vj.v.s.cast::<u8>(), len: vj.len };
                 }
             }
-            let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
+            let cur_cx = u_pg_mcxt_ctx(None, 1);
             sift_in_set_build(&mut p.set, cur_cx);
         }
         u.pre_vet.pred[u.pre_vet.npred as usize] = p;
@@ -222,7 +222,7 @@ pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
 fn ensure_parent_match(u: &mut CUnRun, d: usize) -> Result<*mut u32, SiftError> {
     unsafe {
         if u.parent_match[d].is_null() {
-            let parent = u_pg_mcxt_ctx(u.bcx, 0);
+            let parent = u_pg_mcxt_ctx(u.bcx.as_ref(), 0);
             u.parent_match[d] = pg_alloc_slice::<u32>(parent, VEC_LEN, false)?;
             u.parent_match_out[d] = pg_alloc_slice::<u32>(parent, VEC_LEN, false)?;
         }
@@ -353,11 +353,7 @@ pub(crate) fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<()
         Ok(())
     }
 }
-pub(crate) fn restrict_quals(
-    u: &mut CUnRun,
-    b: &CSiftF2ExtBatch,
-    active_out: &mut u16,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn restrict_quals(u: &mut CUnRun, b: &CSiftF2ExtBatch, active_out: &mut u16) -> Result<(), SiftError> {
     unsafe {
         let mut heap = [0u64; VEC_WORDS];
         let mut cardinality = [0i64; VEC_LEN + UN_VEC_PAD / size_of::<i64>()];
@@ -378,7 +374,7 @@ pub(crate) fn restrict_quals(
                     u.bqv[i] = fvs[u.bqcol[i] as usize];
                 }
             }
-            u_pg_bq_filter(u.bq, &mut u.bs)?;
+            u_pg_bq_filter(&mut *u.bq, &mut u.bs)?;
         }
         let final_act = merge_heap_mask(&mut u.bs.mask, &heap, usize::from(b.n));
         u.bs.n_active = final_act;
@@ -436,7 +432,7 @@ pub(crate) fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
             return Ok(());
         }
         let mut cb = BqCbArg { u, r, err: None };
-        u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast())?;
+        u_pg_bq_open(u, bq_col_cb, &mut cb)?;
         if let Some(e) = cb.err {
             return Err(e);
         }

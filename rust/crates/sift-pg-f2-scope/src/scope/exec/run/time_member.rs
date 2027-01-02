@@ -22,6 +22,7 @@ use sift_f2_cube::shape::{
     SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first, scope_month_of, scope_year_end, scope_year_of,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
 #[inline]
@@ -106,7 +107,7 @@ pub fn key_months(
         let mut ed = scope_overlay_classify_checked(sc.meta(), root, key, ent, sc.changed())?;
         let em_len = sc.meta().entity_month.len();
         let mut need: Vec<i64> = Vec::new();
-        for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
+        for &eid in opt_slice(ed.own, ed.nown as usize) {
             let mut mbuf = [0i32; 512];
             let mut got = 0u32;
             if em_len > 0 {

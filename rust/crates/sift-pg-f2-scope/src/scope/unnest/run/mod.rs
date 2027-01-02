@@ -1,3 +1,4 @@
+use sift_host::SiftError;
 pub mod abi;
 pub mod cols;
 pub mod host;
@@ -69,7 +70,7 @@ pub(crate) fn elem_vecs(
     s: usize,
     es: &CSiftF2ElemStream,
     ev: &mut [CSiftVec; UN_XELEM_COLS],
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let st = &u.st[s];
         let ord_slot = elem_ord_slot(&*st.el);
@@ -89,13 +90,13 @@ pub(crate) fn elem_vecs(
                 })?;
             } else {
                 u_pg_elem_col_vec(
-                    st.el,
+                    &*st.el,
                     c as c_int,
                     st.etype[c],
-                    es.child_data[pc].cast(),
-                    es.child_valid[pc],
+                    es.child_data[pc].cast::<u8>().as_ref(),
+                    es.child_valid[pc].as_ref(),
                     es.n_elems,
-                    u.bcx,
+                    &*u.bcx,
                     &mut ev[c],
                 )?;
             }
@@ -137,13 +138,13 @@ pub(crate) fn unnest_materialize_dict_inner(
     mut lo: u32,
     mut hi: u32,
     v: &mut CSiftVec,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if v.ty() != SVEC_DICT32 || v.dict_ptr().is_null() {
             return Ok(());
         }
         if u.mat_cx.is_null() {
-            let parent = u_pg_mcxt_ctx(u.bcx, 0);
+            let parent = u_pg_mcxt_ctx(u.bcx.as_ref(), 0);
             u.mat_cx = u_pg_mcxt_create_rs(parent, c"sift f2 unnest dict mat")?;
         }
         if u.mat_gen != es.gcx_gen {
@@ -250,7 +251,7 @@ pub(super) fn expand_unnest_loop(
     elems: Option<&[CSiftVec]>,
     fallback: &mut [u64],
     check_reject: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let mut cur = sift_planner::unnest_exec::CSiftUnnestCursor::default();
         while !(sift_unnest_done(un_in, &cur)) {
@@ -281,7 +282,7 @@ pub(super) fn fold_heap_fallback(
     words: usize,
     check_pulled: bool,
     allow_tests: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let mut rows: Vec<(u64, u32)> = Vec::new();
         for (w, &mw) in heap_mask.iter().enumerate().take(words) {
@@ -317,7 +318,7 @@ pub(super) fn fold_heap_fallback(
         Ok(())
     }
 }
-pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), sift_host::SiftError> {
+pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<(), SiftError> {
     unsafe {
         let n = b.n;
         let words = (n as usize).div_ceil(64);
@@ -400,7 +401,7 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
             }
             if c.month {
                 let mut mv = CSiftVec::default();
-                u_pg_un_month_col(&mut u.em, i as c_int, b.col.add(i), n, u.bs.mask.as_ptr(), u.bcx, &mut mv)?;
+                u_pg_un_month_col(&mut u.em, i as c_int, &*b.col.add(i), n, &u.bs.mask, &*u.bcx, &mut mv)?;
                 *u.fv.add(i) = mv;
             }
         }
@@ -479,7 +480,7 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
                             doc_valid: es0.doc_valid,
                             left: (*u.x).elem.left,
                         };
-                        u_pg_elem_eval(u.eev, ev_eval.as_ptr(), lo, hi, &un_in, wkeep)?;
+                        u_pg_elem_eval(&mut *u.eev, &ev_eval[0], lo, hi, Some(&un_in), &mut *wkeep)?;
                     }
                     keep = wkeep;
                 }
@@ -510,11 +511,13 @@ pub(crate) fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<
     }
 }
 /* ---- Parallel callbacks called directly from `unnest_par.rs` (zero C bounce!) ---- */
-pub(crate) unsafe fn unnest_pull_begin_inner(
+pub(crate) fn unnest_pull_begin_inner(
     u: &mut CUnRun,
-    map: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<(), sift_host::SiftError> {
+    map: Option<&mut c_void>,
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<(), SiftError> {
+    let map = map.map_or(ptr::null_mut(), ptr::from_mut);
+    let snap = snap.map_or(ptr::null_mut(), |p| p.as_ptr());
     unsafe {
         if !map.is_null() {
             (u.ps.skip_gens, u.ps.nskip_gens, u.ps.plan) = sift_rs_mc_cover(map.cast(), snap)?;
@@ -524,7 +527,7 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
         u.begin_source(None)
     }
 }
-pub(crate) fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+pub(crate) fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), SiftError> {
     if u.format1.is_null() {
         count_grans(u, &CUnPullStats::default());
         return u.end_source();
@@ -593,7 +596,7 @@ unsafe fn open_run_with_router(
     stats: *mut sift_abi::handles::SiftAggScanStats,
     star: *mut c_void,
     format1: bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         unnest_open_run_inner(u, spec.cast(), g, rows, heap, index, keys, nkeys, snap, stats.cast(), star, format1)?;
         if u.where_empty || (!star.is_null() && sift_agg_star_joins_none(star.cast())) {
@@ -608,7 +611,7 @@ unsafe fn open_run_with_router(
         Ok(true)
     }
 }
-fn scan_batches(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+fn scan_batches(u: &mut CUnRun) -> Result<(), SiftError> {
     // SAFETY: the caller opened the run, and a batch lives until the source reads again.
     unsafe {
         u.begin_source(None)?;
@@ -634,7 +637,7 @@ pub unsafe fn agg_unnest_scan_rows(
     snap: *mut sift_abi::HostSnap,
     router: *const sift_abi::handles::SiftScopeRouter,
     stats: *mut sift_abi::handles::SiftAggScanStats,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut run: CUnRun = FromZeros::new_zeroed();
     let u = &mut run;
     // SAFETY: the caller passes the live state of the scan, which the run borrows until it closes.
@@ -681,11 +684,11 @@ pub unsafe extern "C" fn sift_agg_unnest_run<const FORMAT1: bool>(
                 FORMAT1,
             )?;
             let res = if active {
-                (|| -> Result<(), sift_host::SiftError> {
+                (|| -> Result<(), SiftError> {
                     let map = if u.format1.is_null() { u_pg_map_begin(u)? } else { ptr::null_mut() };
-                    unnest_pull_begin_inner(u, map, snap)?;
+                    unnest_pull_begin_inner(u, map.as_mut(), snap.as_ref())?;
                     if map.is_null() && !star.is_null() {
-                        u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;
+                        u_pg_star_attach(&mut *star.cast(), &mut *u.pipe, true)?;
                     }
                     let x = &*u.x;
                     let fn_id = x.elem.r#fn;
@@ -713,18 +716,18 @@ pub unsafe extern "C" fn sift_agg_unnest_run<const FORMAT1: bool>(
                         }
                     }
                     let mut ran_par = false;
-                    if map.is_null() && u.format1.is_null() && pp && sift_f2_unnest_par_ok(ptr::from_mut(u).cast()) {
+                    if map.is_null() && u.format1.is_null() && pp && sift_f2_unnest_par_ok(Some(u)) {
                         let mut eused = 0u32;
                         for c in 0..(u.nel as usize) {
                             eused |= u32::from(u.eused[c]) << c;
                         }
-                        u_pg_un_pairs_new(u.pipe, u.ncols, u.nel, eused, &mut u.pairs)?;
-                        agg_unnest_par_inner(u, spec.cast(), group.cast(), eused, &mut ran_par)?;
+                        u_pg_un_pairs_new(&mut *u.pipe, u.ncols, u.nel, eused, &mut u.pairs)?;
+                        agg_unnest_par_inner(u, &*spec.cast(), group.cast::<c_void>().as_mut(), eused, &mut ran_par)?;
                     }
                     if !ran_par {
                         while let Some(b) = u.next_batch()? {
                             if !star.is_null() {
-                                u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;
+                                u_pg_star_attach(&mut *star.cast(), &mut *u.pipe, true)?;
                             }
                             unnest_batch_inner(u, b.as_ref())?;
                         }

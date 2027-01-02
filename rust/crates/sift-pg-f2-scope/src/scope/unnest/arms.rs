@@ -22,6 +22,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_SHAPE,
 };
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
+use sift_host::SiftError;
 use sift_pg_agg_exec::shared::f1_abi_src::SiftAggInColC;
 use sift_pg_base::abi::consts_shared::SIFT_AGG_MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -52,7 +53,7 @@ struct UnnestArmsCtx {
     skip_gens: Vec<Vec<u64>>,
     served: Vec<ArmGranSet>,
     shared_preds: bool,
-    cb_err: Option<sift_host::SiftError>,
+    cb_err: Option<SiftError>,
 }
 fn same_col(a: &CSiftF2PullCol, b: &CSiftF2PullCol) -> bool {
     a.leaf == b.leaf
@@ -316,7 +317,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     alone: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let n = (&*cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
         let arms_p: *const CSiftAggScanArm = arms.cast();
@@ -337,7 +338,11 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
         };
         let mut sch: *const CSiftColSchema = ptr::null();
         let shared_source = if FORMAT1 {
-            ptr::NonNull::new(Format1Source::new(if index.is_null() { heap } else { index }, index.is_null(), snap)?)
+            ptr::NonNull::new(Format1Source::new(
+                &*(if index.is_null() { heap } else { index }),
+                index.is_null(),
+                &*snap,
+            )?)
         } else {
             None
         };
@@ -350,9 +355,9 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
             let (mut keys, mut nkeys) = (ptr::null_mut(), 0i32);
             if !arms_sl[i].star.is_null() && !index.is_null() {
                 u_pg_star_scan_keys(
-                    arms_sl[i].star.cast(),
-                    index,
-                    ptr::null_mut(),
+                    &mut *arms_sl[i].star.cast(),
+                    &*index,
+                    None,
                     0,
                     SIFT_POINT_MAX_VALUES as i32,
                     &mut keys,
@@ -545,7 +550,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
         for i in 0..n {
             let ui = &mut u_s[i];
             if alone_s[i] && !ui.where_empty {
-                unnest_pull_begin_inner(ui, maps[i], snap)?;
+                unnest_pull_begin_inner(ui, maps[i].as_mut(), snap.as_ref())?;
                 while let Some(b) = ui.next_batch()? {
                     unnest_batch_inner(ui, b.as_ref())?;
                 }

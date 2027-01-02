@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::common::vec_takes_nan;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
@@ -23,7 +24,7 @@ fn col_def_arrlen_lane(d: &CColDef) -> bool {
 }
 pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {
-        for pb_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast()) {
+        for pb_ptr in list_iter_ptr::<CSiftAggPathBound>(u.path_bounds.cast()) {
             let pb = &*pb_ptr;
             let si = pb.stream as usize;
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
@@ -73,7 +74,7 @@ pub(crate) fn grow_cols(u: &mut CUnRun) -> Result<(), SiftError> {
     if u.ncols < u.cols_cap {
         return Ok(());
     }
-    unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16) }
+    grow_pg_array(&mut u.cols, &mut u.cols_cap, 16)
 }
 fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
     unsafe {
@@ -187,7 +188,7 @@ pub(crate) fn col_index(u: &mut CUnRun, r: &CUnLeaves, c: &CSiftAggCol, month: b
             uc.json = true;
             uc.key = key;
             uc.keylen = klen;
-            uc.heap_att = u_pg_heap_attno(u.host.cast(), u.table, c_int::from(d.attno));
+            uc.heap_att = u_pg_heap_attno(u.host.cast::<c_void>().as_ref(), u.table, c_int::from(d.attno));
         }
         *u.cols.add(idx as usize) = uc;
         Ok(idx)
@@ -289,7 +290,7 @@ pub(crate) fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError>
         }
         if u.ntests > 0 {
             let mut cb_arg = ColsCbArg { u, r, err: None };
-            u_pg_row_tests_open(u, test_col_cb, (&raw mut cb_arg).cast())?;
+            u_pg_row_tests_open(u, test_col_cb, &mut cb_arg)?;
             if let Some(e) = cb_arg.err {
                 return Err(e);
             }
@@ -357,11 +358,11 @@ pub unsafe fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
         sift_agg_vet_end((&raw mut u.vet).cast());
         crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());
         if !u.estate.is_null() {
-            u_pg_free_exec(u.estate, u.econtext, u.hrow, ptr::null_mut());
+            u_pg_free_exec(u.estate.as_ref(), u.econtext.as_ref(), u.hrow.as_ref(), None);
         }
         for s in 0..(u.nst.max(0) as usize) {
             if !u.st[s].rec.is_null() {
-                u_pg_free_exec(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), u.st[s].rec);
+                u_pg_free_exec(None, None, None, u.st[s].rec.as_ref());
             }
         }
         sift_un_pair_buf_free(&mut *u.hb.as_mut_ptr().cast());

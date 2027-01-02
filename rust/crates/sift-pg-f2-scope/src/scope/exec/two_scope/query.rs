@@ -344,7 +344,7 @@ impl<'p> Query<'p> {
             let schema = &*store.arg1.cast::<CSiftColSchema>();
             let leaves = CUnLeaves { schema, first: store.arg2.cast(), key_leaf: store.arg4.cast() };
             let conditions = self.remaining(layout.predicate.as_ref())?;
-            let parsed = parse_quals_ctx(self.index.as_ptr(), None, &leaves, conditions, self.scan_keys)?;
+            let parsed = parse_quals_ctx(self.index, None, &leaves, conditions.as_ref(), self.scan_keys)?;
             needs(parsed.state == UN_QUALS_EXACT)?;
             let columns = schema.cols();
             let is_text = |pred: &SiftColPred| columns.get(pred.col as usize).is_some_and(|c| c.store == SIFT_COLS_STR);

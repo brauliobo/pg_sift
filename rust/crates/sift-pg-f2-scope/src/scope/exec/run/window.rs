@@ -6,6 +6,7 @@ use crate::scope::exec::run::pg::{
     child_next, copy_column, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, slot_column, type_ops, tz_is_utc, with_array,
 };
 use crate::shared::CScopeSpec;
+use sift_pg_base::pg::ast::list_iter_ptr;
 
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -481,7 +482,7 @@ pub fn month_window(
 
 pub fn apply_period_shift(scopes: Option<&PgList>, spec0: &mut CScopeSpec, period: i32) {
     let scopes_p = scopes.map_or(ptr::null(), ptr::from_ref);
-    let scopes_it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes_p.cast()) };
+    let scopes_it = unsafe { list_iter_ptr::<CScopeSpec>(scopes_p.cast()) };
     for spec in core::iter::once(ptr::from_mut(spec0)).chain(scopes_it) {
         let spec = unsafe { &mut *spec };
         let Some(&shift) = usize::try_from(period).ok().and_then(|at| spec.period_shifts().get(at)) else {

@@ -58,7 +58,7 @@ pub(crate) fn par_next_batch(
                     presence_column(u, i, b);
                 } else if c.month {
                     let mut mv = CSiftVec::default();
-                    u_pg_un_month_col(&mut u.em, i as i32, b.col.add(i), b.n, mask.as_ptr(), u.bcx, &mut mv)?;
+                    u_pg_un_month_col(&mut u.em, i as i32, &*b.col.add(i), b.n, mask, &*u.bcx, &mut mv)?;
                     *u.fv.add(i) = mv;
                 } else {
                     *u.fv.add(i) = *b.col.add(i);
@@ -105,7 +105,7 @@ pub(crate) fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*cons
         let kw = (es0.n_elems as usize).div_ceil(64) + 1;
         let k = pg_alloc_slice::<u64>(u.bcx, kw, true)?;
         let (lo, hi) = (*es0.layout.offsets, *es0.layout.offsets.add(b.n as usize));
-        u_pg_elem_eval(u.eev, ev.as_ptr(), lo, hi, ptr::null(), k)?;
+        u_pg_elem_eval(&mut *u.eev, &ev[0], lo, hi, None, &mut *k)?;
         Ok(k)
     }
 }
