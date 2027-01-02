@@ -33,8 +33,10 @@ unsafe extern "C" {
 pub(crate) static SCAN: NodeScanMethods = NodeScanMethods::new::<ProjectionScan>();
 pub(crate) static PATH: PathMethods = PathMethods::new::<ProjectionScan>(ProjectionScan::NODE_NAME);
 
-fn unpack_scan(plan: &CustomScan) -> Result<SortSpec, SiftError> {
-    SortSpec::unpack(unsafe { plan.custom_private.as_ref() })
+crate::scan::pg_safe_fns! {
+    unpack_scan(plan: &CustomScan) -> Result<SortSpec, SiftError> => {
+    SortSpec::unpack({ plan.custom_private.as_ref() })
+    };
 }
 
 /// The projection that the plan node reads, or zero when it is another kind of node.
@@ -42,13 +44,15 @@ pub fn projection_of(plan: &CustomScan) -> Result<Oid, SiftError> {
     if SCAN.made(plan) { Ok(unpack_scan(plan)?.derived) } else { Ok(0) }
 }
 
-/// Whether the relation has a path of this node.
-pub fn offered(rel: &RelOptInfo) -> bool {
+crate::scan::pg_safe_fns! {
+    /// Whether the relation has a path of this node.
+    pub offered(rel: &RelOptInfo) -> bool => {
     // SAFETY: the planner keeps the paths of a live relation.
-    unsafe {
+    {
         pg::foreach::<CustomPath>(rel.pathlist)
             .any(|path| pg::IsA::<CustomPath>(path.cast()) && (*path).methods == PATH.as_ptr())
     }
+    };
 }
 
 pub(super) fn table_of(node: &PgCustomScanState) -> Result<*mut RelationData, SiftError> {

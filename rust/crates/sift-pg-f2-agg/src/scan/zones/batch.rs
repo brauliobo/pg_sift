@@ -65,18 +65,9 @@ pub fn sift_f2_prune_exclude_part(
     let src = ZoneSrc { rel, pin: None, part: Some(part), section: zs.is_some(), zone_by_leaf };
     any_zone_excludes(&src, schema, zones, g, nrows, exc)
 }
-pub fn sift_f2_zones_exclude_part(
-    rel: &HostRel,
-    s: &HostF2Scan,
-    schema: &SiftColSchema,
-    part: &CSiftPart,
-    zs: Option<&CSecDirEntry>,
-    zone_by_leaf: &[Option<NonNull<SiftZone>>],
-    g: u32,
-    nrows: u32,
-    exc: &[CVariantExcSummary],
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_zones_exclude_part(rel: &HostRel, s: &HostF2Scan, schema: &SiftColSchema, part: &CSiftPart, zs: Option<&CSecDirEntry>, zone_by_leaf: &[Option<NonNull<SiftZone>>], g: u32, nrows: u32, exc: &[CVariantExcSummary],) -> Result<bool, SiftError> => {
+    {
         let state = ScanState::of(s);
         sift_f2_prune_exclude_part(
             rel,
@@ -90,6 +81,7 @@ pub fn sift_f2_zones_exclude_part(
             exc,
         )
     }
+    };
 }
 fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
     if p.op == SIFT_COL_CMP_NOTNULL {

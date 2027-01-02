@@ -571,8 +571,9 @@ pub(crate) fn sift_r3_pg_two_preagg_ctx_init(
         Ok(true)
     }
 }
-pub fn sift_r3_pg_two_preagg_ctx_finish(state: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_r3_pg_two_preagg_ctx_finish(state: &mut CTwoPreaggCtx) -> Result<(), SiftError> => {
+    {
         crate::two::core::jexpr_memo::two_preagg_jexpr_memo_clear(state);
         let mut result = close_stored(state);
         result = closed(result, pg_try(|eb| scan::sift_pg_f2scan_mem_end((&raw mut state.validation_mem).cast(), eb)));
@@ -583,10 +584,12 @@ pub fn sift_r3_pg_two_preagg_ctx_finish(state: &mut CTwoPreaggCtx) -> Result<(),
         (*state.u).star = ptr::null_mut();
         closed(result, pg_try(|eb| scan::sift_pg_f2scan_f2_unnest_close(state.u.cast(), eb)))
     }
+    };
 }
 /* ---- C -> Rust callback handlers routed from sift_r3_rs_cb_dispatch ---- */
-pub(crate) fn f2as_ord_release_rs(arg: &mut OrderedScan) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) f2as_ord_release_rs(arg: &mut OrderedScan) => {
+    {
         let os = &mut *arg;
         os.mat_valid = false;
         for cur in opt_slice_mut(os.cur, os.ncur.max(0) as usize) {
@@ -597,18 +600,22 @@ pub(crate) fn f2as_ord_release_rs(arg: &mut OrderedScan) {
         }
         os.ncur = 0;
     }
+    };
 }
-pub(crate) fn f2as_pin_slot_release_rs(arg: &mut CF2AggPart) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) f2as_pin_slot_release_rs(arg: &mut CF2AggPart) => {
+    {
         let part = &mut *arg;
         let pin = part.pin;
         if !pin.is_null() {
             crate::leaf::index_access::sift_f2as_pg_pin_slot_detach((&raw mut part.pin_slot).cast(), pin.cast());
         }
     }
+    };
 }
-pub(crate) fn f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) => {
+    {
         let (put, sort) = (scan_state.put.get(), scan_state.sort.get());
         pg_global::result(|| {
             let slot = &*put.cast::<sift_abi::HostSlot>();
@@ -618,4 +625,5 @@ pub(crate) fn f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) {
             Ok(slot.clear()?)
         });
     }
+    };
 }

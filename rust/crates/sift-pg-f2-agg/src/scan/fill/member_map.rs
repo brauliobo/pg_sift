@@ -76,17 +76,19 @@ fn map_layout_for(
         Ok(*lay_ptr)
     }
 }
-#[inline]
-fn load_elems_batch(b: &F2ScanBatch, elems: &mut [u16], leaf: c_int) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    load_elems_batch(b: &F2ScanBatch, elems: &mut [u16], leaf: c_int) -> Result<(), SiftError> => {
+    {
         match b.load_elems {
             Some(f) => sift_pg_base::pg::pg_try_call(|| f(b.load_ctx, leaf, elems.as_ptr(), elems.len() as c_int)),
             None => Ok(()),
         }
     }
+    };
 }
-fn ensure_deferred_leaf(b: Option<&F2ScanBatch>, views: ColumnViews<'_>, leaf: c_int) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    ensure_deferred_leaf(b: Option<&F2ScanBatch>, views: ColumnViews<'_>, leaf: c_int) -> Result<(), SiftError> => {
+    {
         if views[leaf as usize].get().isnull.is_null()
             && let Some(batch) = b
             && let Some(f) = batch.load_leaves
@@ -95,6 +97,7 @@ fn ensure_deferred_leaf(b: Option<&F2ScanBatch>, views: ColumnViews<'_>, leaf: c
         }
         Ok(())
     }
+    };
 }
 fn ensure_map_key_elems(
     s: &CAggScan<'_>,
@@ -137,21 +140,16 @@ fn ensure_map_key_elems(
         ensure_deferred_leaf(b, views, key_leaf)
     }
 }
-#[inline]
-fn put_cell_or_raise(
-    s: &mut CAggScan<'_>,
-    col_idx: usize,
-    i: usize,
-    m: &Cell,
-    raises: &mut super::RaiseMask,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    put_cell_or_raise(s: &mut CAggScan<'_>, col_idx: usize, i: usize, m: &Cell, raises: &mut super::RaiseMask,) -> Result<(), SiftError> => {
+    {
         let batch_cx = McxtRef::from_raw(s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()));
         if !put_cell(batch_cx, &mut s.cols[col_idx], i, m)? {
             mark_raise_bit(raises, i);
         }
         Ok(())
     }
+    };
 }
 fn fill_map_member(
     s: &mut CAggScan<'_>,
@@ -266,12 +264,13 @@ fn fill_map_member(
         Ok(raises)
     }
 }
-#[inline]
-fn row_members(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    row_members(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 => {
+    {
         let grp = (*c.member).group;
         if grp < 0 || *views[grp as usize].get().isnull.add(r) { 0 } else { *views[grp as usize].get().i.add(r) as u32 }
     }
+    };
 }
 #[inline]
 fn members_before(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 {
@@ -363,14 +362,9 @@ fn member_cell_at_row(
         member_cell(s, col_idx, views, ru, first, n, row_tid)
     }
 }
-pub(crate) fn member_raise_impl(
-    s: &mut CAggScan<'_>,
-    col_idx: usize,
-    views: ColumnViews<'_>,
-    tid: &[u64],
-    r: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) member_raise_impl(s: &mut CAggScan<'_>, col_idx: usize, views: ColumnViews<'_>, tid: &[u64], r: c_int,) -> Result<(), SiftError> => {
+    {
         let m = member_cell_at_row(s, col_idx, views, tid, r)?;
         let cr = &s.cols[col_idx];
         if (*cr.member).length {
@@ -391,15 +385,11 @@ pub(crate) fn member_raise_impl(
             )
         }
     }
+    };
 }
-pub(crate) fn member_raise_expr_impl(
-    s: &mut CAggScan<'_>,
-    col_idx: usize,
-    views: ColumnViews<'_>,
-    tid: &[u64],
-    r: c_int,
-) -> Result<Option<ptr::NonNull<sift_abi::PgNode>>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) member_raise_expr_impl(s: &mut CAggScan<'_>, col_idx: usize, views: ColumnViews<'_>, tid: &[u64], r: c_int,) -> Result<Option<ptr::NonNull<sift_abi::PgNode>>, SiftError> => {
+    {
         let m = member_cell_at_row(s, col_idx, views, tid, r)?;
         let cr = &s.cols[col_idx];
         if (*cr.member).length && m.kind == CellKind::Jsonb {
@@ -412,4 +402,5 @@ pub(crate) fn member_raise_expr_impl(
         }
         Ok(None)
     }
+    };
 }

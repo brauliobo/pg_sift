@@ -14,14 +14,9 @@ pub struct CSiftF2RowWin {
     pub fwd: bool,
     pub end: u16,
 }
-pub fn sift_f2_row_verdict(
-    schema: &SiftColSchema,
-    s: &sift_abi::HostF2Scan,
-    views: &[CColView],
-    decided: &[bool],
-    r: c_int,
-) -> Result<u32, sift_host::SiftError> {
-    Ok(unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_row_verdict(schema: &SiftColSchema, s: &sift_abi::HostF2Scan, views: &[CColView], decided: &[bool], r: c_int,) -> Result<u32, sift_host::SiftError> => {
+    Ok({
         let state = ScanState::of(s);
         let cols = schema.cols();
         let mut all = V_YES;
@@ -41,6 +36,7 @@ pub fn sift_f2_row_verdict(
         }
         all
     })
+    };
 }
 pub fn sift_f2_scan_window(s: &sift_abi::HostF2Scan, rows: &mut [u64]) -> u32 {
     if rows.is_empty() {

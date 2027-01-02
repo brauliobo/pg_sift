@@ -117,20 +117,13 @@ pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {
 pub(crate) fn two_preagg_dist_capacity(dref: &SiftPreaggDistRef) -> u32 {
     dist_ref_capacity(dref.mode, dref.len, dref.count)
 }
-pub(crate) fn decode_dist_ref_set(
-    dref: &SiftPreaggDistRef,
-    base_bytes: &[u8],
-    base_off: u64,
-    cap_limit: u32,
-    values_out: &mut [core::mem::MaybeUninit<i64>],
-    set_out: &mut TwoDistSet,
-    off: &mut u32,
-) {
+crate::scan::pg_safe_fns! {
+    pub(crate) decode_dist_ref_set(dref: &SiftPreaggDistRef, base_bytes: &[u8], base_off: u64, cap_limit: u32, values_out: &mut [core::mem::MaybeUninit<i64>], set_out: &mut TwoDistSet, off: &mut u32,) => {
     if (dref.mode & TWO_PDIST_MODE_MASK) == TWO_PDIST_EMPTY {
         return;
     }
     let cap = cap_limit.min(two_preagg_dist_capacity(dref));
-    unsafe {
+    {
         let bytes: *const u8 = if dref.len != 0 {
             {
                 let i = (u64::from(dref.off) - base_off) as usize;
@@ -148,6 +141,7 @@ pub(crate) fn decode_dist_ref_set(
         );
     }
     *off += cap;
+    };
 }
 /// Puts the rows of the periods that cover the month or the day of a cell into `out`; `None` when there are none.
 ///
@@ -165,11 +159,12 @@ pub(crate) fn two_preagg_month_matches(
     let set = u32::try_from(date).is_ok_and(|d| (cell.dim_null_mask >> d) & 1 == 0);
     cell_rows(dim.filter(|_| set)?, cube, cell, date, Some(pays), out).filter(|&n| n > 0)
 }
-pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool => {
     if ctx.stored.is_null() {
         return false;
     }
-    unsafe {
+    {
         for (idx, sp) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(ctx.stored.cast()).enumerate() {
             let st = &*sp;
             if !st.rejected && (idx >= 64 || ((ctx.stored_rejected_mask >> idx) & 1) == 0) {
@@ -178,9 +173,11 @@ pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
         }
         false
     }
+    };
 }
-pub(crate) fn two_preagg_init_dist(f: &mut TwoFoldGran, cd: &CSiftPreaggCubeDesc, ctx: &CTwoPreaggCtx) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_init_dist(f: &mut TwoFoldGran, cd: &CSiftPreaggCubeDesc, ctx: &CTwoPreaggCtx) => {
+    {
         let nb = if cd.bin_meas != 0 { TWO_DIST_BINS } else { 1 };
         let na = (&*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
         let mut caps = [0u32; TWO_MAX_AGGS];
@@ -208,6 +205,7 @@ pub(crate) fn two_preagg_init_dist(f: &mut TwoFoldGran, cd: &CSiftPreaggCubeDesc
             f.input[k] = TwoDistInput { cap: ocaps[k], dim: dims[k], bin: bins[k] };
         }
     }
+    };
 }
 pub(crate) fn two_preagg_read_dist(
     f: &mut TwoFoldGran,
@@ -250,8 +248,9 @@ pub(crate) fn two_preagg_read_dist(
         Ok(span)
     }
 }
-pub(crate) fn two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<(), SiftError> => {
+    {
         if !ctx.shared.is_null() {
             two_preagg_shared_flush_all(ctx.shared.cast::<TwoSharedScanState>().as_ref())?;
         } else {
@@ -274,6 +273,7 @@ pub(crate) fn two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>
         ctx.bound = false;
         Ok(())
     }
+    };
 }
 pub(crate) fn two_preagg_shared_open_part(
     sh: &mut TwoSharedScanState,
@@ -391,8 +391,9 @@ pub(crate) fn two_preagg_shared_read_gran(
     }
     Ok(())
 }
-pub(crate) fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) -> Result<(), SiftError> => {
+    {
         sh.caches.reset_granule_caches(|p| {
             if let Some(g) = (p as *const CPreaggGran).as_ref() {
                 preagg_span_unref(core::ptr::NonNull::new(g.span));
@@ -400,6 +401,7 @@ pub(crate) fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) -> Resu
         });
         host_mcxt_reset(sh.cache_cx)
     }
+    };
 }
 pub(crate) fn two_preagg_shared_flush_all(shared_p: Option<&TwoSharedScanState>) -> Result<(), SiftError> {
     let Some(sh) = shared_p else {

@@ -145,9 +145,11 @@ impl VisMap {
     }
 }
 
-fn page_all_visible(heap: &HostRel, blk: u32, vmbuf: &mut c_int) -> bool {
-    let status = unsafe { pg::visibilitymap_get_status(heap.as_ptr().cast(), blk, vmbuf) };
+crate::scan::pg_safe_fns! {
+    page_all_visible(heap: &HostRel, blk: u32, vmbuf: &mut c_int) -> bool => {
+    let status = { pg::visibilitymap_get_status(heap.as_ptr().cast(), blk, vmbuf) };
     i32::from(status) & pg::VISIBILITYMAP_ALL_VISIBLE != 0
+    };
 }
 
 fn is_current(guard: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
@@ -156,16 +158,19 @@ fn is_current(guard: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
     Ok(current)
 }
 
-/// Whether the index knows of every delete that the snapshot of `vet` sees, so inserts alone decide for its parts.
-pub fn ask_index(vet: &mut CSiftAggVet, index: &HostRel) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    /// Whether the index knows of every delete that the snapshot of `vet` sees, so inserts alone decide for its parts.
+    pub ask_index(vet: &mut CSiftAggVet, index: &HostRel) -> Result<(), SiftError> => {
     let mut ask = leaf::preaggregate::ColOps::new(ptr::from_mut(vet).cast(), index.as_ptr().cast());
-    pg_try(|eb| unsafe { ask.call(eb) })
+    pg_try(|eb| { ask.call(eb) })
+    };
 }
 
-/// As [`ask_index`], with the version of the manifest that the answer is for.
-pub fn ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u64, SiftError> {
+crate::scan::pg_safe_fns! {
+    /// As [`ask_index`], with the version of the manifest that the answer is for.
+    pub ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u64, SiftError> => {
     // SAFETY: `index`, `vet.heap`, and `vet.snap` are open for the scan.
-    unsafe {
+    {
         let (readiness, version) = track_readiness(index, &*vet.heap, vet.snap.as_ref())?;
         if readiness == SIFT_SCOPE_READY {
             vet.heard_xmin = sift_vis_snap_xmin(vet.snap);
@@ -177,11 +182,14 @@ pub fn ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u64, Sift
         };
         Ok(version)
     }
+    };
 }
 
-/// Whether the snapshot of `vet` sees every row of `part`, as told by the part alone.
-pub fn part_settled(vet: &CSiftAggVet, part: Option<&CSiftPartDesc>) -> bool {
-    part.is_some_and(|part| sift_vis_part_inserts_settled(unsafe { &*ptr::from_ref(part).cast() }, vet.heard_xmin))
+crate::scan::pg_safe_fns! {
+    /// Whether the snapshot of `vet` sees every row of `part`, as told by the part alone.
+    pub part_settled(vet: &CSiftAggVet, part: Option<&CSiftPartDesc>) -> bool => {
+    part.is_some_and(|part| sift_vis_part_inserts_settled({ &*ptr::from_ref(part).cast() }, vet.heard_xmin))
+    };
 }
 
 /// The page of the visibility map that [`vet_row`] read last.
@@ -191,19 +199,15 @@ pub struct VetPage<'a> {
     pub visible: &'a mut bool,
 }
 
-/// Whether the snapshot of `vet` sees the row at `addr`.
-///
-/// # Safety
-/// The relations and the snapshot of `vet` and the index of `guard` are open.
-pub fn vet_row(
-    vet: &mut CSiftAggVet,
-    part: &mut CSiftVisF2Guard,
-    page: VetPage<'_>,
-    addr: u64,
-) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    /// Whether the snapshot of `vet` sees the row at `addr`.
+    ///
+    /// # Safety
+    /// The relations and the snapshot of `vet` and the index of `guard` are open.
+    pub vet_row(vet: &mut CSiftAggVet, part: &mut CSiftVisF2Guard, page: VetPage<'_>, addr: u64,) -> Result<bool, SiftError> => {
     let blk = (addr >> 16) as u32;
     // SAFETY: the relations and snapshot of `vet` are open for the scan.
-    unsafe {
+    {
         if blk != *page.blk {
             *page.blk = blk;
             *page.visible = pg_snapshot_is_mvcc(vet.snap.as_ref())
@@ -217,6 +221,7 @@ pub fn vet_row(
         pg_try(|eb| fetch.call(eb))?;
         Ok(fetch.flag0)
     }
+    };
 }
 
 /// Opens `m` for the rows that `v` vets, and lets `v` trust it.
@@ -281,10 +286,12 @@ pub unsafe extern "C" fn sift_agg_vis_free(m: *mut AggVisMap) {
     unsafe { run_pg_res((), || (*m.cast::<VisMap>()).close()) }
 }
 
-/// Whether the snapshot of `vet` sees every row of `part`.
-pub fn part_visible(map: &mut VisMap, vet: &CSiftAggVet, part: Option<&CSiftPartDesc>) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    /// Whether the snapshot of `vet` sees every row of `part`.
+    pub part_visible(map: &mut VisMap, vet: &CSiftAggVet, part: Option<&CSiftPartDesc>) -> Result<bool, SiftError> => {
     let Some(part) = part else {
         return Ok(false);
     };
-    Ok(part_settled(vet, Some(part)) || map.sees_part(unsafe { vet.heap.as_ref() }, part)?)
+    Ok(part_settled(vet, Some(part)) || map.sees_part({ vet.heap.as_ref() }, part)?)
+    };
 }

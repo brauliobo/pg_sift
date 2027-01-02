@@ -26,12 +26,13 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDimBound;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 
-/// The distinct values of `list`, the IN list of predicate `k`, in order, or `None` when the budget has no room for them.
-///
-/// # Safety
-/// `cr` is a prepared run and `list` lives as long as it.
-fn in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<Option<CTwoStarIn>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    /// The distinct values of `list`, the IN list of predicate `k`, in order, or `None` when the budget has no room for them.
+    ///
+    /// # Safety
+    /// `cr` is a prepared run and `list` lives as long as it.
+    in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<Option<CTwoStarIn>, SiftError> => {
+    {
         if cr.star_in.is_null() {
             let npred = (&*cr.u).ps.npred.max(1) as usize;
             cr.star_in = sift_pg_base::pg::mem::alloc_typed_in(cr.gcx, npred, true)?;
@@ -54,6 +55,7 @@ fn in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<
         }
         Ok(Some(*slot))
     }
+    };
 }
 #[derive(Default)]
 pub(crate) struct StarReadScratch {
@@ -207,19 +209,13 @@ pub(crate) fn compute_arm_proj_masks(ctx: &CTwoPreaggCtx, cd: &CSiftPreaggCubeDe
         m
     }
 }
-pub(crate) fn merge_shared_proj_masks(
-    ctx: &CTwoPreaggCtx,
-
-    target_cube: c_int,
-    cd: &CSiftPreaggCubeDesc,
-    rows_pass: bool,
-    masks: &mut ProjMasks,
-) {
+crate::scan::pg_safe_fns! {
+    pub(crate) merge_shared_proj_masks(ctx: &CTwoPreaggCtx, target_cube: c_int, cd: &CSiftPreaggCubeDesc, rows_pass: bool, masks: &mut ProjMasks,) => {
     let target_pp = ctx.pb.pp;
     if ctx.shared.is_null() || target_pp.is_null() || target_cube < 0 {
         return;
     }
-    unsafe {
+    {
         let sh = &*ctx.shared.cast::<TwoSharedScanState>();
         let ctx_p = ptr::from_ref(ctx);
         for i in 0..sh.narms {
@@ -235,6 +231,7 @@ pub(crate) fn merge_shared_proj_masks(
             }
         }
     }
+    };
 }
 fn apply_range_dim_spans(
     ctx: &CTwoPreaggCtx,

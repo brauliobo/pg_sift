@@ -381,14 +381,9 @@ pub(crate) fn mark_raise_bit(raises: &mut RaiseMask, i: usize) {
     let mask = raises.get_or_insert_with(|| Box::new([0; VEC_WORDS]));
     mask[i >> 6] |= 1u64 << (i & 63);
 }
-#[inline]
-pub(crate) fn fill_scan_tidvec(
-    s: &mut CAggScan<'_>,
-    tid: &[u64],
-    off: usize,
-    n: usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) fill_scan_tidvec(s: &mut CAggScan<'_>, tid: &[u64], off: usize, n: usize,) -> Result<(), sift_host::SiftError> => {
+    {
         let slice = tid
             .get(off..off + n)
             .ok_or_else(|| sift_host::SiftError::invariant("missing aggregate row identifiers"))?;
@@ -402,4 +397,5 @@ pub(crate) fn fill_scan_tidvec(
         })?;
     }
     Ok(())
+    };
 }

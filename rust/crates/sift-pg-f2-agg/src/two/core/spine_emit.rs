@@ -37,36 +37,31 @@ use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-#[inline]
-pub(crate) fn set_valid_bit(v: &mut CSiftVec, row: u32) {
+crate::scan::pg_safe_fns! {
+    pub(crate) set_valid_bit(v: &mut CSiftVec, row: u32) => {
     let valid = v.valid_mut_ptr();
     let wi = (row as usize) >> 6;
-    if let Some(w) = unsafe { opt_slice_mut(valid, wi + 1) }.get_mut(wi) {
+    if let Some(w) = { opt_slice_mut(valid, wi + 1) }.get_mut(wi) {
         *w |= 1u64 << (row & 63);
     }
+    };
 }
-pub(crate) fn sift_two_put_int(v: Option<&mut CSiftVec>, n: u32, x: i64) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    pub(crate) sift_two_put_int(v: Option<&mut CSiftVec>, n: u32, x: i64) -> Result<(), SiftError> => {
     let Some(vr) = v else {
         return Ok(());
     };
-    unsafe {
+    {
         let nu = n as usize;
         SvecMut::from_raw(vr.ty(), vr.data_mut_ptr(), nu + 1)?.write_scalar(nu, x as u64)?;
         set_valid_bit(vr, n);
     }
     Ok(())
+    };
 }
-pub(crate) fn two_preagg_put_attr_val(
-    o: &GranuleOffer<'_>,
-    pb: &CTwoPartBind,
-    grp: &CSiftPreaggGroupHdr,
-    dim: c_int,
-    zleaf: c_int,
-    zone: Option<&CSiftZone>,
-    v: &mut CSiftVec,
-    n: u32,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_put_attr_val(o: &GranuleOffer<'_>, pb: &CTwoPartBind, grp: &CSiftPreaggGroupHdr, dim: c_int, zleaf: c_int, zone: Option<&CSiftZone>, v: &mut CSiftVec, n: u32,) -> Result<(), SiftError> => {
+    {
         if dim >= 0 {
             let du = dim as usize;
             if ((grp.dim_null_mask >> (du as u32)) & 1) != 0 {
@@ -91,19 +86,15 @@ pub(crate) fn two_preagg_put_attr_val(
         }
         Ok(())
     }
+    };
 }
-pub(crate) fn sift_two_put_payload(
-    dim: Option<StarDimView<'_>>,
-    row1: u32,
-    pay: c_int,
-    v: Option<&mut CSiftVec>,
-    n: u32,
-) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    pub(crate) sift_two_put_payload(dim: Option<StarDimView<'_>>, row1: u32, pay: c_int, v: Option<&mut CSiftVec>, n: u32,) -> Result<(), SiftError> => {
     let Some(vr) = v else { return Ok(()) };
     if row1 == 0 {
         return Ok(());
     }
-    unsafe {
+    {
         let (Some(view), row, col) = (dim, row1 - 1, pay as usize) else {
             return Ok(());
         };
@@ -127,6 +118,7 @@ pub(crate) fn sift_two_put_payload(
         }
         Ok(())
     }
+    };
 }
 pub(crate) fn two_preagg_bind_jexpr_part(
     ctx: &CTwoPreaggCtx,
@@ -159,11 +151,9 @@ pub(crate) fn two_preagg_bind_jexpr_part(
     }
     Ok(true)
 }
-pub(crate) fn two_preagg_verify_jexpr_gran(
-    ctx: &mut CTwoPreaggCtx,
-    o: &GranuleOffer<'_>,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_verify_jexpr_gran(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>,) -> Result<bool, sift_host::SiftError> => {
+    {
         for i in 0..(ctx.sp.njattr.max(0) as usize) {
             let phys = ctx.pb.jattr_zleaf[i];
             if phys < 0 {
@@ -190,6 +180,7 @@ pub(crate) fn two_preagg_verify_jexpr_gran(
         }
         Ok(true)
     }
+    };
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eval_two_jexpr(

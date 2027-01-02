@@ -35,28 +35,34 @@ impl Member<'_> {
         Ok(())
     }
 }
-pub(crate) fn attribute(descriptor: Option<&PgTupleDesc>, index: c_int) -> Result<expr::F2AsAttrInfo, SiftError> {
+crate::scan::pg_safe_fns! {
+    pub(crate) attribute(descriptor: Option<&PgTupleDesc>, index: c_int) -> Result<expr::F2AsAttrInfo, SiftError> => {
     let mut info = expr::F2AsAttrInfo {
         descriptor: descriptor.map_or(ptr::null_mut(), |d| d.as_ptr().cast()),
         index,
         ..Default::default()
     };
-    pg_try(|eb| unsafe { sift_f2as_attr_info(&mut info, eb) })?;
+    pg_try(|eb| { sift_f2as_attr_info(&mut info, eb) })?;
     Ok(info)
+    };
 }
-fn read_member(expression: Option<&PgNode>, text_output: bool) -> Result<Option<expr::F2AsJsonMember>, SiftError> {
+crate::scan::pg_safe_fns! {
+    read_member(expression: Option<&PgNode>, text_output: bool) -> Result<Option<expr::F2AsJsonMember>, SiftError> => {
     let mut member = expr::F2AsJsonMember {
         text_output,
         expression: expression.map_or(ptr::null_mut(), PgNode::as_ptr),
         ..Default::default()
     };
-    pg_try(|eb| unsafe { sift_f2as_json_member(&mut member, eb) })?;
+    pg_try(|eb| { sift_f2as_json_member(&mut member, eb) })?;
     Ok(member.valid.then_some(member))
+    };
 }
-pub(crate) fn read_node(node: Option<&PgNode>) -> Result<expr::F2AsNodeInfo, SiftError> {
+crate::scan::pg_safe_fns! {
+    pub(crate) read_node(node: Option<&PgNode>) -> Result<expr::F2AsNodeInfo, SiftError> => {
     let mut info = expr::F2AsNodeInfo { node: node.map_or(ptr::null_mut(), PgNode::as_ptr), ..Default::default() };
-    pg_try(|eb| unsafe { sift_f2as_node_info(&mut info, eb) })?;
+    pg_try(|eb| { sift_f2as_node_info(&mut info, eb) })?;
     Ok(info)
+    };
 }
 fn number_guard(clause: Option<&PgNode>) -> Result<Option<(i16, &CStr)>, SiftError> {
     unsafe {
@@ -116,11 +122,9 @@ fn number_guard(clause: Option<&PgNode>) -> Result<Option<(i16, &CStr)>, SiftErr
         )))
     }
 }
-fn f2as_dyn_host_att(
-    host_rf: &crate::leaf::pg_req::ScanRelationFields,
-    doc: Option<&PgNode>,
-) -> Result<i16, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    f2as_dyn_host_att(host_rf: &crate::leaf::pg_req::ScanRelationFields, doc: Option<&PgNode>,) -> Result<i16, SiftError> => {
+    {
         let vr = read_node(doc)?;
         if vr.identifier != SIFT_AGG_BQ_RELID || vr.metadata != 0 || vr.attribute <= 0 {
             return Ok(0);
@@ -145,6 +149,7 @@ fn f2as_dyn_host_att(
         let ar = attribute(td.cast::<PgTupleDesc>().as_ref(), vr.attribute - 1)?;
         Ok(if !ar.dropped && ar.type_id == JSONBOID { vr.attribute as i16 } else { 0 })
     }
+    };
 }
 fn member_var<'a>(
     spec: &'a sift_abi::handles::SiftAggSpec,
@@ -281,12 +286,9 @@ fn extract_int<'a>(
         Ok(Some(Member { attno, key, typid, guarded: guard.is_some() }))
     }
 }
-fn dyn_member_side<'a>(
-    spec: &'a sift_abi::handles::SiftAggSpec,
-    hrf: &crate::leaf::pg_req::ScanRelationFields,
-    node: &'a PgNode,
-) -> Result<Option<Member<'a>>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    dyn_member_side<'a>(spec: &'a sift_abi::handles::SiftAggSpec, hrf: &crate::leaf::pg_req::ScanRelationFields, node: &'a PgNode,) -> Result<Option<Member<'a>>, SiftError> => {
+    {
         if let Some(member) = member_var(spec, hrf.descriptor.cast::<PgTupleDesc>().as_ref(), node, true)? {
             return Ok(Some(member));
         }
@@ -303,6 +305,7 @@ fn dyn_member_side<'a>(
             guarded: false,
         }))
     }
+    };
 }
 pub fn sift_f2as_pg_agg_dyn_preds<'a>(
     spec: &'a sift_abi::handles::SiftAggSpec,

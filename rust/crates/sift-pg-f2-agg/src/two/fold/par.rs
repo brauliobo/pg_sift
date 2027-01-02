@@ -345,8 +345,9 @@ pub(crate) fn two_preagg_cell_accs_with_descs(
         true
     }
 }
-pub(crate) fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> => {
+    {
         let na = (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize;
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let mut tvec = [core::mem::MaybeUninit::<TwoAcc>::uninit(); TWO_MAX_AGGS];
@@ -369,6 +370,7 @@ pub(crate) fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u
         }
     }
     Ok(())
+    };
 }
 pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
     let nk = ctx.outer_spec().keys.count().clamp(0, TWO_MAX_KEYS as i32) as usize;
@@ -555,8 +557,9 @@ fn project_native(ctx: &CTwoPreaggCtx, f: &TwoFoldGran, grp: &CSiftPreaggGroupHd
         Ok(true)
     }
 }
-pub(super) fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), SiftError> => {
+    {
         let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let o = GranuleOffer::of_granule(f.g, &f.gd);
         ctx.pb = f.bind;
@@ -570,14 +573,17 @@ pub(super) fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), 
         ctx.has_period_row = false;
         result
     }
+    };
 }
-fn str_view_bytes(raw: &RawTwoKey) -> &[u8] {
+crate::scan::pg_safe_fns! {
+    str_view_bytes(raw: &RawTwoKey) -> &[u8] => {
     let len = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
     if len <= 12 {
         return &raw[4..4 + len];
     }
     let p = usize::from_ne_bytes([raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]]) as *const u8;
-    unsafe { opt_slice(p, len) }
+    { opt_slice(p, len) }
+    };
 }
 fn push_two_key(key: &mut KeyBuf, vtype: u8, raw: &RawTwoKey) {
     let word = |b: [u8; 8]| KeyPart::Word(u64::from_ne_bytes(b));
@@ -739,12 +745,13 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         }
     }
 }
-pub(super) fn prep_next(batch: &TwoPreaggBatchBox, state: Option<&mut TwoParWorkerState>) -> bool {
+crate::scan::pg_safe_fns! {
+    pub(super) prep_next(batch: &TwoPreaggBatchBox, state: Option<&mut TwoParWorkerState>) -> bool => {
     let i = batch.next.fetch_add(1, Ordering::AcqRel);
     if i >= batch.n {
         return false;
     }
-    unsafe {
+    {
         let f = &mut *batch.gran[i as usize];
         prep_gran(&*batch.ctx, batch.exact_float, f);
         if let Some(state) = state {
@@ -753,6 +760,7 @@ pub(super) fn prep_next(batch: &TwoPreaggBatchBox, state: Option<&mut TwoParWork
         batch.ready[i as usize].store(1, Ordering::Release);
     }
     true
+    };
 }
 pub(super) unsafe extern "C" fn batch_worker(worker: c_int, arg: *mut c_void) {
     // SAFETY: `arg` is a live `TwoPreaggBatchBox` and `states` has a state for each prepared worker.

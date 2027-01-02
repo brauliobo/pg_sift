@@ -81,21 +81,23 @@ struct MvAcc {
     val: u64,
     count: f64,
 }
-#[inline]
-fn src_col(s: &CF2CardMStatsSrc, leaf: i32) -> i32 {
-    if s.phys.is_null() { leaf } else { i32::from(unsafe { *s.phys.add(leaf as usize) }) }
+crate::scan::pg_safe_fns! {
+    src_col(s: &CF2CardMStatsSrc, leaf: i32) -> i32 => {
+    if s.phys.is_null() { leaf } else { i32::from({ *s.phys.add(leaf as usize) }) }
+    };
 }
-#[inline]
-fn col_to_leaf(s: &CF2CardMStatsSrc, ncols: i32, col: i32) -> i32 {
+crate::scan::pg_safe_fns! {
+    col_to_leaf(s: &CF2CardMStatsSrc, ncols: i32, col: i32) -> i32 => {
     if s.phys.is_null() {
         return if col >= 0 && col < ncols { col } else { -1 };
     }
     for leaf in 0..ncols.max(0) as usize {
-        if i32::from(unsafe { *s.phys.add(leaf) }) == col {
+        if i32::from({ *s.phys.add(leaf) }) == col {
             return leaf as i32;
         }
     }
     -1
+    };
 }
 fn sort_mv_desc(a: &mut [MvAcc]) {
     for i in 1..a.len() {

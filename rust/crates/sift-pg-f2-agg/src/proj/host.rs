@@ -39,8 +39,9 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_vis_class;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_ndead;
 use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_class, sift_vis_part_inserts_settled, sift_vis_snap_xmin};
-fn cell_of_view(v: &CColView, r: c_int) -> CSiftCell {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    cell_of_view(v: &CColView, r: c_int) -> CSiftCell => {
+    {
         let (view, idx) = (v, r as usize);
         let isnull = *view.isnull.add(idx);
         let tag = if view.tag.is_null() { 0 } else { *view.tag.add(idx) };
@@ -60,6 +61,7 @@ fn cell_of_view(v: &CColView, r: c_int) -> CSiftCell {
         }
         c
     }
+    };
 }
 
 fn f2as_excl_part_vis(

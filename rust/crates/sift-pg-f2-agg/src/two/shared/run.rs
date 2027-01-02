@@ -42,11 +42,12 @@ use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_star_attach, agg_star_next_raw, agg_star_open_raw};
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
-#[inline]
-fn note_data_bailed(ext: Option<&CSiftTwoExtPlan>) {
+crate::scan::pg_safe_fns! {
+    note_data_bailed(ext: Option<&CSiftTwoExtPlan>) => {
     if let Some(e) = ext {
-        unsafe { write_opt(e.data_bailed, true) };
+        { write_opt(e.data_bailed, true) };
     }
+    };
 }
 #[inline]
 fn pull_untouched(ctx: &CTwoPreaggCtx) -> bool {
@@ -90,8 +91,9 @@ pub(super) fn shared_can_bail(
     }
     ctx_sl.iter().zip(active).all(|(c, &act)| !act || pull_untouched(c))
 }
-pub(super) fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: bool) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: bool) -> Result<(), SiftError> => {
+    {
         let Some(desc) = o.desc() else {
             ctx.bound = false;
             return Ok(());
@@ -110,6 +112,7 @@ pub(super) fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: b
         ctx.bound = false;
         res
     }
+    };
 }
 pub(super) fn two_preagg_pull(
     ctx: &mut CTwoPreaggCtx,
@@ -421,14 +424,9 @@ pub(super) fn fill_pair_ptrs(sh: &mut TwoSharedScanState) {
     sh.pok_scratch = pok_scratch;
     sh.pchk_scratch = pchk_scratch;
 }
-pub(super) fn shared_record_cov(
-    sh: &mut TwoSharedScanState,
-    part_gen: u64,
-    granule: u32,
-    ok_mask: u32,
-    first_ok: i32,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) shared_record_cov(sh: &mut TwoSharedScanState, part_gen: u64, granule: u32, ok_mask: u32, first_ok: i32,) -> Result<(), SiftError> => {
+    {
         let Some(first) = opt_slice(sh.ctxs, sh.narms).get(first_ok as usize) else {
             return Ok(());
         };
@@ -447,6 +445,7 @@ pub(super) fn shared_record_cov(
         }
         Ok(())
     }
+    };
 }
 pub(super) struct SharedArmSummary {
     pub n_active: usize,

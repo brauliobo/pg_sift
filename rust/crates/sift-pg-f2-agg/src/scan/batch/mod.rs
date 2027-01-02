@@ -76,23 +76,17 @@ pub(crate) fn source_fill_col_rust(
     }
     Ok(true)
 }
-pub(crate) fn source_fill_mask_rust(
-    v: &CColView,
-    r0: c_int,
-    n: c_int,
-    k0: c_int,
-    key: bool,
-    bits: &mut [u64],
-    valid: &mut [u64],
-) {
+crate::scan::pg_safe_fns! {
+    pub(crate) source_fill_mask_rust(v: &CColView, r0: c_int, n: c_int, k0: c_int, key: bool, bits: &mut [u64], valid: &mut [u64],) => {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
-    unsafe {
+    {
         for j in 0..n {
             set_bit(valid, k0 + j, key || !*v.isnull.add(r0 + j));
             let bit = if key { *v.keyp.add(r0 + j) } else { *v.i.add(r0 + j) != 0 };
             set_bit(bits, k0 + j, bit);
         }
     }
+    };
 }
 pub(crate) fn source_ruled_out_rust<'a>(
     bounds: &[CSiftAggBound],
@@ -110,8 +104,9 @@ pub(crate) fn source_ruled_out_rust<'a>(
         zone_excludes(zone, b.has_lo.then_some(b.lo), b.has_hi.then_some(b.hi), nrows)
     })
 }
-fn sort_cell<'a>(v: &'a CColView, r: usize) -> SortCell<'a> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    sort_cell<'a>(v: &'a CColView, r: usize) -> SortCell<'a> => {
+    {
         if *v.isnull.add(r) {
             return SortCell::Null;
         }
@@ -121,6 +116,7 @@ fn sort_cell<'a>(v: &'a CColView, r: usize) -> SortCell<'a> {
             _ => SortCell::Bytes(view((*v.s.add(r)).cast::<u8>(), *v.slen.add(r) as usize)),
         }
     }
+    };
 }
 pub(crate) fn source_cmp_rows_rust(a: &[CColView], ra: c_int, b: &[CColView], rb: c_int, key_cols: &[u16]) -> c_int {
     key_cols
@@ -166,31 +162,19 @@ pub(crate) fn bound_preds_rust(
     }
     n
 }
-pub(crate) fn dict_code_rust(d: &CSiftGranuleDict, name: &[u8]) -> u32 {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) dict_code_rust(d: &CSiftGranuleDict, name: &[u8]) -> u32 => {
+    {
         let off = view(d.off, d.n as usize + 1);
         let bytes = view(d.bytes.cast::<u8>(), off[d.n as usize] as usize);
         dict_code(off, bytes, name).unwrap_or(NO_ELEM)
     }
+    };
 }
-pub(crate) fn member_match_rust(
-    parent_null: &[bool],
-    offsets: &[u32],
-    keys: &CColView,
-    nelems: u32,
-    off: c_int,
-    n: c_int,
-    mask: &[u64],
-    name: &[u8],
-    code: u32,
-    collect: bool,
-    elem: &mut [u32],
-    lost: &mut [bool],
-    elems: &mut [u16],
-    any: &mut bool,
-) -> c_int {
+crate::scan::pg_safe_fns! {
+    pub(crate) member_match_rust(parent_null: &[bool], offsets: &[u32], keys: &CColView, nelems: u32, off: c_int, n: c_int, mask: &[u64], name: &[u8], code: u32, collect: bool, elem: &mut [u32], lost: &mut [bool], elems: &mut [u16], any: &mut bool,) -> c_int => {
     let n = n as usize;
-    unsafe {
+    {
         let rows = MapRows { parent_null, offsets, key_null: view(keys.isnull, nelems as usize) };
         let mut out = MapSlice { elem: &mut elem[..n], lost: &mut lost[..n], elems: &mut elems[..n] };
         let by_code = !keys.dcode.is_null() && !keys.dict.is_null();
@@ -204,4 +188,5 @@ pub(crate) fn member_match_rust(
         *any = found.any;
         found.n_elems as c_int
     }
+    };
 }

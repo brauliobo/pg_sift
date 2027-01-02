@@ -97,10 +97,12 @@ pub extern "C" fn sift_f2_num64_cell(d: usize, sc: u8, cx: Option<&HostMemCtx>, 
 use crate::common::call_eb;
 use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
-pub fn sift_r3_rs_num64_datum(k: i64, sc: u8) -> Result<u64, SiftError> {
+crate::scan::pg_safe_fns! {
+    pub sift_r3_rs_num64_datum(k: i64, sc: u8) -> Result<u64, SiftError> => {
     let mut r = expr::F2AsKeyNumeric { scale: i32::from(sc), key: k, ..Default::default() };
-    pg_try(|eb| unsafe { sift_f2as_key_numeric(&mut r, eb) })?;
+    pg_try(|eb| { sift_f2as_key_numeric(&mut r, eb) })?;
     Ok(r.datum)
+    };
 }
 pub extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     crate::preagg::core::host::run_pg_res(0, || sift_r3_rs_num64_datum(k, sc)) as usize

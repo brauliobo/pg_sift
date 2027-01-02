@@ -83,15 +83,9 @@ fn f2_sort_put_slot_row(
         result
     }
 }
-pub(crate) fn sift_f2as_pg_ord_sort_slot_put(
-    ordered: &OrderedScan,
-    cursor: &mut OrderedCursor,
-    to_slab: bool,
-    header: &COrdRow,
-    b: &CF2Batch,
-    r_idx: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) sift_f2as_pg_ord_sort_slot_put(ordered: &OrderedScan, cursor: &mut OrderedCursor, to_slab: bool, header: &COrdRow, b: &CF2Batch, r_idx: c_int,) -> Result<(), SiftError> => {
+    {
         let state = ScanState::of(&*ordered.s.cast());
         if to_slab && cursor.slab_sort.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.pcx);
@@ -118,6 +112,7 @@ pub(crate) fn sift_f2as_pg_ord_sort_slot_put(
             Some(header),
         )
     }
+    };
 }
 pub(crate) fn sift_f2as_pg_ord_slab_seek(
     ordered: &OrderedScan,
@@ -172,14 +167,9 @@ pub(crate) fn sift_f2as_pg_ord_slab_seek(
         Ok(())
     }
 }
-fn form_tuple(
-    scan: &sift_abi::HostIndexScan,
-    index_only: bool,
-    desc_off: usize,
-    vp: &[usize],
-    np: &[bool],
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    form_tuple(scan: &sift_abi::HostIndexScan, index_only: bool, desc_off: usize, vp: &[usize], np: &[bool],) -> Result<*mut c_void, SiftError> => {
+    {
         let desc = scan.as_ptr().byte_add(desc_off).cast::<*mut c_void>().read();
         let mut fr = expr::F2AsTupleForm {
             is_index: index_only,
@@ -191,6 +181,7 @@ fn form_tuple(
         pg_try(|eb| sift_f2as_tuple_form(&mut fr, eb))?;
         Ok(fr.tuple.cast())
     }
+    };
 }
 fn returned_values(
     state: &ScanState,
@@ -269,14 +260,9 @@ pub(crate) fn sift_f2as_pg_ord_form_tuple(
         Ok(())
     }
 }
-pub(crate) fn sift_f2as_pg_scan_sort_put_row(
-    state: &ScanState,
-    schema: &CSiftColSchema,
-    key: u64,
-    views: &[CColView],
-    r_idx: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) sift_f2as_pg_scan_sort_put_row(state: &ScanState, schema: &CSiftColSchema, key: u64, views: &[CColView], r_idx: c_int,) -> Result<(), SiftError> => {
+    {
         f2_sort_put_slot_row(
             state,
             schema,
@@ -290,6 +276,7 @@ pub(crate) fn sift_f2as_pg_scan_sort_put_row(
             None,
         )
     }
+    };
 }
 /* ---- Call sink, col_keys, lead_range, amcanreturn, returned_tuple ---- */
 fn call_sink(s: &sift_abi::HostF2Scan, sink: impl FnOnce()) {
@@ -331,8 +318,9 @@ pub unsafe extern "C" fn sift_f2_call_part_sink(
         r.accepted
     }
 }
-pub fn sift_r3_pg_scan_col_keys(index: &HostRel) -> Result<CColKeys, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_r3_pg_scan_col_keys(index: &HostRel) -> Result<CColKeys, SiftError> => {
+    {
         let Some(r_rel) = private_relation(index)? else {
             return Ok(sift_pg_base::zero::FromZeros::new_zeroed());
         };
@@ -356,15 +344,17 @@ pub fn sift_r3_pg_scan_col_keys(index: &HostRel) -> Result<CColKeys, SiftError> 
             recheck: false,
         })
     }
+    };
 }
-#[inline]
-fn spec_int_keys_rs(sp: &CSiftPartSpec) -> c_int {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    spec_int_keys_rs(sp: &CSiftPartSpec) -> c_int => {
+    {
         sift_pg_base::guard::opt_slice(sp.sort_cols, sp.nsort.max(0) as usize)
             .iter()
             .take_while(|&&col| (*sp.kinds.add(col as usize)) as u32 == sift_abi::agg::SIFT_CELL_INT)
             .count() as c_int
     }
+    };
 }
 pub unsafe extern "C" fn sift_f2_scan_lead_range(
     index: *mut HostRel,
@@ -420,8 +410,9 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
         out
     }
 }
-pub(crate) fn f2_amcanreturn_err(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) f2_amcanreturn_err(index: &HostRel, attno: c_int) -> Result<bool, SiftError> => {
+    {
         if sift_index_known_out(index.as_ptr()) {
             return Ok(false);
         }
@@ -442,6 +433,7 @@ pub(crate) fn f2_amcanreturn_err(index: &HostRel, attno: c_int) -> Result<bool, 
             Ok(ar_flag0)
         }
     }
+    };
 }
 pub unsafe extern "C" fn sift_f2_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
     let mut r = false;
@@ -483,10 +475,12 @@ pub extern "C" fn sift_f2_returned_tuple(scan: &sift_abi::HostIndexScan, s: &F2S
         res.cast()
     }
 }
-fn private_relation(index: &HostRel) -> Result<Option<*mut c_void>, SiftError> {
+crate::scan::pg_safe_fns! {
+    private_relation(index: &HostRel) -> Result<Option<*mut c_void>, SiftError> => {
     let mut result = core::ptr::null_mut();
-    pg_try(|err| unsafe {
+    pg_try(|err| {
         scan::sift_pg_f2scan_col_rel_private(index.as_ptr().cast(), &mut result, core::ptr::null_mut(), false, err)
     })?;
     Ok((!result.is_null()).then_some(result.cast()))
+    };
 }

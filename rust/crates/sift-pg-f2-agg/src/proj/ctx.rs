@@ -68,12 +68,9 @@ pub(crate) fn sift_r3_pg_proj_ctx_open_parts(
         crate::proj::am::open_projection_source(c)
     }
 }
-pub(crate) fn sift_r3_pg_proj_ctx_choose_env(
-    c: &crate::proj::ctx_key::CSiftAggProjCtx,
-    cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
-    base_order_out: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-) -> Result<c_int, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) sift_r3_pg_proj_ctx_choose_env(c: &crate::proj::ctx_key::CSiftAggProjCtx, cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost, base_order_out: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,) -> Result<c_int, SiftError> => {
+    {
         let h = &*c.h;
         let store = &*h.store;
         let ce = cbs_ext();
@@ -95,6 +92,7 @@ pub(crate) fn sift_r3_pg_proj_ctx_choose_env(
         }
         Ok(store.ncols)
     }
+    };
 }
 pub(crate) fn sift_r3_pg_proj_rest_stage_and_slabs(
     c: &crate::proj::ctx_key::CSiftAggProjCtx,
@@ -237,8 +235,9 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-fn f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> => {
+    {
         let mut out = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
         if kc == 6 {
             out.s = core::ptr::with_exposed_provenance::<c_char>(d as usize);
@@ -251,6 +250,7 @@ fn f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> {
         out.len = dr.length;
         Ok(out)
     }
+    };
 }
 pub(crate) fn sift_r3_pg_proj_key_fill_vals(
     sk: &sift_pg_sys::pg::ScanKeyData,

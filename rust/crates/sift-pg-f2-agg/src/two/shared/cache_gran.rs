@@ -419,11 +419,12 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
         false
     }
 }
-pub(crate) fn two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: Option<&sift_abi::HostRel>) -> bool {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: Option<&sift_abi::HostRel>) -> bool => {
     if ctx.stored.is_null() {
         return true;
     }
-    unsafe {
+    {
         let no_emb = host.is_some_and(|r| !sift_f2pg_two_rel_has_emb_preagg(Some(r)));
         for (idx, sp) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(ctx.stored.cast()).enumerate() {
             if idx < 64
@@ -439,6 +440,7 @@ pub(crate) fn two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: Opti
         }
         true
     }
+    };
 }
 pub(crate) fn two_preagg_ctx_needs_hybrid_month(ctx: &CTwoPreaggCtx) -> bool {
     if !ctx.allow_partial_month || ctx.stored.is_null() {

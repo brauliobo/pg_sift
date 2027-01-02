@@ -161,13 +161,9 @@ pub(crate) fn scan_amrescan_impl(
         Ok(())
     }
 }
-pub(crate) fn scan_sink_run_impl(
-    scan: &HostF2Scan,
-    callback: ScanCallback<'_, Option<NonNull<c_void>>>,
-    leaves: Option<&[c_int]>,
-    maybe: bool,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_sink_run_impl(scan: &HostF2Scan, callback: ScanCallback<'_, Option<NonNull<c_void>>>, leaves: Option<&[c_int]>, maybe: bool,) -> Result<(), SiftError> => {
+    {
         let state = scan_state(&*scan.as_ptr().cast());
         let mut ctx = [0u64; 32];
         state.sink_maybe.set(maybe);
@@ -196,9 +192,11 @@ pub(crate) fn scan_sink_run_impl(
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), false);
         res
     }
+    };
 }
-pub(crate) fn scan_collected(scan: &HostF2Scan, tbm: Option<NonNull<TIDBitmap>>) -> Result<&ScanState, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_collected(scan: &HostF2Scan, tbm: Option<NonNull<TIDBitmap>>) -> Result<&ScanState, SiftError> => {
+    {
         let state = scan_state(&*scan.as_ptr().cast());
         let mut ctx = [0u64; 32];
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), true);
@@ -227,9 +225,11 @@ pub(crate) fn scan_collected(scan: &HostF2Scan, tbm: Option<NonNull<TIDBitmap>>)
         sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), ctx.as_mut_ptr().cast(), false);
         res.map(|()| state)
     }
+    };
 }
-pub(crate) fn scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> => {
+    {
         let state = scan_collected(scan, None)?;
         let mut t = 0u64;
         let got = if !state.stream.get().is_null() {
@@ -247,9 +247,11 @@ pub(crate) fn scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool
         call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
         Ok(true)
     }
+    };
 }
-pub(crate) fn scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Result<(), SiftError> => {
+    {
         let state = scan_state(&*scan.as_ptr().cast());
         if state.dirty_rows.get() > 0 && state.grans.get().is_null() {
             sift_f2as_pg_stat_add(5, state.dirty_rows.get());
@@ -258,12 +260,14 @@ pub(crate) fn scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Result<(), 
         rescan_end_impl(state)?;
         call_eb(|eb| sift_f2as_pg_am_endscan_free(state.host().as_ptr().cast(), state.cx.get(), eb))
     }
+    };
 }
-pub fn pa_deferred_leaf_zone_impl(load: &F2DeferredLoadCtx, leaf: i32) -> Result<Option<(SiftZone, u32)>, SiftError> {
+crate::scan::pg_safe_fns! {
+    pub pa_deferred_leaf_zone_impl(load: &F2DeferredLoadCtx, leaf: i32) -> Result<Option<(SiftZone, u32)>, SiftError> => {
     if load.has_cdi || leaf < 0 {
         return Ok(None);
     }
-    unsafe {
+    {
         let Some(part) = core::ptr::NonNull::new(load.part.cast_mut().cast())
             .map(sift_pg_col::host::types::OpenPart::from_non_null)
             .map(PartViewRef::from)
@@ -280,9 +284,11 @@ pub fn pa_deferred_leaf_zone_impl(load: &F2DeferredLoadCtx, leaf: i32) -> Result
         let Some(section) = crate::abi_readers::zone_section(part) else { return Ok(None) };
         Ok(crate::abi_readers::read_zone_at(&*load.rel, section, leaf, load.g)?.map(|zone| (zone, load.n as u32)))
     }
+    };
 }
-pub fn pa_deferred_load_elems_impl(ctx: &mut F2DeferredLoadCtx, leaf: c_int, elems: &[u16]) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub pa_deferred_load_elems_impl(ctx: &mut F2DeferredLoadCtx, leaf: c_int, elems: &[u16]) -> Result<(), SiftError> => {
+    {
         if leaf < 0 || elems.is_empty() {
             return Ok(());
         }
@@ -299,6 +305,7 @@ pub fn pa_deferred_load_elems_impl(ctx: &mut F2DeferredLoadCtx, leaf: c_int, ele
         sift_f2_decode_elem_view(&*col.cast(), &*load.v, leaf, elems, &mut *load.views.add(index));
         Ok(())
     }
+    };
 }
 pub fn pa_prefetch_window_impl(
     PrefetchWindow {

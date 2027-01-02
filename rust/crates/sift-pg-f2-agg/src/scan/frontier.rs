@@ -29,8 +29,9 @@ use sift_pg_f2_storage::storage::meta::key_marks::HeldKeyMarks;
 use sift_pg_f2_storage::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
-pub(crate) fn frontier_bound(state: &ScanState) -> (Option<ptr::NonNull<CSiftF2Bound>>, c_int) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) frontier_bound(state: &ScanState) -> (Option<ptr::NonNull<CSiftF2Bound>>, c_int) => {
+    {
         let leaf = if state.sink_leaves.get().is_null() {
             -1
         } else {
@@ -38,6 +39,7 @@ pub(crate) fn frontier_bound(state: &ScanState) -> (Option<ptr::NonNull<CSiftF2B
         };
         (ptr::NonNull::new(state.bound.get().cast_mut()), leaf)
     }
+    };
 }
 pub use sift_pg_table::types::CSiftF2F2Bound as CSiftF2Bound;
 #[repr(C)]
@@ -102,26 +104,28 @@ fn clear_active(words: &mut [u64]) -> u64 {
     words.fill(0);
     u64::from(any)
 }
-#[inline]
-fn bound_lead_int(packed: &[u8], flags: u32) -> Option<i64> {
+crate::scan::pg_safe_fns! {
+    bound_lead_int(packed: &[u8], flags: u32) -> Option<i64> => {
     let mut b: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
     // SAFETY: `packed` holds a serialized `SiftBound` key.
-    if !unsafe { sift_bound_unpack(packed.as_ptr(), &mut b) } {
+    if !{ sift_bound_unpack(packed.as_ptr(), &mut b) } {
         return None;
     }
     let (SiftComp::Value, stored) = b.comp(0) else {
         return None;
     };
     Some(if (flags & SIFT_KEY_DESC) != 0 { !stored } else { stored })
+    };
 }
-#[inline]
-pub(crate) fn frontier_note_pruned(state: &ScanState, n: u32) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) frontier_note_pruned(state: &ScanState, n: u32) => {
+    {
         sift_f2as_pg_stat_add(0, u64::from(n));
         if let Some(grans) = state.grans.get().as_mut() {
             grans.pruned_zone += u64::from(n);
         }
     }
+    };
 }
 pub fn note_pruned_parts(
     parts: impl Iterator<Item = Result<Option<sift_pg_base::abi::sift_types::CSiftPartDesc>, sift_host::SiftError>>,

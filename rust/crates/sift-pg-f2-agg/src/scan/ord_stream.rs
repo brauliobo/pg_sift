@@ -35,15 +35,16 @@ const _: () = {
     assert!(size_of::<COrdPos>() == 40);
     assert!(size_of::<COrdMark>() == 24);
 };
-#[inline]
-fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> ptr::NonNull<COrdRow> {
-    unsafe { ptr::NonNull::new_unchecked(cursor.rows.add(idx as usize * stride).cast()) }
+crate::scan::pg_safe_fns! {
+    ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> ptr::NonNull<COrdRow> => {
+    { ptr::NonNull::new_unchecked(cursor.rows.add(idx as usize * stride).cast()) }
+    };
 }
-#[inline]
-fn heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool {
+crate::scan::pg_safe_fns! {
+    heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool => {
     let cursors = ordered.cursors();
     let (ca, cb) = (&cursors[a as usize], &cursors[b as usize]);
-    let mut c = unsafe {
+    let mut c = {
         let ra = ord_row_at(ca, ordered.stride, ca.head).as_ref();
         let rb = ord_row_at(cb, ordered.stride, cb.head).as_ref();
         ord_row_cmp_ref(ordered, ra, rb)
@@ -52,9 +53,11 @@ fn heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool {
         c = -c;
     }
     c < 0 || (c == 0 && a < b)
+    };
 }
-fn heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> => {
+    {
         let (ncur, fwd, heap_ptr) = (ordered.ncur, ordered.fwd, ordered.heap);
         let mut nheap = 0usize;
         for i in 0..ncur as usize {
@@ -69,9 +72,11 @@ fn heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> {
         heapify(sift_pg_base::guard::opt_slice_mut(heap_ptr, nheap), |&a, &b| heap_before(ordered, a, b));
         Ok(())
     }
+    };
 }
-fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> => {
+    {
         loop {
             if ordered.nheap != 0 {
                 return Ok(true);
@@ -88,6 +93,7 @@ fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
             heap_prime(ordered)?;
         }
     }
+    };
 }
 fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftError> {
     unsafe {

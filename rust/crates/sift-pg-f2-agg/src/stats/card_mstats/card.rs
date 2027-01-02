@@ -139,17 +139,12 @@ pub extern "C" fn sift_f2_card_view_size(ncols: u32, nparts: u32, nsample: u32) 
         size_of::<*const CSiftCardZone>(),
     )
 }
-fn card_view_alloc(
-    ncols: u32,
-    nparts: u32,
-    nsample: u32,
-    card_cx: &HostMemCtx,
-    relid: u32,
-) -> Result<
+crate::scan::pg_safe_fns! {
+    card_view_alloc(ncols: u32, nparts: u32, nsample: u32, card_cx: &HostMemCtx, relid: u32,) -> Result<
     (*mut CF2CardView, *mut F2ColCardStats, *mut CSiftCardPartition, *mut CSiftSampleGranule),
     sift_host::SiftError,
-> {
-    Ok(unsafe {
+> => {
+    Ok({
         let sz = sift_f2_card_view_size(ncols, nparts, nsample);
         let base = palloc_aligned_in_checked(card_cx.as_ptr(), sz, 8, true)?.cast::<u8>();
 
@@ -174,6 +169,7 @@ fn card_view_alloc(
         fv.relid = relid;
         (fv_ptr, cols, parts, sample)
     })
+    };
 }
 pub(super) fn card_open_part(
     rel: &HostRel,
@@ -313,10 +309,11 @@ pub(super) fn choose_parts(
         Ok((n, read_rows, remote_granules))
     }
 }
-fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
+crate::scan::pg_safe_fns! {
+    column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 => {
     let (mut cubes, mut bytes) = (0.0f64, 0.0f64);
     for ch in chosen {
-        unsafe {
+        {
             let cube = sift_part_section(ch.part.cast(), SEC_PREAGG);
             if !cube.is_null() {
                 cubes += ((*cube.cast::<sift_abi::ffi::CSiftSecDirEntry>()).len as f64) * f64::from(ch.parts);
@@ -326,6 +323,7 @@ fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
         }
     }
     if bytes > 0.0 { ((plan.total_bytes as f64) * (1.0 - (cubes / bytes).min(1.0))) as u64 } else { plan.total_bytes }
+    };
 }
 fn build_view(
     index: &HostRel,

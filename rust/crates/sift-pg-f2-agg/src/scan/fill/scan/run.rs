@@ -26,14 +26,16 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter;
 use sift_pg_f2_storage::storage::leaf;
-fn agg_preagg_star_ok_flag(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    agg_preagg_star_ok_flag(spec: &CSiftAggSpec) -> Result<bool, SiftError> => {
     let mut matched = false;
-    unsafe {
+    {
         pg_try(|eb| {
             leaf::preaggregate::agg_preagg_star_ok(crate::common::host_arg(ptr::from_ref(spec)), &mut matched, eb)
         })?;
     }
     Ok(matched)
+    };
 }
 fn scan_pass<'a>(
     sr: &mut CAggScan<'a>,

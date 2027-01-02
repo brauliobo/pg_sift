@@ -108,8 +108,9 @@ pub(super) unsafe extern "C" fn top_frontier_next_cb(src: *mut c_void, t: *mut c
         });
     }
 }
-fn drop_worse_than_theta(s: &TopSrc, t: &CSiftTournament, g: &CF2AggGran, cand: &mut [u64]) -> Result<u32, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    drop_worse_than_theta(s: &TopSrc, t: &CSiftTournament, g: &CF2AggGran, cand: &mut [u64]) -> Result<u32, SiftError> => {
+    {
         let (mut th, mut th_null) = (0i64, false);
         if !sift_tourn_theta(t, &mut th, &mut th_null) {
             return Ok(0);
@@ -130,9 +131,11 @@ fn drop_worse_than_theta(s: &TopSrc, t: &CSiftTournament, g: &CF2AggGran, cand: 
         stats(t)?.as_mut().simd_pruned_rows += u64::from(pruned);
         Ok(pruned)
     }
+    };
 }
-fn vet_granule(c: &mut CF2AggCtx, p: &CF2AggPart, tid: &[u64], mask: &mut [u64]) -> Result<u32, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    vet_granule(c: &mut CF2AggCtx, p: &CF2AggPart, tid: &[u64], mask: &mut [u64]) -> Result<u32, SiftError> => {
+    {
         let why = f2agg_part_why(c, Some(p));
         let mut total = 0u32;
         if why == SIFT_VET_NONE {
@@ -145,6 +148,7 @@ fn vet_granule(c: &mut CF2AggCtx, p: &CF2AggPart, tid: &[u64], mask: &mut [u64])
         }
         Ok(total)
     }
+    };
 }
 fn offer_rows(
     s: &TopSrc,

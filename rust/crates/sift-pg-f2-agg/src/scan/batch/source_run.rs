@@ -30,10 +30,10 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 fn elem_or<T: Copy>(p: &[T], d: T) -> T {
     p.last().copied().unwrap_or(d)
 }
-#[inline]
-fn join_src_ncols(s: &JoinSrc) -> usize {
+crate::scan::pg_safe_fns! {
+    join_src_ncols(s: &JoinSrc) -> usize => {
     // SAFETY: `s.store` (when non-null) or `s.leaf`/`s.mask_leaf` are valid for the join source.
-    unsafe {
+    {
         if !s.store.is_null() {
             (*s.store).ncols.max(0) as usize
         } else {
@@ -45,9 +45,11 @@ fn join_src_ncols(s: &JoinSrc) -> usize {
                 .map_or(0, |m| (m + 1).max(0) as usize)
         }
     }
+    };
 }
-fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> => {
+    {
         let bv = crate::views::ScanBatchView::from_ref(&c.b, 0);
         let addr = bv.tid(c.row as usize).unwrap_or(0);
         let blk = (addr >> 16) as u32;
@@ -57,9 +59,11 @@ fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
         let page = VetPage { blk: &mut c.vm_blk, visible: &mut c.vm_visible };
         crate::stats::vis::vet_row(&mut v.vet, &mut c.guard, page, addr)
     }
+    };
 }
-fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> => {
+    {
         loop {
             let bv = crate::views::ScanBatchView::from_ref(&c.b, 0);
             c.row += 1;
@@ -81,9 +85,11 @@ fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
             c.row = -1;
         }
     }
+    };
 }
-fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool => {
+    {
         let nk = st.nkey.max(0) as usize;
         let (ar, br) = (a.row as usize, b.row as usize);
         let left = crate::views::ScanBatchView::from_ref(&a.b, st.ncols.max(0) as usize);
@@ -107,9 +113,11 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         }
         compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
     }
+    };
 }
-fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>) -> Result<(), SiftError> => {
+    {
         let c_ptr = alloc_typed_in::<Cursor>(s.run_cx, 1, true)?;
 
         let c = &mut *c_ptr;
@@ -126,6 +134,7 @@ fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>
         }
         Ok(())
     }
+    };
 }
 fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
     unsafe {
@@ -164,8 +173,9 @@ fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-fn merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError> => {
+    {
         while s.nheap == 0 {
             if !run_refill(s)? {
                 return Ok(None);
@@ -173,9 +183,11 @@ fn merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError>
         }
         ptr::NonNull::new(*s.heap_of).map(Some).ok_or_else(|| SiftError::invariant("missing scan heap head"))
     }
+    };
 }
-fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> => {
+    {
         let heap = opt_slice_mut(s.heap_of, s.nheap as usize);
         let Some(&top) = heap.first() else {
             return Ok(());
@@ -187,6 +199,7 @@ fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
         sift_down(&mut heap[..s.nheap as usize], 0, |&a, &b| cur_before(&*s.store, &*a, &*b));
         Ok(())
     }
+    };
 }
 fn put_col(
     s: &JoinSrc,
@@ -274,8 +287,9 @@ fn put_col(
         Ok(())
     }
 }
-fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) => {
+    {
         if !elem_or(sift_pg_base::guard::opt_slice(cv.isnull, r + 1), true) {
             set_bit(opt_slice_mut(o.mvalid[m], o.words), n, true);
             if elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) != 0 {
@@ -283,15 +297,11 @@ fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
             }
         }
     }
+    };
 }
-fn put_row_cols(
-    s: &JoinSrc,
-    dst: &mut SrcCols,
-    views: crate::views::ColumnViews<'_>,
-    r: usize,
-    n: usize,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    put_row_cols(s: &JoinSrc, dst: &mut SrcCols, views: crate::views::ColumnViews<'_>, r: usize, n: usize,) -> Result<(), SiftError> => {
+    {
         for (i, &lf) in opt_slice(s.leaf, s.in_r.ncols.max(0) as usize).iter().enumerate() {
             if let Some(cv) = views.get(lf as usize).map(|v| &*v.as_ptr()) {
                 put_col(s, dst, i, lf as usize, cv, r, n)?;
@@ -304,9 +314,11 @@ fn put_row_cols(
         }
         Ok(())
     }
+    };
 }
-fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    batch_start(s: &mut JoinSrc) -> Result<(), SiftError> => {
+    {
         host_mcxt_reset(s.out.cx)?;
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             sift_pg_base::guard::opt_slice_mut(s.out.valid[i], VEC_WORDS).fill(0);
@@ -319,9 +331,10 @@ fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
         }
         Ok(())
     }
+    };
 }
-#[inline]
-fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) -> Result<(), SiftError> => {
     let parts = agg_in_vec_parts(
         &s.in_r.col[i],
         sift_pg_agg_exec::CSiftVecParts {
@@ -335,11 +348,13 @@ fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) -> Result<(), SiftError> 
         s.typbyval[i],
     );
     // SAFETY: `s.out` buffers are allocated for `VEC_LEN` rows of `s.in_r.col[i]`.
-    s.vec[i] = unsafe { sift_pg_agg_exec::CSiftVec::from_parts(parts) }?;
+    s.vec[i] = { sift_pg_agg_exec::CSiftVec::from_parts(parts) }?;
     Ok(())
+    };
 }
-pub(super) fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> => {
+    {
         let mut n = 0usize;
         batch_start(s)?;
         loop {
@@ -366,6 +381,7 @@ pub(super) fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
         }
         Ok(n as c_int)
     }
+    };
 }
 fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) -> Result<(), SiftError> {
     unsafe {

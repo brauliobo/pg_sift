@@ -34,16 +34,9 @@ pub(crate) struct ZoneSrc<'a> {
     section: bool,
     zone_by_leaf: &'a [Option<core::ptr::NonNull<SiftZone>>],
 }
-#[inline]
-fn sift_f2_exc_blocks_pred(
-    src: &ZoneSrc<'_>,
-    def: &SiftColDef,
-    p: &SiftColPred,
-    exc: &[CVariantExcSummary],
-    g: u32,
-    leaf: c_int,
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    sift_f2_exc_blocks_pred(src: &ZoneSrc<'_>, def: &SiftColDef, p: &SiftColPred, exc: &[CVariantExcSummary], g: u32, leaf: c_int,) -> Result<bool, SiftError> => {
+    {
         sift_pg_f2_storage::storage::part::pin_scan::sift_rs_f2_exc_blocks_pred(
             src.rel,
             src.pin.map(|pin| &mut *pin.as_ptr().cast()),
@@ -55,6 +48,7 @@ fn sift_f2_exc_blocks_pred(
             leaf,
         )
     }
+    };
 }
 use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
 use crate::preagg::dist::zone_has_int_range;
@@ -279,11 +273,13 @@ pub fn sift_f2_prune_leaves(zones: &[CSiftColPrune], leaves: &mut [bool]) {
         zone.mark_leaves(leaves);
     }
 }
-pub fn sift_f2_zones_leaves(s: &sift_abi::HostF2Scan, leaves: &mut [bool]) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_zones_leaves(s: &sift_abi::HostF2Scan, leaves: &mut [bool]) => {
+    {
         let s = ScanState::of(s);
         sift_f2_prune_leaves(opt_slice(s.zones.get(), s.nzones.get().max(0) as usize), leaves);
     }
+    };
 }
 fn any_zone_excludes(
     src: &ZoneSrc<'_>,
@@ -304,16 +300,9 @@ fn any_zone_excludes(
 }
 
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
-pub fn sift_f2_zones_exclude(
-    rel: &HostRel,
-    s: &sift_abi::HostF2Scan,
-    schema: &SiftColSchema,
-    pin: &mut CSiftF2PartPin,
-    g: u32,
-    nrows: u32,
-    exc: &[CVariantExcSummary],
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_zones_exclude(rel: &HostRel, s: &sift_abi::HostF2Scan, schema: &SiftColSchema, pin: &mut CSiftF2PartPin, g: u32, nrows: u32, exc: &[CVariantExcSummary],) -> Result<bool, SiftError> => {
+    {
         let s = ScanState::of(s);
         any_zone_excludes(
             &zone_src_pinned(rel, pin),
@@ -324,6 +313,7 @@ pub fn sift_f2_zones_exclude(
             exc,
         )
     }
+    };
 }
 fn zone_src_pinned<'a>(rel: &'a HostRel, pin: &'a mut CSiftF2PartPin) -> ZoneSrc<'a> {
     ZoneSrc { rel, pin: PartPin::new(ptr::from_mut(pin).cast()), part: None, section: false, zone_by_leaf: &[] }

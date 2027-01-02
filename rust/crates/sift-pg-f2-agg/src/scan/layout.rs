@@ -202,13 +202,14 @@ impl ScanState {
         unsafe { &*core::ptr::from_ref(self).cast() }
     }
 }
-/// The state of an open scan of an index of this access method.
-///
-/// # Safety
-/// `scan` is such a scan.
-#[inline]
-pub(crate) fn scan_state(scan: &sift_abi::HostIndexScan) -> &ScanState {
-    unsafe { &*(*scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque.cast::<ScanState>() }
+crate::scan::pg_safe_fns! {
+    /// The state of an open scan of an index of this access method.
+    ///
+    /// # Safety
+    /// `scan` is such a scan.
+    pub(crate) scan_state(scan: &sift_abi::HostIndexScan) -> &ScanState => {
+    { &*(*scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque.cast::<ScanState>() }
+    };
 }
 #[repr(C)]
 pub(crate) struct OrderedScan {

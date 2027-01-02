@@ -69,9 +69,9 @@ fn fill_typed_vec<T: Copy>(
         Ok(())
     }
 }
-#[inline]
-pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrView {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrView => {
+    {
         if opt_slice(cv.isnull, row + 1).last().copied().unwrap_or(true) {
             return CSiftStrView::empty();
         }
@@ -92,6 +92,7 @@ pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrVi
         let sl = opt_slice(cv.slen, row + 1).last().copied().unwrap_or(0);
         make_str_view(sp.cast::<u8>(), sl)
     }
+    };
 }
 pub extern "C" fn sift_f2_agg_text_view(cv: Option<&CColView>, row: c_int, table: bool) -> CSiftStrView {
     let (Some(cv), Ok(row)) = (cv, usize::try_from(row)) else {
@@ -99,8 +100,9 @@ pub extern "C" fn sift_f2_agg_text_view(cv: Option<&CColView>, row: c_int, table
     };
     text_view_at(cv, row, table)
 }
-pub fn sift_f2_agg_dict_leaves(sr: &CAggScan<'_>) -> Result<ptr::NonNull<bool>, SiftError> {
-    Ok(unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_agg_dict_leaves(sr: &CAggScan<'_>) -> Result<ptr::NonNull<bool>, SiftError> => {
+    Ok({
         let nc = sr.cols.len();
         let out = palloc_aligned_in_checked(ptr::null_mut(), nc.max(1), 1, false)?.cast::<bool>();
 
@@ -109,16 +111,18 @@ pub fn sift_f2_agg_dict_leaves(sr: &CAggScan<'_>) -> Result<ptr::NonNull<bool>, 
         }
         ptr::NonNull::new(out).ok_or_else(|| SiftError::invariant("missing dictionary leaves"))?
     })
+    };
 }
-#[inline]
-fn is_exception(cv: &CColView, r: usize) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    is_exception(cv: &CColView, r: usize) -> bool => {
+    {
         opt_slice(cv.isnull, r + 1).last().copied().unwrap_or(false)
             && opt_slice(cv.tag, r + 1)
                 .last()
                 .copied()
                 .is_some_and(|t| (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&t))
     }
+    };
 }
 fn fill_exceptions_impl(
     s: &mut CAggScan<'_>,
@@ -198,14 +202,9 @@ fn fill_exceptions_impl(
         Ok(raises)
     }
 }
-pub(crate) fn raise_row_impl(
-    s: &mut CAggScan<'_>,
-    col_idx: usize,
-    views: ColumnViews<'_>,
-    tid: &[u64],
-    r: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) raise_row_impl(s: &mut CAggScan<'_>, col_idx: usize, views: ColumnViews<'_>, tid: &[u64], r: c_int,) -> Result<(), SiftError> => {
+    {
         if s.cols[col_idx].jmember > 0 {
             return member_raise_impl(s, col_idx, views, tid, r);
         }
@@ -224,6 +223,7 @@ pub(crate) fn raise_row_impl(
             s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
         )
     }
+    };
 }
 fn fill_col_impl(
     cx: &sift_abi::HostMemCtx,

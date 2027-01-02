@@ -189,12 +189,9 @@ fn probe_arms(
         Ok(())
     }
 }
-fn begin_and_pull_next(
-    ur: &mut CTwoUnRun,
-    snap: Option<&HostSnap>,
-    ps: &crate::two::core::abi::CTwoPullSpec,
-) -> Result<Option<ptr::NonNull<CSiftF2ExtBatch>>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    begin_and_pull_next(ur: &mut CTwoUnRun, snap: Option<&HostSnap>, ps: &crate::two::core::abi::CTwoPullSpec,) -> Result<Option<ptr::NonNull<CSiftF2ExtBatch>>, SiftError> => {
+    {
         if ur.pull.is_null() {
             ur.pull = sift_r3_rs_pull_begin(
                 &*ur.host.cast(),
@@ -205,6 +202,7 @@ fn begin_and_pull_next(
         let bp = sift_r3_rs_pull_next(ur.pull)?;
         Ok(ptr::NonNull::new(bp.cast_mut()))
     }
+    };
 }
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]

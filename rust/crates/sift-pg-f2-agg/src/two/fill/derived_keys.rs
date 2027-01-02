@@ -188,13 +188,9 @@ fn entity_key_matches(
         Ok(false)
     }
 }
-pub(crate) fn two_preagg_derived_keys_match(
-    u: &CTwoUnRun,
-    ext: &CSiftTwoExtPlan,
-    o: &GranuleOffer<'_>,
-    h: &SiftDerivedListHdr,
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_derived_keys_match(u: &CTwoUnRun, ext: &CSiftTwoExtPlan, o: &GranuleOffer<'_>, h: &SiftDerivedListHdr,) -> Result<bool, SiftError> => {
+    {
         let dl = &ext.dead_lookup;
         let e = &(*u.x).elem;
         let dim = &(*u.x).dim[ext.dead_left_dim as usize];
@@ -221,4 +217,5 @@ pub(crate) fn two_preagg_derived_keys_match(
         };
         entity_key_matches(u, ext, o, h, &dl.key[entity_idx])
     }
+    };
 }

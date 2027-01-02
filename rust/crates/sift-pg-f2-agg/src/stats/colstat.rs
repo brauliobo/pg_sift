@@ -93,8 +93,9 @@ extern "C" fn stat_evict_one(_ctx: *mut c_void) -> bool {
     }
     true
 }
-fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> Result<*mut StatEnt, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> Result<*mut StatEnt, SiftError> => {
+    {
         let slot_idx = stat_slot_index(rel.rel_number, part_gen, leaf);
         let mut base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
         if base.is_null() {
@@ -112,6 +113,7 @@ fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> Result<*mut S
         STAT_TICK.store((crate::host().sift_cache_tick)(), Ordering::Relaxed);
         Ok(base.add(slot_idx))
     }
+    };
 }
 #[inline]
 fn stat_is(e: &StatEnt, rel: &CRelFileLocator, pi: &ColstatPartInfo, leaf: c_int) -> bool {
@@ -192,8 +194,9 @@ pub(crate) fn colstat_begin_impl(
         Ok(cs)
     }
 }
-fn fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) => {
+    {
         let naggs = cs.naggs.max(0) as usize;
         let (kinds, ats) =
             (slice_from_raw_opt(cs.agg_kinds.cast_const(), naggs), slice_from_raw_opt(cs.at.cast_const(), naggs));
@@ -207,6 +210,7 @@ fn fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) {
             sift_f2e_pg_colstat_combine_acc(cs.spec.cast(), cs.group, j as c_int, &acc);
         }
     }
+    };
 }
 fn keep_part(cs: &mut AggColStat) -> Result<(), SiftError> {
     unsafe {

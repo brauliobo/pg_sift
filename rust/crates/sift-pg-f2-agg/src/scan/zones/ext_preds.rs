@@ -40,24 +40,27 @@ const fn is_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)
 }
 use crate::preagg::core::pred::{vatt_is_json, vatt_is_member, vatt_leaf};
-#[inline]
-fn eval_const_pg(spec: &CSiftAggSpec, node: Option<&sift_abi::PgNode>) -> Result<Option<(u64, bool)>, SiftError> {
+crate::scan::pg_safe_fns! {
+    eval_const_pg(spec: &CSiftAggSpec, node: Option<&sift_abi::PgNode>) -> Result<Option<(u64, bool)>, SiftError> => {
     let mut a = leaf::preaggregate::F2AggEvalConstOrRuntime::new(
         crate::common::host_arg(spec),
         node.map_or(ptr::null_mut(), |node| node.as_ptr()),
     );
-    pg_try(|eb| unsafe { a.call(eb) })?;
+    pg_try(|eb| { a.call(eb) })?;
     Ok(a.flag0.then_some((a.value0, a.flag1)))
+    };
 }
-#[inline]
-fn text_datum_pg(d: u64, check: bool) -> Result<(ptr::NonNull<c_char>, u32, bool), SiftError> {
+crate::scan::pg_safe_fns! {
+    text_datum_pg(d: u64, check: bool) -> Result<(ptr::NonNull<c_char>, u32, bool), SiftError> => {
     let mut a = leaf::primitives::AggJsonTextUnambiguous::new(4, d, check);
-    pg_try(|eb| unsafe { a.call(eb) })?;
+    pg_try(|eb| { a.call(eb) })?;
     let text = ptr::NonNull::new(a.arg0.cast()).ok_or_else(|| SiftError::invariant("missing text datum"))?;
     Ok((text, a.oid0, a.flag1))
+    };
 }
-fn lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError> => {
+    {
         let (text, len, _) = text_datum_pg(d, false)?;
         let bytes = crate::guard::opt_slice(text.as_ptr().cast::<u8>(), len as usize);
         let (upper, high) = str_has_upper_or_high(bytes);
@@ -73,18 +76,21 @@ fn lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError
         dst.len = len;
         Ok(Some(true))
     }
+    };
 }
-#[inline]
-fn collation_eq_ok(collid: u32) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    collation_eq_ok(collid: u32) -> Result<bool, SiftError> => {
     let mut a = leaf::primitives::TextBytesEqual { oid1: collid, ..Default::default() };
-    pg_try(|eb| unsafe { a.call(eb) })?;
+    pg_try(|eb| { a.call(eb) })?;
     Ok(a.flag0)
+    };
 }
-#[inline]
-fn lookup_btree_op(typid: u32, opno: u32, allow_ne: bool) -> Result<Option<(c_int, u32, u32)>, SiftError> {
+crate::scan::pg_safe_fns! {
+    lookup_btree_op(typid: u32, opno: u32, allow_ne: bool) -> Result<Option<(c_int, u32, u32)>, SiftError> => {
     let mut a = leaf::primitives::AggQualPrivateStrategy3011::new(11, typid, opno, allow_ne);
-    pg_try(|eb| unsafe { a.call(eb) })?;
+    pg_try(|eb| { a.call(eb) })?;
     Ok(a.flag0.then_some((a.index0, a.oid0, a.oid1)))
+    };
 }
 #[inline]
 fn rel_att(input: Option<&CSiftAggInput>, natts: c_int, varno: u32, varattno: i16, varlevelsup: u32) -> c_int {
@@ -97,11 +103,12 @@ fn rel_att(input: Option<&CSiftAggInput>, natts: c_int, varno: u32, varattno: i1
     let col = index_col(input, varattno);
     if col < 0 { 0 } else { col + 1 }
 }
-#[inline]
-fn scalar_att_leaf(schema: &ScanSchema<'_>, att: c_int) -> c_int {
+crate::scan::pg_safe_fns! {
+    scalar_att_leaf(schema: &ScanSchema<'_>, att: c_int) -> c_int => {
     let Some(leaf) = schema.first_leaf(att) else { return -1 };
     let Some(d) = schema.def(leaf) else { return -1 };
-    if d.lane != 0 || d.parent >= 0 || !unsafe { d.path_bytes() }.is_empty() || col_def_is_wide(d) { -1 } else { leaf }
+    if d.lane != 0 || d.parent >= 0 || !{ d.path_bytes() }.is_empty() || col_def_is_wide(d) { -1 } else { leaf }
+    };
 }
 #[inline]
 fn str_has_upper_or_high(bytes: &[u8]) -> (bool, bool) {
@@ -304,18 +311,9 @@ fn extract_column_pred(
         Ok(Some(pred))
     }
 }
-fn json_leaf_value(
-    d: &SiftColDef,
-    base: c_int,
-    vartype: u32,
-    ctype: u32,
-    strategy: c_int,
-    arr: bool,
-    collid: u32,
-    c_datum: u64,
-    out: &mut SiftColValue,
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    json_leaf_value(d: &SiftColDef, base: c_int, vartype: u32, ctype: u32, strategy: c_int, arr: bool, collid: u32, c_datum: u64, out: &mut SiftColValue,) -> Result<bool, SiftError> => {
+    {
         if base == SIFT_AGG_JTEXT_VATT && vartype == TEXTOID && d.store == SIFT_COLS_STR {
             if ctype != TEXTOID || strategy != BT_EQUAL_STRATEGY || !collation_eq_ok(collid)? {
                 return Ok(false);
@@ -343,6 +341,7 @@ fn json_leaf_value(
         }
         Ok(false)
     }
+    };
 }
 fn extract_json_leaf_pred(
     spec: &CSiftAggSpec,
@@ -457,12 +456,9 @@ fn extract_json_leaf_pred(
         })
     }
 }
-pub(crate) fn agg_ext_preds<'a>(
-    spec: &'a CSiftAggSpec,
-    rel: &HostRel,
-    in_p: Option<&CSiftAggInput>,
-) -> Result<&'a [SiftColPred], SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) agg_ext_preds<'a>(spec: &'a CSiftAggSpec, rel: &HostRel, in_p: Option<&CSiftAggInput>,) -> Result<&'a [SiftColPred], SiftError> => {
+    {
         let prune_n = spec.vqual_prune_n;
         if prune_n <= 0 {
             return Ok(&[]);
@@ -491,13 +487,11 @@ pub(crate) fn agg_ext_preds<'a>(
         }
         Ok(crate::guard::opt_slice(preds, n as usize))
     }
+    };
 }
-pub(crate) fn scan_set_ext_impl(
-    scan: &sift_abi::HostIndexScan,
-    spec: &CSiftAggSpec,
-    index: &HostRel,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_set_ext_impl(scan: &sift_abi::HostIndexScan, spec: &CSiftAggSpec, index: &HostRel,) -> Result<(), SiftError> => {
+    {
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let _ = zones_init_input(index.as_ptr().cast(), ptr::null(), ptr::from_mut(in_b.as_mut()).cast(), None, None)?;
         let ext = agg_ext_preds(spec, index, Some(&in_b))?;
@@ -510,4 +504,5 @@ pub(crate) fn scan_set_ext_impl(
         }
         Ok(())
     }
+    };
 }

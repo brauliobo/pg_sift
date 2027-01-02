@@ -53,9 +53,9 @@ pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
     }
     -1
 }
-#[inline]
-fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> Result<ptr::NonNull<SiftColPred>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> Result<ptr::NonNull<SiftColPred>, SiftError> => {
+    {
         let preds = alloc_typed::<SiftColPred>(2, false)?;
         let vals = alloc_typed::<SiftColValue>(2, true)?;
         (*vals).v = SiftColValUnion { i: lo };
@@ -65,9 +65,11 @@ fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> Result<ptr::NonNull<SiftC
             SiftColPred { col: leaf, op: SIFT_COL_CMP_LE, nvals: 1, vals: vals.add(1), collid: 0, exc_pass: false };
         Ok(ptr::NonNull::from(&mut *preds))
     }
+    };
 }
-fn range_test(in_r: &CSiftAggInput, first: &[c_int], r: &CSiftAggRange) -> Result<Option<CSiftColPrune>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    range_test(in_r: &CSiftAggInput, first: &[c_int], r: &CSiftAggRange) -> Result<Option<CSiftColPrune>, SiftError> => {
+    {
         let nb = r.nbounds.max(0) as usize;
         let preds = alloc_typed::<SiftColPred>(3 * nb, false)?;
         let vals = alloc_typed::<SiftColValue>(3 * nb, true)?;
@@ -84,6 +86,7 @@ fn range_test(in_r: &CSiftAggInput, first: &[c_int], r: &CSiftAggRange) -> Resul
         z.npreds = n;
         Ok((n > 0).then_some(z))
     }
+    };
 }
 fn net_ways(
     index: &HostRel,
@@ -150,13 +153,9 @@ fn net_ways(
         Ok(true)
     }
 }
-fn net_test(
-    index: &HostRel,
-    cr: &CSiftColRel,
-    in_r: &CSiftAggInput,
-    q: &sift_abi::PgNode,
-) -> Result<Option<CSiftColPrune>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    net_test(index: &HostRel, cr: &CSiftColRel, in_r: &CSiftAggInput, q: &sift_abi::PgNode,) -> Result<Option<CSiftColPrune>, SiftError> => {
+    {
         let mut ways = Vec::new();
         if !net_ways(index, cr, in_r, q, &mut ways)? || ways.is_empty() {
             return Ok(None);
@@ -169,6 +168,7 @@ fn net_test(
         z.kids = kids;
         Ok(Some(z))
     }
+    };
 }
 fn star_zone_tests_impl(
     star: &SiftAggStarRun,

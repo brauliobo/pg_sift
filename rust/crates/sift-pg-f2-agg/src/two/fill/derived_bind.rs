@@ -34,8 +34,9 @@ use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), SiftError> => {
+    {
         let bind = sift_f2pg_two_mcxt_alloc(None, size_of::<CTwoPartBind>(), 0, false)?
             .into_raw()
             .cast::<core::ffi::c_void>()
@@ -59,6 +60,7 @@ fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), 
         *at = bind;
         Ok(())
     }
+    };
 }
 fn bind_dims(
     ctx: &CTwoPreaggCtx,

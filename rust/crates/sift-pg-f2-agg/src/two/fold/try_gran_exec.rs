@@ -38,14 +38,9 @@ use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-fn prep_partial_months(
-    ctx: &mut CTwoPreaggCtx,
-    o: &GranuleOffer<'_>,
-    cd: &CSiftPreaggCubeDesc,
-    month_dim: c_int,
-    date_leaf: c_int,
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    prep_partial_months(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, month_dim: c_int, date_leaf: c_int,) -> Result<bool, SiftError> => {
+    {
         let mut month = None;
         if !sift_agg_preagg_elem_cal_ok(o, ctx.month_leaf, &ctx.pb.pbind, &mut ctx.pb.eb, &mut month)? {
             return Ok(false);
@@ -74,6 +69,7 @@ fn prep_partial_months(
         }
         Ok(true)
     }
+    };
 }
 fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: bool) -> Result<bool, SiftError> {
     unsafe {
@@ -322,8 +318,9 @@ fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: b
         Ok(done)
     }
 }
-fn two_preagg_try_bound_ex(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: bool) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    two_preagg_try_bound_ex(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: bool) -> Result<bool, SiftError> => {
+    {
         if o.has_patch() && ctx.pb.stored.is_null() {
             return Ok(false);
         }
@@ -350,6 +347,7 @@ fn two_preagg_try_bound_ex(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_ru
         }
         Ok(false)
     }
+    };
 }
 pub(crate) fn two_preagg_validate_bound(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     two_preagg_try_bound_ex(ctx, o, true)

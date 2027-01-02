@@ -248,11 +248,9 @@ pub(crate) fn agg_in_vec_parts(
     }
     parts
 }
-pub(crate) fn morsel_next_impl<'a>(
-    c: &mut CF2MorselCursor,
-    par: &'a CSiftSourceParState,
-) -> Option<(&'a CSiftParPartRef, u32)> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) morsel_next_impl<'a>(c: &mut CF2MorselCursor, par: &'a CSiftSourceParState,) -> Option<(&'a CSiftParPartRef, u32)> => {
+    {
         let (cur, par) = (&mut *c, par);
         let atom = &*par.next_unit.cast::<AtomicU64>();
         let u = atom.fetch_add(1, Ordering::Relaxed);
@@ -269,6 +267,7 @@ pub(crate) fn morsel_next_impl<'a>(
         }
         None
     }
+    };
 }
 #[inline]
 pub(super) fn par_part_entry(pref: &CSiftParPartRef) -> CSiftPartitionEntry {
@@ -298,8 +297,9 @@ fn alloc_bm(cx: &HostMemCtx) -> Result<ptr::NonNull<u64>, SiftError> {
     )
     .ok_or_else(|| SiftError::invariant("missing batch bitmap"))
 }
-pub(super) fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> Result<(), SiftError> => {
+    {
         let nb = s.quals.nbounds.max(0) as usize;
         r.zones = alloc_typed_in::<*mut SiftZone>(owner.as_ptr(), nb.max(1), true)?.cast();
         for (b, slot) in opt_slice_mut(r.zones, nb).iter_mut().enumerate() {
@@ -312,9 +312,11 @@ pub(super) fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> R
         }
         Ok(())
     }
+    };
 }
-pub(super) fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool => {
+    {
         let part = &*r.part;
         let gu = g as usize;
         let nrows = opt_slice(part.dir, gu + 1).last().map_or(0, |d| d.nrows as u32);
@@ -335,6 +337,7 @@ pub(super) fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
                 )
         })
     }
+    };
 }
 fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
     unsafe {
@@ -396,14 +399,19 @@ fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
         res.map(|_| ())
     }
 }
-pub(crate) fn eval_entry_meets_keys(s: &CF2Src, e: &CSiftPartitionEntry) -> bool {
-    unsafe { s.possible && sift_f2_entry_overlaps(e, &*s.keys.as_ptr().cast()) }
+crate::scan::pg_safe_fns! {
+    pub(crate) eval_entry_meets_keys(s: &CF2Src, e: &CSiftPartitionEntry) -> bool => {
+    { s.possible && sift_f2_entry_overlaps(e, &*s.keys.as_ptr().cast()) }
+    };
 }
-pub(crate) fn eval_part_meets_keys(s: &CF2Src, d: &CSiftPartDesc) -> bool {
-    unsafe { s.possible && sift_f2_part_overlaps(ptr::from_ref(d).cast(), s.keys.as_ptr().cast()) }
+crate::scan::pg_safe_fns! {
+    pub(crate) eval_part_meets_keys(s: &CF2Src, d: &CSiftPartDesc) -> bool => {
+    { s.possible && sift_f2_part_overlaps(ptr::from_ref(d).cast(), s.keys.as_ptr().cast()) }
+    };
 }
-pub(crate) fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool => {
+    {
         if !s.possible {
             return false;
         }
@@ -412,6 +420,7 @@ pub(crate) fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool {
         let sig = sift_f2_spec_key_sig(ptr::from_ref(&f.spec));
         sift_f2_l0_bounds_wanted(ptr::from_ref(tv).cast(), s.keys.as_ptr().cast(), ptr::from_ref(&s.win).cast(), sig)
     }
+    };
 }
 
 fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
@@ -458,8 +467,9 @@ fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
         };
     }
 }
-fn time_window_init(s: &mut CF2Src) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    time_window_init(s: &mut CF2Src) => {
+    {
         let f = &*(&*s.c).f;
         for b in 0..(s.quals.nbounds.max(0) as usize) {
             let bd = &s.quals.bound[b];
@@ -477,6 +487,7 @@ fn time_window_init(s: &mut CF2Src) {
             }
         }
     }
+    };
 }
 pub(crate) fn eval_new_impl<'a>(
     cx: &'a HostMemCtx,

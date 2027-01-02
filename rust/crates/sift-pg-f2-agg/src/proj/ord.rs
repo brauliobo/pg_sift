@@ -538,13 +538,9 @@ pub(crate) fn f2_sort_tupdesc_err(
         Ok(td.cast())
     }
 }
-pub(crate) fn f2_sort_alloc_state(
-    state: &ScanState,
-    ordered: Option<&OrderedScan>,
-    fwd: bool,
-    wm_div: c_int,
-) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) f2_sort_alloc_state(state: &ScanState, ordered: Option<&OrderedScan>, fwd: bool, wm_div: c_int,) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> => {
+    {
         let nkey: c_int = ordered.map_or(0, |o| o.nkey);
         let (mut att, mut op, mut coll, mut nf) = ([0i16; 9], [0u32; 9], [0u32; 9], [false; 9]);
         let td = f2_sort_tupdesc_err(state, ordered, fwd, &mut att[..], &mut op[..], &mut coll[..], &mut nf[..])?;
@@ -568,6 +564,7 @@ pub(crate) fn f2_sort_alloc_state(
         pg_try(|eb| sift_f2as_sort_begin(&mut tr, eb))?;
         Ok((sr1.slot.cast(), sr2.slot.cast(), tr.sort.cast()))
     }
+    };
 }
 pub(crate) unsafe fn f2_sort_begin_err(state: &ScanState, os: *const OrderedScan) -> Result<(), SiftError> {
     unsafe {

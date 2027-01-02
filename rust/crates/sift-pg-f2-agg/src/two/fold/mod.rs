@@ -9,15 +9,16 @@ pub(crate) mod try_gran_exec;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::two::core::abi::{CTwoKeyValue, TWO_SVEC_BOOL, TWO_SVEC_I32, TWO_SVEC_STRVIEW, vstr_make};
 
-/// # Safety
-/// A supplied dictionary owns its offsets and bytes through the last use of the key.
-pub fn native_attr(ty: u32, dict: Option<&CSiftKeyDict>, value: i64) -> Option<CTwoKeyValue> {
+crate::scan::pg_safe_fns! {
+    /// # Safety
+    /// A supplied dictionary owns its offsets and bytes through the last use of the key.
+    pub native_attr(ty: u32, dict: Option<&CSiftKeyDict>, value: i64) -> Option<CTwoKeyValue> => {
     let word = match ty {
         TWO_SVEC_STRVIEW => {
             let d = &dict?.d;
             let code = usize::try_from(value).ok().filter(|&i| i < d.n as usize)?;
             // SAFETY: dictionary owns `d.n + 1` offsets and `offsets.last()` bytes.
-            let slice = unsafe {
+            let slice = {
                 let offsets = sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1);
                 let start = *offsets.get(code)? as usize;
                 let end = *offsets.get(code + 1)? as usize;
@@ -31,4 +32,5 @@ pub fn native_attr(ty: u32, dict: Option<&CSiftKeyDict>, value: i64) -> Option<C
         _ => value as u64,
     };
     Some(CTwoKeyValue { words: [word, 0] })
+    };
 }

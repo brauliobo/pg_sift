@@ -31,15 +31,16 @@ const SIFT_CSTAT_KEY_LEAF: u16 = 1 << 8;
 const SIFT_CZONE_KEY_NONE: u8 = 1;
 const SIFT_CZONE_KEY_ALL: u8 = 2;
 use sift_pg_f2_storage::consts::SEC_ZONES;
-#[inline]
-fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
+crate::scan::pg_safe_fns! {
+    col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int => {
     for leaf in 0..ncols {
-        let pc = if p.phys.is_null() { leaf as i32 } else { c_int::from(unsafe { *p.phys.add(leaf) }) };
+        let pc = if p.phys.is_null() { leaf as i32 } else { c_int::from({ *p.phys.add(leaf) }) };
         if pc == c_int::from(col) {
             return leaf as i32;
         }
     }
     -1
+    };
 }
 pub(super) fn sample_unheld(
     index: &HostRel,
@@ -319,12 +320,9 @@ fn fill_leaf(cs: &mut F2ColCardStats, lf: &LeafFold, zf: &ZoneFold, all_parts: b
     }
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
 }
-pub(super) fn copy_chosen_parts(
-    fv: &mut CF2CardView,
-    chosen: &[CardPart],
-    ncols: usize,
-) -> Result<u64, sift_host::SiftError> {
-    Ok(unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) copy_chosen_parts(fv: &mut CF2CardView, chosen: &[CardPart], ncols: usize,) -> Result<u64, sift_host::SiftError> => {
+    Ok({
         let (cx, mut granules) = (fv.cx, 0u64);
         for (k, ch) in chosen.iter().enumerate() {
             let fp = &mut fv.chosen[k];
@@ -344,6 +342,7 @@ pub(super) fn copy_chosen_parts(
         }
         granules
     })
+    };
 }
 fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx) -> Result<(), sift_host::SiftError> {
     unsafe {

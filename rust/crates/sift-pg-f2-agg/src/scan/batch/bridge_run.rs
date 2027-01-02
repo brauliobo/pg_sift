@@ -32,12 +32,14 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::prune::{SiftRsF2GranuleSpansArgs, sift_rs_f2_granule_spans};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-fn read_run_granule(s: &mut CF2Src, r: &mut F2Run, cx: &HostMemCtx, g: u32) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    read_run_granule(s: &mut CF2Src, r: &mut F2Run, cx: &HostMemCtx, g: u32) -> Result<(), SiftError> => {
+    {
         let _old_mcxt = PgMcxtGuard::switch(cx.as_ptr());
         r.cur = sift_r3_rs_f2agg_granule(&mut *s.c, &*r.part, g, &s.leaves[..s.nleaves as usize])?;
         Ok(())
     }
+    };
 }
 fn run_next_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> {
     unsafe {
@@ -85,10 +87,11 @@ fn run_next_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-#[inline]
-fn par_run_close(s: &mut CF2Src) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    par_run_close(s: &mut CF2Src) -> Result<(), SiftError> => {
     let r_ptr = &raw mut s.par_run;
-    unsafe { run_close(s, &mut *r_ptr) }
+    { run_close(s, &mut *r_ptr) }
+    };
 }
 pub(super) fn run_close(s: &CF2Src, r: &mut F2Run) -> Result<(), SiftError> {
     unsafe {
@@ -124,8 +127,9 @@ pub(super) fn run_close(s: &CF2Src, r: &mut F2Run) -> Result<(), SiftError> {
         res
     }
 }
-fn run_open(s: &mut CF2Src, r: &mut F2Run, owner: &HostMemCtx, gran_cx: &HostMemCtx) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    run_open(s: &mut CF2Src, r: &mut F2Run, owner: &HostMemCtx, gran_cx: &HostMemCtx) -> Result<(), SiftError> => {
+    {
         let _old_mcxt = PgMcxtGuard::switch(owner.as_ptr());
         if !r.d.is_null() {
             r.part = sift_r3_rs_f2agg_part_open(&mut *s.c, r.e, r.d, r.px.as_ref())?.as_ptr();
@@ -151,6 +155,7 @@ fn run_open(s: &mut CF2Src, r: &mut F2Run, owner: &HostMemCtx, gran_cx: &HostMem
         r.opened = true;
         Ok(())
     }
+    };
 }
 fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
     unsafe {
@@ -240,8 +245,9 @@ fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-fn own_strings(cx: &HostMemCtx, views: &mut [CSiftStrView]) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    own_strings(cx: &HostMemCtx, views: &mut [CSiftStrView]) -> Result<(), SiftError> => {
+    {
         for v in views {
             if v.len > 12 {
                 let dst = palloc_aligned_in_checked(cx.as_ptr(), v.len as usize, 1, false)?.cast::<c_char>();
@@ -252,6 +258,7 @@ fn own_strings(cx: &HostMemCtx, views: &mut [CSiftStrView]) -> Result<(), SiftEr
         }
     };
     Ok(())
+    };
 }
 pub(super) fn fill_rows(
     s: &mut CF2Src,
@@ -336,8 +343,9 @@ pub(super) fn fill_rows(
         Ok(())
     }
 }
-pub(super) fn batch_reset(s: &mut CF2Src) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) batch_reset(s: &mut CF2Src) -> Result<(), SiftError> => {
+    {
         host_mcxt_reset(s.batch_cx)?;
         s.batch_why = SIFT_VET_VM;
         s.batch_vet = true;
@@ -352,6 +360,7 @@ pub(super) fn batch_reset(s: &mut CF2Src) -> Result<(), SiftError> {
         }
         Ok(())
     }
+    };
 }
 pub(super) fn batch_finish(s: &mut CF2Src, n: c_int, out: &mut CSiftAggBatch) -> Result<bool, SiftError> {
     unsafe {
@@ -411,8 +420,9 @@ pub(super) fn batch_finish(s: &mut CF2Src, n: c_int, out: &mut CSiftAggBatch) ->
         Ok(left > 0)
     }
 }
-fn slice_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<c_int, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    slice_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<c_int, SiftError> => {
+    {
         let n = (VEC_LEN as i32).min(r.cur.n - r.pos);
         batch_reset(s)?;
         s.batch_why = f2agg_part_why(&mut *s.c, r.part.as_ref());
@@ -427,13 +437,11 @@ fn slice_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<c_int, SiftError> {
         r.pos += n;
         Ok(n)
     }
+    };
 }
-fn ensure_run_gran_cx(
-    s: &mut CF2Src,
-    run_name: &core::ffi::CStr,
-    gran_name: &core::ffi::CStr,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    ensure_run_gran_cx(s: &mut CF2Src, run_name: &core::ffi::CStr, gran_name: &core::ffi::CStr,) -> Result<(), SiftError> => {
+    {
         if s.run_cx.is_null() {
             s.run_cx = call_eb(|eb| sift_f2agg_mcxt_create(s.cx, run_name.as_ptr(), eb))?;
         }
@@ -442,9 +450,11 @@ fn ensure_run_gran_cx(
         }
         Ok(())
     }
+    };
 }
-fn slice_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    slice_next(s: &mut CF2Src) -> Result<c_int, SiftError> => {
+    {
         loop {
             let Some(r) = (s.cur_run < s.nruns)
                 .then(|| opt_slice_mut(s.runs, s.nruns.max(0) as usize).get_mut(s.cur_run as usize))
@@ -470,6 +480,7 @@ fn slice_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
             return slice_granule(s, r);
         }
     }
+    };
 }
 fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
     unsafe {
@@ -543,8 +554,9 @@ fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
         }
     }
 }
-fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool => {
+    {
         let runs = opt_slice(s.runs, s.nruns.max(0) as usize);
         let (Some(ra), Some(rb)) = (runs.get(a as usize), runs.get(b as usize)) else {
             return a < b;
@@ -564,9 +576,11 @@ fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
         }
         c < 0 || (c == 0 && a < b)
     }
+    };
 }
-fn run_live_row(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    run_live_row(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> => {
+    {
         loop {
             let live = opt_slice(r.cur.live, (r.cur.n.max(0) as usize).div_ceil(64));
             while r.live && r.pos < r.cur.n {
@@ -581,6 +595,7 @@ fn run_live_row(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> {
             }
         }
     }
+    };
 }
 fn merge_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
     unsafe {
@@ -645,8 +660,9 @@ fn merge_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
         Ok(n)
     }
 }
-fn src_batch(s: &mut CF2Src, out: &mut CSiftAggBatch) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    src_batch(s: &mut CF2Src, out: &mut CSiftAggBatch) -> Result<bool, SiftError> => {
+    {
         if !s.par.is_null() {
             loop {
                 if (!s.par_run.live || s.par_run.pos >= s.par_run.cur.n) && !par_next_granule(s)? {
@@ -669,6 +685,7 @@ fn src_batch(s: &mut CF2Src, out: &mut CSiftAggBatch) -> Result<bool, SiftError>
             }
         }
     }
+    };
 }
 pub(super) unsafe extern "C" fn bridge_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
     let mut got = false;

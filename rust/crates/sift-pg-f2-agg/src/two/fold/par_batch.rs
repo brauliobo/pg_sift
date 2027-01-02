@@ -123,9 +123,10 @@ pub(crate) fn two_preagg_batch_init(cr: &mut CTwoPreaggCtx) {
         cr.batch = leaked.cast();
     }
 }
-#[inline]
-pub(crate) fn two_preagg_batch_is_sync(ctx: &CTwoPreaggCtx) -> bool {
-    unsafe { ctx.batch.cast::<TwoPreaggBatchBox>().as_ref().is_none_or(|b| b.threads < 2) }
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_batch_is_sync(ctx: &CTwoPreaggCtx) -> bool => {
+    { ctx.batch.cast::<TwoPreaggBatchBox>().as_ref().is_none_or(|b| b.threads < 2) }
+    };
 }
 pub(crate) fn two_preagg_batch_sel_scratch(
     ctx: &mut CTwoPreaggCtx,
@@ -158,8 +159,9 @@ pub(crate) fn two_preagg_batch_sel_scratch(
         ))
     }
 }
-pub(crate) fn two_preagg_batch_acquire_cx(ctx: &mut CTwoPreaggCtx) -> Result<ptr::NonNull<HostMemCtx>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_batch_acquire_cx(ctx: &mut CTwoPreaggCtx) -> Result<ptr::NonNull<HostMemCtx>, SiftError> => {
+    {
         if let Some(cx) = (*ctx.batch.cast::<TwoPreaggBatchBox>()).cx_pool.pop() {
             host_mcxt_reset(cx.as_ptr())?;
             return Ok(cx);
@@ -167,17 +169,15 @@ pub(crate) fn two_preagg_batch_acquire_cx(ctx: &mut CTwoPreaggCtx) -> Result<ptr
         let cx = call_eb(|eb| sift_f2agg_mcxt_create(ctx.gcx, c"sift agg two preagg granule".as_ptr(), eb))?;
         ptr::NonNull::new(cx).ok_or_else(|| SiftError::invariant("missing granule context"))
     }
+    };
 }
-pub(crate) fn two_preagg_batch_return_cx(
-    ctx: &mut CTwoPreaggCtx,
-    cx: ptr::NonNull<HostMemCtx>,
-) -> Result<(), SiftError> {
-    unsafe { recycle_context(ctx.batch.cast::<TwoPreaggBatchBox>().as_mut(), Some(cx)) }
+crate::scan::pg_safe_fns! {
+    pub(crate) two_preagg_batch_return_cx(ctx: &mut CTwoPreaggCtx, cx: ptr::NonNull<HostMemCtx>,) -> Result<(), SiftError> => {
+    { recycle_context(ctx.batch.cast::<TwoPreaggBatchBox>().as_mut(), Some(cx)) }
+    };
 }
-fn recycle_context(
-    batch: Option<&mut TwoPreaggBatchBox>,
-    cx: Option<ptr::NonNull<HostMemCtx>>,
-) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    recycle_context(batch: Option<&mut TwoPreaggBatchBox>, cx: Option<ptr::NonNull<HostMemCtx>>,) -> Result<(), SiftError> => {
     let Some(cx) = cx else { return Ok(()) };
     if let Some(batch) = batch
         && batch.cx_pool.len() < TWO_FOLD_GRANULES + 1
@@ -185,10 +185,12 @@ fn recycle_context(
         batch.cx_pool.push(cx);
         return Ok(());
     }
-    unsafe { host_mcxt_delete(cx.as_ptr()) }
+    { host_mcxt_delete(cx.as_ptr()) }
+    };
 }
-fn release_gran(batch: &mut TwoPreaggBatchBox, f: Box<TwoFoldGran>) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    release_gran(batch: &mut TwoPreaggBatchBox, f: Box<TwoFoldGran>) -> Result<(), SiftError> => {
+    {
         preagg_span_unref(core::ptr::NonNull::new(f.gran.span));
         if f.shared_comp.is_none()
             && let Some(cg) = f.comp.gran.as_ref()
@@ -197,9 +199,11 @@ fn release_gran(batch: &mut TwoPreaggBatchBox, f: Box<TwoFoldGran>) -> Result<()
         }
         recycle_context(Some(batch), ptr::NonNull::new(f.cx))
     }
+    };
 }
-fn merge_gran(batch: &mut TwoPreaggBatchBox, ctx: &mut CTwoPreaggCtx, f: Box<TwoFoldGran>) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    merge_gran(batch: &mut TwoPreaggBatchBox, ctx: &mut CTwoPreaggCtx, f: Box<TwoFoldGran>) -> Result<(), SiftError> => {
+    {
         let res = {
             let fr = &*f;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fr.cx);
@@ -210,6 +214,7 @@ fn merge_gran(batch: &mut TwoPreaggBatchBox, ctx: &mut CTwoPreaggCtx, f: Box<Two
         };
         closed(res, release_gran(batch, f))
     }
+    };
 }
 fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
     let nw = batch.threads.min(batch.n as i32);

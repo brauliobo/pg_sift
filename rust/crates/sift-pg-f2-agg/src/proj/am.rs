@@ -131,15 +131,19 @@ pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut F2AsProjSrcCtx) {
 use crate::common::call_eb;
 use sift_host::SiftError;
 use sift_pg_base::pg::{error::pg_try, mem::alloc_typed, try_call::pg_try_call};
-fn planner_relation(rel: &HostRel) -> Result<expr::F2AsRelInfo, SiftError> {
+crate::scan::pg_safe_fns! {
+    planner_relation(rel: &HostRel) -> Result<expr::F2AsRelInfo, SiftError> => {
     let mut info = expr::F2AsRelInfo { relation: rel.as_ptr(), ..Default::default() };
-    pg_try(|eb| unsafe { crate::leaf::pg_req::sift_f2as_rel_info(&mut info, eb) })?;
+    pg_try(|eb| { crate::leaf::pg_req::sift_f2as_rel_info(&mut info, eb) })?;
     Ok(info)
+    };
 }
-fn planner_index(index: &HostRel) -> Result<expr::F2AsIndexInfo, SiftError> {
+crate::scan::pg_safe_fns! {
+    planner_index(index: &HostRel) -> Result<expr::F2AsIndexInfo, SiftError> => {
     let mut info = expr::F2AsIndexInfo { index: index.as_ptr(), ..Default::default() };
-    pg_try(|eb| unsafe { crate::leaf::pg_req::sift_f2as_index_info(&mut info, eb) })?;
+    pg_try(|eb| { crate::leaf::pg_req::sift_f2as_index_info(&mut info, eb) })?;
     Ok(info)
+    };
 }
 pub fn sift_r3_pg_proj_am_indexes(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -174,11 +178,9 @@ pub fn sift_r3_pg_proj_am_indexes(rel: &sift_abi::HostRel) -> Result<*mut c_void
         Ok(idxs)
     }
 }
-pub fn sift_r3_pg_proj_am_base_index(
-    rel: &sift_abi::HostRel,
-    base: &sift_abi::HostRel,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_r3_pg_proj_am_base_index(rel: &sift_abi::HostRel, base: &sift_abi::HostRel,) -> Result<*mut c_void, SiftError> => {
+    {
         let br_fields = crate::common::relation_fields(base)?;
         let rr = planner_relation(rel)?;
         let want_oid = br_fields.oid;
@@ -191,12 +193,14 @@ pub fn sift_r3_pg_proj_am_base_index(
         }
         Ok(ptr::null_mut())
     }
+    };
 }
 enum QuarWork<'a> {
     Pick(&'a mut F2AsProjPickCtx),
     Src(&'a mut F2AsProjSrcCtx),
 }
-fn proj_quar_guard(idx: &HostRel, work: QuarWork<'_>, why: &'static core::ffi::CStr) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    proj_quar_guard(idx: &HostRel, work: QuarWork<'_>, why: &'static core::ffi::CStr) -> Result<bool, SiftError> => {
     let (callback, state): (*mut c_void, *mut c_void) = match work {
         QuarWork::Pick(ctx) => (cbs_ext().pick_projection.cast(), ptr::from_mut(ctx).cast()),
         QuarWork::Src(ctx) => (cbs_ext().projection_source.cast(), ptr::from_mut(ctx).cast()),
@@ -208,22 +212,17 @@ fn proj_quar_guard(idx: &HostRel, work: QuarWork<'_>, why: &'static core::ffi::C
         message: why.as_ptr().cast_mut(),
         ..Default::default()
     };
-    pg_try(|eb| unsafe { sift_f2as_quarantine_guard(&mut gr, eb) })?;
+    pg_try(|eb| { sift_f2as_quarantine_guard(&mut gr, eb) })?;
     Ok(gr.allowed)
+    };
 }
-pub fn sift_r3_pg_proj_am_pick(
-    idx: &HostRel,
-    base: &crate::preagg::core::abi::CSiftDerivedBase,
-    cols: &sift_pg_agg_exec::f2_proj::CSiftProjColumns,
-    spec: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-    all: f64,
-    rest: &mut f64,
-) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    pub sift_r3_pg_proj_am_pick(idx: &HostRel, base: &crate::preagg::core::abi::CSiftDerivedBase, cols: &sift_pg_agg_exec::f2_proj::CSiftProjColumns, spec: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec, all: f64, rest: &mut f64,) -> Result<bool, SiftError> => {
     let base = ptr::from_ref(base).cast::<u8>();
     let cols = ptr::from_ref(cols).cast::<c_void>();
     let spec = ptr::from_mut(spec).cast::<sift_abi::handles::SiftAggSpec>();
     let rest = ptr::from_mut(rest);
-    unsafe {
+    {
         let mut qr = expr::F2AsQuarantined { relation: idx.as_ptr().cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_quarantined(&mut qr, eb))?;
         if qr.quarantined {
@@ -246,6 +245,7 @@ pub fn sift_r3_pg_proj_am_pick(
 
         Ok(proj_quar_guard(idx, QuarWork::Pick(&mut ctx), c"could not be inspected during planning")? && ctx.matched)
     }
+    };
 }
 pub(crate) fn open_projection_source(proj_ctx: &mut crate::proj::ctx_key::CSiftAggProjCtx) -> Result<bool, SiftError> {
     unsafe {
@@ -362,9 +362,10 @@ pub fn sift_agg_proj_am_explain(idx: &HostRel, es: &sift_abi::PgExplainState, mu
         });
     }
 }
-fn f2as_cov_proj_base(rel: &HostRel, req: Option<&mut PgBitmapset>) -> Result<*const c_char, SiftError> {
+crate::scan::pg_safe_fns! {
+    f2as_cov_proj_base(rel: &HostRel, req: Option<&mut PgBitmapset>) -> Result<*const c_char, SiftError> => {
     let req = req.map_or(ptr::null_mut(), ptr::from_mut);
-    unsafe {
+    {
         let col_am = (*(crate::host().sift_catalog)()).col_am;
         let v2_major = sift_col_v2_ops.major;
         let list = planner_relation(rel)?.indexes;
@@ -392,6 +393,7 @@ fn f2as_cov_proj_base(rel: &HostRel, req: Option<&mut PgBitmapset>) -> Result<*c
         }
         Ok(ptr::null())
     }
+    };
 }
 pub fn sift_r3_pg_proj_index_advice(
     root: &mut sift_abi::HostPlannerInfo,

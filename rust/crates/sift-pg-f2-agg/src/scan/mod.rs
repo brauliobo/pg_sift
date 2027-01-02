@@ -15,3 +15,15 @@ pub mod unit_zones;
 pub mod verdict;
 pub mod zones;
 pub mod zones_dyn;
+
+macro_rules! pg_safe_fns {
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($lt:lifetime),* $(,)?>)?($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {$(
+        $(#[$meta])*
+        #[inline]
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($lt),*>)?($($arg: $ty),*) $(-> $ret)? {
+            unsafe { $body }
+        }
+    )*};
+}
+pub(crate) use pg_safe_fns;

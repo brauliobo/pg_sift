@@ -53,15 +53,16 @@ const EMPTY_AGG_DESC: sift_f2_agg::two_preagg::fold_engine::TwoAggDesc =
         rewrite_dist_id: false,
     };
 use crate::two::core::spine::set_valid_bit;
-#[inline]
-fn set_argvec(ctx: &CTwoPreaggCtx, aggs: &[i32], val: Option<ptr::NonNull<sift_pg_agg_exec::CSiftVec>>) {
+crate::scan::pg_safe_fns! {
+    set_argvec(ctx: &CTwoPreaggCtx, aggs: &[i32], val: Option<ptr::NonNull<sift_pg_agg_exec::CSiftVec>>) => {
     let av_len = ctx.outer_spec().vectors().max(1);
-    let av = unsafe { opt_slice_mut(ctx.argvec, av_len) };
+    let av = { opt_slice_mut(ctx.argvec, av_len) };
     for &a in aggs {
         if let Some(slot) = av.get_mut(a as usize) {
             *slot = val.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
         }
     }
+    };
 }
 pub(super) struct RsTwoFoldHost<'a> {
     pub(super) ctx: &'a mut CTwoPreaggCtx,

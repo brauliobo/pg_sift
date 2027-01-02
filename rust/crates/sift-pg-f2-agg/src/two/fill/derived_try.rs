@@ -489,14 +489,11 @@ fn two_try_combine_month_day(
         res
     }
 }
-fn try_stored_elem(
-    ctx: &mut CTwoPreaggCtx,
-    o: &GranuleOffer<'_>,
-    try_fn: Option<TryGranFn>,
-) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    try_stored_elem(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, try_fn: Option<TryGranFn>,) -> Result<bool, SiftError> => {
     let cached_stored = ctx.pb.stored;
     let fast_tried = ctx.bound && ctx.pb.usable && !cached_stored.is_null();
-    unsafe {
+    {
         if fast_tried {
             let rec = sift_f2pg_two_stored_elem_record(&mut *cached_stored, o)?;
             if !rec.is_null() && bind_payload_cb(ctx, try_fn, o, ptr::NonNull::new(cached_stored), &*rec, None)? {
@@ -523,6 +520,7 @@ fn try_stored_elem(
         }
         Ok(false)
     }
+    };
 }
 pub(crate) fn two_preagg_bind_or_try_granule(
     ctx: &mut CTwoPreaggCtx,

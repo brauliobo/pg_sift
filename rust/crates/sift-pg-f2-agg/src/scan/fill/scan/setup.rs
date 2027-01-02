@@ -74,13 +74,13 @@ const fn reads_fact(c: &CSiftAggCol) -> bool {
 pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
     (&*spec.calls).iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
 }
-#[inline]
-fn sourceless(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    sourceless(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<bool, SiftError> => {
     if c.derive <= 0 {
         return Ok(false);
     }
     let mut matched = false;
-    unsafe {
+    {
         let spec = &*s.spec;
         pg_try(|eb| {
             leaf::preaggregate::agg_pgexpr_sourceless(
@@ -92,6 +92,7 @@ fn sourceless(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<bool, SiftError> {
         })?;
     }
     Ok(matched)
+    };
 }
 #[inline]
 fn col_gate(cr: &mut CAggCol, gate: c_int) {
@@ -147,8 +148,9 @@ fn lane_cols(sr: &mut CAggScan<'_>, head: c_int, headerless: bool) -> Result<(),
     }
     Ok(())
 }
-fn member_cols(sr: &mut CAggScan<'_>, col_idx: usize, c: &CSiftAggCol, headerless: bool) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    member_cols(sr: &mut CAggScan<'_>, col_idx: usize, c: &CSiftAggCol, headerless: bool) -> Result<(), SiftError> => {
+    {
         let m_ptr = member_new_impl(sr, &*c)?;
         let m = m_ptr.as_ref();
         if let Some(n) = sr.cols.get_mut(col_idx) {
@@ -162,6 +164,7 @@ fn member_cols(sr: &mut CAggScan<'_>, col_idx: usize, c: &CSiftAggCol, headerles
         init_member_lane_col(sr, m.group, c.attno, INT8OID, false, headerless)?;
         init_member_lane_col(sr, m.key, c.attno, TEXTOID, true, headerless)
     }
+    };
 }
 fn init_member_lane_col(
     sr: &mut CAggScan<'_>,
@@ -255,13 +258,9 @@ pub(crate) fn col_for(
         Ok(idx)
     }
 }
-pub(crate) fn slot_of(
-    sr: &mut CAggScan<'_>,
-    c: &CSiftAggCol,
-    takes_nan: bool,
-    headerless: bool,
-) -> Result<c_int, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) slot_of(sr: &mut CAggScan<'_>, c: &CSiftAggCol, takes_nan: bool, headerless: bool,) -> Result<c_int, SiftError> => {
+    {
         if c.derive > 0 {
             return Ok(sr.cols.count() + c.derive - 1);
         }
@@ -272,6 +271,7 @@ pub(crate) fn slot_of(
         let idx = col_for(sr, *c, false, AGG_DCAP_BLOCK, takes_nan, 0, headerless)?;
         Ok(idx as c_int)
     }
+    };
 }
 struct BqColsCtx<'a> {
     s: *mut CAggScan<'a>,
@@ -279,8 +279,9 @@ struct BqColsCtx<'a> {
     headerless: bool,
     err: Option<SiftError>,
 }
-fn input_col_cb(b: &mut BqColsCtx<'_>, c: &CSiftAggInCol, takes_nan: bool) -> Option<core::ptr::NonNull<CSiftVec>> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    input_col_cb(b: &mut BqColsCtx<'_>, c: &CSiftAggInCol, takes_nan: bool) -> Option<core::ptr::NonNull<CSiftVec>> => {
+    {
         if b.err.is_some() {
             return None;
         }
@@ -305,6 +306,7 @@ fn input_col_cb(b: &mut BqColsCtx<'_>, c: &CSiftAggInCol, takes_nan: bool) -> Op
         }
         Some(core::ptr::NonNull::from(&cr.vec))
     }
+    };
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx<'_>>(), &*c, false).map_or(ptr::null(), |p| p.as_ptr()) }
@@ -552,10 +554,12 @@ pub(crate) fn scan_end_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn sift_f2_agg_scan_end(s: Option<&mut CAggScan<'_>>) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_agg_scan_end(s: Option<&mut CAggScan<'_>>) => {
+    {
         if let Some(sr) = s {
             pg_global::result(|| scan_end_impl(sr));
         }
     }
+    };
 }

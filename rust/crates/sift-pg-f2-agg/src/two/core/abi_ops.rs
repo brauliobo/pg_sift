@@ -215,13 +215,13 @@ pub fn apply_lookup_cert(
         apply_lookup_stamp_pair(&r.lookup_stamp, entity_stamp, lookup_stamp, led_r.is_none());
     }
 }
-#[inline]
-pub fn vstr_make(bytes: &[u8]) -> CTwoKeyValue {
+crate::scan::pg_safe_fns! {
+    pub vstr_make(bytes: &[u8]) -> CTwoKeyValue => {
     let mut kv = CTwoKeyValue::default();
     let len = bytes.len() as u32;
     let dst = kv.words.as_mut_ptr().cast::<u8>();
     // SAFETY: `kv.words` is 16 bytes (4-byte len + 12-byte inline or 4-byte prefix + 8-byte ptr).
-    unsafe {
+    {
         dst.cast::<u32>().write(len);
         if len <= 12 {
             if len > 0 {
@@ -233,15 +233,17 @@ pub fn vstr_make(bytes: &[u8]) -> CTwoKeyValue {
         }
     }
     kv
+    };
 }
-#[inline]
-pub fn vstr_bytes(kv: &CTwoKeyValue) -> &[u8] {
+crate::scan::pg_safe_fns! {
+    pub vstr_bytes(kv: &CTwoKeyValue) -> &[u8] => {
     let base = kv.words.as_ptr().cast::<u8>();
-    unsafe {
+    {
         let len = base.cast::<u32>().read();
         let ptr = if len <= 12 { base.add(4) } else { base.add(8).cast::<*const u8>().read() };
         sift_pg_base::guard::opt_slice(ptr, len as usize)
     }
+    };
 }
 #[inline]
 pub fn preagg_span_ref(span: Option<&mut CPreaggSpan>) {
@@ -249,11 +251,11 @@ pub fn preagg_span_ref(span: Option<&mut CPreaggSpan>) {
         s.refs += 1;
     }
 }
-#[inline]
-pub fn preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) {
+crate::scan::pg_safe_fns! {
+    pub preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) => {
     if let Some(mut span) = span {
         // SAFETY: caller transfers one reference to `span`.
-        unsafe {
+        {
             let s = span.as_mut();
             s.refs -= 1;
             if s.refs == 0 {
@@ -265,6 +267,7 @@ pub fn preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) {
             }
         }
     }
+    };
 }
 #[inline]
 pub fn physical_cost(
@@ -325,9 +328,9 @@ pub fn reads_for_aggs(
     }
     reads
 }
-#[inline]
-pub fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPlan>, u8) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPlan>, u8) => {
+    {
         let key = ctx.ext.as_ref().map(|e| &e.keys[i]);
         let kind = match key {
             Some(k) => k.kind,
@@ -341,6 +344,7 @@ pub fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPl
         };
         (key, kind)
     }
+    };
 }
 fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
     unsafe {
@@ -431,16 +435,9 @@ fn two_cd_filter_rs(
         })
     }
 }
-pub fn call_elem_live_subtract(
-    ctx: &mut CTwoPreaggCtx,
-    rollup_dicts: Option<&mut [CSiftKeyDict]>,
-    o: &GranuleOffer<'_>,
-    cd: &CSiftPreaggCubeDesc,
-
-    reads: &crate::preagg::core::CSiftPreaggReads,
-    gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub call_elem_live_subtract(ctx: &mut CTwoPreaggCtx, rollup_dicts: Option<&mut [CSiftKeyDict]>, o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, reads: &crate::preagg::core::CSiftPreaggReads, gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,) -> Result<bool, sift_host::SiftError> => {
+    {
         let (att_bloom, bitmap) = two_cd_filter_rs(ctx, o, cd, reads)?;
         let inputs = bitmap.map_or(ptr::null(), |p| p.as_ptr().cast_const());
         let subtracted = crate::preagg::live::elem::elem_live_subtract_rs(
@@ -460,6 +457,7 @@ pub fn call_elem_live_subtract(
         }
         subtracted
     }
+    };
 }
 pub(crate) fn apply_dlp_lookup_cert(
     dlp: &mut SiftDerivedListPart,
@@ -468,15 +466,9 @@ pub(crate) fn apply_dlp_lookup_cert(
 ) {
     apply_lookup_cert(stored.map(|s| &s.ledger), record, &mut dlp.hdr.entity_stamp, &mut dlp.hdr.lookup_stamp);
 }
-pub fn check_derived_mvcc(
-    mvcc_cache: &mut Option<ptr::NonNull<sift_abi::PgList>>,
-    cache_cx: Option<&sift_abi::HostMemCtx>,
-    dlp: &mut SiftDerivedListPart,
-    stored: Option<&CSiftPreaggStored>,
-    record: Option<&SiftDerivedRecord>,
-    snap: Option<&sift_abi::HostSnap>,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub check_derived_mvcc(mvcc_cache: &mut Option<ptr::NonNull<sift_abi::PgList>>, cache_cx: Option<&sift_abi::HostMemCtx>, dlp: &mut SiftDerivedListPart, stored: Option<&CSiftPreaggStored>, record: Option<&SiftDerivedRecord>, snap: Option<&sift_abi::HostSnap>,) -> Result<bool, sift_host::SiftError> => {
+    {
         apply_dlp_lookup_cert(dlp, stored, record);
         let mvcc_ok = crate::source::small::sift_r3_rs_derived_list_mvcc_cached(mvcc_cache, cache_cx, dlp, snap)?;
         (*dlp).lookup_stale.set(!mvcc_ok);
@@ -494,4 +486,5 @@ pub fn check_derived_mvcc(
         })?;
         Ok(matched)
     }
+    };
 }

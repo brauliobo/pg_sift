@@ -223,9 +223,9 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
         });
     }
 }
-#[inline]
-fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    leaf_of(st: &CSiftF2Store, attno: i16) -> c_int => {
+    {
         let _n = if attno >= 1 && c_int::from(attno) <= st.natts {
             sift_f2_store_attr_leaves(ptr::from_ref(st).cast(), c_int::from(attno))
         } else {
@@ -233,6 +233,7 @@ fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
         };
         *st.att_first.add(attno as usize)
     }
+    };
 }
 pub extern "C" fn sift_f2_agg_source_open(
     estate: Option<&mut sift_abi::PgExecutorState>,
@@ -386,12 +387,9 @@ pub extern "C" fn sift_f2_agg_source_open(
     }
     out
 }
-pub(crate) fn source_plan(
-    estate: &sift_abi::PgExecutorState,
-    input: &CSiftAggInput,
-    plan: &mut sift_pg_base::abi::agg_types::CSiftParPlan,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) source_plan(estate: &sift_abi::PgExecutorState, input: &CSiftAggInput, plan: &mut sift_pg_base::abi::agg_types::CSiftParPlan,) -> Result<(), SiftError> => {
+    {
         let estate = ptr::from_ref(estate).cast_mut();
         let out = ptr::from_mut(plan);
         if input.is_table {
@@ -417,4 +415,5 @@ pub(crate) fn source_plan(
             src_index_par_plan(irel.as_ptr().cast(), heap.as_ptr().cast(), out.cast(), estate)
         }
     }
+    };
 }

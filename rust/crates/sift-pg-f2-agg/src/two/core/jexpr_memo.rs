@@ -214,15 +214,16 @@ fn jexpr_single_lookup_row(ctx: &CTwoPreaggCtx, jidx: usize) -> Option<usize> {
     (row1 < JEXPR_MEMO_MAX_ROW).then_some(row1)
 }
 
-#[inline(always)]
-pub(crate) fn write_key_val(v: &mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) write_key_val(v: &mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> => {
+    {
         let nu = n as usize;
         let vr = &mut *v;
         SvecMut::from_raw(vr.ty(), vr.data_mut_ptr(), nu + 1)?.write_key(nu, val.words)?;
         *vr.valid_mut_ptr().add(nu >> 6) |= 1u64 << (n & 63);
     }
     Ok(())
+    };
 }
 
 pub(crate) struct EvalTwoJexprMemoArgs<'a0, 'a1, 'a2> {

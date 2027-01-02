@@ -28,16 +28,10 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
     sift_f2_manifest::wire::part_has_time(unsafe { &*ptr::from_ref(d).cast() }, slot as usize)
 }
-#[inline]
-fn scan_rest_into_topk(
-    s: &mut SortScan,
-    heap: &mut HeapRows,
-    skip: &[u64],
-    leaves: &[c_int],
-    nleaves: c_int,
-) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    scan_rest_into_topk(s: &mut SortScan, heap: &mut HeapRows, skip: &[u64], leaves: &[c_int], nleaves: c_int,) -> Result<bool, SiftError> => {
     let mut sink = RestSink { scan: s, heap, err: None };
-    unsafe {
+    {
         sift_r3_pg_sort_scan_rest(
             &*sink.scan.h,
             sink.scan.cv.plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>().as_ref(),
@@ -52,6 +46,7 @@ fn scan_rest_into_topk(
         Some(e) => Err(e),
         None => Ok(!sink.scan.rest_over),
     }
+    };
 }
 fn drain_parts_topk(
     s: &mut SortScan,

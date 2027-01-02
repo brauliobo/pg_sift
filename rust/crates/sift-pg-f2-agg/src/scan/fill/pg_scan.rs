@@ -64,10 +64,12 @@ pub(crate) use sift_pg_base::pg::externs::{
 pub(crate) use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) use sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf;
-pub(crate) fn get_typlenbyval_pg(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
+crate::scan::pg_safe_fns! {
+    pub(crate) get_typlenbyval_pg(typid: u32) -> Result<(i16, bool), sift_host::SiftError> => {
     let mut query = leaf::primitives::GetTyplenbyval::new(typid);
-    sift_pg_base::pg::error::pg_try(|eb| unsafe { query.invoke(Some(eb)) })?;
+    sift_pg_base::pg::error::pg_try(|eb| { query.invoke(Some(eb)) })?;
     Ok((query.index0 as i16, query.flag0))
+    };
 }
 #[derive(Clone, Copy)]
 pub(crate) enum ScanRelation {
@@ -92,13 +94,11 @@ impl ScanRelation {
         .ok_or_else(|| sift_host::SiftError::invariant("the relation was not opened"))
     }
 }
-#[inline]
-pub(crate) fn pg_estate_info(
-    estate: &sift_abi::PgExecutorState,
-) -> Result<(&HostMemCtx, Option<&HostSnap>), sift_host::SiftError> {
+crate::scan::pg_safe_fns! {
+    pub(crate) pg_estate_info(estate: &sift_abi::PgExecutorState,) -> Result<(&HostMemCtx, Option<&HostSnap>), sift_host::SiftError> => {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::EsQueryCxt::new(estate.as_ptr().cast());
     // SAFETY: `estate` is a live PG EState whose query context and snapshot outlive the call.
-    unsafe {
+    {
         sift_pg_base::pg::error::pg_try(|eb| a.call(eb))?;
         let cx = a
             .arg0
@@ -107,4 +107,5 @@ pub(crate) fn pg_estate_info(
             .ok_or_else(|| sift_host::SiftError::invariant("missing executor query context"))?;
         Ok((cx, a.arg1.cast::<HostSnap>().as_ref()))
     }
+    };
 }

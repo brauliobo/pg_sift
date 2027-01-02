@@ -146,8 +146,9 @@ pub(crate) fn ord_emit_row_impl(
         sift_f2as_pg_ord_form_tuple(&*scan.as_ptr().cast(), ordered, None, &vals, &nulls, tid, maybe, false)
     }
 }
-pub(crate) fn scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> => {
+    {
         if let Some(ordered) = state.ord.get().cast::<OrderedScan>().as_mut() {
             ord_end_slabs_impl(ordered)?;
         }
@@ -156,16 +157,11 @@ pub(crate) fn scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> {
         }
         Ok(())
     }
+    };
 }
-pub(crate) fn scan_sort_put_impl(
-    state: &ScanState,
-    schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema,
-    tid: u64,
-    maybe: bool,
-    views: Option<&[CColView]>,
-    r: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) scan_sort_put_impl(state: &ScanState, schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema, tid: u64, maybe: bool, views: Option<&[CColView]>, r: c_int,) -> Result<(), SiftError> => {
+    {
         let key = (tid << 1) | u64::from(maybe);
         if state.sort.get().is_null()
             && state.nret.get() == 0
@@ -178,9 +174,11 @@ pub(crate) fn scan_sort_put_impl(
         }
         sift_f2as_pg_scan_sort_put_row(state, schema, key, views.unwrap_or(&[]), r)
     }
+    };
 }
-pub(crate) fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> => {
+    {
         let state = scan_state(&*scan.as_ptr().cast());
         let fwd = (dir > 0) == (*state.ord.get().cast::<OrderedScan>()).sort_forward;
         let mut t = 0u64;
@@ -192,4 +190,5 @@ pub(crate) fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<
         call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
         Ok(true)
     }
+    };
 }

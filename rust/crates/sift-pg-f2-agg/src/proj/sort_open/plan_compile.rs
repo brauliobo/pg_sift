@@ -23,17 +23,19 @@ use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::storage::leaf;
-#[inline]
-pub(super) fn rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> {
-    Ok(unsafe { pp_relation_get_descr(rel.as_ptr().cast()) }?.cast())
+crate::scan::pg_safe_fns! {
+    pub(super) rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> => {
+    Ok({ pp_relation_get_descr(rel.as_ptr().cast()) }?.cast())
+    };
 }
-#[inline]
-fn ps_node(n: Option<&sift_abi::PgNode>, strip: bool) -> CPgNodeView {
+crate::scan::pg_safe_fns! {
+    ps_node(n: Option<&sift_abi::PgNode>, strip: bool) -> CPgNodeView => {
     let mut v = CPgNodeView::default();
-    unsafe {
+    {
         sift_pg_pp_node_view(n.map_or(ptr::null(), ptr::from_ref).cast(), strip, &mut v);
     }
     v
+    };
 }
 #[inline]
 fn ps_rel_var(relid: c_int, n: Option<&sift_abi::PgNode>) -> Option<(i16, u32)> {

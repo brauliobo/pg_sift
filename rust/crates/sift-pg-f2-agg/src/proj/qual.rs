@@ -54,13 +54,9 @@ fn col_def_is_wide(d: &CColDef) -> bool {
         )
         || (d.store == SIFT_COLS_STR && matches!(d.r#type, SIFT_COLT_BYTEA | SIFT_COLT_UUID))
 }
-fn f2as_range_col(
-    agg_input: &CSiftAggInput,
-    schema: &CSiftColSchema,
-    first: &[c_int],
-    n: Option<&sift_abi::PgNode>,
-) -> Result<*const CColDef, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    f2as_range_col(agg_input: &CSiftAggInput, schema: &CSiftColSchema, first: &[c_int], n: Option<&sift_abi::PgNode>,) -> Result<*const CColDef, SiftError> => {
+    {
         let nr = crate::scan::zones_dyn::read_node(n)?;
         if nr.kind != 3 {
             return Ok(ptr::null());
@@ -82,6 +78,7 @@ fn f2as_range_col(
         }
         Ok(ptr::null())
     }
+    };
 }
 fn fill_bounds(preds: &mut [CColPred], vals: &mut [CColValue], col: i32, bounds: &[(i64, u32)]) {
     let preds = &mut *preds;
@@ -235,13 +232,9 @@ pub fn sift_r3_pg_agg_range_test(
         Ok(false)
     }
 }
-fn f2as_sample_admits(
-    view: &mut sift_abi::handles::SiftCardStatsView,
-    schema: &CSiftColSchema,
-    test: &CSiftColPrune,
-    g: u32,
-) -> Result<bool, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    f2as_sample_admits(view: &mut sift_abi::handles::SiftCardStatsView, schema: &CSiftColSchema, test: &CSiftColPrune, g: u32,) -> Result<bool, SiftError> => {
+    {
         for pred in opt_slice(test.preds, test.npreds.max(0) as usize) {
             let col = pred.col;
             let d = schema.cols_ptr().add(col as usize);
@@ -266,6 +259,7 @@ fn f2as_sample_admits(
         }
         Ok(!test.any)
     }
+    };
 }
 pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const sift_abi::PgList) -> f64 {
     unsafe {

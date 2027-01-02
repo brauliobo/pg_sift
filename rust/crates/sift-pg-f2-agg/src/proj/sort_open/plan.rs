@@ -76,11 +76,9 @@ pub(crate) struct CPgSortShape {
     pub tablespace: u32,
     pub relid: c_int,
 }
-#[inline]
-pub(super) fn store_fields(
-    store: &sift_pg_table::types::CSiftF2Store,
-) -> (c_int, *const c_int, bool, *const sift_pg_table::col::api::SiftColSchema) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) store_fields(store: &sift_pg_table::types::CSiftF2Store,) -> (c_int, *const c_int, bool, *const sift_pg_table::col::api::SiftColSchema) => {
+    {
         let p = ptr::from_ref(store).cast::<u8>();
         let schema = *p.add(136).cast::<*const sift_pg_table::col::api::SiftColSchema>();
         let natts = *p.add(184).cast::<c_int>();
@@ -88,16 +86,12 @@ pub(super) fn store_fields(
         let headerless = *p.add(275).cast::<bool>();
         (natts, att_first, headerless, schema)
     }
+    };
 }
-#[inline]
-fn refuse_proj_cand(
-    cand: &CSiftRefusalCandidate,
-    why: u32,
-    relname: Option<&core::ffi::CStr>,
-    is_shape: bool,
-) -> Result<(), SiftError> {
+crate::scan::pg_safe_fns! {
+    refuse_proj_cand(cand: &CSiftRefusalCandidate, why: u32, relname: Option<&core::ffi::CStr>, is_shape: bool,) -> Result<(), SiftError> => {
     let relname = relname.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
-    pg_try(|eb| unsafe {
+    pg_try(|eb| {
         leaf::preaggregate::agg_arm_candidate_refused(
             core::ptr::without_provenance_mut(1usize),
             crate::common::host_arg(ptr::from_ref(cand)),
@@ -107,21 +101,18 @@ fn refuse_proj_cand(
             eb,
         )
     })
+    };
 }
 #[inline]
 const fn new_refusal_cand(indexoid: u32, amoid: u32) -> CSiftRefusalCandidate {
     CSiftRefusalCandidate { indexoid, amoid, cube_ordinal: -1, _pad0: 0, coverage: -1.0, linked_ratio: -1.0 }
 }
-/// The question that the scan asks the projection.
-pub(crate) fn build_sort_query(
-    spec: &SortSpec,
-    limit: c_int,
-    store: &sift_pg_table::types::CSiftF2Store,
-    preds: &[CSiftProjPred],
-) -> CSiftAggProjQuery {
+crate::scan::pg_safe_fns! {
+    /// The question that the scan asks the projection.
+    pub(crate) build_sort_query(spec: &SortSpec, limit: c_int, store: &sift_pg_table::types::CSiftF2Store, preds: &[CSiftProjPred],) -> CSiftAggProjQuery => {
     let mut query: CSiftAggProjQuery = sift_pg_base::zero::FromZeros::new_zeroed();
     // SAFETY: the caller upholds it, and the planner checked the columns against the store.
-    unsafe {
+    {
         let (_, att_first, _, _) = store_fields(store);
         query.limit = i64::from(limit);
         query.norder = spec.order.len() as c_int;
@@ -142,24 +133,28 @@ pub(crate) fn build_sort_query(
         }
     }
     query
+    };
 }
-/// The rows that a LIMIT asks for, or a guess for one that the plan does not know yet.
-fn limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> {
+crate::scan::pg_safe_fns! {
+    /// The rows that a LIMIT asks for, or a guess for one that the plan does not know yet.
+    limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> => {
     let query = root.parse().ok_or_else(|| SiftError::invariant("missing query for LIMIT"))?;
     let estimate = |expr: Option<PgRef<'_, pg::Node>>, default: i64| -> Result<i64, SiftError> {
         let Some(expr) = expr else { return Ok(default) };
-        let value = unsafe { PgRef::from_raw(guard(|| pg::estimate_expression_value(root.as_ptr(), expr.as_ptr()))?) };
+        let value = { PgRef::from_raw(guard(|| pg::estimate_expression_value(root.as_ptr(), expr.as_ptr()))?) };
         Ok(value.and_then(|v| v.cast::<pg::Const>()).and_then(|v| v.value()).map_or(default, |v| v as i64))
     };
     let count = estimate(query.limit_count(), i64::from(SORT_LIMIT_GUESS))?;
     let offset = estimate(query.limit_offset(), 0)?;
     Ok(sift_f2_agg::proj::limit_rows(count, offset))
+    };
 }
-fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, SiftError> {
+crate::scan::pg_safe_fns! {
+    limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, SiftError> => {
     if !sh.has_limit || !sh.limit_opt_count {
         return Ok(false);
     }
-    unsafe {
+    {
         if !sift_r3_rs_sort_bound_fixed(sh.limit_count.cast::<sift_abi::PgNode>().as_ref())?
             || !sift_r3_rs_sort_bound_fixed(sh.limit_offset.cast::<sift_abi::PgNode>().as_ref())?
         {
@@ -167,14 +162,12 @@ fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, Sif
         }
         Ok(limit_rows(root)? > 0)
     }
+    };
 }
-fn shape_ok(
-    root: PgRef<'_, PlannerInfo>,
-    rel: &sift_abi::HostRel,
-    rte: Option<&mut sift_abi::PgNode>,
-) -> Result<Option<CPgSortShape>, SiftError> {
+crate::scan::pg_safe_fns! {
+    shape_ok(root: PgRef<'_, PlannerInfo>, rel: &sift_abi::HostRel, rte: Option<&mut sift_abi::PgNode>,) -> Result<Option<CPgSortShape>, SiftError> => {
     let rte = rte.map_or(ptr::null_mut(), ptr::from_mut);
-    unsafe {
+    {
         let sh = sift_pg_ps_shape(root.as_ptr().cast(), rel.as_ptr(), rte);
         if !sh.base_ok {
             return Ok(None);
@@ -187,6 +180,7 @@ fn shape_ok(
         let ulim = !sh.has_pkeys && lim_ok;
         Ok((ordered || ulim).then_some(sh))
     }
+    };
 }
 pub(super) struct SortPlanCtx<'p> {
     pub(super) root: PgRef<'p, PlannerInfo>,
@@ -375,15 +369,17 @@ sift_pg_base::pg_backend_local! {
     static PREVIOUS_HOOK: Cell<set_rel_pathlist_hook_type> = const { Cell::new(None) };
 }
 
-/// Registers the node and offers its paths from now on. PostgreSQL refuses a second registration.
-pub fn install() -> Result<(), PgError> {
+crate::scan::pg_safe_fns! {
+    /// Registers the node and offers its paths from now on. PostgreSQL refuses a second registration.
+    pub install() -> Result<(), PgError> => {
     node::SCAN.register()?;
     PREVIOUS_HOOK.with(|previous| {
         // SAFETY: only the backend thread uses the hook, and a backend static checks that this is the one.
-        let next = unsafe { core::mem::replace(&mut *(&raw mut pg::set_rel_pathlist_hook), Some(offer_paths)) };
+        let next = { core::mem::replace(&mut *(&raw mut pg::set_rel_pathlist_hook), Some(offer_paths)) };
         previous.set(next);
     });
     Ok(())
+    };
 }
 
 unsafe extern "C-unwind" fn offer_paths(

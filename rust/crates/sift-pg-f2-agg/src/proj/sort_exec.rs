@@ -252,8 +252,9 @@ fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQ
     }
     q
 }
-fn compute_first_key_bounds(first_kind: u32, spec: &CSiftProjSpec, preds: &[CSiftProjPred]) -> Option<(i64, i64)> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    compute_first_key_bounds(first_kind: u32, spec: &CSiftProjSpec, preds: &[CSiftProjPred]) -> Option<(i64, i64)> => {
+    {
         if first_kind != SIFT_CELL_INT || preds.is_empty() {
             return None;
         }
@@ -279,6 +280,7 @@ fn compute_first_key_bounds(first_kind: u32, spec: &CSiftProjSpec, preds: &[CSif
             .collect();
         first_key_bounds(lead_leaf, &adapted)
     }
+    };
 }
 impl SortScan {
     pub(crate) fn open_stream(

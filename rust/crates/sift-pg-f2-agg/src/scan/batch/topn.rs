@@ -95,11 +95,13 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
         SF2_ORDER_NONE
     }
 }
-fn time_flags(s: &TopSrc, e: &CSiftPartitionEntry) -> Result<u32, SiftError> {
+crate::scan::pg_safe_fns! {
+    time_flags(s: &TopSrc, e: &CSiftPartitionEntry) -> Result<u32, SiftError> => {
     let both = sift_pg_table::types::CF2TimeWin { ruse: [true, true], _pad: [0; 6], lo: [0; 2], hi: [0; 2] };
-    let clean = unsafe { sift_r3_rs_f2agg_time_window(&*s.c, e, &both)? };
+    let clean = { sift_r3_rs_f2agg_time_window(&*s.c, e, &both)? };
     Ok((if clean.ruse[0] { SIFT_PART_FLAG_HAS_TIME0 } else { 0 })
         | (if clean.ruse[1] { SIFT_PART_FLAG_HAS_TIME1 } else { 0 }))
+    };
 }
 #[inline]
 fn time_bound(s: &TopSrc, key: usize, flags: u32, tmin: &[i64; 2], tmax: &[i64; 2]) -> SiftTournBound {
@@ -111,20 +113,22 @@ fn time_bound(s: &TopSrc, key: usize, flags: u32, tmin: &[i64; 2], tmax: &[i64; 
     let su = slot as usize;
     range_bound(tmin[su], tmax[su], !s.time_not_null[key], tmin[su] > tmax[su])
 }
-#[inline]
-fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> SiftTournBound {
+crate::scan::pg_safe_fns! {
+    lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> SiftTournBound => {
     if key != 0 || !s.lead_key {
         return UNKNOWN_BOUND;
     }
     let (mut min, mut max) = (0i64, 0i64);
-    if unsafe { sift_f2_agg_lead_range(lo.as_ptr(), hi.as_ptr(), s.lead_flags, &mut min, &mut max) } {
+    if { sift_f2_agg_lead_range(lo.as_ptr(), hi.as_ptr(), s.lead_flags, &mut min, &mut max) } {
         range_bound(min, max, false, false)
     } else {
         UNKNOWN_BOUND
     }
+    };
 }
-pub(super) fn pending(s: &TopSrc, pi: usize) -> Result<Option<ptr::NonNull<sift_abi::HostPendingIndex>>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) pending(s: &TopSrc, pi: usize) -> Result<Option<ptr::NonNull<sift_abi::HostPendingIndex>>, SiftError> => {
+    {
         let c = &*s.c;
         let Some(plan) = crate::views::PlanView::from_optional(c.plan.as_ref()) else {
             return Ok(None);
@@ -136,6 +140,7 @@ pub(super) fn pending(s: &TopSrc, pi: usize) -> Result<Option<ptr::NonNull<sift_
         let px = sift_r3_rs_f2agg_pending(&*s.c, part_entry.part_id, pd_head)?;
         Ok(ptr::NonNull::new(px.cast_mut()))
     }
+    };
 }
 pub(super) fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), SiftError> {
     unsafe {
@@ -180,8 +185,9 @@ pub(super) fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), SiftError>
         Ok(())
     }
 }
-pub(super) fn part_close(s: &mut TopSrc, stats: &mut SiftTournStats) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) part_close(s: &mut TopSrc, stats: &mut SiftTournStats) -> Result<(), SiftError> => {
+    {
         let pcx_sz = mcxt_allocated(&*s.pcx);
         let cx_sz = mcxt_allocated(&*s.cx);
         let st = &mut *stats;
@@ -191,31 +197,21 @@ pub(super) fn part_close(s: &mut TopSrc, stats: &mut SiftTournStats) -> Result<(
         s.current.part = ptr::null_mut();
         res
     }
+    };
 }
-#[inline]
-pub(super) fn tourn_run(t: &CSiftTournament, src: &mut TopSrc) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| pg_tourn::sift_tourn_run(t, &TOP_OPS, ptr::from_mut(src).cast())) }
+crate::scan::pg_safe_fns! {
+    pub(super) tourn_run(t: &CSiftTournament, src: &mut TopSrc) -> Result<(), SiftError> => {
+    { pg_try_call(|| pg_tourn::sift_tourn_run(t, &TOP_OPS, ptr::from_mut(src).cast())) }
+    };
 }
-fn tourn_push(
-    t: &CSiftTournament,
-    kind: c_int,
-    slot: u32,
-    g: u32,
-    idx: u32,
-    k0: Option<&SiftTournBound>,
-    k1: Option<&SiftTournBound>,
-) -> Result<bool, SiftError> {
-    unsafe { pg_try_call(|| pg_tourn::sift_tourn_push(t, kind as u32, slot, g, idx, k0, k1)) }
+crate::scan::pg_safe_fns! {
+    tourn_push(t: &CSiftTournament, kind: c_int, slot: u32, g: u32, idx: u32, k0: Option<&SiftTournBound>, k1: Option<&SiftTournBound>,) -> Result<bool, SiftError> => {
+    { pg_try_call(|| pg_tourn::sift_tourn_push(t, kind as u32, slot, g, idx, k0, k1)) }
+    };
 }
-pub(super) fn push_granule(
-    s: &TopSrc,
-    t: &CSiftTournament,
-    kind: c_int,
-    pi: u32,
-    pj: u32,
-    g: u32,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(super) push_granule(s: &TopSrc, t: &CSiftTournament, kind: c_int, pi: u32, pj: u32, g: u32,) -> Result<(), SiftError> => {
+    {
         let p = &s.current;
         let gu = g as usize;
         let nrows = opt_slice((&*p.part).dir, gu + 1).last().map_or(0, |d| d.nrows as u32);
@@ -234,6 +230,7 @@ pub(super) fn push_granule(
         let _ = tourn_push(t, kind, pi, g, pj, Some(&k0), k1p)?;
         Ok(())
     }
+    };
 }
 fn offer_device(s: &mut TopSrc, t: &CSiftTournament) -> Result<(), SiftError> {
     unsafe {

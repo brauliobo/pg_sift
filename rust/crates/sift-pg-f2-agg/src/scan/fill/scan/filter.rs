@@ -38,12 +38,9 @@ use sift_vec::VEC_WORDS;
 const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
     xd.kx[k] == 0
 }
-fn pred_zone_all_true(
-    s: &CAggScan<'_>,
-    batch: &crate::views::ScanBatchView<'_>,
-    pred: &CSiftPred,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pred_zone_all_true(s: &CAggScan<'_>, batch: &crate::views::ScanBatchView<'_>, pred: &CSiftPred,) -> Result<bool, sift_host::SiftError> => {
+    {
         let defs = s.schema.defs();
         let Some(leaf) = filter_pred_leaf(s.spec, |att| s.schema.first_leaf(att), defs, pred) else { return Ok(false) };
         let b = batch.raw;
@@ -59,6 +56,7 @@ fn pred_zone_all_true(
         }
         Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, pred, &z, nrows, true))
     }
+    };
 }
 fn clause_zone_all_true(
     s: &CAggScan<'_>,
@@ -250,8 +248,9 @@ fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, addr: usize, i: c_int) -> c_i
         -1
     }
 }
-fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int => {
+    {
         let mut k = vec_raising(sr, rr, dvr.src.addr(), i);
         if k < 0
             && let Some(pref) = dvr.prefix.as_ref()
@@ -276,6 +275,7 @@ fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_i
         }
         k
     }
+    };
 }
 #[inline]
 fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_int {
@@ -286,14 +286,9 @@ fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_
         }
     }
 }
-fn conds_raising(
-    sr: &CAggScan<'_>,
-    rr: &CAggRaises,
-    conds: Option<&sift_abi::PgNode>,
-    conds2: Option<&sift_abi::PgNode>,
-    i: c_int,
-) -> Result<c_int, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    conds_raising(sr: &CAggScan<'_>, rr: &CAggRaises, conds: Option<&sift_abi::PgNode>, conds2: Option<&sift_abi::PgNode>, i: c_int,) -> Result<c_int, SiftError> => {
+    {
         let mut atts = [0i32; 64];
         let n = sflt_pull_var_attnos(
             conds.map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
@@ -309,12 +304,14 @@ fn conds_raising(
         }
         Ok(-1)
     }
+    };
 }
-#[inline]
-fn col_lazy_jexpr(s: &CAggScan<'_>, k: c_int) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    col_lazy_jexpr(s: &CAggScan<'_>, k: c_int) -> bool => {
+    {
         k >= 0 && s.cols.get(k as usize).is_some_and(|c| c.jmember > 0 && c.member.as_ref().is_some_and(|m| m.length))
     }
+    };
 }
 unsafe extern "C" fn late_any_slot_raising_cb(arg: *const c_void, slot: c_int) -> c_int {
     unsafe {
@@ -366,8 +363,9 @@ unsafe extern "C" fn scan_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_in
         slot_raising(&*c.s, &*c.r, slot, c.i)
     }
 }
-fn join_derive(s: &CAggScan<'_>, joined: &mut [bool], slot: c_int) {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    join_derive(s: &CAggScan<'_>, joined: &mut [bool], slot: c_int) => {
+    {
         let mut derived = usize::try_from(slot - s.cols.count()).ok().and_then(|k| s.derived.get(k));
         while let Some(dv) = derived {
             if let Some(k) = s.derived.element_offset(dv) {
@@ -376,6 +374,7 @@ fn join_derive(s: &CAggScan<'_>, joined: &mut [bool], slot: c_int) {
             derived = dv.prefix.as_ref();
         }
     }
+    };
 }
 fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(), SiftError> {
     unsafe {

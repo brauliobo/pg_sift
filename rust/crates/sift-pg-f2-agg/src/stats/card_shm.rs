@@ -148,7 +148,8 @@ fn card_shm_get(rel: &HostRel) -> Result<*mut CardShm, SiftError> {
 fn card_shm_key_eq(a: &CCardShmKey, b: &CCardShmKey) -> bool {
     CCardShmKey { pad: 0, ..*a } == CCardShmKey { pad: 0, ..*b }
 }
-fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_int {
+crate::scan::pg_safe_fns! {
+    card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_int => {
     let mut empty: c_int = -1;
     for i in 0..CARD_SHM_SLOTS {
         let sl = &shm.slots[i];
@@ -162,7 +163,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
         if (s1 & 1) != 0 {
             continue;
         }
-        let k = unsafe { ptr::read_volatile(&raw const sl.key) };
+        let k = { ptr::read_volatile(&raw const sl.key) };
         fence(Ordering::Acquire);
         if sl.seq.load(Ordering::Relaxed) == s1 && card_shm_key_eq(&k, key) {
             return i as i32;
@@ -172,6 +173,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
         return -1;
     }
     if empty >= 0 { empty } else { (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as i32 }
+    };
 }
 pub(crate) fn card_shm_make_key_impl(
     rel: &HostRel,

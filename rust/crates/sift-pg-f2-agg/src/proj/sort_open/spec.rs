@@ -224,15 +224,17 @@ impl SortSpec {
     }
 }
 
-/// The value of a `LIMIT` or `OFFSET`, or nothing when it is absent or null.
-fn row_count(count: Option<&mut Node>, context: &mut ExprContext) -> Result<Option<i64>, PgError> {
+crate::scan::pg_safe_fns! {
+    /// The value of a `LIMIT` or `OFFSET`, or nothing when it is absent or null.
+    row_count(count: Option<&mut Node>, context: &mut ExprContext) -> Result<Option<i64>, PgError> => {
     let Some(count) = count else {
         return Ok(None);
     };
-    guard(|| unsafe {
+    guard(|| {
         let mut is_null = false;
         let state = pg::ExecInitExpr(ptr::from_mut(count).cast(), ptr::null_mut());
         let value = pg::ExecEvalExprSwitchContext(state, ptr::from_mut(context), &mut is_null);
         (!is_null).then_some(value as i64)
     })
+    };
 }

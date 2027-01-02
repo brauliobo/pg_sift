@@ -282,25 +282,30 @@ pub(crate) fn ord_cur_load_impl(
         Ok(())
     }
 }
-pub(crate) fn ord_slab_restore_impl(cursor: &mut OrderedCursor, slab_cursor: i64) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) ord_slab_restore_impl(cursor: &mut OrderedCursor, slab_cursor: i64) -> Result<(), SiftError> => {
+    {
         let (op, next) = if slab_cursor >= 0 { (3, slab_cursor) } else { (1, -1) };
         call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, op, eb))?;
         cursor.slab_cursor = next;
         Ok(())
     }
+    };
 }
-pub(crate) fn ord_slab_seek_impl(ordered: &mut OrderedScan, idx: usize, want: i64) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) ord_slab_seek_impl(ordered: &mut OrderedScan, idx: usize, want: i64) -> Result<(), SiftError> => {
+    {
         let cursor = &mut *ordered.cur.add(idx);
         if cursor.slab_cursor != want || !cursor.slab_slot_valid {
             sift_f2as_pg_ord_slab_seek(ordered, cursor, want)?;
         }
         Ok(())
     }
+    };
 }
-pub(crate) fn ord_end_slabs_impl(ordered: &mut OrderedScan) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) ord_end_slabs_impl(ordered: &mut OrderedScan) -> Result<(), SiftError> => {
+    {
         for cursor in ordered.cursors_mut() {
             let ssort = cursor.slab_sort;
             if !ssort.is_null() {
@@ -313,6 +318,7 @@ pub(crate) fn ord_end_slabs_impl(ordered: &mut OrderedScan) -> Result<(), SiftEr
         }
         Ok(())
     }
+    };
 }
 pub(crate) fn ord_part_cursors_impl(
     ordered: &mut OrderedScan,

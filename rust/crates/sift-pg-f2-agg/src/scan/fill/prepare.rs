@@ -20,26 +20,16 @@ use sift_pg_agg_exec::filter_eval::FilterBatch;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
-#[inline]
-fn bq_filter_batch(bq: &sift_abi::handles::SiftAggBoolQual, s: &mut CAggScan<'_>) -> Result<(), SiftError> {
-    sift_pg_base::pg::error::pg_try(|eb| unsafe {
+crate::scan::pg_safe_fns! {
+    bq_filter_batch(bq: &sift_abi::handles::SiftAggBoolQual, s: &mut CAggScan<'_>) -> Result<(), SiftError> => {
+    sift_pg_base::pg::error::pg_try(|eb| {
         leaf::preaggregate::agg_bq_filter(bq.as_ptr().cast(), (&raw mut s.bs).cast(), eb)
     })
+    };
 }
-fn fill_stage_cols(
-    sr: &mut CAggScan<'_>,
-    stage: u8,
-    views: ColumnViews<'_>,
-    tid: &[u64],
-    score: &[f32],
-    part_gen: u64,
-    off: c_int,
-    n: c_int,
-    mask: &[u64],
-    active: c_int,
-    raises: &mut Vec<super::RaiseMask>,
-) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    fill_stage_cols(sr: &mut CAggScan<'_>, stage: u8, views: ColumnViews<'_>, tid: &[u64], score: &[f32], part_gen: u64, off: c_int, n: c_int, mask: &[u64], active: c_int, raises: &mut Vec<super::RaiseMask>,) -> Result<(), SiftError> => {
+    {
         let ncols = sr.cols.len();
         let all_true = sr.batch_filter_all_true;
         if sr.cur_batch.map(|b| b.as_ref()).is_some_and(|b| b.load_leaves.is_some()) {
@@ -61,6 +51,7 @@ fn fill_stage_cols(
         }
         Ok(())
     }
+    };
 }
 fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: &mut [super::RaiseMask]) -> Result<(), SiftError> {
     unsafe {
@@ -334,8 +325,9 @@ pub(crate) fn fold_prepare_impl(
         Ok(sr.bs.n_active > 0)
     }
 }
-pub(crate) fn refuse_nans_impl(sr: &CAggScan<'_>) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) refuse_nans_impl(sr: &CAggScan<'_>) -> Result<(), SiftError> => {
+    {
         for c in &*sr.cols {
             if !c.lane
                 && c.attno != SIFT_AGG_SCORE_ATTNO
@@ -355,4 +347,5 @@ pub(crate) fn refuse_nans_impl(sr: &CAggScan<'_>) -> Result<(), SiftError> {
         }
         Ok(())
     }
+    };
 }

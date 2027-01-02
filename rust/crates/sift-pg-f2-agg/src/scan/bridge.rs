@@ -26,8 +26,9 @@ const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
 };
 use crate::common::sift_f2e_pg_pdel_idx_has;
-pub fn sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPartDesc) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPartDesc) -> bool => {
+    {
         let state = ScanState::of(s);
         let bridge = state.bridge.get();
         if !bridge.is_null() && sift_f2_bridge_part_excluded(&*bridge.cast(), d.tid_min, d.tid_max, has_col_delta) {
@@ -38,9 +39,11 @@ pub fn sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPart
         }
         tid_range_excludes_bounds(state, has_col_delta, d.tid_min, d.tid_max)
     }
+    };
 }
-pub fn sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool => {
+    {
         let state = ScanState::of(s);
         if !sift_f2_bridge_granule_excluded(state.bridge.get(), remapped, te.tid_min, te.tid_max, te.blk_bloom) {
             return false;
@@ -53,6 +56,7 @@ pub fn sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTi
         }
         true
     }
+    };
 }
 fn tid_range_excludes_bounds(state: &ScanState, remapped: bool, tid_min: u64, tid_max: u64) -> bool {
     state.tid_range.get()
@@ -164,8 +168,9 @@ pub fn sift_f2_scan_bridge_probe(
         Ok(kept)
     }
 }
-pub fn sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<ptr::NonNull<u64>>, SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<ptr::NonNull<u64>>, SiftError> => {
+    {
         let state = ScanState::of(s);
         let bridge = state.bridge.get();
         if bridge.is_null() {
@@ -184,6 +189,7 @@ pub fn sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<p
         );
         Ok(ptr::NonNull::new(mask))
     }
+    };
 }
 pub extern "C" fn sift_f2_scan_append_ext(s: Option<&mut sift_abi::HostF2Scan>, kept: c_int) -> c_int {
     let Some(s) = s else {

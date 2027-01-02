@@ -50,22 +50,26 @@ pub unsafe extern "C" fn ord_row_cmp(os: *const c_void, a: *const COrdRow, b: *c
     // SAFETY: called by `qsort_r` with valid `OrderedScan` and `COrdRow` pointers.
     unsafe { ord_row_cmp_ref(&*os.cast::<OrderedScan>(), &*a, &*b) }
 }
-pub(crate) fn ord_cur_granule(cursor: &OrderedCursor, gi: u32) -> u32 {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) ord_cur_granule(cursor: &OrderedCursor, gi: u32) -> u32 => {
+    {
         let items = cursor.spans.items;
         let nspans = cursor.nspans.max(0) as usize;
         let (ends_ptr, spans) = (cursor.span_ends, sift_pg_base::guard::opt_slice(items, nspans));
         let ends = if !ends_ptr.is_null() { Some(sift_pg_base::guard::opt_slice(ends_ptr, nspans)) } else { None };
         ord_cur_granule_lookup(spans, ends, gi)
     }
+    };
 }
-fn req_all(cursor: &OrderedCursor, gi: u32) -> OrdReq {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    req_all(cursor: &OrderedCursor, gi: u32) -> OrdReq => {
+    {
         let g = ord_cur_granule(cursor, gi);
         let pin = &*cursor.pin;
         let hi = pin.granules()[g as usize].nrows;
         OrdReq { w: OrdWin { gi, lo: 0, hi }, keep: 0 }
     }
+    };
 }
 fn req_keep(ordered: &OrderedScan, cursor: &OrderedCursor, mut r: OrdReq) -> OrdReq {
     r.keep = ord_req_keep(cursor.cached, cursor.nwin, ordered.window_rows);
@@ -137,8 +141,9 @@ pub(crate) fn ord_cur_init(
     cursor.cdmap_cx = ordered.pcx;
     cursor.ngran = 1;
 }
-pub(crate) fn ord_cur_sort_impl(ordered: &mut OrderedScan, idx: usize) -> Result<(), SiftError> {
-    unsafe {
+crate::scan::pg_safe_fns! {
+    pub(crate) ord_cur_sort_impl(ordered: &mut OrderedScan, idx: usize) -> Result<(), SiftError> => {
+    {
         sift_f2as_pg_phase(6);
         let (ngran, has_pin) = {
             let cursor = &ordered.cursors()[idx];
@@ -150,6 +155,7 @@ pub(crate) fn ord_cur_sort_impl(ordered: &mut OrderedScan, idx: usize) -> Result
         }
         Ok(())
     }
+    };
 }
 fn cur_enter(ordered: &mut OrderedScan, idx: usize, q: OrdReq, fwd: bool) -> Result<(), SiftError> {
     {
