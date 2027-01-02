@@ -127,8 +127,8 @@ impl Trimmer for PgJournal<'_> {
 pub(crate) fn is_trimmed(trim: u32, xmin: u32) -> bool {
     xid_is_normal(trim) && xid_precedes(xmin, trim)
 }
-pub(crate) fn read_header(index: &HostRel) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
-    let mut hdr = SiftKeyJrnlHeader {
+pub(crate) const fn zero_jrnl_header() -> SiftKeyJrnlHeader {
+    SiftKeyJrnlHeader {
         magic: 0,
         version: 0,
         nslots: 0,
@@ -139,7 +139,20 @@ pub(crate) fn read_header(index: &HostRel) -> Result<Option<SiftKeyJrnlHeader>, 
         baseline_xid: 0,
         lineage: 0,
         slot_blk: [0; SIFT_KJ_SLOTS],
-    };
+    }
+}
+pub(crate) fn jrnl_call<T: Copy>(index: &HostRel, fallback: T, body: impl FnOnce() -> Result<T, SiftError>) -> T {
+    unsafe {
+        crate::f2::storage::common::pg_rs_call_out(index.as_ptr(), fallback, |out, eb| {
+            crate::guard::run_ffi(eb, || {
+                *out = body()?;
+                Ok(())
+            })
+        })
+    }
+}
+pub(crate) fn read_header(index: &HostRel) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
+    let mut hdr = zero_jrnl_header();
     let mut present = false;
     sift_rs_journal_read_header(unsafe { &*index.as_ptr() }, &mut hdr, &mut present)?;
     Ok(present.then_some(hdr))

@@ -4,11 +4,12 @@ use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_ST
 use crate::f2::storage::abi::consts::{
     SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_TRACK_PROBED,
 };
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::root::journal::jrnl_call;
 use crate::guard::run_ffi;
 use crate::host::pg_hash::PgHash;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::{HostRel, HostSnap};
 pub(super) use sift_f2_wire::root_dml_track_records::CTrackReadinessInfo;
 pub use sift_f2_wire::root_dml_track_records::CTrackWitness;
@@ -81,20 +82,20 @@ pub(crate) fn sift_f2s3_trk_unchanged_take_rs(index: &HostRel, new_tid: &sift_ab
         matches
     }
 }
-pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_tid: *const c_void) {
+pub extern "C" fn sift_f2_track_note_unchanged(index: &HostRel, new_tid: &sift_abi::ffi::CItemPointerData) {
+    let info = trk_note_info(index, new_tid);
+    if !info.tracking {
+        return;
+    }
+    let (mut table, registered) = TRACK.with(|c| {
+        let st = c.borrow();
+        (st.unchanged, st.unchanged_reg)
+    });
+    if !registered {
+        trk_reg_xact_cbs(unchanged_xact_end_cb, unchanged_subxact_abort_cb);
+        TRACK.with(|c| c.borrow_mut().unchanged_reg = true);
+    }
     unsafe {
-        let info = trk_note_info(&*index, &*new_tid.cast());
-        if !info.tracking {
-            return;
-        }
-        let (mut table, registered) = TRACK.with(|c| {
-            let st = c.borrow();
-            (st.unchanged, st.unchanged_reg)
-        });
-        if !registered {
-            trk_reg_xact_cbs(unchanged_xact_end_cb, unchanged_subxact_abort_cb);
-            TRACK.with(|c| c.borrow_mut().unchanged_reg = true);
-        }
         if !table.initialized() {
             table =
                 PgHash::create(&*sift_pg_base::pg::externs::TopTransactionContext, c"sift_col indexUnchanged notes");
@@ -112,45 +113,28 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
         table.insert(&key, UnchangedNote { key, cid: info.cid, subid: info.subid });
     }
 }
-pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| sift_f2s3_trk_trigger_try(&*fcinfo)) };
+pub extern "C" fn sift_f2_track_trigger(fcinfo: &sift_abi::HostCallInfo) -> usize {
+    unsafe { pg_global::result(|| sift_f2s3_trk_trigger_try(fcinfo)) };
     0
 }
 pub fn sift_f2_track_install(heap: &HostRel, index: &HostRel, concurrent: bool) {
     unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || trk_install(heap, index, concurrent))) };
 }
-pub unsafe extern "C" fn sift_f2_track_swap_witness(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    witness: *mut u32,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            run_ffi(eb, || {
-                let (ok, w0, w1) = trk_swap_witness(&*heap, &*index)?;
-                *out = ok;
-                if !witness.is_null() {
-                    *witness = w0;
-                    *witness.add(1) = w1;
-                }
-                Ok(())
-            })
-        })
-    }
+pub extern "C" fn sift_f2_track_swap_witness(heap: &HostRel, index: &HostRel, witness: Option<&mut [u32; 2]>) -> bool {
+    jrnl_call(index, false, || {
+        let (ok, w0, w1) = trk_swap_witness(heap, index)?;
+        if let Some(w) = witness {
+            *w = [w0, w1];
+        }
+        Ok(ok)
+    })
 }
 pub fn sift_f2_track_seal(heap: &HostRel, index: &HostRel) {
     unsafe { pg_rs_call(index.as_ptr(), |eb| run_ffi(eb, || trk_seal(heap, index))) };
 }
 pub fn sift_f2_track_seal_step(index: &HostRel, allow_rearm: bool, allow_probe: bool, enqueued_at: i64) -> c_int {
     let _ = (SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_MSTEP_BUSY, MAINT_STEP_GONE);
-    unsafe {
-        pg_rs_call_out(index.as_ptr(), SIFT_MSTEP_DONE, |out, eb| {
-            run_ffi(eb, || {
-                *out = trk_seal_step(index, allow_rearm, allow_probe, enqueued_at)?;
-                Ok(())
-            })
-        })
-    }
+    jrnl_call(index, SIFT_MSTEP_DONE, || trk_seal_step(index, allow_rearm, allow_probe, enqueued_at))
 }
 fn trigger_state(heap: &HostRel, index: &HostRel) -> Result<(bool, CTrackWitness), SiftError> {
     let memo = trk_catmemo_begin(heap, index);
@@ -241,28 +225,16 @@ pub fn track_readiness(
     }
     Ok((if info.after_trig_pending { SIFT_SCOPE_STAGED } else { SIFT_SCOPE_READY }, version))
 }
-pub unsafe extern "C" fn sift_f2_track_readiness(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    snap: *mut HostSnap,
-) -> c_int {
-    unsafe {
-        pg_rs_call_out(index, SIFT_SCOPE_TRACKING_UNSEALED, |out, eb| {
-            run_ffi(eb, || {
-                (*out, _) = track_readiness(&*index, &*heap, snap.as_ref())?;
-                Ok(())
-            })
-        })
-    }
+pub extern "C" fn sift_f2_track_readiness(index: &HostRel, heap: &HostRel, snap: Option<&HostSnap>) -> c_int {
+    jrnl_call(index, SIFT_SCOPE_TRACKING_UNSEALED, || Ok(track_readiness(index, heap, snap)?.0))
 }
 pub unsafe extern "C" fn sift_f2_deletes_heard(index: *mut HostRel, heap: *mut HostRel, snap: *mut HostSnap) -> bool {
-    unsafe { sift_f2_track_readiness(index, heap, snap) == SIFT_SCOPE_READY }
+    unsafe { sift_f2_track_readiness(&*index, &*heap, snap.as_ref()) == SIFT_SCOPE_READY }
 }
-pub unsafe extern "C" fn sift_f2_track_state(index: *mut HostRel, triggers: *mut bool, heard: *mut bool) {
+pub extern "C" fn sift_f2_track_state(index: &HostRel, triggers: &mut bool, heard: &mut bool) {
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call(index.as_ptr(), |eb| {
             run_ffi(eb, || {
-                let index = &*index;
                 let ((whole, witness), valid, state_flags, track_witness) =
                     trk_state(index, |heap| trigger_state(heap, index))?;
                 *triggers = whole;
@@ -273,6 +245,6 @@ pub unsafe extern "C" fn sift_f2_track_state(index: *mut HostRel, triggers: *mut
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_track_reconcile(index: *mut HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || trk_reconcile(&*index)) };
+pub extern "C" fn sift_f2_track_reconcile(index: &HostRel) {
+    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || trk_reconcile(index)) };
 }

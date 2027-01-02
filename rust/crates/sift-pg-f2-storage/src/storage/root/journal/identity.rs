@@ -1,9 +1,9 @@
+use super::jrnl_call;
 use super::prims::{
     CJournalIdentity, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK,
     jrnl_col_rel_get, jrnl_visit, rel_or_att_name, sift_f2s3_jrnl_peek_pages_try, sift_f2s3_jrnl_sole_unique_cands_try,
 };
-use crate::f2::storage::common::{pg_rs_call_out, unsupported_err};
-use crate::guard::run_ffi;
+use crate::f2::storage::common::unsupported_err;
 use core::ffi::{CStr, c_char, c_int};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -125,54 +125,40 @@ pub(super) fn bind_lock_identity(
     }
     Ok(id)
 }
-pub unsafe extern "C" fn sift_f2_journal_resolve(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+pub extern "C" fn sift_f2_journal_resolve(
+    heap: &HostRel,
+    index: &HostRel,
     referenced_key: i16,
     inspect_header: bool,
 ) -> CJournalIdentity {
-    unsafe {
-        pg_rs_call_out(index, CJournalIdentity::default(), |out, eb| {
-            run_ffi(eb, || {
-                *out = resolve_identity(&*heap, &*index, referenced_key, inspect_header)?;
-                Ok(())
-            })
-        })
-    }
+    jrnl_call(index, CJournalIdentity::default(), || resolve_identity(heap, index, referenced_key, inspect_header))
 }
 pub unsafe extern "C" fn sift_f2_journal_bind_lock(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     referenced_key: i16,
     context: *const c_char,
 ) -> CJournalIdentity {
-    unsafe {
-        pg_rs_call_out(index, CJournalIdentity::default(), |out, eb| {
-            run_ffi(eb, || {
-                let ctx =
-                    if context.is_null() { "journal" } else { CStr::from_ptr(context).to_str().unwrap_or("journal") };
-                *out = bind_lock_identity(&*heap, &*index, referenced_key, ctx)?;
-                Ok(())
-            })
-        })
-    }
+    jrnl_call(index, CJournalIdentity::default(), || {
+        let ctx = if context.is_null() {
+            "journal"
+        } else {
+            unsafe { CStr::from_ptr(context) }.to_str().unwrap_or("journal")
+        };
+        bind_lock_identity(heap, index, referenced_key, ctx)
+    })
 }
-pub unsafe extern "C" fn sift_f2_journal_key(heap: *mut HostRel, index: *mut HostRel, key: *mut i16) -> u32 {
-    unsafe {
-        pg_rs_call_out(index, 0u32, |out, eb| {
-            run_ffi(eb, || {
-                let id = resolve_identity(&*heap, &*index, 0, true)?;
-                if id.status == SIFT_JID_OK {
-                    *key = id.attnum;
-                    *out = id.unique_oid;
-                } else {
-                    *key = 0;
-                    *out = 0;
-                }
-                Ok(())
-            })
-        })
-    }
+pub extern "C" fn sift_f2_journal_key(heap: &HostRel, index: &HostRel, key: &mut i16) -> u32 {
+    jrnl_call(index, 0u32, || {
+        let id = resolve_identity(heap, index, 0, true)?;
+        if id.status == SIFT_JID_OK {
+            *key = id.attnum;
+            Ok(id.unique_oid)
+        } else {
+            *key = 0;
+            Ok(0)
+        }
+    })
 }
 unsafe extern "C" {
     fn sift_jrnl_explicit(index: *mut sift_abi::HostRel) -> i16;

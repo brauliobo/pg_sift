@@ -221,7 +221,6 @@
 2	fn	add_granule
 4	fn	add_piece
 2	fn	address
-9	fn	agg_class
 5	fn	anchor_sane
 9	fn	build_lineage
 19	fn	c_part_to_derived
@@ -234,7 +233,6 @@
 5	fn	col_f8_key
 3	fn	col_meta_size
 9	fn	col_op_of
-8	fn	collect_index_oids
 12	fn	compact_gran_pack
 9	fn	cost_clamp
 4	fn	count_carried_rows
@@ -286,16 +284,16 @@
 6	fn	mark_swept
 12	fn	merge_rows
 4	fn	meta_pool_drain
+5	fn	mf_read_parts
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
 7	fn	new
-9	fn	new
 11	fn	next_run
 7	fn	note_min
 5	fn	p1_int_seen_add
 4	fn	page_block
 3	fn	page_mut
-4	fn	pairs_unchanged
+9	fn	pairs_unchanged
 7	fn	par_est_work
 7	fn	part_buf_append
 5	fn	part_buf_free
@@ -353,7 +351,7 @@
 7	fn	sift_cdi_schema_parent
 14	fn	sift_cf_cc_filter
 2	fn	sift_cfilt_stat_set_hook
-12	fn	sift_col_delta_chain_read_pruned
+13	fn	sift_col_delta_chain_read_pruned
 11	fn	sift_col_meta_init_fork
 6	fn	sift_compact_candidates
 16	fn	sift_compact_plan_cut
@@ -367,12 +365,11 @@
 8	fn	sift_f2_gbuf_hold
 11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
-9	fn	sift_f2_journal_ready
-16	fn	sift_f2_journal_unaffected
+11	fn	sift_f2_journal_added
 9	fn	sift_f2_jsonb_float8_paths_bounded
 9	fn	sift_f2_jsonb_paths_exact
 14	fn	sift_f2_maint_wake
-13	fn	sift_f2_par_plan_stream
+12	fn	sift_f2_par_plan_stream
 16	fn	sift_f2_part_cfilt
 9	fn	sift_f2_pin_daymask
 11	fn	sift_f2_pin_tidx
@@ -392,7 +389,7 @@
 4	fn	sift_f2i_pg_emit_buffer_try
 4	fn	sift_f2i_pg_maintain_acl_and_lock_try
 14	fn	sift_f2s3_chk_key_val_try
-12	fn	sift_f2s3_jrnl_ops_inserted_rows
+8	fn	sift_f2s3_jrnl_ops_inserted_rows
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64
@@ -400,7 +397,6 @@
 22	fn	sift_granule_point_f8_a
 22	fn	sift_granule_point_ints_a
 20	fn	sift_granule_point_strs_a
-13	fn	sift_heap_probe_ended
 14	fn	sift_l0_slab_flush_at
 8	fn	sift_l0_slab_rows
 4	fn	sift_lookup_raw_skip_granule
@@ -476,12 +472,12 @@
 11	fn	trim_slab
 3	fn	tv_tail_seq
 9	fn	u32_to_vis
-20	fn	unaffected_impl
 18	fn	unlocked
 8	fn	varint_size
 9	fn	vec_cell_size
 3	fn	view
 7	fn	view_mut
+9	fn	walk_edits_rust
 5	fn	watch_transactions
 10	fn	why_to_u8
 4	fn	window_forget
@@ -506,10 +502,7 @@
 7	struct	CF2Unit
 5	struct	CGbufPinSlot
 6	struct	CInspectRelation
-32	struct	CInspectSpace
 10	struct	CJrnlRelMeta
-8	struct	CKeyPred
-5	struct	CKeySpec
 5	struct	CL0HeapRef
 6	struct	CListLookupSource
 12	struct	CLookupRawHdr
@@ -623,8 +616,6 @@
 7	struct	SiftDropResult
 8	struct	SiftGranDepsBuf
 10	struct	SiftKeyPlanC
-7	struct	SiftKeyPredC
-7	struct	SiftKeyValC
 7	struct	SiftMStatsC
 7	struct	SiftMarkRangeC
 8	struct	SiftOptStreamCacheC
@@ -852,6 +843,8 @@
 1	text	missing remapped granule
 1	text	missing sealed paths cx
 1	text	missing store part pin
+1	text	missing vacuum dirty set
+1	text	missing vacuum dirty set
 1	text	non-null enum counts without a bucketed enum cube
 1	text	olumn \"%\" has a type of no quantile sketch
 1	text	olumn \"%\" of \"%\" allows NULL

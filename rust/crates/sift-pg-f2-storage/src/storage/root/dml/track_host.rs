@@ -458,12 +458,12 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2r_sql_rs(
+pub extern "C" fn sift_f2r_sql_rs(
     id: c_int,
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut usize,
-    isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    fcinfo: &sift_abi::HostCallInfo,
+    out: &mut usize,
+    isnull: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _ = fcinfo;
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 2 => {
                     let c = sift_pg_base::guard::host_out(leaf::RootTestInitHash::default(), |output, eb| {
-                        leaf::f2r_test_init_hash(fcinfo, output, eb)
+                        leaf::f2r_test_init_hash(fcinfo.as_ptr(), output, eb)
                     })?;
                     let idx = c.idx;
                     let init_hash = c.hash;
@@ -484,18 +484,18 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 }
                 #[cfg(feature = "testing")]
                 3 => {
-                    let c = leaf::f2r_test_reset(fcinfo);
+                    let c = leaf::f2r_test_reset(fcinfo.as_ptr());
                     let mut d = 0u64;
                     let mut l = 0u64;
                     sift_f2s3_write_cells_take_rs(c, &mut d, &mut l);
                     use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::i64(d as i64), F2eField::i64(l as i64)];
-                    *out = emit_fields(&*fcinfo, false, &fs)?;
+                    *out = emit_fields(fcinfo, false, &fs)?;
                 }
                 #[cfg(feature = "testing")]
                 4 | 5 => {
                     let c = sift_pg_base::guard::host_out(leaf::RootTestSeal::default(), |output, eb| {
-                        leaf::f2r_test_seal(fcinfo, id == 5, output, eb)
+                        leaf::f2r_test_seal(fcinfo.as_ptr(), id == 5, output, eb)
                     })?;
                     if c.is_null {
                         *isnull = true;
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 6 => {
                     let c = sift_pg_base::guard::host_out(leaf::RootTestTrackXid::default(), |output, eb| {
-                        leaf::f2r_test_track_xid(fcinfo, output, eb)
+                        leaf::f2r_test_track_xid(fcinfo.as_ptr(), output, eb)
                     })?;
                     let idx = c.idx;
                     let heap = c.heap;
@@ -539,7 +539,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let h = matches!(heard, Some((0, _)));
                     use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                     let fs = [F2eField::xid(m.track_xid), F2eField::bool(h)];
-                    *out = emit_fields(&*fcinfo, false, &fs)?;
+                    *out = emit_fields(fcinfo, false, &fs)?;
                 }
                 _ => {}
             }

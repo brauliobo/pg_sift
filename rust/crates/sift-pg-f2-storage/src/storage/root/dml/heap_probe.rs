@@ -75,22 +75,24 @@ use crate::storage::root::dml::prims::{
 pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
     entries: *const ProbeEntryC,
     n: c_int,
-    pos_inout: *mut c_int,
-    start_out: *mut c_int,
-    count_out: *mut c_int,
+    pos_inout: &mut c_int,
+    start_out: Option<&mut c_int>,
+    count_out: Option<&mut c_int>,
 ) -> u32 {
-    unsafe {
-        let len = usize::try_from(n).unwrap_or(0);
-        let sl = opt_slice(entries, len);
-        let pos = usize::try_from(*pos_inout).unwrap_or(len);
-        if let Some((blk, start, count)) = probe_stream_next_span(sl, pos) {
-            *pos_inout = (start + count) as i32;
-            sift_pg_base::guard::write_opt(start_out, start as i32);
-            sift_pg_base::guard::write_opt(count_out, count as i32);
-            blk
-        } else {
-            INVALID_BLOCK_NUMBER
+    let len = usize::try_from(n).unwrap_or(0);
+    let sl = unsafe { opt_slice(entries, len) };
+    let pos = usize::try_from(*pos_inout).unwrap_or(len);
+    if let Some((blk, start, count)) = probe_stream_next_span(sl, pos) {
+        *pos_inout = (start + count) as i32;
+        if let Some(s) = start_out {
+            *s = start as i32;
         }
+        if let Some(c) = count_out {
+            *c = count as i32;
+        }
+        blk
+    } else {
+        INVALID_BLOCK_NUMBER
     }
 }
 pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(

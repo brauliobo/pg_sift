@@ -98,23 +98,23 @@ use crate::storage::root::dml::prims::{
     sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
 };
 pub unsafe extern "C" fn sift_f2_aminsert(
-    index: *mut HostRel,
+    index: &HostRel,
     values: *mut c_void,
     isnull: *mut bool,
     heap_tid: *mut c_void,
-    heap: *mut HostRel,
+    heap: &HostRel,
     check_unique: c_int,
     index_unchanged: bool,
     index_info: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
+        pg_rs_call_out(index.as_ptr(), false, |out, eb| {
             sift_f2s3_wr_aminsert_try(
-                index,
+                index.as_ptr(),
                 values.cast(),
                 isnull,
                 heap_tid.cast(),
-                heap,
+                heap.as_ptr(),
                 check_unique,
                 index_unchanged,
                 index_info.cast(),
@@ -221,8 +221,8 @@ pub(crate) fn track_probe_heap_try(rel: &HostRel, heap: &HostRel) -> Result<(), 
     res
 }
 pub unsafe extern "C" fn sift_f2_ambulkdelete(
-    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
-    stats: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
+    info: &mut sift_pg_sys::pg::IndexVacuumInfo,
+    stats: Option<&mut sift_pg_sys::pg::IndexBulkDeleteResult>,
     callback: *const c_void,
     callback_state: *mut c_void,
 ) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
@@ -232,13 +232,13 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
                 function: callback,
                 argument: callback_state,
             });
-            *out = sift_f2s3_wr_ambulkdelete_try(&mut *info, stats.as_mut(), cb)?;
+            *out = sift_f2s3_wr_ambulkdelete_try(info, stats, cb)?;
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
-    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
+    info: &mut sift_pg_sys::pg::IndexVacuumInfo,
     stats: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
 ) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
     unsafe { pg_global::call_out(ptr::null_mut(), |out, eb| sift_f2s3_wr_amvacuumcleanup_try(info, stats, out, eb)) }

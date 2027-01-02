@@ -89,21 +89,17 @@ pub(super) use crate::storage::root::dml::write_host::wr_ambulkdelete_rs as sift
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    which: c_int,
-    reset: bool,
-) -> usize {
+pub extern "C" fn sift_f2s3_test_stats_sql_rs(fcinfo: &sift_abi::HostCallInfo, which: c_int, reset: bool) -> usize {
     unsafe {
         pg_global::call_out(0usize, |out, eb| {
             crate::guard::run_ffi(eb, || {
                 use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
                 if which == 0 {
                     let fields = super::heap_probe::sift_f2s3_probe_stats_rs(reset).map(F2eField::i64);
-                    *out = emit_fields(&*fcinfo, false, &fields)?;
+                    *out = emit_fields(fcinfo, false, &fields)?;
                 } else {
                     let fields = super::write::sift_f2s3_vac_stats_rs(reset).map(F2eField::i64);
-                    *out = emit_fields(&*fcinfo, false, &fields)?;
+                    *out = emit_fields(fcinfo, false, &fields)?;
                 }
                 Ok(())
             })

@@ -48,30 +48,23 @@ pub(crate) fn jrnl_test_add_rs(tag: c_int, delta: u64) {
     }
 }
 pub extern "C" fn sift_f2s3_jrnl_test_read_rs(which: c_int, reset: bool) -> i64 {
-    let val = match which {
-        0 => {
-            if reset {
-                JRNL_TEST_SLOT_PROBES.swap(0, Ordering::Relaxed)
-            } else {
-                JRNL_TEST_SLOT_PROBES.load(Ordering::Relaxed)
-            }
+    let val = if which == 0 {
+        if reset {
+            JRNL_TEST_SLOT_PROBES.swap(0, Ordering::Relaxed)
+        } else {
+            JRNL_TEST_SLOT_PROBES.load(Ordering::Relaxed)
         }
-        1 => {
-            let v = JL_TEST_HEAP_FETCHES.load(Ordering::Relaxed);
-            if reset {
-                JL_TEST_HEAP_FETCHES.store(0, Ordering::Relaxed);
-                JL_TEST_MAP_HASHES.store(0, Ordering::Relaxed);
-            }
-            v
+    } else {
+        let v = if which == 1 {
+            JL_TEST_HEAP_FETCHES.load(Ordering::Relaxed)
+        } else {
+            JL_TEST_MAP_HASHES.load(Ordering::Relaxed)
+        };
+        if reset {
+            JL_TEST_HEAP_FETCHES.store(0, Ordering::Relaxed);
+            JL_TEST_MAP_HASHES.store(0, Ordering::Relaxed);
         }
-        _ => {
-            let v = JL_TEST_MAP_HASHES.load(Ordering::Relaxed);
-            if reset {
-                JL_TEST_HEAP_FETCHES.store(0, Ordering::Relaxed);
-                JL_TEST_MAP_HASHES.store(0, Ordering::Relaxed);
-            }
-            v
-        }
+        v
     };
     val as i64
 }
@@ -197,30 +190,29 @@ impl JrnlShmView {
         slot.seq.store(seq + 2, Ordering::Release);
     }
 }
+fn take_c_vec<T: Copy>(
+    fill: impl FnOnce(*mut *mut T, *mut usize, *mut SiftErrBuf) -> SiftStatus,
+) -> Result<Vec<T>, sift_host::SiftError> {
+    let (mut ptr_out, mut count) = (ptr::null_mut(), 0);
+    unsafe {
+        sift_pg_base::host_result!(fill(&mut ptr_out, &mut count))?;
+        let list = opt_slice(ptr_out, count).to_vec();
+        sift_pg_base::guard::free_opt(ptr_out);
+        Ok(list)
+    }
+}
 fn collect_depend_edges(
     objid: u32,
     dependents: bool,
     consumer_heap: u32,
 ) -> Result<Vec<CDependEdge>, sift_host::SiftError> {
-    let (mut edges, mut count) = (ptr::null_mut(), 0);
-    unsafe {
-        sift_pg_base::host_result!(sift_jrnl_edges(objid, dependents, consumer_heap, &mut edges, &mut count))?;
-        let list = opt_slice(edges, count).to_vec();
-        sift_pg_base::guard::free_opt(edges);
-        Ok(list)
-    }
+    take_c_vec(|out, count, eb| unsafe { sift_jrnl_edges(objid, dependents, consumer_heap, out, count, eb) })
 }
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_jrnl_has_consumer(origin, heap_oid, output, eb) })
 }
 pub(crate) fn collect_index_oids(heap: &HostRel) -> Result<Vec<u32>, sift_host::SiftError> {
-    let (mut oids, mut count) = (ptr::null_mut(), 0);
-    unsafe {
-        sift_pg_base::host_result!(sift_jrnl_index_oids(heap.as_ptr(), &mut oids, &mut count))?;
-        let list = opt_slice(oids, count).to_vec();
-        sift_pg_base::guard::free_opt(oids);
-        Ok(list)
-    }
+    take_c_vec(|out, count, eb| unsafe { sift_jrnl_index_oids(heap.as_ptr(), out, count, eb) })
 }
 pub fn sift_f2s3_jrnl_sole_unique_cands_try(heap: &HostRel) -> Result<Vec<(i16, u32)>, sift_host::SiftError> {
     let mut cands = Vec::new();

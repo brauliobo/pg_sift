@@ -256,23 +256,22 @@ fn journal_added_inner(
     Ok(())
 }
 pub unsafe extern "C" fn sift_f2_journal_added(
-    index: *mut HostRel,
-    heap: *mut HostRel,
+    index: &HostRel,
+    heap: &HostRel,
     values: *const u64,
     isnull: *const bool,
-    heap_tid: *const sift_abi::ffi::CItemPointerData,
+    heap_tid: &sift_abi::ffi::CItemPointerData,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call(index.as_ptr(), |eb| {
             run_ffi(eb, || {
-                let index = &*index;
                 let columns = index.column_count();
                 let row = JournalRow::index(
                     index,
                     sift_pg_base::guard::opt_slice(values.cast(), columns),
                     sift_pg_base::guard::opt_slice(isnull, columns),
                 )?;
-                journal_added_inner(index, &*heap, row, &*heap_tid)
+                journal_added_inner(index, heap, row, heap_tid)
             })
         });
     }
