@@ -184,10 +184,6 @@ SiftStatus sift_vx_constant(const Node *expr, bool *found, Datum *value, bool *i
 	}
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_vx_nth(const List *list, int64 index, void **item) {
-	*item = list_nth(list, index);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_vx_when(const List *list, int64 index, Expr **expr, Expr **result) {
 	const CaseWhen *arm = list_nth(list, index);
 	*expr = arm->expr;
@@ -281,10 +277,6 @@ SiftStatus sift_vx_literal(const Node *expr, int64 mode, int64 *kind, uint64 *ty
 			}
 		}
 	); }
-SiftStatus sift_vx_length(const List *list, int64 *count) {
-	*count = list_length(list);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_vx_add(SiftInSet *set, Datum value, int64 scale, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_in_set_add_numeric(set, value, scale)); }
 SiftStatus sift_vx_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVec *cols, const SiftVexprMaskIn *masks, uint64 *mask, uint64 count, uint64 *result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const SiftVexprIn in = {.cols = cols, .masks = masks};
