@@ -427,17 +427,6 @@ pub const fn unwrap_date_trunc_bound(
     DateTruncUnwrap { ok: true, lo_val: bound, lo_strat: out_strat | tz_flag, has_hi: false, hi_val: 0, hi_strat: 0 }
 }
 
-/// Evaluates a deserialized date/timestamp range into half-open `[lo, hi)` bounds.
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
-pub struct RangeBoundsEval {
-    pub ok: bool,
-    pub is_empty: bool,
-    pub lo: i64,
-    pub lo_strat: i32,
-    pub hi: i64,
-    pub hi_strat: i32,
-}
-
 /// Extracted bound constant for `windows_whole_units`.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
 pub struct WindowBoundItem {

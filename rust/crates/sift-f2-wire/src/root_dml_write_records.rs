@@ -17,15 +17,3 @@ pub struct WriteGlobals {
     pub cic_scope_validating: bool,
     pub cic_scope_deferred_slabs: bool,
 }
-
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CVacStatsOut {
-    pub parts_clean_skipped: i64,
-    pub parts_sparse_probed: i64,
-    pub parts_tid_scanned: i64,
-    pub granules_clean_skipped: i64,
-    pub granules_tid_scanned: i64,
-    pub sparse_hash_probes: i64,
-    pub slab_rows_offered: i64,
-}

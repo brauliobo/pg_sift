@@ -11,16 +11,3 @@ pub struct ProbeStatsAccum {
     pub dead_found: u64,
     pub vm_cache_overflow_skips: u64,
 }
-
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CProbeStatsOut {
-    pub vm_pages_read: i64,
-    pub heap_pages_read: i64,
-    pub batches: i64,
-    pub tids_offered: i64,
-    pub tids_vm_skipped: i64,
-    pub tids_probed: i64,
-    pub dead_found: i64,
-    pub vm_cache_overflow_skips: i64,
-}

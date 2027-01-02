@@ -15,23 +15,23 @@ pub fn is_one_row_shape(q_flags: u64, has_volatile: bool) -> bool {
         && !has_volatile
 }
 
+pub(crate) const QF_SIMPLE_SUBQ_BAD: u64 = QF_HAS_AGGS
+    | QF_WINDOW
+    | QF_TARGET_SRFS
+    | QF_SUBLINKS
+    | QF_GROUP
+    | QF_HAVING
+    | QF_DISTINCT
+    | QF_OFFSET
+    | QF_SETOP
+    | QF_CTES;
+
 /// Structural shape check for `fromless_row`.
 pub fn is_fromless_row(is_subquery: bool, one_row: bool, s_flags: u64, quals_may_raise: bool) -> bool {
     is_subquery
         && one_row
         && (s_flags & (QF_RTABLE_EMPTY | QF_FROM_EMPTY)) == (QF_RTABLE_EMPTY | QF_FROM_EMPTY)
-        && (s_flags
-            & (QF_HAS_AGGS
-                | QF_WINDOW
-                | QF_TARGET_SRFS
-                | QF_SUBLINKS
-                | QF_GROUP
-                | QF_HAVING
-                | QF_DISTINCT
-                | QF_OFFSET
-                | QF_SETOP
-                | QF_CTES))
-            == 0
+        && (s_flags & QF_SIMPLE_SUBQ_BAD) == 0
         && !quals_may_raise
 }
 
@@ -42,21 +42,7 @@ pub fn is_function_rows(is_function: bool, is_subquery: bool, s_flags: u64) -> b
     }
     is_subquery
         && (s_flags & (QF_RTABLE_ONE | QF_FROM_ONE | QF_FROM_ONE_FN)) == (QF_RTABLE_ONE | QF_FROM_ONE | QF_FROM_ONE_FN)
-        && (s_flags
-            & (QF_JT_QUALS
-                | QF_HAS_AGGS
-                | QF_WINDOW
-                | QF_TARGET_SRFS
-                | QF_SUBLINKS
-                | QF_GROUP
-                | QF_HAVING
-                | QF_DISTINCT
-                | QF_SORT
-                | QF_LIMIT
-                | QF_OFFSET
-                | QF_SETOP
-                | QF_CTES))
-            == 0
+        && (s_flags & (QF_SIMPLE_SUBQ_BAD | QF_JT_QUALS | QF_SORT | QF_LIMIT)) == 0
 }
 
 /// Structural shape check for `raising_lookup` (before checking targetList).

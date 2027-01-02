@@ -109,6 +109,15 @@ pub struct ProbedChainPlan {
     pub scan_idx: usize,
 }
 
+fn chain_passthrough_ok(n: &LazyChainNode, allow_memoize: bool) -> bool {
+    match n.tag {
+        LPN_RESULT => (n.flags & LPF_RES_CONST_QUAL) == 0,
+        LPN_SUBQUERY_SCAN => true,
+        LPN_MEMOIZE => allow_memoize,
+        _ => false,
+    }
+}
+
 /// Walks a probed lateral `PlanState` chain and returns `(join, limit, sort, scan)`.
 pub fn classify_probed_chain(nodes: &[LazyChainNode]) -> Option<ProbedChainPlan> {
     let mut join_idx: Option<usize> = None;
@@ -123,30 +132,12 @@ pub fn classify_probed_chain(nodes: &[LazyChainNode]) -> Option<ProbedChainPlan>
             return None;
         }
         match n.tag {
-            LPN_NEST_LOOP => {
-                if join_idx.is_some() || (n.flags & LPF_NL_INNER_NO_JQUAL) == 0 {
-                    return None;
-                }
-                join_idx = Some(i);
+            LPN_NEST_LOOP if join_idx.is_none() && (n.flags & LPF_NL_INNER_NO_JQUAL) != 0 => join_idx = Some(i),
+            LPN_LIMIT if join_idx.is_some() && limit_idx.is_none() && (n.flags & LPF_LIMIT_ONE) != 0 => {
+                limit_idx = Some(i)
             }
-            LPN_LIMIT => {
-                if join_idx.is_none() || limit_idx.is_some() || (n.flags & LPF_LIMIT_ONE) == 0 {
-                    return None;
-                }
-                limit_idx = Some(i);
-            }
-            LPN_SORT => {
-                if join_idx.is_none() || limit_idx.is_none() || sort_idx >= 0 {
-                    return None;
-                }
-                sort_idx = i as i32;
-            }
-            LPN_RESULT => {
-                if (n.flags & LPF_RES_CONST_QUAL) != 0 {
-                    return None;
-                }
-            }
-            LPN_MEMOIZE | LPN_SUBQUERY_SCAN => {}
+            LPN_SORT if join_idx.is_some() && limit_idx.is_some() && sort_idx < 0 => sort_idx = i as i32,
+            _ if chain_passthrough_ok(n, true) => {}
             _ => return None,
         }
     }
@@ -177,24 +168,9 @@ pub fn classify_unprobed_chain(nodes: &[LazyChainNode], first_row: bool) -> Opti
             return None;
         }
         match n.tag {
-            LPN_UNIQUE => {
-                if uniq_idx >= 0 {
-                    return None;
-                }
-                uniq_idx = i as i32;
-            }
-            LPN_SORT => {
-                if sort_idx >= 0 {
-                    return None;
-                }
-                sort_idx = i as i32;
-            }
-            LPN_SUBQUERY_SCAN => {}
-            LPN_RESULT => {
-                if (n.flags & LPF_RES_CONST_QUAL) != 0 {
-                    return None;
-                }
-            }
+            LPN_UNIQUE if uniq_idx < 0 => uniq_idx = i as i32,
+            LPN_SORT if sort_idx < 0 => sort_idx = i as i32,
+            _ if chain_passthrough_ok(n, false) => {}
             _ => return None,
         }
     }

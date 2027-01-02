@@ -418,6 +418,49 @@ pub(crate) fn grouped_pays(keys: &[u64], tf: &[u8], fmt11: bool, ctype: Containe
     (grouped_pays_ratio(gbytes, lbytes), ng, nrows, ntf)
 }
 
+fn postw_flags_and_side(
+    (n, nnib, nesc): (u64, u32, u32),
+    (ng, nrows, ntf_ckpts): (u32, u32, u32),
+    (fmt64, fmt11): (bool, bool),
+) -> (u8, u64, u64, u64) {
+    let mut flags = if nnib == 0 { SIFT_TERM_ALL_TF1 } else { 0 };
+    let nbmw = if fmt64 && n >= SIFT_BMW128_SIZE as u64 {
+        flags |= SIFT_TERM_BMW128;
+        n.div_ceil(SIFT_BMW128_SIZE as u64)
+    } else {
+        0
+    };
+    if fmt11 {
+        flags |= SIFT_TERM_FMT11;
+    }
+    let tf_side = if nnib > 0 { n.div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc) } else { 0 };
+    let base_side = nbmw * 4 + tf_side;
+    let mut gbytes = u64::from(ng) * 12 + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64);
+    if fmt11 && ng > 0 {
+        let nwin = u64::from(ng).div_ceil(SIFT_POST_WINDOW as u64);
+        gbytes += 8 + nwin * 8 + u64::from(ntf_ckpts) * 24;
+    }
+    (flags, nbmw, base_side, gbytes)
+}
+
+fn postw_add_pos(
+    n: u64,
+    (haspos, posblk, fmt64): (bool, bool, bool),
+    poslen: u64,
+    total: &mut u64,
+    flags: &mut u8,
+) -> (u64, u64) {
+    if !haspos {
+        return (0, 0);
+    }
+    let posoff = *total;
+    let ckpt_sz: u64 = if fmt64 { 8 } else { 4 };
+    let nck = n.div_ceil(SIFT_POS_EVERY) * ckpt_sz;
+    *total += nck + poslen;
+    *flags |= SIFT_TERM_POS | if posblk { SIFT_TERM_POS2 } else { 0 } | if fmt64 { SIFT_TERM_POS64 } else { 0 };
+    (posoff, nck)
+}
+
 /// Computes the exact layout plan for in-memory `postw_encode`.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
@@ -435,7 +478,6 @@ pub fn plan_encode(
     poslen: u64,
 ) -> PostwEncodePlan {
     let n = keys.len() as u32;
-    let mut flags = if nnib == 0 { SIFT_TERM_ALL_TF1 } else { 0 };
     let (mut ng, mut nrows, mut ntf_ckpts) = (0u32, 0u32, 0u32);
     let is_grouped = if n >= grouped_min {
         let (pays, g, r, c) = grouped_pays(keys, tf, fmt11, ctype);
@@ -451,6 +493,8 @@ pub fn plan_encode(
         false
     };
     let is_list = !is_grouped;
+    let (mut flags, nbmw, base_side, gbytes) =
+        postw_flags_and_side((u64::from(n), nnib, nesc), (ng, nrows, ntf_ckpts), (fmt64, fmt11));
     if is_list {
         flags |= SIFT_TERM_SPARSE;
     }
@@ -468,28 +512,10 @@ pub fn plan_encode(
         poff64 = true;
         clen = encode_blob_size(keys, None, &opts) as u64;
     }
-    if fmt64 && (n as usize) >= SIFT_BMW128_SIZE {
-        flags |= SIFT_TERM_BMW128;
-    }
-    if fmt11 {
-        flags |= SIFT_TERM_FMT11;
-    }
-    let nbmw = if (flags & SIFT_TERM_BMW128) != 0 { u64::from(n).div_ceil(SIFT_BMW128_SIZE as u64) } else { 0 };
-    let ckpt_sz: u64 = if fmt64 { 8 } else { 4 };
-    let nwin = if fmt11 && ng > 0 { u64::from(ng).div_ceil(SIFT_POST_WINDOW as u64) } else { 0 };
     let nlr = if fmt11 && is_list { list_restart_count(n) as u64 } else { 0 };
-    let fmt11_side = if ng > 0 && fmt11 { 8 + nwin * 8 + u64::from(ntf_ckpts) * 24 } else { nlr * 24 };
-    let tf_side = if nnib > 0 { u64::from(n).div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc) } else { 0 };
-    let side = fmt11_side + u64::from(ng) * 12 + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64) + nbmw * 4 + tf_side;
+    let side = base_side + gbytes + nlr * 24;
     let mut total = if side > 0 { align4(clen) + side } else { clen };
-    let mut posoff = 0u64;
-    let mut nck = 0u64;
-    if haspos {
-        posoff = total;
-        nck = u64::from(n).div_ceil(SIFT_POS_EVERY) * ckpt_sz;
-        total += nck + poslen;
-        flags |= SIFT_TERM_POS | if posblk { SIFT_TERM_POS2 } else { 0 } | if fmt64 { SIFT_TERM_POS64 } else { 0 };
-    }
+    let (posoff, nck) = postw_add_pos(u64::from(n), (haspos, posblk, fmt64), poslen, &mut total, &mut flags);
     PostwEncodePlan { ng, nrows, ntf_ckpts, nlr, nbmw, nck, clen, side, total, posoff, flags, is_list, poff64 }
 }
 
@@ -647,22 +673,8 @@ pub(crate) fn plan_spool_end(
     let super::postw_driver::TermSpoolState { nstaged: n, ng, nrows, ntf_ckpts, nnib, nesc, .. } = *spool;
     let super::postw_driver::PostwDriver { grouped_min, fmt64, fmt11, haspos, posblk, .. } = *writer;
     let poslen = writer.poslen as u64;
-    let mut flags = if nnib == 0 { SIFT_TERM_ALL_TF1 } else { 0 };
-    let nbmw = if fmt64 && n >= SIFT_BMW128_SIZE as u64 {
-        flags |= SIFT_TERM_BMW128;
-        n.div_ceil(SIFT_BMW128_SIZE as u64)
-    } else {
-        0
-    };
-    if fmt11 {
-        flags |= SIFT_TERM_FMT11;
-    }
-    let mut side = nbmw * 4 + if nnib > 0 { n.div_ceil(8) + u64::from(nnib).div_ceil(2) + u64::from(nesc) } else { 0 };
-    let mut gbytes = u64::from(ng) * 12 + u64::from(nrows) * (SIFT_BLKS_PER_SB as u64);
-    if fmt11 && ng > 0 {
-        let nwin = u64::from(ng).div_ceil(SIFT_POST_WINDOW as u64);
-        gbytes += 8 + nwin * 8 + u64::from(ntf_ckpts) * 24;
-    }
+    let (mut flags, nbmw, mut side, gbytes) =
+        postw_flags_and_side((n, nnib, nesc), (ng, nrows, ntf_ckpts), (fmt64, fmt11));
     let list = if n >= u64::from(grouped_min) {
         let lside = if fmt11 { (list_restart_count(n as u32) as u64) * 24 } else { 0 };
         lbytes != 0
@@ -679,17 +691,10 @@ pub(crate) fn plan_spool_end(
     }
     let nlr = if list && fmt11 { list_restart_count(n as u32) as u64 } else { 0 };
     let clen = if list { lbytes } else { crate::bitmap::grouped_table_bytes(ng, poff64) as u64 + npayload };
-    if nlr > 0 {
-        side += nlr * 24;
-    }
+    side += nlr * 24;
     let mut total = if list { if side > 0 { align4(clen) + side } else { clen } } else { align4(clen) + gbytes + side };
     let posoff = total;
-    if haspos {
-        let ckpt_sz: u64 = if fmt64 { 8 } else { 4 };
-        let nck = n.div_ceil(SIFT_POS_EVERY);
-        total += nck * ckpt_sz + poslen;
-        flags |= SIFT_TERM_POS | if posblk { SIFT_TERM_POS2 } else { 0 } | if fmt64 { SIFT_TERM_POS64 } else { 0 };
-    }
+    let _ = postw_add_pos(n, (haspos, posblk, fmt64), poslen, &mut total, &mut flags);
     PostwSpoolPlan { clen, side, gbytes, total, posoff, nbmw, nlr, flags, is_list: list, poff64 }
 }
 

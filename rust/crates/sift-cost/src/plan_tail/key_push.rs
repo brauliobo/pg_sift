@@ -9,31 +9,7 @@ pub(crate) const KP_EXT_ARRAY_SAOP: u32 = 2;
 pub(crate) const BMS_SINGLETON: u64 = 1;
 
 fn inner_items<H: PlanTailHost>(h: &H, n: u64, rtis: &mut Vec<u32>, quals: &mut Vec<u64>) -> Result<(), H::Error> {
-    match h.tag(n)? {
-        PT_TAG_RTREF => {
-            rtis.push(h.read_rtref(n)?[0] as u32);
-        }
-        PT_TAG_FROM => {
-            let f = h.read_from(n)?;
-            if f[1] != 0 {
-                quals.extend(h.list_collect(h.ands_implicit(f[1])?)?);
-            }
-            for item in h.list_collect(f[0])? {
-                inner_items(h, item, rtis, quals)?;
-            }
-        }
-        PT_TAG_JOIN => {
-            let j = h.read_join(n)?;
-            if j[0] == PT_JOIN_INNER {
-                if j[3] != 0 {
-                    quals.extend(h.list_collect(h.ands_implicit(j[3])?)?);
-                }
-                inner_items(h, j[1], rtis, quals)?;
-                inner_items(h, j[2], rtis, quals)?;
-            }
-        }
-        _ => {}
-    }
+    let _ = super::lineage::collect_inner_quals(h, n, Some(rtis), quals)?;
     Ok(())
 }
 

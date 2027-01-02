@@ -128,13 +128,23 @@ fn key_condition<H: PlanTailHost>(h: &H, cond: u64, init_key: u64) -> Result<Opt
     Ok(Some((norm, w.key)))
 }
 
-fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<bool, H::Error> {
+pub(crate) fn collect_inner_quals<H: PlanTailHost>(
+    h: &H,
+    jt: u64,
+    mut rtis: Option<&mut Vec<u32>>,
+    quals: &mut Vec<u64>,
+) -> Result<bool, H::Error> {
     match h.tag(jt)? {
-        PT_TAG_RTREF => Ok(true),
+        PT_TAG_RTREF => {
+            if let Some(out) = rtis {
+                out.push(h.read_rtref(jt)?[0] as u32);
+            }
+            Ok(true)
+        }
         PT_TAG_FROM => {
             let f = h.read_from(jt)?;
             for item in h.list_collect(f[0])? {
-                if !inner_quals(h, item, quals)? {
+                if !collect_inner_quals(h, item, rtis.as_deref_mut(), quals)? && rtis.is_none() {
                     return Ok(false);
                 }
             }
@@ -145,7 +155,15 @@ fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<
         }
         PT_TAG_JOIN => {
             let j = h.read_join(jt)?;
-            if j[0] != PT_JOIN_INNER || !inner_quals(h, j[1], quals)? || !inner_quals(h, j[2], quals)? {
+            if j[0] != PT_JOIN_INNER {
+                return Ok(false);
+            }
+            let ok_l = collect_inner_quals(h, j[1], rtis.as_deref_mut(), quals)?;
+            if !ok_l && rtis.is_none() {
+                return Ok(false);
+            }
+            let ok_r = collect_inner_quals(h, j[2], rtis.as_deref_mut(), quals)?;
+            if !ok_r && rtis.is_none() {
                 return Ok(false);
             }
             if j[3] != 0 {
@@ -155,6 +173,10 @@ fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<
         }
         _ => Ok(false),
     }
+}
+
+fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<bool, H::Error> {
+    collect_inner_quals(h, jt, None, quals)
 }
 
 fn equal_columns<H: PlanTailHost>(h: &H, same: &mut Vec<u64>, quals: &[u64]) -> Result<(), H::Error> {

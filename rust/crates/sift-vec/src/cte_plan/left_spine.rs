@@ -2,8 +2,8 @@
 //! qual, and lateral-after-body evaluators (`src/agg/plan/cte_read_left.c`).
 
 use crate::cte_plan::{
-    QF_CTES, QF_DISTINCT, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT,
-    QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_MOD_CTE, QF_OFFSET, QF_RLS, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
+    QF_DISTINCT, QF_FROM_ONE, QF_FROM_ONE_FN, QF_FROM_ONE_JOIN, QF_GROUP, QF_GSETS, QF_HAS_AGGS, QF_HAS_JT, QF_HAVING,
+    QF_JT_QUALS, QF_LIMIT, QF_MOD_CTE, QF_OFFSET, QF_RLS, QF_ROWMARKS, QF_SELECT, QF_SETOP, QF_SUBLINKS,
     QF_TARGET_SRFS, QF_WINDOW,
 };
 
@@ -146,22 +146,7 @@ pub fn lat_outer_query_ok(q_flags: u64, uncond_nonempty: bool, lat_rti: i32, nrt
 /// Query-shape gate for inner lateral subquery in `sift_cte_lateral_subq_after_body_ok`.
 pub fn lat_inner_subquery_ok(sub_flags: u64) -> bool {
     (sub_flags & QF_SELECT) != 0
-        && (sub_flags
-            & (QF_MOD_CTE
-                | QF_RLS
-                | QF_LIMIT
-                | QF_OFFSET
-                | QF_SETOP
-                | QF_CTES
-                | QF_ROWMARKS
-                | QF_HAS_AGGS
-                | QF_WINDOW
-                | QF_SUBLINKS
-                | QF_TARGET_SRFS
-                | QF_GROUP
-                | QF_GSETS
-                | QF_HAVING
-                | QF_DISTINCT))
+        && (sub_flags & (super::lateral::QF_SIMPLE_SUBQ_BAD | QF_MOD_CTE | QF_RLS | QF_LIMIT | QF_ROWMARKS | QF_GSETS))
             == 0
         && (sub_flags & (QF_HAS_JT | QF_FROM_ONE)) == (QF_HAS_JT | QF_FROM_ONE)
 }

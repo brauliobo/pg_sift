@@ -86,13 +86,6 @@ pub fn date_trunc_fixed_bin(unit: &str) -> Option<(i64, i64)> {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum StreamKeyWidth {
-    I16,
-    I32,
-    I64,
-}
-
 /// Classification of how to materialize a streaming aggregate slot into a PG `Datum`.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum StreamDatumPlan {

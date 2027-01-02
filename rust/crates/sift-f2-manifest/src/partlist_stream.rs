@@ -2,7 +2,6 @@
 //! state machine, and `PartDir` reader/writer planners (`#![forbid(unsafe_code)]`),
 //! replacing C state machines in `src/core/f2/manifest/{log,partlist,tree_io,manifest,part_edit}.c`.
 
-use core::cmp::Ordering;
 use core::ops::ControlFlow;
 use std::collections::{HashMap, HashSet};
 
@@ -13,7 +12,7 @@ use sift_f2_wire::caps::{
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_host::{BlockNo, SiftError};
 
-use crate::bounds::{BoundBytes, bound_cmp, bound_inf, bound_overlaps};
+use crate::bounds::BoundBytes;
 use crate::partdir::{
     dir_pack_count_from_page, format_partdir_interior, format_partdir_leaf, int_search, leaf_search,
     validate_partdir_page_buf,
@@ -561,67 +560,24 @@ fn visit_range(
     visit: EntryVisitor<'_>,
 ) -> Result<usize, SiftError> {
     let mut pages = 0usize;
-    let _ = visit_range_rec(blk, level, lo, hi, pack_only, read_page, visit, &mut pages)?;
+    let _ = crate::tree_tail::match_partdir_range(
+        blk.as_u32(),
+        level,
+        lo,
+        hi,
+        pack_only,
+        &mut |b, _lvl| {
+            let mut page = [0u8; BLCKSZ];
+            read_page(BlockNo::new(b), SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
+            pages += 1;
+            Ok(page)
+        },
+        &mut |e| {
+            visit(e)?;
+            Ok(false)
+        },
+    )?;
     Ok(pages)
-}
-
-fn visit_range_rec(
-    blk: BlockNo,
-    level: u16,
-    lo: Option<&BoundBytes>,
-    hi: Option<&BoundBytes>,
-    pack_only: bool,
-    read_page: PageReadFn<'_>,
-    visit: EntryVisitor<'_>,
-    pages: &mut usize,
-) -> Result<u32, SiftError> {
-    let mut page = [0u8; BLCKSZ];
-    read_page(blk, SiftPageType::PartDir, SIFT_PARTDIR_MAGIC, 0, 0, &mut page)?;
-    *pages += 1;
-    validate_partdir_page_buf(&page, blk, level)?;
-    let reader = PageReader::open(&page)?;
-    let hdr = SiftPartDirPageData::decode(reader.payload())?;
-    let count = if hdr.pack_count == 0 { dir_pack_count_from_page(&page)? } else { hdr.pack_count - 1 };
-    if level == 0 {
-        let entries = decode_dir_leaf(&page)?;
-        let start = lo.map_or(0, |k| leaf_search(&entries, k));
-        for e in &entries[start..] {
-            if let Some(h) = hi
-                && !bound_inf(h)
-                && bound_cmp(&e.key_lo, h) != Ordering::Less
-            {
-                break;
-            }
-            if (!pack_only || e.pack_count() > 0) && bound_overlaps(&e.key_lo, &e.key_hi, lo, hi) {
-                visit(e)?;
-            }
-        }
-    } else {
-        let keys = decode_dir_interior(&page)?;
-        let start = lo.map_or(0, |k| int_search(&keys, k));
-        for k in &keys[start..] {
-            if let Some(h) = hi
-                && !bound_inf(h)
-                && bound_cmp(&k.key_lo, h) != Ordering::Less
-            {
-                break;
-            }
-            if !pack_only || k.decoded_pack_count() > 0 {
-                let child_count =
-                    visit_range_rec(BlockNo::new(k.child_blk), level - 1, lo, hi, pack_only, read_page, visit, pages)?;
-                if k.pack_count >= SIFT_PACK_COUNT_BASE
-                    && k.decoded_pack_count() != child_count.min(SIFT_PACKED_MIN_BATCH)
-                {
-                    return Err(SiftError::corrupt_index(format!(
-                        "Block {}: the packing candidate count for partition directory block {} does not match its entries.",
-                        blk.as_u32(),
-                        k.child_blk
-                    )));
-                }
-            }
-        }
-    }
-    Ok(count)
 }
 
 /// Checks whether packing is due from the root `PDIR` page (`tree_io.c:sift_manifest_pack_due`).

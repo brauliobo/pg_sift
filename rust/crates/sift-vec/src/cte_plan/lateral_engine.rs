@@ -553,28 +553,49 @@ fn inline_mapping_at<H: LateralExt>(h: &mut H, stack: &[H::Node], at: H::Slot) -
     Ok(true)
 }
 
+fn walk_child_queries<H: LateralExt>(
+    h: &mut H,
+    q: H::Node,
+    (qi, qi2): (&sift_plan_ir::query::records::QueryHead<H::Node>, &sift_plan_ir::query::records::QueryTail<H::Node>),
+    (skip_setop_rtable, check_sublinks_flag, sublinks_in_tlist): (bool, bool, bool),
+    mut visit: impl FnMut(&mut H, H::Node) -> Result<(), H::Error>,
+) -> Result<(), H::Error> {
+    for cte in h.list_items(qi2.ctes)? {
+        let cq = h.ast().cte_fields(cte, H::Node::default())?.query;
+        if !cq.is_null() {
+            visit(h, cq)?;
+        }
+    }
+    if !skip_setop_rtable || qi2.setops.is_null() {
+        for rte in h.list_items(qi.rtable)? {
+            let ri = h.ast().rte_fields(rte)?;
+            if (ri.flags & 0xF) == RK_SUBQUERY
+                && (!skip_setop_rtable || (ri.flags & RF_SEC_BARRIER) == 0)
+                && !ri.payload.is_null()
+            {
+                visit(h, ri.payload)?;
+            }
+        }
+    }
+    if !check_sublinks_flag || (qi.flags & QF_SUBLINKS) != 0 {
+        let sls = h.collect_sublinks(q, sublinks_in_tlist)?;
+        for item in h.list_items(sls)? {
+            visit(h, item)?;
+        }
+        h.list_free(sls)?;
+    }
+    Ok(())
+}
+
 fn walk_mappings<H: LateralExt>(h: &mut H, stack: &mut Vec<H::Node>, q: H::Node) -> Result<bool, H::Error> {
     let mut found = false;
     stack.insert(0, q);
     let qi = h.qinfo(q)?;
     let qi2 = h.qinfo2(q)?;
-    for cte in h.list_items(qi2.ctes)? {
-        let cq = h.ast().cte_fields(cte, H::Node::default())?.query;
-        if !cq.is_null() {
-            found |= walk_mappings(h, stack, cq)?;
-        }
-    }
-    for rte in h.list_items(qi.rtable)? {
-        let ri = h.ast().rte_fields(rte)?;
-        if (ri.flags & 0xF) == RK_SUBQUERY && !ri.payload.is_null() {
-            found |= walk_mappings(h, stack, ri.payload)?;
-        }
-    }
-    let sls = h.collect_sublinks(q, false)?;
-    for item in h.list_items(sls)? {
-        found |= walk_mappings(h, stack, item)?;
-    }
-    h.list_free(sls)?;
+    walk_child_queries(h, q, (&qi, &qi2), (false, false, false), |h, child| {
+        found |= walk_mappings(h, stack, child)?;
+        Ok(())
+    })?;
     if is_joined_rows(qi.flags) && !qi.jointree.is_null() {
         let fl = h.ast().from_fields(qi.jointree)?.list;
         if h.list_len(fl)? == 1 {
@@ -764,25 +785,7 @@ pub fn run_drop_level<H: LateralExt>(h: &mut H, q: H::Node) -> Result<(), H::Err
     if (qi.flags & QF_SELECT) == 0 || (qi.flags & QF_ROWMARKS) != 0 {
         return Ok(());
     }
-    for item in h.list_items(qi2.ctes)? {
-        let cq = h.ast().cte_fields(item, H::Node::default())?.query;
-        run_drop_level(h, cq)?;
-    }
-    if qi2.setops.is_null() {
-        for item in h.list_items(qi.rtable)? {
-            let ri = h.ast().rte_fields(item)?;
-            if (ri.flags & 0xF) == RK_SUBQUERY && (ri.flags & RF_SEC_BARRIER) == 0 {
-                run_drop_level(h, ri.payload)?;
-            }
-        }
-    }
-    if (qi.flags & QF_SUBLINKS) != 0 {
-        let sls = h.collect_sublinks(q, true)?;
-        for item in h.list_items(sls)? {
-            run_drop_level(h, item)?;
-        }
-        h.list_free(sls)?;
-    }
+    walk_child_queries(h, q, (&qi, &qi2), (true, true, true), run_drop_level)?;
     let empty = BTreeSet::new();
     let _ = drop_in(h, q, qi.jointree, &empty)?;
     Ok(())

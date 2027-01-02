@@ -171,16 +171,21 @@ impl Rows {
         self.push_row(head, key, row).inspect_err(|_| self.truncate(len))
     }
 
+    fn push_head(&mut self, head: RowHead) -> Result<(), SiftError> {
+        self.tids.push(head.tid)?;
+        self.xmins.push(head.xmin)?;
+        self.cmins.push(head.cmin)?;
+        self.subxids.push(head.subxid)?;
+        Ok(())
+    }
+
     fn push_row(&mut self, head: RowHead, key: RowKey, row: &impl RowSource) -> Result<(), SiftError> {
         self.reserve(1)?;
         let layout = Rc::clone(&self.layout);
         for (at, group) in layout.groups().iter().enumerate() {
             self.reserve_elems(&group.members, self.elem_count(at) + row.cell(group.col).elem_count())?;
         }
-        self.tids.push(head.tid)?;
-        self.xmins.push(head.xmin)?;
-        self.cmins.push(head.cmin)?;
-        self.subxids.push(head.subxid)?;
+        self.push_head(head)?;
         self.keys.push(key)?;
         for &col in layout.top() {
             self.mem_bytes += self.columns[col].push(&mut self.arena, &row.cell(col))?;
@@ -207,11 +212,8 @@ impl Rows {
     fn append_columns(&mut self, heads: &[RowHead], source: &mut impl ColumnSource) -> Result<(), SiftError> {
         let first = self.len();
         self.reserve(heads.len())?;
-        for head in heads {
-            self.tids.push(head.tid)?;
-            self.xmins.push(head.xmin)?;
-            self.cmins.push(head.cmin)?;
-            self.subxids.push(head.subxid)?;
+        for &head in heads {
+            self.push_head(head)?;
         }
         let layout = Rc::clone(&self.layout);
         for &col in layout.top() {
