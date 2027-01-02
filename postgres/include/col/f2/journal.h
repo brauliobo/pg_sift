@@ -250,11 +250,6 @@ typedef struct SiftPreaggCdDigest
 } SiftPreaggCdDigest;
 extern SiftPreaggCdDigest sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom, const Bitmapset *inputs, const SiftF2Store *store);
 extern SiftGranuleStateSec *sift_preagg_cd_read(Relation index, const SiftDerivedRecord *record, const SiftPart *part);
-extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry,
-														 const SiftPartTailView *tail, uint64 version,
-														 uint64 part_gen, uint32 ngranules, uint32 g, Snapshot snap,
-														 uint64 att_bloom, const Bitmapset *inputs,
-														 const SiftF2Store *store, SiftPreaggCdDigest applied);
 struct SiftDerivedListBuild;
 #include "agg/engine.h"
 typedef struct SiftPreaggBindLayout

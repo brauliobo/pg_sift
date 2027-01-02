@@ -138,9 +138,6 @@ extern SiftStatus sift_agg_offset_value_try(ExprState *offset, ExprContext *ec, 
 extern void sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid);
 typedef struct SiftAggTopKRun SiftAggTopKRun;
 typedef struct SiftAggRowBatch SiftAggRowBatch;
-extern bool sift_agg_row_batch_next(SiftAggRowBatch *b, SiftAggRows *rows, const SiftAggSpec *spec,
-									SiftAggScanSrc *sources, const Datum *totals, const bool *totals_null,
-									const List *tlist, Snapshot snap, SiftAggScanStats *stats, TupleTableSlot *slot);
 #include "utils/snapshot.h"
 #include "agg/accumulator.h"
 #include "utils/tuplesort.h"

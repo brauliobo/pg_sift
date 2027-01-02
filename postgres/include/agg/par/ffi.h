@@ -266,8 +266,6 @@ typedef struct SiftAggPinCol
 	int			leaf;
 	bool		plain_int;
 } SiftAggPinCol;
-extern SiftAggPinRun *sift_agg_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
-									   const SiftAggPipe *pipe, const SiftAggPinCol *cols, int ncols);
 struct SiftAggAggPrice;
 typedef struct SiftAggParReader SiftAggParReader;
 typedef struct SiftAggParOwner

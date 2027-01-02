@@ -590,10 +590,6 @@ typedef int (*SiftBsRawCmp) (const uint8 *a, uint32 alen, uint64 ak0,
 #define sift_bsort_begin_raw ((SiftBlockSort *(*)(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe, SiftBsRawCmp cmp, void *cmp_arg)) sift_vtbl_agg_plan_host_pg[276])
 #define sift_bsort_put_raw ((void (*)(SiftBlockSort *s, uint64 k0, const void *data, uint32 len)) sift_vtbl_agg_plan_host_pg[284])
 #define sift_bsort_next_raw ((bool (*)(SiftBlockSort *s, const uint8 **out, uint32 *out_len)) sift_vtbl_agg_plan_host_pg[282])
-extern SiftBlockSort *sift_bsort_begin_tuple(MemoryContext parent, TupleDesc desc, int nkeys,
-											 const AttrNumber *attnos, const Oid *sortops,
-											 const Oid *collations, const bool *nulls_first,
-											 uint64 budget, int64 bound, bool random_access);
 #define sift_bsort_finish ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[279])
 #define sift_bsort_skip ((bool (*)(SiftBlockSort *s, int64 n)) sift_vtbl_agg_plan_host_pg[288])
 #define sift_bsort_rescan ((void (*)(SiftBlockSort *s)) sift_vtbl_agg_plan_host_pg[286])

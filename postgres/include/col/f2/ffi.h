@@ -151,13 +151,6 @@ typedef struct SiftPlanScopeMap
 } SiftPlanScopeMap;
 typedef struct SiftPlanPreagg SiftPlanPreagg;
 typedef void (*SiftSparseRecordFn) (void *arg, SiftPendDelRec rec);
-extern void sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
-								   const SiftCdRemapMap *rm, const uint64 *sparse_tids, int sparse_ntids,
-								   SiftPart **part_p, SiftGranuleDesc **dir_p, const SiftDvMask **masks_p,
-								   SiftSparseRecordFn record, void *arg);
-extern void sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftGranuleDesc *dir,
-									   const SiftDvMask *masks, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
-									   SiftSparseRecordFn record, void *arg, uint64 *probes_done);
 typedef struct SiftDaymaskHdr
 {
 	uint32		magic;

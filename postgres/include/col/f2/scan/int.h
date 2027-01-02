@@ -217,9 +217,6 @@ sift_f2_frontier_ready(const F2Scan *s)
 }
 typedef struct OrdRow OrdRow;
 typedef struct SiftOrdStream SiftOrdStream;
-extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema,
-						   const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver,
-						   SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
 #define ord_row_cmp ((int (*)(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b)) sift_vtbl_f2_agg_host[0])
 #include "access/skey.h"
 #include "nodes/execnodes.h"

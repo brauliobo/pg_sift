@@ -160,12 +160,6 @@ typedef enum SiftCteReaders
 	SIFT_CTE_READERS_UNION,
 	SIFT_CTE_READERS_DIMENSION
 } SiftCteReaders;
-extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte,
-										 struct HTAB *folded_cache, SiftCteReaders proof, int max_copies,
-										 int *copies_out, const List *safe_queries, bool force_where_raises,
-										 bool *serial_append_needed, bool *full_join_order_needed,
-										 List **mat_barriers_out, List **fence_rtes_out,
-										 List **deferred_fence_rtes_out);
 #define sift_agg_one_table ((bool (*)(const Query *s)) sift_vtbl_agg_plan_host_pg[161])
 #define SIFT_LATERAL_UNION_MAX_ARMS		64
 #define SIFT_LATERAL_UNION_MAX_DISTINCT	512

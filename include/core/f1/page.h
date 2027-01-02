@@ -417,10 +417,6 @@ typedef struct SiftF1VerifyOps
 	void		(*cleanup) (void *ctx);
 	int			seg_test_gate;
 } SiftF1VerifyOps;
-extern void sift_f1_verify_run(SiftCheck *ck, Relation index, bool heapallindexed,
-							   const SiftF1VerifyOps *ops, void *ctx,
-							   SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p,
-							   MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx);
 typedef void (*SiftExtentVisit) (void *arg, const char *what, uint64 gen, BlockNumber start, uint64 nblocks, bool pending);
 typedef bool (*SiftFreeListVisit) (BlockNumber blk, const SiftFreeListData *fl, void *arg);
 typedef struct SiftFreeStats

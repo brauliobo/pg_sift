@@ -46,9 +46,6 @@ typedef struct SiftAggPreagg SiftAggPreagg;
 struct SiftAggStarRun;
 struct SiftPlanSnapshot;
 struct SiftScopeRouter;
-extern const struct SiftPlanSnapshot *sift_agg_preagg_index_cover(SiftAggPreagg *pa, Relation heap, Relation index, Snapshot snap,
-														 const struct SiftScopeRouter *router,
-														 const ScanKeyData *keys, int nkeys, const uint64 **skip, int *nskip);
 #define sift_agg_preagg_try_granule ((bool (*)(void *arg, const SiftF2GranOffer *offer)) sift_vtbl_f2_agg_host[10])
 extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
 struct SiftUnEmit;

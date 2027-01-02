@@ -160,8 +160,6 @@ extern Datum sift_upgrade_table(PG_FUNCTION_ARGS);
 #include "storage/buf.h"
 extern void sift_col_delta_ops_make(SiftColDeltaOps *ops, void *ctx, bool (*visible) (void *ctx, TransactionId xmin, CommandId cid));
 typedef struct SiftColDeltaScan SiftColDeltaScan;
-extern SiftColDeltaPartMap *sift_col_delta_load_map_pruned(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
-														const SiftColDeltaPrune *prune, uint32 ngranules, SiftTblVis *vis, uint64 manifest_ver, bool *settled);
 typedef struct SiftCdCoverage
 {
 	uint64		part_gen;
@@ -189,12 +187,6 @@ typedef struct SiftParCdViewHdr
 StaticAssertDecl(sizeof(SiftParCdViewHdr) == 16, "SiftParCdViewHdr must be 16 bytes");
 struct SiftColDeltaDirEntry;
 struct SiftPartTailView;
-extern const char *sift_cddir_chain_entries_cov(const SiftColDeltaAnchor *anchor,
-												const SiftColDeltaPageReader *reader,
-												struct SiftColDeltaDirEntry **entries,
-												SiftCdCoverage **cov_out, uint32 *ncov_out,
-												bool *cov_complete_out,
-												BlockNumber **dir_blks, int *ndir);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_cddir_v2_neg_hits;
 extern uint64 sift_test_cddir_dsm_hits;
