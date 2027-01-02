@@ -382,113 +382,113 @@ fn drain_acc(u: &mut UnionCtx<'_>, base: u64) {
 }
 fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(), SiftError> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
-    unsafe {
-        if let Err(e) = check_stack_err() {
-            spill_close_all(&mut parts);
-            return Err(e);
-        }
-        let res = (|| -> Result<(), SiftError> {
-            for sp in &mut parts {
-                check_interrupts_err()?;
-                let mut rem = sp.n;
-                if rem == 0 {
-                    continue;
-                }
-                host_result!(sift_host_buffile_seek(sp.file, 0, 0, 0))?;
-                if sp.lo < sp.hi && rem * 4 > u.budget {
-                    let (mut sub, subw) = spill_init(sp.lo, sp.hi);
-                    let mut out = [[SpillRec::default(); 64]; SPILL_PARTS];
-                    let mut nout = [0usize; SPILL_PARTS];
-                    while rem > 0 {
-                        let n = (rem as usize).min(SPILL_IO_CAP);
-                        if let Err(e) = host_result!(sift_host_buffile_read_exact(
+    if let Err(e) = check_stack_err() {
+        spill_close_all(&mut parts);
+        return Err(e);
+    }
+    let res = (|| -> Result<(), SiftError> {
+        for sp in &mut parts {
+            check_interrupts_err()?;
+            let mut rem = sp.n;
+            if rem == 0 {
+                continue;
+            }
+            unsafe { host_result!(sift_host_buffile_seek(sp.file, 0, 0, 0)) }?;
+            if sp.lo < sp.hi && rem * 4 > u.budget {
+                let (mut sub, subw) = spill_init(sp.lo, sp.hi);
+                let mut out = [[SpillRec::default(); 64]; SPILL_PARTS];
+                let mut nout = [0usize; SPILL_PARTS];
+                while rem > 0 {
+                    let n = (rem as usize).min(SPILL_IO_CAP);
+                    if let Err(e) = unsafe {
+                        host_result!(sift_host_buffile_read_exact(
                             sp.file,
                             buf.as_mut_ptr().cast(),
                             n * size_of::<SpillRec>()
-                        )) {
-                            spill_close_all(&mut sub);
-                            return Err(e);
-                        }
-                        for rec in &buf[..n] {
-                            let idx = ((rec.gid - sp.lo) / subw) as usize;
-                            out[idx][nout[idx]] = *rec;
-                            nout[idx] += 1;
-                            if nout[idx] == 64 {
-                                if let Err(e) = spill_write(&mut sub[idx], &out[idx][..64]) {
-                                    spill_close_all(&mut sub);
-                                    return Err(e);
-                                }
-                                nout[idx] = 0;
+                        ))
+                    } {
+                        spill_close_all(&mut sub);
+                        return Err(e);
+                    }
+                    for rec in &buf[..n] {
+                        let idx = ((rec.gid - sp.lo) / subw) as usize;
+                        out[idx][nout[idx]] = *rec;
+                        nout[idx] += 1;
+                        if nout[idx] == 64 {
+                            if let Err(e) = spill_write(&mut sub[idx], &out[idx][..64]) {
+                                spill_close_all(&mut sub);
+                                return Err(e);
                             }
-                        }
-                        rem -= n as u64;
-                    }
-                    for (idx, sp_sub) in sub.iter_mut().enumerate() {
-                        if nout[idx] > 0
-                            && let Err(e) = spill_write(sp_sub, &out[idx][..nout[idx]])
-                        {
-                            spill_close_all(&mut sub);
-                            return Err(e);
+                            nout[idx] = 0;
                         }
                     }
-                    sift_host_buffile_close(sp.file);
-                    sp.file = ptr::null_mut();
-                    union_emit_parts(u, sub)?;
-                    continue;
+                    rem -= n as u64;
                 }
-                u.from = sp.lo;
-                u.to = sp.hi;
-                u.total = 0;
-                eval_prefix_stat(STAT_PASSES, 1);
-                eval_prefix_stat(STAT_WINDOWS, 1);
-                fn drain_spill(
-                    sp: &mut SpillPart,
-                    buf: &mut [SpillRec],
-                    mut rem: u64,
-                    mut f: impl FnMut(&SpillRec),
-                ) -> Result<(), SiftError> {
+                for (idx, sp_sub) in sub.iter_mut().enumerate() {
+                    if nout[idx] > 0
+                        && let Err(e) = spill_write(sp_sub, &out[idx][..nout[idx]])
+                    {
+                        spill_close_all(&mut sub);
+                        return Err(e);
+                    }
+                }
+                unsafe { sift_host_buffile_close(sp.file) };
+                sp.file = ptr::null_mut();
+                union_emit_parts(u, sub)?;
+                continue;
+            }
+            u.from = sp.lo;
+            u.to = sp.hi;
+            u.total = 0;
+            eval_prefix_stat(STAT_PASSES, 1);
+            eval_prefix_stat(STAT_WINDOWS, 1);
+            fn drain_spill(
+                sp: &mut SpillPart,
+                buf: &mut [SpillRec],
+                mut rem: u64,
+                mut f: impl FnMut(&SpillRec),
+            ) -> Result<(), SiftError> {
+                while rem > 0 {
+                    let n = (rem as usize).min(SPILL_IO_CAP);
                     unsafe {
-                        while rem > 0 {
-                            let n = (rem as usize).min(SPILL_IO_CAP);
-                            host_result!(sift_host_buffile_read_exact(
-                                sp.file,
-                                buf.as_mut_ptr().cast(),
-                                n * size_of::<SpillRec>()
-                            ))?;
-                            for rec in &buf[..n] {
-                                f(rec);
-                            }
-                            rem -= n as u64;
-                        }
-                        sift_host_buffile_close(sp.file);
-                        sp.file = ptr::null_mut();
+                        host_result!(sift_host_buffile_read_exact(
+                            sp.file,
+                            buf.as_mut_ptr().cast(),
+                            n * size_of::<SpillRec>()
+                        ))
+                    }?;
+                    for rec in &buf[..n] {
+                        f(rec);
                     }
-                    Ok(())
+                    rem -= n as u64;
                 }
-                if sp.lo == sp.hi && rem * 4 > u.budget {
-                    let (h_lo, h_hi) = (u.seg.header().sb_lo, u.seg.header().sb_hi);
-                    if h_lo != h_hi {
-                        eval_prefix_stat(STAT_DIRECT, 1);
-                    }
-                    drain_spill(sp, &mut buf, rem, |rec| {
-                        u.acc_max(rec.val >> 8, (rec.val & 0xFF) as u8);
-                    })?;
-                    union_emit(u, sp.lo)?;
-                } else {
-                    drain_spill(sp, &mut buf, rem, |rec| {
-                        u.gather(rec.gid, rec.val);
-                    })?;
-                    eval_prefix_stat(STAT_PEAK, u.total);
-                    for gid in sp.lo..=sp.hi {
-                        union_emit(u, gid)?;
-                    }
+                unsafe { sift_host_buffile_close(sp.file) };
+                sp.file = ptr::null_mut();
+                Ok(())
+            }
+            if sp.lo == sp.hi && rem * 4 > u.budget {
+                let (h_lo, h_hi) = (u.seg.header().sb_lo, u.seg.header().sb_hi);
+                if h_lo != h_hi {
+                    eval_prefix_stat(STAT_DIRECT, 1);
+                }
+                drain_spill(sp, &mut buf, rem, |rec| {
+                    u.acc_max(rec.val >> 8, (rec.val & 0xFF) as u8);
+                })?;
+                union_emit(u, sp.lo)?;
+            } else {
+                drain_spill(sp, &mut buf, rem, |rec| {
+                    u.gather(rec.gid, rec.val);
+                })?;
+                eval_prefix_stat(STAT_PEAK, u.total);
+                for gid in sp.lo..=sp.hi {
+                    union_emit(u, gid)?;
                 }
             }
-            Ok(())
-        })();
-        spill_close_all(&mut parts);
-        res
-    }
+        }
+        Ok(())
+    })();
+    spill_close_all(&mut parts);
+    res
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_union<'a>(

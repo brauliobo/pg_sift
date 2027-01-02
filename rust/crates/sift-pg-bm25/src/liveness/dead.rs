@@ -261,105 +261,103 @@ pub(crate) fn bulkdelete(
     s: &mut CSiftSegment,
     mut is_dead: impl FnMut(&mut CItemPointerData) -> Result<bool, SiftError>,
 ) -> Result<VacuumCounts, SiftError> {
-    unsafe {
-        let rows_mode = s.fmt >= SIFT_SEGFMT_LIVEROWS;
-        let mut dead: Vec<u64> = Vec::new();
-        let mut counts = VacuumCounts::default();
-        let (mut sb, sb_hi) = (s.header().sb_lo, s.header().sb_hi);
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        let res = (|| -> Result<(), SiftError> {
-            loop {
-                if sb > sb_hi || !seg_docs_next_rs(s, sb, &mut dc)? {
-                    break;
-                }
-                let mut sums = CSiftLive2Dead::default();
-                dead.clear();
-                if rows_mode {
-                    let rows = live_rows_for(s, dc.sb, &dc.pagemask)?;
-                    let first = ((*live2_rs(s)?).rstart + size_of::<CSiftLive2RegionData>() as u64) * 8;
-                    let nfields = crate::segment::seg_nfields_rs(s)?;
-                    let mut k = 0usize;
-                    for p in 0..SIFT_SB_PAGES {
-                        if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
-                            continue;
+    let rows_mode = s.fmt >= SIFT_SEGFMT_LIVEROWS;
+    let mut dead: Vec<u64> = Vec::new();
+    let mut counts = VacuumCounts::default();
+    let (mut sb, sb_hi) = (s.header().sb_lo, s.header().sb_hi);
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    let res = (|| -> Result<(), SiftError> {
+        loop {
+            if sb > sb_hi || !seg_docs_next_rs(s, sb, &mut dc)? {
+                break;
+            }
+            let mut sums = CSiftLive2Dead::default();
+            dead.clear();
+            if rows_mode {
+                let rows = live_rows_for(s, dc.sb, &dc.pagemask)?;
+                let first = (live2_rs(s)?.rstart + size_of::<CSiftLive2RegionData>() as u64) * 8;
+                let nfields = crate::segment::seg_nfields_rs(s)?;
+                let mut k = 0usize;
+                for p in 0..SIFT_SB_PAGES {
+                    if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+                        continue;
+                    }
+                    let mut present = OffsetMask::default();
+                    let dl = seg_page_rs(s, &dc, p, Some(&mut present))?
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing document lengths for present page"))?
+                        .as_ptr();
+                    let nw = (rows.w / 8) as usize;
+                    let live = unsafe {
+                        sift_pg_base::guard::opt_slice(rows.off.add(k * (rows.w as usize)).cast::<u64>(), nw)
+                    };
+                    for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
+                        let lw = live.get(wd).copied().unwrap_or(0);
+                        let mut m = pm & lw;
+                        while m != 0 {
+                            let o = wd * 64 + m.trailing_zeros() as usize;
+                            let mut tid =
+                                CItemPointerData::new(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), (o + 1) as u16);
+                            if is_dead(&mut tid)? {
+                                dead.push(first + (k as u64) * u64::from(rows.w) * 8 + (o as u64));
+                                sums.dl += u64::from(unsafe { *dl.add(o) });
+                                for f in 0..(nfields as usize) {
+                                    sums.fdl[f] +=
+                                        u64::from(sift_seg_doc_field_dl(s, &dc, p as i32, o as i32, f as i32));
+                                }
+                            } else {
+                                counts.kept += 1;
+                            }
+                            m &= m - 1;
                         }
-                        let mut present = OffsetMask::default();
-                        let dl = seg_page_rs(s, &dc, p, Some(&mut present))?
-                            .ok_or_else(|| {
-                                sift_host::SiftError::invariant("missing document lengths for present page")
-                            })?
-                            .as_ptr();
-                        let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
-                        let nw = (rows.w / 8) as usize;
-                        for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
-                            let lw = if wd < nw { *live.add(wd) } else { 0 };
-                            let mut m = pm & lw;
-                            while m != 0 {
-                                let o = wd * 64 + m.trailing_zeros() as usize;
-                                let mut tid =
-                                    CItemPointerData::new(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), (o + 1) as u16);
+                    }
+                    k += 1;
+                }
+                if !dead.is_empty() {
+                    delete_bits2(s, dc.sb, &dead, &mut sums)?;
+                }
+            } else {
+                let dm = core::ptr::from_mut(docmap_rs(s)?);
+                for p in 0..SIFT_SB_PAGES {
+                    if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+                        continue;
+                    }
+                    let mut present = OffsetMask::default();
+                    let mut live = OffsetMask::default();
+                    seg_page_rs(s, &dc, p, Some(&mut present))?;
+                    seg_page_live_rs(s, &dc, p, &mut live)?;
+                    let mut r = dc.rank_base + u64::from(unsafe { (*(*dm).ix).before[p] });
+                    for wd in 0..SIFT_OFFMASK_WORDS {
+                        let mut m = present[wd];
+                        while m != 0 {
+                            let low = m & m.wrapping_neg();
+                            if (live[wd] & low) != 0 {
+                                let mut tid = CItemPointerData::new(
+                                    dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
+                                    (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
+                                );
                                 if is_dead(&mut tid)? {
-                                    dead.push(first + (k as u64) * u64::from(rows.w) * 8 + (o as u64));
-                                    sums.dl += u64::from(*dl.add(o));
-                                    for f in 0..(nfields as usize) {
-                                        sums.fdl[f] +=
-                                            u64::from(sift_seg_doc_field_dl(s, &dc, p as i32, o as i32, f as i32));
-                                    }
+                                    dead.push(r);
                                 } else {
                                     counts.kept += 1;
                                 }
-                                m &= m - 1;
                             }
+                            r += 1;
+                            m &= m - 1;
                         }
-                        k += 1;
-                    }
-                    if !dead.is_empty() {
-                        delete_bits2(s, dc.sb, &dead, &mut sums)?;
-                    }
-                } else {
-                    let dm = core::ptr::from_mut(docmap_rs(s)?);
-                    for p in 0..SIFT_SB_PAGES {
-                        if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
-                            continue;
-                        }
-                        let mut present = OffsetMask::default();
-                        let mut live = OffsetMask::default();
-                        seg_page_rs(s, &dc, p, Some(&mut present))?;
-                        seg_page_live_rs(s, &dc, p, &mut live)?;
-                        let mut r = dc.rank_base + u64::from((*(*dm).ix).before[p]);
-                        for wd in 0..SIFT_OFFMASK_WORDS {
-                            let mut m = present[wd];
-                            while m != 0 {
-                                let low = m & m.wrapping_neg();
-                                if (live[wd] & low) != 0 {
-                                    let mut tid = CItemPointerData::new(
-                                        dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
-                                        (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
-                                    );
-                                    if is_dead(&mut tid)? {
-                                        dead.push(r);
-                                    } else {
-                                        counts.kept += 1;
-                                    }
-                                }
-                                r += 1;
-                                m &= m - 1;
-                            }
-                        }
-                    }
-                    if !dead.is_empty() {
-                        delete_ranks(s, dc.sb, &dead)?;
                     }
                 }
-                counts.removed += dead.len() as i64;
-                check_interrupts_err()?;
-                sb = dc.sb + 1;
+                if !dead.is_empty() {
+                    delete_ranks(s, dc.sb, &dead)?;
+                }
             }
-            Ok(())
-        })();
-        seg_sr_release(&mut s.sr);
-        res.map(|()| counts)
-    }
+            counts.removed += dead.len() as i64;
+            check_interrupts_err()?;
+            sb = dc.sb + 1;
+        }
+        Ok(())
+    })();
+    seg_sr_release(&mut s.sr);
+    res.map(|()| counts)
 }
 pub(crate) fn live_docs(s: &CSiftSegment) -> Result<u64, SiftError> {
     let docs = s.header().ndocs;
