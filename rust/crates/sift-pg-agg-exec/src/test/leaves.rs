@@ -40,10 +40,6 @@ sift_pg_base::pg_status! {
     fn sift_check_rel(mask: i32, root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, rte: *mut RangeTblEntry, id: u64, preds: *mut i64, rest: *mut i64, before: *mut f64, after: *mut f64, ok: *mut bool, found: *mut bool);
     fn sift_check_guards(result: *mut i32);
 }
-#[inline]
-pub(super) unsafe fn sift_check_interrupt(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_pg_base::pg::externs::check_interrupts_eb(err) }
-}
 
 const PAR_KEY_COORD: u64 = 0x5200_0000_0000_0001;
 const PAR_KEY_DATA: u64 = 0x5200_0000_0000_0002;

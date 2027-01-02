@@ -286,8 +286,10 @@ unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, le
     if (len as usize) != size_of::<CRadixOutRec>() {
         return;
     }
-    let out = unsafe { &mut *arg.cast::<Vec<CRadixOutRec>>() };
-    out.push(unsafe { ptr::read_unaligned(rec.cast::<CRadixOutRec>()) });
+    unsafe {
+        let out = &mut *arg.cast::<Vec<CRadixOutRec>>();
+        out.push(ptr::read_unaligned(rec.cast::<CRadixOutRec>()));
+    }
 }
 pub fn run_radix_par(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {

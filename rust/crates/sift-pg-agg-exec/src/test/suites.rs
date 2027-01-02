@@ -26,27 +26,6 @@ use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::sys::pg::ERRCODE_DIVISION_BY_ZERO;
 use sift_pg_core::sys::crt::misc::CAdaptivePipeline;
 use std::collections::{BTreeMap, HashSet};
-#[inline]
-unsafe fn sift_agg_group_finish(g: *mut sift_abi::handles::SiftAggGroup) {
-    unsafe { crate::host::sift_agg_group_finish(g.cast()) }
-}
-#[inline]
-unsafe fn sift_agg_group_next(g: *mut sift_abi::handles::SiftAggGroup, values: *mut u64, isnull: *mut bool) -> bool {
-    unsafe { crate::host::sift_agg_group_next(g.cast(), values.cast(), isnull) }
-}
-#[inline]
-unsafe fn sift_agg_group_update_dist_cells(
-    g: *mut sift_abi::handles::SiftAggGroup,
-    agg: c_int,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    from_cube: bool,
-) {
-    unsafe {
-        crate::abi::entry::sift_agg_group_update_dist_cells(g.cast(), agg, bs, keyvec, argvec, from_cube);
-    }
-}
 unsafe extern "C" {
     static mut sift_du_stats: CSiftDuStats;
 }
@@ -647,11 +626,18 @@ pub fn run_dist_cells(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
             *keyvec[0] = CSiftVec::from_parts(CSiftVecParts { len: m as u16, ..(*keyvec[0]).parts() })?;
             *argvec[0] = CSiftVec::from_parts(CSiftVecParts { len: m as u16, ..(*argvec[0]).parts() })?;
             for j in 0..naggs {
-                sift_agg_group_update_dist_cells(g.cast(), j as c_int, &bs, keyvec.as_ptr(), argvec.as_ptr(), false);
+                crate::abi::entry::sift_agg_group_update_dist_cells(
+                    g.cast(),
+                    j as c_int,
+                    &bs,
+                    keyvec.as_ptr(),
+                    argvec.as_ptr(),
+                    false,
+                );
             }
         }
         let rsi = init_srf(fcinfo)?;
-        sift_agg_group_finish(g.cast());
+        crate::host::sift_agg_group_finish(g.cast());
         match crate::leaf::finish_add(&mut *g.cast(), 0, 0, &1u64.to_ne_bytes()) {
             Err(e) if e.to_string().contains("a pair came after the counts reached the groups") => {}
             Err(e) => return Err(e),
@@ -661,7 +647,7 @@ pub fn run_dist_cells(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
         }
         let mut values = [0u64; 3];
         let mut nulls = [false; 3];
-        while sift_agg_group_next(g.cast(), values.as_mut_ptr(), nulls.as_mut_ptr()) {
+        while crate::host::sift_agg_group_next(g.cast(), values.as_mut_ptr().cast(), nulls.as_mut_ptr()) {
             let nk = usize::from(keyed);
             let out = [if keyed { values[0] } else { 0 }, values[nk], if naggs > 1 { values[nk + 1] } else { 0 }];
             let on = [!keyed || nulls[0], nulls[nk], naggs < 2];

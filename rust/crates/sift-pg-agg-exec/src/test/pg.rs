@@ -1,7 +1,6 @@
-use crate::guard::call_host;
 use crate::test::leaves::{
     check_arg, check_array, check_cstring, check_datum_fmt, check_error, check_exists, check_put, check_record,
-    check_srf, check_unpack, sift_check_interrupt,
+    check_srf, check_unpack,
 };
 use crate::test::radix::run_radix_par;
 use crate::test::store::{
@@ -144,23 +143,19 @@ pub fn pg_raise(errcode: i32, msg: &str) -> sift_host::SiftError {
     check_error(errcode, msg)
 }
 pub fn pg_check_interrupts() -> TestResult<()> {
-    call_host(|err| unsafe { sift_check_interrupt(err) })
+    sift_pg_base::pg::check_interrupts()
 }
 pub fn pg_palloc_aligned(bytes: usize, align: usize, zero: bool) -> TestResult<*mut c_void> {
-    unsafe {
-        pg_try_call(|| {
-            sift_pg_base::pg::server::MemoryContextAllocAligned(
-                sift_pg_base::pg::mcxt_current(),
-                bytes,
-                if align != 0 { align } else { 8 },
-                if zero { 4 } else { 0 },
-            )
-            .cast()
-        })
-    }
+    sift_pg_base::pg::palloc_aligned_in_checked(
+        sift_pg_base::pg::mcxt_current(),
+        bytes,
+        if align != 0 { align } else { 8 },
+        zero,
+    )
+    .map(|p| p.cast())
 }
 pub fn pg_work_mem_kb() -> TestResult<i64> {
-    Ok(i64::from(unsafe { sift_pg_base::pg::externs::work_mem }))
+    Ok(i64::from(crate::abi::handles::sift_r3_agv_work_mem_kb()))
 }
 pub fn pg_cur_mcxt() -> TestResult<*mut sift_abi::HostMemCtx> {
     Ok(sift_pg_base::pg::mcxt_current().cast())

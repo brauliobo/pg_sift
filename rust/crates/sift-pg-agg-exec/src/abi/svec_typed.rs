@@ -64,11 +64,15 @@ macro_rules! vector_types {
             /// The lane at `row` must be initialized.
             #[inline]
             pub(crate) fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
+                let len = usize::from(v.parts().len);
+                if row >= len {
+                    return None;
+                }
                 match v.ty() {
                     $($tag => {
                         let p = v.data_mut_ptr().cast::<$ty>().cast_const();
-                        // SAFETY: The caller provides an initialized lane at this row.
-                        valid(p, 1).then(|| Self::$variant(unsafe { opt_slice(p.wrapping_add(row), 1) }))
+                        // SAFETY: The caller provides initialized storage for `len` lanes.
+                        valid(p, len).then(|| Self::$variant(unsafe { &opt_slice(p, len)[row..row + 1] }))
                     },)+
                     _ => None,
                 }

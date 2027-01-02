@@ -177,18 +177,9 @@ pub struct CSiftRecMerge {
     pub ext_copy: *mut u8,
 }
 #[cfg(feature = "host-pg")]
-pub use crate::abi::handles::sift_host_current_mcxt;
+pub use crate::abi::handles::sift_host_alloc_huge;
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn sift_host_alloc_huge(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-    err: *mut SiftErrBuf,
-) -> *mut u8 {
-    unsafe { crate::abi::handles::sift_host_alloc_huge(cx.cast(), bytes, align, zero, err) }
-}
+pub use crate::abi::handles::sift_host_current_mcxt;
 #[cfg(feature = "host-pg")]
 pub use crate::abi::handles::sift_host_realloc_huge;
 #[cfg(not(feature = "host-pg"))]

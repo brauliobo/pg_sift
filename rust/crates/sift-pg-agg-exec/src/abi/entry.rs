@@ -182,11 +182,6 @@ macro_rules! opt_mut {
         $p.map_or(ptr::null_mut(), ptr::from_mut)
     };
 }
-macro_rules! opt_ref {
-    ($p:expr) => {
-        $p.map_or(ptr::null(), ptr::from_ref)
-    };
-}
 pub extern "C" fn sift_gtopk_finish(t: Option<&mut CSiftGTopK>) {
     if let Some(t) = t {
         crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_finish(t));
@@ -233,14 +228,18 @@ pub extern "C" fn sift_agg_topk_run_groups(
     sl: Option<&mut sift_abi::HostSlot>,
 ) {
     let (Some(run), Some(g)) = (r, g) else { return };
-    unsafe {
-        crate::abi::pg_leaves::pwt_pg_entry(|| {
-            let having = sift_pg_base::pg::borrow::PgRef::from_raw(opt_mut!(q).cast_const())
-                .map(|qual| crate::topn::topk_run::Having { qual, ec: &*opt_mut!(ec), slot: &*opt_mut!(sl) });
-            sift_rs_topk_run_offer_groups(run, g, having)?;
-            sift_rs_topk_run_finish(run)
-        });
-    }
+    crate::abi::pg_leaves::pwt_pg_entry(|| {
+        let having =
+            match (q, ec, sl) {
+                (Some(q), Some(ec), Some(slot)) => unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_ref(q))
+                        .map(|qual| crate::topn::topk_run::Having { qual, ec, slot })
+                },
+                _ => None,
+            };
+        sift_rs_topk_run_offer_groups(run, g, having)?;
+        sift_rs_topk_run_finish(run)
+    });
 }
 pub extern "C" fn sift_agg_rows_new(cx: Option<&mut HostMemCtx>, sp: Option<&CSiftAggSpec>) -> *mut CSiftAggRows {
     let Some(sp) = sp else { return ptr::null_mut() };
@@ -320,17 +319,13 @@ pub extern "C" fn sift_two_fold_outer_spec(
     left_spine: bool,
     cx: Option<&mut sift_abi::HostMemCtx>,
 ) -> *mut SiftAggSpec {
+    let (Some(spec), Some(plan), Some(cx)) = (spec, plan, cx) else { return ptr::null_mut() };
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
             crate::common::status(
-                sift_rs_two_fold_outer_spec(
-                    &*opt_ref!(spec).cast(),
-                    &*opt_ref!(plan).cast(),
-                    left_spine,
-                    &mut *opt_mut!(cx),
-                )
-                .map(|p| out = p),
+                sift_rs_two_fold_outer_spec(&*ptr::from_ref(spec).cast(), &*ptr::from_ref(plan).cast(), left_spine, cx)
+                    .map(|p| out = p),
                 eb,
             )
         });
