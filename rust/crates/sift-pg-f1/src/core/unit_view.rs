@@ -1,31 +1,56 @@
-use crate::core::unit::{keyed_load_inner, keyed_walk_begin, page_offsets_all_inner, sift_rs_cunit_page_offsets};
+use crate::core::unit::{keyed_load_inner, keyed_walk_begin};
+#[cfg(feature = "host-pg")]
+use crate::core::unit::{page_offsets_all_inner, sift_rs_cunit_page_offsets};
+#[cfg(feature = "host-pg")]
+use crate::core::unit_read::unit_parse;
 use crate::core::unit_read::{
     page_block, sift_cunit_find_rows, sift_cunit_page_sparse_len, sift_cunit_row_page_from,
-    sift_rs_cunit_page_offmask_at, sift_rs_cunit_row_keys, unit_chunk, unit_keys, unit_parse,
+    sift_rs_cunit_page_offmask_at, unit_chunk, unit_keys, unit_row_keys,
 };
 use crate::core::{MAX_HEAP_TUPLES_PER_PAGE, SIFT_PAGEMASK_WORDS, SiftCKeyedWalkC, SiftCUnitViewC};
+#[cfg(feature = "host-pg")]
 use crate::seg::segment::Segment;
+#[cfg(feature = "host-pg")]
 use crate::table::col::api::SiftColSchema;
 use core::marker::PhantomData;
+use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+#[cfg(feature = "host-pg")]
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
 /// Parsed header and directory of one open unit, tying its slices to `'u`.
+#[repr(transparent)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct UnitView<'u> {
-    raw: SiftCUnitViewC,
+    pub(super) raw: SiftCUnitViewC,
     _life: PhantomData<&'u [u8]>,
 }
 
 impl<'u> UnitView<'u> {
+    /// # Safety
+    /// `raw` must be a parsed `SiftCUnitViewC` whose backing record stays valid for `'u`.
+    #[inline]
+    pub(crate) const unsafe fn from_raw(raw: &'u SiftCUnitViewC) -> &'u Self {
+        unsafe { &*ptr::from_ref(raw).cast() }
+    }
+
+    /// # Safety
+    /// `raw` must be a parsed `SiftCUnitViewC` whose backing record stays valid for `'u`.
+    #[inline]
+    pub(crate) unsafe fn from_raw_mut(raw: &'u mut SiftCUnitViewC) -> &'u mut Self {
+        unsafe { &mut *ptr::from_mut(raw).cast() }
+    }
+
+    #[cfg(feature = "host-pg")]
     #[inline]
     pub(crate) fn with_nrows(nrows: u32) -> Self {
         Self { raw: SiftCUnitViewC { nrows, ..SiftCUnitViewC::default() }, _life: PhantomData }
     }
 
+    #[cfg(feature = "host-pg")]
     pub(crate) fn open_segment(seg: Segment<'u>, u: u32) -> Result<Option<Self>, SiftError> {
         let mut raw = SiftCUnitViewC::default();
         if !crate::seg::seg_checked(seg, |seg| crate::seg::core::cseg_unit_view(seg, u, &mut raw))? {
@@ -34,11 +59,13 @@ impl<'u> UnitView<'u> {
         Ok(Some(Self { raw, _life: PhantomData }))
     }
 
+    #[cfg(feature = "host-pg")]
     pub(crate) fn parse(raw_bytes: &'u [u8], schema: &'u SiftColSchema) -> Option<Self> {
         let mut raw = SiftCUnitViewC::default();
         unit_parse(raw_bytes, schema, &mut raw).then_some(Self { raw, _life: PhantomData })
     }
 
+    #[cfg(feature = "host-pg")]
     pub(crate) fn fill(&self, seg: Segment<'_>, u: u32, col: usize) -> Result<(), SiftError> {
         let (off, len) = self.chunk_span(col)?;
         if len > 0 {
@@ -79,7 +106,7 @@ impl<'u> UnitView<'u> {
 
     #[inline]
     pub(crate) fn chunk_span(&self, col: usize) -> Result<(u32, u32), SiftError> {
-        unsafe { crate::core::unit_read::unit_chunk_span(&self.raw, col) }
+        crate::core::unit_read::unit_chunk_span(self, col)
     }
 
     #[inline]
@@ -124,20 +151,20 @@ impl<'u> UnitView<'u> {
         Ok(Some((self.rowstart()[p], mask)))
     }
 
+    #[cfg(feature = "host-pg")]
     #[inline]
     pub(crate) fn page_offsets_all(&self) -> Result<(), SiftError> {
-        // SAFETY: `self.raw` is parsed and `load_keyed` has been called if keyed.
-        unsafe { page_offsets_all_inner(&self.raw) }
+        page_offsets_all_inner(self)
     }
 
+    #[cfg(feature = "host-pg")]
     #[inline]
     pub(crate) fn page_offsets(
         &self,
         p: u32,
         offs: &mut [u16; MAX_HEAP_TUPLES_PER_PAGE as usize],
     ) -> Result<(), SiftError> {
-        // SAFETY: `self.raw` is parsed for `'u`.
-        unsafe { sift_rs_cunit_page_offsets(&self.raw, p, offs) }
+        sift_rs_cunit_page_offsets(self, p, offs)
     }
 
     #[inline]
@@ -152,14 +179,12 @@ impl<'u> UnitView<'u> {
         soff: u32,
         om: &mut [u64; SIFT_OFFMASK_WORDS],
     ) -> Result<(), SiftError> {
-        // SAFETY: `self.raw` is parsed for `'u`.
-        unsafe { sift_rs_cunit_page_offmask_at(&self.raw, p, soff, om) }
+        sift_rs_cunit_page_offmask_at(self, p, soff, om)
     }
 
     #[inline]
     pub(crate) fn page_block(&self, sb: u32, p: u32) -> Result<u32, SiftError> {
-        // SAFETY: `self.raw` is parsed for `'u`.
-        unsafe { page_block(&self.raw, sb, p) }
+        page_block(self, sb, p)
     }
 
     #[inline]
@@ -169,14 +194,12 @@ impl<'u> UnitView<'u> {
 
     #[inline]
     pub(crate) fn keys(&mut self, sb: u32, out: &mut [u64]) -> Result<(), SiftError> {
-        // SAFETY: `self.raw` is parsed for `'u`.
-        unsafe { unit_keys(&mut self.raw, sb, out) }
+        unit_keys(self, sb, out)
     }
 
     #[inline]
     pub(crate) fn row_keys(&mut self, sb: u32, ords: &[u32], dst: &mut [u64]) -> Result<(), SiftError> {
-        // SAFETY: `self.raw` is parsed for `'u`.
-        unsafe { sift_rs_cunit_row_keys(&mut self.raw, sb, ords, dst) }
+        unit_row_keys(self, sb, ords, dst)
     }
 
     #[inline]
@@ -186,10 +209,10 @@ impl<'u> UnitView<'u> {
 
     #[inline]
     pub(crate) fn keyed_walk_begin(&mut self) -> Result<SiftCKeyedWalkC, SiftError> {
-        // SAFETY: `self.raw` is parsed as a keyed unit for `'u`.
-        unsafe { keyed_walk_begin(&mut self.raw) }
+        keyed_walk_begin(self)
     }
 
+    #[cfg(feature = "host-pg")]
     pub(crate) fn clone_plain_in<'a>(&self, cx: McxtRef<'a>) -> Result<Option<PlainIndex>, SiftError> {
         if self.raw.keyed {
             return Ok(None);

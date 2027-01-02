@@ -1,3 +1,4 @@
+use crate::core::unit_view::UnitView;
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_BLOCK_NUMBER, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS,
     SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC, SiftCUnitViewC,
@@ -227,13 +228,13 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
     }
 }
 /// Reads the packed directory of a unit that was opened by its head.
-unsafe fn keyed_body(v: &mut SiftCUnitViewC) -> Result<(), SiftError> {
+fn keyed_body(v: &mut SiftCUnitViewC) -> Result<(), SiftError> {
     if v.kbody_at == 0 || v.kbody_here {
         return Ok(());
     }
     #[cfg(feature = "host-pg")]
     if !v.fill_seg.is_null() {
-        let (seg, len) = (v.fill_seg.cast(), v.kbody_end - v.kbody_at);
+        let (seg, len) = (v.fill_seg.cast(), v.kbody_end.saturating_sub(v.kbody_at));
         crate::seg::core::cseg_unit_fill(
             unsafe { crate::seg::segment::Segment::from_ref(&*seg) },
             v.fill_u,
@@ -249,19 +250,24 @@ pub(crate) fn keyed_load_inner(vr: &mut SiftCUnitViewC) -> Result<(), SiftError>
     if !vr.keyed || !vr.blocks.is_null() {
         return Ok(());
     }
-    unsafe { keyed_body(vr)? };
+    keyed_body(vr)?;
     if !keyed_decode(vr, vr.len) {
         return Err(keyed_corrupt_err());
     }
     Ok(())
 }
-/// # Safety
-/// The keyed directory is loaded. Only the decoder writes to the page cache.
-pub(crate) unsafe fn keyed_page_offsets_inner(vr: &SiftCUnitViewC, p: u32) -> Result<&[u16], SiftError> {
+pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Result<&'u [u16], SiftError> {
+    let vr = &view.raw;
+    if p >= vr.npages {
+        return Err(keyed_corrupt_err());
+    }
     unsafe {
         let np = vr.npages as usize;
         let rs = opt_slice(vr.rowstart, np + 1);
         let (r0, r1) = (rs[p as usize], rs[p as usize + 1]);
+        if r1 < r0 || r1 > vr.nrows {
+            return Err(keyed_corrupt_err());
+        }
         let cnt = (r1 - r0) as usize;
         let kdone = opt_slice_mut(vr.kdone, np);
         if kdone[p as usize] {
@@ -291,7 +297,8 @@ pub(crate) unsafe fn keyed_page_offsets_inner(vr: &SiftCUnitViewC, p: u32) -> Re
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn page_offsets_all_inner(vr: &SiftCUnitViewC) -> Result<(), SiftError> {
+pub(crate) fn page_offsets_all_inner(view: &UnitView<'_>) -> Result<(), SiftError> {
+    let vr = &view.raw;
     unsafe {
         if !vr.keyed {
             return Ok(());
@@ -312,6 +319,9 @@ pub(crate) unsafe fn page_offsets_all_inner(vr: &SiftCUnitViewC) -> Result<(), S
             }
             let r0 = rs[p] as usize;
             let r1 = rs[p + 1] as usize;
+            if r1 < r0 || r1 > nrows {
+                return Err(keyed_corrupt_err());
+            }
             let koff = opt_slice_mut(vr.koff.add(r0), r1 - r0);
             for r in r0..r1 {
                 if off[r] >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && off[r] <= off[r - 1]) {
@@ -336,14 +346,18 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_load(v: *const SiftCUnitViewC, err:
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_cunit_page_offsets(
-    vr: &SiftCUnitViewC,
+pub(crate) fn sift_rs_cunit_page_offsets(
+    view: &UnitView<'_>,
     p: u32,
     offs: &mut [u16; MAX_HEAP_TUPLES_PER_PAGE as usize],
 ) -> Result<(), SiftError> {
+    let vr = &view.raw;
+    if p >= vr.npages {
+        return Err(SiftError::corrupt_data(format!("sift_col: page index {p} is outside the unit")));
+    }
     unsafe {
         if vr.keyed {
-            let ko = keyed_page_offsets_inner(vr, p)?;
+            let ko = keyed_page_offsets_inner(view, p)?;
             offs[..ko.len()].copy_from_slice(ko);
         } else {
             let sl = page_sparse_len_inner(vr, p);
@@ -358,9 +372,8 @@ pub(crate) unsafe fn sift_rs_cunit_page_offsets(
         Ok(())
     }
 }
-/// # Safety
-/// The view is parsed as a keyed unit, and its record lives for the walk.
-pub(crate) unsafe fn keyed_walk_begin(vr: &mut SiftCUnitViewC) -> Result<SiftCKeyedWalkC, SiftError> {
+pub(crate) fn keyed_walk_begin(view: &mut UnitView<'_>) -> Result<SiftCKeyedWalkC, SiftError> {
+    let vr = &mut view.raw;
     unsafe {
         keyed_body(vr)?;
         let np = vr.npages;
@@ -410,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
                 return Ok(());
             }
             let mut view = *v;
-            *w = keyed_walk_begin(&mut view)?;
+            *w = keyed_walk_begin(UnitView::from_raw_mut(&mut view))?;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

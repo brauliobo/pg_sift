@@ -48,7 +48,6 @@ pub mod tbl_cost;
 pub mod unit;
 pub mod unit_find;
 pub mod unit_read;
-#[cfg(feature = "host-pg")]
 pub(crate) mod unit_view;
 pub mod ver;
 pub mod wide;
@@ -130,18 +129,14 @@ pub(crate) fn reset_cvals_bitmaps(v: &mut SiftCValsC, count: u32, clear_eoff: bo
     }
 }
 /// The code of `text` in the dictionary, which takes it in when it has none.
-///
-/// # Safety
-/// The dictionary is alive and nothing else refers to it.
-pub(crate) unsafe fn intern_text(
+pub(crate) fn intern_text(
     dict: &mut crate::table::col::dict::SiftCDictC,
     text: &[u8],
 ) -> Result<u32, sift_host::SiftError> {
+    let len =
+        u32::try_from(text.len()).map_err(|_| sift_host::SiftError::invalid("dictionary entry exceeds u32 length"))?;
     let mut error = sift_abi::SiftErrBuf::default();
-    // SAFETY: as for this function, and the pointer and the length are those of `text`.
-    let code = unsafe {
-        crate::table::col::dict::sift_rs_cdict_intern(dict, text.as_ptr().cast(), text.len() as u32, &mut error)
-    };
+    let code = unsafe { crate::table::col::dict::sift_rs_cdict_intern(dict, text.as_ptr().cast(), len, &mut error) };
     match sift_abi::SiftStatus::from_u32(error.status) {
         status if code == u32::MAX && !status.is_ok() => Err(sift_pg_base::guard::err_from_buf(status, &error)),
         _ => Ok(code),

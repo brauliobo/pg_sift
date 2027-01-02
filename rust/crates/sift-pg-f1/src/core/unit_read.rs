@@ -5,6 +5,7 @@ use crate::core::unit::{
 };
 #[cfg(feature = "host-pg")]
 use crate::core::unit_find::find_keyed_inner;
+use crate::core::unit_view::UnitView;
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SiftCUnitViewC, swar_popcount64,
@@ -231,13 +232,18 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
     };
     unit_parse_inner(unsafe { opt_slice(rec, avail as usize) }, len, sr, vr, false)
 }
-pub(crate) unsafe fn unit_chunk_span(view: &SiftCUnitViewC, col: usize) -> Result<(u32, u32), SiftError> {
+pub(crate) fn unit_chunk_span(view: &UnitView<'_>, col: usize) -> Result<(u32, u32), SiftError> {
+    let view = &view.raw;
     let schema = unsafe { view.schema.as_ref() }.ok_or_else(|| SiftError::invariant("unit has no column directory"))?;
     if col >= schema.ncols() || view.chunk_off.is_null() || view.chunk_len.is_null() {
         return Err(SiftError::corrupt_data(format!("invalid unit directory for leaf {col}")));
     }
     // SAFETY: the parsed directory has one pair per schema column.
-    Ok(unsafe { (*view.chunk_off.add(col), *view.chunk_len.add(col)) })
+    let (at, len) = unsafe { (*view.chunk_off.add(col), *view.chunk_len.add(col)) };
+    if len > 0 && u64::from(at) + u64::from(len) > u64::from(view.len) {
+        return Err(SiftError::corrupt_data(format!("invalid unit directory span for leaf {col}")));
+    }
+    Ok((at, len))
 }
 
 /// The chunk of the leaf `col`, or `None` when the unit has none.
@@ -247,7 +253,7 @@ pub(crate) unsafe fn unit_chunk_span(view: &SiftCUnitViewC, col: usize) -> Resul
 pub(crate) unsafe fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option<Chunk<'u>>, SiftError> {
     // SAFETY: a parsed view has the offset and the length of each leaf, inside its record.
     let raw = unsafe {
-        let (at, len) = unit_chunk_span(view, col)?;
+        let (at, len) = unit_chunk_span(UnitView::from_raw(view), col)?;
         if len == 0 {
             return Ok(None);
         }
@@ -271,13 +277,14 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
             if (*v).keyed && (*v).blocks.is_null() {
                 keyed_load_inner(&mut *v.cast_mut())?;
             }
-            *blk_out = page_block(&*v, sb, p)?;
+            *blk_out = page_block(UnitView::from_raw(&*v), sb, p)?;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe fn page_block(v: &SiftCUnitViewC, sb: u32, p: u32) -> Result<u32, SiftError> {
+pub(crate) fn page_block(view: &UnitView<'_>, sb: u32, p: u32) -> Result<u32, SiftError> {
+    let v = &view.raw;
     if p >= v.npages {
         return Err(SiftError::invalid(format!("sift_col: page index {p} is outside the unit")));
     }
@@ -290,25 +297,32 @@ pub(crate) unsafe fn page_block(v: &SiftCUnitViewC, sb: u32, p: u32) -> Result<u
 pub fn sift_cunit_page_sparse_len(v: &SiftCUnitViewC, p: u32) -> u32 {
     page_sparse_len_inner(v, p)
 }
-pub(crate) unsafe fn sift_rs_cunit_page_offmask_at(
-    vr: &SiftCUnitViewC,
+pub(crate) fn sift_rs_cunit_page_offmask_at(
+    view: &UnitView<'_>,
     p: u32,
     soff: u32,
     om: &mut [u64; SIFT_OFFMASK_WORDS],
 ) -> Result<(), SiftError> {
+    let vr = &view.raw;
+    if p >= vr.npages {
+        return Err(SiftError::corrupt_data(format!("sift_col: page index {p} is outside the unit")));
+    }
     unsafe {
         om.fill(0);
         if vr.keyed {
-            let ko = keyed_page_offsets_inner(vr, p)?;
+            let ko = keyed_page_offsets_inner(view, p)?;
             for &o in ko {
                 let bit = (o - 1) as usize;
                 om[bit / 64] |= 1u64 << (bit % 64);
             }
         } else {
-            let rs = row_starts(vr);
+            let rs = row_starts(view);
             let cnt = rs[p as usize + 1] - rs[p as usize];
             let sl = page_sparse_len_inner(vr, p);
             if sl > 0 {
+                if (sl as usize) > core::mem::size_of_val(om) {
+                    return Err(SiftError::corrupt_data("sift_col: sparse page bitmap exceeds offset mask"));
+                }
                 sift_pg_base::guard::copy_opt(vr.sparse.add(soff as usize), om.as_mut_ptr().cast::<u8>(), sl as usize);
             } else {
                 for w in 0..cnt.div_ceil(64) as usize {
@@ -334,14 +348,12 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
             let Some(mask) = offmask.cast::<[u64; SIFT_OFFMASK_WORDS]>().as_mut() else { return Ok(()) };
             let view = &mut *v.cast_mut();
             keyed_load_inner(view)?;
-            sift_rs_cunit_page_offmask_at(view, p, page_sparse_off(view, p), mask)
+            sift_rs_cunit_page_offmask_at(UnitView::from_raw(view), p, page_sparse_off(view, p), mask)
         })
     }
 }
-/// # Safety
-/// The view was parsed and its unit bytes outlive the slice.
-pub(crate) unsafe fn row_starts(v: &SiftCUnitViewC) -> &[u32] {
-    unsafe { opt_slice(v.rowstart, v.npages as usize + 1) }
+pub(crate) fn row_starts<'u>(view: &'u UnitView<'u>) -> &'u [u32] {
+    unsafe { opt_slice(view.raw.rowstart, view.raw.npages as usize + 1) }
 }
 fn row_page_inner(rs: &[u32], row: u32) -> u32 {
     let (mut lo, mut hi) = (0u32, (rs.len() - 1) as u32);
@@ -367,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
                 return Ok(());
             }
             keyed_load_inner(&mut *v.cast_mut())?;
-            *page_out = row_page_inner(row_starts(&*v), row);
+            *page_out = row_page_inner(row_starts(UnitView::from_raw(&*v)), row);
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -394,19 +406,23 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
                 return Ok(());
             }
             let out = opt_slice_mut(keys, (*v).nrows as usize);
-            unit_keys(&mut *v.cast_mut(), sb, out)
+            unit_keys(UnitView::from_raw_mut(&mut *v.cast_mut()), sb, out)
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe fn unit_keys(vr: &mut SiftCUnitViewC, sb: u32, out: &mut [u64]) -> Result<(), SiftError> {
+pub(crate) fn unit_keys(view: &mut UnitView<'_>, sb: u32, out: &mut [u64]) -> Result<(), SiftError> {
+    if out.len() < view.raw.nrows as usize {
+        return Err(SiftError::invalid("sift_col: unit_keys output buffer too small"));
+    }
     unsafe {
-        if vr.keyed {
-            keyed_load_inner(vr)?;
+        if view.raw.keyed {
+            keyed_load_inner(&mut view.raw)?;
+            let vr = &view.raw;
             let blocks = opt_slice(vr.blocks, vr.npages as usize);
-            let rs = row_starts(vr);
+            let rs = row_starts(view);
             for p in 0..vr.npages {
-                let ko = keyed_page_offsets_inner(vr, p)?;
+                let ko = keyed_page_offsets_inner(view, p)?;
                 let blk = u64::from(blocks[p as usize]) << 16;
                 let r0 = rs[p as usize] as usize;
                 for (i, &o) in ko.iter().enumerate() {
@@ -415,7 +431,8 @@ pub(crate) unsafe fn unit_keys(vr: &mut SiftCUnitViewC, sb: u32, out: &mut [u64]
             }
             return Ok(());
         }
-        let rs = row_starts(vr);
+        let vr = &view.raw;
+        let rs = row_starts(view);
         let mut bm_off = 0usize;
         let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
         for p in 0..vr.npages {
@@ -436,7 +453,7 @@ pub(crate) unsafe fn unit_keys(vr: &mut SiftCUnitViewC, sb: u32, out: &mut [u64]
 fn find_rows_plain(v: &SiftCUnitViewC, sb: u32, keys: &[u64], rows: &mut [u32], mut at: Option<&mut [u64]>) -> u32 {
     unsafe {
         let mo_sl = opt_slice(v.maxoff, v.npages as usize);
-        let rs_sl = row_starts(v);
+        let rs_sl = opt_slice(v.rowstart, v.npages as usize + 1);
         let (mut p, mut soff, mut found) = (0u32, 0usize, 0usize);
         for &key in keys {
             if p >= v.npages {
@@ -502,7 +519,7 @@ pub(crate) unsafe fn sift_rs_cunit_find_hits(
         return Ok(0);
     }
     if v.keyed {
-        unsafe { find_keyed_inner(v, keys, rows, at) }
+        find_keyed_inner(unsafe { UnitView::from_raw_mut(v) }, keys, rows, at)
     } else {
         Ok(find_rows_plain(v, sb, keys, rows, Some(at)))
     }
@@ -532,13 +549,25 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
     oslice: &[u32],
     dst: &mut [u64],
 ) -> Result<(), SiftError> {
+    unit_row_keys(unsafe { UnitView::from_raw_mut(vr) }, sb, oslice, dst)
+}
+pub(crate) fn unit_row_keys(
+    view: &mut UnitView<'_>,
+    sb: u32,
+    oslice: &[u32],
+    dst: &mut [u64],
+) -> Result<(), SiftError> {
+    if dst.len() < oslice.len() {
+        return Err(SiftError::invalid("sift_col: row_keys output buffer too small"));
+    }
     unsafe {
         if oslice.is_empty() {
             return Ok(());
         }
         let n = oslice.len() as u32;
-        if vr.keyed {
-            keyed_load_inner(vr)?;
+        if view.raw.keyed {
+            keyed_load_inner(&mut view.raw)?;
+            let vr = &view.raw;
             let bits = (vr.kwidths >> 16) & 0xFF;
             let all = if n.saturating_mul(3) >= vr.nrows {
                 let mut a = vec![0u32; (vr.nrows as usize).max(1)];
@@ -551,11 +580,14 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
                 None
             };
             let blocks = opt_slice(vr.blocks, vr.npages as usize);
-            let rs = row_starts(vr);
+            let rs = row_starts(view);
             let (mut k, mut p) = (0usize, 0u32);
             loop {
                 if k >= oslice.len() {
                     break;
+                }
+                if oslice[k] >= vr.nrows {
+                    return Err(keyed_corrupt_err());
                 }
                 p = sift_cunit_row_page_from(rs, p, oslice[k]);
                 let blk = u64::from(blocks[p as usize]) << 16;
@@ -584,7 +616,8 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
             }
             return Ok(());
         }
-        let rs = row_starts(vr);
+        let vr = &view.raw;
+        let rs = row_starts(view);
         let (mut k, mut bm_off) = (0usize, 0usize);
         for p in 0..vr.npages {
             if k >= oslice.len() {

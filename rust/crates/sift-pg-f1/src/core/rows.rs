@@ -32,9 +32,7 @@ pub(crate) const NULL_VALUE: SiftColValueC = SiftColValueC {
 pub(crate) struct Columns<'a>(&'a SiftColSchema);
 
 impl<'a> Columns<'a> {
-    /// # Safety
-    /// `schema` lives unchanged for `'a`, with its leaves.
-    pub(crate) unsafe fn of(schema: &'a SiftColSchema) -> Self {
+    pub(crate) fn of(schema: &'a SiftColSchema) -> Self {
         Self(schema)
     }
 
@@ -201,7 +199,7 @@ impl RowBatch {
 
     pub(crate) fn columns(&self) -> Columns<'_> {
         // SAFETY: a batch lives no longer than its schema.
-        unsafe { Columns::of(&*self.0.schema) }
+        Columns::of(unsafe { &*self.0.schema })
     }
 
     /// The addresses of the rows in the table, as numbers.

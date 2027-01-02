@@ -31,19 +31,20 @@ mod keyed {
     use super::AddrIndex;
     use crate::core::SiftCUnitViewC;
     use crate::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets_all_inner};
+    use crate::core::unit_view::UnitView;
     use sift_f1_store::unit_find::{FIND_ROWS_BISECT, gallop_lower_bound, match_page_hits};
     use sift_host::SiftError;
     const FIND_DENSE_KEYS: u64 = 3;
     const FIND_PAGES_ONE_BY_ONE: u32 = 3;
-    pub(crate) unsafe fn find_keyed_inner(
-        v: &mut SiftCUnitViewC,
+    pub(crate) fn find_keyed_inner(
+        view: &mut UnitView<'_>,
         keys: &[u64],
         rows: &mut [u32],
         at: &mut [u64],
     ) -> Result<u32, SiftError> {
         unsafe {
-            keyed_load_inner(v)?;
-            let vr = &*v;
+            keyed_load_inner(&mut view.raw)?;
+            let vr = &view.raw;
             let npages = vr.npages as usize;
             if npages == 0 || keys.is_empty() {
                 return Ok(0);
@@ -67,11 +68,11 @@ mod keyed {
                 }
                 decoded += 1;
                 if decoded == FIND_PAGES_ONE_BY_ONE {
-                    page_offsets_all_inner(v)?;
+                    page_offsets_all_inner(view)?;
                 }
                 let r0 = rowstart[p] as usize;
                 let r1 = rowstart[p + 1] as usize;
-                let ko = keyed_page_offsets_inner(v, p as u32)?;
+                let ko = keyed_page_offsets_inner(view, p as u32)?;
                 if dense
                     && k + (r1 - r0) * FIND_ROWS_BISECT < keys.len()
                     && ((keys[k + (r1 - r0) * FIND_ROWS_BISECT] >> 16) as u32) == blk
@@ -127,11 +128,12 @@ mod keyed {
                 let ks = first[bi] as usize;
                 let ke = first[bi + 1] as usize;
                 if ks != ke {
+                    let view = UnitView::from_raw(vr);
                     decoded += 1;
                     if decoded == FIND_PAGES_ONE_BY_ONE {
-                        page_offsets_all_inner(vr)?;
+                        page_offsets_all_inner(view)?;
                     }
-                    let ko = keyed_page_offsets_inner(vr, p as u32)?;
+                    let ko = keyed_page_offsets_inner(view, p as u32)?;
                     let r0 = rowstart[p] as usize;
                     let r1 = rowstart[p + 1] as usize;
                     found = match_page_hits(&keys[ks..ke], blk, &ko[..r1 - r0], r0, rslice, aslice, found);

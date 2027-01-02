@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         part_sort(e);
     }
 }
-pub unsafe fn sift_dir_part_inherit(old_s: &[u64], neu_s: &[SiftSegEntryC]) {
+pub fn sift_dir_part_inherit(old_s: &[u64], neu_s: &[SiftSegEntryC]) {
     unsafe {
         let Some(e) = CUR_PARTS.with(Cell::get).as_mut() else { return };
         if old_s.is_empty() || neu_s.is_empty() {
@@ -176,7 +176,7 @@ pub unsafe fn sift_dir_part_inherit(old_s: &[u64], neu_s: &[SiftSegEntryC]) {
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_dirpart_arrange(
+pub(crate) fn sift_rs_dirpart_arrange(
     er: &SiftDirPartsC,
     segs: &mut [SiftSegEntryC],
     leaf_cap: u32,

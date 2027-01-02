@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     keys[r as usize] = some[j];
                 }
             } else {
-                unit_keys(vr, sb, &mut keys)?;
+                unit_keys(crate::core::unit_view::UnitView::from_raw_mut(vr), sb, &mut keys)?;
             }
             let cols = sr.cols();
             let want_sl = opt_slice(want, ncols);
