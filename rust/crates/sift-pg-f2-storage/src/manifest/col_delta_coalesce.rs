@@ -1,8 +1,8 @@
 use super::col_delta_types::{
-    CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT,
-    SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_COL_DELTA_MAX_COLS_PER_REC,
-    SIFT_COL_DELTA_MAX_REC_BYTES, col_kind, hdr_tid, sift_col_delta_decode_col, sift_col_delta_encode,
-    sift_col_delta_stage_book,
+    CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_IS_NULL,
+    SIFT_CDCOL_KEY_ABSENT, SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CELL_F8, SIFT_CELL_INT,
+    SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_REC_BYTES, col_kind, hdr_tid, sift_col_delta_decode_col,
+    sift_col_delta_encode, sift_col_delta_stage_book,
 };
 pub use super::col_delta_types::{CSiftColDeltaStage, CSiftStageColDelta};
 use crate::c::sift_host_free;
@@ -28,7 +28,7 @@ fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
         kind,
         cell,
         key_absent: (p.flags & SIFT_CDCOL_KEY_ABSENT) != 0,
-        group_replace: false,
+        group_replace: (p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0,
     }
 }
 unsafe fn decode_record_columns(

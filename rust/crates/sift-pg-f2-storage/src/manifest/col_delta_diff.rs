@@ -229,10 +229,18 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         out.leaves = sift_f2_leaf_diff(kinds, parent, want, old, new);
-        if out.leaves.rejected {
+        let cols = opt_slice(schema.cols_ptr(), kinds.len());
+        let has_group_att = |attno: i32| {
+            att_is_jsonb.get((attno - 1) as usize).copied().unwrap_or(false)
+                && cols.iter().zip(parent).any(|(col, &p)| c_int::from(col.attno) == attno && p >= 0)
+        };
+        let needs_group_replace = !out.leaves.rejected
+            && out.leaves.leaf[..out.leaves.nchanged.max(0) as usize]
+                .iter()
+                .any(|&lf| cols.get(lf as usize).is_some_and(|col| has_group_att(c_int::from(col.attno))));
+        if out.leaves.rejected || needs_group_replace {
             let mut gr = CSiftF2LeafDiff::default();
-            let cols = opt_slice(schema.cols_ptr(), kinds.len());
-            for (a, &jsonb) in att_is_jsonb.iter().enumerate() {
+            for (a, _) in att_is_jsonb.iter().enumerate() {
                 if gr.rejected {
                     break;
                 }
@@ -240,9 +248,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     continue;
                 }
                 let attno = (a + 1) as i32;
-                let has_group =
-                    jsonb && cols.iter().zip(parent).any(|(col, &p)| c_int::from(col.attno) == attno && p >= 0);
-                if has_group {
+                if has_group_att(attno) {
                     let mut tmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
                     let encode = |buf: &mut [u8], row: &ShredCells<'_>| {
                         sift_cdi_encode_group(buf, cols, kinds, parent, attno, row)
@@ -283,9 +289,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     gr.nchanged += sub.nchanged;
                 }
             }
-            if !gr.rejected {
-                out.leaves = gr;
-            }
+            out.leaves = gr;
         }
         out.key_changed = key_cols.iter().any(|&key| {
             let c = usize::from(key);
@@ -296,15 +300,17 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     .zip(new.cells.get(c))
                     .is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
         });
-        for i in 0..out.leaves.nchanged as usize {
-            let lf = out.leaves.leaf[i] as usize;
-            if !out.leaves.group_replace[i]
-                && !out.leaves.cell[i].isnull
-                && kinds.get(lf).copied() == Some(SIFT_CELL_STR)
-            {
-                let slen = out.leaves.cell[i].slen as usize;
-                let value = opt_slice(out.leaves.cell[i].s, slen);
-                out.leaves.cell[i].s = out_cx.alloc_slice(value)?.as_ptr();
+        if !out.leaves.rejected {
+            for i in 0..out.leaves.nchanged as usize {
+                let lf = out.leaves.leaf[i] as usize;
+                if !out.leaves.group_replace[i]
+                    && !out.leaves.cell[i].isnull
+                    && kinds.get(lf).copied() == Some(SIFT_CELL_STR)
+                {
+                    let slen = out.leaves.cell[i].slen as usize;
+                    let value = opt_slice(out.leaves.cell[i].s, slen);
+                    out.leaves.cell[i].s = out_cx.alloc_slice(value)?.as_ptr();
+                }
             }
         }
         Ok(())

@@ -285,12 +285,16 @@ SiftStatus sift_pg_f2exec_pg_capture_error(void *p_0, void **p_1, void *p_2, uin
 }
 SiftStatus sift_f2agg_unnest_qual(UnRun *run, uint64 tid, bool *found, bool *kept, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*found = sift_agg_vet_fetch(&run->vet, tid);
-		if (run->econtext) {
-			run->econtext->ecxt_scantuple = ExecCopySlot(run->hrow, run->vet.slot);
-			run->hrow->tts_tid = run->vet.slot->tts_tid;
-			ResetExprContext(run->econtext);
+		if (!*found) {
+			*kept = false;
+		} else {
+			if (run->econtext) {
+				run->econtext->ecxt_scantuple = ExecCopySlot(run->hrow, run->vet.slot);
+				run->hrow->tts_tid = run->vet.slot->tts_tid;
+				ResetExprContext(run->econtext);
+			}
+			*kept = !run->hqual || ExecQual(run->hqual, run->econtext);
 		}
-		*kept = !run->hqual || ExecQual(run->hqual, run->econtext);
 	); }
 bool sift_agg_unnest_two_level(const SiftAggSpec *os, SiftAggGroup *og, const SiftTwoCellsPlan *pl,
 						  const SiftAggSpec *is, SiftAggGroup *ig, Relation h, Relation idx, ScanKey k, int nk,
