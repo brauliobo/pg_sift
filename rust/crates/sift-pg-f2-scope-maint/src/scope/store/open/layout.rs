@@ -80,7 +80,7 @@ pub(super) fn meta_base_bins(meta: &SiftScopeMetaC) -> Option<&SiftScopeBaseBins
 crate::scope::store::pg::pg_safe_fns! {
     /// Shape of the cube of key `key`, `None` when the key has none.
     pub(super) key_cube_shape(meta: &SiftScopeMetaC, key: u32, need: SiftScopeNeedMaskC) -> Option<SiftScopeShapeC> => { let mut cube = SiftScopeCubeAccC::default(); { let root = scope_root_at(meta, key); if !sift_scope_key_cube_mask(meta, &*((&raw const root).cast()), SIFT_SCOPE_NO_MONTH, need, &mut cube) { return None; } let shape = cube.shape; sift_scube_free(&mut cube); Some(shape) } };
-    layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool => { l.dims.iter().take(l.ndims.max(0) as usize).any(|dim| { let dim_leaf = match dim.path { path if path > 0 => path - 1, _ => *store.att_first.add(dim.col as usize), }; dim_leaf == leaf || (dim.kind == SIFT_SDIM_ARR_FLAGS && (0..store.ncols).contains(&dim_leaf) && i32::from((*(*store.schema).cols.add(dim_leaf as usize)).parent) == leaf) }) };
+    layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool => { let (cols, af) = (crate::scope::store::cfg::rt::store_cols(store), crate::scope::store::cfg::rt::store_att_first(store)); l.dims.iter().take(l.ndims.max(0) as usize).any(|dim| { let dim_leaf = match dim.path { path if path > 0 => path - 1, _ => af[dim.col as usize] }; dim_leaf == leaf || (dim.kind == SIFT_SDIM_ARR_FLAGS && (0..store.ncols).contains(&dim_leaf) && i32::from(cols[dim_leaf as usize].parent) == leaf) }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
 /// Whether a change of `leaf` changes the summary; the dimensions are those of `layout`, or the
@@ -91,7 +91,7 @@ crate::scope::store::pg::pg_safe_fns! {
     layout: Option<&CScopeLayoutFull>,
     leaf: i32,
 ) -> bool => {
-        let col = (*store.schema).cols.add(leaf as usize);
+        let col = &crate::scope::store::cfg::rt::store_cols(store)[leaf as usize];
         let internal = u32::from(SIFT_COLD_DERIVED) | u32::from(SIFT_COLD_SCOPE);
         let reads_dim = || match layout {
             Some(layout) => layout_dim_reads_leaf(store, layout, leaf),
@@ -148,7 +148,7 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 crate::scope::store::pg::pg_safe_fns! {
     /// Sets the rings of the summary: the leaf of the time and up to three more.
-    pub(crate) sift_f2s_cfg_rings_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) => { cfg.topk = meta.hdr.topk as i32; cfg.nrings = if cfg.time_leaf >= 0 { (meta.ntopk_rings as i32).max(1) } else { 0 }; let mut extra = [0i16; 3]; if meta.hdr.flags & SIFT_SMETA_MULTI_TOPK != 0 { let raw = meta.hdr.reserved[0].to_ne_bytes(); extra = core::array::from_fn(|q| i16::from_ne_bytes([raw[2 + q * 2], raw[3 + q * 2]])); } let cols = { (*store.schema).cols }; for (q, leaf) in extra.into_iter().enumerate().take((cfg.nrings - 1).max(0) as usize) { let is_date = { (*cols.add(leaf as usize)).r#type == SIFT_COLT_DATE }; cfg.ring_leaf[q] = leaf.into(); cfg.ring_unit[q] = if is_date { USECS_PER_DAY } else { 1 }; } };
+    pub(crate) sift_f2s_cfg_rings_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) => { cfg.topk = meta.hdr.topk as i32; cfg.nrings = if cfg.time_leaf >= 0 { (meta.ntopk_rings as i32).max(1) } else { 0 }; let mut extra = [0i16; 3]; if meta.hdr.flags & SIFT_SMETA_MULTI_TOPK != 0 { let raw = meta.hdr.reserved[0].to_ne_bytes(); extra = core::array::from_fn(|q| i16::from_ne_bytes([raw[2 + q * 2], raw[3 + q * 2]])); } let cols = crate::scope::store::cfg::rt::store_cols(store); for (q, leaf) in extra.into_iter().enumerate().take((cfg.nrings - 1).max(0) as usize) { cfg.ring_leaf[q] = leaf.into(); cfg.ring_unit[q] = if cols[leaf as usize].r#type == SIFT_COLT_DATE { USECS_PER_DAY } else { 1 }; } };
 }
 pub(crate) fn sift_f2s_base_bins_match(base: &CScopeCfgFull, meta: &SiftScopeMetaC) -> bool {
     let (base_mask, n) = (MeasMask { w: base.shape.bin_meas.w }, base.shape.nmeas.into());
@@ -196,14 +196,15 @@ pub extern "C" fn sift_f2s_storage_cfg(
 }
 crate::scope::store::pg::pg_safe_fns! {
     /// The leaf of column `col` when the column has exactly one.
-    single_leaf(store: &CF2Store, col: i32) -> Option<usize> => { if !(1..=store.natts).contains(&col) || store.att_first.is_null() { return None; } { let leaf = usize::try_from(*store.att_first.add(col as usize)).ok()?; (sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), col) == 1).then_some(leaf) } };
+    single_leaf(store: &CF2Store, col: i32) -> Option<usize> => { if !(1..=store.natts).contains(&col) || store.att_first.is_null() { return None; } let leaf = usize::try_from(crate::scope::store::cfg::rt::store_att_first(store)[col as usize]).ok()?; (sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), col) == 1).then_some(leaf) };
 }
 pub extern "C" fn sift_f2_scope_ring_eligible(rel: Option<&HostRel>, col: i32) -> bool {
     let Some(rel) = rel else {
         return false;
     };
     let store = open_store(rel);
-    single_leaf(store, col).is_some_and(|leaf| sift_f2s_ring_kind(unsafe { &*(*store.schema).cols.add(leaf) }) != 0)
+    single_leaf(store, col)
+        .is_some_and(|leaf| sift_f2s_ring_kind(&crate::scope::store::cfg::rt::store_cols(store)[leaf]) != 0)
 }
 pub extern "C" fn sift_f2_scope_excl_ok(rel: Option<&HostRel>, ord: i32, col: i32) -> bool {
     let Some(rel) = rel else {
@@ -211,9 +212,9 @@ pub extern "C" fn sift_f2_scope_excl_ok(rel: Option<&HostRel>, ord: i32, col: i3
     };
     let store = open_store(rel);
     single_leaf(store, col).is_some_and(|leaf| unsafe {
-        let (col, spec) = ((*store.schema).cols.add(leaf), sift_pg_scope_spec_at(rel, ord));
-        sift_f2s_plain_leaf(&*col)
-            && (*col).store == SIFT_COLS_INT
+        let (col, spec) = (&crate::scope::store::cfg::rt::store_cols(store)[leaf], sift_pg_scope_spec_at(rel, ord));
+        sift_f2s_plain_leaf(col)
+            && col.store == SIFT_COLS_INT
             && kept(store, spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf as i32)
     })
 }
@@ -335,7 +336,7 @@ impl LayoutReader<'_> {
         };
     }
     crate::scope::store::pg::pg_safe_methods! {
-        add_rings(&mut self) -> Result<(), SiftError> => { let leaves = core::iter::once(self.cfg.time_leaf).chain(self.cfg.ring_leaf); let rings = &mut self.stored.rings; for leaf in leaves.take(self.cfg.nrings.max(0) as usize) { { let attno = (*(*self.store.schema).cols.add(leaf as usize)).attno; sift_pg_bms_add_member(rings, attno.into())?; } } self.stored.dims.ring_cols = (*rings).cast(); Ok(()) };
+        add_rings(&mut self) -> Result<(), SiftError> => { let cols = crate::scope::store::cfg::rt::store_cols(self.store); let leaves = core::iter::once(self.cfg.time_leaf).chain(self.cfg.ring_leaf); let rings = &mut self.stored.rings; for leaf in leaves.take(self.cfg.nrings.max(0) as usize) { sift_pg_bms_add_member(rings, cols[leaf as usize].attno.into())?; } self.stored.dims.ring_cols = (*rings).cast(); Ok(()) };
     }
     fn apply_base_bins(&mut self, nmeas: usize) {
         let (shape, s) = (&mut self.cfg.shape, &self.stored);
@@ -348,7 +349,8 @@ impl LayoutReader<'_> {
     crate::scope::store::pg::pg_safe_methods! {
         write(&self, out: &mut CScopeLayoutFull) => {
             let (sc, s) = (&self.cfg, &self.stored);
-            let attno = |leaf: i32| i32::from((*(*self.store.schema).cols.add(leaf as usize)).attno);
+            let cols = crate::scope::store::cfg::rt::store_cols(self.store);
+            let attno = |leaf: i32| i32::from(cols[leaf as usize].attno);
             *out = CScopeLayoutFull {
                 summary_gen: s.summary_gen,
                 ring_cols: s.rings.cast(),
@@ -374,7 +376,7 @@ impl LayoutReader<'_> {
                 let is_path = sc.path_meas.test(m as u32);
                 out.meas_col[m] = attno(leaf);
                 out.meas_path[m] = if is_path { leaf + 1 } else { 0 };
-                out.meas_scale[m] = (*(*self.store.schema).cols.add(leaf as usize)).scale as i8;
+                out.meas_scale[m] = crate::scope::store::cfg::rt::store_cols(self.store)[leaf as usize].scale as i8;
                 if binned.test(m as u32) {
                     out.bin_meas.set(m as u32);
                     out.bin_cut[m] = sc.bin_cut[m];

@@ -52,7 +52,7 @@ fn for_each_selected_dim(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim_mask: u32, want: &mut [bool]) => { let store = p_ptr.f2_store(); for_each_selected_dim(p_ptr, s, dim_mask, |_d, desc, phys| { if phys >= 0 { want[phys as usize] = true; } let extra_leaf = if desc.kind == SIFT_SDIM_ARR_FLAGS { i32::from((*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent) } else if desc.kind == SIFT_SDIM_KEY_EXISTS { doc_present_leaf(store, i32::from(desc.leaf)) } else { -1 }; if extra_leaf >= 0 { let pphys = s.column(p_ptr, extra_leaf)?.physical; if pphys >= 0 { want[pphys as usize] = true; } } Ok(()) }); };
+    pub(crate) sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim_mask: u32, want: &mut [bool]) => { let store = p_ptr.f2_store(); let cols = opt_slice((*store.schema).cols, store.ncols.max(0) as usize); for_each_selected_dim(p_ptr, s, dim_mask, |_d, desc, phys| { if phys >= 0 { want[phys as usize] = true; } let extra_leaf = if desc.kind == SIFT_SDIM_ARR_FLAGS { i32::from(cols[usize::from(desc.leaf as u16)].parent) } else if desc.kind == SIFT_SDIM_KEY_EXISTS { doc_present_leaf(store, i32::from(desc.leaf)) } else { -1 }; if extra_leaf >= 0 { let pphys = s.column(p_ptr, extra_leaf)?.physical; if pphys >= 0 { want[pphys as usize] = true; } } Ok(()) }); };
 }
 crate::scope::store::pg::pg_safe_fns! {
     canon_plan(p: &CScopeParts) -> *const CScopeDimPlan => {
@@ -81,10 +81,12 @@ crate::scope::store::pg::pg_safe_fns! {
                     }
                     pl_ref.dict_str = ds;
                     pl_ref.dict_len = dl;
+                    let ds_s = opt_slice_mut(ds, n as usize);
+                    let dl_s = opt_slice_mut(dl, n as usize);
                     for c in 0..n {
                         let text = sift_rs_f2a_scope_dict_get(meta, c)?
                             .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope object: missing string"))?;
-                        *dl.add(c as usize) = text.len() as u32;
+                        dl_s[c as usize] = text.len() as u32;
                         let mut interned = 0u32;
                         sift_pg_w4_cdict_intern(
                             pl_ref.lookup.cast(),
@@ -100,7 +102,7 @@ crate::scope::store::pg::pg_safe_fns! {
                             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                         }
                         sift_pg_base::guard::write_slice(cp.cast::<u8>(), &text);
-                        *ds.add(c as usize) = cp.cast();
+                        ds_s[c as usize] = cp.cast();
                     }
                     pl_ref.ndict = n;
                     plan_ptr = pl;
@@ -123,12 +125,13 @@ fn flag_strings<'a>(
     let mut flags = [None; 3];
     unsafe {
         if let Some(plan) = canon_plan(p).as_ref() {
+            let strs = opt_slice(plan.dict_str, plan.ndict as usize);
+            let lens = opt_slice(plan.dict_len, plan.ndict as usize);
             for (slot, &code) in flags.iter_mut().take(desc.nflag_codes as usize).zip(&desc.flag_codes) {
-                if code < plan.ndict {
-                    let ptr = *plan.dict_str.add(code as usize);
-                    if !ptr.is_null() {
-                        *slot = Some(opt_slice(ptr.cast(), *plan.dict_len.add(code as usize) as usize));
-                    }
+                if let Some(&ptr) = strs.get(code as usize)
+                    && !ptr.is_null()
+                {
+                    *slot = Some(opt_slice(ptr.cast(), lens[code as usize] as usize));
                 }
             }
         }
@@ -209,7 +212,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     r.dim[d] = out;
                 }
                 SIFT_SDIM_ARR_FLAGS => {
-                    let parent = i32::from((*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent);
+                    let parent = i32::from(opt_slice((*store.schema).cols, store.ncols.max(0) as usize)[usize::from(desc.leaf as u16)].parent);
                     let mut pphys = -1i32;
                     if parent >= 0 {
                         pphys = s.column(p_ptr, parent)?.physical;

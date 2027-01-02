@@ -204,7 +204,9 @@ unsafe extern "C" fn pmat_cb(a: *mut u8, pos: u32) -> SiftScopeMemberSpanC {
         Phase::MemberAt.visit();
         let i = pos as usize;
         if p.packed {
-            return SiftScopeMemberSpanC { id: *p.smem.add(i), first: *p.soff.add(i), end: *p.soff.add(i + 1) };
+            let smem = opt_slice(p.smem, p.sref.nmembers as usize);
+            let soff = opt_slice(p.soff, p.sref.nmembers as usize + 1);
+            return SiftScopeMemberSpanC { id: smem[i], first: soff[i], end: soff[i + 1] };
         }
         crate::pg_result_val(None, || {
             Ok(p.mem.cached(u64::from(pos / F2B_FAN as u32), &mut p.reads, &p.probe)?[i % F2B_FAN])
@@ -216,7 +218,7 @@ unsafe extern "C" fn pkat_cb(a: *mut u8, pos: u32) -> i64 {
         let p = { &mut *a.cast::<PPages>() };
         if p.packed {
             Phase::KeyAt.visit();
-            return *p.skeys.add(pos as usize);
+            return opt_slice(p.skeys, p.sref.nkeys as usize)[pos as usize];
         }
         crate::pg_result_val(None, || p.key(u64::from(pos)))
     }
@@ -230,7 +232,7 @@ unsafe extern "C" fn poat_cb(a: *mut u8, pos: u64) -> u32 {
             p.nords += 1;
         }
         if p.packed {
-            return *p.sords.add(pos as usize);
+            return opt_slice(p.sords, pos as usize + 1)[pos as usize];
         }
         crate::pg_result_val(None, || {
             Ok(p.ords.cached(pos / F2B_ORDS_PER_BLK as u64, &mut p.reads, &p.probe)?[pos as usize % F2B_ORDS_PER_BLK])

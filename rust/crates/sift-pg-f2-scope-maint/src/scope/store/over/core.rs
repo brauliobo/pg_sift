@@ -80,17 +80,17 @@ crate::scope::store::pg::pg_safe_fns! {
         crate::scope::store::delta::rt::sift_pg_over_pairs_get(p, &mut current)?;
         let pm = if (*current).base.is_null() { current } else { p.pm_object.get().cast() };
         let rf = sift_pg_base::guard::opt_slice(a.run_first, a.nruns as usize);
-        let member = a.member;
+        let members = sift_pg_base::guard::opt_slice(a.member, a.n as usize);
         let mut total = 0usize;
         for &first in rf {
-            let m = *member.add(first as usize);
+            let m = members[first as usize];
             let mut it = SiftScopeOwnersC::default();
             sift_rs_f2a_spm_owners(&*pm, m, &mut it)?;
             total += (it.end - it.pos) as usize;
         }
         let mut kr: Vec<(i64, u32)> = Vec::with_capacity(total);
         for (j, &first) in rf.iter().enumerate() {
-            let m = *member.add(first as usize);
+            let m = members[first as usize];
             let mut it = SiftScopeOwnersC::default();
             sift_rs_f2a_spm_owners(&*pm, m, &mut it)?;
             let mut ord = 0u32;
@@ -158,13 +158,13 @@ impl CSiftF2sSink {
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_rs_f2b_sink_add(sink: &mut CSiftF2sSink, r: &SiftScopeRowsFullC, i: u32, t: i64,) -> Result<(), sift_host::SiftError> => { let c = if !sink.one.is_null() { sink.one } else { let at = i64::from(scope_day_of(t)) - i64::from(sink.d_lo); if at < 0 || at >= i64::from(sink.nd) { return sift_f2b_hook_sink_day_invariant(at, sink.nd); } let slot = sink.day.add(at as usize); let mut cur = *slot; if cur.is_null() { cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), true)?.cast(); crate::cube::cube::init_cube(&mut *cur.cast(), sink.shape)?; *slot = cur; } cur }; sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut) };
+    pub(crate) sift_rs_f2b_sink_add(sink: &mut CSiftF2sSink, r: &SiftScopeRowsFullC, i: u32, t: i64,) -> Result<(), sift_host::SiftError> => { let c = if !sink.one.is_null() { sink.one } else { let at = i64::from(scope_day_of(t)) - i64::from(sink.d_lo); if at < 0 || at >= i64::from(sink.nd) { return sift_f2b_hook_sink_day_invariant(at, sink.nd); } let slot = &mut sift_pg_base::guard::opt_slice_mut(sink.day, sink.nd as usize)[at as usize]; if slot.is_null() { let cur: *mut c_void = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), true)?.cast(); crate::cube::cube::init_cube(&mut *cur.cast(), sink.shape)?; *slot = cur; } *slot }; sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut) };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void => { if d < sink.d_lo || i64::from(d) - i64::from(sink.d_lo) >= i64::from(sink.nd) { return ptr::null_mut(); } let slot = sink.day.add((d - sink.d_lo) as usize); let c = *slot; *slot = ptr::null_mut(); c };
+    pub sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void => { if d < sink.d_lo || i64::from(d) - i64::from(sink.d_lo) >= i64::from(sink.nd) { return ptr::null_mut(); } core::mem::replace(&mut sift_pg_base::guard::opt_slice_mut(sink.day, sink.nd as usize)[(d - sink.d_lo) as usize], ptr::null_mut()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_rs_f2b_rowset_run_sink(a: &crate::scope::store::structs::CScopeRowSet, run: u32, span: CSiftScopeSpan, k: &mut CSiftF2sSink,) -> Result<(), sift_host::SiftError> => { let first = *a.run_first.add(run as usize); let last = *a.run_first.add(run as usize + 1); let (time, time_null, rows) = (a.time, a.time_null, &a.rows); for i in first..last { let t = if !time.is_null() { *time.add(i as usize) } else { 0 }; let tnull = if !time_null.is_null() { *time_null.add(i as usize) != 0 } else { true }; if span.all || (!time.is_null() && span_has(&span, t, tnull)) { sift_rs_f2b_sink_add(k, rows, i, t)?; } } Ok(()) };
+    pub(crate) sift_rs_f2b_rowset_run_sink(a: &crate::scope::store::structs::CScopeRowSet, run: u32, span: CSiftScopeSpan, k: &mut CSiftF2sSink,) -> Result<(), sift_host::SiftError> => { let rf = sift_pg_base::guard::opt_slice(a.run_first, a.nruns as usize + 1); let (first, last) = (rf[run as usize], rf[run as usize + 1]); let (time, time_null, rows) = (sift_pg_base::guard::opt_slice(a.time, a.n as usize), sift_pg_base::guard::opt_slice(a.time_null, a.n as usize), &a.rows); for i in first..last { let t = if !time.is_empty() { time[i as usize] } else { 0 }; let tnull = if !time_null.is_empty() { time_null[i as usize] != 0 } else { true }; if span.all || (!time.is_empty() && span_has(&span, t, tnull)) { sift_rs_f2b_sink_add(k, rows, i, t)?; } } Ok(()) };
 }
 pub(crate) fn sift_rs_f2b_rowset_sink(
     p: &crate::scope::store::structs::CScopeParts,

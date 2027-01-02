@@ -50,7 +50,7 @@ crate::scope::store::pg::pg_safe_fns! {
 ) -> bool => {
         let gone = sift_f2s_granule_excl(p_ptr, s, g);
         let live = if !gone.is_empty() {
-            let nrows = { (*sift_f2s_slot_gdir(p_ptr, s).add(g as usize)).nrows };
+            let nrows = opt_slice(sift_f2s_slot_gdir(p_ptr, s), g as usize + 1)[g as usize].nrows;
             let rows = sift_f2_scope_store::over_exec::live_granule_rows(u32::from(nrows), gone);
             if rows.is_empty() {
                 return true;
@@ -306,9 +306,9 @@ crate::scope::store::pg::pg_safe_fns! {
                 continue;
             }
             eligible += s.d.nrows;
-            let px_p = *px_part.add(ku);
-            let pending_hits =
-                !px_p.is_null() && ((*p.tails.add(ku)).has_col_delta || sift_pg_w5a_pdel_may_hit_part(px_p, &s.d));
+            let px_p = opt_slice(px_part, p.mr.n.max(0) as usize)[ku];
+            let pending_hits = !px_p.is_null()
+                && (opt_slice(p.tails, p.mr.n.max(0) as usize)[ku].has_col_delta || sift_pg_w5a_pdel_may_hit_part(px_p, &s.d));
             let px_hits = pending_hits || !s.bridge_dead.is_null();
             s.px.set(
                 sift_rs_f2b_slot_pending(
@@ -324,6 +324,7 @@ crate::scope::store::pg::pg_safe_fns! {
             } else if !settled && (!have_mask || sift_rmask_want_span(&mask, s.base, s.ng)) {
                 let budget = cap.saturating_sub(rows);
                 let dir = sift_f2s_slot_gdir(&*p_ptr, s);
+                let gds = opt_slice(dir, (s.phys_first + s.ng) as usize);
                 let part = slot_part_open(&*p_ptr, s);
                 let xc = (*p_ptr).xc.as_ptr().cast::<c_void>();
                 let mut unseen = 0u64;
@@ -332,11 +333,8 @@ crate::scope::store::pg::pg_safe_fns! {
                         break;
                     }
                     let g = s.phys_first + off;
-                    if sift_pg_w5a_vis_granule_inserts_settled(
-                        &*(&raw const s.d).cast(),
-                        &*dir.add(g as usize).cast(),
-                        xmin,
-                    ) {
+                    let gd = &gds[g as usize];
+                    if sift_pg_w5a_vis_granule_inserts_settled(&*(&raw const s.d).cast(), &*ptr::from_ref(gd).cast(), xmin) {
                         continue;
                     }
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
@@ -345,12 +343,11 @@ crate::scope::store::pg::pg_safe_fns! {
                     let rs = sift_pg_w5a_part_read_vers(p.base_relation(), &mut *part, dir.as_ref(), g, &mut vers);
                     drop(_mcxt);
                     rs?;
-                    let vers_s = sift_pg_base::guard::opt_slice(vers, usize::from((*dir.add(g as usize)).nrows));
-                    for r in 0..usize::from((*dir.add(g as usize)).nrows) {
+                    let vers_s = opt_slice(vers, usize::from(gd.nrows));
+                    for &v in vers_s {
                         if unseen > budget {
                             break;
                         }
-                        let v = vers_s[r];
                         if !sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1]) {
                             unseen += 1;
                         }

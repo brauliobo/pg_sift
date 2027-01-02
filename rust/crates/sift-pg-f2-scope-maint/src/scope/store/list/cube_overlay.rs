@@ -256,12 +256,14 @@ pub fn list_cube_overlay(
             let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
             let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
             let time_s = sift_pg_base::guard::opt_slice(a.time, n);
+            let time_null_s = sift_pg_base::guard::opt_slice(a.time_null, n);
             let row_s = sift_pg_base::guard::opt_slice(a.row, n);
             let member_s = sift_pg_base::guard::opt_slice(a.member, n);
             let src_s = sift_pg_base::guard::opt_slice(a.src, n);
             let g_s = sift_pg_base::guard::opt_slice(a.g, n);
+            let bufs_s = sift_pg_base::guard::opt_slice(a.bufs, a.nbufs as usize);
             for i in 0..n {
-                if !a.time_null.is_null() && *a.time_null.add(i) != 0 {
+                if !time_null_s.is_empty() && time_null_s[i] != 0 {
                     continue;
                 }
                 let tb = if is_day { scope_day_of(time_s[i]) } else { scope_month_of(time_s[i]) };
@@ -277,11 +279,11 @@ pub fn list_cube_overlay(
                     by_cslab.entry(src & !SIFT_F2S_SRC_CACHED_SLAB).or_default().push((i, m, tb));
                 } else if (src & SIFT_F2S_SRC_PART) == 0 {
                     ctx.rows_used += 1;
-                    if ctx.rows_used > SLC_OVERLAY_MAX_ROWS || a.bufs.is_null() {
+                    if ctx.rows_used > SLC_OVERLAY_MAX_ROWS || bufs_s.is_empty() {
                         ok = false;
                         break;
                     }
-                    let rb_ptr = (*a.bufs.add(src as usize)).cast::<CRowBuf>();
+                    let rb_ptr = bufs_s[src as usize].cast::<CRowBuf>();
                     let r = (row_s[i]) as usize;
                     if !extract_and_add_rowbuf(
                         &*p_ptr,
@@ -310,13 +312,15 @@ pub fn list_cube_overlay(
                 }
             }
             if ok && !by_cslab.is_empty() {
+                let cslabs_s = sift_pg_base::guard::opt_slice(af.cslabs, af.ncslabs as usize);
+                let tid_s = sift_pg_base::guard::opt_slice(af.tid, n);
                 for (cidx, items) in by_cslab {
                     ctx.rows_used += items.len();
-                    if ctx.rows_used > SLC_OVERLAY_MAX_ROWS || af.cslabs.is_null() {
+                    if ctx.rows_used > SLC_OVERLAY_MAX_ROWS || cslabs_s.is_empty() {
                         ok = false;
                         break;
                     }
-                    let sref = &*af.cslabs.add(cidx as usize);
+                    let sref = &cslabs_s[cidx as usize];
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                     let step_ok = (|| -> bool {
                         let mut rb = ptr::null_mut();
@@ -324,10 +328,10 @@ pub fn list_cube_overlay(
                             return false;
                         }
                         let inner_ok = if sref.is_href {
-                            if af.tid.is_null() {
+                            if tid_s.is_empty() {
                                 false
                             } else {
-                                let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
+                                let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| tid_s[idx]).collect();
                                 if show_heap_rows(
                                     p.relation(),
                                     &p.store().spec,
@@ -339,11 +343,11 @@ pub fn list_cube_overlay(
                                 {
                                     false
                                 } else {
-                                    let rb_tid = (&*rb).tid.cast_const();
-                                    let rb_n = (&*rb).n as usize;
+                                    let rb_tids =
+                                        sift_pg_base::guard::opt_slice((&*rb).tid.cast_const(), (&*rb).n as usize);
                                     items.iter().all(|&(idx, m, tb)| {
-                                        let want_t = *af.tid.add(idx);
-                                        (0..rb_n).position(|k| *rb_tid.add(k) == want_t).is_some_and(|pos| {
+                                        let want_t = tid_s[idx];
+                                        rb_tids.iter().position(|&t| t == want_t).is_some_and(|pos| {
                                             extract_and_add_rowbuf(
                                                 &*p_ptr,
                                                 &mut added,

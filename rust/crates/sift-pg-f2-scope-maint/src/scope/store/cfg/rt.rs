@@ -72,11 +72,11 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 
 #[inline]
-fn store_cols(st: &CF2Store) -> &[CColDef] {
+pub(crate) fn store_cols(st: &CF2Store) -> &[CColDef] {
     unsafe { sift_pg_base::guard::opt_slice((*st.schema).cols, st.ncols.max(0) as usize) }
 }
 #[inline]
-fn store_att_first(st: &CF2Store) -> &[i32] {
+pub(crate) fn store_att_first(st: &CF2Store) -> &[i32] {
     unsafe { sift_pg_base::guard::opt_slice(st.att_first, st.natts.max(0) as usize + 1) }
 }
 crate::scope::store::pg::pg_safe_fns! {

@@ -47,10 +47,8 @@ crate::scope::store::pg::pg_safe_fns! {
     build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<ListColMetaFfi> => {
         let ncols = store.ncols.max(0) as usize;
         let mut cols = vec![ListColMetaFfi::default(); ncols.max(1)];
-        let schema_cols = (*store.schema).cols;
-        for i in 0..ncols {
-            let d_ptr = schema_cols.add(i);
-            let d = &*d_ptr;
+        let schema_cols = crate::scope::store::cfg::rt::store_cols(store);
+        for (i, d) in schema_cols.iter().enumerate() {
             let cut = cfg.and_then(|c| sift_f2s_measure_cuts(c, i as i32));
             let m = ListColMetaFfi {
                 parent: i32::from(d.parent),
@@ -58,7 +56,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 kind: d.kind,
                 store: d.store,
                 col_type: d.r#type,
-                is_map_key: sift_pg_def_map_key(d_ptr),
+                is_map_key: sift_pg_def_map_key(ptr::from_ref(d)),
                 kept: cfg.is_none_or(|c| kept(store, c.spec.as_ref(), i as i32)),
                 selected: cfg.is_some_and(|c| {
                     if c.explicit_measures { sift_f2s_measure_option(c, i as i32).is_some() } else { cut.is_some() }
@@ -231,9 +229,10 @@ impl ListInferHost for CursorListInferHost<'_> {
                         ec.bad = true;
                         continue;
                     }
+                    let offs = opt_slice(d.off, d.n as usize + 1);
+                    let dbytes = opt_slice(d.bytes.cast::<u8>(), offs.last().copied().unwrap_or(0) as usize);
                     for c in 0..d.n as usize {
-                        let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
-                        ec.add(opt_slice(d.bytes.add(o0 as usize).cast(), (o1 - o0) as usize));
+                        ec.add(&dbytes[offs[c] as usize..offs[c + 1] as usize]);
                     }
                 } else {
                     let mut want = vec![false; part_ncols.max(1)];

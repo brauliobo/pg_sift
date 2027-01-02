@@ -51,7 +51,7 @@ const fn payload_pages(len: u64) -> u64 {
 
 crate::scope::store::pg::pg_safe_fns! {
     cow_payload_sec(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, span: &CScopeCowSpan,) -> Result<*const CSiftSecDirEntry, SiftError> => { let sec = sift_pg_part_section(part, span.tag); let len = if span.part_len > 0 { u64::from(span.part_len) } else { span.len }; if sec.is_null() { sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?; return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload.")); } let sec_len = (*sec).len; if sec_len != len || !range_within(u64::from(span.part_off), span.len, len) { sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?; return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload.")); } Ok(sec) };
-    cow_span_part(r: &mut CScopeChunkReader, s: &CScopeCowSpan,) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> => { let slot = &mut *r.cow_parts.add(s.part_slot as usize); if slot.is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx); let opened = sift_pg_part_open( r.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); if !r.verify && !r.cow_read_page.is_null() { sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15); } *slot = opened; } Ok(*slot) };
+    cow_span_part(r: &mut CScopeChunkReader, s: &CScopeCowSpan,) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> => { let slot = &mut opt_slice_mut(r.cow_parts, s.part_slot as usize + 1)[s.part_slot as usize]; if slot.is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx); let opened = sift_pg_part_open( r.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); if !r.verify && !r.cow_read_page.is_null() { sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15); } *slot = opened; } Ok(*slot) };
 }
 
 crate::scope::store::pg::pg_safe_fns! {
@@ -72,8 +72,9 @@ crate::scope::store::pg::pg_safe_fns! {
             let part_gen = (*r.part).hdr().part_gen;
             return sift_pg_seg_corrupt(r.rel, part_gen, c"Scope chunk read out of range.".as_ptr());
         }
+        let ends = sift_pg_base::guard::opt_slice(r.cow_ends, dir.n as usize);
         let lo = spans.partition_point(|s| s.off + s.len <= off);
-        let mut external = if lo > 0 { *r.cow_ends.add(lo - 1) } else { 0 };
+        let mut external = if lo > 0 { ends[lo - 1] } else { 0 };
         let mut to = dst;
         for (i, s) in spans.iter().enumerate().skip(lo) {
             if len == 0 {
@@ -109,7 +110,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 len -= n;
                 to = &mut to[n as usize..];
             }
-            external = *r.cow_ends.add(i);
+            external = ends[i];
         }
         if len > 0 {
             sift_pg_part_read_sec_bytes(
@@ -147,7 +148,7 @@ struct CowBatchIn<'a> {
 }
 
 crate::scope::store::pg::pg_safe_fns! {
-    read_batch_into(b: &mut CowBatchIn<'_>, mut off: u64, mut to: &mut [u8]) -> Result<(), SiftError> => { if off < b.cur_off { b.cur = 0; b.cur_off = 0; } let spans = b.src_dir.add(1).cast::<CScopeCowSpan>(); while !to.is_empty() { let mut s = &*spans.add(*b.idxs.add(b.cur as usize) as usize); while b.cur_off + s.len <= off { b.cur_off += s.len; b.cur += 1; s = &*spans.add(*b.idxs.add(b.cur as usize) as usize); } let in_span = off - b.cur_off; let take = (to.len() as u64).min(s.len - in_span); let (dst, rest) = to.split_at_mut(take as usize); if s.part_gen == 0 { b.packed.read_into(s.off + in_span, dst)?; } else { let slot = &mut *b.parts.add(s.part_slot as usize); if slot.is_null() { *slot = sift_pg_part_open( b.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); } let sec = cow_payload_sec(&*b.rel, &**slot, s)?; sift_pg_part_read_sec_bytes( b.rel.cast::<sift_abi::HostRel>().as_ref(), *slot, sec, u64::from(s.part_off) + in_span, take, dst.as_mut_ptr().cast(), )?; } off += take; to = rest; } Ok(()) };
+    read_batch_into(b: &mut CowBatchIn<'_>, mut off: u64, mut to: &mut [u8]) -> Result<(), SiftError> => { if off < b.cur_off { b.cur = 0; b.cur_off = 0; } let nspans = (*b.src_dir).n as usize; let spans = sift_pg_base::guard::opt_slice(b.src_dir.add(1).cast::<CScopeCowSpan>(), nspans); let idxs = sift_pg_base::guard::opt_slice(b.idxs, nspans); let parts = opt_slice_mut(b.parts, nspans); while !to.is_empty() { let mut s = &spans[idxs[b.cur as usize] as usize]; while b.cur_off + s.len <= off { b.cur_off += s.len; b.cur += 1; s = &spans[idxs[b.cur as usize] as usize]; } let in_span = off - b.cur_off; let take = (to.len() as u64).min(s.len - in_span); let (dst, rest) = to.split_at_mut(take as usize); if s.part_gen == 0 { b.packed.read_into(s.off + in_span, dst)?; } else { let slot = &mut parts[s.part_slot as usize]; if slot.is_null() { *slot = sift_pg_part_open( b.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); } let sec = cow_payload_sec(&*b.rel, &**slot, s)?; sift_pg_part_read_sec_bytes( b.rel.cast::<sift_abi::HostRel>().as_ref(), *slot, sec, u64::from(s.part_off) + in_span, take, dst.as_mut_ptr().cast(), )?; } off += take; to = rest; } Ok(()) };
 }
 
 unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_char) {

@@ -186,22 +186,21 @@ crate::scope::store::pg::pg_safe_fns! {
         if val.is_null() {
             return Ok(Some(Vec::new()));
         }
-        let (run_first, src, g, row) = (a.run_first, a.src, a.g, a.row);
+        let an = a.n as usize;
+        let run_first = crate::guard::opt_slice(a.run_first, a.nruns as usize + 1);
+        let (vals_s, nulls_s) = (crate::guard::opt_slice(val, an), crate::guard::opt_slice(vnull, an));
+        let (src_s, g_s, row_s) = (
+            crate::guard::opt_slice(a.src, an),
+            crate::guard::opt_slice(a.g, an),
+            crate::guard::opt_slice(a.row, an),
+        );
         let run_ids = super::over::rt::key_runs(p, a, key)?;
         let cap_n = n as usize;
         let mut heap: Vec<i64> = Vec::with_capacity(cap_n);
         let values = || {
             run_ids.iter().flat_map(|&run| {
-                let (first, last) = {
-                    let pair = run_first.add(run as usize);
-                    (*pair, *pair.add(1))
-                };
-                let len = (last - first) as usize;
-                let (vs, nulls) = (
-                    crate::guard::opt_slice(val.add(first as usize), len),
-                    crate::guard::opt_slice(vnull.add(first as usize), len),
-                );
-                (first..last).zip(vs.iter().zip(nulls))
+                let (first, last) = (run_first[run as usize], run_first[run as usize + 1]);
+                (first..last).zip(vals_s[first as usize..last as usize].iter().zip(&nulls_s[first as usize..last as usize]))
             })
         };
         for (_, (&v, &is_null)) in values() {
@@ -218,8 +217,8 @@ crate::scope::store::pg::pg_safe_fns! {
                     overflowed = true;
                     break 'outer;
                 }
-                let (s_val, g_val) = (*src.add(i as usize), *g.add(i as usize));
-                let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 { i } else { *row.add(i as usize) };
+                let (s_val, g_val) = (src_s[i as usize], g_s[i as usize]);
+                let row_val = if (s_val & SIFT_F2S_SRC_CACHED_SLAB) != 0 { i } else { row_s[i as usize] };
                 picked.push(CSiftF2ScopeAdded { time: v, src: s_val, g: g_val, row: row_val, pad: 0 });
             }
         }
@@ -231,5 +230,5 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_rs_f2b_added_cells(sc: &ScopeHandle, rows: &[CSiftF2ScopeAdded], leaves: &[i32], cells: &mut [CSiftF2ScopeCell],) -> Result<(), sift_host::SiftError> => { use crate::f2::consts::SIFT_F2S_SRC_PART; { let p = &*sc.parts; super::map_cells::read_cells( c"sift scope added cells", rows.iter().map(|r| ((r.src, r.g), r.row)), leaves, cells, |(src, g), mut batch| { if src & SIFT_F2S_SRC_CACHED_SLAB != 0 { super::over::delta_rt::cached_slab_cells(p, (src & !SIFT_F2S_SRC_CACHED_SLAB) as usize, batch) } else if src & SIFT_F2S_SRC_PART != 0 { batch.granule(p, &p.slots()[(src & !SIFT_F2S_SRC_PART) as usize], g) } else { let rb = *(*p.added.get()).bufs.add(src as usize); for &(idx, row) in batch.rows { batch.copy_row(&*rb.cast(), row, idx)?; } Ok(()) } }, ) } };
+    pub sift_rs_f2b_added_cells(sc: &ScopeHandle, rows: &[CSiftF2ScopeAdded], leaves: &[i32], cells: &mut [CSiftF2ScopeCell],) -> Result<(), sift_host::SiftError> => { use crate::f2::consts::SIFT_F2S_SRC_PART; { let p = &*sc.parts; super::map_cells::read_cells( c"sift scope added cells", rows.iter().map(|r| ((r.src, r.g), r.row)), leaves, cells, |(src, g), mut batch| { if src & SIFT_F2S_SRC_CACHED_SLAB != 0 { super::over::delta_rt::cached_slab_cells(p, (src & !SIFT_F2S_SRC_CACHED_SLAB) as usize, batch) } else if src & SIFT_F2S_SRC_PART != 0 { batch.granule(p, &p.slots()[(src & !SIFT_F2S_SRC_PART) as usize], g) } else { let added = &*p.added.get(); let rb = crate::guard::opt_slice(added.bufs, added.nbufs as usize)[src as usize]; for &(idx, row) in batch.rows { batch.copy_row(&*rb.cast(), row, idx)?; } Ok(()) } }, ) } };
 }

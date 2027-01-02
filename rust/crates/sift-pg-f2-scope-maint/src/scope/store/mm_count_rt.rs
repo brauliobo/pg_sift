@@ -158,10 +158,11 @@ pub(crate) fn sift_f2b_hook_mm_count(
             if !cov && d.n > 0 {
                 inex = true;
             }
+            let offs = opt_slice(d.off, d.n as usize + 1);
+            let dbytes = opt_slice(d.bytes.cast::<u8>(), offs.last().copied().unwrap_or(0) as usize);
             for c_i in 0..(d.n as usize) {
-                let (o0, o1) = (*d.off.add(c_i), *d.off.add(c_i + 1));
                 let cnt = if cov { cnts[c_i] } else { 1 };
-                let kbytes = opt_slice(d.bytes.add(o0 as usize).cast::<u8>(), (o1 - o0) as usize);
+                let kbytes = &dbytes[offs[c_i] as usize..offs[c_i + 1] as usize];
                 if !put_key_to_sink(&mut sink, &m, kbytes, cnt)? {
                     inex = true;
                 }
@@ -367,10 +368,10 @@ crate::scope::store::pg::pg_safe_fns! {
         sift_pg_part_dict_load(p.base_relation(), part, k, &mut d_ptr)?;
         if !d_ptr.is_null() {
             let d = &*d_ptr;
+            let offs = opt_slice(d.off, d.n as usize + 1);
+            let dbytes = opt_slice(d.bytes.cast::<u8>(), offs.last().copied().unwrap_or(0) as usize);
             for c in 0..(d.n as usize) {
-                let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
-                let key = sift_pg_base::guard::opt_slice(d.bytes.add(o0 as usize).cast(), (o1 - o0) as usize);
-                if !keys.accept(rep, key) {
+                if !keys.accept(rep, &dbytes[offs[c] as usize..offs[c + 1] as usize]) {
                     return Ok(false);
                 }
             }

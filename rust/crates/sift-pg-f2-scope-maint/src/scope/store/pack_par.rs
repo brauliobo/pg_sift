@@ -136,13 +136,13 @@ crate::scope::store::pg::pg_safe_fns! {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u32;
         let off = i * chunk_b;
         let len = chunk_b.min(w.len - off);
-        let raw_ptr = w.raw.add(off as usize);
-        let raw_slice = sift_pg_base::guard::opt_slice(raw_ptr, len as usize);
+        let raw_slice = &opt_slice(w.raw, w.len as usize)[off as usize..off as usize + len as usize];
         let crc = crc32c(raw_slice);
+        let subs = crate::guard::opt_slice_mut(w.subs, w.nsub as usize);
         if !w.old_idx.is_null() {
             let g = w.base_sub + i;
             if g < w.old_nsub {
-                let oent = *w.old_idx.add(g as usize);
+                let oent = opt_slice(w.old_idx, w.old_nsub as usize)[g as usize];
                 let old_sub_off = u64::from(g) * u64::from(chunk_b);
                 let old_sub_raw = if old_sub_off < w.old_raw_len {
                     u64::from(chunk_b).min(w.old_raw_len - old_sub_off) as u32
@@ -158,27 +158,24 @@ crate::scope::store::pg::pg_safe_fns! {
                     && oent.off <= w.old_blob_len
                     && u64::from(old_packed) <= w.old_blob_len - oent.off
                 {
-                    *w.subs.add(i as usize) = PackedSub { len, clen: old_packed, crc, planes: false, reused: true };
+                    subs[i as usize] = PackedSub { len, clen: old_packed, crc, planes: false, reused: true };
                     return;
                 }
             }
         }
-        let planes_ptr =
-            if w.planes.is_null() { ptr::null_mut() } else { w.planes.add((thread as usize) * SIFT_SCOPE_CHUNK_BYTES) };
-        let transposed = !planes_ptr.is_null()
-            && chunk_planes(
-                sift_pg_base::guard::opt_slice_mut(planes_ptr, len as usize),
-                opt_slice(raw_ptr, len as usize),
-                w.start + u64::from(off),
-                len,
-                opt_slice(w.spans, w.nspans as usize),
-                true,
-            );
-        let src_ptr = if transposed { planes_ptr.cast_const() } else { raw_ptr };
-        let (src, slot) = (crate::guard::opt_slice(src_ptr, len as usize), w.slots.add(i as usize * w.cap));
-        let slot = crate::guard::opt_slice_mut(slot, w.cap);
+        let p_off = (thread as usize) * SIFT_SCOPE_CHUNK_BYTES;
+        let planes = if w.planes.is_null() {
+            &mut [][..]
+        } else {
+            &mut crate::guard::opt_slice_mut(w.planes, p_off + len as usize)[p_off..]
+        };
+        let transposed = !planes.is_empty()
+            && chunk_planes(planes, raw_slice, w.start + u64::from(off), len, opt_slice(w.spans, w.nspans as usize), true);
+        let src = if transposed { &*planes } else { raw_slice };
+        let s_off = i as usize * w.cap;
+        let slot = &mut crate::guard::opt_slice_mut(w.slots, s_off + w.cap)[s_off..];
         let out_clen = colz::shrink(SIFT_CC_ALG_ZSTD, w.level, src, slot).map_or(0, |len| len as u32);
-        *w.subs.add(i as usize) = PackedSub { len, clen: out_clen, crc, planes: transposed, reused: false };
+        subs[i as usize] = PackedSub { len, clen: out_clen, crc, planes: transposed, reused: false };
     };
 }
 pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
