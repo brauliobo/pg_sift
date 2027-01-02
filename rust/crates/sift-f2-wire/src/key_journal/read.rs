@@ -223,30 +223,39 @@ pub fn inserted_rows<R: Reader>(host: &mut R, lineage: u64, xmin: u32) -> Result
     Ok(rows)
 }
 
-/// `trim` raised to the trim of every slot page of this lineage.
-pub fn max_trim<P: Pages>(pages: &mut P, lineage: u64, mut trim: u32) -> Result<u32, P::Error> {
+pub(super) fn visit_lineage_slots<P: Pages>(
+    pages: &mut P,
+    lineage: u64,
+    mut f: impl FnMut(&Slot<&[u8]>) -> bool,
+) -> Result<bool, P::Error> {
     for s in 0..SLOTS {
         pages.lock(s, false)?;
         let page = Slot(pages.page());
-        if page.lineage() == lineage {
-            trim = later(trim, page.trim());
-        }
+        let cont = if page.lineage() == lineage { f(&page) } else { true };
         pages.release();
+        if !cont {
+            return Ok(false);
+        }
     }
+    Ok(true)
+}
+
+/// `trim` raised to the trim of every slot page of this lineage.
+pub fn max_trim<P: Pages>(pages: &mut P, lineage: u64, mut trim: u32) -> Result<u32, P::Error> {
+    visit_lineage_slots(pages, lineage, |page| {
+        trim = later(trim, page.trim());
+        true
+    })?;
     Ok(trim)
 }
 
 /// The records the pages of this lineage hold.
 pub fn count_records<P: Pages>(pages: &mut P, lineage: u64) -> Result<u64, P::Error> {
     let mut records = 0;
-    for s in 0..SLOTS {
-        pages.lock(s, false)?;
-        let page = Slot(pages.page());
-        if page.lineage() == lineage {
-            records += page.nrec() as u64;
-        }
-        pages.release();
-    }
+    visit_lineage_slots(pages, lineage, |page| {
+        records += page.nrec() as u64;
+        true
+    })?;
     Ok(records)
 }
 

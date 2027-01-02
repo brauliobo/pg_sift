@@ -126,55 +126,38 @@ impl DaymaskBuilder {
 
     /// Adds one granule from `Option<i64>` values (`None` = SQL NULL).
     pub fn add_granule(&mut self, rows: &[Option<i64>]) {
-        if rows.is_empty() {
-            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Empty as u8, ..SiftDaymaskGran::default() });
-            return;
-        }
-        let mut min_d = i64::MAX;
-        let mut max_d = i64::MIN;
-        for &opt in rows {
-            if let Some(v) = opt {
-                let d = val_to_day(v, self.is_usec);
-                if d < min_d {
-                    min_d = d;
-                }
-                if d > max_d {
-                    max_d = d;
-                }
-            }
-        }
-        self.finish_granule(min_d, max_d, rows.iter().filter_map(|&o| o));
+        self.add_granule_iter(rows.iter().copied().flatten());
     }
 
     /// Adds one granule from parallel column arrays matching `SiftColIn` (`values`, optional `is_null`, optional `tags`).
     pub fn add_granule_slices(&mut self, values: &[i64], is_null: Option<&[bool]>, tags: Option<&[u8]>) {
-        if values.is_empty() {
-            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Empty as u8, ..SiftDaymaskGran::default() });
+        if let Some(t) = tags
+            && values
+                .iter()
+                .enumerate()
+                .any(|(r, _)| !is_null.is_some_and(|n| r < n.len() && n[r]) && r < t.len() && t[r] != 0)
+        {
+            self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Full as u8, ..SiftDaymaskGran::default() });
             return;
-        }
-        let mut min_d = i64::MAX;
-        let mut max_d = i64::MIN;
-        for (r, &v) in values.iter().enumerate() {
-            if is_null.is_some_and(|n| r < n.len() && n[r]) {
-                continue;
-            }
-            if tags.is_some_and(|t| r < t.len() && t[r] != 0) {
-                self.grans.push(SiftDaymaskGran { mode: SiftDaymaskMode::Full as u8, ..SiftDaymaskGran::default() });
-                return;
-            }
-            let d = val_to_day(v, self.is_usec);
-            if d < min_d {
-                min_d = d;
-            }
-            if d > max_d {
-                max_d = d;
-            }
         }
         let iter = values
             .iter()
             .enumerate()
             .filter_map(|(r, &v)| if is_null.is_some_and(|n| r < n.len() && n[r]) { None } else { Some(v) });
-        self.finish_granule(min_d, max_d, iter);
+        self.add_granule_iter(iter);
+    }
+
+    fn add_granule_iter<I>(&mut self, non_null_vals: I)
+    where
+        I: Iterator<Item = i64> + Clone,
+    {
+        let (mut min_d, mut max_d) = (i64::MAX, i64::MIN);
+        for v in non_null_vals.clone() {
+            let d = val_to_day(v, self.is_usec);
+            min_d = min_d.min(d);
+            max_d = max_d.max(d);
+        }
+        self.finish_granule(min_d, max_d, non_null_vals);
     }
 
     fn finish_granule<I>(&mut self, min_d: i64, max_d: i64, non_null_vals: I)

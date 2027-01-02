@@ -447,26 +447,6 @@ pub fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_ST
     filters.iter().all(|f| !f.is_where || f.op == SLC_FLT_VAL_NOT_NULL || lc_eval_filter(*f, str_id))
 }
 
-#[inline]
-fn lc_fold_val_stats(acc: &mut LcAggAccC, cnt: u64, sum: f64, mn: f64, mx: f64) {
-    if cnt == 0 {
-        return;
-    }
-    if acc.cnt == 0 {
-        acc.mn = mn;
-        acc.mx = mx;
-    } else {
-        if mn < acc.mn {
-            acc.mn = mn;
-        }
-        if mx > acc.mx {
-            acc.mx = mx;
-        }
-    }
-    acc.cnt = acc.cnt.wrapping_add(cnt);
-    lc_kahan_add(&mut acc.sum, &mut acc.comp, sum);
-}
-
 impl ListCubeExecTable {
     pub fn new(naggs: usize) -> Self {
         Self {
@@ -532,33 +512,20 @@ impl ListCubeExecTable {
                 args.group_strs,
             );
             let base = row_idx * self.naggs;
-            for (j, a) in args.agg_descs.iter().enumerate() {
-                if (LC_ATT_PF_VAL_BASE..LC_ATT_ELEM_VAL_NN_BASE).contains(&a.attno) {
-                    continue;
-                }
-                if a.fclause > 0 {
-                    let fidx = (a.fclause - 1) as usize;
-                    if fidx >= args.filters.len() || !lc_eval_filter(args.filters[fidx], &c.str_id) {
-                        continue;
-                    }
-                }
-                let acc = &mut self.aggs[base + j];
-                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
-                {
-                    let vidx = (a.attno - LC_ATT_ELEM_VAL_NN_BASE) as usize;
-                    acc.cnt = acc.cnt.wrapping_add(c.val_count[vidx]);
-                } else if a.kind == 0 {
-                    acc.cnt = acc.cnt.wrapping_add(c.elem_count);
-                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32) {
-                    let sidx = (a.attno - 100) as usize;
-                    if c.str_id[sidx] >= 0 {
-                        acc.cnt = acc.cnt.wrapping_add(c.elem_count);
-                    }
-                } else if a.attno >= 0 && (a.attno as usize) < SIFT_SLC_MAX_VAL {
-                    let vidx = a.attno as usize;
-                    lc_fold_val_stats(acc, c.val_count[vidx], c.val_sum[vidx], c.val_min[vidx], c.val_max[vidx]);
-                }
-            }
+            let _ = super::list_cube_overlay::fold_elem_agg_row(
+                &mut self.aggs[base..base + self.naggs],
+                args.agg_descs,
+                args.filters,
+                &c.str_id,
+                super::list_cube_overlay::ElemCellVals {
+                    elem_count: c.elem_count,
+                    val_count: &c.val_count,
+                    val_sum: &c.val_sum,
+                    val_min: &c.val_min,
+                    val_max: &c.val_max,
+                },
+                false,
+            );
         }
     }
 
@@ -615,39 +582,14 @@ impl ListCubeExecTable {
                 }
             }
             let base = row_idx * self.naggs;
-            for (j, a) in agg_descs.iter().enumerate() {
-                let acc = &mut self.aggs[base + j];
-                if a.attno == LC_ATT_PF_FACT_COUNT {
-                    if skip_null_sub_dist_fact && a.fclause != 0 && c.str_id[1] < 0 {
-                        continue;
-                    }
-                    let fc = match val_nn_vidx {
-                        Some(v) if v < SIFT_SLC_MAX_VAL => c.val_fact_count[v],
-                        _ => c.fact_count,
-                    };
-                    acc.cnt = acc.cnt.wrapping_add(fc);
-                } else if a.attno >= LC_ATT_PF_VAL_BASE && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32) {
-                    let vidx = (a.attno - LC_ATT_PF_VAL_BASE) as usize;
-                    lc_fold_val_stats(
-                        acc,
-                        c.val_fact_count[vidx],
-                        c.val_fact_sum[vidx],
-                        c.val_fact_min[vidx],
-                        c.val_fact_max[vidx],
-                    );
-                } else if a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE {
-                    let enc = (a.attno - LC_ATT_PF_BIN_BASE) as usize;
-                    let vidx = enc >> 5;
-                    let bmask = enc & 31;
-                    if vidx < SIFT_SLC_MAX_VAL {
-                        for b in 0..sift_f2_cube::list_cube_pf::SIFT_SLC_PF_BINS {
-                            if (bmask & (1usize << b)) != 0 {
-                                acc.cnt = acc.cnt.wrapping_add(c.val_fact_bins[vidx][b]);
-                            }
-                        }
-                    }
-                }
-            }
+            let _ = super::list_cube_overlay::fold_pf_agg_row(
+                &mut self.aggs[base..base + self.naggs],
+                agg_descs,
+                c,
+                false,
+                val_nn_vidx,
+                skip_null_sub_dist_fact,
+            );
         }
         true
     }

@@ -77,6 +77,104 @@ fn apply_val_agg(acc: &mut LcAggAccC, cnt: u64, sum: f64, mn: f64, mx: f64, subt
     true
 }
 
+pub(crate) struct ElemCellVals<'a> {
+    pub elem_count: u64,
+    pub val_count: &'a [u64; SIFT_SLC_MAX_VAL],
+    pub val_sum: &'a [f64; SIFT_SLC_MAX_VAL],
+    pub val_min: &'a [f64; SIFT_SLC_MAX_VAL],
+    pub val_max: &'a [f64; SIFT_SLC_MAX_VAL],
+}
+
+pub(crate) fn fold_elem_agg_row(
+    aggs_row: &mut [LcAggAccC],
+    agg_descs: &[LcAggDescC],
+    filters: &[LcFilterDescC],
+    sid: &[i32; SIFT_SLC_MAX_STR],
+    c: ElemCellVals<'_>,
+    subtract: bool,
+) -> bool {
+    for (acc, a) in aggs_row.iter_mut().zip(agg_descs.iter()) {
+        if (LC_ATT_PF_VAL_BASE..LC_ATT_ELEM_VAL_NN_BASE).contains(&a.attno) {
+            continue;
+        }
+        if a.fclause > 0 {
+            let fidx = (a.fclause - 1) as usize;
+            if fidx >= filters.len() || !lc_eval_filter(filters[fidx], sid) {
+                continue;
+            }
+        }
+        if a.attno >= LC_ATT_ELEM_VAL_NN_BASE && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32) {
+            let vidx = (a.attno - LC_ATT_ELEM_VAL_NN_BASE) as usize;
+            if !apply_count(&mut acc.cnt, c.val_count[vidx], subtract) {
+                return false;
+            }
+        } else if a.kind == 0 {
+            if !apply_count(&mut acc.cnt, c.elem_count, subtract) {
+                return false;
+            }
+        } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32) {
+            let sidx = (a.attno - 100) as usize;
+            if sid[sidx] >= 0 && !apply_count(&mut acc.cnt, c.elem_count, subtract) {
+                return false;
+            }
+        } else if a.attno >= 0 && (a.attno as usize) < SIFT_SLC_MAX_VAL {
+            let vidx = a.attno as usize;
+            if !apply_val_agg(acc, c.val_count[vidx], c.val_sum[vidx], c.val_min[vidx], c.val_max[vidx], subtract) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub(crate) fn fold_pf_agg_row(
+    aggs_row: &mut [LcAggAccC],
+    agg_descs: &[LcAggDescC],
+    c: &SiftScopeListCubePfCell,
+    subtract: bool,
+    val_nn_vidx: Option<usize>,
+    skip_null_sub_dist_fact: bool,
+) -> bool {
+    for (acc, a) in aggs_row.iter_mut().zip(agg_descs.iter()) {
+        if a.attno == LC_ATT_PF_FACT_COUNT {
+            if skip_null_sub_dist_fact && a.fclause != 0 && c.str_id[1] < 0 {
+                continue;
+            }
+            let fc = match val_nn_vidx {
+                Some(v) if v < SIFT_SLC_MAX_VAL => c.val_fact_count[v],
+                _ => c.fact_count,
+            };
+            if !apply_count(&mut acc.cnt, fc, subtract) {
+                return false;
+            }
+        } else if a.attno >= LC_ATT_PF_VAL_BASE && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32) {
+            let vidx = (a.attno - LC_ATT_PF_VAL_BASE) as usize;
+            if !apply_val_agg(
+                acc,
+                c.val_fact_count[vidx],
+                c.val_fact_sum[vidx],
+                c.val_fact_min[vidx],
+                c.val_fact_max[vidx],
+                subtract,
+            ) {
+                return false;
+            }
+        } else if a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE {
+            let enc = (a.attno - LC_ATT_PF_BIN_BASE) as usize;
+            let vidx = enc >> 5;
+            let bmask = enc & 31;
+            if vidx < SIFT_SLC_MAX_VAL {
+                for b in 0..SIFT_SLC_PF_BINS {
+                    if (bmask & (1usize << b)) != 0 && !apply_count(&mut acc.cnt, c.val_fact_bins[vidx][b], subtract) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Borrowed member-validity sets produced by the delta overlay scanner.
 #[derive(Copy, Clone, Debug)]
 pub struct OverlayMemberMask<'a> {
@@ -231,45 +329,21 @@ impl OverlayLcTable {
                 continue;
             };
             let base = row_idx * self.naggs;
-            for (j, a) in params.aggs.iter().enumerate() {
-                if (LC_ATT_PF_VAL_BASE..LC_ATT_ELEM_VAL_NN_BASE).contains(&a.attno) {
-                    continue;
-                }
-                if a.fclause > 0 {
-                    let fidx = (a.fclause - 1) as usize;
-                    if fidx >= params.filters.len() || !lc_eval_filter(params.filters[fidx], &sid) {
-                        continue;
-                    }
-                }
-                let acc = &mut self.aggs[base + j];
-                if a.attno >= LC_ATT_ELEM_VAL_NN_BASE && (a.attno - LC_ATT_ELEM_VAL_NN_BASE) < (SIFT_SLC_MAX_VAL as i32)
-                {
-                    let vidx = (a.attno - LC_ATT_ELEM_VAL_NN_BASE) as usize;
-                    if !apply_count(&mut acc.cnt, c.val_count[vidx], subtract) {
-                        return false;
-                    }
-                } else if a.kind == 0 {
-                    if !apply_count(&mut acc.cnt, c.elem_count, subtract) {
-                        return false;
-                    }
-                } else if a.kind == 1 && a.attno >= 100 && a.attno < 100 + (SIFT_SLC_MAX_STR as i32) {
-                    let sidx = (a.attno - 100) as usize;
-                    if sid[sidx] >= 0 && !apply_count(&mut acc.cnt, c.elem_count, subtract) {
-                        return false;
-                    }
-                } else if a.attno >= 0 && (a.attno as usize) < SIFT_SLC_MAX_VAL {
-                    let vidx = a.attno as usize;
-                    if !apply_val_agg(
-                        acc,
-                        c.val_count[vidx],
-                        c.val_sum[vidx],
-                        c.val_min[vidx],
-                        c.val_max[vidx],
-                        subtract,
-                    ) {
-                        return false;
-                    }
-                }
+            if !fold_elem_agg_row(
+                &mut self.aggs[base..base + self.naggs],
+                params.aggs,
+                params.filters,
+                &sid,
+                ElemCellVals {
+                    elem_count: c.elem_count,
+                    val_count: &c.val_count,
+                    val_sum: &c.val_sum,
+                    val_min: &c.val_min,
+                    val_max: &c.val_max,
+                },
+                subtract,
+            ) {
+                return false;
             }
         }
         true
@@ -342,38 +416,8 @@ impl OverlayLcTable {
                 }
             }
             let base = row_idx * self.naggs;
-            for (j, a) in params.aggs.iter().enumerate() {
-                let acc = &mut self.aggs[base + j];
-                if a.attno == LC_ATT_PF_FACT_COUNT {
-                    if !apply_count(&mut acc.cnt, c.fact_count, subtract) {
-                        return false;
-                    }
-                } else if a.attno >= LC_ATT_PF_VAL_BASE && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32) {
-                    let vidx = (a.attno - LC_ATT_PF_VAL_BASE) as usize;
-                    if !apply_val_agg(
-                        acc,
-                        c.val_fact_count[vidx],
-                        c.val_fact_sum[vidx],
-                        c.val_fact_min[vidx],
-                        c.val_fact_max[vidx],
-                        subtract,
-                    ) {
-                        return false;
-                    }
-                } else if a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE {
-                    let enc = (a.attno - LC_ATT_PF_BIN_BASE) as usize;
-                    let vidx = enc >> 5;
-                    let bmask = enc & 31;
-                    if vidx < SIFT_SLC_MAX_VAL {
-                        for b in 0..SIFT_SLC_PF_BINS {
-                            if (bmask & (1usize << b)) != 0
-                                && !apply_count(&mut acc.cnt, c.val_fact_bins[vidx][b], subtract)
-                            {
-                                return false;
-                            }
-                        }
-                    }
-                }
+            if !fold_pf_agg_row(&mut self.aggs[base..base + self.naggs], params.aggs, c, subtract, None, false) {
+                return false;
             }
         }
         true

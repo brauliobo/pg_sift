@@ -77,36 +77,55 @@ pub fn deduplicate_raw_cubes(
     (kept_meta, actions)
 }
 
+/// Appends up to 2 8-byte-aligned dictionary blobs, an optional 8-byte-aligned middle blob,
+/// and the 8-byte-aligned `pa_bytes` blob, stamping `(dict_off[0..2], dict_len[0..2], preagg_off, preagg_len)` at `hdr_off`.
+pub(crate) fn append_dicts_and_preagg(
+    mut buf: Vec<u8>,
+    dicts: &[&[u8]],
+    middle: Option<&[u8]>,
+    pa_bytes: &[u8],
+    hdr_off: usize,
+) -> Vec<u8> {
+    let mut dict_off = [0u32; 2];
+    let mut dict_len = [0u32; 2];
+    for (i, d) in dicts.iter().enumerate().take(2) {
+        let padded = rup8(buf.len());
+        buf.resize(padded, 0);
+        dict_off[i] = buf.len() as u32;
+        buf.extend_from_slice(d);
+        dict_len[i] = d.len() as u32;
+    }
+    let padded = rup8(buf.len());
+    buf.resize(padded, 0);
+    if let Some(mid) = middle
+        && !mid.is_empty()
+    {
+        buf.extend_from_slice(mid);
+        let pad2 = rup8(buf.len());
+        buf.resize(pad2, 0);
+    }
+    let preagg_off = buf.len() as u32;
+    let preagg_len = pa_bytes.len() as u32;
+    buf.extend_from_slice(pa_bytes);
+
+    le::put_u32_at(&mut buf, hdr_off, dict_off[0]);
+    le::put_u32_at(&mut buf, hdr_off + 4, dict_off[1]);
+    le::put_u32_at(&mut buf, hdr_off + 8, dict_len[0]);
+    le::put_u32_at(&mut buf, hdr_off + 12, dict_len[1]);
+    le::put_u32_at(&mut buf, hdr_off + 16, preagg_off);
+    le::put_u32_at(&mut buf, hdr_off + 20, preagg_len);
+    buf
+}
+
 /// Assembles a complete `SEC_LOOKUP_RAW_CUBE` section from serialized dicts and embedded PAG2 bytes.
 pub fn assemble_raw_cube_section(ng: u32, ncubes: u16, dict_wires: &[&[u8]], pa_bytes: &[u8]) -> Vec<u8> {
     let n_raw = dict_wires.len().min(2);
-    let mut out = vec![0u8; RAW_HDR_BYTES];
-    let mut dict_off = [0u32; 2];
-    let mut dict_len = [0u32; 2];
-    for (i, dw) in dict_wires.iter().enumerate().take(n_raw) {
-        let padded = rup8(out.len());
-        out.resize(padded, 0);
-        dict_off[i] = out.len() as u32;
-        out.extend_from_slice(dw);
-        dict_len[i] = dw.len() as u32;
-    }
-    let padded = rup8(out.len());
-    out.resize(padded, 0);
-    let preagg_off = out.len() as u32;
-    let preagg_len = pa_bytes.len() as u32;
-    out.extend_from_slice(pa_bytes);
-
-    le::put_u32_at(&mut out, 0, SIFT_LOOKUP_RAW_MAGIC);
-    le::put_u16_at(&mut out, 4, SIFT_LOOKUP_RAW_VERSION);
-    le::put_u16_at(&mut out, 6, 0);
-    le::put_u32_at(&mut out, 8, ng);
-    le::put_u16_at(&mut out, 12, ncubes);
-    le::put_u16_at(&mut out, 14, n_raw as u16);
-    le::put_u32_at(&mut out, 16, dict_off[0]);
-    le::put_u32_at(&mut out, 20, dict_off[1]);
-    le::put_u32_at(&mut out, 24, dict_len[0]);
-    le::put_u32_at(&mut out, 28, dict_len[1]);
-    le::put_u32_at(&mut out, 32, preagg_off);
-    le::put_u32_at(&mut out, 36, preagg_len);
-    out
+    let mut buf = vec![0u8; RAW_HDR_BYTES];
+    le::put_u32_at(&mut buf, 0, SIFT_LOOKUP_RAW_MAGIC);
+    le::put_u16_at(&mut buf, 4, SIFT_LOOKUP_RAW_VERSION);
+    le::put_u16_at(&mut buf, 6, 0);
+    le::put_u32_at(&mut buf, 8, ng);
+    le::put_u16_at(&mut buf, 12, ncubes);
+    le::put_u16_at(&mut buf, 14, n_raw as u16);
+    append_dicts_and_preagg(buf, dict_wires, None, pa_bytes, 16)
 }

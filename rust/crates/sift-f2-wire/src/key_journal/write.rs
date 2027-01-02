@@ -301,17 +301,9 @@ pub fn trim_slot<T: Trimmer>(
 
 /// The greatest trim of the slot pages when none of this lineage holds a record.
 pub fn empty_trim<P: Pages>(pages: &mut P, lineage: u64, mut trim: u32) -> Result<Option<u32>, P::Error> {
-    for s in 0..SLOTS {
-        pages.lock(s, false)?;
-        let page = Slot(pages.page());
-        let held = page.lineage() == lineage && page.nrec() > 0;
-        if page.lineage() == lineage {
-            trim = later(trim, page.trim());
-        }
-        pages.release();
-        if held {
-            return Ok(None);
-        }
-    }
-    Ok(Some(trim))
+    let empty = super::read::visit_lineage_slots(pages, lineage, |page| {
+        trim = later(trim, page.trim());
+        page.nrec() == 0
+    })?;
+    Ok(empty.then_some(trim))
 }

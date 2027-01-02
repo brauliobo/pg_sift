@@ -379,8 +379,7 @@ pub fn assemble_derived_list_section(
 ) -> Vec<u8> {
     let mut out = Vec::with_capacity(168 + pa_bytes.len() + 256);
     out.extend_from_slice(hdr_in);
-    let mut where_off = 0u32;
-    let mut where_len = 0u32;
+    let (mut where_off, mut where_len) = (0u32, 0u32);
     if let Some(w) = where_sql
         && !w.is_empty()
     {
@@ -388,37 +387,9 @@ pub fn assemble_derived_list_section(
         where_len = w.len() as u32;
         out.extend_from_slice(w);
     }
-    let mut dict_off = [0u32; 2];
-    let mut dict_len = [0u32; 2];
-    for (i, d) in dicts.iter().enumerate().take(2) {
-        let pad = crate::rup8(out.len());
-        out.resize(pad, 0);
-        dict_off[i] = out.len() as u32;
-        out.extend_from_slice(d);
-        dict_len[i] = d.len() as u32;
-    }
-    let pad = crate::rup8(out.len());
-    out.resize(pad, 0);
-    if let Some(dep) = dependent
-        && !dep.is_empty()
-    {
-        out.extend_from_slice(dep);
-        let pad2 = crate::rup8(out.len());
-        out.resize(pad2, 0);
-    }
-    let preagg_off = out.len() as u32;
-    let preagg_len = pa_bytes.len() as u32;
-    out.extend_from_slice(pa_bytes);
-
     crate::le::put_u32_at(&mut out, 132, where_off);
     crate::le::put_u32_at(&mut out, 136, where_len);
-    crate::le::put_u32_at(&mut out, 140, dict_off[0]);
-    crate::le::put_u32_at(&mut out, 144, dict_off[1]);
-    crate::le::put_u32_at(&mut out, 148, dict_len[0]);
-    crate::le::put_u32_at(&mut out, 152, dict_len[1]);
-    crate::le::put_u32_at(&mut out, 156, preagg_off);
-    crate::le::put_u32_at(&mut out, 160, preagg_len);
-    out
+    crate::lookup::raw_cube::append_dicts_and_preagg(out, dicts, dependent, pa_bytes, 140)
 }
 
 /// Checks whether a granule's input tags are clean enough for derivation (`derive_granule_ok`).
