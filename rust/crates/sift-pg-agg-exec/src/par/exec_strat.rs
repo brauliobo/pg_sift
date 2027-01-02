@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_host::SiftError;
-unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void, SiftError> {
     unsafe {
         let reset_fn = sift_pg_base::guard::require_cb((*r.eng).local_reset, "local_reset")?;
         if c_try(|| reset_fn(l))? {
@@ -51,7 +51,7 @@ fn check_overflow_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         c_try(|| free_fn(l))
     }
 }
-unsafe fn emit_parts_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+fn emit_parts_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
         let eng = &*r.eng;
         loop {
@@ -101,12 +101,10 @@ fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     }
 }
 fn settle_exports(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
-    {
+    barrier_wait(r)?;
+    if r.header().overflow_risk.load(Ordering::Acquire) != 0 {
+        check_overflow_inner(r)?;
         barrier_wait(r)?;
-        if r.header().overflow_risk.load(Ordering::Acquire) != 0 {
-            check_overflow_inner(r)?;
-            barrier_wait(r)?;
-        }
     }
     Ok(())
 }
@@ -128,27 +126,25 @@ fn grouped_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         settle_exports(r)
     }
 }
-unsafe fn radix_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
-    unsafe {
-        if r.stage == SAGG_S_NEW {
-            let has_unm = (*r.eng).scan_unmatched.is_some();
-            let ovf_p = if has_unm { 2 } else { 1 };
-            let ph = par_attach_inner(r)?;
-            if ph == 0 {
-                par_guarded_run(r, |run| grouped_body(run))?;
-            } else if ph == 1 && has_unm {
-                par_guarded_run(r, |run| settle_exports(run))?;
-            } else if ph == ovf_p && r.header().overflow_risk.load(Ordering::Acquire) != 0 {
-                par_guarded_run(r, |run| {
-                    check_overflow_inner(run)?;
-                    barrier_wait(run)
-                })?;
-            }
-            par_leave_inner(r)?;
-            r.stage = if !r.header().is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
+fn radix_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+    if r.stage == SAGG_S_NEW {
+        let has_unm = unsafe { (*r.eng).scan_unmatched.is_some() };
+        let ovf_p = if has_unm { 2 } else { 1 };
+        let ph = par_attach_inner(r)?;
+        if ph == 0 {
+            par_guarded_run(r, grouped_body)?;
+        } else if ph == 1 && has_unm {
+            par_guarded_run(r, settle_exports)?;
+        } else if ph == ovf_p && r.header().overflow_risk.load(Ordering::Acquire) != 0 {
+            par_guarded_run(r, |run| {
+                check_overflow_inner(run)?;
+                barrier_wait(run)
+            })?;
         }
-        if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
+        par_leave_inner(r)?;
+        r.stage = if !r.header().is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
     }
+    if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
 }
 fn dist_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
@@ -198,7 +194,7 @@ fn dist_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         barrier_wait(r)
     }
 }
-unsafe fn dist_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+fn dist_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
         if r.stage == SAGG_S_NEW {
             if par_attach_inner(r)? != 0 {
@@ -312,37 +308,33 @@ fn ts_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn two_stage_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
-    unsafe {
-        if r.stage == SAGG_S_NEW {
-            if par_attach_inner(r)? != 0 {
-                par_leave_inner(r)?;
-                r.stage = SAGG_S_DONE;
-            } else {
-                par_guarded_run(r, |run| ts_body(run))?;
-            }
-        }
-        if r.stage == SAGG_S_LOCAL {
-            if local_next_inner(r, r.local, v, nl)? {
-                r.stats.groups_emitted += 1;
-                return Ok(true);
-            }
+fn two_stage_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+    if r.stage == SAGG_S_NEW {
+        if par_attach_inner(r)? != 0 {
+            par_leave_inner(r)?;
             r.stage = SAGG_S_DONE;
-            return Ok(false);
+        } else {
+            par_guarded_run(r, ts_body)?;
         }
-        if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
     }
+    if r.stage == SAGG_S_LOCAL {
+        if local_next_inner(r, r.local, v, nl)? {
+            r.stats.groups_emitted += 1;
+            return Ok(true);
+        }
+        r.stage = SAGG_S_DONE;
+        return Ok(false);
+    }
+    if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
 }
-pub unsafe fn par_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
-    unsafe {
-        match u32::from(r.header().strategy) {
-            SAGG_P_TWO_STAGE => two_stage_next_inner(r, v, nl),
-            SAGG_P_RADIX_GROUPED => radix_next_inner(r, v, nl),
-            SAGG_P_RADIX_UNGROUPED_DIST => dist_next_inner(r, v, nl),
-            _ => {
-                invariant_check(false, "a parallel run has a parallel strategy")?;
-                Ok(false)
-            }
+pub fn par_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+    match u32::from(r.header().strategy) {
+        SAGG_P_TWO_STAGE => two_stage_next_inner(r, v, nl),
+        SAGG_P_RADIX_GROUPED => radix_next_inner(r, v, nl),
+        SAGG_P_RADIX_UNGROUPED_DIST => dist_next_inner(r, v, nl),
+        _ => {
+            invariant_check(false, "a parallel run has a parallel strategy")?;
+            Ok(false)
         }
     }
 }

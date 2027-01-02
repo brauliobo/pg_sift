@@ -41,7 +41,10 @@ const fn maxalign(n: usize) -> usize {
 }
 #[inline]
 fn plan_ref(plan: &CSiftParPlan, i: u32) -> &CSiftParPartHdr {
-    unsafe { &*plan.refs.byte_add((i as usize) * plan.ref_bytes).cast() }
+    unsafe {
+        let bytes = opt_slice(plan.refs.cast::<u8>(), (plan.nrefs as usize) * plan.ref_bytes);
+        &*bytes[(i as usize) * plan.ref_bytes..].as_ptr().cast()
+    }
 }
 pub fn sift_agg_par_ops<'a>(sp: &CSiftAggSpec, ops: &'a CSiftStoreOps) -> Option<&'a CSiftStoreParOps> {
     unsafe { if !sp.ext.is_null() && (*sp.ext).unnest { (*ops.jsonb).unnest_par.as_ref() } else { ops.par.as_ref() } }
@@ -570,11 +573,12 @@ pub fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
             let src = ptr::from_ref(plan_ref(&pn.plan, i)).cast::<u8>();
             sift_pg_base::guard::copy_opt(src, dst, pn.plan.ref_bytes);
         }
-        let ss = h.staged_starts();
         let ns = pn.nsources as usize;
-        sift_pg_base::guard::copy_opt(pn.staged_start, ss, ns + 1);
-        if pn.plan.nstaged != 0 {
-            sift_pg_base::guard::copy_opt(pn.plan.staged_dead, ss.add(ns + 1), pn.plan.nstaged as usize);
+        let ndead = pn.plan.nstaged as usize;
+        let ss = opt_slice_mut(h.staged_starts(), ns + 1 + ndead);
+        ss[..ns + 1].copy_from_slice(opt_slice(pn.staged_start, ns + 1));
+        if ndead != 0 {
+            ss[ns + 1..][..ndead].copy_from_slice(opt_slice(pn.plan.staged_dead, ndead));
         }
         h.streamed.store(pn.streams, Ordering::Relaxed);
         h.n_parts.store(pn.plan.nrefs, Ordering::Relaxed);

@@ -223,7 +223,7 @@ pub fn par_fill_int_src(
     nc_s: Option<&mut [u64]>,
 ) -> Option<bool> {
     unsafe {
-        let cv = &*ld.cv.add(s.at as usize);
+        let cv = &opt_slice(ld.cv, (s.at + 1) as usize)[s.at as usize];
         let n = ld.n as usize;
         let active = opt_slice(ld.active, n.div_ceil(64));
         let isnull_s = opt_slice(cv.isnull, n);

@@ -97,7 +97,7 @@ fn fit_threads(sh: &CParShape, ge: u32, rows: u64, mt: c_int) -> Option<(c_int, 
     let sizes_fn = sh.kind?.sizes?;
     let mut sz = CParSizes::default();
     for n in (2..=mt).rev() {
-        unsafe { sizes_fn(sh, ge, rows, n, &mut sz) };
+        sizes_fn(sh, ge, rows, n, &mut sz);
         if let Some(st) = sift_rs_par_arenas_size(n, &sz) {
             return Some((n, sz, st));
         }
@@ -126,7 +126,8 @@ unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
         if job >= jobs {
             return false;
         }
-        *p.job_of.add(it as usize) = job;
+        let cap = sift_pin_win_items(p.win.cast()) as usize;
+        opt_slice_mut(p.job_of, cap)[it as usize] = job;
         sift_pin_win_feed(&mut *p.win.cast(), it, job)
     }
 }
@@ -136,9 +137,10 @@ unsafe extern "C" fn op_rel(vp: *mut c_void, it: u32) {
 unsafe extern "C" fn op_fb(vp: *mut c_void, it: u32) {
     unsafe {
         let p = vp.cast::<CSiftAggParScan>();
-        let job = *(*p).job_of.add(it as usize);
+        let cap = sift_pin_win_items((*p).win.cast()) as usize;
+        let job = opt_slice((*p).job_of, cap)[it as usize];
         let np = (*p).npending.load(Relaxed) as usize;
-        *(*p).pending.add(np) = job;
+        opt_slice_mut((*p).pending, cap)[np] = job;
         (*p).npending.store((np + 1) as u32, Relaxed);
     }
 }
@@ -276,7 +278,8 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                 ptr::null_mut()
             };
             let quals_slice = (!quals.is_null()).then(|| opt_slice_mut(quals, nq as usize));
-            if !shape_of(sp, &|i| if first.is_null() { 0 } else { *first.add(i) }, &mut p.sh, &base, quals_slice)
+            let first_s = if first.is_null() { &[] } else { opt_slice(first, (natts as usize) + 1) };
+            if !shape_of(sp, &|i| first_s.get(i).copied().unwrap_or(0), &mut p.sh, &base, quals_slice)
                 || fit_threads(&p.sh, sp.groups_est, 0, pool).is_none()
             {
                 c_try(|| MemoryContextDelete(cx.cast()))?;

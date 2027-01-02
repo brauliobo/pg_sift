@@ -8,8 +8,7 @@ use crate::par::group::SIFT_ARENA_ALIGN;
 use crate::par::group::fail_mem;
 use crate::par::group_p2::alloc_per_worker;
 use crate::par::keytab::{
-    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_init_direct,
-    sift_keytab_intern_hashed,
+    CSiftKeyShape, CSiftKeyTab, CSiftTabKey, key_hash, keytab_init, keytab_init_direct, keytab_intern_hashed,
 };
 use crate::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish, radix_part};
 use crate::par::tseries::CSiftErr;
@@ -237,25 +236,18 @@ pub unsafe extern "C" fn sift_par_distinct_create(
             wt.raw.init(state);
             wt.agg.init(state);
             let ok_k = if d.direct {
-                sift_keytab_init_direct(&mut wt.keys, state, d.ks, d.sp.direct_lo, d.sp.direct_n)
+                keytab_init_direct(&mut wt.keys, state, d.ks, d.sp.direct_lo, d.sp.direct_n)
             } else {
-                sift_keytab_init(&mut wt.keys, state, d.ks, false)
+                keytab_init(&mut wt.keys, state, d.ks, false)
             };
-            if !ok_k {
+            let ok_v = !d.sp.vstr || keytab_init(&mut wt.vals, state, d.vs, false);
+            let ok_g = d.grouped || {
+                let h = key_hash(&d.ks, &[], Some(&[]));
+                keytab_intern_hashed(&mut wt.keys, &CSiftTabKey { h, w: ptr::null(), p: ptr::null(), len: 0 }) == 0
+            };
+            if !(ok_k && ok_v && ok_g) {
                 fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
-            }
-            if d.sp.vstr && !sift_keytab_init(&mut wt.vals, state, d.vs, false) {
-                fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
-                return ptr::null_mut();
-            }
-            if !d.grouped {
-                let h = sift_key_hash(&d.ks, ptr::null(), ptr::null(), 0);
-                let nokey = CSiftTabKey { h, w: ptr::null(), p: ptr::null(), len: 0 };
-                if sift_keytab_intern_hashed(&mut wt.keys, &nokey) != 0 {
-                    fail_mem(&mut *err, c"parallel distinct: an arena is too small for the tables");
-                    return ptr::null_mut();
-                }
             }
         }
         d_ptr.cast()
@@ -265,15 +257,16 @@ pub unsafe extern "C" fn sift_par_distinct_create(
 fn row_key(
     d: &CSiftParDistinct,
     b: &CSiftParDistinctBatch,
+    n: usize,
     i: usize,
     words: &mut [u64; SIFT_PAR_GROUP_KEY_WORDS],
 ) -> CSiftTabKey {
     unsafe {
         for (j, slot) in words.iter_mut().enumerate().take(usize::from(d.sp.kw)) {
-            *slot = *b.key[j].add(i);
+            *slot = crate::guard::opt_slice(b.key[j], n)[i];
         }
         let (p, len) = if d.sp.kstr {
-            let sr = *b.kstr.add(i);
+            let sr = crate::guard::opt_slice(b.kstr, n)[i];
             (sr.p, sr.len)
         } else {
             (ptr::null(), 0)
@@ -296,8 +289,7 @@ fn rows_in(d: &CSiftParDistinct, w: &mut DistScan, b: &CSiftParDistinctBatch, hs
         if !d.grouped {
             w.keys.payload_mut(0)[0] += u64::from(b.n);
         } else if d.direct {
-            for i in 0..n {
-                let word = *b.key[0].add(i);
+            for (i, &word) in crate::guard::opt_slice(b.key[0], n).iter().enumerate() {
                 let at = word.wrapping_sub(w.keys.direct_lo);
                 if at >= u64::from(w.keys.direct_n) {
                     return false;
@@ -308,14 +300,14 @@ fn rows_in(d: &CSiftParDistinct, w: &mut DistScan, b: &CSiftParDistinctBatch, hs
             }
         } else {
             let mut words = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
-            for i in 0..n {
-                let mut k = row_key(d, b, i, &mut words);
+            for (i, kid_slot) in kids.iter_mut().enumerate().take(n) {
+                let mut k = row_key(d, b, n, i, &mut words);
                 k.h = hs[i];
-                let kid = sift_keytab_intern_hashed(&mut w.keys, &k);
+                let kid = keytab_intern_hashed(&mut w.keys, &k);
                 if kid == SIFT_KEYTAB_NONE {
                     return false;
                 }
-                kids[i] = kid;
+                *kid_slot = kid;
                 w.keys.payload_mut(kid)[0] += 1;
             }
         }
@@ -357,9 +349,11 @@ fn rows_in(d: &CSiftParDistinct, w: &mut DistScan, b: &CSiftParDistinctBatch, hs
                 if sr.len == SIFT_STR_NULL {
                     continue;
                 }
-                let kh = sift_key_hash(&d.vs, ptr::null(), sr.p, sr.len);
+                let sb =
+                    if sr.len == SIFT_STR_NULL { None } else { Some(crate::guard::opt_slice(sr.p, sr.len as usize)) };
+                let kh = key_hash(&d.vs, &[], sb);
                 let k = CSiftTabKey { h: kh, w: ptr::null(), p: sr.p, len: sr.len };
-                let vid = sift_keytab_intern_hashed(&mut w.vals, &k);
+                let vid = keytab_intern_hashed(&mut w.vals, &k);
                 if vid == SIFT_KEYTAB_NONE {
                     return false;
                 }
@@ -445,15 +439,22 @@ unsafe extern "C" fn distinct_phase1(
         if !wt.raw.has_room(need_raw) || (d.grouped && kids.is_null()) || (d.grouped && !d.direct && hs.is_null()) {
             return fail_mem(&mut *err, c"parallel distinct: the arena of a thread has no room for a batch");
         }
-        if !hs.is_null() {
+        let n = b.n as usize;
+        let hashes = crate::guard::opt_slice_mut(hs, if hs.is_null() { 0 } else { n });
+        if !hashes.is_empty() {
+            let kw = usize::from(d.sp.kw);
             let mut words = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
-            for i in 0..(b.n as usize) {
-                let k = row_key(d, &b, i, &mut words);
-                *hs.add(i) = sift_key_hash(&d.ks, words.as_ptr(), k.p, k.len);
+            for (i, h) in hashes.iter_mut().enumerate() {
+                let k = row_key(d, &b, n, i, &mut words);
+                let sb = if !d.sp.kstr || k.len == SIFT_STR_NULL {
+                    None
+                } else {
+                    Some(crate::guard::opt_slice(k.p, k.len as usize))
+                };
+                *h = key_hash(&d.ks, &words[..kw], sb);
             }
         }
-        let hashes = crate::guard::opt_slice(hs, b.n as usize);
-        let kids_s = crate::guard::opt_slice_mut(kids, if d.grouped { b.n as usize } else { 0 });
+        let kids_s = crate::guard::opt_slice_mut(kids, if d.grouped { n } else { 0 });
         let ok = rows_in(d, wt, &b, hashes, kids_s);
         publish();
         ok || fail_mem(&mut *err, c"parallel distinct: the arena of a thread has no room for the keys")

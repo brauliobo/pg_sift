@@ -191,10 +191,11 @@ pub unsafe extern "C" fn sift_par_leader_queues(
             let info = fast_workers(&*pcxt.cast());
             let launched = info[1] as i32;
             let h = palloc(size_of::<*mut u8>() * (launched.max(1) as usize))?.cast::<*mut u8>();
+            let hs = crate::guard::opt_slice_mut(h, launched.max(1) as usize);
             for w in 0..launched {
                 let q = ParCoord::from_raw(c).queue(w as u32);
                 let bgwh: *mut u8 = u64_p(fast_worker(&*pcxt.cast(), (w as u64) as usize));
-                *h.add(w as usize) = c_try(|| shm_mq_attach(q.cast(), seg.cast(), bgwh.cast()).cast())?;
+                hs[w as usize] = c_try(|| shm_mq_attach(q.cast(), seg.cast(), bgwh.cast()).cast())?;
             }
             Ok(h)
         }))

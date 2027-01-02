@@ -49,12 +49,7 @@ pub fn sift_agg_par_topk_new(cx: &HostMemCtx, sp: &CSiftAggSpec, desc: &sift_abi
 pub fn sift_agg_par_topk_heap(t: &CSiftAggParTopK) -> *mut c_void {
     t.run.cast()
 }
-pub unsafe fn sift_agg_par_topk_next(
-    t: &mut CSiftAggParTopK,
-    r: &mut CSiftAggParRun,
-    v: *mut u64,
-    nl: *mut bool,
-) -> bool {
+pub fn sift_agg_par_topk_next(t: &mut CSiftAggParTopK, r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             if !t.drained {
@@ -133,12 +128,7 @@ pub unsafe extern "C" fn sift_agg_par_run_new(
         })
     }
 }
-pub unsafe fn local_next_inner(
-    r: &CSiftAggParRun,
-    local: *mut c_void,
-    v: *mut u64,
-    nl: *mut bool,
-) -> Result<bool, SiftError> {
+pub fn local_next_inner(r: &CSiftAggParRun, local: *mut c_void, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
         let eng = &*r.eng;
         if r.topk.is_null() {
@@ -359,7 +349,7 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
         });
     }
 }
-pub unsafe fn merge_part_keep_inner(
+pub fn merge_part_keep_inner(
     r: &mut CSiftAggParRun,
     into: *mut c_void,
     part: u32,

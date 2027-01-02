@@ -167,8 +167,8 @@ static PIN_OPS: CParOps = CParOps {
     finish: Some(pop_fin),
     overflow_drain: Some(pop_ovf),
 };
-pub unsafe fn pinrun_new_inner(
-    d: *const CSiftAggPinDesc,
+pub fn pinrun_new_inner(
+    d_r: &CSiftAggPinDesc,
     spec: &CSiftAggSpec,
     st: *mut CSiftAggScanStats,
     idx: *mut sift_abi::HostRel,
@@ -176,12 +176,11 @@ pub unsafe fn pinrun_new_inner(
     ok: *const c_void,
     parg: *mut c_void,
 ) -> Result<*mut CSiftAggPinRun, SiftError> {
+    let pool = sift_par_pool_threads();
+    if sift_rs_pin_fit_threads(d_r.scratch_bytes, pool) < 2 {
+        return Ok(ptr::null_mut());
+    }
     unsafe {
-        let d_r = &*d;
-        let pool = sift_par_pool_threads();
-        if sift_rs_pin_fit_threads(d_r.scratch_bytes, pool) < 2 {
-            return Ok(ptr::null_mut());
-        }
         let r = &mut *palloc0(size_of::<CSiftAggPinRun>())?.cast::<CSiftAggPinRun>();
         r.d = *d_r;
         r.spec = spec;
@@ -341,42 +340,38 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
         });
     }
 }
-pub unsafe fn sift_agg_pin_fold_row(
+pub fn sift_agg_pin_fold_row(
     g: &mut CSiftAggGroup,
     spec: &CSiftAggSpec,
-    row: *const CSiftParGroupRow,
-    key: *const i64,
-    str_in: *const CSiftAggStrIn,
+    row: &CSiftParGroupRow,
+    key: &[i64],
+    str_in: Option<&[CSiftAggStrIn]>,
     kn: u64,
-    sh: *const CSiftParWordShape,
+    sh: Option<&CSiftParWordShape>,
 ) {
+    let naggs = spec.calls.len();
+    let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
+    for (j, a) in spec.calls[..naggs].iter().enumerate() {
+        kinds[j] = a.kind;
+    }
+    let (n_slots, v_slots, nsum) = match sh {
+        None => (None, None, SIFT_PAR_GROUP_MAX_SUM),
+        Some(sh) => (Some(&sh.n_slot[..naggs]), Some(&sh.v_slot[..naggs]), sh.nsum),
+    };
+    sift_rs_par_pin_fold_accs(
+        naggs as i32,
+        &kinds[..naggs],
+        n_slots,
+        v_slots,
+        row.count,
+        &row.sum[..nsum.max(0) as usize],
+        nsum,
+        &mut acc[..naggs],
+    );
+    let str_ptr = str_in.map_or(ptr::null(), <[CSiftAggStrIn]>::as_ptr);
     unsafe {
-        pwt_pg_entry(|| {
-            let (sp, row) = (spec, &*row);
-            let naggs = sp.calls.len();
-            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
-            for (j, a) in sp.calls[..naggs].iter().enumerate() {
-                kinds[j] = a.kind;
-            }
-            let (n_slots, v_slots, nsum) = if sh.is_null() {
-                (None, None, SIFT_PAR_GROUP_MAX_SUM)
-            } else {
-                let sh = &*sh;
-                (Some(&sh.n_slot[..naggs]), Some(&sh.v_slot[..naggs]), sh.nsum)
-            };
-            sift_rs_par_pin_fold_accs(
-                naggs as i32,
-                &kinds[..naggs],
-                n_slots,
-                v_slots,
-                row.count,
-                &row.sum[..nsum.max(0) as usize],
-                nsum,
-                &mut acc[..naggs],
-            );
-            c_try(|| sift_agg_group_fold_rec(g, key, str_in, kn, acc.as_ptr()))
-        });
+        pwt_pg_entry(|| c_try(|| sift_agg_group_fold_rec(g, key.as_ptr(), str_ptr, kn, acc.as_ptr())));
     }
 }
 pub unsafe fn sift_agg_pin_fold_words(
@@ -385,21 +380,19 @@ pub unsafe fn sift_agg_pin_fold_words(
     sh: *const CSiftParWordShape,
     row: *const CSiftParGroupRow,
 ) {
-    unsafe {
-        let (sh_r, row_r) = (&*sh, &*row);
-        let nk = sh_r.nk.max(0) as usize;
-        let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let nl = sift_rs_par_pin_fold_word_keys(
-            sh_r.nk,
-            sh_r.gs.strs,
-            &row_r.key[..nk],
-            &row_r.str_vals[..nk],
-            &mut key[..nk],
-            &mut str_in[..nk],
-        );
-        sift_agg_pin_fold_row(g, spec, row, key.as_ptr(), str_in.as_ptr(), nl, sh);
-    }
+    let (sh_r, row_r) = unsafe { (&*sh, &*row) };
+    let nk = sh_r.nk.max(0) as usize;
+    let mut key = [0i64; SIFT_AGG_MAX_KEYS];
+    let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = sift_pg_base::zero::FromZeros::new_zeroed();
+    let nl = sift_rs_par_pin_fold_word_keys(
+        sh_r.nk,
+        sh_r.gs.strs,
+        &row_r.key[..nk],
+        &row_r.str_vals[..nk],
+        &mut key[..nk],
+        &mut str_in[..nk],
+    );
+    sift_agg_pin_fold_row(g, spec, row_r, &key, Some(&str_in), nl, Some(sh_r));
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_pin_begin(
@@ -423,11 +416,13 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
         if !sp.ext.is_null() {
             sift_agg_star_pin_begin(sp, &mut *g, st, idx, snap, ok.cast(), parg.cast(), pipe.cast(), cols, nc)
         } else {
+            let natts = crate::abi::pg_leaves::fast_natts(&*idx.cast()) as usize;
+            let first_s = if first.is_null() { &[] } else { opt_slice(first, natts + 1) };
             sift_agg_tseries_begin(
                 sp,
                 &mut *g,
                 st,
-                &|i| if first.is_null() { 0 } else { *first.add(i) },
+                &|i| first_s.get(i).copied().unwrap_or(0),
                 idx,
                 snap,
                 ok.cast(),

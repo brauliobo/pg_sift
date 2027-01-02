@@ -72,14 +72,14 @@ impl CSiftAggParScan {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParKind {
-    pub shape: Option<unsafe fn(&CSiftAggSpec, &dyn Fn(usize) -> c_int, &mut CParShape) -> bool>,
-    pub sizes: Option<unsafe fn(&CParShape, u32, u64, c_int, &mut CParSizes)>,
+    pub shape: Option<fn(&CSiftAggSpec, &dyn Fn(usize) -> c_int, &mut CParShape) -> bool>,
+    pub sizes: Option<fn(&CParShape, u32, u64, c_int, &mut CParSizes)>,
     pub create: Option<fn(&mut CSiftAggParScan, &mut CParArenas, u64, &mut CSiftErr) -> *mut c_void>,
     pub ops: &'static CParOps,
-    pub setup: Option<unsafe fn(&mut CSiftAggParScan)>,
-    pub skip: Option<unsafe fn(&CSiftAggParScan, u32) -> bool>,
-    pub done: Option<unsafe fn(&mut CSiftAggParScan)>,
-    pub partial: Option<unsafe fn(&mut CSiftAggParScan)>,
+    pub setup: Option<fn(&mut CSiftAggParScan)>,
+    pub skip: Option<fn(&CSiftAggParScan, u32) -> bool>,
+    pub done: Option<fn(&mut CSiftAggParScan)>,
+    pub partial: Option<fn(&mut CSiftAggParScan)>,
     pub drains: bool,
     pub merges: bool,
 }
@@ -120,7 +120,7 @@ unsafe fn dist_fill(
 fn dist_setup(p: &mut CSiftAggParScan) {
     unsafe {
         if p.sh.ds.kw == 1 && !p.sh.ds.kstr && p.sh.key_src[0].d.is_null() {
-            let leaf = *p.sh.leaf.add(p.sh.key_src[0].at as usize);
+            let leaf = opt_slice(p.sh.leaf, p.sh.nleaves.max(0) as usize)[p.sh.key_src[0].at as usize];
             sift_pin_win_track_zone(&mut *p.win.cast(), leaf);
         }
     }
@@ -221,9 +221,10 @@ fn dist_val(p: &CSiftAggParScan, ks: &[u64], ks_s: CSiftStrRef, v: u64, vs: CSif
         );
         let mut sl = 0u32;
         let aggs = &*sp.calls;
+        let dslots = opt_slice((*p.g).dslot, aggs.len());
         for (j, a) in aggs.iter().enumerate() {
             if a.kind == SAGG_COUNT_DISTINCT {
-                sl = *(*p.g).dslot.add(j) as u32;
+                sl = dslots[j] as u32;
                 break;
             }
         }
@@ -322,7 +323,7 @@ fn rows_setup(p: &mut CSiftAggParScan) {
     unsafe {
         sift_pin_win_serial_head(&mut *p.win.cast(), 2);
         if !p.sh.rs.is_str[0] {
-            let leaf = *p.sh.leaf.add(p.sh.rkey_at[0] as usize);
+            let leaf = opt_slice(p.sh.leaf, p.sh.nleaves.max(0) as usize)[p.sh.rkey_at[0] as usize];
             sift_pin_win_track_zone(&mut *p.win.cast(), leaf);
         }
     }

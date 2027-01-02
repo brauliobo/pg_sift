@@ -86,9 +86,10 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                         let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
                         row.str_p = k.p;
                         row.len = k.len;
-                        sift_pg_base::guard::copy_opt(k.w, row.key.as_mut_ptr(), usize::from(d.sp.kw));
+                        let kw = usize::from(d.sp.kw);
+                        row.key[..kw].copy_from_slice(&e[SIFT_KEY_HEAD..][..kw]);
                         let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-                        row_add(d, &mut row, &mut mm, &e[SIFT_KEY_HEAD + usize::from(d.sp.kw)..]);
+                        row_add(d, &mut row, &mut mm, &e[SIFT_KEY_HEAD + kw..]);
                         row_emit(d, &mut row, &mm, |r| fn_cb(arg, r));
                     }
                     o = (*o).next;
@@ -145,7 +146,8 @@ pub fn sift_par_distinct_each_input(
                 let mut r: CSiftParDistinctRow = FromZeros::new_zeroed();
                 r.str_p = k.p;
                 r.len = k.len;
-                sift_pg_base::guard::copy_opt(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));
+                let kw = usize::from(d.sp.kw);
+                r.key[..kw].copy_from_slice(crate::guard::opt_slice(k.w, kw));
                 row_add(d, &mut r, &mut mm, pay);
                 row_emit(d, &mut r, &mm, &mut on_row);
             }

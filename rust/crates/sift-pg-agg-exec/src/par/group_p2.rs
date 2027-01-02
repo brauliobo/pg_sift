@@ -182,8 +182,9 @@ pub fn init_per_worker<W>(
         return None;
     }
     unsafe {
-        for t in 0..nw {
-            entries.add(t).write(entry(t)?);
+        let slots = crate::guard::opt_slice_mut(entries.cast::<core::mem::MaybeUninit<W>>(), nw);
+        for (t, slot) in slots.iter_mut().enumerate() {
+            slot.write(entry(t)?);
         }
         Some(PerWorker::from_raw(entries, nw))
     }

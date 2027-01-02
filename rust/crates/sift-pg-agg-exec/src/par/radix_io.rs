@@ -247,7 +247,9 @@ pub unsafe fn sift_radix_local_dist_add(l: &mut CSiftRadixLocal<'_>, s: *mut CSi
     unsafe {
         pwt_pg_entry(|| {
             let ext = l.ht.state_ptr(s);
-            let setp = ext.add((*l.shape).ext_dist_off as usize).cast::<*mut u8>();
+            let off = (*l.shape).ext_dist_off as usize;
+            let setp =
+                crate::guard::opt_slice_mut(ext, off + size_of::<*mut u8>())[off..].as_mut_ptr().cast::<*mut u8>();
             if (*setp).is_null() {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(l.ht.cxt());
                 let r = c_try(|| sift_dist_new());
@@ -476,6 +478,7 @@ pub unsafe extern "C" fn sift_radix_drain(
             let mut done = vec![false; n_usize];
             let mut left = n;
             let ev = cached_wait_event(&RADIX_DRAIN_EV, c"SiftRadixDrain")?;
+            let mqhs = crate::guard::opt_slice(mqh, n_usize);
             while left > 0 {
                 let mut prog = false;
                 check_interrupts()?;
@@ -484,7 +487,7 @@ pub unsafe extern "C" fn sift_radix_drain(
                         continue;
                     }
                     let (mut nb, mut d) = (0usize, ptr::null_mut());
-                    let h = *mqh.add(w);
+                    let h = mqhs[w];
                     let r = c_try(|| shm_mq_receive(h, &raw mut nb, &raw mut d, true))?;
                     if r == PG_SHM_MQ_DETACHED {
                         *is_done = true;

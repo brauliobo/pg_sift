@@ -2,7 +2,7 @@ use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEY_HEAD, SIFT_KEYTAB_NONE};
 use crate::group::cmp::CSiftArena;
 use crate::host::{sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash};
 use crate::par::distinct::{CSiftParDistinct, DistOut, DistScan};
-use crate::par::keytab::{CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed};
+use crate::par::keytab::{CSiftKeyTab, CSiftTabKey, keytab_init, keytab_intern_hashed};
 use crate::par::radix_out::RadixOut;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
@@ -32,7 +32,7 @@ impl CSiftDuPair {
         Self { val, gid1: ids as u32, h32: (ids >> 32) as u32 }
     }
 }
-type ChunkFn = for<'a> unsafe fn(&mut P2<'a>, &'a DistScan, &[u64]) -> bool;
+type ChunkFn = for<'a> fn(&mut P2<'a>, &'a DistScan, &[u64]) -> bool;
 #[inline]
 const fn dist_pay_mm(d: &CSiftParDistinct, m: u32) -> usize {
     (1 + (d.sp.nsum as u32) + 3 * m) as usize
@@ -43,20 +43,17 @@ const fn dist_pay_last(d: &CSiftParDistinct) -> usize {
 }
 #[inline]
 fn keytab_intern_of(t: &mut CSiftKeyTab, e: &[u64]) -> u32 {
-    unsafe {
-        let k = CSiftTabKey {
-            h: e[0],
-            w: e.as_ptr().add(SIFT_KEY_HEAD),
-            p: crate::abi::pg_leaves::u64_p::<u8>(e[1]).cast_const(),
-            len: e[2] as u32,
-        };
-        if t.direct_n != 0 {
-            let at = (*k.w).wrapping_sub(t.direct_lo);
-            if at < u64::from(t.direct_n) { at as u32 } else { SIFT_KEYTAB_NONE }
-        } else {
-            sift_keytab_intern_hashed(t, &k)
-        }
+    if t.direct_n != 0 {
+        let at = e[SIFT_KEY_HEAD].wrapping_sub(t.direct_lo);
+        return if at < u64::from(t.direct_n) { at as u32 } else { SIFT_KEYTAB_NONE };
     }
+    let k = CSiftTabKey {
+        h: e[0],
+        w: e[SIFT_KEY_HEAD..].as_ptr(),
+        p: crate::abi::pg_leaves::u64_p::<u8>(e[1]).cast_const(),
+        len: e[2] as u32,
+    };
+    keytab_intern_hashed(t, &k)
 }
 #[inline]
 fn dist_mm_offer_borrow(s: &mut [u64], is_max: bool, bytes: &[u8]) {
@@ -145,7 +142,7 @@ impl<'a> P2<'a> {
     }
     fn scan_threads(&mut self, part: u32, from: fn(&DistScan) -> &RadixOut, fold: ChunkFn) -> bool {
         let scans: &'a [DistScan] = self.scans;
-        scans.iter().all(|src| from(src).chunks(part as usize).all(|chunk| unsafe { fold(self, src, chunk) }))
+        scans.iter().all(|src| from(src).chunks(part as usize).all(|chunk| fold(self, src, chunk)))
     }
 }
 fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> bool {
@@ -254,31 +251,21 @@ fn keys_out(p: &P2<'_>) -> bool {
             return true;
         }
         let words = p.k2.entries_words();
-        let bytes = size_of_val(words);
-        let state_arena = {
-            let ar = p.d.ar;
-            &mut (*ar).w[p.t].state
-        };
-        let o_raw = state_arena.alloc(size_of::<DistOut>() + bytes, size_of::<u64>(), false);
+        let o_raw = (*p.d.ar).w[p.t].state.alloc(size_of::<DistOut>() + size_of_val(words), size_of::<u64>(), false);
         if o_raw.is_null() {
             return false;
         }
         let o = o_raw.cast::<DistOut>();
-        {
-            let o = &mut *o;
-            o.next = ptr::null_mut();
-            o.n = p.k2.count;
-            let hdr_sz = size_of::<DistOut>();
-            opt_slice_mut(o_raw.cast::<u8>(), hdr_sz + bytes)[hdr_sz..]
-                .copy_from_slice(opt_slice(words.as_ptr().cast::<u8>(), bytes));
-            let w = &mut *p.d.results.own(p.t);
-            if w.out.is_null() {
-                w.out = o;
-            } else {
-                (*w.out_tail).next = o;
-            }
-            w.out_tail = o;
+        let o_ref = &mut *o;
+        (o_ref.next, o_ref.n) = (ptr::null_mut(), p.k2.count);
+        opt_slice_mut(o_ref.ent.as_mut_ptr(), words.len()).copy_from_slice(words);
+        let w = &mut *p.d.results.own(p.t);
+        if w.out.is_null() {
+            w.out = o;
+        } else {
+            (*w.out_tail).next = o;
         }
+        w.out_tail = o;
         true
     }
 }
@@ -302,15 +289,11 @@ pub fn sift_dist_phase2(d: &CSiftParDistinct, t: c_int, part: u32, work: &mut CS
         };
         let (grouped, direct, vstr, ks) = (d.grouped, d.direct, d.sp.vstr, d.ks);
         let vs = d.vs;
-        if grouped && !direct {
-            if !sift_keytab_init(&mut p.k2, work, ks, true) {
-                return false;
-            }
+        if grouped && !direct && !keytab_init(&mut p.k2, &mut *work, ks, true) {
+            return false;
         }
-        if vstr {
-            if !sift_keytab_init(&mut p.v2, work, vs, true) {
-                return false;
-            }
+        if vstr && !keytab_init(&mut p.v2, &mut *work, vs, true) {
+            return false;
         }
         if grouped {
             return if direct {

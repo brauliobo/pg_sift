@@ -56,12 +56,18 @@ struct ScopeInHdr {
     spec: [c_char; 0],
 }
 #[repr(C)]
+struct RtHdr {
+    n: i32,
+    data: [c_char; 0],
+}
+#[repr(C)]
 struct ScopeWtsHdr {
     col: CSiftAggCol,
     mask: u32,
     typlen: i16,
     byval: bool,
     _pad: u8,
+    data_len: u32,
     entries: [CSiftScopeMemberWeight; 0],
 }
 pub unsafe fn sift_agg_scope_member_key(k: *mut u8, col: i16, m: *mut u8) {
@@ -160,7 +166,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             let hdr = sift_agg_par_dsm_block(hdr_raw).cast::<CSiftAggParDsmHdr>();
             let snap_raw = c_try(|| shm_toc_lookup(toc, 4, false))?;
             let snap = c_try(|| RegisterSnapshot(RestoreSnapshot(snap_raw.cast()).cast()))?;
-            let spec_str = inp.cast::<c_char>().add(offset_of!(ScopeInHdr, spec));
+            let spec_str = (*inp).spec.as_ptr();
             let spec_cstr = (!spec_str.is_null())
                 .then(|| core::ffi::CStr::from_ptr(spec_str))
                 .ok_or_else(|| SiftError::invariant("missing scope spec"))?;
@@ -170,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             if let Some(wt_r) = wt.as_ref() {
                 let n = (wt_r.mask as usize) + 1;
                 let w = &mut *palloc(size_of::<CSiftScopeWeights>())?.cast::<CSiftScopeWeights>();
-                let entries_ptr = wt.byte_add(offset_of!(ScopeWtsHdr, entries)).cast::<CSiftScopeMemberWeight>();
+                let entries_ptr = (*wt).entries.as_mut_ptr();
                 *w = CSiftScopeWeights {
                     col: wt_r.col,
                     cmp: ptr::null_mut(),
@@ -186,13 +192,18 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     let tc = pwt_type(wt_r.col.typid, PG_TC_CMP_PROC_FINFO | PG_TC_HASH_PROC_FINFO, None, None, false)?;
                     w.cmp = u64_p(tc[4]);
                     w.hash = u64_p(tc[5]);
-                    let by = entries_ptr.add(n).cast::<u8>();
+                    let tail_off = offset_of!(ScopeWtsHdr, entries) + n * size_of::<CSiftScopeMemberWeight>();
+                    let by = &opt_slice(wt.cast::<u8>(), tail_off + wt_r.data_len as usize)[tail_off..];
                     let copy_entries =
                         mcxt_alloc_huge(&*mcxt_cur().cast(), n * size_of::<CSiftScopeMemberWeight>(), false)?
                             .cast::<CSiftScopeMemberWeight>();
                     for (dst, src_e) in opt_slice_mut(copy_entries, n).iter_mut().zip(opt_slice(entries_ptr, n)) {
                         *dst = CSiftScopeMemberWeight {
-                            member: if src_e.count != 0 { p_u64(by.add(src_e.member as usize)) } else { 0 },
+                            member: if src_e.count != 0 {
+                                p_u64(by[src_e.member as usize..].as_ptr().cast_mut())
+                            } else {
+                                0
+                            },
                             count: src_e.count,
                             _pad: 0,
                         };
@@ -202,16 +213,13 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 sp_r.scope_weights = w;
             }
             let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
-            let (relid, jsonqual, indexqual) = (sp_r.relid, sp_r.jsonqual, sp_r.indexqual);
-            let idx = c_try(|| index_open(relid, lock))?;
-            let rinfo = fast_relation(&*idx.cast());
-            let heap = c_try(|| table_open(rinfo[0] as u32, lock))?;
-            let ops = c_try(|| sift_store_ops_require(relid, false))?.cast::<crate::abi::win_topn::CSiftStoreOps>();
+            let idx = c_try(|| index_open(sp_r.relid, lock))?;
+            let heap = c_try(|| table_open(fast_relation(&*idx.cast())[0] as u32, lock))?;
+            let ops =
+                c_try(|| sift_store_ops_require(sp_r.relid, false))?.cast::<crate::abi::win_topn::CSiftStoreOps>();
+            let (jsonqual, indexqual) = (sp_r.jsonqual, sp_r.indexqual);
             let mut src = CSiftAggScanSrc::default();
-            src.spec = sp;
-            src.heap = heap;
-            src.index = idx;
-            src.ops = ops;
+            (src.spec, src.heap, src.index, src.ops) = (sp, heap, idx, ops);
             c_try(|| {
                 sift_agg_qual_scankeys(
                     ptr::null_mut(),
@@ -225,10 +233,8 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     &raw mut src.nrt,
                 );
             })?;
-            let mut p = c_try(|| shm_toc_lookup(toc, 7, false))?.cast::<c_char>();
-            let mut n = 0i32;
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), (&raw mut n).cast(), 4);
-            p = p.add(4);
+            let rt = c_try(|| shm_toc_lookup(toc, 7, false))?.cast::<RtHdr>();
+            let (n, mut p) = ((*rt).n, (*rt).data.as_mut_ptr());
             invariant_check(
                 n == src.nrt,
                 &format!("a scope worker built {} runtime keys where the leader evaluated {}", src.nrt, n),
@@ -239,10 +245,10 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 sift_pwt_key_set(src.rtkeys.cast(), i, d, nl);
             }
             if !mem.is_null() {
-                let k_off = (src.nkeys as usize) * 72;
-                let kptr = src.keys.byte_add(k_off);
+                let idx_k = src.nkeys as usize;
+                let kptr = &mut opt_slice_mut(src.keys, idx_k + 1)[idx_k];
                 src.nkeys += 1;
-                sift_pwt_search(kptr.cast(), i32::from((*inp).member_col), mem.cast());
+                sift_pwt_search(ptr::from_mut(kptr).cast(), i32::from((*inp).member_col), mem.cast());
             }
             if let Some(coord) = ParHdr::from_raw(hdr).coord() {
                 attach_worker(coord, seg.cast())?;
@@ -405,11 +411,12 @@ pub unsafe fn sift_agg_par_run(
                             (sh_r.col, sh_r.mask, sh_r.byval, sh_r.typlen) =
                                 (wt_r.col, wt_r.mask, wt_r.byval, wt_r.typlen);
                             let ent_off = offset_of!(ScopeWtsHdr, entries);
+                            let by_off = ent_off + n * size_of::<CSiftScopeMemberWeight>();
+                            sh_r.data_len = (wsz - by_off) as u32;
                             let sh_b = opt_slice_mut(sh.cast::<u8>(), wsz);
                             let sh_entries_p: *mut CSiftScopeMemberWeight = sh_b[ent_off..].as_mut_ptr().cast();
                             let src_ent = opt_slice(wt_r.entries, n);
                             opt_slice_mut(sh_entries_p, n).copy_from_slice(src_ent);
-                            let by_off = ent_off + n * size_of::<CSiftScopeMemberWeight>();
                             let mut off = 0usize;
                             if !wt_r.byval {
                                 for (dst_e, e) in opt_slice_mut(sh_entries_p, n).iter_mut().zip(src_ent) {

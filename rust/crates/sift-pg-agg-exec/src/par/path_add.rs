@@ -61,18 +61,15 @@ fn unsafe_wk(
     }
 }
 pub fn sift_agg_par_distinct_why(sp: &CSiftAggSpec) -> *const c_char {
-    unsafe {
-        let (mut nd, mut ht) = (0u32, false);
-        for j in 0..sp.calls.len() {
-            let a = sp.calls.as_ptr().add(j);
-            if is_distinct_kind((*a).kind) {
-                nd += 1;
-            }
-            ht |= agg_has_record_tail(&*a);
+    let (mut nd, mut ht) = (0u32, false);
+    for a in &*sp.calls {
+        if is_distinct_kind(a.kind) {
+            nd += 1;
         }
-        let max_d = sift_host_limit_get(c"par_dist".as_ptr(), u16::MAX as i64) as u32;
-        sift_rs_par_distinct_why(nd, ht, sp.keys.count(), sp.sets.count(), max_d)
+        ht |= agg_has_record_tail(a);
     }
+    let max_d = unsafe { sift_host_limit_get(c"par_dist".as_ptr(), u16::MAX as i64) } as u32;
+    sift_rs_par_distinct_why(nd, ht, sp.keys.count(), sp.sets.count(), max_d)
 }
 type Root<'a> = PgRef<'a, sys::PlannerInfo>;
 type Rel<'a> = PgRef<'a, sys::RelOptInfo>;

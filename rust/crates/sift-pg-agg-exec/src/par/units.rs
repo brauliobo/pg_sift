@@ -45,6 +45,7 @@ struct UnitsHdr {
     total_work: u64,
     zone_ordered: bool,
     _pad1: [u8; 7],
+    arena: [u64; 0],
 }
 type Units<'a> = Shared<'a, UnitsHdr>;
 impl<'a> Units<'a> {
@@ -93,7 +94,7 @@ pub struct CSiftAggParReader {
 }
 #[inline]
 fn units_arena(u: &mut UnitsHdr) -> *mut CSiftSpoolArena {
-    unsafe { ptr::from_mut(u).add(1).cast() }
+    u.arena.as_mut_ptr().cast()
 }
 fn spec_zord(sp: &CSiftAggSpec) -> Result<Option<(bool, bool, i16)>, SiftError> {
     if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0 {
@@ -130,8 +131,10 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                 let bytes = (pg.nstaged as usize) * size_of::<u64>();
                 c_try(|| sift_spool_write(w.dead, pg.staged_dead.cast(), bytes))?;
             }
+            let refs_raw = opt_slice(pg.refs.cast::<u8>(), (pg.nrefs as usize) * pg.ref_bytes);
             for i in 0..pg.nrefs {
-                let rf = pg.refs.byte_add((i as usize) * pg.ref_bytes).cast::<CSiftParPartHdr>();
+                let rec_bytes = &refs_raw[(i as usize) * pg.ref_bytes..][..pg.ref_bytes];
+                let rf = rec_bytes.as_ptr().cast::<CSiftParPartHdr>();
                 let mut h = *rf;
                 let mut rec = UnitRecHdr { start: u.all.ngranules, known: 0, best_val: 0 };
                 if h.ngranules == 0 {
@@ -183,7 +186,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                     sift_spool_write(w.refs, (&raw const rec).cast(), size_of::<UnitRecHdr>());
                     sift_spool_write(w.refs, (&raw const h).cast(), size_of::<CSiftParPartHdr>());
                     if tail_len != 0 {
-                        sift_spool_write(w.refs, rf.add(1).cast(), tail_len);
+                        sift_spool_write(w.refs, rec_bytes[size_of::<CSiftParPartHdr>()..].as_ptr().cast(), tail_len);
                     }
                 })?;
                 u.width = pg.ref_bytes;
@@ -427,11 +430,13 @@ pub fn par_begin_unit(
     let sc: *mut sift_abi::handles::SiftAggScan = sc;
     phase_visit(12);
     unsafe {
-        let st = h.staged_starts();
-        let (s0, s1) = (*st.add(ch), *st.add(ch + 1));
+        let st_base = (h.n_children as usize) + 1;
+        let st_len = st_base + (h.n_staged_dead.load(Ordering::Relaxed) as usize);
+        let st = opt_slice(h.staged_starts(), st_len);
+        let (s0, s1) = (st[ch], st[ch + 1]);
         let Some(r) = r else {
             let n = (s1 - s0) as u32;
-            let d = st.add((h.n_children as usize) + 1 + (s0 as usize));
+            let d = st[st_base + (s0 as usize)..].as_ptr();
             let mb = sift_pg_base::guard::require_cb(ops_r.morsel_begin, "morsel_begin")?;
             return c_try(|| mb(sc, d, n));
         };

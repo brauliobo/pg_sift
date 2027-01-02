@@ -82,7 +82,7 @@ impl<'a> ParHdr<'a> {
     }
     #[inline]
     pub fn stats(self, pid: u32) -> *mut CSiftAggParWorkerStats {
-        self.area::<CSiftAggParWorkerStats>(self.stats_off).wrapping_add(pid as usize)
+        self.area(self.stats_off + (pid as usize) * core::mem::size_of::<CSiftAggParWorkerStats>())
     }
     #[inline]
     pub fn dist_totals(self) -> &'a [DistTotal] {
@@ -138,8 +138,11 @@ impl<'a> ParCoord<'a> {
     #[inline]
     pub fn chunk(self, idx: u32) -> Option<Chunk<'a>> {
         (idx < self.max_chunks).then(|| {
-            let hdr = self.area::<CSiftRadixChunk>(self.chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE);
-            Chunk { hdr: unsafe { &*hdr }, payload: hdr.wrapping_add(1).cast() }
+            let base = self.chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE;
+            Chunk {
+                hdr: unsafe { &*self.area(base) },
+                payload: self.area(base + core::mem::size_of::<CSiftRadixChunk>()),
+            }
         })
     }
     pub fn next_part(self) -> Option<u32> {
@@ -199,7 +202,10 @@ impl<'a> ChunkWriter<'a> {
         let Some((chunk, at)) = self.reserve(part, len) else {
             return false;
         };
-        unsafe { chunk.payload.add(at as usize).copy_from_nonoverlapping(blk.as_ptr(), blk.len()) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(chunk.payload, at as usize + blk.len())[at as usize..]
+                .copy_from_slice(blk);
+        }
         chunk.hdr.committed.fetch_add(len, Ordering::AcqRel);
         true
     }

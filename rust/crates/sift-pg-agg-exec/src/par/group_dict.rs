@@ -41,8 +41,8 @@ impl ParDictRef {
             // SAFETY: `new` was promised `n + 1` valid offsets into `bytes`.
             unsafe {
                 let offs = opt_slice(self.off, self.n as usize + 1);
-                let (s0, s1) = (offs[code], offs[code + 1]);
-                CSiftStrRef { p: self.bytes.add(s0 as usize), len: s1 - s0 }
+                let (s0, s1) = (offs[code] as usize, offs[code + 1] as usize);
+                CSiftStrRef { p: opt_slice(self.bytes, s1)[s0..].as_ptr(), len: (s1 - s0) as u32 }
             }
         }
     }

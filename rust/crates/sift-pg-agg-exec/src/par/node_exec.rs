@@ -265,6 +265,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 let pid = h.next_pid.fetch_add(1, Ordering::AcqRel);
                 let mut rd = par_reader(h)?;
                 let ns = pn.nsources as usize;
+                let sources = crate::guard::opt_slice(pn.sources, ns);
                 let mut sc = vec![ptr::null_mut::<sift_abi::handles::SiftAggScan>(); ns];
                 let wk = &mut *h.stats(pid);
                 let st_r = &mut *st;
@@ -275,7 +276,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                     while m.n != 0 {
                         let (u, rf) = par_read_unit(h, rd.as_mut(), &mut m)?;
                         let k = usize::from((*rf).child_idx);
-                        let src = &*pn.sources.add(k);
+                        let src = &sources[k];
                         let ops = sift_agg_src_par(src)?;
                         check_interrupts()?;
                         (*kept).sync_bound();
@@ -316,8 +317,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 (*kept).share_bound(None);
                 for (k, &sck) in sc.iter().enumerate() {
                     if !sck.is_null() {
-                        let end_fn =
-                            sift_pg_base::guard::require_cb(sift_agg_src_par(&*pn.sources.add(k))?.end, "end")?;
+                        let end_fn = sift_pg_base::guard::require_cb(sift_agg_src_par(&sources[k])?.end, "end")?;
                         c_try(|| end_fn(sck))?;
                     }
                 }

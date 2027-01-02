@@ -119,7 +119,8 @@ pub unsafe extern "C" fn sift_par_star_new(
                     .cast();
                 let datas = opt_slice_mut(w.data, nf_u);
                 let facts = opt_slice_mut(w.fact, nf_u);
-                for i in 0..nf_u {
+                let vecs = opt_slice_mut(w.vec, nf_u);
+                for (i, vec) in vecs.iter_mut().enumerate() {
                     datas[i] = mcxt_alloc_aligned(
                         &*cx.cast(),
                         VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
@@ -127,7 +128,7 @@ pub unsafe extern "C" fn sift_par_star_new(
                         false,
                     )?
                     .cast();
-                    facts[i] = w.vec.add(i);
+                    facts[i] = ptr::from_mut(vec);
                 }
                 st.w[t] = ptr::from_mut(w);
             }
@@ -193,7 +194,7 @@ macro_rules! finish_pin_run {
             arg: ptr::from_mut($arg).cast(),
             bulk: $bulk,
         };
-        pinrun_new_inner(&raw const d, $spec, $stats, $idx, $snap, $ok.cast(), $parg.cast())
+        pinrun_new_inner(&d, $spec, $stats, $idx, $snap, $ok.cast(), $parg.cast())
     }};
 }
 pub unsafe fn sift_agg_star_pin_begin(
@@ -365,7 +366,7 @@ unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) 
                     None => nl |= 1u64 << i,
                 }
             }
-            sift_agg_pin_fold_row(&mut *t.g, &*t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
+            sift_agg_pin_fold_row(&mut *t.g, &*t.spec, row_r, &key, None, nl, None);
         }
     })
 }

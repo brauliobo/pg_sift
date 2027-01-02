@@ -17,13 +17,14 @@ struct Block {
     next: *mut Block,
     used: u32,
     cap: u32,
+    words: [u64; 0],
 }
 impl Block {
     /// # Safety
     /// `block` is a block of an arena.
     const unsafe fn words(block: *mut Self) -> *mut u64 {
         // SAFETY: the words of a block follow its header, which is aligned like them.
-        unsafe { block.add(1).cast() }
+        unsafe { (*block).words.as_mut_ptr() }
     }
 }
 #[repr(C)]
@@ -186,7 +187,7 @@ impl RadixOut {
                 if new.is_null() {
                     return None;
                 }
-                new.write(Block { next: ptr::null_mut(), used: 0, cap });
+                new.write(Block { next: ptr::null_mut(), used: 0, cap, words: [] });
                 if block.is_null() {
                     stream.head = new;
                 } else {
@@ -197,7 +198,7 @@ impl RadixOut {
             }
             let at = (*block).used as usize / WORD;
             (*block).used += len;
-            Some(opt_slice_mut(Block::words(block).cast::<MaybeUninit<u64>>().add(at), words))
+            Some(&mut opt_slice_mut(Block::words(block).cast::<MaybeUninit<u64>>(), at + words)[at..])
         }
     }
     /// The records of a partition in slices that each hold whole records. A thread that did not write them reads them
@@ -248,10 +249,9 @@ fn copy_line(dst: &mut [MaybeUninit<u64>; LINE_WORDS], src: &Line) {
         write_all(dst, &src.0);
         return;
     }
-    let (dst, src) = (dst.as_mut_ptr().cast::<__m128i>(), src.0.as_ptr().cast::<__m128i>());
-    for i in 0..SIFT_RADIX_LINE / size_of::<__m128i>() {
+    for (d, s) in dst.chunks_exact_mut(2).zip(src.0.chunks_exact(2)) {
         // SAFETY: both hold a whole line, `src` is aligned by its type and `dst` was checked.
-        unsafe { _mm_stream_si128(dst.add(i), _mm_load_si128(src.add(i))) };
+        unsafe { _mm_stream_si128(d.as_mut_ptr().cast(), _mm_load_si128(s.as_ptr().cast())) };
     }
 }
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]

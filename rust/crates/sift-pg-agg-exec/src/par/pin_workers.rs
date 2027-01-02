@@ -418,10 +418,14 @@ pub fn sift_rs_par_ts_fill(
                 );
                 return false;
             }
+            let act_all = crate::guard::opt_slice(act, (nrows as usize).div_ceil(64));
+            let nul_all = crate::guard::opt_slice(c.isnull, nrows as usize);
+            let v_all = crate::guard::opt_slice(c.v, nrows as usize);
+            let bins_all = crate::guard::opt_slice_mut(bins, nrows.max(1) as usize);
             for at in (0..nrows as usize).step_by(VEC_LEN) {
                 let cnt = VEC_LEN.min((nrows as usize) - at);
-                let act_w = crate::guard::opt_slice(act.add(at / 64), cnt.div_ceil(64));
-                let nul_s = crate::guard::opt_slice(c.isnull.add(at), cnt);
+                let act_w = &act_all[at / 64..][..cnt.div_ceil(64)];
+                let nul_s = &nul_all[at..][..cnt];
                 let bsr = &mut *bs;
                 bsr.n_raw = cnt as u16;
                 bsr.all_active = false;
@@ -432,7 +436,7 @@ pub fn sift_rs_par_ts_fill(
                     continue;
                 }
                 let inv = match CSiftVec::from_parts(CSiftVecParts {
-                    data: c.v.add(at).cast::<u8>().cast_mut(),
+                    data: v_all[at..].as_ptr().cast::<u8>().cast_mut(),
                     valid,
                     len: cnt as u16,
                     r#type: SVEC_I64,
@@ -445,7 +449,7 @@ pub fn sift_rs_par_ts_fill(
                     }
                 };
                 let mut err_row = 0u32;
-                if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins.add(at), &mut err_row) != SDB_OK {
+                if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins_all[at..].as_mut_ptr(), &mut err_row) != SDB_OK {
                     sift_err_fill(
                         ptr::from_mut(err).cast(),
                         SIFT_ERR_SERIAL,

@@ -1,7 +1,6 @@
 use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEYTAB_NONE};
 use crate::group::cmp::CSiftArena;
 use core::mem::{offset_of, size_of};
-use core::ptr;
 use sift_agg_group::keytab::{
     KEY_HEAD_WORDS, STR_NULL_LEN, keytab_find_empty, keytab_hash_key, keytab_probe, keytab_rehash_slots, keytab_slot_of,
 };
@@ -72,11 +71,17 @@ impl CSiftKeyTab {
     /// `id < self.count`, and the caller must not alias another thread's mutable access to the same entry.
     #[inline]
     pub(crate) fn payload_ptr(&self, id: u32) -> *mut u64 {
-        unsafe { self.ent.add((id as usize) * (self.ew as usize) + (self.payoff as usize)) }
+        let (ew, payoff) = (self.ew as usize, self.payoff as usize);
+        let idx = (id as usize) * ew + payoff;
+        // SAFETY: `ent` holds `count * ew` words initialized by `sift_keytab_init*`/`ents_alloc`.
+        unsafe { crate::guard::opt_slice_mut(self.ent, idx + 1)[idx..].as_mut_ptr() }
     }
 }
+pub(crate) fn key_hash(sh: &CSiftKeyShape, words: &[u64], str_bytes: Option<&[u8]>) -> u64 {
+    keytab_hash_key(words, sh.str_col, str_bytes)
+}
 pub unsafe extern "C" fn sift_key_hash(sh: *const CSiftKeyShape, w: *const u64, p: *const u8, len: u32) -> u64 {
-    let (str_col, words, str_bytes) = unsafe {
+    let (s, words, str_bytes) = unsafe {
         let s = &*sh;
         let words = if s.kw == 0 || w.is_null() { &[] } else { crate::guard::opt_slice(w, s.kw as usize) };
         let sb = if !s.str_col || len == STR_NULL_LEN {
@@ -86,9 +91,9 @@ pub unsafe extern "C" fn sift_key_hash(sh: *const CSiftKeyShape, w: *const u64, 
         } else {
             Some(crate::guard::opt_slice(p, len as usize))
         };
-        (s.str_col, words, sb)
+        (s, words, sb)
     };
-    keytab_hash_key(words, str_col, str_bytes)
+    key_hash(s, words, str_bytes)
 }
 fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
     unsafe {
@@ -120,32 +125,50 @@ fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
     }
     true
 }
+pub(crate) fn keytab_init(tab: &mut CSiftKeyTab, a: &mut CSiftArena, sh: CSiftKeyShape, borrow: bool) -> bool {
+    let payoff = (KEY_HEAD_WORDS as u32) + u32::from(sh.kw);
+    *tab = CSiftKeyTab {
+        a,
+        sh,
+        borrow,
+        ew: payoff + u32::from(sh.npay),
+        payoff,
+        ..sift_pg_base::zero::FromZeros::new_zeroed()
+    };
+    ents_alloc(tab, KEYTAB_FIRST) && slots_alloc(tab, 2 * KEYTAB_FIRST)
+}
 pub unsafe extern "C" fn sift_keytab_init(
     t: *mut CSiftKeyTab,
     a: *mut CSiftArena,
     sh: CSiftKeyShape,
     borrow: bool,
 ) -> bool {
-    let ew = (KEY_HEAD_WORDS as u32) + u32::from(sh.kw) + u32::from(sh.npay);
-    let payoff = (KEY_HEAD_WORDS as u32) + u32::from(sh.kw);
-    unsafe {
-        let tab = &mut *t;
-        *tab = CSiftKeyTab {
-            a,
-            sh,
-            borrow,
-            ew,
-            payoff,
-            count: 0,
-            ecap: 0,
-            scap: 0,
-            ent: ptr::null_mut(),
-            slot: ptr::null_mut(),
-            direct_n: 0,
-            direct_lo: 0,
-        };
-        ents_alloc(tab, KEYTAB_FIRST) && slots_alloc(tab, 2 * KEYTAB_FIRST)
+    unsafe { keytab_init(&mut *t, &mut *a, sh, borrow) }
+}
+pub(crate) fn keytab_init_direct(
+    tab: &mut CSiftKeyTab,
+    a: &mut CSiftArena,
+    sh: CSiftKeyShape,
+    lo: i64,
+    n: u32,
+) -> bool {
+    *tab = CSiftKeyTab {
+        a,
+        sh,
+        ew: u32::from(sh.npay),
+        direct_n: n,
+        direct_lo: lo as u64,
+        ..sift_pg_base::zero::FromZeros::new_zeroed()
+    };
+    if !ents_alloc(tab, n) {
+        return false;
     }
+    let words = (n as usize) * (tab.ew as usize);
+    if words > 0 {
+        unsafe { sift_pg_base::guard::opt_slice_mut(tab.ent, words) }.fill(0);
+    }
+    tab.count = n;
+    true
 }
 pub unsafe extern "C" fn sift_keytab_init_direct(
     t: *mut CSiftKeyTab,
@@ -154,32 +177,7 @@ pub unsafe extern "C" fn sift_keytab_init_direct(
     lo: i64,
     n: u32,
 ) -> bool {
-    unsafe {
-        let tab = &mut *t;
-        *tab = CSiftKeyTab {
-            a,
-            sh,
-            borrow: false,
-            ew: u32::from(sh.npay),
-            payoff: 0,
-            count: 0,
-            ecap: 0,
-            scap: 0,
-            ent: ptr::null_mut(),
-            slot: ptr::null_mut(),
-            direct_n: n,
-            direct_lo: lo as u64,
-        };
-        if !ents_alloc(tab, n) {
-            return false;
-        }
-        let words = (n as usize) * (tab.ew as usize);
-        if words > 0 {
-            sift_pg_base::guard::opt_slice_mut(tab.ent, words).fill(0);
-        }
-        tab.count = n;
-    }
-    true
+    unsafe { keytab_init_direct(&mut *t, &mut *a, sh, lo, n) }
 }
 fn grow(t: &mut CSiftKeyTab) -> bool {
     if t.count == t.ecap {
@@ -225,10 +223,8 @@ fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
         id
     }
 }
-pub unsafe extern "C" fn sift_keytab_intern_hashed(t: *mut CSiftKeyTab, k: *const CSiftTabKey) -> u32 {
+pub(crate) fn keytab_intern_hashed(tab: &mut CSiftKeyTab, key: &CSiftTabKey) -> u32 {
     unsafe {
-        let tab = &mut *t;
-        let key = &*k;
         let slots = crate::guard::opt_slice(tab.slot, tab.scap as usize);
         let ents = crate::guard::opt_slice(tab.ent, (tab.count as usize) * (tab.ew as usize));
         let kw =
@@ -246,6 +242,9 @@ pub unsafe extern "C" fn sift_keytab_intern_hashed(t: *mut CSiftKeyTab, k: *cons
         }
         append(tab, key)
     }
+}
+pub unsafe extern "C" fn sift_keytab_intern_hashed(t: *mut CSiftKeyTab, k: *const CSiftTabKey) -> u32 {
+    unsafe { keytab_intern_hashed(&mut *t, &*k) }
 }
 const _: () = {
     assert!(size_of::<CSiftKeyShape>() == 3);

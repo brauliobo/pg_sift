@@ -49,28 +49,25 @@ const fn window_bytes(rows: bool, distinct: bool) -> u64 {
     input + input.div_ceil(15)
 }
 pub fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u32 {
-    unsafe {
-        let hash_lim = get_hash_memory_limit() as u64;
-        let leader = i32::from(parallel_leader_participation);
-        let pool_bytes = (hash_lim / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD);
-        let pool_chunks = (pool_bytes / SIFT_RADIX_CHUNK_SIZE as u64).max(1) as u32;
-        let participants = (nworkers + leader).max(1) as u64;
-        let stage_budget = hash_lim / 2 / participants / 16;
-        let stage_parts = (stage_budget / SIFT_RADIX_STAGE_MIN).max(1) as u32;
-        let cap = pool_chunks.min(stage_parts);
-        let mut desired = if strategy == SAGG_P_RADIX_UNGROUPED_DIST {
-            let raw = ((nworkers + 1) * 4).max(SIFT_MIN_RADIX_PARTS as i32).min(SIFT_MAX_RADIX_PARTS as i32) as u32;
-            raw.next_power_of_two()
-        } else if nworkers >= SIFT_PAR_WIDE_WORKERS {
-            SIFT_PAR_RADIX_PARTS_WIDE
-        } else {
-            SIFT_PAR_RADIX_PARTS
-        };
-        if cap < desired {
-            desired = prev_pow2_u32(cap.max(SIFT_MIN_RADIX_PARTS));
-        }
-        desired.max(SIFT_MIN_RADIX_PARTS)
+    let (hash_lim, leader) = unsafe { (get_hash_memory_limit() as u64, i32::from(parallel_leader_participation)) };
+    let pool_bytes = (hash_lim / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD);
+    let pool_chunks = (pool_bytes / SIFT_RADIX_CHUNK_SIZE as u64).max(1) as u32;
+    let participants = (nworkers + leader).max(1) as u64;
+    let stage_budget = hash_lim / 2 / participants / 16;
+    let stage_parts = (stage_budget / SIFT_RADIX_STAGE_MIN).max(1) as u32;
+    let cap = pool_chunks.min(stage_parts);
+    let mut desired = if strategy == SAGG_P_RADIX_UNGROUPED_DIST {
+        let raw = ((nworkers + 1) * 4).max(SIFT_MIN_RADIX_PARTS as i32).min(SIFT_MAX_RADIX_PARTS as i32) as u32;
+        raw.next_power_of_two()
+    } else if nworkers >= SIFT_PAR_WIDE_WORKERS {
+        SIFT_PAR_RADIX_PARTS_WIDE
+    } else {
+        SIFT_PAR_RADIX_PARTS
+    };
+    if cap < desired {
+        desired = prev_pow2_u32(cap.max(SIFT_MIN_RADIX_PARTS));
     }
+    desired.max(SIFT_MIN_RADIX_PARTS)
 }
 pub fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
     let share = if strategy == SAGG_P_TWO_STAGE { 0.5 } else { 1.0 };
@@ -78,22 +75,11 @@ pub fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
     let capped = (expected_bytes * share).min(pool_cap);
     dsm_chunks((capped / SIFT_RADIX_CHUNK_SIZE as f64).max(1.0) as u32)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
-    sh_raw: *const sift_abi::handles::SiftAggParShape,
-    h_raw: *mut sift_abi::handles::SiftAggParDsmHdr,
-) {
-    let (sh, h) = unsafe { (&*sh_raw.cast::<CSiftAggParShape>(), &mut *h_raw.cast::<CSiftAggParDsmHdr>()) };
-    let strategy = sh.strategy;
-    let nworkers = sh.nworkers as usize;
-    let n_parts = sh.n_parts;
-    let part_ref_bytes = sh.part_ref_bytes;
-    let n_children = sh.n_children as usize;
-    let n_staged_dead = sh.n_staged_dead as usize;
-    let n_dist = sh.n_dist as usize;
-    let max_chunks = sh.max_chunks;
-    let plain_slot_bytes = sh.plain_slot_bytes as usize;
-    let lookup_bytes = sh.lookup_bytes;
+fn dsm_layout(sh: &CSiftAggParShape, h: &mut CSiftAggParDsmHdr) {
+    let (strategy, nworkers, n_parts, part_ref_bytes) =
+        (sh.strategy, sh.nworkers as usize, sh.n_parts, sh.part_ref_bytes);
+    let (n_children, n_staged_dead, n_dist) = (sh.n_children as usize, sh.n_staged_dead as usize, sh.n_dist as usize);
+    let (max_chunks, plain_slot_bytes, lookup_bytes) = (sh.max_chunks, sh.plain_slot_bytes as usize, sh.lookup_bytes);
     let participants = nworkers + 1;
     let mut at = line_align(SIFT_AGG_PAR_DSM_HDR_SIZE);
     h.part_ref_bytes = part_ref_bytes;
@@ -119,41 +105,47 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
     h.lookup_bytes = lookup_bytes;
     h.total_bytes = line_align(at + lookup_bytes);
 }
-pub unsafe fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
+    sh_raw: *const sift_abi::handles::SiftAggParShape,
+    h_raw: *mut sift_abi::handles::SiftAggParDsmHdr,
+) {
+    unsafe { dsm_layout(&*sh_raw.cast(), &mut *h_raw.cast()) };
+}
+fn dsm_size(sh: &CSiftAggParShape) -> usize {
     let mut hdr: CSiftAggParDsmHdr = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_rs_agg_par_dsm_layout(sh_raw.cast(), core::ptr::from_mut(&mut hdr).cast()) };
+    dsm_layout(sh, &mut hdr);
     hdr.total_bytes + BLOCK_ALIGN
 }
+pub unsafe fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
+    dsm_size(unsafe { &*sh_raw.cast() })
+}
 pub fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct: bool) -> c_int {
-    unsafe {
-        let budget = sift_mem_raw_bytes(if rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM }) as u64;
-        let sh = CSiftAggParShape {
-            strategy: if rows { SAGG_P_ROWS } else { SAGG_P_RADIX_GROUPED },
-            ..CSiftAggParShape::default()
-        };
-        let fixed = (sift_agg_par_dsm_size(core::ptr::from_ref(&sh).cast())) as u64;
-        let slots = if budget > fixed { (budget - fixed) / window_bytes(rows, distinct) } else { 0 };
-        let leader = u64::from(parallel_leader_participation);
-        if slots <= leader {
-            return 0;
-        }
-        (workers as u64).min(slots - leader) as c_int
+    let budget = sift_mem_raw_bytes(if rows { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_HASH_MEM }) as u64;
+    let sh = CSiftAggParShape {
+        strategy: if rows { SAGG_P_ROWS } else { SAGG_P_RADIX_GROUPED },
+        ..CSiftAggParShape::default()
+    };
+    let fixed = dsm_size(&sh) as u64;
+    let slots = if budget > fixed { (budget - fixed) / window_bytes(rows, distinct) } else { 0 };
+    let leader = u64::from(unsafe { parallel_leader_participation });
+    if slots <= leader {
+        return 0;
     }
+    (workers as u64).min(slots - leader) as c_int
 }
 fn admit_bounds(sh: &CSiftAggParShape, plan_window: usize) -> (usize, usize, usize, usize, usize, u32) {
-    unsafe {
-        let (strategy, nworkers, max_chunks) = (sh.strategy, sh.nworkers as u32, sh.max_chunks);
-        let (n_dist, prefix_bytes, shared_bytes) = (sh.n_dist, sh.prefix_bytes, sh.shared_bytes);
-        let leader_bytes = sh.leader_bytes;
-        let rows = strategy == SAGG_P_ROWS;
-        let bytes = prefix_bytes.saturating_add(sift_agg_par_dsm_size(core::ptr::from_ref(sh).cast()));
-        let pool = if rows { 0 } else { (dsm_chunks(max_chunks) as usize) * SIFT_RADIX_CHUNK_SIZE };
-        let fixed = (bytes - pool).saturating_add(shared_bytes.saturating_add(leader_bytes));
-        let consumers = nworkers + u32::from(parallel_leader_participation);
-        let priv_b = ((consumers as usize) * (window_bytes(rows, n_dist != 0) as usize)).max(plan_window);
-        let min_pool = if rows { 0 } else { SIFT_RADIX_CHUNK_SIZE };
-        (bytes, pool, fixed, min_pool, priv_b, consumers)
-    }
+    let (strategy, nworkers, max_chunks) = (sh.strategy, sh.nworkers as u32, sh.max_chunks);
+    let (n_dist, prefix_bytes, shared_bytes) = (sh.n_dist, sh.prefix_bytes, sh.shared_bytes);
+    let leader_bytes = sh.leader_bytes;
+    let rows = strategy == SAGG_P_ROWS;
+    let bytes = prefix_bytes.saturating_add(dsm_size(sh));
+    let pool = if rows { 0 } else { (dsm_chunks(max_chunks) as usize) * SIFT_RADIX_CHUNK_SIZE };
+    let fixed = (bytes - pool).saturating_add(shared_bytes.saturating_add(leader_bytes));
+    let consumers = nworkers + u32::from(unsafe { parallel_leader_participation });
+    let priv_b = ((consumers as usize) * (window_bytes(rows, n_dist != 0) as usize)).max(plan_window);
+    let min_pool = if rows { 0 } else { SIFT_RADIX_CHUNK_SIZE };
+    (bytes, pool, fixed, min_pool, priv_b, consumers)
 }
 pub fn sift_agg_par_admit_fits(sh: &CSiftAggParShape, plan_window: usize) -> bool {
     if sh.nworkers <= 0 {
@@ -167,8 +159,7 @@ pub fn sift_agg_par_admit_fits(sh: &CSiftAggParShape, plan_window: usize) -> boo
 pub(crate) fn admit(sh: &mut CSiftAggParShape, plan_window: usize) -> Result<usize, SiftError> {
     let (bytes, pool, fixed, min_pool, mut private_bytes, consumers) = admit_bounds(sh, plan_window);
     sh.consumers = consumers;
-    let mem_budget = sh.mem_budget as usize;
-    let available = mem_budget.saturating_sub(fixed);
+    let available = (sh.mem_budget as usize).saturating_sub(fixed);
     if available < min_pool || available - min_pool < private_bytes {
         return Err(SiftError::limit(
             "parallel aggregate cannot fit its shared state and participants in memory budget",
@@ -178,8 +169,7 @@ pub(crate) fn admit(sh: &mut CSiftAggParShape, plan_window: usize) -> Result<usi
     let (strategy, n_aggs, mut radix_nparts) = (sh.strategy, sh.n_aggs, sh.radix_nparts);
     if strategy == SAGG_P_RADIX_GROUPED {
         let stride = (n_aggs.max(1) as usize) * 32;
-        let table = SIFT_PAR_LOCAL_GROUPS * (64 + 1 + stride + stride / 2);
-        let local = table
+        let local = SIFT_PAR_LOCAL_GROUPS * (64 + 1 + stride + stride / 2)
             + SIFT_PAR_SCAN_BYTES as usize
             + 2 * (SIFT_PAR_MIN_SHARE_BYTES as usize)
             + (radix_nparts as usize) * SIFT_RADIX_STAGE;

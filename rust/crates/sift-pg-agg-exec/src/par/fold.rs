@@ -31,7 +31,7 @@ use crate::pg::externs::{MemoryContextMemAllocated, pfree};
 use crate::scan::stats::{CSiftAggParWorkerStats, sift_agg_par_fold_stats};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -155,19 +155,24 @@ pub fn combine_accs(l: &CParLocal, dsts: &mut [Acc], srcs: &[Acc], tail: &[u8]) 
         let g = l.g;
         let naggs = sp.calls.len();
         let (aggs, ops) = (&sp.calls[..naggs], opt_slice(e.op, naggs));
-        let mut tail_p = tail.as_ptr().cast::<c_char>();
+        let mut rem = tail;
         for j in 0..naggs {
             let (a, dj, sj) = (&aggs[j], &mut dsts[j], &srcs[j]);
             if group_is_gen(a) {
-                tail_p = agg_gen_state_take(&mut *(*g).r#gen, j as i32, dj, sj, tail_p)?;
+                let next = agg_gen_state_take(&mut *(*g).r#gen, j as i32, dj, sj, rem.as_ptr().cast())?;
+                rem = &rem[next.cast::<u8>().addr() - rem.as_ptr().addr()..];
             } else if group_is_text_slot(a) {
                 let ts = &*ptr::from_ref(sj).cast::<CSiftTextSlot>();
                 if ts.n > 0 {
                     let inl = (ts.pad & SIFT_TSLOT_INLINE) != 0;
-                    let bytes = if inl { (&raw const ts.v0).cast::<c_char>() } else { tail_p };
-                    group_ext_merge_text(&mut (*g).tx, a, dj, sj, opt_slice(bytes.cast(), sj.v1 as usize))?;
+                    let bytes = if inl {
+                        opt_slice((&raw const ts.v0).cast::<u8>(), sj.v1 as usize)
+                    } else {
+                        &rem[..sj.v1 as usize]
+                    };
+                    group_ext_merge_text(&mut (*g).tx, a, dj, sj, bytes)?;
                     if !inl {
-                        tail_p = tail_p.add(ts.v1 as usize);
+                        rem = &rem[ts.v1 as usize..];
                     }
                 }
             } else if group_is_ext(a) {
@@ -290,7 +295,7 @@ fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
     }
     gr
 }
-unsafe fn batch_to_local_inner(
+fn batch_to_local_inner(
     e: *mut CParEnv,
     bs: &CSiftBatchSel,
     kv: *const *mut CSiftVec,
