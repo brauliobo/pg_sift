@@ -93,34 +93,36 @@ pub(crate) fn dirty_point(
     entry: &CSiftPartitionEntry,
     mut mver: u64,
 ) -> Result<DirtyPoint, SiftError> {
-    let tid = unsafe { sift_r3_gbuf_tids(gb)?[usize::from(row)] };
-    if mver == 0 {
-        return Ok(DirtyPoint::Retry(tid));
-    }
-    if !dirty_ins_res(vr, gb, row, entry, tid)? {
-        return Ok(DirtyPoint::Hidden);
-    }
-    let rel = unsafe { &*vr.rel };
-    let current = |ver: &mut u64| entry_current_inner(rel, ptr::from_ref(entry).cast(), *ver, ver);
-    if !current(&mut mver)? {
-        return Ok(DirtyPoint::Retry(tid));
-    }
-    let mut guarded = false;
-    unsafe { sift_rs_r3_horizon_read_guard(rel, &mut guarded) }?;
-    let dead = {
-        let _hg = HorizonGuard { rel: vr.rel, guarded };
-        if guarded && !current(&mut mver)? {
+    unsafe {
+        let tid = sift_r3_gbuf_tids(gb)?[usize::from(row)];
+        if mver == 0 {
             return Ok(DirtyPoint::Retry(tid));
         }
-        dirty_dead_res(vr, gb, row, entry, 0, tid)?
-    };
-    Ok(if dead {
-        DirtyPoint::Hidden
-    } else if current(&mut mver)? {
-        DirtyPoint::Visible
-    } else {
-        DirtyPoint::Retry(tid)
-    })
+        if !dirty_ins_res(vr, gb, row, entry, tid)? {
+            return Ok(DirtyPoint::Hidden);
+        }
+        let rel = &*vr.rel;
+        let current = |ver: &mut u64| entry_current_inner(rel, ptr::from_ref(entry).cast(), *ver, ver);
+        if !current(&mut mver)? {
+            return Ok(DirtyPoint::Retry(tid));
+        }
+        let mut guarded = false;
+        { sift_rs_r3_horizon_read_guard(rel, &mut guarded) }?;
+        let dead = {
+            let _hg = HorizonGuard { rel: vr.rel, guarded };
+            if guarded && !current(&mut mver)? {
+                return Ok(DirtyPoint::Retry(tid));
+            }
+            dirty_dead_res(vr, gb, row, entry, 0, tid)?
+        };
+        Ok(if dead {
+            DirtyPoint::Hidden
+        } else if current(&mut mver)? {
+            DirtyPoint::Visible
+        } else {
+            DirtyPoint::Retry(tid)
+        })
+    }
 }
 pub fn predicate_scan_try(rel: &sift_abi::HostRel, snap: &sift_abi::HostSnap) -> Result<(), SiftError> {
     ser_op(rel, crate::leaf::Serializable::Relation(snap)).map(|_| ())
@@ -294,17 +296,20 @@ pub fn tuple_satisfies_try(
     slot: &sift_abi::HostSlot,
     snap: &sift_abi::HostSnap,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut store = unsafe { &*store_open_impl(rel)?.as_ptr() };
-    let tid = sift_f2_pg_slot_tid(slot);
-    let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut wait = false;
-    unsafe { sift_r3_stage_flush(rel) }?;
-    crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, tid))?;
-    sift_rs_tbl_f2_vis_begin(&mut v, rel, snap)?;
-    let ok = locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?;
-    if ok && !wait {
-        unsafe { sift_f2_gbuf_unref(&*loc.gb.cast()) };
+    unsafe {
+        let mut store = &*store_open_impl(rel)?.as_ptr();
+        let tid = sift_f2_pg_slot_tid(slot);
+        let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut wait = false;
+        { sift_r3_stage_flush(rel) }?;
+        crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, tid))?;
+        sift_rs_tbl_f2_vis_begin(&mut v, rel, snap)?;
+        let ok =
+            locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?;
+        if ok && !wait {
+            sift_f2_gbuf_unref(&*loc.gb.cast());
+        }
+        Ok(ok)
     }
-    Ok(ok)
 }

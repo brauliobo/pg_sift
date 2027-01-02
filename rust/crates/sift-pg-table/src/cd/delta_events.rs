@@ -33,12 +33,10 @@ pub fn sift_epq_ack_record(loc: RelFileLocator, tid: u64, cid: u32, seen: CSiftC
     cd_epq_arm_xact();
     let _ = sift_rs_epq_ack_record(loc, tid, cid, seen);
 }
-pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: &sift_abi::HostRel, snap: *mut sift_abi::HostSnap, tid: u64) {
-    unsafe {
-        if let Some(cid) = snap.as_ref().and_then(cd_snap_mvcc_cid) {
-            let loc = cd_rel_loc(rel);
-            sift_epq_ack_drop_unscoped(&loc, tid, cid);
-        }
+pub fn sift_epq_ack_on_mvcc_fetch(rel: &sift_abi::HostRel, snap: Option<&sift_abi::HostSnap>, tid: u64) {
+    if let Some(cid) = snap.and_then(cd_snap_mvcc_cid) {
+        let loc = cd_rel_loc(rel);
+        sift_epq_ack_drop_unscoped(&loc, tid, cid);
     }
 }
 pub fn sift_col_delta_watch_matches(
@@ -125,14 +123,14 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
     }
     true
 }
-pub unsafe fn sift_tbl_cd_foreign_writers_into(
+pub fn sift_tbl_cd_foreign_writers_into(
     rel: &sift_abi::HostRel,
-    entry: *const c_void,
-    anchor: *const CSiftColDeltaAnchor,
-    t: *const CSiftColDeltaTarget,
-    ops: *const c_void,
+    entry: &crate::types::CSiftPartitionEntry,
+    anchor: &CSiftColDeltaAnchor,
+    tr: &CSiftColDeltaTarget,
+    ops: &crate::leaf::cd_exec::CSiftColDeltaOps,
     appends: u64,
-    w_out: *mut c_void,
+    w_out: &mut crate::leaf::cd_exec::CSiftColDeltaWriters,
 ) {
     let mut loc = RelFileLocator::default();
     let (mut primary, mut tx_xmin, mut tick, mut part_id) = (false, 0u32, 0u64, 0u64);
@@ -141,59 +139,51 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
     let (mut need_meta, mut sorted) = (false, 0);
     unsafe {
         sift_pg_base::pg::frame::global::result(|| {
-            cd_foreign_env(Some(&*rel.as_ptr()), &mut loc, &mut primary, &mut tx_xmin, &mut tick)
+            cd_foreign_env(Some(rel), &mut loc, &mut primary, &mut tx_xmin, &mut tick)
         });
-        cd_entry_watch_fields(&*entry.cast(), &mut part_id, &mut mblk, &mut mgen, &mut tblk);
-        let tr = &*t;
-        sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
-            loc: &loc,
-            part_id,
-            part_gen: tr.part_gen,
-            granule: tr.granule_id,
-            tx_xmin,
-            primary,
-            appends,
-            tick,
-            watch_out: Some(&mut watch),
-            need_follow_out: &mut need_meta,
-            sorted_out: &mut sorted,
-        });
-        let changed = need_meta || !sift_col_delta_watch_matches(&watch, &*entry.cast(), &*anchor);
-        if changed {
-            let prune = CSiftColDeltaPrune {
-                part_gen: tr.part_gen,
-                granule_lo: tr.granule_id,
-                granule_hi: tr.granule_id,
-                by_granule: true,
-                attnum_bloom: 0,
-            };
-            let mut vc = ForeignVisitCtx { part_gen: tr.part_gen, granule: tr.granule_id };
-            sift_rs_foreign_begin_follow();
-            let mut read_watch = |w: &CSiftColDeltaWatch| {
-                sift_col_delta_watch_read(
-                    &*rel.as_ptr(),
-                    &*entry.cast(),
-                    (&*anchor, None),
-                    (0, w),
-                    Some(&prune),
-                    |blk, page, used| {
-                        PageVisit::new(foreign_visit_page_cb as WatchVisitFn, &mut vc).visit(blk, page, used)
-                    },
-                )
-            };
-            let r = read_watch(&watch).unwrap_or_else(|| {
-                let had_watch = watch.npages > 0;
-                sift_rs_foreign_reset_active(Some(&mut watch));
-                sorted = 0;
-                if !had_watch {
-                    cd_corrupt_chain(&*rel.as_ptr(), part_id);
-                }
-                read_watch(&watch).unwrap_or_else(|| cd_corrupt_chain(&*rel.as_ptr(), part_id))
-            });
-            sift_rs_col_delta_watch_set(&mut watch, c_int::from((*anchor).npages), &r);
-        }
-        cd_foreign_finish_commit(changed, &mut tick);
-        sift_rs_foreign_finish(changed, sorted, Some(&watch), appends, primary, tick);
-        sift_rs_foreign_scan_writers(tr.tid, |h| cd_foreign_emit_one(tr, &*ops.cast(), &mut *w_out.cast(), h));
     }
+    cd_entry_watch_fields(entry, &mut part_id, &mut mblk, &mut mgen, &mut tblk);
+    sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
+        loc: &loc,
+        part_id,
+        part_gen: tr.part_gen,
+        granule: tr.granule_id,
+        tx_xmin,
+        primary,
+        appends,
+        tick,
+        watch_out: Some(&mut watch),
+        need_follow_out: &mut need_meta,
+        sorted_out: &mut sorted,
+    });
+    let changed = need_meta || !sift_col_delta_watch_matches(&watch, entry, anchor);
+    if changed {
+        let prune = CSiftColDeltaPrune {
+            part_gen: tr.part_gen,
+            granule_lo: tr.granule_id,
+            granule_hi: tr.granule_id,
+            by_granule: true,
+            attnum_bloom: 0,
+        };
+        let mut vc = ForeignVisitCtx { part_gen: tr.part_gen, granule: tr.granule_id };
+        sift_rs_foreign_begin_follow();
+        let mut read_watch = |w: &CSiftColDeltaWatch| {
+            sift_col_delta_watch_read(rel, entry, (anchor, None), (0, w), Some(&prune), |blk, page, used| {
+                PageVisit::new(foreign_visit_page_cb as WatchVisitFn, &mut vc).visit(blk, page, used)
+            })
+        };
+        let r = read_watch(&watch).unwrap_or_else(|| {
+            let had_watch = watch.npages > 0;
+            sift_rs_foreign_reset_active(Some(&mut watch));
+            sorted = 0;
+            if !had_watch {
+                cd_corrupt_chain(rel, part_id);
+            }
+            read_watch(&watch).unwrap_or_else(|| cd_corrupt_chain(rel, part_id))
+        });
+        sift_rs_col_delta_watch_set(&mut watch, c_int::from(anchor.npages), &r);
+    }
+    cd_foreign_finish_commit(changed, &mut tick);
+    sift_rs_foreign_finish(changed, sorted, Some(&watch), appends, primary, tick);
+    sift_rs_foreign_scan_writers(tr.tid, |h| cd_foreign_emit_one(tr, ops, w_out, h));
 }

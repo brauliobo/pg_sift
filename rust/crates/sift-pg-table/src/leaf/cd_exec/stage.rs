@@ -164,7 +164,9 @@ pub fn cdi_read_captured_try(
         }
         if let Some(pr_ref) = pr
             && pr_ref.attnum_bloom != 0
-            && (sift_col_delta_head_mask(&mut d, ptr::from_ref(tv).cast()) & cd_chain_mask(pr_ref.attnum_bloom)) == 0
+            && (sift_col_delta_head_mask(Some(&mut d), Some(&*ptr::from_ref(tv).cast()))
+                & cd_chain_mask(pr_ref.attnum_bloom))
+                == 0
         {
             return Ok(false);
         }
@@ -298,25 +300,26 @@ pub fn cdi_load_map_pruned_try(
     vis: &mut CSiftTblVis,
     smv: u64,
 ) -> Result<Option<LoadedMap>, SiftError> {
-    let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
-    let loaded = if let Some(tv) = tail {
-        cdi_read_captured_try(rel, entry, tv, smv, Some(prune), &mut chain)?
-    } else {
-        cdi_load_pruned_try(rel, entry, smv, Some(prune), &mut chain)?
-    };
-    if !loaded {
-        return Ok(None);
+    unsafe {
+        let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
+        let loaded = if let Some(tv) = tail {
+            cdi_read_captured_try(rel, entry, tv, smv, Some(prune), &mut chain)?
+        } else {
+            cdi_load_pruned_try(rel, entry, smv, Some(prune), &mut chain)?
+        };
+        if !loaded {
+            return Ok(None);
+        }
+        let mut so = CdiSettledOps { vis, last: 0, unsettled: false };
+        let ops = col_delta_ops_make(Some(&mut so), cdi_settled_vis_cb);
+        let mut why = ptr::null();
+        let map = sift_col_delta_build_part_map(&mut chain, prune.part_gen, ng, ptr::from_ref(&ops).cast(), &mut why);
+        if !why.is_null() {
+            let ws = { core::ffi::CStr::from_ptr(why) }.to_string_lossy();
+            return Err(cd_corrupt_err(rel, &format!("{ws} (partition {}).", entry.part_id)));
+        }
+        Ok(Some(LoadedMap { map, settled: !so.unsettled }))
     }
-    let mut so = CdiSettledOps { vis, last: 0, unsettled: false };
-    let ops = col_delta_ops_make(Some(&mut so), cdi_settled_vis_cb);
-    let mut why = ptr::null();
-    let map =
-        unsafe { sift_col_delta_build_part_map(&mut chain, prune.part_gen, ng, ptr::from_ref(&ops).cast(), &mut why) };
-    if !why.is_null() {
-        let ws = unsafe { core::ffi::CStr::from_ptr(why) }.to_string_lossy();
-        return Err(cd_corrupt_err(rel, &format!("{ws} (partition {}).", entry.part_id)));
-    }
-    Ok(Some(LoadedMap { map, settled: !so.unsettled }))
 }
 pub fn cdi_part_att_bloom_try(
     rel: &sift_abi::HostRel,
@@ -327,19 +330,21 @@ pub fn cdi_part_att_bloom_try(
     ver: u64,
     inp: u64,
 ) -> Result<u64, SiftError> {
-    let prune = CSiftColDeltaPrune {
-        part_gen: part.part_gen,
-        by_granule: false,
-        granule_lo: 0,
-        granule_hi: 0,
-        attnum_bloom: inp,
-    };
-    let loaded = cdi_load_map_pruned_try(rel, entry, tail, &prune, part.ngranules, vis, ver)?;
-    let Some(loaded) = loaded else { return Ok(0) };
-    let Some(map) = (unsafe { loaded.map.as_ref() }) else { return Ok(0) };
-    let bloom = map.dirty_attnum_bloom;
-    unsafe { sift_col_delta_part_map_free(loaded.map.cast()) };
-    Ok(bloom)
+    unsafe {
+        let prune = CSiftColDeltaPrune {
+            part_gen: part.part_gen,
+            by_granule: false,
+            granule_lo: 0,
+            granule_hi: 0,
+            attnum_bloom: inp,
+        };
+        let loaded = cdi_load_map_pruned_try(rel, entry, tail, &prune, part.ngranules, vis, ver)?;
+        let Some(loaded) = loaded else { return Ok(0) };
+        let Some(map) = loaded.map.as_ref() else { return Ok(0) };
+        let bloom = map.dirty_attnum_bloom;
+        sift_col_delta_part_map_free(loaded.map.cast());
+        Ok(bloom)
+    }
 }
 pub fn cdi_plan_try(
     rel: &sift_abi::HostRel,

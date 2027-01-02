@@ -284,21 +284,19 @@ unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {
 pub unsafe extern "C" fn dummy_hz(_: *mut crate::types::CXidHorizonCache, _: u32, _: *mut u64) -> c_int {
     0
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_leaves(fold: *mut FoldState) -> *const bool {
-    unsafe { (*fold).folded_leaf.as_ptr() }
+pub extern "C" fn sift_tbl_cd_fo_leaves(fold: Option<&FoldState>) -> *const bool {
+    fold.map_or(ptr::null(), |f| f.folded_leaf.as_ptr())
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_wm(fold: *mut FoldState) -> u64 {
-    unsafe { (*fold).delta_cut }
+pub extern "C" fn sift_tbl_cd_fo_wm(fold: Option<&FoldState>) -> u64 {
+    fold.map_or(0, |f| f.delta_cut)
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut FoldState, pg: u64) -> bool {
-    unsafe {
-        let f = &*fold;
-        if !f.has_folds || f.idx.is_none() {
-            return false;
-        }
-        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
-        sift_col_delta_fold_idx_has_part(f.idx.as_ref(), pos)
+pub extern "C" fn sift_tbl_cd_fo_folds_part(fold: Option<&FoldState>, pg: u64) -> bool {
+    let Some(f) = fold else { return false };
+    if !f.has_folds || f.idx.is_none() {
+        return false;
     }
+    let pos = f.gens.partition_point(|&x| x < pg) as c_int;
+    sift_col_delta_fold_idx_has_part(f.idx.as_ref(), pos)
 }
 fn active_trail<'a>(trail: &'a mut Trail, pre: &'a mut Trail) -> &'a mut Trail {
     if trail.npages > 0 { trail } else { pre }
@@ -318,39 +316,38 @@ fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> Option<
         )
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(fold: *mut FoldState, pg: u64, gid: u32) -> bool {
+pub extern "C" fn sift_tbl_cd_fo_folds_gran(fold: Option<&mut FoldState>, pg: u64, gid: u32) -> bool {
+    let Some(f) = fold else { return false };
+    if !sift_tbl_cd_fo_folds_part(Some(f), pg) {
+        return false;
+    }
+    let pos = f.gens.partition_point(|&x| x < pg) as c_int;
+    let np = active_trail(&mut f.trail, &mut f.pre).npages;
+    if np > 0 && sift_rs_fold_idx_gran_patches(f.idx.as_ref(), pos, gid) > 0 {
+        return true;
+    }
+    let Some(gm) = fo_gran_map(f, pg, gid, false) else { return false };
+    let mut it = <CSiftColDeltaPatchIter as sift_pg_base::zero::FromZeros>::new_zeroed();
     unsafe {
-        if !sift_tbl_cd_fo_folds_part(fold, pg) {
-            return false;
-        }
-        let f = &mut *fold;
-        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
-        let np = active_trail(&mut f.trail, &mut f.pre).npages;
-        if np > 0 && sift_rs_fold_idx_gran_patches(f.idx.as_ref(), pos, gid) > 0 {
-            return true;
-        }
-        let Some(gm) = fo_gran_map(f, pg, gid, false) else {
-            return false;
-        };
-        let mut it = <CSiftColDeltaPatchIter as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_col_delta_patches_all(&mut it, gm);
         !patch_next(&mut it).is_null()
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
-    fold: *mut FoldState,
+pub extern "C" fn sift_tbl_cd_fo_gran_state(
+    fold: Option<&mut FoldState>,
     pg: u64,
     gid: u32,
-    dc: *mut u64,
-    hl: *mut u64,
-    hh: *mut u64,
-    co: *mut *mut c_void,
-    nc: *mut u32,
+    dc: Option<&mut u64>,
+    hl: Option<&mut u64>,
+    hh: Option<&mut u64>,
+    co: Option<&mut *mut c_void>,
+    nc: Option<&mut u32>,
 ) -> bool {
+    let Some(f) = fold else { return false };
     unsafe {
         sift_pg_cd_phase_visit(5);
-        let digest = if sift_tbl_cd_fo_folds_part(fold, pg) {
-            let gm = fo_gran_map(&mut *fold, pg, gid, false);
+        let digest = if sift_tbl_cd_fo_folds_part(Some(f), pg) {
+            let gm = fo_gran_map(f, pg, gid, false);
             sift_pg_cd_phase_visit(4);
             gm.and_then(|gm| sift_rs_fold_idx_gran_state_from_gm(gm))
         } else {
@@ -358,41 +355,42 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
         };
         let found = digest.is_some();
         let d = digest.unwrap_or_default();
-        dc.write(d.cut);
-        hl.write(d.lo);
-        hh.write(d.hi);
-        if !co.is_null() && !nc.is_null() {
-            nc.write(d.cols.len() as u32);
-            co.write(if d.cols.is_empty() {
-                ptr::null_mut()
-            } else {
-                sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), move |out| {
-                    *out = sift_pg_base::pg::mem::alloc_slice_current(&d.cols)?.cast();
-                    Ok(())
-                })
-            });
-        } else {
-            sift_pg_base::guard::write_opt(co, ptr::null_mut());
-            sift_pg_base::guard::write_opt(nc, 0);
+        dc.map(|p| *p = d.cut);
+        hl.map(|p| *p = d.lo);
+        hh.map(|p| *p = d.hi);
+        match (co, nc) {
+            (Some(co), Some(nc)) => {
+                *nc = d.cols.len() as u32;
+                *co = if d.cols.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), move |out| {
+                        *out = sift_pg_base::pg::mem::alloc_slice_current(&d.cols)?.cast();
+                        Ok(())
+                    })
+                };
+            }
+            (co, nc) => {
+                co.map(|p| *p = ptr::null_mut());
+                nc.map(|p| *p = 0);
+            }
         }
         found
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut FoldState, pg: u64) -> u64 {
-    unsafe {
-        sift_pg_cd_phase_visit(6);
-        if !sift_tbl_cd_fo_folds_part(fold, pg) {
-            return 0;
-        }
-        let f = &mut *fold;
-        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
-        if active_trail(&mut f.trail, &mut f.pre).npages <= 0 {
-            return 0;
-        }
-        sift_pg_cd_phase_visit(3);
-        let n = f.idx.as_ref().map_or(0, |idx| idx.ngranules(pos));
-        (0..n).fold(0u64, |sum, g| sum.wrapping_add(sift_rs_fold_idx_gran_digest(g, fo_gran_map(f, pg, g, false))))
+pub extern "C" fn sift_tbl_cd_fo_part_dig(fold: Option<&mut FoldState>, pg: u64) -> u64 {
+    let Some(f) = fold else { return 0 };
+    sift_pg_cd_phase_visit(6);
+    if !sift_tbl_cd_fo_folds_part(Some(f), pg) {
+        return 0;
     }
+    let pos = f.gens.partition_point(|&x| x < pg) as c_int;
+    if active_trail(&mut f.trail, &mut f.pre).npages <= 0 {
+        return 0;
+    }
+    sift_pg_cd_phase_visit(3);
+    let n = f.idx.as_ref().map_or(0, |idx| idx.ngranules(pos));
+    (0..n).fold(0u64, |sum, g| sum.wrapping_add(sift_rs_fold_idx_gran_digest(g, fo_gran_map(f, pg, g, false))))
 }
 pub unsafe fn sift_tbl_cd_fo_apply(
     f: &mut FoldState,
@@ -405,7 +403,7 @@ pub unsafe fn sift_tbl_cd_fo_apply(
 ) -> Result<(), SiftError> {
     unsafe {
         let nrows = rows.count() as u32;
-        if nrows == 0 || !sift_tbl_cd_fo_folds_part(f, pg) {
+        if nrows == 0 || !sift_tbl_cd_fo_folds_part(Some(f), pg) {
             return Ok(());
         }
         let pos = f.gens.partition_point(|&x| x < pg) as c_int;
@@ -465,7 +463,7 @@ pub unsafe fn sift_tbl_cd_fo_apply(
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(fold: *mut FoldState, pg: u64, gid: u32, tids: *mut u64, n: u32) {
     unsafe {
-        if !sift_tbl_cd_fo_folds_part(fold, pg) {
+        if !sift_tbl_cd_fo_folds_part(fold.as_ref(), pg) {
             return;
         }
         let f = &mut *fold;
@@ -512,15 +510,13 @@ pub fn fo_carry_plan(
         true
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_finish(fold: *mut FoldState, pub_ok: bool, ho: u32) {
-    unsafe {
-        let f = &mut *fold;
-        if let Some(mut output) = f.out.take() {
-            if !pub_ok {
-                sift_pg_cd_fo_finish_disk(output.disk(), ho);
-            }
-            output.finish(pub_ok);
+pub extern "C" fn sift_tbl_cd_fo_finish(fold: Option<&mut FoldState>, pub_ok: bool, ho: u32) {
+    let Some(f) = fold else { return };
+    if let Some(mut output) = f.out.take() {
+        if !pub_ok {
+            sift_pg_cd_fo_finish_disk(output.disk(), ho);
         }
-        trail_free(&mut f.pre);
+        output.finish(pub_ok);
     }
+    trail_free(&mut f.pre);
 }

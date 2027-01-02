@@ -2,26 +2,22 @@ use crate::leaf::cd_maint::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{LockMode, PartLock};
 /* ---- Flush / Relocate / Fallback (`cd_flush.rs` + `sift_delta_writer`) ---- */
-pub fn cdf_item_part_id(cd: &CSiftColDeltaStage, index: c_int) -> u64 {
-    unsafe { opt_slice(cd.items, cd.n as usize)[index as usize].part_id }
-}
-pub fn cdf_conflict_in_try(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
-    unsafe { sift_r3_stage_conflict_in(rel, pages) }
-}
 pub fn cdf_compact_stage_try(cd: &mut CSiftColDeltaStage, pr: bool) -> Result<(), SiftError> {
-    let before = if !cd.records.is_null() { unsafe { crate::leaf::cd_mcxt_allocated(&*cd.records) } } else { 0 };
-    if !pr && cd.bytes != 0 {
-        return Err(SiftError::invariant("a full column delta flush left staged records"));
-    }
-    unsafe { sift_col_delta_stage_compact(cd) };
-    if before > 0 {
-        let after = if !cd.records.is_null() { unsafe { crate::leaf::cd_mcxt_allocated(&*cd.records) } } else { 0 };
-        if before > after {
-            sift_mem_release_os(before - after);
+    unsafe {
+        let before = if !cd.records.is_null() { crate::leaf::cd_mcxt_allocated(&*cd.records) } else { 0 };
+        if !pr && cd.bytes != 0 {
+            return Err(SiftError::invariant("a full column delta flush left staged records"));
         }
+        sift_col_delta_stage_compact(cd);
+        if before > 0 {
+            let after = if !cd.records.is_null() { crate::leaf::cd_mcxt_allocated(&*cd.records) } else { 0 };
+            if before > after {
+                sift_mem_release_os(before - after);
+            }
+        }
+        sift_mem_trim_if_free(256 * 1024);
+        Ok(())
     }
-    sift_mem_trim_if_free(256 * 1024);
-    Ok(())
 }
 fn cdf_relocate_stale(
     rel: &sift_abi::HostRel,
@@ -458,4 +454,9 @@ pub fn cdf_flush_part_try(
         }
         Ok(())
     }
+}
+
+crate::pg_safe_fns! {
+    pub cdf_item_part_id(cd: &CSiftColDeltaStage, index: c_int) -> u64 => opt_slice(cd.items, cd.n as usize)[index as usize].part_id;
+    pub cdf_conflict_in_try(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> => sift_r3_stage_conflict_in(rel, pages);
 }

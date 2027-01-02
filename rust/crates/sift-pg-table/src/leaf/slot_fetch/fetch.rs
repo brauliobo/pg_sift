@@ -25,20 +25,22 @@ pub(crate) struct FetchStateRs {
 }
 impl FetchStateRs {
     fn drop_gb(&mut self) {
-        if self.gb.is_null() {
-            return;
-        }
-        if self.held {
-            unsafe { sift_f2_gbuf_unhold(&*self.gb.cast()) };
-        } else {
-            if self.gb_ext_held {
-                unsafe { (*self.gb).ext_holds -= 1 };
-                self.gb_ext_held = false;
+        unsafe {
+            if self.gb.is_null() {
+                return;
             }
-            unsafe { sift_f2_gbuf_unref(&*self.gb.cast()) };
+            if self.held {
+                sift_f2_gbuf_unhold(&*self.gb.cast());
+            } else {
+                if self.gb_ext_held {
+                    (*self.gb).ext_holds -= 1;
+                    self.gb_ext_held = false;
+                }
+                sift_f2_gbuf_unref(&*self.gb.cast());
+            }
+            self.gb = ptr::null_mut();
+            self.gb_version = 0;
         }
-        self.gb = ptr::null_mut();
-        self.gb_version = 0;
     }
     fn drop_pd(&mut self) {
         if !self.page_cx.is_null() {
@@ -116,42 +118,41 @@ fn ft_new<'a>(
     }
 }
 pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<(), SiftError> {
-    let sio = snap_details(s, false);
-    let act = active_snap_state()?;
-    let snap_type = sio.snap_type as c_int;
-    let mut xids = Vec::with_capacity(sio.xcnt as usize + sio.eff_subxcnt as usize);
-    if snap_type == SNAPSHOT_MVCC {
-        unsafe {
+    unsafe {
+        let sio = snap_details(s, false);
+        let act = active_snap_state()?;
+        let snap_type = sio.snap_type as c_int;
+        let mut xids = Vec::with_capacity(sio.xcnt as usize + sio.eff_subxcnt as usize);
+        if snap_type == SNAPSHOT_MVCC {
             xids.extend_from_slice(sift_pg_base::guard::opt_slice(sio.xip, sio.xcnt as usize));
             xids.extend_from_slice(sift_pg_base::guard::opt_slice(sio.subxip, sio.eff_subxcnt as usize));
         }
-    }
-    let key = F2SnapKey {
-        snap_type,
-        xmin: sio.xmin,
-        xmax: sio.xmax,
-        curcid: sio.cid,
-        xcnt: sio.xcnt,
-        subxcnt: sio.subxcnt,
-        suboverflowed: sio.suboverflowed,
-        own_xid: act.has_own_xid,
-        serializable: act.serializable,
-        subid: act.subxid,
-        xids,
-    };
-    if f.vis.borrow().snap.is_null() || !snap_key_matches(f.snap_key.as_ref(), &key, SNAPSHOT_ANY, SNAPSHOT_MVCC) {
-        f.snap_key = Some(key);
-        f.drop_gb();
-        f.drop_pd();
-        unsafe {
+        let key = F2SnapKey {
+            snap_type,
+            xmin: sio.xmin,
+            xmax: sio.xmax,
+            curcid: sio.cid,
+            xcnt: sio.xcnt,
+            subxcnt: sio.subxcnt,
+            suboverflowed: sio.suboverflowed,
+            own_xid: act.has_own_xid,
+            serializable: act.serializable,
+            subid: act.subxid,
+            xids,
+        };
+        if f.vis.borrow().snap.is_null() || !snap_key_matches(f.snap_key.as_ref(), &key, SNAPSHOT_ANY, SNAPSHOT_MVCC) {
+            f.snap_key = Some(key);
+            f.drop_gb();
+            f.drop_pd();
+
             crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut f.vis.borrow_mut(), &*f.rel, s)?;
             sift_col_delta_scan_reset(f.delta.cast::<SiftColDeltaScanRs>().as_mut());
         }
+        let mut vis = f.vis.borrow_mut();
+        vis.snap = s.as_ptr();
+        vis.xc.snap = s.as_ptr();
+        Ok(())
     }
-    let mut vis = f.vis.borrow_mut();
-    vis.snap = s.as_ptr();
-    vis.xc.snap = s.as_ptr();
-    Ok(())
 }
 struct PackedFetch<'a> {
     f: &'a FetchStateRs,
@@ -222,9 +223,9 @@ impl PackedHit for PackedFetch<'_> {
                         } else {
                             let mut ok = false;
                             (sift_rs_col_delta_scan_point(
-                                f.delta.cast(),
-                                ptr::from_ref(e).cast(),
-                                gb,
+                                &mut *f.delta.cast(),
+                                e,
+                                &*gb.cast(),
                                 ver,
                                 &mut gm,
                                 &mut ok,
@@ -328,14 +329,7 @@ fn ft_attempt(
             row = c_int::from(loc.row);
         }
         let (mut gm, mut ok_cd) = (ptr::null(), false);
-        (sift_rs_col_delta_scan_point(
-            f.delta.cast(),
-            ptr::from_ref(&f.entry).cast(),
-            f.gb.cast(),
-            f.gb_version,
-            &mut gm,
-            &mut ok_cd,
-        ))?;
+        (sift_rs_col_delta_scan_point(&mut *f.delta.cast(), &f.entry, &*f.gb, f.gb_version, &mut gm, &mut ok_cd))?;
         if ok_cd {
             let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
             (sift_rs_f2_slot_store(
@@ -391,10 +385,12 @@ pub fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Res
     }
 }
 pub(crate) fn ft_index_begin_try(rel: &sift_abi::HostRel) -> Result<PgRef<'_, F2FetchShell>, SiftError> {
-    unsafe { sift_r3_stage_flush_host_pending(rel) }?;
-    let cur = unsafe { &*sift_r3_mcxt_current() };
-    let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
-    ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, true)
+    unsafe {
+        { sift_r3_stage_flush_host_pending(rel) }?;
+        let cur = &*sift_r3_mcxt_current();
+        let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
+        ft_new(rel, sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()), true)
+    }
 }
 pub(crate) fn ft_index_reset_try(d: &mut F2FetchShell) -> Result<(), sift_host::SiftError> {
     let f = d.state();
@@ -468,7 +464,7 @@ pub(crate) fn ft_index_finish_try(
     ad: Option<&mut core::mem::MaybeUninit<bool>>,
 ) -> Result<(), SiftError> {
     if found {
-        unsafe { sift_epq_ack_on_mvcc_fetch(rel, snap.as_ptr(), tid) };
+        sift_epq_ack_on_mvcc_fetch(rel, Some(snap), tid);
     }
     if let Some(ad) = ad {
         let stype = crate::leaf::snap_type_of(snap);
@@ -490,37 +486,39 @@ pub(crate) fn with_tx_fetch<T>(
     rel: &sift_abi::HostRel,
     run: impl FnOnce(&mut FetchStateRs) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let store = store_open_impl(rel)?.as_ptr();
-    let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
-    let rid = crate::leaf::rel_id(rel);
-    let kept = FT_TX.with(|cell| {
-        let mut tx = cell.borrow_mut();
-        let valid = !tx.shell.is_null() && tx.relid == rid && tx.ver == v && {
-            let f = unsafe { (*tx.shell).state() };
-            f.rel == rel.as_ptr() && f.store == store
+    unsafe {
+        let store = store_open_impl(rel)?.as_ptr();
+        let v = sift_vis_f2_manifest_now(rel.as_ptr());
+        let rid = crate::leaf::rel_id(rel);
+        let kept = FT_TX.with(|cell| {
+            let mut tx = cell.borrow_mut();
+            let valid = !tx.shell.is_null() && tx.relid == rid && tx.ver == v && {
+                let f = (*tx.shell).state();
+                f.rel == rel.as_ptr() && f.store == store
+            };
+            if valid { Ok(tx.shell) } else { Err(core::mem::replace(&mut tx.shell, ptr::null_mut())) }
+        });
+        let shell = match kept {
+            Ok(shell) => shell,
+            Err(stale) => {
+                if !stale.is_null() {
+                    ft_index_end(stale.read());
+                }
+                let cx = crate::leaf::alloc_mcxt(sift_f2_pg_top_xact_cx()?, c"sift f2 transaction fetch")?;
+                let shell = ft_new(rel, cx, false)?.as_ptr();
+                sift_xact_touch();
+                let first = FT_TX.with(|cell| {
+                    let mut tx = cell.borrow_mut();
+                    (tx.shell, tx.relid, tx.ver) = (shell, rid, v);
+                    !core::mem::replace(&mut tx.cb_reg, true)
+                });
+                if first {
+                    sift_xact_callback(Some(ft_tx_xact), ptr::null_mut());
+                    sift_subxact_callback(Some(ft_tx_sub), ptr::null_mut());
+                }
+                shell
+            }
         };
-        if valid { Ok(tx.shell) } else { Err(core::mem::replace(&mut tx.shell, ptr::null_mut())) }
-    });
-    let shell = match kept {
-        Ok(shell) => shell,
-        Err(stale) => {
-            if !stale.is_null() {
-                unsafe { ft_index_end(stale.read()) };
-            }
-            let cx = crate::leaf::alloc_mcxt(sift_f2_pg_top_xact_cx()?, c"sift f2 transaction fetch")?;
-            let shell = ft_new(rel, cx, false)?.as_ptr();
-            sift_xact_touch();
-            let first = FT_TX.with(|cell| {
-                let mut tx = cell.borrow_mut();
-                (tx.shell, tx.relid, tx.ver) = (shell, rid, v);
-                !core::mem::replace(&mut tx.cb_reg, true)
-            });
-            if first {
-                sift_xact_callback(Some(ft_tx_xact), ptr::null_mut());
-                sift_subxact_callback(Some(ft_tx_sub), ptr::null_mut());
-            }
-            shell
-        }
-    };
-    run(unsafe { (*shell).state() })
+        run((*shell).state())
+    }
 }

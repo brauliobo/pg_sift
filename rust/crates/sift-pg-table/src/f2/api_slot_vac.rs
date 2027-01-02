@@ -39,12 +39,14 @@ slot_vac_tramp! { void
     sift_tbl_f2_index_fetch_end(data: *mut sift_pg_sys::pg::IndexFetchTableData) [rel = (*data.cast::<F2FetchShell>()).rel] => { crate::leaf::slot_fetch::ft_index_end(data.cast::<F2FetchShell>().read()); Ok(()) };
 }
 
-pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
+    rel: Option<&sift_abi::HostRel>,
 ) -> *mut sift_pg_sys::pg::IndexFetchTableData {
-    // SAFETY: caller passes valid relation handle.
+    let Some(rel) = rel else { return ptr::null_mut() };
     unsafe {
-        crate::common::tbl_pg_val(rel, || Ok(crate::leaf::slot_fetch::ft_index_begin_try(&*rel)?.as_ptr().cast()))
+        crate::common::tbl_pg_val(rel.as_ptr(), || {
+            Ok(crate::leaf::slot_fetch::ft_index_begin_try(rel)?.as_ptr().cast())
+        })
     }
 }
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(

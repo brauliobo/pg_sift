@@ -149,28 +149,30 @@ fn g_evict_to(limit: usize, extra: usize, keep: Option<&GranuleCacheKey>) {
     }
 }
 pub fn sift_rs_gc_granule_idle(key_ptr: &GKey, idle: bool) -> Result<(), sift_host::SiftError> {
-    crate::leaf::sift_f2_pg_phase_visit_tbl(1)?;
-    let key = to_gkey(*key_ptr);
-    let hit = GC.with(|c| c.borrow().g_get(&key).map(|s| (s.c_entry, s.gb)));
-    let Some((c_entry, gb)) = hit else {
-        return Ok(());
-    };
-    let (now, lim) = unsafe {
-        let now = gc_g_bytes(&*gb);
-        if idle {
-            gc_g_release_hold(&mut *c_entry);
+    unsafe {
+        crate::leaf::sift_f2_pg_phase_visit_tbl(1)?;
+        let key = to_gkey(*key_ptr);
+        let hit = GC.with(|c| c.borrow().g_get(&key).map(|s| (s.c_entry, s.gb)));
+        let Some((c_entry, gb)) = hit else {
+            return Ok(());
+        };
+        let (now, lim) = {
+            let now = gc_g_bytes(&*gb);
+            if idle {
+                gc_g_release_hold(&mut *c_entry);
+            }
+            let lim = retained_granule_bytes(sift_cache_limit_bytes());
+            (now, lim)
+        };
+        GC.with(|c| {
+            let _ = c.borrow_mut().g_update_bytes(&key, now);
+        });
+        g_evict_to(lim, 0, Some(&key));
+        if !idle {
+            let _ = sift_cache_commit();
         }
-        let lim = retained_granule_bytes(sift_cache_limit_bytes());
-        (now, lim)
-    };
-    GC.with(|c| {
-        let _ = c.borrow_mut().g_update_bytes(&key, now);
-    });
-    g_evict_to(lim, 0, Some(&key));
-    if !idle {
-        let _ = unsafe { sift_cache_commit() };
+        Ok(())
     }
-    Ok(())
 }
 pub extern "C" fn sift_rs_gc_g_oldest(_ctx: *mut c_void) -> u64 {
     gc_g_oldest_tick()

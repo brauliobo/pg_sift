@@ -356,31 +356,23 @@ pub unsafe fn sift_rs_col_delta_scan_granule(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_scan_point(
-    ds: *mut SiftColDeltaScanRs,
-    entry: *const c_void,
-    gb: *const c_void,
+pub fn sift_rs_col_delta_scan_point(
+    s: &mut SiftColDeltaScanRs,
+    entry: &crate::types::CSiftPartitionEntry,
+    gb: &crate::types::CSiftF2GranuleBuf,
     manifest_ver: u64,
     map_out: &mut *const c_void,
     current_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let s = &mut *ds;
         s.cur_key = None;
-        let gb = &*gb.cast::<crate::types::CSiftF2GranuleBuf>();
         *map_out = ptr::null();
         *current_out = true;
         let Some(pin) = gb.pin.as_ref().filter(|p| p.part_gen != 0) else {
             return Ok(());
         };
-        let Some((_guard, now, tv)) = cds_point_read_try(
-            &*s.rel,
-            &*s.vis.cast(),
-            &mut s.point_tail_holder,
-            *entry.cast(),
-            pin.part_gen,
-            manifest_ver,
-        )?
+        let Some((_guard, now, tv)) =
+            cds_point_read_try(&*s.rel, &*s.vis.cast(), &mut s.point_tail_holder, *entry, pin.part_gen, manifest_ver)?
         else {
             *current_out = false;
             return Ok(());

@@ -21,33 +21,32 @@ impl<T: Copy> ChainArray<T> {
         self.capacity
     }
     pub(super) fn reserve(&mut self, cx: McxtRef<'_>, initialized: usize, count: usize) -> Result<(), SiftError> {
-        if count <= self.capacity {
-            return Ok(());
-        }
-        let bytes = count
-            .checked_mul(size_of::<T>())
-            .filter(|&n| n <= isize::MAX as usize)
-            .ok_or_else(|| SiftError::oom("chain log allocation overflow", String::new()))?;
-        let mut eb = SiftErrBuf::default();
-        let replace = self.data.is_null() || bytes > REALLOC_CAP;
-        let data = if replace {
-            unsafe { sift_host_alloc_huge(cx.as_ptr(), bytes, align_of::<T>(), false, &mut eb) }
-                .cast::<MaybeUninit<T>>()
-        } else {
-            unsafe { sift_host_realloc(self.data.cast(), ptr::null_mut(), bytes, &mut eb) }.cast()
-        };
-        if data.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        if replace && !self.data.is_null() {
-            unsafe {
+        unsafe {
+            if count <= self.capacity {
+                return Ok(());
+            }
+            let bytes = count
+                .checked_mul(size_of::<T>())
+                .filter(|&n| n <= isize::MAX as usize)
+                .ok_or_else(|| SiftError::oom("chain log allocation overflow", String::new()))?;
+            let mut eb = SiftErrBuf::default();
+            let replace = self.data.is_null() || bytes > REALLOC_CAP;
+            let data = if replace {
+                { sift_host_alloc_huge(cx.as_ptr(), bytes, align_of::<T>(), false, &mut eb) }.cast::<MaybeUninit<T>>()
+            } else {
+                { sift_host_realloc(self.data.cast(), ptr::null_mut(), bytes, &mut eb) }.cast()
+            };
+            if data.is_null() {
+                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+            }
+            if replace && !self.data.is_null() {
                 sift_pg_base::guard::copy_opt(self.data, data, initialized);
                 sift_host_free(self.data);
             }
+            self.data = data;
+            self.capacity = count;
+            Ok(())
         }
-        self.data = data;
-        self.capacity = count;
-        Ok(())
     }
     pub(super) fn slots(&mut self) -> &mut [MaybeUninit<T>] {
         unsafe { sift_pg_base::guard::opt_slice_mut(self.data, self.capacity) }

@@ -95,21 +95,6 @@ pub(crate) fn f1_default_text(idx: usize) -> std::borrow::Cow<'static, core::ffi
         }
     }
 }
-pub(crate) fn f2_defaults() -> (i32, bool) {
-    unsafe { (sift_dead_rewrite_pct, sift_async_maintenance) }
-}
-pub(crate) fn is_binary_upgrade() -> bool {
-    unsafe { IsBinaryUpgrade }
-}
-pub(crate) fn vacuum_workers() -> i32 {
-    unsafe { sift_vacuum_parallel_workers }
-}
-pub(crate) fn set_vacuum_workers(count: i32) {
-    unsafe { sift_vacuum_parallel_workers = count }
-}
-pub fn max_segments() -> i32 {
-    unsafe { sift_tbl_max_segments }
-}
 pub fn load_from_copy() -> bool {
     SIFT_TBL_LOAD_FROM_COPY.load(Ordering::Relaxed)
 }
@@ -141,9 +126,6 @@ pub fn vacuum_batch_bytes() -> u64 {
         }
     }
     (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2) as u64
-}
-pub fn async_maintenance() -> bool {
-    unsafe { sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress() }
 }
 pub fn relation_cname(relation: &sift_abi::HostRel) -> &core::ffi::CStr {
     unsafe {
@@ -431,15 +413,6 @@ pub fn tuple_attr(number: i64, desc: &sift_abi::PgTupleDesc) -> Result<TupleAttr
 pub fn relation_name(relation: &sift_abi::HostRel) -> &str {
     relation_cname(relation).to_str().unwrap_or_default()
 }
-pub fn relation_desc(relation: &sift_abi::HostRel) -> &sift_abi::PgTupleDesc {
-    unsafe { &*rd_at::<*mut sift_abi::PgTupleDesc>(relation.as_ptr(), pg_layout().relation_desc) }
-}
-pub fn natts(desc: &sift_abi::PgTupleDesc) -> usize {
-    unsafe { sys::pg_tupdesc_natts(desc.as_ptr().cast()) as usize }
-}
-pub fn attr_member(number: usize, attrs: &sift_pg_sys::pg::Bitmapset) -> bool {
-    unsafe { bms_is_member(number as i32 + 7, ptr::from_ref(attrs).cast()) }
-}
 #[derive(Debug, Default)]
 pub struct DdlEvent {
     pub statement: *mut c_void,
@@ -567,4 +540,16 @@ pub fn follow_update(
         failure.traversed = true;
         Ok(0)
     }
+}
+
+crate::pg_safe_fns! {
+    pub(crate) f2_defaults() -> (i32, bool) => (sift_dead_rewrite_pct, sift_async_maintenance);
+    pub(crate) is_binary_upgrade() -> bool => IsBinaryUpgrade;
+    pub(crate) vacuum_workers() -> i32 => sift_vacuum_parallel_workers;
+    pub(crate) set_vacuum_workers(count: i32) => sift_vacuum_parallel_workers = count;
+    pub max_segments() -> i32 => sift_tbl_max_segments;
+    pub async_maintenance() -> bool => sift_async_maintenance && IsUnderPostmaster && !RecoveryInProgress();
+    pub relation_desc(relation: &sift_abi::HostRel) -> &sift_abi::PgTupleDesc => &*rd_at::<*mut sift_abi::PgTupleDesc>(relation.as_ptr(), pg_layout().relation_desc);
+    pub natts(desc: &sift_abi::PgTupleDesc) -> usize => sys::pg_tupdesc_natts(desc.as_ptr().cast()) as usize;
+    pub attr_member(number: usize, attrs: &sift_pg_sys::pg::Bitmapset) -> bool => bms_is_member(number as i32 + 7, ptr::from_ref(attrs).cast());
 }

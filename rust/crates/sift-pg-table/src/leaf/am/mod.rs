@@ -71,42 +71,44 @@ fn forget_file(rel: &HostRel) {
     }
 }
 pub fn am_set_new_filelocator_try(rel: &HostRel, nl: &CRelFileLocator, pers: c_char) -> Result<(u32, u32), SiftError> {
-    if BLCKSZ != 8192 {
-        return Err(raise_pg_err(
-            TABLE_ERR_FEATURE_NOT_SUPPORTED,
-            "sift_table needs BLCKSZ 8192",
-            Some(&format!("This server has BLCKSZ {BLCKSZ}.")),
-            Some("Use a PostgreSQL build with the default 8 kB block size."),
-        ));
-    }
-    let natts = crate::leaf::aux::rel_natts(rel)?;
-    let mut live = 0;
-    for a in 1..=natts {
-        if (crate::f2::pg::attr_layout(rel.as_ptr(), a)?.flags & (1 << 4)) == 0 {
-            live += 1;
-        }
-    }
-    sift_rs_tbl_f2_check_ncols(rel, live)?;
-    check_publication_res(rel)?;
-    sift_xact_touch();
-    let created = crate::f2::pg::create_rel(ptr::from_ref(nl), pers, crate::leaf::dispatch::new_table_compat())?;
-    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
-    unsafe { sift_r3_stage_discard(rel) }?;
-    sift_fsm_cache_discard_rel(rel);
-    let sloc = crate::leaf::rel_locator(rel);
     unsafe {
+        if BLCKSZ != 8192 {
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                "sift_table needs BLCKSZ 8192",
+                Some(&format!("This server has BLCKSZ {BLCKSZ}.")),
+                Some("Use a PostgreSQL build with the default 8 kB block size."),
+            ));
+        }
+        let natts = crate::leaf::aux::rel_natts(rel)?;
+        let mut live = 0;
+        for a in 1..=natts {
+            if (crate::f2::pg::attr_layout(rel.as_ptr(), a)?.flags & (1 << 4)) == 0 {
+                live += 1;
+            }
+        }
+        sift_rs_tbl_f2_check_ncols(rel, live)?;
+        check_publication_res(rel)?;
+        sift_xact_touch();
+        let created = crate::f2::pg::create_rel(ptr::from_ref(nl), pers, crate::leaf::dispatch::new_table_compat())?;
+        { sift_r3_stage_flush_with_deletes(rel) }?;
+        { sift_r3_stage_discard(rel) }?;
+        sift_fsm_cache_discard_rel(rel);
+        let sloc = crate::leaf::rel_locator(rel);
+
         manifest_invalidate(&sloc)?;
         sift_xact_track_file(ptr::from_ref(nl).cast());
+
+        if pers != RELPERSISTENCE_TEMP as c_char {
+            crate::f2::pg::init_table_meta(
+                ptr::null_mut(),
+                ptr::from_ref(nl),
+                pers,
+                crate::leaf::dispatch::new_table_compat(),
+            )?;
+        }
+        Ok((created.xmin, created.oldest))
     }
-    if pers != RELPERSISTENCE_TEMP as c_char {
-        crate::f2::pg::init_table_meta(
-            ptr::null_mut(),
-            ptr::from_ref(nl),
-            pers,
-            crate::leaf::dispatch::new_table_compat(),
-        )?;
-    }
-    Ok((created.xmin, created.oldest))
 }
 pub fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     forget_file(rel);

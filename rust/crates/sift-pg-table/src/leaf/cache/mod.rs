@@ -155,41 +155,43 @@ pub(crate) fn find_pending_delete(
     tid: u64,
     mut accept: impl FnMut(u32, u32) -> Result<bool, SiftError>,
 ) -> Result<Option<Delete>, SiftError> {
-    let Some(log) = log else {
-        return Ok(None);
-    };
-    if let Some(p) = log.probe.as_deref_mut() {
-        crate::leaf::cd_visit_id(24);
-        return probe_delete(
-            &mut p.probe,
-            tid,
-            |probe, blk, held| {
-                let buf = pd_lock_page(unsafe { &*p.rel }, blk, p.part_id)?;
-                unsafe {
-                    let page = sift_f2_pg_buf_page(buf);
-                    let recs = page.add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()).cast::<PendDelRec>();
-                    probe.load(sift_pg_base::guard::opt_slice(recs, held));
-                    sift_f2_pg_buf_unlock_release(buf);
-                }
-                Ok(())
-            },
-            |xmax, cmax| {
-                let found = accept(xmax, cmax)?;
-                if !found {
-                    crate::leaf::cd_visit_id(24);
-                }
-                Ok(found)
-            },
-        );
-    }
-    let chains = log.chains();
-    for (i, rec) in chains.matching(tid) {
-        if accept(rec.xmax, rec.cmax)? {
-            let next = chains.records.get(i + 1).map(|r| r.tid);
-            return Ok(Some(Delete::new(rec.tid, rec.xmax, rec.cmax, next)));
+    unsafe {
+        let Some(log) = log else {
+            return Ok(None);
+        };
+        if let Some(p) = log.probe.as_deref_mut() {
+            crate::leaf::cd_visit_id(24);
+            return probe_delete(
+                &mut p.probe,
+                tid,
+                |probe, blk, held| {
+                    let buf = pd_lock_page(&*p.rel, blk, p.part_id)?;
+                    {
+                        let page = sift_f2_pg_buf_page(buf);
+                        let recs = page.add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()).cast::<PendDelRec>();
+                        probe.load(sift_pg_base::guard::opt_slice(recs, held));
+                        sift_f2_pg_buf_unlock_release(buf);
+                    }
+                    Ok(())
+                },
+                |xmax, cmax| {
+                    let found = accept(xmax, cmax)?;
+                    if !found {
+                        crate::leaf::cd_visit_id(24);
+                    }
+                    Ok(found)
+                },
+            );
         }
+        let chains = log.chains();
+        for (i, rec) in chains.matching(tid) {
+            if accept(rec.xmax, rec.cmax)? {
+                let next = chains.records.get(i + 1).map(|r| r.tid);
+                return Ok(Some(Delete::new(rec.tid, rec.xmax, rec.cmax, next)));
+            }
+        }
+        Ok(None)
     }
-    Ok(None)
 }
 pub(crate) fn visit_col_delta(log: &ColDeltaLogRs, tid: u64, mut visit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool) {
     let chains = log.chains();
@@ -295,32 +297,34 @@ pub(crate) enum CacheKind {
 }
 impl CacheKind {
     pub(crate) fn init(self) -> Result<(), SiftError> {
-        let (name, kind) = match self {
-            Self::Chains => (c"sift cache f2 table chains", &CC_KIND.0),
-            Self::Granules => (c"sift cache f2 table granules", &GC_G_KIND.0),
-            Self::Frames => (c"sift cache f2 table frames", &GC_F_KIND.0),
-            Self::Blocks => (c"sift cache f2 table row pack blocks", &GC_B_KIND.0),
-        };
-        let cx = unsafe {
-            sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-                sift_rs_r3_cache_create_context(name.as_ptr(), out, eb)
-            })
-        }?;
-        unsafe { sift_cache_register(kind) };
-        if matches!(self, Self::Chains) {
-            unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
-        } else {
-            ensure_gc_inval();
+        unsafe {
+            let (name, kind) = match self {
+                Self::Chains => (c"sift cache f2 table chains", &CC_KIND.0),
+                Self::Granules => (c"sift cache f2 table granules", &GC_G_KIND.0),
+                Self::Frames => (c"sift cache f2 table frames", &GC_F_KIND.0),
+                Self::Blocks => (c"sift cache f2 table row pack blocks", &GC_B_KIND.0),
+            };
+            let cx = {
+                sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+                    sift_rs_r3_cache_create_context(name.as_ptr(), out, eb)
+                })
+            }?;
+            sift_cache_register(kind);
+            if matches!(self, Self::Chains) {
+                sift_f2_invalidator_register(sift_rs_cc_invalidate);
+            } else {
+                ensure_gc_inval();
+            }
+            let mut state = CACHE_CX.get();
+            match self {
+                Self::Chains => state.cc_cx = cx,
+                Self::Granules => state.gc_g_cx = cx,
+                Self::Frames => state.gc_f_cx = cx,
+                Self::Blocks => state.gc_b_cx = cx,
+            }
+            CACHE_CX.set(state);
+            Ok(())
         }
-        let mut state = CACHE_CX.get();
-        match self {
-            Self::Chains => state.cc_cx = cx,
-            Self::Granules => state.gc_g_cx = cx,
-            Self::Frames => state.gc_f_cx = cx,
-            Self::Blocks => state.gc_b_cx = cx,
-        }
-        CACHE_CX.set(state);
-        Ok(())
     }
 }
 fn make_unkept_cx<'a>(name: &'static core::ffi::CStr, cb: HostCallback) -> Result<McxtRef<'a>, SiftError> {

@@ -80,28 +80,32 @@ struct VacuumHeld {
 
 impl VacuumHeld {
     fn begin(relid: u32) -> Result<Self, PgError> {
-        let mut held = Self { relid, step: false, announced: false, succeeded: false };
-        // SAFETY: reads the state of this backend.
-        held.step = guard(|| unsafe { sift_r3_host_maint_is_autovacuum() })? && sift_maint_step_begin();
-        // SAFETY: the calling backend runs the VACUUM.
-        guard(|| unsafe { sift_f2_pin_cache_off(true) })?;
-        held.announced = guard(|| unsafe { sift_maint_rel_vacuum_begin(relid, true) })?;
-        Ok(held)
+        unsafe {
+            let mut held = Self { relid, step: false, announced: false, succeeded: false };
+            // SAFETY: reads the state of this backend.
+            held.step = guard(|| sift_r3_host_maint_is_autovacuum())? && sift_maint_step_begin();
+            // SAFETY: the calling backend runs the VACUUM.
+            guard(|| sift_f2_pin_cache_off(true))?;
+            held.announced = guard(|| sift_maint_rel_vacuum_begin(relid, true))?;
+            Ok(held)
+        }
     }
 }
 
 impl Drop for VacuumHeld {
     fn drop(&mut self) {
-        // SAFETY: each call takes back what `begin` did, once.
-        warn(guard(|| unsafe { sift_f2_pin_cache_off(false) }));
-        if self.announced {
-            warn(guard(|| unsafe { sift_maint_rel_vacuum_end(self.relid, self.succeeded, false) }));
+        unsafe {
+            // SAFETY: each call takes back what `begin` did, once.
+            warn(guard(|| sift_f2_pin_cache_off(false)));
+            if self.announced {
+                warn(guard(|| sift_maint_rel_vacuum_end(self.relid, self.succeeded, false)));
+            }
+            if self.step {
+                sift_maint_step_end();
+                sift_f2_pace_reset();
+            }
+            sift_mem_trim_os();
         }
-        if self.step {
-            sift_maint_step_end();
-            sift_f2_pace_reset();
-        }
-        sift_mem_trim_os();
     }
 }
 
@@ -171,67 +175,68 @@ struct VacuumRun<'a> {
 
 impl<'a> Vacuum<'a> {
     fn begin(rel: VacuumRel<'a>, options: VacuumOptions<'_>, explicit: bool) -> Result<(Self, VacRunInit), PgError> {
-        let table = VacuumTable::open(rel)?;
-        // SAFETY: PostgreSQL calls VACUUM in a context that outlives the command.
-        let home = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-        let goal = rel.goal(options)?;
-        let next = sift_f2d_read_next_fxid();
-        let raw = cutoff(next, goal.oldest_xmin);
-        // SAFETY: the table is open.
-        let safe =
-            if goal.aggressive { raw } else { guard(|| unsafe { sift_standby_safe_horizon(rel.as_raw(), false) })? };
-        let (horizon, freeze, frozen) = (safe.min(raw), cutoff(next, goal.freeze_limit), frozen_xid(rel));
-        let target = if goal.aggressive { horizon } else { freeze.max(frozen.min(horizon)) };
-        let skip_indexes = goal.failsafe || goal.skip_indexes;
-        let limits = SettleLimits { horizon, raw, target, aggressive: goal.aggressive };
-        let meta = table.meta()?;
-        let file = file_locator(rel.handle());
-        let file = RelFileLocator { spc_oid: file.spc_oid, db_oid: file.db_oid, rel_number: file.rel_number };
-        let started = sift_pg_sys::pg::GetCurrentTimestamp();
-        let leased = sift_lease_gen_cursor(&file)?;
+        unsafe {
+            let table = VacuumTable::open(rel)?;
+            // SAFETY: PostgreSQL calls VACUUM in a context that outlives the command.
+            let home = McxtRef::from_raw(ptr::null_mut());
+            let goal = rel.goal(options)?;
+            let next = sift_f2d_read_next_fxid();
+            let raw = cutoff(next, goal.oldest_xmin);
+            // SAFETY: the table is open.
+            let safe = if goal.aggressive { raw } else { guard(|| sift_standby_safe_horizon(rel.as_raw(), false))? };
+            let (horizon, freeze, frozen) = (safe.min(raw), cutoff(next, goal.freeze_limit), frozen_xid(rel));
+            let target = if goal.aggressive { horizon } else { freeze.max(frozen.min(horizon)) };
+            let skip_indexes = goal.failsafe || goal.skip_indexes;
+            let limits = SettleLimits { horizon, raw, target, aggressive: goal.aggressive };
+            let meta = table.meta()?;
+            let file = file_locator(rel.handle());
+            let file = RelFileLocator { spc_oid: file.spc_oid, db_oid: file.db_oid, rel_number: file.rel_number };
+            let started = sift_pg_sys::pg::GetCurrentTimestamp();
+            let leased = sift_lease_gen_cursor(&file)?;
 
-        set_failsafe(goal.failsafe, sift_worker_paced())?;
-        let held = VacuumHeld::begin(rel.id())?;
-        let mut progress = VacuumProgress::begin(rel, maintenance_memory(1));
-        // SAFETY: the table is open.
-        let trace = goal.verbose.then(|| guard(|| sift_f2_table_trace_begin(rel.handle()))).transpose()?;
-        let trace = trace.transpose()?;
-        let indexes = if skip_indexes { VacuumIndexes::none(rel, home) } else { VacuumIndexes::open(rel, home)? };
-        let reading = Some(VacuumReadHold::begin(rel)?);
-        // SAFETY: the table is open.
-        guard(|| unsafe { sift_r3_stage_flush(sift_pg_base::pg::held(rel.as_raw())) })??;
-        let partitions = Partitions::read(rel)?;
-        progress.set_blocks(rel.blocks()?);
-        let run = VacuumRun {
-            table,
-            explicit,
-            goal: VacuumGoal { skip_indexes, ..goal },
-            limits,
-            freeze,
-            frozen,
-            truncate: !goal.failsafe && goal.truncate && table.store().opts.vacuum_truncate,
-            version: meta.manifest_version,
-            next_part: meta.next_gen.min(leased),
-            started,
-            trace,
-            rewrite_budget: sift_vacuum_rewrite_budget(goal.aggressive),
-            window: (explicit && partitions.len() > 1).then(|| Self::window(table, &limits)).transpose()?,
-            dead: VacuumRows::new(rel, indexes, skip_indexes, partitions.len(), maintenance_memory(1)),
-            partitions,
-            progress,
-            parts_done: 0,
-            doubted: false,
-            orphans: VmOrphanSeen::default(),
-            orphans_gone: false,
-            entries_left: false,
-        };
-        let init = VacRunInit {
-            nparts: run.partitions.len(),
-            old_fx: horizon,
-            rewrite_budget: run.rewrite_budget,
-            use_window: run.window.is_some(),
-        };
-        Ok((Self { scratch: PgMemCtx::growing(home, c"sift table vacuum partition")?, run, reading, held }, init))
+            set_failsafe(goal.failsafe, sift_worker_paced())?;
+            let held = VacuumHeld::begin(rel.id())?;
+            let mut progress = VacuumProgress::begin(rel, maintenance_memory(1));
+            // SAFETY: the table is open.
+            let trace = goal.verbose.then(|| guard(|| sift_f2_table_trace_begin(rel.handle()))).transpose()?;
+            let trace = trace.transpose()?;
+            let indexes = if skip_indexes { VacuumIndexes::none(rel, home) } else { VacuumIndexes::open(rel, home)? };
+            let reading = Some(VacuumReadHold::begin(rel)?);
+            // SAFETY: the table is open.
+            guard(|| sift_r3_stage_flush(sift_pg_base::pg::held(rel.as_raw())))??;
+            let partitions = Partitions::read(rel)?;
+            progress.set_blocks(rel.blocks()?);
+            let run = VacuumRun {
+                table,
+                explicit,
+                goal: VacuumGoal { skip_indexes, ..goal },
+                limits,
+                freeze,
+                frozen,
+                truncate: !goal.failsafe && goal.truncate && table.store().opts.vacuum_truncate,
+                version: meta.manifest_version,
+                next_part: meta.next_gen.min(leased),
+                started,
+                trace,
+                rewrite_budget: sift_vacuum_rewrite_budget(goal.aggressive),
+                window: (explicit && partitions.len() > 1).then(|| Self::window(table, &limits)).transpose()?,
+                dead: VacuumRows::new(rel, indexes, skip_indexes, partitions.len(), maintenance_memory(1)),
+                partitions,
+                progress,
+                parts_done: 0,
+                doubted: false,
+                orphans: VmOrphanSeen::default(),
+                orphans_gone: false,
+                entries_left: false,
+            };
+            let init = VacRunInit {
+                nparts: run.partitions.len(),
+                old_fx: horizon,
+                rewrite_budget: run.rewrite_budget,
+                use_window: run.window.is_some(),
+            };
+            Ok((Self { scratch: PgMemCtx::growing(home, c"sift table vacuum partition")?, run, reading, held }, init))
+        }
     }
 
     fn window(table: VacuumTable<'_>, limits: &SettleLimits) -> Result<Box<CSiftMaintWindow>, PgError> {
@@ -389,69 +394,75 @@ impl<'a> VacuumRun<'a> {
 
     /// Frees the pages that nothing uses, if no other session has the table open. Returns whether it did.
     fn reclaim(&self, keep_empty: bool) -> Result<bool, PgError> {
-        let rel = self.table.rel;
-        // SAFETY: the table is open.
-        if guard(|| unsafe { sift_maint_standby_streams() || sift_fsm_scanned_here(rel.as_raw()) })? {
-            return Ok(false);
-        }
-        if !rel.try_lock_exclusive()? {
-            if sift_worker_paced() {
-                sift_pacer_note_lock_yield(rel.id());
+        unsafe {
+            let rel = self.table.rel;
+            // SAFETY: the table is open.
+            if guard(|| sift_maint_standby_streams() || sift_fsm_scanned_here(rel.as_raw()))? {
+                return Ok(false);
             }
-            return Ok(false);
+            if !rel.try_lock_exclusive()? {
+                if sift_worker_paced() {
+                    sift_pacer_note_lock_yield(rel.id());
+                }
+                return Ok(false);
+            }
+            // SAFETY: the table is open and locked for this backend alone.
+            guard(|| sift_fsm_reclaim_exclusive(rel.handle(), keep_empty))?;
+            rel.unlock_exclusive()?;
+            Ok(true)
         }
-        // SAFETY: the table is open and locked for this backend alone.
-        guard(|| unsafe { sift_fsm_reclaim_exclusive(rel.handle(), keep_empty) })?;
-        rel.unlock_exclusive()?;
-        Ok(true)
     }
 
     /// Settles partitions with parallel workers. Returns `None` if they need to be settled one by one.
     fn settle_window(&mut self, partitions: &[i32]) -> Result<Option<Vec<bool>>, PgError> {
-        let kept = partitions.iter().filter(|&&at| self.dead.rule(at).keeps()).count();
-        if kept != 0 && kept != partitions.len() {
-            return Ok(None);
+        unsafe {
+            let kept = partitions.iter().filter(|&&at| self.dead.rule(at).keeps()).count();
+            if kept != 0 && kept != partitions.len() {
+                return Ok(None);
+            }
+            let window = self.window.as_mut().ok_or_else(|| SiftError::invariant("VACUUM has no window to settle"))?;
+            window.n = partitions.len() as c_int;
+            window.keep_dead = kept != 0;
+            for (slot, &at) in window.entries.iter_mut().zip(partitions) {
+                let entry = self.partitions.get(at)?;
+                // SAFETY: both types describe the same C struct.
+                *slot = ptr::from_ref(&entry).cast::<crate::types::CSiftPartitionEntry>().read();
+            }
+            let rel = self.table.rel.handle();
+            // SAFETY: the table is open, and the window outlives the call.
+            let parallel = guard(|| sift_maint_window(rel, window))?;
+            Ok(parallel.then(|| window.steps[..partitions.len()].iter().map(|&step| step != 0).collect()))
         }
-        let window = self.window.as_mut().ok_or_else(|| SiftError::invariant("VACUUM has no window to settle"))?;
-        window.n = partitions.len() as c_int;
-        window.keep_dead = kept != 0;
-        for (slot, &at) in window.entries.iter_mut().zip(partitions) {
-            let entry = self.partitions.get(at)?;
-            // SAFETY: both types describe the same C struct.
-            *slot = unsafe { ptr::from_ref(&entry).cast::<crate::types::CSiftPartitionEntry>().read() };
-        }
-        let rel = self.table.rel.handle();
-        // SAFETY: the table is open, and the window outlives the call.
-        let parallel = guard(|| unsafe { sift_maint_window(rel, window) })?;
-        Ok(parallel.then(|| window.steps[..partitions.len()].iter().map(|&step| step != 0).collect()))
     }
 
     /// What is left once every partition is settled. Returns whether every entry of a dead row is gone, and whether
     /// `pg_class` needs new numbers.
     fn finish_table(&mut self) -> Result<(bool, bool), PgError> {
-        let (store, limits) = (self.table.store, self.limits);
-        let keep_dead = self.dead.rule_for_all().keeps();
-        // SAFETY: the table is open.
-        guard(|| unsafe { sift_f2_tier_maintain(self.table.rel.handle(), &*store, limits.horizon, keep_dead) })?;
-        let options = VmVacuumOpts {
-            oldest: limits.raw,
-            freeze: self.freeze,
-            already_swept: self.orphans_gone,
-            seen: self.orphans,
-            skip_indexes: self.goal.skip_indexes,
-            keep_dead,
-        };
-        let complete = vacuum_map(self.table.rel, &mut self.dead.indexes, options)?;
-        let meta = self.table.meta()?;
-        let changed =
-            !self.explicit || self.dead.removed() > 0 || self.orphans_gone || meta.manifest_version != self.version;
-        self.finish_indexes(changed, meta.total_rows)?;
-        if self.table.store().nscopes > 0 {
+        unsafe {
+            let (store, limits) = (self.table.store, self.limits);
+            let keep_dead = self.dead.rule_for_all().keeps();
             // SAFETY: the table is open.
-            guard(|| unsafe { sift_f2_scope_refresh(self.table.rel.handle()) })?;
+            guard(|| sift_f2_tier_maintain(self.table.rel.handle(), &*store, limits.horizon, keep_dead))?;
+            let options = VmVacuumOpts {
+                oldest: limits.raw,
+                freeze: self.freeze,
+                already_swept: self.orphans_gone,
+                seen: self.orphans,
+                skip_indexes: self.goal.skip_indexes,
+                keep_dead,
+            };
+            let complete = vacuum_map(self.table.rel, &mut self.dead.indexes, options)?;
+            let meta = self.table.meta()?;
+            let changed =
+                !self.explicit || self.dead.removed() > 0 || self.orphans_gone || meta.manifest_version != self.version;
+            self.finish_indexes(changed, meta.total_rows)?;
+            if self.table.store().nscopes > 0 {
+                // SAFETY: the table is open.
+                guard(|| sift_f2_scope_refresh(self.table.rel.handle()))?;
+            }
+            self.progress.phase(VacuumPhase::CleanUp);
+            Ok((complete && !self.entries_left, changed))
         }
-        self.progress.phase(VacuumPhase::CleanUp);
-        Ok((complete && !self.entries_left, changed))
     }
 
     fn finish_indexes(&mut self, changed: bool, rows: u64) -> Result<(), PgError> {

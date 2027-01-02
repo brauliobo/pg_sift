@@ -185,9 +185,9 @@ pub extern "C" fn sift_tbl_f2_tuple_update(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_f2_parallelscan_estimate(rel: *mut sift_abi::HostRel) -> usize {
-    // SAFETY: caller passes valid relation handle.
-    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_estimate_try(&*rel)) }
+pub extern "C" fn sift_tbl_f2_parallelscan_estimate(rel: Option<&sift_abi::HostRel>) -> usize {
+    let Some(rel) = rel else { return 0 };
+    unsafe { crate::common::tbl_pg_val(rel.as_ptr(), || crate::leaf::scan::sc_par_estimate_try(rel)) }
 }
 pub extern "C" fn sift_tbl_f2_scan_rescan(
     scan: Option<&mut sift_abi::HostScan>,

@@ -16,18 +16,20 @@ pub fn cd_xlog_pages_written() -> u64 {
     crate::leaf::cd_env_io().map_or(0, |e| e.xlog_pages)
 }
 pub fn cd_gc_commit_empty(rel: &HostRel, pid: u64, e: &CSiftPartitionEntry, release: &[CSiftExtent], dirs: &[u32]) {
-    let edit = crate::types::CSiftManifestEdit {
-        part_id: pid,
-        key_lo: e.key_lo.as_ptr(),
-        set_col_delta: true,
-        new_col_delta: unsafe { core::ptr::read(ptr::from_ref(&cd_anchor_none()).cast()) },
-        release: release.as_ptr().cast_mut(),
-        nrelease: release.len() as c_int,
-        struct_release: dirs.as_ptr().cast_mut(),
-        nstruct_release: dirs.len() as c_int,
-        ..Default::default()
-    };
-    unsafe { sift_manifest_commit(rel.as_ptr(), ptr::from_ref(&edit)) };
+    unsafe {
+        let edit = crate::types::CSiftManifestEdit {
+            part_id: pid,
+            key_lo: e.key_lo.as_ptr(),
+            set_col_delta: true,
+            new_col_delta: core::ptr::read(ptr::from_ref(&cd_anchor_none()).cast()),
+            release: release.as_ptr().cast_mut(),
+            nrelease: release.len() as c_int,
+            struct_release: dirs.as_ptr().cast_mut(),
+            nstruct_release: dirs.len() as c_int,
+            ..Default::default()
+        };
+        sift_manifest_commit(rel.as_ptr(), ptr::from_ref(&edit));
+    }
 }
 pub fn cd_gc_replace_segment(
     rel: &HostRel,
@@ -37,64 +39,67 @@ pub fn cd_gc_replace_segment(
     plan: &CSiftColDeltaCompactPlan,
     pfx: &CSiftColDeltaAnchor,
 ) {
-    crate::leaf::cd_visit_id(22);
-    let mut co = CarryChain::new(rel, e);
-    let pfx_a = *pfx;
-    if cd_anchor_has_chain(&pfx_a) {
-        co.set_prefix(pfx_a);
-    }
-    let next = cd_read_next_fxid();
     unsafe {
-        let src = CSiftColDeltaPageSource {
-            ctx: ptr::from_mut(trail).cast(),
-            npages,
-            page: crate::cd::fold_orch::trail_page_cb,
-            skip: 0,
-        };
-        co.feed(&plan.fate, &src, next, None);
-        co.seal();
-    }
-    let t_rs = &trail.rs;
-    let t_ndir = t_rs.dir_blks.len() as c_int;
-    let mut rl = sift_rs_trail_extents(t_rs, t_rs.from, npages.max(0) as usize);
-    let mut sr_vec =
-        if t_rs.from == 0 { t_rs.dir_blks.clone() } else { t_rs.dir_blks.iter().take(1).copied().collect() };
-    let out_a = *co.anchor();
-    let d = co.disk();
-    if !d.replace_blks.is_empty() {
-        let blk1 = if t_ndir > 1 { t_rs.dir_blks[1] } else { INVALID_BLOCK_NUMBER };
-        let ok = sift_rs_replace_segment_release_valid(
-            (sr_vec.len() + d.replace_blks.len()) as c_int,
-            t_ndir,
-            d.replace_blks.len() as c_int,
-            d.replace_blks[0],
-            blk1,
-        );
-        if !ok {
-            cd_corrupt_raise(rel, "GC replace_segment release mismatch");
+        crate::leaf::cd_visit_id(22);
+        let mut co = CarryChain::new(rel, e);
+        let pfx_a = *pfx;
+        if cd_anchor_has_chain(&pfx_a) {
+            co.set_prefix(pfx_a);
         }
-        sr_vec.extend_from_slice(&d.replace_blks);
-    }
-    let edit = crate::types::CSiftManifestEdit {
-        part_id: e.part_id,
-        key_lo: e.key_lo.as_ptr(),
-        set_col_delta: true,
-        new_col_delta: unsafe { core::ptr::read(ptr::from_ref(&out_a).cast()) },
-        release: rl.as_mut_ptr(),
-        nrelease: rl.len() as c_int,
-        struct_release: if sr_vec.is_empty() { ptr::null_mut() } else { sr_vec.as_mut_ptr() },
-        nstruct_release: sr_vec.len() as c_int,
-        ..Default::default()
-    };
-    unsafe {
+        let next = cd_read_next_fxid();
+        {
+            let src = CSiftColDeltaPageSource {
+                ctx: ptr::from_mut(trail).cast(),
+                npages,
+                page: crate::cd::fold_orch::trail_page_cb,
+                skip: 0,
+            };
+            co.feed(&plan.fate, &src, next, None);
+            co.seal();
+        }
+        let t_rs = &trail.rs;
+        let t_ndir = t_rs.dir_blks.len() as c_int;
+        let mut rl = sift_rs_trail_extents(t_rs, t_rs.from, npages.max(0) as usize);
+        let mut sr_vec =
+            if t_rs.from == 0 { t_rs.dir_blks.clone() } else { t_rs.dir_blks.iter().take(1).copied().collect() };
+        let out_a = *co.anchor();
+        let d = co.disk();
+        if !d.replace_blks.is_empty() {
+            let blk1 = if t_ndir > 1 { t_rs.dir_blks[1] } else { INVALID_BLOCK_NUMBER };
+            let ok = sift_rs_replace_segment_release_valid(
+                (sr_vec.len() + d.replace_blks.len()) as c_int,
+                t_ndir,
+                d.replace_blks.len() as c_int,
+                d.replace_blks[0],
+                blk1,
+            );
+            if !ok {
+                cd_corrupt_raise(rel, "GC replace_segment release mismatch");
+            }
+            sr_vec.extend_from_slice(&d.replace_blks);
+        }
+        let edit = crate::types::CSiftManifestEdit {
+            part_id: e.part_id,
+            key_lo: e.key_lo.as_ptr(),
+            set_col_delta: true,
+            new_col_delta: core::ptr::read(ptr::from_ref(&out_a).cast()),
+            release: rl.as_mut_ptr(),
+            nrelease: rl.len() as c_int,
+            struct_release: if sr_vec.is_empty() { ptr::null_mut() } else { sr_vec.as_mut_ptr() },
+            nstruct_release: sr_vec.len() as c_int,
+            ..Default::default()
+        };
+
         sift_manifest_commit(rel.as_ptr(), ptr::from_ref(&edit));
         d.replace_blks.clear();
         co.finish(true);
     }
 }
 pub fn cd_manifest_read_cd(rel: &HostRel, e: &CSiftPartitionEntry) -> CSiftColDeltaAnchor {
-    let raw = unsafe { sift_manifest_read_col_delta(rel, ptr::from_ref(e).cast()) };
-    unsafe { ptr::read(ptr::from_ref(&raw).cast()) }
+    unsafe {
+        let raw = sift_manifest_read_col_delta(rel, ptr::from_ref(e).cast());
+        ptr::read(ptr::from_ref(&raw).cast())
+    }
 }
 pub fn cd_fold_due(rel: &HostRel, a: CSiftColDeltaAnchor, e: &CSiftPartitionEntry) -> bool {
     unsafe { sift_f2_fold_due(rel, a, e.total_bytes) }
@@ -192,21 +197,23 @@ pub fn sift_col_delta_patch_widened(
     scale: u8,
     mut set: impl FnMut(usize, Option<&[u8]>),
 ) -> Result<(), SiftError> {
-    let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
-    let arg = if gb.patch.is_some() { gb.patch_arg.cast() } else { ptr::null() };
-    unsafe { sift_col_delta_patches_of(&mut it, arg, attnum) };
-    let cx = unsafe { &*sift_r3_mcxt_current() };
-    while let Some(mut p) = patch_iter_next(&mut it) {
-        sift_col_delta_patch_widen(&mut p, scale)?;
-        let value = if p.flags & SIFT_CDCOL_IS_NULL != 0 {
-            None
-        } else {
-            let bytes = unsafe { opt_slice(p.val_bits as *const u8, usize::from(p.vlen)) };
-            Some(&*cx.alloc_slice(bytes)?)
-        };
-        set(usize::from(p.row_ordinal), value);
+    unsafe {
+        let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
+        let arg = if gb.patch.is_some() { gb.patch_arg.cast() } else { ptr::null() };
+        sift_col_delta_patches_of(&mut it, arg, attnum);
+        let cx = &*sift_r3_mcxt_current();
+        while let Some(mut p) = patch_iter_next(&mut it) {
+            sift_col_delta_patch_widen(&mut p, scale)?;
+            let value = if p.flags & SIFT_CDCOL_IS_NULL != 0 {
+                None
+            } else {
+                let bytes = opt_slice(p.val_bits as *const u8, usize::from(p.vlen));
+                Some(&*cx.alloc_slice(bytes)?)
+            };
+            set(usize::from(p.row_ordinal), value);
+        }
+        Ok(())
     }
-    Ok(())
 }
 /* ---- EPQ / Watch / WalkRev / FoldIdx / Foreign hooks ---- */
 pub fn cd_epq_arm_xact() {
@@ -310,17 +317,7 @@ pub fn sift_col_delta_foreign_writers(
     appends: u64,
 ) -> CSiftColDeltaWriters {
     let mut w = CSiftColDeltaWriters::default();
-    unsafe {
-        sift_tbl_cd_foreign_writers_into(
-            &*rel.as_ptr(),
-            ptr::from_ref(entry).cast(),
-            anchor,
-            t,
-            ptr::from_ref(ops).cast(),
-            appends,
-            ptr::from_mut(&mut w).cast(),
-        );
-    }
+    sift_tbl_cd_foreign_writers_into(rel, entry, anchor, t, ops, appends, &mut w);
     w
 }
 #[repr(C)]

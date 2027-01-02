@@ -111,59 +111,62 @@ impl Pages<'_> {
     }
 
     fn write(&mut self, rows: &Rows, values: &mut [WideValue], extents: &[CSiftExtent]) -> Result<(), SiftError> {
-        let count = extents.len() as i32;
-        // SAFETY: the extents are allocated, and `writer` was begun for `rel`.
         unsafe {
-            self.run = sift_bulk_run_begin(self.rel, extents.as_ptr(), count)?;
-            if self.run.is_null() {
-                sift_bulk_extend(self.rel, extents.as_ptr(), count)?;
+            let count = extents.len() as i32;
+            // SAFETY: the extents are allocated, and `writer` was begun for `rel`.
+            {
+                self.run = sift_bulk_run_begin(self.rel, extents.as_ptr(), count)?;
+                if self.run.is_null() {
+                    sift_bulk_extend(self.rel, extents.as_ptr(), count)?;
+                }
             }
-        }
-        let extents: Vec<(u32, u32)> = extents.iter().map(|extent| (extent.start, extent.nblocks)).collect();
-        let (mut at, mut offset) = (0, 0);
-        for value in values {
-            let pages = value.pages(rows);
-            if pages == 0 {
-                continue;
+            let extents: Vec<(u32, u32)> = extents.iter().map(|extent| (extent.start, extent.nblocks)).collect();
+            let (mut at, mut offset) = (0, 0);
+            for value in values {
+                let pages = value.pages(rows);
+                if pages == 0 {
+                    continue;
+                }
+                value.extents = slice_blob_extents(&extents, &mut at, &mut offset, pages);
+                let blocks = value.extents.iter().flat_map(|&(start, len)| start..start + len);
+                for (block, part) in blocks.zip(value.stored(rows).chunks(SIFT_PAGE_PAYLOAD)) {
+                    self.put(block, value.page_gen, part)?;
+                }
             }
-            value.extents = slice_blob_extents(&extents, &mut at, &mut offset, pages);
-            let blocks = value.extents.iter().flat_map(|&(start, len)| start..start + len);
-            for (block, part) in blocks.zip(value.stored(rows).chunks(SIFT_PAGE_PAYLOAD)) {
-                self.put(block, value.page_gen, part)?;
+            // SAFETY: as above.
+            {
+                sift_f2_pg_point(c"sift-table-blob-buffered")?;
+                sift_bulk_end(self.writer.as_mut_ptr().cast())?;
+                if self.run.is_null() { Ok(()) } else { sift_bulk_run_end(self.run.cast()) }
             }
-        }
-        // SAFETY: as above.
-        unsafe {
-            sift_f2_pg_point(c"sift-table-blob-buffered")?;
-            sift_bulk_end(self.writer.as_mut_ptr().cast())?;
-            if self.run.is_null() { Ok(()) } else { sift_bulk_run_end(self.run.cast()) }
         }
     }
 }
 
 fn write_pages(rel: &HostRel, rows: &Rows, values: &mut [WideValue]) -> Result<(), SiftError> {
-    let npages: u64 = values.iter().map(|value| value.pages(rows)).sum();
-    if npages == 0 {
-        return Ok(());
-    }
-    let mut extents = vec![CSiftExtent::default(); (npages / 1024) as usize + 32];
-    // SAFETY: `extents` has room for as many as the call may return.
-    let count =
-        guard(|| unsafe { sift_fsm_alloc_stream(rel.as_ptr(), npages, extents.as_mut_ptr(), extents.len() as i32) })?;
-    extents.truncate(count.max(0) as usize);
-    let mut pages = Pages { rel, writer: [0; 32], run: ptr::null_mut() };
-    // SAFETY: `writer` is as large as a bulk writer.
-    unsafe { sift_bulk_begin(pages.writer.as_mut_ptr().cast(), rel) };
-    pages.write(rows, values, &extents).inspect_err(|_| {
-        // SAFETY: the writer and the run, if there is one, are still open.
-        unsafe {
-            sift_bulk_abort(pages.writer.as_mut_ptr().cast(), 0);
-            if !pages.run.is_null() {
-                sift_bulk_run_abort(pages.run.cast());
-            }
-            sift_fsm_release_quiet(Some(rel), extents.as_ptr(), count, 0);
+    unsafe {
+        let npages: u64 = values.iter().map(|value| value.pages(rows)).sum();
+        if npages == 0 {
+            return Ok(());
         }
-    })
+        let mut extents = vec![CSiftExtent::default(); (npages / 1024) as usize + 32];
+        // SAFETY: `extents` has room for as many as the call may return.
+        let count = guard(|| sift_fsm_alloc_stream(rel.as_ptr(), npages, extents.as_mut_ptr(), extents.len() as i32))?;
+        extents.truncate(count.max(0) as usize);
+        let mut pages = Pages { rel, writer: [0; 32], run: ptr::null_mut() };
+        // SAFETY: `writer` is as large as a bulk writer.
+        sift_bulk_begin(pages.writer.as_mut_ptr().cast(), rel);
+        pages.write(rows, values, &extents).inspect_err(|_| {
+            // SAFETY: the writer and the run, if there is one, are still open.
+            {
+                sift_bulk_abort(pages.writer.as_mut_ptr().cast(), 0);
+                if !pages.run.is_null() {
+                    sift_bulk_run_abort(pages.run.cast());
+                }
+                sift_fsm_release_quiet(Some(rel), extents.as_ptr(), count, 0);
+            }
+        })
+    }
 }
 
 /// Moves the wide values of new rows to pages of their own, and leaves references in their place.

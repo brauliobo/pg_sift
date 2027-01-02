@@ -32,6 +32,6 @@ rs_unsafe fn sift_conn_parse(text:&core::ffi::CStr) -> Option<&core::ffi::CStr>;
 rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);
 c_safe fn sift_maint_standby_streams() -> bool;
 }
-pub(crate) unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
-    unsafe { (*tid).to_u64() }
+pub(crate) fn sift_key_from_tid(tid: &CItemPointerData) -> u64 {
+    tid.to_u64()
 }

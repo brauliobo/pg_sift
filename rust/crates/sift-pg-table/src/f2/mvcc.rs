@@ -43,21 +43,23 @@ impl SiftTblPagePdelRs {
         vis: &CSiftTblVis,
         cx: &sift_abi::HostMemCtx,
     ) -> Result<Option<&CSiftPendDelIndex>, sift_host::SiftError> {
-        let key = (part_id, pd_head);
-        if let Some(index) = self.cache.touch_get(key) {
-            return Ok(unsafe { index.as_ref() });
+        unsafe {
+            let key = (part_id, pd_head);
+            if let Some(index) = self.cache.touch_get(key) {
+                return Ok(index.as_ref());
+            }
+            let index = {
+                let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+                pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)?
+                    .map_or(core::ptr::null_mut(), |p| p.as_ptr())
+            };
+            let entry = index.as_ref();
+            let bytes =
+                64 + entry.map_or(0, |ix| size_of::<CSiftPendDelIndex>() + (ix.mask as usize + 1) * size_of::<u64>());
+            for old in self.cache.insert_within_budget(key, index, bytes, sift_cache_scan_bytes()) {
+                sift_pdel_idx_free(old.cast());
+            }
+            Ok(entry)
         }
-        let index = unsafe {
-            let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-            pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)?
-                .map_or(core::ptr::null_mut(), |p| p.as_ptr())
-        };
-        let entry = unsafe { index.as_ref() };
-        let bytes =
-            64 + entry.map_or(0, |ix| size_of::<CSiftPendDelIndex>() + (ix.mask as usize + 1) * size_of::<u64>());
-        for old in self.cache.insert_within_budget(key, index, bytes, sift_cache_scan_bytes()) {
-            unsafe { sift_pdel_idx_free(old.cast()) };
-        }
-        Ok(entry)
     }
 }

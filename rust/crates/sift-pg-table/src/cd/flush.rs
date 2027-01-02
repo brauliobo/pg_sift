@@ -18,14 +18,15 @@ pub fn sift_rs_test_cd_reencodes() -> i64 {
 pub fn sift_rs_test_cd_partlist_reads() -> i64 {
     PARTLIST_READS.swap(0, Ordering::Relaxed) as i64
 }
-pub unsafe fn sift_rs_col_delta_flush_stage_loop(
+pub fn sift_rs_col_delta_flush_stage_loop(
     rel: &HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    st_ptr: *mut CTxnStage,
+    store: &mut crate::types::CSiftF2Store,
+    st: &mut CTxnStage,
     cd: &mut crate::types::CSiftColDeltaStage,
     pressure: bool,
     next: u64,
 ) -> Result<(), sift_host::SiftError> {
+    let (store_p, ts) = (core::ptr::from_mut(store), core::ptr::from_mut(st));
     unsafe {
         let (mut ord, mut pages) = sift_rs_cdf_stage_by_part_blocks(cd, pressure, cd_is_serializable())?;
         let mut regroups = 0;
@@ -40,8 +41,8 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             let mut preads = 0u64;
             let res = sift_r3_cdf_flush_part_try(CdfFlushPartReq {
                 rel: &*rel.as_ptr(),
-                store_p: store,
-                ts: st_ptr,
+                store_p,
+                ts,
                 cd,
                 ord: &ord[lo..hi],
                 next_u64: next,

@@ -144,20 +144,24 @@ pub struct FoldEnv {
     pub pre_entry: *mut CSiftPartitionEntry,
 }
 pub fn cd_fo_env_open(rel: &HostRel, parts: &[CSiftPartDesc], hz: CFullTransactionId) -> Result<FoldEnv, SiftError> {
-    let store = store_open_impl(rel)?.as_ptr();
-    let cx = unsafe { sift_r3_mcxt_current() };
-    let hz = cd_horizon(hz)?;
-    let copy = pg_alloc_in(cx, size_of_val(parts).max(size_of::<CSiftPartDesc>()), false)?.cast();
-    unsafe { sift_pg_base::guard::write_slice(copy, parts) };
-    let pre_entry = pg_alloc_in(cx, size_of::<CSiftPartitionEntry>(), true)?.cast();
-    Ok(FoldEnv { store, ncols: unsafe { (*store).ncols }, cx, hz, parts: copy, pre_entry })
+    unsafe {
+        let store = store_open_impl(rel)?.as_ptr();
+        let cx = sift_r3_mcxt_current();
+        let hz = cd_horizon(hz)?;
+        let copy = pg_alloc_in(cx, size_of_val(parts).max(size_of::<CSiftPartDesc>()), false)?.cast();
+        sift_pg_base::guard::write_slice(copy, parts);
+        let pre_entry = pg_alloc_in(cx, size_of::<CSiftPartitionEntry>(), true)?.cast();
+        Ok(FoldEnv { store, ncols: (*store).ncols, cx, hz, parts: copy, pre_entry })
+    }
 }
 fn cd_fo_leaf(s: &crate::types::CSiftF2Store, a: i16) -> c_int {
-    if a == SIFT_CD_ATT_TID_REMAP {
-        return -1;
+    unsafe {
+        if a == SIFT_CD_ATT_TID_REMAP {
+            return -1;
+        }
+        let host_kind = *s.host.cast::<c_int>();
+        if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { *s.att_first.add(a as usize) }
     }
-    let host_kind = unsafe { *s.host.cast::<c_int>() };
-    if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { unsafe { *s.att_first.add(a as usize) } }
 }
 unsafe extern "C" fn cd_fo_grp_cb(
     l: u16,

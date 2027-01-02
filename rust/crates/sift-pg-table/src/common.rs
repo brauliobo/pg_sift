@@ -381,13 +381,14 @@ pub unsafe fn init_page_recs<'a>(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn finish_page_check(data: &[u8], mut why: *const core::ffi::c_char) -> Option<&'static core::ffi::CStr> {
-    // SAFETY: `data` is an 8192-byte page; non-null `why` is a static C string.
+pub fn finish_page_check(data: &[u8], why: Option<&'static core::ffi::CStr>) -> Option<&'static core::ffi::CStr> {
+    if why.is_some() {
+        return why;
+    }
+    // SAFETY: `data` is an 8192-byte page; non-null return is a static C string.
     unsafe {
-        if why.is_null() {
-            why = sift_col_delta_page_check(data.as_ptr());
-        }
-        if why.is_null() { None } else { Some(core::ffi::CStr::from_ptr(why)) }
+        let p = sift_col_delta_page_check(data.as_ptr());
+        (!p.is_null()).then(|| core::ffi::CStr::from_ptr(p))
     }
 }
 #[cfg(feature = "host-pg")]

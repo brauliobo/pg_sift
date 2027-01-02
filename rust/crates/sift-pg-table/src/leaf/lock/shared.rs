@@ -50,25 +50,27 @@ unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
 }
 /// The shared table; `None` when it does not exist and `create` is false, or the server has no room for it.
 pub fn esc_attach_shm(create: bool) -> Result<Option<RowLockShm>, SiftError> {
-    let name = c"sift_rowlock";
-    let raw = if create {
-        unsafe { dsm_try(name, table_bytes() + SLACK, esc_shm_init_cb)? }
-    } else {
-        dsm_find(name)?.map_or(ptr::null_mut(), |(at, _)| at)
-    };
-    let at = raw.map_addr(|a| a.next_multiple_of(SLACK)).cast::<CSiftRowLockShmLayout>();
-    if let Some(at) = unsafe { PgRef::from_raw(at) } {
-        // SAFETY: `esc_shm_init_cb` of this build made the table, and it stays mapped for the life of the backend.
-        return Ok(Some(RowLockShm::mapped(at)));
-    }
-    if create {
-        let why = sift_dsm_why();
-        if unsafe { sift_shm_first(name.as_ptr(), why) } {
-            let why = unsafe { sift_pg_base::guard::cstr_or_empty(why) };
-            log_warning(format!("sift_table row locks use the lock manager of the server: {why}"));
+    unsafe {
+        let name = c"sift_rowlock";
+        let raw = if create {
+            dsm_try(name, table_bytes() + SLACK, esc_shm_init_cb)?
+        } else {
+            dsm_find(name)?.map_or(ptr::null_mut(), |(at, _)| at)
+        };
+        let at = raw.map_addr(|a| a.next_multiple_of(SLACK)).cast::<CSiftRowLockShmLayout>();
+        if let Some(at) = PgRef::from_raw(at) {
+            // SAFETY: `esc_shm_init_cb` of this build made the table, and it stays mapped for the life of the backend.
+            return Ok(Some(RowLockShm::mapped(at)));
         }
+        if create {
+            let why = sift_dsm_why();
+            if sift_shm_first(name.as_ptr(), why) {
+                let why = sift_pg_base::guard::cstr_or_empty(why);
+                log_warning(format!("sift_table row locks use the lock manager of the server: {why}"));
+            }
+        }
+        Ok(None)
     }
-    Ok(None)
 }
 fn intent_stripe(loc: &RelFileLocator, key: u64) -> usize {
     crate::lock::esc::sift_esc_stripe_of(loc, key)
@@ -81,30 +83,32 @@ impl RowLockShm {
     /// # Safety
     /// `at` is the table that `esc_shm_init_cb` made, and stays mapped.
     fn mapped(at: PgRef<'static, CSiftRowLockShmLayout>) -> Self {
-        let at = at.as_ptr();
-        let n = backends();
-        // SAFETY: the parts follow the table in this order, as `table_bytes` counts them. What several processes write
-        // is atomic or in a cell.
-        let shm = unsafe {
-            let layout = &*at;
-            let procs = at.add(1).cast::<FastProc>();
-            let active = procs.add(n).cast::<FastBitmap>();
-            let entries = active.add(active_words(n)).cast::<UnsafeCell<PartEscEntry>>();
-            let intents = FastIntents {
-                procs: sift_pg_base::guard::opt_slice(procs, n),
-                active: sift_pg_base::guard::opt_slice(active, active_words(n)),
-                counts: &layout.fast,
-                me: crate::leaf::lock_rowlock_gucs().proc as usize,
-                stripe_of: intent_stripe,
-            };
-            let entries = sift_pg_base::guard::opt_slice(entries, SIFT_ESC_STRIPES * layout.buckets as usize);
-            Self { layout, intents, entries }
-        };
         unsafe {
+            let at = at.as_ptr();
+            let n = backends();
+            // SAFETY: the parts follow the table in this order, as `table_bytes` counts them. What several processes write
+            // is atomic or in a cell.
+            let shm = {
+                let layout = &*at;
+                let procs = at.add(1).cast::<FastProc>();
+                let active = procs.add(n).cast::<FastBitmap>();
+                let entries = active.add(active_words(n)).cast::<UnsafeCell<PartEscEntry>>();
+                let intents = FastIntents {
+                    procs: sift_pg_base::guard::opt_slice(procs, n),
+                    active: sift_pg_base::guard::opt_slice(active, active_words(n)),
+                    counts: &layout.fast,
+                    me: crate::leaf::lock_rowlock_gucs().proc as usize,
+                    stripe_of: intent_stripe,
+                };
+                let entries = sift_pg_base::guard::opt_slice(entries, SIFT_ESC_STRIPES * layout.buckets as usize);
+                Self { layout, intents, entries }
+            };
+
             sift_f2_pg_tranche(shm.layout.rows.area_lock.tranche(), c"sift_rowlock".as_ptr());
             sift_f2_pg_tranche(shm.layout.directory[0].n.tranche(), c"sift_lock_esc".as_ptr());
+
+            shm
         }
-        shm
     }
     pub fn rows(self) -> &'static CSiftRowLockTable {
         &self.layout.rows

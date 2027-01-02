@@ -36,11 +36,13 @@ impl BuildSnapshotRs {
         Ok(())
     }
     pub(crate) fn report(&self, heap: &sift_abi::HostRel, workers: u64) -> Result<(), SiftError> {
-        let blocks = workers + unsafe { crate::host::sift_f2_validation_heap_blocks(heap)? } - self.blocks;
-        let scans = scan_count(heap) - self.scans;
-        let msg = format!("sift validation counters: blocks={blocks} leader_scans={scans}\0");
-        unsafe { crate::common::sift_tbl_f2_pg_log(14, msg.as_ptr().cast()) };
-        Ok(())
+        unsafe {
+            let blocks = workers + crate::host::sift_f2_validation_heap_blocks(heap)? - self.blocks;
+            let scans = scan_count(heap) - self.scans;
+            let msg = format!("sift validation counters: blocks={blocks} leader_scans={scans}\0");
+            crate::common::sift_tbl_f2_pg_log(14, msg.as_ptr().cast());
+            Ok(())
+        }
     }
 }
 pub fn resolve_major(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
@@ -52,27 +54,29 @@ pub(crate) enum ReplicaIdentity {
     Key(Vec<bool>),
 }
 pub(crate) fn replica_identity(relation: &sift_abi::HostRel) -> Result<ReplicaIdentity, SiftError> {
-    let rel = relation.as_ptr();
-    let identity = unsafe {
-        let class: *const c_void = rd_at(rel, pg_layout().relation_class);
-        rd_at::<u8>(class, pg_layout().class_replident)
-    };
-    match identity {
-        b'f' => Ok(ReplicaIdentity::Full),
-        b'd' | b'i' => {
-            let attrs = crate::f2::pg::identity_attrs(rel)?;
-            if attrs.is_null() {
-                return Ok(ReplicaIdentity::Nothing);
+    unsafe {
+        let rel = relation.as_ptr();
+        let identity = {
+            let class: *const c_void = rd_at(rel, pg_layout().relation_class);
+            rd_at::<u8>(class, pg_layout().class_replident)
+        };
+        match identity {
+            b'f' => Ok(ReplicaIdentity::Full),
+            b'd' | b'i' => {
+                let attrs = crate::f2::pg::identity_attrs(rel)?;
+                if attrs.is_null() {
+                    return Ok(ReplicaIdentity::Nothing);
+                }
+                let natts = crate::f2::leaf_fast::natts(crate::f2::leaf_fast::relation_desc(relation));
+                let keys: Vec<_> = {
+                    let keys = (0..natts).map(|i| bms_is_member(i as i32 + 8, attrs)).collect();
+                    bms_free(attrs);
+                    keys
+                };
+                Ok(if keys.iter().any(|&key| key) { ReplicaIdentity::Key(keys) } else { ReplicaIdentity::Nothing })
             }
-            let natts = crate::f2::leaf_fast::natts(crate::f2::leaf_fast::relation_desc(relation));
-            let keys: Vec<_> = unsafe {
-                let keys = (0..natts).map(|i| bms_is_member(i as i32 + 8, attrs)).collect();
-                bms_free(attrs);
-                keys
-            };
-            Ok(if keys.iter().any(|&key| key) { ReplicaIdentity::Key(keys) } else { ReplicaIdentity::Nothing })
+            _ => Ok(ReplicaIdentity::Nothing),
         }
-        _ => Ok(ReplicaIdentity::Nothing),
     }
 }
 pub(crate) fn put_option(
@@ -290,7 +294,7 @@ pub fn next_row(scan: &TableScanDescData, slot: &sift_abi::HostSlot) -> Result<O
     if !crate::f2::pg::next_slot(ptr::from_ref(scan).cast_mut(), slot)? {
         return Ok(None);
     }
-    Ok(Some(unsafe { sift_key_from_tid(slot.cast::<u8>().add(pg_layout().slot_tid).cast()) }))
+    Ok(Some(unsafe { sift_key_from_tid(&*slot.cast::<u8>().add(pg_layout().slot_tid).cast()) }))
 }
 pub fn broken_chain(info: &mut sift_abi::PgIndexInfo) {
     unsafe { wr_at::<bool>(ptr::from_mut(info), pg_layout().index_broken, true) };

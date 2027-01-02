@@ -63,27 +63,26 @@ pub fn sift_cddir_cov_granule_dirty(cov: &[CSiftCdCoverage], part_gen: u64, gran
     let slice = cov;
     dir_cov::cov_granule_dirty(slice, part_gen, granule_id)
 }
-pub unsafe fn sift_rs_par_cdview_append(
-    shared: *mut c_void,
-    entries: *const CSiftColDeltaDirEntry,
-    nentries: c_int,
-    cov: *const CSiftCdCoverage,
-    ncov: u32,
+pub fn sift_rs_par_cdview_append(
+    shared: &mut sift_abi::ffi::CStringInfoData,
+    entries: &[CSiftColDeltaDirEntry],
+    cov: &[CSiftCdCoverage],
     cov_complete: bool,
 ) -> Result<u32, SiftError> {
-    if shared.is_null() || entries.is_null() || nentries <= 0 {
+    if entries.is_empty() {
         return Ok(0);
     }
-    let hdr_bytes = dir_cov::par_cdview_encode_hdr(nentries as u32, ncov, cov_complete);
+    let hdr_bytes = dir_cov::par_cdview_encode_hdr(entries.len() as u32, cov.len() as u32, cov_complete);
+    let shared_p = ptr::from_mut(shared);
     unsafe {
-        si_pad(shared, 0, 8)?;
-        let off = string_info::len(shared.cast()).max(0) as u32;
-        si_append(shared.cast(), &hdr_bytes)?;
-        let ent_bytes = opt_slice(entries.cast::<u8>(), (nentries.max(0) as usize) * DIR_ENTRY_SIZE);
-        si_append(shared.cast(), ent_bytes)?;
-        if ncov > 0 && !cov.is_null() {
-            let cov_bytes = opt_slice(cov.cast::<u8>(), (ncov as usize) * size_of::<CSiftCdCoverage>());
-            si_append(shared.cast(), cov_bytes)?;
+        si_pad(shared_p.cast(), 0, 8)?;
+        let off = string_info::len(shared_p.cast()).max(0) as u32;
+        si_append(shared_p.cast(), &hdr_bytes)?;
+        let ent_bytes = opt_slice(entries.as_ptr().cast::<u8>(), entries.len() * DIR_ENTRY_SIZE);
+        si_append(shared_p.cast(), ent_bytes)?;
+        if !cov.is_empty() {
+            let cov_bytes = opt_slice(cov.as_ptr().cast::<u8>(), cov.len() * size_of::<CSiftCdCoverage>());
+            si_append(shared_p.cast(), cov_bytes)?;
         }
         Ok(off)
     }

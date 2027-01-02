@@ -106,12 +106,6 @@ pub fn mc_register_hooks() {
         sift_subxact_callback(Some(mc_subxact_cb), ptr::null_mut());
     }
 }
-pub fn mc_cache_commit() -> bool {
-    unsafe { sift_cache_commit() }
-}
-pub fn mc_xid_in_snap(x: u32, v: &CSiftTblVis) -> Result<bool, SiftError> {
-    unsafe { crate::leaf::cd_snap_xid_in(&*v.snap, x) }
-}
 pub fn mc_xid_settled_status(
     v: &mut CSiftTblVis,
     x: u32,
@@ -147,9 +141,9 @@ pub fn mc_map_ref_checked(map: Option<PgRef<'_, CSiftColDeltaPartMap>>, ng: u32)
 }
 pub use crate::leaf::col_delta_part_map_ref as mc_map_ref;
 pub fn mc_req_info_try(rel: &HostRel, e: &CSiftPartitionEntry, v: &CSiftTblVis) -> CMapCacheReqInfo {
-    let HostRelFacts { loc, relhash: rh, flags: rfl, .. } = rel_info(rel);
-    let sio = crate::leaf::snap_details(unsafe { &*v.snap }, false);
     unsafe {
+        let HostRelFacts { loc, relhash: rh, flags: rfl, .. } = rel_info(rel);
+        let sio = crate::leaf::snap_details(&*v.snap, false);
         CMapCacheReqInfo {
             loc: sift_shm::RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number },
             relhash: rh,
@@ -386,8 +380,8 @@ pub fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, at_end: 
             let next = sift_f2d_read_next_fxid();
             sift_rs_col_delta_flush_stage_loop(
                 sift_pg_base::pg::held(rel.as_ptr()),
-                st,
-                txn.as_ptr(),
+                &mut *st,
+                &mut *txn.as_ptr(),
                 &mut *stage,
                 pr,
                 next,
@@ -485,3 +479,8 @@ pub static sift_delta_writer: CSiftDeltaWriterOps = CSiftDeltaWriterOps {
     subxact: sift_rs_cdf_subxact_cb,
     finish: sift_rs_cdf_finish_cb,
 };
+
+crate::pg_safe_fns! {
+    pub mc_cache_commit() -> bool => sift_cache_commit();
+    pub mc_xid_in_snap(x: u32, v: &CSiftTblVis) -> Result<bool, SiftError> => crate::leaf::cd_snap_xid_in(&*v.snap, x);
+}

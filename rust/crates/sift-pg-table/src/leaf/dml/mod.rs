@@ -236,35 +236,37 @@ fn bi_bulk_insert_try(
     }
 }
 fn dml_tid_refill(rel: &HostRel, p: &mut CSiftTblTidPool, vb: u64, mn: u64) -> Result<bool, SiftError> {
-    let cloc = crate::leaf::file_locator(rel);
-    let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
-    let (mut got, mut tok) = (0u64, 0u64);
-    let rec = sift_tbl_vm_recycle_pop(rel, vb, mn, &mut got, &mut tok);
-    if rec != INVALID_BLOCK_NUMBER && got >= mn {
-        if unsafe { sift_tbl_vm_active(rel) } {
-            sift_tbl_vm_clear_ranges(rel, &mut [CSiftVmClearRange { lo: rec, hi: rec + got as u32 - 1 }]);
-        }
-        p.next_vblock = u64::from(rec);
-        p.end_vblock = u64::from(rec) + got;
-        p.next_off = 1;
-        unsafe {
+    unsafe {
+        let cloc = crate::leaf::file_locator(rel);
+        let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
+        let (mut got, mut tok) = (0u64, 0u64);
+        let rec = sift_tbl_vm_recycle_pop(rel, vb, mn, &mut got, &mut tok);
+        if rec != INVALID_BLOCK_NUMBER && got >= mn {
+            if sift_tbl_vm_active(rel) {
+                sift_tbl_vm_clear_ranges(rel, &mut [CSiftVmClearRange { lo: rec, hi: rec + got as u32 - 1 }]);
+            }
+            p.next_vblock = u64::from(rec);
+            p.end_vblock = u64::from(rec) + got;
+            p.next_off = 1;
+
             sift_tbl_vm_lease_set(rel, p.next_vblock);
             sift_tbl_vm_recycle_confirm(sloc, tok);
+
+            return Ok(false);
         }
-        return Ok(false);
+        if tok != 0 {
+            sift_tbl_vm_recycle_confirm(sloc, tok);
+        }
+        let (first, got, exhausted) = vblock_lease_take(rel, vb, mn)?;
+        if exhausted {
+            return Ok(true);
+        }
+        p.next_vblock = first;
+        p.end_vblock = first + got;
+        p.next_off = 1;
+        sift_tbl_vm_lease_set(rel, p.next_vblock);
+        Ok(false)
     }
-    if tok != 0 {
-        sift_tbl_vm_recycle_confirm(sloc, tok);
-    }
-    let (first, got, exhausted) = vblock_lease_take(rel, vb, mn)?;
-    if exhausted {
-        return Ok(true);
-    }
-    p.next_vblock = first;
-    p.end_vblock = first + got;
-    p.next_off = 1;
-    unsafe { sift_tbl_vm_lease_set(rel, p.next_vblock) };
-    Ok(false)
 }
 impl TidAllocator<'_> {
     pub(crate) fn next(&self) -> Result<CItemPointerData, SiftError> {
@@ -335,18 +337,20 @@ pub fn dml_publish_staged_try(
     by: &CStageBy,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let x = unsafe { &*tbl_extra(store).get() };
-    let ok = if tok != 0 {
-        sift_tbl_rowlock_set_staged(rel, tid, tok)
-    } else if x.has_unique {
-        sift_tbl_rowlock_set_staged_range(rel, tid, tid, by.xid, by.sub)
-    } else {
-        true
-    };
-    if !ok || x.has_exclusion {
-        unsafe { sift_r3_stage_flush(rel) }?;
+    unsafe {
+        let x = &*tbl_extra(store).get();
+        let ok = if tok != 0 {
+            sift_tbl_rowlock_set_staged(rel, tid, tok)
+        } else if x.has_unique {
+            sift_tbl_rowlock_set_staged_range(rel, tid, tid, by.xid, by.sub)
+        } else {
+            true
+        };
+        if !ok || x.has_exclusion {
+            { sift_r3_stage_flush(rel) }?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub fn dml_finish_bulk_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -439,10 +443,12 @@ struct RowScopeGuard {
 }
 impl RowScopeGuard {
     fn enter(name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
-        let cur = unsafe { &*sift_r3_mcxt_current() };
-        let cx = crate::leaf::alloc_mcxt(cur, name)?;
-        let mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) });
-        Ok(Self { mcxt, cx: cx.as_ptr().cast() })
+        unsafe {
+            let cur = &*sift_r3_mcxt_current();
+            let cx = crate::leaf::alloc_mcxt(cur, name)?;
+            let mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()));
+            Ok(Self { mcxt, cx: cx.as_ptr().cast() })
+        }
     }
 }
 impl Drop for RowScopeGuard {

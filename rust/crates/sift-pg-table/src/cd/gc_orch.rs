@@ -215,20 +215,18 @@ pub fn sift_rs_col_delta_gc(
     Ok(CSiftColDeltaGc { gone, bytes_written })
 }
 /// Oldest writer of the column deltas of a partition, 0 without one, or `None` when a page does not tell.
-pub unsafe fn sift_rs_col_delta_oldest(
+pub fn sift_rs_col_delta_oldest(
     rel: &HostRel,
-    entry: *const c_void,
+    entry: &CSiftPartitionEntry,
 ) -> Result<Option<u64>, sift_host::SiftError> {
-    unsafe {
-        let mut t = Trail::default();
-        if !trail_open(&mut t, rel, &*entry.cast(), None) {
-            return Ok(Some(0));
-        }
-        let info = &t.rs;
-        let oldest = if info.min_xid_hidden { oldest_record_writer(&mut t) } else { Ok(Some(info.min_xid)) };
-        trail_free(&mut t);
-        oldest
+    let mut t = Trail::default();
+    if !trail_open(&mut t, rel, entry, None) {
+        return Ok(Some(0));
     }
+    let info = &t.rs;
+    let oldest = if info.min_xid_hidden { oldest_record_writer(&mut t) } else { Ok(Some(info.min_xid)) };
+    trail_free(&mut t);
+    oldest
 }
 fn oldest_record_writer(t: &mut Trail) -> Result<Option<u64>, sift_host::SiftError> {
     let mut oldest = 0;
@@ -279,17 +277,17 @@ pub fn cdfo_fold_gens_collect_rs(
     Ok(Vec::new())
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_tbl_cd_test_classify_entry(
+pub fn sift_tbl_cd_test_classify_entry(
     rel: &HostRel,
-    e: *const c_void,
+    entry: &CSiftPartitionEntry,
     hz: CFullTransactionId,
 ) -> Result<i64, sift_host::SiftError> {
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
-        if !trail_open(&mut t, rel, &*e.cast(), None) {
+        if !trail_open(&mut t, rel, entry, None) {
             return Ok(0);
         }
-        let result = sift_pg_cd_test_classify_bytes(&*rel.as_ptr(), &*e.cast(), hz.value, &mut t);
+        let result = sift_pg_cd_test_classify_bytes(&*rel.as_ptr(), &*ptr::from_ref(entry).cast(), hz.value, &mut t);
         trail_free(&mut t);
         result
     }
@@ -340,7 +338,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             &src,
             sift_pg_cd_read_next_fxid(),
         ) {
-            sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
+            sift_tbl_cd_fo_finish(Some(f), false, sift_pg_cd_holdoff());
         }
         drop(plan);
         sift_pg_cd_fo_prepare_check(f.out.is_some(), f.out.as_ref().map_or(0, |o| o.anchor().npages));
@@ -368,7 +366,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         let mut t = crate::cd::fold_orch::Trail::default();
         let pre_ref = if f.out.is_some() { Some(&f.pre) } else { None };
         if !trail_open(&mut t, sift_pg_base::pg::held(f.rel), &*e.cast(), pre_ref) {
-            sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
+            sift_tbl_cd_fo_finish(Some(f), false, sift_pg_cd_holdoff());
             return true;
         }
         let live = sift_col_delta_sorted_gens(
@@ -376,7 +374,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         );
         let prefix_held = t.rs.prefix_held;
         if f.out.is_some() && (!prefix_held || !sift_rs_all_gens_present_sorted(&f.pre_live, &live)) {
-            sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
+            sift_tbl_cd_fo_finish(Some(f), false, sift_pg_cd_holdoff());
         }
         sift_pg_cd_fo_hz_reinit(&mut *f.hz.ctx);
         let mut src =
@@ -419,7 +417,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         }
 
         if !rw || !pl {
-            sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
+            sift_tbl_cd_fo_finish(Some(f), false, sift_pg_cd_holdoff());
             trail_free(&mut t);
             return pl;
         }

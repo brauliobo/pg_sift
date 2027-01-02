@@ -123,7 +123,7 @@ impl<'a> Oldest<'a> {
         if tail.has_col_delta {
             let rel = self.table.rel.as_raw();
             // SAFETY: the table is open, and the entry outlives the call.
-            self.note(guard(|| unsafe { sift_rs_col_delta_oldest(&*rel, ptr::from_ref(entry).cast()) })??);
+            self.note(guard(|| unsafe { sift_rs_col_delta_oldest(&*rel, &*ptr::from_ref(entry).cast()) })??);
         }
         let mut parts = EntryParts::open(self.table, *entry)?;
         while let Some(page) = parts.next()? {

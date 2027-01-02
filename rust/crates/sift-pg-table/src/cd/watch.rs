@@ -272,7 +272,7 @@ impl WalkReverseHost for PgWalkReverseHost<'_> {
         data_buf: &mut [u8],
     ) -> Result<Result<u32, &'static CStr>, SiftError> {
         unsafe {
-            let why = (&*self.reader).read_page(false, blk, data_buf)?.map_or(ptr::null(), CStr::as_ptr);
+            let why = (&*self.reader).read_page(false, blk, data_buf)?;
             if let Some(msg) = crate::common::finish_page_check(data_buf, why) {
                 return Ok(Err(msg));
             }

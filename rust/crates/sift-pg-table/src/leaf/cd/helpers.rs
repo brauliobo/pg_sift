@@ -48,12 +48,14 @@ fn touched_host_txn_cx() -> Result<McxtRef<'static>, SiftError> {
     Ok(cx)
 }
 fn foreign_host_shared_cx() -> Option<McxtRef<'static>> {
-    let mut cx = FOREIGN_CX.get();
-    if cx.is_null() {
-        cx = unsafe { sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast() };
-        FOREIGN_CX.set(cx);
+    unsafe {
+        let mut cx = FOREIGN_CX.get();
+        if cx.is_null() {
+            cx = sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast();
+            FOREIGN_CX.set(cx);
+        }
+        cx.cast::<HostMemCtx>().as_ref()
     }
-    unsafe { cx.cast::<HostMemCtx>().as_ref() }
 }
 fn foreign_host_resync_cx() {
     let cx = FOREIGN_CX.get();
@@ -62,15 +64,17 @@ fn foreign_host_resync_cx() {
     }
 }
 fn foreign_host_reset_cx() {
-    let cx = FOREIGN_CX.get();
-    if !cx.is_null() {
-        let bytes = unsafe { crate::leaf::cd_mcxt_allocated(&*cx.cast()) };
-        unsafe {
+    unsafe {
+        let cx = FOREIGN_CX.get();
+        if !cx.is_null() {
+            let bytes = crate::leaf::cd_mcxt_allocated(&*cx.cast());
+
             pg_mcxt_reset(cx.cast());
             sift_cache_resync_context(cx.cast());
-        }
-        if bytes > 0 {
-            sift_mem_release_os(bytes);
+
+            if bytes > 0 {
+                sift_mem_release_os(bytes);
+            }
         }
     }
 }
@@ -83,10 +87,8 @@ static FOREIGN_HOST_OPS: CForeignHostOps = CForeignHostOps {
     cache_room: sift_cache_room,
 };
 pub extern "C" fn sift_rs_cd_touched_foreign_install() {
-    unsafe {
-        sift_rs_touched_set_host_ops(&TOUCHED_HOST_OPS);
-        sift_rs_foreign_set_host_ops(&FOREIGN_HOST_OPS);
-    }
+    sift_rs_touched_set_host_ops(&TOUCHED_HOST_OPS);
+    sift_rs_foreign_set_host_ops(Some(&FOREIGN_HOST_OPS));
 }
 /* ---- Col-Delta WAL / Redo page appliers ---- */
 pub unsafe extern "C" fn sift_rs_cdxl_apply(page: *mut u8, dpage: *mut u8, b: *const CSiftColDeltaBatch) {

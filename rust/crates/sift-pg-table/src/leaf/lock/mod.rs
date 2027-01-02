@@ -230,31 +230,35 @@ pub fn staged_stub(slot: &sift_abi::HostSlot, tid: u64) {
     }
 }
 pub fn mx_free(m: &mut CSiftMxMembers) {
-    if !m.members.is_null() {
-        unsafe { sift_host_free(m.members) };
+    unsafe {
+        if !m.members.is_null() {
+            sift_host_free(m.members);
+        }
+        if !m.running.is_null() {
+            sift_host_free(m.running);
+        }
+        *m = FromZeros::new_zeroed();
     }
-    if !m.running.is_null() {
-        unsafe { sift_host_free(m.running) };
-    }
-    *m = FromZeros::new_zeroed();
 }
 pub fn mx_read_try(m: &mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
-    mx_free(m);
-    m.mx = mx;
-    lock_mx_read(mx, m)?;
-    if m.n > 0 {
-        let mut eb = SiftErrBuf::default();
-        let raw = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), m.n as usize, 1, false, &mut eb) };
-        if raw.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+    unsafe {
+        mx_free(m);
+        m.mx = mx;
+        lock_mx_read(mx, m)?;
+        if m.n > 0 {
+            let mut eb = SiftErrBuf::default();
+            let raw = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), m.n as usize, 1, false, &mut eb);
+            if raw.is_null() {
+                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+            }
+            m.running = raw.cast();
+            for i in 0..m.n as usize {
+                let xid = m.members.cast::<u32>().add(i * 2).read_unaligned();
+                *m.running.add(i) = (sift_f2_pg_xid_flags(xid) & 2) != 0;
+            }
         }
-        m.running = raw.cast();
-        for i in 0..m.n as usize {
-            let xid = unsafe { m.members.cast::<u32>().add(i * 2).read_unaligned() };
-            unsafe { *m.running.add(i) = (sift_f2_pg_xid_flags(xid) & 2) != 0 };
-        }
+        Ok(())
     }
-    Ok(())
 }
 pub fn ask_answer_try(ask: &mut CSiftXidAsk) -> Result<(), SiftError> {
     crate::leaf::check_interrupts()?;

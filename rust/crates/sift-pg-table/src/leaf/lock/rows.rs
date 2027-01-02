@@ -15,11 +15,13 @@ sift_pg_base::pg_backend_local! {
 pub struct AreaPages(Option<&'static sift_abi::PgDsaArea>);
 impl AreaPages {
     fn page_cell<T: PageKind>(&self, at: u64) -> &UnsafeCell<T> {
-        let area = self.0.filter(|_| at != 0).map_or(ptr::null_mut(), |area| area.as_ptr());
-        assert!(!area.is_null(), "a page of the row locks that is not mapped");
-        // SAFETY: the area is mapped, and page numbers come from the stripes, which name only pages of it.
-        let address = unsafe { dsa_get_address(area, at) };
-        unsafe { &*address.cast() }
+        unsafe {
+            let area = self.0.filter(|_| at != 0).map_or(ptr::null_mut(), |area| area.as_ptr());
+            assert!(!area.is_null(), "a page of the row locks that is not mapped");
+            // SAFETY: the area is mapped, and page numbers come from the stripes, which name only pages of it.
+            let address = dsa_get_address(area, at);
+            &*address.cast()
+        }
     }
     fn free(&self, at: u64) {
         if let (Some(area), Some(rows)) = (self.0, ROWS.get()) {
@@ -125,22 +127,22 @@ impl CSiftRowLockTable {
     }
     /// Has a page ready for a stripe that needs one; false when the server has no memory for it.
     pub fn take_spare(&self) -> bool {
-        if SPARE.get() == 0 {
-            self.ensure_area(true);
-            if let Some(area) = AREA.get() {
-                let at = unsafe {
-                    sift_pg_sys::pg::dsa_allocate_extended(
+        unsafe {
+            if SPARE.get() == 0 {
+                self.ensure_area(true);
+                if let Some(area) = AREA.get() {
+                    let at = sift_pg_sys::pg::dsa_allocate_extended(
                         area.as_ptr().cast(),
                         size_of::<RowLockChunk>(),
                         sift_pg_sys::pg::DSA_ALLOC_NO_OOM,
-                    )
-                };
-                SPARE.set(at);
-                self.chunks_out.fetch_add(u32::from(at != 0), Ordering::SeqCst);
+                    );
+                    SPARE.set(at);
+                    self.chunks_out.fetch_add(u32::from(at != 0), Ordering::SeqCst);
+                }
             }
+            sift_pg_base::pg::frame::global::result(|| sift_f2_pg_point(c"sift-rowlock-spare-taken"));
+            SPARE.get() != 0
         }
-        unsafe { sift_pg_base::pg::frame::global::result(|| sift_f2_pg_point(c"sift-rowlock-spare-taken")) };
-        SPARE.get() != 0
     }
     pub fn chunks_out(&self) -> u32 {
         self.chunks_out.load(Ordering::Relaxed)

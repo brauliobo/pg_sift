@@ -117,9 +117,6 @@ pub fn cell_of_datum(
         out_cell,
     )
 }
-pub fn snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool {
-    unsafe { sift_r3_host_snap_is_mvcc(snap) }
-}
 pub(crate) fn scan_shell_alloc<'a>(
     rel: &'a HostRel,
     snap: Option<&sift_abi::HostSnap>,
@@ -164,9 +161,6 @@ pub fn par_scan_init(rel: &HostRel, pscan: &mut CSiftTblF2Parallel) -> Result<()
 }
 pub fn read_stream_next_block(rs: &sift_abi::HostReadStream) -> Result<u32, SiftError> {
     crate::f2::pg::stream_block(rs.as_ptr())
-}
-pub fn host_now_us() -> i64 {
-    unsafe { sift_r3_host_now_us() }
 }
 pub fn fill_slot_missing_attrs(
     rel: &HostRel,
@@ -241,9 +235,6 @@ pub fn pacer_fg_sample(t0: &mut i64) -> bool {
 }
 pub fn pacer_fg_record(dt_us: i64) {
     sift_pacer_record_foreground(dt_us);
-}
-pub fn struct_epoch_hold(rel: &HostRel, mcxt: McxtRef<'_>) -> bool {
-    unsafe { sift_struct_epoch_hold(rel.as_ptr(), mcxt.as_ptr()) }
 }
 pub fn granule_str_codes(
     gb: &crate::types::CSiftF2GranuleBuf,
@@ -349,9 +340,6 @@ pub fn slot_attribute(slot: &HostSlot, attnum: u32) -> Result<&FormDataPgAttribu
     let att = crate::f2::pg::slot_attr(slot.as_ptr(), attnum as i32)?;
     unsafe { att.as_ref() }.ok_or_else(|| SiftError::invariant("missing slot attribute"))
 }
-fn attribute_length(att: &FormDataPgAttribute) -> i16 {
-    unsafe { att.as_ptr().byte_add(pg_layout().att_len).cast::<i16>().read_unaligned() }
-}
 pub fn datum_from_int(att: &FormDataPgAttribute, val: i64, scale: u8) -> Result<usize, SiftError> {
     let attlen = attribute_length(att);
     if attlen == -1 {
@@ -449,20 +437,6 @@ pub struct SnapDetails {
     pub xip: *mut u32,
     pub subxip: *mut u32,
 }
-pub fn snap_type_of(snap: &HostSnap) -> c_int {
-    unsafe { rd_at(snap.as_ptr(), pg_layout().snap_type) }
-}
-pub fn snap_curcid_of(snap: &HostSnap) -> u32 {
-    unsafe { rd_at(snap.as_ptr(), pg_layout().snap_cid) }
-}
-pub fn snap_xmin(snap: &HostSnap) -> u32 {
-    unsafe { rd_at(snap.as_ptr(), pg_layout().snap_xmin) }
-}
-pub fn snap_dirty(snap: &HostSnap) -> (u32, u32, u32) {
-    unsafe {
-        (snap_xmin(snap), rd_at(snap.as_ptr(), pg_layout().snap_xmax), rd_at(snap.as_ptr(), pg_layout().snap_token))
-    }
-}
 pub fn snap_set_dirty(snap: &HostSnap, xmin: u32, xmax: u32, tok: u32) {
     unsafe {
         wr_at(snap.as_ptr(), pg_layout().snap_xmin, xmin);
@@ -513,4 +487,15 @@ pub fn with_manifest_publish_shared<T>(
     let res = f();
     unsafe { sift_manifest_publish_unlock(CSiftManifestPublish { lock: lock.cast(), holdoff: 0, _pad: 0 }) };
     res
+}
+
+crate::pg_safe_fns! {
+    pub snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool => sift_r3_host_snap_is_mvcc(snap);
+    pub host_now_us() -> i64 => sift_r3_host_now_us();
+    pub struct_epoch_hold(rel: &HostRel, mcxt: McxtRef<'_>) -> bool => sift_struct_epoch_hold(rel.as_ptr(), mcxt.as_ptr());
+    attribute_length(att: &FormDataPgAttribute) -> i16 => att.as_ptr().byte_add(pg_layout().att_len).cast::<i16>().read_unaligned();
+    pub snap_type_of(snap: &HostSnap) -> c_int => rd_at(snap.as_ptr(), pg_layout().snap_type);
+    pub snap_curcid_of(snap: &HostSnap) -> u32 => rd_at(snap.as_ptr(), pg_layout().snap_cid);
+    pub snap_xmin(snap: &HostSnap) -> u32 => rd_at(snap.as_ptr(), pg_layout().snap_xmin);
+    pub snap_dirty(snap: &HostSnap) -> (u32, u32, u32) => (snap_xmin(snap), rd_at(snap.as_ptr(), pg_layout().snap_xmax), rd_at(snap.as_ptr(), pg_layout().snap_token));
 }

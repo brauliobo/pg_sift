@@ -109,74 +109,76 @@ pub fn am_index_validate_try(
     snap: &sift_abi::HostSnap,
     state: PgRef<'_, ValidateIndexState>,
 ) -> Result<(), SiftError> {
-    let (tr, ir, ii) = (table.as_ptr(), index.as_ptr(), info.as_ptr());
-    let st_in = state.as_ptr();
-    let sl = crate::f2::pg::create_slot(tr)?;
-    let setup = crate::f2::pg::index_setup(tr, ii, ir, sl)?;
-    let (es, pred, is_derived) = (setup.estate, setup.pred, setup.derived != 0);
-    if is_derived {
-        let td = crate::f2::pg::index_teardown(ii, es, false);
-        let ds = crate::f2::pg::drop_slot(sl);
-        td?;
-        ds?;
-        return Ok(());
-    }
-    let sc_io = crate::f2::pg::begin_table_scan(tr, snap.as_ptr(), 0, false, false)?;
-    let sc = sc_io.scan.cast::<sift_abi::HostScan>();
-    let nb = crate::leaf::page_smp::virtual_blocks(table)?;
-    let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
-    let mut bmp = F2ValidateBitmap::new(nb, bd);
-    let step = bmp.step;
-    let res = (|| -> Result<(), SiftError> {
-        let ts = crate::f2::pg::validate_next(st_in)?;
-        let mut hi_v = ts.ok;
-        let mut iv = ts.key;
-        let mut fr = 0u64;
-        let mut htups = 0u64;
-        let mut inserted = 0u64;
-        loop {
-            if fr >= nb {
-                break;
-            }
-            let f1 = if hi_v { iv >> 16 } else { nb };
-            let to = if f1 > fr { f1 } else { (fr + step).min(nb) };
-            let lo = CItemPointerData { bi_hi: (fr >> 16) as u16, bi_lo: fr as u16, ip_posid: 1 };
-            let hi_b = to - 1;
-            let hi = CItemPointerData {
-                bi_hi: (hi_b >> 16) as u16,
-                bi_lo: hi_b as u16,
-                ip_posid: SIFT_TBL_ROWS_PER_VBLOCK as u16,
-            };
-            if f1 == fr {
-                bmp.clear();
-            }
-            while hi_v && iv < (to << 16) {
-                let blk = (iv >> 16) as u32;
-                let off = (iv & 0xFFFF) as u16;
-                bmp.mark(blk, off, fr);
-                let nx = crate::f2::pg::validate_next(st_in)?;
-                hi_v = nx.ok;
-                iv = nx.key;
-            }
-            unsafe { crate::leaf::scan::sc_validate_window_try(&mut *sc, lo, hi) }?;
-            let (scan, slot) = unsafe { (&*sc, &*sl) };
-            while scan_next_slot(scan, slot)? {
-                htups += 1;
-                let tid = sift_f2_pg_slot_tid(slot);
-                if f1 == fr && bmp.is_set((tid >> 16) as u32, tid as u16, fr) {
-                    continue;
-                }
-                if crate::f2::pg::index_row(tr, es, pred, ii, sl, None, ir, ptr::null_mut(), 1, false)? {
-                    inserted += 1;
-                }
-            }
-            fr = to;
+    unsafe {
+        let (tr, ir, ii) = (table.as_ptr(), index.as_ptr(), info.as_ptr());
+        let st_in = state.as_ptr();
+        let sl = crate::f2::pg::create_slot(tr)?;
+        let setup = crate::f2::pg::index_setup(tr, ii, ir, sl)?;
+        let (es, pred, is_derived) = (setup.estate, setup.pred, setup.derived != 0);
+        if is_derived {
+            let td = crate::f2::pg::index_teardown(ii, es, false);
+            let ds = crate::f2::pg::drop_slot(sl);
+            td?;
+            ds?;
+            return Ok(());
         }
-        crate::f2::pg::validate_count(st_in, htups, inserted)?;
-        Ok(())
-    })();
-    let res = res.and(crate::f2::pg::end_table_scan(sc.cast()));
-    let res = res.and(crate::f2::pg::index_teardown(ii, es, false));
-    let ds = crate::f2::pg::drop_slot(sl);
-    res.and(ds)
+        let sc_io = crate::f2::pg::begin_table_scan(tr, snap.as_ptr(), 0, false, false)?;
+        let sc = sc_io.scan.cast::<sift_abi::HostScan>();
+        let nb = crate::leaf::page_smp::virtual_blocks(table)?;
+        let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
+        let mut bmp = F2ValidateBitmap::new(nb, bd);
+        let step = bmp.step;
+        let res = (|| -> Result<(), SiftError> {
+            let ts = crate::f2::pg::validate_next(st_in)?;
+            let mut hi_v = ts.ok;
+            let mut iv = ts.key;
+            let mut fr = 0u64;
+            let mut htups = 0u64;
+            let mut inserted = 0u64;
+            loop {
+                if fr >= nb {
+                    break;
+                }
+                let f1 = if hi_v { iv >> 16 } else { nb };
+                let to = if f1 > fr { f1 } else { (fr + step).min(nb) };
+                let lo = CItemPointerData { bi_hi: (fr >> 16) as u16, bi_lo: fr as u16, ip_posid: 1 };
+                let hi_b = to - 1;
+                let hi = CItemPointerData {
+                    bi_hi: (hi_b >> 16) as u16,
+                    bi_lo: hi_b as u16,
+                    ip_posid: SIFT_TBL_ROWS_PER_VBLOCK as u16,
+                };
+                if f1 == fr {
+                    bmp.clear();
+                }
+                while hi_v && iv < (to << 16) {
+                    let blk = (iv >> 16) as u32;
+                    let off = (iv & 0xFFFF) as u16;
+                    bmp.mark(blk, off, fr);
+                    let nx = crate::f2::pg::validate_next(st_in)?;
+                    hi_v = nx.ok;
+                    iv = nx.key;
+                }
+                { crate::leaf::scan::sc_validate_window_try(&mut *sc, lo, hi) }?;
+                let (scan, slot) = (&*sc, &*sl);
+                while scan_next_slot(scan, slot)? {
+                    htups += 1;
+                    let tid = sift_f2_pg_slot_tid(slot);
+                    if f1 == fr && bmp.is_set((tid >> 16) as u32, tid as u16, fr) {
+                        continue;
+                    }
+                    if crate::f2::pg::index_row(tr, es, pred, ii, sl, None, ir, ptr::null_mut(), 1, false)? {
+                        inserted += 1;
+                    }
+                }
+                fr = to;
+            }
+            crate::f2::pg::validate_count(st_in, htups, inserted)?;
+            Ok(())
+        })();
+        let res = res.and(crate::f2::pg::end_table_scan(sc.cast()));
+        let res = res.and(crate::f2::pg::index_teardown(ii, es, false));
+        let ds = crate::f2::pg::drop_slot(sl);
+        res.and(ds)
+    }
 }

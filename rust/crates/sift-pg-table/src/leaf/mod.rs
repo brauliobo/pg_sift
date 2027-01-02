@@ -104,17 +104,10 @@ pub fn pdel_idx_may_hit_granule(px: &CSiftPendDelIndex, ti: &sift_abi::ffi::CSif
     ti.tid_max >= px.tid_min && ti.tid_min <= px.tid_max && (ti.blk_bloom & px.blk_bloom) != 0
 }
 #[inline]
-pub fn pdel_idx_has(px: &CSiftPendDelIndex, tid: u64) -> bool {
-    unsafe { crate::host::sift_f2d_pdel_idx_has(core::ptr::from_ref(px).cast(), tid) }
-}
-#[inline]
 pub fn dvd_part_takes(d: &sift_pg_base::abi::sift_types::CSiftPartDesc) -> bool {
     d.dv_blk != crate::common::INVALID_BLOCK_NUMBER
         && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
         && d.ndead > 0
-}
-pub(crate) fn check_interrupts() -> Result<(), SiftError> {
-    unsafe { host_result!(crate::host::sift_f2_pg_check_interrupts_try()) }
 }
 fn read_col_meta(rel: &HostRel) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
     let meta =
@@ -183,15 +176,17 @@ pub fn stage_add_packed(
     }
 }
 pub fn col_delta_part_map_ref(map: Option<PgRef<'_, CSiftColDeltaPartMap>>) {
-    if let Some(m) = map.map(|m| unsafe { &mut *m.as_ptr() }) {
-        if m.refcnt == 1 {
-            for owner in m.owners {
-                if !owner.is_null() {
-                    unsafe { sift_r3_lru_hold(owner) };
+    unsafe {
+        if let Some(m) = map.map(|m| &mut *m.as_ptr()) {
+            if m.refcnt == 1 {
+                for owner in m.owners {
+                    if !owner.is_null() {
+                        sift_r3_lru_hold(owner);
+                    }
                 }
             }
+            m.refcnt += 1;
         }
-        m.refcnt += 1;
     }
 }
 pub use crate::leaf::dispatch::cd::*;
@@ -380,12 +375,12 @@ pub(crate) fn rel_flags(rel: &HostRel) -> u8 {
     unsafe { sift_f2_pg_rel_info(rel, None, None, None, Some(&mut flags)) };
     flags
 }
-#[inline]
-pub fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
-    unsafe {
-        u8::from(sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid))
-            | (u8::from(sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)) << 1)
-            | (u8::from(sift_pg_base::pg::externs::TransactionIdDidCommit(xid)) << 2)
-    }
-}
 use crate::host::sift_r3_lru_hold;
+
+crate::pg_safe_fns! {
+    pub pdel_idx_has(px: &CSiftPendDelIndex, tid: u64) -> bool => crate::host::sift_f2d_pdel_idx_has(core::ptr::from_ref(px).cast(), tid);
+    pub(crate) check_interrupts() -> Result<(), SiftError> => host_result!(crate::host::sift_f2_pg_check_interrupts_try());
+    pub sift_f2_pg_xid_flags(xid: u32) -> u8 => u8::from(sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid))
+            | (u8::from(sift_pg_base::pg::externs::TransactionIdIsInProgress(xid)) << 1)
+            | (u8::from(sift_pg_base::pg::externs::TransactionIdDidCommit(xid)) << 2);
+}

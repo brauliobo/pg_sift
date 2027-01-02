@@ -151,46 +151,48 @@ unsafe extern "C" fn disk_new_page_cb(
     }
 }
 unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColDeltaAnchor) {
-    let d = unsafe { &mut *ctx.cast::<DiskChainRs>() };
-    let rel = d.rel;
     unsafe {
-        crate::common::tbl_pg_void(rel, || {
-            flush_new_pages(d)?;
-            if !d.capture.is_null() {
-                *d.capture = *a;
-                return Ok(());
-            }
-            if d.tail_committed {
-                d.tail_committed = false;
-                d.committed = true;
+        let d = &mut *ctx.cast::<DiskChainRs>();
+        let rel = d.rel;
+        {
+            crate::common::tbl_pg_void(rel, || {
+                flush_new_pages(d)?;
+                if !d.capture.is_null() {
+                    *d.capture = *a;
+                    return Ok(());
+                }
+                if d.tail_committed {
+                    d.tail_committed = false;
+                    d.committed = true;
+                    d.alloc_blks.clear();
+                    d.replace_blks.clear();
+                    crate::leaf::cd_fail_inject_point()?;
+                    return Ok(());
+                }
+                let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+                tv.tail_blk = d.tail_blk;
+                if d.tail_blk != INVALID_BLOCK_NUMBER {
+                    part_tail_read_inner(&*rel, &*d.entry.cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
+                }
+                crate::leaf::cd_check_dsm_fail(c"col_delta_dir_commit")?;
+                let rel_ext: Vec<CSiftExtent> =
+                    d.replace_blks.iter().map(|&b| CSiftExtent { start: b, nblocks: 1 }).collect();
+                d.committed = false;
+                let mut edit: crate::types::CSiftManifestEdit = FromZeros::new_zeroed();
+                edit.part_id = (*d.entry).part_id;
+                edit.key_lo = (*d.entry).key_lo.as_ptr();
+                edit.set_col_delta = true;
+                edit.new_col_delta = core::ptr::read(a.cast());
+                edit.release = if rel_ext.is_empty() { ptr::null() } else { rel_ext.as_ptr() };
+                edit.nrelease = rel_ext.len() as i32;
+                edit.committed = ptr::from_mut(&mut d.committed);
+                sift_part_tail_commit_heads(&*rel, d.entry.cast(), ptr::from_ref(&tv), ptr::from_ref(&edit));
                 d.alloc_blks.clear();
                 d.replace_blks.clear();
-                crate::leaf::cd_fail_inject_point()?;
-                return Ok(());
-            }
-            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-            tv.tail_blk = d.tail_blk;
-            if d.tail_blk != INVALID_BLOCK_NUMBER {
-                part_tail_read_inner(&*rel, &*d.entry.cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
-            }
-            crate::leaf::cd_check_dsm_fail(c"col_delta_dir_commit")?;
-            let rel_ext: Vec<CSiftExtent> =
-                d.replace_blks.iter().map(|&b| CSiftExtent { start: b, nblocks: 1 }).collect();
-            d.committed = false;
-            let mut edit: crate::types::CSiftManifestEdit = FromZeros::new_zeroed();
-            edit.part_id = (*d.entry).part_id;
-            edit.key_lo = (*d.entry).key_lo.as_ptr();
-            edit.set_col_delta = true;
-            edit.new_col_delta = core::ptr::read(a.cast());
-            edit.release = if rel_ext.is_empty() { ptr::null() } else { rel_ext.as_ptr() };
-            edit.nrelease = rel_ext.len() as i32;
-            edit.committed = ptr::from_mut(&mut d.committed);
-            sift_part_tail_commit_heads(&*rel, d.entry.cast(), ptr::from_ref(&tv), ptr::from_ref(&edit));
-            d.alloc_blks.clear();
-            d.replace_blks.clear();
-            d.committed = false;
-            Ok(())
-        });
+                d.committed = false;
+                Ok(())
+            });
+        }
     }
 }
 pub fn cdio_dir_newest_data_try(d: &DiskChainRs, dh: u32) -> Result<u32, SiftError> {

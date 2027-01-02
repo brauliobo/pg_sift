@@ -47,43 +47,46 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     out_buf: *mut c_char,
     cap: usize,
 ) {
-    let leaf: c_int = 0;
-    let mut probe = CTestPlanProbe {
-        rel: index_rel,
-        index: probe_scan.cast(),
-        table: ptr::null_mut(),
-        ref_size,
-        last: 0,
-        rows: 0,
-        refs: 0,
-        granules: 0,
-        staged: 0,
-    };
-    let p_ptr = ptr::from_mut(&mut probe).cast();
-    let pdel = crate::types::CSiftPendDelIndex {
-        tid_min: 0,
-        tid_max: u64::MAX,
-        blk_bloom: u64::MAX,
-        n: 0,
-        mask: 0,
-        htab: ptr::null(),
-        lookup: Some(sift_rs_test_plan_staged_dead),
-        arg: p_ptr,
-        parent: ptr::null(),
-    };
     unsafe {
-        sift_f2_scan_morsel_begin(
-            &*probe_scan.cast(),
-            (sift_rs_test_plan_count_batch as *const u8).cast(),
-            p_ptr,
-            &[leaf],
-            Some(&*ptr::from_ref(&pdel).cast()),
-        );
-        let pk = sift_f2_par_plan_stream(scan.cast(), bytes, (sift_rs_test_plan_probe_page as *const u8).cast(), p_ptr);
-        LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
+        let leaf: c_int = 0;
+        let mut probe = CTestPlanProbe {
+            rel: index_rel,
+            index: probe_scan.cast(),
+            table: ptr::null_mut(),
+            ref_size,
+            last: 0,
+            rows: 0,
+            refs: 0,
+            granules: 0,
+            staged: 0,
+        };
+        let p_ptr = ptr::from_mut(&mut probe).cast();
+        let pdel = crate::types::CSiftPendDelIndex {
+            tid_min: 0,
+            tid_max: u64::MAX,
+            blk_bloom: u64::MAX,
+            n: 0,
+            mask: 0,
+            htab: ptr::null(),
+            lookup: Some(sift_rs_test_plan_staged_dead),
+            arg: p_ptr,
+            parent: ptr::null(),
+        };
+        {
+            sift_f2_scan_morsel_begin(
+                &*probe_scan.cast(),
+                (sift_rs_test_plan_count_batch as *const u8).cast(),
+                p_ptr,
+                &[leaf],
+                Some(&*ptr::from_ref(&pdel).cast()),
+            );
+            let pk =
+                sift_f2_par_plan_stream(scan.cast(), bytes, (sift_rs_test_plan_probe_page as *const u8).cast(), p_ptr);
+            LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
+        }
+        let s = format!("{} refs {} granules {} staged {} rows", probe.refs, probe.granules, probe.staged, probe.rows);
+        write_report(sift_pg_base::guard::opt_slice_mut(out_buf.cast(), cap), &s);
     }
-    let s = format!("{} refs {} granules {} staged {} rows", probe.refs, probe.granules, probe.staged, probe.rows);
-    unsafe { write_report(sift_pg_base::guard::opt_slice_mut(out_buf.cast(), cap), &s) };
 }
 pub extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     rel: Option<&mut HostRel>,
@@ -209,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
             let cur = &*sift_r3_mcxt_current();
             let cx = crate::leaf::alloc_mcxt(cur, c"sift test filter pages")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
-            let fetch = sift_tbl_f2_index_fetch_begin_rs(rel);
+            let fetch = sift_tbl_f2_index_fetch_begin_rs(rel.as_ref());
             let before = sift_r3_host_mcxt_allocated(cx.as_ptr().cast(), true);
             let np = npages.max(1) as usize;
             for i in 0..n.max(0) as usize {
@@ -392,7 +395,7 @@ pub extern "C" fn sift_rs_test_delta_maintenance(
                         } else {
                             let b = sift_tbl_cd_test_classify_entry(
                                 &*rel.as_ptr(),
-                                ptr::from_ref(&ce).cast(),
+                                &ce,
                                 CFullTransactionId { value: horizon },
                             );
                             drop(_mcxt);
@@ -432,7 +435,7 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
                 sift_rs_test_last_scan_work(&mut w);
                 let val = match s {
                     "estimate" => {
-                        let est = sift_tbl_f2_parallelscan_estimate(rel.as_ptr());
+                        let est = sift_tbl_f2_parallelscan_estimate(Some(&*rel.as_ptr()));
                         LAST_PAR_BYTES.store(est, Ordering::Relaxed);
                         est as i64
                     }

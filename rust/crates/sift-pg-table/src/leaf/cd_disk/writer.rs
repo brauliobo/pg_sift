@@ -75,16 +75,18 @@ impl Drop for LockedDir {
 }
 impl LockedDir {
     fn read(rel: &HostRel, blk: u32, pid: u32, mode: c_int) -> Result<Self, SiftError> {
-        let (mut buf, mut page) = (0, ptr::null_mut());
-        unsafe { sift_f2_pg_blk_read_try(rel, blk, mode, &mut buf, &mut page)? };
-        let locked = Self { buf, page: page.cast() };
-        expect_cd_page(rel, locked.bytes(), blk, SIFT_PT_COL_DELTA_DIR, pid, "column delta directory")?;
-        let why = unsafe { sift_cddir_page_check(page.cast()) };
-        if !why.is_null() {
-            let ws = unsafe { core::ffi::CStr::from_ptr(why) }.to_string_lossy();
-            return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
+        unsafe {
+            let (mut buf, mut page) = (0, ptr::null_mut());
+            sift_f2_pg_blk_read_try(rel, blk, mode, &mut buf, &mut page)?;
+            let locked = Self { buf, page: page.cast() };
+            expect_cd_page(rel, locked.bytes(), blk, SIFT_PT_COL_DELTA_DIR, pid, "column delta directory")?;
+            let why = sift_cddir_page_check(page.cast());
+            if !why.is_null() {
+                let ws = { core::ffi::CStr::from_ptr(why) }.to_string_lossy();
+                return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
+            }
+            Ok(locked)
         }
-        Ok(locked)
     }
     fn bytes(&self) -> &[u8; sift_abi::pg::BLCKSZ] {
         unsafe { &*self.page }
@@ -140,7 +142,7 @@ pub(crate) fn append_in_place_rs(
                 }
                 batch = &part;
             }
-            sift_col_delta_xlog_append(rel.as_ptr().cast(), buf, dbuf, batch);
+            sift_col_delta_xlog_append(Some(rel), buf, dbuf, batch.as_ref());
             d.chain_mask |= cd_chain_mask((*batch).attnum_bloom);
             cd_bump_part_append_counters(rel, pid);
             if !whole {
@@ -275,17 +277,8 @@ impl<'a> DiskDirCtx<'a> {
     ) -> Result<(), SiftError> {
         let head = self.head.take().ok_or_else(|| SiftError::invariant("directory head is not locked"))?;
         let tail = lock_tail_buf_rs(self.rel, self.tail_blk, self.pid)?;
-        unsafe {
-            sift_cddir_xlog_append(
-                self.rel.as_ptr().cast(),
-                (head.buf, tail),
-                xl,
-                ptr::null(),
-                entries.as_ptr().cast(),
-                (coverage.as_ptr().cast(), coverage.len() as u32),
-            );
-            sift_f2_pg_buf_unlock_release(tail);
-        }
+        sift_cddir_xlog_append(self.rel, (head.buf, tail), xl, None, entries, coverage);
+        unsafe { sift_f2_pg_buf_unlock_release(tail) };
         Ok(())
     }
     pub(crate) fn append_unpublished(
@@ -337,18 +330,9 @@ impl<'a> DiskDirCtx<'a> {
         coverage: &[CSiftCdCoverage],
     ) -> Result<(), SiftError> {
         let buf = cd_blk_new(self.rel, blk)?;
-        unsafe {
-            sift_cddir_xlog_append(
-                self.rel.as_ptr().cast(),
-                (buf, self.tbuf),
-                xl,
-                nh,
-                entries.as_ptr().cast(),
-                (coverage.as_ptr().cast(), coverage.len() as u32),
-            );
-            self.unlock_tail();
-            sift_f2_pg_buf_unlock_release(buf);
-        }
+        sift_cddir_xlog_append(self.rel, (buf, self.tbuf), xl, Some(nh), entries, coverage);
+        self.unlock_tail();
+        unsafe { sift_f2_pg_buf_unlock_release(buf) };
         Ok(())
     }
 }

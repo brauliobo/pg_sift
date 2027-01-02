@@ -145,10 +145,12 @@ impl F2ScanPin {
         pid: u32,
         uncached: bool,
     ) -> Result<Self, SiftError> {
-        let pin = unsafe { sift_r3_pin_open(rel, store, &*ptr::from_ref(desc).cast(), pid, uncached)? };
-        let pin = unsafe { PgRef::from_non_null(pin) };
-        hold(Hold::Pin(pin))?;
-        Ok(Self { raw: pin.as_ptr() })
+        unsafe {
+            let pin = sift_r3_pin_open(rel, store, &*ptr::from_ref(desc).cast(), pid, uncached)?;
+            let pin = PgRef::from_non_null(pin);
+            hold(Hold::Pin(pin))?;
+            Ok(Self { raw: pin.as_ptr() })
+        }
     }
     pub(super) fn borrow(&self) -> Result<PgRef<'_, CSiftF2PartPin>, SiftError> {
         unsafe { PgRef::from_raw(self.raw) }.ok_or_else(|| SiftError::invariant("missing scan part pin"))
@@ -226,12 +228,6 @@ pub fn sift_rs_test_last_scan_work(out: &mut CSiftScanWork) {
 }
 fn part_tid_excludes(d: &CSiftPartDesc, mintid: u64, maxtid: u64) -> bool {
     d.tid_max != 0 && (d.tid_max < mintid || d.tid_min > maxtid)
-}
-fn scan_rs(sc: &sift_abi::HostScan) -> &ScanStateRs {
-    unsafe { &*crate::types::rd_at::<*const ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) }
-}
-fn scan_rs_mut(sc: &mut sift_abi::HostScan) -> &mut ScanStateRs {
-    unsafe { &mut *crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) }
 }
 unsafe extern "C" fn sc_par_xend(_e: c_int, _a: *mut c_void) {
     PAR_IMAGES.with(|q| q.borrow_mut().clear());
@@ -436,4 +432,9 @@ pub fn sift_tbl_f2_scan_location(sc: &sift_abi::HostScan) -> CSiftF2Loc {
     };
     let entry = w.parts[w.units[s.unit].part_idx as usize].entry;
     CSiftF2Loc { entry, gb: s.gb.cast(), row: s.r as u16, _pad0: [0; 6], captured_version: 0 }
+}
+
+crate::pg_safe_fns! {
+    scan_rs(sc: &sift_abi::HostScan) -> &ScanStateRs => &*crate::types::rd_at::<*const ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs);
+    scan_rs_mut(sc: &mut sift_abi::HostScan) -> &mut ScanStateRs => &mut *crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs);
 }

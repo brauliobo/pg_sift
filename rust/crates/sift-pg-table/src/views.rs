@@ -36,14 +36,14 @@ impl<'a> CDictView<'a> {
     #[inline]
     pub unsafe fn from_ref(d: &'a SiftCDictC) -> Self {
         let off_len = if d.off.is_null() { 0 } else { (d.n as usize).saturating_add(1) };
-        Self {
-            raw: d,
-            // SAFETY: caller guarantees `d.off` is valid for `d.n + 1` entries.
-            off: unsafe { opt_slice(d.off, off_len) },
-            // SAFETY: caller guarantees `d.bytes` is valid for `d.nbytes` bytes.
-            bytes: unsafe { opt_slice(d.bytes, d.nbytes as usize) },
-            // SAFETY: caller guarantees `d.slots` is valid for `d.nslots` entries.
-            slots: unsafe { opt_slice(d.slots, d.nslots as usize) },
+        // SAFETY: caller guarantees `d.off`, `d.bytes`, and `d.slots` match their declared lengths.
+        unsafe {
+            Self {
+                raw: d,
+                off: opt_slice(d.off, off_len),
+                bytes: opt_slice(d.bytes, d.nbytes as usize),
+                slots: opt_slice(d.slots, d.nslots as usize),
+            }
         }
     }
 
@@ -97,23 +97,22 @@ impl<'a> ColDeltaPartView<'a> {
     pub unsafe fn from_ref(pm: &'a CSiftColDeltaPartMap) -> Self {
         let ngran = pm.ngranules as usize;
         let nwords = ngran.div_ceil(64);
-        Self {
-            raw: pm,
-            part_gen: pm.part_gen,
-            dirty_attnum_bloom: pm.dirty_attnum_bloom,
-            dirty_tid_bloom: pm.dirty_tid_bloom,
-            delta_cut: pm.delta_cut,
-            ndirty_granules: pm.ndirty_granules,
-            nlayers: pm.nlayers,
-            bytes: pm.bytes,
-            // SAFETY: caller guarantees `granule_dirty_bits` has `ngran.div_ceil(64)` words.
-            granule_dirty_bits: unsafe { opt_slice(pm.granule_dirty_bits, nwords) },
-            // SAFETY: caller guarantees `grans` has `ngran` entries.
-            grans: unsafe { opt_slice(pm.grans, ngran) },
-            // SAFETY: caller guarantees `patch_pool` has `npatches` entries.
-            patches: unsafe { opt_slice(pm.patch_pool, pm.npatches as usize) },
-            // SAFETY: caller guarantees `under` is null or valid for `'a`.
-            under: unsafe { pm.under.as_ref() },
+        // SAFETY: caller guarantees all array pointers and `under` on `pm` are valid for `'a`.
+        unsafe {
+            Self {
+                raw: pm,
+                part_gen: pm.part_gen,
+                dirty_attnum_bloom: pm.dirty_attnum_bloom,
+                dirty_tid_bloom: pm.dirty_tid_bloom,
+                delta_cut: pm.delta_cut,
+                ndirty_granules: pm.ndirty_granules,
+                nlayers: pm.nlayers,
+                bytes: pm.bytes,
+                granule_dirty_bits: opt_slice(pm.granule_dirty_bits, nwords),
+                grans: opt_slice(pm.grans, ngran),
+                patches: opt_slice(pm.patch_pool, pm.npatches as usize),
+                under: pm.under.as_ref(),
+            }
         }
     }
 
@@ -209,29 +208,23 @@ impl<'a> TableScanView<'a> {
         let ncols = usize::from(gb.ncols);
         let ht_len =
             if gb.tid_ht.get().is_null() || gb.tid_ht_mask.get() == 0 { 0 } else { gb.tid_ht_mask.get() as usize + 1 };
-        Self {
-            raw: gb,
-            granule_id: gb.granule_id,
-            nrows,
-            ncols,
-            // SAFETY: caller guarantees `tids` is valid for `nrows` when non-null.
-            tids: unsafe { opt_slice(gb.tids.get(), nrows) },
-            // SAFETY: caller guarantees `vers` is valid for `nrows` when non-null.
-            vers: unsafe { opt_slice(gb.vers, nrows) },
-            // SAFETY: caller guarantees `col_decoded` is valid for `ncols` when non-null.
-            col_decoded: unsafe { opt_slice(gb.col_decoded, ncols) },
-            // SAFETY: caller guarantees `col_i` is valid for `ncols` when non-null.
-            col_i: unsafe { opt_slice(gb.col_i, ncols) },
-            // SAFETY: caller guarantees `col_f` is valid for `ncols` when non-null.
-            col_f: unsafe { opt_slice(gb.col_f, ncols) },
-            // SAFETY: caller guarantees `col_s` is valid for `ncols` when non-null.
-            col_s: unsafe { opt_slice(gb.col_s, ncols) },
-            // SAFETY: caller guarantees `col_tag` is valid for `ncols` when non-null.
-            col_tag: unsafe { opt_slice(gb.col_tag, ncols) },
-            // SAFETY: caller guarantees `col_isnull` is valid for `ncols` when non-null.
-            col_isnull: unsafe { opt_slice(gb.col_isnull, ncols) },
-            // SAFETY: caller guarantees `tid_ht` is valid for `tid_ht_mask + 1` when non-null.
-            tid_ht: unsafe { opt_slice(gb.tid_ht.get(), ht_len) },
+        // SAFETY: caller guarantees all row, column, and hash-table array pointers on `gb` are valid for `'a`.
+        unsafe {
+            Self {
+                raw: gb,
+                granule_id: gb.granule_id,
+                nrows,
+                ncols,
+                tids: opt_slice(gb.tids.get(), nrows),
+                vers: opt_slice(gb.vers, nrows),
+                col_decoded: opt_slice(gb.col_decoded, ncols),
+                col_i: opt_slice(gb.col_i, ncols),
+                col_f: opt_slice(gb.col_f, ncols),
+                col_s: opt_slice(gb.col_s, ncols),
+                col_tag: opt_slice(gb.col_tag, ncols),
+                col_isnull: opt_slice(gb.col_isnull, ncols),
+                tid_ht: opt_slice(gb.tid_ht.get(), ht_len),
+            }
         }
     }
 

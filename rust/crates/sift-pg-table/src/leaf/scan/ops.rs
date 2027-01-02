@@ -97,45 +97,48 @@ pub fn sc_begin_try<'a>(
     }
 }
 pub fn sc_end_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let state =
-        unsafe { crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs) };
-    let Some(s) = (unsafe { state.as_mut() }) else { return Ok(()) };
-    if s.window.is_some() {
-        LAST_SCAN_WORK.set(s.work);
+    unsafe {
+        let state = crate::types::rd_at::<*mut ScanStateRs>(sc.as_ptr(), sift_pg_base::sys::pg_layout().f2_scan_rs);
+        let Some(s) = state.as_mut() else { return Ok(()) };
+        if s.window.is_some() {
+            LAST_SCAN_WORK.set(s.work);
+        }
+        if s.fg_sampled {
+            pacer_fg_record(host_now_us() - s.fg_t0);
+        }
+        sc_release(s);
+        let cx = s.cx;
+        scan_shell_end(sc)?;
+        pg_mcxt_delete(cx);
+        Ok(())
     }
-    if s.fg_sampled {
-        pacer_fg_record(host_now_us() - s.fg_t0);
-    }
-    sc_release(s);
-    let cx = s.cx;
-    scan_shell_end(sc)?;
-    unsafe { pg_mcxt_delete(cx) };
-    Ok(())
 }
 pub fn sc_rescan_try(sc: &mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let s = scan_rs_mut(sc);
-    sc_release(s);
-    s.work.rescans += 1;
-    let mut flushed = false;
-    unsafe { crate::leaf::slot_fetch::ft_flush_host_pending_try(&*s.rel, &mut flushed) }?;
-    if flushed {
-        unsafe { sift_col_delta_scan_reset(s.delta.cast::<SiftColDeltaScanRs>().as_mut()) };
-        s.pdel_valid = false;
-        if s.cursor.is_some() {
-            s.counted = false;
-            if s.view.is_null() {
-                unsafe { crate::leaf::scan_prune::sp_read_root_try(&*s.rel, &mut s.root) }?;
-            } else {
-                sc_cap_root(s)?;
+    unsafe {
+        let s = scan_rs_mut(sc);
+        sc_release(s);
+        s.work.rescans += 1;
+        let mut flushed = false;
+        { crate::leaf::slot_fetch::ft_flush_host_pending_try(&*s.rel, &mut flushed) }?;
+        if flushed {
+            sift_col_delta_scan_reset(s.delta.cast::<SiftColDeltaScanRs>().as_mut());
+            s.pdel_valid = false;
+            if s.cursor.is_some() {
+                s.counted = false;
+                if s.view.is_null() {
+                    { crate::leaf::scan_prune::sp_read_root_try(&*s.rel, &mut s.root) }?;
+                } else {
+                    sc_cap_root(s)?;
+                }
+                sc_restart(s);
             }
+        }
+        s.started = false;
+        if s.cursor.is_some() {
             sc_restart(s);
         }
+        scan_shell_end_bitmap(sc)
     }
-    s.started = false;
-    if s.cursor.is_some() {
-        sc_restart(s);
-    }
-    scan_shell_end_bitmap(sc)
 }
 pub fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostSlot) -> Result<bool, SiftError> {
     unsafe {
@@ -261,7 +264,7 @@ pub fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi::HostS
                 sift_f2_gbuf_unref(&*gb.cast());
             }
             let tid = sl.address().to_u64();
-            sift_epq_ack_on_mvcc_fetch(&*s.rel, s.snap, tid);
+            sift_epq_ack_on_mvcc_fetch(&*s.rel, s.snap.as_ref(), tid);
             return Ok(true);
         }
     }
@@ -304,35 +307,37 @@ pub fn sc_analyze_next_tuple_try(
     dd: &mut f64,
     sl: &sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
-    let s = scan_rs_mut(sc);
-    loop {
-        unsafe { pg_mcxt_reset(s.rowcx) };
-        if s.loaded {
-            let r = unsafe { scan_next_selected(&s.sel, i32::from((*s.gb).nrows), s.r, 1) };
-            if r >= 0 {
-                s.r = r;
-                unsafe {
-                    sift_rs_f2_slot_store(
-                        SlotStoreTarget { slot: sl, rel: &*s.rel, store: s.store, rowcx: &*s.rowcx },
-                        SlotDeltaCtx { gb: s.gb.cast(), map: ptr::null_mut(), gm: ptr::null() },
-                        r as u16,
-                        None,
-                    )
-                }?;
-                *lv += 1.0;
-                return Ok(true);
+    unsafe {
+        let s = scan_rs_mut(sc);
+        loop {
+            pg_mcxt_reset(s.rowcx);
+            if s.loaded {
+                let r = scan_next_selected(&s.sel, i32::from((*s.gb).nrows), s.r, 1);
+                if r >= 0 {
+                    s.r = r;
+                    {
+                        sift_rs_f2_slot_store(
+                            SlotStoreTarget { slot: sl, rel: &*s.rel, store: s.store, rowcx: &*s.rowcx },
+                            SlotDeltaCtx { gb: s.gb.cast(), map: ptr::null_mut(), gm: ptr::null() },
+                            r as u16,
+                            None,
+                        )
+                    }?;
+                    *lv += 1.0;
+                    return Ok(true);
+                }
             }
+            if s.an_next >= s.an_end {
+                break;
+            }
+            crate::leaf::check_interrupts()?;
+            s.g_cur = s.an_next as i64;
+            s.an_next += 1;
+            let _ = sc_seek(s, s.g_cur)?;
+            let _ = sc_load_g(s, s.g_cur)?;
+            *dd += f64::from(s.deleted);
+            s.r = -1;
         }
-        if s.an_next >= s.an_end {
-            break;
-        }
-        crate::leaf::check_interrupts()?;
-        s.g_cur = s.an_next as i64;
-        s.an_next += 1;
-        let _ = sc_seek(s, s.g_cur)?;
-        let _ = sc_load_g(s, s.g_cur)?;
-        *dd += f64::from(s.deleted);
-        s.r = -1;
+        Ok(false)
     }
-    Ok(false)
 }

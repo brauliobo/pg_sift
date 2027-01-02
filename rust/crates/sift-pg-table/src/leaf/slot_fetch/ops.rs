@@ -77,39 +77,41 @@ pub extern "C" fn sift_rs_f2_sl_getsome(s: Option<&mut sift_abi::HostSlot>, n: c
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_getsys(s: Option<&mut sift_abi::HostSlot>, a: c_int, isn: Option<&mut bool>) -> usize {
-    let (Some(slot), Some(isn)) = (s, isn) else { return 0 };
-    if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
-        let (val, is_null) = unsafe { crate::common::tbl_pg_val(ptr::null_mut(), || slot_virtual_getsysattr(slot, a)) };
-        *isn = is_null;
-        return val;
-    }
-    *isn = false;
-    let si = slot_inspect(slot);
-    if !si.has_tid {
-        return 0;
-    }
     unsafe {
-        let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
-        crate::common::tbl_pg_val(ss.rel, || {
-            let act = active_snap_state()?;
-            if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
-                let rel = sift_pg_base::pg::OpenRel::locked(si.table_oid)?;
-                let rs = sift_row_sysattr_read(&rel, si.tid, &*act.snap);
-                ss.sys_found = rs.found;
-                ss.sys_xmin = rs.xmin;
-                ss.sys_cmin = rs.cmin;
-                ss.sys_xmax = rs.xmax;
-                ss.sys_cmax = rs.cmax;
-                ss.sys_snap = act.snap.cast();
-                ss.sys_cid = act.cid;
-            }
-            Ok(match a {
-                MIN_XID_ATT => (if ss.sys_xmin != 0 { ss.sys_xmin } else { FROZEN_XID }) as usize,
-                MIN_CID_ATT => ss.sys_cmin as usize,
-                MAX_XID_ATT => ss.sys_xmax as usize,
-                _ => ss.sys_cmax as usize,
+        let (Some(slot), Some(isn)) = (s, isn) else { return 0 };
+        if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
+            let (val, is_null) = crate::common::tbl_pg_val(ptr::null_mut(), || slot_virtual_getsysattr(slot, a));
+            *isn = is_null;
+            return val;
+        }
+        *isn = false;
+        let si = slot_inspect(slot);
+        if !si.has_tid {
+            return 0;
+        }
+        {
+            let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+            crate::common::tbl_pg_val(ss.rel, || {
+                let act = active_snap_state()?;
+                if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
+                    let rel = sift_pg_base::pg::OpenRel::locked(si.table_oid)?;
+                    let rs = sift_row_sysattr_read(&rel, si.tid, &*act.snap);
+                    ss.sys_found = rs.found;
+                    ss.sys_xmin = rs.xmin;
+                    ss.sys_cmin = rs.cmin;
+                    ss.sys_xmax = rs.xmax;
+                    ss.sys_cmax = rs.cmax;
+                    ss.sys_snap = act.snap.cast();
+                    ss.sys_cid = act.cid;
+                }
+                Ok(match a {
+                    MIN_XID_ATT => (if ss.sys_xmin != 0 { ss.sys_xmin } else { FROZEN_XID }) as usize,
+                    MIN_CID_ATT => ss.sys_cmin as usize,
+                    MAX_XID_ATT => ss.sys_xmax as usize,
+                    _ => ss.sys_cmax as usize,
+                })
             })
-        })
+        }
     }
 }
 #[unsafe(no_mangle)]
@@ -328,7 +330,7 @@ fn try_store_delta_point(
     let store = store.as_ptr();
     unsafe {
         let (mut gm, mut ok) = (ptr::null(), false);
-        (sift_rs_col_delta_scan_point(f.delta.cast(), ptr::from_ref(&loc.entry).cast(), loc.gb, 0, &mut gm, &mut ok))?;
+        sift_rs_col_delta_scan_point(&mut *f.delta.cast(), &loc.entry, &*loc.gb.cast(), 0, &mut gm, &mut ok)?;
         if ok {
             let pm = sift_col_delta_scan_part_map(f.delta.cast::<SiftColDeltaScanRs>().as_ref());
             sift_rs_f2_slot_store(
@@ -349,30 +351,32 @@ pub(crate) fn ft_store_locked_step_try(
     slot: &sift_abi::HostSlot,
     locked: bool,
 ) -> Result<Option<bool>, sift_host::SiftError> {
-    let tid = granule_tid(unsafe { &*loc.gb.cast() }, loc.row)?;
-    let snap = snapshot_any()?;
-    ft_snap(f, snap)?;
-    let cur_cx = unsafe { &*sift_r3_mcxt_current() };
-    if !locked {
-        if try_store_delta_point(f, rel, store, loc, slot, cur_cx)? {
-            return Ok(Some(true));
+    unsafe {
+        let tid = granule_tid(&*loc.gb.cast(), loc.row)?;
+        let snap = snapshot_any()?;
+        ft_snap(f, snap)?;
+        let cur_cx = &*sift_r3_mcxt_current();
+        if !locked {
+            if try_store_delta_point(f, rel, store, loc, slot, cur_cx)? {
+                return Ok(Some(true));
+            }
+            crate::leaf::check_interrupts()?;
+            let v = sift_vis_f2_manifest_now(rel.as_ptr());
+            if let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? {
+                hold_location(&now)?;
+                sift_f2_gbuf_unhold(&*loc.gb.cast());
+                *loc = now;
+            } else if entry_current_inner(rel, ptr::from_ref(&loc.entry).cast(), v, ptr::null_mut())? {
+                return Ok(Some(false));
+            }
+            return Ok(None);
         }
-        crate::leaf::check_interrupts()?;
-        let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
-        if let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? {
+        with_manifest_publish_shared(rel, || {
+            let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? else { return Ok(Some(false)) };
             hold_location(&now)?;
-            unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
+            sift_f2_gbuf_unhold(&*loc.gb.cast());
             *loc = now;
-        } else if entry_current_inner(rel, ptr::from_ref(&loc.entry).cast(), v, ptr::null_mut())? {
-            return Ok(Some(false));
-        }
-        return Ok(None);
+            Ok(try_store_delta_point(f, rel, store, loc, slot, cur_cx)?.then_some(true))
+        })
     }
-    with_manifest_publish_shared(rel, || {
-        let Some(now) = crate::leaf::cache::locate_cached(rel, store, tid)? else { return Ok(Some(false)) };
-        hold_location(&now)?;
-        unsafe { sift_f2_gbuf_unhold(&*loc.gb.cast()) };
-        *loc = now;
-        Ok(try_store_delta_point(f, rel, store, loc, slot, cur_cx)?.then_some(true))
-    })
 }

@@ -275,35 +275,37 @@ fn compact_planned(
     horizon: u64,
     left: &mut u64,
 ) -> Result<(), PgError> {
-    let Some(entry) = table.entry(candidate)? else { return Ok(()) };
-    let (parts, cut) = (table.parts(&entry)?, table.cut()?);
-    let budget = maintenance_memory(4).min(output_budget()?);
-    let mut count = 0;
-    let known = if before.is_empty() { ptr::null() } else { before.as_ptr() };
-    // SAFETY: both lists and the cut outlive the call.
-    let groups = guard(|| unsafe {
-        sift_compact_plan_rewrites_cut(
-            parts.as_ptr().cast(),
-            parts.len() as c_int,
-            known.cast(),
-            before.len() as c_int,
-            budget,
-            &raw const cut,
-            &raw mut count,
-        )
-    })?;
-    // SAFETY: the plan has `count` groups, and stays until its memory context is reset.
-    for group in unsafe { opt_slice(groups.cast_const(), count.max(0) as usize) } {
-        // SAFETY: a group lists as many parts as it tells.
-        let gens = unsafe { opt_slice(group.gens.cast_const(), group.n.max(0) as usize) };
-        if *left == 0 || !can_rewrite(group.output_bytes, gens.len())? {
-            break;
+    unsafe {
+        let Some(entry) = table.entry(candidate)? else { return Ok(()) };
+        let (parts, cut) = (table.parts(&entry)?, table.cut()?);
+        let budget = maintenance_memory(4).min(output_budget()?);
+        let mut count = 0;
+        let known = if before.is_empty() { ptr::null() } else { before.as_ptr() };
+        // SAFETY: both lists and the cut outlive the call.
+        let groups = guard(|| {
+            sift_compact_plan_rewrites_cut(
+                parts.as_ptr().cast(),
+                parts.len() as c_int,
+                known.cast(),
+                before.len() as c_int,
+                budget,
+                &raw const cut,
+                &raw mut count,
+            )
+        })?;
+        // SAFETY: the plan has `count` groups, and stays until its memory context is reset.
+        for group in opt_slice(groups.cast_const(), count.max(0) as usize) {
+            // SAFETY: a group lists as many parts as it tells.
+            let gens = opt_slice(group.gens.cast_const(), group.n.max(0) as usize);
+            if *left == 0 || !can_rewrite(group.output_bytes, gens.len())? {
+                break;
+            }
+            check_interrupts()?;
+            let merge = PartMerge { join: group.join, keep_level: group.keep_level, dead };
+            *left = left.saturating_sub(compact_group(table, &entry, gens, merge, horizon)?);
         }
-        check_interrupts()?;
-        let merge = PartMerge { join: group.join, keep_level: group.keep_level, dead };
-        *left = left.saturating_sub(compact_group(table, &entry, gens, merge, horizon)?);
+        Ok(())
     }
-    Ok(())
 }
 
 /// Why column updates had to stay beside their parts.

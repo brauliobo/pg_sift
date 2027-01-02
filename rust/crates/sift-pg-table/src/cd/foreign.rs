@@ -217,9 +217,8 @@ sift_pg_base::pg_backend_local! {
     static FOREIGN_HOST: Cell<Option<CForeignHostOps>> = const { Cell::new(None) };
     static FOREIGN: RefCell<ForeignCache> = RefCell::new(ForeignCache::default());
 }
-pub unsafe fn sift_rs_foreign_set_host_ops(ops: *const CForeignHostOps) {
-    let val = unsafe { ops.as_ref() }.copied();
-    FOREIGN_HOST.with(|c| c.set(val));
+pub fn sift_rs_foreign_set_host_ops(ops: Option<&CForeignHostOps>) {
+    FOREIGN_HOST.with(|c| c.set(ops.copied()));
 }
 pub fn sift_col_delta_foreign_forget(target: RelFileLocator) {
     let host = FOREIGN_HOST.with(Cell::get);

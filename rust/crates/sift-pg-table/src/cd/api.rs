@@ -39,27 +39,29 @@ pub fn sift_col_delta_compact_stream(
     crate::am::pg_void(None, || sift_rs_col_delta_compact_stream(src, gens, live, hz, fold_limit, freeze, plan));
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_xlog_append(
-    r: *mut c_void,
+pub extern "C" fn sift_col_delta_xlog_append(
+    r: Option<&sift_abi::HostRel>,
     b: c_int,
     db: c_int,
-    bt: *const CSiftColDeltaBatch,
+    bt: Option<&CSiftColDeltaBatch>,
 ) {
-    unsafe { crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_xlog_append(&*r.cast(), b, db, &*bt)) };
+    let (Some(r), Some(bt)) = (r, bt) else { return };
+    unsafe { crate::common::tbl_pg_void(r.as_ptr(), || sift_rs_col_delta_xlog_append(r, b, db, bt)) };
 }
-pub unsafe fn sift_cddir_xlog_append(
-    r: *mut c_void,
+pub fn sift_cddir_xlog_append(
+    r: &sift_abi::HostRel,
     bufs: (c_int, c_int),
-    rec: *const CSiftXlCddirAppend,
-    nh: *const CSiftXlCddirNewHdr,
-    e: *const c_void,
-    cov_slice: (*const c_void, u32),
+    rec: &CSiftXlCddirAppend,
+    nh: Option<&CSiftXlCddirNewHdr>,
+    entries: &[CSiftColDeltaDirEntry],
+    cov: &[CSiftCdCoverage],
 ) {
     unsafe {
-        crate::common::tbl_pg_void(r.cast(), || {
+        crate::common::tbl_pg_void(r.as_ptr(), || {
             use sift_pg_base::pg::borrow::PgRef;
-            let (e, cov) = (PgRef::from_raw(e.cast_mut().cast()), PgRef::from_raw(cov_slice.0.cast_mut().cast()));
-            sift_rs_cddir_xlog_append(&*r.cast(), bufs, &*rec, nh.as_ref(), e, (cov, cov_slice.1))
+            let e = PgRef::from_raw(entries.as_ptr().cast_mut().cast());
+            let cov_ref = PgRef::from_raw(cov.as_ptr().cast_mut().cast());
+            sift_rs_cddir_xlog_append(r, bufs, rec, nh, e, (cov_ref, cov.len() as u32))
         })
     };
 }
@@ -168,15 +170,10 @@ pub unsafe extern "C" fn sift_rs_cdview_append(
     unsafe {
         let append = || {
             let mut at = 0;
-            if let Some(tail) = tv.cast::<crate::types::CSiftPartTailView>().as_ref() {
-                at = sift_rs_par_cdview_append(
-                    s.cast(),
-                    tail.cd_entries.cast(),
-                    tail.ncd_entries,
-                    tail.cd_cov.cast(),
-                    tail.ncd_cov,
-                    tail.cd_cov_complete,
-                )?;
+            if let (Some(s), Some(tail)) = (s.as_mut(), tv.cast::<crate::types::CSiftPartTailView>().as_ref()) {
+                let entries = sift_pg_base::guard::opt_slice(tail.cd_entries.cast(), tail.ncd_entries.max(0) as usize);
+                let cov = sift_pg_base::guard::opt_slice(tail.cd_cov.cast(), tail.ncd_cov as usize);
+                at = sift_rs_par_cdview_append(s, entries, cov, tail.cd_cov_complete)?;
             }
             sift_pg_base::guard::write_opt(off, at);
             Ok(())

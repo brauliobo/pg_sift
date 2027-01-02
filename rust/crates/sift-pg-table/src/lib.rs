@@ -28,3 +28,14 @@ pub mod types;
 pub mod views;
 pub use ffi_exports as compat;
 mod host_callbacks;
+macro_rules! pg_safe_fns {
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($lt:lifetime),* $(,)? $($g:ident $(: $b:path)?),* $(,)?>)?($($params:tt)*) $(-> $ret:ty)? => $body:expr;)*) => {$(
+        $(#[$meta])*
+        #[inline]
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($lt,)* $($g $(: $b)?),*>)?($($params)*) $(-> $ret)? {
+            unsafe { $body }
+        }
+    )*};
+}
+pub(crate) use pg_safe_fns;

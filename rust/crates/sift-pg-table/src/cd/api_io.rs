@@ -48,8 +48,12 @@ pub unsafe fn sift_col_delta_point(
         crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_point(&*r.cast(), p, tv, v, t, o, c));
     }
 }
-pub unsafe extern "C" fn sift_col_delta_head_mask(d: *mut CSiftColDeltaDiskReader, tv: *const SiftPartTailView) -> u32 {
-    unsafe { crate::common::tbl_pg_val((*d).rel, || sift_rs_col_delta_head_mask(&mut *d, &*tv.cast())) }
+pub extern "C" fn sift_col_delta_head_mask(
+    d: Option<&mut CSiftColDeltaDiskReader>,
+    tv: Option<&SiftPartTailView>,
+) -> u32 {
+    let (Some(d), Some(tv)) = (d, tv) else { return 0 };
+    unsafe { crate::common::tbl_pg_val(d.rel, || sift_rs_col_delta_head_mask(d, &*ptr::from_ref(tv).cast())) }
 }
 pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
     r: *mut sift_abi::HostRel,
