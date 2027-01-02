@@ -218,7 +218,7 @@ pub(crate) fn sort_budget(
         .ok_or_else(|| crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope sort: missing pool budget"))
 }
 
-pub(crate) unsafe fn sift_scsort_init<T: SortRecord>(
+pub(crate) fn sift_scsort_init<T: SortRecord>(
     sr: &mut SiftScopeSortC,
     cx: &HostMemCtx,
     budget: core::ptr::NonNull<SiftScopePoolBudgetC>,

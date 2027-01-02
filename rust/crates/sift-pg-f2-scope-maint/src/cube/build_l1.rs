@@ -34,19 +34,7 @@ fn months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     }
     in_months == rows
 }
-#[inline]
-unsafe fn excl_acc_free(e: &mut *mut crate::f2::cube::abi::KeyExclAccC) {
-    if !e.is_null() {
-        unsafe {
-            let ex = &mut **e;
-            crate::f2::cube::cube::scube_free_inner(&mut ex.all);
-            sift_smonth_free(&mut ex.months);
-            sift_sday_free(&mut ex.days);
-            pfree(*e);
-        }
-        *e = ptr::null_mut();
-    }
-}
+use crate::f2::cube::evict::sbld_excl_free as excl_acc_free;
 struct SbldL1Info {
     shape: SiftScopeShapeC,
     time_leaf: i16,

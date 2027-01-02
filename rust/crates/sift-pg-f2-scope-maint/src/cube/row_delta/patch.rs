@@ -25,7 +25,7 @@ fn with_l2_and_psub(
     };
     on_loaded(p, &mut l2, &mut psub)
 }
-unsafe fn finish_patch_plan(
+fn finish_patch_plan(
     exact_hits: &mut u64,
     old: &SiftScopeMetaC,
     p: &mut SiftCubeKeyPlanC,
@@ -33,7 +33,7 @@ unsafe fn finish_patch_plan(
     psub: &mut Option<PartSubCtx<'_>>,
     gone_fn: Option<DsetGone<'_>>,
     dl: &mut Delta<'_>,
-    patched: *mut SiftKeyNodeRecC,
+    patched: &mut [SiftKeyNodeRecC],
     mut ok: bool,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &[bool; 4],
@@ -55,7 +55,7 @@ unsafe fn finish_patch_plan(
                 status = sift_rs_f2a_scope_repair_l2_from_l1(
                     old,
                     p,
-                    sift_pg_base::guard::opt_slice(patched, (*p.old).l1_count as usize),
+                    patched,
                     l2,
                     &loss[0],
                     time_lost[0],
@@ -77,21 +77,18 @@ unsafe fn finish_patch_plan(
         dl.free_all(keep);
         if !keep {
             sift_scope_sub_state_free(&mut *l2);
-            let l1_count = (*(&*p).old).l1_count as usize;
-            let patched_s = sift_pg_base::guard::opt_slice(patched, l1_count);
-            for i in 0..l1_count {
-                let blk = patched_s[i].block;
-                if !blk.is_null() {
-                    pfree(blk.cast_mut());
+            for pat in patched.iter() {
+                if !pat.block.is_null() {
+                    pfree(pat.block.cast_mut());
                 }
             }
-            pfree(patched);
+            pfree(patched.as_mut_ptr());
             status?;
             return Ok(false);
         }
         sift_scope_keep_l2(&mut *p, &mut *l2)?;
         let pr = &mut *p;
-        pr.patched_nodes = patched;
+        pr.patched_nodes = patched.as_mut_ptr();
         dl.rows.sort_unstable();
         if !dl.rows.is_empty() {
             let taken_p = palloc(dl.rows.len() * size_of::<u64>(), false).cast::<u64>();
@@ -229,6 +226,7 @@ fn run_l1_patch_loop(
                 }
             }
         }
+        let patched_s = sift_pg_base::guard::opt_slice_mut(patched, (*p.old).l1_count as usize);
         if let Err(e) = step_err {
             let fin = finish_patch_plan(
                 exact_hits,
@@ -238,7 +236,7 @@ fn run_l1_patch_loop(
                 psub,
                 gone_fn,
                 dl,
-                patched,
+                patched_s,
                 false,
                 &mut loss,
                 &time_lost,
@@ -254,7 +252,7 @@ fn run_l1_patch_loop(
             psub,
             gone_fn,
             dl,
-            patched,
+            patched_s,
             ok && found == expect_found,
             &mut loss,
             &time_lost,

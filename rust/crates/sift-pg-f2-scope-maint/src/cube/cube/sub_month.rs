@@ -220,9 +220,8 @@ pub fn sift_smonth_free(t: &mut SiftScopeMonthTableC) {
     }
 }
 pub fn sift_smonth_sort(t: &mut SiftScopeMonthTableC) {
-    unsafe {
-        crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.month_id);
-    }
+    let entries = unsafe { sift_pg_base::guard::opt_slice_mut(t.e, t.n as usize) };
+    crate::f2::cube::sort_lazy_table(entries, &mut t.unsorted, &mut t.last, |e| e.month_id);
 }
 pub fn sift_rs_f2a_smonth_get(
     t: &mut SiftScopeMonthTableC,

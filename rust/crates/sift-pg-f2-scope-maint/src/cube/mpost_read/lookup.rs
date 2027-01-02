@@ -303,61 +303,59 @@ pub(super) fn mw_copy_part_verbatim(
         Ok(())
     }
 }
-pub(super) unsafe fn decode_part_to_acc(
+pub(super) fn decode_part_to_acc(
     src: Section<'_>,
     sh: &SiftMemberPostHdrC,
     sp: &SiftMemberPostPartC,
     src_pl: &SiftMpostLayoutC,
-    msrc: *const c_void,
+    msrc: Option<&crate::cube::abi::SiftScopeMergeSrcC>,
     acc: &mut SiftMpostAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_mpost_read(5);
-        if (sp.flags & SIFT_MPOST_PART_COARSE) != 0 {
-            sift_mpost_note_coarse(&mut *acc, sp.part_id, sp.member_lo, sp.member_hi);
-            return Ok(true);
-        }
-        let is_v2 = sh.version == SIFT_MPOST_V2_VER;
-        let mut grans: Vec<u32> = Vec::with_capacity(64);
-        let mut ok = true;
-        for b in 0..sp.block_count {
-            if !ok {
-                break;
-            }
-            let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))?;
-            let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
-            let mut cur = WireCursor::new(&raw[..sb.data_len as usize]);
-            let mut cur_mem = sb.first_member;
-            let res = (|| -> Result<(), sift_host::SiftError> {
-                for i in 0..sb.nmembers {
-                    if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, sp.member_hi) {
-                        ok = false;
-                        return Ok(());
-                    }
-                    let mut ng = 0u32;
-                    if !decode_member_grans(&mut cur, is_v2, sp.ngranules, Some(&mut grans), Some(&mut ng)) || ng == 0 {
-                        ok = false;
-                        return Ok(());
-                    }
-                    for &lg in &grans {
-                        let mut gidx = 0u32;
-                        if !sift_mpost_local_to_global(src_pl, lg, &mut gidx) {
-                            ok = false;
-                            return Ok(());
-                        }
-                        if !msrc.is_null() {
-                            gidx = sift_f2a_mpost_map_gidx(&*msrc.cast(), gidx);
-                        }
-                        sift_rs_f2a_mpost_note(&mut *acc, sp.part_id, cur_mem, gidx)?;
-                    }
-                }
-                if cur.bad || !cur.is_empty() {
-                    ok = false;
-                }
-                Ok(())
-            })();
-            res?;
-        }
-        Ok(ok)
+    sift_f2a_phase_visit_mpost_read(5);
+    if (sp.flags & SIFT_MPOST_PART_COARSE) != 0 {
+        sift_mpost_note_coarse(acc, sp.part_id, sp.member_lo, sp.member_hi);
+        return Ok(true);
     }
+    let is_v2 = sh.version == SIFT_MPOST_V2_VER;
+    let mut grans: Vec<u32> = Vec::with_capacity(64);
+    let mut ok = true;
+    for b in 0..sp.block_count {
+        if !ok {
+            break;
+        }
+        let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))?;
+        let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
+        let mut cur = WireCursor::new(&raw[..sb.data_len as usize]);
+        let mut cur_mem = sb.first_member;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            for i in 0..sb.nmembers {
+                if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, sp.member_hi) {
+                    ok = false;
+                    return Ok(());
+                }
+                let mut ng = 0u32;
+                if !decode_member_grans(&mut cur, is_v2, sp.ngranules, Some(&mut grans), Some(&mut ng)) || ng == 0 {
+                    ok = false;
+                    return Ok(());
+                }
+                for &lg in &grans {
+                    let mut gidx = 0u32;
+                    if !sift_mpost_local_to_global(src_pl, lg, &mut gidx) {
+                        ok = false;
+                        return Ok(());
+                    }
+                    if let Some(msrc) = msrc {
+                        gidx = sift_f2a_mpost_map_gidx(msrc, gidx);
+                    }
+                    sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx)?;
+                }
+            }
+            if cur.bad || !cur.is_empty() {
+                ok = false;
+            }
+            Ok(())
+        })();
+        res?;
+    }
+    Ok(ok)
 }

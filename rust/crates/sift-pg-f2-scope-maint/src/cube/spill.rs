@@ -245,7 +245,8 @@ impl<F: Borrow<SpillFile>> Spill<F> {
     /// if it is `owned`.
     pub(crate) unsafe fn adopt(&mut self, prefix: *mut u8, len: u64, cap: u64, owned: bool) -> Result<(), SiftError> {
         (self.prefix, self.prefix_cap, self.owns_prefix) = (prefix, cap, owned);
-        unsafe { self.append_from(prefix, len) }
+        let slice = unsafe { opt_slice(prefix, len as usize) };
+        self.append_from(slice)
     }
     /// # Safety
     /// `prefix` holds the first `len` bytes of the stored spill and outlives this one.
@@ -274,22 +275,21 @@ impl<F: Borrow<SpillFile>> Spill<F> {
             self.disk_len += bytes.len() as u64;
             return Ok(());
         }
-        unsafe { self.append_from(bytes.as_ptr(), bytes.len() as u64) }
+        self.append_from(bytes)
     }
-    unsafe fn append_from(&mut self, mut src: *const u8, mut len: u64) -> Result<(), SiftError> {
+    fn append_from(&mut self, mut src: &[u8]) -> Result<(), SiftError> {
         self.open_file()?;
         if self.pending.is_null() {
             self.pending = self.buffer(self.block as usize)?;
         }
-        self.raw_len += len;
-        while len > 0 {
-            let take = len.min(u64::from(self.block - self.pending_len)) as u32;
+        self.raw_len += src.len() as u64;
+        while !src.is_empty() {
+            let take = src.len().min((self.block - self.pending_len) as usize);
             unsafe {
-                copy_opt(src, self.pending.add(self.pending_len as usize), take as usize);
-                src = src.add(take as usize);
+                copy_opt(src.as_ptr(), self.pending.add(self.pending_len as usize), take);
             }
-            self.pending_len += take;
-            len -= u64::from(take);
+            src = &src[take..];
+            self.pending_len += take as u32;
             if self.pending_len == self.block {
                 self.flush()?;
                 check_interrupts()?;

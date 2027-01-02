@@ -181,11 +181,10 @@ pub(crate) fn sift_rs_f2a_cow_close(arg: ptr::NonNull<CowOverlayState>) {
         sift_pg_base::pg::externs::sift_rs_owned_drop(arg.as_ref().owner);
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
+pub(crate) fn sift_rs_f2a_pck2_overlay_pairmap(
     s: Section<'_>,
-    edits: *mut SiftScopePairMapC,
-    changed: *const i64,
-    nchanged: u32,
+    edits: Option<&mut SiftScopePairMapC>,
+    changed: &[i64],
     hint_nkeys: u32,
     out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
@@ -196,16 +195,13 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         if !st.is_ok() || !ok {
             return st;
         }
-        let mut ch = if nchanged > 0 && !changed.is_null() {
-            sift_pg_base::guard::opt_slice(changed, nchanged as usize).to_vec()
-        } else {
-            Vec::new()
-        };
+        let mut ch = changed.to_vec();
         ch.sort_unstable();
         ch.dedup();
         let mcxt = sift_host_current_mcxt();
-        let repeat = (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(&*edits) });
-        let nkeys = hint_nkeys + if !edits.is_null() { (&*edits).nkeys } else { 0 };
+        let repeat = (h.flags & SIFT_PCK2_MULT) != 0 || edits.as_deref().is_some_and(sift_spm_has_repeat);
+        let nkeys = hint_nkeys + edits.as_deref().map_or(0, |e| e.nkeys);
+        let edits_ptr = edits.map_or(ptr::null_mut(), ptr::from_mut);
         let sec = SiftScopeSectionC::default();
         sec.set(s);
         let state = CowOverlayState {
@@ -213,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             mcxt,
             sec,
             h,
-            edits,
+            edits: edits_ptr,
             changed: ch,
             cached_blk: u64::MAX,
             cblk: CowBlockBuf::new(),

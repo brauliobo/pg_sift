@@ -118,7 +118,7 @@ pub fn sift_rs_f2a_em_begin(
         Ok(core::ptr::NonNull::new_unchecked(a_ptr))
     }
 }
-pub unsafe fn sift_em_share(a: &mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
+pub fn sift_em_share(a: &mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
     a.abort_flag = flag;
     a.shared_hll = hll;
 }

@@ -141,9 +141,8 @@ impl SiftScopeDayTableC {
         self.shape = SiftScopeShapeC::default();
     }
     pub fn sort(&mut self) {
-        unsafe {
-            crate::f2::cube::sort_lazy_table(self.e, self.n, &mut self.unsorted, &mut self.last, |e| e.day_id);
-        }
+        let entries = unsafe { opt_slice_mut(self.e, self.n as usize) };
+        crate::f2::cube::sort_lazy_table(entries, &mut self.unsorted, &mut self.last, |e| e.day_id);
     }
     pub fn widen(&mut self, to: &SiftScopeShapeC) -> Result<(), SiftError> {
         unsafe {

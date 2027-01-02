@@ -37,7 +37,6 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -167,7 +166,7 @@ pub fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(), sift_h
             sift_scpool_attach_budget(&mut b.l1pool, pb);
         }
         if (sp.flags & SIFT_SMETA_CLUSTERED) != 0 {
-            sift_rs_f2a_homes_init(&mut b.homes, sift_pg_base::pg::context(b.run_cx), b.pool_budget.cast::<c_void>())?;
+            sift_rs_f2a_homes_init(&mut b.homes, sift_pg_base::pg::context(b.run_cx), b.pool_budget.as_mut())?;
         }
         if sp.key_shard_id == 0 {
             sift_rs_f2a_mpost_init(

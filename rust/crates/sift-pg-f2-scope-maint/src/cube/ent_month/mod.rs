@@ -220,8 +220,8 @@ fn em_slot_to_cube(
     dst: &mut SiftScopeCubeAccC,
     leaf: &mut [SiftScopeLeafAggC],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_scube_view(dst, a.shape, leaf.as_mut_ptr())?;
+    {
+        sift_rs_f2a_scube_view(dst, a.shape, leaf)?;
         let sh = a.shape;
         let EntityMonthSlot { hdr: h, leaves: el_slice, bins, bin_slots, .. } = EntityMonthSlot::at(a, idx);
         let dr = dst;

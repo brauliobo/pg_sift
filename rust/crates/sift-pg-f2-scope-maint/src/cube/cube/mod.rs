@@ -161,29 +161,25 @@ fn init_group(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), S
     }
     Ok(())
 }
-unsafe fn init_view(
+fn init_view(
     a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
-    leaf: *mut SiftScopeLeafAggC,
+    leaf: &mut [SiftScopeLeafAggC],
 ) -> Result<(), SiftError> {
-    unsafe {
-        init_group(a, shape)?;
-        let cube = &mut *a;
-        cube.null_leaves = SiftMeasMaskC::default();
-        cube.leaf = leaf;
-        let count = usize::from(shape.nmeas);
-        if count > 0 {
-            sift_pg_base::zero::zero_slice(leaf, count);
-            for (m, value) in sift_pg_base::guard::opt_slice_mut(leaf, count).iter_mut().enumerate() {
-                value.zflags = leaf_flags(&shape, m as u32);
-            }
-        }
-        Ok(())
+    init_group(a, shape)?;
+    a.null_leaves = SiftMeasMaskC::default();
+    a.leaf = leaf.as_mut_ptr();
+    for (m, value) in leaf.iter_mut().take(usize::from(shape.nmeas)).enumerate() {
+        *value = sift_pg_base::zero::FromZeros::new_zeroed();
+        value.zflags = leaf_flags(&shape, m as u32);
     }
+    Ok(())
 }
 pub(crate) fn init_cube(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
-    let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
-    unsafe { init_view(a, shape, sift_pg_base::pg::palloc_checked(bytes)?.cast()) }
+    let count = usize::from(shape.nmeas);
+    let bytes = count * size_of::<SiftScopeLeafAggC>();
+    let ptr: *mut SiftScopeLeafAggC = sift_pg_base::pg::palloc_checked(bytes)?.cast();
+    init_view(a, shape, unsafe { sift_pg_base::guard::opt_slice_mut(ptr, count) })
 }
 pub fn sift_rs_f2a_scube_init_group(
     a: &mut SiftScopeCubeAccC,
@@ -191,12 +187,12 @@ pub fn sift_rs_f2a_scube_init_group(
 ) -> Result<(), sift_host::SiftError> {
     init_group(a, shape)
 }
-pub unsafe fn sift_rs_f2a_scube_view(
+pub fn sift_rs_f2a_scube_view(
     a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
-    leaf: *mut SiftScopeLeafAggC,
+    leaf: &mut [SiftScopeLeafAggC],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_view(a, shape, leaf) }
+    init_view(a, shape, leaf)
 }
 pub(crate) fn scube_init_inner(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), sift_host::SiftError> {
     init_cube(a, shape)
@@ -373,9 +369,7 @@ pub(crate) fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
             }
         } else {
             let leaf = ar.leaf;
-            {
-                let _ = scube_view_inner(ar, shape, leaf);
-            }
+            let _ = scube_view_inner(ar, shape, sift_pg_base::guard::opt_slice_mut(leaf, usize::from(shape.nmeas)));
         }
         ar.dim = dims;
         ar.rollup = rollups;

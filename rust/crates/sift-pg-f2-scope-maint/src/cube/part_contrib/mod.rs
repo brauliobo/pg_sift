@@ -174,10 +174,7 @@ pub fn sift_rs_f2a_pcw_init_budget(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
-    w: Option<&mut SiftPartContribWriterC>,
-    borrow_source: *const c_void,
-) {
+pub(crate) fn sift_rs_f2a_pcw_set_borrow_source(w: Option<&mut SiftPartContribWriterC>, borrow_source: *const c_void) {
     unsafe {
         let Some(w) = w else {
             return;

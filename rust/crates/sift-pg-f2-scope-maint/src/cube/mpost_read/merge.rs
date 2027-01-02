@@ -111,17 +111,15 @@ fn decode_meta_part_cached(
     span_buf: &mut Vec<SiftMpostSpanC>,
     acc: &mut SiftMpostAccC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_mpost_read(7);
-        if layout_cache.is_none() {
-            *layout_cache = Some(build_meta_layout_index(crate::f2::cube::views::MetaView::new(m))?);
-        }
-        let Some(ref idx) = *layout_cache else {
-            return Ok(true);
-        };
-        let pl = fill_layout_c(idx, pid, span_buf);
-        decode_part_to_acc(m.member_postings.get(), hdr, part, &pl, ptr::null(), acc)
+    sift_f2a_phase_visit_mpost_read(7);
+    if layout_cache.is_none() {
+        *layout_cache = Some(build_meta_layout_index(crate::f2::cube::views::MetaView::new(m))?);
     }
+    let Some(ref idx) = *layout_cache else {
+        return Ok(true);
+    };
+    let pl = fill_layout_c(idx, pid, span_buf);
+    decode_part_to_acc(m.member_postings.get(), hdr, part, &pl, None, acc)
 }
 
 struct WorkerMpostSrc {
@@ -240,7 +238,14 @@ pub fn sift_rs_f2a_mpost_merge_sources(
                                     continue;
                                 }
                                 let spl = fill_layout_c(&src_layout, sp.part_id, &mut span_buf);
-                                ok = decode_part_to_acc(mr.member_postings.get(), &wk.hdr, sp, &spl, wk.msrc, acc)?;
+                                ok = decode_part_to_acc(
+                                    mr.member_postings.get(),
+                                    &wk.hdr,
+                                    sp,
+                                    &spl,
+                                    wk.msrc.cast::<crate::cube::abi::SiftScopeMergeSrcC>().as_ref(),
+                                    acc,
+                                )?;
                             }
                         }
                         if ok {

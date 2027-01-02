@@ -237,18 +237,16 @@ pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
 pub unsafe fn sift_rs_f2a_scope_build_ring_order(b: &mut crate::cube::abi::RustScopeBuild, order: *const c_void) {
     b.ring_order = order;
 }
-pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
+pub fn sift_rs_f2a_scope_build_seed_strs(
     b: &mut crate::cube::abi::RustScopeBuild,
-    strs: *const *const c_char,
-    lens: *const u32,
-    n: u32,
+    strs: &[*const c_char],
+    lens: Option<&[u32]>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        for (i, &s) in opt_slice(strs, n as usize).iter().enumerate() {
-            let len = if !lens.is_null() {
-                sift_pg_base::guard::opt_slice(lens, n as usize)[i]
-            } else {
-                CStr::from_ptr(s).to_bytes().len() as u32
+        for (i, &s) in strs.iter().enumerate() {
+            let len = match lens {
+                Some(lens) => lens[i],
+                None => CStr::from_ptr(s).to_bytes().len() as u32,
             };
             let _ = sift_sdict_intern(&mut b.dict, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize));
         }
@@ -278,7 +276,11 @@ pub(in crate::cube) fn sift_rs_f2a_scope_build_seed_dict(
         if sp.append_dict_n == 0 {
             return Ok(());
         }
-        sift_rs_f2a_scope_build_seed_strs(b, sp.append_dict, sp.append_dict_len, sp.append_dict_n)
+        sift_rs_f2a_scope_build_seed_strs(
+            b,
+            opt_slice(sp.append_dict, sp.append_dict_n as usize),
+            (!sp.append_dict_len.is_null()).then(|| opt_slice(sp.append_dict_len, sp.append_dict_n as usize)),
+        )
     }
 }
 pub fn sift_rs_f2a_scope_build_set_mask(b: &mut crate::cube::abi::RustScopeBuild, mask: &SiftScopeGranMaskC) {

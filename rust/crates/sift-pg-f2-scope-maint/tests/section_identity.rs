@@ -385,21 +385,19 @@ fn failed_heap_growth_preserves_the_eviction_candidate() {
     let sizes = [10usize, 30, 20, 40];
     let mut heap = SiftMaxHeapC { size: sizes.as_ptr(), ..Default::default() };
     ALLOCATIONS.set(2);
-    unsafe {
-        heap.grow(2).unwrap();
-        heap.set(0);
-        heap.set(1);
-        assert_eq!(heap.top(), 1);
-        let before = (heap.ord, heap.pos, heap.cap);
-        let error = heap.grow(4).unwrap_err();
-        assert_eq!(error.status(), sift_abi::SiftStatus::ErrOom);
-        assert_eq!((heap.ord, heap.pos, heap.cap), before);
-        assert_eq!(heap.top(), 1);
-        heap.remove(1);
-        assert_eq!(heap.top(), 0);
-        heap.release();
-        assert_eq!(heap.top(), u32::MAX);
-    }
+    heap.grow(2).unwrap();
+    heap.set(0);
+    heap.set(1);
+    assert_eq!(heap.top(), 1);
+    let before = (heap.ord, heap.pos, heap.cap);
+    let error = heap.grow(4).unwrap_err();
+    assert_eq!(error.status(), sift_abi::SiftStatus::ErrOom);
+    assert_eq!((heap.ord, heap.pos, heap.cap), before);
+    assert_eq!(heap.top(), 1);
+    heap.remove(1);
+    assert_eq!(heap.top(), 0);
+    heap.release();
+    assert_eq!(heap.top(), u32::MAX);
     BUFFERS.with_borrow_mut(Vec::clear);
 }
 
@@ -408,12 +406,10 @@ fn failed_heap_position_allocation_leaves_no_published_capacity() {
     use sift_pg_f2_scope_maint::cube::abi::SiftMaxHeapC;
     let mut heap = SiftMaxHeapC::default();
     ALLOCATIONS.set(1);
-    unsafe {
-        let error = heap.grow(2).unwrap_err();
-        assert_eq!(error.status(), sift_abi::SiftStatus::ErrOom);
-        assert_eq!((heap.cap, heap.top()), (0, u32::MAX));
-        heap.release();
-    }
+    let error = heap.grow(2).unwrap_err();
+    assert_eq!(error.status(), sift_abi::SiftStatus::ErrOom);
+    assert_eq!((heap.cap, heap.top()), (0, u32::MAX));
+    heap.release();
     BUFFERS.with_borrow_mut(Vec::clear);
 }
 

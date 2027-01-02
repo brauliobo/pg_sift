@@ -259,7 +259,7 @@ pub fn sift_emit_stream_share_room(s: &mut SiftEmitStreamState, room: u64) {
     s.sharing_room = true;
     stream_share_room(s);
 }
-pub unsafe fn sift_emit_stream_set_peak(st: &mut SiftEmitStreamState, root_cx: &HostMemCtx, peak_bytes: *mut u64) {
+pub fn sift_emit_stream_set_peak(st: &mut SiftEmitStreamState, root_cx: &HostMemCtx, peak_bytes: *mut u64) {
     st.peak_root = root_cx.as_ptr();
     st.peak_bytes = peak_bytes;
 }

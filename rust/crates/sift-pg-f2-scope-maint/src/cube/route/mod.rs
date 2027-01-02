@@ -10,7 +10,6 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::pool::sort::sift_rs_f2a_scsort_put;
 use crate::f2::cube::{align8_u64, palloc_in};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -22,19 +21,22 @@ impl crate::cube::pool::sort::SortRecord for SiftEntRoutePartRecC {
         (self.entity_id, self.home, self.part_gen)
     }
 }
-pub unsafe fn sift_rs_f2a_homes_init(
+pub fn sift_rs_f2a_homes_init(
     s: &mut SiftHomeSetC,
     mcxt: &HostMemCtx,
-    budget: *mut c_void,
+    budget: Option<&mut crate::cube::abi::SiftScopePoolBudgetC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let runs = palloc_in(mcxt, size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS, false).cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
+        let budget = budget
+            .map(core::ptr::NonNull::from)
+            .ok_or_else(|| crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope sort: missing budget"))?;
         crate::f2::cube::pool::sort::sift_scsort_init::<SiftEntRoutePartRecC>(
             &mut *sr.parts.as_mut_ptr().cast(),
             mcxt,
-            crate::cube::pool::sort::sort_budget(budget.cast())?,
+            budget,
             false,
         );
         Ok(())

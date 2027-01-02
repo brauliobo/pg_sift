@@ -402,7 +402,7 @@ pub fn sift_rs_f2a_par_stitch_members(out: &mut dyn ScopeOut, ctx: &ParStitchCtx
         eo.finish()
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
+pub(crate) fn sift_rs_f2a_scope_par_merge_finish(
     job: &SiftScopeMergeJobC,
     plan: &mut SiftScopeParMergePlanC,
     fs: *mut c_void,

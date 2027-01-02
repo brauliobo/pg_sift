@@ -156,50 +156,42 @@ pub(in crate::cube) fn scope_slice_at(
         mr.l0.get().read(mr.slices_off + u64::from(i) * esz).map(|v| *out = v)
     }
 }
-unsafe fn bytes_dup(src: *const u8, len: usize) -> *mut u8 {
-    unsafe {
-        sift_f2a_phase_visit_refresh(0);
-        let dst = palloc(len.max(1), false);
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, len);
-        }
-        dst
+fn dup_typed<T: Copy>(src: &[T]) -> *mut T {
+    sift_f2a_phase_visit_refresh(0);
+    let len = size_of_val(src);
+    let dst = palloc(len.max(1), false).cast::<T>();
+    if !src.is_empty() {
+        unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().cast::<u8>(), dst.cast::<u8>(), len) };
     }
-}
-unsafe fn dup_typed<T>(src: *const T, n: usize) -> *mut T {
-    unsafe { bytes_dup(src.cast(), n * size_of::<T>()).cast::<T>() }
+    dst
 }
 fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
     unsafe {
         sift_f2a_phase_visit_refresh(1);
         let l1c = (&*p.old).l1_count as usize;
         if !p.dirty_node.is_null() {
-            p.dirty_node = dup_typed(p.dirty_node, l1c);
+            p.dirty_node = dup_typed(sift_pg_base::guard::opt_slice(p.dirty_node, l1c));
         }
         if !p.dirty_refs.is_null() {
-            p.dirty_refs = dup_typed(p.dirty_refs, l1c);
+            p.dirty_refs = dup_typed(sift_pg_base::guard::opt_slice(p.dirty_refs, l1c));
         }
         if !p.rebuilt_parts.is_null() {
-            p.rebuilt_parts = dup_typed(p.rebuilt_parts, p.nrebuilt_parts as usize);
+            p.rebuilt_parts = dup_typed(sift_pg_base::guard::opt_slice(p.rebuilt_parts, p.nrebuilt_parts as usize));
         }
         if !p.patched_pcontrib.is_null() {
             let n = p.npatched_pcontrib as usize;
-            p.patched_pcontrib = dup_typed(p.patched_pcontrib, n);
-            let patched_pcontrib_s = sift_pg_base::guard::opt_slice_mut(p.patched_pcontrib, n);
-            for j in 0..n {
-                let pc = &mut patched_pcontrib_s[j];
+            p.patched_pcontrib = dup_typed(sift_pg_base::guard::opt_slice(p.patched_pcontrib, n));
+            for pc in sift_pg_base::guard::opt_slice_mut(p.patched_pcontrib, n) {
                 if !pc.bytes.is_null() {
-                    pc.bytes = dup_typed(pc.bytes, pc.len as usize);
+                    pc.bytes = dup_typed(sift_pg_base::guard::opt_slice(pc.bytes, pc.len as usize));
                 }
             }
         }
         if !p.patched_nodes.is_null() {
-            p.patched_nodes = dup_typed(p.patched_nodes, l1c);
-            let patched_nodes_s = sift_pg_base::guard::opt_slice_mut(p.patched_nodes, l1c);
-            for j in 0..l1c {
-                let pn = &mut patched_nodes_s[j];
+            p.patched_nodes = dup_typed(sift_pg_base::guard::opt_slice(p.patched_nodes, l1c));
+            for pn in sift_pg_base::guard::opt_slice_mut(p.patched_nodes, l1c) {
                 if !pn.block.is_null() {
-                    pn.block = dup_typed(pn.block, pn.block_len as usize);
+                    pn.block = dup_typed(sift_pg_base::guard::opt_slice(pn.block, pn.block_len as usize));
                 }
             }
         }

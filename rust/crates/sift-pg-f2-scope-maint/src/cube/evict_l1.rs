@@ -9,8 +9,6 @@ use crate::f2::cube::palloc;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::wire_zig;
 use core::ffi::c_char;
-use core::mem::size_of;
-use core::ptr;
 use sift_pg_base::pg::PgBytes;
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 const L1_PUSH_STACK_BYTES: usize = 2048;
@@ -51,9 +49,19 @@ impl<'a> StackRowBuf<'a> {
         Ok(())
     }
     #[inline]
-    fn push_pod<T: Copy>(&mut self, v: &T) -> Result<(), sift_host::SiftError> {
-        let bytes = unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(v).cast::<u8>(), size_of::<T>()) };
-        self.push_bytes(bytes)
+    fn push_mask(&mut self, v: crate::f2::cube::abi::SiftMeasMaskC) -> Result<(), sift_host::SiftError> {
+        for word in v.w {
+            self.push_bytes(&word.to_ne_bytes())?;
+        }
+        Ok(())
+    }
+    #[inline]
+    fn push_u32(&mut self, v: u32) -> Result<(), sift_host::SiftError> {
+        self.push_bytes(&v.to_ne_bytes())
+    }
+    #[inline]
+    fn push_i64(&mut self, v: i64) -> Result<(), sift_host::SiftError> {
+        self.push_bytes(&v.to_ne_bytes())
     }
     #[inline]
     fn push_var(&mut self, mut v: u64) -> Result<(), sift_host::SiftError> {
@@ -155,12 +163,12 @@ pub(in crate::cube) fn sift_rs_f2a_sbld_l1_push_rows(
             }
             let hdr_flags: u32 =
                 u32::from(dim_mask) | (u32::from((if has_t { 1u16 } else { 0u16 }) | dset_flags) << 16);
-            sbuf.push_pod(&valid_mask)?;
-            sbuf.push_pod(&skip_mask)?;
-            sbuf.push_pod(&hdr_flags)?;
+            sbuf.push_mask(valid_mask)?;
+            sbuf.push_mask(skip_mask)?;
+            sbuf.push_u32(hdr_flags)?;
             if has_t {
                 let t = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
-                sbuf.push_pod(&t)?;
+                sbuf.push_i64(t)?;
                 if ht {
                     sift_rs_f2a_mmap_add(&mut k.mmap, scope_month_of(t), k.narrivals)?;
                 }
@@ -175,7 +183,7 @@ pub(in crate::cube) fn sift_rs_f2a_sbld_l1_push_rows(
             for m in 0..u32::from(sh.nmeas) {
                 if mm_test(valid_mask, m) {
                     let val = *rr.meas[m as usize].add(ri);
-                    sbuf.push_pod(&val)?;
+                    sbuf.push_i64(val)?;
                 }
             }
             for d in 0..u32::from(sh.ndsets) {

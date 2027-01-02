@@ -19,7 +19,11 @@ pub(crate) unsafe fn sift_scope_build_seed_strs(
     lens: *const u32,
     n: u32,
 ) {
-    unsafe { rs_void(|| crate::f2::cube::build::sift_rs_f2a_scope_build_seed_strs(b, strs, lens, n)) };
+    unsafe {
+        let strs_s = sift_pg_base::guard::opt_slice(strs, n as usize);
+        let lens_s = (!lens.is_null()).then(|| sift_pg_base::guard::opt_slice(lens, n as usize));
+        rs_void(|| crate::f2::cube::build::sift_rs_f2a_scope_build_seed_strs(b, strs_s, lens_s));
+    }
 }
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube as sift_scope_build_set_list_cube;
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -102,7 +106,9 @@ pub(crate) unsafe fn sift_scope_par_merge_worker(
     prefix: *const c_char,
     shm: *mut c_char,
 ) {
-    unsafe { rs_void(|| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_worker(job, plan, fs, prefix, shm)) };
+    unsafe {
+        rs_void(|| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_worker(job, plan, fs, prefix, shm));
+    }
 }
 pub(crate) unsafe fn sift_scope_refresh_combined(
     old: &SiftScopeMetaC,

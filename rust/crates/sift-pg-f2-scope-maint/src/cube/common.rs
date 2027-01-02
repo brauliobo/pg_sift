@@ -87,9 +87,8 @@ pub(crate) fn new_pool_budget(limit: usize, live_cx: &HostMemCtx) -> abi::SiftSc
     abi::SiftScopePoolBudgetC { limit: limit as u64, used: 0, peak: 0, live_cx: live_cx.as_ptr() }
 }
 #[inline]
-pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
-    ptr: *mut T,
-    n: u32,
+pub(crate) fn sort_lazy_table<T, K: Ord>(
+    slice: &mut [T],
     unsorted: &mut bool,
     last: &mut u32,
     key: impl FnMut(&T) -> K,
@@ -97,8 +96,8 @@ pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
     if !*unsorted {
         return;
     }
-    if n > 1 {
-        sift_host::sort::sort_unstable_by_key(unsafe { sift_pg_base::guard::opt_slice_mut(ptr, n as usize) }, key);
+    if slice.len() > 1 {
+        sift_host::sort::sort_unstable_by_key(slice, key);
     }
     *unsorted = false;
     *last = 0;

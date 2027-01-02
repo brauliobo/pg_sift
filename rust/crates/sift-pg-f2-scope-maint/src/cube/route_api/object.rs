@@ -18,28 +18,26 @@ pub(crate) fn sift_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> bool {
 pub(crate) unsafe fn sift_scope_meta_open_range(m: *mut SiftScopeMetaC, obj: Section<'_>, flags: u32) -> bool {
     unsafe { rs_ret(|| sift_rs_f2a_scope_meta_open_range(m, obj, flags)) }
 }
-pub unsafe fn sift_scope_l2_find_ord(
+pub fn sift_scope_l2_find_ord<'a>(
     m: &SiftScopeMetaC,
     scope_key: i64,
-    out: *mut SiftScopeL2RootC,
-    ord_out: *mut u32,
-) -> *const SiftScopeL2RootC {
-    unsafe {
-        let found = rs_ret(|| sift_rs_f2a_scope_l2_find_ord(m, scope_key));
-        sift_pg_base::guard::write_opt(ord_out, found.map_or(u32::MAX, |f| f.0));
-        let Some((_, root)) = found else {
-            return ptr::null();
-        };
-        *out = root;
-        out
+    out: &'a mut SiftScopeL2RootC,
+    ord_out: Option<&mut u32>,
+) -> Option<&'a SiftScopeL2RootC> {
+    let found = rs_ret(|| sift_rs_f2a_scope_l2_find_ord(m, scope_key));
+    if let Some(ord) = ord_out {
+        *ord = found.map_or(u32::MAX, |f| f.0);
     }
+    let (_, root) = found?;
+    *out = root;
+    Some(out)
 }
 pub unsafe extern "C" fn sift_scope_l2_find(
     m: *const SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
 ) -> *const SiftScopeL2RootC {
-    unsafe { sift_scope_l2_find_ord(&*m, scope_key, out, ptr::null_mut()) }
+    unsafe { sift_scope_l2_find_ord(&*m, scope_key, &mut *out, None).map_or(ptr::null(), ptr::from_ref) }
 }
 pub unsafe fn sift_scope_key_refs(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, out: *mut SiftScopeGranRefC) -> u32 {
     unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_key_refs(&*m, &*r, out, &mut *o)) }
