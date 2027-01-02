@@ -138,7 +138,7 @@ extern uint32 sift_crc32c(const void *data, Size len);
 extern void sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id);
 #define SIFT_PART_ID_ANY	UINT32_MAX
 extern void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id);
-#define sift_standby_recycled_attach ((void (*)(void)) sift_vtbl_f2_storage_host_pg[248])
+#define sift_standby_recycled_attach ((void (*)(void)) sift_vtbl_f2_storage_host_pg[247])
 #define SIFT_PAGE_CRC_OFF		8
 extern void sift_page_seal(Page page);
 extern bool sift_page_sum_ok(const Page page);
@@ -147,7 +147,7 @@ extern bool sift_blk_locked_by_me(Buffer buf);
 #define sift_blk_pin ((Buffer (*)(Relation rel, BlockNumber blk)) sift_vtbl_f2_storage_host_pg[2])
 extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
-#define sift_store_open_meta ((const SiftMetaCommon *(*)(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write)) sift_vtbl_f2_storage_host_pg[251])
+#define sift_store_open_meta ((const SiftMetaCommon *(*)(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write)) sift_vtbl_f2_storage_host_pg[250])
 extern void sift_xlog_done(SiftXlog *x);
 #define sift_xlog_catch_release ((void (*)(SiftXlog *x, uint32 holdoff, Buffer extra)) sift_vtbl_f2_storage_host_pg[67])
 typedef struct SiftNewPageLog SiftNewPageLog;
@@ -219,7 +219,7 @@ StaticAssertDecl(offsetof(SiftTierDirPageData, refs) == 32, "SiftTierDirPageData
 StaticAssertDecl(offsetof(SiftTierDirPageData, crc32c) == SIFT_PAGE_CRC_OFF, "the checksum of the page sits where the metadata pages have it");
 #define SIFT_TIERDIR_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftTierDirPageData, refs)) / sizeof(SiftTierPartRef))
 StaticAssertDecl(SIFT_TIERDIR_CAP == 84, "a directory page holds 84 refs");
-#define sift_tier_grace_us ((int64 (*)(void)) sift_vtbl_f2_storage_host_pg[272])
+#define sift_tier_grace_us ((int64 (*)(void)) sift_vtbl_f2_storage_host_pg[271])
 typedef enum SiftIoMode
 {
 	SIFT_IOS_FULL_SEQ,			/* the whole byte range of a part or section: sequential, a ring of its own when it is long */
@@ -775,9 +775,9 @@ typedef struct SiftStructRead
 	uint32 holdoff;
 	struct SiftStructRead *outer;
 } SiftStructRead;
-#define sift_struct_read_begin ((void (*)(Relation rel, SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[254])
-#define sift_struct_read_end ((void (*)(SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[255])
-#define sift_struct_read_meta ((Buffer (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[257])
+#define sift_struct_read_begin ((void (*)(Relation rel, SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[253])
+#define sift_struct_read_end ((void (*)(SiftStructRead *read)) sift_vtbl_f2_storage_host_pg[254])
+#define sift_struct_read_meta ((Buffer (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[256])
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);

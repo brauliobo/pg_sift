@@ -15,7 +15,7 @@ typedef struct SiftVmDirtySet
 	uint64	   *nonempty;
 	bool		all_dirty;
 } SiftVmDirtySet;
-#define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[256])
+#define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[255])
 #ifndef SIFT_S49_STANDALONE
 #include "access/visibilitymapdefs.h"
 #include "storage/bufpage.h"

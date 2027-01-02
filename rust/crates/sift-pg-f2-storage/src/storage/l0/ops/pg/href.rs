@@ -15,7 +15,7 @@ use crate::storage::root::rel::{
     rel::sift_f2_rel,
 };
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -25,36 +25,10 @@ use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_sys::pg;
 use sift_pg_table::rows::HostRow;
 
-/// The rows of a heap that an index refers to, one after the other; `BlHrefCur` in C.
-#[repr(C)]
-struct HeapCursor {
-    _private: core::cell::UnsafeCell<[u8; 0]>,
-}
-
-sift_pg_base::pg_status! {
-    fn sift_href_open(
-        index: *mut HostRel,
-        snap: *mut HostSnap,
-        any: bool,
-        want_att: *const bool,
-        blks: *mut u32,
-        nblks: u32,
-        values: &mut *mut pg::Datum,
-        isnull: &mut *mut bool,
-        out: &mut *mut HeapCursor,
-    );
-    fn sift_href_close(cur: *mut HeapCursor);
-    fn sift_href_fetch(
-        cur: *mut HeapCursor,
-        tid: *const CItemPointerData,
-        frozen: &mut bool,
-        cmin: &mut u32,
-        out: &mut bool,
-    );
-    fn sift_href_fetch_own(cur: *mut HeapCursor, tid: *const CItemPointerData, out: &mut bool);
-    fn sift_href_project(cur: *mut HeapCursor);
-    fn sift_href_reset(cur: *mut HeapCursor);
-}
+use crate::wal_pg::href::{
+    BlHrefCur as HeapCursor, sift_href_close, sift_href_fetch, sift_href_fetch_own, sift_href_open, sift_href_project,
+    sift_href_reset,
+};
 
 /// Which rows a cursor finds.
 #[derive(Copy, Clone)]

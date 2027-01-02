@@ -273,7 +273,7 @@ struct SiftStorePart
 	bool		has_col_delta;
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
-#define sift_store_granule_prune ((SiftStorePrune (*)(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)) sift_vtbl_f2_storage_host_pg[250])
+#define sift_store_granule_prune ((SiftStorePrune (*)(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)) sift_vtbl_f2_storage_host_pg[249])
 #include "agg/engine.h"
 #include "agg/gen/gen.h"
 #include "agg/expr/pg.h"

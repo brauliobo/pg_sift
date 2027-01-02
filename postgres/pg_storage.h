@@ -120,36 +120,6 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
 	SiftL0HotTable hot;
 } SiftL0Table;
 #include "col/f2/cube/int.h"
-#define BL_RMGR_ID 142
-#define BL_XLOG_L0_APPEND 0x50
-typedef struct BlHrefCur {
-	Relation	heap;
-	Snapshot	snap;
-	SnapshotData nonvac;
-	IndexFetchTableData *fetch;
-	TupleTableSlot *slot;
-	IndexInfo  *iinfo;
-	EState	   *estate;
-	Datum	   *values;
-	bool	   *isnull, is_heap, pruned, want_att[INDEX_MAX_KEYS];
-	BlockNumber *blks;
-	uint32		nblks, bpos;
-	ReadStream *stream;
-	Buffer		held;
-	HeapTupleData htup;
-} BlHrefCur;
-extern SiftStatus sift_href_open(Relation index, Snapshot snap, bool any, const bool *want_att, BlockNumber *blks, uint32 nblks, Datum **values, bool **isnull, BlHrefCur **out, SiftErrBuf *err);
-extern SiftStatus sift_href_close(BlHrefCur *c, SiftErrBuf *err);
-extern SiftStatus sift_href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *cmin, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_href_fetch_own(BlHrefCur *c, const ItemPointerData *ctid, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_href_project(BlHrefCur *c, SiftErrBuf *err);
-extern SiftStatus sift_href_reset(BlHrefCur *c, SiftErrBuf *err);
-#ifdef SIFT_TESTING
-extern SiftStatus sift_test_shard_wait(Relation rel, uint64 part_id, uint32 shard, bool second, SiftErrBuf *err);
-extern SiftStatus sift_test_hot_exit(uint64 part_id, SiftErrBuf *err);
-#endif
-extern SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err);
-#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[227])
 #define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[23])
 #define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[22])
 extern SiftStatus sift_hot_chain_ends_try(Page page, OffsetNumber root, HeapTupleHeader *first, HeapTupleHeader *last, SiftErrBuf *err);

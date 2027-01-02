@@ -1,9 +1,9 @@
 use crate::guard::call_host;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::rows::RowKey;
 use sift_f2_l0::staged::PartRange;
 use sift_f2_manifest::SiftPartitionEntry;
@@ -18,17 +18,7 @@ use crate::f2::storage::l0::ops::pg::calls::{L0Event, L0Gate, gate, note, note_f
 use crate::f2::storage::l0::ops::{CXlL0Append, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_HEAP_VALUES, SIFT_STAGE_VALUES};
 use crate::f2::storage::root::rel::meta::maybe_upgrade_24;
 
-sift_pg_base::pg_status! {
-    fn sift_l0_log_append(
-        rel: *mut HostRel,
-        buf: c_int,
-        rec: *const c_void,
-        rec_len: u32,
-        is_new: bool,
-        batch: *const c_char,
-        batch_len: u32,
-    );
-}
+use crate::wal_pg::href::sift_l0_log_append;
 /// Adds `batch` to the slab in `buf` and logs that.
 ///
 /// # Safety

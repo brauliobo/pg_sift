@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<291> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<290> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -228,7 +228,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<291> = sift_pg_ba
     crate::storage::compact::runner::vac::pg_leaves::sift_rs_drop_parts_before as *const (),
     crate::manifest::rt::inspect::sift_rs_f2_preagg_bytes as *const (),
     crate::manifest::rt::io_meta::sift_rs_ios_next_block_cb as *const (),
-    crate::storage::build::bl::sift_rs_l0_apply_page as *const (),
     crate::storage::store::sift_rs_store_att_bump as *const (),
     crate::storage::store::sift_rs_store_idx_bump as *const (),
     crate::storage::store::sift_rs_store_invalidate as *const (),

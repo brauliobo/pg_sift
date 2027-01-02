@@ -5,8 +5,6 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-#[cfg(feature = "testing")]
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta_helpers::xid_fxid_at;
 use sift_f2_manifest::{BoundBytes, SiftPartitionEntry};
 use sift_host::SiftError;
@@ -46,10 +44,7 @@ pub enum L0Gate {
 }
 
 #[cfg(feature = "testing")]
-sift_pg_base::pg_status! {
-    fn sift_test_shard_wait(rel: *mut HostRel, part_id: u64, shard: u32, second: bool);
-    fn sift_test_hot_exit(part_id: u64);
-}
+use crate::wal_pg::href::{sift_test_hot_exit, sift_test_shard_wait};
 
 pub fn note(event: L0Event) {
     sift_l0_note(event as c_int);

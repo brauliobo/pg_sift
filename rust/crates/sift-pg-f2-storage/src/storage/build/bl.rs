@@ -35,7 +35,7 @@ pub(crate) unsafe fn page_mut<'a>(page: *mut c_char) -> &'a mut [u8; BLCKSZ] {
 }
 /// # Safety
 /// `page` is held exclusively, and `batch` has as many bytes as the record says.
-pub unsafe extern "C" fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
+pub unsafe fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
     // SAFETY: as the caller promises; only borrowed and plain values are alive when the error is raised.
     unsafe {
         let rec = &*rec_raw.cast::<CXlL0Append>();

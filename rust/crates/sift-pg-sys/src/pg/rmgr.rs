@@ -1,8 +1,12 @@
-use super::{BlockNumber, Buffer, LWLock, Page, StringInfo, XLogReaderState};
+use super::{
+    BlockNumber, Buffer, EState, GlobalVisState, HeapTuple, ItemPointer, LWLock, List, Page, Relation, Snapshot,
+    StringInfo, TransactionId, TupleTableSlot, XLogReaderState,
+};
 use core::ffi::{c_char, c_int};
 
 pub const DEFAULT_LOCKMETHOD: c_int = 1;
 pub const NUM_AUX_PROCS: c_int = if cfg!(feature = "pg17") { 6 } else { 38 };
+pub const FATAL: c_int = if cfg!(feature = "pg19") { 23 } else { 22 };
 
 unsafe extern "C-unwind" {
     pub fn RegisterCustomRmgr(rmid: u8, rmgr: *const RmgrData);
@@ -15,6 +19,11 @@ unsafe extern "C-unwind" {
     pub static BufferDescriptors: *mut u8;
     #[cfg(feature = "pg19")]
     pub fn BufferIsLockedByMe(buffer: Buffer) -> bool;
+    pub fn GlobalVisTestFor(rel: Relation) -> *mut GlobalVisState;
+    pub fn PredicateLockTID(relation: Relation, tid: ItemPointer, snapshot: Snapshot, tuple_xid: TransactionId);
+    pub fn ExecStoreBufferHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, buffer: Buffer)
+    -> *mut TupleTableSlot;
+    pub fn ExecPrepareExprList(nodes: *mut List, estate: *mut EState) -> *mut List;
 }
 
 #[repr(C)]
