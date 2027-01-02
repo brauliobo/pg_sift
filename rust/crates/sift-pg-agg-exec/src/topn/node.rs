@@ -264,7 +264,7 @@ impl TopNState {
             let resources = if report {
                 let phase = fast_phase(17) as i32;
                 sift_progress_value(phase, 0);
-                sift_progress_finish(if instr { memory.as_ptr() } else { ptr::null_mut() }).cast()
+                sift_progress_finish(if instr { Some(&mut *memory.as_ptr()) } else { None }).cast()
             } else {
                 ptr::null_mut()
             };
@@ -312,9 +312,9 @@ impl CustomNode for TopNState {
             let mut ectx = [0u64; 25];
             // SAFETY: `spec` is owned by this state, and `ectx` lives until `sift_errctx_pop`.
             let started = unsafe {
-                sift_errctx_push(ectx.as_mut_ptr().cast(), self.spec.as_ref().indexoid);
+                sift_errctx_push(&mut *ectx.as_mut_ptr().cast(), self.spec.as_ref().indexoid);
                 let started = self.start(node);
-                sift_errctx_pop(ectx.as_mut_ptr().cast());
+                sift_errctx_pop(&mut *ectx.as_mut_ptr().cast());
                 started
             };
             self.run = Some(started?);

@@ -18,7 +18,7 @@ pub const PLAN_ORDER: PlanOrderHooks = {
             sift_bsort_end: crate::agg::plan::order::bsort::sift_bsort_end,
             sift_bsort_set_bound: |s, bound| {
                 pg_global::result(|| {
-                    bsort_mut(PgRef::from_raw(s.cast()))?.set_bound(bound);
+                    bsort_mut(PgRef::from_raw(core::ptr::from_mut(s).cast()))?.set_bound(bound);
                     Ok(())
                 })
             },
@@ -39,18 +39,12 @@ pub const PLAN_ORDER: PlanOrderHooks = {
                     err,
                 )
             },
-            sift_rs_bsort_finish: |s, err| run_ffi(err, || bsort_mut(PgRef::from_raw(s.cast()))?.finish()),
-            sift_rs_bsort_put_bytes: |s, data, len, err| {
-                run_ffi(err, || {
-                    bsort_mut(PgRef::from_raw(s.cast()))?
-                        .put_bytes(crate::agg::plan::common::c_slice(data, len as usize))
-                })
+            sift_rs_bsort_finish: |s| bsort_mut(PgRef::from_raw(core::ptr::from_mut(s).cast()))?.finish(),
+            sift_rs_bsort_put_bytes: |s, data| {
+                bsort_mut(PgRef::from_raw(core::ptr::from_mut(s).cast()))?.put_bytes(data)
             },
-            sift_rs_bsort_put_raw: |s, key, data, len, err| {
-                run_ffi(err, || {
-                    bsort_mut(PgRef::from_raw(s.cast()))?
-                        .put_raw(key, crate::agg::plan::common::c_slice(data, len as usize))
-                })
+            sift_rs_bsort_put_raw: |s, key, data| {
+                bsort_mut(PgRef::from_raw(core::ptr::from_mut(s).cast()))?.put_raw(key, data)
             },
             sift_bsort_begin_raw: crate::agg::plan::order::bsort_cursor::sift_bsort_begin_raw,
             sift_bsort_begin_tuple: crate::agg::plan::order::bsort_cursor::sift_bsort_begin_tuple,

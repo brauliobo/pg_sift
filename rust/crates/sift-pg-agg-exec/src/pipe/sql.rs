@@ -205,7 +205,7 @@ pub extern "C" fn sift_rs_sql_col_rollup_misses(
             let call = PipeSqlCall::new(fcinfo)?;
             call.materialize()?;
             let mut order = [0i32; STATS_MISSES];
-            let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as i32).max(0) as usize;
+            let n = sift_rs_stats_misses_sorted_order(&mut order).max(0) as usize;
             let mut slug: [c_char; 256] = [0; 256];
             for &idx in order.iter().take(n) {
                 let Some(m) = fetch_miss_row(idx, &mut slug, None) else { continue };

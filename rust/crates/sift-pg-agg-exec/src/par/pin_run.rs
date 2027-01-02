@@ -96,13 +96,13 @@ unsafe extern "C" fn pin_fill_cb(
 unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
     unsafe {
         let r = v.cast::<CSiftAggPinRun>();
-        let f = sift_pin_win_feed((*r).win.cast(), it, it);
+        let f = sift_pin_win_feed(&mut *(*r).win.cast(), it, it);
         (*r).fed += u32::from(f);
         f
     }
 }
 unsafe extern "C" fn pop_rel(v: *mut c_void, it: u32) {
-    unsafe { sift_pin_win_release((*v.cast::<CSiftAggPinRun>()).win.cast(), it) };
+    sift_pin_win_release(unsafe { &mut *(*v.cast::<CSiftAggPinRun>()).win.cast() }, it);
 }
 unsafe extern "C" fn pop_fb(v: *mut c_void, it: u32) {
     unsafe {
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                 Ok(())
             })();
             let win = (*r).win;
-            let end = c_try(|| sift_pin_win_end(win.cast()));
+            let end = c_try(|| sift_pin_win_end(&mut *win.cast()));
             let free_r = c_try(|| pfree(r.cast()));
             body_res.and(end).and(free_r)
         });

@@ -127,11 +127,11 @@ unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
             return false;
         }
         *p.job_of.add(it as usize) = job;
-        sift_pin_win_feed(p.win.cast(), it, job)
+        sift_pin_win_feed(&mut *p.win.cast(), it, job)
     }
 }
 unsafe extern "C" fn op_rel(vp: *mut c_void, it: u32) {
-    unsafe { sift_pin_win_release((*vp.cast::<CSiftAggParScan>()).win.cast(), it) };
+    sift_pin_win_release(unsafe { &mut *(*vp.cast::<CSiftAggParScan>()).win.cast() }, it);
 }
 unsafe extern "C" fn op_fb(vp: *mut c_void, it: u32) {
     unsafe {
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
             })();
             let (win, pcx) = ((*p).win, (*p).cx.cast::<HostMemCtx>());
             let end = c_try(|| {
-                sift_pin_win_end(win.cast());
+                sift_pin_win_end(&mut *win.cast());
                 MemoryContextDelete(pcx);
             });
             body_res.and(end)

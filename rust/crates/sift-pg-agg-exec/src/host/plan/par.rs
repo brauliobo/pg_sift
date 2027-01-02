@@ -38,7 +38,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_coord_size(coord_sizeof: usize, morsel1_sizeof: usize, shm_align: usize, max_chunks: u32, n_workers: core::ffi::c_int) -> usize;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_coord_size_custom(coord_sizeof: usize, morsel1_sizeof: usize, shm_align: usize, max_chunks: u32) -> usize;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_dist_lean_aggs(spec: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_dist_lean_aggs(spec: &crate::abi::spec::CSiftAggSpec) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_mq_size_for(n_workers: core::ffi::c_int) -> usize;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_budget(work_mem_kb: u64, max_alloc_size: u64, nslots: u32, n_ord: core::ffi::c_int, nfuncs: core::ffi::c_int, nargs: core::ffi::c_int, win_val_size: usize, serial_col_bytes: u64, serial_row_out: *mut u64, max_part_out: *mut u64, row_bytes_out: *mut u64, budget_out: *mut u64, target_out: *mut u32);

@@ -360,7 +360,9 @@ pub fn sift_rs_group_fold_rec(
             for j in 0..spec.calls.len() {
                 let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
                 sift_rs_group_acc_of_in(spec.calls.as_ptr().add(j).cast(), &acc[j], &mut inp);
-                let st = sift_rs_group_merge_acc(g, spec.calls.as_ptr().add(j), bulk_slot.add(j), &raw const inp, err);
+                let st = sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_group_merge_acc(g, &*spec.calls.as_ptr().add(j), &mut *bulk_slot.add(j), &inp)
+                });
                 if !st.is_ok() {
                     return st;
                 }
@@ -395,7 +397,7 @@ pub fn sift_rs_group_fold_rec(
                     return st;
                 }
             } else {
-                let st = sift_rs_group_merge_acc(g, a, dst.cast(), &raw const inp, err);
+                let st = sift_pg_base::guard::run_ffi(err, || sift_rs_group_merge_acc(g, &*a, &mut *dst.cast(), &inp));
                 if !st.is_ok() {
                     return st;
                 }

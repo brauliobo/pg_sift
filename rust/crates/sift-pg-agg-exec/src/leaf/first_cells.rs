@@ -321,7 +321,7 @@ pub fn sift_r3_cells_merge_acc(
     dst: &mut Acc,
     src: &Acc,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::guard::call_host(|err| sift_rs_group_merge_acc(g, a, dst, src, err)) }
+    sift_rs_group_merge_acc(g, a, dst, src)
 }
 pub fn sift_r3_cells_fold_row(
     g: &mut CSiftAggGroup,
@@ -330,7 +330,7 @@ pub fn sift_r3_cells_fold_row(
     v: &CSiftVec,
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::guard::call_host(|err| sift_rs_group_fold_row(g, a, acc, v, ptr::null(), r, err)) }
+    sift_rs_group_fold_row(g, a, acc, Some(v), None, r)
 }
 pub fn sift_r3_win_f8_add_slow(is_avg: bool, is_f4: bool, va: f64, vb: f64) -> Result<f64, sift_host::SiftError> {
     let op = 2 * usize::from(is_avg) + usize::from(is_f4);

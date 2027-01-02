@@ -44,21 +44,15 @@ impl<'a> SortedRecords<'a> {
     }
 
     pub fn put(&mut self, record: &[u8]) -> Result<(), SiftError> {
-        let (data, len) = (record.as_ptr(), record.len() as u32);
         // SAFETY: the sort is open and copies the record.
-        unsafe {
-            if self.by_bytes {
-                host_result!(sift_rs_bsort_put_bytes(self.sort, data, len))
-            } else {
-                host_result!(sift_rs_bsort_put_raw(self.sort, 0, data, len))
-            }
-        }
+        let sort = unsafe { &mut *self.sort };
+        if self.by_bytes { sift_rs_bsort_put_bytes(sort, record) } else { sift_rs_bsort_put_raw(sort, 0, record) }
     }
 
     /// Ends the input. The records come back from the smallest on.
     pub fn finish(&mut self) -> Result<(), SiftError> {
         // SAFETY: the sort is open.
-        unsafe { host_result!(sift_rs_bsort_finish(self.sort)) }
+        sift_rs_bsort_finish(unsafe { &mut *self.sort })
     }
 
     pub fn next_record(&mut self) -> Result<Option<&[u8]>, SiftError> {

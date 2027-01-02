@@ -20,7 +20,9 @@ pub const F2: F2Hooks = F2Hooks {
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_pin_win_end: |a0| unsafe { crate::f2::storage::root::scan::pin_slot::sift_pin_win_end(&mut *a0.cast()) },
+    sift_pin_win_end: |a0| unsafe {
+        crate::f2::storage::root::scan::pin_slot::sift_pin_win_end(&mut *core::ptr::from_mut(a0).cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_pin_win_replay: crate::f2::storage::root::scan::pin_slot::sift_pin_win_replay,
     #[cfg(feature = "host-pg")]
@@ -33,7 +35,7 @@ pub const F2: F2Hooks = F2Hooks {
     sift_pin_slot_nrows: crate::f2::storage::root::scan::pin_win::sift_pin_slot_nrows,
     #[cfg(feature = "host-pg")]
     sift_pin_win_feed: |a0, a1, a2| unsafe {
-        crate::f2::storage::root::scan::pin_win::sift_pin_win_feed(a0.cast(), a1, a2)
+        crate::f2::storage::root::scan::pin_win::sift_pin_win_feed(core::ptr::from_mut(a0).cast(), a1, a2)
     },
     #[cfg(feature = "host-pg")]
     sift_pin_win_items: crate::f2::storage::root::scan::pin_win::sift_pin_win_items,
@@ -47,7 +49,7 @@ pub const F2: F2Hooks = F2Hooks {
     sift_pin_win_refused: crate::f2::storage::root::scan::pin_win::sift_pin_win_refused,
     #[cfg(feature = "host-pg")]
     sift_pin_win_release: |a0, a1| unsafe {
-        crate::f2::storage::root::scan::pin_win::sift_pin_win_release(a0.cast(), a1)
+        crate::f2::storage::root::scan::pin_win::sift_pin_win_release(core::ptr::from_mut(a0).cast(), a1)
     },
     #[cfg(feature = "host-pg")]
     sift_pin_win_rows: crate::f2::storage::root::scan::pin_win::sift_pin_win_rows,

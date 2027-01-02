@@ -391,7 +391,7 @@ impl SortedRows {
             if spec.with_ties {
                 self.ties_after = Some(if limit == 0 { 0 } else { bound });
             } else if (0..=i64::from(i32::MAX)).contains(&bound) {
-                sift_bsort_set_bound(self.sort.as_ptr(), bound);
+                sift_bsort_set_bound(&mut *self.sort.as_ptr(), bound);
             }
         }
         Ok(())

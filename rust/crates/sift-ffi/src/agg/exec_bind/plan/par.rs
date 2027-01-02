@@ -222,7 +222,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_coord_size_custom: crate::agg::plan::par::radix::sift_rs_par_coord_size_custom,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_dist_lean_aggs: |a0| unsafe { crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs(&*a0.cast()) },
+    sift_rs_par_dist_lean_aggs: crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs,
     #[cfg(feature = "host-pg")]
     sift_rs_par_mq_size_for: crate::agg::plan::par::radix::sift_rs_par_mq_size_for,
     #[cfg(feature = "host-pg")]

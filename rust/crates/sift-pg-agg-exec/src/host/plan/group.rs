@@ -17,10 +17,10 @@ crate::agg_exec_hooks! {
     [] safe fn sift_rs_du64_create(budget_bytes: u64) -> *mut crate::shared::plan::group_distinct_u64::SiftRsDistinctU64;
     [unsafe extern "C" ] unsafe fn sift_rs_du64_drop(d: *mut core::ffi::c_void);
     [] safe fn sift_rs_du64_iter_next(d: Option<&crate::shared::plan::group_distinct_u64::SiftRsDistinctU64>, cursor: &mut u64) -> Option<u64>;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn group_group_hash(set: *const crate::group::abi::CAggSet, key: *const core::ffi::c_void, klen: u32, nulls: u64) -> u64;
+    #[cfg(feature = "host-pg")] [] safe fn group_group_hash(set: &crate::group::abi::CAggSet, key: &[u8], nulls: u64) -> u64;
     #[cfg(feature = "host-pg")] [] safe fn nan_rule(op_idx: usize) -> sift_abi::float::NanRule;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_group_fold_row(g: *mut crate::group::abi::CSiftAggGroup, a: *const crate::abi::spec::CSiftAggCall, acc: *mut sift_abi::acc::Acc, v: *const crate::shared::exec_abi_vec::CSiftVec, v2: *const crate::shared::exec_abi_vec::CSiftVec, r: u16, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_group_merge_acc(g: *mut crate::group::abi::CSiftAggGroup, a: *const crate::abi::spec::CSiftAggCall, d: *mut sift_abi::acc::Acc, s: *const sift_abi::acc::Acc, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_group_fold_row(g: &mut crate::group::abi::CSiftAggGroup, a: &crate::abi::spec::CSiftAggCall, acc: &mut sift_abi::acc::Acc, v: Option<&crate::shared::exec_abi_vec::CSiftVec>, v2: Option<&crate::shared::exec_abi_vec::CSiftVec>, r: u16) -> Result<(), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_group_merge_acc(g: &mut crate::group::abi::CSiftAggGroup, a: &crate::abi::spec::CSiftAggCall, d: &mut sift_abi::acc::Acc, s: &sift_abi::acc::Acc) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_group_update_set(g: *mut crate::group::abi::CSiftAggGroup, only: core::ffi::c_int, bs: *const crate::abi::vec::CSiftBatchSel, keyvec: *const *mut crate::shared::exec_abi_vec::CSiftVec, argvec: *const *mut crate::shared::exec_abi_vec::CSiftVec, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [] safe fn sift_rs_du64g_add_batch(d: &mut crate::shared::plan::group_du64_grouped::SiftRsDu64G, gids: &[u32], vals: &[u64], stats: Option<&mut sift_planner::distinct_u64::SiftDuStats>) -> Result<u32, sift_host::SiftError>;
     [] safe fn sift_rs_du64g_bytes(d: Option<&crate::shared::plan::group_du64_grouped::SiftRsDu64G>) -> u64;
@@ -57,6 +57,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_rs_stats_miss_get(idx: core::ffi::c_int, rel_out: *mut u32, table_out: *mut u32, fixable_out: *mut bool, index_only_out: *mut bool, scans_out: *mut i64, units_out: *mut i64, slug_buf: *mut core::ffi::c_char, slug_cap: usize, advice_buf: *mut core::ffi::c_char, advice_cap: usize) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_misses_count() -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_misses_reset();
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_rs_stats_misses_sorted_order(order_out: *mut core::ffi::c_int, max_n: core::ffi::c_int) -> core::ffi::c_int;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_misses_sorted_order(order: &mut [core::ffi::c_int]) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_rollup_miss(rel: u32, slug: &str, fixable: bool, scans: i64, units: i64);
 }

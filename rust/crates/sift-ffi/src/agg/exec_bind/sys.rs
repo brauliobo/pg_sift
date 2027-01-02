@@ -13,9 +13,11 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
     #[cfg(feature = "host-pg")]
-    sift_errctx_pop: |a0| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_pop(a0.cast()) },
+    sift_errctx_pop: |a0| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_pop(core::ptr::from_mut(a0).cast()) },
     #[cfg(feature = "host-pg")]
-    sift_errctx_push: |a0, a1| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_push(a0.cast(), a1) },
+    sift_errctx_push: |a0, a1| unsafe {
+        crate::sys::crt::errctx_extlock::sift_errctx_push(core::ptr::from_mut(a0).cast(), a1)
+    },
     #[cfg(feature = "host-pg")]
     #[cfg(feature = "host-pg")]
     #[cfg(feature = "host-pg")]
@@ -71,9 +73,14 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_mem_release_os: crate::sys::crt::memtrack::sift_mem_release_os,
     #[cfg(feature = "host-pg")]
-    sift_mem_used: |a0| unsafe { crate::sys::crt::memtrack::sift_mem_used(a0.cast()) },
+    sift_mem_used: |a0| unsafe { crate::sys::crt::memtrack::sift_mem_used(core::ptr::from_mut(a0).cast()) },
     #[cfg(feature = "host-pg")]
-    sift_progress_finish: |a0| unsafe { crate::sys::crt::progress_ops::sift_progress_finish(a0.cast()).cast() },
+    sift_progress_finish: |a0| unsafe {
+        crate::sys::crt::progress_ops::sift_progress_finish(
+            a0.map_or(core::ptr::null_mut(), |r| core::ptr::from_mut(r).cast()),
+        )
+        .cast()
+    },
     #[cfg(feature = "host-pg")]
     sift_progress_value: crate::sys::crt::progress_ops::sift_progress_value,
     #[cfg(feature = "host-pg")]

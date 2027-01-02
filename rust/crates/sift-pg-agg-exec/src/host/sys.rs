@@ -10,8 +10,8 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_callback(fn_ptr: crate::shared::sys::crt_dispatch::CXactCb, arg: *mut core::ffi::c_void) -> i32;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_xact_touch();
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_pop(ctx: *mut SiftErrCtx);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_errctx_push(ctx: *mut SiftErrCtx, relid: u32);
+    #[cfg(feature = "host-pg")] [] safe fn sift_errctx_pop(ctx: &mut SiftErrCtx);
+    #[cfg(feature = "host-pg")] [] safe fn sift_errctx_push(ctx: &mut SiftErrCtx, relid: u32);
     #[cfg(feature = "host-pg")] [] safe fn gensort_begin(ga: u64, cx: u64, mem_kb: core::ffi::c_int) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: &[*mut sift_abi::acc::Acc]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [] safe fn gensort_each(s: core::ptr::NonNull<core::ffi::c_void>, emit: &mut dyn FnMut(u32,u64,i64)->Result<(),sift_host::SiftError>) -> Result<(), sift_host::SiftError>;
@@ -35,8 +35,8 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_init_slice(t: *mut sift_abi::HostMemTracker, name: *const core::ffi::c_char, cx: *mut sift_abi::HostMemCtx, owns_cx: bool, cls: i32, budget: usize);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_mem_raw_bytes(cls: i32) -> usize;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_mem_release_os(freed_bytes: usize);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_used(t: *mut sift_abi::HostMemTracker) -> usize;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_finish(cx: *mut sift_abi::HostMemCtx) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [] safe fn sift_mem_used(t: &mut sift_abi::HostMemTracker) -> usize;
+    #[cfg(feature = "host-pg")] [] safe fn sift_progress_finish(cx: Option<&mut sift_abi::HostMemCtx>) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_progress_value(id: i32, value: u64);
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_col_nan_numeric() -> usize;

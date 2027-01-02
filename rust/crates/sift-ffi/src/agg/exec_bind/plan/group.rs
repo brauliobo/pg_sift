@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 use crate::agg::plan::group::root;
 use crate::agg::plan::{
-    common::{c_slice, c_slice_mut},
+    common::c_slice,
     group::{distinct_tiered as tiered, distinct_u64 as distinct, du64_grouped as grouped},
 };
 #[cfg(feature = "host-pg")]
@@ -36,29 +36,13 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         sift_rs_du64_drop: crate::agg::plan::group::distinct_u64::sift_rs_du64_drop,
         sift_rs_du64_iter_next: |d, cursor| d.and_then(|d| d.0.iter_next(cursor)),
         #[cfg(feature = "host-pg")]
-        group_group_hash: |a0, a1, a2, a3| {
-            let Some(set) = a0.as_ref() else { return 0 };
-            let len = if set.wide {
-                a2 as usize
-            } else if set.packed {
-                16
-            } else {
-                8
-            };
-            driver::group_group_hash(set, c_slice(a1.cast(), len), a3)
-        },
+        group_group_hash: driver::group_group_hash,
         #[cfg(feature = "host-pg")]
         nan_rule: crate::agg::plan::group::driver::nan_rule,
         #[cfg(feature = "host-pg")]
-        sift_rs_group_fold_row: |g, a, acc, v, v2, row, err| {
-            sift_pg_base::guard::run_ffi(err, || {
-                driver::fold::fold_row_inner(&mut *g, &*a, &mut *acc, v.as_ref(), v2.as_ref(), row)
-            })
-        },
+        sift_rs_group_fold_row: driver::fold::fold_row_inner,
         #[cfg(feature = "host-pg")]
-        sift_rs_group_merge_acc: |g, a, d, b, err| {
-            sift_pg_base::guard::run_ffi(err, || driver::group_merge_acc_run(&mut *g, &*a, &mut *d, &*b))
-        },
+        sift_rs_group_merge_acc: driver::group_merge_acc_run,
         #[cfg(feature = "host-pg")]
         sift_rs_group_update_set: |g, only, bs, keys, args, err| {
             sift_pg_base::guard::run_ffi(err, || {
@@ -200,9 +184,7 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         #[cfg(feature = "host-pg")]
         sift_rs_stats_misses_reset: crate::agg::plan::group::root::sift_rs_stats_misses_reset,
         #[cfg(feature = "host-pg")]
-        sift_rs_stats_misses_sorted_order: |out, n| {
-            root::sift_rs_stats_misses_sorted_order(c_slice_mut(out, n.max(0) as usize))
-        },
+        sift_rs_stats_misses_sorted_order: root::sift_rs_stats_misses_sorted_order,
         #[cfg(feature = "host-pg")]
         sift_rs_stats_rollup_miss: root::sift_rs_stats_rollup_miss,
     }

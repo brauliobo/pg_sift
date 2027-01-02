@@ -78,7 +78,7 @@ pub(crate) fn sets_fold_into_rs(
         if from.nk == 0 {
             let (dsts, srcs) = (opt_slice_mut((*to).plain, naggs), opt_slice(from.plain, naggs));
             for j in 0..naggs {
-                host_result!(sift_rs_group_merge_acc(g, &aggs[j], &mut dsts[j], &srcs[j]))?;
+                sift_rs_group_merge_acc(g, &aggs[j], &mut dsts[j], &srcs[j])?;
             }
             return Ok(());
         }
@@ -107,7 +107,7 @@ pub(crate) fn sets_fold_into_rs(
             };
             let dsts = opt_slice_mut(dst_ptr, naggs);
             for j in 0..naggs {
-                sift_pg_base::host_result!(sift_rs_group_merge_acc(g, &aggs[j], &mut dsts[j], &srcs[j]))?;
+                sift_rs_group_merge_acc(g, &aggs[j], &mut dsts[j], &srcs[j])?;
             }
             n = n.wrapping_add(1);
             if (n & 31) == 0 {
@@ -238,7 +238,7 @@ fn compact_state_fold_rs(
     unsafe {
         let (a_r, v_r) = (input.call, input.vector);
         if v_r.raw().ty() == SVEC_F64 && (a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG) {
-            return host_result!(sift_rs_group_fold_row(g, a_r, state.as_mut_ptr().cast(), v_r.raw(), ptr::null(), r));
+            return sift_rs_group_fold_row(g, a_r, &mut *state.as_mut_ptr().cast(), Some(v_r.raw()), None, r);
         }
         if v_r.is_valid(usize::from(r)) {
             if a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG {
@@ -266,13 +266,11 @@ fn fold_two_word_acc(
     v: VecView<'_>,
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut acc = Acc { n: st_p[0] as i64, v0: st_p[1], v1: 0, aux: 0 };
-        host_result!(sift_rs_group_fold_row(g, a, &raw mut acc, v.raw(), ptr::null(), r))?;
-        st_p[0] = acc.n as u64;
-        st_p[1] = acc.v0;
-        Ok(())
-    }
+    let mut acc = Acc { n: st_p[0] as i64, v0: st_p[1], v1: 0, aux: 0 };
+    sift_rs_group_fold_row(g, a, &mut acc, Some(v.raw()), None, r)?;
+    st_p[0] = acc.n as u64;
+    st_p[1] = acc.v0;
+    Ok(())
 }
 fn compact_gid_fold_rs(
     c: &mut CompactGroups,
@@ -295,7 +293,7 @@ fn compact_gid_fold_rs(
                 }
                 let st_p = &mut c.table.words_mut()[uniq[gid_by_row[usize::from(r)] as usize] + offset..];
                 if float_sum {
-                    host_result!(sift_rs_group_fold_row(g, a, st_p.as_mut_ptr().cast(), v.raw(), ptr::null(), r))?;
+                    sift_rs_group_fold_row(g, a, &mut *st_p.as_mut_ptr().cast(), Some(v.raw()), None, r)?;
                 } else {
                     fold_two_word_acc(g, a, st_p, v, r)?;
                 }
@@ -426,7 +424,7 @@ pub fn sift_rs_group_gid_fold_slice_run(
                     let r = g.sel[k];
                     if group_row_takes(g, a, r) {
                         let acc = crate::group::gid_fold::set_slot_ext(set, g.slots[k]).add(off);
-                        crate::guard::call_host(|__eb| sift_rs_group_fold_row(g, a, acc.cast(), v, v2, r, __eb))?;
+                        sift_rs_group_fold_row(g, a, &mut *acc.cast(), v.as_ref(), v2.as_ref(), r)?;
                     }
                 }
             }

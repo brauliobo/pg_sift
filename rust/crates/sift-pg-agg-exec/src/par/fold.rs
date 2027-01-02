@@ -239,7 +239,14 @@ pub(super) fn park_dist(l: &mut CParLocal, g: &CSiftAggGroup, si: u32, slot: u32
             let b = bytes.cast::<u8>();
             sift_pg_base::guard::copy_opt(b, (&raw mut pl).cast(), 4);
             sift_pg_base::guard::copy_opt(b.add(4), (&raw mut nl).cast(), 8);
-            group_group_hash(set, b.add(12).cast(), pl - 8, nl)
+            let len = if set.wide {
+                (pl - 8) as usize
+            } else if set.packed {
+                16
+            } else {
+                8
+            };
+            group_group_hash(set, crate::guard::opt_slice(b.add(12), len), nl)
         };
         let sz = maxalign(size_of::<CSiftAggRecHdr>() + (len as usize));
         check_record_size(sz)?;
@@ -303,14 +310,14 @@ unsafe fn batch_to_local_inner(
             && e_r.relief.is_some()
             && !sift_mem_fits(
                 sift_agg_par_local_cap(e_r, g.budget) as usize,
-                sift_mem_used((&raw mut g.mt).cast()),
+                sift_mem_used(&mut *(&raw mut g.mt).cast()),
                 batch_growth(g, 1) as usize,
             )
         {
             let relief = sift_pg_base::guard::require_cb(e_r.relief, "relief")?;
             c_try(|| relief(e_r.relief_arg))?;
             l.growth = 0;
-            let held = sift_mem_used((&raw mut g.mt).cast());
+            let held = sift_mem_used(&mut *(&raw mut g.mt).cast());
             let gr = batch_growth(g, u32::from(bs.n_active));
             if !sift_mem_fits(g.budget as usize, held, gr as usize) {
                 if bs.n_active <= 1 {

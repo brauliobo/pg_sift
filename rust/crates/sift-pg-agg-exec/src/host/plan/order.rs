@@ -4,12 +4,12 @@ crate::agg_exec_hooks! {
     plan_order: PlanOrderHooks;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_bytes_cmp(a: *const u8, alen: u32, ak0: u64, b: *const u8, blen: u32, bk0: u64, _arg: *mut core::ffi::c_void) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_end(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_bsort_set_bound(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, bound: i64);
+    #[cfg(feature = "host-pg")] [] safe fn sift_bsort_set_bound(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort, bound: i64);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_spilled_bytes(s: *const crate::shared::plan::order_bsort::CSiftBlockSort) -> u64;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_bsort_begin_raw(parent: *mut core::ffi::c_void, budget: u64, bound: i64, random_access: bool, parallel_safe: bool, cmp: Option<crate::shared::plan::order_bsort::SiftBsRawCmp>, cmp_arg: *mut core::ffi::c_void, out: *mut *mut crate::shared::plan::order_bsort::CSiftBlockSort, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_bsort_finish(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_bsort_put_bytes(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, data: *const u8, len: u32, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_bsort_put_raw(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort, k0: u64, data: *const u8, len: u32, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_finish(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort) -> Result<(), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_put_bytes(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort, data: &[u8]) -> Result<(), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_bsort_put_raw(s: &mut crate::shared::plan::order_bsort::CSiftBlockSort, k0: u64, data: &[u8]) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_begin_raw(parent: *mut sift_abi::HostMemCtx, budget: u64, bound: i64, random_access: bool, parallel_safe: bool, cmp: Option<crate::shared::plan::order_bsort::SiftBsRawCmp>, cmp_arg: *mut core::ffi::c_void) -> *mut crate::shared::plan::order_bsort::CSiftBlockSort;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_begin_tuple(parent: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, nkeys: core::ffi::c_int, attnos: *const i16, sortops: *const u32, collations: *const u32, nulls_first: *const bool, budget: u64, bound: i64, random_access: bool) -> *mut crate::shared::plan::order_bsort::CSiftBlockSort;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_bsort_finish(s: *mut crate::shared::plan::order_bsort::CSiftBlockSort);

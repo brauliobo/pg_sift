@@ -44,15 +44,12 @@ const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
 pub fn sift_agg_par_dist_lean(spec: &CSiftAggSpec) -> bool {
-    unsafe {
-        let sp = spec;
-        for k in &*sp.keys {
-            if sift_agg_key_generic(spec, k) {
-                return false;
-            }
+    for k in &*spec.keys {
+        if sift_agg_key_generic(spec, k) {
+            return false;
         }
-        sift_rs_par_dist_lean_aggs(ptr::from_ref(spec).cast())
     }
+    sift_rs_par_dist_lean_aggs(spec)
 }
 pub fn check_record_size(rlen: usize) -> Result<(), SiftError> {
     if rlen > PG_MAX_ALLOC_SIZE {
@@ -82,7 +79,14 @@ fn pref_hash(set: &CAggSet, prefix: &[u8]) -> u64 {
         let p = prefix.as_ptr();
         let pl = prefix.len() as u32;
         let nl = ptr::read_unaligned(p.cast::<u64>());
-        group_group_hash(set, p.add(8).cast(), pl - 8, nl)
+        let len = if set.wide {
+            (pl - 8) as usize
+        } else if set.packed {
+            16
+        } else {
+            8
+        };
+        group_group_hash(set, crate::guard::opt_slice(p.add(8), len), nl)
     }
 }
 unsafe extern "C" fn fused_sink(arg: *mut c_void, si: u32, fidx: u32, s: *const CSiftAggSlot64, val: u64, mask: u64) {
