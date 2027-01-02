@@ -5,25 +5,19 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 static PWT_GUARD_ABORT_FN: AtomicUsize = AtomicUsize::new(0);
 static PWT_GUARD_HOOKED: AtomicBool = AtomicBool::new(false);
+fn run_guard_abort() {
+    let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
+    if f != 0 {
+        unsafe { (fn_ptr::<unsafe extern "C" fn()>((f as *const u8).cast()))() };
+    }
+}
 unsafe extern "C" fn pwt_guard_xact(ev: c_int, _arg: *mut c_void) {
-    unsafe {
-        if matches!(ev, 0 | 1 | 5 | 6) {
-            let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
-            if f != 0 {
-                let cb: unsafe extern "C" fn() = fn_ptr((f as *const u8).cast());
-                cb();
-            }
-        }
+    if matches!(ev, 0 | 1 | 5 | 6) {
+        run_guard_abort();
     }
 }
 unsafe extern "C" fn pwt_guard_exit(_code: c_int, _arg: usize) {
-    unsafe {
-        let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
-        if f != 0 {
-            let cb: unsafe extern "C" fn() = fn_ptr((f as *const u8).cast());
-            cb();
-        }
-    }
+    run_guard_abort();
 }
 pub fn sift_pwt_guard_hook(cb: Option<unsafe extern "C" fn()>) {
     let addr = cb.map_or(0, |f| f as usize);
@@ -48,7 +42,7 @@ pub fn sift_host_numeric_hash(a: usize) -> Result<u32, sift_host::SiftError> {
     // SAFETY: caller passes a valid PostgreSQL Numeric datum.
     unsafe { c_try(|| DirectFunctionCall1Coll(hash_numeric, 0, a as u64) as u32) }
 }
-pub unsafe extern "C" fn sift_agg_live_register() {
+pub extern "C" fn sift_agg_live_register() {
     use sift_pg_sys::pg::RegisterCustomScanMethods;
     unsafe extern "C" {
         static sift_agg_two_plan_methods: c_void;
@@ -117,25 +111,13 @@ pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, sc
             buf[len + 1] = b[1];
             len += 2;
         };
-        if n == 0 {
-            push_be16(0);
-            push_be16(0);
-            push_be16(if neg { 0x4000u16 as i16 } else { 0 });
-            push_be16(scale as i16);
-        } else {
-            let mut last = 0usize;
-            while raw_d[last] == 0 {
-                last += 1;
-            }
-            let nd = (n - last) as i16;
-            let weight = (n as i32 - 1 - frac) as i16;
-            push_be16(nd);
-            push_be16(weight);
-            push_be16(if neg { 0x4000u16 as i16 } else { 0 });
-            push_be16(scale as i16);
-            for i in (last..n).rev() {
-                push_be16(raw_d[i] as i16);
-            }
+        let last = if n == 0 { 0 } else { (0..n).find(|&i| raw_d[i] != 0).unwrap_or(n) };
+        let (nd, weight) = if n == 0 { (0, 0) } else { ((n - last) as i16, (n as i32 - 1 - frac) as i16) };
+        for v in [nd, weight, if neg { 0x4000u16 as i16 } else { 0 }, scale as i16] {
+            push_be16(v);
+        }
+        for i in (last..n).rev() {
+            push_be16(raw_d[i] as i16);
         }
         let mut wire = sift_abi::ffi::CStringInfoData {
             data: buf.as_mut_ptr().cast(),

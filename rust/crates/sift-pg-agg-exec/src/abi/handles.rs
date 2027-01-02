@@ -204,30 +204,30 @@ pub fn sift_tarena_reset(ar: &mut CSiftTextArena) {
 /* ---- Additional leaf C-ABI entrypoints (split from c_api.rs to stay < 1000 LOC) ---- */
 pub use crate::spill::group::sift_rs_group_dist_bytes as group_dist_bytes;
 pub use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
-pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -> *mut c_void {
+pub extern "C" fn sift_agg_vexpr_dup(cx: Option<&mut HostMemCtx>, q: Option<&u8>) -> *mut c_void {
+    let (Some(cx), Some(q)) = (cx, q) else { return ptr::null_mut() };
     unsafe {
         pwt_pg_entry(|| {
             let bytes = size_of::<crate::abi::agg::CSiftAggVexpr>();
-            let dst = crate::abi::vec::allocate(cx, bytes, 8, false)?;
-            sift_pg_base::guard::copy_opt(q, dst.cast(), bytes);
+            let dst = crate::abi::vec::allocate(ptr::from_mut(cx), bytes, 8, false)?;
+            sift_pg_base::guard::copy_opt(ptr::from_ref(q), dst.cast(), bytes);
             Ok(dst)
         })
         .cast()
     }
 }
-pub unsafe extern "C" fn sift_agg_vexpr_cover(
-    quals: *const SiftAggVexpr,
-    in_p: *const SiftAggInput,
-    b: *const CSiftAggBatch,
+pub extern "C" fn sift_agg_vexpr_cover(
+    quals: Option<&SiftAggVexpr>,
+    in_p: Option<&SiftAggInput>,
+    b: Option<&CSiftAggBatch>,
 ) {
-    let mut zone = ptr::null_mut();
-    let mut lo = 0i64;
-    let mut hi = 0i64;
+    let (Some(quals), Some(in_p), Some(b)) = (quals, in_p, b) else { return };
+    let (mut zone, mut lo, mut hi) = (ptr::null_mut(), 0i64, 0i64);
     unsafe {
         if crate::batch::source::sift_rs_agg_vexpr_ts_bounds(
-            quals.cast(),
-            in_p.cast(),
-            b,
+            ptr::from_ref(quals).cast(),
+            ptr::from_ref(in_p).cast(),
+            ptr::from_ref(b),
             &raw mut zone,
             &raw mut lo,
             &raw mut hi,
@@ -239,19 +239,15 @@ pub unsafe extern "C" fn sift_agg_vexpr_cover(
 pub unsafe extern "C" fn sift_agg_par_admit(sh: *mut c_void, plan_window: usize) -> usize {
     unsafe { pwt_pg_entry(|| crate::par::dsm::admit(&mut *sh.cast(), plan_window)) }
 }
-pub unsafe fn sift_agg_pipe_level_of(
-    p: *mut crate::abi::spec::CSiftAggPipe,
+pub fn sift_agg_pipe_level_of(
+    p: &mut crate::abi::spec::CSiftAggPipe,
     l: c_int,
 ) -> *mut crate::abi::spec::CSiftAggPipeBatch {
-    unsafe {
-        let cur = (*p).lvl[l as usize];
-        if !cur.is_null() {
-            return cur;
-        }
-        crate::common::pg_run(ptr::null_mut(), || {
-            crate::pipe::payload::sift_rs_agg_pipe_level_of(&mut *p, l).map(ptr::from_mut)
-        })
+    let cur = p.lvl[l as usize];
+    if !cur.is_null() {
+        return cur;
     }
+    crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::sift_rs_agg_pipe_level_of(p, l).map(ptr::from_mut))
 }
 /// Adds the cells of a relation to the groups of a pipe.
 ///
@@ -351,6 +347,14 @@ pub fn sift_r3_agv_work_mem_kb() -> c_int {
 pub extern "C" fn sift_host_current_mcxt() -> *mut HostMemCtx {
     unsafe { crate::pg::externs::CurrentMemoryContext }
 }
+macro_rules! alloc_or_err {
+    ($res:expr, $err:expr) => {
+        $res.unwrap_or_else(|e| {
+            crate::guard::write_error($err, &e);
+            ptr::null_mut()
+        })
+    };
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_alloc_huge(
     cx: *mut sift_abi::HostMemCtx,
@@ -359,23 +363,11 @@ pub unsafe extern "C" fn sift_host_alloc_huge(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut u8 {
-    match unsafe { crate::abi::vec::allocate(cx.cast(), bytes, align, zero) } {
-        Ok(p) => p,
-        Err(e) => {
-            unsafe { crate::guard::write_error(err, &e) };
-            ptr::null_mut()
-        }
-    }
+    unsafe { alloc_or_err!(crate::abi::vec::allocate(cx.cast(), bytes, align, zero), err) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_realloc_huge(p: *mut u8, new_bytes: usize, err: *mut SiftErrBuf) -> *mut u8 {
-    match unsafe { crate::abi::vec::resize(p, new_bytes) } {
-        Ok(p) => p,
-        Err(e) => {
-            unsafe { crate::guard::write_error(err, &e) };
-            ptr::null_mut()
-        }
-    }
+    unsafe { alloc_or_err!(crate::abi::vec::resize(p, new_bytes), err) }
 }
 pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
     if typid == sift_abi::pg::NUMERICOID {

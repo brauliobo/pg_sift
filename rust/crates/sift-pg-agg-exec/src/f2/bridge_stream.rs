@@ -123,43 +123,34 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> Result<bool, 
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut F2Scan, put: SiftStreamPutFn) {
+pub extern "C" fn sift_f2_stream_drain(s_raw: Option<&mut F2Scan>, put: SiftStreamPutFn) {
+    let Some(s_raw) = s_raw else { return };
+    let s_raw = ptr::from_mut(s_raw);
     unsafe {
-        let st_p = {
-            let scan = &mut *s_raw.cast::<CF2Scan>();
-            let p = scan.stream;
-            scan.stream = ptr::null_mut();
-            p
+        let st_p = core::mem::replace(&mut (*s_raw.cast::<CF2Scan>()).stream, ptr::null_mut());
+        let Some(st) = st_p.as_ref() else { return };
+        let keys = if st.n == 0 || st.key.is_null() {
+            Vec::new()
+        } else {
+            crate::guard::opt_slice(st.key, st.n as usize).to_vec()
         };
-        if st_p.is_null() {
-            return;
+        if !st.key.is_null() {
+            sift_host_free(st.key);
         }
-        let keys = {
-            let st = &*st_p;
-            let v = if st.n == 0 || st.key.is_null() {
-                Vec::new()
-            } else {
-                crate::guard::opt_slice(st.key, st.n as usize).to_vec()
-            };
-            if !st.key.is_null() {
-                sift_host_free(st.key);
-            }
-            sift_host_free(st_p);
-            v
-        };
+        sift_host_free(st_p);
         for k in keys {
             put(s_raw.cast(), k);
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut F2Scan) {
-    let st_p = unsafe { (*s_raw.cast::<CF2Scan>()).stream };
-    if st_p.is_null() {
-        return;
-    }
+pub extern "C" fn sift_f2_stream_finish(s_raw: Option<&mut F2Scan>) {
+    let Some(s_raw) = s_raw else { return };
     unsafe {
-        let st = &mut *st_p;
-        if st.n > 1 && !st.key.is_null() {
+        let st_p = (*ptr::from_mut(s_raw).cast::<CF2Scan>()).stream;
+        if let Some(st) = st_p.as_mut()
+            && st.n > 1
+            && !st.key.is_null()
+        {
             crate::guard::opt_slice_mut(st.key, st.n as usize).sort_unstable();
         }
     }
