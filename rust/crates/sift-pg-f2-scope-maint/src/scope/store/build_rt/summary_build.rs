@@ -399,7 +399,7 @@ unsafe fn build_all_inner(
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         sift_pg_f2_store_open(Some(rel), &mut store)?;
-        sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr)?;
+        sift_pg_w6b_settled_manifest(rel, &*store.cast(), &mut mr)?;
         let snap = RegisteredSnap::latest()?;
         let nscope = sift_f2s_nscopes(&*store.cast());
         let mut refs: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nscope.max(1) as usize);

@@ -1,12 +1,5 @@
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::c::{sift_host_alloc, sift_host_free};
-use core::ptr;
-pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-pub use sift_f2_scope_store::chunk_planes::ScopePlaneSpan;
-use sift_host::SiftError;
-pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
 pub use crate::f2::consts::SIFT_L1_REL_OFF;
 pub use crate::f2::consts::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_HDR, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_MONTHMAP,
@@ -18,11 +11,18 @@ pub use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
 };
 pub use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF};
+use core::ptr;
 pub use sift_abi::ffi::CRelFileLocator;
+pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
+pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+pub use sift_f2_scope_store::chunk_planes::ScopePlaneSpan;
+pub use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CHUNK_BYTES;
 pub use sift_f2_scope_store::store_common_abi_types::{
     CScopeEmSpan, CScopeNewPart, CSiftScopeEntityMonthEntry, CSiftScopeMemberKey, CSiftScopePartMapEntry,
     SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_META_MAGIC,
 };
+use sift_host::SiftError;
 pub use sift_pg_base::backend_cell::PgBackendRaw;
 #[inline]
 pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {

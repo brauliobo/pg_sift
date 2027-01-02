@@ -45,8 +45,8 @@ pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
-    b: *mut crate::cube::abi::RustScopeBuild,
+pub(crate) fn sift_pg_scan_build_try_preagg(
+    b: &mut crate::cube::abi::RustScopeBuild,
     src: &SiftScopeGranSourceC,
     g: u32,
     ng: u32,
@@ -54,14 +54,14 @@ pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = crate::scope::store::pg::pg_try_copy(|| {
-            crate::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(&mut *b, src, g, ng)
+            crate::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(b, src, g, ng)
         })??;
         Ok(())
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scan_build_on_granule(
-    b: *mut crate::cube::abi::RustScopeBuild,
+pub(crate) fn sift_pg_scan_build_on_granule(
+    b: &mut crate::cube::abi::RustScopeBuild,
     src: &SiftScopeGranSourceC,
     g: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -121,16 +121,14 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_slot_granule_cols(p: &CScopeParts, s: &CScopeSlot, g: u32, want: *const bool, gd_out: *mut CSiftGranuleDesc, rec_out: &mut *mut c_char) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *rec_out = crate::scope::store::slot_rt::sift_f2s_slot_granule_cols(p, s, g, want, &mut *gd_out) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
+pub(crate) fn sift_pg_v3_prebuilt_open(
     rel: &HostRel,
     ord: i32,
-    old: *mut c_void,
+    old: &mut crate::cube::abi::SiftScopeMetaC,
 ) -> Result<bool, sift_host::SiftError> {
     let mut found = false;
     unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            found = crate::scope::store::cur_rt::sift_f2s_prebuilt(rel, ord, &mut *old.cast())
-        })
+        crate::scope::store::pg::pg_try_copy(|| found = crate::scope::store::cur_rt::sift_f2s_prebuilt(rel, ord, old))
     }?;
     Ok(found)
 }

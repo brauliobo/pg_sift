@@ -289,7 +289,7 @@ pub(crate) fn materialize_gone(
                 note_gone(p, false, 0);
                 return Err(e);
             }
-            sift_pg_over_rowset_finish(p, rowset)?;
+            sift_pg_over_rowset_finish(p, &mut *rowset.cast())?;
             p.gone.set(rowset.cast());
         }
         note_gone(p, ok, grans.len() as u32);

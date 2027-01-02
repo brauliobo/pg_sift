@@ -168,7 +168,7 @@ pub(crate) fn sift_pg_probe_preagg_floor(
     Ok(())
 }
 /* ---- Members / Cur / W4 / W6A Orchestration ---- */
-pub(crate) fn sift_pg_key_members_run(
+pub(crate) unsafe fn sift_pg_key_members_run(
     heap: &HostRel,
     index: &HostRel,
     summary: *mut c_void,

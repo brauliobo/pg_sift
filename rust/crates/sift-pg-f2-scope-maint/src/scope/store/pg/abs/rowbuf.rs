@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut gran: crate::shared::CPreaggGran = FromZeros::new_zeroed();
-        sift_pg_w4_preagg_gran_read(Some(rel), pp, cube, g, &mut gran)?;
+        sift_pg_w4_preagg_gran_read(Some(rel), &*pp, cube, g, &mut gran)?;
         *has_cells = gran.ncells != 0;
         for i in 0..gran.ncells {
             let (key0, _, rc, mask) = read_group(cube, pp.cast_mut(), gran.cells, u64::from(i))?;
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     unsafe {
         *ok_out = false;
         let mut pg: crate::shared::CPreaggGran = FromZeros::new_zeroed();
-        sift_pg_w4_preagg_gran_read(Some(rel), pp, cube, g, &mut pg)?;
+        sift_pg_w4_preagg_gran_read(Some(rel), &*pp, cube, g, &mut pg)?;
         if pg.ncells == 1 {
             let (_, grp, rc, _) = read_group(cube, pp.cast(), pg.cells, 0)?;
             let mut ok = true;

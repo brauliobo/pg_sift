@@ -67,18 +67,18 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_derived_ledger_read(
+pub(crate) fn sift_pg_w6a_derived_ledger_read(
     summary: &sift_abi::HostRel,
-    cm: *const SiftColMetaPageData,
-    ledger: *mut SiftDerivedLedger,
+    cm: &SiftColMetaPageData,
+    ledger: &mut SiftDerivedLedger,
     read_all: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_read(
                 summary.as_ptr().cast(),
-                cm.cast(),
-                ledger.cast(),
+                core::ptr::from_ref(cm).cast(),
+                core::ptr::from_mut(ledger).cast(),
                 read_all,
             );
         })

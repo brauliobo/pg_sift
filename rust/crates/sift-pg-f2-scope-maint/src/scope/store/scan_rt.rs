@@ -340,7 +340,7 @@ impl CScopeCursor {
             }
             let mut did_preagg = false;
             if !sp.is_null() && lim > g && !sift_pg_maint_step_lock_waiter() {
-                status = unsafe { sift_pg_scan_build_try_preagg(b, &src, g, lim - g, &mut did_preagg) };
+                status = sift_pg_scan_build_try_preagg(unsafe { &mut *b }, &src, g, lim - g, &mut did_preagg);
                 if status.is_err() {
                     break;
                 }
@@ -379,7 +379,7 @@ impl CScopeCursor {
                 if status.is_err() || sift_pg_maint_step_lock_waiter() {
                     break;
                 }
-                status = unsafe { sift_pg_scan_build_on_granule(b, &src, cur) };
+                status = sift_pg_scan_build_on_granule(unsafe { &mut *b }, &src, cur);
                 if status.is_err() {
                     break;
                 }

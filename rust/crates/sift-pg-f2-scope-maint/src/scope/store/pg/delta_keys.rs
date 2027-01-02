@@ -10,18 +10,18 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_cdi_read_tids(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, dir: *const CSiftGranuleDesc, g: u32, gm: *const CSiftColDeltaGranMap, out: &mut *mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_cdi_read_tids(rel, part, dir.cast(), g, gm) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
+pub(crate) fn sift_pg_w5a_l0_slab_stamp(
     rel: &HostRel,
     part_id: u64,
     head: u32,
-    out: *mut CChainStamp,
+    out: &mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_l0_slab_stamp(rel, part_id, head);
             sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
-                out.cast::<u8>(),
+                ptr::from_mut(out).cast::<u8>(),
                 core::mem::size_of::<CChainStamp>(),
             );
         })

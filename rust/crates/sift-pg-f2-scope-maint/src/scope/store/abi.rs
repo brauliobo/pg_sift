@@ -16,11 +16,10 @@ pub use sift_f2_scope_store::store_abi_types::{
 };
 pub(crate) const SIFT_DERIVED_ASYNC: i32 = 1;
 pub(crate) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
-pub(crate) const SIFT_SCOPE_REFRESH_REBUILD: i32 = 0;
-pub(crate) const SIFT_SCOPE_REFRESH_READY: i32 = 1;
-pub(crate) const SIFT_SCOPE_REFRESH_MORE: i32 = 2;
-pub(crate) const SIFT_SCOPE_REFRESH_DEFERRED: i32 = 3;
-pub(crate) const SIFT_SCOPE_REFRESH_FRONTIER: i32 = 4;
+pub(crate) use sift_f2_scope_store::refresh_exec::{
+    SIFT_SCOPE_REFRESH_DEFERRED, SIFT_SCOPE_REFRESH_FRONTIER, SIFT_SCOPE_REFRESH_MORE, SIFT_SCOPE_REFRESH_READY,
+    SIFT_SCOPE_REFRESH_REBUILD,
+};
 pub(crate) const SIFT_DTRIG_SCOPE_PAIRS: u32 = 4;
 pub(crate) const SIFT_SCOPE_STAGING_SRC_GEN: u64 = u64::MAX - 1;
 pub(crate) use crate::f2::consts::{SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SIFT_SCOPEREF_LIVE};

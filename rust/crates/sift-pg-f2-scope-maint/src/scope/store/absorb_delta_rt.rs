@@ -372,7 +372,7 @@ pub(crate) fn sift_f2b_hook_plan_deltas_unread_run(
     let mut hz = 0u64;
     { sift_pg_horizon_u64(Some(base), &mut hz) }?;
     let mut cfg = CScopeCfgFull::default();
-    unsafe { sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast()) }?;
+    sift_pg_storage_cfg_build(&st, unsafe { &*store }, 0, &mut cfg)?;
     let bloom = unsafe { counted_bloom(&*store, &cfg, meta) };
     let mut a = SiftScopeAbsorbedC::default();
     let rs = unsafe { sift_rs_f2a_scope_absorbed_read((*(&raw const meta.absorbed)).get(), &mut a) };
@@ -384,9 +384,7 @@ pub(crate) fn sift_f2b_hook_plan_deltas_unread_run(
                 break;
             }
             let e = &plan.partitions()[i];
-            unsafe {
-                sift_pg_deltas_unread_part(Some(base), e, plan.manifest_version, a.seen, hz, bloom, &mut unread)
-            }?;
+            sift_pg_deltas_unread_part(Some(base), e, plan.manifest_version, a.seen, hz, bloom, &mut unread)?;
         }
     }
     if !unread && min_absorb > 0 && plan.total_dead > 0 && plan.npartitions() > 0 {

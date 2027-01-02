@@ -64,10 +64,10 @@ pub(crate) struct RowBufWritable {
     pub(crate) nelem: *mut u32,
 }
 /* ---- Absorb / Horizon / DV / Col-Delta Orchestration ---- */
-pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
+pub(crate) fn sift_pg_xid_horizon_settled_batch(
     hz_u64: u64,
-    dg: *const CScopeDvGran,
-    settled_out: *mut bool,
+    g: &CScopeDvGran,
+    settled_out: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
@@ -76,14 +76,12 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
                 &mut hc,
                 sift_pg_core::sys::common::CFullTransactionId { value: hz_u64 },
             );
-            let g = &*dg;
             let xmax = g.xmax.cast::<DvXmaxEntry>();
-            let settled_out_s = sift_pg_base::guard::opt_slice_mut(settled_out, g.ndead.max(0) as usize);
-            for i in 0..g.ndead.max(0) as usize {
-                let settled = xmax.is_null()
+            let n = (g.ndead.max(0) as usize).min(settled_out.len());
+            for (i, dst) in settled_out[..n].iter_mut().enumerate() {
+                *dst = xmax.is_null()
                     || (*xmax.add(i)).xmax == 0
                     || crate::host::sift_xid_horizon_status(&mut hc, (*xmax.add(i)).xmax) == 1;
-                settled_out_s[i] = settled;
             }
         })
     }
@@ -163,9 +161,9 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         st2
     }
 }
-pub(crate) unsafe fn sift_pg_deltas_unread_part(
+pub(crate) fn sift_pg_deltas_unread_part(
     rel: Option<&HostRel>,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     ver: u64,
     seen_u64: u64,
     hz_u64: u64,
@@ -179,14 +177,14 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         crate::scope::store::pg::pg_try_copy(|| {
             crate::host::sift_part_tail_read(
                 rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                e.cast(),
+                core::ptr::from_ref(e).cast(),
                 &raw mut tv,
             );
         })?;
         if !tv.has_col_delta {
             return Ok(());
         }
-        let pid = (*e).part_id as u32;
+        let pid = e.part_id as u32;
         let mut ha_u3: u64 = 0;
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::storage::sift_f2s_pg_col_delta_data_head(
@@ -279,10 +277,10 @@ pub(crate) unsafe fn settled_deltas<'a>(
         Ok(map.map(|m| PartDeltas::new(m.leak())))
     }
 }
-pub(crate) unsafe fn sift_pg_pair_edits_count(
+pub(crate) fn sift_pg_pair_edits_count(
     rel: &HostRel,
     ord: i32,
-    m: *const SiftScopeMetaC,
+    meta: &SiftScopeMetaC,
     snap: &sift_abi::HostSnap,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -292,7 +290,6 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
             let spec = sift_pg_scope_spec_at(rel, ord);
             let nj = sift_pg_scope_njournals(spec.cast()).clamp(0, 3) as usize;
             let mut stamp = [[0u8; 24]; 3];
-            let meta = &*m.cast::<crate::f2::cube::abi::SiftScopeMetaC>();
             for j in 0..nj {
                 stamp[j] = meta.hdr.stamps[j];
             }

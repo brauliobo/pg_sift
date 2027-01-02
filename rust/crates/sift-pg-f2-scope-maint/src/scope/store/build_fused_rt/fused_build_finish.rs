@@ -385,7 +385,7 @@ unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32,
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         sift_pg_f2_store_open(fz.index.cast::<sift_abi::HostRel>().as_ref(), &mut store)?;
-        sift_pg_w6b_settled_manifest(&*fz.index, store.cast(), &mut mr)?;
+        sift_pg_w6b_settled_manifest(&*fz.index, &*store.cast(), &mut mr)?;
         let nscopes = (*fz.h).nscopes;
         let mut held = 0u32;
         for s in 0..nscopes {

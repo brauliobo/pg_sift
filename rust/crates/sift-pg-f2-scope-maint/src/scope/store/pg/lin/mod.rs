@@ -80,39 +80,35 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
 }
 /* ---- Transform Log / Derived Dependents / Subxact ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_transform_to_scope_log(
+pub(crate) fn sift_pg_transform_to_scope_log(
     rel: &HostRel,
-    log: *mut CSiftLineageLog<'_>,
+    log: &mut CSiftLineageLog<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(rel, &mut *log))
-    }
+    *ok_out = false;
+    unsafe { crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(rel, log)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
+pub(crate) fn sift_pg_transform_find_lineage_ref(
     rel: &HostRel,
-    sref: *mut CSiftManifestScopeRef,
+    sref: &mut CSiftManifestScopeRef,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_u1: u64 = 0;
-            unsafe {
-                let st = storage::sift_f2s_pg_col_meta_read_transform_find_lineage_ref(
-                    rel.as_ptr().cast(),
-                    sref.cast(),
-                    &raw mut a_u1,
-                    err,
-                );
-                *found_out = a_u1 != 0;
-                st
-            }
-        })
-    }
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_u1: u64 = 0;
+        unsafe {
+            let st = storage::sift_f2s_pg_col_meta_read_transform_find_lineage_ref(
+                rel.as_ptr().cast(),
+                core::ptr::from_mut(sref).cast(),
+                &raw mut a_u1,
+                err,
+            );
+            *found_out = a_u1 != 0;
+            st
+        }
+    })
 }
-pub(crate) fn sift_pg_transform_prepare_generic(
+pub(crate) unsafe fn sift_pg_transform_prepare_generic(
     rel: &HostRel,
     pid: u64,
     in_p: *const u8,
@@ -186,13 +182,12 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_transform_abort(
+pub(crate) fn sift_pg_transform_abort(
     rel: &HostRel,
-    pr: *mut ScopeLineagePrepared,
+    prep: &mut ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let prep = &mut *pr;
             crate::host::sift_transform_abort(&*rel.as_ptr(), &mut prep.xform);
             prep.active = false;
         })

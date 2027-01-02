@@ -278,7 +278,7 @@ pub(crate) fn sift_f2s_part_preagg(
                     let (mut ppart, mut pp_ptr) = (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
                     sift_pg_w4_preagg_open_part_sec(
                         cand.stored.index.cast::<sift_abi::HostRel>().as_ref(),
-                        (&raw const rs_rec.rec.part).cast(),
+                        &*(&raw const rs_rec.rec.part).cast(),
                         if use_rollup { SEC_PREAGG_ROLLUP } else { SEC_PREAGG },
                         &mut ppart,
                         &mut pp_ptr,
@@ -331,7 +331,7 @@ pub(crate) fn sift_f2s_part_preagg(
                         let mut gran = CPreaggGran::default();
                         sift_pg_w4_preagg_gran_read(
                             cand.stored.index.cast::<sift_abi::HostRel>().as_ref(),
-                            pp_ptr,
+                            pp,
                             cand.cube,
                             g,
                             &mut gran,

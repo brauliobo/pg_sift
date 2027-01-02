@@ -344,8 +344,12 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6b_pace_pay() -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_f2_pace_pay(err) });
     pub(crate) sift_pg_w6a_bridge_shm(create: bool, payload_bytes: usize, payload_out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_maxalign(u64::from(create), payload_bytes as u64, payload_out, err) });
 }
-pub(crate) unsafe fn sift_pg_w4_scope_am_options<O>(rel: &HostRel, out: *mut O) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_w4_scope_am_options<O>(rel: &HostRel, out: &mut O) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_scope_am_options(rel.as_ptr().cast(), out.cast(), err)
+        crate::scope::store::pg::storage::sift_f2s_pg_scope_am_options(
+            rel.as_ptr().cast(),
+            core::ptr::from_mut(out).cast(),
+            err,
+        )
     })
 }

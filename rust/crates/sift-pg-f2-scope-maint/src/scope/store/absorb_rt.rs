@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
                 sift_scope_absorbed_rows(previous.map_or(ptr::null(), ptr::from_ref), s.part_gen, g, &mut na)
             };
             let mut settled = vec![false; dg.ndead.max(1) as usize];
-            let rs = unsafe { sift_pg_xid_horizon_settled_batch(hz, dg_ptr, settled.as_mut_ptr()) };
+            let rs = sift_pg_xid_horizon_settled_batch(hz, unsafe { &*dg_ptr }, &mut settled);
             rs?;
             #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
             let mut inj = false;

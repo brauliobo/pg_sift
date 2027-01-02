@@ -140,7 +140,7 @@ unsafe fn scopes_tier(
             }
             let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut opened = false;
-            sift_pg_scope_object_open(rel, s, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK, &mut opened)?;
+            sift_pg_scope_object_open(rel, s, &mut m, SIFT_SMETA_OPEN_LAZY_TOPK, &mut opened)?;
             if !opened {
                 return Ok(Tier::Urgent);
             }
@@ -148,9 +148,7 @@ unsafe fn scopes_tier(
             let diff = diff_parts(rel.as_ptr(), &m, &mr, true);
             let mut edits = 0u32;
             let counted = diff.and_then(|d| {
-                snap.map_or(Ok(()), |snap| {
-                    sift_pg_pair_edits_count(rel, s, (&raw const m).cast(), &*snap.as_ptr(), &mut edits)
-                })?;
+                snap.map_or(Ok(()), |snap| sift_pg_pair_edits_count(rel, s, &m, &*snap.as_ptr(), &mut edits))?;
                 Ok::<_, sift_host::SiftError>(d)
             });
             let closed = sift_rs_f2a_scope_meta_close(&mut m);

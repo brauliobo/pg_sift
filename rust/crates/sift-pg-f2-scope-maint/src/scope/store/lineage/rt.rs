@@ -128,7 +128,7 @@ pub fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Result<bool
         Ok(parsed)
     }
 }
-pub(crate) fn sift_f2b_hook_lineage_prepare_run(
+pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
     rel: &HostRel,
     pid: u64,
     in_p: *const u8,
@@ -186,7 +186,7 @@ unsafe fn attach_prepared_to_edit(
         SiftStatus::Ok
     })
 }
-pub(crate) fn sift_f2b_hook_lineage_attach_run(
+pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
     rel: &HostRel,
     pid: u64,
     dr: *mut bool,
@@ -222,7 +222,7 @@ pub(crate) fn sift_f2b_hook_lineage_abort_run(
     rel: &HostRel,
     pr: &mut crate::scope::store::pg::lin::ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_transform_abort(rel, core::ptr::from_mut(pr).cast()) }
+    unsafe { sift_pg_transform_abort(rel, &mut *core::ptr::from_mut(pr).cast()) }
 }
 pub(crate) fn lineage_has_folded(
     rel: &HostRel,

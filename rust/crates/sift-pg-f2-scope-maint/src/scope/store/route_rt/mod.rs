@@ -409,7 +409,7 @@ unsafe fn with_slot_pck2_cache(
         }
     }
 }
-pub(super) fn with_scope_meta(
+pub(super) unsafe fn with_scope_meta(
     storage_ptr: &CSiftScopeStorage,
     ord: i32,
     snap: *mut sift_abi::HostSnap,

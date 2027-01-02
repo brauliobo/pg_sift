@@ -575,7 +575,7 @@ pub extern "C" fn sift_rs_scope_hash_options(
     unsafe {
         crate::pg_result(index.as_ptr(), || {
             let mut options = CScopeOptions::default();
-            sift_pg_w4_scope_am_options(index, &raw mut options)?;
+            sift_pg_w4_scope_am_options(index, &mut options)?;
             let pairs = crate::scope::store::pg::sift_scope_am_pairs(index.as_ptr());
             let s = format!(
                 " {} {} {} {} {}",

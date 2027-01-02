@@ -197,7 +197,7 @@ unsafe fn relocate_tail_in_cx(
 
 use self::sift_pg_fsm_meta_move_set as sift_fsm_meta_move_set_wrap;
 
-fn relocate_tail_exec(
+unsafe fn relocate_tail_exec(
     ix: &sift_abi::HostRel,
     prev: &SiftDerivedLedger,
     nx: &mut SiftDerivedLedger,
@@ -292,7 +292,7 @@ fn relocate_tail_exec(
         if wd > 0 {
             let mx = wd.min(SIFT_TAIL_MAX_PIECES) as usize;
             to.resize(mx, CSiftExtent::default());
-            nto = sift_pg_fsm_alloc_below(ix.as_ptr().cast(), wd, cut, to.as_mut_ptr(), mx as i32)?;
+            nto = sift_pg_fsm_alloc_below(ix, wd, cut, &mut to[..mx])?;
             if nto > 0 {
                 sift_pg_uncommitted_track_extents(guard, to.as_ptr(), nto)?;
             }

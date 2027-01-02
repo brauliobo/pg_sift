@@ -84,30 +84,30 @@ pub(crate) unsafe fn sift_pg_decode_cols(
     unsafe { decode_cols_pg(p, s, g, at, n, need, r) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_storage_cfg_build(
-    st: *const CSiftScopeStorage,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub(crate) fn sift_pg_storage_cfg_build(
+    st: &CSiftScopeStorage,
+    store: &sift_pg_table::types::CSiftF2Store,
     ord: i32,
-    cfg: *mut crate::scope::store::cfg::structs::CScopeCfgFull,
+    cfg: &mut crate::scope::store::cfg::structs::CScopeCfgFull,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::open::sift_f2s_storage_cfg(st, store.cast(), ord, cfg.cast());
+            crate::scope::store::open::sift_f2s_storage_cfg(st, ptr::from_ref(store).cast(), ord, cfg);
         })
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scope_object_open(
+pub(crate) fn sift_pg_scope_object_open(
     rel: &HostRel,
     ord: i32,
-    m: *mut c_void,
+    m: &mut crate::f2::cube::abi::SiftScopeMetaC,
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    *ok_out = false;
     unsafe {
-        *ok_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::scope::store::cur_rt::sift_f2s_object(rel, ord, &mut *m.cast(), flags)
+            *ok_out = crate::scope::store::cur_rt::sift_f2s_object(rel, ord, m, flags)
         })
     }
 }
@@ -272,13 +272,13 @@ pub(crate) unsafe fn sift_pg_over_rowset_append_rows<R>(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_over_rowset_finish(
+pub(crate) fn sift_pg_over_rowset_finish(
     p: &crate::scope::store::structs::CScopeParts,
-    rowset: *mut c_void,
+    rowset: &mut crate::scope::store::structs::CScopeRowSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::over::rt::sift_f2s_rowset_finish(p, &mut *rowset.cast());
+            crate::scope::store::over::rt::sift_f2s_rowset_finish(p, rowset);
         })
     }
 }

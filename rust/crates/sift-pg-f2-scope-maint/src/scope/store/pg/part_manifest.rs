@@ -189,51 +189,49 @@ pub(crate) fn sift_pg_manifest_commit_scopes(
         })
     }
 }
-pub(crate) unsafe fn sift_pg_w6b_settled_manifest(
+pub(crate) fn sift_pg_w6b_settled_manifest(
     rel: &HostRel,
-    store: *const CF2Store,
-    out: *mut CManifestRead,
+    store: &CF2Store,
+    out: &mut CManifestRead,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let sp = &raw const (*(store)).spec;
+            let sp = &raw const store.spec;
             let r = crate::host::sift_f2_settled_manifest(&*rel.as_ptr(), &*sp.cast());
             sift_pg_base::guard::copy_opt(
                 (&raw const r).cast::<u8>(),
-                out.cast::<u8>(),
+                core::ptr::from_mut(out).cast::<u8>(),
                 core::mem::size_of::<CManifestRead>(),
             );
         })
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_try_settled_manifest(
+pub(crate) fn sift_pg_w6b_try_settled_manifest(
     rel: &HostRel,
-    store: *const CF2Store,
+    store: &CF2Store,
     budget: u64,
-    out: *mut CManifestRead,
+    out: &mut CManifestRead,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let sp = &raw const (*(store)).spec;
+            let sp = &raw const store.spec;
             let result = crate::host::sift_f2_try_settled_manifest(&*rel.as_ptr(), &*sp.cast(), budget);
             *ok_out = result.is_some();
             if let Some(mr) = result {
-                core::ptr::write(out.cast(), mr);
+                core::ptr::write(core::ptr::from_mut(out).cast(), mr);
             }
         })
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_fsm_alloc_below(
-    rel: *mut HostRel,
+pub(crate) fn sift_pg_fsm_alloc_below(
+    rel: &HostRel,
     want: u64,
     cut: u32,
-    out: *mut CSiftExtent,
-    max_pieces: i32,
+    out: &mut [CSiftExtent],
 ) -> Result<i32, sift_host::SiftError> {
-    let (rel, out) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, max_pieces.max(0) as usize)) };
     Ok(sift_pg_f2_storage::manifest::fsm::rt::alloc_below(rel, want, cut, false, out)? as i32)
 }
 #[inline]
@@ -299,10 +297,14 @@ pub(crate) fn sift_pg_derived_tail_cut(
         crate::f2::preagg::derived_maint_api::tail::sift_derived_tail_cut(ix, hw, cut_out)
     })
 }
-pub(crate) unsafe fn sift_pg_derived_get<L, R>(l: *const L, idx: i32, out: *mut R) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_derived_get<L, R>(l: &L, idx: i32, out: &mut R) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let _ = crate::f2::preagg::derived_ledger_api::sift_derived_get(l.cast(), idx, out.cast());
+            let _ = crate::f2::preagg::derived_ledger_api::sift_derived_get(
+                core::ptr::from_ref(l).cast(),
+                idx,
+                core::ptr::from_mut(out).cast(),
+            );
         })
     }
 }

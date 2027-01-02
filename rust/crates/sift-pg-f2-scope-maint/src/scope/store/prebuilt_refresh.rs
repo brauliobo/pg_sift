@@ -366,7 +366,7 @@ impl super::build_rt::ScopeBuild<'_> {
                 count_rebuilt_refresh();
                 pg_try_copy(|| self.build(false))
             };
-            let found = sift_pg_v3_prebuilt_open(sift_pg_base::pg::held(rel), cfg.ord, (&raw mut old).cast())?;
+            let found = sift_pg_v3_prebuilt_open(sift_pg_base::pg::held(rel), cfg.ord, &mut old)?;
             if !found {
                 return rebuild();
             }

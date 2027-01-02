@@ -202,7 +202,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> 
             let mut got_mr = false;
             if stale > 0 {
                 crate::pg_result(rel, || {
-                    sift_pg_w6b_try_settled_manifest(&*rel, store.cast(), budget, &mut mr, &mut got_mr)
+                    sift_pg_w6b_try_settled_manifest(&*rel, &*store.cast(), budget, &mut mr, &mut got_mr)
                 });
             }
             if stale > 0 && got_mr {

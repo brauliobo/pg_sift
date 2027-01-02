@@ -330,7 +330,9 @@ pub(crate) fn sift_rs_f2b_key_members(
     by_key: bool,
     out: *mut CScopeMemberArrays,
 ) -> Result<(), sift_host::SiftError> {
-    { sift_f2b_hook_key_members_exec(heap, index, summary, ord, snap, km, keys, nkeys, member_type, by_key, out) }
+    unsafe {
+        sift_f2b_hook_key_members_exec(heap, index, summary, ord, snap, km, keys, nkeys, member_type, by_key, out)
+    }
 }
 
 sift_pg_base::from_zeros!(CSiftScopeImpactPlan);
