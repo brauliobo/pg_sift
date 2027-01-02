@@ -156,7 +156,6 @@ unsafe extern "C" {
 }
 #[repr(C)]
 struct R3TwoHashPg {
-    econtext: *mut sift_pg_sys::pg::ExprContext,
     cell_key: *mut *mut sift_pg_sys::pg::ExprState,
     spine_key: *mut *mut sift_pg_sys::pg::ExprState,
     eq: *mut sift_pg_sys::pg::FmgrInfo,
@@ -164,6 +163,7 @@ struct R3TwoHashPg {
     cell_hash: *mut sift_pg_sys::pg::FmgrInfo,
     spine_hash: *mut sift_pg_sys::pg::FmgrInfo,
     match_qual: *mut sift_pg_sys::pg::ExprState,
+    econtext: *mut sift_pg_sys::pg::ExprContext,
 }
 
 macro_rules! th_try {
@@ -433,7 +433,11 @@ pub fn sift_r3_th_save_row_in_rows_cx(
     })
 }
 pub fn sift_r3_th_finish_eval(h: &mut CTwoHash) {
-    unsafe { super::direct::sift_leaf_finish_eval(ptr::from_mut(h).cast()) };
+    th_plain!({
+        sift_pg_sys::pg::MemoryContextReset(h.eval_cx.cast());
+        let p = &*h.pg_keys.cast::<R3TwoHashPg>();
+        sift_pg_sys::pg::MemoryContextReset((*p.econtext).ecxt_per_tuple_memory);
+    });
 }
 pub(crate) fn spine_rows_equal(hash: &CTwoHash, left: &HashRow, right: &HashRow) -> Result<bool, sift_host::SiftError> {
     th_keys_equal(hash, Some(left), right)
@@ -545,7 +549,14 @@ pub fn sift_r3_th_put_cell_pg(h: &mut CTwoHash, cell: &HostSlot) -> Result<(), s
     Ok(())
 }
 pub fn sift_r3_th_close_pg(h: &mut CTwoHash) {
-    unsafe { super::direct::sift_leaf_close_hash(ptr::from_mut(h).cast()) };
+    th_plain!({
+        sift_pg_sys::pg::ExecDropSingleTupleTableSlot(h.slot.cast());
+        let p = &*h.pg_keys.cast::<R3TwoHashPg>();
+        sift_pg_sys::pg::MemoryContextReset((*p.econtext).ecxt_per_tuple_memory);
+        sift_pg_sys::pg::MemoryContextDelete(h.rows_cx.cast());
+        sift_pg_sys::pg::MemoryContextDelete(h.eval_cx.cast());
+        sift_pg_sys::pg::MemoryContextDelete(h.probe_cx.cast());
+    });
 }
 pub fn sift_r3_th_spill_level_part(hash: u64, level: u32, nparts: u32) -> u32 {
     let mixed = if level == 0 {

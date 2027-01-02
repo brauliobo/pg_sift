@@ -15,8 +15,6 @@ unsafe extern "C" {
     pub(crate) fn sift_leaf_reset_row(ps: *mut u8);
     pub(crate) fn sift_leaf_first_free(ps: *mut u8);
     pub(crate) fn sift_leaf_source_close(source: *mut u8);
-    pub(super) fn sift_leaf_finish_eval(h: *mut u8);
-    pub(super) fn sift_leaf_close_hash(h: *mut u8);
     pub(super) fn sift_leaf_hash_slot(h: *mut u8, tup: *mut u8) -> *mut u8;
     pub(super) fn sift_leaf_install(set: *mut u8);
     pub(crate) fn sift_leaf_text(datum: u64, ptr: *mut *const u8, len: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;

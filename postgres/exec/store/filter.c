@@ -548,17 +548,6 @@ void sift_leaf_first_free(FirstPgState *ps) {
 	pfree(ps);
 }
 void sift_leaf_source_close(SiftAggSource *s) { s->close(s); }
-void sift_leaf_finish_eval(R3TwoHash *h) {
-	MemoryContextReset(h->eval_cx);
-	ResetExprContext(h->pg_keys->econtext);
-}
-void sift_leaf_close_hash(R3TwoHash *h) {
-	ExecDropSingleTupleTableSlot(h->slot);
-	ResetExprContext(h->pg_keys->econtext);
-	MemoryContextDelete(h->rows_cx);
-	MemoryContextDelete(h->eval_cx);
-	MemoryContextDelete(h->probe_cx);
-}
 TupleTableSlot * sift_leaf_hash_slot(R3TwoHash *h, MinimalTuple tup) { return ExecStoreMinimalTuple(tup, h->slot, false); }
 SiftStatus sift_leaf_own(MemoryContext cx, void *ptr, void (*drop)(void *), SiftRsOwned **out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = sift_rs_own(cx, ptr, drop)); }
 void sift_leaf_install(AggSet *s) {
