@@ -3,9 +3,9 @@ use core::ffi::{c_int, c_void};
 use core::ops::ControlFlow;
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_alloc::BudgetVec;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList};
-use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanCardPart {
@@ -297,29 +297,33 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn sift_f2_pg_vac_delay_point_try(err: *mut SiftErrBuf) -> SiftStatus;
 }
-#[derive(Clone, Debug)]
+/// The heap addresses of the rows in the slab at `head`, as they were at `stamp`.
+#[derive(Debug)]
+pub struct SlabAddresses {
+    pub head: u32,
+    pub stamp: CChainStamp,
+    pub lowest: u64,
+    pub highest: u64,
+    /// All of them, sorted; none if there was no room.
+    pub all: Option<BudgetVec<u64>>,
+}
+impl SlabAddresses {
+    pub fn may_hold(&self, tid: u64) -> bool {
+        let in_range = (self.lowest..=self.highest).contains(&tid);
+        in_range && self.all.as_ref().is_none_or(|all| all.binary_search(&tid).is_ok())
+    }
+}
+/// What is known of the slab of a partition.
+#[derive(Debug)]
 pub struct SlabEnv {
     pub l0_head: u32,
-    pub head: u32,
     pub appends: u64,
-    pub stamp: CChainStamp,
-    pub tid_min: u64,
-    pub tid_max: u64,
     pub l0_known: bool,
-    pub known: bool,
+    pub addresses: Option<SlabAddresses>,
 }
-impl Default for crate::types::SlabEnv {
+impl Default for SlabEnv {
     fn default() -> Self {
-        Self {
-            l0_head: sift_abi::pg::INVALID_BLOCK_NUMBER,
-            head: sift_abi::pg::INVALID_BLOCK_NUMBER,
-            appends: 0,
-            stamp: FromZeros::new_zeroed(),
-            tid_min: 0,
-            tid_max: 0,
-            l0_known: false,
-            known: false,
-        }
+        Self { l0_head: sift_abi::pg::INVALID_BLOCK_NUMBER, appends: 0, l0_known: false, addresses: None }
     }
 }
 #[derive(Debug)]

@@ -1,0 +1,8 @@
+-- DELETE of rows that wait in the slabs of many partitions, taken in turn: a row is looked up in its own slab, not in that of every partition.
+\set ECHO none
+split|t
+delete reads few pages a row|t
+left|3000|9000000|0
+update reads few pages a row|t
+left|3000|9001500
+problems|0

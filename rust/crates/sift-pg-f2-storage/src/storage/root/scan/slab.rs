@@ -30,13 +30,13 @@ use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::host::CXidCache;
 
 /// How a statement reads the slabs of a relation.
-struct SlabReads<'a> {
-    spec: &'a CSiftPartSpec,
+pub(super) struct SlabReads<'a> {
+    pub(super) spec: &'a CSiftPartSpec,
     snap: *mut HostSnap,
     in_recovery: bool,
 }
 
-unsafe fn slab_reads<'a>(store: &CSiftF2Store) -> Result<SlabReads<'a>, SiftError> {
+pub(super) unsafe fn slab_reads<'a>(store: &CSiftF2Store) -> Result<SlabReads<'a>, SiftError> {
     let (mut spec, mut snap, mut in_recovery) = (ptr::null_mut(), ptr::null_mut(), false);
     // SAFETY: the caller has the store open, and its spec lives as long.
     unsafe {

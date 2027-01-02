@@ -4,12 +4,14 @@ use std::rc::Rc;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, HostSnap};
+use sift_alloc::{Budget, BudgetVec};
 use sift_f2_l0::batch_wire::BatchHeader;
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::{Pick, batch_tids};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_table::rows::{layout_of, new_rows};
+use sift_pg_table::types::SlabAddresses;
 
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::storage::common::corrupt_err;
@@ -186,17 +188,24 @@ pub(crate) unsafe fn slab_entry_tids(
     unsafe { slab_tids(rel, part_id, head, spec) }
 }
 
-/// What the slab at `head` holds now, with the lowest and the highest heap address of its rows.
-pub fn slab_tid_bounds(
+/// The heap addresses of the rows in the slab at `head`, all of them if `room` has place for them.
+pub fn slab_addresses(
     rel: &HostRel,
     part_id: u64,
     head: u32,
     spec: &CSiftPartSpec,
-) -> Result<(CChainStamp, u64, u64), SiftError> {
+    room: &Budget,
+) -> Result<SlabAddresses, SiftError> {
     let layout = Rc::new(layout_of(spec));
     let mut granules = SlabGranules::new(&layout);
     let (mut stamp, mut lowest, mut highest) = (CChainStamp::default(), u64::MAX, 0);
-    let mut add = |tid: u64| (lowest, highest) = (lowest.min(tid), highest.max(tid));
+    let mut all = BudgetVec::new(room).ok();
+    let mut add = |tid: u64| {
+        (lowest, highest) = (lowest.min(tid), highest.max(tid));
+        if all.as_mut().is_some_and(|all| all.push(tid).is_err()) {
+            all = None;
+        }
+    };
     for page in SlabWalk::new(rel, part_id as u32, head) {
         let page = page?;
         page.check()?;
@@ -209,5 +218,8 @@ pub fn slab_tid_bounds(
             batch_tids(batch?, &layout, &mut granules)?.into_iter().for_each(&mut add);
         }
     }
-    Ok((stamp, lowest, highest))
+    if let Some(all) = &mut all {
+        all.sort_unstable();
+    }
+    Ok(SlabAddresses { head, stamp, lowest, highest, all })
 }

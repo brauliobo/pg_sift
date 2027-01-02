@@ -2,18 +2,21 @@ use crate::f2::manifest::mf::rt_read::{StructReadGuard, find_key_ver_inner, mf_r
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_reset;
-use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::l0::ops::shard_dir::walk::slab_stamp;
+use crate::f2::storage::l0::ops::slab::slab_addresses;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-use crate::f2::storage::root::scan::locate::{CSiftF2Loc, acquire_tid_index};
+use crate::f2::storage::root::scan::locate::{CSiftF2Loc, SlabEnv, acquire_tid_index, with_address_room};
 use crate::f2::storage::root::scan::locate_ops::sift_f2s3_loc_indexed_probe_rs;
 use crate::f2::storage::root::scan::prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_visit_gran_try,
 };
+use crate::f2::storage::root::scan::slab::slab_reads;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
@@ -22,71 +25,57 @@ sift_pg_base::pg_backend_local! {
     static LAST_LOC_PART_GEN: Cell<u64> = const { Cell::new(0) };
 }
 
-pub(super) unsafe fn loc_slab_check_rs(
+/// Whether the slab of a partition may hold the row at `tid`; `changed` asks only of a slab that has changed since the
+/// last question.
+///
+/// # Safety
+/// `store` must be that of the open relation `rel`.
+pub(super) unsafe fn slab_may_hold(
     rel: &HostRel,
     store: &CSiftF2Store,
     snap_ver: u64,
-    e: &CSiftPartitionEntry,
-    l0_head_inout: &mut u32,
-    appends_inout: &mut u64,
-    l0_known_inout: &mut bool,
-    head_inout: &mut u32,
-    stamp_inout: &mut CChainStamp,
-    tid_min_inout: &mut u64,
-    tid_max_inout: &mut u64,
-    known_inout: &mut bool,
+    entry: &CSiftPartitionEntry,
+    env: &mut SlabEnv,
     tid: u64,
-    refresh: bool,
-) -> Result<bool, sift_host::SiftError> {
+    changed: bool,
+) -> Result<bool, SiftError> {
+    if !changed && env.addresses.as_ref().is_some_and(|known| !known.may_hold(tid)) {
+        return Ok(false);
+    }
+    let part_id = entry.part_id as u32;
+    // SAFETY: the caller promises it.
     unsafe {
-        let lh = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
-            e.l0_slab_blk
+        if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+            env.l0_head = entry.l0_slab_blk;
         } else {
-            let mut recovery_out = false;
-            let ap = sift_pg_base::guard::host_out(0, |output, eb| {
-                f2e_loc_appends(rel.as_ptr(), e.part_id as u32, &mut recovery_out, output, eb)
+            let mut in_recovery = false;
+            let appends = sift_pg_base::guard::host_out(0, |output, eb| {
+                f2e_loc_appends(rel.as_ptr(), part_id, &mut in_recovery, output, eb)
             })?;
-            let in_rec = recovery_out;
-            if !*l0_known_inout || in_rec || *appends_inout != ap {
-                let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(true);
-                crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner(
-                    rel,
-                    &*ptr::from_ref(e).cast(),
-                    snap_ver,
-                    &mut tv,
-                )?;
-                *appends_inout = ap;
-                *l0_head_inout = tv.l0_head;
-                *l0_known_inout = true;
+            if !env.l0_known || in_recovery || env.appends != appends {
+                let mut tail = crate::f2::manifest::common::CSiftPartTailView::none(true);
+                let disk_entry = &*ptr::from_ref(entry).cast();
+                crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner(rel, disk_entry, snap_ver, &mut tail)?;
+                (env.appends, env.l0_head, env.l0_known) = (appends, tail.l0_head, true);
             }
-            *l0_head_inout
-        };
-        *l0_head_inout = lh;
-        if lh == INVALID_BLOCK_NUMBER {
+        }
+        let head = env.l0_head;
+        if head == INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
-        let mut need_bounds = !*known_inout || *head_inout != lh;
-        if !need_bounds && refresh {
-            let cur = crate::f2::storage::l0::ops::shard_dir::walk::slab_stamp(rel, e.part_id as u32, lh)?;
-            if stamp_inout.lsn == cur.lsn && stamp_inout.count == cur.count && stamp_inout.pages == cur.pages {
+        if let Some(known) = env.addresses.as_ref().filter(|known| known.head == head) {
+            if !changed {
+                return Ok(known.may_hold(tid));
+            }
+            let now = slab_stamp(rel, part_id, head)?;
+            if (now.lsn, now.count, now.pages) == (known.stamp.lsn, known.stamp.count, known.stamp.pages) {
                 return Ok(false);
             }
-            need_bounds = true;
         }
-        if need_bounds {
-            let mut spec = ptr::null_mut();
-            let mut snapshot_out = ptr::null_mut();
-            sift_pg_base::guard::host_out(false, |output, eb| {
-                f2e_slab_info(ptr::from_ref(store).cast_mut(), &mut spec, &mut snapshot_out, output, eb)
-            })?;
-            (*stamp_inout, *tid_min_inout, *tid_max_inout) =
-                crate::f2::storage::l0::ops::slab::slab_tid_bounds(rel, e.part_id, lh, &*spec.cast())?;
-            *head_inout = lh;
-            *known_inout = true;
-        }
-        let tmax = *tid_max_inout;
-        let tmin = *tid_min_inout;
-        Ok(tmax != 0 && tid >= tmin && tid <= tmax)
+        env.addresses = None;
+        let spec = slab_reads(store)?.spec;
+        let addresses = with_address_room(|room| slab_addresses(rel, entry.part_id, head, spec, room))?;
+        Ok(env.addresses.insert(addresses).may_hold(tid))
     }
 }
 struct LocOuterGuard<'a> {
@@ -484,4 +473,3 @@ sift_pg_base::pg_status! {
     fn f2e_loc_appends(rel: *mut HostRel, part_id: u32, recovery: *mut bool, appends: *mut u64);
 }
 use crate::f2::storage::root::maint::sql_ffi::f2e_unguard;
-use crate::storage::root::scan::slab::f2e_slab_info;

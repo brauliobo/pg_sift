@@ -1,3 +1,4 @@
+use super::loc::slab_may_hold;
 use super::locate::*;
 use super::slab_view::sift_f2_slab_locate_tid;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
@@ -486,7 +487,8 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
             let mut any = false;
             let use_cache = !stable;
             if use_cache && ix.slabs.len() != np {
-                ix.slabs = vec![SlabEnv::default(); np];
+                ix.slabs.clear();
+                ix.slabs.resize_with(np, SlabEnv::default);
             }
             'outer: for pass in 0..2 {
                 if pass == 1 && (!any || !use_cache) {
@@ -505,27 +507,12 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     }
                     let mut fresh = SlabEnv::default();
                     let env = if use_cache { &mut ix.slabs[i] } else { &mut fresh };
-                    let in_range = sift_f2s3_loc_slab_env_try(
-                        rel,
-                        store,
-                        view.manifest_version,
-                        entry,
-                        &mut env.l0_head,
-                        &mut env.appends,
-                        &mut env.l0_known,
-                        &mut env.head,
-                        &mut env.stamp,
-                        &mut env.tid_min,
-                        &mut env.tid_max,
-                        &mut env.known,
-                        tid,
-                        pass == 1,
-                    )?;
+                    let may_hold = slab_may_hold(rel, store, view.manifest_version, entry, env, tid, pass == 1)?;
                     if env.l0_head == INVALID_BLOCK_NUMBER {
                         continue;
                     }
                     any = true;
-                    if in_range && sift_f2_slab_locate_tid(rel, store, entry, env.l0_head, tid, loc) {
+                    if may_hold && sift_f2_slab_locate_tid(rel, store, entry, env.l0_head, tid, loc) {
                         found = true;
                         break 'outer;
                     }

@@ -11,11 +11,13 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_alloc::Budget;
 use sift_f2_part::tid_locate::{GranSlotC, TidSlotC, build_tid_index_slots, fill_tid_slots_tree};
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::collections::HashMap;
+use std::rc::Rc;
 pub(super) const GRAN_INDEX_MIN_GRANULES: u32 = 16;
 pub(super) const GRAN_DIR_CANDIDATES: usize = 4;
 const TID_INDEX_MAX: usize = 64;
@@ -28,7 +30,7 @@ impl LocateLocKey {
     }
 }
 use crate::storage::root::cache::{CacheEntry, victim};
-pub(crate) use sift_pg_table::types::{SlabEnv, TidIndex};
+pub(crate) use sift_pg_table::types::{SlabAddresses, SlabEnv, TidIndex};
 unsafe fn free_cached_index(ix: &mut TidIndex) {
     unsafe {
         let p = ptr::from_mut(ix);
@@ -41,10 +43,24 @@ struct TidCache {
     registered: bool,
     by_loc: HashMap<LocateLocKey, *mut TidIndex>,
     lru: Vec<*mut TidIndex>,
+    address_room: Rc<Budget>,
 }
 impl TidCache {
     fn new() -> Self {
-        Self { registered: false, by_loc: HashMap::new(), lru: Vec::new() }
+        Self { registered: false, by_loc: HashMap::new(), lru: Vec::new(), address_room: Rc::new(Budget::new(0)) }
+    }
+    /// Forgets the addresses that no statement uses now; says whether there were any.
+    fn forget_idle_addresses(&mut self) -> bool {
+        let mut forgot = false;
+        for &index in &self.lru {
+            // SAFETY: an entry of the list is a live index, and one without visits has no other user.
+            let index = unsafe { &mut *index };
+            if index.visits == 0 {
+                forgot |= !index.slabs.is_empty();
+                index.slabs.clear();
+            }
+        }
+        forgot
     }
     fn touch(&mut self, ix: &TidIndex) {
         let p = ptr::from_ref(ix).cast_mut();
@@ -74,6 +90,25 @@ unsafe fn evict_index(ix: &mut TidIndex) {
 sift_pg_base::pg_backend_local! {
     static TIDS: StateCell<TidCache> = StateCell::new(TidCache::new());
 }
+/// Reads the addresses of a slab; those of relations that are not in use make room for them.
+pub(super) fn with_address_room(
+    read: impl Fn(&Budget) -> Result<SlabAddresses, SiftError>,
+) -> Result<SlabAddresses, SiftError> {
+    let limit = (crate::host::bindings().crt.sift_cache_limit_bytes)() / 4;
+    let room = match TIDS.with_data(|c| (c.address_room.limit() == limit).then(|| Rc::clone(&c.address_room))) {
+        Some(room) => room,
+        None => {
+            let fresh = Rc::new(Budget::new(limit));
+            TIDS.with_data(|c| c.address_room = Rc::clone(&fresh));
+            fresh
+        }
+    };
+    let addresses = read(&room)?;
+    if addresses.all.is_none() && TIDS.with_data(TidCache::forget_idle_addresses) {
+        return read(&room);
+    }
+    Ok(addresses)
+}
 pub use crate::f2::storage::col_delta::CSiftF2Loc;
 pub use sift_pg_table::types::TidScan;
 #[repr(C)]
@@ -87,9 +122,9 @@ pub(super) struct CGranIntervalIdx {
 pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gcache_has_try, sift_f2s3_loc_hash_find_try,
     sift_f2s3_loc_ordinal_try, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try,
-    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try,
-    sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
-    sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try, sift_rs_f2_tid_dir_granules,
+    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress,
+    sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build,
+    sift_f2s3_loc_visit_gran_try, sift_rs_f2_tid_dir_granules,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
     TIDS.with_data(|s| s.by_loc.len() as i32)
@@ -124,36 +159,25 @@ pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
     with_victim(false, |ix| unsafe { evict_index(ix) }).is_some()
 }
 pub unsafe fn f2_locate_invalidate(relid: u32) {
-    let to_free = TIDS.with_data(|st| {
-        let mut to_free = Vec::new();
-        if relid == 0 {
-            let mut keep = Vec::new();
-            let all = core::mem::take(&mut st.lru);
-            st.by_loc.clear();
-            for p in all {
-                let ix = unsafe { &mut *p };
-                if ix.visits == 0 {
-                    to_free.push(p);
-                } else {
-                    ix.manifest_version = u64::MAX;
-                    st.by_loc.insert(LocateLocKey::of(ix.locator), p);
-                    keep.push(p);
-                }
-            }
-            st.lru = keep;
-            return to_free;
-        }
-        let matches: Vec<*mut TidIndex> = st.lru.iter().copied().filter(|&p| unsafe { (*p).relid == relid }).collect();
-        for p in matches {
+    let mut to_free = Vec::new();
+    let mut keep = Vec::new();
+    TIDS.with_data(|st| {
+        let all = core::mem::take(&mut st.lru);
+        st.by_loc.clear();
+        for p in all {
             let ix = unsafe { &mut *p };
-            if ix.visits == 0 {
-                st.remove_entry(ix);
+            let hit = relid == 0 || ix.relid == relid;
+            if hit && ix.visits == 0 {
                 to_free.push(p);
             } else {
-                ix.manifest_version = u64::MAX;
+                if hit {
+                    ix.manifest_version = u64::MAX;
+                }
+                st.by_loc.insert(LocateLocKey::of(ix.locator), p);
+                keep.push(p);
             }
         }
-        to_free
+        st.lru = keep;
     });
     for p in to_free {
         unsafe { free_cached_index(&mut *p) };

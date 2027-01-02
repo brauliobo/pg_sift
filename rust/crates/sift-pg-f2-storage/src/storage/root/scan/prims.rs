@@ -234,7 +234,6 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
 }
 
 pub(super) use crate::storage::root::scan::loc::loc_point_rs as sift_f2s3_loc_point_try;
-pub(super) use crate::storage::root::scan::loc::loc_slab_check_rs as sift_f2s3_loc_slab_env_try;
 pub(super) fn sift_f2s3_loc_stage_flush_if_try(rel: &HostRel, tid: u64) -> Result<bool, sift_host::SiftError> {
     unsafe {
         use crate::f2::storage::l0::ops::stage::stage_exports::{sift_r3_stage_flush, sift_r3_stage_holds_in};
