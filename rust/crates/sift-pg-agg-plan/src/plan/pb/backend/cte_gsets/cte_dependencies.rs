@@ -9,7 +9,7 @@ use crate::plan::host::scope::run::hash_search;
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
