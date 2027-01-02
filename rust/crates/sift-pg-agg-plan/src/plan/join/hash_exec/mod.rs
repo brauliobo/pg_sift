@@ -500,15 +500,16 @@ fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result
             4 => {
                 let ecxt = st.ecxt;
                 let per_tuple = st.per_tuple;
-                if (st.probe_reset_n & 63) == 0 {
-                    mcxt_reset(unsafe { PgRef::from_raw(st.probe_cx.cast()) })?;
-                }
-                if st.has_kexpr[0] || (st.probe_reset_n & 63) == 0 {
+                let need_reset = (st.probe_reset_n & 63) == 0;
+                if st.has_kexpr[0] || need_reset {
                     join_host::reset_expr_context(ecxt)?;
                 }
                 st.probe_reset_n = st.probe_reset_n.wrapping_add(1);
                 let mt = {
                     let (_mcxt, slot_r) = unsafe {
+                        if need_reset {
+                            mcxt_reset(PgRef::from_raw(st.probe_cx.cast()))?;
+                        }
                         (sift_pg_base::pg::PgMcxtGuard::switch(st.probe_cx.cast()), PgRef::from_raw(st.vslot[0].cast()))
                     };
                     if let Some(slot_r) = slot_r {

@@ -590,7 +590,10 @@ pub unsafe extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAgg
 }
 pub unsafe extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es: *mut sift_abi::PgExplainState) {
     pg_call(|| {
-        let (Some(st), es) = (unsafe { (s.as_ref(), PgRef::from_raw(es)) }) else {
+        let (Some(st), es, why) = (unsafe {
+            let st = s.as_ref();
+            (st, PgRef::from_raw(es), st.and_then(|st| PgRef::from_raw(st.why.cast())))
+        }) else {
             return Ok(());
         };
         if st.proofs > 0 {
@@ -598,8 +601,8 @@ pub unsafe extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es
             join_host::explain_count(es, c"Lookup Keys Requiring Verification", st.keys)?;
             join_host::explain_count(es, c"Parent Heap Fetches", st.probes)?;
         }
-        if !st.why.is_null() {
-            join_host::explain_text(es, c"Lookup Proof Fallback", unsafe { PgRef::from_raw(st.why.cast()) })?;
+        if why.is_some() {
+            join_host::explain_text(es, c"Lookup Proof Fallback", why)?;
         }
         Ok(())
     });

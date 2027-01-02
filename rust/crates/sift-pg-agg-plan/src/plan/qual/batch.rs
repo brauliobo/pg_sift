@@ -647,9 +647,10 @@ pub fn split_quals_columns(in_ptr: NodeOpt<'_>, sq: NodeOpt<'_>) -> Result<(), S
     for clause in crate::plan::s1::qual::aggsplitquals_text(sq).iter().flatten() {
         let tq = clause.as_ptr();
         let vars = ast::var_clause(tq, 0)?.cast::<PgList>();
-        for j in 0..(planner_list(&vars.cast()).len() as i64) {
-            let v = opt_abi(planner_list(&vars.cast()).get((j) as usize)).as_ptr();
-            if (crate::plan::s1::qual::input_add_text(in_ptr, unsafe { PgRef::from_raw(v) })? as i64 as i32) < 0 {
+        let vars_node = vars.cast();
+        let vars_list = planner_list(&vars_node);
+        for v in vars_list.iter() {
+            if (crate::plan::s1::qual::input_add_text(in_ptr, opt_abi(v))? as i64 as i32) < 0 {
                 return Err(SiftError::invalid("the source decodes the text columns of its quals"));
             }
         }

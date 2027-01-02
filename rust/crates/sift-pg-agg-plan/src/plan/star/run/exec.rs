@@ -17,8 +17,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<(), SiftError> {
     let x_ptr = r.x;
-    let x = unsafe { &*x_ptr };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.cx().cast()) };
+    let (x, _mcxt) = unsafe { (&*x_ptr, sift_pg_base::pg::PgMcxtGuard::switch(r.cx().cast())) };
     let budget = star_dim_budget_impl(r, d)?;
     let pres = star_shape_preserves_dim(x.dim[d].mode);
     let (mut gm_all, mut gm_any) = (0u32, 0u32);
@@ -58,11 +57,9 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             unsafe { keyed_open::dimcache_keyed_open(PgRef::from_raw(r.ps[d].cast()), PgRef::from_raw(r.qcx.cast())) }?
                 .map_or(ptr::null_mut(), |reader| reader.as_ptr().cast());
     }
-    if pass == 0
-        && r.keyed_read.is_null()
-        && (gm_any & (1u32 << d)) == 0
-        && unsafe {
-            star_lazy_try(
+    if pass == 0 && r.keyed_read.is_null() && (gm_any & (1u32 << d)) == 0 {
+        let lazy_ok = unsafe {
+            let ok = star_lazy_try(
                 PgRef::from_raw(r.ps[d].cast()),
                 PgRef::from_raw(x_ptr.cast()),
                 d as i32,
@@ -72,17 +69,20 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
                 PgRef::from_raw(r.cx.cast()),
                 PgRef::from_raw((&raw mut r.dim[d]).cast()),
                 prefer_lazy,
-            )
-        }?
-    {
-        if !r.dim[d].lazy.is_null()
-            && (star_lazy::starlazy_col_to_key_fields(unsafe { PgRef::from_raw(r.dim[d].lazy.cast()) })?.0 >> 32) != 0
-        {
-            r.nshared += 1;
+            )?;
+            if ok
+                && !r.dim[d].lazy.is_null()
+                && (star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(r.dim[d].lazy.cast()))?.0 >> 32) != 0
+            {
+                r.nshared += 1;
+            }
+            ok
+        };
+        if lazy_ok {
+            r.have[d] = true;
+            r.pass[d].dirty = false;
+            return Ok(());
         }
-        r.have[d] = true;
-        r.pass[d].dirty = false;
-        return Ok(());
     }
     if pass == 0 {
         let sh = crate::plan::scope::scan_shell::star_shape(x, d, budget)?;

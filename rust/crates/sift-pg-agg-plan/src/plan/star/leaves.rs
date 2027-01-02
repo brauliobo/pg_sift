@@ -285,44 +285,44 @@ impl LeavesHost for S1LeavesHost<'_> {
                 self.l.cur_in.estate = self.l.estate.cast();
                 self.l.active_qual = self.l.qual;
                 let mut vq_ptr = ptr::null_mut::<PgNode>();
-                if !self.l.pushed.is_null() {
-                    let (vq_buf, ok) = unsafe {
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast());
-                        let params = star_leaves::estate_es_param_list_info(PgRef::from_raw(self.l.estate))?;
-                        let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
-                        let ok = crate::plan::s1::qual::compile_split_quals(
-                            PgRef::from_raw(self.l.qualcx),
-                            PgRef::from_raw(self.l.pushed),
-                            PgRef::from_raw((&raw mut self.l.cur_in).cast()),
-                            params,
-                            u64::from(self.l.varno),
-                            PgRef::from_raw(vq_buf),
-                        )? != 0;
-                        (vq_buf, ok)
-                    };
-                    if ok {
-                        vq_ptr = vq_buf.cast();
-                    } else {
-                        self.l.cur_in = self.l.base_in;
-                        self.l.cur_in.estate = self.l.estate.cast();
-                        if self.l.all_qual.is_null() && !self.l.all_quals.is_null() {
-                            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.l.cx.cast()) };
-                            self.l.all_qual = pg::init_qual(self.l.all_quals, self.l.ps)?;
+                unsafe {
+                    if !self.l.pushed.is_null() {
+                        let (vq_buf, ok) = {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast());
+                            let params = star_leaves::estate_es_param_list_info(PgRef::from_raw(self.l.estate))?;
+                            let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
+                            let ok = crate::plan::s1::qual::compile_split_quals(
+                                PgRef::from_raw(self.l.qualcx),
+                                PgRef::from_raw(self.l.pushed),
+                                PgRef::from_raw((&raw mut self.l.cur_in).cast()),
+                                params,
+                                u64::from(self.l.varno),
+                                PgRef::from_raw(vq_buf),
+                            )? != 0;
+                            (vq_buf, ok)
+                        };
+                        if ok {
+                            vq_ptr = vq_buf.cast();
+                        } else {
+                            self.l.cur_in = self.l.base_in;
+                            self.l.cur_in.estate = self.l.estate.cast();
+                            if self.l.all_qual.is_null() && !self.l.all_quals.is_null() {
+                                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.cx.cast());
+                                self.l.all_qual = pg::init_qual(self.l.all_quals, self.l.ps)?;
+                            }
+                            self.l.active_qual = self.l.all_qual;
                         }
-                        self.l.active_qual = self.l.all_qual;
                     }
-                }
-                let opened = unsafe {
-                    star_leaves::table_open(
+                    let opened = star_leaves::table_open(
                         u64::from(self.l.indexoid),
                         u64::from(self.l.cur_in.is_table),
                         PgRef::from_raw(self.l.estate),
                         PgRef::from_raw((&raw mut self.l.cur_in).cast()),
                         PgRef::from_raw(vq_ptr.cast()),
-                    )?
-                };
-                self.l.rel = opened.0.node().as_ptr();
-                self.l.src = opened.1.as_ptr();
+                    )?;
+                    self.l.rel = opened.0.node().as_ptr();
+                    self.l.src = opened.1.as_ptr();
+                }
             }
             cur_row = 0;
             self.l.done = !unsafe {
