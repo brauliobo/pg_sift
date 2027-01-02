@@ -305,79 +305,77 @@ pub(super) fn drain_and_publish(
     built: &[CSiftExtent],
     kept_before: u64,
 ) -> Result<u64, SiftError> {
-    unsafe {
-        #[cfg(feature = "testing")]
-        let hold_start = sift_pg_sys::pg::GetCurrentTimestamp();
-        let mut tb = t.last;
-        let mut from = t.lastcnt;
-        if tb == INVALID_BLOCK_NUMBER {
-            tb = lane_read_header_rs(rel, old_seg)?.lanes[0].head;
-            from = 0;
-        }
-        let mut ttail = INVALID_BLOCK_NUMBER;
-        let mut vis = 0u32;
-        let mut ntail = 0u32;
-        let mut text = Vec::<CSiftExtent>::with_capacity(64);
-        let mut pg_buf = [CSiftTomb::default(); SIFT_TOMB_CAP];
-        let read_wbuf_page =
-            |blk: u32| try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, old_seg.generation);
-        while tb != INVALID_BLOCK_NUMBER {
-            let page = read_wbuf_page(tb)?;
-            vis += 1;
-            try_check_page_loop_bound(rel, vis, "The tombstone pages form a loop.")?;
-            let tp = tomb_page(&page);
-            if tp.nent as usize > SIFT_TOMB_CAP || from > tp.nent {
-                drop(page);
-                let msg = format!("Tombstone page {tb} lists {} entries, {SIFT_TOMB_CAP} fit.", tp.nent);
-                return Err(super::runtime::tomb_corrupt(rel, &msg));
-            }
-            if tb != t.last {
-                text.push(CSiftExtent { start: tb, nblocks: 1 });
-            }
-            let m = (tp.nent - from) as usize;
-            pg_buf[..m].copy_from_slice(&tomb_entries(&page, tp.nent as usize)[from as usize..]);
-            tb = tp.next;
+    #[cfg(feature = "testing")]
+    let hold_start = sift_pg_sys::pg::GetCurrentTimestamp();
+    let mut tb = t.last;
+    let mut from = t.lastcnt;
+    if tb == INVALID_BLOCK_NUMBER {
+        tb = lane_read_header_rs(rel, old_seg)?.lanes[0].head;
+        from = 0;
+    }
+    let mut ttail = INVALID_BLOCK_NUMBER;
+    let mut vis = 0u32;
+    let mut ntail = 0u32;
+    let mut text = Vec::<CSiftExtent>::with_capacity(64);
+    let mut pg_buf = [CSiftTomb::default(); SIFT_TOMB_CAP];
+    let read_wbuf_page =
+        |blk: u32| try_read_checked_buf(rel, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, old_seg.generation);
+    while tb != INVALID_BLOCK_NUMBER {
+        let page = read_wbuf_page(tb)?;
+        vis += 1;
+        try_check_page_loop_bound(rel, vis, "The tombstone pages form a loop.")?;
+        let tp = tomb_page(&page);
+        if tp.nent as usize > SIFT_TOMB_CAP || from > tp.nent {
             drop(page);
-            ttail = tomb_append_seg_rs(rel, None, fresh_seg, ttail, &pg_buf[..m])?;
-            ntail += m as u32;
-            from = 0;
+            let msg = format!("Tombstone page {tb} lists {} entries, {SIFT_TOMB_CAP} fit.", tp.nent);
+            return Err(super::runtime::tomb_corrupt(rel, &msg));
         }
-        visit_phase(7);
-        let hdr2 = lane_read_header_rs(rel, old_seg)?;
-        let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
-        if db2 != INVALID_BLOCK_NUMBER {
-            let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
-            let mut dv = 0u32;
-            while db2 != INVALID_BLOCK_NUMBER {
-                let page = read_wbuf_page(db2)?;
-                dv += 1;
-                try_check_page_loop_bound(rel, dv, "The pair journal directory pages form a loop.")?;
-                if text.len() >= cap2 {
-                    drop(page);
-                    return Err(super::runtime::tomb_corrupt(
-                        rel,
-                        "Pair journal directory page count exceeds its header.",
-                    ));
-                }
-                text.push(CSiftExtent { start: db2, nblocks: 1 });
-                db2 = lane_head(page.bytes()).next;
+        if tb != t.last {
+            text.push(CSiftExtent { start: tb, nblocks: 1 });
+        }
+        let m = (tp.nent - from) as usize;
+        pg_buf[..m].copy_from_slice(&tomb_entries(&page, tp.nent as usize)[from as usize..]);
+        tb = tp.next;
+        drop(page);
+        ttail = tomb_append_seg_rs(rel, None, fresh_seg, ttail, &pg_buf[..m])?;
+        ntail += m as u32;
+        from = 0;
+    }
+    visit_phase(7);
+    let hdr2 = lane_read_header_rs(rel, old_seg)?;
+    let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
+    if db2 != INVALID_BLOCK_NUMBER {
+        let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
+        let mut dv = 0u32;
+        while db2 != INVALID_BLOCK_NUMBER {
+            let page = read_wbuf_page(db2)?;
+            dv += 1;
+            try_check_page_loop_bound(rel, dv, "The pair journal directory pages form a loop.")?;
+            if text.len() >= cap2 {
+                drop(page);
+                return Err(super::runtime::tomb_corrupt(rel, "Pair journal directory page count exceeds its header."));
             }
+            text.push(CSiftExtent { start: db2, nblocks: 1 });
+            db2 = lane_head(page.bytes()).next;
         }
-        let final_kept = kept_before + u64::from(ntail);
-        let mut relext = Vec::with_capacity(built.len() + text.len());
-        relext.extend_from_slice(built);
-        relext.extend_from_slice(&text);
-        update_dir_release(rel, 0, &relext, |dir| {
-            dir.generation_mut(old_seg.generation).for_each(|s| *s = *fresh_seg);
-        })?;
-        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
-        #[cfg(feature = "testing")]
-        {
-            let elapsed = sift_pg_sys::pg::GetCurrentTimestamp() - hold_start;
+    }
+    let final_kept = kept_before + u64::from(ntail);
+    let mut relext = Vec::with_capacity(built.len() + text.len());
+    relext.extend_from_slice(built);
+    relext.extend_from_slice(&text);
+    update_dir_release(rel, 0, &relext, |dir| {
+        dir.generation_mut(old_seg.generation).for_each(|s| *s = *fresh_seg);
+    })?;
+    unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
+    #[cfg(feature = "testing")]
+    {
+        let elapsed = sift_pg_sys::pg::GetCurrentTimestamp() - hold_start;
+        // SAFETY: `StoreGate` test hook expects scalar arguments only.
+        unsafe {
             let _ = pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept).try_call();
             pg_leaf!(StoreGate; n0: 2, n1: 1).try_call()?;
         }
-        Ok(final_kept)
     }
+    Ok(final_kept)
 }
 /* ---- Direct C-ABI exports (`core/f1/tomb/{tomb,int}.h`) ---- */
