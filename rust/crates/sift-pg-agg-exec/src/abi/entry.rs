@@ -169,7 +169,13 @@ pub unsafe extern "C" fn sift_gtopk_new(
     unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_new(cx, k, td.cast(), nitems, items, ties)) }
 }
 pub unsafe extern "C" fn sift_gtopk_put(t: *mut CSiftGTopK, v: *const u64, n: *const bool) {
-    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_put(&mut *t, v, n)) }
+    unsafe {
+        let t = &mut *t;
+        let natts = t.natts as usize;
+        crate::abi::pg_leaves::pwt_pg_entry(|| {
+            sift_rs_gtopk_put(t, crate::guard::opt_slice(v, natts), crate::guard::opt_slice(n, natts))
+        })
+    }
 }
 macro_rules! opt_mut {
     ($p:expr) => {
@@ -192,13 +198,11 @@ pub extern "C" fn sift_gtopk_next(
     n: Option<&mut *const bool>,
 ) -> bool {
     let (Some(t), Some(v), Some(n)) = (t, v, n) else { return false };
-    unsafe {
-        crate::abi::pg_leaves::pwt_pg_entry(|| {
-            let Some((values, nulls)) = sift_rs_gtopk_next(ptr::from_mut(t))? else { return Ok(false) };
-            (*v, *n) = (values, nulls);
-            Ok(true)
-        })
-    }
+    crate::abi::pg_leaves::pwt_pg_entry(|| {
+        let Some((values, nulls)) = sift_rs_gtopk_next(t)? else { return Ok(false) };
+        (*v, *n) = (values, nulls);
+        Ok(true)
+    })
 }
 pub unsafe extern "C" fn sift_agg_topk_run_new(
     cx: *mut HostMemCtx,
@@ -442,7 +446,7 @@ pub unsafe fn group_compact_batch(
     av: *const *mut CSiftVec,
 ) -> bool {
     crate::common::pg_run(false, || unsafe {
-        let index = SetIndex::of(&*g, s);
+        let index = SetIndex::of(&*g, &*s);
         let spec = &*(*g).spec;
         let rows = usize::from((*bs).n_raw);
         let keys = crate::views::BatchColumns::new(crate::guard::opt_slice(kv, spec.keys.len()), rows);

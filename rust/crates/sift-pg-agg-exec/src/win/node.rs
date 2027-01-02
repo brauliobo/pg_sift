@@ -315,7 +315,7 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
             return Ok(());
         }
         if (*st.spec).partsort {
-            sift_agg_window_partsort(st.spec, &raw const inp);
+            sift_agg_window_partsort(&mut *st.spec, &inp);
             let src = st.src;
             let ps = &(*st.spec).ps;
             st.src = sift_win_partsort_open(McxtRef::from_raw(cx), live(src)?, ps)?.as_ptr();

@@ -469,13 +469,8 @@ pub fn sift_agg_two_dim_deferred(sp: &CSiftAggSpec, nsources: c_int) -> c_int {
     }
 }
 /* ---- 3. Direct exports for win/runner.c and win/window.c ---- */
-pub unsafe fn sift_agg_window_partsort(spec: *mut CSiftAggWindowSpec, in_spec: *const CSiftAggInput) {
-    if spec.is_null() || in_spec.is_null() {
-        return;
-    }
+pub fn sift_agg_window_partsort(sp: &mut CSiftAggWindowSpec, inp: &CSiftAggInput) {
     unsafe {
-        let sp = &mut *spec;
-        let inp = &*in_spec;
         let ps = &mut sp.ps;
         let ncols = inp.ncols.clamp(0, 64) as usize;
         ps.ncols = inp.ncols;

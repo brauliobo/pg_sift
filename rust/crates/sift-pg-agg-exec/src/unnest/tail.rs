@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
         interval.map(|interval| *out = interval).is_some()
     }
 }
-pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIns {
+pub fn sift_un_emit_derive_ins(em: Option<&CSiftUnEmit>) -> CSiftUnDeriveIns {
     let mut di = CSiftUnDeriveIns {
         ncols: 0,
         nel: 0,
@@ -97,11 +97,10 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
         nin: [0; SIFT_AGG_MAX_DERIVE],
         r#in: [ptr::null(); SIFT_AGG_MAX_DERIVE],
     };
-    if em.is_null() {
+    let Some(e) = em else {
         return di;
-    }
+    };
     unsafe {
-        let e = &*em;
         let sp = &*e.spec;
         let nd = sp.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as i32) as usize;
         di.ncols = e.ncols;
@@ -237,21 +236,18 @@ pub fn sift_rs_un_test_dim_rcol_attr_ok(rc: &CSiftAggCol, is_json_vatt: bool) ->
     test_dim_rcol_attr_ok(c.src, c.jmember, c.jint, c.jleaf, c.jtype, is_json_vatt, c.typid)
 }
 /* ---- 3. Pairs gather / late mask helpers (`pairs_host.c`) ---- */
-pub unsafe fn sift_rs_un_late_elem_mask(e: *const CSiftAggXElem) -> u64 {
-    unsafe {
-        if e.is_null() {
-            return 0;
+pub fn sift_rs_un_late_elem_mask(e: Option<&CSiftAggXElem>) -> u64 {
+    let Some(el) = e else {
+        return 0;
+    };
+    let nc = el.ncols.clamp(0, 64);
+    let mut mask = 0u64;
+    for i in 0..nc {
+        if sift_agg_elem_late(el, i) {
+            mask |= 1u64 << (i as u32);
         }
-        let el = &*e;
-        let nc = el.ncols.clamp(0, 64);
-        let mut mask = 0u64;
-        for i in 0..nc {
-            if sift_agg_elem_late(el, i) {
-                mask |= 1u64 << (i as u32);
-            }
-        }
-        mask
     }
+    mask
 }
 #[derive(Debug)]
 pub struct SiftRsUnPairsGatherArgs {

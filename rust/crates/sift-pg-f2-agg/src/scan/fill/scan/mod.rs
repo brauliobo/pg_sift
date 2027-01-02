@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
                     return SiftStatus::Ok;
                 }
                 src[i] = CSiftDictSrc { r#gen: dgen, n: di.n, off: di.off, bytes: di.bytes.cast() };
-                if !group_dist_dict_fits(&src[i]) {
+                if !group_dist_dict_fits(Some(&src[i])) {
                     return SiftStatus::Ok;
                 }
             }

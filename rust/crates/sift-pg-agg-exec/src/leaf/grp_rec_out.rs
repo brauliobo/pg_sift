@@ -359,9 +359,9 @@ pub fn sift_rs_group_fold_rec(
         if !bulk_slot.is_null() {
             for j in 0..spec.calls.len() {
                 let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
-                sift_rs_group_acc_of_in(spec.calls.as_ptr().add(j).cast(), &acc[j], &mut inp);
+                sift_rs_group_acc_of_in(&spec.calls[j], &acc[j], &mut inp);
                 let st = sift_pg_base::guard::run_ffi(err, || {
-                    sift_rs_group_merge_acc(g, &*spec.calls.as_ptr().add(j), &mut *bulk_slot.add(j), &inp)
+                    sift_rs_group_merge_acc(g, &spec.calls[j], &mut *bulk_slot.add(j), &inp)
                 });
                 if !st.is_ok() {
                     return st;
@@ -379,9 +379,9 @@ pub fn sift_rs_group_fold_rec(
             Err(e) => return crate::guard::write_error(err, &e),
         };
         for j in 0..spec.calls.len() {
-            let a = spec.calls.as_ptr().add(j);
+            let a = &spec.calls[j];
             let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
-            sift_rs_group_acc_of_in(a.cast(), &acc[j], &mut inp);
+            sift_rs_group_acc_of_in(a, &acc[j], &mut inp);
             let dst = state.add(*g.off.add(j) as usize);
             let ai = &acc[j];
             if !ai.str_ptr.is_null() {

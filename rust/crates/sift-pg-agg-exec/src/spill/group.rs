@@ -17,10 +17,8 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub struct SetIndex(u32);
 
 impl SetIndex {
-    /// # Safety
-    /// The set belongs to this group. Use the index only with the same group.
-    pub unsafe fn of(g: &CSiftAggGroup, set: *const CAggSet) -> Self {
-        Self(unsafe { set.offset_from(g.set_ptr(0)) } as u32)
+    pub fn of(g: &CSiftAggGroup, set: &CAggSet) -> Self {
+        Self(unsafe { ptr::from_ref(set).offset_from(g.set_ptr(0)) } as u32)
     }
 
     pub(crate) fn at(index: u32) -> Self {

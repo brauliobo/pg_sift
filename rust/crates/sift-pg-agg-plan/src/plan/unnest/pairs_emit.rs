@@ -232,7 +232,7 @@ pub extern "C" fn sift_un_emit_late_row_stage(
         let (fact, ev, read, err) =
             (fact.as_ptr().cast_const(), ev.as_ptr().cast_const(), read.as_ptr().cast_const(), err.as_ptr());
         let Some(x) = UnnestPipeView::new(em).ext() else { return Ok(()) };
-        let di = sift_un_emit_derive_ins(em_ptr);
+        let di = sift_un_emit_derive_ins(em_ptr.as_ref());
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let nc = di.ncols as usize;
         let mut all = [None; SIFT_AGG_MAX_COLS + 1];
@@ -354,7 +354,7 @@ fn emit_late_pair_inner(
         let view = UnnestPipeView::new(em);
         let (Some(pipe), Some(x)) = (view.pipe(), view.ext()) else { return Ok(()) };
         let outer = &*pipe.gate;
-        let mut di = sift_un_emit_derive_ins(em_ptr);
+        let mut di = sift_un_emit_derive_ins(Some(em_ptr));
         let mut lp = LatePair { em: em_ptr, member: k, err: err.as_ptr().cast() };
         let mut read = [ptr::null_mut(); SIFT_AGG_MAX_COLS + 1];
         let mut on = [false; SIFT_AGG_MAX_DERIVE];

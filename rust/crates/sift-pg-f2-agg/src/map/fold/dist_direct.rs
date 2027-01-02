@@ -118,7 +118,7 @@ fn push_active_slots(
     resolved: &mut Vec<(u32, *mut CSiftAggSlot64, u32)>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let index = sift_pg_agg_exec::spill::group::SetIndex::of(g, ptr::from_mut(set0));
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(g, set0);
         sift_rs_group_table_only(g, index)?;
         let nw = usize::from(bsr.n_raw).div_ceil(64);
         let mut active_rows = [0u16; VEC_LEN];
@@ -251,7 +251,7 @@ fn flush_direct_batch(
             argvec[agg as usize] = ptr::addr_of_mut!(mr.dv);
         }
         let tiers = group_dist_tiers(&*g);
-        let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, set0);
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, &*set0);
         let plain = (*set0).nk == 0;
         let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         if plain {
@@ -451,7 +451,7 @@ impl<'a> DistDirectCtx<'a, '_> {
                 None
             };
             if let Some((f_id, arms)) = fast_fused {
-                let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*self.g, self.set0);
+                let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*self.g, &*self.set0);
                 let fused_buf = self.fused_buf.get_or_insert_with(DirectFusedBuf::new);
                 fused_buf.prep_arms(arms);
                 for ri in 0..self.active_cis.len() {

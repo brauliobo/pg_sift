@@ -283,7 +283,15 @@ fn scan_state(a0: NodeOpt<'_>, kind: i64) -> Result<operations::ApStarExec, Sift
 }
 crate::plan::host::pg::pg_direct!(pub fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> () => sift_approx_fold_vec_row(a0.cast(), a1.cast(), crate::pg::node_ptr(a2).cast(), a3 as u16));
 pub fn osa_takes(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| agg_osa_takes(a0.as_ptr().cast(), a1.as_ptr().cast())) }.map(u64::from)
+    unsafe {
+        pg_try_call(|| {
+            agg_osa_takes(
+                a0.as_ptr().cast::<sift_abi::handles::AggGenAgg>().as_ref(),
+                a1.as_ptr().cast::<bool>().as_ref(),
+            )
+        })
+    }
+    .map(u64::from)
 }
 pub fn set_current_set(a0: NodeOpt<'_>, index: u32) -> Result<(), SiftError> {
     gen_agg(a0)?.nsid = index;

@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
         for c in 0..nc {
             if xe.elem.col_leaf[c] == SIFT_AGG_ORD_LEAF
                 || xe.elem.col_kind[c]
-                || sift_agg_elem_int_bits(&xe.elem, c as i32) > 0
+                || sift_agg_elem_int_bits(Some(&xe.elem), c as i32) > 0
             {
                 return false;
             }

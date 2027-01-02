@@ -31,7 +31,7 @@ pub fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
 pub const fn sift_agg_group_budget(g: &CSiftAggGroup) -> u64 {
     if g.budget == u64::MAX { 0 } else { g.budget }
 }
-pub unsafe fn sift_agg_group_set_budget(g: &mut CSiftAggGroup, exec_budget: *mut CSiftAggBudget) {
+pub fn sift_agg_group_set_budget(g: &mut CSiftAggGroup, exec_budget: *mut CSiftAggBudget) {
     unsafe {
         let cur = g.exec_budget;
         if exec_budget.is_null() || cur == exec_budget {
