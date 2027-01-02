@@ -147,5 +147,53 @@ host_group! { sys: SysHost {
     safe sift_col_numeric_key_exact(scale: i32, value: usize) -> Option<i64>;
     #[cfg(feature = "host-pg")]
     safe_c sift_col_type_of_oid(typid: u32) -> u8;
+    #[cfg(feature = "host-pg")]
+    raw sift_meta_peek_format(rel: *mut sift_abi::HostRel) -> (u32, u16, u32);
+    #[cfg(feature = "host-pg")]
+    raw_c sift_lane_alter_refuse(index: *mut sift_abi::HostRel, what: *const c_char);
+    #[cfg(feature = "host-pg")]
+    raw sift_conn_relation_oid(
+        hoid: u32,
+        schema: *const c_char,
+        name: *const c_char,
+        lockmode: i32,
+        missing_ok: bool
+    ) -> u32;
+    #[cfg(feature = "host-pg")]
+    raw_c sift_api_am_of(rel: *mut sift_abi::HostRel, am_out: *mut u32) -> bool;
+    #[cfg(feature = "host-pg")]
+    safe_c sift_api_am_name(am: u32) -> *const c_char;
+    #[cfg(feature = "host-pg")]
+    safe_c sift_undepend(class_id: u32, object_id: u32, dep_type: i32, ref_class_id: u32, ref_object_id: u32);
+    #[cfg(feature = "host-pg")]
+    safe_c sift_col_track_delete_trigger(trigger: u32);
+    #[cfg(feature = "host-pg")]
+    raw sift_check_alter_table_deps(stmt: *mut u8, relid: u32, lockmode: i32);
+    #[cfg(feature = "host-pg")]
+    raw sift_derived_capture_identity(
+        heap: *mut sift_abi::HostRel,
+        index: *mut sift_abi::HostRel,
+        bh: *mut u32,
+        sh: *mut u32
+    ) -> bool;
+    #[cfg(feature = "host-pg")]
+    raw sift_derived_rekey(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, bh: u32, sh: u32);
+    #[cfg(feature = "host-pg")]
+    safe_c sift_rs_names_set_following(val: bool);
+    #[cfg(feature = "host-pg")]
+    raw sift_cat_update(catalog: *mut u8, tup: *mut u8);
+    #[cfg(feature = "host-pg")]
+    raw sift_rs_col_like_handed_pattern(
+        pat: *const c_char,
+        len: i32,
+        infix: bool,
+        out_pat: *mut *mut c_char,
+        kind_out: *mut i32,
+        err: *mut sift_abi::SiftErrBuf
+    ) -> sift_abi::SiftStatus;
+    #[cfg(feature = "host-pg")]
+    raw sift_errctx_push_diagnostic(ctx: *mut u8, relid: u32);
+    #[cfg(feature = "host-pg")]
+    raw sift_errctx_pop(ctx: *mut u8);
     raw_c sift_shred_spec_parse(text: *const c_char) -> *mut crate::host::types::CSiftShredSpec;
 } }

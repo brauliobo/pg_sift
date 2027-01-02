@@ -241,8 +241,8 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char);
     pub fn sift_r3_lock_db_has_extension_try(out: *mut bool);
     pub fn sift_r3_lock_build_option_try(stmt: *const IndexStmt, name: *const c_char, out: *mut *const c_char);
-    pub fn sift_r3_lock_wait_for_lockers_try(relid: u32, mode: c_int);
 }
+pub use crate::leaves::fold_leaves::sift_r3_lock_wait_for_lockers_try;
 
 #[inline]
 pub fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {

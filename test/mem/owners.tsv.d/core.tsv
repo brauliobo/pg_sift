@@ -25,7 +25,6 @@ postgres/am/col/rel.c	loop	sift_root_pg_stats
 postgres/am/col/rel.c	read	sift_root_pg_page
 postgres/am/table/dml.c	allocate loop*3 write	sift_table_pg_lock_index_heap
 postgres/am/table/dml.c	callback	t_cluster t_idx_build t_upd
-postgres/am/col/fold.c	loop	sift_cm_fold_scan_quals sift_cm_fold_vectors
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
 postgres/ast/node.c	loop	sift_ap_method_flags
 postgres/ast/inspect.c		sift_ca_phase

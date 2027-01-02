@@ -17,6 +17,70 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
         #[cfg(feature = "host-pg")]
         sift_member_hash: sift_pg_agg_plan::plan::scope::keymap::sift_member_hash,
+        #[cfg(feature = "host-pg")]
+        sift_srcfold_joins_none: sift_pg_agg_plan::plan::host::srcfold::sift_srcfold_joins_none,
+        #[cfg(feature = "host-pg")]
+        sift_srcfold_nsets: sift_pg_agg_plan::plan::host::srcfold::sift_srcfold_nsets,
+        #[cfg(feature = "host-pg")]
+        sift_srcfold_nranges: sift_pg_agg_plan::plan::host::srcfold::sift_srcfold_nranges,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_arm: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_arm,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_arm_count: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_arm_count,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_batch: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_batch,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_bind: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_bind,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_union_rows: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_union_rows,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_refuse_nan: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_refuse_nan,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_chunk: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_chunk,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_close: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_close,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_columns: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_columns,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_count: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_count,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_counts: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_counts,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_create: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_create,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_derive: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_derive,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_drain: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_drain,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_drain_info: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_drain_info,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_emit: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_emit,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_filter: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_filter,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_finish: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_finish,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_gate: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_gate,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_gates: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_gates,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_heap_quals: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_heap_quals,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_open: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_open,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_prefix: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_prefix,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_scan_end: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_scan_end,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_scan_quals: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_scan_quals,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_state: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_state,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_uncast: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_uncast,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_update_stats: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_update_stats,
+        #[cfg(feature = "host-pg")]
+        sift_cm_fold_vectors: sift_pg_agg_plan::plan::host::srcfold::sift_cm_fold_vectors,
     },
     f1: f1::COL_F1,
     f2: f2::COL_F2,
@@ -99,6 +163,75 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_col_numeric_key_exact: sift_pg_runtime::root::col::types::sift_col_numeric_key_exact,
         #[cfg(feature = "host-pg")]
         sift_col_type_of_oid: sift_pg_runtime::root::col::types::sift_col_type_of_oid,
+        #[cfg(feature = "host-pg")]
+        sift_meta_peek_format: |rel| unsafe {
+            let p = sift_pg_runtime::crt::host::io_meta::sift_meta_peek_format(rel);
+            (p.status, p.major, p.flags)
+        },
+        #[cfg(feature = "host-pg")]
+        sift_lane_alter_refuse: crate::f1::lane::write::sift_lane_alter_refuse,
+        #[cfg(feature = "host-pg")]
+        sift_conn_relation_oid: |hoid, schema, name, lock, missing_ok| unsafe {
+            let Some(name) = sift_pg_base::pg::borrow::PgRef::from_raw(name.cast_mut()) else {
+                return 0;
+            };
+            crate::f1::conn::pg::cpg::sift_conn_relation_oid(
+                hoid,
+                sift_pg_base::pg::borrow::PgRef::from_raw(schema.cast_mut()),
+                name,
+                lock,
+                missing_ok,
+            )
+        },
+        #[cfg(feature = "host-pg")]
+        sift_api_am_of: sift_pg_runtime::csys::sql_api::sift_api_am_of,
+        #[cfg(feature = "host-pg")]
+        sift_api_am_name: sift_pg_runtime::csys::sql_api::sift_api_am_name,
+        #[cfg(feature = "host-pg")]
+        sift_undepend: sift_pg_runtime::crt::catalog_callbacks::sift_undepend,
+        #[cfg(feature = "host-pg")]
+        sift_col_track_delete_trigger: crate::f1::track::orphan_worker::sift_col_track_delete_trigger,
+        #[cfg(feature = "host-pg")]
+        sift_check_alter_table_deps: |stmt, relid, mode| unsafe {
+            crate::table::am::utility_pg::sift_check_alter_table_deps(
+                sift_pg_base::pg::borrow::PgRef::from_raw(stmt.cast()),
+                relid,
+                mode,
+            );
+        },
+        #[cfg(feature = "host-pg")]
+        sift_derived_capture_identity: |heap, index, bh, sh| unsafe {
+            crate::f2::preagg::derived::maintenance::sift_derived_capture_identity(&*heap, &*index, &mut *bh, &mut *sh)
+        },
+        #[cfg(feature = "host-pg")]
+        sift_derived_rekey: |heap, index, bh, sh| unsafe {
+            crate::f2::preagg::derived::maintenance::sift_derived_rekey(&*heap, &*index, bh, sh)
+        },
+        #[cfg(feature = "host-pg")]
+        sift_rs_names_set_following: sift_pg_runtime::root::col::names::sift_rs_names_set_following,
+        #[cfg(feature = "host-pg")]
+        sift_cat_update: |cat, tup| unsafe {
+            sift_pg_runtime::crt::catalog_callbacks::sift_cat_update(cat.cast(), tup.cast())
+        },
+        #[cfg(feature = "host-pg")]
+        sift_rs_col_like_handed_pattern: |pat, len, infix, out_pat, kind_out, err| unsafe {
+            crate::table::col_am::preds::sift_rs_col_like_handed_pattern(
+                sift_pg_base::pg::borrow::PgRef::from_raw(pat.cast_mut()),
+                len,
+                infix,
+                out_pat.as_mut(),
+                kind_out.as_mut(),
+                err.as_mut(),
+            )
+        },
+        #[cfg(feature = "host-pg")]
+        sift_errctx_push_diagnostic: |ctx, relid| unsafe {
+            sift_pg_runtime::crt::errctx_extlock::sift_errctx_push_diagnostic(ctx.cast(), relid);
+        },
+        #[cfg(feature = "host-pg")]
+        sift_errctx_pop: |ctx| unsafe {
+            sift_pg_runtime::crt::errctx_extlock::sift_errctx_pop(ctx.cast());
+        },
         sift_shred_spec_parse: sift_pg_runtime::runtime::codec_bridge_worker::sift_shred_spec_parse,
     },
     table: sift_pg_col::host::table::TableHost {

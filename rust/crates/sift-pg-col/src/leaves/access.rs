@@ -4,6 +4,15 @@ use sift_pg_base::pg::externs as pg_externs;
 use sift_pg_base::sys as pg_sys;
 use sift_pg_sys::pg::{CheckRelationOidLockedByMe, ReindexIsProcessingIndex};
 
+#[cfg(feature = "host-pg")]
+pub use super::fold_leaves::{
+    sift_cm_names_am_name, sift_cm_names_append_option, sift_cm_names_before_ddl, sift_cm_names_capture_identity,
+    sift_cm_names_change_info, sift_cm_names_check_rename, sift_cm_names_namespace, sift_cm_names_parse_options,
+    sift_cm_names_positions, sift_cm_names_rekey, sift_cm_names_rename_attribute, sift_cm_names_set_options,
+    sift_cm_names_spi_oids, sift_cm_names_suggest_info, sift_cm_peek_format, sift_cm_refuse_alter,
+    sift_cm_reindex_heap, sift_cm_relation_oid, sift_cm_relation_options, sift_cm_root_tuples, sift_cm_sql_callback,
+    sift_cm_storage_info,
+};
 use crate::am::relation_access::ColFormatOpsVtbl as ColOps;
 use sift_pg_sys::pg;
 
@@ -162,35 +171,13 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_lock_conflicts(relid: u64, ROW_EXCLUSIVE_LOCK: i64, out_p0: *mut Handle, out_i2: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_diagnostic_major(idx: Handle, major: *mut u16, eb: ErrorBuf) -> Status;
     pub fn sift_cm_major(p0: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_am_name(info: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_append_option(p1: Handle, text: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_before_ddl(fcinfo: Handle, out_u0: *mut u64, out_p1: *mut Handle, out_p2: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_capture_identity(heap: Handle, p1: Handle, out_b0: *mut bool, out_u0: *mut u64, out_u1: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_change_info(p0: *const sift_pg_sys::pg::Node, u0: u64, out_i0: *mut i64, out_p1: *mut Handle, out_p2: *mut Handle, out_p3: *mut Handle, out_u1: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_check_rename(p0: Handle, follow_ddl: sift_pg_base::host_type!(c_unsafe, (Handle, ErrorBuf), Status), eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_namespace(host: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_parse_options(p0: Handle, from: Handle, to: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_positions(indexoid: u64, attno: i64, p0: Handle, out_p1: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_rekey(heap: Handle, p1: Handle, bhash: u64, shash: u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_rename_attribute(indexoid: u64, pos: i64, p0: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_set_options(p0: Handle, renamed: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_spi_oids(sql: Handle, err_msg: Handle, out_p2: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_suggest_info(p0: Handle, col: Handle, out_i0: *mut i64, out_u0: *mut u64, out_b0: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_table_options(out_p0: *mut Handle, out_p1: *mut Handle, out_p2: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_update_oid_text_text(relid: u64, p1: Handle, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_update_text_oid_text(p1: Handle, relid: u64, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_update_text_text(p1: Handle, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_not_null(u0: u64, key: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_option_notice(new_name: *const core::ffi::c_char, old_name: *const core::ffi::c_char, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_peek_format(idx: Handle, out_u0: *mut u64, out_u1: *mut u64, out_u2: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_proj_quote_ident(b0: bool, source: u64, p0: *const core::ffi::c_char, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_refuse_alter(p0: Handle, p1: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_reindex_heap(copy: u64, u1: u64, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_relation_oid(hoid: u64, schema: *const core::ffi::c_char, name: *const core::ffi::c_char, lockmode: i64, missing_ok: bool, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_relation_options(p0: Handle, out_b0: *mut bool, out_u0: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_root_tuples(p0: Handle, blk: u64, p1: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_sql_callback(b2: bool, relid: u64, u1: u64, sql_fn: i64, fcinfo: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_storage_info(p0: Handle, out_b0: *mut bool, out_b1: *mut bool, out_b2: *mut bool, out_p1: *mut Handle, eb: ErrorBuf) -> Status;
 }
 pub use sift_col_api::leaves_access_wire_types::{CmFormatFlags, CmIndexFlags, CmSnapshot};
 #[repr(C)]

@@ -13,7 +13,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::sys::pg::{IndexPath, OpExpr};
+use sift_pg_base::sys::pg::OpExpr;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
 pub fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result<SiftColValue, SiftError> {
@@ -158,7 +158,4 @@ sift_pg_base::pg_extern! {
 sift_pg_base::pg_extern! {
     pub fn sift_r3_pred_ts_to_tz_try(d: usize, out_tz: *mut i64, out_overflow: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus;
 }
-sift_pg_base::pg_status! {
-    pub fn sift_r3_pred_tz_to_date_try(d: usize, out_day: *mut i32, out_valid_neighbors: *mut bool);
-    pub fn sift_r3_pred_handed_sel_try(root: *mut sift_abi::HostPlannerInfo, path: *const IndexPath, infix: bool, out_sel: *mut f64);
-}
+pub use crate::leaves::fold_leaves::{sift_r3_pred_handed_sel_try, sift_r3_pred_tz_to_date_try};

@@ -67,10 +67,6 @@ request!(ScoreReferences, bm25_pg_score_references, count: i64, root: *mut sift_
 request!(MakeScan, bm25_pg_make_scan, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, target: *mut sift_abi::PgNode, clauses: *mut c_void, expressions: *mut c_void, scan: *mut u8, output: *mut u8);
 request!(CostScan, bm25_pg_cost_scan, total_cost: f64, tuples: f64, rows: f64, operator_cost: f64, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, tuple_cost_bits: u64);
 request!(PublishPath, bm25_pg_publish_path, startup: f64, total: f64, relation: *mut sift_abi::HostRel);
-request!(ProbeBegin, bm25_pg_probe_begin, copy_slot: bool, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, estate: *mut sift_abi::PgExecutorState, slot: *mut sift_abi::HostSlot, fetch: *mut sift_pg_sys::pg::IndexFetchTableData, predicate: *mut sift_pg_sys::pg::ExprState);
-request!(ProbeRow, bm25_pg_probe_row, probe: *const ProbeBegin, keys: *const u64, nulls: *const bool, values: *mut u64, isnull: *mut bool, block: u32, offset: u16, found: bool, status: i32, xid: u32, token: u32);
-request!(Directory, bm25_pg_directory, index: *mut sift_abi::HostRel, meta: *mut u8, directory: *mut c_void, flags: u64);
-request!(ColumnInfo, bm25_pg_column_info, column: i64, index: *mut sift_abi::HostRel, name: *mut core::ffi::c_char, type_id: u64);
 request!(KeyEqual, bm25_pg_key_equal, equal: bool, type_id: u64, collation: u64, left: u64, right: u64);
 request!(QuietCheck, bm25_pg_quiet_check, valid: bool, flag: bool, kind: i64, count: i64, args: *mut u8, query: *mut core::ffi::c_char, result: *mut u8, function: u64, oid: u64, value: u64);
 request!(Conjunction, bm25_pg_conjunction, kind: i64, count: i64, node: *mut sift_abi::PgNode, args: *mut u8, oid: u64);

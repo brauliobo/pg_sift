@@ -36,13 +36,23 @@ pub(crate) fn bm25a_unique_dir_read_try<'a>(
     layout: u32,
     meta_out: &mut Bm25aDirMeta,
 ) -> Result<&'a sift_abi::handles::SiftDirSnapshot, SiftError> {
-    let request = requests::Directory {
-        flags: u64::from(layout),
-        index: index.as_ptr().cast(),
-        meta: core::ptr::from_mut(meta_out).cast(),
-        ..Default::default()
-    };
-    // SAFETY: `index` is open and `meta_out` is a writable `Bm25aDirMeta`.
-    let a = request.invoke()?;
-    Ok(unsafe { &*a.directory.cast() })
+    let dir = crate::bm25_try! { crate::bm25::sift_dir_read_memo(index.as_ptr()) }?;
+    let snap = unsafe { &*dir.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>() };
+    let meta = unsafe { &*snap.meta.as_ptr().cast::<sift_f1_store::store_abi_types::CSiftF1MetaPage>() };
+    let segs = crate::dispatch::live::pg_dir_segs(unsafe { &*dir });
+    let has_layout = segs.iter().any(|s| s.kind == 1 || (s.kind == 2 && s.ndocs > 0));
+    if meta.analyzer_hash != layout && has_layout {
+        let name = unsafe {
+            sift_pg_base::cstr::cstr_lossy(
+                (*(*index.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_rel).relname.data.as_ptr(),
+            )
+        };
+        let msg = format!("index \"{name}\" was built with other analyzer options");
+        return Err(
+            SiftError::new(sift_host::SiftErrorKind::Prereq { msg }).with_hint("Use REINDEX to apply the new options.")
+        );
+    }
+    *meta_out =
+        Bm25aDirMeta { version: snap.version, nsegs: snap.nsegs, meta_flags: meta.flags, layout_differs: false };
+    Ok(unsafe { &*dir })
 }

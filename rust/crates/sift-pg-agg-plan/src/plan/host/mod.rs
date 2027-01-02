@@ -14,4 +14,6 @@ pub(crate) mod pg;
 pub mod rewrite;
 pub mod scope;
 pub(crate) mod snapshot;
+#[cfg(feature = "host-pg")]
+pub mod srcfold;
 pub mod unnest;

@@ -99,6 +99,41 @@ pub struct FormData_pg_trigger {
     pub tgfoid: Oid,
     pub tgtype: i16,
 }
+pub const AttributeRelationId: Oid = 1249;
+pub const SubscriptionRelRelationId: Oid = 6102;
+pub const Anum_pg_subscription_rel_srrelid: AttrNumber = 2;
+pub const RVR_MISSING_OK: c_int = 1 << 0;
+
+#[repr(C)]
+pub struct AlterObjectSchemaStmt {
+    pub type_: NodeTag,
+    pub objectType: super::ObjectType,
+    pub relation: *mut RangeVar,
+    pub object: *mut Node,
+    pub newschema: *mut c_char,
+    pub missing_ok: bool,
+}
+
+#[repr(C)]
+pub struct RenameStmt {
+    pub type_: NodeTag,
+    pub renameType: super::ObjectType,
+    pub relationType: super::ObjectType,
+    pub relation: *mut RangeVar,
+    pub object: *mut Node,
+    pub subname: *mut c_char,
+    pub newname: *mut c_char,
+    pub behavior: super::DropBehavior,
+    pub missing_ok: bool,
+}
+
+#[repr(C)]
+pub struct FormData_pg_am {
+    pub oid: Oid,
+    pub amname: NameData,
+    pub amhandler: super::regproc,
+    pub amtype: c_char,
+}
 
 #[repr(C)]
 pub struct PgStatTabEntryFields {
@@ -212,6 +247,19 @@ unsafe extern "C-unwind" {
     pub fn InstrAccumParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
     pub fn InstrEndParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
     pub fn table_beginscan_catalog(relation: Relation, nkeys: c_int, key: *mut ScanKeyData) -> TableScanDesc;
+    pub fn WaitForLockers(heaplocktag: LOCKTAG, lockmode: LOCKMODE, progress: bool);
+    pub fn EnableDisableTrigger(
+        rel: Relation,
+        tgname: *const c_char,
+        tgparent: Oid,
+        fires_when: c_char,
+        skip_system: bool,
+        recurse: bool,
+        lockmode: LOCKMODE,
+    );
+    pub fn CreateTupleDescCopyConstr(tupdesc: TupleDesc) -> TupleDesc;
+    pub fn table_slot_callbacks(relation: Relation) -> *const super::TupleTableSlotOps;
+    pub fn errtableconstraint(rel: Relation, conname: *const c_char) -> c_int;
     pub fn heap_getnext(sscan: TableScanDesc, direction: ScanDirection) -> HeapTuple;
     pub fn pg_class_aclcheck_ext(table_oid: Oid, roleid: Oid, mode: AclMode, is_missing: *mut bool) -> AclResult;
     pub fn XLogReadBufferExtended(

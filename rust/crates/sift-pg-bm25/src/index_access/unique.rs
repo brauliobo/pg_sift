@@ -9,7 +9,6 @@ use crate::index_access::host::system::{
     Bm25aDirMeta, Bm25aProbeRowOut, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
     bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_unique_dir_read_try, bm25a_work_mem_kb,
 };
-use crate::index_access::requests::{ProbeBegin, ProbeRow, Request};
 use crate::index_access::safe_requests::count_visit;
 use crate::index_access::{check_interrupts, child_context, guarded_call, pack_tid, unpack_tid, with_current};
 use crate::planner_maintenance::pg_syms::{ExecDropSingleTupleTableSlot, FreeExecutorState};
@@ -112,6 +111,49 @@ struct CachedSeg {
     seg: NonNull<CSiftSegment>,
     mcxt: NonNull<sift_abi::HostMemCtx>,
 }
+#[derive(Default)]
+struct ProbeBegin {
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+    estate: *mut sift_abi::PgExecutorState,
+    slot: *mut sift_abi::HostSlot,
+    fetch: *mut sift_pg_sys::pg::IndexFetchTableData,
+    predicate: *mut sift_pg_sys::pg::ExprState,
+}
+unsafe fn bm25a_same_key(idx: sift_pg_sys::pg::Relation, a: &[u64], an: &[bool], b: &[u64], bn: &[bool]) -> bool {
+    let nkeys = unsafe { (*(*idx).rd_index).indnkeyatts } as usize;
+    for k in 0..nkeys {
+        if an[k] || bn[k] {
+            if an[k] != bn[k] {
+                return false;
+            }
+            continue;
+        }
+        unsafe {
+            let typid = (*sift_pg_sys::pg::TupleDescAttr((*idx).rd_att, k)).atttypid;
+            let tc = sift_pg_sys::pg::lookup_type_cache(typid, sift_pg_sys::pg::TYPECACHE_EQ_OPR_FINFO as i32);
+            if (*tc).eq_opr == 0 {
+                let ty_name = sift_pg_sys::pg::format_type_be((*tc).type_id);
+                if sift_pg_sys::pg::errstart(sift_pg_sys::pg::ERROR, core::ptr::null()) {
+                    sift_pg_sys::pg::errcode(sift_pg_base::sys::pg_layout().errcode_undefined_function);
+                    sift_pg_sys::pg::errmsg_internal(
+                        c"could not identify an equality operator for type %s".as_ptr(),
+                        ty_name,
+                    );
+                    sift_pg_sys::pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+                }
+            }
+            let coll = *(*idx).rd_indcollation.add(k);
+            let eq =
+                sift_pg_sys::pg::FunctionCall2Coll(&raw mut (*tc).eq_opr_finfo, coll, a[k] as usize, b[k] as usize);
+            if eq == 0 {
+                return false;
+            }
+        }
+    }
+    true
+}
 pub(crate) struct Prober {
     state: ProbeBegin,
     segcx: Option<NonNull<sift_abi::HostMemCtx>>,
@@ -130,9 +172,35 @@ impl Prober {
         index: &sift_abi::HostRel,
         segcx: Option<McxtRef<'_>>,
     ) -> Result<Self, SiftError> {
-        let state = {
-            ProbeBegin { heap: heap.as_ptr(), index: index.as_ptr(), copy_slot: segcx.is_some(), ..Default::default() }
-                .invoke()
+        let copy_slot = segcx.is_some();
+        let state = crate::bm25_try! {
+            let h = heap.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+            let idx = index.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+            let info = sift_pg_sys::pg::BuildIndexInfo(idx);
+            let estate = sift_pg_sys::pg::CreateExecutorState();
+            let slot = if copy_slot {
+                sift_pg_sys::pg::MakeSingleTupleTableSlot(
+                    sift_pg_sys::pg::CreateTupleDescCopyConstr((*h).rd_att),
+                    sift_pg_sys::pg::table_slot_callbacks(h),
+                )
+            } else {
+                sift_pg_sys::pg::table_slot_create(h, core::ptr::null_mut())
+            };
+            let fetch = if copy_slot { core::ptr::null_mut() } else { sift_pg_sys::pg::table_index_fetch_begin(h) };
+            let predicate = if (*info).ii_Predicate.is_null() {
+                core::ptr::null_mut()
+            } else {
+                sift_pg_sys::pg::ExecPrepareQual((*info).ii_Predicate, estate)
+            };
+            ProbeBegin {
+                heap: heap.as_ptr(),
+                index: index.as_ptr(),
+                info: info.cast(),
+                estate: estate.cast(),
+                slot: slot.cast(),
+                fetch,
+                predicate,
+            }
         }?;
         Ok(Self {
             state,
@@ -143,6 +211,23 @@ impl Prober {
             segs_valid: false,
         })
     }
+    unsafe fn fetch_dirty_tuple(&self, blk: u32, off: u16, dirty: &mut sift_pg_sys::pg::SnapshotData) -> bool {
+        let mut tid = sift_pg_sys::pg::ItemPointerData {
+            ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16 },
+            ip_posid: off,
+        };
+        let (mut ag, mut ad) = (false, false);
+        unsafe {
+            sift_pg_sys::pg::table_index_fetch_tuple(
+                self.state.fetch,
+                &raw mut tid,
+                dirty,
+                self.state.slot.cast(),
+                &raw mut ag,
+                &raw mut ad,
+            )
+        }
+    }
     fn probe_row(
         &mut self,
         blk: u32,
@@ -150,16 +235,53 @@ impl Prober {
         values: &[u64],
         isnull: &[bool],
     ) -> Result<Bm25aProbeRowOut, SiftError> {
-        let row = ProbeRow {
-            probe: &self.state,
-            keys: values.as_ptr(),
-            nulls: isnull.as_ptr(),
-            block: blk,
-            offset: off,
-            ..Default::default()
-        };
-        let a = row.invoke()?;
-        Ok(Bm25aProbeRowOut { status: a.status, xwait: a.xid, token: a.token })
+        crate::bm25_try! {
+            let mut dirty = sift_pg_sys::pg::SnapshotData {
+                snapshot_type: sift_pg_sys::pg::SnapshotType::SNAPSHOT_DIRTY,
+                ..sift_pg_sys::pg::SnapshotAnyData
+            };
+            let es = self.state.estate.cast::<sift_pg_sys::pg::EState>();
+            let sl = self.state.slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+            let mut status = 0i32;
+            if self.fetch_dirty_tuple(blk, off, &mut dirty) {
+                if dirty.xmin != 0 {
+                    status = 2;
+                } else {
+                    let ec = sift_pg_sys::pg::GetPerTupleExprContext(es);
+                    sift_pg_sys::pg::MemoryContextReset((*ec).ecxt_per_tuple_memory);
+                    (*ec).ecxt_scantuple = sl;
+                    let pass = if self.state.predicate.is_null() {
+                        true
+                    } else if let Some(eval) = (*self.state.predicate).evalfunc {
+                        let mut nl = false;
+                        eval(self.state.predicate, ec, &raw mut nl) != 0 && !nl
+                    } else {
+                        true
+                    };
+                    if pass {
+                        let mut rv = [0usize; INDEX_MAX_KEYS];
+                        let mut rn = [false; INDEX_MAX_KEYS];
+                        sift_pg_sys::pg::FormIndexDatum(
+                            self.state.info.cast(),
+                            sl,
+                            es,
+                            rv.as_mut_ptr(),
+                            rn.as_mut_ptr(),
+                        );
+                        let rv_u64: [u64; INDEX_MAX_KEYS] = core::array::from_fn(|i| rv[i] as u64);
+                        if bm25a_same_key(self.state.index.cast(), values, isnull, &rv_u64, &rn) {
+                            status = if dirty.xmax == 0 { 1 } else { 2 };
+                        }
+                    }
+                }
+            }
+            let (xwait, token) = if status == 2 {
+                (if dirty.xmin != 0 { dirty.xmin } else { dirty.xmax }, dirty.speculativeToken)
+            } else {
+                (0, 0)
+            };
+            Bm25aProbeRowOut { status, xwait, token }
+        }
     }
     fn fetch_row(
         &mut self,
@@ -168,15 +290,32 @@ impl Prober {
         values: &mut [u64; INDEX_MAX_KEYS],
         isnull: &mut [bool; INDEX_MAX_KEYS],
     ) -> Result<bool, SiftError> {
-        let row = ProbeRow {
-            probe: &self.state,
-            values: values.as_mut_ptr(),
-            isnull: isnull.as_mut_ptr(),
-            block,
-            offset,
-            ..Default::default()
-        };
-        Ok(row.invoke()?.found)
+        crate::bm25_try! {
+            let mut dirty = sift_pg_sys::pg::SnapshotData {
+                snapshot_type: sift_pg_sys::pg::SnapshotType::SNAPSHOT_DIRTY,
+                ..sift_pg_sys::pg::SnapshotAnyData
+            };
+            let es = self.state.estate.cast::<sift_pg_sys::pg::EState>();
+            let sl = self.state.slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+            let found = self.fetch_dirty_tuple(block, offset, &mut dirty);
+            if found {
+                let ec = sift_pg_sys::pg::GetPerTupleExprContext(es);
+                sift_pg_sys::pg::MemoryContextReset((*ec).ecxt_per_tuple_memory);
+                (*ec).ecxt_scantuple = sl;
+                let mut rv = [0usize; INDEX_MAX_KEYS];
+                sift_pg_sys::pg::FormIndexDatum(
+                    self.state.info.cast(),
+                    sl,
+                    es,
+                    rv.as_mut_ptr(),
+                    isnull.as_mut_ptr(),
+                );
+                for i in 0..INDEX_MAX_KEYS {
+                    values[i] = rv[i] as u64;
+                }
+            }
+            found
+        }
     }
 }
 impl Drop for Prober {

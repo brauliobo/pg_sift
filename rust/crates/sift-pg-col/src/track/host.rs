@@ -13,7 +13,7 @@ use crate::track::swap::{
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -273,10 +273,10 @@ pub extern "C" fn sift_col_swap_origin(heap: Option<&HostRel>, index: Option<&Ho
 pub fn sift_r3_th_usleep(usec: i64) {
     crate::leaves::safe::pg_usleep(usec);
 }
-sift_pg_base::pg_status! {
-    pub fn sift_r3_th_drop_trigger(index: *mut HostRel, trig_oid: u32);
-    pub fn sift_r3_th_lock_to_arm_heap(heap: *mut HostRel, relid: u32);
-}
+pub use crate::leaves::fold_leaves::{
+    sift_r3_th_drop_trigger, sift_r3_th_enable_trigger, sift_r3_th_lock_to_arm_heap, sift_r3_th_open_copy_origin,
+    sift_r3_th_subscribed,
+};
 use sift_pg_sys::pg::IsBinaryUpgrade;
 sift_pg_base::pg_plain_fns! {
     pub sift_r3_th_is_binary_upgrade() -> bool => IsBinaryUpgrade;
@@ -297,18 +297,6 @@ sift_pg_base::pg_try_status_fns! {
 pub use crate::am::pg_port::{
     sift_r3_th_create_trigger, sift_r3_th_find_trigs, sift_r3_th_swap_pre_commit_one, sift_r3_th_track_function,
 };
-sift_pg_base::pg_status! {
-    pub fn sift_r3_th_enable_trigger(heap: *mut HostRel, relid: u32, name: *const c_char);
-    pub fn sift_r3_th_subscribed(relid: u32, out: *mut bool);
-}
-sift_pg_base::pg_status! {
-    pub fn sift_r3_th_open_copy_origin(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        origin: u32,
-        orig_out: *mut *mut sift_abi::HostRel,
-    );
-}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_8_host: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     sift_col_hear_create as *const (),

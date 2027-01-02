@@ -1,4 +1,6 @@
 pub mod access;
+#[cfg(feature = "host-pg")]
+pub mod fold_leaves;
 pub mod granules;
 #[cfg(feature = "testing")]
 pub mod testing;

@@ -349,7 +349,7 @@ pub fn sift_rs_col_names_before(fcinfo: &HostCallInfo) -> Result<(), SiftError> 
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: C event-trigger caller guarantees `stmt` and `eb` are valid for this call.
     unsafe {
         crate::guard::run_ffi(eb, || {

@@ -1,6 +1,7 @@
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::types::agg::{CSiftBatchSel, CSiftVec};
 use crate::leaves::granules;
+pub use crate::leaves::granules::{CmFoldBatch, CmFoldColumns, CmFoldDrainInfo};
 use crate::pg_rs_call_out;
 use core::ffi::c_int;
 use core::ptr;
@@ -381,11 +382,7 @@ pub unsafe extern "C" fn sift_srcfold_heap_quals(
         pg_rs_call_out(host, ptr::null_mut(), |out, eb| granules::sift_cm_fold_heap_quals(indexqual, host, out, eb))
     }
 }
-unsafe extern "C" {
-    pub fn sift_srcfold_joins_none(f: *const SiftSrcFold) -> bool;
-    pub fn sift_srcfold_nsets(quals: *const sift_abi::handles::SiftAggVexpr) -> c_int;
-    pub fn sift_srcfold_nranges(quals: *const sift_abi::handles::SiftAggVexpr, set: c_int) -> c_int;
-}
+pub use crate::host::agg::{sift_srcfold_joins_none, sift_srcfold_nranges, sift_srcfold_nsets};
 
 #[test]
 fn batch_selection_masks_tail_and_clears_previous_rows() {

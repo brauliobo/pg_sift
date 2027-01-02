@@ -227,12 +227,12 @@ pub(crate) fn unique_raise_dup_rs(
         let mut cols = String::new();
         let mut vals = String::new();
         for k in 0..columns {
-            let a = requests::ColumnInfo::run_checked(|r| {
-                r.index = index.as_ptr().cast();
-                r.column = i64::from(k);
-            });
-            let name = sift_pg_base::cstr::cstr_lossy(a.name.cast());
-            let typid = a.type_id as u32;
+            let att = sift_pg_sys::pg::TupleDescAttr(
+                (*index.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_att,
+                k as usize,
+            );
+            let name = sift_pg_base::cstr::cstr_lossy((*att).attname.data.as_ptr());
+            let typid = (*att).atttypid;
             if k > 0 {
                 cols.push_str(", ");
                 vals.push_str(", ");

@@ -156,57 +156,6 @@ static inline struct varlena *sift_varlena_packed(uint64 d) {
 
 typedef struct
 {
-	bool copy_slot;
-	Relation heap;
-	Relation index;
-	IndexInfo *info;
-	EState *estate;
-	TupleTableSlot *slot;
-	IndexFetchTableData *fetch;
-	ExprState *predicate;
-} Bm25PgProbeBegin;
-extern SiftStatus bm25_pg_probe_begin(Bm25PgProbeBegin *a, SiftErrBuf *err);
-typedef struct
-{
-	const Bm25PgProbeBegin *probe;
-	const Datum *keys;
-	const bool *nulls;
-	Datum *values;
-	bool *isnull;
-	BlockNumber block;
-	OffsetNumber offset;
-	bool found;
-	int32 status;
-	TransactionId xid;
-	uint32 token;
-} Bm25PgProbeRow;
-extern SiftStatus bm25_pg_probe_row(Bm25PgProbeRow *a, SiftErrBuf *err);
-typedef struct
-{
-	bool building;
-	void *heap;
-	void *index;
-	void *detail;
-} Bm25PgUniqueError;
-extern SiftStatus bm25_pg_unique_error(Bm25PgUniqueError *a, SiftErrBuf *err);
-typedef struct
-{
-	void *index;
-	void *meta;
-	void *directory;
-	uint64 flags;
-} Bm25PgDirectory;
-extern SiftStatus bm25_pg_directory(Bm25PgDirectory *a, SiftErrBuf *err);
-typedef struct
-{
-	int64 column;
-	void *index;
-	void *name;
-	uint64 type_id;
-} Bm25PgColumnInfo;
-extern SiftStatus bm25_pg_column_info(Bm25PgColumnInfo *a, SiftErrBuf *err);
-typedef struct
-{
 	void *call;
 	void *store;
 	void *descriptor;

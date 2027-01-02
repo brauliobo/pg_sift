@@ -222,17 +222,40 @@ pub(crate) fn token_dictionaries(config: u32, token: c_int) -> Result<c_int, Sif
     request.run().map(|request| request.count as c_int)
 }
 
-safe_request!(UniqueError<'a>, bm25_pg_unique_error, building: bool, heap: &'a HostRel, index: &'a HostRel,
-    detail: Option<&'a c_char>);
 /// The error of a key that is in a unique index already. `key` names its columns and values.
 pub(crate) fn unique_error(heap: &HostRel, index: &HostRel, key: Option<&str>, building: bool) -> SiftError {
     let key = match key.map(c_string).transpose() {
         Ok(key) => key,
         Err(error) => return error,
     };
-    match (UniqueError { building, heap, index, detail: key.as_deref().map(first) }).run() {
+    let res = crate::bm25_try! {
+        let idx = index.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+        let h = heap.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+        let idx_name = (*(*idx).rd_rel).relname.data.as_ptr();
+        if sift_pg_sys::pg::errstart(sift_pg_sys::pg::ERROR, core::ptr::null()) {
+            sift_pg_sys::pg::errcode(sift_pg_base::sys::pg_layout().errcode_unique_violation);
+            if building {
+                sift_pg_sys::pg::errmsg_internal(c"could not create unique index \"%s\"".as_ptr(), idx_name);
+            } else {
+                sift_pg_sys::pg::errmsg_internal(
+                    c"duplicate key value violates unique constraint \"%s\"".as_ptr(),
+                    idx_name,
+                );
+            }
+            if let Some(detail) = key.as_deref() {
+                if building {
+                    sift_pg_sys::pg::errdetail(c"Key %s is duplicated.".as_ptr(), detail.as_ptr());
+                } else {
+                    sift_pg_sys::pg::errdetail(c"Key %s already exists.".as_ptr(), detail.as_ptr());
+                }
+            }
+            sift_pg_sys::pg::errtableconstraint(h, idx_name);
+            sift_pg_sys::pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+        }
+    };
+    match res {
         Err(error) => error,
-        Ok(_) => SiftError::invariant("a duplicate key raised no error"),
+        Ok(()) => SiftError::invariant("a duplicate key raised no error"),
     }
 }
 
