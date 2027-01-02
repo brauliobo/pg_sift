@@ -606,7 +606,7 @@ sift_pg_base::pg_backend_local! {
     static EPQ_LEFT_REG: core::cell::RefCell<std::collections::HashMap<usize, usize>> =
         core::cell::RefCell::new(std::collections::HashMap::new());
 }
-pub unsafe extern "C" fn sift_rs_f2_par_reg_add(
+pub extern "C" fn sift_rs_f2_par_reg_add(
     ps: *mut sift_pg_base::sys::pg::PlanState,
     prune: *const c_void,
     orig: *const c_void,
@@ -616,18 +616,22 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_add(
         m.borrow_mut().insert(ps as usize, ParRegEntry { prune, orig, is_real });
     });
 }
-pub unsafe extern "C" fn sift_rs_f2_par_reg_take(
+pub extern "C" fn sift_rs_f2_par_reg_take(
     ps: *mut sift_pg_base::sys::pg::PlanState,
-    prune_out: *mut *const c_void,
-    orig_out: *mut *const c_void,
-    is_real_out: *mut bool,
+    prune_out: Option<&mut *const c_void>,
+    orig_out: Option<&mut *const c_void>,
+    is_real_out: Option<&mut bool>,
 ) -> bool {
     PAR_REG.with(|m| {
         if let Some(e) = m.borrow_mut().remove(&(ps as usize)) {
-            unsafe {
-                *prune_out = e.prune;
-                *orig_out = e.orig;
-                *is_real_out = e.is_real;
+            if let Some(p) = prune_out {
+                *p = e.prune;
+            }
+            if let Some(o) = orig_out {
+                *o = e.orig;
+            }
+            if let Some(r) = is_real_out {
+                *r = e.is_real;
             }
             true
         } else {
@@ -635,20 +639,20 @@ pub unsafe extern "C" fn sift_rs_f2_par_reg_take(
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_f2_par_reg_gone(ps: *mut sift_pg_base::sys::pg::PlanState) {
+pub extern "C" fn sift_rs_f2_par_reg_gone(ps: *mut sift_pg_base::sys::pg::PlanState) {
     PAR_REG.with(|m| {
         m.borrow_mut().remove(&(ps as usize));
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_epq_reg_has(kind: c_int, ps: *mut sift_pg_base::sys::pg::PlanState) -> bool {
+pub extern "C" fn sift_rs_epq_reg_has(kind: c_int, ps: *mut sift_pg_base::sys::pg::PlanState) -> bool {
     if kind == 0 {
         EPQ_MT_REG.with(|m| m.borrow().contains_key(&(ps as usize)))
     } else {
         EPQ_LEFT_REG.with(|m| m.borrow().contains_key(&(ps as usize)))
     }
 }
-pub unsafe extern "C" fn sift_rs_epq_reg_add(
+pub extern "C" fn sift_rs_epq_reg_add(
     mt_ps: *mut c_void,
     mt_orig: *const c_void,
     left_ps: *mut c_void,
@@ -665,26 +669,30 @@ pub unsafe extern "C" fn sift_rs_epq_reg_add(
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_epq_reg_mt_enter(
+pub extern "C" fn sift_rs_epq_reg_mt_enter(
     ps: *mut sift_pg_base::sys::pg::PlanState,
-    orig_out: *mut *const c_void,
-    scope_out: *mut u64,
-    prev_out: *mut u64,
+    orig_out: Option<&mut *const c_void>,
+    scope_out: Option<&mut u64>,
+    prev_out: Option<&mut u64>,
 ) {
     EPQ_MT_REG.with(|m| {
         if let Some(e) = m.borrow_mut().get_mut(&(ps as usize)) {
             let prev = crate::cd::epq::sift_rs_epq_scope_enter(e.scope_id);
             e.prev_active = prev;
-            unsafe {
-                *orig_out = e.mt_orig;
-                *scope_out = e.scope_id;
-                *prev_out = prev;
+            if let Some(o) = orig_out {
+                *o = e.mt_orig;
+            }
+            if let Some(s) = scope_out {
+                *s = e.scope_id;
+            }
+            if let Some(p) = prev_out {
+                *p = prev;
             }
         }
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_pg_base::sys::pg::PlanState) -> *const c_void {
+pub extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_pg_base::sys::pg::PlanState) -> *const c_void {
     let mk = EPQ_LEFT_REG.with(|m| m.borrow().get(&(ps as usize)).copied());
     let Some(mk) = mk else {
         return ptr::null();
@@ -698,7 +706,7 @@ pub unsafe extern "C" fn sift_rs_epq_reg_left_clear(ps: *mut sift_pg_base::sys::
         }
     })
 }
-pub unsafe extern "C" fn sift_rs_epq_reg_gone(ps: *mut sift_pg_base::sys::pg::PlanState) {
+pub extern "C" fn sift_rs_epq_reg_gone(ps: *mut sift_pg_base::sys::pg::PlanState) {
     let ent = EPQ_MT_REG.with(|m| m.borrow_mut().remove(&(ps as usize)));
     if let Some(e) = ent {
         crate::cd::epq::sift_rs_epq_scope_gone(e.scope_id, e.prev_active);

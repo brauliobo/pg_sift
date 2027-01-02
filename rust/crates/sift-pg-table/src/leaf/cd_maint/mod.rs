@@ -427,52 +427,67 @@ pub unsafe fn cdf_stage_event_try(
     }
 }
 /* ---- C-ABI trampolines for `sift_delta_writer` ops table ---- */
-pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
-    txn: *mut crate::types::CTxnStage,
+pub extern "C" fn sift_rs_cdf_stage_cb(
+    txn: Option<&mut crate::types::CTxnStage>,
     p: u64,
-    k: *const u8,
+    k: Option<&u8>,
     mg: u64,
-    r: *const u8,
+    r: Option<&CSiftColDeltaEntryHdr>,
     a: u64,
 ) {
+    let (Some(txn), Some(k), Some(r)) = (txn, k, r) else {
+        return;
+    };
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            let size = r.cast::<CSiftColDeltaEntryHdr>().read_unaligned().rec_bytes;
-            let record = sift_pg_base::guard::opt_slice(r, usize::from(size));
-            cdf_stage_rs(&mut *txn, p, &*k.cast(), mg, record, a)
+            let r_ptr = ptr::from_ref(r).cast::<u8>();
+            let size = ptr::from_ref(r).read_unaligned().rec_bytes;
+            let record = sift_pg_base::guard::opt_slice(r_ptr, usize::from(size));
+            cdf_stage_rs(txn, p, &*ptr::from_ref(k).cast(), mg, record, a)
         })
     };
 }
-pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
-    rel: *mut HostRel,
-    txn: *mut crate::types::CTxnStage,
+pub extern "C" fn sift_rs_cdf_flush_cb(
+    rel: Option<&mut HostRel>,
+    txn: Option<&mut crate::types::CTxnStage>,
     pr: bool,
     at_end: bool,
 ) {
+    let Some(rel) = rel else {
+        return;
+    };
+    let rel_ptr = ptr::from_mut(rel);
+    let txn_ptr = txn.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        crate::common::tbl_pg_void(rel, || {
+        crate::common::tbl_pg_void(rel_ptr, || {
             cdf_flush_rs(
-                &*rel,
-                PgRef::from_raw(txn).ok_or_else(|| SiftError::invariant("missing column delta stage"))?,
+                rel,
+                PgRef::from_raw(txn_ptr).ok_or_else(|| SiftError::invariant("missing column delta stage"))?,
                 pr,
                 at_end,
             )
         })
     };
 }
-pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(txn: *mut crate::types::CTxnStage, sub: u32, par: u32, commit: bool) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_subxact_rs(&mut *txn, sub, par, commit)) };
+pub extern "C" fn sift_rs_cdf_subxact_cb(txn: Option<&mut crate::types::CTxnStage>, sub: u32, par: u32, commit: bool) {
+    let Some(txn) = txn else {
+        return;
+    };
+    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_subxact_rs(txn, sub, par, commit)) };
 }
-pub unsafe extern "C" fn sift_rs_cdf_finish_cb(txn: *mut crate::types::CTxnStage) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_finish_rs(&mut *txn)) };
+pub extern "C" fn sift_rs_cdf_finish_cb(txn: Option<&mut crate::types::CTxnStage>) {
+    let Some(txn) = txn else {
+        return;
+    };
+    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_finish_rs(txn)) };
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDeltaWriterOps {
-    stage: unsafe extern "C" fn(*mut CTxnStage, u64, *const u8, u64, *const u8, u64),
-    flush: unsafe extern "C" fn(*mut HostRel, *mut CTxnStage, bool, bool),
-    subxact: unsafe extern "C" fn(*mut CTxnStage, u32, u32, bool),
-    finish: unsafe extern "C" fn(*mut CTxnStage),
+    stage: extern "C" fn(Option<&mut CTxnStage>, u64, Option<&u8>, u64, Option<&CSiftColDeltaEntryHdr>, u64),
+    flush: extern "C" fn(Option<&mut HostRel>, Option<&mut CTxnStage>, bool, bool),
+    subxact: extern "C" fn(Option<&mut CTxnStage>, u32, u32, bool),
+    finish: extern "C" fn(Option<&mut CTxnStage>),
 }
 #[unsafe(no_mangle)]
 pub static sift_delta_writer: CSiftDeltaWriterOps = CSiftDeltaWriterOps {

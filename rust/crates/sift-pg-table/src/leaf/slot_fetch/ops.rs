@@ -11,8 +11,10 @@ fn set_state(slot: &sift_abi::HostSlot, state: Option<&mut SlotStateRs>) {
     unsafe { types::wr_at(slot.as_ptr(), sift_pg_base::sys::pg_layout().slot_f2_rs, raw) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut sift_abi::HostSlot) {
-    let slot = unsafe { &*s };
+pub extern "C" fn sift_rs_f2_sl_init(s: Option<&mut sift_abi::HostSlot>) {
+    let Some(slot) = s else {
+        return;
+    };
     let si = slot_inspect(slot);
     unsafe {
         common::tbl_pg_void(ptr::null_mut(), || {
@@ -26,64 +28,78 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut sift_abi::HostSlot) {
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut sift_abi::HostSlot) {
-    let slot = unsafe { &*s };
+pub extern "C" fn sift_rs_f2_sl_release(s: Option<&mut sift_abi::HostSlot>) {
+    let Some(slot) = s else {
+        return;
+    };
     let si = slot_inspect(slot);
     if si.f2_rs.is_null() {
         return;
     }
-    let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-    set_state(slot, None);
-    ss.drop_epq();
-    ss.drop_loc();
-    if !ss.rowcx.is_null() {
-        unsafe { pg_mcxt_delete(ss.rowcx) };
-    }
-    let owner = ss.owner;
+    let owner = unsafe {
+        let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+        set_state(slot, None);
+        ss.drop_epq();
+        ss.drop_loc();
+        if !ss.rowcx.is_null() {
+            pg_mcxt_delete(ss.rowcx);
+        }
+        ss.owner
+    };
     let _ = pg_drop_owned_slot(owner.cast());
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_clear(s: *mut sift_abi::HostSlot) {
-    let slot = unsafe { &*s };
+pub extern "C" fn sift_rs_f2_sl_clear(s: Option<&mut sift_abi::HostSlot>) {
+    let Some(slot) = s else {
+        return;
+    };
     let si = slot_inspect(slot);
-    if !si.f2_rs.is_null() {
-        let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-        ss.drop_epq();
-        ss.drop_loc();
-        ss.gm = ptr::null();
-        ss.sys_found = false;
-        if ss.decoded_any {
-            ss.decoded_ahead.fill(0);
-            ss.decoded_any = false;
+    unsafe {
+        if !si.f2_rs.is_null() {
+            let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+            ss.drop_epq();
+            ss.drop_loc();
+            ss.gm = ptr::null();
+            ss.sys_found = false;
+            if ss.decoded_any {
+                ss.decoded_ahead.fill(0);
+                ss.decoded_any = false;
+            }
+            pg_mcxt_reset(ss.rowcx);
         }
-        unsafe { pg_mcxt_reset(ss.rowcx) };
+        crate::common::tbl_pg_void(ptr::null_mut(), || slot_virtual_clear(slot));
     }
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || slot_virtual_clear(slot)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut sift_abi::HostSlot, n: c_int) {
-    let slot = unsafe { &*s };
+pub extern "C" fn sift_rs_f2_sl_getsome(s: Option<&mut sift_abi::HostSlot>, n: c_int) {
+    let Some(slot) = s else {
+        return;
+    };
     let si = slot_inspect(slot);
     let lim = n.min(si.natts as c_int);
-    let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-    unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(slot, ss, si.nvalid as c_int + 1, lim)) };
+    unsafe {
+        let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+        crate::common::tbl_pg_void(ss.rel, || fill_atts(slot, ss, si.nvalid as c_int + 1, lim));
+    }
     slot_set_nvalid(slot, lim as i16);
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_int, isn: *mut bool) -> usize {
-    let slot = unsafe { &*s };
+pub extern "C" fn sift_rs_f2_sl_getsys(s: Option<&mut sift_abi::HostSlot>, a: c_int, isn: Option<&mut bool>) -> usize {
+    let (Some(slot), Some(isn)) = (s, isn) else {
+        return 0;
+    };
     if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
         let (val, is_null) = unsafe { crate::common::tbl_pg_val(ptr::null_mut(), || slot_virtual_getsysattr(slot, a)) };
-        unsafe { *isn = is_null };
+        *isn = is_null;
         return val;
     }
-    unsafe { *isn = false };
+    *isn = false;
     let si = slot_inspect(slot);
     if !si.has_tid {
         return 0;
     }
-    let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
     unsafe {
+        let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
         crate::common::tbl_pg_val(ss.rel, || {
             let act = active_snap_state()?;
             if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
@@ -107,18 +123,20 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_i
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_is_cur(s: *mut sift_abi::HostSlot) -> bool {
+pub extern "C" fn sift_rs_f2_sl_is_cur(s: Option<&mut sift_abi::HostSlot>) -> bool {
     let mut i = false;
-    let xm = unsafe { sift_rs_f2_sl_getsys(s, MIN_XID_ATT, &mut i) } as u32;
+    let xm = sift_rs_f2_sl_getsys(s, MIN_XID_ATT, Some(&mut i)) as u32;
     (sift_f2_pg_xid_flags(xm) & 1) != 0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
+pub extern "C" fn sift_rs_f2_sl_fill_all(s: Option<&mut sift_abi::HostSlot>) {
+    let Some(slot) = s else {
+        return;
+    };
+    let si = slot_inspect(slot);
+    let (natts, prev) = (si.natts as c_int, si.nvalid as c_int);
     unsafe {
-        let slot = &*s;
-        let si = slot_inspect(slot);
         let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
-        let (natts, prev) = (si.natts as c_int, si.nvalid as c_int);
         if ss.has_want {
             ss.has_want = false;
             for a in 1..=prev {
@@ -129,17 +147,19 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
                 }
             }
         }
-        if prev < natts {
-            sift_rs_f2_sl_getsome(s, natts);
-        }
+    }
+    if prev < natts {
+        sift_rs_f2_sl_getsome(Some(slot), natts);
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut sift_abi::HostSlot) {
+pub extern "C" fn sift_rs_f2_sl_mat(s: Option<&mut sift_abi::HostSlot>) {
+    let Some(slot) = s else {
+        return;
+    };
+    sift_rs_f2_sl_fill_all(Some(slot));
+    let si = slot_inspect(slot);
     unsafe {
-        sift_rs_f2_sl_fill_all(s);
-        let slot = &*s;
-        let si = slot_inspect(slot);
         let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
         crate::common::tbl_pg_void(ss.rel, || slot_virtual_materialize(slot));
         ss.drop_loc();
@@ -178,25 +198,28 @@ pub fn sift_f2_slot_note_epq_ack(slot: &sift_abi::HostSlot, l: RelFileLocator, t
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_slot_set_want(s: *mut sift_abi::HostSlot, want: *const sift_abi::PgBitmapset) {
-    if s.is_null() {
+pub extern "C" fn sift_f2_slot_set_want(s: Option<&mut sift_abi::HostSlot>, want: Option<&sift_abi::PgBitmapset>) {
+    let Some(slot) = s else {
         return;
-    }
-    let si = slot_inspect(unsafe { &*s });
+    };
+    let si = slot_inspect(slot);
     if !si.is_f2 {
         return;
     }
-    let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-    ss.want_mask.fill(0);
-    for cur in unsafe { sift_pg_base::pg::ast::bms_iter(want.cast()) } {
-        let x = cur as usize;
-        if x >= 1 && x <= MAX_TUPLE_ATTS {
-            if let Some(slot) = ss.want_mask.get_mut((x - 1) / 64) {
-                *slot |= 1u64 << ((x - 1) % 64);
+    let want = want.map_or(ptr::null(), ptr::from_ref);
+    unsafe {
+        let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+        ss.want_mask.fill(0);
+        for cur in sift_pg_base::pg::ast::bms_iter(want.cast()) {
+            let x = cur as usize;
+            if x >= 1 && x <= MAX_TUPLE_ATTS {
+                if let Some(slot) = ss.want_mask.get_mut((x - 1) / 64) {
+                    *slot |= 1u64 << ((x - 1) % 64);
+                }
             }
         }
+        ss.has_want = true;
     }
-    ss.has_want = true;
 }
 pub unsafe fn sl_getattr_single_try(slot: &sift_abi::HostSlot, a: c_int) -> Result<(usize, bool), SiftError> {
     unsafe {
