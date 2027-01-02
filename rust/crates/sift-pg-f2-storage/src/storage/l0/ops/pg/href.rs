@@ -6,6 +6,7 @@ use crate::f2::storage::l0::del::pend::CPendDelIndex;
 use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, blocks_of, sift_href_sort_dedup};
 use crate::f2::storage::l0::ops::pg::calls::{has_snapshot, needs_snapshot, pop_snapshot, push_transaction_snapshot};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
+use crate::f2::storage::leaf::preaggregate::check_for_serializable_conflict_out_needed;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
 use crate::guard::call_host;
 use crate::host::{CXidCache, CXidHorizonCache};
@@ -17,6 +18,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::{OnRelation, RelFields as _, check_interrupts};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -262,7 +264,7 @@ pub unsafe fn href_rows(
 ) -> Result<(bool, u64), SiftError> {
     // SAFETY: the caller promises it; the cursor stays open until the last row is projected.
     unsafe {
-        let refs = visible_refs(snap, deleted, refs)?;
+        let refs = visible_refs(index, snap, deleted, refs)?;
         let gone = snap.is_none() && deleted.is_some();
         if refs.is_empty() {
             return Ok((gone, 0));
@@ -292,8 +294,10 @@ pub unsafe fn href_rows(
     }
 }
 
-/// The references whose rows are to be fetched, in the order of the heap and one for each address.
+/// The references whose rows are to be fetched, in the order of the heap and one for each address. A serializable
+/// snapshot also has the rows it does not see fetched: the heap records the conflict with their writer.
 unsafe fn visible_refs<'a>(
+    index: &HostRel,
     snap: Option<&HostSnap>,
     deleted: Option<&CPendDelIndex>,
     refs: &'a mut [CL0HeapRef],
@@ -305,6 +309,11 @@ unsafe fn visible_refs<'a>(
             kind.inspect();
             kind.mode == SNAPSHOT_MVCC
         });
+        let mut conflicts = false;
+        if let Some(snap) = mvcc {
+            let relation = ptr::from_ref(index).cast_mut();
+            host_result!(check_for_serializable_conflict_out_needed(relation, snap.as_ptr(), &mut conflicts))?;
+        }
         let (mut seen, mut horizon) = (CXidCache::new_zeroed(), CXidHorizonCache::new_zeroed());
         if let Some(snap) = mvcc {
             (crate::host::bindings().crt.sift_xid_cache_init)(&mut seen, snap.as_ptr());
@@ -313,10 +322,11 @@ unsafe fn visible_refs<'a>(
         }
         let mut is_there = |xid| {
             if mvcc.is_some() {
-                !matches!(
-                    (crate::host::bindings().crt.sift_xid_cache_status)(&mut seen, xid),
-                    XACT_ABORTED | SIFT_XSTAT_NOT_SEEN
-                )
+                match (crate::host::bindings().crt.sift_xid_cache_status)(&mut seen, xid) {
+                    XACT_ABORTED => false,
+                    SIFT_XSTAT_NOT_SEEN => conflicts,
+                    _ => true,
+                }
             } else {
                 (crate::host::bindings().crt.sift_xid_horizon_status)(&mut horizon, xid) != SIFT_H_ABORTED
             }

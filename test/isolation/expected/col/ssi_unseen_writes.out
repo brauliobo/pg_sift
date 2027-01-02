@@ -1,0 +1,149 @@
+Parsed test spec with 2 sessions
+
+starting permutation: b1 b2 r2 w1 i c2 r_agg c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step i: INSERT INTO iso_heap VALUES (1, 4001, 4001);
+step c2: COMMIT;
+step r_agg: SELECT sum(bal) FROM iso_heap WHERE grp = 1;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
+
+starting permutation: b1 b2 r2 w1 i c2 m2 r_agg c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step i: INSERT INTO iso_heap VALUES (1, 4001, 4001);
+step c2: COMMIT;
+step m2: VACUUM iso_heap;
+step r_agg: SELECT sum(bal) FROM iso_heap WHERE grp = 1;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
+
+starting permutation: b1 b2 r2 w1 is c2 r_agg c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step is: SAVEPOINT a; INSERT INTO iso_heap VALUES (1, 4001, 4001); RELEASE a;
+step c2: COMMIT;
+step r_agg: SELECT sum(bal) FROM iso_heap WHERE grp = 1;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
+
+starting permutation: b1 b2 r2 w1 i c2 r_idx c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step i: INSERT INTO iso_heap VALUES (1, 4001, 4001);
+step c2: COMMIT;
+step r_idx: SET LOCAL sift.enable_agg = off; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT id FROM iso_heap WHERE grp = 1 AND bal = 4001;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
+
+starting permutation: b1 b2 r2 w1 ib c2 r_agg c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step ib: INSERT INTO iso_heap SELECT 1, g, g FROM generate_series(4001, 24000) g;
+step c2: COMMIT;
+step r_agg: SELECT sum(bal) FROM iso_heap WHERE grp = 1;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
+
+starting permutation: b1 b2 r2 w1 u c2 r_agg c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step u: UPDATE iso_heap SET bal = -1 WHERE id = 1;
+step c2: COMMIT;
+step r_agg: SELECT sum(bal) FROM iso_heap WHERE grp = 1;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
+
+starting permutation: b1 b2 r2 w1 d c2 r_agg c1
+step b1: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1 AS snapshot_taken;
+snapshot_taken
+--------------
+             1
+(1 row)
+
+step b2: BEGIN ISOLATION LEVEL SERIALIZABLE;
+step r2: SELECT count(*) FROM iso_marker;
+count
+-----
+    0
+(1 row)
+
+step w1: INSERT INTO iso_marker VALUES (1);
+step d: DELETE FROM iso_heap WHERE id = 1;
+step c2: COMMIT;
+step r_agg: SELECT sum(bal) FROM iso_heap WHERE grp = 1;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step c1: COMMIT;
