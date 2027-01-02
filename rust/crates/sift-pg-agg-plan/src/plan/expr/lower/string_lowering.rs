@@ -30,15 +30,18 @@ use sift_agg_vexpr::vexpr_plan::SPK_NUM;
 const SIFT_VEXPR_MAX_IN_ELEMS: i64 = 4096;
 use crate::abi::consts::MAX_ALLOC_SIZE;
 pub fn str_const_raw<'a>(keep: PgRef<'a, HostMemCtx>, bytes: &[u8]) -> Result<&'a CSiftStrView, SiftError> {
-    let memory = unsafe { McxtRef::from_raw(keep.as_ptr()) };
-    let data = if bytes.len() > 12 {
-        memory.alloc_slice(bytes)?.as_ptr()
-    } else if bytes.is_empty() {
-        ptr::null()
-    } else {
-        bytes.as_ptr()
-    };
-    Ok(memory.alloc(unsafe { sift_vx_strview(data, bytes.len() as u32) })?)
+    // SAFETY: `keep` is a live memory context for `'a`, and `data` holds `bytes.len()` bytes.
+    unsafe {
+        let memory = McxtRef::from_raw(keep.as_ptr());
+        let data = if bytes.len() > 12 {
+            memory.alloc_slice(bytes)?.as_ptr()
+        } else if bytes.is_empty() {
+            ptr::null()
+        } else {
+            bytes.as_ptr()
+        };
+        Ok(memory.alloc(sift_vx_strview(data, bytes.len() as u32))?)
+    }
 }
 pub fn str_const_datum(keep: PgRef<'_, HostMemCtx>, val: u64) -> Result<&CSiftStrView, SiftError> {
     let mut text_data = core::ptr::null_mut();
@@ -148,8 +151,8 @@ impl<'a> ConvCtx<'a> {
         let mut collation_deterministic: bool = Default::default();
         let mut collation_ctype: bool = Default::default();
         let mut collation_ascii: bool = Default::default();
-        // SAFETY: catalog lookup for `collid`.
-        unsafe {
+        // SAFETY: `self.keep` is live and `literal.arg` holds `literal.typid` bytes from `inspect_literal`.
+        let pat = unsafe {
             sift_pg_base::host_result!(vx::sift_vx_collation(
                 u64::from(collid),
                 &raw mut collation_binary,
@@ -157,33 +160,30 @@ impl<'a> ConvCtx<'a> {
                 &raw mut collation_ctype,
                 &raw mut collation_ascii,
             ))?;
-        }
-        let det = collid == 0 || collation_deterministic;
-        let c_ctype = collid == 0 || collation_ctype;
-        let ascii_lower = collation_ascii;
-        if (rx && collid == 0) || (collid != 0 && !det) {
-            return Ok(None);
-        }
-        let p_ptr = literal.arg.cast::<u8>().cast_const();
-        let pl = literal.typid as u32;
-        let memory = unsafe { McxtRef::from_raw(self.keep.as_ptr()) };
-        let pat = memory.alloc(CSiftVexprPat {
-            collid,
-            cflags: 0,
-            is_regex: rx,
-            icase: ic,
-            ascii_fast: false,
-            c_ctype: false,
-            shape: 0,
-            nd: sift_pg_core::shred::CSiftLikeNeedle::zero(),
-            lit: ptr::null_mut(),
-            litlen: 0,
-            pat_text: ptr::null_mut(),
-        })?;
-        let mut pattern_result = core::ptr::null_mut();
-        let mut pattern_flags: i64 = Default::default();
-        // SAFETY: `self.keep` is live and `p_ptr` holds `pl` bytes from `inspect_literal`.
-        unsafe {
+            let det = collid == 0 || collation_deterministic;
+            let c_ctype = collid == 0 || collation_ctype;
+            let ascii_lower = collation_ascii;
+            if (rx && collid == 0) || (collid != 0 && !det) {
+                return Ok(None);
+            }
+            let p_ptr = literal.arg.cast::<u8>().cast_const();
+            let pl = literal.typid as u32;
+            let memory = McxtRef::from_raw(self.keep.as_ptr());
+            let pat = memory.alloc(CSiftVexprPat {
+                collid,
+                cflags: 0,
+                is_regex: rx,
+                icase: ic,
+                ascii_fast: false,
+                c_ctype: false,
+                shape: 0,
+                nd: sift_pg_core::shred::CSiftLikeNeedle::zero(),
+                lit: ptr::null_mut(),
+                litlen: 0,
+                pat_text: ptr::null_mut(),
+            })?;
+            let mut pattern_result = core::ptr::null_mut();
+            let mut pattern_flags: i64 = Default::default();
             sift_pg_base::host_result!(vx::sift_vx_pattern(
                 self.keep.as_ptr().cast(),
                 p_ptr.cast_mut().cast::<core::ffi::c_char>(),
@@ -192,34 +192,32 @@ impl<'a> ConvCtx<'a> {
                 &raw mut pattern_result,
                 &raw mut pattern_flags,
             ))?;
-        }
-        let pr = &mut *pat;
-        pr.pat_text = pattern_result.cast();
-        if rx {
-            pr.cflags = pattern_flags as c_int;
-        } else {
-            let lit = memory.alloc_zeroed_slice::<u8>((pl as usize).max(1))?.as_mut_ptr();
-            let mut ll = 0u32;
-            // SAFETY: `p_ptr` holds `pl` bytes and `lit` holds `ll` writable parsed literal bytes in `self.keep`.
-            let (shape, lit_sl) = unsafe {
+            let pr = &mut *pat;
+            pr.pat_text = pattern_result.cast();
+            if rx {
+                pr.cflags = pattern_flags as c_int;
+            } else {
+                let lit = memory.alloc_zeroed_slice::<u8>((pl as usize).max(1))?.as_mut_ptr();
+                let mut ll = 0u32;
                 let shape = sift_like_parse(p_ptr, pl, lit, &mut ll) as u32;
-                (shape, sift_pg_base::guard::opt_slice_mut(lit, ll as usize))
-            };
-            pr.shape = shape;
-            pr.lit = lit;
-            pr.litlen = ll;
-            pr.c_ctype = c_ctype;
-            if pr.shape != SIFT_LIKE_OTHER {
-                let has_hi = like_has_high(lit_sl);
-                pr.ascii_fast = det && (!ic || (!has_hi && (c_ctype || ascii_lower)));
-                if pr.ascii_fast {
-                    if ic {
-                        like_fold_ascii_inplace(lit_sl);
+                let lit_sl = sift_pg_base::guard::opt_slice_mut(lit, ll as usize);
+                pr.shape = shape;
+                pr.lit = lit;
+                pr.litlen = ll;
+                pr.c_ctype = c_ctype;
+                if pr.shape != SIFT_LIKE_OTHER {
+                    let has_hi = like_has_high(lit_sl);
+                    pr.ascii_fast = det && (!ic || (!has_hi && (c_ctype || ascii_lower)));
+                    if pr.ascii_fast {
+                        if ic {
+                            like_fold_ascii_inplace(lit_sl);
+                        }
+                        pr.nd = *SiftLikeNeedle::borrow(lit_sl, ic).unwrap_or_else(SiftLikeNeedle::zero).as_abi();
                     }
-                    pr.nd = *SiftLikeNeedle::borrow(lit_sl, ic).unwrap_or_else(SiftLikeNeedle::zero).as_abi();
                 }
             }
-        }
+            pat
+        };
         let n = self.alloc_node(SVX_STR_MATCH, SVEC_BOOL)?;
         n.args[0] = a;
         n.nargs = 1;
@@ -340,28 +338,25 @@ impl<'a> ConvCtx<'a> {
                     return Ok(None);
                 };
                 let literal = inspect_literal(raw_e, 4)?;
-                // SAFETY: `literal.arg` is null or a live unwrapped expression node.
-                let Some(unwrapped) = (unsafe { PgRef::from_raw(literal.arg) }) else {
-                    return Ok(None);
-                };
-                let x: &CSiftVexprNode = if literal.kind == 1 {
-                    self.alloc_node(SVX_NULL, SVEC_STRVIEW)?
-                } else if literal.kind == 2 && literal.typid as u32 == PG_UNKNOWNOID {
-                    // SAFETY: `literal.value` holds `literal.len` bytes from `inspect_literal`.
-                    let cs = unsafe {
-                        crate::guard::opt_slice(literal.value.cast::<u8>().cast_const(), literal.len as usize)
-                    };
-                    let nx = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
-                    {
-                        nx.ext = ptr::from_ref(str_const_raw(self.keep, cs)?).cast()
-                    };
-                    nx
-                } else {
-                    if !is_txt_oid(self.node_base_type(unwrapped)?) {
+                // SAFETY: `literal.arg` and `literal.value` (`literal.len` bytes) come from `inspect_literal`.
+                let x: &CSiftVexprNode = unsafe {
+                    let Some(unwrapped) = PgRef::from_raw(literal.arg) else {
                         return Ok(None);
+                    };
+                    if literal.kind == 1 {
+                        self.alloc_node(SVX_NULL, SVEC_STRVIEW)?
+                    } else if literal.kind == 2 && literal.typid as u32 == PG_UNKNOWNOID {
+                        let cs = crate::guard::opt_slice(literal.value.cast::<u8>().cast_const(), literal.len as usize);
+                        let nx = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
+                        nx.ext = ptr::from_ref(str_const_raw(self.keep, cs)?).cast();
+                        nx
+                    } else {
+                        if !is_txt_oid(self.node_base_type(unwrapped)?) {
+                            return Ok(None);
+                        }
+                        let Some(nx) = self.conv(Some(unwrapped))? else { return Ok(None) };
+                        nx
                     }
-                    let Some(nx) = self.conv(Some(unwrapped))? else { return Ok(None) };
-                    nx
                 };
                 if x.r#type != SVEC_STRVIEW {
                     return Ok(None);

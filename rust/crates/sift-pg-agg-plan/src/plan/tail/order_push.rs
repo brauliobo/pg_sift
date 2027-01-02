@@ -206,7 +206,7 @@ pub(crate) fn shared_reduce_build_impl(
                 )?),
             );
             let (mut tl, mut gc, mut resno) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>(), 1i16);
-            let in0 = unsafe { PgRef::from_raw(crate::pg::node_ptr(in_u64[0])) };
+            let in0 = crate::plan::expr::analyze::nref(in_u64[0]);
             let te0 = make_tlist_entry(copy_object(in0)?, resno, pstrdup_bytes(b"_k\0")?, false)?;
             let sgc0 = make_sgc(resno as u32, expr_type_mod_coll(in0)?.0)?;
             if sgc0 == 0 {
@@ -371,7 +371,7 @@ pub(crate) fn shared_reduce_build_impl(
             } else {
                 den_agg
             };
-            let denominator = unsafe { PgRef::from_raw(crate::pg::node_ptr(den_e)) };
+            let denominator = crate::plan::expr::analyze::nref(den_e);
             let dt = expr_type_mod_coll(denominator)?.0;
             let eq_op = crate::plan::host::pg::lookup_operator(
                 u64::from(dt),

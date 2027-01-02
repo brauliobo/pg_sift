@@ -336,7 +336,7 @@ fn like_pg_fb_row(
 ) -> Result<Option<bool>, SiftStatus> {
     let mut hit = false;
     let mut host_err = ptr::null_mut();
-    let st = unsafe {
+    unsafe {
         sift_row_like(
             bcx.as_ptr().cast(),
             sb.as_ptr(),
@@ -348,11 +348,11 @@ fn like_pg_fb_row(
             &mut host_err,
             eb,
         )
-    };
-    st.into_result()?;
-    if let Some(host_err) = unsafe { PgRef::from_raw(host_err) } {
-        record_data_exception(f, host_err);
-        return Ok(None);
+        .into_result()?;
+        if let Some(host_err) = PgRef::from_raw(host_err) {
+            record_data_exception(f, host_err);
+            return Ok(None);
+        }
     }
     Ok(Some(hit))
 }

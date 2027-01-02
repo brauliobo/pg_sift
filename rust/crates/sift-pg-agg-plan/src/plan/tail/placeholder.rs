@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, required_node, tagged};
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node, required_node, tagged};
 use crate::plan::abi::rewrite::{
     ANYOID, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE,
     REWRITE_TAG_VAR as TAG_VAR,
@@ -8,7 +8,7 @@ use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, group_entry, is_pg_count_agg_impl, query_is_simple_arm_impl, tree_any, ungroup_expr_impl,
 };
 use crate::plan::bridge::pg::{
-    copy_node, copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_first, list_len,
+    copy_node, copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_first, list_len,
     list_make1_oid, list_member_int, list_nth_oid, list_ptrs, make_and_qual, make_arg_list, make_string_node,
     make_tlist_entry, make_var, pg_equal, pstrdup_bytes, rt_fetch, tag_of,
 };
@@ -111,8 +111,7 @@ fn up_ext_dispatch(
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp) = (node_ptr(a), node_ptr(b));
-    // SAFETY: every operation receives the nodes it reads as `a` and `b`, or null.
-    let (node, b_node) = unsafe { (borrow_node(ap), borrow_node(bp)) };
+    let (node, b_node) = (crate::plan::expr::analyze::nref(a), crate::plan::expr::analyze::nref(b));
     match op {
         100 => {
             let query = typed(node);
@@ -209,9 +208,8 @@ fn up_ext_dispatch(
                 return Err(SiftError::invalid("invalid combined aggregate inputs"));
             };
             let query = typed::<sys::Query>(node);
-            let [keys, aggs, combs] = unsafe {
-                [keys, aggs, combs].map(|word| crate::plan::cte::leaf::p_list_vec(borrow_node(node_ptr(word))))
-            };
+            let [keys, aggs, combs] = [keys, aggs, combs]
+                .map(|word| crate::plan::cte::leaf::p_list_vec(crate::plan::expr::analyze::nref(word)));
             let mut ok = true;
             let q = opt_abi(query);
             out[1] = u64_p(
@@ -278,7 +276,7 @@ fn up_ext_dispatch(
             let query = typed::<sys::Query>(node);
             let q = node;
             let [arms, keys, de, parts, columns] =
-                unsafe { [arms, keys, dist, parts, columns].map(|word| borrow_node(node_ptr(word))) };
+                [arms, keys, dist, parts, columns].map(crate::plan::expr::analyze::nref);
             let clauses = if c != 0 { child!(q, Query, distinct_clause) } else { child!(q, Query, group_clause) };
             let lm = read::range_index(planner_node(
                 &list_first(planner_list(&arms.as_ptr().cast())).as_ptr().cast::<c_void>().cast(),
@@ -362,7 +360,7 @@ fn up_ext_dispatch(
                 }
                 set::has_aggs(required(aq)?, 1);
                 set::subquery(arm_entry, (aq).as_ptr());
-                set::alias_columns(arm_entry, unsafe { PgListRef::from_raw(list_copy(names.as_ptr().cast())?.cast()) });
+                set::alias_columns(arm_entry, crate::plan::pb::node_list(copy_node(names)?));
             }
             if let Some(qrte) = query.and_then(|q| rt_fetch(rti, q.rtable())) {
                 set::alias_columns(qrte, crate::plan::pb::node_list(names));

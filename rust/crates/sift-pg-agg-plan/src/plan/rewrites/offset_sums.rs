@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi, required_node, tagged};
+use crate::pg::{NodeOpt, node_ptr, opt_abi, required_node, tagged};
 use crate::plan::abi::rewrite::{CSiftAggResolver, F_SUM_INT2, agg_class, zero_col};
 use crate::plan::bridge::ast_helpers::coll_det;
 use crate::plan::bridge::pg::{
@@ -316,7 +316,7 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
     fn case_fields(&self, node: NodeOpt<'pg>) -> Result<Option<CaseHead<NodeOpt<'pg>>>, SiftError> {
         Ok(typed::<sys::CaseExpr>(node).map(|case| CaseHead {
             has_arg: case.arg().is_some(),
-            whens: unsafe { borrow_node(case.args().as_ptr()) },
+            whens: crate::plan::fields::list_node(case.args()),
             fallback: opt_abi(case.defresult()),
         }))
     }
@@ -326,7 +326,7 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
     fn and_args(&self, node: NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError> {
         Ok(typed::<sys::BoolExpr>(node)
             .filter(|expr| expr.boolop() == sys::BoolExprType::AND_EXPR)
-            .map(|expr| unsafe { borrow_node(expr.args().as_ptr()) }))
+            .map(|expr| crate::plan::fields::list_node(expr.args())))
     }
     fn date_trunc_unit(&self, unit: NodeOpt<'pg>) -> Result<Option<i64>, SiftError> {
         date_trunc_unit(tagged(unit))

@@ -51,15 +51,16 @@ pub fn make_path_impl<'a>(
     custom_paths: PgListRef<'a, sys::Path>,
 ) -> Result<crate::plan::host::pg::PathCandidate<'a>, SiftError> {
     let node = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
-    // SAFETY: make_or_copy allocates a CustomPath in the current planner context.
-    let cp = unsafe { sift_pg_base::pg::planner::live::<sys::CustomPath, _>(node)? };
-    let clamped = crate::plan::host::pg::clamp_rows(rows)?;
-    set::custom_path(cp, methods, custom_paths, custom_private);
-    set::path_parent(cp.path(), output_rel, output_rel.and_then(|r| r.reltarget()));
-    set::path_keys(cp.path(), crate::pg::planner_list(&pathkeys.as_ptr().cast()), clamped.to_bits());
-    sift_pg_base::pg::planner::set_costs(cp.path(), startup, total);
-    // SAFETY: the new custom path has not been shared.
-    unsafe { crate::plan::host::pg::PathCandidate::new(node) }
+    // SAFETY: make_or_copy allocates a fresh unshared CustomPath in the current planner context.
+    unsafe {
+        let cp = sift_pg_base::pg::planner::live::<sys::CustomPath, _>(node)?;
+        let clamped = crate::plan::host::pg::clamp_rows(rows)?;
+        set::custom_path(cp, methods, custom_paths, custom_private);
+        set::path_parent(cp.path(), output_rel, output_rel.and_then(|r| r.reltarget()));
+        set::path_keys(cp.path(), pathkeys, clamped.to_bits());
+        sift_pg_base::pg::planner::set_costs(cp.path(), startup, total);
+        crate::plan::host::pg::PathCandidate::new(node)
+    }
 }
 
 fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: &[i32]) -> Result<[u64; 4], SiftError> {

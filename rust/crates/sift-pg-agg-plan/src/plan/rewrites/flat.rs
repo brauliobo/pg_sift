@@ -367,70 +367,79 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                     set::target_list(required_node(&g.cast())?, ptr::null_mut());
                 }
                 let mut vars: NodeOpt<'_> = None;
-                if lookup {
-                    let pvc = crate::plan::host::pg::ast_var_clause(
-                        read::query_target_list(planner_node(&g.cast())).cast(),
-                        0,
-                    )?;
-                    for v in node_list(unsafe { PgRef::from_raw(pvc) }).iter() {
-                        let v_opt = opt_abi(v);
-                        if !list_member(vars, v_opt)? {
-                            vars = leaf::p_lappend(vars, v_opt)?;
+                // SAFETY: `pvc`, `rte`, `g`, `nulled`, and `orig_copy` are live PG planner handles.
+                unsafe {
+                    if lookup {
+                        let pvc = crate::plan::host::pg::ast_var_clause(
+                            read::query_target_list(planner_node(&g.cast())).cast(),
+                            0,
+                        )?;
+                        for v in node_list(PgRef::from_raw(pvc)).iter() {
+                            let v_opt = opt_abi(v);
+                            if !list_member(vars, v_opt)? {
+                                vars = leaf::p_lappend(vars, v_opt)?;
+                            }
                         }
+                        let mut targets = PgListRef::NIL;
+                        for v in node_list(vars).iter() {
+                            let name = pstrdup_bytes(format!("c{}", targets.len() + 1).as_bytes())?;
+                            tlist_add(&mut targets, copy_object(opt_abi(v))?, name, false)?;
+                        }
+                        set::target_list(required_node(&g.cast())?, targets.as_ptr().cast());
                     }
-                    let mut targets = PgListRef::NIL;
-                    for v in node_list(vars).iter() {
-                        let name = pstrdup_bytes(format!("c{}", targets.len() + 1).as_bytes())?;
-                        tlist_add(&mut targets, copy_object(opt_abi(v))?, name, false)?;
-                    }
-                    set::target_list(required_node(&g.cast())?, targets.as_ptr().cast());
-                }
-                set::alias(required_node(&rte)?, make_alias(b"sift_decor", None)?);
-                let (rte_opt, g_ref) = unsafe { (PgRef::from_raw(rte), PgRef::<sys::Query>::from_raw(g.cast())) };
-                let rt = leaf::p_lappend(list_node(d.q.rtable()), rte_opt)?.as_ptr();
-                set::rtable(d.q, rt);
-                let fl = d.q.jointree().map(|jt| jt.fromlist()).unwrap_or_default();
-                let larg = if fl.len() == 1 { fl.get(0) } else { tagged(make_from_expr(list_node(fl), 0)?) };
-                let j = make_join_expr(Some(d.q), 1, larg, make_rtr(rti)?)?;
-                let rte_ref = required_node::<sys::RangeTblEntry>(&rte)?;
-                let on = group_by_ties(g_ref, rte_ref, rti, node_list(eqs), node_list(rest), !lookup)?;
-                set::join_quals(required(j)?, make_ands_explicit(on)?);
-                set::from_list(d.q, planner_list(&list_make1(j.as_ptr())?));
-                let jrti = (nodes::join(typed(j))[0] >> 32) as i32;
-                let nulled = bms_make_singleton(jrti)?;
-                let col_te = list_nth(
-                    planner_list(&(read::query_target_list(planner_node(&g.cast()))).cast()),
-                    list_len(tagged(vars)),
-                )
-                .as_ptr()
-                .cast::<PgList>()
-                .cast::<c_void>();
-                let col = throwing::var_from_entry(u64::from(rti), planner_node(&col_te.cast()))?;
-                set::var_nulling(required_node(&node_ptr(col))?, nulled);
-                d.changed = true;
-                let res = if lookup {
-                    let e_ptr = e.cast::<PgNode>();
-                    let nulling = unsafe { PgSet::from_raw(nulled.as_ptr().cast()) };
-                    let lr = lookup_col_mut(planner_node(&e_ptr), node_list(vars), rti, nulling)?;
-                    if tag_of(planner_node(&node_ptr(lr))) == TAG_VAR {
-                        lr
+                    set::alias(required_node(&rte)?, make_alias(b"sift_decor", None)?);
+                    let (rte_opt, g_ref) = (PgRef::from_raw(rte), PgRef::<sys::Query>::from_raw(g.cast()));
+                    let rt = leaf::p_lappend(list_node(d.q.rtable()), rte_opt)?.as_ptr();
+                    set::rtable(d.q, rt);
+                    let fl = d.q.jointree().map(|jt| jt.fromlist()).unwrap_or_default();
+                    let larg = if fl.len() == 1 { fl.get(0) } else { tagged(make_from_expr(list_node(fl), 0)?) };
+                    let j = make_join_expr(Some(d.q), 1, larg, make_rtr(rti)?)?;
+                    let rte_ref = required_node::<sys::RangeTblEntry>(&rte)?;
+                    let on = group_by_ties(g_ref, rte_ref, rti, node_list(eqs), node_list(rest), !lookup)?;
+                    set::join_quals(required(j)?, make_ands_explicit(on)?);
+                    set::from_list(d.q, planner_list(&list_make1(j.as_ptr())?));
+                    let jrti = (nodes::join(typed(j))[0] >> 32) as i32;
+                    let nulled = bms_make_singleton(jrti)?;
+                    let col_te = list_nth(
+                        planner_list(&(read::query_target_list(planner_node(&g.cast()))).cast()),
+                        list_len(tagged(vars)),
+                    )
+                    .as_ptr()
+                    .cast::<PgList>()
+                    .cast::<c_void>();
+                    let col = throwing::var_from_entry(u64::from(rti), planner_node(&col_te.cast()))?;
+                    set::var_nulling(required_node(&node_ptr(col))?, nulled);
+                    d.changed = true;
+                    let res = if lookup {
+                        let e_ptr = e.cast::<PgNode>();
+                        let nulling = PgSet::from_raw(nulled.as_ptr().cast());
+                        let lr = lookup_col_mut(planner_node(&e_ptr), node_list(vars), rti, nulling)?;
+                        if tag_of(planner_node(&node_ptr(lr))) == TAG_VAR {
+                            lr
+                        } else {
+                            let (et, etm, ec) = expr_type_mod_coll(opt_abi(planner_node::<sys::Node>(&e_ptr)))?;
+                            make_case_when_expr(
+                                make_null_test(col, true, -1)?,
+                                lr,
+                                make_null_const(et, etm, ec)?,
+                                et,
+                                ec,
+                            )?
+                        }
+                    } else if zero {
+                        coalesce_const(col, planner_node(&node_ptr(make_int8_const(0)?)))?
+                    } else if slt == 0 {
+                        make_null_test(col, true, -1)?
                     } else {
-                        let (et, etm, ec) = expr_type_mod_coll(opt_abi(planner_node::<sys::Node>(&e_ptr)))?;
-                        make_case_when_expr(make_null_test(col, true, -1)?, lr, make_null_const(et, etm, ec)?, et, ec)?
+                        col
+                    };
+                    if let (Some(orig), Some(rep)) =
+                        (PgRef::from_raw(orig_copy.cast()), tagged(crate::plan::expr::analyze::nref(res)))
+                    {
+                        d.done.push((orig, rep));
                     }
-                } else if zero {
-                    coalesce_const(col, planner_node(&node_ptr(make_int8_const(0)?)))?
-                } else if slt == 0 {
-                    make_null_test(col, true, -1)?
-                } else {
-                    col
-                };
-                if let (Some(orig), Some(rep)) =
-                    (unsafe { PgRef::from_raw(orig_copy.cast()) }, tagged(crate::plan::expr::analyze::nref(res)))
-                {
-                    d.done.push((orig, rep));
+                    return Ok(res);
                 }
-                return Ok(res);
             }
         }
     }

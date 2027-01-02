@@ -1,9 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::safety;
 use crate::ile::unique_key::{UniqueIndexKey, unique_key_under};
-use crate::pg::{
-    NodeOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, planner_operator, required_node, tagged,
-};
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node, planner_operator, required_node, tagged};
 use crate::plan::abi::rewrite::{
     RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY,
     REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
@@ -33,7 +31,6 @@ use core::ptr;
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 
@@ -421,16 +418,15 @@ fn lp_ext_dispatch(
                 let rti = rti as u32;
                 let join = node_ptr(join);
                 let cte = node_ptr(cte);
-                let query = unsafe { live::<sift_pg_sys::pg::Query, _>(ap)? };
+                let query = required::<sys::Query>(node)?;
                 let q = opt_abi(Some(query));
                 let entry = |index| {
                     crate::plan::host::join::complex::tail::table_entry(query.rtable(), u64::from(index))
                         .ok_or_else(|| SiftError::invalid("invalid lateral range table index"))
                 };
-                let [sub, kvs, ties, pushed, restrictions, group_src, gclauses, group_dst, agg_src, agg_dst, partials] = unsafe {
+                let [sub, kvs, ties, pushed, restrictions, group_src, gclauses, group_dst, agg_src, agg_dst, partials] =
                     [sub, kvs, ties, pushed, restrictions, group_src, gclauses, group_dst, agg_src, agg_dst, partials]
-                        .map(|word| borrow_node(node_ptr(word)))
-                };
+                        .map(crate::plan::expr::analyze::nref);
                 let [gm_from, gm_to, am_from, am_to] = [group_src, group_dst, agg_src, agg_dst].map(leaf::p_list_vec);
                 let jrti = (nodes::join(planner_node(&join))[0] >> 32) as u32;
                 let rte_entry = entry(rti)?;

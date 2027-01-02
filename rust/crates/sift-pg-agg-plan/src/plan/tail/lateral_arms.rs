@@ -116,20 +116,23 @@ fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Resu
             let je = make(16)?;
             set::json_input(required_node(&je)?, in_u64[0], in_u64[1]);
             let jb = nodes::json_defaults(typed(a));
-            let oe = if jb[0] != 0 {
-                let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
-                let behavior = unsafe { sift_pg_base::pg::planner::live(n)? };
-                set::behavior_expr(behavior, in_u64[3]);
-                Some(behavior)
-            } else {
-                None
-            };
-            set::json_defaults(required_node(&je)?, in_u64[2], oe);
-            if jb[2] != 0 {
-                let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
-                let behavior = unsafe { sift_pg_base::pg::planner::live(n)? };
-                set::behavior_expr(behavior, in_u64[4]);
-                set::json_error(required_node(&je)?, behavior);
+            // SAFETY: `make_or_copy(17, ...)` returns a live `JsonBehavior` node.
+            unsafe {
+                let oe = if jb[0] != 0 {
+                    let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
+                    let behavior = sift_pg_base::pg::planner::live(n)?;
+                    set::behavior_expr(behavior, in_u64[3]);
+                    Some(behavior)
+                } else {
+                    None
+                };
+                set::json_defaults(required_node(&je)?, in_u64[2], oe);
+                if jb[2] != 0 {
+                    let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
+                    let behavior = sift_pg_base::pg::planner::live(n)?;
+                    set::behavior_expr(behavior, in_u64[4]);
+                    set::json_error(required_node(&je)?, behavior);
+                }
             }
             je
         }
@@ -262,6 +265,7 @@ fn lu_ext_dispatch(
                 .as_ptr()
                 .cast();
             }
+            // SAFETY: `vals`, `vlists`, `names`, and `tl` are live PG planner nodes.
             unsafe {
                 set::column_types(
                     vals_entry,
@@ -277,36 +281,38 @@ fn lu_ext_dispatch(
                     required_node(&vals)?,
                     make_alias(b"arms", PgRef::from_raw(list_make1(node_ptr(make_string_node(b"i")?))?))?,
                 );
-            }
-            set::from_entry(vals_entry);
-            let mut names = Vec::new();
-            if c == 1 {
-                let cn = nodes::column_names(planner_node(&node_ptr(b))).as_ptr().cast();
-                names.push(
-                    nodes::string_value(list_first(planner_list(&cn)).and_then(|n| n.cast())).as_ptr().cast::<PgNode>(),
-                );
-            } else {
-                for te in list_ptrs(read::query_target_list(planner_node(&a)).cast()) {
-                    let t = nodes::target_entry(u64_p(te));
-                    if (t[2] >> 32) == 0 {
-                        names.push(node_ptr(t[3]));
+                set::from_entry(vals_entry);
+                let mut names = Vec::new();
+                if c == 1 {
+                    let cn = nodes::column_names(planner_node(&node_ptr(b))).as_ptr().cast();
+                    names.push(
+                        nodes::string_value(list_first(planner_list(&cn)).and_then(|n| n.cast()))
+                            .as_ptr()
+                            .cast::<PgNode>(),
+                    );
+                } else {
+                    for te in list_ptrs(read::query_target_list(planner_node(&a)).cast()) {
+                        let t = nodes::target_entry(u64_p(te));
+                        if (t[2] >> 32) == 0 {
+                            names.push(node_ptr(t[3]));
+                        }
                     }
                 }
+                let mut tl = ptr::null_mut::<PgNode>();
+                for (col, &nm) in names.iter().enumerate() {
+                    tl = (lappend(
+                        planner_list(&tl),
+                        make_tlist_entry(in_u64[2 + col], (col + 1) as i16, PgRef::from_raw(nm), false)?,
+                    )?)
+                    .as_ptr()
+                    .cast();
+                }
+                let nq = single_rel_query_impl(PgRef::from_raw(vals), None, in_u64[0], planner_list(&tl))?;
+                if c == 0 {
+                    set::source(nq, nodes::statement(typed(a_opt))[0]);
+                }
+                out[0] = crate::pg::p2u(nq.as_ptr());
             }
-            let mut tl = ptr::null_mut::<PgNode>();
-            for (col, &nm) in names.iter().enumerate() {
-                tl = (lappend(
-                    planner_list(&tl),
-                    make_tlist_entry(in_u64[2 + col], (col + 1) as i16, unsafe { PgRef::from_raw(nm) }, false)?,
-                )?)
-                .as_ptr()
-                .cast();
-            }
-            let nq = single_rel_query_impl(unsafe { PgRef::from_raw(vals) }, None, in_u64[0], planner_list(&tl))?;
-            if c == 0 {
-                set::source(nq, nodes::statement(typed(a_opt))[0]);
-            }
-            out[0] = crate::pg::p2u(nq.as_ptr());
         }
         206 => {
             let entry = typed(a_opt);

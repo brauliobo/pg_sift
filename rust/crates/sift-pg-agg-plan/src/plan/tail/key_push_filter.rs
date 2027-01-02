@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi, planner_list, required_node};
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, required_node};
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
     copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit, make_string_node, make_tlist_entry,
@@ -18,7 +18,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
-use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Query, RangeTblEntry};
 
@@ -124,14 +123,17 @@ fn make_key_array_saop(
 pub fn sift_agg_key_push(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
     let host = PtRestHost::new(&|op, a, b, c, d, in_u64, _| {
         let mut out = [0u64; 4];
-        let (query, entry) = unsafe { (live::<Query, _>(node_ptr(a))?, live::<RangeTblEntry, _>(node_ptr(b))?) };
+        let (query, entry) = (
+            crate::plan::fields::required::<Query>(crate::plan::expr::analyze::nref(a))?,
+            crate::plan::fields::required::<RangeTblEntry>(crate::plan::expr::analyze::nref(b))?,
+        );
         out[0] = match (op, in_u64) {
             (1, &[dv, key, eq, conds]) => {
-                let [dv, key, eq, conds] = unsafe { [dv, key, eq, conds].map(|word| borrow_node(node_ptr(word))) };
+                let [dv, key, eq, conds] = [dv, key, eq, conds].map(crate::plan::expr::analyze::nref);
                 key_sublink_impl(query, entry, c as u32, dv, key, eq, conds)?
             }
             (2, &[dv, key, opno, collation, conds]) => {
-                let [dv, key, conds] = unsafe { [dv, key, conds].map(|word| borrow_node(node_ptr(word))) };
+                let [dv, key, conds] = [dv, key, conds].map(crate::plan::expr::analyze::nref);
                 let perms = key_permissions(query, entry, d == 1)?;
                 make_key_array_saop(
                     opt_abi(Some(entry)),

@@ -630,12 +630,12 @@ fn build_values_and_join_rs(
     meta: &[u64],
     col_is_const: &[i32],
 ) -> Result<[u64; 4], SiftError> {
-    let (arm0, key_var, key_filter, common_quals, inner_aggs) =
-        (node_ptr(meta[0]), node_ptr(meta[1]), node_ptr(meta[2]), node_ptr(meta[3]), node_ptr(meta[4]));
+    let (arm0, key_var, common_quals, inner_aggs) =
+        (node_ptr(meta[0]), node_ptr(meta[1]), node_ptr(meta[3]), node_ptr(meta[4]));
     let (key_type, eq_op) = ((meta[5] & 0xFFFF_FFFF) as u32, (meta[5] >> 32) as u32);
     let (key_coll, key_typmod) = ((meta[6] & 0xFFFF_FFFF) as u32, (meta[6] >> 32) as i32);
     let inner_quals = lcons(
-        unsafe { PgRef::from_raw(key_filter) },
+        crate::plan::expr::analyze::nref(meta[2]),
         copy_object(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&common_quals)))?,
     )?;
     let mut inner_list = PgListRef::NIL;
@@ -687,24 +687,24 @@ fn build_values_and_join_rs(
     let (mut ct, mut ctm, mut cc) = (list_make1_oid(key_type)?, list_make1_int(key_typmod)?, list_make1_oid(key_coll)?);
     let s0 = nodes::set_operation(typed(set));
     let s1 = nodes::set_columns(typed(set));
-    for (c, ((col_t, col_tm), col_c)) in unsafe {
-        sift_pg_base::pg::ast::list_iter_oid(u64_const(s0[3]))
+    // SAFETY: `s0[3]`, `s1[0]`, `s1[1]`, `ct`, and `val_names` are live PG lists.
+    unsafe {
+        for (c, ((col_t, col_tm), col_c)) in sift_pg_base::pg::ast::list_iter_oid(u64_const(s0[3]))
             .zip(sift_pg_base::pg::ast::list_iter_int(u64_const(s1[0])))
             .zip(sift_pg_base::pg::ast::list_iter_oid(u64_const(s1[1])))
-    }
-    .take(ncols as usize)
-    .enumerate()
-    {
-        if col_is_const[c] == 0 {
-            continue;
+            .take(ncols as usize)
+            .enumerate()
+        {
+            if col_is_const[c] == 0 {
+                continue;
+            }
+            val_names =
+                (lappend(planner_list(&val_names.cast()), make_string_node(format!("_c{}", c + 1).as_bytes())?)?)
+                    .as_ptr();
+            ct = lappend_oid(ct, col_t)?;
+            ctm = lappend_int(ctm, col_tm)?;
+            cc = lappend_oid(cc, col_c)?;
         }
-        val_names =
-            (lappend(planner_list(&val_names.cast()), make_string_node(format!("_c{}", c + 1).as_bytes())?)?).as_ptr();
-        ct = lappend_oid(ct, col_t)?;
-        ctm = lappend_int(ctm, col_tm)?;
-        cc = lappend_oid(cc, col_c)?;
-    }
-    unsafe {
         set::column_types(rte_val_entry, PgOidList::from_raw(node_ptr(ct).cast()), ctm);
         set::eref(required_node(&rte_val)?, make_alias(b"_sift_ub", PgRef::from_raw(val_names))?);
     }
@@ -790,14 +790,12 @@ pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {
         return;
     }
-    unsafe {
-        run_pg((), || {
-            let host = PtRestHost::new(&prednorm_ext);
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(13, &host, &[u64_p(query.as_ptr())], &mut out)?;
-            Ok(())
-        });
-    }
+    run_pg((), || {
+        let host = PtRestHost::new(&prednorm_ext);
+        let mut out = [0u64; 2];
+        run_plan_tail_entry(13, &host, &[u64_p(query.as_ptr())], &mut out)?;
+        Ok(())
+    });
 }
 pub fn sift_agg_union_buckets_rewrite(q: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {
     let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| unsafe {

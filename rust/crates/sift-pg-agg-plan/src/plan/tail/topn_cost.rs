@@ -309,7 +309,7 @@ pub fn rows_add_impl(
     dims_startup: f64,
     dims_total: f64,
 ) -> Result<(), SiftError> {
-    let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(unsafe { ap.spec.ext.as_ref() }, dims, scan)?;
+    let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(ap.seed(), dims, scan)?;
     if extra >= 0.0 {
         rows_path(target, ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?
             .publish(&mut RelationPaths::new(target.1))?;

@@ -148,7 +148,7 @@ impl CAggPlan {
 
     #[cfg(feature = "host-pg")]
     pub(crate) fn as_node_mut(&mut self) -> NodeOpt<'_> {
-        self.as_node()
+        unsafe { crate::pg::borrow_node(core::ptr::from_mut(self)) }
     }
 
     pub fn zero() -> Self {
@@ -379,7 +379,9 @@ impl CAggPlan {
             self.tests = ptr::null_mut();
             return Ok(());
         }
-        self.tests = sift_pg_base::pg::mcxt::with_current(|cx| Ok::<_, SiftError>(cx.own(tests)?.as_opaque().cast()))?;
+        // SAFETY: runs on the backend thread with the planner's `CurrentMemoryContext` active.
+        let owned = sift_pg_base::pg::mcxt::with_current(|cx| cx.own(tests).map(|o| o.as_opaque()))?;
+        self.tests = owned.cast();
         Ok(())
     }
 
@@ -556,7 +558,7 @@ impl CAggPlan {
     }
 
     pub(crate) fn append_target(&mut self, expr: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
-        let mut list = unsafe { PgListRef::from_raw(self.scan_tlist.cast()) };
+        let mut list = crate::plan::pb::node_list(crate::plan::fields::list_node(self.scan_targets()));
         tlist_add(&mut list, copy_object(opt_abi(Some(expr)))?, None, false)?;
         self.scan_tlist = list.as_ptr().cast();
         Ok(())

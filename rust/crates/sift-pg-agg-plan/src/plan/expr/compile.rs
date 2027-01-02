@@ -420,12 +420,12 @@ pub fn pgexpr_derive_of(
         return Ok(false);
     }
     let rt = native_ast::base_type(native_ast::expr_type(e.as_ptr())? as u32)? as u32;
-    with_current(|memory| {
+    with_current(|memory| unsafe {
         let mut ints = ast::int_list(memory, u64::from(rt))?;
-        let vl = unsafe { PgListRef::<sys::Var>::from_raw(u64_ptr(vars)) };
+        let vl = PgListRef::<sys::Var>::from_raw(u64_ptr(vars));
         for (i, v) in vl.iter().enumerate() {
             let mut col = CSiftAggCol::default();
-            let res = ast::ast_u2p(rs, opt_abi(v), unsafe { PgRef::from_raw((&raw mut col).cast()) })?;
+            let res = ast::ast_u2p(rs, opt_abi(v), PgRef::from_raw((&raw mut col).cast()))?;
             if res.0 == 0 {
                 return Ok(false);
             }
@@ -455,7 +455,7 @@ pub fn pgexpr_derive_of(
             }
         }
         if at == nitems {
-            *items_slot = unsafe { PgRef::from_raw(ast::append(items.cast(), item.cast())?) };
+            *items_slot = PgRef::from_raw(ast::append(items.cast(), item.cast())?);
         }
         d.kind = SVD_PG_EXPR;
         d.aux = at;

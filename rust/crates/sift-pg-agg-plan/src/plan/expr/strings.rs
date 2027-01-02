@@ -9,20 +9,10 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_row_case;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, make_strview};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::{McxtRef, borrow::PgRef};
-use sift_pg_base::pg::{palloc_in_checked, pg_try};
+use sift_pg_base::pg::pg_try;
+use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
 use sift_vec::{STRVIEW_INLINE_MAX, VEC_WORDS};
 
-/// # Safety
-/// `v` holds a string view for `row`.
-fn view_at(v: &CSiftVec, row: usize) -> CSiftStrView {
-    unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) }
-}
-/// # Safety
-/// `v` has room for a string view at `row`.
-fn set_view(v: &CSiftVec, row: usize, view: CSiftStrView) {
-    unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) = view };
-}
 /// A view of the two parts joined and passed through `edit`; bytes that do not fit the view are allocated in `cx`.
 fn join(cx: McxtRef<'_>, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -> Result<CSiftStrView, SiftError> {
     let len = a.len() + b.len();
@@ -33,13 +23,9 @@ fn join(cx: McxtRef<'_>, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -> Re
         edit(&mut buf[..len]);
         return Ok(make_strview(&buf[..len]));
     }
-    let dst = palloc_in_checked(cx.as_ptr(), len)?;
-    // SAFETY: the new allocation has `len` bytes, which the two copies write before the slice is made.
-    let bytes = unsafe {
-        dst.copy_from_nonoverlapping(a.as_ptr(), a.len());
-        dst.add(a.len()).copy_from_nonoverlapping(b.as_ptr(), b.len());
-        opt_slice_mut(dst, len)
-    };
+    let bytes = cx.alloc_zeroed_slice::<u8>(len)?;
+    bytes[..a.len()].copy_from_slice(a);
+    bytes[a.len()..len].copy_from_slice(b);
     edit(bytes);
     Ok(make_strview(bytes))
 }
@@ -56,23 +42,26 @@ pub(super) fn concat(
     at: &mut c_int,
 ) -> Result<(), SiftError> {
     sift_rs_vx_concat_valid(d, a, b, strict, n);
-    for (w, &word) in active.iter().enumerate() {
-        let (va, vb) = (sift_rs_vx_vword(a, w as c_int, n), sift_rs_vx_vword(b, w as c_int, n));
-        for row in word_rows(w, if strict { word & va & vb } else { word }) {
-            *at = row as c_int;
-            let bit = 1u64 << (row % 64);
-            let view = |v: &CSiftVec, valid: u64| {
-                if strict || valid & bit != 0 { view_at(v, row) } else { CSiftStrView::empty() }
-            };
-            let (l, r) = (view(a, va), view(b, vb));
-            let out = match (l.len, r.len) {
-                (_, 0) => l,
-                (0, _) => r,
-                // SAFETY: the bytes of an input view live as long as the batch.
-                _ => join(cx, unsafe { [l.as_bytes(), r.as_bytes()] }, |_| ())?,
-            };
-            // SAFETY: `row` is below `n`.
-            set_view(d, row, out);
+    let len = usize::from(n);
+    // SAFETY: `a`, `b`, and `d` hold `n` string views whose bytes live as long as the batch.
+    unsafe {
+        let ap: *const CSiftStrView = a.data_mut_ptr().cast();
+        let bp: *const CSiftStrView = b.data_mut_ptr().cast();
+        let dp: *mut CSiftStrView = d.data_mut_ptr().cast();
+        let (av, bv, dv) = (opt_slice(ap, len), opt_slice(bp, len), opt_slice_mut(dp, len));
+        for (w, &word) in active.iter().enumerate() {
+            let (va, vb) = (sift_rs_vx_vword(a, w as c_int, n), sift_rs_vx_vword(b, w as c_int, n));
+            for row in word_rows(w, if strict { word & va & vb } else { word }) {
+                *at = row as c_int;
+                let bit = 1u64 << (row % 64);
+                let l = if strict || va & bit != 0 { av[row] } else { CSiftStrView::empty() };
+                let r = if strict || vb & bit != 0 { bv[row] } else { CSiftStrView::empty() };
+                dv[row] = match (l.len, r.len) {
+                    (_, 0) => l,
+                    (0, _) => r,
+                    _ => join(cx, [l.as_bytes(), r.as_bytes()], |_| ())?,
+                };
+            }
         }
     }
     Ok(())
@@ -98,41 +87,42 @@ pub(super) fn fold_case<'pg>(
     n: u16,
     at: &mut c_int,
 ) -> Result<Option<PgRef<'pg, PgErrorData>>, SiftError> {
-    for (w, valid) in copy_valid(d, &[a], n).into_iter().enumerate().take(active.len()) {
-        for row in word_rows(w, active[w] & valid) {
-            *at = row as c_int;
-            // SAFETY: `row` is below `n`, and the bytes of a view live as long as the batch.
-            let view = view_at(a, row);
-            let text = unsafe { view.as_bytes() };
-            let out = if text.is_empty() {
-                CSiftStrView::empty()
-            } else if rule.ascii && (rule.c_ctype || !has_high_byte(text)) {
-                join(cx, [text, &[]], |b| if rule.upper { b.make_ascii_uppercase() } else { b.make_ascii_lowercase() })?
-            } else {
-                let (mut data, mut len, mut raised) = (ptr::null(), 0, ptr::null_mut());
-                // SAFETY: the callee reads `text` and allocates `len` result bytes (or an error) in `cx`.
-                unsafe {
-                    pg_try(|eb| {
-                        sift_row_case(
-                            cx.as_ptr().cast(),
-                            text.as_ptr(),
-                            text.len() as u32,
-                            rule.collation,
-                            rule.upper,
-                            &mut data,
-                            &mut len,
-                            &mut raised,
-                            eb,
-                        )
-                    })?;
-                    if data.is_null() || !raised.is_null() {
-                        return Ok(PgRef::from_raw(raised));
-                    }
-                    make_strview(opt_slice(data, len as usize))
-                }
-            };
-            // SAFETY: `row` is below `n`.
-            set_view(d, row, out);
+    // SAFETY: `a` and `d` hold `n` string views (possibly aliasing) whose bytes live as long as the batch.
+    unsafe {
+        for (w, valid) in copy_valid(d, &[a], n).into_iter().enumerate().take(active.len()) {
+            for row in word_rows(w, active[w] & valid) {
+                *at = row as c_int;
+                let view = *a.data_mut_ptr().cast::<CSiftStrView>().add(row);
+                let text = view.as_bytes();
+                let out =
+                    if text.is_empty() {
+                        CSiftStrView::empty()
+                    } else if rule.ascii && (rule.c_ctype || !has_high_byte(text)) {
+                        join(cx, [text, &[]], |b| {
+                            if rule.upper { b.make_ascii_uppercase() } else { b.make_ascii_lowercase() }
+                        })?
+                    } else {
+                        let (mut data, mut len, mut raised) = (ptr::null(), 0, ptr::null_mut());
+                        pg_try(|eb| {
+                            sift_row_case(
+                                cx.as_ptr().cast(),
+                                text.as_ptr(),
+                                text.len() as u32,
+                                rule.collation,
+                                rule.upper,
+                                &mut data,
+                                &mut len,
+                                &mut raised,
+                                eb,
+                            )
+                        })?;
+                        if data.is_null() || !raised.is_null() {
+                            return Ok(PgRef::from_raw(raised));
+                        }
+                        make_strview(opt_slice(data, len as usize))
+                    };
+                *d.data_mut_ptr().cast::<CSiftStrView>().add(row) = out;
+            }
         }
     }
     Ok(None)

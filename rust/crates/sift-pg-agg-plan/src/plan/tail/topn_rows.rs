@@ -282,20 +282,18 @@ pub fn rows_index_price_impl(
     let can_walk = walk.is_some();
     let r3 = nodes::relation_cost(Some(base));
     let (rows, tuples) = (f64::from_bits(r3[0]), f64::from_bits(r3[1]));
-    let walked = if let Some(walk) = walk {
-        let sel = (rows / tuples.max(1.0)).max(1e-9);
-        // SAFETY: the callback reads the live scan specification.
-        unsafe { pg_try_call(|| walk(spec, sel))? }
-    } else {
-        -1.0
-    };
-    let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
-    set::rel_target(required_node(&scan_rel)?, rows_scan_target(base, Some(index), spec)?);
-    let vqual = spec.vqual;
-    // SAFETY: the planner state, the copied relation, its index and the spec's vector quals are live.
-    let (planner_root, priced, priced_index, vquals) = unsafe {
+    // SAFETY: `walk` reads the live scan spec, and `root`, `scan_rel`, `ix`, `vqual` are live PG handles.
+    let (walked, planner_root, priced, priced_index, vquals) = unsafe {
+        let walked = if let Some(walk) = walk {
+            let sel = (rows / tuples.max(1.0)).max(1e-9);
+            pg_try_call(|| walk(spec, sel))?
+        } else {
+            -1.0
+        };
+        let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
+        set::rel_target(required_node(&scan_rel)?, rows_scan_target(base, Some(index), spec)?);
         let priced = PgRef::from_raw(scan_rel.cast());
-        (PgRef::from_raw(root.cast()), priced, PgRef::from_raw(ix.cast()), PgRef::from_raw(vqual.cast()))
+        (walked, PgRef::from_raw(root.cast()), priced, PgRef::from_raw(ix.cast()), PgRef::from_raw(spec.vqual.cast()))
     };
     (*open, *scan) = crate::plan::pb::price_bytes::scan_price_rs(planner_root, priced, priced_index, 0, vquals)?;
     let hf = if walked >= 0.0 { heap_fetch_cost(base, walked.min(tuples))? } else { 0.0 };
@@ -578,23 +576,21 @@ pub extern "C" fn sift_agg_rows_index_price(
     scan: Option<&mut f64>,
     walks: Option<&mut bool>,
 ) -> f64 {
-    unsafe {
-        run_pg(0.0, || {
-            let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
-                (root, rel, ix, spec, open, scan)
-            else {
-                return Ok(0.0);
-            };
-            let (mut o, mut sc, mut w) = (*open, *scan, false);
-            let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
-            *open = o;
-            *scan = sc;
-            if let Some(walks) = walks {
-                *walks = w;
-            }
-            Ok(fed)
-        })
-    }
+    run_pg(0.0, || {
+        let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
+            (root, rel, ix, spec, open, scan)
+        else {
+            return Ok(0.0);
+        };
+        let (mut o, mut sc, mut w) = (*open, *scan, false);
+        let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
+        *open = o;
+        *scan = sc;
+        if let Some(walks) = walks {
+            *walks = w;
+        }
+        Ok(fed)
+    })
 }
 pub extern "C" fn sift_agg_rows_store_path(
     root: Option<PgRef<'_, HostPlannerInfo>>,

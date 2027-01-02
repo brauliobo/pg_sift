@@ -222,9 +222,11 @@ fn with_bound<R>(
     body: impl FnOnce(&mut CAggPlan, bool, crate::pg::NodeOpt<'_>) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
     let rel = crate::plan::host::pg::open_scan_source(source.reloid, source.is_table)?;
-    let relation = unsafe { PgRef::from_raw(rel) };
     // SAFETY: the plan and the open relation live until the relation is closed below; binding copies the source.
-    let bound = unsafe { plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), source, relation) };
+    let (relation, bound) = unsafe {
+        let relation = PgRef::from_raw(rel);
+        (relation, plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), source, relation))
+    };
     let result = bound.and_then(|bound| body(plan, bound, relation));
     crate::plan::host::pg::close_scan_source(rel, source.is_table)?;
     result
@@ -282,16 +284,17 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
             if !bound {
                 return Ok(None);
             }
-            // SAFETY: the relation stays open while its signature is built.
-            let sig = match unsafe { PgRef::from_raw(PgRefOpt::as_ptr(rel).cast()) } {
-                Some(rel) => build_source_sig_rs(plan, rel)?,
-                None => Vec::new(),
-            };
-            let keys = plan.inputs().source_index.map_or([PgListRef::NIL; 2], |ix| {
-                // SAFETY: the planner owns the lists of the index that the plan reads.
-                unsafe { [ix.indexprs(), ix.indpred()].map(|list| PgListRef::from_raw(list.as_ptr())) }
-            });
-            Ok(Some((sig, keys)))
+            // SAFETY: the relation and index lists stay open while the signature is built.
+            unsafe {
+                let sig = match PgRef::from_raw(PgRefOpt::as_ptr(rel).cast()) {
+                    Some(rel) => build_source_sig_rs(plan, rel)?,
+                    None => Vec::new(),
+                };
+                let keys = plan.inputs().source_index.map_or([PgListRef::NIL; 2], |ix| {
+                    [ix.indexprs(), ix.indpred()].map(|list| PgListRef::from_raw(list.as_ptr()))
+                });
+                Ok(Some((sig, keys)))
+            }
         })
     }
 

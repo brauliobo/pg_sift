@@ -141,49 +141,50 @@ impl<'a> Evaluation<'a> {
     /// The value of the one input at `r`, or `None` when it is too long to keep or its text cannot be read.
     fn cache_key(&self, text: bool, r: u16) -> Result<Option<ValueKey<'a>>, SiftError> {
         let (v, row) = (self.input(0), usize::from(r));
-        if !text {
-            // SAFETY: `new` requires values for every row that is evaluated.
-            let val = match v.ty() {
-                SVEC_I32 | SVEC_I64 => unsafe {
-                    if v.ty() == SVEC_I32 {
-                        i64::from(v.data_mut_ptr().cast::<i32>().add(row).read_unaligned())
+        // SAFETY: `new` requires values for every row that is evaluated, and `self.x.econtext` is live.
+        unsafe {
+            if !text {
+                let val = match v.ty() {
+                    SVEC_I32 | SVEC_I64 => {
+                        if v.ty() == SVEC_I32 {
+                            i64::from(v.data_mut_ptr().cast::<i32>().add(row).read_unaligned())
+                        } else {
+                            v.data_mut_ptr().cast::<i64>().add(row).read_unaligned()
+                        }
+                    }
+                    _ => {
+                        let val = self.first_input_datum(r)?.0;
+                        match self.x.inputs[0].typid {
+                            INT2OID => i64::from(val as i16),
+                            INT4OID | DATEOID => i64::from(val as i32),
+                            _ => val as i64,
+                        }
+                    }
+                };
+                return Ok(Some(ValueKey::Int(val)));
+            }
+            let bytes: &'a [u8] = match v.ty() {
+                SVEC_STRVIEW | SVEC_DICT32 => {
+                    if v.ty() == SVEC_STRVIEW {
+                        (*v.data_mut_ptr().cast::<CSiftStrView>().add(row)).as_bytes()
                     } else {
-                        v.data_mut_ptr().cast::<i64>().add(row).read_unaligned()
+                        let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
+                        dict.value(v.data_mut_ptr().cast::<u32>().add(row).read_unaligned())
                     }
-                },
+                }
                 _ => {
-                    let val = self.first_input_datum(r)?.0;
-                    match self.x.inputs[0].typid {
-                        INT2OID => i64::from(val as i16),
-                        INT4OID | DATEOID => i64::from(val as i32),
-                        _ => val as i64,
+                    let cx = executor::tuple_memory(PgRef::from_raw(self.x.econtext.cast()));
+                    let _mcxt = PgMcxtGuard::switch(cx.as_ptr());
+                    let (val, isnull) = self.first_input_datum(r)?;
+                    if isnull {
+                        return Ok(None);
                     }
+                    let packed = executor::packed_bytes(val)?;
+                    opt_slice(packed.data.cast(), packed.len as usize)
                 }
             };
-            return Ok(Some(ValueKey::Int(val)));
+            Ok((bytes.len() <= VAL_CACHE_MAX_KEY_LEN).then_some(ValueKey::Text(bytes)))
         }
-        let bytes: &'a [u8] = match v.ty() {
-            // SAFETY: as above; the bytes of a view and of a dictionary live as long as the vector.
-            SVEC_STRVIEW | SVEC_DICT32 => unsafe {
-                if v.ty() == SVEC_STRVIEW {
-                    (*v.data_mut_ptr().cast::<CSiftStrView>().add(row)).as_bytes()
-                } else {
-                    let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
-                    dict.value(v.data_mut_ptr().cast::<u32>().add(row).read_unaligned())
-                }
-            },
-            _ => unsafe {
-                let cx = executor::tuple_memory(PgRef::from_raw(self.x.econtext.cast()));
-                let _mcxt = PgMcxtGuard::switch(cx.as_ptr());
-                let (val, isnull) = self.first_input_datum(r)?;
-                if isnull {
-                    return Ok(None);
-                }
-                let packed = executor::packed_bytes(val)?;
-                opt_slice(packed.data.cast(), packed.len as usize)
-            },
-        };
-        Ok((bytes.len() <= VAL_CACHE_MAX_KEY_LEN).then_some(ValueKey::Text(bytes)))
     }
     fn put_row(&mut self, val: u64, r: u16) -> Result<(), SiftError> {
         let Some(out) = self.out.as_deref_mut() else {
@@ -421,30 +422,26 @@ impl ExprEvalHost for Evaluation<'_> {
 fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: &mut CSiftVxOut) {
     let first = usize::from(w) * 64;
     let rows = first + 64 - take.leading_zeros() as usize;
-    fn copy<S: Copy, D>(
-        v: &CSiftVec,
-        out: &mut CSiftVxOut,
-        (first, rows, take): (usize, usize, u64),
-        conv: impl FnMut(S) -> D,
-    ) {
-        let values: *const S = v.data_mut_ptr().cast();
-        // SAFETY: the caller of `copy_rows` guarantees `rows` values on both sides.
-        let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.data.cast(), rows)) };
-        scatter_masked_slice(src, dst, first, take, conv);
-    }
-    let rows = (first, rows, take);
-    // SAFETY: the type tag of the vector names the type of its values.
+    // SAFETY: the caller of `copy_rows` guarantees `rows` values on both sides and `v.ty()` names its type.
     unsafe {
+        let rows = (first, rows, take);
+        macro_rules! scatter {
+            ($src:ty, $conv:expr) => {{
+                let values: *const $src = v.data_mut_ptr().cast();
+                let (src, dst) = (opt_slice(values, rows.1), opt_slice_mut(out.data.cast(), rows.1));
+                scatter_masked_slice(src, dst, rows.0, rows.2, $conv);
+            }};
+        }
         match v.ty() {
-            SVEC_STRVIEW => copy::<CSiftStrView, _>(v, out, rows, |x| x),
+            SVEC_STRVIEW => scatter!(CSiftStrView, |x| x),
             SVEC_DICT32 => {
                 let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
-                copy::<u32, _>(v, out, rows, |code| make_strview(dict.value(code)));
+                scatter!(u32, |code| make_strview(dict.value(code)));
             }
-            SVEC_F64 => copy::<f64, _>(v, out, rows, |x| x),
-            SVEC_I32 => copy::<i32, _>(v, out, rows, i64::from),
-            SVEC_BOOL => copy::<u8, _>(v, out, rows, i64::from),
-            SVEC_I64 => copy::<i64, _>(v, out, rows, |x| x),
+            SVEC_F64 => scatter!(f64, |x| x),
+            SVEC_I32 => scatter!(i32, i64::from),
+            SVEC_BOOL => scatter!(u8, i64::from),
+            SVEC_I64 => scatter!(i64, |x| x),
             _ => {}
         }
     }

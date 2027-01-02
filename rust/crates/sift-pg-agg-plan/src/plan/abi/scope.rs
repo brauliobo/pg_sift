@@ -264,42 +264,27 @@ impl ScopePlan<'_> {
         self.table_opfamily.get(col).copied().unwrap_or(0)
     }
 }
+macro_rules! scope_slices {
+    ($($method:ident: $ptr:ident / $len:ident -> $ty:ty),+ $(,)?) => {
+        $(
+            pub fn $method(&self) -> &[$ty] {
+                // SAFETY: `CScopeSpec` invariant guarantees `$ptr` holds `$len` items when non-null.
+                unsafe { opt_slice(self.$ptr, self.$len.max(0) as usize) }
+            }
+        )+
+    };
+}
 impl CScopeSpec {
-    pub fn dim_filters(&self) -> &[CScopeDimFilter] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_filters` holds `ndim_filters` items when non-null.
-        unsafe { opt_slice(self.dim_filters, self.ndim_filters.max(0) as usize) }
-    }
-    pub fn dim_groups(&self) -> &[CScopeDimGroup] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds `ngroup_dims` items when non-null.
-        unsafe { opt_slice(self.dim_groups, self.ngroup_dims.max(0) as usize) }
-    }
-    pub fn dim_key_groups(&self) -> &[CScopeDimGroup] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_groups` holds at least `ngroup_key_dims` items when non-null.
-        unsafe { opt_slice(self.dim_groups, self.ngroup_key_dims.max(0) as usize) }
-    }
-    pub fn dim_joins(&self) -> &[CScopeDimJoin] {
-        // SAFETY: `CScopeSpec` invariant guarantees `dim_joins` holds `ndim_joins` items when non-null.
-        unsafe { opt_slice(self.dim_joins, self.ndim_joins.max(0) as usize) }
-    }
-    pub fn lookups(&self) -> &[CScopeLookupJoin] {
-        // SAFETY: `CScopeSpec` invariant guarantees `lookups` holds `nlookups` items when non-null.
-        unsafe { opt_slice(self.lookups, self.nlookups.max(0) as usize) }
-    }
-    pub fn lookup_groups(&self) -> &[CScopeLookupGroup] {
-        // SAFETY: `CScopeSpec` invariant guarantees `lookup_groups` holds `nlookup_groups` items when non-null.
-        unsafe { opt_slice(self.lookup_groups, self.nlookup_groups.max(0) as usize) }
-    }
-    pub fn aggs(&self) -> &[CSiftAggCall] {
-        // SAFETY: `CScopeSpec` invariant guarantees `agg` holds `naggs` items when non-null.
-        unsafe { opt_slice(self.agg, self.naggs.max(0) as usize) }
-    }
-    pub fn cols(&self) -> &[c_int] {
-        // SAFETY: `CScopeSpec` invariant guarantees `col` holds `ncols` items when non-null.
-        unsafe { opt_slice(self.col, self.ncols.max(0) as usize) }
-    }
-    pub fn topk_dims(&self) -> &[CScopeTopkDim] {
-        // SAFETY: a spec has `ntopk_dims` dimensions.
-        unsafe { opt_slice(self.topk_dims, self.ntopk_dims.max(0) as usize) }
+    scope_slices! {
+        dim_filters: dim_filters / ndim_filters -> CScopeDimFilter,
+        dim_groups: dim_groups / ngroup_dims -> CScopeDimGroup,
+        dim_key_groups: dim_groups / ngroup_key_dims -> CScopeDimGroup,
+        dim_joins: dim_joins / ndim_joins -> CScopeDimJoin,
+        lookups: lookups / nlookups -> CScopeLookupJoin,
+        lookup_groups: lookup_groups / nlookup_groups -> CScopeLookupGroup,
+        aggs: agg / naggs -> CSiftAggCall,
+        cols: col / ncols -> c_int,
+        topk_dims: topk_dims / ntopk_dims -> CScopeTopkDim,
     }
     /// The strategies of the lower and of the upper bounds of each period.
     pub fn bounds(&self) -> (&[c_int], &[c_int]) {

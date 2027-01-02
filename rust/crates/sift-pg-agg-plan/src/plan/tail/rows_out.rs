@@ -49,24 +49,27 @@ fn window_aggref<'pg>(wf: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let w0 = nodes::window_function(wf);
     let w1 = nodes::window_collation(planner_node(&node_ptr(wf)));
     let (mut args, mut argtypes) = (ptr::null_mut::<PgNode>(), 0u64);
-    for (i, arg) in list_ptrs(crate::pg::u64_const::<PgNode>(w0[2])).enumerate() {
-        args = (lappend(
-            planner_list(&args.cast()),
-            make_tlist_entry(crate::plan::join::pg::u64_p(arg), (i + 1) as i16, None, false)?,
-        )?)
-        .as_ptr()
-        .cast();
-        argtypes = lappend_oid(argtypes, expr_type_mod_coll(unsafe { PgRef::from_raw(arg) })?.0)?;
+    // SAFETY: `w0[2]` is a live expression list and `a` is a live `Aggref` node.
+    unsafe {
+        for (i, arg) in list_ptrs(crate::pg::u64_const::<PgNode>(w0[2])).enumerate() {
+            args = (lappend(
+                planner_list(&args.cast()),
+                make_tlist_entry(crate::plan::join::pg::u64_p(arg), (i + 1) as i16, None, false)?,
+            )?)
+            .as_ptr()
+            .cast();
+            argtypes = lappend_oid(argtypes, expr_type_mod_coll(PgRef::from_raw(arg))?.0)?;
+        }
+        let agg = required_node(&a)?;
+        set::agg_function(agg, w0[0] & 0xFFFF_FFFF, w0[0] >> 32);
+        set::agg_collations(agg, w1[0], w1[1]);
+        set::agg_transition(agg, 0, (w0[1] >> 33) & 1);
+        set::agg_filter(agg, w0[3]);
+        set::agg_args(agg, crate::pg::planner_list(&args.cast()));
+        set::agg_types(agg, argtypes, 0);
+        set::agg_location(agg, 0, w1[2]);
+        Ok(PgRef::from_raw(a))
     }
-    let agg = required_node(&a)?;
-    set::agg_function(agg, w0[0] & 0xFFFF_FFFF, w0[0] >> 32);
-    set::agg_collations(agg, w1[0], w1[1]);
-    set::agg_transition(agg, 0, (w0[1] >> 33) & 1);
-    set::agg_filter(agg, w0[3]);
-    set::agg_args(agg, crate::pg::planner_list(&args.cast()));
-    set::agg_types(agg, argtypes, 0);
-    set::agg_location(agg, 0, w1[2]);
-    Ok(unsafe { PgRef::from_raw(a) })
 }
 
 fn push_out(ap: &mut CAggPlan, ro: CSiftAggRowOut, entry: u64) -> Result<bool, SiftError> {

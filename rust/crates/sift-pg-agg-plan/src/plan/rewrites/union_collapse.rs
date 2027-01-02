@@ -308,9 +308,10 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
             PgListRef::NIL,
             false,
         )?;
-        if cq.may_raise {
-            let relids = crate::plan::host::pg::ast_varnos_at_level(q.cast(), core::ptr::null_mut(), 0)?;
-            unsafe {
+        // SAFETY: `relids`, `sources`, `nt`, and `r` are live PG planner handles.
+        unsafe {
+            if cq.may_raise {
+                let relids = crate::plan::host::pg::ast_varnos_at_level(q.cast(), core::ptr::null_mut(), 0)?;
                 let relids_set = PgSet::from_raw(relids.cast());
                 cq.at_join = bms_membership(relids_set) == 2;
                 cq.has_fact_rel = bms_is_member(fact_rti as i32, relids_set)?;
@@ -326,34 +327,33 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                     bms_free(PgRef::from_raw(sources))?;
                 }
                 bms_free(PgRef::from_raw(relids))?;
-            }
-        } else {
-            let nt = if tag_of(planner_node(&q.cast())) == TAG_NULL_TEST && read::null_row(planner_node(&q.cast())) == 0
-            {
-                read::null_arg(planner_node(&q.cast()))
             } else {
-                q
-            };
-            let v = plain_var_impl(unsafe { PgRef::from_raw(nt.cast()) }).as_ptr();
-            cq.is_fact_plain_or_nulltest = !v.is_null() && (read::var_no(v) as u32) == fact_rti;
-            if !cq.is_fact_plain_or_nulltest
-                && tag_of(planner_node(&q.cast())) == TAG_SUBLINK
-                && nodes::sublink(planner_node(&q.cast()))[0] == 2
-                && throwing::volatile(q.cast())? == 0
-                && !crate::ile::safety::cte_body_expr_may_raise_stack_impl(
-                    planner_list(&plist.as_ptr().cast()),
-                    planner_node(&arm.cast()),
-                    planner_node(&q.cast()),
-                    PgListRef::NIL,
-                    false,
-                )?
-            {
-                let r = crate::plan::host::pg::ast_varnos_at_level(
-                    read::sublink_test(planner_node(&q.cast())).cast(),
-                    core::ptr::null_mut(),
-                    0,
-                )?;
-                unsafe {
+                let nt = if tag_of(planner_node(&q.cast())) == TAG_NULL_TEST
+                    && read::null_row(planner_node(&q.cast())) == 0
+                {
+                    read::null_arg(planner_node(&q.cast()))
+                } else {
+                    q
+                };
+                let v = plain_var_impl(PgRef::from_raw(nt.cast())).as_ptr();
+                cq.is_fact_plain_or_nulltest = !v.is_null() && (read::var_no(v) as u32) == fact_rti;
+                if !cq.is_fact_plain_or_nulltest
+                    && tag_of(planner_node(&q.cast())) == TAG_SUBLINK
+                    && nodes::sublink(planner_node(&q.cast()))[0] == 2
+                    && throwing::volatile(q.cast())? == 0
+                    && !crate::ile::safety::cte_body_expr_may_raise_stack_impl(
+                        crate::plan::pb::node_list(plist),
+                        planner_node(&arm.cast()),
+                        planner_node(&q.cast()),
+                        PgListRef::NIL,
+                        false,
+                    )?
+                {
+                    let r = crate::plan::host::pg::ast_varnos_at_level(
+                        read::sublink_test(planner_node(&q.cast())).cast(),
+                        core::ptr::null_mut(),
+                        0,
+                    )?;
                     let r_set = PgSet::from_raw(r.cast());
                     cq.is_fact_membership_sublink =
                         bms_membership(r_set) == 1 && bms_singleton_member(r_set)? == fact_rti as i32;
@@ -583,8 +583,7 @@ fn check_unsafe_union_scan(
     let t = tag_of(planner_node(&p));
     let is_scan = matches!(t, 37 | 81..=88);
     if is_scan {
-        let node = unsafe { PgRef::<sys::Node>::from_raw(p.cast()) };
-        let excl = !baseline && crate::plan::pb::misc_plan::is_agg_scan_excl_join_filter_rs(node);
+        let excl = !baseline && crate::plan::pb::misc_plan::is_agg_scan_excl_join_filter_rs(Some(p_r));
         let scanrelid = nodes::scan(planner_node(&p))[0] as u32;
         let in_rels = !excl
             && scanrelid > 0
@@ -597,7 +596,7 @@ fn check_unsafe_union_scan(
         let has_ext = !bms_is_empty(p0[3]);
         let mut qr = Vec::new();
         if in_rels && baseline && !has_ext {
-            for q in list_to_vec(unsafe { PgListRef::from_raw((crate::pg::u64_ptr::<PgList>(p0[2])).cast()) })? {
+            for q in list_to_vec(crate::plan::pb::node_list(crate::plan::expr::analyze::nref(p0[2])))? {
                 qr.push(crate::ile::safety::node_may_raise_impl(planner_node(&node_ptr(q)))?);
             }
         }
@@ -607,25 +606,22 @@ fn check_unsafe_union_scan(
     }
     let p1 = nodes::scan(planner_node(&p));
     let p0 = nodes::plan(planner_node(&p));
-    unsafe {
-        for c in list_to_vec(PgListRef::from_raw((crate::pg::u64_ptr::<PgList>(p1[1])).cast()))? {
-            if check_unsafe_union_scan(PgRef::from_raw(node_ptr(c).cast()), rtable, relations, baseline)? {
-                return Ok(true);
-            }
-        }
-        if t == crate::plan::abi::rewrite::REWRITE_TAG_SUBQUERY_SCAN
-            && check_unsafe_union_scan(PgRef::from_raw(node_ptr(p1[2]).cast()), rtable, relations, baseline)?
-        {
+    for c in list_to_vec(crate::plan::pb::node_list(crate::plan::expr::analyze::nref(p1[1])))? {
+        if check_unsafe_union_scan(tagged(crate::plan::expr::analyze::nref(c)), rtable, relations, baseline)? {
             return Ok(true);
         }
-        Ok(check_unsafe_union_scan(PgRef::from_raw(node_ptr(p0[0]).cast()), rtable, relations, baseline)?
-            || check_unsafe_union_scan(PgRef::from_raw(node_ptr(p0[1]).cast()), rtable, relations, baseline)?)
     }
+    if t == crate::plan::abi::rewrite::REWRITE_TAG_SUBQUERY_SCAN
+        && check_unsafe_union_scan(tagged(crate::plan::expr::analyze::nref(p1[2])), rtable, relations, baseline)?
+    {
+        return Ok(true);
+    }
+    Ok(check_unsafe_union_scan(tagged(crate::plan::expr::analyze::nref(p0[0])), rtable, relations, baseline)?
+        || check_unsafe_union_scan(tagged(crate::plan::expr::analyze::nref(p0[1])), rtable, relations, baseline)?)
 }
 /// Whether `parse` changed, the relations whose conditions may raise, and whether every bound is exact.
 pub fn union_cte_collapse(parse: NodeOpt<'_>) -> Result<(bool, PgOidList<'_>, bool), SiftError> {
-    let (changed, rels, exact) =
-        run_union_cte_collapse(&mut PgCteHost::default(), unsafe { borrow_node(parse.as_ptr().cast::<PgNode>()) })?;
+    let (changed, rels, exact) = run_union_cte_collapse(&mut PgCteHost::default(), parse)?;
     // The driver collects relation OIDs in the query context.
     Ok((changed, unsafe { PgOidList::from_raw(rels.as_ptr().cast()) }, exact))
 }

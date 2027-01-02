@@ -236,20 +236,20 @@ pub fn topk_paths_impl(
             sp.topk_count = rows_count_of_impl(parse)?.as_ptr().cast();
             sp.having = cpriv.get(2).is_some();
             let top = catalog::copy_custom(path)?;
-            // SAFETY: copy_custom returns a live path for this planner's ordered relation.
-            let (base, target) =
-                unsafe { (sift_pg_base::pg::planner::live(top)?, PgRef::from_raw(node_ptr(target).cast())) };
-            set::path_parent(base, Some(output_rel), target);
-            let rows_in = f64::from_bits(p1[0]);
-            let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
-            set::path_keys(base, planner_list(&sort_pks.cast()), clamped.min(f64::from(k)).to_bits());
-            let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
-            sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
-            let pk = host_spec::pack_spec(&*sp)?.as_ptr().cast();
-            let priv_l = list_make3(pk, cpriv.get(1).as_ptr().cast(), cpriv.get(2).as_ptr().cast())?;
-            set::custom_private(required_node(&top)?, planner_list(&priv_l));
-            // SAFETY: only this batch owns the freshly copied path.
-            to_add.push(unsafe { PathCandidate::new(top)? });
+            // SAFETY: copy_custom returns a live path owned only by this batch.
+            unsafe {
+                let (base, target) = (sift_pg_base::pg::planner::live(top)?, PgRef::from_raw(node_ptr(target).cast()));
+                set::path_parent(base, Some(output_rel), target);
+                let rows_in = f64::from_bits(p1[0]);
+                let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
+                set::path_keys(base, planner_list(&sort_pks.cast()), clamped.min(f64::from(k)).to_bits());
+                let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
+                sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
+                let pk = host_spec::pack_spec(&*sp)?.as_ptr().cast();
+                let priv_l = list_make3(pk, cpriv.get(1).as_ptr().cast(), cpriv.get(2).as_ptr().cast())?;
+                set::custom_private(required_node(&top)?, planner_list(&priv_l));
+                to_add.push(PathCandidate::new(top)?);
+            }
         }
         sp.free()?;
     }
@@ -261,28 +261,31 @@ pub fn topk_paths_impl(
 }
 fn constant_for(rel: NodeOpt<'_>, pk: NodeOpt<'_>, rti: u32) -> Result<bool, SiftError> {
     let ec = node_ptr(nodes::pathkey(typed(pk))[3]);
-    let members = crate::plan::host::pg::equivalent_members(unsafe { PgRef::from_raw(ec) }, u64::from(rti) as i64)?;
-    let subroot = read::relopt_subroot(typed(rel));
-    let sub_tl = read::query_target_list(planner_node(&read::planner_parse(planner_node(&subroot.cast())).cast()))
-        .cast::<c_void>();
-    let sub_tl_len = list_len(planner_node(&sub_tl.cast()));
-    for em in list_ptrs(members.cast()) {
-        let e = nodes::member(planner_node(&em));
-        let x = crate::plan::host::pg::ast_strip_relabel(node_ptr(e[0]));
-        let xt = tag_of(planner_node(&x));
-        if xt == TAG_CONST && bms_is_member(rti as i32, unsafe { PgSet::from_raw(crate::pg::u64_ptr(e[3])) })? {
-            return Ok(true);
-        }
-        if xt == TAG_VAR {
-            let v0 = nodes::var(planner_node(&x));
-            let att = v0[1] as i64 as i32;
-            if (v0[0] as u32) == rti && (v0[2] as u32) == 0 && att > 0 && att <= sub_tl_len {
-                let te_e = read::tle_expr(planner_node(
-                    &list_nth(planner_list(&sub_tl.cast()), att - 1).as_ptr().cast::<c_void>().cast(),
-                ))
-                .cast::<c_void>();
-                if tag_of(planner_node(&crate::plan::host::pg::ast_strip_relabel(te_e.cast()))) == TAG_CONST {
-                    return Ok(true);
+    // SAFETY: `ec` and `e[3]` are live PG planner handles.
+    unsafe {
+        let members = crate::plan::host::pg::equivalent_members(PgRef::from_raw(ec), u64::from(rti) as i64)?;
+        let subroot = read::relopt_subroot(typed(rel));
+        let sub_tl = read::query_target_list(planner_node(&read::planner_parse(planner_node(&subroot.cast())).cast()))
+            .cast::<c_void>();
+        let sub_tl_len = list_len(planner_node(&sub_tl.cast()));
+        for em in list_ptrs(members.cast()) {
+            let e = nodes::member(planner_node(&em));
+            let x = crate::plan::host::pg::ast_strip_relabel(node_ptr(e[0]));
+            let xt = tag_of(planner_node(&x));
+            if xt == TAG_CONST && bms_is_member(rti as i32, PgSet::from_raw(crate::pg::u64_ptr(e[3])))? {
+                return Ok(true);
+            }
+            if xt == TAG_VAR {
+                let v0 = nodes::var(planner_node(&x));
+                let att = v0[1] as i64 as i32;
+                if (v0[0] as u32) == rti && (v0[2] as u32) == 0 && att > 0 && att <= sub_tl_len {
+                    let te_e = read::tle_expr(planner_node(
+                        &list_nth(planner_list(&sub_tl.cast()), att - 1).as_ptr().cast::<c_void>().cast(),
+                    ))
+                    .cast::<c_void>();
+                    if tag_of(planner_node(&crate::plan::host::pg::ast_strip_relabel(te_e.cast()))) == TAG_CONST {
+                        return Ok(true);
+                    }
                 }
             }
         }
