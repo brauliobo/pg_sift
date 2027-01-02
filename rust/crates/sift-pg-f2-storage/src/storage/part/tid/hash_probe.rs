@@ -128,50 +128,31 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
             let gnrows_all: Vec<u16> = gdir.iter().map(|gd| gd.nrows).collect();
             let rows: u64 = gnrows_all.iter().map(|&n| u64::from(n)).sum();
             if u64::from(ng) <= GRANULE_MASK + 1 && !uncached && sift_f2d_cache_room(rows * 8) {
-                let dcx = sift_f2d_mcxt_create(None, c"sift f2 tid directory")?.into_raw();
-                let dir_ptr = alloc_typed_in::<CTidDir>(context_ptr(dcx.as_ref()), 1, false);
-                let (dir_ptr, entries) =
-                    match (dir_ptr, sift_f2d_alloc_huge(dcx.as_ref(), (rows.max(1) as usize) * 8, false)) {
-                        (Ok(dir), Ok(p)) => (dir, p.into_raw().cast::<u64>()),
-                        _ => {
-                            sift_f2d_mcxt_delete(dcx);
-                            return Err(oom_err());
-                        }
-                    };
-                let scratch = match sift_f2d_mcxt_create(None, c"sift f2 tid directory scratch") {
-                    Ok(cx) => cx.into_raw(),
-                    Err(e) => {
-                        sift_f2d_mcxt_delete(dcx);
-                        return Err(e);
-                    }
-                };
+                let dcx = sift_f2d_mcxt_create(None, c"sift f2 tid directory")?;
+                let dir_ptr = alloc_typed_in::<CTidDir>(context_ptr(Some(dcx.mcxt())), 1, false)?;
+                let entries =
+                    sift_f2d_alloc_huge(Some(dcx.mcxt()), (rows.max(1) as usize) * 8, false)?.into_raw().cast::<u64>();
+                let mut scratch = sift_f2d_mcxt_create(None, c"sift f2 tid directory scratch")?;
                 let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
                 let buffer = sift_pg_base::guard::opt_slice_mut(entries, rows as usize);
                 let mut filled = 0usize;
-                let build_res = (|| -> Result<(), sift_host::SiftError> {
-                    for g in 0..ng {
-                        let rows = &mut tids[..usize::from(gnrows_all[g as usize])];
-                        {
-                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-                            crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(rel, pin, g, rows)?;
-                        }
-                        for &t in rows.iter() {
-                            buffer[filled] = (t << GRANULE_BITS) | u64::from(g);
-                            filled += 1;
-                        }
-                        sift_f2d_mcxt_reset(scratch);
+                for g in 0..ng {
+                    let rows = &mut tids[..usize::from(gnrows_all[g as usize])];
+                    {
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.mcxt().as_ptr());
+                        crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(rel, pin, g, rows)?;
                     }
-                    Ok(())
-                })();
-                sift_f2d_mcxt_delete(scratch);
-                if let Err(e) = build_res {
-                    sift_f2d_mcxt_delete(dcx);
-                    return Err(e);
+                    for &t in rows.iter() {
+                        buffer[filled] = (t << GRANULE_BITS) | u64::from(g);
+                        filled += 1;
+                    }
+                    scratch.reset()?;
                 }
+                drop(scratch);
                 buffer[..filled].sort_unstable();
                 dir_ptr.write(CTidDir { n: filled as u64, entry: entries });
                 let pin_cx = (&*pin).cx;
-                if sift_f2d_cache_adopt_and_commit(dcx, pin_cx)? {
+                if sift_f2d_cache_adopt_and_commit(dcx.into_raw(), pin_cx)? {
                     d = dir_ptr;
                 } else {
                     d = ptr::null_mut();
