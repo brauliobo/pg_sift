@@ -424,19 +424,25 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
         ok
     }
 }
-pub unsafe extern "C" fn sift_f2_scope_current_nowait(rel: *mut HostRel, ord: i32, current: *mut bool) -> bool {
+pub extern "C" fn sift_f2_scope_current_nowait(rel: Option<&HostRel>, ord: i32, current: Option<&mut bool>) -> bool {
+    let (Some(rel), Some(current)) = (rel, current) else {
+        return false;
+    };
     unsafe {
-        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            let Some(_locks) = InputLocks::of_scope(&*rel, ord)? else {
+        crate::pg_result_val(Some(rel), || {
+            let Some(_locks) = InputLocks::of_scope(rel, ord)? else {
                 return Ok(false);
             };
-            *current = pg_try_copy(|| sift_f2_scope_current(rel, ord))?;
+            *current = pg_try_copy(|| sift_f2_scope_current(rel.as_ptr(), ord))?;
             Ok(true)
         })
     }
 }
-pub unsafe extern "C" fn sift_f2s_readiness(rel: *mut HostRel, snap: *mut sift_abi::HostSnap) -> i32 {
-    unsafe { crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || base_readiness(&*rel, snap.as_ref())) }
+pub extern "C" fn sift_f2s_readiness(rel: Option<&HostRel>, snap: Option<&sift_abi::HostSnap>) -> i32 {
+    let Some(rel) = rel else {
+        return 0;
+    };
+    unsafe { crate::pg_result_val(Some(rel), || base_readiness(rel, snap)) }
 }
 impl PairJournal<'_> {
     fn watermark_ahead(&self) -> bool {

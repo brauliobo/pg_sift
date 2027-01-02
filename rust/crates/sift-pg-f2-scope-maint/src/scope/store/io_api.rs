@@ -49,8 +49,11 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     meta
 }
 /* ---- delta_journal / misc_utils / route_members / impact_members ---- */
-pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es: *mut sift_abi::PgExplainState) {
-    unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(&*x, &*es)) };
+pub extern "C" fn sift_scope_xs_explain(x: Option<&CSiftScopeExecStats>, es: Option<&sift_abi::PgExplainState>) {
+    let (Some(x), Some(es)) = (x, es) else {
+        return;
+    };
+    unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(x, es)) };
 }
 pub(crate) unsafe fn sift_scope_am_plan_impact(
     heap: &sift_abi::HostRel,

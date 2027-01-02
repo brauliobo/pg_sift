@@ -330,7 +330,7 @@ impl<'a> PairJournal<'a> {
     }
     fn stamps(&self) -> JournalStamps {
         let loc = self.rel.locator();
-        { resolve_stamps(loc, meta_part_gen(self.meta), &self.meta.hdr.stamps[..journal_count(self.rel, self.ord)]) }
+        resolve_stamps(loc, meta_part_gen(self.meta), &self.meta.hdr.stamps[..journal_count(self.rel, self.ord)])
     }
     fn changes(
         &self,

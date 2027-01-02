@@ -160,7 +160,7 @@ impl LocalPool for MemoState {
         try_with_memo(|st| f(&mut st.cache))
     }
 }
-unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
+extern "C" fn memo_invalidate_cb(_hash: u32) {
     sift_pg_base::ffi_catch_keep!((), {
         let _ = try_with_memo(|st| {
             unsafe { sift_pin_cache_drop_all((&raw mut *st.cache).cast()) };

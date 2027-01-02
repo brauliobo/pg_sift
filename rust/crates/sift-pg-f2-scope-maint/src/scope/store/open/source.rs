@@ -114,7 +114,7 @@ impl<'r> ScopeSource<'r> {
         let column = column.filter(|column| column.parent < 0 && self.storage.summaries == self.storage.base);
         let Some(attno) = column.map(|column| i32::from(column.attno)) else { return Ok(None) };
         // SAFETY: the relation is open.
-        let kept = unsafe { pg_try_copy(|| sift_f2_scope_excl_ok(self.storage.base, self.ord, attno))? };
+        let kept = unsafe { pg_try_copy(|| sift_f2_scope_excl_ok(self.storage.base.as_ref(), self.ord, attno))? };
         Ok(kept.then_some(attno))
     }
     /// The layout that the index declares; `None` when its lists cannot keep the numbers of `leaf`.

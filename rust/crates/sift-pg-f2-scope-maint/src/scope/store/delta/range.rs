@@ -111,7 +111,7 @@ sift_pg_base::pg_backend_local! {
     static EM_DAY_MEMO: RefCell<EmDayMemoCache> = const { RefCell::new(EmDayMemoCache::new()) };
 }
 
-unsafe extern "C" fn em_day_memo_invalidate_cb(hashvalue: u32) {
+extern "C" fn em_day_memo_invalidate_cb(hashvalue: u32) {
     sift_pg_base::ffi_catch_keep!((), {
         EM_DAY_MEMO.with(|cache| {
             cache.borrow_mut().invalidate(hashvalue);

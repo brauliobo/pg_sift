@@ -18,8 +18,10 @@ pub extern "C" fn sift_f2s_int_type(oid: u32) -> bool {
     oid == INT2OID || oid == INT4OID || oid == INT8OID
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_f2s_pair_fold(pm: *const sift_abi::handles::SiftScopePairMap, begin: bool) {
-    unsafe { sift_f2b_hook_pair_fold_run(&*pm.cast::<crate::f2::cube::abi::SiftScopePairMapC>(), begin) };
+pub extern "C" fn sift_f2s_pair_fold(pm: Option<&crate::f2::cube::abi::SiftScopePairMapC>, begin: bool) {
+    if let Some(pm) = pm {
+        sift_f2b_hook_pair_fold_run(pm, begin);
+    }
 }
 pub(crate) struct FuseParts<'a> {
     parts: &'a [SiftScopePartMapEntryC],

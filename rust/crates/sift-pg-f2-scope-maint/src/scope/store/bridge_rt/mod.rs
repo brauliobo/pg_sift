@@ -308,7 +308,7 @@ pub unsafe fn sift_f2s_bridge_begin(
         slot
     }
 }
-pub unsafe extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
+pub extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
     if slot < 0 {
         return;
     }
@@ -327,7 +327,11 @@ pub unsafe extern "C" fn sift_f2s_bridge_finish(slot: i32, committed: bool) {
         sift_pg_w6a_bridge_cv_broadcast(si);
     }
 }
-pub unsafe extern "C" fn sift_f2s_bridge_fence(rel: *mut HostRel, start: u32, nblocks: u32, release: u64) -> bool {
+pub extern "C" fn sift_f2s_bridge_fence(rel: Option<&HostRel>, start: u32, nblocks: u32, release: u64) -> bool {
+    let Some(rel) = rel else {
+        return false;
+    };
+    let rel = rel.as_ptr();
     unsafe {
         let s = sift_pg_w6a_bridge_shm_cached().cast::<BridgeShmState>();
         if s.is_null() {

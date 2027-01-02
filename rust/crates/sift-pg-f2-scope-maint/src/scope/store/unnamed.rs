@@ -151,9 +151,11 @@ pub(crate) fn with_xs(count: impl FnOnce(&mut CSiftScopeExecStats)) {
 }
 use crate::scope::store::dj_rt::sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge;
 use sift_pg_base::pg::explain::Explain;
-pub unsafe extern "C" fn sift_rs_f2b_xs_add(into: *mut CSiftScopeExecStats, x: *const CSiftScopeExecStats) {
+pub extern "C" fn sift_rs_f2b_xs_add(into: Option<&mut CSiftScopeExecStats>, x: Option<&CSiftScopeExecStats>) {
+    let (Some(dst), Some(src)) = (into, x) else {
+        return;
+    };
     unsafe {
-        let (dst, src) = (&mut *into, &*x);
         sift_f2b_hook_delta_stats_merge(dst.delta.as_mut_ptr().cast::<u8>(), src.delta.as_ptr().cast());
         dst.years += src.years;
         dst.months += src.months;

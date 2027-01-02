@@ -305,7 +305,11 @@ pub(super) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
     }
 }
 /* ---- Master SQL Dispatcher (28 Functions) ---- */
-pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInfo, which: i32) -> usize {
+pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, which: i32) -> usize {
+    let Some(fcinfo) = fcinfo else {
+        return 0;
+    };
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         match which {
             0 => crate::scope::store::impact_members::sift_rs_f2b_member_probes_get(arg_bool(fcinfo, 0)) as usize,

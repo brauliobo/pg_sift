@@ -231,7 +231,7 @@ pub(super) fn bridge_build_release_slot(slot: i32) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_bridge_exit_cb() {
+pub extern "C" fn sift_rs_f2b_bridge_exit_cb() {
     let slots = drain_holds();
     Phase::BuildExitCb.visit();
     for slot in slots {
@@ -239,13 +239,13 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_exit_cb() {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_bridge_xact_cb(is_end: bool) {
+pub extern "C" fn sift_rs_f2b_bridge_xact_cb(is_end: bool) {
     if is_end {
-        unsafe { sift_rs_f2b_bridge_exit_cb() };
+        sift_rs_f2b_bridge_exit_cb();
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(is_abort: bool, my_subid: u32, parent_subid: u32) {
+pub extern "C" fn sift_rs_f2b_bridge_subxact_cb(is_abort: bool, my_subid: u32, parent_subid: u32) {
     Phase::BuildSubxactCb.visit();
     for slot in subxact_holds(is_abort, my_subid, parent_subid) {
         bridge_build_release_slot(slot);

@@ -225,8 +225,8 @@ pub(crate) fn bind_summary(cfg: &mut CScopeCfgFull, store: &CF2Store, summary: &
             && sift_scope_dset_filter_meas(summary) == filter
     }
 }
-pub unsafe extern "C" fn sift_f2_nscopes(rel: *mut HostRel) -> i32 {
-    sift_f2s_nscopes(open_store(unsafe { sift_pg_base::pg::held(rel) }))
+pub extern "C" fn sift_f2_nscopes(rel: Option<&HostRel>) -> i32 {
+    rel.map_or(0, |rel| sift_f2s_nscopes(open_store(rel)))
 }
 pub unsafe extern "C" fn sift_f2_scoped(rel: *mut HostRel) -> bool {
     sift_f2s_nscopes(open_store(unsafe { sift_pg_base::pg::held(rel) })) > 0
@@ -293,12 +293,17 @@ fn single_leaf(store: &CF2Store, col: i32) -> Option<usize> {
         (sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), col) == 1).then_some(leaf)
     }
 }
-pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32) -> bool {
-    let store = open_store(unsafe { sift_pg_base::pg::held(rel) });
+pub extern "C" fn sift_f2_scope_ring_eligible(rel: Option<&HostRel>, col: i32) -> bool {
+    let Some(rel) = rel else {
+        return false;
+    };
+    let store = open_store(rel);
     single_leaf(store, col).is_some_and(|leaf| sift_f2s_ring_kind(unsafe { &*(*store.schema).cols.add(leaf) }) != 0)
 }
-pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col: i32) -> bool {
-    let rel = unsafe { sift_pg_base::pg::held(rel) };
+pub extern "C" fn sift_f2_scope_excl_ok(rel: Option<&HostRel>, ord: i32, col: i32) -> bool {
+    let Some(rel) = rel else {
+        return false;
+    };
     let store = open_store(rel);
     single_leaf(store, col).is_some_and(|leaf| unsafe {
         let (col, spec) = ((*store.schema).cols.add(leaf), sift_pg_scope_spec_at(rel, ord));

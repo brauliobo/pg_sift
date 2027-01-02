@@ -104,12 +104,14 @@ sift_pg_base::pg_backend_local! {
         map: HashMap::new(),
     });
 }
-pub unsafe extern "C" fn sift_rs_f2b_am_covers(index: *mut sift_abi::HostRel, base: *const CDerivedBase) -> bool {
+pub extern "C" fn sift_rs_f2b_am_covers(index: Option<&sift_abi::HostRel>, base: Option<&CDerivedBase>) -> bool {
+    let (Some(index), Some(b)) = (index, base) else {
+        return false;
+    };
     unsafe {
         let mut opts = CScopeOptions::default();
         let mut cfg = CScopeCfgFull::default();
-        crate::pg_result(index, || sift_pg_w6a_am_options_read(&*index, &mut opts));
-        let b = &*base;
+        crate::pg_result(index.as_ptr(), || sift_pg_w6a_am_options_read(index, &mut opts));
         sift_f2s_cfg_options_rs(
             b.rel.cast::<sift_abi::HostRel>().as_ref(),
             &*b.store.cast(),
@@ -120,24 +122,26 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(index: *mut sift_abi::HostRel, ba
         )
     }
 }
-pub unsafe extern "C" fn sift_rs_f2b_am_validate(
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+pub extern "C" fn sift_rs_f2b_am_validate(
+    index: Option<&sift_abi::HostRel>,
+    base: Option<&CDerivedBase>,
     creating: bool,
 ) -> bool {
+    let (Some(index), Some(b)) = (index, base) else {
+        return false;
+    };
     unsafe {
         let mut attnos = [0i16; 256];
         let (mut nattnos, mut ok) = (0i32, false);
-        crate::pg_result(index, || {
-            sift_pg_w6a_validate_index_shape(&*index, creating, attnos.as_mut_ptr(), 256, &mut nattnos, &mut ok)
+        crate::pg_result(index.as_ptr(), || {
+            sift_pg_w6a_validate_index_shape(index, creating, attnos.as_mut_ptr(), 256, &mut nattnos, &mut ok)
         });
         if !ok {
             return false;
         }
         let mut opts = CScopeOptions::default();
         let mut cfg = CScopeCfgFull::default();
-        crate::pg_result(index, || sift_pg_w6a_am_options_read(&*index, &mut opts));
-        let b = &*base;
+        crate::pg_result(index.as_ptr(), || sift_pg_w6a_am_options_read(index, &mut opts));
         {
             let _ = sift_f2s_cfg_options_rs(
                 b.rel.cast::<sift_abi::HostRel>().as_ref(),
@@ -514,22 +518,23 @@ pub(super) fn scope_pairs_refresh_needed(
         changed
     }
 }
-pub unsafe extern "C" fn sift_rs_f2b_am_refresh_needed(
-    base: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
+pub extern "C" fn sift_rs_f2b_am_refresh_needed(
+    base: Option<&sift_abi::HostRel>,
+    index: Option<&sift_abi::HostRel>,
+    previous: Option<&SiftDerivedLedger>,
     for_refresh: bool,
 ) -> bool {
-    let prev = unsafe { &*previous };
-    if unsafe {
-        scope_pairs_refresh_needed(&*index, &*previous, for_refresh, true)
-            || !sift_scope_am_links_base_rows(&*index)
-            || deltas_unread(&*base, &*index, prev, for_refresh)
-    } {
+    let (Some(base), Some(index), Some(prev)) = (base, index, previous) else {
+        return false;
+    };
+    if scope_pairs_refresh_needed(index, prev, for_refresh, true)
+        || !sift_scope_am_links_base_rows(index)
+        || deltas_unread(base, index, prev, for_refresh)
+    {
         return true;
     }
     let root = prev.records.first();
-    root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(&*index, &root.part) })
+    root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(index, &root.part) })
 }
 pub(super) unsafe fn open_summary_plan(
     base: &sift_abi::HostRel,
@@ -557,18 +562,21 @@ pub(crate) fn sift_scope_am_pairs_changed_nowait(index: &sift_abi::HostRel, ledg
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_hash_options(
-    index: *mut sift_abi::HostRel,
-    spec: *mut sift_abi::ffi::CStringInfoData,
+pub extern "C" fn sift_rs_scope_hash_options(
+    index: Option<&sift_abi::HostRel>,
+    spec: Option<&mut sift_abi::ffi::CStringInfoData>,
 ) {
+    let (Some(index), Some(spec)) = (index, spec) else {
+        return;
+    };
     let cstr_or_null = |p: *const core::ffi::c_char| -> &str {
         if p.is_null() { "(null)" } else { unsafe { core::ffi::CStr::from_ptr(p).to_str().unwrap_or("") } }
     };
     unsafe {
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index.as_ptr(), || {
             let mut options = CScopeOptions::default();
-            sift_pg_w4_scope_am_options(&*index, &raw mut options)?;
-            let pairs = crate::scope::store::pg::sift_scope_am_pairs(index);
+            sift_pg_w4_scope_am_options(index, &raw mut options)?;
+            let pairs = crate::scope::store::pg::sift_scope_am_pairs(index.as_ptr());
             let s = format!(
                 " {} {} {} {} {}",
                 cstr_or_null(pairs),
@@ -578,7 +586,10 @@ pub unsafe extern "C" fn sift_rs_scope_hash_options(
                 cstr_or_null(options.ring_cols),
             );
             let cs = std::ffi::CString::new(s).unwrap_or_default();
-            crate::preagg::pdl::pg_access::sift_pdl_pg_append_string_info_string(spec.cast(), cs.as_ptr().cast())
+            crate::preagg::pdl::pg_access::sift_pdl_pg_append_string_info_string(
+                core::ptr::from_mut(spec).cast(),
+                cs.as_ptr().cast(),
+            )
         });
     }
 }

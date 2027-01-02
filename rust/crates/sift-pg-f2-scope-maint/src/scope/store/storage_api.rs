@@ -67,33 +67,29 @@ pub unsafe extern "C" fn sift_scope_storage_open(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2s_derived_readiness(
-    base: *mut sift_abi::HostRel,
-    summary: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_f2s_derived_readiness(
+    base: Option<&sift_abi::HostRel>,
+    summary: Option<&sift_abi::HostRel>,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> i32 {
-    unsafe {
-        crate::pg_result_val(base.cast::<sift_abi::HostRel>().as_ref(), || {
-            derived_readiness(&*base, &*summary, snap.cast::<sift_abi::HostSnap>().as_ref())
-        })
-    }
+    let (Some(base), Some(summary)) = (base, summary) else {
+        return 0;
+    };
+    unsafe { crate::pg_result_val(Some(base), || derived_readiness(base, summary, snap)) }
 }
-pub unsafe extern "C" fn sift_scope_relocate_tail(
-    index: *mut sift_abi::HostRel,
-    previous: *const crate::f2::preagg::derived::abi::SiftDerivedLedger,
-    guard: *mut sift_abi::HostBuildGuard,
+pub extern "C" fn sift_scope_relocate_tail(
+    index: Option<&sift_abi::HostRel>,
+    previous: Option<&crate::f2::preagg::derived::abi::SiftDerivedLedger>,
+    guard: Option<&mut sift_abi::HostBuildGuard>,
     skip_gen_from: u64,
 ) -> bool {
+    let (Some(index), Some(previous), Some(guard)) = (index, previous, guard) else {
+        return false;
+    };
     let mut ret_val = false;
     unsafe {
-        crate::pg_try_fn(index, || {
-            sift_rs_f2b_relocate_tail(
-                &*index.cast::<sift_abi::HostRel>(),
-                &*previous,
-                guard,
-                skip_gen_from,
-                &mut ret_val,
-            )
+        crate::pg_try_fn(index.as_ptr(), || {
+            sift_rs_f2b_relocate_tail(index, previous, ptr::from_mut(guard), skip_gen_from, &mut ret_val)
         });
     }
     ret_val
@@ -114,11 +110,14 @@ pub unsafe extern "C" fn sift_scope_root_read(
         prefix
     }
 }
-pub unsafe extern "C" fn sift_scope_extent_open(
-    rel: *mut sift_abi::HostRel,
-    ext: *const CScopeChunkExtent,
+pub extern "C" fn sift_scope_extent_open(
+    rel: Option<&sift_abi::HostRel>,
+    ext: Option<&CScopeChunkExtent>,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { crate::pg_result_val(rel.as_ref(), || sift_rs_f2b_scope_extent_open(&*rel, &*ext)).as_ptr() }
+    let (Some(rel), Some(ext)) = (rel, ext) else {
+        return ptr::null_mut();
+    };
+    unsafe { crate::pg_result_val(Some(rel), || sift_rs_f2b_scope_extent_open(rel, ext)).as_ptr() }
 }
 pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     rel: *mut sift_abi::HostRel,
@@ -147,16 +146,19 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_part_blocks(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    keep: *const sift_pg_col::host::types::CSiftPart,
+pub extern "C" fn sift_scope_part_blocks(
+    rel: Option<&sift_abi::HostRel>,
+    part: Option<&sift_pg_col::host::types::CSiftPart>,
+    keep: Option<&sift_pg_col::host::types::CSiftPart>,
     owned_only: bool,
-    n: *mut i32,
+    n: Option<&mut i32>,
 ) -> *mut sift_abi::ffi::CSiftExtent {
+    let (Some(rel), Some(part), Some(n)) = (rel, part, n) else {
+        return ptr::null_mut();
+    };
     unsafe {
-        crate::pg_result_val(rel.as_ref(), || {
-            let blocks = sift_rs_f2b_scope_part_blocks(&*rel, &*part, keep.as_ref(), owned_only)?;
+        crate::pg_result_val(Some(rel), || {
+            let blocks = sift_rs_f2b_scope_part_blocks(rel, part, keep, owned_only)?;
             let out = super::common::host_palloc(size_of_val(&blocks[..]).max(1), false)?.cast();
             sift_pg_base::guard::write_slice(out, &blocks);
             *n = blocks.len() as i32;

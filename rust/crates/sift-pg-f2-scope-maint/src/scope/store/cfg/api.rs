@@ -42,16 +42,26 @@ pub(crate) fn sift_f2s_cfg_options_rs(
 ) -> bool {
     unsafe { crate::pg_result_val(base, || sift_rs_f2b_cfg_options(base, store, ord, options, sc, missing_ok)) }
 }
-pub unsafe extern "C" fn sift_f2s_cfg_options(
-    base: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub extern "C" fn sift_f2s_cfg_options(
+    base: Option<&HostRel>,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     ord: i32,
-    options: *const SiftScopeOptions,
-    sc: *mut SiftF2ScopeCfg,
+    options: Option<&SiftScopeOptions>,
+    sc: Option<&mut SiftF2ScopeCfg>,
     missing_ok: bool,
 ) -> bool {
+    let (Some(store), Some(options), Some(sc)) = (store, options, sc) else {
+        return false;
+    };
     unsafe {
-        sift_f2s_cfg_options_rs(base.as_ref(), &*store.cast(), ord, &*options.cast(), &mut *sc.cast(), missing_ok)
+        sift_f2s_cfg_options_rs(
+            base,
+            &*core::ptr::from_ref(store).cast(),
+            ord,
+            &*core::ptr::from_ref(options).cast(),
+            &mut *core::ptr::from_mut(sc).cast(),
+            missing_ok,
+        )
     }
 }
 pub(crate) fn sift_f2s_index_attrs_rs(
@@ -61,12 +71,15 @@ pub(crate) fn sift_f2s_index_attrs_rs(
 ) -> *mut sift_abi::PgBitmapset {
     unsafe { crate::pg_result_val(base, || sift_rs_f2b_cfg_attrs(base, store, cfg, false, false)) }
 }
-pub unsafe extern "C" fn sift_f2s_index_attrs(
-    base: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    cfg: *const SiftF2ScopeCfg,
+pub extern "C" fn sift_f2s_index_attrs(
+    base: Option<&HostRel>,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
+    cfg: Option<&SiftF2ScopeCfg>,
 ) -> *mut sift_abi::PgBitmapset {
-    unsafe { sift_f2s_index_attrs_rs(base.as_ref(), &*store.cast(), &*cfg.cast()) }
+    let (Some(store), Some(cfg)) = (store, cfg) else {
+        return core::ptr::null_mut();
+    };
+    unsafe { sift_f2s_index_attrs_rs(base, &*core::ptr::from_ref(store).cast(), &*core::ptr::from_ref(cfg).cast()) }
 }
 pub(crate) fn sift_f2s_predicate_col(rel: Option<&HostRel>, store: &CF2Store, att: i16) -> i32 {
     unsafe { crate::pg_result_val(rel, || sift_rs_f2b_predicate_col(rel, store, att)) }

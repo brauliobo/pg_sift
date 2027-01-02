@@ -130,7 +130,7 @@ impl LocalPool for RouteCacheState {
         })
     }
 }
-pub(super) unsafe extern "C" fn route_inval_cb(hash: u32) {
+pub(super) extern "C" fn route_inval_cb(hash: u32) {
     let _ = ROUTE_CACHE.try_with(|cell| {
         if let Ok(mut opt) = cell.try_borrow_mut() {
             if let Some(st) = opt.as_mut() {
@@ -430,7 +430,7 @@ pub(super) unsafe fn with_scope_meta(
         crate::pg_result(rel.cast(), || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw))
     };
     let store = store_raw.cast::<CF2Store>();
-    if unsafe { sift_f2s_readiness(rel.cast(), snap) } != 0
+    if unsafe { sift_f2s_readiness(rel.cast::<sift_abi::HostRel>().as_ref(), snap.as_ref()) } != 0
         || (summary == rel.cast() && !unsafe { sift_f2s_supported(&*store, ord) })
     {
         return;
