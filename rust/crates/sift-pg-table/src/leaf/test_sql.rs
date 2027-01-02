@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
 ) -> u64 {
     unsafe {
         let cap = sift_f2_step_budget();
-        *oldest_out = super::lock::vm_oldest_xmin_fxid(rel.as_ref());
+        *oldest_out = crate::common::tbl_pg_val(rel, || super::lock::vm_oldest_xmin_fxid(rel.as_ref()));
         cap.saturating_sub(cap.min(budget.max(0) as u64))
     }
 }

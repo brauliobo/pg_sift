@@ -220,7 +220,7 @@ pub fn provide_outside(
         } else if o.wants_answers {
             sift_r3_t1_ask_answer_try(ask)?;
         } else if o.wants_horizon {
-            o.horizon = sift_r3_t1_oldest_needed();
+            o.horizon = sift_r3_t1_oldest_needed()?;
         } else {
             o.no_memory = !rows.take_spare();
         }

@@ -273,21 +273,24 @@ pub fn tbl_rowlock_mark_updated_impl(
     deleted: bool,
     moved_partition: bool,
 ) -> Result<(), sift_host::SiftError> {
+    let updater_fxid = sift_r3_t1_top_fxid_at(xid)?;
     with_held_entry(rel, old_tid, |e| {
         e.flags = (e.flags & !(SIFT_ROWLOCK_COMMITTED_UPD | SIFT_ROWLOCK_COL_DELTA))
             | if deleted && !moved_partition { SIFT_ROWLOCK_DELETED } else { SIFT_ROWLOCK_UPDATE_CHAIN };
         e.updated_tid = if moved_partition { SIFT_MOVED_PARTITIONS_TID } else { new_tid };
-        e.updater_fxid = sift_r3_t1_top_fxid_at(xid);
+        e.updater_fxid = updater_fxid;
         e.updater_cid = cid;
     })
 }
 pub fn sift_tbl_rowlock_mark_col_delta(rel: &sift_abi::HostRel, tid: u64, cid: u32) {
+    // SAFETY: `rel` is a live relation handle for this backend call.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
+            let updater_fxid = sift_r3_t1_cur_fxid()?;
             with_held_entry(rel, tid, |e| {
                 e.flags = (e.flags & !SIFT_ROWLOCK_COMMITTED_UPD) | SIFT_ROWLOCK_COL_DELTA;
                 e.delta_ver = e.delta_ver.wrapping_add(1);
-                e.updater_fxid = sift_r3_t1_cur_fxid();
+                e.updater_fxid = updater_fxid;
                 e.updater_cid = cid;
             })
         });
@@ -348,18 +351,20 @@ fn set_staged_impl(
     }
 }
 pub fn sift_tbl_rowlock_set_staged(rel: &sift_abi::HostRel, tid: u64, token: u32) -> bool {
+    // SAFETY: `rel` is a live relation handle for this backend call.
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
-            let (fxid, sub) = (sift_r3_t1_cur_fxid(), GetCurrentSubTransactionId());
+            let (fxid, sub) = (sift_r3_t1_cur_fxid()?, GetCurrentSubTransactionId());
             set_staged_impl(rel, tid, token, 0, fxid, sub)
         })
     }
 }
 pub fn sift_tbl_rowlock_set_staged_range(rel: &sift_abi::HostRel, lo: u64, hi: u64, xid: u32, sub: u32) -> bool {
+    // SAFETY: `rel` is a live relation handle for this backend call.
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
             let (rk, bounds, fxid) =
-                (sift_r3_t1_spec_range_key(lo), sift_rowlock_range_bounds(lo, hi), sift_r3_t1_top_fxid_at(xid));
+                (sift_r3_t1_spec_range_key(lo), sift_rowlock_range_bounds(lo, hi), sift_r3_t1_top_fxid_at(xid)?);
             set_staged_impl(rel, rk, 0, bounds, fxid, sub)
         })
     }

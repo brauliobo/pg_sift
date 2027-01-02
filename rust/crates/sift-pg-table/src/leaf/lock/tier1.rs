@@ -146,21 +146,29 @@ pub fn t1_rel_loc(rel: &sift_abi::HostRel) -> RelFileLocator {
     let loc = crate::leaf::file_locator(rel);
     RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
-pub fn t1_cur_fxid() -> u64 {
-    crate::leaf::lock_cur_fxid().unwrap_or(0)
+fn top_fxid_from_result(top: Result<u64, SiftError>, xid: u32) -> Result<u64, SiftError> {
+    Ok(xid_fxid_at(top?, xid))
 }
-pub fn t1_top_fxid_at(xid: u32) -> u64 {
-    xid_fxid_at(crate::leaf::lock_top_xid().unwrap_or(0), xid)
+pub fn t1_cur_fxid() -> Result<u64, SiftError> {
+    crate::leaf::lock_cur_fxid()
+}
+pub fn t1_top_fxid_at(xid: u32) -> Result<u64, SiftError> {
+    top_fxid_from_result(crate::leaf::lock_top_xid(), xid)
 }
 pub fn t1_xact_xmin() -> u32 {
     crate::leaf::lock_xact_xmin()
 }
-pub(crate) fn vm_oldest_xmin_fxid(rel: Option<&sift_abi::HostRel>) -> u64 {
-    let old = crate::leaf::vm_oldest_xid(rel).unwrap_or(0);
-    unsafe { xid_fxid_at(sift_r3_host_read_next_fxid(), old as u32) }
+pub(crate) fn vm_oldest_xmin_fxid(rel: Option<&sift_abi::HostRel>) -> Result<u64, SiftError> {
+    let old = crate::leaf::vm_oldest_xid(rel)?;
+    // SAFETY: reads the next full transaction ID from PostgreSQL shared memory.
+    Ok(unsafe { xid_fxid_at(sift_r3_host_read_next_fxid(), old as u32) })
 }
-pub fn t1_oldest_needed() -> u64 {
+pub fn t1_oldest_needed() -> Result<u64, SiftError> {
     vm_oldest_xmin_fxid(None)
+}
+#[test]
+fn rowlock_fxid_lookup_errors_are_propagated() {
+    assert!(top_fxid_from_result(Err(SiftError::canceled()), 42).is_err());
 }
 pub fn t1_spin_backoff(spins: &mut u32) -> Result<(), sift_host::SiftError> {
     sift_pg_base::pg::check_interrupts()?;

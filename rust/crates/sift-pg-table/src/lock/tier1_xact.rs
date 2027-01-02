@@ -115,7 +115,10 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                         continue;
                     }
                     if o.horizon == 0 {
-                        o.horizon = sift_r3_t1_oldest_needed();
+                        let Ok(horizon) = sift_r3_t1_oldest_needed() else {
+                            break;
+                        };
+                        o.horizon = horizon;
                     }
                     if kept < o.horizon
                         && let Some(mut held) = rows.try_write(si)
