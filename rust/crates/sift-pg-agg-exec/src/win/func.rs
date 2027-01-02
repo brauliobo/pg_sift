@@ -43,14 +43,16 @@ fn add_arg_col(inp: &mut CSiftAggInput, v: PgRef<'_, c_void>, kind: u32) -> Resu
     }
 }
 pub(super) fn default_constant(n: PgRef<'_, c_void>, typid: u32) -> Result<Option<[u64; 8]>, SiftError> {
-    if node_tag(unsafe { PgRef::from_raw(n.as_ptr().cast()) }) != PWT_TAG_CONST {
-        return Ok(None);
+    unsafe {
+        if node_tag(PgRef::from_raw(n.as_ptr().cast())) != PWT_TAG_CONST {
+            return Ok(None);
+        }
+        let cf = node_fields::constant(live(n.as_ptr())?);
+        if (cf[0] as u32) != typid {
+            return Ok(None);
+        }
+        Ok(Some(cf))
     }
-    let cf = node_fields::constant(unsafe { live(n.as_ptr())? });
-    if (cf[0] as u32) != typid {
-        return Ok(None);
-    }
-    Ok(Some(cf))
 }
 fn lag_value(n: PgRef<'_, c_void>, typid: u32, arg_type: u32, fs: &mut CSiftWinFuncSpec) -> Result<bool, SiftError> {
     let Some(cf) = default_constant(n, typid)? else { return Ok(false) };
@@ -87,8 +89,8 @@ pub(super) fn kind_of(
     wf: PgRef<'_, c_void>,
     lookup: fn(&core::ffi::CStr) -> Option<u32>,
 ) -> Result<Option<u32>, SiftError> {
-    let fnoid = node_fields::window(unsafe { live(wf.as_ptr())? })[0] as u32;
     unsafe {
+        let fnoid = node_fields::window(live(wf.as_ptr())?)[0] as u32;
         if c_try(|| get_func_namespace(fnoid))? != PG_CATALOG_NAMESPACE {
             return Ok(None);
         }
@@ -102,8 +104,8 @@ fn int4_arg(
     fs: &mut CSiftWinFuncSpec,
     slot_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    let tag = node_tag(unsafe { PgRef::from_raw(n.as_ptr().cast()) });
     unsafe {
+        let tag = node_tag(PgRef::from_raw(n.as_ptr().cast()));
         if tag == PWT_TAG_CONST {
             let cf = node_fields::constant(live(n.as_ptr())?);
             if (cf[0] as u32) != INT4OID {

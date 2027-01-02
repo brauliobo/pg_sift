@@ -33,12 +33,14 @@ pub fn clause_var<'a>(
     }
 }
 pub fn sort_is(sgc: PgRef<'_, c_void>, reverse: bool) -> Result<bool, SiftError> {
-    let sf = node_fields::sort(unsafe { live(sgc.as_ptr())? });
-    let sortop = sf[0] as u32;
-    let nf = sf[1] != 0;
-    let mut desc = false;
-    let eq = unsafe { c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut desc)) }?;
-    Ok(eq != 0 && desc == reverse && nf == reverse)
+    unsafe {
+        let sf = node_fields::sort(live(sgc.as_ptr())?);
+        let sortop = sf[0] as u32;
+        let nf = sf[1] != 0;
+        let mut desc = false;
+        let eq = c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut desc))?;
+        Ok(eq != 0 && desc == reverse && nf == reverse)
+    }
 }
 pub fn vars_of<'a>(
     p: &WinPlan<'a>,
@@ -46,9 +48,9 @@ pub fn vars_of<'a>(
     reverse: bool,
     out: &mut PgListRef<'a, c_void>,
 ) -> Result<bool, SiftError> {
-    let rf = node_fields::relation(unsafe { live(p.rel().as_ptr())? });
-    let relid = rf[0] as u32;
     unsafe {
+        let rf = node_fields::relation(live(p.rel().as_ptr())?);
+        let relid = rf[0] as u32;
         for sgc in clauses.iter().flatten() {
             let Some(v) = clause_var(p.root(), sgc, relid)? else {
                 return Ok(false);
@@ -74,10 +76,10 @@ pub fn streamed_pathkeys<'a>(
     if mode == WIN_REGROUP {
         return Ok(PgListRef::NIL);
     }
-    let wcf = node_fields::clause(unsafe { live(wc.as_ptr())? });
-    let pclause: PgListRef<'a, c_void> = unsafe { PgListRef::from_raw(u64_p(wcf[1])) };
-    let oclause: *mut sift_abi::PgList = u64_p(wcf[2]);
     unsafe {
+        let wcf = node_fields::clause(live(wc.as_ptr())?);
+        let pclause: PgListRef<'a, c_void> = PgListRef::from_raw(u64_p(wcf[1]));
+        let oclause: *mut sift_abi::PgList = u64_p(wcf[2]);
         for pc in pclause.iter().flatten() {
             if !sort_is(pc, false)? {
                 return Ok(PgListRef::NIL);
@@ -107,20 +109,22 @@ pub fn int_vars(vars: PgListRef<'_, c_void>) -> Result<bool, SiftError> {
 }
 pub fn count_node(n: PgRef<'_, c_void>, plan_val: &mut i64) -> Result<bool, SiftError> {
     *plan_val = 1;
-    let tag = node_tag(unsafe { PgRef::from_raw(n.as_ptr().cast()) });
-    if tag == PWT_TAG_PARAM {
-        let pf = node_fields::param(unsafe { live(n.as_ptr())? });
-        let pt = pf[2] as u32;
-        return Ok(pf[0] == 0 && (pt == INT4OID || pt == INT8OID));
+    unsafe {
+        let tag = node_tag(PgRef::from_raw(n.as_ptr().cast()));
+        if tag == PWT_TAG_PARAM {
+            let pf = node_fields::param(live(n.as_ptr())?);
+            let pt = pf[2] as u32;
+            return Ok(pf[0] == 0 && (pt == INT4OID || pt == INT8OID));
+        }
+        if tag != PWT_TAG_CONST {
+            return Ok(false);
+        }
+        let cf = node_fields::constant(live(n.as_ptr())?);
+        let ct = cf[0] as u32;
+        if cf[1] != 0 || (ct != INT4OID && ct != INT8OID) {
+            return Ok(false);
+        }
+        *plan_val = if ct == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
     }
-    if tag != PWT_TAG_CONST {
-        return Ok(false);
-    }
-    let cf = node_fields::constant(unsafe { live(n.as_ptr())? });
-    let ct = cf[0] as u32;
-    if cf[1] != 0 || (ct != INT4OID && ct != INT8OID) {
-        return Ok(false);
-    }
-    *plan_val = if ct == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
     Ok(true)
 }

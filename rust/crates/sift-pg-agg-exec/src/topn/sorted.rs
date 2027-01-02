@@ -306,18 +306,17 @@ impl SortedRows {
         columns: &[i16],
         budget: u64,
     ) -> Result<Self, SiftError> {
-        memory.switch(|| {
+        memory.switch(|| unsafe {
             let source: *const CSiftAggInput = input;
-            // SAFETY: the caller vouches for the filter, and the guard catches an error.
-            let opened = guard(|| unsafe {
+            // SAFETY: the caller vouches for the filter, the input is live, and each array has an entry for each key.
+            let opened = guard(|| {
                 sift_agg_rel_open(executor.as_ptr(), source.cast(), quals.map_or(ptr::null(), ptr::from_ref), false)
             })?;
             let relation = Relation(
                 NonNull::new(opened.cast()).ok_or_else(|| SiftError::invariant("a Top-N sort has no source"))?,
             );
             let attno = |at: usize| match spec.keyexpr[at].is_null() {
-                // SAFETY: the input is live.
-                true => unsafe { sift_agg_input_attno(source, i32::from(spec.key[at].attno)) as i16 },
+                true => sift_agg_input_attno(source, i32::from(spec.key[at].attno)) as i16,
                 false => 0,
             };
             let count = spec.nkeys as usize;
@@ -345,8 +344,7 @@ impl SortedRows {
             let carried = describe(&carried)?;
             let positions: Vec<i16> = (1..).take(count).collect();
             let nulls_first: Vec<bool> = spec.order[..count].iter().map(|order| order.nulls_first).collect();
-            // SAFETY: each array has an entry for each key.
-            let sort = guard(|| unsafe {
+            let sort = guard(|| {
                 sift_bsort_begin_tuple(
                     memory.as_ptr(),
                     carried.as_ptr(),

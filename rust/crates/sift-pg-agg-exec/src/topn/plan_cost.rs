@@ -55,12 +55,14 @@ fn leading_key_clustered(p: &TopNPlan<'_>) -> Result<f64, SiftError> {
 }
 fn keyexprs(spec: &CSiftAggTopNSpec) -> Result<PgListRef<'_, Node>, SiftError> {
     let mut l: *mut u8 = ptr::null_mut();
-    for k in 0..(spec.nkeys as usize) {
-        if !spec.keyexpr[k].is_null() {
-            l = unsafe { c_try(|| lappend(l.cast(), spec.keyexpr[k]))?.cast() };
+    unsafe {
+        for k in 0..(spec.nkeys as usize) {
+            if !spec.keyexpr[k].is_null() {
+                l = c_try(|| lappend(l.cast(), spec.keyexpr[k]))?.cast();
+            }
         }
+        Ok(PgListRef::from_raw(l.cast()))
     }
-    Ok(unsafe { PgListRef::from_raw(l.cast()) })
 }
 fn index_walk_rows(p: &TopNPlan<'_>, k: f64, allow_quals: bool) -> Result<f64, SiftError> {
     unsafe {

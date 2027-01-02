@@ -228,22 +228,24 @@ impl<'a> PipeSqlCall<'a> {
         collid: u32,
     ) -> Result<Result<Option<ApproxHash<'a>>, String>, SiftError> {
         let (mut result, mut reason, mut ok) = (ptr::null_mut(), ptr::null_mut(), true);
-        crate::guard::call_host(|err| unsafe {
-            sift_sql_pg_hash_init(
-                self.0.as_ptr(),
-                i64::from(kind),
-                u64::from(typid),
-                u64::from(collid),
-                &mut result,
-                &mut reason,
-                &mut ok,
-                err,
-            )
-        })?;
-        if ok {
-            Ok(Ok(NonNull::new(result).map(|ptr| ApproxHash { ptr, _lt: PhantomData })))
-        } else {
-            Ok(Err(unsafe { cstr_or_empty(reason.cast::<c_char>()) }.to_owned()))
+        unsafe {
+            crate::guard::call_host(|err| {
+                sift_sql_pg_hash_init(
+                    self.0.as_ptr(),
+                    i64::from(kind),
+                    u64::from(typid),
+                    u64::from(collid),
+                    &mut result,
+                    &mut reason,
+                    &mut ok,
+                    err,
+                )
+            })?;
+            if ok {
+                Ok(Ok(NonNull::new(result).map(|ptr| ApproxHash { ptr, _lt: PhantomData })))
+            } else {
+                Ok(Err(cstr_or_empty(reason.cast::<c_char>()).to_owned()))
+            }
         }
     }
     pub(super) fn approx_serialize(self) -> Result<u64, SiftError> {

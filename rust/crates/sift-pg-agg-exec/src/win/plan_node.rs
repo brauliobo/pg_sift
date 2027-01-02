@@ -87,13 +87,16 @@ fn add_keys(
         if !ok_t {
             return Ok(false);
         }
-        let vf = node_fields::var(unsafe { live(v.as_ptr())? });
-        if regroup_part && col.r#type == SVEC_DATUM {
-            let bt = unsafe { c_try(|| getBaseType(vf[3] as u32))? };
-            if !unsafe { c_try(|| sift_genkey_supported(bt))? } {
-                return Ok(false);
+        let vf = unsafe {
+            let vf = node_fields::var(live(v.as_ptr())?);
+            if regroup_part && col.r#type == SVEC_DATUM {
+                let bt = c_try(|| getBaseType(vf[3] as u32))?;
+                if !c_try(|| sift_genkey_supported(bt))? {
+                    return Ok(false);
+                }
             }
-        }
+            vf
+        };
         let idx = *n as usize;
         if let Some(cs) = collids.as_deref_mut() {
             cs[idx] = vf[5] as u32;
@@ -109,19 +112,21 @@ fn cond_value(
     params: Option<PgRef<'_, ParamListInfoData>>,
 ) -> Result<i64, SiftError> {
     let mut k = 1i64;
-    if node_tag(unsafe { PgRef::from_raw(n.as_ptr().cast()) }) == PWT_TAG_CONST {
-        let cf = node_fields::constant(unsafe { live(n.as_ptr())? });
-        k = if (cf[0] as u32) == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
-    } else if let Some(params) = params {
-        let pf = node_fields::param(unsafe { live(n.as_ptr())? });
-        let prm = plan_param(unsafe { params.as_ptr().as_ref() }, pf[1] as i32)?;
-        k = if prm[1] != 0 {
-            0
-        } else if (prm[2] as u32) == INT4OID {
-            i64::from(prm[0] as i32)
-        } else {
-            prm[0] as i64
-        };
+    unsafe {
+        if node_tag(PgRef::from_raw(n.as_ptr().cast())) == PWT_TAG_CONST {
+            let cf = node_fields::constant(live(n.as_ptr())?);
+            k = if (cf[0] as u32) == INT4OID { i64::from(cf[2] as i32) } else { cf[2] as i64 };
+        } else if let Some(params) = params {
+            let pf = node_fields::param(live(n.as_ptr())?);
+            let prm = plan_param(params.as_ptr().as_ref(), pf[1] as i32)?;
+            k = if prm[1] != 0 {
+                0
+            } else if (prm[2] as u32) == INT4OID {
+                i64::from(prm[0] as i32)
+            } else {
+                prm[0] as i64
+            };
+        }
     }
     Ok(k.max(0) - i64::from(strict))
 }

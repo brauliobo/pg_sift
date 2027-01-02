@@ -119,11 +119,11 @@ impl Tournament {
         // SAFETY: the shape lives for the call, and the new tournament belongs to this value.
         let made = guard(|| sift_tourn_create(Some(memory), Some(&shape), budget))?;
         let own = Self(NonNull::new(made).ok_or_else(|| SiftError::invariant("a Top-N scan has no tournament"))?);
-        if spec.rows != 0 {
-            let src = source.at.src;
-            let seed = (!spec.is_table).then(|| require_cb(source.at.seed, "seed")).transpose()?;
-            // SAFETY: the source is open and fills the tournament.
-            guard(|| unsafe {
+        // SAFETY: the source is open, fills the tournament, and the tournament is live.
+        guard(|| unsafe {
+            if spec.rows != 0 {
+                let src = source.at.src;
+                let seed = (!spec.is_table).then(|| require_cb(source.at.seed, "seed")).transpose()?;
                 if let Some(seed) = seed {
                     seed(src.cast(), made.cast());
                 } else {
@@ -131,10 +131,10 @@ impl Tournament {
                     super::tourn::sift_tourn_push(own.0.as_ref(), STOK_L0_SLAB, 0, 0, 0, None, None);
                 }
                 sift_tourn_run(own.0.as_ref(), &source.at.ops, src);
-            })?;
-        }
-        // SAFETY: the tournament is live.
-        guard(|| sift_tourn_finish(unsafe { own.0.as_ref() }))?;
+            }
+            sift_tourn_finish(own.0.as_ref());
+            Ok::<(), SiftError>(())
+        })??;
         Ok(own)
     }
 

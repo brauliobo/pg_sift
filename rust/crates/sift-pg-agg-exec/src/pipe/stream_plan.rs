@@ -50,28 +50,30 @@ fn sgc_expr<'a>(
 }
 fn stream_bin_of_rs(in_data: &mut CSiftAggInput, expr: PgNodeRef<'_>) -> Result<Option<(c_int, i64, i64)>, SiftError> {
     let b = stream_bin_fields(in_data, expr)?;
-    match b.kind {
-        1 => {
-            let shape = SiftDateBinShape {
-                stride_const: true,
-                origin_const: true,
-                stride_null: b.stride_null,
-                origin_null: b.origin_null,
-                source_ok: b.detail.is_some(),
-                stride: SiftInterval16 { time: b.time, day: b.day, month: b.month },
-                origin: b.origin,
-            };
-            let mut bin = SiftDateBin::default();
-            if unsafe { sift_shape_datebin(&shape, &mut bin) } != 0 {
-                return Ok(None);
+    unsafe {
+        match b.kind {
+            1 => {
+                let shape = SiftDateBinShape {
+                    stride_const: true,
+                    origin_const: true,
+                    stride_null: b.stride_null,
+                    origin_null: b.origin_null,
+                    source_ok: b.detail.is_some(),
+                    stride: SiftInterval16 { time: b.time, day: b.day, month: b.month },
+                    origin: b.origin,
+                };
+                let mut bin = SiftDateBin::default();
+                if sift_shape_datebin(&shape, &mut bin) != 0 {
+                    return Ok(None);
+                }
+                Ok(Some((b.slot, bin.stride_us, bin.origin)))
             }
-            Ok(Some((b.slot, bin.stride_us, bin.origin)))
+            2 => {
+                let unit_s = b.detail.map_or("", |d| cstr_or_empty(d.as_ptr().cast::<c_char>()));
+                Ok(date_trunc_fixed_bin(unit_s).map(|(st, orig)| (b.slot, st, orig)))
+            }
+            _ => Ok(None),
         }
-        2 => {
-            let unit_s = b.detail.map_or("", |d| unsafe { cstr_or_empty(d.as_ptr().cast::<c_char>()) });
-            Ok(date_trunc_fixed_bin(unit_s).map(|(st, orig)| (b.slot, st, orig)))
-        }
-        _ => Ok(None),
     }
 }
 pub(super) fn build_stream_spec(

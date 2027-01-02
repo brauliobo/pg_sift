@@ -475,24 +475,24 @@ pub fn load_row_meta(fb: &CSiftWinFrameBuf, idx: u64, out: &mut [u8]) -> Result<
 }
 pub fn load_row(fb: &CSiftWinFrameBuf, idx: u64, out: &mut [u8], tmp_cx: McxtRef<'_>) -> Result<(), SiftError> {
     load_row_meta(fb, idx, out)?;
-    if !fb.spilled {
+    unsafe {
+        if !fb.spilled {
+            for (f, ff) in fb.func.iter().enumerate() {
+                let cell = frame_row_cell_mut(out, f);
+                if ff.use_dict && !(cell.null || cell.nan) {
+                    let code = cell.arg.as_i64() as u32 as usize;
+                    let p = *ff.dict.vals.add(code);
+                    cell.arg = CSiftWinVal::from_i64(p as usize as i64);
+                }
+            }
+            return Ok(());
+        }
         for (f, ff) in fb.func.iter().enumerate() {
             let cell = frame_row_cell_mut(out, f);
-            if ff.use_dict && !(cell.null || cell.nan) {
-                let code = cell.arg.as_i64() as u32 as usize;
-                let p = unsafe { *ff.dict.vals.add(code) };
-                cell.arg = CSiftWinVal::from_i64(p as usize as i64);
+            if !ff.is_varlena || cell.null || cell.nan {
+                continue;
             }
-        }
-        return Ok(());
-    }
-    for (f, ff) in fb.func.iter().enumerate() {
-        let cell = frame_row_cell_mut(out, f);
-        if !ff.is_varlena || cell.null || cell.nan {
-            continue;
-        }
-        let mut loc = CSiftWinVarLoc::default();
-        unsafe {
+            let mut loc = CSiftWinVarLoc::default();
             sift_pg_base::guard::copy_opt(
                 (&raw const cell.arg).cast::<u8>(),
                 (&raw mut loc).cast::<u8>(),

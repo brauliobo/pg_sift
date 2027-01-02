@@ -111,11 +111,12 @@ pub fn sift_agg_topn_explain(
 }
 pub fn tournament_keys_ok(spec: &CSiftAggTopNSpec) -> bool {
     if spec.is_table {
-        // SAFETY: `sift_store_ops_for_oid` returns a static ops table or null for any OID.
-        let ops = unsafe { sift_store_ops_for_oid(spec.indexoid, true) }.cast::<crate::abi::win_topn::CSiftStoreOps>();
-        // SAFETY: `ops.name` is a static C string.
-        if ops.is_null() || unsafe { cstr_or_empty((*ops).name) } != "f2" {
-            return false;
+        // SAFETY: `sift_store_ops_for_oid` returns a static ops table or null for any OID; `ops.name` is a static C string.
+        unsafe {
+            let ops = sift_store_ops_for_oid(spec.indexoid, true).cast::<crate::abi::win_topn::CSiftStoreOps>();
+            if ops.is_null() || cstr_or_empty((*ops).name) != "f2" {
+                return false;
+            }
         }
     }
     let nkeys = (spec.nkeys.max(0) as usize).min(spec.key.len());
@@ -285,19 +286,21 @@ fn json_member(n: Option<PgRef<'_, Node>>, relid: u32, fnoid: u32) -> Result<boo
     json_member(doc, relid, PG_F_JSONB_OBJECT_FIELD)
 }
 fn uncast(n: PgRef<'_, Node>) -> Option<PgRef<'_, Node>> {
-    if matches!(node_tag(Some(n)), PWT_TAG_RELABEL | PWT_TAG_COERCEVIAIO) {
-        return uncast(unsafe { PgRef::from_raw(u64_p(node_fields::unwrap(n)[0])) }?);
+    unsafe {
+        if matches!(node_tag(Some(n)), PWT_TAG_RELABEL | PWT_TAG_COERCEVIAIO) {
+            return uncast(PgRef::from_raw(u64_p(node_fields::unwrap(n)[0]))?);
+        }
+        let Some(func) = n.cast::<FuncExpr>() else { return Some(n) };
+        let ff = node_fields::function(func);
+        if ff[1] == PG_COERCE_EXPLICIT_CALL || ff[0] as u32 >= PG_FIRST_NORMAL_OID {
+            return Some(n);
+        }
+        let args = PgListRef::<Node>::from_raw(u64_p(ff[2]));
+        if args.iter().skip(1).any(|arg| node_tag(arg) != PWT_TAG_CONST) {
+            return Some(n);
+        }
+        uncast(args.get(0)?)
     }
-    let Some(func) = n.cast::<FuncExpr>() else { return Some(n) };
-    let ff = node_fields::function(func);
-    if ff[1] == PG_COERCE_EXPLICIT_CALL || ff[0] as u32 >= PG_FIRST_NORMAL_OID {
-        return Some(n);
-    }
-    let args = unsafe { PgListRef::<Node>::from_raw(u64_p(ff[2])) };
-    if args.iter().skip(1).any(|arg| node_tag(arg) != PWT_TAG_CONST) {
-        return Some(n);
-    }
-    uncast(args.get(0)?)
 }
 fn pg_reads_in_order(out: PgRef<'_, sift_pg_sys::pg::RelOptInfo>) -> Result<bool, SiftError> {
     unsafe {

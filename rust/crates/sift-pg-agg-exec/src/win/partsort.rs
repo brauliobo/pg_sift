@@ -181,12 +181,12 @@ impl CPartSort {
         let mu = m as usize;
         let out_ptr: *mut i64 = self.obuf[slot].cast();
         // SAFETY: `obuf[slot]` holds `VEC_LEN` `i64` elements allocated in `alloc_output_bufs`.
-        let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_ptr, mu) };
-        match peers {
-            None => out.fill(self.part_no),
-            Some(p) => out.copy_from_slice(&p[..mu]),
-        }
         let v = unsafe {
+            let out = sift_pg_base::guard::opt_slice_mut(out_ptr, mu);
+            match peers {
+                None => out.fill(self.part_no),
+                Some(p) => out.copy_from_slice(&p[..mu]),
+            }
             CSiftVec::from_parts(CSiftVecParts {
                 data: out_ptr.cast(),
                 valid: ptr::null_mut(),
@@ -195,8 +195,8 @@ impl CPartSort {
                 dense: true,
                 r#type: SVEC_I64,
                 ..Default::default()
-            })
-        }?;
+            })?
+        };
         self.ovec[slot] = v;
         Ok(())
     }
@@ -239,19 +239,19 @@ impl CPartSort {
         unsafe {
             self.spill_peer = crate::abi::vec::allocate(cx_p, (no * size_of::<*mut i64>()).max(1), 8, false)?.cast();
             self.speer = crate::abi::vec::allocate(cx_p, (no * size_of::<[i64; VEC_LEN]>()).max(1), 8, false)?.cast();
-        }
-        self.peer = PgSlice::alloc(cx, no, 0, 8)?;
-        self.ovec = PgSlice::alloc(cx, nout, 0, 8)?;
-        self.obuf = PgSlice::alloc(cx, nout, 0, 8)?;
-        self.ovalid = PgSlice::alloc(cx, nout, 0, 8)?;
-        self.onan = PgSlice::alloc(cx, nout, 0, 8)?;
-        for c in 0..nc {
-            self.ostate[c] = PgSlice::alloc(cx, VEC_LEN, 0, 1)?;
-        }
-        for i in 0..nout {
-            let esz = if i < nc { self.col[i].esz } else { 8 };
-            self.obuf[i] =
-                unsafe { crate::abi::vec::allocate(cx_p, esz * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast() };
+            self.peer = PgSlice::alloc(cx, no, 0, 8)?;
+            self.ovec = PgSlice::alloc(cx, nout, 0, 8)?;
+            self.obuf = PgSlice::alloc(cx, nout, 0, 8)?;
+            self.ovalid = PgSlice::alloc(cx, nout, 0, 8)?;
+            self.onan = PgSlice::alloc(cx, nout, 0, 8)?;
+            for c in 0..nc {
+                self.ostate[c] = PgSlice::alloc(cx, VEC_LEN, 0, 1)?;
+            }
+            for i in 0..nout {
+                let esz = if i < nc { self.col[i].esz } else { 8 };
+                self.obuf[i] =
+                    crate::abi::vec::allocate(cx_p, esz * VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
+            }
         }
         Ok(())
     }

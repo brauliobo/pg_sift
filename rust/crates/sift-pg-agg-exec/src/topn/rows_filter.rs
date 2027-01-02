@@ -50,10 +50,10 @@ pub fn simd_filter_key0(
     }
     let words = sel.words();
     let mask = sel.mask();
-    let k0_view = unsafe { VecView::with_len(k0, sel.n_raw()) };
-    let k0_valid = k0_view.valid_raw();
     let mut keep = [0u64; VEC_WORDS];
     unsafe {
+        let k0_view = VecView::with_len(k0, sel.n_raw());
+        let k0_valid = k0_view.valid_raw();
         if coded {
             if lo == 0 && hi == u32::MAX {
                 return false;
