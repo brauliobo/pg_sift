@@ -469,7 +469,7 @@ pub(crate) fn run_test_maintenance(a: &mut TestMaintenance) -> Result<(), SiftEr
                     if a.b0 {
                         pg_sys::pgWalUsage.wal_bytes = a.u0;
                     } else {
-                        pg_sys::pgWalUsage.wal_bytes += a.u0;
+                        pg_sys::pgWalUsage.wal_bytes = pg_sys::pgWalUsage.wal_bytes.wrapping_add(a.u0);
                     }
                     a.u1 = pg_sys::pgWalUsage.wal_bytes;
                 }
