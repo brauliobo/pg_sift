@@ -1,19 +1,15 @@
 12	block	batch_finish
 8	block	begin_granule
 9	block	bind_cubes
-13	block	sift_r3_rs_agg_scan_table_run
 11	block	try_combine_month_day_rs
 12	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
-1	const	AGG_REFUSE_DERIVED_SHAPE
-1	const	ASRC_ROWS
 1	const	CARD_MCV_CAPACITY
 1	const	CELL_FILTER
 1	const	CELL_SKIP
 1	const	F8_EXACT_LIMIT
 1	const	HOST
 1	const	PG_SNAPSHOT_MVCC
-1	const	SIFT_AGGTOT_F_OVERFLOW
 1	const	SIFT_AGG_MAX_INSETS
 1	const	SIFT_AGG_MAX_MAP_LAYOUTS
 1	const	SIFT_CACHED_OPEN_OPS
@@ -31,13 +27,8 @@
 1	const	SIFT_PAG_DIST_PACKED_MAX
 1	const	SIFT_PAR_PART_ALL_VISIBLE
 1	const	SIFT_PDIST_DICT_BM
-1	const	SIFT_PM_IS_FLOAT
 1	const	SIFT_PM_SUM_NEG_ZERO
 1	const	SIFT_PREAGG_FILTERED_CELL_SHARE
-1	const	SIFT_PREAGG_SKETCH_VERSION
-1	const	SIFT_PREAGG_V2_PACKED_VERSION
-1	const	SIFT_PREAGG_V2_SKETCH_VERSION
-1	const	SIFT_PREAGG_V2_VERSION
 1	const	SIFT_PSCOPE_MEMBERSHIP
 1	const	SIFT_PSCOPE_MULTIPLICITY
 1	const	SIFT_SOURCE_PAGE_PARTS
@@ -47,14 +38,7 @@
 1	const	SIFT_TS_END_VALID
 1	const	SIFT_TS_MIN_VALID
 1	const	SLUG_COL_DELTA_PATCH
-1	const	SOA_ASRC_DIM
-1	const	SOA_ASRC_MEAS
 1	const	SOA_ASRC_NONE
-1	const	SOA_ASRC_ROWS
-1	const	SOA_PM_HAS_NAN
-1	const	SOA_PM_HAS_NINF
-1	const	SOA_PM_HAS_PINF
-1	const	SPV_LIVE_DV
 1	const	TOPN_L0_SLAB
 1	const	VEC_LEN
 5	enum	ColValues
@@ -72,13 +56,9 @@
 5	fn	col_def_value_lanes
 3	fn	collation_eq_ok
 7	fn	collect_fused_arms
-19	fn	compare_qual
 6	fn	conn_stamp_apply_cert
-9	fn	cost_facts
 14	fn	cube_info
 4	fn	day_is_month_end
-15	fn	derived_base_of_store
-5	fn	distinct_f64_bits
 2	fn	dvd_part_takes
 11	fn	empty
 2	fn	f2_card_lane
@@ -89,7 +69,6 @@
 7	fn	fmix64
 2	fn	from_meta
 14	fn	get_or_open_lookup_cache
-8	fn	gran_tids
 8	fn	has_viable_stored
 3	fn	hist_span_days
 8	fn	install
@@ -100,11 +79,9 @@
 24	fn	map_live_budget_rejects_rs
 10	fn	map_physical_cost
 12	fn	member_raise_expr_impl
-20	fn	merge_dist
 7	fn	mix64
 7	fn	mix64
 8	fn	pag_date_month
-10	fn	pag_month_first_day
 3	fn	pdel_may_hit
 4	fn	plan_op_note_oid
 3	fn	pp_delta_close
@@ -128,6 +105,7 @@
 11	fn	ps_pred_implied_by
 8	fn	push_front
 2	fn	rfl_eq
+4	fn	scalar
 6	fn	scan_slot_raising_cb
 5	fn	schema_zone_const_col_ok
 5	fn	sf_json_array_length
@@ -136,7 +114,6 @@
 19	fn	sift_agg_fold_begin
 14	fn	sift_agg_map_dim_emit_prep
 2	fn	sift_agg_map_dim_kdim_next
-3	fn	sift_agg_preagg_cube_has_month_dim
 5	fn	sift_agg_preagg_dist_to
 5	fn	sift_agg_preagg_find_dim_kind
 9	fn	sift_agg_proj_plan_rest_rows
@@ -187,18 +164,16 @@
 16	fn	sift_preagg_elem_patch_matches_group
 11	fn	sift_r3_pg_mcxt_create
 12	fn	sift_r3_rs_f2agg_vet
-13	fn	sift_r3_rs_store_prefetch_morsel
 12	fn	sift_rs_two_preagg_try_granule
 3	fn	spec_distinct
 4	fn	spec_int_keys_rs
 4	fn	spine_probe_begin
 6	fn	table_fill_slice
-6	fn	table_set_bound
 6	fn	table_tag
 2	fn	text_datum_pg
 13	fn	top_fetch_cb
 41	fn	try_whole
-12	fn	two
+11	fn	two
 6	fn	two_bt_eq
 6	fn	two_bvar
 39	fn	two_cd_filter_rs
@@ -265,6 +240,8 @@
 1	text	missing JSON member name
 1	text	missing aggregate row identifiers
 1	text	missing bound distinct zone
+1	text	missing planner relation
+1	text	missing planner relation
 1	text	missing queued granule
 1	text	missing selection buffe
 1	text	missing store for aggregate stream
@@ -280,7 +257,6 @@
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a list of distinct values is longer than its bytes
 1	text	sift: a set of distinct values names more codes than its dic
-1	text	sift: an aggregate scan of a table with a qual its store doe
 1	text	table scan requires store quals
 1	text	the time strides are not of the granules of the part
 1	text	the time strides are shorter than their heade

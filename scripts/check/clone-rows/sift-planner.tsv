@@ -157,7 +157,6 @@
 8	fn	arith_div
 20	fn	bagg_fill_count_filt
 5	fn	block_slice_mut
-11	fn	calendar_date_to_ts
 3	fn	dim_filter
 2	fn	hybrid_table_output_type
 17	fn	hybrid_type_usable

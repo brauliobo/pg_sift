@@ -77,6 +77,7 @@
 4	fn	btree_worker
 5	fn	buf_page_info
 4	fn	can_leave_out
+5	fn	check_interval_wide
 5	fn	check_prepared_seg_format
 3	fn	clear
 9	fn	cmp_clause
@@ -97,6 +98,7 @@
 5	fn	dict_count
 6	fn	dict_peek_or_look
 2	fn	entry_key
+4	fn	f1_limit_get
 5	fn	f1c_err_format_newer_rs
 6	fn	find_bytes
 8	fn	fixed
@@ -225,7 +227,7 @@
 2	fn	super_count
 2	fn	super_span
 3	fn	takes_cells
-7	fn	test_flag
+4	fn	test_flag
 3	fn	tid_to_key
 3	fn	tid_to_key
 3	fn	tid_to_key
@@ -240,6 +242,7 @@
 5	fn	vet_pg_try
 6	fn	with_open_seg
 4	fn	worker_build
+4	fn	xid_is_current
 15	fn	zone_inline_matches
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
 1	sql	Drop the btree and build again: the key ranges number their

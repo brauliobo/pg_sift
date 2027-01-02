@@ -55,13 +55,13 @@ fn str_verdict_in(ps: Option<PredSetView<'_>>, pr: PredView<'_>, bytes: &[u8]) -
                 } else {
                     let set = ptr::from_mut(iin_set_new_in(None, Some(pr))?);
                     let v = sift_f2_iin_test(set.as_ref(), s, len);
-                    sift_f2_iin_set_free(set);
+                    sift_f2_iin_set_free(set.as_mut());
                     v
                 }
             }
             SIFT_COL_CMP_ARR_OVERLAP | SIFT_COL_CMP_ARR_CONTAINS => {
                 let aq = (*pr.vals).v.s.cast_mut().cast::<CSiftArrQuery>();
-                sift_f2_arr_match(aq, bytes.as_ptr(), bytes.len() as u32, pr.op == SIFT_COL_CMP_ARR_CONTAINS)
+                sift_f2_arr_match(aq.as_mut(), bytes, pr.op == SIFT_COL_CMP_ARR_CONTAINS)
             }
             _ => {
                 if sift_f2_str_pred_in(ps, Some(pr), bytes)? {
@@ -80,17 +80,6 @@ pub unsafe fn sift_f2_str_verdict(p: *const SiftColPred, s: *const c_char, len: 
         };
         let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         sift_pg_base::pg::error::callback_result(str_verdict_in(None, PredView::new(pr), bytes))
-    }
-}
-#[inline]
-unsafe fn col_def_net_lane(d: *const SiftColDef) -> bool {
-    unsafe {
-        let dr = &*d;
-        if dr.lane == 0 || (dr.flags & SIFT_COLD_SHAPE) == 0 {
-            return false;
-        }
-        let head = &*d.sub(usize::from(dr.lane));
-        head.shape() == SIFT_COL_SHAPE_INET
     }
 }
 #[inline]
@@ -157,7 +146,10 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
         if d.is_null() || p.is_null() {
             return true;
         }
-        if col_def_net_lane(d) {
+        if (*d).lane != 0
+            && ((*d).flags & SIFT_COLD_SHAPE) != 0
+            && (*d.sub(usize::from((*d).lane))).shape() == SIFT_COL_SHAPE_INET
+        {
             return false;
         }
         let (dr, pr) = (&*d, &*p);

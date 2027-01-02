@@ -131,16 +131,15 @@ pub unsafe extern "C" fn sift_f2_iin_set_new(p: Option<&SiftColPred>) -> *mut Si
         )
     }
 }
-pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
-    if set.is_null() {
+pub unsafe extern "C" fn sift_f2_iin_set_free(set: Option<&mut SiftIinSet>) {
+    let Some(s) = set else {
         return;
-    }
+    };
     unsafe {
-        let s = &*set;
         host_free_ptr(s.ptr);
         host_free_ptr(s.len);
         host_free_ptr(s.slots);
-        host_free_ptr(set);
+        host_free_ptr(core::ptr::from_mut(s));
     }
 }
 pub unsafe extern "C" fn sift_f2_iin_test(set: Option<&SiftIinSet>, s: *const c_char, len: u32) -> u32 {
@@ -194,7 +193,7 @@ pub unsafe extern "C" fn sift_f2_iin_dict(
                 maybe_sl,
             )
         };
-        sift_f2_iin_set_free(set_ptr);
+        sift_f2_iin_set_free(set_ptr.as_mut());
         found
     }
 }
@@ -295,13 +294,12 @@ pub unsafe fn sift_arr_query_add(q: *mut CSiftArrQuery, p: *const u8, len: u32, 
         sift_pg_base::pg::error::callback_result(result)
     }
 }
-pub unsafe fn sift_f2_arr_match(q: *mut CSiftArrQuery, img: *const u8, img_len: u32, contains: bool) -> u32 {
+pub fn sift_f2_arr_match(q: Option<&mut CSiftArrQuery>, img: &[u8], contains: bool) -> u32 {
     unsafe {
-        if q.is_null() {
+        let Some(qr) = q else {
             return SIFT_LIKE_MAYBE;
-        }
-        let qr = &mut *q;
-        let Some(mut a) = SiftArrImg::open(qr.kind, sift_pg_base::guard::opt_slice(img, img_len as usize)) else {
+        };
+        let Some(mut a) = SiftArrImg::open(qr.kind, img) else {
             return SIFT_LIKE_MAYBE;
         };
         if contains && qr.has_null {

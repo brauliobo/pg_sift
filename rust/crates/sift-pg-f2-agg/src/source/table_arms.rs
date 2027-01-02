@@ -205,14 +205,12 @@ fn bind_table_rows<'a>(
     star: Option<&'a sift_abi::handles::SiftAggStarRun>,
 ) -> Result<(), SiftError> {
     let s = s.0;
-    unsafe {
-        let scan = &mut *s;
-        scan.host = Some(rel);
-        scan.is_table = true;
-        scan.rows_rel = Some(rel);
-        scan.rows_snap = snap;
-        scan_setup_impl(&mut *scan, ScanSchema::from_store(store.raw()), star)
-    }
+    let scan = &mut *s;
+    scan.host = Some(rel);
+    scan.is_table = true;
+    scan.rows_rel = Some(rel);
+    scan.rows_snap = snap;
+    scan_setup_impl(&mut *scan, ScanSchema::from_store(store.raw()), star)
 }
 fn reject_table_recheck_qual() -> Result<(), SiftError> {
     call_eb(|eb| unsafe {

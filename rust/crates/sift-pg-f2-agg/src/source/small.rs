@@ -99,9 +99,9 @@ fn read_dlp_mvcc_info(dlp: &SiftDerivedListPart, snap: &sift_abi::HostSnap) -> D
         DlpMvccInfo { hdr: h.read(), snap_xmin: (*snap.as_ptr().cast::<sift_pg_sys::pg::SnapshotData>()).xmin }
     }
 }
-pub unsafe fn sift_agg_preagg_open_cost(rel: *const sift_abi::HostRel, open_cost: f64) -> f64 {
+pub fn sift_agg_preagg_open_cost(rel: Option<&sift_abi::HostRelOptInfo>, open_cost: f64) -> f64 {
     let cpu_op = sift_f2as_pg_cpu_operator_cost();
-    let rows = if rel.is_null() { 0.0 } else { unsafe { sift_pg_sys::pg_relopt_rows(rel.cast()) } };
+    let rows = rel.map_or(0.0, |r| unsafe { sift_pg_sys::pg_relopt_rows(core::ptr::from_ref(r).cast()) });
     let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 { open_cost } else { 0.0 };
     PART_OPEN_COST * cpu_op + extra
 }
@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
         }
         let scale = rows / scan_rows;
         let scan_work = (startup - open_cost).max(0.0);
-        let new_startup = sift_agg_preagg_open_cost(core::ptr::from_mut(rel).cast(), open_cost) + scan_work * scale;
+        let new_startup = sift_agg_preagg_open_cost(Some(rel), open_cost) + scan_work * scale;
         let new_total = new_startup + emit;
         sift_pg_sys::pg_path_set_costs(core::ptr::from_mut(path).cast(), new_startup, new_total);
         sift_pg_base::guard::write_opt(scale_out, scale);
@@ -184,8 +184,24 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
         }
         let mut col_keys: Vec<SlabPullColKey> = Vec::with_capacity(max_cols);
         let mut mask_leaves: Vec<i32> = Vec::with_capacity(max_masks);
-        widen_pull_array(cx, &mut lps.col, lps.ncols.max(0) as usize, max_cols, &mut col_keys, |c| c.key())?;
-        widen_pull_array(cx, &mut lps.mask, lps.nmasks.max(0) as usize, max_masks, &mut mask_leaves, |m| m.leaf)?;
+        if let Some(p) = widen_pull_array(
+            cx,
+            sift_pg_base::guard::opt_slice(lps.col, lps.ncols.max(0) as usize),
+            max_cols,
+            &mut col_keys,
+            |c| c.key(),
+        )? {
+            lps.col = p;
+        }
+        if let Some(p) = widen_pull_array(
+            cx,
+            sift_pg_base::guard::opt_slice(lps.mask, lps.nmasks.max(0) as usize),
+            max_masks,
+            &mut mask_leaves,
+            |m| m.leaf,
+        )? {
+            lps.mask = p;
+        }
         for i in 0..narms.max(0) {
             if i == lead_idx || !*active.add(i as usize) {
                 continue;
@@ -232,27 +248,22 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
     }
     Ok(())
 }
-unsafe fn widen_pull_array<T: Copy, K>(
+fn widen_pull_array<T: Copy, K>(
     cx: Option<&HostMemCtx>,
-    old_ptr: &mut *mut T,
-    old_n: usize,
+    old: &[T],
     max_n: usize,
     keys: &mut Vec<K>,
     key_of: impl Fn(&T) -> K,
-) -> Result<(), SiftError> {
-    unsafe {
-        if max_n == 0 {
-            return Ok(());
-        }
-        let dst = alloc_typed_in(sift_pg_base::pg::mem::context_ptr(cx), max_n, false)?;
-        if old_n > 0 {
-            sift_pg_base::guard::copy_opt(*old_ptr, dst, old_n);
-            let entries = sift_pg_base::guard::opt_slice(dst, old_n);
-            keys.extend(entries.iter().map(key_of));
-        }
-        *old_ptr = dst;
-        Ok(())
+) -> Result<Option<*mut T>, SiftError> {
+    if max_n == 0 {
+        return Ok(None);
     }
+    let dst = alloc_typed_in(sift_pg_base::pg::mem::context_ptr(cx), max_n, false)?;
+    if !old.is_empty() {
+        unsafe { sift_pg_base::guard::copy_opt(old.as_ptr(), dst, old.len()) };
+        keys.extend(old.iter().map(key_of));
+    }
+    Ok(Some(dst))
 }
 pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
     ctxs: *mut c_void,

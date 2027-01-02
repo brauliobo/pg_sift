@@ -11,8 +11,8 @@ use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::group::cells::sift_rs_cells_update;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -109,21 +109,17 @@ fn agg_eligible(a: &CSiftAggCall) -> Option<(u8, i32)> {
     }
     None
 }
-pub unsafe fn sift_agg_totals_begin(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut c_void,
-    first: *const c_int,
-    vet: *mut c_void,
-    vis: *mut c_void,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
+pub(crate) fn sift_agg_totals_begin(
+    par: &crate::preagg::core::abi::CSiftAggPreagg,
 ) -> Result<*mut SiftAggTotals, SiftError> {
+    let (spec, g, first, vet, vis, stats) = (par.spec, par.group, par.first, par.vet, par.vis, par.stats);
     unsafe {
         totals_phase_visit(1);
         totals_phase_visit(2);
         if spec.is_null() || first.is_null() {
             return Ok(ptr::null_mut());
         }
-        let plan = &*spec.cast::<CSiftAggSpec>();
+        let plan = &*spec;
         if !crate::abi_readers::plain_aggregate(plan) || !plan.scope_weights.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -141,8 +137,8 @@ pub unsafe fn sift_agg_totals_begin(
             tr.spec = spec.cast();
             tr.group = g;
             tr.first = first;
-            tr.vet = vet;
-            tr.vis = vis;
+            tr.vet = vet.cast();
+            tr.vis = vis.cast();
             tr.stats = stats.cast();
             tr.naggs = plan.calls.count();
             tr.constant_groups = plan.constant_groups;

@@ -46,11 +46,11 @@ fn par_part_est_work(d: &CSiftPartDesc, ngran: u32) -> u64 {
     let bytes = (d.nbytes / denom) * ng + (d.nbytes % denom) * ng / denom;
     ng.max(rows + bytes / 64)
 }
-unsafe fn f2as_excl_add_part_units(
+fn f2as_excl_add_part_units(
     s: &mut CSiftStoreScan,
     units: &mut PlanUnits<'_>,
     e: &CSiftPartitionEntry,
-    d: *const CSiftPartDesc,
+    desc_ref: &CSiftPartDesc,
     tv: &CSiftPartTailView,
     version: u64,
     cd_view_off: u32,
@@ -58,8 +58,7 @@ unsafe fn f2as_excl_add_part_units(
     unsafe {
         let mut rpr: CSiftParPartRef = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = &mut *s;
-        let desc_ref = &*d;
-        sift_pg_base::guard::copy_opt(d, (&raw mut rpr.desc).cast(), 1);
+        sift_pg_base::guard::copy_opt(ptr::from_ref(desc_ref), (&raw mut rpr.desc).cast(), 1);
         rpr.cd_view_off = cd_view_off;
         sift_f2as_pg_phase(12);
         pg_try(|eb| {
@@ -85,7 +84,7 @@ unsafe fn f2as_excl_add_part_units(
             pg_try(|eb| {
                 scan::sift_pg_f2scan_f2_scan_pin(
                     o.rel.cast(),
-                    d.cast_mut(),
+                    ptr::from_ref(desc_ref).cast_mut(),
                     scan.store.cast(),
                     (&raw mut pr_ptr3).cast(),
                     false,
@@ -212,7 +211,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
             let cd_off = stream_ref.cd_view_off;
             let mut units = PlanUnits::Stream(stream_ref);
             pg_global::result(|| {
-                f2as_excl_add_part_units(&mut *arg.cast(), &mut units, &*e.cast(), d_use, &*tv.cast(), 0, cd_off)
+                f2as_excl_add_part_units(&mut *arg.cast(), &mut units, &*e.cast(), &*d_use, &*tv.cast(), 0, cd_off)
             });
         }
     }

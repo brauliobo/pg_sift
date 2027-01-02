@@ -66,8 +66,8 @@ sift-pg-agg-abi raw_ptr 19
 sift-pg-agg-exec extern_c 440
 sift-pg-agg-exec many_args 127
 sift-pg-agg-exec out_param 202
-sift-pg-agg-exec raw_ptr 1881
-sift-pg-agg-exec rust_raw 731
+sift-pg-agg-exec raw_ptr 1879
+sift-pg-agg-exec rust_raw 730
 sift-pg-agg-plan extern_c 647
 sift-pg-agg-plan many_args 202
 sift-pg-agg-plan out_param 226
@@ -101,11 +101,11 @@ sift-pg-f1 extern_c 555
 sift-pg-f1 many_args 91
 sift-pg-f1 out_param 176
 sift-pg-f1 raw_ptr 199
-sift-pg-f2-agg extern_c 212
-sift-pg-f2-agg many_args 141
-sift-pg-f2-agg out_param 189
-sift-pg-f2-agg raw_ptr 1114
-sift-pg-f2-agg rust_raw 716
+sift-pg-f2-agg extern_c 211
+sift-pg-f2-agg many_args 140
+sift-pg-f2-agg out_param 185
+sift-pg-f2-agg raw_ptr 1072
+sift-pg-f2-agg rust_raw 688
 sift-pg-f2-scope extern_c 42
 sift-pg-f2-scope many_args 89
 sift-pg-f2-scope out_param 76

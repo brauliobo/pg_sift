@@ -103,7 +103,6 @@
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
 9	fn	derived_ledger_should_spool
-8	fn	dict_code
 4	fn	dim_at_mut
 4	fn	dims
 4	fn	dims

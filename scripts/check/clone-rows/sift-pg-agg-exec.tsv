@@ -135,6 +135,7 @@
 6	fn	put_held_row
 6	fn	pwt_guard_exit
 6	fn	radix_relief_cb
+8	fn	read_limit
 10	fn	read_part_key
 3	fn	read_u64_ne
 7	fn	record_text
@@ -171,7 +172,6 @@
 10	fn	sift_rs_un_key_leaf
 11	fn	sift_rs_un_seed_object_keys
 6	fn	sift_rs_win_validate_rolling_frame
-5	fn	sift_tourn_next
 3	fn	sift_un_fn_late
 3	fn	slice_bit
 3	fn	slot
@@ -184,6 +184,7 @@
 6	fn	two_hash_next
 12	fn	unwrap_subquery_path
 9	fn	wants_candidate
+6	fn	window_emit_vals_cb
 5	struct	ApWindowInput
 5	struct	CAggDistBatch
 14	struct	CAggDistState
