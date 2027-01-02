@@ -2,7 +2,6 @@
 
 use core::ffi::c_int;
 
-pub const SIFT_PAGE_SPECIAL_SIZE: usize = 16;
 pub const SIFT_SCAN_INLINE: i32 = 0;
 pub const COLU_MAGIC: u32 = 0x554C_4F43;
 pub const COLK_MAGIC: u32 = 0x4B4C_4F43;
@@ -60,8 +59,6 @@ pub const SIFT_META_OFF_FLAGS: usize = 20;
 pub const SIFT_PAGG_CAL: c_int = 128;
 pub const SIFT_ROWFILE_BLOCK_MAX: usize = 32768;
 pub const SIFT_ROWFILE_BLOCK_MIN: usize = 1024;
-pub const SIFT_ROWS_FILE: c_int = 1;
-pub const SIFT_ROWS_MEMORY: c_int = 2;
 pub const SIFT_SEG_BYKEY: u16 = 0x0020;
 pub const SIFT_SEG_BYTID: u16 = 0x0010;
 pub const SIFT_SEG_KEYED: u16 = 0x0800;

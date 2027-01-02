@@ -46,7 +46,6 @@ pub const DATEVAL_NOEND: i32 = i32::MAX;
 pub const DT_NOBEGIN: i64 = i64::MIN;
 pub const DT_NOEND: i64 = i64::MAX;
 pub const END_TIMESTAMP: i64 = 0x7FFFFF5BB3B2A000;
-pub const ERR_FEATURE_NOT_SUPPORTED: i32 = 1;
 pub const ERR_INVALID_PARAM: i32 = 2;
 pub const FIRST_LOW_INVALID_HEAP_ATT: i32 = -7;
 pub const FIRST_NORMAL_TRANSACTION_ID: u32 = 3;

@@ -5,7 +5,6 @@ pub const INVALID_BLK: u32 = u32::MAX;
 pub const L1_NODE_SIZE: u32 = 104;
 pub const L2_ROOT_SIZE: u32 = 104;
 pub const PART_LOCK_CHANGE: i32 = 0;
-pub const PART_LOCK_FLUSH: i32 = 1;
 pub const PG_INVALID_BLOCK: u32 = u32::MAX;
 pub const SCOPE_META_BYTES: usize = 22840;
 pub const SIFT_AM_COL: i32 = 2;

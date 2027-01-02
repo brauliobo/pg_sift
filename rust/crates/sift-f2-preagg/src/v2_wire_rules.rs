@@ -11,7 +11,6 @@ use sift_f2_wire::abi_consts::preagg_scope::SIFT_PAG_WIRE_SOA;
 pub const SIFT_PREAGG_V2_MAX_DIMS: u8 = 4;
 pub const SIFT_PREAGG_V2_MAX_MEAS: u8 = 8;
 pub const SIFT_PREAGG_V2_MAX_SKETCHES: u8 = 8;
-pub const OFF_PART_HDR_NCOLS: usize = 30;
 pub const SIFT_PAG_WIRE_INVALID: u32 = 0;
 pub const SIFT_PAG_WIRE_LEGACY_V2: u32 = 1;
 pub const SIFT_PAG_WIRE_LEGACY_RC8: u32 = 2;

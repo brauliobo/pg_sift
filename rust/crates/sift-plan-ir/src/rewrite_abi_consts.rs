@@ -64,7 +64,6 @@ pub const TAG_COLLATE_EXPR: u64 = 34;
 pub const TAG_GROUPING_FUNC: u64 = 35;
 pub const REWRITE_TAG_JSON_EXPR: u64 = 36;
 pub const REWRITE_TAG_SUBQUERY_SCAN: u64 = 40;
-pub const REWRITE_TAG_NESTLOOP: u64 = 41;
 pub const REWRITE_TAG_CUSTOM_PATH: u64 = 51;
 pub const REWRITE_TAG_PROJ_PATH: u64 = 52;
 pub const TAG_SUBQ_PATH: u64 = 54;

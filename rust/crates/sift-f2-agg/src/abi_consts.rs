@@ -17,7 +17,6 @@ pub const F_UPPER_ANYRANGE: u32 = 3849;
 pub const INT8LESS_OP: u32 = 412;
 pub const OFF_ORDROW_RET: usize = 48;
 pub const SAGG_P_MAX: usize = 32;
-pub const SCANKEY_SIZE: usize = 72;
 pub const SIFT_CCM_NONE: u8 = 1;
 pub const SIFT_COLW_R_CONTAINED: i32 = 17;
 pub const SIFT_COLW_R_ELEM: i32 = 24;

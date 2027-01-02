@@ -3,8 +3,6 @@
 use crate::SIFT_MAX_TERM_BYTES;
 use core::ffi::c_int;
 
-pub const ERR_PROGRAM_LIMIT: c_int = 3;
-pub const ERR_INSUFFICIENT_RESOURCES: c_int = 5;
 pub const KNOB_RANGE_BYTES: c_int = 2;
 pub const KNOB_TESTING_ENABLED: c_int = 8;
 pub const LIMIT_FACET_CHUNK_SBS: c_int = 9;

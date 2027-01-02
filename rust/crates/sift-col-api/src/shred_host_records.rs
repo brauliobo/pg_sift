@@ -34,10 +34,6 @@ pub const JB_FOBJECT: u32 = 0x2000_0000;
 
 pub const JB_FARRAY: u32 = 0x4000_0000;
 
-pub const JBV_ARRAY: c_int = 0x10;
-
-pub const JBV_OBJECT: c_int = 0x11;
-
 pub const JBI_ARRAY_START: u8 = 0;
 
 pub const JBI_ARRAY_ELEM: u8 = 1;

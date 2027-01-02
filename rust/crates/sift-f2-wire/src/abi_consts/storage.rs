@@ -1,6 +1,5 @@
 use core::ffi::c_int;
 
-pub const COL_IN_SIZE: usize = 120;
 pub const F2T_AM_PREAGG: u16 = 6;
 pub const F2T_CC_ALG_ZSTD: i32 = 2;
 pub const F2T_DV_MASK_WORDS: usize = 128;
@@ -23,7 +22,6 @@ pub const F2T_TIER_WARM_L1: i32 = 2;
 pub const F2T_VEC_LEN: usize = 2048;
 pub const F2T_VEC_PAD: usize = 64;
 pub const F2_NCOLS: usize = 4;
-pub const OFF_PART_REMOTE: usize = 176;
 pub const PART_ENTRY_SIZE: usize = 192;
 pub const PG_FROZEN_XID: u32 = 2;
 pub const SIFT_AUX_SKIP_AGG_CAP: u64 = 67_108_864;
