@@ -23,10 +23,10 @@ fn next_head(c: &ColCursor) -> Option<(u64, u64)> {
 /// # Safety
 /// `src` is open. With `on` the range of its cursors is set, and a call without it comes before their bitmaps go.
 pub(crate) fn set(src: &SiftColSourceC, on: bool) {
-    let next: CSrAheadFn =
-        if on && !src.back && !src.super_flag { Some(|cursor| unsafe { next_head(&*cursor.cast()) }) } else { None };
-    for c in &src.cursors {
-        unsafe {
+    unsafe {
+        let next: CSrAheadFn =
+            if on && !src.back && !src.super_flag { Some(|cursor| next_head(&*cursor.cast())) } else { None };
+        for c in &src.cursors {
             let cursor = core::ptr::NonNull::from(c);
             c.ahead.take();
             sift_sr_ahead(

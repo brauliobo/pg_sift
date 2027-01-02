@@ -33,89 +33,80 @@ pub(super) fn expand_scope_pairs(
     nulls: Option<&[u64]>,
     mut push_pair: impl FnMut(u32, i64) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let m = &mut st.maps[scope];
-    if let Some(ref pairs) = m.pairs {
-        for (r, &member) in fk.iter().enumerate() {
-            if nulls.is_some_and(|w| bit_is_set(w, r)) {
-                continue;
+    unsafe {
+        let m = &mut st.maps[scope];
+        if let Some(ref pairs) = m.pairs {
+            for (r, &member) in fk.iter().enumerate() {
+                if nulls.is_some_and(|w| bit_is_set(w, r)) {
+                    continue;
+                }
+                let idx = pairs.partition_point(|p| p.member < member);
+                for p in pairs[idx..].iter().take_while(|p| p.member == member) {
+                    push_pair(r as u32, p.key)?;
+                }
             }
-            let idx = pairs.partition_point(|p| p.member < member);
-            for p in pairs[idx..].iter().take_while(|p| p.member == member) {
-                push_pair(r as u32, p.key)?;
-            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    let hops = m.hops;
-    let Some(pd) = m.d.as_mut() else {
-        return Err(SiftError::invalid("scope direct probe missing"));
-    };
-    // SAFETY: `pd.probe` and `pd.km` were created in `probe_begin` and live as long as `st`.
-    let mut run_d = unsafe { sift_r3_scope_probe_open_run(&*pd.probe, PgRef::from_raw(pd.km))? };
-    let mut via = if hops {
-        let (Some(pv), Some(pg)) = (m.v.as_mut(), m.g.as_mut()) else {
-            return Err(SiftError::invalid("scope hop probes missing"));
+        let hops = m.hops;
+        let Some(pd) = m.d.as_mut() else {
+            return Err(SiftError::invalid("scope direct probe missing"));
         };
-        unsafe {
+        let mut run_d = sift_r3_scope_probe_open_run(&*pd.probe, PgRef::from_raw(pd.km))?;
+        let mut via = if hops {
+            let (Some(pv), Some(pg)) = (m.v.as_mut(), m.g.as_mut()) else {
+                return Err(SiftError::invalid("scope hop probes missing"));
+            };
             let run_v = sift_r3_scope_probe_open_run(&*pv.probe, PgRef::from_raw(pv.km))?;
             let run_g = sift_r3_scope_probe_open_run(&*pg.probe, PgRef::from_raw(pg.km))?;
             Some((pv, pg, run_v, run_g))
-        }
-    } else {
-        None
-    };
-    let res = (|| -> Result<(), SiftError> {
-        let mut own: Vec<SiftScopePairC> = Vec::new();
-        for (r, &member) in fk.iter().enumerate() {
-            if nulls.is_some_and(|w| bit_is_set(w, r)) {
-                continue;
-            }
-            run_trim(pd);
-            if let Some((pv, pg, run_v, run_g)) = via.as_mut() {
-                run_trim(pv);
-                run_trim(pg);
-                own.clear();
-                // SAFETY: `run_d` was opened on `pd.probe`.
-                let (ds, dn) = { run_answer(pd, &mut run_d, member)? };
-                for p in &pd.pool[ds..ds + dn] {
-                    own.push(SiftScopePairC { member, key: p.key });
+        } else {
+            None
+        };
+        let res = (|| -> Result<(), SiftError> {
+            let mut own: Vec<SiftScopePairC> = Vec::new();
+            for (r, &member) in fk.iter().enumerate() {
+                if nulls.is_some_and(|w| bit_is_set(w, r)) {
+                    continue;
                 }
-                // SAFETY: `run_v` was opened on `pv.probe`.
-                let (vs, vn) = { run_answer(pv, run_v, member)? };
-                let vias: Vec<i64> = pv.pool[vs..vs + vn].iter().map(|p| p.key).collect();
-                for via in vias {
-                    // SAFETY: `run_g` was opened on `pg.probe`.
-                    let (gs, gn) = { run_answer(pg, run_g, via)? };
-                    for p in &pg.pool[gs..gs + gn] {
+                run_trim(pd);
+                if let Some((pv, pg, run_v, run_g)) = via.as_mut() {
+                    run_trim(pv);
+                    run_trim(pg);
+                    own.clear();
+                    let (ds, dn) = { run_answer(pd, &mut run_d, member)? };
+                    for p in &pd.pool[ds..ds + dn] {
                         own.push(SiftScopePairC { member, key: p.key });
                     }
-                }
-                pairs_distinct(&mut own);
-                for p in &own {
-                    push_pair(r as u32, p.key)?;
-                }
-            } else {
-                // SAFETY: `run_d` was opened on `pd.probe`.
-                let (ds, dn) = { run_answer(pd, &mut run_d, member)? };
-                let keys: Vec<i64> = pd.pool[ds..ds + dn].iter().map(|p| p.key).collect();
-                for k in keys {
-                    push_pair(r as u32, k)?;
+                    let (vs, vn) = { run_answer(pv, run_v, member)? };
+                    let vias: Vec<i64> = pv.pool[vs..vs + vn].iter().map(|p| p.key).collect();
+                    for via in vias {
+                        let (gs, gn) = { run_answer(pg, run_g, via)? };
+                        for p in &pg.pool[gs..gs + gn] {
+                            own.push(SiftScopePairC { member, key: p.key });
+                        }
+                    }
+                    pairs_distinct(&mut own);
+                    for p in &own {
+                        push_pair(r as u32, p.key)?;
+                    }
+                } else {
+                    let (ds, dn) = { run_answer(pd, &mut run_d, member)? };
+                    let keys: Vec<i64> = pd.pool[ds..ds + dn].iter().map(|p| p.key).collect();
+                    for k in keys {
+                        push_pair(r as u32, k)?;
+                    }
                 }
             }
-        }
-        Ok(())
-    })();
-    let mut res = res;
-    if let Some((pv, pg, run_v, run_g)) = via {
-        // SAFETY: matches `sift_r3_scope_probe_open_run` above.
-        unsafe {
+            Ok(())
+        })();
+        let mut res = res;
+        if let Some((pv, pg, run_v, run_g)) = via {
             res = res.and(sift_r3_scope_probe_close_run(run_g, PgRef::from_raw(pg.km)));
             res = res.and(sift_r3_scope_probe_close_run(run_v, PgRef::from_raw(pv.km)));
         }
+        let close_res = sift_r3_scope_probe_close_run(run_d, PgRef::from_raw(pd.km));
+        res.and(close_res)
     }
-    // SAFETY: matches `sift_r3_scope_probe_open_run` above.
-    let close_res = unsafe { sift_r3_scope_probe_close_run(run_d, PgRef::from_raw(pd.km)) };
-    res.and(close_res)
 }
 pub(crate) fn for_each_scope_entry(
     st: &mut ScopeFillState,

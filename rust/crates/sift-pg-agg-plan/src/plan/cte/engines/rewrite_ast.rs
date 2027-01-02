@@ -86,9 +86,9 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok(p_list_nth_oid(unsafe { borrow_node(node_ptr(list)) }, idx))
     }
     fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error> {
-        p_lappend(unsafe { borrow_node(node_ptr(list)) }, unsafe { borrow_node(node_ptr(elem)) })
-            .map(PgRefOpt::as_ptr)
-            .map(|p| u64_p(p))
+        unsafe {
+            p_lappend(borrow_node(node_ptr(list)), borrow_node(node_ptr(elem))).map(PgRefOpt::as_ptr).map(|p| u64_p(p))
+        }
     }
     fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error> {
         Ok(p_bms_member(unsafe { borrow_node(node_ptr(bms)) }, member))

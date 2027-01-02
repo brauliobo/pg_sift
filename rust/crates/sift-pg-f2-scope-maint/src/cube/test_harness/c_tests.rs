@@ -123,9 +123,9 @@ unsafe extern "C" fn sift_test_scope_walk(bytes: *const u8, len: u32) {
 }
 
 unsafe extern "C" fn sift_test_dayblocks_read(kind: u32, bytes: *const u8, len: u32) {
-    let (mut days, mut months) = (SiftScopeDayTableC::default(), SiftScopeMonthTableC::default());
-    let (mut all, mut ok, p) = (SiftScopeCubeAccC::default(), false, unsafe { buffer(bytes, len) });
     unsafe {
+        let (mut days, mut months) = (SiftScopeDayTableC::default(), SiftScopeMonthTableC::default());
+        let (mut all, mut ok, p) = (SiftScopeCubeAccC::default(), false, buffer(bytes, len));
         rs_void(|| match kind {
             0 => crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                 p,
@@ -295,11 +295,10 @@ unsafe extern "C" fn sift_test_mpost_build(
     pool: *mut SiftScopePoolC,
     section: *mut SiftScopeSectionC,
 ) {
-    use crate::cube::mpost::{serialize::sift_rs_f2a_mpost_finish_ver, *};
-    let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
-    let mut budget =
-        crate::cube::common::new_pool_budget(16 << 20, unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
     unsafe {
+        use crate::cube::mpost::{serialize::sift_rs_f2a_mpost_finish_ver, *};
+        let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
+        let mut budget = crate::cube::common::new_pool_budget(16 << 20, sift_pg_base::pg::context(ptr::null_mut()));
         rs_void(|| {
             sift_rs_f2a_mpost_init(
                 &mut acc,

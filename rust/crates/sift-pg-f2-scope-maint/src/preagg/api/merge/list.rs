@@ -139,41 +139,41 @@ impl<'j, 'a> ListMerge<'j, 'a> {
 
     /// Makes the payload of a granule the last of `stored`. Returns `false` if it cannot be merged.
     fn find(&mut self, origin: &CSiftCompactLineageGran, build: &SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
-        const UNUSABLE: u32 = SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD;
-        let (source, granule) = (origin.src_idx, origin.src_granule);
-        let has = |record: &SiftDerivedRecord| record.payload_range().contains(granule);
-        if self.stored.last().is_some_and(|last| last.source == source && has(&last.record)) {
-            return Ok(true);
+        unsafe {
+            const UNUSABLE: u32 = SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD;
+            let (source, granule) = (origin.src_idx, origin.src_granule);
+            let has = |record: &SiftDerivedRecord| record.payload_range().contains(granule);
+            if self.stored.last().is_some_and(|last| last.source == source && has(&last.record)) {
+                return Ok(true);
+            }
+            let (index, src_gen) = (self.job.cubes.index, self.job.lineage.sources[source as usize].src_gen);
+            let record = self.job.previous.find_granule(src_gen, granule)?.map(|(_, record)| record);
+            let Some(record) = record.filter(|record| has(record) && record.link.flags & UNUSABLE == 0) else {
+                return Ok(false);
+            };
+            let (part, list) = {
+                let part = open_payload(index, &record.part)?;
+                let view = build.lookup_view.map(|v| v.handle).as_ptr();
+                let list = guard(|| {
+                    sift_derived_list_open(index.as_ptr(), part)
+                        .as_ref()
+                        .filter(|list| !list.preagg.is_null() && sift_derived_list_matches_view(*list, view))
+                })?;
+                (part, list)
+            };
+            let Some(list) = list else {
+                return Ok(false);
+            };
+            let stored = StoredList { record, source, first_slot: self.job.lineage.first_slot(source), part, list };
+            let range = record.payload_range();
+            let has_all = range.physical_start + range.len <= { (*stored.cubes()).hdr.ngranules };
+            let is_alike = self
+                .stored
+                .first()
+                .is_none_or(|first| same_lookup(first.list, list) && first.has_base_dicts() == stored.has_base_dicts());
+            self.stored.push(stored);
+            Ok(has_all && is_alike)
         }
-        let (index, src_gen) = (self.job.cubes.index, self.job.lineage.sources[source as usize].src_gen);
-        let record = self.job.previous.find_granule(src_gen, granule)?.map(|(_, record)| record);
-        let Some(record) = record.filter(|record| has(record) && record.link.flags & UNUSABLE == 0) else {
-            return Ok(false);
-        };
-        // SAFETY: the record is one of the index, and the view is that of the refresh.
-        let (part, list) = unsafe {
-            let part = open_payload(index, &record.part)?;
-            let view = build.lookup_view.map(|v| v.handle).as_ptr();
-            let list = guard(|| {
-                sift_derived_list_open(index.as_ptr(), part)
-                    .as_ref()
-                    .filter(|list| !list.preagg.is_null() && sift_derived_list_matches_view(*list, view))
-            })?;
-            (part, list)
-        };
-        let Some(list) = list else {
-            return Ok(false);
-        };
-        let stored = StoredList { record, source, first_slot: self.job.lineage.first_slot(source), part, list };
-        let range = record.payload_range();
-        // SAFETY: an open list has its summaries.
-        let has_all = range.physical_start + range.len <= unsafe { (*stored.cubes()).hdr.ngranules };
-        let is_alike = self
-            .stored
-            .first()
-            .is_none_or(|first| same_lookup(first.list, list) && first.has_base_dicts() == stored.has_base_dicts());
-        self.stored.push(stored);
-        Ok(has_all && is_alike)
     }
 
     /// Whether the granule, which is in the last payload, agrees with its rows and with the lookup tables of today.
@@ -195,39 +195,34 @@ impl<'j, 'a> ListMerge<'j, 'a> {
     /// # Safety
     /// As for [`merge_lists`], and `cx` is current.
     fn write(&self, cx: McxtRef<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<Option<SiftDerivedRecord>, SiftError> {
-        let (job, spec, base) = (self.job, self.job.cubes.spec, self.job.cubes.base);
-        let (index, part, desc) = (job.cubes.index, ptr::from_ref(job.part), job.cubes.part);
-        let ngranules = desc.ngranules;
-        // SAFETY: the caller upholds the same contract.
-        let (remap, matches_plan) = guard(|| unsafe {
-            let remap = (*(*base.store).host).build_col_remap.map_or(ptr::null(), |remap| {
-                remap(base.store.cast_const().cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast())
-            });
-            let matches =
-                |stored: &StoredList<'_>| sift_derived_list_matches_plan(stored.list, &spec.plan, spec.plan.ncols);
-            (remap, self.stored.iter().all(matches))
-        })?;
-        if !remap.is_null() || !matches_plan || !spec.image_leaves.is_null() {
-            return Ok(None);
-        }
-        let parts = &*cx.alloc_slice(&self.stored.iter().map(|stored| stored.part).collect::<Vec<_>>())?;
-        // SAFETY: as above.
-        let mut inputs = MergeInputs::of_open(cx, index, spec, parts)?;
-        let has_dicts = !spec.dict_leaves.is_null();
-        let base_dicts = has_dicts && self.stored[0].has_base_dicts();
-        if has_dicts && !(base_dicts && inputs.take_base_dicts(job, |at| self.stored[at].source)?) {
-            return Ok(None);
-        }
-        let has_codes_to_map = |(at, stored): (usize, &StoredList<'_>)| {
-            // SAFETY: an open list has its summaries.
-            inputs.maps_of(at).iter().any(|codes| !codes.is_null())
-                && has_dict_distinct(unsafe { &*stored.cubes() }, spec)
-        };
-        if self.stored.iter().enumerate().any(has_codes_to_map) {
-            return Ok(None);
-        }
-        // SAFETY: as above.
         unsafe {
+            let (job, spec, base) = (self.job, self.job.cubes.spec, self.job.cubes.base);
+            let (index, part, desc) = (job.cubes.index, ptr::from_ref(job.part), job.cubes.part);
+            let ngranules = desc.ngranules;
+            let (remap, matches_plan) = guard(|| {
+                let remap = (*(*base.store).host).build_col_remap.map_or(ptr::null(), |remap| {
+                    remap(base.store.cast_const().cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast())
+                });
+                let matches =
+                    |stored: &StoredList<'_>| sift_derived_list_matches_plan(stored.list, &spec.plan, spec.plan.ncols);
+                (remap, self.stored.iter().all(matches))
+            })?;
+            if !remap.is_null() || !matches_plan || !spec.image_leaves.is_null() {
+                return Ok(None);
+            }
+            let parts = &*cx.alloc_slice(&self.stored.iter().map(|stored| stored.part).collect::<Vec<_>>())?;
+            let mut inputs = MergeInputs::of_open(cx, index, spec, parts)?;
+            let has_dicts = !spec.dict_leaves.is_null();
+            let base_dicts = has_dicts && self.stored[0].has_base_dicts();
+            if has_dicts && !(base_dicts && inputs.take_base_dicts(job, |at| self.stored[at].source)?) {
+                return Ok(None);
+            }
+            let has_codes_to_map = |(at, stored): (usize, &StoredList<'_>)| {
+                inputs.maps_of(at).iter().any(|codes| !codes.is_null()) && has_dict_distinct(&*stored.cubes(), spec)
+            };
+            if self.stored.iter().enumerate().any(has_codes_to_map) {
+                return Ok(None);
+            }
             let sections = self.sections(cx)?;
             let list = guard(|| {
                 let (source, view) = (&spec.lookup, build.lookup_view);

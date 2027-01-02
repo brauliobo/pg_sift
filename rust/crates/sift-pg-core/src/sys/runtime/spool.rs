@@ -218,61 +218,59 @@ pub fn spool_read_try(sp: &mut CSiftSpool<'_>, dst: &mut [u8]) -> Result<(), Sif
     read_or_skip(sp, dst.len(), Some(dst))
 }
 fn read_or_skip(sp: &mut CSiftSpool<'_>, len: usize, mut dst: Option<&mut [u8]>) -> Result<(), SiftError> {
-    let plan = plan_spool_read(sp.pos, len, sp.sref.len, sp.sref.mem, !sp.buf.is_null());
-    if !plan.ok {
-        let mut fmt = StackFmt::<256>::new();
-        let _ = write!(fmt, "sift: a spool of {} bytes read to {}", sp.sref.len, sp.pos.wrapping_add(len as u64));
-        return Err(SiftError::invariant(fmt.as_str()));
-    }
-    let mut read = 0usize;
-    if plan.buf_len > 0 {
-        if let Some(dst) = dst.as_deref_mut() {
-            // SAFETY: the plan keeps the range inside the local buffer.
-            unsafe {
-                sift_pg_base::guard::copy_opt(sp.buf.add(plan.buf_off), dst[..plan.buf_len].as_mut_ptr(), plan.buf_len)
-            };
+    unsafe {
+        let plan = plan_spool_read(sp.pos, len, sp.sref.len, sp.sref.mem, !sp.buf.is_null());
+        if !plan.ok {
+            let mut fmt = StackFmt::<256>::new();
+            let _ = write!(fmt, "sift: a spool of {} bytes read to {}", sp.sref.len, sp.pos.wrapping_add(len as u64));
+            return Err(SiftError::invariant(fmt.as_str()));
         }
-        sp.pos += plan.buf_len as u64;
-        read += plan.buf_len;
-    }
-    let mut arena_len = plan.arena_len;
-    if arena_len > 0 {
-        let arena = sp.open_arena()?;
-        if sp.block == 0 {
-            sp.block = sp.sref.first;
-            for _ in 0..sp.pos as usize / SPOOL_BLOCK_DATA {
-                sp.block = arena.next_of(sp.block);
-            }
-        }
-        while arena_len > 0 {
-            let off = (sp.pos as usize) % SPOOL_BLOCK_DATA;
-            let n = arena_len.min(SPOOL_BLOCK_DATA - off);
-            let block = arena.block(sp.block);
+        let mut read = 0usize;
+        if plan.buf_len > 0 {
             if let Some(dst) = dst.as_deref_mut() {
-                // SAFETY: the owner wrote these bytes of the block before it exported the spool.
-                let src = unsafe { sift_pg_base::guard::opt_slice(block.data.get().cast::<u8>().add(off), n) };
-                dst[read..read + n].copy_from_slice(src);
+                sift_pg_base::guard::copy_opt(sp.buf.add(plan.buf_off), dst[..plan.buf_len].as_mut_ptr(), plan.buf_len);
             }
-            sp.pos += n as u64;
-            read += n;
-            arena_len -= n;
-            if off + n == SPOOL_BLOCK_DATA {
-                sp.block = arena.next_of(sp.block);
+            sp.pos += plan.buf_len as u64;
+            read += plan.buf_len;
+        }
+        let mut arena_len = plan.arena_len;
+        if arena_len > 0 {
+            let arena = sp.open_arena()?;
+            if sp.block == 0 {
+                sp.block = sp.sref.first;
+                for _ in 0..sp.pos as usize / SPOOL_BLOCK_DATA {
+                    sp.block = arena.next_of(sp.block);
+                }
+            }
+            while arena_len > 0 {
+                let off = (sp.pos as usize) % SPOOL_BLOCK_DATA;
+                let n = arena_len.min(SPOOL_BLOCK_DATA - off);
+                let block = arena.block(sp.block);
+                if let Some(dst) = dst.as_deref_mut() {
+                    let src = sift_pg_base::guard::opt_slice(block.data.get().cast::<u8>().add(off), n);
+                    dst[read..read + n].copy_from_slice(src);
+                }
+                sp.pos += n as u64;
+                read += n;
+                arena_len -= n;
+                if off + n == SPOOL_BLOCK_DATA {
+                    sp.block = arena.next_of(sp.block);
+                }
             }
         }
-    }
-    if plan.file_len > 0 {
-        if let Some(dst) = dst {
-            if sp.file_at_end {
-                sp.seek_file(sp.pos - sp.sref.mem, false)?;
+        if plan.file_len > 0 {
+            if let Some(dst) = dst {
+                if sp.file_at_end {
+                    sp.seek_file(sp.pos - sp.sref.mem, false)?;
+                }
+                sp.open_file()?.read(&mut dst[read..read + plan.file_len])?;
+            } else {
+                sp.seek_file(sp.pos - sp.sref.mem + plan.file_len as u64, false)?;
             }
-            sp.open_file()?.read(&mut dst[read..read + plan.file_len])?;
-        } else {
-            sp.seek_file(sp.pos - sp.sref.mem + plan.file_len as u64, false)?;
+            sp.pos += plan.file_len as u64;
         }
-        sp.pos += plan.file_len as u64;
+        Ok(())
     }
-    Ok(())
 }
 pub extern "C" fn sift_spool_arena_size(budget: usize) -> usize {
     spool_arena_size(sift_util_spool_arena_data_off(), budget)
@@ -462,24 +460,22 @@ pub unsafe extern "C" fn sift_spool_delete(
     }
 }
 pub fn spool_write_try(sp: &mut CSiftSpool<'_>, src: &[u8]) -> Result<(), SiftError> {
-    let len = src.len();
-    if len == 0 {
-        return Ok(());
-    }
-    let mut mem = 0usize;
-    if sp.file().is_none() {
-        if let Some(arena) = sp.arena {
-            mem = arena.write(sp, src);
-        } else {
-            // SAFETY: a spool's pool outlives the spool.
-            let (has_pool, pool_budget, pool_used) = match unsafe { sp.pool.as_ref() } {
-                None => (false, 0, 0),
-                Some(p) => (true, p.budget, p.used),
-            };
-            let plan = plan_local_write(sp.max, sp.cap, has_pool, pool_budget, pool_used, sp.sref.mem, len);
-            mem = plan.to_mem;
-            // SAFETY: the buffer belongs to the spool's context and holds `cap` bytes.
-            unsafe {
+    unsafe {
+        let len = src.len();
+        if len == 0 {
+            return Ok(());
+        }
+        let mut mem = 0usize;
+        if sp.file().is_none() {
+            if let Some(arena) = sp.arena {
+                mem = arena.write(sp, src);
+            } else {
+                let (has_pool, pool_budget, pool_used) = match sp.pool.as_ref() {
+                    None => (false, 0, 0),
+                    Some(p) => (true, p.budget, p.used),
+                };
+                let plan = plan_local_write(sp.max, sp.cap, has_pool, pool_budget, pool_used, sp.sref.mem, len);
+                mem = plan.to_mem;
                 if plan.grow_cap > 0 {
                     let mut eb = SiftErrBuf::default();
                     let buf = if sp.buf.is_null() {
@@ -499,27 +495,26 @@ pub fn spool_write_try(sp: &mut CSiftSpool<'_>, src: &[u8]) -> Result<(), SiftEr
                 }
             }
         }
-    }
-    if mem < len {
-        let rest = &src[mem..];
-        if sp.file().is_none() {
-            match NonNull::new(sp.fs) {
-                None => sp.file = Some(SpillFile::for_query()?),
-                Some(fs) => {
-                    // SAFETY: a shared spool's file set outlives the spool.
-                    let set = unsafe { FileSetRef::from_raw(fs) };
-                    let name = file_name(unsafe { cstr_bytes_with_nul(sp.name) });
-                    sp.shared = Some(SharedSpill::create_in(set, name)?);
+        if mem < len {
+            let rest = &src[mem..];
+            if sp.file().is_none() {
+                match NonNull::new(sp.fs) {
+                    None => sp.file = Some(SpillFile::for_query()?),
+                    Some(fs) => {
+                        let set = FileSetRef::from_raw(fs);
+                        let name = file_name(cstr_bytes_with_nul(sp.name));
+                        sp.shared = Some(SharedSpill::create_in(set, name)?);
+                    }
                 }
+                sp.file_at_end = true;
+            } else if !sp.file_at_end {
+                sp.seek_file(sp.sref.len - sp.sref.mem, true)?;
             }
-            sp.file_at_end = true;
-        } else if !sp.file_at_end {
-            sp.seek_file(sp.sref.len - sp.sref.mem, true)?;
+            sp.open_file()?.write(rest)?;
         }
-        sp.open_file()?.write(rest)?;
+        sp.sref.len += len as u64;
+        Ok(())
     }
-    sp.sref.len += len as u64;
-    Ok(())
 }
 pub unsafe extern "C" fn sift_spool_write(sp: *mut SiftSpool, data: *const u8, len: usize) {
     unsafe {

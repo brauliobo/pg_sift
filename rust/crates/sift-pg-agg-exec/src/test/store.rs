@@ -419,62 +419,62 @@ fn filter_ids(
     nrows: u64,
     id_att: i32,
 ) -> TestResult<Vec<u64>> {
-    use crate::abi::pg_leaves::c_try;
-    use crate::vexpr::dkey::sift_vexpr_ctx_new;
-    use crate::vexpr::eval::CSiftVexprMaskIn;
-    use sift_abi::agg::SVEC_DATUM;
-    use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-    let ctx = unsafe { c_try(|| sift_vexpr_ctx_new(tcx.cast())) }?;
-    let cols = &input.col[..input.ncols as usize];
-    let masks = &input.mask[..input.nmasks as usize];
-    let mut vecs = Vec::with_capacity(cols.len());
-    for col in cols {
-        let data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true)?.cast();
-        let valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true)?.cast();
-        let mut v = {
-            CSiftVec::from_parts(CSiftVecParts {
-                data,
-                valid,
-                r#type: col.r#type,
-                scale: col.scale,
-                ..CSiftVec::empty_typed(col.r#type).parts()
-            })
-        }?;
-        if col.r#type == SVEC_DATUM {
-            v.typid = col.typid;
-            v.typlen = -1;
-            v.typbyval = false;
+    unsafe {
+        use crate::abi::pg_leaves::c_try;
+        use crate::vexpr::dkey::sift_vexpr_ctx_new;
+        use crate::vexpr::eval::CSiftVexprMaskIn;
+        use sift_abi::agg::SVEC_DATUM;
+        use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
+        let ctx = c_try(|| sift_vexpr_ctx_new(tcx.cast()))?;
+        let cols = &input.col[..input.ncols as usize];
+        let masks = &input.mask[..input.nmasks as usize];
+        let mut vecs = Vec::with_capacity(cols.len());
+        for col in cols {
+            let data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true)?.cast();
+            let valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true)?.cast();
+            let mut v = {
+                CSiftVec::from_parts(CSiftVecParts {
+                    data,
+                    valid,
+                    r#type: col.r#type,
+                    scale: col.scale,
+                    ..CSiftVec::empty_typed(col.r#type).parts()
+                })
+            }?;
+            if col.r#type == SVEC_DATUM {
+                v.typid = col.typid;
+                v.typlen = -1;
+                v.typbyval = false;
+            }
+            vecs.push(v);
         }
-        vecs.push(v);
-    }
-    let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
-    let rows = unsafe {
-        crate::guard::opt_slice(rows_ptr.cast::<*mut sift_pg_base::sys::pg::HeapTupleData>(), nrows as usize)
-    };
-    let mut ids = Vec::new();
-    for chunk in rows.chunks(VEC_LEN) {
-        let attr = |row: *mut sift_pg_base::sys::pg::HeapTupleData, key: i16| unsafe {
-            check_attribute(&*row, input.keys[key as usize - 1].into(), &*desc)
-        };
-        for (v, col) in vecs.iter_mut().zip(cols) {
-            let valid = unsafe {
-                *v = CSiftVec::from_parts(CSiftVecParts { len: chunk.len() as u16, ..v.parts() })?;
-                crate::guard::opt_slice_mut(v.valid_mut_ptr(), VEC_WORDS)
+        let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
+        let rows =
+            crate::guard::opt_slice(rows_ptr.cast::<*mut sift_pg_base::sys::pg::HeapTupleData>(), nrows as usize);
+        let mut ids = Vec::new();
+        for chunk in rows.chunks(VEC_LEN) {
+            let attr = |row: *mut sift_pg_base::sys::pg::HeapTupleData, key: i16| {
+                check_attribute(&*row, input.keys[key as usize - 1].into(), &*desc)
             };
-            valid.fill(0);
-            for (r, &row) in chunk.iter().enumerate() {
-                let Some(d) = attr(row, col.attno)? else {
-                    continue;
+            for (v, col) in vecs.iter_mut().zip(cols) {
+                let valid = {
+                    *v = CSiftVec::from_parts(CSiftVecParts { len: chunk.len() as u16, ..v.parts() })?;
+                    crate::guard::opt_slice_mut(v.valid_mut_ptr(), VEC_WORDS)
                 };
-                valid[r / 64] |= 1 << (r % 64);
-                let value = match col.r#type {
-                    SVEC_F64 if col.typid == FLOAT4OID => crate::host::sift_f4_datum_wide(d as usize).to_bits(),
-                    SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())?
-                        .ok_or_else(|| pg_raise(0, "invalid scaled numeric"))? as u64,
-                    _ if col.typid == INT2OID => d as i16 as u64,
-                    _ => d,
-                };
-                unsafe {
+                valid.fill(0);
+                for (r, &row) in chunk.iter().enumerate() {
+                    let Some(d) = attr(row, col.attno)? else {
+                        continue;
+                    };
+                    valid[r / 64] |= 1 << (r % 64);
+                    let value = match col.r#type {
+                        SVEC_F64 if col.typid == FLOAT4OID => crate::host::sift_f4_datum_wide(d as usize).to_bits(),
+                        SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())?
+                            .ok_or_else(|| pg_raise(0, "invalid scaled numeric"))?
+                            as u64,
+                        _ if col.typid == INT2OID => d as i16 as u64,
+                        _ => d,
+                    };
                     if col.r#type == SVEC_I32 {
                         core::ptr::write_unaligned(v.data_mut_ptr().cast::<i32>().add(r), value as i32);
                     } else {
@@ -482,27 +482,27 @@ fn filter_ids(
                     }
                 }
             }
-        }
-        for ((bits, valid), m) in bools.iter_mut().zip(masks) {
-            bits.fill(0);
-            valid.fill(0);
-            for (r, &row) in chunk.iter().enumerate() {
-                if let Some(d) = attr(row, m.attno)? {
-                    valid[r / 64] |= 1 << (r % 64);
-                    if d != 0 {
-                        bits[r / 64] |= 1 << (r % 64);
+            for ((bits, valid), m) in bools.iter_mut().zip(masks) {
+                bits.fill(0);
+                valid.fill(0);
+                for (r, &row) in chunk.iter().enumerate() {
+                    if let Some(d) = attr(row, m.attno)? {
+                        valid[r / 64] |= 1 << (r % 64);
+                        if d != 0 {
+                            bits[r / 64] |= 1 << (r % 64);
+                        }
                     }
                 }
             }
-        }
-        let mb: Vec<_> =
-            bools.iter().map(|(bits, valid)| CSiftVexprMaskIn { bits: bits.as_ptr(), valid: valid.as_ptr() }).collect();
-        let mut batch: CStoreBatch = FromZeros::new_zeroed();
-        batch.n = chunk.len() as u16;
-        batch.col = vecs.as_ptr();
-        batch.masks = mb.as_ptr().cast();
-        let mut selected = [0u64; VEC_WORDS];
-        unsafe {
+            let mb: Vec<_> = bools
+                .iter()
+                .map(|(bits, valid)| CSiftVexprMaskIn { bits: bits.as_ptr(), valid: valid.as_ptr() })
+                .collect();
+            let mut batch: CStoreBatch = FromZeros::new_zeroed();
+            batch.n = chunk.len() as u16;
+            batch.col = vecs.as_ptr();
+            batch.masks = mb.as_ptr().cast();
+            let mut selected = [0u64; VEC_WORDS];
             c_try(|| {
                 crate::host::sift_agg_vexpr_filter(
                     ctx.cast(),
@@ -510,38 +510,39 @@ fn filter_ids(
                     (&raw const batch).cast(),
                     selected.as_mut_ptr(),
                 )
-            })
-        }?;
-        for (r, &row) in chunk.iter().enumerate() {
-            if selected[r / 64] & (1 << (r % 64)) != 0 {
-                ids.extend(unsafe { check_attribute(&*row, id_att, &*desc)? });
+            })?;
+            for (r, &row) in chunk.iter().enumerate() {
+                if selected[r / 64] & (1 << (r % 64)) != 0 {
+                    ids.extend(check_attribute(&*row, id_att, &*desc)?);
+                }
             }
         }
+        Ok(ids)
     }
-    Ok(ids)
 }
 pub fn run_agg_filter(fcinfo: &sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
-    let indexoid = fc_oid(fcinfo, 0)?;
-    let where_s = fc_string(fcinfo, 1)?;
-    let (p_val, p_null, _) = fc_arg(fcinfo, 2)?;
-    let cs = CString::new(where_s).unwrap_or_default();
-    let in_buf = pg_palloc_aligned(10_632, 8, true)?;
-    let prog_buf = pg_palloc_aligned(41_616, 8, true)?;
-    let (id_att, ok) =
-        unsafe { check_filter(indexoid, &cs, p_val, p_null, &mut *in_buf.cast(), &mut *prog_buf.cast())? };
-    if !ok {
-        return Ok((0, true));
+    unsafe {
+        let indexoid = fc_oid(fcinfo, 0)?;
+        let where_s = fc_string(fcinfo, 1)?;
+        let (p_val, p_null, _) = fc_arg(fcinfo, 2)?;
+        let cs = CString::new(where_s).unwrap_or_default();
+        let in_buf = pg_palloc_aligned(10_632, 8, true)?;
+        let prog_buf = pg_palloc_aligned(41_616, 8, true)?;
+        let (id_att, ok) = check_filter(indexoid, &cs, p_val, p_null, &mut *in_buf.cast(), &mut *prog_buf.cast())?;
+        if !ok {
+            return Ok((0, true));
+        }
+        let _estate_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
+        let (estate, _old_cx) = check_estate()?;
+        let mut keys = [0i16; 32];
+        let tcx = check_mcxt_create()?;
+        let (desc, rows, nrows) = check_rows(indexoid, &*tcx, &*estate, &mut keys)?;
+        let ids = filter_ids(&*in_buf.cast(), prog_buf, tcx, desc, rows, nrows, id_att)?;
+        check_mcxt_delete(&*tcx)?;
+        drop(_estate_mcxt);
+        check_free_estate(&*estate)?;
+        Ok((make_i64_array(&ids)?, false))
     }
-    let _estate_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut()) };
-    let (estate, _old_cx) = check_estate()?;
-    let mut keys = [0i16; 32];
-    let tcx = check_mcxt_create()?;
-    let (desc, rows, nrows) = unsafe { check_rows(indexoid, &*tcx, &*estate, &mut keys)? };
-    let ids = filter_ids(unsafe { &*in_buf.cast() }, prog_buf, tcx, desc, rows, nrows, id_att)?;
-    unsafe { check_mcxt_delete(&*tcx)? };
-    drop(_estate_mcxt);
-    unsafe { check_free_estate(&*estate)? };
-    Ok((make_i64_array(&ids)?, false))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f64_order(value: f64) -> i64 {

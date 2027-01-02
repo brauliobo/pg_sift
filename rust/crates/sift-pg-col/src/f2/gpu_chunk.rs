@@ -133,51 +133,51 @@ pub(crate) fn read_chunk<'a>(
     kind: u32,
     zone: &CZone,
 ) -> Result<StoredChunk<'a>, &'static str> {
-    let (chunk, bytes) = stored(view, phys as usize + 1).ok_or("the column is not in the granule")?;
-    // SAFETY: as above.
-    let nrows = u32::from(unsafe { (*view.hdr).nrows });
-    let (enc, is_text) = (u32::from(chunk.enc & SIFT_ENC_MASK), kind == SIFT_CELL_STR);
-    let has_dictionary = chunk.enc & SIFT_ENC_PART_DICT != 0;
-    if chunk.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS) != 0
-        || chunk.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED) != 0
-        || (!is_text && has_dictionary)
-    {
-        return Err("a chunk holds exceptions, elements or a dictionary of strings");
-    }
-    if is_text && !(enc == SIFT_VK_ENC_DICT_CODE && has_dictionary) {
-        return Err("a string chunk is not coded by the dictionary of its part");
-    }
-    if !is_decoded(enc) {
-        return Err("a chunk has an encoding the device does not decode");
-    }
-    if enc == SIFT_VK_ENC_ALP && zone.flags & SIFT_ZONE_HAS_NAN != 0 {
-        return Err("a float chunk may hold NaNs apart from its keys, which the device does not patch in");
-    }
-    let nulls = null_flags(&chunk);
-    let is_null = nulls & SIFT_VK_CF_ALL_NULL != 0;
-    let (vlen, nnonnull) = match nulls {
-        SIFT_VK_CF_ALL_NULL => (0, 0),
-        SIFT_VK_CF_ALL_VALID => (0, nrows),
-        // SAFETY: the reference is one of the granule, which has this many rows.
-        _ => (unsafe { sift_chunk_validity_len(&chunk, nrows as i32) }, chunk.nnonnull),
-    };
-    let (flags, rawlen, bytes) = if chunk.flags & SIFT_CHUNK_COMPRESSED != 0 {
-        if bytes.len() < 8 {
-            return Err("a wrapped chunk is shorter than its header");
+    unsafe {
+        let (chunk, bytes) = stored(view, phys as usize + 1).ok_or("the column is not in the granule")?;
+        let nrows = u32::from({ (*view.hdr).nrows });
+        let (enc, is_text) = (u32::from(chunk.enc & SIFT_ENC_MASK), kind == SIFT_CELL_STR);
+        let has_dictionary = chunk.enc & SIFT_ENC_PART_DICT != 0;
+        if chunk.flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS) != 0
+            || chunk.enc & (SIFT_ENC_KEY_ANY | SIFT_ENC_FRAMED) != 0
+            || (!is_text && has_dictionary)
+        {
+            return Err("a chunk holds exceptions, elements or a dictionary of strings");
         }
-        if u32_at(bytes, 0) != u32::from(SIFT_CC_ALG_LZ4) {
-            return Err("a chunk is wrapped in zstd, which the device does not unwrap");
+        if is_text && !(enc == SIFT_VK_ENC_DICT_CODE && has_dictionary) {
+            return Err("a string chunk is not coded by the dictionary of its part");
         }
-        (nulls | SIFT_VK_CF_LZ4, u32_at(bytes, 4), Cow::Borrowed(bytes))
-    } else {
-        let body = vlen as usize + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };
-        let bytes = if !is_null && has_blob(enc) { readable(bytes, body)? } else { Cow::Borrowed(bytes) };
-        (nulls, bytes.len() as u32, bytes)
-    };
-    let field = if is_null { Some((0, 0)) } else { width_and_base(zone, kind) };
-    let (w, base) = field.ok_or("the zone of a column holds no range of its values")?;
-    let form = Chunk { key, bytes: None, enc, flags, nrows, nnonnull, vlen, rawlen, w, base };
-    Ok(StoredChunk { form, bytes: Some(bytes) })
+        if !is_decoded(enc) {
+            return Err("a chunk has an encoding the device does not decode");
+        }
+        if enc == SIFT_VK_ENC_ALP && zone.flags & SIFT_ZONE_HAS_NAN != 0 {
+            return Err("a float chunk may hold NaNs apart from its keys, which the device does not patch in");
+        }
+        let nulls = null_flags(&chunk);
+        let is_null = nulls & SIFT_VK_CF_ALL_NULL != 0;
+        let (vlen, nnonnull) = match nulls {
+            SIFT_VK_CF_ALL_NULL => (0, 0),
+            SIFT_VK_CF_ALL_VALID => (0, nrows),
+            _ => (sift_chunk_validity_len(&chunk, nrows as i32), chunk.nnonnull),
+        };
+        let (flags, rawlen, bytes) = if chunk.flags & SIFT_CHUNK_COMPRESSED != 0 {
+            if bytes.len() < 8 {
+                return Err("a wrapped chunk is shorter than its header");
+            }
+            if u32_at(bytes, 0) != u32::from(SIFT_CC_ALG_LZ4) {
+                return Err("a chunk is wrapped in zstd, which the device does not unwrap");
+            }
+            (nulls | SIFT_VK_CF_LZ4, u32_at(bytes, 4), Cow::Borrowed(bytes))
+        } else {
+            let body = vlen as usize + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };
+            let bytes = if !is_null && has_blob(enc) { readable(bytes, body)? } else { Cow::Borrowed(bytes) };
+            (nulls, bytes.len() as u32, bytes)
+        };
+        let field = if is_null { Some((0, 0)) } else { width_and_base(zone, kind) };
+        let (w, base) = field.ok_or("the zone of a column holds no range of its values")?;
+        let form = Chunk { key, bytes: None, enc, flags, nrows, nnonnull, vlen, rawlen, w, base };
+        Ok(StoredChunk { form, bytes: Some(bytes) })
+    }
 }
 
 /// Whether the device decodes the numbers of such a column.

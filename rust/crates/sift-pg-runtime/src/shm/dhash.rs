@@ -213,22 +213,20 @@ impl<'a> Nodes<'a> {
         (key, hash, refs): (&[u8], u64, u32),
         fill: impl FnOnce(&[Cell<u8>]),
     ) -> Option<DHashEntry<'a>> {
-        let at = self.alloc(self.layout.node_bytes())?;
-        // SAFETY: the new allocation has room for the node and the key, and nobody else knows it.
-        let start = self.address(at);
-        let node = DHashNode { at, next: Link(Cell::new(INVALID_DSA_POINTER)), hash, refs: AtomicU32::new(refs) };
-        // SAFETY: as above.
         unsafe {
+            let at = self.alloc(self.layout.node_bytes())?;
+            let start = self.address(at);
+            let node = DHashNode { at, next: Link(Cell::new(INVALID_DSA_POINTER)), hash, refs: AtomicU32::new(refs) };
             start.cast::<DHashNode>().write(node);
             opt_slice_mut(start.wrapping_add(self.layout.key_off()), self.layout.key_size).copy_from_slice(key);
+
+            let entry = DHashEntry { node: &*start.cast(), start };
+            fill(self.value(&entry));
+            let bucket = &self.buckets(shard)[dhash_bucket_idx(hash, shard.nbuckets)];
+            entry.node.next.0.set(bucket.0.replace(at));
+            shard.entries += 1;
+            Some(entry)
         }
-        // SAFETY: the node was just written.
-        let entry = DHashEntry { node: unsafe { &*start.cast() }, start };
-        fill(self.value(&entry));
-        let bucket = &self.buckets(shard)[dhash_bucket_idx(hash, shard.nbuckets)];
-        entry.node.next.0.set(bucket.0.replace(at));
-        shard.entries += 1;
-        Some(entry)
     }
 
     /// Takes an entry out of the table. Its memory stays while a process has it pinned.

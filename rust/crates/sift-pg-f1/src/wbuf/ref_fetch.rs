@@ -42,33 +42,34 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
             sift_r3_si_init(sift_pg_base::pg::context(cx), &mut r.refpay)?;
         }
         string_info::reset((&raw mut r.refpay).cast());
+
+        ref_collect(r, from)?;
+        let idx_ptr = r.index;
+        let index = idx_ptr.as_ref();
+        let seg_gen = r.entry.r#gen;
+        wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
+        let mut ord = ref_missing(&r.ref_rows);
+        if !ord.is_empty() {
+            let (state, slot) = wbuf_arena_rebuild_enter_impl(index, seg_gen)?;
+            let mut rebuilt = ord.len() as u64;
+            let res = (|| -> Result<(), SiftError> {
+                ref_rebuild_gate_try()?;
+                if state != ARENA_REBUILD_NO_SLOT {
+                    wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
+                    ord = ref_missing(&r.ref_rows);
+                    rebuilt = ord.len() as u64;
+                }
+                if !ord.is_empty() {
+                    ref_fetch_try(index, seg_gen, &mut r.ref_rows, &ord, &mut r.refpay)?;
+                }
+                Ok(())
+            })();
+            wbuf_arena_rebuild_exit_impl(slot, rebuilt);
+            res?;
+        }
+        r.refready = true;
+        Ok(())
     }
-    ref_collect(r, from)?;
-    let idx_ptr = r.index;
-    let index = unsafe { idx_ptr.as_ref() };
-    let seg_gen = r.entry.r#gen;
-    wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
-    let mut ord = ref_missing(&r.ref_rows);
-    if !ord.is_empty() {
-        let (state, slot) = wbuf_arena_rebuild_enter_impl(index, seg_gen)?;
-        let mut rebuilt = ord.len() as u64;
-        let res = (|| -> Result<(), SiftError> {
-            ref_rebuild_gate_try()?;
-            if state != ARENA_REBUILD_NO_SLOT {
-                wbuf_arena_read_impl(index, seg_gen, &mut r.ref_rows, &mut r.refpay)?;
-                ord = ref_missing(&r.ref_rows);
-                rebuilt = ord.len() as u64;
-            }
-            if !ord.is_empty() {
-                ref_fetch_try(index, seg_gen, &mut r.ref_rows, &ord, &mut r.refpay)?;
-            }
-            Ok(())
-        })();
-        wbuf_arena_rebuild_exit_impl(slot, rebuilt);
-        res?;
-    }
-    r.refready = true;
-    Ok(())
 }
 pub(crate) fn wbuf_ref_values_impl(r: &mut SiftCWbufReaderC, pos: usize) -> Result<Option<Range<usize>>, SiftError> {
     if !r.refready {

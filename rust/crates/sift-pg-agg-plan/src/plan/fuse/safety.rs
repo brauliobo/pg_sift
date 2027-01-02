@@ -259,56 +259,57 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         })
     }
     fn spec_cols(&mut self, rcol_only: bool) -> Result<Vec<FuseColIr>, SiftError> {
-        let s = self.spec()?;
-        let mut out = Vec::new();
-        if rcol_only {
-            if !s.ext.is_null() {
-                let x = unsafe { &*s.ext };
-                for c in 0..x.nrcol.clamp(0, 16) as usize {
-                    out.push(col_from_c(&x.rcol[c]));
+        unsafe {
+            let s = self.spec()?;
+            let mut out = Vec::new();
+            if rcol_only {
+                if !s.ext.is_null() {
+                    let x = &*s.ext;
+                    for c in 0..x.nrcol.clamp(0, 16) as usize {
+                        out.push(col_from_c(&x.rcol[c]));
+                    }
                 }
+                return Ok(out);
             }
-            return Ok(out);
-        }
-        visit_spec_base_cols(s, |c| out.push(col_from_c(c)));
-        for k in 0..s.nderive.clamp(0, 64) as usize {
-            let d = &s.derive[k];
-            if d.kind == FS_SVD_PG_EXPR {
-                let mut pg_cols = [CSiftAggCol {
-                    attno: 0,
-                    typid: 0,
-                    scale: 0,
-                    jleaf: 0,
-                    jmember: 0,
-                    jtype: false,
-                    jsonb_cast: false,
-                    jint: false,
-                    src: 0,
-                    dim: 0,
-                    slot: 0,
-                    derive: 0,
-                    collid: 0,
-                }; 32];
-                let mut range = [k as i64, 32];
-                unsafe {
+            visit_spec_base_cols(s, |c| out.push(col_from_c(c)));
+            for k in 0..s.nderive.clamp(0, 64) as usize {
+                let d = &s.derive[k];
+                if d.kind == FS_SVD_PG_EXPR {
+                    let mut pg_cols = [CSiftAggCol {
+                        attno: 0,
+                        typid: 0,
+                        scale: 0,
+                        jleaf: 0,
+                        jmember: 0,
+                        jtype: false,
+                        jsonb_cast: false,
+                        jint: false,
+                        src: 0,
+                        dim: 0,
+                        slot: 0,
+                        derive: 0,
+                        collid: 0,
+                    }; 32];
+                    let mut range = [k as i64, 32];
                     sift_pg_base::host_result!(api::sift_fuse_derived(
                         self.ctx,
                         &mut pg_cols.as_mut_ptr().cast_const().cast(),
                         range.as_mut_ptr(),
                     ))?;
-                }
-                let [count, _] = range;
-                for c in &pg_cols[..count.clamp(0, 32) as usize] {
-                    out.push(col_from_c(c));
-                }
-            } else {
-                out.push(col_from_c(&d.src));
-                for c in 0..d.ncond.clamp(0, 4) as usize {
-                    out.push(col_from_c(&d.cond[c]));
+
+                    let [count, _] = range;
+                    for c in &pg_cols[..count.clamp(0, 32) as usize] {
+                        out.push(col_from_c(c));
+                    }
+                } else {
+                    out.push(col_from_c(&d.src));
+                    for c in 0..d.ncond.clamp(0, 4) as usize {
+                        out.push(col_from_c(&d.cond[c]));
+                    }
                 }
             }
+            Ok(out)
         }
-        Ok(out)
     }
     fn spec_aggs(&mut self) -> Result<Vec<FuseAggIr>, SiftError> {
         let s = self.spec()?;

@@ -68,26 +68,18 @@ fn probe_leg(
     val: i64,
     snapshot: Option<&HostSnap>,
 ) -> Result<bool, SiftError> {
-    let (ok, rel, idx, mtype, ktype) = if leg_idx == 0 {
-        (p.leg0_ok, p.leg0_rel, p.leg0_idx, p.l0_mtype, p.l0_ktype)
-    } else {
-        (p.leg1_ok, p.leg1_rel, p.leg1_idx, p.l1_vtype, p.l1_ktype)
-    };
-    if !ok {
-        return Ok(false);
+    unsafe {
+        let (ok, rel, idx, mtype, ktype) = if leg_idx == 0 {
+            (p.leg0_ok, p.leg0_rel, p.leg0_idx, p.l0_mtype, p.l0_ktype)
+        } else {
+            (p.leg1_ok, p.leg1_rel, p.leg1_idx, p.l1_vtype, p.l1_ktype)
+        };
+        if !ok {
+            return Ok(false);
+        }
+        let leg = &p.legs[leg_idx];
+        union_probe_pair(&*rel, idx.as_ref(), leg.member, val, mtype, leg.key, p.target_key, ktype, snapshot)
     }
-    let leg = &p.legs[leg_idx];
-    union_probe_pair(
-        unsafe { &*rel },
-        unsafe { idx.as_ref() },
-        leg.member,
-        val,
-        mtype,
-        leg.key,
-        p.target_key,
-        ktype,
-        snapshot,
-    )
 }
 
 /// Whether `via_key` of the second path belongs to the key of the scope.

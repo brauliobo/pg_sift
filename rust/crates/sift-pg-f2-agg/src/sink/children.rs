@@ -96,29 +96,27 @@ impl Pull {
     }
 
     fn decode_child_codes(&mut self, g: usize, c: usize) -> Result<bool, SiftError> {
-        let leaf = self.groups[g].spec.child[c].leaf;
-        if !self.child_can_dict(leaf) {
-            return Ok(false);
-        }
-        let n = self.groups[g].n_elems;
-        let every = self.groups[g].every_elem;
-        let runs_ptr = self.groups[g].runs;
-        let nruns = self.groups[g].nruns;
-        let mut run_elems = 0u32;
-        if !every {
-            // SAFETY: `runs_ptr` holds `nruns` `[u32; 2]` pairs.
-            for &run in unsafe { opt_slice(runs_ptr, nruns) } {
-                run_elems = run_elems.saturating_add(run[1].saturating_sub(run[0]));
-            }
-        }
-        let code_bytes = ((n as usize) * size_of::<u32>()).max(1) + VEC_PAD;
-        let codes = self.gran_cx.alloc_aligned(code_bytes, VEC_ALIGN, true)?.cast::<u32>();
-        let dict = self.gran_cx.alloc_zeroed::<CSiftGranuleDict>(1)?;
-        let vwords = (n as usize).div_ceil(64) + 1;
-        let valid = self.gran_cx.alloc_zeroed::<u64>(vwords)?;
-        let gcx_gen = self.granule.gcx_gen;
-        // SAFETY: `granule.view` is open and `codes`, `valid`, `dict` are freshly allocated in `gran_cx`.
         unsafe {
+            let leaf = self.groups[g].spec.child[c].leaf;
+            if !self.child_can_dict(leaf) {
+                return Ok(false);
+            }
+            let n = self.groups[g].n_elems;
+            let every = self.groups[g].every_elem;
+            let runs_ptr = self.groups[g].runs;
+            let nruns = self.groups[g].nruns;
+            let mut run_elems = 0u32;
+            if !every {
+                for &run in opt_slice(runs_ptr, nruns) {
+                    run_elems = run_elems.saturating_add(run[1].saturating_sub(run[0]));
+                }
+            }
+            let code_bytes = ((n as usize) * size_of::<u32>()).max(1) + VEC_PAD;
+            let codes = self.gran_cx.alloc_aligned(code_bytes, VEC_ALIGN, true)?.cast::<u32>();
+            let dict = self.gran_cx.alloc_zeroed::<CSiftGranuleDict>(1)?;
+            let vwords = (n as usize).div_ceil(64) + 1;
+            let valid = self.gran_cx.alloc_zeroed::<u64>(vwords)?;
+            let gcx_gen = self.granule.gcx_gen;
             let gv = ptr::from_mut(&mut self.granule.view).cast();
             if !every && run_elems.saturating_mul(2) < n {
                 if !call_eb(|eb| {

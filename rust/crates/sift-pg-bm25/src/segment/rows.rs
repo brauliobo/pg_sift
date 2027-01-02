@@ -150,10 +150,10 @@ pub(crate) fn field_block<'a>(
     }
 }
 fn field_rows_rs<'a>(seg: &'a mut CSiftSegment, dm: &mut CDocMap, f: usize) -> Result<&'a [u16], SiftError> {
-    if dm.fxsb[f] == dm.cur {
-        return Ok(unsafe { crate::guard::opt_slice(dm.fxdl[f], dm.xslots as usize) });
-    }
     unsafe {
+        if dm.fxsb[f] == dm.cur {
+            return Ok(crate::guard::opt_slice(dm.fxdl[f], dm.xslots as usize));
+        }
         let need = (dm.xslots as usize) + 16;
         if need > dm.fxcap[f] {
             let cap = need.max(4096);

@@ -228,12 +228,11 @@ impl Pull {
     }
 
     pub(crate) fn table_advance(&mut self) -> Result<bool, SiftError> {
-        let Some(tbl) = self.table.as_mut() else {
-            return Ok(false);
-        };
-        // SAFETY: `tbl.scan` is an open store scan.
-        let got = unsafe {
-            call_eb(|eb| {
+        unsafe {
+            let Some(tbl) = self.table.as_mut() else {
+                return Ok(false);
+            };
+            let got = call_eb(|eb| {
                 sift_f2as_pg_store_scan_next(
                     tbl.scan,
                     &mut tbl.part,
@@ -242,15 +241,14 @@ impl Pull {
                     ptr::from_mut(&mut tbl.batch),
                     eb,
                 )
-            })?
-        };
-        if !got {
-            return Ok(false);
+            })?;
+            if !got {
+                return Ok(false);
+            }
+            let (views, tid, live, bn) = (tbl.batch.views, tbl.batch.tid, tbl.batch.live, tbl.batch.n.max(0) as u32);
+            self.table_granule(views, tid, live, bn)?;
+            Ok(true)
         }
-        let (views, tid, live, bn) = (tbl.batch.views, tbl.batch.tid, tbl.batch.live, tbl.batch.n.max(0) as u32);
-        // SAFETY: `tbl.batch` pointers are valid for `bn` rows until the next `store_scan_next`.
-        unsafe { self.table_granule(views, tid, live, bn) }?;
-        Ok(true)
     }
 
     pub(crate) fn table_end(&mut self) -> Result<(), SiftError> {
@@ -266,38 +264,36 @@ impl Pull {
     }
 
     pub(crate) fn begin_table(&mut self) -> Result<(), SiftError> {
-        if !self.masks.is_empty() {
-            // SAFETY: raises formatted error through `eb`.
-            return unsafe {
-                call_eb(|eb| {
-                    sift_f2as_pg_err_raise(
-                        2,
-                        ptr::null_mut(),
-                        0,
-                        c"the pull of a sift_table reads no mask".as_ptr(),
-                        c"".as_ptr(),
-                        eb,
-                    );
-                })
-            };
-        }
-        let max_leaves = (self.columns.len() + self.groups.len() * (1 + SIFT_F2_PULL_MAX_CHILD)).max(1);
-        let mut leaves = vec![0i32; max_leaves];
-        let mut nleaves = 0usize;
-        for col in self.columns.iter() {
-            push_unique_leaf(&mut leaves, &mut nleaves, col.spec.leaf);
-        }
-        for gr in self.groups.iter() {
-            let sg = &gr.spec;
-            if sg.leaf >= 0 {
-                push_unique_leaf(&mut leaves, &mut nleaves, sg.leaf);
-                for c in 0..sg.nchild.max(0) as usize {
-                    push_unique_leaf(&mut leaves, &mut nleaves, sg.child[c].leaf);
+        unsafe {
+            if !self.masks.is_empty() {
+                return {
+                    call_eb(|eb| {
+                        sift_f2as_pg_err_raise(
+                            2,
+                            ptr::null_mut(),
+                            0,
+                            c"the pull of a sift_table reads no mask".as_ptr(),
+                            c"".as_ptr(),
+                            eb,
+                        );
+                    })
+                };
+            }
+            let max_leaves = (self.columns.len() + self.groups.len() * (1 + SIFT_F2_PULL_MAX_CHILD)).max(1);
+            let mut leaves = vec![0i32; max_leaves];
+            let mut nleaves = 0usize;
+            for col in self.columns.iter() {
+                push_unique_leaf(&mut leaves, &mut nleaves, col.spec.leaf);
+            }
+            for gr in self.groups.iter() {
+                let sg = &gr.spec;
+                if sg.leaf >= 0 {
+                    push_unique_leaf(&mut leaves, &mut nleaves, sg.leaf);
+                    for c in 0..sg.nchild.max(0) as usize {
+                        push_unique_leaf(&mut leaves, &mut nleaves, sg.child[c].leaf);
+                    }
                 }
             }
-        }
-        // SAFETY: `self.rel` is a live `sift_table` relation; `opts` is allocated in `cx` because `store_scan_open` keeps its pointer.
-        unsafe {
             let store = call_eb(|eb| sift_f2as_pg_store_open(self.rel, eb))?;
             if store.is_null() {
                 return Ok(());

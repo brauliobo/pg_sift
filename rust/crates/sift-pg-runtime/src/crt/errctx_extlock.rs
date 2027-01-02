@@ -257,29 +257,29 @@ pub unsafe fn sift_rs_r3_check_step(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res: Result<bool, SiftError> = (|| unsafe {
-        sift_pg_base::host_result!(sift_r3_host_check_interrupts())?;
-        if ck.is_null() {
-            crate::crt::host::pg_direct::sift_crt_pg_check_direct(step, arg.cast())?;
-            return Ok(true);
-        }
-        let c = &mut *ck;
-        if c.nproblems >= c.max_problems {
-            return Ok(false);
-        }
-        let (edata, sqlerrcode) = sift_r3_host_check_run_subxact(step, arg.cast(), c.cx.cast())?;
-        if edata.is_null() {
-            return Ok(true);
-        }
-        if !sift_r3_host_check_is_problem(sqlerrcode) {
-            sift_r3_host_check_rethrow_edata(&mut *edata)?;
-            return Ok(false);
-        }
-        report_caught(c, segment, &mut *edata)?;
-        c.nproblems += 1;
-        Ok(false)
-    })();
     unsafe {
+        let res: Result<bool, SiftError> = (|| {
+            sift_pg_base::host_result!(sift_r3_host_check_interrupts())?;
+            if ck.is_null() {
+                crate::crt::host::pg_direct::sift_crt_pg_check_direct(step, arg.cast())?;
+                return Ok(true);
+            }
+            let c = &mut *ck;
+            if c.nproblems >= c.max_problems {
+                return Ok(false);
+            }
+            let (edata, sqlerrcode) = sift_r3_host_check_run_subxact(step, arg.cast(), c.cx.cast())?;
+            if edata.is_null() {
+                return Ok(true);
+            }
+            if !sift_r3_host_check_is_problem(sqlerrcode) {
+                sift_r3_host_check_rethrow_edata(&mut *edata)?;
+                return Ok(false);
+            }
+            report_caught(c, segment, &mut *edata)?;
+            c.nproblems += 1;
+            Ok(false)
+        })();
         match res {
             Ok(ok) => {
                 *out_ok = ok;

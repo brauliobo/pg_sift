@@ -131,50 +131,47 @@ impl<'a> ChangeFold<'a> {
         changes: *const c_void,
         build: &mut SiftDerivedBuild<'_>,
     ) -> Result<bool, SiftError> {
-        let CubeJob { index, base, spec, part, .. } = *self.job;
-        let (count, scratch) = (granules.len() as u32, PgMemCtx::growing(cx, c"sift preagg cd gran")?);
-        let mut digests = sift_preagg_cd_begin(changes, count)?;
-        let mut corrections = CorrRows { enabled: true, ..CorrRows::default() };
-        let (mut rows, mut bytes) = (0, 0);
-        // SAFETY: the caller upholds the same contract, and has the part open. The arrays have an entry for each
-        // column and for each granule.
-        let (deletes, folds) = unsafe {
-            let deletes = self.job.settled_deletes(granules)?;
-            let wanted = cx.alloc_zeroed_slice((*base.store).spec.ncols.max(1) as usize)?;
-            bms_iter(spec.input_leaves.cast()).for_each(|leaf| wanted[leaf as usize] = true);
-            let digests = digests.as_mut().map_or(ptr::null_mut(), |digests| digests.as_mut_ptr());
-            let folds = guard(|| {
-                cd_fold_collect_corrs_exec(
-                    base,
-                    &*stored,
-                    granules.as_ptr(),
-                    part,
-                    changes,
-                    deletes.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw())),
-                    wanted.as_ptr(),
-                    spec.att_bloom,
-                    spec.input_leaves.as_ref(),
-                    digests,
-                    sift_pg_base::pg::context(scratch.mcxt().as_ptr()),
-                    &mut corrections,
-                    &mut rows,
-                    &mut bytes,
-                )
-            })?;
-            (deletes, folds)
-        };
-        if !folds {
-            return Ok(false);
-        }
-        build.scanned_bytes += bytes;
-        if rows == 0 {
-            return Ok(false);
-        }
-        // SAFETY: as above.
-        let old_part = open_payload(index, &self.old.part)?;
-        let patch = |tag: SiftSectionTag, ngranules, by_granule| {
-            // SAFETY: as above, and the corrections are those of the part.
-            unsafe {
+        unsafe {
+            let CubeJob { index, base, spec, part, .. } = *self.job;
+            let (count, scratch) = (granules.len() as u32, PgMemCtx::growing(cx, c"sift preagg cd gran")?);
+            let mut digests = sift_preagg_cd_begin(changes, count)?;
+            let mut corrections = CorrRows { enabled: true, ..CorrRows::default() };
+            let (mut rows, mut bytes) = (0, 0);
+            // column and for each granule.
+            let (deletes, folds) = {
+                let deletes = self.job.settled_deletes(granules)?;
+                let wanted = cx.alloc_zeroed_slice((*base.store).spec.ncols.max(1) as usize)?;
+                bms_iter(spec.input_leaves.cast()).for_each(|leaf| wanted[leaf as usize] = true);
+                let digests = digests.as_mut().map_or(ptr::null_mut(), |digests| digests.as_mut_ptr());
+                let folds = guard(|| {
+                    cd_fold_collect_corrs_exec(
+                        base,
+                        &*stored,
+                        granules.as_ptr(),
+                        part,
+                        changes,
+                        deletes.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw())),
+                        wanted.as_ptr(),
+                        spec.att_bloom,
+                        spec.input_leaves.as_ref(),
+                        digests,
+                        sift_pg_base::pg::context(scratch.mcxt().as_ptr()),
+                        &mut corrections,
+                        &mut rows,
+                        &mut bytes,
+                    )
+                })?;
+                (deletes, folds)
+            };
+            if !folds {
+                return Ok(false);
+            }
+            build.scanned_bytes += bytes;
+            if rows == 0 {
+                return Ok(false);
+            }
+            let old_part = open_payload(index, &self.old.part)?;
+            let patch = |tag: SiftSectionTag, ngranules, by_granule| {
                 let section = part_section(index, &*old_part, tag as u16)?.filter(|section| !section.is_empty());
                 let patched = section.map(|section| {
                     guard(|| {
@@ -183,40 +180,39 @@ impl<'a> ChangeFold<'a> {
                     })
                 });
                 Ok::<_, SiftError>(patched.transpose()?.flatten().map(|patched| PayloadSection::new(tag, patched)))
-            }
-        };
-        let Some(summary) = patch(SiftSectionTag::SecPreagg, 1, false)? else {
-            return Ok(false);
-        };
-        let by_granule = build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-        let mut payload = Payload::new(summary);
-        let mut record = SiftDerivedRecord::default();
-        record.link.src_gen = part.part_gen;
-        record.link.src_ndead = self.old.link.src_ndead;
-        record.link.src_dv_gen = self.old.link.src_dv_gen;
-        record.link.flags = if by_granule { SIFT_DERIVED_BATCH_DV } else { 0 };
-        if count > 1 && self.old.link.flags & SIFT_DERIVED_PART_PARTIALS != 0 {
-            let Some(partials) = patch(SiftSectionTag::SecPreaggRollup, count, true)? else {
+            };
+            let Some(summary) = patch(SiftSectionTag::SecPreagg, 1, false)? else {
                 return Ok(false);
             };
-            payload.push(partials);
-            record.link.flags |= SIFT_DERIVED_PART_PARTIALS;
-        }
-        // SAFETY: as above.
-        let stamps = unsafe {
-            if part.dv_blk != INVALID_BLOCK_NUMBER {
-                payload.push_copy(index, &*old_part, SiftSectionTag::SecDelvec)?;
+            let by_granule = build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+            let mut payload = Payload::new(summary);
+            let mut record = SiftDerivedRecord::default();
+            record.link.src_gen = part.part_gen;
+            record.link.src_ndead = self.old.link.src_ndead;
+            record.link.src_dv_gen = self.old.link.src_dv_gen;
+            record.link.flags = if by_granule { SIFT_DERIVED_BATCH_DV } else { 0 };
+            if count > 1 && self.old.link.flags & SIFT_DERIVED_PART_PARTIALS != 0 {
+                let Some(partials) = patch(SiftSectionTag::SecPreaggRollup, count, true)? else {
+                    return Ok(false);
+                };
+                payload.push(partials);
+                record.link.flags |= SIFT_DERIVED_PART_PARTIALS;
             }
-            stamp_section(index, digests.as_deref(), deletes, part, 0..count)?
-        };
-        if let Some((stamps, has_changes)) = stamps {
-            payload.push(stamps);
-            record.link.flags |= if has_changes { SIFT_DERIVED_BATCH_CD } else { 0 };
+            let stamps = {
+                if part.dv_blk != INVALID_BLOCK_NUMBER {
+                    payload.push_copy(index, &*old_part, SiftSectionTag::SecDelvec)?;
+                }
+                stamp_section(index, digests.as_deref(), deletes, part, 0..count)?
+            };
+            if let Some((stamps, has_changes)) = stamps {
+                payload.push(stamps);
+                record.link.flags |= if has_changes { SIFT_DERIVED_BATCH_CD } else { 0 };
+            }
+            payload.write_source(index, self.shape(if by_granule { count } else { 1 }), &mut record, build)?;
+            build.append(&record, false)?;
+            self.count_rows(rows, build);
+            Ok(true)
         }
-        payload.write_source(index, self.shape(if by_granule { count } else { 1 }), &mut record, build)?;
-        build.append(&record, false)?;
-        self.count_rows(rows, build);
-        Ok(true)
     }
 
     /// Takes out the rows that were deleted. Returns `false` if the part has to be read again.
@@ -268,41 +264,40 @@ impl<'a> ChangeFold<'a> {
         filter: Option<&RowFilter<'_>>,
         build: &mut SiftDerivedBuild<'_>,
     ) -> Result<Option<(Vec<FoldDeadRows>, u64)>, SiftError> {
-        // SAFETY: the current context outlives the fold.
-        let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-        let (known, current) = (prior.map_or(&[][..], Deletes::dirty_granules), deletes.dirty_granules());
-        let is_current = |old: &CDvGran| current.binary_search_by_key(&old.granule_id, |dead| dead.granule_id).is_ok();
-        if !known.iter().all(is_current) {
-            return Ok(None);
-        }
-        let (mut dead, mut read_rows) = (Vec::new(), 0);
-        for granule in current.iter().map(|dead| dead.granule_id) {
-            let desc = &granules[granule as usize];
-            let prior_dv =
-                prior.and_then(|dv| unsafe { core::ptr::from_ref(dv.as_raw()).cast::<super::abi::CDv>().as_ref() });
-            let cur_dv = unsafe { core::ptr::from_ref(deletes.as_raw()).cast::<super::abi::CDv>().as_ref() };
-            let new = sift_preagg_dv_granule_newly_dead(prior_dv, granule, cur_dv, granule, desc.nrows);
-            let Some((mut rows, mut count)) = new else {
+        unsafe {
+            let cx = McxtRef::from_raw(ptr::null_mut());
+            let (known, current) = (prior.map_or(&[][..], Deletes::dirty_granules), deletes.dirty_granules());
+            let is_current =
+                |old: &CDvGran| current.binary_search_by_key(&old.granule_id, |dead| dead.granule_id).is_ok();
+            if !known.iter().all(is_current) {
                 return Ok(None);
-            };
-            if count == 0 {
-                continue;
             }
-            if let Some(filter) = filter {
-                // SAFETY: the filter is of the part.
-                let Some(passing) = (filter.retain(granule, desc, &mut rows[..count]))? else {
+            let (mut dead, mut read_rows) = (Vec::new(), 0);
+            for granule in current.iter().map(|dead| dead.granule_id) {
+                let desc = &granules[granule as usize];
+                let prior_dv = prior.and_then(|dv| core::ptr::from_ref(dv.as_raw()).cast::<super::abi::CDv>().as_ref());
+                let cur_dv = core::ptr::from_ref(deletes.as_raw()).cast::<super::abi::CDv>().as_ref();
+                let new = sift_preagg_dv_granule_newly_dead(prior_dv, granule, cur_dv, granule, desc.nrows);
+                let Some((mut rows, mut count)) = new else {
                     return Ok(None);
                 };
-                count = passing;
+                if count == 0 {
+                    continue;
+                }
+                if let Some(filter) = filter {
+                    let Some(passing) = (filter.retain(granule, desc, &mut rows[..count]))? else {
+                        return Ok(None);
+                    };
+                    count = passing;
+                }
+                if count > 0 {
+                    dead.push(FoldDeadRows { granule, rows: CountedArray::copy_in(cx, &rows[..count])? });
+                }
+                read_rows += u64::from(desc.nrows);
+                build.scanned_bytes += u64::from(desc.data_len);
             }
-            if count > 0 {
-                // SAFETY: the current context outlives the fold.
-                dead.push(FoldDeadRows { granule, rows: unsafe { CountedArray::copy_in(cx, &rows[..count]) }? });
-            }
-            read_rows += u64::from(desc.nrows);
-            build.scanned_bytes += u64::from(desc.data_len);
+            Ok(Some((dead, read_rows)))
         }
-        Ok(Some((dead, read_rows)))
     }
 
     /// Writes the summary without some rows, or links it once more if there are none.

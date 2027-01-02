@@ -60,35 +60,34 @@ impl CubeSource<'_> {
         rows: u64,
         build: &mut SiftDerivedBuild<'_>,
     ) -> Result<(), SiftError> {
-        let (spec, input, first) = (self.spec, self.input, record.granule);
-        let has_lookup = !spec.lookup.decl.is_null();
-        let summary_tag = if has_lookup { SiftSectionTag::SecDerivedList } else { SiftSectionTag::SecPreagg };
-        let plan = compute_write_cube_plan(ComputeWriteCubePlanArgs {
-            granularity: spec.granularity as u8,
-            link_mode: build.ledger.header.link_mode,
-            sec_tag: summary_tag as u16,
-            has_sec_data: made.summary.is_some(),
-            partials_tag: made.partials.map_or(0, |partials| partials.tag()),
-            has_partials_data: made.partials.is_some(),
-            has_dict_leaves: !spec.dict_leaves.is_null(),
-            has_local_dicts: !input.local_dicts.is_null(),
-            has_remap: !input.remap.is_null(),
-            has_dv: !input.dv.is_null(),
-            has_lookup,
-            record_granule: first,
-            record_flags: record.link.flags,
-            ng: ngranules,
-            desc_ngranules: self.part.ngranules,
-        });
-        record.part.ngranules = plan.out_ngranules;
-        let Some(summary) = made.summary else {
-            return build.append(&record, false);
-        };
-        record.link.flags |= plan.extra_flags;
-        let (mut ndead, mut payload) = (0, Payload::new(summary));
-        made.partials.into_iter().chain(made.raw).for_each(|section| payload.push(section));
-        // SAFETY: the caller upholds the same contract.
         unsafe {
+            let (spec, input, first) = (self.spec, self.input, record.granule);
+            let has_lookup = !spec.lookup.decl.is_null();
+            let summary_tag = if has_lookup { SiftSectionTag::SecDerivedList } else { SiftSectionTag::SecPreagg };
+            let plan = compute_write_cube_plan(ComputeWriteCubePlanArgs {
+                granularity: spec.granularity as u8,
+                link_mode: build.ledger.header.link_mode,
+                sec_tag: summary_tag as u16,
+                has_sec_data: made.summary.is_some(),
+                partials_tag: made.partials.map_or(0, |partials| partials.tag()),
+                has_partials_data: made.partials.is_some(),
+                has_dict_leaves: !spec.dict_leaves.is_null(),
+                has_local_dicts: !input.local_dicts.is_null(),
+                has_remap: !input.remap.is_null(),
+                has_dv: !input.dv.is_null(),
+                has_lookup,
+                record_granule: first,
+                record_flags: record.link.flags,
+                ng: ngranules,
+                desc_ngranules: self.part.ngranules,
+            });
+            record.part.ngranules = plan.out_ngranules;
+            let Some(summary) = made.summary else {
+                return build.append(&record, false);
+            };
+            record.link.flags |= plan.extra_flags;
+            let (mut ndead, mut payload) = (0, Payload::new(summary));
+            made.partials.into_iter().chain(made.raw).for_each(|section| payload.push(section));
             let granules = first..first + ngranules;
             let deletes = input.dv.as_ref().map(|dv| sift_pg_f2_storage::storage::abi::Deletes::from_ref(dv));
             let stamps = stamp_section(self.index, made.digests, deletes, self.part, granules.clone())?;
@@ -120,20 +119,20 @@ impl CubeSource<'_> {
                 }
             }
             self.push_family(&mut payload, made, record.link.flags, granules)?;
+
+            let shape = PayloadShape {
+                level: u16::from(self.part.level),
+                ncols: spec.plan.ncols,
+                rows,
+                ngranules: plan.out_ngranules,
+                granule_rows: { (*input.part).hdr().granule_rows },
+            };
+            payload.write_source(self.index, shape, &mut record, build)?;
+            if record.link.flags & (SIFT_DERIVED_BATCH_DV | SIFT_DERIVED_UNSETTLED_DV) == SIFT_DERIVED_BATCH_DV {
+                record.part.ndead = ndead;
+            }
+            build.append(&record, false)
         }
-        let shape = PayloadShape {
-            level: u16::from(self.part.level),
-            ncols: spec.plan.ncols,
-            rows,
-            ngranules: plan.out_ngranules,
-            // SAFETY: the part of the input is open.
-            granule_rows: unsafe { (*input.part).hdr().granule_rows },
-        };
-        payload.write_source(self.index, shape, &mut record, build)?;
-        if record.link.flags & (SIFT_DERIVED_BATCH_DV | SIFT_DERIVED_UNSETTLED_DV) == SIFT_DERIVED_BATCH_DV {
-            record.part.ndead = ndead;
-        }
-        build.append(&record, false)
     }
 }
 pub unsafe extern "C" fn sift_preagg_index_part(

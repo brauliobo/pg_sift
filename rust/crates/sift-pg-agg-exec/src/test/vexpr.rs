@@ -84,64 +84,66 @@ impl<'a> VxParser<'a> {
         Ok(n)
     }
     fn parse_atom(&mut self, a: &str) -> TestResult<*mut CSiftVexprNode> {
-        match a {
-            "i" => self.alloc_col(SVEC_I64, 0, 0, 0),
-            "j" => self.alloc_col(SVEC_I64, 1, 0, 0),
-            "k" => self.alloc_col(SVEC_I32, 2, 0, 0),
-            "x" => self.alloc_col(SVEC_F64, 3, 0, 0),
-            "y" => self.alloc_col(SVEC_F64, 4, 0, 0),
-            "n" => self.alloc_col(SVEC_NUM64, 5, 2, 15),
-            "w" => self.alloc_col(SVEC_NUM128, 6, 3, 30),
-            "t" => self.alloc_col(SVEC_I64, 7, 0, 0),
-            "dt" => self.alloc_col(SVEC_I32, 8, 0, 0),
-            "m" => self.alloc(SVX_MASK_IN, SVEC_BOOL),
-            "true" | "false" => {
-                let n = self.alloc(SVX_BOOL_CONST, SVEC_BOOL)?;
-                unsafe { (*n).flag = a == "true" };
-                Ok(n)
-            }
-            _ if a.starts_with("null") => {
-                let ty = match &a[4..] {
-                    "i8" => SVEC_I64,
-                    "i4" => SVEC_I32,
-                    _ => SVEC_F64,
-                };
-                self.alloc(SVX_NULL, ty)
-            }
-            _ if a.len() > 2
-                && matches!(a.as_bytes()[a.len() - 2], b'n' | b'N')
-                && a.as_bytes()[a.len() - 1].is_ascii_digit() =>
-            {
-                let ty = if a.as_bytes()[a.len() - 2] == b'n' { SVEC_NUM64 } else { SVEC_NUM128 };
-                let n = self.alloc(SVX_CONST, ty)?;
-                let num = a[..a.len() - 2].parse::<i64>().unwrap_or(0);
-                let scale = i16::from(a.as_bytes()[a.len() - 1] - b'0');
-                unsafe {
+        unsafe {
+            match a {
+                "i" => self.alloc_col(SVEC_I64, 0, 0, 0),
+                "j" => self.alloc_col(SVEC_I64, 1, 0, 0),
+                "k" => self.alloc_col(SVEC_I32, 2, 0, 0),
+                "x" => self.alloc_col(SVEC_F64, 3, 0, 0),
+                "y" => self.alloc_col(SVEC_F64, 4, 0, 0),
+                "n" => self.alloc_col(SVEC_NUM64, 5, 2, 15),
+                "w" => self.alloc_col(SVEC_NUM128, 6, 3, 30),
+                "t" => self.alloc_col(SVEC_I64, 7, 0, 0),
+                "dt" => self.alloc_col(SVEC_I32, 8, 0, 0),
+                "m" => self.alloc(SVX_MASK_IN, SVEC_BOOL),
+                "true" | "false" => {
+                    let n = self.alloc(SVX_BOOL_CONST, SVEC_BOOL)?;
+                    {
+                        (*n).flag = a == "true"
+                    };
+                    Ok(n)
+                }
+                _ if a.starts_with("null") => {
+                    let ty = match &a[4..] {
+                        "i8" => SVEC_I64,
+                        "i4" => SVEC_I32,
+                        _ => SVEC_F64,
+                    };
+                    self.alloc(SVX_NULL, ty)
+                }
+                _ if a.len() > 2
+                    && matches!(a.as_bytes()[a.len() - 2], b'n' | b'N')
+                    && a.as_bytes()[a.len() - 1].is_ascii_digit() =>
+                {
+                    let ty = if a.as_bytes()[a.len() - 2] == b'n' { SVEC_NUM64 } else { SVEC_NUM128 };
+                    let n = self.alloc(SVX_CONST, ty)?;
+                    let num = a[..a.len() - 2].parse::<i64>().unwrap_or(0);
+                    let scale = i16::from(a.as_bytes()[a.len() - 1] - b'0');
                     (*n).i64_val = num;
                     (*n).scale = scale;
+
+                    Ok(n)
                 }
-                Ok(n)
-            }
-            _ if a.len() > 2 && (a.ends_with("i8") || a.ends_with("i4") || a.ends_with("f8")) => {
-                let ty = if a.ends_with("i8") {
-                    SVEC_I64
-                } else if a.ends_with("i4") {
-                    SVEC_I32
-                } else {
-                    SVEC_F64
-                };
-                let n = self.alloc(SVX_CONST, ty)?;
-                let body = &a[..a.len() - 2];
-                unsafe {
+                _ if a.len() > 2 && (a.ends_with("i8") || a.ends_with("i4") || a.ends_with("f8")) => {
+                    let ty = if a.ends_with("i8") {
+                        SVEC_I64
+                    } else if a.ends_with("i4") {
+                        SVEC_I32
+                    } else {
+                        SVEC_F64
+                    };
+                    let n = self.alloc(SVX_CONST, ty)?;
+                    let body = &a[..a.len() - 2];
                     if ty == SVEC_F64 {
                         (*n).f64_val = body.parse::<f64>().unwrap_or(0.0);
                     } else {
                         (*n).i64_val = body.parse::<i64>().unwrap_or(0);
                     }
+
+                    Ok(n)
                 }
-                Ok(n)
+                _ => Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown atom \"{a}\""))),
             }
-            _ => Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown atom \"{a}\""))),
         }
     }
     fn expect_close(&mut self, msg: &str) -> TestResult<()> {
@@ -154,133 +156,129 @@ impl<'a> VxParser<'a> {
         }
     }
     fn parse_list(&mut self) -> TestResult<*mut CSiftVexprNode> {
-        let op = self.read_word();
-        if op == "when" || op == "else" {
-            return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("\"{op}\" outside a case")));
-        }
-        if op.len() >= 7 && op.starts_with("cast_n") && op.as_bytes()[6].is_ascii_digit() {
-            let n = self.alloc(SVX_CAST, SVEC_NUM128)?;
-            let arg0 = self.parse_expr()?;
-            self.expect_close("a list is not closed")?;
-            unsafe {
+        unsafe {
+            let op = self.read_word();
+            if op == "when" || op == "else" {
+                return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("\"{op}\" outside a case")));
+            }
+            if op.len() >= 7 && op.starts_with("cast_n") && op.as_bytes()[6].is_ascii_digit() {
+                let n = self.alloc(SVX_CAST, SVEC_NUM128)?;
+                let arg0 = self.parse_expr()?;
+                self.expect_close("a list is not closed")?;
                 (*n).scale = i16::from(op.as_bytes()[6] - b'0');
                 (*n).args[0] = arg0;
                 (*n).nargs = 1;
                 let arg0 = &*arg0;
                 (*n).r#type =
                     if arg0.r#type == SVEC_I32 || arg0.r#type == SVEC_NUM64 { SVEC_NUM64 } else { SVEC_NUM128 };
+
+                return Ok(n);
             }
-            return Ok(n);
-        }
-        let (kind, aux) = match op.as_str() {
-            "add" => (SVX_ADD, 0),
-            "sub" => (SVX_SUB, 0),
-            "mul" => (SVX_MUL, 0),
-            "div" => (SVX_DIV, 0),
-            "mod" => (SVX_MOD, 0),
-            "neg" => (SVX_NEG, 0),
-            "abs" => (SVX_ABS, 0),
-            "eq" => (SVX_CMP, SCMP_EQ),
-            "ne" => (SVX_CMP, SCMP_NE),
-            "lt" => (SVX_CMP, SCMP_LT),
-            "le" => (SVX_CMP, SCMP_LE),
-            "gt" => (SVX_CMP, SCMP_GT),
-            "ge" => (SVX_CMP, SCMP_GE),
-            "and" => (SVX_AND, 0),
-            "or" => (SVX_OR, 0),
-            "not" => (SVX_NOT, 0),
-            "isnull" => (SVX_IS_NULL, 0),
-            "isnotnull" => (SVX_IS_NOT_NULL, 0),
-            "coalesce" => (SVX_COALESCE, 0),
-            "case" => (SVX_CASE, 0),
-            "cast_i8" => (SVX_CAST, 0),
-            "cast_f8" => (SVX_CAST, 1),
-            "has" => (SVX_MASK_IN, 0),
-            "trunc" => (SVX_DATE_TRUNC, 0),
-            "trunctz" => (SVX_DATE_TRUNC, 1),
-            "extract" => (SVX_EXTRACT, 0),
-            "extracttz" => (SVX_EXTRACT, 1),
-            _ => {
-                return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown operator \"{op}\"")));
-            }
-        };
-        let n = self.alloc(kind, SVEC_I64)?;
-        unsafe { (*n).aux = aux };
-        if kind == SVX_DATE_TRUNC || kind == SVX_EXTRACT {
-            const UNITS: &[&str] = &["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
-            const FIELDS: &[&str] =
-                &["year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch"];
-            let word = self.read_word();
-            let list = if kind == SVX_DATE_TRUNC { UNITS } else { FIELDS };
-            let Some(found) = list.iter().position(|&w| w == word) else {
-                return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown calendar name \"{word}\"")));
+            let (kind, aux) = match op.as_str() {
+                "add" => (SVX_ADD, 0),
+                "sub" => (SVX_SUB, 0),
+                "mul" => (SVX_MUL, 0),
+                "div" => (SVX_DIV, 0),
+                "mod" => (SVX_MOD, 0),
+                "neg" => (SVX_NEG, 0),
+                "abs" => (SVX_ABS, 0),
+                "eq" => (SVX_CMP, SCMP_EQ),
+                "ne" => (SVX_CMP, SCMP_NE),
+                "lt" => (SVX_CMP, SCMP_LT),
+                "le" => (SVX_CMP, SCMP_LE),
+                "gt" => (SVX_CMP, SCMP_GT),
+                "ge" => (SVX_CMP, SCMP_GE),
+                "and" => (SVX_AND, 0),
+                "or" => (SVX_OR, 0),
+                "not" => (SVX_NOT, 0),
+                "isnull" => (SVX_IS_NULL, 0),
+                "isnotnull" => (SVX_IS_NOT_NULL, 0),
+                "coalesce" => (SVX_COALESCE, 0),
+                "case" => (SVX_CASE, 0),
+                "cast_i8" => (SVX_CAST, 0),
+                "cast_f8" => (SVX_CAST, 1),
+                "has" => (SVX_MASK_IN, 0),
+                "trunc" => (SVX_DATE_TRUNC, 0),
+                "trunctz" => (SVX_DATE_TRUNC, 1),
+                "extract" => (SVX_EXTRACT, 0),
+                "extracttz" => (SVX_EXTRACT, 1),
+                _ => {
+                    return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown operator \"{op}\"")));
+                }
             };
-            let arg0 = self.parse_expr()?;
-            self.expect_close("a list is not closed")?;
-            unsafe {
+            let n = self.alloc(kind, SVEC_I64)?;
+            {
+                (*n).aux = aux
+            };
+            if kind == SVX_DATE_TRUNC || kind == SVX_EXTRACT {
+                const UNITS: &[&str] = &["second", "minute", "hour", "day", "week", "month", "quarter", "year"];
+                const FIELDS: &[&str] =
+                    &["year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch"];
+                let word = self.read_word();
+                let list = if kind == SVX_DATE_TRUNC { UNITS } else { FIELDS };
+                let Some(found) = list.iter().position(|&w| w == word) else {
+                    return Err(pg_raise(ERRCODE_SYNTAX_ERROR, &format!("unknown calendar name \"{word}\"")));
+                };
+                let arg0 = self.parse_expr()?;
+                self.expect_close("a list is not closed")?;
                 (*n).aux = found as i32;
                 (*n).zone = if aux != 0 { self.zone } else { ptr::null_mut() };
                 (*n).args[0] = arg0;
                 (*n).nargs = 1;
                 (*n).r#type = if kind == SVX_DATE_TRUNC { SVEC_I64 } else { SVEC_NUM64 };
+
+                return Ok(n);
             }
-            return Ok(n);
-        }
-        if kind == SVX_CASE {
-            loop {
-                self.skip_ws();
-                if self.pos >= self.bytes.len() || self.bytes[self.pos] != b'(' {
-                    break;
-                }
-                let is_else = self.bytes[self.pos..].starts_with(b"(else");
-                self.pos += 5;
-                if is_else {
-                    let e = self.parse_expr()?;
-                    unsafe {
+            if kind == SVX_CASE {
+                loop {
+                    self.skip_ws();
+                    if self.pos >= self.bytes.len() || self.bytes[self.pos] != b'(' {
+                        break;
+                    }
+                    let is_else = self.bytes[self.pos..].starts_with(b"(else");
+                    self.pos += 5;
+                    if is_else {
+                        let e = self.parse_expr()?;
                         let na = (*n).nargs as usize;
                         (*n).args[na] = e;
                         (*n).nargs += 1;
                         (*n).flag = true;
-                    }
-                } else {
-                    let c = self.parse_expr()?;
-                    let t = self.parse_expr()?;
-                    unsafe {
+                    } else {
+                        let c = self.parse_expr()?;
+                        let t = self.parse_expr()?;
                         let na = (*n).nargs as usize;
                         (*n).args[na] = c;
                         (*n).args[na + 1] = t;
                         (*n).nargs += 2;
                         (*n).aux += 1;
                     }
+                    self.expect_close("a case branch is not closed")?;
                 }
-                self.expect_close("a case branch is not closed")?;
-            }
-        } else if kind == SVX_MASK_IN {
-            self.skip_ws();
-            let ch = self.bytes.get(self.pos).copied().unwrap_or(0);
-            if self.pos < self.bytes.len() {
-                self.pos += 1;
-            }
-            unsafe { (*n).aux = if ch == b'a' { 1 } else { 2 } };
-        } else {
-            loop {
+            } else if kind == SVX_MASK_IN {
                 self.skip_ws();
-                if self.pos >= self.bytes.len() || self.bytes[self.pos] == b')' {
-                    break;
+                let ch = self.bytes.get(self.pos).copied().unwrap_or(0);
+                if self.pos < self.bytes.len() {
+                    self.pos += 1;
                 }
-                if unsafe { (*n).nargs as usize } >= SIFT_VEXPR_MAX_ARGS {
-                    return Err(pg_raise(0, "too many arguments"));
-                }
-                let arg = self.parse_expr()?;
-                unsafe {
+                {
+                    (*n).aux = if ch == b'a' { 1 } else { 2 }
+                };
+            } else {
+                loop {
+                    self.skip_ws();
+                    if self.pos >= self.bytes.len() || self.bytes[self.pos] == b')' {
+                        break;
+                    }
+                    if { (*n).nargs as usize } >= SIFT_VEXPR_MAX_ARGS {
+                        return Err(pg_raise(0, "too many arguments"));
+                    }
+                    let arg = self.parse_expr()?;
                     let na = (*n).nargs as usize;
                     (*n).args[na] = arg;
                     (*n).nargs += 1;
                 }
             }
-        }
-        self.expect_close("a list is not closed")?;
-        unsafe {
+            self.expect_close("a list is not closed")?;
             if kind == SVX_CAST {
                 (*n).r#type = if aux != 0 { SVEC_F64 } else { SVEC_I64 };
             } else if kind == SVX_CASE {
@@ -291,8 +289,9 @@ impl<'a> VxParser<'a> {
             } else if (*n).nargs > 0 {
                 (*n).r#type = (*(*n).args[0]).r#type;
             }
+
+            Ok(n)
         }
-        Ok(n)
     }
 }
 fn compile_vx_text(text: &str, prog: &mut CSiftVexprProg) -> TestResult<(bool, i32)> {

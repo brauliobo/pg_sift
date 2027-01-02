@@ -104,19 +104,18 @@ fn keyed_shape<'a>(
     mut state: PgRef<'a, PlanState>,
     wrappers: &mut Vec<PgRef<'a, PlanState>>,
 ) -> Result<Option<(PgRef<'a, PlanState>, PgRef<'a, PlanState>, PgRef<'a, HostRel>, PgRef<'a, HostRel>)>, SiftError> {
-    let (a, inner) = loop {
-        let ps = state.as_ptr().cast();
-        let b = snapshot::scan_state(ps, ptr::null_mut())?;
-        if b.kind == 3 && b.simple {
-            if b.returns_set {
+    unsafe {
+        let (a, inner) = loop {
+            let ps = state.as_ptr().cast();
+            let b = snapshot::scan_state(ps, ptr::null_mut())?;
+            if b.kind == 3 && b.simple {
+                if b.returns_set {
+                    return Ok(None);
+                }
+                wrappers.push(state);
+            } else if b.kind != 8 || !b.simple {
                 return Ok(None);
             }
-            wrappers.push(state);
-        } else if b.kind != 8 || !b.simple {
-            return Ok(None);
-        }
-        // SAFETY: the projection child and nested loop inner are owned by this executor tree.
-        unsafe {
             if b.kind == 8 {
                 let a = snapshot::plan_state(ps, false)?;
                 let Some(inner) = PgRef::<PlanState>::from_raw(a.inner.cast()) else { return Ok(None) };
@@ -124,58 +123,55 @@ fn keyed_shape<'a>(
             }
             let Some(child) = PgRef::from_raw(b.child_or_index.cast()) else { return Ok(None) };
             state = child;
+        };
+        wrappers.reverse();
+        let nl_plan = a.plan;
+        let oa = snapshot::plan_state(a.outer, false)?;
+        let mut outer_plan = oa.plan;
+        loop {
+            let op0 = snapshot::plan_tree(outer_plan, ptr::null_mut())?;
+            if op0.sort_or_gather {
+                outer_plan = op0.left;
+            } else {
+                break;
+            }
         }
-    };
-    wrappers.reverse();
-    let nl_plan = a.plan;
-    let oa = snapshot::plan_state(a.outer, false)?;
-    let mut outer_plan = oa.plan;
-    loop {
-        let op0 = snapshot::plan_tree(outer_plan, ptr::null_mut())?;
-        if op0.sort_or_gather {
-            outer_plan = op0.left;
-        } else {
-            break;
+        let nlp = snapshot::plan_details(nl_plan)?;
+        let op1 = snapshot::plan_details(outer_plan)?;
+        let ib = snapshot::scan_state(inner.as_ptr().cast(), ptr::null_mut())?;
+        if (nlp.option != 0 && nlp.option != 1)
+            || !nlp.expressions.is_null()
+            || nlp.secondary.is_null()
+            || !op1.aggregate
+            || ib.kind != 9
+            || !ib.simple
+        {
+            return Ok(None);
         }
-    }
-    let nlp = snapshot::plan_details(nl_plan)?;
-    let op1 = snapshot::plan_details(outer_plan)?;
-    let ib = snapshot::scan_state(inner.as_ptr().cast(), ptr::null_mut())?;
-    if (nlp.option != 0 && nlp.option != 1)
-        || !nlp.expressions.is_null()
-        || nlp.secondary.is_null()
-        || !op1.aggregate
-        || ib.kind != 9
-        || !ib.simple
-    {
-        return Ok(None);
-    }
-    let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
-    let lim1 = snapshot::plan_details(ia.plan)?;
-    let lim_count = lim1.expressions;
-    let lim_offset = lim1.secondary;
-    if lim1.option != 0 || !lim_offset.is_null() || lim_count.is_null() {
-        return Ok(None);
-    }
-    if pg_fields::tag(planner_node(&lim_count.cast())) != 2 {
-        return Ok(None);
-    }
-    let cpack = pg_fields::const_info(planner_node(&lim_count.cast()));
-    let ctype = (cpack & 0xffff_ffff) as u32;
-    let cnull = (cpack >> 32) != 0;
-    let cv = snapshot::expression(lim_count)?;
-    if cnull || ctype != INT8OID || cv.value != 1 {
-        return Ok(None);
-    }
-    let scan_ps = ia.outer;
-    let sa = snapshot::plan_state(scan_ps, false)?;
-    let sb = snapshot::scan_state(scan_ps, ptr::null_mut())?;
-    if sa.has_subplans || sb.parallel || sb.kind != 10 {
-        return Ok(None);
-    }
-    let mut params_bms = std::collections::BTreeSet::new();
-    // SAFETY: the nested-loop params, pruning set, and index scan relations stay live for the executor lifetime.
-    unsafe {
+        let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
+        let lim1 = snapshot::plan_details(ia.plan)?;
+        let lim_count = lim1.expressions;
+        let lim_offset = lim1.secondary;
+        if lim1.option != 0 || !lim_offset.is_null() || lim_count.is_null() {
+            return Ok(None);
+        }
+        if pg_fields::tag(planner_node(&lim_count.cast())) != 2 {
+            return Ok(None);
+        }
+        let cpack = pg_fields::const_info(planner_node(&lim_count.cast()));
+        let ctype = (cpack & 0xffff_ffff) as u32;
+        let cnull = (cpack >> 32) != 0;
+        let cv = snapshot::expression(lim_count)?;
+        if cnull || ctype != INT8OID || cv.value != 1 {
+            return Ok(None);
+        }
+        let scan_ps = ia.outer;
+        let sa = snapshot::plan_state(scan_ps, false)?;
+        let sb = snapshot::scan_state(scan_ps, ptr::null_mut())?;
+        if sa.has_subplans || sb.parallel || sb.kind != 10 {
+            return Ok(None);
+        }
+        let mut params_bms = std::collections::BTreeSet::new();
         for p in sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(nlp.secondary.cast())
             .of::<sift_pg_sys::pg::NestLoopParam>()
         {

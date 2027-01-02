@@ -65,14 +65,13 @@ unsafe impl Segment for SharedTable {
 
 /// Maps the table into this process. None when the server has no room for it.
 pub(super) fn map() -> Result<Option<&'static SharedTable>, SiftError> {
-    let Some(at) = segment::<SharedTable>(c"sift_maint")? else { return Ok(None) };
-    // SAFETY: the segment holds a valid table, and it stays mapped until the process ends.
-    let shared = unsafe { at.as_ref() };
-    // SAFETY: names the lock tranche in this process.
     unsafe {
+        let Some(at) = segment::<SharedTable>(c"sift_maint")? else { return Ok(None) };
+        let shared = at.as_ref();
         sift_pg_tranche_register(shared.counters.tranche.load(Ordering::Relaxed), c"SiftMaintShmem".as_ptr());
+
+        Ok(Some(shared))
     }
-    Ok(Some(shared))
 }
 
 /// The server as the queue sees it.

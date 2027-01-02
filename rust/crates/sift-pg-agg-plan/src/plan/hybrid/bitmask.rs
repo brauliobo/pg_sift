@@ -102,69 +102,69 @@ pub fn hybrid_visible_batch_impl(
     batch: &super::state::CSiftHybridBatch,
     live: &mut [u64],
 ) -> Result<(), SiftError> {
-    let n_u = tids.len();
-    if n_u == 0 {
-        return Ok(());
-    }
-    let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
-    let mut rows: Vec<usize> = Vec::with_capacity(n_u);
-    for (i, &t) in tids.iter().enumerate() {
-        if ((live[i >> 6] >> (i & 63)) & 1) != 0 {
-            rows.push(i);
-            blocks.push((t >> 16) as u32);
-        }
-    }
-    let m = rows.len();
-    if m == 0 {
-        return Ok(());
-    }
-    let vis: *mut sift_abi::PgNode = super::state::nn_ptr!(vis);
-    let mut allvis = vec![0u64; m.div_ceil(64) + 1];
-    // SAFETY: the visibility handle and trust callback live through this batch.
     unsafe {
+        let n_u = tids.len();
+        if n_u == 0 {
+            return Ok(());
+        }
+        let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
+        let mut rows: Vec<usize> = Vec::with_capacity(n_u);
+        for (i, &t) in tids.iter().enumerate() {
+            if ((live[i >> 6] >> (i & 63)) & 1) != 0 {
+                rows.push(i);
+                blocks.push((t >> 16) as u32);
+            }
+        }
+        let m = rows.len();
+        if m == 0 {
+            return Ok(());
+        }
+        let vis: *mut sift_abi::PgNode = super::state::nn_ptr!(vis);
+        let mut allvis = vec![0u64; m.div_ceil(64) + 1];
         hooks::vis_blocks_allvisible(vis.cast(), &blocks, &mut allvis)?;
         if let Some(trust) = batch.vm_trusted
             && !sift_pg_base::pg::pg_try_call(|| trust(batch.vm_arg))?
         {
             allvis.fill(0);
         }
-    }
-    let mut dirty: Vec<(u32, usize)> = Vec::new();
-    for j in 0..m {
-        if ((allvis[j >> 6] >> (j & 63)) & 1) == 0 {
-            dirty.push((blocks[j], rows[j]));
-        }
-    }
-    if dirty.is_empty() {
-        return Ok(());
-    }
-    dirty.sort_unstable();
-    let max_off = (SIFT_OFFMASK_WORDS * 64) as u32;
-    for group in dirty.chunk_by(|a, b| a.0 == b.0) {
-        let blk = group[0].0;
-        let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
-        for &(_, r) in group {
-            let off = (tids[r] & 0xFFFF) as u32;
-            if off > 0 && off <= max_off {
-                let idx = (off - 1) as usize;
-                offmask[idx >> 6] |= 1u64 << (idx & 63);
+
+        let mut dirty: Vec<(u32, usize)> = Vec::new();
+        for j in 0..m {
+            if ((allvis[j >> 6] >> (j & 63)) & 1) == 0 {
+                dirty.push((blocks[j], rows[j]));
             }
         }
-        unsafe { hooks::vis_filter_page(vis.cast(), blk, &mut offmask) }?;
-        for &(_, r) in group {
-            let off = (tids[r] & 0xFFFF) as u32;
-            let keep = if off > 0 && off <= max_off {
-                let idx = (off - 1) as usize;
-                ((offmask[idx >> 6] >> (idx & 63)) & 1) != 0
-            } else {
-                false
-            };
-            if !keep {
-                live[r >> 6] &= !(1u64 << (r & 63));
+        if dirty.is_empty() {
+            return Ok(());
+        }
+        dirty.sort_unstable();
+        let max_off = (SIFT_OFFMASK_WORDS * 64) as u32;
+        for group in dirty.chunk_by(|a, b| a.0 == b.0) {
+            let blk = group[0].0;
+            let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
+            for &(_, r) in group {
+                let off = (tids[r] & 0xFFFF) as u32;
+                if off > 0 && off <= max_off {
+                    let idx = (off - 1) as usize;
+                    offmask[idx >> 6] |= 1u64 << (idx & 63);
+                }
+            }
+            hooks::vis_filter_page(vis.cast(), blk, &mut offmask)?;
+            for &(_, r) in group {
+                let off = (tids[r] & 0xFFFF) as u32;
+                let keep = if off > 0 && off <= max_off {
+                    let idx = (off - 1) as usize;
+                    ((offmask[idx >> 6] >> (idx & 63)) & 1) != 0
+                } else {
+                    false
+                };
+                if !keep {
+                    live[r >> 6] &= !(1u64 << (r & 63));
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn hybrid_par_hdr_init_core(hdr: &CHybridParHdr) {

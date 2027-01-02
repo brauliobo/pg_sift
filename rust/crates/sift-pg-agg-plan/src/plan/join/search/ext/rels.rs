@@ -54,29 +54,29 @@ pub(crate) fn build_bounds_range_ast<'pg>(
     lo_inc: bool,
     hi_inc: bool,
 ) -> Result<PgRef<'pg, sys::Node>, SiftError> {
-    let plan = plan_bounds_range(ty, lo_inc, hi_inc);
-    let mut upper = crate::plan::host::pg::ast_copy(hi_of.as_ptr().cast())?;
-    if plan.int_max_nullif_width != 0 {
-        let max_val: i64 = if plan.int_max_nullif_width == 4 { i64::from(i32::MAX) } else { i64::MAX };
-        let cmax = join_host::make_const(u64::from(ty), plan.int_max_nullif_width as u64, max_val as u64, 1)?
-            .as_ptr()
-            .cast::<PgNode>();
-        let opf = join_host::complex::type_cache(u64::from(ty))?.0;
-        let opno = crate::plan::host::pg::family_member(opf, u64::from(ty), u64::from(ty), (BT_EQ as u64) as i64)?;
-        upper = join_host::complex::null_if_expression(
-            opno,
-            planner_node(&upper.cast()),
-            planner_node(&cmax.cast()),
-            u64::from(ty),
-        )?
-        .as_ptr()
-        .cast::<PgNode>()
-        .cast();
-    }
-    let mut arms: Vec<*mut PgNode> = Vec::with_capacity(7);
-    let defres = crate::plan::host::pg::null_const(u64::from(range_oid), -1, 0)?;
-    arms.push(defres.cast());
     unsafe {
+        let plan = plan_bounds_range(ty, lo_inc, hi_inc);
+        let mut upper = crate::plan::host::pg::ast_copy(hi_of.as_ptr().cast())?;
+        if plan.int_max_nullif_width != 0 {
+            let max_val: i64 = if plan.int_max_nullif_width == 4 { i64::from(i32::MAX) } else { i64::MAX };
+            let cmax = join_host::make_const(u64::from(ty), plan.int_max_nullif_width as u64, max_val as u64, 1)?
+                .as_ptr()
+                .cast::<PgNode>();
+            let opf = join_host::complex::type_cache(u64::from(ty))?.0;
+            let opno = crate::plan::host::pg::family_member(opf, u64::from(ty), u64::from(ty), (BT_EQ as u64) as i64)?;
+            upper = join_host::complex::null_if_expression(
+                opno,
+                planner_node(&upper.cast()),
+                planner_node(&cmax.cast()),
+                u64::from(ty),
+            )?
+            .as_ptr()
+            .cast::<PgNode>()
+            .cast();
+        }
+        let mut arms: Vec<*mut PgNode> = Vec::with_capacity(7);
+        let defres = crate::plan::host::pg::null_const(u64::from(range_oid), -1, 0)?;
+        arms.push(defres.cast());
         if plan.need_date_lo_arm {
             let c1 = mk_cmp(OID_DATE, plan.cmp_strategy, lo_of, hi_of)?;
             let dlast = mk_date(plan.date_last_finite_day)?;
@@ -138,9 +138,10 @@ pub(crate) fn build_bounds_range_ast<'pg>(
         .cast();
         arms.push(cond.cast());
         arms.push(res);
+
+        join_host::complex::build_expr(u64::from(range_oid), None, 1, &arms)
+            .and_then(|out| sift_pg_base::pg::planner::live(out[0]))
     }
-    join_host::complex::build_expr(u64::from(range_oid), None, 1, &arms)
-        .and_then(|out| unsafe { sift_pg_base::pg::planner::live(out[0]) })
 }
 fn setop_is_union_all(n: u64) -> Result<bool, SiftError> {
     if n == 0 {

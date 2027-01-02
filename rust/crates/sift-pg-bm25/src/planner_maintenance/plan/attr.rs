@@ -365,85 +365,84 @@ pub(crate) fn scan_semi_tests<'a>(
     rel: PlanRel<'a>,
     ii: PlanIndex<'a>,
 ) -> Result<(PlanList<'a>, PlanSet<'a>, f64), SiftError> {
-    let ri = root_info(root.as_ptr().cast());
-    if bms_is_singleton(ri.baserels)? {
-        return Ok((PlanList::NIL, PlanSet::EMPTY, 1.0));
-    }
-    let rel_info = host::rel_info(rel);
-    let relid = rel_info.relid;
-    let mut semi = PlanList::NIL;
-    let mut rels = PlanSet::EMPTY;
-    let mut sel = 1.0f64;
-    for idx in rel_info.eclasses.iter() {
-        let ec = ri.classes_list().get(idx as usize).as_ptr().cast::<sift_abi::PgNode>();
-        let eci = host::class_info(ec);
-        if eci.has_const || eci.broken || eci.members_list().len() != 2 {
-            continue;
+    unsafe {
+        let ri = root_info(root.as_ptr().cast());
+        if bms_is_singleton(ri.baserels)? {
+            return Ok((PlanList::NIL, PlanSet::EMPTY, 1.0));
         }
-        let (m1, m2) = operands(eci.members_list());
-        let em1 = host::member_info(m1.as_ptr().cast::<sift_abi::PgNode>());
-        let em2 = host::member_info(m2.as_ptr().cast::<sift_abi::PgNode>());
-        if em1.child || em2.child {
-            continue;
-        }
-        // SAFETY: `em1.expr` and `em2.expr` are live member expressions.
-        let (e1, e2) = (em1.expr_node(), em2.expr_node());
-        let Some((mine, other, _)) = semi_var_pair(e1, e2, relid, 0)? else {
-            continue;
-        };
-        let ovar = node_inspect(other.as_ptr().cast());
-        let mvar = node_inspect(mine.as_ptr().cast());
-        if !semi_pair_safe(root, relid, ovar.kind as u32)? {
-            continue;
-        }
-        let opfam = unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(eci.families.cast()) }.get(0).unwrap_or(0);
-        let opno = planner::family_member(u64::from(opfam), mvar.oid, ovar.oid, i64::from(BTEQUAL_STRAT))? as u32;
-        if opno != 0 {
-            add_semi(root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel)?;
-        }
-    }
-    for join in ri.joins_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
-        let sj = host::join_info(join);
-        if sj.kind != i64::from(pg_layout().join_semi)
-            || !bms_is_singleton(sj.min_right)?
-            || !bms_is_member(relid as i32, sj.min_left)?
-        {
-            continue;
-        }
-        let dim_relid = bms_singleton_member(sj.min_right)? as u32;
-        if !semi_pair_safe(root, relid, dim_relid)? {
-            continue;
-        }
-        for rinfo in rel_info.joins.iter().flatten() {
-            let rni = node_inspect(rinfo.as_ptr().cast());
-            if rni.detail.is_null() {
+        let rel_info = host::rel_info(rel);
+        let relid = rel_info.relid;
+        let mut semi = PlanList::NIL;
+        let mut rels = PlanSet::EMPTY;
+        let mut sel = 1.0f64;
+        for idx in rel_info.eclasses.iter() {
+            let ec = ri.classes_list().get(idx as usize).as_ptr().cast::<sift_abi::PgNode>();
+            let eci = host::class_info(ec);
+            if eci.has_const || eci.broken || eci.members_list().len() != 2 {
                 continue;
             }
-            let op = node_inspect(rni.child);
-            if op.tag != NT_OPEXPR || op.child_list().len() != 2 {
+            let (m1, m2) = operands(eci.members_list());
+            let em1 = host::member_info(m1.as_ptr().cast::<sift_abi::PgNode>());
+            let em2 = host::member_info(m2.as_ptr().cast::<sift_abi::PgNode>());
+            if em1.child || em2.child {
                 continue;
             }
-            let (o0, o1) = operands(op.child_list());
-            let Some((mine, other, swapped)) = semi_var_pair(o0, o1, relid, dim_relid)? else {
+            let (e1, e2) = (em1.expr_node(), em2.expr_node());
+            let Some((mine, other, _)) = semi_var_pair(e1, e2, relid, 0)? else {
                 continue;
             };
-            let opno = if swapped { planner::commutator(op.oid)? as u32 } else { op.oid as u32 };
-            let mvar = node_inspect(mine.as_ptr().cast());
             let ovar = node_inspect(other.as_ptr().cast());
-            let eq_opno = planner::family_member(
-                u64::from(
-                    unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(rni.detail.cast()) }.get(0).unwrap_or(0),
-                ),
-                mvar.oid,
-                ovar.oid,
-                i64::from(BTEQUAL_STRAT),
-            )? as u32;
-            if opno != 0 && opno == eq_opno {
+            let mvar = node_inspect(mine.as_ptr().cast());
+            if !semi_pair_safe(root, relid, ovar.kind as u32)? {
+                continue;
+            }
+            let opfam = sift_pg_base::pg::borrow::PgOidList::from_raw(eci.families.cast()).get(0).unwrap_or(0);
+            let opno = planner::family_member(u64::from(opfam), mvar.oid, ovar.oid, i64::from(BTEQUAL_STRAT))? as u32;
+            if opno != 0 {
                 add_semi(root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel)?;
             }
         }
+        for join in ri.joins_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
+            let sj = host::join_info(join);
+            if sj.kind != i64::from(pg_layout().join_semi)
+                || !bms_is_singleton(sj.min_right)?
+                || !bms_is_member(relid as i32, sj.min_left)?
+            {
+                continue;
+            }
+            let dim_relid = bms_singleton_member(sj.min_right)? as u32;
+            if !semi_pair_safe(root, relid, dim_relid)? {
+                continue;
+            }
+            for rinfo in rel_info.joins.iter().flatten() {
+                let rni = node_inspect(rinfo.as_ptr().cast());
+                if rni.detail.is_null() {
+                    continue;
+                }
+                let op = node_inspect(rni.child);
+                if op.tag != NT_OPEXPR || op.child_list().len() != 2 {
+                    continue;
+                }
+                let (o0, o1) = operands(op.child_list());
+                let Some((mine, other, swapped)) = semi_var_pair(o0, o1, relid, dim_relid)? else {
+                    continue;
+                };
+                let opno = if swapped { planner::commutator(op.oid)? as u32 } else { op.oid as u32 };
+                let mvar = node_inspect(mine.as_ptr().cast());
+                let ovar = node_inspect(other.as_ptr().cast());
+                let eq_opno = planner::family_member(
+                    u64::from(sift_pg_base::pg::borrow::PgOidList::from_raw(rni.detail.cast()).get(0).unwrap_or(0)),
+                    mvar.oid,
+                    ovar.oid,
+                    i64::from(BTEQUAL_STRAT),
+                )? as u32;
+                if opno != 0 && opno == eq_opno {
+                    add_semi(root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel)?;
+                }
+            }
+        }
+        Ok((semi, rels, sel))
     }
-    Ok((semi, rels, sel))
 }
 /* ---- Bitmap filter pushdown (`bm25_plan_attr.c` lines 420-841) ---- */
 pub(crate) fn filter_bitmap_path<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> Result<Option<PlanNode<'a>>, SiftError> {

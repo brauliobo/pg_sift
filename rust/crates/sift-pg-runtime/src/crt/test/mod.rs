@@ -326,17 +326,18 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
     }
 }
 pub unsafe extern "C" fn sift_rs_core_test_guc_check(newval: *mut *mut c_char, extra: *mut *mut c_void) -> bool {
-    let val = unsafe { sift_pg_base::guard::cstr_or_empty(*newval) };
-    let Some(id) = test::gucs::crash_point_check_cb(val) else { return false };
-    let p = unsafe { crate::maint::pg::guc_malloc(15, 4) }.cast::<i32>();
-    if p.is_null() {
-        return false;
-    }
     unsafe {
+        let val = sift_pg_base::guard::cstr_or_empty(*newval);
+        let Some(id) = test::gucs::crash_point_check_cb(val) else { return false };
+        let p = crate::maint::pg::guc_malloc(15, 4).cast::<i32>();
+        if p.is_null() {
+            return false;
+        }
         *p = id;
         *extra = p.cast();
+
+        true
     }
-    true
 }
 pub unsafe extern "C" fn sift_rs_core_test_guc_assign(which: u32, _newval: i32, extra: *const c_void) {
     let id = (!extra.is_null()).then(|| unsafe { core::ptr::read_unaligned(extra.cast::<i32>()) });

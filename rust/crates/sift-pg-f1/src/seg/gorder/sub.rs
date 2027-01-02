@@ -45,17 +45,16 @@ pub(crate) fn gord_present(seg: Segment<'_>, col: c_int) -> Result<bool, SiftErr
     Ok(seg.state().go.get().get(col as usize).is_some_and(|order| order.borrow().bytes != 0))
 }
 pub(crate) fn gord_leaf<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s RefCell<GOrdLeafC<'s>>>, SiftError> {
-    if !gord_present(seg, col)? {
-        return Ok(None);
-    }
-    let g = &seg.state().go.get()[col as usize];
-    let gr = &mut g.borrow_mut();
-    if gr.has_dir() {
-        return Ok(Some(g));
-    }
-    if head_cached() {
-        // SAFETY: `seg` is an open segment; `kr.ents` holds `len` bytes in the pinned cache context.
-        unsafe {
+    unsafe {
+        if !gord_present(seg, col)? {
+            return Ok(None);
+        }
+        let g = &seg.state().go.get()[col as usize];
+        let gr = &mut g.borrow_mut();
+        if gr.has_dir() {
+            return Ok(Some(g));
+        }
+        if head_cached() {
             if let Some(kept) = sift_cseg_gordh_find(seg.record(), col) {
                 let kr = kept.get();
                 gr.hdr = kr.hdr;
@@ -69,31 +68,30 @@ pub(crate) fn gord_leaf<'s>(seg: Segment<'s>, col: c_int) -> Result<Option<&'s R
                 return Ok(Some(g));
             }
         }
+        let memory = crate::seg::sets::cache_memory(seg, c"sift cache segment order head")?;
+        let cx = memory.as_ptr();
+        let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
+        sift_r3_sr_point(seg);
+        seg.read(gr.at, raw)?;
+        let ncols = seg.columns().len() as c_int;
+        let h = sift_cgord_head(raw, gr.bytes)
+            .filter(|h| {
+                h.entries == gr.hdr.entries
+                    && h.values == gr.hdr.values
+                    && h.chunks == gr.hdr.chunks
+                    && (h.gcol < 0 || h.gcol < ncols)
+            })
+            .ok_or_else(|| seg_corrupt(format!("The global order of leaf {col} has a malformed header.")))?;
+        let hd = memory.alloc(SegGOrdHeadC { hdr: h, gat: 0, dir: raw.as_mut_ptr(), cx, ents: ptr::null_mut() })?;
+        gr.hdr = h;
+        gr.mark_dir();
+        let hd = Cell::from_mut(hd);
+        gr.set_head(Some(hd));
+        if head_cached() {
+            sift_cseg_gordh_keep(seg.record(), col, cx, hd);
+        }
+        Ok(Some(g))
     }
-    let memory = crate::seg::sets::cache_memory(seg, c"sift cache segment order head")?;
-    let cx = memory.as_ptr();
-    let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
-    sift_r3_sr_point(seg);
-    seg.read(gr.at, raw)?;
-    let ncols = seg.columns().len() as c_int;
-    let h = sift_cgord_head(raw, gr.bytes)
-        .filter(|h| {
-            h.entries == gr.hdr.entries
-                && h.values == gr.hdr.values
-                && h.chunks == gr.hdr.chunks
-                && (h.gcol < 0 || h.gcol < ncols)
-        })
-        .ok_or_else(|| seg_corrupt(format!("The global order of leaf {col} has a malformed header.")))?;
-    let hd = memory.alloc(SegGOrdHeadC { hdr: h, gat: 0, dir: raw.as_mut_ptr(), cx, ents: ptr::null_mut() })?;
-    gr.hdr = h;
-    gr.mark_dir();
-    let hd = Cell::from_mut(hd);
-    gr.set_head(Some(hd));
-    if head_cached() {
-        // SAFETY: the cache pins the complete head in its own context.
-        unsafe { sift_cseg_gordh_keep(seg.record(), col, cx, hd) };
-    }
-    Ok(Some(g))
 }
 pub(crate) fn gord_dir_read<'s>(seg: Segment<'s>, gr: &mut GOrdLeafC<'s>, col: c_int) -> Result<(), SiftError> {
     if !gr.ents().is_empty() {

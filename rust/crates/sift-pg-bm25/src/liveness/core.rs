@@ -27,10 +27,10 @@ const PAGE_RANK_WORDS: usize = SIFT_MAX_OFFSET.div_ceil(64);
 #[cfg(feature = "host-pg")]
 pub(super) const SIFT_DEAD_RECOUNT_PCT: u64 = 5;
 pub(crate) fn live2_rs(seg: &mut CSiftSegment) -> Result<&mut CLive2, SiftError> {
-    if !seg.l2.is_null() {
-        return Ok(unsafe { &mut *seg.l2 });
-    }
     unsafe {
+        if !seg.l2.is_null() {
+            return Ok({ &mut *seg.l2 });
+        }
         let l = seg_live_of(seg);
         let raw = alloc_typed::<CLive2>(seg.context(), 1, true, false)?.as_mut_ptr().cast::<CLive2>();
         let l2 = &mut *raw;

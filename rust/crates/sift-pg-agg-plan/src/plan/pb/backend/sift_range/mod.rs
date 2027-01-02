@@ -67,33 +67,33 @@ pub struct DerivedSourcesResult {
     pub summary: u64,
 }
 pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftError> {
-    let cs = scan.as_ptr();
-    let po = u64::from(crate::hooks::projection_of_scan(unsafe { &*cs.cast() })?);
-    let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
-    let mut so = ptr::null_mut();
-    let flags = inspect::scan_flags(required_node(&cs.cast())?);
-    let cp = child!(&cs, CustomScan, custom_private).as_ptr();
-    if (flags & 8) != 0 && !cp.is_null() {
-        let scopes = list_node(cp.cast(), 0);
-        for i_item in crate::plan::host::client::list_ptrs((scopes).cast()) {
-            let packed = unsafe { PgListRef::from_raw(i_item.cast()) };
-            let soid = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.summary_oid;
-            if soid != 0 {
-                so = pg::append_oid(so, soid.into())?;
+    unsafe {
+        let cs = scan.as_ptr();
+        let po = u64::from(crate::hooks::projection_of_scan(&*cs.cast())?);
+        let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
+        let mut so = ptr::null_mut();
+        let flags = inspect::scan_flags(required_node(&cs.cast())?);
+        let cp = child!(&cs, CustomScan, custom_private).as_ptr();
+        if (flags & 8) != 0 && !cp.is_null() {
+            let scopes = list_node(cp.cast(), 0);
+            for i_item in crate::plan::host::client::list_ptrs((scopes).cast()) {
+                let packed = PgListRef::from_raw(i_item.cast());
+                let soid = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.summary_oid;
+                if soid != 0 {
+                    so = pg::append_oid(so, soid.into())?;
+                }
             }
         }
-    }
-    if (flags & 4) != 0 && !cp.is_null() {
-        let sp = host_spec::unpack_spec(crate::pg::planner_list(&cp), None)?;
-        unsafe {
+        if (flags & 4) != 0 && !cp.is_null() {
+            let sp = host_spec::unpack_spec(crate::pg::planner_list(&cp), None)?;
             let spec = &*sp.as_ptr();
             dp = u64::from(spec.derived_preagg);
             dl = u64::from(spec.derived_list_preagg);
             ss = spec.route.cast::<CSiftAggScopeRoute>().as_ref().map_or(0, |r| u64::from(r.summary_oid));
             crate::plan::host::inlines::sift_agg_spec_free(PgRef::from_raw(sp.as_ptr().cast()))?;
         }
+        Ok(DerivedSourcesResult { summaries: so, projection: po, preagg: dp, list_preagg: dl, summary: ss })
     }
-    Ok(DerivedSourcesResult { summaries: so, projection: po, preagg: dp, list_preagg: dl, summary: ss })
 }
 pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
     let ap = pg::index_relation(index_id, 0)?;
@@ -277,72 +277,72 @@ pub struct JsonColumnResult {
     pub leaf: i64,
 }
 pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Result<JsonColumnResult, SiftError> {
-    let e = expr.as_ptr();
-    let ix = index.as_ptr();
-    let is_not = pg::ast_is_not(e) != 0;
-    let not_arg = if is_not { pg::ast_not_arg(e) } else { ptr::null_mut() };
-    let ab = is_not && node_tags(not_arg, false).1 == 9;
-    let inn = if ab { not_arg } else { e };
-    let itag = node_tags(inn, false).1;
-    let (mut dc, mut ky) = (ptr::null_mut(), ptr::null_mut());
-    if itag == 9 {
-        let args =
-            planner_operator(&inn).map_or(core::ptr::null_mut(), |v| v.args().as_ptr().cast::<sift_abi::PgNode>());
-        let opno = planner_operator(&inn).map_or(0, |v| v.opno() as u64);
-        if list_length(args.cast()) == 2 {
-            let oa = pg::operator_info(opno)?;
-            let a2 = list_node(args.cast(), 1).cast();
-            if oa.function == 4047 && node_tags(a2, false).1 == 7 && read::const_isnull(planner_node(&a2)) == 0 {
-                dc = pg::ast_strip_relabel(list_node(args.cast(), 0).cast());
-                ky = pg::text_to_cstring(read::const_value(planner_node(&a2)))?.cast();
+    unsafe {
+        let e = expr.as_ptr();
+        let ix = index.as_ptr();
+        let is_not = pg::ast_is_not(e) != 0;
+        let not_arg = if is_not { pg::ast_not_arg(e) } else { ptr::null_mut() };
+        let ab = is_not && node_tags(not_arg, false).1 == 9;
+        let inn = if ab { not_arg } else { e };
+        let itag = node_tags(inn, false).1;
+        let (mut dc, mut ky) = (ptr::null_mut(), ptr::null_mut());
+        if itag == 9 {
+            let args =
+                planner_operator(&inn).map_or(core::ptr::null_mut(), |v| v.args().as_ptr().cast::<sift_abi::PgNode>());
+            let opno = planner_operator(&inn).map_or(0, |v| v.opno() as u64);
+            if list_length(args.cast()) == 2 {
+                let oa = pg::operator_info(opno)?;
+                let a2 = list_node(args.cast(), 1).cast();
+                if oa.function == 4047 && node_tags(a2, false).1 == 7 && read::const_isnull(planner_node(&a2)) == 0 {
+                    dc = pg::ast_strip_relabel(list_node(args.cast(), 0).cast());
+                    ky = pg::text_to_cstring(read::const_value(planner_node(&a2)))?.cast();
+                }
             }
-        }
-    } else if itag == 11 {
-        let inn_null_test = crate::pg::planner_node::<pg_type::NullTest>(&inn);
-        let air = u64::from(inn_null_test.map(|v| v.argisrow()).unwrap_or_default());
-        let ntt = inn_null_test.map(|v| v.nulltesttype().0).unwrap_or_default() as u64;
-        let arg = inn_null_test.and_then(|v| Child::node_opt(v.arg())).as_ptr();
-        if air == 0 && ntt == 1 {
-            let (mut v, mut k) = (ptr::null::<PgNode>(), ptr::null::<core::ffi::c_char>());
-            if unsafe {
-                pg_try_call(|| {
+        } else if itag == 11 {
+            let inn_null_test = crate::pg::planner_node::<pg_type::NullTest>(&inn);
+            let air = u64::from(inn_null_test.map(|v| v.argisrow()).unwrap_or_default());
+            let ntt = inn_null_test.map(|v| v.nulltesttype().0).unwrap_or_default() as u64;
+            let arg = inn_null_test.and_then(|v| Child::node_opt(v.arg())).as_ptr();
+            if air == 0 && ntt == 1 {
+                let (mut v, mut k) = (ptr::null::<PgNode>(), ptr::null::<core::ffi::c_char>());
+                if pg_try_call(|| {
                     u64::from(sift_agg_json_member(arg.cast(), true, (&raw mut v).cast(), (&raw mut k).cast()))
-                })
-            }? != 0
-            {
-                dc = pg::ast_strip_relabel(v.cast_mut());
-                ky = k as *mut PgNode;
-            }
-        }
-    }
-    let mut lf = -1i64;
-    if !ky.is_null() && !ix.is_null() && !dc.is_null() && node_tags(dc, false).1 == 6 {
-        let dc_var = crate::pg::planner_node::<pg_type::Var>(&dc);
-        let vn = dc_var.map(|v| v.varno()).unwrap_or_default() as u64;
-        let vl = dc_var.map(|v| v.varlevelsup()).unwrap_or_default() as u64;
-        let vt = dc_var.map(|v| v.vartype()).unwrap_or_default() as u64;
-        let va = dc_var.map(|v| v.varattno()).unwrap_or_default() as u64;
-        if vn == relid && vl == 0 && vt == 3802 {
-            let cl = i64::from(safety::index_col_impl(planner_node(&ix.cast()), va as i16));
-            if cl >= 0 {
-                let ioid = field!(&ix.cast(), IndexOptInfo, indexoid) as u64;
-                let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
-                let features = inspect::features(crate::plan::host::invoke::live!(ops.cast::<CSiftStoreOps>()));
-                if (features.json & (1 << 14)) != 0 {
-                    let ks = pg::make_string(ky, 1)?;
-                    let kl = pg::list1(ks)?;
-                    lf = store::key_leaf(
-                        unsafe { ops.cast::<CSiftStoreOps>().as_ref() },
-                        ioid as u32,
-                        false,
-                        (cl + 1) as i32,
-                        planner_list(&kl.cast()),
-                    )? as i64;
+                })? != 0
+                {
+                    dc = pg::ast_strip_relabel(v.cast_mut());
+                    ky = k as *mut PgNode;
                 }
             }
         }
+        let mut lf = -1i64;
+        if !ky.is_null() && !ix.is_null() && !dc.is_null() && node_tags(dc, false).1 == 6 {
+            let dc_var = crate::pg::planner_node::<pg_type::Var>(&dc);
+            let vn = dc_var.map(|v| v.varno()).unwrap_or_default() as u64;
+            let vl = dc_var.map(|v| v.varlevelsup()).unwrap_or_default() as u64;
+            let vt = dc_var.map(|v| v.vartype()).unwrap_or_default() as u64;
+            let va = dc_var.map(|v| v.varattno()).unwrap_or_default() as u64;
+            if vn == relid && vl == 0 && vt == 3802 {
+                let cl = i64::from(safety::index_col_impl(planner_node(&ix.cast()), va as i16));
+                if cl >= 0 {
+                    let ioid = field!(&ix.cast(), IndexOptInfo, indexoid) as u64;
+                    let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
+                    let features = inspect::features(crate::plan::host::invoke::live!(ops.cast::<CSiftStoreOps>()));
+                    if (features.json & (1 << 14)) != 0 {
+                        let ks = pg::make_string(ky, 1)?;
+                        let kl = pg::list1(ks)?;
+                        lf = store::key_leaf(
+                            { ops.cast::<CSiftStoreOps>().as_ref() },
+                            ioid as u32,
+                            false,
+                            (cl + 1) as i32,
+                            planner_list(&kl.cast()),
+                        )? as i64;
+                    }
+                }
+            }
+        }
+        Ok(JsonColumnResult { matched: u64::from(lf >= 0), absent: u64::from(ab), leaf: lf })
     }
-    Ok(JsonColumnResult { matched: u64::from(lf >= 0), absent: u64::from(ab), leaf: lf })
 }
 #[derive(Debug, Default)]
 pub struct UniqueRowsResult {

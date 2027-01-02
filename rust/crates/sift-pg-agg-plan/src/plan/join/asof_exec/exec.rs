@@ -322,37 +322,37 @@ fn merge_row(
     scan_slot_r: PgRef<'_, sift_pg_sys::pg::Node>,
     slot_r: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<bool, SiftError> {
-    let (scan_slot, slot): (*mut PgNode, *mut PgNode) = (scan_slot_r.as_ptr().cast(), slot_r.as_ptr().cast());
-    if st.feed.is_none() {
-        merge_open(st, estate)?;
-    }
-    let (k, kn, ts, tn) = extract_kt(st, slot_r)?;
-    let feed = st.feed.as_mut().ok_or_else(|| SiftError::invariant("the asof join has no open feed"))?;
-    let hit = asof_probe(feed, k, kn, ts, tn)?;
-    host_pg::ast_check_stack()?;
-    let found = hit.found;
-    if !found && st.hdr[2] == 0 {
-        return Ok(false);
-    }
-    let use_saved = found && st.nfetch > 0 && (hit.tag >> 32) != feed.generation;
     unsafe {
-        mcxt_reset(PgRef::from_raw(st.row_cx.cast()))?;
-        if found && st.nfetch > 0 && !use_saved {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast());
-            dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
+        let (scan_slot, slot): (*mut PgNode, *mut PgNode) = (scan_slot_r.as_ptr().cast(), slot_r.as_ptr().cast());
+        if st.feed.is_none() {
+            merge_open(st, estate)?;
         }
-    }
-    host_pg::clear_tuple(scan_slot)?;
-    let fsl = host_pg::slot_info(slot, 0)?;
-    let osl = host_pg::slot_info(scan_slot, 0)?;
-    let nfact = (fsl.natts) as usize;
-    let nout = st.hdr[12].max(0) as usize;
-    let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
-        (&feed.saved[..st.nfetch], &feed.saved_null[..st.nfetch])
-    } else {
-        (&st.dvals[..st.nfetch], &st.dnulls[..st.nfetch])
-    };
-    unsafe {
+        let (k, kn, ts, tn) = extract_kt(st, slot_r)?;
+        let feed = st.feed.as_mut().ok_or_else(|| SiftError::invariant("the asof join has no open feed"))?;
+        let hit = asof_probe(feed, k, kn, ts, tn)?;
+        host_pg::ast_check_stack()?;
+        let found = hit.found;
+        if !found && st.hdr[2] == 0 {
+            return Ok(false);
+        }
+        let use_saved = found && st.nfetch > 0 && (hit.tag >> 32) != feed.generation;
+        {
+            mcxt_reset(PgRef::from_raw(st.row_cx.cast()))?;
+            if found && st.nfetch > 0 && !use_saved {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast());
+                dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
+            }
+        }
+        host_pg::clear_tuple(scan_slot)?;
+        let fsl = host_pg::slot_info(slot, 0)?;
+        let osl = host_pg::slot_info(scan_slot, 0)?;
+        let nfact = (fsl.natts) as usize;
+        let nout = st.hdr[12].max(0) as usize;
+        let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
+            (&feed.saved[..st.nfetch], &feed.saved_null[..st.nfetch])
+        } else {
+            (&st.dvals[..st.nfetch], &st.dnulls[..st.nfetch])
+        };
         asof_scatter_row(
             &st.dim[..nout],
             &st.col[..nout],
@@ -371,8 +371,9 @@ fn merge_row(
             },
             opt_slice_mut(osl.nulls.cast::<bool>(), nout),
         );
+
+        Ok(!host_pg::store_virtual(scan_slot)?.is_null())
     }
-    Ok(!host_pg::store_virtual(scan_slot)?.is_null())
 }
 fn asof_release(
     st: &mut AggAsofState,

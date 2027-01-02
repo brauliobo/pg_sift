@@ -49,39 +49,39 @@ unsafe extern "C" fn bm25_sel_avx2(
     knorm: *const f32,
     w: f32,
 ) -> c_int {
-    let np = npages.max(0) as usize;
-    let (sc_pages, kn_pages, m_pages, c_pages) = unsafe { kernel_pages!(select scores, knorm, mask, cand, np) };
-    let (vw, one) = (_mm256_set1_ps(w), _mm256_set1_ps(1.0));
-    let mut r = 0usize;
-    for (((sc_pg, kn_pg), m_pg), c_pg) in sc_pages.iter_mut().zip(kn_pages).zip(m_pages).zip(c_pages) {
-        let (sc_b, kn_b) = (sc_pg.as_chunks_mut::<8>().0, kn_pg.as_chunks::<8>().0);
-        let mut nz = bytes_nz_avx2(m_pg);
-        while nz != 0 {
-            let b = (nz.trailing_zeros() as usize) & 63;
-            let sh = (b * 8) & 63;
-            let k = ((m_pg[b >> 3] >> sh) & 0xFF) as u32;
-            let kc = k & ((c_pg[b >> 3] >> sh) as u32);
-            if kc != 0 {
-                let (lm, lc) = (lanes_avx2(k), lanes_avx2(kc));
-                let t = if tf.is_null() {
-                    one
-                } else {
-                    let sh = _mm_shuffle_epi8(
-                        unsafe { _mm_loadl_epi64(tf.add(r).cast()) },
-                        load64_u8(&LUT_EXPAND[k as usize]),
-                    );
-                    _mm256_or_ps(_mm256_andnot_ps(lm, one), _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(sh)))
-                };
-                let denom = _mm256_add_ps(t, _mm256_and_ps(lc, load256_f32(&kn_b[b])));
-                let sc = load256_f32(&sc_b[b]);
-                let updated = _mm256_add_ps(sc, _mm256_mul_ps(vw, _mm256_div_ps(t, denom)));
-                store256_f32(&mut sc_b[b], _mm256_blendv_ps(sc, updated, lc));
+    unsafe {
+        let np = npages.max(0) as usize;
+        let (sc_pages, kn_pages, m_pages, c_pages) = { kernel_pages!(select scores, knorm, mask, cand, np) };
+        let (vw, one) = (_mm256_set1_ps(w), _mm256_set1_ps(1.0));
+        let mut r = 0usize;
+        for (((sc_pg, kn_pg), m_pg), c_pg) in sc_pages.iter_mut().zip(kn_pages).zip(m_pages).zip(c_pages) {
+            let (sc_b, kn_b) = (sc_pg.as_chunks_mut::<8>().0, kn_pg.as_chunks::<8>().0);
+            let mut nz = bytes_nz_avx2(m_pg);
+            while nz != 0 {
+                let b = (nz.trailing_zeros() as usize) & 63;
+                let sh = (b * 8) & 63;
+                let k = ((m_pg[b >> 3] >> sh) & 0xFF) as u32;
+                let kc = k & ((c_pg[b >> 3] >> sh) as u32);
+                if kc != 0 {
+                    let (lm, lc) = (lanes_avx2(k), lanes_avx2(kc));
+                    let t = if tf.is_null() {
+                        one
+                    } else {
+                        let sh =
+                            _mm_shuffle_epi8(_mm_loadl_epi64(tf.add(r).cast()), load64_u8(&LUT_EXPAND[k as usize]));
+                        _mm256_or_ps(_mm256_andnot_ps(lm, one), _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(sh)))
+                    };
+                    let denom = _mm256_add_ps(t, _mm256_and_ps(lc, load256_f32(&kn_b[b])));
+                    let sc = load256_f32(&sc_b[b]);
+                    let updated = _mm256_add_ps(sc, _mm256_mul_ps(vw, _mm256_div_ps(t, denom)));
+                    store256_f32(&mut sc_b[b], _mm256_blendv_ps(sc, updated, lc));
+                }
+                r += k.count_ones() as usize;
+                nz &= nz - 1;
             }
-            r += k.count_ones() as usize;
-            nz &= nz - 1;
         }
+        r as i32
     }
-    r as i32
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
@@ -221,10 +221,10 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
     pos: u32,
     nwords: c_int,
 ) -> c_int {
-    let nw = nwords.max(0) as usize;
-    let total: u32 = unsafe { opt_slice(base, nw) }.iter().map(|b| b.count_ones()).sum();
-    let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
     unsafe {
+        let nw = nwords.max(0) as usize;
+        let total: u32 = opt_slice(base, nw).iter().map(|b| b.count_ones()).sum();
+        let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
         call_expand(
             opt_slice_mut(out, nw),
             opt_slice(mask, nw),

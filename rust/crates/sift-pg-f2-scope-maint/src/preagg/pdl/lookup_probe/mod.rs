@@ -225,112 +225,75 @@ pub(super) fn match_const_scankey(
     clen: &mut i16,
     cbyval: &mut bool,
 ) -> Result<bool, SiftError> {
-    let (opfamily, opcintype, coll) = unsafe {
-        (
-            *(sift_pdl_opfamily(idx.as_ptr().cast())).add(col),
-            *(sift_pdl_opcintype(idx.as_ptr().cast())).add(col),
-            *(sift_pdl_indcollation(idx.as_ptr().cast())).add(col),
-        )
-    };
-    for clause in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(
-            qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-        )
-    } {
-        let tag = sift_pdl_node_tag(clause.cast());
-        if tag == 12 {
-            let mut oo = [0u64; 4];
-            sift_pdl_operator(clause.cast(), oo.as_mut_ptr());
-            let args = oo[3] as *mut u8;
-            if list_len(args.cast()) != 2 {
-                continue;
-            }
-            let lhs = list_nth_ptr(args.cast(), 0);
-            let rhs = list_nth_ptr(args.cast(), 1);
-            let mut con = ptr::null_mut();
-            let mut use_op = 0u32;
-            if index_col_matches(unsafe { lhs.cast::<sift_abi::PgNode>().as_ref() }, att, expr)?
-                && sift_pdl_node_tag(rhs.cast()) == 2
-            {
-                con = rhs;
-                use_op = oo[0] as u32;
-            } else if index_col_matches(unsafe { rhs.cast::<sift_abi::PgNode>().as_ref() }, att, expr)?
-                && sift_pdl_node_tag(lhs.cast()) == 2
-            {
-                con = lhs;
-                use_op = sift_pg_base::pg::guarded::get_commutator(oo[0] as u32)?;
-            }
-            if con.is_null() || use_op == 0 {
-                continue;
-            }
-            let mut co = [0u64; 5];
-            sift_pdl_constant(con.cast(), co.as_mut_ptr());
-            if co[1] != 0 {
-                continue;
-            }
-            let st = sift_pdl_pg_get_op_opfamily_strategy(u64::from(use_op), u64::from(opfamily))?;
-            if (st as i64) != PDL_BTEQUAL_STRAT {
-                continue;
-            }
-            if coll != 0 {
-                let det = sift_pdl_pg_get_collation_isdeterministic(u64::from(coll))?;
-                if oo[2] as u32 != coll || det == 0 {
+    unsafe {
+        let (opfamily, opcintype, coll) = {
+            (
+                *(sift_pdl_opfamily(idx.as_ptr().cast())).add(col),
+                *(sift_pdl_opcintype(idx.as_ptr().cast())).add(col),
+                *(sift_pdl_indcollation(idx.as_ptr().cast())).add(col),
+            )
+        };
+        for clause in {
+            sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(
+                qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+            )
+        } {
+            let tag = sift_pdl_node_tag(clause.cast());
+            if tag == 12 {
+                let mut oo = [0u64; 4];
+                sift_pdl_operator(clause.cast(), oo.as_mut_ptr());
+                let args = oo[3] as *mut u8;
+                if list_len(args.cast()) != 2 {
                     continue;
                 }
-            }
-            let it = sift_pdl_pg_op_input_types(u64::from(use_op))?;
-            let (ltype, rtype) = (it.0 as u32, it.1 as u32);
-            if ltype != opcintype {
-                continue;
-            }
-            let opf = sift_pdl_pg_get_opfamily_proc(
-                PDL_BTORDER_PROC,
-                u64::from(opfamily),
-                u64::from(opcintype),
-                u64::from(rtype),
-            )?;
-            if opf == 0 {
-                continue;
-            }
-            let pc = sift_pg_base::pg::guarded::get_opcode(use_op)?;
-            if pc == 0 {
-                continue;
-            }
-            sift_pdl_pg_scan_key_entry_initialize(
-                0,
-                (col + 1) as i64,
-                sk.cast(),
-                u64::from(rtype),
-                u64::from(coll),
-                u64::from(pc),
-                co[2],
-            )?;
-            *clen = co[3] as i16;
-            *cbyval = co[4] != 0;
-            return Ok(true);
-        } else if opcintype == PDL_BOOLOID {
-            let nc = sift_pdl_pg_is_notclause(clause.cast());
-            let neg = nc != 0;
-            if tag == 1 || neg {
-                let inner = if neg {
-                    let na = sift_pdl_pg_get_notclausearg(clause.cast());
-                    na as *mut u8
-                } else {
-                    clause.cast()
-                };
-                if !index_col_matches(unsafe { inner.cast::<sift_abi::PgNode>().as_ref() }, att, expr)? {
+                let lhs = list_nth_ptr(args.cast(), 0);
+                let rhs = list_nth_ptr(args.cast(), 1);
+                let mut con = ptr::null_mut();
+                let mut use_op = 0u32;
+                if index_col_matches({ lhs.cast::<sift_abi::PgNode>().as_ref() }, att, expr)?
+                    && sift_pdl_node_tag(rhs.cast()) == 2
+                {
+                    con = rhs;
+                    use_op = oo[0] as u32;
+                } else if index_col_matches({ rhs.cast::<sift_abi::PgNode>().as_ref() }, att, expr)?
+                    && sift_pdl_node_tag(lhs.cast()) == 2
+                {
+                    con = lhs;
+                    use_op = sift_pg_base::pg::guarded::get_commutator(oo[0] as u32)?;
+                }
+                if con.is_null() || use_op == 0 {
                     continue;
                 }
-                let om = sift_pdl_pg_get_opfamily_member(
-                    PDL_BTEQUAL_STRAT,
+                let mut co = [0u64; 5];
+                sift_pdl_constant(con.cast(), co.as_mut_ptr());
+                if co[1] != 0 {
+                    continue;
+                }
+                let st = sift_pdl_pg_get_op_opfamily_strategy(u64::from(use_op), u64::from(opfamily))?;
+                if (st as i64) != PDL_BTEQUAL_STRAT {
+                    continue;
+                }
+                if coll != 0 {
+                    let det = sift_pdl_pg_get_collation_isdeterministic(u64::from(coll))?;
+                    if oo[2] as u32 != coll || det == 0 {
+                        continue;
+                    }
+                }
+                let it = sift_pdl_pg_op_input_types(u64::from(use_op))?;
+                let (ltype, rtype) = (it.0 as u32, it.1 as u32);
+                if ltype != opcintype {
+                    continue;
+                }
+                let opf = sift_pdl_pg_get_opfamily_proc(
+                    PDL_BTORDER_PROC,
                     u64::from(opfamily),
-                    u64::from(PDL_BOOLOID),
-                    u64::from(PDL_BOOLOID),
+                    u64::from(opcintype),
+                    u64::from(rtype),
                 )?;
-                if om == 0 {
+                if opf == 0 {
                     continue;
                 }
-                let pc = sift_pg_base::pg::guarded::get_opcode(om as u32)?;
+                let pc = sift_pg_base::pg::guarded::get_opcode(use_op)?;
                 if pc == 0 {
                     continue;
                 }
@@ -338,16 +301,55 @@ pub(super) fn match_const_scankey(
                     0,
                     (col + 1) as i64,
                     sk.cast(),
-                    u64::from(PDL_BOOLOID),
-                    0,
+                    u64::from(rtype),
+                    u64::from(coll),
                     u64::from(pc),
-                    u64::from(!neg),
+                    co[2],
                 )?;
-                *clen = 1;
-                *cbyval = true;
+                *clen = co[3] as i16;
+                *cbyval = co[4] != 0;
                 return Ok(true);
+            } else if opcintype == PDL_BOOLOID {
+                let nc = sift_pdl_pg_is_notclause(clause.cast());
+                let neg = nc != 0;
+                if tag == 1 || neg {
+                    let inner = if neg {
+                        let na = sift_pdl_pg_get_notclausearg(clause.cast());
+                        na as *mut u8
+                    } else {
+                        clause.cast()
+                    };
+                    if !index_col_matches({ inner.cast::<sift_abi::PgNode>().as_ref() }, att, expr)? {
+                        continue;
+                    }
+                    let om = sift_pdl_pg_get_opfamily_member(
+                        PDL_BTEQUAL_STRAT,
+                        u64::from(opfamily),
+                        u64::from(PDL_BOOLOID),
+                        u64::from(PDL_BOOLOID),
+                    )?;
+                    if om == 0 {
+                        continue;
+                    }
+                    let pc = sift_pg_base::pg::guarded::get_opcode(om as u32)?;
+                    if pc == 0 {
+                        continue;
+                    }
+                    sift_pdl_pg_scan_key_entry_initialize(
+                        0,
+                        (col + 1) as i64,
+                        sk.cast(),
+                        u64::from(PDL_BOOLOID),
+                        0,
+                        u64::from(pc),
+                        u64::from(!neg),
+                    )?;
+                    *clen = 1;
+                    *cbyval = true;
+                    return Ok(true);
+                }
             }
         }
+        Ok(false)
     }
-    Ok(false)
 }

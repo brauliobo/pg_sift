@@ -542,7 +542,7 @@ pub unsafe fn pg_rel_meta_query(
     open_store: bool,
 ) -> Result<(*const sift_pg_table::types::CSiftF2Store, *mut sift_pg_table::types::CSiftF2Store, bool, c_int), SiftError>
 {
-    u_pg_rel_meta(unsafe { &*host.cast() }, unsafe { store.as_ref() }, open_store)
+    unsafe { u_pg_rel_meta(&*host.cast(), store.as_ref(), open_store) }
 }
 #[inline]
 pub fn opt_ptr<T>(s: &[T]) -> *const T {

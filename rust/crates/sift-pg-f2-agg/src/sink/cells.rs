@@ -588,22 +588,20 @@ impl Pull {
     }
 
     pub(crate) fn index_tag(&mut self, idx: usize, at: u32) -> Result<u8, SiftError> {
-        let leaf = self.columns[idx].spec.leaf;
-        if self.granule.is_slab() {
-            // SAFETY: `granule.rb` is non-null when `is_slab`; `at < granule.n`.
-            unsafe {
+        unsafe {
+            let leaf = self.columns[idx].spec.leaf;
+            if self.granule.is_slab() {
                 let cv = rowbuf_col_view(&*self.granule.rb, leaf as usize);
                 return Ok(opt_slice(cv.tag, (at as usize) + 1).get(at as usize).copied().unwrap_or(0));
             }
+            if !self.granule.changes.is_null() {
+                return Ok(SIFT_COLTAG_UNSURE);
+            }
+            let tags = self.granule_tags(idx)?;
+            if tags.is_null() {
+                return Ok(SIFT_COLTAG_UNSURE);
+            }
+            Ok(opt_slice(tags, (at as usize) + 1)[at as usize])
         }
-        if !self.granule.changes.is_null() {
-            return Ok(SIFT_COLTAG_UNSURE);
-        }
-        let tags = self.granule_tags(idx)?;
-        if tags.is_null() {
-            return Ok(SIFT_COLTAG_UNSURE);
-        }
-        // SAFETY: `tags` covers `at + 1` rows.
-        Ok(unsafe { opt_slice(tags, (at as usize) + 1) }[at as usize])
     }
 }

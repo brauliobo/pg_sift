@@ -80,36 +80,35 @@ unsafe extern "C" {
 }
 static WBUF_SCHEMA_CACHE: AtomicPtr<SiftColSchema> = AtomicPtr::new(ptr::null_mut());
 pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
-    // The backend keeps this immutable schema in TopMemoryContext.
-    if let Some(schema) = unsafe { WBUF_SCHEMA_CACHE.load(Ordering::Relaxed).as_ref() } {
-        return Ok(schema);
-    }
-    let leaves: [(&CStr, i16, u8, u8, u8); 10] = [
-        (c"order_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8),
-        (c"tenant_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
-        (c"status", -1, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
-        (c"total", -1, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
-        (c"weight", -1, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLT_FLOAT4),
-        (c"items", -1, SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLT_INT4),
-        (c"items[].category", 5, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
-        (c"items[].sku", 5, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
-        (c"items[].qty", 5, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
-        (c"items[].price", 5, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
-    ];
-    let mut def0 = SiftColDef::default();
-    def0.parent = -1;
-    let mut defs = [def0; 10];
-    for (i, &(path, parent, kind, store, col_type)) in leaves.iter().enumerate() {
-        defs[i].id = i as i16;
-        defs[i].parent = parent;
-        defs[i].kind = kind;
-        defs[i].store = store;
-        defs[i].attno = (i + 1) as i16;
-        defs[i].col_type = col_type;
-        defs[i].set_path(core::ptr::NonNull::new(path.as_ptr().cast_mut()));
-    }
-    // SAFETY: allocates an immutable schema in `TopMemoryContext` for the backend's lifetime.
     unsafe {
+        // The backend keeps this immutable schema in TopMemoryContext.
+        if let Some(schema) = WBUF_SCHEMA_CACHE.load(Ordering::Relaxed).as_ref() {
+            return Ok(schema);
+        }
+        let leaves: [(&CStr, i16, u8, u8, u8); 10] = [
+            (c"order_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8),
+            (c"tenant_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
+            (c"status", -1, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
+            (c"total", -1, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
+            (c"weight", -1, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLT_FLOAT4),
+            (c"items", -1, SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLT_INT4),
+            (c"items[].category", 5, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
+            (c"items[].sku", 5, SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_TEXT),
+            (c"items[].qty", 5, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4),
+            (c"items[].price", 5, SIFT_COLK_SCALAR, SIFT_COLS_F8, SIFT_COLT_FLOAT8),
+        ];
+        let mut def0 = SiftColDef::default();
+        def0.parent = -1;
+        let mut defs = [def0; 10];
+        for (i, &(path, parent, kind, store, col_type)) in leaves.iter().enumerate() {
+            defs[i].id = i as i16;
+            defs[i].parent = parent;
+            defs[i].kind = kind;
+            defs[i].store = store;
+            defs[i].attno = (i + 1) as i16;
+            defs[i].col_type = col_type;
+            defs[i].set_path(core::ptr::NonNull::new(path.as_ptr().cast_mut()));
+        }
         let mut eb = sift_abi::SiftErrBuf::default();
         let p = crate::host::table::sift_rs_cschema_create(
             sift_pg_base::pg::externs::TopMemoryContext,

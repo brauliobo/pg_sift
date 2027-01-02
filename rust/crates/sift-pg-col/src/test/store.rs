@@ -389,15 +389,15 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
     }
 }
 pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mut bool) -> Result<usize, SiftError> {
-    match id {
-        141 => {
-            let rsi = crate::pg_prim::init_srf(fcinfo)?;
-            let workers = fcinfo.args().value::<i32>(5);
-            let sum_att = if fcinfo.args().is_null(2) { 0 } else { fcinfo.args().value::<i32>(2) };
-            let mut parts =
-                vec![ParticipantC { n: [0; 64], sum: [0; 64], batches: 0, runs: 0 }; (workers + 1).max(1) as usize];
-            let c_res = unsafe {
-                host_out(Default::default(), |c_res, eb| {
+    unsafe {
+        match id {
+            141 => {
+                let rsi = crate::pg_prim::init_srf(fcinfo)?;
+                let workers = fcinfo.args().value::<i32>(5);
+                let sum_att = if fcinfo.args().is_null(2) { 0 } else { fcinfo.args().value::<i32>(2) };
+                let mut parts =
+                    vec![ParticipantC { n: [0; 64], sum: [0; 64], batches: 0, runs: 0 }; (workers + 1).max(1) as usize];
+                let c_res = host_out(Default::default(), |c_res, eb| {
                     testing::sift_cm_test_parallel_run(
                         u64::from(fcinfo.args().value::<u32>(0)),
                         i64::from(fcinfo.args().value::<i32>(1)),
@@ -409,38 +409,36 @@ pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mu
                         c_res,
                         eb,
                     )
-                })
-            }?;
-            let launched = c_res as i32;
-            let (mut runs, mut n, mut sum) = (0i64, [0i64; 64], [0i64; 64]);
-            for p in &parts {
-                runs += p.runs;
+                })?;
+                let launched = c_res as i32;
+                let (mut runs, mut n, mut sum) = (0i64, [0i64; 64], [0i64; 64]);
+                for p in &parts {
+                    runs += p.runs;
+                    for k in 0..64 {
+                        n[k] += p.n[k];
+                        sum[k] += p.sum[k];
+                    }
+                }
                 for k in 0..64 {
-                    n[k] += p.n[k];
-                    sum[k] += p.sum[k];
+                    if n[k] > 0 {
+                        let v = [
+                            launched as u32 as usize,
+                            if k == 63 { 0 } else { k },
+                            n[k] as usize,
+                            sum[k] as usize,
+                            runs as usize,
+                        ];
+                        let nl = [false, k == 63, false, sum_att == 0, false];
+                        crate::pg_prim::srf_put(rsi, &v, &nl)?;
+                    }
                 }
+                *isnull = true;
+                Ok(0)
             }
-            for k in 0..64 {
-                if n[k] > 0 {
-                    let v = [
-                        launched as u32 as usize,
-                        if k == 63 { 0 } else { k },
-                        n[k] as usize,
-                        sum[k] as usize,
-                        runs as usize,
-                    ];
-                    let nl = [false, k == 63, false, sum_att == 0, false];
-                    crate::pg_prim::srf_put(rsi, &v, &nl)?;
-                }
-            }
-            *isnull = true;
-            Ok(0)
-        }
-        142 => {
-            let mut loc = [0u64; SIFT_CFSTAT_COUNT];
-            let mut vals = [0usize; SIFT_CFSTAT_COUNT];
-            let mut out = 0usize;
-            unsafe {
+            142 => {
+                let mut loc = [0u64; SIFT_CFSTAT_COUNT];
+                let mut vals = [0usize; SIFT_CFSTAT_COUNT];
+                let mut out = 0usize;
                 granules::sift_cm_filter_counts(loc.as_mut_ptr().cast(), fcinfo.args().value::<bool>(0));
                 for i in 0..SIFT_CFSTAT_COUNT {
                     vals[i] = loc[i] as usize;
@@ -451,12 +449,13 @@ pub fn dispatch_extra_test(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mu
                     [false; SIFT_CFSTAT_COUNT].as_ptr(),
                     &mut out
                 ))?;
+
+                Ok(out)
             }
-            Ok(out)
+            143 => Ok(sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len() as u32 as usize),
+            144 => crate::host::f1::unit_room_at_exit().map(usize::from),
+            _ => Ok(0),
         }
-        143 => Ok(sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len() as u32 as usize),
-        144 => crate::host::f1::unit_room_at_exit().map(usize::from),
-        _ => Ok(0),
     }
 }
 pub(super) fn visibility_counts(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {

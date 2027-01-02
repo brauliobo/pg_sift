@@ -35,46 +35,44 @@ fn rows_sorted<'a>(
     candidate: PathCandidate<'a>,
     tie_rows: f64,
 ) -> Result<PathCandidate<'a>, SiftError> {
-    let input = candidate.path();
-    let (root, out_rel, path) = (planner.as_ptr().cast(), output.as_ptr().cast(), input.as_ptr().cast());
-    let spks = planner.sort_pathkeys().as_ptr();
-    let lim = planner.limit_tuples().to_bits();
-    let cnt = catalog::pathkeys_prefix(
-        crate::pg::opt_abi(planner.sort_pathkeys().node()),
-        crate::pg::opt_abi(input.pathkeys().node()),
-    )?;
-    if cnt.0 != 0 {
-        return Ok(candidate);
-    }
-    let presorted = cnt.1 as i64 as i32;
-    if presorted == 0 {
-        let sort = crate::plan::host::pg::sort_path(root, out_rel, path, spks.cast(), f64::from_bits(lim))?;
-        // SAFETY: the new sort path owns the input.
-        return unsafe { PathCandidate::new(sort) };
-    }
-    let sort = crate::plan::host::pg::incremental_sort(
-        root,
-        out_rel,
-        path,
-        spks.cast(),
-        presorted as u64 as i64,
-        f64::from_bits(lim),
-    )?;
-    let (first_rows, first_input) =
-        topn_incremental_sort_first_input(input.startup_cost(), input.total_cost(), input.rows(), tie_rows);
-    let width = input.pathtarget().map_or(0, |t| t.width() as u32 as u64);
-    let wm = snapshot::planner_settings().work_mem as u64;
-    let fc = catalog::sort_cost(
-        planner_node(&root.cast()),
-        first_input.to_bits(),
-        first_rows.to_bits(),
-        width,
-        0.0f64.to_bits(),
-        wm,
-        lim,
-    )?;
-    // SAFETY: the new incremental sort path owns the input.
     unsafe {
+        let input = candidate.path();
+        let (root, out_rel, path) = (planner.as_ptr().cast(), output.as_ptr().cast(), input.as_ptr().cast());
+        let spks = planner.sort_pathkeys().as_ptr();
+        let lim = planner.limit_tuples().to_bits();
+        let cnt = catalog::pathkeys_prefix(
+            crate::pg::opt_abi(planner.sort_pathkeys().node()),
+            crate::pg::opt_abi(input.pathkeys().node()),
+        )?;
+        if cnt.0 != 0 {
+            return Ok(candidate);
+        }
+        let presorted = cnt.1 as i64 as i32;
+        if presorted == 0 {
+            let sort = crate::plan::host::pg::sort_path(root, out_rel, path, spks.cast(), f64::from_bits(lim))?;
+            return PathCandidate::new(sort);
+        }
+        let sort = crate::plan::host::pg::incremental_sort(
+            root,
+            out_rel,
+            path,
+            spks.cast(),
+            presorted as u64 as i64,
+            f64::from_bits(lim),
+        )?;
+        let (first_rows, first_input) =
+            topn_incremental_sort_first_input(input.startup_cost(), input.total_cost(), input.rows(), tie_rows);
+        let width = input.pathtarget().map_or(0, |t| t.width() as u32 as u64);
+        let wm = snapshot::planner_settings().work_mem as u64;
+        let fc = catalog::sort_cost(
+            planner_node(&root.cast()),
+            first_input.to_bits(),
+            first_rows.to_bits(),
+            width,
+            0.0f64.to_bits(),
+            wm,
+            lim,
+        )?;
         let s1 = nodes::path_cost(PgRef::from_raw(sort.cast()));
         let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
         let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);

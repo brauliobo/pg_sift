@@ -173,25 +173,25 @@ fn shape_of(
     if join_one_dim(root, in_relids, sh)? { shape_ok(root, base_set, output_rel, extra, sh, rows) } else { Ok(None) }
 }
 fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
-    let root: *mut PgNode = root_r.as_ptr().cast();
-    let frelid = (join_host::structs::relation(planner_node(&sh.fact.cast()))?[0] >> 32) as u32;
-    let nd = sh.nd.max(0) as usize;
-    for d in 0..nd {
-        let jd = &mut sh.dim[d];
-        let mut probe_attno = [0i16; SIFT_STAR_MAX_KEYS];
-        let mut has_kexpr = false;
-        for k in 0..jd.nkeys.max(0) as usize {
-            let v = crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(jd, k));
-            if !v.is_none() && jd.kexpr[k].is_null() {
-                let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::tagged(v).and_then(PgRef::cast))?;
-                if vno == frelid {
-                    probe_attno[k] = vatt;
+    unsafe {
+        let root: *mut PgNode = root_r.as_ptr().cast();
+        let frelid = (join_host::structs::relation(planner_node(&sh.fact.cast()))?[0] >> 32) as u32;
+        let nd = sh.nd.max(0) as usize;
+        for d in 0..nd {
+            let jd = &mut sh.dim[d];
+            let mut probe_attno = [0i16; SIFT_STAR_MAX_KEYS];
+            let mut has_kexpr = false;
+            for k in 0..jd.nkeys.max(0) as usize {
+                let v = crate::plan::bridge::ast_helpers::plain_var_impl(dim_probe(jd, k));
+                if !v.is_none() && jd.kexpr[k].is_null() {
+                    let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::tagged(v).and_then(PgRef::cast))?;
+                    if vno == frelid {
+                        probe_attno[k] = vatt;
+                    }
                 }
+                has_kexpr |= !jd.kexpr[k].is_null();
             }
-            has_kexpr |= !jd.kexpr[k].is_null();
-        }
-        if (client::bitmap(jd.rels).count() as usize) == 1 && !jd.lateral {
-            unsafe {
+            if (client::bitmap(jd.rels).count() as usize) == 1 && !jd.lateral {
                 use sift_pg_base::pg::planner::live;
                 let keys = probe_attno
                     .iter()
@@ -207,25 +207,25 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
                     &keys,
                     |path| jd.path = path.as_ptr().cast(),
                 )?
+            } else if jd.path.is_null() {
+                jd.path = join_host::structs::relation_paths_ptrs(planner_node(&jd.rel.cast()))[2].cast();
             }
-        } else if jd.path.is_null() {
-            jd.path = join_host::structs::relation_paths_ptrs(planner_node(&jd.rel.cast()))[2].cast();
-        }
-        if has_kexpr {
-            let cur_pt = node_ptr(join_host::structs::tail::path_keys(planner_node(&jd.path.cast()))?[0]);
-            let target = join_host::copy_target(cur_pt)?;
-            for k in 0..jd.nkeys.max(0) as usize {
-                if !jd.kexpr[k].is_null() {
-                    let exprs = node_ptr(join_host::pathtarget_exprs(planner_node(&target.cast()))?);
-                    jd.kpos[k] = ((client::list_length(exprs.cast()) as usize) + 1) as i32;
-                    crate::plan::host::pg::add_column(target, jd.kexpr[k] as *mut PgNode, 0)?;
+            if has_kexpr {
+                let cur_pt = node_ptr(join_host::structs::tail::path_keys(planner_node(&jd.path.cast()))?[0]);
+                let target = join_host::copy_target(cur_pt)?;
+                for k in 0..jd.nkeys.max(0) as usize {
+                    if !jd.kexpr[k].is_null() {
+                        let exprs = node_ptr(join_host::pathtarget_exprs(planner_node(&target.cast()))?);
+                        jd.kpos[k] = ((client::list_length(exprs.cast()) as usize) + 1) as i32;
+                        crate::plan::host::pg::add_column(target, jd.kexpr[k] as *mut PgNode, 0)?;
+                    }
                 }
+                crate::plan::host::pg::cost_target(root, target)?;
+                jd.path = join_host::project_path(root, jd.rel.cast(), jd.path.cast(), target)?.cast();
             }
-            crate::plan::host::pg::cost_target(root, target)?;
-            jd.path = join_host::project_path(root, jd.rel.cast(), jd.path.cast(), target)?.cast();
         }
+        join_host::ext::sift_agg_dim_keys_join(sift_pg_base::pg::planner::live(root)?, sh)
     }
-    unsafe { join_host::ext::sift_agg_dim_keys_join(sift_pg_base::pg::planner::live(root)?, sh) }
 }
 #[derive(Copy, Clone)]
 struct JoinStmt<'a> {

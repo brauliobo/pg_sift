@@ -136,10 +136,10 @@ pub(super) fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> R
     }
 }
 pub(crate) fn docmap_rs(seg: &mut CSiftSegment) -> Result<&mut CDocMap, SiftError> {
-    if !seg.docmap.is_null() {
-        return Ok(unsafe { &mut *seg.docmap });
-    }
     unsafe {
+        if !seg.docmap.is_null() {
+            return Ok({ &mut *seg.docmap });
+        }
         let s = seg.header().sections[SIFT_SEC_DOCMAP];
         let (h_sb_lo, h_sb_hi) = (seg.header().sb_lo, seg.header().sb_hi);
         let raw_dm = alloc_typed::<CDocMap>(seg.context(), 1, true, false)?.as_mut_ptr().cast::<CDocMap>();

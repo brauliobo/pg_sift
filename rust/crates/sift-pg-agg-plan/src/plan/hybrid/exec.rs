@@ -21,71 +21,68 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::hybrid_scan::{hybrid_fold_partition_masks, hybrid_row_cmp};
 pub const POINT_BATCH: usize = 256;
 pub fn setup_point_cols(sh: HybShell<'_>, st: &mut RustHybState, cols: &[CSiftAggFoldCol]) -> Result<bool, SiftError> {
-    let store_index = crate::pg::node_ptr(st.store_index);
-    let indkey_p = if !store_index.is_null() {
-        exec::index_key_columns(unsafe { PgRef::from_raw(store_index) })?.as_ptr().cast::<i16>()
-    } else {
-        ptr::null()
-    };
-    let mut pcs = Vec::with_capacity(cols.len());
-    let mut nviews = 0usize;
-    for c in cols {
-        let attno = if !indkey_p.is_null() {
-            // SAFETY: `c.attno` is a 1-based index attribute number within `store_index`.
-            i32::from(unsafe { *indkey_p.add((c.attno - 1) as usize) })
+    unsafe {
+        let store_index = crate::pg::node_ptr(st.store_index);
+        let indkey_p = if !store_index.is_null() {
+            exec::index_key_columns(PgRef::from_raw(store_index))?.as_ptr().cast::<i16>()
         } else {
-            c.attno
+            ptr::null()
         };
-        let typid = exec::scan_column_type(sh, attno as u32 as u64)? as u32;
-        if !sift_planner::hybrid_scan::hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
-            return Ok(false);
+        let mut pcs = Vec::with_capacity(cols.len());
+        let mut nviews = 0usize;
+        for c in cols {
+            let attno = if !indkey_p.is_null() { i32::from(*indkey_p.add((c.attno - 1) as usize)) } else { c.attno };
+            let typid = exec::scan_column_type(sh, attno as u32 as u64)? as u32;
+            if !sift_planner::hybrid_scan::hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
+                return Ok(false);
+            }
+            pcs.push(PointColBuf {
+                attno,
+                scale: c.scale,
+                typid,
+                i: Box::new([0i64; POINT_BATCH]),
+                f: Box::new([0.0f64; POINT_BATCH]),
+                s: Box::new([None; POINT_BATCH]),
+                slen: Box::new([0u32; POINT_BATCH]),
+                isnull: Box::new([0u8; POINT_BATCH]),
+                tag: Box::new([0u8; POINT_BATCH]),
+            });
+            nviews = nviews.max((c.leaf + 1) as usize);
         }
-        pcs.push(PointColBuf {
-            attno,
-            scale: c.scale,
-            typid,
-            i: Box::new([0i64; POINT_BATCH]),
-            f: Box::new([0.0f64; POINT_BATCH]),
-            s: Box::new([None; POINT_BATCH]),
-            slen: Box::new([0u32; POINT_BATCH]),
-            isnull: Box::new([0u8; POINT_BATCH]),
-            tag: Box::new([0u8; POINT_BATCH]),
-        });
-        nviews = nviews.max((c.leaf + 1) as usize);
+        let mut views = vec![
+            CColView {
+                _pad0: [0; 8],
+                i: ptr::null(),
+                f: ptr::null(),
+                s: ptr::null(),
+                slen: ptr::null(),
+                isnull: ptr::null(),
+                tag: ptr::null(),
+                _pad2: [0; 24],
+                dcode: ptr::null(),
+                dict: ptr::null(),
+            };
+            nviews.max(1)
+        ];
+        for (ci, c) in cols.iter().enumerate() {
+            let pc = &pcs[ci];
+            views[c.leaf as usize] = CColView {
+                _pad0: [0; 8],
+                i: pc.i.as_ptr(),
+                f: pc.f.as_ptr(),
+                s: pc.s.as_ptr().cast(),
+                slen: pc.slen.as_ptr(),
+                isnull: pc.isnull.as_ptr(),
+                tag: pc.tag.as_ptr(),
+                _pad2: [0; 24],
+                dcode: ptr::null(),
+                dict: ptr::null(),
+            };
+        }
+        st.point_cols = pcs;
+        st.point_views = views;
+        Ok(true)
     }
-    let mut views = vec![
-        CColView {
-            _pad0: [0; 8],
-            i: ptr::null(),
-            f: ptr::null(),
-            s: ptr::null(),
-            slen: ptr::null(),
-            isnull: ptr::null(),
-            tag: ptr::null(),
-            _pad2: [0; 24],
-            dcode: ptr::null(),
-            dict: ptr::null(),
-        };
-        nviews.max(1)
-    ];
-    for (ci, c) in cols.iter().enumerate() {
-        let pc = &pcs[ci];
-        views[c.leaf as usize] = CColView {
-            _pad0: [0; 8],
-            i: pc.i.as_ptr(),
-            f: pc.f.as_ptr(),
-            s: pc.s.as_ptr().cast(),
-            slen: pc.slen.as_ptr(),
-            isnull: pc.isnull.as_ptr(),
-            tag: pc.tag.as_ptr(),
-            _pad2: [0; 24],
-            dcode: ptr::null(),
-            dict: ptr::null(),
-        };
-    }
-    st.point_cols = pcs;
-    st.point_views = views;
-    Ok(true)
 }
 #[derive(Debug, Default)]
 pub struct HybridChunkBuf {
@@ -274,63 +271,63 @@ fn pull_or_match_row(sh: HybShell<'_>) -> Result<Option<u64>, SiftError> {
     }
 }
 fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
-    let (batch_cx, heapslot): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
-        (super::state::nn_ptr!(st.batch_cx), super::state::nn_ptr!(st.heapslot));
-    // SAFETY: `batch_cx` and `heapslot` are live PostgreSQL handles owned by `st`.
-    let (_mcxt, heapslot_ref) =
-        unsafe { (sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()), PgRef::from_raw(heapslot)) };
-    for c in &mut st.point_cols {
-        let got = executor::slot_value(heapslot_ref, i64::from(c.attno))?;
-        let d = got.0;
-        let isnull = got.1 != 0;
-        if isnull {
-            c.isnull[r] = 1;
+    unsafe {
+        let (batch_cx, heapslot): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
+            (super::state::nn_ptr!(st.batch_cx), super::state::nn_ptr!(st.heapslot));
+        let (_mcxt, heapslot_ref) =
+            { (sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()), PgRef::from_raw(heapslot)) };
+        for c in &mut st.point_cols {
+            let got = executor::slot_value(heapslot_ref, i64::from(c.attno))?;
+            let d = got.0;
+            let isnull = got.1 != 0;
+            if isnull {
+                c.isnull[r] = 1;
+                c.tag[r] = 0;
+                continue;
+            }
+            if c.typid == NUMERICOID && ast::numeric_key(d, -1)?.0 != 0 {
+                c.isnull[r] = 1;
+                c.tag[r] = SIFT_COLTAG_UNSURE;
+                continue;
+            }
+            c.isnull[r] = 0;
             c.tag[r] = 0;
-            continue;
-        }
-        if c.typid == NUMERICOID && ast::numeric_key(d, -1)?.0 != 0 {
-            c.isnull[r] = 1;
-            c.tag[r] = SIFT_COLTAG_UNSURE;
-            continue;
-        }
-        c.isnull[r] = 0;
-        c.tag[r] = 0;
-        match c.typid {
-            INT2OID => {
-                c.i[r] = i64::from(d as u16 as i16);
-            }
-            INT4OID | DATEOID => {
-                c.i[r] = i64::from(d as u32 as i32);
-            }
-            INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
-                c.i[r] = d as i64;
-            }
-            BOOLOID => {
-                c.i[r] = i64::from((d & 0xff) != 0);
-            }
-            NUMERICOID => {
-                c.i[r] = exec::numeric_key(d, c.scale as u32 as u64)? as i64;
-            }
-            FLOAT4OID | FLOAT8OID => {
-                let mut io_f: [f64; 4] = [0.0; 4];
-                exec::float4(if c.typid == FLOAT4OID { 1 } else { 3 }, d, &mut io_f)?;
-                c.f[r] = io_f[0];
-            }
-            _ => {
-                let txt = executor::packed_bytes(d)?;
-                let len = txt.len as u32;
-                let cp =
-                    crate::plan::host::pg::context_alloc(core::ptr::null_mut(), u64::from(len.max(1)))?.cast::<u8>();
-                if len > 0 {
-                    // SAFETY: `txt.data` holds `len` bytes and `cp` has at least `len` bytes in `batch_cx`.
-                    unsafe { sift_pg_base::guard::copy_opt(txt.data.cast::<u8>().cast_const(), cp, len as usize) };
+            match c.typid {
+                INT2OID => {
+                    c.i[r] = i64::from(d as u16 as i16);
                 }
-                c.slen[r] = len;
-                c.s[r] = core::ptr::NonNull::new(cp);
+                INT4OID | DATEOID => {
+                    c.i[r] = i64::from(d as u32 as i32);
+                }
+                INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
+                    c.i[r] = d as i64;
+                }
+                BOOLOID => {
+                    c.i[r] = i64::from((d & 0xff) != 0);
+                }
+                NUMERICOID => {
+                    c.i[r] = exec::numeric_key(d, c.scale as u32 as u64)? as i64;
+                }
+                FLOAT4OID | FLOAT8OID => {
+                    let mut io_f: [f64; 4] = [0.0; 4];
+                    exec::float4(if c.typid == FLOAT4OID { 1 } else { 3 }, d, &mut io_f)?;
+                    c.f[r] = io_f[0];
+                }
+                _ => {
+                    let txt = executor::packed_bytes(d)?;
+                    let len = txt.len as u32;
+                    let cp = crate::plan::host::pg::context_alloc(core::ptr::null_mut(), u64::from(len.max(1)))?
+                        .cast::<u8>();
+                    if len > 0 {
+                        sift_pg_base::guard::copy_opt(txt.data.cast::<u8>().cast_const(), cp, len as usize);
+                    }
+                    c.slen[r] = len;
+                    c.s[r] = core::ptr::NonNull::new(cp);
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 fn flush_point_batch(
     sh: HybShell<'_>,

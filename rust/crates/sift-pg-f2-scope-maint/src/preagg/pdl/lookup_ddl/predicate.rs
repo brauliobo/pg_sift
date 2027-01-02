@@ -32,17 +32,17 @@ pub unsafe extern "C" fn sift_list_lookup_predicate(
     text: *const c_char,
     qual: *mut *mut sift_abi::PgList,
 ) -> bool {
-    pg_call_val(|| {
-        let mut q = ptr::null_mut();
-        let ok = list_lookup_predicate_rs(
-            unsafe { index.cast::<sift_abi::HostRel>().as_ref() },
-            lookup.cast(),
-            text,
-            &mut q,
-        )?;
-        unsafe { *qual = q.cast() };
-        Ok(ok)
-    })
+    unsafe {
+        pg_call_val(|| {
+            let mut q = ptr::null_mut();
+            let ok =
+                list_lookup_predicate_rs({ index.cast::<sift_abi::HostRel>().as_ref() }, lookup.cast(), text, &mut q)?;
+            {
+                *qual = q.cast()
+            };
+            Ok(ok)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_list_lookup_open_index(oid: u32, ddl: bool, index: *mut *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| {

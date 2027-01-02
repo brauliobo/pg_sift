@@ -57,73 +57,75 @@ fn agg_scan_source_inner(
     snap: &HostSnap,
     count_distinct: bool,
 ) -> Result<(), SiftError> {
-    let si = run.source_info(src_idx)?;
-    let cx = ScanMcxt::create(c"sift agg source")?;
-    let scan_res: Result<(), SiftError> = (|| {
-        let _mcxt = cx.switch();
-        let mut eff_spec = si.spec;
-        let needs_rw = !si.cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(si.spec));
-        if needs_rw {
-            let copy = if count_distinct {
-                rewrite_count_rows_spec(si.spec, cx.mcxt())?
-            } else {
-                unsafe {
+    unsafe {
+        let si = run.source_info(src_idx)?;
+        let cx = ScanMcxt::create(c"sift agg source")?;
+        let scan_res: Result<(), SiftError> = (|| {
+            let _mcxt = cx.switch();
+            let mut eff_spec = si.spec;
+            let needs_rw = !si.cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(si.spec));
+            if needs_rw {
+                let copy = if count_distinct {
+                    rewrite_count_rows_spec(si.spec, cx.mcxt())?
+                } else {
                     let p = pg_alloc_in::<CSiftAggSpec>(cx.mcxt().as_ptr(), 1, 0, false)?;
                     *p = *si.spec;
                     &mut *p
+                };
+                if !si.cpu_rows.is_null() {
+                    copy.cpu_rows = si.cpu_rows;
                 }
-            };
-            if !si.cpu_rows.is_null() {
-                copy.cpu_rows = si.cpu_rows;
+                eff_spec = copy;
             }
-            eff_spec = copy;
-        }
-        if !si.unnest && si.zone_is_null {
-            let stats = unsafe { &mut *si.stats };
-            open_scan_run_inner(eff_spec, si.group, si.ops, si.estate, si.heap, si.index, stats)
-        } else {
-            run.scan_source(src_idx, eff_spec, snap, si.unnest)
-        }
-    })();
-    let cleanup_res = cx.delete();
-    scan_res?;
-    cleanup_res
+            if !si.unnest && si.zone_is_null {
+                let stats = { &mut *si.stats };
+                open_scan_run_inner(eff_spec, si.group, si.ops, si.estate, si.heap, si.index, stats)
+            } else {
+                run.scan_source(src_idx, eff_spec, snap, si.unnest)
+            }
+        })();
+        let cleanup_res = cx.delete();
+        scan_res?;
+        cleanup_res
+    }
 }
 fn exec_agg_path_avgs_ok_inner(run: AggScanRun<'_>, snap: &HostSnap) -> Result<bool, SiftError> {
-    let info = run.run_state()?;
-    if info.path_avgs_checked {
-        return Ok(!info.path_avgs_unsafe);
-    }
-    let mut safe = true;
-    for k in 0..info.nsources {
-        if !safe {
-            break;
+    unsafe {
+        let info = run.run_state()?;
+        if info.path_avgs_checked {
+            return Ok(!info.path_avgs_unsafe);
         }
-        let sp = run.source_info(k)?.spec;
-        let mut leaf_ids = Vec::new();
-        for agg in sp.calls.iter() {
-            if unsafe { sift_agg_path_avg_needs_check(agg) } {
-                leaf_ids.push(agg.arg.jleaf - 1);
+        let mut safe = true;
+        for k in 0..info.nsources {
+            if !safe {
+                break;
             }
+            let sp = run.source_info(k)?.spec;
+            let mut leaf_ids = Vec::new();
+            for agg in sp.calls.iter() {
+                if sift_agg_path_avg_needs_check(agg) {
+                    leaf_ids.push(agg.arg.jleaf - 1);
+                }
+            }
+            if run.probe_path_avg_bounded(k, &leaf_ids)? {
+                continue;
+            }
+            if !sp.ext.is_null() {
+                safe = false;
+                continue;
+            }
+            let (mut probe, calls) = sift_rs_exec_path_avg_probe(sp);
+            probe.calls = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&calls)?.into_raw();
+            let n = probe.calls.count();
+            let nu = calls.len();
+            let mut nulls = vec![false; nu.max(1)];
+            let mut fvals = vec![0.0f64; nu.max(1)];
+            run.probe_path_avg_scan(k, &probe, snap, &mut nulls[..nu], &mut fvals[..nu])?;
+            safe = sift_rs_exec_path_avg_bounds_ok(n, &nulls[..nu], &fvals[..nu]);
         }
-        if run.probe_path_avg_bounded(k, &leaf_ids)? {
-            continue;
-        }
-        if !sp.ext.is_null() {
-            safe = false;
-            continue;
-        }
-        let (mut probe, calls) = sift_rs_exec_path_avg_probe(sp);
-        probe.calls = unsafe { sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&calls)?.into_raw() };
-        let n = probe.calls.count();
-        let nu = calls.len();
-        let mut nulls = vec![false; nu.max(1)];
-        let mut fvals = vec![0.0f64; nu.max(1)];
-        run.probe_path_avg_scan(k, &probe, snap, &mut nulls[..nu], &mut fvals[..nu])?;
-        safe = sift_rs_exec_path_avg_bounds_ok(n, &nulls[..nu], &fvals[..nu]);
+        run.set_path_avgs_result(!safe);
+        Ok(safe)
     }
-    run.set_path_avgs_result(!safe);
-    Ok(safe)
 }
 pub extern "C" fn exec_agg_path_avgs_ok(st: Option<PgRef<'_, c_void>>, snap: Option<&HostSnap>) -> bool {
     crate::common::pg_run(false, || unsafe {

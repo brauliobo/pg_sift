@@ -206,23 +206,21 @@ pub(crate) fn publish_legs(
     count: i32,
     legs: &[CSiftScopeLeg; 2],
 ) -> Result<(), SiftError> {
-    let mut slot = 0 as c_int;
-    call_host(|err| sift_ap_legs_memo_next(&mut slot, err))?;
-    // SAFETY: C gives the number of one of its slots.
-    let slot = sift_ap_legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
-    let (context, switched) = unsafe {
-        let context = cache_context(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache scope legs")?;
-        let switched = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
-        (context, switched)
-    };
-    let mut copies = *legs;
-    for leg in copies.iter_mut().take(count.max(0) as usize) {
-        leg.pred = pg::ast_copy(leg.pred.cast())?.cast();
-        leg.via_pred = pg::ast_copy(leg.via_pred.cast())?.cast();
-    }
-    drop(switched);
-    // SAFETY: the slot is static, the context was just made, and publication finishes before writing fields.
     unsafe {
+        let mut slot = 0 as c_int;
+        call_host(|err| sift_ap_legs_memo_next(&mut slot, err))?;
+        let slot = sift_ap_legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
+        let (context, switched) = {
+            let context = cache_context(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache scope legs")?;
+            let switched = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
+            (context, switched)
+        };
+        let mut copies = *legs;
+        for leg in copies.iter_mut().take(count.max(0) as usize) {
+            leg.pred = pg::ast_copy(leg.pred.cast())?.cast();
+            leg.via_pred = pg::ast_copy(leg.via_pred.cast())?.cast();
+        }
+        drop(switched);
         let published = memo_publish(PgRef::from_raw(slot.cast()), context)?;
         let s = &mut *slot;
         if published {
@@ -231,6 +229,7 @@ pub(crate) fn publish_legs(
             s.legs = Default::default();
             (s.index, s.n) = (0, 0);
         }
+
+        Ok(())
     }
-    Ok(())
 }

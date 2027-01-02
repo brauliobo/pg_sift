@@ -40,37 +40,34 @@ impl ScopeScanSource {
         serial_why: Option<&CStr>,
         run: &mut ScopeScanRun,
     ) -> Result<(), SiftError> {
-        let (spec, member) = (&self.plan.spec, self.member_type()?);
-        let array = if members.hash_filter(self)? {
-            ptr::null_mut()
-        } else {
-            let values = members.values();
-            crate::plan::host::pg::construct_array(
-                values.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                member.oid.into(),
-                u64::from(member.by_value) | (u64::from(member.align) << 8),
-                values.len() as i64,
-                i64::from(member.len),
-            )?
-        };
-        run.serial_because = if guc_snapshot()?.2 > 0 { serial_why.map(CStr::to_owned) } else { None };
-        let source = &mut input.source;
-        if !array.is_null() {
-            let column = spec.member_col as i16;
-            // SAFETY: qual_scankeys reserved one extra entry after the keys of the query.
-            unsafe {
+        unsafe {
+            let (spec, member) = (&self.plan.spec, self.member_type()?);
+            let array = if members.hash_filter(self)? {
+                ptr::null_mut()
+            } else {
+                let values = members.values();
+                crate::plan::host::pg::construct_array(
+                    values.as_ptr().cast_mut().cast(),
+                    ptr::null_mut(),
+                    member.oid.into(),
+                    u64::from(member.by_value) | (u64::from(member.align) << 8),
+                    values.len() as i64,
+                    i64::from(member.len),
+                )?
+            };
+            run.serial_because = if guc_snapshot()?.2 > 0 { serial_why.map(CStr::to_owned) } else { None };
+            let source = &mut input.source;
+            if !array.is_null() {
+                let column = spec.member_col as i16;
                 pg_try_call(|| {
                     sift_agg_scope_member_key(source.keys.add(source.nkeys as usize).cast(), column, array.cast())
-                })
-            }?;
-            source.nkeys += 1;
-        }
-        if input.unnest.is_some() {
-            return input.read(&mut run.stats);
-        }
-        let (workers, reason) = if serial_why.is_none() {
-            unsafe {
+                })?;
+                source.nkeys += 1;
+            }
+            if input.unnest.is_some() {
+                return input.read(&mut run.stats);
+            }
+            let (workers, reason) = if serial_why.is_none() {
                 let mut why: *const c_char = ptr::null();
                 let w = pg_try_call(|| {
                     sift_agg_par_run(
@@ -84,17 +81,17 @@ impl ScopeScanSource {
                     )
                 })?;
                 (w, (!why.is_null()).then(|| CStr::from_ptr(why).to_owned()))
+            } else {
+                (0, None)
+            };
+            if workers == 0 {
+                input.read(&mut run.stats)?;
             }
-        } else {
-            (0, None)
-        };
-        if workers == 0 {
-            input.read(&mut run.stats)?;
+            run.workers = workers;
+            if let Some(reason) = reason {
+                run.serial_because = Some(reason);
+            }
+            Ok(())
         }
-        run.workers = workers;
-        if let Some(reason) = reason {
-            run.serial_because = Some(reason);
-        }
-        Ok(())
     }
 }

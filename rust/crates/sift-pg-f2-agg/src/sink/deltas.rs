@@ -175,32 +175,30 @@ impl Pull {
     }
 
     fn put_patch(&mut self, idx: usize, j: u16, isnull: bool, tag: u8, cell: &CSiftCell) -> Result<(), SiftError> {
-        let ju = usize::from(j);
-        let cs = self.columns[idx].spec;
-        let (v_type, v_data, v_valid) =
-            (self.vec[idx].ty(), self.vec[idx].data_mut_ptr(), self.vec[idx].valid_mut_ptr());
-        if cs.jtype {
-            let _ = self.granule_tags(idx)?;
-            let tag_idx = usize::from(self.granule.slice_off) + ju;
-            // SAFETY: `columns[idx].xtag` holds `granule.n` bytes; `v_valid` holds `VEC_WORDS` u64s.
-            unsafe {
+        unsafe {
+            let ju = usize::from(j);
+            let cs = self.columns[idx].spec;
+            let (v_type, v_data, v_valid) =
+                (self.vec[idx].ty(), self.vec[idx].data_mut_ptr(), self.vec[idx].valid_mut_ptr());
+            if cs.jtype {
+                let _ = self.granule_tags(idx)?;
+                let tag_idx = usize::from(self.granule.slice_off) + ju;
                 opt_slice_mut(self.columns[idx].xtag, tag_idx + 1)[tag_idx] = tag;
                 set_valid_bit(v_valid, ju, !isnull);
+
+                return Ok(());
             }
-            return Ok(());
-        }
-        self.put_nan(idx, u32::from(j), isnull, tag)?;
-        let has_nan = !self.columns[idx].nan.is_null();
-        if tag != 0 && tag != SIFT_COLTAG_JNULL && !(has_nan && tag == SIFT_COLTAG_UNSURE) {
-            self.unholdable()?;
-        }
-        let is_bools = !self.columns[idx].bools.is_null();
-        // SAFETY: `v_data` holds `VEC_LEN` cells of `v_type`; `v_valid` holds `VEC_WORDS` u64s.
-        unsafe {
+            self.put_nan(idx, u32::from(j), isnull, tag)?;
+            let has_nan = !self.columns[idx].nan.is_null();
+            if tag != 0 && tag != SIFT_COLTAG_JNULL && !(has_nan && tag == SIFT_COLTAG_UNSURE) {
+                self.unholdable()?;
+            }
+            let is_bools = !self.columns[idx].bools.is_null();
             self.put_cell(v_type, v_data, u32::from(j), cell, is_bools)?;
             set_valid_bit(v_valid, ju, !isnull);
+
+            Ok(())
         }
-        Ok(())
     }
 
     pub(crate) fn patch_col(&mut self, idx: usize, off: u16, cnt: u16) -> Result<(), SiftError> {

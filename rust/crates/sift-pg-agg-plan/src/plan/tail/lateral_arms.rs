@@ -81,43 +81,42 @@ fn lu_tag_info(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     })
 }
 fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Result<NodeOpt<'pg>, SiftError> {
-    let make = |kind| crate::plan::host::pg::make_or_copy(kind, a.as_ptr());
-    let copy = match c {
-        2 => {
-            let cx = make(11)?;
-            set::case_results(required_node(&cx)?, in_u64[0], in_u64[1]);
-            let mut args = ptr::null_mut::<PgNode>();
-            for (idx, w) in
-                list_ptrs(crate::pg::u64_const::<PgNode>(nodes::case_expr(planner_node(&cx))[1])).enumerate()
-            {
-                let nw = crate::plan::host::pg::make_or_copy(12, w)?;
-                set::when_results(required_node(&nw)?, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
-                args = (lappend(planner_list(&args.cast()), nw as usize as u64)?).as_ptr().cast();
+    unsafe {
+        let make = |kind| crate::plan::host::pg::make_or_copy(kind, a.as_ptr());
+        let copy = match c {
+            2 => {
+                let cx = make(11)?;
+                set::case_results(required_node(&cx)?, in_u64[0], in_u64[1]);
+                let mut args = ptr::null_mut::<PgNode>();
+                for (idx, w) in
+                    list_ptrs(crate::pg::u64_const::<PgNode>(nodes::case_expr(planner_node(&cx))[1])).enumerate()
+                {
+                    let nw = crate::plan::host::pg::make_or_copy(12, w)?;
+                    set::when_results(required_node(&nw)?, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
+                    args = (lappend(planner_list(&args.cast()), nw as usize as u64)?).as_ptr().cast();
+                }
+                set::case_args(required_node(&cx)?, crate::pg::planner_list(&args.cast()));
+                cx
             }
-            set::case_args(required_node(&cx)?, crate::pg::planner_list(&args.cast()));
-            cx
-        }
-        3 => {
-            let copy = make(13)?;
-            set::coalesce_args(required_node(&copy)?, crate::pg::planner_list(&node_ptr(b)));
-            copy
-        }
-        5 => {
-            let copy = make(14)?;
-            set::boolean_args(required_node(&copy)?, b);
-            copy
-        }
-        6 => {
-            let copy = make(15)?;
-            set::row_args(required_node(&copy)?, in_u64[0], in_u64[1]);
-            copy
-        }
-        7 => {
-            let je = make(16)?;
-            set::json_input(required_node(&je)?, in_u64[0], in_u64[1]);
-            let jb = nodes::json_defaults(typed(a));
-            // SAFETY: `make_or_copy(17, ...)` returns a live `JsonBehavior` node.
-            unsafe {
+            3 => {
+                let copy = make(13)?;
+                set::coalesce_args(required_node(&copy)?, crate::pg::planner_list(&node_ptr(b)));
+                copy
+            }
+            5 => {
+                let copy = make(14)?;
+                set::boolean_args(required_node(&copy)?, b);
+                copy
+            }
+            6 => {
+                let copy = make(15)?;
+                set::row_args(required_node(&copy)?, in_u64[0], in_u64[1]);
+                copy
+            }
+            7 => {
+                let je = make(16)?;
+                set::json_input(required_node(&je)?, in_u64[0], in_u64[1]);
+                let jb = nodes::json_defaults(typed(a));
                 let oe = if jb[0] != 0 {
                     let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
                     let behavior = sift_pg_base::pg::planner::live(n)?;
@@ -133,12 +132,13 @@ fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Resu
                     set::behavior_expr(behavior, in_u64[4]);
                     set::json_error(required_node(&je)?, behavior);
                 }
+
+                je
             }
-            je
-        }
-        _ => return Ok(None),
-    };
-    Ok(unsafe { borrow_node(copy) })
+            _ => return Ok(None),
+        };
+        Ok(borrow_node(copy))
+    }
 }
 fn lu_ext_dispatch(
     short_fn: Option<crate::plan::host::pg::Mutator>,

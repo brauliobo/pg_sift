@@ -98,14 +98,14 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     ncells: u32,
     out: *mut SiftPartBuf,
 ) {
-    if cd.is_null() || cells.is_null() || out.is_null() || ncells == 0 {
-        return;
-    }
-    let c_cd = unsafe { &*cd };
-    let Some(total) = (ncells as usize).checked_mul(c_cd.cell_size()) else {
-        return;
-    };
     unsafe {
+        if cd.is_null() || cells.is_null() || out.is_null() || ncells == 0 {
+            return;
+        }
+        let c_cd = &*cd;
+        let Some(total) = (ncells as usize).checked_mul(c_cd.cell_size()) else {
+            return;
+        };
         let bytes = sift_pg_base::guard::opt_slice(cells.cast::<u8>(), total);
         sift_pg_base::pg::frame::global::result(|| {
             let mut parsed = Vec::new();

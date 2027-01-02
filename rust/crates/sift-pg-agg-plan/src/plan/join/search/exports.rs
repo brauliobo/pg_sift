@@ -170,26 +170,27 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
     jointype: *mut c_int,
     restrictlist: *mut *mut c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        let (mask, path) = join_host::ext::tail::custom_path(unsafe { sift_pg_base::pg::planner::live(cp)? })?;
-        if mask & 4 == 0 || path.custom_paths().is_empty() {
-            return Ok(false);
-        }
-        let Some(list) = path.custom_private().and_then(|n| n.list()) else { return Ok(false) };
-        if list.len() < 7 {
-            return Ok(false);
-        }
-        let list = list.as_ptr();
-        unsafe {
+    unsafe {
+        pg_call_ret(false, || {
+            let (mask, path) = join_host::ext::tail::custom_path(sift_pg_base::pg::planner::live(cp)?)?;
+            if mask & 4 == 0 || path.custom_paths().is_empty() {
+                return Ok(false);
+            }
+            let Some(list) = path.custom_private().and_then(|n| n.list()) else { return Ok(false) };
+            if list.len() < 7 {
+                return Ok(false);
+            }
+            let list = list.as_ptr();
             let jt_node = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5).unwrap_or(ptr::null_mut());
             let jt =
                 crate::plan::host::inspect::integer_value(crate::pg::planner_node(&jt_node.cast())) as i64 as c_int;
             let rl = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6).unwrap_or(ptr::null_mut());
             *jointype = jt;
             *restrictlist = rl;
-        }
-        Ok(true)
-    })
+
+            Ok(true)
+        })
+    }
 }
 pub fn sift_agg_join_paths(
     root: PgRef<'_, sys::PlannerInfo>,

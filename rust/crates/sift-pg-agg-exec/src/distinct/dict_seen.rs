@@ -16,15 +16,16 @@ impl CSiftDictSrc {
     /// # Safety
     /// The offsets and byte storage must stay live for the borrow.
     pub fn view(&self) -> Option<DictSrc<'_>> {
-        if self.off.is_null() {
-            return None;
+        unsafe {
+            if self.off.is_null() {
+                return None;
+            }
+            let n = self.n as usize;
+            let offsets = crate::guard::opt_slice(self.off, n + 1);
+            let total = offsets[n] as usize;
+            let bytes = if self.bytes.is_null() { &[] } else { crate::guard::opt_slice(self.bytes.cast(), total) };
+            Some(DictSrc { gen_id: self.r#gen, offsets, bytes })
         }
-        let n = self.n as usize;
-        let offsets = unsafe { crate::guard::opt_slice(self.off, n + 1) };
-        let total = offsets[n] as usize;
-        let bytes =
-            if self.bytes.is_null() { &[] } else { unsafe { crate::guard::opt_slice(self.bytes.cast(), total) } };
-        Some(DictSrc { gen_id: self.r#gen, offsets, bytes })
     }
 }
 

@@ -89,11 +89,11 @@ pub fn cte_plan_query_op<'pg>(
     pctx: PgRef<'pg, PgNode>,
     q: PgRef<'pg, PgNode>,
 ) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
-    let mut out = 0;
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_cte_plan_root(pctx.as_ptr(), q.as_ptr().cast(), &mut out, e)
-    })?;
-    Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(out)) })
+    unsafe {
+        let mut out = 0;
+        planner::call_host(|e| planner::sift_pg_plan_cte_plan_root(pctx.as_ptr(), q.as_ptr().cast(), &mut out, e))?;
+        Ok(crate::pg::borrow_node(crate::pg::node_ptr(out)))
+    }
 }
 pub fn cte_prepare_variant<'pg>(
     parse: PgRef<'pg, PgNode>,

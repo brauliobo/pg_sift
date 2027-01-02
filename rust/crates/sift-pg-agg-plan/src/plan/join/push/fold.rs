@@ -19,18 +19,17 @@ pub(super) fn add_rows(
     node: PgRef<'_, sys::Node>,
     snapshot: &sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let ecxt = join_host::structs::tail::plan_state(crate::pg::planner_node(&node.as_ptr().cast()))?.3.as_ptr();
-    let mut source = CSiftAggScanSrc::default();
-    source.spec = spec;
-    source.ops = st.ops.cast();
-    source.heap = st.heap.cast();
-    if spec.is_table {
-        sift_pg_base::pg::mcxt::with_current(|memory| store::compile_quals(&mut source, spec, memory))?;
-        store::bind_quals(&source, unsafe { PgRef::from_raw(ecxt.cast()) })?;
-    } else {
-        source.index = st.index.cast();
-        // SAFETY: the executor owns the open index and the keys for this scan.
-        unsafe {
+    unsafe {
+        let ecxt = join_host::structs::tail::plan_state(crate::pg::planner_node(&node.as_ptr().cast()))?.3.as_ptr();
+        let mut source = CSiftAggScanSrc::default();
+        source.spec = spec;
+        source.ops = st.ops.cast();
+        source.heap = st.heap.cast();
+        if spec.is_table {
+            sift_pg_base::pg::mcxt::with_current(|memory| store::compile_quals(&mut source, spec, memory))?;
+            store::bind_quals(&source, PgRef::from_raw(ecxt.cast()))?;
+        } else {
+            source.index = st.index.cast();
             let (keys, nkeys, runtime, nrt) = qual_scankeys(
                 crate::pg::opt_abi(Some(node)),
                 PgListRef::from_raw(spec.jsonqual.cast()),
@@ -45,7 +44,7 @@ pub(super) fn add_rows(
             source.nkeys = nkeys;
             source.router = pg_try_call(|| sift_agg_scope_router(source.spec.cast()))?.cast();
         }
+        let group = NonNull::new(st.group.cast()).ok_or_else(|| SiftError::invariant("push join has no group"))?;
+        store::scan(&source, group, snapshot, &mut st.stats)
     }
-    let group = NonNull::new(st.group.cast()).ok_or_else(|| SiftError::invariant("push join has no group"))?;
-    store::scan(&source, group, snapshot, &mut st.stats)
 }

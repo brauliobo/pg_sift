@@ -109,18 +109,20 @@ fn check_execute(oid: u32, role: u32, kind: i32) -> Result<(), SiftError> {
 }
 impl ApHugeBytes {
     fn room(&mut self, more: usize) -> Result<&mut [core::mem::MaybeUninit<u8>], SiftError> {
-        let need = self.len + more;
-        if need > self.cap {
-            let ncap = need.checked_next_power_of_two().unwrap_or(need).max(1024).max(self.cap);
-            self.cap = ncap;
-            self.buf = if self.buf.is_null() {
-                invoke::caught!(MemoryContextAllocExtended, self.cx.cast(), ncap, 1)?.cast()
-            } else {
-                unsafe { sift_pg_agg_exec::abi::pg_sys::repalloc_huge_try(self.buf, ncap) }?
-            };
+        unsafe {
+            let need = self.len + more;
+            if need > self.cap {
+                let ncap = need.checked_next_power_of_two().unwrap_or(need).max(1024).max(self.cap);
+                self.cap = ncap;
+                self.buf = if self.buf.is_null() {
+                    invoke::caught!(MemoryContextAllocExtended, self.cx.cast(), ncap, 1)?.cast()
+                } else {
+                    sift_pg_agg_exec::abi::pg_sys::repalloc_huge_try(self.buf, ncap)?
+                };
+            }
+            let buf = sift_pg_base::guard::opt_slice_mut(self.buf.cast(), need);
+            Ok(&mut buf[self.len..])
         }
-        let buf = unsafe { sift_pg_base::guard::opt_slice_mut(self.buf.cast(), need) };
-        Ok(&mut buf[self.len..])
     }
     fn put(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
         self.room(bytes.len())?.write_copy_of_slice(bytes);
@@ -172,365 +174,356 @@ fn gen_invoke(
     Ok((ra.action, ra.final_fn != 0))
 }
 pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool, SiftError> {
-    let sub = a.action;
-    let (gn, ga) = (a.aggregate, a.context);
-    match sub {
-        0 => {
-            let ref_p = a.context;
-            let j = a.final_fn as i64;
-            let ntrans = a.combine_fn as i64;
-            let gen_ref = unsafe { &mut *gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>() };
-            let gcx = gen_ref.cx;
-            let gas = gen_ref.r#as.cast::<PgNode>();
-            let gagg = gen_ref.agg;
-            let gsort = gen_ref.sorted;
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast()) };
-            let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
-            let aggref = ref_p.cast();
-            let agg = required_node::<pg_type::Aggref>(&aggref)?;
-            let fnoid = u64::from(agg.aggfnoid());
-            let aty = agg.aggtype();
-            let icoll = u64::from(agg.inputcollid());
-            let mut cat =
-                crate::plan::host::operations::ApStarBuild { action: 0, final_fn: fnoid, ..Default::default() };
-            operations::pg_star_build(&mut cat)?;
-            let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = [
-                cat.action,
-                cat.final_fn,
-                cat.combine_fn,
-                cat.serialize_fn,
-                cat.deserialize_fn,
-                cat.transition_type,
-                cat.final_extra,
-                cat.owner,
-            ];
-            let (init_txt, init_null) = (cat.kind as u64, cat.index != 0);
-            // SAFETY: PostgreSQL supplies the current backend user.
-            let uid = invoke::caught!(GetUserId)?;
-            check_execute(fnoid as u32, uid, cat.object_aggregate as i32)?;
-            for f in [tfn_id, ffn] {
-                if f != 0 {
-                    check_execute(f as u32, owner as u32, cat.object_function as i32)?;
+    unsafe {
+        let sub = a.action;
+        let (gn, ga) = (a.aggregate, a.context);
+        match sub {
+            0 => {
+                let ref_p = a.context;
+                let j = a.final_fn as i64;
+                let ntrans = a.combine_fn as i64;
+                let gen_ref = { &mut *gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>() };
+                let gcx = gen_ref.cx;
+                let gas = gen_ref.r#as.cast::<PgNode>();
+                let gagg = gen_ref.agg;
+                let gsort = gen_ref.sorted;
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
+                let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
+                let aggref = ref_p.cast();
+                let agg = required_node::<pg_type::Aggref>(&aggref)?;
+                let fnoid = u64::from(agg.aggfnoid());
+                let aty = agg.aggtype();
+                let icoll = u64::from(agg.inputcollid());
+                let mut cat =
+                    crate::plan::host::operations::ApStarBuild { action: 0, final_fn: fnoid, ..Default::default() };
+                operations::pg_star_build(&mut cat)?;
+                let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = [
+                    cat.action,
+                    cat.final_fn,
+                    cat.combine_fn,
+                    cat.serialize_fn,
+                    cat.deserialize_fn,
+                    cat.transition_type,
+                    cat.final_extra,
+                    cat.owner,
+                ];
+                let (init_txt, init_null) = (cat.kind as u64, cat.index != 0);
+                let uid = invoke::caught!(GetUserId)?;
+                check_execute(fnoid as u32, uid, cat.object_aggregate as i32)?;
+                for f in [tfn_id, ffn] {
+                    if f != 0 {
+                        check_execute(f as u32, owner as u32, cat.object_function as i32)?;
+                    }
                 }
-            }
-            let mut in_t = [0u32; 100];
-            let n_a = invoke::caught!(get_aggregate_argtypes, ref_p.cast(), in_t.as_mut_ptr())? as i64;
-            let nargs = agg.args().len() as i64;
-            let ndirect = agg.aggdirectargs().len() as i64;
-            let spec = crate::plan::host::invoke::need(
-                crate::plan::host::invoke::live!(gn.cast::<CAggGen>()),
-                "missing CAggGen",
-            )?
-            .spec();
-            let arg_arr = pg::alloc_zero((nargs.max(1) as u64) * size_of::<CAggGenArg>() as u64)?;
-            let ordered = agg.aggkind() as u8 != b'n';
-            let hyp = agg.aggkind() as u8 == b'h';
-            let distinct = !agg.aggdistinct().is_empty();
-            let sorted = ordered || distinct || !agg.aggorder().is_empty();
-            let tty = invoke::caught!(
-                resolve_aggregate_transtype,
-                fnoid as u32,
-                ag_tty as u32,
-                in_t.as_mut_ptr(),
-                n_a as i32
-            )?;
-            let t_ti = pg::type_layout(tty as u32)?;
-            let r_ti = pg::type_layout(aty as u32)?;
-            let head = unsafe { &mut *nga.cast::<CAggGenAggHead>() };
-            head.j = j as i32;
-            head.spec = &spec.calls[j as usize];
-            head.r#ref = ref_p.cast();
-            head.nargs = nargs as i32;
-            head.ntrans = ntrans as i32;
-            head.arg = arg_arr.cast();
-            head.ordered = ordered;
-            head.hyp = hyp;
-            head.distinct = distinct;
-            head.sorted = sorted;
-            let f = unsafe {
-                &mut *nga
-                    .cast::<u8>()
-                    .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
-                    .cast::<AggregateFunctions>()
-            };
-            f.transtype = tty as u32;
-            f.tlen = t_ti.len as i16;
-            f.tbyval = t_ti.byval != 0;
-            f.rlen = r_ti.len as i16;
-            f.rbyval = r_ti.byval != 0;
-            f.ndirect = ndirect as i32;
-            let mut e: *mut PgNode = ptr::null_mut();
-            invoke::caught!(
-                build_aggregate_transfn_expr,
-                in_t.as_mut_ptr(),
-                (n_a as u64) as i32,
-                (ndirect as u64) as i32,
-                agg.aggvariadic(),
-                (tty) as u32,
-                (icoll) as u32,
-                (tfn_id) as u32,
-                (0) as u32,
-                &raw mut e,
-                ptr::null_mut(),
-            )?;
-            let gas_ref = unsafe { PgRef::from_raw(gas) };
-            let tfc = gen_init_fn(tfn_id, unsafe { PgRef::from_raw(e) }, &mut f.transfn, 1 + ntrans, icoll, gas_ref)?;
-            f.tfc = tfc;
-            f.strict = f.transfn.fn_strict;
-            f.initnull = init_null;
-            unsafe {
+                let mut in_t = [0u32; 100];
+                let n_a = invoke::caught!(get_aggregate_argtypes, ref_p.cast(), in_t.as_mut_ptr())? as i64;
+                let nargs = agg.args().len() as i64;
+                let ndirect = agg.aggdirectargs().len() as i64;
+                let spec = crate::plan::host::invoke::need(
+                    crate::plan::host::invoke::live!(gn.cast::<CAggGen>()),
+                    "missing CAggGen",
+                )?
+                .spec();
+                let arg_arr = pg::alloc_zero((nargs.max(1) as u64) * size_of::<CAggGenArg>() as u64)?;
+                let ordered = agg.aggkind() as u8 != b'n';
+                let hyp = agg.aggkind() as u8 == b'h';
+                let distinct = !agg.aggdistinct().is_empty();
+                let sorted = ordered || distinct || !agg.aggorder().is_empty();
+                let tty = invoke::caught!(
+                    resolve_aggregate_transtype,
+                    fnoid as u32,
+                    ag_tty as u32,
+                    in_t.as_mut_ptr(),
+                    n_a as i32
+                )?;
+                let t_ti = pg::type_layout(tty as u32)?;
+                let r_ti = pg::type_layout(aty as u32)?;
+                let head = { &mut *nga.cast::<CAggGenAggHead>() };
+                head.j = j as i32;
+                head.spec = &spec.calls[j as usize];
+                head.r#ref = ref_p.cast();
+                head.nargs = nargs as i32;
+                head.ntrans = ntrans as i32;
+                head.arg = arg_arr.cast();
+                head.ordered = ordered;
+                head.hyp = hyp;
+                head.distinct = distinct;
+                head.sorted = sorted;
+                let f = {
+                    &mut *nga
+                        .cast::<u8>()
+                        .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
+                        .cast::<AggregateFunctions>()
+                };
+                f.transtype = tty as u32;
+                f.tlen = t_ti.len as i16;
+                f.tbyval = t_ti.byval != 0;
+                f.rlen = r_ti.len as i16;
+                f.rbyval = r_ti.byval != 0;
+                f.ndirect = ndirect as i32;
+                let mut e: *mut PgNode = ptr::null_mut();
+                invoke::caught!(
+                    build_aggregate_transfn_expr,
+                    in_t.as_mut_ptr(),
+                    (n_a as u64) as i32,
+                    (ndirect as u64) as i32,
+                    agg.aggvariadic(),
+                    (tty) as u32,
+                    (icoll) as u32,
+                    (tfn_id) as u32,
+                    (0) as u32,
+                    &raw mut e,
+                    ptr::null_mut(),
+                )?;
+                let gas_ref = PgRef::from_raw(gas);
+                let tfc = gen_init_fn(tfn_id, PgRef::from_raw(e), &mut f.transfn, 1 + ntrans, icoll, gas_ref)?;
+                f.tfc = tfc;
+                f.strict = f.transfn.fn_strict;
+                f.initnull = init_null;
                 (*nga.cast::<crate::plan::s1::exec::records::GenAgg>())
                     .set_aggrefs(sift_pg_base::pg::borrow::PgRef::from_raw(ref_p.cast()));
+
+                if ffn != 0 {
+                    let nfinal = if fextra != 0 { n_a + 1 } else { ndirect + 1 };
+                    invoke::caught!(
+                        build_aggregate_finalfn_expr,
+                        in_t.as_mut_ptr(),
+                        (nfinal as u64) as i32,
+                        (tty) as u32,
+                        (aty) as u32,
+                        (icoll) as u32,
+                        (ffn) as u32,
+                        &raw mut e,
+                    )?;
+                    let ffc = gen_init_fn(ffn, PgRef::from_raw(e), &mut f.finalfn, nfinal, icoll, gas_ref)?;
+                    f.has_final = true;
+                    f.nfinal = nfinal as i32;
+                    f.ffc = ffc;
+                }
+                if cfn != 0 {
+                    let cfc = gen_init_fn(cfn, None, &mut f.combinefn, 2, icoll, gas_ref)?;
+                    f.has_combine = true;
+                    f.cfc = cfc;
+                }
+                if sfn != 0 {
+                    invoke::caught!(build_aggregate_serialfn_expr, (sfn) as u32, &raw mut e)?;
+                    let sfc = gen_init_fn(sfn, PgRef::from_raw(e), &mut f.serialfn, 1, 0, gas_ref)?;
+                    invoke::caught!(build_aggregate_deserialfn_expr, (dfn) as u32, &raw mut e)?;
+                    let dfc = gen_init_fn(dfn, PgRef::from_raw(e), &mut f.deserialfn, 2, 0, gas_ref)?;
+                    f.sfc = sfc;
+                    f.dfc = dfc;
+                }
+                if !init_null {
+                    let cs = pg::text_to_cstring(init_txt)?;
+                    let iv = {
+                        pg_try_call(|| {
+                            let (mut infn, mut iop) = (0u32, 0u32);
+                            getTypeInputInfo(tty as u32, &raw mut infn, &raw mut iop);
+                            OidInputFunctionCall(infn, cs, iop, -1)
+                        })
+                    }?;
+                    f.initval = iv as usize;
+                }
+                let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
+                let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
+                let ec = pg::standalone_context()?;
+                f.dir = dir.cast();
+                f.dirnull = dirnull.cast();
+                head.cx = ec.cast();
+                arr_rw(gagg.cast(), 8, j as u64, true, (nga) as usize as u64);
+                gen_ref.sorted = gsort || sorted;
+                a.aggregate = nga.cast();
+                Ok(true)
             }
-            if ffn != 0 {
-                let nfinal = if fextra != 0 { n_a + 1 } else { ndirect + 1 };
-                invoke::caught!(
-                    build_aggregate_finalfn_expr,
-                    in_t.as_mut_ptr(),
-                    (nfinal as u64) as i32,
-                    (tty) as u32,
-                    (aty) as u32,
-                    (icoll) as u32,
-                    (ffn) as u32,
-                    &raw mut e,
-                )?;
-                let ffc = gen_init_fn(ffn, unsafe { PgRef::from_raw(e) }, &mut f.finalfn, nfinal, icoll, gas_ref)?;
-                f.has_final = true;
-                f.nfinal = nfinal as i32;
-                f.ffc = ffc;
-            }
-            if cfn != 0 {
-                let cfc = gen_init_fn(cfn, None, &mut f.combinefn, 2, icoll, gas_ref)?;
-                f.has_combine = true;
-                f.cfc = cfc;
-            }
-            if sfn != 0 {
-                invoke::caught!(build_aggregate_serialfn_expr, (sfn) as u32, &raw mut e)?;
-                let sfc = gen_init_fn(sfn, unsafe { PgRef::from_raw(e) }, &mut f.serialfn, 1, 0, gas_ref)?;
-                invoke::caught!(build_aggregate_deserialfn_expr, (dfn) as u32, &raw mut e)?;
-                let dfc = gen_init_fn(dfn, unsafe { PgRef::from_raw(e) }, &mut f.deserialfn, 2, 0, gas_ref)?;
-                f.sfc = sfc;
-                f.dfc = dfc;
-            }
-            if !init_null {
-                let cs = pg::text_to_cstring(init_txt)?;
-                let iv = unsafe {
-                    pg_try_call(|| {
-                        let (mut infn, mut iop) = (0u32, 0u32);
-                        getTypeInputInfo(tty as u32, &raw mut infn, &raw mut iop);
-                        OidInputFunctionCall(infn, cs, iop, -1)
-                    })
-                }?;
-                f.initval = iv as usize;
-            }
-            let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
-            let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
-            let ec = pg::standalone_context()?;
-            f.dir = dir.cast();
-            f.dirnull = dirnull.cast();
-            head.cx = ec.cast();
-            arr_rw(gagg.cast(), 8, j as u64, true, (nga) as usize as u64);
-            gen_ref.sorted = gsort || sorted;
-            a.aggregate = nga.cast();
-            Ok(true)
-        }
-        1 if a.kind != 0 => {
-            if a.kind == 1 {
-                let tfc = functions(a).tfc;
-                fc_set_arg(tfc.cast(), a.final_fn as usize, a.combine_fn, a.serialize_fn != 0);
-                return Ok(true);
-            }
-            let acc = a.input;
-            let fc = if a.kind == 2 { functions(a).tfc } else { functions(a).cfc };
-            let acc = acc.cast::<sift_abi::acc::Acc>();
-            let ov = unsafe { (*acc).v0 };
-            let f = a.index;
-            fc_set_arg(fc.cast(), 0, ov, (f & 2) != 0);
-            if a.kind == 3 {
-                fc_set_arg(fc.cast(), 1, a.final_fn, a.combine_fn != 0);
-            }
-            let (mut nv, nl) = gen_invoke(a, fc.cast(), false, true)?;
-            let fns = functions(a);
-            let (tbv, tlen) = (fns.tbyval, fns.tlen);
-            let gacx = unsafe { (*ga.cast::<CAggGenAggHead>()).cx.cast::<PgNode>() };
-            if !tbv && nv != ov {
-                let ptm = crate::pg::required_node::<pg_type::ExprContext>(&gacx)?.ecxt_per_tuple_memory();
-                if !nl {
-                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
-                    let mut ea = crate::plan::host::operations::ApStarBuild {
-                        action: 9,
-                        final_fn: nv,
-                        kind: tlen as i64,
-                        aggregate: ptm.cast(),
-                        ..Default::default()
-                    };
-                    operations::pg_star_build(&mut ea)?;
-                    if ea.action == 0 {
-                        nv = pg::copy_datum(nv, 0, tlen as i64)?;
+            1 if a.kind != 0 => {
+                if a.kind == 1 {
+                    let tfc = functions(a).tfc;
+                    fc_set_arg(tfc.cast(), a.final_fn as usize, a.combine_fn, a.serialize_fn != 0);
+                    return Ok(true);
+                }
+                let acc = a.input;
+                let fc = if a.kind == 2 { functions(a).tfc } else { functions(a).cfc };
+                let acc = acc.cast::<sift_abi::acc::Acc>();
+                let ov = { (*acc).v0 };
+                let f = a.index;
+                fc_set_arg(fc.cast(), 0, ov, (f & 2) != 0);
+                if a.kind == 3 {
+                    fc_set_arg(fc.cast(), 1, a.final_fn, a.combine_fn != 0);
+                }
+                let (mut nv, nl) = gen_invoke(a, fc.cast(), false, true)?;
+                let fns = functions(a);
+                let (tbv, tlen) = (fns.tbyval, fns.tlen);
+                let gacx = { (*ga.cast::<CAggGenAggHead>()).cx.cast::<PgNode>() };
+                if !tbv && nv != ov {
+                    let ptm = crate::pg::required_node::<pg_type::ExprContext>(&gacx)?.ecxt_per_tuple_memory();
+                    if !nl {
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast());
+                        let mut ea = crate::plan::host::operations::ApStarBuild {
+                            action: 9,
+                            final_fn: nv,
+                            kind: tlen as i64,
+                            aggregate: ptm.cast(),
+                            ..Default::default()
+                        };
+                        operations::pg_star_build(&mut ea)?;
+                        if ea.action == 0 {
+                            nv = pg::copy_datum(nv, 0, tlen as i64)?;
+                        }
+                    }
+                    if (f & 2) == 0 {
+                        let mut ea = crate::plan::host::operations::ApStarBuild {
+                            action: 9,
+                            final_fn: ov,
+                            kind: tlen as i64,
+                            ..Default::default()
+                        };
+                        operations::pg_star_build(&mut ea)?;
+                        if ea.final_fn != 0 {
+                            caught!(DeleteExpandedObject, ov)?;
+                        } else {
+                            let _ = pg::free(u2p(ov))?;
+                        }
                     }
                 }
-                if (f & 2) == 0 {
-                    let mut ea = crate::plan::host::operations::ApStarBuild {
-                        action: 9,
-                        final_fn: ov,
-                        kind: tlen as i64,
-                        ..Default::default()
-                    };
-                    operations::pg_star_build(&mut ea)?;
-                    if ea.final_fn != 0 {
-                        caught!(DeleteExpandedObject, ov)?;
-                    } else {
-                        let _ = pg::free(u2p(ov))?;
-                    }
-                }
-            }
-            unsafe {
                 (*acc).v0 = nv;
                 (*acc).n = ((f & !6) | if nl { 2 } else { 0 }) as i64;
+
+                if a.kind == 3 {
+                    inlines::reset_expr_context({
+                        (*gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>()).tmp.cast()
+                    })?;
+                }
+                Ok(true)
             }
-            if a.kind == 3 {
-                inlines::reset_expr_context(unsafe {
-                    (*gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>()).tmp.cast()
-                })?;
+            2 if a.kind == 1 || a.kind == 2 || (a.kind == 0 && !functions(a).has_final) => {
+                if a.kind == 0 {
+                    let base = a.input;
+                    let acc = crate::plan::host::invoke::need(
+                        crate::plan::host::invoke::live!(base.cast::<sift_abi::acc::Acc>()),
+                        "missing Acc",
+                    )?;
+                    let (v0, n) = (acc.v0, acc.n as u64);
+                    *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[v0, u64::from((n & 2) != 0)]);
+                    return Ok(true);
+                }
+                if a.kind == 1 {
+                    let f = functions(a);
+                    let (ffc, ndir) = (f.ffc, f.ndirect);
+                    let (dir, dnl) = (f.dir.cast(), f.dirnull.cast());
+                    let idx = a.final_fn as usize;
+                    let (v, nl) = if idx <= ndir as usize {
+                        (arr_rw(dir, 8, (idx - 1) as u64, false, 0), arr_rw(dnl, 1, (idx - 1) as u64, false, 0) != 0)
+                    } else {
+                        (0, true)
+                    };
+                    fc_set_arg(ffc, idx, v, nl);
+                    *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[u64::from(nl)]);
+                } else {
+                    let f = functions(a);
+                    let (ffc, rbv, rlen) = (f.ffc, f.rbyval, f.rlen);
+                    let (mut res, nl) = gen_invoke(a, ffc, true, a.final_fn != 0)?;
+                    if a.final_fn == 0 && !nl && !rbv {
+                        res = pg::copy_datum(res, 0, rlen as i64)?;
+                    }
+                    *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[res, u64::from(nl)]);
+                }
+                Ok(true)
             }
-            Ok(true)
-        }
-        2 if a.kind == 1 || a.kind == 2 || (a.kind == 0 && !functions(a).has_final) => {
-            if a.kind == 0 {
-                let base = a.input;
-                let acc = crate::plan::host::invoke::need(
-                    crate::plan::host::invoke::live!(base.cast::<sift_abi::acc::Acc>()),
-                    "missing Acc",
-                )?;
-                let (v0, n) = (acc.v0, acc.n as u64);
-                *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[v0, u64::from((n & 2) != 0)]);
-                return Ok(true);
+            3 => {
+                let tmp = { (*gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>()).tmp.cast() };
+                let ptm = crate::pg::required_node::<pg_type::ExprContext>(&tmp)?.ecxt_per_tuple_memory();
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast());
+                if a.kind == 0 {
+                    let hb = { &mut *a.input.cast::<ApHugeBytes>() };
+                    let f = functions(a);
+                    let (sfc, tbv, tlen) = (f.sfc, f.tbyval, f.tlen);
+                    if !sfc.is_null() {
+                        fc_set_arg(sfc, 0, a.final_fn, false);
+                        let (raw, _) = gen_invoke(a, sfc, false, false)?;
+                        let r = invoke::caught!(pg_detoast_datum_packed, crate::pg::node_ptr(raw).cast())?;
+                        let bytes = sift_pg_base::guard::opt_slice(r.cast::<u8>(), pg_type::VARSIZE_ANY(r.cast()));
+                        let len = bytes.len() as u32;
+                        hb.put(&len.to_ne_bytes())?;
+                        hb.put(bytes)?;
+                    } else {
+                        let sz = invoke::caught!(datumEstimateSpace, a.final_fn, false, tbv, i32::from(tlen))? as usize;
+                        let len = sz as u32;
+                        hb.put(&len.to_ne_bytes())?;
+                        let mut at = hb.room(sz)?.as_mut_ptr().cast::<u8>();
+                        invoke::caught!(datumSerialize, a.final_fn, false, tbv, (tlen) as i32, (&raw mut at).cast())?;
+                        hb.len += sz;
+                    }
+                    drop(_mcxt);
+                    inlines::reset_expr_context(tmp)?;
+                } else {
+                    let mut tail = a.input.cast::<u8>();
+                    let mut len = 0u32;
+                    sift_pg_base::guard::copy_opt(tail, (&raw mut len).cast::<u8>(), 4);
+                    tail = tail.add(4);
+
+                    let dfc = functions(a).dfc;
+                    let v = if !dfc.is_null() {
+                        let cp = pg::alloc(u64::from(len))?;
+                        sift_pg_base::guard::copy_opt(tail, cp.cast::<u8>(), len as usize);
+                        fc_set_arg(dfc, 0, (cp) as usize as u64, false);
+                        fc_set_arg(dfc, 1, 0, false);
+                        gen_invoke(a, dfc, false, false)?.0
+                    } else {
+                        let mut at = tail.cast_const();
+                        let mut nl = false;
+                        invoke::caught!(datumRestore, (&raw mut at).cast(), (&raw mut nl).cast())? as u64
+                    };
+                    *a = crate::plan::host::operations::ApStarBuild::default()
+                        .ptrs((tail.wrapping_add(len as usize),))
+                        .with_u(&[v]);
+                }
+                Ok(true)
             }
-            if a.kind == 1 {
-                let f = functions(a);
-                let (ffc, ndir) = (f.ffc, f.ndirect);
-                let (dir, dnl) = (f.dir.cast(), f.dirnull.cast());
-                let idx = a.final_fn as usize;
-                let (v, nl) = if idx <= ndir as usize {
-                    (arr_rw(dir, 8, (idx - 1) as u64, false, 0), arr_rw(dnl, 1, (idx - 1) as u64, false, 0) != 0)
+            4 => {
+                let (col, vec) = { (&*a.aggregate.cast::<CAggGenCol>(), &*a.context.cast::<CSiftVec>()) };
+                let row = a.final_fn as u16;
+                let idx = usize::from(row);
+                let mask = 1u64 << (idx & 63);
+                let valid = vec.all_valid
+                    || (!vec.valid_mut_ptr().is_null()
+                        && vec.valid_mut_ptr().add(idx >> 6).read_unaligned() & mask != 0);
+                let (d, nl) = if valid {
+                    let value = match vec.ty() {
+                        SVEC_F64 | SVEC_NUM128 | SVEC_DICT32 | SVEC_DATUM => {
+                            native_datum_res(vec, row, col.typid, col.scale)?
+                        }
+                        SVEC_STRVIEW => native_datum_res(vec, row, sift_abi::pg::TEXTOID, col.scale)?,
+                        _ => integer_datum(vec.int_at(idx), col.typid, col.scale)?,
+                    };
+                    (value as u64, false)
+                } else if !vec.nan_ptr().is_null() && vec.nan_ptr().add(idx >> 6).read_unaligned() & mask != 0 {
+                    (invoke::caught!(sift_col_nan_numeric)? as u64, false)
                 } else {
                     (0, true)
                 };
-                fc_set_arg(ffc, idx, v, nl);
-                *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[u64::from(nl)]);
-            } else {
-                let f = functions(a);
-                let (ffc, rbv, rlen) = (f.ffc, f.rbyval, f.rlen);
-                let (mut res, nl) = gen_invoke(a, ffc, true, a.final_fn != 0)?;
-                if a.final_fn == 0 && !nl && !rbv {
-                    res = pg::copy_datum(res, 0, rlen as i64)?;
-                }
-                *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[res, u64::from(nl)]);
+                *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[d, u64::from(nl)]);
+                Ok(true)
             }
-            Ok(true)
-        }
-        3 => {
-            let tmp = unsafe { (*gn.cast::<sift_pg_agg_exec::generic::eval::CAggGen>()).tmp.cast() };
-            let ptm = crate::pg::required_node::<pg_type::ExprContext>(&tmp)?.ecxt_per_tuple_memory();
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast()) };
-            if a.kind == 0 {
-                let hb = unsafe { &mut *a.input.cast::<ApHugeBytes>() };
-                let f = functions(a);
-                let (sfc, tbv, tlen) = (f.sfc, f.tbyval, f.tlen);
-                if !sfc.is_null() {
-                    fc_set_arg(sfc, 0, a.final_fn, false);
-                    let (raw, _) = gen_invoke(a, sfc, false, false)?;
-                    let r = invoke::caught!(pg_detoast_datum_packed, crate::pg::node_ptr(raw).cast())?;
-                    let bytes =
-                        unsafe { sift_pg_base::guard::opt_slice(r.cast::<u8>(), pg_type::VARSIZE_ANY(r.cast())) };
-                    let len = bytes.len() as u32;
-                    hb.put(&len.to_ne_bytes())?;
-                    hb.put(bytes)?;
-                } else {
-                    let sz = invoke::caught!(datumEstimateSpace, a.final_fn, false, tbv, i32::from(tlen))? as usize;
-                    let len = sz as u32;
-                    hb.put(&len.to_ne_bytes())?;
-                    let mut at = hb.room(sz)?.as_mut_ptr().cast::<u8>();
-                    invoke::caught!(datumSerialize, a.final_fn, false, tbv, (tlen) as i32, (&raw mut at).cast())?;
-                    hb.len += sz;
-                }
-                drop(_mcxt);
-                inlines::reset_expr_context(tmp)?;
-            } else {
-                let mut tail = a.input.cast::<u8>();
-                let mut len = 0u32;
-                unsafe {
-                    sift_pg_base::guard::copy_opt(tail, (&raw mut len).cast::<u8>(), 4);
-                    tail = tail.add(4);
-                }
-                let dfc = functions(a).dfc;
-                let v = if !dfc.is_null() {
-                    let cp = pg::alloc(u64::from(len))?;
-                    unsafe { sift_pg_base::guard::copy_opt(tail, cp.cast::<u8>(), len as usize) };
-                    fc_set_arg(dfc, 0, (cp) as usize as u64, false);
-                    fc_set_arg(dfc, 1, 0, false);
-                    gen_invoke(a, dfc, false, false)?.0
-                } else {
-                    let mut at = tail.cast_const();
-                    let mut nl = false;
-                    invoke::caught!(datumRestore, (&raw mut at).cast(), (&raw mut nl).cast())? as u64
+            6 if a.kind == 0 => {
+                let base = a.aggregate;
+                let (f, arg) = {
+                    (
+                        &*base
+                            .cast::<u8>()
+                            .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
+                            .cast::<AggregateFunctions>(),
+                        (*base.cast::<CAggGenAggHead>()).arg.as_ref(),
+                    )
                 };
-                *a = crate::plan::host::operations::ApStarBuild::default()
-                    .ptrs((tail.wrapping_add(len as usize),))
-                    .with_u(&[v]);
+                *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[
+                    u64::from(f.combinefn.fn_strict),
+                    u64::from(!f.sfc.is_null() && !f.dfc.is_null()),
+                    u64::from(arg.is_some_and(|arg| arg.varies)),
+                    arg.map_or(0, |arg| u64::from(arg.typid)),
+                ]);
+                Ok(true)
             }
-            Ok(true)
+            _ => Ok(false),
         }
-        4 => {
-            // SAFETY: action 4 supplies the column and vector covering the selected row.
-            let (col, vec) = unsafe { (&*a.aggregate.cast::<CAggGenCol>(), &*a.context.cast::<CSiftVec>()) };
-            let row = a.final_fn as u16;
-            let idx = usize::from(row);
-            let mask = 1u64 << (idx & 63);
-            // SAFETY: the vector covers this row, including its possibly unaligned bitmap words.
-            let valid = vec.all_valid
-                || (!vec.valid_mut_ptr().is_null()
-                    && unsafe { vec.valid_mut_ptr().add(idx >> 6).read_unaligned() } & mask != 0);
-            let (d, nl) = if valid {
-                let value = match vec.ty() {
-                    SVEC_F64 | SVEC_NUM128 | SVEC_DICT32 | SVEC_DATUM => {
-                        native_datum_res(vec, row, col.typid, col.scale)?
-                    }
-                    SVEC_STRVIEW => native_datum_res(vec, row, sift_abi::pg::TEXTOID, col.scale)?,
-                    _ => {
-                        // SAFETY: the selected integer cell is valid and initialized.
-                        integer_datum(vec.int_at(idx), col.typid, col.scale)?
-                    }
-                };
-                (value as u64, false)
-            } else if !vec.nan_ptr().is_null() && unsafe { vec.nan_ptr().add(idx >> 6).read_unaligned() } & mask != 0 {
-                // SAFETY: the guard catches PostgreSQL allocation errors.
-                (invoke::caught!(sift_col_nan_numeric)? as u64, false)
-            } else {
-                (0, true)
-            };
-            *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[d, u64::from(nl)]);
-            Ok(true)
-        }
-        6 if a.kind == 0 => {
-            let base = a.aggregate;
-            let (f, arg) = unsafe {
-                (
-                    &*base
-                        .cast::<u8>()
-                        .add(crate::plan::s1::exec::records::GenAgg::transfn_offset())
-                        .cast::<AggregateFunctions>(),
-                    (*base.cast::<CAggGenAggHead>()).arg.as_ref(),
-                )
-            };
-            *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[
-                u64::from(f.combinefn.fn_strict),
-                u64::from(!f.sfc.is_null() && !f.dfc.is_null()),
-                u64::from(arg.is_some_and(|arg| arg.varies)),
-                arg.map_or(0, |arg| u64::from(arg.typid)),
-            ]);
-            Ok(true)
-        }
-        _ => Ok(false),
     }
 }

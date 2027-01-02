@@ -277,70 +277,70 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 
     fn next_batch_state(&mut self, mut cur_row: i32) -> Result<(bool, i32, u16, &[u64]), SiftError> {
-        if self.l.src.is_null() || cur_row >= i32::from(self.l.batch.n) {
-            if self.l.done {
-                return Ok((false, cur_row, 0, &[]));
-            }
-            if self.l.src.is_null() {
-                let _ = pg::reset_context(self.l.qualcx)?;
-                self.l.cur_in = self.l.base_in;
-                self.l.cur_in.estate = self.l.estate.cast();
-                self.l.active_qual = self.l.qual;
-                let mut vq_ptr = ptr::null_mut::<PgNode>();
-                unsafe {
-                    if !self.l.pushed.is_null() {
-                        let (vq_buf, ok) = {
-                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast());
-                            let params = star_leaves::estate_es_param_list_info(PgRef::from_raw(self.l.estate))?;
-                            let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
-                            let ok = crate::plan::s1::qual::compile_split_quals(
-                                PgRef::from_raw(self.l.qualcx),
-                                PgRef::from_raw(self.l.pushed),
-                                PgRef::from_raw((&raw mut self.l.cur_in).cast()),
-                                params,
-                                u64::from(self.l.varno),
-                                PgRef::from_raw(vq_buf),
-                            )? != 0;
-                            (vq_buf, ok)
-                        };
-                        if ok {
-                            vq_ptr = vq_buf.cast();
-                        } else {
-                            self.l.cur_in = self.l.base_in;
-                            self.l.cur_in.estate = self.l.estate.cast();
-                            if self.l.all_qual.is_null() && !self.l.all_quals.is_null() {
-                                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.cx.cast());
-                                self.l.all_qual = pg::init_qual(self.l.all_quals, self.l.ps)?;
+        unsafe {
+            if self.l.src.is_null() || cur_row >= i32::from(self.l.batch.n) {
+                if self.l.done {
+                    return Ok((false, cur_row, 0, &[]));
+                }
+                if self.l.src.is_null() {
+                    let _ = pg::reset_context(self.l.qualcx)?;
+                    self.l.cur_in = self.l.base_in;
+                    self.l.cur_in.estate = self.l.estate.cast();
+                    self.l.active_qual = self.l.qual;
+                    let mut vq_ptr = ptr::null_mut::<PgNode>();
+                    {
+                        if !self.l.pushed.is_null() {
+                            let (vq_buf, ok) = {
+                                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.qualcx.cast());
+                                let params = star_leaves::estate_es_param_list_info(PgRef::from_raw(self.l.estate))?;
+                                let vq_buf = pg::context_zero(self.l.qualcx, 42000)?;
+                                let ok = crate::plan::s1::qual::compile_split_quals(
+                                    PgRef::from_raw(self.l.qualcx),
+                                    PgRef::from_raw(self.l.pushed),
+                                    PgRef::from_raw((&raw mut self.l.cur_in).cast()),
+                                    params,
+                                    u64::from(self.l.varno),
+                                    PgRef::from_raw(vq_buf),
+                                )? != 0;
+                                (vq_buf, ok)
+                            };
+                            if ok {
+                                vq_ptr = vq_buf.cast();
+                            } else {
+                                self.l.cur_in = self.l.base_in;
+                                self.l.cur_in.estate = self.l.estate.cast();
+                                if self.l.all_qual.is_null() && !self.l.all_quals.is_null() {
+                                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.l.cx.cast());
+                                    self.l.all_qual = pg::init_qual(self.l.all_quals, self.l.ps)?;
+                                }
+                                self.l.active_qual = self.l.all_qual;
                             }
-                            self.l.active_qual = self.l.all_qual;
                         }
+                        let opened = star_leaves::table_open(
+                            u64::from(self.l.indexoid),
+                            u64::from(self.l.cur_in.is_table),
+                            PgRef::from_raw(self.l.estate),
+                            PgRef::from_raw((&raw mut self.l.cur_in).cast()),
+                            PgRef::from_raw(vq_ptr.cast()),
+                        )?;
+                        self.l.rel = opened.0.node().as_ptr();
+                        self.l.src = opened.1.as_ptr();
                     }
-                    let opened = star_leaves::table_open(
-                        u64::from(self.l.indexoid),
-                        u64::from(self.l.cur_in.is_table),
-                        PgRef::from_raw(self.l.estate),
-                        PgRef::from_raw((&raw mut self.l.cur_in).cast()),
-                        PgRef::from_raw(vq_ptr.cast()),
-                    )?;
-                    self.l.rel = opened.0.node().as_ptr();
-                    self.l.src = opened.1.as_ptr();
+                }
+                cur_row = 0;
+                self.l.done =
+                    !source_next(PgRef::from_raw(self.l.src.cast()), PgRef::from_raw((&raw mut self.l.batch).cast()))?;
+                if !self.l.done {
+                    self.l.reads += 1;
+                } else {
+                    return Ok((false, 0, 0, &[]));
                 }
             }
-            cur_row = 0;
-            self.l.done = !unsafe {
-                source_next(PgRef::from_raw(self.l.src.cast()), PgRef::from_raw((&raw mut self.l.batch).cast()))
-            }?;
-            if !self.l.done {
-                self.l.reads += 1;
-            } else {
-                return Ok((false, 0, 0, &[]));
-            }
+            let n = self.l.batch.n;
+            let nw = if self.l.batch.mask.is_null() { 0 } else { usize::from(n).div_ceil(64) };
+            let mask = opt_slice(self.l.batch.mask, nw);
+            Ok((true, cur_row, n, mask))
         }
-        let n = self.l.batch.n;
-        let nw = if self.l.batch.mask.is_null() { 0 } else { usize::from(n).div_ceil(64) };
-        // SAFETY: `self.l.batch.mask` covers `nw` u64 words when non-null.
-        let mask = unsafe { opt_slice(self.l.batch.mask, nw) };
-        Ok((true, cur_row, n, mask))
     }
 
     fn emit_row(&mut self, row: u16, nwords: u32) -> Result<bool, SiftError> {
@@ -395,140 +395,138 @@ pub(crate) fn dim_leaves_open<'pg>(
     ps: NodeOpt<'pg>,
     cx: NodeOpt<'pg>,
 ) -> Result<Option<PgRef<'pg, RustDimLeaves>>, SiftError> {
-    let _mcxt = switch_mcxt(cx);
-    let hdr = star_leaves::heap_scan_parts(ps)?;
-    if hdr.0 == 0 {
-        return Ok(None);
-    }
-    let kind = (hdr.0 & 0xff) as i64;
-    let varno = ((hdr.0 >> 8) & 0xff_ffff) as u32;
-    let first_low = (hdr.0 >> 32) as i32;
-    let (heap, desc, mut tlist) = (hdr.1.as_ptr().cast::<c_void>(), hdr.2.as_ptr().cast::<c_void>(), hdr.3.as_ptr());
-    let quals;
-    let mut prefer_oid = 0u32;
-    let is_seq = kind == 1;
-    let sc = star_leaves::star_leaves_planstate_plan_fields(ps, kind)?;
-    if kind == 1 {
-        quals = ast::copy_list(node_ptr(sc.0))?;
-    } else if kind == 2 || kind == 3 {
-        let head = if kind == 2 {
+    unsafe {
+        let _mcxt = switch_mcxt(cx);
+        let hdr = star_leaves::heap_scan_parts(ps)?;
+        if hdr.0 == 0 {
+            return Ok(None);
+        }
+        let kind = (hdr.0 & 0xff) as i64;
+        let varno = ((hdr.0 >> 8) & 0xff_ffff) as u32;
+        let first_low = (hdr.0 >> 32) as i32;
+        let (heap, desc, mut tlist) =
+            (hdr.1.as_ptr().cast::<c_void>(), hdr.2.as_ptr().cast::<c_void>(), hdr.3.as_ptr());
+        let quals;
+        let mut prefer_oid = 0u32;
+        let is_seq = kind == 1;
+        let sc = star_leaves::star_leaves_planstate_plan_fields(ps, kind)?;
+        if kind == 1 {
+            quals = ast::copy_list(node_ptr(sc.0))?;
+        } else if kind == 2 || kind == 3 {
+            let head = if kind == 2 {
+                if sc.0 == 0 {
+                    return Ok(None);
+                }
+                if star_leaves::store_ops_for_oid(sc.3, 0)?.0 != 0 {
+                    prefer_oid = sc.3 as u32;
+                }
+                ix_pred(sc.0, varno)?
+            } else {
+                let mut preds = None;
+                if !bm_preds(sc.0, varno, &mut preds)? {
+                    return Ok(None);
+                }
+                preds
+            };
+            let q1 = ast::concat(ast::copy_list(node_ptr(sc.1))?, ast::copy_list(node_ptr(sc.2))?)?;
+            quals = ast::concat(head.as_ptr(), q1)?;
+        } else {
             if sc.0 == 0 {
                 return Ok(None);
             }
-            if star_leaves::store_ops_for_oid(sc.3, 0)?.0 != 0 {
-                prefer_oid = sc.3 as u32;
-            }
-            ix_pred(sc.0, varno)?
-        } else {
-            let mut preds = None;
-            if !bm_preds(sc.0, varno, &mut preds)? {
+            let pqual = star_leaves::planstate_plan_fields(ps)?;
+            let mut ok = true;
+            tlist = ios_rw_list(sc.1, varno, tlist as usize as u64, &mut ok)?.as_ptr().cast();
+            let iq = ios_rw_list(sc.1, varno, sc.2, &mut ok)?.as_ptr();
+            let rq = ios_rw_list(sc.1, varno, sc.3, &mut ok)?.as_ptr();
+            let pq = ios_rw_list(sc.1, varno, pqual, &mut ok)?.as_ptr();
+            if !ok {
                 return Ok(None);
             }
-            preds
+            let q2 = ast::concat(rq, pq)?;
+            let q1 = ast::concat(iq, q2)?;
+            quals = ast::concat(ix_pred(sc.0, varno)?.as_ptr(), q1)?;
+            let i_oid = star_leaves::star_leaves_planstate_plan_fields_17(ps)?;
+            if star_leaves::store_ops_for_oid(i_oid, 0)?.0 != 0 {
+                prefer_oid = i_oid as u32;
+            }
+        }
+        if (native_ast::subplans(tlist.cast_const())? != 0) || (native_ast::subplans(quals.cast())? != 0) {
+            return Ok(None);
+        }
+        let atts0 = star_leaves::varattnos(tlist.cast(), u64::from(varno))?;
+        let atts =
+            star_leaves::star_leaves_varattnos(PgRef::from_raw(quals), u64::from(varno), PgRef::from_raw(atts0))?;
+        let min_member = if !atts.is_none() { ast::next(atts, -1)? as i32 } else { -1 };
+        let ixl = star_leaves::relation_indexes(heap.cast())?.cast::<PgList>();
+        let mut oids = [0u32; 128];
+        let mut nix = 0usize;
+        for oid in planner_oids(&(ixl as *mut PgNode)).iter().take(127) {
+            oids[nix] = oid;
+            nix += 1;
+        }
+        let nquals = planner_list(&quals.cast()).len();
+        let estate = star_leaves::planstate_state(ps)?;
+        let mut rl = Box::new(RustDimLeaves {
+            indexoid: 0,
+            varno,
+            estate: estate.as_ptr(),
+            ps: ps.as_ptr(),
+            base_in: FromZeros::new_zeroed(),
+            cur_in: FromZeros::new_zeroed(),
+            att: [0; SIFT_AGG_MAX_COLS],
+            rel: ptr::null_mut(),
+            src: ptr::null_mut(),
+            batch: FromZeros::new_zeroed(),
+            done: false,
+            pushed: ptr::null_mut(),
+            all_quals: quals,
+            scan: ptr::null_mut(),
+            out_slot: ptr::null_mut(),
+            econtext: ptr::null_mut(),
+            qual: ptr::null_mut(),
+            all_qual: ptr::null_mut(),
+            active_qual: ptr::null_mut(),
+            proj: ptr::null_mut(),
+            cx: cx.as_ptr(),
+            qualcx: ptr::null_mut(),
+            rowcx: ptr::null_mut(),
+            row: 0,
+            reads: 0,
+            emitted: ptr::null_mut(),
+        });
+        let mut host = S1LeavesHost {
+            l: &mut rl,
+            desc: desc.cast(),
+            heap: heap.cast(),
+            atts: atts.as_ptr(),
+            first_low,
+            quals: quals.cast(),
+            try_list: ptr::null_mut(),
+            residual: ptr::null_mut(),
         };
-        let q1 = ast::concat(ast::copy_list(node_ptr(sc.1))?, ast::copy_list(node_ptr(sc.2))?)?;
-        quals = ast::concat(head.as_ptr(), q1)?;
-    } else {
-        if sc.0 == 0 {
+        let Some(picked) = leaves_pick_index_drive(
+            &mut host,
+            !atts.is_none(),
+            min_member,
+            first_low,
+            prefer_oid,
+            &mut oids[..nix],
+            is_seq,
+        )?
+        else {
             return Ok(None);
-        }
-        let pqual = star_leaves::planstate_plan_fields(ps)?;
-        let mut ok = true;
-        tlist = ios_rw_list(sc.1, varno, tlist as usize as u64, &mut ok)?.as_ptr().cast();
-        let iq = ios_rw_list(sc.1, varno, sc.2, &mut ok)?.as_ptr();
-        let rq = ios_rw_list(sc.1, varno, sc.3, &mut ok)?.as_ptr();
-        let pq = ios_rw_list(sc.1, varno, pqual, &mut ok)?.as_ptr();
-        if !ok {
-            return Ok(None);
-        }
-        let q2 = ast::concat(rq, pq)?;
-        let q1 = ast::concat(iq, q2)?;
-        quals = ast::concat(ix_pred(sc.0, varno)?.as_ptr(), q1)?;
-        let i_oid = star_leaves::star_leaves_planstate_plan_fields_17(ps)?;
-        if star_leaves::store_ops_for_oid(i_oid, 0)?.0 != 0 {
-            prefer_oid = i_oid as u32;
-        }
-    }
-    if (native_ast::subplans(tlist.cast_const())? != 0) || (native_ast::subplans(quals.cast())? != 0) {
-        return Ok(None);
-    }
-    let atts0 = star_leaves::varattnos(tlist.cast(), u64::from(varno))?;
-    let atts = unsafe {
-        star_leaves::star_leaves_varattnos(PgRef::from_raw(quals), u64::from(varno), PgRef::from_raw(atts0))?
-    };
-    let min_member = if !atts.is_none() { ast::next(atts, -1)? as i32 } else { -1 };
-    let ixl = star_leaves::relation_indexes(heap.cast())?.cast::<PgList>();
-    let mut oids = [0u32; 128];
-    let mut nix = 0usize;
-    for oid in planner_oids(&(ixl as *mut PgNode)).iter().take(127) {
-        oids[nix] = oid;
-        nix += 1;
-    }
-    let nquals = planner_list(&quals.cast()).len();
-    let estate = star_leaves::planstate_state(ps)?;
-    // SAFETY: zero-init C structs inside `RustDimLeaves`.
-    let mut rl = Box::new(RustDimLeaves {
-        indexoid: 0,
-        varno,
-        estate: estate.as_ptr(),
-        ps: ps.as_ptr(),
-        base_in: FromZeros::new_zeroed(),
-        cur_in: FromZeros::new_zeroed(),
-        att: [0; SIFT_AGG_MAX_COLS],
-        rel: ptr::null_mut(),
-        src: ptr::null_mut(),
-        batch: FromZeros::new_zeroed(),
-        done: false,
-        pushed: ptr::null_mut(),
-        all_quals: quals,
-        scan: ptr::null_mut(),
-        out_slot: ptr::null_mut(),
-        econtext: ptr::null_mut(),
-        qual: ptr::null_mut(),
-        all_qual: ptr::null_mut(),
-        active_qual: ptr::null_mut(),
-        proj: ptr::null_mut(),
-        cx: cx.as_ptr(),
-        qualcx: ptr::null_mut(),
-        rowcx: ptr::null_mut(),
-        row: 0,
-        reads: 0,
-        emitted: ptr::null_mut(),
-    });
-    let mut host = S1LeavesHost {
-        l: &mut rl,
-        desc: desc.cast(),
-        heap: heap.cast(),
-        atts: atts.as_ptr(),
-        first_low,
-        quals: quals.cast(),
-        try_list: ptr::null_mut(),
-        residual: ptr::null_mut(),
-    };
-    let Some(picked) = leaves_pick_index_drive(
-        &mut host,
-        !atts.is_none(),
-        min_member,
-        first_low,
-        prefer_oid,
-        &mut oids[..nix],
-        is_seq,
-    )?
-    else {
-        return Ok(None);
-    };
-    host.l.indexoid = picked;
-    host.l.qualcx = pg::create_context(cx.as_ptr(), c"sift agg star leaf quals".as_ptr().cast())?;
-    host.l.rowcx = pg::create_context(cx.as_ptr(), c"sift agg star leaf row".as_ptr().cast())?;
-    leaves_split_quals_drive(&mut host, nquals)?;
-    let residual = host.residual;
-    let l = host.l;
-    l.qual = pg::init_qual(residual, ps.as_ptr())?;
-    l.active_qual = l.qual;
-    l.cur_in = l.base_in;
-    l.cur_in.estate = estate.as_ptr().cast();
-    // SAFETY: `desc`, `tlist`, and `ps` are live PostgreSQL executor handles.
-    unsafe {
+        };
+        host.l.indexoid = picked;
+        host.l.qualcx = pg::create_context(cx.as_ptr(), c"sift agg star leaf quals".as_ptr().cast())?;
+        host.l.rowcx = pg::create_context(cx.as_ptr(), c"sift agg star leaf row".as_ptr().cast())?;
+        leaves_split_quals_drive(&mut host, nquals)?;
+        let residual = host.residual;
+        let l = host.l;
+        l.qual = pg::init_qual(residual, ps.as_ptr())?;
+        l.active_qual = l.qual;
+        l.cur_in = l.base_in;
+        l.cur_in.estate = estate.as_ptr().cast();
         let dcopy =
             sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::CreateTupleDescCopy(desc.cast()))?.cast::<PgNode>();
         l.scan = pg::single_slot(dcopy, 0)?;
@@ -548,10 +546,8 @@ pub(crate) fn dim_leaves_open<'pg>(
             )
         })?
         .cast();
-    }
-    // SAFETY: `cx` is a valid PG MemoryContext.
-    let _ = size_of::<CStarAggBatch>();
-    unsafe {
+
+        let _ = size_of::<CStarAggBatch>();
         let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr().cast(), *rl)?;
         Ok(PgRef::from_raw(raw))
     }

@@ -203,52 +203,50 @@ pub(super) fn look_contains(
     values: &[SiftColValueC],
     lut: &mut [u64],
 ) -> Result<(u32, u32), SiftError> {
-    let first_value = &values[0];
-    // SAFETY: the caller holds the lookup and all search values through this scan.
-    let (seg, needle) = (Segment::for_lookup(lr), first_value.str_bytes());
-    let mut bits = Vec::new();
-    let mut sig = Vec::new();
-    let sigbytes = if lr.sig_at != 0 { (1usize << lr.sig_lg) / 8 } else { 0 };
-    if sigbytes != 0 && op as u32 == SIFT_COL_CMP_CONTAINS {
-        bits.extend(needle.windows(3).map(|tri| tsig_bit(tri, lr.sig_lg)));
-    }
-    let per = if bits.is_empty() { 0 } else { (SIG_CHUNK as usize / sigbytes).max(1) };
-    sig.resize(per * sigbytes, 0u8);
-    let nblks = lr.n.div_ceil(DICT_BLOCK as u32);
-    let (mut count, mut passed) = (0u32, 0u32);
-    let mut off = [0u32; DICT_BLOCK + 1];
-    for (b, word) in lut[..nblks as usize].iter_mut().enumerate() {
-        if per != 0 {
-            let index = b % per;
-            if index == 0 {
-                let got = per.min(nblks as usize - b);
-                seg.read(lr.sig_at + (b * sigbytes) as u64, &mut sig[..got * sigbytes])?;
-            }
-            let block = &sig[index * sigbytes..][..sigbytes];
-            if bits.iter().any(|&bit| block[(bit >> 3) as usize] & (1 << (bit & 7)) == 0) {
-                continue;
-            }
+    unsafe {
+        let first_value = &values[0];
+        let (seg, needle) = (Segment::for_lookup(lr), first_value.str_bytes());
+        let mut bits = Vec::new();
+        let mut sig = Vec::new();
+        let sigbytes = if lr.sig_at != 0 { (1usize << lr.sig_lg) / 8 } else { 0 };
+        if sigbytes != 0 && op as u32 == SIFT_COL_CMP_CONTAINS {
+            bits.extend(needle.windows(3).map(|tri| tsig_bit(tri, lr.sig_lg)));
         }
-        passed += 1;
-        let b = b as u32;
-        if lr.blkno != b {
-            look_load_impl(lr, b)?;
-        }
-        let cnt = (DICT_BLOCK as u32).min(lr.n - b * DICT_BLOCK as u32) as usize;
-        let offsets = &lr.blkoff[..=cnt];
-        if op as u32 == SIFT_COL_CMP_SUFFIX {
-            *word = 0;
-            for (i, pair) in offsets.windows(2).enumerate() {
-                if lr.blkraw[usize::from(pair[0])..usize::from(pair[1])].ends_with(needle) {
-                    *word |= 1u64 << i;
+        let per = if bits.is_empty() { 0 } else { (SIG_CHUNK as usize / sigbytes).max(1) };
+        sig.resize(per * sigbytes, 0u8);
+        let nblks = lr.n.div_ceil(DICT_BLOCK as u32);
+        let (mut count, mut passed) = (0u32, 0u32);
+        let mut off = [0u32; DICT_BLOCK + 1];
+        for (b, word) in lut[..nblks as usize].iter_mut().enumerate() {
+            if per != 0 {
+                let index = b % per;
+                if index == 0 {
+                    let got = per.min(nblks as usize - b);
+                    seg.read(lr.sig_at + (b * sigbytes) as u64, &mut sig[..got * sigbytes])?;
+                }
+                let block = &sig[index * sigbytes..][..sigbytes];
+                if bits.iter().any(|&bit| block[(bit >> 3) as usize] & (1 << (bit & 7)) == 0) {
+                    continue;
                 }
             }
-        } else {
-            for (slot, &at) in off.iter_mut().zip(offsets) {
-                *slot = u32::from(at);
+            passed += 1;
+            let b = b as u32;
+            if lr.blkno != b {
+                look_load_impl(lr, b)?;
             }
-            // SAFETY: each decoded block fits one word and has cnt + 1 offsets.
-            unsafe {
+            let cnt = (DICT_BLOCK as u32).min(lr.n - b * DICT_BLOCK as u32) as usize;
+            let offsets = &lr.blkoff[..=cnt];
+            if op as u32 == SIFT_COL_CMP_SUFFIX {
+                *word = 0;
+                for (i, pair) in offsets.windows(2).enumerate() {
+                    if lr.blkraw[usize::from(pair[0])..usize::from(pair[1])].ends_with(needle) {
+                        *word |= 1u64 << i;
+                    }
+                }
+            } else {
+                for (slot, &at) in off.iter_mut().zip(offsets) {
+                    *slot = u32::from(at);
+                }
                 sift_cstrs_contains(
                     word,
                     lr.blkraw.as_ptr().cast(),
@@ -257,16 +255,15 @@ pub(super) fn look_contains(
                     op,
                     values.as_ptr(),
                     values.len() as c_int,
-                )
-            };
+                );
+            }
+            count += word.count_ones();
         }
-        count += word.count_ones();
+        if lr.sig_at != 0 && passed * 2 > nblks {
+            sift_cseg_dict_heavy(seg.record(), lr.col, u64::from(lr.n) * DICT_PARSE_COST);
+        }
+        Ok((count, passed))
     }
-    if lr.sig_at != 0 && passed * 2 > nblks {
-        // SAFETY: the lookup pins its segment through this scan.
-        unsafe { sift_cseg_dict_heavy(seg.record(), lr.col, u64::from(lr.n) * DICT_PARSE_COST) };
-    }
-    Ok((count, passed))
 }
 pub(super) fn count_block(
     seg: Segment<'_>,

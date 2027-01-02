@@ -30,22 +30,23 @@ fn pieces(z: &ZoneOff) -> (&[i64], &[i64]) {
     unsafe { (opt_slice(z.from, n), opt_slice(z.off, n)) }
 }
 fn store_pieces(z: &mut ZoneOff, pieces: &[(i64, i64)]) -> Result<(), SiftError> {
-    let n = pieces.len();
-    z.n = 0;
-    if n > z.cap as usize {
-        let cap = n.next_power_of_two().max(16);
-        unsafe {
+    unsafe {
+        let n = pieces.len();
+        z.n = 0;
+        if n > z.cap as usize {
+            let cap = n.next_power_of_two().max(16);
             HostArray::borrow(z.cxt, &mut z.from, 0).grow(cap)?;
             HostArray::borrow(z.cxt, &mut z.off, 0).grow(cap)?;
+
+            z.cap = cap as c_int;
         }
-        z.cap = cap as c_int;
+        let (from, off) = { (opt_slice_mut(z.from, n), opt_slice_mut(z.off, n)) };
+        for ((from, off), &piece) in from.iter_mut().zip(off).zip(pieces) {
+            (*from, *off) = piece;
+        }
+        z.n = n as c_int;
+        Ok(())
     }
-    let (from, off) = unsafe { (opt_slice_mut(z.from, n), opt_slice_mut(z.off, n)) };
-    for ((from, off), &piece) in from.iter_mut().zip(off).zip(pieces) {
-        (*from, *off) = piece;
-    }
-    z.n = n as c_int;
-    Ok(())
 }
 fn cover(z: &mut ZoneOff, lo: i64, hi: i64) -> Result<(), SiftError> {
     if z.n > 0 && lo >= z.lo && hi <= z.hi {

@@ -10,13 +10,13 @@ pub(crate) fn derived_cache_open_rs(
     parent_cx: &sift_abi::HostMemCtx,
     validation: *mut c_void,
 ) -> Result<*mut CDerivedListCache, SiftError> {
-    let mut local = <CDerivedListBuildView as sift_pg_base::zero::FromZeros>::new_zeroed();
-    let cx = mcxt_create(parent_cx.as_ptr(), c"sift derived list cache", false)?;
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-    let cache_sz = sift_pdl_cache_size();
-    let c = palloc_pg(cache_sz, true)?.cast::<CDerivedListCache>();
-    let res = (|| -> Result<bool, SiftError> {
-        unsafe {
+    unsafe {
+        let mut local = <CDerivedListBuildView as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let cx = mcxt_create(parent_cx.as_ptr(), c"sift derived list cache", false)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let cache_sz = sift_pdl_cache_size();
+        let c = palloc_pg(cache_sz, true)?.cast::<CDerivedListCache>();
+        let res = (|| -> Result<bool, SiftError> {
             (*c).cx = cx.cast();
             (*c).rs_cache = Box::into_raw(Box::<crate::host::LookupCacheHost>::default()).cast();
             let ptrs = cache_ptrs(c.cast());
@@ -113,18 +113,18 @@ pub(crate) fn derived_cache_open_rs(
                 return Ok(false);
             }
             Ok(true)
-        }
-    })();
-    drop(_mcxt);
-    match res {
-        Ok(true) => Ok(c),
-        Ok(false) => {
-            unsafe { sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as c_int) };
-            Ok(ptr::null_mut())
-        }
-        Err(e) => {
-            unsafe { sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as c_int) };
-            Err(e)
+        })();
+        drop(_mcxt);
+        match res {
+            Ok(true) => Ok(c),
+            Ok(false) => {
+                sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as c_int);
+                Ok(ptr::null_mut())
+            }
+            Err(e) => {
+                sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as c_int);
+                Err(e)
+            }
         }
     }
 }

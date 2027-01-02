@@ -163,73 +163,70 @@ fn state_of(busy: bool, failures: i32) -> &'static CStr {
 }
 /// Reads what the list shows of a complete relation. A derived one also needs its heap and the index it derives from.
 fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError> {
-    let derived = api_am_is_derived(c.am);
-    let heap = match derived.then(|| open_listed(c.heap)).transpose()? {
-        Some(Ok(rel)) => Some(rel),
-        Some(Err(seen)) => return Ok(seen),
-        None => None,
-    };
-    let (mut other, mut base) = (None, None);
-    if let Some(open) = heap.as_deref() {
-        // SAFETY: the relation is open.
-        let base_oid = unsafe { pg::sift_crt_pg_derived_base(open.as_ptr().cast(), u64::from(c.relid)) }? as u32;
-        if base_oid == c.heap {
-            base = Some(open);
-        } else if base_oid != 0 {
-            match open_listed(base_oid)? {
-                Ok(rel) => base = Some(&**other.insert(rel)),
-                Err(Seen::Locked) => return Ok(Seen::Locked),
-                Err(_) => {}
+    unsafe {
+        let derived = api_am_is_derived(c.am);
+        let heap = match derived.then(|| open_listed(c.heap)).transpose()? {
+            Some(Ok(rel)) => Some(rel),
+            Some(Err(seen)) => return Ok(seen),
+            None => None,
+        };
+        let (mut other, mut base) = (None, None);
+        if let Some(open) = heap.as_deref() {
+            let base_oid = pg::sift_crt_pg_derived_base(open.as_ptr().cast(), u64::from(c.relid))? as u32;
+            if base_oid == c.heap {
+                base = Some(open);
+            } else if base_oid != 0 {
+                match open_listed(base_oid)? {
+                    Ok(rel) => base = Some(&**other.insert(rel)),
+                    Err(Seen::Locked) => return Ok(Seen::Locked),
+                    Err(_) => {}
+                }
             }
         }
-    }
-    let rel = match open_listed(c.relid)? {
-        Ok(rel) => rel,
-        Err(seen) => return Ok(seen),
-    };
-    let mut r = CApiRel { rel: rel.as_ptr(), am: c.am, ..CApiRel::default() };
-    let peek = op_sql::sql_status_peek_ops(&mut r, &rel);
-    let size = size_of_rel(&rel)?;
-    let is_bad = r.peek.status == SIFT_FMT_BAD;
-    let quarantined = (!is_bad && r.peek.flags & SIFT_META_QUARANTINED != 0) || peek.quarantined;
-    row.put(ST_QUARANTINED, quarantined as usize);
-    if let Some(reason) = peek.reason.filter(|_| quarantined) {
-        row.put_text(ST_QUARANTINE_REASON, reason)?;
-    }
-    if r.peek.status == SIFT_FMT_OTHER || is_bad || quarantined || !peek.is_readable {
-        row.put_text(ST_STATE, if quarantined { c"quarantined" } else { c"invalid" })?;
-        row.put(ST_SIZE_BYTES, size as usize);
-    } else if derived {
-        row.put(ST_SIZE_BYTES, size as usize);
-        fill_heap_bytes(row, c, size)?;
-        if r.peek.status == SIFT_FMT_EMPTY {
-            row.put_text(ST_STATE, c"building")?;
+        let rel = match open_listed(c.relid)? {
+            Ok(rel) => rel,
+            Err(seen) => return Ok(seen),
+        };
+        let mut r = CApiRel { rel: rel.as_ptr(), am: c.am, ..CApiRel::default() };
+        let peek = op_sql::sql_status_peek_ops(&mut r, &rel);
+        let size = size_of_rel(&rel)?;
+        let is_bad = r.peek.status == SIFT_FMT_BAD;
+        let quarantined = (!is_bad && r.peek.flags & SIFT_META_QUARANTINED != 0) || peek.quarantined;
+        row.put(ST_QUARANTINED, quarantined as usize);
+        if let Some(reason) = peek.reason.filter(|_| quarantined) {
+            row.put_text(ST_QUARANTINE_REASON, reason)?;
+        }
+        if r.peek.status == SIFT_FMT_OTHER || is_bad || quarantined || !peek.is_readable {
+            row.put_text(ST_STATE, if quarantined { c"quarantined" } else { c"invalid" })?;
+            row.put(ST_SIZE_BYTES, size as usize);
+        } else if derived {
+            row.put(ST_SIZE_BYTES, size as usize);
+            fill_heap_bytes(row, c, size)?;
+            if r.peek.status == SIFT_FMT_EMPTY {
+                row.put_text(ST_STATE, c"building")?;
+            } else {
+                let optional = |rel: Option<&HostRel>| rel.map_or(ptr::null_mut(), |rel| rel.as_ptr());
+                let (heap, base) = (optional(heap.as_deref()), optional(base));
+                pg::sift_crt_pg_derived_status(ptr::from_mut(row).cast(), heap.cast(), base.cast(), r.rel.cast())?;
+            }
         } else {
-            let optional = |rel: Option<&HostRel>| rel.map_or(ptr::null_mut(), |rel| rel.as_ptr());
-            let (heap, base) = (optional(heap.as_deref()), optional(base));
-            // SAFETY: the relations are open, or null.
-            unsafe {
-                pg::sift_crt_pg_derived_status(ptr::from_mut(row).cast(), heap.cast(), base.cast(), r.rel.cast())
-            }?;
+            let sp = space_of(&r)?;
+            fill_common(row, c, &r, &sp)?;
+            if !r.inspect.is_null() {
+                sift_pg_base::pg::guard(|| {
+                    ((*r.inspect.cast::<sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC>()).status)(
+                        ptr::from_mut(row).cast(),
+                        ptr::from_ref(&r).cast(),
+                        ptr::from_ref(&sp).cast(),
+                    );
+                })?;
+            }
+            let failures = if row.nulls[ST_MAINT_FAILURES] { 0 } else { row.v[ST_MAINT_FAILURES] as i32 };
+            row.put_text(ST_STATE, state_of(sp.busy, failures))?;
         }
-    } else {
-        let sp = space_of(&r)?;
-        fill_common(row, c, &r, &sp)?;
-        if !r.inspect.is_null() {
-            // SAFETY: the relation is open, and C writes the row only during the call.
-            sift_pg_base::pg::guard(|| unsafe {
-                ((*r.inspect.cast::<sift_pg_f2_storage::storage::ops_vtables::F2InspectOpsC>()).status)(
-                    ptr::from_mut(row).cast(),
-                    ptr::from_ref(&r).cast(),
-                    ptr::from_ref(&sp).cast(),
-                );
-            })?;
-        }
-        let failures = if row.nulls[ST_MAINT_FAILURES] { 0 } else { row.v[ST_MAINT_FAILURES] as i32 };
-        row.put_text(ST_STATE, state_of(sp.busy, failures))?;
+        put_format(row, &r, size, peek.note, peek.journal)?;
+        Ok(Seen::Whole)
     }
-    put_format(row, &r, size, peek.note, peek.journal)?;
-    Ok(Seen::Whole)
 }
 /// Fills the row of a relation. False when the list leaves it out.
 pub(crate) fn sift_rs_status_one(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<bool, SiftError> {
