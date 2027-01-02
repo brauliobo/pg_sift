@@ -15,7 +15,6 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group::SetIndex;
 use crate::spill::group::group_keys_take;
 use core::cell::Cell;
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 
@@ -154,7 +153,7 @@ pub(crate) fn dist_group_state(
         let nulls = prefix.cast::<u64>().read_unaligned();
         let mut slot = ptr::null_mut();
         if !(*g).gkeys.is_null() {
-            let mut keys = prefix.add(16).cast::<c_char>();
+            let mut keys = &bytes[16..];
             let (layout, table) = crate::spill::group::SetKeys::split(set);
             slot = group_keys_take(g, layout, table, nulls, &mut keys)?;
         } else {

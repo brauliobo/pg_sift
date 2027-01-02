@@ -37,7 +37,7 @@ use crate::spill::group::group_slot_keys;
 use crate::vexpr::host::{
     sift_ht_presize, sift_ht_shrink_to, sift_ht_upsert, sift_ht_upsert_batch, sift_ht_upsert_wide,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -289,26 +289,29 @@ fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool
             )?;
             return Ok(false);
         }
-        let accs = rec.add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
-        let kb = rec.add(size_of::<CSiftAggRecHdr>() + (&*(*l.env).spec).calls.len() * size_of::<Acc>());
-        let mut tail = kb.cast::<c_char>();
+        let naggs = (&*(*l.env).spec).calls.len();
+        let accs_off = size_of::<CSiftAggRecHdr>();
+        let kb_off = accs_off + naggs * size_of::<Acc>();
+        let accs = opt_slice(rec.add(accs_off).cast::<Acc>(), naggs);
+        let kb = rec.add(kb_off);
+        let mut tail = &bytes[kb_off..];
         if (h.flags & AGGREC_PLAIN) != 0 {
-            combine_accs(l, set.plain, accs, tail)?;
+            combine_accs(l, opt_slice_mut(set.plain, naggs), accs, tail)?;
             set.plain_row = true;
             return Ok(false);
         }
         let mut found = false;
         let slot = if (h.flags & AGGREC_DATUM_KEYS) != 0 {
             let (layout, ht) = crate::spill::group::SetKeys::split(set);
-            group_keys_take(&mut *g, layout, ht, h.key.u64s[0], &raw mut tail)?
+            group_keys_take(&mut *g, layout, ht, h.key.u64s[0], &mut tail)?
         } else if (h.flags & AGGREC_WIDE) != 0 {
             let kl = h.key.u64s[1] as u32;
-            tail = tail.add(kl as usize);
+            tail = &tail[kl as usize..];
             c_try(|| sift_ht_upsert_wide(&mut set.ht, h.hash64, kb.cast(), kl, h.key.u64s[0], &raw mut found))?
         } else {
             c_try(|| sift_ht_upsert(&raw mut set.ht, h.hash64, (&raw const h.key).cast(), &raw mut found))?
         };
-        let dst = set.ht.state_ptr(slot).cast::<Acc>();
+        let dst = opt_slice_mut(set.ht.state_ptr(slot).cast::<Acc>(), naggs);
         combine_accs(l, dst, accs, tail)?;
         Ok(true)
     }
@@ -356,7 +359,8 @@ impl MBatch {
         }
         unsafe {
             let set = &mut *(*l.g).set_ptr(self.si as usize);
-            let accs = (&*(*l.env).spec).calls.len() * size_of::<Acc>();
+            let naggs = (&*(*l.env).spec).calls.len();
+            let accs_bytes = naggs * size_of::<Acc>();
             let n = self.n as u32;
             c_try(|| {
                 sift_ht_upsert_batch(
@@ -368,9 +372,11 @@ impl MBatch {
                 );
             })?;
             for i in 0..self.n {
-                let dst = set.ht.state_ptr(self.slot[i]).cast::<Acc>();
-                let src = self.rec[i].add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
-                let tail = self.rec[i].add(size_of::<CSiftAggRecHdr>() + accs).cast::<c_char>();
+                let rlen = (*self.rec[i].cast::<CSiftAggRecHdr>()).len as usize;
+                let dst = opt_slice_mut(set.ht.state_ptr(self.slot[i]).cast::<Acc>(), naggs);
+                let src = opt_slice(self.rec[i].add(size_of::<CSiftAggRecHdr>()).cast::<Acc>(), naggs);
+                let tail_off = size_of::<CSiftAggRecHdr>() + accs_bytes;
+                let tail = opt_slice(self.rec[i].add(tail_off), rlen.saturating_sub(tail_off));
                 combine_accs(l, dst, src, tail)?;
             }
             self.n = 0;

@@ -11,7 +11,7 @@ use crate::c::sift_host_limit_get;
 use crate::consts::{SIFT_AGG_ORD_LEAF, SIFT_DIST_CACHE_BYTES};
 use crate::group::abi::{CSiftAggGroup, CSiftBytes, CSiftRadixShape};
 use crate::host::nan_rule;
-use crate::pg::externs::{MemoryContextAllocExtended, pfree, work_mem};
+use crate::pg::externs::{MemoryContextAllocExtended, pfree};
 use crate::pipe::pg_exec::sift_agg_wide_overflow;
 use crate::vexpr::host::sift_ht_init_ex;
 use crate::win::partsort::CSiftAggSource;
@@ -43,8 +43,7 @@ pub fn sift_mem_fits(budget: usize, held: usize, growth: usize) -> bool {
 }
 #[inline]
 pub fn sift_work_budget() -> u64 {
-    let wm = unsafe { work_mem };
-    (wm.max(1) as u64) * 1024
+    (crate::abi::handles::sift_r3_agv_work_mem_kb().max(1) as u64) * 1024
 }
 #[inline]
 pub fn sift_alloc_grow(cap: usize, need: usize, what: &core::ffi::CStr) -> usize {

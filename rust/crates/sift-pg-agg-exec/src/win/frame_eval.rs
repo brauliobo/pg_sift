@@ -212,7 +212,8 @@ pub fn sift_rs_win_frame_finish(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftErr
         let part_cx = McxtRef::from_raw(fb.part_cx);
         load_row(fb, 0, row0, part_cx)?;
         let nf = fb.spec.n_funcs as usize;
-        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf).iter().enumerate() {
+        for f in 0..nf {
+            let fn_spec = fb.spec.funcs()[f];
             let fr = effective_frame(&fb.spec, &fn_spec);
             if fn_spec.kind == SWIN_NTILE {
                 init_ntile(fb, f, &fn_spec, row0, scratch)?;
@@ -263,7 +264,7 @@ pub fn sift_rs_win_frame_next(fb: &mut CSiftWinFrameBuf, out_row: &mut [u8]) -> 
         out_row[..8].copy_from_slice(&frame_row_tag(cur).to_ne_bytes());
         out_row[8..16].copy_from_slice(&r.to_ne_bytes());
         let nf = fb.spec.n_funcs as usize;
-        for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf).iter().enumerate() {
+        for (f, &fn_spec) in fb.spec.funcs().iter().enumerate() {
             let mut val = CSiftWinVal::default();
             let (mut isnull, mut isnan_res) = (false, false);
             let peer = fb.peer_at(g);

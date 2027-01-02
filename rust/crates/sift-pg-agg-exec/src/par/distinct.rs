@@ -496,8 +496,10 @@ unsafe extern "C" fn distinct_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    (unsafe { sift_dist_phase2(&*vd.cast(), t, part, &mut *work) })
-        || fail_mem(unsafe { &mut *err }, c"parallel distinct: the arena of a partition is full")
+    unsafe {
+        sift_dist_phase2(&*vd.cast(), t, part, &mut *work)
+            || fail_mem(&mut *err, c"parallel distinct: the arena of a partition is full")
+    }
 }
 unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const CParRange, nleft: u32) {
     unsafe {

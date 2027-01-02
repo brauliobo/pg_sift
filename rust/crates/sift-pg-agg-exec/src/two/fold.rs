@@ -102,31 +102,29 @@ use crate::leaf::{
     eval_fold_expr, sift_r3_tf_datum_copy, sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_merge_cells,
     sift_r3_tf_put_strview, sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr, sift_r3_th_exec_proc_node,
 };
-#[inline]
-unsafe fn rd<T: Copy>(base: *const u8, off: usize) -> T {
-    unsafe { ptr::read(base.byte_add(off).cast::<T>()) }
-}
 fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -> bool {
     let k = (t.varattno - 1) as usize;
-    let isnull = values.is_null() || unsafe { *nulls.add(k) };
-    if t.op == STWO_PRED_IS_NULL {
-        return isnull;
-    }
-    if t.op == STWO_PRED_NOT_NULL {
-        return !isnull;
-    }
-    if isnull {
-        return false;
-    }
-    let bits = unsafe { *values.add(k) } as u64;
-    let cmp = f8_cmp(f64::from_bits(bits), t.cutoff);
-    match t.op {
-        STWO_PRED_LT => cmp < 0,
-        STWO_PRED_LE => cmp <= 0,
-        STWO_PRED_GT => cmp > 0,
-        STWO_PRED_GE => cmp >= 0,
-        STWO_PRED_EQ => cmp == 0,
-        _ => cmp != 0,
+    unsafe {
+        let isnull = values.is_null() || *nulls.add(k);
+        if t.op == STWO_PRED_IS_NULL {
+            return isnull;
+        }
+        if t.op == STWO_PRED_NOT_NULL {
+            return !isnull;
+        }
+        if isnull {
+            return false;
+        }
+        let bits = *values.add(k) as u64;
+        let cmp = f8_cmp(f64::from_bits(bits), t.cutoff);
+        match t.op {
+            STWO_PRED_LT => cmp < 0,
+            STWO_PRED_LE => cmp <= 0,
+            STWO_PRED_GT => cmp > 0,
+            STWO_PRED_GE => cmp >= 0,
+            STWO_PRED_EQ => cmp == 0,
+            _ => cmp != 0,
+        }
     }
 }
 fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) -> bool {
@@ -417,31 +415,29 @@ pub fn sift_two_fold_set_stream_parallel_batches(f: &mut TwoFold, batches: u64) 
 pub fn sift_two_fold_stream_parallel_batches(f: &TwoFold) -> u64 {
     f.stream_parallel_batches
 }
-pub unsafe fn sift_rs_two_fold_outer_spec(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    plan: *const sift_pg_base::sys::pg::Plan,
+pub fn sift_rs_two_fold_outer_spec(
+    spec: &CSiftAggSpec,
+    plan: &sift_pg_base::sys::pg::Plan,
     left_spine: bool,
-    cx: *mut sift_abi::HostMemCtx,
-    out_spec: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+    cx: &mut sift_abi::HostMemCtx,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let plan: *const u8 = ptr::from_ref(plan).cast();
     unsafe {
-        let (cx, spec) = (sift_pg_base::pg::McxtRef::from_raw(cx), &*spec.cast::<CSiftAggSpec>());
+        let cx = sift_pg_base::pg::McxtRef::from_raw(ptr::from_mut(cx));
         let calls = cx.alloc_slice(&spec.calls)?;
-        let rewrite_dist_id: u64 = rd(plan.cast(), PLAN_REWRITE_DIST_ID);
-        let plan_aggs = plan.cast::<u8>().add(PLAN_AGG);
+        let rewrite_dist_id: u64 = ptr::read(plan.byte_add(PLAN_REWRITE_DIST_ID).cast());
+        let plan_aggs = plan.add(PLAN_AGG);
         for (j, call) in calls.iter_mut().enumerate() {
             if ((rewrite_dist_id >> j) & 1) != 0 {
-                let src: i32 = rd(plan_aggs.add(j * SIZEOF_TWO_PLAN_AGG).cast(), 0);
-                let kind = if src == STWO_AGG_FACT_COUNT_INT && !left_spine { SAGG_COUNT_STAR } else { SAGG_COUNT };
-                call.kind = kind;
+                let src: i32 = ptr::read(plan_aggs.add(j * SIZEOF_TWO_PLAN_AGG).cast());
+                call.kind = if src == STWO_AGG_FACT_COUNT_INT && !left_spine { SAGG_COUNT_STAR } else { SAGG_COUNT };
             }
         }
-        *out_spec = ptr::from_mut(cx.alloc(CSiftAggSpec {
+        Ok(ptr::from_mut(cx.alloc(CSiftAggSpec {
             calls: sift_pg_base::abi::counted::CountedArray::from_raw(calls.as_ptr(), calls.len())?,
             ..*spec
         })?)
-        .cast();
-        Ok(())
+        .cast())
     }
 }
 pub(crate) fn two_fold_arm(

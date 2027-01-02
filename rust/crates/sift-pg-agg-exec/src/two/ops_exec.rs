@@ -323,7 +323,7 @@ pub(super) fn scope_level(
     }
 }
 pub(super) fn projection_raises(arm: Option<&PlanState>) -> Result<bool, SiftError> {
-    unsafe { c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm)) }
+    Ok(sift_pg_base::pg::guard(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm))?)
 }
 pub(super) fn detach_arm(inner_state: &mut sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
     unsafe {

@@ -88,7 +88,11 @@ pub unsafe extern "C" fn sift_par_words_sink(
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
 ) {
-    unsafe { sift_rs_par_words_sink(&mut *(*arg.cast::<CSiftParWords>()).rs.cast(), &*bs, kv, av) };
+    unsafe {
+        let w = &mut *(*arg.cast::<CSiftParWords>()).rs.cast::<crate::par::wordsink::RsParWords>();
+        let (kv, av) = (crate::guard::opt_slice(kv, w.key_len()), crate::guard::opt_slice(av, w.arg_len()));
+        sift_rs_par_words_sink(w, &*bs, kv, av);
+    }
 }
 pub fn sift_par_words_halted(w: &CSiftParWords) -> bool {
     unsafe { sift_rs_par_words_halted(&*w.rs.cast()) }
@@ -251,17 +255,13 @@ pub fn sift_agg_pipe_level_of(
     }
     crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::sift_rs_agg_pipe_level_of(p, l).map(ptr::from_mut))
 }
-/// Adds the cells of a relation to the groups of a pipe.
-///
-/// # Safety
-/// `p` is an open pipe; `fact`, `bs` and `acc` describe the same rows.
-pub unsafe fn pipe_cells(
+pub unsafe fn sift_agg_pipe_cells(
     p: *mut crate::abi::spec::CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *const CSiftBatchSel,
     acc: *const sift_abi::acc::Acc,
-) -> Result<(), SiftError> {
-    unsafe {
+) {
+    pwt_pg_entry(|| unsafe {
         invariant_check(
             crate::pipe::gate::sift_rs_pipe_bind_cells(
                 &*p,
@@ -272,15 +272,7 @@ pub unsafe fn pipe_cells(
         let (g, keys, args) = ((*p).group.cast(), (*p).keyvec.cast_const(), (*p).argvec.cast_const());
         let filters = if args.is_null() { 0 } else { u64::MAX };
         call_host(|err| sift_rs_cells_update(&mut *g, bs, 0, false, keys, args, acc, filters, ptr::null(), err))
-    }
-}
-pub unsafe fn sift_agg_pipe_cells(
-    p: *mut crate::abi::spec::CSiftAggPipe,
-    fact: *const *mut CSiftVec,
-    bs: *const CSiftBatchSel,
-    acc: *const sift_abi::acc::Acc,
-) {
-    pwt_pg_entry(|| unsafe { pipe_cells(p, fact, bs, acc) });
+    });
 }
 pub fn sift_win_carry_open(
     cx: &mut HostMemCtx,
@@ -326,19 +318,6 @@ pub fn sift_win_carry_open(
             c.own = own.cast();
             Ok(c)
         })
-    }
-}
-pub unsafe fn sift_cb_pipe_invoke_sink(
-    sink: *const c_void,
-    arg: *mut c_void,
-    bs: *mut CSiftBatchSel,
-    kv: *const *mut CSiftVec,
-    av: *const *mut CSiftVec,
-) {
-    unsafe {
-        let f: unsafe extern "C" fn(*mut c_void, *mut CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec) =
-            crate::abi::pg_leaves::fn_ptr(sink.cast());
-        f(arg, bs, kv, av);
     }
 }
 pub fn sift_r3_agv_work_mem_kb() -> c_int {

@@ -396,7 +396,7 @@ pub fn sift_agg_par_win_wanted(spec: &CSiftAggWindowSpec, inp: &CSiftAggInput) -
         for (k, &sl) in opt_slice(spec.ord_slot, no).iter().enumerate() {
             ot[k] = inp.col[sl as usize].r#type;
         }
-        for (f, fn_s) in opt_slice(win.funcs, nf).iter().enumerate() {
+        for (f, fn_s) in win.funcs().iter().enumerate() {
             fok[f] = sift_par_win_func_ok(fn_s);
             frf[f] = fn_s.range_frame;
         }

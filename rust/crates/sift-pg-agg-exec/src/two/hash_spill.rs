@@ -116,13 +116,13 @@ impl SpilledJoin<'_> {
     }
 
     fn emit_unmatched_chunk(&mut self) -> Result<(), SiftError> {
-        for i in 0..self.h.nrows {
-            let slot = unsafe {
+        unsafe {
+            for i in 0..self.h.nrows {
                 let row = &*self.h.row.add(i as usize);
-                (!row.matched).then(|| sift_r3_th_store_slot(self.h, row))
-            };
-            if let Some(slot) = slot {
-                self.emit(self.none_slot, unsafe { &*slot.as_ptr() })?;
+                if !row.matched {
+                    let slot = sift_r3_th_store_slot(self.h, row);
+                    self.emit(self.none_slot, &*slot.as_ptr())?;
+                }
             }
         }
         Ok(())
@@ -135,12 +135,12 @@ impl SpilledJoin<'_> {
         part: u32,
     ) -> Result<(), SiftError> {
         rows.read(part)?;
-        while self.load_chunk(rows)? {
-            cells.read(part)?;
-            while let Some((_, record)) = cells.next()? {
-                check_interrupts()?;
-                self.store(record, self.cell_slot);
-                unsafe {
+        unsafe {
+            while self.load_chunk(rows)? {
+                cells.read(part)?;
+                while let Some((_, record)) = cells.next()? {
+                    check_interrupts()?;
+                    self.store(record, self.cell_slot);
                     two_hash_probe(self.h, self.cell_slot.as_ptr().cast())?;
                     loop {
                         let row = two_hash_next(self.h)?;
@@ -150,13 +150,13 @@ impl SpilledJoin<'_> {
                         self.emit(Some(self.cell_slot), &*row.cast())?;
                     }
                 }
+                if self.h.left {
+                    self.emit_unmatched_chunk()?;
+                }
+                sift_r3_mcxt_reset(self.h.rows_cx);
+                (self.h.row, self.h.bucket) = (ptr::null_mut(), ptr::null_mut());
+                (self.h.nrows, self.h.bytes) = (0, 0);
             }
-            if self.h.left {
-                self.emit_unmatched_chunk()?;
-            }
-            unsafe { sift_r3_mcxt_reset(self.h.rows_cx) };
-            (self.h.row, self.h.bucket) = (ptr::null_mut(), ptr::null_mut());
-            (self.h.nrows, self.h.bytes) = (0, 0);
         }
         rows.drop_part(part);
         cells.drop_part(part);

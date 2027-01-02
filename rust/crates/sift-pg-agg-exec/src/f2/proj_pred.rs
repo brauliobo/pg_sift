@@ -24,11 +24,17 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     }
     a.i.cmp(&b.i)
 }
+impl CSiftProjPred {
+    #[inline]
+    fn values(&self) -> &[CSiftProjConst] {
+        unsafe { opt_slice(self.vals, self.nvals.max(0) as usize) }
+    }
+}
 pub fn sift_agg_in_seek_values<'a>(
     pred: &CSiftProjPred,
     out: &'a mut [MaybeUninit<CSiftProjConst>],
 ) -> &'a [CSiftProjConst] {
-    let src = unsafe { opt_slice(pred.vals, pred.nvals.max(0) as usize) };
+    let src = pred.values();
     let dst = out[..src.len()].write_copy_of_slice(src);
     dst.sort_by(|a, b| cmp_proj_const(pred.kind, a, b));
     let mut n = 0;
@@ -138,12 +144,10 @@ impl<'a> ProjectionRow<'a> {
         if pred.op == SPO_IS_NULL || pred.op == SPO_IS_NOT_NULL {
             return cell.isnull == (pred.op == SPO_IS_NULL);
         }
-        if cell.isnull || pred.nvals <= 0 || pred.vals.is_null() {
+        if cell.isnull {
             return false;
         }
-        // SAFETY: the projection keeps the predicate constants live.
-        let vals = unsafe { opt_slice(pred.vals, pred.nvals as usize) };
-        vals.iter().any(|k| op_holds(pred.op, compare_cell(pred, cell, k)))
+        pred.values().iter().any(|k| op_holds(pred.op, compare_cell(pred, cell, k)))
     }
 
     pub fn decidable(&self) -> bool {
@@ -169,8 +173,7 @@ impl<'a> ProjectionRow<'a> {
                 if p.op != SPO_EQ {
                     return !Self::passes(p, c);
                 }
-                // SAFETY: the predicate has one live constant when present.
-                unsafe { p.vals.as_ref() }.is_some_and(|k| compare_cell(p, c, k) > 0)
+                p.values().first().is_some_and(|k| compare_cell(p, c, k) > 0)
             },
         )
     }

@@ -1,6 +1,6 @@
+use crate::abi::handles::sift_r3_agv_work_mem_kb;
 use crate::abi::pg_sys::cpu_operator_cost;
 use crate::consts::SWIN_ROW_NUMBER;
-use crate::pg::externs::work_mem;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::partsort::sift_win_ps_elem_size;
@@ -10,8 +10,7 @@ fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     if !spec.win.topk.active {
         return rows;
     }
-    let func_idx = spec.win.topk.func as usize;
-    let kind = unsafe { (*spec.win.funcs.add(func_idx)).kind };
+    let kind = spec.win.funcs()[spec.win.topk.func as usize].kind;
     if kind == SWIN_ROW_NUMBER { rows.min(2.0 * (spec.win.topk.k as f64) + 2.0) } else { rows }
 }
 pub fn sift_agg_window_whole_fits(spec: &CSiftAggWindowSpec, inp: &CSiftAggInput, rows: f64) -> bool {
@@ -21,8 +20,7 @@ pub fn sift_agg_window_whole_fits(spec: &CSiftAggWindowSpec, inp: &CSiftAggInput
         row_bytes += (sift_win_ps_elem_size(ty) + 1) as f64;
     }
     let held = rows_held(spec, rows);
-    let wm = unsafe { work_mem };
-    held * row_bytes <= f64::from(wm) * 1024.0 / 4.0
+    held * row_bytes <= f64::from(sift_r3_agv_work_mem_kb()) * 1024.0 / 4.0
 }
 pub fn sift_agg_window_whole_cost(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     let held = rows_held(spec, rows).max(2.0);

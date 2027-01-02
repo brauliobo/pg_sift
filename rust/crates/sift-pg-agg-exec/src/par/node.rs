@@ -40,8 +40,8 @@ const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
 #[inline]
-pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const CSiftParPartHdr {
-    unsafe { refs.byte_add((i as usize) * ref_bytes).cast() }
+fn plan_ref(plan: &CSiftParPlan, i: u32) -> &CSiftParPartHdr {
+    unsafe { &*plan.refs.byte_add((i as usize) * plan.ref_bytes).cast() }
 }
 pub fn sift_agg_par_ops<'a>(sp: &CSiftAggSpec, ops: &'a CSiftStoreOps) -> Option<&'a CSiftStoreParOps> {
     unsafe { if !sp.ext.is_null() && (*sp.ext).unnest { (*ops.jsonb).unnest_par.as_ref() } else { ops.par.as_ref() } }
@@ -395,7 +395,7 @@ pub fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
                 let dst = &mut *pn.plan.refs.byte_add((pn.plan.nrefs as usize) * rb).cast::<CSiftParPartHdr>();
                 pn.plan.nrefs += 1;
                 sift_pg_base::guard::copy_opt(
-                    par_ref(each[k].refs, each[k].ref_bytes, i).cast::<u8>(),
+                    ptr::from_ref(plan_ref(&each[k], i)).cast::<u8>(),
                     ptr::from_mut(dst).cast::<u8>(),
                     each[k].ref_bytes,
                 );
@@ -470,7 +470,7 @@ fn estimate_shape(
         let mut rows = 0.0f64;
         let gr_rows = f64::from(sift_f2_granule_rows());
         for i in 0..pn.plan.nrefs {
-            rows += f64::from((*par_ref(pn.plan.refs, pn.plan.ref_bytes, i)).ngranules) * gr_rows;
+            rows += f64::from(plan_ref(&pn.plan, i).ngranules) * gr_rows;
         }
         let bgt = sift_rs_par_chunk_budget(
             rows,
@@ -544,17 +544,15 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(pn: *mut CSiftAggParNode, pc
     }
 }
 pub fn granules_of(pn: &CSiftAggParNode) -> Vec<u32> {
-    unsafe {
-        let n = pn.plan.nrefs as usize;
-        let mut g = Vec::with_capacity(n.max(1));
-        for i in 0..n {
-            g.push((*par_ref(pn.plan.refs, pn.plan.ref_bytes, i as u32)).ngranules);
-        }
-        if g.is_empty() {
-            g.push(0);
-        }
-        g
+    let n = pn.plan.nrefs as usize;
+    let mut g = Vec::with_capacity(n.max(1));
+    for i in 0..n {
+        g.push(plan_ref(&pn.plan, i as u32).ngranules);
     }
+    if g.is_empty() {
+        g.push(0);
+    }
+    g
 }
 pub fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
     unsafe {
@@ -569,7 +567,7 @@ pub fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
         }
         for i in 0..pn.plan.nrefs {
             let dst = h.part_ref(i);
-            let src = par_ref(pn.plan.refs, pn.plan.ref_bytes, i).cast::<u8>();
+            let src = ptr::from_ref(plan_ref(&pn.plan, i)).cast::<u8>();
             sift_pg_base::guard::copy_opt(src, dst, pn.plan.ref_bytes);
         }
         let ss = h.staged_starts();
@@ -585,31 +583,29 @@ pub fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
     }
 }
 pub fn rebal_morsels(pn: &CSiftAggParNode, h: ParHdr<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let q = h.morsels();
-        if pn.alone || q.n_lanes() <= 1 || q.total() == 0 {
-            return Ok(());
-        }
-        if h.streamed.load(Ordering::Relaxed) {
-            return par_stream_rebalance(h, q);
-        }
-        let mut tw = 0u64;
-        for i in 0..pn.plan.nrefs {
-            let r = &*par_ref(pn.plan.refs, pn.plan.ref_bytes, i);
-            if r.ngranules != 0 {
-                tw += if r.est_work != 0 { r.est_work } else { u64::from(r.ngranules) };
-            }
-        }
-        if tw == 0 {
-            return Ok(());
-        }
-        let mut pl = MorselLanePlan::new(q.n_lanes() as usize, q.total(), tw);
-        for i in 0..pn.plan.nrefs {
-            let r = &*par_ref(pn.plan.refs, pn.plan.ref_bytes, i);
-            pl.add(r.ngranules, r.est_work);
-        }
-        q.set_lanes(pl.finish());
+    let q = h.morsels();
+    if pn.alone || q.n_lanes() <= 1 || q.total() == 0 {
+        return Ok(());
     }
+    if h.streamed.load(Ordering::Relaxed) {
+        return par_stream_rebalance(h, q);
+    }
+    let mut tw = 0u64;
+    for i in 0..pn.plan.nrefs {
+        let r = plan_ref(&pn.plan, i);
+        if r.ngranules != 0 {
+            tw += if r.est_work != 0 { r.est_work } else { u64::from(r.ngranules) };
+        }
+    }
+    if tw == 0 {
+        return Ok(());
+    }
+    let mut pl = MorselLanePlan::new(q.n_lanes() as usize, q.total(), tw);
+    for i in 0..pn.plan.nrefs {
+        let r = plan_ref(&pn.plan, i);
+        pl.add(r.ngranules, r.est_work);
+    }
+    q.set_lanes(pl.finish());
     Ok(())
 }
 pub use crate::par::node_exec::*;

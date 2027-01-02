@@ -253,19 +253,19 @@ pub(crate) fn group_keys_put(
         Ok(hash)
     }
 }
-pub(crate) unsafe fn group_keys_take(
+pub(crate) fn group_keys_take(
     g: &mut CSiftAggGroup,
     layout: SetKeys<'_>,
     ht: &mut CSiftSaltedHT,
     nulls: u64,
-    p: *mut *const c_char,
+    tail: &mut &[u8],
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
     unsafe {
-        let mut at = *p;
+        let start = tail.as_ptr();
+        let mut at = start.cast::<c_char>();
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut strings = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-        let indices = layout.indices;
-        for (i, &k) in indices.iter().enumerate() {
+        for (i, &k) in layout.indices.iter().enumerate() {
             if nulls & (1 << i) != 0 {
                 continue;
             }
@@ -281,7 +281,8 @@ pub(crate) unsafe fn group_keys_take(
                 at = at.add(8);
             }
         }
-        *p = at;
+        let consumed = (at.cast::<u8>().offset_from(start) as usize).min(tail.len());
+        *tail = &tail[consumed..];
         group_slot_of(g, layout, ht, key.as_ptr(), strings.as_ptr(), nulls)
     }
 }
@@ -433,13 +434,16 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 merge.ext_copy = ext_copy.cast();
             }
             opt_slice_mut(ext_copy, stride as usize).copy_from_slice(opt_slice(rec.add(OWN_HDR), stride as usize));
-            let mut at = rec.add(OWN_HDR + stride as usize).cast::<c_char>();
+            let rec_len = rec.cast::<u32>().read_unaligned() as usize;
+            let keys_off = OWN_HDR + stride as usize;
+            let mut tail = opt_slice(rec.add(keys_off), rec_len.saturating_sub(keys_off));
             let layout = SetKeys {
                 indices: &set.kidx[..set.nk as usize],
                 pack: set.packed.then_some(&set.pack),
                 wide: set.wide,
             };
-            let slot = group_keys_take(&mut *owner, layout, &mut *merge.ht, nulls, &mut at)?;
+            let slot = group_keys_take(&mut *owner, layout, &mut *merge.ht, nulls, &mut tail)?;
+            let mut at = tail.as_ptr().cast::<c_char>();
             let dst = (*merge.ht).state_ptr(slot);
             let first = at;
             for (j, call) in calls_s.iter().enumerate() {

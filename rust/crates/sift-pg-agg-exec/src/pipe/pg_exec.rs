@@ -300,17 +300,25 @@ pub fn sift_du64_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_, 
         sift_pg_base::pg::planner::live(alloc_owned_wrapper::<CSiftDistinctU64, _>(cx.as_ptr(), rs, sift_rs_du64_drop)?)
     }
 }
+#[inline]
+fn handle_ref<T>(h: &CSiftOwnedHandle<T>) -> Option<&T> {
+    unsafe { h.rs.as_ref() }
+}
+#[inline]
+fn handle_mut<T>(h: &mut CSiftOwnedHandle<T>) -> Option<&mut T> {
+    unsafe { h.rs.as_mut() }
+}
 pub fn sift_du64_add(d: &mut CSiftDistinctU64, vals: &[u64]) -> u32 {
-    sift_rs_du64_add(unsafe { d.rs.as_mut() }, vals)
+    sift_rs_du64_add(handle_mut(d), vals)
 }
 pub fn sift_du64_count(d: &CSiftDistinctU64) -> u64 {
-    sift_rs_du64_count(unsafe { d.rs.as_ref() })
+    sift_rs_du64_count(handle_ref(d))
 }
 pub fn sift_du64_bytes(d: &CSiftDistinctU64) -> u64 {
-    sift_rs_du64_bytes(unsafe { d.rs.as_ref() })
+    sift_rs_du64_bytes(handle_ref(d))
 }
 pub fn sift_du64_bytes_after(d: &CSiftDistinctU64, more: u32) -> u64 {
-    sift_rs_du64_bytes_after(unsafe { d.rs.as_ref() }, more)
+    sift_rs_du64_bytes_after(handle_ref(d), more)
 }
 pub fn sift_du64_each(d: &CSiftDistinctU64, mut emit: impl FnMut(u64)) {
     pg_run_void(|| unsafe {
@@ -328,10 +336,10 @@ pub fn sift_du64g_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_,
     }
 }
 pub fn sift_du64g_set_budget(d: &mut CSiftDu64G, budget_bytes: u64) {
-    sift_rs_du64g_set_budget(unsafe { d.rs.as_mut() }, budget_bytes);
+    sift_rs_du64g_set_budget(handle_mut(d), budget_bytes);
 }
 pub fn sift_du64g_bytes(d: &CSiftDu64G) -> u64 {
-    sift_rs_du64g_bytes(unsafe { d.rs.as_ref() })
+    sift_rs_du64g_bytes(handle_ref(d))
 }
 pub fn sift_du64g_add_batch(d: &mut CSiftDu64G, gids: &[u32], vals: &[u64]) -> u32 {
     assert_eq!(gids.len(), vals.len());
@@ -372,7 +380,7 @@ pub fn sift_du64g_pairs(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
     du64g_emit_u32_u64(d, emit, true);
 }
 pub fn sift_tiered_bytes(ts: Option<&CSiftTieredSet>) -> u64 {
-    ts.map_or(0, |ts| sift_rs_tiered_bytes(unsafe { ts.rs.as_ref() }))
+    ts.map_or(0, |ts| sift_rs_tiered_bytes(handle_ref(ts)))
 }
 pub fn sift_tiered_add_slow<'a>(
     cx: McxtRef<'a>,

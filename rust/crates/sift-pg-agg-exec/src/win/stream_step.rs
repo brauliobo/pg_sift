@@ -329,7 +329,7 @@ pub fn sift_rs_window_create<'a, S, E>(
         w.alloc_core_bufs(cxt, np, no, nf)?;
         let mut fbytes =
             (ncols as u64) * ((VEC_LEN * 8 + VEC_WORDS * 8) as u64) + ((VEC_LEN + SIFT_SEL_SLACK) * 2) as u64;
-        for fn_spec in opt_slice(sp.funcs, nf) {
+        for fn_spec in sp.funcs() {
             if fn_spec.kind == SWIN_LAG {
                 fbytes += u64::from(fn_spec.offset) * (size_of::<CSiftWinVal>() as u64 + 1);
             }
@@ -359,7 +359,7 @@ pub fn sift_rs_window_create<'a, S, E>(
             return Ok(owner);
         }
         let max_off = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
-        for (f, fn_spec) in opt_slice(sp.funcs, nf).iter().enumerate() {
+        for (f, fn_spec) in sp.funcs().iter().enumerate() {
             if fn_spec.kind == SWIN_LEAD {
                 w.max_lead = w.max_lead.max(fn_spec.offset);
             }

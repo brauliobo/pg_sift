@@ -223,11 +223,11 @@ fn map_svec(
         }
     }
 }
-pub unsafe fn sift_rs_par_words_sink(
+pub fn sift_rs_par_words_sink(
     w: &mut RsParWords,
     sel: &CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
+    keyvec: &[*mut CSiftVec],
+    argvec: &[*mut CSiftVec],
 ) {
     unsafe {
         if w.serial || w.full {
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_par_words_sink(
             w.key[0][start..end].fill(0);
         }
         for j in 0..w.nk {
-            let v = VecView::with_len(&*(*keyvec.add(j)), n_raw);
+            let v = VecView::with_len(&*keyvec[j], n_raw);
             let valid = v.valid();
             if ((w.strs >> j) & 1) != 0 {
                 macro_rules! fill_strs {
@@ -294,7 +294,7 @@ pub unsafe fn sift_rs_par_words_sink(
             }
         }
         for m in 0..w.nsum {
-            let v = VecView::with_len(&*(*argvec.add(w.slot_agg[m])), n_raw);
+            let v = VecView::with_len(&*argvec[w.slot_agg[m]], n_raw);
             let (valid, dst) = (v.valid(), &mut w.sum[m][start..end]);
             if w.slot_valid[m] {
                 for (out, &r) in dst.iter_mut().zip(rows) {
@@ -306,6 +306,14 @@ pub unsafe fn sift_rs_par_words_sink(
             }
         }
         w.n = end;
+    }
+}
+impl RsParWords {
+    pub fn key_len(&self) -> usize {
+        self.nk
+    }
+    pub fn arg_len(&self) -> usize {
+        self.slot_agg.iter().copied().max().map_or(0, |m| m + 1)
     }
 }
 pub fn sift_rs_par_words_halted(w: &RsParWords) -> bool {

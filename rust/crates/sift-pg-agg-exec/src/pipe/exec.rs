@@ -1,7 +1,6 @@
 pub use super::direct::sift_agg_key_expr_reset;
 use super::direct::{self, CSiftAggKeyExpr};
-use crate::abi::handles::sift_cb_pipe_invoke_sink;
-use crate::abi::pg_leaves::check_interrupts;
+use crate::abi::pg_leaves::{check_interrupts, fn_ptr};
 use crate::abi::spec::{
     CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
@@ -227,7 +226,9 @@ pub fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
 pub fn pipe_call_sink_rs(pr: &mut CSiftAggPipe, br: &mut CSiftAggPipeBatch) {
     unsafe {
         bind_batch_vecs(pr, br);
-        sift_cb_pipe_invoke_sink(pr.sink, pr.sink_arg, br.bs, pr.keyvec, pr.argvec);
+        let f: unsafe extern "C" fn(*mut c_void, *mut CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec) =
+            fn_ptr(pr.sink.cast());
+        f(pr.sink_arg, br.bs, pr.keyvec, pr.argvec);
         pr.rows_out += u64::from((*br.bs).n_active);
     }
 }

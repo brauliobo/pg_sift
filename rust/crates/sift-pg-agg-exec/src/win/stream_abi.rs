@@ -299,6 +299,12 @@ pub(super) fn row_get_res(nfuncs: usize, row: &[u8], f: usize) -> (CSiftWinVal, 
     )
 }
 sift_pg_base::from_zeros!(CSiftWindowExec);
+impl CSiftWindowSpec {
+    #[inline]
+    pub(crate) fn funcs(&self) -> &[CSiftWinFuncSpec] {
+        unsafe { opt_slice(self.funcs, self.n_funcs.max(0) as usize) }
+    }
+}
 impl CSiftWindowExec {
     #[inline]
     pub(super) fn col(&self, c: usize) -> &[i64] {
@@ -325,7 +331,7 @@ impl CSiftWindowExec {
     }
     #[inline]
     pub(super) fn funcs(&self) -> &[CSiftWinFuncSpec] {
-        unsafe { opt_slice(self.spec.funcs, self.spec.n_funcs.max(0) as usize) }
+        self.spec.funcs()
     }
     pub(super) fn save_cur(&mut self, ord: bool, i: usize) {
         let (base, n) = if ord {

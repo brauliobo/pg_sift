@@ -148,31 +148,26 @@ pub fn tail_build(l: &mut CParLocal, acc: &[Acc], out_acc: &mut [Acc], tc: &mut 
     }
     Ok(false)
 }
-pub unsafe fn combine_accs(
-    l: &CParLocal,
-    dst: *mut Acc,
-    src: *const Acc,
-    mut tail: *const c_char,
-) -> Result<(), SiftError> {
+pub fn combine_accs(l: &CParLocal, dsts: &mut [Acc], srcs: &[Acc], tail: &[u8]) -> Result<(), SiftError> {
     unsafe {
         let e = &*l.env;
         let sp = &*e.spec;
         let g = l.g;
         let naggs = sp.calls.len();
-        let (aggs, ops, dsts, srcs) =
-            (&sp.calls[..naggs], opt_slice(e.op, naggs), opt_slice_mut(dst, naggs), opt_slice(src, naggs));
+        let (aggs, ops) = (&sp.calls[..naggs], opt_slice(e.op, naggs));
+        let mut tail_p = tail.as_ptr().cast::<c_char>();
         for j in 0..naggs {
             let (a, dj, sj) = (&aggs[j], &mut dsts[j], &srcs[j]);
             if group_is_gen(a) {
-                tail = agg_gen_state_take(&mut *(*g).r#gen, j as i32, dj, sj, tail)?;
+                tail_p = agg_gen_state_take(&mut *(*g).r#gen, j as i32, dj, sj, tail_p)?;
             } else if group_is_text_slot(a) {
                 let ts = &*ptr::from_ref(sj).cast::<CSiftTextSlot>();
-                let inl = (ts.pad & SIFT_TSLOT_INLINE) != 0;
                 if ts.n > 0 {
-                    let bytes = if inl { (&raw const ts.v0).cast::<c_char>() } else { tail };
+                    let inl = (ts.pad & SIFT_TSLOT_INLINE) != 0;
+                    let bytes = if inl { (&raw const ts.v0).cast::<c_char>() } else { tail_p };
                     group_ext_merge_text(&mut (*g).tx, a, dj, sj, opt_slice(bytes.cast(), sj.v1 as usize))?;
                     if !inl {
-                        tail = tail.add(ts.v1 as usize);
+                        tail_p = tail_p.add(ts.v1 as usize);
                     }
                 }
             } else if group_is_ext(a) {

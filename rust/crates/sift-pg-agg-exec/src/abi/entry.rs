@@ -315,12 +315,12 @@ pub extern "C" fn sift_two_fold_outer_spec(
         pg_global::call(|eb| {
             crate::common::status(
                 sift_rs_two_fold_outer_spec(
-                    opt_ref!(spec).cast(),
-                    opt_ref!(plan).cast(),
+                    &*opt_ref!(spec).cast(),
+                    &*opt_ref!(plan).cast(),
                     left_spine,
-                    opt_mut!(cx),
-                    &raw mut out,
-                ),
+                    &mut *opt_mut!(cx),
+                )
+                .map(|p| out = p),
                 eb,
             )
         });

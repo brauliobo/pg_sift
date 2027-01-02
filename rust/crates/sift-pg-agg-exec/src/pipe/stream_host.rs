@@ -582,7 +582,7 @@ pub(super) fn stream_fifo_next<'a>(
 }
 
 pub(super) fn stream_advance(se: &mut CSiftStreamExec) -> Result<bool, SiftError> {
-    unsafe { c_try(|| crate::abi::entry::sift_stream_step(se)) }
+    Ok(sift_pg_base::pg::guard(|| crate::abi::entry::sift_stream_step(se))?)
 }
 
 pub(super) fn stream_end_fifo(fifo: &mut CSiftAggFifo) -> Result<(), SiftError> {
@@ -603,7 +603,7 @@ pub(super) fn stream_explain(
 }
 
 pub(super) fn stream_raise_date_bin(st: u32) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_datebin_raise(st)) }
+    Ok(sift_pg_base::pg::guard(|| sift_datebin_raise(st))?)
 }
 
 pub(super) fn stream_filter_batch(

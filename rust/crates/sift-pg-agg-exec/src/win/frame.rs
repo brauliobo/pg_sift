@@ -128,7 +128,7 @@ pub fn with_win_func_flags<R>(
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,
     f: impl FnOnce(&CSiftWindowSpec, &[u32], &[bool]) -> R,
 ) -> R {
-    let funcs = unsafe { crate::guard::opt_slice(sp.funcs, sp.n_funcs.max(0) as usize) };
+    let funcs = sp.funcs();
     let mut kinds = [0u32; 32];
     let mut flags = [false; 32];
     if funcs.len() <= 32 {
@@ -167,7 +167,7 @@ pub fn sift_rs_win_frame_create<'a>(
         fb.func = PgSlice::alloc(cxt, nf, 0, 16)?;
         fb.cur = pg_alloc_bytes(cxt.as_ptr(), fb.row_size, 16, false)?.cast();
         fb.scratch = pg_alloc_bytes(cxt.as_ptr(), fb.row_size, 16, false)?.cast();
-        for (ff, fn_spec) in fb.func.iter_mut().zip(crate::guard::opt_slice(sp.funcs, nf)) {
+        for (ff, fn_spec) in fb.func.iter_mut().zip(sp.funcs()) {
             if fn_spec.arg_type == SVEC_DATUM && fn_spec.arg_typid != 0 {
                 (ff.typlen, ff.typbyval) = sift_r3_get_typlenbyval(fn_spec.arg_typid)?;
             }
@@ -429,7 +429,8 @@ pub fn sift_rs_win_frame_push(
                 }
             }
         }
-        for (f, fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf).iter().enumerate() {
+        for f in 0..nf {
+            let fn_spec = fb.spec.funcs()[f];
             if !(*b.arg.add(f)).is_null() {
                 read_arg_cell(fb, f, b, r, fr)?;
             }
