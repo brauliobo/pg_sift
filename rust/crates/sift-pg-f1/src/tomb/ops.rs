@@ -143,7 +143,7 @@ impl CSiftTombLog {
         }
     }
 }
-pub(crate) unsafe fn f1lt_tomb_table_count_rs(
+pub(crate) fn f1lt_tomb_table_count_rs(
     rel: &sift_abi::HostRel,
     seg: &CSiftSegEntry,
     tl: &CSiftTombLog,
@@ -194,7 +194,7 @@ pub(crate) fn f1lt_read_tomb_hdr_rs(rel: &sift_abi::HostRel, seg: &CSiftSegEntry
         })
     }
 }
-pub(crate) unsafe fn f1lt_read_tomb_page_rs(
+pub(crate) fn f1lt_read_tomb_page_rs(
     rel: &sift_abi::HostRel,
     generation: u64,
     blk: u32,

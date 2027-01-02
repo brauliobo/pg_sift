@@ -135,7 +135,7 @@ pub(super) struct PromoteState<'a> {
     pub fill: Option<sift_pg_base::pg::borrow::PgRef<'a, c_void>>,
     pub sf: Option<sift_pg_base::pg::borrow::PgRef<'a, c_void>>,
 }
-pub(crate) unsafe fn maint_adopt_switch_rs(
+pub(crate) fn maint_adopt_switch_rs(
     dir: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     a: &Adopt<'_>,
 ) -> Result<(), SiftError> {
@@ -158,7 +158,7 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
         })
     }
 }
-pub(crate) unsafe fn maint_stamp_settled_rs(dir: sift_pg_base::pg::borrow::PgRef<'_, c_void>, ch: &StampChg) {
+pub(crate) fn maint_stamp_settled_rs(dir: sift_pg_base::pg::borrow::PgRef<'_, c_void>, ch: &StampChg) {
     unsafe {
         let entries = (*dir.as_ptr().cast::<crate::store::types::CSiftF1DirHeader>()).entries_mut();
         for e in entries {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn maint_stamp_settled_rs(dir: sift_pg_base::pg::borrow::PgRef
         }
     }
 }
-pub(crate) unsafe fn maint_refill_switch_rs(
+pub(crate) fn maint_refill_switch_rs(
     meta: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     dir: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     rf: &RefillArg<'_>,
@@ -215,7 +215,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn maint_set_roots_rs(dir: sift_pg_base::pg::borrow::PgRef<'_, c_void>, gens: &[u64]) {
+pub(crate) fn maint_set_roots_rs(dir: sift_pg_base::pg::borrow::PgRef<'_, c_void>, gens: &[u64]) {
     unsafe {
         let entries = (*dir.as_ptr().cast::<crate::store::types::CSiftF1DirHeader>()).entries_mut();
         for e in entries {
@@ -225,7 +225,7 @@ pub(crate) unsafe fn maint_set_roots_rs(dir: sift_pg_base::pg::borrow::PgRef<'_,
         }
     }
 }
-pub(crate) unsafe fn maint_use_partitions_rs(snap: &sift_pg_base::abi::engine::CSiftDirSnapshot) {
+pub(crate) fn maint_use_partitions_rs(snap: &sift_pg_base::abi::engine::CSiftDirSnapshot) {
     unsafe {
         let segs = crate::store::ops::column_entries(snap);
         let qc = pg::maintenance_settings(ptr::null_mut(), 1, 1);
@@ -271,7 +271,7 @@ pub(crate) fn dv_settle_begin_rs(relation: &HostRel) -> Result<Box<DvSettleC<'_>
 pub(crate) fn dv_settle_end_rs(st: Box<DvSettleC<'_>>) -> Result<(), SiftError> {
     sift_rs_dv_settle_free(st.rs)
 }
-pub(crate) unsafe fn col_net_write_rs(
+pub(crate) fn col_net_write_rs(
     wt: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     seg: Segment<'_>,
     er: &SiftSegEntry,
@@ -359,7 +359,7 @@ pub(crate) fn sift_cpg_mnt_dv_or_bits_cb(
 pub(crate) fn sift_cpg_mnt_dv_rows_cb(r: &crate::dml::tomb_dv::CSiftDvRec, rows: &mut [u32]) -> Result<(), SiftError> {
     sift_dv_rows(r, &mut rows[..r.desc.count as usize])
 }
-pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
+pub(crate) fn sift_cpg_mnt_net_write_cb(
     idx: &HostRel,
     e: &SiftSegEntry,
     net: &mut StringInfoDataC,
@@ -391,7 +391,7 @@ pub(crate) fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool {
     a > 0 && a * 2 < b
 }
 #[inline]
-pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
+pub(crate) fn sift_cpg_mnt_pagg_rewrite_cb(
     idx: &HostRel,
     in_segs: &[SiftSegEntry],
     rw: &mut SiftCPaggSpecC,
@@ -434,7 +434,7 @@ impl Drop for CloseTableGuard<'_> {
         unsafe { table_close(self.0.as_ptr(), 0) };
     }
 }
-pub(super) unsafe fn rebaseline_step_rs(
+pub(super) fn rebaseline_step_rs(
     indexoid: u32,
     cx: &HostMemCtx,
     name: sift_pg_base::pg::borrow::PgRef<'_, c_void>,

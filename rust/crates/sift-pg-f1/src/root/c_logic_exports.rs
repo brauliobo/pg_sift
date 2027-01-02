@@ -111,7 +111,7 @@ fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMerge
         *t.nmeas = to as i32;
     }
 }
-pub(crate) unsafe fn sift_rs_col_hist_subtract(hr: &mut SiftCHistDimC, xr: &SiftCHistDimC) -> bool {
+pub(crate) fn sift_rs_col_hist_subtract(hr: &mut SiftCHistDimC, xr: &SiftCHistDimC) -> bool {
     unsafe {
         let (h_len, x_len) = (hr.ngroups as usize, xr.ngroups as usize);
         let h_nm = hr.nmeas.max(0) as usize;

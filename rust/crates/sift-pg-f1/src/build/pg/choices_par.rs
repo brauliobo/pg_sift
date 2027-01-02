@@ -112,8 +112,7 @@ pub(crate) fn sift_cpg_ch_leaf_name(idx: &HostRel, def: &SiftColDef) -> Result<C
 }
 
 pub(crate) fn sift_cpg_ch_chunks(idx: &HostRel, col: c_int, flags: u32, any: bool) -> Result<f64, SiftError> {
-    // SAFETY: calls `col_gorder_chunks_impl` directly in Rust.
-    unsafe { col_gorder_chunks_impl(idx, col, flags, any) }
+    col_gorder_chunks_impl(idx, col, flags, any)
 }
 
 pub(crate) fn sift_cpg_ch_help_row(

@@ -324,7 +324,7 @@ pub(crate) fn leaf_cache_entry(
         entities.header()
     };
     let dirver = entity_header.version;
-    let segs0 = unsafe { crate::store::ops::column_entries(entity_header) };
+    let segs0 = crate::store::ops::column_entries(entity_header);
     let segs1 = scopes.columns();
     let mut stamp = base;
     for slice in [segs0, segs1] {
@@ -354,7 +354,7 @@ pub(crate) fn leaf_cache_entry(
         unsafe { crate::host::sift_cache_delete_context(old.cx.as_ptr()) };
     }
     let has_scope = !segs1.is_empty();
-    let (pending, mut cls) = unsafe { rc_create_entry_cx_rs(index, ncols, has_scope)? };
+    let (pending, mut cls) = rc_create_entry_cx_rs(index, ncols, has_scope)?;
     for (class, segs) in cls.iter_mut().zip([segs0, segs1]) {
         if let (Some(st), Some(mut zones)) = (class.st, class.zones) {
             fold_segments(index, segs, unsafe {

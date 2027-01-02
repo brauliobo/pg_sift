@@ -77,7 +77,7 @@ impl RunSlot {
 
     /// # Safety
     /// The context owns this slot and must outlive all uses of it.
-    pub(super) unsafe fn make(&mut self, cx: McxtRef<'_>) -> Result<&mut TombRuns, SiftError> {
+    pub(super) fn make(&mut self, cx: McxtRef<'_>) -> Result<&mut TombRuns, SiftError> {
         if self.0.is_null() {
             self.0 = cx
                 .own(TombRuns::default())?

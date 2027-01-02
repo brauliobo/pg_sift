@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_col_key_range(
         bounded
     }
 }
-pub(crate) unsafe fn sift_f1_src_bridge_begin<'a>(
+pub(crate) fn sift_f1_src_bridge_begin<'a>(
     s: &mut SiftF1SrcC<'a>,
     bridge: Option<&'a SiftTidBridge>,
 ) -> Result<(), sift_host::SiftError> {

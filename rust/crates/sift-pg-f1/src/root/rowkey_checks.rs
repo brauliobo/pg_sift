@@ -168,7 +168,7 @@ fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, hatt: i
         Ok(found)
     }
 }
-pub(crate) unsafe fn dead_keys_write_rs(dk: &DeadKeysReq<'_>) -> Result<(), SiftError> {
+pub(crate) fn dead_keys_write_rs(dk: &DeadKeysReq<'_>) -> Result<(), SiftError> {
     unsafe {
         let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: dk.index.as_ptr()).try_run()?;
         let rk_att = r_cr.i32s_2;
@@ -406,7 +406,7 @@ pub(crate) unsafe fn dead_keys_write_rs(dk: &DeadKeysReq<'_>) -> Result<(), Sift
         loop_res
     }
 }
-unsafe fn add_dead_key(
+fn add_dead_key(
     log: &mut crate::tomb::abi::CSiftTombLog,
     dead: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     kk: u64,

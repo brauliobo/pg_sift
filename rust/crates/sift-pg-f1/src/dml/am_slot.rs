@@ -577,7 +577,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     }
 }
 #[cfg(feature = "testing")]
-unsafe fn table_sql_dispatch(
+fn table_sql_dispatch(
     which: c_int,
     fcinfo: &sift_abi::HostCallInfo,
     oid: u32,

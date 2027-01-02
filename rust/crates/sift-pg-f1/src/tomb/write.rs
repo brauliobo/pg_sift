@@ -39,14 +39,14 @@ fn rewrite_dv_inner(
         sift_f1tw_lock_try(rel, false)?;
         unsafe { try_dir_reload(rel, &mut *dir_slot, t.context()?) }?;
         let dir = unsafe { &*dir_slot }.as_ref().map(Directory::header);
-        let Some(&old) = (unsafe { tomb_segment(dir) }) else {
+        let Some(&old) = tomb_segment(dir) else {
             sift_f1tw_unlock(rel, false);
             crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
             return Err(SiftError::corrupt_index("There is no tombstone segment."));
         };
         let old_gen = old.generation;
         tomb_reset(t, None);
-        unsafe { sift_rs_f1_tomb_sync(rel, t, dir, true) }?;
+        sift_rs_f1_tomb_sync(rel, t, dir, true)?;
         let generation = crate::store::store::try_store_new_gen(rel)?;
         let mut rewrite = Rewrite::new(rel, generation, t.keys.lineage != 0)?;
         let mut walk = TombWalk::new(Some(t))?;
@@ -80,7 +80,7 @@ fn rewrite_dv_inner(
         sift_f1tw_lock_try(rel, true)?;
         unsafe { try_dir_reload(rel, &mut *dir_slot, t.context()?) }?;
         let dir = unsafe { &*dir_slot }.as_ref().map(Directory::header);
-        let Some(&old2) = (unsafe { tomb_segment(dir) }) else {
+        let Some(&old2) = tomb_segment(dir) else {
             sift_f1tw_unlock(rel, true);
             crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
             return Err(SiftError::corrupt_index("There is no tombstone segment."));

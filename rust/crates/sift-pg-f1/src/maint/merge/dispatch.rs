@@ -57,10 +57,8 @@ pub(crate) fn open_view<'a>(
     snapshot: &Directory,
     context: &'a HostMemCtx,
 ) -> Result<OpenViewResult<'a>, SiftError> {
-    unsafe {
-        let v = view_open_rs(index, snapshot.header(), context)?;
-        Ok(OpenViewResult { view: v, units: crate::seg::core_exports::sift_cseg_dir_units(snapshot.segments()) })
-    }
+    let v = view_open_rs(index, snapshot.header(), context)?;
+    Ok(OpenViewResult { view: v, units: crate::seg::core_exports::sift_cseg_dir_units(snapshot.segments()) })
 }
 #[derive(Default)]
 pub(crate) struct RewriteStatsResult {

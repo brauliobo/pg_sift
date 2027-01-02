@@ -186,7 +186,7 @@ pub(crate) fn colb_spill_price(
             as i32;
         let mut plan = None;
         if n > 0 {
-            plan = unsafe { sift_rs_chunkplan_make(cr.schema(), &refs[..n as usize], nr, share) }?;
+            plan = sift_rs_chunkplan_make(cr.schema(), &refs[..n as usize], nr, share)?;
         }
         let mut pr = 0.0f64;
         if let Some(plan) = plan {

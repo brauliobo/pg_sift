@@ -62,20 +62,18 @@ fn corrupt(msg: String) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 fn entity_hash(sc: &SiftColSchema, scope_cols: &[&[bool]], row: &SiftColRowC, key: u64) -> RowHashC {
-    unsafe {
-        let mut rh = vfy_row_hash_impl(sc, row, key, None);
-        for (s, &scols) in scope_cols.iter().enumerate().take(SIFT_SCOPE_MAX) {
-            if scols.contains(&false) {
-                let k = vfy_row_hash_impl(sc, row, key, Some(scols));
-                rh.khash[s] = k.hash;
-                rh.krest[s] = k.rest;
-                if k.strovf {
-                    rh.kovf |= 1u8 << s;
-                }
+    let mut rh = vfy_row_hash_impl(sc, row, key, None);
+    for (s, &scols) in scope_cols.iter().enumerate().take(SIFT_SCOPE_MAX) {
+        if scols.contains(&false) {
+            let k = vfy_row_hash_impl(sc, row, key, Some(scols));
+            rh.khash[s] = k.hash;
+            rh.krest[s] = k.rest;
+            if k.strovf {
+                rh.kovf |= 1u8 << s;
             }
         }
-        rh
     }
+    rh
 }
 fn check_wide(index: &HostRel, sc: &SiftColSchema, row: &SiftColRowC, host: &impl VfyHost) -> Result<(), SiftError> {
     unsafe {
@@ -189,7 +187,7 @@ pub(crate) fn vfy_step_part_bounds_impl(parts: &[SiftDirPartC], ncut: c_int) -> 
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn vfy_step_segment_impl(
+pub(crate) fn vfy_step_segment_impl(
     host: &impl VfyHost,
     index: &HostRel,
     sc: &SiftColSchema,
@@ -318,7 +316,7 @@ pub(crate) fn vfy_step_scope_impl(
     }
     Ok(())
 }
-pub(crate) unsafe fn vfy_collect_all_keys_impl(
+pub(crate) fn vfy_collect_all_keys_impl(
     host: &impl VfyHost,
     index: &HostRel,
     sc: &SiftColSchema,

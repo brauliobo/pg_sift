@@ -310,7 +310,7 @@ pub(crate) fn sift_rs_maint_roll_pick(
     *out_ok = true;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_maint_mostly_dead(
+pub(crate) fn sift_rs_maint_mostly_dead(
     index: &HostRel,
     ent: &SiftSegEntry,
     mcxt: &HostMemCtx,

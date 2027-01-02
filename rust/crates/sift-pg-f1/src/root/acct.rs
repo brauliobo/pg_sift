@@ -99,7 +99,7 @@ fn add_segment(seg: Segment<'_>, chunks: &mut [i64], dicts: &mut [i64], s: &mut 
         Ok(())
     }
 }
-unsafe fn col_f1_sections_impl(
+fn col_f1_sections_impl(
     rel: &HostRel,
     rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
     cur_mcxt: &HostMemCtx,

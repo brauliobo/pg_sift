@@ -213,7 +213,7 @@ fn reap_stale(keep: u32) {
         drop_entry(e);
     }
 }
-unsafe fn refresh_dir_slot(index: &HostRel, cxt: &HostMemCtx, dir_slot: PgRef<'_, c_void>) -> Result<(), SiftError> {
+fn refresh_dir_slot(index: &HostRel, cxt: &HostMemCtx, dir_slot: PgRef<'_, c_void>) -> Result<(), SiftError> {
     let slot = unsafe { &mut *dir_slot.as_ptr().cast::<Option<crate::store::ops::Directory>>() };
     let dv = dir_version(index)?;
     if slot.as_ref().is_some_and(|dir| dir.header().version == dv) {
@@ -296,7 +296,7 @@ fn log_ent_prepare(index: &HostRel) -> Result<u32, SiftError> {
         Ok(relid)
     }
 }
-unsafe fn check_seg_fmt(
+fn check_seg_fmt(
     index: &HostRel,
     dir_slot: PgRef<'_, c_void>,
     max_read: c_int,
@@ -348,7 +348,7 @@ fn check_prepared_seg_format(index: &HostRel, max_read: c_int) -> Result<(u32, b
         st.entries.get(&relid).map(|e| e.dir.as_ptr()).ok_or_else(|| SiftError::invalid("tomblog cache entry missing"))
     })?;
     let dir_ref = unsafe { PgRef::from_raw(dir_slot) }.ok_or_else(|| SiftError::invalid("missing dir slot"))?;
-    let found = unsafe { check_seg_fmt(index, dir_ref, max_read)? }.is_some();
+    let found = check_seg_fmt(index, dir_ref, max_read)?.is_some();
     Ok((relid, found))
 }
 pub(crate) fn col_log_appender_impl(index: &HostRel) -> Result<&sift_abi::HostF1Log, SiftError> {
@@ -459,7 +459,7 @@ pub(crate) fn should_freeze_chan_impl(c: &SiftTombChanC, frozen: u32) -> bool {
         && xid_precedes(c.base_xid, frozen)
         && xid_state(c.base_xid) == SIFT_XID_COMMITTED
 }
-pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
+pub(crate) fn maint_bulkdelete_tomb_impl(
     index: &HostRel,
     cb: Option<PgRef<'_, c_void>>,
     cb_state: Option<PgRef<'_, c_void>>,

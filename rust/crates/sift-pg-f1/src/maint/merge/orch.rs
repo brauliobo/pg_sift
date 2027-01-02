@@ -216,7 +216,7 @@ pub(crate) fn maint_roll_merge(
     Ok((nout as c_int, nlow, nwin))
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_maint_view_open_segs<'a>(
+pub(crate) fn sift_rs_maint_view_open_segs<'a>(
     index: &'a HostRel,
     cx: &'a HostMemCtx,
     segs: &[SiftSegEntry],

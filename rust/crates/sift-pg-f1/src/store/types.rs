@@ -29,7 +29,7 @@ impl CSiftF1DirHeader {
         unsafe { crate::guard::opt_slice_mut(ptr::from_mut(self).add(1).cast(), usize::from(self.nsegs)) }
     }
 
-    pub(crate) unsafe fn append(&mut self, kept: usize, new: &[crate::bm25::SiftSegEntry]) {
+    pub(crate) fn append(&mut self, kept: usize, new: &[crate::bm25::SiftSegEntry]) {
         let count = kept + new.len();
         unsafe {
             sift_pg_base::guard::write_slice(

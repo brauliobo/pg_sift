@@ -139,7 +139,7 @@ fn journal_horizon_rs(
         Ok(if xid_precedes(frozen, min_xmin) { frozen } else { min_xmin })
     }
 }
-pub(crate) unsafe fn tl_vacuum_exec_rs(
+pub(crate) fn tl_vacuum_exec_rs(
     index: &sift_abi::HostRel,
     log: &sift_abi::HostF1Log,
     cb: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn sup_prep_rs(
+pub(crate) fn sup_prep_rs(
     index: &sift_abi::HostRel,
     heap: &sift_abi::HostRel,
     isnull: &[bool],
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sup_prep_rs(
         Ok(out)
     }
 }
-unsafe fn find_replaced_rs(
+fn find_replaced_rs(
     fetch: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     blk: u32,
     off: u16,
@@ -302,7 +302,7 @@ unsafe fn find_replaced_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn tomb_replaced_rs(
+fn tomb_replaced_rs(
     index: &sift_abi::HostRel,
     slot: &sift_abi::HostSlot,
     hatt: i16,

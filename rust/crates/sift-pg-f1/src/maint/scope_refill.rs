@@ -55,7 +55,7 @@ pub(super) struct ScopeRunRs<'a> {
     slice: PgMemCtx<'a>,
     rep: Vec<NonNull<SiftColBatchC>>,
 }
-pub(super) unsafe fn sift_rs_maint_scope_run_begin<'a>(
+pub(super) fn sift_rs_maint_scope_run_begin<'a>(
     index: &'a HostRel,
     sf: PgRef<'a, c_void>,
     parent: &'a HostMemCtx,
@@ -73,7 +73,7 @@ pub(super) unsafe fn sift_rs_maint_scope_run_begin<'a>(
     }
     Ok(ScopeRunRs { index, sf, info, cx, slice, rep })
 }
-pub(super) unsafe fn sift_rs_maint_scope_run_batch(r: &mut ScopeRunRs<'_>, b: &SiftColBatchC) -> Result<(), SiftError> {
+pub(super) fn sift_rs_maint_scope_run_batch(r: &mut ScopeRunRs<'_>, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         r.slice.reset()?;
         let (mut row, mut key, mut cap) = (ptr::null_mut(), ptr::null_mut(), 0);

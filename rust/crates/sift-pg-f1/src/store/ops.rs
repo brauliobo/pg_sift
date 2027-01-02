@@ -110,7 +110,7 @@ pub struct CSiftDirChange {
 }
 const _: () = assert!(size_of::<CSiftDirChange>() == 56);
 impl CSiftDirChange {
-    pub(super) unsafe fn released(&self) -> &[CSiftExtent] {
+    pub(super) fn released(&self) -> &[CSiftExtent] {
         unsafe {
             crate::guard::opt_slice(self.release.map_or(ptr::null(), |p| p.as_ptr()), self.nrelease.max(0) as usize)
         }
@@ -312,14 +312,14 @@ impl Directory {
         Self::from_segments(h.partial, &h.meta, h.version, self.segments())
     }
     pub(crate) fn columns(&self) -> &[crate::bm25::SiftSegEntry] {
-        unsafe { column_entries(self.header()) }
+        column_entries(self.header())
     }
     pub(crate) fn chain(&self) -> &[u32] {
         let d = self.header();
         unsafe { crate::guard::opt_slice(d.chain, d.nchain as usize) }
     }
 }
-pub(crate) unsafe fn column_entries(snapshot: &CSiftDirSnapshot) -> &[crate::bm25::SiftSegEntry] {
+pub(crate) fn column_entries(snapshot: &CSiftDirSnapshot) -> &[crate::bm25::SiftSegEntry] {
     unsafe { crate::guard::opt_slice(snapshot.segs_ptr().cast(), snapshot.nsegs.max(0) as usize) }
 }
 impl Drop for Directory {

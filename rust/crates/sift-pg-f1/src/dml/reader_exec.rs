@@ -232,7 +232,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
         })
     }
 }
-pub(crate) unsafe fn open_reader<'a>(
+pub(crate) fn open_reader<'a>(
     heap: &'a HostRel,
     snapshot: &'a HostSnap,
     mcxt: &'a HostMemCtx,

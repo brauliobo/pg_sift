@@ -201,17 +201,7 @@ impl<'a> JournalWalk<'a> {
                 sift_f1lt_journal_test_note(0, 0, 1);
                 continue;
             }
-            unsafe {
-                sift_f1lt_read_tomb_page_try(
-                    rel,
-                    self.generation,
-                    self.block,
-                    0,
-                    false,
-                    self.remaining,
-                    &mut self.read,
-                )?
-            };
+            sift_f1lt_read_tomb_page_try(rel, self.generation, self.block, 0, false, self.remaining, &mut self.read)?;
             let read_n = (self.read.nent as usize).min(SIFT_TOMB_CAP);
             let rs_sum = build_journal_summary(self.block, self.read.next, as_tomb_slice(&self.read.entries[..read_n]));
             self.pages.store(self.generation, rs_sum);

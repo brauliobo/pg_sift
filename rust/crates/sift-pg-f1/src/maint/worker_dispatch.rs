@@ -293,7 +293,7 @@ pub(super) fn settle_pending(relation: &HostRel, segs_sl: &[SiftSegEntry], pendi
     }
     Ok(())
 }
-pub(super) unsafe fn prepare_promotion<'a>(
+pub(super) fn prepare_promotion<'a>(
     relation: &'a HostRel,
     s: &'a SiftSegEntry,
     cx: &'a sift_abi::HostMemCtx,
@@ -344,7 +344,7 @@ pub(super) unsafe fn prepare_promotion<'a>(
         }))
     }
 }
-pub(super) unsafe fn finish_write(ps: &mut PromoteState<'_>, fmt: c_int, index_rows: u64) -> Result<(), SiftError> {
+pub(super) fn finish_write(ps: &mut PromoteState<'_>, fmt: c_int, index_rows: u64) -> Result<(), SiftError> {
     unsafe {
         let wt_ref = ps.wt.ok_or_else(|| SiftError::invariant("missing write transaction"))?;
         if let Some(sf_ref) = ps.sf {
@@ -370,7 +370,7 @@ pub(super) unsafe fn finish_write(ps: &mut PromoteState<'_>, fmt: c_int, index_r
         host_result!(sift_cpg_wt_finish(wt_ref.as_ptr()))
     }
 }
-pub(super) unsafe fn commit_promotion(ps: Box<PromoteState<'_>>, rows: u64, success: bool) -> Result<(), SiftError> {
+pub(super) fn commit_promotion(ps: Box<PromoteState<'_>>, rows: u64, success: bool) -> Result<(), SiftError> {
     sift_rs_cwbuf_stream_close(ps.st)?;
     if success {
         unsafe {

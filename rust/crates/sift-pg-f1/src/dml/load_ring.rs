@@ -194,7 +194,7 @@ struct LoadMapping<H, P> {
 impl<H, P> LoadMapping<H, P> {
     /// # Safety
     /// The worker must use this layout, with at least one H in bytes. H must accept zeroes and both types fit MAXALIGN.
-    unsafe fn setup(
+    fn setup(
         worker: &core::ffi::CStr,
         bytes: usize,
         count: usize,
@@ -437,10 +437,7 @@ pub(crate) fn ring_start(
     // SAFETY: `cxt` is the owning load memory context.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.mcxt().as_ptr()) };
     let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
-        // SAFETY: the ring worker expects a zeroed header, ns slots and ns row buffers.
-        let mapping = unsafe {
-            LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?
-        };
+        let mapping = LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?;
         if let Some(mut mapping) = mapping {
             let ldr = mapping.leader.as_ptr().cast();
             // SAFETY: only this leader can access the header and slots before launch.
@@ -521,15 +518,12 @@ pub(crate) fn par_run_groups(
     if parts > 1 && ng > 1 {
         let nw = (ng - 1).min(unsafe { sift_pg_sys::pg::max_parallel_maintenance_workers });
         let rowsz = r.uoff[r.units as usize];
-        // SAFETY: the group worker reads the run followed by rows and writes one entry per group.
-        let mapping = unsafe {
-            LoadMapping::<CLoadShared, Cell<CSiftSegEntry>>::setup(
-                c"sift_tbl_load_worker",
-                size_of::<CLoadShared>() + rowsz,
-                segs.len(),
-                nw,
-            )?
-        };
+        let mapping = LoadMapping::<CLoadShared, Cell<CSiftSegEntry>>::setup(
+            c"sift_tbl_load_worker",
+            size_of::<CLoadShared>() + rowsz,
+            segs.len(),
+            nw,
+        )?;
         if let Some(mapping) = mapping {
             let ldr = mapping.leader.as_ptr().cast();
             let sh_ptr = mapping.header.as_ptr();

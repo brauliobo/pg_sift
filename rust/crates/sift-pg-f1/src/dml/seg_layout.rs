@@ -112,7 +112,7 @@ pub(crate) struct TableLayout {
 }
 /// # Safety
 /// The adapter must come from shred_create and remain live for the borrow.
-unsafe fn attributes(adapter: &SiftColShredAdapter, natts: usize) -> Result<&[ShredAttr], SiftError> {
+fn attributes(adapter: &SiftColShredAdapter, natts: usize) -> Result<&[ShredAttr], SiftError> {
     if adapter.natts != natts as c_int || adapter.attr.is_null() {
         return Err(SiftError::invariant("shred adapter does not match the descriptor"));
     }

@@ -54,7 +54,7 @@ fn col_opt_err_rs(opt: &'static CStr, val: Option<&CStr>, err: &CStr) -> Result<
     }
     pg_option_err(opt, val, err)
 }
-pub(super) unsafe fn relops_init_prepare_rs<'a>(
+pub(super) fn relops_init_prepare_rs<'a>(
     index: &'a HostRel,
     r: &'a sift_abi::handles::SiftColRel,
     names: PgRef<'_, Option<PgRef<'_, c_char>>>,
@@ -127,7 +127,7 @@ pub(super) unsafe fn relops_init_prepare_rs<'a>(
         Ok((view, r_opt.u32s_2, meta.oid, r_opt.u32s_3))
     }
 }
-pub(crate) unsafe fn relops_init_specs_part2_rs(
+pub(crate) fn relops_init_specs_part2_rs(
     index: &HostRel,
     defs_sl: &[SiftColDef],
     names: crate::pagg::opt_parse::ColNames<'_>,
@@ -392,7 +392,7 @@ pub(crate) fn relops_pagg_hash_rs(index: &HostRel) -> Result<u32, SiftError> {
         Ok(h)
     }
 }
-unsafe fn zones_new_rs<'a>(defs: &[SiftColDef], cx: &'a HostMemCtx) -> Result<&'a mut SiftColZonesC, SiftError> {
+fn zones_new_rs<'a>(defs: &[SiftColDef], cx: &'a HostMemCtx) -> Result<&'a mut SiftColZonesC, SiftError> {
     unsafe {
         let zr = &mut *alloc_huge_in(Some(cx), size_of::<SiftColZonesC>(), true)?.into_raw().cast::<SiftColZonesC>();
         let nc = defs.len();
@@ -415,7 +415,7 @@ unsafe fn zones_new_rs<'a>(defs: &[SiftColDef], cx: &'a HostMemCtx) -> Result<&'
         Ok(zr)
     }
 }
-pub(super) unsafe fn rc_create_entry_cx_rs(
+pub(super) fn rc_create_entry_cx_rs(
     index: &HostRel,
     ncols: c_int,
     has_scope: bool,
@@ -445,7 +445,7 @@ pub(crate) fn rc_fold_init_leaf_rs(stats: &mut [SiftColLeafStatsC], zs: &mut Sif
     zs.units = 0;
     zs.stride = 1;
 }
-pub(crate) unsafe fn rc_fold_finish_leaf_rs(
+pub(crate) fn rc_fold_finish_leaf_rs(
     sc: &SiftColSchema,
     entries: &[SiftSegEntry],
     st_sl: &mut [SiftColLeafStatsC],
@@ -583,7 +583,7 @@ pub(super) fn rc_index_meta_read_rs(
         snap,
     ))
 }
-pub(crate) unsafe fn stmt_note_pg_rs(
+pub(crate) fn stmt_note_pg_rs(
     qd: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     late: bool,
 ) -> Result<(), SiftError> {
@@ -660,7 +660,7 @@ pub(crate) fn load_in_copy_rs() -> Result<(bool, bool), SiftError> {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn aminsert_exec_rs(
+pub(crate) fn aminsert_exec_rs(
     index: &HostRel,
     values: sift_pg_base::pg::borrow::PgRef<'_, usize>,
     isnull: sift_pg_base::pg::borrow::PgRef<'_, bool>,

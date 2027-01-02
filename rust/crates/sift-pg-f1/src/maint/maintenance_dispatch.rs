@@ -42,7 +42,7 @@ pub(super) struct HeapDeadRs<'a> {
     ord: Option<&'a c_int>,
     scx: &'a sift_abi::HostMemCtx,
 }
-pub(crate) unsafe fn adopt_prep(
+pub(crate) fn adopt_prep(
     relation: &HostRel,
     tried_idx: u32,
     tried_ver: u64,
@@ -66,7 +66,7 @@ pub(crate) unsafe fn adopt_prep(
         Ok(None)
     }
 }
-pub(crate) unsafe fn adopt_commit(
+pub(crate) fn adopt_commit(
     index: &HostRel,
     segs: &[SiftSegEntry],
     parts: &[(usize, SiftBound)],
@@ -264,7 +264,7 @@ pub(crate) fn roots_check_commit(index: &HostRel, heap: &HostRel, gens: &mut [u6
         Ok(())
     }
 }
-pub(crate) unsafe fn run_worker_body_rs(
+pub(crate) fn run_worker_body_rs(
     arg: Option<&mut WorkerStepArg>,
     cx: &sift_abi::HostMemCtx,
     name_slot: sift_pg_base::pg::borrow::PgRef<'_, c_void>,

@@ -105,9 +105,7 @@ pub(crate) fn sift_rs_col_f1_refresh(index_oid: u32, limit: i32) -> Result<(i32,
     }
 }
 pub fn sift_rs_col_caps_entry(index: &HostRel, mut add_fn: impl FnMut(&CStr, &CStr)) -> Result<(), SiftError> {
-    unsafe {
-        let s = read_snapshot(index, true)?;
-        let schema = crate::abi::F1SchemaView::from_ref(s.schema);
-        sift_rs_col_caps_run(index, schema, s.pagg, s.dir.columns(), s.minor, &mut add_fn)
-    }
+    let s = read_snapshot(index, true)?;
+    let schema = crate::abi::F1SchemaView::from_ref(s.schema);
+    sift_rs_col_caps_run(index, schema, s.pagg, s.dir.columns(), s.minor, &mut add_fn)
 }

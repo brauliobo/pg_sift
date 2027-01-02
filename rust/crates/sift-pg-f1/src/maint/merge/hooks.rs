@@ -46,7 +46,7 @@ pub(crate) fn maint_scope_fill_begin_rs<'a>(
         Ok((fill, fill))
     }
 }
-pub(crate) unsafe fn seg_spans_rs(seg: Segment<'_>, out: &mut SbSpansC) -> Result<(), SiftError> {
+pub(crate) fn seg_spans_rs(seg: Segment<'_>, out: &mut SbSpansC) -> Result<(), SiftError> {
     let idx = seg.index;
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(&*idx) };
     if !(q.8 && q.9) {
@@ -60,7 +60,7 @@ pub(crate) unsafe fn seg_spans_rs(seg: Segment<'_>, out: &mut SbSpansC) -> Resul
     *out = sift_rs_maint_keycut_spans(seg);
     Ok(())
 }
-pub(crate) unsafe fn view_open_rs<'a>(
+pub(crate) fn view_open_rs<'a>(
     relation: &'a HostRel,
     snap: &sift_pg_base::abi::engine::CSiftDirSnapshot,
     cx: &'a HostMemCtx,
@@ -145,7 +145,7 @@ pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &Host
     };
     same.unwrap_or(false)
 }
-pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
+pub(crate) fn sift_cpg_mrg_wbuf_decoded_cb(
     idx: &HostRel,
     meta: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     seg_gen: u64,
@@ -208,7 +208,7 @@ pub(crate) fn sift_cpg_mrg_rel_info<'a>(relation: &HostRel, cx: &HostMemCtx) -> 
         Ok(o)
     }
 }
-pub(crate) unsafe fn update_scope(
+pub(crate) fn update_scope(
     index: &HostRel,
     sf: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
@@ -256,7 +256,7 @@ pub(crate) fn begin_connection<'a>(
     }
     Ok(fill)
 }
-pub(crate) unsafe fn check_memory(
+pub(crate) fn check_memory(
     a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     b: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> Result<(), SiftError> {

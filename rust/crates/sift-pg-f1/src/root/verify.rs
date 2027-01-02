@@ -93,7 +93,7 @@ fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, v: &crate::table::col::di
         rh.known &= tag != SIFT_COLTAG_UNKNOWN;
     }
 }
-pub(crate) unsafe fn vfy_row_hash_impl(
+pub(crate) fn vfy_row_hash_impl(
     sc: &SiftColSchema,
     row: &SiftColRowC,
     key: u64,

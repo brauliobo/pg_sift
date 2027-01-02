@@ -440,7 +440,7 @@ fn heap_window(hc: &mut HeapCheckRs<'_>, blk: u32) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(super) unsafe fn vfy_heap_cb(
+pub(super) fn vfy_heap_cb(
     hc: &mut HeapCheckRs<'_>,
     tid: &CItemPointerData,
     values: Option<PgRef<'_, c_void>>,

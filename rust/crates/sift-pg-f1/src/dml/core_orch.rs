@@ -80,7 +80,7 @@ impl F1TblRel {
     /// # Safety
     /// `st` must point to a live `F1TblRel` belonging to the backend relcache for `'a`.
     #[inline]
-    pub(crate) unsafe fn from_host(st: &HostTableState) -> &Self {
+    pub(crate) fn from_host(st: &HostTableState) -> &Self {
         // SAFETY: caller guarantees `st` is a live `F1TblRel`.
         unsafe { &*st.as_ptr().cast::<Self>() }
     }

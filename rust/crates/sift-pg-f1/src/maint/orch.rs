@@ -144,7 +144,7 @@ pub(super) fn scope_chain(
 ///
 /// # Safety
 /// `segs` are segments of the open index `index`, and `meta` is its metadata.
-pub(super) unsafe fn wbuf_read_due(
+pub(super) fn wbuf_read_due(
     index: &HostRel,
     meta: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     segs: &[SiftSegEntry],
@@ -152,7 +152,7 @@ pub(super) unsafe fn wbuf_read_due(
 ) -> Result<bool, SiftError> {
     let index_ref = index;
     for e in segs.iter().filter(|e| e.kind == SIFT_SEG_WBUF_OPEN) {
-        let paid = unsafe { sift_cpg_mrg_wbuf_decoded_cb(index_ref, meta, e.seg_gen) } as f64 * 5900.0;
+        let paid = sift_cpg_mrg_wbuf_decoded_cb(index_ref, meta, e.seg_gen) as f64 * 5900.0;
         if paid < MAINT_HALF * 18600.0 * least {
             continue;
         }
@@ -198,7 +198,7 @@ pub(super) fn clean_apart(
 ///
 /// # Safety
 /// `segs` are segments of the open index `index`, and nothing else uses the context `scx`.
-pub(super) unsafe fn adoptable_partitions(
+pub(super) fn adoptable_partitions(
     index: &HostRel,
     scx: &mut PgMemCtx<'_>,
     segs: &[SiftSegEntry],
@@ -237,7 +237,7 @@ pub(super) unsafe fn adoptable_partitions(
     Ok(pick[..n as usize].iter().map(|&p| (found[p as usize], ranges[p as usize].lo)).collect())
 }
 
-pub(crate) unsafe fn sift_rs_maint_view_match_parts(
+pub(crate) fn sift_rs_maint_view_match_parts(
     vr: &mut RewriteViewC<'_>,
     entries_sl: &[SiftSegEntry],
     parts: &[SiftDirPartC],

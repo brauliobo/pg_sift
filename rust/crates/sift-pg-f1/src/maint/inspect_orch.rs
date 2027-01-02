@@ -65,7 +65,7 @@ pub(crate) fn sift_rs_maint_stats_scan(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_rs_maint_reap_overflow_scan(
+pub(super) fn sift_rs_maint_reap_overflow_scan(
     index: &HostRel,
     scx: &mut PgMemCtx<'_>,
     segs_sl: &[SiftSegEntry],
@@ -328,7 +328,7 @@ pub struct ExtRowC {
     pub nblocks: u64,
     pub pending: bool,
 }
-pub(crate) unsafe fn sift_rs_maint_extents_emit(
+pub(crate) fn sift_rs_maint_extents_emit(
     rsi: PgRef<'_, ReturnSetInfo>,
     slice: &mut [ExtRowC],
 ) -> Result<(), SiftError> {

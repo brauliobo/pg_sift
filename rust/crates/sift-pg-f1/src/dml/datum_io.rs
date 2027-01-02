@@ -138,7 +138,7 @@ impl<'a> Decoded<'a> {
     /// The active arrays and payloads stay readable for the borrow. Each array covers the window,
     /// and each offset array includes the terminal payload length.
     #[inline]
-    pub(super) unsafe fn borrow(vec: &'a SiftColVecC) -> Self {
+    pub(super) fn borrow(vec: &'a SiftColVecC) -> Self {
         let n = vec.n as usize;
         let words = n.div_ceil(64);
         // SAFETY: the decoder owns the arrays and payloads for the whole borrow.

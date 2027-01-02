@@ -7,7 +7,7 @@ use crate::store::ops::{
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
-pub unsafe fn sift_dir_publish(
+pub fn sift_dir_publish(
     index: &sift_abi::HostRel,
     chg: &CSiftDirChange,
     wt: Option<&sift_abi::HostWriteTarget>,

@@ -477,7 +477,7 @@ impl ColSpoolHost for PlanHostDirect<'_> {
         }
     }
 }
-pub unsafe fn sift_rs_chunkplan_make(
+pub fn sift_rs_chunkplan_make(
     sc: &SiftColSchema,
     rref: &[SiftColRowRefC],
     nspools: c_int,

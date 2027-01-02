@@ -359,7 +359,7 @@ pub(crate) fn sift_rs_colb_spill_start_run(
                 }
             }
         }
-        plan = unsafe { sift_rs_chunkplan_make(&*sc, &refs, gn as i32, budget) }?;
+        plan = sift_rs_chunkplan_make(&*sc, &refs, gn as i32, budget)?;
     }
     let block = (budget / (gn.max(1) * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
     let row_b = if let Some(plan) = &plan { sift_rs_chunkplan_row_bytes(plan) } else { spill_row_bytes(block)? };

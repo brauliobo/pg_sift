@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-pub(crate) unsafe fn col_gorder_chunks_impl(
+pub(crate) fn col_gorder_chunks_impl(
     index: &HostRel,
     leaf: c_int,
     flags: u32,
@@ -78,7 +78,7 @@ pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<&SiftColPreSta
         Ok(pre_ptr.as_ref())
     }
 }
-unsafe fn col_index_meta_impl(
+fn col_index_meta_impl(
     index: &HostRel,
     memo: Option<&mut SiftColLeafMemoC>,
 ) -> Result<MetaMemoEntry, SiftError> {

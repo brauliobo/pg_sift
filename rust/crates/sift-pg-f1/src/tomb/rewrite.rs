@@ -158,7 +158,7 @@ pub(crate) fn tomb_prep_rs(
     let head_buf = read_tomb_head(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
     Ok(CSiftTombAppend { head: head_buf.into_buffer(), tail: tail_buf.into_buffer(), count })
 }
-pub(crate) unsafe fn tomb_append_seg_rs(
+pub(crate) fn tomb_append_seg_rs(
     rel: &sift_abi::HostRel,
     mut log: Option<&mut CSiftTombLog>,
     e: &CSiftSegEntry,

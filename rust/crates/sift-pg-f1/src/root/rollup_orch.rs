@@ -23,7 +23,7 @@ use sift_f1_col::choices_logic::format_col_caps;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
-pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
+pub(crate) fn sift_rs_col_rollup_stale_segs(
     index: &sift_abi::HostRel,
     spec: &SiftCPaggSpecC,
     segs: &[SiftSegEntry],
@@ -68,7 +68,7 @@ fn leaf_label<'a>(index: &'a sift_abi::HostRel, def: &'a SiftColDef) -> &'a str 
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_col_caps_run(
+pub(crate) fn sift_rs_col_caps_run(
     index: &sift_abi::HostRel,
     schema: F1SchemaView<'_>,
     sp: &SiftCPaggSpecC,

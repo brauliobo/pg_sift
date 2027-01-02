@@ -36,7 +36,7 @@ pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
     }
     corrupt_other_err(detail)
 }
-pub(crate) unsafe fn tomb_segment(dir: Option<&CSiftDirSnapshot>) -> Option<&CSiftSegEntry> {
+pub(crate) fn tomb_segment(dir: Option<&CSiftDirSnapshot>) -> Option<&CSiftSegEntry> {
     unsafe { dir?.segs_slice() }.iter().find(|seg| sift_tomb_is_seg(seg))
 }
 pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *const CSiftSegEntry {
@@ -141,13 +141,12 @@ fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     tomb_flatten_inner(t)?;
     // SAFETY: the runs stay in the context of the log.
     let cx = unsafe { McxtRef::from_raw(t.context()?.as_ptr()) };
-    let runs = unsafe { t.runs.make(cx) }?;
+    let runs = t.runs.make(cx)?;
     runs.entries.add(t.ents.entries())?;
     t.ents.release();
     if t.hotm.is_some() {
-        // SAFETY: the table of the log is live.
         let links = t.take_hot_links()?;
-        unsafe { t.runs.make(cx) }?.links.add(&links)?;
+        t.runs.make(cx)?.links.add(&links)?;
     }
     Ok(())
 }
@@ -182,46 +181,44 @@ fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> 
         Ok(())
     }
 }
-pub(crate) unsafe fn tomb_sync_hdr_inner<'a>(
+pub(crate) fn tomb_sync_hdr_inner<'a>(
     rel: &HostRel,
     t: &mut CSiftTombLog,
     dir: Option<&'a CSiftDirSnapshot>,
 ) -> Result<Option<(&'a CSiftSegEntry, u64, u32, bool)>, SiftError> {
-    unsafe {
-        let Some(e) = tomb_segment(dir) else {
-            tomb_reset(t, None);
-            return Ok(None);
-        };
-        if e.generation != t.generation {
-            if t.generation == 0 {
-                tomb_reset(t, Some(e));
-            } else {
-                t.seqbase = t.seqbase.wrapping_add(t.synced as u32);
-                t.generation = e.generation;
-                t.hdr = e.header_blk;
-                t.dir_head = INVALID_BLOCK_NUMBER;
-                t.dir_tail = INVALID_BLOCK_NUMBER;
-                t.synced = 0;
-                t.last = INVALID_BLOCK_NUMBER;
-                t.lastcnt = 0;
-                t.followed = true;
-            }
-        } else if let Some(n) = f1lt_tomb_table_count_rs(rel, e, t)? {
-            return Ok(Some((e, n, t.last, true)));
+    let Some(e) = tomb_segment(dir) else {
+        tomb_reset(t, None);
+        return Ok(None);
+    };
+    if e.generation != t.generation {
+        if t.generation == 0 {
+            tomb_reset(t, Some(e));
+        } else {
+            t.seqbase = t.seqbase.wrapping_add(t.synced as u32);
+            t.generation = e.generation;
+            t.hdr = e.header_blk;
+            t.dir_head = INVALID_BLOCK_NUMBER;
+            t.dir_tail = INVALID_BLOCK_NUMBER;
+            t.synced = 0;
+            t.last = INVALID_BLOCK_NUMBER;
+            t.lastcnt = 0;
+            t.followed = true;
         }
-        let info = f1lt_read_tomb_hdr_rs(rel, e)?;
-        t.published = info.nentries;
-        t.head = info.head;
-        t.dir_head = info.dir_head;
-        t.dir_tail = info.dir_tail;
-        t.chan = if info.has_chan { info.chan } else { CSiftTombChan::default() };
-        t.keys_cover = info.keys_cover;
-        t.keys = if info.keys_cover { info.keys } else { CSiftTombKeys::default() };
-        t.append_gen = e.generation;
-        t.append_tail = info.tail;
-        let start_blk = if t.last != INVALID_BLOCK_NUMBER { t.last } else { info.head };
-        Ok(Some((e, info.nentries, start_blk, false)))
+    } else if let Some(n) = f1lt_tomb_table_count_rs(rel, e, t)? {
+        return Ok(Some((e, n, t.last, true)));
     }
+    let info = f1lt_read_tomb_hdr_rs(rel, e)?;
+    t.published = info.nentries;
+    t.head = info.head;
+    t.dir_head = info.dir_head;
+    t.dir_tail = info.dir_tail;
+    t.chan = if info.has_chan { info.chan } else { CSiftTombChan::default() };
+    t.keys_cover = info.keys_cover;
+    t.keys = if info.keys_cover { info.keys } else { CSiftTombKeys::default() };
+    t.append_gen = e.generation;
+    t.append_tail = info.tail;
+    let start_blk = if t.last != INVALID_BLOCK_NUMBER { t.last } else { info.head };
+    Ok(Some((e, info.nentries, start_blk, false)))
 }
 struct SyncBatch<'a> {
     tracker: SiftMemTrackerC,
@@ -240,7 +237,7 @@ impl<'a> SyncBatch<'a> {
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_tomb_sync(
+pub(crate) fn sift_rs_f1_tomb_sync(
     rel: &HostRel,
     log: &mut CSiftTombLog,
     dir: Option<&CSiftDirSnapshot>,

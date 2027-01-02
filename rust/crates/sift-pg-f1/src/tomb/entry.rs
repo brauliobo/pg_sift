@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut sift_abi::HostRel, t: *
         })
     };
 }
-pub unsafe fn sift_tomb_sync_all(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
+pub fn sift_tomb_sync_all(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
     // SAFETY: caller passes valid relation and tomb log.
     unsafe {
         pg_result(rel.as_ptr(), || {

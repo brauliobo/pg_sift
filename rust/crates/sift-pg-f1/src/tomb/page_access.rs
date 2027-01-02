@@ -31,7 +31,7 @@ pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *co
         })
     }
 }
-unsafe fn with_locked_tomb_hdr(
+fn with_locked_tomb_hdr(
     rel: &sift_abi::HostRel,
     t: &mut CSiftTombLog,
     f: impl FnOnce(&mut CSiftTombLog, &LockedBuf) -> Result<(), SiftError>,
@@ -112,14 +112,14 @@ pub(crate) fn tomb_set_format_rs(rel: &sift_abi::HostRel, fmt: u8) -> Result<(),
         dir.segs_mut().iter_mut().filter(|s| is_tomb(s)).for_each(|s| s.format = s.format.max(fmt));
     })
 }
-pub unsafe fn sift_tomb_set_format(rel: &sift_abi::HostRel, fmt: u8) {
+pub fn sift_tomb_set_format(rel: &sift_abi::HostRel, fmt: u8) {
     unsafe { pg_result(rel.as_ptr(), || tomb_set_format_rs(rel, fmt)) };
 }
 pub(crate) unsafe fn tomb_peek_keys_rs(
     rel: &sift_abi::HostRel,
     dir: Option<&CSiftDirSnapshot>,
 ) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
-    let Some(seg) = (unsafe { tomb_segment(dir) }) else { return Ok(Default::default()) };
+    let Some(seg) = tomb_segment(dir) else { return Ok(Default::default()) };
     let info = f1lt_read_tomb_hdr_rs(rel, seg)?;
     Ok((info.keys, info.nentries, info.keys_cover))
 }

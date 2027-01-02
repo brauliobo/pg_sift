@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     }
     out
 }
-unsafe fn f1_init_rel_impl(
+fn f1_init_rel_impl(
     index: &HostRel,
     r: &sift_abi::handles::SiftColRel,
     defs: PgRef<'_, SiftColDef>,

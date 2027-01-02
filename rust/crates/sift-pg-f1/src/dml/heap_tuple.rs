@@ -15,7 +15,7 @@ impl HeapTuple {
     ///
     /// # Safety
     /// `tuple` is none or an exclusively owned palloc'd `HeapTupleData` freed via `heap_freetuple`.
-    pub(crate) unsafe fn from_owned(tuple: Option<PgRef<'_, HeapTupleData>>) -> Result<Self, SiftError> {
+    pub(crate) fn from_owned(tuple: Option<PgRef<'_, HeapTupleData>>) -> Result<Self, SiftError> {
         tuple
             .and_then(|tuple| NonNull::new(tuple.as_ptr()))
             .map(Self)

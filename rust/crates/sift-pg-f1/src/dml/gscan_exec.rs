@@ -198,15 +198,13 @@ fn fill_attr_rs(g: &mut GscanState<'_>, pos: u32, a: usize) -> Result<(u64, bool
     }
     let leaf_u = leaf as usize;
     let at = ensure_window_rs(g, pos, leaf_u)?;
-    // SAFETY: `g.vec[leaf_u]` holds a decoded `SiftColVecC` for the current unit window.
-    let column = unsafe { super::datum_io::Decoded::borrow(&g.vec[leaf_u]) };
+    let column = super::datum_io::Decoded::borrow(&g.vec[leaf_u]);
     let (is_null, is_ovf) = column.flags(at)?;
     if is_null {
         if is_ovf {
             let exc = g.sources[g.cur].exc as usize;
             let eat = ensure_window_rs(g, pos, exc)? as usize;
-            // SAFETY: `g.vec[exc]` is a decoded var-length `SiftColVecC` covering `eat`.
-            let row = unsafe { super::datum_io::Decoded::borrow(&g.vec[exc]) }.bytes(eat)?;
+            let row = super::datum_io::Decoded::borrow(&g.vec[exc]).bytes(eat)?;
             if let Some(image) = find_exception(row, a as c_int) {
                 let d = crate::dml::datum_io::image_datum_rs(ai.byval, ai.length, image)?;
                 return Ok((d, false));
@@ -237,8 +235,7 @@ pub(crate) fn row_tuple_rs(
     let tup =
         unsafe { crate::table::f2::tuple::form_index_tuple(g.desc, &mut g.values, &mut g.isnull, tid, relid as u32) }?;
     g.rowcxt.reset()?;
-    // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
-    unsafe { crate::dml::heap_tuple::HeapTuple::from_owned(Some(tup)) }
+    crate::dml::heap_tuple::HeapTuple::from_owned(Some(tup))
 }
 fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(crate::seg::segment::Segment<'_>, u32)> {
     // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.

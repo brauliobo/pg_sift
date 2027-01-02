@@ -316,41 +316,39 @@ fn scope_pick_impl(
     env: &MrgEnv,
     sel: &mut [SiftSegEntry],
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let leaf = merge::scope_leaf(index, s)?;
-        let mut fam = all_snap.copy_segments()?;
-        let entries = merge::columns_mut(&mut fam);
-        let n = sift_pg_base::guard::retain_prefix(entries, |e| {
-            e.flags & SIFT_SEG_SCOPE != 0 && ((e.flags >> 8) & 3) as i32 == s
-        });
-        fam.header_mut().nsegs = n as i32;
-        crate::maint::maintenance_hooks::maint_use_partitions_rs(fam.header());
-        if !force {
-            fam.header_mut().nsegs = keep_overlays(merge::columns_mut(&mut fam)) as i32;
-        }
-        let fam_ref = &mut fam;
-        let mut n = merge::pick(index, fam_ref, force, sel, false)? as c_int;
-        let wm_kb = (env.maint_mem / 1024) as c_int;
-        if force && n > 1 {
-            let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]);
-            let mut ap = settled;
-            if !ap {
-                let ScopeChain { bytes, rows, runs, chained } = scope_chain(index, &sel[..n as usize], leaf)?;
-                if chained {
-                    let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
-                    let pb = if pkb > 0 { (pkb as u64) * 1024 } else { 0 };
-                    ap = !runs || n <= sift_rs_maint_merge_parts(bytes, rows, pb, true);
-                }
-            }
-            if ap {
-                n = 0;
-            }
-        } else if !force && n > 1 && sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]) {
-            let picked = merge::pick(index, fam_ref, false, sel, true);
-            return Ok(picked? as c_int);
-        }
-        Ok(n)
+    let leaf = merge::scope_leaf(index, s)?;
+    let mut fam = all_snap.copy_segments()?;
+    let entries = merge::columns_mut(&mut fam);
+    let n = sift_pg_base::guard::retain_prefix(entries, |e| {
+        e.flags & SIFT_SEG_SCOPE != 0 && ((e.flags >> 8) & 3) as i32 == s
+    });
+    fam.header_mut().nsegs = n as i32;
+    crate::maint::maintenance_hooks::maint_use_partitions_rs(fam.header());
+    if !force {
+        fam.header_mut().nsegs = keep_overlays(merge::columns_mut(&mut fam)) as i32;
     }
+    let fam_ref = &mut fam;
+    let mut n = merge::pick(index, fam_ref, force, sel, false)? as c_int;
+    let wm_kb = (env.maint_mem / 1024) as c_int;
+    if force && n > 1 {
+        let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]);
+        let mut ap = settled;
+        if !ap {
+            let ScopeChain { bytes, rows, runs, chained } = scope_chain(index, &sel[..n as usize], leaf)?;
+            if chained {
+                let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
+                let pb = if pkb > 0 { (pkb as u64) * 1024 } else { 0 };
+                ap = !runs || n <= sift_rs_maint_merge_parts(bytes, rows, pb, true);
+            }
+        }
+        if ap {
+            n = 0;
+        }
+    } else if !force && n > 1 && sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]) {
+        let picked = merge::pick(index, fam_ref, false, sel, true);
+        return Ok(picked? as c_int);
+    }
+    Ok(n)
 }
 fn scope_chain(index: &HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
     let mut scx = merge::segment_context()?;
