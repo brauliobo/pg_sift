@@ -9,12 +9,3 @@ pub struct CCachedSlabRef {
     pub is_href: bool,
     pub _pad: [u8; 3],
 }
-
-/// Exact C ABI mirror of `SiftF2ScopeAdded` (24 bytes, align 8).
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CScopeAdded {
-    pub _pad0: [u64; 2],
-    pub row: u32,
-    pub _pad1: u32,
-}

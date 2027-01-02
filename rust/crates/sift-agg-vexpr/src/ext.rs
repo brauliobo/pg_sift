@@ -275,14 +275,6 @@ pub fn set_valid_bit(valid: &mut [u64; VEC_WORDS], r: usize, is_valid: bool) {
     }
 }
 
-/// Folds ASCII `'a'..='z'` to `'A'..='Z'` across `src` into `dst` (handles non-overlapping slices).
-#[inline]
-pub fn fold_ascii_upper_into(src: &[u8], dst: &mut [u8]) {
-    for (d, &s) in dst.iter_mut().zip(src.iter()) {
-        *d = if s.is_ascii_lowercase() { s - 32 } else { s };
-    }
-}
-
 /// Folds ASCII `'a'..='z'` to `'A'..='Z'` in place.
 #[inline]
 pub fn fold_ascii_upper_in_place(buf: &mut [u8]) {

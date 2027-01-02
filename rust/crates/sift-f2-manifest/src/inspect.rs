@@ -252,14 +252,6 @@ pub const fn io_stream_mode_policy(mode: u32, nblocks: u64, nbuffers: i32) -> (u
     }
 }
 
-/// Counts live (non-successor) pending delete records and optionally extracts their masked TIDs
-/// (`partition_dirty_rows` & `partition_pend_index` in `inspect.c`).
-pub fn extract_live_pend_tids(raw_tids: &[u64]) -> Vec<u64> {
-    const SIFT_PD_TID_SUCC: u64 = 1u64 << 62;
-    const SIFT_PD_TID_MASK: u64 = (1u64 << 48) - 1;
-    raw_tids.iter().filter(|&&t| (t & SIFT_PD_TID_SUCC) == 0).map(|&t| t & SIFT_PD_TID_MASK).collect()
-}
-
 /// Extracts quarantine error code and NUL-terminated reason bytes from Block 0 fields
 /// (`sift_f2_quarantine_info` in `inspect.c`).
 pub fn extract_quarantine_info(state_flags: u32, maint_errcode: u32, maint_errmsg: &[u8]) -> Option<(i32, Vec<u8>)> {

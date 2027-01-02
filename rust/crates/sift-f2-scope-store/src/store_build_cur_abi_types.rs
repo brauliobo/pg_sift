@@ -18,14 +18,6 @@ pub struct CPartRunSlot {
     pub pad: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCowBlockRef {
-    pub header_blk: u32,
-    pub pad: u32,
-    pub part_gen: u64,
-}
-
 #[derive(Debug)]
 pub struct SiftRsF2bBtreeMemoPutArgs {
     pub slot: u32,

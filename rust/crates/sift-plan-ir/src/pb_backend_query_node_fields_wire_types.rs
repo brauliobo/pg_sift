@@ -7,15 +7,6 @@ pub struct WindowFunction {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RefuseCandInfo {
-    pub index_oid: u64,
-    pub am_oid: u64,
-    pub ordinal: i64,
-    pub coverage: f64,
-    pub linked_ratio: f64,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
 pub struct AggCallInfo {
     pub kind: u64,
     pub arg_type: u64,

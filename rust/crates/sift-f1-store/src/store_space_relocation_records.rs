@@ -66,14 +66,6 @@ pub const ST_LAST_MAINT_AT: usize = 38;
 
 #[derive(Debug)]
 #[repr(C)]
-pub struct ShrinkNote {
-    pub why: u16,
-    pub _pad: [u8; 6],
-    pub shrunk: i64,
-}
-
-#[derive(Debug)]
-#[repr(C)]
 pub struct SpaceChainArg {
     pub keep: u32,
     pub deferred: bool,

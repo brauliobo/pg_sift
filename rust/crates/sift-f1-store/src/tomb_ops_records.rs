@@ -30,10 +30,3 @@ pub struct CSiftTombAppend {
     pub tail: i32,
     pub count: c_int,
 }
-
-#[derive(Debug)]
-#[repr(C)]
-pub struct MinorArg {
-    pub target: u16,
-    pub changed: bool,
-}

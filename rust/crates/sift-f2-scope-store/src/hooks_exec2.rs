@@ -590,13 +590,6 @@ pub fn merge_unique_i64(a: &[i64], b: &[i64]) -> Vec<i64> {
     out
 }
 
-/// Binary-searches `span_ids[0..hi]` for the first index with `span_ids[idx] >= target`
-/// (`f2b_plb` in `f2b_pg_hooks11.c`).
-#[inline]
-pub fn pair_pages_bsearch_span(span_ids: &[i64], target: i64) -> usize {
-    span_ids.partition_point(|&id| id < target)
-}
-
 /// Computes total cache allocation bytes for a pinned scope pair map entry
 /// (`sift_f2b_hook_object_pairs_run`).
 #[inline]
