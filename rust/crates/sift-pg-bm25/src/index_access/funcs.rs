@@ -146,26 +146,24 @@ fn hl_populate(hl: &mut HighlightSet, node: Option<&SiftQNode>) -> Result<(), Si
         return Ok(());
     };
     check_stack_depth()?;
-    // SAFETY: `n` is a live `SiftQNode` with valid child/term arrays.
-    unsafe {
-        match n.kind {
-            SQ_AND | SQ_OR => {
-                for &child in opt_slice(n.child, n.nchild.max(0) as usize) {
-                    hl_populate(hl, child.as_ref())?;
-                }
+    match n.kind {
+        SQ_AND | SQ_OR => {
+            for &child in unsafe { opt_slice(n.child, n.nchild.max(0) as usize) } {
+                hl_populate(hl, unsafe { child.as_ref() })?;
             }
-            SQ_PHRASE => {
-                let count = n.nterms.max(0) as usize;
-                for (&tp, &tl) in opt_slice(n.terms, count).iter().zip(opt_slice(n.termlens, count)) {
-                    hl.add_exact(opt_slice(tp.cast::<u8>(), tl.max(0) as usize));
-                }
-            }
-            SQ_TERM => {
-                hl.add_exact(opt_slice(n.text.cast::<u8>(), n.textlen.max(0) as usize));
-            }
-            SQ_NOT | SQ_NOTHING | SQ_ALL => {}
-            _ => hl.add_wild(ptr::from_ref(n) as usize),
         }
+        SQ_PHRASE => {
+            let count = n.nterms.max(0) as usize;
+            let (terms, lens) = unsafe { (opt_slice(n.terms, count), opt_slice(n.termlens, count)) };
+            for (&tp, &tl) in terms.iter().zip(lens) {
+                hl.add_exact(unsafe { opt_slice(tp.cast::<u8>(), tl.max(0) as usize) });
+            }
+        }
+        SQ_TERM => {
+            hl.add_exact(unsafe { opt_slice(n.text.cast::<u8>(), n.textlen.max(0) as usize) });
+        }
+        SQ_NOT | SQ_NOTHING | SQ_ALL => {}
+        _ => hl.add_wild(ptr::from_ref(n) as usize),
     }
     Ok(())
 }
@@ -279,41 +277,38 @@ fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> 
         return Ok(None);
     }
     let idx = args.value::<u32>(4);
-    // SAFETY: non-null arguments of `sift_highlight` are text Datums.
-    unsafe {
-        let tag_bytes = |i: usize, def: &[u8]| -> Result<Vec<u8>, SiftError> {
-            if args.is_null(i) {
-                Ok(def.to_vec())
-            } else {
-                Ok(DetoastedText::from_datum(args.value::<i64>(i) as u64)?.bytes().to_vec())
-            }
-        };
-        let start_tag = tag_bytes(2, b"<b>")?;
-        let stop_tag = tag_bytes(3, b"</b>")?;
-        let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
-        let rendered = with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
-            if c.hl.is_none() {
-                let mut hl = HighlightSet::default();
-                hl_populate(&mut hl, query.root.as_ref())?;
-                c.hl = Some(hl);
-            }
-            let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
-            let dbytes = doc.bytes();
-            let words = c.analyzer.tokens(dbytes)?;
-            let toks: Vec<_> = words.iter().map(|word| (word.term.as_slice(), word.start, word.end)).collect();
-            let rendered = c.hl.as_ref().map_or_else(
-                || dbytes.to_vec(),
-                |hl| {
-                    hl.render(dbytes, &toks, &start_tag, &stop_tag, |node_id, tb| {
-                        sift_query_leaf_match(&*(node_id as *const SiftQNode), tb)
-                    })
-                },
-            );
-            c.analyzer.reset();
-            Ok(rendered)
-        })?;
-        bm25a_cstring_to_text_try(&rendered, McxtRef::from_raw(ptr::null_mut())).map(Some)
-    }
+    let tag_bytes = |i: usize, def: &[u8]| -> Result<Vec<u8>, SiftError> {
+        if args.is_null(i) {
+            Ok(def.to_vec())
+        } else {
+            Ok(DetoastedText::from_datum(args.value::<i64>(i) as u64)?.bytes().to_vec())
+        }
+    };
+    let start_tag = tag_bytes(2, b"<b>")?;
+    let stop_tag = tag_bytes(3, b"</b>")?;
+    let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
+    let rendered = with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
+        if c.hl.is_none() {
+            let mut hl = HighlightSet::default();
+            hl_populate(&mut hl, unsafe { query.root.as_ref() })?;
+            c.hl = Some(hl);
+        }
+        let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
+        let dbytes = doc.bytes();
+        let words = c.analyzer.tokens(dbytes)?;
+        let toks: Vec<_> = words.iter().map(|word| (word.term.as_slice(), word.start, word.end)).collect();
+        let rendered = c.hl.as_ref().map_or_else(
+            || dbytes.to_vec(),
+            |hl| {
+                hl.render(dbytes, &toks, &start_tag, &stop_tag, |node_id, tb| unsafe {
+                    sift_query_leaf_match(&*(node_id as *const SiftQNode), tb)
+                })
+            },
+        );
+        c.analyzer.reset();
+        Ok(rendered)
+    })?;
+    bm25a_cstring_to_text_try(&rendered, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
 }
 struct QuietSubxactCtx<'a> {
     q_text: &'a [u8],
@@ -448,22 +443,22 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
     eq_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        sift_pg_base::ffi_guard!(err, {
-            let args = (*fcinfo).args();
-            let arg_type = args.arg_type(0)?;
-            if arg_type == 0 {
-                return Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator").hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.").into());
-            }
-            *eq_out = bm25a_key_equal_try(
-                arg_type,
-                args.collation(),
-                args.value::<i64>(0) as u64,
-                args.value::<i64>(1) as u64,
-            )?;
-            Ok(())
-        })
-    }
+    sift_pg_base::ffi_guard!(err, {
+        let args = unsafe { (*fcinfo).args() };
+        let arg_type = args.arg_type(0)?;
+        if arg_type == 0 {
+            return Err(PgError::new(
+                SqlState::FEATURE_NOT_SUPPORTED,
+                "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator",
+            )
+            .hint("Compare the column with =, or use INSERT ... ON CONFLICT on the UNIQUE index.")
+            .into());
+        }
+        let eq =
+            bm25a_key_equal_try(arg_type, args.collation(), args.value::<i64>(0) as u64, args.value::<i64>(1) as u64)?;
+        unsafe { *eq_out = eq };
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_score_only(
     fcinfo: *mut HostCallInfo,

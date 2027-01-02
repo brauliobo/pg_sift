@@ -186,85 +186,80 @@ pub fn sift_rs_r3_runs_open_readers<'a>(
     runs: &'a mut [&mut CSiftRun],
     budget: usize,
 ) -> Result<(&'a mut [CRunReader<'a>], bool, u64), SiftError> {
-    unsafe {
-        let nr = runs.len();
-        let nruns = nr as i32;
-        let rd = alloc_typed::<CRunReader<'_>>(None, nr.max(1), true, false)?.as_mut_ptr().cast::<CRunReader<'_>>();
-        let rd = crate::guard::opt_slice_mut(rd, nr);
-        let mut layout = None;
-        let mut compressed: *mut u8 = ptr::null_mut();
-        let mut frame_max = 0u32;
-        let mut scratch_len = 0;
-        let lz4_ok = pg_lz4_supported();
-        let (mut positions, mut ndocs) = (true, 0u64);
-        for (i, (r, run)) in rd.iter_mut().zip(runs.iter_mut()).enumerate() {
-            r.idx = i as i32;
-            r.khi = u64::MAX;
-            r.io.spool = Some(crate::runs::entry::run_open_read(run)?);
-            io_seek_phys_rs(&mut r.io, 0)?;
-            let mut used_lz4 = false;
-            if lz4_ok {
-                let mut magic = [0u8; 4];
-                let got = io_read_rs(&mut r.io, &mut magic)?;
-                if got == size_of::<u32>() && u32::from_ne_bytes(magic) == RUN_LZ4_MAGIC {
-                    let mut frame = [0u8; 4];
-                    io_read_exact_rs(&mut r.io, &mut frame)?;
-                    let frame = u32::from_ne_bytes(frame);
-                    if (frame as usize) < BLCKSZ || (frame as usize) > IO_BUF {
-                        return Err(SiftError::invariant("sift: invalid compressed build run frame size"));
-                    }
-                    r.io.lz4 = true;
-                    r.io.cap = frame as i32;
-                    r.io.buf = pg_alloc_res(None, frame as usize, true, false)?.as_mut_ptr().cast();
-                    if frame > frame_max {
-                        frame_max = frame;
-                        let bound = pg_lz4_bound(frame_max as i32).max(1) as usize;
-                        compressed = if compressed.is_null() {
-                            pg_alloc_res(None, bound, true, false)?.as_mut_ptr().cast()
-                        } else {
-                            let grown = repalloc_res(
-                                crate::guard::opt_slice_mut(compressed.cast(), scratch_len),
-                                bound,
-                                false,
-                            )?;
-                            grown[scratch_len..].fill(core::mem::MaybeUninit::new(0));
-                            grown.as_mut_ptr().cast()
-                        };
-                        scratch_len = bound;
-                    }
-                    r.io.cbuf = compressed;
-                    used_lz4 = true;
-                } else {
-                    io_seek_phys_rs(&mut r.io, 0)?;
-                }
-            }
-            if !used_lz4 {
-                r.io.cap = reader_buf(budget, nruns);
-                r.io.buf = pg_alloc_res(None, r.io.cap as usize, true, false)?.as_mut_ptr().cast();
-            }
-            r.dleft = io_get_varint_rs(&mut r.io)?;
-            r.haspos = io_get_varint_rs(&mut r.io)? != 0;
-            r.nf = io_get_varint_rs(&mut r.io)? as i32;
-            r.attr_layout = io_get_varint_rs(&mut r.io)? as u16;
-            let (attr_layout, nf) = *layout.get_or_insert((r.attr_layout, r.nf));
-            if r.attr_layout != attr_layout {
-                return Err(SiftError::invariant("sift: inconsistent captured attributes in build runs"));
-            }
-            if r.nf != nf {
-                return Err(SiftError::invariant("sift: runs with different field counts cannot merge"));
-            }
-            ndocs += r.dleft;
-            positions &= r.haspos;
-        }
+    let nr = runs.len();
+    let nruns = nr as i32;
+    let rd_ptr = alloc_typed::<CRunReader<'_>>(None, nr.max(1), true, false)?.as_mut_ptr().cast::<CRunReader<'_>>();
+    let rd = unsafe { crate::guard::opt_slice_mut(rd_ptr, nr) };
+    let mut layout = None;
+    let mut compressed: *mut u8 = ptr::null_mut();
+    let mut frame_max = 0u32;
+    let mut scratch_len = 0;
+    let lz4_ok = pg_lz4_supported();
+    let (mut positions, mut ndocs) = (true, 0u64);
+    for (i, (r, run)) in rd.iter_mut().zip(runs.iter_mut()).enumerate() {
+        r.idx = i as i32;
+        r.khi = u64::MAX;
+        r.io.spool = Some(crate::runs::entry::run_open_read(run)?);
+        io_seek_phys_rs(&mut r.io, 0)?;
+        let mut used_lz4 = false;
         if lz4_ok {
-            for r in rd.iter_mut() {
-                if r.io.lz4 {
-                    r.io.cbuf = compressed;
+            let mut magic = [0u8; 4];
+            let got = io_read_rs(&mut r.io, &mut magic)?;
+            if got == size_of::<u32>() && u32::from_ne_bytes(magic) == RUN_LZ4_MAGIC {
+                let mut frame = [0u8; 4];
+                io_read_exact_rs(&mut r.io, &mut frame)?;
+                let frame = u32::from_ne_bytes(frame);
+                if (frame as usize) < BLCKSZ || (frame as usize) > IO_BUF {
+                    return Err(SiftError::invariant("sift: invalid compressed build run frame size"));
                 }
+                r.io.lz4 = true;
+                r.io.cap = frame as i32;
+                r.io.buf = pg_alloc_res(None, frame as usize, true, false)?.as_mut_ptr().cast();
+                if frame > frame_max {
+                    frame_max = frame;
+                    let bound = pg_lz4_bound(frame_max as i32).max(1) as usize;
+                    compressed = if compressed.is_null() {
+                        pg_alloc_res(None, bound, true, false)?.as_mut_ptr().cast()
+                    } else {
+                        let old = unsafe { crate::guard::opt_slice_mut(compressed.cast(), scratch_len) };
+                        let grown = repalloc_res(old, bound, false)?;
+                        grown[scratch_len..].fill(core::mem::MaybeUninit::new(0));
+                        grown.as_mut_ptr().cast()
+                    };
+                    scratch_len = bound;
+                }
+                r.io.cbuf = compressed;
+                used_lz4 = true;
+            } else {
+                io_seek_phys_rs(&mut r.io, 0)?;
             }
         }
-        Ok((rd, positions, ndocs))
+        if !used_lz4 {
+            r.io.cap = reader_buf(budget, nruns);
+            r.io.buf = pg_alloc_res(None, r.io.cap as usize, true, false)?.as_mut_ptr().cast();
+        }
+        r.dleft = io_get_varint_rs(&mut r.io)?;
+        r.haspos = io_get_varint_rs(&mut r.io)? != 0;
+        r.nf = io_get_varint_rs(&mut r.io)? as i32;
+        r.attr_layout = io_get_varint_rs(&mut r.io)? as u16;
+        let (attr_layout, nf) = *layout.get_or_insert((r.attr_layout, r.nf));
+        if r.attr_layout != attr_layout {
+            return Err(SiftError::invariant("sift: inconsistent captured attributes in build runs"));
+        }
+        if r.nf != nf {
+            return Err(SiftError::invariant("sift: runs with different field counts cannot merge"));
+        }
+        ndocs += r.dleft;
+        positions &= r.haspos;
     }
+    if lz4_ok {
+        for r in rd.iter_mut() {
+            if r.io.lz4 {
+                r.io.cbuf = compressed;
+            }
+        }
+    }
+    Ok((rd, positions, ndocs))
 }
 
 #[cfg(feature = "host-pg")]

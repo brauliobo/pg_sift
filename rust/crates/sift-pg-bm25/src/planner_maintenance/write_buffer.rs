@@ -212,36 +212,33 @@ fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     Ok(!indexed)
 }
 fn begin_inserts<'a>(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<PgOwned<'a, InsertState>, SiftError> {
-    // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
-    unsafe {
-        let mut config = index_analyzer_config(call.index)?;
-        let cache = host::wbuf_cache(call.index)?;
-        let wide = pg_try(|| {
-            let mut hint = cache.get();
-            if !hint.has_bm25_64bit {
-                hint.bm25_64bit = sift_store_meta_has_flag(call.index, SIFT_META_BM25_64BIT);
-                hint.has_bm25_64bit = true;
-                cache.set(hint);
-            }
-            hint.bm25_64bit
-        })?;
-        let (layout, context) = (config.hash, McxtRef::from_raw(info.context));
-        config.set_prefix_len(0);
-        let state = context.own(InsertState {
-            analyzer: RsAnalyzer::open(config)?,
-            // SAFETY: PostgreSQL keeps the index open for the statement that owns `InsertState`.
-            keys: KeyColumns::open(&*call.index.as_ptr(), context)?,
-            prober: ptr::null_mut(),
-            layout,
-            stmt_docs: 0,
-            deferred_seals: 0,
-            fields: config.nfields,
-            pos_eligible: info.positions && !config.keyword && wide,
-            lengths: [0; _],
-        })?;
-        host::set_insert_cache(call.info, state.as_opaque());
-        Ok(state)
-    }
+    let mut config = index_analyzer_config(call.index)?;
+    let cache = host::wbuf_cache(call.index)?;
+    let wide = pg_try(|| {
+        let mut hint = cache.get();
+        if !hint.has_bm25_64bit {
+            hint.bm25_64bit = unsafe { sift_store_meta_has_flag(call.index, SIFT_META_BM25_64BIT) };
+            hint.has_bm25_64bit = true;
+            cache.set(hint);
+        }
+        hint.bm25_64bit
+    })?;
+    let (layout, context) = (config.hash, unsafe { McxtRef::from_raw(info.context) });
+    config.set_prefix_len(0);
+    let state = context.own(InsertState {
+        analyzer: RsAnalyzer::open(config)?,
+        // SAFETY: PostgreSQL keeps the index open for the statement that owns `InsertState`.
+        keys: KeyColumns::open(unsafe { &*call.index.as_ptr() }, context)?,
+        prober: ptr::null_mut(),
+        layout,
+        stmt_docs: 0,
+        deferred_seals: 0,
+        fields: config.nfields,
+        pos_eligible: info.positions && !config.keyword && wide,
+        lengths: [0; _],
+    })?;
+    host::set_insert_cache(call.info, state.as_opaque());
+    Ok(state)
 }
 /// The state of the inserts, or whether the row may be skipped.
 ///
@@ -352,50 +349,49 @@ pub(super) struct BlobStats {
 pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, SiftError> {
     let mut result: BlobStats = Default::default();
     pg_try(|| {
-        // SAFETY: walks posting blob in testing mode inside `SIFT_HOST_TRY`.
+        let (bytes, a, b, c, d) = crate::host::unwrap_or_raise(host::walk_args(call));
+        let len = bytes.len();
+        let mut info = SiftTermInfo::default();
+        info.flags = a as u8;
+        info.df = b as u32;
+        info.codec_len = c as u64;
+        info.nnib = d as u32;
+        info.post_len = len as u64;
+        let mcxt = unsafe { pg_mcxt_current() };
+        let mut eb = SiftErrBuf::default();
+        let (mut blob_raw, mut tf_raw) = (ptr::null_mut(), ptr::null_mut());
         unsafe {
-            let (bytes, a, b, c, d) = crate::host::unwrap_or_raise(host::walk_args(call));
-            let len = bytes.len();
-            let mut info = SiftTermInfo::default();
-            info.flags = a as u8;
-            info.df = b as u32;
-            info.codec_len = c as u64;
-            info.nnib = d as u32;
-            info.post_len = len as u64;
-            let mcxt = pg_mcxt_current();
-            let mut eb = SiftErrBuf::default();
-            let (mut blob_raw, mut tf_raw) = (ptr::null_mut(), ptr::null_mut());
             check_st(pg_alloc_aligned(mcxt, len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, true, &mut blob_raw, &mut eb), &eb);
             check_st(pg_alloc(mcxt, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false, &mut tf_raw, &mut eb), &eb);
-            if len > 0 {
-                sift_pg_base::guard::opt_slice_mut(blob_raw.cast::<u8>(), len).copy_from_slice(bytes);
-            }
-            let pc = sift_post_open_blob(
-                &info,
-                crate::guard::opt_slice(blob_raw.cast(), crate::posting_api::blob_len_checked(&info)),
-                mcxt.as_ref(),
-            );
-            let cur = sift_post_cursor(pc);
-            let tf = tf_raw.cast::<u8>();
-            let (mut posts, mut tfsum, mut grps) = (0u64, 0u64, 0u64);
-            let limit = u64::from(info.df).min(1u64 << 24);
-            while let Some(g) = crate::bitmap_api::cur_next(&mut *cur) {
-                let cnt = sift_grp_count(g);
-                grps += 1;
-                if cnt > SIFT_GRP_MAXTIDS as u64 || grps > limit {
-                    crate::dispatch::sift_codec_corrupt(c"cursor does not end".as_ptr());
-                }
-                crate::host::unwrap_or_raise(check_interrupts_err());
-                sift_post_group_tf(pc, tf);
-                for &v in sift_pg_base::guard::opt_slice(tf, cnt as usize) {
-                    tfsum += u64::from(v);
-                }
-                posts += cnt;
-            }
-
-            result.posts = posts;
-            result.total = tfsum;
         }
+        if len > 0 {
+            unsafe { sift_pg_base::guard::opt_slice_mut(blob_raw.cast::<u8>(), len) }.copy_from_slice(bytes);
+        }
+        let pc = sift_post_open_blob(
+            &info,
+            unsafe { crate::guard::opt_slice(blob_raw.cast(), crate::posting_api::blob_len_checked(&info)) },
+            unsafe { mcxt.as_ref() },
+        );
+        let cur = unsafe { &mut *sift_post_cursor(pc) };
+        let tf = tf_raw.cast::<u8>();
+        let (mut posts, mut tfsum, mut grps) = (0u64, 0u64, 0u64);
+        let limit = u64::from(info.df).min(1u64 << 24);
+        while let Some(g) = crate::bitmap_api::cur_next(cur) {
+            let cnt = sift_grp_count(g);
+            grps += 1;
+            if cnt > SIFT_GRP_MAXTIDS as u64 || grps > limit {
+                unsafe { crate::dispatch::sift_codec_corrupt(c"cursor does not end".as_ptr()) };
+            }
+            crate::host::unwrap_or_raise(check_interrupts_err());
+            unsafe { sift_post_group_tf(pc, tf) };
+            for &v in unsafe { sift_pg_base::guard::opt_slice(tf, cnt as usize) } {
+                tfsum += u64::from(v);
+            }
+            posts += cnt;
+        }
+
+        result.posts = posts;
+        result.total = tfsum;
     })?;
     Ok(result)
 }

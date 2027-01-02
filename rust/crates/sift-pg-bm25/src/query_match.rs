@@ -12,29 +12,27 @@ use sift_bm25::{
 use sift_host::SiftError;
 use std::collections::HashMap;
 pub(crate) fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
-    unsafe {
-        let ltext = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);
-        match u32_to_qkind(leaf.kind) {
-            QKind::Term => Ok(term == ltext),
-            QKind::Prefix => Ok(term.starts_with(ltext) || prefix_of_hashed_bytes(ltext, term)),
-            QKind::Wildcard => Ok(wild_match(ltext, term)),
-            QKind::Regex => regex_matches(leaf.re.cast::<sift_abi::HostRegex>().as_ref(), term),
-            QKind::Fuzzy => {
-                let hl = leaf.headlen.max(0) as usize;
-                let k = leaf.fuzzy.max(0) as usize;
-                if ltext.len().abs_diff(term.len()) > 4 * k
-                    || term.len() < hl
-                    || hl > ltext.len()
-                    || term[..hl] != ltext[..hl]
-                {
-                    return Ok(false);
-                }
-                let qw = opt_slice(leaf.tail, leaf.ntail.max(0) as usize);
-                let tw = code_points(&term[hl..], utf8);
-                Ok(lev_within_u32(qw, &tw, k))
+    let ltext = unsafe { opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize) };
+    match u32_to_qkind(leaf.kind) {
+        QKind::Term => Ok(term == ltext),
+        QKind::Prefix => Ok(term.starts_with(ltext) || prefix_of_hashed_bytes(ltext, term)),
+        QKind::Wildcard => Ok(wild_match(ltext, term)),
+        QKind::Regex => regex_matches(unsafe { leaf.re.cast::<sift_abi::HostRegex>().as_ref() }, term),
+        QKind::Fuzzy => {
+            let hl = leaf.headlen.max(0) as usize;
+            let k = leaf.fuzzy.max(0) as usize;
+            if ltext.len().abs_diff(term.len()) > 4 * k
+                || term.len() < hl
+                || hl > ltext.len()
+                || term[..hl] != ltext[..hl]
+            {
+                return Ok(false);
             }
-            _ => Err(SiftError::invariant(format!("sift: query node kind {} has no term matcher", leaf.kind))),
+            let qw = unsafe { opt_slice(leaf.tail, leaf.ntail.max(0) as usize) };
+            let tw = code_points(&term[hl..], utf8);
+            Ok(lev_within_u32(qw, &tw, k))
         }
+        _ => Err(SiftError::invariant(format!("sift: query node kind {} has no term matcher", leaf.kind))),
     }
 }
 pub fn sift_rs_query_leaf_match(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
@@ -116,62 +114,60 @@ impl RsDoc {
         leaf_match_inner(leaf, word, self.utf8)
     }
     fn eval_phrase(&mut self, n: &SiftQNode) -> bool {
-        unsafe {
-            if n.nterms <= 0 || n.terms.is_null() || n.termlens.is_null() {
-                return false;
-            }
-            let nt = n.nterms as usize;
-            let tptrs = opt_slice(n.terms, nt);
-            let tlens = opt_slice(n.termlens, nt);
-            let offs = if n.offs.is_null() { None } else { Some(opt_slice(n.offs, nt)) };
-            let term_at = |i: usize| -> &[u8] { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
-            let off_at = |i: usize| -> u32 { offs.map_or(i as u32, |o| o[i].max(0) as u32) };
-            self.ensure_grouped();
-            let Some(ref map) = self.grouped else {
+        if n.nterms <= 0 || n.terms.is_null() || n.termlens.is_null() {
+            return false;
+        }
+        let nt = n.nterms as usize;
+        let (tptrs, tlens, offs) = unsafe {
+            (opt_slice(n.terms, nt), opt_slice(n.termlens, nt), (!n.offs.is_null()).then(|| opt_slice(n.offs, nt)))
+        };
+        let term_at = |i: usize| -> &[u8] { unsafe { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) } };
+        let off_at = |i: usize| -> u32 { offs.map_or(i as u32, |o| o[i].max(0) as u32) };
+        self.ensure_grouped();
+        let Some(ref map) = self.grouped else {
+            return false;
+        };
+        let mut lists: Vec<&[usize]> = Vec::with_capacity(nt);
+        let mut anchor = 0usize;
+        for i in 0..nt {
+            let Some(v) = map.get(term_at(i)) else {
                 return false;
             };
-            let mut lists: Vec<&[usize]> = Vec::with_capacity(nt);
-            let mut anchor = 0usize;
-            for i in 0..nt {
-                let Some(v) = map.get(term_at(i)) else {
-                    return false;
-                };
-                if i == 0 || v.len() < lists[anchor].len() {
-                    anchor = i;
-                }
-                lists.push(v);
+            if i == 0 || v.len() < lists[anchor].len() {
+                anchor = i;
             }
-            let anchor_off = off_at(anchor);
-            for &tok_idx in lists[anchor] {
-                if n.field > 0 && self.toks[tok_idx].sec + 1 != n.field {
-                    continue;
-                }
-                let pos = self.toks[tok_idx].pos;
-                if pos < anchor_off {
-                    continue;
-                }
-                let start_pos = pos - anchor_off;
-                let mut ok = true;
-                for (i, list_i) in lists.iter().enumerate() {
-                    if i == anchor {
-                        continue;
-                    }
-                    let want = start_pos + off_at(i);
-                    let found = list_i.binary_search_by_key(&want, |&ti| self.toks[ti].pos).ok().is_some_and(|k| {
-                        let ti = list_i[k];
-                        n.field == 0 || self.toks[ti].sec + 1 == n.field
-                    });
-                    if !found {
-                        ok = false;
-                        break;
-                    }
-                }
-                if ok {
-                    return true;
-                }
-            }
-            false
+            lists.push(v);
         }
+        let anchor_off = off_at(anchor);
+        for &tok_idx in lists[anchor] {
+            if n.field > 0 && self.toks[tok_idx].sec + 1 != n.field {
+                continue;
+            }
+            let pos = self.toks[tok_idx].pos;
+            if pos < anchor_off {
+                continue;
+            }
+            let start_pos = pos - anchor_off;
+            let mut ok = true;
+            for (i, list_i) in lists.iter().enumerate() {
+                if i == anchor {
+                    continue;
+                }
+                let want = start_pos + off_at(i);
+                let found = list_i.binary_search_by_key(&want, |&ti| self.toks[ti].pos).ok().is_some_and(|k| {
+                    let ti = list_i[k];
+                    n.field == 0 || self.toks[ti].sec + 1 == n.field
+                });
+                if !found {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                return true;
+            }
+        }
+        false
     }
     fn eval_node(&mut self, n: &SiftQNode, max_term_bytes: usize) -> Result<bool, SiftError> {
         let kind = u32_to_qkind(n.kind);

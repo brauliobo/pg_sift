@@ -31,92 +31,93 @@ fn group_hash(keys: &[i64], nullmask: u8) -> u64 {
 }
 fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8) -> Result<(), SiftError> {
     let nk = gc.nkeys as usize;
-    unsafe {
-        if gc.ngroups == gc.cap {
-            let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
-            let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
-            let (ks, ns, cs) =
-                ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
-            if gc.cap == 0 {
-                gc.keys = pg_alloc_res(None, ks, false, false)?.as_mut_ptr().cast();
-                gc.nulls = pg_alloc_res(None, ns, false, false)?.as_mut_ptr().cast();
-                gc.counts = pg_alloc_res(None, cs, false, false)?.as_mut_ptr().cast();
-            } else {
-                gc.keys =
-                    repalloc_res(opt_slice_mut(gc.keys.cast(), gc.cap as usize * nk * size_of::<i64>()), ks, false)?
-                        .as_mut_ptr()
-                        .cast();
-                gc.nulls =
-                    repalloc_res(opt_slice_mut(gc.nulls.cast(), gc.cap as usize), ns, false)?.as_mut_ptr().cast();
-                gc.counts =
-                    repalloc_res(opt_slice_mut(gc.counts.cast(), gc.cap as usize * size_of::<i64>()), cs, false)?
-                        .as_mut_ptr()
-                        .cast();
-            }
-            let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?.as_mut_ptr().cast::<u32>();
-            let slots_sl = opt_slice_mut(slots, new_htcap as usize);
-            let ng = gc.ngroups as usize;
-            let keys_sl = opt_slice(gc.keys, ng * nk);
-            let nulls_sl = opt_slice(gc.nulls, ng);
-            let mask = new_htcap - 1;
-            for i in 0..ng {
-                let slice = &keys_sl[i * nk..(i + 1) * nk];
-                let mut h = (group_hash(slice, nulls_sl[i]) as u32) & mask;
-                while slots_sl[h as usize] != 0 {
-                    h = (h + 1) & mask;
-                }
-                slots_sl[h as usize] = (i + 1) as u32;
-            }
-            pg_pfree(gc.slots);
-            gc.slots = slots;
-            gc.cap = new_cap;
-            gc.htcap = new_htcap;
+    if gc.ngroups == gc.cap {
+        let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
+        let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
+        let (ks, ns, cs) =
+            ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
+        if gc.cap == 0 {
+            gc.keys = pg_alloc_res(None, ks, false, false)?.as_mut_ptr().cast();
+            gc.nulls = pg_alloc_res(None, ns, false, false)?.as_mut_ptr().cast();
+            gc.counts = pg_alloc_res(None, cs, false, false)?.as_mut_ptr().cast();
+        } else {
+            let (old_k, old_n, old_c) = unsafe {
+                (
+                    opt_slice_mut(gc.keys.cast(), gc.cap as usize * nk * size_of::<i64>()),
+                    opt_slice_mut(gc.nulls.cast(), gc.cap as usize),
+                    opt_slice_mut(gc.counts.cast(), gc.cap as usize * size_of::<i64>()),
+                )
+            };
+            gc.keys = repalloc_res(old_k, ks, false)?.as_mut_ptr().cast();
+            gc.nulls = repalloc_res(old_n, ns, false)?.as_mut_ptr().cast();
+            gc.counts = repalloc_res(old_c, cs, false)?.as_mut_ptr().cast();
         }
-        let cap_u = gc.cap as usize;
-        let slots_sl = opt_slice_mut(gc.slots, gc.htcap as usize);
-        let keys_sl = opt_slice_mut(gc.keys, cap_u * nk);
-        let nulls_sl = opt_slice_mut(gc.nulls, cap_u);
-        let counts_sl = opt_slice_mut(gc.counts, cap_u);
-        let mask = gc.htcap - 1;
-        let mut h = (group_hash(keys, nullmask) as u32) & mask;
-        while slots_sl[h as usize] != 0 {
-            let idx = (slots_sl[h as usize] - 1) as usize;
-            if nulls_sl[idx] == nullmask && &keys_sl[idx * nk..(idx + 1) * nk] == keys {
-                counts_sl[idx] += 1;
-                return Ok(());
+        let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?.as_mut_ptr().cast::<u32>();
+        let ng = gc.ngroups as usize;
+        let (slots_sl, keys_sl, nulls_sl) =
+            unsafe { (opt_slice_mut(slots, new_htcap as usize), opt_slice(gc.keys, ng * nk), opt_slice(gc.nulls, ng)) };
+        let mask = new_htcap - 1;
+        for i in 0..ng {
+            let slice = &keys_sl[i * nk..(i + 1) * nk];
+            let mut h = (group_hash(slice, nulls_sl[i]) as u32) & mask;
+            while slots_sl[h as usize] != 0 {
+                h = (h + 1) & mask;
             }
-            h = (h + 1) & mask;
+            slots_sl[h as usize] = (i + 1) as u32;
         }
-        let idx = gc.ngroups as usize;
-        gc.ngroups += 1;
-        keys_sl[idx * nk..(idx + 1) * nk].copy_from_slice(keys);
-        nulls_sl[idx] = nullmask;
-        counts_sl[idx] = 1;
-        slots_sl[h as usize] = (idx + 1) as u32;
+        unsafe { pg_pfree(gc.slots) };
+        gc.slots = slots;
+        gc.cap = new_cap;
+        gc.htcap = new_htcap;
     }
+    let cap_u = gc.cap as usize;
+    let (slots_sl, keys_sl, nulls_sl, counts_sl) = unsafe {
+        (
+            opt_slice_mut(gc.slots, gc.htcap as usize),
+            opt_slice_mut(gc.keys, cap_u * nk),
+            opt_slice_mut(gc.nulls, cap_u),
+            opt_slice_mut(gc.counts, cap_u),
+        )
+    };
+    let mask = gc.htcap - 1;
+    let mut h = (group_hash(keys, nullmask) as u32) & mask;
+    while slots_sl[h as usize] != 0 {
+        let idx = (slots_sl[h as usize] - 1) as usize;
+        if nulls_sl[idx] == nullmask && &keys_sl[idx * nk..(idx + 1) * nk] == keys {
+            counts_sl[idx] += 1;
+            return Ok(());
+        }
+        h = (h + 1) & mask;
+    }
+    let idx = gc.ngroups as usize;
+    gc.ngroups += 1;
+    keys_sl[idx * nk..(idx + 1) * nk].copy_from_slice(keys);
+    nulls_sl[idx] = nullmask;
+    counts_sl[idx] = 1;
+    slots_sl[h as usize] = (idx + 1) as u32;
     Ok(())
 }
 fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     if ab.norows || ab.row[pg].is_null() || slot >= ab.nslots[pg] {
         return (SIFT_AV_UNKNOWN, 0);
     }
-    unsafe {
-        let row = ab.row[pg];
-        if ab.width == c_int::from(SIFT_ATTR_RAW) {
-            let s = slot as usize;
+    let row = ab.row[pg];
+    if ab.width == c_int::from(SIFT_ATTR_RAW) {
+        let s = slot as usize;
+        return unsafe {
             let v = ptr::read_unaligned(row.add(s * 8).cast::<i64>());
-            return (*row.add((ab.nslots[pg] as usize) * 8 + s), v);
-        }
-        let bit = (slot as u64) * (ab.width as u64);
-        let raw = ptr::read_unaligned(row.add((bit >> 3) as usize).cast::<u64>());
-        let code = (raw >> (bit & 7)) & ((1u64 << (ab.width as u32)) - 1);
-        if code == 0 {
-            (SIFT_AV_NULL, 0)
-        } else if code == ab.unk {
-            (SIFT_AV_UNKNOWN, 0)
-        } else {
-            (0, (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
-        }
+            (*row.add((ab.nslots[pg] as usize) * 8 + s), v)
+        };
+    }
+    let bit = (slot as u64) * (ab.width as u64);
+    let raw = unsafe { ptr::read_unaligned(row.add((bit >> 3) as usize).cast::<u64>()) };
+    let code = (raw >> (bit & 7)) & ((1u64 << (ab.width as u32)) - 1);
+    if code == 0 {
+        (SIFT_AV_NULL, 0)
+    } else if code == ab.unk {
+        (SIFT_AV_UNKNOWN, 0)
+    } else {
+        (0, (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
     }
 }
 #[allow(clippy::too_many_arguments)]

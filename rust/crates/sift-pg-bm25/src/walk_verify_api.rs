@@ -18,51 +18,51 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_verify::{verify_live_legacy, verify_live2_page};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(super) fn verify_live(w: &mut Walk) {
+    let seg_ref = unsafe { &*w.seg };
+    let l = seg_live_of(seg_ref);
+    let nsb = l.nsb;
+    let h = seg_ref.header();
+    let dlen = (nsb as usize).div_ceil(8);
+    let llen = (h.ndocs as usize).div_ceil(8);
+    let mut lh = CSiftLiveHeaderData::default();
+    let lh_bytes = unsafe { opt_slice_mut((&raw mut lh).cast::<u8>(), size_of::<CSiftLiveHeaderData>()) };
+    crate::host::unwrap_or_raise(seg_live_copy(&l, 0, lh_bytes));
+    let verify = |dirty: &[u8], live: &[u8], flag| {
+        verify_live_legacy(nsb, h.live_npages, h.ndocs, lh.nsb, lh.ndead, dirty, live, flag)
+    };
+    if let Err((1, _)) = verify(&[], &[], false) {
+        walk_corrupt_fmt(
+            seg_ref,
+            format_args!("Liveness header lists {} SBs in {} pages, expected {nsb}.", lh.nsb, h.live_npages),
+        );
+    }
+    let d_raw = host_alloc_arr_checked::<u8>(None, dlen, false, false).as_mut_ptr().cast::<u8>();
+    let l_raw = host_alloc_arr_checked::<u8>(None, llen, false, false).as_mut_ptr().cast::<u8>();
+    crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, unsafe {
+        opt_slice_mut(d_raw, dlen)
+    }));
+    let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
+    crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, unsafe { opt_slice_mut(l_raw, llen) }));
+    let dirty_flag = (seg_ref.entry.flags & SIFT_SEG_DIRTY) != 0;
+    let checked = verify(unsafe { opt_slice(d_raw, dlen) }, unsafe { opt_slice(l_raw, llen) }, dirty_flag);
+    let (rc, live) = checked.err().unwrap_or_default();
     unsafe {
-        let seg = w.seg;
-        let seg_ref = &*seg;
-        let l = seg_live_of(seg_ref);
-        let nsb = l.nsb;
-        let h = seg_ref.header();
-        let dlen = (nsb as usize).div_ceil(8);
-        let llen = (h.ndocs as usize).div_ceil(8);
-        let mut lh = CSiftLiveHeaderData::default();
-        let lh_bytes = opt_slice_mut((&raw mut lh).cast::<u8>(), size_of::<CSiftLiveHeaderData>());
-        crate::host::unwrap_or_raise(seg_live_copy(&l, 0, lh_bytes));
-        let verify = |dirty: &[u8], live: &[u8], flag| {
-            verify_live_legacy(nsb, h.live_npages, h.ndocs, lh.nsb, lh.ndead, dirty, live, flag)
-        };
-        if let Err((1, _)) = verify(&[], &[], false) {
-            walk_corrupt_fmt(
-                &*seg,
-                format_args!("Liveness header lists {} SBs in {} pages, expected {nsb}.", lh.nsb, h.live_npages),
-            );
-        }
-        let d_raw = host_alloc_arr_checked::<u8>(None, dlen, false, false).as_mut_ptr().cast::<u8>();
-        let l_raw = host_alloc_arr_checked::<u8>(None, llen, false, false).as_mut_ptr().cast::<u8>();
-        let d_bytes = opt_slice_mut(d_raw, dlen);
-        crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, d_bytes));
-        let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
-        crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, opt_slice_mut(l_raw, llen)));
-        let dirty_flag = (seg_ref.entry.flags & SIFT_SEG_DIRTY) != 0;
-        let checked = verify(opt_slice(d_raw, dlen), opt_slice(l_raw, llen), dirty_flag);
-        let (rc, live) = checked.err().unwrap_or_default();
         pg_pfree(d_raw);
         pg_pfree(l_raw);
-        if rc == 2 {
-            walk_corrupt(&*seg, "Liveness bits are set past the last doc.");
-        }
-        if rc == 3 {
-            walk_corrupt_fmt(
-                &*seg,
-                format_args!(
-                    "{live} live and {} dead of {} docs (dirty flag {}).",
-                    lh.ndead,
-                    h.ndocs,
-                    c_int::from(dirty_flag)
-                ),
-            );
-        }
+    }
+    if rc == 2 {
+        walk_corrupt(seg_ref, "Liveness bits are set past the last doc.");
+    }
+    if rc == 3 {
+        walk_corrupt_fmt(
+            seg_ref,
+            format_args!(
+                "{live} live and {} dead of {} docs (dirty flag {}).",
+                lh.ndead,
+                h.ndocs,
+                c_int::from(dirty_flag)
+            ),
+        );
     }
 }
 pub(super) fn verify_live2(w: &mut Walk) {
@@ -178,37 +178,32 @@ pub(super) fn verify_live2(w: &mut Walk) {
     }
 }
 pub(super) fn verify_dead2(w: &mut Walk) {
-    unsafe {
-        let seg = w.seg;
-        let l = seg_live_of(&*seg);
-        let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
-        if h.tbl_ndead == h.ndead {
-            let nslots = h.nslots as usize;
-            let have = host_alloc_arr_checked::<u32>(None, nslots, false, false).as_mut_ptr().cast::<u32>();
+    let seg = unsafe { &mut *w.seg };
+    let l = seg_live_of(seg);
+    let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
+    if h.tbl_ndead == h.ndead {
+        let nslots = h.nslots as usize;
+        let have = host_alloc_arr_checked::<u32>(None, nslots, false, false).as_mut_ptr().cast::<u32>();
 
-            if w.nslots != h.nslots {
-                walk_corrupt_fmt(
-                    &*seg,
-                    format_args!("The dictionary has {} terms with a slot, the table {}.", w.nslots, h.nslots),
-                );
+        if w.nslots != h.nslots {
+            walk_corrupt_fmt(
+                seg,
+                format_args!("The dictionary has {} terms with a slot, the table {}.", w.nslots, h.nslots),
+            );
+        }
+        crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, unsafe { opt_slice_mut(have, nslots) }));
+        let counts = unsafe { opt_slice(have, nslots) };
+        let mut mismatch = None;
+        unwrap_or_raise(scan_dead_rs(seg, &h, |slot, count| {
+            let stored = counts[slot as usize];
+            if stored != count && mismatch.is_none() {
+                mismatch = Some((slot, stored, count));
             }
-            crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, opt_slice_mut(have, nslots)));
-            let counts = opt_slice(have, nslots);
-            let mut mismatch = None;
-            unwrap_or_raise(scan_dead_rs(&mut *seg, &h, |slot, count| {
-                let stored = counts[slot as usize];
-                if stored != count && mismatch.is_none() {
-                    mismatch = Some((slot, stored, count));
-                }
-                Ok(())
-            }));
-            pg_pfree(have);
-            if let Some((i, hv, wv)) = mismatch {
-                walk_corrupt_fmt(
-                    &*seg,
-                    format_args!("The table counts {hv} dead postings for slot {i}, the postings {wv}."),
-                );
-            }
+            Ok(())
+        }));
+        unsafe { pg_pfree(have) };
+        if let Some((i, hv, wv)) = mismatch {
+            walk_corrupt_fmt(seg, format_args!("The table counts {hv} dead postings for slot {i}, the postings {wv}."));
         }
     }
 }

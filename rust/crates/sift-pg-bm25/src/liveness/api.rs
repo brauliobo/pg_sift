@@ -75,80 +75,76 @@ pub(crate) fn seg_key_live_rs(s: &mut CSiftSegment, key: u64) -> Result<bool, Si
         && ((live[(off as usize) / 64] >> ((off as usize) % 64)) & 1) != 0)
 }
 pub(crate) fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo) -> Result<bool, SiftError> {
-    unsafe {
-        if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
-            return Ok(true);
-        }
-        if s.fmt >= SIFT_SEGFMT_LIVEROWS {
-            let mut t = *info;
-            seg_term_stats_rs(s, &mut t)?;
-            return Ok(t.ldf > 0);
-        }
-        let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift term live", true)?;
-        let pc = seg_post_open(s, &*info, Some(cx), false);
-        let cur = crate::posting_api::sift_post_cursor(pc);
-        let res = (|| -> Result<bool, SiftError> {
-            loop {
-                let Some(g) = cur_next(&mut *cur) else { return Ok(false) };
-                let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                if !seg_docs_rs(s, g.gid, &mut dc)? || !dc.dirty {
-                    return Ok(true);
-                }
-                let mut off = g.off;
-                for wd in 0..SIFT_PAGEMASK_WORDS {
-                    let mut m = g.pages[wd];
-                    while m != 0 {
-                        let bit = m.trailing_zeros() as usize;
-                        let mut mask = OffsetMask::default();
-                        let mut plive = OffsetMask::default();
-                        sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
-                        seg_page_live_rs(s, &dc, wd * 64 + bit, &mut plive)?;
-                        for k in 0..SIFT_OFFMASK_WORDS {
-                            if (mask[k] & plive[k]) != 0 {
-                                return Ok(true);
-                            }
+    if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
+        return Ok(true);
+    }
+    if s.fmt >= SIFT_SEGFMT_LIVEROWS {
+        let mut t = *info;
+        seg_term_stats_rs(s, &mut t)?;
+        return Ok(t.ldf > 0);
+    }
+    let cx = mcxt_create(unsafe { pg_mcxt_current().as_ref() }, c"sift term live", true)?;
+    let pc = seg_post_open(s, info, Some(cx), false);
+    let cur = unsafe { &mut *crate::posting_api::sift_post_cursor(pc) };
+    let res = (|| -> Result<bool, SiftError> {
+        loop {
+            let Some(g) = cur_next(cur) else { return Ok(false) };
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+            if !seg_docs_rs(s, g.gid, &mut dc)? || !dc.dirty {
+                return Ok(true);
+            }
+            let mut off = g.off;
+            for wd in 0..SIFT_PAGEMASK_WORDS {
+                let mut m = g.pages[wd];
+                while m != 0 {
+                    let bit = m.trailing_zeros() as usize;
+                    let mut mask = OffsetMask::default();
+                    let mut plive = OffsetMask::default();
+                    unsafe { sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize) };
+                    seg_page_live_rs(s, &dc, wd * 64 + bit, &mut plive)?;
+                    for k in 0..SIFT_OFFMASK_WORDS {
+                        if (mask[k] & plive[k]) != 0 {
+                            return Ok(true);
                         }
-                        off = off.add(g.w as usize);
-                        m &= m - 1;
                     }
+                    off = unsafe { off.add(g.w as usize) };
+                    m &= m - 1;
                 }
             }
-        })();
-        seg_sr_release(&mut s.sr);
-        pg_mcxt_delete(Some(cx));
-        res
-    }
+        }
+    })();
+    seg_sr_release(&mut s.sr);
+    pg_mcxt_delete(Some(cx));
+    res
 }
 pub(crate) fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<i64, SiftError> {
-    unsafe {
-        let blk = sift_key_block(key);
-        let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-        let off = (key & 0xFFFF) as i32 - 1;
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        let mut present = OffsetMask::default();
-        let mut live = OffsetMask::default();
-        let res = (|| -> Result<i64, SiftError> {
-            if off >= 0
-                && (off as usize) < SIFT_OFFMASK_WORDS * 64
-                && seg_docs_rs(s, sift_block_sb(blk), &mut dc)?
-                && ((dc.pagemask[page / 64] >> (page % 64)) & 1) != 0
-            {
-                seg_page_rs(s, &dc, page, Some(&mut present))?;
-                seg_page_live_rs(s, &dc, page, &mut live)?;
-                let uoff = off as usize;
-                if ((live[uoff / 64] >> (uoff % 64)) & 1) != 0 {
-                    let dm = docmap_rs(s)?;
-                    let mut rank = dc.rank_base + u64::from((*dm.ix).before[page]);
-                    for &pw in present.iter().take(uoff / 64) {
-                        rank += u64::from(pc64(pw));
-                    }
-                    rank += u64::from(pc64(present[uoff / 64] & ((1u64 << (uoff % 64)) - 1)));
-                    return Ok(rank as i64);
+    let blk = sift_key_block(key);
+    let page = (blk as usize) & (SIFT_SB_PAGES - 1);
+    let off = (key & 0xFFFF) as i32 - 1;
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    let mut present = OffsetMask::default();
+    let mut live = OffsetMask::default();
+    let res = (|| -> Result<i64, SiftError> {
+        if off >= 0
+            && (off as usize) < SIFT_OFFMASK_WORDS * 64
+            && seg_docs_rs(s, sift_block_sb(blk), &mut dc)?
+            && ((dc.pagemask[page / 64] >> (page % 64)) & 1) != 0
+        {
+            seg_page_rs(s, &dc, page, Some(&mut present))?;
+            seg_page_live_rs(s, &dc, page, &mut live)?;
+            let uoff = off as usize;
+            if ((live[uoff / 64] >> (uoff % 64)) & 1) != 0 {
+                let dm = docmap_rs(s)?;
+                let mut rank = dc.rank_base + u64::from(unsafe { (*dm.ix).before[page] });
+                for &pw in present.iter().take(uoff / 64) {
+                    rank += u64::from(pc64(pw));
                 }
+                rank += u64::from(pc64(present[uoff / 64] & ((1u64 << (uoff % 64)) - 1)));
+                return Ok(rank as i64);
             }
-            Ok(-1)
-        })();
-        seg_sr_release(&mut s.sr);
-        res
-    }
+        }
+        Ok(-1)
+    })();
+    seg_sr_release(&mut s.sr);
+    res
 }
