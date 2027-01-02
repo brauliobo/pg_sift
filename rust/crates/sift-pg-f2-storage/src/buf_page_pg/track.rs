@@ -17,6 +17,7 @@ use sift_host::SiftError;
 use sift_host::pg_consts::{SIFT_SKIP_WRITE, SUBXACT_EVENT_ABORT_SUB};
 use sift_pg_base::abi::shared_types::CSiftColSchema;
 use sift_pg_base::abi::sift_types::{CSiftCell, SiftColDef};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::guard;
 use sift_pg_core::sys::runtime::arena::{
     SIFT_ERR_CORRUPT, SIFT_ERR_INVALID_PARAM, SIFT_ERR_LIMIT, SIFT_ERR_UNSUPPORTED, sift_util_scope_get,
@@ -87,15 +88,14 @@ const fn trigger_fired_by_update(event: u32) -> bool {
 }
 
 #[inline]
-unsafe fn heap_tuple_header_is_heap_only(tup: pg::HeapTupleHeader) -> bool {
-    // SAFETY: caller guarantees `tup` is a live `HeapTupleHeader`.
-    unsafe { ((*tup).t_infomask2 & pg::HEAP_ONLY_TUPLE) != 0 }
+const fn heap_tuple_header_is_heap_only(tup: &pg::HeapTupleHeaderData) -> bool {
+    (tup.t_infomask2 & pg::HEAP_ONLY_TUPLE) != 0
 }
 
 #[inline]
-unsafe fn reset_expr_context(econtext: *mut pg::ExprContext) {
+fn reset_expr_context(econtext: &pg::ExprContext) {
     // SAFETY: mirrors PostgreSQL's `ResetExprContext` macro.
-    unsafe { pg::MemoryContextReset((*econtext).ecxt_per_tuple_memory) }
+    unsafe { pg::MemoryContextReset(econtext.ecxt_per_tuple_memory) }
 }
 
 #[inline]
@@ -128,7 +128,7 @@ fn catmemo_gen() -> u64 {
     next_gen + 1
 }
 
-unsafe extern "C" fn trk_xact_hook(_event: i32, _arg: *mut c_void) {
+extern "C" fn trk_xact_hook(_event: i32, _arg: *mut c_void) {
     let cb = TRK_XACT_CB.lock().ok().and_then(|g| *g);
     if let Some(cb) = cb {
         // SAFETY: invoking the registered xact cleanup callback on the backend thread.
@@ -136,7 +136,7 @@ unsafe extern "C" fn trk_xact_hook(_event: i32, _arg: *mut c_void) {
     }
 }
 
-unsafe extern "C" fn trk_subxact_hook(event: i32, sub: u32, _parent: u32, _arg: *mut c_void) {
+extern "C" fn trk_subxact_hook(event: i32, sub: u32, _parent: u32, _arg: *mut c_void) {
     if event == SUBXACT_EVENT_ABORT_SUB {
         let cb = TRK_SUBXACT_CB.lock().ok().and_then(|g| *g);
         if let Some(cb) = cb {
@@ -301,12 +301,16 @@ pub(crate) unsafe fn f2r_track_target(
                 sift_pg_col::am::index_api::sift_col_rel(idx).cast::<sift_pg_col::am::index_options::CSiftColRel>();
             let schema = &*(*col_rel).schema.cast::<CSiftColSchema<SiftColDef>>();
             let cols = schema.cols();
-            let indkey = (*(*pg_idx).rd_index).indkey.values.as_ptr();
-            for (k, &key_col) in f.key_cols().iter().enumerate() {
+            let indkey_vec = &(*(*pg_idx).rd_index).indkey;
+            let indkey = indkey_vec.values.as_slice(indkey_vec.dim1.max(0) as usize);
+            let key_cols = f.key_cols();
+            let ia_sl = opt_slice_mut(ia, key_cols.len());
+            let ha_sl = opt_slice_mut(ha, key_cols.len());
+            for (k, &key_col) in key_cols.iter().enumerate() {
                 let attno = cols[usize::from(key_col)].attno;
-                *ia.add(k) = attno;
-                let hat = *indkey.add((attno - 1) as usize);
-                *ha.add(k) = hat;
+                ia_sl[k] = attno;
+                let hat = indkey[(attno - 1) as usize];
+                ha_sl[k] = hat;
                 direct &= hat != 0;
             }
             (*out).direct = direct;
@@ -387,9 +391,11 @@ pub(crate) unsafe fn f2r_extract_key(
             if direct {
                 let nkey = (*f).nkey();
                 let descr = (*heap).rd_att;
+                let iatt_sl = opt_slice(iatt, nkey);
+                let hatt_sl = opt_slice(hatt, nkey);
                 for k in 0..nkey {
-                    let pos = (*iatt.add(k) - 1) as usize;
-                    values[pos] = pg::heap_getattr(tup, c_int::from(*hatt.add(k)), descr, &mut isnull[pos]) as u64;
+                    let pos = (iatt_sl[k] - 1) as usize;
+                    values[pos] = pg::heap_getattr(tup, c_int::from(hatt_sl[k]), descr, &mut isnull[pos]) as u64;
                 }
                 sift_f2_key_of(col_rel, f, cells.cast(), tid.cast(), values.as_ptr(), isnull.as_ptr(), key);
                 if !bounds.is_null() {
@@ -427,7 +433,7 @@ pub(crate) unsafe fn f2r_extract_key(
                     }
                 }
                 pg::ExecClearTuple(slot.cast());
-                reset_expr_context(ec);
+                reset_expr_context(&*ec);
             }
             (*out).has_bounds = !bounds.is_null() && (*bounds).flags != 0;
         }
@@ -591,7 +597,7 @@ pub(crate) unsafe fn f2r_chain_tid(
     unsafe {
         let td = &*td.cast::<pg::TriggerData>();
         let heap_only =
-            trigger_fired_by_update(td.tg_event) && heap_tuple_header_is_heap_only((*td.tg_newtuple).t_data);
+            trigger_fired_by_update(td.tg_event) && heap_tuple_header_is_heap_only(&*(*td.tg_newtuple).t_data);
         (*out).heap_only = heap_only;
         if !heap_only {
             let mut tid = (*td.tg_trigtuple).t_self;
@@ -599,7 +605,7 @@ pub(crate) unsafe fn f2r_chain_tid(
             let no_root = (&raw const sift_test_no_chain_root).read();
             #[cfg(not(feature = "testing"))]
             let no_root = false;
-            if heap_tuple_header_is_heap_only((*td.tg_trigtuple).t_data) && !no_root {
+            if heap_tuple_header_is_heap_only(&*(*td.tg_trigtuple).t_data) && !no_root {
                 let res = guard(|| {
                     sift_pg_col::am::connection_api::sift_chain_root(
                         roots.cast::<sift_pg_col::am::tramps::CChainRootsPrefix>().as_mut(),

@@ -1,19 +1,21 @@
 //! PostgreSQL relation/schema/row-building helpers ported from `postgres/buf/page/relops.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use sift_abi::col::{
-    SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+    SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 use sift_abi::ffi::{CItemPointerData, CSiftPartColIdentity};
+use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::handles::SiftColSchema;
 use sift_abi::{HostMemCtx, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::shared_types::CSiftColSchema;
 use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::am::index_options::CSiftColRel;
@@ -61,33 +63,27 @@ fn pack_tid(tid: &CItemPointerData) -> u64 {
     (u64::from(tid.block()) << 16) | u64::from(tid.ip_posid)
 }
 
+#[repr(C)]
+struct ColOptsKeyOrder {
+    _head: [u8; COL_OPTS_KO_N_OFF],
+    ko_n: c_int,
+    ko_name: [c_int; SIFT_KEY_ORDER_MAX],
+    ko_flags: [u8; SIFT_KEY_ORDER_MAX],
+}
+const _: () = assert!(
+    offset_of!(ColOptsKeyOrder, ko_n) == COL_OPTS_KO_N_OFF
+        && offset_of!(ColOptsKeyOrder, ko_name) == COL_OPTS_KO_NAME_OFF
+        && offset_of!(ColOptsKeyOrder, ko_flags) == COL_OPTS_KO_FLAGS_OFF
+);
+
 #[inline]
-unsafe fn varatt_is_compressed(datum: *const c_void) -> bool {
-    // SAFETY: little-endian PostgreSQL varlena header byte; compressed 4B header has low 2 bits == 0x02.
-    unsafe { (datum.cast::<u8>().read() & 0x03) == 0x02 }
-}
-
-unsafe fn col_def_has_kinds(d: &SiftColDef) -> bool {
-    // SAFETY: `d.path()` is null or a valid NUL-terminated C string.
-    let bytes = d.path_bytes();
-    d.store != SIFT_COLS_VAR && !bytes.is_empty() && d.lane == 0 && (d.flags & SIFT_COLD_DERIVED) == 0
-}
-
-unsafe fn col_def_is_present(d: &SiftColDef) -> bool {
-    // SAFETY: `d.path()` is null or a valid NUL-terminated C string.
-    let bytes = d.path_bytes();
-    bytes.len() > 8 && bytes.ends_with(b"#present")
-}
-
-unsafe fn fill_def_info(rel: *mut HostRel, d: &SiftColDef, out: &mut CColDefInfo) {
-    let typid = if !rel.is_null() && d.attno > 0 {
-        // SAFETY: `rel` is a valid open relation and `d.attno` is a 1-based attribute number.
-        unsafe {
-            let desc = (*rel.cast::<pg::RelationData>()).rd_att;
-            (*pg::TupleDescAttr(desc, (d.attno - 1) as usize)).atttypid
+fn fill_def_info(rel: Option<&pg::RelationData>, d: &SiftColDef, out: &mut CColDefInfo) {
+    let typid = match rel {
+        Some(pg_rel) if d.attno > 0 => {
+            // SAFETY: `pg_rel` is an open relation and `d.attno` is a 1-based attribute number.
+            unsafe { (*pg::TupleDescAttr(pg_rel.rd_att, (d.attno - 1) as usize)).atttypid }
         }
-    } else {
-        0
+        _ => 0,
     };
     *out = CColDefInfo {
         id: d.id,
@@ -100,23 +96,19 @@ unsafe fn fill_def_info(rel: *mut HostRel, d: &SiftColDef, out: &mut CColDefInfo
         scale: d.scale,
         lanes: d.lanes,
         lane: d.lane,
-        // SAFETY: `d.path` is null or a valid NUL-terminated C string.
-        has_kinds: unsafe { col_def_has_kinds(d) },
-        // SAFETY: `d.path` is null or a valid NUL-terminated C string.
-        is_present: unsafe { col_def_is_present(d) },
-        // SAFETY: `d.name` is null or a valid NUL-terminated C string.
+        has_kinds: super::col_def_has_kinds(d),
+        is_present: d.is_present(),
         name: d.name().map_or(ptr::null(), CStr::as_ptr),
-        // SAFETY: `d.path` is null or a valid NUL-terminated C string.
         path: d.path().map_or(ptr::null(), CStr::as_ptr),
         typid,
     };
 }
 
-unsafe extern "C" fn relops_xact_cb(event: i32, _arg: *mut c_void) {
+extern "C" fn relops_xact_cb(event: i32, _arg: *mut c_void) {
     sift_f2s3_relops_xact_cb_rs(event);
 }
 
-unsafe extern "C" fn relops_subxact_cb(event: i32, my_subid: u32, parent_subid: u32, _arg: *mut c_void) {
+extern "C" fn relops_subxact_cb(event: i32, my_subid: u32, parent_subid: u32, _arg: *mut c_void) {
     sift_f2s3_relops_subxact_cb_rs(event, my_subid, parent_subid);
 }
 
@@ -199,19 +191,17 @@ pub(crate) unsafe fn f2r_rename_hash(
             let cols = schema.cols();
             let ncols = cols.len();
             let defs_ptr = pg::palloc(ncols.max(1) * size_of::<SiftColDef>()).cast::<SiftColDef>();
-            if ncols > 0 {
-                sift_pg_base::guard::opt_slice_mut(defs_ptr, ncols).copy_from_slice(cols);
-            }
+            let defs = opt_slice_mut(defs_ptr, ncols);
+            defs.copy_from_slice(cols);
             let target_bytes = if target.is_null() { &[][..] } else { CStr::from_ptr(target).to_bytes() };
             let tolen = target_bytes.len();
-            for i in 0..ncols {
-                let d = &mut *defs_ptr.add(i);
+            for d in defs {
                 if d.attno == attno
                     && let Some(path_cstr) = d.path()
                 {
-                    let path_bytes = path_cstr.to_bytes();
-                    if path_bytes.len() >= tolen && &path_bytes[..tolen] == target_bytes {
-                        let new_path = pg::psprintf(c"%s%s".as_ptr(), source, path_cstr.as_ptr().add(tolen));
+                    let path_bytes = path_cstr.to_bytes_with_nul();
+                    if path_bytes.len() > tolen && &path_bytes[..tolen] == target_bytes {
+                        let new_path = pg::psprintf(c"%s%s".as_ptr(), source, path_bytes[tolen..].as_ptr());
                         d.set_path(NonNull::new(new_path));
                     }
                 }
@@ -280,7 +270,7 @@ pub(crate) unsafe fn f2r_reconcile(rel: *mut HostRel, before: usize, err: *mut S
 /// `def` and `info` must be valid pointers.
 pub(crate) unsafe fn f2r_def_info(def: *const c_void, info: *mut PgIndexInfo) {
     // SAFETY: caller guarantees `def` points to `SiftColDef` and `info` points to `CColDefInfo`.
-    unsafe { fill_def_info(ptr::null_mut(), &*def.cast::<SiftColDef>(), &mut *info.cast::<CColDefInfo>()) };
+    unsafe { fill_def_info(None, &*def.cast::<SiftColDef>(), &mut *info.cast::<CColDefInfo>()) };
 }
 
 /// # Safety
@@ -289,30 +279,27 @@ pub(crate) unsafe fn f2r_schema_def_info(schema: *const SiftColSchema, col: i32,
     // SAFETY: caller guarantees `schema` is valid and `col` is a valid column index.
     unsafe {
         let sc = &*schema.cast::<CSiftColSchema<SiftColDef>>();
-        fill_def_info(ptr::null_mut(), &sc.cols()[col as usize], &mut *info.cast::<CColDefInfo>());
+        fill_def_info(None, &sc.cols()[col as usize], &mut *info.cast::<CColDefInfo>());
     }
 }
 
-unsafe fn scope_key_supported(rel: *mut HostRel, def: &SiftColDef) -> bool {
-    // SAFETY: `def.path` is valid and `rel` is an open relation.
-    unsafe {
-        if !def.path_bytes().is_empty() || def.lanes > 1 || def.kind != SIFT_COLK_SCALAR {
-            return false;
-        }
-        if def.store == SIFT_COLS_INT {
-            return true;
-        }
-        if def.store != SIFT_COLS_STR
-            || def.lane != 0
-            || def.parent >= 0
-            || (def.flags & (SIFT_COLD_ASTEXT | SIFT_COLD_DERIVED | SIFT_COLD_LOSSY)) != 0
-        {
-            return false;
-        }
-        let desc = (*rel.cast::<pg::RelationData>()).rd_att;
-        let typid = (*pg::TupleDescAttr(desc, (def.attno - 1) as usize)).atttypid;
-        matches!(typid, pg::TEXTOID | pg::VARCHAROID | pg::UUIDOID)
+fn scope_key_supported(rel: &pg::RelationData, def: &SiftColDef) -> bool {
+    if !def.path_bytes().is_empty() || def.lanes > 1 || def.kind != SIFT_COLK_SCALAR {
+        return false;
     }
+    if def.store == SIFT_COLS_INT {
+        return true;
+    }
+    if def.store != SIFT_COLS_STR
+        || def.lane != 0
+        || def.parent >= 0
+        || (def.flags & (SIFT_COLD_ASTEXT | SIFT_COLD_DERIVED | SIFT_COLD_LOSSY)) != 0
+    {
+        return false;
+    }
+    // SAFETY: `rel` is an open relation and `def.attno` is a 1-based attribute number.
+    let typid = unsafe { (*pg::TupleDescAttr(rel.rd_att, (def.attno - 1) as usize)).atttypid };
+    matches!(typid, pg::TEXTOID | pg::VARCHAROID | pg::UUIDOID)
 }
 
 /// # Safety
@@ -330,14 +317,15 @@ pub(crate) unsafe fn f2r_scope_order(
             if col_rel.nscope > 0 {
                 let schema = &*col_rel.schema.cast::<CSiftColSchema<SiftColDef>>();
                 let defs = schema.cols();
-                let att = defs[col_rel.scope_leaf[0] as usize].attno;
-                let pg_rel = rel.cast::<pg::RelationData>();
-                let indkey = (*(*pg_rel).rd_index).indkey.values.as_ptr();
-                if *indkey.add((att - 1) as usize) > 0
-                    && *col_rel.nleaves.add(att as usize) > 0
-                    && scope_key_supported(rel, &defs[*col_rel.first.add(att as usize) as usize])
-                {
-                    let key = &defs[*col_rel.first.add(att as usize) as usize];
+                let att = defs[col_rel.scope_leaf[0] as usize].attno as usize;
+                let pg_rel = &*rel.cast::<pg::RelationData>();
+                let indkey_vec = &(*pg_rel.rd_index).indkey;
+                let indkey = indkey_vec.values.as_slice(indkey_vec.dim1.max(0) as usize);
+                let natts = col_rel.natts.max(0) as usize + 1;
+                let nleaves = opt_slice(col_rel.nleaves, natts);
+                let first = opt_slice(col_rel.first, natts);
+                if indkey[att - 1] > 0 && nleaves[att] > 0 && scope_key_supported(pg_rel, &defs[first[att] as usize]) {
+                    let key = &defs[first[att] as usize];
                     let tm =
                         sift_pg_col::scope::tramps::sift_scope_time_leaf(defs.as_ptr().cast(), col_rel.scope_first);
                     let name = pg::quote_identifier(key.name().map_or(ptr::null(), CStr::as_ptr));
@@ -429,17 +417,18 @@ pub(crate) unsafe fn f2r_build_rel(
                 } else {
                     -1
                 };
-                let ko_n = opts.add(COL_OPTS_KO_N_OFF).cast::<c_int>().read_unaligned();
-                ctx.ko_n = ko_n;
-                let flags_len = ctx.ko_flags.len();
-                ctx.ko_flags
-                    .copy_from_slice(sift_pg_base::guard::opt_slice(opts.add(COL_OPTS_KO_FLAGS_OFF), flags_len));
+                let ko = &*opts.cast::<ColOptsKeyOrder>();
+                ctx.ko_n = ko.ko_n;
+                ctx.ko_flags.copy_from_slice(&ko.ko_flags);
                 ctx.rel_name = (*(*pg_rel).rd_rel).relname.data.as_ptr();
                 ctx.skip_opt = sift_pg_col::am::tramps::sift_col_options_skip_index(rel.as_ref());
-                let ko_name_base = opts.add(COL_OPTS_KO_NAME_OFF).cast::<c_int>();
-                for k in 0..(ko_n.max(0) as usize).min(ctx.ko_names.len()) {
-                    let off_k = ko_name_base.add(k).read_unaligned() as isize;
-                    ctx.ko_names[k] = opts.offset(off_k).cast::<c_char>();
+                let opts_bytes = opt_slice(opts, pg::VARSIZE_ANY(opts.cast()));
+                for k in 0..(ko.ko_n.max(0) as usize).min(ctx.ko_names.len()) {
+                    ctx.ko_names[k] = usize::try_from(ko.ko_name[k])
+                        .ok()
+                        .and_then(|off| opts_bytes.get(off))
+                        .map_or(ptr::null(), ptr::from_ref)
+                        .cast();
                 }
                 let ts = sift_pg_col::am::tramps::sift_col_options_time_slice(rel.as_ref());
                 let mut kind_u32 = 0u32;
@@ -457,9 +446,13 @@ pub(crate) unsafe fn f2r_build_rel(
                 let n = schema_ncols.max(1) as usize;
                 let defs = pg::palloc(n * size_of::<CColDefInfo>()).cast::<CColDefInfo>();
                 let is_json = pg::palloc(n * size_of::<bool>()).cast::<bool>();
-                for (i, col) in schema.cols().iter().enumerate() {
-                    fill_def_info(rel, col, &mut *defs.add(i));
-                    *is_json.add(i) = *(*r).json.add(col.attno as usize);
+                let json_flags = opt_slice((*r).json, (*r).natts.max(0) as usize + 1);
+                let defs_sl = opt_slice_mut(defs, n);
+                let is_json_sl = opt_slice_mut(is_json, n);
+                let pg_rel_ref = &*pg_rel;
+                for ((dst_def, dst_json), col) in defs_sl.iter_mut().zip(is_json_sl.iter_mut()).zip(schema.cols()) {
+                    fill_def_info(Some(pg_rel_ref), col, dst_def);
+                    *dst_json = json_flags[col.attno as usize];
                 }
                 (*out).defs = defs.cast();
                 (*out).is_json = is_json;
@@ -519,20 +512,19 @@ pub(crate) unsafe fn f2r_key_values(
             let f_rel = &*f.cast::<CSiftF2Rel>();
             let schema = &*col_rel.schema.cast::<CSiftColSchema<SiftColDef>>();
             let cols = schema.cols();
-            let vals = vals.cast::<SiftColValue>();
-            for (k, &key_col) in f_rel.key_cols().iter().enumerate() {
+            let key_cols = f_rel.key_cols();
+            let vals_sl = opt_slice_mut(vals.cast::<SiftColValue>(), key_cols.len());
+            let natts = col_rel.natts.max(0) as usize;
+            let isnull_sl = opt_slice(isnull, natts);
+            let values_sl = opt_slice(values, natts);
+            let names_sl = opt_slice(col_rel.name, natts + 1);
+            for (dst, &key_col) in vals_sl.iter_mut().zip(key_cols) {
                 let d = &cols[usize::from(key_col)];
                 let att = d.attno as usize;
-                let mut v = SiftColValue::new_zeroed();
-                v.isnull = *isnull.add(att - 1);
-                vals.add(k).write(v);
-                if !(*vals.add(k)).isnull {
-                    (crate::host::bindings().root.sift_col_datum_values)(
-                        d,
-                        *values.add(att - 1),
-                        *col_rel.name.add(att),
-                        vals.add(k),
-                    );
+                *dst = SiftColValue::new_zeroed();
+                dst.isnull = isnull_sl[att - 1];
+                if !dst.isnull {
+                    (crate::host::bindings().root.sift_col_datum_values)(d, values_sl[att - 1], names_sl[att], dst);
                 }
             }
             *out = pack_tid(&*tid.cast::<CItemPointerData>());
@@ -564,7 +556,9 @@ pub(crate) unsafe fn f2r_root_key(
             let doc = if !cached.is_null() {
                 cached.cast::<pg::Jsonb>()
             } else {
-                pg::pg_detoast_datum((*values.add(att as usize)) as *mut pg::varlena).cast::<pg::Jsonb>()
+                let idx = att as usize;
+                let raw = opt_slice(values, idx + 1)[idx];
+                pg::pg_detoast_datum(raw as *mut pg::varlena).cast::<pg::Jsonb>()
             };
             let mut jk = pg::JsonbValue {
                 type_: pg::jbvType(JBV_STRING),
@@ -629,17 +623,20 @@ pub(crate) unsafe fn f2r_make_row(
             };
             #[cfg(not(feature = "testing"))]
             let _ = (f, writing);
+            let src_vals = opt_slice(values, natts);
+            let src_null = opt_slice(isnull, natts);
+            let det_vals = opt_slice_mut(detoasted, natts);
             for a in 0..natts {
-                let v = *values.add(a);
-                *detoasted.add(a) = v;
-                if !*isnull.add(a) && (*pg::TupleDescAttr(desc, a)).attlen == -1 {
+                let v = src_vals[a];
+                det_vals[a] = v;
+                if !src_null[a] && (*pg::TupleDescAttr(desc, a)).attlen == -1 {
                     let vp = v as *const c_void;
-                    if pg::VARATT_IS_EXTERNAL(vp) || varatt_is_compressed(vp) {
+                    if pg::VARATT_IS_EXTERNAL(vp) || (*vp.cast::<u8>() & 0x03) == 0x02 {
                         #[cfg(feature = "testing")]
                         if writing && !key_att[a] {
                             det += 1;
                         }
-                        *detoasted.add(a) = pg::pg_detoast_datum(v as *mut pg::varlena) as usize;
+                        det_vals[a] = pg::pg_detoast_datum(v as *mut pg::varlena) as usize;
                     }
                 }
             }
@@ -653,13 +650,16 @@ pub(crate) unsafe fn f2r_make_row(
             let col_rel = sift_pg_col::am::index_api::sift_col_rel(rel).cast::<CSiftColRel>();
             sift_col_make_row(col_rel, tid.cast(), detoasted, isnull, &mut row, rowcxt);
             let r_ref = &*sift_pg_col::am::index_api::sift_col_rel(rel).cast::<CSiftColRel>();
-            let r_natts = r_ref.natts as usize;
+            let r_natts = r_ref.natts.max(0) as usize;
+            let r_json = opt_slice(r_ref.json, r_natts + 1);
+            let r_attlen = opt_slice(r_ref.attlen, r_natts + 1);
+            let r_first = opt_slice(r_ref.first, r_natts + 1);
+            let row_vals = opt_slice_mut(row.val, row.ncols.max(0) as usize);
             for a in 1..=r_natts {
-                if !*r_ref.json.add(a) && !*isnull.add(a - 1) && *r_ref.attlen.add(a) == -1 {
-                    let first_a = *r_ref.first.add(a) as usize;
-                    let v = &mut *row.val.add(first_a);
+                if !r_json[a] && !src_null[a - 1] && r_attlen[a] == -1 {
+                    let v = &mut row_vals[r_first[a] as usize];
                     if v.overflow {
-                        let ptr = (*detoasted.add(a - 1)) as *const c_void;
+                        let ptr = det_vals[a - 1] as *const c_void;
                         v.xp = ptr.cast();
                         v.xplen = pg::VARSIZE_ANY(ptr) as u32;
                     }
@@ -720,27 +720,29 @@ pub(crate) unsafe fn f2r_time_value(
         unsafe {
             let r = &*sift_pg_col::am::index_api::sift_col_rel(rel).cast::<CSiftColRel>();
             let schema = &*r.schema.cast::<CSiftColSchema<SiftColDef>>();
+            let r_json = opt_slice(r.json, r.natts.max(0) as usize + 1);
             let mut attno = 0i16;
             if col >= 0 && (col as usize) < schema.ncols() {
                 let a = schema.cols()[col as usize].attno;
-                if a > 0 && !*r.json.add(a as usize) {
+                if a > 0 && !r_json[a as usize] {
                     attno = a;
                 }
             }
             if attno > 0 {
+                let att_idx = (attno - 1) as usize;
                 let mut dv = 0usize;
                 let mut dn = false;
                 if from_tuple {
-                    let ha =
-                        *(*(*rel.cast::<pg::RelationData>()).rd_index).indkey.values.as_ptr().add((attno - 1) as usize);
+                    let indkey_vec = &(*(*rel.cast::<pg::RelationData>()).rd_index).indkey;
+                    let ha = indkey_vec.values.as_slice(indkey_vec.dim1.max(0) as usize)[att_idx];
                     (*out).expression = ha == 0;
                     if !(*out).expression {
                         let descr = (*heap.cast::<pg::RelationData>()).rd_att;
                         dv = pg::heap_getattr(tup, c_int::from(ha), descr, &mut dn) as usize;
                     }
                 } else {
-                    dn = *isnull.add((attno - 1) as usize);
-                    dv = *values.add((attno - 1) as usize);
+                    dn = opt_slice(isnull, att_idx + 1)[att_idx];
+                    dv = opt_slice(values, att_idx + 1)[att_idx];
                 }
                 if !(*out).expression {
                     let val = val.cast::<SiftColValue>();
@@ -750,10 +752,11 @@ pub(crate) unsafe fn f2r_time_value(
                     if !dn {
                         let r2 = &*sift_pg_col::am::index_api::sift_col_rel(rel).cast::<CSiftColRel>();
                         let sc2 = &*r2.schema.cast::<CSiftColSchema<SiftColDef>>();
+                        let names = opt_slice(r2.name, r2.natts.max(0) as usize + 1);
                         (crate::host::bindings().root.sift_col_datum_values)(
                             &sc2.cols()[col as usize],
                             dv,
-                            *r2.name.add(attno as usize),
+                            names[attno as usize],
                             val,
                         );
                     }

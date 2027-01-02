@@ -1,6 +1,7 @@
 //! PostgreSQL build, L0, and stage helpers ported from `postgres/buf/store/build.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
 use core::ptr::{self, NonNull};
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
@@ -13,6 +14,8 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, PgIndexInfo, SiftErrBuf, SiftStatu
 use sift_f2_l0::l0_wire::SIFT_L0_SHARD_ABS_MAX;
 use sift_f2_wire::abi_consts::storage::SIFT_L0_TABLE_HOT_OFF;
 use sift_host::SiftError;
+use sift_host::pg_consts::SIFT_PART_LOCK_STRIPES;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{guard, pg_entry};
 use sift_pg_sys::pg;
 
@@ -27,12 +30,39 @@ const CACHE_LINE_BYTES: usize = pg::PG_CACHE_LINE_SIZE as usize;
 const SIFT_L0_HOT_SLOTS: usize = 2048;
 const SIFT_L0_HOT_SLABS_OFF: usize = 128;
 const SIFT_L0_TABLE_SIZE: usize = SIFT_L0_TABLE_HOT_OFF + SIFT_L0_HOT_SLABS_OFF + SIFT_L0_HOT_SLOTS * CACHE_LINE_BYTES;
-const SIFT_COMB_QUEUE_STREAK_OFF: usize = 24;
-const SIFT_COMB_QUEUE_EPOCH_OFF: usize = 28;
 const TABLE_NAME: &CStr = c"sift_l0_gc";
 const TRANCHE_NAME: &CStr = c"sift_l0_claim";
 #[cfg(feature = "testing")]
 const SIFT_TEST_PHASE_COL_TAIL: c_int = 4;
+
+#[repr(C)]
+struct L0TableLayout {
+    gc: [u8; SIFT_L0_TABLE_HOT_OFF],
+    hot: pg::LWLock,
+}
+const _: () = assert!(offset_of!(L0TableLayout, hot) == SIFT_L0_TABLE_HOT_OFF);
+
+#[repr(C)]
+struct CombQueueStripe {
+    _head: [u8; 24],
+    streak: AtomicU32,
+    epoch: AtomicU32,
+    _tail: [u8; SIFT_COMB_QUEUE_SIZE - 32],
+}
+const _: () = assert!(
+    size_of::<CombQueueStripe>() == SIFT_COMB_QUEUE_SIZE
+        && offset_of!(CombQueueStripe, streak) == 24
+        && offset_of!(CombQueueStripe, epoch) == 28
+);
+
+#[cfg(feature = "testing")]
+#[repr(C)]
+struct StageStatsLayout {
+    _before: [AtomicU64; 13],
+    stream_parts_written: AtomicU64,
+}
+#[cfg(feature = "testing")]
+const _: () = assert!(offset_of!(StageStatsLayout, stream_parts_written) == 13 * size_of::<AtomicU64>());
 
 static BL_HOT_TABLE: AtomicPtr<SiftL0HotTable> = AtomicPtr::new(ptr::null_mut());
 
@@ -134,33 +164,33 @@ pub(crate) unsafe fn sift_f2_progress_row(t: *mut CSiftF2RowTicker) {
 
 #[cfg(feature = "testing")]
 #[inline]
-unsafe fn pgstat_rel_blocks_fetched(rel: pg::Relation) -> u64 {
-    // SAFETY: `PgStat_TableStatus.counts.blocks_fetched` is at byte offset 112 across PG 17, 18, and 19.
+fn pgstat_rel_blocks_fetched(rel: &pg::RelationData) -> u64 {
+    // SAFETY: `pgstat_assoc_relation` populates `rel.pgstat_info` for `rel` when enabled.
     unsafe {
-        if (*rel).pgstat_info.is_null() {
-            if !(*rel).pgstat_enabled {
+        if rel.pgstat_info.is_null() {
+            if !rel.pgstat_enabled {
                 return 0;
             }
-            pg::pgstat_assoc_relation(rel);
+            pg::pgstat_assoc_relation(ptr::from_ref(rel).cast_mut());
         }
-        let info = (*rel).pgstat_info;
-        if info.is_null() { 0 } else { info.cast::<u8>().add(112).cast::<i64>().read_unaligned() as u64 }
+        rel.pgstat_info.as_ref().map_or(0, |info| info.counts.blocks_fetched as u64)
     }
 }
 
-unsafe extern "C" fn bl_hot_exit_cb(_code: i32, _arg: usize) {
+extern "C" fn bl_hot_exit_cb(_code: i32, _arg: usize) {
     sift_r3_l0_hot_release_held_on_exit();
 }
 
-unsafe extern "C" fn bl_table_init(raw: *mut c_void, _arg: *mut c_void) {
+extern "C" fn bl_table_init(raw: *mut c_void, _arg: *mut c_void) {
     let aligned = (raw.addr() + (CACHE_LINE_BYTES - 1)) & !(CACHE_LINE_BYTES - 1);
     let base = raw.with_addr(aligned).cast::<u8>();
     // SAFETY: DSM allocator provided `SIFT_L0_TABLE_SIZE + CACHE_LINE_BYTES` bytes exclusively for initialization.
     unsafe {
         base.write_bytes(0, SIFT_L0_TABLE_SIZE);
-        sift_l0_gc_init(&mut *base.cast::<SiftL0GroupCommit>());
+        let tbl = &mut *base.cast::<L0TableLayout>();
+        sift_l0_gc_init(&mut *(&raw mut tbl.gc).cast::<SiftL0GroupCommit>());
         let tranche = sift_pg_base::pg::externs::sift_pg_tranche_new(TRANCHE_NAME.as_ptr());
-        sift_l0_hot_init(&mut *base.add(SIFT_L0_TABLE_HOT_OFF).cast::<SiftL0HotTable>(), tranche);
+        sift_l0_hot_init(&mut *(&raw mut tbl.hot).cast::<SiftL0HotTable>(), tranche);
     }
 }
 
@@ -326,7 +356,7 @@ pub(crate) fn hot_table() -> Result<Option<NonNull<SiftL0HotTable>>, SiftError> 
         // SAFETY: registers exit callback and LWLock tranche for the attached L0 table.
         unsafe {
             (crate::host::bindings().crt.sift_shm_register_before_exit)(bl_hot_exit_cb, 0);
-            let tranche = (*table.cast::<u8>().add(SIFT_L0_TABLE_HOT_OFF).cast::<pg::LWLock>()).tranche;
+            let tranche = (*table.cast::<L0TableLayout>()).hot.tranche;
             sift_pg_base::pg::externs::sift_pg_tranche_register(c_int::from(tranche), TRANCHE_NAME.as_ptr());
         }
     })?;
@@ -336,17 +366,14 @@ pub(crate) fn hot_table() -> Result<Option<NonNull<SiftL0HotTable>>, SiftError> 
 
 pub(crate) fn part_queue(rel: &HostRel, part_id: u64) -> Result<(&'static AtomicU32, &'static AtomicU32), SiftError> {
     let (streak, epochs) = guard(|| {
-        // SAFETY: `rel` is an open relation and `sift_part_stripes` returns the static shared-memory stripe array.
+        // SAFETY: `rel` is an open relation and `sift_part_stripes` returns the static `SIFT_PART_LOCK_STRIPES` array.
         unsafe {
             let pg_rel = rel.as_ptr().cast::<pg::RelationData>();
             let loc = (&raw const (*pg_rel).rd_locator).cast::<sift_abi::ffi::CRelFileLocator>();
             let stripe = (crate::host::bindings().crt.sift_part_shard_stripe)(loc, part_id, 0) as usize;
-            let stripes = (crate::host::bindings().crt.sift_part_stripes)().cast::<u8>();
-            let queue = stripes.add(stripe * SIFT_COMB_QUEUE_SIZE);
-            (
-                &*queue.add(SIFT_COMB_QUEUE_STREAK_OFF).cast::<AtomicU32>(),
-                &*queue.add(SIFT_COMB_QUEUE_EPOCH_OFF).cast::<AtomicU32>(),
-            )
+            let stripes = (crate::host::bindings().crt.sift_part_stripes)().cast::<CombQueueStripe>();
+            let queue = &opt_slice(stripes, SIFT_PART_LOCK_STRIPES)[stripe];
+            (&queue.streak, &queue.epoch)
         }
     })?;
     Ok((streak, epochs))
@@ -420,7 +447,7 @@ pub(crate) unsafe fn sift_bl_val_heap_blocks(heap: *mut HostRel, out: *mut u64, 
     #[cfg(feature = "testing")]
     let res = guard(|| {
         // SAFETY: `heap` is a live open relation.
-        unsafe { *out = pgstat_rel_blocks_fetched(heap.cast()) };
+        unsafe { *out = pgstat_rel_blocks_fetched(&*heap.cast::<pg::RelationData>()) };
     })
     .map_err(SiftError::from);
     #[cfg(not(feature = "testing"))]
@@ -524,11 +551,10 @@ pub(crate) unsafe fn sift_bl_stage_stats_set_cur(stats: *mut SiftAggScanStats) {
 pub(crate) unsafe fn sift_bl_count_stream_part(err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]
     {
-        // SAFETY: `stream_parts_written` is field index 13 (u64 atomic) in `SiftF2StageStats`.
+        // SAFETY: `sift_f2_stage_stats_cur` is null or points to a live `SiftF2StageStats`.
         unsafe {
-            let cur = sift_f2_stage_stats_cur.load(Ordering::Relaxed).cast::<AtomicU64>();
-            if !cur.is_null() {
-                (*cur.add(13)).fetch_add(1, Ordering::Relaxed);
+            if let Some(cur) = sift_f2_stage_stats_cur.load(Ordering::Relaxed).cast::<StageStatsLayout>().as_ref() {
+                cur.stream_parts_written.fetch_add(1, Ordering::Relaxed);
             }
         }
     }

@@ -1,7 +1,7 @@
 //! PostgreSQL pin-window, metadata lock, and plan-cache helpers ported from `postgres/buf/page/pin.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::AtomicBool;
@@ -11,7 +11,6 @@ use std::sync::OnceLock;
 
 #[cfg(feature = "testing")]
 use sift_abi::HostCallInfo;
-use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLS_VAR};
 use sift_abi::ffi::CSiftColDef;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::handles::{
@@ -82,9 +81,9 @@ const SIFT_BUF_LOCK_SHARE: c_int = 1;
 const SIFT_BUF_LOCK_EXCLUSIVE: c_int = 2;
 const SIFT_PAGE_DATA_OFF: usize = 24;
 const SIFT_COL_META_SIZE: usize = 432;
-const SIFT_COL_META_STRUCT_SIZE_OFF: usize = 10;
-const SIFT_COL_META_SCHEMA_HASH_OFF: usize = 32;
-const SIFT_COL_META_MANIFEST_VER_OFF: usize = 56;
+const META_STRUCT_SIZE_OFF: usize = SIFT_PAGE_DATA_OFF + 10;
+const META_SCHEMA_HASH_OFF: usize = SIFT_PAGE_DATA_OFF + 32;
+const META_MANIFEST_VER_OFF: usize = SIFT_PAGE_DATA_OFF + 56;
 const SIFT_CACHE_CLS_PLAN: usize = 0;
 const SIFT_CACHE_CLS_COUNT: usize = 4;
 const SIFT_STAT_LEAF_DIR_READ: usize = 24;
@@ -101,25 +100,52 @@ const SIFT_STEP_SCOPE_MAP_COMPARE: usize = 4;
 #[cfg(feature = "testing")]
 const SIFT_STEP_UNIQUE_WARM_FP_PART: usize = 6;
 
-const F2SCAN_SINK_OFF: usize = 8;
-const F2SCAN_PART_SINK_OFF: usize = 24;
-const F2SCAN_PART_OFF: usize = 80;
-const F2SCAN_CANDS_OFF: usize = 88;
-const F2SCAN_TIDS_UNNEEDED_OFF: usize = 96;
-const F2SCAN_SINK_MAYBE_OFF: usize = 116;
-const F2SCAN_CALLER_CX_OFF: usize = 144;
-const F2SCAN_PREDS_OFF: usize = 152;
-const F2SCAN_NPREDS_OFF: usize = 168;
-const F2SCAN_CF_OK_OFF: usize = 2400;
-const F2SCAN_BRIDGE_OFF: usize = 3856;
-const F2SCAN_HEAP_DECIDE_OFF: usize = 3941;
-const F2SCAN_SURVEY_OFF: usize = 3942;
-const F2SCAN_PINWIN_OFF: usize = 5432;
-const F2SCAN_PRELOADED_OFF: usize = 5440;
-
-const PART_PIN_PART_OFF: usize = 160;
-const PART_PIN_GDIR_OFF: usize = 480;
-const PART_PIN_COL_MAP_OFF: usize = 512;
+#[repr(C)]
+struct F2ScanView {
+    _p0: [u8; 8],
+    sink: *const c_void,
+    _p1: [u8; 8],
+    part_sink: *const c_void,
+    _p2: [u8; 48],
+    part: *const c_void,
+    cands: *const c_void,
+    tids_unneeded: bool,
+    _p3: [u8; 19],
+    sink_maybe: bool,
+    _p4: [u8; 27],
+    caller_cx: *mut HostMemCtx,
+    preds: *const CColPred,
+    _p5: [u8; 8],
+    npreds: c_int,
+    _p6: [u8; 2228],
+    cf_ok: *const bool,
+    _p7: [u8; 1448],
+    bridge: *const c_void,
+    _p8: [u8; 77],
+    heap_decide: bool,
+    survey: bool,
+    _p9: [u8; 1489],
+    pinwin: *mut c_void,
+    preloaded: *const CPinReplayGranule,
+}
+const _: () = assert!(
+    size_of::<F2ScanView>() == 5448
+        && offset_of!(F2ScanView, sink) == 8
+        && offset_of!(F2ScanView, part_sink) == 24
+        && offset_of!(F2ScanView, part) == 80
+        && offset_of!(F2ScanView, cands) == 88
+        && offset_of!(F2ScanView, tids_unneeded) == 96
+        && offset_of!(F2ScanView, sink_maybe) == 116
+        && offset_of!(F2ScanView, caller_cx) == 144
+        && offset_of!(F2ScanView, preds) == 152
+        && offset_of!(F2ScanView, npreds) == 168
+        && offset_of!(F2ScanView, cf_ok) == 2400
+        && offset_of!(F2ScanView, bridge) == 3856
+        && offset_of!(F2ScanView, heap_decide) == 3941
+        && offset_of!(F2ScanView, survey) == 3942
+        && offset_of!(F2ScanView, pinwin) == 5432
+        && offset_of!(F2ScanView, preloaded) == 5440
+);
 
 #[repr(C)]
 struct CScanCacheStats {
@@ -254,33 +280,33 @@ const fn am_is_derived(am: c_int) -> bool {
     matches!(am, 5 | 6 | 7)
 }
 
-unsafe fn meta_validate(rel: *mut HostRel, page: *mut u8, for_write: bool) {
+fn meta_validate(rel: &HostRel, page: &[u8; BLCKSZ], for_write: bool) {
     // SAFETY: validates the metadata page header and F2 metadata invariants, raising on error.
     unsafe {
-        let rd_rel = (*rel.cast::<pg::RelationData>()).rd_rel;
+        let rd_rel = (*rel.as_ptr().cast::<pg::RelationData>()).rd_rel;
         let mut am = (crate::host::bindings().preagg.sift_derived_kind)((*rd_rel).relam);
         if !am_is_derived(am) {
             am = if (*rd_rel).relkind == RELKIND_INDEX { SIFT_AM_COL } else { SIFT_AM_TABLE };
         }
-        let _ = sift_store_open_meta(&*rel, &*page.cast::<[u8; BLCKSZ]>(), am as u32, SIFT_COL_META_SIZE, for_write);
+        let _ = sift_store_open_meta(rel, page, am as u32, SIFT_COL_META_SIZE, for_write);
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_meta_validate_rs(page.add(SIFT_PAGE_DATA_OFF), am_is_derived(am), &mut eb);
+        let st = sift_f2s3_meta_validate_rs(page[SIFT_PAGE_DATA_OFF..].as_ptr(), am_is_derived(am), &mut eb);
         if st != SiftStatus::Ok {
             crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
         }
     }
 }
 
-unsafe fn lock_meta(rel: *mut HostRel, lockmode: c_int, recheck: bool) -> pg::Buffer {
+fn lock_meta(rel: &HostRel, lockmode: c_int, recheck: bool) -> pg::Buffer {
     // SAFETY: pins and locks the metadata page, releasing the buffer via `sift_xlog_catch_release` on error.
     unsafe {
         if lockmode == SIFT_BUF_LOCK_EXCLUSIVE {
-            let loc =
-                (&raw const (*rel.cast::<pg::RelationData>()).rd_locator).cast::<sift_abi::ffi::CRelFileLocator>();
+            let loc = (&raw const (*rel.as_ptr().cast::<pg::RelationData>()).rd_locator)
+                .cast::<sift_abi::ffi::CRelFileLocator>();
             sift_col_meta_plan_cache_invalidate(loc.as_ref());
         }
         sift_standby_recycled_attach();
-        let buf = sift_blk_pin(&*rel, METAPAGE_BLKNO);
+        let buf = sift_blk_pin(rel, METAPAGE_BLKNO);
         #[cfg(feature = "testing")]
         if recheck {
             sift_pg_base::pg::externs::sift_test_phase_wait(SIFT_F2_GATE_LOCATE_META);
@@ -290,7 +316,7 @@ unsafe fn lock_meta(rel: *mut HostRel, lockmode: c_int, recheck: bool) -> pg::Bu
         let holdoff = (&raw const pg::InterruptHoldoffCount).read();
         sift_pg_lock_buffer(buf, lockmode);
         let res = guard(|| {
-            let page = pg::BufferGetPage(buf).cast::<u8>();
+            let page = &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>();
             meta_validate(rel, page, lockmode == SIFT_BUF_LOCK_EXCLUSIVE);
         });
         if let Err(err) = res {
@@ -307,7 +333,7 @@ unsafe fn lock_meta(rel: *mut HostRel, lockmode: c_int, recheck: bool) -> pg::Bu
 #[unsafe(no_mangle)]
 pub unsafe extern "C-unwind" fn sift_col_meta_lock(rel: *mut HostRel, lockmode: c_int) -> pg::Buffer {
     // SAFETY: caller guarantees `rel` is a valid open relation.
-    unsafe { lock_meta(rel, lockmode, false) }
+    lock_meta(unsafe { &*rel }, lockmode, false)
 }
 
 /// # Safety
@@ -325,7 +351,7 @@ pub unsafe extern "C-unwind" fn sift_pg_lock_buffer(buffer: pg::Buffer, mode: c_
     unsafe { pg::LockBuffer(buffer, pg_mode) };
 }
 
-unsafe extern "C-unwind" fn meta_seal_xact_cb(event: pg::XactEvent, _arg: *mut c_void) {
+extern "C-unwind" fn meta_seal_xact_cb(event: pg::XactEvent, _arg: *mut c_void) {
     sift_f2s3_meta_seal_xact_cb_rs(event.0 as c_int);
 }
 
@@ -635,7 +661,7 @@ pub(crate) unsafe fn f2r_write_scope_map(
 }
 
 #[cfg(feature = "testing")]
-unsafe fn rel_must_exist(relid: u32) -> Result<u32, SiftError> {
+fn rel_must_exist(relid: u32) -> Result<u32, SiftError> {
     // SAFETY: checks `RELOID` syscache for `relid`.
     let tup = unsafe { pg::SearchSysCache1(pg::SysCacheIdentifier::RELOID, relid as pg::Datum) };
     if tup.is_null() {
@@ -651,13 +677,10 @@ unsafe fn rel_must_exist(relid: u32) -> Result<u32, SiftError> {
 
 #[cfg(feature = "testing")]
 #[inline]
-unsafe fn fcinfo_arg(fcinfo: *mut HostCallInfo, idx: usize) -> (u64, bool) {
-    // SAFETY: `args` flexible array follows `FunctionCallInfoBaseData`.
-    unsafe {
-        let base = fcinfo.cast::<pg::FunctionCallInfoBaseData>();
-        let arg = (*base).args.as_ptr().add(idx);
-        ((*arg).value as u64, (*arg).isnull)
-    }
+fn fcinfo_arg(fcinfo: &pg::FunctionCallInfoBaseData, idx: usize) -> (u64, bool) {
+    // SAFETY: `args` flexible array holds `fcinfo.nargs` initialized entries.
+    let arg = &unsafe { fcinfo.args.as_slice(fcinfo.nargs.max(0) as usize) }[idx];
+    (arg.value as u64, arg.isnull)
 }
 
 #[cfg(feature = "testing")]
@@ -671,11 +694,8 @@ pub(crate) unsafe fn f2r_test_init_hash(
     let res = guard(|| {
         // SAFETY: reads `INIT_FORKNUM` metapage schema hash for testing.
         unsafe {
-            let oid = fcinfo_arg(fcinfo, 0).0 as u32;
-            let oid = match rel_must_exist(oid) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+            let oid = fcinfo_arg(&*fcinfo.cast::<pg::FunctionCallInfoBaseData>(), 0).0 as u32;
+            let oid = rel_must_exist(oid)?;
             let idx = pg::index_open(oid, ACCESS_SHARE_LOCK);
             (*out).idx = idx.cast();
             let buf = pg::ReadBufferExtended(
@@ -686,8 +706,8 @@ pub(crate) unsafe fn f2r_test_init_hash(
                 ptr::null_mut(),
             );
             pg::LockBuffer(buf, pg::BufferLockMode::BUFFER_LOCK_SHARE);
-            let page = pg::BufferGetPage(buf).cast::<u8>();
-            (*out).hash = page.add(SIFT_PAGE_DATA_OFF + SIFT_COL_META_SCHEMA_HASH_OFF).cast::<u32>().read_unaligned();
+            let page = &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>();
+            (*out).hash = u32::from_ne_bytes(page[META_SCHEMA_HASH_OFF..META_SCHEMA_HASH_OFF + 4].try_into().unwrap());
             pg::UnlockReleaseBuffer(buf);
             Ok(())
         }
@@ -703,7 +723,7 @@ pub(crate) unsafe fn f2r_test_init_hash(
 /// `fcinfo` must be a valid pointer.
 pub(crate) unsafe fn f2r_test_reset(fcinfo: *mut HostCallInfo) -> bool {
     // SAFETY: reads bool argument 0 from `fcinfo`.
-    unsafe { fcinfo_arg(fcinfo, 0).0 as u8 != 0 }
+    fcinfo_arg(unsafe { &*fcinfo.cast::<pg::FunctionCallInfoBaseData>() }, 0).0 as u8 != 0
 }
 
 #[cfg(feature = "testing")]
@@ -717,11 +737,8 @@ pub(crate) unsafe fn f2r_test_track_xid(
     let res = guard(|| {
         // SAFETY: opens index, heap, and active snapshot for testing.
         unsafe {
-            let oid = fcinfo_arg(fcinfo, 0).0 as u32;
-            let oid = match rel_must_exist(oid) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+            let oid = fcinfo_arg(&*fcinfo.cast::<pg::FunctionCallInfoBaseData>(), 0).0 as u32;
+            let oid = rel_must_exist(oid)?;
             let idx = pg::index_open(oid, ACCESS_SHARE_LOCK);
             (*out).idx = idx.cast();
             (*out).heap = pg::table_open((*(*idx).rd_index).indrelid, ACCESS_SHARE_LOCK).cast();
@@ -747,15 +764,13 @@ pub(crate) unsafe fn f2r_test_seal(
     let res = guard(|| {
         // SAFETY: parses seal test SQL arguments and opens index/heap relations.
         unsafe {
-            let (arg0, null0) = fcinfo_arg(fcinfo, 0);
-            let (arg1, null1) = fcinfo_arg(fcinfo, 1);
+            let base = &*fcinfo.cast::<pg::FunctionCallInfoBaseData>();
+            let (arg0, null0) = fcinfo_arg(base, 0);
+            let (arg1, null1) = fcinfo_arg(base, 1);
             if absolute && (null0 || null1) {
                 (*out).is_null = true;
             } else {
-                let ioid = match rel_must_exist(arg0 as u32) {
-                    Ok(v) => v,
-                    Err(e) => return Err(e),
-                };
+                let ioid = rel_must_exist(arg0 as u32)?;
                 let hoid = if absolute { pg::IndexGetRelation(ioid, true) } else { 0 };
                 (*out).idx = pg::index_open(ioid, ACCESS_SHARE_LOCK).cast();
                 if hoid != 0 {
@@ -763,7 +778,7 @@ pub(crate) unsafe fn f2r_test_seal(
                 }
                 if absolute {
                     (*out).allow_rearm = arg1 as u8 != 0;
-                    let (arg2, null2) = fcinfo_arg(fcinfo, 2);
+                    let (arg2, null2) = fcinfo_arg(base, 2);
                     if !null2 {
                         (*out).ts = arg2 as i64;
                     }
@@ -938,9 +953,9 @@ pub(crate) unsafe fn f2r_manifest_version(rel: *mut HostRel, out: *mut u64, err:
     let res = guard(|| {
         // SAFETY: locks metapage in share mode, reads `manifest_version`, and unlocks/releases buffer.
         unsafe {
-            let buf = lock_meta(rel, SIFT_BUF_LOCK_SHARE, true);
-            let page = pg::BufferGetPage(buf).cast::<u8>();
-            *out = page.add(SIFT_PAGE_DATA_OFF + SIFT_COL_META_MANIFEST_VER_OFF).cast::<u64>().read_unaligned();
+            let buf = lock_meta(&*rel, SIFT_BUF_LOCK_SHARE, true);
+            let page = &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>();
+            *out = u64::from_ne_bytes(page[META_MANIFEST_VER_OFF..META_MANIFEST_VER_OFF + 8].try_into().unwrap());
             pg::UnlockReleaseBuffer(buf);
         }
     })
@@ -969,7 +984,7 @@ pub(crate) unsafe fn f2r_try_meta_lock(
                     sift_standby_recycled_attach();
                 }
                 locked_buf = buf;
-                meta_validate(rel, pg::BufferGetPage(buf).cast::<u8>(), write);
+                meta_validate(&*rel, &*pg::BufferGetPage(buf).cast::<[u8; BLCKSZ]>(), write);
                 (*out).buf = buf;
             } else {
                 pg::ReleaseBuffer(buf);
@@ -1006,12 +1021,12 @@ pub(crate) unsafe fn f2r_seal_init(rel: *mut HostRel, hash: u32, err: *mut SiftE
                     ptr::null_mut(),
                 );
                 pg::LockBuffer(ib, pg::BufferLockMode::BUFFER_LOCK_EXCLUSIVE);
-                let page = pg::BufferGetPage(ib).cast::<u8>();
+                let page = &mut *pg::BufferGetPage(ib).cast::<[u8; BLCKSZ]>();
                 pg::CritSectionCount += 1;
-                page.add(SIFT_PAGE_DATA_OFF + SIFT_COL_META_SCHEMA_HASH_OFF).cast::<u32>().write_unaligned(hash);
+                page[META_SCHEMA_HASH_OFF..META_SCHEMA_HASH_OFF + 4].copy_from_slice(&hash.to_ne_bytes());
                 let struct_size =
-                    page.add(SIFT_PAGE_DATA_OFF + SIFT_COL_META_STRUCT_SIZE_OFF).cast::<u16>().read_unaligned();
-                sift_meta_seal(page.cast::<[u8; BLCKSZ]>().as_mut(), usize::from(struct_size));
+                    u16::from_ne_bytes(page[META_STRUCT_SIZE_OFF..META_STRUCT_SIZE_OFF + 2].try_into().unwrap());
+                sift_meta_seal(Some(page), usize::from(struct_size));
                 pg::MarkBufferDirty(ib);
                 pg::log_newpage_buffer(ib, true);
                 pg::CritSectionCount -= 1;
@@ -1172,68 +1187,6 @@ pub(crate) unsafe fn f2r_clear_refresh_error(rel: *mut HostRel, err: *mut SiftEr
     super::write_status(unsafe { err.as_mut() }, res)
 }
 
-unsafe fn dlist_init(head: *mut pg::dlist_head) {
-    // SAFETY: initializes circular doubly-linked list head to point to itself.
-    unsafe {
-        let h = &raw mut (*head).head;
-        (*h).next = h;
-        (*h).prev = h;
-    }
-}
-
-unsafe fn dlist_push_tail(head: *mut pg::dlist_head, node: *mut pg::dlist_node) {
-    // SAFETY: links `node` before `head->head`.
-    unsafe {
-        let h = &raw mut (*head).head;
-        (*node).next = h;
-        (*node).prev = (*h).prev;
-        (*(*node).prev).next = node;
-        (*h).prev = node;
-    }
-}
-
-unsafe fn dlist_delete(node: *mut pg::dlist_node) {
-    // SAFETY: unlinks `node` from its doubly-linked list.
-    unsafe {
-        (*(*node).prev).next = (*node).next;
-        (*(*node).next).prev = (*node).prev;
-    }
-}
-
-unsafe fn pin_slot_attach(pin: *mut CSiftF2PartPin, s: *mut CSiftF2PinSlot, slot: *mut *mut CSiftF2PartPin) {
-    // SAFETY: attaches `s` onto `pin->holds`.
-    unsafe {
-        if !slot.is_null() {
-            *slot = pin;
-        }
-        (*s).pin = pin;
-        (*s).slot = slot;
-        if pin.is_null() {
-            return;
-        }
-        let holds = (&raw mut (*pin).holds).cast::<pg::dlist_head>();
-        if (*holds).head.next.is_null() {
-            dlist_init(holds);
-        }
-        dlist_push_tail(holds, &raw mut (*s).node);
-    }
-}
-
-unsafe fn pin_slot_detach(s: *mut CSiftF2PinSlot) {
-    // SAFETY: detaches `s` from its pin's hold list.
-    unsafe {
-        if (*s).pin.is_null() {
-            return;
-        }
-        dlist_delete(&raw mut (*s).node);
-        if !(*s).slot.is_null() {
-            *(*s).slot = ptr::null_mut();
-        }
-        (*s).pin = ptr::null_mut();
-        (*s).slot = ptr::null_mut();
-    }
-}
-
 type SiftPinReplayFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftF2PartPin, u32);
 type SiftPinPartOkFn = unsafe extern "C" fn(*mut c_void, *const c_void) -> bool;
 
@@ -1243,54 +1196,51 @@ union FnCast<F: Copy> {
     func: F,
 }
 
-unsafe fn pin_replay_one(
-    rel: *mut HostRel,
+fn pin_replay_one(
+    rel: &HostRel,
     snap: *mut HostSnap,
-    s: *mut F2Scan,
+    s: &mut F2ScanView,
     replay: *const c_void,
     rarg: *mut c_void,
-    pt: *const CPinPart,
+    pt: &CPinPart,
     g: u32,
-    preloaded: *const SiftPinReplayGranule,
+    preloaded: Option<&CPinReplayGranule>,
 ) {
-    // SAFETY: replays one granule either through `pt->host` callback or `scan_span`, restoring `F2Scan` fields on exit.
+    // SAFETY: replays one granule either through `pt.host` callback or `scan_span`, restoring scan fields on exit.
     unsafe {
-        if !(*pt).host.is_null() {
+        if !pt.host.is_null() {
             let f: SiftPinReplayFn = FnCast { raw: replay }.func;
-            f(rarg, (*pt).host, (*pt).pin, g);
+            f(rarg, pt.host, pt.pin, g);
             return;
         }
-        let sb = s.cast::<u8>();
-        let part_slot = sb.add(F2SCAN_PART_OFF).cast::<*const c_void>();
-        let tu_slot = sb.add(F2SCAN_TIDS_UNNEEDED_OFF).cast::<bool>();
-        let pinwin_slot = sb.add(F2SCAN_PINWIN_OFF).cast::<*mut c_void>();
-        let preloaded_slot = sb.add(F2SCAN_PRELOADED_OFF).cast::<*const SiftPinReplayGranule>();
-        let part_sink = sb.add(F2SCAN_PART_SINK_OFF).cast::<*const c_void>().read_unaligned();
-
-        let saved_part = part_slot.read_unaligned();
-        let saved_tu = tu_slot.read();
-        let saved_pinwin = pinwin_slot.read_unaligned();
-
-        pinwin_slot.write_unaligned(ptr::null_mut());
-        preloaded_slot.write_unaligned(preloaded);
-        let pin_desc = (*(*pt).pin).desc.as_ptr().cast::<c_void>();
-        part_slot.write_unaligned(pin_desc);
-        tu_slot.write((*pt).tids_unneeded);
-
+        let (saved_part, saved_tu, saved_pinwin, part_sink) = (s.part, s.tids_unneeded, s.pinwin, s.part_sink);
+        let pin_desc = (*pt.pin).desc.as_ptr().cast::<c_void>();
+        s.pinwin = ptr::null_mut();
+        s.preloaded = preloaded.map_or(ptr::null(), ptr::from_ref);
+        s.part = pin_desc;
+        s.tids_unneeded = pt.tids_unneeded;
         let res = guard(|| {
             if !part_sink.is_null() {
-                let mut tu = tu_slot.read();
-                (crate::host::bindings().agg.sift_f2_call_part_sink)(&*s.cast(), pin_desc.cast(), false, &mut tu);
-                tu_slot.write(tu);
+                (crate::host::bindings().agg.sift_f2_call_part_sink)(
+                    &*ptr::from_ref(s).cast(),
+                    pin_desc.cast(),
+                    false,
+                    &mut s.tids_unneeded,
+                );
             }
-            scan_span(rel, s.cast(), (*pt).schema.cast(), (*pt).pin, &(*pt).pp, g, g + 1, ptr::null(), snap);
+            scan_span(
+                ptr::from_ref(rel).cast_mut(),
+                ptr::from_mut(s).cast(),
+                pt.schema.cast(),
+                pt.pin,
+                &pt.pp,
+                g,
+                g + 1,
+                ptr::null(),
+                snap,
+            );
         });
-
-        pinwin_slot.write_unaligned(saved_pinwin);
-        preloaded_slot.write_unaligned(ptr::null());
-        part_slot.write_unaligned(saved_part);
-        tu_slot.write(saved_tu);
-
+        (s.pinwin, s.preloaded, s.part, s.tids_unneeded) = (saved_pinwin, ptr::null(), saved_part, saved_tu);
         if let Err(err) = res {
             sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || Err::<(), SiftError>(err.into()));
         }
@@ -1329,9 +1279,16 @@ pub(crate) unsafe fn sift_f2s3_pin_win_release_part(c_part: *mut SiftPinPart) {
     // SAFETY: detaches and releases the pinned part if still held.
     unsafe {
         let p = &*c_part.cast::<CPinPart>();
-        let pin = (*p.pin_slot).pin;
+        let s = &mut *p.pin_slot;
+        let pin = s.pin;
         if !pin.is_null() {
-            pin_slot_detach(p.pin_slot);
+            (*s.node.prev).next = s.node.next;
+            (*s.node.next).prev = s.node.prev;
+            if !s.slot.is_null() {
+                *s.slot = ptr::null_mut();
+            }
+            s.pin = ptr::null_mut();
+            s.slot = ptr::null_mut();
             (*pin).ext_holds -= 1;
             sift_f2_pin_release(pin.cast());
         }
@@ -1369,7 +1326,18 @@ pub(crate) unsafe fn sift_f2s3_pin_win_attach_part_try(
             (*p).pin = pin;
             let ps = pg::MemoryContextAlloc(cx.cast(), size_of::<CSiftF2PinSlot>()).cast::<CSiftF2PinSlot>();
             (*p).pin_slot = ps;
-            pin_slot_attach(pin, ps, ptr::null_mut());
+            (*ps).pin = pin;
+            (*ps).slot = ptr::null_mut();
+            let h = &raw mut (*(&raw mut (*pin).holds).cast::<pg::dlist_head>()).head;
+            if (*h).next.is_null() {
+                (*h).next = h;
+                (*h).prev = h;
+            }
+            let node = &raw mut (*ps).node;
+            (*node).next = h;
+            (*node).prev = (*h).prev;
+            (*(*node).prev).next = node;
+            (*h).prev = node;
             (*pin).refcnt.set((*pin).refcnt.get() + 1);
             (*pin).ext_holds += 1;
             (*p).pp = *pp.cast::<CPartPreds>();
@@ -1401,24 +1369,14 @@ pub(crate) unsafe fn f2e_pin_eligible(
 ) {
     // SAFETY: checks whether all wanted columns are eligible for pinned decoding.
     unsafe {
-        *eligible = true;
-        let sc = &*schema.cast::<CSiftColSchema<SiftColDef>>();
-        let cols = sc.cols();
+        let cols = (*schema.cast::<CSiftColSchema<SiftColDef>>()).cols();
         let pp = &*pp.cast::<CPartPreds>();
-        for k in 0..ncols.max(0) as usize {
-            if !*want.add(k) {
-                continue;
-            }
+        *eligible = opt_slice(want, ncols.max(0) as usize).iter().enumerate().all(|(k, &wanted)| {
             let col = &cols[k];
-            let has_path = !col.path_bytes().is_empty();
-            let has_kinds =
-                col.store != SIFT_COLS_VAR && has_path && col.lane == 0 && (col.flags & SIFT_COLD_DERIVED) == 0;
-            let is_wide = col.lanes > 1;
-            if sift_f2_exc_has(pp.exc, pp.nexc, granule, k as c_int) || (has_path && (!has_kinds || is_wide)) {
-                *eligible = false;
-                break;
-            }
-        }
+            !wanted
+                || (!sift_f2_exc_has(pp.exc, pp.nexc, granule, k as c_int)
+                    && (col.path_bytes().is_empty() || (super::col_def_has_kinds(col) && col.lanes <= 1)))
+        });
     }
 }
 
@@ -1443,44 +1401,33 @@ pub(crate) unsafe fn sift_f2s3_pin_win_take_check_try(
     let res = guard(|| {
         // SAFETY: checks whether granule `g` of `pin` can be taken by the pin window.
         unsafe {
-            let sb = s.cast::<u8>();
-            let cands = sb.add(F2SCAN_CANDS_OFF).cast::<*const c_void>().read_unaligned();
-            let bridge = sb.add(F2SCAN_BRIDGE_OFF).cast::<*const c_void>().read_unaligned();
-            let sink = sb.add(F2SCAN_SINK_OFF).cast::<*const c_void>().read_unaligned();
-            let sink_maybe = sb.add(F2SCAN_SINK_MAYBE_OFF).cast::<bool>().read();
-            let heap_decide = sb.add(F2SCAN_HEAP_DECIDE_OFF).cast::<bool>().read();
-            let survey = sb.add(F2SCAN_SURVEY_OFF).cast::<bool>().read();
-            let npreds = sb.add(F2SCAN_NPREDS_OFF).cast::<c_int>().read_unaligned();
-            let cf_ok = sb.add(F2SCAN_CF_OK_OFF).cast::<bool>();
-            let preds = sb.add(F2SCAN_PREDS_OFF).cast::<*const CColPred>().read_unaligned();
-            let tids_unneeded = sb.add(F2SCAN_TIDS_UNNEEDED_OFF).cast::<bool>().read();
+            let sv = &*s.cast::<F2ScanView>();
             let pp = &*pp.cast::<CPartPreds>();
             let part_ok_fn: SiftPinPartOkFn = FnCast { raw: part_ok }.func;
-            let mut ok = px.is_null()
-                && cands.is_null()
-                && bridge.is_null()
-                && !sink.is_null()
-                && !sink_maybe
-                && !heap_decide
-                && !survey
+            let ok = px.is_null()
+                && sv.cands.is_null()
+                && sv.bridge.is_null()
+                && !sv.sink.is_null()
+                && !sv.sink_maybe
+                && !sv.heap_decide
+                && !sv.survey
                 && sift_cdi_map_granule(pp.cd_map.cast(), g).is_null()
                 && (pp.sub_km.is_null() || (pp.sub_plan.is_null() && !pp.sub_time_use))
-                && part_ok_fn(part_arg, (*pin).desc.as_ptr().cast());
-            let mut k = 0usize;
-            while ok && k < npreds.max(0) as usize {
-                let pr = &*preds.add(k);
-                if !*decided.add(k)
-                    && (!*cf_ok.add(k)
-                        || (pr.op != ABI_COLOP_KEY_EXISTS as i32 && sift_f2_exc_has(pp.exc, pp.nexc, g, pr.col)))
-                {
-                    ok = false;
-                }
-                k += 1;
-            }
+                && part_ok_fn(part_arg, (*pin).desc.as_ptr().cast())
+                && {
+                    let n = sv.npreds.max(0) as usize;
+                    let (decided_sl, cf_ok_sl) = (opt_slice(decided, n), opt_slice(sv.cf_ok, n));
+                    opt_slice(sv.preds, n).iter().enumerate().all(|(k, pr)| {
+                        decided_sl[k]
+                            || (cf_ok_sl.get(k).copied().unwrap_or(false)
+                                && (pr.op == ABI_COLOP_KEY_EXISTS as i32
+                                    || !sift_f2_exc_has(pp.exc, pp.nexc, g, pr.col)))
+                    })
+                };
             *ok_out = ok;
-            *preds_out = preds.cast();
-            *npreds_out = npreds;
-            *tids_unneeded_out = tids_unneeded;
+            *preds_out = sv.preds.cast();
+            *npreds_out = sv.npreds;
+            *tids_unneeded_out = sv.tids_unneeded;
         }
     })
     .map_err(SiftError::from);
@@ -1509,17 +1456,21 @@ pub(crate) unsafe fn sift_f2s3_pin_win_table_preds_try(
             let valid = pg::MemoryContextAllocZero(cx.cast(), n * size_of::<bool>()).cast::<bool>();
             let sc = &*schema.cast::<CSiftColSchema<SiftColDef>>();
             let cols = sc.cols();
-            let preds = preds.cast::<CColPred>();
-            let mut ok = true;
-            let mut k = 0usize;
-            while ok && k < npreds.max(0) as usize {
-                let pr = preds.add(k);
-                let col_def = (&raw const cols[(*pr).col as usize]).cast::<CSiftColDef>();
-                let v = sift_pg_col::gran::tramps::sift_cfilt_compile(compiled.add(k).cast(), col_def, pr.cast());
-                *valid.add(k) = v;
-                ok = v;
-                k += 1;
-            }
+            let count = npreds.max(0) as usize;
+            let ok = opt_slice_mut(compiled, count)
+                .iter_mut()
+                .zip(opt_slice_mut(valid, count))
+                .zip(opt_slice(preds.cast::<CColPred>(), count))
+                .all(|((dst, dst_ok), pr)| {
+                    let col_def = (&raw const cols[pr.col as usize]).cast::<CSiftColDef>();
+                    let v = sift_pg_col::gran::tramps::sift_cfilt_compile(
+                        ptr::from_mut(dst).cast(),
+                        col_def,
+                        ptr::from_ref(pr).cast(),
+                    );
+                    *dst_ok = v;
+                    v
+                });
             *tcf_out = compiled.cast();
             *tcf_ok_out = valid;
             *ok_out = ok;
@@ -1553,8 +1504,8 @@ pub(crate) unsafe fn f2e_pin_predicates(
         // SAFETY: prepares per-part `CPartPreds` filter array for the pin window.
         unsafe {
             *pp = CPartPreds::new_zeroed();
-            let col_map = pin.cast::<u8>().add(PART_PIN_COL_MAP_OFF).cast::<*const c_void>().read_unaligned();
-            *ready = col_map.is_null();
+            let pin_ref = &*pin;
+            *ready = pin_ref.col_map.is_null();
             if *ready {
                 (*pp).exc = exceptions;
                 (*pp).nexc = nexc;
@@ -1568,10 +1519,9 @@ pub(crate) unsafe fn f2e_pin_predicates(
                     let dst = pg::palloc(cf_bytes).cast::<u8>();
                     opt_slice_mut(dst, cf_bytes).copy_from_slice(opt_slice(filters.cast::<u8>(), cf_bytes));
                     (*pp).cf = dst.cast();
-                    let part = pin.cast::<u8>().add(PART_PIN_PART_OFF).cast::<*const c_void>().read_unaligned();
                     let _ = sift_f2_part_cfilt(
                         rel,
-                        part.cast(),
+                        pin_ref.part_ptr().cast(),
                         schema.cast(),
                         (*pp).exc,
                         nexc,
@@ -1605,10 +1555,13 @@ pub(crate) unsafe fn f2e_pin_reserve(
         // SAFETY: marks undecided predicate columns as wanted and grows `slot->slab` if needed.
         unsafe {
             let p = &*part.cast::<CPinPart>();
-            for k in 0..p.npreds.max(0) as usize {
-                if decided.is_null() || !*decided.add(k) {
-                    let col = (*p.preds.add(k)).col as usize;
-                    *want.add(col) = true;
+            let preds_sl = opt_slice(p.preds, p.npreds.max(0) as usize);
+            let decided_sl = opt_slice(decided, preds_sl.len());
+            let want_len = preds_sl.iter().map(|pr| pr.col.max(0) as usize + 1).max().unwrap_or(0);
+            let want_sl = opt_slice_mut(want, want_len);
+            for (k, pr) in preds_sl.iter().enumerate() {
+                if !decided_sl.get(k).copied().unwrap_or(false) {
+                    want_sl[pr.col as usize] = true;
                 }
             }
             if capacity > (*slot).slab_cap {
@@ -1659,7 +1612,18 @@ pub(crate) unsafe fn sift_f2s3_pin_win_replay_try(
 ) -> SiftStatus {
     let res = guard(|| {
         // SAFETY: replays one granule through `pin_replay_one`.
-        unsafe { pin_replay_one(rel, snap, scan, replay, replay_arg, c_part.cast(), g, preloaded) };
+        unsafe {
+            pin_replay_one(
+                &*rel,
+                snap,
+                &mut *scan.cast::<F2ScanView>(),
+                replay,
+                replay_arg,
+                &*c_part.cast::<CPinPart>(),
+                g,
+                preloaded.cast::<CPinReplayGranule>().as_ref(),
+            );
+        }
     })
     .map_err(SiftError::from);
     // SAFETY: caller guarantees `err` is valid or null.
@@ -1690,21 +1654,23 @@ pub(crate) unsafe fn sift_f2s3_pin_win_drain_batch_try(
                 pg::ProcessInterrupts();
             }
             let pt = &*c_part.cast::<CPinPart>();
-            let pin_bytes = pt.pin.cast::<u8>();
-            let part = pin_bytes.add(PART_PIN_PART_OFF).cast::<*const c_void>().read_unaligned();
-            let gdir = pin_bytes.add(PART_PIN_GDIR_OFF).cast::<*const c_void>().read_unaligned();
+            let pin_ref = &*pt.pin;
             sift_pg_col::gran::tramps::sift_lazy_granule_open_batch(
                 rel,
-                part.cast(),
-                gdir.cast(),
+                pin_ref.part_ptr().cast(),
+                pin_ref.gdir_ptr().cast(),
                 gids,
                 n,
                 batch.as_mut_ptr().cast(),
             );
-            for j in 0..n.max(0) as usize {
-                let pr = CPinReplayGranule { lg: &raw mut batch[j], decided: *decideds.add(j) };
-                load_rest(rel, scan.cast(), pt.schema.cast(), &raw mut batch[j], pr.decided, !pt.tids_unneeded);
-                pin_replay_one(rel, snap, scan, replay, replay_arg, pt, *gids.add(j), (&raw const pr).cast());
+            let count = n.max(0) as usize;
+            let gids_sl = opt_slice(gids, count);
+            let decideds_sl = opt_slice(decideds, count);
+            let scan_view = &mut *scan.cast::<F2ScanView>();
+            for ((lg, &gid), &decided) in batch[..count].iter_mut().zip(gids_sl).zip(decideds_sl) {
+                let pr = CPinReplayGranule { lg: ptr::from_mut(lg), decided };
+                load_rest(rel, scan.cast(), pt.schema.cast(), ptr::from_mut(lg), pr.decided, !pt.tids_unneeded);
+                pin_replay_one(&*rel, snap, scan_view, replay, replay_arg, pt, gid, Some(&pr));
             }
         }
     })
@@ -1722,18 +1688,10 @@ pub(crate) unsafe fn sift_f2s3_pin_win_json_has_kinds(
 ) -> bool {
     // SAFETY: checks whether any listed leaf has JSON kind tracking.
     unsafe {
-        let defs = defs.cast::<SiftColDef>();
-        for i in 0..nleaves.max(0) as usize {
-            let d = &*defs.add(*leaves.add(i) as usize);
-            if d.store != SIFT_COLS_VAR
-                && !d.path_bytes().is_empty()
-                && d.lane == 0
-                && (d.flags & SIFT_COLD_DERIVED) == 0
-            {
-                return true;
-            }
-        }
-        false
+        let leaf_sl = opt_slice(leaves, nleaves.max(0) as usize);
+        let ndefs = leaf_sl.iter().map(|&l| l.max(0) as usize + 1).max().unwrap_or(0);
+        let defs_sl = opt_slice(defs.cast::<SiftColDef>(), ndefs);
+        leaf_sl.iter().any(|&leaf| super::col_def_has_kinds(&defs_sl[leaf as usize]))
     }
 }
 
@@ -1741,12 +1699,8 @@ pub(crate) unsafe fn sift_f2s3_pin_win_json_has_kinds(
 /// `scan` must point to a valid `F2Scan`.
 pub(crate) unsafe fn sift_f2s3_pin_win_scan_cx_swap(scan: *mut F2Scan, new_cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: swaps `scan->caller_cx`.
-    unsafe {
-        let slot = scan.cast::<u8>().add(F2SCAN_CALLER_CX_OFF).cast::<*mut HostMemCtx>();
-        let old = slot.read_unaligned();
-        slot.write_unaligned(new_cx);
-        old
-    }
+    let sv = unsafe { &mut *scan.cast::<F2ScanView>() };
+    core::mem::replace(&mut sv.caller_cx, new_cx)
 }
 
 /// # Safety
