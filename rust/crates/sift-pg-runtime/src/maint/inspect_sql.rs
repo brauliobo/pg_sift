@@ -9,7 +9,6 @@ use crate::crt::progress::sift_progress_last;
 use crate::crt::progress_sql::sift_progress_sum;
 use crate::maint::pg;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use sift_host::SiftError;
 use sift_maint::sched::observe::CMaintHistoryEntry;
 use sift_pg_agg_plan_cold::plan::maint::inspect::{
@@ -38,7 +37,7 @@ pub fn host_rss_trim(full_trim: bool) -> u64 {
     sift_mem_rss_anon_bytes()
 }
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
-    pg_call(|| unsafe { pg::damage_or_log(ptr::null(), ptr::null(), 6, 0, before, after, released, budget, 0) });
+    pg_call(|| pg::damage_or_log(None, None, 6, 0, before, after, released, budget, 0));
 }
 pub fn host_fill_progress(rel: u32, ent: &mut CMaintHistoryEntry) {
     let _ = maintenance_reads::resource_id(5);

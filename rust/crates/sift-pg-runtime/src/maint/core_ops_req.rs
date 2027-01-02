@@ -69,7 +69,7 @@ pub extern "C" fn sift_rs_maint_switch_segments_cb(
                 ));
             }
             if neu.is_some() {
-                pg::dir_part_replace(ptr::from_ref(sw), d, outcome.insert_at as c_int, k)?;
+                pg::dir_part_replace(sw, d, outcome.insert_at as c_int, k)?;
             }
             d.nsegs = outcome.new_len as u16;
             m.inserted = m.inserted.wrapping_add(sw.inserted);
@@ -115,7 +115,7 @@ fn replace_n(
             let bytes: u64 = neu_s.iter().map(|s| s.bytes).sum();
             sift_rs_maint_add_written(bytes);
             sift_progress_step(nold as i64, bytes);
-            pg::switching(ops, index, old, i64::from(nold))?;
+            pg::switching(ops, index, opt_slice(old, nold.max(0) as usize))?;
             pg::dir_publish(index, &raw mut sw, release, wt, nrelease, nneu.max(1))?;
             pg::switched(ops, index)?;
             pg::log_maint(index, crate::csys::sql_api::opt_cstr(what).unwrap_or(c""), start, docs, false, false, bytes)

@@ -326,7 +326,7 @@ pub extern "C" fn sift_rs_maint_run_catch_cb(ed: Option<&sift_abi::PgErrorData>)
         note_history(&claim, SIFT_MSTEP_FAILED, started_at, written, wal_bytes, sqlstate);
     }
     if sift_maint_table().is_some_and(|table| sift_maint_handle_step_error(&table, &claim, was_stepping, ed)) {
-        pg_call(|| unsafe { pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed_p), 0) });
+        pg_call(|| pg::maint_step_failed(Some(&claim), ed, 0));
     }
     let _ = sift_maint_worker_rss_check();
 }
@@ -401,7 +401,7 @@ fn serve_until_idle(table: &Table, db: u32, mut ticket: CMaintTicket) {
             idle = 0;
         } else if table.read().rescan_needed && table.write().take_rescan(db) {
             // SAFETY: this form scans the database again and reads neither pointer.
-            pg_call(|| unsafe { pg::maint_step_failed(ptr::null_mut(), ptr::null_mut(), 1) });
+            pg_call(|| pg::maint_step_failed(None, None, 1));
             rescan_only = !worked;
             idle = 0;
             continue;

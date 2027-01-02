@@ -350,10 +350,10 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
     }
     w.pacer_mode.store(SIFT_PACE_DEFERRED, Ordering::Relaxed);
     let log_due = sift_rs_pacer_defer_log_due(w, now);
-    pg_call(|| unsafe {
+    pg_call(|| {
         pg::damage_or_log(
-            ptr::null(),
-            ptr::null(),
+            None,
+            None,
             5,
             0,
             u64::from(log_due),

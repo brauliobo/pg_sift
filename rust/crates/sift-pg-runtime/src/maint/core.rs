@@ -102,18 +102,16 @@ pub fn host_imm_extents_extend(
 ) -> Result<(), SiftError> {
     let mut k: c_int = 0;
     // SAFETY: `index` and `seg` are valid references; `pg_try_call` catches PG errors; `ext` is valid for `k` items.
-    let ext = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        let ext = sift_pg_base::pg::pg_try_call(|| {
             crate::crt::host::io_meta::sift_store_immutable_extents(
                 index.as_ptr(),
                 core::ptr::from_ref(seg).cast(),
                 &mut k,
             )
-        })?
-    };
-    let ext: *const CSiftExtent = ext.cast();
-    let exts = unsafe { opt_slice(ext, k.max(0) as usize) };
-    out.extend_from_slice(exts);
+        })?;
+        out.extend_from_slice(opt_slice(ext.cast::<CSiftExtent>(), k.max(0) as usize));
+    }
     Ok(())
 }
 pub fn host_dir_snap_info_try(index: &HostRel) -> Result<DirSnapInfo, SiftError> {
@@ -192,15 +190,7 @@ pub fn host_seal_try(ops: &HostMaintOps, index: &HostRel, force: bool) -> Result
     Ok(v0)
 }
 pub fn host_progress_begin_try(index: &HostRel, job: c_int, phase: &CStr) -> Result<bool, SiftError> {
-    // SAFETY: `index` is an open relation and `phase` is a valid NUL-terminated C string.
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let began =
-                if job >= 0 { crate::crt::progress_ops::sift_progress_begin(index.as_ptr(), job) } else { false };
-            crate::crt::progress_ops::sift_progress_phase(index.as_ptr(), phase.as_ptr());
-            began
-        })
-    }
+    pg::progress_begin(index, phase, job)
 }
 pub fn host_progress_end(began: bool) {
     sift_progress_end(began);
@@ -226,8 +216,7 @@ pub fn host_note_wait_done(start_us: i64) {
     }
 }
 pub fn host_log_stall_try(index: &HostRel, start_us: i64) -> Result<(), SiftError> {
-    // SAFETY: `index` is an open relation; `pg_try_call` catches PG errors.
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::crt::ops_inspect::sift_log_stall(&*index.as_ptr(), start_us)) }
+    sift_pg_base::pg::pg_try_call(|| crate::crt::ops_inspect::sift_log_stall(index, start_us))
 }
 pub fn host_async_request_try(ops: &HostMaintOps, index: &HostRel) -> Result<(), SiftError> {
     if maintenance_reads::async_maintenance() != 0 {

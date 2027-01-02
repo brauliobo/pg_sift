@@ -121,9 +121,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
         );
     }
     if waits {
-        pg_call(|| unsafe {
-            pg::damage_or_log(c"sift maint step yields to due P0 work".as_ptr(), ptr::null(), 7, 0, 0, 0, 0, 0, 0)
-        });
+        pg_call(|| pg::damage_or_log(Some(c"sift maint step yields to due P0 work"), None, 7, 0, 0, 0, 0, 0, 0));
         if !sift_maint_step_lock_yielded() {
             sift_maint_skip(SIFT_SKIP_CAP_REACHED);
         }

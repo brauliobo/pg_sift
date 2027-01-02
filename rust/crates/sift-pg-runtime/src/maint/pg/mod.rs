@@ -1,7 +1,7 @@
 use crate::abi::consts::{ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
+use crate::maint::EXCLUSIVE_LOCK;
 use crate::maint::core::{CDirectoryHead, CMaintSwitch, CMetaPageHead};
 use crate::maint::vacuum::{reclaim_space, sift_vacuum_owes};
-use crate::maint::{EXCLUSIVE_LOCK, sift_dir_free};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::handles::SiftMetaPageData;
@@ -168,11 +168,57 @@ maint_c_safe! {
 maint_c_void! {
     bulkdelete_tomb => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
     pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: &HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
-    maint_step_failed => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
+    maint_step_failed_raw => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
     prev_utility => sift_pg_maint_prev_utility(uargs: *mut u8);
     rs_maint_vaccleanup_body_cb_raw => sift_pg_maint_rs_maint_vaccleanup_body_cb(p0: *mut u8, p1: *mut u8, which: i64, elevel: i64, oid: u64);
-    damage_or_log => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
-    switching => sift_pg_maint_switching(ops: Option<&HostMaintOps>, rel: &HostRel, old: *const u64, nold: i64);
+    damage_or_log_raw => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
+    switching_raw => sift_pg_maint_switching(ops: Option<&HostMaintOps>, rel: &HostRel, old: *const u64, nold: i64);
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub(super) fn damage_or_log(
+    p0: Option<&CStr>,
+    p1: Option<&CStr>,
+    i1: i64,
+    i2: i64,
+    u0: u64,
+    u1: u64,
+    u2: u64,
+    u3: u64,
+    u4: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        damage_or_log_raw(
+            p0.map_or(ptr::null(), CStr::as_ptr),
+            p1.map_or(ptr::null(), CStr::as_ptr),
+            i1,
+            i2,
+            u0,
+            u1,
+            u2,
+            u3,
+            u4,
+        )
+    }
+}
+#[inline]
+pub(super) fn maint_step_failed(
+    claim: Option<&sift_maint::sched::request::CMaintClaim>,
+    err: Option<&sift_abi::PgErrorData>,
+    which: i64,
+) -> Result<(), SiftError> {
+    unsafe {
+        maint_step_failed_raw(
+            claim.map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut().cast()),
+            err.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut().cast()),
+            which,
+        )
+    }
+}
+#[inline]
+pub(super) fn switching(ops: Option<&HostMaintOps>, rel: &HostRel, old: &[u64]) -> Result<(), SiftError> {
+    unsafe { switching_raw(ops, rel, old.as_ptr(), old.len() as i64) }
 }
 
 #[inline]
@@ -296,7 +342,7 @@ impl DirRead {
 impl Drop for DirRead {
     fn drop(&mut self) {
         // SAFETY: this value owns the snapshot, and freeing raises nothing.
-        unsafe { sift_dir_free(self.snap.as_ptr().cast()) };
+        unsafe { crate::f1::store::store_abi2::sift_dir_free(self.snap.as_ptr().cast()) };
     }
 }
 
@@ -364,16 +410,8 @@ guarded_fns! {
     pub(super) rel_must_exist(oid: u32) -> u32 => bm25_pg::bm25a_rel_must_exist(oid);
     pub(super) guc_malloc_res(size: usize) -> *mut u8 => guc_malloc(PG_LOG, size);
     pub(super) async_maint_reset_is_off() -> bool => CStr::from_ptr(GetConfigOptionResetString(c"sift.async_maintenance".as_ptr())).to_bytes() == b"off";
-}
-
-pg_try_res_fns! {
-    pub(super) worker_register(subject: *const c_char, index: Option<&HostRel>, kind: i32, arg: u32) -> bool => {
-        let index = index.map_or(core::ptr::null_mut(), HostRel::as_ptr);
-        let subj = if !subject.is_null() { subject } else { crate::crt::host::worker_par::sift_worker_subject(index) };
-        crate::crt::host::worker_par::sift_worker_register(kind, subj, arg as usize)
-    };
-    pub(super) dir_part_replace(sw: *const CMaintSwitch, dir: *mut CDirectoryHead, at: i32, k: i32) -> () => {
-        let (s, segs) = (&*sw, sift_pg_base::guard::opt_slice((*dir).segs.as_ptr().cast(), sift_f1_store::wire::SIFT_DIR_WIDE_MAX));
+    pub(super) dir_part_replace(s: &CMaintSwitch, dir: &mut CDirectoryHead, at: i32, k: i32) -> () => {
+        let segs = sift_pg_base::guard::opt_slice(dir.segs.as_ptr().cast(), sift_f1_store::wire::SIFT_DIR_WIDE_MAX);
         if s.part_n > 0 {
             sift_pg_f1::core::dirpart::sift_dir_part_replace(s.old, s.nold, segs[(at + s.part_first) as usize..].as_ptr(), s.part_n, s.part_lo.cast());
         } else {
@@ -383,6 +421,15 @@ pg_try_res_fns! {
             );
         }
     };
+    pub(super) vacuum_owes(ops: &HostMaintOps, info: &IndexVacuumInfo) -> bool => sift_vacuum_owes(ptr::from_ref(info).cast_mut(), owed_space_cb, ptr::from_ref(ops).cast());
+}
+
+pg_try_res_fns! {
+    pub(super) worker_register(subject: *const c_char, index: Option<&HostRel>, kind: i32, arg: u32) -> bool => {
+        let index = index.map_or(core::ptr::null_mut(), HostRel::as_ptr);
+        let subj = if !subject.is_null() { subject } else { crate::crt::host::worker_par::sift_worker_subject(index) };
+        crate::crt::host::worker_par::sift_worker_register(kind, subj, arg as usize)
+    };
     pub(super) dir_publish(index: &HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {
         let chg = CSiftDirChange { fn_cb: Some(switch_segments_tramp), arg: core::ptr::NonNull::new(sw.cast()), release: core::ptr::NonNull::new(release.cast_mut().cast()), nrelease, nadd, ..Default::default() };
         sift_pg_f1::store::directory_exports::sift_dir_publish(index, &chg, wt.as_ref());
@@ -391,7 +438,6 @@ pg_try_res_fns! {
         let budget = crate::crt::memtrack::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         crate::crt::memtrack::sift_mem_init_sub(tracker.cast(), c"index_vacuum".as_ptr(), parent, false, budget);
     };
-    pub(super) vacuum_owes(ops: &HostMaintOps, info: *mut IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, core::ptr::from_ref(ops).cast());
 }
 
 #[inline]

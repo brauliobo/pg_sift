@@ -479,9 +479,8 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
 }
 /* ---- 3. Crash Tracker Host Bridge ---- */
 fn crash_raise((rc, msg): (i32, String)) -> Result<(), sift_host::SiftError> {
-    let mut err = [0; 512];
-    sift_pg_core::sys::common::copy_cstr(&mut err, &msg);
-    unsafe { pg::damage_or_log(err.as_ptr(), ptr::null(), i64::from(rc != 2), 0, 0, 0, 0, 0, 0) }
+    let cstr = std::ffi::CString::new(msg.split('\0').next().unwrap_or("")).ok();
+    pg::damage_or_log(cstr.as_deref(), None, i64::from(rc != 2), 0, 0, 0, 0, 0, 0)
 }
 fn data_dir() -> Option<std::path::PathBuf> {
     unsafe { guard::opt_cstr(maintenance_reads::data_directory()) }.map(std::path::PathBuf::from)
@@ -502,58 +501,56 @@ pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
     crash_update(|dir| sift_rs_crash_count_delete(dir, db, rel, kind));
 }
 pub(super) fn sift_maint_crash_reap_leftovers(table: &Table) {
-    unsafe {
-        if maintenance_reads::is_under_postmaster() == 0 {
-            return;
-        }
-        pg_call(|| {
-            let naptime_ms = table.counters().naptime_ms.load(atomic::Ordering::Relaxed);
-            let mut evs = [CCrashReapEvent { db: 0, rel: 0, kind: 0, escalate: false, crashes: 0, backoff_us: 0 };
-                SIFT_MAINT_MAX_WORKERS];
-            let now = now_ts();
-            let Some(dir) = data_dir() else { return Ok(()) };
-            let n = match sift_rs_crash_reap_leftovers(&dir, my_proc_pid(), naptime_ms, &mut evs) {
-                Ok(n) => n,
-                Err(err) => return crash_raise(err),
-            };
-            for ev in &evs[..n] {
-                if ev.escalate {
-                    let qreq = CMaintReq {
-                        db: ev.db,
-                        rel: ev.rel,
-                        kind: SIFT_MK_QUARANTINE_MARK,
-                        tier: SIFT_MAINT_TIER_DEFAULT,
-                        ..CMaintReq::default()
-                    };
-                    let _ = table.enqueue(&qreq);
-                } else {
-                    let req = CMaintReq {
-                        db: ev.db,
-                        rel: ev.rel,
-                        kind: u32::from(ev.kind),
-                        tier: SIFT_MAINT_TIER_DEFAULT,
-                        not_before: now + ev.backoff_us,
-                        ..CMaintReq::default()
-                    };
-                    let _ = table.enqueue(&req);
-                    table.write().set_crashes(ev.db, ev.rel, ev.kind, ev.crashes);
-                }
-                let detail = if ev.escalate { [9, 2, 0] } else { [9, 3, ev.backoff_us / 1000] };
-                pg::damage_or_log(
-                    ptr::null(),
-                    ptr::null(),
-                    detail[1],
-                    detail[2],
-                    0,
-                    u64::from(ev.db),
-                    u64::from(ev.rel),
-                    u64::from(ev.kind),
-                    u64::from(ev.crashes),
-                )?;
-            }
-            Ok(())
-        });
+    if maintenance_reads::is_under_postmaster() == 0 {
+        return;
     }
+    pg_call(|| {
+        let naptime_ms = table.counters().naptime_ms.load(atomic::Ordering::Relaxed);
+        let mut evs = [CCrashReapEvent { db: 0, rel: 0, kind: 0, escalate: false, crashes: 0, backoff_us: 0 };
+            SIFT_MAINT_MAX_WORKERS];
+        let now = now_ts();
+        let Some(dir) = data_dir() else { return Ok(()) };
+        let n = match sift_rs_crash_reap_leftovers(&dir, my_proc_pid(), naptime_ms, &mut evs) {
+            Ok(n) => n,
+            Err(err) => return crash_raise(err),
+        };
+        for ev in &evs[..n] {
+            if ev.escalate {
+                let qreq = CMaintReq {
+                    db: ev.db,
+                    rel: ev.rel,
+                    kind: SIFT_MK_QUARANTINE_MARK,
+                    tier: SIFT_MAINT_TIER_DEFAULT,
+                    ..CMaintReq::default()
+                };
+                let _ = table.enqueue(&qreq);
+            } else {
+                let req = CMaintReq {
+                    db: ev.db,
+                    rel: ev.rel,
+                    kind: u32::from(ev.kind),
+                    tier: SIFT_MAINT_TIER_DEFAULT,
+                    not_before: now + ev.backoff_us,
+                    ..CMaintReq::default()
+                };
+                let _ = table.enqueue(&req);
+                table.write().set_crashes(ev.db, ev.rel, ev.kind, ev.crashes);
+            }
+            let detail = if ev.escalate { [9, 2, 0] } else { [9, 3, ev.backoff_us / 1000] };
+            pg::damage_or_log(
+                None,
+                None,
+                detail[1],
+                detail[2],
+                0,
+                u64::from(ev.db),
+                u64::from(ev.rel),
+                u64::from(ev.kind),
+                u64::from(ev.crashes),
+            )?;
+        }
+        Ok(())
+    });
 }
 fn walk_crash_rel(db: u32, rel: u32, clear: bool, mut on_reason: impl FnMut(&str)) {
     pg_call(|| {

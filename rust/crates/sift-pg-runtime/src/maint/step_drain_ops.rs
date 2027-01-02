@@ -260,7 +260,19 @@ pub fn sift_maint_check_worker_build() {
                 return;
             }
         }
-        pg_call(|| pg::damage_or_log(local.as_ptr(), build.as_ptr(), 4, 0, 0, 0, 0, 0, 0));
+        pg_call(|| {
+            pg::damage_or_log(
+                (!local.is_empty()).then(|| c_str(local.as_ptr())),
+                (!build.is_empty()).then(|| c_str(build.as_ptr())),
+                4,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        });
         let _ = maintenance_reads::proc_exit(0);
     }
 }

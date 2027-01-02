@@ -253,7 +253,7 @@ pub(crate) extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: Option<&mut VacCl
                     sift_pg_f1::store::entry::sift_maint_orphan_sweep(index.as_ptr().cast());
                 })?;
                 let _ = pg::progress_begin(index, c"space", -1)?;
-                vac_owed = pg::vacuum_owes(vc.ops, vc.info)?;
+                vac_owed = pg::vacuum_owes(vc.ops, info)?;
                 if !vac_owed {
                     reclaim_space_impl(vc.ops, &*index, msg_level)?;
                 }

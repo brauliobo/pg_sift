@@ -22,7 +22,7 @@ pub(crate) use crate::abi::consts::{
     SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
     SIFT_WK_TBL_SETTLE,
 };
-use ::core::ffi::{c_int, c_void};
+use ::core::ffi::c_int;
 use sift_abi::{HostMaintOps, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::maint::entry::sift_mops_of;
@@ -67,12 +67,9 @@ pub(crate) use crate::crt::host::runtime::sift_part_lock_held;
 pub(crate) use crate::crt::host::sql_inspect::sift_may_read_stats;
 pub(crate) use crate::crt::host::worker_par::sift_maint_context;
 pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
+pub(crate) use crate::f1::store::store_abi2::sift_dir_free;
 pub use sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_caught;
 pub(crate) use sift_pg_f2_storage::manifest::core_f2::{sift_vm_rmgr_active, sift_xid_unassignable};
-#[inline]
-pub(crate) unsafe fn sift_dir_free(snap: *mut c_void) {
-    unsafe { crate::f1::store::store_abi2::sift_dir_free(snap.cast()) }
-}
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     let body = |eb: &mut sift_abi::SiftErrBuf| {

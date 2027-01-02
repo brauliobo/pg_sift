@@ -413,11 +413,12 @@ pub extern "C" fn sift_col_w128_numeric(v: i128, scale: c_int) -> usize {
 pub extern "C" fn sift_col_numeric_image(value: usize, len: Option<&mut u32>, dscale: Option<&mut i32>) -> *mut u8 {
     let (Some(len), Some(dscale)) = (len, dscale) else { return ptr::null_mut() };
     pg_out(ptr::null_mut(), || {
-        use sift_pg_base::pg::{McxtOps, McxtRef};
-        let (img, scale) = unsafe { sift_flip7_types_numeric_image(value, McxtRef::from_raw(ptr::null_mut()))? };
-        *len = img.len() as u32;
-        *dscale = scale;
-        Ok(img.as_mut_ptr())
+        sift_pg_base::pg::mcxt::with_current(|cx| {
+            let (img, scale) = sift_flip7_types_numeric_image(value, cx)?;
+            *len = img.len() as u32;
+            *dscale = scale;
+            Ok(img.as_mut_ptr())
+        })
     })
 }
 pub extern "C" fn sift_col_nan_numeric() -> usize {
