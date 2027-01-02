@@ -1,5 +1,6 @@
 8	block	begin_granule
 9	block	bind_cubes
+8	block	drain_parts_topk
 11	block	try_combine_month_day_rs
 12	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
@@ -52,7 +53,6 @@
 10	fn	budget_try_reserve
 3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
-8	fn	collect_fused_arms
 6	fn	conn_stamp_apply_cert
 14	fn	cube_info
 4	fn	day_is_month_end
@@ -76,12 +76,12 @@
 3	fn	pp_delta_close
 17	fn	pp_derived_bound
 6	fn	pp_derived_ledger_read
-5	fn	pp_derived_plan_base_oid
 5	fn	pp_expr_element_type
 9	fn	pp_expr_predicate_implied_by
 2	fn	pp_f2_store_open
 5	fn	pp_f2_store_open_owner
 3	fn	pp_index_open
+7	fn	pp_lookup_relid
 9	fn	pp_preagg_cost_synopsis_read_meta
 10	fn	pp_preagg_rows_known
 4	fn	pp_relation_get_descr
@@ -102,13 +102,12 @@
 5	fn	sift_agg_preagg_find_dim_kind
 9	fn	sift_agg_proj_plan_rest_rows
 6	fn	sift_f2_call_sink
-9	fn	sift_f2_part_dicts_answer
 18	fn	sift_f2_scan_sink_maybe
 10	fn	sift_f2_store_par_stream
+9	fn	sift_f2_zones_answer
 8	fn	sift_f2as_pg_call_chunk_fn
 11	fn	sift_f2as_pg_pa_call_zone_sink
 12	fn	sift_f2as_pg_par_ref_unpack
-12	fn	sift_f2as_pg_part_key_marks
 4	fn	sift_f2as_pg_tupdesc_byval
 4	fn	sift_f2e_pg_card_shm_attach
 9	fn	sift_f2e_pg_cells_kb_bin_key
@@ -138,6 +137,7 @@
 3	fn	sift_pg_map_un_emit_derive_all
 7	fn	sift_pg_map_where_eq_str
 9	fn	sift_r3_pg_mcxt_create
+6	fn	spec_col_leaf
 3	fn	spec_distinct
 2	fn	spine_probe_begin
 13	fn	top_fetch_cb

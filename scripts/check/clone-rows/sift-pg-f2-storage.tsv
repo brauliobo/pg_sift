@@ -35,6 +35,7 @@
 1	const	MAP
 1	const	MAP_KEY_BYTES
 1	const	MAX_INDEX_TERM_BYTES
+1	const	METAPAGE_BLKNO
 1	const	O_RDONLY
 1	const	P1_HLL_REGS
 1	const	PACKED_PGLZ
@@ -56,6 +57,8 @@
 1	const	SEC_PREAGG_EXCEPT
 1	const	SEC_PREAGG_SUPER
 1	const	SEEK_SET
+1	const	SHARE_ROW_EXCLUSIVE_LOCK
+1	const	SIFT_AM_TABLE
 1	const	SIFT_AM_TABLE
 1	const	SIFT_AUX_EXPLICIT_SKIP_CAP
 1	const	SIFT_BIND_CF_STR
@@ -63,7 +66,12 @@
 1	const	SIFT_BIND_FSST_OP
 1	const	SIFT_BIND_UNDECIDED
 1	const	SIFT_BLK_SCOPE
+1	const	SIFT_BUF_LOCK_EXCLUSIVE
+1	const	SIFT_BUF_LOCK_NONE
+1	const	SIFT_BUF_LOCK_SHARE
 1	const	SIFT_BULK_DEL_MIN
+1	const	SIFT_CACHE_CLS_COUNT
+1	const	SIFT_CACHE_CLS_PLAN
 2	const	SIFT_CDCOL_FLAGS_KNOWN
 1	const	SIFT_CDD_FLAG_HAS_BATCH
 1	const	SIFT_CDENT_FLAG_DIRTY_SCOPE
@@ -77,6 +85,8 @@
 1	const	SIFT_CLNG_GRAN_FOLDED
 1	const	SIFT_COL_DELTA_HIGH_FOLD_PAGES
 1	const	SIFT_COL_DELTA_MAX_PAYLOAD
+1	const	SIFT_COL_META_SIZE
+1	const	SIFT_COL_META_STRUCT_SIZE_OFF
 1	const	SIFT_COMB_SHARDS
 1	const	SIFT_COMPACT_FAIL_NONE
 1	const	SIFT_COMPACT_FOLD_DELTA
@@ -104,6 +114,7 @@
 1	const	SIFT_FSM_SPARSE_SCAN_MAX
 1	const	SIFT_FSST_AVG_MAX
 1	const	SIFT_GRANULE_READ_BATCH
+1	const	SIFT_GRANULE_READ_BATCH
 1	const	SIFT_GSTATE_HASH_SEED0
 1	const	SIFT_GSTATE_HASH_SEED1
 1	const	SIFT_KEYCOL_NULLS_FIRST
@@ -129,6 +140,7 @@
 1	const	SIFT_META_INLINE_MAX_PARTS
 1	const	SIFT_MK_TRACK_SEAL
 1	const	SIFT_OWNER_HEIGHT
+1	const	SIFT_PAGE_DATA_OFF
 1	const	SIFT_PARTDIR_MAGIC
 1	const	SIFT_PARTENTRY_L1_HIGH_MASK
 1	const	SIFT_PARTENTRY_L1_SUMMARY
@@ -192,6 +204,7 @@
 1	const	SIFT_SQL_VERIFY
 1	const	SIFT_SQL_WORKER_HISTORY
 1	const	SIFT_SQL_WORKER_STATE
+1	const	SIFT_STAT_LEAF_DIR_READ
 1	const	SIFT_TEST_PHASE_COL_TAIL
 1	const	SIFT_TID_HASH_MAGIC
 1	const	SIFT_TID_HASH_VER_V3
@@ -208,8 +221,10 @@
 1	const	SKIP_WRITE
 1	const	SPILLED_FANIN
 1	const	TABLE
+1	const	TABLE
 1	const	TID_INDEX_ENTRY_SIZE
 1	const	TID_VISIT_BATCH_GRANULES
+1	const	USECS_PER_SEC
 1	const	VM_BLOCKS_PER_BYTE
 1	const	VM_VISIBLE_BITS
 1	const	VM_WORD_BLOCKS
@@ -234,24 +249,22 @@
 5	fn	cell_kind_of
 8	fn	check_comp_hdr
 2	fn	chunk_cc_open_impl
-2	fn	col_def_has_kinds
+3	fn	col_def_has_kinds
 3	fn	col_eligible
 5	fn	col_f8_key
 9	fn	col_op_of
 9	fn	cost_clamp
 4	fn	cstr_bytes
 3	fn	default
-11	fn	default
 13	fn	default
+6	fn	dlist_init
 2	fn	drain_retired
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
 10	fn	element_view
-18	fn	empty_batch
-17	fn	encode_aos_cell
-5	fn	encode_measure_aos
 5	fn	entry_pack_count
 10	fn	exc_payload
+7	fn	f2r_diff_context
 4	fn	f2r_take_tid
 5	fn	f64_order_i64
 3	fn	f8_exact_int
@@ -264,6 +277,7 @@
 16	fn	from
 16	fn	from
 2	fn	from_shape
+3	fn	gran_remaps
 9	fn	granule_span
 5	fn	hash_locator
 11	fn	hist_below
@@ -276,7 +290,7 @@
 7	fn	key_hash
 12	fn	kll_f2_index_with_col
 5	fn	l0_describe
-10	fn	l0_visit_ids
+12	fn	l0_visit_ids
 8	fn	leaf_type
 6	fn	leak
 3	fn	lens
@@ -295,7 +309,6 @@
 11	fn	next_run
 7	fn	note_min
 3	fn	nulls
-5	fn	p1_int_seen_add
 4	fn	page_block
 3	fn	page_mut
 9	fn	pairs_unchanged
@@ -304,11 +317,11 @@
 3	fn	part_section
 14	fn	part_zones_time_bounds
 2	fn	partentry_disk_tail_blk
-22	fn	pdel_has
 3	fn	pdel_may_hit
 5	fn	pg_sqlstate_err
 3	fn	pg_synopsis_may_have_key
 2	fn	pin
+12	fn	pin_visit_ids
 3	fn	plannable
 7	fn	point_decode_scalar
 6	fn	policy_row_by_id
@@ -342,7 +355,7 @@
 3	fn	rust_out_to_c
 11	fn	rust_src_to_c
 4	fn	scan_init_read_page
-22	fn	scan_part_dicts_answer
+17	fn	scan_part_dicts_answer
 8	fn	scan_seed_filter
 15	fn	scan_zones_exclude
 4	fn	set_tid
@@ -377,7 +390,7 @@
 13	fn	sift_f2s3_chk_key_val_try
 6	fn	sift_f2s3_jrnl_ops_inserted_rows
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
-43	fn	sift_f2s3_meta_validate_rs
+41	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64
 4	fn	sift_lookup_raw_skip_granule
 3	fn	sift_manifest_batch_publish
@@ -408,10 +421,10 @@
 10	fn	sift_rs_granule_point_f8
 25	fn	sift_rs_lineage_build_from_inputs
 14	fn	sift_rs_plan_cache_retire
-18	fn	sift_rs_scope_build_member_router
+11	fn	sift_rs_scope_build_member_router
 6	fn	sift_rs_scope_derived_layout
-16	fn	sift_rs_scope_route_member
-16	fn	sift_rs_scope_topk_paths
+15	fn	sift_rs_scope_route_member
+14	fn	sift_rs_scope_topk_paths
 3	fn	sift_rs_store_xact_end
 3	fn	sift_scope_router_sparse
 3	fn	sift_scope_router_wants
@@ -545,10 +558,6 @@
 5	struct	PackGroupC
 26	struct	PartitionTier
 15	struct	PreparedScan
-11	struct	RootCacheEnv
-8	struct	RootSealOpen
-7	struct	RootTestSeal
-5	struct	RootTestTrackXid
 14	struct	SiftAdaptiveFilter
 10	struct	SiftCfDeltaVert
 8	struct	SiftCfFor
@@ -761,6 +770,8 @@
 1	text	an inline time daymask granule has span >= 64
 1	text	an inline time daymask granule has span >= 64
 1	text	duplicate key value violates unique constraint \"%\
+1	text	elation with OID % does not exist
+1	text	elation with OID % does not exist
 1	text	elation with OID % does not exist
 1	text	heap-only tuple (%,%) has no root in table \"%\
 1	text	incomplete unbounded part list

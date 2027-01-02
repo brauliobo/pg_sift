@@ -73,6 +73,15 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
         Ok(())
     }
 }
+macro_rules! jrnl_why_call {
+    ($snap:expr, $out_why:expr, |$snap_ptr:ident, $output:ident, $eb:ident| $call:expr) => {
+        unsafe {
+            let $snap_ptr = $snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+            *$out_why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |$output, $eb| $call)?;
+            Ok(())
+        }
+    };
+}
 pub unsafe fn sift_rs_jrnl_take(
     heap: &HostRel,
     index: &HostRel,
@@ -80,20 +89,14 @@ pub unsafe fn sift_rs_jrnl_take(
     stamp: *mut CSiftConnStamp,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-            sift_r3_conn_jrnl_take_try(
-                heap.as_ptr(),
-                index.as_ptr(),
-                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
-                stamp.cast(),
-                output,
-                eb,
-            )
-        })?;
-        *out_why = why;
-        Ok(())
-    }
+    jrnl_why_call!(snap, out_why, |snap_ptr, output, eb| sift_r3_conn_jrnl_take_try(
+        heap.as_ptr(),
+        index.as_ptr(),
+        snap_ptr,
+        stamp.cast(),
+        output,
+        eb,
+    ))
 }
 pub unsafe fn sift_rs_jrnl_vouches(
     heap: &HostRel,
@@ -102,20 +105,14 @@ pub unsafe fn sift_rs_jrnl_vouches(
     snap: Option<&sift_abi::HostSnap>,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-            sift_r3_conn_jrnl_vouches_try(
-                heap.as_ptr(),
-                index.as_ptr(),
-                stamp.cast(),
-                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
-                output,
-                eb,
-            )
-        })?;
-        *out_why = why;
-        Ok(())
-    }
+    jrnl_why_call!(snap, out_why, |snap_ptr, output, eb| sift_r3_conn_jrnl_vouches_try(
+        heap.as_ptr(),
+        index.as_ptr(),
+        stamp.cast(),
+        snap_ptr,
+        output,
+        eb,
+    ))
 }
 pub unsafe fn sift_rs_scope_journal_read_stamp(
     rel: &HostRel,

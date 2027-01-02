@@ -1,3 +1,20 @@
 4	fn	sift_scope_section_sizes
+2	fn	tid_block
 5	struct	EmbedRegexT
+5	struct	PartRow
+5	struct	SiftLaneData
+8	struct	SiftParCommonC
+12	struct	SiftParWorkerC
+8	struct	SiftPlanWork
+7	struct	SiftScopeRelC
+10	struct	SiftScopeSpecC
+6	struct	StatusRow
+1	text	REINDEX INDEX % rebuilds it from the table.
 1	text	a query test has a result set
+1	text	scope journal validation
+1	text	scope journal validation
+1	text	sift index \"%\" is corrupted
+1	text	sift index \"%\" segment % is corrupted
+1	text	sift index \"%\": a change of block % was refused
+1	text	the page built is not laid out as a page of the index
+1	text	the page is not laid out as a page of the index

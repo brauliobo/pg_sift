@@ -36,6 +36,7 @@
 1	const	XSTAT_NOT_SEEN
 3	fn	active_frame_is
 2	fn	alloc
+5	fn	bump_type
 4	fn	cat_lookup_oid
 6	fn	detach_tracked_entry
 3	fn	emit_each_f8

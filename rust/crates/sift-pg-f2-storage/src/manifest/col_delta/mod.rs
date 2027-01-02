@@ -444,23 +444,8 @@ pub(super) fn batch_note_record(
     Ok(())
 }
 #[inline]
-pub(super) const fn empty_batch() -> CSiftColDeltaBatch {
-    CSiftColDeltaBatch {
-        bytes: ptr::null_mut(),
-        nbytes: 0,
-        cap: 0,
-        nentries: 0,
-        page_flags: 0,
-        dir_flags: 0,
-        part_gen: 0,
-        granule_lo: 0,
-        granule_hi: 0,
-        min_xid: 0,
-        max_xid: 0,
-        part_gen_bloom: 0,
-        attnum_bloom: 0,
-        tid_bloom: 0,
-    }
+pub(super) fn empty_batch() -> CSiftColDeltaBatch {
+    sift_pg_base::zero::FromZeros::new_zeroed()
 }
 pub(super) fn batch_slice(
     b: &CSiftColDeltaBatch,

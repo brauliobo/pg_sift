@@ -7,7 +7,7 @@
 1	const	SIFT_TIDP_BITMAP
 2	const	sift_sbbf_ops_avx512
 5	enum	GroupOp
-13	fn	andnot
+14	fn	andnot
 6	fn	andnot_wide_gen
 10	fn	bm25_andnot_avx512
 3	fn	bm25_ranks_avx512
@@ -22,13 +22,13 @@
 3	fn	grp_tids
 9	fn	ld_upto8_s
 8	fn	mode_from_u32
-10	fn	or2
+11	fn	or2
 15	fn	sbbf_probe_word_avx2
 6	fn	sift_cc_policy_validate_list
 20	fn	sift_like_find_neon
+4	fn	sift_sbbf_probe_all
 4	fn	sift_tidbridge_add_rowloc
 4	fn	sift_tidbridge_add_tid
-6	fn	sift_tidbridge_probe_tid
 8	fn	wide_and_count_k
 7	struct	CPaceLoad
 6	struct	CParCfg

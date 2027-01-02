@@ -3,5 +3,4 @@
 1	text	Partial aggregation and merge
 1	text	Repartition distinct values by hash
 1	text	Repartition groups by hash
-1	text	Run the statement again: it is planned without the index.
 1	text	sift index \"%\" is quarantined; %

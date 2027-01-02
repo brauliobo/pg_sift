@@ -1,6 +1,7 @@
 10	block	sift_r3_opt_check_syntax_try
 1	const	COL_FORMAT2_MAJOR
 1	const	HOST
+1	const	JBV_BINARY
 1	const	NOTES_MAX
 1	const	NOTICE_ELEVEL
 1	const	SIFT_CGORD_SUB

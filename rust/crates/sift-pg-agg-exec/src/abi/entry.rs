@@ -389,6 +389,17 @@ pub fn sift_stream_step(se: &mut CSiftStreamExec) -> bool {
         Ok(())
     })
 }
+macro_rules! agg_tid_mask_ffi {
+    ($tid:expr, $off:expr, $n:expr, |$tids:ident| $call:expr) => {
+        unsafe {
+            let $tids = sift_pg_base::guard::opt_slice($tid, ($off + $n).max(0) as usize);
+            pg_global::result_out(0, |active| {
+                *active = $call?;
+                Ok(())
+            })
+        }
+    };
+}
 pub unsafe extern "C" fn sift_agg_vet_mask(
     v: *mut CSiftAggVet,
     tid: *const u64,
@@ -397,13 +408,7 @@ pub unsafe extern "C" fn sift_agg_vet_mask(
     n: c_int,
     bs: *mut CSiftBatchSel,
 ) -> u16 {
-    unsafe {
-        let tids = sift_pg_base::guard::opt_slice(tid, (off + n).max(0) as usize);
-        pg_global::result_out(0, |active| {
-            *active = sift_rs_agg_vet_mask(&mut *v, tids, off, why, n, &mut *bs)?;
-            Ok(())
-        })
-    }
+    agg_tid_mask_ffi!(tid, off, n, |tids| sift_rs_agg_vet_mask(&mut *v, tids, off, why, n, &mut *bs))
 }
 pub unsafe extern "C" fn sift_agg_tid_mask(
     v: *mut CSiftAggVet,
@@ -414,13 +419,7 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
     n: c_int,
     bs: *mut CSiftBatchSel,
 ) -> u16 {
-    unsafe {
-        let tids = sift_pg_base::guard::opt_slice(tid, (off + n).max(0) as usize);
-        pg_global::result_out(0, |active| {
-            *active = sift_rs_agg_tid_mask(&mut *v, lo, hi, tids, off, n, &mut *bs)?;
-            Ok(())
-        })
-    }
+    agg_tid_mask_ffi!(tid, off, n, |tids| sift_rs_agg_tid_mask(&mut *v, lo, hi, tids, off, n, &mut *bs))
 }
 pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) {
     unsafe { crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows)) };

@@ -1,7 +1,5 @@
-1	const	F2R_LEGACY
 1	const	IO_STREAM_ON
 1	const	IO_STREAM_ON
-8	fn	f2r_test_sql
 6	fn	sift_f2c_par_write_wide
 4	fn	sift_f2v_drop_dsm_wide_fail
 3	fn	sift_f2v_par_env
@@ -29,4 +27,3 @@
 1	text	The heap tuple (%,%) is visible to the snapshot and is not i
 1	text	eturn type must be a row type
 1	text	hange its track_changes triggers
-1	text	scope journal validation

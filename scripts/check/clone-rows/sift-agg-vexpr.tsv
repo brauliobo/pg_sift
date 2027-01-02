@@ -56,6 +56,7 @@
 1	const	VEXPR_FLAG_INT2
 8	fn	agg_class_of
 10	fn	agg_json_value_type_safe
+2	fn	agg_takes_nan
 12	fn	arith_f64
 12	fn	arith_i64
 6	fn	cmp_ord

@@ -317,10 +317,6 @@
 6	struct	Pick
 11	struct	RdepDirHdr
 10	struct	RdepEntry
-5	struct	RootNewFormat
-5	struct	RootReadScopeMap
-5	struct	RootRefreshInfo
-5	struct	RootScopeMapKey
 6	struct	RootSealEligibility
 6	struct	ScanCost
 22	struct	ScanCostIn

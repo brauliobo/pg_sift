@@ -112,6 +112,17 @@ fn excl_cube(
         }
     }
 }
+macro_rules! write_excl_period_cube {
+    ($m:expr, $key_ord:expr, $need:expr, $period:expr, $out:expr, $ok_out:expr) => {{
+        let cube = excl_cube($m, $key_ord, $need, $period)?;
+        *$ok_out = cube.is_some();
+        if let Some(cube) = cube {
+            *$out = cube;
+        }
+        Ok(())
+    }};
+}
+
 pub fn sift_rs_f2a_scope_excl_cube_mask_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -120,12 +131,7 @@ pub fn sift_rs_f2a_scope_excl_cube_mask_stored(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let cube = excl_cube(m, key_ord, need, ExclPeriod::Month(month))?;
-    *ok_out = cube.is_some();
-    if let Some(cube) = cube {
-        *out = cube;
-    }
-    Ok(())
+    write_excl_period_cube!(m, key_ord, need, ExclPeriod::Month(month), out, ok_out)
 }
 struct ExclReadCtx<'a> {
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -172,12 +178,7 @@ pub fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let cube = excl_cube(m, key_ord, need, ExclPeriod::Year(year))?;
-    *ok_out = cube.is_some();
-    if let Some(cube) = cube {
-        *out = cube;
-    }
-    Ok(())
+    write_excl_period_cube!(m, key_ord, need, ExclPeriod::Year(year), out, ok_out)
 }
 pub fn sift_rs_f2a_scope_excl_year_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -219,6 +220,21 @@ fn read_excl_dayblocks<'a>(
     }
     Ok(Some((excl_sec, ft)))
 }
+fn read_excl_dayblocks_into(
+    m: &crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    (lo_day, hi_day): (i32, i32),
+    empty_ok: bool,
+    dst: DayDestination<'_>,
+) -> Result<bool, sift_host::SiftError> {
+    let mut ok = false;
+    let Some((excl_sec, ft)) = read_excl_dayblocks(m, lo_day, hi_day, empty_ok, &mut ok)? else {
+        return Ok(ok);
+    };
+    sift_f2a_dayblocks_range_read(excl_sec, ft.dayblocks_off, ft.ndayblocks, key_ord, lo_day, hi_day, dst, &mut ok)?;
+    Ok(ok)
+}
+
 pub fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -233,20 +249,13 @@ pub fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
             m, key_ord, lo_day, hi_day, need, out, ok_out,
         );
     }
-    let Some((excl_sec, ft)) = read_excl_dayblocks(m, lo_day, hi_day, false, ok_out)? else {
-        return Ok(());
-    };
     let mut any = false;
-    let mut ok = false;
-    sift_f2a_dayblocks_range_read(
-        excl_sec,
-        ft.dayblocks_off,
-        ft.ndayblocks,
+    let ok = read_excl_dayblocks_into(
+        m,
         key_ord,
-        lo_day,
-        hi_day,
+        (lo_day, hi_day),
+        false,
         DayDestination::aggregate(lo_day, hi_day, out, &mut any),
-        &mut ok,
     )?;
     *ok_out = ok && any;
     Ok(())
@@ -264,19 +273,14 @@ pub fn sift_rs_f2a_scope_excl_days_cubes_stored(
         if key_is_part_local(m, key_ord)? {
             return sift_f2a_v3_excl_days_cubes(m, key_ord, lo_day, hi_day, day, has, ok_out);
         }
-        let Some((excl_sec, ft)) = read_excl_dayblocks(m, lo_day, hi_day, true, ok_out)? else {
-            return Ok(());
-        };
-        sift_f2a_dayblocks_range_read(
-            excl_sec,
-            ft.dayblocks_off,
-            ft.ndayblocks,
+        *ok_out = read_excl_dayblocks_into(
+            m,
             key_ord,
-            lo_day,
-            hi_day,
+            (lo_day, hi_day),
+            true,
             DayDestination::cubes(lo_day, hi_day, day.as_mut_ptr(), has.as_mut_ptr()),
-            ok_out,
-        )
+        )?;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_months(

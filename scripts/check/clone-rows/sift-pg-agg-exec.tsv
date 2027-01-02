@@ -148,11 +148,10 @@
 3	fn	sift_agg_pipe_finish
 4	fn	sift_agg_rows_put
 16	fn	sift_agg_tseries_begin
-16	fn	sift_agg_vet_mask
+10	fn	sift_agg_vet_mask
 5	fn	sift_aggk_hash1
 9	fn	sift_gather_width
 14	fn	sift_ht_upsert_wide_lazy
-21	fn	sift_r3_dt_fused_emit_mask_to_dist
 5	fn	sift_r3_gtopk_sort_end
 12	fn	sift_r3_rows_sort_next
 5	fn	sift_r3_th_finish_eval
@@ -161,7 +160,6 @@
 11	fn	sift_rs_group_dist_fused_plain
 8	fn	sift_rs_two_plan_header_ok
 3	fn	sift_rs_un_input_of_joins
-10	fn	sift_rs_un_key_leaf
 6	fn	sift_rs_un_seed_each
 2	fn	sift_rs_un_test_dim_rcol_attr_ok
 6	fn	sift_rs_win_validate_rolling_frame

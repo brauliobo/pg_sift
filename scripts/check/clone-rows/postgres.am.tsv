@@ -13,7 +13,6 @@
 3	fn	sift_cm_peek_format
 5	fn	sift_cm_th_direct_parents
 3	fn	sift_cm_types_numeric_wide_key
-10	fn	sift_ks_visit
 5	fn	sift_pg_f1_dead_cache_create
 2	fn	sift_pg_f1_directory_change
 3	fn	sift_pg_f1_keycols_error
@@ -34,16 +33,12 @@
 8	struct	Flip7DictKey
 10	struct	OrphanDbSlot
 12	struct	RelationInfo
-5	struct	ScopeColumn
 6	struct	ScopeSrcC
 6	struct	SiftScopeFillHead
-6	struct	SpecView
 8	struct	TrackTriggerEventC
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	a byte of the special space changed
-1	text	ould not identify an equality operator for type %
-1	text	scope journal validation
 1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\": a change of block % was refused

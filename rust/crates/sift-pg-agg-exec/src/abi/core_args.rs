@@ -1,5 +1,4 @@
 use core::ffi::c_void;
-use core::ptr;
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCoreBArgs {
     pub p0: *mut c_void,
@@ -17,24 +16,10 @@ pub struct SiftCoreBArgs {
     pub b0: bool,
     pub b1: bool,
 }
+sift_pg_base::from_zeros!(SiftCoreBArgs);
 impl Default for SiftCoreBArgs {
     #[inline]
     fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            p3: ptr::null_mut(),
-            p4: ptr::null_mut(),
-            i0: 0,
-            i1: 0,
-            u0: 0,
-            u1: 0,
-            u2: 0,
-            d0: 0.0,
-            d1: 0.0,
-            b0: false,
-            b1: false,
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }

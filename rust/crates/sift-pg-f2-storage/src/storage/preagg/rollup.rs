@@ -5,10 +5,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::bytes::ByteReader;
 use sift_f2_preagg::compact::unpack_cell;
-use sift_f2_preagg::wire::{
-    PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
-    SIFT_PCUBE_ROLLUP_ELIDED,
-};
+use sift_f2_preagg::wire::SIFT_PCUBE_ROLLUP_ELIDED;
 const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;
 const WIRE_SOA: u32 = 4;
@@ -119,53 +116,6 @@ pub fn sift_preagg_rollup_fill(c: &SiftPreaggCubeDesc, full_s: &[u8], stored_s: 
     }
     n as u32
 }
-fn encode_measure_aos(m: &PreaggMeasure, out: &mut Vec<u8>) {
-    out.extend_from_slice(&m.count_nonnull.to_le_bytes());
-    out.extend_from_slice(&m.flags.to_le_bytes());
-    out.extend_from_slice(&m.scale_or_special.to_le_bytes());
-    for &w in &m.words {
-        out.extend_from_slice(&w.to_le_bytes());
-    }
-}
-fn encode_aos_cell(cd: &PreaggCubeDesc, cell: &sift_f2_preagg::wire::PreaggCell, out: &mut Vec<u8>) {
-    out.extend_from_slice(&cell.hdr.row_count.to_le_bytes());
-    out.extend_from_slice(&cell.hdr.dim_null_mask.to_le_bytes());
-    out.push(cell.hdr.flags);
-    out.push(0u8);
-    out.extend_from_slice(&0u32.to_le_bytes());
-    for &k in &cell.hdr.keys {
-        out.extend_from_slice(&k.to_le_bytes());
-    }
-    for m in &cell.measures {
-        encode_measure_aos(m, out);
-    }
-    if cd.bin_meas != 0 {
-        cell.bins.unwrap_or_default().encode_into(out);
-    }
-    if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
-        out.extend_from_slice(&cell.fact_count.to_le_bytes());
-        for m in &cell.fact_measures {
-            encode_measure_aos(m, out);
-        }
-        if cd.bin_meas != 0 {
-            cell.fact_bins.unwrap_or_default().encode_into(out);
-        }
-        if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-            cell.fact_enum.unwrap_or_default().encode_into(out);
-        }
-        if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-            for v in cell.fact_enum_nn.unwrap_or([0; 4]) {
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-        }
-    }
-    for sr in &cell.sketches {
-        sr.encode_into(out);
-    }
-    for dr in &cell.dists {
-        dr.encode_into(out);
-    }
-}
 fn sec_gran_unpack(
     sec: &[u8],
     layout: u32,
@@ -254,7 +204,7 @@ fn sec_gran_unpack(
             let Some(cell) = unpack_cell(cd, &mut sp) else {
                 return false;
             };
-            encode_aos_cell(cd, &cell, &mut unpacked);
+            cell.encode_aos_into(cd, sift_f2_preagg::wire::WireLayout::Compact, &mut unpacked);
         }
         if !sp.is_empty() || !part_buf_append(cells, &unpacked) {
             return false;

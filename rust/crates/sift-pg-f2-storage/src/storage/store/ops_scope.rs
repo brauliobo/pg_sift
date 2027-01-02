@@ -210,22 +210,25 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
         });
     }
 }
+macro_rules! run_scope_planning {
+    ($default:expr, $root:expr, |$query:ident| $body:expr) => {
+        run_store(None, $default, || unsafe { sift_pg_base::pg::planning::planning($root.cast(), |$query| $body) })
+    };
+}
 pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) {
-    run_store(None, (), || unsafe {
-        sift_pg_base::pg::planning::planning(root.cast(), |query| {
-            (crate::host::bindings().agg.scope_upper_paths)(
-                &super::op_dispatch::sift_f2_scope_ops,
-                query,
-                query.given(input_rel.cast()),
-                query.given(output_rel.cast()),
-                query.given(extra),
-            )
-        })
+    run_scope_planning!((), root, |query| {
+        (crate::host::bindings().agg.scope_upper_paths)(
+            &super::op_dispatch::sift_f2_scope_ops,
+            query,
+            query.given(input_rel.cast()),
+            query.given(output_rel.cast()),
+            query.given(extra),
+        )
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_topk_paths(
@@ -233,15 +236,13 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
-    run_store(None, (), || unsafe {
-        sift_pg_base::pg::planning::planning(root.cast(), |query| {
-            (crate::host::bindings().agg.scope_topk_paths)(
-                &super::op_dispatch::sift_f2_scope_ops,
-                query,
-                query.given(input_rel.cast()),
-                query.required(output_rel.cast())?,
-            )
-        })
+    run_scope_planning!((), root, |query| {
+        (crate::host::bindings().agg.scope_topk_paths)(
+            &super::op_dispatch::sift_f2_scope_ops,
+            query,
+            query.given(input_rel.cast()),
+            query.required(output_rel.cast())?,
+        )
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_route_key(
@@ -256,26 +257,23 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     summary: Option<&mut u32>,
 ) -> bool {
     let (Some(ord), Some(keys)) = (ord, keys) else { return false };
-    run_store(None, false, || unsafe {
-        let atts = [fact_att, pairs_att];
-        let route = sift_pg_base::pg::planning::planning(root.cast(), |query| {
-            let route = (crate::host::bindings().agg.scope_route_key)(
-                &super::op_dispatch::sift_f2_scope_ops,
-                query,
-                [fact, pairs].map(|r| query.given(r.cast())),
-                query.given(ix.cast()),
-                atts,
-                summary.is_some(),
-            )?;
-            Ok::<_, SiftError>(route.map(|(ord, keys, oid)| (ord, keys.as_ptr().cast(), oid)))
-        })?;
+    let atts = [fact_att, pairs_att];
+    run_scope_planning!(false, root, |query| {
+        let route = (crate::host::bindings().agg.scope_route_key)(
+            &super::op_dispatch::sift_f2_scope_ops,
+            query,
+            [fact, pairs].map(|r| query.given(r.cast())),
+            query.given(ix.cast()),
+            atts,
+            summary.is_some(),
+        )?;
         if let Some((found, given, index)) = route {
-            (*ord, *keys) = (found, given);
+            (*ord, *keys) = (found, given.as_ptr().cast());
             if let Some(s) = summary {
                 *s = index;
             }
         }
-        Ok(route.is_some())
+        Ok::<_, SiftError>(route.is_some())
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_route_member(
@@ -288,20 +286,18 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
     summary: Option<&mut u32>,
 ) -> bool {
     let (Some(ord), Some(summary)) = (ord, summary) else { return false };
-    run_store(None, false, || unsafe {
-        let route = sift_pg_base::pg::planning::planning(root.cast(), |query| {
-            (crate::host::bindings().agg.scope_route_member)(
-                &super::op_dispatch::sift_f2_scope_ops,
-                query,
-                [fact, dim].map(|r| query.given(r.cast())),
-                query.given(ix.cast()),
-                fact_att,
-            )
-        })?;
+    run_scope_planning!(false, root, |query| {
+        let route = (crate::host::bindings().agg.scope_route_member)(
+            &super::op_dispatch::sift_f2_scope_ops,
+            query,
+            [fact, dim].map(|r| query.given(r.cast())),
+            query.given(ix.cast()),
+            fact_att,
+        )?;
         if let Some(found) = route {
             (*ord, *summary) = found;
         }
-        Ok(route.is_some())
+        Ok::<_, SiftError>(route.is_some())
     })
 }
 pub unsafe extern "C" fn sift_rs_scope_key_rows(
@@ -545,6 +541,18 @@ fn build_router_common<'a>(
     pg_errctx_pop(&mut errctx);
     r
 }
+macro_rules! build_router_ffi {
+    ($index:expr, $summary:expr, $ord:expr, $snap:expr, $ids:expr, $nids:expr, $cx:expr, $by_member:expr) => {
+        unsafe {
+            let open = sift_pg_base::pg::held($index);
+            run_store(Some(open), ptr::null(), || {
+                let ids = crate::guard::opt_slice($ids, $nids.max(0) as usize);
+                build_router_common(open, &*$summary, $ord, &*$snap, ids, &*$cx, $by_member)
+                    .map(|router| router.as_ptr().cast_const().cast())
+            })
+        }
+    };
+}
 pub unsafe extern "C" fn sift_rs_scope_build_router(
     index: *mut sift_abi::HostRel,
     summary: *mut sift_abi::HostRel,
@@ -554,14 +562,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
     nkeys: c_int,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
-    unsafe {
-        let open = sift_pg_base::pg::held(index);
-        run_store(Some(open), ptr::null(), || {
-            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-            build_router_common(open, &*summary, ord, &*snap, ks, &*cx, false)
-                .map(|router| router.as_ptr().cast_const().cast())
-        })
-    }
+    build_router_ffi!(index, summary, ord, snap, keys, nkeys, cx, false)
 }
 pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     index: *mut sift_abi::HostRel,
@@ -572,14 +573,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     nmembers: c_int,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
-    unsafe {
-        let open = sift_pg_base::pg::held(index);
-        run_store(Some(open), ptr::null(), || {
-            let ms = crate::guard::opt_slice(members, nmembers.max(0) as usize);
-            build_router_common(open, &*summary, ord, &*snap, ms, &*cx, true)
-                .map(|router| router.as_ptr().cast_const().cast())
-        })
-    }
+    build_router_ffi!(index, summary, ord, snap, members, nmembers, cx, true)
 }
 pub unsafe extern "C" fn sift_rs_scope_probe_members(
     index: *mut sift_abi::HostRel,

@@ -64,7 +64,6 @@
 7	fn	def_is_image
 10	fn	default
 11	fn	default
-18	fn	default
 12	fn	empty_col_value
 3	fn	fi_coarse_conflicts
 7	fn	fmix64
@@ -76,9 +75,9 @@
 3	fn	grp_sbits
 4	fn	host_alloc
 7	fn	ix_set
+2	fn	key_from_tid
 10	fn	lock
 8	fn	new
-22	fn	next_patch_from_iter
 8	fn	orphan_attach
 2	fn	orphan_clear
 4	fn	part_change_held
@@ -109,7 +108,7 @@
 5	fn	sift_rs_foreign_begin_follow
 7	fn	sift_rs_foreign_oldest
 3	fn	sift_rs_gc_b_oldest
-15	fn	sift_rs_jrnl_vouches
+16	fn	sift_rs_jrnl_vouches
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
@@ -167,7 +166,6 @@
 16	struct	CSiftPartTailPageData
 22	struct	CSiftPartTailView
 20	struct	CSiftPartitionEntry
-11	struct	CSiftPendDelIndex
 14	struct	CSiftPredSet
 5	struct	CSiftSourcePage
 6	struct	CSiftStructRead

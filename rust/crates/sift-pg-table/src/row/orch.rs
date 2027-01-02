@@ -34,24 +34,10 @@ pub struct CRowOp {
     pub b2: bool,
     pub b3: bool,
 }
+sift_pg_base::from_zeros!(CRowOp);
 impl Default for CRowOp {
     fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            p3: ptr::null_mut(),
-            u64_0: 0,
-            u64_1: 0,
-            u32_0: 0,
-            u32_1: 0,
-            i0: 0,
-            i1: 0,
-            b0: false,
-            b1: false,
-            b2: false,
-            b3: false,
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 use self::row_op_impl as row_op;

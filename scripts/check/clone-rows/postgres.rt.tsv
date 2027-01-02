@@ -1,4 +1,5 @@
 10	fn	bm25_raise
+4	fn	status_candidate
 1	text	Block 0 is not a metapage.
 1	text	REINDEX INDEX % rebuilds it from the table.
 1	text	Raise maintenance_work_mem.

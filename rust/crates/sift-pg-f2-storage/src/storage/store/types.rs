@@ -77,17 +77,10 @@ pub struct CStoreAttField {
     pub pad: u16,
     pub name: *const c_char,
 }
+sift_pg_base::from_zeros!(CStoreAttField);
 impl Default for CStoreAttField {
     fn default() -> Self {
-        Self {
-            atttypid: 0,
-            atttypmod: 0,
-            attcollation: 0,
-            attisdropped: false,
-            attgenerated: 0,
-            pad: 0,
-            name: core::ptr::null(),
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 /// Mirror of `CSpecPreaggInfo` (`f2_store_pg_scan.c`).

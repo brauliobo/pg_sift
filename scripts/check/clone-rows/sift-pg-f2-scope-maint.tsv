@@ -146,7 +146,7 @@
 11	fn	new
 4	fn	payload_pages
 2	fn	preagg_part_delta_ok
-8	fn	prior_deletes
+9	fn	prior_deletes
 6	fn	put_hops
 7	fn	query_need_mask
 2	fn	rec_bins_mut
@@ -186,8 +186,6 @@
 2	fn	sift_preagg_plan_keeps_fact_lists
 15	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
-16	fn	sift_rs_f2a_scope_excl_days_cubes_stored
-15	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
 9	fn	sift_rs_f2a_scope_rmask_members
 9	fn	sift_rs_f2b_am_covers
 4	fn	sift_rs_f2b_lineage_eval_folded

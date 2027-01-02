@@ -19,6 +19,7 @@
 1	const	SIFT_VEXPR_MAX_OPS
 1	const	SORT_VARLENA_HEADER
 1	const	STWO_KEY_CONST
+1	const	TABLE
 5	enum	SiftTidProbe
 3	fn	add_part
 2	fn	address
@@ -34,6 +35,7 @@
 2	fn	is_subset
 3	fn	meta_u64
 10	fn	new
+14	fn	ord_phase_visit
 3	fn	overlaps
 7	fn	shape
 6	fn	wide

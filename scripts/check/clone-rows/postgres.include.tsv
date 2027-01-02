@@ -63,6 +63,7 @@
 27	struct	SiftPart
 6	struct	SiftPartBuf
 27	struct	SiftPartSpec
+22	struct	SiftPlanScopeMap
 45	struct	SiftPlanSnapshot
 14	struct	SiftPreaggCovReq
 19	struct	SiftPreaggCubeDesc

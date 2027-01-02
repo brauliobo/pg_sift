@@ -1,3 +1,4 @@
+1	const	ANUM_PG_CLASS_RELOPTIONS
 1	const	ERRCODE_OUT_OF_MEMORY
 1	const	READ_STREAM_USE_BATCHING
 1	const	RelationRelationId
@@ -6,5 +7,7 @@
 2	fn	from
 3	fn	read_ptr
 6	fn	write_pointer
+3	fn	xid_precedes
 7	struct	ApLayout
+5	struct	FfiFramePrefix
 1	text	getter!(pg_%, %, %, %);\n

@@ -5,6 +5,8 @@
 1	const	BLK_WIDTH_MASK
 1	const	HOST
 1	const	IO_BUF
+1	const	MAX_MERGE_FANIN
+1	const	MAX_RANGES
 1	const	RANGE_BYTES
 1	const	RICE_BITS
 1	const	SELF_PROMOTE_SEALED
@@ -70,6 +72,8 @@
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
 12	fn	zero_gcounts
+12	struct	BuildParLayout
+5	struct	BuildRangeRun
 7	struct	CEvalNode
 9	struct	CPhraseCheck
 16	struct	CPosCtx
@@ -80,8 +84,17 @@
 6	struct	CSiftQuery
 6	struct	CSiftScoreRef
 15	struct	CSiftSegHeaderData
+6	struct	ConfigMapReq
 5	struct	EvalMultiRange
+7	struct	IncludedColsReq
+5	struct	LockConflictsReq
+8	struct	ParCommonC
+10	struct	ParLeaderC
+9	struct	ParPaceC
+12	struct	ParWorkerC
 5	struct	PostingSlice
+14	struct	ReadAttrsReq
+5	struct	RegConfigReq
 5	struct	ScanColDesc
 11	struct	SiftAnalyzerConfig
 8	struct	SiftAttrCodes
@@ -137,12 +150,14 @@
 1	text	a search ordered by keys and score
 1	text	add a LIMIT, or order by fewer matches
 1	text	egular expression failed: %
+1	text	elation with OID % does not exist
 1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	missing document lengths for present page
 1	text	missing parallel search area
 1	text	missing parallel search area
+1	text	ould not identify an equality operator for type %
 1	text	scan returned no handles
 1	text	sift index \"%\": built % docs in % (%, % segments, Format %
 1	text	sift query array is too long

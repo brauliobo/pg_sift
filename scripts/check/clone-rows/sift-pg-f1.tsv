@@ -85,7 +85,6 @@
 9	fn	collect_group_tids
 4	fn	column_dictionary
 4	fn	conn_depend_impl
-2	fn	conn_slot_word_rs
 7	fn	conn_text_impl
 6	fn	contains_bytes
 4	fn	cpoint_pk_tid
@@ -142,6 +141,7 @@
 2	fn	open_groups
 3	fn	opt_connect
 3	fn	order_array_options
+15	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
 7	fn	pg_realloc
@@ -172,7 +172,6 @@
 5	fn	sift_col_index_ref
 3	fn	sift_col_ordered_type
 6	fn	sift_col_zones
-17	fn	sift_conn_changed
 7	fn	sift_conn_probe_begin
 8	fn	sift_cpagg_check
 11	fn	sift_cpagg_cube

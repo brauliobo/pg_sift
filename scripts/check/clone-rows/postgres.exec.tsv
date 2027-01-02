@@ -1,11 +1,7 @@
 2	fn	group_set_needs_check
 4	fn	sift_agg_col_same
 2	fn	sift_agg_folds_overflow
-6	fn	sift_agg_spec_rows_dim_fetch
-5	fn	sift_agg_spec_rows_fetch
 5	fn	sift_agg_vet_fetch_tid
-4	fn	sift_f2s3_loc_visit_build
-10	fn	sift_ord_phase_visit
 4	fn	sift_pg_f1_invalidate
 5	fn	sift_pg_f1_wait_phase
 3	fn	sift_plan_array

@@ -459,6 +459,24 @@ fn range_entry(
     rs_out(|| range_set_of(keep, cl, null_test, c.relid, c.params, c.input, out))
 }
 
+macro_rules! range_entry_ffi {
+    ($keep:expr, $clause:expr, $null_test:expr, $relid:expr, $params:expr, $input:expr, $out:expr) => {
+        unsafe {
+            range_entry(
+                McxtRef::from_raw($keep.cast()),
+                PgRef::from_raw($clause.cast()),
+                $null_test,
+                BoundCtx {
+                    relid: $relid,
+                    params: PgRef::from_raw($params.cast()),
+                    input: $input.cast::<SiftAggInput>().as_ref(),
+                },
+                $out.as_mut(),
+            )
+        }
+    };
+}
+
 pub unsafe extern "C" fn sift_agg_or_ranges_of(
     keep: *mut c_void,
     clause: *const c_void,
@@ -467,15 +485,7 @@ pub unsafe extern "C" fn sift_agg_or_ranges_of(
     input: *mut c_void,
     out: *mut CSiftAggRangeSet,
 ) -> bool {
-    unsafe {
-        range_entry(
-            McxtRef::from_raw(keep.cast()),
-            PgRef::from_raw(clause.cast()),
-            false,
-            BoundCtx { relid, params: PgRef::from_raw(params.cast()), input: input.cast::<SiftAggInput>().as_ref() },
-            out.as_mut(),
-        )
-    }
+    range_entry_ffi!(keep, clause, false, relid, params, input, out)
 }
 
 pub unsafe extern "C" fn sift_agg_null_range_of(
@@ -486,15 +496,7 @@ pub unsafe extern "C" fn sift_agg_null_range_of(
     input: *mut c_void,
     out: *mut CSiftAggRangeSet,
 ) -> bool {
-    unsafe {
-        range_entry(
-            McxtRef::from_raw(keep.cast()),
-            PgRef::from_raw(clause.cast()),
-            true,
-            BoundCtx { relid, params: PgRef::from_raw(params.cast()), input: input.cast::<SiftAggInput>().as_ref() },
-            out.as_mut(),
-        )
-    }
+    range_entry_ffi!(keep, clause, true, relid, params, input, out)
 }
 
 pub unsafe extern "C" fn sift_agg_ranges_of(

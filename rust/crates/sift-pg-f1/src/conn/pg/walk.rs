@@ -271,6 +271,19 @@ pub extern "C" fn sift_conn_vouches(
         Ok(())
     })
 }
+macro_rules! conn_changed_ffi {
+    ($heap:expr, $index:expr, $stamp:expr, $snap:expr, $cap:expr, $adds:expr, $heap_rows:expr, $tags:expr, $out:expr) => {{
+        let (Some(heap), Some(index), Some(stamp), Some(out)) = ($heap, $index, $stamp, $out) else { return 0 };
+        unsafe {
+            sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |res| {
+                let mut keys = SiftConnKeysC::default();
+                *res = conn_changed_impl(heap, index, stamp, $snap, $cap, $adds, $heap_rows, $tags, &mut keys)?;
+                *out = keys;
+                Ok(())
+            })
+        }
+    }};
+}
 pub extern "C" fn sift_conn_changed_by(
     heap: Option<&HostRel>,
     index: Option<&HostRel>,
@@ -281,15 +294,7 @@ pub extern "C" fn sift_conn_changed_by(
     tags: Option<&mut SiftConnTagsC>,
     out: Option<&mut SiftConnKeysC>,
 ) -> c_int {
-    let (Some(heap), Some(index), Some(stamp), Some(out)) = (heap, index, stamp, out) else { return 0 };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |res| {
-            let mut keys = SiftConnKeysC::default();
-            *res = conn_changed_impl(heap, index, stamp, snap, cap, adds, 0, tags, &mut keys)?;
-            *out = keys;
-            Ok(())
-        })
-    }
+    conn_changed_ffi!(heap, index, stamp, snap, cap, adds, 0, tags, out)
 }
 pub extern "C" fn sift_conn_changed(
     heap: Option<&HostRel>,
@@ -300,15 +305,7 @@ pub extern "C" fn sift_conn_changed(
     heap_rows: bool,
     out: Option<&mut SiftConnKeysC>,
 ) -> c_int {
-    let (Some(heap), Some(index), Some(stamp), Some(out)) = (heap, index, stamp, out) else { return 0 };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |res| {
-            let mut keys = SiftConnKeysC::default();
-            *res = conn_changed_impl(heap, index, stamp, snap, cap, false, i32::from(heap_rows), None, &mut keys)?;
-            *out = keys;
-            Ok(())
-        })
-    }
+    conn_changed_ffi!(heap, index, stamp, snap, cap, false, i32::from(heap_rows), None, out)
 }
 /* ---- Vtable entrypoints wired into `f1_pg_parallel_build.c` ops tables ---- */
 pub extern "C" fn sift_rs_f1_jops_state(
