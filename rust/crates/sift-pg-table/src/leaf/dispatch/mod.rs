@@ -181,16 +181,16 @@ pub fn hide_snapshot(hide: &[u32], oldest: u32, cid: u32) -> Result<*mut sift_ab
     let p = raw.cast::<u8>();
     unsafe {
         let xip = p.add(snap_sz).cast::<u32>();
-        p.add(pg_layout().snap_type).cast::<c_int>().write_unaligned(pg_layout().snapshot_mvcc);
-        p.add(pg_layout().snap_xmin).cast::<u32>().write_unaligned(oldest);
-        p.add(pg_layout().snap_xmax).cast::<u32>().write_unaligned(sift_r3_host_read_next_fxid() as u32);
-        *p.add(pg_layout().snap_xip).cast::<*mut u32>() = xip;
+        crate::types::wr_at(p, pg_layout().snap_type, pg_layout().snapshot_mvcc);
+        crate::types::wr_at(p, pg_layout().snap_xmin, oldest);
+        crate::types::wr_at(p, pg_layout().snap_xmax, sift_r3_host_read_next_fxid() as u32);
+        crate::types::wr_at(p, pg_layout().snap_xip, xip);
         if xcnt > 0 {
             sift_pg_base::guard::copy_opt(hide.as_ptr(), xip, xcnt);
         }
-        p.add(pg_layout().snap_xcnt).cast::<u32>().write_unaligned(xcnt as u32);
-        *p.add(pg_layout().snap_copied).cast::<bool>() = true;
-        p.add(pg_layout().snap_cid).cast::<u32>().write_unaligned(cid);
+        crate::types::wr_at(p, pg_layout().snap_xcnt, xcnt as u32);
+        crate::types::wr_at(p, pg_layout().snap_copied, true);
+        crate::types::wr_at(p, pg_layout().snap_cid, cid);
     }
     Ok(raw.cast())
 }

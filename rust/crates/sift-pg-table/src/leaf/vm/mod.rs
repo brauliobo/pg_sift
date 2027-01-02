@@ -156,16 +156,16 @@ pub fn vml_cx_drop() {
 extern "C" fn vml_exit_tramp(_code: c_int, _arg: usize) {
     sift_tbl_vm_lease_exit_cb();
 }
-unsafe extern "C" fn vml_xact_tramp(ev: c_int, _arg: *mut c_void) {
+extern "C" fn vml_xact_tramp(ev: c_int, _arg: *mut c_void) {
     sift_tbl_vm_lease_xact_cb(ev);
 }
-unsafe extern "C" fn vml_oldest_tramp(_ctx: *mut c_void) -> u64 {
+extern "C" fn vml_oldest_tramp(_ctx: *mut c_void) -> u64 {
     u64::MAX
 }
-unsafe extern "C" fn vml_evict_one_tramp(_ctx: *mut c_void) -> bool {
+extern "C" fn vml_evict_one_tramp(_ctx: *mut c_void) -> bool {
     false
 }
-unsafe extern "C" fn vml_evict_tramp(_ctx: *mut c_void) {
+extern "C" fn vml_evict_tramp(_ctx: *mut c_void) {
     sift_tbl_vm_lease_evict_cb();
 }
 static VML_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
@@ -286,7 +286,7 @@ extern "C" fn vmr_exit_tramp(_c: c_int, _a: usize) {
 pub fn vmr_register_exit() {
     RECYCLE_SHM.with(|s| {
         if !s.exit_hooked.get() {
-            unsafe { sift_shm_register_before_exit(vmr_exit_tramp, 0) };
+            sift_shm_register_before_exit(vmr_exit_tramp, 0);
             s.exit_hooked.set(true);
         }
     });

@@ -36,6 +36,7 @@ fn raise_damage(msg: &str) -> sift_host::SiftError {
     let c_msg = CString::new(msg).unwrap_or_default();
     cdxl_damage_try(&c_msg).err().unwrap_or_else(|| sift_host::SiftError::invariant(msg))
 }
+type PageArr = [u8; sift_abi::SIFT_RS_BLCKSZ];
 pub fn sift_rs_col_delta_xlog_append(
     rel: &HostRel,
     buf: c_int,
@@ -52,7 +53,7 @@ pub fn sift_rs_col_delta_xlog_append(
             if dbuf != 0 {
                 sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1)?;
             }
-            sift_rs_cdxl_apply(p0, p1, b);
+            sift_rs_cdxl_apply(p0.cast::<PageArr>().as_mut(), p1.cast::<PageArr>().as_mut(), Some(b));
             sift_f2_pg_xlog_finish_try(&mut x)?;
             return Ok(());
         }
@@ -164,13 +165,13 @@ fn col_delta_append_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
     unsafe {
         let mut deltas = record.redo(0, RedoRead::Content)?;
         if let Some(mut page) = deltas.page() {
-            guard(|| sift_rs_cdxl_apply(page.as_mut_ptr(), ptr::null_mut(), &raw const batch))?;
+            guard(|| sift_rs_cdxl_apply(page.as_mut_ptr().cast::<PageArr>().as_mut(), None, Some(&batch)))?;
             page.finish();
         }
         if record.has_block(1) {
             let mut directory = record.redo(1, RedoRead::Content)?;
             if let Some(mut page) = directory.page() {
-                guard(|| sift_cddir_page_widen_last(page.as_mut_ptr().cast(), &raw const batch))?;
+                guard(|| sift_cddir_page_widen_last(page.as_mut_ptr().cast::<PageArr>().as_mut(), Some(&batch)))?;
                 page.finish();
             }
         }
@@ -336,7 +337,9 @@ fn cddir_append_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
             let mut tail = record.redo(1, RedoRead::Content)?;
             if let Some(mut page) = tail.page() {
                 let total = append.rec.prev_total_delta_pages.wrapping_add(u32::from(append.rec.nentries));
-                guard(|| sift_rs_cddir_apply_tail(page.as_mut_ptr(), block, total, rec))?;
+                guard(|| {
+                    sift_rs_cddir_apply_tail(page.as_mut_ptr().cast::<PageArr>().as_mut(), block, total, rec.as_ref())
+                })?;
                 page.finish();
             }
         }

@@ -242,10 +242,7 @@ pub fn attribute(
         let relid = u64::from(rd_at::<u32>(rel, pg_layout().relation_id));
         let by_name = name.is_some();
         let att = if let Some(nm) = name {
-            match crate::f2::pg::attnum(nm.as_ptr(), relid as u32).map(|value| value as u64) {
-                Ok(v) => v as i16,
-                Err(e) => return Err(e),
-            }
+            crate::f2::pg::attnum(nm.as_ptr(), relid as u32)? as i16
         } else {
             input_number as i16
         };
@@ -272,13 +269,13 @@ pub fn attribute(
     }
 }
 pub fn locator(relation: &sift_abi::HostRel) -> Result<Locator, SiftError> {
+    let rel = relation.as_ptr();
     unsafe {
-        let mut output: Locator = Default::default();
-        let rel = relation.as_ptr();
-        output.tablespace = u64::from(rd_at::<u32>(rel, pg_layout().relation_spc));
-        output.database = u64::from(rd_at::<u32>(rel, pg_layout().relation_db));
-        output.number = u64::from(rd_at::<u32>(rel, pg_layout().relation_number));
-        Ok(output)
+        Ok(Locator {
+            tablespace: u64::from(rd_at::<u32>(rel, pg_layout().relation_spc)),
+            database: u64::from(rd_at::<u32>(rel, pg_layout().relation_db)),
+            number: u64::from(rd_at::<u32>(rel, pg_layout().relation_number)),
+        })
     }
 }
 pub fn delete_item_meta(index: usize, state: &sift_abi::handles::TmIndexDeleteOp) -> Result<DeleteItemMeta, SiftError> {
@@ -533,7 +530,7 @@ pub fn follow_update(
     };
     if ctid.block() == MOVED_PARTITIONS_BLK && ctid.ip_posid == MOVED_PARTITIONS_OFF {
         Ok(1)
-    } else if unsafe { isolation_uses_xact_snapshot() } {
+    } else if isolation_uses_xact_snapshot() {
         Ok(2)
     } else {
         *tid = ctid;

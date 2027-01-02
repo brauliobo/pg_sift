@@ -257,7 +257,8 @@ impl WalkReverseHost for PgWalkReverseHost<'_> {
             let mut lo: c_int = 0;
             let mut hi: c_int = 0;
             if why.is_null() {
-                why = sift_cddir_page_span(dir_buf.as_ptr().cast::<c_char>(), anchor_npages, newest, &mut lo, &mut hi);
+                let pg = (&*dir_buf).try_into().ok();
+                why = sift_cddir_page_span(pg, anchor_npages, newest, Some(&mut lo), Some(&mut hi));
             }
             if !why.is_null() {
                 return Ok(Err(CStr::from_ptr(why)));

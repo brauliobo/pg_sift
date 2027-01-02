@@ -263,19 +263,19 @@ gc_bu_blk: ptr::null_mut(),
 })
 };
 }
-unsafe extern "C" fn cc_uc_pd_gone(_arg: *mut c_void) {
+extern "C" fn cc_uc_pd_gone(_arg: *mut c_void) {
     sift_rs_cc_uncached_gone(false);
 }
-unsafe extern "C" fn cc_uc_cd_gone(_arg: *mut c_void) {
+extern "C" fn cc_uc_cd_gone(_arg: *mut c_void) {
     sift_rs_cc_uncached_gone(true);
 }
-unsafe extern "C" fn gc_fu_gone(_arg: *mut c_void) {
+extern "C" fn gc_fu_gone(_arg: *mut c_void) {
     let mut s = CACHE_CX.get();
     s.gc_fu_cx = ptr::null_mut();
     CACHE_CX.set(s);
     sift_rs_gc_f_unkept_gone();
 }
-unsafe extern "C" fn gc_bu_gone(_arg: *mut c_void) {
+extern "C" fn gc_bu_gone(_arg: *mut c_void) {
     let mut s = CACHE_CX.get();
     s.gc_bu_blk = ptr::null_mut();
     s.gc_bu_cx = ptr::null_mut();

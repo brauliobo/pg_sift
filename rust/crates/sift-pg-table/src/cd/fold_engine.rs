@@ -36,7 +36,8 @@ fn walk_folded_trail_recs(
             if !why.is_null() {
                 return Ok(Some(CStr::from_ptr(why)));
             }
-            let (page_bytes, mut recs) = init_page_recs(pg, false);
+            let page_bytes = sift_pg_base::guard::opt_slice(pg.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
+            let mut recs = init_page_recs(page_bytes, false);
             let (mut rec_ptr, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
             let (mut left, mut seq) = (nrec, fs);
             while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {

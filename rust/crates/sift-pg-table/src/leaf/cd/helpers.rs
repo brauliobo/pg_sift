@@ -35,7 +35,7 @@ sift_pg_base::pg_backend_local! {
     static TOUCHED_CB_CX: Cell<*const HostMemCtx> = const { Cell::new(ptr::null()) };
     static FOREIGN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
-unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
+extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
     TOUCHED_CB_CX.set(ptr::null());
     sift_rs_touched_cx_gone();
 }
@@ -91,25 +91,30 @@ pub extern "C" fn sift_rs_cd_touched_foreign_install() {
     sift_rs_foreign_set_host_ops(Some(&FOREIGN_HOST_OPS));
 }
 /* ---- Col-Delta WAL / Redo page appliers ---- */
-pub unsafe extern "C" fn sift_rs_cdxl_apply(page: *mut u8, dpage: *mut u8, b: *const CSiftColDeltaBatch) {
+pub extern "C" fn sift_rs_cdxl_apply(
+    page: Option<&mut [u8; sift_abi::SIFT_RS_BLCKSZ]>,
+    dpage: Option<&mut [u8; sift_abi::SIFT_RS_BLCKSZ]>,
+    b: Option<&CSiftColDeltaBatch>,
+) {
+    let (Some(page), Some(b)) = (page, b) else { return };
     unsafe {
-        if !sift_col_delta_page_append(page, b) {
+        if !sift_col_delta_page_append(page.as_mut_ptr(), b) {
             cd_invariant_fail(c"a column delta batch that fit the page did not");
         }
-        if !dpage.is_null() {
-            sift_cddir_page_widen_last(dpage.cast(), b);
-        }
+    }
+    if let Some(dpage) = dpage {
+        sift_cddir_page_widen_last(Some(dpage), Some(b));
     }
 }
-pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
-    tpage: *mut u8,
+pub extern "C" fn sift_rs_cddir_apply_tail(
+    tpage: Option<&mut [u8; sift_abi::SIFT_RS_BLCKSZ]>,
     dblk: u32,
     ntot: u32,
-    rec_p: *const CSiftXlCddirAppend,
+    rec: Option<&CSiftXlCddirAppend>,
 ) {
+    let (Some(tpage), Some(rec)) = (tpage, rec) else { return };
     unsafe {
-        let rec = &*rec_p;
-        let pt = &*tpage.add(SIFT_PAGE_HDR_SIZE).cast::<CSiftPartTailPageData>();
+        let pt = &*tpage[SIFT_PAGE_HDR_SIZE..].as_ptr().cast::<CSiftPartTailPageData>();
         let mut a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&pt.col_delta).cast());
         if !cd_anchor_sane(&a) {
             cd_invariant_fail(c"PartTail column delta anchor is invalid during CDDIR append");
@@ -123,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         a.delta_head_blkno = upd.delta_head_blkno;
         a.npages = upd.npages;
         (a.flags, a.min_xid, a.max_xid) = (upd.flags, upd.min_xid, upd.max_xid);
-        let opq = crate::leaf::cd_page_opaque_lsn(&*tpage.cast());
+        let opq = crate::leaf::cd_page_opaque_lsn(&*tpage.as_ptr().cast());
         let mut tset: CSiftXlPartTailSet = FromZeros::new_zeroed();
         tset.pgen = opq.part_gen;
         tset.tail_seq = pt.tail_seq + 1;
@@ -139,7 +144,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         if pt.version >= SIFT_PART_TAIL_VER {
             tset.l0_bounds = pt.l0_bounds;
         }
-        sift_part_tail_apply(tpage, &tset);
+        sift_part_tail_apply(tpage.as_mut_ptr(), &tset);
     }
 }
 pub unsafe extern "C" fn sift_rs_cddir_apply_both(
@@ -167,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
                 );
             } else {
                 sift_cddir_page_init(
-                    dpage.cast(),
+                    dpage.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_mut(),
                     nh.page_gen,
                     nh.part_id,
                     nh.next_dir_blk,
@@ -198,7 +203,12 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
             );
         }
         if !tpage.is_null() {
-            sift_rs_cddir_apply_tail(tpage, dblk, rec.prev_total_delta_pages + u32::from(rec.nentries), rec_p);
+            sift_rs_cddir_apply_tail(
+                tpage.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>().as_mut(),
+                dblk,
+                rec.prev_total_delta_pages + u32::from(rec.nentries),
+                Some(rec),
+            );
         }
     }
 }

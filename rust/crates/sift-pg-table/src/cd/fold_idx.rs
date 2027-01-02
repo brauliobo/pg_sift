@@ -184,7 +184,8 @@ impl SiftRsFoldIdx {
                 trail.last_page = page.page;
                 let (mut first_seq, nrec, pg) = (page.first_seq, page.nrec, page.page);
                 let first_ptr = pg.cast::<u8>();
-                let (page_bytes, mut recs) = init_page_recs(pg, false);
+                let page_bytes = sift_pg_base::guard::opt_slice(first_ptr, sift_abi::SIFT_RS_BLCKSZ);
+                let mut recs = init_page_recs(page_bytes, false);
                 let (mut left, mut rec_ptr) = (nrec, ptr::null());
                 let mut h = SiftColDeltaEntryHdr::default();
                 while left > 0 && sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut h) {

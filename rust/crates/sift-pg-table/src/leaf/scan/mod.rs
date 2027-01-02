@@ -229,10 +229,10 @@ pub fn sift_rs_test_last_scan_work(out: &mut CSiftScanWork) {
 fn part_tid_excludes(d: &CSiftPartDesc, mintid: u64, maxtid: u64) -> bool {
     d.tid_max != 0 && (d.tid_max < mintid || d.tid_min > maxtid)
 }
-unsafe extern "C" fn sc_par_xend(_e: c_int, _a: *mut c_void) {
+extern "C" fn sc_par_xend(_e: c_int, _a: *mut c_void) {
     PAR_IMAGES.with(|q| q.borrow_mut().clear());
 }
-unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
+extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
     if e == SUBXACT_EVENT_COMMIT_SUB || e == SUBXACT_EVENT_ABORT_SUB {
         let aborted = PAR_IMAGES.with(|q| q.borrow_mut().on_subxact(e == SUBXACT_EVENT_COMMIT_SUB, sub, par));
         for im in aborted {

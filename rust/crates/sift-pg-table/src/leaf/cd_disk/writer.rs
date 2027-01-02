@@ -181,7 +181,7 @@ pub(crate) fn fmt_dir_pg_gen(
             if v2 {
                 sift_cddir_cov_page_init(page, gen_id, pid, next, pb);
             } else {
-                sift_cddir_page_init(page.as_mut_ptr().cast(), gen_id, pid, next, pb);
+                sift_cddir_page_init(Some(page), gen_id, pid, next, pb);
             }
             set_dir_prefix(page, Some(pfx));
             if v2 {
@@ -240,7 +240,7 @@ pub(crate) struct DiskDirCtx<'a> {
 #[inline]
 fn unlock_buf_opt(buf: &mut i32) {
     if *buf != 0 {
-        unsafe { sift_f2_pg_buf_unlock_release(*buf) };
+        sift_f2_pg_buf_unlock_release(*buf);
         *buf = 0;
     }
 }
@@ -278,7 +278,7 @@ impl<'a> DiskDirCtx<'a> {
         let head = self.head.take().ok_or_else(|| SiftError::invariant("directory head is not locked"))?;
         let tail = lock_tail_buf_rs(self.rel, self.tail_blk, self.pid)?;
         sift_cddir_xlog_append(self.rel, (head.buf, tail), xl, None, entries, coverage);
-        unsafe { sift_f2_pg_buf_unlock_release(tail) };
+        sift_f2_pg_buf_unlock_release(tail);
         Ok(())
     }
     pub(crate) fn append_unpublished(
@@ -312,7 +312,7 @@ impl<'a> DiskDirCtx<'a> {
         Ok(())
     }
     pub(crate) fn alloc_meta(&self) -> u32 {
-        unsafe { sift_fsm_alloc_meta_page(self.rel) }
+        sift_fsm_alloc_meta_page(self.rel)
     }
     pub(crate) fn reserve_gens(&self, count: u32) -> u64 {
         unsafe { sift_manifest_new_gen(self.rel.as_ptr(), count) }
@@ -332,7 +332,7 @@ impl<'a> DiskDirCtx<'a> {
         let buf = cd_blk_new(self.rel, blk)?;
         sift_cddir_xlog_append(self.rel, (buf, self.tbuf), xl, Some(nh), entries, coverage);
         self.unlock_tail();
-        unsafe { sift_f2_pg_buf_unlock_release(buf) };
+        sift_f2_pg_buf_unlock_release(buf);
         Ok(())
     }
 }

@@ -290,7 +290,7 @@ pub fn slot_inspect(slot: &HostSlot) -> SlotInfo {
         let s = slot.as_ptr().cast::<u8>();
         let is_f2 = core::ptr::eq(rd_at::<*const c_void>(s, pg_layout().slot_ops), sift_f2_slot_ops());
         let desc = rd_at::<*const c_void>(s, pg_layout().slot_desc);
-        let pos = s.add(pg_layout().slot_pos).cast::<u16>().read_unaligned();
+        let pos: u16 = rd_at(s, pg_layout().slot_pos);
         SlotInfo {
             is_f2,
             f2_rs: if is_f2 { rd_at::<*mut c_void>(s, pg_layout().slot_f2_rs) } else { ptr::null_mut() },
@@ -298,8 +298,8 @@ pub fn slot_inspect(slot: &HostSlot) -> SlotInfo {
             values: rd_at(s, pg_layout().slot_values),
             isnull: rd_at(s, pg_layout().slot_isnull),
             natts: sift_pg_base::sys::pg_tupdesc_natts(desc.cast()) as u32,
-            nvalid: u32::from(s.add(pg_layout().slot_nvalid).cast::<u16>().read_unaligned()),
-            table_oid: s.add(pg_layout().slot_table_oid).cast::<u32>().read_unaligned(),
+            nvalid: u32::from(rd_at::<u16>(s, pg_layout().slot_nvalid)),
+            table_oid: rd_at(s, pg_layout().slot_table_oid),
             has_tid: pos != 0,
             tid: if pos != 0 { slot.address().to_u64() } else { 0 },
         }
@@ -312,14 +312,14 @@ pub fn slot_virtual_materialize(slot: &HostSlot) -> Result<(), SiftError> {
     crate::f2::pg::virtual_materialize(slot.as_ptr())
 }
 pub fn slot_set_nvalid(slot: &HostSlot, nvalid: i16) {
-    unsafe { slot.as_ptr().byte_add(pg_layout().slot_nvalid).cast::<i16>().write_unaligned(nvalid) };
+    unsafe { wr_at(slot.as_ptr(), pg_layout().slot_nvalid, nvalid) };
 }
 pub fn slot_mark_nonempty(slot: &HostSlot) {
     unsafe {
-        let s = slot.as_ptr().cast::<u8>();
-        let fl = s.add(pg_layout().slot_flags).cast::<u16>();
-        fl.write_unaligned(fl.read_unaligned() & !(pg_layout().tts_flag_empty as u16));
-        s.add(pg_layout().slot_nvalid).cast::<i16>().write_unaligned(0);
+        let s = slot.as_ptr();
+        let flags: u16 = rd_at(s, pg_layout().slot_flags);
+        wr_at(s, pg_layout().slot_flags, flags & !(pg_layout().tts_flag_empty as u16));
+        wr_at(s, pg_layout().slot_nvalid, 0i16);
     }
 }
 pub fn slot_store_virtual_tuple(slot: &HostSlot) -> Result<(), SiftError> {
@@ -451,14 +451,14 @@ pub fn snap_details(snap: &sift_abi::HostSnap, force_mvcc: bool) -> SnapDetails 
         let mv = force_mvcc || ty == pg_layout().snapshot_mvcc as u32;
         let subovf = rd_at::<bool>(p, pg_layout().snap_overflow);
         let recov = rd_at::<bool>(p, pg_layout().snap_recovery);
-        let subxcnt = p.add(pg_layout().snap_subxcnt).cast::<i32>().read_unaligned();
+        let subxcnt: i32 = rd_at(p, pg_layout().snap_subxcnt);
         SnapDetails {
             snap_type: ty,
             xmin: if mv { snap_xmin(snap) } else { 0 },
-            xmax: if mv { p.add(pg_layout().snap_xmax).cast::<u32>().read_unaligned() } else { 0 },
+            xmax: if mv { rd_at(p, pg_layout().snap_xmax) } else { 0 },
             cid: if mv { snap_curcid_of(snap) } else { 0 },
-            xcnt: if mv { p.add(pg_layout().snap_xcnt).cast::<u32>().read_unaligned() } else { 0 },
-            xact_compl: p.add(pg_layout().snap_xact_compl).cast::<u64>().read_unaligned(),
+            xcnt: if mv { rd_at(p, pg_layout().snap_xcnt) } else { 0 },
+            xact_compl: rd_at(p, pg_layout().snap_xact_compl),
             subxcnt: if mv { subxcnt } else { 0 },
             eff_subxcnt: if mv { if subovf && !recov { 0 } else { subxcnt.max(0) } } else { 0 },
             suboverflowed: mv && subovf,

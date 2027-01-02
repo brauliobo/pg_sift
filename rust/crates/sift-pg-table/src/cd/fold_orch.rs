@@ -53,7 +53,7 @@ impl Default for Trail {
         }
     }
 }
-unsafe extern "C" fn dummy_read(_: *mut c_void, _: u32, _: *mut c_char) -> *const c_char {
+extern "C" fn dummy_read(_: *mut c_void, _: u32, _: *mut c_char) -> *const c_char {
     ptr::null()
 }
 #[derive(Debug)]
@@ -281,7 +281,7 @@ unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {
         }
     }
 }
-pub unsafe extern "C" fn dummy_hz(_: *mut crate::types::CXidHorizonCache, _: u32, _: *mut u64) -> c_int {
+pub extern "C" fn dummy_hz(_: *mut crate::types::CXidHorizonCache, _: u32, _: *mut u64) -> c_int {
     0
 }
 pub extern "C" fn sift_tbl_cd_fo_leaves(fold: Option<&FoldState>) -> *const bool {

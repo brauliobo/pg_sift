@@ -11,7 +11,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 manifest_b ManifestBHost;
 rs_unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, part_id: u64) -> u64;
-rs_unsafe fn sift_col_delta_stage_promote_sub(st: &mut CSiftColDeltaStage, sub: u32, parent: u32);
+rs_safe fn sift_col_delta_stage_promote_sub(st: &mut CSiftColDeltaStage, sub: u32, parent: u32);
 rs_unsafe fn sift_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int);
 rs_unsafe fn sift_f2_cddir_handle_error(
     rel: &HostRel,
@@ -33,9 +33,9 @@ rs_try fn sift_f2_pg_blk_read_try(
     lockmode: c_int,
     out_buf: *mut i32,
     out_page: *mut *mut u8);
-rs_unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32;
-rs_unsafe fn sift_f2_pg_buf_page(buf: i32) -> *mut u8;
-rs_unsafe fn sift_f2_pg_buf_unlock_release(buf: i32);
+rs_safe fn sift_f2_pg_buf_blkno(buf: i32) -> u32;
+rs_safe fn sift_f2_pg_buf_page(buf: i32) -> *mut u8;
+rs_safe fn sift_f2_pg_buf_unlock_release(buf: i32);
 rs_try fn sift_f2_pg_col_meta_lock_try(
     rel: &HostRel,
     lockmode: c_int,
@@ -71,8 +71,8 @@ rs_safe fn sift_f2_say_table_vacuum(
     dead_not_removable: u64,
 ) -> Result<(), sift_host::SiftError>;
 rs_safe fn sift_f2_table_trace_begin(rel: &HostRel) -> Result<TableTrace, sift_host::SiftError>;
-rs_unsafe fn sift_fsm_alloc(rel: &HostRel, nblocks: u32) -> CSiftExtent;
-c_unsafe fn sift_fsm_alloc_meta_page(rel: &HostRel) -> u32;
+rs_safe fn sift_fsm_alloc(rel: &HostRel, nblocks: u32) -> CSiftExtent;
+c_safe fn sift_fsm_alloc_meta_page(rel: &HostRel) -> u32;
 c_unsafe fn sift_fsm_alloc_stream(
     rel: *mut HostRel,
     nblocks: u64,
@@ -82,16 +82,16 @@ c_unsafe fn sift_fsm_alloc_stream(
 rs_safe fn sift_fsm_cache_discard_rel(rel: &HostRel);
 rs_safe fn sift_fsm_meta_has_spare(rel: &HostRel) -> bool;
 c_safe fn sift_fsm_note_orphans(loc: &CRelFileLocator);
-rs_unsafe fn sift_fsm_reclaim(rel: &HostRel) -> u64;
-rs_unsafe fn sift_fsm_reclaim_exclusive(rel: &HostRel, keep_empty: bool) -> u64;
+rs_safe fn sift_fsm_reclaim(rel: &HostRel) -> u64;
+rs_safe fn sift_fsm_reclaim_exclusive(rel: &HostRel, keep_empty: bool) -> u64;
 rs_unsafe fn sift_fsm_release_quiet(
     rel: Option<&HostRel>,
     ext: *const CSiftExtent,
     n: c_int,
     safexid: u64,
 );
-rs_unsafe fn sift_fsm_stats_fast(rel: &HostRel) -> CSiftFsmStats;
-rs_unsafe fn sift_fsm_tail_shrink(rel: &HostRel, relocated: bool) -> CSiftTailShrinkResult;
+rs_safe fn sift_fsm_stats_fast(rel: &HostRel) -> CSiftFsmStats;
+rs_safe fn sift_fsm_tail_shrink(rel: &HostRel, relocated: bool) -> CSiftTailShrinkResult;
 rs_unsafe fn sift_manifest_batch_expect(
     batch: *mut SiftManifestBatch,
     input: *const sift_f2_manifest::wire::SiftPartDesc,
@@ -203,7 +203,7 @@ rs_unsafe fn sift_rs_col_delta_part_map_take(
     part_gen: u64,
     ngranules: u32,
     out: *mut *mut CSiftColDeltaPartMap) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_rs_col_delta_stage_by_part(stage: &CSiftColDeltaStage,pressure:bool)->Result<Vec<c_int>,sift_host::SiftError>;
+rs_safe fn sift_rs_col_delta_stage_by_part(stage: &CSiftColDeltaStage,pressure:bool)->Result<Vec<c_int>,sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage,
     i: c_int) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_source_begin(
@@ -217,7 +217,7 @@ c_unsafe fn sift_source_next(
     cursor: *mut CSiftSourceCursor,
     page: *mut CSiftSourcePage,
 ) -> bool;
-rs_unsafe fn sift_standby_recycled(
+rs_safe fn sift_standby_recycled(
     rel: &HostRel,
     blk: u32,
     stamp: u64,

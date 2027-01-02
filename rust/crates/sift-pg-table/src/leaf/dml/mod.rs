@@ -102,21 +102,19 @@ impl<'a> TidAllocator<'a> {
         epoch
     }
 }
-unsafe extern "C" fn dml_xact_cb(ev: c_int, _a: *mut c_void) {
+extern "C" fn dml_xact_cb(ev: c_int, _a: *mut c_void) {
     sift_rs_dml_tid_xact_end(ev);
 }
 extern "C" fn dml_exit_cb(_c: c_int, _a: usize) {
     sift_rs_dml_tid_exit();
 }
-unsafe extern "C" fn dml_sub_cb(ev: c_int, m: u32, p: u32, _a: *mut c_void) {
+extern "C" fn dml_sub_cb(ev: c_int, m: u32, p: u32, _a: *mut c_void) {
     sift_rs_dml_tid_subxact_end(ev, m, p);
 }
 pub fn dml_register_tid_cbs() {
-    unsafe {
-        sift_xact_callback(Some(dml_xact_cb), ptr::null_mut());
-        sift_subxact_callback(Some(dml_sub_cb), ptr::null_mut());
-        sift_shm_register_before_exit(dml_exit_cb, 0);
-    }
+    sift_xact_callback(Some(dml_xact_cb), ptr::null_mut());
+    sift_subxact_callback(Some(dml_sub_cb), ptr::null_mut());
+    sift_shm_register_before_exit(dml_exit_cb, 0);
 }
 pub fn sift_tbl_f2_tid_reset(s: &CSiftF2Store) {
     unsafe { (*tbl_extra(s).get()).pool = FromZeros::new_zeroed() };
@@ -236,37 +234,35 @@ fn bi_bulk_insert_try(
     }
 }
 fn dml_tid_refill(rel: &HostRel, p: &mut CSiftTblTidPool, vb: u64, mn: u64) -> Result<bool, SiftError> {
-    unsafe {
-        let cloc = crate::leaf::file_locator(rel);
-        let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
-        let (mut got, mut tok) = (0u64, 0u64);
-        let rec = sift_tbl_vm_recycle_pop(rel, vb, mn, &mut got, &mut tok);
-        if rec != INVALID_BLOCK_NUMBER && got >= mn {
-            if sift_tbl_vm_active(rel) {
-                sift_tbl_vm_clear_ranges(rel, &mut [CSiftVmClearRange { lo: rec, hi: rec + got as u32 - 1 }]);
-            }
-            p.next_vblock = u64::from(rec);
-            p.end_vblock = u64::from(rec) + got;
-            p.next_off = 1;
-
-            sift_tbl_vm_lease_set(rel, p.next_vblock);
-            sift_tbl_vm_recycle_confirm(sloc, tok);
-
-            return Ok(false);
+    let cloc = crate::leaf::file_locator(rel);
+    let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
+    let (mut got, mut tok) = (0u64, 0u64);
+    let rec = sift_tbl_vm_recycle_pop(rel, vb, mn, &mut got, &mut tok);
+    if rec != INVALID_BLOCK_NUMBER && got >= mn {
+        if sift_tbl_vm_active(rel) {
+            sift_tbl_vm_clear_ranges(rel, &mut [CSiftVmClearRange { lo: rec, hi: rec + got as u32 - 1 }]);
         }
-        if tok != 0 {
-            sift_tbl_vm_recycle_confirm(sloc, tok);
-        }
-        let (first, got, exhausted) = vblock_lease_take(rel, vb, mn)?;
-        if exhausted {
-            return Ok(true);
-        }
-        p.next_vblock = first;
-        p.end_vblock = first + got;
+        p.next_vblock = u64::from(rec);
+        p.end_vblock = u64::from(rec) + got;
         p.next_off = 1;
+
         sift_tbl_vm_lease_set(rel, p.next_vblock);
-        Ok(false)
+        sift_tbl_vm_recycle_confirm(sloc, tok);
+
+        return Ok(false);
     }
+    if tok != 0 {
+        sift_tbl_vm_recycle_confirm(sloc, tok);
+    }
+    let (first, got, exhausted) = vblock_lease_take(rel, vb, mn)?;
+    if exhausted {
+        return Ok(true);
+    }
+    p.next_vblock = first;
+    p.end_vblock = first + got;
+    p.next_off = 1;
+    sift_tbl_vm_lease_set(rel, p.next_vblock);
+    Ok(false)
 }
 impl TidAllocator<'_> {
     pub(crate) fn next(&self) -> Result<CItemPointerData, SiftError> {

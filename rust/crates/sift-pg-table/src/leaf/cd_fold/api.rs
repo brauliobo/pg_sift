@@ -102,7 +102,7 @@ pub fn cd_manifest_read_cd(rel: &HostRel, e: &CSiftPartitionEntry) -> CSiftColDe
     }
 }
 pub fn cd_fold_due(rel: &HostRel, a: CSiftColDeltaAnchor, e: &CSiftPartitionEntry) -> bool {
-    unsafe { sift_f2_fold_due(rel, a, e.total_bytes) }
+    sift_f2_fold_due(rel, a, e.total_bytes)
 }
 pub fn cd_horizon(hz: CFullTransactionId) -> Result<CSiftColDeltaHorizon, SiftError> {
     let ctx = pg_alloc_in(ptr::null_mut(), size_of::<CXidHorizonCache>(), true)?.cast();
@@ -286,7 +286,7 @@ pub fn cd_foreign_env(
 pub fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
     *tick = sift_cache_tick();
     if changed {
-        unsafe { sift_cache_commit() };
+        sift_cache_commit();
     }
 }
 pub fn cd_foreign_visit_hooks() -> Result<(), SiftError> {

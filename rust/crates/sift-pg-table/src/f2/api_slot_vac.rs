@@ -45,17 +45,19 @@ pub extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
     let Some(rel) = rel else { return ptr::null_mut() };
     crate::common::tbl_pg_val(Some(rel), || Ok(crate::leaf::slot_fetch::ft_index_begin_try(rel)?.as_ptr().cast()))
 }
-pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
-    data: *mut sift_pg_sys::pg::IndexFetchTableData,
-    snap: *mut sift_abi::HostSnap,
+pub extern "C" fn sift_tbl_f2_fetch_filter_page(
+    data: Option<&sift_pg_sys::pg::IndexFetchTableData>,
+    snap: Option<&sift_abi::HostSnap>,
     vblock: u32,
-    offmask: *mut u64,
+    offmask: Option<&mut [u64; crate::common::SIFT_TBL_OFFMASK_WORDS]>,
 ) -> c_int {
-    // SAFETY: caller passes valid fetch data, snapshot, and offmask.
+    let (Some(data), Some(snap), Some(offmask)) = (data, snap, offmask) else { return 0 };
+    // SAFETY: `data` is a valid `F2FetchShell` prefix; `snap` and `offmask` are valid.
     unsafe {
-        crate::common::tbl_pg_val((*data.cast::<F2FetchShell>()).rel.as_ref(), || {
-            let f = (*data.cast::<F2FetchShell>()).state();
-            crate::leaf::slot_fetch::ft_filter_page_try(f, &*snap, vblock, &mut *offmask.cast())
+        let shell = core::ptr::from_ref(data).cast::<F2FetchShell>().cast_mut();
+        crate::common::tbl_pg_val((*shell).rel.as_ref(), || {
+            let f = (*shell).state();
+            crate::leaf::slot_fetch::ft_filter_page_try(f, snap, vblock, offmask)
         })
     }
 }

@@ -227,7 +227,8 @@ pub fn sift_rs_cddir_read_dir_chain(
             let mut lo = 0;
             let mut hi = 0;
             if why.is_null() {
-                why = sift_cddir_page_span(p_ptr, npages, dir_blks.is_empty(), &mut lo, &mut hi);
+                let pg = page.as_slice().try_into().ok();
+                why = sift_cddir_page_span(pg, npages, dir_blks.is_empty(), Some(&mut lo), Some(&mut hi));
             }
             if why.is_null() && hi != filled {
                 why = ERR_SPAN.as_ptr();

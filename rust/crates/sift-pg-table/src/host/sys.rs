@@ -13,15 +13,15 @@ rs_unsafe fn dsm_try(name: &core::ffi::CStr, size: usize, init: SiftDsmInitFn) -
 rs_unsafe fn sift_cache_charge(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid: u32);
 c_unsafe fn sift_errctx_pop(ctx: *mut sift_pg_base::abi::engine::CErrCtx);
-c_unsafe fn sift_cache_commit() -> bool;
+c_safe fn sift_cache_commit() -> bool;
 c_unsafe fn sift_cache_create_context(name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_cache_discard_all();
+c_safe fn sift_cache_discard_all();
 c_unsafe fn sift_cache_free(ptr: *mut c_void);
 c_safe fn sift_cache_limit_bytes() -> usize;
 c_unsafe fn sift_cache_register(kind: *const CCacheKind);
 c_unsafe fn sift_cache_resync_context(cx: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_cache_room(need: usize) -> bool;
+c_safe fn sift_cache_room(need: usize) -> bool;
 c_safe fn sift_cache_scan_bytes() -> usize;
 c_safe fn sift_cache_tick() -> u64;
 c_safe fn sift_cache_used_in_xact(tick: u64) -> bool;
@@ -42,15 +42,15 @@ c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_begin(index: *mut HostRel);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
-rs_unsafe fn sift_index_retirement_begin();
+rs_safe fn sift_index_retirement_begin();
 rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, sift_host::SiftError>;
 rs_safe fn sift_lease_vblock_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, sift_host::SiftError>;
 #[cfg(feature = "testing")]
 rs_safe fn sift_lease_vblock_forget(loc: &sift_shm::RelFileLocator) -> Result<(), sift_host::SiftError>;
 rs_safe fn sift_maint_busy(max_active: c_int) -> bool;
 c_safe fn sift_maint_here_available() -> bool;
-c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;
-c_unsafe fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool);
+c_safe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;
+c_safe fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool);
 c_safe fn sift_maint_step_active() -> bool;
 c_safe fn sift_maint_step_begin() -> bool;
 c_safe fn sift_maint_step_bytes() -> u64;
@@ -80,15 +80,15 @@ c_unsafe fn sift_part_cd_append_counter(
     loc: *const CRelFileLocator,
     part_id: u32,
 ) -> *mut AtomicU64;
-rs_unsafe fn sift_r3_host_guc_work_mem() -> i32;
+rs_safe fn sift_r3_host_guc_work_mem() -> i32;
 rs_try fn sift_r3_host_horizon_removable(
     index: &HostRel,
     xid: u64,
     out_rem: *mut bool);
-rs_unsafe fn sift_r3_host_maint_is_autovacuum() -> bool;
+rs_safe fn sift_r3_host_maint_is_autovacuum() -> bool;
 rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char;
-rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool;
-c_unsafe fn sift_rel_label(relid: u32) -> *const c_char;
+rs_safe fn sift_r3_host_snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool;
+c_safe fn sift_rel_label(relid: u32) -> *const c_char;
 rs_unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
     out_cx: *mut *mut sift_abi::HostMemCtx,

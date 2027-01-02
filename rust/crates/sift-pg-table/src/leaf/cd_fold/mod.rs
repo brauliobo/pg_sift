@@ -115,10 +115,10 @@ fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch
 sift_pg_base::pg_backend_local! {
     static FOREIGN_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
-unsafe extern "C" fn foreign_oldest_cb(_ctx: *mut c_void) -> u64 {
+extern "C" fn foreign_oldest_cb(_ctx: *mut c_void) -> u64 {
     sift_rs_foreign_oldest(|tick| sift_cache_used_in_xact(tick))
 }
-unsafe extern "C" fn foreign_evict_cb(_ctx: *mut c_void) -> bool {
+extern "C" fn foreign_evict_cb(_ctx: *mut c_void) -> bool {
     sift_rs_foreign_evict_one(|tick| sift_cache_used_in_xact(tick))
 }
 static FOREIGN_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {

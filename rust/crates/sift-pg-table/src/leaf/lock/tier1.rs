@@ -36,7 +36,7 @@ pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 pub fn lrow_stage_flush_try(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe { sift_r3_stage_flush(rel) }
+    sift_r3_stage_flush(rel)
 }
 pub fn lrow_state_and_res_try(
     rel: &sift_abi::HostRel,

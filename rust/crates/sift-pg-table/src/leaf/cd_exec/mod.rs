@@ -239,7 +239,7 @@ pub fn cdp_read_dir_head_try(rel: &HostRel, pid: u32, ver: u64, tv: &CPointTailV
             let mut pg = PageCopy::ZERO;
             cdi_read_typed_rs(&mut disk, SIFT_PT_COL_DELTA_DIR, a.delta_head_blkno, &mut pg.0, false)?;
             let (mut lo, mut hi) = (0i32, 0i32);
-            let why = sift_cddir_page_span(pg.0.as_ptr().cast(), c_int::from(a.npages), true, &mut lo, &mut hi);
+            let why = sift_cddir_page_span(Some(&pg.0), c_int::from(a.npages), true, Some(&mut lo), Some(&mut hi));
             if !why.is_null() {
                 let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
                 return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));

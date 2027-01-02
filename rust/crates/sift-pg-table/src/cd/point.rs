@@ -291,30 +291,23 @@ pub fn sift_rs_col_delta_index_pages(rel: &HostRel, part_id: u32, head: u32, add
     }
     Ok(())
 }
-pub unsafe fn sift_rs_col_delta_point(
+pub fn sift_rs_col_delta_point(
     rel: &HostRel,
     part_id: u32,
-    tv: *const c_void,
+    tail: &crate::types::CSiftPartTailView,
     ver: u64,
-    target_ptr: *mut CSiftColDeltaTarget,
-    ops: *const c_void,
-    collector: *mut c_void,
+    target_ref: &mut CSiftColDeltaTarget,
+    ops: &crate::leaf::cd_exec::CSiftColDeltaOps,
+    collector: Option<&mut crate::types::CSiftColDeltaCollector>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let tail = &*tv.cast::<crate::types::CSiftPartTailView>();
         let tvi = cdp_tv_info(rel, part_id, tail)?;
-        let target = *target_ptr;
+        let target = *target_ref;
         let reverse = target.part_gen == 0;
         let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
         let mut head_blk = INVALID_BLOCK_NUMBER;
         let pages = ChainPages::new(rel, part_id, ver);
-        let mut lookup = Lookup {
-            pages,
-            reverse,
-            target: &mut *target_ptr,
-            ops: &*ops.cast(),
-            collector: collector.cast::<crate::types::CSiftColDeltaCollector>().as_mut(),
-        };
+        let mut lookup = Lookup { pages, reverse, target: target_ref, ops, collector };
         let owned_dir;
         let mut wanted_pages: Option<(&[CSiftColDeltaDirEntry], Vec<usize>)> = None;
         if !reverse

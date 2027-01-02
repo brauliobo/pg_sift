@@ -5,7 +5,7 @@ use sift_host::SiftError;
 host_table! {
 f2 F2Host;
 rs_unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-c_unsafe fn sift_am_oid_is_derived(am: u32) -> bool;
+c_safe fn sift_am_oid_is_derived(am: u32) -> bool;
 rs_unsafe fn sift_derived_restore_bases(
     heap: &HostRel,
     base: &sift_abi::HostRel,
@@ -37,7 +37,7 @@ rs_unsafe fn sift_f2_undecided(
 ) -> bool;
 rs_unsafe fn sift_f2s_kept(store: *const crate::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool;
 rs_unsafe fn sift_f2s_lineage_has_consumers(base: &sift_abi::HostRel) -> bool;
-rs_unsafe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
+rs_safe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
 c_unsafe fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool;
 c_unsafe fn sift_preagg_decl_parse(
     opt: *const c_char,

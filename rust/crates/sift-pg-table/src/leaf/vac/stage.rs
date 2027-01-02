@@ -45,7 +45,7 @@ impl RewriteBatch {
         raw.cut = table.cut()?;
         raw.horizon = horizon;
         // SAFETY: the batch keeps its address and its entry until it ends.
-        guard(|| unsafe { sift_compact_batch_begin(&mut raw, version) })?;
+        guard(|| sift_compact_batch_begin(&mut raw, version))?;
         Ok(Self { raw, entry, horizon })
     }
 
@@ -258,7 +258,7 @@ impl F2VacStageHost for Stage<'_, '_> {
     fn stage_batch_begin(&mut self) -> Result<(u64, u64), PgError> {
         let Sorting { entry, version, keep, rewrite, .. } = self.sorting.take().ok_or_else(out_of_order)?;
         // SAFETY: reads a setting.
-        let budget = guard(|| unsafe { sift_f2_vac_output_budget() })?;
+        let budget = guard(|| sift_f2_vac_output_budget())?;
         let (order, group) = (rewrite.finish()?, self.pool.spool()?);
         let batch = RewriteBatch::begin(self.table, entry, version, self.limits.horizon)?;
         self.kept = Some(keep);
@@ -301,7 +301,7 @@ impl F2VacStageHost for Stage<'_, '_> {
         let Rewriting { batch, group, .. } = self.rewriting()?;
         group.rewind()?;
         // SAFETY: compares the size with the write budget.
-        if *left > 0 && guard(|| unsafe { sift_f2_vac_can_rewrite(bytes, count) })? {
+        if *left > 0 && guard(|| sift_f2_vac_can_rewrite(bytes, count))? {
             *left = left.saturating_sub(batch.rewrite(group, count)?);
         } else {
             while let Some(part) = group.read()? {

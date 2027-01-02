@@ -45,7 +45,7 @@ fn retag_holder(t: &CSiftTouched, parent: u32) {
     sift_hold_drop(&mut entry, i);
 }
 /// Only an event before the commit may fail the transaction: an error while it ends starts the abort again.
-pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
+pub extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
     let settle = || unsafe {
         let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
         let rows = rowlock_table();
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         sift_pg_base::ffi_catch_or!((), settle());
     }
 }
-pub unsafe extern "C" fn sift_tbl_rowlock_subxact_cb(event: c_int, mysubid: u32, parentsubid: u32, _arg: *mut c_void) {
+pub extern "C" fn sift_tbl_rowlock_subxact_cb(event: c_int, mysubid: u32, parentsubid: u32, _arg: *mut c_void) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }

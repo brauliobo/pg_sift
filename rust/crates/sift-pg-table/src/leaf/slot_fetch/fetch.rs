@@ -354,7 +354,7 @@ struct TxFetchCache {
 sift_pg_base::pg_backend_local! {
     static FT_TX: RefCell<TxFetchCache> = RefCell::new(TxFetchCache::default());
 }
-unsafe extern "C" fn ft_tx_xact(ev: c_int, _a: *mut c_void) {
+extern "C" fn ft_tx_xact(ev: c_int, _a: *mut c_void) {
     if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PARALLEL_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
         return;
     }
@@ -365,7 +365,7 @@ unsafe extern "C" fn ft_tx_xact(ev: c_int, _a: *mut c_void) {
         }
     });
 }
-unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
+extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
     if ev != SUBXACT_EVENT_ABORT_SUB {
         return;
     }
@@ -377,12 +377,10 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
     });
 }
 pub fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = sift_stage_peek(rel);
-        let hp = s.map_or(0, |stage| stage.host_pending);
-        *any = hp > 0;
-        sift_r3_stage_flush_host_pending(rel)
-    }
+    let s = sift_stage_peek(rel);
+    let hp = s.map_or(0, |stage| stage.host_pending);
+    *any = hp > 0;
+    sift_r3_stage_flush_host_pending(rel)
 }
 pub(crate) fn ft_index_begin_try(rel: &sift_abi::HostRel) -> Result<PgRef<'_, F2FetchShell>, SiftError> {
     unsafe {

@@ -55,7 +55,7 @@ rs_safe fn part_tail_read_inner(
     entry: &sift_f2_manifest::wire::SiftPartitionEntry,
     out: &mut CSiftPartTailView,
 ) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn patch_next(
+rs_safe fn patch_next(
     it: &mut CSiftColDeltaPatchIter,
 ) -> *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 rs_safe fn read_col_delta_inner(
@@ -231,5 +231,5 @@ rs_unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage);
 rs_unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32);
 rs_unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage);
 c_unsafe fn sift_col_delta_stage_holds_in(stage: *const CSiftColDeltaStage, lo: u64, hi: u64) -> bool;
-rs_unsafe fn sift_col_delta_stage_normalize_top(st: &mut CSiftColDeltaStage, top_xid: u32);
+rs_safe fn sift_col_delta_stage_normalize_top(st: &mut CSiftColDeltaStage, top_xid: u32);
 }

@@ -4,7 +4,7 @@ use sift_pg_base::abi::sift_types;
 use sift_pg_core::sys::runtime::quarantine::QuarState;
 host_table! {
 engine EngineHost;
-rs_unsafe fn isolation_uses_xact_snapshot() -> bool;
+rs_safe fn isolation_uses_xact_snapshot() -> bool;
 rs_safe fn direct_stor_op(rel: &sift_abi::HostRel) -> Result<u16, sift_host::SiftError>;
 rs_safe fn emit_pg_msg(
     elevel: i64,
@@ -23,12 +23,12 @@ rs_safe fn key_order_notice_rs(
 rs_unsafe fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError>;
 rs_safe fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), sift_host::SiftError>;
 rs_safe fn quarantine_state() -> Result<QuarState, sift_host::SiftError>;
-rs_unsafe fn sift_col_wbuf_lookup_ok(
+rs_safe fn sift_col_wbuf_lookup_ok(
     def: &sift_types::SiftColDef,
     op: u32,
     nvals: i32,
 ) -> bool;
-rs_unsafe fn sift_conn_parse(text:&core::ffi::CStr) -> Option<&core::ffi::CStr>;
+rs_safe fn sift_conn_parse(text:&core::ffi::CStr) -> Option<&core::ffi::CStr>;
 rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);
 c_safe fn sift_maint_standby_streams() -> bool;
 }

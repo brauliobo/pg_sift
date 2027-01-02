@@ -118,7 +118,8 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
         sift_pg_base::pg::frame::global::result(|| {
             cd_foreign_env(None, &mut loc, &mut primary, &mut tx_xmin, &mut tick)
         });
-        sift_rs_foreign_visit_page_recs(page, from_used, vc.part_gen, vc.granule, tx_xmin);
+        let buf = sift_pg_base::guard::opt_slice(page.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
+        sift_rs_foreign_visit_page_recs(buf, from_used, vc.part_gen, vc.granule, tx_xmin);
         sift_pg_base::pg::frame::global::result(cd_foreign_visit_hooks);
     }
     true

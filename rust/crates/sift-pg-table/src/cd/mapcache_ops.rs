@@ -29,7 +29,7 @@ unsafe fn advance_slot(
     let (entry, view_tail) = entry_tail;
     let (ver, vis) = ver_vis;
     let (req_part_gen, ngranules, granule) = target;
-    unsafe {
+    {
         let (mut watch, built_bloom, base_map, base_gens, base_st, base_recent, has_bytes) = MC.with(|c| {
             let mut st = c.borrow_mut();
             let Some(s) = st.slots.get_mut(&key) else {

@@ -125,12 +125,10 @@ pub fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 pub fn am_copy_data_try(rel: &HostRel, nl: &CRelFileLocator) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_r3_stage_flush_with_deletes(rel)?;
-        forget_file(rel);
-        crate::f2::pg::copy_storage(rel.as_ptr(), ptr::from_ref(nl).cast_mut())?;
-        Ok(())
-    }
+    sift_r3_stage_flush_with_deletes(rel)?;
+    forget_file(rel);
+    crate::f2::pg::copy_storage(rel.as_ptr(), ptr::from_ref(nl).cast_mut())?;
+    Ok(())
 }
 pub fn am_estimate_size_try(rel: &HostRel, widths: Option<&mut [i32]>) -> Result<(u32, f64, f64), SiftError> {
     let mut av = 0.0;

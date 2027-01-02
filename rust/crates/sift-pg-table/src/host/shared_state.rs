@@ -9,24 +9,24 @@ sys_b SysBHost;
 rs_safe fn sift_rs_shm_tid_lease_floor(loc: &sift_shm::RelFileLocator, next_vblock: u64) -> Result<Option<u64>, SiftError>;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
-rs_unsafe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool;
-rs_unsafe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64;
-rs_unsafe fn sift_shm_dhash_insert_capped(
+rs_safe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool;
+rs_safe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64;
+rs_safe fn sift_shm_dhash_insert_capped(
     loc: &CDHashLocal,
     key: &[u8],
     hash: u64,
     shard_cap: u32,
     mutate: &mut dyn FnMut(&[core::cell::Cell<u8>], bool),
 ) -> bool;
-rs_unsafe fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u64, out: &mut [u8]) -> bool;
-rs_unsafe fn sift_shm_dhash_mutate(
+rs_safe fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u64, out: &mut [u8]) -> bool;
+rs_safe fn sift_shm_dhash_mutate(
     loc: &CDHashLocal,
     key: &[u8],
     hash: u64,
     insert_if_missing: bool,
     mutate: &mut dyn FnMut(&[core::cell::Cell<u8>], bool),
 ) -> bool;
-rs_unsafe fn sift_shm_dhash_visit(
+rs_safe fn sift_shm_dhash_visit(
     loc: &CDHashLocal,
     key: &[u8],
     hash: u64,
@@ -43,7 +43,7 @@ rs_safe fn sift_shm_manifest_register_invalidator(
     on_rel: Option<InvalidateRelFn>,
     on_db: Option<InvalidateDbFn>,
 );
-c_unsafe fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize);
+c_safe fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize);
 rs_safe fn sift_shm_tid_lease_acquire(loc: &sift_shm::RelFileLocator) -> Result<Option<(i32, u64)>, SiftError>;
 rs_safe fn sift_shm_tid_lease_release(id: (i32, u64));
 rs_safe fn sift_shm_tid_vm_changes(loc: &sift_shm::RelFileLocator, stripe: u32, record: bool) -> Result<u64, SiftError>;
@@ -52,7 +52,7 @@ c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut sift
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);
 c_safe fn sift_tbl_pop_new_format();
 c_safe fn sift_tbl_push_new_format(major: u16);
-rs_unsafe fn sift_tbl_vm_active(rel: &sift_abi::HostRel) -> bool;
+rs_safe fn sift_tbl_vm_active(rel: &sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_tbl_vm_fractions(
     rel: &sift_abi::HostRel,
     nblocks: u32,
@@ -63,9 +63,9 @@ rs_unsafe fn sift_tbl_vm_fractions(
 rs_safe fn sift_tbl_vm_lease_evict_cb();
 rs_safe fn sift_tbl_vm_lease_exit_cb();
 c_safe fn sift_tbl_vm_lease_inval_cb(hashvalue: u32);
-rs_unsafe fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel);
-rs_unsafe fn sift_tbl_vm_lease_release(rel: &sift_abi::HostRel);
-rs_unsafe fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64);
+rs_safe fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel);
+rs_safe fn sift_tbl_vm_lease_release(rel: &sift_abi::HostRel);
+rs_safe fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64);
 rs_unsafe fn sift_tbl_vm_lease_wake(rel: &sift_abi::HostRel, store: *mut crate::types::CSiftF2Store);
 rs_safe fn sift_tbl_vm_lease_xact_cb(ev: c_int);
 #[cfg(feature = "testing")]

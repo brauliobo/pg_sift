@@ -155,7 +155,7 @@ impl F2VacSettleHost for Settle<'_, '_> {
         let folded;
         let rewrite = if column_updates {
             // SAFETY: reads the state of this backend.
-            let fold_short = aggressive || !guard(|| unsafe { sift_r3_host_maint_is_autovacuum() })?;
+            let fold_short = aggressive || !guard(|| sift_r3_host_maint_is_autovacuum())?;
             folded = fold_column_updates(self.table, entry, parts, horizon, fold_short, rewrite)?;
             &folded
         } else {
@@ -219,12 +219,12 @@ fn compact_group(
 
 fn can_rewrite(bytes: u64, parts: usize) -> Result<bool, PgError> {
     // SAFETY: compares the size with the write budget.
-    guard(|| unsafe { sift_f2_vac_can_rewrite(bytes, parts as c_int) })
+    guard(|| sift_f2_vac_can_rewrite(bytes, parts as c_int))
 }
 
 fn output_budget() -> Result<u64, PgError> {
     // SAFETY: reads a setting.
-    guard(|| unsafe { sift_f2_vac_output_budget() })
+    guard(|| sift_f2_vac_output_budget())
 }
 
 /// Rewrites the parts named by `gens`, in groups that fit the budgets, until `left` is spent.

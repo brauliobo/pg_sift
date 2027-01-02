@@ -80,32 +80,28 @@ struct VacuumHeld {
 
 impl VacuumHeld {
     fn begin(relid: u32) -> Result<Self, PgError> {
-        unsafe {
-            let mut held = Self { relid, step: false, announced: false, succeeded: false };
-            // SAFETY: reads the state of this backend.
-            held.step = guard(|| sift_r3_host_maint_is_autovacuum())? && sift_maint_step_begin();
-            // SAFETY: the calling backend runs the VACUUM.
-            guard(|| sift_f2_pin_cache_off(true))?;
-            held.announced = guard(|| sift_maint_rel_vacuum_begin(relid, true))?;
-            Ok(held)
-        }
+        let mut held = Self { relid, step: false, announced: false, succeeded: false };
+        // SAFETY: reads the state of this backend.
+        held.step = guard(|| sift_r3_host_maint_is_autovacuum())? && sift_maint_step_begin();
+        // SAFETY: the calling backend runs the VACUUM.
+        guard(|| sift_f2_pin_cache_off(true))?;
+        held.announced = guard(|| sift_maint_rel_vacuum_begin(relid, true))?;
+        Ok(held)
     }
 }
 
 impl Drop for VacuumHeld {
     fn drop(&mut self) {
-        unsafe {
-            // SAFETY: each call takes back what `begin` did, once.
-            warn(guard(|| sift_f2_pin_cache_off(false)));
-            if self.announced {
-                warn(guard(|| sift_maint_rel_vacuum_end(self.relid, self.succeeded, false)));
-            }
-            if self.step {
-                sift_maint_step_end();
-                sift_f2_pace_reset();
-            }
-            sift_mem_trim_os();
+        // SAFETY: each call takes back what `begin` did, once.
+        warn(guard(|| sift_f2_pin_cache_off(false)));
+        if self.announced {
+            warn(guard(|| sift_maint_rel_vacuum_end(self.relid, self.succeeded, false)));
         }
+        if self.step {
+            sift_maint_step_end();
+            sift_f2_pace_reset();
+        }
+        sift_mem_trim_os();
     }
 }
 
@@ -517,7 +513,7 @@ impl<'a> VacuumRun<'a> {
     fn finish_file(&mut self) -> Result<(), PgError> {
         let table = self.table.rel.handle();
         // SAFETY: the table is open.
-        unsafe {
+        {
             guard(|| sift_f2s_bridge_prune(table))?;
             self.progress.phase(VacuumPhase::Truncate);
             let quarantined = guard(|| sift_fsm_stats_fast(table))?.quarantine_blocks > 0;

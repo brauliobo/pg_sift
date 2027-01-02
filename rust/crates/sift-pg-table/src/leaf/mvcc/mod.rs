@@ -102,13 +102,11 @@ fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
     }
 }
 fn dv_dead_res(v: &mut CSiftTblVis, dvg: &crate::types::CDvGran, r: u16) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(e) = sift_dv_find(dvg, r) else {
-            return Ok(false);
-        };
-        let (xm, cm) = (e.xmax, e.cmax);
-        chg_vis(v, xm, cm, false)
-    }
+    let Some(e) = sift_dv_find(dvg, r) else {
+        return Ok(false);
+    };
+    let (xm, cm) = (e.xmax, e.cmax);
+    chg_vis(v, xm, cm, false)
 }
 fn row_ins_res(v: &mut CSiftTblVis, g: &CSiftF2GranuleBuf, r: u16) -> Result<bool, SiftError> {
     unsafe {

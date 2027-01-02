@@ -1,13 +1,13 @@
 use crate::leaf::cd_exec::*;
 use crate::leaf::dispatch::cd::*;
 /* ---- 3. Ops & Disk Reader ---- */
-unsafe extern "C" fn cdi_op_cur(_c: *mut c_void, x: u32) -> bool {
+extern "C" fn cdi_op_cur(_c: *mut c_void, x: u32) -> bool {
     (sift_f2_pg_xid_flags(x) & 1) != 0
 }
-unsafe extern "C" fn cdi_op_inprog(_c: *mut c_void, x: u32) -> bool {
+extern "C" fn cdi_op_inprog(_c: *mut c_void, x: u32) -> bool {
     (sift_f2_pg_xid_flags(x) & 2) != 0
 }
-unsafe extern "C" fn cdi_op_abort(_c: *mut c_void, x: u32) -> bool {
+extern "C" fn cdi_op_abort(_c: *mut c_void, x: u32) -> bool {
     (sift_f2_pg_xid_flags(x) & 7) == 0
 }
 /// Whether the row change of `xid` and `cid` is visible, as asked with the context of the operations.
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_col_delta_ops_make(
     unsafe { *o = col_delta_ops_make(c.as_mut(), v) };
 }
 fn cdi_retry_recycled(r: &sift_abi::HostRel, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
-    if unsafe { sift_standby_recycled(r, b, s, v) } {
+    if sift_standby_recycled(r, b, s, v) {
         cd_report_err(crate::leaf::CdError::Retry(r), c"a column delta page was recycled during the scan, retry")?;
     }
     Ok(())

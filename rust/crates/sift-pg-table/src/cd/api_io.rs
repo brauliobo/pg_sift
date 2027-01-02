@@ -45,8 +45,9 @@ pub unsafe fn sift_col_delta_point(
 ) {
     unsafe {
         sift_pg_cd_phase_visit(1);
+        let col = c.cast::<crate::types::CSiftColDeltaCollector>().as_mut();
         crate::common::tbl_pg_void(r.cast::<sift_abi::HostRel>().as_ref(), || {
-            sift_rs_col_delta_point(&*r.cast(), p, tv, v, t, o, c)
+            sift_rs_col_delta_point(&*r.cast(), p, &*tv.cast(), v, &mut *t, &*o.cast(), col)
         });
     }
 }

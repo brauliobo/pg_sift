@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
                 let mut mask = [u64::MAX; SIFT_TBL_OFFMASK_WORDS];
                 let ip = *pages.add(i % np) as *const u16;
                 let vb = (u32::from(*ip) << 16) | u32::from(*ip.add(1));
-                sift_tbl_f2_fetch_filter_page(fetch, snap, vb, mask.as_mut_ptr());
+                sift_tbl_f2_fetch_filter_page(fetch.as_ref(), snap.as_ref(), vb, Some(&mut mask));
             }
             let growth = sift_r3_host_mcxt_allocated(cx.as_ptr().cast(), true).saturating_sub(before) as i64;
             sift_tbl_f2_index_fetch_end(fetch);

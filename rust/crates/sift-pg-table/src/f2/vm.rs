@@ -48,7 +48,7 @@ impl VmSweepHost for PgVmHost<'_, '_> {
         guard(|| sift_maint_step_spent(sift_f2_step_budget()))
     }
     fn ttl_rearm_rocompat(&mut self) -> Result<(), Self::Err> {
-        guard(|| unsafe { sift_ttl_rearm_rocompat(self.table.handle()) })?;
+        guard(|| sift_ttl_rearm_rocompat(self.table.handle()))?;
         Ok(())
     }
     fn recycle_gen(&mut self) -> Result<u64, Self::Err> {

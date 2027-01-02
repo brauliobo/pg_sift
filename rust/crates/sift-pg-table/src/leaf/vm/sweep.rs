@@ -311,7 +311,7 @@ mod test_vm_lease {
         let _f = || {
             let lim = n.clamp(0, SIFT_SHM_TID_LEASES as i32) as usize;
             if LEASE_FILL.with(|cell| !core::mem::replace(&mut cell.borrow_mut().reg, true)) {
-                unsafe { sift_shm_register_before_exit(unfill_cb, 0) };
+                sift_shm_register_before_exit(unfill_cb, 0);
             }
             if n >= SIFT_SHM_TID_LEASES as i32 {
                 sift_tid_dyn_test_disable(true);

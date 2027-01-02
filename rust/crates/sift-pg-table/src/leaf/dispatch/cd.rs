@@ -23,7 +23,7 @@ pub struct CdEnvIo {
 pub fn cd_env_io() -> Result<CdEnvIo, SiftError> {
     let env = crate::f2::pg::cd_env()?;
     Ok(CdEnvIo {
-        work_mem: unsafe { sift_r3_host_guc_work_mem() } as u64,
+        work_mem: sift_r3_host_guc_work_mem() as u64,
         xact_compl: env.compl,
         xlog_pages: env.pages,
         nest: env.nest,

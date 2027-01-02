@@ -437,37 +437,29 @@ pub fn sift_rs_foreign_scan_writers(tid: u64, mut emit: impl FnMut(&CSiftColDelt
         }
     }
 }
-pub unsafe fn sift_rs_foreign_visit_page_recs(
-    page: *const core::ffi::c_char,
-    from_used: u32,
-    part_gen: u64,
-    granule: u32,
-    tx_xmin: u32,
-) {
+pub fn sift_rs_foreign_visit_page_recs(buf: &[u8], from_used: u32, part_gen: u64, granule: u32, tx_xmin: u32) {
+    if buf.is_empty() {
+        return;
+    }
+    use crate::host::{sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next};
+    use crate::types::CSiftColDeltaRecs;
+    use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+    use sift_host::SIFT_PAGE_DATA_OFFSET;
+    let data_off = SIFT_PAGE_DATA_OFFSET as usize;
+    let start_off = if from_used > 0 { data_off + from_used as usize } else { data_off + 64 };
+    let end_off = (data_off + sift_f2_wire::page::page_used(buf)).min(buf.len());
+    let mut off = start_off;
     unsafe {
-        use crate::host::{sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next};
-        use crate::types::CSiftColDeltaRecs;
-        use sift_abi::SIFT_RS_BLCKSZ;
-        use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-        use sift_host::SIFT_PAGE_DATA_OFFSET;
-        let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
-        if buf.is_empty() {
-            return;
-        }
-        let data_off = SIFT_PAGE_DATA_OFFSET as usize;
-        let start_off = if from_used > 0 { data_off + from_used as usize } else { data_off + 64 };
-        let end_off = (data_off + sift_f2_wire::page::page_used(buf)).min(buf.len());
-        let mut off = start_off;
         while let Some((rec_bytes, rec_pg, rec_gran, rec_xmin)) =
             sift_table_f2::col_delta::foreign::decode_foreign_rec_prefix(&buf[off..end_off])
         {
             if rec_pg != part_gen || rec_gran != granule || xid_precedes(rec_xmin, tx_xmin) {
-                let rows = sift_col_delta_rec_rows(buf.as_ptr().add(off));
+                let rows = sift_col_delta_rec_rows(buf[off..].as_ptr());
                 sift_rs_foreign_advance_seq(u64::from(rows));
             } else {
                 let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
                 let (mut rec_ptr, mut row) = (ptr::null(), SiftColDeltaEntryHdr::default());
-                sift_col_delta_recs_init_hdrs(&mut recs, buf.as_ptr().add(off), buf.as_ptr().add(off + rec_bytes));
+                sift_col_delta_recs_init_hdrs(&mut recs, buf[off..].as_ptr(), buf[off + rec_bytes..].as_ptr());
                 while sift_col_delta_recs_next(&mut recs, &mut rec_ptr, &mut row) {
                     sift_rs_foreign_keep(&row);
                 }

@@ -330,28 +330,23 @@ pub fn rs_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce(&mut SiftErrBuf) 
     unsafe { crate::types::pg_rs_call(rel_p, f) };
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn init_page_recs<'a>(
-    pg: *const core::ffi::c_char,
-    hdrs_only: bool,
-) -> (&'a [u8], crate::types::CSiftColDeltaRecs) {
+pub fn init_page_recs(page_bytes: &[u8], hdrs_only: bool) -> crate::types::CSiftColDeltaRecs {
     use crate::host::{sift_col_delta_recs_init, sift_col_delta_recs_init_hdrs};
     use crate::types::CSiftColDeltaRecs;
     const DATA_OFF: usize = sift_host::SIFT_PAGE_DATA_OFFSET as usize;
-    // SAFETY: caller guarantees `pg` is an 8192-byte column-delta page; `sift_col_delta_recs_init*` initializes all fields.
+    let used = sift_f2_wire::page::page_used(page_bytes);
+    let mut recs = <CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed();
+    let first = page_bytes[DATA_OFF + 64..].as_ptr();
+    let end = page_bytes[DATA_OFF + used..].as_ptr();
+    // SAFETY: `first..end` is a valid subslice of `page_bytes`; `sift_col_delta_recs_init*` initializes all fields.
     unsafe {
-        let page_bytes = opt_slice(pg.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
-        let used = sift_f2_wire::page::page_used(page_bytes);
-        let base = pg.cast::<u8>();
-        let mut recs = <CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let first = base.add(DATA_OFF + 64);
-        let end = base.add(DATA_OFF + used);
         if hdrs_only {
             sift_col_delta_recs_init_hdrs(&mut recs, first, end);
         } else {
             sift_col_delta_recs_init(&mut recs, first, end);
         }
-        (page_bytes, recs)
     }
+    recs
 }
 #[cfg(feature = "host-pg")]
 pub fn finish_page_check(data: &[u8], why: Option<&'static core::ffi::CStr>) -> Option<&'static core::ffi::CStr> {

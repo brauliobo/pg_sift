@@ -38,36 +38,34 @@ fn frame_get_rs(
     key: FrameCacheKey,
     relhash: u32,
 ) -> Result<HostFSlot, sift_host::SiftError> {
-    unsafe {
-        ensure_cache(CacheKind::Frames, |cache| &mut cache.f_inited)?;
-        let tick = sift_cache_tick();
-        if let Some(s) = GC.with(|c| c.borrow_mut().f_touch_get(&key, tick)) {
-            return Ok(s);
-        }
-        let inf = sift_r3_gc_f_inflate_try(gb, kind, key.col, key.frame)?;
-        let (off, bytes_buf, nstr, f8, entry_bytes) = (inf.off, inf.bytes, inf.nstr, inf.f8, inf.entry_bytes);
-        let (limit, now_tick) = (sift_cache_limit_bytes() / 2, sift_cache_tick());
-        let slot = HostFSlot { key, relhash, tick: now_tick, bytes: entry_bytes, off, bytes_buf, nstr, f8 };
-        let (evicted, displaced) = GC.with(|c| {
-            let mut st = c.borrow_mut();
-            let ev = st.f_evict_to(limit, entry_bytes);
-            let disp = st.f_insert(slot);
-            (ev, disp)
-        });
-        for s in evicted {
-            drop_f_slot(Some(s));
-        }
-        drop_f_slot(displaced);
-        if !sift_cache_commit() {
-            let res = sift_r3_gc_f_install_unkept_try(slot);
-            let removed = GC.with(|c| c.borrow_mut().f_remove(&key));
-            drop_f_slot(removed);
-            let unkept = res?;
-            GC.with(|c| c.borrow_mut().f_unkept = Some(unkept));
-            return Ok(unkept);
-        }
-        Ok(slot)
+    ensure_cache(CacheKind::Frames, |cache| &mut cache.f_inited)?;
+    let tick = sift_cache_tick();
+    if let Some(s) = GC.with(|c| c.borrow_mut().f_touch_get(&key, tick)) {
+        return Ok(s);
     }
+    let inf = sift_r3_gc_f_inflate_try(gb, kind, key.col, key.frame)?;
+    let (off, bytes_buf, nstr, f8, entry_bytes) = (inf.off, inf.bytes, inf.nstr, inf.f8, inf.entry_bytes);
+    let (limit, now_tick) = (sift_cache_limit_bytes() / 2, sift_cache_tick());
+    let slot = HostFSlot { key, relhash, tick: now_tick, bytes: entry_bytes, off, bytes_buf, nstr, f8 };
+    let (evicted, displaced) = GC.with(|c| {
+        let mut st = c.borrow_mut();
+        let ev = st.f_evict_to(limit, entry_bytes);
+        let disp = st.f_insert(slot);
+        (ev, disp)
+    });
+    for s in evicted {
+        drop_f_slot(Some(s));
+    }
+    drop_f_slot(displaced);
+    if !sift_cache_commit() {
+        let res = sift_r3_gc_f_install_unkept_try(slot);
+        let removed = GC.with(|c| c.borrow_mut().f_remove(&key));
+        drop_f_slot(removed);
+        let unkept = res?;
+        GC.with(|c| c.borrow_mut().f_unkept = Some(unkept));
+        return Ok(unkept);
+    }
+    Ok(slot)
 }
 #[derive(Debug)]
 pub(crate) enum FrameCell {

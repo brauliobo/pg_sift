@@ -107,8 +107,8 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
 pub fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     crate::leaf::ddl::ddl_flush_all_slabs_try(rel)?;
     let rid = crate::leaf::rel_id(rel);
-    unsafe { sift_f2_rel_invalidate(rid) };
-    unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
+    sift_f2_rel_invalidate(rid);
+    { sift_r3_stage_note_uncommitted_layout(rel) }?;
     Ok(())
 }
 pub fn pth_add_leaves_try(

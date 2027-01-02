@@ -91,10 +91,10 @@ static MC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-unsafe extern "C" fn mc_xact_cb(ev: c_int, _arg: *mut c_void) {
+extern "C" fn mc_xact_cb(ev: c_int, _arg: *mut c_void) {
     sift_rs_mc_xact_event(ev, false);
 }
-unsafe extern "C" fn mc_subxact_cb(ev: c_int, _s: u32, _p: u32, _arg: *mut c_void) {
+extern "C" fn mc_subxact_cb(ev: c_int, _s: u32, _p: u32, _arg: *mut c_void) {
     sift_rs_mc_xact_event(ev, true);
 }
 /* ---- Mapcache hooks (`cd_mapcache.rs`, `cd_maint_orch.rs`) ---- */

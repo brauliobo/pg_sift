@@ -128,7 +128,8 @@ impl GcPassHost for GcHostCtx<'_> {
                 let blk0 = g.t.rs.dir_blks[0];
                 let mut why = (g.t.reader.read_dir)(g.t.reader.ctx, blk0, dir_pg.as_mut_ptr());
                 if why.is_null() {
-                    why = sift_cddir_page_span(dir_pg.as_ptr(), g.t.npages, true, &mut lo, &mut hi);
+                    let pg = &*dir_pg.as_ptr().cast();
+                    why = sift_cddir_page_span(Some(pg), g.t.npages, true, Some(&mut lo), Some(&mut hi));
                 }
                 if !why.is_null() {
                     sift_pg_cd_corrupt_why(&*g.rel, core::ffi::CStr::from_ptr(why), g.pid);
@@ -236,7 +237,8 @@ fn oldest_record_writer(t: &mut Trail) -> Result<Option<u64>, sift_host::SiftErr
             if !read.why.is_null() {
                 return Ok(None);
             }
-            let (_, mut it) = init_page_recs(read.page, true);
+            let mut it =
+                init_page_recs(sift_pg_base::guard::opt_slice(read.page.cast(), sift_abi::SIFT_RS_BLCKSZ), true);
             let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
             while sift_col_delta_recs_next(&mut it, &mut rec, &mut h) {
                 if !xid_is_valid(h.xmin) {

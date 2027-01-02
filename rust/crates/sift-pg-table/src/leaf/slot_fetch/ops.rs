@@ -224,7 +224,7 @@ pub fn sl_getattr_single_try(slot: &sift_abi::HostSlot, a: c_int) -> Result<(usi
     }
 }
 pub(crate) fn granule_tid(gb: &CSiftF2GranuleBuf, row: u16) -> Result<u64, SiftError> {
-    unsafe { sift_r3_gbuf_tids(gb) }?
+    { sift_r3_gbuf_tids(gb) }?
         .get(usize::from(row))
         .copied()
         .ok_or_else(|| SiftError::invariant("row outside fetch granule"))

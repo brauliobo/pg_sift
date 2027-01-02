@@ -161,7 +161,7 @@ pub(crate) fn smp_sparse_part_try(
 ) -> Result<(), SiftError> {
     let held = crate::leaf::scan::F2ScanPin::open(rel, store, d, pid, true)?;
     let pin = held.data();
-    let tidx = unsafe { sift_r3_pin_tidx(crate::host::PinnedRead { rel, pin }) }?;
+    let tidx = { sift_r3_pin_tidx(crate::host::PinnedRead { rel, pin }) }?;
     let gdir = held.data().granules();
     let mut tids = Vec::new();
     'granules: for (g, gd) in gdir.iter().enumerate() {
@@ -187,7 +187,7 @@ pub(crate) fn smp_sparse_part_try(
         if tids.is_empty() {
             tids.resize(SIFT_GRANULE_ROWS, 0u64);
         }
-        unsafe { sift_r3_pin_granule_tids(rel, pin, g as u32, &mut tids) }?;
+        { sift_r3_pin_granule_tids(rel, pin, g as u32, &mut tids) }?;
         for &t in tids.iter().take(nr as usize) {
             let blk = t >> 16;
             if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {

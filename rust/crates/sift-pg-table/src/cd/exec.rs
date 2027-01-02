@@ -31,7 +31,7 @@ pub fn sift_rs_cdc_page_recs_extract(
     mut count: u32,
 ) -> Result<PageRecords, SiftError> {
     unsafe {
-        let (_, mut it) = init_page_recs(page.as_ptr().cast(), false);
+        let mut it = init_page_recs(page, false);
         let mut rec_ptr = ptr::null();
         let mut h = SiftColDeltaEntryHdr::default();
         if idx == 0 {
@@ -83,7 +83,7 @@ pub fn sift_rs_cdc_decode_col_attnums(rec: &[u8], dst: &mut [i16]) -> bool {
 pub fn page_point_recs(page: &[u8; SIFT_RS_BLCKSZ]) -> Vec<PointRec> {
     let mut recs = Vec::with_capacity(64);
     unsafe {
-        let (_, mut it) = init_page_recs(page.as_ptr().cast(), true);
+        let mut it = init_page_recs(page, true);
         let (mut rec_ptr, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
@@ -114,7 +114,8 @@ pub(crate) fn sift_rs_cdp_visit_page(
     mut visible: impl FnMut(u32, u32) -> Result<bool, SiftError>,
 ) -> Result<CVisitPageStats, SiftError> {
     unsafe {
-        let (page_bytes, mut it) = init_page_recs(page.0.as_ptr().cast(), false);
+        let page_bytes = &page.0;
+        let mut it = init_page_recs(page_bytes, false);
         let chain_pages = u16::from_le_bytes([page_bytes[PAGE_DATA_OFF + 18], page_bytes[PAGE_DATA_OFF + 19]]);
         sift_col_delta_collector_page(col, chain_pages);
         let (mut stats, mut rec_ptr) = (CVisitPageStats::default(), ptr::null());
