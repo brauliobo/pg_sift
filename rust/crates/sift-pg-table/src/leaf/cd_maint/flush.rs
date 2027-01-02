@@ -107,7 +107,7 @@ fn cdf_append_locked(
         if (rfl & (1 << 4)) != 0 {
             let pc = index_max_pages(e.total_bytes, maxp);
             if pc < maxp {
-                let fxid = crate::leaf::lock_top_fxid_if_assigned();
+                let fxid = crate::leaf::lock_top_fxid_if_assigned()?;
                 let tg = if fxid != 0 { fxid } else { sift_f2d_read_next_fxid() };
                 let hz = sift_horizon(rel.as_ptr()).value;
                 if hz < tg {

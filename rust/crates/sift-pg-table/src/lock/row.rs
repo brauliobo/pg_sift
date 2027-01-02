@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                     ));
                 }
                 let tmfd_ctid = CItemPointerData::from(ctx.tmfd.ctid);
-                let iso_xact = lrow_isolation_xact_snap();
+                let iso_xact = lrow_isolation_xact_snap()?;
                 if res == TM_UPDATED
                     && ((flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0 || (!iso_xact && tmfd_ctid == cur))
                 {

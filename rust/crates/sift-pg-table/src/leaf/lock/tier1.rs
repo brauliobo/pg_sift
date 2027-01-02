@@ -35,7 +35,7 @@ pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
 pub fn lrow_ctid_moved_parts(ctid: CItemPointerData) -> bool {
     ctid.bi_hi == 0xFFFF && ctid.bi_lo == 0xFFFF && ctid.ip_posid == 0xFFFD
 }
-pub fn lrow_isolation_xact_snap() -> bool {
+pub fn lrow_isolation_xact_snap() -> Result<bool, SiftError> {
     crate::leaf::lock_in_recovery()
 }
 pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
@@ -155,7 +155,7 @@ pub fn t1_cur_fxid() -> Result<u64, SiftError> {
 pub fn t1_top_fxid_at(xid: u32) -> Result<u64, SiftError> {
     top_fxid_from_result(crate::leaf::lock_top_xid(), xid)
 }
-pub fn t1_xact_xmin() -> u32 {
+pub fn t1_xact_xmin() -> Result<u32, SiftError> {
     crate::leaf::lock_xact_xmin()
 }
 pub(crate) fn vm_oldest_xmin_fxid(rel: Option<&sift_abi::HostRel>) -> Result<u64, SiftError> {

@@ -56,19 +56,36 @@ pub fn lock_top_xid() -> Result<u64, SiftError> {
     crate::f2::pg::top_fxid()
 }
 
-#[inline]
-pub fn lock_top_fxid_if_assigned() -> u64 {
-    crate::f2::pg::top_fxid_if_assigned().unwrap_or(0)
+fn lock_top_fxid_res(res: Result<u64, SiftError>) -> Result<u64, SiftError> {
+    res
+}
+fn lock_xact_xmin_res(res: Result<u32, SiftError>) -> Result<u32, SiftError> {
+    res
+}
+fn lock_in_recovery_res(res: Result<bool, SiftError>) -> Result<bool, SiftError> {
+    res
 }
 
 #[inline]
-pub fn lock_xact_xmin() -> u32 {
-    crate::f2::pg::xact_xmin().unwrap_or(0)
+pub fn lock_top_fxid_if_assigned() -> Result<u64, SiftError> {
+    lock_top_fxid_res(crate::f2::pg::top_fxid_if_assigned())
 }
 
 #[inline]
-pub fn lock_in_recovery() -> bool {
-    crate::f2::pg::isolation_xact_snap().unwrap_or(false)
+pub fn lock_xact_xmin() -> Result<u32, SiftError> {
+    lock_xact_xmin_res(crate::f2::pg::xact_xmin())
+}
+
+#[inline]
+pub fn lock_in_recovery() -> Result<bool, SiftError> {
+    lock_in_recovery_res(crate::f2::pg::isolation_xact_snap())
+}
+
+#[test]
+fn lock_ops_xid_and_isolation_errors_are_propagated() {
+    assert!(lock_top_fxid_res(Err(SiftError::canceled())).is_err());
+    assert!(lock_xact_xmin_res(Err(SiftError::canceled())).is_err());
+    assert!(lock_in_recovery_res(Err(SiftError::canceled())).is_err());
 }
 
 #[inline]
