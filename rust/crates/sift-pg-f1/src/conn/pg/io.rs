@@ -292,7 +292,7 @@ fn vec_to_oid_list(oids: &[u32]) -> Result<sift_pg_base::pg::borrow::PgOidList<'
     }
     Ok(unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast()) })
 }
-pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut sift_abi::PgList {
+pub extern "C" fn sift_conn_children(parent_index: u32) -> *mut sift_abi::PgList {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {

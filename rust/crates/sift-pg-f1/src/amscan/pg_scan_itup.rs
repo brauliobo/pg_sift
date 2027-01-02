@@ -484,10 +484,10 @@ pub unsafe extern "C" fn sift_col_amendscan(scan: *mut HostIndexScan) {
     unsafe { pg_global::result(|| access::end_scan(&*scan)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
+pub extern "C" fn sift_col_amcanreturn(index: &HostRel, attno: c_int) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = crate::amscan::amcanreturn_pg_try(&*index, attno)?;
+            *out = crate::amscan::amcanreturn_pg_try(index, attno)?;
             Ok(())
         })
     }

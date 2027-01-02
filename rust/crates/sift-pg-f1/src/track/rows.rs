@@ -117,7 +117,7 @@ fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
     }
     crate::root::rowkey::sift_col_track_old_keys(index.rel(), heap, tg_rel, ev.tg_oldtable(), !superseded)
 }
-pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: &HostCallInfo) -> u64 {
+pub extern "C" fn sift_col_f1_track_old_rows(fcinfo: &HostCallInfo) -> u64 {
     unsafe {
         let ev = TrackTriggerEventC::unpack(fcinfo);
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {

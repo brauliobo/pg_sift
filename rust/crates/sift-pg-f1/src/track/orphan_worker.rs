@@ -84,7 +84,7 @@ pub(super) fn drop_convert_impl() -> Result<c_int, SiftError> {
     }
 }
 
-pub unsafe extern "C" fn sift_col_dead_begin(
+pub extern "C" fn sift_col_dead_begin(
     index: Option<&HostRel>,
     log: Option<&HostF1Log>,
     old_rel: Option<&HostRel>,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_col_dead_begin(
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_col_dead_note_row(
+pub extern "C" fn sift_col_dead_note_row(
     d: Option<&mut crate::track::dv::SiftColDeadRs>,
     old: Option<&sift_abi::HostSlot>,
     upto: i16,
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_col_dead_note_row(
         });
     }
 }
-pub unsafe extern "C" fn sift_col_dead_add(d: Option<&mut crate::track::dv::SiftColDeadRs>, key: u64) {
+pub extern "C" fn sift_col_dead_add(d: Option<&mut crate::track::dv::SiftColDeadRs>, key: u64) {
     unsafe {
         pg_global::result(|| {
             let st = d.ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_col_dead_add(d: Option<&mut crate::track::dv::Sift
         });
     }
 }
-pub unsafe extern "C" fn sift_col_dead_end(d: Option<Box<crate::track::dv::SiftColDeadRs>>) {
+pub extern "C" fn sift_col_dead_end(d: Option<Box<crate::track::dv::SiftColDeadRs>>) {
     unsafe {
         pg_global::result(|| {
             let Some(boxed) = d else {
@@ -133,12 +133,12 @@ pub unsafe extern "C" fn sift_col_dead_end(d: Option<Box<crate::track::dv::SiftC
         });
     }
 }
-pub unsafe extern "C" fn sift_col_track_check(heap: Option<&HostRel>, index: Option<&HostRel>) {
+pub extern "C" fn sift_col_track_check(heap: Option<&HostRel>, index: Option<&HostRel>) {
     unsafe {
         pg_global::result(|| crate::track::track::sift_rs_col_track_check(heap, index));
     }
 }
-pub unsafe extern "C" fn sift_col_track_rebaseline(index: Option<&HostRel>, heap: Option<&HostRel>) -> bool {
+pub extern "C" fn sift_col_track_rebaseline(index: Option<&HostRel>, heap: Option<&HostRel>) -> bool {
     unsafe {
         pg_global::result_out(false, |r| {
             let idx = index.ok_or_else(|| SiftError::invalid("null index"))?;
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_col_track_rebaseline(index: Option<&HostRel>, heap
         })
     }
 }
-pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
+pub extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
     unsafe {
         pg_global::result(|| crate::track::drop::sift_rs_col_track_delete_trigger(trigger));
     }
@@ -158,7 +158,7 @@ pub fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
         pg_global::result(|| crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent));
     }
 }
-pub unsafe extern "C" fn sift_col_track_orphan_fired() {
+pub extern "C" fn sift_col_track_orphan_fired() {
     unsafe {
         pg_global::result(crate::track::drop::sift_rs_col_track_orphan_fired);
     }
@@ -168,12 +168,12 @@ pub fn sift_col_track_init() {
         pg_global::result(crate::track::drop::sift_rs_col_track_init);
     }
 }
-pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
+pub extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
     unsafe {
         pg_global::result(|| crate::track::drop::sift_rs_col_track_orphans_main(main_arg as u32));
     }
 }
-pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: Option<&HostRel>) {
+pub extern "C" fn sift_col_f1_track_reconcile(index: Option<&HostRel>) {
     unsafe {
         pg_global::result(|| crate::track::track::sift_rs_col_f1_track_reconcile(index));
     }
@@ -198,7 +198,7 @@ impl Drop for RelPairCloseGuard {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: &sift_abi::HostCallInfo) -> usize {
+pub extern "C" fn sift_col_f1_tracking(fcinfo: &sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
             let relid = fcinfo.args().value::<u32>(0);

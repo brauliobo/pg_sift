@@ -142,13 +142,13 @@ fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftE
     sift_rs_col_unit_pagg_sql(fcinfo, hist)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| unit_preaggs(&*fcinfo, false)) };
+pub extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: &sift_abi::HostCallInfo) -> usize {
+    unsafe { pg_global::result(|| unit_preaggs(fcinfo, false)) };
     0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::result(|| unit_preaggs(&*fcinfo, true)) };
+pub extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: &sift_abi::HostCallInfo) -> usize {
+    unsafe { pg_global::result(|| unit_preaggs(fcinfo, true)) };
     0
 }
 /* ---- RangeCount unit sink ---- */
