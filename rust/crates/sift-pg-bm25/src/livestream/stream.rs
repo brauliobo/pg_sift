@@ -104,83 +104,82 @@ pub(super) fn stream_slice_add(
     mut pr: Option<&mut CSiftPosReader>,
     mut sink: Option<&mut dyn SegmentSink>,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        let mut mask = GroupPages::default();
-        let word = (w_idx * STREAM_SLICE_PAGES) / 64;
-        let bit_shift = (w_idx * STREAM_SLICE_PAGES) % 64;
-        let slice_bits = ((1u64 << STREAM_SLICE_PAGES) - 1) << bit_shift;
-        mask[word] = g.pages[word] & slice_bits;
-        if mask[word] == 0 {
-            return Ok(0);
-        }
-        let cnt = crate::chunk::sift_grp_count_mask(g, &mask) as usize;
-        if cnt > sw.tids.len() {
-            let cap = grown(sw.tids.len(), cnt);
-            grow(sw.cxt, &mut sw.tids, cap, MaybeUninit::uninit(), false)?;
-        }
-        let k = crate::chunk::sift_grp_tids(g, Some(&mask), sw.tids);
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if k > 0 && s.field >= 0 {
-            seg_docs_rs(&mut *s.seg, g.gid, &mut dc)?;
-        }
-        let need = (s.n + k) as usize;
-        if need > sw.keys.len() {
-            let cap = grown(sw.keys.len(), need);
-            grow(sw.cxt, &mut sw.keys, cap, 0, false)?;
-            grow(sw.cxt, &mut sw.tf, cap, 0, false)?;
-            grow(sw.cxt, &mut sw.dl, cap, 0, false)?;
-            grow(sw.cxt, &mut sw.plen, cap, 0, false)?;
-        }
-        let mut fdl_row: &[u16] = &[];
-        let mut field_page = -1i32;
-        for j in 0..k {
-            let tid = *sw.tids[j as usize].as_ptr();
-            let mut dl = e.length(&*s.seg, tid, true)?;
-            let rec = pr.as_deref_mut().map(|r| next_record(r)).transpose()?;
-            if dl == 0 {
-                continue;
-            }
-            if let Some(rec) = rec {
-                let ulen = rec.len();
-                if s.poslen + ulen > sw.pos.len() {
-                    let cap = (s.poslen + ulen).max(1024.max(sw.pos.len() * 2));
-                    grow(sw.cxt, &mut sw.pos, cap, 0, true)?;
-                }
-                sw.pos[s.poslen..s.poslen + ulen].copy_from_slice(rec);
-                s.poslen += ulen;
-                sw.plen[s.n as usize] = ulen as u32;
-            } else if sink.is_none() {
-                sw.plen[s.n as usize] = group_rank + rank + j;
-            }
-            sw.keys[s.n as usize] = tid;
-            sw.tf[s.n as usize] = sw.gtf[(rank + j) as usize];
-            if s.field >= 0 {
-                let page = (sift_key_block(tid) as usize) & (SIFT_SB_PAGES - 1);
-                let off = (tid & 0xFFFF) as usize - 1;
-                if s.legacy.bound() {
-                    dl = legacy_row(&mut *s.seg, &dc, page as i32, off as i32, &s.legacy, s.nf as usize)
-                        [s.field as usize];
-                } else {
-                    if page as i32 != field_page {
-                        let pg = page % SIFT_BLK_PAGES;
-                        let rows = field_block(&mut *s.seg, &dc, page / SIFT_BLK_PAGES, 1u32 << pg, s.field as usize)?;
-                        fdl_row = rows[pg]
-                            .ok_or_else(|| SiftError::corrupt_index("sift: posting has no field length row"))?;
-                        field_page = page as i32;
-                    }
-                    dl = fdl_row[off];
-                }
-            }
-            sw.dl[s.n as usize] = dl;
-            s.n += 1;
-            if s.poslen >= STREAM_POS_KEEP
-                && let Some(out) = sink.as_deref_mut()
-            {
-                flush_postings(sw, &mut s.n, &mut s.poslen, true, out)?;
-            }
-        }
-        Ok(k)
+    let mut mask = GroupPages::default();
+    let word = (w_idx * STREAM_SLICE_PAGES) / 64;
+    let bit_shift = (w_idx * STREAM_SLICE_PAGES) % 64;
+    let slice_bits = ((1u64 << STREAM_SLICE_PAGES) - 1) << bit_shift;
+    mask[word] = g.pages[word] & slice_bits;
+    if mask[word] == 0 {
+        return Ok(0);
     }
+    let cnt = crate::chunk::sift_grp_count_mask(g, &mask) as usize;
+    if cnt > sw.tids.len() {
+        let cap = grown(sw.tids.len(), cnt);
+        grow(sw.cxt, &mut sw.tids, cap, MaybeUninit::uninit(), false)?;
+    }
+    let k = crate::chunk::sift_grp_tids(g, Some(&mask), sw.tids);
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    if k > 0 && s.field >= 0 {
+        seg_docs_rs(unsafe { &mut *s.seg }, g.gid, &mut dc)?;
+    }
+    let need = (s.n + k) as usize;
+    if need > sw.keys.len() {
+        let cap = grown(sw.keys.len(), need);
+        grow(sw.cxt, &mut sw.keys, cap, 0, false)?;
+        grow(sw.cxt, &mut sw.tf, cap, 0, false)?;
+        grow(sw.cxt, &mut sw.dl, cap, 0, false)?;
+        grow(sw.cxt, &mut sw.plen, cap, 0, false)?;
+    }
+    let mut fdl_row: &[u16] = &[];
+    let mut field_page = -1i32;
+    for j in 0..k {
+        let tid = unsafe { sw.tids[j as usize].assume_init() };
+        let mut dl = e.length(unsafe { &*s.seg }, tid, true)?;
+        let rec = pr.as_deref_mut().map(|r| next_record(r)).transpose()?;
+        if dl == 0 {
+            continue;
+        }
+        if let Some(rec) = rec {
+            let ulen = rec.len();
+            if s.poslen + ulen > sw.pos.len() {
+                let cap = (s.poslen + ulen).max(1024.max(sw.pos.len() * 2));
+                grow(sw.cxt, &mut sw.pos, cap, 0, true)?;
+            }
+            sw.pos[s.poslen..s.poslen + ulen].copy_from_slice(rec);
+            s.poslen += ulen;
+            sw.plen[s.n as usize] = ulen as u32;
+        } else if sink.is_none() {
+            sw.plen[s.n as usize] = group_rank + rank + j;
+        }
+        sw.keys[s.n as usize] = tid;
+        sw.tf[s.n as usize] = sw.gtf[(rank + j) as usize];
+        if s.field >= 0 {
+            let page = (sift_key_block(tid) as usize) & (SIFT_SB_PAGES - 1);
+            let off = (tid & 0xFFFF) as usize - 1;
+            if s.legacy.bound() {
+                dl = legacy_row(unsafe { &mut *s.seg }, &dc, page as i32, off as i32, &s.legacy, s.nf as usize)
+                    [s.field as usize];
+            } else {
+                if page as i32 != field_page {
+                    let pg = page % SIFT_BLK_PAGES;
+                    let rows =
+                        field_block(unsafe { &mut *s.seg }, &dc, page / SIFT_BLK_PAGES, 1u32 << pg, s.field as usize)?;
+                    fdl_row =
+                        rows[pg].ok_or_else(|| SiftError::corrupt_index("sift: posting has no field length row"))?;
+                    field_page = page as i32;
+                }
+                dl = fdl_row[off];
+            }
+        }
+        sw.dl[s.n as usize] = dl;
+        s.n += 1;
+        if s.poslen >= STREAM_POS_KEEP
+            && let Some(out) = sink.as_deref_mut()
+        {
+            flush_postings(sw, &mut s.n, &mut s.poslen, true, out)?;
+        }
+    }
+    Ok(k)
 }
 fn flush_postings(
     sw: &StreamWork<'_>,
@@ -240,46 +239,45 @@ fn stream_term(
     tbytes: &[u8],
     info: &SiftTermInfo,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let pc = seg_post_open(&mut *s.seg, info, Some(sw.tcxt), true);
-        let mut live = *info;
-        let haspos = (live.flags & SIFT_TERM_POS) != 0;
-        let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-        let mut pr = haspos.then(|| &mut *sift_post_pos_reader(core::ptr::from_mut(pc).cast(), sw.tcxt.as_ptr()));
-        s.field = if sink.field_posting_dl() && sift_field_term(tbytes[0], s.nf.max(0) as usize) {
-            c_int::from(tbytes[0] - SIFT_FIELD_BASE)
-        } else {
-            -1
-        };
-        if s.dirty && !buffered {
-            live.df = stream_live_count(s, &mut *pc)? as u32;
-        }
-        if !buffered && live.df > 0 {
-            sink.term(tbytes, &live)?;
-        }
-        if buffered || live.df > 0 {
-            let cur = crate::posting_api::sift_post_cursor(pc);
-            while let Some(&g) = cur_next(&mut *cur) {
-                let docs = set.get(spare, &mut *s.seg, g.gid)?;
-                stream_group_tf(sw, &mut *pc, &g)?;
-                let mut rank = 0u32;
-                for w_idx in 0..STREAM_SLICES {
-                    rank += stream_slice_add(s, sw, &g, docs, w_idx, rank, 0, pr.as_deref_mut(), Some(sink))?;
-                    if !buffered {
-                        flush_postings(sw, &mut s.n, &mut s.poslen, haspos, sink)?;
-                    }
+    let pc = seg_post_open(unsafe { &mut *s.seg }, info, Some(sw.tcxt), true);
+    let mut live = *info;
+    let haspos = (live.flags & SIFT_TERM_POS) != 0;
+    let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
+    let mut pr =
+        haspos.then(|| unsafe { &mut *sift_post_pos_reader(core::ptr::from_mut(pc).cast(), sw.tcxt.as_ptr()) });
+    s.field = if sink.field_posting_dl() && sift_field_term(tbytes[0], s.nf.max(0) as usize) {
+        c_int::from(tbytes[0] - SIFT_FIELD_BASE)
+    } else {
+        -1
+    };
+    if s.dirty && !buffered {
+        live.df = stream_live_count(s, pc)? as u32;
+    }
+    if !buffered && live.df > 0 {
+        sink.term(tbytes, &live)?;
+    }
+    if buffered || live.df > 0 {
+        let cur = unsafe { crate::posting_api::sift_post_cursor(pc) };
+        while let Some(&g) = cur_next(unsafe { &mut *cur }) {
+            let docs = set.get(spare, unsafe { &mut *s.seg }, g.gid)?;
+            stream_group_tf(sw, pc, &g)?;
+            let mut rank = 0u32;
+            for w_idx in 0..STREAM_SLICES {
+                rank += stream_slice_add(s, sw, &g, docs, w_idx, rank, 0, pr.as_deref_mut(), Some(sink))?;
+                if !buffered {
+                    flush_postings(sw, &mut s.n, &mut s.poslen, haspos, sink)?;
                 }
             }
         }
-        if buffered && s.n > 0 {
-            live.df = s.n;
-            sink.term(tbytes, &live)?;
-            flush_postings(sw, &mut s.n, &mut s.poslen, haspos, sink)?;
-        }
-        pg_mcxt_reset(Some(sw.tcxt));
-        check_interrupts_err()?;
-        Ok(true)
     }
+    if buffered && s.n > 0 {
+        live.df = s.n;
+        sink.term(tbytes, &live)?;
+        flush_postings(sw, &mut s.n, &mut s.poslen, haspos, sink)?;
+    }
+    pg_mcxt_reset(Some(sw.tcxt));
+    check_interrupts_err()?;
+    Ok(true)
 }
 fn flush_docs(
     sink: &mut dyn SegmentSink,
@@ -307,83 +305,80 @@ pub(crate) fn stream_segment(
     sink: &mut dyn SegmentSink,
 ) -> Result<(), SiftError> {
     let seg = core::ptr::from_mut(segment);
-    unsafe {
-        let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift stream", false)?;
-        let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
-        let res = (|| -> Result<(), SiftError> {
-            let mut s = <CStream as FromZeros>::new_zeroed();
-            s.seg = seg;
-            s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-            let mut set = DocSet::new(&*cxt, budget, false)?;
-            let mut spare = Spare::default();
-            s.nf = sift_seg_index_nfields(&mut *seg);
-            if s.nf > 0 && (*seg).fmt < SIFT_SEGFMT_FIELDDL {
-                s.legacy = sift_seg_legacy_field_dl(&mut *seg, s.nf, Some(cxt));
+    let cxt = mcxt_create(unsafe { pg_mcxt_current().as_ref() }, c"sift stream", false)?;
+    let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
+    let res = (|| -> Result<(), SiftError> {
+        let mut s = <CStream as FromZeros>::new_zeroed();
+        s.seg = seg;
+        s.dirty = (segment.entry.flags & SIFT_SEG_DIRTY) != 0;
+        let mut set = DocSet::new(cxt, budget, false)?;
+        let mut spare = Spare::default();
+        s.nf = sift_seg_index_nfields(segment);
+        if s.nf > 0 && segment.fmt < SIFT_SEGFMT_FIELDDL {
+            s.legacy = sift_seg_legacy_field_dl(segment, s.nf, Some(cxt));
+        }
+        let sw = work_new_rs(cxt)?;
+        /* Stream live docs */
+        let mut keys = [0u64; 1024];
+        let mut dl = [0u16; 1024];
+        let mut fdl_vec = if s.nf > 0 { vec![0u16; 1024 * (s.nf as usize)] } else { Vec::new() };
+        let mut n = 0usize;
+        let (mut sb, sb_hi) = (segment.header().sb_lo, segment.header().sb_hi);
+        let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
+        loop {
+            if sb > sb_hi || !seg_docs_next_rs(segment, sb, &mut ch)? {
+                break;
             }
-            let sw = work_new_rs(&*cxt)?;
-            /* Stream live docs */
-            let mut keys = [0u64; 1024];
-            let mut dl = [0u16; 1024];
-            let mut fdl_vec = if s.nf > 0 { vec![0u16; 1024 * (s.nf as usize)] } else { Vec::new() };
-            let mut n = 0usize;
-            let mut sb = (*seg).header().sb_lo;
-            let sb_hi = (*seg).header().sb_hi;
-            let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
-            loop {
-                if sb > sb_hi || !seg_docs_next_rs(&mut *seg, sb, &mut ch)? {
-                    break;
+            ch.dirty = (segment.entry.flags & SIFT_SEG_DIRTY) != 0;
+            for p in 0..SIFT_SB_PAGES {
+                if ((ch.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+                    continue;
                 }
-                ch.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-                for p in 0..SIFT_SB_PAGES {
-                    if ((ch.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
-                        continue;
-                    }
-                    let mut live = OffsetMask::default();
-                    let row = seg_page_rs(&mut *seg, &ch, p, Some(&mut live))?
-                        .ok_or_else(|| sift_host::SiftError::invariant("missing document lengths for present page"))?
-                        .as_ptr();
-                    if ch.dirty {
-                        seg_page_live_rs(&mut *seg, &ch, p, &mut live)?;
-                    }
-                    for (wd, &lw) in live.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
-                        let mut m = lw;
-                        while m != 0 {
-                            let o = wd * 64 + m.trailing_zeros() as usize;
-                            keys[n] = (u64::from(ch.sb * (SIFT_SB_PAGES as u32) + (p as u32)) << 16) | ((o + 1) as u64);
-                            if s.nf > 0 {
-                                let nf = s.nf as usize;
-                                sift_seg_doc_fields(
-                                    &mut *seg,
-                                    &ch,
-                                    p as i32,
-                                    o as i32,
-                                    &s.legacy,
-                                    &mut fdl_vec[n * nf..(n + 1) * nf],
-                                );
-                            }
-                            dl[n] = *row.add(o);
-                            n += 1;
-                            if n == 1024 {
-                                flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;
-                                n = 0;
-                            }
-                            m &= m - 1;
+                let mut live = OffsetMask::default();
+                let row = seg_page_rs(segment, &ch, p, Some(&mut live))?
+                    .ok_or_else(|| sift_host::SiftError::invariant("missing document lengths for present page"))?
+                    .as_ptr();
+                if ch.dirty {
+                    seg_page_live_rs(segment, &ch, p, &mut live)?;
+                }
+                for (wd, &lw) in live.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
+                    let mut m = lw;
+                    while m != 0 {
+                        let o = wd * 64 + m.trailing_zeros() as usize;
+                        keys[n] = (u64::from(ch.sb * (SIFT_SB_PAGES as u32) + (p as u32)) << 16) | ((o + 1) as u64);
+                        if s.nf > 0 {
+                            let nf = s.nf as usize;
+                            sift_seg_doc_fields(
+                                segment,
+                                &ch,
+                                p as i32,
+                                o as i32,
+                                &s.legacy,
+                                &mut fdl_vec[n * nf..(n + 1) * nf],
+                            );
                         }
+                        dl[n] = unsafe { *row.add(o) };
+                        n += 1;
+                        if n == 1024 {
+                            flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;
+                            n = 0;
+                        }
+                        m &= m - 1;
                     }
                 }
-                check_interrupts_err()?;
-                sb = ch.sb + 1;
             }
-            if n > 0 {
-                flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;
-            }
-            (*seg)
-                .dict_mut()
-                .scan(None, None, |term, info| stream_term(&mut s, sw, &mut set, &mut spare, sink, term, info))?;
-            Ok(())
-        })();
-        drop(_old_mcxt);
-        pg_mcxt_delete(Some(cxt));
-        res
-    }
+            check_interrupts_err()?;
+            sb = ch.sb + 1;
+        }
+        if n > 0 {
+            flush_docs(sink, s.nf.max(0) as usize, &keys, &dl, &fdl_vec, n)?;
+        }
+        segment
+            .dict_mut()
+            .scan(None, None, |term, info| stream_term(&mut s, sw, &mut set, &mut spare, sink, term, info))?;
+        Ok(())
+    })();
+    drop(_old_mcxt);
+    pg_mcxt_delete(Some(cxt));
+    res
 }

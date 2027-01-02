@@ -67,30 +67,28 @@ fn en_leaf<'a>(
     phrase: Option<&CSiftQNode>,
     field: u8,
 ) -> Result<&'a CEvalNode, SiftError> {
-    unsafe {
-        let n = en_make(cx, EN_LEAF, &[], p.nleaves, -1)?;
-        if p.nleaves == p.maxleaves {
-            let old = opt_slice_mut(p.leaves.cast(), p.maxleaves as usize);
-            let grown = host_grow_typed::<CEvalLeaf>(p.mcxt.as_ref(), old, 8)?;
-            p.leaves = grown.as_mut_ptr().cast();
-            p.maxleaves = grown.len() as c_int;
-        }
-        let idx = p.nleaves as usize;
-        let slot = &mut opt_slice_mut(p.leaves, p.maxleaves as usize)[idx];
-        sift_pg_base::zero::zero_slice(slot, 1);
-        slot.node = node;
-        slot.field = field;
-        slot.scoring = at.positive;
-        slot.phrase = phrase.map_or(ptr::null(), ptr::from_ref);
-        slot.optional = -1;
-        if field != 0 && at.positive {
-            p.fmask |= 1u32 << (field - 1);
-        }
-        p.rescore |= phrase.is_some() && at.positive && !at.required;
-
-        p.nleaves += 1;
-        Ok(n)
+    let n = en_make(cx, EN_LEAF, &[], p.nleaves, -1)?;
+    if p.nleaves == p.maxleaves {
+        let (mcxt, old) = unsafe { (p.mcxt.as_ref(), opt_slice_mut(p.leaves.cast(), p.maxleaves as usize)) };
+        let grown = host_grow_typed::<CEvalLeaf>(mcxt, old, 8)?;
+        p.leaves = grown.as_mut_ptr().cast();
+        p.maxleaves = grown.len() as c_int;
     }
+    let idx = p.nleaves as usize;
+    let slot = &mut unsafe { opt_slice_mut(p.leaves, p.maxleaves as usize) }[idx];
+    unsafe { sift_pg_base::zero::zero_slice(slot, 1) };
+    slot.node = node;
+    slot.field = field;
+    slot.scoring = at.positive;
+    slot.phrase = phrase.map_or(ptr::null(), ptr::from_ref);
+    slot.optional = -1;
+    if field != 0 && at.positive {
+        p.fmask |= 1u32 << (field - 1);
+    }
+    p.rescore |= phrase.is_some() && at.positive && !at.required;
+
+    p.nleaves += 1;
+    Ok(n)
 }
 fn term_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
@@ -100,14 +98,13 @@ fn term_leaf<'a>(
     at: Place,
     phrase: Option<&CSiftQNode>,
 ) -> Result<&'a CEvalNode, SiftError> {
-    unsafe {
-        let t = &mut *alloc_typed::<CSiftQNode>(p.mcxt.as_ref(), 1, true, false)?.as_mut_ptr().cast::<CSiftQNode>();
-        t.kind = SQ_TERM as i32;
-        t.boost = n.boost;
-        t.text = text.as_ptr().cast_mut().cast();
-        t.textlen = text.len() as c_int;
-        en_leaf(cx, p, t, at, phrase, n.field)
-    }
+    let mcxt = unsafe { p.mcxt.as_ref() };
+    let t = unsafe { &mut *alloc_typed::<CSiftQNode>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftQNode>() };
+    t.kind = SQ_TERM as i32;
+    t.boost = n.boost;
+    t.text = text.as_ptr().cast_mut().cast();
+    t.textlen = text.len() as c_int;
+    en_leaf(cx, p, t, at, phrase, n.field)
 }
 fn indexed_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
@@ -116,27 +113,28 @@ fn indexed_leaf<'a>(
     at: Place,
 ) -> Result<&'a CEvalNode, SiftError> {
     let cap = ((n.textlen as usize) + 2).max(SIFT_MAX_TERM_BYTES + 1);
-    unsafe {
-        if n.kind == SQ_TERM as i32 {
-            let word = opt_slice(n.text.cast(), n.textlen.max(0) as usize);
-            let term = field_term_in(p.mcxt.as_ref(), n.field, word)?;
-            return term_leaf(cx, p, n, term, at, None);
-        }
-        let term = pg_alloc_res(p.mcxt.as_ref(), cap, false, false)?.as_mut_ptr().cast::<u8>();
-        let term_sl = opt_slice_mut(term, cap);
-        let mut len = 0usize;
-        if n.field != 0 {
-            term_sl[len] = SIFT_FIELD_BASE + n.field - 1;
-            len += 1;
-        }
-        term_sl[len] = SIFT_PREFIX_SEP;
-        len += 1;
-        sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), term_sl[len..].as_mut_ptr(), n.textlen.max(0) as usize);
-        let e = term_leaf(cx, p, n, &term_sl[..len + n.textlen as usize], at, None)?;
-        let leaf_idx = e.leaf as usize;
-        opt_slice_mut(p.leaves, p.nleaves as usize)[leaf_idx].gram = true;
-        Ok(e)
+    let mcxt = unsafe { p.mcxt.as_ref() };
+    if n.kind == SQ_TERM as i32 {
+        let word = unsafe { opt_slice(n.text.cast(), n.textlen.max(0) as usize) };
+        let term = field_term_in(mcxt, n.field, word)?;
+        return term_leaf(cx, p, n, term, at, None);
     }
+    let term = pg_alloc_res(mcxt, cap, false, false)?.as_mut_ptr().cast::<u8>();
+    let term_sl = unsafe { opt_slice_mut(term, cap) };
+    let mut len = 0usize;
+    if n.field != 0 {
+        term_sl[len] = SIFT_FIELD_BASE + n.field - 1;
+        len += 1;
+    }
+    term_sl[len] = SIFT_PREFIX_SEP;
+    len += 1;
+    unsafe {
+        sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), term_sl[len..].as_mut_ptr(), n.textlen.max(0) as usize);
+    }
+    let e = term_leaf(cx, p, n, &term_sl[..len + n.textlen as usize], at, None)?;
+    let leaf_idx = e.leaf as usize;
+    unsafe { opt_slice_mut(p.leaves, p.nleaves as usize)[leaf_idx].gram = true };
+    Ok(e)
 }
 fn relax_phrase<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
@@ -147,66 +145,67 @@ fn relax_phrase<'a>(
     positions: bool,
 ) -> Result<&'a CEvalNode, SiftError> {
     let nt = n.nterms.max(0) as usize;
-    unsafe {
-        let kids = alloc_typed::<*mut CEvalNode>(p.mcxt.as_ref(), nt.max(1), false, false)?
-            .as_mut_ptr()
-            .cast::<*mut CEvalNode>();
-        let leaf = alloc_typed::<c_int>(p.mcxt.as_ref(), nt.max(1), false, false)?.as_mut_ptr().cast::<c_int>();
-        let kids_sl = opt_slice_mut(kids, nt.max(1));
-        let leaf_sl = opt_slice_mut(leaf, nt.max(1));
-        let termlens = opt_slice(n.termlens, nt);
-        let mut seen: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::with_capacity(nt);
-        let mut nk = 0usize;
-        for (i, &tptr) in opt_slice(n.terms, nt).iter().enumerate() {
-            let tlen = termlens[i];
-            let bytes = opt_slice(tptr.cast::<u8>(), tlen.max(0) as usize);
-            if let Some(&prev_idx) = seen.get(bytes) {
-                leaf_sl[i] = leaf_sl[prev_idx];
-                continue;
-            }
-            seen.insert(bytes, i);
-            let k = if n.field != 0 {
-                let term = field_term_in(p.mcxt.as_ref(), n.field, bytes)?;
-                term_leaf(cx, p, n, term, at, Some(n))?
-            } else {
-                term_leaf(cx, p, n, bytes, at, Some(n))?
-            };
-            kids_sl[nk] = ptr::from_ref(k).cast_mut();
-            leaf_sl[i] = k.leaf;
-            nk += 1;
+    let mcxt = unsafe { p.mcxt.as_ref() };
+    let kids = alloc_typed::<*mut CEvalNode>(mcxt, nt.max(1), false, false)?.as_mut_ptr().cast::<*mut CEvalNode>();
+    let leaf = alloc_typed::<c_int>(mcxt, nt.max(1), false, false)?.as_mut_ptr().cast::<c_int>();
+    let (kids_sl, leaf_sl, termlens, terms) = unsafe {
+        (
+            opt_slice_mut(kids, nt.max(1)),
+            opt_slice_mut(leaf, nt.max(1)),
+            opt_slice(n.termlens, nt),
+            opt_slice(n.terms, nt),
+        )
+    };
+    let mut seen: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::with_capacity(nt);
+    let mut nk = 0usize;
+    for (i, &tptr) in terms.iter().enumerate() {
+        let tlen = termlens[i];
+        let bytes = unsafe { opt_slice(tptr.cast::<u8>(), tlen.max(0) as usize) };
+        if let Some(&prev_idx) = seen.get(bytes) {
+            leaf_sl[i] = leaf_sl[prev_idx];
+            continue;
         }
-        let phrase = if positions && !at.required { p.nphr } else { -1 };
-        let and = en_make(cx, EN_AND, opt_slice(kids.cast(), nk), -1, phrase)?;
-        if !positions {
-            return Ok(and);
-        }
-        if p.nphr == p.phrcap {
-            let old = opt_slice_mut(p.phr.cast(), p.phrcap as usize);
-            let grown = host_grow_typed::<CPhraseCheck>(p.mcxt.as_ref(), old, 4)?;
-            p.phr = grown.as_mut_ptr().cast();
-            p.phrcap = grown.len() as c_int;
-        }
-        let ph_idx = p.nphr;
-        opt_slice_mut(p.phr, p.phrcap as usize)[ph_idx as usize] = CPhraseCheck {
-            nterms: n.nterms,
-            leaf,
-            order: ptr::null_mut(),
-            offs: n.offs,
-            required: at.required,
-            exclude: !over,
-            node: ptr::from_ref(and).cast_mut(),
+        seen.insert(bytes, i);
+        let k = if n.field != 0 {
+            let term = field_term_in(mcxt, n.field, bytes)?;
+            term_leaf(cx, p, n, term, at, Some(n))?
+        } else {
+            term_leaf(cx, p, n, bytes, at, Some(n))?
         };
-        if !at.required {
-            if at.positive {
-                let leaves = opt_slice_mut(p.leaves, p.nleaves as usize);
-                for &lf_i in &leaf_sl[..nt] {
-                    leaves[lf_i as usize].optional = ph_idx;
-                }
-            }
-        }
-        p.nphr += 1;
-        Ok(and)
+        kids_sl[nk] = ptr::from_ref(k).cast_mut();
+        leaf_sl[i] = k.leaf;
+        nk += 1;
     }
+    let phrase = if positions && !at.required { p.nphr } else { -1 };
+    let and = en_make(cx, EN_AND, unsafe { opt_slice(kids.cast(), nk) }, -1, phrase)?;
+    if !positions {
+        return Ok(and);
+    }
+    if p.nphr == p.phrcap {
+        let old = unsafe { opt_slice_mut(p.phr.cast(), p.phrcap as usize) };
+        let grown = host_grow_typed::<CPhraseCheck>(mcxt, old, 4)?;
+        p.phr = grown.as_mut_ptr().cast();
+        p.phrcap = grown.len() as c_int;
+    }
+    let ph_idx = p.nphr;
+    let phr = unsafe { opt_slice_mut(p.phr, p.phrcap as usize) };
+    phr[ph_idx as usize] = CPhraseCheck {
+        nterms: n.nterms,
+        leaf,
+        order: ptr::null_mut(),
+        offs: n.offs,
+        required: at.required,
+        exclude: !over,
+        node: ptr::from_ref(and).cast_mut(),
+    };
+    if !at.required && at.positive {
+        let leaves = unsafe { opt_slice_mut(p.leaves, p.nleaves as usize) };
+        for &lf_i in &leaf_sl[..nt] {
+            leaves[lf_i as usize].optional = ph_idx;
+        }
+    }
+    p.nphr += 1;
+    Ok(and)
 }
 pub(super) fn relax<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
@@ -216,93 +215,87 @@ pub(super) fn relax<'a>(
     at: Place,
     sure: bool,
 ) -> Result<&'a CEvalNode, SiftError> {
-    unsafe {
-        check_stack_err()?;
-
-        match n.kind as u32 {
-            SQ_NOTHING => Ok(&NOTHING_NODE.0),
-            SQ_ALL => Ok(&ALL_NODE.0),
-            SQ_NOT => {
-                let e = relax(cx, p, &**n.child, !over, Place { positive: false, required: false }, sure)?;
-                let e_kind = e.kind;
-                if e_kind == EN_NOTHING {
-                    Ok(&ALL_NODE.0)
-                } else if e_kind == EN_ALL {
-                    Ok(&NOTHING_NODE.0)
-                } else {
-                    let kid = alloc_typed::<*mut CEvalNode>(p.mcxt.as_ref(), 1, false, false)?
-                        .as_mut_ptr()
-                        .cast::<*mut CEvalNode>();
-                    *kid = ptr::from_ref(e).cast_mut();
-                    en_make(cx, EN_NOT, opt_slice(kid.cast(), 1), -1, -1)
-                }
-            }
-            SQ_PHRASE => {
-                if sure {
-                    if over { relax_phrase(cx, p, n, at, over, false) } else { Ok(&NOTHING_NODE.0) }
-                } else {
-                    p.recheck |= !(at.required && at.positive);
-                    relax_phrase(cx, p, n, at, over, true)
-                }
-            }
-            SQ_AND | SQ_OR => {
-                let is_and = n.kind == SQ_AND as i32;
-                let nch = n.nchild.max(0) as usize;
-                let kids = alloc_typed::<*mut CEvalNode>(p.mcxt.as_ref(), nch.max(1), false, false)?
+    check_stack_err()?;
+    match n.kind as u32 {
+        SQ_NOTHING => Ok(&NOTHING_NODE.0),
+        SQ_ALL => Ok(&ALL_NODE.0),
+        SQ_NOT => {
+            let e = relax(cx, p, unsafe { &**n.child }, !over, Place { positive: false, required: false }, sure)?;
+            let e_kind = e.kind;
+            if e_kind == EN_NOTHING {
+                Ok(&ALL_NODE.0)
+            } else if e_kind == EN_ALL {
+                Ok(&NOTHING_NODE.0)
+            } else {
+                let kid = alloc_typed::<*mut CEvalNode>(unsafe { p.mcxt.as_ref() }, 1, false, false)?
                     .as_mut_ptr()
                     .cast::<*mut CEvalNode>();
-                let kids_sl = opt_slice_mut(kids, nch.max(1));
-                let (mut nk, mut any_all) = (0usize, false);
-                for &ch in opt_slice(n.child, nch) {
-                    let e = relax(
-                        cx,
-                        p,
-                        &*ch,
-                        over,
-                        Place { positive: at.positive, required: at.required && is_and },
-                        sure,
-                    )?;
-                    let e_kind = e.kind;
-                    if e_kind == EN_NOTHING && is_and {
-                        return Ok(&NOTHING_NODE.0);
-                    }
-                    any_all |= e_kind == EN_ALL;
-                    if e_kind != EN_NOTHING && !(e_kind == EN_ALL && is_and) {
-                        kids_sl[nk] = ptr::from_ref(e).cast_mut();
-                        nk += 1;
-                    }
-                }
-                if nk == 0 {
-                    return Ok(if is_and && any_all { &ALL_NODE.0 } else { &NOTHING_NODE.0 });
-                }
-                en_make(cx, if is_and { EN_AND } else { EN_OR }, opt_slice(kids.cast(), nk), -1, -1)
+                unsafe { *kid = ptr::from_ref(e).cast_mut() };
+                en_make(cx, EN_NOT, unsafe { opt_slice(kid.cast(), 1) }, -1, -1)
             }
-            SQ_TERM | SQ_PREFIX => {
-                let is_idx = if n.kind == SQ_TERM as i32 { n.field != 0 } else { n.gram };
-                if is_idx { indexed_leaf(cx, p, n, at) } else { en_leaf(cx, p, n, at, None, n.field) }
-            }
-            _ => en_leaf(cx, p, n, at, None, n.field),
         }
+        SQ_PHRASE => {
+            if sure {
+                if over { relax_phrase(cx, p, n, at, over, false) } else { Ok(&NOTHING_NODE.0) }
+            } else {
+                p.recheck |= !(at.required && at.positive);
+                relax_phrase(cx, p, n, at, over, true)
+            }
+        }
+        SQ_AND | SQ_OR => {
+            let is_and = n.kind == SQ_AND as i32;
+            let nch = n.nchild.max(0) as usize;
+            let kids = alloc_typed::<*mut CEvalNode>(unsafe { p.mcxt.as_ref() }, nch.max(1), false, false)?
+                .as_mut_ptr()
+                .cast::<*mut CEvalNode>();
+            let kids_sl = unsafe { opt_slice_mut(kids, nch.max(1)) };
+            let (mut nk, mut any_all) = (0usize, false);
+            for &ch in unsafe { opt_slice(n.child, nch) } {
+                let e = relax(
+                    cx,
+                    p,
+                    unsafe { &*ch },
+                    over,
+                    Place { positive: at.positive, required: at.required && is_and },
+                    sure,
+                )?;
+                let e_kind = e.kind;
+                if e_kind == EN_NOTHING && is_and {
+                    return Ok(&NOTHING_NODE.0);
+                }
+                any_all |= e_kind == EN_ALL;
+                if e_kind != EN_NOTHING && !(e_kind == EN_ALL && is_and) {
+                    kids_sl[nk] = ptr::from_ref(e).cast_mut();
+                    nk += 1;
+                }
+            }
+            if nk == 0 {
+                return Ok(if is_and && any_all { &ALL_NODE.0 } else { &NOTHING_NODE.0 });
+            }
+            en_make(cx, if is_and { EN_AND } else { EN_OR }, unsafe { opt_slice(kids.cast(), nk) }, -1, -1)
+        }
+        SQ_TERM | SQ_PREFIX => {
+            let is_idx = if n.kind == SQ_TERM as i32 { n.field != 0 } else { n.gram };
+            if is_idx { indexed_leaf(cx, p, n, at) } else { en_leaf(cx, p, n, at, None, n.field) }
+        }
+        _ => en_leaf(cx, p, n, at, None, n.field),
     }
 }
 pub(super) fn complement_branch(node: &CEvalNode) -> Result<bool, SiftError> {
-    unsafe {
-        check_stack_err()?;
-
-        match node.kind {
-            EN_ALL => Ok(true),
-            EN_NOT => Ok(!complement_branch(&**node.child)?),
-            EN_AND | EN_OR => {
-                let is_or = node.kind == EN_OR;
-                for &ch in opt_slice(node.child, node.nchild.max(0) as usize) {
-                    if complement_branch(&*ch)? == is_or {
-                        return Ok(is_or);
-                    }
+    check_stack_err()?;
+    match node.kind {
+        EN_ALL => Ok(true),
+        EN_NOT => Ok(!complement_branch(unsafe { &**node.child })?),
+        EN_AND | EN_OR => {
+            let is_or = node.kind == EN_OR;
+            for &ch in unsafe { opt_slice(node.child, node.nchild.max(0) as usize) } {
+                if complement_branch(unsafe { &*ch })? == is_or {
+                    return Ok(is_or);
                 }
-                Ok(!is_or)
             }
-            _ => Ok(false),
+            Ok(!is_or)
         }
+        _ => Ok(false),
     }
 }
 struct ExpandCtx {

@@ -49,23 +49,23 @@ use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_base::sys::pg_layout;
 pub(crate) fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::InspectScan::run_checked(|r| {
-                r.scan = pg_handles.0.as_ptr().cast();
-                r.node = node.as_ptr().cast();
-            });
-            let (cxt, tmpcx, idx, heap, cps, heap_opened) = (a.context, a.temporary, a.index, a.heap, a.slot, a.flag);
-            #[cfg(feature = "testing")]
-            {
-                let mut tr = [0usize; 32];
-                let bud = sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::WORK_MEM.as_raw(), 1, 1);
-                sift_mem_init_sub(tr.as_mut_ptr().cast(), c"bm25_search".as_ptr(), cxt.cast(), false, bud);
-                crate::bm25::sift_mem_assert_within(tr.as_mut_ptr().cast());
-            }
-            for ch in list_iter_ptr::<c_void>(cps.cast()) {
-                ExecEndNode(ch.cast());
-            }
+    guarded_call(|| {
+        let a = requests::InspectScan::run_checked(|r| {
+            r.scan = pg_handles.0.as_ptr().cast();
+            r.node = node.as_ptr().cast();
+        });
+        let (cxt, tmpcx, idx, heap, cps, heap_opened) = (a.context, a.temporary, a.index, a.heap, a.slot, a.flag);
+        #[cfg(feature = "testing")]
+        unsafe {
+            let mut tr = [0usize; 32];
+            let bud = sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::WORK_MEM.as_raw(), 1, 1);
+            sift_mem_init_sub(tr.as_mut_ptr().cast(), c"bm25_search".as_ptr(), cxt.cast(), false, bud);
+            crate::bm25::sift_mem_assert_within(tr.as_mut_ptr().cast());
+        }
+        for ch in unsafe { list_iter_ptr::<c_void>(cps.cast()) } {
+            unsafe { ExecEndNode(ch.cast()) };
+        }
+        unsafe {
             index_close(idx.cast(), sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
             if heap_opened {
                 table_close(heap.cast(), 0);
@@ -73,8 +73,8 @@ pub(crate) fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNode) -> 
             MemoryContextDelete(tmpcx.cast());
             MemoryContextDelete(cxt.cast());
             pfree(pg_handles.0.as_ptr().cast());
-        })
-    }
+        }
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cscan_explain_rs(
@@ -190,150 +190,151 @@ pub(crate) fn cscan_semi_scan_rs(
     max_set: usize,
 ) -> Result<SemiSet<'_>, SiftError> {
     let mut vals = Vec::new();
-    unsafe {
-        crate::host::guarded(|| {
-            let a = requests::SemiInfo::run_checked(|r| {
-                r.index = i64::from(semi_idx);
-                r.scan = pg_handles.0.as_ptr().cast();
-            });
-            let mut eb = SiftErrBuf::zero();
-            let (roid, col, att) = (a.relid as u32, a.column as c_int, a.attribute as i16);
-            let snap = &*a.snapshot;
-            let cx = McxtRef::from_raw(a.context);
-            let key = (!a.key.is_null()).then(|| CStr::from_ptr(a.key.cast()).to_bytes());
-            if let Some(key) = key
-                && let Some(values) = sift_semi_cache_get(roid, att, key, snap, cx)?
-            {
-                return Ok(SemiSet::Set { column: col, values });
-            }
-            cx.switch(|| {
-                let (es, qs) = (a.estate, a.quals);
+    crate::host::guarded(|| {
+        let a = requests::SemiInfo::run_checked(|r| {
+            r.index = i64::from(semi_idx);
+            r.scan = pg_handles.0.as_ptr().cast();
+        });
+        let mut eb = SiftErrBuf::zero();
+        let (roid, col, att) = (a.relid as u32, a.column as c_int, a.attribute as i16);
+        let snap = unsafe { &*a.snapshot };
+        let cx = unsafe { McxtRef::from_raw(a.context) };
+        let key = (!a.key.is_null()).then(|| unsafe { CStr::from_ptr(a.key.cast()).to_bytes() });
+        if let Some(key) = key
+            && let Some(values) = sift_semi_cache_get(roid, att, key, snap, cx)?
+        {
+            return Ok(SemiSet::Set { column: col, values });
+        }
+        cx.switch(|| {
+            let (es, qs) = (a.estate, a.quals);
+            let (dim, ec, sl) = unsafe {
                 let dim = table_open(roid, ACCESS_SHARE_LOCK);
                 let ec = CreateExprContext(es.cast());
                 let sl = table_slot_create(dim, ptr::null_mut());
-                let sc = requests::SemiBegin::run_checked(|r| {
+                (dim, ec, sl)
+            };
+            let sc = requests::SemiBegin::run_checked(|r| {
+                r.column = i64::from(att);
+                r.heap = dim.cast();
+                r.quals = qs.cast();
+                r.estate = es.cast();
+                r.snapshot = snap.as_ptr().cast();
+            });
+            vals.reserve(64);
+            let (scan, ql, kt) = (sc.scan, sc.qual, sc.type_id as u32);
+            loop {
+                check_st(unsafe { bm25a_check_interrupts_try(&mut eb) }, &eb);
+                let stp = requests::SemiNext::run_checked(|r| {
+                    r.value = u64::from(kt);
                     r.column = i64::from(att);
-                    r.heap = dim.cast();
-                    r.quals = qs.cast();
-                    r.estate = es.cast();
-                    r.snapshot = snap.as_ptr().cast();
+                    r.scan = scan.cast();
+                    r.slot = sl.cast();
+                    r.context = ec.cast();
+                    r.qual = ql.cast();
                 });
-                vals.reserve(64);
-                let (scan, ql, kt) = (sc.scan, sc.qual, sc.type_id as u32);
-                loop {
-                    check_st(bm25a_check_interrupts_try(&mut eb), &eb);
-                    let stp = requests::SemiNext::run_checked(|r| {
-                        r.value = u64::from(kt);
-                        r.column = i64::from(att);
-                        r.scan = scan.cast();
-                        r.slot = sl.cast();
-                        r.context = ec.cast();
-                        r.qual = ql.cast();
-                    });
-                    if !stp.found {
+                if !stp.found {
+                    break;
+                }
+                if stp.valid {
+                    vals.push(stp.index);
+                    if vals.len() > max_set * 2 {
                         break;
                     }
-                    if stp.valid {
-                        vals.push(stp.index);
-                        if vals.len() > max_set * 2 {
-                            break;
-                        }
-                    }
                 }
+            }
+            unsafe {
                 sift_pg_sys::pg::table_endscan(scan.cast());
                 ExecDropSingleTupleTableSlot(sl);
                 FreeExprContext(ec, true);
                 table_close(dim, ACCESS_SHARE_LOCK);
-            });
-            if vals.len() > max_set * 2 {
-                return Ok(SemiSet::OverLimit);
             }
-            vals.sort_unstable();
-            vals.dedup();
-            if vals.len() > max_set {
-                return Ok(SemiSet::OverLimit);
-            }
-            let values = cx.copy_slice(&vals)?;
-            if let Some(key) = key {
-                sift_semi_cache_put(roid, att, key, snap, &values);
-            }
-            Ok(SemiSet::Set { column: col, values })
-        })
-    }
+        });
+        if vals.len() > max_set * 2 {
+            return Ok(SemiSet::OverLimit);
+        }
+        vals.sort_unstable();
+        vals.dedup();
+        if vals.len() > max_set {
+            return Ok(SemiSet::OverLimit);
+        }
+        let values = cx.copy_slice(&vals)?;
+        if let Some(key) = key {
+            sift_semi_cache_put(roid, att, key, snap, &values);
+        }
+        Ok(SemiSet::Set { column: col, values })
+    })
 }
 pub(crate) fn fb_bind_clause_rs<'a>(
     pg_handles: &ScanHandles,
     idx: c_int,
 ) -> Result<Option<(Option<&'a crate::SiftQNode>, f32, f32)>, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::BindClause::run_checked(|r| {
-                r.action = i64::from(idx);
-                r.scan = pg_handles.0.as_ptr().cast();
+    guarded_call(|| {
+        let a = requests::BindClause::run_checked(|r| {
+            r.action = i64::from(idx);
+            r.scan = pg_handles.0.as_ptr().cast();
+        });
+        if a.valid {
+            return None;
+        }
+        let (datum, cxt, idx_oid, is_any) = (a.value, a.clause, a.type_id as u32, a.flag);
+        let _old_mcxt = crate::dispatch::switch_context(unsafe { cxt.cast::<sift_abi::HostMemCtx>().as_ref() });
+        let mut cfg = SiftAnalyzerConfig::default();
+        let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
+        if idx_oid != 0 {
+            let ix = unsafe { index_open(bm25a_rel_must_exist(idx_oid), ACCESS_SHARE_LOCK) };
+            cfg = unwrap_or_raise(index_analyzer_options(idx_oid));
+            let kb = requests::BindClause::run_checked(|r| {
+                r.action = -1;
+                r.scan = ix.cast();
             });
-            if a.valid {
-                return None;
-            }
-            let (datum, cxt, idx_oid, is_any) = (a.value, a.clause, a.type_id as u32, a.flag);
-            let _old_mcxt = crate::dispatch::switch_context(cxt.cast::<sift_abi::HostMemCtx>().as_ref());
-            let mut cfg = SiftAnalyzerConfig::default();
-            let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
-            if idx_oid != 0 {
-                let ix = index_open(bm25a_rel_must_exist(idx_oid), ACCESS_SHARE_LOCK);
-                cfg = unwrap_or_raise(index_analyzer_options(idx_oid));
-                let kb = requests::BindClause::run_checked(|r| {
-                    r.action = -1;
-                    r.scan = ix.cast();
-                });
-                k1 = kb.k1 as f32;
-                bv = kb.b as f32;
-                index_close(ix, ACCESS_SHARE_LOCK);
-            }
-            let an = sift_analyzer_create(&cfg, cxt.cast());
-            let raw = if !is_any {
+            k1 = kb.k1 as f32;
+            bv = kb.b as f32;
+            unsafe { index_close(ix, ACCESS_SHARE_LOCK) };
+        }
+        let an = unsafe { sift_analyzer_create(&cfg, cxt.cast()) };
+        let raw = if !is_any {
+            unsafe {
                 let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(datum as usize));
                 let bytes = pos_text_slice(&*t.cast());
                 sift_query_parse(bytes.as_ptr().cast(), bytes.len() as c_int)
-            } else {
-                let texts = super::scan_init::query_array(datum);
-                if texts.is_empty() { ptr::null_mut() } else { core::ptr::from_mut(sift_query_parse_any(texts)) }
-            };
-            let q = if !raw.is_null() { sift_query_analyze(raw, an) } else { ptr::null_mut() };
-            requests::BindClause::run_checked(|r| {
-                r.action = -2;
-                r.index = i64::from(idx);
-                r.scan = pg_handles.0.as_ptr().cast();
-                r.clause = an.cast();
-                r.data = q.cast();
-            });
-            drop(_old_mcxt);
-            q.as_ref().map(|q| (q.root.as_ref(), k1, bv))
-        })
-    }
+            }
+        } else {
+            let texts = super::scan_init::query_array(datum);
+            if texts.is_empty() { ptr::null_mut() } else { core::ptr::from_mut(sift_query_parse_any(texts)) }
+        };
+        let q = if !raw.is_null() { unsafe { sift_query_analyze(raw, an) } } else { ptr::null_mut() };
+        requests::BindClause::run_checked(|r| {
+            r.action = -2;
+            r.index = i64::from(idx);
+            r.scan = pg_handles.0.as_ptr().cast();
+            r.clause = an.cast();
+            r.data = q.cast();
+        });
+        drop(_old_mcxt);
+        unsafe { q.as_ref().map(|q| (q.root.as_ref(), k1, bv)) }
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fb_clause_doc(
     pg_handles: &ScanHandles,
     idx: usize,
 ) -> Result<Option<&mut crate::query_match::RsDoc>, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::FallbackScan::run_checked(|r| {
-                r.action = 3;
-                r.count = idx as i64;
-                r.scan = pg_handles.0.as_ptr().cast();
-            });
-            if a.matched {
-                Some(McxtRef::from_raw(a.slot.cast()).switch(|| {
-                    let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
-                    let bytes = pos_text_slice(&*t.cast());
-                    sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), bytes)
-                }))
-            } else {
-                None
-            }
-        })
-    }
+    guarded_call(|| {
+        let a = requests::FallbackScan::run_checked(|r| {
+            r.action = 3;
+            r.count = idx as i64;
+            r.scan = pg_handles.0.as_ptr().cast();
+        });
+        if a.matched {
+            Some(unsafe { McxtRef::from_raw(a.slot.cast()) }.switch(|| unsafe {
+                let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
+                let bytes = pos_text_slice(&*t.cast());
+                sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), bytes)
+            }))
+        } else {
+            None
+        }
+    })
 }
 pub(crate) fn fb_scan_op_rs(
     op: c_int,
@@ -356,33 +357,33 @@ pub(crate) fn fb_scan_op_rs(
         let a = unsafe { a.invoke() }?;
         return Ok((a.matched, unsafe { PgRef::from_raw(a.slot.cast()) }));
     }
-    unsafe {
-        guarded_call(|| {
-            if op == 5 || op == 7 || op == 8 {
-                let a = requests::FallbackScan::run_checked(|r| {
-                    r.action = i64::from(op);
-                    r.scan = pg_handles.0.as_ptr().cast();
-                });
-                let (rows, cxt, rowslot) = (a.slot, a.context, a.data);
-                if op == 5 {
-                    if !rows.is_null() {
-                        tuplestore_rescan(rows.cast());
-                    }
-                } else {
-                    if !rows.is_null() {
-                        tuplestore_end(rows.cast());
-                    }
-                    pg_mcxt_reset(cxt.cast::<sift_abi::HostMemCtx>().as_ref());
-                    if op == 8 {
+    guarded_call(|| {
+        if op == 5 || op == 7 || op == 8 {
+            let a = requests::FallbackScan::run_checked(|r| {
+                r.action = i64::from(op);
+                r.scan = pg_handles.0.as_ptr().cast();
+            });
+            let (rows, cxt, rowslot) = (a.slot, a.context, a.data);
+            if op == 5 {
+                if !rows.is_null() {
+                    unsafe { tuplestore_rescan(rows.cast()) };
+                }
+            } else {
+                if !rows.is_null() {
+                    unsafe { tuplestore_end(rows.cast()) };
+                }
+                pg_mcxt_reset(unsafe { cxt.cast::<sift_abi::HostMemCtx>().as_ref() });
+                if op == 8 {
+                    unsafe {
                         ExecDropSingleTupleTableSlot(rowslot.cast());
                         MemoryContextDelete(cxt.cast());
                         pfree(pg_handles.0.as_ptr().cast());
                     }
                 }
             }
-            (false, None)
-        })
-    }
+        }
+        (false, None)
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fb_plan_build_rs<'a>(
@@ -501,35 +502,33 @@ pub(crate) fn cscan_unordered_fetch_rs(
     pass_out: &mut bool,
     slot_out: &mut ScanSlot<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let h = pg_handles.0.as_ptr();
-            let mut tid = CItemPointerData::new(blk, off);
-            *pass_out = false;
-            *slot_out = None;
-            if sift_vis_fetch((*h).vis_ptr.cast(), (&raw mut tid).cast(), (*h).heapslot) {
-                let mut ok = true;
-                if need_recheck {
-                    ok = McxtRef::from_raw((*h).tmpcx).switch(|| {
-                        let dcall = requests::ScanAction::run_checked(|r| {
-                            r.action = 6;
-                            r.scan = pg_handles.0.as_ptr().cast();
-                        });
-                        !dcall.state.is_null() && sift_plan_recheck((*h).plan, dcall.state.cast())
-                    });
-                    pg_mcxt_reset((*h).tmpcx.as_ref());
-                }
-                if ok {
-                    let q = requests::ScanExpression::run_checked(|r| {
-                        r.action = 0;
+    guarded_call(|| {
+        let h = unsafe { &*pg_handles.0.as_ptr() };
+        let mut tid = CItemPointerData::new(blk, off);
+        *pass_out = false;
+        *slot_out = None;
+        if unsafe { sift_vis_fetch(h.vis_ptr.cast(), (&raw mut tid).cast(), h.heapslot) } {
+            let mut ok = true;
+            if need_recheck {
+                ok = unsafe { McxtRef::from_raw(h.tmpcx) }.switch(|| {
+                    let dcall = requests::ScanAction::run_checked(|r| {
+                        r.action = 6;
                         r.scan = pg_handles.0.as_ptr().cast();
                     });
-                    *pass_out = q.matched;
-                    *slot_out = PgRef::from_raw(q.result.cast());
-                }
+                    !dcall.state.is_null() && unsafe { sift_plan_recheck(h.plan, dcall.state.cast()) }
+                });
+                pg_mcxt_reset(unsafe { h.tmpcx.as_ref() });
             }
-        })
-    }
+            if ok {
+                let q = requests::ScanExpression::run_checked(|r| {
+                    r.action = 0;
+                    r.scan = pg_handles.0.as_ptr().cast();
+                });
+                *pass_out = q.matched;
+                *slot_out = unsafe { PgRef::from_raw(q.result.cast()) };
+            }
+        }
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cscan_rank_check_hit_rs(
@@ -542,24 +541,22 @@ pub(crate) fn cscan_rank_check_hit_rs(
     kept_out: &mut bool,
     slot_out: &mut ScanSlot<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let mut tid = CItemPointerData::new(blk, off);
-            *kept_out = false;
-            *slot_out = None;
-            if bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) {
-                let q = requests::ScanExpression::run_checked(|r| {
-                    r.action = 1;
-                    r.scan = pg_handles.0.as_ptr().cast();
-                    r.score = score.into();
-                    r.max_score = max_score.into();
-                    r.valid = late;
-                });
-                *kept_out = q.matched;
-                *slot_out = PgRef::from_raw(q.result.cast());
-            }
-        })
-    }
+    guarded_call(|| {
+        let mut tid = CItemPointerData::new(blk, off);
+        *kept_out = false;
+        *slot_out = None;
+        if unsafe { bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) } {
+            let q = requests::ScanExpression::run_checked(|r| {
+                r.action = 1;
+                r.scan = pg_handles.0.as_ptr().cast();
+                r.score = score.into();
+                r.max_score = max_score.into();
+                r.valid = late;
+            });
+            *kept_out = q.matched;
+            *slot_out = unsafe { PgRef::from_raw(q.result.cast()) };
+        }
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cscan_verify_leaf_rs<'a>(
@@ -573,121 +570,116 @@ pub(crate) fn cscan_verify_leaf_rs<'a>(
     allvis: &mut PageMask,
     _kept_only: bool,
 ) -> Result<(bool, Option<PgRef<'a, sift_abi::handles::Varlena>>), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let h = pg_handles.0.as_ptr();
-            let blk = *blk_io;
-            let mut tid = CItemPointerData::new(blk, *off_io);
-            let mut doc = ptr::null_mut();
-            let ok = if late && !wd && !sift_plan_recheck_possible(&*(*h).plan) {
-                true
-            } else if !wd
-                && !(*h).rank.is_null()
-                && sift_rank_tied(&*(*h).rank)
-                && (*h).quals.is_null()
-                && (*(*h).vis_ptr.cast::<CSiftVis>()).use_vm
-                && (*h).heap_is_pg_heap
-            {
-                let sb = blk >> SIFT_SB_SHIFT;
-                let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
-                if sb != *vm_sb_io {
-                    *vm_sb_io = sb;
-                    crate::host::unwrap_or_raise(eval_vis_sb_mask(&mut *(*h).vis_ptr.cast(), sb, allvis));
-                }
-                (((allvis[pg / 64] >> (pg % 64)) & 1) != 0)
-                    || bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid)
-            } else if !bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) {
-                false
-            } else if !(*h).quals.is_null() && !late {
-                let q = requests::ScanExpression::run_checked(|r| {
-                    r.valid = isc;
-                    r.action = 2;
-                    r.scan = pg_handles.0.as_ptr().cast();
-                });
-                if q.matched && wd {
-                    doc = requests::ScanAction::run_checked(|r| {
-                        r.action = 6;
-                        r.scan = pg_handles.0.as_ptr().cast();
-                    })
-                    .state;
-                }
-                q.matched && (!wd || !doc.is_null())
-            } else if wd {
+    guarded_call(|| {
+        let h = unsafe { &*pg_handles.0.as_ptr() };
+        let blk = *blk_io;
+        let mut tid = CItemPointerData::new(blk, *off_io);
+        let mut doc = ptr::null_mut();
+        let ok = if late && !wd && !sift_plan_recheck_possible(unsafe { &*h.plan }) {
+            true
+        } else if !wd
+            && !h.rank.is_null()
+            && sift_rank_tied(unsafe { &*h.rank })
+            && h.quals.is_null()
+            && unsafe { (*h.vis_ptr.cast::<CSiftVis>()).use_vm }
+            && h.heap_is_pg_heap
+        {
+            let sb = blk >> SIFT_SB_SHIFT;
+            let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
+            if sb != *vm_sb_io {
+                *vm_sb_io = sb;
+                crate::host::unwrap_or_raise(eval_vis_sb_mask(unsafe { &mut *h.vis_ptr.cast() }, sb, allvis));
+            }
+            (((allvis[pg / 64] >> (pg % 64)) & 1) != 0)
+                || unsafe { bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) }
+        } else if !unsafe { bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) } {
+            false
+        } else if !h.quals.is_null() && !late {
+            let q = requests::ScanExpression::run_checked(|r| {
+                r.valid = isc;
+                r.action = 2;
+                r.scan = pg_handles.0.as_ptr().cast();
+            });
+            if q.matched && wd {
                 doc = requests::ScanAction::run_checked(|r| {
                     r.action = 6;
                     r.scan = pg_handles.0.as_ptr().cast();
                 })
                 .state;
-                !doc.is_null()
-            } else {
-                true
-            };
-            *blk_io = tid.block();
-            *off_io = tid.ip_posid;
-            (ok, PgRef::from_raw(doc.cast()))
-        })
-    }
+            }
+            q.matched && (!wd || !doc.is_null())
+        } else if wd {
+            doc = requests::ScanAction::run_checked(|r| {
+                r.action = 6;
+                r.scan = pg_handles.0.as_ptr().cast();
+            })
+            .state;
+            !doc.is_null()
+        } else {
+            true
+        };
+        *blk_io = tid.block();
+        *off_io = tid.ip_posid;
+        (ok, unsafe { PgRef::from_raw(doc.cast()) })
+    })
 }
 pub(crate) fn cscan_epq_finish_rs(
     pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
 ) -> Result<ScanSlot<'_>, SiftError> {
-    unsafe {
-        let q = requests::ScanExpression {
-            action: 3,
-            scan: pg_handles.0.as_ptr().cast(),
-            score: score.into(),
-            max_score: max_score.into(),
-            ..Default::default()
-        };
-        Ok(PgRef::from_raw(q.invoke()?.result.cast()))
-    }
+    let q = requests::ScanExpression {
+        action: 3,
+        scan: pg_handles.0.as_ptr().cast(),
+        score: score.into(),
+        max_score: max_score.into(),
+        ..Default::default()
+    };
+    unsafe { Ok(PgRef::from_raw(q.invoke()?.result.cast())) }
 }
 pub(crate) fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) -> Option<&'a [CSiftAttrTest]> {
-    unsafe {
-        let h = pg_handles.0.as_ptr();
-        let base = (*h).nattr_base;
-        let src_sl = opt_slice((*h).attr_ptr, (*h).nattr as usize);
-        let at_sl = unwrap_or_raise(cx.alloc_slice(src_sl));
-        let mut m = 0usize;
-        for (i, &orig) in src_sl.iter().enumerate() {
-            let mut t = orig;
-            if (i as c_int) < base {
-                let ev = requests::ScanAction::run_checked(|r| {
-                    r.action = 2;
-                    r.index = i as i64;
-                    r.scan = pg_handles.0.as_ptr().cast();
-                });
-                if ev.is_null {
-                    let isn = ev.is_array;
-                    let d = ev.value;
-                    let pt = ev.size as u32;
-                    if isn {
+    let (base, src_sl) = unsafe {
+        let h = &*pg_handles.0.as_ptr();
+        (h.nattr_base, opt_slice(h.attr_ptr, h.nattr as usize))
+    };
+    let at_sl = unwrap_or_raise(cx.alloc_slice(src_sl));
+    let mut m = 0usize;
+    for (i, &orig) in src_sl.iter().enumerate() {
+        let mut t = orig;
+        if (i as c_int) < base {
+            let ev = requests::ScanAction::run_checked(|r| {
+                r.action = 2;
+                r.index = i as i64;
+                r.scan = pg_handles.0.as_ptr().cast();
+            });
+            if ev.is_null {
+                let isn = ev.is_array;
+                let d = ev.value;
+                let pt = ev.size as u32;
+                if isn {
+                    return None;
+                }
+                if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
+                    let set = unwrap_or_raise(array(d as usize).and_then(attr_set));
+                    if (t.op == SIFT_AT_IN && set.values.is_empty()) || (t.op == SIFT_AT_NOT_IN && set.has_null) {
                         return None;
                     }
-                    if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
-                        let set = unwrap_or_raise(array(d as usize).and_then(attr_set));
-                        if (t.op == SIFT_AT_IN && set.values.is_empty()) || (t.op == SIFT_AT_NOT_IN && set.has_null) {
-                            return None;
-                        }
-                        if set.values.is_empty() {
-                            continue;
-                        }
-
-                        let values = cx.alloc_slice(&set.values);
-                        drop(set);
-                        let values = unwrap_or_raise(values);
-                        t.set = values.as_mut_ptr();
-                        t.nset = values.len() as c_int;
-                    } else {
-                        t.v = super::host::system::bm25a_attr_datum(pt, d);
+                    if set.values.is_empty() {
+                        continue;
                     }
+
+                    let values = cx.alloc_slice(&set.values);
+                    drop(set);
+                    let values = unwrap_or_raise(values);
+                    t.set = values.as_mut_ptr();
+                    t.nset = values.len() as c_int;
+                } else {
+                    t.v = super::host::system::bm25a_attr_datum(pt, d);
                 }
             }
-            at_sl[m] = t;
-            m += 1;
         }
-        Some(&at_sl[..m])
+        at_sl[m] = t;
+        m += 1;
     }
+    Some(&at_sl[..m])
 }
