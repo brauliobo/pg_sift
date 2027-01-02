@@ -266,7 +266,7 @@ pub fn cd_foreign_env(
     prim: &mut bool,
     xmin: &mut u32,
     tick: &mut u64,
-) {
+) -> Result<(), SiftError> {
     if !FOREIGN_REGISTERED.get() {
         unsafe { sift_cache_register(&FOREIGN_CACHE_KIND.0) };
         FOREIGN_REGISTERED.set(true);
@@ -276,10 +276,11 @@ pub fn cd_foreign_env(
         rfl = crate::leaf::rel_flags(rel);
         *loc = crate::leaf::rel_locator(rel);
     }
-    let env = crate::leaf::cd_env_io().unwrap_or_default();
+    let env = crate::leaf::cd_env_io()?;
     *prim = (rfl & (1 << 1)) == 0;
     *xmin = env.xmin as u32;
     *tick = sift_cache_tick();
+    Ok(())
 }
 pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {
     *tick = sift_cache_tick();

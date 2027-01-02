@@ -711,7 +711,9 @@ pub unsafe extern "C" fn sift_agg_pipe_run(p: *mut CSiftAggPipe, fact: *const *m
         if let Ok(input) = &input
             && pipe_is_pure(input.pipe, ptr::eq((*p).gate, &raw const NO_GATE.0))
         {
-            let _ = pipe_run_host(*input, true);
+            if let Err(err) = pipe_run_host(*input, true) {
+                pg_run_void(|| Err(err));
+            }
             return;
         }
         pg_run_void(|| pipe_run_host(input?, false));

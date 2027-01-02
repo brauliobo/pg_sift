@@ -58,7 +58,17 @@ fn member_joined_to_fact(
             continue;
         }
         let ec_rels = strip_oj_relids(subroot, e0[2])?;
-        if !bms_is_member(f_rti, ec_rels)? || !mem_vec.iter().any(|&r| bms_is_member(r, ec_rels).unwrap_or(false)) {
+        if !bms_is_member(f_rti, ec_rels)? {
+            continue;
+        }
+        let mut any_mem = false;
+        for &r in &mem_vec {
+            if bms_is_member(r, ec_rels)? {
+                any_mem = true;
+                break;
+            }
+        }
+        if !any_mem {
             continue;
         }
         let (mut ok_fact, mut ok_pair, mut all_ok) = (false, false, true);
@@ -122,8 +132,10 @@ fn extra_member_rels_isolated(
     if !fact_rel.is_null() && !extra.is_empty() {
         for ri in crate::plan::scope::pg_leaf::list_ptrs(scope_pg::relation_shape(planner_node(&fact_rel)).2) {
             let vnos = nodes::varnos(Some(subroot), nodes::restrict_info_fields(ri)?.0)?;
-            if extra.iter().any(|&er| bms_is_member(er, vnos).unwrap_or(false)) {
-                return Ok(false);
+            for &er in &extra {
+                if bms_is_member(er, vnos)? {
+                    return Ok(false);
+                }
             }
         }
     }
@@ -301,9 +313,14 @@ pub(super) fn compile_member_arm<'p>(
                 if nlegs != 1 || !single_pairs(&cand, ord)? {
                     continue;
                 }
-                let Some(&matched_sub) =
-                    sublinks.iter().find(|&&sq| match_single_leg_subquery(sq, legs[0]).unwrap_or(false))
-                else {
+                let mut matched_sub = None;
+                for &sq in &sublinks {
+                    if match_single_leg_subquery(sq, legs[0])? {
+                        matched_sub = Some(sq);
+                        break;
+                    }
+                }
+                let Some(matched_sub) = matched_sub else {
                     continue;
                 };
                 if !bind_leg(&mut cand, &legs[0], ord)? {

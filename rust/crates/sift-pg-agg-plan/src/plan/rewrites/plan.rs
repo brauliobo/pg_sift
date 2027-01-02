@@ -73,12 +73,18 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             let e = e.as_ptr();
             ap.unmatched_null = unm;
             let mut key = CSiftAggCol::default();
-            let ok = ph_ok
-                && ((tag_of(planner_node(&e)) == TAG_CONST && sets)
-                    || (ap.spec.keys.len() < SIFT_AGG_MAX_KEYS
-                        && PgRef::from_raw(e.cast())
-                            .is_some_and(|er| compile_sort_key_impl(ap, er, &mut key).unwrap_or(false))
-                        && (agg_col_class(&key) != SAGG_C_DATUM || genkey_supported(base_type_oid(key.typid)?)?)));
+            let ok = if !ph_ok {
+                false
+            } else if tag_of(planner_node(&e)) == TAG_CONST && sets {
+                true
+            } else if ap.spec.keys.len() < SIFT_AGG_MAX_KEYS
+                && let Some(er) = PgRef::from_raw(e.cast())
+                && compile_sort_key_impl(ap, er, &mut key)?
+            {
+                agg_col_class(&key) != SAGG_C_DATUM || genkey_supported(base_type_oid(key.typid)?)?
+            } else {
+                false
+            };
             ap.unmatched_null = false;
             if !ok {
                 return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, PgRef::from_raw(e.cast())));

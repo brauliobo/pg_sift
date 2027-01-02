@@ -71,7 +71,9 @@ unsafe fn run_upper_arms_rs(
     unsafe {
         if touches {
             if st == group_agg {
-                let _ = super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel);
+                crate::index_access::pg_call(None, || {
+                    super::plan::count_upper_paths(r, i64::from(st), in_rel, out_rel)
+                });
             }
             sift_agg_upper_paths(r, st as u32, in_rel, out_rel, ex.as_ptr().cast());
             sift_agg_live_paths(r, st, in_rel, out_rel, ex, false);

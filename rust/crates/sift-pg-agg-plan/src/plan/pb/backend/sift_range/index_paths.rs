@@ -225,10 +225,10 @@ pub fn json_leaf(spec: Option<AggSpecRef<'_>>, attribute: i64) -> Result<JsonLea
         ap.value = 701;
         ap.kind = 14;
         ap.attribute = i64::from(at);
-        let _ = operations::star_plan(&mut {
+        operations::star_plan(&mut {
             ap.action = 10;
             ap
-        });
+        })?;
         jl = i64::from(unsafe { (*col.as_ptr().cast::<CSiftAggCol>()).jleaf });
     }
     let two = at < 0x6400 || (at >= 0x6800 && at < 0x7000) || (at >= 0x7800 && at < 0x7c00);

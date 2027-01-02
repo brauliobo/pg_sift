@@ -220,7 +220,8 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSif
     } else if g.kind == SAGG_COUNT_DISTINCT
         && inputs.element.is_some()
         && !ap.ext_on_keeps_fact
-        && inputs.base.is_some_and(|rr| distinct_key_of_row_impl(unfiltered_r, rr).unwrap_or(false))
+        && let Some(rr) = inputs.base
+        && distinct_key_of_row_impl(unfiltered_r, rr)?
         && !mapped_distinct_cells_impl(ap)?
     {
         let a0_e = read::tle_expr(planner_node(

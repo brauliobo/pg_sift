@@ -250,7 +250,7 @@ pub unsafe fn dml_tuple_update_try(
                         cdi_stage_plan_try(rel, &patch, cid)?;
                         sift_tbl_rowlock_mark_col_delta(rel, op, cid);
                         slot_set_tid(sl, op, crate::leaf::rel_id(rel));
-                        sift_f2_slot_mark_written(sl, cid);
+                        sift_f2_slot_mark_written(sl, cid)?;
                         ui_p.write(if patch.summarizing { TU_SUMMARIZING } else { TU_NONE });
                     } else {
                         let (mut ok_k, mut nk_k) = ([0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);

@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_clear(s: *mut sift_abi::HostSlot) {
         }
         unsafe { pg_mcxt_reset(ss.rowcx) };
     }
-    let _ = slot_virtual_clear(slot);
+    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || slot_virtual_clear(slot)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut sift_abi::HostSlot, n: c_int) {
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut sift_abi::HostSlot, n: c_
 pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_int, isn: *mut bool) -> usize {
     let slot = unsafe { &*s };
     if a != MIN_XID_ATT && a != MIN_CID_ATT && a != MAX_XID_ATT && a != MAX_CID_ATT {
-        let (val, is_null) = slot_virtual_getsysattr(slot, a).unwrap_or((0, false));
+        let (val, is_null) = unsafe { crate::common::tbl_pg_val(ptr::null_mut(), || slot_virtual_getsysattr(slot, a)) };
         unsafe { *isn = is_null };
         return val;
     }
@@ -83,24 +83,27 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut sift_abi::HostSlot, a: c_i
         return 0;
     }
     let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-    let act = active_snap_state().unwrap_or_else(|_| crate::leaf::ActiveSnapState::empty());
-    if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
-        if let Ok(rel) = sift_pg_base::pg::OpenRel::locked(si.table_oid) {
-            let rs = unsafe { sift_row_sysattr_read(&rel, si.tid, &*act.snap) };
-            ss.sys_found = rs.found;
-            ss.sys_xmin = rs.xmin;
-            ss.sys_cmin = rs.cmin;
-            ss.sys_xmax = rs.xmax;
-            ss.sys_cmax = rs.cmax;
-            ss.sys_snap = act.snap.cast();
-            ss.sys_cid = act.cid;
-        }
-    }
-    match a {
-        MIN_XID_ATT => (if ss.sys_xmin != 0 { ss.sys_xmin } else { FROZEN_XID }) as usize,
-        MIN_CID_ATT => ss.sys_cmin as usize,
-        MAX_XID_ATT => ss.sys_xmax as usize,
-        _ => ss.sys_cmax as usize,
+    unsafe {
+        crate::common::tbl_pg_val(ss.rel, || {
+            let act = active_snap_state()?;
+            if !ss.sys_found || ss.sys_snap != act.snap.cast() || ss.sys_cid != act.cid {
+                let rel = sift_pg_base::pg::OpenRel::locked(si.table_oid)?;
+                let rs = sift_row_sysattr_read(&rel, si.tid, &*act.snap);
+                ss.sys_found = rs.found;
+                ss.sys_xmin = rs.xmin;
+                ss.sys_cmin = rs.cmin;
+                ss.sys_xmax = rs.xmax;
+                ss.sys_cmax = rs.cmax;
+                ss.sys_snap = act.snap.cast();
+                ss.sys_cid = act.cid;
+            }
+            Ok(match a {
+                MIN_XID_ATT => (if ss.sys_xmin != 0 { ss.sys_xmin } else { FROZEN_XID }) as usize,
+                MIN_CID_ATT => ss.sys_cmin as usize,
+                MAX_XID_ATT => ss.sys_xmax as usize,
+                _ => ss.sys_cmax as usize,
+            })
+        })
     }
 }
 #[unsafe(no_mangle)]
@@ -133,23 +136,25 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut sift_abi::HostSlot) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut sift_abi::HostSlot) {
-    unsafe { sift_rs_f2_sl_fill_all(s) };
-    let slot = unsafe { &*s };
-    let _ = slot_virtual_materialize(slot);
-    let si = slot_inspect(slot);
-    let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-    ss.drop_loc();
-    ss.gm = ptr::null();
-    ss.drop_part_map();
+    unsafe {
+        sift_rs_f2_sl_fill_all(s);
+        let slot = &*s;
+        let si = slot_inspect(slot);
+        let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+        crate::common::tbl_pg_void(ss.rel, || slot_virtual_materialize(slot));
+        ss.drop_loc();
+        ss.gm = ptr::null();
+        ss.drop_part_map();
+    }
 }
-pub unsafe fn sift_f2_slot_mark_written(slot: &sift_abi::HostSlot, cid: u32) {
+pub unsafe fn sift_f2_slot_mark_written(slot: &sift_abi::HostSlot, cid: u32) -> Result<(), SiftError> {
     let si = slot_inspect(slot);
     if !si.is_f2 {
-        return;
+        return Ok(());
     }
     let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-    let act = active_snap_state().unwrap_or_else(|_| crate::leaf::ActiveSnapState::empty());
-    let (xid, _, _) = cur_xid_sub_trigs(None).unwrap_or((0, 0, false));
+    let act = active_snap_state()?;
+    let (xid, _, _) = cur_xid_sub_trigs(None)?;
     ss.sys_found = true;
     ss.sys_xmin = xid;
     ss.sys_cmin = cid;
@@ -157,6 +162,7 @@ pub unsafe fn sift_f2_slot_mark_written(slot: &sift_abi::HostSlot, cid: u32) {
     ss.sys_cmax = 0;
     ss.sys_snap = act.snap.cast();
     ss.sys_cid = act.cid;
+    Ok(())
 }
 pub unsafe fn sift_f2_slot_note_epq_ack(slot: &sift_abi::HostSlot, l: RelFileLocator, t: u64, c: u32) {
     unsafe {

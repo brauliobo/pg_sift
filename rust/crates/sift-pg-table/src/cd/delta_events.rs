@@ -117,7 +117,9 @@ unsafe extern "C" fn foreign_visit_page_cb(arg: *mut c_void, _blk: u32, page: *c
         let vc = &*arg.cast::<ForeignVisitCtx>();
         let mut loc = RelFileLocator::default();
         let (mut primary, mut tx_xmin, mut tick) = (false, 0u32, 0u64);
-        cd_foreign_env(None, &mut loc, &mut primary, &mut tx_xmin, &mut tick);
+        sift_pg_base::pg::frame::global::result(|| {
+            cd_foreign_env(None, &mut loc, &mut primary, &mut tx_xmin, &mut tick)
+        });
         sift_rs_foreign_visit_page_recs(page, from_used, vc.part_gen, vc.granule, tx_xmin);
         sift_pg_base::pg::frame::global::result(cd_foreign_visit_hooks);
     }
@@ -138,7 +140,9 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
     let mut watch = crate::cd::mapcache::CSiftColDeltaWatch::default();
     let (mut need_meta, mut sorted) = (false, 0);
     unsafe {
-        cd_foreign_env(Some(&*rel.as_ptr()), &mut loc, &mut primary, &mut tx_xmin, &mut tick);
+        sift_pg_base::pg::frame::global::result(|| {
+            cd_foreign_env(Some(&*rel.as_ptr()), &mut loc, &mut primary, &mut tx_xmin, &mut tick)
+        });
         cd_entry_watch_fields(&*entry.cast(), &mut part_id, &mut mblk, &mut mgen, &mut tblk);
         let tr = &*t;
         sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {

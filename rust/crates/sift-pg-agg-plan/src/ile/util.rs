@@ -62,7 +62,7 @@ pub fn live_paths(root: Root<'_>, stage: c_int, input: Rel<'_>, output: Rel<'_>,
         let right = output.as_ptr().cast();
         if flags & 1 != 0 {
             if outer {
-                let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(root, input, output, extra);
+                crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(root, input, output, extra)?;
             }
             native::hooks(
                 u64::from(outer),
