@@ -42,16 +42,16 @@ fn active<'c, 'p>(
 pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle<'_>, par: *const CSiftPar) {
     unwrap_or_raise(unsafe { rank_parallel(active(&mut (*r).search), &*par) });
 }
-pub unsafe fn sift_rank_ties(r: &mut RankHandle<'_>) {
+pub fn sift_rank_ties(r: &mut RankHandle<'_>) {
     active(&mut r.search).ties = true;
 }
-pub unsafe fn sift_rank_tied(r: &RankHandle<'_>) -> bool {
+pub fn sift_rank_tied(r: &RankHandle<'_>) -> bool {
     unwrap_or_raise(r.search.as_deref().ok_or_else(ended)).ties
 }
 pub fn sift_rank_group_floor(r: &mut RankHandle<'_>, cell: &mut f32) {
     active(&mut r.search).group_floor = core::ptr::from_mut(cell);
 }
-pub unsafe fn sift_rank_reopen(r: &mut RankHandle<'_>) {
+pub fn sift_rank_reopen(r: &mut RankHandle<'_>) {
     rank_reopen(active(&mut r.search));
 }
 pub fn sift_rank_feedback(r: &mut RankHandle<'_>, read: i64, kept: i64, want: i64) {

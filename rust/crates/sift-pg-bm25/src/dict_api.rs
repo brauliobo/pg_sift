@@ -71,7 +71,7 @@ fn c_info_to_meta(info: &SiftTermInfo) -> DecodedTermMeta {
 pub(crate) fn dict_block_bytes_limit() -> u32 {
     unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
 }
-unsafe fn alloc_dict_spool(
+fn alloc_dict_spool(
     pool: &mut CSiftSpoolPool,
     arena: Option<NonNull<SiftSpoolArena>>,
 ) -> Result<RunSpool, SiftError> {
@@ -84,7 +84,7 @@ unsafe fn alloc_dict_spool(
 }
 
 impl TermDictionaryWriter {
-    pub(crate) unsafe fn begin(
+    pub(crate) fn begin(
         sw: &CStreamWriter,
         packed: bool,
         pos2: bool,
@@ -115,12 +115,12 @@ impl TermDictionaryWriter {
     pub(crate) fn adopt(&mut self, spool: RunSpool, estimate: u64) {
         self.output.fst = Some(FstOutput::External(spool, estimate));
     }
-    pub(crate) unsafe fn add(&mut self, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
+    pub(crate) fn add(&mut self, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
         let positions = unsafe { crate::guard::opt_slice(info.inline_pos, info.pos_len as usize) };
         let limit = pg_dict_max(self.state.fmt64);
         self.state.add(&mut self.output, term, &c_info_to_meta(info), positions, limit, dict_block_bytes_limit())
     }
-    pub(crate) unsafe fn finish(
+    pub(crate) fn finish(
         mut self,
         sw: &mut CStreamWriter,
         hdr: &mut CSiftSegHeaderData,

@@ -29,7 +29,7 @@ pub(super) use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget, segcache
 
 pub(crate) use crate::seg_abi::seg_live_of;
 #[inline]
-pub(crate) unsafe fn seg_post_open<'a>(
+pub(crate) fn seg_post_open<'a>(
     seg: &mut CSiftSegment,
     info: &SiftTermInfo,
     mcxt: Option<&'a sift_abi::HostMemCtx>,
@@ -43,7 +43,7 @@ pub(crate) unsafe fn seg_post_open<'a>(
         }
     }
 }
-pub(crate) unsafe fn seg_post_open_local<'a>(
+pub(crate) fn seg_post_open_local<'a>(
     seg: &mut CSiftSegment,
     info: &SiftTermInfo,
     mcxt: Option<&'a sift_abi::HostMemCtx>,
@@ -57,7 +57,7 @@ pub(crate) unsafe fn seg_post_open_local<'a>(
     }
 }
 /* ---- 1. bm25/livebounds.c ---- */
-pub(crate) unsafe fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
+pub(crate) fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
     unsafe {
         let seg_ref = &*seg;
         if seg_ref.fmt < SIFT_SEGFMT_LIVEROWS || (seg_ref.entry.flags & SIFT_SEG_DIRTY) == 0 {
@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
         l2.nbounds > 0
     }
 }
-pub(crate) unsafe fn sift_seg_apply_live_bounds(
+pub(crate) fn sift_seg_apply_live_bounds(
     seg: &mut CSiftSegment,
     post_off: u64,
     sb: u32,

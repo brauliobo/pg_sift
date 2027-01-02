@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
 pub unsafe fn sift_rs_doc_match(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_int) -> Result<bool, SiftError> {
     doc.eval_node(node, (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
-pub unsafe fn sift_rs_doc_recheck(
+pub fn sift_rs_doc_recheck(
     query: &SiftQuery,
     doc: &mut RsDoc,
     max_term_bytes: c_int,

@@ -55,7 +55,7 @@ fn cur_pages_match(c: &mut SiftCur<'_>, gid: u32, mask: &PageMask) -> bool {
     if unsafe { sift_cur_peek_gid(c, gid) } != gid {
         return false;
     }
-    let pages = if c.state == 1 && c.g.gid == gid { Some(c.g.pages) } else { unsafe { sift_cur_peek_pages(c) } };
+    let pages = if c.state == 1 && c.g.gid == gid { Some(c.g.pages) } else { sift_cur_peek_pages(c) };
     pages.is_none_or(|p| p.iter().zip(mask).any(|(a, b)| a & b != 0))
 }
 pub(crate) fn rank_seek_eq_cand<'a>(
@@ -77,7 +77,7 @@ pub(crate) fn rank_seek_eq_cand<'a>(
 }
 #[inline]
 pub(crate) fn rank_has_live_bounds(seg: &mut CSiftSegment) -> bool {
-    unsafe { sift_seg_has_live_bounds(seg) || sift_deadkeys_has_bounds(seg) }
+    sift_seg_has_live_bounds(seg) || sift_deadkeys_has_bounds(seg)
 }
 pub(crate) fn rank_apply_live_bounds(
     seg: &mut CSiftSegment,
@@ -86,7 +86,7 @@ pub(crate) fn rank_apply_live_bounds(
     disk: &[u8; SIFT_BLKS_PER_SB],
 ) -> Option<[u8; SIFT_BLKS_PER_SB]> {
     let mut bounds = *disk;
-    let persisted = unsafe { sift_seg_apply_live_bounds(seg, post_off, gid, &mut bounds) };
+    let persisted = sift_seg_apply_live_bounds(seg, post_off, gid, &mut bounds);
     let cached = sift_deadkeys_apply_bounds(seg, post_off, gid, &mut bounds);
     (persisted || cached).then_some(bounds)
 }

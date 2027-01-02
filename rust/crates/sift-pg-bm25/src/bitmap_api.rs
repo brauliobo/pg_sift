@@ -126,10 +126,10 @@ pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *
         Ok(tids.len() as u32)
     })
 }
-pub(crate) unsafe fn sift_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Vec<u32> {
+pub(crate) fn sift_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Vec<u32> {
     cur_call(|| unsafe { sift_rs_cur_gids(c, capacity).map_err(cursor_ops::damage) })
 }
-pub(crate) unsafe fn sift_cur_gid_span(c: &SiftCur<'_>) -> (u32, u32) {
+pub(crate) fn sift_cur_gid_span(c: &SiftCur<'_>) -> (u32, u32) {
     cur_call(|| unsafe { sift_rs_cur_gid_span(c).map_err(cursor_ops::damage) })
 }
 #[unsafe(no_mangle)]
@@ -149,10 +149,10 @@ pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur<'_>, blob: *const u8, len
 pub unsafe fn sift_cur_peek_gid(c: &mut SiftCur<'_>, target: u32) -> u32 {
     cur_call(|| unsafe { cursor_ops::peek_gid(c, target) })
 }
-pub(crate) unsafe fn sift_cur_peek_pages(c: &SiftCur<'_>) -> Option<GroupPages> {
+pub(crate) fn sift_cur_peek_pages(c: &SiftCur<'_>) -> Option<GroupPages> {
     cur_call(|| unsafe { cursor_ops::peek_pages(c) })
 }
-pub(crate) unsafe fn sift_cur_or_kids<'c, 'p>(c: &'c SiftCur<'p>) -> &'c [cursor_ops::PostingCursorRef<'p>] {
+pub(crate) fn sift_cur_or_kids<'c, 'p>(c: &'c SiftCur<'p>) -> &'c [cursor_ops::PostingCursorRef<'p>] {
     if c.kind() != CurKind::Or {
         return &[];
     }

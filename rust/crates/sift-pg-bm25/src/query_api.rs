@@ -205,7 +205,7 @@ pub(crate) fn sift_doc_match(d: &mut RsDoc, n: &SiftQNode) -> bool {
     crate::host::unwrap_or_raise(unsafe { sift_rs_doc_match(d, n, max_term_bytes()) })
 }
 pub(crate) fn sift_doc_recheck(q: &SiftQuery, d: &mut RsDoc) -> bool {
-    crate::host::unwrap_or_raise(unsafe { sift_rs_doc_recheck(q, d, max_term_bytes()) })
+    crate::host::unwrap_or_raise(sift_rs_doc_recheck(q, d, max_term_bytes()))
 }
 pub unsafe extern "C" fn sift_query_match_doc(
     q: *const SiftQuery,

@@ -76,7 +76,7 @@ fn pool_max() -> u32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn build_buffer(
+pub(crate) fn build_buffer(
     budget: usize,
     scan_budget: usize,
     fill: usize,
@@ -126,7 +126,7 @@ pub(crate) fn add_document(
         )
         .map(Some)
 }
-unsafe fn with_temp_mcxt<T>(
+fn with_temp_mcxt<T>(
     parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
     body: impl FnOnce(&HostMemCtx) -> Result<T, SiftError>,

@@ -100,14 +100,14 @@ pub(crate) fn c_node_to_rust(n: Option<&SiftQNode>) -> Result<QNode, SiftError> 
     }
     Ok(out)
 }
-unsafe fn alloc_c_slice<'a, T>(n: usize) -> Result<&'a mut [T], SiftError> {
+fn alloc_c_slice<'a, T>(n: usize) -> Result<&'a mut [T], SiftError> {
     let p = unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), true)?.as_mut_ptr() }.cast::<T>();
     Ok(unsafe { crate::guard::opt_slice_mut(p, n) })
 }
 fn query_lim_from_ptr(lim: Option<&SiftBm25Limits>) -> sift_bm25::query::QueryLimits {
     lim.copied().unwrap_or_default().to_query_limits()
 }
-unsafe fn rust_node_to_c<'a>(
+fn rust_node_to_c<'a>(
     n: &QNode,
     analyzed: bool,
     utf8: bool,
@@ -205,7 +205,7 @@ unsafe fn rust_node_to_c<'a>(
         Ok(raw)
     }
 }
-unsafe fn rust_query_to_c<'a>(
+fn rust_query_to_c<'a>(
     q: &Query,
     utf8: bool,
     compiled_res: &mut Vec<(Vec<u8>, &HostRegex)>,
@@ -252,7 +252,7 @@ pub fn sift_rs_query_parse<'a>(
 ) -> Result<&'a mut SiftQuery, sift_host::SiftError> {
     let q = parse_query_bytes_with_limits(src, 0, lim.to_query_limits(), utf8)?;
     let mut res = Vec::new();
-    let query = unsafe { rust_query_to_c(&q, utf8, &mut res)? };
+    let query = rust_query_to_c(&q, utf8, &mut res)?;
     Ok(unsafe { crate::host::in_context(cx, query) })
 }
 pub fn sift_rs_query_parse_any<'a>(
@@ -301,7 +301,7 @@ pub fn sift_rs_query_parse_any<'a>(
     };
     let combined = Query { root, nleaves: total_leaves, analyzed: false, needs_recheck: false };
     let mut res = Vec::new();
-    let query = unsafe { rust_query_to_c(&combined, utf8, &mut res)? };
+    let query = rust_query_to_c(&combined, utf8, &mut res)?;
     Ok(unsafe { crate::host::in_context(cx, query) })
 }
 pub fn sift_rs_query_analyze<'a>(
@@ -318,7 +318,7 @@ pub fn sift_rs_query_analyze<'a>(
     };
     let mut hooks = FfiAnalyzeHooks { an, compiled_res: Vec::new() };
     let analyzed = analyze_query_with_hooks(&rust_raw, &an.inner, &lim.to_query_limits(), &mut hooks)?;
-    let query = unsafe { rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)? };
+    let query = rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)?;
     Ok(unsafe { crate::host::in_context(cx, query) })
 }
 pub fn sift_rs_query_weigh(
@@ -342,7 +342,7 @@ pub fn sift_rs_query_weigh(
     };
     weigh_fields_checked(&mut rust_raw, &fw, &qlim)?;
     let mut res = Vec::new();
-    raw.root = core::ptr::from_mut(unsafe { rust_node_to_c(&rust_raw.root, false, utf8, &mut res)? });
+    raw.root = core::ptr::from_mut(rust_node_to_c(&rust_raw.root, false, utf8, &mut res)?);
     raw.nleaves = rust_raw.nleaves as i32;
     Ok(())
 }

@@ -76,7 +76,7 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
     unsafe { post_rewind(&mut *c) }
 }
-unsafe fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32, count: usize) {
+fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32, count: usize) {
     unsafe {
         let raw =
             host_alloc_arr_checked::<CGroupBounds>(c.mcxt, count, false, true).as_mut_ptr().cast::<CGroupBounds>();
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mu
         }
     }
 }
-pub(super) unsafe fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingSlice<'p, CGroupBounds>> {
+pub(super) fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingSlice<'p, CGroupBounds>> {
     unsafe {
         pg_post_phase(6);
         if c.bounds.bound() {
@@ -221,7 +221,7 @@ fn tf_check_bounds(c: &CSiftPostingCursor<'_>, pos: CTfPos, n: u32) {
         }
     }
 }
-unsafe fn decode_frequencies(
+fn decode_frequencies(
     c: &mut CSiftPostingCursor<'_>,
     n: u32,
     off: u32,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor<'_>, tf: 
         decode_frequencies(&mut *c, n, 0, n, output, false);
     }
 }
-pub(crate) unsafe fn sift_post_block_tf(
+pub(crate) fn sift_post_block_tf(
     c: &mut CSiftPostingCursor<'_>,
     rank: u32,
     cnt: u32,
