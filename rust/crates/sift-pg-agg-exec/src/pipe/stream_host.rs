@@ -550,7 +550,7 @@ pub(super) fn stream_begin_run(
     unsafe {
         c_try(|| {
             crate::abi::entry::sift_stream_init(
-                ptr::from_mut(stream),
+                Some(stream),
                 keys,
                 values,
                 false,
@@ -559,12 +559,12 @@ pub(super) fn stream_begin_run(
                 u64::MAX,
                 Some(sift_stream_emit_rs),
                 None,
-                ptr::from_mut(arg).cast(),
+                ptr::from_mut(arg).cast::<c_void>().as_mut(),
             );
             crate::abi::entry::sift_stream_add_source(
-                ptr::from_mut(stream),
+                Some(stream),
                 Some(sift_stream_feed_next_rs),
-                ptr::from_mut(source).cast(),
+                ptr::from_mut(source).cast::<c_void>().as_mut(),
             );
         })
     }

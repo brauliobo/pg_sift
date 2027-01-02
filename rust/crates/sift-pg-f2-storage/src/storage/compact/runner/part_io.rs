@@ -67,7 +67,7 @@ fn merge_due(rel: &HostRel, e: &SiftPartitionEntry) -> Result<bool, sift_host::S
     Ok(can_join_entries(&neighbour, e))
 }
 pub fn sift_compact_merge_neighbours(p_0: &sift_abi::HostRel) -> c_int {
-    pg_try::run_pg_call_out(p_0, 0, || unsafe { sift_f2d_compact_merge_neighbours_try(p_0) })
+    pg_try::run_pg_call_out(p_0, 0, || sift_f2d_compact_merge_neighbours_try(p_0))
 }
 /* ---- 7. compact/join.c ---- */
 pub fn sift_compact_part_follows(ar: &CSiftPartDesc, br: &CSiftPartDesc) -> bool {

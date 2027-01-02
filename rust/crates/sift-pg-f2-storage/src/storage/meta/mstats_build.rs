@@ -1,8 +1,8 @@
 use crate::f2::storage::meta::mstats::{
     SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST, SIFT_MCOL_IS_HASH,
     SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_JOINT_MAX, SIFT_MSTATS_MAGIC, SIFT_MSTATS_MCV_MAX,
-    SIFT_MSTATS_NDV_REGS, SIFT_MSTATS_VERSION, SiftMStatsCol, SiftMStatsHdr, SiftMStatsHistSrc,
-    SiftMStatsJoint, SiftMStatsMcv, SiftMStatsNdv, mstats_col_hist, mstats_col_mcvs, mstats_open, sift_mstats_col_get,
+    SIFT_MSTATS_NDV_REGS, SIFT_MSTATS_VERSION, SiftMStatsCol, SiftMStatsHdr, SiftMStatsHistSrc, SiftMStatsJoint,
+    SiftMStatsMcv, SiftMStatsNdv, mstats_col_hist, mstats_col_mcvs, mstats_open, sift_mstats_col_get,
     sift_mstats_col_ndv, sift_mstats_hash_i64, sift_mstats_hist_src, sift_mstats_joint_get, sift_mstats_joint_ndv,
     sift_mstats_merge_hists, sift_mstats_ndv_add_hash, sift_mstats_ndv_estimate, sift_mstats_ndv_merge,
 };

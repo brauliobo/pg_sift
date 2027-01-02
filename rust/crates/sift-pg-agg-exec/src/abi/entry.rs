@@ -183,7 +183,7 @@ macro_rules! opt_ref {
 }
 pub extern "C" fn sift_gtopk_finish(t: Option<&mut CSiftGTopK>) {
     if let Some(t) = t {
-        unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_finish(t)) };
+        crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_gtopk_finish(t));
     }
 }
 pub extern "C" fn sift_gtopk_next(
@@ -302,7 +302,7 @@ pub extern "C" fn sift_two_hash_probe(h: Option<&mut CTwoHash>, cell: Option<&mu
     }
 }
 pub extern "C" fn sift_two_hash_next(h: Option<&mut CTwoHash>) -> *mut sift_abi::HostSlot {
-    h.map_or(ptr::null_mut(), |h| crate::common::pg_run(ptr::null_mut(), || unsafe { two_hash_next(h) }))
+    h.map_or(ptr::null_mut(), |h| crate::common::pg_run(ptr::null_mut(), || two_hash_next(h)))
 }
 pub extern "C" fn sift_two_fold_outer_spec(
     spec: Option<&SiftAggSpec>,

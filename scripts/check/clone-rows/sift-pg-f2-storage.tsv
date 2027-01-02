@@ -1,7 +1,6 @@
 11	block	emit_subpart
 12	block	fold_col_runs
 14	block	read_bucket
-9	block	sift_col_stats_open
 15	block	sift_derived_list_begin_on_view
 17	block	sift_f2s3_chk_key_val_try
 8	block	sift_prefix_format
@@ -308,7 +307,7 @@
 3	fn	range_width_u64
 8	fn	ranges_mut
 9	fn	raw_dict_intern
-6	fn	rcache_bytes_cb
+2	fn	rcache_bytes_cb
 14	fn	read
 4	fn	read_meta_inner
 2	fn	read_raw_page
@@ -340,10 +339,7 @@
 2	fn	sift_cfilt_stat_set_hook
 13	fn	sift_col_delta_chain_read_pruned
 6	fn	sift_col_meta_init_fork
-6	fn	sift_compact_candidates
-8	fn	sift_compact_granule_state_build
-16	fn	sift_compact_plan_cut
-16	fn	sift_compact_plan_rewrites_cut
+8	fn	sift_compact_plan_cut
 2	fn	sift_deps_writer_has_rdep
 14	fn	sift_derived_proj_spec
 14	fn	sift_dvd_deserialize_packed
@@ -375,6 +371,7 @@
 4	fn	sift_lookup_raw_skip_granule
 3	fn	sift_manifest_batch_publish
 7	fn	sift_manifest_read_parts
+11	fn	sift_mstats_joint_get
 4	fn	sift_part_has_time
 8	fn	sift_part_read_section_prefix
 2	fn	sift_part_seal_due
@@ -407,15 +404,14 @@
 3	fn	sift_rs_store_xact_end
 3	fn	sift_scope_router_sparse
 3	fn	sift_scope_router_wants
-7	fn	sift_transform_encode_inline
-6	fn	sift_transform_event_free
+11	fn	sift_transform_event_free
+7	fn	sift_transform_to_scope_log
 3	fn	sift_vis_f2_desc
 2	fn	sift_vis_part_inserts_settled
-3	fn	sift_vm_dirty_overlaps_bloom
 4	fn	slab_error
 2	fn	slab_put
 4	fn	slice_prefix_len
-5	fn	spec_int_keys
+3	fn	spec_int_keys
 5	fn	strs_borrow_raw
 6	fn	table_mut
 5	fn	tail_coarse
@@ -423,7 +419,6 @@
 4	fn	take
 4	fn	take
 6	fn	take
-6	fn	take_run
 8	fn	tier_from_c
 7	fn	tighten_hi
 8	fn	to_compact_cut

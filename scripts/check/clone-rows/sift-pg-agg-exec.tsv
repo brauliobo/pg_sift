@@ -103,6 +103,7 @@
 14	fn	gen_combine
 2	fn	get
 5	fn	group_close
+6	fn	group_compact_any
 5	fn	group_dist_fast
 15	fn	grp_fill
 8	fn	int_width_of_oid
@@ -128,7 +129,6 @@
 6	fn	put_held_row
 12	fn	put_miss
 5	fn	put_stat_cstr
-6	fn	pwt_guard_exit
 6	fn	radix_relief_cb
 8	fn	read_limit
 10	fn	read_part_key
@@ -142,7 +142,6 @@
 7	fn	seek_key_kind
 4	fn	shutdown_arms
 4	fn	sift_agg_elem_ord_slot
-7	fn	sift_agg_group_update_cells
 10	fn	sift_agg_key_expr_new
 3	fn	sift_agg_par_dist_add
 19	fn	sift_agg_par_fold_stats

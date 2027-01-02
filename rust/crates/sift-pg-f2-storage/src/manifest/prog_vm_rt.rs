@@ -115,13 +115,11 @@ pub fn sift_f2_progress_part_done(index: &HostRel, rows: u64) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
-    unsafe {
-        let p = (*t).pending;
-        pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, i64::from(p));
-        (crate::host::bindings().crt.sift_progress_build_rows)(p);
-        (*t).pending = 0;
-    }
+pub extern "C" fn sift_f2_progress_rows_flush(t: &mut CSiftF2RowTicker) {
+    let p = t.pending;
+    unsafe { pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, i64::from(p)) };
+    (crate::host::bindings().crt.sift_progress_build_rows)(p);
+    t.pending = 0;
 }
 fn progress_scopes(heap: &HostRel, index: &HostRel, done: bool) {
     if !done {

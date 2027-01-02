@@ -256,17 +256,12 @@ pub(crate) fn read_range_guarded(
     let refs = if want_scopes { read_scopes_inner(rel, &meta)? } else { Vec::new() };
     Ok((out, meta, refs))
 }
-pub unsafe extern "C" fn sift_rs_manifest_read_range_impl(
-    rel: *mut sift_abi::HostRel,
-    lo: *const u8,
-    hi: *const u8,
+pub extern "C" fn sift_rs_manifest_read_range_impl(
+    rel: &sift_abi::HostRel,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
 ) -> CSiftManifestRead {
-    unsafe {
-        pg_call_res(rel.as_ref(), || {
-            read_range_guarded(&*rel, lo.cast::<BoundBytes>().as_ref(), hi.cast::<BoundBytes>().as_ref(), false, false)
-                .map(|r| r.0)
-        })
-    }
+    pg_call_res(Some(rel), || read_range_guarded(rel, lo, hi, false, false).map(|r| r.0))
 }
 pub(crate) fn manifest_pack_due_inner(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
     let guard = StructReadGuard::begin(rel)?;
@@ -383,19 +378,19 @@ pub(crate) fn route_check_inner(
     }
     Ok((entry, same))
 }
-pub unsafe extern "C" fn sift_manifest_find_entry_ver(
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_manifest_find_entry_ver(
+    rel: &sift_abi::HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    out: *mut SiftPartitionEntry,
-    ver_out: *mut u64,
+    key_lo: Option<&BoundBytes>,
+    out: &mut SiftPartitionEntry,
+    ver_out: Option<&mut u64>,
 ) -> bool {
-    unsafe {
-        let (ver, entry) = sift_manifest_find_key(&*rel, key_lo.cast::<BoundBytes>().as_ref());
-        out.write(entry);
-        sift_pg_base::guard::write_opt(ver_out, ver);
-        (*out).part_id == part_id
+    let (ver, entry) = sift_manifest_find_key(rel, key_lo);
+    *out = entry;
+    if let Some(vo) = ver_out {
+        *vo = ver;
     }
+    out.part_id == part_id
 }
 pub fn sift_manifest_find_entry(
     rel: &sift_abi::HostRel,
