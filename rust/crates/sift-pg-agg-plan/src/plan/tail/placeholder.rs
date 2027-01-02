@@ -27,7 +27,6 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
-use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 

@@ -7,7 +7,7 @@ use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{source_price, table_qual_cost_impl};
 use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_expression_raises};
 use crate::ile::util::rel_row_frac_impl;
-use crate::pg::{borrow_node, node_ptr, planner_list, planner_node, required_node};
+use crate::pg::{node_ptr, planner_list, planner_node, required_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn, RELOPT_BASEREL,
     RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_DIM, SIFT_AGG_ROWS_ALL,
@@ -50,7 +50,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
-use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
