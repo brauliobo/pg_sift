@@ -93,18 +93,16 @@ pub extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
     invalidate_rel_impl(0);
 }
 pub extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
-    unsafe {
-        if hashvalue == 0 {
-            invalidate_rel_impl(0);
-            f2_locate_invalidate(0);
-            return;
-        }
-        let rels = PIN_CACHE.with_data(|s| s.matching_rels(|rh| sift_f2_inval_hits(rh, hashvalue)));
-        for relid in rels {
-            invalidate_rel_impl(relid);
-        }
-        f2_locate_invalidate_hits(hashvalue);
+    if hashvalue == 0 {
+        invalidate_rel_impl(0);
+        f2_locate_invalidate(0);
+        return;
     }
+    let rels = PIN_CACHE.with_data(|s| s.matching_rels(|rh| sift_f2_inval_hits(rh, hashvalue)));
+    for relid in rels {
+        invalidate_rel_impl(relid);
+    }
+    f2_locate_invalidate_hits(hashvalue);
 }
 pub fn sift_f2_pin_cache_off(off: bool) {
     PIN_CACHE.with_data(|s| s.cache_off = off);

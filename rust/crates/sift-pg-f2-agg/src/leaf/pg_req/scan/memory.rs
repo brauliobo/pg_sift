@@ -5,10 +5,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::mcxt_current;
 use sift_pg_base::pg_try_status_fns;
 
-sift_pg_base::pg_status! {
-    pub(crate) fn sift_pg_f2scan_memory_context_mem_allocated(p_0: *mut *mut sift_abi::HostMemCtx, u64_0: *mut u64);
-}
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPlanRelKey {

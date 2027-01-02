@@ -147,7 +147,6 @@ typedef void (*SiftF2Invalidator) (uint32 hashvalue);
 extern void sift_f2_invalidator_register(SiftF2Invalidator fn);
 extern uint32 sift_f2_rel_hash(Relation rel);
 extern void sift_f2_invalidate_now(Relation rel);
-extern bool sift_f2_inval_hits(uint32 relhash, uint32 hashvalue);
 extern PGDLLIMPORT const SiftF2HostOps sift_col_host_ops;
 extern PGDLLIMPORT const SiftF2HostOps sift_tbl_host_ops;
 extern const SiftStoreOps sift_f2_store_ops;

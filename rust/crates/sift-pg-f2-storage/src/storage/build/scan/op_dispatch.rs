@@ -45,9 +45,10 @@ unsafe extern "C" {
         r: c_int,
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
-    #[cfg(feature = "testing")]
-    static mut sift_f2_scan_stats: [i64; 15];
 }
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub static mut sift_f2_scan_stats: [i64; 15] = [0; 15];
 pub(super) unsafe fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,

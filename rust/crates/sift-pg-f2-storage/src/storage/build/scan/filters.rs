@@ -64,7 +64,6 @@ unsafe extern "C" {
         taken: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_scan_count(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_scan_finish(scan: *mut HostF2Scan, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
@@ -244,7 +243,13 @@ pub(super) fn take(
 }
 
 pub(super) fn count(scan: &HostIndexScan) -> Result<(), SiftError> {
-    call_host(|err| unsafe { sift_scan_count(scan.as_ptr().cast(), err) })
+    let sd = scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>();
+    unsafe {
+        sift_pg_base::pg::pg_try_call(move || {
+            sift_pg_sys::pg::pgstat_count_index_scan((*sd).indexRelation);
+            sift_pg_sys::pg::index_scan_count_search(sd);
+        })
+    }
 }
 
 pub(super) fn finish(s: &HostF2Scan) -> Result<(), SiftError> {

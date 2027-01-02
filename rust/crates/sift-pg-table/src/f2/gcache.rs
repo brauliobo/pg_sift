@@ -243,7 +243,7 @@ pub(super) fn drain_gcache(
     }
 }
 pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
-    let hits = |relhash: u32| -> bool { unsafe { sift_f2_inval_hits(relhash, hashvalue) } };
+    let hits = |relhash: u32| -> bool { sift_f2_inval_hits(relhash, hashvalue) };
     drain_gcache(|_, s| hits(s.relhash), |_, s| hits(s.relhash), |_, s| hits(s.relhash));
 }
 pub fn sift_rs_f2_gcache_has(rel: &HostRel, store: &CSiftF2Store, pin: &CSiftF2PartPin, g: u32) -> bool {
