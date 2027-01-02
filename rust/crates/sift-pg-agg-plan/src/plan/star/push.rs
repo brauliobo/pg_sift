@@ -8,7 +8,6 @@ use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::star_dense_slots;
 use crate::plan::views::StarDimView;
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::{McxtOps, McxtRef, frame::global::result_out};

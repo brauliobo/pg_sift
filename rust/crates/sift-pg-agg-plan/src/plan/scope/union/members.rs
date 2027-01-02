@@ -13,7 +13,7 @@ use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::OpenRel;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call};
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::union_probe::{Membership, member_lookup, sorted_subset_with_dirty};

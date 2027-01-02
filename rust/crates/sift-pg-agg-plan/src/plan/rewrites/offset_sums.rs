@@ -21,7 +21,7 @@ use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::rewrite::{

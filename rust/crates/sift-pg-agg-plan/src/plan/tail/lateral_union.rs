@@ -14,7 +14,7 @@ use crate::plan::bridge::pg::{
     tag_of, tlist_add, vec_to_list,
 };
 use crate::plan::fields::{Child, list_node, required, typed};
-use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
 
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;

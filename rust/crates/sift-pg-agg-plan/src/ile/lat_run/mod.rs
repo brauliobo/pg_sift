@@ -43,7 +43,7 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::{Node, pg as sys};
+use sift_pg_sys::pg as sys;
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
 use super::lat_plan::*;
 struct IleLatHost<'a> {

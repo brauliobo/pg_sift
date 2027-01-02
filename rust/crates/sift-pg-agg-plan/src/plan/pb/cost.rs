@@ -7,7 +7,6 @@ use crate::plan::consts::{RELOPT_BASEREL, RELOPT_JOINREL, SIFT_CSTAT_HAS_NDV};
 use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, snapshot_cost_params};
-use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::{group_spill_cost_exact, lookup_keys_guess};

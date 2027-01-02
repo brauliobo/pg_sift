@@ -16,7 +16,6 @@ use super::{
     rs_out, rs_void, text_bytes_equal,
 };
 use crate::hooks::sift_vx_strview;
-use sift_abi::ffi::CSiftI128;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};

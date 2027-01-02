@@ -20,7 +20,6 @@ use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_scope_plan::match_core::{WHY_NOT_INNER_OR_SEMI, WHY_ONE_OF_TWO, WHY_VIEW_CHILD_SAMPLE};
 
 use sift_pg_base::zero::FromZeros;

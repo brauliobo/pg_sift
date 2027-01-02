@@ -33,7 +33,7 @@ use sift_ht::exists_plan::{
     ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ex_star_preserves_dim,
 };
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::{PgBox, exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::{Node, pg as sys};
