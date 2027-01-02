@@ -413,33 +413,21 @@ fn find_or_insert_ext(
     naggs: usize,
 ) -> Result<usize, sift_host::SiftError> {
     let hash = crate::f2::scope::exec::map_dim::hash_group_datums(ext, ngroup_key_dims, vals, nulls, 0)?;
-    let mask = (ht.len() - 1) as u32;
-    let mut h = hash & mask;
-    while ht[h as usize] != 0 {
-        let idx = (ht[h as usize] - 1) as usize;
-        let b = &buckets[idx];
-        if crate::f2::scope::exec::map_dim::group_datums_eq(
-            ext,
-            ngroup_key_dims,
-            &b.out_vals,
-            &b.out_nulls,
-            vals,
-            nulls,
-        )? {
-            return Ok(idx);
-        }
-        h = (h + 1) & mask;
-    }
-    let idx = buckets.len();
-    buckets.push(ExtBucket {
-        gkey: 0,
-        out_vals: vals.to_vec(),
-        out_nulls: nulls.to_vec(),
-        has_rows: false,
-        aggs: vec![ScopeAggAccC::default(); naggs.max(1)],
-    });
-    ht[h as usize] = (idx + 1) as u32;
-    Ok(idx)
+    Ok(crate::f2::scope::exec::map_dim::DimBucketKey { ext, ngroup_key_dims, hash, vals, nulls }
+        .probe(
+            buckets,
+            ht,
+            |_| true,
+            |b| (&b.out_vals, &b.out_nulls),
+            Some(|| ExtBucket {
+                gkey: 0,
+                out_vals: vals.to_vec(),
+                out_nulls: nulls.to_vec(),
+                has_rows: false,
+                aggs: vec![ScopeAggAccC::default(); naggs.max(1)],
+            }),
+        )?
+        .unwrap_or(0))
 }
 pub unsafe fn sift_rs_scope_dim_emit_common(
     sp_ref: &CScopeSpec,

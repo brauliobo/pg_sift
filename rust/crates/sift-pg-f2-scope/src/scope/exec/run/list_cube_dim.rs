@@ -818,6 +818,48 @@ pub fn prepare_lc_run_and_dict<S: SlcRangeSource>(
     Ok(Some((setup, dict_owned)))
 }
 
+pub(super) fn lc_check_and_emit_dim_tables(
+    st: &mut ListScan<'_>,
+    st_ref: &mut sift_abi::PgCustomScanState,
+    tables: &[ListCubeExecTable],
+    mapper: &DimValMapper<'_>,
+    emit_ctx: &LcDimEmitCtx<'_>,
+    seen_buckets: &mut Vec<i32>,
+) -> Result<bool, SiftError> {
+    let sp = st.sp;
+    unsafe {
+        for tab in tables {
+            if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.read.time_grain, b))? {
+                st.read.inexact = true;
+                return Ok(false);
+            }
+        }
+        emit_dim_tables(st_ref, tables, mapper, emit_ctx, seen_buckets)?;
+    }
+    Ok(true)
+}
+
+pub(super) fn lc_emit_empty_tail(
+    st: &mut ListScan<'_>,
+    st_ref: &mut sift_abi::PgCustomScanState,
+    ctx: &EmptyLcCtx<'_>,
+    seen_buckets: &[i32],
+    dict: &[&[u8]],
+    dims: LcEmitDims<'_>,
+) -> Result<bool, SiftError> {
+    let sp = st.sp;
+    let ok = unsafe {
+        emit_empty_lc_if_needed(
+            ctx,
+            seen_buckets,
+            |b| bucket_ok(sp, st.read.time_grain, b),
+            |gk, zeros| lc_emit_group(st_ref, gk, zeros, 0, true, dict, dims),
+        )?
+    };
+    st.read.inexact |= !ok;
+    Ok(ok)
+}
+
 pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
     st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
@@ -870,38 +912,19 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                     }
                 }
             }
-            for tab in &tables {
-                if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.read.time_grain, b))? {
-                    st.read.inexact = true;
-                    return Ok(false);
-                }
-            }
             let mut seen_buckets: Vec<i32> = Vec::new();
-            emit_dim_tables(
+            let emit_ctx = LcDimEmitCtx { dict: &dict, stride, lookup_vals: &[], lookup_nulls: &[] };
+            if !lc_check_and_emit_dim_tables(st, st_ref, &tables, &mapper, &emit_ctx, &mut seen_buckets)? {
+                return Ok(false);
+            }
+            lc_emit_empty_tail(
+                st,
                 st_ref,
-                &tables,
-                &mapper,
-                &LcDimEmitCtx { dict: &dict, stride, lookup_vals: &[], lookup_nulls: &[] },
-                &mut seen_buckets,
-            )?;
-            let ok = emit_empty_lc_if_needed(
                 &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
                 &seen_buckets,
-                |b| bucket_ok(sp, st.read.time_grain, b),
-                |gk, zeros| {
-                    lc_emit_group(
-                        st_ref,
-                        gk,
-                        zeros,
-                        0,
-                        true,
-                        &dict,
-                        LcEmitDims { dim_out: Some((0, true)), ..Default::default() },
-                    )
-                },
-            )?;
-            st.read.inexact |= !ok;
-            Ok(ok)
+                &dict,
+                LcEmitDims { dim_out: Some((0, true)), ..Default::default() },
+            )
         })();
         drop(_mcxt);
         drop(work_cx);

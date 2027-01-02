@@ -1,7 +1,5 @@
 use crate::f2::scope::unnest::dict_map::codes::{gather_fixed, resolve_codes};
-use crate::f2::scope::unnest::dict_map::{
-    UnDictMapState, dict_cache_valid, dim_key_parts, resolve_todo_all, use_dict_inner,
-};
+use crate::f2::scope::unnest::dict_map::{UnDictMapState, dict_cache_valid, resolve_todo_all, use_dict_inner};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
     gather_rows, pipe_is_pure, pipe_run_host, sift_gather_width, sift_rs_mask_has_nan, sift_rs_star_probe,
@@ -225,20 +223,10 @@ unsafe fn resolve_2key_matches(
             let mut active = [0u64; VEC_WORDS];
             let mut mmatch = [core::mem::MaybeUninit::new(0u32); VEC_LEN];
             fill_dense_mask(&mut active, nuniq as usize);
+            ma[..nuniq as usize].copy_from_slice(&uniq_attr[..nuniq as usize]);
             let dict_sv_s = opt_slice(dm.dict_sv, dn as usize);
-            for j in 0..(nuniq as usize) {
-                ma[j] = uniq_attr[j];
-                if dd.dim_kexpr.is_null() {
-                    ms[j] = dict_sv_s[uniq_code[j] as usize];
-                } else {
-                    let dst = if dd.dim_ktype == SVEC_STRVIEW { ms.as_mut_ptr().cast::<u8>() } else { mk.as_mut_ptr() };
-                    sift_pg_base::guard::copy_opt(
-                        dd.kexpr_data.cast::<u8>().byte_add((uniq_code[j] as usize) * dd.dim_kwidth),
-                        dst.byte_add(j * dd.dim_kwidth),
-                        dd.dim_kwidth,
-                    );
-                }
-            }
+            let ve =
+                super::build_dim_key_vec(dd, dict_sv_s, &[], &uniq_code[..nuniq as usize], &mut ms, &mut mk, None)?;
             let va = CSiftVec::from_parts(CSiftVecParts {
                 data: ma.as_mut_ptr().cast(),
                 len: nuniq as u16,
@@ -247,13 +235,6 @@ unsafe fn resolve_2key_matches(
                 dense: true,
                 ..Default::default()
             })?;
-            let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
-                (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
-            } else {
-                0
-            };
-            let ve_parts = dim_key_parts(dd, &mut ms, &mut mk, None, nuniq as u16, true, typid);
-            let ve = CSiftVec::from_parts(ve_parts)?;
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = nuniq as u16;
             pr.active = active.as_ptr();

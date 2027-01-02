@@ -128,7 +128,7 @@ pub unsafe fn scube_add_row_checked(
     unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, cut_p) }
 }
 
-pub unsafe fn scope_months_live_vec(
+pub fn scope_months_live_vec(
     meta: &SiftScopeMetaC,
     root: &SiftScopeL2RootC,
     entity: crate::f2::scope::store::entity::ScopeEntity<'_>,
@@ -141,7 +141,7 @@ pub unsafe fn scope_months_live_vec(
     }
 }
 
-pub unsafe fn scope_overlay_classify_checked(
+pub fn scope_overlay_classify_checked(
     meta: &SiftScopeMetaC,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -173,7 +173,7 @@ pub fn scope_root_ordinal_checked(meta: &SiftScopeMetaC, root: Option<&SiftScope
     crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(meta, root)
 }
 
-pub unsafe fn scope_excl_cube_checked(
+pub fn scope_excl_cube_checked(
     meta: &SiftScopeMetaC,
     key_ord: u32,
     mo_or_yr: i32,
@@ -209,7 +209,7 @@ pub fn scope_dict_count(meta: &SiftScopeMetaC) -> Result<u32, SiftError> {
     crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta)
 }
 
-pub unsafe fn scope_entity_month_cube(
+pub fn scope_entity_month_cube(
     meta: &SiftScopeMetaC,
     eid: i64,
     mo_lo: i32,

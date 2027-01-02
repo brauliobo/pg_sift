@@ -613,6 +613,53 @@ pub(super) fn dim_key_parts(
         }
     }
 }
+pub(super) unsafe fn build_dim_key_vec(
+    dd: &UnDictDim,
+    dict_sv_s: &[CSiftStrView],
+    kexpr_valid_s: &[u64],
+    codes: &[u32],
+    key_sv: &mut [CSiftStrView; VEC_LEN],
+    key_buf: &mut [u8; VEC_LEN * 32 + UN_VEC_PAD],
+    mut key_valid: Option<&mut [u64; VEC_WORDS]>,
+) -> Result<CSiftVec, sift_host::SiftError> {
+    unsafe {
+        let dense = key_valid.is_none();
+        let dn = dict_sv_s.len() as u32;
+        let dst = if dd.dim_ktype == SVEC_STRVIEW { key_sv.as_mut_ptr().cast::<u8>() } else { key_buf.as_mut_ptr() };
+        for (i, &code_u32) in codes.iter().enumerate() {
+            let code = code_u32 as usize;
+            let ok = dense
+                || if dd.dim_kexpr.is_null() {
+                    code_u32 < dn
+                } else {
+                    ((kexpr_valid_s[code >> 6] >> (code & 63)) & 1) != 0
+                };
+            if !ok {
+                continue;
+            }
+            if dd.dim_kexpr.is_null() {
+                key_sv[i] = dict_sv_s[code];
+            } else {
+                sift_pg_base::guard::copy_opt(
+                    dd.kexpr_data.cast::<u8>().byte_add(code * dd.dim_kwidth),
+                    dst.byte_add(i * dd.dim_kwidth),
+                    dd.dim_kwidth,
+                );
+            }
+            if let Some(kv) = key_valid.as_deref_mut() {
+                kv[i >> 6] |= 1u64 << (i & 63);
+            }
+        }
+        let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
+            (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
+        } else {
+            0
+        };
+        let parts =
+            dim_key_parts(dd, key_sv, key_buf, key_valid.map(|s| s.as_mut_slice()), codes.len() as u16, dense, typid);
+        CSiftVec::from_parts(parts)
+    }
+}
 pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo: *const u32, ntodo: u32) {
     unsafe {
         let dim_p = (&*u.pipe).dim[d];
@@ -633,37 +680,12 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
             let mut key_valid = [0u64; VEC_WORDS];
             let mut active = [0u64; VEC_WORDS];
             let mut match_buf = [0u32; VEC_LEN];
-            if dd.dim_kexpr.is_null() {
-                for (i, &code) in batch.iter().enumerate() {
-                    active[i >> 6] |= 1u64 << (i & 63);
-                    if code < dref.n {
-                        key_sv[i] = dict_sv_s[code as usize];
-                        key_valid[i >> 6] |= 1u64 << (i & 63);
-                    }
-                }
-            } else {
-                let dst =
-                    if dd.dim_ktype == SVEC_STRVIEW { key_sv.as_mut_ptr().cast::<u8>() } else { key_buf.as_mut_ptr() };
-                for (i, &code_u32) in batch.iter().enumerate() {
-                    let code = code_u32 as usize;
-                    active[i >> 6] |= 1u64 << (i & 63);
-                    if ((kexpr_valid_s[code >> 6] >> (code & 63)) & 1) != 0 {
-                        sift_pg_base::guard::copy_opt(
-                            dd.kexpr_data.cast::<u8>().byte_add(code * dd.dim_kwidth),
-                            dst.byte_add(i * dd.dim_kwidth),
-                            dd.dim_kwidth,
-                        );
-                        key_valid[i >> 6] |= 1u64 << (i & 63);
-                    }
-                }
-            }
-            let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
-                (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
-            } else {
-                0
-            };
-            let kparts = dim_key_parts(dd, &mut key_sv, &mut key_buf, Some(&mut key_valid), cnt as u16, false, typid);
-            let kvec = CSiftVec::from_parts(kparts).unwrap_or_else(|_| CSiftVec::empty_typed(kparts.r#type));
+            sift_f2_agg::unnest::two_stream_exec::fill_dense_mask(&mut active, cnt);
+            let kvec =
+                build_dim_key_vec(dd, dict_sv_s, kexpr_valid_s, batch, &mut key_sv, &mut key_buf, Some(&mut key_valid))
+                    .unwrap_or_else(|_| {
+                        CSiftVec::empty_typed(if dd.dim_kexpr.is_null() { SVEC_STRVIEW } else { dd.dim_ktype })
+                    });
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = cnt as u16;
             pr.active = active.as_ptr();

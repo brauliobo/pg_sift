@@ -445,81 +445,78 @@ pub unsafe fn collect_active_fks(
 }
 
 #[inline]
-unsafe fn num_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, k0: i64) -> Result<Datum, SiftError> {
+fn num_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, k0: i64) -> Result<Datum, SiftError> {
     unsafe { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0) }
 }
 
 #[inline]
-unsafe fn f8_to_datum(restype: Oid, v: f64) -> Result<Datum, SiftError> {
-    if restype == FLOAT4OID { unsafe { num_op(0, v, 0, 0, 0, 0) } } else { Ok(v.to_bits() as Datum) }
+fn f8_to_datum(restype: Oid, v: f64) -> Result<Datum, SiftError> {
+    if restype == FLOAT4OID { num_op(0, v, 0, 0, 0, 0) } else { Ok(v.to_bits() as Datum) }
 }
 
-pub unsafe fn scope_acc_datum(
+pub fn scope_acc_datum(
     a: &CSiftAggCall,
     acc: &ScopeAggAccC,
     stored_float: bool,
     has_rows: bool,
 ) -> Result<(Datum, bool), SiftError> {
-    unsafe {
-        if !has_rows && a.kind == SAGG_SUM && (1..=63).contains(&a.fclause) {
-            return Ok((0, true));
-        }
-        if a.kind == SAGG_COUNT_STAR
-            || a.kind == SAGG_COUNT
-            || a.kind == SAGG_COUNT_DISTINCT
-            || (1..=63).contains(&a.fclause)
-        {
-            return Ok((acc.cnt as Datum, false));
-        }
-        if acc.cnt == 0 {
-            return Ok((0, true));
-        }
-        if a.kind == SAGG_MIN || a.kind == SAGG_MAX {
-            let bits = if a.kind == SAGG_MIN { acc.min_bits } else { acc.max_bits };
-            if stored_float {
-                let v = f64::from_bits(bits as u64);
-                let d = if a.restype == NUMERICOID { num_op(2, v, 0, 0, 0, 0)? } else { f8_to_datum(a.restype, v)? };
-                return Ok((d, false));
-            }
-            if agg_class_of_oid(a.restype) == SAGG_C_F64 {
-                let div = if a.arg.scale > 0 { 10.0_f64.powi(a.arg.scale) } else { 1.0 };
-                return Ok((f8_to_datum(a.restype, (bits as f64) / div)?, false));
-            }
-            if a.arg.typid == NUMERICOID {
-                let hi = if bits < 0 { -1 } else { 0 };
-                return Ok((num_op(4, 0.0, bits as u64, hi, a.arg.scale, 0)?, false));
-            }
-            return Ok((sift_abi::datum::from_int(a.arg.typid, bits), false));
-        }
+    if !has_rows && a.kind == SAGG_SUM && (1..=63).contains(&a.fclause) {
+        return Ok((0, true));
+    }
+    if a.kind == SAGG_COUNT_STAR
+        || a.kind == SAGG_COUNT
+        || a.kind == SAGG_COUNT_DISTINCT
+        || (1..=63).contains(&a.fclause)
+    {
+        return Ok((acc.cnt as Datum, false));
+    }
+    if acc.cnt == 0 {
+        return Ok((0, true));
+    }
+    if a.kind == SAGG_MIN || a.kind == SAGG_MAX {
+        let bits = if a.kind == SAGG_MIN { acc.min_bits } else { acc.max_bits };
         if stored_float {
-            if a.restype == NUMERICOID {
-                let op = if a.kind == SAGG_SUM { 2 } else { 3 };
-                return Ok((num_op(op, acc.sum_f, 0, 0, 0, acc.cnt as i64)?, false));
-            }
-            let v = if a.kind == SAGG_AVG { acc.sum_f / (acc.cnt as f64) } else { acc.sum_f };
-            return Ok((f8_to_datum(a.restype, v)?, false));
-        }
-        let sum128 = ci128_to_i128(acc.sum);
-        if agg_class_of_oid(a.restype) == SAGG_C_F64 {
-            let div = if a.arg.scale > 0 { 10.0_f64.powi(a.arg.scale) } else { 1.0 };
-            let mut v = (sum128 as f64) / div;
-            if a.kind == SAGG_AVG {
-                v /= acc.cnt as f64;
-            }
-            return Ok((f8_to_datum(a.restype, v)?, false));
-        }
-        let lo = sum128 as u64;
-        let hi = (sum128 >> 64) as i64;
-        if a.kind == SAGG_SUM {
-            if a.restype == INT8OID && (sum128 > i128::from(i64::MAX) || sum128 < i128::from(i64::MIN)) {
-                let _ = num_op(6, 0.0, 0, 0, 0, 0)?;
-            }
-            let d =
-                if a.restype == INT8OID { (sum128 as i64) as Datum } else { num_op(4, 0.0, lo, hi, a.arg.scale, 0)? };
+            let v = f64::from_bits(bits as u64);
+            let d = if a.restype == NUMERICOID { num_op(2, v, 0, 0, 0, 0)? } else { f8_to_datum(a.restype, v)? };
             return Ok((d, false));
         }
-        Ok((num_op(5, 0.0, lo, hi, a.arg.scale, acc.cnt as i64)?, false))
+        if agg_class_of_oid(a.restype) == SAGG_C_F64 {
+            let div = if a.arg.scale > 0 { 10.0_f64.powi(a.arg.scale) } else { 1.0 };
+            return Ok((f8_to_datum(a.restype, (bits as f64) / div)?, false));
+        }
+        if a.arg.typid == NUMERICOID {
+            let hi = if bits < 0 { -1 } else { 0 };
+            return Ok((num_op(4, 0.0, bits as u64, hi, a.arg.scale, 0)?, false));
+        }
+        return Ok((sift_abi::datum::from_int(a.arg.typid, bits), false));
     }
+    if stored_float {
+        if a.restype == NUMERICOID {
+            let op = if a.kind == SAGG_SUM { 2 } else { 3 };
+            return Ok((num_op(op, acc.sum_f, 0, 0, 0, acc.cnt as i64)?, false));
+        }
+        let v = if a.kind == SAGG_AVG { acc.sum_f / (acc.cnt as f64) } else { acc.sum_f };
+        return Ok((f8_to_datum(a.restype, v)?, false));
+    }
+    let sum128 = ci128_to_i128(acc.sum);
+    if agg_class_of_oid(a.restype) == SAGG_C_F64 {
+        let div = if a.arg.scale > 0 { 10.0_f64.powi(a.arg.scale) } else { 1.0 };
+        let mut v = (sum128 as f64) / div;
+        if a.kind == SAGG_AVG {
+            v /= acc.cnt as f64;
+        }
+        return Ok((f8_to_datum(a.restype, v)?, false));
+    }
+    let lo = sum128 as u64;
+    let hi = (sum128 >> 64) as i64;
+    if a.kind == SAGG_SUM {
+        if a.restype == INT8OID && (sum128 > i128::from(i64::MAX) || sum128 < i128::from(i64::MIN)) {
+            let _ = num_op(6, 0.0, 0, 0, 0, 0)?;
+        }
+        let d = if a.restype == INT8OID { (sum128 as i64) as Datum } else { num_op(4, 0.0, lo, hi, a.arg.scale, 0)? };
+        return Ok((d, false));
+    }
+    Ok((num_op(5, 0.0, lo, hi, a.arg.scale, acc.cnt as i64)?, false))
 }
 
 pub unsafe fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result<(Datum, bool), SiftError> {

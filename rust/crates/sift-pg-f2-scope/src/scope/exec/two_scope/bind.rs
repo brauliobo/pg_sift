@@ -370,8 +370,7 @@ impl<'p: 'c, 'c> KeySources<'_, 'p, 'c> {
             && is_date
             && self.source.leaf(date.attno.into()).is_some_and(|leaf| self.layout.date_leaf() == Some(leaf))
             && bins.clone().all(|bin| bin.stride_us == SIFT_DATEBIN_MONTH)
-            // SAFETY: reads a setting.
-            && unsafe { tz_is_utc() }
+            && tz_is_utc()
     }
     /// The dimension that keeps key `i` of the inner query for a key of type `typid`.
     fn dim(&self, i: i32, typid: u32) -> Option<Source<'c>> {

@@ -272,6 +272,38 @@ fn fact_keys(
         true
     }
 }
+unsafe fn star_probe_into(
+    u: &mut CUnRun,
+    d: usize,
+    b: &CSiftF2ExtBatch,
+    left: bool,
+    nact: u16,
+    retain: bool,
+    apply_mode: Option<u32>,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
+        pr.n = b.n;
+        pr.active = u.bs.mask.as_ptr();
+        if !fact_keys(u, d, b, left, &mut pr) {
+            return Ok(true);
+        }
+        if nact == 0 {
+            return Ok(false);
+        }
+        (&mut *u.stats).dim_probes += u64::from(nact);
+        let dst = if retain { ensure_parent_match(u, d)? } else { (&*u.pipe).r#match };
+        let dim_ref = &*(&*u.pipe).dim[d];
+        sift_rs_star_probe(dim_ref, &pr, sift_pg_base::guard::opt_slice_mut(dst.cast(), usize::from(pr.n)));
+        if let Some(mode) = apply_mode {
+            sift_star_apply(mode, opt_slice(dst, usize::from(b.n)), &mut u.bs.mask);
+        }
+        if retain {
+            u.parent_match_mask |= 1u32 << d;
+        }
+        Ok(true)
+    }
+}
 pub(crate) unsafe fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: &mut bool) -> Result<(), SiftError> {
     unsafe {
         let nd = {
@@ -282,32 +314,18 @@ pub(crate) unsafe fn star_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch, keep_out: 
         u.parent_match_mask = 0;
         for pass in 0..2 {
             for d in 0..nd {
-                let dim_p = (&*u.pipe).dim[d];
-                let Some(dim_ref) = dim_p.as_ref() else {
+                let Some(dim_ref) = (&*u.pipe).dim[d].as_ref() else {
                     continue;
                 };
                 let mode = dim_ref.shape.mode;
                 if star_period(mode) != (pass == 0) {
                     continue;
                 }
-                let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
-                pr.n = b.n;
-                pr.active = u.bs.mask.as_ptr();
-                if !fact_keys(u, d, b, false, &mut pr) {
-                    continue;
-                }
                 let nact = count_active_bits(&u.bs.mask, usize::from(b.n));
-                if nact == 0 {
+                let retain = (&*u.x).on[d].is_null() && (dim_ref.unique_keys || star_filters(mode));
+                if !star_probe_into(u, d, b, false, nact, retain, Some(mode))? {
                     *keep_out = false;
                     return Ok(());
-                }
-                (&mut *u.stats).dim_probes += u64::from(nact);
-                let retain = (&*u.x).on[d].is_null() && (dim_ref.unique_keys || star_filters(mode));
-                let dst = if retain { ensure_parent_match(u, d)? } else { (&*u.pipe).r#match };
-                sift_rs_star_probe(dim_ref, &pr, sift_pg_base::guard::opt_slice_mut(dst.cast(), usize::from(pr.n)));
-                sift_star_apply((dim_ref).shape.mode, opt_slice(dst, usize::from(b.n)), &mut u.bs.mask);
-                if retain {
-                    u.parent_match_mask |= 1u32 << d;
                 }
             }
         }
@@ -325,21 +343,12 @@ pub(crate) unsafe fn star_parent_left(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Re
             if x.elem.semi { p.ndims } else { x.td_after }
         }
         .max(0) as usize;
+        let nact = u.bs.n_active;
         for d in 0..nd {
             if ((u.parent_match_mask >> d) & 1) != 0 {
                 continue;
             }
-            let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
-            pr.n = b.n;
-            pr.active = u.bs.mask.as_ptr();
-            if !fact_keys(u, d, b, true, &mut pr) {
-                continue;
-            }
-            (&mut *u.stats).dim_probes += u64::from(u.bs.n_active);
-            let dst = ensure_parent_match(u, d)?;
-            let dim_p = (&*u.pipe).dim[d];
-            sift_rs_star_probe(&*dim_p, &pr, sift_pg_base::guard::opt_slice_mut(dst.cast(), usize::from(pr.n)));
-            u.parent_match_mask |= 1u32 << d;
+            let _ = star_probe_into(u, d, b, true, nact, true, None)?;
         }
         Ok(())
     }

@@ -242,7 +242,7 @@ pub(super) fn for_each_ent_month_cube(
     let ids = prep.ids.as_slice();
     let meta_ptr = core::ptr::from_ref(sc.meta());
     let mut reader = open_ent_dist_reader(sc)?;
-    let mut scratch_cx = unsafe { crate::f2::scope::exec::run::pg::pg_mcxt_create(None, scratch_name)? };
+    let mut scratch_cx = crate::f2::scope::exec::run::pg::pg_mcxt_create(None, scratch_name)?;
 
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx.mcxt().as_ptr()) };
     let mut ret_err: Option<sift_host::SiftError> = None;
@@ -465,6 +465,42 @@ fn map_dim_vals_hash(
 ) -> Result<u32, sift_host::SiftError> {
     hash_group_datums(ext, ngroup_key_dims, vals, nulls, 1)
 }
+pub(crate) struct DimBucketKey<'a> {
+    pub ext: Option<&'a crate::scope::exec::run::abi::CSiftScopeDimExt>,
+    pub ngroup_key_dims: usize,
+    pub hash: u32,
+    pub vals: &'a [Datum],
+    pub nulls: &'a [bool],
+}
+impl DimBucketKey<'_> {
+    pub(crate) fn probe<B>(
+        &self,
+        buckets: &mut Vec<B>,
+        ht: &mut [u32],
+        mut extra_eq: impl FnMut(&B) -> bool,
+        bucket_datums: impl Fn(&B) -> (&[Datum], &[bool]),
+        make: Option<impl FnOnce() -> B>,
+    ) -> Result<Option<usize>, sift_host::SiftError> {
+        let mask = (ht.len() - 1) as u32;
+        let mut h = self.hash & mask;
+        while ht[h as usize] != 0 {
+            let idx = (ht[h as usize] - 1) as usize;
+            let b = &buckets[idx];
+            let (bv, bn) = bucket_datums(b);
+            if extra_eq(b) && group_datums_eq(self.ext, self.ngroup_key_dims, bv, bn, self.vals, self.nulls)? {
+                return Ok(Some(idx));
+            }
+            h = (h + 1) & mask;
+        }
+        let Some(make) = make else {
+            return Ok(None);
+        };
+        let idx = buckets.len();
+        buckets.push(make());
+        ht[h as usize] = (idx + 1) as u32;
+        Ok(Some(idx))
+    }
+}
 fn find_map_dim_bucket(
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     ngroup_key_dims: usize,
@@ -477,30 +513,69 @@ fn find_map_dim_bucket(
     naggs: usize,
     create: bool,
 ) -> Result<Option<usize>, sift_host::SiftError> {
-    let hash = (fmix64(grp_idx as u64) as u32) ^ vhash;
-    let mask = (ht.len() - 1) as u32;
-    let mut h = hash & mask;
-    while ht[h as usize] != 0 {
-        let idx = (ht[h as usize] - 1) as usize;
-        let b = &buckets[idx];
-        if b.grp_idx == grp_idx && group_datums_eq(ext, ngroup_key_dims, &b.out_vals, &b.out_nulls, vals, nulls)? {
-            return Ok(Some(idx));
+    let key = DimBucketKey { ext, ngroup_key_dims, hash: (fmix64(grp_idx as u64) as u32) ^ vhash, vals, nulls };
+    key.probe(
+        buckets,
+        ht,
+        |b| b.grp_idx == grp_idx,
+        |b| (&b.out_vals, &b.out_nulls),
+        create.then_some(|| MapDimBucket {
+            grp_idx,
+            out_vals: vals.to_vec(),
+            out_nulls: nulls.to_vec(),
+            has_rows: false,
+            aggs: vec![ScopeAggAccC::default(); naggs.max(1)],
+        }),
+    )
+}
+pub(crate) struct EntDimScan<'a> {
+    pub sp: &'a CScopeSpec,
+    pub sc: &'a ScopeHandle,
+    pub dx: Option<&'a CSiftScopeDimExec>,
+    pub ext: Option<&'a crate::scope::exec::run::abi::CSiftScopeDimExt>,
+    pub dim_slot: &'a [i32; SIFT_SCOPE_DIMS_CAP],
+    pub resolve_out: bool,
+}
+impl EntDimScan<'_> {
+    pub(crate) fn for_each_cell(
+        &self,
+        ec: &SiftScopeCubeAccC,
+        rvals: &mut [Datum],
+        rnulls: &mut [bool],
+        inexact: &mut bool,
+        mut f: impl FnMut(&[i64], &[SiftScopeGroupMC], &[Datum], &[bool], &mut bool) -> Result<(), sift_host::SiftError>,
+    ) -> Result<(), sift_host::SiftError> {
+        let Some(esd) = sift_f2_scope_ent_dim_view(self.sp, ec) else {
+            *inexact = true;
+            return Ok(());
+        };
+        let enk = u32::from(esd.nk);
+        let ersz = scope_rec_size(&ec.shape, enk);
+        for i in 0..esd.ngroups {
+            if *inexact {
+                break;
+            }
+            let rv = dim_rec_at(esd, &ec.shape, enk, ersz, i);
+            if rv.cnt == 0
+                || !match_and_resolve_dim_cell(
+                    self.sp,
+                    self.sc,
+                    self.dx,
+                    self.ext,
+                    rv.keys,
+                    self.dim_slot,
+                    self.resolve_out,
+                    rvals,
+                    rnulls,
+                    inexact,
+                )?
+            {
+                continue;
+            }
+            f(rv.keys, rv.gm, rvals, rnulls, inexact)?;
         }
-        h = (h + 1) & mask;
+        Ok(())
     }
-    if !create {
-        return Ok(None);
-    }
-    let idx = buckets.len();
-    buckets.push(MapDimBucket {
-        grp_idx,
-        out_vals: vals.to_vec(),
-        out_nulls: nulls.to_vec(),
-        has_rows: false,
-        aggs: vec![ScopeAggAccC::default(); naggs.max(1)],
-    });
-    ht[h as usize] = (idx + 1) as u32;
-    Ok(Some(idx))
 }
 fn count_dim_distinct(
     sp: &CScopeSpec,
@@ -533,81 +608,71 @@ fn count_dim_distinct(
     let mut rvals = vec![0usize; ngd];
     let mut rnulls = vec![false; ngd];
     for_each_ent_month_cube(sc, sp, &prep, cube, c"sift map distinct entity", inexact, |ei, ec, inexact| {
-        let Some(esd) = sift_f2_scope_ent_dim_view(sp, ec) else {
-            *inexact = true;
-            return Ok(());
-        };
-        let enk = u32::from(esd.nk);
-        let ersz = scope_rec_size(&ec.shape, enk);
-        for i in 0..esd.ngroups {
-            if *inexact {
-                break;
-            }
-            let rv = dim_rec_at(esd, &ec.shape, enk, ersz, i);
-            if rv.cnt == 0
-                || !match_and_resolve_dim_cell(
-                    sp,
-                    sc,
-                    dx,
-                    ext,
-                    rv.keys,
-                    dim_slot,
-                    true,
-                    &mut rvals,
-                    &mut rnulls,
-                    inexact,
-                )?
-            {
-                continue;
-            }
-            let vhash = map_dim_vals_hash(ext, ngkd, &rvals, &rnulls)?;
-            for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
-                if *inexact {
-                    break;
-                }
-                let attno = usize::from(info.map_slots[s]);
-                if leaf_is_skipped(ec, attno) {
-                    *inexact = true;
-                    break;
-                }
-                if rv.gm[attno].nn == 0 {
-                    continue;
-                }
-                let Some(b_idx) =
-                    find_map_dim_bucket(ext, ngkd, buckets, ht, sg, vhash, &rvals, &rnulls, aggs_desc.len(), false)?
-                else {
-                    continue;
-                };
-                let b = &mut buckets[b_idx];
-                let seq = (ei + 1) as i32;
-                for (j, ad) in aggs_desc.iter().enumerate() {
+        EntDimScan { sp, sc, dx, ext, dim_slot, resolve_out: true }.for_each_cell(
+            ec,
+            &mut rvals,
+            &mut rnulls,
+            inexact,
+            |keys, gm, rvals, rnulls, inexact| {
+                let vhash = map_dim_vals_hash(ext, ngkd, rvals, rnulls)?;
+                for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
                     if *inexact {
                         break;
                     }
-                    if ad.kind != SAGG_COUNT_DISTINCT {
-                        continue;
-                    }
-                    if !ad.is_map && ad.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
+                    let attno = usize::from(info.map_slots[s]);
+                    if leaf_is_skipped(ec, attno) {
                         *inexact = true;
                         break;
                     }
-                    bump_filtered_dist_agg(
-                        sp,
-                        sc,
-                        dx,
+                    if gm[attno].nn == 0 {
+                        continue;
+                    }
+                    let Some(b_idx) = find_map_dim_bucket(
                         ext,
-                        j,
-                        ad.fclause,
-                        rv.keys,
-                        dim_slot,
-                        seq,
-                        &mut b.aggs[j],
-                        inexact,
-                    );
+                        ngkd,
+                        buckets,
+                        ht,
+                        sg,
+                        vhash,
+                        &rvals,
+                        &rnulls,
+                        aggs_desc.len(),
+                        false,
+                    )?
+                    else {
+                        continue;
+                    };
+                    let b = &mut buckets[b_idx];
+                    let seq = (ei + 1) as i32;
+                    for (j, ad) in aggs_desc.iter().enumerate() {
+                        if *inexact {
+                            break;
+                        }
+                        if ad.kind != SAGG_COUNT_DISTINCT {
+                            continue;
+                        }
+                        if !ad.is_map && ad.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
+                            *inexact = true;
+                            break;
+                        }
+                        bump_filtered_dist_agg(
+                            sp,
+                            sc,
+                            dx,
+                            ext,
+                            j,
+                            ad.fclause,
+                            keys,
+                            dim_slot,
+                            seq,
+                            &mut b.aggs[j],
+                            inexact,
+                        );
+                    }
                 }
-            }
-        }
-        Ok(())
+                Ok(())
+            },
+        )
     })
 }
 pub unsafe fn sift_rs_scope_map_dim_emit(

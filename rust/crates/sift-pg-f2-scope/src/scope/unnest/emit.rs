@@ -50,7 +50,14 @@ pub(crate) unsafe fn emit_pairs_inner(
         u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0)
     }
 }
-pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> Result<(), sift_host::SiftError> {
+#[inline]
+unsafe fn pair_buf_op_empty(
+    u: &mut CUnRun,
+    fact: *const CSiftVec,
+    row: u32,
+    gather_flags: u32,
+    op: c_int,
+) -> Result<(), sift_host::SiftError> {
     let mut dummy = 0u32;
     unsafe {
         u_pg_pair_buf_op(
@@ -60,13 +67,16 @@ pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> 
             ptr::null(),
             ptr::null(),
             0,
-            0,
-            0,
+            row,
+            gather_flags,
             ptr::null(),
-            0,
+            op,
             &mut dummy,
         )
     }
+}
+pub(crate) unsafe fn heap_flush_inner(u: &mut CUnRun, fact: *const CSiftVec) -> Result<(), sift_host::SiftError> {
+    unsafe { pair_buf_op_empty(u, fact, 0, 0, 0) }
 }
 unsafe fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -238,32 +248,13 @@ unsafe fn heap_chunks(
         Ok(())
     }
 }
-#[inline]
-unsafe fn pair_buf_push_none(u: &mut CUnRun, fact: *const CSiftVec, row: u32) -> Result<(), sift_host::SiftError> {
-    let mut dummy = 0u32;
-    unsafe {
-        u_pg_pair_buf_op(
-            u.hb.as_mut_ptr().cast(),
-            &u.em,
-            fact,
-            ptr::null(),
-            ptr::null(),
-            0,
-            row,
-            UN_GATHER_NONE,
-            ptr::null(),
-            1,
-            &mut dummy,
-        )
-    }
-}
 unsafe fn heap_emit(u: &mut CUnRun, fact: *const CSiftVec, row: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         let (mut kept, mut ok) = (0u32, false);
         heap_chunks(u, fact, row, ptr::null(), false, &mut ev, &mut kept, &mut ok)?;
         if ok && (*u.x).elem.left && kept == 0 {
-            pair_buf_push_none(u, fact, row)?;
+            pair_buf_op_empty(u, fact, row, UN_GATHER_NONE, 1)?;
         }
         Ok(())
     }
@@ -303,7 +294,7 @@ unsafe fn heap_pairs(
     unsafe {
         if read.is_null() {
             if whole {
-                return pair_buf_push_none(u, fact, row);
+                return pair_buf_op_empty(u, fact, row, UN_GATHER_NONE, 1);
             }
             return heap_emit(u, fact, row);
         }

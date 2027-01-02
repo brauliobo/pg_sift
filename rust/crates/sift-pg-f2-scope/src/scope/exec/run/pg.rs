@@ -44,11 +44,11 @@ pub unsafe fn state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
 }
 
 pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
-    unsafe { pg_mcxt_create(parent.as_ptr().as_ref(), name) }
+    pg_mcxt_create(unsafe { parent.as_ptr().as_ref() }, name)
 }
 
 #[inline]
-pub unsafe fn pg_mcxt_create<'a>(
+pub fn pg_mcxt_create<'a>(
     parent: Option<&'a HostMemCtx>,
     name: &'static core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'a>, SiftError> {
@@ -353,7 +353,7 @@ pub fn cstring_to_text(s: &[u8]) -> Result<Datum, SiftError> {
 }
 
 #[inline]
-pub unsafe fn tz_is_utc() -> bool {
+pub fn tz_is_utc() -> bool {
     unsafe { primitive::Catalog231::new(1).query().flag0 }
 }
 

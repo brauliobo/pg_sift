@@ -1,3 +1,4 @@
+use super::host_run;
 use crate::f2::scope::unnest::run::abi::CUnRun;
 use crate::host::{pg_list_len, pg_list_nth};
 use crate::shared::CSiftAggPgExpr;
@@ -119,12 +120,7 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
     in_p: *const CSiftAggStreamIn,
     rem: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a = leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p as *mut _);
-            a.call(err)
-        })
-    }
+    unsafe { host_run!(leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p as *mut _)) }
 }
 pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     unsafe {
@@ -208,12 +204,7 @@ pub(crate) unsafe fn u_pg_pgexpr_derive(
     bs: *const CSiftBatchSel,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a = leaf::preaggregate::AggPgexprDerive::new(pg.cast(), in_p as *mut _, bs as *mut _, out.cast());
-            a.call(err)
-        })
-    }
+    unsafe { host_run!(leaf::preaggregate::AggPgexprDerive::new(pg.cast(), in_p as *mut _, bs as *mut _, out.cast())) }
 }
 pub(crate) unsafe fn u_pg_json_exc(
     typid: u32,

@@ -105,72 +105,102 @@ unsafe fn current_key_group<'a>(ext: Option<&'a CSiftScopeDimExt>, sp: &CScopeSp
     })
 }
 
-unsafe fn emit_dim_bucket_row(
-    st_ref: &mut sift_abi::PgCustomScanState,
-    sp: &CScopeSpec,
-    sc: Option<&ScopeHandle>,
-    ext: Option<&CSiftScopeDimExt>,
-    shape: SiftScopeShapeC,
+#[derive(Default)]
+struct BucketEmitRow<'a> {
+    sc: Option<&'a ScopeHandle>,
+    ext: Option<&'a CSiftScopeDimExt>,
+    float_meas: SiftMeasMaskC,
     key: Datum,
+    member: Datum,
     bucket: i32,
     grain: u32,
     gkey: i64,
     grp_rep: Option<i32>,
-    ov: &[Datum],
-    on: &[bool],
+    map_check_flag: bool,
+    distinct_cnt_direct: bool,
+    ov: &'a [Datum],
+    on: &'a [bool],
+    lv: &'a [Datum],
+    ln: &'a [bool],
     has_rows: bool,
-    aggs: &[ScopeAggAccC],
+    aggs: &'a [ScopeAggAccC],
+}
+
+unsafe fn emit_bucket_row(
+    st_ref: &mut sift_abi::PgCustomScanState,
+    sp: &CScopeSpec,
+    r: BucketEmitRow<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = SpecView::new(sp);
         let lists = spec.lists();
         let (cols, sp_aggs) = spec.output();
         let sp_dgroups = spec.dimensions().groups;
-        let key_group = current_key_group(ext, sp);
+        let key_group = current_key_group(r.ext, sp);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
         for (i, &c) in cols.iter().enumerate() {
-            if let Some(gr) = grp_rep {
-                if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
-                    let (mv, mn) = nested_const(lists.map_slots, gr, mkidx as i32);
-                    n[i] = mn;
-                    v[i] = mv;
-                    continue;
-                }
-            }
-            if c == SCOPE_COL_KEY || c == SCOPE_COL_MEMBER {
-                v[i] = key;
-            } else if c == SCOPE_COL_MONTH {
-                v[i] = bucket_datum(sp, grain, bucket)?;
-            } else if let Some((SCOPE_COL_DIM, didx)) = scope_col_decode(c) {
-                if let (None, None, Some(sc)) = (grp_rep, ext, sc) {
-                    let dg = &sp_dgroups[didx];
-                    let (dv, dn) = dim_input_datum(sc, dg.dim, dg.r#type, gkey)?;
+            if c >= 0 {
+                let a = &sp_aggs[c as usize];
+                if r.distinct_cnt_direct && a.kind == SAGG_COUNT_DISTINCT {
+                    v[i] = r.aggs[c as usize].cnt as Datum;
+                    n[i] = false;
+                } else {
+                    let sf = if let Some(gr) = r.grp_rep {
+                        let is_map =
+                            (!r.map_check_flag || sp.map_each) && c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
+                        let use_att = if is_map { u32::from(sp.map_slots[gr as usize]) } else { a.arg.attno as u32 };
+                        a.kind != SAGG_COUNT_STAR
+                            && (r.distinct_cnt_direct || a.kind != SAGG_COUNT_DISTINCT)
+                            && mm_test(r.float_meas, use_att)
+                    } else {
+                        a.kind != SAGG_COUNT_STAR && mm_test(r.float_meas, a.arg.attno as u32)
+                    };
+                    let (dv, dn) = scope_acc_datum(a, &r.aggs[c as usize], sf, r.has_rows)?;
                     v[i] = dv;
                     n[i] = dn;
-                } else {
-                    n[i] = on[didx];
-                    v[i] = ov[didx];
                 }
-            } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = scope_col_decode(c) {
-                if let Some(row) = &key_group {
-                    n[i] = row.nulls[kridx];
-                    v[i] = row.vals[kridx];
+            } else if c == SCOPE_COL_KEY {
+                v[i] = r.key;
+            } else if c == SCOPE_COL_MEMBER {
+                v[i] = r.member;
+            } else if c == SCOPE_COL_MONTH {
+                v[i] = bucket_datum(sp, r.grain, r.bucket)?;
+            } else if let Some((kind, idx)) = scope_col_decode(c) {
+                match kind {
+                    SCOPE_COL_LOOKUP if !r.lv.is_empty() => {
+                        n[i] = r.ln[idx];
+                        v[i] = r.lv[idx];
+                    }
+                    SCOPE_COL_MAP_KEY => {
+                        if let Some(gr) = r.grp_rep {
+                            let (mv, mn) = nested_const(lists.map_slots, gr, idx as i32);
+                            n[i] = mn;
+                            v[i] = mv;
+                        }
+                    }
+                    SCOPE_COL_DIM => {
+                        if let (None, None, Some(sc)) = (r.grp_rep, r.ext, r.sc) {
+                            let dg = &sp_dgroups[idx];
+                            let (dv, dn) = dim_input_datum(sc, dg.dim, dg.r#type, r.gkey)?;
+                            v[i] = dv;
+                            n[i] = dn;
+                        } else {
+                            n[i] = r.on[idx];
+                            v[i] = r.ov[idx];
+                        }
+                    }
+                    SCOPE_COL_KEY_REL_GROUP => {
+                        if let Some(row) = &key_group {
+                            n[i] = row.nulls[idx];
+                            v[i] = row.vals[idx];
+                        }
+                    }
+                    SCOPE_COL_PERIOD if !r.distinct_cnt_direct => {
+                        n[i] = false;
+                    }
+                    _ => {}
                 }
-            } else if matches!(scope_col_decode(c), Some((SCOPE_COL_PERIOD, _))) {
-                n[i] = false;
-            } else if c >= 0 {
-                let a = &sp_aggs[c as usize];
-                let sf = if let Some(gr) = grp_rep {
-                    let is_map = c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
-                    let use_att = if is_map { u32::from(sp.map_slots[gr as usize]) } else { a.arg.attno as u32 };
-                    a.kind != SAGG_COUNT_STAR && a.kind != SAGG_COUNT_DISTINCT && mm_test(shape.float_meas, use_att)
-                } else {
-                    a.kind != SAGG_COUNT_STAR && mm_test(shape.float_meas, a.arg.attno as u32)
-                };
-                let (dv, dn) = scope_acc_datum(a, &aggs[c as usize], sf, has_rows)?;
-                v[i] = dv;
-                n[i] = dn;
             }
         }
         dim_push_row(sp, st_ref, &mut v, &mut n)
@@ -193,7 +223,25 @@ pub unsafe fn emit_row_ext(
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
     unsafe {
-        emit_dim_bucket_row(st_ref, sp, Some(sc), ext, shape, key, bucket, grain, gkey, None, ov, on, has_rows, aggs)
+        emit_bucket_row(
+            st_ref,
+            sp,
+            BucketEmitRow {
+                sc: Some(sc),
+                ext,
+                float_meas: shape.float_meas,
+                key,
+                member: key,
+                bucket,
+                grain,
+                gkey,
+                ov,
+                on,
+                has_rows,
+                aggs,
+                ..Default::default()
+            },
+        )
     }
 }
 
@@ -211,7 +259,24 @@ pub unsafe fn emit_map_dim_bucket(
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
     unsafe {
-        emit_dim_bucket_row(st_ref, sp, None, ext, shape, key, bucket, grain, 0, Some(grp_rep), ov, on, true, aggs)
+        emit_bucket_row(
+            st_ref,
+            sp,
+            BucketEmitRow {
+                ext,
+                float_meas: shape.float_meas,
+                key,
+                member: key,
+                bucket,
+                grain,
+                grp_rep: Some(grp_rep),
+                ov,
+                on,
+                has_rows: true,
+                aggs,
+                ..Default::default()
+            },
+        )
     }
 }
 
@@ -232,60 +297,28 @@ pub unsafe fn emit_lookup_bucket(
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
     unsafe {
-        let spec = SpecView::new(sp);
-        let lists = spec.lists();
-        let (cols, sp_aggs) = spec.output();
-        let key_group = current_key_group(ext, sp);
-        let mut v = vec![0usize; cols.len().max(1)];
-        let mut n = vec![false; cols.len().max(1)];
-        for (i, &c) in cols.iter().enumerate() {
-            if c >= 0 {
-                let a = &sp_aggs[c as usize];
-                if a.kind == SAGG_COUNT_DISTINCT {
-                    v[i] = aggs[c as usize].cnt as Datum;
-                    n[i] = false;
-                } else {
-                    let is_map = sp.map_each && c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
-                    let use_att = if is_map { u32::from(sp.map_slots[grp_rep as usize]) } else { a.arg.attno as u32 };
-                    let sf = a.kind != SAGG_COUNT_STAR && mm_test(float_meas, use_att);
-                    let (val, isnull) = scope_acc_datum(a, &aggs[c as usize], sf, true)?;
-                    v[i] = val;
-                    n[i] = isnull;
-                }
-                continue;
-            }
-            if c == SCOPE_COL_MONTH {
-                v[i] = bucket_datum(sp, grain, bucket)?;
-            } else if c == SCOPE_COL_MEMBER {
-                v[i] = member_id as Datum;
-            } else if c == SCOPE_COL_KEY {
-                v[i] = key;
-            } else if let Some((kind, idx)) = scope_col_decode(c) {
-                match kind {
-                    SCOPE_COL_LOOKUP => {
-                        n[i] = ln[idx];
-                        v[i] = lv[idx];
-                    }
-                    SCOPE_COL_DIM => {
-                        n[i] = dn[idx];
-                        v[i] = dv[idx];
-                    }
-                    SCOPE_COL_MAP_KEY => {
-                        let (mv, mn) = nested_const(lists.map_slots, grp_rep, idx as i32);
-                        n[i] = mn;
-                        v[i] = mv;
-                    }
-                    SCOPE_COL_KEY_REL_GROUP => {
-                        if let Some(row) = &key_group {
-                            n[i] = row.nulls[idx];
-                            v[i] = row.vals[idx];
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        dim_push_row(sp, st_ref, &mut v, &mut n)
+        emit_bucket_row(
+            st_ref,
+            sp,
+            BucketEmitRow {
+                ext,
+                float_meas,
+                key,
+                member: member_id as Datum,
+                bucket,
+                grain,
+                grp_rep: Some(grp_rep),
+                map_check_flag: true,
+                distinct_cnt_direct: true,
+                ov: dv,
+                on: dn,
+                lv,
+                ln,
+                has_rows: true,
+                aggs,
+                ..Default::default()
+            },
+        )
     }
 }
 

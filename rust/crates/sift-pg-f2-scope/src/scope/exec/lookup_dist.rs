@@ -1,13 +1,12 @@
 use crate::f2::scope::common::{
-    Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, leaf_to_merge_view, scope_rec_size,
+    Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, leaf_to_merge_view,
 };
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SCOPE_LOOKUP_MAX_KEYS, pg_lookup_dict_text,
     pg_scope_ext_lookup_ptr, pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::{
-    EM_DIST_MAX_MEMBERS, cube_leaf_at, dim_rec_at, mm_or, resolve_dist_member_ids, run_em_presence_dist,
-    sift_f2_scope_ent_dim_view,
+    EM_DIST_MAX_MEMBERS, cube_leaf_at, mm_or, resolve_dist_member_ids, run_em_presence_dist,
 };
 use crate::f2::scope::exec::run::execution::pg_scope_ent_month_info;
 use crate::scope::exec::run::abi::CSiftScopeDimExec;
@@ -66,6 +65,47 @@ fn extract_lookup_keys(
     }
     Ok(Some((ik, tk)))
 }
+struct LookupProbe<'a> {
+    ls: &'a LookupState,
+    k: usize,
+    lk: &'a LookupJoinSpec,
+    sc: &'a ScopeHandle,
+    dim_keys: &'a [i64],
+    dim_slot: &'a [i32],
+    member_id: i64,
+    map_key: Datum,
+}
+impl LookupProbe<'_> {
+    fn run(
+        &self,
+        inexact: &mut bool,
+        mut on_match: impl FnMut(usize, bool) -> bool,
+    ) -> Result<(), sift_host::SiftError> {
+        let tbl = &self.ls.tables[self.k];
+        let Some((ik, tk)) = extract_lookup_keys(
+            tbl,
+            self.lk,
+            self.sc,
+            self.dim_keys,
+            self.dim_slot,
+            self.member_id,
+            self.map_key,
+            inexact,
+        )?
+        else {
+            return Ok(());
+        };
+        let mask = tbl.cap - 1;
+        let mut h = (table_tuple_hash(&self.ls.host, tbl, &ik, &tk)? as usize) & mask;
+        while tbl.used[h] != 0 {
+            if table_tuple_eq(&self.ls.host, tbl, h, &ik, &tk)? && !on_match(h, tbl.has_dups) {
+                break;
+            }
+            h = (h + 1) & mask;
+        }
+        Ok(())
+    }
+}
 fn probe_lookup_table(
     ls: &LookupState,
     k: usize,
@@ -77,19 +117,12 @@ fn probe_lookup_table(
     map_key: Datum,
     inexact: &mut bool,
 ) -> Result<Option<usize>, sift_host::SiftError> {
-    let tbl = &ls.tables[k];
-    let Some((ik, tk)) = extract_lookup_keys(tbl, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact)? else {
-        return Ok(None);
-    };
-    let mask = tbl.cap - 1;
-    let mut h = (table_tuple_hash(&ls.host, tbl, &ik, &tk)? as usize) & mask;
-    while tbl.used[h] != 0 {
-        if table_tuple_eq(&ls.host, tbl, h, &ik, &tk)? {
-            return Ok(Some(h));
-        }
-        h = (h + 1) & mask;
-    }
-    Ok(None)
+    let mut found = None;
+    LookupProbe { ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key }.run(inexact, |h, _| {
+        found = Some(h);
+        false
+    })?;
+    Ok(found)
 }
 fn probe_lookup_table_all(
     ls: &LookupState,
@@ -103,22 +136,10 @@ fn probe_lookup_table_all(
     out: &mut Vec<usize>,
     inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let tbl = &ls.tables[k];
-    let Some((ik, tk)) = extract_lookup_keys(tbl, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact)? else {
-        return Ok(());
-    };
-    let mask = tbl.cap - 1;
-    let mut h = (table_tuple_hash(&ls.host, tbl, &ik, &tk)? as usize) & mask;
-    while tbl.used[h] != 0 {
-        if table_tuple_eq(&ls.host, tbl, h, &ik, &tk)? {
-            out.push(h);
-            if !tbl.has_dups {
-                break;
-            }
-        }
-        h = (h + 1) & mask;
-    }
-    Ok(())
+    LookupProbe { ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key }.run(inexact, |h, has_dups| {
+        out.push(h);
+        has_dups
+    })
 }
 fn fill_lookup_groups(
     ls: &LookupState,
@@ -630,84 +651,74 @@ impl LookupAccum {
             |ei, ec, inexact| {
                 let seq = (ei + 1) as i32;
                 if info.has_dim_usage {
-                    let Some(esd) = sift_f2_scope_ent_dim_view(sp, ec) else {
-                        *inexact = true;
-                        return Ok(());
-                    };
-                    let enk = u32::from(esd.nk);
-                    let ersz = scope_rec_size(&ec.shape, enk);
                     let ns = if info.map_each { nmap } else { 1 };
-                    for i in 0..esd.ngroups {
-                        if *inexact {
-                            break;
-                        }
-                        let rv = dim_rec_at(esd, &ec.shape, enk, ersz, i);
-                        if rv.cnt == 0
-                            || !crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
-                                sp,
-                                sc,
-                                dx,
-                                ext,
-                                rv.keys,
-                                &dim_slot,
-                                info.ngroup_dims > 0,
-                                &mut rvals,
-                                &mut rnulls,
-                                inexact,
-                            )?
-                        {
-                            continue;
-                        }
-                        for s in 0..ns {
-                            if *inexact {
-                                break;
-                            }
-                            let ms = if info.map_each { s as i32 } else { -1 };
-                            let attno = if info.map_each { i32::from(info.map_slots[s]) } else { 0 };
-                            if info.map_each {
-                                if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno as usize) {
-                                    *inexact = true;
+                    crate::f2::scope::exec::map_dim::EntDimScan {
+                        sp,
+                        sc,
+                        dx,
+                        ext,
+                        dim_slot: &dim_slot,
+                        resolve_out: info.ngroup_dims > 0,
+                    }
+                    .for_each_cell(
+                        ec,
+                        &mut rvals,
+                        &mut rnulls,
+                        inexact,
+                        |keys, gm, rvals, rnulls, inexact| {
+                            for s in 0..ns {
+                                if *inexact {
                                     break;
                                 }
-                                if rv.gm[attno as usize].nn == 0 {
+                                let ms = if info.map_each { s as i32 } else { -1 };
+                                let attno = if info.map_each { i32::from(info.map_slots[s]) } else { 0 };
+                                if info.map_each {
+                                    if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno as usize) {
+                                        *inexact = true;
+                                        break;
+                                    }
+                                    if gm[attno as usize].nn == 0 {
+                                        continue;
+                                    }
+                                }
+                                if !resolve_all_lookups(
+                                    ls,
+                                    &self.lookup_specs,
+                                    sc,
+                                    keys,
+                                    &dim_slot,
+                                    0,
+                                    ms,
+                                    &mut lvals,
+                                    &mut lnulls,
+                                    inexact,
+                                )? {
                                     continue;
                                 }
-                            }
-                            if !resolve_all_lookups(
-                                ls,
-                                &self.lookup_specs,
-                                sc,
-                                rv.keys,
-                                &dim_slot,
-                                0,
-                                ms,
-                                &mut lvals,
-                                &mut lnulls,
-                                inexact,
-                            )? {
-                                continue;
-                            }
-                            let mgrp = if ms >= 0 { self.slot_grp[ms as usize] } else { 0 };
-                            if let Some(b_idx) = find_or_add_bucket(
-                                info, ext, ls, self, mgrp, bucket, 0, &rvals, &rnulls, &lvals, &lnulls, false, inexact,
-                            )? {
-                                accumulate_dim_member_dist(
-                                    sp,
-                                    &self.aggs_desc,
-                                    sc,
-                                    dx,
-                                    ext,
-                                    rv.keys,
-                                    &dim_slot,
-                                    rv.gm,
-                                    attno,
-                                    seq,
-                                    &mut self.buckets[b_idx],
+                                let mgrp = if ms >= 0 { self.slot_grp[ms as usize] } else { 0 };
+                                if let Some(b_idx) = find_or_add_bucket(
+                                    info, ext, ls, self, mgrp, bucket, 0, rvals, rnulls, &lvals, &lnulls, false,
                                     inexact,
-                                );
+                                )? {
+                                    accumulate_dim_member_dist(
+                                        sp,
+                                        &self.aggs_desc,
+                                        sc,
+                                        dx,
+                                        ext,
+                                        keys,
+                                        &dim_slot,
+                                        gm,
+                                        attno,
+                                        seq,
+                                        &mut self.buckets[b_idx],
+                                        inexact,
+                                    );
+                                }
                             }
-                        }
-                    }
+                            Ok(())
+                        },
+                    )?;
                 } else if info.map_each {
                     for s in 0..nmap {
                         if *inexact {

@@ -1,7 +1,7 @@
 use super::abi::SpecView;
 use super::list_cube_dim::{
-    DimValMapper, EmptyLcCtx, LcDimEmitCtx, LcDimFoldEnv, LcFoldEnv, build_lc_arm_set, emit_dim_tables,
-    emit_empty_lc_if_needed, fold_dim_key, fold_plain_key, prepare_lc_dim_target, prepare_lc_run_and_dict,
+    DimValMapper, EmptyLcCtx, LcDimEmitCtx, LcDimFoldEnv, LcFoldEnv, build_lc_arm_set, fold_dim_key, fold_plain_key,
+    lc_check_and_emit_dim_tables, lc_emit_empty_tail, prepare_lc_dim_target, prepare_lc_run_and_dict,
 };
 use super::summary_read::ListScan;
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
@@ -215,21 +215,11 @@ pub(super) fn list_cube_member_run(
                                 return Ok(false);
                             }
                         }
-                        for tab in &tables {
-                            if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| {
-                                bucket_ok(sp, st.read.time_grain, b)
-                            })? {
-                                st.read.inexact = true;
-                                return Ok(false);
-                            }
+                        let emit_ctx =
+                            LcDimEmitCtx { dict: &dict, stride, lookup_vals: &dg.vals, lookup_nulls: &dg.nulls };
+                        if !lc_check_and_emit_dim_tables(st, st_ref, &tables, &mapper, &emit_ctx, &mut seen_buckets)? {
+                            return Ok(false);
                         }
-                        emit_dim_tables(
-                            st_ref,
-                            &tables,
-                            &mapper,
-                            &LcDimEmitCtx { dict: &dict, stride, lookup_vals: &dg.vals, lookup_nulls: &dg.nulls },
-                            &mut seen_buckets,
-                        )?;
                     } else {
                         let mut tab = ListCubeExecTable::new(stride);
                         for &mid in &dg.members {
@@ -262,24 +252,14 @@ pub(super) fn list_cube_member_run(
             let dim_out = dim_target.is_some().then_some((0, true));
             let evals = vec![0usize; ndim_cols];
             let enulls = vec![true; ndim_cols];
-            let ok = emit_empty_lc_if_needed(
+            lc_emit_empty_tail(
+                st,
+                st_ref,
                 &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
                 &seen_buckets,
-                |b| bucket_ok(sp, st.read.time_grain, b),
-                |gk, zeros| {
-                    lc_emit_group(
-                        st_ref,
-                        gk,
-                        zeros,
-                        0,
-                        true,
-                        &dict,
-                        LcEmitDims { dim_out, lookup_vals: &evals, lookup_nulls: &enulls },
-                    )
-                },
-            )?;
-            st.read.inexact |= !ok;
-            Ok(ok)
+                &dict,
+                LcEmitDims { dim_out, lookup_vals: &evals, lookup_nulls: &enulls },
+            )
         })();
         drop(_mcxt);
         drop(work_cx);
