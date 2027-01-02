@@ -364,7 +364,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 break;
             }
             if any_row {
-                let done = !mm_any(meas_mask) || { sift_f2a_em_presence_done(present, meas_mask, grp_masks, ngrps) };
+                let gm = sift_pg_base::guard::opt_slice(grp_masks, ngrps.max(0) as usize);
+                let done = !mm_any(meas_mask) || sift_f2a_em_presence_done(present, meas_mask, gm);
                 if done {
                     break;
                 }

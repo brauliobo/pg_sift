@@ -223,9 +223,12 @@ fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
 }
 
 /// Kinds 0 to 2 are those of `sift_test_dayblocks_read`, 3 is an entity-month section and 4 a cube.
-unsafe extern "C" fn sift_test_seed(kind: u32, out: *mut StringInfoDataC) {
+unsafe extern "C" fn sift_test_seed(kind: u32, out: Option<&mut StringInfoDataC>) {
+    let Some(out) = out else {
+        return;
+    };
     unsafe {
-        let out: &mut dyn ScopeOut = PgBytes::from_mut(out.cast());
+        let out: &mut dyn ScopeOut = PgBytes::from_mut(ptr::from_mut(out).cast());
         rs_void(|| match kind {
             0..=2 => seed_dayblocks(kind, out),
             3 => seed_entity_months(out),
@@ -264,12 +267,14 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
     }
 }
 
-unsafe extern "C" fn sift_test_pool_init(pool: *mut SiftScopePoolC, limit: u64) {
-    unsafe {
-        rs_void(|| {
-            crate::cube::pool::sift_scpool_init(&mut *pool, sift_pg_base::pg::context(xact::current_context()), limit)
-        })
-    };
+unsafe extern "C" fn sift_test_pool_init(pool: Option<&mut SiftScopePoolC>, limit: u64) {
+    if let Some(pool) = pool {
+        unsafe {
+            rs_void(|| {
+                crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(xact::current_context()), limit)
+            })
+        };
+    }
 }
 
 #[repr(C)]
@@ -352,38 +357,38 @@ unsafe extern "C" fn sift_mpost_lookup_parts(
     }
 }
 unsafe extern "C" fn sift_mpost_merge_sources(
-    job: *const SiftScopeMergeJob,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
-    out_sec: *mut SiftScopeSectionC,
+    job: Option<&SiftScopeMergeJob>,
+    out_pool: Option<&mut crate::cube::abi::SiftScopePoolC>,
+    out_sec: Option<&mut SiftScopeSectionC>,
 ) -> bool {
+    let (Some(job), Some(out_pool), Some(out_sec)) = (job, out_pool, out_sec) else {
+        return false;
+    };
     unsafe {
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
-                &*job.cast(),
-                &mut *out_pool,
-                &mut *out_sec,
-                &mut *o,
+                &*ptr::from_ref(job).cast(),
+                out_pool,
+                out_sec,
+                o,
             )
         })
     }
 }
 unsafe extern "C" fn sift_mpost_refresh_merge(
-    old: *const SiftScopeMetaC,
-    fresh: *const SiftScopeMetaC,
-    job: *const crate::cube::abi::RustRefreshJob<'_>,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
-    out_sec: *mut SiftScopeSectionC,
+    old: Option<&SiftScopeMetaC>,
+    fresh: Option<&SiftScopeMetaC>,
+    job: Option<&crate::cube::abi::RustRefreshJob<'_>>,
+    out_pool: Option<&mut crate::cube::abi::SiftScopePoolC>,
+    out_sec: Option<&mut SiftScopeSectionC>,
 ) -> bool {
+    let (Some(old), Some(fresh), Some(job), Some(out_pool), Some(out_sec)) = (old, fresh, job, out_pool, out_sec)
+    else {
+        return false;
+    };
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(
-                &*old,
-                &*fresh,
-                &*job,
-                &mut *out_pool,
-                &mut *out_sec,
-                &mut *o,
-            )
+            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(old, fresh, job, out_pool, out_sec, o)
         })
     }
 }

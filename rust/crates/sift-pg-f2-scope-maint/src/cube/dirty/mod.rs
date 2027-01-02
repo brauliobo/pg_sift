@@ -202,7 +202,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_held_granules(held: &SiftScopeRowHitsC,
     sift_f2a_phase_visit_dirty(3);
     let hits = unsafe { sift_pg_base::guard::opt_slice(held.v, held.n as usize) };
     let mut grans = Vec::new();
-    for &member in unsafe { sift_pg_base::guard::opt_slice(dirty.held, dirty.nheld as usize) } {
+    for &member in dirty.held() {
         sift_f2a_phase_visit_dirty(2);
         let start = hits.partition_point(|h| h.member < member);
         grans.extend(hits[start..].iter().take_while(|h| h.member == member).map(|h| h.granule));

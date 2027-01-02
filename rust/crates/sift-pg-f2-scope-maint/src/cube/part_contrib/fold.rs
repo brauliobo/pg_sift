@@ -223,7 +223,7 @@ pub fn sift_rs_f2a_pcontrib_merge_sources(
     unsafe {
         *out_sec = Default::default();
         let spec = &*job.spec;
-        let sources = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
+        let sources = job.sources();
         let Some(first) = sources.first() else { return Ok(()) };
         let shape = spec.shape;
         let has_multi =

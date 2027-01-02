@@ -25,30 +25,22 @@ use crate::f2::cube::{palloc, pfree};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
-use sift_pg_base::guard::opt_slice;
 pub(super) fn load_node_and_hits(
     key_old: &SiftScopeMetaC,
     idx: u32,
     d: Option<&SiftScopeDirtyC>,
 ) -> Result<(SiftScopeL1NodeC, bool), sift_host::SiftError> {
-    unsafe {
-        let nd = node_at(key_old, idx)?;
-        if usize::from(nd.nrefs) > SIFT_SCOPE_L1_CAP {
-            let msg = format!("scope refresh: a node of {} refs", nd.nrefs);
-            return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
-        }
-        let mut hits = false;
-        if let Some(d) = d {
-            let dr = &*d;
-            hits = sift_rs_f2a_scope_node_hits_any(
-                key_old,
-                &nd,
-                opt_slice(dr.members, dr.nmembers as usize),
-                dr.nmembers,
-            )?;
-        }
-        Ok((nd, hits))
+    let nd = node_at(key_old, idx)?;
+    if usize::from(nd.nrefs) > SIFT_SCOPE_L1_CAP {
+        let msg = format!("scope refresh: a node of {} refs", nd.nrefs);
+        return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
     }
+    let mut hits = false;
+    if let Some(d) = d {
+        let dr = &*d;
+        hits = sift_rs_f2a_scope_node_hits_any(key_old, &nd, dr.members(), dr.nmembers)?;
+    }
+    Ok((nd, hits))
 }
 pub(crate) mod combined;
 pub mod dirty;
@@ -99,135 +91,131 @@ fn granules_hit(
     coded: bool,
     hits: &mut [Vec<u32>],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let oldr = {
-            sift_f2a_phase_visit_refresh(3);
-            old
-        };
-        let mut all: Vec<MemberKey> = Vec::new();
-        for (k, dr) in dirty.iter().enumerate() {
-            let members_s = sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize);
-            for i in 0..(dr.nmembers as usize) {
-                all.push(MemberKey { member: members_s[i], k: k as u32 });
+    let oldr = {
+        sift_f2a_phase_visit_refresh(3);
+        old
+    };
+    let mut all: Vec<MemberKey> = Vec::new();
+    for (k, dr) in dirty.iter().enumerate() {
+        let members_s = dr.members();
+        for i in 0..(dr.nmembers as usize) {
+            all.push(MemberKey { member: members_s[i], k: k as u32 });
+        }
+    }
+    sift_host::sort::sort_unstable_by(&mut all[..], &mut |a, b| a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k)));
+    let mut last = vec![0u32; (ndirty as usize).max(1)];
+    let mut members: Vec<i64> = Vec::new();
+    if !all.is_empty() && (coded || oldr.member_postings.len() > 0) {
+        for mk in &all {
+            if members.last().copied() != Some(mk.member) {
+                members.push(mk.member);
             }
         }
-        sift_host::sort::sort_unstable_by(&mut all[..], &mut |a, b| {
-            a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k))
-        });
-        let mut last = vec![0u32; (ndirty as usize).max(1)];
-        let mut members: Vec<i64> = Vec::new();
-        if !all.is_empty() && (coded || oldr.member_postings.len() > 0) {
-            for mk in &all {
-                if members.last().copied() != Some(mk.member) {
-                    members.push(mk.member);
+    }
+    let mut pairs = Vec::new();
+    let nparts = parts.entries.len();
+    let mut covered = vec![false; (nparts as usize).max(1)];
+    let mut has_covered = false;
+    if !all.is_empty() && oldr.member_postings.len() > 0 && nparts > 0 {
+        has_covered = true;
+        let mut ok = false;
+        sift_rs_f2a_mpost_lookup_parts(
+            old,
+            parts,
+            &members,
+            Some(&mut covered),
+            |member, gidx| {
+                sift_f2a_phase_visit_refresh(2);
+                let j = all.partition_point(|mk| mk.member < member);
+                for mk in all[j..].iter().take_while(|mk| mk.member == member) {
+                    pairs.push((u64::from(gidx) << 32) | u64::from(mk.k));
                 }
-            }
+                Ok(())
+            },
+            &mut ok,
+        )?;
+        if !ok {
+            return Err(crate::err_of(
+                SiftStatus::ErrCorruptOtherData,
+                "corrupt scope object: malformed member postings section",
+            ));
         }
-        let mut pairs = Vec::new();
-        let nparts = parts.entries.len();
-        let mut covered = vec![false; (nparts as usize).max(1)];
-        let mut has_covered = false;
-        if !all.is_empty() && oldr.member_postings.len() > 0 && nparts > 0 {
-            has_covered = true;
-            let mut ok = false;
-            sift_rs_f2a_mpost_lookup_parts(
-                old,
-                parts,
-                &members,
-                Some(&mut covered),
-                |member, gidx| {
-                    sift_f2a_phase_visit_refresh(2);
-                    let j = all.partition_point(|mk| mk.member < member);
-                    for mk in all[j..].iter().take_while(|mk| mk.member == member) {
-                        pairs.push((u64::from(gidx) << 32) | u64::from(mk.k));
+        pairs.sort_unstable();
+    }
+    let mut runs = if coded && ndirty > 0 { vec![SiftEntHomeC::default(); GRANULE_ROW_CAP] } else { Vec::new() };
+    let mut pairs_rest = pairs.as_slice();
+    let mut status: Result<(), sift_host::SiftError> = Ok(());
+    if !all.is_empty() {
+        for idx in parts.ordered() {
+            let e = idx as usize;
+            let pe = &parts.entries[e];
+            let (base, ng) = (pe.base_granule_idx, pe.ngranules);
+            let take = pairs_rest.iter().take_while(|&&pair| ((pair >> 32) as u32) < base).count();
+            for &pair in &pairs_rest[..take] {
+                hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
+            }
+            pairs_rest = &pairs_rest[take..];
+            if pe.part_gen == 0 || ng == 0 || (has_covered && covered[e]) {
+                continue;
+            }
+            let (mut keep, mut has_keep) = (Vec::new(), false);
+            if !runs.is_empty() && !members.is_empty() {
+                keep.resize(ng as usize, false);
+                match src.member_mask(&members, base, &mut keep) {
+                    Ok(known) => has_keep = known,
+                    Err(e) => {
+                        status = Err(e);
+                        break;
                     }
-                    Ok(())
-                },
-                &mut ok,
-            )?;
-            if !ok {
-                return Err(crate::err_of(
-                    SiftStatus::ErrCorruptOtherData,
-                    "corrupt scope object: malformed member postings section",
-                ));
-            }
-            pairs.sort_unstable();
-        }
-        let mut runs = if coded && ndirty > 0 { vec![SiftEntHomeC::default(); GRANULE_ROW_CAP] } else { Vec::new() };
-        let mut pairs_rest = pairs.as_slice();
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        if !all.is_empty() {
-            for idx in parts.ordered() {
-                let e = idx as usize;
-                let pe = &parts.entries[e];
-                let (base, ng) = (pe.base_granule_idx, pe.ngranules);
-                let take = pairs_rest.iter().take_while(|&&pair| ((pair >> 32) as u32) < base).count();
-                for &pair in &pairs_rest[..take] {
-                    hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
                 }
-                pairs_rest = &pairs_rest[take..];
-                if pe.part_gen == 0 || ng == 0 || (has_covered && covered[e]) {
+            }
+            for g in base..(base + ng) {
+                if has_keep && !keep[(g - base) as usize] {
                     continue;
                 }
-                let (mut keep, mut has_keep) = (Vec::new(), false);
-                if !runs.is_empty() && !members.is_empty() {
-                    keep.resize(ng as usize, false);
-                    match src.member_mask(&members, base, &mut keep) {
-                        Ok(known) => has_keep = known,
+                if !runs.is_empty() {
+                    let runs = match src.runs(g, &mut runs) {
+                        Ok(runs) => runs,
                         Err(e) => {
                             status = Err(e);
                             break;
                         }
-                    }
-                }
-                for g in base..(base + ng) {
-                    if has_keep && !keep[(g - base) as usize] {
-                        continue;
-                    }
-                    if !runs.is_empty() {
-                        let runs = match src.runs(g, &mut runs) {
-                            Ok(runs) => runs,
-                            Err(e) => {
-                                status = Err(e);
-                                break;
-                            }
-                        };
-                        for run in runs {
-                            let j = all.partition_point(|mk| mk.member < run.entity_id);
-                            for mk in all[j..].iter().take_while(|mk| mk.member == run.entity_id) {
-                                hits_add(hits, &mut last, mk.k as usize, g);
-                            }
-                        }
-                    } else {
-                        let h = match src.head(g) {
-                            Ok(h) => h,
-                            Err(e) => {
-                                status = Err(e);
-                                break;
-                            }
-                        };
-                        if !h.member.has_min_max {
-                            continue;
-                        }
-                        let j = all.partition_point(|mk| mk.member < h.member.min);
-                        for mk in all[j..].iter().take_while(|mk| mk.member <= h.member.max) {
+                    };
+                    for run in runs {
+                        let j = all.partition_point(|mk| mk.member < run.entity_id);
+                        for mk in all[j..].iter().take_while(|mk| mk.member == run.entity_id) {
                             hits_add(hits, &mut last, mk.k as usize, g);
                         }
                     }
-                }
-                if !status.is_ok() {
-                    break;
+                } else {
+                    let h = match src.head(g) {
+                        Ok(h) => h,
+                        Err(e) => {
+                            status = Err(e);
+                            break;
+                        }
+                    };
+                    if !h.member.has_min_max {
+                        continue;
+                    }
+                    let j = all.partition_point(|mk| mk.member < h.member.min);
+                    for mk in all[j..].iter().take_while(|mk| mk.member <= h.member.max) {
+                        hits_add(hits, &mut last, mk.k as usize, g);
+                    }
                 }
             }
-        }
-        if status.is_ok() {
-            for &pair in pairs_rest {
-                hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
+            if !status.is_ok() {
+                break;
             }
         }
-
-        status
     }
+    if status.is_ok() {
+        for &pair in pairs_rest {
+            hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
+        }
+    }
+
+    status
 }
 fn held_granules_hit(
     held: Option<&SiftScopeRowHitsC>,

@@ -53,18 +53,15 @@ unsafe fn read_and_validate_pair<A: Record, B: Record>(
     }
     Ok(())
 }
-unsafe fn write_hdr_and_pair<H: Record, A: Record, B: Record>(
+fn write_hdr_and_pair<H: Record, A: Record, B: Record>(
     out: &mut dyn ScopeOut,
     hdr: &H,
-    a: *const A,
-    n_a: u64,
+    a: &[A],
     b: &[B],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        out.put(hdr)?;
-        out.put_all(opt_slice(a, n_a as usize))?;
-        out.put_all(b)
-    }
+    out.put(hdr)?;
+    out.put_all(a)?;
+    out.put_all(b)
 }
 fn read_deltas(sec: Section<'_>, slen: u64, at: u64, out: &mut SiftScopeAbsorbedC) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -103,31 +100,27 @@ fn read_deltas(sec: Section<'_>, slen: u64, at: u64, out: &mut SiftScopeAbsorbed
         )
     }
 }
-unsafe fn compact_kept<E: Copy, V>(
-    entries: *mut E,
-    nentries: u32,
-    vals: *mut V,
+fn compact_kept<E: Copy, V: Copy>(
+    entries: &mut [E],
+    vals: &mut [V],
     keep: impl Fn(u64) -> Result<bool, sift_host::SiftError>,
     get_meta: fn(&E) -> (u64, u64, u64),
     set_off: fn(&mut E, u64),
 ) -> Result<(u32, u64), sift_host::SiftError> {
     let (mut w, mut vw) = (0u32, 0u64);
-    unsafe {
-        for i in 0..nentries {
-            let mut e = sift_pg_base::guard::opt_slice(entries, nentries as usize)[i as usize];
-            let (part_gen, off, len) = get_meta(&e);
-            let ok = keep(part_gen)?;
-            if !ok {
-                continue;
-            }
-            if len > 0 && vw != off {
-                ptr::copy(vals.add(off as usize), vals.add(vw as usize), len as usize);
-            }
-            set_off(&mut e, vw);
-            vw += len;
-            sift_pg_base::guard::opt_slice_mut(entries, nentries as usize)[w as usize] = e;
-            w += 1;
+    for i in 0..entries.len() {
+        let mut e = entries[i];
+        let (part_gen, off, len) = get_meta(&e);
+        if !keep(part_gen)? {
+            continue;
         }
+        if len > 0 && vw != off {
+            vals.copy_within(off as usize..(off + len) as usize, vw as usize);
+        }
+        set_off(&mut e, vw);
+        vw += len;
+        entries[w as usize] = e;
+        w += 1;
     }
     Ok((w, vw))
 }
@@ -195,13 +188,7 @@ pub fn sift_rs_f2a_scope_absorbed_write(
     unsafe {
         let ar = &*a;
         let h = SiftScopeAbsorbedHdrC { magic: SIFT_SCOPE_ABSORBED_MAGIC, nentries: ar.nentries, nrows: ar.nrows };
-        write_hdr_and_pair(
-            &mut *out,
-            &h,
-            ar.ent,
-            u64::from(ar.nentries),
-            sift_pg_base::guard::opt_slice(ar.rows, (ar.nrows) as usize),
-        )?;
+        write_hdr_and_pair(&mut *out, &h, ar.entries(), sift_pg_base::guard::opt_slice(ar.rows, (ar.nrows) as usize))?;
         let st = out.pad();
         if !st.is_ok() || ar.seen == 0 {
             return st;
@@ -212,13 +199,7 @@ pub fn sift_rs_f2a_scope_absorbed_write(
             seen: ar.seen,
             ncells: ar.ncells,
         };
-        write_hdr_and_pair(
-            &mut *out,
-            &dh,
-            ar.deltas,
-            u64::from(ar.ndeltas),
-            sift_pg_base::guard::opt_slice(ar.cells, (ar.ncells) as usize),
-        )
+        write_hdr_and_pair(&mut *out, &dh, ar.deltas(), sift_pg_base::guard::opt_slice(ar.cells, (ar.ncells) as usize))
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_rows(
@@ -234,7 +215,7 @@ pub(crate) unsafe fn sift_scope_absorbed_rows(
         }
         sift_f2a_phase_visit_row_delta(19);
         let ar = &*a;
-        let entries = opt_slice(ar.ent, ar.nentries as usize);
+        let entries = ar.entries();
         let i = ent_lower_bound(entries, part_gen, granule);
         if i >= entries.len() || ent_cmp(part_gen, granule, &entries[i]) != Ordering::Equal {
             return ptr::null();
@@ -256,7 +237,7 @@ pub(crate) unsafe fn sift_scope_absorbed_span_rows(
         }
         sift_f2a_phase_visit_row_delta(19);
         let ar = &*a;
-        absorbed_span_rows(opt_slice(ar.ent, ar.nentries as usize), part_gen, first, count)
+        absorbed_span_rows(ar.entries(), part_gen, first, count)
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_add(
@@ -276,7 +257,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         }
         sift_f2a_phase_visit_row_delta(19);
         let ar = &mut *a;
-        let entries = opt_slice(ar.ent, ar.nentries as usize);
+        let entries = ar.entries();
         let i = ent_lower_bound(entries, part_gen, granule);
         let have = i < entries.len() && ent_cmp(part_gen, granule, &entries[i]) == Ordering::Equal;
         let (had, at) = if have {
@@ -331,17 +312,21 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
         let ar = &mut *a;
         let retain = |part_gen| sift_f2a_call_keep_part(keep, arg, part_gen);
         let (w, rw) = compact_kept(
-            ar.ent,
-            ar.nentries,
-            ar.rows,
+            sift_pg_base::guard::opt_slice_mut(ar.ent, ar.nentries as usize),
+            sift_pg_base::guard::opt_slice_mut(ar.rows, ar.nrows as usize),
             retain,
             |e| (e.part_gen, e.off, u64::from(e.n)),
             |e, off| e.off = off,
         )?;
         ar.nentries = w;
         ar.nrows = rw;
-        let (dw, cw) =
-            compact_kept(ar.deltas, ar.ndeltas, ar.cells, retain, |d| (d.part_gen, d.off, d.n), |d, off| d.off = off)?;
+        let (dw, cw) = compact_kept(
+            sift_pg_base::guard::opt_slice_mut(ar.deltas, ar.ndeltas as usize),
+            sift_pg_base::guard::opt_slice_mut(ar.cells, ar.ncells as usize),
+            retain,
+            |d| (d.part_gen, d.off, d.n),
+            |d, off| d.off = off,
+        )?;
         ar.ndeltas = dw;
         ar.ncells = cw;
         Ok(())
@@ -354,7 +339,7 @@ pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: 
     unsafe {
         sift_f2a_phase_visit_row_delta(16);
         let ar = &*a;
-        let deltas = opt_slice(ar.deltas, ar.ndeltas as usize);
+        let deltas = ar.deltas();
         let i = delta_lower_bound(deltas, part_gen);
         if i < deltas.len() && deltas[i].part_gen == part_gen { ar.deltas.add(i) } else { ptr::null() }
     }
@@ -372,7 +357,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
         sift_f2a_phase_visit_row_delta(13);
         sift_f2a_phase_visit_row_delta(16);
         let ar = &mut *a;
-        let deltas = opt_slice(ar.deltas, ar.ndeltas as usize);
+        let deltas = ar.deltas();
         let i = delta_lower_bound(deltas, part_gen);
         let have = i < deltas.len() && deltas[i].part_gen == part_gen;
         let (had, at) = if have {

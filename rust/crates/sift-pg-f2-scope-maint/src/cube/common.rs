@@ -256,14 +256,12 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
 pub(crate) unsafe fn pg_vec_push<T>(ptr: &mut *mut T, len: &mut u32, cap: &mut u32, init_cap: u32, val: T) {
     unsafe { pg_vec_push_in(sift_pg_base::pg::context(ptr::null_mut()), ptr, len, cap, init_cap, val) }
 }
-pub(crate) unsafe fn permute_fixed_records(buf: *mut u8, n: usize, rec_size: usize, order: &[usize]) {
-    unsafe {
-        let mut tmp = vec![0u8; n * rec_size];
-        for (dst_i, &src_i) in order.iter().enumerate() {
-            sift_pg_base::guard::copy_opt(buf.add(src_i * rec_size), tmp.as_mut_ptr().add(dst_i * rec_size), rec_size);
-        }
-        sift_pg_base::guard::copy_opt(tmp.as_ptr(), buf, n * rec_size);
+pub(crate) fn permute_fixed_records(buf: &mut [u8], rec_size: usize, order: &[usize]) {
+    let mut tmp = vec![0u8; order.len() * rec_size];
+    for (dst_i, &src_i) in order.iter().enumerate() {
+        tmp[dst_i * rec_size..][..rec_size].copy_from_slice(&buf[src_i * rec_size..][..rec_size]);
     }
+    buf[..tmp.len()].copy_from_slice(&tmp);
 }
 #[inline]
 pub(crate) fn write_sec_footer(out: &mut dyn ScopeOut, cnt: u32, flags: u32, pool_len: u64) -> Result<(), SiftError> {

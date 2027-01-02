@@ -131,8 +131,8 @@ fn scenario_ceilings(t: &mut TCheck) {
         t.chk(st_shift.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit), "shift_u32 overflow guard");
         let mut sd = SiftScopeDictC::default();
         super::sdict::sift_sdict_init(Some(&mut sd), sift_pg_base::pg::context(ptr::null_mut()));
-        super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
-        super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
+        super::sdict::sift_sdict_intern(&mut sd, b"alpha");
+        super::sdict::sift_sdict_intern(&mut sd, b"beta");
         let mut sec_bytes: Vec<u8> = Vec::new();
         let mut wide = true;
         let st_ws = super::emit::sift_rs_f2a_sdict_write_stream(&mut sec_bytes, &sd, &mut wide);

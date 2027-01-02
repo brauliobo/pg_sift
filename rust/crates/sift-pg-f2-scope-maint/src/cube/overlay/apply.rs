@@ -154,9 +154,10 @@ unsafe fn key_granules_slice(
             let (rows, dead) = e.granule_rows(gidx, RowsAsked { filter: want_filter, need, span: Some(*span) })?;
             let rows = rows.as_rows();
             read += 1;
+            let dead_s = sift_pg_base::guard::opt_slice(dead, rows.n as usize);
             let member_s = sift_pg_base::guard::opt_slice(rows.member, (rows.n) as usize);
             for i in 0..rows.n {
-                if !row_wanted(rows, i as usize, dead, SIFT_SCOPE_NO_MONTH) {
+                if !row_wanted(rows, i as usize, dead_s, SIFT_SCOPE_NO_MONTH) {
                     continue;
                 }
                 if rows.time.is_null() {

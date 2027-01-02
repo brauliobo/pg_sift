@@ -70,7 +70,12 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_dirty(
         let part_ids = if is_pa { palloc((np as usize).max(1) * 8, true).cast::<u64>() } else { ptr::null_mut() };
         let part_phys_first =
             if is_pa { palloc((np as usize).max(1) * 4, true).cast::<u32>() } else { ptr::null_mut() };
-        let mut status = sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first);
+        let mut status = sift_rs_f2a_v3_copy_parts(
+            old,
+            sift_pg_base::guard::opt_slice_mut(parts, np as usize),
+            (!part_ids.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(part_ids, np as usize)),
+            (!part_phys_first.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(part_phys_first, np as usize)),
+        );
         if status.is_ok() {
             status = sift_rs_f2a_refresh_kept_init(job, &*spec);
         }
@@ -248,7 +253,13 @@ pub(super) fn prepare_part_swap(
             ptr::null_mut()
         };
         let mut ndirty_part_ids = 0u32;
-        sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first)?;
+        sift_rs_f2a_v3_copy_parts(
+            old,
+            sift_pg_base::guard::opt_slice_mut(parts, oldr.hdr.nparts as usize),
+            (!part_ids.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(part_ids, oldr.hdr.nparts as usize)),
+            (!part_phys_first.is_null())
+                .then(|| sift_pg_base::guard::opt_slice_mut(part_phys_first, oldr.hdr.nparts as usize)),
+        )?;
         retire_parts(&*(old), swr, parts)?;
         let parts_s = sift_pg_base::guard::opt_slice(parts, (oldr.hdr.nparts) as usize);
         for p in 0..oldr.hdr.nparts {

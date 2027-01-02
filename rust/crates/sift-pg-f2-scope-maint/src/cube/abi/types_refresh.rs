@@ -35,6 +35,13 @@ pub struct SiftScopeMergeJobC {
     pub(crate) await_ranges: *const c_void,
     pub(crate) range_arg: *mut c_void,
 }
+impl SiftScopeMergeJobC {
+    #[inline]
+    pub(crate) fn sources(&self) -> &[SiftScopeMergeSrcC] {
+        // SAFETY: `src` and `nsrc` are initialized together by the merge job owner.
+        unsafe { sift_pg_base::guard::opt_slice(self.src, self.nsrc as usize) }
+    }
+}
 /// C-ABI mirror of `SiftScopeParMergePlan` (15568 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -314,6 +321,18 @@ pub struct SiftScopeAbsorbedC {
     pub(crate) cells: *mut SiftScopeAbsorbedCellC,
     pub(crate) seen: u64,
 }
+impl SiftScopeAbsorbedC {
+    #[inline]
+    pub(crate) fn entries(&self) -> &[SiftScopeAbsorbedEntC] {
+        // SAFETY: `ent` and `nentries` are managed exclusively by `SiftScopeAbsorbedC`.
+        unsafe { sift_pg_base::guard::opt_slice(self.ent, self.nentries as usize) }
+    }
+    #[inline]
+    pub(crate) fn deltas(&self) -> &[SiftScopeAbsorbedDeltaC] {
+        // SAFETY: `deltas` and `ndeltas` are managed exclusively by `SiftScopeAbsorbedC`.
+        unsafe { sift_pg_base::guard::opt_slice(self.deltas, self.ndeltas as usize) }
+    }
+}
 /// C-ABI mirror of `SiftScopeMemberSpan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -342,6 +361,18 @@ pub struct SiftScopeDirtyC {
     pub(crate) held: *const i64,
     pub(crate) nheld: u32,
     pub(crate) rows_only: bool,
+}
+impl SiftScopeDirtyC {
+    #[inline]
+    pub(crate) fn members(&self) -> &[i64] {
+        // SAFETY: `members` and `nmembers` are initialized together by the dirty-key builder.
+        unsafe { sift_pg_base::guard::opt_slice(self.members, self.nmembers as usize) }
+    }
+    #[inline]
+    pub(crate) fn held(&self) -> &[i64] {
+        // SAFETY: `held` and `nheld` are initialized together by the dirty-key builder.
+        unsafe { sift_pg_base::guard::opt_slice(self.held, self.nheld as usize) }
+    }
 }
 pub use sift_pg_f2_storage::host::SiftScopePairMapC;
 pub type SiftKeepPartFnC = unsafe fn(arg: *mut c_void, part_gen: u64) -> bool;

@@ -452,7 +452,7 @@ pub(in crate::cube) fn sift_rs_f2a_join_key_stream(
                 });
             }
             if status.is_ok() {
-                status = join_rings(src, nrings, depth.as_ptr(), wide, rec);
+                status = join_rings(src, nrings, &depth, wide, rec);
             }
             if status.is_ok() {
                 status = join_monthmap(src, &ns, months.n, rec);

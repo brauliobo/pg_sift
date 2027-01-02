@@ -274,10 +274,10 @@ fn join_ring(
         Ok(())
     }
 }
-pub(super) unsafe fn join_rings(
+pub(super) fn join_rings(
     src: &[SiftJoinSrcC],
     nrings: u32,
-    depth: *const u32,
+    depth: &[u32],
     wide: bool,
     rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
@@ -295,8 +295,7 @@ pub(super) unsafe fn join_rings(
         let (mut partial, mut any) = (0u32, false);
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for r in 0..nrings {
-            let d =
-                if !depth.is_null() { sift_pg_base::guard::opt_slice(depth, nrings as usize)[r as usize] } else { 0 };
+            let d = depth.get(r as usize).copied().unwrap_or(0);
             let mut part = false;
             status = join_ring(src, r, d, &mut h[r as usize], &mut part);
             if !status.is_ok() {

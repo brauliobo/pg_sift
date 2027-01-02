@@ -45,32 +45,33 @@ pub fn sift_rs_f2a_v3_part_owner_at(
     })?;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_v3_copy_parts(
+pub fn sift_rs_f2a_v3_copy_parts(
     m: &crate::cube::abi::SiftScopeMetaC,
-    parts: *mut SiftScopePartMapEntryC,
-    owners: *mut u64,
-    phys_first: *mut u32,
+    parts: &mut [SiftScopePartMapEntryC],
+    mut owners: Option<&mut [u64]>,
+    mut phys_first: Option<&mut [u32]>,
 ) -> Result<(), sift_host::SiftError> {
     crate::f2::cube::abi::sift_f2a_phase_visit_v3(7);
+    let n = m.hdr.nparts as usize;
     if !m.is_native_v3() {
-        if m.hdr.nparts > 0 {
-            unsafe { m.partmap.get().read_slice(0, sift_pg_base::guard::opt_slice_mut(parts, m.hdr.nparts as usize)) }?;
-            let obytes = u64::from(m.hdr.nparts) * 8;
-            if !owners.is_null() && m.part_owner.len() == obytes {
-                unsafe {
-                    m.part_owner.get().read_slice(0, sift_pg_base::guard::opt_slice_mut(owners, m.hdr.nparts as usize))
-                }?;
+        if n > 0 {
+            m.partmap.get().read_slice(0, &mut parts[..n])?;
+            let obytes = (n as u64) * 8;
+            if let Some(owners) = owners.as_deref_mut()
+                && m.part_owner.len() == obytes
+            {
+                m.part_owner.get().read_slice(0, &mut owners[..n])?;
             }
         }
         return Ok(());
     }
     for i in 0..m.hdr.nparts {
-        unsafe { *parts.add(i as usize) = part_at(m, i)? };
-        if !owners.is_null() {
-            unsafe { sift_rs_f2a_v3_part_owner_at(m, i, &mut *owners.add(i as usize)) }?;
+        parts[i as usize] = part_at(m, i)?;
+        if let Some(owners) = owners.as_deref_mut() {
+            sift_rs_f2a_v3_part_owner_at(m, i, &mut owners[i as usize])?;
         }
-        if !phys_first.is_null() {
-            unsafe { sift_rs_f2a_v3_part_phys_first_at(m, i, &mut *phys_first.add(i as usize)) }?;
+        if let Some(phys_first) = phys_first.as_deref_mut() {
+            sift_rs_f2a_v3_part_phys_first_at(m, i, &mut phys_first[i as usize])?;
         }
     }
     Ok(())

@@ -5,12 +5,12 @@ use crate::cube::object::root_at;
 
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-unsafe fn merge_slc_sections(
-    srcs: &[*const SiftScopeMetaC],
+fn merge_slc_sections(
+    srcs: &[&SiftScopeMetaC],
     section: impl Fn(&SiftScopeMetaC) -> &SiftScopeSectionC,
     require_all: bool,
 ) -> Result<Vec<u8>, SiftError> {
-    let sections: Vec<Section<'_>> = srcs.iter().map(|&src| unsafe { section(&*src) }.get()).collect();
+    let sections: Vec<Section<'_>> = srcs.iter().map(|&src| section(src).get()).collect();
     if require_all && sections.iter().any(Section::is_empty) {
         return Ok(Vec::new());
     }
@@ -299,7 +299,7 @@ fn merge_entity_months(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut secs = Vec::with_capacity(job.nsrc as usize);
-        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
+        let src_s = job.sources();
         for s in 0..(job.nsrc as usize) {
             let em_sec = (*src_s[s].meta).entity_month.get();
             if !em_sec.is_empty() {
@@ -342,7 +342,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
     let mut all_em = true;
     let mut em_day_masks = true;
     for s in 0..nsrc {
-        let ms = unsafe { &*sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize)[s].meta };
+        let ms = unsafe { &*jr.sources()[s].meta };
         if ms.ntopk_rings != m0.ntopk_rings || ((ms.hdr.flags ^ m0.hdr.flags) & !LAYOUT_FLAGS) != 0 {
             let msg =
                 format!("scope merge: source {s} has another shape (flags {:x}, {:x})", ms.hdr.flags, m0.hdr.flags);
@@ -498,16 +498,13 @@ pub(in crate::cube) fn sift_rs_f2a_scope_merge_with(
         }
     }
     if status.is_ok() {
-        let lc_src: Vec<*const SiftScopeMetaC> =
-            (0..nsrc).map(|i| unsafe { sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize)[i].meta }).collect();
+        let lc_src: Vec<&SiftScopeMetaC> = (0..nsrc).map(|i| unsafe { &*jr.sources()[i].meta }).collect();
         let mut lc_merged: Vec<u8> = Vec::new();
         let mut mlc_merged: Vec<u8> = Vec::new();
-        status = unsafe {
-            merge_slc_sections(&lc_src, |m| &m.list_cube, true).and_then(|lc| {
-                lc_merged = lc;
-                merge_slc_sections(&lc_src, |m| &m.member_list_cube, false).map(|mlc| mlc_merged = mlc)
-            })
-        };
+        status = merge_slc_sections(&lc_src, |m| &m.list_cube, true).and_then(|lc| {
+            lc_merged = lc;
+            merge_slc_sections(&lc_src, |m| &m.member_list_cube, false).map(|mlc| mlc_merged = mlc)
+        });
         if status.is_ok() {
             for (buf, dst, flag) in [
                 (&lc_merged, &em.list_cube, SIFT_SMETA_LIST_CUBE),

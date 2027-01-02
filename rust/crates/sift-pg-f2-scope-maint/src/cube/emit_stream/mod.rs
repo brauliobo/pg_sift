@@ -26,7 +26,6 @@ use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
 use crate::f2::cube::{align8_u64, palloc_in};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};

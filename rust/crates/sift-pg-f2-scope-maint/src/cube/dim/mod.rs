@@ -125,7 +125,7 @@ pub unsafe fn sift_sdim_sort(sr: &SiftScopeShapeC, dr: &SiftScopeDimC) {
                 sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(ra), nk as usize)
                     .cmp(sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(rb), nk as usize))
             });
-            crate::f2::cube::permute_fixed_records(dr.groups.cast::<u8>(), ng, gs, &order);
+            crate::f2::cube::permute_fixed_records(opt_slice_mut(dr.groups.cast::<u8>(), ng * gs), gs, &order);
         }
         clear_index(dr);
     }

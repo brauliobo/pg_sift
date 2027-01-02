@@ -85,10 +85,8 @@ fn build_meta_layout_index(mv: crate::f2::cube::views::MetaView<'_>) -> Result<M
     let nparts = mv.hdr().nparts;
     let mut mp = vec![SiftScopePartMapEntryC::default(); nparts as usize];
     let mut pids = vec![0u64; nparts as usize];
-    unsafe {
-        sift_f2a_v3_copy_parts(mv.raw(), mp.as_mut_ptr(), pids.as_mut_ptr(), ptr::null_mut())?;
-        Ok(build_layout_index(PartMap { entries: &mp, owners: Some(&pids) }))
-    }
+    sift_f2a_v3_copy_parts(mv.raw(), &mut mp, Some(&mut pids), None)?;
+    Ok(build_layout_index(PartMap { entries: &mp, owners: Some(&pids) }))
 }
 
 fn inline_budget() -> SiftScopePoolBudgetC {
@@ -144,7 +142,7 @@ pub fn sift_rs_f2a_mpost_merge_sources(
         sift_f2a_phase_visit_mpost_read(6);
         *out_sec = Default::default();
         *ok_out = true;
-        let srcs = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
+        let srcs = job.sources();
         let source = (*job.spec).source.as_ref().filter(|src| src.nparts > 0);
         if (job.nparts == 0 && source.is_none()) || !srcs.iter().any(|s| !(*s.meta).member_postings.get().is_empty()) {
             return Ok(());

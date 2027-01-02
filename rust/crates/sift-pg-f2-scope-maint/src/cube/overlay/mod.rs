@@ -208,13 +208,11 @@ fn node_has_dead(
     Ok(!all_clean)
 }
 #[inline]
-unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i32) -> bool {
+fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: &[u8], month: i32) -> bool {
+    if !dead.is_empty() && dead[i] != 0 {
+        return false;
+    }
     unsafe {
-        if !dead.is_null() {
-            if sift_pg_base::guard::opt_slice(dead, rows.n as usize)[i] != 0 {
-                return false;
-            }
-        }
         if !rows.excluded.is_null() {
             if sift_pg_base::guard::opt_slice(rows.excluded, rows.n as usize)[i] != 0 {
                 return false;
@@ -259,9 +257,10 @@ unsafe fn scan_node(
             let asked = RowsAsked { filter: want_filter, need: q.has_need.then_some(q.need), span: None };
             let (rows, dead) = e.granule_rows(gr.global_granule_idx, asked)?;
             let rows = rows.as_rows();
+            let dead_s = sift_pg_base::guard::opt_slice(dead, rows.n as usize);
             let member_s = sift_pg_base::guard::opt_slice(rows.member, (rows.n) as usize);
             for i in 0..rows.n {
-                if !(row_wanted(rows, i as usize, dead, q.month)) {
+                if !row_wanted(rows, i as usize, dead_s, q.month) {
                     continue;
                 }
                 let mem = member_s[i as usize];

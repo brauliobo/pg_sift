@@ -97,7 +97,7 @@ pub fn sift_rs_f2a_refresh_job_changed(
         let mut v: Vec<i64> = Vec::new();
         for dr in dirty {
             if dr.nmembers > 0 && !dr.members.is_null() {
-                v.extend_from_slice(sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize));
+                v.extend_from_slice(dr.members());
             }
         }
         v.sort_unstable();

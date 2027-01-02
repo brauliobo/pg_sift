@@ -174,14 +174,9 @@ pub(in crate::cube) fn sift_rs_f2a_em_read_cube_presence(
     Ok(())
 }
 
-pub unsafe fn sift_em_presence_done(
-    present: SiftMeasMaskC,
-    meas_mask: SiftMeasMaskC,
-    grp_masks: *const SiftMeasMaskC,
-    ngrps: i32,
-) -> bool {
-    if ngrps > 0 && !grp_masks.is_null() {
-        for &gm in unsafe { sift_pg_base::guard::opt_slice(grp_masks, ngrps.max(0) as usize) } {
+pub fn sift_em_presence_done(present: SiftMeasMaskC, meas_mask: SiftMeasMaskC, grp_masks: &[SiftMeasMaskC]) -> bool {
+    if !grp_masks.is_empty() {
+        for &gm in grp_masks {
             if !mm_any(mm_and(present, gm)) {
                 return false;
             }
@@ -237,7 +232,7 @@ pub fn sift_rs_f2a_scope_entity_month_presence(
     any_out: &mut bool,
 ) -> Result<(), SiftError> {
     let ngrps = grp_masks.len() as i32;
-    unsafe {
+    {
         *present_mask_out = mm_zero();
         *skip_mask_out = mm_zero();
         *any_out = false;
@@ -248,7 +243,7 @@ pub fn sift_rs_f2a_scope_entity_month_presence(
         for_each_em_entry(mr, entity_id, include_live, include_excl, month_lo, month_hi, |hdr, e| {
             sift_rs_f2a_em_read_cube_presence(m, hdr, e, meas_mask, false, &mut any, &mut present, &mut skip)?;
             Ok(!mm_any(mm_and(skip, meas_mask))
-                && !sift_em_presence_done(present, meas_mask, grp_masks.as_ptr(), ngrps))
+                && !sift_em_presence_done(present, meas_mask, &grp_masks[..ngrps.max(0) as usize]))
         })?;
         *present_mask_out = present;
         *skip_mask_out = skip;

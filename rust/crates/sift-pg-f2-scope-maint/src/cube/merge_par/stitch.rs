@@ -121,7 +121,7 @@ pub(super) fn stitch_roots_and_topk(
     let mut topk_pos = 0u64;
     let mut roots = [SiftScopeL2RootC::default(); SHARD_ROOT_BATCH];
     let mut tlens = [0u32; SHARD_ROOT_BATCH];
-    unsafe {
+    {
         for_each_handoff_batch(hr, ft.root_off, ft.nkeys, &mut roots, |hr, _, batch| {
             let take = batch.len();
             super::read_topk_batch(hr, ft.topk_off, &mut topk_pos, info, batch, &mut tlens, topk_buf)?;
@@ -164,8 +164,12 @@ pub(super) fn stitch_roots_and_topk(
                         need_off64 = true;
                     }
                 }
-                let tp = if tlens[i] > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
-                sift_rs_f2a_emit_stream_stitch_root(&mut *st, &mut r, tp, tlens[i], need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_root(
+                    &mut *st,
+                    &mut r,
+                    &topk_buf[toff..toff + tlens[i] as usize],
+                    need_off64,
+                )?;
                 toff += tlens[i] as usize;
             }
             Ok(())

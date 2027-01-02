@@ -125,8 +125,12 @@ fn stitch_opt_shard(
                         &mut scratch,
                     )?;
                 }
-                let tp = if tlen > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
-                sift_rs_f2a_emit_stream_stitch_root(&mut *st, &mut r, tp, tlen, need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_root(
+                    &mut *st,
+                    &mut r,
+                    &topk_buf[toff..toff + tlen as usize],
+                    need_off64,
+                )?;
                 toff += tlen as usize;
                 opt_drain_year_cells(hr, &mut y_cur, opt, key_ord_base, k, 0, true)?;
                 if info.has_excl

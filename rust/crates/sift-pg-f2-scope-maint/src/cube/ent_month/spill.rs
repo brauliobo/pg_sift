@@ -15,7 +15,11 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
             let key = |i: usize| &em_slot_at(a, i as u32).k;
             em_key_cmp(key(ia), key(ib))
         });
-        crate::f2::cube::permute_fixed_records(a.slots.cast::<u8>(), n, ssz, &order);
+        crate::f2::cube::permute_fixed_records(
+            sift_pg_base::guard::opt_slice_mut(a.slots.cast::<u8>(), n * ssz),
+            ssz,
+            &order,
+        );
     }
 }
 fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) -> Result<(), sift_host::SiftError> {

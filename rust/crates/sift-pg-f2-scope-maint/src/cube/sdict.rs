@@ -37,14 +37,14 @@ fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
         d.nslot = nslot;
     }
 }
-pub unsafe fn sift_sdict_intern(d: &mut SiftScopeDictC, s: *const c_char, len: u32) -> u32 {
+pub fn sift_sdict_intern(d: &mut SiftScopeDictC, s_bytes: &[u8]) -> u32 {
+    let len = s_bytes.len() as u32;
     unsafe {
         let dr = &mut *d;
         if dr.nslot == 0 {
             sdict_rehash(dr, 64);
         }
-        let hash = hash_bytes(opt_slice(s.cast::<u8>(), len as usize));
-        let s_bytes = opt_slice(s.cast::<u8>(), len as usize);
+        let hash = hash_bytes(s_bytes);
         let slots = opt_slice(dr.slot, dr.nslot as usize);
         let strs = opt_slice(dr.str_arr, dr.n as usize);
         let lens = opt_slice(dr.len, dr.n as usize);
@@ -74,8 +74,8 @@ pub unsafe fn sift_sdict_intern(d: &mut SiftScopeDictC, s: *const c_char, len: u
             slot_idx = sdict_find_empty_slot(slots_after, hash);
         }
         let dst = palloc_in(sift_pg_base::pg::context(dr.mcxt), (len as usize) + 1, false).cast::<c_char>();
-        if len > 0 && !dst.is_null() {
-            sift_pg_base::guard::copy_opt(s, dst, len as usize);
+        if !s_bytes.is_empty() && !dst.is_null() {
+            sift_pg_base::guard::copy_opt(s_bytes.as_ptr().cast(), dst, s_bytes.len());
         }
         let idx = dr.n as usize;
         dr.str_arr.add(idx).write(dst);

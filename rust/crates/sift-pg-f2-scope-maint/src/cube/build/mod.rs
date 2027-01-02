@@ -250,7 +250,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
             } else {
                 CStr::from_ptr(s).to_bytes().len() as u32
             };
-            let _ = sift_sdict_intern(&mut b.dict, s, len);
+            let _ = sift_sdict_intern(&mut b.dict, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize));
         }
     }
     Ok(())
@@ -269,7 +269,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_build_seed_dict(
         }
         let mut code = 0u32;
         while let Some(text) = sift_rs_f2a_scope_dict_get(&flat, code)? {
-            if sift_sdict_intern(&mut b.dict, text.as_ptr().cast(), text.len() as u32) != code {
+            if sift_sdict_intern(&mut b.dict, &text) != code {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: a damaged dictionary"));
             }
             code += 1;

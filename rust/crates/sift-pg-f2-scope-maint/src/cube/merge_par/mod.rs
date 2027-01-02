@@ -126,7 +126,7 @@ fn key_weight(
         let mut key = 0i64;
         spm_key_of_res(&*job.pm, o, &mut key)?;
         let (mut w, mut nhave) = (0u64, 0u32);
-        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
+        let src_s = job.sources();
         for s in 0..(job.nsrc as usize) {
             let m = src_s[s].meta;
             let nkeys = (&*m).hdr.nkeys;
@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             return Ok(());
         }
         let (mut total_l0, mut total_l1) = (0u64, 0u64);
-        let src_s = sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize);
+        let src_s = jr.sources();
         for s in 0..(jr.nsrc as usize) {
             let m = &*src_s[s].meta;
             pr.slice_base[s] = total_l0 as u32;
@@ -297,7 +297,7 @@ unsafe fn merge_members(
     unsafe {
         sift_f2a_phase_visit_merge_par(0);
         let mut secs = Vec::with_capacity(job.nsrc as usize);
-        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
+        let src_s = job.sources();
         for s in 0..(job.nsrc as usize) {
             secs.push((*src_s[s].meta).entity_month.get());
         }

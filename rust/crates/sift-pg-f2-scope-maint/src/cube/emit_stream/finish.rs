@@ -3,7 +3,6 @@ use super::topk::{finish_topk_section, stream_record_root};
 use super::*;
 use crate::f2::cube::common::write_sec_footer;
 use crate::f2::cube::pfree;
-use sift_pg_base::guard::opt_slice;
 pub(super) fn begin_sec(
     out: &mut dyn ScopeOut,
     s: &mut SiftEmitStreamState,
@@ -306,11 +305,10 @@ pub fn sift_emit_stream_stitch_info(st: &mut SiftEmitStreamState) -> SiftEmitStr
         nnodes: &mut s.nnodes,
     }
 }
-pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
+pub fn sift_rs_f2a_emit_stream_stitch_root(
     st: &mut SiftEmitStreamState,
     root: &mut SiftScopeL2RootC,
-    topk_bytes: *const c_char,
-    topk_len: u32,
+    topk_bytes: &[u8],
     need_off64: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -323,10 +321,9 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
         if status.is_ok() && (rr.flags & SIFT_L2_HAS_TOPK) != 0 {
             let off = if s.raw_topk { s.topk_pool.len } else { s.topk_raw + (s.topk_blk.len() as u64) };
             if s.raw_topk {
-                status = s.topk_pool.append(opt_slice(topk_bytes.cast(), topk_len as usize));
-            } else if topk_len > 0 {
-                let sl = sift_pg_base::guard::opt_slice(topk_bytes.cast::<u8>(), topk_len as usize);
-                status = ScopeOut::append(&mut s.topk_blk, sl);
+                status = s.topk_pool.append(topk_bytes);
+            } else if !topk_bytes.is_empty() {
+                status = ScopeOut::append(&mut s.topk_blk, topk_bytes);
             }
             rr.topk_off = off as u32;
             rr.reserved0 = (off >> 32) as u32;

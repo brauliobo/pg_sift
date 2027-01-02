@@ -292,11 +292,7 @@ fn old_member_owned(
         }
         if let Some(d) = d {
             let dr = &*d;
-            let dmems = if dr.nmembers > 0 && !dr.members.is_null() {
-                sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize)
-            } else {
-                &[]
-            };
+            let dmems = if dr.nmembers > 0 && !dr.members.is_null() { dr.members() } else { &[] };
             if dmems.binary_search(&member).is_ok() {
                 if (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
                     return Ok(None);

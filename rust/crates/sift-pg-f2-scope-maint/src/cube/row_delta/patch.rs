@@ -287,11 +287,7 @@ unsafe fn patch_mem_node(
         }
         let (mut refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub.as_mut())?;
         let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
-        let dmems = if d.nmembers > 0 && !d.members.is_null() {
-            sift_pg_base::guard::opt_slice(d.members, d.nmembers as usize)
-        } else {
-            &[]
-        };
+        let dmems = if d.nmembers > 0 && !d.members.is_null() { d.members() } else { &[] };
         let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut ok = true;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
@@ -452,7 +448,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_patch_membership(
         {
             return Ok(());
         }
-        for &mem in sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) {
+        for &mem in dr.members() {
             let mut owns = false;
             sift_rs_f2a_spm_owns_key(pm, mem, pr.key, &mut owns)?;
             if owns {

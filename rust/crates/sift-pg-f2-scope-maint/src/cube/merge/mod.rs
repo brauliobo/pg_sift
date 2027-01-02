@@ -121,7 +121,7 @@ fn merge_slices(
         let mut nslices = 0u32;
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         for (s, base_s) in base.iter_mut().enumerate().take(job.nsrc as usize) {
-            let m = &*sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize)[s].meta;
+            let m = &*job.sources()[s].meta;
             let total = u64::from(nslices) + u64::from(m.hdr.nl0_slices);
             if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
                 let msg = format!("scope summary has {total} level-0 slices");

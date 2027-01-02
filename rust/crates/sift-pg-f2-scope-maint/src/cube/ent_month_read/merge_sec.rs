@@ -28,7 +28,7 @@ pub fn sift_rs_f2a_em_split(
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut sources = 0u32;
         let mut total = 0u64;
-        for source in sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize) {
+        for source in job.sources() {
             let m = &*source.meta;
             if (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
                 return Ok(());
