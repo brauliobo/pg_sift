@@ -435,6 +435,24 @@ pub fn bq_pg_clauses<'a>(ix: NodeOpt<'_>, vqual: PgListRef<'a, Node>) -> Result<
     }
     Ok(unsafe { PgListRef::from_raw(u64_const(pg_list(&pg)?)) })
 }
+fn bq_open_with<'a>(
+    cx: PgRef<'a, PgNode>,
+    quals: u64,
+    inp: &CSiftAggInput,
+    col_fn: sift_pg_agg_exec::shared::plan::abi_unnest::SiftAggBqCol,
+    arg: NodeOpt<'_>,
+    prep: Option<PgRef<'a, CSiftAggPgExpr>>,
+    ordered: bool,
+) -> Result<PgRef<'a, RustBq<'a>>, SiftError> {
+    bq_open(
+        cx,
+        quals,
+        inp,
+        |col| unsafe { sift_pg_base::pg::pg_try_call(|| PgRef::from_raw(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
+        prep,
+        ordered,
+    )
+}
 pub fn bq_open_rs<'a>(
     cx: PgRef<'a, PgNode>,
     quals: u64,
@@ -446,14 +464,7 @@ pub fn bq_open_rs<'a>(
 ) -> Result<PgRef<'a, RustBq<'a>>, SiftError> {
     // SAFETY: `ex.qual` is a live prepared `CSiftAggPgExpr` (or null) owned by `ex`.
     let prep = ex.and_then(|e| unsafe { PgRef::from_raw(e.qual.cast()) });
-    bq_open(
-        cx,
-        quals,
-        inp,
-        |col| unsafe { sift_pg_base::pg::pg_try_call(|| PgRef::from_raw(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
-        prep,
-        ordered,
-    )
+    bq_open_with(cx, quals, inp, col_fn, arg, prep, ordered)
 }
 pub fn bq_open_uncast_rs<'a>(
     cx: PgRef<'a, PgNode>,
@@ -467,18 +478,10 @@ pub fn bq_open_uncast_rs<'a>(
     let Some(uncast) = bq_uncast(quals)? else {
         return Ok(None);
     };
-    let u = uncast.as_ptr();
     // SAFETY: `ex.qual_uncast` is a live prepared `CSiftAggPgExpr` (or null) owned by `ex`.
     let prep = ex.and_then(|e| unsafe { PgRef::from_raw(e.qual_uncast.cast()) });
-    let bq = bq_open(
-        cx,
-        u64_p(u),
-        inp,
-        |col| unsafe { sift_pg_base::pg::pg_try_call(|| PgRef::from_raw(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
-        prep,
-        ordered,
-    )?;
-    let _ = ast::free_list(unsafe { PgRef::from_raw(u) })?;
+    let bq = bq_open_with(cx, u64_p(uncast.as_ptr()), inp, col_fn, arg, prep, ordered)?;
+    let _ = ast::free_list(Some(uncast))?;
     Ok(Some(bq))
 }
 pub fn bq_limit_text_pruning(bq: &mut RustBq<'_>, safe_prefix: c_int, nquals: c_int) {
@@ -509,7 +512,7 @@ pub fn qual_like_exact(pattern: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
     if (ci >> 32) != 0 || ast::pg_layout()? == 0 {
         return Ok(false);
     }
-    let cv = ast::const_value(unsafe { PgRef::from_raw(pat) })?;
+    let cv = ast::const_value(Some(pattern))?;
     let dt = executor::packed_bytes(cv)?;
     // SAFETY: `packed_bytes` returns `dt.len` contiguous bytes at `dt.data`.
     let bytes = unsafe { crate::guard::opt_slice(dt.data.cast::<u8>(), dt.len as usize) };

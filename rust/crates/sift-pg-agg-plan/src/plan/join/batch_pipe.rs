@@ -226,11 +226,8 @@ pub fn pipe_batch_init(
     let cx: *mut PgNode = cx_r.as_ptr().cast();
     let desc: *mut PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
-    let natts = if !desc.is_null() {
-        (join_host::structs::tail::attribute(unsafe { PgRef::from_raw(desc.cast()) }, 0)?[3] >> 32) as usize
-    } else {
-        0
-    };
+    let td = unsafe { PgRef::from_raw(desc.cast()) };
+    let natts = if td.is_some() { (join_host::structs::tail::attribute(td, 0)?[3] >> 32) as usize } else { 0 };
     b.desc = desc.cast();
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;
     b.sel = crate::plan::host::pg::aligned(cx, size_of::<CSiftBatchSel>() as u64, 64, 4)?.cast();
@@ -240,7 +237,7 @@ pub fn pipe_batch_init(
     }
     b.valid = join_host::context_zero(cx, (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
     for c in 0..b.ncols as usize {
-        let a = join_host::structs::tail::attribute(unsafe { PgRef::from_raw(desc.cast()) }, c as u64)?;
+        let a = join_host::structs::tail::attribute(td, c as u64)?;
         let typid = a[0] as u32;
         let attlen = (a[3] & 0xffff) as u16 as i16;
         let attbyval = ((a[3] >> 16) & 1) != 0;

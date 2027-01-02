@@ -230,8 +230,10 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
     if st.nfetch > 0 {
         let dim_oid = if ist { u64::from(ioid) } else { crate::plan::host::pg::index_relation(u64::from(ioid), 0)? };
         let dim = crate::plan::host::pg::table_open(dim_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        let desc = node_ptr(join_host::structs::tail::relation_info(unsafe { PgRef::from_raw(dim.cast()) })?[1]);
-        let desc_r = unsafe { PgRef::from_raw(desc.cast()) };
+        let desc_r = unsafe {
+            let desc = node_ptr(join_host::structs::tail::relation_info(PgRef::from_raw(dim.cast()))?[1]);
+            PgRef::from_raw(desc.cast())
+        };
         for i in 0..st.nfetch {
             let attno = st.fetch[i];
             let a = join_host::structs::tail::attribute(desc_r, (attno - 1) as u64)?;
