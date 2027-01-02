@@ -99,30 +99,35 @@ fn handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 {
 }
 impl ScopeOut for CSiftHandoffWriter {
     fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        let take = handoff_shm_take(self, bytes.len() as u64) as usize;
-        let (shared, rest) = bytes.split_at(take);
-        // SAFETY: `handoff_shm_take` found room for `take` bytes after `shm_len`.
-        unsafe { sift_pg_base::guard::copy_opt(shared.as_ptr(), self.shm.add(self.shm_len as usize), take) };
-        self.shm_len += take as u64;
-        self.raw_len += bytes.len() as u64;
-        if rest.is_empty() {
-            return Ok(());
-        }
-        let inline_dir = !self.lz4.has_directory_file();
-        if !self.lz4.is_open() {
-            unsafe {
-                let (files, name) = in_file_set(&mut *self.fs, sift_pg_base::cstr::c_str(self.name))?;
-                self.lz4 = Spill::for_file(SharedSpill::create_in(files, name)?, sift_pg_base::pg::context(self.mcxt));
-                if self.shm_len > 0 {
-                    self.lz4.adopt(self.shm, self.shm_len, self.shm_len, false)?;
+        unsafe {
+            let take = handoff_shm_take(self, bytes.len() as u64) as usize;
+            let (shared, rest) = bytes.split_at(take);
+            // SAFETY: `handoff_shm_take` found room for `take` bytes after `shm_len`.
+            {
+                sift_pg_base::guard::copy_opt(shared.as_ptr(), self.shm.add(self.shm_len as usize), take)
+            };
+            self.shm_len += take as u64;
+            self.raw_len += bytes.len() as u64;
+            if rest.is_empty() {
+                return Ok(());
+            }
+            let inline_dir = !self.lz4.has_directory_file();
+            if !self.lz4.is_open() {
+                {
+                    let (files, name) = in_file_set(&mut *self.fs, sift_pg_base::cstr::c_str(self.name))?;
+                    self.lz4 =
+                        Spill::for_file(SharedSpill::create_in(files, name)?, sift_pg_base::pg::context(self.mcxt));
+                    if self.shm_len > 0 {
+                        self.lz4.adopt(self.shm, self.shm_len, self.shm_len, false)?;
+                    }
                 }
             }
+            self.lz4.append(rest)?;
+            if inline_dir && self.lz4.has_directory_file() {
+                { crate::scope::store::types::gate_scope_handoff() }?;
+            }
+            Ok(())
         }
-        self.lz4.append(rest)?;
-        if inline_dir && self.lz4.has_directory_file() {
-            unsafe { crate::scope::store::types::gate_scope_handoff() }?;
-        }
-        Ok(())
     }
     fn len(&self) -> u64 {
         self.raw_len

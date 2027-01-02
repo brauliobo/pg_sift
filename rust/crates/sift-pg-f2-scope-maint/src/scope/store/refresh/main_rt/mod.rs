@@ -66,13 +66,14 @@ use sift_f2_scope_store::refresh_exec::{
 pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn rebuild_smaller(arg: *mut c_void, keys: *const i64, nkeys: u32, reread: u64, live: u64) -> bool {
-    if !sift_f2_scope_store::refresh_exec::rebuild_smaller_precheck(reread, live) {
-        return false;
+    unsafe {
+        if !sift_f2_scope_store::refresh_exec::rebuild_smaller_precheck(reread, live) {
+            return false;
+        }
+        let r = { &*arg.cast::<CScopeChunkReader>() };
+        let dc = { sift_f2s_mark_dirty_chunks(arg.cast(), keys, ptr::null(), nkeys, ptr::null_mut(), ptr::null_mut()) };
+        scope_rebuild_cost(reread, live, dc, u32::from(r.nkey_chunks))
     }
-    let r = unsafe { &*arg.cast::<CScopeChunkReader>() };
-    let dc =
-        unsafe { sift_f2s_mark_dirty_chunks(arg.cast(), keys, ptr::null(), nkeys, ptr::null_mut(), ptr::null_mut()) };
-    scope_rebuild_cost(reread, live, dc, u32::from(r.nkey_chunks))
 }
 pub(crate) unsafe fn refresh_object(
     old: &SiftScopeMetaC,
@@ -192,28 +193,32 @@ pub(crate) fn note_scope_build_ledger(
     ranged: bool,
     partial: bool,
 ) {
-    if storage.build.is_null() || ranged || partial {
-        return;
+    unsafe {
+        if storage.build.is_null() || ranged || partial {
+            return;
+        }
+        let build = { &mut *storage.build };
+        build.ledger.header.total_linked_rows = spec.nrows;
+        build.ledger.links_base_rows = true;
+        build.ledger.scope_absorbed =
+            !spec.absorbed.is_null() && { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 };
     }
-    let build = unsafe { &mut *storage.build };
-    build.ledger.header.total_linked_rows = spec.nrows;
-    build.ledger.links_base_rows = true;
-    build.ledger.scope_absorbed =
-        !spec.absorbed.is_null() && unsafe { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 };
 }
 pub(super) fn scope_meta_packed_bytes(old: &SiftScopeMetaC) -> u64 {
-    let mut bytes = old.len;
-    if !old.chunk_reader.is_null() {
-        let cr = old.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
-        // SAFETY: `cr` is a valid open chunk reader owned by `old`.
-        let nchunks = unsafe { (*cr).hdr.nchunks };
-        for c in 0..usize::from(nchunks) {
-            // SAFETY: `c < nchunks` is within `(*cr).chunks`.
-            let ch = unsafe { &*(*cr).chunks.add(c) };
-            bytes = bytes.saturating_add(u64::from(ch.hot_len) + u64::from(ch.cold_len));
+    unsafe {
+        let mut bytes = old.len;
+        if !old.chunk_reader.is_null() {
+            let cr = old.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
+            // SAFETY: `cr` is a valid open chunk reader owned by `old`.
+            let nchunks = { (*cr).hdr.nchunks };
+            for c in 0..usize::from(nchunks) {
+                // SAFETY: `c < nchunks` is within `(*cr).chunks`.
+                let ch = { &*(*cr).chunks.add(c) };
+                bytes = bytes.saturating_add(u64::from(ch.hot_len) + u64::from(ch.cold_len));
+            }
         }
+        bytes
     }
-    bytes
 }
 pub(super) fn scope_rebuild_fits_step(rel: &sift_abi::HostRel, old_packed: u64, started: u64) -> bool {
     if !crate::scope::store::types::sift_pg_maint_step_active() || started == 0 || old_packed == 0 {

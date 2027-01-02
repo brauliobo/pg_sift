@@ -207,39 +207,39 @@ impl PPages {
     }
 }
 unsafe extern "C" fn pmat_cb(a: *mut u8, pos: u32) -> SiftScopeMemberSpanC {
-    let p = unsafe { &mut *a.cast::<PPages>() };
-    Phase::MemberAt.visit();
-    let i = pos as usize;
-    if p.packed {
-        unsafe {
+    unsafe {
+        let p = { &mut *a.cast::<PPages>() };
+        Phase::MemberAt.visit();
+        let i = pos as usize;
+        if p.packed {
             return SiftScopeMemberSpanC { id: *p.smem.add(i), first: *p.soff.add(i), end: *p.soff.add(i + 1) };
         }
-    }
-    unsafe {
         crate::pg_result_val(None, || {
             Ok(p.mem.cached(u64::from(pos / F2B_FAN as u32), &mut p.reads, &p.probe)?[i % F2B_FAN])
         })
     }
 }
 unsafe extern "C" fn pkat_cb(a: *mut u8, pos: u32) -> i64 {
-    let p = unsafe { &mut *a.cast::<PPages>() };
-    if p.packed {
-        Phase::KeyAt.visit();
-        return unsafe { *p.skeys.add(pos as usize) };
+    unsafe {
+        let p = { &mut *a.cast::<PPages>() };
+        if p.packed {
+            Phase::KeyAt.visit();
+            return *p.skeys.add(pos as usize);
+        }
+        crate::pg_result_val(None, || p.key(u64::from(pos)))
     }
-    unsafe { crate::pg_result_val(None, || p.key(u64::from(pos))) }
 }
 unsafe extern "C" fn poat_cb(a: *mut u8, pos: u64) -> u32 {
-    let p = unsafe { &mut *a.cast::<PPages>() };
-    Phase::OrdinalAt.visit();
-    #[cfg(feature = "testing")]
-    if !p.probe.quiet {
-        p.nords += 1;
-    }
-    if p.packed {
-        return unsafe { *p.sords.add(pos as usize) };
-    }
     unsafe {
+        let p = { &mut *a.cast::<PPages>() };
+        Phase::OrdinalAt.visit();
+        #[cfg(feature = "testing")]
+        if !p.probe.quiet {
+            p.nords += 1;
+        }
+        if p.packed {
+            return *p.sords.add(pos as usize);
+        }
         crate::pg_result_val(None, || {
             Ok(p.ords.cached(pos / F2B_ORDS_PER_BLK as u64, &mut p.reads, &p.probe)?[pos as usize % F2B_ORDS_PER_BLK])
         })
@@ -517,38 +517,42 @@ pub(crate) unsafe fn build_pairs(
     sc: &super::cfg::structs::CScopeCfgFull,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    #[cfg(feature = "testing")]
-    let io = || {
-        use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap};
-        let mut snap = CTailIoSnap::default();
-        unsafe { sift_f2s3_tail_io_snap(&mut snap) };
-        snap
-    };
-    #[cfg(feature = "testing")]
-    let before = io();
     unsafe {
-        let km = super::pairs_rt::key_map(
-            core::ptr::from_ref(heap).cast_mut(),
-            core::ptr::from_ref(ix).cast_mut(),
-            &*sc.spec,
-            true,
-        )?;
-        let (leads, _rt) = pairs_lead(heap, ix, sc)?;
-        let pm = load_pairs(heap, ix, sc, snap, km, true)?;
-        (*pm).from_btree = leads;
         #[cfg(feature = "testing")]
-        let after = io();
+        let io = || {
+            use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap};
+            let mut snap = CTailIoSnap::default();
+            {
+                sift_f2s3_tail_io_snap(&mut snap)
+            };
+            snap
+        };
         #[cfg(feature = "testing")]
-        super::pg_leaf::debug1_str(&format!(
-            "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
-            { sift_pg_base::pg::externs::MyProcPid },
-            u8::from(!(*pm).probe.is_null()),
-            (*pm).nmembers,
-            (*pm).nkeys,
-            (*pm).npairs,
-            after.temp_read - before.temp_read,
-            after.temp_written - before.temp_written
-        ));
-        Ok(pm)
+        let before = io();
+        {
+            let km = super::pairs_rt::key_map(
+                core::ptr::from_ref(heap).cast_mut(),
+                core::ptr::from_ref(ix).cast_mut(),
+                &*sc.spec,
+                true,
+            )?;
+            let (leads, _rt) = pairs_lead(heap, ix, sc)?;
+            let pm = load_pairs(heap, ix, sc, snap, km, true)?;
+            (*pm).from_btree = leads;
+            #[cfg(feature = "testing")]
+            let after = io();
+            #[cfg(feature = "testing")]
+            super::pg_leaf::debug1_str(&format!(
+                "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
+                { sift_pg_base::pg::externs::MyProcPid },
+                u8::from(!(*pm).probe.is_null()),
+                (*pm).nmembers,
+                (*pm).nkeys,
+                (*pm).npairs,
+                after.temp_read - before.temp_read,
+                after.temp_written - before.temp_written
+            ));
+            Ok(pm)
+        }
     }
 }

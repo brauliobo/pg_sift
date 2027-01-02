@@ -178,12 +178,14 @@ impl CacheCopy {
     }
 }
 fn cache_context(name: &CStr, sz: usize) -> Result<Option<NonNull<HostMemCtx>>, sift_host::SiftError> {
-    if !unsafe { sift_pg_cache_room(sz) } {
-        return Ok(None);
+    unsafe {
+        if !{ sift_pg_cache_room(sz) } {
+            return Ok(None);
+        }
+        let mut cx = ptr::null_mut();
+        { sift_pg_cache_create_cx(name.as_ptr(), &mut cx) }?;
+        Ok(NonNull::new(cx))
     }
-    let mut cx = ptr::null_mut();
-    unsafe { sift_pg_cache_create_cx(name.as_ptr(), &mut cx) }?;
-    Ok(NonNull::new(cx))
 }
 fn alloc_cache_blob(name: &CStr, sz: usize) -> Result<Option<CacheCopy>, sift_host::SiftError> {
     let Some(cx) = cache_context(name, sz)? else { return Ok(None) };
@@ -236,13 +238,15 @@ pub(crate) fn sift_f2b_hook_slab_entry_copy_in(
 pub(crate) fn sift_f2b_hook_live_cube_copy_in(
     cube: Option<&SiftScopeCubeAccC>,
 ) -> Result<Option<CacheCopy>, sift_host::SiftError> {
-    let sz = cube.map_or(size_of::<SiftScopeCubeAccC>(), |cube| unsafe { sift_scube_bytes(cube) });
-    let Some(cx) = cache_context(c"sift cache scope live cube", sz)? else { return Ok(None) };
-    let value = match cube {
-        Some(cube) => NonNull::new(copy_cube_in_cx(unsafe { sift_pg_base::pg::context(cx.as_ptr()) }, cube)?),
-        None => None,
-    };
-    Ok(Some(CacheCopy { cx, value }))
+    unsafe {
+        let sz = cube.map_or(size_of::<SiftScopeCubeAccC>(), |cube| sift_scube_bytes(cube));
+        let Some(cx) = cache_context(c"sift cache scope live cube", sz)? else { return Ok(None) };
+        let value = match cube {
+            Some(cube) => NonNull::new(copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube)?),
+            None => None,
+        };
+        Ok(Some(CacheCopy { cx, value }))
+    }
 }
 fn copy_cube_in_cx(cx: &HostMemCtx, cube: &SiftScopeCubeAccC) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
@@ -253,19 +257,23 @@ fn copy_cube_in_cx(cx: &HostMemCtx, cube: &SiftScopeCubeAccC) -> Result<*mut c_v
     }
 }
 pub(crate) fn sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result<CacheCopy, sift_host::SiftError> {
-    let mut cx = ptr::null_mut();
-    unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?;
-    let Some(cx) = NonNull::new(cx) else {
-        return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null"));
-    };
-    let copy = match copy_cube_in_cx(unsafe { sift_pg_base::pg::context(cx.as_ptr()) }, cube) {
-        Ok(copy) => copy,
-        Err(e) => {
-            unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr()) };
-            return Err(e);
-        }
-    };
-    Ok(CacheCopy { cx, value: NonNull::new(copy) })
+    unsafe {
+        let mut cx = ptr::null_mut();
+        { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?;
+        let Some(cx) = NonNull::new(cx) else {
+            return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null"));
+        };
+        let copy = match copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube) {
+            Ok(copy) => copy,
+            Err(e) => {
+                {
+                    (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr())
+                };
+                return Err(e);
+            }
+        };
+        Ok(CacheCopy { cx, value: NonNull::new(copy) })
+    }
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 pub(crate) fn sift_f2b_hook_tid_resolve(

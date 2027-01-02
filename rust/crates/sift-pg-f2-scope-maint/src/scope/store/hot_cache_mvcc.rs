@@ -300,24 +300,26 @@ pub(crate) fn sift_scope_slab_cache_get(
     snap: Option<&HostSnap>,
     snap_xmin: u64,
 ) -> Result<Option<PinnedHotValue<CScopeSlabCacheEntry>>, sift_host::SiftError> {
-    with_hot(|st| {
-        let hit = st
-            .slab_slots
-            .iter_mut()
-            .find(|e| slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && mvcc_matches(&e.mv, snap, snap_xmin));
-        if xs_on() {
-            let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
-            if hit.is_some() {
-                xs.slab.hit += 1;
-            } else {
-                xs.slab.miss += 1;
+    unsafe {
+        with_hot(|st| {
+            let hit = st
+                .slab_slots
+                .iter_mut()
+                .find(|e| slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && mvcc_matches(&e.mv, snap, snap_xmin));
+            if xs_on() {
+                let xs = { &mut *sift_scope_xs.as_ptr() };
+                if hit.is_some() {
+                    xs.slab.hit += 1;
+                } else {
+                    xs.slab.miss += 1;
+                }
             }
-        }
-        let val_ptr = hit.as_ref().map_or(ptr::null(), |e| e.val.cast::<CScopeSlabCacheEntry>());
-        unsafe { HotCacheHit::lookup(&mut st.counts, &mut st.slab_cache, hit.map(|e| &mut e.h), val_ptr.as_ref()) }
-    })
-    .map(HotCacheHit::pin)
-    .transpose()
+            let val_ptr = hit.as_ref().map_or(ptr::null(), |e| e.val.cast::<CScopeSlabCacheEntry>());
+            HotCacheHit::lookup(&mut st.counts, &mut st.slab_cache, hit.map(|e| &mut e.h), val_ptr.as_ref())
+        })
+        .map(HotCacheHit::pin)
+        .transpose()
+    }
 }
 
 pub(crate) fn sift_scope_slab_cache_put(

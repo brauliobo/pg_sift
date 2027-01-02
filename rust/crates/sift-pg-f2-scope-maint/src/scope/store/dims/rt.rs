@@ -185,20 +185,22 @@ impl DimStrRows<Strings> for DimReader<'_> {
         }
     }
     fn add_dictionary(&mut self, sink: &mut Strings) -> Result<bool, SiftError> {
-        // SAFETY: open_part clears the dictionary before advancing the cursor.
-        let dict = self.dict.take().ok_or_else(|| SiftError::invariant("no dimension dictionary is open"))?;
-        let d = unsafe { dict.as_ref() };
-        if d.n == 0 {
-            return Ok(true);
-        }
-        let offsets = unsafe { opt_slice(d.off, d.n as usize + 1) };
-        let bytes = unsafe { opt_slice(d.bytes.cast(), offsets[d.n as usize] as usize) };
-        for pair in offsets.windows(2) {
-            if !sink.add(&bytes[pair[0] as usize..pair[1] as usize], false)? {
-                return Ok(false);
+        unsafe {
+            // SAFETY: open_part clears the dictionary before advancing the cursor.
+            let dict = self.dict.take().ok_or_else(|| SiftError::invariant("no dimension dictionary is open"))?;
+            let d = { dict.as_ref() };
+            if d.n == 0 {
+                return Ok(true);
             }
+            let offsets = { opt_slice(d.off, d.n as usize + 1) };
+            let bytes = { opt_slice(d.bytes.cast(), offsets[d.n as usize] as usize) };
+            for pair in offsets.windows(2) {
+                if !sink.add(&bytes[pair[0] as usize..pair[1] as usize], false)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
         }
-        Ok(true)
     }
     fn add_stored(&mut self, code: u32, sink: &mut Strings) -> Result<bool, SiftError> {
         let Input::Resident(parts) = &self.source else {

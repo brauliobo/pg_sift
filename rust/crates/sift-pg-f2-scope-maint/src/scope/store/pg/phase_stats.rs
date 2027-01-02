@@ -180,6 +180,15 @@ pub(crate) fn sift_pg_scan_pair_fold(pm: Option<&crate::f2::cube::abi::SiftScope
     let _ = unsafe { reads::sift_f2s_pg_f2s_pair_fold(p, u64::from(begin)) };
 }
 macro_rules! test_records {
+    (safe $($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
+        #[inline]
+        pub(crate) fn $name($($arg: $ty),*) {
+            #[cfg(feature = "testing")]
+            $record
+            #[cfg(not(feature = "testing"))]
+            let _ = ($($arg,)*);
+        }
+    )*};
     ($($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
         #[inline]
         pub(crate) unsafe fn $name($($arg: $ty),*) {
@@ -191,23 +200,23 @@ macro_rules! test_records {
     )*};
 }
 test_records! {
-    record_scope_build(a_val: u64, s: *const c_char) { test_sql::sift_rs_f2b_scope_note(unsafe { s.as_ref() }, a_val != 0) }
-    record_fallback_reason(s: *const c_char) { sift_f2_scope_note_fallback_reason(unsafe { sift_pg_base::guard::opt_cstr(s) }) }
+    safe
     record_dirty_members(a_val: u64, b_val: u64) { sift_f2_scope_note_dirty(a_val as u32 as u64, b_val as u32 as u64) }
     record_rebuilt_partitions(a_val: u64) { sift_f2_scope_note_rebuilt_partitions(a_val) }
     record_folded_rows(a_val: u64) { sift_f2_scope_note_folded_rows(a_val) }
     record_granule_visits(a_val: u64) { sift_f2_scope_note_granule_visits(a_val) }
     record_parallel_workers(a_val: u64) { sift_f2_scope_note_par_workers(a_val as i32) }
     clear_rebuild_reason() { unsafe { (*test_sql::SIFT_F2_SCOPE_LAST_BUILD.as_ptr()).internal_rebuild_reason = ptr::null() } }
+    record_lineage_replay(a_val: u64) { sift_f2_scope_note_lineage_replay(a_val) }
+}
+test_records! {
+    record_scope_build(a_val: u64, s: *const c_char) { test_sql::sift_rs_f2b_scope_note(unsafe { s.as_ref() }, a_val != 0) }
+    record_fallback_reason(s: *const c_char) { sift_f2_scope_note_fallback_reason(unsafe { sift_pg_base::guard::opt_cstr(s) }) }
     record_full_build(a_val: u64, s: *const c_char) {
         sift_f2_scope_note_full_build(unsafe { sift_pg_base::guard::opt_cstr(s) });
-        let n = if a_val > 0 {
-            a_val
-        } else {
-            sift_f2_scope_decoded_partition_count()
-        };
-        sift_f2_scope_note_rebuilt_partitions(n); }
-    record_lineage_replay(a_val: u64) { sift_f2_scope_note_lineage_replay(a_val) }
+        let n = if a_val > 0 { a_val } else { sift_f2_scope_decoded_partition_count() };
+        sift_f2_scope_note_rebuilt_partitions(n);
+    }
 }
 
 pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut sift_abi::HostScopeBuildStats {
@@ -237,20 +246,29 @@ pub(crate) fn sift_pg_bms_add_member<T>(bms: &mut *mut T, x: i32) -> Result<(), 
     Ok(())
 }
 /* ---- Fast Non-Throwing Query Leaves ---- */
-#[inline]
-pub(crate) fn sift_pg_debug1(msg: &core::ffi::CStr) {
-    unsafe {
-        let _ = reads::sift_f2s_pg_debug1(msg.as_ptr().cast());
-    }
-}
-#[inline]
-pub(crate) fn sift_pg_debug2(msg: &core::ffi::CStr) {
-    unsafe {
-        let _ = reads::sift_f2s_pg_debug2(msg.as_ptr().cast());
-    }
-}
-pub(crate) fn sift_pg_debug2_enabled() -> bool {
-    unsafe { reads::sift_f2s_pg_debug2_enabled() != 0 }
+super::pg_safe_fns! {
+    pub(crate) sift_pg_debug1(msg: &core::ffi::CStr) => { let _ = reads::sift_f2s_pg_debug1(msg.as_ptr().cast()); };
+    pub(crate) sift_pg_debug2(msg: &core::ffi::CStr) => { let _ = reads::sift_f2s_pg_debug2(msg.as_ptr().cast()); };
+    pub(crate) sift_pg_debug2_enabled() -> bool => reads::sift_f2s_pg_debug2_enabled() != 0;
+    pub(crate) sift_pg_f24_ext_write_allowed() -> bool => reads::sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed() != 0;
+    pub(crate) sift_pg_w6b_opt_stream_v2_allowed() -> bool => reads::sift_f2s_pg_f25_write_allowed() != 0;
+    pub(crate) sift_pg_temp_file_limit() -> i32 => crate::cube::abi::pg::temp_file_limit;
+    pub(crate) sift_pg_limit_or_refresh_members(val: u64) -> u64 => reads::sift_f2s_pg_limit_or(val);
+    pub(crate) sift_pg_w6b_max_par_maint_workers() -> i32 => reads::sift_f2s_pg_w6b_max_par_maint_workers() as i32;
+    pub(crate) sift_pg_w6b_limit_granule_rows() -> u64 => reads::sift_f2s_pg_w6b_limit_granule_rows();
+    pub(crate) sift_pg_w6b_limit_build_mem_min() -> u64 => reads::sift_f2s_pg_w6b_limit_build_mem_min();
+    pub(crate) sift_pg_w6b_is_autovacuum() -> bool => reads::sift_f2s_pg_am_auto_vacuum_worker_process() != 0;
+    pub(crate) sift_pg_frozen_fxid() -> u64 => reads::sift_f2s_pg_frozen_fxid();
+    pub(crate) sift_pg_read_next_fxid() -> u64 => sift_pg_base::pg::externs::ReadNextFullTransactionId();
+    pub(crate) sift_pg_w6b_par_worker_num() -> i32 => sift_pg_base::pg::externs::ParallelWorkerNumber;
+    pub(crate) sift_pg_w6b_current_resowner() -> *mut c_void => sift_pg_base::pg::externs::CurrentResourceOwner.cast();
+    pub(crate) sift_pg_w6b_top_xact_mcxt() -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::TopTransactionContext;
+    pub(crate) sift_pg_pack_threads(nsub: u32) -> i32 => reads::sift_f2s_pg_par_pool_usable(u64::from(nsub)) as i32;
+    pub(crate) sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool => reads::sift_f2s_pg_get_pgproc_by_number(i64::from(pid), i64::from(procno)) != 0;
+    pub(crate) sift_pg_w6b_mcxt_set_parent(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) => sift_pg_base::pg::externs::MemoryContextSetParent(cx.as_ptr(), parent.as_ptr());
+    pub(crate) sift_pg_snap_unregister(snap: &sift_abi::HostSnap) => sift_pg_base::pg::externs::UnregisterSnapshot(snap.as_ptr());
+    pub(crate) sift_pg_w5a_rowbuf_reparent(rb: &mut crate::scope::store::cfg::structs::CRowBuf, cx: &sift_abi::HostMemCtx) => reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(ptr::from_mut(rb).cast(), cx.as_ptr());
+    pub(crate) sift_pg_w5a_store_f2_rel(store: &CF2Store, out: &mut [u64; 39]) => reads::sift_f2s_pg_f2_store_rel(ptr::from_ref(store).cast(), out.as_mut_ptr().cast());
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_pg_usage_snap() -> [i64; 7] {
@@ -258,38 +276,8 @@ pub(crate) fn sift_pg_usage_snap() -> [i64; 7] {
     unsafe { reads::sift_f2s_pg_usage_snap(out.as_mut_ptr()) };
     out
 }
-pub(crate) fn sift_pg_f24_ext_write_allowed() -> bool {
-    unsafe { reads::sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed() != 0 }
-}
-pub(crate) fn sift_pg_w6b_opt_stream_v2_allowed() -> bool {
-    unsafe { reads::sift_f2s_pg_f25_write_allowed() != 0 }
-}
-pub(crate) fn sift_pg_temp_file_limit() -> i32 {
-    unsafe { crate::cube::abi::pg::temp_file_limit }
-}
-pub(crate) fn sift_pg_limit_or_refresh_members(val: u64) -> u64 {
-    unsafe { reads::sift_f2s_pg_limit_or(val) }
-}
-pub(crate) fn sift_pg_w6b_max_par_maint_workers() -> i32 {
-    unsafe { reads::sift_f2s_pg_w6b_max_par_maint_workers() as i32 }
-}
-pub(crate) fn sift_pg_w6b_limit_granule_rows() -> u64 {
-    unsafe { reads::sift_f2s_pg_w6b_limit_granule_rows() }
-}
-pub(crate) fn sift_pg_w6b_limit_build_mem_min() -> u64 {
-    unsafe { reads::sift_f2s_pg_w6b_limit_build_mem_min() }
-}
 pub(crate) fn sift_pg_w6b_is_in_parallel_mode() -> bool {
     sift_pg_sys::pg::IsInParallelMode()
-}
-pub(crate) fn sift_pg_w6b_is_autovacuum() -> bool {
-    unsafe { reads::sift_f2s_pg_am_auto_vacuum_worker_process() != 0 }
-}
-pub(crate) fn sift_pg_frozen_fxid() -> u64 {
-    unsafe { reads::sift_f2s_pg_frozen_fxid() }
-}
-pub(crate) fn sift_pg_read_next_fxid() -> u64 {
-    unsafe { sift_pg_base::pg::externs::ReadNextFullTransactionId() }
 }
 pub(crate) fn sift_pg_w5a_in_xact_xid() -> bool {
     sift_pg_sys::pg::GetTopTransactionIdIfAny() != 0
@@ -303,15 +291,6 @@ pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
 pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
     sift_pg_sys::pg::GetCurrentSubTransactionId()
 }
-pub(crate) fn sift_pg_w6b_par_worker_num() -> i32 {
-    unsafe { sift_pg_base::pg::externs::ParallelWorkerNumber }
-}
-pub(crate) fn sift_pg_w6b_current_resowner() -> *mut c_void {
-    unsafe { sift_pg_base::pg::externs::CurrentResourceOwner.cast() }
-}
-pub(crate) fn sift_pg_w6b_top_xact_mcxt() -> *mut sift_abi::HostMemCtx {
-    unsafe { sift_pg_base::pg::externs::TopTransactionContext }
-}
 pub(crate) fn sift_pg_hold_interrupts(hold: bool) {
     unsafe {
         if hold {
@@ -320,9 +299,6 @@ pub(crate) fn sift_pg_hold_interrupts(hold: bool) {
             sift_pg_sys::pg::InterruptHoldoffCount -= 1;
         }
     }
-}
-pub(crate) fn sift_pg_pack_threads(nsub: u32) -> i32 {
-    unsafe { reads::sift_f2s_pg_par_pool_usable(u64::from(nsub)) as i32 }
 }
 pub(crate) fn sift_pg_w6b_par_barrier_event() -> u32 {
     static EV: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
@@ -340,9 +316,6 @@ pub(crate) fn sift_pg_w6a_proc_self(pid_out: &mut i32, procno_out: &mut i32) {
         *procno_out = sift_pg_sys::pg::MyProcNumber;
     }
 }
-pub(crate) fn sift_pg_w6a_proc_alive(pid: i32, procno: i32) -> bool {
-    unsafe { reads::sift_f2s_pg_get_pgproc_by_number(i64::from(pid), i64::from(procno)) != 0 }
-}
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reason: *const c_char) {
     unsafe {
@@ -352,18 +325,6 @@ pub(crate) unsafe fn sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reas
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_allocated(cx: *mut sift_abi::HostMemCtx) -> u64 => sift_pg_base::pg::mcxt::mcxt_allocated(cx, true) as u64;
     pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
-}
-#[inline]
-pub(crate) fn sift_pg_w6b_mcxt_set_parent(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
-    unsafe {
-        sift_pg_base::pg::externs::MemoryContextSetParent(cx.as_ptr(), parent.as_ptr());
-    }
-}
-#[inline]
-pub(crate) fn sift_pg_snap_unregister(snap: &sift_abi::HostSnap) {
-    unsafe {
-        sift_pg_base::pg::externs::UnregisterSnapshot(snap.as_ptr());
-    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: &sift_abi::HostSnap, owner: *mut c_void) {
@@ -402,17 +363,6 @@ pub(crate) fn pair_snapshot(snap: &sift_abi::HostSnap) -> sift_f2_scope_store::c
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_batch_room(mem: *mut sift_pg_base::abi::engine::CMemTracker, base_room: usize) -> usize => reads::sift_f2s_pg_mem_used_w5a_batch_room(mem, base_room as u64) as usize;
-}
-#[inline]
-pub(crate) fn sift_pg_w5a_rowbuf_reparent(
-    rb: &mut crate::scope::store::cfg::structs::CRowBuf,
-    cx: &sift_abi::HostMemCtx,
-) {
-    unsafe {
-        reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(ptr::from_mut(rb).cast(), cx.as_ptr());
-    }
-}
-sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_dsa_get_addr(dsa: *mut sift_abi::PgDsaArea, dp: u64) -> *mut c_void => sift_pg_base::pg::server::dsa_get_address(dsa, dp);
 }
 /* ---- Relation / Meta / Store / Part Non-Throwing Queries ---- */
@@ -468,12 +418,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_manifest_version(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel.cast());
     pub(crate) sift_pg_col_meta_compat_flags(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_compat_flags(rel.cast());
     pub(crate) sift_pg_col_meta_high_water(rel: *mut HostRel) -> u32 => reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32;
-}
-#[inline]
-pub(crate) fn sift_pg_w5a_store_f2_rel(store: &CF2Store, out: &mut [u64; 39]) {
-    unsafe {
-        reads::sift_f2s_pg_f2_store_rel(ptr::from_ref(store).cast(), out.as_mut_ptr().cast());
-    }
 }
 #[inline]
 pub(crate) fn sift_pg_f2_rel_key_info(f: &[u64; 39], nkey_out: &mut i32, key_col0_out: &mut i32) {

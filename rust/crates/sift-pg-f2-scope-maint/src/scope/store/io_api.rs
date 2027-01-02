@@ -43,10 +43,14 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
 ) -> SiftColMetaPageData {
-    let (meta, has_syn) =
-        unsafe { sift_scope_plan_synopsis_read_meta_rs(sift_pg_base::pg::held(index), syn_out.as_mut()) };
-    unsafe { sift_pg_base::guard::write_opt(has_syn_out, has_syn) };
-    meta
+    unsafe {
+        let (meta, has_syn) =
+            { sift_scope_plan_synopsis_read_meta_rs(sift_pg_base::pg::held(index), syn_out.as_mut()) };
+        {
+            sift_pg_base::guard::write_opt(has_syn_out, has_syn)
+        };
+        meta
+    }
 }
 /* ---- delta_journal / misc_utils / route_members / impact_members ---- */
 pub extern "C" fn sift_scope_xs_explain(x: Option<&CSiftScopeExecStats>, es: Option<&sift_abi::PgExplainState>) {

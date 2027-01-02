@@ -147,8 +147,8 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut sift_abi::handle
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
-    let pool = unsafe { &mut *pool_raw.cast::<ParPool>() };
     unsafe {
+        let pool = { &mut *pool_raw.cast::<ParPool>() };
         sift_pg_w6b_par_barrier_leave(pool.phase.as_mut_ptr().cast());
         sift_pg_w6b_maint_aux_workers(-(*pool.leader).aux_workers);
         sift_host_free(pool.leader);
@@ -239,23 +239,27 @@ pub(super) fn launch(par: &mut CF2ScopePar, hdr: &ScopeBuildShared) -> bool {
     }
 }
 pub(super) fn pool_end(par: &mut CF2ScopePar) {
-    let pool = par.pool;
-    if pool.is_null() {
-        return;
-    }
-    let ldr = unsafe { (*pool).leader };
     unsafe {
+        let pool = par.pool;
+        if pool.is_null() {
+            return;
+        }
+        let ldr = { (*pool).leader };
         sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), true);
         sift_pg_w6b_par_barrier_leave((*pool).phase.as_mut_ptr().cast());
         sift_pg_w6b_par_end(ldr.cast());
         sift_host_free(ldr);
         sift_host_free(pool);
+        par.pool = ptr::null_mut();
     }
-    par.pool = ptr::null_mut();
 }
 pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
-    if !par.is_null() && !unsafe { (*par).pool }.is_null() {
-        unsafe { pool_end(&mut *par) };
+    unsafe {
+        if !par.is_null() && !{ (*par).pool }.is_null() {
+            {
+                pool_end(&mut *par)
+            };
+        }
     }
 }
 pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ScopeBuildShared {
@@ -330,9 +334,9 @@ pub(crate) fn sift_f2s_par_maps(
     }
 }
 unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut c_void) {
-    let ldr = arg.cast::<CParLeader>();
-    let sh = unsafe { (*ldr).shared.cast::<ScopeBuildShared>() };
     unsafe {
+        let ldr = arg.cast::<CParLeader>();
+        let sh = { (*ldr).shared.cast::<ScopeBuildShared>() };
         Phase::FinishRanges.visit();
         sift_scope_par_merge_worker(
             &*job,

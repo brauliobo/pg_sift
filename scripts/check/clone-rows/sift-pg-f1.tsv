@@ -66,6 +66,7 @@
 1	const	sift_test_col_pick_random
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
+4	fn	aggregate
 10	fn	alloc_huge_in
 12	fn	am_heap_str
 10	fn	arena_rebuild_release_cb
@@ -75,8 +76,7 @@
 6	fn	blocks_to_extents
 4	fn	box_in_mcxt
 4	fn	btree_worker
-5	fn	buf_page_info
-4	fn	can_leave_out
+6	fn	buf_page_info
 4	fn	check_interval_wide
 5	fn	check_prepared_seg_format
 3	fn	clear
@@ -104,7 +104,7 @@
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str
-4	fn	for_values
+3	fn	for_table
 3	fn	from_rs_tomb
 2	fn	given
 5	fn	gkept_find_free_impl
@@ -129,15 +129,15 @@
 1	fn	leaf_wide
 5	fn	live2_copy_into_edit
 4	fn	live_read_byte_at
+4	fn	lock_meta
 6	fn	log_victim_key
 8	fn	mcxt_create_mem
 3	fn	meas_views_ref
-4	fn	merge
+3	fn	merge
 27	fn	mirror_inner
 2	fn	next_row_raw
 15	fn	next_writer
 15	fn	of
-5	fn	open
 2	fn	open_groups
 3	fn	opt_connect
 3	fn	order_array_options
@@ -147,7 +147,7 @@
 6	fn	pg_realloc
 2	fn	pg_tid_to_c
 2	fn	point_keys
-5	fn	presence_record
+4	fn	presence_record
 12	fn	rd_tbl_open_try
 4	fn	read_choices_init
 15	fn	read_idx
@@ -165,6 +165,7 @@
 2	fn	seg_keyed
 12	fn	seg_set_xstamp_entry
 3	fn	seg_xstamp_of
+5	fn	segment_elements
 2	fn	segs
 2	fn	segw_blob_mem
 8	fn	set_release_cb
@@ -177,12 +178,10 @@
 8	fn	sift_cpagg_check
 11	fn	sift_cpagg_cube
 5	fn	sift_cpagg_rollup_syntax
-4	fn	sift_cpg_ch_help_row
 16	fn	sift_cunit_parse
 11	fn	sift_cwbuf_append
-3	fn	sift_f1lt_stats_add
-8	fn	sift_f1s_wt_put_page_try
-8	fn	sift_f1s_wt_release_try
+7	fn	sift_f1c_wal_conflict_try
+7	fn	sift_f1s_wt_release_try
 6	fn	sift_live2_bounds_header
 6	fn	sift_live2_dead
 5	fn	sift_live2_dead_all
@@ -211,7 +210,6 @@
 8	fn	sift_tbl_scan_getnextslot
 5	fn	sift_tbl_scan_sample_next_block
 5	fn	sift_tbl_scan_sample_next_tuple
-2	fn	sift_tbl_seg_unfrozen
 3	fn	sift_tomb_sync_all
 5	fn	sift_xstamp_inputs
 2	fn	sort_desc
@@ -225,23 +223,24 @@
 9	fn	stored_tag
 2	fn	super_count
 2	fn	super_span
-3	fn	takes_cells
+2	fn	takes_cells
 4	fn	test_flag
 3	fn	tid_to_key
 3	fn	tid_to_key
 3	fn	tid_to_key
 4	fn	tl_oldest_impl
 4	fn	tombs_discard_impl
+2	fn	try_cond_lock_page
 8	fn	try_lock_for_report
 3	fn	try_raise_seg_corrupt
 5	fn	try_read_checked_buf
+3	fn	try_xlog_register
 2	fn	typed_leaf
 6	fn	vec_class
 5	fn	vet_pg_try
 6	fn	with_open_seg
 4	fn	worker_build
 4	fn	xid_is_current
-15	fn	zone_inline_matches
 1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
 1	sql	Drop the btree and build again: the key ranges number their
 1	sql	SET sift.col_build_source = heap reads the heap, as releases

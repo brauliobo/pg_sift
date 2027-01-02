@@ -153,13 +153,13 @@ impl CSiftF2sSink {
         Ok(Self { shape: cfg.shape, bin_cut: cfg.bin_cut.as_ptr(), one: ptr::null_mut(), day, d_lo, nd })
     }
     pub fn clear_days(&mut self) {
-        for slot in unsafe { crate::guard::opt_slice_mut(self.day, self.nd as usize) } {
-            if !slot.is_null() {
-                unsafe {
+        unsafe {
+            for slot in { crate::guard::opt_slice_mut(self.day, self.nd as usize) } {
+                if !slot.is_null() {
                     sift_scube_free(&mut *(*slot).cast());
                     host_pfree(*slot);
+                    *slot = ptr::null_mut();
                 }
-                *slot = ptr::null_mut();
             }
         }
     }

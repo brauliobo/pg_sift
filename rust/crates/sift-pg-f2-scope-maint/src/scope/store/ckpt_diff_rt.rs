@@ -62,42 +62,46 @@ pub(super) fn free_checkpoint(d: &mut CCkptDiff) {
     }
 }
 fn note_changed_member(d: &mut CCkptDiff, m: i64) -> Result<(), sift_host::SiftError> {
-    Phase::CkptDiffCb.visit();
-    if d.have_last_diff && d.last_diff_member == m {
-        return Ok(());
-    }
-    d.have_last_diff = true;
-    d.last_diff_member = m;
-    d.total_changed_members += 1;
-    if d.more {
-        return Ok(());
-    }
-    if d.n == d.limit {
-        d.more = true;
-        return Ok(());
-    }
-    if d.n == d.cap {
-        let cp = if d.cap != 0 { d.cap * 2 } else { 32 }.min(d.limit);
-        unsafe {
-            sift_pg_base::guard::call_host(|eb| {
-                let nb = (cp as usize) * 8;
-                let np = if d.members.is_null() {
-                    crate::f2::scope::store::common::host_alloc_cur(nb, false, eb)
-                } else {
-                    sift_host_realloc(d.members.cast(), ptr::null_mut(), nb, eb)
-                };
-                if np.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                d.members = np.cast();
-                d.cap = cp;
-                SiftStatus::Ok
-            })?;
+    unsafe {
+        Phase::CkptDiffCb.visit();
+        if d.have_last_diff && d.last_diff_member == m {
+            return Ok(());
         }
+        d.have_last_diff = true;
+        d.last_diff_member = m;
+        d.total_changed_members += 1;
+        if d.more {
+            return Ok(());
+        }
+        if d.n == d.limit {
+            d.more = true;
+            return Ok(());
+        }
+        if d.n == d.cap {
+            let cp = if d.cap != 0 { d.cap * 2 } else { 32 }.min(d.limit);
+            {
+                sift_pg_base::guard::call_host(|eb| {
+                    let nb = (cp as usize) * 8;
+                    let np = if d.members.is_null() {
+                        crate::f2::scope::store::common::host_alloc_cur(nb, false, eb)
+                    } else {
+                        sift_host_realloc(d.members.cast(), ptr::null_mut(), nb, eb)
+                    };
+                    if np.is_null() {
+                        return SiftStatus::ErrOom;
+                    }
+                    d.members = np.cast();
+                    d.cap = cp;
+                    SiftStatus::Ok
+                })?;
+            }
+        }
+        {
+            *d.members.add(d.n as usize) = m
+        };
+        d.n += 1;
+        Ok(())
     }
-    unsafe { *d.members.add(d.n as usize) = m };
-    d.n += 1;
-    Ok(())
 }
 pub(super) fn checkpoint_diff(
     heap: &sift_abi::HostRel,

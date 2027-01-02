@@ -83,56 +83,58 @@ pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
     ex: &mut bool,
     have: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let qq = qq_ptr;
-    *ex = true;
-    let span = crate::scope::store::over::core::span_month(qq.month);
-    let Some(rb) = root else {
-        let added = sc.entity().added_cube(key, span)?;
-        *have = added.is_some();
-        *out = added.unwrap_or_default();
-        return Ok(());
-    };
-    let mp = sc.parts();
-    let mut hv = false;
-    let mut hit = false;
     unsafe {
-        sift_pg_over_live_cube_lookup(
-            mp,
-            key,
-            qq.month,
-            qq.unfiltered_excl,
-            qq.distinct,
-            (&raw mut *out).cast(),
-            &mut hv,
-            &mut hit,
-        )
-    }?;
-    if !hit {
-        unsafe {
-            let mut dstats = SiftScopeDeltaStatsC::default();
-            hv = sift_rs_f2a_scope_object_cube_live(
-                &sc.meta,
-                rb,
-                &*(core::ptr::from_ref(qq_ptr).cast::<SiftScopeQueryNeedsC>()),
-                sc.entity(),
-                out,
-                &mut dstats,
-            )?;
-            let is_exact = !dstats.aborted;
-            *ex = is_exact;
-            if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0) {
-                let store_p = if hv { Some(&*out) } else { None };
-                sift_pg_over_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, store_p)?;
+        let qq = qq_ptr;
+        *ex = true;
+        let span = crate::scope::store::over::core::span_month(qq.month);
+        let Some(rb) = root else {
+            let added = sc.entity().added_cube(key, span)?;
+            *have = added.is_some();
+            *out = added.unwrap_or_default();
+            return Ok(());
+        };
+        let mp = sc.parts();
+        let mut hv = false;
+        let mut hit = false;
+        {
+            sift_pg_over_live_cube_lookup(
+                mp,
+                key,
+                qq.month,
+                qq.unfiltered_excl,
+                qq.distinct,
+                (&raw mut *out).cast(),
+                &mut hv,
+                &mut hit,
+            )
+        }?;
+        if !hit {
+            {
+                let mut dstats = SiftScopeDeltaStatsC::default();
+                hv = sift_rs_f2a_scope_object_cube_live(
+                    &sc.meta,
+                    rb,
+                    &*(core::ptr::from_ref(qq_ptr).cast::<SiftScopeQueryNeedsC>()),
+                    sc.entity(),
+                    out,
+                    &mut dstats,
+                )?;
+                let is_exact = !dstats.aborted;
+                *ex = is_exact;
+                if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0) {
+                    let store_p = if hv { Some(&*out) } else { None };
+                    sift_pg_over_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, store_p)?;
+                }
             }
         }
+        if !(*ex) {
+            *have = false;
+            return Ok(());
+        }
+        merge_added_cube(sc, key, span, out, &mut hv)?;
+        *have = hv;
+        Ok(())
     }
-    if !(*ex) {
-        *have = false;
-        return Ok(());
-    }
-    merge_added_cube(sc, key, span, out, &mut hv)?;
-    *have = hv;
-    Ok(())
 }
 pub(crate) fn sift_f2b_hook_delta_key_cube_changed(
     sc: &ScopeHandle,
@@ -377,17 +379,19 @@ pub(crate) fn sift_f2b_hook_delta_dset_cand_ids<'a>(
     cand: &'a SiftScopeCubeAccC,
     out: &mut SiftScopeCubeAccC,
 ) -> Option<(&'a [i64], i32)> {
-    if cand.shape.ndsets == 0 {
-        return None;
+    unsafe {
+        if cand.shape.ndsets == 0 {
+            return None;
+        }
+        let set = { cand.dset[0].as_ref() }?;
+        if set.overflow {
+            return None;
+        }
+        let values = { sift_scube_dset_ids(cand, 0) };
+        out.shape.ndsets = sc.cfg().shape.ndsets;
+        let measure = if out.shape.ndsets >= 2 && sc.dset_filter_meas >= 0 { sc.dset_filter_meas } else { -1 };
+        Some((values, measure))
     }
-    let set = unsafe { cand.dset[0].as_ref() }?;
-    if set.overflow {
-        return None;
-    }
-    let values = unsafe { sift_scube_dset_ids(cand, 0) };
-    out.shape.ndsets = sc.cfg().shape.ndsets;
-    let measure = if out.shape.ndsets >= 2 && sc.dset_filter_meas >= 0 { sc.dset_filter_meas } else { -1 };
-    Some((values, measure))
 }
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EmDayMemoKey {
@@ -533,15 +537,17 @@ pub(crate) fn sift_f2b_hook_added_keyset_member_apply(
     ks: &mut sift_pg_table::types::CF2KeySet,
     any: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let rel = p_ptr.relation().as_ptr();
-    if use_in {
-        let nvals = vals.len() as u32;
-        let mut cv = Vec::with_capacity(vals.len());
-        for &val in vals {
-            cv.push(super::members_scan_rt::CColVal { v: val as u64, len: 0, ..FromZeros::new_zeroed() });
+    unsafe {
+        let rel = p_ptr.relation().as_ptr();
+        if use_in {
+            let nvals = vals.len() as u32;
+            let mut cv = Vec::with_capacity(vals.len());
+            for &val in vals {
+                cv.push(super::members_scan_rt::CColVal { v: val as u64, len: 0, ..FromZeros::new_zeroed() });
+            }
+            sift_pg_f2_key_set_in(sift_pg_base::pg::held(rel), f, ml, &cv[..nvals as usize], ks, any)
+        } else {
+            sift_pg_f2_key_set_bounds(sift_pg_base::pg::held(rel), f, ml, true, lo, true, hi, ks, any)
         }
-        unsafe { sift_pg_f2_key_set_in(sift_pg_base::pg::held(rel), f, ml, &cv[..nvals as usize], ks, any) }
-    } else {
-        unsafe { sift_pg_f2_key_set_bounds(sift_pg_base::pg::held(rel), f, ml, true, lo, true, hi, ks, any) }
     }
 }

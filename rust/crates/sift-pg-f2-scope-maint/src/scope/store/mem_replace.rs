@@ -423,19 +423,21 @@ pub(crate) fn sift_rs_f2b_mem_slab(
 
 /// Whether the member of `cell` has `key`.
 pub fn owns_cell(sc: &ScopeHandle, cell: &CSiftF2ScopeCell, key: i64) -> Result<bool, SiftError> {
-    let mut code = cell.i;
-    let mut known = !cell.isnull;
-    let mem: *mut CSiftF2Mem = sc.cfg().mem.cast();
-    if known && let Some(mem) = (unsafe { mem.as_mut() }) {
-        sift_rs_f2b_mem_hold(&mut *mem)?;
-        let lu = unsafe {
-            sift_f2b_hook_mem_code_lookup(mem, sift_pg_base::guard::opt_slice(cell.s.cast(), cell.len as usize))
-        };
-        let rel = sift_rs_f2b_mem_release(&mut *mem);
-        let (found, c) = lu?;
-        rel?;
-        known = found;
-        code = c;
+    unsafe {
+        let mut code = cell.i;
+        let mut known = !cell.isnull;
+        let mem: *mut CSiftF2Mem = sc.cfg().mem.cast();
+        if known && let Some(mem) = ({ mem.as_mut() }) {
+            sift_rs_f2b_mem_hold(&mut *mem)?;
+            let lu = {
+                sift_f2b_hook_mem_code_lookup(mem, sift_pg_base::guard::opt_slice(cell.s.cast(), cell.len as usize))
+            };
+            let rel = sift_rs_f2b_mem_release(&mut *mem);
+            let (found, c) = lu?;
+            rel?;
+            known = found;
+            code = c;
+        }
+        if known { sc.entity().owns(code, key) } else { Ok(false) }
     }
-    if known { sc.entity().owns(code, key) } else { Ok(false) }
 }

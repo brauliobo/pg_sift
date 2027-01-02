@@ -120,7 +120,7 @@ pub(crate) fn sift_pg_dims_hold_leaf(
     })
 }
 /* ---- Overlay (`sift_pg_over_*`) Bridges ---- */
-sift_pg_base::pg_plain_fns! {
+super::pg_safe_fns! {
     pub(crate) sift_pg_over_pairs_array(n: u64, width: usize, ptr_out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *ptr_out = crate::scope::store::twohop_rt::sift_f2s_pairs_array(n, width) });
     pub(crate) sift_pg_over_pairs_get(p: &crate::scope::store::structs::CScopeParts, out: &mut *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::ent_rt::parts_pairs(p) });
 }
@@ -137,7 +137,7 @@ pub(crate) fn sift_pg_w5a_read_mask(
         })
     }
 }
-sift_pg_base::pg_plain_fns! {
+super::pg_safe_fns! {
     pub(crate) sift_pg_over_slot_excl(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, out: &mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_excl(p, s) });
     pub(crate) sift_pg_over_slot_gdir(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, out: &mut *const CSiftGranuleDesc) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::scope::store::slot_meta_rt::sift_f2s_slot_gdir(p, s) });
 }

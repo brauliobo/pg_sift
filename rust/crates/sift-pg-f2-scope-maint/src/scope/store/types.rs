@@ -206,13 +206,17 @@ pub(crate) unsafe fn enter_temp_mcxt_vac(
     rel: &HostRel,
     name: *const c_char,
 ) -> Result<(*mut sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
-    let (cx, old) = unsafe { crate::scope::store::pg_leaf::enter_temp_mcxt(name)? };
-    if let Err(e) = unsafe { sift_pg_horizon_vac_begin(rel.as_ptr()) } {
-        drop(old);
-        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()) };
-        return Err(e);
+    unsafe {
+        let (cx, old) = { crate::scope::store::pg_leaf::enter_temp_mcxt(name)? };
+        if let Err(e) = { sift_pg_horizon_vac_begin(rel.as_ptr()) } {
+            drop(old);
+            {
+                sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast())
+            };
+            return Err(e);
+        }
+        Ok((cx.cast(), old))
     }
-    Ok((cx.cast(), old))
 }
 
 sift_pg_base::from_zeros!(CSourcePage);

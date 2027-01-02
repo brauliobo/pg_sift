@@ -223,14 +223,16 @@ pub(crate) fn sift_f2b_hook_map_slab_check_exact(
     m: &CSiftScopeMapMeasure,
     span: &CSiftScopeSpan,
 ) -> bool {
-    map_slab_check(
-        p,
-        rb,
-        m,
-        span,
-        |par_u, r| unsafe { tag_exact(*(*rb.tag.add(par_u)).add(r)) },
-        |kl_u, vl_u, e| unsafe { tag_exact(*(*rb.tag.add(kl_u)).add(e)) && tag_exact(*(*rb.tag.add(vl_u)).add(e)) },
-    )
+    unsafe {
+        map_slab_check(
+            p,
+            rb,
+            m,
+            span,
+            |par_u, r| tag_exact(*(*rb.tag.add(par_u)).add(r)),
+            |kl_u, vl_u, e| tag_exact(*(*rb.tag.add(kl_u)).add(e)) && tag_exact(*(*rb.tag.add(vl_u)).add(e)),
+        )
+    }
 }
 pub(crate) fn sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBuf, span: &CSiftScopeSpan) -> bool {
     unsafe {

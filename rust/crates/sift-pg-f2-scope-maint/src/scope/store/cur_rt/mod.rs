@@ -315,9 +315,11 @@ pub(super) fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
     }
 }
 fn journal_count(rel: &HostRel, ord: i32) -> usize {
-    let spec = unsafe { crate::scope::store::cfg::structs::sift_pg_scope_spec_at(&*rel.as_ptr(), ord) };
-    let count = unsafe { crate::scope::store::rt::sift_pg_scope_njournals(spec.cast()) };
-    (count as usize).min(SCOPE_JOURNALS)
+    unsafe {
+        let spec = { crate::scope::store::cfg::structs::sift_pg_scope_spec_at(&*rel.as_ptr(), ord) };
+        let count = { crate::scope::store::rt::sift_pg_scope_njournals(spec.cast()) };
+        (count as usize).min(SCOPE_JOURNALS)
+    }
 }
 
 pub(crate) struct PairJournal<'a> {

@@ -136,7 +136,7 @@ pub(crate) fn sift_pg_w5b_deltas_clear_ex(
     clear_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if gated {
-        unsafe { gate_scope_deltas() }?;
+        gate_scope_deltas()?;
     }
     let mut a_u2: u64 = 0;
     let mut a_u4: u64 = 0;

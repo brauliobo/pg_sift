@@ -55,6 +55,7 @@
 6	fn	as_mut_slice
 5	fn	cc_stamp_read_try
 4	fn	cd_anchor_sane
+3	fn	cd_corrupt_err
 8	fn	coarse_modes
 8	fn	col_isnull_slice
 3	fn	cov_chunk_take

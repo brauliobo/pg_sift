@@ -107,7 +107,7 @@ fn bridge_coverage_record(rel: &HostRel, generation: u64) -> Result<Option<Bridg
     // SAFETY: the relation is open; the record found is a copy.
     let found = { sift_f2s_bridge_lookup(rel, generation)? };
     if found.is_some() {
-        unsafe { crate::scope::store::pg::pg_try_copy(|| crate::scope::store::rt::record_lineage_replay(1))? };
+        crate::scope::store::pg::pg_try_copy(|| crate::scope::store::rt::record_lineage_replay(1))?;
     }
     Ok(found.map(|part| {
         let live_rows = |d: &SiftPartDesc| d.nrows.saturating_sub(d.ndead);

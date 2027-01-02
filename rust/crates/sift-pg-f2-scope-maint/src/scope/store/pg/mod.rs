@@ -34,7 +34,18 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub(crate) fn sift_f2s_phase_visit(id: u32);
 }
+macro_rules! pg_safe_fns {
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($g:ident),*>)?($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {$(
+        $(#[$meta])*
+        #[inline]
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($g),*>)?($($arg: $ty),*) $(-> $ret)? {
+            unsafe { $body }
+        }
+    )*};
+}
 pub(crate) use crate::host::sift_col_meta_read;
+pub(crate) use pg_safe_fns;
 #[inline]
 pub(crate) fn host_try_copy<F: FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     const { assert!(!core::mem::needs_drop::<F>()) };

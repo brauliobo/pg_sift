@@ -68,31 +68,33 @@ impl GranuleSearch<'_> {
         scan: impl FnOnce(&EntColumns<'_>, &mut dyn FnMut(i64) -> Result<bool, SiftError>) -> Result<Newest, SiftError>,
         out: &mut [SiftScopeNewestC],
     ) -> Result<u32, SiftError> {
-        let n = rows.n as usize;
-        // SAFETY: the caller's promise.
-        let columns = unsafe {
-            EntColumns {
-                vals: opt_slice(vals, n),
-                val_null: opt_slice(nulls, n),
-                excluded: opt_some_slice(sift_pg_base::guard::some_slice(rows.excluded, n)),
-                dead: self.gone,
-                members: opt_slice(rows.member, n),
-                member_null: opt_slice(rows.member_null, n),
+        unsafe {
+            let n = rows.n as usize;
+            // SAFETY: the caller's promise.
+            let columns = {
+                EntColumns {
+                    vals: opt_slice(vals, n),
+                    val_null: opt_slice(nulls, n),
+                    excluded: opt_some_slice(sift_pg_base::guard::some_slice(rows.excluded, n)),
+                    dead: self.gone,
+                    members: opt_slice(rows.member, n),
+                    member_null: opt_slice(rows.member_null, n),
+                }
+            };
+            // SAFETY: the parts are those of an open scope, whose pairs live as long as it.
+            let pairs = { parts_pairs(self.parts) };
+            let owns = &mut |member| {
+                let mut owns = false;
+                // SAFETY: as above.
+                { sift_rs_f2a_spm_owns_key(&*pairs, member, self.key, &mut owns) }?;
+                Ok(owns)
+            };
+            let found = scan(&columns, owns)?;
+            for (row, &(time, gidx, row_ord)) in out[..found.len()].iter_mut().zip(&found) {
+                *row = SiftScopeNewestC { time, gidx, row_ord };
             }
-        };
-        // SAFETY: the parts are those of an open scope, whose pairs live as long as it.
-        let pairs = { parts_pairs(self.parts) };
-        let owns = &mut |member| {
-            let mut owns = false;
-            // SAFETY: as above.
-            unsafe { sift_rs_f2a_spm_owns_key(&*pairs, member, self.key, &mut owns) }?;
-            Ok(owns)
-        };
-        let found = scan(&columns, owns)?;
-        for (row, &(time, gidx, row_ord)) in out[..found.len()].iter_mut().zip(&found) {
-            *row = SiftScopeNewestC { time, gidx, row_ord };
+            Ok(found.len() as u32)
         }
-        Ok(found.len() as u32)
     }
 }
 fn stride_rows(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<SiftScopeRowsFullC, SiftError> {
@@ -310,19 +312,21 @@ impl<'a> ScopeEntity<'a> {
     }
     /// The months of the rows added to `key`.
     pub fn added_months(self, key: i64) -> Result<Vec<i32>, SiftError> {
-        // SAFETY: the rows added since the summary are read once and live as long as the scope.
-        let Some(added) = (unsafe { self.parts.added.get().as_ref() }) else { return Ok(Vec::new()) };
-        if added.time.is_null() || added.time_null.is_null() {
-            return Ok(Vec::new());
+        unsafe {
+            // SAFETY: the rows added since the summary are read once and live as long as the scope.
+            let Some(added) = ({ self.parts.added.get().as_ref() }) else { return Ok(Vec::new()) };
+            if added.time.is_null() || added.time_null.is_null() {
+                return Ok(Vec::new());
+            }
+            let runs = self.added_runs(key)?;
+            // SAFETY: the set has a time and a null flag per row, and one more bound than runs.
+            let (first, time, null) = {
+                let n = added.n as usize;
+                let first = opt_slice(added.run_first, added.nruns as usize + 1);
+                (first, opt_slice(added.time, n), opt_slice(added.time_null, n))
+            };
+            Ok(collect_added_months(&runs, first, time, null))
         }
-        let runs = self.added_runs(key)?;
-        // SAFETY: the set has a time and a null flag per row, and one more bound than runs.
-        let (first, time, null) = unsafe {
-            let n = added.n as usize;
-            let first = opt_slice(added.run_first, added.nruns as usize + 1);
-            (first, opt_slice(added.time, n), opt_slice(added.time_null, n))
-        };
-        Ok(collect_added_months(&runs, first, time, null))
     }
     /// Reads the cube of each member; `has` tells which have rows, and the caller frees those.
     pub fn members_cubes(

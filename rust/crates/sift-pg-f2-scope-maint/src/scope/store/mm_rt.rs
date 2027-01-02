@@ -88,21 +88,23 @@ pub(crate) fn sift_f2b_hook_mm_possible(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull
     false
 }
 pub(crate) fn sift_f2b_hook_mm_reads(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull, lf: i32) -> bool {
-    let (st, c) = (st_ptr, c_ptr);
-    if st.spec.parent.is_null() || usize::from(c.shape.nmeas) == SIFT_SCOPE_MEAS_CAP {
-        return false;
-    }
-    let cols = unsafe { (*st.schema).cols };
-    for v in 0..st.ncols {
-        let k = { sift_f2b_hook_mm_key_leaf(st, v) };
-        if k >= 0
-            && (lf == v || lf == k || lf == i32::from(unsafe { (*cols.add(v as usize)).parent }))
-            && sift_f2b_hook_cfg_map_selected(st, c, v)
-        {
-            return true;
+    unsafe {
+        let (st, c) = (st_ptr, c_ptr);
+        if st.spec.parent.is_null() || usize::from(c.shape.nmeas) == SIFT_SCOPE_MEAS_CAP {
+            return false;
         }
+        let cols = { (*st.schema).cols };
+        for v in 0..st.ncols {
+            let k = { sift_f2b_hook_mm_key_leaf(st, v) };
+            if k >= 0
+                && (lf == v || lf == k || lf == i32::from({ (*cols.add(v as usize)).parent }))
+                && sift_f2b_hook_cfg_map_selected(st, c, v)
+            {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
 pub(crate) fn sift_f2b_hook_mm_bind_from(c: &mut CScopeCfgFull, st: &CF2Store, fr: i32) {
     unsafe {

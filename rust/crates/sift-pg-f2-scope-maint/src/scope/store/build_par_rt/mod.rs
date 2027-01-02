@@ -258,14 +258,16 @@ pub(crate) unsafe fn sift_f2s_par_begin(
 }
 impl ScopeOut for ParOutput {
     fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        let out = unsafe { &mut *self.writer };
-        let before = out.raw_len / 8192;
-        Phase::WriteObject.visit();
-        out.append(bytes)?;
-        if before != out.raw_len / 8192 {
-            let _ = unsafe { sift_pg_w6b_mem_used(&mut *self.mem) };
+        unsafe {
+            let out = { &mut *self.writer };
+            let before = out.raw_len / 8192;
+            Phase::WriteObject.visit();
+            out.append(bytes)?;
+            if before != out.raw_len / 8192 {
+                let _ = { sift_pg_w6b_mem_used(&mut *self.mem) };
+            }
+            Ok(())
         }
-        Ok(())
     }
     fn len(&self) -> u64 {
         unsafe { (*self.writer).raw_len }
@@ -626,12 +628,16 @@ fn open_merge_readers<'a>(
     Ok(sources)
 }
 fn close_merge_readers(readers: &mut MergeReaders) {
-    if let Some(mut inputs) = readers.take() {
-        for input in unsafe { inputs.as_mut() } {
-            if input.meta.len > 0 {
-                unsafe { sift_scope_meta_close(&mut input.meta) };
+    unsafe {
+        if let Some(mut inputs) = readers.take() {
+            for input in { inputs.as_mut() } {
+                if input.meta.len > 0 {
+                    {
+                        sift_scope_meta_close(&mut input.meta)
+                    };
+                }
+                input.reader.close();
             }
-            input.reader.close();
         }
     }
 }

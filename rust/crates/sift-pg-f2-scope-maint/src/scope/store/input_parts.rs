@@ -108,29 +108,32 @@ impl InputWriter<'_> {
         (input.has_l0, input.frontier) = (input.has_l0 | has_l0, frontier);
     }
     pub(crate) fn put(&mut self, d: CSiftPartDesc, part_id: u64) -> Result<(), SiftError> {
-        // SAFETY: the input is this writer's.
-        let input = unsafe { self.input.as_mut() };
-        let page = SIFT_PAGE_PAYLOAD as u64;
-        let base = input_slice_accum_part(&mut input.sums, d.part_gen, d.nrows, d.nbytes, d.ngranules, part_id, page);
-        let part = CScopeInputPart { d, part_id, base, _pad: 0 };
-        let at = input.nparts as usize;
-        input.nparts += 1;
-        if let Some(place) = input.local.get_mut(at) {
-            *place = part;
-            return Ok(());
-        }
-        let (input, memory) = (self.input, self.memory);
-        let file = get_or_open(&mut self.file, || {
-            // SAFETY: the context that removes the files when it ends holds the input too.
-            let file = SharedSpill::create_in(
-                unsafe { sift_pg_file_set_start(&mut (*input.as_ptr()).files, sift_pg_base::pg::context(memory)) }?,
-                INPUT_PARTS_FILE,
-            )?;
+        unsafe {
             // SAFETY: the input is this writer's.
-            file.write(record_bytes(unsafe { &input.as_ref().local }))?;
-            Ok(file)
-        })?;
-        file.write(record_bytes(slice::from_ref(&part)))
+            let input = { self.input.as_mut() };
+            let page = SIFT_PAGE_PAYLOAD as u64;
+            let base =
+                input_slice_accum_part(&mut input.sums, d.part_gen, d.nrows, d.nbytes, d.ngranules, part_id, page);
+            let part = CScopeInputPart { d, part_id, base, _pad: 0 };
+            let at = input.nparts as usize;
+            input.nparts += 1;
+            if let Some(place) = input.local.get_mut(at) {
+                *place = part;
+                return Ok(());
+            }
+            let (input, memory) = (self.input, self.memory);
+            let file = get_or_open(&mut self.file, || {
+                // SAFETY: the context that removes the files when it ends holds the input too.
+                let file = SharedSpill::create_in(
+                    { sift_pg_file_set_start(&mut (*input.as_ptr()).files, sift_pg_base::pg::context(memory)) }?,
+                    INPUT_PARTS_FILE,
+                )?;
+                // SAFETY: the input is this writer's.
+                file.write(record_bytes({ &input.as_ref().local }))?;
+                Ok(file)
+            })?;
+            file.write(record_bytes(slice::from_ref(&part)))
+        }
     }
     /// The input, with a file that everyone can open.
     pub(crate) fn finish(self) -> Result<*mut CScopeInput, SiftError> {

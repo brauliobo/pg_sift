@@ -1,7 +1,6 @@
 13	block	collect_live_member_days
 13	block	patch_desc_section
 12	block	read_excl_month_range_stored
-13	block	refresh_run_stream_assembly
 12	block	refresh_try_delta_journal
 9	block	sift_f2b_hook_cow_reader_read
 15	block	sift_scope_absorbed_set_cells
@@ -90,8 +89,7 @@
 6	fn	clip_span
 11	fn	collect_base_part_cb
 22	fn	cow_decode_block
-12	fn	cow_spans_mut
-21	fn	cow_stage_emit_member
+7	fn	cow_spans_mut
 6	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
@@ -142,7 +140,7 @@
 3	fn	member_head
 7	fn	memo_ensure_registered
 10	fn	merge_day_time
-6	fn	merge_excl_into
+7	fn	merge_excl_into
 9	fn	merge_leaf_bounds
 3	fn	mm_clear
 23	fn	mpost_validate_block
@@ -153,7 +151,6 @@
 8	fn	preagg_cond_parse_raw_rs
 2	fn	preagg_part_delta_ok
 8	fn	prior_deletes
-13	fn	probe_pairs
 6	fn	put_hops
 13	fn	put_leaf_ext_counts
 7	fn	query_need_mask
@@ -169,7 +166,7 @@
 4	fn	scope_l2_base
 3	fn	scope_month_of
 6	fn	scope_monthmap_offset
-20	fn	sday_add_leaf_row
+17	fn	sday_add_leaf_row
 3	fn	section_granules
 2	fn	shape
 3	fn	shape_needs_pcontrib
@@ -237,7 +234,7 @@
 10	fn	sift_sday_add_rows
 4	fn	sift_sday_bytes
 13	fn	sift_spm_patched
-20	fn	sift_v3_resolve_local
+18	fn	sift_v3_resolve_local
 6	fn	span_meets
 2	fn	span_month_local
 8	fn	sub_lru_push_head
@@ -249,7 +246,6 @@
 9	fn	try_with_gone
 9	fn	try_with_hot
 3	fn	u32_at
-13	fn	v3_excl_month_range_inner
 10	fn	visit_soa_cb
 5	fn	wire_get_cnt_p2
 7	fn	wire_put_var

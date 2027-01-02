@@ -339,78 +339,89 @@ impl MappedScopeLeaf {
 }
 impl CScopeSlot {
     pub(crate) fn column(&self, p: &CScopeParts, leaf: i32) -> Result<MappedScopeLeaf, sift_host::SiftError> {
-        if !self.map_read.get() {
-            unsafe {
-                let part = self.open_part(p)?;
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-                self.map.set(sift_pg_w5a_build_col_map(p.store(), p.relation(), part.as_ref())?);
-            }
-            self.map_read.set(true);
-        }
-        let Some(map) = self.map.get() else {
-            return Ok(MappedScopeLeaf { physical: leaf, direct: true, missing_null: false });
-        };
-        // SAFETY: the map and its three cur_ncols arrays live in the parts context.
         unsafe {
-            let map = map.as_ref();
-            let i = leaf as usize;
-            let n = usize::from(map.cur_ncols);
-            if i >= n {
-                return Err(sift_host::SiftError::invariant("scope: column outside part map"));
+            if !self.map_read.get() {
+                {
+                    let part = self.open_part(p)?;
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
+                    self.map.set(sift_pg_w5a_build_col_map(p.store(), p.relation(), part.as_ref())?);
+                }
+                self.map_read.set(true);
             }
-            Ok(MappedScopeLeaf {
-                physical: i32::from(opt_slice(map.phys_col, n)[i]),
-                direct: opt_slice(map.mode, n)[i] == crate::f2::scope::common::SIFT_CMAP_DIRECT as i32,
-                missing_null: opt_slice(map.missing_null, n)[i],
-            })
+            let Some(map) = self.map.get() else {
+                return Ok(MappedScopeLeaf { physical: leaf, direct: true, missing_null: false });
+            };
+            // SAFETY: the map and its three cur_ncols arrays live in the parts context.
+            {
+                let map = map.as_ref();
+                let i = leaf as usize;
+                let n = usize::from(map.cur_ncols);
+                if i >= n {
+                    return Err(sift_host::SiftError::invariant("scope: column outside part map"));
+                }
+                Ok(MappedScopeLeaf {
+                    physical: i32::from(opt_slice(map.phys_col, n)[i]),
+                    direct: opt_slice(map.mode, n)[i] == crate::f2::scope::common::SIFT_CMAP_DIRECT as i32,
+                    missing_null: opt_slice(map.missing_null, n)[i],
+                })
+            }
         }
     }
 }
 fn slot_col_zones(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> *mut CSiftZone {
-    let part = { slot_part_open(p_ptr, s) };
-    let cx = if !s.window.is_null() { s.window } else { p_ptr.cx };
-    let part_hdr = unsafe { &(*part).hdr() };
-    let part_ng = part_hdr.ngranules;
-    let ncols = part_hdr.ncols as usize;
-    let zsz = size_of::<CSiftZone>();
-    let len = (if !s.window.is_null() { s.count.get() } else { part_ng } as usize) * zsz;
     unsafe {
-        let p_ptr = p_ptr;
-        crate::pg_result(p_ptr.relation().as_ptr(), || -> Result<(), sift_host::SiftError> {
-            if s.zones.get().is_null() {
-                let mut z = ptr::null_mut();
-                sift_pg_base::guard::call_host(|eb| {
-                    z = sift_host_alloc(cx, ptr::null_mut(), ncols.max(1) * size_of::<*mut CSiftZone>(), 0, true, eb)
+        let part = { slot_part_open(p_ptr, s) };
+        let cx = if !s.window.is_null() { s.window } else { p_ptr.cx };
+        let part_hdr = { &(*part).hdr() };
+        let part_ng = part_hdr.ngranules;
+        let ncols = part_hdr.ncols as usize;
+        let zsz = size_of::<CSiftZone>();
+        let len = (if !s.window.is_null() { s.count.get() } else { part_ng } as usize) * zsz;
+        {
+            let p_ptr = p_ptr;
+            crate::pg_result(p_ptr.relation().as_ptr(), || -> Result<(), sift_host::SiftError> {
+                if s.zones.get().is_null() {
+                    let mut z = ptr::null_mut();
+                    sift_pg_base::guard::call_host(|eb| {
+                        z = sift_host_alloc(
+                            cx,
+                            ptr::null_mut(),
+                            ncols.max(1) * size_of::<*mut CSiftZone>(),
+                            0,
+                            true,
+                            eb,
+                        )
                         .cast::<*mut CSiftZone>();
-                    if z.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-                })?;
-                s.zones.set(z);
-            }
-            if (*s.zones.get().add(phys as usize)).is_null() {
-                let sec = sift_pg_w5a_part_section(&*part, SEC_ZONES);
-                let bytes = (part_ng as usize) * zsz;
-                if sec.is_null() || (*sec).len != (ncols as u64) * (bytes as u64) {
-                    return sift_pg_w5a_corrupt(
-                        p_ptr.relation().as_ptr(),
-                        c"The zones of part are not those of its granules.".as_ptr(),
-                    );
+                        if z.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
+                    })?;
+                    s.zones.set(z);
                 }
-                let mut zp = ptr::null_mut();
-                sift_pg_base::guard::call_host(|eb| {
-                    zp = sift_host_alloc(cx, ptr::null_mut(), len.max(1), 0, false, eb).cast::<CSiftZone>();
-                    if zp.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-                })?;
-                #[cfg(feature = "testing")]
-                if let Some(scan) = s.scan.cast::<crate::scope::store::types::CScopeCursor>().as_mut() {
-                    scan.zone_bytes += len as u64;
+                if (*s.zones.get().add(phys as usize)).is_null() {
+                    let sec = sift_pg_w5a_part_section(&*part, SEC_ZONES);
+                    let bytes = (part_ng as usize) * zsz;
+                    if sec.is_null() || (*sec).len != (ncols as u64) * (bytes as u64) {
+                        return sift_pg_w5a_corrupt(
+                            p_ptr.relation().as_ptr(),
+                            c"The zones of part are not those of its granules.".as_ptr(),
+                        );
+                    }
+                    let mut zp = ptr::null_mut();
+                    sift_pg_base::guard::call_host(|eb| {
+                        zp = sift_host_alloc(cx, ptr::null_mut(), len.max(1), 0, false, eb).cast::<CSiftZone>();
+                        if zp.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
+                    })?;
+                    #[cfg(feature = "testing")]
+                    if let Some(scan) = s.scan.cast::<crate::scope::store::types::CScopeCursor>().as_mut() {
+                        scan.zone_bytes += len as u64;
+                    }
+                    *s.zones.get().add(phys as usize) = zp;
+                    let off = (phys as u64) * (bytes as u64) + u64::from(s.first.get()) * (zsz as u64);
+                    sift_pg_part_read_sec_bytes(p_ptr.base_relation(), part, sec, off, len as u64, zp.cast())?;
                 }
-                *s.zones.get().add(phys as usize) = zp;
-                let off = (phys as u64) * (bytes as u64) + u64::from(s.first.get()) * (zsz as u64);
-                sift_pg_part_read_sec_bytes(p_ptr.base_relation(), part, sec, off, len as u64, zp.cast())?;
-            }
-            Ok(())
-        });
-        *s.zones.get().add(phys as usize)
+                Ok(())
+            });
+            *s.zones.get().add(phys as usize)
+        }
     }
 }
 fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, mn: bool, g: u32) -> CSiftZone {

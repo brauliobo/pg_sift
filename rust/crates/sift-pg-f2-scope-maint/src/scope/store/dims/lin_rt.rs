@@ -164,90 +164,94 @@ pub(crate) fn dims_hold(
     cfg: &CScopeCfgFull,
     spec: &CScopeBuildSpec,
 ) -> Result<bool, sift_host::SiftError> {
-    let p = p_ptr;
-    let st = p.f2_store();
-    let cols = unsafe { (*st.schema).cols };
-    let mut ok = true;
-    for d in 0..usize::from(spec.shape.ndims) {
-        if !ok {
-            break;
-        }
-        let desc = &spec.dim_desc[d];
-        let lf = i32::from(desc.leaf);
-        if lf < 0 || lf >= st.ncols || lf == cfg.member_leaf || lf == cfg.time_leaf || lf == p.excl_leaf {
-            ok = false;
-            break;
-        }
-        let col = unsafe { &*cols.add(lf as usize) };
-        let rs = match desc.kind {
-            SIFT_SDIM_INT => sift_pg_dims_hold_leaf(p_ptr, lf, 0, &mut ok),
-            SIFT_SDIM_DICT => {
-                let kind = if col.path.is_null() || unsafe { *col.path == 0 } { 0 } else { 1 };
-                sift_pg_dims_hold_leaf(p_ptr, lf, kind, &mut ok)
+    unsafe {
+        let p = p_ptr;
+        let st = p.f2_store();
+        let cols = { (*st.schema).cols };
+        let mut ok = true;
+        for d in 0..usize::from(spec.shape.ndims) {
+            if !ok {
+                break;
             }
-            SIFT_SDIM_KEY_EXISTS => sift_pg_dims_hold_leaf(p_ptr, lf, 2, &mut ok),
-            SIFT_SDIM_ARR_FLAGS => {
-                if col.parent < 0 {
-                    ok = false;
-                    Ok(())
-                } else {
-                    let s1 = { sift_pg_dims_hold_leaf(p_ptr, i32::from(col.parent), 1, &mut ok) };
-                    if s1.is_ok() && ok { sift_pg_dims_hold_leaf(p_ptr, lf, 1, &mut ok) } else { s1 }
+            let desc = &spec.dim_desc[d];
+            let lf = i32::from(desc.leaf);
+            if lf < 0 || lf >= st.ncols || lf == cfg.member_leaf || lf == cfg.time_leaf || lf == p.excl_leaf {
+                ok = false;
+                break;
+            }
+            let col = { &*cols.add(lf as usize) };
+            let rs = match desc.kind {
+                SIFT_SDIM_INT => sift_pg_dims_hold_leaf(p_ptr, lf, 0, &mut ok),
+                SIFT_SDIM_DICT => {
+                    let kind = if col.path.is_null() || { *col.path == 0 } { 0 } else { 1 };
+                    sift_pg_dims_hold_leaf(p_ptr, lf, kind, &mut ok)
                 }
-            }
-            _ => Ok(()),
-        };
-        rs?;
+                SIFT_SDIM_KEY_EXISTS => sift_pg_dims_hold_leaf(p_ptr, lf, 2, &mut ok),
+                SIFT_SDIM_ARR_FLAGS => {
+                    if col.parent < 0 {
+                        ok = false;
+                        Ok(())
+                    } else {
+                        let s1 = { sift_pg_dims_hold_leaf(p_ptr, i32::from(col.parent), 1, &mut ok) };
+                        if s1.is_ok() && ok { sift_pg_dims_hold_leaf(p_ptr, lf, 1, &mut ok) } else { s1 }
+                    }
+                }
+                _ => Ok(()),
+            };
+            rs?;
+        }
+        Ok(ok)
     }
-    Ok(ok)
 }
 pub(crate) fn dims_layout(
     st: &CF2Store,
     meta: &SiftScopeMetaC,
     out: &mut CSiftF2ScopeLayout,
 ) -> Result<(), sift_host::SiftError> {
-    out.ndims = 0;
-    out.nrollups = 0;
-    if meta.ndims_meta == 0 {
-        return Ok(());
-    }
-    let cols = unsafe { (*st.schema).cols };
-    let n = usize::from(meta.ndims_meta).min(SIFT_SCOPE_LAYOUT_DIMS);
-    let mut ok = true;
-    for d in 0..n {
-        let desc = &meta.dim_desc[d];
-        let lf = i32::from(desc.leaf);
-        if lf < 0 || lf >= st.ncols {
-            ok = false;
-            break;
+    unsafe {
+        out.ndims = 0;
+        out.nrollups = 0;
+        if meta.ndims_meta == 0 {
+            return Ok(());
         }
-        let col = unsafe { &*cols.add(lf as usize) };
-        let ld = &mut out.dims[d];
-        ld.col = i32::from(col.attno);
-        ld.path = if (!col.path.is_null() && unsafe { *col.path != 0 }) || col.parent >= 0 { lf + 1 } else { 0 };
-        ld.kind = desc.kind;
-        ld.nflags = 0;
-        ld.flags = [[0; SIFT_SCOPE_LAYOUT_FLAG_LEN]; SIFT_SCOPE_LAYOUT_FLAGS];
-        if desc.kind == SIFT_SDIM_ARR_FLAGS {
-            let nf = usize::from(desc.nflag_codes).min(SIFT_SCOPE_LAYOUT_FLAGS);
-            for b in 0..nf {
-                let flag = sift_rs_f2a_scope_dict_get(meta, desc.flag_codes[b])?;
-                ld.nflags = (b + 1) as u8;
-                if let Some(flag) = flag.filter(|f| f.len() < SIFT_SCOPE_LAYOUT_FLAG_LEN) {
-                    ld.flags[b][..flag.len()].copy_from_slice(&flag);
-                    ld.flags[b][flag.len()] = 0;
+        let cols = { (*st.schema).cols };
+        let n = usize::from(meta.ndims_meta).min(SIFT_SCOPE_LAYOUT_DIMS);
+        let mut ok = true;
+        for d in 0..n {
+            let desc = &meta.dim_desc[d];
+            let lf = i32::from(desc.leaf);
+            if lf < 0 || lf >= st.ncols {
+                ok = false;
+                break;
+            }
+            let col = { &*cols.add(lf as usize) };
+            let ld = &mut out.dims[d];
+            ld.col = i32::from(col.attno);
+            ld.path = if (!col.path.is_null() && { *col.path != 0 }) || col.parent >= 0 { lf + 1 } else { 0 };
+            ld.kind = desc.kind;
+            ld.nflags = 0;
+            ld.flags = [[0; SIFT_SCOPE_LAYOUT_FLAG_LEN]; SIFT_SCOPE_LAYOUT_FLAGS];
+            if desc.kind == SIFT_SDIM_ARR_FLAGS {
+                let nf = usize::from(desc.nflag_codes).min(SIFT_SCOPE_LAYOUT_FLAGS);
+                for b in 0..nf {
+                    let flag = sift_rs_f2a_scope_dict_get(meta, desc.flag_codes[b])?;
+                    ld.nflags = (b + 1) as u8;
+                    if let Some(flag) = flag.filter(|f| f.len() < SIFT_SCOPE_LAYOUT_FLAG_LEN) {
+                        ld.flags[b][..flag.len()].copy_from_slice(&flag);
+                        ld.flags[b][flag.len()] = 0;
+                    }
                 }
             }
         }
-    }
-    if ok {
-        out.ndims = n as i32;
-        let nr = usize::from(meta.nrollups_meta).min(SIFT_SCOPE_LAYOUT_ROLLUPS);
-        out.nrollups = nr as i32;
-        for r in 0..nr {
-            out.rollups[r].nd = meta.rollup_def[r].nd;
-            out.rollups[r].dim.copy_from_slice(&meta.rollup_def[r].dim[..3]);
+        if ok {
+            out.ndims = n as i32;
+            let nr = usize::from(meta.nrollups_meta).min(SIFT_SCOPE_LAYOUT_ROLLUPS);
+            out.nrollups = nr as i32;
+            for r in 0..nr {
+                out.rollups[r].nd = meta.rollup_def[r].nd;
+                out.rollups[r].dim.copy_from_slice(&meta.rollup_def[r].dim[..3]);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }

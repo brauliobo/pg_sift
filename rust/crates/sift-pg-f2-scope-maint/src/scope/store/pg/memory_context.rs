@@ -345,9 +345,11 @@ pub(crate) fn sift_pg_bridge_pin_rel(
         st
     })
 }
-sift_pg_base::pg_plain_fns! {
+super::pg_safe_fns! {
     pub(crate) sift_pg_w6b_vacuum_delay_point() -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| access::sift_f2s_pg_vacuum_delay_point(err));
     pub(crate) sift_pg_w6b_pace_pay() -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| access::sift_f2s_pg_f2_pace_pay(err));
+}
+sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6a_bridge_shm(create: bool, payload_bytes: usize, payload_out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| access::sift_f2s_pg_maxalign(u64::from(create), payload_bytes as u64, payload_out, err));
 }
 pub(crate) fn sift_pg_w4_scope_am_options<O>(rel: &HostRel, out: &mut O) -> Result<(), sift_host::SiftError> {

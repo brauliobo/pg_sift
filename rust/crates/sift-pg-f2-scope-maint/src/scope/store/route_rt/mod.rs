@@ -102,8 +102,8 @@ sift_pg_base::pg_backend_local! {
     static ROUTE_CACHE: RefCell<Option<RouteCacheState>> = const { RefCell::new(None) };
 }
 pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
-    let slot = unsafe { &mut *s.cast::<RouteMetaSlot>() };
     unsafe {
+        let slot = { &mut *s.cast::<RouteMetaSlot>() };
         if !slot.pck2_owner.is_null() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(slot.pck2_owner);
         }

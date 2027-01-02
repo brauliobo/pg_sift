@@ -33,22 +33,24 @@ struct CScopeReloptions {
 const _: () = assert!(core::mem::offset_of!(CScopeReloptions, list_lookup) == 68);
 
 fn scope_list_lookup_opt(scope_rel: Option<&sift_abi::HostRel>, base_rel: Option<&sift_abi::HostRel>) -> *const c_char {
-    if scope_rel.is_none()
-        || scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
-            == base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
-    {
-        return ptr::null();
+    unsafe {
+        if scope_rel.is_none()
+            || scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
+                == base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
+        {
+            return ptr::null();
+        }
+        let opts = { pg_relation_options(scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) }
+            .cast::<CScopeReloptions>();
+        if opts.is_null() {
+            return ptr::null();
+        }
+        let off = { (*opts).list_lookup };
+        if off <= 0 {
+            return ptr::null();
+        }
+        opts.cast::<c_char>().add(off as usize)
     }
-    let opts = unsafe { pg_relation_options(scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) }
-        .cast::<CScopeReloptions>();
-    if opts.is_null() {
-        return ptr::null();
-    }
-    let off = unsafe { (*opts).list_lookup };
-    if off <= 0 {
-        return ptr::null();
-    }
-    unsafe { opts.cast::<c_char>().add(off as usize) }
 }
 
 pub(crate) struct SlcLookupState {

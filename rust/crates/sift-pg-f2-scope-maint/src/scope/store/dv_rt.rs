@@ -171,7 +171,7 @@ pub(crate) fn slot_dirty(
         return Ok(false);
     }
     let mut dirty = false;
-    unsafe { sift_pg_over_slot_excl(p, s, &mut dirty)? };
+    sift_pg_over_slot_excl(p, s, &mut dirty)?;
     Ok(dirty)
 }
 /// Forgets the deleted rows read before, and names the granules to read them from.

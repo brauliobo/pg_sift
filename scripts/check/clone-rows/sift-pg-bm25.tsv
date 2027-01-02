@@ -60,7 +60,6 @@
 6	fn	range
 2	fn	rank_note_stream
 6	fn	seg_bad_format_err
-6	fn	seg_corrupt_msg
 5	fn	seg_live_of
 10	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs

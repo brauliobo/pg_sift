@@ -32,30 +32,32 @@ fn input_add(
     d: &CSiftPartDesc,
     part_id: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut d = *d;
-    Phase::InputAdd.visit();
-    if d.ngranules == 0 {
-        unsafe {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
-            let st = sift_pg_part_open_desc(scan.rel.as_ref(), &d, part_id as u32)
-                .map(|pt| d.ngranules = pt.as_ref().hdr().ngranules);
-            drop(_mcxt);
-            sift_pg_base::pg::mcxt::pg_mcxt_reset((scan.cx).cast());
-            st?;
-        }
+    unsafe {
+        let mut d = *d;
+        Phase::InputAdd.visit();
         if d.ngranules == 0 {
-            return Ok(());
+            {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
+                let st = sift_pg_part_open_desc(scan.rel.as_ref(), &d, part_id as u32)
+                    .map(|pt| d.ngranules = pt.as_ref().hdr().ngranules);
+                drop(_mcxt);
+                sift_pg_base::pg::mcxt::pg_mcxt_reset((scan.cx).cast());
+                st?;
+            }
+            if d.ngranules == 0 {
+                return Ok(());
+            }
         }
+        if out.nparts() == u32::MAX || d.ngranules > u32::MAX - out.sums.granules {
+            return {
+                sift_pg_limit_exceeded_err(
+                    c"too many granules for a scope summary".as_ptr(),
+                    c"A scope summary can address at most 4294967295 granules.".as_ptr(),
+                )
+            };
+        }
+        out.put(d, part_id)
     }
-    if out.nparts() == u32::MAX || d.ngranules > u32::MAX - out.sums.granules {
-        return unsafe {
-            sift_pg_limit_exceeded_err(
-                c"too many granules for a scope summary".as_ptr(),
-                c"A scope summary can address at most 4294967295 granules.".as_ptr(),
-            )
-        };
-    }
-    out.put(d, part_id)
 }
 fn capture_entry(
     scan: &mut CScopeCursor,
@@ -189,17 +191,19 @@ impl CScopeCursor {
         };
     }
     fn release_part(&mut self) -> Result<(), sift_host::SiftError> {
-        if self.part.is_null() {
-            return Ok(());
+        unsafe {
+            if self.part.is_null() {
+                return Ok(());
+            }
+            #[cfg(feature = "testing")]
+            {
+                let used = { sift_pg_mcxt_allocated(self.cx) } as usize;
+                self.peak = self.peak.max(used);
+            }
+            let result = { sift_pg_base::pg::mcxt::host_mcxt_reset(self.cx) };
+            self.part = ptr::null_mut();
+            result
         }
-        #[cfg(feature = "testing")]
-        {
-            let used = unsafe { sift_pg_mcxt_allocated(self.cx) } as usize;
-            self.peak = self.peak.max(used);
-        }
-        let result = unsafe { sift_pg_base::pg::mcxt::host_mcxt_reset(self.cx) };
-        self.part = ptr::null_mut();
-        result
     }
     pub(crate) fn close(&mut self) -> Result<(), sift_host::SiftError> {
         {

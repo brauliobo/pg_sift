@@ -144,37 +144,39 @@ impl<'a> ScopeRead<'a, '_> {
     }
     /// Opens the summary as it is: the caller checked that it can be read. The scope takes the summary over.
     pub(crate) fn open(&mut self) -> Result<Option<OpenScope<'a>>, SiftError> {
-        let store = self.store()?;
-        loop {
-            // SAFETY: the relations of the read are open and its snapshot is live.
-            let stale = unsafe {
-                let mut opener = Opener::new(self, &mut *store)?;
-                match opener.run()? {
-                    Opened::Served => {
-                        let scope = opener.sc;
-                        scope.heap = opener.heap.into_raw();
-                        return Ok(Some(OpenScope::from_served(scope, self.summary.take())));
+        unsafe {
+            let store = self.store()?;
+            loop {
+                // SAFETY: the relations of the read are open and its snapshot is live.
+                let stale = {
+                    let mut opener = Opener::new(self, &mut *store)?;
+                    match opener.run()? {
+                        Opened::Served => {
+                            let scope = opener.sc;
+                            scope.heap = opener.heap.into_raw();
+                            return Ok(Some(OpenScope::from_served(scope, self.summary.take())));
+                        }
+                        Opened::Refused(why) => {
+                            note_fallback(why);
+                            opener.abandon()?;
+                            return Ok(None);
+                        }
+                        Opened::Retry => {
+                            opener.abandon()?;
+                            self.request.retried = true;
+                            continue;
+                        }
+                        Opened::Stale(stale) => stale,
                     }
-                    Opened::Refused(why) => {
-                        note_fallback(why);
-                        opener.abandon()?;
-                        return Ok(None);
-                    }
-                    Opened::Retry => {
-                        opener.abandon()?;
-                        self.request.retried = true;
-                        continue;
-                    }
-                    Opened::Stale(stale) => stale,
-                }
-            };
-            let (state, missing) = match stale {
-                Stale::Schema => (3, 0),
-                Stale::Replaced(part_gen) => (4, part_gen),
-                Stale::NullFilter => (5, 0),
-            };
-            // SAFETY: the relation is open.
-            unsafe { sift_pg_w5b_open_stale_err(self.base.as_ptr(), self.ord, state, missing) }?;
+                };
+                let (state, missing) = match stale {
+                    Stale::Schema => (3, 0),
+                    Stale::Replaced(part_gen) => (4, part_gen),
+                    Stale::NullFilter => (5, 0),
+                };
+                // SAFETY: the relation is open.
+                { sift_pg_w5b_open_stale_err(self.base.as_ptr(), self.ord, state, missing) }?;
+            }
         }
     }
 }

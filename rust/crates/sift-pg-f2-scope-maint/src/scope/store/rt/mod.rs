@@ -91,29 +91,29 @@ pub(crate) fn sift_pg_w6b_note_fallback_reason(reason: &CStr) {
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_dirty(nkeys: u32, nmembers: u32) {
-    unsafe { record_dirty_members(u64::from(nkeys), u64::from(nmembers)) };
+    record_dirty_members(u64::from(nkeys), u64::from(nmembers));
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
 pub(crate) fn sift_pg_w6b_note_rebuilt_parts(n: u64) {
-    unsafe { record_rebuilt_partitions(n) };
+    record_rebuilt_partitions(n);
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
 pub(crate) fn sift_pg_w6b_note_folded_rows(n: u64) {
-    unsafe { record_folded_rows(n) };
+    record_folded_rows(n);
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_granule_visits(n: u64) {
-    unsafe { record_granule_visits(n) };
+    record_granule_visits(n);
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_par_workers(n: i32) {
-    unsafe { record_parallel_workers(n as u64) };
+    record_parallel_workers(n as u64);
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_clear_internal_rebuild_reason() {
-    unsafe { clear_rebuild_reason() };
+    clear_rebuild_reason();
 }
 #[inline]
 pub(crate) fn sift_pg_w6a_note_full_build(kind: &CStr, rebuilt_parts: u64) {
@@ -164,10 +164,14 @@ pub(crate) fn parts_allow_part_align(parts: &[SiftScopePartMapEntryC], part_ids:
 }
 #[inline]
 pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
-    if let Some(probe) = unsafe { pm.probe.cast::<SiftScopePairProbeC>().as_ref() }
-        && let Some(close) = probe.close
-    {
-        unsafe { close(probe.arg) };
+    unsafe {
+        if let Some(probe) = { pm.probe.cast::<SiftScopePairProbeC>().as_ref() }
+            && let Some(close) = probe.close
+        {
+            {
+                close(probe.arg)
+            };
+        }
     }
 }
 /* ---- Direct Rust wrappers replacing redundant C trampolines ---- */

@@ -187,15 +187,20 @@ pub(crate) fn compute_sub_key(
     stream: u32,
     sub: u32,
 ) -> CScopeHotSubKey {
-    let mut key = CScopeHotSubKey { locator: r.locator, pad: 0, chunk_gen: part_gen, stream_id: stream, sub_idx: sub };
-    if (off & crate::scope::store::SIFT_SCOPE_EXTENT_BIT) != 0 {
-        let slot = ((off & !crate::scope::store::SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
-        if slot < r.nextents && !r.extents.is_null() {
-            let ext = unsafe { *r.extents.add(slot as usize) };
-            key.chunk_gen = ext.chunk_gen;
+    unsafe {
+        let mut key =
+            CScopeHotSubKey { locator: r.locator, pad: 0, chunk_gen: part_gen, stream_id: stream, sub_idx: sub };
+        if (off & crate::scope::store::SIFT_SCOPE_EXTENT_BIT) != 0 {
+            let slot = ((off & !crate::scope::store::SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
+            if slot < r.nextents && !r.extents.is_null() {
+                let ext = { *r.extents.add(slot as usize) };
+                key.chunk_gen = ext.chunk_gen;
+            }
+        } else if !r.cow.is_null() {
+            {
+                crate::scope::store::chunk::cow::sift_scope_cow_key(r.cow.as_ref(), off, len, Some(&mut key))
+            };
         }
-    } else if !r.cow.is_null() {
-        unsafe { crate::scope::store::chunk::cow::sift_scope_cow_key(r.cow.as_ref(), off, len, Some(&mut key)) };
+        key
     }
-    key
 }

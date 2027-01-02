@@ -101,35 +101,37 @@ pub(crate) fn absorbed_rows<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &
 }
 
 fn add_hit(h: &mut CSiftScopeRowHits, member: i64, g: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    Phase::AddHit.visit();
-    if h.n == h.cap {
-        let new_cap = (h.cap * 2).max(16);
-        let bytes = (new_cap as usize) * size_of::<CSiftScopeRowHit>();
-        let np = if h.v.is_null() {
-            unsafe { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) }
-        } else {
-            unsafe { sift_host_realloc(h.v.cast(), ptr::null_mut(), bytes, err) }
-        };
-        if np.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        h.v = np.cast();
-        h.cap = new_cap;
-    }
     unsafe {
+        Phase::AddHit.visit();
+        if h.n == h.cap {
+            let new_cap = (h.cap * 2).max(16);
+            let bytes = (new_cap as usize) * size_of::<CSiftScopeRowHit>();
+            let np = if h.v.is_null() {
+                crate::f2::scope::store::common::host_alloc_cur(bytes, false, err)
+            } else {
+                sift_host_realloc(h.v.cast(), ptr::null_mut(), bytes, err)
+            };
+            if np.is_null() {
+                return SiftStatus::ErrOom;
+            }
+            h.v = np.cast();
+            h.cap = new_cap;
+        }
         *h.v.add(h.n as usize) = CSiftScopeRowHit { member, granule: g, pad: 0 };
+        h.n += 1;
+        SiftStatus::Ok
     }
-    h.n += 1;
-    SiftStatus::Ok
 }
 
 unsafe fn kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool {
-    let d = unsafe { &*arg.cast::<CSiftF2PartDiff>() };
-    if d.nretired == 0 || d.retired.is_null() {
-        return true;
+    unsafe {
+        let d = { &*arg.cast::<CSiftF2PartDiff>() };
+        if d.nretired == 0 || d.retired.is_null() {
+            return true;
+        }
+        let sl = { sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) };
+        sl.binary_search(&gen_id).is_err()
     }
-    let sl = unsafe { sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) };
-    sl.binary_search(&gen_id).is_err()
 }
 
 pub(crate) unsafe fn sift_f2b_hook_absorb_run(
@@ -243,36 +245,40 @@ pub(crate) fn sift_f2b_hook_moved_run(
     mut sorted: Vec<u64>,
     hits_ptr: &mut CSiftScopeRowHits,
 ) -> Result<(), sift_host::SiftError> {
-    Phase::Moved.visit();
-    let (p, hits) = (p_ptr, hits_ptr);
-    sorted.sort_unstable();
-    sorted.dedup();
-    let mut at = vec![0u16; SIFT_GRANULE_ROWS];
-    for run in sorted.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
-        let g = (run[0] >> 16) as u32;
-        if g < s.phys_first || g >= s.phys_first + s.ng {
-            continue;
+    unsafe {
+        Phase::Moved.visit();
+        let (p, hits) = (p_ptr, hits_ptr);
+        sorted.sort_unstable();
+        sorted.dedup();
+        let mut at = vec![0u16; SIFT_GRANULE_ROWS];
+        for run in sorted.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+            let g = (run[0] >> 16) as u32;
+            if g < s.phys_first || g >= s.phys_first + s.ng {
+                continue;
+            }
+            let k = run.len();
+            for (dst, &val) in at[..k].iter_mut().zip(run) {
+                *dst = val as u16;
+            }
+            // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
+            {
+                decode_and_add_hits(&*p_ptr, s, g, &at[..k as usize], hits)?
+            };
+            if p.moved.get().is_null() {
+                let pcx = p_ptr.cx;
+                let mut mv = ptr::null_mut();
+                sift_pg_base::guard::call_host(|err| {
+                    mv = sift_host_alloc(pcx, ptr::null_mut(), size_of::<SiftScopeAbsorbedC>(), 0, true, err);
+                    if mv.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
+                })?;
+                p.moved.set(mv.cast());
+            }
+            {
+                sift_scope_absorbed_add(p.moved.get().cast(), s.part_gen, g, &at[..(k as u32) as usize], k as u32)
+            };
         }
-        let k = run.len();
-        for (dst, &val) in at[..k].iter_mut().zip(run) {
-            *dst = val as u16;
-        }
-        // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
-        {
-            decode_and_add_hits(&*p_ptr, s, g, &at[..k as usize], hits)?
-        };
-        if p.moved.get().is_null() {
-            let pcx = p_ptr.cx;
-            let mut mv = ptr::null_mut();
-            sift_pg_base::guard::call_host(|err| unsafe {
-                mv = sift_host_alloc(pcx, ptr::null_mut(), size_of::<SiftScopeAbsorbedC>(), 0, true, err);
-                if mv.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-            })?;
-            p.moved.set(mv.cast());
-        }
-        unsafe { sift_scope_absorbed_add(p.moved.get().cast(), s.part_gen, g, &at[..(k as u32) as usize], k as u32) };
+        Ok(())
     }
-    Ok(())
 }
 
 impl super::structs::CScopeParts {
@@ -302,15 +308,15 @@ fn decode_and_add_hits(
     rows: &[u16],
     hits: &mut CSiftScopeRowHits,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
-    let mut r = SiftScopeRowsFullC::default();
-    sift_pg_decode_rows_abs(p_ptr, s, g, rows, &mut r)?;
-    for k in 0..(r.n as usize) {
-        if r.member_null.is_null() || unsafe { *r.member_null.add(k) } == 0 {
-            crate::call_host_ptr(|err| unsafe {
-                add_hit(hits, *r.member.add(k), s.base + (g - s.phys_first), &mut *err)
-            })?;
+    unsafe {
+        // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
+        let mut r = SiftScopeRowsFullC::default();
+        sift_pg_decode_rows_abs(p_ptr, s, g, rows, &mut r)?;
+        for k in 0..(r.n as usize) {
+            if r.member_null.is_null() || { *r.member_null.add(k) } == 0 {
+                crate::call_host_ptr(|err| add_hit(hits, *r.member.add(k), s.base + (g - s.phys_first), &mut *err))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }

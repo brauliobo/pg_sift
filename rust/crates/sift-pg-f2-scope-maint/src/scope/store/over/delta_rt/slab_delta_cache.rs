@@ -378,26 +378,28 @@ pub(crate) fn live_key(
     unfiltered_excl: bool,
     distinct: bool,
 ) -> CSiftLiveCubeKey {
-    let p = p_ptr;
-    let sc = p.cfg();
-    let loc = p.relation().locator();
-    CSiftLiveCubeKey {
-        locator: loc,
-        summary: sc.summary,
-        relhash: unsafe { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) },
-        has_relhash: true,
-        pad0: [0; 3],
-        meta_gen: p.pair_gen,
-        dv_sig: p_ptr.live_dv_sig.get(),
-        ord: sc.ord,
-        excl_leaf: p.excl_leaf,
-        unfiltered_excl,
-        distinct,
-        pad1: [0; 6],
-        scope_key,
-        month_id: month,
-        pad2: 0,
-        need: unsafe { *(&raw const p.need).cast() },
+    unsafe {
+        let p = p_ptr;
+        let sc = p.cfg();
+        let loc = p.relation().locator();
+        CSiftLiveCubeKey {
+            locator: loc,
+            summary: sc.summary,
+            relhash: { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) },
+            has_relhash: true,
+            pad0: [0; 3],
+            meta_gen: p.pair_gen,
+            dv_sig: p_ptr.live_dv_sig.get(),
+            ord: sc.ord,
+            excl_leaf: p.excl_leaf,
+            unfiltered_excl,
+            distinct,
+            pad1: [0; 6],
+            scope_key,
+            month_id: month,
+            pad2: 0,
+            need: { *(&raw const p.need).cast() },
+        }
     }
 }
 pub(crate) fn sift_f2s_live_cube_lookup(

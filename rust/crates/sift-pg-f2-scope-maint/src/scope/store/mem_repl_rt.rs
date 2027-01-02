@@ -86,19 +86,21 @@ pub(crate) fn sift_f2b_hook_mem_open_init(
     oid: &mut u32,
     ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    *ok = false;
-    let sc = sc_ptr;
-    if let Some(st) = store {
-        let col = unsafe { (*st.schema).cols.add(sc.member_leaf as usize) };
-        if !unsafe { sift_f2b_hook_mem_leaf(&*col) } {
-            return Ok(());
+    unsafe {
+        *ok = false;
+        let sc = sc_ptr;
+        if let Some(st) = store {
+            let col = { (*st.schema).cols.add(sc.member_leaf as usize) };
+            if !{ sift_f2b_hook_mem_leaf(&*col) } {
+                return Ok(());
+            }
         }
+        let rs = { sift_pg_mem_open_rel(heap.as_ptr(), index.as_ptr(), sc.spec.cast(), write, map, oid) };
+        if rs.is_ok() {
+            *ok = true;
+        }
+        rs
     }
-    let rs = unsafe { sift_pg_mem_open_rel(heap.as_ptr(), index.as_ptr(), sc.spec.cast(), write, map, oid) };
-    if rs.is_ok() {
-        *ok = true;
-    }
-    rs
 }
 pub(crate) fn sift_f2b_hook_mem_slab_cell(
     sc_ptr: &CScopeCfgFull,
@@ -110,10 +112,10 @@ pub(crate) fn sift_f2b_hook_mem_slab_cell(
     sl: &mut u32,
     mem: &mut *mut CSiftF2Mem,
 ) {
-    let (sc, rb) = (&*sc_ptr, &*rb_ptr);
-    let ml = sc.member_leaf as usize;
-    let is_null = unsafe { *(*rb.isnull.add(ml)).add(r as usize) };
     unsafe {
+        let (sc, rb) = (&*sc_ptr, &*rb_ptr);
+        let ml = sc.member_leaf as usize;
+        let is_null = { *(*rb.isnull.add(ml)).add(r as usize) };
         *nl = is_null;
         *mem = sc.mem.cast();
         *iv = 0;

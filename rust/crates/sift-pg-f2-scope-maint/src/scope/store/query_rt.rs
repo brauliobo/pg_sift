@@ -115,13 +115,15 @@ impl CScopeParts {
         slot: &'a Cell<Option<NonNull<CMapDispatch>>>,
         init: impl FnOnce(&CMapDispatch),
     ) -> Result<&'a CMapDispatch, sift_host::SiftError> {
-        if let Some(cached) = slot.get() {
-            return Ok(unsafe { cached.as_ref() });
+        unsafe {
+            if let Some(cached) = slot.get() {
+                return Ok({ cached.as_ref() });
+            }
+            let dispatch = { sift_pg_base::pg::context(self.cx) }.alloc(CMapDispatch::empty())?;
+            init(dispatch);
+            slot.set(Some(NonNull::from(&*dispatch)));
+            Ok(dispatch)
         }
-        let dispatch = unsafe { sift_pg_base::pg::context(self.cx) }.alloc(CMapDispatch::empty())?;
-        init(dispatch);
-        slot.set(Some(NonNull::from(&*dispatch)));
-        Ok(dispatch)
     }
     pub(super) fn map_strings(&self) -> Result<&CMapDispatch, sift_host::SiftError> {
         {

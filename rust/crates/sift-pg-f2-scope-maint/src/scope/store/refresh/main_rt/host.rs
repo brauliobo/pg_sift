@@ -200,31 +200,35 @@ impl RefreshHost for Refresh<'_> {
         }
     }
     fn diff_checkpoint(&mut self) -> Result<CheckpointDiff, SiftError> {
-        let steps = self.rebuild_steps();
-        let (input, owner, ord) = (&self.input, self.owner, self.cfg.ord);
-        let outcome = unsafe {
-            pg_try_copy(|| {
-                checkpoint_pairs(
-                    &*owner,
-                    &*input.heap,
-                    Some(&*ptr::from_ref(input.store).cast()),
-                    &mut self.cfg,
-                    &*input.snap,
-                    self.old,
-                    &self.budget,
-                    self.diff.kept_rows + self.diff.added_rows,
-                    steps,
-                    &mut self.changed,
-                    &mut self.edits,
-                )
-            })??
-        };
-        if matches!(outcome, CheckpointDiff::Failed(_)) {
-            unsafe { pg_try_copy(|| clear_range_resume(&*owner, ord))? };
-        } else {
-            self.note_changed();
+        unsafe {
+            let steps = self.rebuild_steps();
+            let (input, owner, ord) = (&self.input, self.owner, self.cfg.ord);
+            let outcome = {
+                pg_try_copy(|| {
+                    checkpoint_pairs(
+                        &*owner,
+                        &*input.heap,
+                        Some(&*ptr::from_ref(input.store).cast()),
+                        &mut self.cfg,
+                        &*input.snap,
+                        self.old,
+                        &self.budget,
+                        self.diff.kept_rows + self.diff.added_rows,
+                        steps,
+                        &mut self.changed,
+                        &mut self.edits,
+                    )
+                })??
+            };
+            if matches!(outcome, CheckpointDiff::Failed(_)) {
+                {
+                    pg_try_copy(|| clear_range_resume(&*owner, ord))?
+                };
+            } else {
+                self.note_changed();
+            }
+            Ok(outcome)
         }
-        Ok(outcome)
     }
     fn take_stamps(&mut self) -> Result<Stamps, SiftError> {
         let (n, mut why) = (self.njournals, 0);
@@ -249,35 +253,37 @@ impl RefreshHost for Refresh<'_> {
         pg_try_copy(|| self.input.restamp(self.cfg.ord, self.old, &self.stamps, &mut self.budget, self.out_ref))
     }
     fn hand_off(&mut self, restamped: bool) -> Result<bool, SiftError> {
-        let (rel, input) = (self.rel(), &mut self.input);
-        // SAFETY: the open summary outlives this copy.
-        let mut old = unsafe { self.old.alias() };
-        if restamped {
-            let n = self.njournals;
-            for (to, from) in old.hdr.stamps.iter_mut().zip(&self.stamps).take(n) {
-                to[..16].copy_from_slice(from);
+        unsafe {
+            let (rel, input) = (self.rel(), &mut self.input);
+            // SAFETY: the open summary outlives this copy.
+            let mut old = { self.old.alias() };
+            if restamped {
+                let n = self.njournals;
+                for (to, from) in old.hdr.stamps.iter_mut().zip(&self.stamps).take(n) {
+                    to[..16].copy_from_slice(from);
+                }
             }
+            // SAFETY: the relations are open; `old` borrows what the open summary holds.
+            let done = {
+                pg_try_copy(|| {
+                    let read_bloom =
+                        sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), input.store, &self.cfg, None);
+                    sift_f2s_lineage_try_handoff(
+                        input.storage,
+                        &*rel,
+                        &old,
+                        &self.diff,
+                        read_bloom,
+                        &mut *self.out_ref,
+                        input.summary.as_deref_mut(),
+                    )
+                })??
+            };
+            if done {
+                self.report_progress(0);
+            }
+            Ok(done)
         }
-        // SAFETY: the relations are open; `old` borrows what the open summary holds.
-        let done = unsafe {
-            pg_try_copy(|| {
-                let read_bloom =
-                    sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), input.store, &self.cfg, None);
-                sift_f2s_lineage_try_handoff(
-                    input.storage,
-                    &*rel,
-                    &old,
-                    &self.diff,
-                    read_bloom,
-                    &mut *self.out_ref,
-                    input.summary.as_deref_mut(),
-                )
-            })??
-        };
-        if done {
-            self.report_progress(0);
-        }
-        Ok(done)
     }
     fn compose(&mut self) -> Result<bool, SiftError> {
         let (rel, store) = (self.rel(), self.input.store);

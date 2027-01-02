@@ -1,5 +1,5 @@
 # unsafe blocks and unsafe fns per crate and in total: only lower. See rust_ratchet.py.
-TOTAL	28493	7807
+TOTAL	27958	7710
 sift-ffi	214	20
 sift-mariadb	41	28
 sift-pg-agg-abi	0	8
@@ -10,10 +10,10 @@ sift-pg-base	710	311
 sift-pg-bm25	1648	253
 sift-pg-col	674	230
 sift-pg-core	281	240
-sift-pg-f1	2655	150
+sift-pg-f1	2509	149
 sift-pg-f2-agg	2540	874
 sift-pg-f2-scope	799	230
-sift-pg-f2-scope-maint	4251	1175
+sift-pg-f2-scope-maint	3862	1079
 sift-pg-f2-storage	4274	986
 sift-pg-f2-storage-maint	414	60
 sift-pg-runtime	1775	650

@@ -142,18 +142,19 @@ pub(crate) fn sift_f2s_lists_buckets_match(
     base_ptr: &CScopeCfgFull,
     meta_ptr: &SiftScopeMetaC,
 ) -> bool {
-    let (store, base, meta) = (store_ptr, &*base_ptr, meta_ptr);
-    let cols = build_col_metas(store, Some(base_ptr));
-    let map_n =
-        unsafe { (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n };
     unsafe {
-        sift_rs_f2b_lists_buckets_match(
-            !store.spec.parent.is_null(),
-            &cols[..store.ncols as usize],
-            base.shape.nmeas,
-            map_n,
-            Some(&*(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>()),
-        )
+        let (store, base, meta) = (store_ptr, &*base_ptr, meta_ptr);
+        let cols = build_col_metas(store, Some(base_ptr));
+        let map_n = { (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n };
+        {
+            sift_rs_f2b_lists_buckets_match(
+                !store.spec.parent.is_null(),
+                &cols[..store.ncols as usize],
+                base.shape.nmeas,
+                map_n,
+                Some(&*(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>()),
+            )
+        }
     }
 }
 pub extern "C" fn sift_f2s_lists_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) -> bool {
@@ -323,22 +324,24 @@ pub(crate) fn for_each_matching_list(
     list_mask: CSiftMeasMask,
     mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure) -> Result<(), sift_host::SiftError>,
 ) {
-    let sc = p_ptr.cfg();
-    if sc.list_meas.is_null() {
-        return;
-    }
-    let lists = unsafe { &*sc.list_meas.cast::<CSiftScopeListMeasures>() };
     unsafe {
-        crate::pg_result(p_ptr.relation().as_ptr(), || {
-            for i in 0..usize::from(lists.n).min(lists.entry.len()) {
-                let m = &lists.entry[i];
-                if !list_mask.and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m))).any() {
-                    continue;
+        let sc = p_ptr.cfg();
+        if sc.list_meas.is_null() {
+            return;
+        }
+        let lists = { &*sc.list_meas.cast::<CSiftScopeListMeasures>() };
+        {
+            crate::pg_result(p_ptr.relation().as_ptr(), || {
+                for i in 0..usize::from(lists.n).min(lists.entry.len()) {
+                    let m = &lists.entry[i];
+                    if !list_mask.and(mm_from_c(sift_rs_f2b_list_entry_mask(&*m))).any() {
+                        continue;
+                    }
+                    f(m)?;
                 }
-                f(m)?;
-            }
-            Ok(())
-        });
+                Ok(())
+            });
+        }
     }
 }
 pub(crate) fn sift_f2s_lists_want(p_ptr: &CScopeParts, s: &CScopeSlot, list_mask: CSiftMeasMask, want: &mut [bool]) {

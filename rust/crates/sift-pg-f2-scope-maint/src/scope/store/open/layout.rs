@@ -184,18 +184,20 @@ pub(crate) fn sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool 
 }
 /// Sets the rings of the summary: the leaf of the time and up to three more.
 pub(crate) fn sift_f2s_cfg_rings_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) {
-    cfg.topk = meta.hdr.topk as i32;
-    cfg.nrings = if cfg.time_leaf >= 0 { (meta.ntopk_rings as i32).max(1) } else { 0 };
-    let mut extra = [0i16; 3];
-    if meta.hdr.flags & SIFT_SMETA_MULTI_TOPK != 0 {
-        let raw = meta.hdr.reserved[0].to_ne_bytes();
-        extra = core::array::from_fn(|q| i16::from_ne_bytes([raw[2 + q * 2], raw[3 + q * 2]]));
-    }
-    let cols = unsafe { (*store.schema).cols };
-    for (q, leaf) in extra.into_iter().enumerate().take((cfg.nrings - 1).max(0) as usize) {
-        let is_date = unsafe { (*cols.add(leaf as usize)).r#type == SIFT_COLT_DATE };
-        cfg.ring_leaf[q] = leaf.into();
-        cfg.ring_unit[q] = if is_date { USECS_PER_DAY } else { 1 };
+    unsafe {
+        cfg.topk = meta.hdr.topk as i32;
+        cfg.nrings = if cfg.time_leaf >= 0 { (meta.ntopk_rings as i32).max(1) } else { 0 };
+        let mut extra = [0i16; 3];
+        if meta.hdr.flags & SIFT_SMETA_MULTI_TOPK != 0 {
+            let raw = meta.hdr.reserved[0].to_ne_bytes();
+            extra = core::array::from_fn(|q| i16::from_ne_bytes([raw[2 + q * 2], raw[3 + q * 2]]));
+        }
+        let cols = { (*store.schema).cols };
+        for (q, leaf) in extra.into_iter().enumerate().take((cfg.nrings - 1).max(0) as usize) {
+            let is_date = { (*cols.add(leaf as usize)).r#type == SIFT_COLT_DATE };
+            cfg.ring_leaf[q] = leaf.into();
+            cfg.ring_unit[q] = if is_date { USECS_PER_DAY } else { 1 };
+        }
     }
 }
 pub(crate) fn sift_f2s_base_bins_match(base: &CScopeCfgFull, meta: &SiftScopeMetaC) -> bool {
@@ -489,54 +491,56 @@ impl LayoutReader<'_> {
         shape.bin_meas.w = mask.w;
     }
     fn write(&self, out: &mut CScopeLayoutFull) {
-        let (sc, s) = (&self.cfg, &self.stored);
-        let attno = |leaf: i32| unsafe { i32::from((*(*self.store.schema).cols.add(leaf as usize)).attno) };
-        *out = CScopeLayoutFull {
-            summary_gen: s.summary_gen,
-            ring_cols: s.rings.cast(),
-            topk: s.topk,
-            member_col: attno(sc.member_leaf),
-            time_col: if sc.time_leaf >= 0 { attno(sc.time_leaf) } else { 0 },
-            has_entity_month: s.dims.has_entity_month,
-            entity_month_pages: s.dims.entity_month_pages,
-            has_em_day_masks: s.dims.has_em_day_masks,
-            has_dsets: s.dims.has_dsets,
-            nmeas: sc.shape.nmeas.into(),
-            float_meas: MeasMask { w: sc.shape.float_meas.w },
-            ndims: s.dims.ndims,
-            nrollups: s.dims.nrollups,
-            nlist_cubes: s.dims.nlist_cubes,
-            dims: s.dims.dims,
-            rollups: s.dims.rollups,
-            list_cubes: s.dims.list_cubes,
-            ..FromZeros::new_zeroed()
-        };
-        let binned = MeasMask { w: sc.shape.bin_meas.w };
-        for (m, &leaf) in sc.meas_leaf.iter().enumerate().take(sc.shape.nmeas.into()) {
-            let is_path = sc.path_meas.test(m as u32);
-            out.meas_col[m] = attno(leaf);
-            out.meas_path[m] = if is_path { leaf + 1 } else { 0 };
-            out.meas_scale[m] = unsafe { (*(*self.store.schema).cols.add(leaf as usize)).scale as i8 };
-            if binned.test(m as u32) {
-                out.bin_meas.set(m as u32);
-                out.bin_cut[m] = sc.bin_cut[m];
+        unsafe {
+            let (sc, s) = (&self.cfg, &self.stored);
+            let attno = |leaf: i32| i32::from((*(*self.store.schema).cols.add(leaf as usize)).attno);
+            *out = CScopeLayoutFull {
+                summary_gen: s.summary_gen,
+                ring_cols: s.rings.cast(),
+                topk: s.topk,
+                member_col: attno(sc.member_leaf),
+                time_col: if sc.time_leaf >= 0 { attno(sc.time_leaf) } else { 0 },
+                has_entity_month: s.dims.has_entity_month,
+                entity_month_pages: s.dims.entity_month_pages,
+                has_em_day_masks: s.dims.has_em_day_masks,
+                has_dsets: s.dims.has_dsets,
+                nmeas: sc.shape.nmeas.into(),
+                float_meas: MeasMask { w: sc.shape.float_meas.w },
+                ndims: s.dims.ndims,
+                nrollups: s.dims.nrollups,
+                nlist_cubes: s.dims.nlist_cubes,
+                dims: s.dims.dims,
+                rollups: s.dims.rollups,
+                list_cubes: s.dims.list_cubes,
+                ..FromZeros::new_zeroed()
+            };
+            let binned = MeasMask { w: sc.shape.bin_meas.w };
+            for (m, &leaf) in sc.meas_leaf.iter().enumerate().take(sc.shape.nmeas.into()) {
+                let is_path = sc.path_meas.test(m as u32);
+                out.meas_col[m] = attno(leaf);
+                out.meas_path[m] = if is_path { leaf + 1 } else { 0 };
+                out.meas_scale[m] = (*(*self.store.schema).cols.add(leaf as usize)).scale as i8;
+                if binned.test(m as u32) {
+                    out.bin_meas.set(m as u32);
+                    out.bin_cut[m] = sc.bin_cut[m];
+                }
             }
-        }
-        let nmaps = if sc.map_meas.is_null() { 0 } else { self.maps.n.into() };
-        for map in self.maps.entry.iter().take(nmaps) {
-            let slot = usize::from(map.slot);
-            if map.key[0] == 0 {
-                out.meas_col[slot] = 0;
-                continue;
-            }
-            out.meas_path[slot] = i32::from(map.val_leaf) + 1;
-            out.meas_key[slot] = map.key;
-            if map.has_bins != 0 {
-                out.bin_meas.set(map.slot.into());
-                out.bin_cut[slot] = map.bin_cut;
-            }
-            if map.complete != 0 {
-                out.complete_map_meas.set(map.slot.into());
+            let nmaps = if sc.map_meas.is_null() { 0 } else { self.maps.n.into() };
+            for map in self.maps.entry.iter().take(nmaps) {
+                let slot = usize::from(map.slot);
+                if map.key[0] == 0 {
+                    out.meas_col[slot] = 0;
+                    continue;
+                }
+                out.meas_path[slot] = i32::from(map.val_leaf) + 1;
+                out.meas_key[slot] = map.key;
+                if map.has_bins != 0 {
+                    out.bin_meas.set(map.slot.into());
+                    out.bin_cut[slot] = map.bin_cut;
+                }
+                if map.complete != 0 {
+                    out.complete_map_meas.set(map.slot.into());
+                }
             }
         }
     }
@@ -546,32 +550,34 @@ pub(crate) fn sift_f2_scope_layout_storage_rs(
     ord: i32,
     out: &mut CScopeLayoutFull,
 ) -> bool {
-    let rel: &HostRel = unsafe { sift_pg_base::pg::held(storage.base.cast()) };
-    let owner: &HostRel = unsafe { sift_pg_base::pg::held(storage.summaries.cast()) };
-    let store = open_store(rel);
-    if owner.as_ptr() == rel.as_ptr() && !sift_f2s_supported(store, ord) {
-        return false;
+    unsafe {
+        let rel: &HostRel = { sift_pg_base::pg::held(storage.base.cast()) };
+        let owner: &HostRel = { sift_pg_base::pg::held(storage.summaries.cast()) };
+        let store = open_store(rel);
+        if owner.as_ptr() == rel.as_ptr() && !sift_f2s_supported(store, ord) {
+            return false;
+        }
+        let mut reader = LayoutReader {
+            storage,
+            ord,
+            rel,
+            owner,
+            store,
+            cfg: CScopeCfgFull::default(),
+            maps: FromZeros::new_zeroed(),
+            stored: FromZeros::new_zeroed(),
+        };
+        sift_f2s_storage_cfg_rs(storage, store, ord, &mut reader.cfg);
+        let declared = reader.cfg.shape.nmeas.into();
+        let stored = { crate::pg_result_val(Some(rel), || reader.read()) };
+        if stored {
+            reader.apply_base_bins(declared);
+        } else if owner.as_ptr() != rel.as_ptr() {
+            return false;
+        }
+        reader.write(out);
+        true
     }
-    let mut reader = LayoutReader {
-        storage,
-        ord,
-        rel,
-        owner,
-        store,
-        cfg: CScopeCfgFull::default(),
-        maps: FromZeros::new_zeroed(),
-        stored: FromZeros::new_zeroed(),
-    };
-    sift_f2s_storage_cfg_rs(storage, store, ord, &mut reader.cfg);
-    let declared = reader.cfg.shape.nmeas.into();
-    let stored = unsafe { crate::pg_result_val(Some(rel), || reader.read()) };
-    if stored {
-        reader.apply_base_bins(declared);
-    } else if owner.as_ptr() != rel.as_ptr() {
-        return false;
-    }
-    reader.write(out);
-    true
 }
 pub unsafe fn sift_f2_scope_layout_storage(
     storage: *const CSiftScopeStorage,

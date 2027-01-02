@@ -90,54 +90,56 @@ impl CScopeSlot {
     }
 }
 pub(crate) fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
-    if !s.px_lazy.get() {
-        return s.px.get();
-    }
-    let p = p_ptr;
-    let px_part = p_ptr.px_part;
-    let px_built = p_ptr.px_built;
-    for (k, entry) in { p.mr.entries() }.iter().enumerate() {
-        if entry.part_id != s.part_id {
-            continue;
+    unsafe {
+        if !s.px_lazy.get() {
+            return s.px.get();
         }
-        if !unsafe { *px_built.add(k) } {
-            let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
-            let mut idx = ptr::null();
-            unsafe {
-                crate::pg_try_fn(p.relation().as_ptr(), || {
-                    sift_pg_w5a_pending_dead_head(
-                        p.relation().as_ptr(),
-                        s.part_id,
-                        (*p.tails.add(k)).pd_head,
-                        p.snap,
-                        &mut dead,
-                        &mut ndead,
-                    )?;
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx);
-                    let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
-                    drop(_mcxt);
-                    sift_pg_base::guard::free_opt(dead);
-                    rs
-                });
-                *px_part.add(k) = idx;
-                *px_built.add(k) = true;
+        let p = p_ptr;
+        let px_part = p_ptr.px_part;
+        let px_built = p_ptr.px_built;
+        for (k, entry) in { p.mr.entries() }.iter().enumerate() {
+            if entry.part_id != s.part_id {
+                continue;
             }
+            if !{ *px_built.add(k) } {
+                let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
+                let mut idx = ptr::null();
+                {
+                    crate::pg_try_fn(p.relation().as_ptr(), || {
+                        sift_pg_w5a_pending_dead_head(
+                            p.relation().as_ptr(),
+                            s.part_id,
+                            (*p.tails.add(k)).pd_head,
+                            p.snap,
+                            &mut dead,
+                            &mut ndead,
+                        )?;
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx);
+                        let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
+                        drop(_mcxt);
+                        sift_pg_base::guard::free_opt(dead);
+                        rs
+                    });
+                    *px_part.add(k) = idx;
+                    *px_built.add(k) = true;
+                }
+            }
+            s.px.set(
+                {
+                    crate::pg_result_val(p_ptr.base_relation(), || {
+                        sift_rs_f2b_slot_pending(
+                            p_ptr,
+                            s,
+                            (*px_part.add(k)).cast::<crate::shared::CSiftPendDelIndex>().as_ref(),
+                        )
+                    })
+                }
+                .cast(),
+            );
         }
-        s.px.set(
-            unsafe {
-                crate::pg_result_val(p_ptr.base_relation(), || {
-                    sift_rs_f2b_slot_pending(
-                        p_ptr,
-                        s,
-                        (*px_part.add(k)).cast::<crate::shared::CSiftPendDelIndex>().as_ref(),
-                    )
-                })
-            }
-            .cast(),
-        );
+        s.px_lazy.set(false);
+        s.px.get()
     }
-    s.px_lazy.set(false);
-    s.px.get()
 }
 pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, rows: &mut [u16], n: u32) -> u32 {
     unsafe {

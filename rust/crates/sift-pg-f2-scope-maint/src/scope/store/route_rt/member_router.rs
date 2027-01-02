@@ -319,103 +319,116 @@ pub fn sift_f2_scope_probe_members(
         keep,
     }: SiftF2ScopeProbeMembersArgs,
 ) -> bool {
-    if nkeys == 0 || nmembers == 0 {
-        if nmembers > 0 {
-            unsafe { sift_pg_base::guard::opt_slice_mut(keep.cast::<u8>(), nmembers as usize).fill(0) };
-        }
-        return true;
-    }
-    let mut ok = false;
-    let cur_cx = sift_host_current_mcxt();
     unsafe {
-        with_scope_meta(&*storage_ptr, ord, snap, cur_cx, c"sift scope probe members", |st, store, plan, slot, m| {
-            if (*m).pair_ckpt_v2.len() == 0 {
-                return;
-            }
-            let rel = (*st).base;
-            let mut cfg = CScopeCfgFull::default();
-            sift_f2s_storage_cfg(&*st, &*store, ord, &mut cfg);
-            let journal = PairJournal::new(&*(*st).summaries.cast(), ord, &*m, &*snap);
-            let Some((changed, nchanged)) = journal.edits(opt_slice(keys, nkeys as usize), None) else {
-                return;
-            };
-            let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
-            if nchanged > 0 {
-                let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
-                if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(col)) {
-                    return;
-                }
-                let Some((p, _fact)) =
-                    named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, sift_pg_base::pg::held(snap))
-                else {
-                    return;
+        if nkeys == 0 || nmembers == 0 {
+            if nmembers > 0 {
+                {
+                    sift_pg_base::guard::opt_slice_mut(keep.cast::<u8>(), nmembers as usize).fill(0)
                 };
-                (*p).pair_changed.set(changed, nchanged);
-                edits = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-                    (*p).read_keys(opt_slice(keys, nkeys as usize))?;
-                    probe_edited(&*p)
-                });
-                if edits.is_null() {
-                    return;
-                }
             }
-            let mut handled_cached = false;
-            let pck2_sec = (*m).pair_ckpt_v2.get();
-            crate::pg_result(rel.cast(), || {
-                handled_cached = with_slot_pck2_cache(slot.as_mut(), |cache| {
-                    cache.probe_members_clean(
-                        pck2_sec,
-                        opt_slice(keys, nkeys as usize),
-                        opt_slice(members, nmembers as usize),
-                        opt_slice_mut(keep, nmembers as usize),
-                    )
-                })?;
-                Ok(())
-            });
-            if handled_cached && nchanged > 0 {
-                let mut skeys = opt_slice(keys, nkeys as usize).to_vec();
-                if skeys.len() > 1 {
-                    skeys.sort_unstable();
-                    skeys.dedup();
-                }
-                let mut schanged = opt_slice(changed, nchanged as usize).to_vec();
-                if schanged.len() > 1 {
-                    schanged.sort_unstable();
-                }
-                let mem_sl = opt_slice(members, nmembers as usize);
-                let keep_sl = opt_slice_mut(keep, nmembers as usize);
-
-                crate::pg_result(rel.cast(), || {
-                    for (i, &mem) in mem_sl.iter().enumerate() {
-                        if schanged.binary_search(&mem).is_ok() {
-                            keep_sl[i] = edited_owns(edits.as_ref(), mem, &skeys)?;
+            return true;
+        }
+        let mut ok = false;
+        let cur_cx = sift_host_current_mcxt();
+        {
+            with_scope_meta(
+                &*storage_ptr,
+                ord,
+                snap,
+                cur_cx,
+                c"sift scope probe members",
+                |st, store, plan, slot, m| {
+                    if (*m).pair_ckpt_v2.len() == 0 {
+                        return;
+                    }
+                    let rel = (*st).base;
+                    let mut cfg = CScopeCfgFull::default();
+                    sift_f2s_storage_cfg(&*st, &*store, ord, &mut cfg);
+                    let journal = PairJournal::new(&*(*st).summaries.cast(), ord, &*m, &*snap);
+                    let Some((changed, nchanged)) = journal.edits(opt_slice(keys, nkeys as usize), None) else {
+                        return;
+                    };
+                    let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
+                    if nchanged > 0 {
+                        let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
+                        if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(col)) {
+                            return;
+                        }
+                        let Some((p, _fact)) =
+                            named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, sift_pg_base::pg::held(snap))
+                        else {
+                            return;
+                        };
+                        (*p).pair_changed.set(changed, nchanged);
+                        edits = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+                            (*p).read_keys(opt_slice(keys, nkeys as usize))?;
+                            probe_edited(&*p)
+                        });
+                        if edits.is_null() {
+                            return;
                         }
                     }
-                    Ok(())
-                });
-            }
-            if !handled_cached {
-                crate::pg_result(rel.cast(), || {
-                    let mut cursor = CheckpointCursor::open(pck2_sec)?;
-                    let mut buf = vec![0i64; 64];
-                    let hits = probe_members_against_keys(
-                        opt_slice(keys, nkeys as usize),
-                        opt_slice(changed, nchanged as usize),
-                        opt_slice(members, nmembers as usize),
-                        |mem, ks| edited_owns(edits.as_ref(), mem, ks),
-                        |mem, ks| Ok(cursor.keys(mem, &mut buf)?.iter().any(|key| ks.binary_search(key).is_ok())),
-                    )?;
-                    opt_slice_mut(keep, nmembers as usize).copy_from_slice(&hits);
-                    Ok(())
-                });
-            }
-            if !edits.is_null() {
-                let _ = sift_rs_f2a_spm_free(edits);
-            }
-            ok = true;
-        });
+                    let mut handled_cached = false;
+                    let pck2_sec = (*m).pair_ckpt_v2.get();
+                    crate::pg_result(rel.cast(), || {
+                        handled_cached = with_slot_pck2_cache(slot.as_mut(), |cache| {
+                            cache.probe_members_clean(
+                                pck2_sec,
+                                opt_slice(keys, nkeys as usize),
+                                opt_slice(members, nmembers as usize),
+                                opt_slice_mut(keep, nmembers as usize),
+                            )
+                        })?;
+                        Ok(())
+                    });
+                    if handled_cached && nchanged > 0 {
+                        let mut skeys = opt_slice(keys, nkeys as usize).to_vec();
+                        if skeys.len() > 1 {
+                            skeys.sort_unstable();
+                            skeys.dedup();
+                        }
+                        let mut schanged = opt_slice(changed, nchanged as usize).to_vec();
+                        if schanged.len() > 1 {
+                            schanged.sort_unstable();
+                        }
+                        let mem_sl = opt_slice(members, nmembers as usize);
+                        let keep_sl = opt_slice_mut(keep, nmembers as usize);
+
+                        crate::pg_result(rel.cast(), || {
+                            for (i, &mem) in mem_sl.iter().enumerate() {
+                                if schanged.binary_search(&mem).is_ok() {
+                                    keep_sl[i] = edited_owns(edits.as_ref(), mem, &skeys)?;
+                                }
+                            }
+                            Ok(())
+                        });
+                    }
+                    if !handled_cached {
+                        crate::pg_result(rel.cast(), || {
+                            let mut cursor = CheckpointCursor::open(pck2_sec)?;
+                            let mut buf = vec![0i64; 64];
+                            let hits = probe_members_against_keys(
+                                opt_slice(keys, nkeys as usize),
+                                opt_slice(changed, nchanged as usize),
+                                opt_slice(members, nmembers as usize),
+                                |mem, ks| edited_owns(edits.as_ref(), mem, ks),
+                                |mem, ks| {
+                                    Ok(cursor.keys(mem, &mut buf)?.iter().any(|key| ks.binary_search(key).is_ok()))
+                                },
+                            )?;
+                            opt_slice_mut(keep, nmembers as usize).copy_from_slice(&hits);
+                            Ok(())
+                        });
+                    }
+                    if !edits.is_null() {
+                        let _ = sift_rs_f2a_spm_free(edits);
+                    }
+                    ok = true;
+                },
+            );
+        }
+        ok
     }
-    ok
 }
 pub unsafe fn sift_f2_scope_build_member_router_storage(
     storage_ptr: *const CSiftScopeStorage,
