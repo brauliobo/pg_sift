@@ -198,7 +198,7 @@ crate::scope::store::pg::pg_safe_fns! {
             let nchunks = { (*cr).hdr.nchunks };
             for c in 0..usize::from(nchunks) {
                 // SAFETY: `c < nchunks` is within `(*cr).chunks`.
-                let ch = { &*(*cr).chunks.add(c) };
+                let ch = &sift_pg_base::guard::opt_slice((*cr).chunks, usize::from(nchunks))[c];
                 bytes = bytes.saturating_add(u64::from(ch.hot_len) + u64::from(ch.cold_len));
             }
         }
@@ -491,7 +491,13 @@ impl RefreshInput<'_> {
                     note_scope_build_ledger(storage, &spec, ranged, diff.partial);
                     if ranged && changed.n > 0 && (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0 {
                         let g = self.summary.as_ref().map_or(out_ref_ref.meta_gen, |s| s.part_gen);
-                        record_range_resume(&*owner, cfg.ord, g, *changed.keys.add(changed.n as usize - 1), &*snap);
+                        record_range_resume(
+                            &*owner,
+                            cfg.ord,
+                            g,
+                            sift_pg_base::guard::opt_slice(changed.keys, changed.n as usize)[changed.n as usize - 1],
+                            &*snap,
+                        );
                     } else {
                         clear_range_resume(&*owner, cfg.ord);
                     }

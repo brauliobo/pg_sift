@@ -246,10 +246,11 @@ crate::scope::store::pg::pg_safe_fns! {
                 (sift_f2b_hook_scope_key_datum(member_type, r.map.as_mut(), row.id, &mut *output)).map(|()| __ho_val)
             }?;
             {
-                let m = &mut *r.out.add(row.group as usize);
-                *m.member.add(m.n as usize) = d;
+                let m = &mut sift_pg_base::guard::opt_slice_mut(r.out, row.group as usize + 1)[row.group as usize];
+                let mn = m.n as usize;
+                sift_pg_base::guard::opt_slice_mut(m.member, mn + 1)[mn] = d;
                 if weighted {
-                    *m.nkeys.add(m.n as usize) = row.weight;
+                    sift_pg_base::guard::opt_slice_mut(m.nkeys, mn + 1)[mn] = row.weight;
                 }
                 m.n += 1;
             }

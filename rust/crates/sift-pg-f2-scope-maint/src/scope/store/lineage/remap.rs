@@ -141,7 +141,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let mut opt_bytes: Vec<u64> = Vec::new();
         let mut nprod = 0u32;
         for (i, &np) in added.iter().enumerate() {
-            let nb = if want_bytes { *d.added_bytes.add(i) } else { 0 };
+            let nb = if want_bytes { sift_pg_base::guard::opt_slice(d.added_bytes, d.nadded as usize)[i] } else { 0 };
             let lo = cov.partition_point(|&(pg, _, _)| pg < np.part_gen);
             let mut cur = 0u32;
             let (mut any_cov, mut any_uncov) = (false, false);

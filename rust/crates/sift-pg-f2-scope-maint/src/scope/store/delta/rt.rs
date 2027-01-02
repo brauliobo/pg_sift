@@ -125,7 +125,7 @@ pub(crate) fn sift_f2b_hook_dv_delta_copy_in(
     // SAFETY: the blob holds the header and the payload of the layout.
     unsafe {
         let v = &mut *raw.cast::<CScopeDvDeltaEntry>();
-        let payload = sift_pg_base::guard::opt_slice_mut(raw.add(hdr_sz), sz - hdr_sz);
+        let payload = &mut sift_pg_base::guard::opt_slice_mut(raw, sz)[hdr_sz..];
         copy_delta_payload(&layout, v, None, payload, val, None);
     }
     Ok(Some(copy))
@@ -147,7 +147,7 @@ pub(crate) fn sift_f2b_hook_slab_entry_copy_in(
         v.time_min = val.time_min;
         v.time_max = val.time_max;
         let cols_ptr = &raw mut v.columns;
-        let payload = sift_pg_base::guard::opt_slice_mut(raw.add(hdr_sz), sz - hdr_sz);
+        let payload = &mut sift_pg_base::guard::opt_slice_mut(raw, sz)[hdr_sz..];
         copy_delta_payload(&layout, &mut *cols_ptr, Some(v), payload, &val.columns, Some(val));
     }
     Ok(Some(copy))

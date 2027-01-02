@@ -94,7 +94,7 @@ impl CScopeParts {
     }
     fn leaf_def(&self, leaf: i32) -> &CColDef {
         // SAFETY: the store and its schema live as long as the parts, and a leaf is a column of it.
-        unsafe { &*(*self.f2_store().schema).cols.add(leaf as usize) }
+        &crate::scope::store::cfg::rt::store_cols(self.f2_store())[leaf as usize]
     }
     fn refused(&self, what: &str, leaf: i32) -> SiftError {
         // SAFETY: a column has a name.

@@ -134,7 +134,8 @@ crate::scope::store::pg::pg_safe_fns! {
             b.rows = new_rows;
             b.cap = cap;
         }
-        *b.rows.add(b.n as usize) = CSiftLineageFoldedRow { old_gen, tid, old_granule, old_row, flags };
+        sift_pg_base::guard::opt_slice_mut(b.rows, b.n as usize + 1)[b.n as usize] =
+            CSiftLineageFoldedRow { old_gen, tid, old_granule, old_row, flags };
         b.n += 1;
         Ok(())
     };

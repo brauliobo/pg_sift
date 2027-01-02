@@ -181,7 +181,10 @@ impl<'m> ScopeSpool<'m> {
             spill(self)?;
         }
         // SAFETY: `rows` has room for `run_rows` rows, and `n` is below that.
-        unsafe { *self.rows.add(self.n as usize) = CSiftScopeMemberKey { member: a, key: b } };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(self.rows, self.n as usize + 1)[self.n as usize] =
+                CSiftScopeMemberKey { member: a, key: b };
+        };
         self.n += 1;
         self.total += 1;
         Ok(())
@@ -346,7 +349,12 @@ impl CollectedCodes {
     /// A negative code is a number that the map gave out while it collected.
     fn settled(&self, code: i64) -> i64 {
         // SAFETY: the caller answers for the number.
-        if !self.0.is_null() && code < 0 { i64::from(unsafe { *self.0.add((-1 - code) as usize) }) } else { code }
+        if !self.0.is_null() && code < 0 {
+            let idx = (-1 - code) as usize;
+            i64::from(unsafe { sift_pg_base::guard::opt_slice(self.0, idx + 1)[idx] })
+        } else {
+            code
+        }
     }
 }
 impl Drop for CollectedCodes {

@@ -177,8 +177,9 @@ crate::scope::store::pg::pg_safe_fns! {
                 dv_rest = &dv_rest[skip..];
                 let has_dv = dv_rest.first().is_some_and(|dg| dg.granule_id == g);
                 let has_excl = any_excl && {
-                    let z = &*s.excl_zones.get().add(g as usize);
-                    z.nnull != u32::from((*dir.add(g as usize)).nrows)
+                    let gi = g as usize;
+                    let z = &sift_pg_base::guard::opt_slice(s.excl_zones.get(), gi + 1)[gi];
+                    z.nnull != u32::from(sift_pg_base::guard::opt_slice(dir, gi + 1)[gi].nrows)
                 };
                 if has_dv || has_excl {
                     out.push(g);

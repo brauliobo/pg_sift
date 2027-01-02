@@ -224,7 +224,7 @@ impl<'a> GranScanCtx<'a> {
                     if !og.ex_vec.is_empty() && og.ex_vec[r] != 0 {
                         return;
                     }
-                    if !og.rows.excluded.is_null() && *og.rows.excluded.add(r) != 0 {
+                    if !og.rows.excluded.is_null() && sift_pg_base::guard::opt_slice(og.rows.excluded, og.nr)[r] != 0 {
                         return;
                     }
                     if !dead_sl.is_empty() && dead_sl.binary_search(&(r as u16)).is_ok() {

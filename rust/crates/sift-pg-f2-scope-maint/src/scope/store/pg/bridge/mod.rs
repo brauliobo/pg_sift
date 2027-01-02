@@ -193,7 +193,7 @@ crate::scope::store::pg::pg_safe_fns! {
             crate::scope::store::over::rt::sift_f2s_rowset_room(rowset, p.cfg(), rows.len() as u32);
         })?;
         for (i, &row_id) in rows.iter().enumerate() {
-            if r.excluded.is_null() || *r.excluded.add(i) == 0 {
+            if r.excluded.is_null() || sift_pg_base::guard::opt_slice(r.excluded, r.n as usize)[i] == 0 {
                 crate::scope::store::pg::pg_try_copy(|| {
                     crate::scope::store::over::rt::sift_f2s_rowset_append(
                         rowset,

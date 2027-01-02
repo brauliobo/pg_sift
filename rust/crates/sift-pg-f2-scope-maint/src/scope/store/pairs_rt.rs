@@ -268,7 +268,7 @@ crate::scope::store::pg::pg_safe_fns! {
                                         ovf = true;
                                         break;
                                     }
-                                    *fl.add(nn as usize) = SiftScopeMemberKeyC { member: sp.id, key: k };
+                                    sift_pg_base::guard::opt_slice_mut(fl, nn as usize + 1)[nn as usize] = SiftScopeMemberKeyC { member: sp.id, key: k };
                                     nn += 1;
                                 }
                             }

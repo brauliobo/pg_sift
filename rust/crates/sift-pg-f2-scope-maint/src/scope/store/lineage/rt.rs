@@ -238,7 +238,7 @@ pub(crate) fn sift_f2b_hook_foreach_summary_run(
         let noids = sift_pg_collect_derived_oids(rel, false, &mut oids)?;
         let mut ok = true;
         for i in 0..(noids.max(0) as usize) {
-            let rs = sift_pg_visit_derived_summary(rel, *oids.add(i), &mut visit);
+            let rs = sift_pg_visit_derived_summary(rel, sift_pg_base::guard::opt_slice(oids, i + 1)[i], &mut visit);
             match rs {
                 Ok(one_ok) => ok &= one_ok,
                 Err(e) => {
@@ -299,7 +299,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 let (mut hl, mut q, mut ok, mut warn) = (false, false, false, false);
                 let rs = sift_pg_probe_preagg_floor(
                     rel,
-                    *oids.add(i),
+                    sift_pg_base::guard::opt_slice(oids, i + 1)[i],
                     &mut sv,
                     &mut ack,
                     &mut hl,

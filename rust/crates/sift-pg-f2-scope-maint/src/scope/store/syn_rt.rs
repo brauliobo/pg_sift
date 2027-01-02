@@ -251,7 +251,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 let mut cnt = 0u32;
                 for i in 0..meta.hdr.nkeys {
                     let rbuf = root_at(&*(&raw const meta), i)?;
-                    *rows.add(cnt as usize) = CPlanSynopsisKeyRow {
+                    sift_pg_base::guard::opt_slice_mut(rows, cnt as usize + 1)[cnt as usize] = CPlanSynopsisKeyRow {
                         scope_key: rbuf.scope_key,
                         row_count: rbuf.row_count,
                         granule_count: rbuf.l1_count,

@@ -45,7 +45,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let pphys = s.column(p, i32::from(m.parent_leaf))?.direct_leaf();
         let vphys = s.column(p, i32::from(m.val_leaf))?.direct_leaf();
         let store = p.f2_store();
-        let vstore = (*(*store.schema).cols.add(usize::from(m.val_leaf))).store;
+        let vstore = crate::scope::store::cfg::rt::store_cols(store)[usize::from(m.val_leaf)].store;
         let is_float = vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8;
         let want_avg = list_mask.test(u32::from(m.avg_slot));
         let want_cnt = list_mask.test(u32::from(m.cnt_slot));

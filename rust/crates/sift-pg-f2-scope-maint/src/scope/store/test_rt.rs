@@ -83,7 +83,7 @@ pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDa
             let cr = m.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
             let nchunks = { (*cr).hdr.nchunks };
             for c in 0..usize::from(nchunks) {
-                let ch = { &*(*cr).chunks.add(c) };
+                let ch = &sift_pg_base::guard::opt_slice((*cr).chunks, usize::from(nchunks))[c];
                 chunks_packed += u64::from(ch.hot_len) + u64::from(ch.cold_len);
             }
         }

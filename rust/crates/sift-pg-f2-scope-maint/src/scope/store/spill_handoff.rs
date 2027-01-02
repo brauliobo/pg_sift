@@ -75,7 +75,8 @@ impl ScopeOut for CSiftHandoffWriter {
             let (shared, rest) = bytes.split_at(take);
             // SAFETY: `handoff_shm_take` found room for `take` bytes after `shm_len`.
             {
-                sift_pg_base::guard::copy_opt(shared.as_ptr(), self.shm.add(self.shm_len as usize), take)
+                let at = self.shm_len as usize;
+        sift_pg_base::guard::opt_slice_mut(self.shm, at + take)[at..].copy_from_slice(&shared[..take]);
             };
             self.shm_len += take as u64;
             self.raw_len += bytes.len() as u64;

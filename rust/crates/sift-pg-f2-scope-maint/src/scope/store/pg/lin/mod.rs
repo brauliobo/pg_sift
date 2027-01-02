@@ -51,7 +51,7 @@ pub(crate) fn sift_pg_dim_plan_write_fs(
         let lens = guard::opt_slice(plan.dict_len, plan.ndict as usize);
         file.write(record_bytes(lens))?;
         for (k, &len) in lens.iter().enumerate().filter(|(_, len)| **len > 0) {
-            file.write(guard::opt_slice((*plan.dict_str.add(k)).cast(), len as usize))?;
+            file.write(guard::opt_slice(guard::opt_slice(plan.dict_str, plan.ndict as usize)[k].cast(), len as usize))?;
         }
         file.finish()
     }

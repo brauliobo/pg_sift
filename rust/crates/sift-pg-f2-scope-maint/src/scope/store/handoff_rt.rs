@@ -313,7 +313,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 break;
             }
             for rf in refs.iter_mut().take(nd.nrefs as usize) {
-                rf.global_granule_idx = *plan.remap.add(rf.global_granule_idx as usize);
+                rf.global_granule_idx = sift_pg_base::guard::opt_slice(plan.remap, rf.global_granule_idx as usize + 1)[rf.global_granule_idx as usize];
             }
             let mut merged = Vec::new();
             status = sift_rs_f2a_put_refs(&mut merged, refs.as_ptr(), u32::from(nd.nrefs));
@@ -393,7 +393,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     break;
                 }
                 for item in e.iter_mut().take(ne as usize) {
-                    item.gidx = *plan.remap.add(item.gidx as usize);
+                    item.gidx = sift_pg_base::guard::opt_slice(plan.remap, item.gidx as usize + 1)[item.gidx as usize];
                 }
                 let h = SiftTopKHeapC { n: ne, e: e.as_mut_ptr(), ..Default::default() };
                 let mut written = 0u32;

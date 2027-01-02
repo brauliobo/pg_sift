@@ -103,7 +103,7 @@ crate::scope::store::pg::pg_safe_fns! {
         if sl >= r.nextents {
             return sift_pg_seg_corrupt(r.rel, part_gen, c"Scope extent read out of range.".as_ptr());
         }
-        let ext = *r.extents.add(sl as usize);
+        let ext = opt_slice(r.extents, r.nextents as usize)[sl as usize];
         if ext.len == 0 || u64::from(lc) > ext.len || len > ext.len - u64::from(lc) {
             return sift_pg_seg_corrupt(r.rel, part_gen, c"Scope extent read out of range.".as_ptr());
         }
@@ -249,9 +249,11 @@ crate::scope::store::pg::pg_safe_fns! {
                     break;
                 }
 
-                let rb: u64 =
-                    (0..(pt.hdr().total_extents as usize)).map(|j| u64::from((*pt.extents_ptr().add(j)).nblocks)).sum();
-                let ex = &mut *r.extents.add(sl as usize);
+                let rb: u64 = opt_slice(pt.extents_ptr(), pt.hdr().total_extents as usize)
+                    .iter()
+                    .map(|e| u64::from(e.nblocks))
+                    .sum();
+                let ex = &mut sift_pg_base::guard::opt_slice_mut(r.extents, r.nextents as usize)[sl as usize];
                 if ex.chunk_gen != gen_id || ex.header_blk != hdr || rb != rv {
                     break;
                 }

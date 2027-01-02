@@ -34,13 +34,13 @@ crate::scope::store::pg::pg_safe_fns! {
         reader.nspans = nspans;
         if nspans > 0 {
             sift_pg_base::guard::copy_opt(
-                buf.as_ptr().add(size_of::<CScopeChunkTreeHdr>()),
+                buf[size_of::<CScopeChunkTreeHdr>()..].as_ptr(),
                 reader.spans.as_mut_ptr().cast::<u8>(),
                 (nspans as usize) * PLANE_SPAN_BYTES,
             );
         }
         sift_pg_base::guard::copy_opt(
-            buf.as_ptr().add(reader.hdr.chunks_off as usize),
+            buf[reader.hdr.chunks_off as usize..].as_ptr(),
             chunks_ptr.cast::<u8>(),
             nc * KEY_RANGE_CHUNK_BYTES,
         );

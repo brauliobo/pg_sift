@@ -433,28 +433,27 @@ impl OptPackBatch {
         if self.subs.len() < n {
             self.subs.resize(n, PackedOptSub::default());
         }
-        let raw_ptr = self.raw.as_ptr();
-        let items_ptr = self.items.as_ptr();
         let slots_ptr = self.slots.as_mut_ptr();
         let subs_ptr = self.subs.as_mut_ptr();
         let cap = self.cap;
         let queue = PackQueue::new();
         let workers = self.nthreads.min(n as i32);
+        let raw_all = &self.raw[..];
+        let items_all = &self.items[..n];
         unsafe {
             queue.run(n as u32, workers, |_thread, k| {
                 let ku = k as usize;
-                let item = *items_ptr.add(ku);
-                let rlen = item.raw_len as usize;
-                let rptr = raw_ptr.add(item.raw_off);
-                let crc = crc32c(opt_slice(rptr, rlen));
+                let item = items_all[ku];
+                let raw = &raw_all[item.raw_off..item.raw_off + item.raw_len as usize];
+                let crc = crc32c(raw);
+                let subs = crate::guard::opt_slice_mut(subs_ptr, n);
                 if skip_compress(item.ent_idx, item.raw_len, crc) {
-                    *subs_ptr.add(ku) = PackedOptSub { crc, clen: 0, compressed: false };
+                    subs[ku] = PackedOptSub { crc, clen: 0, compressed: false };
                     return;
                 }
-                let slot = crate::guard::opt_slice_mut(slots_ptr.add(ku * cap), cap);
-                let raw = crate::guard::opt_slice(rptr, rlen);
+                let slot = &mut crate::guard::opt_slice_mut(slots_ptr, (ku + 1) * cap)[ku * cap..];
                 let out_clen = colz::shrink(SIFT_CC_ALG_ZSTD, level, raw, slot).map_or(0, |len| len as u32);
-                *subs_ptr.add(ku) = PackedOptSub { crc, clen: out_clen, compressed: true };
+                subs[ku] = PackedOptSub { crc, clen: out_clen, compressed: true };
             })?;
         }
         for k in 0..n {
