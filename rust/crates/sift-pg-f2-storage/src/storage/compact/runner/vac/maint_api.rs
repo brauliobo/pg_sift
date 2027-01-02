@@ -189,37 +189,35 @@ pub fn partition_compact_due(
     keep_dead: bool,
     kind: &mut c_int,
 ) -> bool {
-    unsafe {
-        run_pg_call_out(rel, false, || {
-            let _vac = VacReadGuard::begin(rel)?;
-            pg_try(move || {
-                let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
-                let mut l2_groups: c_int = 0;
-                if sift_manifest_find_entry(rel, e.part_id, Some(&e.key_lo), &mut fresh)
-                    && sift_f2_vac_planned_groups(
-                        rel,
-                        &store.spec,
-                        &fresh,
-                        horizon,
-                        cut,
-                        keep_dead,
-                        SIFT_COMPACT_LIGHT,
-                        0,
-                        None,
-                        Some(&mut l2_groups),
-                    ) > 0
-                {
-                    *kind = SIFT_MK_COMPACT_PART;
-                    return true;
-                }
-                if l2_groups > 0 {
-                    *kind = SIFT_MK_COMPACT_L2;
-                    return true;
-                }
-                false
-            })
+    run_pg_call_out(rel, false, || {
+        let _vac = VacReadGuard::begin(rel)?;
+        pg_try(move || {
+            let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut l2_groups: c_int = 0;
+            if sift_manifest_find_entry(rel, e.part_id, Some(&e.key_lo), &mut fresh)
+                && sift_f2_vac_planned_groups(
+                    rel,
+                    &store.spec,
+                    &fresh,
+                    horizon,
+                    cut,
+                    keep_dead,
+                    SIFT_COMPACT_LIGHT,
+                    0,
+                    None,
+                    Some(&mut l2_groups),
+                ) > 0
+            {
+                *kind = SIFT_MK_COMPACT_PART;
+                return true;
+            }
+            if l2_groups > 0 {
+                *kind = SIFT_MK_COMPACT_L2;
+                return true;
+            }
+            false
         })
-    }
+    })
 }
 pub unsafe extern "C" fn sift_f2_maint_note_parts(
     rel: *mut HostRel,

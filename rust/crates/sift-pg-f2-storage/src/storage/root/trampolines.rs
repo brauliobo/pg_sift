@@ -53,7 +53,7 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
     ex: &[CVariantExcSummary],
     col: c_int,
 ) -> bool {
-    pg_try_out(rel, false, || unsafe { sift_rs_f2_exc_blocks_part_pred(rel, Some(part), def, Some(pred), ex, col) })
+    pg_try_out(rel, false, || sift_rs_f2_exc_blocks_part_pred(rel, Some(part), def, Some(pred), ex, col))
 }
 pub fn sift_f2_exc_has_wide_blob(rel: &HostRel, part: &SiftPart) -> bool {
     pg_try_out(rel, false, || unsafe { sift_rs_f2_exc_has_wide_blob(rel, &*part.as_ptr().cast()) })
