@@ -113,6 +113,305 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
         })
     }
 }
+
+#[derive(Copy, Clone)]
+struct CdPageRef {
+    blkno: u32,
+    part_gen: u64,
+}
+
+fn cd_page_err(
+    rel: &HostRel,
+    pid: u64,
+    head_blkno: u32,
+    stamp: u64,
+    snap_manifest_ver: u64,
+    why: &core::ffi::CStr,
+) -> SiftError {
+    if unsafe { crate::manifest::rt::io_meta::sift_standby_recycled(rel, head_blkno, stamp, snap_manifest_ver) } {
+        super::cd_serial_err(rel, true, pid)
+    } else {
+        cd_corrupt(rel, why, pid, true)
+    }
+}
+
+/// Bounded streaming column-delta remap view for `f2_bulkdelete`.
+///
+/// Streams the column-delta chain one 8 KB page at a time and retains only entries whose latest
+/// visible `new_tid` matches the current delete batch (O(batch) memory, independent of total updates).
+pub(crate) struct CdRemapBatch<'a> {
+    rel: &'a HostRel,
+    part_id: u64,
+    snap_manifest_ver: u64,
+    head_blkno: u32,
+    anchor_stamp: u64,
+    pages: Vec<CdPageRef>,
+    moved_parts: std::collections::HashSet<u64>,
+    by_part: std::collections::HashMap<u64, Vec<crate::f2::manifest::col_delta_idx::CSiftCdRemap>>,
+}
+
+impl<'a> CdRemapBatch<'a> {
+    pub(crate) fn load(
+        rel: &'a HostRel,
+        entry: &CSiftPartitionEntry,
+        tv: &CSiftPartTailView,
+        snap_manifest_ver: u64,
+        cand_recs: &[crate::f2::storage::abi::base::CPendDelRec],
+    ) -> Result<Option<Self>, SiftError> {
+        use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
+        use crate::manifest::col_delta::chain::{sift_col_delta_check_link, sift_col_delta_page_check};
+        use crate::manifest::col_delta::{anchor_has_chain, anchor_sane};
+        use sift_abi::pg::INVALID_BLOCK_NUMBER;
+        use sift_f2_manifest::col_delta::SiftColDeltaPageData;
+        use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
+        use sift_pg_core::sys::common::AlignedPage;
+        use sift_pg_table::cd::dir_cov_pg::CSiftColDeltaDirEntry;
+        use sift_pg_table::leaf::cd_disk::{cd_anchor_stamp, sift_col_delta_safe_cddir_entries};
+        use std::collections::{HashMap, HashSet};
+
+        unsafe {
+            if !rel.is_index() || !tv.has_col_delta {
+                return Ok(None);
+            }
+            let anc = tv.col_delta;
+            let pid = entry.part_id;
+            if !anchor_sane(&anc) {
+                return Err(cd_corrupt(rel, c"the anchor of a chain is not one of this format", pid, true));
+            }
+            if !anchor_has_chain(&anc) {
+                return Ok(None);
+            }
+            let stamp = cd_anchor_stamp(&*(&raw const anc).cast());
+            let mut pages: Vec<CdPageRef> = Vec::new();
+            if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+                if !tv.cd_entries.is_null() {
+                    let n = tv.ncd_entries.max(0) as usize;
+                    pages.reserve(n);
+                    let base = tv.cd_entries.cast::<CSiftColDeltaDirEntry>();
+                    for i in 0..n {
+                        let e = &*base.add(i);
+                        pages.push(CdPageRef { blkno: e.blkno, part_gen: e.part_gen });
+                    }
+                } else {
+                    let read = sift_col_delta_safe_cddir_entries(rel, pid, &*(&raw const tv.col_delta).cast())?;
+                    if read.why.is_null() && !read.entries.is_null() {
+                        let n = usize::from(anc.npages);
+                        pages.reserve(n);
+                        for i in 0..n {
+                            let e = &*read.entries.add(i);
+                            pages.push(CdPageRef { blkno: e.blkno, part_gen: e.part_gen });
+                        }
+                    }
+                    if !read.entries.is_null() {
+                        crate::manifest::sift_r3_pfree(read.entries);
+                    }
+                    if !read.dir_blks.is_null() {
+                        crate::manifest::sift_r3_pfree(read.dir_blks);
+                    }
+                    if !read.why.is_null() {
+                        let why = core::ffi::CStr::from_ptr(read.why);
+                        return Err(cd_page_err(rel, pid, anc.delta_head_blkno, stamp, snap_manifest_ver, why));
+                    }
+                }
+            } else {
+                let n = usize::from(anc.npages);
+                let mut disk = crate::host::CSiftColDeltaDiskReader {
+                    rel: rel.as_ptr(),
+                    part_id: pid as u32,
+                    snap_manifest_ver,
+                    head_mask: ptr::null_mut(),
+                };
+                let reader = crate::host::sift_col_delta_disk_reader(&mut disk);
+                let mut page_buf = AlignedPage::zero();
+                let mut blks = Vec::with_capacity(n);
+                let mut blk = anc.delta_head_blkno;
+                for depth in (1..=n).rev() {
+                    sift_pg_base::pg::check_interrupts()?;
+                    let mut why = pg_try_call(|| (reader.read)(reader.ctx, blk, page_buf.0.as_mut_ptr().cast()))?;
+                    if why.is_null() {
+                        why = sift_col_delta_page_check(page_buf.0.as_ptr());
+                    }
+                    let prev =
+                        SiftColDeltaPageData::decode(&page_buf.0[SIFT_PAGE_DATA_OFFSET..]).unwrap_or_default().prev_blk;
+                    if why.is_null() {
+                        let expect_prev = if depth == 1 { INVALID_BLOCK_NUMBER } else { prev };
+                        if let Err(reason) = sift_col_delta_check_link(&page_buf.0, depth as c_int, expect_prev) {
+                            why = reason.as_ptr();
+                        }
+                    }
+                    if !why.is_null() {
+                        let why = core::ffi::CStr::from_ptr(why);
+                        return Err(cd_page_err(rel, pid, anc.delta_head_blkno, stamp, snap_manifest_ver, why));
+                    }
+                    blks.push(blk);
+                    blk = prev;
+                }
+                blks.reverse();
+                pages = blks.into_iter().map(|blkno| CdPageRef { blkno, part_gen: 0 }).collect();
+            }
+            if pages.is_empty() {
+                return Ok(None);
+            }
+            let mut batch = Self {
+                rel,
+                part_id: pid,
+                snap_manifest_ver,
+                head_blkno: anc.delta_head_blkno,
+                anchor_stamp: stamp,
+                pages,
+                moved_parts: HashSet::new(),
+                by_part: HashMap::new(),
+            };
+            let cand_tids: HashSet<u64> = cand_recs.iter().map(|r| r.tid).collect();
+            let mut moved_parts: HashSet<u64> = HashSet::new();
+            let mut latest_slot: HashMap<(u64, u32, u16), (u64, u32)> = HashMap::new();
+            batch.stream_moves(0, |mv, seq| {
+                moved_parts.insert(mv.part_gen);
+                let slot = (mv.part_gen, mv.granule_id, mv.row_ordinal);
+                if cand_tids.contains(&mv.new_tid) || latest_slot.contains_key(&slot) {
+                    latest_slot.insert(slot, (mv.new_tid, seq));
+                }
+            })?;
+            if moved_parts.is_empty() {
+                return Ok(None);
+            }
+            let mut by_tid: HashMap<u64, crate::f2::manifest::col_delta_idx::CSiftCdRemap> = HashMap::new();
+            for ((part_gen, granule_id, row), (new_tid, seq)) in latest_slot {
+                if !cand_tids.contains(&new_tid) {
+                    continue;
+                }
+                let rec = crate::f2::manifest::col_delta_idx::CSiftCdRemap { part_gen, granule_id, row, new_tid, seq };
+                match by_tid.get_mut(&new_tid) {
+                    Some(prev) if prev.seq >= seq => {}
+                    Some(prev) => *prev = rec,
+                    None => {
+                        by_tid.insert(new_tid, rec);
+                    }
+                }
+            }
+            let mut by_part: HashMap<u64, Vec<crate::f2::manifest::col_delta_idx::CSiftCdRemap>> = HashMap::new();
+            for rec in by_tid.into_values() {
+                by_part.entry(rec.part_gen).or_default().push(rec);
+            }
+            for list in by_part.values_mut() {
+                list.sort_unstable_by(|a, b| a.granule_id.cmp(&b.granule_id).then_with(|| a.row.cmp(&b.row)));
+            }
+            batch.moved_parts = moved_parts;
+            batch.by_part = by_part;
+            Ok(Some(batch))
+        }
+    }
+
+    pub(crate) fn part_has_remapped_hit(&self, part_gen: u64) -> bool {
+        self.by_part.contains_key(&part_gen)
+    }
+
+    pub(crate) fn part_has_moves(&self, part_gen: u64) -> bool {
+        self.moved_parts.contains(&part_gen)
+    }
+
+    pub(crate) fn remapped_for_part(&self, part_gen: u64) -> &[crate::f2::manifest::col_delta_idx::CSiftCdRemap] {
+        self.by_part.get(&part_gen).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn find_superseded(&self, part_gen: u64, hits: &[(u32, u16, u64)]) -> Result<Vec<bool>, SiftError> {
+        if hits.is_empty() || !self.moved_parts.contains(&part_gen) {
+            return Ok(vec![false; hits.len()]);
+        }
+        let mut latest: std::collections::HashMap<(u32, u16), u64> =
+            hits.iter().map(|&(g, r, _)| ((g, r), 0u64)).collect();
+        self.stream_moves(part_gen, |mv, _| {
+            if mv.part_gen == part_gen
+                && let Some(slot) = latest.get_mut(&(mv.granule_id, mv.row_ordinal))
+            {
+                *slot = mv.new_tid;
+            }
+        })?;
+        Ok(hits
+            .iter()
+            .map(|&(g, r, orig_tid)| {
+                let now = latest[&(g, r)];
+                now != 0 && now != orig_tid
+            })
+            .collect())
+    }
+
+    fn stream_moves(
+        &self,
+        part_filter: u64,
+        mut on_move: impl FnMut(&crate::f2::manifest::col_delta_types::CSiftColDeltaMove, u32),
+    ) -> Result<(), SiftError> {
+        use crate::f2::manifest::col_delta_batch::{
+            sift_col_delta_decode_move, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
+        };
+        use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
+        use crate::manifest::col_delta::CSiftColDeltaPageData;
+        use crate::manifest::col_delta::chain::{sift_col_delta_check_link, sift_col_delta_page_check};
+        use crate::manifest::fm::sift_r3_cd_ops_visible_try;
+        use crate::manifest::page_used;
+        use sift_abi::pg::INVALID_BLOCK_NUMBER;
+        use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+        use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
+        use sift_pg_core::sys::common::AlignedPage;
+
+        unsafe {
+            let ops = CCdOps::visibility(None);
+            let mut disk = crate::host::CSiftColDeltaDiskReader {
+                rel: self.rel.as_ptr(),
+                part_id: self.part_id as u32,
+                snap_manifest_ver: self.snap_manifest_ver,
+                head_mask: ptr::null_mut(),
+            };
+            let reader = crate::host::sift_col_delta_disk_reader(&mut disk);
+            let mut page_buf = AlignedPage::zero();
+            let mut recs = Box::new(<CSiftColDeltaRecs as FromZeros>::new_zeroed());
+            let mut seq = 0u32;
+            for (i, pe) in self.pages.iter().enumerate() {
+                if part_filter != 0 && pe.part_gen != 0 && pe.part_gen != part_filter {
+                    continue;
+                }
+                sift_pg_base::pg::check_interrupts()?;
+                let mut why = pg_try_call(|| (reader.read)(reader.ctx, pe.blkno, page_buf.0.as_mut_ptr().cast()))?;
+                if why.is_null() {
+                    why = sift_col_delta_page_check(page_buf.0.as_ptr());
+                }
+                if why.is_null() {
+                    let prev = if i == 0 { INVALID_BLOCK_NUMBER } else { self.pages[i - 1].blkno };
+                    if let Err(reason) = sift_col_delta_check_link(&page_buf.0, (i + 1) as c_int, prev) {
+                        why = reason.as_ptr();
+                    }
+                }
+                if !why.is_null() {
+                    let why = core::ffi::CStr::from_ptr(why);
+                    return Err(cd_page_err(
+                        self.rel,
+                        self.part_id,
+                        self.head_blkno,
+                        self.anchor_stamp,
+                        self.snap_manifest_ver,
+                        why,
+                    ));
+                }
+                let buf = &page_buf.0;
+                let first = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + core::mem::size_of::<CSiftColDeltaPageData>());
+                let end = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + page_used(buf));
+                sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
+                let recs_ref = &mut *recs;
+                let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
+                while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
+                    let mut mv = CSiftColDeltaMove::default();
+                    if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv)
+                        && sift_r3_cd_ops_visible_try(&*(&raw const ops).cast(), h.xmin, h.cid)?
+                    {
+                        on_move(&mv, seq);
+                    }
+                    seq = seq.wrapping_add(1);
+                }
+            }
+            Ok(())
+        }
+    }
+}
 /// # Safety
 /// The index, partition and part belong to one snapshot. The map
 /// is allocated in the current context.

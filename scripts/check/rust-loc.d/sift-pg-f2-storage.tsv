@@ -1,4 +1,4 @@
-165227
+165550
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -34,3 +34,4 @@
 +9	table: aggregate scans: report a failed row visibility check instead of skipping the row
 +1	cache slab row addresses within backend cache budget
 +10	col: check: count only settled parts as rows shown without the heap
++323	stream column-delta remap in f2_bulkdelete within maintenance_work_mem

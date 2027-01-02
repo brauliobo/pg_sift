@@ -54,10 +54,20 @@ fn summary_add(s: &mut CSiftCdSummary, r: &CSiftCdRemap, at: c_int) {
 fn remap_index(cx: McxtRef<'_>, m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
     unsafe {
         let n = m.n as usize;
-        let (slots, parts, grans) = {
-            m.parts = cx.alloc_zeroed_slice(n)?.as_mut_ptr();
-            m.grans = cx.alloc_zeroed_slice(n)?.as_mut_ptr();
-            (opt_slice(m.slot, n), opt_slice_mut(m.parts, n), opt_slice_mut(m.grans, n))
+        let slots = opt_slice(m.slot, n);
+        let (mut np, mut ng) = (0usize, 0usize);
+        for (i, r) in slots.iter().enumerate() {
+            if i == 0 || slots[i - 1].part_gen != r.part_gen {
+                np += 1;
+            }
+            if i == 0 || slots[i - 1].part_gen != r.part_gen || slots[i - 1].granule_id != r.granule_id {
+                ng += 1;
+            }
+        }
+        let (parts, grans) = {
+            m.parts = cx.alloc_zeroed_slice(np.max(1))?.as_mut_ptr();
+            m.grans = cx.alloc_zeroed_slice(ng.max(1))?.as_mut_ptr();
+            (opt_slice_mut(m.parts, np), opt_slice_mut(m.grans, ng))
         };
         for (i, r) in slots.iter().enumerate() {
             if m.nparts == 0 || parts[(m.nparts - 1) as usize].part_gen != r.part_gen {

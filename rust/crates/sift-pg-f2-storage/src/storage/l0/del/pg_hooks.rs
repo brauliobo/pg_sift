@@ -6,11 +6,10 @@ use crate::f2::manifest::mf::rt_read::{find_key_ver_inner, struct_read_end_inner
 use crate::f2::manifest::mf::rt_tail::part_tail_read_chain_at_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::CPendDelRec;
-use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::du::{
     DeleteMetadata, WriteDeletes, mf_find_entry_inner, mf_part_tail_read_res, unit_to_status,
 };
-use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
 use sift_f2_manifest::BoundBytes;
 
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
@@ -195,22 +194,6 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
         let ok = part_tail_read_chain_at_inner(&read, &mut ent, ver, u64::MAX, tv_ref)?;
         sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), ptr::from_mut(entry_out).cast::<u8>(), 192);
         Ok(ok)
-    }
-}
-pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try<'a>(
-    rel: &HostRel,
-    e: &CSiftPartitionEntry,
-    tv: &CPartTailViewBuf,
-    ver: u64,
-) -> Result<Option<crate::manifest::col_delta_idx::remap::ColDeltaRemap<'a>>, SiftError> {
-    unsafe {
-        cdi_remap_load_inner(
-            &*sift_pg_base::pg::xact::current_context(),
-            rel,
-            e,
-            Some(&*ptr::from_ref(tv).cast::<CSiftPartTailView>()),
-            ver,
-        )
     }
 }
 pub(crate) fn sift_r3_del_rel_is_index_appends(

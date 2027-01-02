@@ -1,3 +1,4 @@
+use crate::f2::storage::col_delta::srv_scan::CdRemapBatch;
 use crate::f2::storage::l0::del::bulk::{sift_rs_del_apply_dv_delta, sift_rs_del_lf_raced};
 use crate::f2::storage::l0::del::pend::sift_r3_pend_del_tail_suffix;
 use crate::f2::storage::l0::del::route_slab::wait_reason;
@@ -59,9 +60,7 @@ pub(super) unsafe fn lf_attempt(
         }
         let snap = chain.snap;
         let comb = combine_recs(&chain.records, recs_in)?;
-        let rm_guard = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
-
-        let remapped = build_remapped_set(rm_guard.as_deref());
+        let remap = CdRemapBatch::load(rel, &entry, &*(&raw const tv).cast(), ver, comb.recs)?;
         let mut done = vec![false; comb.recs.len().max(1)];
         let mut work = Vec::new();
         let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
@@ -72,8 +71,7 @@ pub(super) unsafe fn lf_attempt(
             entry: &entry,
             comb: &comb,
             done: &mut done,
-            remapped: &remapped,
-            remap: rm_guard.as_deref(),
+            remap: remap.as_ref(),
             budgeted,
             remaining: comb.recs.len() as c_int,
         };
@@ -102,7 +100,7 @@ pub(super) unsafe fn lf_attempt(
             mem.note_usage();
             Ok(nm)
         })?;
-        drop(rm_guard);
+        drop(remap);
         if fold_pd {
             sift_r3_del_gate_try(0)?;
         }

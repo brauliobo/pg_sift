@@ -1,4 +1,5 @@
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
+use crate::f2::storage::col_delta::srv_scan::CdRemapBatch;
 use crate::f2::storage::l0::del::bulk::sift_rs_del_apply_dv_delta;
 use crate::f2::storage::l0::del::route_slab::wait_reason;
 use crate::f2::storage::l0::del::slab_flush::del_slab_flush_impl;
@@ -97,11 +98,9 @@ pub(super) unsafe fn del_bulk_locked<'a>(
                 sift_r3_del_part_tail_read_try(rel, &*(&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
             }
         }
-        let rm_guard = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0)?;
-
+        let remap = CdRemapBatch::load(rel, &entry, &*(&raw const tv).cast(), 0, comb.recs)?;
         let mut updated = Vec::new();
         let mut release = pending_extents(&chain.pages[npin..], &pend_rb.settled_pages)?;
-        let remapped = build_remapped_set(rm_guard.as_deref());
         let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
         let remaining = (0..comb.recs.len()).filter(|&i| !done[i]).count() as c_int;
         let (mut dv_gen_cur, mut gen_end) = (0u64, 0u64);
@@ -111,8 +110,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
             entry: &entry,
             comb: &comb,
             done: &mut done,
-            remapped: &remapped,
-            remap: rm_guard.as_deref(),
+            remap: remap.as_ref(),
             budgeted,
             remaining,
         };
@@ -146,7 +144,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
             mem.note_usage();
             Ok(nm)
         })?;
-        drop(rm_guard);
+        drop(remap);
         let wait = wait_reason(rel, slab_busy);
         sift_r3_del_gate_try(0)?;
         let waiting = collect_unresolved_waiting(&comb, &done, wait, budgeted)?;

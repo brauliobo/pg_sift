@@ -1,6 +1,6 @@
 use super::pend::stamp::sift_r3_pend_del_unpair;
-use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::col_delta::srv_scan::CdRemapBatch;
 use crate::f2::storage::common::{limit_err, raw_slice, raw_slice_mut, scope_alloc_huge};
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use crate::f2::storage::l0::del::delete::{CandSet, sift_r3_del_drop_aborted, sift_r3_del_locate_with_cs};
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_rs_del_locate_part_with_cs<T>(
     tid_min: u64,
     tid_max: u64,
     done: &mut [bool],
-    rm: Option<&CSiftCdRemapMap>,
+    rm: Option<&CdRemapBatch<'_>>,
     visit: impl FnOnce(PartLocateHit<'_>) -> Result<T, sift_host::SiftError>,
 ) -> Result<T, sift_host::SiftError> {
     unsafe {
