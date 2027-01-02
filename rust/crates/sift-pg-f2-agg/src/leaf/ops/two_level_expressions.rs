@@ -441,18 +441,13 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
 pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j: c_int) -> Result<bool, SiftError> {
     let cr = &mut *ctx;
     let fc = unsafe { (&*cr.ext).agg_fclause[j as usize] };
-    let mut pi_opt = None;
-    pg_try(|eb| {
-        pi_opt = unsafe {
-            sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
-                &*cr.inner_spec.cast::<sift_abi::handles::SiftAggSpec>(),
-                fc - 1,
-                eb,
-            )
-        };
-        sift_abi::SiftStatus::Ok
-    })?;
-    let Some(pi) = pi_opt else {
+    let Some(pi) = (unsafe {
+        sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+            &*cr.inner_spec.cast::<sift_abi::handles::SiftAggSpec>(),
+            fc - 1,
+        )
+    })?
+    else {
         return Ok(false);
     };
     let is_str = pi.oid1 == 2; // SPK_STR

@@ -371,18 +371,13 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str<'a>(
     f: c_int,
     want_leaf: c_int,
 ) -> Result<Option<&'a [u8]>, SiftError> {
-    let mut pi_opt = None;
-    pg_try(|eb| {
-        pi_opt = unsafe {
-            sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
-                &*spec_v.cast::<sift_abi::handles::SiftAggSpec>(),
-                f,
-                eb,
-            )
-        };
-        sift_abi::SiftStatus::Ok
-    })?;
-    let Some(pi) = pi_opt else {
+    let Some(pi) = (unsafe {
+        sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+            &*spec_v.cast::<sift_abi::handles::SiftAggSpec>(),
+            f,
+        )
+    })?
+    else {
         return Ok(None);
     };
     if pi.oid0 != SPO_EQ || pi.oid1 != SPK_STR {
