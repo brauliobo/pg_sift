@@ -1,3 +1,4 @@
-3174
+3179
 +25	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +4	bug fix: short numbers are appended directly, scope builds and VACUUM had become slower
++5	write/maintain 2-int-key sort and bulk text copy fast paths

@@ -304,9 +304,9 @@ impl CRowBuf {
             }
             let has_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
             if cell.xplen > 0 || has_xpay {
-                let (cx, nc) = (self.0.cx, self.columns());
-                let payloads = &mut opt_slice_mut(self.0.xpay, nc)[c];
-                let lens = &mut opt_slice_mut(self.0.xplen, nc)[c];
+                let cx = self.0.cx;
+                let payloads = &mut *self.0.xpay.add(c);
+                let lens = &mut *self.0.xplen.add(c);
                 let mut copy = ptr::null_mut::<u8>();
                 if cell.xplen > 0 {
                     copy = sift_f2d_alloc_huge(cx.as_ref(), cell.xplen as usize, false)?.into_raw().cast();

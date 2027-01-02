@@ -42,8 +42,8 @@ impl<'a> RowOrder<'a> {
     }
 
     #[inline]
-    fn cmp(&self, a: usize, b: usize) -> Ordering {
-        for &(column, flags) in &self.keys {
+    fn cmp_from(&self, start: usize, a: usize, b: usize) -> Ordering {
+        for &(column, flags) in &self.keys[start..] {
             let nulls = column.nulls();
             let order = match (nulls[a], nulls[b]) {
                 (false, false) if descends(flags) => column.cmp_values(&self.rows.arena, b, a),
@@ -58,19 +58,51 @@ impl<'a> RowOrder<'a> {
         self.rows.tids()[a].cmp(&self.rows.tids()[b])
     }
 
+    #[inline]
+    fn cmp(&self, a: usize, b: usize) -> Ordering {
+        self.cmp_from(0, a, b)
+    }
+
     fn holds(&self) -> bool {
         (1..self.rows.len()).all(|row| self.cmp(row - 1, row) != Ordering::Greater)
     }
 
     fn perm(&self) -> Result<BudgetVec<i32>, Full> {
         let len = self.rows.len();
-        let cmp = |a: i32, b: i32| self.cmp(a as usize, b as usize);
         let leading = self.keys.first().map(|&(column, flags)| (column.values(), column.nulls(), flags));
         let Some((Values::Int(values), nulls, flags)) = leading else {
             let mut perm = BudgetVec::collect(self.rows.budget(), len, 0..len as i32)?;
-            sort_unstable_by(&mut perm, &mut |&a, &b| cmp(a, b));
+            sort_unstable_by(&mut perm, &mut |&a, &b| self.cmp(a as usize, b as usize));
             return Ok(perm);
         };
+        let no_nulls0 = !nulls.contains(&true);
+        if no_nulls0
+            && let Some(&(col1, flags1)) = self.keys.get(1)
+            && let Values::Int(values1) = col1.values()
+            && !col1.nulls().contains(&true)
+        {
+            let (d0, d1) = (descends(flags), descends(flags1));
+            let mut keyed = BudgetVec::collect(
+                self.rows.budget(),
+                len,
+                (0..len).map(|row| {
+                    let k0 = if d0 { !values[row] } else { values[row] };
+                    let k1 = if d1 { !values1[row] } else { values1[row] };
+                    (k0, k1, row as i32)
+                }),
+            )?;
+            if self.keys.len() == 2 {
+                let tids = self.rows.tids();
+                sort_unstable_by(&mut keyed, &mut |a, b| {
+                    a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| tids[a.2 as usize].cmp(&tids[b.2 as usize]))
+                });
+            } else {
+                sort_unstable_by(&mut keyed, &mut |a, b| {
+                    a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| self.cmp_from(2, a.2 as usize, b.2 as usize))
+                });
+            }
+            return BudgetVec::collect(self.rows.budget(), len, keyed.iter().map(|&(_, _, row)| row));
+        }
         let image = |row: usize| match (nulls[row], descends(flags)) {
             (true, _) if nulls_first(flags) => i64::MIN,
             (true, _) => i64::MAX,
@@ -78,7 +110,10 @@ impl<'a> RowOrder<'a> {
             (false, false) => values[row],
         };
         let mut keyed = BudgetVec::collect(self.rows.budget(), len, (0..len).map(|row| (image(row), row as i32)))?;
-        sort_unstable_by(&mut keyed, &mut |a, b| a.0.cmp(&b.0).then_with(|| cmp(a.1, b.1)));
+        let start = usize::from(no_nulls0);
+        sort_unstable_by(&mut keyed, &mut |a, b| {
+            a.0.cmp(&b.0).then_with(|| self.cmp_from(start, a.1 as usize, b.1 as usize))
+        });
         BudgetVec::collect(self.rows.budget(), len, keyed.iter().map(|&(_, row)| row))
     }
 }

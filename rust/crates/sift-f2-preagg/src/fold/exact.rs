@@ -146,6 +146,7 @@ fn pm_nan_avg(pm: &PreaggMeasure) -> f64 {
 }
 
 /// Bit-exact `sift_preagg_add_f8` preserving `sift_nan_next` rules for float4/float8.
+#[inline]
 pub fn measure_add_f8_exact(pm: &mut PreaggMeasure, v: f64, float4: bool, nan_next: [u8; 4]) {
     if !v.is_nan() {
         pm.add_f8(v, true);

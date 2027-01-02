@@ -167,6 +167,7 @@ fn arena_chunk_alloc<'a>(a: &'a mut CStrArena, payload: usize) -> &'a mut [Maybe
     }
 }
 /// A copy of `bytes` with a closing zero, which lives as long as the arena.
+#[inline]
 pub(crate) fn sift_str_arena_copy<'a>(ar: &'a mut CStrArena, bytes: &[u8]) -> &'a [u8] {
     unsafe {
         let need = bytes.len() + 1;

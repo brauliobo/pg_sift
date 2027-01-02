@@ -528,6 +528,8 @@ impl GranFoldAcc {
             && cols[usize::from(self.cd.dim_leaf[0])].group1 == 0;
         let per_fact = (self.cd.flags & SIFT_PCUBE_PER_FACT) != 0;
 
+        let ndims = usize::from(self.cd.ndims);
+        let mut key = [0i64; SIFT_PREAGG_MAX_DIMS];
         for r in r0..r1 {
             if selected.is_some_and(|s| !s[r]) {
                 continue;
@@ -541,9 +543,7 @@ impl GranFoldAcc {
             self.rfa.clear();
             let start_e = first - isize::from(row_dim);
             for e in start_e..end {
-                let mut key = [0i64; SIFT_PREAGG_MAX_DIMS];
                 let mut nullmask = 0u16;
-                let ndims = usize::from(self.cd.ndims);
                 for d in 0..ndims {
                     let c = &cols[usize::from(self.cd.dim_leaf[d])];
                     let dk = self.cd.dim_kind_at(d).unwrap_or(DimKind::Int64);
@@ -556,6 +556,7 @@ impl GranFoldAcc {
                             None => true,
                         }
                     {
+                        key[d] = 0;
                         nullmask |= 1u16 << d;
                     }
                 }

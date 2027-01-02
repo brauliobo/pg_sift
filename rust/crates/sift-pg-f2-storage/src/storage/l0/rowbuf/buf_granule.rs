@@ -168,8 +168,7 @@ impl RowBufGranuleReader<'_> {
         let has_xpay = rb.entry_at(NonNull::new(rb.0.xpay), c).is_some_and(|p| !p.is_null());
         // SAFETY: `d` holds `at`, and the text/payloads live in the column context or granule.
         unsafe {
-            let is_num = rb.is_int(c) || rb.is_float(c);
-            if is_num && !has_tags && !has_xpay && count > 0 {
+            if !has_tags && !has_xpay && count > 0 {
                 let room = rb.room_of(c);
                 if first + count > room {
                     return Err(super::buf::cap_exceeded());
@@ -180,20 +179,43 @@ impl RowBufGranuleReader<'_> {
                     return Err(super::buf::cap_exceeded());
                 }
                 sift_pg_base::zero::fill_bytes(tag_p.add(first), 0, count);
-                let src_null = &d.nulls[at.clone()];
-                write_slice(isnull_p.add(first), src_null);
                 if rb.is_int(c) {
+                    let src_null = &d.nulls[at.clone()];
+                    write_slice(isnull_p.add(first), src_null);
                     let dst = rb.entry_at(NonNull::new(rb.0.i), c).unwrap_or(ptr::null_mut()).add(first);
                     let src = &d.ints[at.clone()];
                     for i in 0..count {
                         dst.add(i).write(if src_null[i] { 0 } else { src[i] });
                     }
-                } else {
+                } else if rb.is_float(c) {
+                    let src_null = &d.nulls[at.clone()];
+                    write_slice(isnull_p.add(first), src_null);
                     let dst = rb.entry_at(NonNull::new(rb.0.f), c).unwrap_or(ptr::null_mut()).add(first);
                     let src = &d.floats[at.clone()];
                     for i in 0..count {
                         dst.add(i).write(if src_null[i] { 0.0 } else { src[i] });
                     }
+                } else {
+                    let dst_null = isnull_p.add(first);
+                    let dst_s = rb.entry_at(NonNull::new(rb.0.s), c).unwrap_or(ptr::null_mut()).add(first);
+                    let dst_len = rb.entry_at(NonNull::new(rb.0.slen), c).unwrap_or(ptr::null_mut()).add(first);
+                    let arena = &mut *rb.0.strs.as_mut_ptr().cast();
+                    let mut added = 0u64;
+                    for (i, t) in d.texts[..count].iter().enumerate() {
+                        dst_null.add(i).write(t.isnull);
+                        if t.isnull {
+                            dst_s.add(i).write(ptr::null());
+                            dst_len.add(i).write(0);
+                        } else {
+                            let bytes = opt_slice(t.p.cast(), t.len as usize);
+                            dst_s.add(i).write(
+                                crate::f2::storage::root::entry::sift_str_arena_copy(arena, bytes).as_ptr().cast(),
+                            );
+                            dst_len.add(i).write(t.len);
+                            added += u64::from(t.len) + 1;
+                        }
+                    }
+                    rb.0.mem_bytes += added;
                 }
             } else {
                 let as_text = !rb.is_int(c) && !rb.is_float(c);

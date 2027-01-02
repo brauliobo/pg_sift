@@ -134,6 +134,7 @@ impl SiftBound {
         true
     }
 
+    #[inline]
     pub fn push_key_i64(&mut self, v: i64, flags: u32) -> bool {
         if usize::from(self.ncomp) >= SIFT_BOUND_COMPS || self.has_tid() {
             return false;
@@ -149,6 +150,7 @@ impl SiftBound {
         self.push_key_i64(v, 0)
     }
 
+    #[inline]
     pub fn push_key_null(&mut self, flags: u32) -> bool {
         if usize::from(self.ncomp) >= SIFT_BOUND_COMPS || self.has_tid() {
             return false;
@@ -163,6 +165,7 @@ impl SiftBound {
         self.push_key_null(0)
     }
 
+    #[inline]
     pub fn push_tid(&mut self, tid: u64) -> bool {
         if tid > SIFT_BOUND_TID_MAX || self.has_tid() {
             return false;
@@ -186,6 +189,7 @@ impl SiftBound {
         false
     }
 
+    #[inline]
     pub fn pack(&self, out: &mut [u8]) {
         if out.len() < SIFT_BOUND_BYTES {
             return;
@@ -201,6 +205,7 @@ impl SiftBound {
         out
     }
 
+    #[inline]
     pub fn unpack(&mut self, raw: &[u8]) -> bool {
         if raw.len() < SIFT_BOUND_BYTES {
             return false;
