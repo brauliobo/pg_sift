@@ -75,12 +75,12 @@ use super::syn_rt::{
 const fn synopsis_bytes(ntop_keys: u16) -> usize {
     size_of::<SiftScopePlanSynopsisHdr>() + (ntop_keys as usize) * size_of::<SiftScopePlanSynopsisKey>()
 }
-pub fn sift_scope_plan_synopsis_decode(
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_scope_plan_synopsis_decode(
     meta: &sift_f2_manifest::wire::SiftColMetaPageData,
     tail: &[u8],
     out: &mut CScopePlanSynopsis,
-) -> bool {
-    unsafe {
+) -> bool => {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut hdr = SiftScopePlanSynopsisHdr::default();
         let tail_len = tail.len();
@@ -119,18 +119,18 @@ pub fn sift_scope_plan_synopsis_decode(
             }
         }
         true
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_scope_plan_synopsis_find_key(syn: *const CScopePlanSynopsis, scope_key: i64,) -> *const SiftScopePlanSynopsisKey => { if syn.is_null() { return ptr::null(); } let syn_ref = { &*syn }; let n = usize::from(syn_ref.hdr.ntop_keys).min(SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS); let keys = &syn_ref.top_keys[..n]; match keys.binary_search_by_key(&scope_key, |k| k.scope_key) { Ok(idx) => &raw const keys[idx], Err(_) => ptr::null(), } };
     pub sift_scope_plan_synopsis_may_have_key(syn: *const CScopePlanSynopsis, scope_key: i64) -> bool => { if syn.is_null() { return false; } let hdr = &(*syn).hdr; if hdr.total_keys == 0 { return false; } if !sift_scope_plan_synopsis_find_key(syn, scope_key).is_null() { return true; } if hdr.total_keys <= u64::from(hdr.ntop_keys) { return false; } if scope_key < hdr.key_min || scope_key > hdr.key_max { return false; } scope_synopsis_bloom_test(&hdr.key_bloom, scope_key) };
 }
-pub(crate) fn sift_rs_f2b_plan_synopsis_build(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_plan_synopsis_build(
     index: Option<&HostRel>,
     ledger: Option<&SiftDerivedLedger>,
     out: &mut CScopePlanSynopsis,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut raw: CPlanSynopsisBuildRaw = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_f2b_hook_syn_collect(index, ledger, &mut raw)?;
@@ -236,36 +236,13 @@ pub(crate) fn sift_rs_f2b_plan_synopsis_build(
             out_ref.top_keys[i] = *k;
         }
         Ok(true)
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_rs_f2b_plan_synopsis_apply(page: &mut [u8; sift_f2_wire::page::BLCKSZ], syn: &CScopePlanSynopsis, has_syn: bool,) -> Result<(), sift_host::SiftError> => { let page_ok = sift_f2b_hook_syn_page_meta_ok(page.as_ptr().cast()); let ntop = syn.hdr.ntop_keys; let valid = has_syn && page_ok && usize::from(ntop) <= SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS; let syn_bytes = if valid { synopsis_bytes(ntop) } else { 0 }; sift_f2b_hook_syn_apply(page, syn, syn_bytes, valid, 12, SCOPE_SYN_CRC_FROM) };
 }
-pub(crate) fn sift_rs_f2b_plan_synopsis_read_meta(
-    index: &HostRel,
-    syn_out: Option<&mut CScopePlanSynopsis>,
-    meta_out: &mut SiftColMetaPageData,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
-        let mut tlen = 0usize;
-        super::pg_leaf::sift_pg_col_meta_read_tail(
-            index,
-            raw_syn.as_mut_ptr().cast(),
-            size_of::<CScopePlanSynopsis>(),
-            &mut tlen,
-            ptr::from_mut(meta_out).cast(),
-        )?;
-        let ok = match syn_out {
-            Some(out) if tlen > 0 && tlen <= size_of::<CScopePlanSynopsis>() => sift_scope_plan_synopsis_decode(
-                meta_out,
-                sift_pg_base::guard::opt_slice(raw_syn.as_ptr().cast(), tlen),
-                out,
-            ),
-            _ => false,
-        };
-        Ok(ok)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_plan_synopsis_read_meta(index: &HostRel, syn_out: Option<&mut CScopePlanSynopsis>, meta_out: &mut SiftColMetaPageData,) -> Result<bool, sift_host::SiftError> => { let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed(); let mut tlen = 0usize; super::pg_leaf::sift_pg_col_meta_read_tail( index, raw_syn.as_mut_ptr().cast(), size_of::<CScopePlanSynopsis>(), &mut tlen, ptr::from_mut(meta_out).cast(), )?; let ok = match syn_out { Some(out) if tlen > 0 && tlen <= size_of::<CScopePlanSynopsis>() => sift_scope_plan_synopsis_decode( meta_out, sift_pg_base::guard::opt_slice(raw_syn.as_ptr().cast(), tlen), out, ), _ => false, }; Ok(ok) };
 }
 pub(crate) fn sift_rs_f2b_plan_synopsis_fill_layout(
     rel: &HostRel,

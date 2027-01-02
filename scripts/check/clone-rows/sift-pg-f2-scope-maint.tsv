@@ -1,8 +1,6 @@
-13	block	collect_live_member_days
 13	block	patch_desc_section
 12	block	read_excl_month_range_stored
 12	block	refresh_try_delta_journal
-9	block	sift_f2b_hook_cow_reader_read
 15	block	sift_scope_absorbed_set_cells
 11	block	stitch_roots_and_topk
 1	const	C_COLD_DERIVED
@@ -177,12 +175,11 @@
 12	fn	sift_f2a_map_meas_write
 11	fn	sift_f2a_probe_key_at
 7	fn	sift_f2b_hook_dv_delta_copy_in
-54	fn	sift_f2s_added_rows
 10	fn	sift_f2s_derived_readiness
-11	fn	sift_f2s_lineage_has_consumers
 12	fn	sift_f2s_lists_want
 3	fn	sift_f8_quiet
 3	fn	sift_hdr_rings
+6	fn	sift_host_derived_open_part_rec
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
 44	fn	sift_opt_get_dim_meas_tail
@@ -192,7 +189,6 @@
 9	fn	sift_pg_scope_object_open
 20	fn	sift_pg_struct_walk_partitions
 8	fn	sift_pg_v3_prebuilt_open
-14	fn	sift_pg_w5a_part_granule_dir
 4	fn	sift_pg_w6b_mem_pool_cap
 9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists
@@ -207,7 +203,6 @@
 9	fn	sift_rs_f2b_am_covers
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known
-20	fn	sift_rs_f2b_rowset_to_cache_entry
 24	fn	sift_rs_test_preagg_index_part
 32	fn	sift_scope_apply_repair
 14	fn	sift_scope_cube_live

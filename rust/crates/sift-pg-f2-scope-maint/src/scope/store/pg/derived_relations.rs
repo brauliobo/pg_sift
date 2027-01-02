@@ -18,14 +18,14 @@ use sift_pg_base::pg::guard;
 
 /// The kind of maintenance that refreshes the scopes of a relation.
 const SIFT_MK_SCOPE_REFRESH: i32 = 4;
-pub(crate) fn sift_pg_derived_ledger_write_below(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_derived_ledger_write_below(
     ix: &sift_abi::HostRel,
     nx: &SiftDerivedLedger,
     prev: Option<&SiftDerivedLedger>,
     guard: &mut sift_abi::HostBuildGuard,
     cut: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         crate::scope::store::pg::pg_try_copy(|| {
             crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_write_below(
                 ix,
@@ -35,19 +35,19 @@ pub(crate) fn sift_pg_derived_ledger_write_below(
                 cut,
             );
         })
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6a_derived_identity(base_rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store, summary: *mut sift_abi::HostRel, out: *mut SiftDerivedLinkHeader) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_derived_identity(base_rel, store, summary, out.cast(), err));
     pub(crate) sift_pg_w6a_derived_scope_root(index: *mut HostRel, meta: *const SiftColMetaPageData, hdr: *mut SiftDerivedLinkHeader, root: *mut SiftDerivedRecord, found_out: &mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *found_out = crate::f2::preagg::derived_ledger_api::epochs::sift_derived_scope_root(sift_pg_base::pg::held(index), meta.cast(), hdr.cast(), root.cast(),) });
 }
-pub(crate) fn sift_pg_w6a_derived_note_unusable(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w6a_derived_note_unusable(
     summary: &sift_abi::HostRel,
     base_rel: &sift_abi::HostRel,
     store: Option<&mut sift_pg_table::types::CSiftF2Store>,
     hdr: &SiftDerivedLinkHeader,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         crate::scope::store::pg::pg_try_copy(|| {
             let mut base = crate::scope::store::abi::CDerivedBase {
                 rel: core::ptr::null_mut(),
@@ -64,7 +64,7 @@ pub(crate) fn sift_pg_w6a_derived_note_unusable(
                 c"sift_scope".as_ptr(),
             );
         })
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6a_derived_ledger_read(summary: &sift_abi::HostRel, cm: &SiftColMetaPageData, ledger: &mut SiftDerivedLedger, read_all: bool,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_read( summary.as_ptr().cast(), core::ptr::from_ref(cm).cast(), core::ptr::from_mut(ledger).cast(), read_all, ); }) };
@@ -125,33 +125,33 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w4_plan_map_put(plan: &sift_pg_sys::pg::Plan, ord: i32, meta_gen: u64, hash: u32, maps: &CScopeMapMeasures, lay: &CScopeLayoutFull, has_bb: bool, bb: Option<&crate::f2::cube::abi::SiftScopeBaseBinsC>,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { crate::host::sift_plan_scope_map_put(crate::host::SiftPlanScopeMapPutArgs { snap: ptr::from_ref(plan).cast(), ord, meta_gen, schema_hash: hash, maps: ptr::from_ref(maps).cast(), dims: ptr::from_ref(lay).cast(), has_base_bins: has_bb, base_bins: bb.map_or(ptr::null(), |b| ptr::from_ref(b).cast()), }); }) };
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_f2_store_open(
+    pub(crate) sift_pg_f2_store_open(
     rel: Option<&HostRel>,
     out: &mut *mut sift_pg_table::types::CSiftF2Store,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *out = ptr::null_mut();
         crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::host::sift_f2_store_open(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()))
         })
-    }
+    };
 }
 /* ---- Part-Read / Granule / Preagg / DV / ColDelta / L0 / KeyStore / Par ---- */
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_w5a_part_granule_dir(
+    pub(crate) sift_pg_w5a_part_granule_dir(
     rel: &HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
     out: &mut *const CSiftGranuleDesc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         sift_pg_base::guard::call_host(|err| {
             let mut a_p2 = core::ptr::null_mut();
             let st = storage::sift_f2s_pg_part_granule_dir(rel.as_ptr().cast(), part, &raw mut a_p2, err);
             *out = a_p2.cast();
             st
         })
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_part_read_granule_into(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, g: u32, want: *const bool, gd: &CSiftGranuleDesc, rec: *mut c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_part_read_granule_into(rel, part, want, gd, rec, u64::from(g), err));

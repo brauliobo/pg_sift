@@ -122,11 +122,8 @@ impl<'a> EmPackCtx<'a> {
         count_member_spans_rebuilt(1);
         Ok(())
     }
-    fn find_source(&self, off: u64, len: u64) -> Option<u64> {
-        if self.old_ctree.is_null() || self.old_spans.is_empty() {
-            return None;
-        }
-        unsafe { crate::cube::pool::sift_scpool_find_source(self.raw, off, len, self.old_ctree.cast()) }
+    crate::scope::store::pg::pg_safe_methods! {
+        find_source(&self, off: u64, len: u64) -> Option<u64> => { if self.old_ctree.is_null() || self.old_spans.is_empty() { return None; } { crate::cube::pool::sift_scpool_find_source(self.raw, off, len, self.old_ctree.cast()) } };
     }
     fn emit_raw(&mut self, start: u64, end: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
@@ -161,9 +158,8 @@ impl<'a> EmPackCtx<'a> {
             part_slot: le_u32(&buf, 28),
         })
     }
-    fn stores_old(&self, old_s: &CScopeEmSpan) -> bool {
-        let (off, len) = (self.old_em_off + old_s.blob_off, u64::from(old_s.blob_len));
-        super::cow::sift_scope_cow_has_range(unsafe { self.old_cow.as_ref() }, off, len, self.tag)
+    crate::scope::store::pg::pg_safe_methods! {
+        stores_old(&self, old_s: &CScopeEmSpan) -> bool => { let (off, len) = (self.old_em_off + old_s.blob_off, u64::from(old_s.blob_len)); super::cow::sift_scope_cow_has_range({ self.old_cow.as_ref() }, off, len, self.tag) };
     }
     fn encode_em_entry(encoded: &mut Vec<u8>, e: CSiftScopeEntityMonthEntry, member: &mut u64, month: &mut i64) {
         let cur = e.entity_id as u64;

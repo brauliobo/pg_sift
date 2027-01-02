@@ -99,7 +99,8 @@ crate::scope::store::pg::pg_safe_fns! {
 pub(super) fn sift_pg_w4_view_counts_cells(p: &CScopeParts, s: &CScopeSlot) -> bool {
     super::absorb::sift_f2s_view_counts_cells(p, s)
 }
-pub(super) fn match_cube(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) match_cube(
     cd: &CPreaggCubeFull,
     store: &CF2Store,
     sc: &CScopeCfgFull,
@@ -108,8 +109,7 @@ pub(super) fn match_cube(
     map_val_leaf: i32,
     map_slot_mask: CSiftMeasMask,
     cand: &mut SiblingPreaggCand,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let cols = (*store.schema).cols;
         let nd = usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP);
         let nm = usize::from(sc.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP);
@@ -184,7 +184,7 @@ pub(super) fn match_cube(
         cand.meas_map[..nm].copy_from_slice(&out.meas_map[..nm]);
         cand.meas_from_dim[..nm].copy_from_slice(&out.meas_from_dim[..nm]);
         Ok(true)
-    }
+    };
 }
 pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
     heap: Option<&HostRel>,

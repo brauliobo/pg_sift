@@ -64,27 +64,8 @@ pub(crate) struct RowBufWritable {
     pub(crate) nelem: *mut u32,
 }
 /* ---- Absorb / Horizon / DV / Col-Delta Orchestration ---- */
-pub(crate) fn sift_pg_xid_horizon_settled_batch(
-    hz_u64: u64,
-    g: &CScopeDvGran,
-    settled_out: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
-            crate::host::sift_xid_horizon_init(
-                &mut hc,
-                sift_pg_core::sys::common::CFullTransactionId { value: hz_u64 },
-            );
-            let xmax = g.xmax.cast::<DvXmaxEntry>();
-            let n = (g.ndead.max(0) as usize).min(settled_out.len());
-            for (i, dst) in settled_out[..n].iter_mut().enumerate() {
-                *dst = xmax.is_null()
-                    || (*xmax.add(i)).xmax == 0
-                    || crate::host::sift_xid_horizon_status(&mut hc, (*xmax.add(i)).xmax) == 1;
-            }
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_xid_horizon_settled_batch(hz_u64: u64, g: &CScopeDvGran, settled_out: &mut [bool],) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { let mut hc: CXidHorizonCache = FromZeros::new_zeroed(); crate::host::sift_xid_horizon_init( &mut hc, sift_pg_core::sys::common::CFullTransactionId { value: hz_u64 }, ); let xmax = g.xmax.cast::<DvXmaxEntry>(); let n = (g.ndead.max(0) as usize).min(settled_out.len()); for (i, dst) in settled_out[..n].iter_mut().enumerate() { *dst = xmax.is_null() || (*xmax.add(i)).xmax == 0 || crate::host::sift_xid_horizon_status(&mut hc, (*xmax.add(i)).xmax) == 1; } }) };
 }
 pub extern "C" fn sift_rs_f2b_abs_find_cb(
     base: Option<&sift_abi::HostRel>,
@@ -117,41 +98,17 @@ pub extern "C" fn sift_rs_f2b_abs_find_cb(
         false
     }
 }
-#[inline]
-pub(crate) fn sift_pg_manifest_find_part_descs(
-    base: &sift_abi::HostRel,
-    gens: &[u64],
-    descs_out: &mut [CSiftPartDesc],
-    pids_out: &mut [u32],
-    found_out: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    let n = gens.len().min(descs_out.len()).min(pids_out.len()).min(found_out.len()) as u32;
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut ctx = AbsFindCtx {
-                gens: gens.as_ptr(),
-                n,
-                descs: descs_out.as_mut_ptr(),
-                pids: pids_out.as_mut_ptr(),
-                found: found_out.as_mut_ptr(),
-            };
-
-            crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(
-                base.as_ptr(),
-                (&raw mut ctx).cast(),
-                err,
-            )
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_manifest_find_part_descs(base: &sift_abi::HostRel, gens: &[u64], descs_out: &mut [CSiftPartDesc], pids_out: &mut [u32], found_out: &mut [bool],) -> Result<(), sift_host::SiftError> => { let n = gens.len().min(descs_out.len()).min(pids_out.len()).min(found_out.len()) as u32; { sift_pg_base::guard::call_host(|err| { let mut ctx = AbsFindCtx { gens: gens.as_ptr(), n, descs: descs_out.as_mut_ptr(), pids: pids_out.as_mut_ptr(), found: found_out.as_mut_ptr(), }; crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition( base.as_ptr(), (&raw mut ctx).cast(), err, ) }) } };
 }
-pub(crate) fn sift_pg_dv_read_for_part(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_dv_read_for_part(
     base: &sift_abi::HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
     part: &mut sift_pg_col::host::types::CSiftPart,
     dv_out: &mut *mut CScopeDv,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *dv_out = ptr::null_mut();
         if d.dv_blk == INVALID_BLOCK_NUMBER {
             return Ok(());
@@ -168,9 +125,10 @@ pub(crate) fn sift_pg_dv_read_for_part(
         });
         drop(grows);
         st2
-    }
+    };
 }
-pub(crate) fn sift_pg_deltas_unread_part(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_deltas_unread_part(
     rel: Option<&HostRel>,
     e: &CSiftPartitionEntry,
     ver: u64,
@@ -178,8 +136,7 @@ pub(crate) fn sift_pg_deltas_unread_part(
     hz_u64: u64,
     bloom: u64,
     unread_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *unread_out = false;
         sift_f2s_phase_visit(117);
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
@@ -235,7 +192,7 @@ pub(crate) fn sift_pg_deltas_unread_part(
             blk = prev_blk;
         }
         Ok(())
-    }
+    };
 }
 /// # Safety
 /// `e` is a partition of the open index `rel`. The answer lives in the current context.

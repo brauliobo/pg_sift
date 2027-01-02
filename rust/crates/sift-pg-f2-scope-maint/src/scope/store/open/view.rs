@@ -124,13 +124,11 @@ impl ScopeHandle {
         let runs = self.entity().added_runs(key)?;
         Ok(runs.into_iter().filter_map(|run| self.added_run(run)).any(|(_, rows)| nulls[rows].contains(&1)))
     }
-    /// Adds the deleted rows of `member` to `out`.
-    pub fn add_gone(&self, member: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<(), SiftError> {
-        self.add_member(unsafe { self.parts().gone.get().as_ref() }, member, span, out)
-    }
-    /// Adds the added rows of `member` to `out`.
-    pub fn add_added(&self, member: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<(), SiftError> {
-        self.add_member(unsafe { self.parts().added.get().as_ref() }, member, span, out)
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Adds the deleted rows of `member` to `out`.
+        pub add_gone(&self, member: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<(), SiftError> => self.add_member({ self.parts().gone.get().as_ref() }, member, span, out);
+        /// Adds the added rows of `member` to `out`.
+        pub add_added(&self, member: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC) -> Result<(), SiftError> => self.add_member({ self.parts().added.get().as_ref() }, member, span, out);
     }
     fn add_member(
         &self,

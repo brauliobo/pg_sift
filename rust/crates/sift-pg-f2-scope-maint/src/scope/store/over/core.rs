@@ -68,11 +68,11 @@ pub(crate) fn span_month(month: i32) -> CSiftScopeSpan {
     from_span_bounds(SpanBounds::from_month(month))
 }
 /* ---- 1. over_index.c ---- */
-pub(crate) fn sift_rs_f2b_rowset_index(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_rowset_index(
     p: &crate::scope::store::structs::CScopeParts,
     a: &mut crate::scope::store::structs::CScopeRowSet,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         if a.nruns == 0 {
             return Ok(());
         }
@@ -125,7 +125,7 @@ pub(crate) fn sift_rs_f2b_rowset_index(
         a.key_off = key_off;
         a.key_run = key_run;
         Ok(())
-    }
+    };
 }
 /* ---- 2. over_days.c ---- */
 impl CSiftF2sSink {
@@ -152,76 +152,19 @@ impl CSiftF2sSink {
         let day = host_palloc(nd as usize * size_of::<*mut c_void>(), true)?.cast();
         Ok(Self { shape: cfg.shape, bin_cut: cfg.bin_cut.as_ptr(), one: ptr::null_mut(), day, d_lo, nd })
     }
-    pub fn clear_days(&mut self) {
-        unsafe {
-            for slot in { crate::guard::opt_slice_mut(self.day, self.nd as usize) } {
-                if !slot.is_null() {
-                    sift_scube_free(&mut *(*slot).cast());
-                    host_pfree(*slot);
-                    *slot = ptr::null_mut();
-                }
-            }
-        }
-    }
-    pub(crate) fn reset(&mut self) -> Result<(), sift_host::SiftError> {
-        if self.one.is_null() {
-            self.clear_days();
-            return Ok(());
-        }
-        unsafe {
-            sift_scube_free(&mut *self.one.cast());
-            crate::cube::cube::init_cube(&mut *self.one.cast(), self.shape)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub clear_days(&mut self) => { for slot in { crate::guard::opt_slice_mut(self.day, self.nd as usize) } { if !slot.is_null() { sift_scube_free(&mut *(*slot).cast()); host_pfree(*slot); *slot = ptr::null_mut(); } } };
+        pub(crate) reset(&mut self) -> Result<(), sift_host::SiftError> => { if self.one.is_null() { self.clear_days(); return Ok(()); } { sift_scube_free(&mut *self.one.cast()); crate::cube::cube::init_cube(&mut *self.one.cast(), self.shape) } };
     }
 }
-pub(crate) fn sift_rs_f2b_sink_add(
-    sink: &mut CSiftF2sSink,
-    r: &SiftScopeRowsFullC,
-    i: u32,
-    t: i64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let c = if !sink.one.is_null() {
-            sink.one
-        } else {
-            let at = i64::from(scope_day_of(t)) - i64::from(sink.d_lo);
-            if at < 0 || at >= i64::from(sink.nd) {
-                return sift_f2b_hook_sink_day_invariant(at, sink.nd);
-            }
-            let slot = sink.day.add(at as usize);
-            let mut cur = *slot;
-            if cur.is_null() {
-                cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), true)?.cast();
-                crate::cube::cube::init_cube(&mut *cur.cast(), sink.shape)?;
-                *slot = cur;
-            }
-            cur
-        };
-        sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_sink_add(sink: &mut CSiftF2sSink, r: &SiftScopeRowsFullC, i: u32, t: i64,) -> Result<(), sift_host::SiftError> => { let c = if !sink.one.is_null() { sink.one } else { let at = i64::from(scope_day_of(t)) - i64::from(sink.d_lo); if at < 0 || at >= i64::from(sink.nd) { return sift_f2b_hook_sink_day_invariant(at, sink.nd); } let slot = sink.day.add(at as usize); let mut cur = *slot; if cur.is_null() { cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), true)?.cast(); crate::cube::cube::init_cube(&mut *cur.cast(), sink.shape)?; *slot = cur; } cur }; sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void => { if d < sink.d_lo || i64::from(d) - i64::from(sink.d_lo) >= i64::from(sink.nd) { return ptr::null_mut(); } let slot = sink.day.add((d - sink.d_lo) as usize); let c = *slot; *slot = ptr::null_mut(); c };
 }
-pub(crate) fn sift_rs_f2b_rowset_run_sink(
-    a: &crate::scope::store::structs::CScopeRowSet,
-    run: u32,
-    span: CSiftScopeSpan,
-    k: &mut CSiftF2sSink,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let first = *a.run_first.add(run as usize);
-        let last = *a.run_first.add(run as usize + 1);
-        let (time, time_null, rows) = (a.time, a.time_null, &a.rows);
-        for i in first..last {
-            let t = if !time.is_null() { *time.add(i as usize) } else { 0 };
-            let tnull = if !time_null.is_null() { *time_null.add(i as usize) != 0 } else { true };
-            if span.all || (!time.is_null() && span_has(&span, t, tnull)) {
-                sift_rs_f2b_sink_add(k, rows, i, t)?;
-            }
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_rowset_run_sink(a: &crate::scope::store::structs::CScopeRowSet, run: u32, span: CSiftScopeSpan, k: &mut CSiftF2sSink,) -> Result<(), sift_host::SiftError> => { let first = *a.run_first.add(run as usize); let last = *a.run_first.add(run as usize + 1); let (time, time_null, rows) = (a.time, a.time_null, &a.rows); for i in first..last { let t = if !time.is_null() { *time.add(i as usize) } else { 0 }; let tnull = if !time_null.is_null() { *time_null.add(i as usize) != 0 } else { true }; if span.all || (!time.is_null() && span_has(&span, t, tnull)) { sift_rs_f2b_sink_add(k, rows, i, t)?; } } Ok(()) };
 }
 pub(crate) fn sift_rs_f2b_rowset_sink(
     p: &crate::scope::store::structs::CScopeParts,
@@ -238,38 +181,16 @@ pub(crate) fn sift_rs_f2b_rowset_sink(
     }
 }
 /* ---- 3. over_px.c ---- */
-pub(crate) fn sift_rs_f2b_slot_pending(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &crate::scope::store::structs::CScopeSlot,
-    pending: Option<&CSiftPendDelIndex>,
-) -> Result<*const CSiftPendDelIndex, sift_host::SiftError> {
-    let pend_ptr = pending.map_or(ptr::null(), ptr::from_ref);
-    unsafe {
-        let bridge = s.bridge_dead.cast::<CSiftPendDelIndex>();
-        if bridge.is_null() {
-            return Ok(pend_ptr);
-        }
-        let Some(pend) = pending else {
-            return Ok(bridge);
-        };
-        let raw = sift_pg_base::pg::alloc_typed_in::<CSiftPendDelIndex>(p.cx, 1, false)?;
-        let b = &*bridge;
-        let dst = &mut *raw;
-        *dst = *b;
-        dst.parent = pend_ptr;
-        dst.tid_min = b.tid_min.min(pend.tid_min);
-        dst.tid_max = b.tid_max.max(pend.tid_max);
-        dst.blk_bloom |= pend.blk_bloom;
-        Ok(dst as *const CSiftPendDelIndex)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_slot_pending(p: &crate::scope::store::structs::CScopeParts, s: &crate::scope::store::structs::CScopeSlot, pending: Option<&CSiftPendDelIndex>,) -> Result<*const CSiftPendDelIndex, sift_host::SiftError> => { let pend_ptr = pending.map_or(ptr::null(), ptr::from_ref); { let bridge = s.bridge_dead.cast::<CSiftPendDelIndex>(); if bridge.is_null() { return Ok(pend_ptr); } let Some(pend) = pending else { return Ok(bridge); }; let raw = sift_pg_base::pg::alloc_typed_in::<CSiftPendDelIndex>(p.cx, 1, false)?; let b = &*bridge; let dst = &mut *raw; *dst = *b; dst.parent = pend_ptr; dst.tid_min = b.tid_min.min(pend.tid_min); dst.tid_max = b.tid_max.max(pend.tid_max); dst.blk_bloom |= pend.blk_bloom; Ok(dst as *const CSiftPendDelIndex) } };
 }
-pub(crate) fn sift_rs_f2b_px_may_hit(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_px_may_hit(
     p: &crate::scope::store::structs::CScopeParts,
     s: &crate::scope::store::structs::CScopeSlot,
     g: u32,
     tix: &sift_abi::ffi::CSiftTidIndexEntry,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let px = s.px.get().cast::<CSiftPendDelIndex>();
         if !sift_pg_f2_storage::storage::store::op_dispatch::pdel_may_hit(&*px, tix) {
             return Ok(false);
@@ -293,6 +214,6 @@ pub(crate) fn sift_rs_f2b_px_may_hit(
         }
         let hit = s.px_gran.get().is_none_or(|ids| sorted_granules_hit(ids.as_ref(), g));
         Ok(hit)
-    }
+    };
 }
 pub(crate) use super::super::query_rt::sift_f2b_hook_pend_need_mask as sift_f2s_pend_need_mask;

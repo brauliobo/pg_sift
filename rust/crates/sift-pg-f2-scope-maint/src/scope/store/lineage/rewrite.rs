@@ -29,12 +29,12 @@ fn read_vec<T: Record + Default>(sec: Section<'_>, off: u64, n: usize) -> Result
     sec.read_slice(off, &mut v)?;
     Ok(v)
 }
-pub(crate) fn rewrite_ent_route(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) rewrite_ent_route(
     out: &mut dyn ScopeOut,
     old_sec: Section<'_>,
     plan: &HandoffLayout,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let swaps = sift_pg_base::guard::opt_slice(plan.gen_swaps, plan.ngen_swaps as usize);
         let new_max_gen = plan.new_max_gen;
         let mut base_len = 0u64;
@@ -92,5 +92,5 @@ pub(crate) fn rewrite_ent_route(
         out.put_all(&new_gens)?;
         out.put_all(&triples)?;
         out.pad()
-    }
+    };
 }

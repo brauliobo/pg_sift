@@ -276,20 +276,8 @@ impl<'m> ScopeSpool<'m> {
     pub(crate) fn sorted_keys(&mut self) -> Option<&mut ScopeSpool<'m>> {
         if self.spilled() { self.keys.as_deref_mut() } else { None }
     }
-    pub(crate) fn next_pair(&mut self) -> Result<Option<(i64, i64)>, SiftError> {
-        if self.at == self.total {
-            return Ok(None);
-        }
-        let row = if let Some(file) = &self.file {
-            let mut row = CSiftScopeMemberKey::default();
-            file.read(record_bytes_mut(slice::from_mut(&mut row)))?;
-            self.reads += 1;
-            row
-        } else {
-            unsafe { *self.rows.add(self.at as usize) }
-        };
-        self.at += 1;
-        Ok(Some((row.member, row.key)))
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) next_pair(&mut self) -> Result<Option<(i64, i64)>, SiftError> => { if self.at == self.total { return Ok(None); } let row = if let Some(file) = &self.file { let mut row = CSiftScopeMemberKey::default(); file.read(record_bytes_mut(slice::from_mut(&mut row)))?; self.reads += 1; row } else { { *self.rows.add(self.at as usize) } }; self.at += 1; Ok(Some((row.member, row.key))) };
     }
 }
 impl Drop for ScopeSpool<'_> {

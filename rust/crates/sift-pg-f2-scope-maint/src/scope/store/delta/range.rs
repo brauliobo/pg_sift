@@ -134,7 +134,8 @@ impl Drop for RangeEditGuard {
         unsafe { sift_scope_edit_free(&mut self.0) };
     }
 }
-fn range_fill_dsets(
+crate::scope::store::pg::pg_safe_fns! {
+    range_fill_dsets(
     sc: &ScopeHandle,
     root_buf: &SiftScopeL2RootC,
     found_root: bool,
@@ -145,8 +146,7 @@ fn range_fill_dsets(
     w_dhi: i32,
     removed: &[i64],
     out: &mut SiftScopeCubeAccC,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         if !found_root {
             return Ok(false);
         }
@@ -248,7 +248,7 @@ fn range_fill_dsets(
         })();
         sift_scube_free(&mut cand);
         res
-    }
+    };
 }
 pub(crate) fn fold_checked(
     out: &mut SiftScopeCubeAccC,
@@ -268,8 +268,9 @@ pub(crate) fn fold_checked(
     }
     Ok(())
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// Reads the rows of `key` in the window; `served` is false when only a slower read can tell them.
-pub fn range_cube(
+    pub range_cube(
     sc: &ScopeHandle,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -280,8 +281,7 @@ pub fn range_cube(
     hi: i64,
     out: &mut SiftScopeCubeAccC,
     served: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let mut unfiltered_excl = false;
         let mut time_leaf = -1i32;
         let mut has_dayblocks = false;
@@ -566,5 +566,5 @@ pub fn range_cube(
         }
         *served = true;
         Ok(false)
-    }
+    };
 }

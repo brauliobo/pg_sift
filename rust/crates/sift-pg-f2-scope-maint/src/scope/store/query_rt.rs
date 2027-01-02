@@ -111,31 +111,7 @@ impl CScopeParts {
         }
     }
 }
-pub(crate) fn sift_rs_f2b_map_part_code(
-    p_ptr: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    m_ptr: &CSiftScopeMapMeasure,
-    key_leaf: i32,
-) -> Result<i32, sift_host::SiftError> {
-    if s.map_code_known.get().test(u32::from(m_ptr.slot)) {
-        return Ok(s.map_code[usize::from(m_ptr.slot)].get());
-    }
-    let part = { s.open_part(p_ptr)? }.as_ptr();
-    let (rel, m) = (p_ptr.relation().as_ptr(), &*m_ptr);
-    let mut code = -1i32;
-    unsafe {
-        let key = core::ffi::CStr::from_ptr(m.key.as_ptr().cast());
-        sift_pg_part_dict_code(sift_pg_base::pg::held(rel), &mut *part, key_leaf, key, &mut code)?;
-    }
-    let slot_u = usize::from(m.slot);
-    s.map_code[slot_u].set(code);
-    if code >= 0 {
-        let dispatch = { p_ptr.dispatch(&s.map_codes, |_| {})? };
-        dispatch.add(code as usize % (2 * SIFT_SCOPE_MEAS_CAP), u32::from(m.slot));
-    }
-    let mut known = s.map_code_known.get();
-    known.set(u32::from(m.slot));
-    s.map_code_known.set(known);
-    Ok(code)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_map_part_code(p_ptr: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, m_ptr: &CSiftScopeMapMeasure, key_leaf: i32,) -> Result<i32, sift_host::SiftError> => { if s.map_code_known.get().test(u32::from(m_ptr.slot)) { return Ok(s.map_code[usize::from(m_ptr.slot)].get()); } let part = { s.open_part(p_ptr)? }.as_ptr(); let (rel, m) = (p_ptr.relation().as_ptr(), &*m_ptr); let mut code = -1i32; { let key = core::ffi::CStr::from_ptr(m.key.as_ptr().cast()); sift_pg_part_dict_code(sift_pg_base::pg::held(rel), &mut *part, key_leaf, key, &mut code)?; } let slot_u = usize::from(m.slot); s.map_code[slot_u].set(code); if code >= 0 { let dispatch = { p_ptr.dispatch(&s.map_codes, |_| {})? }; dispatch.add(code as usize % (2 * SIFT_SCOPE_MEAS_CAP), u32::from(m.slot)); } let mut known = s.map_code_known.get(); known.set(u32::from(m.slot)); s.map_code_known.set(known); Ok(code) };
 }
 pub(crate) use super::dv_rt::*;

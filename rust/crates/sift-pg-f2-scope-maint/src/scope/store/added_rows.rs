@@ -23,14 +23,14 @@ use super::pg::{sift_pg_f2_key_set_bounds, sift_pg_f2_rel_key_info};
 use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
 use crate::scope::store::delta::rt::{sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm};
 /* ---- 1. added_keys.c ---- */
-pub(crate) fn sift_rs_f2b_added_keyset(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_added_keyset(
     p: &crate::scope::store::structs::CScopeParts,
     mr: &super::types::CManifestRead,
     f: &[u64; 39],
     ks: &mut sift_pg_table::types::CF2KeySet,
     empty: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         *empty = false;
         let (mut nkey, mut key_col0) = (0, -1);
         sift_pg_f2_rel_key_info(f, &mut nkey, &mut key_col0);
@@ -126,7 +126,7 @@ pub(crate) fn sift_rs_f2b_added_keyset(
             return Ok(any);
         }
         Ok(false)
-    }
+    };
 }
 /* ---- 2. added.c ---- */
 fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
@@ -162,15 +162,15 @@ pub fn added_keys(sc: &ScopeHandle) -> Vec<i64> {
     keys.dedup();
     keys
 }
-pub fn sift_rs_f2b_added_top_ring(
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_f2b_added_top_ring(
     sc: &ScopeHandle,
     key: i64,
     ring: i32,
     n: u32,
     lo: i64,
     hi: i64,
-) -> Result<Option<Vec<CSiftF2ScopeAdded>>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<Vec<CSiftF2ScopeAdded>>, sift_host::SiftError> => {
         let p = sc.parts();
         let Some(a) = p.added.get().as_ref() else { return Ok(Some(Vec::new())) };
         if n == 0 {
@@ -228,7 +228,7 @@ pub fn sift_rs_f2b_added_top_ring(
         }
         sift_host::sort::sort_by_key(&mut picked, |a| Reverse(a.time));
         Ok(Some(picked))
-    }
+    };
 }
 pub fn sift_rs_f2b_added_cells(
     sc: &ScopeHandle,

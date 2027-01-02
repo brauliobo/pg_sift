@@ -107,8 +107,8 @@ impl InputWriter<'_> {
         let input = unsafe { self.input.as_mut() };
         (input.has_l0, input.frontier) = (input.has_l0 | has_l0, frontier);
     }
-    pub(crate) fn put(&mut self, d: CSiftPartDesc, part_id: u64) -> Result<(), SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) put(&mut self, d: CSiftPartDesc, part_id: u64) -> Result<(), SiftError> => {
             // SAFETY: the input is this writer's.
             let input = { self.input.as_mut() };
             let page = SIFT_PAGE_PAYLOAD as u64;
@@ -133,7 +133,7 @@ impl InputWriter<'_> {
                 Ok(file)
             })?;
             file.write(record_bytes(slice::from_ref(&part)))
-        }
+        };
     }
     /// The input, with a file that everyone can open.
     pub(crate) fn finish(self) -> Result<*mut CScopeInput, SiftError> {

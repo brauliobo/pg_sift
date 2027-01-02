@@ -162,37 +162,8 @@ sift_pg_base::pg_plain_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_mem_read_strs(v: &CGranuleView, leaf: i32, at: Option<&[u16]>, cells: &mut [CSiftStrCell],) -> Result<(), sift_host::SiftError> => { let Some(at) = at else { return sift_pg_granule_strs(v, leaf, cells.as_mut_ptr()); }; sift_pg_base::guard::call_host(|err| { crate::scope::store::pg::storage::sift_f2s_pg_granule_point_strs( i64::from(leaf), ptr::from_ref(v).cast(), at.as_ptr().cast(), cells.as_mut_ptr().cast(), at.len() as u64, err, ) }) };
 }
-fn granule_point_call(
-    sub: u64,
-    v: &CGranuleView,
-    leaf: i32,
-    at: &[u16],
-    o: &mut c_void,
-    nl: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        match sub {
-            7 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_ints(
-                i64::from(leaf),
-                ptr::from_ref(v).cast(),
-                at.as_ptr().cast(),
-                ptr::from_mut(o).cast(),
-                nl.as_mut_ptr(),
-                at.len() as u64,
-                err,
-            ),
-            8 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_f8(
-                i64::from(leaf),
-                ptr::from_ref(v).cast(),
-                at.as_ptr().cast(),
-                ptr::from_mut(o).cast(),
-                nl.as_mut_ptr(),
-                at.len() as u64,
-                err,
-            ),
-            _ => SiftStatus::ErrInvalidParam,
-        }
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    granule_point_call(sub: u64, v: &CGranuleView, leaf: i32, at: &[u16], o: &mut c_void, nl: &mut [bool],) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| { match sub { 7 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_ints( i64::from(leaf), ptr::from_ref(v).cast(), at.as_ptr().cast(), ptr::from_mut(o).cast(), nl.as_mut_ptr(), at.len() as u64, err, ), 8 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_f8( i64::from(leaf), ptr::from_ref(v).cast(), at.as_ptr().cast(), ptr::from_mut(o).cast(), nl.as_mut_ptr(), at.len() as u64, err, ), _ => SiftStatus::ErrInvalidParam, } });
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_granule_point_ints(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut i64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(7, &*v, leaf, opt_slice(at, usize::from(n)), &mut *o.cast(), sift_pg_base::guard::opt_slice_mut(nl, usize::from(n)));
@@ -227,51 +198,26 @@ pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_tstride_build(time: *const i64, time_null: *const u8, n: u32, st_out: *mut CTimeStride, n_out: &mut i32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *n_out = crate::host::sift_tstride_build(opt_slice(time, n as usize),sift_pg_base::guard::some_slice(time_null,n as usize),sift_pg_base::guard::opt_slice_mut(st_out.cast(),crate::f2::consts::SIFT_GRANULE_STRIDES)) as i32 });
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_preagg_part_open(
+    pub(crate) sift_pg_preagg_part_open(
     rel: &HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
     out: &mut *const CPreaggCubesPrefix,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *out = ptr::null();
         crate::scope::store::pg::pg_try_copy(|| {
             *out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(rel.as_ptr(), part).cast()
         })
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w4_preagg_open<S>(st_p: &mut S, heap: Option<&HostRel>, base: Option<&sift_abi::HostRel>, oid: u32, pred: Option<&sift_abi::PgList>, map_group_leaf: i32, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { *ok_out = crate::host::sift_preagg_stored_open( ptr::from_mut(st_p).cast(), heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), base.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), oid, pred.map_or(ptr::null(), |p| ptr::from_ref(p).cast()), map_group_leaf, ) }) };
     pub(crate) sift_pg_w4_preagg_ensure_ledger<S>(st_p: &mut S, ok_out: &mut bool) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { *ok_out = crate::host::sift_preagg_stored_ensure_ledger(ptr::from_mut(st_p).cast()) }) };
     pub(crate) sift_pg_w4_preagg_stored_part<S, R>(st_p: &mut S, d: &CSiftPartDesc, out: &mut *const R,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_preagg_stored_part(ptr::from_mut(st_p).cast(), ptr::from_ref(d).cast()).cast() }) };
 }
-pub(crate) fn sift_pg_w4_preagg_gran_rec<S, R>(
-    st_p: &mut S,
-    part_gen: u64,
-    g: u32,
-    out: &mut *const R,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let p = ptr::from_mut(st_p).cast::<crate::shared::CSiftPreaggStored>();
-            if !crate::host::sift_preagg_stored_ensure_ledger(p) {
-                *out = ptr::null();
-            } else if !(*p).cursor.is_null() {
-                let p_ref = &*p;
-                *out = crate::f2::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
-                    p_ref.cursor.cast(),
-                    &raw const p_ref.ledger,
-                    part_gen,
-                    g,
-                    false,
-                )
-                .cast();
-            } else {
-                *out = crate::f2::preagg::derived_ledger_api::sift_derived_granule_record(&(*p).ledger, part_gen, g)
-                    .cast();
-            }
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w4_preagg_gran_rec<S, R>(st_p: &mut S, part_gen: u64, g: u32, out: &mut *const R,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { let p = ptr::from_mut(st_p).cast::<crate::shared::CSiftPreaggStored>(); if !crate::host::sift_preagg_stored_ensure_ledger(p) { *out = ptr::null(); } else if !(*p).cursor.is_null() { let p_ref = &*p; *out = crate::f2::preagg::derived_ledger_api::dir::sift_derived_cursor_find( p_ref.cursor.cast(), &raw const p_ref.ledger, part_gen, g, false, ) .cast(); } else { *out = crate::f2::preagg::derived_ledger_api::sift_derived_granule_record(&(*p).ledger, part_gen, g) .cast(); } }) };
 }
 pub(crate) fn sift_pg_w4_preagg_open_part_sec<P>(
     index: Option<&HostRel>,

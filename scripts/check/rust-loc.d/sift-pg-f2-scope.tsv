@@ -1,4 +1,4 @@
-32144
+32146
 +614	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +19	bug fix: a parallel fold ends when a worker panics
 +23	empty-month LEFT JOIN emission in list-cube exec

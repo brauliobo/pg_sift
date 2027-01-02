@@ -304,9 +304,9 @@ pub(crate) fn pair_bytes(pm: &SiftScopePairMapC) -> usize {
     }
     (pm.nkeys as usize) * 8 + (pm.nmembers as usize) * 8 + (pm.nmembers as usize + 1) * 8 + (pm.npairs as usize) * 4
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[cfg(feature = "testing")]
-pub(crate) fn sift_f2b_hook_pair_fold_run(pm: &SiftScopePairMapC, begin: bool) {
-    unsafe {
+    pub(crate) sift_f2b_hook_pair_fold_run(pm: &SiftScopePairMapC, begin: bool) => {
         let Some(probe) = crate::f2::cube::abi::probe_of(pm) else { return };
         let p = &mut *probe.arg.cast::<PPages>();
         if begin {
@@ -328,34 +328,10 @@ pub(crate) fn sift_f2b_hook_pair_fold_run(pm: &SiftScopePairMapC, begin: bool) {
                 p.mp
             ));
         }
-    }
+    };
 }
-pub(crate) unsafe fn sift_f2s_pair_attach(r: &CPairRef, page: *const u8) -> Result<SiftScopePairMapC, SiftError> {
-    unsafe {
-        let (_cx, p_ptr) = alloc_ppages_in_cx(c"scope pair reader")?;
-        let p = &mut *p_ptr;
-        Phase::PairAttach.visit();
-        p.sref = *r;
-        if r.packed {
-            p.packed = true;
-            p.skeys = page.cast::<i64>();
-            p.smem = p.skeys.add(r.nkeys as usize);
-            p.soff = p.smem.add(r.nmembers as usize).cast::<u64>();
-            p.sords = p.soff.add(r.nmembers as usize + 1).cast::<u32>();
-        } else {
-            sift_pg_fileset_open_files(
-                &mut *p.sref.files.as_mut_ptr().cast(),
-                &mut p.mem.file,
-                &mut p.keys.file,
-                &mut p.ords.file,
-            )?;
-            p.mem.start_reading();
-            p.keys.start_reading();
-            p.ords.start_reading();
-            pil(p);
-        }
-        Ok(pview(&mut *p))
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_pair_attach(r: &CPairRef, page: *const u8) -> Result<SiftScopePairMapC, SiftError> => { let (_cx, p_ptr) = alloc_ppages_in_cx(c"scope pair reader")?; let p = &mut *p_ptr; Phase::PairAttach.visit(); p.sref = *r; if r.packed { p.packed = true; p.skeys = page.cast::<i64>(); p.smem = p.skeys.add(r.nkeys as usize); p.soff = p.smem.add(r.nmembers as usize).cast::<u64>(); p.sords = p.soff.add(r.nmembers as usize + 1).cast::<u32>(); } else { sift_pg_fileset_open_files( &mut *p.sref.files.as_mut_ptr().cast(), &mut p.mem.file, &mut p.keys.file, &mut p.ords.file, )?; p.mem.start_reading(); p.keys.start_reading(); p.ords.start_reading(); pil(p); } Ok(pview(&mut *p)) };
 }
 pub(crate) unsafe fn sift_f2s_pair_share(pm: &SiftScopePairMapC, page: *mut u8) -> CPairRef {
     unsafe {

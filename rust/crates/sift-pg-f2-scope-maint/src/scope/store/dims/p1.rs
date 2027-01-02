@@ -78,50 +78,14 @@ pub(crate) fn sift_f2s_dim_dict_budget(cfg: Option<&CScopeCfgFull>) -> usize {
     let bm = sift_f2s_build_mem(cfg);
     (bm / 16).clamp(SIFT_F2S_DIM_DICT_MEM_MIN, SIFT_F2S_DIM_DICT_MEM_MAX) as usize
 }
-pub(crate) fn store_dictionary(plan: &mut CScopeDimPlan, strings: &[Vec<u8>]) -> Result<(), sift_host::SiftError> {
-    let dict_str = alloc_typed::<*mut c_char>(strings.len().max(1), false)?;
-    let dict_len = alloc_typed::<u32>(strings.len().max(1), false)?;
-    for (i, s) in strings.iter().enumerate() {
-        let bytes = alloc_typed::<u8>(s.len() + 1, false)?;
-        unsafe {
-            sift_pg_base::guard::write_slice(bytes, s);
-            *bytes.add(s.len()) = 0;
-            *dict_str.add(i) = bytes.cast();
-            *dict_len.add(i) = s.len() as u32;
-        }
-    }
-    plan.dict_str = dict_str;
-    plan.dict_len = dict_len;
-    plan.ndict = strings.len() as u32;
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) store_dictionary(plan: &mut CScopeDimPlan, strings: &[Vec<u8>]) -> Result<(), sift_host::SiftError> => { let dict_str = alloc_typed::<*mut c_char>(strings.len().max(1), false)?; let dict_len = alloc_typed::<u32>(strings.len().max(1), false)?; for (i, s) in strings.iter().enumerate() { let bytes = alloc_typed::<u8>(s.len() + 1, false)?; { sift_pg_base::guard::write_slice(bytes, s); *bytes.add(s.len()) = 0; *dict_str.add(i) = bytes.cast(); *dict_len.add(i) = s.len() as u32; } } plan.dict_str = dict_str; plan.dict_len = dict_len; plan.ndict = strings.len() as u32; Ok(()) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_f2s_dim_plan_pack(plan: &CScopeDimPlan, lens_out: *mut u32, data_out: *mut u8) -> () => { let (pl, mut off) = (plan, 0usize); for (k, &len) in sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize).iter().enumerate() { *lens_out.add(k) = len; if len > 0 { { let src = *pl.dict_str.add(k) as *const u8; sift_pg_base::guard::copy_opt(src, data_out.add(off), len as usize); } } off += len as usize; } };
 }
-pub(crate) unsafe fn unpack_plan(
-    lens: &[u32],
-    data: *mut c_char,
-    plan: &mut CScopeDimPlan,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nu = lens.len();
-        let dict_str = if nu > 0 {
-            host_palloc(nu * size_of::<*mut c_char>(), false)? as *mut *mut c_char
-        } else {
-            ptr::null_mut()
-        };
-        let dict_len = if nu > 0 { host_palloc(nu * size_of::<u32>(), false)? as *mut u32 } else { ptr::null_mut() };
-        let mut off = 0usize;
-        for (k, &l) in lens.iter().enumerate() {
-            *dict_len.add(k) = l;
-            *dict_str.add(k) = data.add(off);
-            off += l as usize;
-        }
-        plan.ndict = nu as u32;
-        plan.dict_str = dict_str;
-        plan.dict_len = dict_len;
-        Ok(())
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) unpack_plan(lens: &[u32], data: *mut c_char, plan: &mut CScopeDimPlan,) -> Result<(), sift_host::SiftError> => { let nu = lens.len(); let dict_str = if nu > 0 { host_palloc(nu * size_of::<*mut c_char>(), false)? as *mut *mut c_char } else { ptr::null_mut() }; let dict_len = if nu > 0 { host_palloc(nu * size_of::<u32>(), false)? as *mut u32 } else { ptr::null_mut() }; let mut off = 0usize; for (k, &l) in lens.iter().enumerate() { *dict_len.add(k) = l; *dict_str.add(k) = data.add(off); off += l as usize; } plan.ndict = nu as u32; plan.dict_str = dict_str; plan.dict_len = dict_len; Ok(()) };
 }
 pub(crate) fn finalize_dims(
     mut raw: Vec<DimCandidate>,

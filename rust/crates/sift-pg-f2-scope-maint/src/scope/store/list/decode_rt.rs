@@ -32,7 +32,8 @@ crate::scope::store::pg::pg_safe_fns! {
     read_chunk_tags(v: &CGranuleView, phys: i32, n: u32) -> Result<*const u8, sift_host::SiftError> => { let chunks_base = (*v).hdr.add(1).cast::<CChunkRef>(); let flags = (*chunks_base.add((phys + 1) as usize)).flags; if (flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 { return Ok(ptr::null()); } let tags = crate::scope::store::host_palloc(n.max(1) as usize, true)?; sift_pg_w4_granule_tags(v, phys, tags)?; Ok(tags) };
     init_list_slot(r: &mut SiftScopeRowsFullC, slot: u16) -> Result<*mut u8, sift_host::SiftError> => { let n = r.n.max(1) as usize; let nl = crate::scope::store::host_palloc(n, false)?; let vals = crate::scope::store::host_palloc(n * 8, true)?; sift_pg_base::guard::opt_slice_mut(nl, r.n as usize).fill(1); r.meas[usize::from(slot)] = vals.cast(); r.meas_null[usize::from(slot)] = nl; Ok(nl) };
 }
-fn decode_one_list(
+crate::scope::store::pg::pg_safe_fns! {
+    decode_one_list(
     p: &CScopeParts,
     s: &CScopeSlot,
     v: &CGranuleView,
@@ -40,8 +41,7 @@ fn decode_one_list(
     list_mask: CSiftMeasMask,
     m: &CSiftScopeListMeasure,
     r: &mut SiftScopeRowsFullC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let pphys = s.column(p, i32::from(m.parent_leaf))?.direct_leaf();
         let vphys = s.column(p, i32::from(m.val_leaf))?.direct_leaf();
         let store = p.f2_store();
@@ -188,7 +188,7 @@ fn decode_one_list(
             em_ptrs.as_mut_ptr(),
             enum_nl.as_mut_ptr(),
         )
-    }
+    };
 }
 pub(crate) fn sift_f2s_lists_decode(
     p_ptr: &CScopeParts,
@@ -267,13 +267,13 @@ pub(crate) fn sift_f2s_list_part_exact(p_ptr: &CScopeParts, s: &CScopeSlot, list
 pub(crate) fn scale_time(v: i64, unit: i64) -> i64 {
     if unit <= 1 { v } else { v.saturating_mul(unit) }
 }
-pub(crate) fn sift_f2s_lists_slab_exact(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lists_slab_exact(
     p: &CScopeParts,
     rb_ptr: &CRowBuf,
     want: CSiftMeasMask,
     span_ptr: &CSiftScopeSpan,
-) -> CSiftMeasMask {
-    unsafe {
+) -> CSiftMeasMask => {
         let (sc, rb, span) = (p.cfg(), &*rb_ptr, span_ptr);
         let mut exact = want;
         if sc.list_meas.is_null() || !want.any() {
@@ -335,7 +335,7 @@ pub(crate) fn sift_f2s_lists_slab_exact(
             }
         }
         exact
-    }
+    };
 }
 pub(crate) unsafe fn sift_f2s_list_slab(
     p: &CScopeParts,

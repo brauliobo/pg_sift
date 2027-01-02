@@ -72,27 +72,8 @@ struct CFlipCtx {
 crate::scope::store::pg::pg_safe_fns! {
     validate_compat(store: &CF2Store, cfg: &mut CScopeCfgFull, old: &SiftScopeMetaC, then_out: &mut *mut SiftScopePairMapC,) -> Result<(), sift_host::SiftError> => { let ok = super::open::bind_summary(cfg, store, old) && old.hdr.flags & ((1u32 << 1) | 32) == 0; if ok { crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old, then_out) } else { Ok(()) } };
 }
-pub(crate) fn sift_f2b_hook_prebuildable_run(rel: &HostRel, ok_out: &mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut st_ptr = ptr::null_mut();
-        super::absorb_rt::sift_pg_f2_store_open(Some(rel), &mut st_ptr)?;
-        let st = &*st_ptr.cast::<CF2Store>();
-        let ns = sift_f2b_hook_cfg_nscopes(st);
-        *ok_out = false;
-        for s in 0..ns {
-            if !sift_f2b_hook_cfg_supported(st, s) {
-                continue;
-            }
-            let mut cfg = CScopeCfgFull::default();
-            sift_f2b_hook_cfg_build(rel, st, s, &mut cfg)?;
-            let col = (*st.schema).cols.add(cfg.member_leaf as usize);
-            if !sift_f2b_hook_mem_leaf(&*col) && !sift_pg_pairs_multiset(&*rel.as_ptr().cast(), &*cfg.spec.cast()) {
-                *ok_out = true;
-                break;
-            }
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_prebuildable_run(rel: &HostRel, ok_out: &mut bool) -> Result<(), sift_host::SiftError> => { let mut st_ptr = ptr::null_mut(); super::absorb_rt::sift_pg_f2_store_open(Some(rel), &mut st_ptr)?; let st = &*st_ptr.cast::<CF2Store>(); let ns = sift_f2b_hook_cfg_nscopes(st); *ok_out = false; for s in 0..ns { if !sift_f2b_hook_cfg_supported(st, s) { continue; } let mut cfg = CScopeCfgFull::default(); sift_f2b_hook_cfg_build(rel, st, s, &mut cfg)?; let col = (*st.schema).cols.add(cfg.member_leaf as usize); if !sift_f2b_hook_mem_leaf(&*col) && !sift_pg_pairs_multiset(&*rel.as_ptr().cast(), &*cfg.spec.cast()) { *ok_out = true; break; } } Ok(()) };
 }
 unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *mut c_char) {
     unsafe {
@@ -140,7 +121,8 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
         }
     }
 }
-fn fast_flip_inplace(
+crate::scope::store::pg::pg_safe_fns! {
+    fast_flip_inplace(
     rel: &HostRel,
     ord: i32,
     r: &CScopeChunkReader,
@@ -148,8 +130,7 @@ fn fast_flip_inplace(
     node: &[u8],
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         if r.part.is_null() || r.sec.is_null() {
             return Ok(false);
         }
@@ -202,9 +183,10 @@ fn fast_flip_inplace(
             meta_gen: pt.hdr().part_gen,
         };
         Ok(true)
-    }
+    };
 }
-fn fast_flip_write(
+crate::scope::store::pg::pg_safe_fns! {
+    fast_flip_write(
     rel: &HostRel,
     ord: i32,
     old: &SiftScopeMetaC,
@@ -212,8 +194,7 @@ fn fast_flip_write(
     gen_id: u64,
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         if old.chunk_reader.is_null() {
             return Ok(false);
         }
@@ -346,7 +327,7 @@ fn fast_flip_write(
         sift_host_free(hlz4.data);
         rs?;
         Ok(true)
-    }
+    };
 }
 impl super::build_rt::ScopeBuild<'_> {
     pub(crate) fn validate(self) -> Result<CSiftManifestScopeRef, sift_host::SiftError> {

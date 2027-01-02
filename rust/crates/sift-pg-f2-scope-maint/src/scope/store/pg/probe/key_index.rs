@@ -19,15 +19,15 @@ pub(crate) fn leading_column(index: &HostRel) -> Option<(i16, bool)> {
     }
 }
 
+crate::scope::store::pg::pg_safe_fns! {
 /// The index to look up `key` with: valid, sorted by `key` first, and with the rows of the index `btree` of the pairs.
 /// One that also has `cover` is better, because it needs no table row.
-pub(crate) fn key_index(
+    pub(crate) key_index(
     rel: &HostRel,
     btree: u32,
     key: i16,
     cover: i16,
-) -> Result<Option<OpenRel<IndexRel>>, SiftError> {
-    unsafe {
+) -> Result<Option<OpenRel<IndexRel>>, SiftError> => {
         let attr = AttrMeta::of(rel, key)?;
         let equality = PairColumn::equality_function(attr)?;
         let leads = |index: &HostRel| {
@@ -78,5 +78,5 @@ pub(crate) fn key_index(
         }
         let found = if pairs_lead { Some(pairs) } else { found };
         Ok(found.map(OpenRel::locked_to_commit))
-    }
+    };
 }

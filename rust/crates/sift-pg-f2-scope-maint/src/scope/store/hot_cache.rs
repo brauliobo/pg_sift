@@ -362,25 +362,8 @@ fn sub_find(st: &HotState, key: &CScopeHotSubKey) -> i16 {
     }
     HOT_SUB_NONE
 }
-fn hot_victim(st: &mut HotState) -> (*mut SiftPinCache, *mut SiftCacheSlot, u64) {
-    unsafe {
-        let mut best_pool: *mut SiftPinCache = ptr::null_mut();
-        let mut best_slot: *mut SiftCacheSlot = ptr::null_mut();
-        let mut oldest =
-            if st.sub_lru_tail != HOT_SUB_NONE { st.sub_slots[st.sub_lru_tail as usize].used } else { u64::MAX };
-        for pool in st.pools_mut() {
-            let s = sift_pin_cache_victim(pool);
-            if !s.is_null() {
-                let used = (*s).used;
-                if used < oldest {
-                    oldest = used;
-                    best_pool = pool;
-                    best_slot = s;
-                }
-            }
-        }
-        (best_pool, best_slot, oldest)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    hot_victim(st: &mut HotState) -> (*mut SiftPinCache, *mut SiftCacheSlot, u64) => { let mut best_pool: *mut SiftPinCache = ptr::null_mut(); let mut best_slot: *mut SiftCacheSlot = ptr::null_mut(); let mut oldest = if st.sub_lru_tail != HOT_SUB_NONE { st.sub_slots[st.sub_lru_tail as usize].used } else { u64::MAX }; for pool in st.pools_mut() { let s = sift_pin_cache_victim(pool); if !s.is_null() { let used = (*s).used; if used < oldest { oldest = used; best_pool = pool; best_slot = s; } } } (best_pool, best_slot, oldest) };
 }
 /// The slots a pin cache can evict, one implementation for each registered cache.
 pub(crate) trait CacheKind {

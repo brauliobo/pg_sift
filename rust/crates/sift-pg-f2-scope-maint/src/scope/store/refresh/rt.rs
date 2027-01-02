@@ -89,24 +89,9 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         Ok(out)
     }
 }
-/// Asks for maintenance when a scope summary is due; whether nothing stood in the way.
-pub(crate) fn sift_f2b_hook_request_refresh_run(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut store = ptr::null_mut();
-        sift_pg_f2_store_open(Some(rel), &mut store)?;
-        let nscope = sift_f2b_hook_cfg_nscopes(&*store.cast());
-        if nscope <= 0 {
-            return Ok(true);
-        }
-        let (cx, old) = enter_temp_mcxt(c"sift scope refresh due".as_ptr())?;
-        let due = with_latest_snapshot(rel, |snap| scopes_tier(rel, &mut *store, nscope, snap));
-        drop(old);
-        sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
-        match due? {
-            Tier::Fresh => Ok(true),
-            due => request_scope_refresh(&*rel.as_ptr(), due == Tier::Urgent),
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Asks for maintenance when a scope summary is due; whether nothing stood in the way.
+    pub(crate) sift_f2b_hook_request_refresh_run(rel: &HostRel) -> Result<bool, sift_host::SiftError> => { let mut store = ptr::null_mut(); sift_pg_f2_store_open(Some(rel), &mut store)?; let nscope = sift_f2b_hook_cfg_nscopes(&*store.cast()); if nscope <= 0 { return Ok(true); } let (cx, old) = enter_temp_mcxt(c"sift scope refresh due".as_ptr())?; let due = with_latest_snapshot(rel, |snap| scopes_tier(rel, &mut *store, nscope, snap)); drop(old); sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()); match due? { Tier::Fresh => Ok(true), due => request_scope_refresh(&*rel.as_ptr(), due == Tier::Urgent), } };
 }
 fn with_latest_snapshot<T>(
     rel: &HostRel,
@@ -120,14 +105,14 @@ fn with_latest_snapshot<T>(
         got
     }
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// How soon the most outdated summary has to be refreshed.
-fn scopes_tier(
+    scopes_tier(
     rel: &HostRel,
     store: &mut sift_pg_table::types::CSiftF2Store,
     nscope: i32,
     snap: Option<&HostSnap>,
-) -> Result<Tier, sift_host::SiftError> {
-    unsafe {
+) -> Result<Tier, sift_host::SiftError> => {
         let mut mr: CManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_manifest_read_range(rel.as_ptr(), &mut mr)?;
         let mut due = Tier::Fresh;
@@ -157,7 +142,7 @@ fn scopes_tier(
             due = due.max(d.tier(edits));
         }
         Ok(due)
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) part_shape(rel: Option<&HostRel>, d: &CSiftPartDesc, part_id: u32,) -> Result<(u32, u64), sift_host::SiftError> => { if d.ngranules != 0 || d.nrows == 0 { return Ok((d.ngranules, d.nrows)); } { let (sc, old) = enter_temp_mcxt(c"sift scope part shape".as_ptr())?; let shape = sift_pg_part_open_desc(rel, d, part_id).map(|p| { let h = p.as_ref().hdr(); (h.ngranules, h.nrows) }); drop(old); sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast()); shape } };

@@ -36,15 +36,15 @@ sift_pg_base::from_zeros!(CColVal);
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 use crate::cube::api_io::{sift_scube_add_row, sift_scube_init};
-pub(crate) fn member_mask_probe_rust(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) member_mask_probe_rust(
     p_ptr: &CScopeParts,
     part: &mut sift_pg_col::host::types::CSiftPart,
     leaf: i32,
     local: u32,
     members: &[i64],
     keep: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let p = p_ptr;
         let (sc, store) = (p.cfg(), p.f2_store());
         let def = { (*store.schema).cols.add(sc.member_leaf as usize) };
@@ -140,7 +140,7 @@ pub(crate) fn member_mask_probe_rust(
             sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast())
         };
         status
-    }
+    };
 }
 fn members_cubes_scan_inner(
     p: &CScopeParts,
@@ -359,14 +359,14 @@ fn members_cubes_scan_inner(
         Ok(())
     }
 }
-pub(crate) fn sift_f2s_members_cubes(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_members_cubes(
     p: &CScopeParts,
     members: &[i64],
     span: CSiftScopeSpan,
     out: &mut [SiftScopeCubeAccC],
     has: &mut [bool],
-) {
-    unsafe {
+) => {
         crate::pg_result(p.relation().as_ptr(), || {
             for ((batch, cubes), flags) in members
                 .chunks(SIFT_SCOPE_MEMBERS_BATCH)
@@ -391,5 +391,5 @@ pub(crate) fn sift_f2s_members_cubes(
             }
             Ok(())
         })
-    }
+    };
 }

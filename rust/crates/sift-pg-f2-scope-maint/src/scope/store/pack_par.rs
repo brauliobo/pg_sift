@@ -131,8 +131,8 @@ pub(crate) struct PackWindow {
     pub(crate) subs: *mut PackedSub,
     pub(crate) queue: PackQueue,
 }
-fn pack_one(w: &PackWindow, thread: i32, i: u32) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pack_one(w: &PackWindow, thread: i32, i: u32) => {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u32;
         let off = i * chunk_b;
         let len = chunk_b.min(w.len - off);
@@ -179,7 +179,7 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
         let slot = crate::guard::opt_slice_mut(slot, w.cap);
         let out_clen = colz::shrink(SIFT_CC_ALG_ZSTD, w.level, src, slot).map_or(0, |len| len as u32);
         *w.subs.add(i as usize) = PackedSub { len, clen: out_clen, crc, planes: transposed, reused: false };
-    }
+    };
 }
 pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
     let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);

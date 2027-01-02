@@ -65,8 +65,8 @@ pub(crate) fn reader_cached(
     let _ = reused;
     Ok(hit)
 }
-pub(crate) fn reader_hot_hdr_read(r: &mut CScopeChunkReader, local: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) reader_hot_hdr_read(r: &mut CScopeChunkReader, local: u64, dst: &mut [u8]) -> Result<(), SiftError> => {
         let len = dst.len() as u64;
         let raw_len = r.hdr.hot_hdr_raw_len;
         if !range_within(local, len, u64::from(raw_len)) {
@@ -133,17 +133,17 @@ pub(crate) fn reader_hot_hdr_read(r: &mut CScopeChunkReader, local: u64, dst: &m
             r.hot_hdr_raw = buf;
         }
         Ok(())
-    }
+    };
 }
-fn reader_sub_entry(
+crate::scope::store::pg::pg_safe_fns! {
+    reader_sub_entry(
     r: &mut CScopeChunkReader,
     stream_id: u32,
     blob_off: u64,
     blob_len: u64,
     stream_raw_len: u64,
     sub_idx: u32,
-) -> Result<CScopeSubChunk, SiftError> {
-    unsafe {
+) -> Result<CScopeSubChunk, SiftError> => {
         let want_nsub = stream_raw_len.div_ceil(SIFT_SCOPE_CHUNK_BYTES as u64);
         if u64::from(sub_idx) >= want_nsub {
             seg_corrupt(r, c"Scope sub-chunk index out of range.")?;
@@ -201,63 +201,14 @@ fn reader_sub_entry(
         v.used = r.idx_clock;
         v.entries[..cnt as usize].copy_from_slice(&entries[..cnt as usize]);
         Ok(v.entries[(sub_idx - win_first) as usize])
-    }
+    };
 }
-fn lru_keep(
-    r: &mut CScopeChunkReader,
-    victim_idx: usize,
-    stream_id: u32,
-    sub_idx: u32,
-    raw: &[u8],
-) -> Result<(), SiftError> {
-    unsafe {
-        let len = raw.len() as u32;
-        let slot_bytes = r.lru[victim_idx].bytes;
-        let slot_len = r.lru[victim_idx].len;
-        let mut dst_ptr = slot_bytes;
-        if !dst_ptr.is_null() && slot_len != len {
-            host_pfree(dst_ptr);
-            dst_ptr = ptr::null_mut();
-        }
-        if dst_ptr.is_null() {
-            dst_ptr = cx_alloc(sift_pg_base::pg::context(r.cx), raw.len().max(1))?;
-        }
-        sift_pg_base::guard::write_slice(dst_ptr, raw.as_ref());
-        r.lru_clock += 1;
-        let slot = &mut r.lru[victim_idx];
-        slot.bytes = dst_ptr;
-        slot.stream_id = stream_id;
-        slot.sub_idx = sub_idx;
-        slot.len = len;
-        slot.used = r.lru_clock;
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    lru_keep(r: &mut CScopeChunkReader, victim_idx: usize, stream_id: u32, sub_idx: u32, raw: &[u8],) -> Result<(), SiftError> => { let len = raw.len() as u32; let slot_bytes = r.lru[victim_idx].bytes; let slot_len = r.lru[victim_idx].len; let mut dst_ptr = slot_bytes; if !dst_ptr.is_null() && slot_len != len { host_pfree(dst_ptr); dst_ptr = ptr::null_mut(); } if dst_ptr.is_null() { dst_ptr = cx_alloc(sift_pg_base::pg::context(r.cx), raw.len().max(1))?; } sift_pg_base::guard::write_slice(dst_ptr, raw.as_ref()); r.lru_clock += 1; let slot = &mut r.lru[victim_idx]; slot.bytes = dst_ptr; slot.stream_id = stream_id; slot.sub_idx = sub_idx; slot.len = len; slot.used = r.lru_clock; Ok(()) };
+    lru_try_read(r: &mut CScopeChunkReader, stream_id: u32, sub_idx: u32, in_sub: u32, sub_raw_len: u32, dst: &mut [u8],) -> (bool, usize) => { let nlru = (r.nlru as usize).min(r.lru.len()); let mut victim = 0usize; for s in 0..nlru { let sl = &r.lru[s]; if sl.used != 0 && sl.stream_id == stream_id && sl.sub_idx == sub_idx && sl.len == sub_raw_len { r.lru_clock += 1; r.lru[s].used = r.lru_clock; { sift_pg_base::guard::copy_opt(r.lru[s].bytes.add(in_sub as usize), dst.as_mut_ptr(), dst.len()) }; return (true, victim); } if sl.used < r.lru[victim].used { victim = s; } } (false, victim) };
 }
-fn lru_try_read(
-    r: &mut CScopeChunkReader,
-    stream_id: u32,
-    sub_idx: u32,
-    in_sub: u32,
-    sub_raw_len: u32,
-    dst: &mut [u8],
-) -> (bool, usize) {
-    let nlru = (r.nlru as usize).min(r.lru.len());
-    let mut victim = 0usize;
-    for s in 0..nlru {
-        let sl = &r.lru[s];
-        if sl.used != 0 && sl.stream_id == stream_id && sl.sub_idx == sub_idx && sl.len == sub_raw_len {
-            r.lru_clock += 1;
-            r.lru[s].used = r.lru_clock;
-            unsafe { sift_pg_base::guard::copy_opt(r.lru[s].bytes.add(in_sub as usize), dst.as_mut_ptr(), dst.len()) };
-            return (true, victim);
-        }
-        if sl.used < r.lru[victim].used {
-            victim = s;
-        }
-    }
-    (false, victim)
-}
-fn decode_sub_raw(
+crate::scope::store::pg::pg_safe_fns! {
+    decode_sub_raw(
     r: &mut CScopeChunkReader,
     blob_off: u64,
     sub: CScopeSubChunk,
@@ -269,8 +220,7 @@ fn decode_sub_raw(
     corrupt_plane: &core::ffi::CStr,
     corrupt_l1: &core::ffi::CStr,
     corrupt_crc: &core::ffi::CStr,
-) -> Result<Vec<u8>, SiftError> {
-    unsafe {
+) -> Result<Vec<u8>, SiftError> => {
         let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
         let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
         let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
@@ -325,7 +275,7 @@ fn decode_sub_raw(
             return Ok(Vec::new());
         }
         Ok(raw)
-    }
+    };
 }
 
 pub(crate) fn reader_sub_read(

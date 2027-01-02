@@ -195,12 +195,12 @@ fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
         Some(memo_invalidate_cb),
     )
 }
-pub(crate) fn tid_granules(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) tid_granules(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     mut tids: Vec<u64>,
-) -> Result<Option<core::ptr::NonNull<[u32]>>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<core::ptr::NonNull<[u32]>>, sift_host::SiftError> => {
         let locator = p.relation().locator();
         let part_gen = s.part_gen;
         tids.sort_unstable();
@@ -290,7 +290,7 @@ pub(crate) fn tid_granules(
         grans.dedup();
         let buf = sift_pg_base::pg::mem::alloc_slice_current(&grans)?;
         Ok(Some(core::ptr::NonNull::from(sift_pg_base::guard::opt_slice_mut(buf, grans.len()))))
-    }
+    };
 }
 
 sift_pg_base::from_zeros!(CGonePartsKey);

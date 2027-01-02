@@ -34,26 +34,8 @@ pub(super) fn mark_leaf(
     Ok(phys)
 }
 
-pub(super) fn replacement_touches_list_cube(
-    p: &CScopeParts,
-    cfg: &CScopeCfgFull,
-    grp: &CSiftScopeListCubeGroup,
-) -> bool {
-    if !p.has_replacements.get() {
-        return false;
-    }
-    if p.patched_leaves.get().is_null() || !p.predicate.is_null() {
-        return true;
-    }
-    let ncols = p.store().ncols;
-    let is_patched =
-        |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && unsafe { *p.patched_leaves.get().add(leaf as usize) } };
-    is_patched(cfg.member_leaf)
-        || is_patched(cfg.time_leaf)
-        || is_patched(p.excl_leaf)
-        || is_patched(i32::from(grp.parent_leaf))
-        || grp.str_leaf[..usize::from(grp.nstr)].iter().any(|&lf| is_patched(i32::from(lf)))
-        || grp.val_leaf[..usize::from(grp.nval)].iter().any(|&lf| is_patched(i32::from(lf)))
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) replacement_touches_list_cube(p: &CScopeParts, cfg: &CScopeCfgFull, grp: &CSiftScopeListCubeGroup,) -> bool => { if !p.has_replacements.get() { return false; } if p.patched_leaves.get().is_null() || !p.predicate.is_null() { return true; } let ncols = p.store().ncols; let is_patched = |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && { *p.patched_leaves.get().add(leaf as usize) } }; is_patched(cfg.member_leaf) || is_patched(cfg.time_leaf) || is_patched(p.excl_leaf) || is_patched(i32::from(grp.parent_leaf)) || grp.str_leaf[..usize::from(grp.nstr)].iter().any(|&lf| is_patched(i32::from(lf))) || grp.val_leaf[..usize::from(grp.nval)].iter().any(|&lf| is_patched(i32::from(lf))) };
 }
 
 struct OpenedGranule {
@@ -70,8 +52,9 @@ struct OpenedGranule {
     vp: [i32; SIFT_SLC_MAX_VAL],
 }
 
+crate::scope::store::pg::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
-fn open_granule_filtered(
+    open_granule_filtered(
     p: &CScopeParts,
     cfg: &CScopeCfgFull,
     excl_leaf: i32,
@@ -80,8 +63,7 @@ fn open_granule_filtered(
     g: u32,
     selected_rows: Option<&[u16]>,
     member_filter: Option<&[i64]>,
-) -> Result<Option<OpenedGranule>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<OpenedGranule>, sift_host::SiftError> => {
         let part_ptr = s.open_part(p)?.as_ptr();
         let ncols = usize::from((*part_ptr).hdr().ncols);
         let mut want = vec![false; ncols.max(1)];
@@ -175,7 +157,7 @@ fn open_granule_filtered(
             }
         }
         Ok(Some(OpenedGranule { gv, nr, mem, mn, tm, tn, ex_vec, rows, pp, sp, vp }))
-    }
+    };
 }
 
 pub(super) struct GranScanCtx<'a> {
@@ -322,12 +304,12 @@ impl<'a> GranScanCtx<'a> {
         }
     }
 
-    pub(super) fn collect_live_member_days(
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(super) collect_live_member_days(
         &self,
         base_refs: &[u32],
         probe_mems: &[i64],
-    ) -> Result<Option<HashSet<(i64, i32)>>, sift_host::SiftError> {
-        unsafe {
+    ) -> Result<Option<HashSet<(i64, i32)>>, sift_host::SiftError> => {
             let p = &*self.p_ptr;
             let t_unit = p.cfg().time_unit;
             let mut live_md: HashSet<(i64, i32)> = HashSet::new();
@@ -378,7 +360,7 @@ impl<'a> GranScanCtx<'a> {
                 }
             }
             Ok(Some(live_md))
-        }
+        };
     }
 }
 
@@ -448,16 +430,6 @@ pub(super) fn extract_rowbuf_fact<'a>(
     }
 }
 
-pub(super) fn overlay_builder(grp: &CSiftScopeListCubeGroup, cfg: &CScopeCfgFull, is_day: bool) -> ListCubeBuilder {
-    let mut builder = list_cube_builder(core::slice::from_ref(grp), is_day);
-    let lists = cfg.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
-    if let Some(lists) = unsafe { lists.as_ref() }.filter(|_| is_day) {
-        let lists = &lists.entry[..usize::from(lists.n).min(lists.entry.len())];
-        for (v, leaf) in grp.val_leaf[..usize::from(grp.nval)].iter().enumerate() {
-            if let Some(list) = lists.iter().find(|list| list.has_bins != 0 && list.val_leaf == *leaf) {
-                builder.set_group_bins(0, v, list.bin_cut);
-            }
-        }
-    }
-    builder
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) overlay_builder(grp: &CSiftScopeListCubeGroup, cfg: &CScopeCfgFull, is_day: bool) -> ListCubeBuilder => { let mut builder = list_cube_builder(core::slice::from_ref(grp), is_day); let lists = cfg.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>(); if let Some(lists) = { lists.as_ref() }.filter(|_| is_day) { let lists = &lists.entry[..usize::from(lists.n).min(lists.entry.len())]; for (v, leaf) in grp.val_leaf[..usize::from(grp.nval)].iter().enumerate() { if let Some(list) = lists.iter().find(|list| list.has_bins != 0 && list.val_leaf == *leaf) { builder.set_group_bins(0, v, list.bin_cut); } } } builder };
 }

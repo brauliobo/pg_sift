@@ -43,8 +43,8 @@ const _: () = {
     assert!(offset_of!(CScopeLeafStats, range) == 58);
     assert!(offset_of!(CScopeLeafStats, inexact) == 60);
 };
-fn build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<ListColMetaFfi> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<ListColMetaFfi> => {
         let ncols = store.ncols.max(0) as usize;
         let mut cols = vec![ListColMetaFfi::default(); ncols.max(1)];
         let schema_cols = (*store.schema).cols;
@@ -70,14 +70,14 @@ fn build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<ListCol
             cols[i] = m;
         }
         cols
-    }
+    };
 }
 #[inline]
 pub(crate) fn mm_from_c(m: SiftMeasMaskC) -> CSiftMeasMask {
     CSiftMeasMask { w: m.w }
 }
-fn bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: &CSiftScopeListMeasures) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: &CSiftScopeListMeasures) => {
         let lists = &*lists_ptr;
         cfg.list_meas = core::ptr::from_ref(lists_ptr).cast();
         cfg.list_slot_mask = CSiftMeasMask::default();
@@ -112,7 +112,7 @@ fn bind_lists(cfg: &mut CScopeCfgFull, lists_ptr: &CSiftScopeListMeasures) {
         if cfg.shape.ndsets > 0 && cfg.dset_filter_meas >= 0 {
             cfg.shape.ndsets = 2;
         }
-    }
+    };
 }
 pub extern "C" fn sift_f2s_list_value_leaf(store: &CF2Store, leaf: i32) -> bool {
     let cols = build_col_metas(store, None);
@@ -137,36 +137,19 @@ pub(crate) fn sift_f2s_bind_lists(cfg: &mut CScopeCfgFull, store: &CF2Store, lis
     bind_lists(cfg, &*lists);
     true
 }
-pub(crate) fn sift_f2s_lists_buckets_match(
-    store_ptr: &CF2Store,
-    base_ptr: &CScopeCfgFull,
-    meta_ptr: &SiftScopeMetaC,
-) -> bool {
-    unsafe {
-        let (store, base, meta) = (store_ptr, &*base_ptr, meta_ptr);
-        let cols = build_col_metas(store, Some(base_ptr));
-        let map_n = { (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n };
-        {
-            sift_rs_f2b_lists_buckets_match(
-                !store.spec.parent.is_null(),
-                &cols[..store.ncols as usize],
-                base.shape.nmeas,
-                map_n,
-                Some(&*(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>()),
-            )
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lists_buckets_match(store_ptr: &CF2Store, base_ptr: &CScopeCfgFull, meta_ptr: &SiftScopeMetaC,) -> bool => { let (store, base, meta) = (store_ptr, &*base_ptr, meta_ptr); let cols = build_col_metas(store, Some(base_ptr)); let map_n = { (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>()).n }; { sift_rs_f2b_lists_buckets_match( !store.spec.parent.is_null(), &cols[..store.ncols as usize], base.shape.nmeas, map_n, Some(&*(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>()), ) } };
 }
 pub extern "C" fn sift_f2s_lists_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) -> bool {
     unsafe { sift_f2s_bind_lists(cfg, store, &*(&raw const meta.list_meas).cast()) }
 }
-pub(crate) fn sift_f2s_lists_from_p1(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lists_from_p1(
     store: &CF2Store,
     codecs: Option<&CBuildSharedCodecs>,
     cfg_ptr: &mut CScopeCfgFull,
     lists: &mut CSiftScopeListMeasures,
-) -> bool {
-    unsafe {
+) -> bool => {
         *lists = sift_pg_base::zero::FromZeros::new_zeroed();
         if !sift_f2s_lists_possible(store, cfg_ptr) {
             return true;
@@ -207,13 +190,13 @@ pub(crate) fn sift_f2s_lists_from_p1(
             bind_lists(cfg, lists);
         }
         ok
-    }
+    };
 }
 struct CursorListInferHost<'a>(&'a mut CScopeCursor);
 impl ListInferHost for CursorListInferHost<'_> {
     type Error = SiftError;
-    fn scan_part_enums(&mut self, si: u32, parent: u16, val: u16, cands: &mut [EnumCandSet]) -> Result<(), SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        scan_part_enums(&mut self, si: u32, parent: u16, val: u16, cands: &mut [EnumCandSet]) -> Result<(), SiftError> => {
             let p_ptr = self.0.part_at(si)?;
             let p = &*p_ptr;
             let s = &p.slots()[0];
@@ -289,35 +272,11 @@ impl ListInferHost for CursorListInferHost<'_> {
                 }
             }
             Ok(())
-        }
+        };
     }
 }
-pub(crate) fn sift_f2s_lists_infer(
-    scan_ptr: &mut CScopeCursor,
-    cfg_ptr: &mut CScopeCfgFull,
-    lists: &mut CSiftScopeListMeasures,
-) {
-    unsafe {
-        let scan = &*scan_ptr;
-        let scan_store = scan.store;
-        let (store, cfg) = (&*scan.store.cast::<CF2Store>(), &mut *cfg_ptr);
-        let cols = build_col_metas(store, Some(cfg));
-        *lists = sift_pg_base::zero::FromZeros::new_zeroed();
-        let nparts = (*scan.input).nparts();
-        pg_global::result(|| {
-            *lists = sift_rs_f2b_lists_infer(
-                &mut CursorListInferHost(scan_ptr),
-                !store.spec.parent.is_null(),
-                cfg.shape.nmeas,
-                nparts,
-                opt_slice(cols.as_ptr(), (store.ncols as u32) as usize),
-            )?;
-            Ok(())
-        });
-        if (*lists).n > 0 || sift_f2s_lists_possible(&*scan_store.cast(), cfg) {
-            bind_lists(cfg, lists);
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lists_infer(scan_ptr: &mut CScopeCursor, cfg_ptr: &mut CScopeCfgFull, lists: &mut CSiftScopeListMeasures,) => { let scan = &*scan_ptr; let scan_store = scan.store; let (store, cfg) = (&*scan.store.cast::<CF2Store>(), &mut *cfg_ptr); let cols = build_col_metas(store, Some(cfg)); *lists = sift_pg_base::zero::FromZeros::new_zeroed(); let nparts = (*scan.input).nparts(); pg_global::result(|| { *lists = sift_rs_f2b_lists_infer( &mut CursorListInferHost(scan_ptr), !store.spec.parent.is_null(), cfg.shape.nmeas, nparts, opt_slice(cols.as_ptr(), (store.ncols as u32) as usize), )?; Ok(()) }); if (*lists).n > 0 || sift_f2s_lists_possible(&*scan_store.cast(), cfg) { bind_lists(cfg, lists); } };
 }
 pub(crate) fn for_each_matching_list(
     p_ptr: &CScopeParts,

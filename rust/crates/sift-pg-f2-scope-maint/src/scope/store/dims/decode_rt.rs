@@ -50,32 +50,11 @@ fn for_each_selected_dim(
         });
     }
 }
-pub(crate) fn sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim_mask: u32, want: &mut [bool]) {
-    unsafe {
-        let store = p_ptr.f2_store();
-        for_each_selected_dim(p_ptr, s, dim_mask, |_d, desc, phys| {
-            if phys >= 0 {
-                want[phys as usize] = true;
-            }
-            let extra_leaf = if desc.kind == SIFT_SDIM_ARR_FLAGS {
-                i32::from((*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent)
-            } else if desc.kind == SIFT_SDIM_KEY_EXISTS {
-                doc_present_leaf(store, i32::from(desc.leaf))
-            } else {
-                -1
-            };
-            if extra_leaf >= 0 {
-                let pphys = s.column(p_ptr, extra_leaf)?.physical;
-                if pphys >= 0 {
-                    want[pphys as usize] = true;
-                }
-            }
-            Ok(())
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim_mask: u32, want: &mut [bool]) => { let store = p_ptr.f2_store(); for_each_selected_dim(p_ptr, s, dim_mask, |_d, desc, phys| { if phys >= 0 { want[phys as usize] = true; } let extra_leaf = if desc.kind == SIFT_SDIM_ARR_FLAGS { i32::from((*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent) } else if desc.kind == SIFT_SDIM_KEY_EXISTS { doc_present_leaf(store, i32::from(desc.leaf)) } else { -1 }; if extra_leaf >= 0 { let pphys = s.column(p_ptr, extra_leaf)?.physical; if pphys >= 0 { want[pphys as usize] = true; } } Ok(()) }); };
 }
-fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    canon_plan(p: &CScopeParts) -> *const CScopeDimPlan => {
         if p.dim_plan.get().is_null() && !p.meta.is_null() {
             let cx = p.cx;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -131,7 +110,7 @@ fn canon_plan(p: &CScopeParts) -> *const CScopeDimPlan {
             p.dim_plan.set(plan_ptr);
         }
         p.dim_plan.get()
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_dim_canon_str(p: &CScopeParts, bytes: &[u8]) -> i64 => { let plan = canon_plan(p); if plan.is_null() { -1 } else { sift_f2s_plan_dict_find(&*plan, bytes) } };
@@ -155,7 +134,8 @@ fn flag_strings<'a>(
     }
     flags
 }
-pub(crate) fn sift_f2s_dims_decode(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dims_decode(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     v: &CGranuleView,
@@ -163,8 +143,7 @@ pub(crate) fn sift_f2s_dims_decode(
     nsel: u32,
     dim_mask: u32,
     r: &mut SiftScopeRowsFullC,
-) {
-    unsafe {
+) => {
         let store = p_ptr.f2_store();
         let nr = u32::from((*(*v).hdr).nrows);
         let (rows, out_n) = (nr as usize, nsel.max(1) as usize);
@@ -261,10 +240,10 @@ pub(crate) fn sift_f2s_dims_decode(
             }
             Ok(())
         });
-    }
+    };
 }
-pub(crate) fn sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, d: i32) -> i64 {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, d: i32) -> i64 => {
         let sc = p.cfg();
         let desc = &sc.dim_desc[d as usize];
         let (leaf, rb, r) = (usize::from(desc.leaf as u16), &*rb_ptr, row as usize);
@@ -323,10 +302,10 @@ pub(crate) fn sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, d: 
             }
             _ => SIFT_SCOPE_DIM_NULL,
         }
-    }
+    };
 }
-pub(crate) fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: u32) -> u32 {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: u32) -> u32 => {
         let (sc, store, rb) = (p.cfg(), p.f2_store(), &*rb_ptr);
         let mut exact = want;
         for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
@@ -374,7 +353,7 @@ pub(crate) fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: 
             }
         }
         exact
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     load_granule_str_codes(v: &CGranuleView, phys: i32, n: usize,) -> Result<(Vec<u32>, Vec<bool>, CSiftGranuleDict, bool), sift_host::SiftError> => { let mut codes = vec![0u32; n]; let mut nl = vec![false; n]; let mut gd: CSiftGranuleDict = FromZeros::new_zeroed(); let coded = sift_pg_granule_str_codes(v, phys, codes.as_mut_ptr(), nl.as_mut_ptr(), &mut gd)?; Ok((codes, nl, gd, coded)) };

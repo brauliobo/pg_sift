@@ -138,7 +138,8 @@ pub(super) struct PreaggRecSpan {
     phys_g0: u32,
     ngrans: u32,
 }
-pub(super) fn collect_part_records(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) collect_part_records(
     stored: &mut CSiftPreaggStored,
     desc: &CSiftPartDesc,
     phys_lo: u32,
@@ -146,8 +147,7 @@ pub(super) fn collect_part_records(
     whole_part: bool,
     recs: &mut Vec<PreaggRecSpan>,
     preagg_bytes_out: &mut u64,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         recs.clear();
         if stored.has_lookup || (!whole_part && stored.granularity != SIFT_PREAGG_GRANULE as u32) {
             return Ok(false);
@@ -210,14 +210,14 @@ pub(super) fn collect_part_records(
         }
         *preagg_bytes_out = bytes;
         Ok(!recs.is_empty())
-    }
+    };
 }
-pub(crate) fn sift_f2s_part_preagg(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_part_preagg(
     p: &CScopeParts,
     granules: core::ops::Range<u32>,
     visit: crate::cube::gran_source::CellVisitor<'_>,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let (base_gidx, ngranules) = (granules.start, granules.len() as u32);
         if p.sibling_preagg.is_null() || p.view.get() != SIFT_F2S_VIEW_NEW || p.excl_leaf >= 0 || ngranules == 0 {
             return Ok(false);
@@ -383,5 +383,5 @@ pub(crate) fn sift_f2s_part_preagg(
             return Ok(true);
         }
         Ok(false)
-    }
+    };
 }

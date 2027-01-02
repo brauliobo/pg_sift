@@ -149,8 +149,8 @@ fn obj_from_meta(
 crate::scope::store::pg::pg_safe_fns! {
     read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => { let sc = p.cfg(); let (heap, owner) = (&*p.heap, p.owner()); let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, &p.keys)?; *pr = !pairs.is_null(); if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) } };
 }
-pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> => {
         let rdr = p.cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rdr);
         let sc = p.cfg();
@@ -437,7 +437,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
             pm_live
         };
         Ok(pm)
-    }
+    };
 }
 
 pub(crate) unsafe fn key_map(

@@ -224,79 +224,12 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_live_cube_copy_in(cube: Option<&SiftScopeCubeAccC>,) -> Result<Option<CacheCopy>, sift_host::SiftError> => { let sz = cube.map_or(size_of::<SiftScopeCubeAccC>(), |cube| sift_scube_bytes(cube)); let Some(cx) = cache_context(c"sift cache scope live cube", sz)? else { return Ok(None) }; let value = match cube { Some(cube) => NonNull::new(copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube)?), None => None, }; Ok(Some(CacheCopy { cx, value })) };
     copy_cube_in_cx(cx: &HostMemCtx, cube: &SiftScopeCubeAccC) -> Result<*mut c_void, sift_host::SiftError> => { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()); let copy = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?; copy.cast::<SiftScopeCubeAccC>().write(sift_scube_copy(cube)?); Ok(copy.cast()) };
 }
-pub(crate) fn sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result<CacheCopy, sift_host::SiftError> {
-    unsafe {
-        let mut cx = ptr::null_mut();
-        { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?;
-        let Some(cx) = NonNull::new(cx) else {
-            return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null"));
-        };
-        let copy = match copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube) {
-            Ok(copy) => copy,
-            Err(e) => {
-                {
-                    (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr())
-                };
-                return Err(e);
-            }
-        };
-        Ok(CacheCopy { cx, value: NonNull::new(copy) })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result<CacheCopy, sift_host::SiftError> => { let mut cx = ptr::null_mut(); { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?; let Some(cx) = NonNull::new(cx) else { return Err(sift_host::SiftError::invariant("sift_pg_cache_create_cx returned null")); }; let copy = match copy_cube_in_cx({ sift_pg_base::pg::context(cx.as_ptr()) }, cube) { Ok(copy) => copy, Err(e) => { { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr()) }; return Err(e); } }; Ok(CacheCopy { cx, value: NonNull::new(copy) }) };
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
-pub(crate) fn sift_f2b_hook_tid_resolve(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    miss: &[u64],
-    hits_tid_out: &mut *mut u64,
-    hits_gran_out: &mut *mut u32,
-    nhits_out: &mut u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let nmiss = miss.len() as u32;
-    unsafe {
-        *ok_out = false;
-        *hits_tid_out = ptr::null_mut();
-        *hits_gran_out = ptr::null_mut();
-        *nhits_out = 0;
-        let part = s.open_part(p)?.as_ptr();
-        if sift_pg_part_section(&*part, SEC_TID_HASH).is_null() || u64::from(nmiss) * 2 >= u64::from(s.ng) {
-            return Ok(());
-        }
-        let st = sift_pg_tid_hash_find_batch(
-            p.relation(),
-            &*part,
-            s.d.nrows,
-            &miss[..nmiss as usize],
-            hits_tid_out,
-            hits_gran_out,
-            nhits_out,
-        );
-        if st.is_ok() {
-            *ok_out = true;
-        }
-        st
-    }
-}
-pub(crate) fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
-    let p = p_ptr;
-    let sc = p.cfg();
-    unsafe {
-        *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        let o = &mut *out;
-        o.locator = p.locator;
-        o.summary = sc.summary;
-        o.version = p.mr.version;
-        o.gen_id = p.pair_gen;
-        o.ord = sc.ord;
-        o.leaf = p.excl_leaf;
-        o.path_meas = p.path_meas.w;
-        sift_pg_base::guard::copy_opt(
-            (&raw const p.need).cast::<u8>(),
-            (&raw mut o.need).cast::<u8>(),
-            size_of::<SiftScopeNeedMaskC>(),
-        );
-        o.snap = p.snap;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_tid_resolve(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, miss: &[u64], hits_tid_out: &mut *mut u64, hits_gran_out: &mut *mut u32, nhits_out: &mut u32, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { let nmiss = miss.len() as u32; { *ok_out = false; *hits_tid_out = ptr::null_mut(); *hits_gran_out = ptr::null_mut(); *nhits_out = 0; let part = s.open_part(p)?.as_ptr(); if sift_pg_part_section(&*part, SEC_TID_HASH).is_null() || u64::from(nmiss) * 2 >= u64::from(s.ng) { return Ok(()); } let st = sift_pg_tid_hash_find_batch( p.relation(), &*part, s.d.nrows, &miss[..nmiss as usize], hits_tid_out, hits_gran_out, nhits_out, ); if st.is_ok() { *ok_out = true; } st } };
+    pub(crate) sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) => { let p = p_ptr; let sc = p.cfg(); { *out = sift_pg_base::zero::FromZeros::new_zeroed(); let o = &mut *out; o.locator = p.locator; o.summary = sc.summary; o.version = p.mr.version; o.gen_id = p.pair_gen; o.ord = sc.ord; o.leaf = p.excl_leaf; o.path_meas = p.path_meas.w; sift_pg_base::guard::copy_opt( (&raw const p.need).cast::<u8>(), (&raw mut o.need).cast::<u8>(), size_of::<SiftScopeNeedMaskC>(), ); o.snap = p.snap; } };
 }
 pub(crate) use crate::scope::store::added_rt::*;

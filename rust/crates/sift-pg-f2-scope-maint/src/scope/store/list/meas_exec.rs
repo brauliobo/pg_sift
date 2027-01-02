@@ -131,15 +131,15 @@ pub(crate) fn sift_rs_f2b_lists_buckets_match(
     let ms = lists.map_or_else(Vec::new, to_measure_metas);
     lists_buckets_match(has_parent, &cs, usize::from(base_nmeas), usize::from(map_n), &ms)
 }
-pub(crate) fn sift_rs_f2b_lists_from_p1(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_lists_from_p1(
     has_parent: bool,
     base_nmeas: u16,
     cols: &[ListColMetaFfi],
     p1_cols: &[ListP1ColFfi],
     lists_out: &mut CSiftScopeListMeasures,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let cs = to_col_metas(cols);
         let mut p1 = Vec::with_capacity(p1_cols.len());
         for c in p1_cols {
@@ -169,7 +169,7 @@ pub(crate) fn sift_rs_f2b_lists_from_p1(
             }
         }
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_rs_f2b_lists_infer(
     host: &mut impl ListInferHost<Error = SiftError>,
@@ -184,25 +184,8 @@ pub(crate) fn sift_rs_f2b_lists_infer(
     write_inferred_lists(&mut dst, &items);
     Ok(dst)
 }
-pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
-    lm: &CSiftScopeListMeasure,
-    list_mask: SiftMeasMaskC,
-    unique_out: *mut u16,
-    el_of_enum_out: *mut i32,
-    nel_out: &mut i32,
-) {
-    unsafe {
-        let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
-        let leaves: Vec<u16> = lm.enums[..ne].iter().map(|e| e.leaf).collect();
-        let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
-        let mask = list_mask.to_wire();
-        let (uniq, map) = plan_decode_enum_leaves(&leaves, &slots, mask);
-        let u_dst = opt_slice_mut(unique_out, LIST_ENUM_MAX);
-        u_dst[..uniq.len()].copy_from_slice(&uniq);
-        let m_dst = opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX);
-        m_dst[..map.len()].copy_from_slice(&map);
-        *nel_out = uniq.len() as i32;
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_rs_f2b_list_plan_decode_enums(lm: &CSiftScopeListMeasure, list_mask: SiftMeasMaskC, unique_out: *mut u16, el_of_enum_out: *mut i32, nel_out: &mut i32,) -> () => { let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX); let leaves: Vec<u16> = lm.enums[..ne].iter().map(|e| e.leaf).collect(); let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect(); let mask = list_mask.to_wire(); let (uniq, map) = plan_decode_enum_leaves(&leaves, &slots, mask); let u_dst = opt_slice_mut(unique_out, LIST_ENUM_MAX); u_dst[..uniq.len()].copy_from_slice(&uniq); let m_dst = opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX); m_dst[..map.len()].copy_from_slice(&map); *nel_out = uniq.len() as i32; };
 }
 pub(crate) fn sift_rs_f2b_list_find_slot(
     lists: Option<&CSiftScopeListMeasures>,

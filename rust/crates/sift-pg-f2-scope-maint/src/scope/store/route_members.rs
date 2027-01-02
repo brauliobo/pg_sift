@@ -399,13 +399,13 @@ pub(super) fn route_members_keys(
 crate::scope::store::pg::pg_safe_fns! {
     fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> => { let mut mask = SiftScopeReadMaskC::default(); { sift_rs_f2a_scope_rmask_members(m, &[key], None, &mut mask)?; } Ok(mask) };
 }
-pub(crate) fn sift_rs_f2b_member_mask_multi(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_member_mask_multi(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     multi: &CSiftScopeMultiKeyList,
     mask: &mut SiftScopeReadMaskC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let words = usize::try_from(u64::from(mask.n).div_ceil(64)).unwrap_or(0);
         if multi.nmulti == 0 || words == 0 {
             return Ok(());
@@ -488,7 +488,7 @@ pub(crate) fn sift_rs_f2b_member_mask_multi(
         }
         mask.kept = want.iter().map(|w| u64::from(w.count_ones())).sum();
         Ok(())
-    }
+    };
 }
 
 sift_pg_base::from_zeros!(CSiftScopeMultiKeyList);

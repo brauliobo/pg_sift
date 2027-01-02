@@ -86,16 +86,16 @@ pub(crate) fn read_members(
         each_member(reader, memory, keys, &place, |member, place| sift_rs_f2b_member_add(r, member, place))
     }
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// The members that `key` has for the snapshot, sorted, none when they need more than their share of `work_mem`.
-pub fn live_members(
+    pub live_members(
     heap: &HostRel,
     index: &HostRel,
     ord: i32,
     snap: &HostSnap,
     codes: Option<KeyCodes<'_>>,
     key: i64,
-) -> Result<Option<Vec<i64>>, SiftError> {
-    unsafe {
+) -> Result<Option<Vec<i64>>, SiftError> => {
         let Some(spec) = declared_scope(index, ord)? else { return Ok(None) };
         // SAFETY: a read of the settings, and the current context outlives this call.
         let (share, current) = {
@@ -122,7 +122,7 @@ pub fn live_members(
             })
         })?;
         Ok(fits.then_some(members))
-    }
+    };
 }
 /// The pairs of `base` without the changed members, and those of `edits`. Frees `base`.
 ///

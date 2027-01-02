@@ -53,33 +53,16 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_snap_cacheable(p: &CScopeParts) -> bool => { let sc = p.cfg(); let why = if p.snap.is_null() || !sift_pg_w5a_snap_is_mvcc(&*p.snap) { Some(c"not_mvcc") } else if sift_pg_w5a_in_xact_xid() { Some(c"in_xact_xid") } else if sift_f2s_mem_transient(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()) { Some(c"transient_codes") } else { None }; if let Some(why) = why { note_bypass(why); } why.is_none() };
 }
-pub(crate) fn slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChainStamp {
-    if !s.dv_stamp_read.get() {
-        if s.d.dv_blk == INVALID_BLOCK_NUMBER {
-            s.dv_stamp.set(CChainStamp::default());
-        } else if (u32::from(s.d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0 {
-            s.dv_stamp.set(CChainStamp { lsn: 0, count: s.d.ndead, pages: 0, _pad: 0, max_xid: s.d.dv_max_xid });
-        } else {
-            let mut st = CChainStamp::default();
-            unsafe {
-                let p_ptr = p_ptr;
-                crate::pg_result(p_ptr.relation().as_ptr(), || {
-                    sift_pg_w5a_dv_stamp(p_ptr.relation(), s.d.dv_blk, &mut st)
-                })
-            };
-            s.dv_stamp.set(st);
-        }
-        s.dv_stamp_read.set(true);
-    }
-    s.dv_stamp.get()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) slot_dv_stamp(p_ptr: &CScopeParts, s: &CScopeSlot) -> CChainStamp => { if !s.dv_stamp_read.get() { if s.d.dv_blk == INVALID_BLOCK_NUMBER { s.dv_stamp.set(CChainStamp::default()); } else if (u32::from(s.d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0 { s.dv_stamp.set(CChainStamp { lsn: 0, count: s.d.ndead, pages: 0, _pad: 0, max_xid: s.d.dv_max_xid }); } else { let mut st = CChainStamp::default(); { let p_ptr = p_ptr; crate::pg_result(p_ptr.relation().as_ptr(), || { sift_pg_w5a_dv_stamp(p_ptr.relation(), s.d.dv_blk, &mut st) }) }; s.dv_stamp.set(st); } s.dv_stamp_read.set(true); } s.dv_stamp.get() };
 }
-pub(crate) fn sift_f2s_added_part_cached(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_added_part_cached(
     a_ptr: &mut CScopeRowSet,
     p: &CScopeParts,
     slot: i32,
     key_out: &mut CSiftSlabCacheKey,
-) -> bool {
-    unsafe {
+) -> bool => {
         let s = &p.slots()[slot as usize];
         let list_meas = p.list_meas;
         let has_tail_cd =
@@ -153,29 +136,10 @@ pub(crate) fn sift_f2s_added_part_cached(
             )
         });
         true
-    }
+    };
 }
-pub(crate) fn sift_f2s_cache_added_part(
-    a: &CScopeRowSet,
-    p: &CScopeParts,
-    s: &CScopeSlot,
-    key: &CSiftSlabCacheKey,
-    at: u32,
-) {
-    unsafe {
-        let xmin = sift_pg_vis_snap_xmin(p.snap);
-        let dv_xid = s.dv_stamp.get().max_xid;
-        let settled = sift_pg_vis_part_inserts_settled(&s.d, xmin)
-            && (s.d.dv_blk == INVALID_BLOCK_NUMBER
-                || (u32::from(s.d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0
-                || (dv_xid != 0 && dv_xid < xmin));
-        let sc = p.cfg();
-        let mut v: CScopeSlabCacheEntry = FromZeros::new_zeroed();
-        sift_rs_f2b_rowset_to_cache_entry(&*a, at, sc.nrings as u8, &mut *(&raw mut v).cast());
-        crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_scope_slab_cache_put(key, sift_pg_base::pg::held(p.snap), settled, max_fxid(dv_xid, s.d.max_xid), &v)
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_cache_added_part(a: &CScopeRowSet, p: &CScopeParts, s: &CScopeSlot, key: &CSiftSlabCacheKey, at: u32,) => { let xmin = sift_pg_vis_snap_xmin(p.snap); let dv_xid = s.dv_stamp.get().max_xid; let settled = sift_pg_vis_part_inserts_settled(&s.d, xmin) && (s.d.dv_blk == INVALID_BLOCK_NUMBER || (u32::from(s.d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0 || (dv_xid != 0 && dv_xid < xmin)); let sc = p.cfg(); let mut v: CScopeSlabCacheEntry = FromZeros::new_zeroed(); sift_rs_f2b_rowset_to_cache_entry(&*a, at, sc.nrings as u8, &mut *(&raw mut v).cast()); crate::pg_try_fn(core::ptr::null_mut(), || { sift_scope_slab_cache_put(key, sift_pg_base::pg::held(p.snap), settled, max_fxid(dv_xid, s.d.max_xid), &v) }); };
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -185,8 +149,8 @@ pub(crate) struct CSlabExact {
     _pad: u32,
     map: CSiftMeasMask,
 }
-pub(crate) fn slab_exact(p_ptr: &CScopeParts, rb_ptr: &CRowBuf, want: CSlabExact, span: &CSiftScopeSpan) -> CSlabExact {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) slab_exact(p_ptr: &CScopeParts, rb_ptr: &CRowBuf, want: CSlabExact, span: &CSiftScopeSpan) -> CSlabExact => {
         let p = p_ptr;
         let (sc, rb) = (p.cfg(), &*rb_ptr);
         let tl = sc.time_leaf;
@@ -221,7 +185,7 @@ pub(crate) fn slab_exact(p_ptr: &CScopeParts, rb_ptr: &CRowBuf, want: CSlabExact
         let m2 = { sift_f2s_lists_slab_exact(p_ptr, rb_ptr, want.map, span) };
         x.map = m1.and(m2);
         x
-    }
+    };
 }
 #[inline]
 pub(super) fn slab_exact_covers(have: CSlabExact, need: CSlabExact) -> bool {

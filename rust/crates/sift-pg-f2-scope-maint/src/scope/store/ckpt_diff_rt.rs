@@ -53,8 +53,8 @@ pub static sift_test_scope_no_checkpoint_diff: core::sync::atomic::AtomicBool =
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) free_checkpoint(d: &mut CCkptDiff) => { if !d.live.is_null() { let _ = sift_rs_f2a_spm_free(d.live); } if !d.cx.is_null() { sift_pg_base::pg::mcxt::pg_mcxt_delete((d.cx).cast()); d.cx = ptr::null_mut(); } };
 }
-fn note_changed_member(d: &mut CCkptDiff, m: i64) -> Result<(), sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    note_changed_member(d: &mut CCkptDiff, m: i64) -> Result<(), sift_host::SiftError> => {
         Phase::CkptDiffCb.visit();
         if d.have_last_diff && d.last_diff_member == m {
             return Ok(());
@@ -93,17 +93,17 @@ fn note_changed_member(d: &mut CCkptDiff, m: i64) -> Result<(), sift_host::SiftE
         };
         d.n += 1;
         Ok(())
-    }
+    };
 }
-pub(super) fn checkpoint_diff(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) checkpoint_diff(
     heap: &sift_abi::HostRel,
     owner: &sift_abi::HostRel,
     cfg: &CScopeCfgFull,
     snap: &HostSnap,
     old: &SiftScopeMetaC,
     write: bool,
-) -> Result<Option<CCkptDiff>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<CCkptDiff>, sift_host::SiftError> => {
         let mut out: CCkptDiff = sift_pg_base::zero::FromZeros::new_zeroed();
         out.limit = CSiftScopeRefreshBudget::default().member_cap().max(1);
         #[cfg(feature = "testing")]
@@ -174,12 +174,13 @@ pub(super) fn checkpoint_diff(
         }
         out.resumed = resume.is_some();
         Ok(Some(out))
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) checkpoint_pairs(owner: &sift_abi::HostRel, heap: &sift_abi::HostRel, store: Option<&sift_pg_table::types::CSiftF2Store>, cfg: &mut CScopeCfgFull, snap: &HostSnap, old: &SiftScopeMetaC, budget: &CSiftScopeRefreshBudget, live_rows: u64, rebuild_steps: u64, changed: &mut SiftConnKeysC, edits: &mut Option<&mut SiftScopePairMapC>,) -> Result<CheckpointDiff, sift_host::SiftError> => { let mut mem = ptr::null_mut(); sift_rs_f2b_mem_open(&*heap.as_ptr(), &*owner.as_ptr(), store, cfg, true, &mut mem)?; cfg.mem = mem.cast(); let journal = PairJournal::new(owner, cfg.ord, old, snap); let Some(mut d) = journal.checkpoint_changes(heap, cfg)? else { return Ok(CheckpointDiff::Failed(None)); }; let result = reconcile(&d, owner, cfg, old, budget, live_rows, rebuild_steps, changed, edits); free_checkpoint(&mut d); result };
 }
-fn reconcile(
+crate::scope::store::pg::pg_safe_fns! {
+    reconcile(
     d: &CCkptDiff,
     owner: &sift_abi::HostRel,
     cfg: &CScopeCfgFull,
@@ -189,8 +190,7 @@ fn reconcile(
     rebuild_steps: u64,
     changed: &mut SiftConnKeysC,
     edits: &mut Option<&mut SiftScopePairMapC>,
-) -> Result<CheckpointDiff, sift_host::SiftError> {
-    unsafe {
+) -> Result<CheckpointDiff, sift_host::SiftError> => {
         let mut ed: *mut SiftScopePairMapC = ptr::null_mut();
         let mut tk = 0u32;
         if d.n > 0 {
@@ -255,5 +255,5 @@ fn reconcile(
         *edits = ed.as_mut();
         *changed = SiftConnKeysC { keys: keys_copy, n: tk, ..Default::default() };
         Ok(if ranged { CheckpointDiff::Range { changed: tk } } else { CheckpointDiff::Whole { changed: tk } })
-    }
+    };
 }

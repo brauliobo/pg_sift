@@ -149,7 +149,8 @@ pub(crate) fn sift_rs_f2b_lz4_pack(raw: &[u8], out: &mut crate::cube::abi::Strin
     }
     unsafe { sift_f2b_hook_stringinfo_init_set(ptr::from_mut(out).cast(), src.as_ptr(), src.len() as i32) }
 }
-pub(crate) fn sift_scope_chunk_next_reusable_keys(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_chunk_next_reusable_keys(
     obj: Section<'_>,
     old: &super::tree_types::CScopeChunkReader,
     hot: bool,
@@ -164,8 +165,7 @@ pub(crate) fn sift_scope_chunk_next_reusable_keys(
     dst_out: &mut u64,
     key_first_out: &mut u32,
     key_count_out: &mut u32,
-) -> bool {
-    unsafe {
+) -> bool => {
         let Some(pool) = obj.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get) else {
             return false;
         };
@@ -222,7 +222,7 @@ pub(crate) fn sift_scope_chunk_next_reusable_keys(
             *ck = u16::MAX;
         }
         false
-    }
+    };
 }
 pub(crate) fn load_old_opt_ents(
     old: Option<&mut super::tree_types::CScopeChunkReader>,
@@ -255,15 +255,15 @@ pub(crate) fn load_old_opt_ents(
     }
     Ok(entries)
 }
-pub(crate) fn sift_scope_preserve_stream_direct(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_preserve_stream_direct(
     obj: Section<'_>,
     old: &super::tree_types::CScopeChunkReader,
     hot: bool,
     stream_start: u64,
     stream_end: u64,
     segs: &mut [CScopeStreamSeg],
-) -> u16 {
-    unsafe {
+) -> u16 => {
         if stream_end <= stream_start {
             return 0;
         }
@@ -343,9 +343,10 @@ pub(crate) fn sift_scope_preserve_stream_direct(
             return 0;
         }
         n as u16
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_fill_chunk_keys(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_fill_chunk_keys(
     raw_obj: Section<'_>,
     kl: &CScopeKeyLayout<'_>,
     old_ctree: Option<&super::tree_types::CScopeChunkReader>,
@@ -354,8 +355,7 @@ pub(crate) fn sift_rs_f2b_fill_chunk_keys(
     hot_segs: &[CScopeStreamSeg],
     cold_segs: &[CScopeStreamSeg],
     chunks: &mut [CScopeKeyRangeChunk],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         if kl.l2_roots_base == 0 || chunks.is_empty() {
             return Ok(());
         }
@@ -430,5 +430,5 @@ pub(crate) fn sift_rs_f2b_fill_chunk_keys(
             chunks[c].l1_count = (r1_l1_first + r1_l1_count).saturating_sub(r0_l1_first);
         }
         Ok(())
-    }
+    };
 }

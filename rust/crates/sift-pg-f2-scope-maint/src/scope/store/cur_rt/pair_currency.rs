@@ -97,24 +97,11 @@ impl PairDelta {
 }
 
 impl PairJournal<'_> {
-    fn delta(&self) -> *mut PairDelta {
-        unsafe {
-            let (ord, m) = (self.ord, self.meta);
-            let d_ptr = PARKED.with(|p| p.get());
-            let mg = meta_part_gen(m);
-            if d_ptr.is_null() || mg == 0 {
-                return ptr::null_mut();
-            }
-            let d = &*d_ptr;
-            let loc = self.rel.locator();
-            if d.gen_id != mg || d.ord != ord || d.locator != loc {
-                return ptr::null_mut();
-            }
-            if d.snapshot() == pair_snapshot(self.snap) { d_ptr } else { ptr::null_mut() }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        delta(&self) -> *mut PairDelta => { let (ord, m) = (self.ord, self.meta); let d_ptr = PARKED.with(|p| p.get()); let mg = meta_part_gen(m); if d_ptr.is_null() || mg == 0 { return ptr::null_mut(); } let d = &*d_ptr; let loc = self.rel.locator(); if d.gen_id != mg || d.ord != ord || d.locator != loc { return ptr::null_mut(); } if d.snapshot() == pair_snapshot(self.snap) { d_ptr } else { ptr::null_mut() } };
     }
-    fn park(&self) -> *mut PairDelta {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        park(&self) -> *mut PairDelta => {
             let rel = self.rel.as_ptr();
             let cur = self.delta();
             if !cur.is_null() {
@@ -182,10 +169,10 @@ impl PairJournal<'_> {
             });
             PARKED.with(|p| p.set(d_ptr));
             d_ptr
-        }
+        };
     }
-    fn read(&self, cap: u32, allow_write: bool) -> JournalRead {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        read(&self, cap: u32, allow_write: bool) -> JournalRead => {
             let mut changed = SiftConnKeysC::default();
             let why = self.changes(cap, &[], None, &mut changed);
             let mut read = JournalRead { why, nraw: changed.n, changed, ..Default::default() };
@@ -221,32 +208,13 @@ impl PairJournal<'_> {
                 }
             }
             read
-        }
+        };
     }
-    pub(crate) fn refresh_edits(&self, cap: u32, allow_write: bool) -> (JournalRead, bool) {
-        let ahead = self.watermark_ahead();
-        unsafe {
-            if let Some(d) = self.delta().as_mut() {
-                if !d.journal_cx.is_null()
-                    && self.stamps() == d.stamp
-                    && delta_journal_answers(d.read.known(), d.read.why == SIFT_CONN_OVERFLOW, d.read.nraw, d.cap, cap)
-                {
-                    sift_pg_w5b_mcxt_reparent(
-                        sift_pg_base::pg::context(d.journal_cx),
-                        sift_pg_base::pg::context(sift_host_current_mcxt()),
-                    );
-                    d.journal_cx = ptr::null_mut();
-                    let lagged = ahead || d.read.nraw > 0;
-                    return (core::mem::take(&mut d.read), lagged);
-                }
-            }
-        }
-        let read = self.read(cap, allow_write);
-        let lagged = ahead || read.nraw > 0;
-        (read, lagged)
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) refresh_edits(&self, cap: u32, allow_write: bool) -> (JournalRead, bool) => { let ahead = self.watermark_ahead(); { if let Some(d) = self.delta().as_mut() { if !d.journal_cx.is_null() && self.stamps() == d.stamp && delta_journal_answers(d.read.known(), d.read.why == SIFT_CONN_OVERFLOW, d.read.nraw, d.cap, cap) { sift_pg_w5b_mcxt_reparent( sift_pg_base::pg::context(d.journal_cx), sift_pg_base::pg::context(sift_host_current_mcxt()), ); d.journal_cx = ptr::null_mut(); let lagged = ahead || d.read.nraw > 0; return (core::mem::take(&mut d.read), lagged); } } } let read = self.read(cap, allow_write); let lagged = ahead || read.nraw > 0; (read, lagged) };
     }
-    pub(crate) fn current(&self, for_refresh: bool) -> (bool, bool) {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) current(&self, for_refresh: bool) -> (bool, bool) => {
             let rel = self.rel.as_ptr();
             let cap = if for_refresh {
                 CSiftScopeRefreshBudget::default().member_cap()
@@ -285,10 +253,10 @@ impl PairJournal<'_> {
                 sift_conn_keys_free(&mut read.changed);
             }
             outcome
-        }
+        };
     }
-    pub(crate) fn checkpoint_changed(&self, heap: &HostRel, cfg: &CScopeCfgFull, park: bool) -> bool {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) checkpoint_changed(&self, heap: &HostRel, cfg: &CScopeCfgFull, park: bool) -> bool => {
             let d_ptr =
                 if park && self.meta.hdr.flags & SIFT_SMETA_CODED_MEM == 0 { self.park() } else { ptr::null_mut() };
             let diff = crate::pg_result_val(self.rel.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || {
@@ -307,26 +275,10 @@ impl PairJournal<'_> {
                 free_checkpoint(&mut diff);
             }
             changed
-        }
+        };
     }
-    pub(crate) fn checkpoint_changes(
-        &self,
-        heap: &HostRel,
-        cfg: &CScopeCfgFull,
-    ) -> Result<Option<CCkptDiff>, sift_host::SiftError> {
-        unsafe {
-            if self.meta.hdr.flags & SIFT_SMETA_CODED_MEM == 0
-                && let Some(d) = self.delta().as_mut()
-                && !d.ckpt.cx.is_null()
-            {
-                sift_pg_w5b_mcxt_reparent(
-                    sift_pg_base::pg::context(d.ckpt.cx),
-                    sift_pg_base::pg::context(sift_host_current_mcxt()),
-                );
-                return Ok(Some(core::mem::replace(&mut d.ckpt, FromZeros::new_zeroed())));
-            }
-        }
-        checkpoint_diff(heap, self.rel, cfg, self.snap, self.meta, true)
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) checkpoint_changes(&self, heap: &HostRel, cfg: &CScopeCfgFull,) -> Result<Option<CCkptDiff>, sift_host::SiftError> => { { if self.meta.hdr.flags & SIFT_SMETA_CODED_MEM == 0 && let Some(d) = self.delta().as_mut() && !d.ckpt.cx.is_null() { sift_pg_w5b_mcxt_reparent( sift_pg_base::pg::context(d.ckpt.cx), sift_pg_base::pg::context(sift_host_current_mcxt()), ); return Ok(Some(core::mem::replace(&mut d.ckpt, FromZeros::new_zeroed()))); } } checkpoint_diff(heap, self.rel, cfg, self.snap, self.meta, true) };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
@@ -337,24 +289,8 @@ pub(crate) fn clear_range_resume(owner: &HostRel, ord: i32) {
     RANGE_RESUME.with(|r| r.borrow_mut().clear(loc, ord));
 }
 impl PairJournal<'_> {
-    pub(crate) fn resume_start(&self) -> Result<Option<i64>, sift_host::SiftError> {
-        unsafe {
-            let (owner, ord, snap) = (self.rel.as_ptr(), self.ord, self.snap.as_ptr());
-            let loc = self.rel.locator();
-            let generation = meta_part_gen(self.meta);
-            let Some((start, st)) = RANGE_RESUME.with(|r| r.borrow().match_start(loc, ord, generation)) else {
-                return Ok(None);
-            };
-            let mut probe = SiftConnKeysC::default();
-            let mut why = 0;
-            sift_pg_w5b_scope_changed(&*owner, ord, st.as_flattened(), &*snap, 1, None, None, &mut probe, &mut why)?;
-            let unchanged = why == SIFT_CONN_OK && probe.n == 0;
-            sift_conn_keys_free(&mut probe);
-            if !unchanged {
-                RANGE_RESUME.with(|r| r.borrow_mut().invalidate());
-            }
-            Ok(unchanged.then_some(start))
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) resume_start(&self) -> Result<Option<i64>, sift_host::SiftError> => { let (owner, ord, snap) = (self.rel.as_ptr(), self.ord, self.snap.as_ptr()); let loc = self.rel.locator(); let generation = meta_part_gen(self.meta); let Some((start, st)) = RANGE_RESUME.with(|r| r.borrow().match_start(loc, ord, generation)) else { return Ok(None); }; let mut probe = SiftConnKeysC::default(); let mut why = 0; sift_pg_w5b_scope_changed(&*owner, ord, st.as_flattened(), &*snap, 1, None, None, &mut probe, &mut why)?; let unchanged = why == SIFT_CONN_OK && probe.n == 0; sift_conn_keys_free(&mut probe); if !unchanged { RANGE_RESUME.with(|r| r.borrow_mut().invalidate()); } Ok(unchanged.then_some(start)) };
     }
 }
 pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;

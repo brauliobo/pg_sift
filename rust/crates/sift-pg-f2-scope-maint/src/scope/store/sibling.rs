@@ -135,7 +135,8 @@ pub struct SiftRsF2bJournalMergeTwoPathArgs {
     pub added_out: *mut *mut bool,
     pub n_out: *mut u32,
 }
-pub fn sift_rs_f2b_journal_merge_two_path(
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_f2b_journal_merge_two_path(
     SiftRsF2bJournalMergeTwoPathArgs {
         k0_keys,
         k0_kept,
@@ -155,8 +156,7 @@ pub fn sift_rs_f2b_journal_merge_two_path(
         added_out,
         n_out,
     }: SiftRsF2bJournalMergeTwoPathArgs,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let merged = merge_two_path_changed(
             opt_slice(k0_keys, k0_n as usize),
             opt_slice(k0_kept, k0_n as usize),
@@ -188,7 +188,7 @@ pub fn sift_rs_f2b_journal_merge_two_path(
         *added_out = added_p;
         *n_out = n as u32;
         Ok(())
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_rs_f2b_journal_order_start(rel_oids: *const u32, jidx_oids: *const u32, n: u32, out_idx: *mut u32, out_n: *mut u32,) -> Result<(), sift_host::SiftError> => { let entries: Vec<(u32, u32, i32)> = { let rels = opt_slice(rel_oids, n as usize); let jidxs = opt_slice(jidx_oids, n as usize); (0..n as usize).map(|i| (rels[i], jidxs[i], i as i32)).collect() }; let ordered = order_dedup_start_journals(&entries); for (i, &idx) in ordered.iter().enumerate() { *out_idx.add(i) = idx as u32; } *out_n = ordered.len() as u32; Ok(()) };

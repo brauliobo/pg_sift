@@ -17,14 +17,14 @@ pub struct CF2bFlipSpan {
     pub src: u64,
     pub len: u64,
 }
-pub(crate) fn populate_reader(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) populate_reader(
     reader: &mut CScopeChunkReader,
     buf: &[u8],
     nspans: u32,
     packed_len: u64,
     has_cow: bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let Some(meta) = parse_ctree_directory(buf, &reader.hdr, packed_len, has_cow) else {
             return Ok(false);
         };
@@ -73,47 +73,13 @@ pub(crate) fn populate_reader(
             alloc_copy_host(&meta.key_chunk_max_hi)?
         };
         Ok(true)
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_fast_flip_inplace_check(
-    r: &CScopeChunkReader,
-    sec_off: u64,
-    sec_len: u64,
-    sec_inline: bool,
-    part_inline: bool,
-    total_extents: u32,
-    stream_bytes: u64,
-    new_len: u32,
-    hsp_out: &mut u64,
-) -> bool {
-    unsafe {
-        let reader = r;
-        let chunks = opt_slice(reader.chunks, usize::from(reader.hdr.nchunks));
-        let Some(hsp) = fast_flip_inplace_span(
-            &reader.hdr,
-            chunks,
-            reader.em_off,
-            reader.em_len,
-            reader.dict_off,
-            reader.dict_len,
-            reader.dset_stream,
-            reader.lazy_groups,
-            reader.opt_dir,
-            sec_off,
-            sec_len,
-            sec_inline,
-            part_inline,
-            total_extents,
-            stream_bytes,
-            new_len,
-        ) else {
-            return false;
-        };
-        *hsp_out = hsp;
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_fast_flip_inplace_check(r: &CScopeChunkReader, sec_off: u64, sec_len: u64, sec_inline: bool, part_inline: bool, total_extents: u32, stream_bytes: u64, new_len: u32, hsp_out: &mut u64,) -> bool => { let reader = r; let chunks = opt_slice(reader.chunks, usize::from(reader.hdr.nchunks)); let Some(hsp) = fast_flip_inplace_span( &reader.hdr, chunks, reader.em_off, reader.em_len, reader.dict_off, reader.dict_len, reader.dset_stream, reader.lazy_groups, reader.opt_dir, sec_off, sec_len, sec_inline, part_inline, total_extents, stream_bytes, new_len, ) else { return false; }; *hsp_out = hsp; true };
 }
-pub(crate) fn sift_rs_f2b_fast_flip_build_plan(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_fast_flip_build_plan(
     r: &CScopeChunkReader,
     hlz4_len: u32,
     new_hot_hdr_crc: u32,
@@ -123,8 +89,7 @@ pub(crate) fn sift_rs_f2b_fast_flip_build_plan(
     nspans_out: &mut i32,
     total_pos_out: &mut u64,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let reader = r;
         let nsp = reader.nspans as usize;
         let (raw_spans, chunks) = (
@@ -165,7 +130,7 @@ pub(crate) fn sift_rs_f2b_fast_flip_build_plan(
         *total_pos_out = plan.total_pos;
         *ok_out = true;
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_rs_f2b_mpost_extract_v3(
     v3_data: &[u8],

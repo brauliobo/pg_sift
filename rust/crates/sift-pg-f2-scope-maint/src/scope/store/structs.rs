@@ -242,14 +242,10 @@ impl CScopeParts {
     pub(crate) fn bind_relation(&mut self, rel: &sift_abi::HostRel) {
         self.rel = Some(NonNull::from(rel));
     }
-    pub(crate) fn owner(&self) -> &sift_abi::HostRel {
-        unsafe { self.cfg().owner.cast::<sift_abi::HostRel>().as_ref() }.unwrap_or_else(|| self.relation())
-    }
-    pub(crate) fn base_relation(&self) -> Option<&sift_abi::HostRel> {
-        self.rel.map(|rel| unsafe { rel.as_ref() })
-    }
-    pub(crate) fn relation(&self) -> &sift_abi::HostRel {
-        unsafe { held(self.rel.map_or(core::ptr::null(), |rel| rel.as_ptr().cast_const())) }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) owner(&self) -> &sift_abi::HostRel => { self.cfg().owner.cast::<sift_abi::HostRel>().as_ref() }.unwrap_or_else(|| self.relation());
+        pub(crate) base_relation(&self) -> Option<&sift_abi::HostRel> => self.rel.map(|rel| { rel.as_ref() });
+        pub(crate) relation(&self) -> &sift_abi::HostRel => { held(self.rel.map_or(core::ptr::null(), |rel| rel.as_ptr().cast_const())) };
     }
 
     /// # Safety

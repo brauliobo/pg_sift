@@ -168,28 +168,12 @@ impl ScopePredicate {
         }
         Ok(())
     }
-    /// Whether a row that is still in memory passes.
-    ///
-    /// # Safety
-    /// The buffer is one of the store of the parts and has the row.
-    pub(crate) fn keeps_buffered(&self, p: &CScopeParts, rows: &CSiftRowBuf, row: usize) -> Result<bool, SiftError> {
-        unsafe {
-            match &self.test {
-                &Test::Null { leaf, want } => {
-                    let view = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(rows, leaf))?;
-                    let tag = if view.tag.is_null() { 0 } else { *view.tag.add(row) };
-                    eval_null_match(
-                        p.leaf_def(leaf).r#type,
-                        sift_pg_store_is_table(p.store_ptr()),
-                        want,
-                        *view.isnull.add(row),
-                        tag,
-                    )
-                    .map_err(|_| p.refused("value in column", leaf))
-                }
-                Test::Clause(test) => test.passes(p, &self.columns, Cells::Buffered(rows), row),
-            }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Whether a row that is still in memory passes.
+        ///
+        /// # Safety
+        /// The buffer is one of the store of the parts and has the row.
+        pub(crate) keeps_buffered(&self, p: &CScopeParts, rows: &CSiftRowBuf, row: usize) -> Result<bool, SiftError> => { match &self.test { &Test::Null { leaf, want } => { let view = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(rows, leaf))?; let tag = if view.tag.is_null() { 0 } else { *view.tag.add(row) }; eval_null_match( p.leaf_def(leaf).r#type, sift_pg_store_is_table(p.store_ptr()), want, *view.isnull.add(row), tag, ) .map_err(|_| p.refused("value in column", leaf)) } Test::Clause(test) => test.passes(p, &self.columns, Cells::Buffered(rows), row), } };
     }
     /// Marks the rows of a granule that fail in `excluded`, which gets a new array; whether one may be left. `at` are
     /// the rows of the granule that the `n` rows stand for, all of them in order without it.
@@ -309,16 +293,16 @@ impl ClauseTest {
         })?;
         Ok(Self { clause: test, context, slot })
     }
+    crate::scope::store::pg::pg_safe_methods! {
     /// # Safety
     /// The cells have the row.
-    fn passes(
+        passes(
         &self,
         p: &CScopeParts,
         columns: &[ClauseColumn],
         cells: Cells<'_>,
         row: usize,
-    ) -> Result<bool, SiftError> {
-        unsafe {
+    ) -> Result<bool, SiftError> => {
             // SAFETY: null keeps the current context, and the guard gives it back.
             let _context = { PgMcxtGuard::switch(ptr::null_mut()) };
             let (mut outer, mut passed) = (ptr::null_mut(), 0);
@@ -367,7 +351,7 @@ impl ClauseTest {
                 })?;
             }
             Ok(passed != 0)
-        }
+        };
     }
 }
 /// The validity bits of the rows of a chunk.
@@ -444,28 +428,10 @@ crate::scope::store::pg::pg_safe_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m as *mut _, cnt, err));
 }
-/// Sorts what was put in, and ends the sort: the measures and how many rows each has.
-///
-/// # Safety
-/// The sort is one of [`sift_pg_mm_sort_begin`], which nothing uses after this.
-pub(crate) fn finish_map_sort(sort: &mut c_void) -> Result<(Vec<CSiftScopeMapMeasure>, Vec<u64>), SiftError> {
-    let sort = ptr::from_mut(sort);
-    unsafe {
-        call_host(|err| storage::sift_f2s_pg_tuplesort_performsort(sort.cast(), err))?;
-        let (mut measures, mut rows) = (Vec::with_capacity(64), Vec::with_capacity(64));
-        loop {
-            let (mut measure, mut more, mut count) = (CSiftScopeMapMeasure::new_zeroed(), 0, 0);
-            call_host(|err| {
-                let to = (&raw mut measure).cast();
-                storage::sift_f2s_pg_tuplesort_getdatum(sort.cast(), to, &raw mut more, &raw mut count, err)
-            })?;
-            if more == 0 {
-                break;
-            }
-            measures.push(measure);
-            rows.push(count);
-        }
-        call_host(|err| storage::sift_f2s_pg_tuplesort_end(sort.cast(), err))?;
-        Ok((measures, rows))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Sorts what was put in, and ends the sort: the measures and how many rows each has.
+    ///
+    /// # Safety
+    /// The sort is one of [`sift_pg_mm_sort_begin`], which nothing uses after this.
+    pub(crate) finish_map_sort(sort: &mut c_void) -> Result<(Vec<CSiftScopeMapMeasure>, Vec<u64>), SiftError> => { let sort = ptr::from_mut(sort); { call_host(|err| storage::sift_f2s_pg_tuplesort_performsort(sort.cast(), err))?; let (mut measures, mut rows) = (Vec::with_capacity(64), Vec::with_capacity(64)); loop { let (mut measure, mut more, mut count) = (CSiftScopeMapMeasure::new_zeroed(), 0, 0); call_host(|err| { let to = (&raw mut measure).cast(); storage::sift_f2s_pg_tuplesort_getdatum(sort.cast(), to, &raw mut more, &raw mut count, err) })?; if more == 0 { break; } measures.push(measure); rows.push(count); } call_host(|err| storage::sift_f2s_pg_tuplesort_end(sort.cast(), err))?; Ok((measures, rows)) } };
 }

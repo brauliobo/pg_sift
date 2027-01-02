@@ -203,8 +203,8 @@ pub(crate) fn part_cost(rel: &HostRel, l: u64, inl: bool) -> u64 {
 fn ne_cost(rel: &HostRel, off: u64, len: u64) -> u64 {
     if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 { 0 } else { part_cost(rel, len, fits_inl(len)) }
 }
-pub(crate) fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift_host::SiftError> => {
         let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 { SIFT_F21_L1_MEAS_ONLY } else { 0 };
         if { sift_pg_rel_nblocks(rel.as_ptr()) } == 0 || !{ sift_pg_meta_is_f2(rel.as_ptr()) } {
             return Ok(());
@@ -226,7 +226,7 @@ pub(crate) fn enable_meas_only(rel: &HostRel, fl: u32) -> Result<(), sift_host::
             sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add)?;
         }
         Ok(())
-    }
+    };
 }
 pub(crate) struct RootDirectory<'a> {
     pub hdr: RootHdr,
@@ -313,7 +313,8 @@ fn note_part_blocks(p: &CSiftPart) {
     }
     count_extent_bytes(b * (BLCKSZ as u64));
 }
-fn store_extent(
+crate::scope::store::pg::pg_safe_fns! {
+    store_extent(
     rel: &HostRel,
     ord: i32,
     gen_base: u64,
@@ -323,8 +324,7 @@ fn store_extent(
     prior: &[CScopeChunkExtent],
     off: &mut u64,
     len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         if len == 0 {
             *off = 0;
             return Ok(());
@@ -393,7 +393,7 @@ fn store_extent(
         }
         *off = SIFT_SCOPE_EXTENT_BIT | (u64::from(sl) << 32);
         Ok(())
-    }
+    };
 }
 struct RootOut<'a> {
     hdr: RootHdr,

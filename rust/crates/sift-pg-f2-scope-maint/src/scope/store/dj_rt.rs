@@ -43,14 +43,14 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) journal_len(part: &sift_pg_col::host::types::CSiftPart) -> Option<u64> => { sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).as_ref().map(|sec| sec.len) };
     pub(crate) read_journal_bytes(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, off: u64, dst: &mut [u8],) -> Result<(), sift_host::SiftError> => { let sec = sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL); sift_pg_part_read_sec_bytes(Some(rel), part, sec, off, dst.len() as u64, dst.as_mut_ptr()) };
 }
-pub(crate) fn attach_journal(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) attach_journal(
     rel: &HostRel,
     hdr: &ScopeDeltaJournalHeader,
     raw: PgSlice<'_, u8>,
     m: &mut SiftScopeMetaC,
     flags: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let ctree_ok = super::ctree_open_rt::open_part_then(rel, hdr.base_header_blk, hdr.base_part_gen, |part| {
             super::ctree_open_rt::open_tree(rel, part, m, flags)
         })?;
@@ -107,46 +107,14 @@ pub(crate) fn attach_journal(
         }
         m.absorbed.set(dmr.absorbed.get());
         Ok(true)
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_dj_verify_finish(
-    rel: &HostRel,
-    pgen: u64,
-    hdr: &ScopeDeltaJournalHeader,
-    raw: PgSlice<'_, u8>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut dm: SiftScopeMetaC = FromZeros::new_zeroed();
-        let ok = sift_rs_f2a_scope_meta_open_range(&mut dm, (&*raw).into(), 0)?;
-        if !ok {
-            return sift_pg_seg_corrupt(rel.as_ptr(), pgen, c"Invalid scope delta journal object.".as_ptr());
-        }
-        let close_res = sift_rs_f2a_scope_meta_close(&mut dm);
-        drop(raw);
-        close_res?;
-        let base_part = sift_pg_part_open(rel, hdr.base_header_blk, hdr.base_part_gen)?.as_ptr();
-        sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), base_part, err))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_dj_verify_finish(rel: &HostRel, pgen: u64, hdr: &ScopeDeltaJournalHeader, raw: PgSlice<'_, u8>,) -> Result<(), sift_host::SiftError> => { let mut dm: SiftScopeMetaC = FromZeros::new_zeroed(); let ok = sift_rs_f2a_scope_meta_open_range(&mut dm, (&*raw).into(), 0)?; if !ok { return sift_pg_seg_corrupt(rel.as_ptr(), pgen, c"Invalid scope delta journal object.".as_ptr()); } let close_res = sift_rs_f2a_scope_meta_close(&mut dm); drop(raw); close_res?; let base_part = sift_pg_part_open(rel, hdr.base_header_blk, hdr.base_part_gen)?.as_ptr(); sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), base_part, err)) };
+    pub(crate) journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64)> => { let ocr = old.chunk_reader.cast::<CScopeChunkReader>().as_ref()?; let part = ocr.part.as_ref()?; let raw_b = if !ocr.cow.is_null() { (*ocr.cow).len } else if !ocr.sec.is_null() { (*ocr.sec.cast::<CSiftSecDirEntry>()).len } else { ocr.hdr.raw_total_len }; Some(if old.delta_base_gen != 0 { (old.delta_base_gen, old.delta_base_blk, if raw_b > 0 { raw_b } else { u64::from(old.delta_base_nbytes) }) } else { (part.hdr().part_gen, sift_pg_part_header_blk(ocr.part), raw_b) }) };
 }
-pub(crate) fn journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64)> {
-    unsafe {
-        let ocr = old.chunk_reader.cast::<CScopeChunkReader>().as_ref()?;
-        let part = ocr.part.as_ref()?;
-        let raw_b = if !ocr.cow.is_null() {
-            (*ocr.cow).len
-        } else if !ocr.sec.is_null() {
-            (*ocr.sec.cast::<CSiftSecDirEntry>()).len
-        } else {
-            ocr.hdr.raw_total_len
-        };
-        Some(if old.delta_base_gen != 0 {
-            (old.delta_base_gen, old.delta_base_blk, if raw_b > 0 { raw_b } else { u64::from(old.delta_base_nbytes) })
-        } else {
-            (part.hdr().part_gen, sift_pg_part_header_blk(ocr.part), raw_b)
-        })
-    }
-}
-pub(crate) fn commit_journal(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) commit_journal(
     storage: &CScopeStorageFull,
     ord: i32,
     buf: &[u8],
@@ -154,8 +122,7 @@ pub(crate) fn commit_journal(
     ref_out: &mut CSiftManifestScopeRef,
     summary: Option<&mut CSiftPartDesc>,
     started: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let sec_len = buf.len() as u64;
         let (rel, pub_cost) = (storage.summaries, storage.publication_cost);
         let (pages, ninline) = if sec_len > SIFT_SCOPE_DJ_INLINE_CAP as u64 {
@@ -198,7 +165,7 @@ pub(crate) fn commit_journal(
             summary,
             ref_out,
         )
-    }
+    };
 }
 /* ---- unnamed / chunk_part / route_members / ocr pure-Rust hooks ---- */
 crate::scope::store::pg::pg_safe_fns! {

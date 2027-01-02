@@ -88,35 +88,8 @@ pub extern "C" fn sift_rs_f2b_btree_memo_inval(hashvalue: u32) {
     });
 }
 pub use sift_pg_col::host::types::CPairBtreeCand;
-pub unsafe fn sift_rs_f2b_select_pair_btree(
-    cands: *const CPairBtreeCand,
-    n: u32,
-    want_named: bool,
-    oid_out: *mut u32,
-) -> i32 {
-    unsafe {
-        let list: Vec<PairBtreeCand> = (opt_slice(cands, n as usize))
-            .iter()
-            .map(|c| PairBtreeCand {
-                oid: c.oid,
-                ok: c.ok,
-                named: c.named,
-                has_pred: c.has_pred,
-                is_unique: c.is_unique,
-            })
-            .collect();
-        match select_pair_btree(&list, want_named) {
-            PairBtreeChoice::Selected(oid) => {
-                *oid_out = oid;
-                0
-            }
-            PairBtreeChoice::NamedNotValid => 1,
-            PairBtreeChoice::NamedNotFound => 2,
-            PairBtreeChoice::TwoPartialUnique => 3,
-            PairBtreeChoice::TwoPartialNonUnique => 4,
-            PairBtreeChoice::NoneFound => 5,
-        }
-    }
+sift_pg_base::pg_plain_fns! {
+    pub sift_rs_f2b_select_pair_btree(cands: *const CPairBtreeCand, n: u32, want_named: bool, oid_out: *mut u32,) -> i32 => { let list: Vec<PairBtreeCand> = (opt_slice(cands, n as usize)) .iter() .map(|c| PairBtreeCand { oid: c.oid, ok: c.ok, named: c.named, has_pred: c.has_pred, is_unique: c.is_unique, }) .collect(); match select_pair_btree(&list, want_named) { PairBtreeChoice::Selected(oid) => { *oid_out = oid; 0 } PairBtreeChoice::NamedNotValid => 1, PairBtreeChoice::NamedNotFound => 2, PairBtreeChoice::TwoPartialUnique => 3, PairBtreeChoice::TwoPartialNonUnique => 4, PairBtreeChoice::NoneFound => 5, } };
 }
 pub fn sift_rs_f2b_find_dup_hop(
     SiftRsF2bFindDupHopArgs { r0, a0, b0, r1, a1, b1, r2, a2, b2 }: SiftRsF2bFindDupHopArgs,

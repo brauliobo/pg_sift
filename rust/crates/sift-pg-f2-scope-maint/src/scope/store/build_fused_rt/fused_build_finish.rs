@@ -130,8 +130,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
         builders_close(fz, false);
     }
 }
-fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> => {
         let (cx, old) = enter_temp_mcxt(c"sift scope fused flush".as_ptr())?;
         let who = fz.who;
         let disk_len = if let Some(files) = shared_files(fz) {
@@ -150,7 +150,7 @@ fn flush_scope(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError
         sift_pg_w6b_write_barrier();
         *fuse_lens(&*fz.h).add((s * (*fz.h).max_participants + who) as usize) = disk_len;
         host_mcxt_delete(cx.cast())
-    }
+    };
 }
 /// Writes the summary of scope `s` to `file`, and gives back its length and the file.
 fn end_build<F: Borrow<SpillFile> + 'static>(
@@ -169,8 +169,8 @@ fn end_build<F: Borrow<SpillFile> + 'static>(
         spill.finish()
     }
 }
-fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result<bool, sift_host::SiftError> => {
         let (np, stride) = ((*fz.h).nparticipants, (*fz.h).max_participants);
         let pn = p.n.get().max(0) as usize;
         let mut mg = vec![0u64; pn.max(1)];
@@ -228,7 +228,7 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
             }
         }
         Ok(ok && verify_fuse_parts_covered(&mg[..pn], &mn[..pn], &seen))
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> bool => { let mut covered = false; { crate::pg_result(fz.index, || { covered = parts_covered_inner(fz, s, p)?; Ok(()) }); } covered };
@@ -237,8 +237,8 @@ impl crate::scope::store::build_rt::ShapeSource for PartShapes<'_> {
     fn direct(&self, leaf: i32) -> bool {
         sift_f2s_leaf_direct(self.p, leaf)
     }
-    fn shape(&self, leaf: i32) -> CScopeLeafShape {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        shape(&self, leaf: i32) -> CScopeLeafShape => {
             let mut raw = [0u64; 4];
             sift_f2s_leaf_shape(self.p, leaf, &mut raw);
             CScopeLeafShape {
@@ -247,7 +247,7 @@ impl crate::scope::store::build_rt::ShapeSource for PartShapes<'_> {
                 nzones: 1,
                 nrise: u64::from(self.store.nkey > 0 && i32::from(self.store.key_cols[0]) == leaf),
             }
-        }
+        };
     }
 }
 pub(crate) unsafe fn sift_f2s_fuse_holds(
@@ -316,36 +316,11 @@ crate::scope::store::pg::pg_safe_fns! {
     /// Deletes what the participants wrote for scope `s`.
     objs_drop(fz: &mut CF2ScopeFuse, s: i32) -> Result<(), sift_host::SiftError> => { let ord = (*fuse_scope_ptr(&mut *fz.h, s)).ord; for who in 0..(*fz.h).nparticipants { match shared_files(fz) { Some(files) => files.delete(&scope_file_name(ord, who))?, None => *local_file(fz, s, who) = None, } } Ok(()) };
 }
-pub(super) fn manifest_parts(
-    fz: &mut CF2ScopeFuse,
-    store: &mut CF2Store,
-    mr: &CManifestRead,
-    s: i32,
-    flags: u8,
-    cfg: &mut CScopeCfgFull,
-    pm: &mut SiftScopePairMapC,
-) -> *mut CScopeParts {
-    unsafe {
-        let fs = &*fuse_scope_ptr(&mut *fz.h, s);
-        *pm = fuse_pm_view(&mut *fz.h, fs);
-        pm.from_btree &= (flags & SIFT_SCOPEREF_PREBUILT) == 0;
-        sift_f2s_fuse_cfg(&*fz.index, store, &*fs, &fs.maps, cfg);
-        let n = mr.part_count() as i32;
-        let p = parts_new(
-            &*fz.index,
-            &mut *core::ptr::from_mut(store).cast(),
-            &*fz.heap,
-            cfg,
-            &*fz.snap,
-            core::ptr::from_mut(pm).cast(),
-            n,
-        );
-        sift_f2s_parts_of_manifest(&*p, mr, SIFT_SMETA_L2_ONLY);
-        p
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) manifest_parts(fz: &mut CF2ScopeFuse, store: &mut CF2Store, mr: &CManifestRead, s: i32, flags: u8, cfg: &mut CScopeCfgFull, pm: &mut SiftScopePairMapC,) -> *mut CScopeParts => { let fs = &*fuse_scope_ptr(&mut *fz.h, s); *pm = fuse_pm_view(&mut *fz.h, fs); pm.from_btree &= (flags & SIFT_SCOPEREF_PREBUILT) == 0; sift_f2s_fuse_cfg(&*fz.index, store, &*fs, &fs.maps, cfg); let n = mr.part_count() as i32; let p = parts_new( &*fz.index, &mut *core::ptr::from_mut(store).cast(), &*fz.heap, cfg, &*fz.snap, core::ptr::from_mut(pm).cast(), n, ); sift_f2s_parts_of_manifest(&*p, mr, SIFT_SMETA_L2_ONLY); p };
 }
-fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32, sift_host::SiftError> => {
         let fz = &mut *fz_ptr;
         sift_f2_scope_fuse_flush(fz);
         let (cx, old) = crate::scope::store::common::mcxt_create_switch(
@@ -524,7 +499,7 @@ fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32, sift_h
         host_mcxt_delete(cx)?;
         let _ = sift_pg_w6b_fsm_note_orphans;
         Ok(fused)
-    }
+    };
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> u32 {
     let mut fused = 0u32;

@@ -175,14 +175,14 @@ pub(crate) fn sift_rs_f2b_rowset_put_rows(
         }
     }
 }
-pub(crate) fn sift_rs_f2b_rowset_finish_cols(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_rowset_finish_cols(
     a: &mut CScopeRowSet,
     nrings: u32,
     ndims: u16,
     nmeas: u16,
     dset_filter_meas_p1: u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let rs = &mut *a;
         let n = rs.n as usize;
         let nr = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
@@ -253,9 +253,10 @@ pub(crate) fn sift_rs_f2b_rowset_finish_cols(
             rs.rows.meas_null[m] = rs.meas_null[m];
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_rowset_copy_cached_part(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_rowset_copy_cached_part(
     a: &mut CScopeRowSet,
     c: &CSiftSlabCacheEntry,
     slot: i32,
@@ -263,8 +264,7 @@ pub(crate) fn sift_rs_f2b_rowset_copy_cached_part(
     nrings: u32,
     ndims: u16,
     nmeas: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let rs = &mut *a;
         let ce = c;
         let n = ce.columns.nrows as usize;
@@ -311,10 +311,10 @@ pub(crate) fn sift_rs_f2b_rowset_copy_cached_part(
         }
         rs.n += ce.columns.nrows;
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_rowset_to_cache_entry(a: &CScopeRowSet, at: u32, nrings: u8, out: &mut CSiftSlabCacheEntry) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_rowset_to_cache_entry(a: &CScopeRowSet, at: u32, nrings: u8, out: &mut CSiftSlabCacheEntry) => {
         let (rs, off) = (a, at as usize);
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let v = &mut *out;
@@ -354,9 +354,10 @@ pub(crate) fn sift_rs_f2b_rowset_to_cache_entry(a: &CScopeRowSet, at: u32, nring
                 v.columns.meas_null[m] = rs.meas_null[m].add(off);
             }
         }
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_rowset_append_cached_slab(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_rowset_append_cached_slab(
     a: &mut CScopeRowSet,
     ce: &CSiftSlabCacheEntry,
     cidx: u32,
@@ -367,8 +368,7 @@ pub(crate) fn sift_rs_f2b_rowset_append_cached_slab(
     nrings: u32,
     ndims: u16,
     nmeas: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let rs = &mut *a;
         grow_rowset_inner(rs, matched, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))?;
         let sb = SpanBounds { all: span.all, hi_open: span.hi_open, lo: span.lo, hi: span.hi };
@@ -425,7 +425,7 @@ pub(crate) fn sift_rs_f2b_rowset_append_cached_slab(
             rs.n += 1;
         }
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_rs_f2b_slab_entry_alloc(
     val: &mut CSiftSlabCacheEntry,
@@ -460,8 +460,8 @@ pub(crate) fn sift_rs_f2b_slab_entry_alloc(
     }
     Ok(())
 }
-pub(crate) fn sift_rs_f2b_slab_entry_free(val: &CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_slab_entry_free(val: &CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) => {
         let v = val;
         let maybe_free = |p: *mut c_void| {
             if !p.is_null() {
@@ -490,7 +490,7 @@ pub(crate) fn sift_rs_f2b_slab_entry_free(val: &CSiftSlabCacheEntry, nrings: u32
                 host_pfree(v.columns.meas_null[m]);
             }
         }
-    }
+    };
 }
 pub(crate) fn sift_rs_f2b_dv_entry_alloc(
     out: &mut CSiftDvDeltaEntry,

@@ -40,7 +40,8 @@ pub(crate) fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
     #[cfg(feature = "testing")]
     debug2_str(&format!("scope mem str cache: n={_n} lookups={_lookups} hits={_hits}"));
 }
-pub(crate) fn sift_f2b_hook_mem_open_init(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mem_open_init(
     heap: &HostRel,
     index: &HostRel,
     store: Option<&CF2Store>,
@@ -49,8 +50,7 @@ pub(crate) fn sift_f2b_hook_mem_open_init(
     map: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
     oid: &mut u32,
     ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *ok = false;
         let sc = sc_ptr;
         if let Some(st) = store {
@@ -64,49 +64,23 @@ pub(crate) fn sift_f2b_hook_mem_open_init(
             *ok = true;
         }
         rs
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_mem_slab_cell(
-    sc_ptr: &CScopeCfgFull,
-    rb_ptr: &CRowBuf,
-    r: i32,
-    nl: &mut bool,
-    iv: &mut i64,
-    sp: &mut *const c_char,
-    sl: &mut u32,
-    mem: &mut *mut CSiftF2Mem,
-) {
-    unsafe {
-        let (sc, rb) = (&*sc_ptr, &*rb_ptr);
-        let ml = sc.member_leaf as usize;
-        let is_null = { *(*rb.isnull.add(ml)).add(r as usize) };
-        *nl = is_null;
-        *mem = sc.mem.cast();
-        *iv = 0;
-        *sp = ptr::null();
-        *sl = 0;
-        if !is_null {
-            if sc.mem.is_null() {
-                *iv = *(*rb.i.add(ml)).add(r as usize);
-            } else {
-                *sp = *(*rb.s.add(ml)).add(r as usize);
-                *sl = *(*rb.slen.add(ml)).add(r as usize);
-            }
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mem_slab_cell(sc_ptr: &CScopeCfgFull, rb_ptr: &CRowBuf, r: i32, nl: &mut bool, iv: &mut i64, sp: &mut *const c_char, sl: &mut u32, mem: &mut *mut CSiftF2Mem,) => { let (sc, rb) = (&*sc_ptr, &*rb_ptr); let ml = sc.member_leaf as usize; let is_null = { *(*rb.isnull.add(ml)).add(r as usize) }; *nl = is_null; *mem = sc.mem.cast(); *iv = 0; *sp = ptr::null(); *sl = 0; if !is_null { if sc.mem.is_null() { *iv = *(*rb.i.add(ml)).add(r as usize); } else { *sp = *(*rb.s.add(ml)).add(r as usize); *sl = *(*rb.slen.add(ml)).add(r as usize); } } };
 }
 use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_MEM_HARD};
 use crate::f2::consts::SIFT_F2S_SRC_PART;
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
-fn replace_rows_inner(
+crate::scope::store::pg::pg_safe_fns! {
+    replace_rows_inner(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     changed: GranuleDeltas<'_>,
     want: &[bool],
     rows: &[u16],
     owner: &HostMemCtx,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let (p, g, n) = (p_ptr, changed.id(), rows.len() as u32);
         let dv = super::slot_meta_rt::sift_f2s_slot_dv(p_ptr, s, g);
         let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
@@ -164,10 +138,10 @@ fn replace_rows_inner(
         );
         drop(_mcxt_old);
         Ok(true)
-    }
+    };
 }
-fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result<bool, sift_host::SiftError> => {
         let limit = sift_f2_scope_store::hooks_exec2::replacement_row_limit(cap, eligible);
         let mut rem = limit;
         let owner = p.cx;
@@ -356,7 +330,7 @@ fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result<bool, 
         raise_replace_peak(mt.peak_bytes as u64);
         crate::host::sift_mem_end(&mut mt);
         Ok(ok)
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_replacements(p_ptr: &CScopeParts, cap: u64, eligible: u64) -> bool => { crate::pg_result_val(Some(p_ptr.relation()), || replacements_inner(p_ptr, cap, eligible)) };

@@ -147,8 +147,8 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(super) rel_must_exist(oid: u32) -> u32 => { sql_output(None, |out, eb| sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, &mut *out, &mut *eb)) };
     pub(super) active_snap() -> *mut sift_abi::HostSnap => { sql_try(None, || sift_pg_base::pg::server::GetActiveSnapshot()) };
 }
-pub(super) fn test_scoped_relid(relid: u32) -> u32 {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) test_scoped_relid(relid: u32) -> u32 => {
         let mut ca_u1: u64 = 0;
         let mut ca_u2: u64 = 0;
         let mut ca_u3: u64 = 0;
@@ -174,7 +174,7 @@ pub(super) fn test_scoped_relid(relid: u32) -> u32 {
             raise_err(WRONG_OBJECT_SQLSTATE, buf.as_ptr().cast());
         }
         relid
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) test_open_scoped_rel(fcinfo: &sift_abi::HostCallInfo) -> *mut c_void => { let oid = arg_oid(fcinfo.as_ptr(), 0); let _ = test_scoped_relid(rel_must_exist(oid)); sql_try(None, || { sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_index( fcinfo.as_ptr(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK, ) .cast() }) };
@@ -210,24 +210,8 @@ fn open_test_scope<'a>(rel: &HostRel, ord: i32) -> OpenScope<'a> {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) err_no_summary(rel: &HostRel, ord: i32) -> ! => { let rname = sift_pg_base::guard::opt_cstr(sift_pg_rel_name(rel.as_ptr())).unwrap_or("?"); let mut buf = [0u8; 256]; let s = format!("index \"{rname}\" has no summary for scope {ord}\0"); let n = s.len().min(buf.len() - 1); buf[..n].copy_from_slice(&s.as_bytes()[..n]); drop(s); raise_err(ERRCODE_NO_DATA_FOUND, buf.as_ptr().cast()); };
 }
-pub(super) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
-    unsafe {
-        let heap = index_heap(ptr::null_mut(), relid, true);
-        let heapoid = heap as u32;
-        if heapoid != 0 {
-            sql_try(None, || LockRelationOid(heapoid, sift_pg_base::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK));
-        }
-        let rel = sql_try(None, || {
-            sift_pg_base::pg::server::relation_open(relid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK)
-        });
-        let n = if force {
-            crate::scope::store::refresh::main_rt::sift_f2_scope_refresh_stale(&*rel.cast::<sift_abi::HostRel>())
-        } else {
-            crate::scope::store::refresh::main_rt::sift_f2_scope_refresh(&*rel.cast::<sift_abi::HostRel>())
-        };
-        sift_pg_w4_rel_close_nolock(&*rel.cast());
-        n
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) test_scope_refresh_do(relid: u32, force: bool) -> i32 => { let heap = index_heap(ptr::null_mut(), relid, true); let heapoid = heap as u32; if heapoid != 0 { sql_try(None, || LockRelationOid(heapoid, sift_pg_base::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK)); } let rel = sql_try(None, || { sift_pg_base::pg::server::relation_open(relid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK) }); let n = if force { crate::scope::store::refresh::main_rt::sift_f2_scope_refresh_stale(&*rel.cast::<sift_abi::HostRel>()) } else { crate::scope::store::refresh::main_rt::sift_f2_scope_refresh(&*rel.cast::<sift_abi::HostRel>()) }; sift_pg_w4_rel_close_nolock(&*rel.cast()); n };
 }
 /* ---- Master SQL Dispatcher (28 Functions) ---- */
 pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, which: i32) -> usize {
@@ -596,17 +580,17 @@ pub(super) fn test_v3_info(fcinfo: &sift_abi::HostCallInfo) -> usize {
     }
 }
 use crate::scope::store::pg::test_sql::inspect::*;
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-fn open_test_relation(
+    open_test_relation(
     rel: &HostRel,
     oid: u32,
     open: unsafe extern "C" fn(u64, *mut *mut HostRel, *mut SiftErrBuf) -> SiftStatus,
-) -> *mut HostRel {
-    unsafe {
+) -> *mut HostRel => {
         let mut result = core::ptr::null_mut();
         pg_rs_call(rel.as_ptr(), |eb| open(u64::from(oid), &mut result, eb));
         result
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) open_rel_by_oid(oid: u32) -> *mut sift_abi::HostRel => { let mut rel = core::ptr::null_mut(); pg_rs_call(ptr::null_mut(), |eb| storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut rel, eb)); rel };

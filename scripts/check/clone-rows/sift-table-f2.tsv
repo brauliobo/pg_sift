@@ -93,6 +93,7 @@
 3	fn	same
 2	fn	set_row_at
 2	fn	spec_aborted
+8	fn	view
 3	fn	vm_recycle_hash64
 11	struct	CCompactCut
 6	struct	CSiftColDeltaMove

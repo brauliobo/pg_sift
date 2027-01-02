@@ -104,29 +104,8 @@ fn build_event_inputs(
     }
     out
 }
-fn materialize_extra_parts(
-    diff: &CSiftF2PartDiff,
-    indices: &[usize],
-) -> Result<(*mut CScopeNewPart, *mut u64), SiftError> {
-    unsafe {
-        if indices.is_empty() {
-            return Ok((ptr::null_mut(), ptr::null_mut()));
-        }
-        let added = opt_slice(diff.added, diff.nadded as usize);
-        let added_bytes =
-            if diff.added_bytes.is_null() { &[][..] } else { opt_slice(diff.added_bytes, diff.nadded as usize) };
-        let mut parts = Vec::with_capacity(indices.len());
-        let mut bytes = if added_bytes.is_empty() { Vec::new() } else { Vec::with_capacity(indices.len()) };
-        for &idx in indices {
-            parts.push(added[idx]);
-            if !added_bytes.is_empty() {
-                bytes.push(added_bytes[idx]);
-            }
-        }
-        let parts_ptr = copy_to_host(&parts)?;
-        let bytes_ptr = if bytes.is_empty() { ptr::null_mut() } else { copy_to_host(&bytes)? };
-        Ok((parts_ptr, bytes_ptr))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    materialize_extra_parts(diff: &CSiftF2PartDiff, indices: &[usize],) -> Result<(*mut CScopeNewPart, *mut u64), SiftError> => { if indices.is_empty() { return Ok((ptr::null_mut(), ptr::null_mut())); } let added = opt_slice(diff.added, diff.nadded as usize); let added_bytes = if diff.added_bytes.is_null() { &[][..] } else { opt_slice(diff.added_bytes, diff.nadded as usize) }; let mut parts = Vec::with_capacity(indices.len()); let mut bytes = if added_bytes.is_empty() { Vec::new() } else { Vec::with_capacity(indices.len()) }; for &idx in indices { parts.push(added[idx]); if !added_bytes.is_empty() { bytes.push(added_bytes[idx]); } } let parts_ptr = copy_to_host(&parts)?; let bytes_ptr = if bytes.is_empty() { ptr::null_mut() } else { copy_to_host(&bytes)? }; Ok((parts_ptr, bytes_ptr)) };
 }
 struct PgV3Host<'a, 'log> {
     old: &'a SiftScopeMetaC,
@@ -162,11 +141,12 @@ impl V3HandoffHost for PgV3Host<'_, '_> {
     fn discard_remap_fallback(&mut self) {
         self.remap_out = None;
     }
-    fn crc32c(&self, buf: &[u8]) -> u32 {
-        unsafe { sift_v3_part_dir_crc(buf.as_ptr().cast(), buf.len() as u64) }
+    crate::scope::store::pg::pg_safe_methods! {
+        crc32c(&self, buf: &[u8]) -> u32 => { sift_v3_part_dir_crc(buf.as_ptr().cast(), buf.len() as u64) };
     }
 }
-pub(crate) fn sift_rs_f2b_lineage_plan_v3_exec(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_lineage_plan_v3_exec(
     old: &SiftScopeMetaC,
     root_v3: &CScopeRootV3,
     old_nparts: u32,
@@ -178,8 +158,7 @@ pub(crate) fn sift_rs_f2b_lineage_plan_v3_exec(
     read_bloom: u64,
     allow_extra: bool,
     out: &mut CLineageHandoffOut,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let (r_in, d_in, l_in) = (&*root_v3, &*diff, &*log);
         let events = build_event_inputs(l_in, absorbed, read_bloom);
         let (retired, added) =
@@ -274,9 +253,10 @@ pub(crate) fn sift_rs_f2b_lineage_plan_v3_exec(
             v3_part_dir_data: dir_buf,
         };
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_lineage_plan_map_exec(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_lineage_plan_map_exec(
     partmap: Section<'_>,
     part_owner: Section<'_>,
     old_nparts: u32,
@@ -288,8 +268,7 @@ pub(crate) fn sift_rs_f2b_lineage_plan_map_exec(
     read_bloom: u64,
     allow_extra: bool,
     out: &mut CLineageHandoffOut,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let (d_in, l_in) = (diff, &*log);
         let np = old_nparts as usize;
         let mut pm_bytes = vec![0u8; np * size_of::<CSiftScopePartMapEntry>()];
@@ -347,5 +326,5 @@ pub(crate) fn sift_rs_f2b_lineage_plan_map_exec(
             v3_part_dir_data: ptr::null_mut(),
         };
         Ok(())
-    }
+    };
 }

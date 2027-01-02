@@ -52,15 +52,15 @@ fn push_gap_part(
 const _: () = assert!(size_of::<CSiftLineageGranMap>() == 32);
 const _: () = assert!(size_of::<ScopeGenerationRunV3C>() == 24);
 const _: () = assert!(size_of::<CSiftScopeGenSwap>() == 16);
-pub(super) fn plan_remap(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) plan_remap(
     old: &SiftScopeMetaC,
     d: &CSiftF2PartDiff,
     log: &CSiftLineageLog<'_>,
     absorbed: &SiftScopeAbsorbedC,
     aff: &[V3AffPart],
     read_bloom: u64,
-) -> Result<Option<(V3RemapFallback, RemapChanges)>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<(V3RemapFallback, RemapChanges)>, sift_host::SiftError> => {
         Phase::LineagePlanRemap.visit();
         let retired = sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize);
         let added = sift_pg_base::guard::opt_slice(d.added, d.nadded as usize);
@@ -198,5 +198,5 @@ pub(super) fn plan_remap(
         };
         let changes = RemapChanges { parts: mand_parts, bytes: mand_bytes, min_added, swaps: gen_swaps, retired };
         Ok(Some((runs, changes)))
-    }
+    };
 }

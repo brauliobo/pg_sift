@@ -200,11 +200,11 @@ fn emit_cache_structured(
     es.unsigned(c"Misses", c.miss)?;
     Ok(es.close_group(name, Some(name), true)?)
 }
-pub(crate) fn sift_rs_f2b_xs_explain(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_xs_explain(
     xs: &CSiftScopeExecStats,
     es: &sift_abi::PgExplainState,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let details = crate::scope::store::pg::reads::sift_f2s_pg_explain_wanted(es.as_ptr()) != 0;
         let is_text = es.is_text();
         let delta_updates = xs.delta[4];
@@ -302,29 +302,14 @@ pub(crate) fn sift_rs_f2b_xs_explain(
             let _ = write!(caches, ", bypass: {s}");
         }
         Ok(es.words(c"Scope Caches", &caches)?)
-    }
+    };
 }
 /* ---- par_build.c ---- */
 use crate::scope::store::dj_rt::{
     sift_pg_par_bg_env as sift_f2b_hook_par_bg_env, sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,
 };
-pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: &sift_abi::HostRel) -> i32 {
-    let mut env = CParBgPolicyEnv::default();
-    unsafe { sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env) };
-    if env.blocked || (!env.standalone && env.paced) {
-        return 0;
-    }
-    let mut workers = env.max_parallel_maint.min(env.max_parallel);
-    if env.rel_pw >= 0 {
-        workers = workers.min(env.rel_pw);
-    }
-    if env.paced {
-        if !env.maint_async_enabled || env.diag_configured_max <= 0 || env.diag_effective_max <= 0 {
-            return 0;
-        }
-        workers = workers.min(env.diag_effective_max);
-    }
-    workers.max(0)
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_par_bg_workers(storage: *const c_void, heap: &sift_abi::HostRel) -> i32 => { let mut env = CParBgPolicyEnv::default(); { sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env) }; if env.blocked || (!env.standalone && env.paced) { return 0; } let mut workers = env.max_parallel_maint.min(env.max_parallel); if env.rel_pw >= 0 { workers = workers.min(env.rel_pw); } if env.paced { if !env.maint_async_enabled || env.diag_configured_max <= 0 || env.diag_effective_max <= 0 { return 0; } workers = workers.min(env.diag_effective_max); } workers.max(0) };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_f2s_par_defer_ok(storage: *const c_void, heap: &sift_abi::HostRel, nmap_meas: i32) -> bool => { let mut env = CParBgPolicyEnv::default(); sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env); if env.standalone { return sift_f2s_par_bg_workers(storage, heap) > 0; } nmap_meas == 0 && sift_f2b_hook_par_maint_ok(storage, heap.as_ptr()) };

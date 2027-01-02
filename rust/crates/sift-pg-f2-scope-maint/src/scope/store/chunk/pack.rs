@@ -98,15 +98,15 @@ pub(crate) fn choose_nchunks(hot: u64, cold_bytes: u64, max_chunks: u32) -> u32 
     };
     hot.max(by_cold).min(u64::from(max_chunks)).max(1) as u32
 }
-pub(crate) fn pack_single_blob(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) pack_single_blob(
     raw_obj: Section<'_>,
     start: u64,
     rlen: u32,
     cold_end: u64,
     spans: &[ScopePlaneSpan],
     level: i32,
-) -> Result<(Vec<u8>, u32), SiftError> {
-    unsafe {
+) -> Result<(Vec<u8>, u32), SiftError> => {
         let rlen_u = rlen as usize;
         let mut raw = vec![0u8; rlen_u];
         raw_obj.read_into(start, &mut raw)?;
@@ -160,7 +160,7 @@ pub(crate) fn pack_single_blob(
             out.extend_from_slice(&raw);
         }
         Ok((out, crc))
-    }
+    };
 }
 pub(crate) fn estimate_packed(
     obj: Section<'_>,
@@ -191,8 +191,9 @@ fn raw_range_crc(raw_obj: Section<'_>, off: u64, len: u32) -> Result<u32, SiftEr
     }
     Ok(crc32c(&full))
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
-fn put_planned_chunk(
+    put_planned_chunk(
     raw_obj: Section<'_>,
     out: &mut dyn ScopeOut,
     p: &CScopeStreamChunkPlan,
@@ -204,8 +205,7 @@ fn put_planned_chunk(
     ch: &mut CScopeKeyRangeChunk,
     patches: &mut Vec<SubIndexPatch>,
     pack_scratch: &mut crate::scope::store::pack_par::PackScratch,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let cur_len = out.len();
         let mut copy_reused = |add_total: bool| -> Result<u64, SiftError> {
             let off = copy_reused_chunk(out, old_ctree.as_mut(), p.old_off, p.old_len, is_hot)?;
@@ -298,9 +298,10 @@ fn put_planned_chunk(
             ch.cold_crc = chunk_crc;
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn pack_stream_chunks(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) pack_stream_chunks(
     raw_obj: Section<'_>,
     out: &mut dyn ScopeOut,
     segs: &[CScopeStreamSeg],
@@ -316,8 +317,7 @@ pub(crate) fn pack_stream_chunks(
     chunk_dirty: *const bool,
     chunks: &mut [CScopeKeyRangeChunk],
     patches: &mut Vec<SubIndexPatch>,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let mut plan = vec![CScopeStreamChunkPlan::default(); usize::from(nchunks)];
         let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
         for s in segs {
@@ -503,5 +503,5 @@ pub(crate) fn pack_stream_chunks(
             c0 = c1;
         }
         Ok(true)
-    }
+    };
 }

@@ -38,8 +38,8 @@ struct SmallPackWindow {
     level: i32,
     queue: PackQueue,
 }
-fn small_pack_one(w: &SmallPackWindow, i: u32) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    small_pack_one(w: &SmallPackWindow, i: u32) => {
         let jb = &mut *w.jobs.add(i as usize);
         let zsrc = if !jb.l1_buf.is_null() { jb.l1_buf.cast_const() } else { jb.raw };
         let transposed = !jb.scratch.is_null()
@@ -59,7 +59,7 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
         }
         jb.clen = packed.map_or(0, |len| len as u32);
         jb.planes = transposed;
-    }
+    };
 }
 pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
     raw_obj: Section<'_>,

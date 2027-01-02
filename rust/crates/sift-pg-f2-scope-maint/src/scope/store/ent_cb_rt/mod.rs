@@ -65,8 +65,8 @@ fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError>
         Ok(h)
     }
 }
-fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError> => {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
         let p_cx = p.cx;
@@ -118,7 +118,7 @@ fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError>
         }
         drop(_mcxt_old_cx);
         Ok(SiftScopeGranCubeC { all: all_p, months: months_p, days: days_p })
-    }
+    };
 }
 fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
     {
@@ -130,8 +130,8 @@ fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<()
         Ok(())
     }
 }
-fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftScopeTailC]) -> Result<u32, SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftScopeTailC]) -> Result<u32, SiftError> => {
         let (s, g) = p.require_granule(gidx);
         Ok(with_reset_gcx(p, || {
             let mut r: SiftScopeRowsFullC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -153,10 +153,10 @@ fn src_tail_ring(p: &CScopeParts, gidx: u32, ring: u32, out: &mut [SiftScopeTail
                 out,
             )
         }))
-    }
+    };
 }
-fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Result<u32, SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Result<u32, SiftError> => {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
         let pm = parts_pairs(p);
@@ -185,7 +185,7 @@ fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Result<u32,
             *run = home(member)?;
         }
         Ok(n)
-    }
+    };
 }
 static PARTS_OPS: SourceOps = SourceOps::Scope(GranuleOps {
     head: src_head,

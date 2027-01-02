@@ -153,13 +153,13 @@ fn gone_need_eq(a: &CSiftScopeNeedMask, b: &CSiftScopeNeedMask) -> bool {
 crate::scope::store::pg::pg_safe_fns! {
     gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) -> bool => { if !c.slot.in_use || c.slot.stale || c.locator != pk.locator || c.summary != pk.summary || c.version != pk.version || c.gen_id != pk.gen_id || c.ord != pk.ord || c.leaf != pk.leaf || c.path_meas != pk.path_meas { return false; } let need_ok = if exact_need { gone_need_eq(&c.need, &pk.need) } else { gone_need_covers(&c.need, &pk.need) }; need_ok && { sift_snap_vis_equal(&raw const c.vis, pk.snap) } };
 }
-pub(crate) fn sift_rs_f2b_gone_cache_put(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_gone_cache_put(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     cube: Option<&crate::cube::abi::SiftScopeCubeAccC>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
         let need_bytes = cube.map_or(size_of::<GoneEntry>(), |c| crate::f2::cube::cube::sift_scube_bytes(c));
@@ -271,15 +271,15 @@ pub(crate) fn sift_rs_f2b_gone_cache_put(
             })?;
         }
         Ok(())
-    }
+    };
 }
-fn gone_cache_lookup(
+crate::scope::store::pg::pg_safe_fns! {
+    gone_cache_lookup(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     count_xs: bool,
-) -> Option<*mut c_void> {
-    unsafe {
+) -> Option<*mut c_void> => {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
         let gk = GoneKey::from_span(key, span);
@@ -303,7 +303,7 @@ fn gone_cache_lookup(
             }
             None
         })
-    }
+    };
 }
 pub(crate) fn sift_f2s_gone_cache_has(
     p: &crate::scope::store::structs::CScopeParts,

@@ -80,19 +80,8 @@ pub(crate) use crate::host::{
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
 impl CScopeSlot {
-    pub(crate) fn open_part(
-        &self,
-        p: &CScopeParts,
-    ) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
-        if let Some(part) = core::ptr::NonNull::new(self.part.get()) {
-            return Ok(part);
-        }
-        unsafe {
-            let _cx = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-            let part = sift_pg_part_open_desc(Some(p.relation()), &self.d, self.part_id as u32)?;
-            self.part.set(part.as_ptr());
-            Ok(part)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) open_part(&self, p: &CScopeParts,) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> => { if let Some(part) = core::ptr::NonNull::new(self.part.get()) { return Ok(part); } { let _cx = sift_pg_base::pg::PgMcxtGuard::switch(p.cx); let part = sift_pg_part_open_desc(Some(p.relation()), &self.d, self.part_id as u32)?; self.part.set(part.as_ptr()); Ok(part) } };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

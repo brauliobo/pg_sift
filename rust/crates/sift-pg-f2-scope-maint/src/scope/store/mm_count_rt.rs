@@ -260,34 +260,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_infer(
-    sc_ptr: *mut CScopeCursor,
-    c_ptr: *mut c_void,
-    ms_ptr: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sc = { &mut *sc_ptr };
-        if !{
-            sift_f2b_hook_mm_possible(
-                &*sc.store.cast::<CF2Store>(),
-                &*c_ptr.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(),
-            )
-        } {
-            return Ok(());
-        }
-        let mut sort = ptr::null_mut();
-        { sift_f2b_hook_mm_sort(&*c_ptr.cast(), &mut sort) }?;
-        let nparts = { (*sc.input).nparts() };
-        for i in 0..nparts {
-            let p_ptr = { sc.part_at(i)? };
-            let slot = { &(&(*p_ptr).slots())[0] };
-            let _mcxt = { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
-            let rs = { sift_f2b_hook_mm_count(&*p_ptr, slot, |m, count| sift_f2b_hook_mm_sort_put(sort, m, count)) };
-            drop(_mcxt);
-            rs?;
-        }
-        sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr)
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2b_hook_mm_infer(sc_ptr: *mut CScopeCursor, c_ptr: *mut c_void, ms_ptr: *mut c_void,) -> Result<(), sift_host::SiftError> => { let sc = { &mut *sc_ptr }; if !{ sift_f2b_hook_mm_possible( &*sc.store.cast::<CF2Store>(), &*c_ptr.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(), ) } { return Ok(()); } let mut sort = ptr::null_mut(); { sift_f2b_hook_mm_sort(&*c_ptr.cast(), &mut sort) }?; let nparts = { (*sc.input).nparts() }; for i in 0..nparts { let p_ptr = { sc.part_at(i)? }; let slot = { &(&(*p_ptr).slots())[0] }; let _mcxt = { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) }; let rs = { sift_f2b_hook_mm_count(&*p_ptr, slot, |m, count| sift_f2b_hook_mm_sort_put(sort, m, count)) }; drop(_mcxt); rs?; } sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_mm_want(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, mm: CSiftMeasMask, w: &mut [bool],) -> Result<(), sift_host::SiftError> => { let ms_ptr = (p.cfg().map_meas).cast::<CScopeMapMeasures>(); if ms_ptr.is_null() { return Ok(()); } let ms = &*ms_ptr; for i in 0..usize::from(ms.n) { let m = &ms.entry[i]; if mm.test(u32::from(m.slot)) && let Some((pr, k, v)) = map_phys_of(p, s, m)? { w[pr as usize] = true; w[k as usize] = true; w[v as usize] = true; } } Ok(()) };
@@ -312,7 +286,8 @@ pub(crate) fn sift_f2b_hook_mm_part_exact(
         Ok(ok)
     }
 }
-pub(crate) fn sift_f2b_hook_mm_granule_elems(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mm_granule_elems(
     rel: &HostRel,
     pt: &mut sift_pg_col::host::types::CSiftPart,
     g: u32,
@@ -321,8 +296,7 @@ pub(crate) fn sift_f2b_hook_mm_granule_elems(
     ch: i32,
     no: &mut u32,
     co: &mut *mut CSiftStrCell,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut gd = CSiftGranuleDesc::default();
         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_granule_read_open(rel, pt, g, want, &mut gd, &mut gv)?;
@@ -345,7 +319,7 @@ pub(crate) fn sift_f2b_hook_mm_granule_elems(
         *no = n;
         *co = cs;
         Ok(())
-    }
+    };
 }
 /// The map measures that keys are looked up in, and added to when their owner grows them.
 enum MapKeys<'a> {
@@ -373,13 +347,13 @@ impl MapKeys<'_> {
         }
     }
 }
-fn map_leaf_complete(
+crate::scope::store::pg::pg_safe_fns! {
+    map_leaf_complete(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     keys: &mut MapKeys<'_>,
     rep: &CSiftScopeMapMeasure,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let Some((pr, k, v)) = map_phys_of(p_ptr, s, rep)? else {
             return Ok(false);
         };
@@ -413,13 +387,13 @@ fn map_leaf_complete(
             }
             true
         })
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_mm_slot_complete(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mm_slot_complete(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let (p, mut ok) = (p_ptr, true);
         if p.slot_index(s) >= p.n.get() {
             let ms_ptr = (p.cfg().map_meas).cast::<CScopeMapMeasures>();
@@ -446,13 +420,13 @@ pub(crate) fn sift_f2b_hook_mm_slot_complete(
             }
         }
         Ok(ok)
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_mm_append(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_mm_append(
     p: &crate::scope::store::structs::CScopeParts,
     ms: &mut CScopeMapMeasures,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let meta = &*p.meta;
         let grows = (meta.list_meas[0] as u16) == 0;
         let mut keys = if grows { MapKeys::Growing(ms) } else { MapKeys::Known(ms) };
@@ -477,5 +451,5 @@ pub(crate) fn sift_f2b_hook_mm_append(
             s_i -= 1;
         }
         Ok(ok)
-    }
+    };
 }

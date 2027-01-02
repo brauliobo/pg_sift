@@ -137,8 +137,8 @@ fn unlimited_temp_files() -> bool {
     sift_pg_temp_file_limit() == 0
 }
 impl CSiftF2PartDiff {
-    pub(super) fn cap_added(&mut self, cap: u64) -> bool {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(super) cap_added(&mut self, cap: u64) -> bool => {
             let d = self;
             let min_take = d.min_added.max(1);
             if cap == 0 || d.nadded <= min_take || d.added_bytes.is_null() {
@@ -163,31 +163,10 @@ impl CSiftF2PartDiff {
             d.partial = true;
             debug1_str("scope quantum slice");
             true
-        }
+        };
     }
-    pub(super) fn hold_after(&mut self, frontier: u64) -> bool {
-        unsafe {
-            let d = self;
-            if frontier == 0 || d.nretired > 0 {
-                return false;
-            }
-            let parts = sift_pg_base::guard::opt_slice_mut(d.added, d.nadded as usize);
-            let bytes = sift_pg_base::guard::opt_slice_mut(d.added_bytes, d.nadded as usize);
-            let mut kept = 0usize;
-            for i in 0..parts.len() {
-                if parts[i].part_gen <= frontier {
-                    bytes[kept] = bytes[i];
-                    parts[kept] = parts[i];
-                    kept += 1;
-                }
-            }
-            let kept = kept as u32;
-            if kept == d.nadded {
-                return false;
-            }
-            d.nadded = kept;
-            true
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(super) hold_after(&mut self, frontier: u64) -> bool => { let d = self; if frontier == 0 || d.nretired > 0 { return false; } let parts = sift_pg_base::guard::opt_slice_mut(d.added, d.nadded as usize); let bytes = sift_pg_base::guard::opt_slice_mut(d.added_bytes, d.nadded as usize); let mut kept = 0usize; for i in 0..parts.len() { if parts[i].part_gen <= frontier { bytes[kept] = bytes[i]; parts[kept] = parts[i]; kept += 1; } } let kept = kept as u32; if kept == d.nadded { return false; } d.nadded = kept; true };
     }
 }
 sift_pg_base::from_zeros!(CSiftF2PartDiff);

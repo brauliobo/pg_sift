@@ -47,7 +47,8 @@ fn pack_aux_subs(
     patches.extend(packed.patch);
     Ok(true)
 }
-pub(crate) fn pack_tail_and_patch(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) pack_tail_and_patch(
     raw_obj: Section<'_>,
     out: &mut dyn ScopeOut,
     old_ctree: *mut CScopeChunkReader,
@@ -66,8 +67,7 @@ pub(crate) fn pack_tail_and_patch(
     opt_dir_rng: &mut CScopePackedRange,
     monthmap: &mut CScopePackedRange,
     mut patches: Vec<SubIndexPatch>,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let (route_start, route_raw_len) = route;
         let (em_start, em_raw_len, em_sec_len, pair_data) = em;
         let (dict_start, dict_raw_len) = dict;
@@ -275,5 +275,5 @@ pub(crate) fn pack_tail_and_patch(
         #[cfg(not(feature = "testing"))]
         let _ = sift_f2b_hook_opt_stats_set;
         Ok(true)
-    }
+    };
 }

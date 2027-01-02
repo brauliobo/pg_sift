@@ -183,14 +183,14 @@ pub(crate) fn sift_pg_pck2_iter_diff_live(
     *has_iter_out = true;
     Ok(())
 }
-pub(crate) fn sift_pg_fileset_init_files(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_fileset_init_files(
     cx: &sift_abi::HostMemCtx,
     fs: &mut sift_abi::PgSharedFileSet,
     mem_out: &mut i32,
     keys_out: &mut i32,
     ords_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::access::sift_f2s_pg_file_set_init(fs, cx.as_ptr(), 1, err)
         })?;
@@ -208,15 +208,15 @@ pub(crate) fn sift_pg_fileset_init_files(
             *out = fa_i0 as i32;
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_pg_fileset_open_files(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_fileset_open_files(
     fs: &mut sift_abi::PgSharedFileSet,
     mem_out: &mut i32,
     keys_out: &mut i32,
     ords_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let names = [c"members", c"keys", c"ordinals"];
         let mut any_bad = false;
         for (nm, out) in names.into_iter().zip([mem_out, keys_out, ords_out]) {
@@ -244,7 +244,7 @@ pub(crate) fn sift_pg_fileset_open_files(
             });
         }
         Ok(())
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_file_rw(f: i32, buf: *mut u8, len: usize, off: i64, is_write: bool) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::access::sift_f2s_pg_check_for_interrupts(i64::from(f), off, buf.cast(), len as u64, u64::from(is_write), err,));

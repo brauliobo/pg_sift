@@ -199,8 +199,8 @@ impl RefreshHost for Refresh<'_> {
             })
         }
     }
-    fn diff_checkpoint(&mut self) -> Result<CheckpointDiff, SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        diff_checkpoint(&mut self) -> Result<CheckpointDiff, SiftError> => {
             let steps = self.rebuild_steps();
             let (input, owner, ord) = (&self.input, self.owner, self.cfg.ord);
             let outcome = {
@@ -228,7 +228,7 @@ impl RefreshHost for Refresh<'_> {
                 self.note_changed();
             }
             Ok(outcome)
-        }
+        };
     }
     fn take_stamps(&mut self) -> Result<Stamps, SiftError> {
         let (n, mut why) = (self.njournals, 0);
@@ -252,8 +252,8 @@ impl RefreshHost for Refresh<'_> {
     fn restamp(&mut self) -> Result<bool, SiftError> {
         pg_try_copy(|| self.input.restamp(self.cfg.ord, self.old, &self.stamps, &mut self.budget, self.out_ref))
     }
-    fn hand_off(&mut self, restamped: bool) -> Result<bool, SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        hand_off(&mut self, restamped: bool) -> Result<bool, SiftError> => {
             let (rel, input) = (self.rel(), &mut self.input);
             // SAFETY: the open summary outlives this copy.
             let mut old = { self.old.alias() };
@@ -283,7 +283,7 @@ impl RefreshHost for Refresh<'_> {
                 self.report_progress(0);
             }
             Ok(done)
-        }
+        };
     }
     fn compose(&mut self) -> Result<bool, SiftError> {
         let (rel, store) = (self.rel(), self.input.store);

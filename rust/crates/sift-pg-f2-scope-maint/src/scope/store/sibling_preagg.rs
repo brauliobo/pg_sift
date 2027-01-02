@@ -64,7 +64,8 @@ pub(crate) fn sift_rs_f2b_preagg_measures_to_leaves(
     }
     Ok(())
 }
-pub(crate) fn sift_rs_f2b_preagg_decode_gran(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_preagg_decode_gran(
     raw: &[u8],
     ncells: u32,
     w: &PreaggGranWireFfi,
@@ -74,8 +75,7 @@ pub(crate) fn sift_rs_f2b_preagg_decode_gran(
     ok_out: &mut bool,
     cells_out: &mut *mut SiftScopePreaggCellC,
     ncells_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let nd = (w.scope_ndims as usize).min(SCOPE_DIMS_CAP);
         let mut dc_slices: Vec<&[i64]> = Vec::with_capacity(nd);
         for d in 0..nd {
@@ -130,5 +130,5 @@ pub(crate) fn sift_rs_f2b_preagg_decode_gran(
         *cells_out = buf;
         *ncells_out = decoded.len() as u32;
         Ok(())
-    }
+    };
 }

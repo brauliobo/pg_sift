@@ -37,12 +37,12 @@ impl<'a> FuseParts<'a> {
         }
         Ok(Self { parts, index })
     }
-    pub(crate) fn build_source(
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) build_source(
         &self,
         m: &SiftScopeMetaC,
         out: &mut SiftScopeMergeSrcC,
-    ) -> Result<(), sift_host::SiftError> {
-        unsafe {
+    ) -> Result<(), sift_host::SiftError> => {
             *out = SiftScopeMergeSrcC { meta: m, ..Default::default() };
             let np = m.hdr.nparts;
             if np == 0 {
@@ -87,7 +87,7 @@ impl<'a> FuseParts<'a> {
                 }
             }
             Ok(())
-        }
+        };
     }
 }
 pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_par_cleanup_run as sift_rs_f2b_fuse_par_cleanup;

@@ -10,7 +10,7 @@ sift-pg-core	8	38
 sift-pg-f1	0	166
 sift-pg-f2-agg	0	86
 sift-pg-f2-scope	7	28
-sift-pg-f2-scope-maint	19	101
+sift-pg-f2-scope-maint	15	101
 sift-pg-f2-storage	3	170
 sift-pg-f2-storage-maint	0	12
 sift-pg-runtime	7	85

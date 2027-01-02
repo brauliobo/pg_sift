@@ -35,17 +35,25 @@ unsafe extern "C" {
     pub(crate) fn sift_f2s_phase_visit(id: u32);
 }
 macro_rules! pg_safe_fns {
-    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($g:ident),*>)?($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {$(
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($g:ident),*>)?($($params:tt)*) $(-> $ret:ty)? => $body:expr;)*) => {$(
         $(#[$meta])*
-        #[inline]
         #[allow(unused_unsafe, unused_braces)]
-        $vis fn $name$(<$($g),*>)?($($arg: $ty),*) $(-> $ret)? {
+        $vis fn $name$(<$($g),*>)?($($params)*) $(-> $ret)? {
+            unsafe { $body }
+        }
+    )*};
+}
+macro_rules! pg_safe_methods {
+    ($($(#[$meta:meta])* $vis:vis $name:ident$(<$($g:ident),*>)?($($params:tt)*) $(-> $ret:ty)? => $body:expr;)*) => {$(
+        $(#[$meta])*
+        #[allow(unused_unsafe, unused_braces)]
+        $vis fn $name$(<$($g),*>)?($($params)*) $(-> $ret)? {
             unsafe { $body }
         }
     )*};
 }
 pub(crate) use crate::host::sift_col_meta_read;
-pub(crate) use pg_safe_fns;
+pub(crate) use {pg_safe_fns, pg_safe_methods};
 #[inline]
 pub(crate) fn host_try_copy<F: FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     const { assert!(!core::mem::needs_drop::<F>()) };

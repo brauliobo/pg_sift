@@ -1,4 +1,4 @@
-89415
+89488
 +4	bug fix: collation errors reach the caller as errors
 +22	bug fix: count days once when stored months and days are combined
 +187	col: vec: encapsulate CSiftVec buffer, length, and type fields behind from_parts

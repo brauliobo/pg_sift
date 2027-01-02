@@ -77,27 +77,8 @@ pub(crate) fn absorbed_rows<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &
     }
 }
 
-fn add_hit(h: &mut CSiftScopeRowHits, member: i64, g: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        Phase::AddHit.visit();
-        if h.n == h.cap {
-            let new_cap = (h.cap * 2).max(16);
-            let bytes = (new_cap as usize) * size_of::<CSiftScopeRowHit>();
-            let np = if h.v.is_null() {
-                crate::f2::scope::store::common::host_alloc_cur(bytes, false, err)
-            } else {
-                sift_host_realloc(h.v.cast(), ptr::null_mut(), bytes, err)
-            };
-            if np.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            h.v = np.cast();
-            h.cap = new_cap;
-        }
-        *h.v.add(h.n as usize) = CSiftScopeRowHit { member, granule: g, pad: 0 };
-        h.n += 1;
-        SiftStatus::Ok
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    add_hit(h: &mut CSiftScopeRowHits, member: i64, g: u32, err: &mut SiftErrBuf) -> SiftStatus => { Phase::AddHit.visit(); if h.n == h.cap { let new_cap = (h.cap * 2).max(16); let bytes = (new_cap as usize) * size_of::<CSiftScopeRowHit>(); let np = if h.v.is_null() { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) } else { sift_host_realloc(h.v.cast(), ptr::null_mut(), bytes, err) }; if np.is_null() { return SiftStatus::ErrOom; } h.v = np.cast(); h.cap = new_cap; } *h.v.add(h.n as usize) = CSiftScopeRowHit { member, granule: g, pad: 0 }; h.n += 1; SiftStatus::Ok };
 }
 
 sift_pg_base::pg_plain_fns! {
@@ -209,13 +190,13 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
     }
 }
 
-pub(crate) fn sift_f2b_hook_moved_run(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_moved_run(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     mut sorted: Vec<u64>,
     hits_ptr: &mut CSiftScopeRowHits,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         Phase::Moved.visit();
         let (p, hits) = (p_ptr, hits_ptr);
         sorted.sort_unstable();
@@ -248,37 +229,23 @@ pub(crate) fn sift_f2b_hook_moved_run(
             };
         }
         Ok(())
-    }
+    };
 }
 
 impl super::structs::CScopeParts {
-    pub(crate) fn bind_meta(&mut self, meta: &SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            Phase::PartsMeta.visit();
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.cx);
-            let absorbed = if meta.absorbed.len() > 0 {
-                let out = host_palloc(size_of::<SiftScopeAbsorbedC>(), true)?.cast();
-                sift_rs_f2a_scope_absorbed_read(meta.absorbed.get(), out)?;
-                out
-            } else {
-                ptr::null_mut()
-            };
-            self.meta = meta;
-            self.absorbed = absorbed.cast();
-            self.absorbed_old = ptr::NonNull::new(absorbed);
-            Ok(())
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) bind_meta(&mut self, meta: &SiftScopeMetaC) -> Result<(), sift_host::SiftError> => { Phase::PartsMeta.visit(); let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.cx); let absorbed = if meta.absorbed.len() > 0 { let out = host_palloc(size_of::<SiftScopeAbsorbedC>(), true)?.cast(); sift_rs_f2a_scope_absorbed_read(meta.absorbed.get(), out)?; out } else { ptr::null_mut() }; self.meta = meta; self.absorbed = absorbed.cast(); self.absorbed_old = ptr::NonNull::new(absorbed); Ok(()) };
     }
 }
 
-fn decode_and_add_hits(
+crate::scope::store::pg::pg_safe_fns! {
+    decode_and_add_hits(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
     rows: &[u16],
     hits: &mut CSiftScopeRowHits,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
         let mut r = SiftScopeRowsFullC::default();
         sift_pg_decode_rows_abs(p_ptr, s, g, rows, &mut r)?;
@@ -288,5 +255,5 @@ fn decode_and_add_hits(
             }
         }
         Ok(())
-    }
+    };
 }

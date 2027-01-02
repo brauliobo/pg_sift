@@ -35,34 +35,8 @@ sift_pg_base::pg_backend_local! {
 sift_pg_base::pg_plain_fns! {
     read_sec(rel: *mut HostRel, part: *const CSiftPart, sec: *const CSiftSecDirEntry, off: u64, dst: &mut [u8],) -> Result<(), sift_host::SiftError> => { sift_pg_part_read_sec_bytes( rel.cast::<sift_abi::HostRel>().as_ref(), part.cast_mut(), sec, off, dst.len() as u64, dst.as_mut_ptr().cast(), ) };
 }
-pub(crate) fn sift_rs_f2b_route_reader_open(
-    rel: &HostRel,
-    part: &CSiftPart,
-    sec: &CSiftSecDirEntry,
-    sec_len: u64,
-    ok_out: &mut bool,
-    rawlen_out: &mut u64,
-    handle_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe { read_sec(rel.as_ptr(), part, sec, off, dst) })?;
-    match opened {
-        Some(inner) => {
-            let rawlen = inner.rawlen();
-            let handle = Box::into_raw(Box::new(RouteReaderHandle { rel: rel.as_ptr(), part, sec, inner }));
-            ROUTE_READERS.with(|reg| {
-                reg.borrow_mut().0.insert(handle as usize);
-            });
-            *ok_out = true;
-            *rawlen_out = rawlen;
-            *handle_out = handle.cast();
-        }
-        None => {
-            *ok_out = false;
-            *rawlen_out = 0;
-            *handle_out = ptr::null_mut();
-        }
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_route_reader_open(rel: &HostRel, part: &CSiftPart, sec: &CSiftSecDirEntry, sec_len: u64, ok_out: &mut bool, rawlen_out: &mut u64, handle_out: &mut *mut c_void,) -> Result<(), sift_host::SiftError> => { let opened = SafeRouteReader::open(sec_len, |off, dst| { read_sec(rel.as_ptr(), part, sec, off, dst) })?; match opened { Some(inner) => { let rawlen = inner.rawlen(); let handle = Box::into_raw(Box::new(RouteReaderHandle { rel: rel.as_ptr(), part, sec, inner })); ROUTE_READERS.with(|reg| { reg.borrow_mut().0.insert(handle as usize); }); *ok_out = true; *rawlen_out = rawlen; *handle_out = handle.cast(); } None => { *ok_out = false; *rawlen_out = 0; *handle_out = ptr::null_mut(); } } Ok(()) };
 }
 pub(crate) fn sift_rs_f2b_route_reader_bind(handle: Option<&mut RouteReaderHandle>, rel: Option<&HostRel>) {
     if let Some(handle) = handle {

@@ -187,61 +187,17 @@ fn member_key_at(keys: &[i64], i: usize) -> i64 {
     MEMBER_PROBES.fetch_add(1, Ordering::Relaxed);
     keys[i]
 }
-/// The place of a key among the sorted keys of the read.
-pub(crate) fn sift_f2s_selected_key(r: &CSiftF2MemberRead, key: i64) -> Option<u32> {
-    unsafe {
-        let (keys_ptr, nkeys) = (r.keys, r.nkeys as usize);
-        if keys_ptr.is_null() || nkeys == 0 {
-            return None;
-        }
-        let keys = sift_pg_base::guard::opt_slice(keys_ptr, nkeys);
-        let hi = nkeys - 1;
-        let first = member_key_at(keys, 0) as u64;
-        let offset = (key as u64).wrapping_sub(first);
-        if (member_key_at(keys, hi) as u64).wrapping_sub(first) == hi as u64 {
-            return (offset <= hi as u64).then_some(offset as u32);
-        }
-        let lo = sift_host::sort::partition_point_usize(0, hi, |mid| member_key_at(keys, mid) < key);
-        (member_key_at(keys, lo) == key).then_some(lo as u32)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// The place of a key among the sorted keys of the read.
+    pub(crate) sift_f2s_selected_key(r: &CSiftF2MemberRead, key: i64) -> Option<u32> => { let (keys_ptr, nkeys) = (r.keys, r.nkeys as usize); if keys_ptr.is_null() || nkeys == 0 { return None; } let keys = sift_pg_base::guard::opt_slice(keys_ptr, nkeys); let hi = nkeys - 1; let first = member_key_at(keys, 0) as u64; let offset = (key as u64).wrapping_sub(first); if (member_key_at(keys, hi) as u64).wrapping_sub(first) == hi as u64 { return (offset <= hi as u64).then_some(offset as u32); } let lo = sift_host::sort::partition_point_usize(0, hi, |mid| member_key_at(keys, mid) < key); (member_key_at(keys, lo) == key).then_some(lo as u32) };
+    pub(crate) sift_rs_f2b_member_add(r: &mut CSiftF2MemberRead, member: i64, key: u32,) -> Result<bool, sift_host::SiftError> => { let key_val = *r.keys.add(key as usize); if r.last.weight > 0 && r.last.id == member { if r.key == key_val { return Ok(true); } if !r.by_key { r.last.weight += 1; r.key = key_val; return Ok(true); } } r.total += 1; if r.total > r.limit { return Ok(false); } if r.last.weight > 0 { sift_f2b_hook_spool_write_row(&mut *r.rows, &r.last)?; } let group = if r.by_key { key } else { 0 }; r.last = CSiftF2MemberRow { id: member, group, weight: 1 }; (*r.out.add(group as usize)).n += 1; r.key = key_val; Ok(true) };
 }
-pub(crate) fn sift_rs_f2b_member_add(
-    r: &mut CSiftF2MemberRead,
-    member: i64,
-    key: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let key_val = *r.keys.add(key as usize);
-        if r.last.weight > 0 && r.last.id == member {
-            if r.key == key_val {
-                return Ok(true);
-            }
-            if !r.by_key {
-                r.last.weight += 1;
-                r.key = key_val;
-                return Ok(true);
-            }
-        }
-        r.total += 1;
-        if r.total > r.limit {
-            return Ok(false);
-        }
-        if r.last.weight > 0 {
-            sift_f2b_hook_spool_write_row(&mut *r.rows, &r.last)?;
-        }
-        let group = if r.by_key { key } else { 0 };
-        r.last = CSiftF2MemberRow { id: member, group, weight: 1 };
-        (*r.out.add(group as usize)).n += 1;
-        r.key = key_val;
-        Ok(true)
-    }
-}
-pub(crate) fn sift_rs_f2b_member_finish(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_member_finish(
     r: &mut CSiftF2MemberRead,
     member_type: u32,
     groups: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         if r.total == 0 {
             return Ok(());
         }
@@ -297,9 +253,10 @@ pub(crate) fn sift_rs_f2b_member_finish(
             }
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_key_members(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_key_members(
     heap: &HostRel,
     index: &HostRel,
     summary: *mut c_void,
@@ -311,8 +268,7 @@ pub(crate) fn sift_rs_f2b_key_members(
     member_type: u32,
     by_key: bool,
     out: *mut CScopeMemberArrays,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let keys_s = sift_pg_base::guard::opt_slice(keys, nkeys as usize);
         let groups = if by_key { nkeys } else { 1 };
         let out_s = sift_pg_base::guard::opt_slice_mut(out, groups as usize);
@@ -328,7 +284,7 @@ pub(crate) fn sift_rs_f2b_key_members(
             by_key,
             out_s,
         )
-    }
+    };
 }
 
 sift_pg_base::from_zeros!(CSiftScopeImpactPlan);

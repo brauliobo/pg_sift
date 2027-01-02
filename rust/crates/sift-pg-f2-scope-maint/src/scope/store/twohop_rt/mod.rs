@@ -51,14 +51,14 @@ fn map_bytes(pm: &mut SiftScopePairMapC) -> usize {
         held + GetMemoryChunkSpace(core::ptr::from_mut(&mut *pm).cast())
     }
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// The map of the pairs in a spool.
-pub(super) fn pair_map(
+    pub(super) pair_map(
     _name: &'static CStr,
     _memory: &PairMemory,
     mut pairs: ScopeSpool<'_>,
     multiset: bool,
-) -> Result<*mut SiftScopePairMapC, SiftError> {
-    unsafe {
+) -> Result<*mut SiftScopePairMapC, SiftError> => {
         let map = if pairs.spilled() {
             pairs.sort()?;
             pair_pages(&mut pairs, multiset)?
@@ -73,7 +73,7 @@ pub(super) fn pair_map(
         // SAFETY: the map is new.
         crate::scope::common::note_memory(_name, _memory.budget(), { map_bytes(&mut *map) });
         Ok(map)
-    }
+    };
 }
 /// Whether the read of the pairs wants a key, by its code.
 pub(super) type Wanted<'w> = &'w dyn Fn(i64) -> bool;
@@ -368,42 +368,19 @@ pub(crate) unsafe fn load_pairs(
     }
     pair_map(c"scope pair map", &memory, pairs, reader.is_multiset()?)
 }
-/// The pairs of these keys, null when no index finds them.
-///
-/// # Safety
-/// As for [`load_pairs`].
-pub(crate) unsafe fn probe_pairs(
-    heap: &HostRel,
-    index: &HostRel,
-    sc: &CScopeCfgFull,
-    snap: *mut HostSnap,
-    key_map: *mut CSiftKeyMap,
-    keys: &[i64],
-) -> Result<*mut SiftScopePairMapC, SiftError> {
-    if keys.is_empty() {
-        return Ok(ptr::null_mut());
-    }
-    let (reader, direct) = unsafe { open_direct_reader(heap, index, sc, snap, key_map)? };
-    let Some(by_key) = key_index(&direct.rel, direct.btree, direct.b, direct.a)? else {
-        return Ok(ptr::null_mut());
-    };
-    let memory = PairMemory::new(c"scope pairs", 1)?;
-    let mut pairs = memory.lent().spool(Spooled::PairsAndKeys)?;
-    let (member, key) = (reader.member_column(&direct.rel, direct.a)?, reader.key_column(&direct.rel, direct.b)?);
-    reader
-        .probe(&direct.rel, &by_key, member, key)?
-        .put_each(keys, &mut PairSink { spool: &mut pairs, filter: None, key_first: false })?;
-    if reader.is_joined() && !reader.probe_hops(keys, memory.lent(), &mut pairs)? {
-        return Ok(ptr::null_mut());
-    }
-    pair_map(c"scope pair map", &memory, pairs, reader.is_multiset()?)
+sift_pg_base::pg_plain_fns! {
+    /// The pairs of these keys, null when no index finds them.
+    ///
+    /// # Safety
+    /// As for [`load_pairs`].
+    pub(crate) probe_pairs(heap: &HostRel, index: &HostRel, sc: &CScopeCfgFull, snap: *mut HostSnap, key_map: *mut CSiftKeyMap, keys: &[i64],) -> Result<*mut SiftScopePairMapC, SiftError> => { if keys.is_empty() { return Ok(ptr::null_mut()); } let (reader, direct) = { open_direct_reader(heap, index, sc, snap, key_map)? }; let Some(by_key) = key_index(&direct.rel, direct.btree, direct.b, direct.a)? else { return Ok(ptr::null_mut()); }; let memory = PairMemory::new(c"scope pairs", 1)?; let mut pairs = memory.lent().spool(Spooled::PairsAndKeys)?; let (member, key) = (reader.member_column(&direct.rel, direct.a)?, reader.key_column(&direct.rel, direct.b)?); reader .probe(&direct.rel, &by_key, member, key)? .put_each(keys, &mut PairSink { spool: &mut pairs, filter: None, key_first: false })?; if reader.is_joined() && !reader.probe_hops(keys, memory.lent(), &mut pairs)? { return Ok(ptr::null_mut()); } pair_map(c"scope pair map", &memory, pairs, reader.is_multiset()?) };
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// The pairs that the changed members have now, null when no index finds them.
 ///
 /// # Safety
 /// The parts are open.
-pub(crate) fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, SiftError> {
-    unsafe {
+    pub(crate) probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, SiftError> => {
         // SAFETY: the parts keep their relations, their configuration, the snapshot, the maps and the lists.
         let (reader, changed, wanted) = {
             let sc = p.cfg();
@@ -436,5 +413,5 @@ pub(crate) fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, Si
             u8::from(reader.members.is_some())
         ));
         Ok(map)
-    }
+    };
 }

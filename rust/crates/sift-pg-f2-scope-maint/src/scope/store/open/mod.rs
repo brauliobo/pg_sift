@@ -142,9 +142,9 @@ impl<'a> ScopeRead<'a, '_> {
         unsafe { sift_pg_f2_store_open(self.base.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &mut store) }?;
         Ok(store.cast())
     }
+    crate::scope::store::pg::pg_safe_methods! {
     /// Opens the summary as it is: the caller checked that it can be read. The scope takes the summary over.
-    pub(crate) fn open(&mut self) -> Result<Option<OpenScope<'a>>, SiftError> {
-        unsafe {
+        pub(crate) open(&mut self) -> Result<Option<OpenScope<'a>>, SiftError> => {
             let store = self.store()?;
             loop {
                 // SAFETY: the relations of the read are open and its snapshot is live.
@@ -177,7 +177,7 @@ impl<'a> ScopeRead<'a, '_> {
                 // SAFETY: the relation is open.
                 { sift_pg_w5b_open_stale_err(self.base.as_ptr(), self.ord, state, missing) }?;
             }
-        }
+        };
     }
 }
 /// One attempt to open a summary; everything it allocates is in `cx`.

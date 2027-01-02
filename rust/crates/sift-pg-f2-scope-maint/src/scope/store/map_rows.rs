@@ -17,15 +17,15 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_scope_dict_code(n: u32, off: *const u32, bytes: *const c_char, key_bytes: &[u8]) -> i32 => { let off = opt_slice(off, n as usize + 1); sift_host::sort::binary_search_usize(0, n as usize, |mid| { let o0 = off[mid] as usize; let o1 = off[mid + 1] as usize; opt_slice(bytes.cast::<u8>().add(o0), o1 - o0).cmp(key_bytes) }) .map_or(-1, |mid| mid as i32) };
 }
-pub(crate) fn sift_rs_f2b_maps_decode(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_maps_decode(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     v: &CGranuleView,
     at: Option<&[u16]>,
     map_mask: CSiftMeasMask,
     r: &mut SiftScopeRowsFullC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let config = p.cfg();
         let entries = map_measures(config);
         let float_meas = CSiftMeasMask { w: config.shape.float_meas.w };
@@ -162,7 +162,7 @@ pub(crate) fn sift_rs_f2b_maps_decode(
             ));
         }
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_f2s_maps_slab_exact(
     p: &crate::scope::store::structs::CScopeParts,

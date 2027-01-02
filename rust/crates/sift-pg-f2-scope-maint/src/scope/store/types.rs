@@ -93,8 +93,8 @@ pub(crate) struct CManifestRead {
     pub _rest: u64,
 }
 impl CManifestRead {
-    pub(crate) fn entries(&self) -> &[CSiftPartitionEntry] {
-        unsafe { sift_pg_base::guard::opt_slice(self.entries, self.n.max(0) as usize) }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) entries(&self) -> &[CSiftPartitionEntry] => { sift_pg_base::guard::opt_slice(self.entries, self.n.max(0) as usize) };
     }
     pub(crate) fn part_count(&self) -> u32 {
         { self.entries() }.iter().map(|e| e.nparts).sum()

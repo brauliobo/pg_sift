@@ -80,18 +80,8 @@ impl<'a> DimReader<'a> {
             pphys: -1,
         })
     }
-    pub(crate) fn stats(&self, leaf: u32) -> Result<sift_f2_scope_store::dim_infer::IntStats, SiftError> {
-        let Input::Scan(scan) = &self.source else { return Err(resident_sample()) };
-        unsafe {
-            let st = &*scan.stats.cast::<CScopeLeafStats>().add(leaf as usize);
-            Phase::IntDimCard.visit();
-            Ok(sift_f2_scope_store::dim_infer::IntStats {
-                nrows: st.shape.nrows,
-                nnull: st.shape.nnull,
-                range: st.range.then_some((st.min, st.max)),
-                nsamples: if (*scan.input).sums.granules > 1 { 2 } else { 1 },
-            })
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) stats(&self, leaf: u32) -> Result<sift_f2_scope_store::dim_infer::IntStats, SiftError> => { let Input::Scan(scan) = &self.source else { return Err(resident_sample()) }; { let st = &*scan.stats.cast::<CScopeLeafStats>().add(leaf as usize); Phase::IntDimCard.visit(); Ok(sift_f2_scope_store::dim_infer::IntStats { nrows: st.shape.nrows, nnull: st.shape.nnull, range: st.range.then_some((st.min, st.max)), nsamples: if (*scan.input).sums.granules > 1 { 2 } else { 1 }, }) } };
     }
     pub(crate) fn sample(&mut self, sample: u32, leaf: u32, out: &mut Vec<i64>) -> Result<bool, SiftError> {
         let Input::Scan(scan) = &mut self.source else { return Err(resident_sample()) };
@@ -173,8 +163,8 @@ impl DimStrRows<Strings> for DimReader<'_> {
             Ok(DimPart::Granules { len: s.ng })
         }
     }
-    fn add_dictionary(&mut self, sink: &mut Strings) -> Result<bool, SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        add_dictionary(&mut self, sink: &mut Strings) -> Result<bool, SiftError> => {
             // SAFETY: open_part clears the dictionary before advancing the cursor.
             let dict = self.dict.take().ok_or_else(|| SiftError::invariant("no dimension dictionary is open"))?;
             let d = { dict.as_ref() };
@@ -189,7 +179,7 @@ impl DimStrRows<Strings> for DimReader<'_> {
                 }
             }
             Ok(true)
-        }
+        };
     }
     fn add_stored(&mut self, code: u32, sink: &mut Strings) -> Result<bool, SiftError> {
         let Input::Resident(parts) = &self.source else {
@@ -202,8 +192,8 @@ impl DimStrRows<Strings> for DimReader<'_> {
         };
         sink.add(text.as_deref().unwrap_or_default(), false)
     }
-    fn add_granule(&mut self, off: u32, allow_overflow: bool, sink: &mut Strings) -> Result<bool, SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        add_granule(&mut self, off: u32, allow_overflow: bool, sink: &mut Strings) -> Result<bool, SiftError> => {
             self.scratch.reset()?;
             let _mcxt = { PgMcxtGuard::switch(self.scratch.mcxt().as_ptr()) };
             let p = match &self.source {
@@ -251,14 +241,14 @@ impl DimStrRows<Strings> for DimReader<'_> {
                 }
             }
             Ok(true)
-        }
+        };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> bool => { let mut res = true; { crate::pg_try_fn(p.relation().as_ptr(), || { for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let phys = s.column(p, leaf)?.direct_leaf(); let ex = s.leaf_exact(p, phys)?; if phys < 0 || !ex { res = false; return Ok(()); } } Ok(()) }); } res };
 }
-pub(crate) fn sift_f2s_dim_key_exists_selective(p: &CScopeParts, leaf: i32) -> bool {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dim_key_exists_selective(p: &CScopeParts, leaf: i32) -> bool => {
         let total: u32 = p.base_slots().iter().map(|slot| slot.ng).sum();
         if total == 0 {
             return false;
@@ -281,26 +271,10 @@ pub(crate) fn sift_f2s_dim_key_exists_selective(p: &CScopeParts, leaf: i32) -> b
             Ok(())
         });
         sift_rs_f2b_dim_kex_selective(&nr[..total as usize], &zf[..total as usize])
-    }
+    };
 }
-pub(crate) fn sift_f2s_plan_dict_find(plan: &CScopeDimPlan, bytes: &[u8]) -> i64 {
-    unsafe {
-        if !plan.lookup.is_null() {
-            return crate::host::sift_cdict_find(plan.lookup, bytes.as_ptr().cast(), bytes.len() as u32);
-        }
-        let n = plan.ndict as usize;
-        let strs = opt_slice(plan.dict_str, n);
-        let lens = opt_slice(plan.dict_len, n);
-        if strs.is_empty() || lens.is_empty() {
-            return -1;
-        }
-        sift_f2_scope_store::slot_dims::plan_dict_binary_search(
-            n,
-            |i| opt_slice(strs[i].cast(), lens[i] as usize),
-            bytes,
-        )
-        .map_or(-1, |i| i as i64)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_plan_dict_find(plan: &CScopeDimPlan, bytes: &[u8]) -> i64 => { if !plan.lookup.is_null() { return crate::host::sift_cdict_find(plan.lookup, bytes.as_ptr().cast(), bytes.len() as u32); } let n = plan.ndict as usize; let strs = opt_slice(plan.dict_str, n); let lens = opt_slice(plan.dict_len, n); if strs.is_empty() || lens.is_empty() { return -1; } sift_f2_scope_store::slot_dims::plan_dict_binary_search( n, |i| opt_slice(strs[i].cast(), lens[i] as usize), bytes, ) .map_or(-1, |i| i as i64) };
 }
 unsafe fn dim_col_meta_one(
     store: &CF2Store,
@@ -350,13 +324,13 @@ pub(crate) fn reset_dims(cfg: &mut CScopeCfgFull, spec: &mut CScopeBuildSpec, pl
     cfg.dim_desc = [CScopeDimDesc::default(); SIFT_SCOPE_DIMS_CAP];
     spec.dim_desc = [CScopeDimDesc::default(); SIFT_SCOPE_DIMS_CAP];
 }
-pub(crate) fn sift_f2s_dims_infer(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dims_infer(
     scan: &mut CScopeCursor,
     cfg: &mut CScopeCfgFull,
     spec: &mut CScopeBuildSpec,
     plan: &mut CScopeDimPlan,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let store = &*scan.store.cast::<CF2Store>();
         reset_dims(cfg, spec, plan);
         let ncols = store.ncols.max(0) as usize;
@@ -392,7 +366,7 @@ pub(crate) fn sift_f2s_dims_infer(
             sift_pg_w4_unsupported_dims_err()?;
         }
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_f2s_dims_append(
     p_ptr: &CScopeParts,

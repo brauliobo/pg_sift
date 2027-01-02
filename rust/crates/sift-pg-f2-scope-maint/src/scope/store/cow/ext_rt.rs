@@ -37,35 +37,20 @@ pub(crate) fn sift_f2s_obj_limit() -> u64 {
     sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(8, 1))
 }
 impl CScopeObjectOutput {
-    pub(crate) fn init(&mut self, limit: u64) -> Result<(), sift_host::SiftError> {
-        self.limit = limit;
-        unsafe {
-            sift_rs_f2a_scpool_init_blk(
-                &mut self.pool,
-                sift_pg_base::pg::context(sift_host_current_mcxt()),
-                limit,
-                SIFT_SCOPE_SPILL_BLK,
-                SIFT_SCOPE_SPILL_SLOTS,
-            )
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) init(&mut self, limit: u64) -> Result<(), sift_host::SiftError> => { self.limit = limit; { sift_rs_f2a_scpool_init_blk( &mut self.pool, sift_pg_base::pg::context(sift_host_current_mcxt()), limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS, ) } };
     }
     pub(crate) fn close(&mut self) {
         sift_scpool_close(&mut self.pool)
     }
 }
 impl CScopeStorageFull {
-    pub(crate) fn reserve_publication(&self, started: u64) -> bool {
-        unsafe {
-            !sift_pg_maint_step_active()
-                || sift_pg_maint_step_can_reserve_since(
-                    part_cost(&*self.summaries.cast::<sift_abi::HostRel>(), 1, true) + self.publication_cost,
-                    true,
-                    started,
-                )
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) reserve_publication(&self, started: u64) -> bool => { !sift_pg_maint_step_active() || sift_pg_maint_step_can_reserve_since( part_cost(&*self.summaries.cast::<sift_abi::HostRel>(), 1, true) + self.publication_cost, true, started, ) };
     }
 
-    pub(crate) fn publish_borrowed(
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) publish_borrowed(
         &self,
         ord: i32,
         old: &SiftScopeMetaC,
@@ -75,8 +60,7 @@ impl CScopeStorageFull {
         sref: &mut CSiftManifestScopeRef,
         summary: Option<&mut sift_pg_base::abi::sift_types::CSiftPartDesc>,
         started: u64,
-    ) -> Result<bool, sift_host::SiftError> {
-        unsafe {
+    ) -> Result<bool, sift_host::SiftError> => {
             if sift_pg_maint_step_lock_waiter() {
                 out.close();
                 *sref = CSiftManifestScopeRef::default();
@@ -101,18 +85,18 @@ impl CScopeStorageFull {
                 started,
             )?;
             Ok(true)
-        }
+        };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_cow_extent_open_run(rel: &HostRel, ex: &CScopeChunkExtent,) -> Result<ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> => { let part = sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen)?; let p = part.as_ref(); let sec = sift_pg_part_section(p, SEC_SCOPE_CHUNK).as_ref(); if sec.is_none_or(|s| s.len != ex.len) || p.hdr().total_extents != ex.extent_count { sift_pg_seg_corrupt(rel.as_ptr(), ex.chunk_gen, c"Invalid scope chunk extent.".as_ptr())?; return Err(sift_host::SiftError::invariant("invalid chunk extent was accepted")); } Ok(part) };
 }
-pub(crate) fn sift_f2b_hook_cow_extent_read_run(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cow_extent_read_run(
     r: &mut CScopeChunkReader,
     off: u64,
     dst: &mut [u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let len = dst.len() as u64;
         let sl = ((off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
         let (lc, part_gen) = (off as u32, (*r.part).hdr().part_gen);
@@ -153,7 +137,7 @@ pub(crate) fn sift_f2b_hook_cow_extent_read_run(
             len,
             dst.as_mut_ptr(),
         )
-    }
+    };
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     rel: &HostRel,
@@ -229,7 +213,8 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
         });
     }
 }
-pub(crate) fn move_chunk(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) move_chunk(
     rel: &HostRel,
     ord: i32,
     sl: u32,
@@ -238,8 +223,7 @@ pub(crate) fn move_chunk(
     cut: u32,
     to: &[CSiftExtent],
     rto: &[CSiftExtent],
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let (cx, old) = crate::scope::store::types::enter_temp_mcxt_vac(rel, c"sift scope chunk move".as_ptr())?;
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut op = false;
@@ -339,15 +323,15 @@ pub(crate) fn move_chunk(
             }
         }
         Ok(app)
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_cow_part_blocks_run(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cow_part_blocks_run(
     rel: &HostRel,
     part_ptr: &sift_pg_col::host::types::CSiftPart,
     keep: Option<&sift_pg_col::host::types::CSiftPart>,
     oo: bool,
-) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Vec<CSiftExtent>, sift_host::SiftError> => {
         if !oo
             && let Some(blocks) = crate::host::sift_transform_part_blocks(
                 rel,
@@ -411,5 +395,5 @@ pub(crate) fn sift_f2b_hook_cow_part_blocks_run(
 
         status?;
         Ok(all)
-    }
+    };
 }

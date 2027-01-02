@@ -89,8 +89,8 @@ impl CScopeSlot {
         }
     }
 }
-pub(crate) fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void => {
         if !s.px_lazy.get() {
             return s.px.get();
         }
@@ -139,10 +139,10 @@ pub(crate) fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
         }
         s.px_lazy.set(false);
         s.px.get()
-    }
+    };
 }
-pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, rows: &mut [u16], n: u32) -> u32 {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, rows: &mut [u16], n: u32) -> u32 => {
         if !s.unseen.get() {
             return n;
         }
@@ -205,59 +205,17 @@ pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, 
         let k = crate::scope::store::common::union_u16(existing, &own, &mut merged) as usize;
         rows[..k].copy_from_slice(&merged[..k]);
         k as u32
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_rowset_room(a_ptr: &mut CScopeRowSet, sc: &CScopeCfgFull, extra: u32) => { pg_global::result(|| { sift_rs_f2b_rowset_room( &mut *a_ptr, extra, sc.time_leaf >= 0, sc.nrings.max(0) as u32, sc.shape.ndims, sc.shape.nmeas, ) }); };
 }
-pub(crate) fn sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *mut CScopeRowSet {
-    unsafe {
-        let sc = p.cfg();
-        let mut a: *mut CScopeRowSet = ptr::null_mut();
-        {
-            pg_rs_call(p.relation().as_ptr(), |eb| {
-                a = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeRowSet>(), true, eb).cast();
-                if a.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-            });
-            let ar = &mut *a;
-            ar.only_keys = if owned_only && !p.keys.is_empty() { p } else { ptr::null() };
-            ar.want_rings = owned_only;
-            ar.shape = sc.shape;
-            ar.need = p.need;
-            sift_f2s_rowset_room(&mut *a, sc, ROWSET_FIRST_CAP);
-        }
-        a
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *mut CScopeRowSet => { let sc = p.cfg(); let mut a: *mut CScopeRowSet = ptr::null_mut(); { pg_rs_call(p.relation().as_ptr(), |eb| { a = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeRowSet>(), true, eb).cast(); if a.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok } }); let ar = &mut *a; ar.only_keys = if owned_only && !p.keys.is_empty() { p } else { ptr::null() }; ar.want_rings = owned_only; ar.shape = sc.shape; ar.need = p.need; sift_f2s_rowset_room(&mut *a, sc, ROWSET_FIRST_CAP); } a };
+    pub(crate) sift_f2s_rowset_append(a_ptr: &mut CScopeRowSet, sc: &CScopeCfgFull, r_ptr: &SiftScopeRowsFullC, i: u32, row: u32,) => { let (a, r) = (&*a_ptr, &*r_ptr); if opt_slice(r.member_null, r.n as usize)[i as usize] != 0 { return; } if !a.only_keys.is_null() { let member = opt_slice(r.member, r.n as usize)[i as usize]; if !sift_f2s_owns_any(&*a.only_keys, member) { return; } } sift_rs_f2b_rowset_put_rows( a_ptr, r_ptr, core::iter::once((i as usize, row)), sc.nrings.max(0) as u32, sc.shape.ndims, sc.shape.nmeas, ); };
 }
-pub(crate) fn sift_f2s_rowset_append(
-    a_ptr: &mut CScopeRowSet,
-    sc: &CScopeCfgFull,
-    r_ptr: &SiftScopeRowsFullC,
-    i: u32,
-    row: u32,
-) {
-    unsafe {
-        let (a, r) = (&*a_ptr, &*r_ptr);
-        if opt_slice(r.member_null, r.n as usize)[i as usize] != 0 {
-            return;
-        }
-        if !a.only_keys.is_null() {
-            let member = opt_slice(r.member, r.n as usize)[i as usize];
-            if !sift_f2s_owns_any(&*a.only_keys, member) {
-                return;
-            }
-        }
-        sift_rs_f2b_rowset_put_rows(
-            a_ptr,
-            r_ptr,
-            core::iter::once((i as usize, row)),
-            sc.nrings.max(0) as u32,
-            sc.shape.ndims,
-            sc.shape.nmeas,
-        );
-    }
-}
-pub(crate) fn sift_f2s_added_rows(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_added_rows(
     a: &mut CScopeRowSet,
     p_ptr: &CScopeParts,
     rb: &CRowBuf,
@@ -265,8 +223,7 @@ pub(crate) fn sift_f2s_added_rows(
     buf: u32,
     g: u32,
     selected: Option<&[u16]>,
-) {
-    unsafe {
+) => {
         Phase::AddedRows.visit();
         let n = selected.map_or(rb.n.max(0) as u32, |rows| rows.len() as u32);
         let p = p_ptr;
@@ -372,41 +329,16 @@ pub(crate) fn sift_f2s_added_rows(
         if !sc.mem.is_null() {
             sift_pg_base::pg::frame::global::result(|| sift_rs_f2b_mem_release(&mut *sc.mem.cast()));
         }
-    }
+    };
 }
-pub(crate) fn sift_f2s_rowset_finish(p_ptr: &CScopeParts, a_ptr: &mut CScopeRowSet) {
-    unsafe {
-        let a = &mut *a_ptr;
-        let sc = p_ptr.cfg();
-        let comb = CSiftMeasMask { w: a.need.meas_mask.w }.or(CSiftMeasMask { w: a.need.map_mask.w });
-        let dset_p1 = if sc.shape.ndsets >= 2 && sc.dset_filter_meas >= 0 && comb.test(sc.dset_filter_meas as u32) {
-            (sc.dset_filter_meas + 1) as u8
-        } else {
-            0
-        };
-        crate::pg_result(p_ptr.relation().as_ptr(), || {
-            sift_rs_f2b_rowset_finish_cols(a, sc.nrings.max(0) as u32, sc.shape.ndims, sc.shape.nmeas, dset_p1)?;
-            sift_rs_f2b_rowset_index(p_ptr, a)
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_rowset_finish(p_ptr: &CScopeParts, a_ptr: &mut CScopeRowSet) => { let a = &mut *a_ptr; let sc = p_ptr.cfg(); let comb = CSiftMeasMask { w: a.need.meas_mask.w }.or(CSiftMeasMask { w: a.need.map_mask.w }); let dset_p1 = if sc.shape.ndsets >= 2 && sc.dset_filter_meas >= 0 && comb.test(sc.dset_filter_meas as u32) { (sc.dset_filter_meas + 1) as u8 } else { 0 }; crate::pg_result(p_ptr.relation().as_ptr(), || { sift_rs_f2b_rowset_finish_cols(a, sc.nrings.max(0) as u32, sc.shape.ndims, sc.shape.nmeas, dset_p1)?; sift_rs_f2b_rowset_index(p_ptr, a) }); };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_rowset_member_sink(a: &CScopeRowSet, member: i64, span: CSiftScopeSpan, k: &mut CSiftF2sSink) => { if a.nruns == 0 || a.member.is_null() { return; } if let Some(run) = sift_f2_scope_store::over_exec::find_member_run( opt_slice(a.member, a.n as usize), opt_slice(a.run_first, a.nruns as usize + 1), member, ) { sift_pg_base::pg::frame::global::result(|| sift_rs_f2b_rowset_run_sink(a, run, span, k)); } };
 }
-pub(crate) fn key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Result<Vec<u32>, sift_host::SiftError> {
-    unsafe {
-        let nkr = if a.nkeys > 0 && !a.key_off.is_null() { *a.key_off.add(a.nkeys as usize) } else { 0 };
-        select_key_runs(
-            opt_slice(a.key_val, a.nkeys as usize),
-            opt_slice(a.key_off, if a.nkeys == 0 { 0 } else { a.nkeys as usize + 1 }),
-            opt_slice(a.key_run, nkr as usize),
-            opt_slice(a.member, a.n as usize),
-            opt_slice(a.run_first, if a.nruns == 0 { 0 } else { a.nruns as usize + 1 }),
-            &*p.pair_changed,
-            key,
-            |member| crate::scope::store::entity::ScopeEntity::new(p).owns(member, key),
-        )
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Result<Vec<u32>, sift_host::SiftError> => { let nkr = if a.nkeys > 0 && !a.key_off.is_null() { *a.key_off.add(a.nkeys as usize) } else { 0 }; select_key_runs( opt_slice(a.key_val, a.nkeys as usize), opt_slice(a.key_off, if a.nkeys == 0 { 0 } else { a.nkeys as usize + 1 }), opt_slice(a.key_run, nkr as usize), opt_slice(a.member, a.n as usize), opt_slice(a.run_first, if a.nruns == 0 { 0 } else { a.nruns as usize + 1 }), &*p.pair_changed, key, |member| crate::scope::store::entity::ScopeEntity::new(p).owns(member, key), ) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_added_cube(p: &CScopeParts, scope_key: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC,) -> bool => { crate::pg_result(p.relation().as_ptr(), || { let mut k = CSiftF2sSink::single(out, p.cfg())?; sift_rs_f2b_rowset_sink(p, &*p.added.get().cast(), scope_key, span, &mut k) }); if (*out).row_count > 0 { return true; } sift_scube_free(out); false };
@@ -417,38 +349,11 @@ pub extern "C" fn sift_f2s_overlay_rows(object_rows: u64) -> u64 {
 pub(crate) fn sift_f2s_overlay_cap(p: &CScopeParts) -> u64 {
     sift_f2s_overlay_rows(sift_f2s_parts_rows(p))
 }
-pub(crate) fn sift_f2s_prime_slots(
-    p: &CScopeParts,
-    first: i32,
-    end: i32,
-    mask: Option<&SiftScopeReadMaskC>,
-    gone: bool,
-) {
-    unsafe {
-        let mut parts = [ptr::null::<CSiftPartDesc>(); SIFT_TIER_FETCH_BATCH];
-        let mut n = 0usize;
-        for i in first..end {
-            let s = &p.slots()[i as usize];
-            if s.pruned.get()
-                || !s.part.get().is_null()
-                || (s.d.ext_flags & SIFT_PART_EXT_REMOTE) == 0
-                || (gone && !s.dirty && !p.need_summary_excl)
-                || mask.is_some_and(|m| i < p.n.get() && !sift_rmask_want_span(m, s.base, s.ng))
-            {
-                continue;
-            }
-            parts[n] = &s.d;
-            n += 1;
-        }
-        if n > 1 {
-            crate::pg_result(p.relation().as_ptr(), || {
-                sift_pg_w5a_tier_host_prime(p.relation().as_ptr(), parts.as_ptr(), n as i32)
-            });
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_prime_slots(p: &CScopeParts, first: i32, end: i32, mask: Option<&SiftScopeReadMaskC>, gone: bool,) => { let mut parts = [ptr::null::<CSiftPartDesc>(); SIFT_TIER_FETCH_BATCH]; let mut n = 0usize; for i in first..end { let s = &p.slots()[i as usize]; if s.pruned.get() || !s.part.get().is_null() || (s.d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 || (gone && !s.dirty && !p.need_summary_excl) || mask.is_some_and(|m| i < p.n.get() && !sift_rmask_want_span(m, s.base, s.ng)) { continue; } parts[n] = &s.d; n += 1; } if n > 1 { crate::pg_result(p.relation().as_ptr(), || { sift_pg_w5a_tier_host_prime(p.relation().as_ptr(), parts.as_ptr(), n as i32) }); } };
 }
-pub(crate) fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Result<bool, sift_host::SiftError> => {
         let p = p_ptr;
         let sc = p.cfg();
         let list_meas = p_ptr.list_meas;
@@ -480,5 +385,5 @@ pub(crate) fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Result<bo
             }
         }
         Ok(true)
-    }
+    };
 }

@@ -49,59 +49,17 @@ const fn payload_pages(len: u64) -> u64 {
     if len == 0 { 0 } else { len.div_ceil(p) }
 }
 
-fn cow_payload_sec(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    span: &CScopeCowSpan,
-) -> Result<*const CSiftSecDirEntry, SiftError> {
-    unsafe {
-        let sec = sift_pg_part_section(part, span.tag);
-        let len = if span.part_len > 0 { u64::from(span.part_len) } else { span.len };
-        if sec.is_null() {
-            sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?;
-            return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload."));
-        }
-        let sec_len = (*sec).len;
-        if sec_len != len || !range_within(u64::from(span.part_off), span.len, len) {
-            sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?;
-            return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload."));
-        }
-        Ok(sec)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    cow_payload_sec(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, span: &CScopeCowSpan,) -> Result<*const CSiftSecDirEntry, SiftError> => { let sec = sift_pg_part_section(part, span.tag); let len = if span.part_len > 0 { u64::from(span.part_len) } else { span.len }; if sec.is_null() { sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?; return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload.")); } let sec_len = (*sec).len; if sec_len != len || !range_within(u64::from(span.part_off), span.len, len) { sift_pg_seg_corrupt(rel.as_ptr(), span.part_gen, c"Invalid scope chunk payload.".as_ptr())?; return Err(sift_host::SiftError::corrupt_index("Invalid scope chunk payload.")); } Ok(sec) };
+    cow_span_part(r: &mut CScopeChunkReader, s: &CScopeCowSpan,) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> => { let slot = &mut *r.cow_parts.add(s.part_slot as usize); if slot.is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx); let opened = sift_pg_part_open( r.rel .cast::<sift_abi::HostRel>() .as_ref() .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?, s.header_blk, s.part_gen, )? .as_ptr(); if !r.verify && !r.cow_read_page.is_null() { sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15); } *slot = opened; } Ok(*slot) };
 }
 
-fn cow_span_part(
-    r: &mut CScopeChunkReader,
-    s: &CScopeCowSpan,
-) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    unsafe {
-        let slot = &mut *r.cow_parts.add(s.part_slot as usize);
-        if slot.is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
-            let opened = sift_pg_part_open(
-                r.rel
-                    .cast::<sift_abi::HostRel>()
-                    .as_ref()
-                    .ok_or_else(|| sift_host::SiftError::invariant("summary relation is not open"))?,
-                s.header_blk,
-                s.part_gen,
-            )?
-            .as_ptr();
-            if !r.verify && !r.cow_read_page.is_null() {
-                sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15);
-            }
-            *slot = opened;
-        }
-        Ok(*slot)
-    }
-}
-
-pub(crate) fn sift_f2b_hook_cow_reader_read(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cow_reader_read(
     r: &mut CScopeChunkReader,
     mut off: u64,
     dst: &mut [u8],
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         Phase::SpanIndex.visit();
         Phase::ScopeCowRead.visit();
         let mut len = dst.len() as u64;
@@ -164,41 +122,11 @@ pub(crate) fn sift_f2b_hook_cow_reader_read(
             )?;
         }
         Ok(())
-    }
+    };
 }
 
-pub(crate) fn sift_f2b_hook_cow_same_payload(
-    old_ptr: &mut CScopeChunkReader,
-    s_ptr: &CScopeCowSpan,
-    packed: Section<'_>,
-    packed_off: u64,
-) -> Result<bool, SiftError> {
-    let mut same = true;
-    unsafe {
-        let (old, s) = (&mut *old_ptr, &*s_ptr);
-        let rel = old.rel;
-        let part = cow_span_part(old, s)?;
-        let sec = cow_payload_sec(sift_pg_base::pg::held(rel), &*part, s)?;
-        let mut a = [0u8; BLCKSZ];
-        let mut b = [0u8; BLCKSZ];
-        for off in (0..s.len).step_by(BLCKSZ) {
-            let n = (s.len - off).min(BLCKSZ as u64);
-            sift_pg_part_read_sec_bytes(
-                rel.cast::<sift_abi::HostRel>().as_ref(),
-                part,
-                sec,
-                u64::from(s.part_off) + off,
-                n,
-                a.as_mut_ptr().cast(),
-            )?;
-            packed.read_into(packed_off + off, &mut b[..n as usize])?;
-            if a[..n as usize] != b[..n as usize] {
-                same = false;
-                break;
-            }
-        }
-        Ok(same)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_cow_same_payload(old_ptr: &mut CScopeChunkReader, s_ptr: &CScopeCowSpan, packed: Section<'_>, packed_off: u64,) -> Result<bool, SiftError> => { let mut same = true; { let (old, s) = (&mut *old_ptr, &*s_ptr); let rel = old.rel; let part = cow_span_part(old, s)?; let sec = cow_payload_sec(sift_pg_base::pg::held(rel), &*part, s)?; let mut a = [0u8; BLCKSZ]; let mut b = [0u8; BLCKSZ]; for off in (0..s.len).step_by(BLCKSZ) { let n = (s.len - off).min(BLCKSZ as u64); sift_pg_part_read_sec_bytes( rel.cast::<sift_abi::HostRel>().as_ref(), part, sec, u64::from(s.part_off) + off, n, a.as_mut_ptr().cast(), )?; packed.read_into(packed_off + off, &mut b[..n as usize])?; if a[..n as usize] != b[..n as usize] { same = false; break; } } Ok(same) } };
 }
 
 pub(crate) fn sift_f2b_hook_cow_batch_cost(rel: &HostRel, len: u64) -> u64 {
@@ -441,13 +369,13 @@ pub(crate) unsafe fn repack(
         })
     }
 }
-pub(crate) fn link(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) link(
     rel: &HostRel,
     root: &crate::shared::SiftPartDesc,
     staging: Option<&crate::shared::SiftPartDesc>,
     build: &mut SiftDerivedBuild<'_>,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let mut p1 = { open_derived_part(rel, root) }?.as_ptr();
         let frozen = sift_pg_frozen_fxid();
         if let Some(dj) = journal_header(rel, &*p1)? {
@@ -497,7 +425,7 @@ pub(crate) fn link(
             }
         }
         Ok(())
-    }
+    };
 }
 
 pub(crate) fn inspect_directory<T>(

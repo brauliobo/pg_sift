@@ -65,32 +65,12 @@ unsafe fn log<F: core::borrow::Borrow<SpillFile>>(step: &str, name: *const c_cha
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_handoff_writer_init(w: *mut CSiftHandoffWriter, shm: *mut u8, cap: u64, fs: &mut PgSharedFileSet, name: *const c_char, mcxt: &HostMemCtx,) => { w.write(CSiftHandoffWriter { shm, cap, fs, name, mcxt: mcxt.as_ptr(), ..FromZeros::new_zeroed() }); };
 }
-fn handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 {
-    unsafe {
-        let avail = w.cap.saturating_sub(w.shm_len);
-        let mut take = len.min(avail);
-        if take == 0 || w.lz4.is_open() {
-            return 0;
-        }
-        if !w.budget.is_null() {
-            let b = &mut *w.budget;
-            let live = if !b.live_cx.is_null() { b.used.max(sift_f2b_hook_mcxt_allocated(b.live_cx)) } else { b.used };
-            if live >= b.limit {
-                return 0;
-            }
-            take = take.min(b.limit - live);
-            b.used += take;
-            w.budget_held += take;
-            if live + take > b.peak {
-                b.peak = live + take;
-            }
-        }
-        take
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 => { let avail = w.cap.saturating_sub(w.shm_len); let mut take = len.min(avail); if take == 0 || w.lz4.is_open() { return 0; } if !w.budget.is_null() { let b = &mut *w.budget; let live = if !b.live_cx.is_null() { b.used.max(sift_f2b_hook_mcxt_allocated(b.live_cx)) } else { b.used }; if live >= b.limit { return 0; } take = take.min(b.limit - live); b.used += take; w.budget_held += take; if live + take > b.peak { b.peak = live + take; } } take };
 }
 impl ScopeOut for CSiftHandoffWriter {
-    fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        append(&mut self, bytes: &[u8]) -> Result<(), SiftError> => {
             let take = handoff_shm_take(self, bytes.len() as u64) as usize;
             let (shared, rest) = bytes.split_at(take);
             // SAFETY: `handoff_shm_take` found room for `take` bytes after `shm_len`.
@@ -118,35 +98,15 @@ impl ScopeOut for CSiftHandoffWriter {
                 { crate::scope::store::types::gate_scope_handoff() }?;
             }
             Ok(())
-        }
+        };
     }
     fn len(&self) -> u64 {
         self.raw_len
     }
 }
 impl CSiftHandoffWriter {
-    pub(super) fn finish(&mut self) -> Result<CSiftHandoffLen, SiftError> {
-        unsafe {
-            let w = self;
-            let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 };
-            let mut file = None;
-            if w.lz4.is_open() {
-                if cfg!(feature = "testing") {
-                    log("write", w.name, &w.lz4);
-                }
-                (res.disk_len, file) = w.lz4.finish()?;
-                crate::scope::store::types::gate_scope_handoff_end()?;
-            }
-            if !w.budget.is_null() && w.budget_held > 0 {
-                let b = &mut *w.budget;
-                b.used -= b.used.min(w.budget_held);
-                w.budget_held = 0;
-            }
-            if let Some(file) = file {
-                file.finish()?;
-            }
-            Ok(res)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(super) finish(&mut self) -> Result<CSiftHandoffLen, SiftError> => { let w = self; let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 }; let mut file = None; if w.lz4.is_open() { if cfg!(feature = "testing") { log("write", w.name, &w.lz4); } (res.disk_len, file) = w.lz4.finish()?; crate::scope::store::types::gate_scope_handoff_end()?; } if !w.budget.is_null() && w.budget_held > 0 { let b = &mut *w.budget; b.used -= b.used.min(w.budget_held); w.budget_held = 0; } if let Some(file) = file { file.finish()?; } Ok(res) };
     }
 }
 impl CSiftHandoffReader {

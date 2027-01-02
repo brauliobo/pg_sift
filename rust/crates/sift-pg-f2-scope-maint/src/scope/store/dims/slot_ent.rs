@@ -63,7 +63,8 @@ fn gather_col<T: Copy>(src: *const T, ords: &[u16], few: bool, nd: usize) -> Res
     }
     Ok(raw)
 }
-pub(crate) fn sift_rs_f2b_gather_dead_rows(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_gather_dead_rows(
     all: &SiftScopeRowsFullC,
     ords: &[u16],
     nd: u32,
@@ -71,8 +72,7 @@ pub(crate) fn sift_rs_f2b_gather_dead_rows(
     ndims: u16,
     nmeas: u16,
     out_ptr: &mut *mut SiftScopeRowsFullC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let nd_u = nd as usize;
         let (src, ord_sl) = (&*all, ords);
         let r_ptr = host_palloc(size_of::<SiftScopeRowsFullC>(), true)?.cast::<SiftScopeRowsFullC>();
@@ -101,7 +101,7 @@ pub(crate) fn sift_rs_f2b_gather_dead_rows(
         }
         *out_ptr = r_ptr;
         Ok(())
-    }
+    };
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

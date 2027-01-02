@@ -18,47 +18,17 @@ pub(crate) struct ExtraDsets {
 }
 
 impl ExtraDsets {
-    pub(crate) fn collect_from(&mut self, cube: &SiftScopeCubeAccC) {
-        unsafe {
-            let c = &*cube;
-            let nd = usize::from(c.shape.ndsets).min(2);
-            for d in 0..nd {
-                let ds = c.dset[d];
-                if ds.is_null() {
-                    continue;
-                }
-                if (*ds).overflow {
-                    self.overflow[d] = true;
-                } else {
-                    self.ids[d].extend_from_slice(sift_scube_dset_ids(c, d as u32));
-                }
-            }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) collect_from(&mut self, cube: &SiftScopeCubeAccC) => { let c = &*cube; let nd = usize::from(c.shape.ndsets).min(2); for d in 0..nd { let ds = c.dset[d]; if ds.is_null() { continue; } if (*ds).overflow { self.overflow[d] = true; } else { self.ids[d].extend_from_slice(sift_scube_dset_ids(c, d as u32)); } } };
     }
 
-    pub(crate) fn apply_to(
-        &self,
-        sc: &ScopeHandle,
-        out_ptr: &mut SiftScopeCubeAccC,
-    ) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            let p = sc.parts();
-            let out = &mut *out_ptr;
-            let nd = p.cfg().shape.ndsets;
-            out.shape.ndsets = nd;
-            for d in 0..usize::from(nd).min(2) {
-                if self.overflow[d] {
-                    out.append_dset(d, None)?;
-                } else if !self.ids[d].is_empty() {
-                    out.append_dset(d, Some(&self.ids[d]))?;
-                }
-            }
-        }
-        Ok(())
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) apply_to(&self, sc: &ScopeHandle, out_ptr: &mut SiftScopeCubeAccC,) -> Result<(), sift_host::SiftError> => { { let p = sc.parts(); let out = &mut *out_ptr; let nd = p.cfg().shape.ndsets; out.shape.ndsets = nd; for d in 0..usize::from(nd).min(2) { if self.overflow[d] { out.append_dset(d, None)?; } else if !self.ids[d].is_empty() { out.append_dset(d, Some(&self.ids[d]))?; } } } Ok(()) };
     }
 }
 
-pub(crate) fn sift_f2b_hook_delta_range_classify_edits(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_range_classify_edits(
     sc: &ScopeHandle,
     key: i64,
     found_root: bool,
@@ -66,8 +36,7 @@ pub(crate) fn sift_f2b_hook_delta_range_classify_edits(
     any_dirty: bool,
     ed_out: &mut SiftScopeEditC,
     can_range: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *ed_out = SiftScopeEditC::default();
         *can_range = true;
         let changed = super::changed_members(sc, key);
@@ -97,10 +66,11 @@ pub(crate) fn sift_f2b_hook_delta_range_classify_edits(
             *can_range = false;
         }
         Ok(())
-    }
+    };
 }
 
-pub(crate) fn sift_f2b_hook_delta_range_patch_edits(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_range_patch_edits(
     sc: &ScopeHandle,
     ed: &SiftScopeEditC,
     q_ptr: &CSiftScopeQueryNeeds,
@@ -111,8 +81,7 @@ pub(crate) fn sift_f2b_hook_delta_range_patch_edits(
     have: &mut bool,
     extra_dsets: &mut ExtraDsets,
     ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *ok = true;
         let add_s = opt_slice(ed.added, ed.nadded as usize);
         let rem_s = opt_slice(ed.removed, ed.nremoved as usize);
@@ -173,5 +142,5 @@ pub(crate) fn sift_f2b_hook_delta_range_patch_edits(
         }
         free_member_cubes(&mut cubes);
         status
-    }
+    };
 }

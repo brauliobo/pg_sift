@@ -26,13 +26,13 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 /* ---- 2. Build-scan cursor hooks (replaces f2_scope_pg_storage.c part 1) ---- */
 use crate::f2::scope::store::absorb_rt::part_at_wm as part_at_watermark;
-fn input_add(
+crate::scope::store::pg::pg_safe_fns! {
+    input_add(
     scan: &CScopeCursor,
     out: &mut InputWriter<'_>,
     d: &CSiftPartDesc,
     part_id: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut d = *d;
         Phase::InputAdd.visit();
         if d.ngranules == 0 {
@@ -57,15 +57,15 @@ fn input_add(
             };
         }
         out.put(d, part_id)
-    }
+    };
 }
-fn capture_entry(
+crate::scope::store::pg::pg_safe_fns! {
+    capture_entry(
     scan: &mut CScopeCursor,
     out: &mut InputWriter<'_>,
     entry: &CSiftPartitionEntry,
     flags: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut c_buf = [0u64; SIFT_SOURCE_CURSOR_BYTES / 8];
         let mut pg: CSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
         Phase::CaptureEntry.visit();
@@ -87,7 +87,7 @@ fn capture_entry(
             }
         }
         Ok(())
-    }
+    };
 }
 struct Snapshot<'m> {
     scan: CScopeCursor,
@@ -111,9 +111,8 @@ extern "C" fn capture_part_cb(
     }
 }
 impl CScopeCursor {
-    fn input_at(&mut self, i: u32) -> Result<CScopeInputPart, sift_host::SiftError> {
-        Phase::InputAt.visit();
-        unsafe { &*self.input }.part_at(i, &mut self.file, &mut self.next)
+    crate::scope::store::pg::pg_safe_methods! {
+        input_at(&mut self, i: u32) -> Result<CScopeInputPart, sift_host::SiftError> => { Phase::InputAt.visit(); { &*self.input }.part_at(i, &mut self.file, &mut self.next) };
     }
     fn for_each_input(
         &self,
@@ -135,12 +134,12 @@ impl PartSource for CScopeCursor {
         self.for_each_input(|p| out.put(&p.part_id))
     }
 }
-pub(crate) fn sift_f2b_hook_snapshot_run(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_snapshot_run(
     rel: Option<&HostRel>,
     version: &mut u64,
     out_ptr: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         Phase::Snapshot.visit();
         let out = InputWriter::new()?;
         let cx = create_temp_mcxt(c"sift scope manifest".as_ptr())?;
@@ -157,7 +156,7 @@ pub(crate) fn sift_f2b_hook_snapshot_run(
         ));
         *out_ptr = snapshot.out.finish()?.cast();
         Ok(())
-    }
+    };
 }
 impl CScopeCursor {
     pub(crate) fn capture(&mut self, mr: &CManifestRead, flags: u32) -> Result<(), sift_host::SiftError> {
@@ -172,26 +171,11 @@ impl CScopeCursor {
             Ok(())
         }
     }
-    pub(crate) fn bind_source(&mut self) {
-        let scan = self;
-        let inp = unsafe { &*scan.input };
-        let pa =
-            inp.sums.ndistinct_parts <= 8 || u64::from(inp.sums.granules) >= u64::from(inp.sums.ndistinct_parts) * 6;
-        scan.source = CScopePartSource {
-            nparts: inp.nparts(),
-            granules: inp.sums.granules,
-            max_gen: inp.sums.max_gen,
-            active_gen: 0,
-            active_part_id: 0,
-            multi_part_ids: pa && inp.sums.multi_part_ids,
-            pad0: [0; 7],
-            parts: ptr::NonNull::new(scan as *mut dyn PartSource),
-            has_owners: pa,
-            pad1: [0; 7],
-        };
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) bind_source(&mut self) => { let scan = self; let inp = { &*scan.input }; let pa = inp.sums.ndistinct_parts <= 8 || u64::from(inp.sums.granules) >= u64::from(inp.sums.ndistinct_parts) * 6; scan.source = CScopePartSource { nparts: inp.nparts(), granules: inp.sums.granules, max_gen: inp.sums.max_gen, active_gen: 0, active_part_id: 0, multi_part_ids: pa && inp.sums.multi_part_ids, pad0: [0; 7], parts: ptr::NonNull::new(scan as *mut dyn PartSource), has_owners: pa, pad1: [0; 7], }; };
     }
-    fn release_part(&mut self) -> Result<(), sift_host::SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        release_part(&mut self) -> Result<(), sift_host::SiftError> => {
             if self.part.is_null() {
                 return Ok(());
             }
@@ -203,7 +187,7 @@ impl CScopeCursor {
             let result = { sift_pg_base::pg::mcxt::host_mcxt_reset(self.cx) };
             self.part = ptr::null_mut();
             result
-        }
+        };
     }
     pub(crate) fn close(&mut self) -> Result<(), sift_host::SiftError> {
         {
@@ -259,22 +243,8 @@ impl CScopeCursor {
             Ok(part)
         }
     }
-    pub(crate) fn find(&mut self, g: u32) -> Result<u32, sift_host::SiftError> {
-        unsafe {
-            let s = self;
-            Phase::CursorFind.visit();
-            let (mut lo, mut hi) = (0u32, (*s.input).nparts());
-            while lo + 1 < hi {
-                let mid = lo + (hi - lo) / 2;
-                let part = s.input_at(mid)?;
-                if part.base <= g {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            Ok(lo)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) find(&mut self, g: u32) -> Result<u32, sift_host::SiftError> => { let s = self; Phase::CursorFind.visit(); let (mut lo, mut hi) = (0u32, (*s.input).nparts()); while lo + 1 < hi { let mid = lo + (hi - lo) / 2; let part = s.input_at(mid)?; if part.base <= g { lo = mid; } else { hi = mid; } } Ok(lo) };
     }
     pub(crate) unsafe fn scan(
         &mut self,

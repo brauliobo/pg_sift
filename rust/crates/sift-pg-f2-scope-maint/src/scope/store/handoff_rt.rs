@@ -91,12 +91,12 @@ pub(super) fn copy_stream_bytes(
     }
     Ok(())
 }
-pub(crate) fn rewrite_mpost(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) rewrite_mpost(
     out: &mut dyn ScopeOut,
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mp_sec = old.member_postings.get();
         if old.member_postings.len() < size_of::<SiftMemberPostHdrC>() as u64 || plan.any_remapped {
             return copy_stream_bytes(out, mp_sec, 0, old.member_postings.len());
@@ -145,18 +145,18 @@ pub(crate) fn rewrite_mpost(
             return copy_stream_bytes(out, mp_sec, h.blocks_off, old.member_postings.len() - h.blocks_off);
         }
         Ok(())
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool => { let p = { &*arg.cast::<HandoffLayout>() }; sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) };
 }
-pub(crate) fn build_handoff_object(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) build_handoff_object(
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
     summary: Option<&CSiftPartDesc>,
     sw: &mut dyn ScopeOut,
-) -> Result<(SiftScopeMetaHeaderC, bool), sift_host::SiftError> {
-    unsafe {
+) -> Result<(SiftScopeMetaHeaderC, bool), sift_host::SiftError> => {
         let whole = old.l0.get().whole(old.len);
         let tr: SiftScopeTrailerC = whole.read(whole.len() - size_of::<SiftScopeTrailerC>() as u64)?;
         let mut idir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
@@ -278,16 +278,16 @@ pub(crate) fn build_handoff_object(
         sw.put_all(&odir[..onsec])?;
         sw.put(&otr)?;
         Ok((nh, nr))
-    }
+    };
 }
-fn rewrite_l1_section(
+crate::scope::store::pg::pg_safe_fns! {
+    rewrite_l1_section(
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
     sw: &mut dyn ScopeOut,
     sec_start: u64,
     l1_64: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let nn = old.hdr.nl1_nodes as usize;
         let mut ds: Vec<SiftScopeL1NodeC> = Vec::with_capacity(nn);
         let mut hi: Vec<u32> = vec![0u32; nn];
@@ -360,17 +360,17 @@ fn rewrite_l1_section(
         let f = [nn as u32, if *l1_64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
         sw.put(&f)?;
         sw.put(&pl)
-    }
+    };
 }
-fn rewrite_topk_section(
+crate::scope::store::pg::pg_safe_fns! {
+    rewrite_topk_section(
     old: &SiftScopeMetaC,
     plan: &HandoffLayout,
     sw: &mut dyn ScopeOut,
     roots: &mut [SiftScopeL2RootC],
     wn: bool,
     flags_out: &mut u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let nk = old.hdr.nkeys as usize;
         let nrg = sift_hdr_rings(&old.hdr);
         let mut recs: Vec<SiftKeyRecC> = (0..nk.max(1)).map(|_| sift_pg_base::zero::FromZeros::new_zeroed()).collect();
@@ -419,5 +419,5 @@ fn rewrite_topk_section(
         }
         drop(owned_bufs);
         Ok(())
-    }
+    };
 }

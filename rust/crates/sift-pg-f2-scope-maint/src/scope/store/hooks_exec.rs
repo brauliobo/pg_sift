@@ -102,39 +102,8 @@ pub(crate) fn sift_rs_f2b_mm_rank_finalize(
     *out_n = entries.len() as u16;
     *out_built_n = built_n;
 }
-pub(crate) fn sift_rs_f2b_mm_raw_add_granule(
-    keys: &mut [[u8; SIFT_SCOPE_MAP_KEY_BYTES]],
-    lens: &mut [u32],
-    cnts: &mut [u64],
-    n_io: &mut u32,
-    cells: &[CSiftStrCell],
-) -> bool {
-    unsafe {
-        let (ks, ls, cs, cell_sl) = (&mut *keys, &mut *lens, &mut *cnts, cells);
-        let mut n = *n_io as usize;
-        for cell in cell_sl {
-            if cell.isnull {
-                return false;
-            }
-            let s = opt_slice(cell.p.cast::<u8>(), cell.len as usize);
-            if let Some(pos) = (0..n).find(|&i| ls[i] as usize == s.len() && &ks[i][..s.len()] == s) {
-                cs[pos] += 1;
-            } else {
-                if n >= SIFT_SCOPE_MEAS_CAP {
-                    return false;
-                }
-                let Some(packed) = validate_map_key(s) else {
-                    return false;
-                };
-                ks[n] = packed;
-                ls[n] = s.len() as u32;
-                cs[n] = 1;
-                n += 1;
-            }
-        }
-        *n_io = n as u32;
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_mm_raw_add_granule(keys: &mut [[u8; SIFT_SCOPE_MAP_KEY_BYTES]], lens: &mut [u32], cnts: &mut [u64], n_io: &mut u32, cells: &[CSiftStrCell],) -> bool => { let (ks, ls, cs, cell_sl) = (&mut *keys, &mut *lens, &mut *cnts, cells); let mut n = *n_io as usize; for cell in cell_sl { if cell.isnull { return false; } let s = opt_slice(cell.p.cast::<u8>(), cell.len as usize); if let Some(pos) = (0..n).find(|&i| ls[i] as usize == s.len() && &ks[i][..s.len()] == s) { cs[pos] += 1; } else { if n >= SIFT_SCOPE_MEAS_CAP { return false; } let Some(packed) = validate_map_key(s) else { return false; }; ks[n] = packed; ls[n] = s.len() as u32; cs[n] = 1; n += 1; } } *n_io = n as u32; true };
 }
 pub(crate) fn sift_rs_f2b_mm_key_known(
     entries: &[CSiftScopeMapMeasure],
@@ -170,7 +139,8 @@ pub(crate) fn sift_rs_f2b_handoff_remap_l0_slices(entries: &mut [u8], remap: &[u
     let (ent_sl, rm_sl) = (entries, remap);
     handoff_remap_l0_slices_bytes(ent_sl, rm_sl);
 }
-pub(crate) fn select_dimensions(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) select_dimensions(
     cols: &[DimColMetaFfi],
     p1_sl: &[CSiftP1ScopeCol],
     nn_sl: &[u64],
@@ -178,8 +148,7 @@ pub(crate) fn select_dimensions(
     member_leaf: i32,
     time_leaf: i32,
     excl_leaf: i32,
-) -> Vec<DimCandidate> {
-    unsafe {
+) -> Vec<DimCandidate> => {
         let nc = cols.len();
         let meta_vec: Vec<DimColMeta> = cols.iter().map(super::dims::slot_ent::to_dim_meta).collect();
         let mut p1_vec = Vec::with_capacity(nc);
@@ -223,7 +192,7 @@ pub(crate) fn select_dimensions(
                 P1DimCandidate::ArrFlags { leaf, top } => DimCandidate::flags(leaf, top),
             })
             .collect()
-    }
+    };
 }
 fn gens(parts: &[CSiftLineagePartRef]) -> Vec<u64> {
     parts.iter().map(|part| part.part_gen).collect()

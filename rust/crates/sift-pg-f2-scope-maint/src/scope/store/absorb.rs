@@ -57,15 +57,15 @@ pub(crate) fn sift_f2s_without_absorbed(
 fn has_u16(rows: &[u16], target: u32) -> bool {
     u16::try_from(target).is_ok_and(|row| rows.binary_search(&row).is_ok())
 }
-pub(crate) fn sift_rs_f2b_exclude_absorbed(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_exclude_absorbed(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
     at: Option<&[u16]>,
     n: u32,
     r: &mut SiftScopeRowsFullC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         super::Phase::ExcludeAbsorbed.visit();
         let a = absorbed_rows(p, s, g);
         let taken = p.view.get() == SIFT_F2S_VIEW_TAKEN;
@@ -90,14 +90,15 @@ pub(crate) fn sift_rs_f2b_exclude_absorbed(
             }
         }
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_f2s_absorbed_count(p: &crate::scope::store::structs::CScopeParts, s: &CScopeSlot, g: u32) -> u32 {
     absorbed_rows(p, s, g).len() as u32
 }
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorbed_verify_run as sift_rs_f2b_absorbed_verify;
 /* ---- 2. absorb_delta.c ---- */
-pub(crate) fn sift_f2s_patch_counted(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_patch_counted(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -105,8 +106,7 @@ pub(crate) fn sift_f2s_patch_counted(
     n: u32,
     meas_mask: CSiftMeasMask,
     r: &mut SiftScopeRowsFullC,
-) {
-    unsafe {
+) => {
         let mut base_meas = 0i32;
         let mut nc = 0u32;
         let mut cells_ptr = ptr::null();
@@ -150,7 +150,7 @@ pub(crate) fn sift_f2s_patch_counted(
                 measures[i as usize] = c.val;
             }
         }
-    }
+    };
 }
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas;
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread;

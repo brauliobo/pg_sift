@@ -74,29 +74,8 @@ impl core::ops::Deref for SummaryPart<'_> {
         }
     }
 }
-pub(crate) fn open_summary_part(
-    rel: &HostRel,
-    part: SummaryPart<'_>,
-    m: &mut SiftScopeMetaC,
-    flags: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let cx = crate::f2::scope::store::common::mcxt_create_child(c"sift scope summary", false)?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = if !sift_pg_part_section(&part, SEC_SCOPE_DELTA_JOURNAL).is_null() {
-            open_journal(rel, &part, m, flags)
-        } else {
-            open_tree(rel, part, m, flags)
-        };
-        drop(_mcxt);
-        let ok = res.inspect_err(|_| sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()))?;
-        if ok {
-            m.owner = cx;
-        } else {
-            host_mcxt_delete(cx)?;
-        }
-        Ok(ok)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) open_summary_part(rel: &HostRel, part: SummaryPart<'_>, m: &mut SiftScopeMetaC, flags: u32,) -> Result<bool, sift_host::SiftError> => { let cx = crate::f2::scope::store::common::mcxt_create_child(c"sift scope summary", false)?; let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx); let res = if !sift_pg_part_section(&part, SEC_SCOPE_DELTA_JOURNAL).is_null() { open_journal(rel, &part, m, flags) } else { open_tree(rel, part, m, flags) }; drop(_mcxt); let ok = res.inspect_err(|_| sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()))?; if ok { m.owner = cx; } else { host_mcxt_delete(cx)?; } Ok(ok) };
 }
 pub(crate) fn open_part_then<T>(
     rel: &HostRel,
@@ -110,13 +89,13 @@ pub(crate) fn open_part_then<T>(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) open_summary_ref(rel: &HostRel, sref: &CSiftManifestScopeRef, m: &mut SiftScopeMetaC, flags: u32,) -> Result<(), sift_host::SiftError> => { let ok = open_part_then(rel, sref.header_blk, sref.meta_gen, |part| open_summary_part(rel, part, m, flags))?; if !ok { let msg = format!("The summary of scope {} is damaged.", sref.scope_ord); let cmsg = CString::new(msg).unwrap_or_default(); return sift_pg_corrupt(rel.as_ptr(), cmsg.as_ptr()); } Ok(()) };
 }
-pub(crate) fn open_tree(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) open_tree(
     rel: &HostRel,
     part: SummaryPart<'_>,
     m_ptr: &mut SiftScopeMetaC,
     flags: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let mut sec = sift_pg_part_section(&part, SEC_SCOPE_HDR);
         let cow = open_directory(rel, &part)?.map_or(ptr::null(), |d| d.raw);
         let directory = if let Some(root) = sift_pg_part_section(&part, SEC_SCOPE_ROOT).as_ref() {
@@ -251,5 +230,5 @@ pub(crate) fn open_tree(
             return Ok(true);
         }
         Ok(false)
-    }
+    };
 }

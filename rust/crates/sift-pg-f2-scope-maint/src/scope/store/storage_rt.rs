@@ -25,54 +25,9 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use sift_pg_base::pg::guard;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
-pub(crate) fn storage_ref(
-    st: &CSiftScopeStorage,
-    base: Option<&crate::shared::CPlanSnapshot>,
-    ord: i32,
-) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
-    unsafe {
-        if { sift_pg_scope_am_owner(st) } != st.base.cast() {
-            let reference = { super::am_rt::summary_reference(&*st.base, &*st.summaries)? };
-            return Ok(reference.filter(|r| st.summary_gen == 0 || r.meta_gen == st.summary_gen));
-        }
-        if let Some(plan) = base.filter(|_| st.base == st.summaries.cast()) {
-            return Ok({ sift_f2_scope_ref(Some(plan), ord) });
-        }
-        let mut p = ptr::null::<crate::shared::CPlanSnapshot>();
-        { sift_pg_plan_cache_get(st.summaries.cast::<sift_abi::HostRel>().as_ref(), &mut p) }?;
-        Ok(sift_f2_scope_ref(p.as_ref(), ord))
-    }
-}
-
-pub fn write_sections(
-    rel: &HostRel,
-    ord: i32,
-    sections: &[CSecInput],
-    gen_id: u64,
-    nkeys: u32,
-    part: Option<&mut CSiftPartDesc>,
-    out: &mut CSiftManifestScopeRef,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sec0 = sections.first().ok_or_else(|| sift_host::SiftError::invariant("scope part has no sections"))?;
-        let bulk_tail =
-            sift_pg_bulk_run_eligible(rel.as_ptr()) || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
-        mark_unpublished(rel)?;
-        let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_part_write_scope(rel, gen_id, sections, nkeys, bulk_tail, &mut d)?;
-        if let Some(part) = part {
-            *part = d;
-        }
-        sift_pg_maint_objects(d.nbytes);
-        *out = CSiftManifestScopeRef {
-            scope_ord: ord as u16,
-            flags: SIFT_SCOPEREF_ACTIVE,
-            pad: 0,
-            header_blk: d.header_blk,
-            meta_gen: gen_id,
-        };
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) storage_ref(st: &CSiftScopeStorage, base: Option<&crate::shared::CPlanSnapshot>, ord: i32,) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> => { if { sift_pg_scope_am_owner(st) } != st.base.cast() { let reference = { super::am_rt::summary_reference(&*st.base, &*st.summaries)? }; return Ok(reference.filter(|r| st.summary_gen == 0 || r.meta_gen == st.summary_gen)); } if let Some(plan) = base.filter(|_| st.base == st.summaries.cast()) { return Ok({ sift_f2_scope_ref(Some(plan), ord) }); } let mut p = ptr::null::<crate::shared::CPlanSnapshot>(); { sift_pg_plan_cache_get(st.summaries.cast::<sift_abi::HostRel>().as_ref(), &mut p) }?; Ok(sift_f2_scope_ref(p.as_ref(), ord)) };
+    pub write_sections(rel: &HostRel, ord: i32, sections: &[CSecInput], gen_id: u64, nkeys: u32, part: Option<&mut CSiftPartDesc>, out: &mut CSiftManifestScopeRef,) -> Result<(), sift_host::SiftError> => { let sec0 = sections.first().ok_or_else(|| sift_host::SiftError::invariant("scope part has no sections"))?; let bulk_tail = sift_pg_bulk_run_eligible(rel.as_ptr()) || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK); mark_unpublished(rel)?; let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed(); sift_pg_part_write_scope(rel, gen_id, sections, nkeys, bulk_tail, &mut d)?; if let Some(part) = part { *part = d; } sift_pg_maint_objects(d.nbytes); *out = CSiftManifestScopeRef { scope_ord: ord as u16, flags: SIFT_SCOPEREF_ACTIVE, pad: 0, header_blk: d.header_blk, meta_gen: gen_id, }; Ok(()) };
 }
 pub(crate) use crate::scope::store::types::sift_pg_manifest_read_scopes as sift_f2b_hook_read_manifest_scopes;
 crate::scope::store::pg::pg_safe_fns! {
@@ -108,34 +63,8 @@ fn to_ref_ids(refs: &[CSiftManifestScopeRef]) -> Vec<F2bScopeRefIdC> {
         })
         .collect()
 }
-pub(crate) fn commit_scopes(
-    rel: &HostRel,
-    refs: &mut [CSiftManifestScopeRef],
-    committed: Option<&mut bool>,
-) -> Result<bool, sift_host::SiftError> {
-    if refs.is_empty() {
-        return Ok(false);
-    }
-    unsafe {
-        let old = sift_pg_manifest_read_scopes(rel, None)?;
-        let mut release: Vec<CSiftExtent> = Vec::new();
-        if !old.is_empty() {
-            let oid = to_ref_ids(&old);
-            let nid = to_ref_ids(refs);
-            for (oi, ni) in superseded_pairs(&oid, &nid, SIFT_SCOPEREF_HELD) {
-                let o = old[oi];
-                let n = refs[ni];
-
-                let op = sift_pg_part_open(rel, o.header_blk, o.meta_gen)?;
-                let np = sift_pg_part_open(rel, n.header_blk, n.meta_gen)?;
-                release.extend(sift_rs_f2b_scope_part_blocks(rel, op.as_ref(), Some(np.as_ref()), false)?);
-            }
-        }
-        gate_scope()?;
-        sift_pg_manifest_commit_scopes(rel, refs, None, &release, None, committed)?;
-        mark_published(rel);
-        Ok(!release.is_empty())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) commit_scopes(rel: &HostRel, refs: &mut [CSiftManifestScopeRef], committed: Option<&mut bool>,) -> Result<bool, sift_host::SiftError> => { if refs.is_empty() { return Ok(false); } { let old = sift_pg_manifest_read_scopes(rel, None)?; let mut release: Vec<CSiftExtent> = Vec::new(); if !old.is_empty() { let oid = to_ref_ids(&old); let nid = to_ref_ids(refs); for (oi, ni) in superseded_pairs(&oid, &nid, SIFT_SCOPEREF_HELD) { let o = old[oi]; let n = refs[ni]; let op = sift_pg_part_open(rel, o.header_blk, o.meta_gen)?; let np = sift_pg_part_open(rel, n.header_blk, n.meta_gen)?; release.extend(sift_rs_f2b_scope_part_blocks(rel, op.as_ref(), Some(np.as_ref()), false)?); } } gate_scope()?; sift_pg_manifest_commit_scopes(rel, refs, None, &release, None, committed)?; mark_published(rel); Ok(!release.is_empty()) } };
 }
 pub(crate) fn commit_scopes_cas(
     rel: &HostRel,
@@ -161,14 +90,14 @@ pub(crate) fn commit_scopes_cas(
         Ok(applied)
     }
 }
-fn commit_scopes_cas_inner(
+crate::scope::store::pg::pg_safe_fns! {
+    commit_scopes_cas_inner(
     rel: &HostRel,
     refs: &mut [CSiftManifestScopeRef],
     expect: &[CSiftManifestScopeRef],
     applied: &mut bool,
     committed: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         sift_pg_horizon_vac_begin(rel.as_ptr())?;
 
         let mut matched = false;
@@ -194,11 +123,11 @@ fn commit_scopes_cas_inner(
             return release_made_inner(rel, refs);
         }
         Ok(())
-    }
+    };
 }
 use super::slot_abi::CPlanSnapshot;
-pub(crate) fn summary_readiness(base: &HostRel, sum: &HostRel) -> Result<i32, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) summary_readiness(base: &HostRel, sum: &HostRel) -> Result<i32, sift_host::SiftError> => {
         if !sift_pg_index_ready_ok(sum.as_ptr()) {
             return Ok(SIFT_SCOPE_STALE);
         }
@@ -248,5 +177,5 @@ pub(crate) fn summary_readiness(base: &HostRel, sum: &HostRel) -> Result<i32, si
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete((sc).cast());
         Ok(if status? { SIFT_SCOPE_READY } else { SIFT_SCOPE_STALE })
-    }
+    };
 }

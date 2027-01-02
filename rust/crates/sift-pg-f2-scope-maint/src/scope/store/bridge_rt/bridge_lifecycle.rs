@@ -65,9 +65,9 @@ pub(crate) struct BridgeDeletes {
     pub n: u32,
     pub cap: u32,
 }
+crate::scope::store::pg::pg_safe_fns! {
 /// The replacements of retired part `old_gen`, waiting for a compaction that is being published.
-pub(crate) fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Option<BridgedPart>, SiftError> {
-    unsafe {
+    pub(crate) sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Option<BridgedPart>, SiftError> => {
         let s = crate::scope::store::pg::pg_try_copy(|| bridge_get(false))?;
         if s.is_null() || lineage_has_folded(rel, &[old_gen], true, None)? {
             return Ok(None);
@@ -101,7 +101,7 @@ pub(crate) fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Opti
             sift_pg_w6a_bridge_cv_cancel();
             found
         })
-    }
+    };
 }
 fn bridge_coverage_record(rel: &HostRel, generation: u64) -> Result<Option<BridgeLookupRec>, SiftError> {
     // SAFETY: the relation is open; the record found is a copy.
@@ -257,8 +257,8 @@ pub extern "C" fn sift_rs_f2b_bridge_subxact_cb(is_abort: bool, my_subid: u32, p
         bridge_build_release_slot(slot);
     }
 }
-pub(crate) fn sift_f2s_bridge_build_begin(rel: &HostRel) -> i32 {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_bridge_build_begin(rel: &HostRel) -> i32 => {
         Phase::BuildBegin.visit();
         let s = bridge_get(true);
         if s.is_null() || !sift_rs_f2b_bhold_has_room() {
@@ -300,7 +300,7 @@ pub(crate) fn sift_f2s_bridge_build_begin(rel: &HostRel) -> i32 {
             sift_rs_f2b_bhold_push(slot);
         }
         slot
-    }
+    };
 }
 pub(crate) fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
     Phase::BuildEnd.visit();
@@ -315,9 +315,9 @@ pub(crate) fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
     sift_rs_f2b_bhold_remove(slot);
     bridge_build_release_slot(slot);
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[cfg(feature = "testing")]
-pub(crate) fn sift_f2s_bridge_drop_part(rel: &HostRel, part_id: u64) -> i32 {
-    unsafe {
+    pub(crate) sift_f2s_bridge_drop_part(rel: &HostRel, part_id: u64) -> i32 => {
         let s = bridge_get(false);
         if s.is_null() {
             return 0;
@@ -334,5 +334,5 @@ pub(crate) fn sift_f2s_bridge_drop_part(rel: &HostRel, part_id: u64) -> i32 {
         }
         sift_pg_w6a_bridge_unlock(si, false);
         dropped
-    }
+    };
 }

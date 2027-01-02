@@ -95,14 +95,14 @@ sift_pg_base::pg_plain_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_cdict_intern(seen: *mut c_void, s: *const c_char, len: u32, code_out: *mut u32,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_u2: u64 = 0; let st = { crate::scope::store::pg::storage::sift_f2s_pg_cdict_intern( seen.cast(), s.cast(), u64::from(len), &raw mut a_u2, err, ) }; { sift_pg_base::guard::write_opt(code_out, a_u2 as u32) }; st }) };
 }
-pub(crate) fn sift_pg_part_dict_code(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_part_dict_code(
     rel: &HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
     key_leaf: i32,
     key: &core::ffi::CStr,
     code_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut dict = ptr::null();
         *code_out = -1;
         let st = { sift_pg_part_dict_load(Some(rel), part, key_leaf, &mut dict) };
@@ -113,7 +113,7 @@ pub(crate) fn sift_pg_part_dict_code(
             }
         }
         st
-    }
+    };
 }
 #[inline]
 pub(crate) fn sift_pg_scope_key_datum(
@@ -169,32 +169,8 @@ pub(crate) unsafe fn sift_pg_dsa_alloc_copy(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_dsa_free_ptr(dsa: *mut sift_abi::PgDsaArea, dp: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_dsa_free(dsa, dp, err));
 }
-pub(crate) unsafe fn sift_pg_par_barrier_step(
-    mem: *mut u8,
-    op: i32,
-    npart: i32,
-    bar: *mut c_void,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_u1: u64 = 0;
-            let st = {
-                crate::scope::store::pg::storage::sift_f2s_pg_par_barrier_await(
-                    i64::from(op),
-                    i64::from(npart),
-                    mem.cast(),
-                    bar.cast(),
-                    &raw mut a_u1,
-                    err,
-                )
-            };
-            {
-                sift_pg_base::guard::write_opt(ok_out, a_u1 != 0)
-            };
-            st
-        })
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_par_barrier_step(mem: *mut u8, op: i32, npart: i32, bar: *mut c_void, ok_out: *mut bool,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_u1: u64 = 0; let st = { crate::scope::store::pg::storage::sift_f2s_pg_par_barrier_await( i64::from(op), i64::from(npart), mem.cast(), bar.cast(), &raw mut a_u1, err, ) }; { sift_pg_base::guard::write_opt(ok_out, a_u1 != 0) }; st }) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6b_par_enter(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_p0 = core::ptr::null_mut(); let st = crate::scope::store::pg::storage::sift_f2s_pg_par_enter(&raw mut a_p0, err); *out = a_p0.cast(); st }) };
@@ -203,28 +179,8 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6b_par_setup(ldr: *mut c_void, nworkers: i32, sh_sz: usize, parts_sz: usize, snap: &sift_abi::HostSnap, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { sift_pg_base::guard::call_host(|err| { let mut a_u3: u64 = 0; let st = { crate::scope::store::pg::storage::sift_f2s_pg_register_snapshot_w6b_par_setup( i64::from(nworkers), ldr.cast(), snap.as_ptr(), sh_sz as u64, parts_sz as u64, &raw mut a_u3, err, ) }; *ok_out = a_u3 != 0; st }) };
     pub(crate) sift_pg_w6b_par_launch(ldr: *mut c_void, label: *const c_char, idx: &HostRel, nworkers: i32, phase: *mut c_void, launched_out: &mut i32, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { let mut result_i1: i64 = 0; let mut result_u1: u64 = 0; crate::call_host_ptr(|err| { crate::scope::store::pg::storage::sift_f2s_pg_par_launch( i64::from(nworkers), ldr.cast(), label.cast(), idx.as_ptr(), phase.cast(), &raw mut result_i1, &raw mut result_u1, err, ) })?; *ok_out = result_u1 != 0; *launched_out = result_i1 as i32; Ok(()) };
 }
-pub(crate) unsafe fn sift_pg_mpost_build_layout(
-    part_id: u64,
-    np: *const crate::f2::cube::abi::SiftScopePartMapEntryC,
-    pids: *const u64,
-    nparts: u32,
-    gen_hash_out: &mut u64,
-    base_out: &mut u32,
-) -> Result<u32, sift_host::SiftError> {
-    let mut ngran = 0;
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::f2::cube::mpost::sift_mpost_build_layout(part_id, np.cast(), pids, nparts, &mut pl);
-            *gen_hash_out = pl.gen_hash;
-            *base_out = if pl.nspans > 0 && !pl.spans.is_null() { (*pl.spans).global_base } else { 0 };
-            ngran = pl.ngranules;
-            if !pl.spans.is_null() {
-                crate::c::sift_host_free(pl.spans);
-            }
-        })
-    }?;
-    Ok(ngran)
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_pg_mpost_build_layout(part_id: u64, np: *const crate::f2::cube::abi::SiftScopePartMapEntryC, pids: *const u64, nparts: u32, gen_hash_out: &mut u64, base_out: &mut u32,) -> Result<u32, sift_host::SiftError> => { let mut ngran = 0; { crate::scope::store::pg::pg_try_copy(|| { let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = sift_pg_base::zero::FromZeros::new_zeroed(); crate::f2::cube::mpost::sift_mpost_build_layout(part_id, np.cast(), pids, nparts, &mut pl); *gen_hash_out = pl.gen_hash; *base_out = if pl.nspans > 0 && !pl.spans.is_null() { (*pl.spans).global_base } else { 0 }; ngran = pl.ngranules; if !pl.spans.is_null() { crate::c::sift_host_free(pl.spans); } }) }?; Ok(ngran) };
 }
 pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
     job: *const J,

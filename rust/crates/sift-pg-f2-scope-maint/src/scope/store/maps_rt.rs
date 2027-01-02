@@ -80,12 +80,12 @@ pub(super) struct MapGroup<'a> {
     pub keys: MapKeys<'a>,
 }
 
-pub(super) fn decode_map_group(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) decode_map_group(
     view: &CGranuleView,
     parent: i32,
     key: i32,
-) -> Result<Option<MapGroup<'_>>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<MapGroup<'_>>, sift_host::SiftError> => {
         let nr = usize::from((*view.hdr).nrows);
         let mut lengths = vec![0i64; nr.max(1)];
         let mut nulls = vec![false; nr.max(1)];
@@ -114,7 +114,7 @@ pub(super) fn decode_map_group(
             MapKeys::Strings(opt_slice(cells, elements))
         };
         Ok(Some(MapGroup { offsets, elements, keys }))
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_map_decode_val_col(v: &CGranuleView, vc: i32, flt: bool, n: usize,) -> Result<(Vec<i64>, Vec<bool>), sift_host::SiftError> => { let mut values = vec![0i64; n]; let mut nulls = vec![false; n]; { if flt { sift_pg_granule_f8(v, vc, values.as_mut_ptr().cast(), nulls.as_mut_ptr())? } else { sift_pg_granule_ints(v, vc, values.as_mut_ptr(), nulls.as_mut_ptr())? } } Ok((values, nulls)) };
@@ -160,8 +160,8 @@ fn map_slab_check(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_map_slab_check_exact(p: &CScopeParts, rb: &CRowBuf, m: &CSiftScopeMapMeasure, span: &CSiftScopeSpan,) -> bool => { map_slab_check( p, rb, m, span, |par_u, r| tag_exact(*(*rb.tag.add(par_u)).add(r)), |kl_u, vl_u, e| tag_exact(*(*rb.tag.add(kl_u)).add(e)) && tag_exact(*(*rb.tag.add(vl_u)).add(e)), ) };
 }
-pub(crate) fn sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBuf, span: &CSiftScopeSpan) -> bool {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBuf, span: &CSiftScopeSpan) -> bool => {
         let sc = p.cfg();
         if sc.map_meas.is_null() {
             return true;
@@ -202,10 +202,10 @@ pub(crate) fn sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBu
             }
         }
         true
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_map_slab_eval(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, m_slot: i32) -> Option<i64> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_map_slab_eval(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, m_slot: i32) -> Option<i64> => {
         let (st, sc, rb) = (p.f2_store(), p.cfg(), &*rb_ptr);
         let idx = (m_slot - base_measures_of(sc)) as usize;
         let map = &(*sc.map_meas).entry[idx];
@@ -240,37 +240,17 @@ pub(crate) fn sift_f2b_hook_map_slab_eval(p: &CScopeParts, rb_ptr: &CRowBuf, row
             }
         }
         None
-    }
+    };
 }
 /* ---- 3. ent_batch hooks ---- */
-pub(crate) fn sift_f2s_member_mask(
-    p: &crate::scope::store::structs::CScopeParts,
-    members: &[i64],
-    granules: core::ops::Range<u32>,
-    keep: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let first = granules.start;
-        let (s, local) = p.granule(first)?;
-        let leaf = s.column(p, p.cfg().member_leaf)?.physical;
-        if leaf < 0 {
-            keep.fill(true);
-            return Ok(());
-        }
-        let (cx, old) = super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr())?;
-        let rs = s.open_part(p).and_then(|mut part| {
-            super::members_scan_rt::member_mask_probe_rust(p, part.as_mut(), leaf, local, members, keep)
-        });
-        drop(old);
-        sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
-        rs
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_member_mask(p: &crate::scope::store::structs::CScopeParts, members: &[i64], granules: core::ops::Range<u32>, keep: &mut [bool],) -> Result<(), sift_host::SiftError> => { let first = granules.start; let (s, local) = p.granule(first)?; let leaf = s.column(p, p.cfg().member_leaf)?.physical; if leaf < 0 { keep.fill(true); return Ok(()); } let (cx, old) = super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr())?; let rs = s.open_part(p).and_then(|mut part| { super::members_scan_rt::member_mask_probe_rust(p, part.as_mut(), leaf, local, members, keep) }); drop(old); sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()); rs };
 }
-fn route_want_slots(
+crate::scope::store::pg::pg_safe_fns! {
+    route_want_slots(
     p: &crate::scope::store::structs::CScopeParts,
     members: &[i64],
-) -> Result<Option<Vec<bool>>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<Vec<bool>>, sift_host::SiftError> => {
         if p.meta.is_null() || p.n.get() == 0 {
             return Ok(None);
         }
@@ -337,7 +317,7 @@ fn route_want_slots(
             }
         }
         Ok(Some(want))
-    }
+    };
 }
 pub(crate) fn members_cubes_try_em_or_route(
     p: &crate::scope::store::structs::CScopeParts,

@@ -175,13 +175,13 @@ pub(super) fn route_bind(slot: &mut RouteMetaSlot, rel: Option<&HostRel>) {
         unsafe { f(slot.meta.chunk_reader, rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) };
     }
 }
-pub(super) fn route_meta_acquire(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) route_meta_acquire(
     rel: &HostRel,
     sref: &CSiftManifestScopeRef,
     local: &mut RouteMetaSlot,
     pin_out: &mut *mut SiftCachePin,
-) -> Result<*mut RouteMetaSlot, sift_host::SiftError> {
-    unsafe {
+) -> Result<*mut RouteMetaSlot, sift_host::SiftError> => {
         let loc = rel.locator();
         *pin_out = ptr::null_mut();
         let cur_cx = sift_host_current_mcxt();
@@ -291,7 +291,7 @@ pub(super) fn route_meta_acquire(
             }
             Ok(sl)
         })
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) route_meta_release(slot: Option<&mut RouteMetaSlot>, pin: Option<&mut SiftCachePin>) => { let Some(slot) = slot else { return; }; if slot.slot.pins <= 1 { route_bind(slot, None); } { if let Some(pin) = pin { sift_pin_cache_unpin(pin); } else { route_slot_release(&raw mut slot.slot); } } };

@@ -55,13 +55,13 @@ fn run_buffer(len: u32) -> Result<Vec<ScopeGenerationRunV3C>, SiftError> {
     runs.resize(len as usize, ScopeGenerationRunV3C::default());
     Ok(runs)
 }
-pub(super) fn v3_scan(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) v3_scan(
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
     allow_skip: bool,
     forced: &[u64],
-) -> Result<Option<V3Scan>, SiftError> {
-    unsafe {
+) -> Result<Option<V3Scan>, SiftError> => {
         if !v3_can_skip(old, mr, allow_skip)? {
             return Ok(None);
         }
@@ -91,7 +91,7 @@ pub(super) fn v3_scan(
             remaining = rest;
         }
         Ok(Some(V3Scan { plan, runs }))
-    }
+    };
 }
 #[inline]
 pub(super) fn read_v3_run_at(
@@ -101,11 +101,11 @@ pub(super) fn read_v3_run_at(
 ) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
     m.part_dir.get().read_nth(runs_off, idx)
 }
-pub(crate) fn load_partition(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) load_partition(
     p: &crate::scope::store::structs::CScopeParts,
     gidx: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let Some(m) = p.lazy_old.as_ref() else {
             return Err(sift_host::SiftError::invariant("scope granule outside the parts"));
         };
@@ -165,5 +165,5 @@ pub(crate) fn load_partition(
         pdm.release();
 
         rs
-    }
+    };
 }

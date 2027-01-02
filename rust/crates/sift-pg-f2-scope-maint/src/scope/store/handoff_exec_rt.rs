@@ -122,42 +122,18 @@ fn handoff_plan_fill(plan: &mut HandoffLayout, out: &CLineageHandoffOut) {
 crate::scope::store::pg::pg_safe_fns! {
     handoff_pool_open(pool: &mut SiftScopePoolC, has_pool: &mut bool, limit: u64, pb: Option<&mut SiftScopePoolBudgetC>,) -> Result<(), SiftError> => { let mcxt = sift_host_current_mcxt(); crate::cube::pool::sift_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?; if let Some(pb) = pb { sift_scpool_attach_budget(pool, core::ptr::from_mut(pb).cast()); } *has_pool = true; Ok(()) };
 }
-pub(crate) fn sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) {
-    unsafe {
-        if p.has_mpost_pool {
-            sift_scpool_close(&mut p.mpost_pool);
-        }
-        if p.has_ent_route_pool {
-            sift_scpool_close(&mut p.ent_route_pool);
-        }
-        if p.has_remap_pool {
-            sift_scpool_close(&mut p.remap_pool);
-        }
-        let ptrs: [*mut c_void; 8] = [
-            p.layout.gen_swaps.cast(),
-            p.layout.extra_added.cast(),
-            p.layout.extra_added_bytes.cast(),
-            p.layout.rem_retired.cast(),
-            p.layout.v3_part_dir.data.cast(),
-            p.layout.owners.cast(),
-            p.layout.new_parts.cast(),
-            p.layout.remap.cast(),
-        ];
-        for ptr in ptrs {
-            sift_pg_base::guard::free_opt(ptr);
-        }
-        *p = FromZeros::new_zeroed();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lineage_plan_free(p: &mut CScopeHandoffPlan) => { if p.has_mpost_pool { sift_scpool_close(&mut p.mpost_pool); } if p.has_ent_route_pool { sift_scpool_close(&mut p.ent_route_pool); } if p.has_remap_pool { sift_scpool_close(&mut p.remap_pool); } let ptrs: [*mut c_void; 8] = [ p.layout.gen_swaps.cast(), p.layout.extra_added.cast(), p.layout.extra_added_bytes.cast(), p.layout.rem_retired.cast(), p.layout.v3_part_dir.data.cast(), p.layout.owners.cast(), p.layout.new_parts.cast(), p.layout.remap.cast(), ]; for ptr in ptrs { sift_pg_base::guard::free_opt(ptr); } *p = FromZeros::new_zeroed(); };
 }
-pub(crate) fn sift_f2s_lineage_plan_handoff(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lineage_plan_handoff(
     rel: &HostRel,
     old: &SiftScopeMetaC,
     diff: &CSiftF2PartDiff,
     read_bloom: u64,
     allow_extra_added: bool,
     state: &mut CScopeHandoffPlan,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let saved_pb = state.pool_budget;
         *state = FromZeros::new_zeroed();
         state.pool_budget = saved_pb;
@@ -218,14 +194,14 @@ pub(crate) fn sift_f2s_lineage_plan_handoff(
         };
         sift_f2s_lineage_free(&mut log);
         Ok(ok)
-    }
+    };
 }
-fn apply_meta(
+crate::scope::store::pg::pg_safe_fns! {
+    apply_meta(
     old: &SiftScopeMetaC,
     state: &mut CScopeHandoffPlan,
     out: &mut SiftScopeMetaC,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let plan = &state.layout;
         if !plan.is_v3 && plan.any_remapped {
             handoff_pool_open(
@@ -280,7 +256,7 @@ fn apply_meta(
             )?);
         }
         Ok(true)
-    }
+    };
 }
 fn rewrite_handoff_section(
     pool: &mut SiftScopePoolC,
@@ -324,7 +300,8 @@ pub(crate) fn sift_f2s_lineage_compose_handoff(
     }
     Ok(true)
 }
-pub(crate) fn sift_f2s_lineage_try_handoff(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_lineage_try_handoff(
     storage: &CScopeStorageFull,
     rel: &HostRel,
     old: &SiftScopeMetaC,
@@ -332,8 +309,7 @@ pub(crate) fn sift_f2s_lineage_try_handoff(
     read_bloom: u64,
     sref: &mut CSiftManifestScopeRef,
     summary: Option<&mut sift_pg_base::abi::sift_types::CSiftPartDesc>,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let mut plan: CScopeHandoffPlan = FromZeros::new_zeroed();
         let started = sift_pg_w4_maint_step_bytes();
         if !sift_f2s_lineage_plan_handoff(rel, old, diff, read_bloom, false, &mut plan)? {
@@ -370,5 +346,5 @@ pub(crate) fn sift_f2s_lineage_try_handoff(
             sift_f2s_lineage_plan_free(&mut plan);
         }
         Ok(true)
-    }
+    };
 }

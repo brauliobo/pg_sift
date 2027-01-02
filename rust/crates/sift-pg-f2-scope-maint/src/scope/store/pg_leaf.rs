@@ -99,12 +99,12 @@ pub fn debug2_enabled() -> bool {
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_usage_snap as usage_snap;
 /* ---- Pure-Rust replacements for SiftScopeSection / SiftScopeWrite / CScopeChunkReader / SiftScopeSpill ---- */
-pub(crate) fn ctree_packed_read(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) ctree_packed_read(
     r: &mut CScopeChunkReader,
     off: u64,
     dst: &mut [u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let len = dst.len() as u64;
         #[cfg(feature = "testing")]
         if len > 0 {
@@ -129,7 +129,7 @@ pub(crate) fn ctree_packed_read(
             len,
             dst.as_mut_ptr(),
         )
-    }
+    };
 }
 pub(crate) fn sift_f2b_hook_ctree_route_opt_info(
     old: &CScopeChunkReader,

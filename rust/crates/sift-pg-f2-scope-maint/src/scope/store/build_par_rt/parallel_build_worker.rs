@@ -244,23 +244,8 @@ crate::scope::store::pg::pg_safe_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_f2s_par_end(par: *mut CF2ScopePar) -> () => { if !par.is_null() && !{ (*par).pool }.is_null() { { pool_end(&mut *par) }; } };
 }
-pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ScopeBuildShared {
-    unsafe {
-        let run = { &*cfg.run.cast::<CF2ScopeRun>() };
-        let maint_lock = if run.maintenance { ACCESS_SHARE_LOCK } else { NO_LOCK };
-        let mut hdr: ScopeBuildShared = FromZeros::new_zeroed();
-        hdr.common.heaprelid = sift_pg_rel_oid(par.heap);
-        hdr.common.indexrelid = sift_pg_rel_oid(par.storage.summaries.cast());
-        hdr.common.isconcurrent = run.concurrent;
-        hdr.common.heaplock = maint_lock;
-        hdr.common.indexlock = maint_lock;
-        hdr.base_oid = sift_pg_rel_oid(par.storage.base.cast());
-        hdr.mode = mode;
-        hdr.ord = cfg.ord;
-        hdr.excl_leaf = -1;
-        hdr.report_progress = cfg.report_progress;
-        hdr
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ScopeBuildShared => { let run = { &*cfg.run.cast::<CF2ScopeRun>() }; let maint_lock = if run.maintenance { ACCESS_SHARE_LOCK } else { NO_LOCK }; let mut hdr: ScopeBuildShared = FromZeros::new_zeroed(); hdr.common.heaprelid = sift_pg_rel_oid(par.heap); hdr.common.indexrelid = sift_pg_rel_oid(par.storage.summaries.cast()); hdr.common.isconcurrent = run.concurrent; hdr.common.heaplock = maint_lock; hdr.common.indexlock = maint_lock; hdr.base_oid = sift_pg_rel_oid(par.storage.base.cast()); hdr.mode = mode; hdr.ord = cfg.ord; hdr.excl_leaf = -1; hdr.report_progress = cfg.report_progress; hdr };
 }
 pub(crate) fn sift_f2s_par_maps(
     par_ptr: &mut CF2ScopePar,

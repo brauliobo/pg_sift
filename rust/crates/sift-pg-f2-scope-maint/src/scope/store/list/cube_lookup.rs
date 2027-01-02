@@ -32,25 +32,8 @@ struct CScopeReloptions {
 }
 const _: () = assert!(core::mem::offset_of!(CScopeReloptions, list_lookup) == 68);
 
-fn scope_list_lookup_opt(scope_rel: Option<&sift_abi::HostRel>, base_rel: Option<&sift_abi::HostRel>) -> *const c_char {
-    unsafe {
-        if scope_rel.is_none()
-            || scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
-                == base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
-        {
-            return ptr::null();
-        }
-        let opts = { pg_relation_options(scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) }
-            .cast::<CScopeReloptions>();
-        if opts.is_null() {
-            return ptr::null();
-        }
-        let off = { (*opts).list_lookup };
-        if off <= 0 {
-            return ptr::null();
-        }
-        opts.cast::<c_char>().add(off as usize)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    scope_list_lookup_opt(scope_rel: Option<&sift_abi::HostRel>, base_rel: Option<&sift_abi::HostRel>) -> *const c_char => { if scope_rel.is_none() || scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()) == base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()) { return ptr::null(); } let opts = { pg_relation_options(scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) } .cast::<CScopeReloptions>(); if opts.is_null() { return ptr::null(); } let off = { (*opts).list_lookup }; if off <= 0 { return ptr::null(); } opts.cast::<c_char>().add(off as usize) };
 }
 
 pub(crate) struct SlcLookupState {
@@ -193,9 +176,10 @@ impl SlcLookupState {
         }
     }
 
+    crate::scope::store::pg::pg_safe_methods! {
     /// Read per-row FK values (if `fk_leaf != member_leaf`) and per-row bypass
     /// flags for the current granule. Returns `Ok(None)` if tags are not exact.
-    pub(crate) fn read_granule_meta(
+        pub(crate) read_granule_meta(
         &self,
         p_ptr: &CScopeParts,
         s: &crate::scope::store::structs::CScopeSlot,
@@ -204,8 +188,7 @@ impl SlcLookupState {
         member_leaf: i32,
         mem: &[i64],
         mn: &[bool],
-    ) -> Result<Option<(Vec<i64>, Vec<bool>, Vec<bool>)>, SiftError> {
-        unsafe {
+    ) -> Result<Option<(Vec<i64>, Vec<bool>, Vec<bool>)>, SiftError> => {
             let (fks, fk_nulls) = if self.fk_leaf == member_leaf {
                 (mem.to_vec(), mn.to_vec())
             } else {
@@ -231,7 +214,7 @@ impl SlcLookupState {
                 }
             }
             Ok(Some((fks, fk_nulls, bypass)))
-        }
+        };
     }
 
     /// Map a single fact's elements in place, storing owned mapped strings in

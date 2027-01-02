@@ -132,12 +132,12 @@ impl ListElements {
     }
 }
 /* ---- 2. list_cube hooks ---- */
-pub(crate) fn sift_f2b_hook_list_cube_detect(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_list_cube_detect(
     st_ptr: &CF2Store,
     cfg_ptr: &CScopeCfgFull,
     groups: &mut [CSiftScopeListCubeGroup],
-) -> u16 {
-    unsafe {
+) -> u16 => {
         let (st, cfg) = (st_ptr, cfg_ptr);
         if st.schema.is_null() || cfg.time_leaf < 0 || !cfg.mem.is_null() {
             return 0;
@@ -206,7 +206,7 @@ pub(crate) fn sift_f2b_hook_list_cube_detect(
             }
         }
         ng
-    }
+    };
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn slc_scan_grp(

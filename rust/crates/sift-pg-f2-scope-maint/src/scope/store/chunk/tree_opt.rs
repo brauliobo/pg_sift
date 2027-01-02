@@ -26,8 +26,8 @@ use sift_pg_base::colz;
 fn opt_blob_has(b: CScopePackedRange, off: u64) -> bool {
     b.raw_len > 0 && off >= b.raw_off && off < b.raw_off + b.raw_len
 }
-fn opt_index_read(r: &mut CScopeChunkReader, sid: u32, b: CScopePackedRange, slot: usize) -> Result<(), SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    opt_index_read(r: &mut CScopeChunkReader, sid: u32, b: CScopePackedRange, slot: usize) -> Result<(), SiftError> => {
         let key = compute_sub_key(r, part_gen_of(r), b.blob_off, b.blob_len, sid, u32::MAX);
         if !r.verify {
             if let Some(result) = crate::scope::store::hot_cache::with_hot_sub(&key, |cached| {
@@ -100,9 +100,10 @@ fn opt_index_read(r: &mut CScopeChunkReader, sid: u32, b: CScopePackedRange, slo
             let _ = hot_put(&key, r.relhash, payload)?;
         }
         Ok(())
-    }
+    };
 }
-fn opt_lru_read_sub(
+crate::scope::store::pg::pg_safe_fns! {
+    opt_lru_read_sub(
     r: &mut CScopeChunkReader,
     slot: usize,
     b: CScopePackedRange,
@@ -116,8 +117,7 @@ fn opt_lru_read_sub(
     count_stats: bool,
     in_off: u32,
     out: &mut [u8],
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let mut victim_idx = 0usize;
         if !r.verify {
             let oc = &mut r.opt_cache[slot];
@@ -198,7 +198,7 @@ fn opt_lru_read_sub(
             oc.lru[victim_idx].used = oc.lru_clock;
         }
         Ok(())
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     read_opt_entry(r: &mut CScopeChunkReader, slot: usize, idx: u32) -> Result<CScopeOptSubEntry, SiftError> => { let oc: &CScopeOptCache = &r.opt_cache[slot]; if oc.has_entries { let ptr = if !oc.ext_entries.is_null() { oc.ext_entries } else { oc.entries.as_ptr() }; return Ok(*ptr.add(idx as usize)); } let idx_off = oc.idx_off; let mut raw = [0u8; size_of::<CScopeOptSubEntry>()]; packed_read(r, idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64), &mut raw)?; Ok(ptr::read_unaligned(raw.as_ptr().cast::<CScopeOptSubEntry>())) };
@@ -331,31 +331,8 @@ fn opt_dir_read(r: &mut CScopeChunkReader, b: CScopePackedRange, off: u64, dst: 
     }
     Ok(take)
 }
-pub(crate) fn sift_scope_ctree_opt_blob_valid(
-    r: &CScopeChunkReader,
-    b_ptr: &CScopePackedRange,
-    raw_lim: u64,
-    packed_len: u64,
-) -> bool {
-    unsafe {
-        let b = *b_ptr;
-        if b.raw_len == 0 {
-            return true;
-        }
-        if !range_within(b.raw_off, b.raw_len, raw_lim) {
-            return false;
-        }
-        if (b.blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-            let slot = ((b.blob_off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
-            let local = u64::from(b.blob_off as u32);
-            if slot >= r.nextents || r.extents.is_null() {
-                return false;
-            }
-            let ext = *r.extents.add(slot as usize);
-            return ext.len > 0 && range_within(local, b.blob_len, ext.len);
-        }
-        range_within(b.blob_off, b.blob_len, packed_len)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_ctree_opt_blob_valid(r: &CScopeChunkReader, b_ptr: &CScopePackedRange, raw_lim: u64, packed_len: u64,) -> bool => { let b = *b_ptr; if b.raw_len == 0 { return true; } if !range_within(b.raw_off, b.raw_len, raw_lim) { return false; } if (b.blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 { let slot = ((b.blob_off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32; let local = u64::from(b.blob_off as u32); if slot >= r.nextents || r.extents.is_null() { return false; } let ext = *r.extents.add(slot as usize); return ext.len > 0 && range_within(local, b.blob_len, ext.len); } range_within(b.blob_off, b.blob_len, packed_len) };
 }
 fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
     if s.raw_off != cubes || s.blob_off != packed || s.raw_len == 0 || s.blob_len == 0 || s.encoded_len == 0 {
@@ -382,11 +359,11 @@ fn read_plain_aux(
 ) -> Result<(), SiftError> {
     reader_sub_read(r, stream_id, blob_off, blob_len, raw_len, 0, false, loc, dst)
 }
-pub(crate) fn sift_rs_f2b_ctree_read_em_dir(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_ctree_read_em_dir(
     r: &mut CScopeChunkReader,
     packed_len: u64,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         if r.em_len < 4 || !range_within(r.em_off, r.em_len, packed_len) {
             return Ok(false);
         }
@@ -413,14 +390,14 @@ pub(crate) fn sift_rs_f2b_ctree_read_em_dir(
             packed += u64::from(s.blob_len);
         }
         Ok(cubes == r.route_start - r.em_start && packed == r.em_len - 4 - size)
-    }
+    };
 }
-pub(crate) fn sift_rs_f2b_ctree_read(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_f2b_ctree_read(
     r: &mut CScopeChunkReader,
     mut off: u64,
     mut dst: &mut [u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut len = dst.len() as u64;
         if !range_within(off, len, r.rawlen) {
             return seg_corrupt(r, c"Scope read out of range.");
@@ -537,7 +514,7 @@ pub(crate) fn sift_rs_f2b_ctree_read(
             len -= take;
         }
         Ok(())
-    }
+    };
 }
 
 #[inline]

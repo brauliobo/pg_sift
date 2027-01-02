@@ -167,24 +167,8 @@ sift_pg_base::pg_backend_local! {
     static PAR_WORKER_ACTIVE: Cell<*mut ParWorkerCleanup> = const { Cell::new(ptr::null_mut()) };
     static RANGE_DONE_PGSTAT: Cell<bool> = const { Cell::new(false) };
 }
-pub(super) fn layout_par(par: &CF2ScopePar, sh: &mut ScopeBuildShared) -> usize {
-    let mut at = maxalign(size_of::<ScopeBuildShared>());
-    sh.pairs_off = at;
-    at += maxalign(unsafe { pair_bytes(&*par.pm) });
-    sh.dict_lens_off = if sh.dict_n > 0 { at } else { 0 };
-    sh.dict_data_off = at;
-    if sh.dict_n > 0 {
-        at += maxalign(size_of::<u32>() * sh.dict_n as usize);
-        sh.dict_data_off = at;
-        at += maxalign(sh.dict_bytes);
-    }
-    sh.handoff_off = at;
-    let np = (par.nworkers + 1).max(1) as usize;
-    sh.handoff_slot = maxalign_down((par.handoff_bytes as usize) / np) as u64;
-    at += (sh.handoff_slot as usize) * np;
-    sh.merge_handoff_off = at;
-    sh.merge_handoff_bytes = maxalign_down(par.merge_handoff_bytes as usize) as u64;
-    at + sh.merge_handoff_bytes as usize
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) layout_par(par: &CF2ScopePar, sh: &mut ScopeBuildShared) -> usize => { let mut at = maxalign(size_of::<ScopeBuildShared>()); sh.pairs_off = at; at += maxalign({ pair_bytes(&*par.pm) }); sh.dict_lens_off = if sh.dict_n > 0 { at } else { 0 }; sh.dict_data_off = at; if sh.dict_n > 0 { at += maxalign(size_of::<u32>() * sh.dict_n as usize); sh.dict_data_off = at; at += maxalign(sh.dict_bytes); } sh.handoff_off = at; let np = (par.nworkers + 1).max(1) as usize; sh.handoff_slot = maxalign_down((par.handoff_bytes as usize) / np) as u64; at += (sh.handoff_slot as usize) * np; sh.merge_handoff_off = at; sh.merge_handoff_bytes = maxalign_down(par.merge_handoff_bytes as usize) as u64; at + sh.merge_handoff_bytes as usize };
 }
 pub(crate) unsafe fn sift_f2s_par_begin(
     storage_ptr: &CScopeStorageFull,
@@ -257,8 +241,8 @@ pub(crate) unsafe fn sift_f2s_par_begin(
     }
 }
 impl ScopeOut for ParOutput {
-    fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        unsafe {
+    crate::scope::store::pg::pg_safe_methods! {
+        append(&mut self, bytes: &[u8]) -> Result<(), SiftError> => {
             let out = { &mut *self.writer };
             let before = out.raw_len / 8192;
             Phase::WriteObject.visit();
@@ -267,10 +251,10 @@ impl ScopeOut for ParOutput {
                 let _ = { sift_pg_w6b_mem_used(&mut *self.mem) };
             }
             Ok(())
-        }
+        };
     }
-    fn len(&self) -> u64 {
-        unsafe { (*self.writer).raw_len }
+    crate::scope::store::pg::pg_safe_methods! {
+        len(&self) -> u64 => { (*self.writer).raw_len };
     }
 }
 #[cfg(feature = "testing")]
@@ -281,26 +265,8 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(super) handoff_slot(sh: &mut ScopeBuildShared, who: i32) -> *mut c_void => { ptr::from_mut(sh).byte_add(sh.handoff_off + sh.handoff_slot as usize * who as usize).cast() };
     pub(super) merge_handoff_shm(sh: &mut ScopeBuildShared) -> *mut c_void => { if sh.merge_handoff_bytes > 0 { ptr::from_mut(sh).byte_add(sh.merge_handoff_off).cast() } else { ptr::null_mut() } };
 }
-pub(super) fn handoff_open(
-    sh: &mut ScopeBuildShared,
-    who: i32,
-    mode: i32,
-    len: CHandoffLen,
-    r: &mut CSiftHandoffReader,
-) -> Result<(), SiftError> {
-    let name = handoff_name(mode, who);
-    unsafe {
-        r.open(handoff_slot(sh, who).cast(), len, &mut *sh.fileset.as_mut_ptr().cast(), &name)?;
-        if r.lz4.is_open() {
-            let fb = (*sh).spec.mem_budget as usize;
-            let budget = if mode == MODE_BUILD && (*sh).merge_share > 0 { sh.merge_share } else { fb };
-            let denom = 4usize * (*sh).nparticipants.max(1) as usize * r.lz4.block().max(1) as usize;
-            let slots = (budget / denom).max(1) as u32;
-            let kept = r.lz4.slots();
-            r.lz4.set_slots(slots.min(kept));
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) handoff_open(sh: &mut ScopeBuildShared, who: i32, mode: i32, len: CHandoffLen, r: &mut CSiftHandoffReader,) -> Result<(), SiftError> => { let name = handoff_name(mode, who); { r.open(handoff_slot(sh, who).cast(), len, &mut *sh.fileset.as_mut_ptr().cast(), &name)?; if r.lz4.is_open() { let fb = (*sh).spec.mem_budget as usize; let budget = if mode == MODE_BUILD && (*sh).merge_share > 0 { sh.merge_share } else { fb }; let denom = 4usize * (*sh).nparticipants.max(1) as usize * r.lz4.block().max(1) as usize; let slots = (budget / denom).max(1) as u32; let kept = r.lz4.slots(); r.lz4.set_slots(slots.min(kept)); } Ok(()) } };
 }
 #[repr(C)]
 struct ParCleanupCb {

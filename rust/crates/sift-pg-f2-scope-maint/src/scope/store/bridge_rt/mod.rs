@@ -186,31 +186,8 @@ pub(super) fn slot_stripe_pid(slot: i32, per_stripe: usize) -> (i32, usize, i32)
     sift_pg_w6a_proc_self(&mut pid, &mut procno);
     (slot / per_stripe as i32, (slot % per_stripe as i32) as usize, pid)
 }
-fn bridge_input_extents(
-    rel: &HostRel,
-    part_id: u64,
-    inputs: &[u8],
-    stride: usize,
-    ndesc: usize,
-) -> Result<Option<Vec<CSiftExtent>>, sift_host::SiftError> {
-    unsafe {
-        let cx = crate::scope::store::common::mcxt_create_child(c"sift bridge input extents", false)?;
-        let mut ext = Vec::new();
-        let res = (0..ndesc).try_fold(true, |ok, i| {
-            if !ok {
-                return Ok(false);
-            }
-            let desc = &*inputs.as_ptr().add(i * stride).cast::<SiftPartDesc>();
-            let old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let read = sift_pg_w6a_bridge_part_extents(rel, part_id, desc, &mut ext, SIFT_BRIDGE_MAX_EXTENTS);
-            drop(old);
-            let fits = read?;
-            host_mcxt_reset(cx)?;
-            Ok::<_, sift_host::SiftError>(fits)
-        });
-        host_mcxt_delete(cx)?;
-        Ok(res?.then_some(ext))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    bridge_input_extents(rel: &HostRel, part_id: u64, inputs: &[u8], stride: usize, ndesc: usize,) -> Result<Option<Vec<CSiftExtent>>, sift_host::SiftError> => { let cx = crate::scope::store::common::mcxt_create_child(c"sift bridge input extents", false)?; let mut ext = Vec::new(); let res = (0..ndesc).try_fold(true, |ok, i| { if !ok { return Ok(false); } let desc = &*inputs.as_ptr().add(i * stride).cast::<SiftPartDesc>(); let old = sift_pg_base::pg::PgMcxtGuard::switch(cx); let read = sift_pg_w6a_bridge_part_extents(rel, part_id, desc, &mut ext, SIFT_BRIDGE_MAX_EXTENTS); drop(old); let fits = read?; host_mcxt_reset(cx)?; Ok::<_, sift_host::SiftError>(fits) }); host_mcxt_delete(cx)?; Ok(res?.then_some(ext)) };
 }
 #[inline]
 pub(super) fn part_dv_sig(d: &SiftPartDesc, stream_len: u32) -> u64 {
@@ -415,8 +392,8 @@ pub(crate) fn sift_f2s_lineage_consumer_set_version(slot: i32, snap_version: u64
 pub(crate) fn sift_f2s_lineage_consumer_end(slot: i32) {
     consumer_slot_update(slot, false, 0);
 }
-pub fn sift_f2s_lineage_has_consumers(base: &HostRel) -> bool {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_f2s_lineage_has_consumers(base: &HostRel) -> bool => {
         let s = bridge_get(false);
         if s.is_null() {
             return false;
@@ -433,13 +410,13 @@ pub fn sift_f2s_lineage_has_consumers(base: &HostRel) -> bool {
         }
         sift_pg_w6a_bridge_unlock(si, false);
         any
-    }
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_f2s_bridge_prune(rel: *mut HostRel) -> () => { bridge_prune({ &*rel }, true); };
 }
-pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) bridge_prune(host: &HostRel, prune_lineage: bool) => {
         let rel = host.as_ptr();
         let s = bridge_get(false);
         if s.is_null() {
@@ -546,5 +523,5 @@ pub(super) fn bridge_prune(host: &HostRel, prune_lineage: bool) {
                 sift_f2s_lineage_prune(&*rel)
             };
         }
-    }
+    };
 }

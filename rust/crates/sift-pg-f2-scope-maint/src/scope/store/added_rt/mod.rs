@@ -66,7 +66,8 @@ fn merge_added_cube(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) changed_members(sc: &ScopeHandle, key: i64) -> &[i64] => { let p = sc.parts(); { let edits = &p.key_edits; if edits.is_empty() { return sc.changed(); } let Ok(i) = edits.binary_search_by_key(&key, |e| e.key) else { return &[] }; sift_pg_base::guard::opt_slice(edits[i].members, edits[i].nmembers as usize) } };
 }
-pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_key_cube_unchanged(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -74,8 +75,7 @@ pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
     out: &mut SiftScopeCubeAccC,
     ex: &mut bool,
     have: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let qq = qq_ptr;
         *ex = true;
         let span = crate::scope::store::over::core::span_month(qq.month);
@@ -126,9 +126,10 @@ pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
         merge_added_cube(sc, key, span, out, &mut hv)?;
         *have = hv;
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_delta_key_cube_changed(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_key_cube_changed(
     sc: &ScopeHandle,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
@@ -137,8 +138,7 @@ pub(crate) fn sift_f2b_hook_delta_key_cube_changed(
     out: &mut SiftScopeCubeAccC,
     ex: &mut bool,
     have: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let sh = sc.shape();
         let r_ptr = root.map_or(ptr::null(), ptr::from_ref);
         let mut ed = SiftScopeEditC::default();
@@ -185,41 +185,10 @@ pub(crate) fn sift_f2b_hook_delta_key_cube_changed(
             *have = false;
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_delta_slice_cube(
-    sc: &ScopeHandle,
-    key: i64,
-    q_ptr: &CSiftScopeQueryNeeds,
-    lo: i64,
-    hi: i64,
-    out_ptr: &mut SiftScopeCubeAccC,
-    has: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sh = sc.shape();
-        sift_rs_f2a_scube_init(out_ptr, sh)?;
-        let found = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?;
-        let r = found.as_ref().map_or(ptr::null(), |(_, root)| ptr::from_ref(root));
-        let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
-        sift_rs_f2a_scope_overlay_slice(
-            &*(&raw const sc.meta),
-            r.as_ref(),
-            key,
-            core::ptr::from_ref(q_ptr).cast::<SiftScopeQueryNeedsC>(),
-            sc.entity(),
-            sift_pg_base::guard::opt_slice(sc.changed, (sc.nchanged).max(0) as usize),
-            sc.nchanged,
-            span,
-            out_ptr,
-        )?;
-        let got = (*out_ptr).row_count > 0;
-        *has = got;
-        if !got {
-            sift_scube_free(out_ptr);
-        }
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_slice_cube(sc: &ScopeHandle, key: i64, q_ptr: &CSiftScopeQueryNeeds, lo: i64, hi: i64, out_ptr: &mut SiftScopeCubeAccC, has: &mut bool,) -> Result<(), sift_host::SiftError> => { let sh = sc.shape(); sift_rs_f2a_scube_init(out_ptr, sh)?; let found = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?; let r = found.as_ref().map_or(ptr::null(), |(_, root)| ptr::from_ref(root)); let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false }; sift_rs_f2a_scope_overlay_slice( &*(&raw const sc.meta), r.as_ref(), key, core::ptr::from_ref(q_ptr).cast::<SiftScopeQueryNeedsC>(), sc.entity(), sift_pg_base::guard::opt_slice(sc.changed, (sc.nchanged).max(0) as usize), sc.nchanged, span, out_ptr, )?; let got = (*out_ptr).row_count > 0; *has = got; if !got { sift_scube_free(out_ptr); } Ok(()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_delta_months_live(sc: &ScopeHandle, key: i64, nch: &mut u32, ms: &mut *mut i32, nm: &mut u32,) -> Result<(), sift_host::SiftError> => { *nch = sc.nchanged; *ms = ptr::null_mut(); *nm = 0; if sc.nchanged != 0 { return Ok(()); } let root = match sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)? { Some((_, root)) => root, None => SiftScopeL2RootC { scope_key: key, ..Default::default() }, }; sift_rs_f2a_scope_months_live(&sc.meta, &root, sc.entity(), ms, nm) };
@@ -252,7 +221,8 @@ pub(crate) fn sift_f2b_hook_delta_range_meta_info(
     *hex = m.excl.len() > 0;
     *ha = sc.has_added();
 }
-pub(crate) fn sift_f2b_hook_delta_read_period_cube(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_read_period_cube(
     sc: &ScopeHandle,
     kind: i32,
     rb: &SiftScopeL2RootC,
@@ -264,8 +234,7 @@ pub(crate) fn sift_f2b_hook_delta_read_period_cube(
     hex: bool,
     out_ptr: &mut SiftScopeCubeAccC,
     have: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let m = &sc.meta;
         let m_v: *const crate::cube::abi::SiftScopeMetaC = (&raw const sc.meta);
         let need_c: SiftScopeNeedMaskC = ptr::read((&raw const need).cast());
@@ -346,7 +315,7 @@ pub(crate) fn sift_f2b_hook_delta_read_period_cube(
         }
         *have = hv;
         Ok(())
-    }
+    };
 }
 pub(crate) fn sift_f2b_hook_delta_dset_cand_ids<'a>(
     sc: &ScopeHandle,
@@ -388,14 +357,14 @@ pub(crate) struct EmDayMemoKey {
     pub ue: bool,
     pub meas_mask: [u64; 2],
 }
-pub(crate) fn sift_f2b_hook_delta_em_scope_key(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_delta_em_scope_key(
     sc: &ScopeHandle,
     d0: i32,
     d1: i32,
     ue: bool,
     mm: CSiftMeasMask,
-) -> (EmDayMemoKey, u32) {
-    unsafe {
+) -> (EmDayMemoKey, u32) => {
         let m = &sc.meta;
         let parts = sc.parts();
         let (has_delta_overlay, ov_meta_epoch, ov_max_part_gen, ov_em_off, ov_em_len) = if !m.delta_overlay.is_null() {
@@ -427,19 +396,19 @@ pub(crate) fn sift_f2b_hook_delta_em_scope_key(
             },
             parts.rel_hash,
         )
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_delta_em_day_presence(sc: &ScopeHandle, eid: i64, d0: i32, d1: i32, ue: bool, mm: CSiftMeasMask, ar: &mut bool, pr: &mut CSiftMeasMask, sk: &mut CSiftMeasMask, un: &mut bool,) -> Result<(), sift_host::SiftError> => { let mm_c = SiftMeasMaskC { w: mm.w }; let mut found = false; sift_rs_f2a_scope_entity_month_day_presence( (&raw const sc.meta).cast(), eid, d0, d1, true, ue, mm_c, ptr::null(), 0, ar, core::ptr::from_mut(pr).cast::<SiftMeasMaskC>(), core::ptr::from_mut(sk).cast::<SiftMeasMaskC>(), un, &mut found, ) };
 }
 /* ---- 4. added_rows pure-Rust hooks ---- */
-pub(crate) fn sift_f2b_hook_added_keyset_member_pm(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_added_keyset_member_pm(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     mr_ptr: &super::types::CManifestRead,
     nm: &mut u32,
     mids: &mut *const i64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *nm = 0;
         *mids = ptr::null();
         let p = p_ptr;
@@ -468,9 +437,10 @@ pub(crate) fn sift_f2b_hook_added_keyset_member_pm(
             }
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_f2b_hook_added_keyset_member_apply(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_added_keyset_member_apply(
     p_ptr: &CScopeParts,
     f: &[u64; 39],
     ml: i32,
@@ -480,8 +450,7 @@ pub(crate) fn sift_f2b_hook_added_keyset_member_apply(
     hi: i64,
     ks: &mut sift_pg_table::types::CF2KeySet,
     any: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let rel = p_ptr.relation().as_ptr();
         if use_in {
             let nvals = vals.len() as u32;
@@ -493,5 +462,5 @@ pub(crate) fn sift_f2b_hook_added_keyset_member_apply(
         } else {
             sift_pg_f2_key_set_bounds(sift_pg_base::pg::held(rel), f, ml, true, lo, true, hi, ks, any)
         }
-    }
+    };
 }

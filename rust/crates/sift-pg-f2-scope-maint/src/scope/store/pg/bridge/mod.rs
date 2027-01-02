@@ -66,18 +66,18 @@ pub(crate) fn sift_pg_decode_cols(
 ) -> Result<(), sift_host::SiftError> {
     decode_cols_pg(p, s, g, at, need, r)
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_storage_cfg_build(
+    pub(crate) sift_pg_storage_cfg_build(
     st: &CSiftScopeStorage,
     store: &sift_pg_table::types::CSiftF2Store,
     ord: i32,
     cfg: &mut crate::scope::store::cfg::structs::CScopeCfgFull,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::open::sift_f2s_storage_cfg(st, &*ptr::from_ref(store).cast(), ord, cfg);
         })
-    }
+    };
 }
 #[inline]
 pub(crate) fn sift_pg_scope_object_open(
@@ -182,13 +182,13 @@ pub(crate) fn sift_pg_over_live_cube_store(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_over_rowset_new_room(p: &crate::scope::store::structs::CScopeParts, total: u32,) -> Result<*mut c_void, sift_host::SiftError> => { let mut rowset = core::ptr::null_mut(); { crate::scope::store::pg::pg_try_copy(|| { let a = crate::scope::store::over::rt::sift_f2s_rowset_new(p, false); crate::scope::store::over::rt::sift_f2s_rowset_room(&mut *a, p.cfg(), total); rowset = a.cast(); }) }?; Ok(rowset) };
 }
-pub(crate) fn sift_pg_over_rowset_append_rows(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_over_rowset_append_rows(
     p: &crate::scope::store::structs::CScopeParts,
     rowset: &mut crate::scope::store::structs::CScopeRowSet,
     r: &SiftScopeRowsFullC,
     rows: &[u16],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::over::rt::sift_f2s_rowset_room(rowset, p.cfg(), rows.len() as u32);
         })?;
@@ -206,7 +206,7 @@ pub(crate) fn sift_pg_over_rowset_append_rows(
             }
         }
         Ok(())
-    }
+    };
 }
 #[inline]
 pub(crate) fn sift_pg_over_rowset_finish(

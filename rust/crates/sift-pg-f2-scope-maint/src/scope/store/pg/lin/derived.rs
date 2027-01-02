@@ -157,7 +157,8 @@ pub(crate) fn sift_pg_probe_preagg_floor(
     Ok(())
 }
 /* ---- Members / Cur / W4 / W6A Orchestration ---- */
-pub(crate) fn sift_pg_key_members_run(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_key_members_run(
     heap: &HostRel,
     index: &HostRel,
     summary: Option<&HostRel>,
@@ -168,8 +169,7 @@ pub(crate) fn sift_pg_key_members_run(
     member_type: u32,
     by_key: bool,
     out: &mut [CScopeMemberArrays],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut store = ptr::null_mut();
         sift_pg_f2_store_open(Some(index), &mut store)?;
         let owner = summary.map_or(index.as_ptr(), HostRel::as_ptr);
@@ -264,7 +264,7 @@ pub(crate) fn sift_pg_key_members_run(
         })();
         drop(_mcxt);
         run_res
-    }
+    };
 }
 pub(crate) fn sift_pg_cur_delta_and_bloom(
     base: &sift_abi::HostRel,
@@ -298,7 +298,8 @@ pub(crate) fn sift_pg_cur_delta_and_bloom(
     }?;
     Ok(bloom)
 }
-pub(crate) fn sift_pg_cur_lineage_handoff_extra(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_cur_lineage_handoff_extra(
     base: &sift_abi::HostRel,
     meta: &SiftScopeMetaC,
     diff: &CSiftF2PartDiff,
@@ -306,8 +307,7 @@ pub(crate) fn sift_pg_cur_lineage_handoff_extra(
     ok_out: &mut bool,
     extra_gens_out: &mut *mut u64,
     nextra_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let mut hplan = sift_pg_base::zero::FromZeros::new_zeroed();
         (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
         let ok = crate::scope::store::pg::pg_try_copy(|| {
@@ -343,9 +343,10 @@ pub(crate) fn sift_pg_cur_lineage_handoff_extra(
         }
         crate::scope::store::handoff_exec_rt::sift_f2s_lineage_plan_free(&mut hplan);
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_pg_cur_lock_and_edits(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_cur_lock_and_edits(
     index: &HostRel,
     meta: &SiftScopeMetaC,
     max_edits: u32,
@@ -355,8 +356,7 @@ pub(crate) fn sift_pg_cur_lock_and_edits(
     keys_out: &mut *mut i64,
     nkeys_out: &mut u32,
     edits_out: &mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *busy_out = false;
         *have_snap_out = false;
         *ok_out = false;
@@ -396,10 +396,10 @@ pub(crate) fn sift_pg_cur_lock_and_edits(
             edits_res?;
         }
         Ok(())
-    }
+    };
 }
-pub(crate) fn sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bool, sift_host::SiftError> => {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
         let Some(pairs) = crate::scope::store::pg::probe::PairRel::find(&*rel.as_ptr(), &*rel.as_ptr(), spec, 0)?
         else {
@@ -420,7 +420,7 @@ pub(crate) fn sift_pg_w4_scope_ready_check(rel: &HostRel, ord: i32) -> Result<bo
             ok = ja_u1 != 0;
         }
         Ok(ok)
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     run_lineage_subxact<T>(ctx: &mut T, base: &sift_abi::HostRel, floor: bool, oid: u32,) -> Result<bool, sift_host::SiftError> => { let warned = crate::scope::store::pg::call_host_out(0, |warned, err| { crate::scope::store::pg::storage::sift_f2s_pg_run_in_subxact( core::ptr::from_mut(ctx).cast(), base.as_ptr(), u64::from(floor), u64::from(oid), warned, err, ) })?; Ok(warned != 0) };

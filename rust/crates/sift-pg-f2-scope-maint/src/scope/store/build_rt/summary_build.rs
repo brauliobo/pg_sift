@@ -358,21 +358,8 @@ impl ScopeBuild<'_> {
         }
     }
 }
-pub(super) fn load_live_ref(rel: &sift_abi::HostRel, ord: i32, out: &mut CSiftManifestScopeRef) -> bool {
-    unsafe {
-        let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
-        let mut tlen = 0;
-        crate::pg_result(rel.as_ptr(), || {
-            sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, (&raw mut meta).cast())
-        });
-        let refs = crate::pg_result_val(Some(rel), || {
-            crate::scope::store::types::sift_pg_manifest_read_scopes(rel, Some(&meta))
-        });
-        refs.into_iter().find(|r| i32::from(r.scope_ord) == ord && r.flags & SIFT_SCOPEREF_LIVE != 0).is_some_and(|r| {
-            *out = r;
-            true
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) load_live_ref(rel: &sift_abi::HostRel, ord: i32, out: &mut CSiftManifestScopeRef) -> bool => { let mut meta: SiftColMetaPageData = FromZeros::new_zeroed(); let mut tlen = 0; crate::pg_result(rel.as_ptr(), || { sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, (&raw mut meta).cast()) }); let refs = crate::pg_result_val(Some(rel), || { crate::scope::store::types::sift_pg_manifest_read_scopes(rel, Some(&meta)) }); refs.into_iter().find(|r| i32::from(r.scope_ord) == ord && r.flags & SIFT_SCOPEREF_LIVE != 0).is_some_and(|r| { *out = r; true }) };
 }
 pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done: u32) -> bool {
     unsafe {
@@ -387,15 +374,15 @@ pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done
         false
     }
 }
-fn build_all_inner(
+crate::scope::store::pg::pg_safe_fns! {
+    build_all_inner(
     heap: &sift_abi::HostRel,
     rel: &sift_abi::HostRel,
     action: SummaryAction,
     flags: u8,
     run: &CF2ScopeRun,
     done: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         sift_pg_f2_store_open(Some(rel), &mut store)?;
@@ -427,7 +414,7 @@ fn build_all_inner(
         drop(refs);
         drop(snap);
         Ok(replaced)
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(super) build_all(heap: &sift_abi::HostRel, rel: &sift_abi::HostRel, action: SummaryAction, flags: u8, run: &CF2ScopeRun, done: u32,) -> bool => { let mut replaced = false; { crate::pg_result(rel.as_ptr(), || { replaced = build_all_inner(heap, rel, action, flags, run, done)?; Ok(()) }); } replaced };

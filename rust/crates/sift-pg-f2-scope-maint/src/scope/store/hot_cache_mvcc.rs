@@ -46,12 +46,12 @@ impl SlotKey<DvProbe<'_>> for DvSlot {
     }
 }
 
-pub(crate) fn sift_scope_dv_delta_get(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_dv_delta_get(
     key: &CSiftDvDeltaKey,
     snap: Option<&HostSnap>,
     snap_xmin: u64,
-) -> Result<(Option<PinnedHotValue<CScopeDvDeltaEntry>>, bool), sift_host::SiftError> {
-    unsafe {
+) -> Result<(Option<PinnedHotValue<CScopeDvDeltaEntry>>, bool), sift_host::SiftError> => {
         let (hit, exact) = with_hot(|st| {
             let mut pick: Option<usize> = None;
             let mut prefix: Option<usize> = None;
@@ -90,7 +90,7 @@ pub(crate) fn sift_scope_dv_delta_get(
             (hit, is_exact)
         });
         Ok((hit.map(HotCacheHit::pin).transpose()?, exact))
-    }
+    };
 }
 
 trait MvccPutSlot: Sized {
@@ -295,31 +295,8 @@ fn slab_key_eq(a: &CSiftSlabCacheKey, b: &CSiftSlabCacheKey) -> bool {
         && need_covers(&b.need, &a.need)
 }
 
-pub(crate) fn sift_scope_slab_cache_get(
-    key: &CSiftSlabCacheKey,
-    snap: Option<&HostSnap>,
-    snap_xmin: u64,
-) -> Result<Option<PinnedHotValue<CScopeSlabCacheEntry>>, sift_host::SiftError> {
-    unsafe {
-        with_hot(|st| {
-            let hit = st
-                .slab_slots
-                .iter_mut()
-                .find(|e| slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && mvcc_matches(&e.mv, snap, snap_xmin));
-            if xs_on() {
-                let xs = { &mut *sift_scope_xs.as_ptr() };
-                if hit.is_some() {
-                    xs.slab.hit += 1;
-                } else {
-                    xs.slab.miss += 1;
-                }
-            }
-            let val_ptr = hit.as_ref().map_or(ptr::null(), |e| e.val.cast::<CScopeSlabCacheEntry>());
-            HotCacheHit::lookup(&mut st.counts, &mut st.slab_cache, hit.map(|e| &mut e.h), val_ptr.as_ref())
-        })
-        .map(HotCacheHit::pin)
-        .transpose()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_slab_cache_get(key: &CSiftSlabCacheKey, snap: Option<&HostSnap>, snap_xmin: u64,) -> Result<Option<PinnedHotValue<CScopeSlabCacheEntry>>, sift_host::SiftError> => { with_hot(|st| { let hit = st .slab_slots .iter_mut() .find(|e| slot_live(&e.h.slot) && slab_key_eq(&e.key, key) && mvcc_matches(&e.mv, snap, snap_xmin)); if xs_on() { let xs = { &mut *sift_scope_xs.as_ptr() }; if hit.is_some() { xs.slab.hit += 1; } else { xs.slab.miss += 1; } } let val_ptr = hit.as_ref().map_or(ptr::null(), |e| e.val.cast::<CScopeSlabCacheEntry>()); HotCacheHit::lookup(&mut st.counts, &mut st.slab_cache, hit.map(|e| &mut e.h), val_ptr.as_ref()) }) .map(HotCacheHit::pin) .transpose() };
 }
 
 pub(crate) fn sift_scope_slab_cache_put(
@@ -345,13 +322,13 @@ fn live_key_base_eq(a: &CSiftLiveCubeKey, b: &CSiftLiveCubeKey) -> bool {
         && a.month_id == b.month_id
 }
 
-pub(crate) fn sift_scope_live_cube_get(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_scope_live_cube_get(
     key: &CSiftLiveCubeKey,
     snap: Option<&HostSnap>,
     snap_xmin: u64,
     out: &mut SiftScopeCubeAccC,
-) -> Result<Option<bool>, sift_host::SiftError> {
-    unsafe {
+) -> Result<Option<bool>, sift_host::SiftError> => {
         let cube_opt: Option<Option<HotCacheHit<SiftScopeCubeAccC>>> = with_hot(|st| {
             let hit = st.live_slots.iter_mut().find(|e| {
                 slot_live(&e.h.slot) && live_key_base_eq(&e.key, key) && need_covers(&e.key.need, &key.need) && {
@@ -386,7 +363,7 @@ pub(crate) fn sift_scope_live_cube_get(
                 Ok(Some(true))
             }
         }
-    }
+    };
 }
 
 pub(crate) fn sift_scope_live_cube_put(

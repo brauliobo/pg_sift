@@ -50,7 +50,8 @@ pub struct SiftF2sLineageAttachRunArgs {
     pub rel_ext: *mut *mut c_void,
     pub nrel: *mut i32,
 }
-pub fn sift_f2s_lineage_attach_run(
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_f2s_lineage_attach_run(
     SiftF2sLineageAttachRunArgs {
         rel,
         part_id,
@@ -70,8 +71,7 @@ pub fn sift_f2s_lineage_attach_run(
         rel_ext,
         nrel,
     }: SiftF2sLineageAttachRunArgs,
-) {
-    unsafe {
+) => {
         crate::pg_try_fn(rel, || {
             let in_bytes = sift_pg_base::guard::opt_slice(inputs, (nold.max(0) as usize) * stride);
             let out_s = sift_pg_base::guard::opt_slice(outputs.cast(), nnew.max(0) as usize);
@@ -94,7 +94,7 @@ pub fn sift_f2s_lineage_attach_run(
                 &mut *nrel,
             )
         });
-    }
+    };
 }
 pub unsafe fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
     unsafe {

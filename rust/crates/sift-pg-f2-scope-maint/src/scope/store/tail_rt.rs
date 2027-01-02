@@ -94,7 +94,8 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     }
 }
 
-fn relocate_tail_in_cx(
+crate::scope::store::pg::pg_safe_fns! {
+    relocate_tail_in_cx(
     ix: &sift_abi::HostRel,
     prev: &SiftDerivedLedger,
     guard: &mut sift_abi::HostBuildGuard,
@@ -102,8 +103,7 @@ fn relocate_tail_in_cx(
     hw: u32,
     dm: u32,
     moved_out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let mut cut = 0u32;
         let mut ok_cut = false;
         sift_pg_derived_tail_cut(ix, hw, &mut cut, &mut ok_cut)?;
@@ -156,12 +156,13 @@ fn relocate_tail_in_cx(
             relocate_tail_exec(ix, prev, &mut nx, &mut recs, guard, cut, hw, dm, pm, &mut ch, &mut seen, moved_out);
         pm.restore();
         res
-    }
+    };
 }
 
 use self::sift_pg_fsm_meta_move_set as sift_fsm_meta_move_set_wrap;
 
-fn relocate_tail_exec(
+crate::scope::store::pg::pg_safe_fns! {
+    relocate_tail_exec(
     ix: &sift_abi::HostRel,
     prev: &SiftDerivedLedger,
     nx: &mut SiftDerivedLedger,
@@ -174,8 +175,7 @@ fn relocate_tail_exec(
     ch: &mut Vec<CMove>,
     seen: &mut HashSet<u64>,
     moved_out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let span_cut = hw.saturating_sub(SIFT_TAIL_MOVE_BLOCKS as u32);
         let (mut wd, mut wm) = (0u64, 0u32);
         let mut ready = false;
@@ -356,5 +356,5 @@ fn relocate_tail_exec(
         }
         *moved_out = true;
         Ok(())
-    }
+    };
 }

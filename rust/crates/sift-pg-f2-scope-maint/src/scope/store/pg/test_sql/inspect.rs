@@ -353,42 +353,9 @@ pub(super) fn test_scope_latest(fcinfo: &HostCallInfo) -> usize {
         }
     }
 }
-pub(super) fn test_scope_info(fcinfo: &HostCallInfo) -> usize {
-    let fcinfo = fcinfo.as_ptr();
-    unsafe {
-        let rel = test_open_scoped_rel(&*fcinfo);
-        let ord = arg_int32(fcinfo, 1);
-        let sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
-        let mut buf: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
-        {
-            crate::pg_result(rel.cast(), || sift_pg_stringinfo_init((&raw mut buf).cast()));
-            sift_rs_f2b_test_info_fmt(&sc, &mut buf);
-            let t = text_with_length(buf.data.cast(), i64::from(buf.len));
-            crate::pg_result(rel.cast(), || sc.close());
-            sift_pg_w4_index_close_nolock(&*rel.cast());
-            t
-        }
-    }
-}
-pub(super) fn test_scope_map_keys(fcinfo: &HostCallInfo) -> usize {
-    let fcinfo = fcinfo.as_ptr();
-    unsafe {
-        let rel = test_open_scoped_rel(&*fcinfo);
-        let ord = arg_int32(fcinfo, 1);
-        let sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
-        let sc_ref = &sc;
-        let mm = { &*(&raw const sc_ref.meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>() };
-        let n = mm.n as usize;
-        let mut keys = [0usize; 128];
-        for i in 0..n.min(128) {
-            keys[i] = text_datum(mm.entry[i].key.as_ptr().cast());
-        }
-        {
-            crate::pg_result(rel.cast(), || sc.close());
-            sift_pg_w4_index_close_nolock(&*rel.cast());
-            array_datum(keys.as_ptr().cast(), n as i64, u64::from(TEXTOID))
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) test_scope_info(fcinfo: &HostCallInfo) -> usize => { let fcinfo = fcinfo.as_ptr(); { let rel = test_open_scoped_rel(&*fcinfo); let ord = arg_int32(fcinfo, 1); let sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord); let mut buf: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed(); { crate::pg_result(rel.cast(), || sift_pg_stringinfo_init((&raw mut buf).cast())); sift_rs_f2b_test_info_fmt(&sc, &mut buf); let t = text_with_length(buf.data.cast(), i64::from(buf.len)); crate::pg_result(rel.cast(), || sc.close()); sift_pg_w4_index_close_nolock(&*rel.cast()); t } } };
+    pub(super) test_scope_map_keys(fcinfo: &HostCallInfo) -> usize => { let fcinfo = fcinfo.as_ptr(); { let rel = test_open_scoped_rel(&*fcinfo); let ord = arg_int32(fcinfo, 1); let sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord); let sc_ref = &sc; let mm = { &*(&raw const sc_ref.meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>() }; let n = mm.n as usize; let mut keys = [0usize; 128]; for i in 0..n.min(128) { keys[i] = text_datum(mm.entry[i].key.as_ptr().cast()); } { crate::pg_result(rel.cast(), || sc.close()); sift_pg_w4_index_close_nolock(&*rel.cast()); array_datum(keys.as_ptr().cast(), n as i64, u64::from(TEXTOID)) } } };
 }
 use crate::scope::store::rt::scope_root_at;
 use crate::scope::store::test_rt::{sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_storage};

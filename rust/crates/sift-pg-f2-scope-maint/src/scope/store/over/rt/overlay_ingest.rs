@@ -40,14 +40,14 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
-pub(crate) fn added_part_granule(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) added_part_granule(
     a_ptr: &mut CScopeRowSet,
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
     checked: &mut bool,
-) -> bool {
-    unsafe {
+) -> bool => {
         let gone = sift_f2s_granule_excl(p_ptr, s, g);
         let live = if !gone.is_empty() {
             let nrows = { (*sift_f2s_slot_gdir(p_ptr, s).add(g as usize)).nrows };
@@ -105,10 +105,10 @@ pub(crate) fn added_part_granule(
             sc.shape.nmeas,
         );
         true
-    }
+    };
 }
-pub(crate) fn add_unnamed_slot(p_ptr: &mut CScopeParts, d_ref: &CSiftPartDesc, part_id: u64, dead: *const c_void) {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) add_unnamed_slot(p_ptr: &mut CScopeParts, d_ref: &CSiftPartDesc, part_id: u64, dead: *const c_void) => {
         let mut part = ptr::null_mut();
         let ng = if d_ref.ngranules == 0 {
             part = crate::pg_result_val(p_ptr.base_relation(), || {
@@ -139,14 +139,14 @@ pub(crate) fn add_unnamed_slot(p_ptr: &mut CScopeParts, d_ref: &CSiftPartDesc, p
         let slot = CScopeSlot { part: Cell::new(part), bridge_dead: dead, ..slot };
         p.s.add((p.n.get() + p.nadd) as usize).write(slot);
         p.nadd += 1;
-    }
+    };
 }
-fn overlay_open_inner(
+crate::scope::store::pg::pg_safe_fns! {
+    overlay_open_inner(
     p_ptr: &mut CScopeParts,
     plan_ptr: &CPlanSnapshot,
     m_ptr: &SiftScopeMetaC,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let plan = &*plan_ptr;
         let mr = CManifestRead {
             entries: plan.raw_partitions(),
@@ -486,7 +486,7 @@ fn overlay_open_inner(
         drop(_mcxt);
         (*p_ptr).added.set(if aok && !a.is_null() && (*a).n > 0 { a.cast() } else { ptr::null_mut() });
         Ok(aok)
-    }
+    };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_overlay_open(p_ptr: &mut CScopeParts, plan_ptr: &CPlanSnapshot, m_ptr: &SiftScopeMetaC) -> bool => { let rel = p_ptr.relation().as_ptr(); { crate::pg_result_val(rel.as_ref(), || overlay_open_inner(p_ptr, plan_ptr, m_ptr)) } };

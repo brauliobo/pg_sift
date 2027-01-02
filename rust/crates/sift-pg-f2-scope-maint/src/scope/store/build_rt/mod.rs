@@ -369,24 +369,8 @@ pub(super) fn f2s_clustering(scan: &mut CScopeCursor, pm: &SiftScopePairMapC) ->
         Ok(if homes <= limit { want } else { 0 })
     }
 }
-pub(crate) fn sift_f2s_prepare_table_build(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) {
-    unsafe {
-        let mut store = ptr::null_mut();
-        let storage = CScopeStorageFull {
-            base: heap.as_ptr().cast(),
-            summaries: index.as_ptr().cast(),
-            summary_gen: 0,
-            build: ptr::null_mut(),
-            publication_cost: 0,
-        };
-        let mut cfg = CScopeCfgFull::default();
-        crate::pg_result(heap.as_ptr(), || sift_pg_f2_store_open(Some(heap), &mut store));
-        crate::pg_result(heap.as_ptr(), || settle_table(&*heap.as_ptr(), false));
-        sift_f2s_storage_cfg(&*(&raw const storage).cast(), &*store.cast(), 0, &mut cfg);
-        if !sift_f2s_table_deltas_clear(heap, &*store.cast(), &cfg) {
-            crate::pg_result(heap.as_ptr(), || settle_table(&*heap.as_ptr(), true));
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_prepare_table_build(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) => { let mut store = ptr::null_mut(); let storage = CScopeStorageFull { base: heap.as_ptr().cast(), summaries: index.as_ptr().cast(), summary_gen: 0, build: ptr::null_mut(), publication_cost: 0, }; let mut cfg = CScopeCfgFull::default(); crate::pg_result(heap.as_ptr(), || sift_pg_f2_store_open(Some(heap), &mut store)); crate::pg_result(heap.as_ptr(), || settle_table(&*heap.as_ptr(), false)); sift_f2s_storage_cfg(&*(&raw const storage).cast(), &*store.cast(), 0, &mut cfg); if !sift_f2s_table_deltas_clear(heap, &*store.cast(), &cfg) { crate::pg_result(heap.as_ptr(), || settle_table(&*heap.as_ptr(), true)); } };
 }
 impl ScopeBuild<'_> {
     pub(crate) fn buildable(self, input: Option<&mut CScopeInput>) -> bool {

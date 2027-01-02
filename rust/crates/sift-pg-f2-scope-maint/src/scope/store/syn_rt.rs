@@ -69,11 +69,11 @@ pub(crate) struct CSiftF2ScopeLayout {
     pub pad1: u8,
     pub list_cubes: [CScopeLayoutListCube; 4],
 }
-pub(crate) fn ctree_verify_part(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) ctree_verify_part(
     rel: &HostRel,
     part: &sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         if !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() {
             return verify_journal(rel, part);
         }
@@ -121,14 +121,14 @@ pub(crate) fn ctree_verify_part(
             return sift_pg_seg_corrupt(rel.as_ptr(), part_gen, c"Invalid scope optional stream directory.".as_ptr());
         }
         sift_rs_f2a_scope_meta_close(&mut m)
-    }
+    };
 }
-pub(crate) fn syn_collect(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) syn_collect(
     index: Option<&HostRel>,
     ledger: Option<&SiftDerivedLedger>,
     raw: &mut CPlanSynopsisBuildRaw,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         *raw = sift_pg_base::zero::FromZeros::new_zeroed();
         let Some(ledger) = ledger else {
             return Ok(());
@@ -278,55 +278,23 @@ pub(crate) fn syn_collect(
         keys_res?;
         close_res?;
         del_res
-    }
+    };
 }
-pub(crate) fn syn_apply(
-    page: &mut [u8; sift_f2_wire::page::BLCKSZ],
-    syn: &CScopePlanSynopsis,
-    syn_bytes: usize,
-    has_syn: bool,
-    crc_off: usize,
-    crc_from: usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !has_syn {
-            return sift_pg_col_meta_tail_apply(
-                page,
-                SIFT_F25_SCOPE_SYNOPSIS,
-                SIFT_META_TAIL_SYNOPSIS_MASK,
-                None,
-                0,
-                0,
-            );
-        }
-        let (m, mut out) = (&*sift_pg_page_col_meta(page), *syn);
-        out.hdr.derived_link_gen = m.derived_link_gen;
-        out.hdr.derived_link_blk = m.derived_link_blk;
-        out.hdr.nderived_links = m.nderived_links;
-        out.hdr.covered_base_rows = m.total_rows;
-        let out_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut out).cast::<u8>(), syn_bytes);
-        sift_pg_col_meta_tail_apply(
-            page,
-            SIFT_F25_SCOPE_SYNOPSIS,
-            SIFT_META_TAIL_SYNOPSIS_MASK,
-            Some(out_bytes),
-            crc_off,
-            crc_from,
-        )
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) syn_apply(page: &mut [u8; sift_f2_wire::page::BLCKSZ], syn: &CScopePlanSynopsis, syn_bytes: usize, has_syn: bool, crc_off: usize, crc_from: usize,) -> Result<(), sift_host::SiftError> => { if !has_syn { return sift_pg_col_meta_tail_apply( page, SIFT_F25_SCOPE_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK, None, 0, 0, ); } let (m, mut out) = (&*sift_pg_page_col_meta(page), *syn); out.hdr.derived_link_gen = m.derived_link_gen; out.hdr.derived_link_blk = m.derived_link_blk; out.hdr.nderived_links = m.nderived_links; out.hdr.covered_base_rows = m.total_rows; let out_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut out).cast::<u8>(), syn_bytes); sift_pg_col_meta_tail_apply( page, SIFT_F25_SCOPE_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK, Some(out_bytes), crc_off, crc_from, ) };
 }
 pub(crate) fn syn_links_match(meta: &SiftColMetaPageData, link_gen: u64, link_blk: u32, nlinks: u32) -> bool {
     let m = meta;
     link_gen == m.derived_link_gen && link_blk == m.derived_link_blk && nlinks == m.nderived_links
 }
-pub(crate) fn syn_fill_layout_apply(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) syn_fill_layout_apply(
     rel: &HostRel,
     store: &CSiftF2Store,
     time_leaf: i32,
     syn: &CScopePlanSynopsis,
     out: &mut StoredLayout,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let loc = sift_pg_base::pg::RelFields::locator(rel);
         let schema = &*store.schema;
         let ncols = store.ncols;
@@ -390,5 +358,5 @@ pub(crate) fn syn_fill_layout_apply(
             }
         }
         Ok(true)
-    }
+    };
 }

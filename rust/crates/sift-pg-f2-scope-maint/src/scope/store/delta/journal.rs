@@ -62,27 +62,8 @@ fn journal_payload<'a>(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) open_journal(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart, meta: &mut SiftScopeMetaC, flags: u32,) -> Result<bool, SiftError> => { let Some(hdr) = journal_header(rel, part)? else { return Ok(false) }; let Some(raw) = ({ journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? }) else { return Ok(false); }; attach_journal(rel, &hdr, raw, meta, flags) };
 }
-pub(crate) fn verify_journal(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(hdr) = journal_header(rel, part)? else {
-            return crate::scope::store::pg_leaf::sift_pg_seg_corrupt(
-                rel.as_ptr(),
-                part.hdr().part_gen,
-                c"Invalid scope delta journal header.".as_ptr(),
-            );
-        };
-        let Some(raw) = journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? else {
-            return crate::scope::store::pg_leaf::sift_pg_seg_corrupt(
-                rel.as_ptr(),
-                part.hdr().part_gen,
-                c"Damaged scope delta journal payload.".as_ptr(),
-            );
-        };
-        sift_f2b_hook_dj_verify_finish(rel, part.hdr().part_gen, &hdr, raw)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) verify_journal(rel: &HostRel, part: &sift_pg_col::host::types::CSiftPart,) -> Result<(), sift_host::SiftError> => { let Some(hdr) = journal_header(rel, part)? else { return crate::scope::store::pg_leaf::sift_pg_seg_corrupt( rel.as_ptr(), part.hdr().part_gen, c"Invalid scope delta journal header.".as_ptr(), ); }; let Some(raw) = journal_payload(McxtRef::from_raw(ptr::null_mut()), rel, part, &hdr)? else { return crate::scope::store::pg_leaf::sift_pg_seg_corrupt( rel.as_ptr(), part.hdr().part_gen, c"Damaged scope delta journal payload.".as_ptr(), ); }; sift_f2b_hook_dj_verify_finish(rel, part.hdr().part_gen, &hdr, raw) };
 }
 pub(crate) fn write_journal(
     storage: &crate::scope::store::types::CScopeStorageFull,

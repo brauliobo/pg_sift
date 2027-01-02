@@ -49,55 +49,9 @@ sift_pg_base::pg_plain_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6a_col_meta_ro_compat(index: &HostRel) -> Result<u32, sift_host::SiftError> => { let mut flags = 0; { crate::scope::store::pg::pg_try_copy(|| { let m = sift_col_meta_read(index.as_ptr()); flags = m.common.ro_compat_flags as u32; }) }?; Ok(flags) };
 }
-#[inline]
-pub(crate) fn sift_pg_manifest_read_scopes(
-    rel: &HostRel,
-    meta: Option<&SiftColMetaPageData>,
-) -> Result<Vec<CSiftManifestScopeRef>, sift_host::SiftError> {
-    let current;
-    let meta = match meta {
-        Some(m) => m,
-        None => {
-            current = unsafe { super::pg_try_copy(|| sift_col_meta_read(rel.as_ptr()))? };
-            &current
-        }
-    };
-    let refs = sift_pg_f2_storage::manifest::mf::rt_parts::read_scopes_inner(rel, meta)?;
-    Ok(refs
-        .into_iter()
-        .map(|r| CSiftManifestScopeRef {
-            scope_ord: r.scope_ord,
-            flags: r.flags,
-            pad: r.pad,
-            header_blk: r.header_blk,
-            meta_gen: r.meta_gen,
-        })
-        .collect())
-}
-pub(crate) fn sift_pg_manifest_commit_scopes(
-    rel: &HostRel,
-    updates: &mut [CSiftManifestScopeRef],
-    expected: Option<&[CSiftManifestScopeRef]>,
-    release: &[CSiftExtent],
-    applied: Option<&mut bool>,
-    committed: Option<&mut bool>,
-) -> Result<(), sift_host::SiftError> {
-    if let Some(expected) = expected {
-        assert_eq!(expected.len(), updates.len());
-    }
-    let mut ed: crate::shared::CSiftManifestEdit = sift_pg_base::zero::FromZeros::new_zeroed();
-    ed.update_scopes = updates.as_mut_ptr().cast();
-    ed.nupdate_scopes = updates.len() as i32;
-    ed.expect_scopes = expected.map_or(ptr::null(), |refs| refs.as_ptr().cast());
-    ed.scope_applied = applied.map_or(ptr::null_mut(), ptr::from_mut);
-    ed.committed = committed.map_or(ptr::null_mut(), ptr::from_mut);
-    ed.release = release.as_ptr().cast_mut();
-    ed.nrelease = release.len() as i32;
-    unsafe {
-        super::pg_try_copy(|| {
-            let _ = crate::host::sift_manifest_commit_directory(rel, &mut ed);
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pg_manifest_read_scopes(rel: &HostRel, meta: Option<&SiftColMetaPageData>,) -> Result<Vec<CSiftManifestScopeRef>, sift_host::SiftError> => { let current; let meta = match meta { Some(m) => m, None => { current = { super::pg_try_copy(|| sift_col_meta_read(rel.as_ptr()))? }; &current } }; let refs = sift_pg_f2_storage::manifest::mf::rt_parts::read_scopes_inner(rel, meta)?; Ok(refs .into_iter() .map(|r| CSiftManifestScopeRef { scope_ord: r.scope_ord, flags: r.flags, pad: r.pad, header_blk: r.header_blk, meta_gen: r.meta_gen, }) .collect()) };
+    pub(crate) sift_pg_manifest_commit_scopes(rel: &HostRel, updates: &mut [CSiftManifestScopeRef], expected: Option<&[CSiftManifestScopeRef]>, release: &[CSiftExtent], applied: Option<&mut bool>, committed: Option<&mut bool>,) -> Result<(), sift_host::SiftError> => { if let Some(expected) = expected { assert_eq!(expected.len(), updates.len()); } let mut ed: crate::shared::CSiftManifestEdit = sift_pg_base::zero::FromZeros::new_zeroed(); ed.update_scopes = updates.as_mut_ptr().cast(); ed.nupdate_scopes = updates.len() as i32; ed.expect_scopes = expected.map_or(ptr::null(), |refs| refs.as_ptr().cast()); ed.scope_applied = applied.map_or(ptr::null_mut(), ptr::from_mut); ed.committed = committed.map_or(ptr::null_mut(), ptr::from_mut); ed.release = release.as_ptr().cast_mut(); ed.nrelease = release.len() as i32; { super::pg_try_copy(|| { let _ = crate::host::sift_manifest_commit_directory(rel, &mut ed); }) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_w6b_settled_manifest(rel: &HostRel, store: &CF2Store, out: &mut CManifestRead,) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { let sp = &raw const store.spec; let r = crate::host::sift_f2_settled_manifest(&*rel.as_ptr(), &*sp.cast()); sift_pg_base::guard::copy_opt( (&raw const r).cast::<u8>(), core::ptr::from_mut(out).cast::<u8>(), core::mem::size_of::<CManifestRead>(), ); }) };
@@ -131,12 +85,12 @@ pub(crate) fn sift_pg_tail_write_below_cut<T>(
         })
     }
 }
+crate::scope::store::pg::pg_safe_fns! {
 #[inline]
-pub(crate) fn sift_pg_uncommitted_track_extents(
+    pub(crate) sift_pg_uncommitted_track_extents(
     guard: &mut sift_abi::HostBuildGuard,
     ext: &[CSiftExtent],
-) -> Result<(), sift_host::SiftError> {
-    unsafe { (*ptr::from_mut(guard).cast::<UncommittedGuard>()).track_extents(ext) }
+) -> Result<(), sift_host::SiftError> => { (*ptr::from_mut(guard).cast::<UncommittedGuard>()).track_extents(ext) };
 }
 fn host_try_bool(out: &mut bool, f: impl FnOnce() -> bool) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {

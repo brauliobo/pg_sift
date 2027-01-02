@@ -31,12 +31,12 @@ use sift_pg_base::guard::opt_slice;
 
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
-pub(crate) fn cached_slab_cells(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) cached_slab_cells(
     p: &CScopeParts,
     slab: usize,
     mut batch: crate::scope::store::map_cells::CellBatch<'_>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         let a = &*p.added.get();
         let sref = &*a.cslabs.add(slab);
         let spec = &p.store().spec;
@@ -65,16 +65,16 @@ pub(crate) fn cached_slab_cells(
         }
         sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
         Ok(())
-    }
+    };
 }
-pub(crate) fn fold_dv_entry(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) fold_dv_entry(
     p: &CScopeParts,
     e_ptr: &CScopeDvDeltaEntry,
     scope_key: i64,
     span: CSiftScopeSpan,
     k: &mut crate::scope::store::over::core::CSiftF2sSink,
-) {
-    unsafe {
+) => {
         let (sc, e) = (p.cfg(), &*e_ptr);
         let mut rows = crate::f2::cube::abi::SiftScopeRowsFullC::default();
         crate::scope::store::dv_rt::sift_f2b_hook_dv_entry_rows(e_ptr, &mut rows);
@@ -97,15 +97,15 @@ pub(crate) fn fold_dv_entry(
             }
             sift_pg_base::pg::frame::global::result(|| sift_rs_f2b_sink_add(k, &rows, i as u32, t));
         }
-    }
+    };
 }
-pub(crate) fn sift_f2s_dv_delta_sink(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_dv_delta_sink(
     p_ptr: &CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     k: &mut crate::scope::store::over::core::CSiftF2sSink,
-) -> bool {
-    unsafe {
+) -> bool => {
         let p = p_ptr;
         if p.need_summary_excl || !{ sift_f2s_snap_cacheable(p_ptr) } {
             return false;
@@ -260,7 +260,7 @@ pub(crate) fn sift_f2s_dv_delta_sink(
         };
         free_mask(&mask);
         ok
-    }
+    };
 }
 #[inline]
 fn mix_sig_u64(h: u64, v: u64) -> u64 {
@@ -269,8 +269,8 @@ fn mix_sig_u64(h: u64, v: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
 }
-pub(crate) fn ensure_live_sig(p: &CScopeParts) -> bool {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) ensure_live_sig(p: &CScopeParts) -> bool => {
         if !p.changed.is_empty() || p.need_summary_excl {
             note_bypass(if !p.changed.is_empty() { c"changed_pairs" } else { c"null_filter" });
         }
@@ -369,38 +369,10 @@ pub(crate) fn ensure_live_sig(p: &CScopeParts) -> bool {
             *ready = true;
             Ok(true)
         })
-    }
+    };
 }
-pub(crate) fn live_key(
-    p_ptr: &CScopeParts,
-    scope_key: i64,
-    month: i32,
-    unfiltered_excl: bool,
-    distinct: bool,
-) -> CSiftLiveCubeKey {
-    unsafe {
-        let p = p_ptr;
-        let sc = p.cfg();
-        let loc = p.relation().locator();
-        CSiftLiveCubeKey {
-            locator: loc,
-            summary: sc.summary,
-            relhash: { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) },
-            has_relhash: true,
-            pad0: [0; 3],
-            meta_gen: p.pair_gen,
-            dv_sig: p_ptr.live_dv_sig.get(),
-            ord: sc.ord,
-            excl_leaf: p.excl_leaf,
-            unfiltered_excl,
-            distinct,
-            pad1: [0; 6],
-            scope_key,
-            month_id: month,
-            pad2: 0,
-            need: { *(&raw const p.need).cast() },
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) live_key(p_ptr: &CScopeParts, scope_key: i64, month: i32, unfiltered_excl: bool, distinct: bool,) -> CSiftLiveCubeKey => { let p = p_ptr; let sc = p.cfg(); let loc = p.relation().locator(); CSiftLiveCubeKey { locator: loc, summary: sc.summary, relhash: { sift_pg_w5a_f2_rel_hash(p.relation().as_ptr()) }, has_relhash: true, pad0: [0; 3], meta_gen: p.pair_gen, dv_sig: p_ptr.live_dv_sig.get(), ord: sc.ord, excl_leaf: p.excl_leaf, unfiltered_excl, distinct, pad1: [0; 6], scope_key, month_id: month, pad2: 0, need: { *(&raw const p.need).cast() }, } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_live_cube_lookup(p_ptr: &CScopeParts, scope_key: i64, month: i32, unfiltered_excl: bool, distinct: bool, out: &mut SiftScopeCubeAccC, have: &mut bool,) -> bool => { if !ensure_live_sig(p_ptr) { return false; } let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct); let snap = p_ptr.snap; let hit = crate::pg_result_val(p_ptr.base_relation(), || { sift_scope_live_cube_get(&key, snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(snap), out) }); let Some(has_cube) = hit else { return false; }; *have = has_cube; true };

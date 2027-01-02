@@ -55,30 +55,9 @@ impl Default for MemStrCache {
 /* ---- 1. mem.c ---- */
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_leaf as sift_f2s_mem_leaf;
-/// Replaces `sift_f2s_mem_open` (`src/col/f2/scope/mem.c`).
-pub(crate) fn sift_rs_f2b_mem_open(
-    heap: &HostRel,
-    index: &HostRel,
-    store: Option<&sift_pg_table::types::CSiftF2Store>,
-    sc: &CScopeCfgFull,
-    write: bool,
-    out: &mut *mut CSiftF2Mem,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut map = ptr::null_mut();
-        let mut store_oid = 0u32;
-        let mut ok = false;
-        let store_ref = store.map(|s| &*ptr::from_ref(s).cast());
-        sift_f2b_hook_mem_open_init(heap, index, store_ref, sc, write, &mut map, &mut store_oid, &mut ok)?;
-        if !ok {
-            *out = ptr::null_mut();
-            return Ok(());
-        }
-        let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem;
-        *mem = CSiftF2Mem { map, store_oid, pad0: 0, store: ptr::null_mut(), holds: 0, pad1: 0 };
-        *out = mem;
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Replaces `sift_f2s_mem_open` (`src/col/f2/scope/mem.c`).
+    pub(crate) sift_rs_f2b_mem_open(heap: &HostRel, index: &HostRel, store: Option<&sift_pg_table::types::CSiftF2Store>, sc: &CScopeCfgFull, write: bool, out: &mut *mut CSiftF2Mem,) -> Result<(), SiftError> => { let mut map = ptr::null_mut(); let mut store_oid = 0u32; let mut ok = false; let store_ref = store.map(|s| &*ptr::from_ref(s).cast()); sift_f2b_hook_mem_open_init(heap, index, store_ref, sc, write, &mut map, &mut store_oid, &mut ok)?; if !ok { *out = ptr::null_mut(); return Ok(()); } let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem; *mem = CSiftF2Mem { map, store_oid, pad0: 0, store: ptr::null_mut(), holds: 0, pad1: 0 }; *out = mem; Ok(()) };
 }
 
 #[inline]
@@ -112,8 +91,9 @@ crate::scope::store::pg::pg_safe_fns! {
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_bytes_run as sift_rs_f2b_mem_bytes;
 
+crate::scope::store::pg::pg_safe_fns! {
 /// Replaces `sift_f2s_mem_ints` (`src/col/f2/scope/mem.c`).
-pub(crate) fn sift_rs_f2b_mem_ints(
+    pub(crate) sift_rs_f2b_mem_ints(
     mem: &mut CSiftF2Mem,
     v: &crate::scope::store::cfg::structs::CGranuleView,
     leaf: i32,
@@ -121,8 +101,7 @@ pub(crate) fn sift_rs_f2b_mem_ints(
     n: u32,
     nulls_out: &mut *const u8,
     codes_out: &mut *const i64,
-) -> Result<(), SiftError> {
-    unsafe {
+) -> Result<(), SiftError> => {
         let count = n as usize;
         let alloc_n = count.max(1);
         let codes = host_palloc(alloc_n * size_of::<i64>(), true)? as *mut i64;
@@ -204,17 +183,17 @@ pub(crate) fn sift_rs_f2b_mem_ints(
         *nulls_out = none as *const u8;
         *codes_out = codes as *const i64;
         Ok(())
-    }
+    };
 }
 
-pub(crate) fn translate_stored(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) translate_stored(
     sc: &CScopeCfgFull,
     words: &[i64],
     changed: &mut SiftConnKeysC,
     limit: u32,
     all_stored: &mut bool,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let mem = sc.mem.cast::<CSiftF2Mem>();
         if mem.is_null() || words.is_empty() {
             *all_stored = true;
@@ -273,16 +252,16 @@ pub(crate) fn translate_stored(
         changed.n = n;
         *all_stored = matched;
         Ok(true)
-    }
+    };
 }
 
-pub(crate) fn translate_transient(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) translate_transient(
     sc: &CScopeCfgFull,
     words: &[i64],
     changed: &mut SiftConnKeysC,
     limit: u32,
-) -> Result<bool, SiftError> {
-    unsafe {
+) -> Result<bool, SiftError> => {
         let mem = sc.mem.cast::<CSiftF2Mem>();
         if mem.is_null() || words.is_empty() {
             return Ok(true);
@@ -360,62 +339,16 @@ pub(crate) fn translate_transient(
         changed.keys = new_m;
         changed.n = total as u32;
         Ok(true)
-    }
+    };
 }
 
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) translate(sc: &CScopeCfgFull, changed: &mut SiftConnKeysC, limit: u32) -> Result<bool, SiftError> => { if sc.mem.is_null() || changed.n == 0 { return Ok(true); } { let words = sift_pg_base::guard::opt_slice(changed.keys, changed.n as usize); let mut codes = SiftConnKeysC::default(); if !translate_stored(sc, words, &mut codes, limit, &mut false)? || !translate_transient(sc, words, &mut codes, limit)? { return Ok(false); } changed.keys = codes.keys; changed.n = codes.n; Ok(true) } };
 }
 
-/// Replaces `sift_f2s_mem_slab` (`src/col/f2/scope/mem.c`).
-pub(crate) fn sift_rs_f2b_mem_slab(
-    sc: &CScopeCfgFull,
-    rb: &crate::shared::CRowBuf,
-    r: i32,
-    member_out: &mut i64,
-    ok_out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut is_null = false;
-        let mut int_val = 0i64;
-        let mut str_ptr = ptr::null();
-        let mut str_len = 0u32;
-        let mut mem = ptr::null_mut();
-        sift_f2b_hook_mem_slab_cell(sc, rb, r, &mut is_null, &mut int_val, &mut str_ptr, &mut str_len, &mut mem);
-        if is_null {
-            *ok_out = false;
-            return Ok(());
-        }
-        if mem.is_null() {
-            *member_out = int_val;
-            *ok_out = true;
-            return Ok(());
-        }
-        let (found, code) =
-            sift_f2b_hook_mem_code_lookup(&*mem, sift_pg_base::guard::opt_slice(str_ptr.cast(), str_len as usize))?;
-        *member_out = code;
-        *ok_out = found;
-        Ok(())
-    }
-}
-
-/// Whether the member of `cell` has `key`.
-pub fn owns_cell(sc: &ScopeHandle, cell: &CSiftF2ScopeCell, key: i64) -> Result<bool, SiftError> {
-    unsafe {
-        let mut code = cell.i;
-        let mut known = !cell.isnull;
-        let mem: *mut CSiftF2Mem = sc.cfg().mem.cast();
-        if known && let Some(mem) = ({ mem.as_mut() }) {
-            sift_rs_f2b_mem_hold(&mut *mem)?;
-            let lu = {
-                sift_f2b_hook_mem_code_lookup(mem, sift_pg_base::guard::opt_slice(cell.s.cast(), cell.len as usize))
-            };
-            let rel = sift_rs_f2b_mem_release(&mut *mem);
-            let (found, c) = lu?;
-            rel?;
-            known = found;
-            code = c;
-        }
-        if known { sc.entity().owns(code, key) } else { Ok(false) }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Replaces `sift_f2s_mem_slab` (`src/col/f2/scope/mem.c`).
+    pub(crate) sift_rs_f2b_mem_slab(sc: &CScopeCfgFull, rb: &crate::shared::CRowBuf, r: i32, member_out: &mut i64, ok_out: &mut bool,) -> Result<(), SiftError> => { let mut is_null = false; let mut int_val = 0i64; let mut str_ptr = ptr::null(); let mut str_len = 0u32; let mut mem = ptr::null_mut(); sift_f2b_hook_mem_slab_cell(sc, rb, r, &mut is_null, &mut int_val, &mut str_ptr, &mut str_len, &mut mem); if is_null { *ok_out = false; return Ok(()); } if mem.is_null() { *member_out = int_val; *ok_out = true; return Ok(()); } let (found, code) = sift_f2b_hook_mem_code_lookup(&*mem, sift_pg_base::guard::opt_slice(str_ptr.cast(), str_len as usize))?; *member_out = code; *ok_out = found; Ok(()) };
+    /// Whether the member of `cell` has `key`.
+    pub owns_cell(sc: &ScopeHandle, cell: &CSiftF2ScopeCell, key: i64) -> Result<bool, SiftError> => { let mut code = cell.i; let mut known = !cell.isnull; let mem: *mut CSiftF2Mem = sc.cfg().mem.cast(); if known && let Some(mem) = ({ mem.as_mut() }) { sift_rs_f2b_mem_hold(&mut *mem)?; let lu = { sift_f2b_hook_mem_code_lookup(mem, sift_pg_base::guard::opt_slice(cell.s.cast(), cell.len as usize)) }; let rel = sift_rs_f2b_mem_release(&mut *mem); let (found, c) = lu?; rel?; known = found; code = c; } if known { sc.entity().owns(code, key) } else { Ok(false) } };
 }

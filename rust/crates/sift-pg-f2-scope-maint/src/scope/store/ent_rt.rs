@@ -105,29 +105,8 @@ pub(crate) unsafe fn parts_new(
 ) -> *mut CScopeParts {
     unsafe { crate::pg_result_val(Some(rel), || CScopeParts::allocate(rel, store, heap, sc, snap, pm, nparts)) }
 }
-pub(crate) fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
-    unsafe {
-        if p.pm.get().is_null() && p.pair_gen != 0 {
-            p.pm.set(crate::pg_result_val(p.base_relation(), || super::pairs_rt::object_pairs(p)).cast());
-        }
-        if p.pm.get().is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-            let sc = p.cfg();
-            let owner = p.owner();
-            let mut out_pm = ptr::null_mut();
-            {
-                crate::pg_try_fn(p.relation().as_ptr(), || {
-                    let latest = if p.snap.is_null() { Some(RegisteredSnap::latest()?) } else { None };
-                    let snap = latest.as_ref().map_or(p.snap, |snap| snap.as_ptr());
-                    out_pm = load_pairs(&*p.heap, owner, sc, snap, p.km, false)?;
-                    Ok(())
-                });
-                drop(_mcxt);
-            }
-            p.pm.set(out_pm);
-        }
-        p.pm.get()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC => { if p.pm.get().is_null() && p.pair_gen != 0 { p.pm.set(crate::pg_result_val(p.base_relation(), || super::pairs_rt::object_pairs(p)).cast()); } if p.pm.get().is_null() { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx); let sc = p.cfg(); let owner = p.owner(); let mut out_pm = ptr::null_mut(); { crate::pg_try_fn(p.relation().as_ptr(), || { let latest = if p.snap.is_null() { Some(RegisteredSnap::latest()?) } else { None }; let snap = latest.as_ref().map_or(p.snap, |snap| snap.as_ptr()); out_pm = load_pairs(&*p.heap, owner, sc, snap, p.km, false)?; Ok(()) }); drop(_mcxt); } p.pm.set(out_pm); } p.pm.get() };
 }
 
 #[derive(Copy, Clone)]
@@ -179,26 +158,11 @@ impl RowSel<'_> {
         }
     }
 }
-fn phys_cfg(p_ptr: &CScopeParts, s: &CScopeSlot) -> CScopeCfgFull {
-    unsafe {
-        let mut c: CScopeCfgFull = ptr::read(p_ptr.cfg());
-        c.member_leaf = sift_f2s_slot_phys(p_ptr, s, c.member_leaf);
-        if c.time_leaf >= 0 {
-            c.time_leaf = sift_f2s_slot_phys(p_ptr, s, c.time_leaf);
-        }
-        for q in 1..(c.nrings.max(0) as usize).min(4) {
-            c.ring_leaf[q - 1] = sift_f2s_slot_phys(p_ptr, s, c.ring_leaf[q - 1]);
-        }
-        for d in 0..usize::from(c.shape.ndims).min(8) {
-            c.dim_leaf[d] = sift_f2s_slot_phys(p_ptr, s, c.dim_leaf[d]);
-        }
-        for m in 0..base_measures_of(&c).max(0) as usize {
-            c.meas_leaf[m] = sift_f2s_slot_phys(p_ptr, s, c.meas_leaf[m]);
-        }
-        c
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    phys_cfg(p_ptr: &CScopeParts, s: &CScopeSlot) -> CScopeCfgFull => { let mut c: CScopeCfgFull = ptr::read(p_ptr.cfg()); c.member_leaf = sift_f2s_slot_phys(p_ptr, s, c.member_leaf); if c.time_leaf >= 0 { c.time_leaf = sift_f2s_slot_phys(p_ptr, s, c.time_leaf); } for q in 1..(c.nrings.max(0) as usize).min(4) { c.ring_leaf[q - 1] = sift_f2s_slot_phys(p_ptr, s, c.ring_leaf[q - 1]); } for d in 0..usize::from(c.shape.ndims).min(8) { c.dim_leaf[d] = sift_f2s_slot_phys(p_ptr, s, c.dim_leaf[d]); } for m in 0..base_measures_of(&c).max(0) as usize { c.meas_leaf[m] = sift_f2s_slot_phys(p_ptr, s, c.meas_leaf[m]); } c };
 }
-pub(crate) fn sift_f2s_project_want(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2s_project_want(
     p_ptr: &CScopeParts,
     s: &CScopeSlot,
     sc: &CScopeCfgFull,
@@ -207,8 +171,7 @@ pub(crate) fn sift_f2s_project_want(
     want_extra: u8,
     excl_phys: i32,
     want: &mut [bool],
-) {
-    unsafe {
+) => {
         Phase::ProjectWant.visit();
         let part = slot_part_open(p_ptr, s);
         let ncols = u32::from((*part).hdr().ncols);
@@ -233,7 +196,7 @@ pub(crate) fn sift_f2s_project_want(
             crate::pg_try_fn(p_ptr.relation().as_ptr(), || sift_rs_f2b_maps_want(p_ptr, s, mm, want));
             sift_f2s_lists_want(p_ptr, s, mm, want);
         }
-    }
+    };
 }
 #[cfg(feature = "testing")]
 pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
@@ -255,14 +218,14 @@ pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
         r
     }
 }
-fn decode_member_col(
+crate::scope::store::pg::pg_safe_fns! {
+    decode_member_col(
     _part: u64,
     _g: u32,
     sc: &CScopeCfgFull,
     v: &CGranuleView,
     sel: RowSel<'_>,
-) -> (*const i64, *const u8) {
-    unsafe {
+) -> (*const i64, *const u8) => {
         #[cfg(feature = "testing")]
         super::pg_leaf::debug2_str(&format!("scope member decode: part={_part} g={_g}"));
         if !sc.mem.is_null() {
@@ -275,9 +238,10 @@ fn decode_member_col(
         } else {
             sel.ints(v, sc.member_leaf)
         }
-    }
+    };
 }
-pub(crate) fn decode_sel(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) decode_sel(
     p: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -285,8 +249,7 @@ pub(crate) fn decode_sel(
     need: u32,
     dflags: u32,
     r: &mut SiftScopeRowsFullC,
-) {
-    unsafe {
+) => {
         Phase::DecodeSel.visit();
         let ph = phys_cfg(p, s);
         let part = slot_part_open(p, s);
@@ -444,30 +407,10 @@ pub(crate) fn decode_sel(
             }
         }
         sift_pg_w5a_note_decoded(s.part_id, r.n);
-    }
+    };
 }
-pub(crate) unsafe fn sift_f2s_leaf_shape(p_ptr: &CScopeParts, leaf: i32, sh: *mut [u64; 4]) {
-    unsafe {
-        let (p, mut acc) = (p_ptr, CLeafShapeAcc::default());
-        for i in 0..p.n.get().max(0) as usize {
-            let s = &p.slots()[i];
-            let gdir = sift_f2s_slot_gdir(p_ptr, s);
-            let (pf, ng) = (s.phys_first, s.ng);
-            for off in 0..ng {
-                let g = pf + off;
-                let z = sift_f2s_slot_zone(p_ptr, s, leaf, g);
-                sift_rs_f2b_leaf_shape_step(
-                    &mut acc,
-                    u32::from((*gdir.add(g as usize)).nrows),
-                    z.nnull,
-                    z.flags,
-                    z.lo_bits as i64,
-                    z.hi_bits as i64,
-                );
-            }
-        }
-        *sh = [acc.nrows, acc.nnull, acc.nzones, acc.nrise];
-    }
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s_leaf_shape(p_ptr: &CScopeParts, leaf: i32, sh: *mut [u64; 4]) -> () => { let (p, mut acc) = (p_ptr, CLeafShapeAcc::default()); for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let gdir = sift_f2s_slot_gdir(p_ptr, s); let (pf, ng) = (s.phys_first, s.ng); for off in 0..ng { let g = pf + off; let z = sift_f2s_slot_zone(p_ptr, s, leaf, g); sift_rs_f2b_leaf_shape_step( &mut acc, u32::from((*gdir.add(g as usize)).nrows), z.nnull, z.flags, z.lo_bits as i64, z.hi_bits as i64, ); } } *sh = [acc.nrows, acc.nnull, acc.nzones, acc.nrise]; };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool => { if !sift_pg_store_is_table(p.store_ptr()) { return true; } for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let phys = crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).direct_leaf(); if !crate::pg_result_val(Some(p.relation()), || s.leaf_exact(p, phys)) { return false; } } true };

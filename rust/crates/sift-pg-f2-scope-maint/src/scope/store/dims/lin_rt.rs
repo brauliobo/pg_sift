@@ -33,13 +33,13 @@ const _: () = {
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
 };
 /* ---- 1. lineage_remap hooks ---- */
-pub(crate) fn sift_f2b_hook_lineage_map_holds(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_f2b_hook_lineage_map_holds(
     ev: &CSiftLineageEvent<'_>,
     gm: &CSiftLineageGranMap,
     absorbed_ptr: &SiftScopeAbsorbedC,
     read_bloom: u64,
-) -> bool {
-    unsafe {
+) -> bool => {
         let ab = absorbed_ptr;
         let di = (ev.header().flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0
             && read_bloom != 0
@@ -61,7 +61,7 @@ pub(crate) fn sift_f2b_hook_lineage_map_holds(
             }
         }
         false
-    }
+    };
 }
 /* ---- 2. dims_p1 hooks ---- */
 crate::scope::store::pg::pg_safe_fns! {
@@ -96,15 +96,15 @@ pub(crate) fn sift_f2b_hook_dims_finalize_apply(
     cfg.shape.dim_bins = any_bin && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
     crate::scope::store::build_rt::spec_copy_shape(spec, cfg);
 }
-pub(crate) fn dims_from_p1(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) dims_from_p1(
     st: &CF2Store,
     cd: &CBuildSharedCodecs,
     cfg: &mut CScopeCfgFull,
     excl_leaf: i32,
     spec: &mut CScopeBuildSpec,
     plan: &mut CScopeDimPlan,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         super::rt::reset_dims(cfg, spec, plan);
         if cfg.explicit_dims {
             return Ok(false);
@@ -157,14 +157,14 @@ pub(crate) fn dims_from_p1(
             excl_leaf,
         );
         super::p1::finalize_dims(raw, cfg, spec, plan)
-    }
+    };
 }
-pub(crate) fn dims_hold(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) dims_hold(
     p_ptr: &CScopeParts,
     cfg: &CScopeCfgFull,
     spec: &CScopeBuildSpec,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
+) -> Result<bool, sift_host::SiftError> => {
         let p = p_ptr;
         let st = p.f2_store();
         let cols = { (*st.schema).cols };
@@ -201,14 +201,14 @@ pub(crate) fn dims_hold(
             rs?;
         }
         Ok(ok)
-    }
+    };
 }
-pub(crate) fn dims_layout(
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) dims_layout(
     st: &CF2Store,
     meta: &SiftScopeMetaC,
     out: &mut CSiftF2ScopeLayout,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
+) -> Result<(), sift_host::SiftError> => {
         out.ndims = 0;
         out.nrollups = 0;
         if meta.ndims_meta == 0 {
@@ -253,5 +253,5 @@ pub(crate) fn dims_layout(
             }
         }
         Ok(())
-    }
+    };
 }
