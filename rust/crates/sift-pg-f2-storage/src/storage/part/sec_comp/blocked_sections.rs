@@ -340,56 +340,53 @@ pub fn sift_rs_part_prepare_sections<'a>(
     *req_compat_out = req_compat;
     Ok(compressed)
 }
-pub unsafe fn sift_rs_part_publish_caps(
+pub fn sift_rs_part_publish_caps(
     rel: Option<&sift_abi::HostRel>,
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut add_bits = req_compat;
-        if (fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
-            add_bits |= SIFT_F21_WIDE_PARTS;
-        }
-        if (fmt21_flags & SIFT_PART_F21_DYN_JSONB) != 0 {
-            add_bits |= SIFT_F21_DYN_JSONB;
-        }
-        if (fmt21_flags & SIFT_PART_F21_COPART_HYBRID) != 0 {
-            add_bits |= SIFT_F21_COPART_HYBRID;
-        }
-        if (fmt21_flags & SIFT_PART_F21_SEC_COMP) != 0 {
-            add_bits |= SIFT_F21_SEC_COMP;
-        }
-        if (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0 {
-            add_bits |= SIFT_F24_BLOCKED_SECTIONS;
-        }
-        if (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 {
-            add_bits |= SIFT_F24_COMPACT_VERS;
-        }
-        let Some(rel) = rel else { return Ok(()) };
-        if add_bits == 0 || rel.blocks()? == 0 {
-            return Ok(());
-        }
-        let Some((fmt_minor, compat_flags, f25_allowed)) = sift_f2d_meta_read_f2(Some(rel))? else {
-            return Ok(());
-        };
-        let target_minor = if (req_compat & SIFT_F25_PAG2_SEEK) != 0 && f25_allowed && fmt_minor >= SIFT_F2_FMT_2_4 {
-            SIFT_F2_FMT_2_5
-        } else if (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0
-            || (req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK)) != 0
-        {
-            SIFT_F2_FMT_2_4
-        } else if (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0 {
-            SIFT_F2_FMT_2_3
-        } else if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 && (add_bits & !(SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2)) != 0
-        {
-            SIFT_F2_FMT_2_1
-        } else {
-            SIFT_F2_FMT_2_0
-        };
-        if (compat_flags & add_bits) != add_bits || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor) {
-            sift_f2d_meta_upgrade_minor_try(rel, target_minor, add_bits)?;
-        }
-        Ok(())
+    let mut add_bits = req_compat;
+    if (fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
+        add_bits |= SIFT_F21_WIDE_PARTS;
     }
+    if (fmt21_flags & SIFT_PART_F21_DYN_JSONB) != 0 {
+        add_bits |= SIFT_F21_DYN_JSONB;
+    }
+    if (fmt21_flags & SIFT_PART_F21_COPART_HYBRID) != 0 {
+        add_bits |= SIFT_F21_COPART_HYBRID;
+    }
+    if (fmt21_flags & SIFT_PART_F21_SEC_COMP) != 0 {
+        add_bits |= SIFT_F21_SEC_COMP;
+    }
+    if (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0 {
+        add_bits |= SIFT_F24_BLOCKED_SECTIONS;
+    }
+    if (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 {
+        add_bits |= SIFT_F24_COMPACT_VERS;
+    }
+    let Some(rel) = rel else { return Ok(()) };
+    if add_bits == 0 || rel.blocks()? == 0 {
+        return Ok(());
+    }
+    let Some((fmt_minor, compat_flags, f25_allowed)) = sift_f2d_meta_read_f2(Some(rel))? else {
+        return Ok(());
+    };
+    let target_minor = if (req_compat & SIFT_F25_PAG2_SEEK) != 0 && f25_allowed && fmt_minor >= SIFT_F2_FMT_2_4 {
+        SIFT_F2_FMT_2_5
+    } else if (fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0
+        || (req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK)) != 0
+    {
+        SIFT_F2_FMT_2_4
+    } else if (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0 {
+        SIFT_F2_FMT_2_3
+    } else if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 && (add_bits & !(SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2)) != 0 {
+        SIFT_F2_FMT_2_1
+    } else {
+        SIFT_F2_FMT_2_0
+    };
+    if (compat_flags & add_bits) != add_bits || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor) {
+        sift_f2d_meta_upgrade_minor_try(rel, target_minor, add_bits)?;
+    }
+    Ok(())
 }

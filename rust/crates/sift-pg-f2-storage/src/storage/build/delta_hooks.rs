@@ -120,19 +120,17 @@ unsafe fn w4b_mixed_time_nulls(
     spec: &CSiftPartSpec,
     cut: &CSiftCompactCut,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let slot = cut.slot as usize;
-        let tc = c_int::from(spec.time_cols[slot]) - 1;
-        if tc < 0 || d.time_min[slot] > d.time_max[slot] {
-            return Ok(false);
-        }
-        let section = sift_f2d_part_read_sec_try(PartReader { rel, part }, SEC_ZONES)?;
-        let Some(section) = section else { return Ok(true) };
-        let ng = PartViewRef::from(part).ngranules() as usize;
-        let zones = records::<CZone>(&section)?;
-        let mixed = zones[(tc as usize) * ng..][..ng].iter().any(|zone| zone.nnull > 0);
-        Ok(mixed)
+    let slot = cut.slot as usize;
+    let tc = c_int::from(spec.time_cols[slot]) - 1;
+    if tc < 0 || d.time_min[slot] > d.time_max[slot] {
+        return Ok(false);
     }
+    let section = sift_f2d_part_read_sec_try(PartReader { rel, part }, SEC_ZONES)?;
+    let Some(section) = section else { return Ok(true) };
+    let ng = PartViewRef::from(part).ngranules() as usize;
+    let zones = records::<CZone>(&section)?;
+    let mixed = zones[(tc as usize) * ng..][..ng].iter().any(|zone| zone.nnull > 0);
+    Ok(mixed)
 }
 
 pub unsafe fn sift_f2d_compact_join_scratch_try(
@@ -299,7 +297,7 @@ pub unsafe fn sift_f2d_rowbuf_values(rb: *const CSiftRowBuf, c: c_int) -> u32 {
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {
+pub fn sift_f2d_f24_ext_write_allowed() -> bool {
     unsafe {
         sift_format_write_ceiling >= c_int::from(SIFT_F2_FMT_2_4) && sift_format_24_compat >= SIFT_F24_COMPAT_LATEST
     }
@@ -308,7 +306,7 @@ pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {
 pub fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as u32) & 63)
 }
-pub unsafe fn sift_f2d_corr_row_enabled_try(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
+pub fn sift_f2d_corr_row_enabled_try(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
         Ok((meta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0 && sift_transform_has_preagg(rel))

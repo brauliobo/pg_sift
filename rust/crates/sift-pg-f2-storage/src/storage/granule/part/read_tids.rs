@@ -66,7 +66,7 @@ pub(super) fn read_tids(
     part.read_bytes(rel, sec.entry().off + gd.data_off, &mut rec)?;
     decode_tids(part, gd, g, &mut rec, tids)
 }
-pub unsafe fn sift_r3_part_read_tids(
+pub fn sift_r3_part_read_tids(
     input: sift_pg_col::host::types::GranuleReader<'_>,
     g: u32,
 ) -> Result<sift_pg_base::pg::PgSlice<'_, u64>, SiftError> {

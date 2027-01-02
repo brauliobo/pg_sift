@@ -325,7 +325,7 @@ pub(crate) unsafe fn probe_kind(
         Ok((status, kind))
     }
 }
-pub unsafe fn sift_rs_skip_open<'a>(
+pub fn sift_rs_skip_open<'a>(
     reader: sift_pg_col::host::types::PartReader<'a>,
 ) -> Result<Option<sift_pg_base::pg::PgBox<'a, CSkipReader>>, sift_host::SiftError> {
     unsafe {
@@ -387,7 +387,7 @@ pub unsafe fn sift_rs_skip_open<'a>(
         Ok(sift_pg_base::pg::PgBox::from_raw(r))
     }
 }
-pub unsafe fn sift_rs_skip_check(reader: sift_pg_col::host::types::PartReader<'_>) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_skip_check(reader: sift_pg_col::host::types::PartReader<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rel = reader.rel;
         let Some(rr) = sift_rs_skip_open(reader)?.map(sift_pg_base::pg::PgBox::leak) else { return Ok(()) };

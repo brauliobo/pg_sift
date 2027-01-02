@@ -79,7 +79,7 @@ pub unsafe fn sift_part_section_length(rel: &HostRel, part: &CSiftPart, tag: u16
         })
     }
 }
-pub unsafe fn sift_r3_part_read_section(
+pub fn sift_r3_part_read_section(
     reader: sift_pg_col::host::types::PartReader<'_>,
     tag: u16,
 ) -> Result<Option<sift_pg_base::pg::PgSlice<'_, u8>>, SiftError> {

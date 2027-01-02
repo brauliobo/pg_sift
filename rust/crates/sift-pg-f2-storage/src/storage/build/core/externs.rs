@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
     }
 }
 
-pub unsafe fn sift_r3_bs_release_one_part_quiet(rel: &sift_abi::HostRel, part_id: u64, hdr_blk: u32, part_gen: u64) {
+pub fn sift_r3_bs_release_one_part_quiet(rel: &sift_abi::HostRel, part_id: u64, hdr_blk: u32, part_gen: u64) {
     unsafe {
         let Ok(mut part) = crate::f2::storage::part::base::sift_r3_part_open(&*rel, hdr_blk, part_gen, part_id as u32)
         else {

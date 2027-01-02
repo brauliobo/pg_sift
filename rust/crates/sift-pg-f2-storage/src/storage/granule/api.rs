@@ -10,7 +10,7 @@ use crate::storage::compact::runner::drop_api::sift_manifest_read_parts;
 
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-pub(crate) unsafe fn sift_f2_granules_emit_part(
+pub(crate) fn sift_f2_granules_emit_part(
     rel: &sift_abi::HostRel,
     part_id: u64,
     desc: &SiftPartDesc,
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
         }
     }
 }
-pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, fcinfo: &sift_abi::HostCallInfo) {
+pub(crate) fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, fcinfo: &sift_abi::HostCallInfo) {
     unsafe {
         let mr = sift_manifest_read_range(rel);
         for i in 0..mr.n.max(0) as usize {

@@ -136,7 +136,7 @@ pub fn sift_r3_part_write_version(
 ) -> Result<u16, sift_host::SiftError> {
     part_write_version_impl(rel, fmt21_flags)
 }
-pub unsafe fn sift_part_write_cost(rel: &sift_abi::HostRel, pages: u64, ninline: u32) -> u64 {
+pub fn sift_part_write_cost(rel: &sift_abi::HostRel, pages: u64, ninline: u32) -> u64 {
     unsafe {
         pg_result_out(rel.as_ptr(), 0, |out| {
             *out = sift_r3_pf_part_write_cost_try(rel, pages, ninline);

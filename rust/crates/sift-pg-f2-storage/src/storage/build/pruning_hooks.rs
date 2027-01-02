@@ -68,19 +68,19 @@ pub fn sift_f2d_limit_defaults_bytes() -> u64 {
 pub fn sift_f2d_limit_defaults_total_bytes() -> u64 {
     crate::c::limit_of(c"defaults_total_bytes", 64 << 20) as u64
 }
-pub(crate) unsafe fn read_col_meta_page_res(
+pub(crate) fn read_col_meta_page_res(
     rel: &HostRel,
 ) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, sift_host::SiftError> {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     crate::storage::meta::plan::sift_rs_col_meta_read_tail_inline(rel, None, &mut [], &mut meta)?;
     Ok(meta)
 }
-pub unsafe fn sift_f2d_key_trusted_gen_read(
+pub fn sift_f2d_key_trusted_gen_read(
     rel: &HostRel,
     hash_out: &mut u32,
     change_gen_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let meta = unsafe { read_col_meta_page_res(rel)? };
+    let meta = read_col_meta_page_res(rel)?;
     *hash_out = meta.active_key_order_hash;
     *change_gen_out = meta.key_order_change_gen;
     Ok(())
@@ -159,7 +159,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let meta = read_col_meta_page_res(rel)?;
         let cx = TempCxGuard::new(ptr::null_mut(), c"sift f2 check objects".as_ptr())?;

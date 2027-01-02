@@ -188,7 +188,7 @@ fn emit_row_from_snap(
     );
 }
 pub(crate) unsafe fn corrections_for(rel: &HostRel) -> Result<CorrRows, sift_host::SiftError> {
-    let enabled = unsafe { sift_f2d_corr_row_enabled_try(rel) }?;
+    let enabled = sift_f2d_corr_row_enabled_try(rel)?;
     Ok(CorrRows { enabled, ..CorrRows::default() })
 }
 pub(crate) unsafe fn capture_before_fold(

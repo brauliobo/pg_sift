@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(rel: &HostRel, sig: u32) -> Result<u64,
         return Ok(0);
     }
     let (mut active_hash, mut change_gen) = (0u32, 0u64);
-    unsafe { sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen) }?;
+    sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen)?;
     Ok(if active_hash == 0 {
         0
     } else if active_hash == sig {
@@ -392,5 +392,5 @@ pub fn sift_rs_f2_check_section_sums(rel: &HostRel, part: PartViewRef<'_>) -> Re
     Ok(())
 }
 pub unsafe fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_check_objects_try(rel) }
+    sift_f2d_check_objects_try(rel)
 }

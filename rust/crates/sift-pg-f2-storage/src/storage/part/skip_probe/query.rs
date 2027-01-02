@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_skip_query<'a>(
     }
 }
 
-pub unsafe fn sift_rs_skip_probe_kind(
+pub fn sift_rs_skip_probe_kind(
     reader: sift_pg_col::host::types::PartReader<'_>,
     rr: &mut CSkipReader,
     qr: &CSkipQuery,

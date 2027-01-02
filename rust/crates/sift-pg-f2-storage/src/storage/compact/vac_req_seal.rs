@@ -77,7 +77,7 @@ impl Drop for RustSealHost<'_> {
 impl VacSealHost for RustSealHost<'_> {
     fn try_seal_part(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let hc = self.hc.as_deref_mut().map(|h| unsafe { &mut *ptr::from_mut(h).cast() });
-        unsafe { sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], hc) }
+        sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], hc)
     }
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut cur = self.work[part_idx];

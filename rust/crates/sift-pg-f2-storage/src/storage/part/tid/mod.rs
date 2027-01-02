@@ -54,7 +54,7 @@ pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
         core::mem::size_of::<TidHashSlotV2>() as u64
     }
 }
-unsafe fn sift_tid_hash_alloc<'a>(
+fn sift_tid_hash_alloc<'a>(
     nrows: u64,
     ng: u32,
     rpack: bool,

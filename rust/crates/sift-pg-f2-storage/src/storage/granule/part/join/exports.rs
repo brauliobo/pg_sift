@@ -3,7 +3,7 @@ use sift_abi::xid::fxid_older;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
-pub unsafe fn sift_r3_part_write_joined(
+pub fn sift_r3_part_write_joined(
     rel: &sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,

@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_proj_cursor_seek(
 pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
     unsafe { pg_global::result(|| sift_rs_proj_cursor_progressive(&mut *c)) };
 }
-pub(crate) unsafe fn sift_rs_proj_cursor_progressive(cur: &mut ProjCursor) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_proj_cursor_progressive(cur: &mut ProjCursor) -> Result<(), SiftError> {
     unsafe {
         sift_r3_proj_assert_no_arrays_try(cur.spec.cast())?;
         cur.state.progressive = true;

@@ -77,15 +77,13 @@ pub unsafe fn sift_f2d_col_def_type(def: *const CColDef) -> c_int {
     c_int::from(unsafe { (*def).r#type })
 }
 pub fn sift_f2d_ensure_gstate_compat_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
-        if meta.common.format_minor < SIFT_F2_FMT_2_3 || (meta.common.compat_flags & SIFT_F23_GRANULE_STATE) == 0 {
-            sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_GRANULE_STATE)?;
-        }
-        Ok(())
+    let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
+    if meta.common.format_minor < SIFT_F2_FMT_2_3 || (meta.common.compat_flags & SIFT_F23_GRANULE_STATE) == 0 {
+        sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_GRANULE_STATE)?;
     }
+    Ok(())
 }
-pub unsafe fn sift_f2d_meta_read_f2(rel: Option<&HostRel>) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
+pub fn sift_f2d_meta_read_f2(rel: Option<&HostRel>) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
     unsafe {
         let Some(rel) = rel else { return Ok(None) };
         if !(crate::host::bindings().crt.sift_meta_is_f2)(rel.as_ptr()) {

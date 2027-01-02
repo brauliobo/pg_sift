@@ -136,7 +136,7 @@ pub fn sift_f2_time_window_clean_flags(anchor_flags: u16, w: &CF2TimeWin) -> CF2
     clean.ruse[1] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME1) == 0;
     clean
 }
-pub unsafe fn sift_rs_f2_time_window_clean(
+pub fn sift_rs_f2_time_window_clean(
     index: &HostRel,
     e: &CSiftPartitionEntry,
     w: &CF2TimeWin,

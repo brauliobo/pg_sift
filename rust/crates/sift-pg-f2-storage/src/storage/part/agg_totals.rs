@@ -305,7 +305,7 @@ pub fn sift_agg_totals_find<'a>(cols: &'a [AggTotalsCol], leaf: u16) -> Option<&
     cols.binary_search_by_key(&leaf, |c| c.leaf).ok().map(|idx| &cols[idx])
 }
 /// The totals section of the join of `sources`; `None` when they cannot share one.
-pub unsafe fn sift_rs_part_agg_totals_join<'a>(
+pub fn sift_rs_part_agg_totals_join<'a>(
     rel: &'a HostRel,
     sources: &[sift_pg_col::host::types::OpenPart<'_>],
     total_ng: u32,

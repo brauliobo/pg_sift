@@ -1,6 +1,6 @@
 use super::*;
 use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
-pub unsafe fn sift_rs_tid_hash_find<'a>(
+pub fn sift_rs_tid_hash_find<'a>(
     rel: &'a HostRel,
     part: PartViewRef<'_>,
     nrows: u64,
@@ -59,20 +59,19 @@ impl<'a> TidProbe<'a> {
         Self { input, nrows, header, loaded: None }
     }
 
-    pub(crate) unsafe fn visit(
+    pub(crate) fn visit(
         &mut self,
         tid: u64,
         mut matched: impl FnMut(u32, u16),
     ) -> Result<(), sift_host::SiftError> {
         let reader = self.input.reader;
-        let hits =
-            unsafe { sift_rs_tid_hash_find(reader.rel, reader.part.into(), self.nrows, tid, Some(&mut self.header))? };
+        let hits = sift_rs_tid_hash_find(reader.rel, reader.part.into(), self.nrows, tid, Some(&mut self.header))?;
         for h in hits.iter() {
             let g = h.granule_id;
             let gd = &self.input.dir[g as usize];
             let tids = match &mut self.loaded {
                 Some((loaded, tids)) if *loaded == g => tids,
-                slot => &mut slot.insert((g, unsafe { sift_f2d_part_read_tids_try(self.input, g)? })).1,
+                slot => &mut slot.insert((g, sift_f2d_part_read_tids_try(self.input, g)?)).1,
             };
             let row = u64::from(h.row_idx).wrapping_sub(gd.row_base);
             let Some(&found) = tids.get(row as usize) else {
@@ -85,7 +84,7 @@ impl<'a> TidProbe<'a> {
         Ok(())
     }
 }
-pub unsafe fn place_hashed_rows(
+pub fn place_hashed_rows(
     input: sift_pg_col::host::types::GranuleReader<'_>,
     desc: &sift_pg_base::abi::sift_types::CSiftPartDesc,
     want: &[u64],
@@ -98,15 +97,13 @@ pub unsafe fn place_hashed_rows(
             continue;
         }
         sift_pg_base::pg::check_interrupts()?;
-        unsafe {
-            probe.visit(tid, |granule_id, row| {
-                if let Some(slot) = slots.next() {
-                    *slot = sift_pg_table::cd::bridge::CPlaced { tid, part_gen: desc.part_gen, granule_id, row };
-                } else {
-                    overflow = true;
-                }
-            })?;
-        }
+        probe.visit(tid, |granule_id, row| {
+            if let Some(slot) = slots.next() {
+                *slot = sift_pg_table::cd::bridge::CPlaced { tid, part_gen: desc.part_gen, granule_id, row };
+            } else {
+                overflow = true;
+            }
+        })?;
         if overflow {
             break;
         }

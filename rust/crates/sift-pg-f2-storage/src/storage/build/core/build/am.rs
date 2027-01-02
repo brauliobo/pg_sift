@@ -90,7 +90,7 @@ impl Build<'_> {
     }
 }
 
-unsafe fn build_index(
+fn build_index(
     heap: &HostRel,
     index: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
@@ -133,7 +133,7 @@ unsafe fn build_index(
     }
 }
 
-pub unsafe fn sift_f2_ambuild<'a>(
+pub fn sift_f2_ambuild<'a>(
     heap: &'a HostRel,
     index: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
@@ -152,6 +152,6 @@ pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut HostRel) {
     unsafe { pg_global::result(|| sift_r3_bld_ambuildempty_try(&*index)) };
 }
 
-pub unsafe fn sift_f2_forget_file(rel: &HostRel) {
+pub fn sift_f2_forget_file(rel: &HostRel) {
     unsafe { pg_global::result(|| sift_r3_bld_forget_file_try(rel)) };
 }

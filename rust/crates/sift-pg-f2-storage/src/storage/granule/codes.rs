@@ -56,7 +56,7 @@ pub fn sift_rs_granule_dict_code(v: i64, d: &CGranuleDict) -> Result<u32, sift_h
     }
     Ok(v as u32)
 }
-pub(crate) unsafe fn sift_rs_cc_blob_u32(
+pub(crate) fn sift_rs_cc_blob_u32(
     raw: &[u8],
     nvals: u32,
     max_val: u32,

@@ -83,8 +83,7 @@ pub fn pack_write(rel: &HostRel, items: &[PackItem]) -> Result<u32, SiftError> {
     for (i, item) in items.iter().enumerate() {
         let slot = SLOTS_OFF + i * size_of::<CPackedSlot>();
         if item.len() >= size_of::<CPartHeaderData>() {
-            // SAFETY: the relation is open.
-            unsafe { sift_rs_part_publish_caps(Some(rel), item.version, item.fmt21_flags, 0)? };
+            sift_rs_part_publish_caps(Some(rel), item.version, item.fmt21_flags, 0)?;
         }
         end = end.next_multiple_of(8);
         data[slot..slot + 8].copy_from_slice(&item.part_gen.to_le_bytes());

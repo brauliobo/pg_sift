@@ -14,7 +14,7 @@ pub unsafe fn sift_point_dir_open<'a>(
         })
     }
 }
-pub unsafe fn sift_rs_point_dir_open<'a>(
+pub fn sift_rs_point_dir_open<'a>(
     reader: sift_pg_col::host::types::PartReader<'a>,
     cx: Option<&HostMemCtx>,
 ) -> Result<Option<sift_pg_base::pg::PgBox<'a, CPointDir>>, sift_host::SiftError> {

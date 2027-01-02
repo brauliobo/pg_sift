@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_part_try_seal(
+pub fn sift_rs_part_try_seal(
     rel: &HostRel,
     part_id: u32,
     d: &mut CPartDesc,
@@ -219,7 +219,7 @@ unsafe fn open_part_and_gdir<'a>(
     }
 }
 
-pub unsafe fn sift_rs_part_count_visible(
+pub fn sift_rs_part_count_visible(
     rel: &HostRel,
     d_in: &CPartDesc,
     part_id: u32,

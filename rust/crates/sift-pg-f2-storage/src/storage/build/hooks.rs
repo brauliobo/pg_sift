@@ -49,7 +49,7 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
     Ok(crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?.into_raw().cast())
 }
 #[inline]
-pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
+pub fn sift_f2d_cache_room(bytes: u64) -> bool {
     unsafe { (crate::host::bindings().crt.sift_cache_room)(bytes as usize) }
 }
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_f2d_xid_fxid_at;

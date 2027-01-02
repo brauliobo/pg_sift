@@ -144,7 +144,7 @@ const _: () = assert!(core::mem::size_of::<CPointHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CPointCol>() == 32);
 use crate::storage::build::core::StreamWriter;
 #[inline]
-pub unsafe fn sift_r3_saux_meta_minor(rel: &HostRel) -> Result<u32, SiftError> {
+pub fn sift_r3_saux_meta_minor(rel: &HostRel) -> Result<u32, SiftError> {
     let m = unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel)? };
     Ok(u32::from(m))
 }

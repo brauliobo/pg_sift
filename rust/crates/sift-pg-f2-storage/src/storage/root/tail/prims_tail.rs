@@ -11,24 +11,22 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
     rv_out: &mut CSiftTransformRootView,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        let hblk = part.header_blk();
-        let pgen = part.part_gen();
-        if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(rel, hblk, pgen, rv_out)? {
-            *ok_out = true;
-            return Ok(());
-        }
-        let section = crate::f2::storage::part::base::api::sift_r3_part_read_section(
-            sift_pg_col::host::types::PartReader { rel, part: part.open() },
-            sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
-        )?;
-        if let Some(view) = crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(section)? {
-            *rv_out = view;
-            *ok_out = true;
-        }
-        Ok(())
+    *ok_out = false;
+    let hblk = part.header_blk();
+    let pgen = part.part_gen();
+    if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(rel, hblk, pgen, rv_out)? {
+        *ok_out = true;
+        return Ok(());
     }
+    let section = crate::f2::storage::part::base::api::sift_r3_part_read_section(
+        sift_pg_col::host::types::PartReader { rel, part: part.open() },
+        sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
+    )?;
+    if let Some(view) = crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(section)? {
+        *rv_out = view;
+        *ok_out = true;
+    }
+    Ok(())
 }
 pub(crate) use crate::f2::storage::root::maint::pack::rehome_packed_try as sift_f2s3_tail_rehome_packed_try;
 unsafe extern "C" {

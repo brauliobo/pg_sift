@@ -371,10 +371,10 @@ pub unsafe fn sift_rs_range_zone_build(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_range_zone_read(
+pub fn sift_rs_range_zone_read(
     reader: sift_pg_col::host::types::PartReader<'_>,
 ) -> Result<Option<sift_pg_base::pg::PgSlice<'_, CRangeZone>>, sift_host::SiftError> {
-    let Some(bytes) = (unsafe { sift_f2d_part_read_sec_try(reader, SEC_RANGE_ZONES)? }) else { return Ok(None) };
+    let Some(bytes) = sift_f2d_part_read_sec_try(reader, SEC_RANGE_ZONES)? else { return Ok(None) };
     let size = core::mem::size_of::<CRangeZone>();
     if !bytes.len().is_multiple_of(size) {
         return Ok(None);

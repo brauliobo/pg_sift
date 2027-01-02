@@ -251,7 +251,7 @@ impl BuildSegment {
 ///
 /// # Safety
 /// `heap` must be open, and `info` that of an index of it.
-pub unsafe fn sift_r3_f2_build_workers(
+pub fn sift_r3_f2_build_workers(
     heap: &HostRel,
     info: &mut sift_pg_sys::pg::IndexInfo,
 ) -> Result<c_int, SiftError> {

@@ -101,7 +101,7 @@ pub(crate) fn sift_r3_pf_page_get_used(raw: &[u8; BLCKSZ]) -> u32 {
     u16::from_le_bytes([raw[12], raw[13]]).saturating_sub(SIFT_PAGE_DATA_OFFSET as u16) as u32
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
+pub(crate) fn sift_r3_pf_copy_stream_page_try(
     rel: &HostRel,
     writer: &mut PartWriter,
     part_gen: u64,

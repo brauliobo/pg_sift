@@ -53,7 +53,7 @@ impl AdoptReadState<'_> {
             }
         };
         let input = GranuleReader { reader: *reader, dir };
-        let mut tids = unsafe { crate::storage::granule::part::read_tids::sift_r3_part_read_tids(input, gid)? };
+        let mut tids = crate::storage::granule::part::read_tids::sift_r3_part_read_tids(input, gid)?;
         if let Some(state) = self.fold.0
             && let Some(cb) = sift_f2c_fold_vtable().and_then(|v| v.row_tids)
         {

@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_compact_open_input<'a>(
         Ok((open_maint_part(rel, d, part_id)?, owned))
     }
 }
-pub unsafe fn sift_f2d_compact_release_outputs_try(
+pub fn sift_f2d_compact_release_outputs_try(
     rel: &HostRel,
     part_id: u64,
     out: &mut [CSiftPartDesc],
@@ -292,7 +292,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         Ok(())
     }
 }
-pub unsafe fn sift_f2d_compact_release_outputs_quiet(rel: &HostRel, part_id: u64, out: &mut [CSiftPartDesc]) {
+pub fn sift_f2d_compact_release_outputs_quiet(rel: &HostRel, part_id: u64, out: &mut [CSiftPartDesc]) {
     unsafe {
         if sift_f2d_compact_release_outputs_try(rel, part_id, out).is_err() {
             sift_fsm_note_orphans(&(*rel.as_ptr()).locator());
