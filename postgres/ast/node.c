@@ -302,7 +302,7 @@ uint64 sift_ap_scan_order(const CustomScan *p) {
 uint64 sift_ap_struct_size(uint64 id) { return id < lengthof(ap_sizes) ? ap_sizes[id] : 0; }
 SiftStatus sift_ap_lookup_proc_row(Oid fn, uint64 *flags, uint64 *ns, uint64 *is_gs, bool *found, SiftErrBuf *err)
 {
-	CF_TRY(err, {
+	SIFT_LEAF_TRY({
 		HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(fn));
 		Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
 

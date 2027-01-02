@@ -413,7 +413,7 @@ SiftStatus sift_cm_test_flip_refused(void *p0, void *entry, uint64 off, uint64 u
 	PG_TRY();
 	{
 	sift_errctx_push_diagnostic(&errctx, RelationGetRelid((Relation) p0));
-	e = sift_run_in_subxact(test_flip_segment_cb, &ctx, cx, NULL, 0);
+	e = sift_run_in_subxact(sift_test_flip_segment, &ctx, cx, NULL, 0);
 	sift_errctx_pop(&errctx);
 	}
 	PG_FINALLY();

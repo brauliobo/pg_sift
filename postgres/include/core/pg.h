@@ -465,10 +465,10 @@ sift_error_throw(const ErrorData *e)
 	pg_unreachable();
 }
 #include "storage/bufmgr.h"
-extern void *sift_pg_resize_huge(MemoryContext context, void *ptr, Size size);
-extern MemoryContext sift_pg_backend_context(void);
-extern void *sift_pg_relation_cache(Relation rel);
-extern void sift_pg_set_relation_cache(Relation rel, void *cache);
+static inline void *sift_pg_resize_huge(MemoryContext context, void *ptr, Size size) { return ptr != NULL ? repalloc_huge(ptr, size) : MemoryContextAllocHuge(context, size); }
+static inline MemoryContext sift_pg_backend_context(void) { return TopMemoryContext; }
+static inline void *sift_pg_relation_cache(Relation rel) { return rel->rd_amcache; }
+static inline void sift_pg_set_relation_cache(Relation rel, void *cache) { rel->rd_amcache = cache; }
 #ifdef SIFT_TESTING
 #endif
 #endif /* SIFT_CORE_PG_H */

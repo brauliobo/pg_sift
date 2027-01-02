@@ -867,6 +867,6 @@ void sift_test_hold(int64 key) {
 		(DirectFunctionCall1(pg_advisory_lock_int8, Int64GetDatum(key)), DirectFunctionCall1(pg_advisory_unlock_int8, Int64GetDatum(key)));
 }
 SiftStatus sift_test_hold_try(int64 key, SiftErrBuf *err) {
-	CF_TRY(err, sift_test_hold(key));
+	CORE_TRY(err, sift_test_hold(key));
 }
 #endif
