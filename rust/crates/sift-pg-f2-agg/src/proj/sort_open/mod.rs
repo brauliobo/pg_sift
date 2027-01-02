@@ -74,32 +74,25 @@ fn drain_parts_topk(
             -1
         };
         let nbase = s.cv.nbase.max(0) as usize;
+        let serves = sift_pg_base::guard::opt_slice(s.sv.serve, nbase);
+        let base_parts = sift_pg_base::guard::opt_slice(s.cv.base_parts, nbase);
         let mut order: Vec<i32> = Vec::with_capacity(nbase);
         if time_slot >= 0 {
             let mut cands: Vec<DrainPartCandidate> = Vec::with_capacity(nbase);
-            for i in 0..nbase {
-                let srv = (*s.sv.serve.add(i)).serve;
-                if srv != SPS_BASE {
-                    let d = &*s.cv.base_parts.add(i);
-                    let ht = part_has_time(d, time_slot);
+            for (i, (srv, d)) in serves.iter().zip(base_parts).enumerate() {
+                if srv.serve != SPS_BASE {
                     cands.push(DrainPartCandidate {
                         base_idx: i as i32,
-                        has_time: ht,
+                        has_time: part_has_time(d, time_slot),
                         time_min: d.time_min[time_slot as usize],
                         time_max: d.time_max[time_slot as usize],
                     });
                 }
             }
             sort_drain_candidates(&mut cands, q.order[0].desc);
-            for c in cands {
-                order.push(c.base_idx);
-            }
+            order.extend(cands.into_iter().map(|c| c.base_idx));
         } else {
-            for i in 0..nbase {
-                if (*s.sv.serve.add(i)).serve != SPS_BASE {
-                    order.push(i as i32);
-                }
-            }
+            order.extend(serves.iter().enumerate().filter(|(_, s)| s.serve != SPS_BASE).map(|(i, _)| i as i32));
         }
         let part_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj drain".as_ptr(), eb))?;
         if part_cx.is_null() {
@@ -111,7 +104,7 @@ fn drain_parts_topk(
             let links = sift_pg_base::guard::opt_slice(parts_ref.links.cast(), parts_ref.nlinks.max(0) as usize);
             for &i in &order {
                 pg_try(|eb| sift_host_check_interrupts(eb))?;
-                let base_desc = &*s.cv.base_parts.add(i as usize);
+                let base_desc = &base_parts[i as usize];
                 let src_gen = base_desc.part_gen;
                 let matches = sift_proj_links(links, src_gen);
                 let generations = matches.iter().map(|link| link.proj_gen).filter(|&id| id != 0);
@@ -138,7 +131,7 @@ fn drain_parts_topk(
                 }
                 let scan_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
                 let part_res = (|| -> Result<bool, SiftError> {
-                    let srv = *s.sv.serve.add(i as usize);
+                    let srv = serves[i as usize];
                     let (dead, guard) = sift_r3_pg_sort_part_dead_new(
                         &*s.ctx_storage,
                         i,
@@ -189,11 +182,14 @@ fn open_part_streams(
     first_kind: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (src_gen, parts_ref) = ((*s.cv.base_parts.add(i as usize)).part_gen, &*s.sv.parts);
+        let nbase = s.cv.nbase.max(0) as usize;
+        let (base_parts, serves) =
+            (sift_pg_base::guard::opt_slice(s.cv.base_parts, nbase), sift_pg_base::guard::opt_slice(s.sv.serve, nbase));
+        let (src_gen, parts_ref) = (base_parts[i as usize].part_gen, &*s.sv.parts);
         let links = sift_pg_base::guard::opt_slice(parts_ref.links.cast(), parts_ref.nlinks.max(0) as usize);
         let matches = sift_proj_links(links, src_gen);
         let generations = matches.iter().map(|link| link.proj_gen).filter(|&id| id != 0);
-        let srv = *s.sv.serve.add(i as usize);
+        let srv = serves[i as usize];
         let (dead, guard) = sift_r3_pg_sort_part_dead_new(
             &*s.ctx_storage,
             i,
@@ -279,10 +275,12 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
         s.child_bytes = held.saturating_sub(own_held);
         let (mut nproj, parts_ref) = (0u64, &*s.sv.parts);
         let links = sift_pg_base::guard::opt_slice(parts_ref.links.cast(), parts_ref.nlinks.max(0) as usize);
-        for i in 0..s.cv.nbase.max(0) as usize {
-            if (*s.sv.serve.add(i)).serve != SPS_BASE {
-                let gen_id = (*s.cv.base_parts.add(i)).part_gen;
-                nproj += sift_proj_links(links, gen_id).len() as u64;
+        let nbase = s.cv.nbase.max(0) as usize;
+        let serves = sift_pg_base::guard::opt_slice(s.sv.serve, nbase);
+        let base_parts = sift_pg_base::guard::opt_slice(s.cv.base_parts, nbase);
+        for (srv, d) in serves.iter().zip(base_parts) {
+            if srv.serve != SPS_BASE {
+                nproj += sift_proj_links(links, d.part_gen).len() as u64;
             }
         }
         let seek = if let Some(idx) = in_idx {
@@ -383,8 +381,8 @@ fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) ->
         }
         s.streams.reserve_exact(slots as usize);
         s.merge = Some(Merge::new(order, q.limit, slots as usize + 1));
-        for i in 0..s.cv.nbase.max(0) as usize {
-            if (*s.sv.serve.add(i)).serve != SPS_BASE {
+        for (i, srv) in serves.iter().enumerate() {
+            if srv.serve != SPS_BASE {
                 pg_try(|eb| sift_host_check_interrupts(eb))?;
                 if !open_part_streams(s, heap, i as i32, &preds_vec, first_kind)? {
                     return Ok(false);

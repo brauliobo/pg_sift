@@ -541,19 +541,27 @@ fn run_pre_reduce_with_table(
         let mut last_rm_rows = [0u32; 8];
         let rm_dim = f.bind.eb.range_month_dim;
 
+        let nc = f.gran.ncells as usize;
+        let pass_sl = sift_pg_base::guard::opt_slice(f.pass, nc);
+        let month_count_sl = sift_pg_base::guard::opt_slice(f.month_count, nc);
+        let lookup_sl = sift_pg_base::guard::opt_slice(f.lookup, nc);
+        let zero_mask_sl = sift_pg_base::guard::opt_slice(f.null_sub_zero_mask, nc);
+        let acc_ok_sl = sift_pg_base::guard::opt_slice(f.acc_ok, nc);
+        let acc_sl = sift_pg_base::guard::opt_slice(f.acc, nc * naggs);
         let mut processed = 0usize;
         for &c in sel {
-            if !*f.pass.add(c as usize) {
+            let cu = c as usize;
+            if !pass_sl[cu] {
                 continue;
             }
             let grp_p = PreaggCells::new(&f.gran, cd).get(c).header;
             let grp = &*grp_p;
-            let (rows_ptr, cmatch) = if !f.month_count.is_null() {
-                let cm = *f.month_count.add(c as usize);
+            let (rows_ptr, cmatch) = if !month_count_sl.is_empty() {
+                let cm = month_count_sl[cu];
                 if cm == 0 {
                     continue;
                 }
-                (f.month_rows.add((c as usize) * (f.month_stride as usize)) as *const u32, cm)
+                (f.month_rows.add(cu * (f.month_stride as usize)) as *const u32, cm)
             } else if f.use_month_cells {
                 if rm_dim < 0 || ((grp.dim_null_mask >> (rm_dim as u32)) & 1) != 0 {
                     continue;
@@ -595,8 +603,8 @@ fn run_pre_reduce_with_table(
             };
 
             if plan.ldims != 0 {
-                if !f.lookup.is_null() {
-                    first = *f.lookup.add(c as usize);
+                if !lookup_sl.is_empty() {
+                    first = lookup_sl[cu];
                 } else if !lcache.probe_rows(host.ctx, &f.bind, &host.o, cd, grp, plan.ldims, &mut first) {
                     continue;
                 }
@@ -636,7 +644,7 @@ fn run_pre_reduce_with_table(
                     0
                 };
                 let (bu, is_new) = tbl.find_or_insert(&key_buf[..plan.key_words], c, pr, &first, fused_valid);
-                let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
+                let zm = zero_mask_sl.get(cu).copied().unwrap_or(0);
                 let dst = tbl.bucket_accs_mut(bu, is_new);
                 accumulate_cell_direct(
                     host.ctx,
@@ -656,8 +664,8 @@ fn run_pre_reduce_with_table(
                 )
                 .map_err(fold_error)?;
             } else {
-                let acc_slice: &[Acc] = if f.acc.is_null() {
-                    let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
+                let acc_slice: &[Acc] = if acc_sl.is_empty() {
+                    let zm = zero_mask_sl.get(cu).copied().unwrap_or(0);
                     if !two_preagg_cell_accs_with_descs(
                         host.ctx,
                         &host.ctx.pb,
@@ -674,15 +682,14 @@ fn run_pre_reduce_with_table(
                         return Err(fold_error(FoldErr::FloatOverflow));
                     }
                     &acc_buf[..naggs]
-                } else if *f.acc_ok.add(c as usize) {
-                    sift_pg_base::guard::opt_slice(f.acc.add((c as usize) * naggs), naggs)
+                } else if acc_ok_sl[cu] {
+                    &acc_sl[cu * naggs..(cu + 1) * naggs]
                 } else {
                     return Err(fold_error(FoldErr::FloatOverflow));
                 };
 
                 if plan.per_cell_period {
-                    for p in 0..(cmatch as usize) {
-                        let pr = *rows_ptr.add(p);
+                    for &pr in sift_pg_base::guard::opt_slice(rows_ptr, cmatch as usize) {
                         key_buf[wi] = u64::from(pr);
                         tbl.upsert(
                             &key_buf[..plan.key_words],

@@ -401,19 +401,22 @@ fn build_view(
             fv.view.nfiles = total_parts;
             fv.view.n_sample = nsample;
             fv.view.has_l0 = has_l0;
-            for (i, e) in plan_view.partitions().iter().enumerate() {
+            for (dst, e) in
+                sift_pg_base::guard::opt_slice_mut(v_parts, plan.npartitions()).iter_mut().zip(plan_view.partitions())
+            {
                 let timed = meta.timed && partentry_bounds_time0(e);
-                *v_parts.add(i) = CSiftCardPartition {
+                *dst = CSiftCardPartition {
                     rows: e.total_rows.saturating_sub(e.total_dead),
                     lo: if timed { e.time_min[0] } else { i64::MIN },
                     hi: if timed { e.time_max[0] } else { i64::MAX },
                 };
             }
             fv.all_parts = (nchosen as u32) == total_parts && !has_l0;
-            for (s, item) in at.iter().enumerate() {
-                let gd = &*chosen[item.part].dir.add(item.g as usize);
-                *v_samp.add(s) = CSiftSampleGranule {
-                    part_idx: chosen[item.part].pi as u32,
+            for (dst, item) in sift_pg_base::guard::opt_slice_mut(v_samp, at.len()).iter_mut().zip(&at) {
+                let ch = &chosen[item.part];
+                let gd = &sift_pg_base::guard::opt_slice(ch.dir, ch.ng as usize)[item.g as usize];
+                *dst = CSiftSampleGranule {
+                    part_idx: ch.pi as u32,
                     nrows: gd.nrows,
                     pad: 0,
                     weight: item.weight as f32,
@@ -448,8 +451,8 @@ fn build_view(
             fv.view.n_joints = nj;
             fv.view.joints = if nj > 0 { fv.joints.as_ptr().cast() } else { ptr::null() };
             let rep_f = (represented_rows as f64).max(1.0);
-            for (c, &unh) in unheld.iter().enumerate().take(ncols) {
-                let cs = &mut *v_cols.add(c);
+            for (c, (cs, &unh)) in sift_pg_base::guard::opt_slice_mut(v_cols, ncols).iter_mut().zip(&unheld).enumerate()
+            {
                 cs.col = c as u16;
                 cs.total_rows = live;
                 card_fill_col_stats_impl(cs, &msrcs[..nchosen], c as c_int, read_rows, represented_rows, live);

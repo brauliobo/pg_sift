@@ -70,7 +70,6 @@ pub(crate) fn sift_r3_pg_proj_ctx_open_parts(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) sift_r3_pg_proj_ctx_choose_env(c: &crate::proj::ctx_key::CSiftAggProjCtx, cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost, base_order_out: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,) -> Result<c_int, SiftError> => {
-    {
         let h = &*c.h;
         let store = &*h.store;
         let ce = cbs_ext();
@@ -91,7 +90,6 @@ crate::scan::pg_safe_fns! {
             kp.nulls_first = (u32::from(sf) & SIFT_KEY_NULLS_FIRST) != 0;
         }
         Ok(store.ncols)
-    }
     };
 }
 pub(crate) fn sift_r3_pg_proj_rest_stage_and_slabs(
@@ -193,15 +191,12 @@ pub(crate) fn sift_r3_pg_proj_key_meta(
 ) -> Result<CKeyScanMeta, SiftError> {
     let td = td.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut());
     unsafe {
-        let flags = scan_key.sk_flags;
-        let attno = scan_key.sk_attno;
-        let strat = scan_key.sk_strategy;
-        let sub = scan_key.sk_subtype;
-        let coll = scan_key.sk_collation;
+        let (flags, attno, strat, sub, coll) =
+            (scan_key.sk_flags, scan_key.sk_attno, scan_key.sk_strategy, scan_key.sk_subtype, scan_key.sk_collation);
         let ar = call_eb(|eb| f2_attr_info(td, i32::from(attno) - 1, eb).1)?;
         let att = ar.type_id;
         let arr = (flags & SK_SEARCHARRAY) != 0;
-        let leaf = *store.att_first.add(attno as usize);
+        let leaf = sift_pg_base::guard::opt_slice(store.att_first, store.natts.max(0) as usize + 1)[attno as usize];
         let mut arg = if sub != 0 { sub } else { att };
         let mut nitems = 1;
         if arr && (flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) == 0 {
@@ -211,7 +206,12 @@ pub(crate) fn sift_r3_pg_proj_key_meta(
             arg = arr_r.element_type;
             nitems = arr_r.count;
         }
-        let kinds: *const u32 = store.kinds.cast();
+        let ncols = store.ncols.max(0) as usize;
+        let (kinds, scales) = (
+            sift_pg_base::guard::opt_slice(store.kinds.cast::<u32>(), ncols),
+            sift_pg_base::guard::opt_slice(store.scales, ncols),
+        );
+        let lidx = usize::try_from(leaf).ok();
         Ok(CKeyScanMeta {
             att,
             arg,
@@ -220,8 +220,8 @@ pub(crate) fn sift_r3_pg_proj_key_meta(
             strategy: strat,
             collation: coll,
             headerless: store.headerless,
-            leaf_kind: if leaf >= 0 { *kinds.add(leaf as usize) } else { 0 },
-            leaf_scale: if leaf >= 0 { i32::from(*store.scales.add(leaf as usize)) } else { 0 },
+            leaf_kind: lidx.map_or(0, |l| kinds[l]),
+            leaf_scale: lidx.map_or(0, |l| i32::from(scales[l])),
             array_nitems: nitems,
         })
     }
@@ -237,7 +237,6 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
 }
 crate::scan::pg_safe_fns! {
     f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> => {
-    {
         let mut out = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
         if kc == 6 {
             out.s = core::ptr::with_exposed_provenance::<c_char>(d as usize);
@@ -249,7 +248,6 @@ crate::scan::pg_safe_fns! {
         out.s = dr.bytes.cast();
         out.len = dr.length;
         Ok(out)
-    }
     };
 }
 pub(crate) fn sift_r3_pg_proj_key_fill_vals(
@@ -263,7 +261,6 @@ pub(crate) fn sift_r3_pg_proj_key_fill_vals(
     vals: &mut [CSiftProjConst],
     cx: &HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let vals = vals.as_mut_ptr();
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let sk_arg: u64 = sk.sk_argument as u64;
@@ -281,31 +278,30 @@ pub(crate) fn sift_r3_pg_proj_key_fill_vals(
                 };
                 pg_try(|eb| sift_f2as_array_info(&mut ar, eb))?;
                 let cnt = ar.elements.max(0) as usize;
+                let (nl_sl, el_sl) = (sift_pg_base::guard::opt_slice(nl, cnt), sift_pg_base::guard::opt_slice(el, cnt));
                 let mut n = 0usize;
                 let mut good = true;
-                for j in 0..cnt {
+                for (&is_null, &ej) in nl_sl.iter().zip(el_sl) {
                     if !good {
                         break;
                     }
-                    if *nl.add(j) {
+                    if is_null {
                         continue;
                     }
-                    let ej = *el.add(j);
                     if kc == 3 {
                         let mut nr = expr::F2AsNumericBounds { scale, datum: ej, ..Default::default() };
                         pg_try(|eb| sift_f2as_numeric_bounds(&mut nr, eb))?;
                         if !nr.fits {
                             good = false;
                         } else if nr.lower == nr.upper {
-                            let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
-                            c.i = nr.lower;
-                            *vals.add(n) = c;
+                            vals[n] = CSiftProjConst { i: nr.lower, ..sift_pg_base::zero::FromZeros::new_zeroed() };
                             n += 1;
                         }
                     } else if kc == 1 {
-                        let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
-                        c.i = f2as_excl_int_val(arg, ej);
-                        *vals.add(n) = c;
+                        vals[n] = CSiftProjConst {
+                            i: f2as_excl_int_val(arg, ej),
+                            ..sift_pg_base::zero::FromZeros::new_zeroed()
+                        };
                         n += 1;
                     } else if kc == 2 {
                         let v =
@@ -313,13 +309,11 @@ pub(crate) fn sift_r3_pg_proj_key_fill_vals(
                         if v.is_nan() {
                             good = false;
                         } else {
-                            let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
-                            c.f = v;
-                            *vals.add(n) = c;
+                            vals[n] = CSiftProjConst { f: v, ..sift_pg_base::zero::FromZeros::new_zeroed() };
                             n += 1;
                         }
                     } else {
-                        *vals.add(n) = f2as_excl_bytes_val(kc, ej)?;
+                        vals[n] = f2as_excl_bytes_val(kc, ej)?;
                         n += 1;
                     }
                 }
@@ -335,23 +329,20 @@ pub(crate) fn sift_r3_pg_proj_key_fill_vals(
                     out_pred.op = SPO_IN as u8;
                     out_pred.nvals = 0;
                 } else {
-                    (*vals).i = if matches!(st_num, 5 | 2 | 3) { nr.lower } else { nr.upper };
+                    vals[0].i = if matches!(st_num, 5 | 2 | 3) { nr.lower } else { nr.upper };
                 }
                 Ok(true)
             } else if kc == 2 {
                 let v =
                     if arg == FLOAT4OID { f64::from(f32::from_bits(sk_arg as u32)) } else { f64::from_bits(sk_arg) };
-                let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
-                c.f = v;
-                *vals = c;
+                vals[0] = CSiftProjConst { f: v, ..sift_pg_base::zero::FromZeros::new_zeroed() };
                 Ok(true)
             } else if kc == 1 {
-                let mut c = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
-                c.i = f2as_excl_int_val(arg, sk_arg);
-                *vals = c;
+                vals[0] =
+                    CSiftProjConst { i: f2as_excl_int_val(arg, sk_arg), ..sift_pg_base::zero::FromZeros::new_zeroed() };
                 Ok(true)
             } else {
-                *vals = f2as_excl_bytes_val(kc, sk_arg)?;
+                vals[0] = f2as_excl_bytes_val(kc, sk_arg)?;
                 Ok(true)
             }
         })();
@@ -404,13 +395,14 @@ pub(crate) fn probe_first_granule(
 
                 let pr = sift_r3_pg_host_base_build(&host, &mut plan, false)?;
                 {
-                    for p in 0..pr.n.max(0) as usize {
-                        let d = pr.part.add(p);
-                        let dr = &*d;
+                    let pn = pr.n.max(0) as usize;
+                    for (dr, &pid) in sift_pg_base::guard::opt_slice(pr.part, pn)
+                        .iter()
+                        .zip(sift_pg_base::guard::opt_slice(pr.part_id, pn))
+                    {
                         if dr.ngranules > 0 {
                             if desc.is_null() || ((*desc).level == 0 && dr.level > 0) {
-                                desc = d;
-                                part_id = *pr.part_id.add(p);
+                                (desc, part_id) = (ptr::from_ref(dr), pid);
                             }
                             if (*desc).level > 0 {
                                 break;

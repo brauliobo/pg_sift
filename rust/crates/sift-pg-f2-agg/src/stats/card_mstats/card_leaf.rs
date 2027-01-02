@@ -70,11 +70,12 @@ pub(super) fn sample_unheld(
             if matched_cols.is_empty() {
                 continue;
             }
+            let dirs = sift_pg_base::guard::opt_slice(p.dir, p.ng as usize);
             let mut lg = leaf::preaggregate::LazyGranuleOpenDesc::new(
                 s.g,
                 index.as_ptr(),
                 p.part,
-                p.dir.add(s.g as usize).cast(),
+                ptr::from_ref(&dirs[s.g as usize]).cast_mut().cast(),
             );
             sift_pg_base::pg::error::pg_try(|eb| lg.call(eb))?;
             let hdr = lg.arg1;
@@ -240,7 +241,11 @@ fn fold_leaf(
         for pk in parts {
             let opened = card_open_part(index, locator, &pk.d, pk.part_id as u32)?;
             let part = opened.as_ptr();
-            let col = if pk.phys.is_null() { leaf as i32 } else { c_int::from(*pk.phys.add(leaf)) };
+            let col = if pk.phys.is_null() {
+                leaf as i32
+            } else {
+                c_int::from(sift_pg_base::guard::opt_slice(pk.phys, leaf + 1)[leaf])
+            };
             let zs = sift_part_section(part.cast(), SEC_ZONES);
             let (ncols, _) = part_hdr_dims(opened.as_ref().hdr());
             if col < 0
@@ -267,11 +272,11 @@ fn fold_leaf(
                 return Ok(());
             }
             let weight = (pk.rows as f64) / (pk.d.nrows.max(1) as f64);
-            for (g, zg) in zbuf.iter().enumerate() {
+            let gnrows = sift_pg_base::guard::opt_slice(pk.gnrows, pk.ng as usize);
+            for (zg, &nr) in zbuf.iter().zip(gnrows) {
                 if lf.z.len() >= max_granules {
                     break;
                 }
-                let nr = *pk.gnrows.add(g);
                 let cz = card_zone_of(zg);
                 lf.z.push(cz);
                 lf.weights.push(weight);
@@ -333,8 +338,12 @@ crate::scan::pg_safe_fns! {
             fp.rows = ch.rows;
             fp.ng = ch.ng;
             fp.gnrows = alloc_typed_in::<u32>(cx, fp.ng.max(1) as usize, false)?;
-            for g in 0..(fp.ng as usize) {
-                *fp.gnrows.add(g) = (*ch.dir.add(g)).nrows as u32;
+            let ng = fp.ng as usize;
+            for (dst, gd) in sift_pg_base::guard::opt_slice_mut(fp.gnrows, ng)
+                .iter_mut()
+                .zip(sift_pg_base::guard::opt_slice(ch.dir, ng))
+            {
+                *dst = u32::from(gd.nrows);
             }
             if !ch.phys.is_null() {
                 fp.phys = alloc_typed_in::<i16>(cx, ncols.max(1), false)?;
@@ -392,15 +401,17 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
     }
     unsafe {
         let fv = &mut *s.cast_mut().cast::<CF2CardView>();
-        if col >= fv.view.ncols || *fv.col_loaded.add(col as usize) != 0 {
+        let ncols = fv.view.ncols as usize;
+        let col_idx = col as usize;
+        let col_loaded = sift_pg_base::guard::opt_slice_mut(fv.col_loaded, ncols);
+        if col_idx >= ncols || col_loaded[col_idx] != 0 {
             return;
         }
-        let cs = &mut *fv.view.cols.cast_mut().cast::<F2ColCardStats>().add(col as usize);
+        let cs =
+            &mut sift_pg_base::guard::opt_slice_mut(fv.view.cols.cast_mut().cast::<F2ColCardStats>(), ncols)[col_idx];
         if fv.nchosen == 0 && !fv.needs_chosen {
-            let lf = LeafFold::empty();
-            let zf = ZoneFold::default();
-            fill_leaf(cs, &lf, &zf, fv.all_parts, fv.live);
-            *fv.col_loaded.add(col as usize) = 1;
+            fill_leaf(cs, &LeafFold::empty(), &ZoneFold::default(), fv.all_parts, fv.live);
+            col_loaded[col_idx] = 1;
             return;
         }
         pg_global::result(|| {
@@ -439,14 +450,16 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                             && u64::from(n_samp - 1) * u64::from(stride) < lf.z.len() as u64
                         {
                             let cz = alloc_typed_in::<CSiftCardZone>(fv.cx, n_samp as usize, false)?;
-
-                            for (i, &z) in lf.z.iter().step_by(stride as usize).take(n_samp as usize).enumerate() {
-                                *cz.add(i) = z;
+                            for (dst, &z) in sift_pg_base::guard::opt_slice_mut(cz, n_samp as usize)
+                                .iter_mut()
+                                .zip(lf.z.iter().step_by(stride as usize))
+                            {
+                                *dst = z;
                             }
-                            *fv.col_zones.add(col as usize) = cz;
+                            sift_pg_base::guard::opt_slice_mut(fv.col_zones, ncols)[col_idx] = cz;
                         }
                     }
-                    *fv.col_loaded.add(col as usize) = 1;
+                    col_loaded[col_idx] = 1;
                     if fv.has_shm_key && fv.nchosen > 0 {
                         card_shm_update_col_impl(rel, fv, col)?;
                     }

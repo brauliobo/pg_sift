@@ -101,39 +101,43 @@ use crate::proj::host::{
 use crate::source::pred::collation_deterministic;
 crate::scan::pg_safe_fns! {
     serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) -> Result<(), SiftError> => {
-    {
         let b = &c.base;
         let n = b.n.max(0) as usize;
+        let nseg = b.nseg.max(0) as usize;
         s.serve = alloc_typed::<CSiftProjPartServe>(n.max(1), false)?;
         let links = sift_pg_base::guard::opt_slice(s.parts.links.cast(), s.parts.nlinks.max(0) as usize);
+        let (parts, part_segs, seg_pdels, vis_arr, cd_blooms, serves) = (
+            sift_pg_base::guard::opt_slice(b.part, n),
+            sift_pg_base::guard::opt_slice(b.part_seg, n),
+            sift_pg_base::guard::opt_slice(b.seg_pdel, nseg),
+            sift_pg_base::guard::opt_slice(b.vis, n),
+            sift_pg_base::guard::opt_slice(b.cd_bloom, n),
+            sift_pg_base::guard::opt_slice_mut(s.serve, n),
+        );
         s.nserved = 0;
         for i in 0..n {
-            let base_d = b.part.add(i);
-            let gen_id = (*base_d).part_gen;
-            let seg = (*b.part_seg.add(i)) as usize;
-            let px = *b.seg_pdel.add(seg);
+            let base_d = &parts[i];
+            let px = seg_pdels[part_segs[i] as usize];
             let inp = CSiftProjServeIn {
-                base: base_d,
-                link: proj_link_of(links, gen_id).map_or(ptr::null(), |link| ptr::from_ref(link).cast()),
-                vis: *b.vis.add(i),
-                part_has_pend: sift_proj_part_meets_pend(&*base_d.cast(), (!px.is_null()).then(|| &*px.cast())),
-                col_delta_bloom: *b.cd_bloom.add(i),
+                base: ptr::from_ref(base_d),
+                link: proj_link_of(links, base_d.part_gen).map_or(ptr::null(), |link| ptr::from_ref(link).cast()),
+                vis: vis_arr[i],
+                part_has_pend: sift_proj_part_meets_pend(&*ptr::from_ref(base_d).cast(), (!px.is_null()).then(|| &*px.cast())),
+                col_delta_bloom: cd_blooms[i],
                 proj_att_bloom: s.att_bloom,
                 proj_key_bloom: s.key_bloom,
             };
             let srv = sift_proj_serve_part(ptr::from_ref(&inp).cast());
-            *s.serve.add(i) = CSiftProjPartServe { serve: srv.serve, why: srv.why, proj_gen: srv.proj_gen };
+            serves[i] = CSiftProjPartServe { serve: srv.serve, why: srv.why, proj_gen: srv.proj_gen };
             if srv.serve != SPS_BASE {
                 s.nserved += 1;
             }
         }
-    };
-    Ok(())
+        Ok(())
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) sift_r3_rs_proj_ctx_open(ctx: &mut CSiftAggProjCtx, h: &CSiftAggProjHost, flush: bool,) -> Result<bool, SiftError> => {
-    {
         if !sift_r3_pg_proj_ctx_open_parts(ctx, h, flush)? {
             return Ok(false);
         }
@@ -141,7 +145,6 @@ crate::scan::pg_safe_fns! {
         serve_source(ctx, src)?;
         ctx.nsrc = c_int::from(src.nserved > 0);
         Ok(ctx.nsrc > 0)
-    }
     };
 }
 pub extern "C" fn sift_agg_proj_ctx_choose(
@@ -191,30 +194,26 @@ pub extern "C" fn sift_agg_proj_ctx_choose(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) sift_r3_rs_proj_rest_size(ctx: &CSiftAggProjCtx, src: &CSiftAggProjSource,) -> Result<(f64, f64), SiftError> => {
-    {
         let (mut r, mut b) = (0.0f64, 0.0f64);
-        for i in 0..ctx.base.n.max(0) as usize {
-            if (*src.serve.add(i)).serve == SPS_BASE {
-                let pd = &*ctx.base.part.add(i);
+        let n = ctx.base.n.max(0) as usize;
+        for (srv, pd) in sift_pg_base::guard::opt_slice(src.serve, n).iter().zip(sift_pg_base::guard::opt_slice(ctx.base.part, n)) {
+            if srv.serve == SPS_BASE {
                 r += pd.nrows.saturating_sub(pd.ndead) as f64;
                 b += pd.nbytes as f64;
             }
         }
         sift_r3_pg_proj_rest_stage_and_slabs(ctx, &mut r, &mut b)?;
         Ok((r, b))
-    }
     };
 }
 
 crate::scan::pg_safe_fns! {
     pub(crate) sift_r3_rs_proj_part_of(src: &CSiftAggProjSource, gen_id: u64,) -> Result<*const CSiftPartDesc, SiftError> => {
-    {
-        let n = src.parts.nparts.max(0) as usize;
-        if let Some(idx) = proj_part_binary_search(n, gen_id, |i| (*src.parts.parts.add(i)).part_gen) {
-            return Ok(src.parts.parts.add(idx));
+        let parts = sift_pg_base::guard::opt_slice(src.parts.parts, src.parts.nparts.max(0) as usize);
+        if let Some(idx) = proj_part_binary_search(parts.len(), gen_id, |i| parts[i].part_gen) {
+            return Ok(ptr::from_ref(&parts[idx]));
         }
         Err(sift_r3_pg_proj_part_missing_err(sift_pg_base::cstr::c_str(src.name.as_ptr()), gen_id))
-    }
     };
 }
 pub extern "C" fn sift_agg_proj_served_gens(
@@ -338,14 +337,12 @@ pub(crate) fn sift_r3_rs_proj_pred_of_key(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) sift_r3_rs_proj_preds_of_keys(store: &sift_pg_table::types::CSiftF2Store, td: Option<&sift_abi::PgTupleDesc>, keys: &[sift_pg_sys::pg::ScanKeyData], cx: &HostMemCtx,) -> Result<Option<*mut CSiftProjPred>, SiftError> => {
-    {
         let preds = alloc_typed_in::<CSiftProjPred>(cx.as_ptr(), keys.len().max(1), false)?;
-        for (i, sk_i) in keys.iter().enumerate() {
-            if !sift_r3_rs_proj_pred_of_key(store, td, sk_i, &mut *preds.add(i), cx)? {
+        for (sk_i, dst) in keys.iter().zip(sift_pg_base::guard::opt_slice_mut(preds, keys.len())) {
+            if !sift_r3_rs_proj_pred_of_key(store, td, sk_i, dst, cx)? {
                 return Ok(None);
             }
         }
         Ok(Some(preds))
-    }
     };
 }
