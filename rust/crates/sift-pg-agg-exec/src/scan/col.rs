@@ -259,7 +259,12 @@ pub fn sift_agg_col_scan_rel_paths(
                     bq_clauses =
                         crate::abi::pg_leaves::u64_p(b.list_append(bq_clauses as usize as u64, batch as usize as u64)?);
                 }
-                let opfam = sift_rs_col_scan_opfamily_clause(root.as_ptr(), src.ix, clause, relid)?;
+                let opfam = sift_rs_col_scan_opfamily_clause(
+                    Some(root),
+                    PgRef::from_raw(src.ix),
+                    PgRef::from_raw(clause.cast()),
+                    relid,
+                )?;
                 pushed_rinfos =
                     crate::abi::pg_leaves::u64_p(b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?);
                 has_opfamily |= opfam;
