@@ -183,52 +183,23 @@ ap_alloc_collect_cb(Node *n, List **out)
 	return false;
 }
 
-static inline List *
-ap_copy_nonnull_list(List *src, SiftErrBuf *err)
+typedef struct ApChildBuf
 {
-	int			n = 0;
-	List	   *l;
+	Node	   *items[64];
+	int			n;
+} ApChildBuf;
 
-	if (src == NIL || src->type != T_List)
-		return NIL;
-	foreach_ptr(void, p, src)
-	{
-		if (p != NULL)
-			n++;
-	}
-	if (n == 0)
-		return NIL;
-	l = ap_alloc_list_fast(T_List, n, n, err);
-	if (unlikely(l == NULL))
-		return NULL;
-	n = 0;
-	foreach_ptr(void, p, src)
-	{
-		if (p != NULL)
-			l->elements[n++].ptr_value = p;
-	}
-	return l;
-}
-
-static inline List *
-ap_make_nonnull_pair(void *a, void *b, void *c, SiftErrBuf *err)
+static bool
+ap_child_buf_cb(Node *child, void *ctx)
 {
-	int			n = (a != NULL) + (b != NULL) + (c != NULL);
-	List	   *l;
+	ApChildBuf *b = (ApChildBuf *) ctx;
 
-	if (n == 0)
-		return NIL;
-	l = ap_alloc_list_fast(T_List, n, 4, err);
-	if (unlikely(l == NULL))
-		return NULL;
-	n = 0;
-	if (a != NULL)
-		l->elements[n++].ptr_value = a;
-	if (b != NULL)
-		l->elements[n++].ptr_value = b;
-	if (c != NULL)
-		l->elements[n++].ptr_value = c;
-	return l;
+	if (child == NULL)
+		return false;
+	if (b->n >= (int) lengthof(b->items))
+		return true;
+	b->items[b->n++] = child;
+	return false;
 }
 
 extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err);
@@ -236,164 +207,30 @@ SiftStatus
 sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err)
 {
 	SiftStatus	st;
-	List	   *src = NIL;
-	void	   *a = NULL;
-	void	   *b = NULL;
-	void	   *c = NULL;
-	bool		use_list = false;
-	bool		handled = false;
+	ApChildBuf	buf;
+	bool		overflow = false;
 
 	if (node == NULL)
 	{
 		*out = NIL;
 		return SIFT_STATUS_OK;
 	}
-	switch (nodeTag(node))
+	buf.n = 0;
+	if ((!IsA(node, List) || ((List *) node)->type == T_List) &&
+		sift_expr_visit_children(node, true, ap_child_buf_cb, &buf, &overflow) && !overflow)
 	{
-		case T_Var:
-		case T_Const:
-		case T_Param:
-		case T_RangeTblRef:
-		case T_SortGroupClause:
-		case T_CaseTestExpr:
-		case T_CoerceToDomainValue:
-		case T_SetToDefault:
-		case T_CurrentOfExpr:
-		case T_SQLValueFunction:
-		case T_NextValueExpr:
-			*out = NIL;
-			return SIFT_STATUS_OK;
-		case T_List:
-			src = (List *) node;
-			use_list = true;
-			break;
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			src = ((OpExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_FuncExpr:
-			src = ((FuncExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_BoolExpr:
-			src = ((BoolExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_ScalarArrayOpExpr:
-			src = ((ScalarArrayOpExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_CoalesceExpr:
-			src = ((CoalesceExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_MinMaxExpr:
-			src = ((MinMaxExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_RowExpr:
-			src = ((RowExpr *) node)->args;
-			use_list = true;
-			break;
-		case T_GroupingFunc:
-			src = ((GroupingFunc *) node)->args;
-			use_list = true;
-			break;
-		case T_ArrayExpr:
-			src = ((ArrayExpr *) node)->elements;
-			use_list = true;
-			break;
-		case T_TargetEntry:
-			a = ((TargetEntry *) node)->expr;
-			handled = true;
-			break;
-		case T_RelabelType:
-			a = ((RelabelType *) node)->arg;
-			handled = true;
-			break;
-		case T_NullTest:
-			a = ((NullTest *) node)->arg;
-			handled = true;
-			break;
-		case T_BooleanTest:
-			a = ((BooleanTest *) node)->arg;
-			handled = true;
-			break;
-		case T_CoerceViaIO:
-			a = ((CoerceViaIO *) node)->arg;
-			handled = true;
-			break;
-		case T_FieldSelect:
-			a = ((FieldSelect *) node)->arg;
-			handled = true;
-			break;
-		case T_CollateExpr:
-			a = ((CollateExpr *) node)->arg;
-			handled = true;
-			break;
-		case T_CoerceToDomain:
-			a = ((CoerceToDomain *) node)->arg;
-			handled = true;
-			break;
-		case T_PlaceHolderVar:
-			a = ((PlaceHolderVar *) node)->phexpr;
-			handled = true;
-			break;
-		case T_RestrictInfo:
-			a = ((RestrictInfo *) node)->clause;
-			handled = true;
-			break;
-		case T_CaseWhen:
-			a = ((CaseWhen *) node)->expr;
-			b = ((CaseWhen *) node)->result;
-			handled = true;
-			break;
-		case T_SubLink:
-			a = ((SubLink *) node)->testexpr;
-			b = ((SubLink *) node)->subselect;
-			handled = true;
-			break;
-		case T_JoinExpr:
-			a = ((JoinExpr *) node)->larg;
-			b = ((JoinExpr *) node)->rarg;
-			c = ((JoinExpr *) node)->quals;
-			handled = true;
-			break;
-		default:
-			break;
-	}
-	if (use_list)
-	{
-		if (src == NIL)
-		{
-			*out = NIL;
-			return SIFT_STATUS_OK;
-		}
-		if (src->type == T_List)
-		{
-			List	   *l = ap_copy_nonnull_list(src, err);
-
-			if (likely(l != NULL || src->length == 0))
-			{
-				*out = l;
-				return SIFT_STATUS_OK;
-			}
-		}
-	}
-	else if (handled)
-	{
-		if (a == NULL && b == NULL && c == NULL)
+		if (buf.n == 0)
 		{
 			*out = NIL;
 			return SIFT_STATUS_OK;
 		}
 		{
-			List	   *l = ap_make_nonnull_pair(a, b, c, err);
+			List	   *l = ap_alloc_list_fast(T_List, buf.n, buf.n, err);
 
 			if (likely(l != NULL))
 			{
+				for (int i = 0; i < buf.n; i++)
+					l->elements[i].ptr_value = buf.items[i];
 				*out = l;
 				return SIFT_STATUS_OK;
 			}

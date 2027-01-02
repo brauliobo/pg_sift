@@ -61,14 +61,25 @@ sift_ap_deep_mutate(Node *node, bool is_query, int flags, uint32 (*callback) (No
 	return st;
 }
 
-extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
-bool
-sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out)
+static inline bool
+expr_visit_list(List *args, bool flatten_lists, bool (*cb) (Node *, void *), void *ctx)
 {
+	if (!flatten_lists)
+		return cb((Node *) args, ctx);
+	foreach_ptr(Node, item, args)
+	{
+		if (cb(item, ctx))
+			return true;
+	}
+	return false;
+}
+
+bool
+sift_expr_visit_children(Node *node, bool flatten_lists, bool (*cb) (Node *, void *), void *ctx, bool *stopped)
+{
+	List	   *args;
 	Node	   *child;
 
-	if (unlikely(InterruptPending))
-		return false;
 	switch (nodeTag(node))
 	{
 		case T_Var:
@@ -77,70 +88,132 @@ sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool 
 		case T_RangeTblRef:
 		case T_SortGroupClause:
 		case T_CaseTestExpr:
-			*out = false;
+		case T_CoerceToDomainValue:
+		case T_SetToDefault:
+		case T_CurrentOfExpr:
+		case T_SQLValueFunction:
+		case T_NextValueExpr:
+			*stopped = false;
 			return true;
 		case T_List:
-			foreach_ptr(Node, item, (List *) node)
-			{
-				if (cb(item, ctx))
-				{
-					*out = true;
-					return true;
-				}
-			}
-			*out = false;
+			*stopped = expr_visit_list((List *) node, true, cb, ctx);
 			return true;
 		case T_OpExpr:
 		case T_DistinctExpr:
 		case T_NullIfExpr:
-			child = (Node *) ((OpExpr *) node)->args;
+			args = ((OpExpr *) node)->args;
 			break;
 		case T_FuncExpr:
-			child = (Node *) ((FuncExpr *) node)->args;
+			args = ((FuncExpr *) node)->args;
 			break;
 		case T_BoolExpr:
-			child = (Node *) ((BoolExpr *) node)->args;
+			args = ((BoolExpr *) node)->args;
 			break;
 		case T_ScalarArrayOpExpr:
-			child = (Node *) ((ScalarArrayOpExpr *) node)->args;
+			args = ((ScalarArrayOpExpr *) node)->args;
+			break;
+		case T_CoalesceExpr:
+			args = ((CoalesceExpr *) node)->args;
+			break;
+		case T_MinMaxExpr:
+			args = ((MinMaxExpr *) node)->args;
+			break;
+		case T_RowExpr:
+			args = ((RowExpr *) node)->args;
+			break;
+		case T_GroupingFunc:
+			args = ((GroupingFunc *) node)->args;
+			break;
+		case T_ArrayExpr:
+			args = ((ArrayExpr *) node)->elements;
 			break;
 		case T_TargetEntry:
 			child = (Node *) ((TargetEntry *) node)->expr;
-			break;
+			*stopped = cb(child, ctx);
+			return true;
 		case T_RelabelType:
 			child = (Node *) ((RelabelType *) node)->arg;
-			break;
+			*stopped = cb(child, ctx);
+			return true;
 		case T_NullTest:
 			child = (Node *) ((NullTest *) node)->arg;
-			break;
+			*stopped = cb(child, ctx);
+			return true;
 		case T_BooleanTest:
 			child = (Node *) ((BooleanTest *) node)->arg;
-			break;
+			*stopped = cb(child, ctx);
+			return true;
 		case T_CoerceViaIO:
 			child = (Node *) ((CoerceViaIO *) node)->arg;
-			break;
-		case T_CoalesceExpr:
-			child = (Node *) ((CoalesceExpr *) node)->args;
-			break;
+			*stopped = cb(child, ctx);
+			return true;
+		case T_FieldSelect:
+			child = (Node *) ((FieldSelect *) node)->arg;
+			*stopped = cb(child, ctx);
+			return true;
+		case T_CollateExpr:
+			child = (Node *) ((CollateExpr *) node)->arg;
+			*stopped = cb(child, ctx);
+			return true;
+		case T_CoerceToDomain:
+			child = (Node *) ((CoerceToDomain *) node)->arg;
+			*stopped = cb(child, ctx);
+			return true;
+		case T_PlaceHolderVar:
+			child = (Node *) ((PlaceHolderVar *) node)->phexpr;
+			*stopped = cb(child, ctx);
+			return true;
+		case T_RestrictInfo:
+			child = (Node *) ((RestrictInfo *) node)->clause;
+			*stopped = cb(child, ctx);
+			return true;
 		case T_CaseWhen:
-			*out = cb((Node *) ((CaseWhen *) node)->expr, ctx) || cb((Node *) ((CaseWhen *) node)->result, ctx);
+			*stopped = cb((Node *) ((CaseWhen *) node)->expr, ctx) ||
+				cb((Node *) ((CaseWhen *) node)->result, ctx);
 			return true;
 		case T_CaseExpr:
-			*out = cb((Node *) ((CaseExpr *) node)->arg, ctx) || cb((Node *) ((CaseExpr *) node)->args, ctx) ||
+			*stopped = cb((Node *) ((CaseExpr *) node)->arg, ctx) ||
+				expr_visit_list(((CaseExpr *) node)->args, flatten_lists, cb, ctx) ||
 				cb((Node *) ((CaseExpr *) node)->defresult, ctx);
 			return true;
 		case T_FromExpr:
-			*out = cb((Node *) ((FromExpr *) node)->fromlist, ctx) || cb(((FromExpr *) node)->quals, ctx);
+			*stopped = expr_visit_list(((FromExpr *) node)->fromlist, flatten_lists, cb, ctx) ||
+				cb(((FromExpr *) node)->quals, ctx);
 			return true;
 		case T_JoinExpr:
-			*out = cb(((JoinExpr *) node)->larg, ctx) || cb(((JoinExpr *) node)->rarg, ctx) ||
+			*stopped = cb(((JoinExpr *) node)->larg, ctx) ||
+				cb(((JoinExpr *) node)->rarg, ctx) ||
 				cb(((JoinExpr *) node)->quals, ctx);
+			return true;
+		case T_SubLink:
+			*stopped = cb(((SubLink *) node)->testexpr, ctx) ||
+				cb(((SubLink *) node)->subselect, ctx);
+			return true;
+		case T_Aggref:
+			*stopped = expr_visit_list(((Aggref *) node)->aggdirectargs, flatten_lists, cb, ctx) ||
+				expr_visit_list(((Aggref *) node)->args, flatten_lists, cb, ctx) ||
+				expr_visit_list(((Aggref *) node)->aggorder, flatten_lists, cb, ctx) ||
+				expr_visit_list(((Aggref *) node)->aggdistinct, flatten_lists, cb, ctx) ||
+				cb((Node *) ((Aggref *) node)->aggfilter, ctx);
+			return true;
+		case T_WindowFunc:
+			*stopped = expr_visit_list(((WindowFunc *) node)->args, flatten_lists, cb, ctx) ||
+				cb((Node *) ((WindowFunc *) node)->aggfilter, ctx);
 			return true;
 		default:
 			return false;
 	}
-	*out = cb(child, ctx);
+	*stopped = expr_visit_list(args, flatten_lists, cb, ctx);
 	return true;
+}
+
+extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
+bool
+sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out)
+{
+	if (unlikely(InterruptPending))
+		return false;
+	return sift_expr_visit_children(node, false, cb, ctx, out);
 }
 
 static bool
@@ -318,45 +391,16 @@ ap_leader_only_fn_fast(Oid fid, void *ctx pg_attribute_unused())
 	return func_parallel(fid) != PROPARALLEL_SAFE;
 }
 
-static void
-ast_record_fn_prop_tree(const Node *node, uint8 bit, int depth)
+static inline bool
+ast_fn_cache_has(Oid fid, uint8 bit)
 {
-	Oid			fid = InvalidOid;
-	List	   *args = NIL;
+	return fid < FirstNormalObjectId && ast_fn_cache[fid & 255].oid == fid &&
+		(ast_fn_cache[fid & 255].flags & bit) != 0;
+}
 
-	if (node == NULL || depth > 32)
-		return;
-	switch (nodeTag(node))
-	{
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			fid = ((const OpExpr *) node)->opfuncid;
-			args = ((const OpExpr *) node)->args;
-			break;
-		case T_FuncExpr:
-			fid = ((const FuncExpr *) node)->funcid;
-			args = ((const FuncExpr *) node)->args;
-			break;
-		case T_ScalarArrayOpExpr:
-			fid = ((const ScalarArrayOpExpr *) node)->opfuncid;
-			args = ((const ScalarArrayOpExpr *) node)->args;
-			break;
-		case T_BoolExpr:
-			args = ((const BoolExpr *) node)->args;
-			break;
-		case T_RelabelType:
-			ast_record_fn_prop_tree((const Node *) ((const RelabelType *) node)->arg, bit, depth + 1);
-			return;
-		case T_NullTest:
-			ast_record_fn_prop_tree((const Node *) ((const NullTest *) node)->arg, bit, depth + 1);
-			return;
-		case T_TargetEntry:
-			ast_record_fn_prop_tree((const Node *) ((const TargetEntry *) node)->expr, bit, depth + 1);
-			return;
-		default:
-			return;
-	}
+static inline void
+ast_fn_cache_set(Oid fid, uint8 bit)
+{
 	if (fid != InvalidOid && fid < FirstNormalObjectId)
 	{
 		AstFnPropCache *c = &ast_fn_cache[fid & 255];
@@ -368,6 +412,63 @@ ast_record_fn_prop_tree(const Node *node, uint8 bit, int depth)
 		}
 		c->flags |= bit;
 	}
+}
+
+static inline Oid
+ast_fn_node_oid(const Node *node, List **args_out)
+{
+	switch (nodeTag(node))
+	{
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			if (args_out)
+				*args_out = ((const OpExpr *) node)->args;
+			return ((const OpExpr *) node)->opfuncid;
+		case T_FuncExpr:
+			if (args_out)
+				*args_out = ((const FuncExpr *) node)->args;
+			return ((const FuncExpr *) node)->funcid;
+		case T_ScalarArrayOpExpr:
+			if (args_out)
+				*args_out = ((const ScalarArrayOpExpr *) node)->args;
+			return ((const ScalarArrayOpExpr *) node)->opfuncid;
+		default:
+			return InvalidOid;
+	}
+}
+
+static void
+ast_record_fn_prop_tree(const Node *node, uint8 bit, int depth)
+{
+	List	   *args = NIL;
+	Oid			fid;
+
+	if (node == NULL || depth > 32)
+		return;
+	fid = ast_fn_node_oid(node, &args);
+	if (fid != InvalidOid)
+		ast_fn_cache_set(fid, bit);
+	else
+	{
+		switch (nodeTag(node))
+		{
+			case T_BoolExpr:
+				args = ((const BoolExpr *) node)->args;
+				break;
+			case T_RelabelType:
+				ast_record_fn_prop_tree((const Node *) ((const RelabelType *) node)->arg, bit, depth + 1);
+				return;
+			case T_NullTest:
+				ast_record_fn_prop_tree((const Node *) ((const NullTest *) node)->arg, bit, depth + 1);
+				return;
+			case T_TargetEntry:
+				ast_record_fn_prop_tree((const Node *) ((const TargetEntry *) node)->expr, bit, depth + 1);
+				return;
+			default:
+				return;
+		}
+	}
 	foreach_ptr(Node, arg, args)
 		ast_record_fn_prop_tree(arg, bit, depth + 1);
 }
@@ -376,51 +477,40 @@ static bool
 ast_known_fn_prop(const Node *node, uint8 bit, int depth)
 {
 	List	   *args = NIL;
-	Oid			fid = InvalidOid;
+	Oid			fid;
 
 	if (node == NULL)
 		return true;
 	if (depth > 32)
 		return false;
-	switch (nodeTag(node))
-	{
-		case T_Var:
-		case T_Const:
-		case T_Param:
-			return true;
-		case T_RelabelType:
-			return ast_known_fn_prop((const Node *) ((const RelabelType *) node)->arg, bit, depth + 1);
-		case T_NullTest:
-			return ast_known_fn_prop((const Node *) ((const NullTest *) node)->arg, bit, depth + 1);
-		case T_BooleanTest:
-			return ast_known_fn_prop((const Node *) ((const BooleanTest *) node)->arg, bit, depth + 1);
-		case T_TargetEntry:
-			return ast_known_fn_prop((const Node *) ((const TargetEntry *) node)->expr, bit, depth + 1);
-		case T_BoolExpr:
-			args = ((const BoolExpr *) node)->args;
-			break;
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			fid = ((const OpExpr *) node)->opfuncid;
-			args = ((const OpExpr *) node)->args;
-			break;
-		case T_FuncExpr:
-			fid = ((const FuncExpr *) node)->funcid;
-			args = ((const FuncExpr *) node)->args;
-			break;
-		case T_ScalarArrayOpExpr:
-			fid = ((const ScalarArrayOpExpr *) node)->opfuncid;
-			args = ((const ScalarArrayOpExpr *) node)->args;
-			break;
-		default:
-			return false;
-	}
+	fid = ast_fn_node_oid(node, &args);
 	if (fid != InvalidOid)
 	{
-		if (fid >= FirstNormalObjectId || ast_fn_cache[fid & 255].oid != fid ||
-			(ast_fn_cache[fid & 255].flags & bit) == 0)
+		if (!ast_fn_cache_has(fid, bit))
 			return false;
+	}
+	else
+	{
+		switch (nodeTag(node))
+		{
+			case T_Var:
+			case T_Const:
+			case T_Param:
+				return true;
+			case T_RelabelType:
+				return ast_known_fn_prop((const Node *) ((const RelabelType *) node)->arg, bit, depth + 1);
+			case T_NullTest:
+				return ast_known_fn_prop((const Node *) ((const NullTest *) node)->arg, bit, depth + 1);
+			case T_BooleanTest:
+				return ast_known_fn_prop((const Node *) ((const BooleanTest *) node)->arg, bit, depth + 1);
+			case T_TargetEntry:
+				return ast_known_fn_prop((const Node *) ((const TargetEntry *) node)->expr, bit, depth + 1);
+			case T_BoolExpr:
+				args = ((const BoolExpr *) node)->args;
+				break;
+			default:
+				return false;
+		}
 	}
 	foreach_ptr(Node, arg, args)
 	{
@@ -433,10 +523,13 @@ ast_known_fn_prop(const Node *node, uint8 bit, int depth)
 static bool
 ast_single_node_psafe(const Node *node)
 {
-	Oid			fid = InvalidOid;
+	Oid			fid;
 
 	if (node == NULL)
 		return true;
+	fid = ast_fn_node_oid(node, NULL);
+	if (fid != InvalidOid)
+		return ast_fn_cache_has(fid, AST_FN_PSAFE);
 	switch (nodeTag(node))
 	{
 		case T_Var:
@@ -448,59 +541,16 @@ ast_single_node_psafe(const Node *node)
 		case T_TargetEntry:
 		case T_BoolExpr:
 			return true;
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			fid = ((const OpExpr *) node)->opfuncid;
-			break;
-		case T_FuncExpr:
-			fid = ((const FuncExpr *) node)->funcid;
-			break;
-		case T_ScalarArrayOpExpr:
-			fid = ((const ScalarArrayOpExpr *) node)->opfuncid;
-			break;
 		default:
 			return false;
 	}
-	return fid != InvalidOid && fid < FirstNormalObjectId &&
-		ast_fn_cache[fid & 255].oid == fid &&
-		(ast_fn_cache[fid & 255].flags & AST_FN_PSAFE) != 0;
 }
 
 static void
 ast_record_single_node_psafe(const Node *node)
 {
-	Oid			fid = InvalidOid;
-
-	if (node == NULL)
-		return;
-	switch (nodeTag(node))
-	{
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			fid = ((const OpExpr *) node)->opfuncid;
-			break;
-		case T_FuncExpr:
-			fid = ((const FuncExpr *) node)->funcid;
-			break;
-		case T_ScalarArrayOpExpr:
-			fid = ((const ScalarArrayOpExpr *) node)->opfuncid;
-			break;
-		default:
-			return;
-	}
-	if (fid != InvalidOid && fid < FirstNormalObjectId)
-	{
-		AstFnPropCache *c = &ast_fn_cache[fid & 255];
-
-		if (c->oid != fid)
-		{
-			c->oid = fid;
-			c->flags = 0;
-		}
-		c->flags |= AST_FN_PSAFE;
-	}
+	if (node != NULL)
+		ast_fn_cache_set(ast_fn_node_oid(node, NULL), AST_FN_PSAFE);
 }
 
 SiftStatus

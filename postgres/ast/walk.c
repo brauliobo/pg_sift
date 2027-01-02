@@ -588,15 +588,18 @@ ap_deep_walk_guarded(Node *n, ApDeepWalk *w)
 	return hit;
 }
 
-static inline bool
-ap_deep_walk_list(List *args, ApDeepWalk *w, int depth)
+typedef struct ApDeepStep
 {
-	foreach_ptr(Node, item, args)
-	{
-		if (ap_deep_walk_fast(item, w, depth))
-			return true;
-	}
-	return false;
+	ApDeepWalk *w;
+	int			depth;
+} ApDeepStep;
+
+static bool
+ap_deep_walk_child(Node *child, void *ctx)
+{
+	ApDeepStep *s = (ApDeepStep *) ctx;
+
+	return ap_deep_walk_fast(child, s->w, s->depth);
 }
 
 static bool
@@ -604,7 +607,8 @@ ap_deep_walk_fast(Node *n, ApDeepWalk *w, int depth)
 {
 	uint32		ctrl;
 	NodeTag		tag;
-	List	   *args;
+	ApDeepStep	step;
+	bool		stopped = false;
 
 	if (n == NULL || w->st != SIFT_STATUS_OK)
 		return false;
@@ -620,102 +624,11 @@ ap_deep_walk_fast(Node *n, ApDeepWalk *w, int depth)
 		return false;
 	if (unlikely(depth > 64 || InterruptPending))
 		return ap_deep_walk_guarded(n, w);
-	switch (tag)
-	{
-		case T_Var:
-		case T_Const:
-		case T_Param:
-		case T_RangeTblRef:
-		case T_SortGroupClause:
-		case T_CaseTestExpr:
-		case T_CoerceToDomainValue:
-		case T_SetToDefault:
-		case T_CurrentOfExpr:
-		case T_SQLValueFunction:
-		case T_NextValueExpr:
-			return false;
-		case T_TargetEntry:
-			return ap_deep_walk_fast((Node *) ((TargetEntry *) n)->expr, w, depth + 1);
-		case T_RelabelType:
-			return ap_deep_walk_fast((Node *) ((RelabelType *) n)->arg, w, depth + 1);
-		case T_NullTest:
-			return ap_deep_walk_fast((Node *) ((NullTest *) n)->arg, w, depth + 1);
-		case T_BooleanTest:
-			return ap_deep_walk_fast((Node *) ((BooleanTest *) n)->arg, w, depth + 1);
-		case T_CoerceViaIO:
-			return ap_deep_walk_fast((Node *) ((CoerceViaIO *) n)->arg, w, depth + 1);
-		case T_FieldSelect:
-			return ap_deep_walk_fast((Node *) ((FieldSelect *) n)->arg, w, depth + 1);
-		case T_CollateExpr:
-			return ap_deep_walk_fast((Node *) ((CollateExpr *) n)->arg, w, depth + 1);
-		case T_CoerceToDomain:
-			return ap_deep_walk_fast((Node *) ((CoerceToDomain *) n)->arg, w, depth + 1);
-		case T_PlaceHolderVar:
-			return ap_deep_walk_fast((Node *) ((PlaceHolderVar *) n)->phexpr, w, depth + 1);
-		case T_RestrictInfo:
-			return ap_deep_walk_fast((Node *) ((RestrictInfo *) n)->clause, w, depth + 1);
-		case T_List:
-			args = (List *) n;
-			break;
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			args = ((OpExpr *) n)->args;
-			break;
-		case T_FuncExpr:
-			args = ((FuncExpr *) n)->args;
-			break;
-		case T_BoolExpr:
-			args = ((BoolExpr *) n)->args;
-			break;
-		case T_ScalarArrayOpExpr:
-			args = ((ScalarArrayOpExpr *) n)->args;
-			break;
-		case T_CoalesceExpr:
-			args = ((CoalesceExpr *) n)->args;
-			break;
-		case T_MinMaxExpr:
-			args = ((MinMaxExpr *) n)->args;
-			break;
-		case T_RowExpr:
-			args = ((RowExpr *) n)->args;
-			break;
-		case T_GroupingFunc:
-			args = ((GroupingFunc *) n)->args;
-			break;
-		case T_ArrayExpr:
-			args = ((ArrayExpr *) n)->elements;
-			break;
-		case T_Aggref:
-			return ap_deep_walk_list(((Aggref *) n)->aggdirectargs, w, depth + 1) ||
-				ap_deep_walk_list(((Aggref *) n)->args, w, depth + 1) ||
-				ap_deep_walk_list(((Aggref *) n)->aggorder, w, depth + 1) ||
-				ap_deep_walk_list(((Aggref *) n)->aggdistinct, w, depth + 1) ||
-				ap_deep_walk_fast((Node *) ((Aggref *) n)->aggfilter, w, depth + 1);
-		case T_WindowFunc:
-			return ap_deep_walk_list(((WindowFunc *) n)->args, w, depth + 1) ||
-				ap_deep_walk_fast((Node *) ((WindowFunc *) n)->aggfilter, w, depth + 1);
-		case T_FromExpr:
-			return ap_deep_walk_list(((FromExpr *) n)->fromlist, w, depth + 1) ||
-				ap_deep_walk_fast(((FromExpr *) n)->quals, w, depth + 1);
-		case T_JoinExpr:
-			return ap_deep_walk_fast(((JoinExpr *) n)->larg, w, depth + 1) ||
-				ap_deep_walk_fast(((JoinExpr *) n)->rarg, w, depth + 1) ||
-				ap_deep_walk_fast(((JoinExpr *) n)->quals, w, depth + 1);
-		case T_SubLink:
-			return ap_deep_walk_fast(((SubLink *) n)->testexpr, w, depth + 1) ||
-				ap_deep_walk_fast(((SubLink *) n)->subselect, w, depth + 1);
-		case T_CaseWhen:
-			return ap_deep_walk_fast((Node *) ((CaseWhen *) n)->expr, w, depth + 1) ||
-				ap_deep_walk_fast((Node *) ((CaseWhen *) n)->result, w, depth + 1);
-		case T_CaseExpr:
-			return ap_deep_walk_fast((Node *) ((CaseExpr *) n)->arg, w, depth + 1) ||
-				ap_deep_walk_list(((CaseExpr *) n)->args, w, depth + 1) ||
-				ap_deep_walk_fast((Node *) ((CaseExpr *) n)->defresult, w, depth + 1);
-		default:
-			return ap_deep_walk_guarded(n, w);
-	}
-	return ap_deep_walk_list(args, w, depth + 1);
+	step.w = w;
+	step.depth = depth + 1;
+	if (sift_expr_visit_children(n, true, ap_deep_walk_child, &step, &stopped))
+		return stopped;
+	return ap_deep_walk_guarded(n, w);
 }
 
 SiftStatus

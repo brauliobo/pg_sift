@@ -850,4 +850,5 @@ typedef struct ApProcNode
 } ApProcNode;
 extern SiftStatus sift_ap_proc_node(void *state, ApProcNode *out, SiftErrBuf *err);
 #include "postgres/pg_plan_calls.h"
+extern bool sift_expr_visit_children(Node *node, bool flatten_lists, bool (*cb)(Node *, void *), void *ctx, bool *stopped);
 #endif							/* SIFT_HOST_PG_AGG_PLAN_PG_H */

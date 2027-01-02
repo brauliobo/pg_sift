@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "postgres/pg_exec_group.h"
+#include "postgres/pg_plan.h"
 static inline bool sift_par_budget_close(SiftParMemBudget *b, uint32 launched) {
 	bool		ok;
 	SpinLockAcquire(&b->lock);
@@ -58,126 +59,10 @@ typedef struct ChildBuf {
 	int n, cap;
 } ChildBuf;
 static bool collect_child_cb(Node *n, ChildBuf *b) { return n != NULL ? ((b->n < b->cap ? (b->out[b->n] = U(n)) : 0), b->n++, false) : false; }
+static bool collect_child_visit_cb(Node *n, void *ctx) { return collect_child_cb(n, (ChildBuf *) ctx); }
 static bool collect_expr_fields(Node *n, ChildBuf *b) {
-	List *args;
-	switch (nodeTag(n)) {
-		case T_List:
-			args = (List *) n;
-			break;
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			args = ((OpExpr *) n)->args;
-			break;
-		case T_FuncExpr:
-			args = ((FuncExpr *) n)->args;
-			break;
-		case T_BoolExpr:
-			args = ((BoolExpr *) n)->args;
-			break;
-		case T_ScalarArrayOpExpr:
-			args = ((ScalarArrayOpExpr *) n)->args;
-			break;
-		case T_TargetEntry:
-			collect_child_cb((Node *) ((TargetEntry *) n)->expr, b);
-			return true;
-		case T_RelabelType:
-			collect_child_cb((Node *) ((RelabelType *) n)->arg, b);
-			return true;
-		case T_NullTest:
-			collect_child_cb((Node *) ((NullTest *) n)->arg, b);
-			return true;
-		case T_BooleanTest:
-			collect_child_cb((Node *) ((BooleanTest *) n)->arg, b);
-			return true;
-		case T_CoerceViaIO:
-			collect_child_cb((Node *) ((CoerceViaIO *) n)->arg, b);
-			return true;
-		case T_FieldSelect:
-			collect_child_cb((Node *) ((FieldSelect *) n)->arg, b);
-			return true;
-		case T_CollateExpr:
-			collect_child_cb((Node *) ((CollateExpr *) n)->arg, b);
-			return true;
-		case T_CoerceToDomain:
-			collect_child_cb((Node *) ((CoerceToDomain *) n)->arg, b);
-			return true;
-		case T_PlaceHolderVar:
-			collect_child_cb((Node *) ((PlaceHolderVar *) n)->phexpr, b);
-			return true;
-		case T_CoalesceExpr:
-			args = ((CoalesceExpr *) n)->args;
-			break;
-		case T_MinMaxExpr:
-			args = ((MinMaxExpr *) n)->args;
-			break;
-		case T_RowExpr:
-			args = ((RowExpr *) n)->args;
-			break;
-		case T_GroupingFunc:
-			args = ((GroupingFunc *) n)->args;
-			break;
-		case T_ArrayExpr:
-			args = ((ArrayExpr *) n)->elements;
-			break;
-		case T_CaseWhen:
-			collect_child_cb((Node *) ((CaseWhen *) n)->expr, b);
-			collect_child_cb((Node *) ((CaseWhen *) n)->result, b);
-			return true;
-		case T_CaseExpr:
-			collect_child_cb((Node *) ((CaseExpr *) n)->arg, b);
-			foreach_ptr(Node, child, ((CaseExpr *) n)->args)
-				collect_child_cb(child, b);
-			collect_child_cb((Node *) ((CaseExpr *) n)->defresult, b);
-			return true;
-		case T_FromExpr:
-			foreach_ptr(Node, child, ((FromExpr *) n)->fromlist)
-				collect_child_cb(child, b);
-			collect_child_cb((Node *) ((FromExpr *) n)->quals, b);
-			return true;
-		case T_JoinExpr:
-			collect_child_cb((Node *) ((JoinExpr *) n)->larg, b);
-			collect_child_cb((Node *) ((JoinExpr *) n)->rarg, b);
-			collect_child_cb((Node *) ((JoinExpr *) n)->quals, b);
-			return true;
-		case T_SubLink:
-			collect_child_cb((Node *) ((SubLink *) n)->testexpr, b);
-			collect_child_cb((Node *) ((SubLink *) n)->subselect, b);
-			return true;
-		case T_Aggref:
-			foreach_ptr(Node, child, ((Aggref *) n)->aggdirectargs)
-				collect_child_cb(child, b);
-			foreach_ptr(Node, child, ((Aggref *) n)->args)
-				collect_child_cb(child, b);
-			foreach_ptr(Node, child, ((Aggref *) n)->aggorder)
-				collect_child_cb(child, b);
-			foreach_ptr(Node, child, ((Aggref *) n)->aggdistinct)
-				collect_child_cb(child, b);
-			collect_child_cb((Node *) ((Aggref *) n)->aggfilter, b);
-			return true;
-		case T_WindowFunc:
-			foreach_ptr(Node, child, ((WindowFunc *) n)->args)
-				collect_child_cb(child, b);
-			collect_child_cb((Node *) ((WindowFunc *) n)->aggfilter, b);
-			return true;
-		case T_RestrictInfo:
-			collect_child_cb((Node *) ((RestrictInfo *) n)->clause, b);
-			return true;
-		case T_RangeTblRef:
-		case T_SortGroupClause:
-		case T_CaseTestExpr:
-		case T_CoerceToDomainValue:
-		case T_SetToDefault:
-		case T_CurrentOfExpr:
-		case T_SQLValueFunction:
-		case T_NextValueExpr:
-			return true;
-		default:
-			return false;
-	}
-	foreach_ptr(Node, child, args)
-		collect_child_cb(child, b);
-	return true;
+	bool stopped = false;
+	return sift_expr_visit_children(n, true, collect_child_visit_cb, b, &stopped);
 }
 static bool
 collect_rte_fields(RangeTblEntry *rte, int flags, ChildBuf *b)

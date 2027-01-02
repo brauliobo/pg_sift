@@ -404,103 +404,13 @@ AP_PG_CALL(sift_ap_ast_adjust_appendrel,
 		   (Node * n, void *other, void *parent, void *child, void **out, SiftErrBuf *err),
 		   *out = (void *) adjust_appendrel_attrs_multilevel((PlannerInfo *) other, n, (RelOptInfo *) parent,
 															 (RelOptInfo *) child))
+static bool ap_mut_visit_cb(Node *child, void *ctx) {
+	ap_mut_buf_cb(child, (ApTreeBuf *) ctx);
+	return false;
+}
 static bool ap_mut_fields(Node *node, ApTreeBuf *tb) {
-	Node *child;
-	switch (nodeTag(node)) {
-		case T_List:
-			foreach_ptr(Node, item, (List *) node)
-				ap_mut_buf_cb(item, tb);
-			return true;
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			child = (Node *) ((OpExpr *) node)->args;
-			break;
-		case T_FuncExpr:
-			child = (Node *) ((FuncExpr *) node)->args;
-			break;
-		case T_BoolExpr:
-			child = (Node *) ((BoolExpr *) node)->args;
-			break;
-		case T_ScalarArrayOpExpr:
-			child = (Node *) ((ScalarArrayOpExpr *) node)->args;
-			break;
-		case T_TargetEntry:
-			child = (Node *) ((TargetEntry *) node)->expr;
-			break;
-		case T_RelabelType:
-			child = (Node *) ((RelabelType *) node)->arg;
-			break;
-		case T_NullTest:
-			child = (Node *) ((NullTest *) node)->arg;
-			break;
-		case T_BooleanTest:
-			child = (Node *) ((BooleanTest *) node)->arg;
-			break;
-		case T_CoerceViaIO:
-			child = (Node *) ((CoerceViaIO *) node)->arg;
-			break;
-		case T_FieldSelect:
-			child = (Node *) ((FieldSelect *) node)->arg;
-			break;
-		case T_CollateExpr:
-			child = (Node *) ((CollateExpr *) node)->arg;
-			break;
-		case T_CoerceToDomain:
-			child = (Node *) ((CoerceToDomain *) node)->arg;
-			break;
-		case T_PlaceHolderVar:
-			child = (Node *) ((PlaceHolderVar *) node)->phexpr;
-			break;
-		case T_CoalesceExpr:
-			child = (Node *) ((CoalesceExpr *) node)->args;
-			break;
-		case T_MinMaxExpr:
-			child = (Node *) ((MinMaxExpr *) node)->args;
-			break;
-		case T_RowExpr:
-			child = (Node *) ((RowExpr *) node)->args;
-			break;
-		case T_GroupingFunc:
-			child = (Node *) ((GroupingFunc *) node)->args;
-			break;
-		case T_ArrayExpr:
-			child = (Node *) ((ArrayExpr *) node)->elements;
-			break;
-		case T_CaseWhen:
-			ap_mut_buf_cb((Node *) ((CaseWhen *) node)->expr, tb);
-			ap_mut_buf_cb((Node *) ((CaseWhen *) node)->result, tb);
-			return true;
-		case T_CaseExpr:
-			ap_mut_buf_cb((Node *) ((CaseExpr *) node)->arg, tb);
-			ap_mut_buf_cb((Node *) ((CaseExpr *) node)->args, tb);
-			ap_mut_buf_cb((Node *) ((CaseExpr *) node)->defresult, tb);
-			return true;
-		case T_FromExpr:
-			ap_mut_buf_cb((Node *) ((FromExpr *) node)->fromlist, tb);
-			ap_mut_buf_cb((Node *) ((FromExpr *) node)->quals, tb);
-			return true;
-		case T_JoinExpr:
-			ap_mut_buf_cb((Node *) ((JoinExpr *) node)->larg, tb);
-			ap_mut_buf_cb((Node *) ((JoinExpr *) node)->rarg, tb);
-			ap_mut_buf_cb((Node *) ((JoinExpr *) node)->quals, tb);
-			return true;
-		case T_SubLink:
-			ap_mut_buf_cb((Node *) ((SubLink *) node)->testexpr, tb);
-			ap_mut_buf_cb((Node *) ((SubLink *) node)->subselect, tb);
-			return true;
-		case T_Var:
-		case T_Const:
-		case T_Param:
-		case T_RangeTblRef:
-		case T_SortGroupClause:
-		case T_CaseTestExpr:
-			return true;
-		default:
-			return false;
-	}
-	ap_mut_buf_cb(child, tb);
-	return true;
+	bool stopped = false;
+	return sift_expr_visit_children(node, false, ap_mut_visit_cb, tb, &stopped);
 }
 SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err) {
 	ApTreeBuf tb = {buffer, 0, capacity, apply};
