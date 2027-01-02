@@ -83,45 +83,40 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     let _ = test_ops_of(relid, is_table)?;
     let out = &mut *out;
     out.has_ops = true;
-    out.sorted_by = sift_rs_f1_ord_sorted_by(
-        relid,
-        is_table,
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&raw const att) },
-        1,
-    );
-    out.lead_att = if is_table { -1 } else { sift_rs_f1_ord_lead_att(relid, false) };
-    let rkl = unsafe {
-        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p3: c"k".as_ptr().cast_mut(), b1: true).try_run()?
-    };
-    out.key_leaf = sift_rs_f1_jb_key_leaf(relid, is_table, att, unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(rkl.p2.cast())
-    });
-    out.has_unnest = true;
-    out.has_cube = sift_rs_f1_pa_keeps_cubes(relid, is_table);
-    if out.has_cube {
-        out.has_cube = crate::engine::cube_abi::with_f1_rel(relid, is_table, |rel| {
-            let pa = crate::engine::pg::cube::preagg_info(rel, is_table)?;
-            let mut found = false;
-            let (mut dim, mut meas) = (-1, -1);
-            for d in 0..pa.ndims as usize {
-                if pa.aggs && !found && !pa.dim[d].ktab && pa.dim[d].nmeas > 0 {
-                    dim = pa.dim[d].leaf;
-                    meas = pa.dim[d].meas[0];
-                    found = true;
+    unsafe {
+        out.sorted_by =
+            sift_rs_f1_ord_sorted_by(relid, is_table, sift_pg_base::pg::borrow::PgRef::from_raw(&raw const att), 1);
+        out.lead_att = if is_table { -1 } else { sift_rs_f1_ord_lead_att(relid, false) };
+        let rkl = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p3: c"k".as_ptr().cast_mut(), b1: true)
+            .try_run()?;
+        out.key_leaf =
+            sift_rs_f1_jb_key_leaf(relid, is_table, att, sift_pg_base::pg::borrow::PgRef::from_raw(rkl.p2.cast()));
+        out.has_unnest = true;
+        out.has_cube = sift_rs_f1_pa_keeps_cubes(relid, is_table);
+        if out.has_cube {
+            out.has_cube = crate::engine::cube_abi::with_f1_rel(relid, is_table, |rel| {
+                let pa = crate::engine::pg::cube::preagg_info(rel, is_table)?;
+                let mut found = false;
+                let (mut dim, mut meas) = (-1, -1);
+                for d in 0..pa.ndims as usize {
+                    if pa.aggs && !found && !pa.dim[d].ktab && pa.dim[d].nmeas > 0 {
+                        dim = pa.dim[d].leaf;
+                        meas = pa.dim[d].meas[0];
+                        found = true;
+                    }
                 }
-            }
-            if found {
-                let rlay = unsafe {
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table)
-                        .try_run()?
-                };
-                let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
-                let leaves = unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) };
-                out.cube_dim = leaves[dim as usize].attno;
-                out.cube_meas = leaves[meas as usize].attno;
-            }
-            Ok(found)
-        })?;
+                if found {
+                    let rlay =
+                        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table)
+                            .try_run()?;
+                    let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
+                    let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
+                    out.cube_dim = leaves[dim as usize].attno;
+                    out.cube_meas = leaves[meas as usize].attno;
+                }
+                Ok(found)
+            })?;
+        }
     }
     Ok(())
 }

@@ -48,12 +48,16 @@ pub(crate) struct SiftDependScanC {
 }
 pub(crate) fn quote_ident(s: &CStr) -> Result<&str, SiftError> {
     let mut r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: s.as_ptr().cast_mut());
-    unsafe { r.try_call()? };
-    Ok(unsafe { sift_pg_base::guard::cstr_or_empty(r.p1.cast()) })
+    unsafe {
+        r.try_call()?;
+        Ok(sift_pg_base::guard::cstr_or_empty(r.p1.cast()))
+    }
 }
 pub(crate) fn opt_connect(rel: &HostRel) -> Result<&CStr, SiftError> {
-    let r = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.as_ptr()).try_run()? };
-    Ok(if r.p1.is_null() { c"" } else { unsafe { CStr::from_ptr(r.p1.cast()) } })
+    unsafe {
+        let r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.as_ptr()).try_run()?;
+        Ok(if r.p1.is_null() { c"" } else { CStr::from_ptr(r.p1.cast()) })
+    }
 }
 pub(crate) fn conn_rel_info(index: Option<&HostRel>) -> Result<ParallelBuild, SiftError> {
     let p0 = index.map_or(ptr::null_mut(), HostRel::as_ptr);
@@ -287,11 +291,12 @@ pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError
 }
 fn vec_to_oid_list(oids: &[u32]) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
     let mut lst: *mut c_void = ptr::null_mut();
-    for &o in oids {
-        let r = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(lst.cast(), o)) }?;
-        lst = r.cast();
+    unsafe {
+        for &o in oids {
+            lst = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(lst.cast(), o))?.cast();
+        }
+        Ok(sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast()))
     }
-    Ok(unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast()) })
 }
 pub extern "C" fn sift_conn_children(parent_index: u32) -> *mut sift_abi::PgList {
     let mut out = ptr::null_mut();
@@ -393,11 +398,13 @@ pub fn conn_text_impl(s: &SiftConnSpecC) -> Result<String, SiftError> {
     Ok(text)
 }
 pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
-    let ril = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: table.as_ptr()).try_run()? };
     let mut found = false;
-    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) } {
-        let idx = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
-        found |= rel_meta_info(&idx)?.is_col_index;
+    unsafe {
+        let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: table.as_ptr()).try_run()?;
+        for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
+            let idx = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
+            found |= rel_meta_info(&idx)?.is_col_index;
+        }
     }
     Ok(found)
 }

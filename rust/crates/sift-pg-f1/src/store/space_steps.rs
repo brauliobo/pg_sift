@@ -45,54 +45,56 @@ impl Step<'_> {
         Ok(r.b0)
     }
     fn execute(&mut self, rel: &HostRel, wt: &HostWriteTarget) -> Result<(), SiftError> {
-        match self {
-            Self::Move { entry, release, limit, budget, recut, result } => {
-                let Some((fresh, written)) = sift_rs_f1_store_relocate(rel, wt, entry, release, *limit, *budget)?
-                else {
-                    return Ok(());
-                };
-                **result = (written, fresh.header_blk);
-                let ops = sift_mops_of(rel).map_or(ptr::null_mut::<core::ffi::c_void>(), |ops| ops.as_ptr().cast());
-                if !ops.is_null() {
-                    let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops, p1: rel.as_ptr());
-                    ra.u0 = entry.generation;
-                    ra.u1 = fresh.generation;
-                    ra.u2 = *recut;
-                    unsafe { ra.try_call()? };
+        unsafe {
+            match self {
+                Self::Move { entry, release, limit, budget, recut, result } => {
+                    let Some((fresh, written)) = sift_rs_f1_store_relocate(rel, wt, entry, release, *limit, *budget)?
+                    else {
+                        return Ok(());
+                    };
+                    **result = (written, fresh.header_blk);
+                    let ops = sift_mops_of(rel).map_or(ptr::null_mut::<core::ffi::c_void>(), |ops| ops.as_ptr().cast());
+                    if !ops.is_null() {
+                        let mut ra = pg_leaf!(StoreColumn; n0: 18, n1: 0, p0: ops, p1: rel.as_ptr());
+                        ra.u0 = entry.generation;
+                        ra.u1 = fresh.generation;
+                        ra.u2 = *recut;
+                        ra.try_call()?;
+                    }
+                    publish(wt, entry, &fresh, release, 0, 0, 0)?;
+                    if !ops.is_null() {
+                        pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops, p1: rel.as_ptr()).try_run()?;
+                    }
+                    log_space_step(rel, c"relocated", GetCurrentTimestamp(), entry, &fresh);
                 }
-                publish(wt, entry, &fresh, release, 0, 0, 0)?;
-                if !ops.is_null() {
-                    unsafe { pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops, p1: rel.as_ptr()).try_run()? };
+                Self::Shift { entry, budget, written } => {
+                    let start = GetCurrentTimestamp();
+                    let Some(shift) = sift_rs_f1_store_shift(rel, wt, entry, *budget)? else { return Ok(()) };
+                    **written = shift.written;
+                    publish(wt, entry, &shift.fresh, &shift.release, 1, 0, 0)?;
+                    log_space_step(rel, c"shifted", start, entry, &shift.fresh);
                 }
-                log_space_step(rel, c"relocated", GetCurrentTimestamp(), entry, &fresh);
-            }
-            Self::Shift { entry, budget, written } => {
-                let start = GetCurrentTimestamp();
-                let Some(shift) = sift_rs_f1_store_shift(rel, wt, entry, *budget)? else { return Ok(()) };
-                **written = shift.written;
-                publish(wt, entry, &shift.fresh, &shift.release, 1, 0, 0)?;
-                log_space_step(rel, c"shifted", start, entry, &shift.fresh);
-            }
-            Self::Shrink { entry, keep, budget, written } => {
-                let start = GetCurrentTimestamp();
-                let Some(shift) = sift_rs_f1_store_shrink(rel, wt, entry, *keep, *budget)? else { return Ok(()) };
-                **written = shift.written;
-                let mut tp = pg_leaf!(InspectRuntime; n0: 6, i0: 5);
-                unsafe { tp.read() };
-                publish(wt, entry, &shift.fresh, &shift.release, 1, *keep, SIFT_CHAIN_BELOW_FALLBACK)?;
-                tp.i0 = 6;
-                unsafe { tp.read() };
-                log_space_step(rel, c"shrunk", start, entry, &shift.fresh);
-            }
-            Self::Chain(sc) => {
-                let chg = CSiftDirChange {
-                    chain_below: sc.keep,
-                    chain_below_mode: SIFT_CHAIN_BELOW_DEFER,
-                    chain_deferred: Some(core::ptr::NonNull::from(&mut sc.deferred)),
-                    extra: INVALID_BUFFER,
-                    ..CSiftDirChange::default()
-                };
-                publish_change(wt, &chg)?;
+                Self::Shrink { entry, keep, budget, written } => {
+                    let start = GetCurrentTimestamp();
+                    let Some(shift) = sift_rs_f1_store_shrink(rel, wt, entry, *keep, *budget)? else { return Ok(()) };
+                    **written = shift.written;
+                    let mut tp = pg_leaf!(InspectRuntime; n0: 6, i0: 5);
+                    tp.read();
+                    publish(wt, entry, &shift.fresh, &shift.release, 1, *keep, SIFT_CHAIN_BELOW_FALLBACK)?;
+                    tp.i0 = 6;
+                    tp.read();
+                    log_space_step(rel, c"shrunk", start, entry, &shift.fresh);
+                }
+                Self::Chain(sc) => {
+                    let chg = CSiftDirChange {
+                        chain_below: sc.keep,
+                        chain_below_mode: SIFT_CHAIN_BELOW_DEFER,
+                        chain_deferred: Some(core::ptr::NonNull::from(&mut sc.deferred)),
+                        extra: INVALID_BUFFER,
+                        ..CSiftDirChange::default()
+                    };
+                    publish_change(wt, &chg)?;
+                }
             }
         }
         Ok(())

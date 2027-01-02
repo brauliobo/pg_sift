@@ -192,33 +192,38 @@ impl MergeOutRs<'_> {
 }
 impl UnitWriters for MergeOutRs<'_> {
     fn next_writer(&mut self, open: bool) -> Result<&mut ColSegWriter, SiftError> {
-        #[cfg(feature = "testing")]
         unsafe {
+            #[cfg(feature = "testing")]
             crate::leaf::pg::test_inval(self.index.as_ptr().cast())?;
-        }
-        if let Some(mut wp) = self.w {
-            let wr = unsafe { wp.as_mut() };
-            let wb = sift_colw_bytes(wr);
-            let nneu = self.neu.len() as i32;
-            let cut_by_parts = nneu + 1 < self.parts
-                && sift_colk_cut_near(wb, self.units_left / ((self.parts - nneu) as u64), SIFT_SLICE_SLACK_PCT, open);
-            let cut_by_bud =
-                self.by_budget && maint_out_full(wr, self.budget, self.held, self.rows_done, self.live_rows, open);
-            if cut_by_parts || cut_by_bud {
-                self.units_left = self.units_left.saturating_sub(wb);
-                self.rows_done += sift_colw_rows(wr);
-                self.finish()?;
-                #[cfg(feature = "testing")]
-                if crate::maint::sift_test_col_merge_panic.load(Ordering::Relaxed) {
-                    unsafe { crate::leaf::pg::merge_panic()? };
+            if let Some(mut wp) = self.w {
+                let wr = wp.as_mut();
+                let wb = sift_colw_bytes(wr);
+                let nneu = self.neu.len() as i32;
+                let cut_by_parts = nneu + 1 < self.parts
+                    && sift_colk_cut_near(
+                        wb,
+                        self.units_left / ((self.parts - nneu) as u64),
+                        SIFT_SLICE_SLACK_PCT,
+                        open,
+                    );
+                let cut_by_bud =
+                    self.by_budget && maint_out_full(wr, self.budget, self.held, self.rows_done, self.live_rows, open);
+                if cut_by_parts || cut_by_bud {
+                    self.units_left = self.units_left.saturating_sub(wb);
+                    self.rows_done += sift_colw_rows(wr);
+                    self.finish()?;
+                    #[cfg(feature = "testing")]
+                    if crate::maint::sift_test_col_merge_panic.load(Ordering::Relaxed) {
+                        crate::leaf::pg::merge_panic()?;
+                    }
                 }
             }
+            if self.w.is_none() {
+                self.begin()?;
+            }
+            // SAFETY: the writer lives in the context of this partition.
+            self.w.map(|mut w| w.as_mut()).ok_or_else(|| SiftError::invariant("no segment writer"))
         }
-        if self.w.is_none() {
-            self.begin()?;
-        }
-        // SAFETY: the writer lives in the context of this partition.
-        self.w.map(|mut w| unsafe { w.as_mut() }).ok_or_else(|| SiftError::invariant("no segment writer"))
     }
 }
 pub(crate) struct TidMergeRs<'a, 'b> {

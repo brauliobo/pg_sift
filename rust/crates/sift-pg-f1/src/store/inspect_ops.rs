@@ -168,18 +168,18 @@ pub extern "C" fn sift_rs_f1_pg_cb(
 ) -> i64 {
     let raw = |p: Option<PgRef<'_, c_void>>| p.map_or(ptr::null_mut(), PgRef::as_ptr);
     let (p0, p1, p2) = (raw(p0), raw(p1), raw(p2));
-    if id < 4 {
-        unsafe { crate::store::space_steps::space_step_cb_dispatch(&*p0.cast(), &*p1.cast(), &mut *p2.cast()) };
-        return 0;
-    }
-    let rel_ctx = match id {
-        4 | 5 | 9 | 10 => unsafe { (*(p0.cast::<InspectRelation<'_>>())).rel.as_ptr() },
-        6 | 7 => p1.cast(),
-        8 => unsafe { (*(p1.cast::<InspectRelation<'_>>())).rel.as_ptr() },
-        11 | 12 | 13 => p0.cast(),
-        _ => ptr::null_mut(),
-    };
     unsafe {
+        if id < 4 {
+            crate::store::space_steps::space_step_cb_dispatch(&*p0.cast(), &*p1.cast(), &mut *p2.cast());
+            return 0;
+        }
+        let rel_ctx = match id {
+            4 | 5 | 9 | 10 => (*(p0.cast::<InspectRelation<'_>>())).rel.as_ptr(),
+            6 | 7 => p1.cast(),
+            8 => (*(p1.cast::<InspectRelation<'_>>())).rel.as_ptr(),
+            11 | 12 | 13 => p0.cast(),
+            _ => ptr::null_mut(),
+        };
         pg_result_out(rel_ctx, 0i64, |ret| match id {
             4 => insp_space_dir_rs(&*p0.cast(), &mut *p1.cast()),
             5 => insp_space_tbl_rs(&*p0.cast(), &mut *p1.cast()),

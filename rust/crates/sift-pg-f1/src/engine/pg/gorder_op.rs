@@ -433,59 +433,54 @@ pub(crate) fn finish_order(
     let spec_keys = &*spec.keys;
     let k0 = &spec_keys[spec.topk_item[0].pos as usize];
     let mut head: Option<HeldSink<'_>> = None;
-    if totals.is_none() && star.is_none() && next_chunk.is_none() {
-        if !filtered
-            && spec.keys.count() == 1
-            && k0.jleaf == 0
-            && int_key_type(k0.typid)
-            && spec.nderive == 0
-            && spec.vqual.is_null()
-            && spec.topk > 0
-            && spec.topk <= SIFT_CRUN_HEAD_MAX
-        {
-            let rlay = unsafe {
-                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host.as_ptr(), b0: is_table).try_run()?
-            };
-            let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-            if let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, k0.attno, false) {
-                let sink = head.insert(HeldSink::new(HeadSink {
-                    rows: NonNull::from(emit.rows),
-                    stats: { crate::engine::stored::ScanStats::new(&mut *stats) },
-                    leaf,
-                    desc: sort_desc(&spec.topk_item[0])?,
-                    want: spec.topk,
-                }));
-                scan.cube = ptr::from_mut(sink.handle()).cast_const().cast();
+    unsafe {
+        if totals.is_none() && star.is_none() && next_chunk.is_none() {
+            if !filtered
+                && spec.keys.count() == 1
+                && k0.jleaf == 0
+                && int_key_type(k0.typid)
+                && spec.nderive == 0
+                && spec.vqual.is_null()
+                && spec.topk > 0
+                && spec.topk <= SIFT_CRUN_HEAD_MAX
+            {
+                let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host.as_ptr(), b0: is_table)
+                    .try_run()?;
+                let lay = rlay.p3.cast::<SiftSrcLayoutC>();
+                if let Some((leaf, _)) = indexed_leaf(&*lay, k0.attno, false) {
+                    let sink = head.insert(HeldSink::new(HeadSink {
+                        rows: NonNull::from(emit.rows),
+                        stats: crate::engine::stored::ScanStats::new(&mut *stats),
+                        leaf,
+                        desc: sort_desc(&spec.topk_item[0])?,
+                        want: spec.topk,
+                    }));
+                    scan.cube = ptr::from_mut(sink.handle()).cast_const().cast();
+                }
             }
         }
-    }
-    if !is_table && totals.is_none() && star.is_none() && k0.jleaf == 0 {
-        scan.bound = unsafe {
-            sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.as_ptr().cast()))
-                .map_or(core::ptr::null(), |bound| bound.as_ptr().cast())
-        };
-        scan.bound_att = k0.attno;
-    }
-    let mut ropen = RowsOpenCtx { cx, snap, scan };
-    let mut chunks = next_chunk;
-    loop {
-        if let Some(next) = &mut chunks {
-            if !next(&mut ropen.scan)? {
+        if !is_table && totals.is_none() && star.is_none() && k0.jleaf == 0 {
+            scan.bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.as_ptr().cast()))
+                .map_or(core::ptr::null(), |bound| bound.as_ptr().cast());
+            scan.bound_att = k0.attno;
+        }
+        let mut ropen = RowsOpenCtx { cx, snap, scan };
+        let mut chunks = next_chunk;
+        loop {
+            if let Some(next) = &mut chunks {
+                if !next(&mut ropen.scan)? {
+                    break;
+                }
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: ptr::from_mut(stats), p1: ropen.scan.bridge.cast_mut())
+                    .try_run()?;
+            }
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut u8).try_run()?;
+            if chunks.is_none() {
                 break;
             }
-            unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: ptr::from_mut(stats), p1: ropen.scan.bridge.cast_mut())
-                    .try_run()?
-            };
         }
-        unsafe {
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut u8).try_run()?
-        };
-        if chunks.is_none() {
-            break;
-        }
+        let _rfin = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 2, p0: fold, b0: true).try_run()?;
     }
-    let _rfin = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 2, p0: fold, b0: true).try_run()? };
     drop(head);
     Ok(())
 }

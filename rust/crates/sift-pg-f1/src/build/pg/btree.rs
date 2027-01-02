@@ -69,27 +69,22 @@ pub(super) fn btree_probe_next_cb(blocks: &mut core::slice::Iter<'_, u32>) -> u3
     blocks.next().copied().unwrap_or(INVALID_BLOCK_NUMBER)
 }
 fn probe_read_us(rel: &HostRel, blk: &[u32]) -> Result<f64, SiftError> {
-    {
-        let mut feed = blk.iter();
-        let rb =
-            unsafe { pg::scan_get_access_strategy(true, rel.as_ptr(), false, ptr::from_mut(&mut feed).cast(), 0) }?;
-        let (strat, st) = (rb.0, rb.1);
-        let rt0 = unsafe { pg::instr_time_set_current(0, false, 0) };
-        let (bef_reads, t0) = (rt0.0, rt0.1);
+    let mut feed = blk.iter();
+    unsafe {
+        let (strat, st) = pg::scan_get_access_strategy(true, rel.as_ptr(), false, ptr::from_mut(&mut feed).cast(), 0)?;
+        let (bef_reads, t0, _) = pg::instr_time_set_current(0, false, 0);
         let loop_res = (|| -> Result<(), SiftError> {
             loop {
-                let rn = unsafe { pg::read_stream_next_buffer(st, false) }?;
+                let rn = pg::read_stream_next_buffer(st, false)?;
                 if !rn.1 {
                     break;
                 }
-                unsafe { pg::read_stream_end(true, false, rn.0, core::ptr::null_mut(), core::ptr::null_mut()) }?;
+                pg::read_stream_end(true, false, rn.0, core::ptr::null_mut(), core::ptr::null_mut())?;
             }
             Ok(())
         })();
-        let rt1 = unsafe { pg::instr_time_set_current(0, false, 0) };
-
-        let _ = unsafe { pg::read_stream_end(false, false, 0, st, strat) };
-
+        let rt1 = pg::instr_time_set_current(0, false, 0);
+        let _ = pg::read_stream_end(false, false, 0, st, strat);
         loop_res?;
         let reads = rt1.0.saturating_sub(bef_reads);
         let dt = (rt1.1 - t0).max(0.0);

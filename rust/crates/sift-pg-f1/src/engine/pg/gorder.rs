@@ -107,8 +107,7 @@ impl HeapRowSlot {
             let columns = row.i32s_2 as usize;
             let nulls = opt_slice_mut(row.p2.cast::<bool>(), columns);
             nulls.fill(true);
-            let values: *mut usize = row.p1.cast();
-            fill(opt_slice_mut(values, columns), nulls);
+            fill(opt_slice_mut(row.p1.cast(), columns), nulls);
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0.as_ptr(), b2: true).try_run()?;
         }
         Ok(())
@@ -209,14 +208,7 @@ fn key_of(t: u32, d: u64) -> i64 {
     }
 }
 fn bt_commute(strat: i32) -> i32 {
-    match strat {
-        1 => 5,
-        2 => 4,
-        3 => 3,
-        4 => 2,
-        5 => 1,
-        _ => 0,
-    }
+    if (1..=5).contains(&strat) { 6 - strat } else { 0 }
 }
 pub(crate) fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> c_int {
     (0..index.column_count())
@@ -226,10 +218,10 @@ pub(crate) fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> c_int
         .map_or(-1, |(idx, _)| idx)
 }
 pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
-    let r = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()? };
-    let opf = r.u32s_1;
-    let rs = unsafe { pg::get_op_opfamily_strategy(opno, opf) }?;
-    Ok(rs as i32)
+    unsafe {
+        let opf = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()?.u32s_1;
+        Ok(pg::get_op_opfamily_strategy(opno, opf)? as i32)
+    }
 }
 pub(crate) fn cmp_clause(n: PgRef<'_, Node>, relid: u32, att: &mut i16, val: &mut i64) -> Result<i32, SiftError> {
     let ni = pg::inspect_node(Some(n))?;
@@ -270,25 +262,27 @@ pub(crate) fn pin_values(
     {
         return Ok(0);
     }
-    let ret = unsafe { pg::get_element_type(ci.1) }?;
-    if ret != vi.1 || btree_strategy(ni.1, vi.1)? != BT_EQUAL {
-        return Ok(0);
-    }
-    let rd = unsafe { pg::datum_get_array_type_p(ci.6, true) }?;
-    let nel = rd.6.max(0) as usize;
-    if nel == 0 || nel > SIFT_GORD_PIN_MAX {
-        return Ok(0);
-    }
-    let el: *const u64 = rd.4.cast();
-    let nl: *const bool = rd.5.cast();
-    for (i, (&is_null, &ev)) in unsafe { opt_slice(nl, nel).iter().zip(opt_slice(el, nel)) }.enumerate() {
-        if is_null {
+    unsafe {
+        let ret = pg::get_element_type(ci.1)?;
+        if ret != vi.1 || btree_strategy(ni.1, vi.1)? != BT_EQUAL {
             return Ok(0);
         }
-        vals[i] = key_of(vi.1, ev);
+        let rd = pg::datum_get_array_type_p(ci.6, true)?;
+        let nel = rd.6.max(0) as usize;
+        if nel == 0 || nel > SIFT_GORD_PIN_MAX {
+            return Ok(0);
+        }
+        let el: *const u64 = rd.4.cast();
+        let nl: *const bool = rd.5.cast();
+        for (i, (&is_null, &ev)) in opt_slice(nl, nel).iter().zip(opt_slice(el, nel)).enumerate() {
+            if is_null {
+                return Ok(0);
+            }
+            vals[i] = key_of(vi.1, ev);
+        }
+        *att = vi.8 as i16;
+        Ok(nel)
     }
-    *att = vi.8 as i16;
-    Ok(nel)
 }
 pub(crate) fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, SiftError> {
     p.ucol.add(att, || {
@@ -309,60 +303,62 @@ pub(crate) fn walk_shape_init<'a>(
     if sh.rows == 0 || sh.rows > u64::from(SIFT_CORDER_MAX_ROWS) || !(int_key_type(lead.typid) || text) {
         return Ok(None);
     }
-    let rnh = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses.as_ptr(), u32s_0: sh.relid)
-            .try_run()?
-    };
-    if rnh.b0 {
-        return Ok(None);
-    }
-    for k in sh.keys {
-        if k.attno <= 0
-            || k.jleaf != 0
-            || k.jmember != 0
-            || k.derive != 0
-            || matches!(index.index_attno((k.attno - 1) as usize), None | Some(0))
-        {
+    unsafe {
+        let rnh = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses.as_ptr(), u32s_0: sh.relid)
+            .try_run()?;
+        if rnh.b0 {
             return Ok(None);
         }
+        for k in sh.keys {
+            if k.attno <= 0
+                || k.jleaf != 0
+                || k.jmember != 0
+                || k.derive != 0
+                || matches!(index.index_attno((k.attno - 1) as usize), None | Some(0))
+            {
+                return Ok(None);
+            }
+        }
+        let rlay =
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.as_ptr(), b0: false).try_run()?;
+        let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
+        let Some((leaf, _)) = indexed_leaf(lay, lead.attno, false) else { return Ok(None) };
+        let Some(hatt) = index.index_attno((lead.attno - 1) as usize) else { return Ok(None) };
+        let coll = if text { sh.collid } else { 0 };
+        Ok(Some((lay, leaf, hatt, coll)))
     }
-    let rlay =
-        unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index.as_ptr(), b0: false).try_run()? };
-    let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
-    let Some((leaf, _)) = indexed_leaf(lay, lead.attno, false) else { return Ok(None) };
-    let Some(hatt) = index.index_attno((lead.attno - 1) as usize) else { return Ok(None) };
-    let coll = if text { sh.collid } else { 0 };
-    Ok(Some((lay, leaf, hatt, coll)))
 }
 impl WalkHost<'_> {
     pub(crate) fn prepare_quals(&mut self, grouped: c_int) -> Result<(), SiftError> {
         let sh = self.sh;
         let mut rest: *mut c_void = ptr::null_mut();
-        for q in sh.clauses.iter().flatten() {
-            let mut said = self.bounded.contains(&q);
-            for i in 0..self.bound.npin as usize {
-                if !said && self.bound.pinleaf[i] == grouped && self.pinned[i] == q {
-                    said = true;
+        unsafe {
+            for q in sh.clauses.iter().flatten() {
+                let mut said = self.bounded.contains(&q);
+                for i in 0..self.bound.npin as usize {
+                    if !said && self.bound.pinleaf[i] == grouped && self.pinned[i] == q {
+                        said = true;
+                    }
+                }
+                if !said {
+                    rest = sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_base::pg::server::lappend(rest.cast(), q.as_ptr().cast())
+                    })?
+                    .cast();
                 }
             }
-            if !said {
-                let ra = unsafe {
-                    sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(rest.cast(), q.as_ptr().cast()))
-                }?;
-                rest = ra.cast();
-            }
-        }
-        if !rest.is_null() {
-            let atts = unsafe { pg::pull_varattnos(core::ptr::null_mut(), rest.cast(), sh.relid) }?;
-            for a in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) } {
-                let att = (a + FIRST_LOW_INVALID_ATTNO) as i16;
-                if att != self.heap_att {
-                    self.uquals &= ucol_add(self, att)?;
+            if !rest.is_null() {
+                let atts = pg::pull_varattnos(core::ptr::null_mut(), rest.cast(), sh.relid)?;
+                for a in sift_pg_base::pg::ast::bms_iter(atts.cast()) {
+                    let att = (a + FIRST_LOW_INVALID_ATTNO) as i16;
+                    if att != self.heap_att {
+                        self.uquals &= ucol_add(self, att)?;
+                    }
                 }
+                let req = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest).try_run()?;
+                self.quals = PgRef::from_raw(req.p1.cast());
+                self.econtext = PgRef::from_raw(req.p2.cast());
             }
-            let req = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest).try_run()? };
-            self.quals = unsafe { PgRef::from_raw(req.p1.cast()) };
-            self.econtext = unsafe { PgRef::from_raw(req.p2.cast()) };
         }
         Ok(())
     }

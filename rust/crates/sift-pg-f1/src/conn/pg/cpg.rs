@@ -310,15 +310,17 @@ pub(crate) fn create_journal(
     tag_att: i16,
 ) -> Result<u64, SiftError> {
     let mut eb2 = SiftErrBuf::default();
-    check_host_st(unsafe { sift_rs_col_drain_writers(heap.oid(), SHARE_LOCK, &mut eb2) }, &eb2)?;
-    let _rlk = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 0, u32s_0: heap.oid()).try_run()? };
-    let trim = if read_after {
-        let snap = sift_pg_base::pg::RegisteredSnap::latest()?;
-        let mut rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap.as_ptr());
-        unsafe { rsi.try_call()? };
-        rsi.u32s_0
-    } else {
-        0
+    let trim = unsafe {
+        check_host_st(sift_rs_col_drain_writers(heap.oid(), SHARE_LOCK, &mut eb2), &eb2)?;
+        let _rlk = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 0, u32s_0: heap.oid()).try_run()?;
+        if read_after {
+            let snap = sift_pg_base::pg::RegisteredSnap::latest()?;
+            let mut rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap.as_ptr());
+            rsi.try_call()?;
+            rsi.u32s_0
+        } else {
+            0
+        }
     };
     in_context(index, || journal_make(index, trim, tag_att))
 }
@@ -352,15 +354,16 @@ pub(crate) fn track_segment_inserted(index: &HostRel, e: &SiftSegEntry, xmin: u3
     if sift_tomb_is_seg(&(*e).into()) {
         return Ok(0);
     }
-    if e.kind == SIFT_SEG_IMMUTABLE {
-        let rx = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 4, p0: seg.cast_mut()).try_run()? };
-        let follows = rx.b0 && sift_abi::xid::xid_follows(rx.u32s_1, xmin);
-        return Ok(if !rx.b0 || follows { e.ndocs } else { 0 });
-    }
-    if e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED {
-        let rcr = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()? };
-        let ins = unsafe { sift_rs_cwbuf_inserted_since(index, &*seg.cast(), &*rcr.p3.cast(), xmin)? };
-        return Ok(ins);
+    unsafe {
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            let rx = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 4, p0: seg.cast_mut()).try_run()?;
+            let follows = rx.b0 && sift_abi::xid::xid_follows(rx.u32s_1, xmin);
+            return Ok(if !rx.b0 || follows { e.ndocs } else { 0 });
+        }
+        if e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED {
+            let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
+            return sift_rs_cwbuf_inserted_since(index, &*seg.cast(), &*rcr.p3.cast(), xmin);
+        }
     }
     Ok(0)
 }

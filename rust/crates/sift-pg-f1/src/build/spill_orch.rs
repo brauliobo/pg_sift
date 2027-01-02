@@ -382,34 +382,31 @@ need / 1_048_576.0
         *spill_run_rows_out = run_rows;
         *spill_aim_io = sift_colk_run_rows(index, held_rows, held.len());
     }
-    let cx = PgMemCtx::small(unsafe { sift_pg_base::pg::context(cxt.as_ptr()) }, c"sift_col build spool")?;
-    let storage = if let Some(plan) = plan {
-        SpillStorage::Chunks { plan, chunks: vec![None; gn] }
-    } else {
-        let _current = crate::common::switch_mcxt(cxt);
-        let mut files = Vec::with_capacity(gn);
-        for _ in 0..gn {
-            let file = PackedRowFile::in_context(
-                unsafe { &*cx.mcxt().as_ptr() },
-                unsafe { relation.schema.as_ref() },
-                Sink::File,
-                block,
-            )?;
-            files.push(ptr::NonNull::from(file));
-        }
-        SpillStorage::Files(files)
-    };
-    let mut spill = Box::new(ColSpill { g, storage, rows: vec![0; gn], cx });
-    let b1 = { sift_rs_colb_budget(1) };
-    for ba in held {
-        sift_rs_colb_spill_batch(&mut spill, ba)?;
-        if matches!(spill.storage, SpillStorage::Chunks { .. }) {
-            unsafe { host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), &*spill.cx.mcxt().as_ptr(), b1)) }?;
-        }
-        {
-            sift_cbatch_release(Some(ba))?
+    let spill = unsafe {
+        let cx = PgMemCtx::small(sift_pg_base::pg::context(cxt.as_ptr()), c"sift_col build spool")?;
+        let storage = if let Some(plan) = plan {
+            SpillStorage::Chunks { plan, chunks: vec![None; gn] }
+        } else {
+            let _current = crate::common::switch_mcxt(cxt);
+            let mut files = Vec::with_capacity(gn);
+            for _ in 0..gn {
+                let file =
+                    PackedRowFile::in_context(&*cx.mcxt().as_ptr(), relation.schema.as_ref(), Sink::File, block)?;
+                files.push(ptr::NonNull::from(file));
+            }
+            SpillStorage::Files(files)
         };
-    }
+        let mut spill = Box::new(ColSpill { g, storage, rows: vec![0; gn], cx });
+        let b1 = sift_rs_colb_budget(1);
+        for ba in held {
+            sift_rs_colb_spill_batch(&mut spill, ba)?;
+            if matches!(spill.storage, SpillStorage::Chunks { .. }) {
+                host_result!(sift_cpg_mem_assert(c"col_build_spool".as_ptr(), &*spill.cx.mcxt().as_ptr(), b1))?;
+            }
+            sift_cbatch_release(Some(ba))?;
+        }
+        spill
+    };
     heldcxt.reset()?;
     #[cfg(feature = "testing")]
     {

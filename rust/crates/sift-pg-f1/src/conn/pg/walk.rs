@@ -230,13 +230,14 @@ pub fn conn_tags(att: i16, keys: &[i64], km: Option<&SiftKeyMap>) -> Result<Opti
     };
     if let Some(map) = km.filter(|_| !keys.is_empty()) {
         let raw = map.as_ptr().cast::<sift_pg_base::abi::engine::CSiftKeyMap>();
-        let map = unsafe { PgRef::from_raw(raw) };
-        crate::conn::pg::probe::with_keymap(map, || {
-            let map = unsafe { &*raw };
-            let words: Vec<_> = keys.iter().map(|&key| unsafe { sift_keymap_member_hash(map, key) } as i64).collect();
-            sift_conn_tags_add(&mut tags, &words);
-            Ok(())
-        })?;
+        unsafe {
+            crate::conn::pg::probe::with_keymap(PgRef::from_raw(raw), || {
+                let map = &*raw;
+                let words: Vec<_> = keys.iter().map(|&key| sift_keymap_member_hash(map, key) as i64).collect();
+                sift_conn_tags_add(&mut tags, &words);
+                Ok(())
+            })?;
+        }
     } else {
         sift_conn_tags_add(&mut tags, keys);
     }
@@ -381,18 +382,19 @@ pub(crate) fn sift_f1_found_leaf<'a>(
     lay: &'a SiftSrcLayoutC,
     attno: c_int,
 ) -> Result<&'a SiftSrcLeafC, SiftError> {
-    let ra = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 5, i32s_3: attno).try_run()? };
-    let c = ra.i32s_3;
-    let cr = conn_rel_info(index)?;
-    if c < 0 || c >= cr.i32s_4 {
-        let oid = match index {
-            Some(index) => rel_meta_info(index)?.oid,
-            None => 0,
-        };
-        return Err(SiftError::invariant(format!("index {oid} has no connection {c} to read the found flag of")));
+    unsafe {
+        let c = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 5, i32s_3: attno).try_run()?.i32s_3;
+        let cr = conn_rel_info(index)?;
+        if c < 0 || c >= cr.i32s_4 {
+            let oid = match index {
+                Some(index) => rel_meta_info(index)?.oid,
+                None => 0,
+            };
+            return Err(SiftError::invariant(format!("index {oid} has no connection {c} to read the found flag of")));
+        }
+        let idx = *cr.p1.cast::<c_int>().add(c as usize);
+        sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize)
+            .get(idx as usize)
+            .ok_or_else(|| SiftError::invariant("invalid connection leaf"))
     }
-    let idx = unsafe { *cr.p1.cast::<c_int>().add(c as usize) };
-    unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) }
-        .get(idx as usize)
-        .ok_or_else(|| SiftError::invariant("invalid connection leaf"))
 }

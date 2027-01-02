@@ -76,10 +76,9 @@ fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftC
             return false;
         }
         if raw.starts_with(&COLK_MAGIC.to_le_bytes()) {
-            let mut head = [0u32; 6];
-            for (i, h) in head.iter_mut().enumerate() {
-                *h = u32::from_le_bytes([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]]);
-            }
+            let head: [u32; 6] = core::array::from_fn(|i| {
+                u32::from_le_bytes([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]])
+            });
             sift_pg_base::zero::zero_slice(core::ptr::from_mut(vr), 1);
             vr.rec = rec;
             vr.len = len;
@@ -126,19 +125,9 @@ fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftC
         let nrows = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
         let np = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
         let mut pop = 0u64;
-        for w in 0..SIFT_PAGEMASK_WORDS {
-            let o = 16 + w * 8;
-            let word = u64::from_le_bytes([
-                raw[o],
-                raw[o + 1],
-                raw[o + 2],
-                raw[o + 3],
-                raw[o + 4],
-                raw[o + 5],
-                raw[o + 6],
-                raw[o + 7],
-            ]);
-            vr.pagemask[w] = word;
+        for (slot, ch) in vr.pagemask.iter_mut().zip(raw[16..].chunks_exact(8)).take(SIFT_PAGEMASK_WORDS) {
+            let word = u64::from_le_bytes([ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7]]);
+            *slot = word;
             pop += u64::from(swar_popcount64(word));
         }
         if magic != COLU_MAGIC
@@ -211,10 +200,12 @@ pub unsafe extern "C" fn sift_cunit_parse(
         return false;
     }
     // SAFETY: C caller guarantees `rec` has `len` readable bytes, `schema` and `v` are valid if non-null.
-    let (Some(sr), Some(vr)) = (unsafe { schema.as_ref() }, unsafe { v.as_mut() }) else {
-        return false;
-    };
-    unit_parse_inner(unsafe { opt_slice(rec, len as usize) }, len, sr, vr, true)
+    unsafe {
+        let (Some(sr), Some(vr)) = (schema.as_ref(), v.as_mut()) else {
+            return false;
+        };
+        unit_parse_inner(opt_slice(rec, len as usize), len, sr, vr, true)
+    }
 }
 pub unsafe extern "C" fn sift_cunit_parse_head(
     rec: *const u8,
@@ -227,19 +218,23 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
         return false;
     }
     // SAFETY: C caller guarantees `rec` has `avail` readable bytes, `schema` and `v` are valid if non-null.
-    let (Some(sr), Some(vr)) = (unsafe { schema.as_ref() }, unsafe { v.as_mut() }) else {
-        return false;
-    };
-    unit_parse_inner(unsafe { opt_slice(rec, avail as usize) }, len, sr, vr, false)
+    unsafe {
+        let (Some(sr), Some(vr)) = (schema.as_ref(), v.as_mut()) else {
+            return false;
+        };
+        unit_parse_inner(opt_slice(rec, avail as usize), len, sr, vr, false)
+    }
 }
 pub(crate) fn unit_chunk_span(view: &UnitView<'_>, col: usize) -> Result<(u32, u32), SiftError> {
     let view = &view.raw;
-    let schema = unsafe { view.schema.as_ref() }.ok_or_else(|| SiftError::invariant("unit has no column directory"))?;
-    if col >= schema.ncols() || view.chunk_off.is_null() || view.chunk_len.is_null() {
-        return Err(SiftError::corrupt_data(format!("invalid unit directory for leaf {col}")));
-    }
     // SAFETY: the parsed directory has one pair per schema column.
-    let (at, len) = unsafe { (*view.chunk_off.add(col), *view.chunk_len.add(col)) };
+    let (at, len) = unsafe {
+        let schema = view.schema.as_ref().ok_or_else(|| SiftError::invariant("unit has no column directory"))?;
+        if col >= schema.ncols() || view.chunk_off.is_null() || view.chunk_len.is_null() {
+            return Err(SiftError::corrupt_data(format!("invalid unit directory for leaf {col}")));
+        }
+        (*view.chunk_off.add(col), *view.chunk_len.add(col))
+    };
     if len > 0 && u64::from(at) + u64::from(len) > u64::from(view.len) {
         return Err(SiftError::corrupt_data(format!("invalid unit directory span for leaf {col}")));
     }
