@@ -167,14 +167,13 @@ SiftStatus sift_pg_f1_keycols_error(void *ptr, void *ptr2, SiftErrBuf *err) {
 void sift_pg_f1_cube_group_limit(uint64 *out_result) { *out_result = (uint64) sift_limit(cube_groups, SIFT_PAGG_DEF_GROUPS); }
 SiftStatus sift_pg_f1_cbatch_add_from(void *dst, void *src, uint64 value, SiftErrBuf *err) { CF_TRY(err, sift_cbatch_add_from(dst, src, (uint32) value)); }
 SiftStatus sift_pg_f1_col_rel(void *ptr, void *cut_out, uint64 *out_result, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		const SiftColRel *r = sift_col_rel(ptr);
 		if (r->f1->ncut > 0 && cut_out != NULL)
 			memcpy(cut_out, r->f1->cut, (Size) r->f1->ncut * sizeof(int));
 		*out_result = (uint64) r->f1->ncut;
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_memory_context_switch_to(void *cx, void *si, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext old = MemoryContextSwitchTo(cx);

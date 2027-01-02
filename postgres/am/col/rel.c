@@ -182,7 +182,6 @@ SIFT_PG_LEAF(sift_root_pg_relation,
 	(*arg_u640) = rel->rd_rel->relam;
 }
 SIFT_PG_END SiftStatus sift_root_pg_format(int32 arg_i320, void **arg_p1, uint32 arg_u320, int32 *arg_i322, bool arg_b0, void *arg_p0, void *arg_p2, uint32 *arg_u321, uint32 arg_u322, void *arg_p3, SiftErrBuf *err) {
-	SiftStatus st = SIFT_STATUS_OK;
 	int32 k = arg_i320;
 	if (k == 8) {
 		(*arg_p1) = list_nth(arg_p0, (*arg_i322));
@@ -198,7 +197,7 @@ SIFT_PG_END SiftStatus sift_root_pg_format(int32 arg_i320, void **arg_p1, uint32
 	}
 	if (k == 18 && arg_p0 == NULL)
 		return SIFT_STATUS_OK;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		if (k <= 9)
 			(*arg_p1) = k == 0	 ? (void *) format_type_be(arg_u320)
 						: k == 1 ? (void *) get_attname(arg_u320, (AttrNumber) (*arg_i322), arg_b0)
@@ -217,9 +216,8 @@ SIFT_PG_END SiftStatus sift_root_pg_format(int32 arg_i320, void **arg_p1, uint32
 					   : (void) ((*arg_u321) = RelationGetNumberOfBlocks(arg_p0)));
 		else
 			(k == 16 ? sift_col_set_option(arg_p0, arg_p2, arg_p3) : k == 17 ? sift_col_peer_close(arg_p0) : list_free(arg_p0));
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 SIFT_PG_LEAF(sift_root_pg_catalog, (int32 arg_i320, bool arg_b0, uint32 arg_u320, bool arg_b3, bool *arg_b1, int32 *arg_i322, bool *arg_b2, double *arg_f640, SiftErrBuf *err)) {
 	int32 k = arg_i320;

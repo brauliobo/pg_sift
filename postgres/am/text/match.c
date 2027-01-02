@@ -241,8 +241,7 @@ bool bm25a_csc_group_verify(void *arg, ItemPointer tid, bool wd, text **doc, int
 static TupleTableSlot *csc_exec_tramp(ScanState *s) { return ((Bm25aWrapState *) s)->next_cb(((Bm25aWrapState *) s)->rs); }
 static bool csc_recheck(ScanState *s, TupleTableSlot *sl) { return true; }
 SiftStatus bm25a_cscan_exec_leaf_try(CustomScanState *node, Oid idxoid, CScanPg *h, TupleTableSlot *(*ncb) (void *), TupleTableSlot *(*ecb) (void *), bool *epq_out, TupleTableSlot **sl_out, SiftErrBuf *err) {
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		EPQState *epq = node->ss.ps.state->es_epq_active;
 		Index rti = ((const Scan *) node->ss.ps.plan)->scanrelid;
 		bool is_epq = epq && rti > 0 && (epq->relsubs_done[rti - 1] || epq->relsubs_slot[rti - 1] || epq->relsubs_rowmark[rti - 1]);
@@ -261,8 +260,8 @@ SiftStatus bm25a_cscan_exec_leaf_try(CustomScanState *node, Oid idxoid, CScanPg 
 				sift_mem_assert_within(&tr);
 			}
 		}
-	} SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 static char *csc_and_text(List *es, List *dc) {
 	StringInfoData b;

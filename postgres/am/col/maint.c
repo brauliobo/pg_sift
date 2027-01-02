@@ -346,7 +346,7 @@ SiftStatus sift_pg_f1_prevent_command_if_read_only(void *ptr, SiftErrBuf *err) {
 	PreventCommandDuringRecovery(ptr));
 }
 SiftStatus sift_pg_f1_worker_transaction(uint64 indexoid, void *ptr, void *name, void *ws, int64 kind, uint64 *out_result, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		volatile bool failed = false;
 		Oid			idx = (Oid) indexoid;
 		MemoryContext cx = ptr;
@@ -362,9 +362,8 @@ SiftStatus sift_pg_f1_worker_transaction(uint64 indexoid, void *ptr, void *name,
 		}
 		PG_END_TRY();
 		*out_result = failed;
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_try_open_index(uint64 oid, int64 lockmode, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_try_open_index((Oid) oid, (LOCKMODE) lockmode)); }
 SiftStatus sift_pg_f1_wt_publish(void *ptr, void *fresh, void *wt, void *rel_p, int64 nrel, SiftErrBuf *err) {
@@ -590,7 +589,7 @@ SiftStatus sift_pg_f1_private_relation(void *ptr, bool flag, void *cx, uint64 *o
 							void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, int64 *out_num,
 							int64 *out_num2, int64 *out_num3, bool *out_flag, bool *out_flag2, SiftErrBuf *err)
 {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		*out_ptr = ptr;
 		*out_flag = flag;
 		*out_cx = cx;
@@ -601,12 +600,11 @@ SiftStatus sift_pg_f1_private_relation(void *ptr, bool flag, void *cx, uint64 *o
 			 *out_ptr3 = (void *) &r->f1->pagg, *out_ptr4 = (void *) r->f1->cut, *out_ptr5 = (void *) r->scope_leaf,
 			 *out_num = r->f1->ncut, *out_num2 = r->nscope, *out_num3 = r->f1->nconn,
 			 *out_flag = sift_col_key_cut(r), *out_flag2 = r->track, (uint64) (uintptr_t) r->scope_cols);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_relation_info(void *ptr, void *old_rel, int64 *out_num, void **out_ptr2, bool *out_flag, int64 *out_num2, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		SiftColRel *r = sift_col_rel(ptr);
 		int			cl = sift_col_int_cut_leaf(r);
 		*out_num = cl;
@@ -614,19 +612,17 @@ SiftStatus sift_pg_f1_relation_info(void *ptr, void *old_rel, int64 *out_num, vo
 			const SiftColDef *d = &r->schema->cols[cl];
 			*out_ptr2 = (void *) d, *out_flag = r->name[d->attno], *out_num2 = sift_col_index_attno_in(ptr, d->attno, old_rel);
 		}
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_track_info(void *ptr, void *heap, uint64 *out_result, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		Relation	idx = ptr;
 		SiftColRel *r = sift_col_rel(idx);
 		AttrNumber	key = r->rowkey ? idx->rd_index->indkey.values[r->rowkey_attno - 1] : InvalidAttrNumber;
 		*out_result = key == InvalidAttrNumber || (sift_col_row_key_notnull(heap, key) && OidIsValid(sift_col_row_key_unique(heap, key)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_quote_literal_cstr(void *ptr, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) quote_literal_cstr(sift_col_options_row_key(ptr))); }
 SiftStatus sift_pg_f1_col_track_made_before(void *snap, bool own, uint64 indexoid, uint64 base_xid, uint64 *out_result, SiftErrBuf *err) {

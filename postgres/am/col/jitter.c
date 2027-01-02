@@ -428,7 +428,7 @@ SiftStatus sift_pg_f1_dsm_join(uint64 size_of, void **out_result, SiftErrBuf *er
 	*out_result = (void *) rollup_shared);
 }
 SiftStatus sift_pg_f1_rollup_transaction(uint64 value, void *ptr, uint64 *out_result, bool *out_flag, bool *out_flag2, uint64 *out_value2, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		MemoryContext cx = CurrentMemoryContext, rcx = AllocSetContextCreate(cx, "sift rollup request", ALLOCSET_SMALL_SIZES);
 		char		oid[16];
 		uint64		gen = 0;
@@ -450,9 +450,8 @@ SiftStatus sift_pg_f1_rollup_transaction(uint64 value, void *ptr, uint64 *out_re
 		MemoryContextSwitchTo(cx);
 		MemoryContextDelete(rcx);
 		*out_result = (*out_flag = ok, *out_flag2 = failed, *out_value2 = gen, 0);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_cstring_to_text(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) PointerGetDatum(cstring_to_text(ptr))); }
 SiftStatus sift_pg_f1_check_maintain(uint64 relid, SiftErrBuf *err) { CF_TRY(err, sift_check_maintain((Oid) relid)); }
@@ -575,13 +574,12 @@ SiftStatus sift_pg_f1_corrupt(const char *msg, SiftErrBuf *err) { CF_TRY(err, co
 SiftStatus sift_pg_f1_damage_data(const char *msg, Relation index, SiftErrBuf *err) { CF_TRY(err, SIFT_DAMAGE_DATA(index, errmsg("%s", msg))); }
 SiftStatus sift_pg_f1_damage_relation(const char *msg, Relation index, const char *hint, SiftErrBuf *err) { CF_TRY(err, SIFT_DAMAGE_INDEX(index, errmsg("%s", msg), errhint("%s", hint))); }
 SiftStatus sift_pg_f1_buffer_relation(void *ptr, void *hint_out, uint64 *out_result, void **out_ptr2, void **out_hint_out, SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		*out_hint_out = hint_out;
 		const SiftColRel *r = sift_col_rel(ptr);
 		*out_result = (*out_ptr2 = (void *) r->schema, *(SiftCWbufHint *) *out_hint_out = r->f1->hint, 0);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_pg_f1_cache_invalidate_relcache_by_relid(uint64 value, SiftErrBuf *err) {
 	CF_TRY(err, Oid			heapoid = (Oid) value;
