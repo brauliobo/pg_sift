@@ -447,7 +447,7 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
                 return Ok(compiled);
             }
             if act == 3 {
-                let fuse_index = super::labels::sift_two_dist_fuse_key(t, a.cast(), g.arg.typid)?;
+                let fuse_index = super::labels::sift_two_dist_fuse_key(t, &*a.cast(), g.arg.typid)?;
                 g.dist_fuse_key = fuse_index;
             }
         }

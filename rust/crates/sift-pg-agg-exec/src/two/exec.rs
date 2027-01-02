@@ -123,14 +123,7 @@ fn sort_groups(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftError> {
             coll.push(ki.next().unwrap_or(0) as u32);
             nf.push(ki.next().unwrap_or(0) != 0);
         }
-        super::ops_exec::sort_groups(
-            st_ptr,
-            att.as_mut_ptr().cast(),
-            op.as_mut_ptr().cast(),
-            coll.as_mut_ptr().cast(),
-            nf.as_mut_ptr().cast(),
-            i64::from(n),
-        )
+        super::ops_exec::sort_groups(st_ptr, &mut att, &mut op, &mut coll, &mut nf)
     }
 }
 unsafe fn two_run(st_ptr: super::abi::TwoState<'_>, estate: *mut PgExecutorState) -> Result<(), SiftError> {
@@ -178,8 +171,8 @@ fn two_reset(st_ptr: super::abi::TwoState<'_>) {
     unsafe {
         let st = state_tail(st_ptr);
         if !st.sorted.is_null() {
-            let _ =
-                super::ops_exec::end_sort(st.sorted.cast()).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            let _ = super::ops_exec::end_sort(&mut *st.sorted.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
             st.sorted = ptr::null_mut();
         }
         for &g in sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) {

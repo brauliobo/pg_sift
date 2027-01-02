@@ -321,12 +321,12 @@ pub(super) unsafe fn scope_level(
         Ok(used_scope)
     }
 }
-pub(super) unsafe fn projection_raises(arm: *mut u8) -> Result<bool, SiftError> {
-    unsafe { Ok(c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm.cast::<PlanState>().as_ref()))?) }
+pub(super) fn projection_raises(arm: Option<&PlanState>) -> Result<bool, SiftError> {
+    unsafe { c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm)) }
 }
-pub(super) unsafe fn detach_arm(inner_state: *mut u8) -> Result<(), SiftError> {
+pub(super) fn detach_arm(inner_state: &mut sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
     unsafe {
-        let ist = agg_state_tail(inner_state.cast());
+        let ist = agg_state_tail(ptr::from_mut(inner_state).cast());
         c_try(|| {
             crate::host::sift_agg_fuse_detach(&mut ist.arm);
         })?;
@@ -432,13 +432,12 @@ pub(super) fn stream_fallback(state: super::abi::TwoState<'_>) -> Result<*mut u8
         .cast())
     }
 }
-pub(super) unsafe fn sort_groups(
+pub(super) fn sort_groups(
     state: super::abi::TwoState<'_>,
-    columns: *mut u8,
-    operators: *mut u8,
-    collations: *mut u8,
-    nulls_first: *mut u8,
-    key_count: i64,
+    columns: &mut [i16],
+    operators: &mut [u32],
+    collations: &mut [u32],
+    nulls_first: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
@@ -449,11 +448,11 @@ pub(super) unsafe fn sort_groups(
         st_p.sorted = c_try(|| {
             tuplesort_begin_heap(
                 td.cast(),
-                key_count as c_int,
-                columns.cast(),
-                operators.cast(),
-                collations.cast(),
-                nulls_first.cast(),
+                columns.len() as c_int,
+                columns.as_mut_ptr(),
+                operators.as_mut_ptr(),
+                collations.as_mut_ptr(),
+                nulls_first.as_mut_ptr(),
                 crate::pg::externs::work_mem,
                 ptr::null_mut(),
                 0,
@@ -471,9 +470,9 @@ pub(super) unsafe fn sort_groups(
         Ok(())
     }
 }
-pub(super) unsafe fn end_sort(sort: *mut u8) -> Result<(), SiftError> {
+pub(super) fn end_sort(sort: &mut sift_pg_base::sys::pg::Tuplesortstate) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| tuplesort_end(sort.cast()))?;
+        c_try(|| tuplesort_end(sort))?;
         Ok(())
     }
 }
@@ -494,23 +493,23 @@ pub(super) fn inspect_arm(
     let (tag, _, custom) = crate::host::arm_details(scan_plan)?;
     Ok((tag == 15 && custom && !crate::host::arm_tree(scan_plan)?.1).then_some((sub, css.as_ptr().cast())))
 }
-pub(super) unsafe fn clear_star(inner_state: *mut u8, run_preagg: bool) -> Result<(), SiftError> {
+pub(super) fn clear_star(inner_state: &mut sift_abi::handles::SiftAggState, run_preagg: bool) -> Result<(), SiftError> {
     unsafe {
-        let st = agg_state_tail(inner_state.cast());
+        let st = agg_state_tail(ptr::from_mut(inner_state).cast());
         if !run_preagg {
             c_try(|| {
                 crate::host::sift_agg_scope_route_clear_star(st.spec.cast(), st.sources, st.nsources);
             })?;
         }
         if run_preagg || !st.star_preopened {
-            c_try(|| crate::two::cohorts::sift_two_arm_star_close(inner_state.cast()))?;
+            c_try(|| crate::two::cohorts::sift_two_arm_star_close(ptr::from_mut(inner_state).cast()))?;
         }
         Ok(())
     }
 }
-pub(super) unsafe fn close_star(inner_state: *mut u8) -> Result<(), SiftError> {
+pub(super) fn close_star(inner_state: &mut sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
     unsafe {
-        c_try(|| crate::two::cohorts::sift_two_arm_star_close(inner_state.cast()))?;
+        c_try(|| crate::two::cohorts::sift_two_arm_star_close(ptr::from_mut(inner_state).cast()))?;
         Ok(())
     }
 }

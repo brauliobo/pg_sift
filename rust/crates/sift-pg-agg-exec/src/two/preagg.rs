@@ -558,7 +558,7 @@ pub unsafe fn two_run_preagg<'a>(
                         active_grp = ptr::null_mut();
                     }
                     if opened_arm >= 0 {
-                        super::ops_exec::clear_star((ists[a as usize]).cast(), run_preagg)?;
+                        super::ops_exec::clear_star(&mut *(ists[a as usize]).cast(), run_preagg)?;
                         opened_arm = -1;
                     }
                     if !run_preagg {
@@ -570,7 +570,9 @@ pub unsafe fn two_run_preagg<'a>(
                         if has_pair && a == pair_a0 {
                             eligible = pg_bms_del_member(eligible, pair_a1)?;
                         }
-                        let raises = super::ops_exec::projection_raises(arm.cast())?;
+                        let raises = super::ops_exec::projection_raises(
+                            arm.cast::<sift_pg_base::sys::pg::PlanState>().as_ref(),
+                        )?;
                         if (dec.defer || (multi && pg_bms_is_member(a, shared_bailed))) && !raises {
                             rem_arms = (pg_lappend(rem_arms.cast(), arm)?).cast();
                             rem_ids = pg_lappend_int(rem_ids, arm_id_of(a))?;
@@ -578,7 +580,7 @@ pub unsafe fn two_run_preagg<'a>(
                         }
                         for &ob in order.iter().take(nord as usize).skip(oi + 1) {
                             if pg_bms_is_member(ob, eligible) {
-                                super::ops_exec::detach_arm((ists[ob as usize]).cast())?;
+                                super::ops_exec::detach_arm(&mut *(ists[ob as usize]).cast())?;
                             }
                         }
                         if fold.is_null() {
@@ -634,7 +636,7 @@ pub unsafe fn two_run_preagg<'a>(
             sift_two_hash_close(&mut *hash);
         }
         if opened_arm >= 0 {
-            let _ = super::ops_exec::close_star((ists[opened_arm as usize]).cast())
+            let _ = super::ops_exec::close_star(&mut *(ists[opened_arm as usize]).cast())
                 .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
         }
 
