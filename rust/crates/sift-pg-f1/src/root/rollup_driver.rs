@@ -57,11 +57,7 @@ pub fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
-    index_oid: u32,
-    out_n: *mut i32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub extern "C" fn sift_rs_col_rollup_refresh(index_oid: u32, out_n: &mut i32, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
             let (index, db, _, relid) = open_index_for_rollup(c"sift.col_rollup_refresh()", index_oid, None)?;

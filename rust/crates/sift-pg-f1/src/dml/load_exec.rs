@@ -413,56 +413,39 @@ fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
     let _ = ld.close();
     res
 }
+fn drain_load_relids(subxact: Option<u32>, flush: bool) {
+    // SAFETY: PostgreSQL transaction/subtransaction callback.
+    unsafe {
+        tbl_pg_void(ptr::null_mut(), || {
+            loop {
+                let relids = load_reg_relids(subxact);
+                if relids.is_empty() {
+                    break;
+                }
+                for relid in relids {
+                    if flush {
+                        flush_and_drop_relid_rs(relid)?;
+                    } else {
+                        drop_load_relid_rs(relid)?;
+                    }
+                }
+            }
+            Ok(())
+        });
+    }
+}
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
         crate::table::f2::leaf_fast::set_load_from_copy(false);
-        if !matches!(ev, 0 | 2 | 4 | 5 | 6) {
-            return;
-        }
-        // SAFETY: PostgreSQL transaction callback.
-        unsafe {
-            tbl_pg_void(ptr::null_mut(), || {
-                loop {
-                    let relids = load_reg_relids(None);
-                    if relids.is_empty() {
-                        break;
-                    }
-                    for relid in relids {
-                        if ev == 5 || ev == 6 {
-                            flush_and_drop_relid_rs(relid)?;
-                        } else {
-                            drop_load_relid_rs(relid)?;
-                        }
-                    }
-                }
-                Ok(())
-            });
+        if matches!(ev, 0 | 2 | 4 | 5 | 6) {
+            drain_load_relids(None, ev == 5 || ev == 6);
         }
     })
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32, _par: u32, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-        if ev != 3 && ev != 2 {
-            return;
-        }
-        // SAFETY: PostgreSQL subtransaction callback.
-        unsafe {
-            tbl_pg_void(ptr::null_mut(), || {
-                loop {
-                    let relids = load_reg_relids(Some(my));
-                    if relids.is_empty() {
-                        break;
-                    }
-                    for relid in relids {
-                        if ev == 3 {
-                            flush_and_drop_relid_rs(relid)?;
-                        } else {
-                            drop_load_relid_rs(relid)?;
-                        }
-                    }
-                }
-                Ok(())
-            });
+        if matches!(ev, 2 | 3) {
+            drain_load_relids(Some(my), ev == 3);
         }
     })
 }

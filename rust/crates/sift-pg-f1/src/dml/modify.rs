@@ -304,6 +304,29 @@ fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) ->
     }
     Ok(())
 }
+fn modify_claimed_row(
+    rel: &HostRel,
+    tid: CItemPointerData,
+    policy: ClaimPolicy,
+    crosscheck: Option<&HostSnap>,
+    failure: &mut TM_FailureData,
+    apply: impl FnOnce(&mut F1Table<'_>, &mut CSiftTblRowVer, bool) -> Result<(), SiftError>,
+) -> c_int {
+    unsafe {
+        tbl_pg_val(rel.as_ptr(), || {
+            let mut t = F1Table::open(rel)?;
+            let published = is_published(&t)?;
+            match claim_for_change(&mut t, tid, policy, crosscheck, failure)? {
+                Claim::Refused(result) => Ok(result),
+                Claim::Held { mut row, .. } => {
+                    apply(&mut t, &mut row, published)?;
+                    release(&mut t, tid, &mut row)?;
+                    Ok(TM_OK)
+                }
+            }
+        })
+    }
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_tuple_delete_rs(
     rel: &HostRel,
@@ -315,22 +338,10 @@ pub extern "C" fn sift_tbl_f1_tuple_delete_rs(
     failure: &mut TM_FailureData,
     moved: bool,
 ) -> c_int {
-    // SAFETY: PostgreSQL passes an open table, a row address, live snapshots and a record for the failure.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let (mut t, tid) = (F1Table::open(rel)?, *tid);
-            let published = is_published(&t)?;
-            let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
-            match claim_for_change(&mut t, tid, policy, crosscheck, failure)? {
-                Claim::Refused(result) => Ok(result),
-                Claim::Held { mut row, .. } => {
-                    delete(&mut t, tid, &mut row, cid, moved, published)?;
-                    release(&mut t, tid, &mut row)?;
-                    Ok(TM_OK)
-                }
-            }
-        })
-    }
+    let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
+    modify_claimed_row(rel, *tid, policy, crosscheck, failure, |t, row, published| {
+        delete(t, *tid, row, cid, moved, published)
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_tuple_update_rs(
@@ -345,27 +356,15 @@ pub extern "C" fn sift_tbl_f1_tuple_update_rs(
     lock_mode: &mut c_int,
     index_updates: &mut c_int,
 ) -> c_int {
-    // SAFETY: as for a delete; the slot holds the new row, and both results have a place.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let old = *tid;
-            *lock_mode = LOCK_TUPLE_EXCLUSIVE;
-            *index_updates = TU_ALL;
-            let mut t = F1Table::open(rel)?;
-            let published = is_published(&t)?;
-            let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
-            match claim_for_change(&mut t, old, policy, crosscheck, failure)? {
-                Claim::Refused(result) => Ok(result),
-                Claim::Held { mut row, .. } => {
-                    if update(&mut t, old, &mut row, slot, cid, published)? {
-                        *index_updates = TU_NONE;
-                    }
-                    release(&mut t, old, &mut row)?;
-                    Ok(TM_OK)
-                }
-            }
-        })
-    }
+    *lock_mode = LOCK_TUPLE_EXCLUSIVE;
+    *index_updates = TU_ALL;
+    let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
+    modify_claimed_row(rel, *tid, policy, crosscheck, failure, |t, row, published| {
+        if update(t, *tid, row, slot, cid, published)? {
+            *index_updates = TU_NONE;
+        }
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_tuple_lock_rs(

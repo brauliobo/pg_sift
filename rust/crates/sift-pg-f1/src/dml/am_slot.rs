@@ -318,10 +318,7 @@ pub extern "C" fn sift_rs_f1_slot_htup(sl: &mut HostSlot) -> *mut sift_pg_base::
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_slot_mtup(
-    sl: &mut HostSlot,
-    extra: u32,
-) -> *mut sift_pg_base::sys::pg::MinimalTupleData {
+pub extern "C" fn sift_rs_f1_slot_mtup(sl: &mut HostSlot, extra: u32) -> *mut sift_pg_base::sys::pg::MinimalTupleData {
     // SAFETY: PostgreSQL passes a live `SiftTblSlot`.
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
@@ -416,6 +413,12 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
     crate::table::f2::pg::count_insert(rel_ptr, 1)?;
     Ok(true)
 }
+fn insert_slot_rs(host: &HostRel, slot: &mut HostSlot, cid: u32, opt: c_int, has_bi: bool) -> Result<(), SiftError> {
+    if !insert_bulk_rs(host, slot, cid, opt, has_bi)? {
+        insert_one_rs(host, slot, cid, opt, 0)?;
+    }
+    Ok(())
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_ins(
     rel: &HostRel,
@@ -425,15 +428,7 @@ pub extern "C" fn sift_rs_f1_tbl_ins(
     bi: Option<&sift_pg_base::sys::pg::BulkInsertStateData>,
 ) {
     // SAFETY: PostgreSQL passes an open relation and live slot.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            let (host, slot) = (rel, sl);
-            if !insert_bulk_rs(host, slot, cid, opt, bi.is_some())? {
-                insert_one_rs(host, slot, cid, opt, 0)?;
-            }
-            Ok(())
-        });
-    }
+    unsafe { tbl_pg_void(rel.as_ptr(), || insert_slot_rs(rel, sl, cid, opt, bi.is_some())) };
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_ins_spec(
@@ -459,7 +454,6 @@ pub extern "C" fn sift_rs_f1_tbl_multi_ins(
     // SAFETY: PostgreSQL passes an open relation and `n` live slots.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
-            let host = rel;
             crate::table::f2::leaf_fast::set_load_from_copy(true);
             let res: Result<(), SiftError> = (|| {
                 for mut sl in
@@ -467,10 +461,7 @@ pub extern "C" fn sift_rs_f1_tbl_multi_ins(
                         .iter()
                         .copied()
                 {
-                    let slot = sl.as_mut();
-                    if !insert_bulk_rs(host, slot, cid, opt, bi.is_some())? {
-                        insert_one_rs(host, slot, cid, opt, 0)?;
-                    }
+                    insert_slot_rs(rel, sl.as_mut(), cid, opt, bi.is_some())?;
                 }
                 Ok(())
             })();

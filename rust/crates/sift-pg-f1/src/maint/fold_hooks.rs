@@ -346,14 +346,20 @@ pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC<'_>) {
         pg_result(state.rs.segments.index.as_ptr(), || dv_settle_end_rs(state));
     }
 }
-pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC<'_>, slots: *const SiftTombC, n: u32) -> bool {
-    let (settle, slots) = unsafe { (&mut *st, opt_slice(slots.cast(), n as usize)) };
-    let index = settle.rs.segments.index.as_ptr();
+fn decode_dv<'a>(
+    settle: &'a mut DvSettleC<'a>,
+    slots: &[crate::tomb::tomb::CSiftTomb],
+) -> (&'a sift_abi::HostRel, &'a mut crate::maint::dv_net_orch::DvSettleRs<'a>, &'a crate::dml::tomb_dv::CSiftDvRec) {
+    let index = settle.rs.segments.index;
     settle.decode(slots);
     let (segments, rec) = settle.parts();
+    (index, segments, rec)
+}
+pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC<'_>, slots: *const SiftTombC, n: u32) -> bool {
+    let (index, segments, rec) = decode_dv(unsafe { &mut *st }, unsafe { opt_slice(slots.cast(), n as usize) });
     aborted(rec.xid)
         || !unsafe {
-            sift_pg_base::pg::frame::pg_result_out(index, false, |live| {
+            sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |live| {
                 *live = segments.any_live(rec)?;
                 Ok(())
             })
@@ -365,13 +371,10 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
     n: u32,
     keys: *mut *mut u64,
 ) -> u32 {
-    let (settle, slots) = unsafe { (&mut *st, opt_slice(slots.cast(), n as usize)) };
-    let index = settle.rs.segments.index.as_ptr();
-    settle.decode(slots);
-    let (segments, rec) = settle.parts();
+    let (index, segments, rec) = decode_dv(unsafe { &mut *st }, unsafe { opt_slice(slots.cast(), n as usize) });
     let count = rec.desc.count as usize;
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0u32, |written| {
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0u32, |written| {
             *keys = crate::common::pg_alloc_aligned(None, count.max(1) * 8, 8, true)?.as_mut_ptr().cast();
             *written = segments.keys(rec, opt_slice_mut(*keys, count))? as u32;
             Ok(())
