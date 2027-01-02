@@ -67,7 +67,7 @@ pub(super) fn with_check_index(
             f2e_diagnostic_open(core::ptr::null_mut(), indexoid, (&raw mut errctx).cast(), index_out, &mut false, err)
         })?;
         let result = check(&*index);
-        f2e_close(index, true, (&raw mut errctx).cast());
+        close_rel(&*index, true, Some(&mut errctx));
         result
     }
 }
@@ -143,27 +143,24 @@ pub(super) fn insp_open<T>(
     }
 }
 pub(super) fn insp_begin_census(rel: &HostRel, is_derived: bool) -> Result<(bool, CInspFastMeta), SiftError> {
-    unsafe {
-        let mut guarded = false;
-        let nb = host_out(0, |output, eb| f2e_guard(rel.as_ptr(), is_derived, &mut guarded, output, eb))?;
-        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-        let st = crate::f2::manifest::fsm::check::stats_fast(rel)?;
-        let hw = crate::f2::manifest::fsm::check::sift_rs_fsm_effective_high_water(rel, m.high_water, nb)?;
-        let fb = (st.quarantine_blocks + st.struct_pending_blocks) as i64 + i64::from(nb) - i64::from(hw)
-            + st.class_blocks.iter().map(|&cb| cb as i64).sum::<i64>();
-        Ok((
-            guarded,
-            CInspFastMeta {
-                total_rows: m.total_rows,
-                high_water: m.high_water,
-                nblocks: nb,
-                free_blocks: fb.max(0) as u64,
-            },
-        ))
-    }
+    let (guarded, nb) = guard_read(rel, is_derived)?;
+    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+    let st = crate::f2::manifest::fsm::check::stats_fast(rel)?;
+    let hw = crate::f2::manifest::fsm::check::sift_rs_fsm_effective_high_water(rel, m.high_water, nb)?;
+    let fb = (st.quarantine_blocks + st.struct_pending_blocks) as i64 + i64::from(nb) - i64::from(hw)
+        + st.class_blocks.iter().map(|&cb| cb as i64).sum::<i64>();
+    Ok((
+        guarded,
+        CInspFastMeta {
+            total_rows: m.total_rows,
+            high_water: m.high_water,
+            nblocks: nb,
+            free_blocks: fb.max(0) as u64,
+        },
+    ))
 }
 pub(super) fn insp_end_census(rel: &HostRel, guarded: bool) {
-    unsafe { f2e_unguard(rel.as_ptr(), guarded) };
+    unguard_read(rel, guarded);
 }
 pub(super) fn insp_part_open<'a>(
     rel: &'a HostRel,
@@ -220,4 +217,4 @@ sift_pg_base::pg_status! {
     fn f2e_scope_lens(rel: *mut HostRel, part: *mut sift_abi::handles::SiftPart, lens: *mut CInspScopeLens, opened: *mut bool);
     fn f2e_inspect_open(handle: *mut *mut SiftApiRel, info: *mut CInspRelInfo, relid: u32);
 }
-use super::sql_ffi::{f2e_close, f2e_derived_parts, f2e_diagnostic_open, f2e_guard, f2e_unguard};
+use super::sql_ffi::{close_rel, f2e_derived_parts, f2e_diagnostic_open, guard_read, unguard_read};

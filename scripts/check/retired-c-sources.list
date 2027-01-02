@@ -3406,3 +3406,6 @@ postgres/am/col/names.c
 postgres/am/col/segments.c
 postgres/am/table/catalog.c
 postgres/am/table/keystore.c
+postgres/exec/buffile.c
+postgres/exec/tuplesort.c
+postgres/test/damage.c

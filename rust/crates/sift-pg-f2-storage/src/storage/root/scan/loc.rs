@@ -92,7 +92,7 @@ impl Drop for LocOuterGuard<'_> {
                 *self.loc = sift_pg_base::zero::FromZeros::new_zeroed();
             }
             pg_mcxt_reset(self.pins.cast());
-            f2e_unguard(self.rel.as_ptr(), self.guarded);
+            unguard_read(self.rel, self.guarded);
         }
     }
 }
@@ -469,4 +469,4 @@ sift_pg_base::pg_status! {
     fn f2e_loc_begin(rel: *mut HostRel, guarded: *mut bool, is_index: *mut bool);
     fn f2e_loc_appends(rel: *mut HostRel, part_id: u32, recovery: *mut bool, appends: *mut u64);
 }
-use crate::f2::storage::root::maint::sql_ffi::f2e_unguard;
+use crate::f2::storage::root::maint::sql_ffi::unguard_read;

@@ -551,7 +551,6 @@ sift_shred_pay_jsonb
 sift_sql_pg_cost
 sift_sql_pg_limit
 sift_sql_pg_open
-sift_sql_pg_plan
 sift_sql_pg_prepare
 sift_sql_pg_refusal
 sift_sql_pg_refused

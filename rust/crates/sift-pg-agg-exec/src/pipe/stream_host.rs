@@ -35,6 +35,7 @@ pub(super) type ExplainStateRef<'a> = PgRef<'a, PgExplainState>;
 
 unsafe extern "C" {
     static sift_agg_stream_path_methods: c_void;
+    static sift_agg_stream_plan_methods: c_void;
     fn sift_sql_pg_targets(
         rel: *mut c_void,
         out: *mut c_void,
@@ -63,7 +64,6 @@ unsafe extern "C" {
         parallel: *mut bool,
         exact: *mut f64,
     );
-    fn sift_sql_pg_plan(root: *mut HostPlannerInfo, best: *mut c_void, target: *mut c_void, plan: *mut *mut c_void);
     fn sift_sql_pg_fifo(cs: *mut c_void, rs: *mut c_void, fifo: *mut c_void, ctx: *mut c_void);
     fn sift_sql_pg_open(
         cx: *mut c_void,
@@ -433,10 +433,30 @@ pub(super) fn stream_plan_path<'a>(
     best: PgNodeRef<'a>,
     target: PgRawList<'a>,
 ) -> Result<Option<PgRef<'a, sift_pg_sys::pg::Plan>>, SiftError> {
-    let mut plan = ptr::null_mut();
+    // SAFETY: `root`, `best`, and `target` are live planner nodes; `list` has 6 elements.
     unsafe {
-        c_try(|| sift_sql_pg_plan(root.as_ptr(), best.as_ptr(), target.as_ptr().cast(), &mut plan))?;
-        Ok(PgRef::from_raw(plan.cast()))
+        let plan = c_try(|| {
+            let list = (*best.as_ptr().cast::<pg::CustomPath>()).custom_private.cast::<PgList>();
+            let l0 = list_nth_ptr(list.as_ref(), 0).cast::<PgList>();
+            let oid = crate::abi::pg_leaves::list_nth_i32(l0.as_ref(), 0) as u32;
+            let mut exprs = pg::lappend(ptr::null_mut(), list_nth_ptr(list.as_ref(), 2).cast());
+            exprs = pg::lappend(exprs, list_nth_ptr(list.as_ref(), 3).cast());
+            exprs = pg::lappend(exprs, list_nth_ptr(list.as_ref(), 5).cast());
+            let plan = crate::host::sift_agg_plan_scan(
+                root.as_ptr(),
+                best.as_ptr(),
+                target.as_ptr().cast(),
+                &raw const sift_agg_stream_plan_methods,
+                oid,
+                exprs.cast(),
+            )
+            .cast::<pg::Plan>();
+            let qlevel = (*root.as_ptr().cast::<pg::PlannerInfo>()).query_level;
+            crate::host::sift_agg_arm_used(qlevel as c_int, c"single".as_ptr().cast_mut());
+            (*plan).qual = list_nth_ptr(list.as_ref(), 4).cast();
+            plan
+        })?;
+        Ok(PgRef::from_raw(plan))
     }
 }
 

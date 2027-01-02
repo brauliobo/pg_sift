@@ -48,7 +48,6 @@
 #include "postgres/pg_exec_group.h"
 #include "postgres/callbacks/exec.h"
 extern Datum sift_approx_trans(PG_FUNCTION_ARGS);
-extern const CustomScanMethods sift_agg_stream_plan_methods;
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) StatsShard {
 	pg_atomic_uint64 stat[SIFT_STAT_COUNT], refused[AGG_REFUSE_COUNT], limit[SIFT_LIM_COUNT];
 } StatsShard;
@@ -200,14 +199,6 @@ void sift_sql_pg_cost(PlannerInfo *r, RelOptInfo *rel, const SiftAggRelSource *s
 					is_parallel_safe(r, exs) && !agg_node_has_exec_param(exs);
 		*exact = sift_agg_exact_float ? 1.0 : 0.0;
 	}
-}
-void sift_sql_pg_plan(PlannerInfo *root, CustomPath *best, List *target, Plan **plan) {
-	List *list = best->custom_private;
-	*plan = (Plan *)sift_agg_plan_scan(
-		root, best, target, &sift_agg_stream_plan_methods, (Oid)linitial_int(linitial(list)),
-		(Node *)list_make3(list_nth(list, 2), list_nth(list, 3), list_nth(list, 5)));
-	sift_agg_arm_used(root->query_level, SIFT_AGG_ARM_SINGLE);
-	(*plan)->qual = list_nth(list, 4);
 }
 void sift_sql_pg_fifo(FirstWrapState *cs, void *rs, SiftAggFifo *fifo, MemoryContext ctx) {
 	cs->rs = rs;

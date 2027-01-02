@@ -1,11 +1,6 @@
 #include "postgres/pg_storage.h"
 #include "datatype/timestamp.h"
 #include "postgres/callbacks/exec.h"
-typedef struct F2eField {
-	uint8 tag;
-	bool isnull;
-	uint64 val;
-} F2eField;
 typedef struct CInspRelInfo {
 	Relation rel;
 	int am;
@@ -142,59 +137,6 @@ SiftStatus f2e_open(FunctionCallInfo fcinfo, int mode, Relation *index, BlockNum
 	
 	);
 }
-void f2e_close(Relation rel, bool is_index, SiftErrCtx *ctx) {
-	if (is_index)
-		index_close(rel, AccessShareLock);
-	else
-		relation_close(rel, AccessShareLock);
-	if (ctx)
-		sift_errctx_pop(ctx);
-}
-static Datum field_datum(const F2eField *field) {
-	uint64 value = field->val;
-	switch (field->tag) {
-		case 1:
-			return Int64GetDatum((int64) value);
-		case 2:
-			return Int32GetDatum((int32) value);
-		case 3:
-			return BoolGetDatum(value != 0);
-		case 4:
-			return CStringGetTextDatum((const char *) (uintptr_t) value);
-		case 5:
-			return ObjectIdGetDatum((Oid) value);
-		case 6:
-			return TimestampTzGetDatum((TimestampTz) value);
-		case 7:
-			return TransactionIdGetDatum((TransactionId) value);
-		case 8:
-			return FullTransactionIdGetDatum(FullTransactionIdFromU64(value));
-		case 9: {
-			double number;
-			memcpy(&number, &value, sizeof(number));
-			return DirectFunctionCall1(float8_numeric, Float8GetDatum(number));
-		}
-		default:
-			return (Datum) value;
-	}
-}
-SiftStatus f2e_emit(FunctionCallInfo fcinfo, bool set, const F2eField *fields, Size n, Datum *result, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Datum values[16] = {0};
-		bool nulls[16] = {false};
-		for (Size i = 0; i < n; i++) {
-			nulls[i] = fields[i].isnull;
-			if (!nulls[i])
-				values[i] = field_datum(&fields[i]);
-		}
-		if (set) {
-			ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-			tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
-		}
-		else
-			*result = sift_result_row(fcinfo, values, nulls);
-	); }
 SiftStatus f2e_srf(FunctionCallInfo fcinfo, int shape, ReturnSetInfo **result, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		static const Oid breakdown[] = {TEXTOID, INT8OID, NUMERICOID, NUMERICOID};
 		static const Oid sections[] = {TEXTOID, TEXTOID, INT8OID};
@@ -213,14 +155,11 @@ SiftStatus f2e_schema(Relation rel, int *ncols, const char **simd, SiftErrBuf *e
 		*ncols = sift_col_rel(rel)->schema->ncols;
 		*simd = sift_simd_level_name(sift_cpu.active);
 	); }
-void f2e_shrink_name(int reason, const char **name) { *name = sift_shrink_block_name(reason); }
 void f2e_job_name(int job, const char **name) {
 	*name = sift_job_name(job);
 	if (!*name)
 		*name = "";
 }
-void f2e_set_null(FunctionCallInfo fcinfo) { fcinfo->isnull = true; }
-SiftStatus f2e_text(const char *name, Datum *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = PointerGetDatum(cstring_to_text(name))); }
 SiftStatus f2e_check_maintain(Relation rel, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_check_maintain(RelationGetRelid(rel))); }
 SiftStatus f2e_clustering(FunctionCallInfo fcinfo, Datum *result, SiftErrBuf *err) { SIFT_LEAF_TRY(*result = sift_f2_col_clustering(fcinfo)); }
 SiftStatus f2e_maintain(FunctionCallInfo fcinfo, Datum *result, SiftErrBuf *err) { SIFT_LEAF_TRY(
@@ -342,11 +281,6 @@ void sift_f2s3_insp_close(SiftApiRel *handle_buf)
 	sift_api_close(handle_buf, AccessShareLock);
 	pfree(handle_buf);
 }
-SiftStatus f2e_guard(Relation rel, bool derived, bool *guarded, BlockNumber *blocks, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		*guarded = derived && sift_horizon_read_guard(rel);
-		*blocks = RelationGetNumberOfBlocks(rel);
-	); }
-void f2e_unguard(Relation rel, bool guarded) { sift_horizon_read_unguard(rel, guarded); }
 SiftStatus f2e_scope_lens(Relation rel, const SiftPart *part, CInspScopeLens *lens, bool *opened, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftScopeMeta m;
 		*opened = sift_f2_scope_open_part(rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK);

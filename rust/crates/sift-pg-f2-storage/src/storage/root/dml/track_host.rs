@@ -500,7 +500,7 @@ pub extern "C" fn sift_f2r_sql_rs(
                         5 => c"gone",
                         _ => c"other",
                     };
-                    sift_pg_base::host_result!(crate::f2::storage::root::maint::sql::f2e_text(name.as_ptr(), out))?;
+                    *out = crate::f2::storage::root::maint::sql::text_datum(name)?;
                 }
                 #[cfg(feature = "testing")]
                 6 => {

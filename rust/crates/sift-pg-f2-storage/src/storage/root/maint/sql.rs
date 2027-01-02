@@ -101,9 +101,41 @@ impl F2eField {
     }
 }
 pub(crate) fn emit_fields(fcinfo: &sift_abi::HostCallInfo, set: bool, fs: &[F2eField]) -> Result<usize, SiftError> {
-    let mut result_out = 0;
-    unsafe { sift_pg_base::host_result!(f2e_emit(fcinfo.as_ptr(), set, fs.as_ptr(), fs.len(), &mut result_out)) }?;
-    Ok(result_out)
+    use sift_pg_sys::pg;
+    // SAFETY: `fcinfo` is a live SQL call; `fs` has <= 16 fields matching the return tuple descriptor.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut values = [0 as pg::Datum; 16];
+            let mut nulls = [false; 16];
+            for (i, field) in fs.iter().enumerate() {
+                nulls[i] = field.isnull;
+                if !field.isnull {
+                    values[i] = match field.tag {
+                        3 => pg::Datum::from(field.val != 0),
+                        4 => pg::PointerGetDatum(pg::cstring_to_text(ptr::with_exposed_provenance(field.val as usize))),
+                        9 => pg::DirectFunctionCall1Coll(
+                            Some(pg::float8_numeric),
+                            pg::InvalidOid,
+                            field.val as pg::Datum,
+                        ),
+                        _ => field.val as pg::Datum,
+                    };
+                }
+            }
+            if set {
+                let rsi =
+                    &*(*fcinfo.as_ptr().cast::<pg::FunctionCallInfoBaseData>()).resultinfo.cast::<pg::ReturnSetInfo>();
+                pg::tuplestore_putvalues(rsi.setResult, rsi.setDesc, values.as_mut_ptr(), nulls.as_mut_ptr());
+                0
+            } else {
+                sift_pg_base::pg::server::sift_result_row(
+                    fcinfo.as_ptr(),
+                    values.as_mut_ptr().cast(),
+                    nulls.as_mut_ptr(),
+                ) as usize
+            }
+        })
+    }
 }
 fn srf_init(fcinfo: &sift_abi::HostCallInfo, check_kind: i32) -> Result<(), SiftError> {
     let mut result_out = ptr::null_mut();
@@ -116,8 +148,8 @@ struct RelCloseGuard {
 }
 impl Drop for RelCloseGuard {
     fn drop(&mut self) {
-        if !self.rel.is_null() {
-            unsafe { f2e_close(self.rel, self.is_index, ptr::null_mut()) };
+        if let Some(rel) = unsafe { self.rel.as_ref() } {
+            close_rel(rel, self.is_index, None);
         }
     }
 }
@@ -270,14 +302,13 @@ pub(super) fn insp_granules_run_rs(
     unsafe {
         srf_init(fcinfo, 3)?;
         if is_proj && major == SIFT_FORMAT2_MAJOR {
-            let mut guarded = false;
-            sift_pg_base::guard::host_out(0, |output, eb| f2e_guard(rel.as_ptr(), true, &mut guarded, output, eb))?;
+            let (guarded, _) = guard_read(rel, true)?;
             let res = sift_pg_base::host_result!(f2e_derived_parts(
                 rel.as_ptr(),
                 emit_derived_granules,
                 fcinfo.as_ptr().cast()
             ));
-            f2e_unguard(rel.as_ptr(), guarded);
+            unguard_read(rel, guarded);
             res?;
         } else if !is_derived && major == SIFT_FORMAT2_MAJOR {
             sift_f2_granules_walk_manifest(rel, fcinfo);
@@ -286,14 +317,12 @@ pub(super) fn insp_granules_run_rs(
     }
 }
 fn open_worker_or_null(fcinfo: &sift_abi::HostCallInfo) -> Result<Option<RelCloseGuard>, SiftError> {
-    unsafe {
-        let g = open_f2(fcinfo, 2)?;
-        if g.rel.is_null() {
-            f2e_set_null(fcinfo.as_ptr());
-            return Ok(None);
-        }
-        Ok(Some(g))
+    let g = open_f2(fcinfo, 2)?;
+    if g.rel.is_null() {
+        set_call_null(fcinfo);
+        return Ok(None);
     }
+    Ok(Some(g))
 }
 fn for_each_part_entry(
     rel: &HostRel,
@@ -389,8 +418,7 @@ pub(super) fn maint_sql_dispatch_rs(
             let g = open_f2(fcinfo, 0)?;
             let m = read_meta_inner(&*g.rel)?;
             let why = shrink_block(&*g.rel, u16::from(m.shrink_blocked))?;
-            let mut name_out = ptr::null();
-            f2e_shrink_name(why, &mut name_out);
+            let name_out = sift_pg_core::sys::crt::misc::sift_shrink_block_name(why as u32);
             let fs = [
                 if why != 0 {
                     F2eField::cstr(crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(
@@ -580,11 +608,10 @@ pub(super) fn maint_sql_dispatch_rs(
                 Ok(())
             })?;
             if groups == 0 {
-                f2e_set_null(fcinfo.as_ptr());
+                set_call_null(fcinfo);
             } else {
                 let msg = CString::new(format!("{groups} groups of parts to compact")).unwrap_or_default();
-                let result_out = sift_pg_base::guard::host_out(0, |output, eb| f2e_text(msg.as_ptr(), output, eb))?;
-                *datum_out = result_out;
+                *datum_out = text_datum(&msg)?;
             }
             return Ok(());
         }
@@ -704,13 +731,13 @@ pub(super) fn maint_verify_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), Sif
             f2e_diagnostic_open(fcinfo.as_ptr(), 0, (&raw mut errctx).cast(), &mut idx, output, eb)
         })?;
         let res = sift_pg_base::host_result!(f2e_verify(idx, check_heap));
-        f2e_close(idx, true, (&raw mut errctx).cast());
+        close_rel(&*idx, true, Some(&mut errctx));
         res
     }
 }
 use crate::storage::root::maint::sql_ffi::{
-    f2e_check_maintain, f2e_close, f2e_clustering, f2e_column_name, f2e_derived_parts, f2e_diagnostic_open, f2e_emit,
-    f2e_guard, f2e_job_name, f2e_leaf, f2e_maint_status, f2e_maintain, f2e_open, f2e_plan_cut, f2e_schema,
-    f2e_set_null, f2e_shrink, f2e_shrink_name, f2e_tracking, f2e_unguard, f2e_verify, f2e_worker_state,
+    close_rel, f2e_check_maintain, f2e_clustering, f2e_column_name, f2e_derived_parts, f2e_diagnostic_open,
+    f2e_job_name, f2e_leaf, f2e_maint_status, f2e_maintain, f2e_open, f2e_plan_cut, f2e_schema, f2e_shrink,
+    f2e_tracking, f2e_verify, f2e_worker_state, guard_read, set_call_null, unguard_read,
 };
-pub(crate) use crate::storage::root::maint::sql_ffi::{f2e_srf, f2e_text};
+pub(crate) use crate::storage::root::maint::sql_ffi::{f2e_srf, text_datum};
