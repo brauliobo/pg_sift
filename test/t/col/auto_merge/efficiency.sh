@@ -75,6 +75,21 @@ anon_peak() {
 sql ae "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" "CREATE TABLE pairs (member int4 NOT NULL, scope_key int4 NOT NULL)" "INSERT INTO pairs SELECT m, m % 3 + 1 FROM generate_series(1, 4) m" \
 	"CREATE UNIQUE INDEX pairs_pk ON pairs (member, scope_key)" >/dev/null || bail "setup failed"
 
+# live_mem_kb PID: exact live PostgreSQL memory (kB) of PID from pg_log_backend_memory_contexts
+live_mem_kb() {
+	local pid=$1 off=$(wc -c < "$LOG") i line used
+	sql ae "SELECT pg_log_backend_memory_contexts($pid)" >/dev/null || return 1
+	for ((i = 0; i < 100; i++)); do
+		line=$(tail -c +$((off + 1)) "$LOG" | grep -m1 "\[$pid\] LOG:  Grand total:")
+		if [[ -n $line ]]; then
+			used=$(awk '{ for (j = 1; j <= NF; j++) if ($j == "used") { print $(j - 1); exit } }' <<<"$line")
+			[[ $used =~ ^[0-9]+$ ]] && { echo $(( (used + 512) / 1024 )); return 0; }
+		fi
+		sleep 0.05
+	done
+	return 1
+}
+
 # settle REL... -- COND: waits until the queue holds no job of the relations and the SQL condition COND holds, at most CAP_MS; sets CONV_OK, CONV_MS (worker CPU ms via schedstat when available, else wall ms) and RSS_KB (the highest private peak of a sift worker seen)
 settle() {
 	local rels=() cond t0 flag=$(dir ae)/peak.on peak=$(dir ae)/peak.kb cpu=$(dir ae)/cpu.ms sampler
@@ -87,9 +102,9 @@ settle() {
 		local pid
 		tap_tx_wait_blocked ae 1 advisory "$COMPACT_ROWS_GATE" || bail "worker did not reach live compaction rows"
 		pid=$(sql ae "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = $COMPACT_ROWS_GATE AND NOT granted")
-		COMPACT_KB=$(leak_anon_kb "$pid")
+		COMPACT_KB=$(live_mem_kb "$pid")
 		tap_tx_release compaction
-		[[ -n $COMPACT_KB ]] || bail "could not read the worker's anonymous memory"
+		[[ -n $COMPACT_KB ]] || bail "could not read the worker's live memory"
 	fi
 	while :; do
 		[[ $(sql ae "SELECT $cond") != t ]] || { CONV_OK=1; break; }
