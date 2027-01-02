@@ -173,16 +173,17 @@ impl<'a> Evaluation<'a> {
                 }
             },
             _ => {
-                let cx = executor::tuple_memory(unsafe { PgRef::from_raw(self.x.econtext.cast()) });
-                // SAFETY: the per-tuple context of the expression is live until the batch ends.
-                let _mcxt = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
-                let (val, isnull) = self.first_input_datum(r)?;
-                if isnull {
-                    return Ok(None);
+                // SAFETY: the per-tuple context lives until the batch ends, and `packed_bytes` returns `len` bytes in it.
+                unsafe {
+                    let cx = executor::tuple_memory(PgRef::from_raw(self.x.econtext.cast()));
+                    let _mcxt = PgMcxtGuard::switch(cx.as_ptr());
+                    let (val, isnull) = self.first_input_datum(r)?;
+                    if isnull {
+                        return Ok(None);
+                    }
+                    let packed = executor::packed_bytes(val)?;
+                    opt_slice(packed.data.cast(), packed.len as usize)
                 }
-                let packed = executor::packed_bytes(val)?;
-                // SAFETY: `packed_bytes` returns `len` bytes in the per-tuple context.
-                unsafe { opt_slice(packed.data.cast(), packed.len as usize) }
             }
         };
         Ok((bytes.len() <= VAL_CACHE_MAX_KEY_LEN).then_some(ValueKey::Text(bytes)))
@@ -422,20 +423,20 @@ impl ExprEvalHost for Evaluation<'_> {
 fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: &mut CSiftVxOut) {
     let first = usize::from(w) * 64;
     let rows = first + 64 - take.leading_zeros() as usize;
-    fn copy<S: Copy, D>(
-        v: &CSiftVec,
-        out: &mut CSiftVxOut,
-        (first, rows, take): (usize, usize, u64),
-        conv: impl FnMut(S) -> D,
-    ) {
-        let values: *const S = v.data_mut_ptr().cast();
-        // SAFETY: the caller of `copy_rows` guarantees `rows` values on both sides.
-        let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.data.cast(), rows)) };
-        scatter_masked_slice(src, dst, first, take, conv);
-    }
-    let rows = (first, rows, take);
-    // SAFETY: the type tag of the vector names the type of its values.
+    // SAFETY: the caller guarantees `rows` values on both sides and the type tag names the vector's value type.
     unsafe {
+        fn copy<S: Copy, D>(
+            v: &CSiftVec,
+            out: &mut CSiftVxOut,
+            (first, rows, take): (usize, usize, u64),
+            conv: impl FnMut(S) -> D,
+        ) {
+            let values: *const S = v.data_mut_ptr().cast();
+            // SAFETY: guaranteed by `copy_rows`.
+            let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.data.cast(), rows)) };
+            scatter_masked_slice(src, dst, first, take, conv);
+        }
+        let rows = (first, rows, take);
         match v.ty() {
             SVEC_STRVIEW => copy::<CSiftStrView, _>(v, out, rows, |x| x),
             SVEC_DICT32 => {

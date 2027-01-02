@@ -237,7 +237,7 @@ fn rows_out_ext(
         }
         5 => {
             if let Some(ap) = ap_opt.as_deref_mut()
-                && unsafe { PgRef::from_raw(node_ptr(a).cast()) }
+                && tagged(crate::plan::expr::analyze::nref(a))
                     .map_or(Ok(false), |er| compile_sort_key_impl(ap, er, &mut col))?
             {
                 out[0] = u64::from(push_col_key(ap, &col, true, b)?);
@@ -247,7 +247,7 @@ fn rows_out_ext(
             if let Some(ap) = ap_opt.as_deref_mut() {
                 let rel = plan_rel_impl(ap)?;
                 if crate::plan::qual::jsonb::eval::values_exact(Some(&rel))?
-                    && unsafe { PgRef::from_raw(node_ptr(a).cast()) }
+                    && tagged(crate::plan::expr::analyze::nref(a))
                         .map_or(Ok(false), |er| compile_sort_key_impl(ap, er, &mut col))?
                 {
                     out[0] = u64::from(push_col_key(ap, &col, false, b)?);
@@ -359,7 +359,7 @@ fn fact_present_expr(plan: NodeOpt<'_>, oj: u32) -> Result<u64, SiftError> {
                 let v = make_var(relid, att as i16, t.0 as u32, t.1 as i64 as i32, t.2 as u32, 0)?;
                 set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(v))?, bms_make_singleton(oj as i32)?);
                 let mut col = zero_col();
-                if cols_api::read_of_rs(plan, unsafe { borrow_node(node_ptr(v)) }, true, &mut col)? {
+                if cols_api::read_of_rs(plan, crate::plan::expr::analyze::nref(v), true, &mut col)? {
                     return Ok(v);
                 }
             }
@@ -432,7 +432,7 @@ fn ph_ext(plan: NodeOpt<'_>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> 
             }
         }
         10 => {
-            let bj = copy_node(unsafe { PgRef::from_raw(ap) })?;
+            let bj = copy_node(crate::plan::expr::analyze::nref(a))?;
             set::placeholder(required(bj)?, 0, b);
             out[0] = crate::plan::join::pg::u64_p((bj).as_ptr());
         }

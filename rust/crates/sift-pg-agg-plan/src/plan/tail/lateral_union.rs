@@ -422,16 +422,15 @@ fn lp_ext_dispatch(
                 let rti = rti as u32;
                 let join = node_ptr(join);
                 let cte = node_ptr(cte);
-                let query = unsafe { live::<sift_pg_sys::pg::Query, _>(ap)? };
+                let query = required::<sift_pg_sys::pg::Query>(node)?;
                 let q = opt_abi(Some(query));
                 let entry = |index| {
                     crate::plan::host::join::complex::tail::table_entry(query.rtable(), u64::from(index))
                         .ok_or_else(|| SiftError::invalid("invalid lateral range table index"))
                 };
-                let [sub, kvs, ties, pushed, restrictions, group_src, gclauses, group_dst, agg_src, agg_dst, partials] = unsafe {
+                let [sub, kvs, ties, pushed, restrictions, group_src, gclauses, group_dst, agg_src, agg_dst, partials] =
                     [sub, kvs, ties, pushed, restrictions, group_src, gclauses, group_dst, agg_src, agg_dst, partials]
-                        .map(|word| borrow_node(node_ptr(word)))
-                };
+                        .map(crate::plan::expr::analyze::nref);
                 let [gm_from, gm_to, am_from, am_to] = [group_src, group_dst, agg_src, agg_dst].map(leaf::p_list_vec);
                 let jrti = (nodes::join(planner_node(&join))[0] >> 32) as u32;
                 let rte_entry = entry(rti)?;
@@ -572,17 +571,21 @@ fn lp_ext_dispatch(
                     set::column_types(rte_entry, PgOidList::NIL, PgIntList::NIL);
                     set::column_values(rte_entry, PgOidList::NIL, rte_entry.values_lists());
                 }
-                let r_aname = rte_entry
-                    .eref()
-                    .and_then(|e| e.aliasname())
-                    .and_then(|n| unsafe { PgRef::from_raw(n.as_ptr().cast_mut()) });
+                let (r_aname, j_aname) = unsafe {
+                    (
+                        rte_entry
+                            .eref()
+                            .and_then(|e| e.aliasname())
+                            .and_then(|n| PgRef::from_raw(n.as_ptr().cast_mut())),
+                        jrte_entry
+                            .eref()
+                            .and_then(|e| e.aliasname())
+                            .and_then(|n| PgRef::from_raw(n.as_ptr().cast_mut())),
+                    )
+                };
                 set::eref(required_node(&rte.cast())?, throwing::make_alias(r_aname, planner_list(&names.cast()))?);
                 set::clear_alias_columns(rte_entry);
                 set::join_alias_vars(jrte_entry, crate::plan::pb::node_list(aliases), Some(right));
-                let j_aname = jrte_entry
-                    .eref()
-                    .and_then(|e| e.aliasname())
-                    .and_then(|n| unsafe { PgRef::from_raw(n.as_ptr().cast_mut()) });
                 set::eref(
                     required_node(&jrte.cast())?,
                     throwing::make_alias(

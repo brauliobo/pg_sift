@@ -148,7 +148,7 @@ impl CAggPlan {
 
     #[cfg(feature = "host-pg")]
     pub(crate) fn as_node_mut(&mut self) -> NodeOpt<'_> {
-        unsafe { crate::pg::borrow_node(core::ptr::from_mut(self)) }
+        self.as_node()
     }
 
     pub fn zero() -> Self {
@@ -374,14 +374,12 @@ impl CAggPlan {
     }
 
     pub(crate) fn store_tests(&mut self, tests: Vec<crate::plan::unnest::exists::TestBuilt>) -> Result<(), SiftError> {
-        use sift_pg_base::pg::{McxtOps, McxtRef};
+        use sift_pg_base::pg::McxtOps;
         if tests.is_empty() {
             self.tests = ptr::null_mut();
             return Ok(());
         }
-        // SAFETY: runs on the backend thread with the planner's `CurrentMemoryContext` active.
-        let owned = unsafe { McxtRef::from_raw(ptr::null_mut()) }.own(tests)?;
-        self.tests = owned.as_opaque().cast();
+        self.tests = sift_pg_base::pg::mcxt::with_current(|cx| Ok::<_, SiftError>(cx.own(tests)?.as_opaque().cast()))?;
         Ok(())
     }
 
@@ -550,21 +548,15 @@ impl CAggPlan {
         self.jexpr_order = 0;
         self.jexpr_last_order = 0;
         self.jexpr_unordered = false;
-        self.cuts =
-            crate::plan::pb::misc::slice_cuts_rs(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, exprs, having)?
-                .as_ptr()
-                .cast();
+        self.cuts = sift_pg_base::pg::mcxt::with_current(|cx| {
+            Ok::<_, SiftError>(crate::plan::pb::misc::slice_cuts_rs(cx, exprs, having)?.as_ptr().cast())
+        })?;
         Ok(())
     }
 
     pub(crate) fn append_target(&mut self, expr: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
         let mut list = unsafe { PgListRef::from_raw(self.scan_tlist.cast()) };
-        tlist_add(
-            &mut list,
-            copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&expr.as_ptr().cast())))?,
-            None,
-            false,
-        )?;
+        tlist_add(&mut list, copy_object(opt_abi(Some(expr)))?, None, false)?;
         self.scan_tlist = list.as_ptr().cast();
         Ok(())
     }

@@ -453,17 +453,23 @@ pub fn add_rows_paths_impl(
     if bms_membership(planner.all_baserels()) == 2 {
         let join = if b(3) { catalog::join_rel(root, planner.all_query_rels().as_ptr().cast())? } else { input_rel };
         // SAFETY: `join` is null or a live `RelOptInfo` from the planner; `cut` is a live `Bitmapset`.
-        if let Some(jr) = unsafe { PgRef::<sys::RelOptInfo>::from_raw(join.cast()) }
-            && ((nodes::relation(Some(jr))[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
-        {
-            let cut = join_cut_rels(u64_p(root), u64_p(output_rel))?;
-            set::rel_target(
-                required_node(&output_rel)?,
-                nodes::upper_target(crate::pg::required_node(&root.cast())?, snapshot::planner_constants().ordered),
-            );
-            join_rows_paths(planner.node(), jr.node(), output.node(), k, unsafe {
-                sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut))
-            })?;
+        unsafe {
+            if let Some(jr) = PgRef::<sys::RelOptInfo>::from_raw(join.cast())
+                && ((nodes::relation(Some(jr))[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
+            {
+                let cut = join_cut_rels(u64_p(root), u64_p(output_rel))?;
+                set::rel_target(
+                    required_node(&output_rel)?,
+                    nodes::upper_target(crate::pg::required_node(&root.cast())?, snapshot::planner_constants().ordered),
+                );
+                join_rows_paths(
+                    planner.node(),
+                    jr.node(),
+                    output.node(),
+                    k,
+                    sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut)),
+                )?;
+            }
         }
         return Ok(());
     }

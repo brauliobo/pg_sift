@@ -262,7 +262,7 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         }
         set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(mark))?, bms_make_singleton(jrti)?);
         let test = make_null_test(mark, true, -1)?;
-        Ok((unsafe { PgRef::from_raw(crate::pg::node_ptr(test)) }, true))
+        Ok((crate::plan::expr::analyze::nref(test), true))
     }
 }
 fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -381,7 +381,7 @@ fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
+    Ok(crate::plan::expr::analyze::nref(out[0]))
 }
 pub fn tests_bool_qual_impl<'pg>(ap: &'pg mut CAggPlan, clause: u64) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     run_filter_pt(18, ap, clause)
@@ -782,7 +782,7 @@ pub fn sift_agg_distinct_tests(d: NodeOpt<'_>) -> Result<NodeOpt<'_>, sift_host:
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
     run_plan_tail_entry(12, &host, &[u64_p(d.as_ptr())], &mut out)?;
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
+    Ok(crate::plan::expr::analyze::nref(out[0]))
 }
 pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {
@@ -798,11 +798,11 @@ pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     }
 }
 pub fn sift_agg_union_buckets_rewrite(q: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {
-    let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| unsafe {
+    let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| {
         if op == 1 {
             Ok([
                 build_key_filter_rs(
-                    borrow_node(node_ptr(a)),
+                    crate::plan::expr::analyze::nref(a),
                     (b & 0xFFFF_FFFF) as u32,
                     (b >> 32) as u32,
                     (c & 0xFFFF_FFFF) as u32,
@@ -814,7 +814,14 @@ pub fn sift_agg_union_buckets_rewrite(q: NodeOpt<'_>) -> Result<(bool, i32), sif
                 0,
             ])
         } else if op == 2 {
-            build_values_and_join_rs(borrow_node(node_ptr(a)), borrow_node(node_ptr(b)), c as i32, d, in_u64, in_i32)
+            build_values_and_join_rs(
+                crate::plan::expr::analyze::nref(a),
+                crate::plan::expr::analyze::nref(b),
+                c as i32,
+                d,
+                in_u64,
+                in_i32,
+            )
         } else {
             Ok([0; 4])
         }

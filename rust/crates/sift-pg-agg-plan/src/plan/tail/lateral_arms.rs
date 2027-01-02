@@ -401,10 +401,7 @@ fn lu_ext_dispatch(
             if list_len(planner_node(&e_args)) == 2 && opno < FIRST_NORMAL_OID {
                 let neg = catalog::operator_info(u64::from(opno))?[3] as u32;
                 if neg != 0 {
-                    let lt = expr_type_mod_coll(unsafe {
-                        PgRef::from_raw(list_first(planner_list(&e_args)).as_ptr().cast())
-                    })?
-                    .0;
+                    let lt = expr_type_mod_coll(opt_abi(list_first(planner_list(&e_args))))?.0;
                     let hj = catalog::operator_strategy(u64::from(neg), 0, u64::from(lt))?.3 != 0;
                     let ne = crate::ile::safety::op_strategy_impl(opno, lt)? == AGG_CMP_NE;
                     out[0] = u64::from(hj || ne);
@@ -444,10 +441,7 @@ fn lu_ext_dispatch(
         }
         217 => {
             let uc = vec_to_list(in_u64)?;
-            let masked = mask_uncond_mut(crate::plan::host::cte::expressions::copy_node(a_opt)?, unsafe {
-                borrow_node((uc).as_ptr())
-            })?
-            .as_ptr();
+            let masked = mask_uncond_mut(crate::plan::host::cte::expressions::copy_node(a_opt)?, uc)?.as_ptr();
             out[0] = u64::from(crate::ile::safety::node_may_raise_impl(planner_node(&masked))?);
             list_free(uc)?;
         }
@@ -477,8 +471,7 @@ fn lu_ext_dispatch(
 }
 fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, SiftError> {
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
-        // SAFETY: `a` is 0 or a live PG node from the dispatch entry.
-        let a_r = unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) };
+        let a_r = crate::plan::expr::analyze::nref(a);
         lu_ext_dispatch(None, None, None, op, a_r, b, c, u, i)
     });
     let mut out = [0u64; 1];

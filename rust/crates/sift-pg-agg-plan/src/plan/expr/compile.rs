@@ -139,36 +139,39 @@ fn pgexpr_open_pg(
     xr: &mut CSiftAggPgExpr,
 ) -> Result<(), SiftError> {
     let cx_p = cx.as_ptr();
-    // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast()) };
     let n = xr.nin.max(1);
-    // SAFETY: the expression supplies one type per input, with one dummy column for constants.
-    let desc = sift_pg_base::pg::guard(|| unsafe {
-        sift_pg_sys::pg::tuple_desc(n, |desc| {
-            for i in 0..n {
-                let ty = if xr.nin == 0 { INT4OID } else { xr.inputs[i as usize].typid };
-                sift_pg_sys::pg::TupleDescInitEntry(desc, i as i16 + 1, ptr::null(), ty, -1, 0);
-            }
-        })
-    })?
-    .cast();
-    let slot = crate::plan::host::pg::single_slot(desc, 0)?;
-    let ec_ref = executor::expression_context(ps)?;
-    let ec = ec_ref.node().as_ptr().cast::<sift_abi::PgExprContext>();
-    executor::set_scan_tuple(ec_ref.node(), unsafe { PgRef::from_raw(slot) });
-    let state = crate::plan::host::pg::init_expr(e.as_ptr(), ps.as_ptr())?;
-    let ety = native_ast::expr_type(e.as_ptr().cast_const())?;
-    let tb = ast::type_layout(ety)?;
-    xr.slot = slot.cast();
-    xr.econtext = ec;
-    xr.state = state.cast();
-    xr.eval_typlen = (tb & 0xffff) as u16 as i16;
-    xr.eval_byval = ((tb >> 16) & 1) != 0;
-    if !xr.eval_byval {
-        let rcx = crate::plan::host::pg::create_context(cx_p, c"sift expression results".as_ptr().cast())?
-            .cast::<sift_abi::HostMemCtx>();
-        xr.result_cx = rcx;
-    }
+    // SAFETY: `cx` is a live PostgreSQL `MemoryContext` and the expression supplies one type per input.
+    let (slot, ec) = unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast());
+        let desc = sift_pg_base::pg::guard(|| {
+            sift_pg_sys::pg::tuple_desc(n, |desc| {
+                for i in 0..n {
+                    let ty = if xr.nin == 0 { INT4OID } else { xr.inputs[i as usize].typid };
+                    sift_pg_sys::pg::TupleDescInitEntry(desc, i as i16 + 1, ptr::null(), ty, -1, 0);
+                }
+            })
+        })?
+        .cast();
+        let slot = crate::plan::host::pg::single_slot(desc, 0)?;
+        let ec_ref = executor::expression_context(ps)?;
+        let ec = ec_ref.node().as_ptr().cast::<sift_abi::PgExprContext>();
+        executor::set_scan_tuple(ec_ref.node(), PgRef::from_raw(slot));
+        let state = crate::plan::host::pg::init_expr(e.as_ptr(), ps.as_ptr())?;
+        let ety = native_ast::expr_type(e.as_ptr().cast_const())?;
+        let tb = ast::type_layout(ety)?;
+        xr.slot = slot.cast();
+        xr.econtext = ec;
+        xr.state = state.cast();
+        xr.eval_typlen = (tb & 0xffff) as u16 as i16;
+        xr.eval_byval = ((tb >> 16) & 1) != 0;
+        if !xr.eval_byval {
+            let rcx = crate::plan::host::pg::create_context(cx_p, c"sift expression results".as_ptr().cast())?
+                .cast::<sift_abi::HostMemCtx>();
+            xr.result_cx = rcx;
+        }
+        (slot, ec)
+    };
+    let _ = (slot, ec);
     Ok(())
 }
 
@@ -182,41 +185,40 @@ pub fn pgexpr_open<'pg>(
     let nin = pin.len() as c_int;
     let xp = crate::plan::host::pg::context_zero(cx_p, size_of::<CSiftAggPgExpr>() as u64)?;
     let x = xp.cast::<CSiftAggPgExpr>();
-    // SAFETY: `xp` was just zero-allocated in `cx` for one `CSiftAggPgExpr`.
-    let xr = unsafe { &mut *x };
-    xr.cx = cx_p.cast();
-    xr.nin = nin;
-    let n = pin.len().min(MAX_COLS);
-    for (dst, &src) in xr.inputs[..n].iter_mut().zip(&pin[..n]) {
-        let mut p = src;
-        p.typid = native_ast::base_type(p.typid)? as u32;
-        *dst = p;
-    }
-    pgexpr_open_pg(cx, ps, e, xr)?;
-    expr_plan_coalesce(u64_p(e.as_ptr()), xr)?;
-    if nin == 1 && matches!(xr.inputs[0].typid, TIMESTAMPOID | TIMESTAMPTZOID) {
-        unsafe {
+    // SAFETY: `xp` was just zero-allocated in `cx` for one `CSiftAggPgExpr`, and optional `ValueCache` is allocated in `cx`.
+    unsafe {
+        let xr = &mut *x;
+        xr.cx = cx_p.cast();
+        xr.nin = nin;
+        let n = pin.len().min(MAX_COLS);
+        for (dst, &src) in xr.inputs[..n].iter_mut().zip(&pin[..n]) {
+            let mut p = src;
+            p.typid = native_ast::base_type(p.typid)? as u32;
+            *dst = p;
+        }
+        pgexpr_open_pg(cx, ps, e, xr)?;
+        expr_plan_coalesce(u64_p(e.as_ptr()), xr)?;
+        if nin == 1 && matches!(xr.inputs[0].typid, TIMESTAMPOID | TIMESTAMPTZOID) {
             crate::plan::pb::qual_fuse::open_step(
                 PgRef::from_raw(cx_p.cast()),
                 tagged(e),
                 PgRef::from_raw((&raw mut xr.step).cast()),
-            )
-        }?;
-    } else if nin == 1
-        && !xr.coal.active
-        && !(native_ast::volatile(e.as_ptr().cast_const())? != 0)
-        && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
-        && expr_cache_ok(u64_p(ps.as_ptr()), u64_p(e.as_ptr()))?
-    {
-        let cache = crate::plan::host::pg::context_zero(cx_p, size_of::<ValueCache<'static>>() as u64)?
-            .cast::<ValueCache<'static>>();
-        let ccx = crate::plan::host::pg::create_context(cx_p, c"sift expr cache".as_ptr().cast())?;
-        let is_text = matches!(xr.inputs[0].typid, TEXTOID | VARCHAROID | BPCHAROID);
-        // SAFETY: `cache` was just allocated with `size_of::<ValueCache<'static>>()` bytes in `cx`.
-        unsafe { cache.write(ValueCache::new(McxtRef::from_raw(ccx.cast()), is_text)?) };
-        xr.val_cache = cache;
+            )?;
+        } else if nin == 1
+            && !xr.coal.active
+            && !(native_ast::volatile(e.as_ptr().cast_const())? != 0)
+            && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
+            && expr_cache_ok(u64_p(ps.as_ptr()), u64_p(e.as_ptr()))?
+        {
+            let cache = crate::plan::host::pg::context_zero(cx_p, size_of::<ValueCache<'static>>() as u64)?
+                .cast::<ValueCache<'static>>();
+            let ccx = crate::plan::host::pg::create_context(cx_p, c"sift expr cache".as_ptr().cast())?;
+            let is_text = matches!(xr.inputs[0].typid, TEXTOID | VARCHAROID | BPCHAROID);
+            cache.write(ValueCache::new(McxtRef::from_raw(ccx.cast()), is_text)?);
+            xr.val_cache = cache;
+        }
+        PgRef::from_raw(x).ok_or_else(|| SiftError::invariant("missing batch expression"))
     }
-    unsafe { PgRef::from_raw(x) }.ok_or_else(|| SiftError::invariant("missing batch expression"))
 }
 
 pub fn pgexpr_of<'pg>(
