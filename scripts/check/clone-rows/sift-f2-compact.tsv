@@ -1,4 +1,3 @@
-9	block	splice_skip_index_section
 1	const	BLCKSZ_U64
 1	const	BLCKSZ_U64
 1	const	INVALID_BLK

@@ -384,6 +384,7 @@
 14	fn	sift_agg_star_open_raw
 16	fn	sift_agg_test_dim_keys_exact_safe
 6	fn	sift_batch_unregister
+3	fn	sift_f2_tid
 5	fn	sift_gspill_iter_end
 2	fn	sift_hybrid_key_of_tid
 6	fn	sift_keymap_hold

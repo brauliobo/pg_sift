@@ -172,23 +172,7 @@ use core::{
 ///
 /// Drop runs the destructor of `T` and frees the chunk. When PostgreSQL jumps over the owner the
 /// chunk stays valid until its context is reset, so nothing dangles. For memory that should live as
-/// long as the context, use `McxtOps::alloc` and its slice forms. A borrow of the owner ends with
-/// the owner, not with the context:
-///
-/// ```compile_fail,E0515
-/// use sift_pg_base::pg::{McxtOps, McxtRef};
-/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
-///     let mut owned = cx.copy_slice(&[1, 2]).unwrap();
-///     &mut *owned
-/// }
-/// ```
-///
-/// ```no_run
-/// use sift_pg_base::pg::{McxtOps, McxtRef};
-/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
-///     cx.alloc_slice(&[1, 2]).unwrap()
-/// }
-/// ```
+/// long as the context, use `McxtOps::alloc` and its slice forms.
 #[derive(Debug)]
 pub struct PgBox<'a, T: ?Sized> {
     pub(super) ptr: NonNull<T>,

@@ -124,11 +124,11 @@
 6	fn	hyb_vtype
 2	fn	int_key_type
 2	fn	ip_to_key
-4	fn	ip_to_key
+3	fn	ip_to_key
 3	fn	is_ov
 3	fn	is_scope_journal_rel
 2	fn	is_speculative_impl
-4	fn	key_from_tid
+3	fn	key_from_tid
 4	fn	key_of
 3	fn	keys
 2	fn	keys_begin
@@ -162,7 +162,6 @@
 2	fn	relcache_oldest
 2	fn	repair
 9	fn	root_cap
-2	fn	row_hash
 8	fn	row_list_len
 16	fn	row_order
 3	fn	run_head_count
@@ -264,11 +263,10 @@
 2	fn	super_count
 2	fn	super_span
 7	fn	test_flag
-3	fn	tid_parts
-4	fn	tid_to_key
-4	fn	tid_to_key
-4	fn	tid_to_key
-4	fn	tid_to_key_d
+3	fn	tid_to_key
+3	fn	tid_to_key
+3	fn	tid_to_key
+3	fn	tid_to_key_d
 4	fn	tl_oldest_impl
 4	fn	tombs_discard_impl
 2	fn	trk_index_open

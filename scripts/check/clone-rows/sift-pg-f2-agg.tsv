@@ -181,7 +181,6 @@
 7	fn	sift_pg_map_eval_jexpr
 6	fn	sift_pg_map_family_meta_read
 8	fn	sift_pg_map_group_update_cells
-6	fn	sift_pg_map_host_schema
 3	fn	sift_pg_map_list_append
 6	fn	sift_pg_map_month_invariant_derive
 5	fn	sift_pg_map_pgexpr_vars

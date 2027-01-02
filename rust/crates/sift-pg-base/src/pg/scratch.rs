@@ -50,6 +50,23 @@ pub(super) fn allocate<T>(cx: McxtRef<'_>, len: usize, zero: bool) -> Result<Non
 }
 
 /// What a borrowed memory context can do.
+///
+/// A borrow of a [`PgBox`](super::PgBox) owner ends with the owner, not with the context:
+///
+/// ```compile_fail,E0515
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
+/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
+///     let mut owned = cx.copy_slice(&[1, 2]).unwrap();
+///     &mut *owned
+/// }
+/// ```
+///
+/// ```no_run
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
+/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
+///     cx.alloc_slice(&[1, 2]).unwrap()
+/// }
+/// ```
 pub trait McxtOps<'a>: Sized {
     fn mcxt(self) -> McxtRef<'a>;
 

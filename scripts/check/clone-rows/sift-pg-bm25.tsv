@@ -46,7 +46,6 @@
 3	fn	hit_better
 3	fn	in_work_context
 3	fn	is_intlike
-2	fn	item_key
 5	fn	keep_scored_tie
 2	fn	key_of
 12	fn	lbcur_settle
@@ -74,9 +73,8 @@
 14	fn	select_gt_scalar_rs
 2	fn	shared
 10	fn	shared
-3	fn	sift_cur_and
-3	fn	sift_cur_andnot
-3	fn	sift_cur_or
+4	fn	sift_cur_andnot
+6	fn	sift_cur_or
 3	fn	sift_deadkeys_clear
 6	fn	sift_deadkeys_note
 7	fn	sift_plan_eval_doc
@@ -106,6 +104,7 @@
 6	struct	CSiftScoreRef
 15	struct	CSiftSegHeaderData
 5	struct	EvalMultiRange
+5	struct	PostingSlice
 11	struct	SiftAnalyzerConfig
 8	struct	SiftAttrCodes
 12	struct	SiftBuildParLayoutC
