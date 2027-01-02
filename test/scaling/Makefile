@@ -77,13 +77,12 @@ clean:
 .PHONY: all run negative clean
 -include $(HARNESS:.o=.d) $(INSTR:.o=.d)
 
-$(OUT)/contracts $(OUT)/contracts-release: contracts.c $(INC)/core/sift.h
+$(OUT)/contracts $(OUT)/contracts-release: $(ROOT)/rust/crates/sift-host/src/bin/scaling_contracts.rs
 	@mkdir -p $(@D)
-	@$(CCACHE) $(CC) $(CFLAGS) $(if $(filter %/contracts,$@),-DSIFT_TESTING) -no-pie -o $@ $<
+	env -u RUSTC_WORKSPACE_WRAPPER cargo build --manifest-path $(ROOT)/rust/Cargo.toml -p sift-host --bin scaling_contracts --target-dir $(OUT)/contracts-cargo $(if $(filter %-release,$@),--release)
+	cp $(OUT)/contracts-cargo/$(if $(filter %-release,$@),release,debug)/scaling_contracts $@
 
 contracts: $(OUT)/contracts $(OUT)/contracts-release
-	@nm $(OUT)/contracts | grep -q ' sift_steps$$'
-	@! nm $(OUT)/contracts-release | grep -q ' sift_steps$$'
 	@$(OUT)/contracts
 	@python3 -I contracts.py $(OUT)/contracts
 

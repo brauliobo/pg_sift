@@ -14,7 +14,7 @@ struct Place {
 
 /// The words of a text and where they stand, for what an index without positions cannot decide.
 #[derive(Debug)]
-pub(crate) struct Document {
+pub struct Document {
     words: HashMap<Vec<u8>, Vec<Place>>,
     ntokens: u32,
     field_dl: Vec<u32>,
@@ -30,7 +30,7 @@ fn count_places(places: &[Place], field: u8) -> u8 {
 }
 
 impl Document {
-    pub(crate) fn read(text: &[u8], analyzer: &Analyzer) -> Result<Self, SiftError> {
+    pub fn read(text: &[u8], analyzer: &Analyzer) -> Result<Self, SiftError> {
         analyzer.check_length(text)?;
         let mut words: HashMap<_, Vec<_>> = HashMap::new();
         let (mut field, mut seen, mut ntokens) = (1_u8, 0, 0_u32);
@@ -78,7 +78,7 @@ impl Document {
         Ok(best)
     }
 
-    pub(crate) fn matches(&self, node: &mut Node) -> Result<bool, SiftError> {
+    pub fn matches(&self, node: &mut Node) -> Result<bool, SiftError> {
         Ok(match node {
             Node::All => true,
             Node::Nothing => false,
@@ -110,7 +110,7 @@ impl Document {
     }
 
     /// `matches` for a document that is known to match when phrases are read as words in any order.
-    pub(crate) fn confirms(&self, node: &mut Node) -> Result<bool, SiftError> {
+    pub fn confirms(&self, node: &mut Node) -> Result<bool, SiftError> {
         let Node::And(nodes) = node else {
             return self.matches(node);
         };

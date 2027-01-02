@@ -14,11 +14,12 @@ mod words;
 pub use crate::SIFT_MAX_LEAVES;
 pub use analyze::{AnalyzeHooks, analyze_query_with_hooks, weigh_fields_checked};
 pub use builtin::read_query;
-pub(crate) use document::Document;
+pub use document::Document;
 pub use match_doc::{
     code_points, first_char_len, fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match,
 };
-pub(crate) use node::{Node, Phrase, prefix_term, term_of};
+pub use node::{Node, Phrase};
+pub(crate) use node::{prefix_term, term_of};
 pub use parse::{QueryLimits, deparse_query_with_fmt, parse_query_bytes_with_limits};
 pub use words::Words;
 

@@ -1,1 +1,2 @@
-3218
+3274
++56	test: fuzz, scaling: port query.c and contracts.c to safe Rust binaries

@@ -5,8 +5,8 @@ use crate::analyze::{field_byte, term_encode_field_lim};
 use crate::{SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
 
 #[derive(Clone, Debug)]
-pub(crate) struct Phrase {
-    pub(crate) words: Vec<Vec<u8>>,
+pub struct Phrase {
+    pub words: Vec<Vec<u8>>,
     /// Where each word stands after the first.
     pub(crate) offsets: Vec<u32>,
     pub(crate) field: u8,
@@ -14,7 +14,7 @@ pub(crate) struct Phrase {
 
 /// An analyzed query, ready to be looked up in segments and in texts.
 #[derive(Clone, Debug)]
-pub(crate) enum Node {
+pub enum Node {
     All,
     Nothing,
     Word {
@@ -43,7 +43,7 @@ pub(crate) fn prefix_term(leaf: &QNode) -> Vec<u8> {
 }
 
 impl Node {
-    pub(crate) fn of(node: &QNode, utf8: bool) -> Result<Self, SiftError> {
+    pub fn of(node: &QNode, utf8: bool) -> Result<Self, SiftError> {
         let children = || node.children.iter().map(|child| Self::of(child, utf8)).collect::<Result<Vec<_>, _>>();
         Ok(match node.kind {
             QKind::All => Self::All,

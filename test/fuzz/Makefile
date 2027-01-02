@@ -166,10 +166,6 @@ $(OUT)/tool/analyze.o: ../../tools/analyze/harness.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
 
-$(OUT)/tool/query.o: c/query.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -fwrapv -fno-strict-aliasing -c -o $@ $<
-
 $(OUT)/tools/codec-test: $(OUT)/tool/codec-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_AUTOLINK)
@@ -186,9 +182,10 @@ $(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_AUTOLINK)
 
-$(OUT)/tools/query: $(OUT)/tool/query.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+$(OUT)/tools/query:
 	@mkdir -p $(@D)
-	$(TOOL_AUTOLINK)
+	cargo build --manifest-path $(ROOT)/rust/Cargo.toml -p sift-bm25 --bin query_fuzz --target-dir $(OUT)/cargo
+	cp $(OUT)/cargo/debug/query_fuzz $@
 
 # every file of regress/ is an input that crashed a target before its fix, named TARGET-what: replays them, fails if one comes back
 # (FZ_STRICT: an error of a class other than corruption is a failure too)
