@@ -99,19 +99,16 @@ impl StagingWorker {
 
     fn take_codecs(&self, build: &mut Build<'_>, area: SharedArea, number: usize) -> Result<(), SiftError> {
         let shared = self.shared;
-        // SAFETY: the leader left the codecs there before it let the workers go on, and the stage gets the copy.
-        unsafe {
-            let len = shared.codecs_bytes.load(Ordering::Relaxed);
-            let blob = area.bytes(shared.codecs.load(Ordering::Acquire), len)?;
-            let codecs = sift_r3_shared_codecs_deserialize(build.f(), blob)?;
-            build.with_stage(|stage, _| {
-                stage.set_codecs(codecs);
-                Ok(())
-            })?;
-            let fuse = shared.fuse.load(Ordering::Acquire);
-            if fuse != 0 {
-                build.fuse_attach(area, fuse, &shared.files, number as i32)?;
-            }
+        let len = shared.codecs_bytes.load(Ordering::Relaxed);
+        let blob = area.bytes(shared.codecs.load(Ordering::Acquire), len)?;
+        let codecs = sift_r3_shared_codecs_deserialize(build.f(), blob)?;
+        build.with_stage(|stage, _| {
+            stage.set_codecs(codecs);
+            Ok(())
+        })?;
+        let fuse = shared.fuse.load(Ordering::Acquire);
+        if fuse != 0 {
+            build.fuse_attach(area, fuse, &shared.files, number as i32)?;
         }
         Ok(())
     }
