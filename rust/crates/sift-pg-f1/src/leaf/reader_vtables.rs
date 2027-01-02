@@ -36,35 +36,37 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::SiftAggSource;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
+pub extern "C" fn sift_f1_idx_layout(index: &HostRel) -> *mut SiftSrcLayoutC {
     unsafe {
-        pg_result_out(index, ptr::null_mut(), |out| {
-            *out = f1_idx_layout_impl(&*index)?.as_ptr();
+        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
+            *out = f1_idx_layout_impl(index)?.as_ptr();
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
-    unsafe { pg_result(index, || sift_rs_f1_idx_stats(&*index, &mut *st.cast()).map(|_| ())) };
+pub extern "C" fn sift_f1_idx_stats(index: &HostRel, st: &mut SiftSrcStatsC) {
+    unsafe { pg_result(index.as_ptr(), || sift_rs_f1_idx_stats(index, &mut *ptr::from_mut(st).cast()).map(|_| ())) };
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_open(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    mcxt: *mut HostMemCtx,
-    view: *const c_void,
+pub(crate) extern "C" fn sift_b3_idx_open(
+    heap: &HostRel,
+    index: Option<&HostRel>,
+    snapshot: Option<&sift_abi::HostSnap>,
+    mcxt: &HostMemCtx,
+    view: Option<PgRef<'_, c_void>>,
 ) -> *mut c_void {
+    let Some(index) = index else { return ptr::null_mut() };
     unsafe {
-        pg_result_out(index, ptr::null_mut(), |out| {
+        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
             *out = ptr::from_mut(f1_idx_open_keys_impl(
-                &*heap,
-                &*index,
-                snapshot.as_ref(),
-                McxtRef::from_raw(mcxt),
-                sift_pg_base::pg::borrow::PgRef::from_raw(view.cast()),
+                heap,
+                index,
+                snapshot,
+                McxtRef::from_raw(mcxt.as_ptr()),
+                view.and_then(|v| PgRef::from_raw(v.as_ptr().cast())),
                 None,
             )?)
             .cast();
@@ -76,7 +78,7 @@ macro_rules! b3_idx_tramp {
     ($($name:ident($($arg:ident: $ty:ty),* $(,)?) => $body:expr;)*) => {
         $(
             #[allow(clippy::too_many_arguments)]
-            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) {
+            pub(crate) extern "C" fn $name($($arg: $ty),*) {
                 // SAFETY: caller passes valid F1 reader handle and arguments.
                 unsafe { pg_global::result(|| $body) };
             }
@@ -85,7 +87,7 @@ macro_rules! b3_idx_tramp {
     (ret $($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($ret:ty, $def:expr) => |$out:ident| $body:expr;)*) => {
         $(
             #[allow(clippy::too_many_arguments)]
-            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) -> $ret {
+            pub(crate) extern "C" fn $name($($arg: $ty),*) -> $ret {
                 // SAFETY: caller passes valid F1 reader handle and arguments.
                 unsafe { pg_global::result_out($def, |$out| $body) }
             }
@@ -94,7 +96,7 @@ macro_rules! b3_idx_tramp {
     (val $($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($ret:ty, $def:expr) => $body:expr;)*) => {
         $(
             #[allow(clippy::too_many_arguments)]
-            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) -> $ret {
+            pub(crate) extern "C" fn $name($($arg: $ty),*) -> $ret {
                 // SAFETY: caller passes valid F1 reader handle and arguments.
                 unsafe {
                     pg_global::result_out($def, |out| {
@@ -108,66 +110,66 @@ macro_rules! b3_idx_tramp {
 }
 
 b3_idx_tramp! {
-    sift_b3_idx_view_export(impl_p: *mut c_void, buf: *mut c_void) => {
-        let r = &*impl_p.cast::<SiftF1IdxC<'_>>();
+    sift_b3_idx_view_export(impl_p: PgRef<'_, c_void>, buf: PgRef<'_, c_void>) => {
+        let r = &*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>();
         let bytes=crate::scan::view_mem::sift_col_view_size(r.cs());
-        crate::scan::view_mem::sift_col_view_export(r.cs(),opt_slice_mut(buf.cast(),bytes));
+        crate::scan::view_mem::sift_col_view_export(r.cs(),opt_slice_mut(buf.as_ptr().cast(),bytes));
         Ok(())
     };
-    sift_b3_idx_close(impl_p: *mut c_void) => sift_rs_f1_idx_close(sift_pg_base::pg::PgBox::from_raw(impl_p.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing index reader"))?);
-    sift_b3_idx_begin(impl_p: *mut c_void, sb_lo: u32, sb_hi: u32, prune: *const SiftSrcPruneC, nprune: c_int) => sift_rs_f1_idx_begin(&mut *impl_p.cast(), sb_lo, sb_hi, crate::guard::opt_slice(prune,nprune.max(0) as usize));
-    sift_b3_idx_zone(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, z: *mut SiftSrcZoneC) => sift_rs_f1_idx_zone(&*impl_p.cast(), leaf, &mut *z.cast());
-    sift_b3_idx_live(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, bits: *mut u64) => {
-        let r = &*impl_p.cast::<SiftF1IdxC<'_>>();
-        srcsel_live_impl(&r.sel, &r.unit, opt_slice_mut(bits.cast(), selection_len(&r.sel, &r.unit)))
+    sift_b3_idx_close(impl_p: PgRef<'_, c_void>) => sift_rs_f1_idx_close(sift_pg_base::pg::PgBox::from_raw(impl_p.as_ptr().cast()).ok_or_else(|| sift_host::SiftError::invariant("missing index reader"))?);
+    sift_b3_idx_begin(impl_p: PgRef<'_, c_void>, sb_lo: u32, sb_hi: u32, prune: Option<PgRef<'_, SiftSrcPruneC>>, nprune: c_int) => sift_rs_f1_idx_begin(&mut *impl_p.as_ptr().cast(), sb_lo, sb_hi, crate::guard::opt_slice(prune.map_or(ptr::null(), |p| p.as_ptr().cast_const()),nprune.max(0) as usize));
+    sift_b3_idx_zone(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, z: &mut SiftSrcZoneC) => sift_rs_f1_idx_zone(&*impl_p.as_ptr().cast(), leaf, &mut *ptr::from_mut(z).cast());
+    sift_b3_idx_live(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, bits: Option<PgRef<'_, u64>>) => {
+        let r = &*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>();
+        srcsel_live_impl(&r.sel, &r.unit, opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), selection_len(&r.sel, &r.unit)))
     };
-    sift_b3_idx_vet(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, bits: *mut u64) => {
-        let r = &*impl_p.cast::<SiftF1IdxC<'_>>();
-        srcsel_vet_impl(&r.sel, &r.unit, opt_slice_mut(bits.cast(), selection_len(&r.sel, &r.unit)))
+    sift_b3_idx_vet(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, bits: Option<PgRef<'_, u64>>) => {
+        let r = &*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>();
+        srcsel_vet_impl(&r.sel, &r.unit, opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), selection_len(&r.sel, &r.unit)))
     };
-    sift_b3_idx_read(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, vec: *mut SiftSrcVecC) => sift_rs_f1_idx_read(&mut *impl_p.cast(), leaf, &mut *vec.cast());
-    sift_b3_idx_tids(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, rows: *const u32, n: c_int, tids: *mut CItemPointerData) => sift_rs_f1_idx_tids(&*impl_p.cast(),crate::guard::opt_slice(rows,n.max(0) as usize),crate::guard::opt_slice_mut(tids.cast(),n.max(0) as usize));
-    sift_b3_idx_split(impl_p: *mut c_void, _unit: *const SiftSrcUnitC) => sift_rs_f1_idx_split(&mut *impl_p.cast());
+    sift_b3_idx_read(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, vec: &mut SiftSrcVecC) => sift_rs_f1_idx_read(&mut *impl_p.as_ptr().cast(), leaf, &mut *ptr::from_mut(vec).cast());
+    sift_b3_idx_tids(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, rows: Option<PgRef<'_, u32>>, n: c_int, tids: Option<PgRef<'_, CItemPointerData>>) => sift_rs_f1_idx_tids(&*impl_p.as_ptr().cast(),crate::guard::opt_slice(rows.map_or(ptr::null(), |p| p.as_ptr().cast_const()),n.max(0) as usize),crate::guard::opt_slice_mut(tids.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),n.max(0) as usize));
+    sift_b3_idx_split(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC) => sift_rs_f1_idx_split(&mut *impl_p.as_ptr().cast());
 }
 
 b3_idx_tramp! { ret
-    sift_b3_idx_next(impl_p: *mut c_void, unit: *mut SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_next(&mut *impl_p.cast(), &mut *unit.cast(), out);
-    sift_b3_idx_vet_needed(impl_p: *mut c_void, _unit: *const SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_vet_needed(&*impl_p.cast(), out);
+    sift_b3_idx_next(impl_p: PgRef<'_, c_void>, unit: &mut SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_next(&mut *impl_p.as_ptr().cast(), &mut *ptr::from_mut(unit).cast(), out);
+    sift_b3_idx_vet_needed(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_vet_needed(&*impl_p.as_ptr().cast(), out);
 }
 
 b3_idx_tramp! { val
-    sift_b3_idx_filter_types(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: *mut u64, known: *mut bool) -> (bool, false) => {
-        let r = &*impl_p.cast::<SiftF1IdxC<'_>>();
-        sift_rs_f1_idx_filter_types(r, &*unit, leaf, types, opt_slice_mut(bits, selection_len(&r.sel, &r.unit)), &mut *known.cast())
+    sift_b3_idx_filter_types(impl_p: PgRef<'_, c_void>, unit: &SiftSrcUnitC, leaf: c_int, types: u32, bits: Option<PgRef<'_, u64>>, known: &mut bool) -> (bool, false) => {
+        let r = &*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>();
+        sift_rs_f1_idx_filter_types(r, unit, leaf, types, opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr), selection_len(&r.sel, &r.unit)), &mut *ptr::from_mut(known).cast())
     };
-    sift_b3_idx_dict_match(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, lut: *mut u64) -> (bool, false) => sift_rs_col_unit_dict_match(&(*impl_p.cast::<SiftF1IdxC<'_>>()).unit, leaf, op, &*c, |n| opt_slice_mut(lut,n));
-    sift_b3_idx_filter_text(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, negate: bool, bits: *mut u64, left: *mut bool) -> (bool, false) => {
-        let r = &*impl_p.cast::<SiftF1IdxC<'_>>();
-        if r.sel.compact { Ok(false) } else { sift_rs_f1_idx_filter_text(r, &*unit, leaf, op, &*c, negate, opt_slice_mut(bits, selection_len(&r.sel, &r.unit)), &mut *left.cast()) }
+    sift_b3_idx_dict_match(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, op: c_int, c: &SiftColValueC, lut: Option<PgRef<'_, u64>>) -> (bool, false) => sift_rs_col_unit_dict_match(&(*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>()).unit, leaf, op, c, |n| opt_slice_mut(lut.map_or(ptr::null_mut(), PgRef::as_ptr),n));
+    sift_b3_idx_filter_text(impl_p: PgRef<'_, c_void>, unit: &SiftSrcUnitC, leaf: c_int, op: c_int, c: &SiftColValueC, negate: bool, bits: Option<PgRef<'_, u64>>, left: &mut bool) -> (bool, false) => {
+        let r = &*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>();
+        if r.sel.compact { Ok(false) } else { sift_rs_f1_idx_filter_text(r, unit, leaf, op, c, negate, opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr), selection_len(&r.sel, &r.unit)), &mut *ptr::from_mut(left).cast()) }
     };
-    sift_b3_idx_unit_head(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, desc: bool, want: u32, ent: *mut SiftCHeadEntC) -> (bool, false) => sift_rs_f1_idx_unit_head(&*impl_p.cast(), leaf, desc, opt_slice_mut(ent.cast(), want as usize));
-    sift_b3_idx_unit_rows(impl_p: *mut c_void, _unit: *const SiftSrcUnitC) -> (c_int, -1) => sift_rs_f1_idx_unit_rows(&mut *impl_p.cast());
-    sift_b3_idx_unit_agg(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, agg: *mut SiftSrcUnitAggC) -> (bool, false) => sift_rs_f1_idx_unit_agg(&mut *impl_p.cast(), leaf, &mut *agg.cast());
-    sift_b3_idx_unit_hist(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, dim: c_int, need: *const SiftSrcRollupNeedC, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_unit_hist(&mut *impl_p.cast(), dim, &*need, &mut *h.cast());
-    sift_b3_idx_unit_rollup(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, list: c_int, need: *const SiftSrcRollupNeedC, rollup: *mut SiftSrcRollupC) -> (bool, false) => sift_rs_f1_idx_unit_rollup(&mut *impl_p.cast(), list, need.as_ref(), &mut *rollup.cast());
-    sift_b3_idx_unit_presence(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, p: *mut SiftSrcPresenceC) -> (bool, false) => sift_rs_f1_idx_unit_presence(&mut *impl_p.cast(), leaf, &mut *p.cast());
-    sift_b3_idx_unit_except(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => sift_rs_f1_idx_unit_except(&mut *impl_p.cast(), leaf);
-    sift_b3_idx_unit_keeps_except(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => sift_rs_f1_idx_unit_keeps_except(&*impl_p.cast(), leaf);
-    sift_b3_idx_unit_hll(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, blob: *mut *const u8) -> (bool, false) => sift_rs_col_unit_hll(&(*impl_p.cast::<SiftF1IdxC<'_>>()).unit, leaf).map(|found| { blob.write(found.as_ref().map_or(core::ptr::null(), |bytes| bytes.as_ptr())); found.is_some() });
-    sift_b3_idx_unit_bridge(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, bridge: *const c_void) -> (bool, false) => Ok::<bool, sift_host::SiftError>(crate::scan::filter::sift_col_unit_bridge_may(&(*impl_p.cast::<SiftF1IdxC<'_>>()).unit, bridge.cast::<sift_abi::handles::SiftTidBridge>().as_ref()));
-    sift_b3_idx_seg_count(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64) -> (bool, false) => sift_rs_f1_idx_seg_count(&*impl_p.cast(), leaf, op, &*c, &mut *rows.cast());
-    sift_b3_idx_seg_elem_count(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, p: *const SiftColPredC, rows: *mut u64) -> (bool, false) => sift_rs_f1_idx_seg_elem_count(&*impl_p.cast(), &*p, &mut *rows.cast());
-    sift_b3_idx_seg_range_count(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, range: *const SiftColRangeC, cx: *mut HostMemCtx, rows: *mut u64, read: *mut *mut c_void) -> (bool, false) => {
-        let r = &*impl_p.cast::<SiftF1IdxC<'_>>();
+    sift_b3_idx_unit_head(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, desc: bool, want: u32, ent: Option<PgRef<'_, SiftCHeadEntC>>) -> (bool, false) => sift_rs_f1_idx_unit_head(&*impl_p.as_ptr().cast(), leaf, desc, opt_slice_mut(ent.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), want as usize));
+    sift_b3_idx_unit_rows(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC) -> (c_int, -1) => sift_rs_f1_idx_unit_rows(&mut *impl_p.as_ptr().cast());
+    sift_b3_idx_unit_agg(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, agg: &mut SiftSrcUnitAggC) -> (bool, false) => sift_rs_f1_idx_unit_agg(&mut *impl_p.as_ptr().cast(), leaf, &mut *ptr::from_mut(agg).cast());
+    sift_b3_idx_unit_hist(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, dim: c_int, need: &SiftSrcRollupNeedC, h: &mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_unit_hist(&mut *impl_p.as_ptr().cast(), dim, need, &mut *ptr::from_mut(h).cast());
+    sift_b3_idx_unit_rollup(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, list: c_int, need: Option<&SiftSrcRollupNeedC>, rollup: &mut SiftSrcRollupC) -> (bool, false) => sift_rs_f1_idx_unit_rollup(&mut *impl_p.as_ptr().cast(), list, need, &mut *ptr::from_mut(rollup).cast());
+    sift_b3_idx_unit_presence(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, p: &mut SiftSrcPresenceC) -> (bool, false) => sift_rs_f1_idx_unit_presence(&mut *impl_p.as_ptr().cast(), leaf, &mut *ptr::from_mut(p).cast());
+    sift_b3_idx_unit_except(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int) -> (bool, false) => sift_rs_f1_idx_unit_except(&mut *impl_p.as_ptr().cast(), leaf);
+    sift_b3_idx_unit_keeps_except(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int) -> (bool, false) => sift_rs_f1_idx_unit_keeps_except(&*impl_p.as_ptr().cast(), leaf);
+    sift_b3_idx_unit_hll(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, blob: &mut *const u8) -> (bool, false) => sift_rs_col_unit_hll(&(*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>()).unit, leaf).map(|found| { *blob = found.as_ref().map_or(core::ptr::null(), |bytes| bytes.as_ptr()); found.is_some() });
+    sift_b3_idx_unit_bridge(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, bridge: Option<&sift_abi::handles::SiftTidBridge>) -> (bool, false) => Ok::<bool, sift_host::SiftError>(crate::scan::filter::sift_col_unit_bridge_may(&(*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>()).unit, bridge));
+    sift_b3_idx_seg_count(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, op: c_int, c: &SiftColValueC, rows: &mut u64) -> (bool, false) => sift_rs_f1_idx_seg_count(&*impl_p.as_ptr().cast(), leaf, op, c, &mut *ptr::from_mut(rows).cast());
+    sift_b3_idx_seg_elem_count(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, p: &SiftColPredC, rows: &mut u64) -> (bool, false) => sift_rs_f1_idx_seg_elem_count(&*impl_p.as_ptr().cast(), p, &mut *ptr::from_mut(rows).cast());
+    sift_b3_idx_seg_range_count(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, leaf: c_int, range: &SiftColRangeC, cx: &HostMemCtx, rows: &mut u64, read: &mut *mut c_void) -> (bool, false) => {
+        let r = &*impl_p.as_ptr().cast::<SiftF1IdxC<'_>>();
         if r.sel.compact { Ok(false) } else {
             *read = ptr::null_mut();
-            sift_rs_col_unit_seg_range(&r.unit, leaf, &*range, |sb| {
-                *read = crate::leaf::pg::bitmap_insert(cx, (*read).cast(), i64::from(sb))?.cast();
+            sift_rs_col_unit_seg_range(&r.unit, leaf, range, |sb| {
+                *read = crate::leaf::pg::bitmap_insert(cx.as_ptr(), (*read).cast(), i64::from(sb))?.cast();
                 Ok(())
             }).map(|count| if let Some(n) = count { *rows = n; true } else { false })
         }
     };
-    sift_b3_idx_seg_hist(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_seg_hist(&mut *impl_p.cast(), dim, &mut *h.cast());
+    sift_b3_idx_seg_hist(impl_p: PgRef<'_, c_void>, _unit: &SiftSrcUnitC, dim: c_int, h: &mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_seg_hist(&mut *impl_p.as_ptr().cast(), dim, &mut *ptr::from_mut(h).cast());
 }
 macro_rules! b3_misc_tramp {
     (rel $($name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] => $body:expr;)*) => {
@@ -191,10 +193,10 @@ macro_rules! b3_misc_tramp {
 }
 
 b3_idx_tramp! {
-    sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => pg::fold_begin(scan.cast(), u64::from(nview), view.cast());
-    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => pg::fold_range(scan.cast(), u64::from(first), u64::from(n), into.cast());
-    sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => pg::fold_unmatched(scan.cast());
-    sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => pg::fold_close(scan.cast());
+    sift_b3_par_morsel_begin(scan: PgRef<'_, sift_abi::handles::SiftAggScan>, view: Option<PgRef<'_, u64>>, nview: u32) => pg::fold_begin(scan.as_ptr().cast(), u64::from(nview), view.map_or(ptr::null_mut(), PgRef::as_ptr).cast());
+    sift_b3_par_morsel(scan: PgRef<'_, sift_abi::handles::SiftAggScan>, into: PgRef<'_, c_void>, _ref_p: Option<PgRef<'_, c_void>>, first: u32, n: u32) => pg::fold_range(scan.as_ptr().cast(), u64::from(first), u64::from(n), into.as_ptr().cast());
+    sift_b3_par_unmatched(scan: PgRef<'_, sift_abi::handles::SiftAggScan>) => pg::fold_unmatched(scan.as_ptr().cast());
+    sift_b3_par_end(scan: PgRef<'_, sift_abi::handles::SiftAggScan>) => pg::fold_close(scan.as_ptr().cast());
 }
 
 b3_misc_tramp! { rel
@@ -383,89 +385,90 @@ pub extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1ReaderOpsC {
-    pub layout: unsafe extern "C" fn(*mut HostRel) -> *mut SiftSrcLayoutC,
-    pub stats: unsafe extern "C" fn(*mut HostRel, *mut SiftSrcStatsC),
-    pub preagg: unsafe extern "C" fn(*mut HostRel, *mut c_void),
-    pub key_leaf: Option<unsafe extern "C" fn(*mut HostRel) -> c_int>,
-    pub open: unsafe extern "C" fn(
-        *mut HostRel,
-        *mut HostRel,
-        *mut sift_abi::HostSnap,
-        *mut HostMemCtx,
-        *const c_void,
+    pub layout: extern "C" fn(&HostRel) -> *mut SiftSrcLayoutC,
+    pub stats: extern "C" fn(&HostRel, &mut SiftSrcStatsC),
+    pub preagg: extern "C" fn(&HostRel, PgRef<'_, c_void>),
+    pub key_leaf: Option<extern "C" fn(&HostRel) -> c_int>,
+    pub open: extern "C" fn(
+        &HostRel,
+        Option<&HostRel>,
+        Option<&sift_abi::HostSnap>,
+        &HostMemCtx,
+        Option<PgRef<'_, c_void>>,
     ) -> *mut c_void,
-    pub view_size: unsafe extern "C" fn(*mut c_void) -> usize,
-    pub view_export: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    pub close: unsafe extern "C" fn(*mut c_void),
-    pub pruned: unsafe extern "C" fn(*mut c_void, *mut SiftAggGranCountsC),
-    pub source_layout: unsafe extern "C" fn(*const c_void) -> *const SiftSrcLayoutC,
-    pub nsb: unsafe extern "C" fn(*mut c_void) -> u32,
-    pub select: unsafe extern "C" fn(*mut c_void, *const c_void),
-    pub begin: unsafe extern "C" fn(*mut c_void, u32, u32, *const SiftSrcPruneC, c_int),
-    pub elems: Option<unsafe extern "C" fn(*mut c_void, *const SiftColPruneC)>,
-    pub next: unsafe extern "C" fn(*mut c_void, *mut SiftSrcUnitC) -> bool,
-    pub zone: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcZoneC)>,
-    pub live: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *mut u64),
-    pub vet_needed: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> bool,
-    pub vet: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *mut u64),
-    pub filter_types: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, u32, *mut u64, *mut bool) -> bool,
-    pub read: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcVecC),
+    pub view_size: extern "C" fn(PgRef<'_, c_void>) -> usize,
+    pub view_export: extern "C" fn(PgRef<'_, c_void>, PgRef<'_, c_void>),
+    pub close: extern "C" fn(PgRef<'_, c_void>),
+    pub pruned: extern "C" fn(PgRef<'_, c_void>, &mut SiftAggGranCountsC),
+    pub source_layout: extern "C" fn(PgRef<'_, c_void>) -> *const SiftSrcLayoutC,
+    pub nsb: extern "C" fn(PgRef<'_, c_void>) -> u32,
+    pub select: extern "C" fn(PgRef<'_, c_void>, Option<PgRef<'_, c_void>>),
+    pub begin: extern "C" fn(PgRef<'_, c_void>, u32, u32, Option<PgRef<'_, SiftSrcPruneC>>, c_int),
+    pub elems: Option<extern "C" fn(PgRef<'_, c_void>, Option<&SiftColPruneC>)>,
+    pub next: extern "C" fn(PgRef<'_, c_void>, &mut SiftSrcUnitC) -> bool,
+    pub zone: Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &mut SiftSrcZoneC)>,
+    pub live: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, Option<PgRef<'_, u64>>),
+    pub vet_needed: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC) -> bool,
+    pub vet: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, Option<PgRef<'_, u64>>),
+    pub filter_types:
+        extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, u32, Option<PgRef<'_, u64>>, &mut bool) -> bool,
+    pub read: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &mut SiftSrcVecC),
     pub dict_match:
-        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, c_int, *const SiftColValueC, *mut u64) -> bool,
-    pub filter_text: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
+        extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, c_int, &SiftColValueC, Option<PgRef<'_, u64>>) -> bool,
+    pub filter_text: extern "C" fn(
+        PgRef<'_, c_void>,
+        &SiftSrcUnitC,
         c_int,
         c_int,
-        *const SiftColValueC,
+        &SiftColValueC,
         bool,
-        *mut u64,
-        *mut bool,
+        Option<PgRef<'_, u64>>,
+        &mut bool,
     ) -> bool,
-    pub tids: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const u32, c_int, *mut CItemPointerData),
-    pub unit_head: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, bool, u32, *mut SiftCHeadEntC) -> bool,
-    pub unit_rows: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> c_int,
-    pub unit_agg: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcUnitAggC) -> bool,
-    pub unit_hist: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
+    pub tids: extern "C" fn(
+        PgRef<'_, c_void>,
+        &SiftSrcUnitC,
+        Option<PgRef<'_, u32>>,
         c_int,
-        *const SiftSrcRollupNeedC,
-        *mut SiftSrcHistC,
-    ) -> bool,
-    pub unit_rollup: unsafe extern "C" fn(
-        *mut c_void,
-        *const SiftSrcUnitC,
+        Option<PgRef<'_, CItemPointerData>>,
+    ),
+    pub unit_head:
+        extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, bool, u32, Option<PgRef<'_, SiftCHeadEntC>>) -> bool,
+    pub unit_rows: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC) -> c_int,
+    pub unit_agg: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &mut SiftSrcUnitAggC) -> bool,
+    pub unit_hist:
+        extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &SiftSrcRollupNeedC, &mut SiftSrcHistC) -> bool,
+    pub unit_rollup: extern "C" fn(
+        PgRef<'_, c_void>,
+        &SiftSrcUnitC,
         c_int,
-        *const SiftSrcRollupNeedC,
-        *mut SiftSrcRollupC,
+        Option<&SiftSrcRollupNeedC>,
+        &mut SiftSrcRollupC,
     ) -> bool,
-    pub unit_presence: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcPresenceC) -> bool,
-    pub unit_seg:
-        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> *const sift_pg_col::host::types::SiftColSegmentC,
-    pub super_fn: Option<unsafe extern "C" fn(*mut c_void, bool)>,
-    pub split: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC)>,
-    pub unit_except: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int) -> bool>,
-    pub unit_keeps_except: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int) -> bool>,
-    pub unit_hll: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut *const u8) -> bool>,
-    pub unit_bridge: Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const c_void) -> bool>,
-    pub seg_count: Option<
-        unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, c_int, *const SiftColValueC, *mut u64) -> bool,
-    >,
-    pub seg_elem_count:
-        Option<unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, *const SiftColPredC, *mut u64) -> bool>,
+    pub unit_presence: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &mut SiftSrcPresenceC) -> bool,
+    pub unit_seg: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC) -> *const sift_pg_col::host::types::SiftColSegmentC,
+    pub super_fn: Option<extern "C" fn(PgRef<'_, c_void>, bool)>,
+    pub split: Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC)>,
+    pub unit_except: Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int) -> bool>,
+    pub unit_keeps_except: Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int) -> bool>,
+    pub unit_hll: Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &mut *const u8) -> bool>,
+    pub unit_bridge:
+        Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, Option<&sift_abi::handles::SiftTidBridge>) -> bool>,
+    pub seg_count:
+        Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, c_int, &SiftColValueC, &mut u64) -> bool>,
+    pub seg_elem_count: Option<extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, &SiftColPredC, &mut u64) -> bool>,
     pub seg_range_count: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const SiftSrcUnitC,
+        extern "C" fn(
+            PgRef<'_, c_void>,
+            &SiftSrcUnitC,
             c_int,
-            *const SiftColRangeC,
-            *mut HostMemCtx,
-            *mut u64,
-            *mut *mut c_void,
+            &SiftColRangeC,
+            &HostMemCtx,
+            &mut u64,
+            &mut *mut c_void,
         ) -> bool,
     >,
-    pub seg_hist: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int, *mut SiftSrcHistC) -> bool,
+    pub seg_hist: extern "C" fn(PgRef<'_, c_void>, &SiftSrcUnitC, c_int, &mut SiftSrcHistC) -> bool,
 }
 #[unsafe(no_mangle)]
 pub static sift_f1_idx_reader: SiftF1ReaderOpsC = SiftF1ReaderOpsC {

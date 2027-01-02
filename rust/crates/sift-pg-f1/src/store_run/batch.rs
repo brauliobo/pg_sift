@@ -195,8 +195,10 @@ fn src_vet_batch(sp: &mut SiftF1SrcC<'_>, out: &mut SiftAggBatchC) -> Result<boo
                 sift_abi::bits::bit_set(&mut bits, o);
             }
         }
+        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(sp.source().as_ptr().cast())
+            .ok_or_else(|| SiftError::invariant("missing reader"))?;
         sift_pg_base::pg::pg_try_call(|| {
-            (sp.reader().ops().vet)(sp.source().as_ptr().cast(), &sp.unit, bits.as_mut_ptr())
+            (sp.reader().ops().vet)(src_v, &sp.unit, sift_pg_base::pg::borrow::PgRef::from_raw(bits.as_mut_ptr()))
         })?;
         for r in from..n {
             if !sift_abi::bits::bit_test(&bits, sp.ords[r - from] as usize) {
@@ -240,13 +242,7 @@ fn bridge_batch(
         Ok(true)
     }
 }
-fn code_datum(
-    batch_cx: McxtRef<'_>,
-    typid: u32,
-    v: &SiftSrcVecC,
-    r: u32,
-    image: bool,
-) -> Result<usize, SiftError> {
+fn code_datum(batch_cx: McxtRef<'_>, typid: u32, v: &SiftSrcVecC, r: u32, image: bool) -> Result<usize, SiftError> {
     unsafe {
         let (code, dict) = (ptr::read_unaligned(v.data.cast::<u32>().add(r as usize)), &*v.dict);
         let mut buf = None;
@@ -589,8 +585,8 @@ pub(crate) fn sift_rs_f1_granules(sp: &SiftF1SrcC<'_>, o: &mut SiftAggGranCounts
         o.bridge_rows += sp.rows_bridge;
         o.rows += sp.rows_read;
         o.reread += sp.rows_reread;
-        sift_pg_base::pg::pg_try_call(|| {
-            (sp.reader().ops().pruned)(sp.source().as_ptr().cast(), ptr::from_mut(o).cast())
-        })
+        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(sp.source().as_ptr().cast())
+            .ok_or_else(|| SiftError::invariant("missing reader"))?;
+        sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().pruned)(src_v, o))
     }
 }

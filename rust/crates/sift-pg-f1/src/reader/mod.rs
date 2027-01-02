@@ -45,39 +45,41 @@ pub fn sift_f1_units_pruned(src: &crate::abi::src::SiftColSourceC, o: &mut SiftA
     o.vetted += c.rows_vetted - c.rows_log;
     o.log_vetted += c.rows_log;
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_source_layout(impl_ptr: *const c_void) -> *const SiftSrcLayoutC {
-    unsafe { ptr::from_ref((*(impl_ptr as *const SiftF1IdxC<'_>)).lay()) }
+pub(crate) extern "C" fn sift_rs_f1_idx_source_layout(impl_ptr: PgRef<'_, c_void>) -> *const SiftSrcLayoutC {
+    unsafe { ptr::from_ref((*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>())).lay()) }
 }
-pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usize {
-    unsafe { sift_col_view_size((*(impl_ptr as *mut SiftF1IdxC<'_>)).cs()) }
+pub extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: PgRef<'_, c_void>) -> usize {
+    unsafe { sift_col_view_size((*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>())).cs()) }
 }
-pub unsafe extern "C" fn sift_rs_f1_idx_nsb(impl_ptr: *mut c_void) -> u32 {
-    sift_col_heap_sbs(unsafe { (*(impl_ptr as *mut SiftF1IdxC<'_>)).cs() })
+pub extern "C" fn sift_rs_f1_idx_nsb(impl_ptr: PgRef<'_, c_void>) -> u32 {
+    sift_col_heap_sbs(unsafe { (*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>())).cs() })
 }
-pub unsafe extern "C" fn sift_rs_f1_idx_select(impl_ptr: *mut c_void, keep: *const c_void) {
+pub extern "C" fn sift_rs_f1_idx_select(impl_ptr: PgRef<'_, c_void>, keep: Option<PgRef<'_, c_void>>) {
     unsafe {
-        (*(impl_ptr as *mut SiftF1IdxC<'_>)).sel.set_keep(keep.cast::<sift_pg_base::abi::engine::SiftFilter>().as_ref())
+        (*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>()))
+            .sel
+            .set_keep(keep.and_then(|p| p.as_ptr().cast::<sift_pg_base::abi::engine::SiftFilter>().as_ref()))
     };
 }
-pub unsafe extern "C" fn sift_rs_f1_idx_elems(impl_ptr: *mut c_void, z: *const SiftColPruneC) {
-    unsafe { (*(impl_ptr as *mut SiftF1IdxC<'_>)).set_elems(z.as_ref()) };
+pub extern "C" fn sift_rs_f1_idx_elems(impl_ptr: PgRef<'_, c_void>, z: Option<&SiftColPruneC>) {
+    unsafe { (*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>())).set_elems(z) };
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_pruned(impl_ptr: *mut c_void, out: *mut SiftAggGranCountsC) {
+pub(crate) extern "C" fn sift_rs_f1_idx_pruned(impl_ptr: PgRef<'_, c_void>, out: &mut SiftAggGranCountsC) {
     unsafe {
-        let r = &*(impl_ptr as *const SiftF1IdxC<'_>);
-        sift_f1_units_pruned(r.cs(), &mut *out);
-        (*out).pruned_zone = (*out).pruned_zone.wrapping_add(r.sel.units_skipped as u64);
+        let r = &*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>());
+        sift_f1_units_pruned(r.cs(), out);
+        out.pruned_zone = out.pruned_zone.wrapping_add(r.sel.units_skipped as u64);
     }
 }
-pub unsafe extern "C" fn sift_rs_f1_idx_super(impl_ptr: *mut c_void, on: bool) {
-    sift_col_super(unsafe { (*(impl_ptr as *mut SiftF1IdxC<'_>)).cs_mut() }, on);
+pub extern "C" fn sift_rs_f1_idx_super(impl_ptr: PgRef<'_, c_void>, on: bool) {
+    sift_col_super(unsafe { (*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>())).cs_mut() }, on);
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
-    impl_ptr: *mut c_void,
-    _unit: *const SiftSrcUnitC,
+pub(crate) extern "C" fn sift_rs_f1_idx_unit_seg(
+    impl_ptr: PgRef<'_, c_void>,
+    _unit: &SiftSrcUnitC,
 ) -> *const sift_pg_col::host::types::SiftColSegmentC {
     unsafe {
-        let r = &*(impl_ptr as *const SiftF1IdxC<'_>);
+        let r = &*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>());
         sift_col_unit_stored(&r.unit).map_or(ptr::null(), |(s, _)| s)
     }
 }

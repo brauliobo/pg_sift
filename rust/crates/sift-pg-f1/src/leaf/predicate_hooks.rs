@@ -11,16 +11,20 @@ pub(crate) use sift_abi::col::{
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::borrow::PgRef;
+fn opaque(src: PgRef<'_, u8>) -> PgRef<'_, core::ffi::c_void> {
+    // SAFETY: `src` is a non-null `PgRef`.
+    unsafe { PgRef::from_non_null(core::ptr::NonNull::new_unchecked(src.as_ptr().cast())) }
+}
 sift_pg_base::pg_try_res_fns! {
-    pub(crate) rd_begin_try(rd: F1Reader, src: PgRef<'_, u8>, sb_lo: u32, sb_hi: u32, prune: &[SiftSrcPruneC]) -> () => (rd.ops().begin)(src.as_ptr().cast(), sb_lo, sb_hi, if prune.is_empty() { core::ptr::null() } else { prune.as_ptr() }, prune.len() as c_int);
-    pub(crate) rd_filter_types_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, types: u32, bits: &mut RowMask<'_>, known: &mut bool) -> () => { (rd.ops().filter_types)(src.as_ptr().cast(), unit, leaf, types, bits.as_mut_ptr(), known); };
-    pub(crate) rd_close_try(rd: F1Reader, src: PgRef<'_, u8>) -> () => (rd.ops().close)(src.as_ptr().cast());
-    pub(crate) rd_next_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &mut SiftSrcUnitC) -> bool => (rd.ops().next)(src.as_ptr().cast(), unit);
-    pub(crate) rd_zone_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, z: &mut SiftSrcZoneC) -> () => { if let Some(zone) = rd.ops().zone { zone(src.as_ptr().cast(), unit, leaf, z); } };
-    pub(crate) rd_split_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC) -> () => { if let Some(split) = rd.ops().split { split(src.as_ptr().cast(), unit); } };
-    pub(crate) rd_vet_needed_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC) -> bool => (rd.ops().vet_needed)(src.as_ptr().cast(), unit);
-    pub(crate) rd_read_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, vec: &mut SiftSrcVecC) -> () => (rd.ops().read)(src.as_ptr().cast(), unit, leaf, vec);
-    pub(crate) rd_tids_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, ords: &[u32], tids: &mut [CItemPointerData]) -> () => (rd.ops().tids)(src.as_ptr().cast(), unit, ords.as_ptr(), ords.len() as c_int, tids[..ords.len()].as_mut_ptr());
+    pub(crate) rd_begin_try(rd: F1Reader, src: PgRef<'_, u8>, sb_lo: u32, sb_hi: u32, prune: &[SiftSrcPruneC]) -> () => (rd.ops().begin)(opaque(src), sb_lo, sb_hi, if prune.is_empty() { None } else { PgRef::from_raw(prune.as_ptr()) }, prune.len() as c_int);
+    pub(crate) rd_filter_types_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, types: u32, bits: &mut RowMask<'_>, known: &mut bool) -> () => { (rd.ops().filter_types)(opaque(src), unit, leaf, types, PgRef::from_raw(bits.as_mut_ptr()), known); };
+    pub(crate) rd_close_try(rd: F1Reader, src: PgRef<'_, u8>) -> () => (rd.ops().close)(opaque(src));
+    pub(crate) rd_next_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &mut SiftSrcUnitC) -> bool => (rd.ops().next)(opaque(src), unit);
+    pub(crate) rd_zone_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, z: &mut SiftSrcZoneC) -> () => { if let Some(zone) = rd.ops().zone { zone(opaque(src), unit, leaf, z); } };
+    pub(crate) rd_split_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC) -> () => { if let Some(split) = rd.ops().split { split(opaque(src), unit); } };
+    pub(crate) rd_vet_needed_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC) -> bool => (rd.ops().vet_needed)(opaque(src), unit);
+    pub(crate) rd_read_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, leaf: c_int, vec: &mut SiftSrcVecC) -> () => (rd.ops().read)(opaque(src), unit, leaf, vec);
+    pub(crate) rd_tids_try(rd: F1Reader, src: PgRef<'_, u8>, unit: &SiftSrcUnitC, ords: &[u32], tids: &mut [CItemPointerData]) -> () => (rd.ops().tids)(opaque(src), unit, PgRef::from_raw(ords.as_ptr()), ords.len() as c_int, PgRef::from_raw(tids[..ords.len()].as_mut_ptr()));
 }
 pub(crate) fn rd_layout_try(
     rd: F1Reader,

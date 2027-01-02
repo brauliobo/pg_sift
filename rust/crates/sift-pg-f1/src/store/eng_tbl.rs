@@ -80,23 +80,23 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
     }
 }
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
-pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *mut c_void) {
+pub extern "C" fn sift_f1_idx_preagg(index: &sift_abi::HostRel, pa: sift_pg_base::pg::borrow::PgRef<'_, c_void>) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            let spec = crate::engine::pg::pagg_rc::index_preagg(&*index)?;
-            sift_src_preagg_spec(&spec, &mut *pa.cast());
+        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
+            let spec = crate::engine::pg::pagg_rc::index_preagg(index)?;
+            sift_src_preagg_spec(&spec, &mut *pa.as_ptr().cast());
             Ok(())
         });
     }
 }
-pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> c_int {
+pub extern "C" fn sift_f1_idx_key_leaf(index: &sift_abi::HostRel) -> c_int {
     unsafe {
-        let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index);
+        let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index.as_ptr());
         qa.read();
         if !qa.b0 {
             return -1;
         }
-        crate::store::host::col_rel_key_info(&*index).0[0]
+        crate::store::host::col_rel_key_info(index).0[0]
     }
 }
 fn with_open_card_idx<T>(

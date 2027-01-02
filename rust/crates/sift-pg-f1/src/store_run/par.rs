@@ -49,8 +49,9 @@ pub fn sift_rs_f1_par_plan(
         } else {
             rd_tbl_open_try(heap, snap, cx, None)?
         };
-        let nsb = sift_pg_base::pg::pg_try_call(|| (rd.ops().nsb)(src.as_ptr().cast()))?;
-        let bytes = (rd.ops().view_size)(src.as_ptr().cast());
+        let src_v = PgRef::from_raw(src.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing reader"))?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (rd.ops().nsb)(src_v))?;
+        let bytes = (rd.ops().view_size)(src_v);
         let memory = McxtRef::from_raw(mcxt_current());
         let header = memory.alloc(CSiftParPartHdr { ngranules: nsb, ..Default::default() })?;
         let mut plan = SiftParPlanC::new_zeroed();
@@ -62,7 +63,9 @@ pub fn sift_rs_f1_par_plan(
             let staged = memory.alloc_zeroed_slice::<u64>(plan.nstaged.max(1) as usize)?;
             plan.staged_dead = staged.as_mut_ptr();
             if bytes > 0 {
-                sift_pg_base::pg::pg_try_call(|| (rd.ops().view_export)(src.as_ptr().cast(), plan.staged_dead.cast()))?;
+                let dst =
+                    PgRef::from_raw(plan.staged_dead.cast()).ok_or_else(|| SiftError::invariant("missing staged"))?;
+                sift_pg_base::pg::pg_try_call(|| (rd.ops().view_export)(src_v, dst))?;
             }
         }
         rd_close_try(rd, src)?;
@@ -70,10 +73,7 @@ pub fn sift_rs_f1_par_plan(
         Ok(())
     }
 }
-pub(crate) fn sift_rs_f1_par_plan_cb(
-    s: &F1ParScanC<'_>,
-    out: &mut MaybeUninit<SiftParPlanC>,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_par_plan_cb(s: &F1ParScanC<'_>, out: &mut MaybeUninit<SiftParPlanC>) -> Result<(), SiftError> {
     sift_rs_f1_par_plan(s.heap, s.index, s.snap, s.cx, out)
 }
 fn merge_zone(zone: &mut SiftUnitZoneC, part: &SiftSrcZoneC) {

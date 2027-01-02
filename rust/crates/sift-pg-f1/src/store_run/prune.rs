@@ -87,7 +87,9 @@ pub(crate) fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &SiftF1Scan
     unsafe {
         let cx = sp.memory();
         let src = sp.reader_source()?;
-        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src.as_ptr().cast()))?;
+        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(src.as_ptr().cast())
+            .ok_or_else(|| SiftError::invariant("missing reader"))?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src_v))?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + scan.nprunes.max(0) as usize;
         let prune = cx.alloc_zeroed_slice::<SiftSrcPruneC>(cap)?;
         let mut np = 0;
@@ -141,7 +143,9 @@ pub(crate) fn f1_source_range_impl(
             )));
         }
         let src = sp.reader_source()?;
-        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src.as_ptr().cast()))?;
+        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(src.as_ptr().cast())
+            .ok_or_else(|| SiftError::invariant("missing reader"))?;
+        let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src_v))?;
         rd_begin_try(sp.reader(), src, range.sb_lo, range.sb_hi.min(nsb), sp.pruning())
     }
 }

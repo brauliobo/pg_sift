@@ -9,10 +9,7 @@ pub(crate) fn sift_rs_f1_close(src: PgBox<'_, SiftF1SrcC<'_>>) -> Result<(), Sif
     { unsafe { delta_close_try(base.cast()) } }?;
     unsafe { f1_close_pg_try(base.cast()) }
 }
-pub(crate) fn sift_rs_f1_open_reader(
-    sp: &mut SiftF1SrcC<'_>,
-    range: Option<&SiftF1RangeC>,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_open_reader(sp: &mut SiftF1SrcC<'_>, range: Option<&SiftF1RangeC>) -> Result<(), SiftError> {
     unsafe {
         let (rels, snap, cx) = (sp.rels, sp.snap(), sp.memory());
         let view = range.and_then(|r| sift_pg_base::pg::borrow::PgRef::from_raw(r.view.cast()));
@@ -311,17 +308,18 @@ pub(crate) fn f1_source_open_impl<'a>(
             sp.delta.source = ptr::from_mut(sp).cast();
             crate::leaf::pg::delta_open(ptr::from_mut(sp).cast(), scan.range.cast())?;
             sp.set_view(scan.range.as_ref().and_then(|r| PgRef::from_raw(r.view)));
-            let src = sp.source().as_ptr().cast();
+            let src =
+                PgRef::from_raw(sp.source().as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing reader"))?;
             if let Some(super_fn) = rd.ops().super_fn.filter(|_| !scan.cube.is_null()) {
                 super_fn(src, true);
             }
             src_open_post_try(sp, scan)?;
             if !scan.keep.is_null() {
-                (rd.ops().select)(src, scan.keep);
+                (rd.ops().select)(src, PgRef::from_raw(scan.keep));
             }
             if !scan.elems.is_null() {
                 if let Some(elems) = rd.ops().elems {
-                    elems(src, scan.elems);
+                    elems(src, scan.elems.as_ref());
                 }
             }
             f1_src_prune_begin_impl(sp, scan)?;
