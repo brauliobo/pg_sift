@@ -165,7 +165,7 @@ impl InspectedIndex {
             let read = Directory::read(&*self.index.as_ptr()).map(|dir| {
                 let mut eb = SiftErrBuf::default();
                 let (_, name) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null(), || {
-                    crate::build::pg::choices_par::sift_col_index_ref(self.index.as_ptr().cast())
+                    crate::build::pg::choices_par::sift_col_index_ref(&*self.index.as_ptr())
                 });
                 let (_, table) = pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), &mut eb);
                 IndexStatus {

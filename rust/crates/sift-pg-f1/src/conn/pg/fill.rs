@@ -211,10 +211,10 @@ impl StaleParents {
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_conn_slot_word(slot: *mut sift_abi::HostSlot, att: i16, w: *mut i64) -> bool {
+pub extern "C" fn sift_conn_slot_word(slot: &mut sift_abi::HostSlot, att: i16, w: &mut i64) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |ok| {
-            if let Some(v) = conn_slot_word_rs(sift_pg_base::pg::TableRow::new(&mut *slot.cast()), att)? {
+            if let Some(v) = conn_slot_word_rs(sift_pg_base::pg::TableRow::new(&mut *ptr::from_mut(slot).cast()), att)? {
                 *w = v;
                 *ok = true;
             }
@@ -235,16 +235,16 @@ pub unsafe fn sift_conn_probe_begin<'a>(
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_probe_begin_on(
-    cx: *mut HostMemCtx,
-    parent: *mut sift_abi::HostRel,
+pub extern "C" fn sift_conn_probe_begin_on(
+    cx: &HostMemCtx,
+    parent: &sift_abi::HostRel,
     btree: u32,
     key: i16,
-    snap: *mut HostSnap,
+    snap: &HostSnap,
 ) -> *mut SiftConnProbeC {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(parent, ptr::null_mut(), |out| {
-            *out = conn_probe_begin_on_rs(sift_pg_base::pg::context(cx), &*parent, btree, key, &*snap)?;
+        sift_pg_base::pg::frame::pg_result_out(parent.as_ptr(), ptr::null_mut(), |out| {
+            *out = conn_probe_begin_on_rs(cx, parent, btree, key, snap)?;
             Ok(())
         })
     }
@@ -271,16 +271,17 @@ pub extern "C" fn sift_conn_probe_open(p: Option<&SiftConnProbeC>, s: Option<&mu
         })
     };
 }
-pub unsafe extern "C" fn sift_conn_probe_key(
-    p: *mut SiftConnProbeC,
-    s: *mut SiftConnProbeScanC,
+pub extern "C" fn sift_conn_probe_key(
+    p: &SiftConnProbeC,
+    s: &mut SiftConnProbeScanC,
     key: i64,
     each: SiftConnProbeFn,
-    arg: *mut c_void,
+    arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) {
     unsafe {
+        let arg = arg.map_or(ptr::null_mut(), |a| a.as_ptr());
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            conn_probe_key_rs(&*p, &mut *s, key, &mut |slot| Ok(each(arg, ptr::from_mut(slot).cast())))
+            conn_probe_key_rs(p, s, key, &mut |slot| Ok(each(arg, ptr::from_mut(slot).cast())))
         });
     }
 }
@@ -308,17 +309,18 @@ pub fn sift_conn_fill_end(fill: Option<&mut SiftColFillC>) {
         unsafe { end(fill) }
     }
 }
-pub unsafe extern "C" fn sift_conn_probe_keys(
-    p: *mut SiftConnProbeC,
-    s: *mut SiftConnProbeScanC,
-    keys: *const i64,
+pub extern "C" fn sift_conn_probe_keys(
+    p: &SiftConnProbeC,
+    s: &mut SiftConnProbeScanC,
+    keys: Option<&i64>,
     n: u32,
     each: SiftConnProbeFn,
-    arg: *mut c_void,
+    arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) {
     unsafe {
+        let (arg, keys) = (arg.map_or(ptr::null_mut(), |a| a.as_ptr()), keys.map_or(ptr::null(), ptr::from_ref));
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            conn_probe_keys_rs(&*p, &mut *s, sift_pg_base::guard::opt_slice(keys, n as usize), &mut |slot| {
+            conn_probe_keys_rs(p, s, sift_pg_base::guard::opt_slice(keys, n as usize), &mut |slot| {
                 Ok(each(arg, ptr::from_mut(slot).cast()))
             })
         });

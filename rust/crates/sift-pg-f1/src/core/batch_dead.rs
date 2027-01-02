@@ -2,15 +2,14 @@ use crate::core::{SiftColBatchC, words_of};
 use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
-pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *const u64, n: c_int) {
+pub extern "C" fn sift_cbatch_mark_dead(b: Option<&mut SiftColBatchC>, keys: Option<&u64>, n: c_int) {
+    let (Some(br), Some(keys)) = (b, keys) else {
+        return;
+    };
+    if n <= 0 || br.nrows == 0 || br.keys.is_null() {
+        return;
+    }
     unsafe {
-        if b.is_null() || keys.is_null() || n <= 0 {
-            return;
-        }
-        let br = &mut *b;
-        if br.nrows == 0 || br.keys.is_null() {
-            return;
-        }
         if br.deadrows < br.nrows {
             let words = words_of(br.nrows);
             let dead = host_alloc(br.mcxt, words * size_of::<u64>(), 8, true).cast::<u64>();
@@ -28,7 +27,7 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
         }
         let (bkeys, kslice, dead) = (
             crate::guard::opt_slice(br.keys, br.nrows as usize),
-            crate::guard::opt_slice(keys, n.max(0) as usize),
+            crate::guard::opt_slice(core::ptr::from_ref(keys), n.max(0) as usize),
             crate::guard::opt_slice_mut(br.dead, (br.deadrows / 64) as usize),
         );
         let mut r = 0usize;

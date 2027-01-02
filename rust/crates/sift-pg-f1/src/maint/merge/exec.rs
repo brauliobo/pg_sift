@@ -121,7 +121,7 @@ fn xstamp_inputs(segs: &[SiftSegEntry]) -> SiftXStampC {
     let mut acc = seg_xstamp_of(&segs[0]);
     for e in &segs[1..] {
         let b = seg_xstamp_of(e);
-        if !unsafe { sift_xstamp_union(&mut acc, &b) } {
+        if !sift_xstamp_union(Some(&mut acc), Some(&b)) {
             return SiftXStampC::default();
         }
     }

@@ -428,21 +428,24 @@ fn batch_copy_run(dst: &mut SiftColBatchC, src: &SiftColBatchC, r: u32, len: u32
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_cbatch_merge(
-    dst: *mut SiftColBatchC,
-    src: *const *mut SiftColBatchC,
+pub extern "C" fn sift_rs_cbatch_merge(
+    dst: Option<&mut SiftColBatchC>,
+    src: Option<&*mut SiftColBatchC>,
     nsrc: c_int,
-    err: *mut SiftErrBuf,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if dst.is_null() || src.is_null() || nsrc <= 0 {
+        let err = err.map_or(ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || {
+            let (Some(dst), Some(src)) = (dst, src) else {
+                return Ok(());
+            };
+            if nsrc <= 0 {
                 return Ok(());
             }
-            let inputs = opt_slice(src, nsrc as usize);
-            merge_batches(&mut *dst, inputs.iter().map(|&input| &*input))
-        };
-        crate::guard::run_ffi(err, _f)
+            let inputs = opt_slice(core::ptr::from_ref(src), nsrc as usize);
+            merge_batches(dst, inputs.iter().map(|&input| &*input))
+        })
     }
 }
 

@@ -120,9 +120,7 @@ pub extern "C" fn sift_col_dv_fold(index: &HostRel, log: &sift_abi::HostF1Log, h
     }
 }
 fn maint_sql_call(w: c_int, fcinfo: &HostCallInfo) -> usize {
-    unsafe {
-        pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, core::ptr::from_ref(fcinfo).cast_mut(), d, eb))
-    }
+    unsafe { pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, fcinfo, &mut *d, &mut *eb)) }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_f1_maintenance_due(fcinfo: &HostCallInfo) -> usize {

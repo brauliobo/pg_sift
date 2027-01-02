@@ -330,15 +330,13 @@ pub(crate) fn page_offsets_all_inner(view: &UnitView<'_>) -> Result<(), SiftErro
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_cunit_keyed_load(v: *const SiftCUnitViewC, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_cunit_keyed_load(v: Option<&mut SiftCUnitViewC>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if v.is_null() {
-                return Ok(());
-            }
-            keyed_load_inner(&mut *v.cast_mut())
-        };
-        crate::guard::run_ffi(err, _f)
+        let err = err.map_or(ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || match v {
+            Some(v) => keyed_load_inner(v),
+            None => Ok(()),
+        })
     }
 }
 #[cfg(feature = "host-pg")]
@@ -408,21 +406,21 @@ pub(crate) fn keyed_walk_begin(view: &mut UnitView<'_>) -> Result<SiftCKeyedWalk
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
-    v: *const SiftCUnitViewC,
-    w: *mut SiftCKeyedWalkC,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_cunit_keyed_walk_begin(
+    v: Option<&SiftCUnitViewC>,
+    w: Option<&mut SiftCKeyedWalkC>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if v.is_null() || w.is_null() {
+        let err = err.map_or(ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || {
+            let (Some(v), Some(w)) = (v, w) else {
                 return Ok(());
-            }
+            };
             let mut view = *v;
             *w = keyed_walk_begin(UnitView::from_raw_mut(&mut view))?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) fn keyed_get(p: &[u8], bitpos: u64, bits: u32) -> u32 {
@@ -478,38 +476,37 @@ pub(crate) fn keyed_walk_end(wr: &SiftCKeyedWalkC) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
-    w: *mut SiftCKeyedWalkC,
-    blk_out: *mut u32,
-    row_out: *mut u32,
-    cnt_out: *mut u32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_cunit_keyed_walk_batch(
+    w: Option<&mut SiftCKeyedWalkC>,
+    blk_out: Option<&mut u32>,
+    row_out: Option<&mut u32>,
+    cnt_out: Option<&mut u32>,
+    n_out: Option<&mut u32>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if w.is_null() || blk_out.is_null() || row_out.is_null() || cnt_out.is_null() || n_out.is_null() {
+        let err = err.map_or(ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || {
+            let (Some(wr), Some(blk_out), Some(row_out), Some(cnt_out), Some(n_out)) =
+                (w, blk_out, row_out, cnt_out, n_out)
+            else {
                 return Ok(());
-            }
-            let wr = &mut *w;
+            };
             let n = SIFT_CKEYED_BATCH.min(wr.np - wr.q);
-            let blk_sl = opt_slice_mut(blk_out, n as usize);
-            let row_sl = opt_slice_mut(row_out, n as usize);
-            let cnt_sl = opt_slice_mut(cnt_out, n as usize);
+            let blk_sl = opt_slice_mut(core::ptr::from_mut(blk_out), n as usize);
+            let row_sl = opt_slice_mut(core::ptr::from_mut(row_out), n as usize);
+            let cnt_sl = opt_slice_mut(core::ptr::from_mut(cnt_out), n as usize);
             *n_out = keyed_walk_batch(wr, blk_sl, row_sl, cnt_sl)?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
-pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_end(w: *const SiftCKeyedWalkC, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_cunit_keyed_walk_end(w: Option<&SiftCKeyedWalkC>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if w.is_null() {
-                return Ok(());
-            }
-            keyed_walk_end(&*w)
-        };
-        crate::guard::run_ffi(err, _f)
+        let err = err.map_or(ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || match w {
+            Some(w) => keyed_walk_end(w),
+            None => Ok(()),
+        })
     }
 }

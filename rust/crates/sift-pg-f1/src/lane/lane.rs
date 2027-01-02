@@ -9,6 +9,7 @@ use sift_abi::HostRel;
 use sift_abi::bytes::{PageBytes, u32_at};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 const EDIT_HEAD_FRAGS: usize = 6;
 const EDIT_APPEND_FRAGS: usize = 4;
 const EDIT_GAP: usize = 4;
@@ -57,26 +58,31 @@ impl CSiftWbufHeaderData {
         self.lanes.iter().map(|l| l.npages).sum()
     }
 }
-pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u32 {
-    // SAFETY: C passes a live header.
-    unsafe { &*hdr }.npages()
+pub extern "C" fn sift_lane_npages(hdr: &CSiftWbufHeaderData) -> u32 {
+    hdr.npages()
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_edit_regions(
-    page: *const u8,
-    before: *const u8,
+pub extern "C" fn sift_rs_f1_edit_regions(
+    page: Option<PgRef<'_, u8>>,
+    before: Option<PgRef<'_, u8>>,
     headlen: usize,
     old_lower: u16,
     new_lower: u16,
     extra_off: usize,
     extra_len: usize,
-    extra: *const u8,
-    frag_out: *mut [u16; 2],
+    extra: Option<PgRef<'_, u8>>,
+    frag_out: Option<PgRef<'_, [u16; 2]>>,
 ) -> i32 {
     unsafe {
-        let (pg, bef) = (crate::guard::opt_slice(page, SIFT_BLCKSZ), crate::guard::opt_slice(before, headlen));
-        let frags = crate::guard::opt_slice_mut(frag_out, EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
-        let extra = crate::guard::opt_slice(extra, extra_len);
+        let (pg, bef) = (
+            crate::guard::opt_slice(page.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), SIFT_BLCKSZ),
+            crate::guard::opt_slice(before.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), headlen),
+        );
+        let frags = crate::guard::opt_slice_mut(
+            frag_out.map_or(core::ptr::null_mut(), PgRef::as_ptr),
+            EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS,
+        );
+        let extra = crate::guard::opt_slice(extra.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), extra_len);
         edit_regions(pg, bef, old_lower, new_lower, extra_off, extra, frags)
     }
 }

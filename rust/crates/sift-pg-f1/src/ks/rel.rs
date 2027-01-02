@@ -276,7 +276,7 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
         }
     });
 }
-pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_ks_layout_xact(event: i32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let is_end = sift_ks_xact_is_end(event);
@@ -359,7 +359,7 @@ pub fn sift_rs_ks_finish_drops() -> Result<bool, sift_host::SiftError> {
     unsafe { host_result!(sift_ks_finish_drops_end_try()) }?;
     Ok(deleted)
 }
-pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_ks_drop_unused(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let heaps = host_out(Vec::new(), sift_ks_collect_all_drop_heaps_try)?;

@@ -19,6 +19,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -28,14 +29,25 @@ pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     crate::store::host::make_sqlstate(*code) as i64
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_void, c: *mut c_void, u0: u64, u1: u64) {
+pub extern "C" fn sift_rs_b2_cb_void(
+    id: u32,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
+    c: Option<PgRef<'_, c_void>>,
+    u0: u64,
+    u1: u64,
+) {
+    let (a, b, c) = (
+        a.map_or(ptr::null_mut(), PgRef::as_ptr),
+        b.map_or(ptr::null_mut(), PgRef::as_ptr),
+        c.map_or(ptr::null_mut(), PgRef::as_ptr),
+    );
     unsafe {
         match id {
             0 => {
                 let arg = &*c.cast::<DirMutArg<'_>>();
                 pg_global::result(|| {
-                    let dir = sift_pg_base::pg::borrow::PgRef::from_raw(b)
-                        .ok_or_else(|| sift_host::SiftError::invariant("missing dir"))?;
+                    let dir = PgRef::from_raw(b).ok_or_else(|| sift_host::SiftError::invariant("missing dir"))?;
                     match arg {
                         DirMutArg::Adopt(payload) => maint_adopt_switch_rs(dir, payload),
                         DirMutArg::Stamp(payload) => {
@@ -43,8 +55,8 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                             Ok(())
                         }
                         DirMutArg::Refill(payload) => {
-                            let meta = sift_pg_base::pg::borrow::PgRef::from_raw(a)
-                                .ok_or_else(|| sift_host::SiftError::invariant("missing meta"))?;
+                            let meta =
+                                PgRef::from_raw(a).ok_or_else(|| sift_host::SiftError::invariant("missing meta"))?;
                             maint_refill_switch_rs(meta, dir, payload)
                         }
                         DirMutArg::Roots(payload) => {
@@ -59,7 +71,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                     let st = &mut *c.cast::<NetStepC<'_>>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
                     let mut ne: c_int = 0;
-                    let wt = sift_pg_base::pg::borrow::PgRef::from_raw(b)
+                    let wt = PgRef::from_raw(b)
                         .ok_or_else(|| sift_host::SiftError::invariant("missing write transaction"))?;
                     st.written = with_segment(&*a.cast(), st.entry, &*cur, |seg| {
                         col_net_write_rs(wt, seg, st.entry, st.net, &mut ne)
@@ -87,8 +99,8 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
             }
             _ => {
                 pg_global::result(|| {
-                    let name_slot = sift_pg_base::pg::borrow::PgRef::from_raw(c)
-                        .ok_or_else(|| sift_host::SiftError::invariant("missing name slot"))?;
+                    let name_slot =
+                        PgRef::from_raw(c).ok_or_else(|| sift_host::SiftError::invariant("missing name slot"))?;
                     run_worker_body_rs(
                         a.cast::<WorkerStepArg>().as_mut(),
                         &*b.cast(),
@@ -102,14 +114,16 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b2_cb_u64(
+pub extern "C" fn sift_rs_b2_cb_u64(
     id: u32,
-    a: *mut c_void,
-    b: *const c_void,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
     i0: i64,
     u0: u64,
-    _c: *mut c_void,
+    _c: Option<PgRef<'_, c_void>>,
 ) -> u64 {
+    let a = a.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let b = b.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     unsafe {
         match id {
             0 => u64::from(pg_result_out(a.cast(), false, |o| {
@@ -274,14 +288,10 @@ pub extern "C" fn sift_rs_b2_mops_reap(index: Option<&HostRel>, heap: Option<&Ho
         pg_result(index.as_ptr(), || crate::maint::ops::sift_rs_maint_reap_overflow(index, heap));
     }
 }
-pub extern "C" fn sift_rs_b2_mops_switching(
-    index: Option<&HostRel>,
-    old: Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
-    nold: c_int,
-) {
+pub extern "C" fn sift_rs_b2_mops_switching(index: Option<&HostRel>, old: Option<PgRef<'_, u64>>, nold: c_int) {
     let Some(index) = index else { return };
     unsafe {
-        let old = old.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        let old = old.map_or(ptr::null_mut(), PgRef::as_ptr);
         pg_result(index.as_ptr(), || {
             crate::maint::ops::sift_rs_col_dv_rekey(index, sift_pg_base::guard::opt_slice(old, nold.max(0) as usize))
         });
@@ -303,7 +313,7 @@ pub extern "C" fn sift_rs_b2_mops_rewrite_due(index: Option<&HostRel>) -> *const
         })
     }
 }
-pub extern "C" fn sift_rs_b2_mops_rewrite_all(why: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> bool {
+pub extern "C" fn sift_rs_b2_mops_rewrite_all(why: Option<PgRef<'_, c_char>>) -> bool {
     unsafe {
         crate::maint::sift_rs_maint_rewrite_all(why.and_then(|w| {
             core::ffi::CStr::from_bytes_with_nul(sift_pg_base::cstr::cstr_bytes_with_nul(w.as_ptr().cast_const())).ok()
@@ -337,15 +347,12 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_stamps_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let rsi = match unsafe { init_srf(&*fcinfo) } {
+pub extern "C" fn sift_rs_col_stamps_sql(fcinfo: &sift_abi::HostCallInfo, err: &mut SiftErrBuf) -> SiftStatus {
+    let rsi = match unsafe { init_srf(fcinfo) } {
         Ok(rows) => rows.as_ptr(),
         Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
     };
-    let relid = unsafe { (*fcinfo).args().value::<u32>(0) };
+    let relid = fcinfo.args().value::<u32>(0);
     let (st, index) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
     if st != SiftStatus::Ok {
         return st;

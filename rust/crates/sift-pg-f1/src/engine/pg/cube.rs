@@ -353,35 +353,32 @@ pub(crate) fn bind_dict_count(
     }
 }
 /* ---- Public C sink constructors & `f1_preagg_ops` callbacks ---- */
-pub unsafe extern "C" fn sift_f1_cube_begin(
-    a: *const SiftSrcFoldArgsC,
-    scan: *const SiftF1ScanC,
-    cx: *mut HostMemCtx,
+pub extern "C" fn sift_f1_cube_begin(
+    a: &SiftSrcFoldArgsC,
+    scan: Option<&SiftF1ScanC>,
+    cx: Option<&HostMemCtx>,
 ) -> *mut SiftF1UnitSink {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_global::result(|| {
-            out = sift_rs_f1_cube_begin(FoldArgs::from_raw(&*a), scan.as_ref(), cx.as_ref())?
-                .map_or(ptr::null_mut(), ptr::from_mut);
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = sift_rs_f1_cube_begin(FoldArgs::from_raw(a), scan, cx)?.map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
-        });
-    }
-    out
-}
-pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSink, g: *mut sift_abi::handles::SiftAggGroup) {
-    unsafe {
-        if let Some(cube) = sink.as_mut().and_then(|sink| sink::from_handle(sink).cube()) {
-            cube.set_group(GroupTable::new(g.as_ref()));
-        }
+        })
     }
 }
-pub unsafe extern "C" fn sift_f1_sinks_begin(
-    a: *const SiftSrcFoldArgsC,
-    scan: *const SiftF1ScanC,
-    cx: *mut HostMemCtx,
+pub extern "C" fn sift_f1_cube_set_group(
+    sink: Option<&mut SiftF1UnitSink>,
+    g: Option<&sift_abi::handles::SiftAggGroup>,
+) {
+    if let Some(cube) = sink.and_then(|sink| sink::from_handle(sink).cube()) {
+        cube.set_group(GroupTable::new(g));
+    }
+}
+pub extern "C" fn sift_f1_sinks_begin(
+    a_raw: &SiftSrcFoldArgsC,
+    scan: Option<&SiftF1ScanC>,
+    cx: &HostMemCtx,
 ) -> *mut SiftF1UnitSink {
     unsafe {
-        let (a_raw, scan, cx) = (&*a, scan.as_ref(), &*cx);
         let args = FoldArgs::from_raw(a_raw);
         pg_global::result_out(ptr::null_mut(), |out| {
             let mut next = sift_rs_f1_cube_begin(args, scan, Some(cx))?;

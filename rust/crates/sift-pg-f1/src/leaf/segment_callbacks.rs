@@ -13,6 +13,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::CSiftFfiFrame;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
@@ -47,7 +48,15 @@ pub(crate) fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Opt
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_void, u0: u32, u1: u32, u2: u32) {
+pub extern "C" fn sift_rs_b1_cb_void(
+    id: u32,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
+    u0: u32,
+    u1: u32,
+    u2: u32,
+) {
+    let (a, b) = (a.map_or(ptr::null_mut(), PgRef::as_ptr), b.map_or(ptr::null_mut(), PgRef::as_ptr));
     unsafe {
         match id {
             0 => {
@@ -66,14 +75,17 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_v
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b1_cb_u64(
+pub extern "C" fn sift_rs_b1_cb_u64(
     id: u32,
-    a: *const c_void,
-    b: *const c_void,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
     i0: i64,
     u0: u64,
-    c: *mut c_void,
+    c: Option<PgRef<'_, c_void>>,
 ) -> u64 {
+    let a = a.map_or(ptr::null(), |p| p.as_ptr().cast_const());
+    let b = b.map_or(ptr::null(), |p| p.as_ptr().cast_const());
+    let c = c.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
         match id {
             0 => {

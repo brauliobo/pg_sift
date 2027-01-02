@@ -20,7 +20,7 @@ use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, NAM
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 pub(super) fn src_int(v: &SiftSrcVecC, vtype: c_int, r: u32) -> i64 {
@@ -195,11 +195,9 @@ fn src_vet_batch(sp: &mut SiftF1SrcC<'_>, out: &mut SiftAggBatchC) -> Result<boo
                 sift_abi::bits::bit_set(&mut bits, o);
             }
         }
-        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(sp.source().as_ptr().cast())
-            .ok_or_else(|| SiftError::invariant("missing reader"))?;
-        sift_pg_base::pg::pg_try_call(|| {
-            (sp.reader().ops().vet)(src_v, &sp.unit, sift_pg_base::pg::borrow::PgRef::from_raw(bits.as_mut_ptr()))
-        })?;
+        let src_v =
+            PgRef::from_raw(sp.source().as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing reader"))?;
+        sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().vet)(src_v, &sp.unit, PgRef::from_raw(bits.as_mut_ptr())))?;
         for r in from..n {
             if !sift_abi::bits::bit_test(&bits, sp.ords[r - from] as usize) {
                 sift_abi::bits::bit_clear(&mut sp.mask, r);
@@ -513,16 +511,15 @@ fn batch_fill(sp: &mut SiftF1SrcC<'_>) -> Result<usize, SiftError> {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_next(
-    base: *mut c_void,
-    out_ptr: *mut SiftAggBatchC,
-    got_out: *mut bool,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_f1_next(
+    base: PgRef<'_, c_void>,
+    out: &mut SiftAggBatchC,
+    got_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let sp = &mut *base.cast::<SiftF1SrcC<'_>>();
-            let out = &mut *out_ptr;
+            let sp = &mut *base.as_ptr().cast::<SiftF1SrcC<'_>>();
             let (ndocs, quals, bridge, tid_range) = (sp.ndocs, sp.quals().is_some(), sp.bridge(), sp.tid_range);
             loop {
                 let n = batch_fill(sp)?;
@@ -585,8 +582,8 @@ pub(crate) fn sift_rs_f1_granules(sp: &SiftF1SrcC<'_>, o: &mut SiftAggGranCounts
         o.bridge_rows += sp.rows_bridge;
         o.rows += sp.rows_read;
         o.reread += sp.rows_reread;
-        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(sp.source().as_ptr().cast())
-            .ok_or_else(|| SiftError::invariant("missing reader"))?;
+        let src_v =
+            PgRef::from_raw(sp.source().as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing reader"))?;
         sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().pruned)(src_v, o))
     }
 }

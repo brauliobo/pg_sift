@@ -23,16 +23,17 @@ pub fn sift_xwait_note(wr: &mut SiftXWaitC, x: u32) -> bool {
     wr.n = n as i32;
     ok
 }
-pub unsafe extern "C" fn sift_xstamp_pack(top: u32, xid: *const u32, n: c_int) -> SiftXStampC {
-    let xs = unsafe { crate::guard::opt_slice(xid, n.max(0) as usize) };
+pub extern "C" fn sift_xstamp_pack(top: u32, xid: Option<&u32>, n: c_int) -> SiftXStampC {
+    let xs = unsafe {
+        crate::guard::opt_slice(xid.map_or(core::ptr::null(), core::ptr::from_ref), n.max(0) as usize)
+    };
     let s = xstamp_pack(top, xs);
     SiftXStampC { next: s.next, base: s.base, open: s.open }
 }
-pub unsafe extern "C" fn sift_xstamp_union(a: *mut SiftXStampC, b: *const SiftXStampC) -> bool {
-    if a.is_null() || b.is_null() {
+pub extern "C" fn sift_xstamp_union(a: Option<&mut SiftXStampC>, b: Option<&SiftXStampC>) -> bool {
+    let (Some(ar), Some(br)) = (a, b) else {
         return false;
-    }
-    let (ar, br) = unsafe { (&mut *a, &*b) };
+    };
     let mut xa = XStamp { next: ar.next, base: ar.base, open: ar.open };
     let xb = XStamp { next: br.next, base: br.base, open: br.open };
     let ok = xstamp_union(&mut xa, xb);

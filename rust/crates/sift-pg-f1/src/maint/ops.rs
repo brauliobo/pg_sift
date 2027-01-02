@@ -44,34 +44,30 @@ pub fn sift_rs_col_f1_track_step(index: &HostRel) -> Result<c_int, SiftError> {
 pub fn sift_rs_col_maint_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     worker_main_impl(main_arg, kind)
 }
-pub unsafe extern "C" fn sift_rs_maint_worker_step(
+pub extern "C" fn sift_rs_maint_worker_step(
     indexoid: u32,
     last: bool,
-    out_res: *mut c_int,
-    eb: *mut SiftErrBuf,
+    out_res: &mut c_int,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let r = worker_step_impl(indexoid, last)?;
-            *out_res = r;
+        sift_pg_base::guard::run_ffi(eb, || {
+            *out_res = worker_step_impl(indexoid, last)?;
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(eb, _f)
+        })
     }
 }
-pub unsafe extern "C" fn sift_rs_col_maint_sql(
+pub extern "C" fn sift_rs_col_maint_sql(
     which: c_int,
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out_d: *mut usize,
-    eb: *mut SiftErrBuf,
+    fcinfo: &sift_abi::HostCallInfo,
+    out_d: &mut usize,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let d = maint_sql_impl(which, &*fcinfo)?;
-            *out_d = d;
+        sift_pg_base::guard::run_ffi(eb, || {
+            *out_d = maint_sql_impl(which, fcinfo)?;
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(eb, _f)
+        })
     }
 }
 pub fn sift_rs_col_dv_rekey(index: &HostRel, old: &[u64]) -> Result<(), SiftError> {

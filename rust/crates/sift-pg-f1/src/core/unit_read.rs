@@ -262,25 +262,25 @@ pub(crate) fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option
     let refused = || SiftError::corrupt_data(format!("invalid column unit: the chunk of leaf {col} does not parse"));
     Chunk::parse(raw).map(Some).ok_or_else(refused)
 }
-pub unsafe extern "C" fn sift_rs_cunit_page_block(
-    v: *const SiftCUnitViewC,
+pub extern "C" fn sift_rs_cunit_page_block(
+    v: Option<&mut SiftCUnitViewC>,
     sb: u32,
     p: u32,
-    blk_out: *mut u32,
-    err: *mut SiftErrBuf,
+    blk_out: Option<&mut u32>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if v.is_null() || blk_out.is_null() {
+        let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || {
+            let (Some(v), Some(blk_out)) = (v, blk_out) else {
                 return Ok(());
+            };
+            if v.keyed && v.blocks.is_null() {
+                keyed_load_inner(v)?;
             }
-            if (*v).keyed && (*v).blocks.is_null() {
-                keyed_load_inner(&mut *v.cast_mut())?;
-            }
-            *blk_out = page_block(UnitView::from_raw(&*v), sb, p)?;
+            *blk_out = page_block(UnitView::from_raw(v), sb, p)?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) fn page_block(view: &UnitView<'_>, sb: u32, p: u32) -> Result<u32, SiftError> {
@@ -332,19 +332,17 @@ pub(crate) fn sift_rs_cunit_page_offmask_at(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
-    v: *const SiftCUnitViewC,
+pub extern "C" fn sift_rs_cunit_page_offmask(
+    v: Option<&mut SiftCUnitViewC>,
     p: u32,
-    offmask: *mut u64,
-    err: *mut SiftErrBuf,
+    offmask: Option<&mut [u64; SIFT_OFFMASK_WORDS]>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let Some(view) = v else { return SiftStatus::Ok };
     unsafe {
-        if v.is_null() {
-            return SiftStatus::Ok;
-        }
+        let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
         crate::guard::run_ffi(err, || {
-            let Some(mask) = offmask.cast::<[u64; SIFT_OFFMASK_WORDS]>().as_mut() else { return Ok(()) };
-            let view = &mut *v.cast_mut();
+            let Some(mask) = offmask else { return Ok(()) };
             keyed_load_inner(view)?;
             sift_rs_cunit_page_offmask_at(UnitView::from_raw(view), p, page_sparse_off(view, p), mask)
         })
@@ -365,22 +363,22 @@ fn row_page_inner(rs: &[u32], row: u32) -> u32 {
     }
     lo
 }
-pub unsafe extern "C" fn sift_rs_cunit_row_page(
-    v: *const SiftCUnitViewC,
+pub extern "C" fn sift_rs_cunit_row_page(
+    v: Option<&mut SiftCUnitViewC>,
     row: u32,
-    page_out: *mut u32,
-    err: *mut SiftErrBuf,
+    page_out: Option<&mut u32>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            if v.is_null() || page_out.is_null() {
+        let err = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+        crate::guard::run_ffi(err, || {
+            let (Some(v), Some(page_out)) = (v, page_out) else {
                 return Ok(());
-            }
-            keyed_load_inner(&mut *v.cast_mut())?;
-            *page_out = row_page_inner(row_starts(UnitView::from_raw(&*v)), row);
+            };
+            keyed_load_inner(v)?;
+            *page_out = row_page_inner(row_starts(UnitView::from_raw(v)), row);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) fn sift_cunit_row_page_from(rs: &[u32], p: u32, row: u32) -> u32 {

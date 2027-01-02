@@ -208,14 +208,15 @@ pub unsafe fn palloc_cur<'a>(bytes: usize, zero: bool) -> Result<&'a mut [core::
     unsafe { crate::common::pg_alloc_aligned(None, bytes, 0, zero) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a3_cb(
+pub extern "C" fn sift_rs_f1a3_cb(
     id: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    _c: *mut c_void,
-    _d: *mut c_void,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
+    _c: Option<PgRef<'_, c_void>>,
+    _d: Option<PgRef<'_, c_void>>,
     u: u64,
 ) -> u64 {
+    let (a, b) = (a.map_or(ptr::null_mut(), PgRef::as_ptr), b.map_or(ptr::null_mut(), PgRef::as_ptr));
     unsafe {
         match id {
             2 => super::am::stmt_done_impl(u),
@@ -240,16 +241,19 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
+pub extern "C" fn sift_rs_f1a3_cb_try(
     id: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-    d: *mut c_void,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
+    c: Option<PgRef<'_, c_void>>,
+    d: Option<PgRef<'_, c_void>>,
     u: u64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
+    out: Option<&mut u64>,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let raw = |p: Option<PgRef<'_, c_void>>| p.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let (a, b, c, d) = (raw(a), raw(b), raw(c), raw(d));
+    let out = out.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let _f = || {
             let shell = |p: *mut c_void| {

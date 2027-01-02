@@ -10,40 +10,45 @@ use crate::wbuf::pending::{
 use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
-pub unsafe extern "C" fn sift_cwbuf_append(
-    index: *mut HostRel,
-    h: *mut SiftCWbufHintC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
+pub extern "C" fn sift_cwbuf_append(
+    index: Option<&HostRel>,
+    h: Option<&mut SiftCWbufHintC>,
+    schema: Option<&SiftColSchema>,
+    row: Option<&SiftColRowC>,
     xmin: u32,
     is_ref: bool,
 ) -> bool {
     unsafe {
-        pg_result_out(index, false, |o| {
+        pg_result_out(index.map_or(core::ptr::null_mut(), HostRel::as_ptr), false, |o| {
             let (idx, href, sref, rref) = (
-                index.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
-                h.as_mut().ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
-                schema.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
-                row.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
+                index.ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
+                h.ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
+                schema.ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
+                row.ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
             );
             *o = sift_rs_cwbuf_append(idx, href, sref, rref, xmin, is_ref)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_cwbuf_summary(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    nrows: *mut u64,
-    npages: *mut u64,
+pub extern "C" fn sift_cwbuf_summary(
+    index: &HostRel,
+    entry: &SiftSegEntryC,
+    nrows: Option<&mut u64>,
+    npages: Option<&mut u64>,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            let (rows, pages) = sift_rs_cwbuf_summary(&*index, &*entry)?;
-            sift_pg_base::guard::write_opt(nrows, rows);
-            sift_pg_base::guard::write_opt(npages, pages);
+        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
+            let (rows, pages) = sift_rs_cwbuf_summary(index, entry)?;
+            if let Some(n) = nrows {
+                *n = rows;
+            }
+            if let Some(n) = npages {
+                *n = pages;
+            }
             Ok(())
         })
     };
@@ -148,23 +153,24 @@ pub struct SiftStoreParOpsC {
         *const c_void,
         *mut c_void,
     ) -> *mut c_void,
-    pub plan: unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const c_void, *mut SiftParPlanC),
-    pub morsel_begin: extern "C" fn(
-        sift_pg_base::pg::borrow::PgRef<'_, sift_abi::handles::SiftAggScan>,
-        Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
-        u32,
-    ),
+    pub plan: extern "C" fn(PgRef<'_, sift_abi::handles::SiftAggScan>, Option<PgRef<'_, c_void>>, &mut SiftParPlanC),
+    pub morsel_begin: extern "C" fn(PgRef<'_, sift_abi::handles::SiftAggScan>, Option<PgRef<'_, u64>>, u32),
     pub morsel: extern "C" fn(
-        sift_pg_base::pg::borrow::PgRef<'_, sift_abi::handles::SiftAggScan>,
-        sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-        Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+        PgRef<'_, sift_abi::handles::SiftAggScan>,
+        PgRef<'_, c_void>,
+        Option<PgRef<'_, c_void>>,
         u32,
         u32,
     ),
-    pub unmatched: extern "C" fn(sift_pg_base::pg::borrow::PgRef<'_, sift_abi::handles::SiftAggScan>),
-    pub end: extern "C" fn(sift_pg_base::pg::borrow::PgRef<'_, sift_abi::handles::SiftAggScan>),
+    pub unmatched: extern "C" fn(PgRef<'_, sift_abi::handles::SiftAggScan>),
+    pub end: extern "C" fn(PgRef<'_, sift_abi::handles::SiftAggScan>),
     pub zones: Option<
-        unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, *const SiftParPlanC, i16, *mut SiftUnitZoneC) -> bool,
+        extern "C" fn(
+            PgRef<'_, sift_abi::handles::SiftAggScan>,
+            &SiftParPlanC,
+            i16,
+            Option<PgRef<'_, SiftUnitZoneC>>,
+        ) -> bool,
     >,
     pub source_plan: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut SiftParPlanC)>,
     pub plan_window: Option<unsafe extern "C" fn() -> usize>,
@@ -200,8 +206,10 @@ pub struct SiftZoneOpsC {
     pub batch_cols: c_int,
     pub in_keys_max: u32,
     pub _pad2: u32,
-    pub compile_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut c_void, *mut HostMemCtx) -> *mut c_void,
-    pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
+    pub compile_quals:
+        extern "C" fn(&HostRel, Option<PgRef<'_, c_void>>, Option<PgRef<'_, c_void>>, &HostMemCtx) -> *mut c_void,
+    pub bind_quals:
+        extern "C" fn(Option<&HostRel>, Option<PgRef<'_, c_void>>, Option<PgRef<'_, sift_abi::PgExprContext>>),
     pub quals_keys:
         unsafe extern "C" fn(*const c_void, *mut *mut sift_pg_base::sys::pg::ScanKeyData, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(

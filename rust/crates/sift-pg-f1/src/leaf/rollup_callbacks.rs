@@ -110,14 +110,15 @@ fn rollup_remember_done(index: u32, seg_gen: u64, hash: u32) -> Result<(), SiftE
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b3_cb_void(
+pub extern "C" fn sift_rs_b3_cb_void(
     id: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    _p2: *mut c_void,
+    p0: Option<PgRef<'_, c_void>>,
+    p1: Option<PgRef<'_, c_void>>,
+    _p2: Option<PgRef<'_, c_void>>,
     a: u64,
     b: u64,
 ) {
+    let (p0, p1) = (p0.map_or(ptr::null_mut(), PgRef::as_ptr), p1.map_or(ptr::null_mut(), PgRef::as_ptr));
     unsafe {
         match id {
             4 => {
@@ -145,14 +146,15 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b3_cb_u64(
+pub extern "C" fn sift_rs_b3_cb_u64(
     id: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    _p2: *mut c_void,
+    p0: Option<PgRef<'_, c_void>>,
+    p1: Option<PgRef<'_, c_void>>,
+    _p2: Option<PgRef<'_, c_void>>,
     a: u64,
     _b: u64,
 ) -> u64 {
+    let (p0, p1) = (p0.map_or(ptr::null_mut(), PgRef::as_ptr), p1.map_or(ptr::null_mut(), PgRef::as_ptr));
     unsafe {
         match id {
             8 => {
@@ -329,10 +331,10 @@ pub(crate) fn open_index_for_rollup(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
-    fcinfo: *mut HostCallInfo,
-    out_datum: *mut usize,
-    eb: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_b3_rollup_counters_sql(
+    fcinfo: &HostCallInfo,
+    out_datum: &mut usize,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
@@ -353,18 +355,18 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
             ];
             let nulls = [false; 6];
             *out_datum =
-                host_out(0usize, |out, err| sift_cpg_result_row(&*fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
+                host_out(0usize, |out, err| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
             Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: *mut HostCallInfo, eb: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: &HostCallInfo, eb: &mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
         unsafe {
             crate::guard::run_ffi(eb, || {
                 let db = pg::worker_env().0 as u32;
-                let rsi = init_srf(&*fcinfo)?.as_ptr();
+                let rsi = init_srf(fcinfo)?.as_ptr();
                 let mut copy =
                     [RollupReqC { db: 0, index: 0, seg_gen: 0, hash: 0, units: 0, busy: false, _pad: [0; 7], at: 0 };
                         ROLLUP_QUEUE];
@@ -434,9 +436,14 @@ pub(crate) fn rollup_done(index: u32, seg_gen: u64, hash: u32) -> Result<bool, S
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_caps(index: *mut HostRel, add: crate::root::rollup_orch::ChoiceFn, ctx: *mut c_void) {
+pub extern "C" fn sift_col_caps(
+    index: &HostRel,
+    add: crate::root::rollup_orch::ChoiceFn,
+    ctx: Option<PgRef<'_, c_void>>,
+) {
+    let ctx = ctx.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
-        pg_result(index, || sift_rs_col_caps_entry(&*index, |id, val| add(ctx, id.as_ptr(), val.as_ptr())));
+        pg_result(index.as_ptr(), || sift_rs_col_caps_entry(index, |id, val| add(ctx, id.as_ptr(), val.as_ptr())));
     }
 }
 #[unsafe(no_mangle)]

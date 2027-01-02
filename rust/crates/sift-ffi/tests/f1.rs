@@ -125,13 +125,10 @@ fn xstamp_order_bound_tbl_cost_and_contains1() {
     assert!(sift_xwait_note(&mut wait, 98));
     assert_eq!(wait.n, 2);
 
-    // SAFETY: `wait.xid` contains `wait.n` valid entries.
-    let mut s1 = unsafe { sift_xstamp_pack(100, wait.xid.as_ptr(), wait.n) };
-    // SAFETY: 1-element array pointer is valid.
-    let s2 = unsafe { sift_xstamp_pack(105, [104u32].as_ptr(), 1) };
+    let mut s1 = sift_xstamp_pack(100, wait.xid.first(), wait.n);
+    let s2 = sift_xstamp_pack(105, Some(&104u32), 1);
     assert_eq!(s1.next, 101);
-    // SAFETY: `s1` and `s2` are valid references.
-    assert!(unsafe { sift_xstamp_union(&mut s1, &s2) });
+    assert!(sift_xstamp_union(Some(&mut s1), Some(&s2)));
     assert_eq!(s1.next, 106);
     assert_eq!(s1.base, 104);
     assert_ne!(s1.open, 0);

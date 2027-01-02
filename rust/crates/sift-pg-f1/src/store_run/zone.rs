@@ -21,6 +21,7 @@ use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, mcxt_current};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::Node;
@@ -44,11 +45,13 @@ pub(crate) extern "C" fn sift_rs_f1_zone_quals_keys(
 pub extern "C" fn sift_rs_f1_dict_has_dict32(_relid: u32, _is_table: bool, _att: c_int) -> bool {
     false
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
-    _heap: *mut HostRel,
-    q: *mut c_void,
-    econtext: *mut sift_abi::PgExprContext,
+pub(crate) extern "C" fn sift_rs_f1_zone_bind_quals(
+    _heap: Option<&HostRel>,
+    q: Option<PgRef<'_, c_void>>,
+    econtext: Option<PgRef<'_, sift_abi::PgExprContext>>,
 ) {
+    let q = q.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let econtext = econtext.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe { pg::ecxt_estate(q.cast(), econtext) };
 }
 fn str_key(

@@ -153,21 +153,21 @@ pub extern "C" fn sift_f1_par_plan(
     };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_src_fetch(
-    base: *mut sift_abi::handles::SiftAggSource,
+pub extern "C" fn sift_f1_src_fetch(
+    base: PgRef<'_, sift_abi::handles::SiftAggSource>,
     tag: u64,
-    attnos: *const i16,
+    attnos: Option<PgRef<'_, i16>>,
     n: c_int,
-    values: *mut usize,
-    isnull: *mut bool,
+    values: Option<PgRef<'_, usize>>,
+    isnull: Option<PgRef<'_, bool>>,
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |o| {
             let n = n.max(0) as usize;
-            let attnos = sift_pg_base::guard::opt_slice(attnos, n);
-            let values = sift_pg_base::guard::opt_slice_mut(values, n);
-            let isnull = sift_pg_base::guard::opt_slice_mut(isnull, n);
-            *o = src_fetch_row_try(&mut *base.cast(), tag, attnos, values, isnull)?;
+            let attnos = sift_pg_base::guard::opt_slice(attnos.map_or(ptr::null(), |p| p.as_ptr().cast_const()), n);
+            let values = sift_pg_base::guard::opt_slice_mut(values.map_or(ptr::null_mut(), PgRef::as_ptr), n);
+            let isnull = sift_pg_base::guard::opt_slice_mut(isnull.map_or(ptr::null_mut(), PgRef::as_ptr), n);
+            *o = src_fetch_row_try(&mut *base.as_ptr().cast(), tag, attnos, values, isnull)?;
             Ok(())
         })
     }

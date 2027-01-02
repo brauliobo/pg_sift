@@ -341,7 +341,7 @@ pub(crate) fn segment_bound(seg: crate::seg::segment::Segment<'_>, hi: bool) -> 
     let mut bound = SiftBound::default();
     let found = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::store::eng::sift_colk_segment_bound(ptr::from_ref(seg.record()).cast_mut().cast(), hi, &mut bound)
+            crate::store::eng::sift_colk_segment_bound(&*ptr::from_ref(seg.record()).cast(), hi, &mut bound)
         })
     }?;
     Ok(found.then_some(bound))

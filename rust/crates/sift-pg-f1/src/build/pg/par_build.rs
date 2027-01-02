@@ -32,6 +32,7 @@ use sift_abi::{HostRel, HostSnap, PgIndexInfo};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
@@ -102,12 +103,10 @@ impl ParallelBuildParts {
         Ok(segs)
     }
 }
-struct BuildGate<'a>(sift_pg_base::pg::borrow::PgRef<'a, SiftColParGate>);
+struct BuildGate<'a>(PgRef<'a, SiftColParGate>);
 impl BuildGate<'_> {
     unsafe fn from_worker(worker: &ParallelWorker) -> Result<Self, SiftError> {
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(worker.p3) }
-            .map(Self)
-            .ok_or_else(|| SiftError::invariant("missing worker gate"))
+        unsafe { PgRef::from_raw(worker.p3) }.map(Self).ok_or_else(|| SiftError::invariant("missing worker gate"))
     }
     fn call(&self, op: i32, heap: f64, index: f64) -> Result<(f64, f64), SiftError> {
         let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: op, p0: self.0.as_ptr(), f64s_0: heap, f64s_1: index);
@@ -404,9 +403,9 @@ fn finish_parallel_build(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c_void) {
+pub extern "C" fn sift_rs_col_merge_worker(_seg: Option<PgRef<'_, c_void>>, toc: Option<&sift_pg_sys::pg::shm_toc>) {
     unsafe {
-        run_worker(toc.cast::<sift_pg_sys::pg::shm_toc>().as_ref(), |rwb| {
+        run_worker(toc, |rwb| {
             merge_slices(
                 &SharedMerge {
                     state: NonNull::new(rwb.p2).ok_or_else(|| SiftError::invariant("missing merge state"))?,
@@ -418,9 +417,9 @@ pub unsafe extern "C" fn sift_rs_col_merge_worker(_seg: *mut c_void, toc: *mut c
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_build_worker(_seg: *mut c_void, toc: *mut c_void) {
+pub extern "C" fn sift_rs_col_build_worker(_seg: Option<PgRef<'_, c_void>>, toc: Option<&sift_pg_sys::pg::shm_toc>) {
     unsafe {
-        run_worker(toc.cast::<sift_pg_sys::pg::shm_toc>().as_ref(), |rwb| {
+        run_worker(toc, |rwb| {
             let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: rwb.p2).try_run()?;
             BuildGate::from_worker(&rs)?.wait()?;
             pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;

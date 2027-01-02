@@ -53,44 +53,37 @@ fn lowered(
     (out, changed)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_floor_get(
-    meta: *const sift_abi::handles::SiftMetaPageData,
+pub extern "C" fn sift_scope_floor_get(
+    meta: &sift_abi::handles::SiftMetaPageData,
     scope: c_int,
-    out: *mut SiftConnStampC,
+    out: &mut SiftConnStampC,
 ) {
-    unsafe { sift_r3_meta_floor_get(&*meta, scope, &mut *out.cast()) };
+    unsafe { sift_r3_meta_floor_get(meta, scope, &mut *core::ptr::from_mut(out).cast()) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
-    meta: *mut sift_abi::handles::SiftMetaPageData,
-    dir: *const sift_abi::handles::SiftDirectoryData,
-    mine: *const SiftScopeStampsC,
+pub extern "C" fn sift_rs_scope_floor_lower_cb(
+    meta: &mut sift_abi::handles::SiftMetaPageData,
+    dir: &sift_abi::handles::SiftDirectoryData,
+    mr: &SiftScopeStampsC,
 ) {
     unsafe {
-        let segs = (*dir.cast::<crate::store::types::CSiftF1DirHeader>()).entries();
+        let segs = (*core::ptr::from_ref(dir).cast::<crate::store::types::CSiftF1DirHeader>()).entries();
         let entities = has_entities(segs);
-        let mr = &*mine;
         for s in 0..(mr.n as usize) {
-            let (next, _) = lowered(&*meta, entities, mr, s);
-            sift_r3_meta_floor_put(&mut *meta, s as c_int, &next);
+            let (next, _) = lowered(meta, entities, mr, s);
+            sift_r3_meta_floor_put(meta, s as c_int, &next);
         }
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
-    meta: *mut sift_abi::handles::SiftMetaPageData,
-    fs: *const SiftScopeStampsC,
-) {
+pub extern "C" fn sift_rs_scope_floor_put_cb(meta: &mut sift_abi::handles::SiftMetaPageData, fr: &SiftScopeStampsC) {
     sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let fr = &*fs;
-            for (s, (&count, stamps)) in fr.nj.iter().zip(&fr.stamp).take(fr.n as usize).enumerate() {
-                let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                for (dst, src) in next.iter_mut().zip(stamps).take(count as usize) {
-                    *dst = *src;
-                }
-                sift_r3_meta_floor_put(&mut *meta, s as c_int, &next);
+        for (s, (&count, stamps)) in fr.nj.iter().zip(&fr.stamp).take(fr.n as usize).enumerate() {
+            let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+            for (dst, src) in next.iter_mut().zip(stamps).take(count as usize) {
+                *dst = *src;
             }
+            sift_r3_meta_floor_put(meta, s as c_int, &next);
         }
     })
 }

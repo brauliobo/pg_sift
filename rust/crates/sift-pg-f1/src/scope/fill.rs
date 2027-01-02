@@ -394,25 +394,19 @@ pub fn sift_scope_fill_fk_leaf(st: &ScopeFillState, scope: c_int) -> c_int {
     st.maps[scope as usize].fk_leaf
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_hook_journals(f: *const SiftScopeFillHeadC, scope: c_int) -> c_int {
-    // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope` index.
+pub extern "C" fn sift_rs_scope_hook_journals(f: &SiftScopeFillHeadC, scope: c_int) -> c_int {
     unsafe {
         pg_global::result_out(0, |count| {
-            *count = ScopeFillState::borrow(&*f).scope_map(scope)?.njournals as i32;
+            *count = ScopeFillState::borrow(f).scope_map(scope)?.njournals as i32;
             Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_hook_stamp(
-    f: *const SiftScopeFillHeadC,
-    scope: c_int,
-    journal: c_int,
-) -> SiftConnStampC {
-    // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope`/`journal` indexes.
+pub extern "C" fn sift_rs_scope_hook_stamp(f: &SiftScopeFillHeadC, scope: c_int, journal: c_int) -> SiftConnStampC {
     unsafe {
         pg_global::result_out(SiftConnStampC::default(), |stamp| {
-            let map = ScopeFillState::borrow(&*f).scope_map(scope)?;
+            let map = ScopeFillState::borrow(f).scope_map(scope)?;
             *stamp = *map.stamp.get(journal as usize).ok_or_else(|| SiftError::invariant("unknown fill journal"))?;
             Ok(())
         })

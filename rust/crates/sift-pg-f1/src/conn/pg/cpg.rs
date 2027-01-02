@@ -391,10 +391,10 @@ pub(crate) fn conn_build_impl(heap: &HostRel, index: &HostRel) -> Result<(), Sif
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_conn_relation_oid(
+pub extern "C" fn sift_conn_relation_oid(
     index_table: u32,
-    schema: *const c_char,
-    name: *const c_char,
+    schema: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    name: sift_pg_base::pg::borrow::PgRef<'_, c_char>,
     lock: i32,
     missing_ok: bool,
 ) -> u32 {
@@ -403,8 +403,8 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
         pg_global::result(|| {
             out = conn_relation_oid_impl(
                 index_table,
-                (!schema.is_null()).then(|| CStr::from_ptr(schema)),
-                CStr::from_ptr(name),
+                schema.map(|s| CStr::from_ptr(s.as_ptr())),
+                CStr::from_ptr(name.as_ptr()),
                 lock,
                 missing_ok,
             )?;

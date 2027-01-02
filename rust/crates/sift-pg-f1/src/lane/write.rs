@@ -7,6 +7,7 @@ use crate::lane::ops::{
 use crate::store::dir_edit::{DirEdit, update_dir};
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use sift_abi::bytes::{PageBytes, u32_at};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 fn lock_active_read_dir(index: &sift_abi::HostRel) -> Result<Directory, SiftError> {
@@ -352,26 +353,22 @@ pub(crate) fn lane_link_rs(index: &sift_abi::HostRel, at: LaneGrow, fill: LaneFi
     }
 }
 /* ---- Direct C-ABI exports (via `pg_result`) ---- */
-pub unsafe extern "C" fn sift_lane_read_locked(index: *mut sift_abi::HostRel, blk: u32, mode: c_int) -> i32 {
+pub extern "C" fn sift_lane_read_locked(index: &sift_abi::HostRel, blk: u32, mode: c_int) -> i32 {
     unsafe {
-        pg_result_out(index, INVALID_BUFFER, |out| {
-            *out = lane_read_locked(&*index, blk, mode)?.into_buffer();
+        pg_result_out(index.as_ptr(), INVALID_BUFFER, |out| {
+            *out = lane_read_locked(index, blk, mode)?.into_buffer();
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_lane_read_header(
-    index: *mut sift_abi::HostRel,
-    e: *const CSiftSegEntry,
-    hdr: *mut CSiftWbufHeaderData,
-) {
-    unsafe {
-        let seg = *e;
-        *hdr = pg_result_out(index, CSiftWbufHeaderData::default(), |out| {
-            *out = lane_read_header_rs(&*index, &seg)?;
+pub extern "C" fn sift_lane_read_header(index: &sift_abi::HostRel, e: &CSiftSegEntry, hdr: &mut CSiftWbufHeaderData) {
+    let seg = *e;
+    *hdr = unsafe {
+        pg_result_out(index.as_ptr(), CSiftWbufHeaderData::default(), |out| {
+            *out = lane_read_header_rs(index, &seg)?;
             Ok(())
-        });
-    }
+        })
+    };
 }
 pub unsafe extern "C" fn sift_lane_alter_refuse(index: *mut sift_abi::HostRel, what: *const c_char) {
     unsafe {
@@ -405,22 +402,24 @@ pub unsafe extern "C" fn sift_lane_lock_tail(
         })
     }
 }
-pub unsafe extern "C" fn sift_lane_grow(
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn sift_lane_grow(
+    index: &sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: c_int,
     cur: i32,
     hdrsize: usize,
     limit: u32,
-    fill: *const c_void,
-    arg: *mut c_void,
-    crossed: *mut bool,
+    fill: Option<PgRef<'_, c_void>>,
+    arg: Option<PgRef<'_, c_void>>,
+    crossed: &mut bool,
 ) -> i32 {
+    let fill = fill.map_or(ptr::null(), |p| p.as_ptr().cast_const());
+    let arg = arg.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
-        pg_result_out(index, INVALID_BUFFER, |out| {
+        pg_result_out(index.as_ptr(), INVALID_BUFFER, |out| {
             let at = LaneGrow { generation, hdr_blk, lane, cur, hdrsize, limit };
-            (*out, *crossed) = lane_grow_rs(&*index, at, LaneFill { call: fill, arg })?;
+            (*out, *crossed) = lane_grow_rs(index, at, LaneFill { call: fill, arg })?;
             Ok(())
         })
     }

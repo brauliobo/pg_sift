@@ -16,7 +16,7 @@ use crate::leaf::pg;
 use crate::root::pg_callbacks::{f1_limit_get, mcxt_create, pg_error, rel_meta_info};
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -656,10 +656,11 @@ pub(crate) fn colb_btree_scan(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
-    unsafe {
-        super::par_build::run_worker(toc.cast::<sift_pg_sys::pg::shm_toc>().as_ref(), super::par_build::btree_worker)
-    }
+pub extern "C" fn sift_rs_f1a2_col_btree_worker(
+    _seg: Option<&sift_abi::handles::DsmSegment>,
+    toc: Option<&sift_pg_sys::pg::shm_toc>,
+) {
+    super::par_build::run_worker(toc, super::par_build::btree_worker)
 }
 pub(crate) use crate::build::btree_reuse::btree_old_pgclass_cb;
 pub(crate) use crate::build::pg::par_build::colb_btree_build_par;

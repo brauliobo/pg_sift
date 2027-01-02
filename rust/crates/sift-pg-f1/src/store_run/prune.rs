@@ -10,7 +10,7 @@ use crate::reader::sift_f1_idx_colsource;
 use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 fn int_leaf<'a>(s: &SiftF1SrcC<'a>, slot: c_int) -> Option<&'a SiftSrcLeafC> {
@@ -77,7 +77,9 @@ fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
                 && l.scale == 0
                 && (l.vtype == SCV_I32 || l.vtype == SCV_I64)
             {
-                sift_col_set_bound(&mut *sift_f1_idx_colsource(s.source().as_ptr().cast()), l.id, &*scan.bound.cast());
+                if let Some(src) = PgRef::from_raw(s.source().as_ptr().cast()) {
+                    sift_col_set_bound(&mut *sift_f1_idx_colsource(src), l.id, &*scan.bound.cast());
+                }
                 return;
             }
         }
@@ -87,8 +89,7 @@ pub(crate) fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &SiftF1Scan
     unsafe {
         let cx = sp.memory();
         let src = sp.reader_source()?;
-        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(src.as_ptr().cast())
-            .ok_or_else(|| SiftError::invariant("missing reader"))?;
+        let src_v = PgRef::from_raw(src.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing reader"))?;
         let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src_v))?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + scan.nprunes.max(0) as usize;
         let prune = cx.alloc_zeroed_slice::<SiftSrcPruneC>(cap)?;
@@ -143,8 +144,7 @@ pub(crate) fn f1_source_range_impl(
             )));
         }
         let src = sp.reader_source()?;
-        let src_v = sift_pg_base::pg::borrow::PgRef::from_raw(src.as_ptr().cast())
-            .ok_or_else(|| SiftError::invariant("missing reader"))?;
+        let src_v = PgRef::from_raw(src.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing reader"))?;
         let nsb = sift_pg_base::pg::pg_try_call(|| (sp.reader().ops().nsb)(src_v))?;
         rd_begin_try(sp.reader(), src, range.sb_lo, range.sb_hi.min(nsb), sp.pruning())
     }

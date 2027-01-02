@@ -33,6 +33,7 @@ pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+pub(crate) use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::build_scan::{BuildRows, BuildScan};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
@@ -290,14 +291,16 @@ pub(crate) fn colb_scan_report(index: &HostRel, acc: &sift_abi::handles::ColScan
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a1_cb(
+pub extern "C" fn sift_rs_f1a1_cb(
     id: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    c: *mut c_void,
-    d: *mut c_void,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
+    c: Option<PgRef<'_, c_void>>,
+    d: Option<PgRef<'_, c_void>>,
     u: u64,
 ) -> u64 {
+    let raw = |p: Option<PgRef<'_, c_void>>| p.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let (a, b, c, d) = (raw(a), raw(b), raw(c), raw(d));
     unsafe {
         match id {
             0 => sift_rs_gbuf_oldest(),
@@ -316,16 +319,21 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
+pub extern "C" fn sift_rs_f1a1_cb_try(
     id: u32,
-    a: *mut c_void,
-    b: *mut c_void,
-    _c: *mut c_void,
-    _d: *mut c_void,
+    a: Option<PgRef<'_, c_void>>,
+    b: Option<PgRef<'_, c_void>>,
+    _c: Option<PgRef<'_, c_void>>,
+    _d: Option<PgRef<'_, c_void>>,
     _u: u64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
+    out: Option<&mut u64>,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let (a, b, out) = (
+        a.map_or(ptr::null_mut(), PgRef::as_ptr),
+        b.map_or(ptr::null_mut(), PgRef::as_ptr),
+        out.map_or(ptr::null_mut(), ptr::from_mut),
+    );
     unsafe {
         let res = (|| -> Result<u64, SiftError> {
             match id {
@@ -378,7 +386,7 @@ pub extern "C" fn sift_col_ambuildempty(index: &HostRel) {
     unsafe { pg_global::result(|| sift_r3_bld_init_meta(index, true)) };
 }
 pub extern "C" fn sift_scope_refuse(
-    what: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    what: Option<PgRef<'_, c_char>>,
     limit: f64,
     entries: u64,
     rows: u64,

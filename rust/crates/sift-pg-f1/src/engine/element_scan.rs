@@ -23,6 +23,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::agg::CSiftAggVexpr;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
 use sift_pg_base::guard::opt_slice;
@@ -110,7 +111,8 @@ impl ElementScan {
     pub fn next(&mut self) -> Result<Option<ElementBatch<'_>>, SiftError> {
         // SAFETY: `base` is the open source of this scan.
         let more = host_out(false, |more, err| unsafe {
-            sift_rs_f1_next(self.base.as_ptr().cast(), &mut self.batch, more, err)
+            let base = PgRef::from_non_null(self.base.cast());
+            sift_rs_f1_next(base, &mut self.batch, &mut *more, &mut *err)
         })?;
         if !more {
             return Ok(None);

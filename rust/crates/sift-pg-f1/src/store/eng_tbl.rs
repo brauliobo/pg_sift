@@ -7,6 +7,7 @@ use crate::store::eng::{
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn, StoreLock};
 use core::ffi::c_void;
 use sift_abi::handles::{SiftCardStatsView, SiftKeyRange, SiftTblRel, SiftTidBridge};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
@@ -80,7 +81,7 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
     }
 }
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
-pub extern "C" fn sift_f1_idx_preagg(index: &sift_abi::HostRel, pa: sift_pg_base::pg::borrow::PgRef<'_, c_void>) {
+pub extern "C" fn sift_f1_idx_preagg(index: &sift_abi::HostRel, pa: PgRef<'_, c_void>) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
             let spec = crate::engine::pg::pagg_rc::index_preagg(index)?;
@@ -192,7 +193,7 @@ pub extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
 }
 pub extern "C" fn sift_col_key_range(
     index: &sift_abi::HostRel,
-    preds: Option<sift_pg_base::pg::borrow::PgRef<'_, u8>>,
+    preds: Option<PgRef<'_, u8>>,
     npreds: c_int,
     out: Option<&mut SiftKeyRange>,
 ) -> bool {
@@ -235,7 +236,7 @@ pub(crate) fn sift_f1_src_bridge_begin<'a>(
     let hot = if bridge.is_some() && s.r#in.is_table {
         unsafe {
             let a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap).try_run()?;
-            sift_pg_base::pg::borrow::PgRef::from_raw(a.p1.cast())
+            PgRef::from_raw(a.p1.cast())
         }
     } else {
         None

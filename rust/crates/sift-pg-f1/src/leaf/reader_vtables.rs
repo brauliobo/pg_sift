@@ -307,65 +307,64 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_b3_par_plan(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    _router: *const c_void,
-    out: *mut SiftParPlanC,
+pub(crate) extern "C" fn sift_b3_par_plan(
+    scan: PgRef<'_, sift_abi::handles::SiftAggScan>,
+    _router: Option<PgRef<'_, c_void>>,
+    out: &mut SiftParPlanC,
 ) {
-    // SAFETY: caller passes valid scan and plan out pointer.
-    unsafe { pg_global::result(|| sift_rs_f1_par_plan_cb(&*scan.cast(), &mut *out.cast())) };
+    unsafe { pg_global::result(|| sift_rs_f1_par_plan_cb(&*scan.as_ptr().cast(), &mut *ptr::from_mut(out).cast())) };
 }
-pub(crate) unsafe extern "C" fn sift_b3_par_zones(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    plan: *const SiftParPlanC,
+pub(crate) extern "C" fn sift_b3_par_zones(
+    scan: PgRef<'_, sift_abi::handles::SiftAggScan>,
+    plan: &SiftParPlanC,
     attno: i16,
-    out: *mut SiftUnitZoneC,
+    out: Option<PgRef<'_, SiftUnitZoneC>>,
 ) -> bool {
-    // SAFETY: caller passes valid scan, plan, and out pointers.
     unsafe {
         pg_global::result_out(false, |ok| {
-            let plan = &*plan;
             let ngran = if plan.nrefs > 0 {
                 (*plan.refs.cast::<sift_pg_agg_exec::abi::par::CSiftParPartHdr>()).ngranules
             } else {
                 0
             };
             *ok = sift_rs_f1_par_zones(
-                &*scan.cast(),
+                &*scan.as_ptr().cast(),
                 plan,
                 attno,
-                sift_pg_base::guard::opt_slice_mut(out.cast(), ngran as usize),
+                sift_pg_base::guard::opt_slice_mut(out.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), ngran as usize),
             )?;
             Ok(())
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
-    heap: *mut HostRel,
-    indexqual: *mut c_void,
-    _jsonqual: *mut c_void,
-    cx: *mut HostMemCtx,
+pub(crate) extern "C" fn sift_b3_zone_compile(
+    heap: &HostRel,
+    indexqual: Option<PgRef<'_, c_void>>,
+    _jsonqual: Option<PgRef<'_, c_void>>,
+    cx: &HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: caller passes valid heap, qual, and memory context pointers.
     unsafe {
-        pg_result_out(heap, ptr::null_mut(), |out| {
-            *out = pg::parallel_open(cx.cast(), heap, indexqual.cast())?.cast();
+        pg_result_out(heap.as_ptr(), ptr::null_mut(), |out| {
+            *out = pg::parallel_open(
+                cx.as_ptr().cast(),
+                heap.as_ptr(),
+                indexqual.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+            )?
+            .cast();
             Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_b3_f1_granules(base: *mut SiftAggSource, out: *mut SiftAggGranCountsC) {
-    // SAFETY: caller passes valid source and counts pointers.
-    unsafe { pg_global::result(|| sift_rs_f1_granules(&*base.cast(), &mut *out)) };
+pub extern "C" fn sift_b3_f1_granules(base: PgRef<'_, SiftAggSource>, out: &mut SiftAggGranCountsC) {
+    unsafe { pg_global::result(|| sift_rs_f1_granules(&*base.as_ptr().cast(), out)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
-    // SAFETY: caller passes valid source pointer.
+pub extern "C" fn sift_b3_f1_close(base: Option<PgRef<'_, SiftAggSource>>) {
     unsafe {
         pg_global::result(|| {
             sift_rs_f1_close(
-                sift_pg_base::pg::PgBox::from_raw(base.cast())
+                sift_pg_base::pg::PgBox::from_raw(base.map_or(ptr::null_mut(), PgRef::as_ptr).cast())
                     .ok_or_else(|| sift_host::SiftError::invariant("a closing Format 1 scan has a source"))?,
             )
         })

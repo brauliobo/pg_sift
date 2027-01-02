@@ -332,50 +332,50 @@ pub(crate) fn f1_source_open_impl<'a>(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_source_open(
-    parent: *mut HostMemCtx,
-    snap: *mut sift_abi::HostSnap,
-    in_ptr: *const sift_abi::handles::SiftAggInput,
-    quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
-    scan: *const SiftF1ScanC,
-    out: *mut *mut sift_abi::handles::SiftAggSource,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_f1_source_open(
+    parent: &HostMemCtx,
+    snap: Option<&sift_abi::HostSnap>,
+    in_ptr: &sift_abi::handles::SiftAggInput,
+    quals: Option<&sift_pg_agg_exec::abi::agg::CSiftAggVexpr>,
+    scan: Option<&SiftF1ScanC>,
+    out: &mut *mut sift_abi::handles::SiftAggSource,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let s = unsafe {
-            f1_source_open_impl(
-                McxtRef::from_raw(parent),
-                snap.as_ref(),
-                &*in_ptr.cast(),
-                quals.as_ref(),
-                scan.as_ref(),
-            )?
-        };
-        unsafe { *out = s.into_raw().cast() };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let s = f1_source_open_impl(
+                McxtRef::from_raw(parent.as_ptr()),
+                snap,
+                &*ptr::from_ref(in_ptr).cast(),
+                quals,
+                scan,
+            )?;
+            *out = s.into_raw().cast();
+            Ok(())
+        })
+    }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_open(
-    estate: *const sift_abi::PgExecutorState,
-    in_ptr: *const sift_abi::handles::SiftAggInput,
-    quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
+pub extern "C" fn sift_rs_f1_open(
+    estate: &sift_abi::PgExecutorState,
+    in_ptr: &sift_abi::handles::SiftAggInput,
+    quals: Option<&sift_pg_agg_exec::abi::agg::CSiftAggVexpr>,
     sorted: bool,
-    out: *mut *mut sift_abi::handles::SiftAggSource,
-    err: *mut SiftErrBuf,
+    out: &mut *mut sift_abi::handles::SiftAggSource,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             if sorted {
-                let indexoid = (*(in_ptr as *const SiftAggInputC)).indexoid;
+                let indexoid = (*ptr::from_ref(in_ptr).cast::<SiftAggInputC>()).indexoid;
                 return Err(invariant_err(format!(
                     "Format 1 sorts nothing: a sorted source of relation {indexoid} was asked for"
                 )));
             }
-            let cx = sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
-            let snap = sift_pg_base::sys::pg_estate_snapshot(estate.cast()).cast::<sift_abi::HostSnap>();
-            let s = f1_source_open_impl(McxtRef::from_raw(cx), snap.as_ref(), &*in_ptr.cast(), quals.as_ref(), None)?;
+            let cx = sift_pg_base::sys::pg_estate_query_cxt(estate.as_ptr().cast()).cast();
+            let snap = sift_pg_base::sys::pg_estate_snapshot(estate.as_ptr().cast()).cast::<sift_abi::HostSnap>();
+            let s =
+                f1_source_open_impl(McxtRef::from_raw(cx), snap.as_ref(), &*ptr::from_ref(in_ptr).cast(), quals, None)?;
             *out = s.into_raw().cast();
             Ok(())
         };

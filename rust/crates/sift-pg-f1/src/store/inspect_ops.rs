@@ -13,6 +13,7 @@ use core::ffi::{CStr, c_void};
 use core::mem::MaybeUninit;
 use sift_abi::HostRel;
 use sift_f1_store::abi_bm_abi_types::SiftMemTrackerC;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, SiftError> {
@@ -157,14 +158,16 @@ pub(crate) fn status_put(row: &mut StoreStatusRow, col: usize, d: u64) {
 }
 /* ---- Unified C -> Rust callbacks for `core_f1_pg.c` ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_pg_cb(
+pub extern "C" fn sift_rs_f1_pg_cb(
     id: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
+    p0: Option<PgRef<'_, c_void>>,
+    p1: Option<PgRef<'_, c_void>>,
+    p2: Option<PgRef<'_, c_void>>,
     _i0: i64,
     b0: bool,
 ) -> i64 {
+    let raw = |p: Option<PgRef<'_, c_void>>| p.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let (p0, p1, p2) = (raw(p0), raw(p1), raw(p2));
     if id < 4 {
         unsafe { crate::store::space_steps::space_step_cb_dispatch(&*p0.cast(), &*p1.cast(), &mut *p2.cast()) };
         return 0;

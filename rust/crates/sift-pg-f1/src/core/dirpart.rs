@@ -34,8 +34,8 @@ impl SiftDirPartsC {
 sift_pg_base::pg_backend_local! {
     static CUR_PARTS: Cell<*mut SiftDirPartsC> = const { Cell::new(ptr::null_mut()) };
 }
-pub unsafe extern "C" fn sift_rs_dirpart_set_cur(e: *mut SiftDirPartsC) {
-    CUR_PARTS.with(|c| c.set(e));
+pub extern "C" fn sift_rs_dirpart_set_cur(e: Option<&mut SiftDirPartsC>) {
+    CUR_PARTS.with(|c| c.set(e.map_or(ptr::null_mut(), core::ptr::from_mut)));
 }
 fn part_add(e: &mut SiftDirPartsC, generation: u64, lineage: u64, lo: Option<&[u8; SIFT_BOUND_BYTES]>) {
     unsafe {
@@ -233,9 +233,9 @@ pub(crate) fn sift_rs_dirpart_arrange(
         Ok(parts)
     }
 }
-pub unsafe extern "C" fn sift_dirpart_leave(e: *mut SiftDirPartsC) {
+pub extern "C" fn sift_dirpart_leave(e: Option<&mut SiftDirPartsC>) {
     unsafe {
-        if let Some(er) = e.as_ref()
+        if let Some(er) = e
             && !er.of.is_null()
         {
             host_free(er.of);

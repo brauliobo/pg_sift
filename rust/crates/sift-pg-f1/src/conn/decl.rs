@@ -143,6 +143,9 @@ pub fn sift_conn_parse(text: &CStr) -> Result<&mut SiftConnSpecsC, &CStr> {
     }
 }
 pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
+    if all.is_null() {
+        return;
+    }
     unsafe {
         let ar = &*all;
         for i in 0..(ar.n as usize) {

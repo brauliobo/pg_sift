@@ -246,7 +246,7 @@ impl DirPartsSnap {
 pub(crate) fn dir_parts_srf_rs(fcinfo: &HostCallInfo, index: &HostRel) -> CtResult<DirPartsSnap> {
     let snap = Directory::read(index)?;
     let (mut segs, mut parts) = (ptr::null_mut(), ptr::null_mut());
-    let np = unsafe { sift_dir_parts_read(index.as_ptr(), snap.header(), &mut segs, &mut parts) };
+    let np = sift_dir_parts_read(index, snap.header(), &mut segs, &mut parts);
     srf_init(fcinfo)?;
     if np == 0 {
         segs = ptr::null_mut();

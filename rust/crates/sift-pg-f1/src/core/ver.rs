@@ -1,23 +1,31 @@
 use crate::table::host_helpers::si_append;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::ver_xstamp::{cver_decode, cver_encode};
-pub unsafe extern "C" fn sift_rs_cver_encode(
-    v: *const u32,
+pub extern "C" fn sift_rs_cver_encode(
+    v: Option<&u32>,
     n: u32,
-    out: *mut sift_abi::ffi::CStringInfoData,
-    err: *mut SiftErrBuf,
+    out: &mut sift_abi::ffi::CStringInfoData,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || si_append(out.cast(), &sift_cver_encode(crate::guard::opt_slice(v, n as usize))))
+        let v = v.map_or(core::ptr::null(), core::ptr::from_ref);
+        crate::guard::run_ffi(err, || {
+            si_append(core::ptr::from_mut(out).cast(), &sift_cver_encode(crate::guard::opt_slice(v, n as usize)))
+        })
     }
 }
 pub fn sift_cver_encode(vals: &[u32]) -> Vec<u8> {
     if vals.is_empty() { Vec::new() } else { cver_encode(vals) }
 }
-pub unsafe extern "C" fn sift_cver_decode(p: *const u8, len: usize, n: u32, out: *mut u32) -> bool {
-    if p.is_null() || out.is_null() || len < 5 || n == 0 {
+pub extern "C" fn sift_cver_decode(p: Option<&u8>, len: usize, n: u32, out: Option<&mut u32>) -> bool {
+    let (Some(p), Some(out)) = (p, out) else {
+        return false;
+    };
+    if len < 5 || n == 0 {
         return false;
     }
-    let (raw, dst) = unsafe { (crate::guard::opt_slice(p, len), crate::guard::opt_slice_mut(out, n as usize)) };
+    let (raw, dst) = unsafe {
+        (crate::guard::opt_slice(core::ptr::from_ref(p), len), crate::guard::opt_slice_mut(core::ptr::from_mut(out), n as usize))
+    };
     cver_decode(raw, dst)
 }

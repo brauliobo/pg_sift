@@ -2,7 +2,6 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_VERS, SIFT_SEC_DOCMAP, SIFT_SEG_VERS, VERS_MAGIC, VU_FROZEN, VU_VEC, VersHeaderC, VersUnitC,
 };
 use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::core::ver::sift_cver_decode;
 use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::seg::dict::{borrow_lookup, plain_dict};
 use crate::seg::dict_exports::{DictPeekResult, dict_peek_or_look};
@@ -106,18 +105,13 @@ pub(crate) fn version_unit(seg: Segment<'_>, u: u32, xmin: &mut [u32], cmin: &mu
             let total = (vu.xlen as usize) + (vu.clen as usize);
             let mut buf = vec![0u8; total];
             seg.read(seg.state().vblob_at.get() + vu.off, &mut buf)?;
-            // SAFETY: `buf` holds `vu.xlen + vu.clen` bytes, and `xmin`/`cmin` have room for `n` rows.
-            let (ok_x, ok_c) = unsafe {
-                (
-                    sift_cver_decode(buf.as_ptr(), vu.xlen as usize, sbref.nrows, xmin.as_mut_ptr()),
-                    sift_cver_decode(
-                        buf.as_ptr().add(vu.xlen as usize),
-                        vu.clen as usize,
-                        sbref.nrows,
-                        cmin.as_mut_ptr(),
-                    ),
-                )
-            };
+            let (ok_x, ok_c) = (
+                sift_f1_store::ver_xstamp::cver_decode(&buf[..vu.xlen as usize], &mut xmin[..sbref.nrows as usize]),
+                sift_f1_store::ver_xstamp::cver_decode(
+                    &buf[vu.xlen as usize..total],
+                    &mut cmin[..sbref.nrows as usize],
+                ),
+            );
             if !ok_x || !ok_c {
                 return Err(seg_corrupt(format!(
                     "The versions of unit {} (SB {}) do not decode as {} rows.",

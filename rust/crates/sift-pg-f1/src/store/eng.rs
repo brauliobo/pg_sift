@@ -111,11 +111,11 @@ pub fn sift_xstamp_make(w: &mut CSiftXWait) -> SiftXStampC {
                     w.xid[kept] = x;
                     kept += 1;
                 }
-                _ => return sift_xstamp_pack(0, ptr::null(), 0),
+                _ => return sift_xstamp_pack(0, None, 0),
             }
         }
         w.n = kept as c_int;
-        sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int)
+        sift_xstamp_pack(w.top, w.xid.first(), kept as c_int)
     }
 }
 pub fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
@@ -145,7 +145,7 @@ pub fn sift_xstamp_inputs(in_segs: &[CSiftSegEntry]) -> SiftXStampC {
     let mut all = SiftXStampC { next: 0, base: 0, open: 0 };
     for (i, ent) in in_segs.iter().enumerate() {
         let mut s = seg_xstamp_of(ent);
-        if !(sift_xstamp_settle(&mut s)) || (i > 0 && !(unsafe { sift_xstamp_union(&mut all, &s) })) {
+        if !(sift_xstamp_settle(&mut s)) || (i > 0 && !sift_xstamp_union(Some(&mut all), Some(&s))) {
             return SiftXStampC { next: 0, base: 0, open: 0 };
         }
         if i == 0 {
@@ -201,25 +201,23 @@ impl EditParts {
 }
 impl Drop for EditParts {
     fn drop(&mut self) {
-        // SAFETY: this edit owns the table initialized by open and extended by the host callback.
-        unsafe { sift_dirpart_leave(&mut self.0) };
+        sift_dirpart_leave(Some(&mut self.0));
     }
 }
-pub unsafe extern "C" fn sift_dir_parts_read(
-    index: *mut sift_abi::HostRel,
-    snap: *const CSiftDirSnapshot,
-    segs: *mut *mut CSiftSegEntry,
-    parts: *mut *mut CSiftDirPart,
+pub extern "C" fn sift_dir_parts_read(
+    index: &sift_abi::HostRel,
+    s: &CSiftDirSnapshot,
+    segs: &mut *mut CSiftSegEntry,
+    parts: &mut *mut CSiftDirPart,
 ) -> c_int {
     unsafe {
         *parts = ptr::null_mut();
-        let s = &*snap;
         if s.nchain == 0 {
             *segs = s.segs_ptr().cast_mut();
             return 0;
         }
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
-            let read = read_directory_chain(&*index, *s.chain, u64::from(s.version), None)?;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |n| {
+            let read = read_directory_chain(index, *s.chain, u64::from(s.version), None)?;
             let memory = McxtRef::from_raw(ptr::null_mut());
             *segs = memory.alloc_slice(&read.segs)?.as_mut_ptr();
             let entries = crate::dml::store_ks::sift_rs_f1_dirchain_parts(&read.leaves);
@@ -239,8 +237,8 @@ fn cseg_zone_rs(seg: Segment<'_>, col: i32, u: u32) -> Result<CSiftCZone, sift_h
     unsafe { a.try_call()? };
     Ok(z)
 }
-pub unsafe extern "C" fn sift_colk_segment_bound(seg: *mut SiftColSegment, last: bool, out: *mut SiftBound) -> bool {
-    let reader = segment(unsafe { &*seg });
+pub extern "C" fn sift_colk_segment_bound(seg: &SiftColSegment, last: bool, out: &mut SiftBound) -> bool {
+    let reader = segment(seg);
     let (schema, nsb, ncut) = (reader.schema(), reader.nsb, reader.ncut);
     let cut = &reader.cut[..ncut as usize];
     unsafe {
@@ -262,7 +260,7 @@ pub unsafe extern "C" fn sift_colk_segment_bound(seg: *mut SiftColSegment, last:
                 }
                 let u = if last { nsb - 1 - i } else { i };
                 if let Err(e) =
-                    pg_leaf!(StoreCatalog; n0: 2, p0: seg, p1: want.as_ptr().cast_mut(), p2: b, n1: u).try_call()
+                    pg_leaf!(StoreCatalog; n0: 2, p0: ptr::from_ref(seg).cast_mut(), p1: want.as_ptr().cast_mut(), p2: b, n1: u).try_call()
                 {
                     res = Err(e);
                     break;
@@ -271,7 +269,7 @@ pub unsafe extern "C" fn sift_colk_segment_bound(seg: *mut SiftColSegment, last:
                     &ctx,
                     b.as_ref(),
                     last,
-                    out.cast::<crate::core::order_bound::SiftBoundC>().as_mut(),
+                    ptr::from_mut(out).cast::<crate::core::order_bound::SiftBoundC>().as_mut(),
                 );
             }
             MemoryContextDelete(cx.cast());

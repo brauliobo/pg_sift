@@ -26,6 +26,7 @@ use crate::store_run::sel::sift_srcsel_rows_left;
 use crate::table::col::dict::SiftColValueC;
 use sift_abi::bits::mask_words;
 use sift_abi::ffi::CItemPointerData;
+use sift_pg_base::pg::borrow::PgRef;
 
 use crate::dml::c_prims::ChildCtx;
 use crate::table::common::{TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_val, tbl_pg_void};
@@ -132,7 +133,7 @@ pub(super) fn current<'s, 'a>(
 pub(crate) extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSrcLayoutC {
     unsafe { tbl_pg_val(rel.as_ptr(), || table_layout(rel).map(|lay| lay.as_ptr())) }
 }
-pub(crate) fn table_layout(rel: &HostRel) -> Result<sift_pg_base::pg::borrow::PgRef<'_, SiftSrcLayoutC>, SiftError> {
+pub(crate) fn table_layout(rel: &HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
         let st = tbl_rel(rel)?;
         let l = layout_of_rs(rel, st)?;
@@ -212,7 +213,7 @@ pub(crate) fn table_layout(rel: &HostRel) -> Result<sift_pg_base::pg::borrow::Pg
                 opt_slice_mut(nm_dst, nm.len()).copy_from_slice(nm);
             }
         }
-        sift_pg_base::pg::borrow::PgRef::from_raw(lay).ok_or_else(|| SiftError::invariant("missing table layout"))
+        PgRef::from_raw(lay).ok_or_else(|| SiftError::invariant("missing table layout"))
     }
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_open(
@@ -220,18 +221,13 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_open(
     _index: Option<&HostRel>,
     snapshot: Option<&HostSnap>,
     mcxt: &HostMemCtx,
-    view: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    view: Option<PgRef<'_, c_void>>,
 ) -> *mut c_void {
     unsafe {
         tbl_pg_val(heap.as_ptr(), || {
             let snap = snapshot.ok_or_else(|| SiftError::invariant("missing snapshot"))?;
-            open_reader(
-                heap,
-                snap,
-                mcxt,
-                view.and_then(|v| sift_pg_base::pg::borrow::PgRef::from_raw(v.as_ptr().cast())),
-            )
-            .map(|p| core::ptr::from_mut(p).cast())
+            open_reader(heap, snap, mcxt, view.and_then(|v| PgRef::from_raw(v.as_ptr().cast())))
+                .map(|p| core::ptr::from_mut(p).cast())
         })
     }
 }
@@ -239,7 +235,7 @@ pub(crate) fn open_reader<'a>(
     heap: &'a HostRel,
     snapshot: &'a HostSnap,
     mcxt: &'a HostMemCtx,
-    view: Option<sift_pg_base::pg::borrow::PgRef<'_, TblViewHdr>>,
+    view: Option<PgRef<'_, TblViewHdr>>,
 ) -> Result<&'a mut Reader<'a>, SiftError> {
     // SAFETY: caller passes an open table, live snapshot, memory context, and optional view buffer.
     unsafe {
@@ -429,15 +425,12 @@ pub(crate) fn open_reader<'a>(
         open_res
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_view_size(t: sift_pg_base::pg::borrow::PgRef<'_, c_void>) -> usize {
+pub(crate) extern "C" fn sift_rs_f1_rdr_view_size(t: PgRef<'_, c_void>) -> usize {
     let t = unsafe { &mut *t.as_ptr().cast::<Reader<'_>>() };
     let dlen = dir_bytes_rs(t.dir);
     maxalign(size_of::<TblViewHdr>() + dlen) + size_of_val(t.visibility.pages.get_mut().wbuf.as_slice())
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_view_export(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    buf: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-) {
+pub(crate) extern "C" fn sift_rs_f1_rdr_view_export(t: PgRef<'_, c_void>, buf: PgRef<'_, c_void>) {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
 
@@ -454,7 +447,7 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_view_export(
         }
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_close(t: sift_pg_base::pg::borrow::PgRef<'_, c_void>) {
+pub(crate) extern "C" fn sift_rs_f1_rdr_close(t: PgRef<'_, c_void>) {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
 
@@ -469,10 +462,7 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_close(t: sift_pg_base::pg::borrow::PgRef
         });
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_pruned(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    out_c: &mut SiftAggGranCountsC,
-) {
+pub(crate) extern "C" fn sift_rs_f1_rdr_pruned(t: PgRef<'_, c_void>, out_c: &mut SiftAggGranCountsC) {
     unsafe {
         let t = &*t.as_ptr().cast::<Reader<'_>>();
 
@@ -482,13 +472,11 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_pruned(
         out_c.pruned_zone += t.sel.units_skipped as u64;
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_source_layout(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-) -> *const SiftSrcLayoutC {
+pub(crate) extern "C" fn sift_rs_f1_rdr_source_layout(t: PgRef<'_, c_void>) -> *const SiftSrcLayoutC {
     let t = unsafe { &*t.as_ptr().cast::<Reader<'_>>() };
     t.lay
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_nsb(t: sift_pg_base::pg::borrow::PgRef<'_, c_void>) -> u32 {
+pub(crate) extern "C" fn sift_rs_f1_rdr_nsb(t: PgRef<'_, c_void>) -> u32 {
     unsafe {
         let t = &*t.as_ptr().cast::<Reader<'_>>();
 
@@ -548,10 +536,10 @@ fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_begin(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    t: PgRef<'_, c_void>,
     sb_lo: u32,
     sb_hi: u32,
-    prune: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftSrcPruneC>>,
+    prune: Option<PgRef<'_, SiftSrcPruneC>>,
     nprune: c_int,
 ) {
     unsafe {
@@ -581,10 +569,7 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_begin(
         });
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_next(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    unit: &mut SiftSrcUnitC,
-) -> bool {
+pub(crate) extern "C" fn sift_rs_f1_rdr_next(t: PgRef<'_, c_void>, unit: &mut SiftSrcUnitC) -> bool {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
         tbl_pg_val(ptr::null_mut(), || {
@@ -618,26 +603,23 @@ fn next_unit(t: &mut Reader<'_>) -> Result<Option<SiftSrcUnitC>, SiftError> {
         return Ok(Some(SiftSrcUnitC { sb: best.unit.sb, nrow: nrow as c_int, nsu: best.unit.nsu }));
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_select(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    keep: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
-) {
+pub(crate) extern "C" fn sift_rs_f1_rdr_select(t: PgRef<'_, c_void>, keep: Option<PgRef<'_, c_void>>) {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
         t.sel.set_keep(keep.and_then(|p| p.as_ptr().cast::<sift_pg_base::abi::engine::SiftFilter>().as_ref()))
     };
 }
 pub(crate) extern "C" fn sift_f1_tbl_dict_match(
-    reader: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    reader: PgRef<'_, c_void>,
     _unit: &SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
     c: &SiftColValueC,
-    lut: Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
+    lut: Option<PgRef<'_, u64>>,
 ) -> bool {
     unsafe {
         let reader = &*reader.as_ptr().cast::<Reader<'_>>();
-        let lut = lut.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        let lut = lut.map_or(ptr::null_mut(), PgRef::as_ptr);
 
         tbl_pg_val(ptr::null_mut(), || {
             let Some((p, col)) = reader.active_column(leaf)? else {
@@ -649,23 +631,23 @@ pub(crate) extern "C" fn sift_f1_tbl_dict_match(
         })
     }
 }
+fn unit_bits<'a>(bits: Option<PgRef<'a, u64>>, unit: &SiftSrcUnitC) -> &'a mut [u64] {
+    unsafe { opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr), mask_words(unit.nrow as usize)) }
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn sift_f1_tbl_filter_text(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    t: PgRef<'_, c_void>,
     unit: &SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
     c: &SiftColValueC,
     negate: bool,
-    bits: Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
+    bits: Option<PgRef<'_, u64>>,
     left: &mut bool,
 ) -> bool {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        let bits = opt_slice_mut(
-            bits.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-            mask_words(unit.nrow as usize),
-        );
+        let bits = unit_bits(bits, unit);
         tbl_pg_val(ptr::null_mut(), || {
             let p = current(&mut t.parts, t.last)?;
             let col = p.col[leaf as usize];
@@ -687,53 +669,39 @@ pub(crate) extern "C" fn sift_f1_tbl_filter_text(
         })
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_live(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    unit: &SiftSrcUnitC,
-    bits: Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
-) {
+pub(crate) extern "C" fn sift_rs_f1_rdr_live(t: PgRef<'_, c_void>, unit: &SiftSrcUnitC, bits: Option<PgRef<'_, u64>>) {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
         let words = mask_words((unit.nrow as u32) as usize);
-        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast(), words);
+        let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), PgRef::as_ptr).cast(), words);
         tbl_pg_void(ptr::null_mut(), || {
             let part = current(&mut t.parts, t.last)?;
             crate::dml::stor_direct::srcsel_live(&mut t.sel, &mut part.unit, bits)
         });
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_vet(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    unit: &SiftSrcUnitC,
-    bits: Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
-) {
+pub(crate) extern "C" fn sift_rs_f1_rdr_vet(t: PgRef<'_, c_void>, unit: &SiftSrcUnitC, bits: Option<PgRef<'_, u64>>) {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
-        let bits = opt_slice_mut(
-            bits.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
-            mask_words(unit.nrow as usize),
-        );
+        let bits = unit_bits(bits, unit);
         tbl_pg_void(ptr::null_mut(), || {
             let part = current(&mut t.parts, t.last)?;
             crate::dml::stor_direct::srcsel_vet(&mut t.sel, &mut part.unit, bits)
         });
     }
 }
-pub(crate) extern "C" fn sift_rs_f1_rdr_vet_needed(
-    reader: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    _unit: &SiftSrcUnitC,
-) -> bool {
+pub(crate) extern "C" fn sift_rs_f1_rdr_vet_needed(reader: PgRef<'_, c_void>, _unit: &SiftSrcUnitC) -> bool {
     unsafe {
         let reader = &*reader.as_ptr().cast::<Reader<'_>>();
         tbl_pg_val(ptr::null_mut(), || crate::dml::stor_direct::srcsel_vet_needed(&reader.active()?.unit))
     }
 }
 pub(crate) extern "C" fn sift_rs_f1_rdr_tids(
-    t: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    t: PgRef<'_, c_void>,
     _unit: &SiftSrcUnitC,
-    rows: Option<sift_pg_base::pg::borrow::PgRef<'_, u32>>,
+    rows: Option<PgRef<'_, u32>>,
     n: c_int,
-    tids: Option<sift_pg_base::pg::borrow::PgRef<'_, CItemPointerData>>,
+    tids: Option<PgRef<'_, CItemPointerData>>,
 ) {
     unsafe {
         let t = &mut *t.as_ptr().cast::<Reader<'_>>();
@@ -744,7 +712,7 @@ pub(crate) extern "C" fn sift_rs_f1_rdr_tids(
                 &p.unit,
                 &t.sel,
                 opt_slice(rows.map_or(ptr::null(), |p| p.as_ptr().cast_const()), n),
-                opt_slice_mut(tids.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr), n),
+                opt_slice_mut(tids.map_or(ptr::null_mut(), PgRef::as_ptr), n),
             )
         });
     }

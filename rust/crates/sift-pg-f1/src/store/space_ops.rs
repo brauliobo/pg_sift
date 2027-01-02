@@ -18,8 +18,8 @@ use sift_host::SiftError;
 pub extern "C" fn sift_maint_standby_streams() -> bool {
     sift_f1s_standby_streams()
 }
-pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut HostRel) -> bool {
-    sift_f1s_rel_file_is_new(unsafe { &*rel })
+pub extern "C" fn sift_maint_file_is_new(rel: &HostRel) -> bool {
+    sift_f1s_rel_file_is_new(rel)
 }
 pub fn sift_maint_cut_nowait(on: bool) {
     CUT_NOWAIT.with(|c| c.set(on));

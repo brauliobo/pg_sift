@@ -54,15 +54,10 @@ pub fn sift_lane_seal_ex(
 ) -> Result<CSiftSegEntry, SiftError> {
     f1lt_seal_open_rs(index, hdrsize, format, flags, SealRule::When { force, limit, has_records })
 }
-pub unsafe extern "C" fn sift_lane_rotate(
-    index: *mut sift_abi::HostRel,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-) -> u64 {
+pub extern "C" fn sift_lane_rotate(index: &sift_abi::HostRel, hdrsize: usize, format: u16, flags: u16) -> u64 {
     unsafe {
-        pg_result_out(index, 0u64, |generation| {
-            *generation = sift_lane_rotate_ex(&*index, hdrsize, format, flags)?.generation;
+        pg_result_out(index.as_ptr(), 0u64, |generation| {
+            *generation = sift_lane_rotate_ex(index, hdrsize, format, flags)?.generation;
             Ok(())
         })
     }
@@ -88,14 +83,10 @@ pub fn sift_lane_refresh(
     f1lt_lane_refresh_rs(index, hash, what, hdrsize, format, flags, make_room, &mut open)?;
     Ok(open)
 }
-pub unsafe extern "C" fn sift_lane_blocks(
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-    n: *mut c_int,
-) -> *mut u32 {
+pub extern "C" fn sift_lane_blocks(index: &sift_abi::HostRel, entry: &CSiftSegEntry, n: &mut c_int) -> *mut u32 {
     unsafe {
-        pg_result_out(index, ptr::null_mut(), |out| {
-            let blocks = lane_block_list(&*index, &*entry)?;
+        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
+            let blocks = lane_block_list(index, entry)?;
             *n = blocks.len() as c_int;
             *out = alloc_slice_current(&blocks)?;
             Ok(())

@@ -209,10 +209,9 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
         let may = sift_rs_col_hear_may_make(heap, index, concurrent)?;
         pg::track_gate(1)?;
         if !may {
-            let fc =
-                sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(idx_p.cast()))?;
+            let fc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(index))?;
             let fname = sift_pg_base::cstr::cstr_lossy(fc as *const c_char);
-            let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(idx_p.cast()))?;
+            let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(index))?;
             let iref = sift_pg_base::cstr::cstr_lossy(rc as *const c_char);
             let qc = pg::quote_literal_cstr(idx_p.cast())?;
             let rk = sift_pg_base::cstr::cstr_lossy(qc as *const c_char);
@@ -253,10 +252,9 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
     }
 }
 fn trk_index_notice(index: &HostRel, msg_tail: &str, hint_tail: impl FnOnce(&str) -> String) -> Result<(), SiftError> {
-    let idx_p = index.as_ptr();
     let (fname, iref) = unsafe {
-        let fc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(idx_p.cast()))?;
-        let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(idx_p.cast()))?;
+        let fc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_final_name(index))?;
+        let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(index))?;
         (sift_pg_base::cstr::cstr_lossy(fc as *const c_char), sift_pg_base::cstr::cstr_lossy(rc as *const c_char))
     };
     let msg = format!("sift_col index \"{fname}\": {msg_tail}");

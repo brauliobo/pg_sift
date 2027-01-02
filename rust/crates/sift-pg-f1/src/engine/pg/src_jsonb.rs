@@ -51,11 +51,9 @@ fn in_tid_range(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<bool, SiftError> {
     };
     Ok((s.tid_lo..s.tid_hi).contains(&key))
 }
-pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC<'_>) -> *const SiftFilter {
-    let mut out = ptr::null();
+pub extern "C" fn sift_f1_src_tid_pages(s: &mut SiftF1SrcC<'_>) -> *const SiftFilter {
     unsafe {
-        pg_global::result(|| {
-            let s = &mut *s_p;
+        pg_global::result_out(ptr::null(), |out| {
             let rn = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 20, p0: ptr::from_ref(s.reader().ops()).cast_mut(), p1: s.source().as_ptr())
                 .try_run()?;
             let nblocks = u64::from(rn.u32s_0) * SIFT_SB_PAGES as u64;
@@ -66,11 +64,10 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC<'_>) -> *con
             };
             let rf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.memory().as_ptr(), u64s_0: lo, u64s_1: hi)
                 .try_run()?;
-            out = rf.p1;
+            *out = rf.p1.cast();
             Ok(())
-        });
+        })
     }
-    out.cast()
 }
 pub fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC<'_>, b: &mut SiftAggBatchC) -> bool {
     unsafe {
@@ -179,11 +176,9 @@ pub fn sift_f1_src_read_presence(s: &mut SiftF1SrcC<'_>, i: c_int) -> Result<(),
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC<'_>, scan_p: *const SiftF1ScanC) {
+pub extern "C" fn sift_f1_src_bind_tests(s: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
     unsafe {
         pg_global::result(|| {
-            let s = &mut *s_p;
-            let scan = &*scan_p;
             let nt = scan.ntypes as usize;
             s.types[..nt].copy_from_slice(&scan.types[..nt]);
             s.ntypes = scan.ntypes;

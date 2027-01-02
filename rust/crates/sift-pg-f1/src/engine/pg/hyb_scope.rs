@@ -319,14 +319,15 @@ pub(crate) fn scaled_numeric(x: i64, scale: c_int) -> Result<usize, SiftError> {
     Ok(r.u64s_0 as usize)
 }
 /* ---- `f1_hybrid_ops` vtable callbacks ---- */
-pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
-    s: *const HybridScan,
+pub extern "C" fn sift_rs_f1_hyb_scan_entry(
+    s: &HybridScan,
     sink: sift_pg_agg_exec::abi::spec::SiftHybridSink,
-    arg: *mut c_void,
+    arg: Option<PgRef<'_, c_void>>,
 ) {
+    let arg = arg.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
         pg_result(ptr::null_mut(), || {
-            sift_rs_f1_hybrid_scan(&*s, |batch| {
+            sift_rs_f1_hybrid_scan(s, |batch| {
                 let batch = ptr::from_ref(batch).cast_mut();
                 pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink as *mut (), p1: arg, p2: batch)
                     .try_call()
@@ -356,26 +357,27 @@ pub extern "C" fn sift_rs_f1_hyb_survey_entry(s: Option<&HybridScan>) -> u64 {
 pub extern "C" fn sift_rs_f1_hyb_table_has_preds(q: Option<PgRef<'_, sift_abi::handles::SiftStoreQuals>>) -> bool {
     q.is_some_and(|q| unsafe { (*q.as_ptr().cast::<SiftStoreQualsC>()).clauses.is_some() })
 }
-pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
-    spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
-    g: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    _snap: *mut sift_abi::HostSnap,
-    stats: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
+pub extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
+    spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
+    g: &mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
+    heap: &HostRel,
+    index: Option<&HostRel>,
+    _snap: Option<&sift_abi::HostSnap>,
+    stats: &mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
     recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    recheck_arg: *mut c_void,
+    recheck_arg: Option<PgRef<'_, c_void>>,
 ) -> *mut sift_abi::handles::SiftAggScan {
+    let recheck_arg = recheck_arg.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             let check = recheck.map(|f| Box::new(move |tag| f(recheck_arg, tag)) as Box<dyn FnMut(u64) -> bool>);
             let state = sift_rs_f1_hyb_fold_begin(
                 sift_pg_base::pg::context(crate::pg::mcxt_current()),
-                &*spec,
-                &mut *g,
-                &*heap,
-                index.as_ref(),
-                &mut *stats,
+                spec,
+                g,
+                heap,
+                index,
+                stats,
                 check,
             )?;
             *out = Box::into_raw(state).cast();

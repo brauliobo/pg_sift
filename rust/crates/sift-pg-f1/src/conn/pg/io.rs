@@ -26,6 +26,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
@@ -399,42 +400,33 @@ pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
     }
     Ok(found)
 }
-pub unsafe extern "C" fn sift_conn_record(
-    index: *mut HostRel,
-    keytype: u32,
-    key: usize,
-    flags: u16,
-    rec: *mut SiftTombC,
-) -> bool {
-    let mut out = false;
+pub extern "C" fn sift_conn_record(index: &HostRel, keytype: u32, key: usize, flags: u16, rec: &mut SiftTombC) -> bool {
     unsafe {
-        pg_global::result(|| {
-            out = journal_record(&*index, keytype, key, false, SIFT_TOMB_KEYCHG as u16, flags, &mut *(rec))?;
-            Ok(())
-        });
+        pg_global::result_out(false, |out| {
+            Ok(*out = journal_record(index, keytype, key, false, SIFT_TOMB_KEYCHG as u16, flags, rec)?)
+        })
     }
-    out
 }
-pub unsafe extern "C" fn sift_conn_ended_row(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    old: *mut sift_pg_base::sys::pg::HeapTupleData,
+pub extern "C" fn sift_conn_ended_row(
+    index_r: &HostRel,
+    heap_r: &HostRel,
+    old: PgRef<'_, sift_pg_base::sys::pg::HeapTupleData>,
     hot: bool,
 ) {
     unsafe {
         pg_global::result(|| {
-            let (index_r, heap_r) = (&*index, &*heap);
-            let im = rel_meta_info(&*index)?;
+            let im = rel_meta_info(index_r)?;
             let att0 = i32::from(im.indkey[0]);
-            let rk =
-                pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old, p1: heap, i32s_3: att0).try_run()?;
+            let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old.as_ptr(), p1: heap_r.as_ptr(), i32s_3: att0)
+                .try_run()?;
             let (key, isnull) = (rk.u64s_0 as usize, rk.b0);
             let _ = journal_lineage(index_r)?;
             let cr = conn_rel_info(Some(index_r))?;
             let (mut tag, mut tagnull) = (0usize, true);
             if cr.i32s_3 != 0 {
-                let rt = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old, p1: heap, i32s_3: cr.i32s_3)
-                    .try_run()?;
+                let rt =
+                    pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old.as_ptr(), p1: heap_r.as_ptr(), i32s_3: cr.i32s_3)
+                        .try_run()?;
                 tag = rt.u64s_0 as usize;
                 tagnull = rt.b0;
             }
@@ -451,15 +443,16 @@ pub unsafe extern "C" fn sift_conn_ended_row(
         });
     }
 }
-pub unsafe extern "C" fn sift_conn_added_row(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    values: *const usize,
-    isnull: *const bool,
+pub extern "C" fn sift_conn_added_row(
+    index_r: &HostRel,
+    heap_r: &HostRel,
+    values: Option<PgRef<'_, usize>>,
+    isnull: Option<PgRef<'_, bool>>,
 ) {
     unsafe {
+        let values = values.map_or(ptr::null(), |p| p.as_ptr().cast_const());
+        let isnull = isnull.map_or(ptr::null(), |p| p.as_ptr().cast_const());
         pg_global::result(|| {
-            let (index_r, heap_r) = (&*index, &*heap);
             let _ = journal_lineage(index_r)?;
             let cr = conn_rel_info(Some(index_r))?;
             let tagatt = cr.i32s_3 as i16;

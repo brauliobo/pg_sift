@@ -35,6 +35,7 @@ use sift_abi::handles::SiftKeyMap;
 use sift_col_api::ConnWhy;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg_leaf;
 enum JournalSource<'a> {
@@ -79,7 +80,7 @@ pub(in crate::conn) fn read_conn_journal_info<'a>(
                 info.lineage = log.keys.lineage;
                 info.trim = log.keys.trim;
                 info.tagatt = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
-                info.log = sift_pg_base::pg::borrow::PgRef::from_raw(log_p.as_ptr().cast());
+                info.log = PgRef::from_raw(log_p.as_ptr().cast());
             }
             Ok(info)
         })
@@ -156,32 +157,34 @@ pub(crate) fn sift_r3_conn_stamp_inserted_since(st: &SiftConnStampC, horizon: u3
     r.b0.then_some(r.u64s_0)
 }
 /* ---- Public C connection entrypoints ---- */
-pub unsafe extern "C" fn sift_conn_inserted_rows(
-    _heap: *mut HostRel,
-    index: *mut HostRel,
-    stamp: *const SiftConnStampC,
-) -> u64 {
+pub extern "C" fn sift_conn_inserted_rows(_heap: Option<&HostRel>, index: &HostRel, stamp: &SiftConnStampC) -> u64 {
     unsafe {
-        pg_result_out(index, 0u64, |out| {
-            *out = sift_rs_conn_inserted_rows(&*index, &*stamp)?;
+        pg_result_out(index.as_ptr(), 0u64, |out| {
+            *out = sift_rs_conn_inserted_rows(index, stamp)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_leaves(
-    index: *mut HostRel,
-    defs: *mut SiftColDef,
+pub extern "C" fn sift_conn_leaves(
+    index: &HostRel,
+    defs: Option<PgRef<'_, SiftColDef>>,
     n: c_int,
     max: c_int,
-    found: *mut c_int,
-    nconn: *mut c_int,
+    found: Option<PgRef<'_, c_int>>,
+    nconn: &mut c_int,
 ) -> c_int {
     unsafe {
-        pg_result_out(index, n, |out| {
+        pg_result_out(index.as_ptr(), n, |out| {
             *nconn = 0;
-            let defs = sift_pg_base::guard::opt_slice_mut(defs.cast(), max.max(0) as usize);
-            let found = sift_pg_base::guard::opt_slice_mut(found.cast(), crate::consts::SIFT_CONN_MAX_CONNECTIONS);
-            (*out, *nconn) = sift_rs_conn_leaves(&*index, defs, n, found)?;
+            let defs = sift_pg_base::guard::opt_slice_mut(
+                defs.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+                max.max(0) as usize,
+            );
+            let found = sift_pg_base::guard::opt_slice_mut(
+                found.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+                crate::consts::SIFT_CONN_MAX_CONNECTIONS,
+            );
+            (*out, *nconn) = sift_rs_conn_leaves(index, defs, n, found)?;
             Ok(())
         })
     }
@@ -229,7 +232,7 @@ pub fn conn_tags(att: i16, keys: &[i64], km: Option<&SiftKeyMap>) -> Result<Opti
     };
     if let Some(map) = km.filter(|_| !keys.is_empty()) {
         let raw = map.as_ptr().cast::<sift_pg_base::abi::engine::CSiftKeyMap>();
-        let map = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(raw) };
+        let map = unsafe { PgRef::from_raw(raw) };
         crate::conn::pg::probe::with_keymap(map, || {
             let map = unsafe { &*raw };
             let words: Vec<_> = keys.iter().map(|&key| unsafe { sift_keymap_member_hash(map, key) } as i64).collect();

@@ -77,15 +77,8 @@ pub(super) fn src_fetch_row_impl(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<boo
         }
     }
 }
-pub unsafe extern "C" fn sift_f1_src_fetch_row(s: *mut SiftF1SrcC<'_>, tag: u64) -> bool {
-    let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            out = src_fetch_row_impl(&mut *s, tag)?;
-            Ok(())
-        });
-    }
-    out
+pub extern "C" fn sift_f1_src_fetch_row(s: &mut SiftF1SrcC<'_>, tag: u64) -> bool {
+    unsafe { pg_global::result_out(false, |out| Ok(*out = src_fetch_row_impl(s, tag)?)) }
 }
 pub(super) enum Document {
     Missing,
@@ -374,7 +367,7 @@ pub fn sift_f1_src_put_num_match(s: &mut SiftF1SrcC<'_>, i: c_int, r: u32, n: c_
         if !ovf && !v.isnull.is_null() && opt_slice(v.isnull, ru + 1)[ru] != 0 {
             return Ok(());
         }
-        let ci = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(s.r#in.col[idx].numeric_match.cast()))?;
+        let ci = pg::inspect_node(PgRef::from_raw(s.r#in.col[idx].numeric_match.cast()))?;
         let wanted = ci.6 as i64;
         let f = ptr::read_unaligned(v.data.cast::<f64>().add(ru));
         let (out_v, exact) = sift_f1_num_match(f, wanted);
@@ -401,9 +394,9 @@ pub fn sift_f1_src_put_f8_int(s: &mut SiftF1SrcC<'_>, i: c_int, n: c_int, f: f64
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAggSource, col: c_int, tag: u64) {
+pub extern "C" fn sift_f1_src_raise(base: PgRef<'_, sift_abi::handles::SiftAggSource>, col: c_int, tag: u64) {
     unsafe {
-        pg_global::result(|| raise_column(&mut *base.cast(), col as usize, tag));
+        pg_global::result(|| raise_column(&mut *base.as_ptr().cast(), col as usize, tag));
     }
 }
 fn raise_column(s: &mut SiftF1SrcC<'_>, c: usize, tag: u64) -> Result<(), SiftError> {

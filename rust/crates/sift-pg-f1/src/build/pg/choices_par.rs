@@ -73,33 +73,23 @@ pub(crate) fn col_index_ref_impl(index: &HostRel) -> Result<CString, SiftError> 
 }
 
 /// Public C entrypoint `sift_col_final_name`.
-pub unsafe extern "C" fn sift_col_final_name(index: *mut HostRel) -> *const c_char {
-    let mut out = ptr::null();
+pub extern "C" fn sift_col_final_name(index: &HostRel) -> *const c_char {
     unsafe {
-        pg_global::result(|| {
-            out = sift_pg_base::pg::pstrdup_bytes_in_checked(
-                core::ptr::null_mut(),
-                (&col_final_name_impl(&*index)?).to_bytes(),
-            )?;
+        pg_global::result_out(ptr::null(), |out| {
+            *out = sift_pg_base::pg::pstrdup_bytes_in_checked(ptr::null_mut(), col_final_name_impl(index)?.to_bytes())?;
             Ok(())
-        });
+        })
     }
-    out
 }
 
 /// Public C entrypoint `sift_col_index_ref`.
-pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_char {
-    let mut out = ptr::null();
+pub extern "C" fn sift_col_index_ref(index: &HostRel) -> *const c_char {
     unsafe {
-        pg_global::result(|| {
-            out = sift_pg_base::pg::pstrdup_bytes_in_checked(
-                core::ptr::null_mut(),
-                (&col_index_ref_impl(&*index)?).to_bytes(),
-            )?;
+        pg_global::result_out(ptr::null(), |out| {
+            *out = sift_pg_base::pg::pstrdup_bytes_in_checked(ptr::null_mut(), col_index_ref_impl(index)?.to_bytes())?;
             Ok(())
-        });
+        })
     }
-    out
 }
 
 pub(crate) fn sift_cpg_ch_leaf_name(idx: &HostRel, def: &SiftColDef) -> Result<CString, SiftError> {

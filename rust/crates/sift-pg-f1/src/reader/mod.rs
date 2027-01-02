@@ -34,8 +34,8 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, RelFields};
 use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut crate::abi::src::SiftColSourceC {
-    unsafe { ptr::from_mut((*(impl_ptr as *mut SiftF1IdxC<'_>)).cs_mut()) }
+pub extern "C" fn sift_f1_idx_colsource(impl_ptr: PgRef<'_, c_void>) -> *mut crate::abi::src::SiftColSourceC {
+    unsafe { ptr::from_mut((*(impl_ptr.as_ptr().cast::<SiftF1IdxC<'_>>())).cs_mut()) }
 }
 pub fn sift_f1_units_pruned(src: &crate::abi::src::SiftColSourceC, o: &mut SiftAggGranCountsC) {
     let c = &src.cnt;
