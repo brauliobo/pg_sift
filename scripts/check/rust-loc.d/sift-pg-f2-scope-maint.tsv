@@ -1,4 +1,4 @@
-144882
+144889
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -31,3 +31,4 @@
 +1	preagg: type distinct_add/write as safe refs and replace 31 raw ptr adds with slices
 +11	scope,bm25: fix lazy COW em_dir load and test_fail_merge cancel message
 +231	storage: buf_page_pg: port and delete postgres/buf/page/write.c (empty postgres/buf/page/)
++7	pg_port,ent_month: fix null-rd_options panic, uninit pend drop, and 2 build breaks

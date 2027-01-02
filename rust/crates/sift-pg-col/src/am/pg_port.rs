@@ -936,7 +936,11 @@ sift_pg_base::pg_plain_fns! {
     };
     pub sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int => crate::gran::pg_port::sift_shm_notes_snapshot(copy.cast());
     pub sift_r3_opt_apply_aliases(o: *mut SiftColOptions) -> () => {
-        let b = opt_slice_mut(o.cast::<u8>(), pg::VARSIZE(o.cast()));
+        let len = match pg::VARSIZE(o.cast()) {
+            0 => size_of::<crate::am::relation_access::SiftColOptionsC>(),
+            n => n,
+        };
+        let b = opt_slice_mut(o.cast::<u8>(), len);
         let read_i32 = |s: &[u8], off: usize| i32::from_ne_bytes([s[off], s[off + 1], s[off + 2], s[off + 3]]);
         let rollup = read_i32(b, 52);
         let rleaves = read_i32(b, 56);
@@ -950,7 +954,11 @@ sift_pg_base::pg_plain_fns! {
         }
     };
     pub sift_cm_option_fields(p0: Handle) -> CmOptionFields => {
-        let b = opt_slice(p0.cast::<u8>(), pg::VARSIZE(p0.cast()));
+        let len = match pg::VARSIZE(p0.cast()) {
+            0 => size_of::<crate::am::relation_access::SiftColOptionsC>(),
+            n => n,
+        };
+        let b = opt_slice(p0.cast::<u8>(), len);
         let read_i32 = |off: usize| i32::from_ne_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]);
         let ko = read_i32(164);
         let trk = read_i32(124);
@@ -963,7 +971,11 @@ sift_pg_base::pg_plain_fns! {
         }
     };
     pub sift_cm_option_string(p0: Handle, field_id: i64) -> CmOptionString => {
-        let b = opt_slice(p0.cast::<u8>(), pg::VARSIZE(p0.cast()));
+        let len = match pg::VARSIZE(p0.cast()) {
+            0 => size_of::<crate::am::relation_access::SiftColOptionsC>(),
+            n => n,
+        };
+        let b = opt_slice(p0.cast::<u8>(), len);
         let o = COL_OPT_OFFS[field_id as usize];
         let off = i32::from_ne_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
         CmOptionString {

@@ -157,11 +157,21 @@ fn dir_layout_differs(snap: *const u8, hash: u32) -> bool {
 }
 
 #[cfg(feature = "testing")]
+#[unsafe(export_name = "sift.export.pg_finfo_sift_test_col_rollup_worker")]
+#[used]
+static EXPORT_PG_FINFO_SIFT_TEST_COL_ROLLUP_WORKER: u8 = 0;
+
+#[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn pg_finfo_sift_test_col_rollup_worker() -> *const PgFinfoRecord {
     static INFO: PgFinfoRecord = PgFinfoRecord { api_version: 1 };
     &raw const INFO
 }
+
+#[cfg(feature = "testing")]
+#[unsafe(export_name = "sift.export.sift_test_col_rollup_worker")]
+#[used]
+static EXPORT_SIFT_TEST_COL_ROLLUP_WORKER: u8 = 0;
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

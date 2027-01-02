@@ -393,9 +393,16 @@ pub fn sift_rs_f2a_em_drain_parts(ar: &mut SiftEntityMonthAccC) -> Result<(), si
         while !ar.sparse {
             if ar.parted {
                 if ar.npend + ar.nparts > ar.pend_cap {
+                    let old_cap = ar.pend_cap as usize;
                     let cap = (ar.pend_cap * 2).max(ar.npend + ar.nparts);
-                    ar.pend = regrow_in(ar.mcxt, ar.pend.cast(), (cap as usize) * size_of::<EmPartFileC>())
-                        .cast::<EmPartFileC>();
+                    let cap_u = cap as usize;
+                    ar.pend =
+                        regrow_in(ar.mcxt, ar.pend.cast(), cap_u * size_of::<EmPartFileC>()).cast::<EmPartFileC>();
+                    let added = &mut sift_pg_base::guard::opt_slice_mut(
+                        ar.pend.cast::<core::mem::MaybeUninit<EmPartFileC>>(),
+                        cap_u,
+                    )[old_cap..];
+                    added.fill_with(|| core::mem::MaybeUninit::new(EmPartFileC::default()));
                     ar.pend_cap = cap;
                 }
                 for part in &mut ar.parts[..ar.nparts as usize] {
