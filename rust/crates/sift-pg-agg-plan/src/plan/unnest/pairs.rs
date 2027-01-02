@@ -114,29 +114,27 @@ fn month_buffer(months: &mut Option<UnMonths>, ncols: usize, i: usize) -> PlanRe
 }
 
 pub extern "C" fn sift_un_month_column(
-    em: Option<PgRef<'_, CSiftUnEmit>>,
+    em: Option<&mut CSiftUnEmit>,
     i: c_int,
-    src: Option<PgRef<'_, CSiftVec>>,
+    src: Option<&CSiftVec>,
     n: c_int,
     mask: Option<PgRef<'_, u64>>,
-    cx: Option<McxtRef<'_>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> CSiftVec {
     let empty = CSiftVec::empty_typed(SVEC_I64);
-    let (Some(em), Some(src), Some(cx)) = (em, src, cx) else { return empty };
-    let (em, src, mask) = (em.as_ptr(), src.as_ptr().cast_const(), mask.as_ptr().cast_const());
     pg_call_ret(empty, || unsafe {
-        let mut owned = PgOwned::<UnMonths>::from_opaque((*em).months.cast())?;
+        let (Some(em), Some(src)) = (em, src) else { return Ok(empty) };
+        let mut owned = PgOwned::<UnMonths>::from_opaque(em.months.cast())?;
         let m = owned.get().ok_or_else(|| SiftError::invariant("month cache already dropped"))?;
         let v = m.cols[i as usize];
-        let src = &*src;
-        cx.switch(|| -> PlanResult<CSiftVec> {
+        McxtRef::from_raw(cx.as_ptr()).switch(|| -> PlanResult<CSiftVec> {
             let valid = crate::guard::opt_slice_mut(v.valid, SIFT_VEC_WORDS);
             valid.fill(0);
             let data = crate::guard::opt_slice_mut(v.data, n as usize);
             let values = crate::guard::opt_slice::<i64>(src.data_mut_ptr().cast(), n as usize);
             let nwords = ((n + 63) / 64).max(0) as usize;
             let src_valid = opt_slice(src.valid_mut_ptr(), nwords);
-            for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords).iter().enumerate() {
+            for (w, &mw) in sift_pg_base::guard::opt_slice(mask.as_ptr().cast_const(), nwords).iter().enumerate() {
                 let vw = if src.all_valid { mw } else { mw & src_valid[w] };
                 valid[w] = vw;
                 let mut bits = vw;
@@ -180,7 +178,7 @@ pub extern "C" fn sift_un_month_column(
     })
 }
 
-unsafe fn un_slot_of(em: &CSiftUnEmit, layout: &CSiftUnLayout, c: &CSiftAggCol, month: bool) -> PlanResult<c_int> {
+fn un_slot_of(em: &CSiftUnEmit, layout: &CSiftUnLayout, c: &CSiftAggCol, month: bool) -> PlanResult<c_int> {
     let view = UnnestPipeView::new(em);
     let nderive = view.spec().map_or(0, |s| s.nderive);
     // SAFETY: `em.pipe` and `layout.index`/`layout.arg` are valid during `sift_un_setup`.
@@ -199,17 +197,15 @@ unsafe fn un_slot_of(em: &CSiftUnEmit, layout: &CSiftUnLayout, c: &CSiftAggCol, 
 }
 
 pub extern "C" fn sift_un_setup(
-    em_ptr: Option<PgRef<'_, CSiftUnEmit>>,
-    layout_ptr: Option<PgRef<'_, CSiftUnLayout>>,
+    em_ptr: Option<&mut CSiftUnEmit>,
+    layout_ptr: Option<&CSiftUnLayout>,
     group: Option<PgRef<'_, SiftAggGroup>>,
     star: Option<PgRef<'_, SiftAggStarRun>>,
 ) {
-    let (Some(em_ptr), Some(layout_ptr)) = (em_ptr, layout_ptr) else { return };
-    let (em_ptr, layout_ptr) = (em_ptr.as_ptr(), layout_ptr.as_ptr().cast_const());
-    let (group, star) = (group.as_ptr(), star.as_ptr().cast_const());
     pg_call(|| unsafe {
-        let em = &mut *em_ptr;
-        let (layout, spec) = (&*layout_ptr, &*em.spec);
+        let (Some(em), Some(layout)) = (em_ptr, layout_ptr) else { return Ok(()) };
+        let (group, star) = (group.as_ptr(), star.as_ptr().cast_const());
+        let spec = &*em.spec;
         let x = &*spec.ext;
         let derived = em.ncols + x.elem.ncols;
         let flags = derived + spec.nderive;
@@ -401,7 +397,7 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     })
 }
 
-pub unsafe fn un_pairs_emit(
+pub fn un_pairs_emit(
     up: &mut SiftUnPairs,
     fact: &[CSiftVec],
     elems: &[CSiftVec],
@@ -437,7 +433,7 @@ fn mark_slot(di: &CSiftUnDeriveIns, on: &mut [bool], slot: c_int) {
     }
 }
 
-unsafe fn vars_raising(
+fn vars_raising(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
     e: NodeOpt<'_>,
@@ -447,8 +443,7 @@ unsafe fn vars_raising(
     for v in list_ptrs(vars.cast()) {
         let vn = node_inspect(unsafe { PgRef::from_raw(v) })?;
         let att = (vn.i32s[1] - 1) as usize;
-        // SAFETY: `read` covers `di.ncols` slots.
-        let col = unsafe { slot_raising(di, pipe.rslot[att], read) };
+        let col = slot_raising(di, pipe.rslot[att], read);
         if col >= 0 {
             return Ok(col);
         }
@@ -456,7 +451,7 @@ unsafe fn vars_raising(
     Ok(-1)
 }
 
-unsafe fn first_read(
+fn first_read(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
     conds: PgListRef<'_, sift_pg_sys::pg::Node>,
@@ -464,8 +459,7 @@ unsafe fn first_read(
     col_out: &mut c_int,
 ) -> PlanResult<u32> {
     for (i, e) in list_ptrs(conds.as_ptr().cast()).enumerate() {
-        // SAFETY: `read` covers `di.ncols` slots.
-        let c = unsafe { vars_raising(pipe, di, PgRef::from_raw(e), read)? };
+        let c = vars_raising(pipe, di, unsafe { PgRef::from_raw(e) }, read)?;
         *col_out = c;
         if c >= 0 {
             return Ok((i + 1) as u32);
@@ -487,7 +481,7 @@ unsafe extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_i
     }
 }
 
-pub unsafe fn join_reads(
+pub fn join_reads(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
     read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
@@ -535,7 +529,7 @@ pub unsafe fn join_reads(
     }
 }
 
-pub unsafe fn sift_un_late_row_gate(
+pub fn sift_un_late_row_gate(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
     read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
@@ -642,7 +636,7 @@ pub unsafe fn sift_un_late_row_gate(
     }
 }
 
-unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: &[Option<PgRef<'_, sift_abi::PgErrorData>>]) -> c_int {
+fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: &[Option<PgRef<'_, sift_abi::PgErrorData>>]) -> c_int {
     // SAFETY: `di.late_elem` (if non-null) and `read` are live.
     unsafe {
         sift_rs_un_slot_raising(

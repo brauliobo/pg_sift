@@ -64,7 +64,7 @@ impl<'pg> Record<'pg> {
             pg_try_call(|| sys::tuplestore_tuple_count(store) as u64).map(Some)
         }
     }
-    pub(super) unsafe fn row(self, i: usize) -> (Option<u64>, u64, bool) {
+    pub(super) fn row(self, i: usize) -> (Option<u64>, u64, bool) {
         unsafe {
             let f = self.0.as_ptr();
             let key = ((*f).r#fn >= SAGG_E_EACH).then(|| *(*f).key.add(i));
@@ -94,14 +94,15 @@ impl<'pg> Record<'pg> {
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_recfn_new(
-    cx: *mut sift_abi::HostMemCtx,
-    e_ptr: *const CSiftAggXElem,
-    names: *const sift_abi::PgList,
-) -> *mut SiftAggRecFn {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        let e = &*e_ptr;
-        McxtRef::from_raw(cx)
+pub extern "C" fn sift_agg_recfn_new<'pg>(
+    cx: Option<PgRef<'pg, sift_abi::HostMemCtx>>,
+    e_ptr: Option<&CSiftAggXElem>,
+    names: Option<PgRef<'_, sift_abi::PgList>>,
+) -> Option<PgRef<'pg, SiftAggRecFn>> {
+    pg_call_ret(None, || unsafe {
+        let Some(e) = e_ptr else { return Ok(None) };
+        let names = names.as_ptr().cast_const();
+        let raw = McxtRef::from_raw(cx.as_ptr())
             .switch(|| -> PlanResult<*mut PgNode> {
                 let ord_slot = elem_ord_slot(e);
                 let mut kind_slot: c_int = -1;
@@ -208,11 +209,11 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 (*f).econtext = ec;
                 (*f).slot = slot.cast();
                 Ok(f.cast())
-            })
-            .map(|p| p.cast())
+            })?;
+        Ok(PgRef::from_raw(raw.cast()))
     })
 }
-unsafe fn put_cell(cx: McxtRef<'_>, v: &mut CSiftVec, typid: u32, k: u32, d: u64, isnull: bool) -> PlanResult<()> {
+fn put_cell(cx: McxtRef<'_>, v: &mut CSiftVec, typid: u32, k: u32, d: u64, isnull: bool) -> PlanResult<()> {
     if isnull {
         return Ok(());
     }
@@ -262,13 +263,19 @@ fn recfn_open_inner(rv: Record<'_>, doc: u64, cx: McxtRef<'_>, err: Option<&mut 
 pub extern "C" fn sift_agg_recfn_open(
     f: Option<PgRef<'_, SiftAggRecFn>>,
     doc: u64,
-    cx: Option<McxtRef<'_>>,
-    err: Option<&mut NodeOpt<'_>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+    err: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) {
-    let Some(cx) = cx else { return };
-    pg_call(|| recfn_open_inner(Record::new(f)?, doc, cx, err));
+    pg_call(|| unsafe {
+        recfn_open_inner(
+            Record::new(f)?,
+            doc,
+            McxtRef::from_raw(cx.as_ptr()),
+            err.as_ptr().cast::<NodeOpt<'_>>().as_mut(),
+        )
+    });
 }
-unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u32) -> PlanResult<u32> {
+fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u32) -> PlanResult<u32> {
     check_stack_and_interrupts()?;
     unsafe {
         let f = rv.0.as_ptr();
@@ -457,47 +464,46 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec],
 }
 pub extern "C" fn sift_agg_recfn_next(
     f: Option<PgRef<'_, SiftAggRecFn>>,
-    cx: Option<McxtRef<'_>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
     ev: Option<PgRef<'_, CSiftVec>>,
     max: u32,
 ) -> u32 {
-    let Some(cx) = cx else { return 0 };
     pg_call_ret(0, || unsafe {
         let rv = Record::new(f)?;
-        recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()), max)
+        recfn_next_inner(rv, McxtRef::from_raw(cx.as_ptr()), crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()), max)
     })
 }
 pub extern "C" fn sift_agg_recfn_call(
     f: Option<PgRef<'_, SiftAggRecFn>>,
     doc: u64,
-    cx: Option<McxtRef<'_>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
     ev: Option<PgRef<'_, CSiftVec>>,
-    err: Option<&mut NodeOpt<'_>>,
+    err: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) -> u32 {
-    let Some(cx) = cx else { return 0 };
-    let ev = ev.as_ptr();
     pg_call_ret(0, || unsafe {
         let rv = Record::new(f)?;
-        recfn_open_inner(rv, doc, cx, err)?;
+        let cx = McxtRef::from_raw(cx.as_ptr());
+        recfn_open_inner(rv, doc, cx, err.as_ptr().cast::<NodeOpt<'_>>().as_mut())?;
         let max = if (*rv.0.as_ptr()).r#fn == SAGG_E_MEMBERS {
             (*rv.0.as_ptr()).jrem
         } else {
             rv.count()?.map_or(0, |count| count as u32 + 1)
         };
-        recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev, rv.ncols()), max)
+        recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()), max)
     })
 }
 pub extern "C" fn sift_agg_recfn_free(f: Option<PgRef<'_, SiftAggRecFn>>) {
     pg_call(|| unsafe {
         let rv = Record::new(f)?;
         rv.reset_json();
-        let r = &*rv.0.as_ptr();
-        pg_try_call(|| sys::FreeExprContext(r.econtext, true))?;
-        pg_try_call(|| sys::ExecDropSingleTupleTableSlot(r.slot))
+        let ec = (*rv.0.as_ptr()).econtext;
+        let slot = (*rv.0.as_ptr()).slot;
+        pg_try_call(|| sys::FreeExprContext(ec, true))?;
+        pg_try_call(|| sys::ExecDropSingleTupleTableSlot(slot))
     });
 }
 
-unsafe fn put_cstr_cast<'un>(
+fn put_cstr_cast<'un>(
     rv: Record<'_>,
     c: usize,
     k: u32,
@@ -519,7 +525,7 @@ unsafe fn put_cstr_cast<'un>(
     }
     Ok(())
 }
-unsafe fn member_casts<'un>(
+fn member_casts<'un>(
     rv: Record<'_>,
     n: usize,
     k: u32,
@@ -589,7 +595,7 @@ unsafe fn member_casts<'un>(
         Ok(())
     }
 }
-unsafe fn each_value<'un>(
+fn each_value<'un>(
     rv: Record<'un>,
     null_cast_raises: bool,
     n: usize,
@@ -659,7 +665,7 @@ unsafe fn each_value<'un>(
         Ok(())
     }
 }
-pub(super) unsafe fn recfn_values_inner<'un>(
+pub(super) fn recfn_values_inner<'un>(
     rv: Record<'un>,
     keep: Option<&[u64]>,
     cx: McxtRef<'_>,
@@ -694,18 +700,17 @@ pub(super) unsafe fn recfn_values_inner<'un>(
 pub extern "C" fn sift_agg_recfn_values(
     f: Option<PgRef<'_, SiftAggRecFn>>,
     keep: Option<PgRef<'_, u64>>,
-    cx: Option<McxtRef<'_>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
     ev: Option<PgRef<'_, CSiftVec>>,
     n: u32,
-    late: Option<PgRef<'_, NodeOpt<'_>>>,
+    late: Option<PgRef<'_, *mut sift_abi::PgErrorData>>,
 ) {
-    let Some(cx) = cx else { return };
     pg_call(|| unsafe {
         let rv = Record::new(f)?;
         recfn_values_inner(
             rv,
-            keep.map(|k| crate::guard::opt_slice(k.as_ptr(), n.div_ceil(64) as usize)),
-            cx,
+            keep.map(|k| crate::guard::opt_slice(k.as_ptr().cast_const(), n.div_ceil(64) as usize)),
+            McxtRef::from_raw(cx.as_ptr()),
             crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()),
             crate::guard::opt_slice_mut(late.as_ptr().cast(), n as usize),
         )
