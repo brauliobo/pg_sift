@@ -16,7 +16,7 @@ use crate::pg_prim::{
 use crate::settings::{SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS};
 use crate::test::gucs;
 pub use crate::test::store::dispatch_extra_test;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{
@@ -459,9 +459,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
         })
     }
 }
-unsafe extern "C" {
-    pub(super) fn sift_cm_wbuf_callbacks() -> *mut c_void;
-}
+pub(super) use crate::leaves::testing::sift_cm_wbuf_callbacks;
 pub(super) fn open_arg_relation(
     fcinfo: &sift_abi::HostCallInfo,
     lock: c_int,

@@ -17,7 +17,7 @@ use crate::test::shred::{
 use crate::test::store;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
+use sift_abi::HostCallInfo;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -171,34 +171,181 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
         f1t_result_row(fcinfo, &vals, &[false; 4])
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_test_sql(
-    id: i32,
-    fcinfo: Option<&mut HostCallInfo>,
-    out_d: Option<&mut usize>,
-    out_isnull: Option<&mut bool>,
-    eb: Option<&mut SiftErrBuf>,
-) -> SiftStatus {
-    let eb = eb.map_or(ptr::null_mut(), ptr::from_mut);
-    unsafe {
-        let _f = || {
-            let (Some(fcinfo), Some(out_d), Some(out_isnull)) = (fcinfo, out_d, out_isnull) else {
-                return Err(SiftError::invalid("missing f1 test sql argument"));
-            };
-            *out_d = 0;
-            *out_isnull = false;
-            let d = if id >= 141 {
-                dispatch_extra_test(id, fcinfo, out_isnull)?
-            } else if id >= 80 {
-                dispatch_scope(id, fcinfo, out_isnull)?
-            } else {
-                dispatch_store(id, fcinfo, out_isnull)?
-            };
-            *out_d = d;
-            Ok(())
-        };
-        crate::guard::run_ffi(eb, _f)
+#[derive(Clone, Copy, Debug)]
+struct F1TestDatum(Option<u64>);
+
+impl sift_pg_base::pg::sql_call::IntoDatum for F1TestDatum {
+    #[inline]
+    fn into_datum(self) -> Option<u64> {
+        self.0
     }
+}
+
+fn dispatch_f1_sql(id: i32, fcinfo: &HostCallInfo) -> Result<F1TestDatum, SiftError> {
+    let mut isnull = false;
+    let d = if id >= 141 {
+        dispatch_extra_test(id, fcinfo, &mut isnull)?
+    } else if id >= 80 {
+        dispatch_scope(id, fcinfo, &mut isnull)?
+    } else {
+        dispatch_store(id, fcinfo, &mut isnull)?
+    };
+    Ok(F1TestDatum(if isnull { None } else { Some(d as u64) }))
+}
+
+macro_rules! f1t_sql_entries {
+    ($($name:ident => $id:expr),* $(,)?) => {
+        $(
+            #[sift_pg_base::pg::pg_entry(sql)]
+            pub fn $name(call: sift_pg_base::pg::SqlCall<'_>) -> Result<F1TestDatum, sift_pg_base::pg::PgError> {
+                Ok(dispatch_f1_sql($id, call.host())?)
+            }
+        )*
+    };
+}
+
+f1t_sql_entries! {
+    sift_test_eq_sel_calls => 0,
+    sift_test_vet_offsets => 1,
+    sift_test_gorder_decoded => 2,
+    sift_test_gorder_answered => 3,
+    sift_test_key_sorts => 4,
+    sift_test_col_log_hidden => 5,
+    sift_test_hf_taken => 6,
+    sift_test_hf_pages_asked => 7,
+    sift_test_col_segments_opened => 8,
+    sift_test_col_dead_segments => 9,
+    sift_test_probe_dead => 10,
+    sift_test_hf_block_hits => 11,
+    sift_test_catalog_memos => 12,
+    sift_test_col_cut_probes => 13,
+    sift_test_col_cut_sort_rows => 14,
+    sift_test_col_cut_sort_disk_kb => 15,
+    sift_test_col_cut_sort_cut => 16,
+    sift_test_col_fold_counts => 17,
+    sift_test_col_mem_encodes => 18,
+    sift_test_col_segment_keys => 20,
+    sift_test_col_cuts => 21,
+    sift_test_col_mirror => 22,
+    sift_test_col_dict_tsig => 23,
+    sift_test_col_dict_count => 24,
+    sift_test_col_unit_of_block => 25,
+    sift_test_col_gorder => 26,
+    sift_test_col_scope_stamps => 27,
+    sift_test_col_scope_journal_stamps => 28,
+    sift_test_col_conn_stamps => 29,
+    sift_test_col_formats => 30,
+    sift_test_col_cube_damage => 31,
+    sift_test_col_damage => 32,
+    sift_test_col_set_damage => 33,
+    sift_test_col_run_damage => 34,
+    sift_test_col_super_damage => 35,
+    sift_test_col_run_file_damage => 36,
+    sift_test_col_set_file_damage => 37,
+    sift_test_col_ktab_file_damage => 38,
+    sift_test_col_point_file_damage => 39,
+    sift_test_col_tids => 41,
+    sift_test_col_zones => 42,
+    sift_test_col_types => 43,
+    sift_test_col_pagg_fold => 44,
+    sift_test_col_zone_flags => 45,
+    sift_test_col_read => 46,
+    sift_test_col_counters => 47,
+    sift_test_col_pre_stats => 48,
+    sift_test_leaf_fold => 49,
+    sift_test_col_pre_folds => 50,
+    sift_test_dyn_jsonb_roundtrip => 51,
+    sift_test_shred => 52,
+    sift_test_shred_count => 53,
+    sift_test_shred_payloads => 54,
+    sift_test_shred_recheck => 55,
+    sift_test_shred_summary => 56,
+    sift_test_f2_framed_chunks => 58,
+    sift_test_s55_granule_point => 59,
+    sift_test_store_agg => 60,
+    sift_test_store_dict => 61,
+    sift_test_simd_detected => 62,
+    sift_test_row_key_bytes => 63,
+    sift_test_option_syntax_bytes => 64,
+    sift_test_unit_room_failure => 65,
+    sift_test_col_dict_cache => 66,
+    sift_test_col_dict_pinned => 67,
+    sift_test_col_stream_dicts => 68,
+    sift_test_scope_exact => 69,
+    sift_test_col_leaf_stats => 70,
+    sift_test_col_part_bounds => 71,
+    sift_test_col_part_shift => 72,
+    sift_test_col_cut_near => 73,
+    sift_test_col_part_damage => 74,
+    sift_test_col_adopt => 75,
+    sift_test_col_cut_sorts_reset => 76,
+    sift_test_seg_flip => 77,
+    sift_test_eq_sel => 78,
+    sift_test_vis_counts => 79,
+    sift_test_member_hash => 80,
+    sift_test_scope_expand => 81,
+    sift_test_col_scope_entries => 82,
+    sift_test_col_scope_filled => 83,
+    sift_test_col_scope_floor => 84,
+    sift_test_col_scope_unfill => 85,
+    sift_test_in_scope => 86,
+    sift_test_in_scope_set => 87,
+    sift_test_scope_legs => 88,
+    sift_test_scope_preagg_kept => 89,
+    sift_test_scope_take => 90,
+    sift_test_scope_price => 91,
+    sift_test_scope_journal_changes => 92,
+    sift_test_scope_vouch => 93,
+    sift_test_scope_stamps => 94,
+    sift_test_scope_journals_open => 95,
+    sift_test_scope_refresh => 96,
+    sift_test_scope_paid => 97,
+    sift_test_scope_balance => 98,
+    sift_test_scope_paid_flush => 99,
+    sift_test_col_log_create => 100,
+    sift_test_col_fold_marks => 101,
+    sift_test_col_relocate => 102,
+    sift_test_col_marks_paid => 103,
+    sift_test_col_fold_due => 104,
+    sift_test_col_log_append => 105,
+    sift_test_col_log_entries => 106,
+    sift_test_col_log_records => 107,
+    sift_test_col_log_format => 108,
+    sift_test_col_log_cache => 109,
+    sift_test_tomb_header => 110,
+    sift_test_log_chan => 111,
+    sift_test_xid_state => 112,
+    sift_test_col_unit_tombs => 113,
+    sift_test_conn_enable => 114,
+    sift_test_conn_connect => 115,
+    sift_test_conn_take => 116,
+    sift_test_conn_changed => 117,
+    sift_test_conn_gen => 118,
+    sift_test_conn_inserted_since => 119,
+    sift_test_col_wbuf_prepare => 121,
+    sift_test_col_wbuf_append => 122,
+    sift_test_col_wbuf_torn => 123,
+    sift_test_col_wbuf_long => 124,
+    sift_test_col_wbuf_rows => 125,
+    sift_test_col_wbuf_batches => 126,
+    sift_test_col_wbuf_keyed => 127,
+    sift_test_col_wbuf_pages => 128,
+    sift_test_col_dir_version => 129,
+    sift_test_col_gkept_stats => 130,
+    sift_test_col_set_stats => 131,
+    sift_test_col_gdead_stats => 132,
+    sift_test_col_wbuf_delete => 133,
+    sift_test_col_wbuf_seal => 134,
+    sift_test_col_hold_maint => 135,
+    sift_test_col_wbuf_segments => 136,
+    sift_test_col_wbuf_reads => 137,
+    sift_test_arena_slots => 138,
+    sift_test_arena_gc => 139,
+    sift_test_wbuf_format => 140,
+    sift_test_store_par => 141,
+    sift_test_cfilt_stats => 142,
+    sift_test_col_ioss_pending => 143,
+    sift_test_unit_room_at_exit => 144,
 }
 fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<usize, SiftError> {
     unsafe {

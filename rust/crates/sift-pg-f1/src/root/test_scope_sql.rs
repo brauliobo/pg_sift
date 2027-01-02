@@ -225,14 +225,20 @@ pub fn sift_rs_test_scope_price_sql(
         Ok(())
     }
 }
-unsafe extern "C" {
-    fn sift_cpg_f1t_pred_text_cb(
-        rel: u32,
-        pred_p: *mut c_void,
-        isnull: *mut bool,
-        out: *mut usize,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
+unsafe fn pred_text_datum(rel: u32, pred: *mut c_void) -> Result<Option<usize>, SiftError> {
+    if pred.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: `pred` is a live PG `List*` of qualifiers on relation `rel`.
+    let d = sift_pg_base::pg::guard(|| unsafe {
+        let name = sift_pg_sys::pg::get_rel_name(rel);
+        let ctx = sift_pg_sys::pg::deparse_context_for(name, rel);
+        let expr = sift_pg_sys::pg::make_ands_explicit(pred.cast());
+        let txt = sift_pg_sys::pg::deparse_expression(expr.cast(), ctx, false, false);
+        let bytes = sift_pg_base::cstr::cstr_bytes(txt);
+        sift_pg_base::pg::server::cstring_to_text_with_len(txt, bytes.len() as core::ffi::c_int).addr()
+    })?;
+    Ok(Some(d))
 }
 pub fn sift_rs_test_scope_legs_emit(
     rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
@@ -252,18 +258,19 @@ pub fn sift_rs_test_scope_legs_emit(
             vals[2] = att_datum(l.rel, l.member)?;
             vals[3] = att_datum(l.rel, l.key)?;
             vals[4] = l.btree as usize;
-            (host_result!(sift_cpg_f1t_pred_text_cb(l.rel, l.pred.cast(), &mut nulls[5], &mut vals[5])))?;
+            match pred_text_datum(l.rel, l.pred.cast())? {
+                Some(d) => vals[5] = d,
+                None => nulls[5] = true,
+            }
             if joined {
                 vals[6] = l.via_rel as usize;
                 vals[7] = att_datum(l.via_rel, l.via_join)?;
                 vals[8] = att_datum(l.via_rel, l.via_member)?;
                 vals[9] = l.via_btree as usize;
-                (sift_pg_base::host_result!(sift_cpg_f1t_pred_text_cb(
-                    l.via_rel,
-                    l.via_pred.cast(),
-                    &mut nulls[10],
-                    &mut vals[10]
-                )))?;
+                match pred_text_datum(l.via_rel, l.via_pred.cast())? {
+                    Some(d) => vals[10] = d,
+                    None => nulls[10] = true,
+                }
             } else {
                 for k in 6..11 {
                     nulls[k] = true;

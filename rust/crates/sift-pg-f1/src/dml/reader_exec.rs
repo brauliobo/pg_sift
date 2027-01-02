@@ -130,7 +130,7 @@ pub(super) fn current<'s, 'a>(
     last.and_then(|k| parts.get_mut(k)).ok_or_else(|| SiftError::invariant("no active table reader part"))
 }
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSrcLayoutC {
+pub extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSrcLayoutC {
     crate::dml::common::dml_val(Some(rel), || table_layout(rel).map(|lay| lay.as_ptr()))
 }
 pub(crate) fn table_layout(rel: &HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {

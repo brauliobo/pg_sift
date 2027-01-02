@@ -25,7 +25,7 @@ fn record_len(head: &[CSiftTomb]) -> Result<usize, SiftError> {
 
 /// Every entry of the log, ordered by key and then by age.
 #[derive(Debug)]
-pub(crate) struct TombWalk<'a> {
+pub struct TombWalk<'a> {
     held: core::slice::Iter<'a, CSiftTomb>,
     runs: Option<MergedTombs>,
     record: Vec<CSiftTomb>,

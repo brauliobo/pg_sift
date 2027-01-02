@@ -237,6 +237,19 @@ fn cseg_zone_rs(seg: Segment<'_>, col: i32, u: u32) -> Result<CSiftCZone, sift_h
     )?;
     Ok(z)
 }
+#[cfg(feature = "testing")]
+/// # Safety
+/// `out` must point to at least 40 writable bytes.
+pub unsafe fn sift_colk_segment_bound_pack(seg: &SiftColSegment, out: *mut u8) -> bool {
+    let mut b = <SiftBound as sift_pg_base::zero::FromZeros>::new_zeroed();
+    let ok = sift_colk_segment_bound(seg, true, &mut b);
+    if ok {
+        // SAFETY: caller guarantees `out` has 40 writable bytes.
+        unsafe { sift_pg_core::sys::root::range::sift_bound_pack(&b, out) };
+    }
+    ok
+}
+
 pub extern "C" fn sift_colk_segment_bound(seg: &SiftColSegment, last: bool, out: &mut SiftBound) -> bool {
     let reader = segment(seg);
     let (schema, nsb, ncut) = (reader.schema(), reader.nsb, reader.ncut);

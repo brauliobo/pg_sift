@@ -11,7 +11,7 @@ use crate::shred::host::JbContainer;
 use crate::shred::pg::{shred_value_rc, sift_rs_shred_jsonb};
 use crate::shred::recheck::CSiftShredRecheck;
 use core::cmp::Ordering;
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::float::f8_order;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
@@ -23,9 +23,6 @@ use sift_shred::dyn_jsonb::{DynBuilder, DynConfig, DynPart};
 use sift_shred::jsonb::JsonbContainer;
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
-unsafe extern "C" {
-    fn sift_cpg_errdata_msg(edata: *const sift_abi::PgErrorData) -> *const c_char;
-}
 fn state_counts(states: &[u8]) -> [u32; 4] {
     let mut counts = [0; 4];
     states.iter().for_each(|&state| counts[usize::from(state & 3)] += 1);
@@ -238,7 +235,7 @@ pub(super) fn sift_rs_test_shred_recheck(
         shred_value_rc(sh, jb, Some(rc))?;
         sh.finish()?;
         let err_msg = rc.error_data().map(|ed| {
-            let mp = sift_cpg_errdata_msg(ed);
+            let mp = (*core::ptr::from_ref(ed).cast::<sift_pg_sys::pg::ErrorData>()).message;
             sift_pg_base::guard::cstr_or_empty(mp).to_owned()
         });
         let sp_ref = sh.spec();

@@ -143,8 +143,6 @@ unsafe extern "C-unwind" {
     static cte_prev_planner_hook: *const c_void;
     #[cfg(feature = "testing")]
     static sift_test_col_rel_inval: bool;
-    #[cfg(feature = "testing")]
-    fn sift_col_test_inval(index: sys::Relation);
     fn sift_xact_callback(func: unsafe extern "C-unwind" fn(c_int, *mut c_void), arg: *mut c_void) -> c_int;
     fn sift_subxact_callback(func: unsafe extern "C-unwind" fn(c_int, u32, u32, *mut c_void), arg: *mut c_void);
     fn ap_pb_forget_arms_xact(ev: c_int, arg: *mut c_void);
@@ -366,8 +364,8 @@ pub(crate) fn cte_test_inval(relid: u32, index: *mut PgNode) -> Result<(), SiftE
     #[cfg(feature = "testing")]
     {
         try_pg(|| unsafe {
-            if !index.is_null() {
-                sift_col_test_inval(index.cast());
+            if let Some(idx) = index.cast::<sift_abi::HostRel>().as_ref() {
+                sift_pg_col::pg_prim::sift_col_test_inval(idx);
             } else if sift_test_col_rel_inval {
                 sys::RelationCacheInvalidateEntry(relid);
             }

@@ -118,4 +118,20 @@ impl CSiftTombLog {
     pub(crate) fn enable_spill(&mut self) {
         self.spill = true;
     }
+    #[cfg(feature = "testing")]
+    pub fn chan_copy(&self) -> CSiftTombChan {
+        self.chan
+    }
+    #[cfg(feature = "testing")]
+    pub fn test_info(&self) -> (*mut core::ffi::c_void, *mut core::ffi::c_void, u64, u64, u64) {
+        let ents = self.ents.entries();
+        let recent = self.recent.entries();
+        (
+            if ents.is_empty() { core::ptr::null_mut() } else { ents.as_ptr().cast_mut().cast() },
+            if recent.is_empty() { core::ptr::null_mut() } else { recent.as_ptr().cast_mut().cast() },
+            ents.len() as u64,
+            recent.len() as u64,
+            self.generation,
+        )
+    }
 }

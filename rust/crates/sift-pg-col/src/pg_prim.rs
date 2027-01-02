@@ -75,8 +75,54 @@ pub fn text_datum_bytes(bytes: &[u8]) -> Result<usize, SiftError> {
 }
 
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    pub fn sift_col_test_inval(idx: &HostRel);
+mod col_test_inval_export {
+    use super::HostRel;
+    #[sift_pg_base::pg::pg_entry(export, abi = "C", entry = sift_col_test_inval)]
+    pub fn export(idx: Option<&HostRel>) -> Result<(), sift_pg_base::pg::PgError> {
+        if let Some(idx) = idx {
+            super::sift_col_test_inval(idx);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "testing")]
+pub fn sift_col_test_inval(idx: &HostRel) {
+    unsafe extern "C" {
+        static sift_test_col_rel_inval: bool;
+        fn sift_col_rel_poison(rel: *mut c_void);
+    }
+    // SAFETY: test-only relcache invalidation hook; `idx` is a live open `Relation`.
+    unsafe {
+        if !sift_test_col_rel_inval {
+            return;
+        }
+        let rel = idx.as_ptr().cast::<sys::RelationData>();
+        if (*rel).rd_refcnt == 0 {
+            return;
+        }
+        let col_rel = crate::am::index_api::sift_col_rel(idx.as_ptr());
+        if !col_rel.is_null() {
+            sift_col_rel_poison(col_rel.cast());
+        }
+        let opts = (*rel).rd_options;
+        if !opts.is_null() {
+            let hdr = opts.cast::<u32>().read_unaligned();
+            let sz = (hdr >> 2) as usize;
+            sys::pfree(opts.cast());
+            (*rel).rd_options = core::ptr::null_mut();
+            const MCXT_ALLOC_NO_OOM: c_int = 0x02;
+            let poison = sift_pg_base::pg::externs::MemoryContextAllocExtended(
+                sift_pg_base::pg::externs::CacheMemoryContext,
+                sz,
+                MCXT_ALLOC_NO_OOM,
+            );
+            if !poison.is_null() {
+                sift_pg_base::guard::opt_slice_mut(poison.cast::<u8>(), sz).fill(0x7f);
+            }
+        }
+        sys::RelationCacheInvalidateEntry((*rel).rd_id);
+    }
 }
 pub use sift_pg_base::pg::mcxt::{mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch};
 

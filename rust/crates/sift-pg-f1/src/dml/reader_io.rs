@@ -510,7 +510,7 @@ pub(crate) extern "C" fn sift_f1_tbl_preagg(rel: &HostRel, pa: PgRef<'_, c_void>
     }
 }
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn sift_f1_tbl_stats(rel: &HostRel, out_st: &mut SiftSrcStatsC) {
+pub extern "C" fn sift_f1_tbl_stats(rel: &HostRel, out_st: &mut SiftSrcStatsC) {
     crate::dml::common::dml_void(Some(rel), || table_stats(rel, uninit_mut(out_st)).map(|_| ()));
 }
 pub(crate) fn table_stats<'a>(

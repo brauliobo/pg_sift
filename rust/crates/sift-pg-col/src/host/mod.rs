@@ -69,6 +69,8 @@ pub mod gran_port;
 pub mod scope_pg;
 pub mod sys;
 pub mod table;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+pub mod test_host;
 pub mod types;
 #[derive(Debug)]
 pub struct ColHost {
@@ -82,6 +84,8 @@ pub struct ColHost {
     pub scope_pg: scope_pg::ScopePgHost,
     pub sys: sys::SysHost,
     pub table: table::TableHost,
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    pub test: test_host::ColTestHost,
 }
 static HOST: OnceLock<&'static ColHost> = OnceLock::new();
 pub fn register(host: &'static ColHost) {

@@ -461,6 +461,19 @@ unsafe extern "C-unwind" {
         arbiterIndexes: *mut List,
         onlySummarizing: bool,
     ) -> *mut List;
+    pub fn eqsel(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn DirectFunctionCall4Coll(
+        func: super::PGFunction,
+        collation: Oid,
+        arg1: Datum,
+        arg2: Datum,
+        arg3: Datum,
+        arg4: Datum,
+    ) -> Datum;
+    pub fn interval_in(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn interval_out(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn uuid_in(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn MemoryContextMemConsumed(context: super::MemoryContext, totals: *mut core::ffi::c_void);
 }
 
 /// # Safety

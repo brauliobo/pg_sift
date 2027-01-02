@@ -252,10 +252,7 @@ pub(crate) fn count_sorts() -> bool {
 
 pub(crate) fn invalidate(idx: &HostRel) -> Result<bool, SiftError> {
     #[cfg(feature = "testing")]
-    // SAFETY: `idx` is a live PostgreSQL relation handle.
-    unsafe {
-        pg_try_call(|| sift_pg_col::pg_prim::sift_col_test_inval(idx))?;
-    }
+    pg_try_call(|| sift_pg_col::pg_prim::sift_col_test_inval(idx))?;
     #[cfg(not(feature = "testing"))]
     let _ = idx;
     Ok(false)

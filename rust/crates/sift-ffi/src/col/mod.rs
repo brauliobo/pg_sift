@@ -4,6 +4,8 @@ mod f2;
 mod gran_port;
 #[cfg(feature = "host-pg")]
 mod scope_pg;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+mod test_host;
 
 pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColHost {
     agg: sift_pg_col::host::agg::AggHost {
@@ -96,6 +98,8 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
     scope_pg: scope_pg::SCOPE_PG,
     #[cfg(not(feature = "host-pg"))]
     scope_pg: sift_pg_col::host::scope_pg::ScopePgHost {},
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    test: test_host::COL_TEST,
     sys: sift_pg_col::host::sys::SysHost {
         #[cfg(feature = "host-pg")]
         sift_cache_kind_at: sift_pg_runtime::crt::cachebudget_evict::sift_cache_kind_at,
