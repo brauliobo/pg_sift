@@ -73,7 +73,7 @@ fn rescan_one(relid: u32, is_derived: &mut bool) -> Result<(), SiftError> {
         if super::pg_syms::sift_am_oid_is_derived(super::leaf::q_sql::sql_rel_am(&rel)) {
             *is_derived = true;
             let mut restart = false;
-            pg::sift_crt_pg_derived_wants_restart(index, &mut restart)?;
+            pg::sift_crt_pg_derived_wants_restart(&*index, &mut restart)?;
             if restart {
                 let _ = pg::sift_crt_pg_derived_request(&*index);
             }

@@ -293,22 +293,19 @@ pub(crate) fn sql_status_guarded(
     }
 }
 pub(crate) fn sql_status_emit(rows: &mut SetRows<'_>, row: &CStatusResult, with_health: bool) -> Result<(), SiftError> {
-    // SAFETY: each value of the row was made for its column, and the text of the lag lives as long as the row.
-    unsafe {
-        if !with_health {
-            return rows.put(&row.v, &row.nulls);
-        }
-        const N: usize = crate::csys::sql_status::ST_NCOLS;
-        let mut v = [0usize; N + 1];
-        let mut nulls = [false; N + 1];
-        v[..N].copy_from_slice(&row.v);
-        nulls[..N].copy_from_slice(&row.nulls);
-        match row.derived_lag() {
-            Some(lag) => v[N] = pg::sift_crt_pg_cstring_text(lag.as_ptr())?,
-            None => nulls[N] = true,
-        }
-        rows.put(&v, &nulls)
+    if !with_health {
+        return rows.put(&row.v, &row.nulls);
     }
+    const N: usize = crate::csys::sql_status::ST_NCOLS;
+    let mut v = [0usize; N + 1];
+    let mut nulls = [false; N + 1];
+    v[..N].copy_from_slice(&row.v);
+    nulls[..N].copy_from_slice(&row.nulls);
+    match row.derived_lag() {
+        Some(lag) => v[N] = pg::sift_crt_pg_cstring_text(lag)?,
+        None => nulls[N] = true,
+    }
+    rows.put(&v, &nulls)
 }
 pub(crate) fn sql_maint_tbl_acl(rel: &HostRel) -> Result<(), SiftError> {
     let relid = u64::from(rel.oid());

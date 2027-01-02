@@ -310,7 +310,7 @@ pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
 }
 pub extern "C" fn sift_json_build_object_swap(q: Option<&mut sift_pg_sys::pg::Query>) {
     let Some(q) = q else { return };
-    unsafe { pg_global::result(|| pg::sift_crt_pg_json_swap(ptr::from_mut(q))) };
+    pg_global::result(|| pg::sift_crt_pg_json_swap(q));
 }
 pub fn argext_aggref_dir(a: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Aggref>) -> Result<c_int, SiftError> {
     unsafe {
@@ -358,16 +358,11 @@ pub extern "C" fn sift_filter_build(
     unsafe {
         let f = sift_filter_create(mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr));
         pg_global::result(|| {
-            let pages = pg::sift_crt_pg_tbm_begin(ptr::from_mut(tbm))?;
+            let pages = pg::sift_crt_pg_tbm_begin(tbm)?;
             let (mut blk, mut lossy, mut offs, mut noffs) = (0u32, false, [0u16; 291], 0i32);
             let add = loop {
-                let more = pg::sift_crt_pg_tbm_next(
-                    pages.cast(),
-                    (&raw mut blk).cast(),
-                    (&raw mut lossy).cast(),
-                    offs.as_mut_ptr().cast(),
-                    (&raw mut noffs).cast(),
-                );
+                let more =
+                    pg::sift_crt_pg_tbm_next(&mut *pages.cast(), &mut blk, &mut lossy, offs.as_mut_ptr(), &mut noffs);
                 match more {
                     Ok(0) => break Ok(()),
                     Err(e) => break Err(e),
@@ -384,7 +379,7 @@ pub extern "C" fn sift_filter_build(
                     }
                 }
             };
-            let _ = pg::sift_crt_pg_tbm_end(pages.cast());
+            let _ = pg::sift_crt_pg_tbm_end(&mut *pages.cast());
             add
         });
         f.cast()

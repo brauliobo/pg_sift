@@ -136,12 +136,12 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     let total_slab = sz0 + sz1 + sz2;
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let ar_raw = pg::sift_crt_pg_alloc_aligned(cx.cast(), mem::size_of::<CParArenas>() as u64, 128, 4)?;
+            let ar_raw = pg::sift_crt_pg_alloc_aligned(cx.as_ref(), mem::size_of::<CParArenas>() as u64, 128, 4)?;
             let ar = &mut *ar_raw.cast::<CParArenas>();
             ar.n = nthreads;
             for worker in ar.w.iter_mut().take(nthreads as usize) {
                 let arenas: &mut [CArena; 3] = &mut *ptr::from_mut(worker).cast();
-                let slab = pg::sift_crt_pg_alloc_aligned(cx.cast(), total_slab as u64, 64, 1)?.cast::<u8>();
+                let slab = pg::sift_crt_pg_alloc_aligned(cx.as_ref(), total_slab as u64, 64, 1)?.cast::<u8>();
                 let mut rest = sift_pg_base::guard::opt_slice_mut(slab, total_slab);
                 for (arena, cap) in arenas.iter_mut().zip([sz0, sz1, sz2]) {
                     let (chunk, next) = rest.split_at_mut(cap);

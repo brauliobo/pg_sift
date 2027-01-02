@@ -46,10 +46,10 @@ pub(crate) fn open_index_lock(indexoid: u32, lock: LockMode) -> Result<OpenRel, 
     }
 }
 pub(crate) fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
-    unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), a_u0) }
+    pg::sift_crt_pg_alloc(None, a_u0)
 }
 pub(crate) fn palloc0(a_u0: u64) -> Result<*mut u8, SiftError> {
-    unsafe { pg::sift_crt_pg_alloc_zero(ptr::null_mut(), a_u0) }
+    pg::sift_crt_pg_alloc_zero(None, a_u0)
 }
 /// The words C takes for the inputs of the phase budgets.
 pub(crate) type PhaseInputs = [u64; 128];

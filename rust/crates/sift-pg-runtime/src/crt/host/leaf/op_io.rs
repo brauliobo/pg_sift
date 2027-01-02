@@ -120,7 +120,7 @@ fn sr_walk_range(
 }
 pub(crate) fn wt_begin(index: &HostRel, mode: c_int) -> Result<*mut HostWriteTarget, SiftError> {
     unsafe {
-        let wt = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CSiftWriteTarget>() as u64)?
+        let wt = &mut *pg::sift_crt_pg_alloc_zero(None, mem::size_of::<CSiftWriteTarget>() as u64)?
             .cast::<CSiftWriteTarget>();
         wt.index = index.as_ptr();
         wt.mode = mode;
@@ -196,7 +196,7 @@ impl CSiftWriteTarget {
         let mut got = 0u64;
         unsafe {
             let start =
-                pg::sift_crt_pg_reserve_below(self.index, u64::from(want), u64::from(min), 0, 0, &mut got)? as u32;
+                pg::sift_crt_pg_reserve_below(&*self.index, u64::from(want), u64::from(min), 0, 0, &mut got)? as u32;
             self.push_extent(Extents::Taken, CSiftExtent { start, nblocks: got as u32 })?;
             #[cfg(feature = "testing")]
             if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
@@ -208,7 +208,7 @@ impl CSiftWriteTarget {
     }
     pub(crate) fn reserve_below(&mut self, want: u32, min: u32, limit: u32) -> Result<(u32, u32), SiftError> {
         let (want, min, limit, mut got) = (u64::from(want), u64::from(min), u64::from(limit), 0u64);
-        let start = unsafe { pg::sift_crt_pg_reserve_below(self.index, want, min, limit, 1, &mut got) }?;
+        let start = pg::sift_crt_pg_reserve_below(unsafe { &*self.index }, want, min, limit, 1, &mut got)?;
         Ok((start as u32, got as u32))
     }
     pub(crate) fn push_spare(&mut self, start: u32, nblocks: u32) -> Result<(), SiftError> {
@@ -247,7 +247,7 @@ impl CSiftWriteTarget {
         let mut bufs = [0i32; 16];
         unsafe {
             for (i, &blk) in blocks[..n].iter().enumerate() {
-                bufs[i] = pg::sift_crt_pg_new_locked(self.index.cast(), u64::from(blk))? as i32;
+                bufs[i] = pg::sift_crt_pg_new_locked(&*self.index, u64::from(blk))? as i32;
             }
             let (to, from) = (bufs.as_mut_ptr().cast(), srcs.as_mut_ptr().cast());
             let res = pg::sift_crt_pg_log_pages(self.index.cast(), to, from, n as i64);
@@ -372,7 +372,8 @@ pub(crate) fn sr_init_env(nextents: i32) -> Result<ReaderEnv, SiftError> {
     // SAFETY: reads of the globals of this backend, and an allocation in the current context.
     unsafe {
         let mcxt = crate::crt::host::pg_syms::CurrentMemoryContext;
-        let pagestart = pg::sift_crt_pg_alloc(mcxt.cast(), ((i64::from(nextents) + 1) * 4) as u64)?.cast();
+        let pagestart =
+            pg::sift_crt_pg_alloc(mcxt.cast::<HostMemCtx>().as_ref(), ((i64::from(nextents) + 1) * 4) as u64)?.cast();
         Ok(ReaderEnv { mcxt: mcxt.cast(), bas: sift_maint_ring.cast(), pagestart })
     }
 }

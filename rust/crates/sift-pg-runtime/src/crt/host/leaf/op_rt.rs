@@ -71,12 +71,11 @@ pub(crate) fn fsm_reuse_log(rel: &HostRel, extents: &[wire::SiftFsmExtent]) -> R
     }
 }
 pub(crate) fn fsm_reuse_redo(record: &mut XLogReaderState) -> Result<(), SiftError> {
-    let a_p0 = ptr::from_mut(record);
     // SAFETY: the reader of the record that is replayed.
     unsafe {
         let mut ra_p1 = core::ptr::null_mut();
         let mut ra_u0: u64 = 0;
-        let ra_ret = pg::sift_crt_pg_reuse_data(a_p0.cast(), &mut ra_p1, &mut ra_u0)?;
+        let ra_ret = pg::sift_crt_pg_reuse_data(record, &mut ra_p1, &mut ra_u0)?;
         let len = ra_u0 as usize;
         let header = mem::offset_of!(CSiftXlStructReuse, blocks);
         if len <= header || len > mem::size_of::<CSiftXlStructReuse>() || (len - header) % 4 != 0 {
@@ -179,14 +178,13 @@ pub(crate) fn check_put_prob(
     message: &CStr,
     detail: Option<&CStr>,
 ) -> Result<(), SiftError> {
-    // SAFETY: the texts are C strings, and the check holds its result set.
+    let text = pg::sift_crt_pg_cstring_text(message)?;
+    let more = match detail {
+        Some(detail) => pg::sift_crt_pg_cstring_text(detail)?,
+        None => 0,
+    };
+    let nulls = [false, segment == SIFT_CHECK_WHOLE, false, detail.is_none()];
     unsafe {
-        let text = pg::sift_crt_pg_cstring_text(message.as_ptr().cast())?;
-        let more = match detail {
-            Some(detail) => pg::sift_crt_pg_cstring_text(detail.as_ptr().cast())?,
-            None => 0,
-        };
-        let nulls = [false, segment == SIFT_CHECK_WHOLE, false, detail.is_none()];
         crate::crt::host::crt_put_srf_row(
             &mut *ck.rows.cast(),
             &[ck.relid as usize, segment as usize, text, more],
@@ -263,8 +261,7 @@ fn btree_problems(
 }
 /// Checks a relation of ours; with a record of a check it reports what it finds there, else it raises it.
 pub(crate) fn check_dispatch_rel(mut ck: Option<&mut CCheck>, relid: u32, heapall: bool) -> Result<(), SiftError> {
-    let record = ck.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut).cast::<u8>();
-    let (a_p0, a_u0, a_u1) = (record, u64::from(relid), u64::from(heapall));
+    let (a_u0, a_u1) = (u64::from(relid), u64::from(heapall));
     // SAFETY: the record is null or the one of the running check.
     unsafe {
         let am = queries::relid_relam(relid);
@@ -298,7 +295,7 @@ pub(crate) fn check_dispatch_rel(mut ck: Option<&mut CCheck>, relid: u32, heapal
             }
             Ok(())
         } else if crate::crt::host::pg_syms::sift_am_oid_is_derived(am) {
-            pg::sift_crt_pg_check_derived(a_p0.cast(), a_u0)
+            pg::sift_crt_pg_check_derived(ck.as_deref_mut().map(|c| &mut *ptr::from_mut(c).cast()), a_u0)
         } else if am == cat.col_am {
             pg::sift_crt_pg_check_col(ck.as_deref_mut().map(|c| &mut *ptr::from_mut(c).cast()), a_u0, a_u1)
         } else {
@@ -314,10 +311,10 @@ pub(crate) fn check_one_exec(
 ) -> Result<(), SiftError> {
     // SAFETY: the record and the scratch context live until the check returns, and so do the rows.
     unsafe {
-        let ck = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CCheck>() as u64)?.cast::<CCheck>();
+        let ck = &mut *pg::sift_crt_pg_alloc_zero(None, mem::size_of::<CCheck>() as u64)?.cast::<CCheck>();
         (ck.relid, ck.rows, ck.max_problems, ck.cx) =
             (relid, rows.as_ptr().cast(), max_problems, crate::crt::host::pg_syms::CurrentMemoryContext);
-        let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr())?;
+        let scratch = pg::sift_crt_pg_create_allocset(ck.cx.as_ref(), Some(c"sift check"))?;
         let res = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             check_dispatch_rel(Some(ck), relid, heapall)

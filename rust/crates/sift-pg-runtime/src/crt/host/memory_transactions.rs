@@ -55,9 +55,7 @@ pub unsafe extern "C" fn sift_mem_allocset_create(
     name: *const c_char,
 ) -> *mut sift_abi::HostMemCtx {
     unsafe {
-        super::create_context(parent.as_ref(), crate::csys::sql_api::opt_cstr(name), |p, n| {
-            pg::sift_crt_pg_create_allocset(p, n)
-        })
+        super::create_context(parent.as_ref(), crate::csys::sql_api::opt_cstr(name), pg::sift_crt_pg_create_allocset)
     }
 }
 #[unsafe(no_mangle)]

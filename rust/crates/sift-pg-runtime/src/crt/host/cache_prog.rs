@@ -232,7 +232,7 @@ super::host_fns! { safe
     pub(crate) fn sift_r3_host_prog_mutant1() -> bool => pg::sift_crt_pg_progress_mutant() != 0;
     pub(crate) fn sift_r3_host_prog_notices_enabled() -> bool => pg::sift_crt_pg_notices() != 0;
     pub(crate) fn sift_r3_host_prog_phase_op(phase: i32) -> Option<&'static CStr> => phases().get(phase as usize).and_then(|p| p.operation.get());
-    pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: &HostMemCtx, slot_size: usize) -> Result<*mut u8, SiftError> => pg::sift_crt_pg_alloc_zero(track_cx.as_ptr(), slot_size as u64);
+    pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: &HostMemCtx, slot_size: usize) -> Result<*mut u8, SiftError> => pg::sift_crt_pg_alloc_zero(Some(track_cx), slot_size as u64);
     pub(crate) fn sift_r3_host_cache_call_oldest(kind: &CCacheKind) -> Result<u64, SiftError> => Ok(sift_pg_base::pg::guard(|| kind.oldest.map_or(0, |f| f(kind.ctx)))?);
     pub(crate) fn sift_r3_host_cache_call_evict_one(kind: &CCacheKind) -> Result<bool, SiftError> => Ok(sift_pg_base::pg::guard(|| kind.evict_one.is_some_and(|f| f(kind.ctx)))?);
 }
@@ -258,7 +258,7 @@ pub(crate) fn sift_r3_host_prog_am_op(am: u32) -> &'static CStr {
 }
 pub(crate) fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<(*mut HostMemCtx, usize), SiftError> {
     let mut header = 0u64;
-    let cx = unsafe { pg::sift_crt_pg_create_slab(slot_size as u64, &mut header)? };
+    let cx = pg::sift_crt_pg_create_slab(slot_size as u64, &mut header)?;
     Ok((cx, header as usize))
 }
 pub(crate) fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
@@ -301,7 +301,7 @@ pub(crate) fn sift_r3_host_prog_copy_row(cx: &HostMemCtx, row: &CProgressRow) ->
     let sz = mem::size_of::<CProgressRow>() as u64;
     unsafe {
         let dst = pg_global::result_out(ptr::null_mut(), |out| {
-            *out = pg::sift_crt_pg_alloc(cx.as_ptr().cast(), sz)?;
+            *out = pg::sift_crt_pg_alloc(Some(cx), sz)?;
             Ok(())
         });
         sift_pg_base::guard::copy_opt(row, dst.cast::<CProgressRow>(), 1);
@@ -329,9 +329,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_create_context_in(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx {
     unsafe {
-        super::create_context(parent.as_ref(), crate::csys::sql_api::opt_cstr(name), |p, n| {
-            pg::sift_crt_pg_create_cache_child(p, n)
-        })
+        super::create_context(parent.as_ref(), crate::csys::sql_api::opt_cstr(name), pg::sift_crt_pg_create_cache_child)
     }
 }
 pub fn sift_cache_root_context() -> *mut HostMemCtx {

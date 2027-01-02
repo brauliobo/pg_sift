@@ -96,8 +96,7 @@ pub(crate) struct DirView<'a> {
 impl<'a> DirView<'a> {
     /// The directory as it is published now, held until the view is dropped.
     pub(crate) fn published(index: &'a HostRel) -> Result<Self, SiftError> {
-        // SAFETY: the relation is open.
-        let snap = unsafe { pg::sift_crt_pg_read_view(index.as_ptr().cast())? };
+        let snap = pg::sift_crt_pg_read_view(index)?;
         Self::owned(index, snap.cast(), false)
     }
     /// A copy of the directory in the current context.
@@ -122,7 +121,7 @@ impl Drop for DirView<'_> {
             if self.copied {
                 super::pg_syms::sift_dir_free(snap.cast());
             } else {
-                pg::sift_crt_pg_release_view(self.index.as_ptr().cast(), snap.cast());
+                pg::sift_crt_pg_release_view(self.index, &mut *snap.cast());
             }
         }
     }
@@ -352,23 +351,21 @@ pub extern "C" fn sift_maint_rescan_db() {
     }
 }
 pub fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_on(Some(index), || {
-            let is_der = super::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(index));
-            if is_der {
-                let mut wants = false;
-                pg::sift_crt_pg_restart_derived(index.as_ptr(), &mut wants)?;
-                if wants {
-                    return pg::sift_crt_pg_derived_request(index);
-                }
-                return Ok(());
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || {
+        let is_der = super::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(index));
+        if is_der {
+            let mut wants = false;
+            pg::sift_crt_pg_restart_derived(index, &mut wants)?;
+            if wants {
+                return pg::sift_crt_pg_derived_request(index);
             }
-            if col && sift_r3_host_meta_peek_block0(index)?.major == SIFT_FORMAT2_MAJOR {
-                return pg::sift_crt_pg_rescan(index);
-            }
-            pg::sift_crt_pg_request_worker(index, u64::from(col))
-        });
-    }
+            return Ok(());
+        }
+        if col && sift_r3_host_meta_peek_block0(index)?.major == SIFT_FORMAT2_MAJOR {
+            return pg::sift_crt_pg_rescan(index);
+        }
+        pg::sift_crt_pg_request_worker(index, u64::from(col))
+    });
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_verify_rel_nblocks(index: &HostRel) -> Result<u32, SiftError> => pg::sift_crt_pg_nblocks(index);
@@ -377,5 +374,5 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_f2_quarantine_info(index: &HostRel, sqlerrcode: &mut i32, reason: &mut [c_char]) -> Result<bool, SiftError> => pg::sift_crt_pg_quarantine_info(index, sqlerrcode, reason);
 }
 super::host_fns! { safe
-    pub(crate) fn sift_r3_host_f2_maint_step(rel: &HostRel, claim: &SiftMaintClaim) -> Result<i32, SiftError> => pg::sift_crt_pg_maint_step(rel.as_ptr().cast(), ptr::from_ref(claim).cast_mut().cast()).map(|v| v as i32);
+    pub(crate) fn sift_r3_host_f2_maint_step(rel: &HostRel, claim: &SiftMaintClaim) -> Result<i32, SiftError> => pg::sift_crt_pg_maint_step(rel, claim).map(|v| v as i32);
 }

@@ -80,7 +80,7 @@ super::host_fns! { safe
         let ptr = pg::sift_crt_pg_labels().cast::<CResLabels>();
         sift_pg_base::guard::opt_slice(ptr, sift_r3_host_prog_resource_count() as usize)
     };
-    pub(super) fn datum_cstr(text: &CStr) -> Result<usize, SiftError> => pg::sift_crt_pg_cstring_text(text.as_ptr());
+    pub(super) fn datum_cstr(text: &CStr) -> Result<usize, SiftError> => pg::sift_crt_pg_cstring_text(text);
     pub(super) fn bounds_digest() -> &'static CStr => CStr::from_ptr(pg::sift_crt_pg_bounds_digest());
     pub(super) fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> => Ok(pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits.as_ptr()))? as usize);
 }

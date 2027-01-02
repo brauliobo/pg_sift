@@ -83,8 +83,7 @@ impl Drop for ApiRel {
 }
 /// `text` as a value of SQL.
 pub(crate) fn text_datum(text: &CStr) -> Result<usize, SiftError> {
-    // SAFETY: the text ends with a zero byte.
-    unsafe { pg::sift_crt_pg_cstring_text(text.as_ptr()) }
+    pg::sift_crt_pg_cstring_text(text)
 }
 fn numeric_datum(text: &CStr) -> Result<usize, SiftError> {
     // SAFETY: the text ends with a zero byte.
@@ -280,7 +279,8 @@ pub(crate) fn sift_rs_maintain_exec(relid: u32) -> Result<CMaintainResult, SiftE
     let mut done = CMaintainResult::new_zeroed();
     if is_derived {
         // SAFETY: the result is writable.
-        unsafe { pg::sift_crt_pg_derived_maintain((&raw mut done).cast(), u64::from(relid)) }?;
+        // SAFETY: `done` is initialized and matches `MaintainResult` C layout.
+        pg::sift_crt_pg_derived_maintain(unsafe { &mut *ptr::from_mut(&mut done).cast() }, u64::from(relid))?;
     } else {
         let r = ApiRel::open(relid)?;
         let (start, wal_before) = q_sql::sql_now_and_wal();

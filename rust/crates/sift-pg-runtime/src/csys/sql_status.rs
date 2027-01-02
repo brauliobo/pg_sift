@@ -171,7 +171,7 @@ fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError
         };
         let (mut other, mut base) = (None, None);
         if let Some(open) = heap.as_deref() {
-            let base_oid = pg::sift_crt_pg_derived_base(open.as_ptr().cast(), u64::from(c.relid))? as u32;
+            let base_oid = pg::sift_crt_pg_derived_base(open, u64::from(c.relid))? as u32;
             if base_oid == c.heap {
                 base = Some(open);
             } else if base_oid != 0 {
@@ -204,9 +204,7 @@ fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError
             if r.peek.status == SIFT_FMT_EMPTY {
                 row.put_text(ST_STATE, c"building")?;
             } else {
-                let optional = |rel: Option<&HostRel>| rel.map_or(ptr::null_mut(), |rel| rel.as_ptr());
-                let (heap, base) = (optional(heap.as_deref()), optional(base));
-                pg::sift_crt_pg_derived_status(ptr::from_mut(row).cast(), heap.cast(), base.cast(), r.rel.cast())?;
+                pg::sift_crt_pg_derived_status(&mut *ptr::from_mut(row).cast(), heap.as_deref(), base, &*r.rel)?;
             }
         } else {
             let sp = space_of(&r)?;
@@ -280,7 +278,7 @@ pub(crate) fn sift_rs_status_run(
 /// A memory context below the current one.
 pub(crate) fn scratch(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftError> {
     // SAFETY: nothing else manages the child, and its owner drops it before the caller returns.
-    unsafe { PgMemCtx::from_owned(pg::sift_crt_pg_create_allocset(ptr::null_mut(), name.as_ptr())?) }
+    unsafe { PgMemCtx::from_owned(pg::sift_crt_pg_create_allocset(None, Some(name))?) }
         .ok_or_else(|| SiftError::invariant("null scratch context"))
 }
 pub(crate) fn sift_rs_derived_lag(relid: u32) -> Result<Option<CString>, SiftError> {

@@ -44,7 +44,6 @@ pub(crate) use crate::pg::externs::{
     sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts, sift_r3_host_now_us,
     sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
-use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -113,10 +112,8 @@ pub(crate) fn open_table(relid: u32, lock: LockMode) -> Result<OpenRel, SiftErro
 fn create_context(
     parent: Option<&HostMemCtx>,
     name: Option<&core::ffi::CStr>,
-    create: impl FnOnce(*mut HostMemCtx, *const c_char) -> Result<*mut HostMemCtx, SiftError>,
+    create: impl FnOnce(Option<&HostMemCtx>, Option<&core::ffi::CStr>) -> Result<*mut HostMemCtx, SiftError>,
 ) -> *mut HostMemCtx {
-    let (parent, name) =
-        (parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr), name.map_or(ptr::null(), core::ffi::CStr::as_ptr));
     pg_global::result_out(ptr::null_mut(), |out| Ok(*out = create(parent, name)?))
 }
 pub(crate) fn crt_put_srf_row(

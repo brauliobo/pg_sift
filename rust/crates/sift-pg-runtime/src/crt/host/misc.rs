@@ -291,7 +291,7 @@ pub extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
 pub unsafe extern "C" fn sift_wal_snapshot_conflict(index: *mut HostRel, blk: u32, horizon: u64) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
-            *out = pg::sift_crt_pg_log_reuse(index.cast(), u64::from(blk), horizon)? != 0;
+            *out = pg::sift_crt_pg_log_reuse(&*index, u64::from(blk), horizon)? != 0;
             Ok(())
         })
     }
@@ -433,8 +433,8 @@ pub(crate) fn sift_crt_test_limits(rows: &mut sift_pg_base::pg::sql_call::SetRow
             sift_pg_base::guard::opt_slice(pg::sift_crt_pg_effective().cast_const(), count),
         );
         for i in 0..count {
-            let d0 = pg::sift_crt_pg_cstring_text(limits[i].id)?;
-            let d1 = pg::sift_crt_pg_cstring_text(limits[i].macro_name)?;
+            let d0 = pg::sift_crt_pg_cstring_text(CStr::from_ptr(limits[i].id))?;
+            let d1 = pg::sift_crt_pg_cstring_text(CStr::from_ptr(limits[i].macro_name))?;
             let vals = [d0, d1, defs[i] as usize, eff[i] as usize, usize::from(limits[i].hooked)];
             rows.put(&vals, &[false; 5])?;
         }

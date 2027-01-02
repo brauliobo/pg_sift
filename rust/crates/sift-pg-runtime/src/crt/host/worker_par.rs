@@ -85,8 +85,7 @@ fn subject_database() -> Result<*mut c_char, SiftError> {
 fn par_enter(concurrent: bool) -> Result<*mut HostParallelLeader, SiftError> {
     // SAFETY: the record is new and zeroed, in the memory of the transaction.
     unsafe {
-        let rl = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CR3ParLeader>() as u64)?
-            .cast::<CR3ParLeader>();
+        let rl = &mut *pg::sift_crt_pg_alloc_zero(None, mem::size_of::<CR3ParLeader>() as u64)?.cast::<CR3ParLeader>();
         rl.pushed_active = pg::sift_crt_pg_push_snapshot()?;
         rl.pub_ldr.snapshot = sift_pg_base::pg::guard(|| {
             if concurrent {
@@ -246,7 +245,7 @@ fn par_end(ldr: &mut CSiftParLeader) {
         }
         let _ = pg::sift_crt_pg_exit_parallel();
         if !snapshot.is_null() {
-            let _ = pg::sift_crt_pg_drop_snapshot(snapshot.cast());
+            let _ = pg::sift_crt_pg_drop_snapshot(&*snapshot);
         }
         if pushed {
             let _ = pg::sift_crt_pg_pop_snapshot();
@@ -341,7 +340,7 @@ fn worker_end(w: &mut CSiftParWorker) {
             }
         }
         if w.restored && !w.snapshot.is_null() {
-            let _ = pg::sift_crt_pg_unregister_snapshot(w.snapshot.cast());
+            let _ = pg::sift_crt_pg_unregister_snapshot(&*w.snapshot);
             w.snapshot = ptr::null_mut();
         }
         if !w.index.is_null() && w.index != w.heap {
