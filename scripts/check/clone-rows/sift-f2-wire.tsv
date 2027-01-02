@@ -284,7 +284,6 @@
 4	fn	encode
 31	fn	encode_posting
 9	fn	f8_key
-29	fn	finish
 2	fn	for_each_key
 4	fn	lo
 13	fn	numeric_spans

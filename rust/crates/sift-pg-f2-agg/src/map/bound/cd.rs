@@ -138,6 +138,70 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
         Ok(())
     }
 }
+pub(crate) fn mark_vq_leaves(
+    used: &mut [u64],
+    store: &CSiftF2Store,
+    vq: Option<&crate::preagg::dist::CSiftPreaggVqual>,
+) {
+    if let Some(vq) = vq {
+        mark_leaf(used, store, vq.leaf);
+        for k in 0..(vq.nexcl.clamp(0, 32) as usize) {
+            mark_leaf(used, store, vq.excl[k].col);
+        }
+        for k in 0..(vq.ndpred.clamp(0, 32) as usize) {
+            mark_leaf(used, store, vq.dpred[k].leaf);
+        }
+    }
+}
+
+pub(crate) fn mark_used_dims(used: &mut [u64], store: &CSiftF2Store, cdr: &CSiftPreaggCubeDesc, dmask: u32) {
+    for d in 0..(cdr.ndims as usize) {
+        if ((dmask >> d) & 1) != 0 {
+            mark_leaf(used, store, c_int::from(cdr.dim_leaf[d]));
+        }
+    }
+}
+
+pub(crate) fn cd_filter_with_leaves(
+    st: &CSiftPreaggStored,
+    fact_quals: Option<core::ptr::NonNull<sift_abi::PgList>>,
+    cubes: &[CSiftPreaggCubeDesc],
+    mark_extra: impl FnOnce(&mut [u64], &CSiftF2Store),
+) -> Result<(u64, Option<core::ptr::NonNull<sift_abi::PgBitmapset>>), sift_host::SiftError> {
+    unsafe {
+        let unfiltered = (st.att_bloom, core::ptr::NonNull::new(st.inputs.cast_mut()));
+        let store = &*st.binding.store.cast::<CSiftF2Store>();
+        if store.ncols <= 0 {
+            return Ok(unfiltered);
+        }
+        let mut used = vec![0u64; (store.ncols as usize).div_ceil(64)];
+        let mut bail = false;
+        for cd in cubes {
+            if bail {
+                break;
+            }
+            mark_cube(&mut used, store, cd, &mut bail);
+        }
+        if bail {
+            return Ok(unfiltered);
+        }
+        mark_extra(&mut used, store);
+        let (mut att_bloom, mut inputs) = (st.att_bloom, st.inputs);
+        cd_mark_quals_and_filter(
+            &*st.index,
+            fact_quals.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
+            st.inputs,
+            st.att_bloom,
+            st.binding.leaf,
+            store,
+            &mut used,
+            &mut att_bloom,
+            &mut inputs,
+        )?;
+        Ok((att_bloom, core::ptr::NonNull::new(inputs.cast_mut())))
+    }
+}
+
 pub(crate) fn map_cd_filter_rs(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
@@ -156,84 +220,50 @@ pub(crate) fn map_cd_filter_rs(
         {
             return Ok(unfiltered);
         }
-        let store = &*st.binding.store.cast::<CSiftF2Store>();
-        if store.ncols <= 0 {
-            return Ok(unfiltered);
-        }
-        let nwords = (store.ncols as usize).div_ceil(64);
-        let mut used = vec![0u64; nwords];
-        let mut bail = false;
-        if let Some((cd, _)) = bound {
-            mark_cube(&mut used, store, cd, &mut bail);
-        } else {
-            for k in 0..(st.plan_layout.ncubes.clamp(0, 48) as usize) {
-                if bail {
-                    break;
+        let cubes = match bound {
+            Some((cd, _)) => core::slice::from_ref(cd),
+            None => &st.plan_layout.cube[..(st.plan_layout.ncubes.clamp(0, 48) as usize)],
+        };
+        let (bloom, inputs) = cd_filter_with_leaves(
+            st,
+            core::ptr::NonNull::new(mr.run.spec().fact_quals.cast()),
+            cubes,
+            |used, store| {
+                for col in u.cols() {
+                    mark_leaf(used, store, col.leaf);
                 }
-                mark_cube(&mut used, store, &st.plan_layout.cube[k], &mut bail);
-            }
-        }
-        if bail {
-            return Ok(unfiltered);
-        }
-        for col in u.cols() {
-            mark_leaf(&mut used, store, col.leaf);
-        }
-        for p in 0..(u.npred().max(0) as usize) {
-            mark_leaf(&mut used, store, (*u.preds().as_ptr().add(p)).col);
-        }
-        mark_leaf(&mut used, store, mr.range_leaf);
-        mark_leaf(&mut used, store, mr.month_leaf);
-        mark_leaf(&mut used, store, mr.dim_ctx.mem_leaf);
-        for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
-            mark_leaf(&mut used, store, mr.dim_ctx.req[i].raw_leaf);
-        }
-        for k in 0..(mr.nfdims.clamp(0, 16) as usize) {
-            mark_leaf(&mut used, store, mr.fdims[k].raw_leaf);
-        }
-        if !mr.run.spec().scope_weights.is_null() {
-            mark_leaf(&mut used, store, u.scope_leaf());
-        }
-        if let Some((cdr, pbr)) = bound {
-            let dmask = used_dim_mask_rs(mr, pbr);
-            if !pbr.eb.vq.is_null() {
-                let vq = &*pbr.eb.vq;
-                mark_leaf(&mut used, store, vq.leaf);
-                for k in 0..(vq.nexcl.clamp(0, 32) as usize) {
-                    mark_leaf(&mut used, store, vq.excl[k].col);
+                for p in 0..(u.npred().max(0) as usize) {
+                    mark_leaf(used, store, (*u.preds().as_ptr().add(p)).col);
                 }
-                for k in 0..(vq.ndpred.clamp(0, 32) as usize) {
-                    mark_leaf(&mut used, store, vq.dpred[k].leaf);
+                mark_leaf(used, store, mr.range_leaf);
+                mark_leaf(used, store, mr.month_leaf);
+                mark_leaf(used, store, mr.dim_ctx.mem_leaf);
+                for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
+                    mark_leaf(used, store, mr.dim_ctx.req[i].raw_leaf);
                 }
-            }
-            for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
-                if pbr.db.req[i].dim < 0 {
-                    mark_leaf(&mut used, store, pbr.db.req[i].phys_leaf);
+                for k in 0..(mr.nfdims.clamp(0, 16) as usize) {
+                    mark_leaf(used, store, mr.fdims[k].raw_leaf);
                 }
-            }
-            for agg in pbr.aggs.as_slice() {
-                if let DistSource::ZoneConst(leaf) = agg.dist {
-                    mark_leaf(&mut used, store, leaf);
+                if !mr.run.spec().scope_weights.is_null() {
+                    mark_leaf(used, store, u.scope_leaf());
                 }
-            }
-            for d in 0..(cdr.ndims as usize) {
-                if ((dmask >> d) & 1) != 0 {
-                    mark_leaf(&mut used, store, c_int::from(cdr.dim_leaf[d]));
+                if let Some((cdr, pbr)) = bound {
+                    let dmask = used_dim_mask_rs(mr, pbr);
+                    mark_vq_leaves(used, store, pbr.eb.vq.as_ref());
+                    for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
+                        if pbr.db.req[i].dim < 0 {
+                            mark_leaf(used, store, pbr.db.req[i].phys_leaf);
+                        }
+                    }
+                    for agg in pbr.aggs.as_slice() {
+                        if let DistSource::ZoneConst(leaf) = agg.dist {
+                            mark_leaf(used, store, leaf);
+                        }
+                    }
+                    mark_used_dims(used, store, cdr, dmask);
                 }
-            }
-        }
-        let (mut att_bloom, mut inputs) = unfiltered;
-        cd_mark_quals_and_filter(
-            &*st.index,
-            mr.run.spec().fact_quals.cast(),
-            st.inputs,
-            st.att_bloom,
-            st.binding.leaf,
-            store,
-            &mut used,
-            &mut att_bloom,
-            &mut inputs,
+            },
         )?;
-        Ok((att_bloom, inputs))
+        Ok((bloom, inputs.map_or(core::ptr::null(), |p| p.as_ptr().cast_const())))
     }
 }

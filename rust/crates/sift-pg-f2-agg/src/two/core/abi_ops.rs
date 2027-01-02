@@ -392,79 +392,43 @@ fn two_cd_filter_rs(
 ) -> Result<(u64, Option<ptr::NonNull<sift_abi::PgBitmapset>>), sift_host::SiftError> {
     unsafe {
         let Some(st) = ctx.pb.stored.as_ref() else { return Ok((0, None)) };
-        let mut bloom = st.att_bloom;
-        let mut inputs = st.inputs;
-        let current = (bloom, ptr::NonNull::new(inputs.cast_mut()));
+        let current = (st.att_bloom, ptr::NonNull::new(st.inputs.cast_mut()));
         let Some(u) = ctx.u.as_ref() else { return Ok(current) };
-        let reads_sketches = reads.sketches;
         if st.inputs.is_null()
             || st.binding.store.is_null()
             || st.has_lookup
             || o.is_remapped()
-            || (cdr.nsketches > 0 && reads_sketches)
+            || (cdr.nsketches > 0 && reads.sketches)
         {
             return Ok(current);
         }
-        let store = &*st.binding.store.cast::<crate::map::abi::CSiftF2Store>();
-        if store.ncols <= 0 {
-            return Ok(current);
-        }
-        let mut used = vec![0u64; (store.ncols as usize).div_ceil(64)];
-        let mut bail = false;
-        crate::map::bound::cd::mark_cube(&mut used, store, cdr, &mut bail);
-        if bail {
-            return Ok(current);
-        }
-        let dmask = two_used_dim_mask(ctx);
-        for d in 0..(cdr.ndims as usize) {
-            if ((dmask >> d) & 1) != 0 {
-                crate::map::bound::cd::mark_leaf(&mut used, store, c_int::from(cdr.dim_leaf[d]));
+        let fact_quals = u.spec.as_ref().and_then(|s| ptr::NonNull::new(s.fact_quals.cast()));
+        crate::map::bound::cd::cd_filter_with_leaves(st, fact_quals, core::slice::from_ref(cdr), |used, store| {
+            let dmask = two_used_dim_mask(ctx);
+            crate::map::bound::cd::mark_used_dims(used, store, cdr, dmask);
+            for col in opt_slice(u.cols, u.ncols.max(0) as usize) {
+                crate::map::bound::cd::mark_leaf(used, store, col.leaf);
             }
-        }
-        for col in opt_slice(u.cols, u.ncols.max(0) as usize) {
-            crate::map::bound::cd::mark_leaf(&mut used, store, col.leaf);
-        }
-        for pred in opt_slice(u.ps.pred, u.ps.npred.max(0) as usize) {
-            crate::map::bound::cd::mark_leaf(&mut used, store, pred.col);
-        }
-        crate::map::bound::cd::mark_leaf(&mut used, store, ctx.range_leaf);
-        crate::map::bound::cd::mark_leaf(&mut used, store, ctx.month_leaf);
-        for k in 0..(ctx.nfdims.clamp(0, ctx.fdims.len() as i32) as usize) {
-            crate::map::bound::cd::mark_leaf(&mut used, store, ctx.fdims[k].raw_leaf);
-        }
-        crate::map::bound::cd::mark_leaf(&mut used, store, ctx.sp.entity_raw_leaf);
-        for &lf in &ctx.sp.attr_raw_leaf {
-            crate::map::bound::cd::mark_leaf(&mut used, store, lf);
-        }
-        for &lf in &ctx.sp.spine_attr_raw_leaf {
-            crate::map::bound::cd::mark_leaf(&mut used, store, lf);
-        }
-        for i in 0..(ctx.sp.njattr.max(0) as usize).min(ctx.sp.jattr.len()) {
-            crate::map::bound::cd::mark_leaf(&mut used, store, ctx.sp.jattr[i].raw_leaf);
-        }
-        if !ctx.pb.eb.vq.is_null() {
-            let vq = &*ctx.pb.eb.vq;
-            crate::map::bound::cd::mark_leaf(&mut used, store, vq.leaf);
-            for k in 0..(vq.nexcl.clamp(0, 32) as usize) {
-                crate::map::bound::cd::mark_leaf(&mut used, store, vq.excl[k].col);
+            for pred in opt_slice(u.ps.pred, u.ps.npred.max(0) as usize) {
+                crate::map::bound::cd::mark_leaf(used, store, pred.col);
             }
-            for k in 0..(vq.ndpred.clamp(0, 32) as usize) {
-                crate::map::bound::cd::mark_leaf(&mut used, store, vq.dpred[k].leaf);
+            crate::map::bound::cd::mark_leaf(used, store, ctx.range_leaf);
+            crate::map::bound::cd::mark_leaf(used, store, ctx.month_leaf);
+            for k in 0..(ctx.nfdims.clamp(0, ctx.fdims.len() as i32) as usize) {
+                crate::map::bound::cd::mark_leaf(used, store, ctx.fdims[k].raw_leaf);
             }
-        }
-        let fact_quals = u.spec.as_ref().map_or(ptr::null_mut(), |s| s.fact_quals.cast());
-        crate::map::bound::cd::cd_mark_quals_and_filter(
-            &*st.index,
-            fact_quals,
-            st.inputs,
-            st.att_bloom,
-            st.binding.leaf,
-            store,
-            &mut used,
-            &mut bloom,
-            &mut inputs,
-        )?;
-        Ok((bloom, ptr::NonNull::new(inputs.cast_mut())))
+            crate::map::bound::cd::mark_leaf(used, store, ctx.sp.entity_raw_leaf);
+            for &lf in &ctx.sp.attr_raw_leaf {
+                crate::map::bound::cd::mark_leaf(used, store, lf);
+            }
+            for &lf in &ctx.sp.spine_attr_raw_leaf {
+                crate::map::bound::cd::mark_leaf(used, store, lf);
+            }
+            for i in 0..(ctx.sp.njattr.max(0) as usize).min(ctx.sp.jattr.len()) {
+                crate::map::bound::cd::mark_leaf(used, store, ctx.sp.jattr[i].raw_leaf);
+            }
+            crate::map::bound::cd::mark_vq_leaves(used, store, ctx.pb.eb.vq.as_ref());
+        })
     }
 }
 pub fn call_elem_live_subtract(

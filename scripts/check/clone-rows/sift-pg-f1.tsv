@@ -89,6 +89,7 @@
 6	fn	contains_bytes
 4	fn	cpoint_pk_tid
 3	fn	crun_key
+5	fn	cseg_dict
 7	fn	cseg_prune_sets_try
 3	fn	cstr_of
 10	fn	cvals_shrink
@@ -96,7 +97,6 @@
 2	fn	def_arrlen_lane
 4	fn	def_is_shape
 5	fn	dict_count
-6	fn	dict_peek_or_look
 2	fn	entry_key
 4	fn	f1_limit_get
 5	fn	f1c_err_format_newer_rs
@@ -130,12 +130,12 @@
 1	fn	leaf_wide
 5	fn	live2_copy_into_edit
 4	fn	live_read_byte_at
+4	fn	load_finish_rs
 4	fn	lock_meta
 6	fn	log_victim_key
 8	fn	mcxt_create_mem
 3	fn	meas_views_ref
 3	fn	merge
-27	fn	mirror_inner
 3	fn	next_edge
 2	fn	next_row_raw
 15	fn	next_writer
@@ -143,7 +143,6 @@
 2	fn	open_groups
 3	fn	opt_connect
 3	fn	order_array_options
-21	fn	page_offsets_all_inner
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
 6	fn	pg_realloc
@@ -152,7 +151,6 @@
 4	fn	presence_record
 12	fn	rd_tbl_open_try
 4	fn	read_choices_init
-15	fn	read_idx
 5	fn	rec_version
 6	fn	relcache_exit_begin
 2	fn	relcache_oldest
@@ -220,7 +218,6 @@
 3	fn	space_fits
 3	fn	sr_sample_next
 3	fn	src_bit
-24	fn	srcsel_read_lane_impl
 2	fn	starts_ci
 4	fn	status_put
 9	fn	stored_tag

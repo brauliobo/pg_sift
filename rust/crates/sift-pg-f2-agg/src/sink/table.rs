@@ -27,29 +27,31 @@ unsafe fn sift_array_layout_from_lengths(lens: *const i64, isnull: *const bool, 
 }
 
 impl Pull {
+    #[inline]
+    fn table_col_view(&self, idx: usize) -> Option<&CColView> {
+        let tbl = self.table.as_ref()?;
+        let leaf = self.columns[idx].spec.leaf as usize;
+        // SAFETY: `tbl.batch.views` holds one `CColView` per leaf of the table.
+        Some(unsafe { &opt_slice(tbl.batch.views, leaf + 1)[leaf] })
+    }
+
     pub(crate) fn table_fill_slice(&mut self, off: u16, cnt: u16) -> Result<(), SiftError> {
-        let Some(tbl) = self.table.as_ref() else {
-            return Ok(());
-        };
-        let views = tbl.batch.views;
         for idx in 0..self.columns.len() {
-            let leaf = self.columns[idx].spec.leaf as usize;
-            // SAFETY: `views` holds one `CColView` per leaf of the table.
-            let cv = unsafe { opt_slice(views, leaf + 1)[leaf] };
+            let Some(&cv) = self.table_col_view(idx) else {
+                return Ok(());
+            };
             self.fill_col_from_view(idx, &cv, off, cnt)?;
         }
         Ok(())
     }
 
     pub(crate) fn table_payload(&self, idx: usize, at: u32, len: &mut u32) -> *const c_char {
-        let Some(tbl) = self.table.as_ref() else {
-            return ptr::null();
-        };
-        let leaf = self.columns[idx].spec.leaf as usize;
         let au = at as usize;
         // SAFETY: `tbl.batch.views` covers `leaf`; `xpay`/`xplen` cover `au` when non-null.
         unsafe {
-            let cv = &opt_slice(tbl.batch.views, leaf + 1)[leaf];
+            let Some(cv) = self.table_col_view(idx) else {
+                return ptr::null();
+            };
             let xp = opt_slice(cv.xpay, au + 1).get(au).copied().unwrap_or(ptr::null());
             if xp.is_null() {
                 return ptr::null();
@@ -60,14 +62,12 @@ impl Pull {
     }
 
     pub(crate) fn table_tag(&self, idx: usize, at: u32) -> u8 {
-        let Some(tbl) = self.table.as_ref() else {
-            return SIFT_COLTAG_UNKNOWN;
-        };
-        let leaf = self.columns[idx].spec.leaf as usize;
         let au = at as usize;
         // SAFETY: `tbl.batch.views` covers `leaf`; `cv.tag` covers `au` when non-null.
         unsafe {
-            let cv = &opt_slice(tbl.batch.views, leaf + 1)[leaf];
+            let Some(cv) = self.table_col_view(idx) else {
+                return SIFT_COLTAG_UNKNOWN;
+            };
             opt_slice(cv.tag, au + 1).get(au).copied().unwrap_or(SIFT_COLTAG_UNKNOWN)
         }
     }

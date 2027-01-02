@@ -103,7 +103,7 @@
 3	fn	sift_rs_r3_worker_get_main
 5	fn	sift_rs_store_table_operand_exact
 3	fn	sift_shm_dhash_delete
-4	fn	sift_shm_dhash_lookup_copy
+3	fn	sift_shm_dhash_visit
 4	fn	sift_store_host_raise_no_owner
 11	fn	sift_store_immutable_extents
 8	fn	sift_tbl_pop_new_format
@@ -118,6 +118,7 @@
 5	struct	CCombArena
 7	struct	CCombHdr
 7	struct	CCombOps
+5	struct	CDependScan
 6	struct	CDirectoryHead
 5	struct	CFreeExtent
 7	struct	CMaintOptions
@@ -129,8 +130,6 @@
 14	struct	CRefusalNoteView
 17	struct	CSiftHybridRun
 12	struct	CSiftParWorker
-18	struct	CSiftPhase
-14	struct	CSiftResource
 21	struct	CSiftWriteTarget
 6	struct	CStatusResult
 24	struct	CStoreOps
@@ -156,6 +155,7 @@
 1	text	\"%\" is a partitioned index, which holds no data
 1	text	\"%\" is not a sift index
 1	text	\"%\" is not a sift index
+1	text	elation with OID % does not exist
 1	text	eloption \"%\" is deprecated and ignored
 1	text	eloption \"%\" is the older name of \"%\
 1	text	pg_sift build % of this worker differs from build % of the p

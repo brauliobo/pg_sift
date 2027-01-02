@@ -138,6 +138,7 @@
 4	fn	constant
 10	fn	copy_reader
 3	fn	count
+3	fn	cstr_to_text
 10	fn	decode
 3	fn	default
 7	fn	derive
@@ -146,7 +147,7 @@
 8	fn	dimcache_journal_stamp
 16	fn	dimension_cache_find
 9	fn	dir_to_u32
-9	fn	dist_notnull_elem_inner
+10	fn	dist_notnull_elem_inner
 4	fn	dlen
 4	fn	drop_restated
 6	fn	equivalence_class
@@ -165,7 +166,7 @@
 8	fn	from
 10	fn	from
 4	fn	fuse_parts_sig
-8	fn	gated_key
+9	fn	gated_key
 7	fn	gives_one_row
 4	fn	gj_bits_set
 6	fn	guc_costs
@@ -219,7 +220,7 @@
 2	fn	parallel_end
 4	fn	param_info
 3	fn	param_or_const_value
-10	fn	part_equalities
+11	fn	part_equalities
 9	fn	passed_on
 5	fn	path_declared
 2	fn	pathtarget_exprs
@@ -320,6 +321,7 @@
 9	fn	starlazy_idx_col_fields
 7	fn	step
 6	fn	store_open
+8	fn	store_settings
 6	fn	sublink_info
 8	fn	sublink_info
 8	fn	sublinks
@@ -507,6 +509,7 @@
 1	text	hybrid agg_par missing
 1	text	hybrid state is being updated
 1	text	interior NUL in planner string
+1	text	missing CSiftAggPgExp
 1	text	missing ParallelContext
 1	text	missing ParallelContext
 1	text	missing ParallelContext

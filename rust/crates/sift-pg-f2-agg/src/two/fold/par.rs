@@ -236,6 +236,31 @@ pub(super) fn cell_bin_count_sum(
     }
     two_bin_count_sum(bins.get_or_insert_with(|| stored.aggregate_bins(pb.is_list)), bin_mask, fcnt)
 }
+pub(super) fn elem_cnt_star_val(
+    pb: &CTwoPartBind,
+    comp: &CTwoCompIndex,
+    stored: crate::preagg::cells::view::StoredCell<'_>,
+    desc: &TwoAggDesc,
+    j: usize,
+) -> u64 {
+    if desc.fclause > 0 {
+        two_preagg_comp_count(pb, comp, stored, j)
+    } else if pb.nn_meas >= 0 {
+        stored.measure(pb.nn_meas).count_nonnull
+    } else {
+        stored.header().row_count
+    }
+}
+
+#[inline]
+pub(super) fn apply_elem_sum_avg_n(acc: &mut Acc, desc: &TwoAggDesc, exact_float: bool, fnn: u64) {
+    acc.n = if desc.arg_cls == SAGG_C_F64 && !exact_float {
+        (((acc.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | (fnn & SIFT_AGG_FSUM_COUNT_MASK)) as i64
+    } else {
+        fnn as i64
+    };
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
@@ -273,35 +298,17 @@ pub(crate) fn two_preagg_cell_accs_with_descs(
                 STWO_AGG_FACT_NONNULL => {
                     *acc = Acc { n: measure(desc.meas).count_nonnull as i64, ..Acc::default() };
                 }
-                STWO_AGG_FACT_AVG => {
-                    if !two_try_meas_acc(ctx, j, desc, measure(desc.meas), exact_float, acc) {
+                STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
+                    let pm = if desc.src == STWO_AGG_FACT_AVG { measure(desc.meas) } else { stored.measure(desc.meas) };
+                    if !two_try_meas_acc(ctx, j, desc, pm, exact_float, acc) {
                         return false;
                     }
-                }
-                STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX => {
-                    if !two_try_meas_acc(ctx, j, desc, stored.measure(desc.meas), exact_float, acc) {
-                        return false;
+                    if desc.src == STWO_AGG_ELEM_SUM_AVG {
+                        apply_elem_sum_avg_n(acc, desc, exact_float, measure(desc.meas).count_nonnull);
                     }
-                }
-                STWO_AGG_ELEM_SUM_AVG => {
-                    let fnn = measure(desc.meas).count_nonnull;
-                    if !two_try_meas_acc(ctx, j, desc, stored.measure(desc.meas), exact_float, acc) {
-                        return false;
-                    }
-                    acc.n = if desc.arg_cls == SAGG_C_F64 && !exact_float {
-                        (((acc.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | (fnn & SIFT_AGG_FSUM_COUNT_MASK)) as i64
-                    } else {
-                        fnn as i64
-                    };
                 }
                 STWO_AGG_ELEM_CNT_STAR => {
-                    let v0 = if desc.fclause > 0 {
-                        two_preagg_comp_count(pb, comp, stored, j)
-                    } else if pb.nn_meas >= 0 {
-                        stored.measure(pb.nn_meas).count_nonnull
-                    } else {
-                        grpr.row_count
-                    };
+                    let v0 = elem_cnt_star_val(pb, comp, stored, desc, j);
                     *acc = Acc { n: fcnt as i64, v0, ..Acc::default() };
                 }
                 STWO_AGG_ELEM_CNT_COL => {

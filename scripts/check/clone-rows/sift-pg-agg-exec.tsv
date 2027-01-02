@@ -105,7 +105,6 @@
 5	fn	group_close
 5	fn	group_dist_fast
 15	fn	grp_fill
-7	fn	guarded_abort_cb
 8	fn	int_width_of_oid
 2	fn	key_has_bin
 10	fn	key_slot

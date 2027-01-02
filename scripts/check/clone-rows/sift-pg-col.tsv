@@ -33,6 +33,7 @@
 3	fn	pg_hash_combine
 3	fn	pg_hash_combine64
 5	fn	push_unique
+3	fn	read_u32_le
 10	fn	scope_users_vec
 8	fn	sift_col_key_preds
 10	fn	sift_conn_parents

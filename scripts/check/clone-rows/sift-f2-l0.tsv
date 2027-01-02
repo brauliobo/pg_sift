@@ -17,6 +17,7 @@
 10	fn	filter_pdel_live_only
 11	fn	first_reaching_partition
 8	fn	forget_rel
+3	fn	le_u64
 5	fn	morton_split3
 2	fn	needs_new_granule
 3	fn	note_whole_loaded

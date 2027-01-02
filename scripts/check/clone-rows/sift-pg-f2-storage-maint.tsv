@@ -34,8 +34,6 @@
 8	fn	list
 4	fn	lock
 5	fn	lock_compact
-2	fn	maint_stage_scan
-3	fn	maint_stage_write
 5	fn	merge_neighbours
 2	fn	pacer_note_lock_yield
 4	fn	partition_dead_due
@@ -71,7 +69,6 @@
 1	text	% is not an object name
 1	text	AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or their _FILE
 1	text	Once no part is in object storage, sift.clear_tier_policy an
-1	text	The part is not open.
 1	text	a code past the dictionary
 1	text	ange % of object % has the wrong checksum
 1	text	ange % of object % has the wrong checksum

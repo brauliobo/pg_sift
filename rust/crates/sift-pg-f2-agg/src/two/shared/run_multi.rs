@@ -20,7 +20,6 @@ use crate::two::core::pg::{
     sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_stored_open_shared,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
-use crate::two::fold::try_gran::two_preagg_try_granule_rs;
 use crate::two::preagg::{
     sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
@@ -76,51 +75,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
             let part_gen = o.read_gen();
             let o_g = o.g();
             let mut lead_ok = false;
-            let mut same_cov = true;
-            let mut any_partial = false;
-            let mut any_data_rej = false;
-            let mut n_active = 0usize;
-            let mut n_ok = 0usize;
-            let mut first_ok = -1i32;
-            let mut ok_mask = 0u64;
-            sh.data_rej_scratch.resize(sh.narms, false);
-            sh.data_rej_scratch.fill(false);
-            for i in 0..sh.narms {
-                if !sh.active[i] {
-                    continue;
-                }
-                n_active += 1;
-                let ok = {
-                    let Some(ci) = opt_slice_mut(sh.ctxs, sh.narms).get_mut(i) else {
-                        break;
-                    };
-                    if sh.whole_sets[i].contains(part_gen) {
-                        ci.gran_partial = false;
-                        true
-                    } else {
-                        ci.gran_data_rejected = false;
-                        two_preagg_try_granule_rs(ci, o)?
-                    }
-                };
-                let ctx_sl = opt_slice(sh.ctxs, sh.narms);
-                let Some(ci) = ctx_sl.get(i) else {
-                    break;
-                };
-                if ok {
-                    n_ok += 1;
-                    super::run::record_ok_ctx(
-                        ctx_sl,
-                        i,
-                        ci,
-                        &mut ok_mask,
-                        &mut first_ok,
-                        &mut same_cov,
-                        &mut any_partial,
-                    );
-                } else {
-                    sh.data_rej_scratch[i] = ci.gran_data_rejected;
-                    any_data_rej |= sh.data_rej_scratch[i];
-                }
+            let s = super::run::run_shared_arms(sh, o, true, |sh, i, ok| {
                 if (i as i32) == sh.lead_idx {
                     lead_ok = ok;
                 } else if ok {
@@ -128,20 +83,19 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                 } else {
                     sh.missed[i] = true;
                 }
-            }
-            fill_pair_ptrs(sh);
+            })?;
             let inp = GranuleStepInput {
                 deferred_stream: sh.deferred_stream,
                 has_cov: !sh.cov.is_null(),
                 cov_any_covered: sh.cov.as_ref().is_some_and(|c| c.any_covered),
                 allow_bail_all: sh.allow_bail_all,
-                any_partial,
-                any_data_rej,
-                same_cov,
-                n_active,
-                n_ok,
-                first_ok,
-                ok_mask,
+                any_partial: s.any_partial,
+                any_data_rej: s.any_data_rej,
+                same_cov: s.same_cov,
+                n_active: s.n_active,
+                n_ok: s.n_ok,
+                first_ok: s.first_ok,
+                ok_mask: s.ok_mask,
                 lead_idx: sh.lead_idx,
                 lead_ok,
             };
@@ -184,7 +138,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                     }
                     true
                 }
-                SharedStepAction::DisableDeferred => shared_disable_deferred(sh, any_partial) && step.new_lead_ok,
+                SharedStepAction::DisableDeferred => shared_disable_deferred(sh, s.any_partial) && step.new_lead_ok,
                 SharedStepAction::ReturnNormal => step.new_lead_ok,
             };
             Ok(())

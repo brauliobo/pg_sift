@@ -246,6 +246,13 @@ pub(crate) fn srcsel_leaf_buf_impl(cxt: McxtRef<'_>, b: &mut SiftSrcLeafBufC, n:
         Ok(())
     }
 }
+fn finish_src_pad(l: &SiftSrcLeafC, buf: &SiftSrcBufC, vec: &mut SiftSrcVecC, n: usize) {
+    let esz = sift_src_vtype_size[l.vtype as usize];
+    unsafe { sift_pg_base::zero::zero_slice((buf.data as *mut u8).add(n * esz), SIFT_SRC_PAD * esz) };
+    vec.data = buf.data;
+    vec.n = n as i64;
+}
+
 pub(crate) fn srcsel_fill_impl(
     a: &SiftSrcSelC<'_>,
     l: &SiftSrcLeafC,
@@ -280,11 +287,8 @@ pub(crate) fn srcsel_fill_impl(
             }
             _ => {}
         }
-        let esz = sift_src_vtype_size[l.vtype as usize];
-        sift_pg_base::zero::zero_slice((buf.data as *mut u8).add(n * esz), SIFT_SRC_PAD * esz);
-        vec.data = buf.data;
+        finish_src_pad(l, buf, vec, n);
         vec.dict = if l.vtype == SCV_CODE { dict } else { ptr::null() };
-        vec.n = n as i64;
         vec.isnull = ptr::null();
         if !v.ovf.is_null() {
             let nw = mask_words(n);
@@ -354,10 +358,7 @@ pub(crate) fn srcsel_read_lane_impl(
             return Err(overflow_error(a.heapoid));
         }
         let n = info.n as usize;
-        let esz = sift_src_vtype_size[l.vtype as usize];
-        sift_pg_base::zero::zero_slice((buf.data as *mut u8).add(n * esz), SIFT_SRC_PAD * esz);
-        vec.data = buf.data;
-        vec.n = n as i64;
+        finish_src_pad(l, buf, vec, n);
         vec.isnull = if info.nulls { buf.isnull } else { ptr::null() };
         vec.dict = ptr::null();
         vec.eoff = if a.compact {

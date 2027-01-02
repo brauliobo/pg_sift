@@ -5,6 +5,7 @@
 1	const	AND_EXPR
 1	const	ANY_SUBLINK
 1	const	BAD
+1	const	BOOLEAN_EQUAL_OPERATOR
 1	const	BT_EQ
 1	const	BT_EQUAL
 1	const	BT_GE

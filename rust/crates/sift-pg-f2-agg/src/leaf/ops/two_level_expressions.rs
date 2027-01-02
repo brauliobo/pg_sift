@@ -552,24 +552,15 @@ pub(crate) fn two_slot_begin(ctx: &CTwoPreaggCtx) -> Result<sift_pg_base::pg::Pg
 }
 
 pub(crate) unsafe fn two_slot_set_const(ctx: &CTwoPreaggCtx, att: c_int, node: *const c_void) -> Result<(), SiftError> {
-    unsafe {
-        let slot = ctx.sp.probe_slot;
-        let node_m = node.cast_mut();
-        let nu = node_view(node_m.cast::<sift_abi::PgNode>().as_ref(), false);
-        let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
-        pg_try(|eb| sl.call(eb))?;
-        let idx = (att - 1) as usize;
-        opt_slice_mut(sl.arg1.cast::<bool>(), idx + 1)[idx] = nu.is_null;
-        let v = if nu.is_null {
-            0
-        } else {
-            let mut dc = leaf::primitives::DatumGetSize::new(nu.value, nu.by_value, nu.const_len);
-            pg_try(|eb| dc.call(eb))?;
-            dc.value0 as usize
-        };
-        ptr::write_unaligned(sl.arg0.cast::<usize>().add(idx), v);
-        Ok(())
-    }
+    let nu = unsafe { node_view(node.cast::<sift_abi::PgNode>().as_ref(), false) };
+    let v = if nu.is_null {
+        0
+    } else {
+        let mut dc = leaf::primitives::DatumGetSize::new(nu.value, nu.by_value, nu.const_len);
+        pg_try(|eb| unsafe { dc.call(eb) })?;
+        dc.value0
+    };
+    two_slot_set_datum(ctx, att, v, nu.is_null)
 }
 
 pub(crate) fn two_slot_set_datum(ctx: &CTwoPreaggCtx, att: c_int, val: u64, isnull: bool) -> Result<(), SiftError> {
@@ -592,18 +583,9 @@ pub(crate) unsafe fn two_slot_set_str(
     ptr_in: *const c_void,
     len: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let slot = ctx.sp.probe_slot;
-        let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
-        pg_try(|eb| sl.call(eb))?;
-        let idx = (att - 1) as usize;
-        opt_slice_mut(sl.arg1.cast::<bool>(), idx + 1)[idx] = false;
-        let p_m = ptr_in.cast_mut();
-        let mut ct = leaf::primitives::CstringToText::new(len as c_int, p_m.cast());
-        pg_try(|eb| ct.call(eb))?;
-        ptr::write_unaligned(sl.arg0.cast::<usize>().add(idx), ct.value0 as usize);
-        Ok(())
-    }
+    let mut ct = leaf::primitives::CstringToText::new(len as c_int, ptr_in.cast_mut().cast());
+    pg_try(|eb| unsafe { ct.call(eb) })?;
+    two_slot_set_datum(ctx, att, ct.value0, false)
 }
 
 pub(crate) fn two_slot_store_virtual(ctx: &CTwoPreaggCtx) -> Result<(), SiftError> {

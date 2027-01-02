@@ -431,6 +431,21 @@ fn peek_rollup(s: F1SchemaView<'_>, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
     }
     Some((dims, meas))
 }
+fn find_spec_dim(spec: &SiftCPaggSpecC, lf: i32) -> Option<usize> {
+    (0..spec.ndims as usize).position(|k| {
+        let dm = &spec.dim[k];
+        if dm.cal {
+            lf >= SIFT_PAGG_CAL && (lf % SIFT_PAGG_CAL) == i32::from(dm.leaf)
+        } else {
+            i32::from(dm.leaf) == lf
+        }
+    })
+}
+
+fn find_spec_rollup(spec: &SiftCPaggSpecC, lf: i32) -> Option<usize> {
+    (0..spec.nrollups as usize).position(|k| i32::from(spec.rollup[k].list) == lf)
+}
+
 pub(crate) fn mirror_inner(
     s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
@@ -447,16 +462,7 @@ pub(crate) fn mirror_inner(
     if !blob.is_empty() {
         let (entries, mut p) = read_dir(s, blob, SIFT_PAGG_MAX_DIMS, true)?;
         for (lf, blen) in entries {
-            let Some(k) = (0..spec.ndims as usize).position(|k| {
-                let dm = &spec.dim[k];
-                if dm.cal {
-                    lf >= SIFT_PAGG_CAL && (lf % SIFT_PAGG_CAL) == i32::from(dm.leaf)
-                } else {
-                    i32::from(dm.leaf) == lf
-                }
-            }) else {
-                return None;
-            };
+            let k = find_spec_dim(spec, lf)?;
             let (_, meas) = peek_dim(s, &p[..blen])?;
             p = &p[blen..];
             let idx = out.ndims as usize;
@@ -465,15 +471,13 @@ pub(crate) fn mirror_inner(
             *to = spec.dim[k];
             to.grain = if spec.dim[k].cal { (lf / SIFT_PAGG_CAL) as u8 } else { 0 };
             to.nmeas = meas.len() as u8;
-            for (i, &m) in meas.iter().enumerate() {
-                to.meas[i] = m;
-            }
+            to.meas[..meas.len()].copy_from_slice(&meas);
         }
     }
     if !eblob.is_empty() {
         let (entries, mut p) = read_dir(s, eblob, SIFT_PAGG_SPEC_DIMS, false)?;
         for (lf, blen) in entries {
-            let k = (0..(spec.nrollups as usize)).find(|&i| i32::from(spec.rollup[i].list) == lf)?;
+            let k = find_spec_rollup(spec, lf)?;
             let (dims, meas) = peek_rollup(s, &p[..blen])?;
             p = &p[blen..];
             let idx = out.nrollups as usize;
@@ -481,13 +485,9 @@ pub(crate) fn mirror_inner(
             let to = &mut out.rollup[idx];
             *to = spec.rollup[k];
             to.ndims = dims.len() as u8;
-            for (i, &d) in dims.iter().enumerate() {
-                to.dim[i] = d;
-            }
+            to.dim[..dims.len()].copy_from_slice(&dims);
             to.nmeas = meas.len() as u8;
-            for (i, &m) in meas.iter().enumerate() {
-                to.meas[i] = m;
-            }
+            to.meas[..meas.len()].copy_from_slice(&meas);
         }
     }
     Some(out)
@@ -499,6 +499,31 @@ fn leaves_within(have: &[i16], spec: &[i16], exact: bool) -> bool {
     }
     have.iter().all(|h| spec.contains(h))
 }
+#[cfg(feature = "host-pg")]
+fn census_dir_entries(
+    sr: F1SchemaView<'_>,
+    blob: &[u8],
+    max_entries: usize,
+    allow_cal: bool,
+    odd: &mut bool,
+    mut on_entry: impl FnMut(i32, &[u8]) -> bool,
+) {
+    if blob.is_empty() {
+        return;
+    }
+    let Some((entries, mut p)) = read_dir(sr, blob, max_entries, allow_cal) else {
+        *odd = true;
+        return;
+    };
+    for (lf, blen) in entries {
+        let body = &p[..blen];
+        p = &p[blen..];
+        if !on_entry(lf, body) {
+            *odd = true;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_cpagg_census(
@@ -511,61 +536,27 @@ pub(crate) fn sift_cpagg_census(
 ) {
     let mut odd = false;
     cr.units += 1;
-    if !blob.is_empty() {
-        match read_dir(sr, blob, SIFT_PAGG_MAX_DIMS, true) {
-            None => odd = true,
-            Some((entries, mut p)) => {
-                for (lf, blen) in entries {
-                    let body = &p[..blen];
-                    p = &p[blen..];
-                    let k = (0..(sp.ndims as usize)).find(|&i| {
-                        let dm = &sp.dim[i];
-                        if dm.cal {
-                            lf >= SIFT_PAGG_CAL && (lf % SIFT_PAGG_CAL) == i32::from(dm.leaf)
-                        } else {
-                            i32::from(dm.leaf) == lf
-                        }
-                    });
-                    let (Some(ki), Some((fl, meas))) = (k, peek_dim(sr, body)) else {
-                        odd = true;
-                        continue;
-                    };
-                    cr.dim[ki] += 1;
-                    let has_mm = (fl & PAGG_MINMAX) != 0;
-                    if has_mm {
-                        cr.mm[ki] += 1;
-                    }
-                    let sm = &sp.dim[ki].meas[..sp.dim[ki].nmeas as usize];
-                    if has_mm != minmax || !leaves_within(&meas, sm, sp.fixed) {
-                        odd = true;
-                    }
-                }
-            }
+    census_dir_entries(sr, blob, SIFT_PAGG_MAX_DIMS, true, &mut odd, |lf, body| {
+        let (Some(ki), Some((fl, meas))) = (find_spec_dim(sp, lf), peek_dim(sr, body)) else {
+            return false;
+        };
+        cr.dim[ki] += 1;
+        let has_mm = (fl & PAGG_MINMAX) != 0;
+        if has_mm {
+            cr.mm[ki] += 1;
         }
-    }
-    if !eblob.is_empty() {
-        match read_dir(sr, eblob, SIFT_PAGG_SPEC_DIMS, false) {
-            None => odd = true,
-            Some((entries, mut p)) => {
-                for (lf, blen) in entries {
-                    let body = &p[..blen];
-                    p = &p[blen..];
-                    let k = (0..(sp.nrollups as usize)).find(|&i| i32::from(sp.rollup[i].list) == lf);
-                    let (Some(ki), Some((dims, meas))) = (k, peek_rollup(sr, body)) else {
-                        odd = true;
-                        continue;
-                    };
-                    cr.roll[ki] += 1;
-                    let ru = &sp.rollup[ki];
-                    if !leaves_within(&dims, &ru.dim[..ru.ndims as usize], sp.rfixed || ru.list < 0)
-                        || !leaves_within(&meas, &ru.meas[..ru.nmeas as usize], false)
-                    {
-                        odd = true;
-                    }
-                }
-            }
-        }
-    }
+        let sm = &sp.dim[ki].meas[..sp.dim[ki].nmeas as usize];
+        has_mm == minmax && leaves_within(&meas, sm, sp.fixed)
+    });
+    census_dir_entries(sr, eblob, SIFT_PAGG_SPEC_DIMS, false, &mut odd, |lf, body| {
+        let (Some(ki), Some((dims, meas))) = (find_spec_rollup(sp, lf), peek_rollup(sr, body)) else {
+            return false;
+        };
+        cr.roll[ki] += 1;
+        let ru = &sp.rollup[ki];
+        leaves_within(&dims, &ru.dim[..ru.ndims as usize], sp.rfixed || ru.list < 0)
+            && leaves_within(&meas, &ru.meas[..ru.nmeas as usize], false)
+    });
     if odd {
         cr.odd += 1;
     }

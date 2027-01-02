@@ -242,6 +242,17 @@ impl<'unit> ScanUnit<'_, 'unit> {
         codes_only: bool,
         vec: &mut SiftColVecC,
     ) -> Result<(), SiftError> {
+        self.read_idx_with_gen(col, (rows, None, m), arena, codes_only, vec)
+    }
+
+    fn read_idx_with_gen(
+        &mut self,
+        col: c_int,
+        (rows, sel_gen, m): (Option<&[u32]>, Option<u32>, u32),
+        arena: McxtRef<'_>,
+        codes_only: bool,
+        vec: &mut SiftColVecC,
+    ) -> Result<(), SiftError> {
         unsafe {
             let parent = i32::from(self.src().schema().cols()[col as usize].parent);
             sift_pg_base::zero::zero_slice(vec, 1);
@@ -250,11 +261,21 @@ impl<'unit> ScanUnit<'_, 'unit> {
                 return self.read_positions(col, rows, m, total, arena, codes_only, vec);
             }
             let cx = self.arena;
-            let (_, elements) = self.ensure_group(parent)?;
+            let (group, elements) = self.ensure_group(parent)?;
             let total = elements.nelems;
-            let (pos_slice, ne, offsets) = match rows {
-                None => (None, total, elements.starts.as_ptr()),
-                Some(rows) => {
+            let (pos_slice, ne, offsets) = match (rows, sel_gen) {
+                (None, _) => (None, total, elements.starts.as_ptr()),
+                (Some(rows), Some(generation)) => {
+                    let selected = match group.selected.filter(|s| s.generation == generation) {
+                        Some(selected) => selected,
+                        None => {
+                            let (starts, positions) = Self::group_expand(cx, elements.starts, rows)?;
+                            *group.selected.insert(GroupRows { generation, starts, positions })
+                        }
+                    };
+                    (Some(selected.positions), selected.positions.len() as u32, selected.starts.as_ptr())
+                }
+                (Some(rows), None) => {
                     let (off, pos) = Self::group_expand(cx, elements.starts, rows)?;
                     (Some(&*pos), pos.len() as u32, off.as_ptr())
                 }
@@ -273,32 +294,10 @@ impl<'unit> ScanUnit<'_, 'unit> {
         codes_only: bool,
         vec: &mut SiftColVecC,
     ) -> Result<(), SiftError> {
-        unsafe {
-            let parent = i32::from(self.src().schema().cols()[col as usize].parent);
-            let rows = sel.map(|(bits, n, count)| self.sel_positions(bits, n, count)).transpose()?;
-            let m = rows.map_or(self.cu().v.nrows(), |r| r.len() as u32);
-            if let Some(rows) = rows
-                && parent >= 0
-            {
-                let generation = self.cu().selc.generation;
-                let cx = self.arena;
-                let (group, elements) = self.ensure_group(parent)?;
-                sift_pg_base::zero::zero_slice(vec, 1);
-                let selected = match group.selected.filter(|selected| selected.generation == generation) {
-                    Some(selected) => selected,
-                    None => {
-                        let (starts, positions) = Self::group_expand(cx, elements.starts, rows)?;
-                        *group.selected.insert(GroupRows { generation, starts, positions })
-                    }
-                };
-                let (positions, n) = (selected.positions, selected.positions.len() as u32);
-                self.read_positions(col, Some(positions), n, elements.nelems, arena, codes_only, vec)?;
-                vec.offsets = selected.starts.as_ptr();
-                vec.nrows = m;
-                return Ok(());
-            }
-            self.read_idx(col, rows, m, arena, codes_only, vec)
-        }
+        let rows = sel.map(|(bits, n, count)| self.sel_positions(bits, n, count)).transpose()?;
+        let m = rows.map_or(self.cu().v.nrows(), |r| r.len() as u32);
+        let sel_gen = rows.map(|_| self.cu().selc.generation);
+        self.read_idx_with_gen(col, (rows, sel_gen, m), arena, codes_only, vec)
     }
     fn unit_keys(&mut self) -> Result<&[u64], SiftError> {
         let arena = self.arena;

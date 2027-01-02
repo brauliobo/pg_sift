@@ -1,6 +1,5 @@
 use super::par::{SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, group_acc_of_f64_sum_finite, two_try_meas_acc};
 use crate::two::core::abi::{CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, two_preagg_cell_fcnt};
-use crate::two::core::comp::two_preagg_comp_count;
 use core::ffi::c_int;
 
 use sift_abi::acc::{Acc, FoldErr};
@@ -9,9 +8,7 @@ use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_MINMAX,
     STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL,
 };
-use sift_f2_agg::two_preagg::fold_engine::{
-    SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM, SIFT_AGG_FSUM_COUNT_MASK, TwoAggDesc,
-};
+use sift_f2_agg::two_preagg::fold_engine::{SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM, TwoAggDesc};
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine;
 use sift_pg_base::abi::consts::FSUM_COUNT_MASK;
 
@@ -133,13 +130,7 @@ pub(super) fn accumulate_cell_direct(
                     add_count_or_dist(d, nn, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_ELEM_CNT_STAR => {
-                    let cnt = if desc.fclause > 0 {
-                        two_preagg_comp_count(pb, comp, stored, j)
-                    } else if pb.nn_meas >= 0 {
-                        stored.measure(pb.nn_meas).count_nonnull
-                    } else {
-                        grpr.row_count
-                    };
+                    let cnt = super::par::elem_cnt_star_val(pb, comp, stored, desc, j);
                     add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_ELEM_CNT_COL => {
@@ -198,13 +189,7 @@ pub(super) fn accumulate_cell_direct(
                         return Err(FoldErr::FloatOverflow);
                     }
                     if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                        let fnn = measure(desc.meas).count_nonnull;
-                        if desc.arg_cls == SAGG_C_F64 && !exact_float {
-                            tmp.n = (((tmp.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | (fnn & SIFT_AGG_FSUM_COUNT_MASK))
-                                as i64;
-                        } else {
-                            tmp.n = fnn as i64;
-                        }
+                        super::par::apply_elem_sum_avg_n(&mut tmp, desc, exact_float, measure(desc.meas).count_nonnull);
                     }
                     if is_dist_id {
                         tmp.v0 = tmp.n as u64;

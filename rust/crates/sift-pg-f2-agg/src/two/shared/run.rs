@@ -448,6 +448,70 @@ pub(super) fn shared_record_cov(
         Ok(())
     }
 }
+pub(super) struct SharedArmSummary {
+    pub n_active: usize,
+    pub n_ok: usize,
+    pub first_ok: i32,
+    pub ok_mask: u64,
+    pub same_cov: bool,
+    pub any_partial: bool,
+    pub any_data_rej: bool,
+}
+
+pub(super) fn run_shared_arms(
+    sh: &mut TwoSharedScanState,
+    o: &GranuleOffer<'_>,
+    check_whole_set: bool,
+    mut on_arm: impl FnMut(&mut TwoSharedScanState, usize, bool),
+) -> Result<SharedArmSummary, SiftError> {
+    unsafe {
+        let part_gen = o.read_gen();
+        let mut s = SharedArmSummary {
+            n_active: 0,
+            n_ok: 0,
+            first_ok: -1,
+            ok_mask: 0,
+            same_cov: true,
+            any_partial: false,
+            any_data_rej: false,
+        };
+        sh.data_rej_scratch.resize(sh.narms, false);
+        sh.data_rej_scratch.fill(false);
+        for i in 0..sh.narms {
+            if !sh.active[i] {
+                continue;
+            }
+            s.n_active += 1;
+            let ok = {
+                let Some(ci) = opt_slice_mut(sh.ctxs, sh.narms).get_mut(i) else {
+                    break;
+                };
+                if check_whole_set && sh.whole_sets[i].contains(part_gen) {
+                    ci.gran_partial = false;
+                    true
+                } else {
+                    ci.gran_data_rejected = false;
+                    two_preagg_try_granule_rs(ci, o)?
+                }
+            };
+            let ctx_sl = opt_slice(sh.ctxs, sh.narms);
+            let Some(ci) = ctx_sl.get(i) else {
+                break;
+            };
+            if ok {
+                s.n_ok += 1;
+                record_ok_ctx(ctx_sl, i, ci, &mut s.ok_mask, &mut s.first_ok, &mut s.same_cov, &mut s.any_partial);
+            } else {
+                sh.data_rej_scratch[i] = ci.gran_data_rejected;
+                s.any_data_rej |= sh.data_rej_scratch[i];
+            }
+            on_arm(sh, i, ok);
+        }
+        fill_pair_ptrs(sh);
+        Ok(s)
+    }
+}
+
 pub(super) fn try_whole(sh: &mut TwoSharedScanState, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         if sh.bailed_all {
@@ -455,53 +519,25 @@ pub(super) fn try_whole(sh: &mut TwoSharedScanState, o: &GranuleOffer<'_>) -> Re
         }
         two_preagg_shared_reset_cache(sh)?;
         let part_gen = o.read_gen();
-        let mut all_ok = true;
-        let mut same_cov = true;
-        let mut any_partial = false;
-        let mut any_data_rej = false;
-        let mut first_ok = -1i32;
-        let mut ok_mask = 0u64;
-        sh.data_rej_scratch.resize(sh.narms, false);
-        sh.data_rej_scratch.fill(false);
         sh.whole_done_scratch.resize(sh.narms, false);
         sh.whole_done_scratch.fill(false);
-        for i in 0..sh.narms {
-            if !sh.active[i] {
-                continue;
-            }
-            let ok = {
-                let Some(ci) = opt_slice_mut(sh.ctxs, sh.narms).get_mut(i) else {
-                    break;
-                };
-                ci.gran_data_rejected = false;
-                two_preagg_try_granule_rs(ci, o)?
-            };
-            let ctx_sl = opt_slice(sh.ctxs, sh.narms);
-            let Some(ci) = ctx_sl.get(i) else {
-                break;
-            };
+        let s = run_shared_arms(sh, o, false, |sh, i, ok| {
             if ok {
-                record_ok_ctx(ctx_sl, i, ci, &mut ok_mask, &mut first_ok, &mut same_cov, &mut any_partial);
                 sh.whole_sets[i].insert(part_gen);
                 sh.whole_done_scratch[i] = true;
-            } else {
-                all_ok = false;
-                sh.data_rej_scratch[i] = ci.gran_data_rejected;
-                any_data_rej |= sh.data_rej_scratch[i];
             }
-        }
-        fill_pair_ptrs(sh);
+        })?;
         let step = decide_whole_part_step(
             sh.deferred_stream,
             !sh.cov.is_null(),
             sh.cov.as_ref().is_some_and(|c| c.any_covered),
             sh.allow_bail_all,
-            all_ok,
-            same_cov,
-            any_partial,
-            any_data_rej,
-            first_ok,
-            ok_mask,
+            s.n_ok == s.n_active,
+            s.same_cov,
+            s.any_partial,
+            s.any_data_rej,
+            s.first_ok,
+            s.ok_mask,
             sh.lead_idx,
             &mut sh.active,
             &mut sh.arm_bailed,
@@ -521,7 +557,7 @@ pub(super) fn try_whole(sh: &mut TwoSharedScanState, o: &GranuleOffer<'_>) -> Re
                 shared_record_cov(sh, part_gen, u32::MAX, step.ok_mask as u32, step.first_ok)?;
             }
             SharedStepAction::DisableDeferred => {
-                if !shared_disable_deferred(sh, any_partial) {
+                if !shared_disable_deferred(sh, s.any_partial) {
                     return Ok(false);
                 }
             }

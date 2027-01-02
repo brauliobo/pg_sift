@@ -253,6 +253,16 @@ pub(crate) fn keyed_load_inner(vr: &mut SiftCUnitViewC) -> Result<(), SiftError>
     }
     Ok(())
 }
+fn fill_page_koff(off: &[u32], koff: &mut [u16]) -> Result<(), SiftError> {
+    for (i, (&o, dst)) in off.iter().zip(koff.iter_mut()).enumerate() {
+        if o >= MAX_HEAP_TUPLES_PER_PAGE || (i > 0 && o <= off[i - 1]) {
+            return Err(keyed_corrupt_err());
+        }
+        *dst = (o + 1) as u16;
+    }
+    Ok(())
+}
+
 pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Result<&'u [u16], SiftError> {
     let vr = &view.raw;
     if p >= vr.npages {
@@ -282,13 +292,8 @@ pub(crate) fn keyed_page_offsets_inner<'u>(view: &'u UnitView<'u>, p: u32) -> Re
             return Err(keyed_corrupt_err());
         }
         let koff = opt_slice_mut(vr.koff.add(r0 as usize), cnt);
-        for r in r0..r1 {
-            let o = off[(r - first) as usize];
-            if o >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && o <= off[(r - first - 1) as usize]) {
-                return Err(keyed_corrupt_err());
-            }
-            koff[(r - r0) as usize] = (o + 1) as u16;
-        }
+        let start = (r0 - first) as usize;
+        fill_page_koff(&off[start..start + cnt], koff)?;
         kdone[p as usize] = true;
         Ok(opt_slice(vr.koff.add(r0 as usize), cnt))
     }
@@ -319,13 +324,7 @@ pub(crate) fn page_offsets_all_inner(view: &UnitView<'_>) -> Result<(), SiftErro
             if r1 < r0 || r1 > nrows {
                 return Err(keyed_corrupt_err());
             }
-            let koff = opt_slice_mut(vr.koff.add(r0), r1 - r0);
-            for r in r0..r1 {
-                if off[r] >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && off[r] <= off[r - 1]) {
-                    return Err(keyed_corrupt_err());
-                }
-                koff[r - r0] = (off[r] + 1) as u16;
-            }
+            fill_page_koff(&off[r0..r1], opt_slice_mut(vr.koff.add(r0), r1 - r0))?;
             kdone[p] = true;
         }
         Ok(())

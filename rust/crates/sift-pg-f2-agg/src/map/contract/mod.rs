@@ -118,6 +118,34 @@ unsafe fn map_plan_match_cubes_rs(
         })
     }
 }
+enum SoaBudgetPrep {
+    NoWork,
+    DirRejected,
+    Ready(SiftPreaggReadSpec, *mut sift_abi::HostRel, u32),
+}
+
+fn prep_soa_budget_spec(
+    mr: &mut CMapPreagg<'_>,
+    or: &GranuleOffer<'_>,
+    cd: &CSiftPreaggCubeDesc,
+    require_work: bool,
+) -> Result<SoaBudgetPrep, sift_host::SiftError> {
+    unsafe {
+        let mut rspec: SiftPreaggReadSpec = FromZeros::new_zeroed();
+        map_build_read_spec_rs(mr, or, cd, &mut rspec)?;
+        if require_work && rspec.max_stored_work <= 0.0 {
+            return Ok(SoaBudgetPrep::NoWork);
+        }
+        let pb = &mr.pb;
+        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.record().rel };
+        let slot = map_stored_slot(pb.record.as_ref(), or.g());
+        if map_budget_dir_rejects_rs(mr.cur_cache, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)? {
+            return Ok(SoaBudgetPrep::DirRejected);
+        }
+        Ok(SoaBudgetPrep::Ready(rspec, rel, slot))
+    }
+}
+
 pub(crate) fn map_read_soa_gran_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
@@ -125,16 +153,11 @@ pub(crate) fn map_read_soa_gran_rs(
     gran: &mut CPreaggGran,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut rspec: SiftPreaggReadSpec = FromZeros::new_zeroed();
-        map_build_read_spec_rs(mr, or, cd, &mut rspec)?;
-        let (pb, ce) = (&mr.pb, mr.cur_cache);
-        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.record().rel };
-        let slot = map_stored_slot(pb.record.as_ref(), or.g());
-        let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
-        let dir_rej = map_budget_dir_rejects_rs(ce, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
-        if dir_rej {
+        let SoaBudgetPrep::Ready(mut rspec, rel, slot) = prep_soa_budget_spec(mr, or, cd, false)? else {
             return Ok(false);
-        }
+        };
+        let (pb, ce) = (&mr.pb, mr.cur_cache);
+        let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
         let (mut budget_exceeded, mut all_blocks, mut wlen) = (false, false, 0u64);
         let mut work = 0.0f64;
         rspec.budget_exceeded = &mut budget_exceeded;
@@ -210,20 +233,13 @@ pub(crate) fn map_live_budget_rejects_rs(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let live_dirty = crate::map::bound::map_gran_live_dirty_or_err(&mr.pb, or)?;
-        let mut rspec: SiftPreaggReadSpec = FromZeros::new_zeroed();
-        map_build_read_spec_rs(mr, or, cd, &mut rspec)?;
+        let (rspec, rel, slot) = match prep_soa_budget_spec(mr, or, cd, true)? {
+            SoaBudgetPrep::NoWork => return Ok(false),
+            SoaBudgetPrep::DirRejected => return Ok(true),
+            SoaBudgetPrep::Ready(r, rel, slot) => (r, rel, slot),
+        };
         let pb = &mr.pb;
-        if rspec.max_stored_work <= 0.0 {
-            return Ok(false);
-        }
-        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.record().rel };
-        let slot = map_stored_slot(pb.record.as_ref(), or.g());
-        let dir_rej = map_budget_dir_rejects_rs(mr.cur_cache, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
-        if dir_rej {
-            return Ok(true);
-        }
-        let base_rows = or.nrows();
-        let live_probe = elem_live_probe_work(base_rows, live_dirty);
+        let live_probe = elem_live_probe_work(or.nrows(), live_dirty);
         let mut lspec = rspec;
         let (mut wlen, mut work, mut all_blocks) = (0u64, 0.0f64, false);
         lspec.bound_mask = 0;

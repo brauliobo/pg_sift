@@ -540,7 +540,7 @@ pub(crate) fn sift_rs_cunit_row_keys(
     oslice: &[u32],
     dst: &mut [u64],
 ) -> Result<(), SiftError> {
-    unit_row_keys({ UnitView::from_raw_mut(vr) }, sb, oslice, dst)
+    unit_row_keys(UnitView::from_raw_mut(vr), sb, oslice, dst)
 }
 pub(crate) fn unit_row_keys(
     view: &mut UnitView<'_>,

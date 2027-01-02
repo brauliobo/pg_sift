@@ -1,3 +1,4 @@
+10	block	exceptions
 13	block	patch_desc_section
 12	block	read_excl_month_range_stored
 12	block	refresh_try_delta_journal
@@ -88,7 +89,7 @@
 22	fn	cow_decode_block
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
-10	fn	decode_c_aos_cells_into
+12	fn	decode_c_aos_cells_into
 9	fn	derived_ledger_should_spool
 4	fn	dim_at_mut
 4	fn	dims
@@ -100,7 +101,6 @@
 10	fn	emit_key_bin
 5	fn	ensure
 3	fn	entries
-12	fn	exceptions
 3	fn	ext_fields
 3	fn	ext_fields
 3	fn	ext_fields_mut
