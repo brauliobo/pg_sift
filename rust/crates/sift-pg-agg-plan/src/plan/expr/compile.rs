@@ -185,7 +185,7 @@ pub fn pgexpr_open<'pg>(
     let nin = pin.len() as c_int;
     let xp = crate::plan::host::pg::context_zero(cx_p, size_of::<CSiftAggPgExpr>() as u64)?;
     let x = xp.cast::<CSiftAggPgExpr>();
-    // SAFETY: `xp` was just zero-allocated in `cx` for one `CSiftAggPgExpr`, and optional `ValueCache` is allocated in `cx`.
+    // SAFETY: `xp` was just zero-allocated in `cx` for one `CSiftAggPgExpr`.
     unsafe {
         let xr = &mut *x;
         xr.cx = cx_p.cast();
@@ -228,19 +228,18 @@ pub fn pgexpr_of<'pg>(
     it: &CSiftAggPgItem,
     pin: &[CSiftAggPgIn],
 ) -> Result<PgRef<'pg, CSiftAggPgExpr>, SiftError> {
-    if !s.exec.is_null() {
-        // SAFETY: `s.exec` is a live aggregate executor handle when non-null.
-        if let Some(cached) = unsafe {
+    // SAFETY: `s.exec` and `it.expr` are live planner/executor handles when non-null.
+    unsafe {
+        if !s.exec.is_null() {
             let cached = executor::aggregate_item(PgRef::from_raw(s.exec.cast()), d.aux as u64);
-            PgRef::from_raw(u64_ptr(cached))
-        } {
-            return Ok(cached);
+            if let Some(cached) = PgRef::from_raw(u64_ptr(cached)) {
+                return Ok(cached);
+            }
         }
+        let xp = pgexpr_open(cx, None, PgRef::from_raw(it.expr.cast()), pin)?;
+        (*xp.as_ptr()).restype = it.restype;
+        Ok(xp)
     }
-    let xp = pgexpr_open(cx, None, unsafe { PgRef::from_raw(it.expr.cast()) }, pin)?;
-    // SAFETY: `xp` is a freshly opened `CSiftAggPgExpr`.
-    unsafe { (*xp.as_ptr()).restype = it.restype };
-    Ok(xp)
 }
 
 fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {

@@ -70,14 +70,14 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
     match d {
         1 => {
             if b == 1 {
-                let p0 = nodes::path(unsafe { PgRef::from_raw(a_p.cast()) });
+                let p0 = nodes::path(planner_node(&a_p));
                 let pi_null = ((p0[0] >> 18) & 1) != 0;
                 let not_pa = ((p0[0] >> 16) & 1) == 0;
                 let psafe = ((p0[0] >> 17) & 1) != 0;
                 out[0] = u64::from(pi_null) | (u64::from(not_pa) << 1) | (u64::from(psafe) << 2);
                 out[1] = p0[3];
             } else {
-                let p2 = nodes::path_children(unsafe { PgRef::from_raw(a_p.cast()) });
+                let p2 = nodes::path_children(planner_node(&a_p));
                 let t = tag_of(planner_node(&a_p));
                 if matches!(t, 62 | 63 | 64) {
                     out[0] = p2[0];
@@ -90,7 +90,7 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
         2 => out[0] = crate::plan::host::pg::compare_total(a_p, b_p)? as u64,
         3 => out[0] = (crate::plan::host::pg::sort_path(a_p, b_p, c_p, node_ptr(in_u64[0]), -1.0)?) as usize as u64,
         4 => {
-            let g2 = nodes::path_children(unsafe { PgRef::from_raw(c_p.cast()) });
+            let g2 = nodes::path_children(planner_node(&c_p));
             let fresh = catalog::grouping_path(
                 a_p,
                 b_p,
@@ -130,11 +130,14 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
         }
         6 => out[0] = crate::plan::host::pg::pathkeys_contained(node_ptr(a), b_p)?,
         7 => {
-            let a2 = nodes::path_children(unsafe { PgRef::from_raw(b_p.cast()) });
+            let a2 = nodes::path_children(planner_node(&b_p));
             let groups = f64::from_bits(a2[1]).max(1.0);
             let sub_rows = f64::from_bits(read::path_rows(planner_node(&node_ptr(a2[0]))));
-            let cost = distinct_sort_cost_rs(unsafe { PgRef::from_raw(a_p.cast()) }, sub_rows / groups)?;
-            let p1 = nodes::path_cost(unsafe { PgRef::from_raw(b_p.cast()) });
+            let cost = distinct_sort_cost_rs(
+                crate::plan::pb::host_ref(planner_node::<sys::PlannerInfo>(&a_p)),
+                sub_rows / groups,
+            )?;
+            let p1 = nodes::path_cost(planner_node(&b_p));
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;
             set::path_cost(required_node(&b_p)?, ns.to_bits(), nt.to_bits());
@@ -166,40 +169,33 @@ pub fn spec_collect_params_impl<'a>(
     sp: &'a CSiftAggSpec,
     out: &mut impl FnMut(PgRef<'a, sys::Node>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // The spec owns the expression trees and both lists of lists for this traversal.
-    let (exprs, pgexpr, ext) = unsafe {
-        (
-            [sp.indexqual, sp.vqual, sp.filter, sp.topk_count, sp.prune_array, sp.skip]
-                .map(|p| PgRef::from_raw(p.cast())),
-            PgListRef::<sys::Node>::from_raw(sp.pgexpr.cast()),
-            sp.ext.as_ref(),
-        )
-    };
-    for node in exprs {
-        collect_params_impl(node, out)?;
-    }
-    let mut r = sp.route;
-    while !r.is_null() {
-        let ri = nodes::scope_route(unsafe { PgRef::from_raw(r.cast()) });
-        collect_params_impl(unsafe { PgRef::from_raw(node_ptr(ri[1]).cast()) }, out)?;
-        r = node_ptr(ri[0]).cast();
-    }
-    for item in pgexpr.iter().flatten() {
-        collect_params_impl(item.list().and_then(|l| l.get(0)), out)?;
-    }
-    let Some(x) = ext else { return Ok(()) };
-    let (exprs, tests) = unsafe {
-        (
-            [x.r#where, x.heap_where, x.jexpr].map(|p| PgRef::from_raw(p.cast())),
-            PgListRef::<sys::Node>::from_raw(x.test_quals.cast()),
-        )
-    };
-    for node in exprs {
-        collect_params_impl(node, out)?;
-    }
-    for list in tests.iter().flatten().filter_map(PgRef::list) {
-        for q in list.iter().take(4) {
-            collect_params_impl(q, out)?;
+    // SAFETY: the spec owns the expression trees, routes, and lists for this traversal.
+    unsafe {
+        let exprs = [sp.indexqual, sp.vqual, sp.filter, sp.topk_count, sp.prune_array, sp.skip]
+            .map(|p| PgRef::from_raw(p.cast()));
+        let pgexpr = PgListRef::<sys::Node>::from_raw(sp.pgexpr.cast());
+        for node in exprs {
+            collect_params_impl(node, out)?;
+        }
+        let mut r = sp.route;
+        while !r.is_null() {
+            let ri = nodes::scope_route(PgRef::from_raw(r.cast()));
+            collect_params_impl(PgRef::from_raw(node_ptr(ri[1]).cast()), out)?;
+            r = node_ptr(ri[0]).cast();
+        }
+        for item in pgexpr.iter().flatten() {
+            collect_params_impl(item.list().and_then(|l| l.get(0)), out)?;
+        }
+        let Some(x) = sp.ext.as_ref() else { return Ok(()) };
+        let x_exprs = [x.r#where, x.heap_where, x.jexpr].map(|p| PgRef::from_raw(p.cast()));
+        let tests = PgListRef::<sys::Node>::from_raw(x.test_quals.cast());
+        for node in x_exprs {
+            collect_params_impl(node, out)?;
+        }
+        for list in tests.iter().flatten().filter_map(PgRef::list) {
+            for q in list.iter().take(4) {
+                collect_params_impl(q, out)?;
+            }
         }
     }
     Ok(())
@@ -280,7 +276,7 @@ pub fn postgres_path_for<'pg>(
             u64::from(serial_only),
         ];
         run_plan_tail_entry(33, &host, &args, &mut res)?;
-        return Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(res[0])) });
+        return Ok(crate::plan::expr::analyze::nref(res[0]));
     }
     let mut in_p = if serial_only {
         let host = PtRestHost::new(&path_build_ext);
@@ -300,7 +296,8 @@ pub fn postgres_path_for<'pg>(
     )))?;
     set::target_exprs(required_node(&agg_target)?, tex);
     let mut seen = Vec::new();
-    let roots = unsafe { [PgRef::from_raw(node_ptr(tex).cast()), PgRef::from_raw(agg_having.cast())] };
+    let tex_p = node_ptr(tex);
+    let roots = [planner_node(&tex_p), planner_node(&agg_having)];
     for root in roots {
         renumber_aggs_walk(root, &mut seen)?;
     }
@@ -311,21 +308,19 @@ pub fn postgres_path_for<'pg>(
         in_p = crate::plan::host::pg::sort_path(root, input_rel, in_p, gpks.cast(), -1.0)?;
     }
     let _ = crate::plan::host::pg::cost_target(root, agg_target)?;
-    Ok(unsafe {
-        borrow_node({
-            catalog::aggregate_path(
-                PgRef::from_raw(root),
-                PgRef::from_raw(out_rel),
-                PgRef::from_raw(in_p),
-                PgRef::from_raw(agg_target),
-                u64::from(strategy),
-                PgRef::from_raw(node_ptr(p0[2])),
-                PgRef::from_raw(agg_having),
-                groups.to_bits(),
-            )
-            .map(|n| n.as_ptr().cast::<PgNode>())
-        }?)
-    })
+    let path = unsafe {
+        catalog::aggregate_path(
+            PgRef::from_raw(root),
+            PgRef::from_raw(out_rel),
+            PgRef::from_raw(in_p),
+            PgRef::from_raw(agg_target),
+            u64::from(strategy),
+            crate::plan::expr::analyze::nref(p0[2]),
+            PgRef::from_raw(agg_having),
+            groups.to_bits(),
+        )?
+    };
+    Ok(crate::pg::opt_abi(path))
 }
 
 pub fn postgres_join_path_impl<'pg>(ap: &'pg CAggPlan) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
@@ -357,7 +352,7 @@ pub fn postgres_join_path_impl<'pg>(ap: &'pg CAggPlan) -> Result<crate::pg::Node
         TAG_PROJ_PATH => 30,
         _ => return Ok(None),
     };
-    Ok(unsafe { borrow_node(crate::plan::host::pg::make_or_copy(k, best.cast())?) })
+    Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::make_or_copy(k, best.cast())?) })
 }
 
 pub fn price_distinct_sorts_impl(

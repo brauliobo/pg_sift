@@ -172,19 +172,16 @@ impl<'a> Evaluation<'a> {
                     dict.value(v.data_mut_ptr().cast::<u32>().add(row).read_unaligned())
                 }
             },
-            _ => {
-                // SAFETY: the per-tuple context lives until the batch ends, and `packed_bytes` returns `len` bytes in it.
-                unsafe {
-                    let cx = executor::tuple_memory(PgRef::from_raw(self.x.econtext.cast()));
-                    let _mcxt = PgMcxtGuard::switch(cx.as_ptr());
-                    let (val, isnull) = self.first_input_datum(r)?;
-                    if isnull {
-                        return Ok(None);
-                    }
-                    let packed = executor::packed_bytes(val)?;
-                    opt_slice(packed.data.cast(), packed.len as usize)
+            _ => unsafe {
+                let cx = executor::tuple_memory(PgRef::from_raw(self.x.econtext.cast()));
+                let _mcxt = PgMcxtGuard::switch(cx.as_ptr());
+                let (val, isnull) = self.first_input_datum(r)?;
+                if isnull {
+                    return Ok(None);
                 }
-            }
+                let packed = executor::packed_bytes(val)?;
+                opt_slice(packed.data.cast(), packed.len as usize)
+            },
         };
         Ok((bytes.len() <= VAL_CACHE_MAX_KEY_LEN).then_some(ValueKey::Text(bytes)))
     }
@@ -192,14 +189,15 @@ impl<'a> Evaluation<'a> {
         let Some(out) = self.out.as_deref_mut() else {
             return Ok(());
         };
-        if self.x.res_native {
-            let expr = ptr::from_mut::<CSiftAggPgExpr>(self.x).cast();
-            // SAFETY: `out.data` and `self.x` are live for this batch evaluation.
-            let (data, expr) = unsafe { (PgRef::from_raw(out.data.cast()), PgRef::from_raw(expr)) };
-            return executor::put_result(self.x.restype.into(), data, r.into(), val, expr);
+        // SAFETY: `out.data` and `self.x` are live for this batch evaluation.
+        unsafe {
+            if self.x.res_native {
+                let expr = ptr::from_mut::<CSiftAggPgExpr>(self.x).cast();
+                let (data, expr) = (PgRef::from_raw(out.data.cast()), PgRef::from_raw(expr));
+                return executor::put_result(self.x.restype.into(), data, r.into(), val, expr);
+            }
+            out.data.cast::<usize>().add(usize::from(r)).write(val as usize);
         }
-        // SAFETY: the output buffer holds a datum for every row of a batch.
-        unsafe { out.data.cast::<usize>().add(usize::from(r)).write(val as usize) };
         Ok(())
     }
 }
@@ -423,20 +421,20 @@ impl ExprEvalHost for Evaluation<'_> {
 fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: &mut CSiftVxOut) {
     let first = usize::from(w) * 64;
     let rows = first + 64 - take.leading_zeros() as usize;
-    // SAFETY: the caller guarantees `rows` values on both sides and the type tag names the vector's value type.
+    fn copy<S: Copy, D>(
+        v: &CSiftVec,
+        out: &mut CSiftVxOut,
+        (first, rows, take): (usize, usize, u64),
+        conv: impl FnMut(S) -> D,
+    ) {
+        let values: *const S = v.data_mut_ptr().cast();
+        // SAFETY: the caller of `copy_rows` guarantees `rows` values on both sides.
+        let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.data.cast(), rows)) };
+        scatter_masked_slice(src, dst, first, take, conv);
+    }
+    let rows = (first, rows, take);
+    // SAFETY: the type tag of the vector names the type of its values.
     unsafe {
-        fn copy<S: Copy, D>(
-            v: &CSiftVec,
-            out: &mut CSiftVxOut,
-            (first, rows, take): (usize, usize, u64),
-            conv: impl FnMut(S) -> D,
-        ) {
-            let values: *const S = v.data_mut_ptr().cast();
-            // SAFETY: guaranteed by `copy_rows`.
-            let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.data.cast(), rows)) };
-            scatter_masked_slice(src, dst, first, take, conv);
-        }
-        let rows = (first, rows, take);
         match v.ty() {
             SVEC_STRVIEW => copy::<CSiftStrView, _>(v, out, rows, |x| x),
             SVEC_DICT32 => {

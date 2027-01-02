@@ -117,7 +117,7 @@ fn rows_served(ap: &CAggPlan) -> Result<bool, SiftError> {
     let asks =
         rows_served_asks(ap.spec.calls.count(), ap.spec.nderive, !ap.spec.ext.is_null(), ap.spec.text_indexoid != 0);
     // SAFETY: `ap.spec.ext` is null or a live `CSiftAggExt`.
-    if let Some(x) = unsafe { ap.spec.ext.as_ref() }
+    if let Some(x) = ap.seed()
         && x.unnest
         && (!x.row_tests || !rows_tests_ok(ap) || ap.spec.text_indexoid != 0)
     {
@@ -225,7 +225,7 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     )?;
                     let r0 = nodes::relation(ap_ro.inputs().base);
                     // SAFETY: `ap_ro.spec.ext` is null or a live `CSiftAggExt`.
-                    let jrow = unsafe { ap_ro.spec.ext.as_ref() }.is_some_and(|x| x.jexpr_row);
+                    let jrow = ap_ro.seed().is_some_and(|x| x.jexpr_row);
                     out[0] = (q) as usize as u64;
                     out[1] = r0[3];
                     out[2] = (r0[0] & 0xFFFF)
@@ -453,23 +453,17 @@ pub fn add_rows_paths_impl(
     if bms_membership(planner.all_baserels()) == 2 {
         let join = if b(3) { catalog::join_rel(root, planner.all_query_rels().as_ptr().cast())? } else { input_rel };
         // SAFETY: `join` is null or a live `RelOptInfo` from the planner; `cut` is a live `Bitmapset`.
-        unsafe {
-            if let Some(jr) = PgRef::<sys::RelOptInfo>::from_raw(join.cast())
-                && ((nodes::relation(Some(jr))[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
-            {
-                let cut = join_cut_rels(u64_p(root), u64_p(output_rel))?;
-                set::rel_target(
-                    required_node(&output_rel)?,
-                    nodes::upper_target(crate::pg::required_node(&root.cast())?, snapshot::planner_constants().ordered),
-                );
-                join_rows_paths(
-                    planner.node(),
-                    jr.node(),
-                    output.node(),
-                    k,
-                    sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut)),
-                )?;
-            }
+        if let Some(jr) = planner_node::<sys::RelOptInfo>(&join.cast())
+            && ((nodes::relation(Some(jr))[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
+        {
+            let cut = join_cut_rels(u64_p(root), u64_p(output_rel))?;
+            set::rel_target(
+                required_node(&output_rel)?,
+                nodes::upper_target(crate::pg::required_node(&root.cast())?, snapshot::planner_constants().ordered),
+            );
+            join_rows_paths(planner.node(), jr.node(), output.node(), k, unsafe {
+                sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut))
+            })?;
         }
         return Ok(());
     }
@@ -584,21 +578,23 @@ pub extern "C" fn sift_agg_rows_index_price(
     scan: Option<&mut f64>,
     walks: Option<&mut bool>,
 ) -> f64 {
-    run_pg(0.0, || {
-        let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
-            (root, rel, ix, spec, open, scan)
-        else {
-            return Ok(0.0);
-        };
-        let (mut o, mut sc, mut w) = (*open, *scan, false);
-        let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
-        *open = o;
-        *scan = sc;
-        if let Some(walks) = walks {
-            *walks = w;
-        }
-        Ok(fed)
-    })
+    unsafe {
+        run_pg(0.0, || {
+            let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
+                (root, rel, ix, spec, open, scan)
+            else {
+                return Ok(0.0);
+            };
+            let (mut o, mut sc, mut w) = (*open, *scan, false);
+            let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
+            *open = o;
+            *scan = sc;
+            if let Some(walks) = walks {
+                *walks = w;
+            }
+            Ok(fed)
+        })
+    }
 }
 pub extern "C" fn sift_agg_rows_store_path(
     root: Option<PgRef<'_, HostPlannerInfo>>,

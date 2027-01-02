@@ -86,7 +86,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             let distinct = agg.aggdistinct();
             AggHead {
                 funcid: agg.aggfnoid(),
-                args: unsafe { borrow_node(agg.args().as_ptr()) },
+                args: crate::plan::fields::list_node(agg.args()),
                 filtered: agg.aggfilter().is_some(),
                 ordered: !agg.aggorder().is_empty(),
                 distinct: !distinct.is_empty(),
@@ -99,10 +99,10 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         }))
     }
     fn strip_relabel(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(unsafe { borrow_node(crate::plan::host::pg::ast_strip_relabel(node.as_ptr())) })
+        Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::ast_strip_relabel(node.as_ptr())) })
     }
     fn copy(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(unsafe { borrow_node(node_ptr(copy_object(node)?)) })
+        Ok(crate::plan::expr::analyze::nref(copy_object(node)?))
     }
     fn map_children(
         &self,
@@ -114,7 +114,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         for kid in kids {
             mapped.push(f(kid)?.as_ptr() as u64);
         }
-        Ok(unsafe { borrow_node(node_ptr(expr_replace_kids(node, &mut mapped)?)) })
+        Ok(crate::plan::expr::analyze::nref(expr_replace_kids(node, &mut mapped)?))
     }
     fn offset_sum(&self, agg: NodeOpt<'pg>, x: NodeOpt<'pg>, delta: i64) -> Result<NodeOpt<'pg>, SiftError> {
         let sum = node_ptr(copy_object(agg)?);
@@ -131,7 +131,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         }
         let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;
         let cx = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
-        let eq0 = int8_op(b"=\0", copy_object(unsafe { PgRef::from_raw(cnt) })?, make_int8_const(0)?, BOOLOID)?;
+        let eq0 = int8_op(b"=\0", copy_object(opt_abi(Some(cnt_ref)))?, make_int8_const(0)?, BOOLOID)?;
         set::when_results(required_node(&w)?, eq0, make_null_const(INT8OID, -1, 0)?);
         set::when_location(required_node(&w)?, (-1i64) as u64);
         let mul = int8_op(b"*\0", make_int8_const(delta)?, cnt as usize as u64, INT8OID)?;
@@ -140,7 +140,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         set::case_type(node, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
         set::case_args(node, crate::pg::planner_list(&list_make1(w)?));
         set::case_results(node, 0, add);
-        Ok(unsafe { borrow_node(cx) })
+        Ok(unsafe { PgRef::from_raw(cx) })
     }
 
     fn plain_relation(&self, planner: Planner<'pg>, relid: u32) -> Result<Option<(Rel<'pg>, bool)>, SiftError> {
@@ -150,8 +150,8 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
     fn relation(&self, rel: Rel<'pg>) -> Result<RelFacts<NodeOpt<'pg>>, SiftError> {
         Ok(RelFacts {
             relid: rel.relid(),
-            relids: unsafe { borrow_node(rel.relids().as_ptr()) },
-            notnull: unsafe { borrow_node(rel.notnullattnums().as_ptr()) },
+            relids: crate::plan::fields::set_node(rel.relids()),
+            notnull: crate::plan::fields::set_node(rel.notnullattnums()),
         })
     }
     fn restrictions(&self, rel: Rel<'pg>) -> Result<Vec<(NodeOpt<'pg>, u32)>, SiftError> {
@@ -240,7 +240,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             }
             if kept {
                 let expr = crate::plan::host::pg::sort_expression(clause.as_ptr().cast(), targets)?;
-                grouped.push((unsafe { borrow_node(expr) }, clause.eqop()));
+                grouped.push((unsafe { PgRef::from_raw(expr) }, clause.eqop()));
             }
         }
         Ok(grouped)
@@ -258,7 +258,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         set::var_source(copy as u64, old_no, i64::from(att) as u64);
         let (typid, typmod, collation) = catalog::attribute_layout(u64::from(table), i64::from(att) as u64)?;
         set::var_type(required_node(&copy)?, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
-        Ok(unsafe { borrow_node(copy) })
+        Ok(unsafe { PgRef::from_raw(copy) })
     }
 
     fn strict(&self, opno: u32) -> Result<bool, SiftError> {

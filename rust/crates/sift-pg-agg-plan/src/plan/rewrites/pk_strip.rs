@@ -112,11 +112,12 @@ fn replace_var_mut(
     depth: &mut i32,
 ) -> Result<u64, SiftError> {
     let Some(n) = n else { return Ok(0) };
+    let n_opt = opt_abi(Some(n));
     let n = n.as_ptr().cast::<PgNode>();
     if throwing::is_const_list(planner_node(&n.cast())) {
         return Ok(u64_p(n));
     }
-    crate::plan::bridge::ast_helpers::mut_tree_with_depth(unsafe { PgRef::from_raw(n) }, depth, &|nd, d| {
+    crate::plan::bridge::ast_helpers::mut_tree_with_depth(n_opt, depth, &|nd, d| {
         let nd_p = nd.as_ptr();
         let lvl = read::var_levelsup(nd_p) as i32;
         let varno = read::var_no(nd_p) as u32;
@@ -139,7 +140,7 @@ fn replace_var_mut(
             let _ = crate::plan::host::pg::ast_increment_levels(node_ptr(r), d as i64, 0)?;
             let mut sub_d = d;
             return Ok(Some(replace_var_mut(
-                unsafe { PgRef::from_raw((node_ptr(r)).cast()) },
+                tagged(crate::plan::expr::analyze::nref(r)),
                 top_q,
                 e_rti,
                 collapsed_jrti,
@@ -168,18 +169,10 @@ fn cte_read_query(
 ) -> Result<(), SiftError> {
     let Some(query) = n.and_then(PgRef::cast::<sys::Query>) else { return Ok(()) };
     let scope = QueryLevel::new(query.rtable(), parent);
-    let n = n.as_ptr().cast::<sift_abi::PgNode>();
-    crate::plan::cte::tree_walk::deep_walk(
-        unsafe { crate::pg::borrow_node(n) },
-        Some(QTW_IGNORE_JOINALIASES),
-        TAG_VAR,
-        true,
-        &mut |p| {
-            let p = PgRefOpt::as_ptr(p);
-            let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
-            cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, &scope, read, all)
-        },
-    )?;
+    crate::plan::cte::tree_walk::deep_walk(opt_abi(n), Some(QTW_IGNORE_JOINALIASES), TAG_VAR, true, &mut |p| {
+        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p.as_ptr()) as i32)[0];
+        cte_read_visit(tagged(p), ast, name, &scope, read, all)
+    })?;
     Ok(())
 }
 
@@ -214,14 +207,13 @@ fn cte_read_visit(
                 let idx = (i32::from(vatt) - 1) as usize;
                 let target = jvars.get(idx).copied().unwrap_or(ptr::null_mut());
                 crate::plan::cte::tree_walk::deep_walk(
-                    unsafe { crate::pg::borrow_node(target) },
+                    unsafe { PgRef::from_raw(target) },
                     None,
                     TAG_VAR,
                     true,
                     &mut |p| {
-                        let p = PgRefOpt::as_ptr(p);
-                        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
-                        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, scope, read, all)
+                        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p.as_ptr()) as i32)[0];
+                        cte_read_visit(tagged(p), ast, name, scope, read, all)
                     },
                 )?;
             }
@@ -452,7 +444,7 @@ impl<'pg> PkHost for PgCteHost<'pg> {
         for k in kids {
             nkids.push(replace(k, &mut depth)?);
         }
-        let _ = query_replace_kids(unsafe { PgRef::from_raw(a_p) }, &mut nkids, flags)?;
+        let _ = query_replace_kids(opt_abi(Some(query)), &mut nkids, flags)?;
         for rte in query.rtable().iter().flatten().filter_map(PgRef::cast::<sys::RangeTblEntry>) {
             if rte.rtekind() != sys::RTEKind::RTE_JOIN {
                 continue;
@@ -460,9 +452,7 @@ impl<'pg> PkHost for PgCteHost<'pg> {
             let vars = crate::plan::fields::child!(opt_abi(Some(rte)), RangeTblEntry, joinaliasvars);
             if vars.is_some() {
                 let replaced = replace(tagged(vars), &mut depth)?;
-                // SAFETY: the mutator returns the rebuilt alias list.
-                let replaced = unsafe { PgListRef::from_raw(node_ptr(replaced).cast()) };
-                set::join_alias_vars(rte, replaced, None);
+                set::join_alias_vars(rte, crate::plan::pb::node_list(crate::plan::expr::analyze::nref(replaced)), None);
             }
         }
         if let Some((_, entry, Some(ge))) = group_entry(Some(query)) {
@@ -470,14 +460,9 @@ impl<'pg> PkHost for PgCteHost<'pg> {
         }
         if strip.need_not_null {
             let nt = make_null_test(copy_object(strip.replacement)?, true, -1)?;
-            let q0 = read::from_quals(planner_node(&read::query_jointree(planner_node(&a_p)).cast()));
-            set::query_quals(
-                required_node(&a_p)?,
-                make_ands_explicit(lappend(
-                    unsafe { PgListRef::from_raw((make_ands_implicit(q0.cast())?).cast()) },
-                    nt,
-                )?)?,
-            );
+            let q0 = read::from_quals(planner_node(&read::query_jointree(Some(query)).cast()));
+            let implicit = make_ands_implicit(q0.cast())?;
+            set::query_quals(query, make_ands_explicit(lappend(planner_list(&implicit.cast()), nt)?)?);
         }
         Ok(())
     }
@@ -517,8 +502,9 @@ impl<'pg> PkHost for PgCteHost<'pg> {
     }
 
     fn null_target(&self, target: NodeOpt<'pg>) -> Result<(), SiftError> {
-        let (et, etm, ec) = expr_type_mod_coll(unsafe { PgRef::from_raw(read::tle_expr(typed(target)).cast()) })?;
-        set::target_expr(required(target)?, make_null_const(et, etm, ec)?);
+        let te = required::<sys::TargetEntry>(target)?;
+        let (et, etm, ec) = expr_type_mod_coll(opt_abi(te.expr()))?;
+        set::target_expr(te, make_null_const(et, etm, ec)?);
         Ok(())
     }
 }
@@ -528,7 +514,7 @@ fn explicit_and(quals: &[NodeOpt<'_>]) -> Result<u64, SiftError> {
     if list.is_none() {
         return Ok(0);
     }
-    make_ands_explicit(unsafe { PgRef::from_raw(list.as_ptr().cast()) })
+    make_ands_explicit(list)
 }
 
 pub(crate) fn pk_strip_impl(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {

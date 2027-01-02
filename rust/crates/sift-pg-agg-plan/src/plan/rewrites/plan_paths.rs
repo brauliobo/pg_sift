@@ -22,7 +22,7 @@ use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 
 use crate::plan::pb::exports::card::{sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows};
@@ -36,7 +36,7 @@ use crate::plan::unnest::exists::plan::unnest_exists_paths_impl;
 use crate::plan::unnest::plan_cost::{UnnestStats, unnest_upper_paths_impl};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
 use sift_planner::analytical_plan::{single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm};
@@ -511,7 +511,7 @@ pub fn upper_paths_impl(
     if stage != ur.group_agg as u32 {
         return Ok(());
     }
-    crate::plan::pb::rules::note_normal_rs(unsafe { PgRef::from_raw(output_rel.cast()) })?;
+    crate::plan::pb::rules::note_normal_rs(crate::plan::pb::host_ref(Some(output_rel_r)))?;
     let ir0 = nodes::relation(Some(input_rel_r));
     let is_dummy = ((ir0[0] >> 48) & 1) != 0;
     let kind = ((ir0[0] >> 16) & 0xFF) as u32;
@@ -520,7 +520,7 @@ pub fn upper_paths_impl(
         let tups = nodes::relation_cost(Some(input_rel_r))[1];
         refuse_single_rows(AGG_REFUSE_COST, msg, f64::from_bits(tups))?;
     } else if kind == RELOPT_JOINREL {
-        if join_rels_have_index(root_r, unsafe { PgSet::from_raw(node_ptr(ir0[1]).cast()) })? {
+        if join_rels_have_index(root_r, input_rel_r.relids())? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
             for scope in scopes() {
                 crate::plan::host::pg::scope_upper(scope.as_ptr(), root, input_rel, output_rel, extra)?;
@@ -552,7 +552,7 @@ pub fn upper_paths_impl(
     )? {
         let mut group_exprs = ptr::null_mut::<c_void>();
         let raw_ge = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
-        for e in list_to_vec(unsafe { PgListRef::from_raw((raw_ge.as_ptr().cast::<PgList>()).cast()) })? {
+        for e in list_to_vec(raw_ge)? {
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {

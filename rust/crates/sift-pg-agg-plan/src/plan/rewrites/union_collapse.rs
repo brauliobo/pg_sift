@@ -51,7 +51,7 @@ pub fn date_shift_op<'pg>(expr_r: PgRef<'pg, sys::Node>) -> Result<crate::pg::No
     if f[0] as u32 != F_DATE_TIMESTAMP || list_len(planner_node(&node_ptr(f[3]))) != 1 {
         return Ok(None);
     }
-    let a0 = list_first(unsafe { PgListRef::from_raw(node_ptr(f[3]).cast()) });
+    let a0 = list_first(crate::plan::pb::node_list(crate::plan::expr::analyze::nref(f[3])));
     if tag_of(a0) != TAG_OPER_EXPR {
         return Ok(None);
     }
@@ -77,10 +77,10 @@ pub fn with_shift<'pg>(
         planner_list(&list_make2(base.as_ptr() as usize as u64, shift)?.as_ptr()),
         0,
     );
-    Ok(unsafe { borrow_node(cast) })
+    Ok(unsafe { PgRef::from_raw(cast) })
 }
 pub fn column_type_matches(e: PgRef<'_, sys::Node>, setop: PgRef<'_, sys::Node>, col: i32) -> Result<bool, SiftError> {
-    let (et, etm, ec) = expr_type_mod_coll(unsafe { PgRef::from_raw(e.as_ptr().cast()) })?;
+    let (et, etm, ec) = expr_type_mod_coll(opt_abi(Some(e)))?;
     let s0 = nodes::set_operation(setop.cast());
     let s1 = nodes::set_columns(setop.cast());
     Ok(et == list_nth_oid(s0[3], col)?
@@ -110,31 +110,26 @@ fn jt_has_var(n_r: Option<PgRef<'_, sys::Node>>, rti: u32, attno: i16) -> Result
 }
 impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
     fn collect_union_arms(&mut self, q: NodeOpt<'pg>, nrtes: i32) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
-        let qu = q.as_ptr().cast::<c_void>();
-        let setops = read::query_set_operations(planner_node(&qu.cast())).cast::<c_void>();
+        let query = typed::<sys::Query>(q);
+        let setops = query.and_then(|q| q.set_operations());
         let mut refs = PgListRef::NIL;
-        if !collect_union_arms_impl(
-            unsafe { PgRef::from_raw(qu.cast()) },
-            unsafe { PgRef::from_raw(setops.cast()) },
-            true,
-            nrtes,
-            &mut refs,
-        )? {
+        if !collect_union_arms_impl(q, opt_abi(setops), true, nrtes, &mut refs)? {
             return Ok(Vec::new());
         }
-        let rtable = read::query_rtable(planner_node(&qu.cast())).cast::<c_void>();
+        let rtable = query.map(|q| q.rtable()).unwrap_or_default();
         let mut arms = Vec::new();
         for r in list_to_vec(refs)? {
             let rti = read::range_index(planner_node(&node_ptr(r))) as u32;
-            let sub = node_ptr(nodes::rte_source(rt_fetch(rti, planner_list(&rtable.cast())))[0]);
+            let sub = node_ptr(nodes::rte_source(rt_fetch(rti, rtable))[0]);
+            let sub_opt = unsafe { PgRef::from_raw(sub) };
             if read::query_jointree(planner_node(&sub)).is_null()
-                || !query_is_simple_arm_impl(unsafe { PgRef::from_raw(sub.cast()) }, false, true)
-                || has_outer_vars_impl(unsafe { PgRef::from_raw(sub.cast()) }, 0)?
+                || !query_is_simple_arm_impl(sub_opt, false, true)
+                || has_outer_vars_impl(sub_opt, 0)?
                 || throwing::volatile(sub.cast())? != 0
             {
                 return Ok(Vec::new());
             }
-            arms.push(unsafe { borrow_node(sub) });
+            arms.push(sub_opt);
         }
         Ok(arms)
     }
@@ -162,7 +157,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
             PgListRef::NIL,
             false,
         )?;
-        list_free(unsafe { PgRef::from_raw(plist.as_ptr().cast()) })?;
+        list_free(plist)?;
         Ok(!raises)
     }
     fn setop_col_is_date(&self, setop: NodeOpt<'pg>, col: usize) -> bool {
@@ -228,7 +223,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                                 0
                             };
                             *key = UcKeyInfo {
-                                key_var: unsafe { borrow_node(left) },
+                                key_var: unsafe { PgRef::from_raw(left) },
                                 key_varno: v0[0] as u32,
                                 key_type: vt,
                                 key_coll: vcoll,
@@ -271,7 +266,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
             };
             out_q.eq_op_match = opno == key.eq_op;
         }
-        Ok((out_q, unsafe { borrow_node(out_rhs) }))
+        Ok((out_q, unsafe { PgRef::from_raw(out_rhs) }))
     }
     fn build_range_val(
         &mut self,
@@ -315,21 +310,23 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
         )?;
         if cq.may_raise {
             let relids = crate::plan::host::pg::ast_varnos_at_level(q.cast(), core::ptr::null_mut(), 0)?;
-            let relids_set = unsafe { PgSet::from_raw(relids.cast()) };
-            cq.at_join = bms_membership(relids_set) == 2;
-            cq.has_fact_rel = bms_is_member(fact_rti as i32, relids_set)?;
-            if !cq.at_join {
-                cq.raises_at_join_ok = true;
-            } else if inner_sources_all {
-                let sources = crate::plan::host::pg::ast_jointree_relids(
-                    read::query_jointree(planner_node(&arm.cast())).cast(),
-                    0,
-                    0,
-                )?;
-                cq.raises_at_join_ok = bms_equal((relids) as usize as u64, (sources) as usize as u64)?;
-                bms_free(unsafe { PgRef::from_raw(sources) })?;
+            unsafe {
+                let relids_set = PgSet::from_raw(relids.cast());
+                cq.at_join = bms_membership(relids_set) == 2;
+                cq.has_fact_rel = bms_is_member(fact_rti as i32, relids_set)?;
+                if !cq.at_join {
+                    cq.raises_at_join_ok = true;
+                } else if inner_sources_all {
+                    let sources = crate::plan::host::pg::ast_jointree_relids(
+                        read::query_jointree(planner_node(&arm.cast())).cast(),
+                        0,
+                        0,
+                    )?;
+                    cq.raises_at_join_ok = bms_equal((relids) as usize as u64, (sources) as usize as u64)?;
+                    bms_free(PgRef::from_raw(sources))?;
+                }
+                bms_free(PgRef::from_raw(relids))?;
             }
-            bms_free(unsafe { PgRef::from_raw(relids) })?;
         } else {
             let nt = if tag_of(planner_node(&q.cast())) == TAG_NULL_TEST && read::null_row(planner_node(&q.cast())) == 0
             {
@@ -356,14 +353,15 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                     core::ptr::null_mut(),
                     0,
                 )?;
-                cq.is_fact_membership_sublink = {
-                    let r_set = unsafe { PgSet::from_raw(r.cast()) };
-                    bms_membership(r_set) == 1 && bms_singleton_member(r_set)? == fact_rti as i32
-                };
-                bms_free(unsafe { PgRef::from_raw(r) })?;
+                unsafe {
+                    let r_set = PgSet::from_raw(r.cast());
+                    cq.is_fact_membership_sublink =
+                        bms_membership(r_set) == 1 && bms_singleton_member(r_set)? == fact_rti as i32;
+                    bms_free(PgRef::from_raw(r))?;
+                }
             }
         }
-        list_free(unsafe { PgRef::from_raw(plist.as_ptr().cast()) })?;
+        list_free(plist)?;
         Ok(cq)
     }
     fn fact_rel_info(&mut self, arm: NodeOpt<'pg>, fact_rti: u32) -> Result<(u32, bool), SiftError> {
@@ -383,23 +381,13 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
         first_arm: NodeOpt<'pg>,
         top: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        let arm = first_arm.as_ptr().cast::<c_void>();
-        let jt = read::query_jointree(planner_node(&arm.cast()));
-        let quals = if !jt.is_null() { read::from_quals(planner_node(&jt.cast())) } else { ptr::null_mut() };
-        rel_exact_bounded_impl(
-            raising_rel as u32,
-            fact_rti as u32,
-            first_arm,
-            unsafe { PgRef::from_raw(quals.cast()) },
-            top,
-        )
+        let quals = typed::<sys::Query>(first_arm).and_then(|q| q.jointree()).and_then(|jt| jt.quals());
+        rel_exact_bounded_impl(raising_rel as u32, fact_rti as u32, first_arm, opt_abi(quals), top)
     }
     fn jointree_has_var(&mut self, jt: NodeOpt<'pg>, rti: u32, attno: i16) -> Result<bool, SiftError> {
-        unsafe {
-            for k in expr_kids(PgRef::from_raw((jt.as_ptr()).cast()), false)? {
-                if jt_has_var(tagged(k), rti, attno)? {
-                    return Ok(true);
-                }
+        for k in expr_kids(jt, false)? {
+            if jt_has_var(tagged(k), rti, attno)? {
+                return Ok(true);
             }
         }
         Ok(false)

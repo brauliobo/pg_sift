@@ -207,62 +207,65 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         params: MarkJoin<NodeOpt<'pg>>,
     ) -> Result<(NodeOpt<'pg>, bool), SiftError> {
         let g = expressions::copy_node(crate::plan::fields::child!(sl, SubLink, subselect))?;
-        let rte = unsafe { borrow_node(crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?) };
-        let jrte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
-        let rref = crate::plan::host::pg::make_or_copy(3, ptr::null_mut())?;
-        let j = crate::plan::host::pg::make_or_copy(5, ptr::null_mut())?;
-        let q_rtable = typed::<sift_pg_sys::pg::Query>(q).map_or(PgListRef::NIL, |q| q.rtable());
-        let rti = (q_rtable.len() + 1) as u32;
-        if !is_count {
-            set::target_list(required(g)?, ptr::null_mut());
-        }
-        set::alias(required(rte)?, make_alias(if is_count { b"sift_cnt" } else { b"sift_mark" }, None)?);
-        let mut rt = lappend(q_rtable, rte.as_ptr() as usize as u64)?;
-        let jrte_entry = required_node(&jrte)?;
-        set::rte_kind(jrte_entry, RTEKind::RTE_JOIN);
-        set::join_type(jrte_entry, 1);
-        set::eref(required_node(&jrte)?, make_alias(b"unnamed_join", None)?);
-        set::from_entry(jrte_entry);
-        rt = lappend(crate::plan::pb::node_list(rt), jrte as usize as u64)?;
-        set::rtable(required(q)?, rt.as_ptr().cast());
-        let jrti = list_len(typed(rt));
-        set::range_index(required_node(&rref)?, u64::from(rti));
-        let fl = read::from_list(planner_node(&read::query_jointree(typed(q)).cast())).cast::<c_void>();
-        let larg = if list_len(planner_node(&fl.cast())) == 1 {
-            list_first(planner_list(&fl.cast())).as_ptr().cast::<c_void>()
-        } else {
-            crate::plan::bridge::pg::make_from_expr(unsafe { PgRef::from_raw(fl.cast()) }, 0)?.as_ptr().cast()
-        };
-        let node = required_node(&j)?;
-        set::join_identity(node, 1, jrti as u64);
-        set::join_args(node, larg as usize as u64, rref as usize as u64);
-        let (on, mark) = build_grouped_sub(g, rte, rti, params)?;
-        set::join_quals(
-            required_node(&j)?,
-            make_ands_explicit(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
-                &crate::pg::node_ptr(on),
-            )))?,
-        );
-        set::from_list(required(q)?, crate::pg::planner_list(&list_make1(j)?));
-        if is_count {
-            let gtl = read::query_target_list(typed(g)).cast::<c_void>();
-            if gtl.is_null() {
-                return Ok((sl, false));
+        // SAFETY: `make_or_copy` and `from_list` return live PG planner nodes.
+        unsafe {
+            let rte = PgRef::from_raw(crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?);
+            let jrte = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
+            let rref = crate::plan::host::pg::make_or_copy(3, ptr::null_mut())?;
+            let j = crate::plan::host::pg::make_or_copy(5, ptr::null_mut())?;
+            let q_rtable = typed::<sift_pg_sys::pg::Query>(q).map_or(PgListRef::NIL, |q| q.rtable());
+            let rti = (q_rtable.len() + 1) as u32;
+            if !is_count {
+                set::target_list(required(g)?, ptr::null_mut());
             }
-            let cnt = throwing::var_from_entry(
-                u64::from(rti),
-                crate::pg::planner_node(&(list_first(planner_list(&gtl.cast())).as_ptr()).cast()),
-            )?;
-            set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(cnt))?, bms_make_singleton(jrti)?);
-            let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
-            let node = required_node(&ce)?;
-            set::coalesce_type(node, u64::from(INT8OID), 0);
-            set::coalesce_args(node, crate::pg::planner_list(&(list_make2(cnt, make_int8_const(0)?)?).as_ptr()));
-            return Ok((unsafe { borrow_node(ce) }, true));
+            set::alias(required(rte)?, make_alias(if is_count { b"sift_cnt" } else { b"sift_mark" }, None)?);
+            let mut rt = lappend(q_rtable, rte.as_ptr() as usize as u64)?;
+            let jrte_entry = required_node(&jrte)?;
+            set::rte_kind(jrte_entry, RTEKind::RTE_JOIN);
+            set::join_type(jrte_entry, 1);
+            set::eref(required_node(&jrte)?, make_alias(b"unnamed_join", None)?);
+            set::from_entry(jrte_entry);
+            rt = lappend(crate::plan::pb::node_list(rt), jrte as usize as u64)?;
+            set::rtable(required(q)?, rt.as_ptr().cast());
+            let jrti = list_len(typed(rt));
+            set::range_index(required_node(&rref)?, u64::from(rti));
+            let fl = read::from_list(planner_node(&read::query_jointree(typed(q)).cast())).cast::<c_void>();
+            let larg = if list_len(planner_node(&fl.cast())) == 1 {
+                list_first(planner_list(&fl.cast())).as_ptr().cast::<c_void>()
+            } else {
+                crate::plan::bridge::pg::make_from_expr(PgRef::from_raw(fl.cast()), 0)?.as_ptr().cast()
+            };
+            let node = required_node(&j)?;
+            set::join_identity(node, 1, jrti as u64);
+            set::join_args(node, larg as usize as u64, rref as usize as u64);
+            let (on, mark) = build_grouped_sub(g, rte, rti, params)?;
+            set::join_quals(
+                required_node(&j)?,
+                make_ands_explicit(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
+                    &crate::pg::node_ptr(on),
+                )))?,
+            );
+            set::from_list(required(q)?, crate::pg::planner_list(&list_make1(j)?));
+            if is_count {
+                let gtl = read::query_target_list(typed(g)).cast::<c_void>();
+                if gtl.is_null() {
+                    return Ok((sl, false));
+                }
+                let cnt = throwing::var_from_entry(
+                    u64::from(rti),
+                    crate::pg::planner_node(&(list_first(planner_list(&gtl.cast())).as_ptr()).cast()),
+                )?;
+                set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(cnt))?, bms_make_singleton(jrti)?);
+                let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
+                let node = required_node(&ce)?;
+                set::coalesce_type(node, u64::from(INT8OID), 0);
+                set::coalesce_args(node, crate::pg::planner_list(&(list_make2(cnt, make_int8_const(0)?)?).as_ptr()));
+                return Ok((PgRef::from_raw(ce), true));
+            }
+            set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(mark))?, bms_make_singleton(jrti)?);
+            let test = make_null_test(mark, true, -1)?;
+            Ok((crate::plan::expr::analyze::nref(test), true))
         }
-        set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(mark))?, bms_make_singleton(jrti)?);
-        let test = make_null_test(mark, true, -1)?;
-        Ok((crate::plan::expr::analyze::nref(test), true))
     }
 }
 fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -291,9 +294,9 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
         make_bool_const(has, false)?,
         0,
     )?;
-    Ok(unsafe { borrow_node(index_qual_impl(ap, op)?.as_ptr()) })
+    Ok(unsafe { PgRef::from_raw(index_qual_impl(ap, op)?.as_ptr()) })
 }
-fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
+fn filter_qual<'pg>(ap: &'pg mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
         let vnos = throwing::varnos(ap.inputs().planner, crate::pg::tagged(c), u64::MAX)?;
@@ -301,17 +304,16 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
     } else {
         false
     };
-    let res = if on_elem {
-        crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)?.as_ptr()
+    if on_elem {
+        crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false)
     } else {
         let pq = presence_qual(ap, c)?;
         if pq.is_some() {
             return Ok(pq);
         }
         let jt = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), c.as_ptr() as usize as u64, true, true)?;
-        index_qual_impl(ap, jt)?.as_ptr()
-    };
-    Ok(unsafe { borrow_node(res) })
+        index_qual_impl(ap, jt)
+    }
 }
 fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     if expr_type_mod_coll(e)?.0 != BOOLOID {
@@ -328,7 +330,7 @@ fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>,
     let bt = crate::plan::host::pg::make_or_copy(10, ptr::null_mut())?;
     set::boolean_arg(required_node(&bt)?, make_int4_const(slot)?);
     set::boolean_test(required_node(&bt)?, 0);
-    Ok(unsafe { borrow_node(bt) })
+    Ok(unsafe { PgRef::from_raw(bt) })
 }
 fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let ap_cell = core::cell::RefCell::new(ap);
@@ -337,7 +339,7 @@ fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<
         let mut out = [0u64; 4];
         let mut ap_guard = ap_cell.borrow_mut();
         let ap: &mut CAggPlan = *ap_guard;
-        let a_node = || unsafe { PgRef::from_raw(node_ptr(a)) };
+        let a_node = || crate::plan::expr::analyze::nref(a);
         match d {
             2 => out[0] = filter_qual(ap, a_node())?.as_ptr() as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), a, true, false)?,
@@ -590,7 +592,7 @@ fn build_key_filter_rs(
             }
         }
         if !dup {
-            uniq.push(unsafe { PgRef::from_raw(crate::pg::node_ptr(cp)) });
+            uniq.push(crate::plan::expr::analyze::nref(cp));
         }
     }
     if uniq.is_empty() {
@@ -788,7 +790,7 @@ pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {
         return;
     }
-    {
+    unsafe {
         run_pg((), || {
             let host = PtRestHost::new(&prednorm_ext);
             let mut out = [0u64; 2];
@@ -798,11 +800,11 @@ pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     }
 }
 pub fn sift_agg_union_buckets_rewrite(q: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {
-    let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| {
+    let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| unsafe {
         if op == 1 {
             Ok([
                 build_key_filter_rs(
-                    crate::plan::expr::analyze::nref(a),
+                    borrow_node(node_ptr(a)),
                     (b & 0xFFFF_FFFF) as u32,
                     (b >> 32) as u32,
                     (c & 0xFFFF_FFFF) as u32,
@@ -814,14 +816,7 @@ pub fn sift_agg_union_buckets_rewrite(q: NodeOpt<'_>) -> Result<(bool, i32), sif
                 0,
             ])
         } else if op == 2 {
-            build_values_and_join_rs(
-                crate::plan::expr::analyze::nref(a),
-                crate::plan::expr::analyze::nref(b),
-                c as i32,
-                d,
-                in_u64,
-                in_i32,
-            )
+            build_values_and_join_rs(borrow_node(node_ptr(a)), borrow_node(node_ptr(b)), c as i32, d, in_u64, in_i32)
         } else {
             Ok([0; 4])
         }

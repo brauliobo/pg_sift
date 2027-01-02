@@ -33,7 +33,6 @@ use crate::plan::tail::order_paths::OwnedAggSpec;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::exists_adopt_inits_impl;
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -169,11 +168,7 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
     let having_ok = match having {
         None => true,
         Some(h) if !ap.no_rewrite => {
-            let hp: *mut PgNode = h.as_ptr().cast();
-            pg_equal(
-                tagged(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(unsafe { PgRef::from_raw(hp) }, true)?),
-                planner_node(&hp),
-            )?
+            pg_equal(tagged(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(opt_abi(Some(h)), true)?), Some(h))?
         }
         Some(_) => true,
     };
@@ -186,47 +181,43 @@ pub fn compile_head_impl(
     extra: Option<PgRef<'_, sys::Node>>,
     group_exprs: PgListRef<'_, sys::Node>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    let (tlen, exprs) = {
         let inputs = ap.inputs();
         let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
         let target = inputs.output.and_then(|r| r.reltarget());
-        let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
-        let h_in = opt_abi(extra).and_then(nodes::group_having).as_ptr().cast::<PgNode>();
-        let having = if h_in.is_null() {
-            ptr::null_mut()
-        } else {
-            crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(PgRef::from_raw(h_in), !ap.no_rewrite)?.as_ptr()
-        };
-        let expr_list = PgListRef::<sys::Node>::from_raw(exprs.as_ptr().cast());
-        let having_node = PgRef::from_raw(having.cast());
-        ap.begin_compile(expr_list, having_node)?;
-        let ok_aggs = compile_keys(ap, group_exprs)?
-            && sift_agg_const_key_groupings(ap)?
-            && expr_list.node().map_or(Ok(true), |er| compile_aggs(ap, er, tlen + 1))?
-            && having_node.map_or(Ok(true), |hr| compile_aggs(ap, hr, tlen + 2))?;
-        if !ok_aggs {
-            return Ok(agg_refused_at(ap, AGG_REFUSE_OTHER, None));
-        }
-        let targets = ap.scan_targets();
-        for e in expr_list.iter().flatten() {
-            if reads_outside_scan_tlist(Some(e), targets)? {
-                return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, PgRef::from_raw(e.as_ptr().cast())));
-            }
-        }
-        if reads_outside_scan_tlist(having_node, targets)? {
-            return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, PgRef::from_raw(having.cast())));
-        }
-        if !ap.spec.ext.is_null() && (*ap.spec.ext).jexpr_row && ap.jexpr_unordered {
-            return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, None));
-        }
-        Ok(true)
+        let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?.as_ptr();
+        (tlen, unsafe { PgRef::from_raw(exprs) })
+    };
+    let having = match opt_abi(extra).and_then(nodes::group_having) {
+        None => None,
+        Some(h) => crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(opt_abi(Some(h)), !ap.no_rewrite)?,
+    };
+    let expr_list = crate::plan::pb::node_list(exprs);
+    let having_node = tagged(having);
+    ap.begin_compile(expr_list, having_node)?;
+    let ok_aggs = compile_keys(ap, group_exprs)?
+        && sift_agg_const_key_groupings(ap)?
+        && expr_list.node().map_or(Ok(true), |er| compile_aggs(ap, er, tlen + 1))?
+        && having_node.map_or(Ok(true), |hr| compile_aggs(ap, hr, tlen + 2))?;
+    if !ok_aggs {
+        return Ok(agg_refused_at(ap, AGG_REFUSE_OTHER, None));
     }
+    let targets = ap.scan_targets();
+    for e in expr_list.iter().flatten() {
+        if reads_outside_scan_tlist(Some(e), targets)? {
+            return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, opt_abi(Some(e))));
+        }
+    }
+    if reads_outside_scan_tlist(having_node, targets)? {
+        return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, having));
+    }
+    if ap.seed().is_some_and(|x| x.jexpr_row) && ap.jexpr_unordered {
+        return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, None));
+    }
+    Ok(true)
 }
 pub(crate) fn compile_on(p: &mut CAggPlan, extra: NodeOpt<'_>, groups: NodeOpt<'_>) -> Result<bool, SiftError> {
-    // SAFETY: `extra` is null or a live path data node and `groups` is null or a live expression list.
-    let (extra, groups) =
-        unsafe { (PgRef::from_raw(extra.as_ptr().cast()), PgListRef::from_raw(groups.as_ptr().cast())) };
-    compile_on_impl(p, extra, groups)
+    compile_on_impl(p, tagged(extra), crate::plan::pb::node_list(groups))
 }
 pub fn compile_on_impl(
     ap: &mut CAggPlan,

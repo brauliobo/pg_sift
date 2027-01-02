@@ -2,9 +2,7 @@
 use crate::guard;
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
-use crate::pg::{
-    NodeOpt, PlanRootOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, required_node, tagged,
-};
+use crate::pg::{NodeOpt, PlanRootOpt, node_ptr, opt_abi, planner_list, planner_node, required_node, tagged};
 use crate::plan::abi::rewrite::{
     REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH,
     REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR,
@@ -57,9 +55,7 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
         any_expr: false,
     });
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, i| {
-        // SAFETY: host dispatch passes live PostgreSQL node pointers encoded as `u64`, or 0.
-        let (a_ref, c_ref) =
-            unsafe { (PgRef::from_raw(crate::pg::node_ptr(a)), PgRef::from_raw(crate::pg::node_ptr(c))) };
+        let (a_ref, c_ref) = (crate::plan::expr::analyze::nref(a), crate::plan::expr::analyze::nref(c));
         order_ext(&mut ob.borrow_mut(), a_ref, b, c_ref, d, u, i)
     });
     let host = PtRestHost::new(&_ext);
@@ -97,7 +93,7 @@ fn parent_group_pathkeys<'pg>(root: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftEr
     }) {
         let gc = read::planner_groups(planner);
         let tl = read::query_target_list(planner.and_then(|r| r.parse()));
-        Ok(unsafe { borrow_node(catalog::sort_pathkeys(root.as_ptr(), gc.cast(), tl.cast())?) })
+        Ok(unsafe { PgRef::from_raw(catalog::sort_pathkeys(root.as_ptr(), gc.cast(), tl.cast())?) })
     } else {
         Ok(None)
     }
@@ -119,7 +115,7 @@ fn wanted_orders<'pg>(root: NodeOpt<'pg>, extra: NodeOpt<'pg>) -> Result<NodeOpt
             let clauses =
                 list_concat_copy(window.partition_clause().as_ptr().cast(), window.order_clause().as_ptr().cast())?;
             let pathkeys = catalog::sort_pathkeys(root.as_ptr(), clauses, query.target_list().as_ptr().cast())?;
-            let keys = unsafe { borrow_node(pathkeys) };
+            let keys = unsafe { PgRef::from_raw(pathkeys) };
             if keys.is_some() && !list_member(wanted, keys)? {
                 wanted = expressions::append(wanted, keys)?;
             }
@@ -243,7 +239,7 @@ fn order_ext<'pg>(
             sp.nord = 0;
             sp.ord_expr = ptr::null_mut();
             b.s = Some(sp);
-            b.scan_tlist = unsafe { borrow_node(scan_tlist) };
+            b.scan_tlist = unsafe { PgRef::from_raw(scan_tlist.cast()) };
             b.paid = paid;
             b.exprs = None;
             b.any_expr = false;

@@ -3,7 +3,7 @@ use crate::hooks::{sift_agg_part_prune_at_start, sift_agg_part_prune_plan};
 use crate::ile::host_spec::sift_agg_spec_renames;
 use crate::ile::keys_src::{plan_bind_impl, rel_sources_vec};
 use crate::ile::safety;
-use crate::pg::{node_ptr, opt_abi, planner_list, planner_node};
+use crate::pg::{opt_abi, planner_list, planner_node};
 use crate::plan::abi::rewrite::{CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, agg_kind_distinct};
 use crate::plan::bridge::ast_helpers::coll_det;
 use crate::plan::bridge::pg::{
@@ -298,8 +298,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
     fn copy_keys(&mut self, keys: [Nodes<'a>; 2]) -> Result<[Nodes<'a>; 2], SiftError> {
         let copy = |list: Nodes<'a>| -> Result<Nodes<'a>, SiftError> {
             let copied = copy_object(opt_abi(list.node()))?;
-            // SAFETY: the copy of a list is a list in the current context of the planner.
-            Ok(unsafe { PgListRef::from_raw(node_ptr(copied).cast()) })
+            Ok(crate::plan::pb::node_list(crate::plan::expr::analyze::nref(copied)))
         };
         Ok([copy(keys[0])?, copy(keys[1])?])
     }
@@ -331,8 +330,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
         spec.is_table = false;
         let packed = crate::ile::host_spec::pack_spec(&spec)?.as_ptr().cast::<sift_abi::PgNode>();
         let layout = list_make2(packed as u64, plan.scan_targets().as_ptr() as u64)?;
-        // SAFETY: the new list is in the memory of the planner.
-        Ok(unsafe { PgRef::from_raw(layout.as_ptr().cast()) })
+        Ok(crate::pg::tagged(layout))
     }
 
     fn same_layout(&self, a: Self::Layout, b: Self::Layout) -> Result<bool, SiftError> {
@@ -420,8 +418,7 @@ fn groups_by_partition_key<'a>(root: Root<'a>, parent: Rel<'a>) -> Result<bool, 
     let targets = root.processed_tlist().as_ptr().cast();
     for i in 0..inspect::part_count(parent) as usize {
         let key = inspect::part_key(parent, i as i64);
-        // SAFETY: a partition key is a list of expressions.
-        let exprs: Nodes<'a> = unsafe { PgListRef::from_raw(node_ptr(key.exprs).cast()) };
+        let exprs: Nodes<'a> = crate::plan::pb::node_list(crate::plan::expr::analyze::nref(key.exprs));
         let Some(expr) = exprs.get(0).filter(|e| exprs.len() == 1 && e.cast::<sys::Var>().is_some()) else {
             return Ok(false);
         };

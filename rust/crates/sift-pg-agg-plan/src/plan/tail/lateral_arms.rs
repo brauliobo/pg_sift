@@ -281,7 +281,7 @@ fn lu_ext_dispatch(
             set::from_entry(vals_entry);
             let mut names = Vec::new();
             if c == 1 {
-                let cn = nodes::column_names(unsafe { PgRef::from_raw(node_ptr(b).cast()) }).as_ptr().cast();
+                let cn = nodes::column_names(planner_node(&node_ptr(b))).as_ptr().cast();
                 names.push(
                     nodes::string_value(list_first(planner_list(&cn)).and_then(|n| n.cast())).as_ptr().cast::<PgNode>(),
                 );
@@ -377,11 +377,8 @@ fn lu_ext_dispatch(
             }
         }
         213 => {
-            // SAFETY: the planner owns the list of equivalence classes.
-            let classes = unsafe {
-                PgListRef::<sift_pg_sys::pg::EquivalenceClass>::from_raw(read::planner_classes(planner_node(&a)).cast())
-            };
-            for class in classes.iter().flatten() {
+            let classes = planner_node::<sys::PlannerInfo>(&a).map(|p| p.eq_classes()).unwrap_or_default();
+            for class in classes.of::<sys::EquivalenceClass>() {
                 if class.ec_relids().contains(b as u32) {
                     let ec = class.as_ptr().cast::<PgNode>();
                     for em in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::equivalence_class(u64_p(ec))[3])) {

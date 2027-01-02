@@ -324,14 +324,11 @@ fn pg_hooks_ext(
         9 => {
             let equality = node_ptr(in_u64[1]);
             let (cnt, eqc) = (in_u64[0], copy_node(opt_abi(planner_node::<sift_pg_sys::Node>(&equality)))?);
-            // SAFETY: operation 9 passes live node handles in `in_u64[2..=4]`.
-            let (ckey, prest, crest) = unsafe {
-                (
-                    PgRef::from_raw(node_ptr(in_u64[2])),
-                    PgRef::from_raw(node_ptr(in_u64[3])),
-                    PgRef::from_raw(node_ptr(in_u64[4])),
-                )
-            };
+            let (ckey, prest, crest) = (
+                crate::plan::expr::analyze::nref(in_u64[2]),
+                crate::plan::expr::analyze::nref(in_u64[3]),
+                crate::plan::expr::analyze::nref(in_u64[4]),
+            );
             let e_args = (read::op_args((eqc).as_ptr())).cast::<c_void>();
             let l = crate::plan::host::pg::ast_strip_relabel(list_first(planner_list(&e_args.cast())).as_ptr().cast());
             let r = crate::plan::host::pg::ast_strip_relabel(list_nth(planner_list(&e_args.cast()), 1).as_ptr().cast());
@@ -367,7 +364,7 @@ fn pg_hooks_ext(
             set::agg_location(agg, 0, (-1i64) as u64);
             set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
             let source = required_node::<sys::Query>(&bp)?;
-            let cnt_entry = required::<sys::TargetEntry>(unsafe { borrow_node(node_ptr(cnt)) })?;
+            let cnt_entry = required::<sys::TargetEntry>(crate::plan::expr::analyze::nref(cnt))?;
             let mut targets = PgListRef::NIL;
             crate::plan::bridge::pg::tlist_add(
                 &mut targets,

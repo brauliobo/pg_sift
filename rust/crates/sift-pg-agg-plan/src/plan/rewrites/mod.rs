@@ -35,13 +35,13 @@ fn children(
     query_flags: Option<i32>,
 ) -> Result<impl ExactSizeIterator<Item = Option<PgRef<'_, Node>>>, sift_host::SiftError> {
     use crate::plan::bridge::pg::{expr_kids, query_kids, tag_of};
-    let p = node.as_ptr().cast();
+    let opt = crate::pg::opt_abi(Some(node));
     let items = if let Some(flags) = query_flags
-        && tag_of(crate::pg::planner_node(&p)) == crate::plan::abi::rewrite::REWRITE_TAG_QUERY
+        && tag_of(Some(node)) == crate::plan::abi::rewrite::REWRITE_TAG_QUERY
     {
-        query_kids(unsafe { PgRef::from_raw(p) }, mutate, flags)?
+        query_kids(opt, mutate, flags)?
     } else {
-        expr_kids(unsafe { PgRef::from_raw(p) }, mutate)?
+        expr_kids(opt, mutate)?
     };
     // SAFETY: these children belong to the borrowed tree and share its planner context.
     Ok(items.map(crate::pg::tagged))
