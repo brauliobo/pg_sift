@@ -109,10 +109,10 @@ macro_rules! impl_seq_wire_codec {
         impl $ty {
             pub const WIRE_SIZE: usize = $size;
 
-            pub fn encode_into(&self, out: &mut Vec<u8>) {
-                let start = out.len();
-                out.resize(start + Self::WIRE_SIZE, 0);
-                let mut w = $crate::le::WireWriter::raw(&mut out[start..]);
+            pub fn encode_into(&self, buf: &mut Vec<u8>) {
+                let start = buf.len();
+                buf.resize(start + Self::WIRE_SIZE, 0);
+                let mut w = $crate::le::WireWriter::raw(&mut buf[start..]);
                 $crate::impl_seq_wire_codec!(@write self, w; $($body)*);
             }
 
