@@ -154,9 +154,9 @@ pub fn runtime(
     estate: Option<&PgExecutorState>,
     idx: i32,
 ) -> Result<bool, SiftError> {
-    let ep = if f0 { Some(need(estate, "executor state")?) } else { None };
+    let ep = if f0 { need(estate, "executor state")?.as_ptr() } else { ptr::null_mut() };
     let mut f2 = false;
-    call_host(|err| sift_ca_runtime(f0, f1, &mut f2, f3, st, ep, idx, err))?;
+    unsafe { host_result!(sift_ca_runtime(f0, f1, &mut f2, f3, st.as_ptr(), ep, idx))? };
     Ok(f2)
 }
 

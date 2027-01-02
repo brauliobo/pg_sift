@@ -91,7 +91,9 @@ pub(crate) fn range_dimension<'a>(
                     {
                         let aa = pg::array_info(read::const_value(planner_node(&ar)))?;
                         let et = aa.element;
-                        let (da, values, nulls) = unsafe { super::super::run::deconstruct_array(aa.array)? };
+                        let (da, values, nulls) = super::super::run::deconstruct_array(unsafe {
+                            sift_pg_base::pg::planner::live(aa.array.cast::<sys::ArrayType>())?
+                        })?;
                         let mut ls = ptr::null_mut::<sift_abi::PgNode>();
                         for (&val, &null) in values.iter().zip(nulls) {
                             if null {

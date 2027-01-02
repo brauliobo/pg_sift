@@ -200,15 +200,19 @@ pub(crate) fn rec_merge_state(dst: Ptr, src: Ptr) -> Result<Ptr, SiftError> {
     Ok(unsafe { c_try(|| sift_rec_merge_state(dst.cast(), src.cast()))? }.cast())
 }
 
+enum RadixSlot {
+    PartBegin,
+    Held,
+}
+
 #[inline]
-fn radix_call<R>(
-    shape: Ptr,
-    slot: impl FnOnce(&CSiftRadixShape) -> *const core::ffi::c_void,
-    default: R,
-) -> Result<R, SiftError> {
+fn radix_call<R>(shape: Ptr, slot: RadixSlot, default: R) -> Result<R, SiftError> {
     unsafe {
         let sh = &*shape.cast::<CSiftRadixShape>();
-        let raw = slot(sh);
+        let raw = match slot {
+            RadixSlot::PartBegin => sh.part_begin.cast::<core::ffi::c_void>(),
+            RadixSlot::Held => sh.held.cast::<core::ffi::c_void>(),
+        };
         if raw.is_null() {
             return Ok(default);
         }
@@ -219,12 +223,12 @@ fn radix_call<R>(
 
 #[inline]
 pub(crate) fn radix_part_begin(shape: Ptr) -> Result<(), SiftError> {
-    radix_call(shape, |sh| sh.part_begin.cast(), ())
+    radix_call(shape, RadixSlot::PartBegin, ())
 }
 
 #[inline]
 pub(crate) fn radix_held(shape: Ptr) -> Result<u64, SiftError> {
-    radix_call(shape, |sh| sh.held.cast(), 0)
+    radix_call(shape, RadixSlot::Held, 0)
 }
 
 #[inline]

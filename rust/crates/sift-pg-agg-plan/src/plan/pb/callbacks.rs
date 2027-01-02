@@ -10,8 +10,10 @@ use sift_pg_agg_abi::{agg::CSiftAggXDim, plan_star::CSiftStarDim};
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
-fn set_plan(out: Option<&mut *mut sys::PlannedStmt>, plan: NodeOpt<'_>) {
-    out.map(|o| *o = plan.as_ptr().cast());
+fn set_plan(out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>, plan: NodeOpt<'_>) {
+    if let Some(o) = out {
+        *o = unsafe { PgRef::from_raw(plan.as_ptr().cast()) };
+    }
 }
 fn ffi_ok(err: Option<PgRef<'_, SiftErrBuf>>, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err.as_ptr(), f) }
@@ -115,7 +117,7 @@ pub extern "C" fn sift_rs_ap_plan_query(
     query_string: Option<PgRef<'_, c_char>>,
     cursor_options: i32,
     bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
-    out: Option<&mut *mut sys::PlannedStmt>,
+    out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>,
     err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     ffi_ok(err, || {
@@ -134,7 +136,7 @@ pub extern "C" fn sift_rs_ap_plan_plain_in(
     pg: Option<PgRef<'_, sys::Query>>,
     si: bool,
     iso: bool,
-    out: Option<&mut *mut sys::PlannedStmt>,
+    out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>,
     err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     ffi_ok(err, || unsafe {
@@ -159,7 +161,7 @@ pub extern "C" fn sift_rs_ap_plan_cte_alternative(
     pcx: Option<&mut *mut HostMemCtx>,
     bcx: Option<&mut *mut HostMemCtx>,
     pg: Option<PgRef<'_, sys::Query>>,
-    out: Option<&mut *mut sys::PlannedStmt>,
+    out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>,
     err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     let (Some(w), Some(po), Some(pcx), Some(bcx)) = (w, po, pcx, bcx) else { return SiftStatus::Ok };
@@ -187,7 +189,7 @@ pub extern "C" fn sift_rs_ap_plan_dimension_alternative(
     pl: Option<PgRef<'_, sys::PlannedStmt>>,
     po: Option<&mut *mut sys::PlannedStmt>,
     pcx: Option<&mut *mut HostMemCtx>,
-    out: Option<&mut *mut sys::PlannedStmt>,
+    out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>,
     err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     ffi_ok(err, || unsafe {
@@ -221,7 +223,7 @@ pub extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     bt: Option<PgRef<'_, sys::PlannedStmt>>,
     bcx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
     pl: Option<PgRef<'_, sys::PlannedStmt>>,
-    out: Option<&mut *mut sys::PlannedStmt>,
+    out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>,
     err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     ffi_ok(err, || {
@@ -249,7 +251,7 @@ pub extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     cursor_options: i32,
     bound_params: Option<PgRef<'_, sys::ParamListInfoData>>,
     ca: Option<PgRef<'_, HostMemCtx>>,
-    out: Option<&mut *mut sys::PlannedStmt>,
+    out: Option<&mut Option<PgRef<'static, sys::PlannedStmt>>>,
     err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
     ffi_ok(err, || {

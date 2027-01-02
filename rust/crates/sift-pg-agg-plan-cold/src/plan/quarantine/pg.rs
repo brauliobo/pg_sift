@@ -111,9 +111,7 @@ pub fn quar_host_hook_xact() {
     }
 }
 fn index_ident_str(index: &HostRel) -> Result<String, SiftError> {
-    let p1 = worker_index_ident(index)?;
-    // SAFETY: `p1` is null or a NUL-terminated palloc'd identifier.
-    Ok(if p1.is_null() { String::new() } else { unsafe { CStr::from_ptr(p1).to_string_lossy().into_owned() } })
+    worker_index_ident(index)
 }
 fn reindex_hint(ident: &str, prefix: &str) -> String {
     if prefix.is_empty() {
@@ -205,8 +203,7 @@ pub fn meta_quarantined_rs(indexoid: u32) -> bool {
             let _ = pg_try(|| worker_close_listed(unsafe { self.0.as_ref() }));
         }
     }
-    let raw = pg_try(|| worker_open_listed(indexoid));
-    let Some(rel) = NonNull::new(raw.cast()).map(ListedRel) else {
+    let Some(rel) = pg_try(|| worker_open_listed(indexoid)).map(ListedRel) else {
         return false;
     };
     // SAFETY: `rel` is held open until `ListedRel` drops.
@@ -239,7 +236,7 @@ pub fn quarantine_main_rs(main_arg: u64) {
         sift_rs_quar_persisting_set(true);
         let index = pg_try(|| worker_bgw_open(indexoid));
         let mut unflaggable = false;
-        if let Some(rel) = index.as_ref() {
+        if let Some(rel) = index.map(|p| p.as_ref()) {
             if sift_quar_is_sift_index(rel) && (known_out(rel) || pg_try(|| sift_quar_is_spilled(rel))) {
                 let rf = rel_fields(rel);
                 let file = QuarKey { db: rf.db, spc: rf.spc, rel: rf.rel };
@@ -249,7 +246,7 @@ pub fn quarantine_main_rs(main_arg: u64) {
                 name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
                 if let Err(e) = flag_index_core(rel) {
                     if !sift_rs_quar_consume_damage(e.sqlstate().0) {
-                        pg_result(index, || Err(e));
+                        pg_result(rel.as_ptr(), || Err(e));
                         return;
                     }
                     let mut eb = sift_abi::SiftErrBuf::default();

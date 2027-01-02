@@ -261,8 +261,10 @@ pub(crate) fn worker_hook_xact() -> Result<(), SiftError> {
 pub(crate) fn worker_enqueue_ask(index_oid: u32, subject: &CStr) -> Result<(), SiftError> {
     call_quarantine_worker(QuarantineWorkerOp::EnqueueAsk(index_oid, subject)).map(|_| ())
 }
-pub(crate) fn worker_index_ident(index: &HostRel) -> Result<*mut c_char, SiftError> {
-    call_quarantine_worker(QuarantineWorkerOp::IndexIdent(index)).map(|r| r.p1.cast())
+pub(crate) fn worker_index_ident(index: &HostRel) -> Result<String, SiftError> {
+    let p1 = call_quarantine_worker(QuarantineWorkerOp::IndexIdent(index))?.p1.cast::<c_char>();
+    // SAFETY: `p1` is null or a NUL-terminated palloc'd identifier.
+    Ok(if p1.is_null() { String::new() } else { unsafe { CStr::from_ptr(p1).to_string_lossy().into_owned() } })
 }
 pub(crate) fn worker_register_flag_forget(
     cx: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>,
@@ -273,8 +275,8 @@ pub(crate) fn worker_register_flag_forget(
 pub(crate) fn worker_copy_errdata(reason: &mut [u8]) -> Result<i32, SiftError> {
     call_quarantine_worker(QuarantineWorkerOp::CopyErrdata(reason)).map(|r| r.i32_val)
 }
-pub(crate) fn worker_open_listed(indexoid: u32) -> Result<*mut HostRel, SiftError> {
-    call_quarantine_worker(QuarantineWorkerOp::OpenListed(indexoid)).map(|r| r.p1.cast())
+pub(crate) fn worker_open_listed(indexoid: u32) -> Result<Option<core::ptr::NonNull<HostRel>>, SiftError> {
+    Ok(core::ptr::NonNull::new(call_quarantine_worker(QuarantineWorkerOp::OpenListed(indexoid))?.p1.cast()))
 }
 pub(crate) fn worker_close_listed(rel: &HostRel) -> Result<(), SiftError> {
     call_quarantine_worker(QuarantineWorkerOp::CloseListed(rel)).map(|_| ())
@@ -282,8 +284,8 @@ pub(crate) fn worker_close_listed(rel: &HostRel) -> Result<(), SiftError> {
 pub(crate) fn worker_bgw_connect(errctx: &mut [u64; 8], main_arg: u64) -> Result<u32, SiftError> {
     call_quarantine_worker(QuarantineWorkerOp::BgwConnect(errctx, main_arg)).map(|r| r.u32_val)
 }
-pub(crate) fn worker_bgw_open(indexoid: u32) -> Result<*mut HostRel, SiftError> {
-    call_quarantine_worker(QuarantineWorkerOp::BgwOpen(indexoid)).map(|r| r.p0.cast())
+pub(crate) fn worker_bgw_open(indexoid: u32) -> Result<Option<core::ptr::NonNull<HostRel>>, SiftError> {
+    Ok(core::ptr::NonNull::new(call_quarantine_worker(QuarantineWorkerOp::BgwOpen(indexoid))?.p0.cast()))
 }
 pub(crate) fn worker_bgw_finish(rel: Option<&HostRel>) -> Result<(), SiftError> {
     call_quarantine_worker(QuarantineWorkerOp::BgwFinish(rel)).map(|_| ())

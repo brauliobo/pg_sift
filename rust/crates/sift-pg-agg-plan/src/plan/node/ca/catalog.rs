@@ -549,12 +549,23 @@ pub fn ranges(
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
     let mut ok = false;
-    call_host(|err| sift_ca_ranges(&mut ok, keep, cl, params, input, out, relid, err))?;
+    unsafe {
+        host_result!(sift_ca_ranges(
+            &mut ok,
+            keep.as_ptr().cast(),
+            cl.as_ptr().cast(),
+            params.map_or(NULL, |x| x.as_ptr().cast()),
+            input.as_ptr().cast(),
+            ptr::from_mut(out).cast(),
+            relid
+        ))?;
+    }
     Ok(ok)
 }
 
 pub fn session_flags(sub: i32, node: Option<PgRef<'_, Node>>) -> Result<(bool, bool, bool, bool), SiftError> {
     let (mut f0, mut f1, mut f2, mut f3, mut f4, mut f5) = (false, false, false, false, false, false);
-    call_host(|err| sift_ca_session(&mut f0, &mut f1, &mut f2, &mut f3, &mut f4, &mut f5, node, sub, err))?;
+    let p = node.map_or(NULL, |n| n.as_ptr().cast());
+    unsafe { host_result!(sift_ca_session(&mut f0, &mut f1, &mut f2, &mut f3, &mut f4, &mut f5, p, sub))? };
     Ok((f0, f1, f2, f5))
 }

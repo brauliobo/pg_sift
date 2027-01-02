@@ -21,7 +21,6 @@ unsafe extern "C" {
     pub(super) safe fn sift_ca_overflow(flag0: bool, flag1: &mut bool, flag2: bool, arg0: &SiftAggGroup, arg1: Option<&AggSet>, arg2: Option<&sift_pg_agg_abi::vector::CSiftSaltedHT>, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_shape(arg0: &SiftAggGroup, arg1: &AggSet, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_source(flag0: bool, arg0: &SiftAggState, index0: i32, oid1: u32, err: &mut SiftErrBuf) -> SiftStatus;
-    pub(super) safe fn sift_ca_runtime(flag0: bool, flag1: bool, flag2: &mut bool, flag3: bool, arg0: &SiftAggState, arg1: Option<&sift_abi::PgExecutorState>, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_scan_rows(arg0: &SiftAggState, arg1: &sift_abi::PgExecutorState, arg2: Option<&SiftAggStarRun>, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_fetch(flag0: bool, arg0: &SiftAggState, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
     pub(super) safe fn sift_ca_close(arg0: &SiftAggState, index0: i32, err: &mut SiftErrBuf) -> SiftStatus;
@@ -67,6 +66,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_ca_fold(arg0: *mut SiftAggGroup, arg1: *mut sift_abi::acc::Acc, arg2: *mut SiftVec, arg3: *mut u64, index0: i32, oid1: u32);
     pub(super) fn sift_ca_init(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: &mut *mut SiftAggSpec, arg3: &mut *mut ExprState, index0: i32, value0: u64, value1: u64, value2: u64);
     pub(super) fn sift_ca_child(flag0: bool, arg1: *mut sift_abi::PgExecutorState, arg2: *mut Plan, arg3: &mut *mut PlanState, index0: i32);
+    pub(super) fn sift_ca_runtime(flag0: bool, flag1: bool, flag2: &mut bool, flag3: bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, index0: i32);
     pub(super) fn sift_ca_scan_arms(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut SiftAggFuseCohort, arg3: *mut SiftAggScanArm, index0: i32);
     pub(super) fn sift_ca_unnest(arg0: *mut SiftAggState, arg1: *mut sift_abi::PgExecutorState, arg2: *mut SiftAggFuseCohort, arg3: *mut SiftAggScanArm, arg4: *mut bool, index0: i32);
     pub(super) fn sift_ca_exact(flag0: &mut bool, arg0: *mut SiftAggState, arg1: *mut sift_abi::PgBitmapset, index0: i32);
