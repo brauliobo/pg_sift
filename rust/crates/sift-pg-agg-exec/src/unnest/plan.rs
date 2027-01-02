@@ -23,7 +23,6 @@ use sift_agg_exec::unnest::plan_exec::{
     unnest_match_type, unnest_native_map_cost, unnest_pairs_cost, unnest_reread_cost,
 };
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_vec::VEC_WORDS;
 const SAGG_E_MEMBERS: u32 = 6;
 const SAGG_E_EACH: u32 = 7;
@@ -166,22 +165,22 @@ pub fn sift_agg_elem_read_type(e: &crate::abi::spec::CSiftAggXElem, c: c_int) ->
 pub fn sift_agg_elem_late(el: &crate::abi::spec::CSiftAggXElem, slot: c_int) -> bool {
     elem_late(el, slot)
 }
-pub unsafe fn sift_un_derive_clear(di: *const CSiftUnDeriveIns, read: *const *const c_void, on: *mut bool) {
-    if di.is_null() {
+pub fn sift_un_derive_clear(di: Option<&CSiftUnDeriveIns>, has_err: impl Fn(usize) -> bool, on: &mut [bool]) {
+    let Some(d) = di else {
         return;
+    };
+    let late_mask = unsafe { d.late_elem.as_ref() }.map_or(0u64, |el| {
+        (0..el.ncols.clamp(0, 16)).filter(|&i| elem_late(el, i)).fold(0u64, |m, i| m | (1u64 << (i as u32)))
+    });
+    let nc = (d.ncols.max(0) as usize).min(128);
+    let mut read = [core::ptr::null::<c_void>(); 129];
+    for (i, slot) in read[..=nc].iter_mut().enumerate() {
+        if has_err(i) {
+            *slot = core::ptr::dangling();
+        }
     }
-    unsafe {
-        let d = &*di;
-        let late_mask = d.late_elem.as_ref().map_or(0u64, |el| {
-            (0..el.ncols.clamp(0, 16)).filter(|&i| elem_late(el, i)).fold(0u64, |m, i| m | (1u64 << (i as u32)))
-        });
-        sift_rs_un_derive_clear(
-            d,
-            late_mask,
-            opt_slice(read, d.ncols.max(0) as usize + 1),
-            opt_slice_mut(on, d.nderive.max(0) as usize),
-        );
-    }
+    let olen = (d.nderive.max(0) as usize).min(on.len());
+    sift_rs_un_derive_clear(d, late_mask, &read[..=nc], &mut on[..olen]);
 }
 pub fn sift_rs_un_gather_pair_vecs(
     e: &CSiftUnEmit,
@@ -251,43 +250,30 @@ pub fn sift_rs_un_gather_pair_tail(e: &CSiftUnEmit, m: u32) -> Result<(), sift_h
     }
     Ok(())
 }
-pub unsafe fn sift_rs_un_late_pair_derive_on(
-    di: &CSiftUnDeriveIns,
+pub fn sift_rs_un_late_pair_derive_on(
+    d: &CSiftUnDeriveIns,
     late_elem_mask: u64,
-    outer_on: *const bool,
-    on_out: *mut bool,
+    outer_on: Option<&[bool]>,
+    on_out: &mut [bool],
 ) {
-    if on_out.is_null() {
-        return;
-    }
-    unsafe {
-        let d = &*di;
-        let nd = d.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as i32) as usize;
-        let on = crate::guard::opt_slice_mut(on_out, nd);
-        for idx in 0..nd {
-            let mut ok = true;
-            let nin = d.nin[idx].max(0) as usize;
-            let ins = opt_slice(d.r#in[idx], nin);
-            for &slot in ins {
-                if !unnest_slot_holds(
-                    d.ncols.max(0) as usize,
-                    d.nel.max(0) as usize,
-                    late_elem_mask,
-                    on,
-                    slot,
-                    idx as i32,
-                ) {
-                    ok = false;
-                    break;
-                }
+    let nd = (d.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as i32) as usize).min(on_out.len());
+    let on = &mut on_out[..nd];
+    for idx in 0..nd {
+        let mut ok = true;
+        let nin = d.nin[idx].max(0) as usize;
+        let ins = unsafe { opt_slice(d.r#in[idx], nin) };
+        for &slot in ins {
+            if !unnest_slot_holds(d.ncols.max(0) as usize, d.nel.max(0) as usize, late_elem_mask, on, slot, idx as i32)
+            {
+                ok = false;
+                break;
             }
-            on[idx] = ok;
         }
-        if !outer_on.is_null() {
-            let oo = crate::guard::opt_slice(outer_on, nd);
-            for idx in 0..nd {
-                on[idx] &= oo[idx];
-            }
+        on[idx] = ok;
+    }
+    if let Some(oo) = outer_on {
+        for (o, &outer) in on.iter_mut().zip(oo) {
+            *o &= outer;
         }
     }
 }

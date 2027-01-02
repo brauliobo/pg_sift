@@ -362,7 +362,8 @@ fn emit_late_pair_inner(
         let mut g = CSiftAggPipeGate::zero();
         g.joined_off = off.as_ptr();
         g.derive_on = on.as_ptr();
-        sift_rs_un_late_pair_derive_on(&di, late_elem_mask(&x.elem), outer.derive_on, on.as_mut_ptr());
+        let outer_on = (!outer.derive_on.is_null()).then(|| sift_pg_base::guard::opt_slice(outer.derive_on, on.len()));
+        sift_rs_un_late_pair_derive_on(&di, late_elem_mask(&x.elem), outer_on, &mut on);
         for (j, jx) in list_ptrs(x.jexpr.cast()).enumerate() {
             let vars = pull_var_clause(PgRef::from_raw(jx.cast()), PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
             off[j] = false;

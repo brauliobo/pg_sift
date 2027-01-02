@@ -79,10 +79,6 @@ pub struct CSiftAggWindowSpec {
 }
 sift_pg_base::from_zeros!(CSiftAggWindowSpec);
 #[inline]
-unsafe fn opt_cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
-    if p.is_null() { None } else { Some(unsafe { CStr::from_ptr(p) }.to_bytes()) }
-}
-#[inline]
 const fn interval_is_finite(iv: &CPgInterval) -> bool {
     !((iv.month == i32::MAX && iv.day == i32::MAX && iv.time == i64::MAX)
         || (iv.month == i32::MIN && iv.day == i32::MIN && iv.time == i64::MIN))
@@ -162,8 +158,7 @@ impl<'a> AttLeaves<'a> {
         (idx >= 0).then(|| self.all.get(idx as usize)).flatten()
     }
     fn col_path(&self, d: &CSiftColDef) -> Option<&'a [u8]> {
-        // SAFETY: `d.path` inside a schema leaf is null or a live NUL-terminated C string.
-        unsafe { opt_cstr_bytes(d.path) }
+        (!d.path.is_null()).then(|| unsafe { CStr::from_ptr(d.path) }.to_bytes())
     }
 }
 fn find_map_group(lv: &AttLeaves<'_>, att: c_int, key_opt: Option<&[u8]>) -> c_int {
@@ -178,9 +173,12 @@ fn find_map_group(lv: &AttLeaves<'_>, att: c_int, key_opt: Option<&[u8]>) -> c_i
     -1
 }
 pub unsafe extern "C" fn sift_agg_unnest_group_of(r: *const CSiftAggLeaves, att: c_int, key: *const c_char) -> c_int {
-    let (Some(lv), key_opt) =
-        (unsafe { (r.as_ref().and_then(|lv| AttLeaves::from_leaves(lv, att)), opt_cstr_bytes(key)) })
-    else {
+    let (Some(lv), key_opt) = (unsafe {
+        (
+            r.as_ref().and_then(|lv| AttLeaves::from_leaves(lv, att)),
+            (!key.is_null()).then(|| CStr::from_ptr(key).to_bytes()),
+        )
+    }) else {
         return -1;
     };
     let mut group: c_int = -1;

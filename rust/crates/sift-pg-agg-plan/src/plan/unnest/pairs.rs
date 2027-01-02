@@ -579,7 +579,7 @@ pub fn sift_un_late_row_gate(
             on_s,
         );
         join_reads(pipe, di, read, &mut g)?;
-        sift_un_derive_clear(di, read.as_ptr().cast(), on.as_mut_ptr());
+        sift_un_derive_clear(Some(di), |i| read.get(i).is_some_and(Option::is_some), on);
         let mut col = -1;
         let jvars = pull_var_clause(PgRef::from_raw(x.jexpr.cast()), PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
         for item in list_ptrs(jvars.cast()) {
