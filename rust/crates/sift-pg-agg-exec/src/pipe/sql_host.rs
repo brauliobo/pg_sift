@@ -185,14 +185,16 @@ impl<'a> PipeSqlCall<'a> {
     }
     pub(super) fn approx_context(self) -> Result<McxtRef<'a>, SiftError> {
         let (mut ctx, mut is_agg) = (ptr::null_mut(), false);
-        unsafe { sift_sql_pg_context(self.0.as_ptr(), &mut ctx, &mut is_agg) };
-        if !is_agg {
-            return Err(SiftError::unsupported(
-                "the support functions of sift.approx_count_distinct run only inside the aggregate",
-                "Call sift.approx_count_distinct(x).",
-            ));
+        unsafe {
+            sift_sql_pg_context(self.0.as_ptr(), &mut ctx, &mut is_agg);
+            if !is_agg {
+                return Err(SiftError::unsupported(
+                    "the support functions of sift.approx_count_distinct run only inside the aggregate",
+                    "Call sift.approx_count_distinct(x).",
+                ));
+            }
+            Ok(McxtRef::from_raw(ctx.cast()))
         }
-        Ok(unsafe { McxtRef::from_raw(ctx.cast()) })
     }
     pub(super) fn approx_hash_info(self) -> Result<ApproxHashInfo<'a>, SiftError> {
         let (mut state, mut kind, mut typid, mut collid, mut missing, mut deterministic) =
@@ -251,13 +253,15 @@ impl<'a> PipeSqlCall<'a> {
     }
     pub(super) fn approx_deserialize(self) -> Result<&'a [u8], SiftError> {
         let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
-        unsafe { c_try(|| sift_sql_pg_decode(self.0.as_ptr(), &mut bytes, &mut size))? };
-        Ok(unsafe { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), size as usize) })
+        unsafe {
+            c_try(|| sift_sql_pg_decode(self.0.as_ptr(), &mut bytes, &mut size))?;
+            Ok(sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), size as usize))
+        }
     }
     pub(super) fn stats_prepare(self, local: bool) -> Result<StatsPrep<'a>, SiftError> {
         let (mut allowed, mut stats, mut reason, mut count, mut refused, mut limits) =
             (false, ptr::null_mut(), ptr::null_mut(), 0i64, 0i64, 0u64);
-        unsafe {
+        let reason_s = unsafe {
             c_try(|| {
                 sift_sql_pg_prepare(
                     self.0.as_ptr(),
@@ -270,9 +274,8 @@ impl<'a> PipeSqlCall<'a> {
                     &mut limits,
                 )
             })?;
-        }
-        let reason_s =
-            if reason.is_null() { String::new() } else { unsafe { cstr_or_empty(reason.cast()) }.to_owned() };
+            if reason.is_null() { String::new() } else { cstr_or_empty(reason.cast()).to_owned() }
+        };
         Ok(StatsPrep {
             allowed,
             table: StatsTable { ptr: NonNull::new(stats), _lt: PhantomData },
@@ -290,9 +293,10 @@ impl<'a> StatsTable<'a> {
     pub(super) fn read_counter(self, idx: usize, local: bool) -> (&'a CStr, i64) {
         let (mut name, mut value) = (ptr::null_mut(), 0i64);
         let p = self.ptr.map_or(ptr::null_mut(), NonNull::as_ptr);
-        unsafe { sift_sql_pg_stat(p, idx as i64, local, &mut name, &mut value) };
-        let label = if name.is_null() { c"" } else { unsafe { CStr::from_ptr(name.cast()) } };
-        (label, value)
+        unsafe {
+            sift_sql_pg_stat(p, idx as i64, local, &mut name, &mut value);
+            (if name.is_null() { c"" } else { CStr::from_ptr(name.cast()) }, value)
+        }
     }
     pub(super) fn read_refused(self, idx: usize) -> i64 {
         let mut value = 0i64;
@@ -303,9 +307,10 @@ impl<'a> StatsTable<'a> {
     pub(super) fn read_limit(self, idx: usize, local: bool) -> (&'a CStr, i64) {
         let (mut name, mut value) = (ptr::null_mut(), 0i64);
         let p = self.ptr.map_or(ptr::null_mut(), NonNull::as_ptr);
-        unsafe { sift_sql_pg_limit(p, idx as i64, local, &mut name, &mut value) };
-        let label = if name.is_null() { c"" } else { unsafe { CStr::from_ptr(name.cast()) } };
-        (label, value)
+        unsafe {
+            sift_sql_pg_limit(p, idx as i64, local, &mut name, &mut value);
+            (if name.is_null() { c"" } else { CStr::from_ptr(name.cast()) }, value)
+        }
     }
 }
 pub(super) fn stats_share(index: i64, amount: i64) -> Result<(), SiftError> {
@@ -320,10 +325,10 @@ pub(super) fn stats_reset() -> Result<(), SiftError> {
 }
 pub(super) fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
     let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
-    unsafe { c_try(|| sift_sql_pg_text(datum, &mut bytes, &mut size))? };
-    Ok(unsafe {
-        sift_pg_core::sys::hll::sift_hll_hash_bytes(sift_pg_base::guard::opt_slice(bytes.cast(), size as usize))
-    })
+    unsafe {
+        c_try(|| sift_sql_pg_text(datum, &mut bytes, &mut size))?;
+        Ok(sift_pg_core::sys::hll::sift_hll_hash_bytes(sift_pg_base::guard::opt_slice(bytes.cast(), size as usize)))
+    }
 }
 pub(super) fn sketch_reference(spec: &CSiftAggSpec, index: usize) -> Result<(i32, u64), SiftError> {
     let (mut count, mut flags) = (0i64, 0u64);

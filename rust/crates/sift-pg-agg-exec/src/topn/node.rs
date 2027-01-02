@@ -58,18 +58,15 @@ impl<'a> PlanLists<'a> {
 
 impl PlanPath for TopNState {
     fn plan<'a>(path: &ChosenPath<'a>) -> Result<&'a mut CustomScan, PgError> {
-        // SAFETY: the path has the private data of `topn_add_path`.
-        let lists = unsafe { PlanLists::of(PgListRef::from_raw(path.path().custom_private)) };
-        // SAFETY: a new copy that only this function uses.
-        let spec = sift_agg_topn_spec_unpack(lists.query)?;
         let scan = path.scan(&sift_agg_topn_plan_methods)?;
-        scan.custom_scan_tlist = lists.columns.as_ptr();
-        path.depends_on(spec.indexoid)?;
-        // SAFETY: the planner passed a live root, and the guard catches an error.
-        guard(|| unsafe { sift_agg_arm_used((*path.root()).query_level as i32, c"topn".as_ptr().cast_mut()) })?;
-        for expr in [spec.limit, spec.offset, lists.quals.as_ptr().cast()] {
-            // SAFETY: the chosen path owns the expressions and the scan list for this planner call.
-            unsafe {
+        // SAFETY: the path has the private data of `topn_add_path`, the root is live, and the guard catches errors.
+        unsafe {
+            let lists = PlanLists::of(PgListRef::from_raw(path.path().custom_private));
+            let spec = sift_agg_topn_spec_unpack(lists.query)?;
+            scan.custom_scan_tlist = lists.columns.as_ptr();
+            path.depends_on(spec.indexoid)?;
+            guard(|| sift_agg_arm_used((*path.root()).query_level as i32, c"topn".as_ptr().cast_mut()))?;
+            for expr in [spec.limit, spec.offset, lists.quals.as_ptr().cast()] {
                 sift_agg_collect_params(PgRef::from_raw(expr.cast()), &mut |param| {
                     scan.custom_exprs = guard(|| pg::lappend(scan.custom_exprs, param.as_ptr().cast()))?;
                     Ok(())
@@ -114,14 +111,15 @@ impl TopNRun {
     }
 
     fn end(mut self) -> Result<(), SiftError> {
-        // SAFETY: `gpu` belongs to this run; end it before closing the source.
-        guard(|| unsafe { self.gpu.end() })?;
-        match self.rows {
-            Rows::Won(won) => won.end()?,
-            Rows::Sorted(sorted) => sorted.end()?,
+        // SAFETY: `gpu` and `memory` belong solely to this run; end `gpu` and rows before deleting `memory`.
+        unsafe {
+            guard(|| self.gpu.end())?;
+            match self.rows {
+                Rows::Won(won) => won.end()?,
+                Rows::Sorted(sorted) => sorted.end()?,
+            }
+            host_mcxt_delete(self.memory.as_ptr())
         }
-        // SAFETY: this run was the only user of its memory.
-        unsafe { host_mcxt_delete(self.memory.as_ptr()) }
     }
 }
 
@@ -152,54 +150,44 @@ impl TopNState {
         let (executor, exprs, slot) = (node.executor()?, node.expressions()?, node.slot()?);
         let snap = executor.snapshot().map_or(ptr::null_mut(), |s| s.as_ptr());
         let (params, instr) = (executor.parameters(), executor.instrumented());
-        // SAFETY: `self.spec` is owned by this state for the lifetime of the node.
-        let spec = unsafe { self.spec.as_mut() };
         let mut inp = CSiftAggInput::new_zeroed();
-        // SAFETY: `spec.indexoid` is locked by the plan.
-        let source = guard(|| unsafe { sift_agg_source_open(spec.indexoid, spec.is_table, 1, (&raw mut inp).cast()) })?;
-        let order = if spec.is_table {
-            ptr::null()
-        } else {
-            // SAFETY: returns a static table or null.
-            unsafe { sift_store_order_ops(spec.indexoid, false) }.cast::<CSiftOrderOps>()
-        };
-        let mut skip = sift_pg_base::guard::host_out(0i64, |out, eb| unsafe {
-            sift_agg_offset_value_try(self.offset.cast(), exprs.as_ptr().cast(), out, eb)
-        })?;
-        spec.skip = skip as u64;
-        // SAFETY: `source` is open and `snap` is the query's snapshot.
-        guard(|| unsafe { sift_agg_source_enter(source, spec.is_table, snap) })?;
-        let memory = executor.memory().child(c"sift agg topn")?;
-        // SAFETY: `TopNRun::end` deletes `memory` before PostgreSQL frees the query memory.
-        let memory: McxtRef<'static> = unsafe { McxtRef::from_raw(memory.as_ptr()) };
-        // SAFETY: `inp` and `executor` are live.
-        unsafe { sift_agg_input_bind(&raw mut inp, executor.as_ptr()) };
         let mut quals_buf = vec![0u8; 41616];
-        // SAFETY: `quals_buf` has the size of `SiftAggVexpr`, and `inp` matches `spec.rti`.
-        let compiled = guard(|| unsafe {
-            sift_agg_vexpr_quals(
-                memory.as_ptr(),
-                self.quals,
-                spec.rti,
-                params.cast(),
-                &raw mut inp,
-                quals_buf.as_mut_ptr().cast(),
-            )
-        })?;
-        invariant_check(
-            compiled,
-            &format!("the quals of the Top-N scan of relation {} are not compiled", spec.indexoid),
-        )?;
-        let quals =
-            (!self.quals.is_null()).then(|| unsafe { &*quals_buf.as_ptr().cast::<sift_abi::handles::SiftAggVexpr>() });
-        let open_fn = unsafe { order.as_ref() }.and_then(|ops| ops.topn_open);
-        // SAFETY: `work_mem` is a PostgreSQL GUC integer in KiB.
-        let budget = unsafe { work_mem as u64 } * 1024;
-        let opened = if tournament_keys_ok(spec) && (spec.is_table || open_fn.is_some()) {
-            if let Some(rows) = tournament_rows(executor, spec, budget / 4)? {
-                spec.rows = rows;
-                // SAFETY: `open_fn` fills `CSiftAggTopNSource` with valid callbacks when it returns true.
-                unsafe {
+        // SAFETY: `self.spec`, `executor`, `exprs`, and `slot` live for this node; `memory` is deleted in `TopNRun::end`.
+        unsafe {
+            let spec = self.spec.as_mut();
+            let source = guard(|| sift_agg_source_open(spec.indexoid, spec.is_table, 1, (&raw mut inp).cast()))?;
+            let order = if spec.is_table {
+                ptr::null()
+            } else {
+                sift_store_order_ops(spec.indexoid, false).cast::<CSiftOrderOps>()
+            };
+            let mut skip = sift_pg_base::guard::host_out(0i64, |out, eb| {
+                sift_agg_offset_value_try(self.offset.cast(), exprs.as_ptr().cast(), out, eb)
+            })?;
+            spec.skip = skip as u64;
+            guard(|| sift_agg_source_enter(source, spec.is_table, snap))?;
+            let memory: McxtRef<'static> = McxtRef::from_raw(executor.memory().child(c"sift agg topn")?.as_ptr());
+            sift_agg_input_bind(&raw mut inp, executor.as_ptr());
+            let compiled = guard(|| {
+                sift_agg_vexpr_quals(
+                    memory.as_ptr(),
+                    self.quals,
+                    spec.rti,
+                    params.cast(),
+                    &raw mut inp,
+                    quals_buf.as_mut_ptr().cast(),
+                )
+            })?;
+            invariant_check(
+                compiled,
+                &format!("the quals of the Top-N scan of relation {} are not compiled", spec.indexoid),
+            )?;
+            let quals = (!self.quals.is_null()).then(|| &*quals_buf.as_ptr().cast::<sift_abi::handles::SiftAggVexpr>());
+            let open_fn = order.as_ref().and_then(|ops| ops.topn_open);
+            let budget = (work_mem as u64) * 1024;
+            let opened = if tournament_keys_ok(spec) && (spec.is_table || open_fn.is_some()) {
+                if let Some(rows) = tournament_rows(executor, spec, budget / 4)? {
+                    spec.rows = rows;
                     TopNSource::open(spec.indexoid, |dst| {
                         if spec.is_table {
                             sift_agg_topn_table_open(
@@ -224,74 +212,66 @@ impl TopNState {
                             })?)
                         }
                     })?
+                } else {
+                    None
                 }
             } else {
                 None
-            }
-        } else {
-            None
-        };
-        let Some(won_source) = opened else {
-            // SAFETY: `source` was opened above; close it with NoLock.
-            guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
-            let mut sorted = SortedRows::read(memory, spec, executor, &inp, quals, &self.attnos, budget)?;
-            sorted.skip(skip)?;
-            return Ok(TopNRun {
-                memory,
-                skip,
-                rows: Rows::Sorted(sorted),
-                gpu: CSiftAggGpu::NONE,
-                resources: ptr::null_mut(),
-            });
-        };
-        let mut gpu = CSiftAggGpu::NONE;
-        if !spec.is_table && !spec.with_ties && won_source.takes_device() && spec.nkeys == 1 {
-            // SAFETY: `source` is open for this call.
-            let index = unsafe { &*source };
-            if let (Some(heap_oid), Some(snapshot)) = (index.indexed_table(), executor.snapshot()) {
-                let heap = OpenRel::<TableRel>::open(heap_oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-                let ordered = leading_key_ordered(spec)?;
-                let taken = sift_agg_gpu_topn(
-                    spec,
-                    &mut inp,
-                    unsafe { PgListRef::from_raw(self.quals.cast()) },
-                    unsafe { &*heap.as_ptr() },
-                    index,
-                    unsafe { &*snapshot.as_ptr() },
-                    ordered,
+            };
+            let Some(won_source) = opened else {
+                guard(|| sift_agg_source_close(source, spec.is_table, 0))?;
+                let mut sorted = SortedRows::read(memory, spec, executor, &inp, quals, &self.attnos, budget)?;
+                sorted.skip(skip)?;
+                return Ok(TopNRun {
                     memory,
-                    &mut gpu,
-                );
-                drop(heap);
-                if let Some(rows) = taken? {
-                    let dev = rows.device();
-                    won_source.take_device(&dev)?;
+                    skip,
+                    rows: Rows::Sorted(sorted),
+                    gpu: CSiftAggGpu::NONE,
+                    resources: ptr::null_mut(),
+                });
+            };
+            let mut gpu = CSiftAggGpu::NONE;
+            if !spec.is_table && !spec.with_ties && won_source.takes_device() && spec.nkeys == 1 {
+                let index = &*source;
+                if let (Some(heap_oid), Some(snapshot)) = (index.indexed_table(), executor.snapshot()) {
+                    let heap = OpenRel::<TableRel>::open(heap_oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+                    let ordered = leading_key_ordered(spec)?;
+                    let taken = sift_agg_gpu_topn(
+                        spec,
+                        &mut inp,
+                        PgListRef::from_raw(self.quals.cast()),
+                        &*heap.as_ptr(),
+                        index,
+                        &*snapshot.as_ptr(),
+                        ordered,
+                        memory,
+                        &mut gpu,
+                    );
+                    drop(heap);
+                    if let Some(rows) = taken? {
+                        let dev = rows.device();
+                        won_source.take_device(&dev)?;
+                    }
                 }
             }
-        }
-        let report = won_source.unsorted() && !gpu.has_run();
-        if report {
-            // SAFETY: `source` is open.
-            guard(|| unsafe { sift_pwt_progress(source, spec.rows) })?;
-        }
-        // SAFETY: `source` was opened above; close it with NoLock.
-        guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
-        // SAFETY: `TopNRun::end` drops `WonRows` before PostgreSQL frees the node's slot.
-        let static_slot: &'static HostSlot = unsafe { &*slot.as_ptr() };
-        let mut won = WonRows::new(memory, spec, won_source, static_slot, budget / 4)?;
-        let resources = if report {
-            let phase = fast_phase(17) as i32;
-            // SAFETY: `sift_pwt_progress` started progress reporting above.
-            unsafe {
+            let report = won_source.unsorted() && !gpu.has_run();
+            if report {
+                guard(|| sift_pwt_progress(source, spec.rows))?;
+            }
+            guard(|| sift_agg_source_close(source, spec.is_table, 0))?;
+            let static_slot: &'static HostSlot = &*slot.as_ptr();
+            let mut won = WonRows::new(memory, spec, won_source, static_slot, budget / 4)?;
+            let resources = if report {
+                let phase = fast_phase(17) as i32;
                 sift_progress_value(phase, 0);
                 sift_progress_finish(if instr { memory.as_ptr() } else { ptr::null_mut() }).cast()
-            }
-        } else {
-            ptr::null_mut()
-        };
-        skip -= won.source().skipped() as i64;
-        won.rewind(skip as u64)?;
-        Ok(TopNRun { memory, skip, rows: Rows::Won(won), gpu, resources })
+            } else {
+                ptr::null_mut()
+            };
+            skip -= won.source().skipped() as i64;
+            won.rewind(skip as u64)?;
+            Ok(TopNRun { memory, skip, rows: Rows::Won(won), gpu, resources })
+        }
     }
 }
 
@@ -299,19 +279,19 @@ impl CustomNode for TopNState {
     const NODE_NAME: &'static CStr = TOPN_NODE_NAME;
 
     fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
-        #[cfg(feature = "testing")]
-        // SAFETY: test wait hook.
-        guard(|| unsafe { crate::abi::pg_leaves::sift_agg_test_wait() })?;
-        // SAFETY: the plan has the private data of `topn_add_path`.
-        let lists = unsafe { PlanLists::of(PgListRef::from_raw(node.plan().custom_private)) };
-        let spec = NonNull::from(sift_agg_topn_spec_unpack(lists.query)?);
-        // SAFETY: `node` is a live `CustomScanState`.
-        let parent = unsafe { &raw mut (*node.as_ptr().cast::<pg::CustomScanState>()).ss.ps };
-        // SAFETY: `spec` is live and `offset` is a planned expression or null.
-        let offset = if unsafe { spec.as_ref().skips_offset } {
-            guard(|| unsafe { pg::ExecInitExpr(spec.as_ref().offset.cast(), parent) })?
-        } else {
-            ptr::null_mut()
+        // SAFETY: `node` is a live `CustomScanState` with `topn_add_path` private data.
+        let (lists, spec, offset) = unsafe {
+            #[cfg(feature = "testing")]
+            guard(|| crate::abi::pg_leaves::sift_agg_test_wait())?;
+            let lists = PlanLists::of(PgListRef::from_raw(node.plan().custom_private));
+            let spec = NonNull::from(sift_agg_topn_spec_unpack(lists.query)?);
+            let parent = &raw mut (*node.as_ptr().cast::<pg::CustomScanState>()).ss.ps;
+            let offset = if spec.as_ref().skips_offset {
+                guard(|| pg::ExecInitExpr(spec.as_ref().offset.cast(), parent))?
+            } else {
+                ptr::null_mut()
+            };
+            (lists, spec, offset)
         };
         let attnos = lists
             .columns
@@ -331,10 +311,12 @@ impl CustomNode for TopNState {
         if self.run.is_none() {
             let mut ectx = [0u64; 25];
             // SAFETY: `spec` is owned by this state, and `ectx` lives until `sift_errctx_pop`.
-            unsafe { sift_errctx_push(ectx.as_mut_ptr().cast(), self.spec.as_ref().indexoid) };
-            let started = self.start(node);
-            // SAFETY: matches `sift_errctx_push`.
-            unsafe { sift_errctx_pop(ectx.as_mut_ptr().cast()) };
+            let started = unsafe {
+                sift_errctx_push(ectx.as_mut_ptr().cast(), self.spec.as_ref().indexoid);
+                let started = self.start(node);
+                sift_errctx_pop(ectx.as_mut_ptr().cast());
+                started
+            };
             self.run = Some(started?);
         }
         let slot = node.slot()?;

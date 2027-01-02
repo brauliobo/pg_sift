@@ -21,24 +21,21 @@ pub(super) fn explain_node(
     out: &PgExplainState,
 ) -> Result<(), PgError> {
     let (es, analyze, verbose) = (out.as_ptr(), out.analyze(), out.verbose());
-    // SAFETY: `es` is live and `spec` is owned by the node.
-    guard(|| unsafe { sift_agg_explain_index(es, spec.indexoid, spec.is_table) })?;
-    // SAFETY: the plan keeps `limit` and `offset`.
-    let bound = unsafe { topn_bound(PgRef::from_raw(spec.limit.cast()), PgRef::from_raw(spec.offset.cast())) };
-    // SAFETY: `es` is live and `spec.desc` came from `topn_desc`.
-    unsafe { sift_agg_topn_explain(out, PgListRef::from_raw(spec.desc.cast()), bound, false, spec.with_ties)? };
-    if verbose && !spec.serial_because.is_null() {
-        // SAFETY: `serial_because` is a static C string or allocated in the plan's memory.
-        out.text(c"Parallel Restriction", unsafe { CStr::from_ptr(spec.serial_because) })?;
-    }
-    if let Some(run) = run {
-        // SAFETY: `run.gpu` and `es` are live.
-        guard(|| unsafe { sift_agg_gpu_explain(&raw const run.gpu, es) })?;
-    }
-    let resources = run.map_or(ptr::null(), |run| run.resources.cast_const());
-    if !resources.is_null() || (!analyze && !spec.is_table) {
-        // SAFETY: `es` is live and `resources` is null or belongs to the run.
-        guard(|| unsafe { sift_progress_explain(es, fast_phase(18) as i32, resources.cast()) })?;
+    // SAFETY: `es` is live, `spec` is owned by the node, and `run` (if present) belongs to this node.
+    unsafe {
+        guard(|| sift_agg_explain_index(es, spec.indexoid, spec.is_table))?;
+        let bound = topn_bound(PgRef::from_raw(spec.limit.cast()), PgRef::from_raw(spec.offset.cast()));
+        sift_agg_topn_explain(out, PgListRef::from_raw(spec.desc.cast()), bound, false, spec.with_ties)?;
+        if verbose && !spec.serial_because.is_null() {
+            out.text(c"Parallel Restriction", CStr::from_ptr(spec.serial_because))?;
+        }
+        if let Some(run) = run {
+            guard(|| sift_agg_gpu_explain(&raw const run.gpu, es))?;
+        }
+        let resources = run.map_or(ptr::null(), |run| run.resources.cast_const());
+        if !resources.is_null() || (!analyze && !spec.is_table) {
+            guard(|| sift_progress_explain(es, fast_phase(18) as i32, resources.cast()))?;
+        }
     }
     if let Some(won) = run.and_then(TopNRun::won) {
         if won.source().global_order() {

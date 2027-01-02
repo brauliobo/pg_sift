@@ -79,13 +79,12 @@ impl Relation {
     fn next(&mut self, rows: &mut Vec<u64>) -> Result<bool, SiftError> {
         let (next, mut batch) = (require_cb(self.callbacks().next, "next")?, CSiftAggBatch::new_zeroed());
         rows.clear();
-        // SAFETY: the source is open.
-        if !guard(|| unsafe { next(self.0.as_ptr(), &raw mut batch) })? {
-            return Ok(false);
-        }
-        let count = usize::from(batch.n);
-        // SAFETY: a batch has an address for each row, and a mask of so many bits or none.
+        // SAFETY: the source is open; a batch has an address for each row, and a mask of so many bits or none.
         let (addresses, mask) = unsafe {
+            if !guard(|| next(self.0.as_ptr(), &raw mut batch))? {
+                return Ok(false);
+            }
+            let count = usize::from(batch.n);
             let words = if batch.mask.is_null() { 0 } else { count.div_ceil(64) };
             (opt_slice(batch.tag, count), opt_slice(batch.mask, words))
         };
@@ -182,26 +181,28 @@ impl SortKeyReader {
             });
         }
         let slot = slot_of(memory, describe(&columns)?, SlotKind::Virtual)?;
-        // SAFETY: the query is live, and the expressions read the columns of this slot.
-        let scope = guard(|| unsafe { pg::CreateExprContext(executor.as_ptr().cast()) })?;
-        let scope = NonNull::new(scope.cast::<PgExprContext>())
-            .ok_or_else(|| SiftError::invariant("a Top-N sort has no expression memory"))?;
-        // SAFETY: the context is new, and the slot lives in this value until `end` frees the context.
-        unsafe { scope.as_ref().set_scan_row(&slot) };
+        // SAFETY: the query is live, and the slot lives in this value until `end` frees the context.
+        let scope = unsafe {
+            let scope =
+                NonNull::new(guard(|| pg::CreateExprContext(executor.as_ptr().cast()))?.cast::<PgExprContext>())
+                    .ok_or_else(|| SiftError::invariant("a Top-N sort has no expression memory"))?;
+            scope.as_ref().set_scan_row(&slot);
+            scope
+        };
         Ok(Self { columns: columns.into_iter().map(|column| column.attno).collect(), slot, keys, scope })
     }
 
     /// The keys of the row, which live until the next call, or `None` when the row does not exist any more.
     fn read(&mut self, relation: &Relation, address: u64) -> Result<Option<Vec<Option<Datum>>>, SiftError> {
         let mut found = Ok(false);
-        // SAFETY: the source gives values of the types of its columns, which live until its next row. A row that
-        // it did not find is not read.
-        unsafe { self.slot.store(|values, nulls| found = relation.fetch(address, &self.columns, values, nulls)) }?;
-        if !found? {
-            return Ok(None);
+        // SAFETY: the source gives values of the types of its columns, and only the previous row lived in row_memory.
+        unsafe {
+            self.slot.store(|values, nulls| found = relation.fetch(address, &self.columns, values, nulls))?;
+            if !found? {
+                return Ok(None);
+            }
+            host_mcxt_reset(self.scope.as_ref().row_memory().as_ptr())?;
         }
-        // SAFETY: only the keys of the previous row lived in this memory.
-        unsafe { host_mcxt_reset(self.scope.as_ref().row_memory().as_ptr())? };
         self.keys.iter().map(|&key| self.key(key)).collect::<Result<_, _>>().map(Some)
     }
 
@@ -383,16 +384,17 @@ impl SortedRows {
     }
 
     fn limit(&mut self, spec: &CSiftAggTopNSpec, executor: &PgExecutorState) -> Result<(), SiftError> {
-        // SAFETY: the plan keeps both expressions, and the query its parameters.
-        let (limit, offset) = unsafe { spec.evaluated_counts(executor.parameters().as_ref())? };
-        let Some((limit, bound)) = limit.and_then(|limit| Some((limit, limit.checked_add(offset)?))) else {
-            return Ok(());
-        };
-        if spec.with_ties {
-            self.ties_after = Some(if limit == 0 { 0 } else { bound });
-        } else if (0..=i64::from(i32::MAX)).contains(&bound) {
-            // SAFETY: the sort is live and has no row yet.
-            unsafe { sift_bsort_set_bound(self.sort.as_ptr(), bound) };
+        // SAFETY: the plan keeps both expressions, the query owns its parameters, and the sort is live with no rows yet.
+        unsafe {
+            let (limit, offset) = spec.evaluated_counts(executor.parameters().as_ref())?;
+            let Some((limit, bound)) = limit.and_then(|limit| Some((limit, limit.checked_add(offset)?))) else {
+                return Ok(());
+            };
+            if spec.with_ties {
+                self.ties_after = Some(if limit == 0 { 0 } else { bound });
+            } else if (0..=i64::from(i32::MAX)).contains(&bound) {
+                sift_bsort_set_bound(self.sort.as_ptr(), bound);
+            }
         }
         Ok(())
     }

@@ -174,8 +174,10 @@ pub(super) fn stream_sort_expression<'a>(
 
 pub(super) fn stream_group_clauses<'a>(root: PlanRoot<'a>) -> Result<(PgRawList<'a>, bool), SiftError> {
     let (mut groups, mut enabled) = (ptr::null_mut(), false);
-    unsafe { sift_sql_pg_groups(root.as_ptr().cast(), &mut groups, &mut enabled) };
-    Ok((unsafe { PgListRef::from_raw(groups.cast()) }, enabled))
+    unsafe {
+        sift_sql_pg_groups(root.as_ptr().cast(), &mut groups, &mut enabled);
+        Ok((PgListRef::from_raw(groups.cast()), enabled))
+    }
 }
 
 pub(super) fn stream_paths_stageable(root: PlanRoot<'_>, stage: c_int, out: PlanRel<'_>) -> Result<bool, SiftError> {
@@ -253,18 +255,18 @@ pub(super) fn stream_bin_fields<'a>(
                 &mut detail,
             )
         })?;
+        Ok(BinFields {
+            kind,
+            slot: slot as c_int,
+            time: time as i64,
+            day: (cal >> 32) as i32,
+            month: cal as i32,
+            origin: origin as i64,
+            stride_null,
+            origin_null,
+            detail: PgRef::from_raw(detail),
+        })
     }
-    Ok(BinFields {
-        kind,
-        slot: slot as c_int,
-        time: time as i64,
-        day: (cal >> 32) as i32,
-        month: cal as i32,
-        origin: origin as i64,
-        stride_null,
-        origin_null,
-        detail: unsafe { PgRef::from_raw(detail) },
-    })
 }
 
 pub(super) fn stream_variable(in_data: &mut CSiftAggInput, expr: PgNodeRef<'_>) -> Result<(bool, c_int), SiftError> {
@@ -299,16 +301,16 @@ pub(super) fn stream_aggregate_fields<'a>(
                 &mut slot,
             )
         })?;
+        Ok(AggFields {
+            name: (!name.is_null()).then(|| CStr::from_ptr(name.cast())),
+            filter: PgRef::from_raw(filter),
+            valid,
+            star,
+            typid: typid as u32,
+            count: count as c_int,
+            slot: slot as c_int,
+        })
     }
-    Ok(AggFields {
-        name: (!name.is_null()).then(|| unsafe { CStr::from_ptr(name.cast()) }),
-        filter: unsafe { PgRef::from_raw(filter) },
-        valid,
-        star,
-        typid: typid as u32,
-        count: count as c_int,
-        slot: slot as c_int,
-    })
 }
 
 pub(super) fn stream_source_targets<'a>(
@@ -335,10 +337,10 @@ pub(super) fn stream_source_targets<'a>(
                 &mut target,
             )
         })?;
+        Ok(valid.then(|| {
+            (PgListRef::from_raw(res.cast()), PgListRef::from_raw(clauses.cast()), PgListRef::from_raw(target.cast()))
+        }))
     }
-    Ok(valid.then(|| unsafe {
-        (PgListRef::from_raw(res.cast()), PgListRef::from_raw(clauses.cast()), PgListRef::from_raw(target.cast()))
-    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -481,10 +483,8 @@ pub(super) fn stream_open_source<'a>(
                 &mut filters,
             )
         })?;
+        Ok((PgRef::from_raw(source.cast()), crate::guard::opt_slice(filters.cast(), sp.nfilters.max(0) as usize)))
     }
-    Ok(unsafe {
-        (PgRef::from_raw(source.cast()), crate::guard::opt_slice(filters.cast(), sp.nfilters.max(0) as usize))
-    })
 }
 
 pub(super) fn stream_target_entry<'a>(te: PgNodeRef<'a>) -> (Option<PgNodeRef<'a>>, bool) {
@@ -525,8 +525,10 @@ pub(super) fn stream_fifo_next<'a>(
     fifo: &mut CSiftAggFifo,
 ) -> Result<Option<PgRef<'a, sift_abi::HostSlot>>, SiftError> {
     let mut slot = ptr::null_mut();
-    unsafe { c_try(|| sift_sql_pg_get(cs.as_ptr().cast(), ptr::from_mut(fifo).cast(), &mut slot))? };
-    Ok(unsafe { PgRef::from_raw(slot.cast()) })
+    unsafe {
+        c_try(|| sift_sql_pg_get(cs.as_ptr().cast(), ptr::from_mut(fifo).cast(), &mut slot))?;
+        Ok(PgRef::from_raw(slot.cast()))
+    }
 }
 
 pub(super) fn stream_advance(se: &mut CSiftStreamExec) -> Result<bool, SiftError> {

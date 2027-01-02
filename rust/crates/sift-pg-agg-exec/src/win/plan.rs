@@ -341,8 +341,10 @@ fn window_finish<'a>(p: &mut WinPlan<'a>, pathkeys: PgListRef<'a, c_void>, rows:
     }
 }
 fn common_shape(root: PgRef<'_, HostPlannerInfo>) -> Result<bool, SiftError> {
-    let rtf = node_fields::root(unsafe { live(root.as_ptr())? });
-    let qf = node_fields::query_properties(unsafe { live(u64_p::<u8>(rtf[0]))? });
+    let qf = unsafe {
+        let rtf = node_fields::root(live(root.as_ptr())?);
+        node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?)
+    };
     let fl = qf[1];
     let en = agg_enabled();
     Ok(en && qf[0] == PG_CMD_SELECT && (fl & (1 | 16 | 32 | 4 | 128 | 256)) == 0)
@@ -356,10 +358,10 @@ fn find_wc<'a>(wcs: PgListRef<'a, c_void>, winref: u32) -> Result<Option<PgRef<'
     Ok(None)
 }
 fn collect_funcs<'a>(p: &mut WinPlan<'a>, wcs: PgListRef<'a, c_void>) -> Result<bool, SiftError> {
-    let of = node_fields::rel_target(unsafe { live(p.out.as_ptr())? });
-    let rf = node_fields::relation(unsafe { live(p.rel.as_ptr())? });
     let wf_tag = fast_window_tag(1) as i32;
     unsafe {
+        let of = node_fields::rel_target(live(p.out.as_ptr())?);
+        let rf = node_fields::relation(live(p.rel.as_ptr())?);
         let stl = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, wf_tag))?;
         p.scan_tlist = PgListRef::from_raw(stl.cast());
         let nwcs = wcs.len();
@@ -393,9 +395,9 @@ fn vars_any<'a>(
     mut flags: Option<&mut Vec<i32>>,
     exact_coll: bool,
 ) -> Result<bool, SiftError> {
-    let rf = node_fields::relation(unsafe { live(p.rel.as_ptr())? });
-    let relid = rf[0] as u32;
     unsafe {
+        let rf = node_fields::relation(live(p.rel.as_ptr())?);
+        let relid = rf[0] as u32;
         for sgc in clauses.iter().flatten() {
             let Some(v) = clause_var(p.root, sgc, relid)? else {
                 return Ok(false);
@@ -446,10 +448,10 @@ fn window_try<'a>(
     mode: i32,
 ) -> Result<bool, SiftError> {
     let mut p = WinPlan::new(root, input_rel, output_rel, src, SWIN_MODE_WINDOW as i32, mode);
-    let wcf = node_fields::clause(unsafe { live(wc.as_ptr())? });
-    let pclause: PgListRef<'a, c_void> = unsafe { PgListRef::from_raw(u64_p(wcf[1])) };
-    let oclause: PgListRef<'a, c_void> = unsafe { PgListRef::from_raw(u64_p(wcf[2])) };
     unsafe {
+        let wcf = node_fields::clause(live(wc.as_ptr())?);
+        let pclause: PgListRef<'a, c_void> = PgListRef::from_raw(u64_p(wcf[1]));
+        let oclause: PgListRef<'a, c_void> = PgListRef::from_raw(u64_p(wcf[2]));
         if wcs.len() == 1 {
             let Some(frame) = sift_agg_win_frame(live(wc.as_ptr())?) else { return Ok(false) };
             (p.range, p.has_frame, p.frame) = frame;
@@ -488,13 +490,15 @@ fn window_try<'a>(
     }
 }
 fn cut_asked(output_rel: PgRef<'_, HostRelOptInfo>) -> Result<bool, SiftError> {
-    let exprs: PgListRef<'_, c_void> =
-        unsafe { PgListRef::from_raw(u64_p(node_fields::rel_target(live(output_rel.as_ptr())?)[1])) };
-    for e in exprs.iter().flatten() {
-        if node_tag(unsafe { PgRef::from_raw(e.as_ptr().cast()) }) == PWT_TAG_WINDOWFUNC
-            && node_fields::window(unsafe { live(e.as_ptr())? })[6] != 0
-        {
-            return Ok(true);
+    unsafe {
+        let exprs: PgListRef<'_, c_void> =
+            PgListRef::from_raw(u64_p(node_fields::rel_target(live(output_rel.as_ptr())?)[1]));
+        for e in exprs.iter().flatten() {
+            if node_tag(PgRef::from_raw(e.as_ptr().cast())) == PWT_TAG_WINDOWFUNC
+                && node_fields::window(live(e.as_ptr())?)[6] != 0
+            {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -529,14 +533,14 @@ fn window_path<'a>(
     input_rel: PgRef<'a, HostRelOptInfo>,
     output_rel: PgRef<'a, HostRelOptInfo>,
 ) -> Result<(), SiftError> {
-    let rtf = node_fields::root(unsafe { live(root.as_ptr())? });
-    let qf = node_fields::query_properties(unsafe { live(u64_p::<u8>(rtf[0]))? });
-    let wcs: PgListRef<'a, c_void> = unsafe { PgListRef::from_raw(u64_p(qf[5])) };
-    if (qf[1] & 2) == 0 || (qf[1] & 64) != 0 || wcs.is_empty() {
-        return Ok(());
-    }
-    let out_exprs: *const u8 = u64_p(node_fields::rel_target(unsafe { live(output_rel.as_ptr())? })[1]);
     unsafe {
+        let rtf = node_fields::root(live(root.as_ptr())?);
+        let qf = node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?);
+        let wcs: PgListRef<'a, c_void> = PgListRef::from_raw(u64_p(qf[5]));
+        if (qf[1] & 2) == 0 || (qf[1] & 64) != 0 || wcs.is_empty() {
+            return Ok(());
+        }
+        let out_exprs: *const u8 = u64_p(node_fields::rel_target(live(output_rel.as_ptr())?)[1]);
         let best =
             sift_agg_win_compatible_order(PgListRef::from_raw(wcs.as_ptr()), PgListRef::from_raw(out_exprs.cast()))?;
         let Some(best_ref) = best.and_then(|i| wcs.get(i)) else {
@@ -624,18 +628,18 @@ fn distinct_path<'a>(
     input_rel: PgRef<'a, HostRelOptInfo>,
     output_rel: PgRef<'a, HostRelOptInfo>,
 ) -> Result<(), SiftError> {
-    let rtf = node_fields::root(unsafe { live(root.as_ptr())? });
-    let qf = node_fields::query_properties(unsafe { live(u64_p::<u8>(rtf[0]))? });
-    let dc: *const u8 = u64_p(qf[4]);
-    let sc: *const u8 = u64_p(qf[3]);
-    let nd = list_len(unsafe { dc.cast::<sift_abi::PgList>().as_ref() });
-    if (qf[1] & 8) == 0
-        || (qf[1] & 2) != 0
-        || (!sc.is_null() && list_len(unsafe { sc.cast::<sift_abi::PgList>().as_ref() }) < nd)
-    {
-        return Ok(());
-    }
     unsafe {
+        let rtf = node_fields::root(live(root.as_ptr())?);
+        let qf = node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?);
+        let dc: *const u8 = u64_p(qf[4]);
+        let sc: *const u8 = u64_p(qf[3]);
+        let nd = list_len(dc.cast::<sift_abi::PgList>().as_ref());
+        if (qf[1] & 8) == 0
+            || (qf[1] & 2) != 0
+            || (!sc.is_null() && list_len(sc.cast::<sift_abi::PgList>().as_ref()) < nd)
+        {
+            return Ok(());
+        }
         let keys_p = if sc.is_null() { dc } else { c_try(|| list_copy_head(sc.cast(), nd))?.cast() };
         let rest_p = c_try(|| list_copy_tail(sc.cast(), nd))?;
         let keys: PgListRef<'a, c_void> = PgListRef::from_raw(keys_p.cast());

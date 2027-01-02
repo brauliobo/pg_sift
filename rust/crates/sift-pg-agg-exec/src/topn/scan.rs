@@ -65,7 +65,7 @@ pub fn scan_batch<'a>(
             |tid, keys, nulls| {
                 let mut row = CSiftTopNWinRow { tid, nulls, ..Default::default() };
                 row.key[..nku].copy_from_slice(&keys[..nku]);
-                c_try(|| sift_tourn_offer(tournament, (&raw const row).cast()))
+                c_try(|| sift_tourn_offer(tournament, &*(&raw const row).cast()))
             },
             theta,
         )

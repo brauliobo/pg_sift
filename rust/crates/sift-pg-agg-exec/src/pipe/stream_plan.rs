@@ -42,9 +42,11 @@ fn sgc_expr<'a>(
     root: PgRef<'a, sift_abi::HostPlannerInfo>,
     sgc: PgRef<'a, sys::SortGroupClause>,
 ) -> Result<(PgRef<'a, sys::Node>, u32, bool, bool), SiftError> {
-    let (node, eq, desc, nulls) = stream_sort_expression(root, unsafe { planner::live(sgc.as_ptr())? })?;
-    let node = node.ok_or_else(|| SiftError::invariant("missing sort expression"))?;
-    Ok((unsafe { planner::live(node.as_ptr())? }, eq, desc, nulls))
+    unsafe {
+        let (node, eq, desc, nulls) = stream_sort_expression(root, planner::live(sgc.as_ptr())?)?;
+        let node = node.ok_or_else(|| SiftError::invariant("missing sort expression"))?;
+        Ok((planner::live(node.as_ptr())?, eq, desc, nulls))
+    }
 }
 fn stream_bin_of_rs(in_data: &mut CSiftAggInput, expr: PgNodeRef<'_>) -> Result<Option<(c_int, i64, i64)>, SiftError> {
     let b = stream_bin_fields(in_data, expr)?;
@@ -176,88 +178,87 @@ fn stream_try_source_rs<'a>(
     src: &CSiftAggRelSource,
     groups: PgListRef<'a, sys::SortGroupClause>,
 ) -> Result<(), SiftError> {
-    let mut keys = PgListBuf::<PgRef<'_, sys::Node>>::new_in(unsafe { McxtRef::from_raw(ptr::null_mut()) });
-    let mut var_atts = [0i32; 16];
-    let mut all_vars = groups.len() <= var_atts.len();
-    for (idx, sgc) in groups.iter().enumerate() {
-        let Some(sgc) = sgc else { return Ok(()) };
-        let (e, eqop, desc, nulls_first) = sgc_expr(p.root, sgc)?;
-        let var = e.cast::<sys::Var>();
-        if (var.is_none() && e.tag() != sys::NodeTag::T_FuncExpr) || eqop == 0 || desc || nulls_first {
-            return Ok(());
-        }
-        keys.push(Some(e))?;
-        if all_vars {
-            let Some(var) = var.filter(|v| v.varno() as u32 == src.scan_relid && v.varattno() > 0) else {
-                all_vars = false;
-                continue;
-            };
-            let att = var.varattno();
-            if src.is_table {
-                var_atts[idx] = i32::from(att);
-            } else {
-                let col = unsafe { agg_index_col(src.ix, att) };
-                all_vars = col >= 0;
-                var_atts[idx] = col + 1;
+    unsafe {
+        let mut keys = PgListBuf::<PgRef<'_, sys::Node>>::new_in(McxtRef::from_raw(ptr::null_mut()));
+        let mut var_atts = [0i32; 16];
+        let mut all_vars = groups.len() <= var_atts.len();
+        for (idx, sgc) in groups.iter().enumerate() {
+            let Some(sgc) = sgc else { return Ok(()) };
+            let (e, eqop, desc, nulls_first) = sgc_expr(p.root, sgc)?;
+            let var = e.cast::<sys::Var>();
+            if (var.is_none() && e.tag() != sys::NodeTag::T_FuncExpr) || eqop == 0 || desc || nulls_first {
+                return Ok(());
+            }
+            keys.push(Some(e))?;
+            if all_vars {
+                let Some(var) = var.filter(|v| v.varno() as u32 == src.scan_relid && v.varattno() > 0) else {
+                    all_vars = false;
+                    continue;
+                };
+                let att = var.varattno();
+                if src.is_table {
+                    var_atts[idx] = i32::from(att);
+                } else {
+                    let col = agg_index_col(src.ix, att);
+                    all_vars = col >= 0;
+                    var_atts[idx] = col + 1;
+                }
             }
         }
+        let keys = keys.into_list();
+        if all_vars && !sift_agg_rel_sorted_by(src.reloid, src.is_table, var_atts.as_ptr(), groups.len() as i32) {
+            return Ok(());
+        }
+        let extra = PgRef::from_raw(p.extra);
+        let keys_ref = PgListRef::from_raw(keys.as_ptr().cast());
+        let Some((priv_list, quals, scan_tlist)) =
+            stream_source_targets(p.rel, p.out, extra, keys_ref, src.reloid, src.is_table)?
+        else {
+            return Ok(());
+        };
+        let mut in_data = src.input;
+        let mut spec = CSiftAggStreamSpec::default();
+        // Both input records mirror SiftAggInput. The vector type is signed in the relation source.
+        let (private, input) =
+            (PgListRef::from_raw(priv_list.as_ptr().cast()), &mut *ptr::from_mut(&mut in_data).cast::<CSiftAggInput>());
+        if !build_stream_spec(private, input, &mut spec)? {
+            return Ok(());
+        }
+        let nkeys = spec.nkeys.max(0) as usize;
+        let mut atts = vec![0i32; nkeys.max(1)];
+        for (i, slot) in atts.iter_mut().enumerate().take(nkeys) {
+            let kslot = (*spec.key_slot.add(i)) as usize;
+            *slot = c_int::from(in_data.col[kslot].attno);
+        }
+        if !sift_agg_rel_sorted_by(src.reloid, src.is_table, atts.as_ptr(), spec.nkeys) {
+            return Ok(());
+        }
+        let view = if src.is_table { None } else { PgRef::from_raw(sift_agg_rel_card_view(src.reloid, false).cast()) };
+        let mut costs = [0.0f64; 8];
+        let Some((parallel, exact)) = stream_source_cost(
+            p.root,
+            p.rel,
+            src,
+            &mut spec,
+            &mut in_data,
+            quals,
+            scan_tlist,
+            &mut costs,
+            view,
+            extra,
+            keys_ref,
+        )?
+        else {
+            return Ok(());
+        };
+        let (startup, total) = compute_stream_costs(costs[0], costs[1], costs[2], costs[3], costs[4], costs[5]);
+        let naggs = spec.naggs.max(0) as usize;
+        let nvals = spec.nvals.max(0) as usize;
+        let aggs: Vec<StreamAggSpec> = opt_slice(spec.agg, naggs).iter().map(StreamAggSpec::from).collect();
+        let vals: Vec<StreamValSpec> = opt_slice(spec.val, nvals).iter().map(StreamValSpec::from).collect();
+        let par_safe = stream_is_parallel_safe(parallel, exact, &aggs, &vals);
+        stream_add_path(p.root, p.out, priv_list, sift_agg_forced(startup), sift_agg_forced(total), costs[3], par_safe)
     }
-    let keys = keys.into_list();
-    if all_vars && !unsafe { sift_agg_rel_sorted_by(src.reloid, src.is_table, var_atts.as_ptr(), groups.len() as i32) }
-    {
-        return Ok(());
-    }
-    let extra = unsafe { PgRef::from_raw(p.extra) };
-    let keys_ref = unsafe { PgListRef::from_raw(keys.as_ptr().cast()) };
-    let Some((priv_list, quals, scan_tlist)) =
-        stream_source_targets(p.rel, p.out, extra, keys_ref, src.reloid, src.is_table)?
-    else {
-        return Ok(());
-    };
-    let mut in_data = src.input;
-    let mut spec = CSiftAggStreamSpec::default();
-    // Both input records mirror SiftAggInput. The vector type is signed in the relation source.
-    let (private, input) = unsafe {
-        (PgListRef::from_raw(priv_list.as_ptr().cast()), &mut *ptr::from_mut(&mut in_data).cast::<CSiftAggInput>())
-    };
-    if !build_stream_spec(private, input, &mut spec)? {
-        return Ok(());
-    }
-    let nkeys = spec.nkeys.max(0) as usize;
-    let mut atts = vec![0i32; nkeys.max(1)];
-    for (i, slot) in atts.iter_mut().enumerate().take(nkeys) {
-        let kslot = unsafe { *spec.key_slot.add(i) } as usize;
-        *slot = c_int::from(in_data.col[kslot].attno);
-    }
-    if !unsafe { sift_agg_rel_sorted_by(src.reloid, src.is_table, atts.as_ptr(), spec.nkeys) } {
-        return Ok(());
-    }
-    let view =
-        if src.is_table { None } else { unsafe { PgRef::from_raw(sift_agg_rel_card_view(src.reloid, false).cast()) } };
-    let mut costs = [0.0f64; 8];
-    let Some((parallel, exact)) = stream_source_cost(
-        p.root,
-        p.rel,
-        src,
-        &mut spec,
-        &mut in_data,
-        quals,
-        scan_tlist,
-        &mut costs,
-        view,
-        extra,
-        keys_ref,
-    )?
-    else {
-        return Ok(());
-    };
-    let (startup, total) = compute_stream_costs(costs[0], costs[1], costs[2], costs[3], costs[4], costs[5]);
-    let naggs = spec.naggs.max(0) as usize;
-    let nvals = spec.nvals.max(0) as usize;
-    let aggs: Vec<StreamAggSpec> = unsafe { opt_slice(spec.agg, naggs) }.iter().map(StreamAggSpec::from).collect();
-    let vals: Vec<StreamValSpec> = unsafe { opt_slice(spec.val, nvals) }.iter().map(StreamValSpec::from).collect();
-    let par_safe = stream_is_parallel_safe(parallel, exact, &aggs, &vals);
-    stream_add_path(p.root, p.out, priv_list, sift_agg_forced(startup), sift_agg_forced(total), costs[3], par_safe)
 }
 pub extern "C" fn sift_agg_stream_upper_paths(
     root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,

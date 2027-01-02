@@ -54,7 +54,7 @@ pub extern "C" fn sift_tourn_free(t: Option<sift_pg_base::pg::PgBox<'_, CSiftTou
 pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTournStats>> {
     unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut (*t.rs.as_ptr()).core.st) }
 }
-pub unsafe extern "C" fn sift_tourn_page_frontier(t: &CSiftTournament, capacity: u32) {
+pub extern "C" fn sift_tourn_page_frontier(t: &CSiftTournament, capacity: u32) {
     unsafe {
         sift_tourn_note_frontier();
         pg_global::result(|| sift_rs_tourn_page_frontier(&mut *t.rs.as_ptr(), capacity));
@@ -80,9 +80,8 @@ pub unsafe extern "C" fn sift_tourn_push(
         })
     }
 }
-pub unsafe extern "C" fn sift_tourn_offer(t: &CSiftTournament, row: *const SiftTopNWinRow) -> bool {
+pub extern "C" fn sift_tourn_offer(t: &CSiftTournament, row: &SiftTopNWinRow) -> bool {
     crate::common::pg_run(false, || unsafe {
-        let row = row.as_ref().ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null row"))?;
         let (accepted, _, added) = sift_rs_tourn_offer(&mut *t.rs.as_ptr(), row)?;
         if added {
             sift_tourn_note_add();

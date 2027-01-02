@@ -274,7 +274,7 @@ fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: &CSiftTournament) -> Result<(), Si
                         row.key[k] = datum_order_i64(d, spec.key[k].typid);
                     }
                 }
-                let _ = c_try(|| sift_tourn_offer(t, (&raw const row).cast()))?;
+                let _ = c_try(|| sift_tourn_offer(t, &*(&raw const row).cast()))?;
             }
             sift_agg_rows_end(&mut *rows);
             s.skips.granules = stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
