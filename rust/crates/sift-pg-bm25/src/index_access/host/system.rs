@@ -115,10 +115,7 @@ pub(crate) fn bm25a_datum_detoast_text_try<'a>(d: u64) -> Result<&'a sift_abi::h
         &*crate::pg::server::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(d as usize)).cast()
     }
 }
-pub(crate) fn bm25a_cstring_to_text_try<'a>(
-    bytes: &[u8],
-    _cx: crate::pg::McxtRef<'a>,
-) -> Result<&'a sift_abi::handles::Varlena, SiftError> {
+pub(crate) fn bm25a_cstring_to_text_try<'a>(bytes: &[u8]) -> Result<&'a sift_abi::handles::Varlena, SiftError> {
     crate::bm25_try! { &*cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast() }
 }
 pub(crate) use crate::bm25::sift_cache_room as bm25a_ts_cache_room;

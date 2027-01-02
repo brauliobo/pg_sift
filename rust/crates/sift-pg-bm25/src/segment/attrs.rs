@@ -271,10 +271,11 @@ pub(crate) fn block_attr(
         ab.norows = (h.flags & SIFT_ATTR_NOROWS) != 0;
         let ix = &*(*dm).ix;
         let arow = if ab.norows { &[][..] } else { opt_slice((*dm).arow[col as usize], SIFT_SB_PAGES) };
+        let arec = if ab.norows { &[][..] } else { opt_slice((*dm).arec[col as usize], (*dm).arecap[col as usize]) };
         for pg in 0..SIFT_BLK_PAGES {
             let page = (block as usize) * SIFT_BLK_PAGES + pg;
             ab.row[pg] = if !ab.norows && ((want >> pg) & 1) != 0 && !ix.rows[page].is_null() {
-                (*dm).arec[col as usize].add(arow[page] as usize)
+                &raw const arec[arow[page] as usize]
             } else {
                 ptr::null()
             };

@@ -284,12 +284,12 @@ pub(crate) fn bulkdelete(
                             continue;
                         }
                         let mut present = OffsetMask::default();
-                        let dl = seg_page_rs(s, &dc, p, Some(&mut present))?
-                            .ok_or_else(|| {
-                                sift_host::SiftError::invariant("missing document lengths for present page")
-                            })?
-                            .as_ptr();
+                        let dl = seg_page_rs(s, &dc, p, Some(&mut present))?.ok_or_else(|| {
+                            sift_host::SiftError::invariant("missing document lengths for present page")
+                        })?;
                         let live = crate::seg_abi::copy_grp_mask(&rows_off[k * rw..][..rw]);
+                        let base_bit = first + (k as u64) * u64::from(rows.w) * 8;
+                        let dead_start = dead.len();
                         for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
                             let mut m = pm & live[wd];
                             while m != 0 {
@@ -297,16 +297,18 @@ pub(crate) fn bulkdelete(
                                 let mut tid =
                                     CItemPointerData::new(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), (o + 1) as u16);
                                 if is_dead(&mut tid)? {
-                                    dead.push(first + (k as u64) * u64::from(rows.w) * 8 + (o as u64));
-                                    sums.dl += u64::from(*dl.add(o));
-                                    for f in 0..(nfields as usize) {
-                                        sums.fdl[f] +=
-                                            u64::from(sift_seg_doc_field_dl(s, &dc, p as i32, o as i32, f as i32));
-                                    }
+                                    dead.push(base_bit + (o as u64));
+                                    sums.dl += u64::from(dl[o]);
                                 } else {
                                     counts.kept += 1;
                                 }
                                 m &= m - 1;
+                            }
+                        }
+                        for &bit in &dead[dead_start..] {
+                            let o = (bit - base_bit) as i32;
+                            for f in 0..(nfields as usize) {
+                                sums.fdl[f] += u64::from(sift_seg_doc_field_dl(s, &dc, p as i32, o, f as i32));
                             }
                         }
                         k += 1;

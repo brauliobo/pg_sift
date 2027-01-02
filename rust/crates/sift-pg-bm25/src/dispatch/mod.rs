@@ -257,7 +257,7 @@ fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex, bool)
         let c = pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
             .try_run()?;
         if c.i2 != 0 {
-            let rstr = CStr::from_ptr(rmsg.as_ptr().cast()).to_str().unwrap_or("invalid regex");
+            let rstr = CStr::from_bytes_until_nul(&rmsg).ok().and_then(|s| s.to_str().ok()).unwrap_or("invalid regex");
             return Err(sift_host::SiftError::syntax(format!(
                 "sift query: invalid regular expression: {rstr} at position {loc}"
             )));
@@ -316,17 +316,15 @@ pub(crate) fn compile_regex<'a>(slice: &[u8], loc: c_int) -> Result<Option<&'a H
 pub(crate) fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Result<bool, sift_host::SiftError> {
     let Some(re) = re else { return Ok(false) };
     let mut rmsg = [0u8; 128];
-    unsafe {
-        let c = pg_leaf!(crate::dispatch::Bm25Regex; i0: 2, p0: re.as_ptr(), p1: text.as_ptr().cast_mut(), i1: text.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
-            .try_run()?;
-        if c.i2 == 2 {
-            let rstr = CStr::from_ptr(rmsg.as_ptr().cast()).to_str().unwrap_or("regex error");
-            return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Regex {
-                msg: format!("regular expression failed: {rstr}"),
-            }));
-        }
-        Ok(c.i2 == 0)
+    let c = pg_leaf!(crate::dispatch::Bm25Regex; i0: 2, p0: re.as_ptr(), p1: text.as_ptr().cast_mut(), i1: text.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
+        .try_run()?;
+    if c.i2 == 2 {
+        let rstr = CStr::from_bytes_until_nul(&rmsg).ok().and_then(|s| s.to_str().ok()).unwrap_or("regex error");
+        return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Regex {
+            msg: format!("regular expression failed: {rstr}"),
+        }));
     }
+    Ok(c.i2 == 0)
 }
 crate::pg_safe_fns! {
 pub(crate) fn with_regex_prefix<T>(

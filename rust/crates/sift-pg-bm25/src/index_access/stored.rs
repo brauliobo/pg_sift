@@ -165,7 +165,7 @@ impl Chunks {
 
     fn rest(&self) -> &[u8] {
         // SAFETY: the words after the header are initialized, and `end` is at most their size.
-        unsafe { opt_slice(self.chunk.as_ptr().add(1).cast::<u8>(), self.end) }.split_at(self.at).1
+        unsafe { opt_slice(self.chunk[1..].as_ptr().cast::<u8>(), self.end) }.split_at(self.at).1
     }
 
     /// Fetches the next bytes, and returns false at the end of the value.
