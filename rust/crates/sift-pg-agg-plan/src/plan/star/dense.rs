@@ -35,8 +35,8 @@ fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
         let old = star_bitmap_bytes(old_cap) as usize;
         let new = star_bitmap_bytes(cap) as usize;
         for bits in core::iter::once(&mut d.dhas).chain(&mut d.dnull[..d.shape.npay as usize]) {
-            *bits = crate::c::sift_host_realloc((*bits).cast(), ptr::null_mut(), (new).max(1), ptr::null_mut()).cast();
-            (*bits).cast::<u8>().add(old).write_bytes(0, new - old);
+            *bits = crate::c::sift_host_realloc((*bits).cast(), ptr::null_mut(), new.max(1), ptr::null_mut()).cast();
+            opt_slice_mut((*bits).cast::<u8>(), new)[old..new].fill(0);
         }
         for c in 0..(d.shape.npay as usize) {
             let w = d.shape.pay_width(c) as usize;
@@ -79,23 +79,24 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
             }
             h
         };
-        let old_dcap = u64::from(d.dcap);
+        let (old_dcap, new_dcap) = (d.dcap as usize, cap as usize);
         let words = cap.div_ceil(64) as usize;
         let occupied = opt_slice_mut(has, words);
         for s in star_dense_slots(d) {
             let t = (d.dbase.wrapping_add(s as i64).wrapping_sub(base)) as u64;
+            let (su, tu) = (s as usize, t as usize);
             set_bit(occupied, t, true);
             for c in 0..(sh.npay as usize) {
                 let w = sh.pay_width(c) as usize;
-                sift_pg_base::guard::copy_opt(d.dpay[c].add((s as usize) * w), pay[c].add((t as usize) * w), w);
-                let is_null = ((*d.dnull[c].add((s >> 6) as usize) >> (s & 63)) & 1) != 0;
-                set_bit(opt_slice_mut(nul[c], words), t, is_null);
+                let src = sift_pg_base::guard::opt_slice(d.dpay[c], old_dcap * w);
+                opt_slice_mut(pay[c], new_dcap * w)[tu * w..][..w].copy_from_slice(&src[su * w..][..w]);
+                set_bit(opt_slice_mut(nul[c], words), t, d.rows().pay_null(c, su));
                 if !len[c].is_null() {
-                    *len[c].add(t as usize) = *d.dlen[c].add(s as usize);
+                    opt_slice_mut(len[c], new_dcap)[tu] = sift_pg_base::guard::opt_slice(d.dlen[c], old_dcap)[su];
                 }
             }
         }
-        let cur_b = dense_bytes_of(&sh, old_dcap, d.arena_cap);
+        let cur_b = dense_bytes_of(&sh, old_dcap as u64, d.arena_cap);
         let new_b = dense_bytes_of(&sh, cap, 0);
         d.peak_bytes = d.peak_bytes.max(cur_b + new_b);
         sift_star_dense_free(d);
@@ -221,7 +222,7 @@ pub fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
                 if isnull { 0 } else { row.pay_i[c] as u64 },
             );
             if sh.pcls[c] == SSC_STR {
-                *d.dlen[c].add(s as usize) = if isnull { 0 } else { row.pay_len[c] };
+                opt_slice_mut(d.dlen[c], d.dcap as usize)[s as usize] = if isnull { 0 } else { row.pay_len[c] };
             }
         }
         d.hull_min = d.hull_min.min(k);

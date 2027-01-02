@@ -1,3 +1,4 @@
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::star::{
     CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_STR, star_date_to_ts_key,
     star_hash_bytes64, star_is_left, star_mix64, star_period,
@@ -225,17 +226,18 @@ fn memo_key_to_slot<const N: usize, const W: usize>(
                     SVEC_DICT32 => {
                         let code = kw[0] as u32;
                         let gd = &*c.dict;
-                        let off = *gd.off.add(code as usize) as usize;
-                        let len = (*gd.off.add(code as usize + 1) as usize) - off;
-                        cell.p = gd.bytes.add(off);
+                        let offs = opt_slice(gd.off, code as usize + 2);
+                        let (off, end) = (offs[code as usize] as usize, offs[code as usize + 1] as usize);
+                        let len = end - off;
+                        let bytes = if len == 0 || gd.bytes.is_null() {
+                            &[]
+                        } else {
+                            &opt_slice(gd.bytes.cast::<u8>(), end)[off..end]
+                        };
+                        cell.p = bytes.as_ptr().cast();
                         cell.len = len as u32;
                         if c.is_str {
                             if gd.gcx_gen == 0 || (gd.n as usize) > DICT_CACHE_MAX {
-                                let bytes = if len == 0 || gd.bytes.is_null() {
-                                    &[]
-                                } else {
-                                    crate::guard::opt_slice(gd.bytes.cast::<u8>().add(off), len)
-                                };
                                 star_hash_bytes64(bytes)
                             } else {
                                 dict_hash_in_cache(cache, gd, code, off, len)
@@ -291,7 +293,8 @@ fn probe_memo_key_fast<const N: usize, const W: usize, const ALL_VALID: bool>(
         for k in 0..count {
             let c = &cols[k];
             let kw = &mut words[k];
-            if !ALL_VALID && !c.all_valid && ((*c.valid.add(idx >> 6) >> (idx & 63)) & 1) == 0 {
+            let n = idx + 1;
+            if !ALL_VALID && !c.all_valid && ((opt_slice(c.valid, (idx >> 6) + 1)[idx >> 6] >> (idx & 63)) & 1) == 0 {
                 if ((null_safe >> k) & 1) == 0 {
                     return false;
                 }
@@ -300,24 +303,23 @@ fn probe_memo_key_fast<const N: usize, const W: usize, const ALL_VALID: bool>(
             } else {
                 match c.vtype {
                     SVEC_STRVIEW if W == 2 => {
-                        let [lo, hi] = *c.data.cast::<[u64; 2]>().add(idx);
-                        kw[0] = lo;
-                        kw[1] = hi;
+                        let [lo, hi] = opt_slice(c.data.cast::<[u64; 2]>(), n)[idx];
+                        (kw[0], kw[1]) = (lo, hi);
                     }
                     SVEC_DICT32 | SVEC_I32 => {
-                        kw[0] = u64::from(core::ptr::read_unaligned(c.data.cast::<u32>().add(idx)));
+                        kw[0] = u64::from(opt_slice(c.data.cast::<u32>(), n)[idx]);
                         if W == 2 {
                             kw[1] = 0;
                         }
                     }
                     SVEC_I64 => {
-                        kw[0] = core::ptr::read_unaligned(c.data.cast::<u64>().add(idx));
+                        kw[0] = opt_slice(c.data.cast::<u64>(), n)[idx];
                         if W == 2 {
                             kw[1] = 0;
                         }
                     }
                     _ => {
-                        kw[0] = u64::from(*c.data.add(idx));
+                        kw[0] = u64::from(opt_slice(c.data, n)[idx]);
                         if W == 2 {
                             kw[1] = 0;
                         }
@@ -502,11 +504,12 @@ fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: &mut [core
                         0
                     }
                 } else {
-                    let code = (*codes.add(r as usize)) as usize;
+                    let code = opt_slice(codes, r as usize + 1)[r as usize] as usize;
                     if cache.row_slot.row_ids[code] == u32::MAX {
-                        let off = (*gd.off.add(code)) as usize;
-                        let len = ((*gd.off.add(code + 1)) as usize) - off;
-                        let c = ProbeCell::str_ref(crate::guard::opt_slice(gd.bytes.add(off).cast(), len));
+                        let offs = opt_slice(gd.off, code + 2);
+                        let (off, end) = (offs[code] as usize, offs[code + 1] as usize);
+                        let len = end - off;
+                        let c = ProbeCell::str_ref(&opt_slice(gd.bytes.cast::<u8>(), end)[off..end]);
                         let h = dict_hash_in_cache(cache, gd, code as u32, off, len);
                         let sl = (star_mix64(h) as u32) & mask;
                         cache.row_slot.row_ids[code] = slot_first(d, sl, slice::from_ref(&c));
@@ -528,30 +531,27 @@ fn probe_single_int<T: Copy>(
 ) -> u32 {
     unsafe {
         let v = &*p.key[0];
-        let dp = v.data_mut_ptr().cast::<T>();
         let n = usize::from(p.n);
+        let dp = opt_slice(v.data_mut_ptr().cast::<T>(), n);
         let mut hits = 0u32;
         let all_active = p.active.is_null();
         let all_valid = v.all_valid || v.valid_mut_ptr().is_null();
         if all_active && all_valid {
             for r in 0..n {
-                let row = sift_star_probe_i64(d, to_i64(*dp.add(r)), true);
+                let row = sift_star_probe_i64(d, to_i64(dp[r]), true);
                 match_out[r].write(row);
                 hits += u32::from(row != 0);
             }
         } else {
             for r in 0..n {
                 let row = if !all_active
-                    && !bit_at(
-                        (!p.active.is_null())
-                            .then(|| crate::guard::opt_slice(p.active, ((r as u32) as usize >> 6) + 1)),
-                        r as u32,
-                    ) {
+                    && !bit_at((!p.active.is_null()).then(|| opt_slice(p.active, (r >> 6) + 1)), r as u32)
+                {
                     0
                 } else if !all_valid && !v.valid_at(r) {
                     sift_star_probe_i64(d, 0, false)
                 } else {
-                    sift_star_probe_i64(d, to_i64(*dp.add(r)), true)
+                    sift_star_probe_i64(d, to_i64(dp[r]), true)
                 };
                 match_out[r].write(row);
                 hits += u32::from(row != 0);
@@ -640,10 +640,11 @@ pub unsafe extern "C" fn sift_star_expand(
 ) -> u32 {
     unsafe {
         let (d, p, cur) = (&*d_ptr, &*p_ptr, &mut *cur_ptr);
+        let (fidx, drow) = (opt_slice_mut(fact_idx, cap as usize), opt_slice_mut(dim_row, cap as usize));
         let (n, mut out) = (u32::from(p.n), 0u32);
         while cur.row < n && out < cap {
             let r = cur.row;
-            if !bit_at((!p.active.is_null()).then(|| crate::guard::opt_slice(p.active, ((r) as usize >> 6) + 1)), r) {
+            if !bit_at((!p.active.is_null()).then(|| opt_slice(p.active, (r as usize >> 6) + 1)), r) {
                 cur.row += 1;
                 continue;
             }
@@ -651,15 +652,14 @@ pub unsafe extern "C" fn sift_star_expand(
                 cur.chain = first_match(
                     d,
                     p,
-                    bit_at((!gate.is_null()).then(|| crate::guard::opt_slice(gate, ((r) as usize >> 6) + 1)), r),
+                    bit_at((!gate.is_null()).then(|| opt_slice(gate, (r as usize >> 6) + 1)), r),
                     r,
                     cur,
                 );
                 cur.in_row = true;
                 if cur.chain == 0 {
                     if star_is_left(&d.shape) {
-                        *fact_idx.add(out as usize) = r as u16;
-                        *dim_row.add(out as usize) = 0;
+                        (fidx[out as usize], drow[out as usize]) = (r as u16, 0);
                         out += 1;
                     }
                     cur.row += 1;
@@ -667,8 +667,7 @@ pub unsafe extern "C" fn sift_star_expand(
                     continue;
                 }
             }
-            *fact_idx.add(out as usize) = r as u16;
-            *dim_row.add(out as usize) = cur.chain;
+            (fidx[out as usize], drow[out as usize]) = (r as u16, cur.chain);
             out += 1;
             cur.chain = next_match(d, cur.chain, cur);
             if cur.chain == 0 {

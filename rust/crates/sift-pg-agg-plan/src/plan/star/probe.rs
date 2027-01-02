@@ -1,3 +1,4 @@
+use crate::guard::opt_slice;
 use crate::plan::bridge::pg::planner;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
@@ -223,65 +224,57 @@ pub fn free_cells(cells: &mut [ProbeCell], n: usize) {
 pub fn probe_cell(v: &CSiftVec, r: u32, date_to_ts: bool, c: &mut ProbeCell) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nan = !v.nan_ptr().is_null() && (((*v.nan_ptr().add((r >> 6) as usize)) >> (r & 63)) & 1) != 0;
+        let idx = r as usize;
+        let nan = !v.nan_ptr().is_null() && ((opt_slice(v.nan_ptr(), (idx >> 6) + 1)[idx >> 6] >> (r & 63)) & 1) != 0;
         c.wire = ptr::null_mut();
         if nan {
             c.isnull = false;
-
             probe_numeric_wire(v, r, true, c);
-
             return;
         }
-        c.isnull = !v.valid_at(r as usize);
+        c.isnull = !v.valid_at(idx);
         if c.isnull {
             return;
         }
-        let idx = r as usize;
+        let n = idx + 1;
         match v.ty() {
             SVEC_DICT32 => {
                 let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
-                let code = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
-                let off = *d.off.add(code);
-                c.p = d.bytes.add(off as usize);
-                c.len = *d.off.add(code + 1) - off;
+                let code = opt_slice(v.data_mut_ptr().cast::<u32>(), n)[idx] as usize;
+                let offs = opt_slice(d.off, code + 2);
+                let (off, end) = (offs[code] as usize, offs[code + 1] as usize);
+                c.p = opt_slice(d.bytes.cast::<u8>(), end)[off..].as_ptr().cast();
+                c.len = (end - off) as u32;
             }
             SVEC_STRVIEW => {
-                let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(idx);
-                let bytes = sv.as_bytes();
-                c.p = bytes.as_ptr().cast();
+                let sv = &opt_slice(v.data_mut_ptr().cast::<CSiftStrView>(), n)[idx];
+                c.p = sv.as_bytes().as_ptr().cast();
                 c.len = sv.len;
             }
             SVEC_UUID => {
-                let u = *v.data_mut_ptr().cast::<CSiftUuid16>().add(idx);
+                let u = opt_slice(v.data_mut_ptr().cast::<CSiftUuid16>(), n)[idx];
                 c.uuid[..8].copy_from_slice(&u.hi.to_be_bytes());
                 c.uuid[8..].copy_from_slice(&u.lo.to_be_bytes());
                 c.p = c.uuid.as_ptr().cast();
                 c.len = 16;
             }
-            SVEC_NUM64 | SVEC_NUM128 => {
-                probe_numeric_wire(v, r, false, c);
-            }
+            SVEC_NUM64 | SVEC_NUM128 => probe_numeric_wire(v, r, false, c),
             SVEC_DATUM => {
                 if v.typid == NUMERICOID {
                     probe_numeric_wire(v, r, false, c);
                 } else {
-                    c.p = *v.data_mut_ptr().cast::<*const c_char>().add(idx);
+                    c.p = opt_slice(v.data_mut_ptr().cast::<*const c_char>(), n)[idx];
                     c.len = v.typlen as u32;
                 }
             }
-            SVEC_F64 => {
-                let f = ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(idx));
-                c.i = sift_distinct_f64_bits(f) as i64;
-            }
+            SVEC_F64 => c.i = sift_distinct_f64_bits(opt_slice(v.data_mut_ptr().cast::<f64>(), n)[idx]) as i64,
             SVEC_I32 => {
-                let iv = ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(idx));
+                let iv = opt_slice(v.data_mut_ptr().cast::<i32>(), n)[idx];
                 c.i = if date_to_ts { star_date_to_ts_key(iv) } else { i64::from(iv) };
             }
-            SVEC_BOOL => {
-                c.i = i64::from(*v.data_mut_ptr().cast::<u8>().add(idx));
-            }
+            SVEC_BOOL => c.i = i64::from(opt_slice(v.data_mut_ptr().cast::<u8>(), n)[idx]),
             _ => {
-                let iv = ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(idx));
+                let iv = opt_slice(v.data_mut_ptr().cast::<i64>(), n)[idx];
                 c.i = if date_to_ts { star_date_to_ts_key(iv as i32) } else { iv };
             }
         }
@@ -325,14 +318,11 @@ pub fn key_matches(d: &CSiftStarDim, row0: u32, k: &[ProbeCell]) -> bool {
             if dlen > 0 {
                 let off = view.cols(c)[idx] as usize;
                 // SAFETY: caller upholds `d.arena` and `kc.p` hold `dlen` readable bytes.
-                unsafe {
-                    let a = d.arena.cast::<u8>().add(off);
-                    if !bytes_eq_fast(
-                        crate::guard::opt_slice(a, dlen as usize),
-                        crate::guard::opt_slice(kc.p.cast(), dlen as usize),
-                    ) {
-                        return false;
-                    }
+                if unsafe {
+                    let arena = opt_slice(d.arena.cast::<u8>(), d.arena_used as usize);
+                    !bytes_eq_fast(&arena[off..off + dlen as usize], opt_slice(kc.p.cast(), dlen as usize))
+                } {
+                    return false;
                 }
             }
         } else if view.cols(c)[idx] != (kc.i as u64) {
@@ -348,7 +338,7 @@ fn hash_probe_cell(vec: &CSiftVec, r: u32, cls: u32, c: &ProbeCell) -> u64 {
     unsafe {
         if cls == SSC_STR {
             if vec.ty() == SVEC_DICT32 {
-                let code = ptr::read_unaligned(vec.data_mut_ptr().cast::<u32>().add(r as usize));
+                let code = opt_slice(vec.data_mut_ptr().cast::<u32>(), r as usize + 1)[r as usize];
                 sift_star_dict_hash(&*vec.dict_ptr().cast(), code)
             } else if c.len == 0 {
                 star_hash_bytes64(&[])

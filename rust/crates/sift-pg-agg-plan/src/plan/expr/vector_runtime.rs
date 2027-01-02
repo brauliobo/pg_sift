@@ -214,12 +214,13 @@ pub extern "C" fn vx_ext_cast_to_datum(
             let nw = words_for_rows(n);
             let chk_s = chk.map_or(&[][..], |c| &c[..nw]);
             let out = vslice!(mut d, usize, n);
-            let nan_ptr = a.nan_ptr();
+            let nan_s = opt_slice(a.nan_ptr(), nw);
             let (mut nan_d, mut have_nan) = (0usize, false);
             let mut text = [0u8; 64];
             let mut host_err = ptr::null_mut();
+            let nu = n as usize;
             for (w, &mw) in chk_s.iter().enumerate() {
-                let nb = if nan_ptr.is_null() { 0 } else { *nan_ptr.add(w) };
+                let nb = nan_s.get(w).copied().unwrap_or(0);
                 let mut m = mw;
                 while m != 0 {
                     let bit = m.trailing_zeros() as usize;
@@ -233,21 +234,21 @@ pub extern "C" fn vx_ext_cast_to_datum(
                         out[row] = nan_d;
                     } else {
                         let st = if from == SVEC_I32 {
-                            let v = a.data_mut_ptr().cast::<i32>().add(row).read_unaligned();
+                            let v = opt_slice(a.data_mut_ptr().cast::<i32>(), nu)[row];
                             row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
                                 out[row] = pg::DirectFunctionCall1Coll(Some(pg::int4_numeric), 0, v as i64 as usize);
                             })
                         } else if from == SVEC_I64 {
-                            let v = a.data_mut_ptr().cast::<i64>().add(row).read_unaligned();
+                            let v = opt_slice(a.data_mut_ptr().cast::<i64>(), nu)[row];
                             row_try((!bcx.is_null()).then(|| McxtRef::from_raw(bcx)), &mut host_err, eb, || {
                                 out[row] = pg::DirectFunctionCall1Coll(Some(pg::int8_numeric), 0, v as usize);
                             })
                         } else {
                             let w128 = if from == SVEC_NUM64 {
-                                let v = a.data_mut_ptr().cast::<i64>().add(row).read_unaligned();
+                                let v = opt_slice(a.data_mut_ptr().cast::<i64>(), nu)[row];
                                 SiftW128C { lo: v as u64, hi: if v < 0 { -1 } else { 0 } }
                             } else {
-                                let v = a.data_mut_ptr().cast::<CSiftI128>().add(row).read_unaligned();
+                                let v = opt_slice(a.data_mut_ptr().cast::<CSiftI128>(), nu)[row];
                                 SiftW128C { lo: v.lo, hi: v.hi }
                             };
                             sift_col_w128_to_decimal(w128, scale_from, text.as_mut_ptr().cast());

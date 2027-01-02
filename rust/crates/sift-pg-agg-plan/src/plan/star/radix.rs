@@ -278,34 +278,37 @@ impl StarRadix {
         self.begin(nparts)?;
         let sh = &dim.shape;
         unsafe {
+            let (dcap, arena) =
+                (dim.dcap as usize, crate::guard::opt_slice(dim.arena.cast::<u8>(), dim.arena_used as usize));
             if dim.dense {
                 for s in 0..dim.dcap {
                     if !star_dense_has(dim, u64::from(s)) {
                         continue;
                     }
-                    let mut row: CSiftStarRow = sift_pg_base::zero::FromZeros::new_zeroed();
-                    let r = &mut row;
-                    r.key_i[0] = dim.dbase.wrapping_add(i64::from(s));
+                    let su = s as usize;
+                    let mut row: CSiftStarRow = FromZeros::new_zeroed();
+                    row.key_i[0] = dim.dbase.wrapping_add(i64::from(s));
                     for c in 0..(sh.npay as usize) {
-                        let isnull = (((*dim.dnull[c].add((s >> 6) as usize)) >> (s & 63)) & 1) != 0;
-                        r.pay_null[c] = isnull;
+                        let isnull = dim.rows().pay_null(c, su);
+                        row.pay_null[c] = isnull;
                         if isnull {
                             continue;
                         }
                         if sh.pcls[c] == SSC_STR {
-                            let off = ptr::read_unaligned(dim.dpay[c].cast::<u64>().add(s as usize)) as usize;
-                            r.pay_p[c] = dim.arena.add(off);
-                            r.pay_len[c] = *dim.dlen[c].add(s as usize);
+                            let off = crate::guard::opt_slice(dim.dpay[c].cast::<u64>(), dcap)[su] as usize;
+                            row.pay_p[c] = arena[off..].as_ptr().cast();
+                            row.pay_len[c] = crate::guard::opt_slice(dim.dlen[c], dcap)[su];
                         } else if sh.pcls[c] == SSC_F64 {
-                            r.pay_i[c] = ptr::read_unaligned(dim.dpay[c].cast::<i64>().add(s as usize));
+                            row.pay_i[c] = crate::guard::opt_slice(dim.dpay[c].cast::<i64>(), dcap)[su];
                         } else {
-                            r.pay_i[c] = dim.rows().dense_bits(c, s as usize) as i64;
+                            row.pay_i[c] = dim.rows().dense_bits(c, su) as i64;
                         }
                     }
-                    self.put(sh, r)?;
+                    self.put(sh, &row)?;
                 }
                 return Ok(());
             }
+            let nrows = dim.nrows as usize;
             let load_slots = |base_col: usize,
                               n: usize,
                               idx: usize,
@@ -316,51 +319,51 @@ impl StarRadix {
                               ints: &mut [i64]| {
                 for j in 0..n {
                     let col = base_col + j;
-                    nulls[j] = *dim.null[col].add(idx) != 0;
+                    nulls[j] = crate::guard::opt_slice(dim.null[col], nrows)[idx] != 0;
                     if nulls[j] {
                         continue;
                     }
-                    let value = *dim.col[col].add(idx);
+                    let value = crate::guard::opt_slice(dim.col[col], nrows)[idx];
                     if cls[j] == SSC_STR {
-                        ptrs[j] = dim.arena.add(value as usize);
-                        lens[j] = *dim.len[col].add(idx);
+                        ptrs[j] = arena[value as usize..].as_ptr().cast();
+                        lens[j] = crate::guard::opt_slice(dim.len[col], nrows)[idx];
                     } else {
                         ints[j] = value as i64;
                     }
                 }
             };
-            for i in 0..dim.nrows {
-                let idx = i as usize;
-                let mut row: CSiftStarRow = sift_pg_base::zero::FromZeros::new_zeroed();
-                let r = &mut row;
+            let (los, his, pok) = (
+                crate::guard::opt_slice(dim.lo, nrows),
+                crate::guard::opt_slice(dim.hi, nrows),
+                crate::guard::opt_slice(dim.period_ok, nrows),
+            );
+            for idx in 0..nrows {
+                let mut row: CSiftStarRow = FromZeros::new_zeroed();
                 load_slots(
                     0,
                     sh.nkeys as usize,
                     idx,
                     &sh.kcls,
-                    &mut r.key_null,
-                    &mut r.key_p,
-                    &mut r.key_len,
-                    &mut r.key_i,
+                    &mut row.key_null,
+                    &mut row.key_p,
+                    &mut row.key_len,
+                    &mut row.key_i,
                 );
                 if star_period(sh.mode) {
-                    r.lo = *dim.lo.add(idx);
-                    r.hi = *dim.hi.add(idx);
-                    let bad = *dim.period_ok.add(idx) == 0;
-                    r.lo_null = bad;
-                    r.hi_null = bad;
+                    (row.lo, row.hi) = (los[idx], his[idx]);
+                    (row.lo_null, row.hi_null) = (pok[idx] == 0, pok[idx] == 0);
                 }
                 load_slots(
                     sh.nkeys as usize,
                     sh.npay as usize,
                     idx,
                     &sh.pcls,
-                    &mut r.pay_null,
-                    &mut r.pay_p,
-                    &mut r.pay_len,
-                    &mut r.pay_i,
+                    &mut row.pay_null,
+                    &mut row.pay_p,
+                    &mut row.pay_len,
+                    &mut row.pay_i,
                 );
-                self.put(sh, r)?;
+                self.put(sh, &row)?;
             }
         }
         Ok(())

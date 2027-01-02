@@ -308,31 +308,34 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
             let vec = &mut *v;
             let bt = base_type(typid)?;
             let idx = n as usize;
+            let len = idx + 1;
             match vec.ty() {
                 SVEC_STRVIEW => {
                     let cp = datum_copy_cur(d, false, -1)?;
-                    vec.data_mut_ptr().cast::<CSiftStrView>().add(idx).write(detoast_packed(cp)?);
+                    sift_pg_base::guard::opt_slice_mut(vec.data_mut_ptr().cast::<CSiftStrView>(), len)[idx] =
+                        detoast_packed(cp)?;
                 }
                 SVEC_I32 => {
                     let val = if bt == INT2OID { i32::from(d as i16) } else { d as i32 };
-                    ptr::write_unaligned(vec.data_mut_ptr().cast::<i32>().add(idx), val);
+                    sift_pg_base::guard::opt_slice_mut(vec.data_mut_ptr().cast::<i32>(), len)[idx] = val;
                 }
                 SVEC_F64 => {
                     let val = if bt == FLOAT4OID { f4_datum_wide(d) } else { f64::from_bits(d as u64) };
-                    ptr::write_unaligned(vec.data_mut_ptr().cast::<f64>().add(idx), val);
+                    sift_pg_base::guard::opt_slice_mut(vec.data_mut_ptr().cast::<f64>(), len)[idx] = val;
                 }
                 SVEC_BOOL => {
-                    vec.data_mut_ptr().cast::<u8>().add(idx).write(u8::from((d & 0xff) != 0));
+                    sift_pg_base::guard::opt_slice_mut(vec.data_mut_ptr().cast::<u8>(), len)[idx] =
+                        u8::from((d & 0xff) != 0);
                 }
                 SVEC_DATUM => {
                     let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
-                    ptr::write_unaligned(vec.data_mut_ptr().cast::<usize>().add(idx), cp);
+                    sift_pg_base::guard::opt_slice_mut(vec.data_mut_ptr().cast::<usize>(), len)[idx] = cp;
                 }
                 _ => {
-                    ptr::write_unaligned(vec.data_mut_ptr().cast::<i64>().add(idx), d as i64);
+                    sift_pg_base::guard::opt_slice_mut(vec.data_mut_ptr().cast::<i64>(), len)[idx] = d as i64;
                 }
             }
-            VecViewMut::with_len(vec, idx + 1).set_valid(idx, true);
+            VecViewMut::with_len(vec, len).set_valid(idx, true);
             Ok(())
         });
     }

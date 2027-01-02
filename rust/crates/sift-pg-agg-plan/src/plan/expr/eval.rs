@@ -186,9 +186,9 @@ impl<'a> Evaluation<'a> {
                 let val = match v.ty() {
                     SVEC_I32 | SVEC_I64 => {
                         if v.ty() == SVEC_I32 {
-                            i64::from(v.data_mut_ptr().cast::<i32>().add(row).read_unaligned())
+                            i64::from(opt_slice(v.data_mut_ptr().cast::<i32>(), row + 1)[row])
                         } else {
-                            v.data_mut_ptr().cast::<i64>().add(row).read_unaligned()
+                            opt_slice(v.data_mut_ptr().cast::<i64>(), row + 1)[row]
                         }
                     }
                     _ => {
@@ -205,10 +205,10 @@ impl<'a> Evaluation<'a> {
             let bytes: &'a [u8] = match v.ty() {
                 SVEC_STRVIEW | SVEC_DICT32 => {
                     if v.ty() == SVEC_STRVIEW {
-                        (*v.data_mut_ptr().cast::<CSiftStrView>().add(row)).as_bytes()
+                        opt_slice(v.data_mut_ptr().cast::<CSiftStrView>(), row + 1)[row].as_bytes()
                     } else {
                         let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
-                        dict.value(v.data_mut_ptr().cast::<u32>().add(row).read_unaligned())
+                        dict.value(opt_slice(v.data_mut_ptr().cast::<u32>(), row + 1)[row])
                     }
                 }
                 _ => {
@@ -236,15 +236,17 @@ impl<'a> Evaluation<'a> {
                 let (data, expr) = (PgRef::from_raw(out.data.cast()), PgRef::from_raw(expr));
                 return executor::put_result(self.x.restype.into(), data, r.into(), val, expr);
             }
-            out.data.cast::<usize>().add(usize::from(r)).write(val as usize);
+            let idx = usize::from(r);
+            sift_pg_base::guard::opt_slice_mut(out.data.cast::<usize>(), idx + 1)[idx] = val as usize;
         }
         Ok(())
     }
 }
 fn vec_bit(v: &CSiftVec, is_nan: bool, r: u16) -> bool {
     let bits = if is_nan { v.nan_ptr() } else { v.valid_mut_ptr() };
+    let wi = usize::from(r / 64);
     // SAFETY: a bitmap of a vector is null or has a bit for each row of a batch.
-    !bits.is_null() && unsafe { *bits.add(usize::from(r / 64)) } >> (r % 64) & 1 != 0
+    !bits.is_null() && unsafe { opt_slice(bits, wi + 1)[wi] } >> (r % 64) & 1 != 0
 }
 fn rows_of(mask: &[u64]) -> impl Iterator<Item = u16> + '_ {
     mask.iter().enumerate().flat_map(|(w, &word)| word_rows(w, word)).map(|r| r as u16)
@@ -286,7 +288,7 @@ impl ExprEvalHost for Evaluation<'_> {
             0
         } else {
             // SAFETY: the bitmap has a bit for each row of a batch.
-            unsafe { *v.valid_mut_ptr().add(w) }
+            unsafe { opt_slice(v.valid_mut_ptr(), w + 1)[w] }
         }
     }
     fn coal_eval_vec_row(&mut self, in_idx: usize, r: u16, nan: bool) -> Result<u64, SiftError> {
@@ -319,7 +321,7 @@ impl ExprEvalHost for Evaluation<'_> {
         if v.ty() == SVEC_DATUM {
             return word_rows(usize::from(w), take).try_for_each(|r| {
                 // SAFETY: `new` requires values for every row that is evaluated.
-                let val = unsafe { v.data_mut_ptr().cast::<usize>().add(r).read_unaligned() };
+                let val = unsafe { opt_slice(v.data_mut_ptr().cast::<usize>(), r + 1)[r] };
                 self.put_row(val as u64, r as u16)
             });
         }
