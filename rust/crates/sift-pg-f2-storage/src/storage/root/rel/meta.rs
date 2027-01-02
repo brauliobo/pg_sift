@@ -30,14 +30,10 @@ struct PendingTrackSeal {
 sift_pg_base::pg_backend_local! {
     static PENDING_SEALS: RefCell<(Vec<PendingTrackSeal>, bool)> = const { RefCell::new((Vec::new(), false)) };
 }
+use super::meta_api::col_meta_size as meta_size;
 use super::prims::{
     meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_rel_id, sift_f2s3_meta_upgrade_apply_try,
 };
-#[inline]
-const fn meta_size(m: &SiftColMetaPageData) -> usize {
-    let base = size_of::<SiftColMetaPageData>();
-    if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { base + size_of::<SiftOwnerRoot>() } else { base }
-}
 pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
     page_data: *const u8,
     is_derived: bool,

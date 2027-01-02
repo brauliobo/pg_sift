@@ -163,13 +163,9 @@ pub unsafe extern "C" fn sift_skip_open(
     rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CSkipReader {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null_mut(), |out| {
-            let found = sift_rs_skip_open(PartReader::borrow(rel, part)?)?;
-            *out = found.map_or(ptr::null_mut(), |r| r.into_raw());
-            Ok(())
-        })
-    }
+    pg_try_out(rel, ptr::null_mut(), || unsafe {
+        Ok(sift_rs_skip_open(PartReader::borrow(rel, part)?)?.map_or(ptr::null_mut(), |r| r.into_raw()))
+    })
 }
 pub unsafe extern "C" fn sift_skip_check(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart) {
     unsafe { pg_result(rel, || sift_rs_skip_check(PartReader::borrow(require_ref(rel, "skip relation")?, part)?)) };
@@ -208,18 +204,15 @@ pub unsafe extern "C" fn sift_skip_probe(
     g: u32,
     no_nulls: bool,
 ) -> c_int {
-    unsafe {
-        pg_result_out(rel.as_ptr(), SIFT_SKIP_MAY_MATCH, |out| {
-            let reader = PartReader::borrow(rel, part)?;
-            *out = sift_rs_skip_probe_kind(
-                reader,
-                require_mut(r, "skip reader")?,
-                require_ref(q, "skip query")?,
-                g,
-                no_nulls,
-                &mut 0,
-            )?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, SIFT_SKIP_MAY_MATCH, || unsafe {
+        let reader = PartReader::borrow(rel, part)?;
+        sift_rs_skip_probe_kind(
+            reader,
+            require_mut(r, "skip reader")?,
+            require_ref(q, "skip query")?,
+            g,
+            no_nulls,
+            &mut 0,
+        )
+    })
 }

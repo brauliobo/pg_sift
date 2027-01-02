@@ -461,17 +461,21 @@ pub(super) unsafe fn rel_stage_add(
         )
     }
 }
+pub(crate) fn read_part_tail(
+    rel: &HostRel,
+    entry: &sift_f2_manifest::wire::SiftPartitionEntry,
+) -> Result<crate::f2::manifest::common::CSiftPartTailView, SiftError> {
+    let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+    crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, entry, &mut tv)?;
+    Ok(tv)
+}
 pub(super) fn rel_holds_check(
     rel: &HostRel,
     entry: Option<&sift_f2_manifest::wire::SiftPartitionEntry>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(entry) = entry else {
-            let holds = crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX)?;
-            return Ok(holds);
-        };
-        let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-        crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, entry, &mut tv)?;
-        Ok(tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER)
-    }
+    let Some(entry) = entry else {
+        return unsafe { crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(rel, 0, u64::MAX) };
+    };
+    let tv = read_part_tail(rel, entry)?;
+    Ok(tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER)
 }

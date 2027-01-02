@@ -218,6 +218,36 @@ pub fn tid_scan_visit_res(
 ) -> Result<(), SiftError> {
     visit_scan(sc, lo, hi, super::GranuleLoader::Cache, visitor)
 }
+fn visit_index_parts(
+    ix: &TidIndex,
+    view: &CSiftPlanSnapshot,
+    rel: &HostRel,
+    lo: u64,
+    hi: u64,
+    mut f: impl FnMut(&sift_f2_part::tid_locate::TidSlotC, &CSiftPartitionEntry, &CSiftPartDesc) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    let mut err_res = Ok(());
+    let stopped = ix.visit(lo, hi, |slot| {
+        let (pi, pj) = (slot.partition as usize, slot.part as usize);
+        let desc = match view.part_at(rel, pi, pj) {
+            Ok(Some(d)) => d,
+            Ok(None) => return false,
+            Err(e) => {
+                err_res = Err(e);
+                return true;
+            }
+        };
+        match f(slot, &view.partitions()[pi], &desc) {
+            Ok(stop) => stop,
+            Err(e) => {
+                err_res = Err(e);
+                true
+            }
+        }
+    });
+    err_res?;
+    Ok(stopped)
+}
 fn visit_scan(
     sc: &TidScan<'_>,
     lo: u64,
@@ -238,23 +268,13 @@ fn visit_scan(
             };
             let view = sc.view;
             let one_block = (lo >> 16) == (hi >> 16);
-            let mut err_res = Ok(());
-            let _ = ix.visit(lo, hi, |slot| {
-                let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                let desc = match view.part_at(sc.rel, pi, pj) {
-                    Ok(Some(d)) => d,
-                    Ok(None) => return false,
-                    Err(e) => {
-                        err_res = Err(e);
-                        return true;
-                    }
-                };
-                let (entry, tail) = (&view.partitions()[pi], sift_f2s3_loc_tail_at(view, slot.partition));
-                match visit_desc(
+            visit_index_parts(ix, view, sc.rel, lo, hi, |slot, entry, desc| {
+                let tail = sift_f2s3_loc_tail_at(view, slot.partition);
+                visit_desc(
                     sc.rel,
                     sc.store,
                     entry,
-                    &desc,
+                    desc,
                     tail,
                     lo,
                     hi,
@@ -263,15 +283,9 @@ fn visit_scan(
                     GranuleVisitor::Scan(visitor),
                     None,
                     None,
-                ) {
-                    Ok(stop) => stop,
-                    Err(e) => {
-                        err_res = Err(e);
-                        true
-                    }
-                }
-            });
-            err_res
+                )
+            })
+            .map(|_| ())
         })();
         pg_mcxt_delete(pins);
         vres
@@ -324,51 +338,25 @@ pub fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64) -> u6
                     let visit = acquire_tid_index(rel, &*v, McxtRef::from_raw(pins))?;
                     let (ix, view) = (visit.index(), &*v);
                     let mut key = u64::MAX;
-                    let mut err_res = Ok(());
-                    let _ = ix.visit(tid, tid, |slot| {
-                        let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                        let entry = &view.partitions()[pi];
-                        let desc = match view.part_at(rel, pi, pj) {
-                            Ok(Some(d)) => d,
-                            Ok(None) => return false,
-                            Err(e) => {
-                                err_res = Err(e);
-                                return true;
-                            }
-                        };
-                        let mut guard = match sift_f2s3_loc_pin_open_try(rel, store, &desc, entry.part_id as u32) {
-                            Ok(p) => p,
-                            Err(e) => {
-                                err_res = Err(e);
-                                return true;
-                            }
-                        };
+                    visit_index_parts(ix, view, rel, tid, tid, |slot, entry, desc| {
+                        let mut guard = sift_f2s3_loc_pin_open_try(rel, store, desc, entry.part_id as u32)?;
                         let pin = guard.as_mut();
                         let in_part = pin.tid_max >= tid && pin.tid_min <= tid;
                         let indexed = pin.granules().len() > GRAN_INDEX_MIN_GRANULES as usize;
                         if in_part && indexed {
-                            match part_granules(rel, pin, tid, tid, None) {
-                                Ok(gids) => {
-                                    if !gids.is_empty() {
-                                        key = pack_order_key(slot.partition, slot.part, gids[0]);
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                }
-                                Err(e) => {
-                                    err_res = Err(e);
-                                    true
-                                }
+                            let gids = part_granules(rel, pin, tid, tid, None)?;
+                            if !gids.is_empty() {
+                                key = pack_order_key(slot.partition, slot.part, gids[0]);
+                                return Ok(true);
                             }
+                            Ok(false)
                         } else if in_part {
                             key = pack_order_key(slot.partition, slot.part, 0);
-                            true
+                            Ok(true)
                         } else {
-                            false
+                            Ok(false)
                         }
-                    });
-                    err_res?;
+                    })?;
                     Ok(key)
                 })();
                 pg_mcxt_delete(pins);
@@ -414,7 +402,6 @@ pub(super) fn sift_f2s3_loc_indexed_probe_rs(
             )
         };
         if !stable || ix.matches(view) {
-            let mut err_res = Ok(());
             let mut hint = None;
             let mut hit_slot = None;
             if ix.slots.len() + ix.loose.len() > 1
@@ -431,34 +418,18 @@ pub(super) fn sift_f2s3_loc_indexed_probe_rs(
                 }
             }
             if !found {
-                found = ix.visit(tid, tid, |slot| {
+                found = visit_index_parts(ix, view, rel, tid, tid, |slot, entry, desc| {
                     if hint == Some((slot.partition, slot.part)) {
-                        return false;
+                        return Ok(false);
                     }
-                    let (pi, pj) = (slot.partition as usize, slot.part as usize);
-                    let entry = &view.partitions()[pi];
-                    let desc = match view.part_at(rel, pi, pj) {
-                        Ok(Some(d)) => d,
-                        Ok(None) => return false,
-                        Err(e) => {
-                            err_res = Err(e);
-                            return true;
-                        }
-                    };
                     let tail = sift_f2s3_loc_tail_at(view, slot.partition);
-                    match probe(entry, &desc, tail) {
-                        Ok(true) => {
-                            hit_slot = Some((slot.partition, slot.part));
-                            true
-                        }
-                        Ok(false) => false,
-                        Err(e) => {
-                            err_res = Err(e);
-                            true
-                        }
+                    if probe(entry, desc, tail)? {
+                        hit_slot = Some((slot.partition, slot.part));
+                        Ok(true)
+                    } else {
+                        Ok(false)
                     }
-                });
-                err_res?;
+                })?;
                 if let Some(s) = hit_slot {
                     ix.last_slot = Some(s);
                 }

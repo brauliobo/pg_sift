@@ -265,13 +265,15 @@ impl CacheEntry for CSiftPlanSnapshot {
         self.size
     }
 }
+/// Picks the next eviction candidate pointer from an LRU vector of live entries.
+pub(crate) fn lru_victim_ptr<T: CacheEntry>(lru: &[*mut T], force: bool, stress: bool) -> Option<*mut T> {
+    // SAFETY: the cache lists only live entries.
+    victim(lru.iter().map(|&p| unsafe { &*p }), force, stress).map(|idx| lru[idx])
+}
 /// Runs `f` on the snapshot that goes next.
 pub(crate) fn with_victim<R>(force: bool, stress: bool, f: impl FnOnce(&mut CSiftPlanSnapshot) -> R) -> Option<R> {
-    let found = CACHE.with_data(|st| {
-        // SAFETY: the cache lists only live snapshots.
-        victim(st.lru.iter().map(|&s| unsafe { &*s }), force, stress).map(|idx| st.lru[idx])
-    });
-    // SAFETY: as above, and an unpinned snapshot has no other borrow.
+    let found = CACHE.with_data(|st| lru_victim_ptr(&st.lru, force, stress));
+    // SAFETY: an unpinned snapshot has no other borrow.
     found.map(|s| f(unsafe { &mut *s }))
 }
 #[unsafe(no_mangle)]

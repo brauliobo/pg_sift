@@ -29,8 +29,7 @@ pub(super) fn choices_l0_has(
     rel: &HostRel,
     entry: &sift_f2_manifest::wire::SiftPartitionEntry,
 ) -> Result<bool, SiftError> {
-    let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-    crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, entry, &mut tv)?;
+    let tv = crate::f2::storage::root::rel::prims::read_part_tail(rel, entry)?;
     Ok(tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER)
 }
 pub(super) use leaf::f2r_column_name as sift_f2s3_choices_col_label_try;

@@ -29,7 +29,7 @@ impl LocateLocKey {
         Self(l.spc_oid, l.db_oid, l.rel_number)
     }
 }
-use crate::storage::root::cache::{CacheEntry, lru_touch, lru_unlink, victim};
+use crate::storage::root::cache::{CacheEntry, lru_touch, lru_unlink, lru_victim_ptr};
 pub(crate) use sift_pg_table::types::{SlabAddresses, SlabEnv, TidIndex};
 fn free_cached_index(ix: &mut TidIndex) {
     unsafe {
@@ -129,11 +129,8 @@ impl CacheEntry for TidIndex {
 /// Runs `f` on the index that goes next.
 fn with_victim<R>(force: bool, f: impl FnOnce(&mut TidIndex) -> R) -> Option<R> {
     let stress = unsafe { sift_f2s3_loc_stress() };
-    let found = TIDS.with_data(|st| {
-        // SAFETY: the cache lists only live indexes.
-        victim(st.lru.iter().map(|&p| unsafe { &*p }), force, stress).map(|idx| st.lru[idx])
-    });
-    // SAFETY: as above, and an index that nobody visits has no other borrow.
+    let found = TIDS.with_data(|st| lru_victim_ptr(&st.lru, force, stress));
+    // SAFETY: an index that nobody visits has no other borrow.
     found.map(|p| f(unsafe { &mut *p }))
 }
 #[unsafe(no_mangle)]

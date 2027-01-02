@@ -41,7 +41,7 @@ use sift_f2_manifest::meta::edit::MetaEdit;
 const SIFT_SHM_SLOT_PRIVATE: u32 = 1 << 3;
 use crate::f2::storage::root::api::check_pg_st as check_pg;
 #[inline]
-const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
+pub(super) const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
     size_of::<SiftColMetaPageData>()
         + if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { size_of::<SiftOwnerRoot>() } else { 0 }
 }
