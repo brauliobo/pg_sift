@@ -89,7 +89,7 @@ fn text_qual_check<'a>(
     out: NodeOpt<'a>,
 ) -> Result<(bool, Option<PgRef<'a, sift_pg_sys::Node>>), SiftError> {
     let mut qbuf = [0u64; 16];
-    let dst = out.or_else(|| unsafe { PgRef::from_raw(qbuf.as_mut_ptr().cast()) });
+    let dst = out.or_else(|| super::opt_nodes!(qbuf.as_mut_ptr().cast())[0]);
     crate::plan::pb::misc::text_qual_of_rs(crate::plan::pb::expr_ref(clause), 1, dst)
 }
 pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
@@ -186,8 +186,7 @@ pub fn op_args(
     }
 }
 pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(a0.as_ptr())? });
-    Ok(relation_info.oid)
+    Ok(inspect::relation_info(super::live_node!(a0.as_ptr())).oid)
 }
 fn split_quals<'a>(
     node: NodeOpt<'a>,
@@ -307,20 +306,12 @@ pub fn filter_batch(
     out_mask: &mut [u64; SIFT_VEC_WORDS],
     n_raw: u16,
 ) -> Result<u16, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [
-            ctx.as_ptr(),
-            vx_ptr.as_ptr(),
-            cols.as_ptr().cast_mut().cast(),
-            in_mask.as_ptr().cast_mut().cast(),
-            out_mask.as_mut_ptr().cast()
-        ],
-        u[1] = [u64::from(n_raw)],
-        i = [10]
+    let [c, i, o] = super::opt_nodes!(
+        cols.as_ptr().cast_mut().cast(),
+        in_mask.as_ptr().cast_mut().cast(),
+        out_mask.as_mut_ptr().cast(),
     );
-    Ok(op_d(10, ap)?.action as u16)
+    Ok(super::star_plan_op(10, [ctx, vx_ptr, c, i, o], [u64::from(n_raw), 0], 10)?.action as u16)
 }
 pub fn node_has_param(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::has_any_param_impl(planner_node(&a0.as_ptr().cast()))?))
@@ -333,6 +324,6 @@ pub fn aggsplitquals_text(sq: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
 crate::plan::host::pg::pg_direct!(pub input_add_text(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> u64 => sift_agg_input_add_text(a0.as_ptr().cast(), a1.as_ptr().cast()) as u64);
 pub fn context_zero(cx: PgRef<'_, PgNode>) -> Result<PgRef<'_, PgNode>, SiftError> {
     let q = pg::context_zero(cx.as_ptr(), 128)?;
-    unsafe { sift_pg_base::pg::planner::live(q) }
+    Ok(super::live_node!(q))
 }
 crate::plan::host::pg::pg_direct!(pub vexpr_ctx_new(a0: *mut PgNode) -> *mut PgNode => sift_vexpr_ctx_new(a0.cast()).cast::<PgNode>());

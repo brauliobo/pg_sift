@@ -52,7 +52,7 @@ pub fn planner_settings(
         let ps_ok = |node| pg::parallel_safe(a0, node).map(|safe| safe != 0);
         let oex = output.and_then(|r| r.reltarget()).map_or(ptr::null_mut(), |t| t.exprs().as_ptr().cast());
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-        let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.as_ptr().cast()) });
+        let cd = u64::from(par_count_distinct(sp));
         let sp_ref = unsafe { &*sp.as_ptr().cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>() };
         let nk = sp_ref.keys.len();
         let ns = sp_ref.sets.len();
@@ -90,7 +90,7 @@ pub fn hyb_plan_hyb_scratch_ptrs(a3: NodeOpt<'_>, a4: u64, f: &mut [f64; 4]) -> 
 
     out[0] = {
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-        let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.as_ptr().cast()) }) != 0;
+        let cd = par_count_distinct(sp);
         let nw = i64::from(sift_agg_par_fit_workers(a4 as i32, false, cd));
         out[1] = if nw > 0 { u64::from(crate::plan::host::inlines::sift_agg_par_two_stage_cap(nw as u32)) } else { 0 };
         f[0] = if nw > 0 { sift_agg_par_participants(nw as i32) } else { 1.0 };
@@ -129,7 +129,7 @@ pub fn add_parallel_path(
     priv_ = pg::append(priv_, pk)?;
     priv_ = pg::append(priv_, l(2))?;
     priv_ = pg::append(priv_, l5)?;
-    let meth = unsafe { sift_ap_s1_cb(1) };
+    let meth = s1_cb_node(1).as_ptr();
     let mut gr = f[1];
     let cp = unsafe {
         use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -257,7 +257,7 @@ pub fn s1_cb(a0: u64, f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> {
         f[0] = plan.total_cost();
         let Some(scan) = typed::<pg_type::CustomScan>(node) else { return Ok((0, out[1], out[2])) };
         let m = scan.methods().cast_mut().cast::<sift_abi::PgNode>();
-        let (m1, m2) = unsafe { (sift_ap_s1_cb(2), sift_ap_s1_cb(3)) };
+        let (m1, m2) = (s1_cb_node(2).as_ptr(), s1_cb_node(3).as_ptr());
         u64::from(m == m1 || m == m2)
     };
     Ok((out[0], out[1], out[2]))
@@ -279,7 +279,7 @@ pub fn make_or_copy<'pg>(
         } else {
             (3, u64::from(field!(a1, Path, parallel_aware)), u64::from(field!(a1, Path, parallel_safe)))
         };
-        let meth = unsafe { sift_ap_s1_cb(method) };
+        let meth = s1_cb_node(method).as_ptr();
         set_fields!(cs, Plan, targetlist = list_ptr(ls.cast(), 1).cast(), qual = list_ptr(ls.cast(), 2).cast());
         set_fields!(
             cs,

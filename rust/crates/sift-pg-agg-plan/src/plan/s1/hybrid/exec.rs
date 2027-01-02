@@ -217,17 +217,9 @@ pub fn index_key_columns<'pg>(a2: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftErro
     star_node(2, ap)
 }
 pub fn scan_column_type(a0: HybShell<'_>, a2: u64) -> Result<u64, SiftError> {
-    let ap = operations::ApStarExec {
-        state: a0.node().as_ptr().cast(),
-        value: 8,
-        flags: 10,
-        count: 10,
-        kind: 10,
-        ..Default::default()
-    };
-    let hs = op_e(operations::star_exec, 4, ap)?.state;
+    let hs = hyb_op(a0, 10, 0, &[], &[8, 10, 10])?.state;
     let sa = pg::slot_info(hs.cast(), 0)?;
-    let tuple_attr = inspect::tuple_attr(unsafe { sift_pg_base::pg::planner::live(sa.desc)? }, a2 as i64 - 1);
+    let tuple_attr = inspect::tuple_attr(super::super::live_node!(sa.desc), a2 as i64 - 1);
     Ok(tuple_attr.ty)
 }
 pub fn fetch_visible(a0: HybShell<'_>, a1: u64) -> Result<(u64, u64), SiftError> {

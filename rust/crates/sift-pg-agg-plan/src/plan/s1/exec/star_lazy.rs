@@ -3,8 +3,7 @@ use super::*;
 use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::fields::{child, field, typed};
 use crate::plan::host::exec::leaf::lazy;
-use crate::plan::host::inlines::pack;
-use crate::plan::host::{operations, pg};
+use crate::plan::host::pg;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_type;
@@ -27,19 +26,13 @@ pub fn starlazy_shared_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), S
     ))
 }
 pub fn compare_sort_key(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr()], u[1] = [a1, a2, a3, a4, a5], i = [10]);
-    Ok(op_e(operations::star_exec, 3, ap)?.kind as u64)
+    Ok(star_exec_op(3, &[a0], &[a1, a2, a3, a4, a5], &[10])?.kind as u64)
 }
 pub fn fetch_row_version(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr()], i = [7]);
-    Ok(op_e(operations::star_exec, 3, ap)?.action)
+    Ok(star_exec_op(3, &[a0, a1], &[], &[7])?.action)
 }
 pub fn btree_strategy_function(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr()], u[1] = [a1, a2, a3], i = [3]);
-    Ok(op_e(operations::star_exec, 2, ap)?.action)
+    Ok(star_exec_op(2, &[a0], &[a1, a2, a3], &[3])?.action)
 }
 pub fn set_starlazy_spec_qual_nodes_fields(
     a0: NodeOpt<'_>,
@@ -122,9 +115,7 @@ pub fn planstate_plan_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), Si
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn outer_keeps_cubes(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr()], i = [3]);
-    Ok(op_e(operations::star_build, 6, ap)?.action)
+    Ok(star_build_op(6, &[a0], &[], &[3])?.action)
 }
 pub fn scan_rel_fields(scan: NodeOpt<'_>) -> (u32, u64) {
     let relid = typed::<pg_type::Scan>(child!(scan, PlanState, plan)).map_or(0, |v| v.scanrelid() as u64);

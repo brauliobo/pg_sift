@@ -6,9 +6,7 @@ use crate::hooks::{
 use crate::pg::NodeOpt;
 use crate::plan::fields::{Child, child, typed};
 use crate::plan::host::client::list_node;
-use crate::plan::host::inlines::pack;
 use crate::plan::host::{operations, pg};
-use core::ptr;
 use records::gen_agg;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -31,21 +29,62 @@ use crate::plan::order::osa::{
     osa_release_impl,
 };
 use crate::plan::star::exec::sift_star_dim_add;
-use core::ffi::{CStr, c_void};
+use core::ffi::CStr;
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
+fn star_build_op(sub: u64, ptrs: &[NodeOpt<'_>], u: &[u64], i: &[i64]) -> Result<operations::ApStarBuild, SiftError> {
+    let [aggregate, context, input] = core::array::from_fn(|n| ptrs.get(n).copied().flatten().as_ptr());
+    let [final_fn, combine_fn, serialize_fn] = core::array::from_fn(|n| u.get(n).copied().unwrap_or(0));
+    let [kind, index] = core::array::from_fn(|n| i.get(n).copied().unwrap_or(0));
+    op_e(
+        operations::star_build,
+        sub,
+        operations::ApStarBuild {
+            aggregate: aggregate.cast(),
+            context: context.cast(),
+            input: input.cast(),
+            final_fn,
+            combine_fn,
+            serialize_fn,
+            kind,
+            index,
+            ..Default::default()
+        },
+    )
+}
+pub(super) fn star_exec_op(
+    sub: u64,
+    ptrs: &[NodeOpt<'_>],
+    u: &[u64],
+    i: &[i64],
+) -> Result<operations::ApStarExec, SiftError> {
+    let [state, input, context, output] = core::array::from_fn(|n| ptrs.get(n).copied().flatten().as_ptr());
+    let [value, flags, count, size, limit] = core::array::from_fn(|n| u.get(n).copied().unwrap_or(0));
+    let [kind, index] = core::array::from_fn(|n| i.get(n).copied().unwrap_or(0));
+    op_e(
+        operations::star_exec,
+        sub,
+        operations::ApStarExec {
+            state: state.cast(),
+            input: input.cast(),
+            context: context.cast(),
+            output: output.cast(),
+            value,
+            flags,
+            count,
+            size,
+            limit,
+            kind,
+            index,
+            ..Default::default()
+        },
+    )
+}
 pub fn fake_agg_state(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    let value: Result<*mut PgNode, SiftError> = {
-        pack!(ap, p = [a0.as_ptr()], i = [1]);
-        Ok(op_e(operations::star_build, 6, ap)?.aggregate.cast())
-    };
-    Ok(value? as usize as u64)
+    Ok(star_build_op(6, &[a0], &[], &[1])?.aggregate as usize as u64)
 }
 pub fn sort_comparator(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u64, u64), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr()], u[1] = [a2]);
-    let r = op_e(operations::star_build, 4, ap)?;
+    let r = star_build_op(4, &[a0, a1], &[a2], &[])?;
     Ok((r.action, r.final_fn))
 }
 pub fn aggregate_transition_state(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
@@ -64,32 +103,15 @@ pub fn aggregate_properties(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), Sif
     Ok((sort, layout, ty, strict | (ex.action << 1) | (combine << 2) | (ex.final_fn << 3)))
 }
 pub fn grouping_set_count(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr()], u[1] = [(a1.as_ptr()) as usize as u64, 0, 0], i = [(-1_i64)]);
-    let r = op_e(operations::star_build, 5, ap)?;
-    Ok(r.action)
+    Ok(star_build_op(5, &[a0], &[a1.as_ptr() as usize as u64], &[-1])?.action)
 }
 pub fn grouping_set_info(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr()], u[1] = [(a1.as_ptr()) as usize as u64, a2, 0], i = [0]);
-    let r = op_e(operations::star_build, 5, ap)?;
-    Ok((r.action, (r.aggregate) as usize as u64, r.final_fn, r.combine_fn))
+    let r = star_build_op(5, &[a0], &[a1.as_ptr() as usize as u64, a2], &[0])?;
+    Ok((r.action, r.aggregate as usize as u64, r.final_fn, r.combine_fn))
 }
 pub fn next_set_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = operations::ApStarBuild::default();
-    let value: Result<*mut PgNode, SiftError> = {
-        pack!(ap, p = [a0.as_ptr()], u[1] = [(a1.as_ptr()) as usize as u64, a2, a3], i = [1]);
-        let r = op_e(operations::star_build, 5, ap)?;
-        if r.action != 0 {
-            out[1] = r.final_fn;
-            Ok(r.aggregate.cast())
-        } else {
-            Ok(ptr::null_mut())
-        }
-    };
-    out[0] = value? as usize as u64;
-    Ok((out[0], out[1]))
+    let r = star_build_op(5, &[a0], &[a1.as_ptr() as usize as u64, a2, a3], &[1])?;
+    Ok(if r.action != 0 { (r.aggregate as usize as u64, r.final_fn) } else { (0, 0) })
 }
 pub fn osa_hold(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { osa_hold_impl(&*a0.as_ptr().cast(), &*a1.as_ptr().cast())? };
@@ -97,9 +119,7 @@ pub fn osa_hold(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 fn build_step(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, u: [u64; 3], i: [i64; 2]) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()), u[1] = u, i = i);
-    Ok(op_e(operations::star_build, 1, ap)?.action)
+    Ok(star_build_op(1, &[a0, a1, super::ast::node_u64(a2)], &u, &i)?.action)
 }
 pub fn copy_transition_value(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
     build_step(a0, a1, a2, [a2, 0, 0], [0, 0])
@@ -129,9 +149,7 @@ pub fn call_combine(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64, a4: u64,
     Ok(())
 }
 pub fn begin_final_call(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u64, u64, u64), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()), u[1] = [0], i = [0]);
-    let r = op_e(operations::star_build, 2, ap)?;
+    let r = star_build_op(2, &[a0, a1, super::ast::node_u64(a2)], &[0], &[0])?;
     Ok((r.action, r.final_fn, r.combine_fn))
 }
 fn final_step(
@@ -141,42 +159,27 @@ fn final_step(
     value: u64,
     step: i64,
 ) -> Result<operations::ApStarBuild, SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [agg.as_ptr(), generic.as_ptr(), u2p(target)], u[1] = [value], i = [step]);
-    op_e(operations::star_build, 2, ap)
+    star_build_op(2, &[agg, generic, super::ast::node_u64(target)], &[value], &[step])
 }
 pub fn call_final(agg: NodeOpt<'_>, generic: NodeOpt<'_>, target: u64, count: u64) -> Result<(u64, u64), SiftError> {
     let result = final_step(agg, generic, target, count, 2)?;
     Ok((result.action, result.final_fn))
 }
 pub fn serialize_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), u2p(a3)], u[1] = [a2], i = [0]);
-    let r = op_e(operations::star_build, 3, ap)?;
-    r.aggregate;
-    r.action;
+    star_build_op(3, &[a0, a1, super::ast::node_u64(a3)], &[a2], &[0])?;
     Ok(())
 }
 pub fn deserialize_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(u64, u64), SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), u2p(a2)], u[1] = [a2], i = [1]);
-    let r = op_e(operations::star_build, 3, ap)?;
-    Ok((r.action, (r.aggregate) as usize as u64))
+    let r = star_build_op(3, &[a0, a1, super::ast::node_u64(a2)], &[a2], &[1])?;
+    Ok((r.action, r.aggregate as usize as u64))
 }
 pub fn osa_release(a0: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
     unsafe { osa_release_impl(&*a0.as_ptr().cast())? };
-    pack!(ap, p = [gen_agg(a0)?.head.cx], i = [5]);
-    op_e(operations::star_exec, 1, ap)?;
+    star_exec_op(1, &[super::opt_nodes!(gen_agg(a0)?.head.cx.cast())[0]], &[], &[5])?;
     Ok(())
 }
 pub fn open_generic_aggregate(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarBuild::default();
-    let value: Result<*mut PgNode, SiftError> = {
-        pack!(ap, p = [a0.as_ptr(), a1.as_ptr()], u[1] = [a2, a3]);
-        Ok(op_e(operations::star_build, 0, ap)?.aggregate.cast())
-    };
-    Ok(value? as usize as u64)
+    Ok(star_build_op(0, &[a0, a1], &[a2, a3], &[])?.aggregate as usize as u64)
 }
 pub fn set_direct_argument(a0: NodeOpt<'_>, index: usize, a2: u64, a3: u64) -> Result<(), SiftError> {
     gen_agg(a0)?.set_direct(index, a2, a3 != 0);
@@ -263,8 +266,7 @@ pub fn operator_info(operator: u32) -> Result<u64, SiftError> {
     Ok(ap.function)
 }
 fn scan_state(a0: NodeOpt<'_>, kind: i64) -> Result<operations::ApStarExec, SiftError> {
-    let args = operations::ApStarExec::default().ptrs((a0.as_ptr(),)).with_i(&[kind]);
-    op_e(operations::star_exec, 2, args)
+    star_exec_op(2, &[a0], &[], &[kind])
 }
 crate::plan::host::pg::pg_direct!(pub fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> () => sift_approx_fold_vec_row(a0.cast(), a1.cast(), crate::pg::node_ptr(a2).cast(), a3 as u16));
 pub fn osa_takes(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {

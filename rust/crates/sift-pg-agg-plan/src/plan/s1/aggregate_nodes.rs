@@ -63,7 +63,7 @@ pub fn copy_aggregate<'pg>(
     change: AggregateCopy<'pg>,
 ) -> Result<PgRef<'pg, PgNode>, SiftError> {
     memory.switch(|| {
-        let result: PgRef<'pg, PgNode> = unsafe { sift_pg_base::pg::planner::live(pg::ast_copy(node.as_ptr())?)? };
+        let result: PgRef<'pg, PgNode> = super::live_node!(pg::ast_copy(node.as_ptr())?);
         let copy = result.as_ptr();
         if change.function != 0 {
             set_fields!(copy, Aggref, aggfnoid = (u64::from(change.function)) as _);

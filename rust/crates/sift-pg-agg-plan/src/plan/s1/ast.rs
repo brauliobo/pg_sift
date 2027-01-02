@@ -108,7 +108,7 @@ pub fn ast_u2p(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64
     if !pg::resolve_column(a0.as_ptr(), a1.as_ptr(), true, a2.as_ptr())? {
         return Ok((0, 0));
     }
-    Ok((1, crate::plan::host::inlines::sift_agg_col_input_attno(unsafe { PgRef::from_raw(a2.as_ptr().cast()) }) as u64))
+    Ok((1, crate::plan::host::inlines::sift_agg_col_input_attno(super::opt_nodes!(a2.as_ptr().cast())[0]) as u64))
 }
 pub fn append_int<'pg>(
     memory: McxtRef<'pg>,
@@ -214,14 +214,8 @@ pub fn spec_column(
     attno: i32,
 ) -> Result<sift_pg_agg_abi::core_expr_str::CSiftAggCol, SiftError> {
     let mut col = sift_pg_agg_abi::core_expr_str::CSiftAggCol::default();
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [ptr::from_ref(spec).cast_mut().cast::<PgNode>(), ptr::from_mut(&mut col).cast::<PgNode>()],
-        u[1] = [u64::from(ty), typmod as u32 as u64],
-        i = [14, i64::from(attno)]
-    );
-    op_d(10, ap)?;
+    let [s, c] = super::opt_nodes!(ptr::from_ref(spec).cast_mut().cast(), ptr::from_mut(&mut col).cast());
+    super::star_plan_op_i(10, [s, c, None, None, None], [u64::from(ty), typmod as u32 as u64], [14, i64::from(attno)])?;
     Ok(col)
 }
 pub fn packed_bytes(a0: u64, a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {

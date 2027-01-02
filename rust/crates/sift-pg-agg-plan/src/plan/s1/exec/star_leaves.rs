@@ -2,7 +2,6 @@ use super::*;
 use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::fields::{Child, child, field, required, typed, write_fields};
 use crate::plan::host::exec::leaf::lazy;
-use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg, snapshot};
 use crate::plan::s1::{RelationKind, ScanRelation};
 use crate::plan::star::run::CSiftAggStarRun;
@@ -16,8 +15,7 @@ pub fn index_open(a0: u64) -> Result<(ScanRelation, bool), SiftError> {
     Ok((ix, op_e(operations::star_exec, 2, args)?.flags != 0))
 }
 pub fn relation_info(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let relation_info = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(a0.as_ptr())? });
-    Ok(relation_info.oid)
+    Ok(inspect::relation_info(super::super::live_node!(a0.as_ptr())).oid)
 }
 pub fn store_ops_for_oid(a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
     let ops = crate::hooks::store_ops_for_oid(a0 as u32, a1 != 0)?.cast::<PgNode>();
@@ -31,17 +29,15 @@ pub fn planstate_plan_fields(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(child!(child!(a0, PlanState, plan), Plan, qual).as_ptr() as u64)
 }
 pub fn bitmap_node_info(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr()], i = [1]);
-    let r = op_e(operations::star_exec, 2, ap)?;
-    Ok((r.action, (r.state) as usize as u64, r.value))
+    let r = star_exec_op(2, &[a0], &[], &[1])?;
+    Ok((r.action, r.state as usize as u64, r.value))
 }
 pub fn tuple_attr(
     input: &mut crate::plan::expr::lower::CSiftAggInput,
     a1: NodeOpt<'_>,
     i1: i64,
 ) -> Result<u64, SiftError> {
-    let tuple_attr = inspect::tuple_attr(unsafe { sift_pg_base::pg::planner::live(a1.as_ptr())? }, i1 - 1);
+    let tuple_attr = inspect::tuple_attr(super::super::live_node!(a1.as_ptr()), i1 - 1);
     let v = pg::make_var(1, i1, tuple_attr.ty, tuple_attr.typmod as i64, tuple_attr.collation, 0)?;
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_value(input, v.cast())) }.map(|v| v as u64)
 }
@@ -115,14 +111,7 @@ pub fn scope_probe_members(
     a5: NodeOpt<'_>,
     i1: i64,
 ) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a2.as_ptr(), a3.as_ptr(), a5.as_ptr()].map(|p| p.cast::<c_void>()),
-        u[1] = [a1, a4],
-        i = [4, i1]
-    );
-    Ok(op_e(operations::star_exec, 2, ap)?.action)
+    Ok(star_exec_op(2, &[a0, a2, a3, a5], &[a1, a4], &[4, i1])?.action)
 }
 fn star_run<'a>(node: NodeOpt<'a>) -> &'a CSiftAggStarRun {
     unsafe { &*node.as_ptr().cast::<CSiftAggStarRun>() }
@@ -151,16 +140,10 @@ pub fn first_row<'pg>(
     lazy::first_row(a0, a1)
 }
 pub fn scan_next_row(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr()], i = [13, 1]);
-    let r = op_e(operations::star_exec, 3, ap)?;
-    Ok(r.action)
+    Ok(star_exec_op(3, &[a0, a1], &[], &[13, 1])?.action)
 }
 pub fn scan_end(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a1.as_ptr()], i = [13, 2]);
-    let r = op_e(operations::star_exec, 3, ap)?;
-    r.state;
+    star_exec_op(3, &[a0, a1], &[], &[13, 2])?;
     Ok(())
 }
 pub fn aggstarrun_ps_fields(a0: NodeOpt<'_>, a1: u64) -> Result<(u64, u64), SiftError> {

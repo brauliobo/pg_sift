@@ -35,16 +35,28 @@ pub(super) fn star_plan_op(
     u: [u64; 2],
     kind: i64,
 ) -> Result<operations::ApStarPlan, SiftError> {
+    star_plan_op_i(sub, ptrs, u, [kind, 0])
+}
+#[cfg(feature = "host-pg")]
+pub(super) fn star_plan_op_i(
+    sub: u64,
+    ptrs: [crate::pg::NodeOpt<'_>; 5],
+    u: [u64; 2],
+    i: [i64; 2],
+) -> Result<operations::ApStarPlan, SiftError> {
     use sift_pg_base::pg::borrow::PgRefOpt;
-    let mut ap = operations::ApStarPlan::default();
-    ap.plan = ptrs[0].as_ptr().cast();
-    ap.input = ptrs[1].as_ptr().cast();
-    ap.expression = ptrs[2].as_ptr().cast();
-    ap.target = ptrs[3].as_ptr().cast();
-    ap.relation = ptrs[4].as_ptr().cast();
-    ap.value = u[0];
-    ap.flags = u[1];
-    ap.kind = kind;
+    let ap = operations::ApStarPlan {
+        plan: ptrs[0].as_ptr().cast(),
+        input: ptrs[1].as_ptr().cast(),
+        expression: ptrs[2].as_ptr().cast(),
+        target: ptrs[3].as_ptr().cast(),
+        relation: ptrs[4].as_ptr().cast(),
+        value: u[0],
+        flags: u[1],
+        kind: i[0],
+        attribute: i[1],
+        ..Default::default()
+    };
     op_d(sub, ap)
 }
 
@@ -70,6 +82,14 @@ enum RelationKind {
     Table,
     Any,
 }
+#[cfg(feature = "host-pg")]
+macro_rules! live_node {
+    ($ptr:expr) => {
+        unsafe { sift_pg_base::pg::planner::live($ptr)? }
+    };
+}
+#[cfg(feature = "host-pg")]
+pub(super) use live_node;
 #[cfg(feature = "host-pg")]
 macro_rules! switch_live {
     ($memory:expr, $body:expr) => {{

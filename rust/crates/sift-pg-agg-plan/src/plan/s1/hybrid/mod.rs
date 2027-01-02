@@ -22,7 +22,6 @@ use crate::plan::par::coord::sift_agg_par_count_distinct;
 use crate::plan::pb::exports::card::sift_agg_index_prune;
 use crate::plan::pb::exports::sift_hybrid_par_can_parallel;
 use crate::plan::rewrites::path_build::sift_agg_add_path;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -30,6 +29,12 @@ use sift_pg_agg_abi::externs::{create_gather_path, sift_vis_nblocks};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
+fn s1_cb_node(id: u32) -> NodeOpt<'static> {
+    super::opt_nodes!(unsafe { sift_ap_s1_cb(id) })[0]
+}
+fn par_count_distinct(sp: NodeOpt<'_>) -> bool {
+    unsafe { sift_agg_par_count_distinct(sp.as_ptr().cast()) != 0 }
+}
 pub fn hyb_scratch_ptrs<'pg>(sc: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 5], SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p[3] = [sc.as_ptr()], i = [9]);
@@ -199,7 +204,7 @@ pub fn add_scan_path(
     } else {
         ptr::null_mut()
     };
-    let meth = unsafe { sift_ap_s1_cb(0) };
+    let meth = s1_cb_node(0).as_ptr();
     let candidate = unsafe {
         use sift_pg_base::pg::borrow::{PgListRef, PgRef};
         crate::plan::rewrites::path_build::make_path_impl(
@@ -219,7 +224,7 @@ pub fn add_scan_path(
     if (sub & 4) != 0 {
         crate::plan::pb::misc::hybrid_par_add_partial_rs(
             &mut lists,
-            unsafe { PgRef::from_raw(a3.as_ptr().cast()) },
+            super::opt_nodes!(a3.as_ptr().cast())[0],
             candidate.path(),
             f[1],
             candidate.path().rows(),
@@ -235,13 +240,7 @@ pub fn compile_grouped_aggregate<'pg>(
     a4: NodeOpt<'_>,
     sub: i64,
 ) -> Result<(u64, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(
-        ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), a3.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
-        i = [6, sub]
-    );
-    let r = op_d(11, ap)?;
+    let r = super::star_plan_op_i(11, [a0, a1, a2, a3, a4], [0, 0], [6, sub])?;
     let [p, i] = super::opt_nodes!(r.plan.cast(), r.input.cast());
     Ok((r.action, p, i))
 }
@@ -249,18 +248,14 @@ pub fn index_column_facts(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64) -> Result<
     Ok(super::star_plan_op(11, [a0, super::ast::node_u64(a1), None, None, None], [a2, a3], 3)?.action)
 }
 pub fn integer_operator_strategy(a2: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, u[1] = [a2], i = [3, 3]);
-    Ok(op_d(11, ap)?.action)
+    Ok(super::star_plan_op_i(11, [None; 5], [a2, 0], [3, 3])?.action)
 }
 pub fn operator_strategy(a0: NodeOpt<'_>, a2: u64, a3: u64) -> Result<u64, SiftError> {
     let opf = crate::plan::host::client::arr_rw(a0.as_ptr(), 4, a3, false, 0);
     pg::operator_strategy(a2, opf)
 }
 pub fn numeric_const_fits(a1: NodeOpt<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p[1] = [a1.as_ptr(), a2.as_ptr()], u[2] = [a3], i = [3, 2]);
-    Ok(op_d(11, ap)?.action)
+    Ok(super::star_plan_op_i(11, [None, a1, a2, None, None], [0, a3], [3, 2])?.action)
 }
 pub fn widen(a2: NodeOpt<'_>) -> Result<u64, SiftError> {
     let ct = field!(a2, Const, consttype) as u64;
@@ -342,8 +337,7 @@ pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(a2)?))
 }
 pub fn search_key_first(root: NodeOpt<'_>, rel: NodeOpt<'_>, rows: f64) -> Result<bool, SiftError> {
-    // SAFETY: the planner keeps its state and the relation.
-    let (root, rel) =
-        unsafe { (PgRef::from_raw(root.as_ptr().cast()), sift_pg_base::pg::planner::live(rel.as_ptr())?) };
-    Ok(sift_agg_search_key_first(root, rel, rows).map(u64::from)? != 0)
+    Ok(sift_agg_search_key_first(super::opt_nodes!(root.as_ptr().cast())[0], super::live_node!(rel.as_ptr()), rows)
+        .map(u64::from)?
+        != 0)
 }
