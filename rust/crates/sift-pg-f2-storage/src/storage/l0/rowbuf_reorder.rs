@@ -7,7 +7,7 @@ use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart};
 impl<T: Copy> RowArray<'_, T> {
-    unsafe fn reorder(self, n: usize, copy: impl FnOnce(&[T], &mut [T])) {
+    fn reorder(self, n: usize, copy: impl FnOnce(&[T], &mut [T])) {
         unsafe {
             let dst = sift_pg_base::pg::entry::run(core::ptr::null_mut(), || {
                 Ok(sift_pg_base::pg::mem::alloc_typed_in::<T>(
@@ -26,19 +26,19 @@ impl<T: Copy> RowArray<'_, T> {
     }
     fn gather(self, starts: &[u32], counts: &[u32]) {
         let n = self.room;
-        unsafe { self.reorder(n, |src, dst| gather_elem_spans(src, starts, counts, dst)) }
+        self.reorder(n, |src, dst| gather_elem_spans(src, starts, counts, dst))
     }
     fn permute(self, perm: &[c_int]) {
-        unsafe { self.reorder(perm.len(), |src, dst| apply_perm_copy(src, perm, dst)) }
+        self.reorder(perm.len(), |src, dst| apply_perm_copy(src, perm, dst))
     }
 }
-unsafe fn shift<T: Copy>(array: Option<core::ptr::NonNull<T>>, src: usize, dst: usize, count: usize) {
+fn shift<T: Copy>(array: Option<core::ptr::NonNull<T>>, src: usize, dst: usize, count: usize) {
     if let Some(p) = array {
         unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>().as_ptr(), src + count) }.copy_within(src.., dst);
     }
 }
 #[inline]
-unsafe fn move_column(rb: &RowBufArrays, c: usize, src: usize, dst: usize, count: usize) {
+fn move_column(rb: &RowBufArrays, c: usize, src: usize, dst: usize, count: usize) {
     let n = rb.ncols as usize;
     unsafe {
         shift(core::ptr::NonNull::new(raw_slice(rb.isnull, n)[c]), src, dst, count);

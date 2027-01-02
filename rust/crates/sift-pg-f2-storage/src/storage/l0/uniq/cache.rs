@@ -76,12 +76,11 @@ pub(crate) fn sift_uniq_filters_forget(locator: &CRelFileLocator) {
 }
 
 fn make<'a, K: FilterKind>() -> Result<&'a mut Stored<K::In<'a>>, SiftError> {
-    // SAFETY: the name is static, and the function sets the context or returns an error.
-    let memory = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        (crate::host::bindings().crt.sift_rs_r3_cache_create_context)(K::name().as_ptr(), out, err)
-    })?;
-    // SAFETY: the context is new, and the filter in it is reached only through its entry.
+    // SAFETY: the name is static, the context is new, and the filter in it is reached only through its entry.
     unsafe {
+        let memory = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
+            (crate::host::bindings().crt.sift_rs_r3_cache_create_context)(K::name().as_ptr(), out, err)
+        })?;
         let memory = FilterMemory(memory);
         let inside = McxtRef::from_raw(memory.0);
         let filter = K::new(inside)?;
@@ -154,11 +153,9 @@ impl<K: FilterKind> CachedFilter<K> {
     /// Starts again with an empty filter.
     pub(super) fn renew(&mut self) -> Result<(), SiftError> {
         let fresh = ptr::from_mut(make::<K>()?).cast();
-        // SAFETY: as above, and nothing borrows the old filter.
-        unsafe {
-            let old = core::mem::replace(&mut self.0.as_mut().filter, fresh);
-            drop(old.cast::<FilterMemory>().read());
-        }
+        let old = core::mem::replace(&mut self.entry_mut().filter, fresh);
+        // SAFETY: nothing borrows the old filter.
+        unsafe { drop(old.cast::<FilterMemory>().read()) };
         Ok(())
     }
 
@@ -172,9 +169,15 @@ impl<K: FilterKind> CachedFilter<K> {
     }
 }
 
+impl<K> CachedFilter<K> {
+    fn entry_mut(&mut self) -> &mut FilterEntry {
+        // SAFETY: the entry lives and is exclusively borrowed while in use.
+        unsafe { self.0.as_mut() }
+    }
+}
+
 impl<K> Drop for CachedFilter<K> {
     fn drop(&mut self) {
-        // SAFETY: as in `used`.
-        unsafe { self.0.as_mut() }.in_use = false;
+        self.entry_mut().in_use = false;
     }
 }

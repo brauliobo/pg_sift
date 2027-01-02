@@ -32,8 +32,11 @@ pub fn sift_stage_peek(rel: &HostRel) -> Option<&CTxnStage> {
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut HostRel) -> u64 {
     unsafe { sift_stage_peek(&*rel).map_or(0, |st| st.rows.len() as u64) }
 }
+pub fn stage_has_pending(rel: &HostRel) -> bool {
+    sift_stage_peek(rel).is_some_and(stage_holds)
+}
 pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut HostRel) -> bool {
-    unsafe { sift_stage_peek(&*rel).is_some_and(|st| stage_holds(st)) }
+    unsafe { stage_has_pending(&*rel) }
 }
 /// Writes what all stages hold back, before the transaction ends.
 fn write_all_at_end() -> Result<(), SiftError> {
@@ -55,60 +58,54 @@ fn on_xact_event(event: c_int) -> Result<(), SiftError> {
     match event {
         XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE => {
             push_transaction_snapshot()?;
-            // SAFETY: the transaction still runs.
-            let written = { write_all_at_end() };
+            let written = write_all_at_end();
             return pop_snapshot().and(written);
         }
         XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT => {
-            for stage in stages() {
-                let st = stage.as_ptr();
-                // SAFETY: the stage lives until its context goes, after this call.
-                unsafe {
-                    if (*st).rows.parts().iter().any(|part| has_wide(&part.rows)) {
-                        sift_fsm_note_orphans(&(*st).locator);
-                    }
+            for_each_stage(|st| {
+                if st.rows.parts().iter().any(|part| has_wide(&part.rows)) {
+                    sift_fsm_note_orphans(&st.locator);
                 }
-            }
+                Ok(())
+            })?;
         }
         XACT_EVENT_COMMIT | XACT_EVENT_PREPARE | XACT_EVENT_PARALLEL_COMMIT => {}
         _ => return Ok(()),
     }
-    // SAFETY: as above.
-    stages().into_iter().for_each(|mut st| unsafe { host_mem_set(st.as_mut(), 0) });
+    let _ = for_each_stage(|st| {
+        host_mem_set(st, 0);
+        Ok(())
+    });
     STAGES.with_data(|s| s.clear());
     updates::reset_pool();
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
 fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
-    // SAFETY: the stages live until the end of the transaction.
-    unsafe {
-        for stage in stages() {
-            let st = stage.as_ptr();
-            if (*st).sub_max >= sub {
-                note_sub_scan();
-                let staged = &mut (*st).rows;
-                staged.settle()?;
-                if !is_commit && staged.parts().iter().any(|part| has_wide_of(&part.rows, sub)) {
-                    sift_fsm_note_orphans(&(*st).locator);
-                }
-                staged.end_sub(sub, is_commit.then_some(parent))?;
-                let heir = is_commit.then_some(parent);
-                sift_stage_updates_end_sub(&mut (*st).updates, sub, heir);
-                (*st).dels.end_sub(sub, heir)?;
-                (*st).sub_max = parent;
+    for_each_stage(|st| {
+        if st.sub_max >= sub {
+            note_sub_scan();
+            let staged = &mut st.rows;
+            staged.settle()?;
+            if !is_commit && staged.parts().iter().any(|part| has_wide_of(&part.rows, sub)) {
+                sift_fsm_note_orphans(&st.locator);
             }
-            sift_cdi_cache_staged_changed(&mut *st);
-            if !is_commit {
-                sift_cdi_cache_sub_aborted();
-            }
-            if !(*st).host_stage.is_null() {
-                let event = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };
-                sift_r3_stg_host_event_try(None, &mut *st, event, sub, parent)?;
-            }
+            let heir = is_commit.then_some(parent);
+            staged.end_sub(sub, heir)?;
+            sift_stage_updates_end_sub(&mut st.updates, sub, heir);
+            st.dels.end_sub(sub, heir)?;
+            st.sub_max = parent;
+        }
+        note_staged_changed(st);
+        if !is_commit {
+            sift_cdi_cache_sub_aborted();
+        }
+        if !st.host_stage.is_null() {
+            let event = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };
+            sift_r3_stg_host_event_try(None, st, event, sub, parent)?;
         }
         Ok(())
-    }
+    })
 }
 unsafe extern "C" fn stages_at_xact(event: c_int, _: *mut c_void) {
     pg_call_res(None, || on_xact_event(event))

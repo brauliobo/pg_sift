@@ -51,12 +51,15 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
     ctx: *mut c_void,
 ) {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        SlabWalk::new(unsafe { &*rel }, part_id as u32, anchor).try_for_each(|page| {
-            let page = page?;
-            unsafe { pg_try_call(|| visit(ctx, page.blk, page.bytes().as_ptr().cast())) }
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            SlabWalk::new(rel, part_id as u32, anchor).try_for_each(|page| {
+                let page = page?;
+                pg_try_call(|| visit(ctx, page.blk, page.bytes().as_ptr().cast()))
+            })
         })
-    })
+    }
 }
 pub fn sift_l0_lock_range(
     rel: &sift_abi::HostRel,

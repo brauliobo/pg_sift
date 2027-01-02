@@ -13,14 +13,13 @@ use crate::abi::sift_types::CSiftCell;
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::manifest::mf::rt_tail::widen_l0_bounds;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{lock_range, route};
 use crate::f2::storage::l0::ops::pg::heads::{part_of_key, part_tail};
 use crate::f2::storage::l0::ops::pg::l0::{after_slab_flush, note_slab_flush, pace_pay, slab_flush_prepare};
 use crate::f2::storage::l0::ops::pg::l0_hot_flush::flush_dir;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
-use crate::f2::storage::l0::ops::slab::{read_slab, slab_publish};
+use crate::f2::storage::l0::ops::slab::slab_publish;
 use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
@@ -39,7 +38,7 @@ pub fn sift_l0_bounds_empty_known(spec: &CSiftPartSpec) -> CL0Bounds {
     let mut b = CL0Bounds::ZERO;
     if spec.nsort > 0 {
         b.flags |= SIFT_L0B_HAS_KEYS;
-        b.key_sig = unsafe { sift_f2_spec_key_sig(spec) };
+        b.key_sig = crate::storage::l0::ops::spec_key_sig(spec);
     }
     let tc = spec.time_cols;
     for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
@@ -99,13 +98,18 @@ pub(crate) fn flush_cold(
     head: u32,
     started: Option<u64>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: the relation is open and `spec` that of its parts.
-    unsafe {
-        let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current().as_ref(), c"sift l0 slab flush")?;
-        let mut rows = new_rows(spec)?;
-        let read = read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))?;
-        slab_publish(rel, part_id, key_lo, spec, &mut rows, read.gone, &read.pages, started)
-    }
+    let _scratch = ScratchTopCx::enter_current(c"sift l0 slab flush")?;
+    let mut rows = new_rows(spec)?;
+    let read = crate::storage::l0::ops::slab::read_slab_inner(
+        rel,
+        part_id,
+        head,
+        spec,
+        None,
+        &Pick::default(),
+        Some(&mut rows),
+    )?;
+    slab_publish(rel, part_id, key_lo, spec, &mut rows, read.gone, &read.pages, started)
 }
 
 /// The partition that has the key, held against changes and other flushes, with the block of its slab. `None` when it

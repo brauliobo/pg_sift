@@ -149,6 +149,18 @@ fn stages() -> Vec<NonNull<CTxnStage>> {
     STAGES.with_data(|s| s.clone())
 }
 
+fn for_each_stage(mut f: impl FnMut(&mut CTxnStage) -> Result<(), SiftError>) -> Result<(), SiftError> {
+    for mut stage in stages() {
+        // SAFETY: stages live until the end of the transaction and are only accessed on the backend thread.
+        f(unsafe { stage.as_mut() })?;
+    }
+    Ok(())
+}
+
+fn note_staged_changed(st: &mut CTxnStage) {
+    unsafe { sift_cdi_cache_staged_changed(st) };
+}
+
 fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     {
         if !st.rows.is_empty() {

@@ -80,16 +80,12 @@ pub fn sift_r3_stage_flush_with_deletes(rel: &HostRel) -> Result<(), SiftError> 
     }
 }
 pub fn sift_r3_stage_flush_all() -> Result<(), SiftError> {
-    unsafe {
-        for mut stage in stages() {
-            let st = stage.as_mut();
-            let Some(rel) = open_stage_rel(st)? else {
-                continue;
-            };
-            let done = flush_rows_and_deletes_impl(&rel, st, false, true);
-            rel.keep_lock();
-            done?;
-        }
-        Ok(())
-    }
+    for_each_stage(|st| {
+        let Some(rel) = open_stage_rel(st)? else {
+            return Ok(());
+        };
+        let done = flush_rows_and_deletes_impl(&rel, st, false, true);
+        rel.keep_lock();
+        done
+    })
 }

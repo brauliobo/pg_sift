@@ -117,7 +117,7 @@ pub fn sift_dv_stream_len(rel: &sift_abi::HostRel, dv_blk: u32) -> u32 {
 pub extern "C" fn sift_dv_part_ndead(rel: &sift_abi::HostRel, d: &CPartDesc) -> u64 {
     pg_call_res(Some(rel), || {
         let mut n = 0u64;
-        sift_r3_dv_part_ndead(rel, unsafe { &*ptr::from_ref(d).cast() }, &mut n)?;
+        sift_r3_dv_part_ndead(rel, super::part_desc_ref(d), &mut n)?;
         Ok(n)
     })
 }
@@ -143,7 +143,8 @@ pub fn sift_dv_consolidate(rel: &sift_abi::HostRel, part_id: u64, key_lo: &sift_
 pub extern "C" fn sift_dvd_serialize(dv: &CDv, ops: &CDvOps, len: &mut u32) -> *mut c_char {
     pg_call_res(None, || {
         let bytes = super::write::serialize_dv(dv, &[], ops)?;
-        *len = bytes.len() as u32;
-        Ok(unsafe { bytes.leak() }.as_mut_ptr().cast())
+        let stream = super::CDvStream::from_bytes(0, bytes);
+        *len = stream.len;
+        Ok(stream.bytes)
     })
 }

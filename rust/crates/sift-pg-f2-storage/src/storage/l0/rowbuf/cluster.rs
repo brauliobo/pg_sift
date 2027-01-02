@@ -83,7 +83,7 @@ impl<'a> RowBufView<'a> {
                 ColSlice::Str(nu, rb.texts(c))
             });
         }
-        Self { cols, sort_cols: unsafe { opt_slice(spec.sort_cols, spec.nsort as usize) }, tids: rb.tids() }
+        Self { cols, sort_cols: crate::storage::l0::spec_sort_cols(spec), tids: rb.tids() }
     }
 }
 
@@ -161,16 +161,13 @@ fn sample_ndv(rb: &CRowBuf, c: usize) -> c_int {
 }
 
 fn clusterable(rb: &CRowBuf, spec: &CSiftPartSpec, c: usize) -> bool {
-    unsafe {
-        if rb.group_of(c).is_some()
-            || rb.is_group(c)
-            || (!spec.hints.is_null()
-                && (opt_slice(spec.hints, rb.columns())[c] & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
-        {
-            return false;
-        }
-        !opt_slice(spec.sort_cols, spec.nsort as usize).iter().any(|&col| usize::from(col) == c)
+    if rb.group_of(c).is_some()
+        || rb.is_group(c)
+        || crate::storage::l0::spec_hints(spec).get(c).is_some_and(|&h| (h & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
+    {
+        return false;
     }
+    !crate::storage::l0::spec_sort_cols(spec).iter().any(|&col| usize::from(col) == c)
 }
 
 pub(super) fn low_cardinality_cols(

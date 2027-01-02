@@ -6,7 +6,6 @@ use crate::f2::storage::l0::ops::stage::stage_exports::{
 use crate::manifest::pg_io::pg_call_res;
 use core::ffi::c_int;
 use core::ptr;
-use sift_pg_base::pg::McxtOps;
 pub extern "C" fn sift_stage_get(
     rel: &sift_abi::HostRel,
     spec: &sift_pg_base::abi::CSiftPartSpec,
@@ -36,14 +35,20 @@ pub unsafe extern "C" fn sift_stage_dead(
     snap: *mut sift_abi::HostSnap,
     n: *mut c_int,
 ) -> *mut u64 {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
-        let dead = sift_r3_stage_dead(&*rel, snap.as_ref(), sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()))?;
-        *n = dead.len() as c_int;
-        Ok(if dead.is_empty() { ptr::null_mut() } else { dead.into_slice()?.into_raw().cast() })
-    })
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || {
+            let dead = sift_r3_stage_dead(rel, snap.as_ref(), crate::storage::l0::current_mcxt())?;
+            *n = dead.len() as c_int;
+            Ok(if dead.is_empty() { ptr::null_mut() } else { dead.into_slice()?.into_raw().cast() })
+        })
+    }
 }
 pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
-    pg_call_res(unsafe { rel.as_ref() }, || sift_r3_stage_flush(unsafe { &*rel }))
+    unsafe {
+        let rel = &*rel;
+        pg_call_res(Some(rel), || sift_r3_stage_flush(rel))
+    }
 }
 pub unsafe fn sift_stage_flush_all() {
     pg_call_res(None, sift_r3_stage_flush_all)

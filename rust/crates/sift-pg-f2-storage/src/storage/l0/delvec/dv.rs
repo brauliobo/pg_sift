@@ -1,13 +1,14 @@
 use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::common::{corrupt_err, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
+use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::dv_delta::{dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl};
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_gran_free;
 use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvMark, CDvXmaxEntry, CXidCacheBuf, CXidHorizonCacheBuf,
     INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK,
-    SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_horizon_open, fxid_follows,
-    fxid_is_valid, payload_bytes, read_dv_page, sift_r3_dv_horizon_status_try, sift_r3_dv_xid_fxid_at,
-    sift_r3_dvd_deserialize, xid_is_normal, xid_is_valid,
+    SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_header_ref, dv_horizon_open,
+    fxid_follows, fxid_is_valid, gran_rows, gran_rows_xmaxs_mut, gran_xmaxs, payload_bytes, read_dv_header,
+    read_dv_page, sift_r3_dv_horizon_status_try, sift_r3_dv_xid_fxid_at, sift_r3_dvd_deserialize, vis_deleted_cached,
+    xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_int};
@@ -52,14 +53,14 @@ impl<'a> CDvImage<'a> {
         self.slots
     }
     pub(crate) fn header(&self) -> &CDvHeaderData {
-        unsafe { &*self.bytes().as_ptr().cast() }
+        dv_header_ref(self.bytes())
     }
     pub(crate) fn dead(&self, granule: u32, row: u16) -> bool {
         let slots = self.slots();
         let Ok(idx) = slots.binary_search_by_key(&granule, ImageGran::id) else { return false };
         match &slots[idx] {
             ImageGran::Base(entry) => raw_dead(entry, self.bytes(), row),
-            ImageGran::Patch(g) => unsafe { raw_slice(g.rows, g.ndead as usize) }.binary_search(&row).is_ok(),
+            ImageGran::Patch(g) => gran_rows(g).binary_search(&row).is_ok(),
         }
     }
 }
@@ -67,10 +68,9 @@ pub(super) use crate::f2::storage::l0::del::pend::alloc_huge;
 pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
     let mut lo = 0u64;
     let mut hi = 0u64;
-    for r in 0..g.ndead as usize {
-        let xm = unsafe { (*g.xmax.add(r)).xmax };
-        if xid_is_valid(xm) {
-            let f = sift_r3_dv_xid_fxid_at(next, xm);
+    for x in gran_xmaxs(g) {
+        if xid_is_valid(x.xmax) {
+            let f = sift_r3_dv_xid_fxid_at(next, x.xmax);
             lo = fxid_older(lo, f);
             if !fxid_is_valid(hi) || fxid_follows(f, hi) {
                 hi = f;
@@ -84,13 +84,8 @@ pub(super) fn merge_rows(g: &mut CDvGran, base: Option<&CDvGran>, m: &[Tup]) -> 
     let cap = (bnd + m.len()).max(1);
     g.rows = { scope_alloc(cap * 2, false)?.leak().as_mut_ptr() }.cast();
     g.xmax = { scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }.cast();
-    let (br, bx_raw, out_r, out_x_raw) = unsafe {
-        let (br, bx) = match base {
-            Some(b) => (raw_slice(b.rows, bnd), raw_slice(b.xmax, bnd)),
-            None => (&[][..], &[][..]),
-        };
-        (br, bx, raw_slice_mut(g.rows, cap), raw_slice_mut(g.xmax, cap))
-    };
+    let (br, bx_raw) = base.map_or((&[][..], &[][..]), |b| (gran_rows(b), gran_xmaxs(b)));
+    let (out_r, out_x_raw) = gran_rows_xmaxs_mut(g, cap);
     let bx: Vec<(u32, u32)> = bx_raw.iter().map(|e| (e.xmax, e.cmax)).collect();
     let mr: Vec<u16> = m.iter().map(|t| t.row).collect();
     let mx: Vec<(u32, u32)> = m.iter().map(|t| (t.x.xmax, t.x.cmax)).collect();
@@ -137,8 +132,7 @@ pub(super) fn dv_row_seen(g: &CDvGran, i: usize, snap: Option<&sift_abi::HostSna
     if snap.is_none() || g.xmax.is_null() {
         return true;
     }
-    let x = unsafe { *g.xmax.add(i) };
-    unsafe { crate::storage::part::vis::sift_vis_deleted_cached(core::ptr::from_mut(xc).cast(), x.xmax, x.cmax) }
+    vis_deleted_cached(xc, gran_xmaxs(g)[i])
 }
 pub(crate) fn read_stream_impl(rel: &HostRel, desc: &CSiftPartDesc) -> Result<crate::host::HostBytes, SiftError> {
     let (dv_blk, dv_nblocks, dv_gen) = (desc.dv_blk, desc.dv_nblocks, desc.dv_gen);
@@ -149,8 +143,7 @@ pub(crate) fn read_stream_impl(rel: &HostRel, desc: &CSiftPartDesc) -> Result<cr
     if (used as usize) < hsz {
         return Err(corrupt_err(format!("The deletion vector at block {dv_blk} is shorter than its header.")));
     }
-    let mut h = CDvHeaderData::default();
-    unsafe { sift_pg_base::guard::copy_opt(page0.as_ptr(), (&raw mut h).cast(), hsz) };
+    let h = read_dv_header(&page0);
     if d_ngran != 0 && h.ngranules != d_ngran {
         return Err(corrupt_err(format!(
             "The deletion vector at block {dv_blk} covers {} granules, its part has {d_ngran}.",
@@ -190,8 +183,7 @@ pub(crate) fn read_stream_impl(rel: &HostRel, desc: &CSiftPartDesc) -> Result<cr
                 from += SIFT_PAGE_PAYLOAD as u64;
             }
         }
-        let mut sh = CDvHeaderData::default();
-        unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), (&raw mut sh).cast(), hsz) };
+        let sh = read_dv_header(&bytes);
         if sh.ngranules != ngranules {
             return Err(corrupt_err(format!(
                 "The deletion vector at block {dv_blk} covers {} granules in its stream, {ngranules} in its header.",
@@ -223,25 +215,24 @@ pub(crate) fn read_stream_impl(rel: &HostRel, desc: &CSiftPartDesc) -> Result<cr
     Ok(bytes)
 }
 pub(super) fn gran_unabort(g: &mut CDvGran, hc: &mut CXidHorizonCacheBuf) -> Result<bool, SiftError> {
-    unsafe {
-        let mut k = 0usize;
-        for r in 0..g.ndead as usize {
-            let xm = (*g.xmax.add(r)).xmax;
-            if xid_is_normal(xm) && sift_r3_dv_horizon_status_try(hc, xm) == SIFT_H_ABORTED {
-                continue;
-            }
-            *g.rows.add(k) = *g.rows.add(r);
-            *g.xmax.add(k) = *g.xmax.add(r);
-            k += 1;
+    let nd = g.ndead.max(0) as usize;
+    let (rows, xmaxs) = gran_rows_xmaxs_mut(g, nd);
+    let mut k = 0usize;
+    for r in 0..nd {
+        let xm = xmaxs[r].xmax;
+        if xid_is_normal(xm) && sift_r3_dv_horizon_status_try(hc, xm) == SIFT_H_ABORTED {
+            continue;
         }
-        if k == g.ndead as usize {
-            return Ok(false);
-        }
-        g.ndead = k as i32;
-        let (_, hi) = xmax_bounds(g, hc.next_fxid());
-        g.xid_max = hi;
-        Ok(true)
+        rows[k] = rows[r];
+        xmaxs[k] = xmaxs[r];
+        k += 1;
     }
+    if k == nd {
+        return Ok(false);
+    }
+    g.ndead = k as i32;
+    g.xid_max = xmax_bounds(g, hc.next_fxid()).1;
+    Ok(true)
 }
 /// A walk over a part's deletion vector, granule by granule. The stream and the tail are chunks of the memory context
 /// the walk began in, freed with the walk.
@@ -320,8 +311,7 @@ impl<'r> DvWalk<'r> {
     }
 
     fn header(&self) -> &CDvHeaderData {
-        // SAFETY: a stream that was read is at least a header long.
-        unsafe { &*self.stream().as_ptr().cast() }
+        dv_header_ref(self.stream())
     }
 
     fn entries(&self) -> Result<&[CDvGranuleEntry], SiftError> {

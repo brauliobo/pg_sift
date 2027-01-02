@@ -156,62 +156,62 @@ fn note_deleters(b: &mut CDvBuilder<'_>, ent_idx: usize, deleters: impl Iterator
         Ok(())
     }
 }
-pub(super) fn dvb_gran_impl(b: &mut CDvBuilder<'_>, g: &CDvGran) -> Result<(), SiftError> {
-    unsafe {
-        let kind = kind_of(g);
-        let entries = sift_pg_base::guard::opt_slice(g.xmax, g.ndead.max(0) as usize);
-        let mut uniq = [CDvXmaxEntry::default(); SIFT_DVG_RLE_MAX_UNIQ + 2];
-        let (form, nuniq) = form_of(entries, &mut uniq);
-        let idx = ent_take(b, g.granule_id, kind, g.ndead as u16)?;
-        let nd = g.ndead as usize;
-        if kind == SIFT_DV_ARRAY16 {
-            let off = pay_take(b, maxalign(nd * 2))? as usize;
-            b.ent[idx].payload_off = off as u32;
-            if nd > 0 {
-                sift_pg_base::guard::copy_opt(g.rows.cast::<u8>(), b.pay.as_mut_ptr().add(off), nd * 2);
-            }
-        } else if kind == SIFT_DV_BITMAP {
-            let off = pay_take(b, SIFT_DV_BITMAP_BYTES)? as usize;
-            b.ent[idx].payload_off = off as u32;
-            for &row in sift_pg_base::guard::opt_slice(g.rows, nd) {
-                let row = usize::from(row);
-                b.pay[off + (row >> 3)] |= 1u8 << (row & 7);
-            }
-        }
-        if form == XmaxForm::None {
-            return Ok(());
-        }
-        let xbytes = xmax_bytes(form, nd, nuniq);
-        let xoff = pay_take(b, xbytes)? as usize;
-        b.ent[idx].xmax_off = xoff as u32;
-        match form {
-            XmaxForm::Single => {
-                sift_pg_base::guard::copy_opt(entries.as_ptr().cast::<u8>(), b.pay.as_mut_ptr().add(xoff), 8);
-                b.ent[idx].kind |= SIFT_DVG_SINGLE_XMAX;
-            }
-            XmaxForm::Rows => {
-                if nd > 0 {
-                    sift_pg_base::guard::copy_opt(entries.as_ptr().cast::<u8>(), b.pay.as_mut_ptr().add(xoff), nd * 8);
-                }
-            }
-            XmaxForm::Rle => {
-                let n16 = nuniq as u16;
-                b.pay[xoff..xoff + 2].copy_from_slice(&n16.to_ne_bytes());
-                sift_pg_base::guard::copy_opt(uniq.as_ptr().cast::<u8>(), b.pay.as_mut_ptr().add(xoff + 4), nuniq * 8);
-                let idx_base = xoff + 4 + nuniq * 8;
-                for (r, &xr) in entries.iter().enumerate() {
-                    let mut k = 0;
-                    while uniq[k] != xr {
-                        k += 1;
-                    }
-                    b.pay[idx_base + r] = k as u8;
-                }
-                b.ent[idx].kind |= SIFT_DVG_RLE_XMAX;
-            }
-            XmaxForm::None => {}
-        }
-        note_deleters(b, idx, entries.iter().map(|e| e.xmax))
+fn write_xmax_entries(dst: &mut [u8], entries: &[CDvXmaxEntry]) {
+    for (chunk, e) in dst.chunks_exact_mut(8).zip(entries) {
+        chunk[..4].copy_from_slice(&e.xmax.to_ne_bytes());
+        chunk[4..].copy_from_slice(&e.cmax.to_ne_bytes());
     }
+}
+pub(super) fn dvb_gran_impl(b: &mut CDvBuilder<'_>, g: &CDvGran) -> Result<(), SiftError> {
+    let kind = kind_of(g);
+    let entries = super::gran_xmaxs(g);
+    let mut uniq = [CDvXmaxEntry::default(); SIFT_DVG_RLE_MAX_UNIQ + 2];
+    let (form, nuniq) = form_of(entries, &mut uniq);
+    let idx = ent_take(b, g.granule_id, kind, g.ndead as u16)?;
+    let nd = g.ndead as usize;
+    let rows = super::gran_rows(g);
+    if kind == SIFT_DV_ARRAY16 {
+        let off = pay_take(b, maxalign(nd * 2))? as usize;
+        b.ent[idx].payload_off = off as u32;
+        for (chunk, &row) in b.pay[off..off + nd * 2].chunks_exact_mut(2).zip(rows) {
+            chunk.copy_from_slice(&row.to_ne_bytes());
+        }
+    } else if kind == SIFT_DV_BITMAP {
+        let off = pay_take(b, SIFT_DV_BITMAP_BYTES)? as usize;
+        b.ent[idx].payload_off = off as u32;
+        for &row in rows {
+            let row = usize::from(row);
+            b.pay[off + (row >> 3)] |= 1u8 << (row & 7);
+        }
+    }
+    if form == XmaxForm::None {
+        return Ok(());
+    }
+    let xbytes = xmax_bytes(form, nd, nuniq);
+    let xoff = pay_take(b, xbytes)? as usize;
+    b.ent[idx].xmax_off = xoff as u32;
+    match form {
+        XmaxForm::Single => {
+            write_xmax_entries(&mut b.pay[xoff..xoff + 8], &entries[..1]);
+            b.ent[idx].kind |= SIFT_DVG_SINGLE_XMAX;
+        }
+        XmaxForm::Rows => write_xmax_entries(&mut b.pay[xoff..xoff + nd * 8], entries),
+        XmaxForm::Rle => {
+            b.pay[xoff..xoff + 2].copy_from_slice(&(nuniq as u16).to_ne_bytes());
+            write_xmax_entries(&mut b.pay[xoff + 4..xoff + 4 + nuniq * 8], &uniq[..nuniq]);
+            let idx_base = xoff + 4 + nuniq * 8;
+            for (r, &xr) in entries.iter().enumerate() {
+                let mut k = 0;
+                while uniq[k] != xr {
+                    k += 1;
+                }
+                b.pay[idx_base + r] = k as u8;
+            }
+            b.ent[idx].kind |= SIFT_DVG_RLE_XMAX;
+        }
+        XmaxForm::None => {}
+    }
+    note_deleters(b, idx, entries.iter().map(|e| e.xmax))
 }
 pub(crate) fn dvb_raw_impl(b: &mut CDvBuilder<'_>, src: &CDvGranuleEntry, bytes: &[u8]) -> Result<(), SiftError> {
     let idx = ent_take(b, src.granule_id, src.kind, src.ndead)?;
@@ -325,7 +325,7 @@ pub(crate) fn dvb_finish_impl(
 }
 pub(super) fn serialize_dv(dv: &CDv, dir: &[CGranuleDesc], ops: &CDvOps) -> Result<crate::host::HostBytes, SiftError> {
     let mut b = CDvBuilder::new(ops, dv.ngranules, dv.part_gen, dv.dv_gen);
-    for granule in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) } {
+    for granule in super::dv_grans(dv) {
         {
             dvb_gran_impl(&mut b, granule)?
         };
@@ -474,8 +474,9 @@ pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder<'_>, p_1: &mut u32
             return Err(SiftError::invalid("dvb_finish: null builder"));
         };
         let bytes = dvb_finish_impl(&mut builder, &[])?;
-        *p_1 = bytes.len() as u32;
-        Ok(unsafe { bytes.leak() }.as_mut_ptr().cast())
+        let stream = super::CDvStream::from_bytes(0, bytes);
+        *p_1 = stream.len;
+        Ok(stream.bytes)
     })
 }
 pub unsafe extern "C" fn sift_dvd_serialize_packed(
@@ -487,8 +488,9 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     pg_call_res(None, || {
         let dir = unsafe { sift_pg_base::guard::opt_slice(p_1, p_0.ngranules as usize) };
         let bytes = serialize_dv(p_0, dir, p_2)?;
-        *p_3 = bytes.len() as u64;
-        Ok(unsafe { bytes.leak() }.as_mut_ptr().cast())
+        let stream = super::CDvStream::from_bytes(0, bytes);
+        *p_3 = u64::from(stream.len);
+        Ok(stream.bytes)
     })
 }
 pub unsafe extern "C" fn sift_dv_write_streams_body(

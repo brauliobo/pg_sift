@@ -269,9 +269,11 @@ struct PartQueue {
 impl PartQueue {
     fn of(rel: &HostRel, part_id: u64) -> Result<Self, SiftError> {
         let (mut streak, mut epochs) = (ptr::null_mut(), ptr::null_mut());
-        call_host(|err| unsafe { sift_l0_part_queue(rel.as_ptr(), part_id, &mut streak, &mut epochs, err) })?;
         // SAFETY: the queue counters stay in shared memory for the lifetime of the server.
-        Ok(unsafe { Self { streak: &*streak, hot_epochs: &*epochs } })
+        unsafe {
+            call_host(|err| sift_l0_part_queue(rel.as_ptr(), part_id, &mut streak, &mut epochs, err))?;
+            Ok(Self { streak: &*streak, hot_epochs: &*epochs })
+        }
     }
     fn is_streak(&self) -> bool {
         self.streak.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK

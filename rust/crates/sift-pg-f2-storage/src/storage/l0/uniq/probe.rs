@@ -12,11 +12,10 @@ use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_probe};
 use crate::f2::storage::l0::uniq::slab::without_slabs;
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqHit, CUniqKey, SIFT_UNIQ_HITS};
 use crate::f2::storage::root::cache::cache_meta_shm;
-use core::ptr;
 use sift_abi::{HostIndexScan, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx, RelFields as _, guard, xact};
+use sift_pg_base::pg::{McxtRef, PgMemCtx, RelFields as _, guard, xact};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self, IndexScanDescData, SnapshotType};
 
@@ -165,24 +164,19 @@ pub struct UniqLookup<'a> {
 /// # Safety
 /// The scan is open and has its keys.
 pub fn unique_lookup<'a>(scan: &HostIndexScan, memory: McxtRef<'a>) -> Result<Option<UniqLookup<'a>>, SiftError> {
-    // SAFETY: the scan is open, and so are its relations.
-    let (scan, index, table) = unsafe {
+    // SAFETY: the scan is open, and so are its relations, snapshot, and scan keys.
+    let Some((index, table, keys)) = (unsafe {
         let scan = &*scan.as_ptr().cast::<IndexScanDescData>();
-        let (index, table) = (scan.indexRelation.cast::<HostRel>(), scan.heapRelation.cast::<HostRel>());
-        (scan, index.as_ref(), table.as_ref())
-    };
-    let (Some(index), Some(table)) = (index, table) else { return Ok(None) };
-    // SAFETY: a snapshot of a scan lives as long as the scan.
-    let is_dirty =
-        unsafe { scan.xs_snapshot.as_ref() }.is_some_and(|s| s.snapshot_type == SnapshotType::SNAPSHOT_DIRTY);
-    let Some(shape) = index.index().filter(|shape| shape.unique && shape.keys == scan.numberOfKeys as usize) else {
+        let (index, table) =
+            (scan.indexRelation.cast::<HostRel>().as_ref(), scan.heapRelation.cast::<HostRel>().as_ref());
+        let is_dirty = scan.xs_snapshot.as_ref().is_some_and(|s| s.snapshot_type == SnapshotType::SNAPSHOT_DIRTY);
+        index.zip(table).and_then(|(index, table)| {
+            let shape = index.index().filter(|shape| shape.unique && shape.keys == scan.numberOfKeys as usize)?;
+            (is_dirty && !scan.xs_want_itup).then(|| (index, table, opt_slice(scan.keyData, shape.keys)))
+        })
+    }) else {
         return Ok(None);
     };
-    if !is_dirty || scan.xs_want_itup {
-        return Ok(None);
-    }
-    // SAFETY: a scan has as many keys as it says.
-    let keys = unsafe { opt_slice(scan.keyData, shape.keys) };
     let is_whole = |(at, key): (i16, &pg::ScanKeyData)| {
         key.sk_attno == at && i32::from(key.sk_strategy) == pg::BTEqualStrategyNumber
     };
@@ -191,8 +185,7 @@ pub fn unique_lookup<'a>(scan: &HostIndexScan, memory: McxtRef<'a>) -> Result<Op
     }
     let nulls: Vec<bool> = keys.iter().map(|key| key.sk_flags & pg::SK_ISNULL as i32 != 0).collect();
     let values: Vec<_> = keys.iter().zip(&nulls).map(|(key, null)| if *null { 0 } else { key.sk_argument }).collect();
-    // SAFETY: the current context outlives this call.
-    let own = PgMemCtx::growing(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift unique lookup")?;
+    let own = PgMemCtx::growing(crate::storage::l0::current_mcxt(), c"sift unique lookup")?;
     let reader = KeyReader::open(index, own.mcxt())?;
     // SAFETY: the scan compares the columns of the key with values of their types.
     let key = { reader.key.values(&values, &nulls) };

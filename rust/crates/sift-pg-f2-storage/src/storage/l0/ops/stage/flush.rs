@@ -15,7 +15,7 @@ use sift_pg_table::types::CTxnStage;
 use super::del::reindex;
 use super::flush_rows::{ScratchTopCx, give_back, write_part_rows, write_stage};
 use super::runs::DelRun;
-use super::{CSiftPartSpec, sift_cdi_cache_staged_changed, sift_r3_stg_host_event_try, stage_rows};
+use super::{CSiftPartSpec, sift_r3_stg_host_event_try, stage_rows};
 use crate::f2::consts::SIFT_STAGE_FLUSH;
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::storage::l0::del::route_slab::{route_deletes, route_finish_impl, route_range};
@@ -28,7 +28,7 @@ use crate::f2::storage::l0::ops::pg::l0::{range_of, route_key};
 use crate::f2::storage::l0::ops::pg::stage::call_at_end;
 use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
-use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx};
+use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
 use sift_f2_l0::staged_deletes::StagedDelete;
 
@@ -95,30 +95,28 @@ pub fn sift_r3_stage_conflict_in(rel: &HostRel, pages: &[u32]) -> Result<(), Sif
 }
 
 pub fn sift_r3_stage_flush_deletes(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
-    unsafe {
-        if st.dels.is_empty() {
-            return Ok(());
-        }
-        {
-            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx().as_ref(), c"sift stage deletes")?;
-            let copy;
-            let dels: &[StagedDelete] = if at_end {
-                st.dels.sort_by_key();
-                &st.dels
-            } else {
-                copy = st.dels.sorted_by_key()?;
-                &copy
-            };
-            sift_r3_sf_phase_visit(5);
-            let top = if at_end { Some(top_xid()?) } else { None };
-            let mut rest = dels;
-            while !rest.is_empty() {
-                rest = &rest[write_run(rel, &mut st.routing, &st.spec, st.rows.budget(), rest, top)?..];
-            }
-        }
-        st.dels.clear();
-        reindex(&mut st.dels)
+    if st.dels.is_empty() {
+        return Ok(());
     }
+    {
+        let _scratch = ScratchTopCx::enter_top(c"sift stage deletes")?;
+        let copy;
+        let dels: &[StagedDelete] = if at_end {
+            st.dels.sort_by_key();
+            &st.dels
+        } else {
+            copy = st.dels.sorted_by_key()?;
+            &copy
+        };
+        sift_r3_sf_phase_visit(5);
+        let top = if at_end { Some(top_xid()?) } else { None };
+        let mut rest = dels;
+        while !rest.is_empty() {
+            rest = &rest[write_run(rel, &mut st.routing, &st.spec, st.rows.budget(), rest, top)?..];
+        }
+    }
+    st.dels.clear();
+    reindex(&mut st.dels)
 }
 
 /// Writes the first deletes, those that go to one partition, and returns how many: none when it has moved.
@@ -166,41 +164,39 @@ fn write_run(
 /// Writes the rows of a part that holds as many as are worth a part of their own, or of the largest one when all of
 /// them take too much memory. `at` is the part that has just grown.
 pub(super) fn bulk_check(rel: &HostRel, st: &mut CTxnStage, at: usize) -> Result<(), SiftError> {
-    unsafe {
-        let staged = &st.rows;
-        let rows = &staged.parts()[at].rows;
-        let (count, budget) = (rows.len() as u32, st.bulk_budget);
-        if count == st.bulk_rows && count > 0 {
-            let next = sift_batch_flush_rows(budget, rows.mem_bytes() as u64 / u64::from(count));
-            st.bulk_rows = st.bulk_rows.max(next);
-        }
-        let is_full = count >= st.bulk_rows;
-        if !is_full && (staged.mem_bytes() as u64) < budget {
-            return Ok(());
-        }
-        let mut victim = at;
-        if !is_full {
-            for (other, part) in staged.parts().iter().enumerate() {
-                if part.rows.mem_bytes() > staged.parts()[victim].rows.mem_bytes() {
-                    victim = other;
-                }
+    let staged = &st.rows;
+    let rows = &staged.parts()[at].rows;
+    let (count, budget) = (rows.len() as u32, st.bulk_budget);
+    if count == st.bulk_rows && count > 0 {
+        let next = sift_batch_flush_rows(budget, rows.mem_bytes() as u64 / u64::from(count));
+        st.bulk_rows = st.bulk_rows.max(next);
+    }
+    let is_full = count >= st.bulk_rows;
+    if !is_full && (staged.mem_bytes() as u64) < budget {
+        return Ok(());
+    }
+    let mut victim = at;
+    if !is_full {
+        for (other, part) in staged.parts().iter().enumerate() {
+            if part.rows.mem_bytes() > staged.parts()[victim].rows.mem_bytes() {
+                victim = other;
             }
         }
-        let written = {
-            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx().as_ref(), c"sift stage bulk flush")?;
-            write_part_rows(rel, st, victim, None).inspect_err(|_| give_back(rel, st))?
-        };
-        if written.done == SIFT_L0_MOVED {
-            sift_r3_stage_flush_rows(rel, st, false)?;
-        } else {
-            renew_part(st, victim)?;
-            on_stage_written(rel)?;
-        }
-        if st.rows.is_empty() {
-            sift_uniq_shm_release(&rel.locator());
-        }
-        Ok(())
     }
+    let written = {
+        let _scratch = ScratchTopCx::enter_top(c"sift stage bulk flush")?;
+        write_part_rows(rel, st, victim, None).inspect_err(|_| give_back(rel, st))?
+    };
+    if written.done == SIFT_L0_MOVED {
+        sift_r3_stage_flush_rows(rel, st, false)?;
+    } else {
+        renew_part(st, victim)?;
+        on_stage_written(rel)?;
+    }
+    if st.rows.is_empty() {
+        sift_uniq_shm_release(&rel.locator());
+    }
+    Ok(())
 }
 
 /// Empties a part whose rows were written.
@@ -218,24 +214,22 @@ fn on_stage_written(rel: &HostRel) -> Result<(), SiftError> {
 }
 
 pub fn sift_r3_stage_flush_rows(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
-    unsafe {
-        if !st.rows.parts().is_empty() || !st.dels.is_empty() {
-            note_stage_flush();
-        }
-        let flush = |st: &mut CTxnStage| -> Result<(), SiftError> {
-            let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx().as_ref(), c"sift stage flush")?;
-            write_stage(rel, st, at_end)?;
-            sift_cdi_cache_staged_changed(st);
-            Ok(())
-        };
-        flush(st)?;
-        if !st.host_stage.is_null() {
-            let event = if at_end { SIFT_STAGE_FLUSH_AT_END } else { SIFT_STAGE_FLUSH as i32 };
-            sift_r3_stg_host_event_try(Some(rel), st, event, 0, 0)?;
-            if !st.rows.parts().is_empty() {
-                flush(st)?;
-            }
-        }
-        on_stage_written(rel)
+    if !st.rows.parts().is_empty() || !st.dels.is_empty() {
+        note_stage_flush();
     }
+    let flush = |st: &mut CTxnStage| -> Result<(), SiftError> {
+        let _scratch = ScratchTopCx::enter_top(c"sift stage flush")?;
+        write_stage(rel, st, at_end)?;
+        super::note_staged_changed(st);
+        Ok(())
+    };
+    flush(st)?;
+    if !st.host_stage.is_null() {
+        let event = if at_end { SIFT_STAGE_FLUSH_AT_END } else { SIFT_STAGE_FLUSH as i32 };
+        sift_r3_stg_host_event_try(Some(rel), st, event, 0, 0)?;
+        if !st.rows.parts().is_empty() {
+            flush(st)?;
+        }
+    }
+    on_stage_written(rel)
 }

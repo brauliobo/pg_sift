@@ -66,6 +66,12 @@ impl<'a> ScratchTopCx<'a> {
             Ok(Self { entered: Some(PgMcxtGuard::switch(cx.mcxt().as_ptr())), cx })
         }
     }
+    pub(crate) fn enter_current(name: &'static CStr) -> Result<Self, SiftError> {
+        Self::enter(unsafe { sift_r3_mcxt_current().as_ref() }, name)
+    }
+    pub(crate) fn enter_top(name: &'static CStr) -> Result<Self, SiftError> {
+        Self::enter(unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx().as_ref() }, name)
+    }
 }
 
 impl Drop for ScratchTopCx<'_> {
@@ -285,36 +291,34 @@ fn write_values_of_refs(
     at: usize,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
-    unsafe {
-        let part = &staged.parts()[at];
-        let (range, bounds, count) = (part.range, part.bounds, part.rows.len());
-        let mut all = Written::as_slab(SIFT_L0_APPENDED);
-        while !staged.parts()[at].rows.is_empty() {
-            let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current().as_ref(), c"sift stage heap values")?;
-            let mut rows = new_rows(input.spec)?;
-            let refs = &staged.parts()[at].rows;
-            let next = stage_values(rel, input.spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;
-            let read = rows.len();
-            let written: Result<Written, SiftError> = if read > 0 {
-                write_values(rel, input, (&range, &bounds), &mut rows, run.filter(|_| next == count))
-            } else {
-                Ok(all)
-            };
-            if rows.is_empty() || rows.len() < read {
-                staged.forget(at, next, rows.tids())?;
-            }
-            if !matches!(&written, Ok(written) if written.done != SIFT_L0_MOVED) {
-                release_wide(rel, &mut rows, |_, _| true);
-            }
-            let written = written?;
-            if written.done == SIFT_L0_MOVED {
-                return Ok(Written { done: SIFT_L0_MOVED, ..all });
-            }
-            all.compressed |= written.compressed;
-            all.deletes |= written.deletes;
+    let part = &staged.parts()[at];
+    let (range, bounds, count) = (part.range, part.bounds, part.rows.len());
+    let mut all = Written::as_slab(SIFT_L0_APPENDED);
+    while !staged.parts()[at].rows.is_empty() {
+        let _scratch = ScratchTopCx::enter_current(c"sift stage heap values")?;
+        let mut rows = new_rows(input.spec)?;
+        let refs = &staged.parts()[at].rows;
+        let next = stage_values(rel, input.spec, refs, sift_r3_stg_bulk_budget() as usize, &mut rows)?;
+        let read = rows.len();
+        let written: Result<Written, SiftError> = if read > 0 {
+            write_values(rel, input, (&range, &bounds), &mut rows, run.filter(|_| next == count))
+        } else {
+            Ok(all)
+        };
+        if rows.is_empty() || rows.len() < read {
+            staged.forget(at, next, rows.tids())?;
         }
-        Ok(all)
+        if !matches!(&written, Ok(written) if written.done != SIFT_L0_MOVED) {
+            release_wide(rel, &mut rows, |_, _| true);
+        }
+        let written = written?;
+        if written.done == SIFT_L0_MOVED {
+            return Ok(Written { done: SIFT_L0_MOVED, ..all });
+        }
+        all.compressed |= written.compressed;
+        all.deletes |= written.deletes;
     }
+    Ok(all)
 }
 
 /// Writes the rows of part `at`, and with a few of them the deletes of `run`. Those that are stored leave the part, also

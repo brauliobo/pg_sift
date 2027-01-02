@@ -76,9 +76,11 @@ const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 pub const SIZEOF_SIFT_CELL: usize = 56;
 /// The rows at which a slab is flushed.
 pub(crate) fn slab_flush_rows() -> u32 {
-    // SAFETY: the name is a string constant.
-    let rows = unsafe { crate::c::sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), SIFT_L0_SLAB_FLUSH_ROWS.into()) };
-    rows as u32
+    crate::c::limit_of(c"l0_slab_flush_rows", SIFT_L0_SLAB_FLUSH_ROWS.into()) as u32
+}
+#[inline]
+pub(crate) fn spec_key_sig(spec: &sift_pg_base::abi::CSiftPartSpec) -> u32 {
+    unsafe { crate::f2::storage::root::entry::sift_f2_spec_key_sig(spec) }
 }
 
 pub use crate::f2::storage::l0::ops::pg::calls::sift_r3_l0_phase_visit;

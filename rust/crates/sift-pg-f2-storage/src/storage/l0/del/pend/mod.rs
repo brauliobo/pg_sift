@@ -64,7 +64,17 @@ const _: () = assert!(core::mem::size_of::<CPendDelSnap>() == 32);
 const _: () = assert!(core::mem::size_of::<CMetaNew>() == 16);
 use sift_f2_l0::l0_wire::slab_page_lsn;
 pub(super) fn pd_hdr(page: &[u8; BLCKSZ]) -> CPendDelPageData {
-    unsafe { page.as_ptr().add(24).cast::<CPendDelPageData>().read_unaligned() }
+    use sift_abi::bytes::{u32_at, u64_at};
+    let b = &page[24..];
+    CPendDelPageData {
+        magic: u32_at(b, 0),
+        flags: u16_at(b, 4),
+        nrecs: u16_at(b, 6),
+        crc32c: u32_at(b, 8),
+        next_or_prev_blk: u32_at(b, 12),
+        min_xid: u64_at(b, 16),
+        max_xid: u64_at(b, 24),
+    }
 }
 pub use crate::f2::storage::l0::del::pg::{
     sift_r3_pend_clear_prev_try, sift_r3_pend_count_read, sift_r3_pend_global_vis_removable_xid,

@@ -27,18 +27,15 @@ pub fn sift_r3_dv_read_stream<'a>(
     granule_rows: &[u16],
     stream_len: &mut u32,
 ) -> Result<sift_pg_base::pg::PgBox<'a, CDv>, SiftError> {
-    unsafe { dv_read_stream_impl(rel, &*ptr::from_ref(desc).cast(), granule_rows, stream_len) }
+    dv_read_stream_impl(rel, super::part_desc_ref(desc), granule_rows, stream_len)
 }
 pub fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<crate::storage::granule::ScopeSlice<u64>, SiftError> {
-    unsafe {
-        let g = &*g;
-        let words = (g.granule_rows as usize).div_ceil(64);
-        let mut bits = crate::storage::granule::ScopeSlice::<u64>::zeroed(words.max(1))?;
-        for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
-            bits[(r >> 6) as usize] |= 1u64 << (r & 63);
-        }
-        Ok(bits)
+    let words = (g.granule_rows as usize).div_ceil(64);
+    let mut bits = crate::storage::granule::ScopeSlice::<u64>::zeroed(words.max(1))?;
+    for &r in super::gran_rows(g) {
+        bits[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
+    Ok(bits)
 }
 sift_pg_base::from_zeros!(CDvMask);
 pub fn sift_r3_dv_read_masks<'a>(

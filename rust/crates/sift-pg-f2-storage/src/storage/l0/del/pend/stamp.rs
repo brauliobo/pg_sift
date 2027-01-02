@@ -57,30 +57,21 @@ pub(crate) fn sift_r3_pend_del_unpair(
     recs: &mut [CPendDelRec],
 ) -> Result<(sift_pg_base::pg::PgSlice<'static, CPendDelRec>, usize), SiftError> {
     let pairs = (0..recs.len()).filter(|&i| recs[i].tid & SIFT_PD_TID_SUCC == 0 && pair_kept(recs, i)).count();
-    let keep = alloc_huge((pairs * 2).max(1) * size_of::<CPendDelRec>(), false)?.into_raw().cast::<CPendDelRec>();
-    let slots =
-        unsafe { sift_pg_base::guard::opt_slice_mut(keep.cast::<core::mem::MaybeUninit<CPendDelRec>>(), pairs * 2) };
-    let (mut kept, mut out) = (0, 0);
+    let mut keep = sift_pg_base::pg::PgVec::with_capacity_in(crate::storage::l0::current_mcxt(), (pairs * 2).max(1))?;
+    let mut out = 0;
     for i in 0..recs.len() {
         let r = recs[i];
         if r.tid & SIFT_PD_TID_SUCC != 0 {
             continue;
         }
         if pair_kept(recs, i) {
-            slots[kept].write(r);
-            slots[kept + 1].write(recs[i + 1]);
-            kept += 2;
+            keep.push(r)?;
+            keep.push(recs[i + 1])?;
         }
         recs[out] = CPendDelRec { tid: r.tid & SIFT_PD_TID_MASK, ..r };
         out += 1;
     }
-    Ok((
-        unsafe {
-            sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(keep, kept))
-                .ok_or_else(crate::storage::common::oom_err)?
-        },
-        out,
-    ))
+    Ok((keep.into_slice()?, out))
 }
 pub fn sift_r3_pend_del_tail_suffix(
     rel: &HostRel,

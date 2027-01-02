@@ -175,33 +175,21 @@ fn encode_chunks(out: &mut Vec<u8>, h: &mut CDvHeaderData, marks: &mut [CDvMark]
         }
         let cmax = if m.xmax != 0 { m.cmax } else { 0 };
         let cflags = if m.xmax != 0 { 0 } else { SIFT_DV_DELTA_SETTLED };
-        fn push_pod<T>(out: &mut Vec<u8>, v: &T) {
-            let sl = unsafe {
-                sift_pg_base::guard::opt_slice(core::ptr::from_ref(v).cast::<u8>(), core::mem::size_of::<T>())
-            };
-            out.extend_from_slice(sl);
-        }
         if m.granule <= u16::MAX as u32 {
-            let c = CDvDeltaChunkHdr {
-                magic: SIFT_DV_DELTA_MAGIC,
-                granule_id: m.granule as u16,
-                nmarks: count as u16,
-                chunk_flags: cflags,
-                xmax: m.xmax,
-                cmax,
-            };
-            push_pod(out, &c);
+            out.extend_from_slice(&SIFT_DV_DELTA_MAGIC.to_ne_bytes());
+            out.extend_from_slice(&(m.granule as u16).to_ne_bytes());
+            out.extend_from_slice(&(count as u16).to_ne_bytes());
+            out.extend_from_slice(&cflags.to_ne_bytes());
+            out.extend_from_slice(&m.xmax.to_ne_bytes());
+            out.extend_from_slice(&cmax.to_ne_bytes());
         } else {
-            let c = CDvDeltaChunkHdr32 {
-                magic: SIFT_DV_DELTA_MAGIC32,
-                nmarks: count as u16,
-                granule_id: m.granule,
-                chunk_flags: cflags,
-                pad: 0,
-                xmax: m.xmax,
-                cmax,
-            };
-            push_pod(out, &c);
+            out.extend_from_slice(&SIFT_DV_DELTA_MAGIC32.to_ne_bytes());
+            out.extend_from_slice(&(count as u16).to_ne_bytes());
+            out.extend_from_slice(&m.granule.to_ne_bytes());
+            out.extend_from_slice(&cflags.to_ne_bytes());
+            out.extend_from_slice(&0u16.to_ne_bytes());
+            out.extend_from_slice(&m.xmax.to_ne_bytes());
+            out.extend_from_slice(&cmax.to_ne_bytes());
         }
         for &r in &rows[..count] {
             out.extend_from_slice(&r.to_ne_bytes());
@@ -354,12 +342,9 @@ pub fn sift_r3_dv_prepare_delta<'a>(
 }
 pub use super::pg::sift_r3_dv_write_delta_try as sift_r3_dv_write_delta;
 pub fn sift_dv_stream_untailed(p_0: &HostRel, p_1: u32, p_2: &mut u32) -> bool {
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), false, |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                (*p_2, *out) = sift_r3_dv_stream_untailed_try(p_0, p_1)?;
-                Ok(())
-            })
-        })
-    }
+    crate::manifest::pg_io::pg_call_res(Some(p_0), || {
+        let (len, untailed) = sift_r3_dv_stream_untailed_try(p_0, p_1)?;
+        *p_2 = len;
+        Ok(untailed)
+    })
 }

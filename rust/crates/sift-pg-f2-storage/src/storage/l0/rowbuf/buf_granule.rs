@@ -343,8 +343,7 @@ impl CRowBuf {
                 }
             }
         }
-        // SAFETY: a group has a number of elements.
-        unsafe { opt_slice_mut(self.0.nelem, self.columns())[g] += elems.len() as u32 };
+        self.nelem_mut()[g] += elems.len() as u32;
         Ok(())
     }
 
@@ -412,50 +411,53 @@ pub fn sift_rowbuf_rows(rb: &CRowBuf, cols: &mut [CColIn], spec: &CSiftPartSpec)
     if cols.len() < spec.ncols.max(0) as usize || cols.len() < ncols {
         return Err(invalid_err("row buffer column records"));
     }
-    unsafe {
-        for (c, col) in cols.iter_mut().enumerate().take(ncols) {
-            let raw_h = if spec.hints.is_null() { SIFT_CHINT_AUTO } else { *spec.hints.add(c) };
-            let hint = if rb.is_group(c) { SIFT_CHINT_LIST } else { raw_h & !SIFT_CHINT_ASTEXT };
-            let key_leaf = !spec.key_leaf.is_null() && *spec.key_leaf.add(c);
-            let scale = if !spec.scales.is_null() { *spec.scales.add(c) as i8 } else { 0 };
-            let group1 = rb.group_of(c).map_or(0, |group| group as u16 + 1);
-            *col = CColIn {
-                kind: rb.kind(c),
-                hint,
-                _pad1: u8::from(key_leaf),
-                scale,
-                _pad2: 0,
-                group1,
-                astext: !spec.hints.is_null() && (raw_h & SIFT_CHINT_ASTEXT) != 0,
-                ..rb.column(c)
-            };
-        }
-        let mut rows: CRows = FromZeros::new_zeroed();
-        rows.nrows = rb.n;
-        rows.ncols = rb.ncols;
-        rows.tid = rb.tid.cast_const();
-        rows.xmin = rb.xmin.cast_const();
-        rows.cmin = rb.cmin.cast_const();
-        rows.cols = cols.as_ptr();
-        rows.keys = rb.keys.cast_const();
-        rows.sort_cols = spec.sort_cols;
-        rows.sort_flags = spec.sort_flags.as_ptr();
-        rows.nsort = spec.nsort;
-        rows.preagg = spec.preagg;
-        rows.preagg_decl = spec.preagg_decl;
-        rows.map_key = spec.map_key;
-        rows.time_col = spec.time_col;
-        rows.time_cols = spec.time_cols;
-        rows.compress_alg = spec.compress_alg;
-        rows.kll = spec.kll;
-        rows.skip_decl = spec.skip_decl;
-        rows.col_ids = spec.col_ids;
-        rows.ncol_ids = spec.ncol_ids;
-        rows.defaults = spec.defaults;
-        rows.defaults_len = spec.defaults_len;
-        rows.defaults_stamp = spec.defaults_stamp;
-        Ok(rows)
+    let (hints, key_leaves, scales) = (
+        crate::storage::l0::spec_hints(spec),
+        crate::storage::l0::spec_key_leaf(spec),
+        crate::storage::l0::spec_scales(spec),
+    );
+    for (c, col) in cols.iter_mut().enumerate().take(ncols) {
+        let raw_h = hints.get(c).copied().unwrap_or(SIFT_CHINT_AUTO);
+        let hint = if rb.is_group(c) { SIFT_CHINT_LIST } else { raw_h & !SIFT_CHINT_ASTEXT };
+        let key_leaf = key_leaves.get(c).copied().unwrap_or(false);
+        let scale = scales.get(c).copied().unwrap_or(0) as i8;
+        let group1 = rb.group_of(c).map_or(0, |group| group as u16 + 1);
+        *col = CColIn {
+            kind: rb.kind(c),
+            hint,
+            _pad1: u8::from(key_leaf),
+            scale,
+            _pad2: 0,
+            group1,
+            astext: !hints.is_empty() && (raw_h & SIFT_CHINT_ASTEXT) != 0,
+            ..rb.column(c)
+        };
     }
+    let mut rows: CRows = FromZeros::new_zeroed();
+    rows.nrows = rb.n;
+    rows.ncols = rb.ncols;
+    rows.tid = rb.tid.cast_const();
+    rows.xmin = rb.xmin.cast_const();
+    rows.cmin = rb.cmin.cast_const();
+    rows.cols = cols.as_ptr();
+    rows.keys = rb.keys.cast_const();
+    rows.sort_cols = spec.sort_cols;
+    rows.sort_flags = spec.sort_flags.as_ptr();
+    rows.nsort = spec.nsort;
+    rows.preagg = spec.preagg;
+    rows.preagg_decl = spec.preagg_decl;
+    rows.map_key = spec.map_key;
+    rows.time_col = spec.time_col;
+    rows.time_cols = spec.time_cols;
+    rows.compress_alg = spec.compress_alg;
+    rows.kll = spec.kll;
+    rows.skip_decl = spec.skip_decl;
+    rows.col_ids = spec.col_ids;
+    rows.ncol_ids = spec.ncol_ids;
+    rows.defaults = spec.defaults;
+    rows.defaults_len = spec.defaults_len;
+    rows.defaults_stamp = spec.defaults_stamp;
+    Ok(rows)
 }
 pub unsafe fn sift_rowbuf_free(rb: Option<NonNull<CRowBuf>>) {
     if let Some(rb) = rb {

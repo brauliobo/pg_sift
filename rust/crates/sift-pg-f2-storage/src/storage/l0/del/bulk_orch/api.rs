@@ -56,8 +56,10 @@ impl CxScopeGuard {
         Ok(g)
     }
     pub(super) fn create_inactive(name: &CStr) -> Result<Self, SiftError> {
-        let old = unsafe { sift_r3_mcxt_current() };
-        let cx = unsafe { sift_f2d_mcxt_create(old.as_ref(), name)?.into_raw() };
+        let (old, cx) = unsafe {
+            let old = sift_r3_mcxt_current();
+            (old, sift_f2d_mcxt_create(old.as_ref(), name)?.into_raw())
+        };
         Ok(Self { guard: core::cell::Cell::new(None), old, cx })
     }
     pub(super) fn switch(&self) {

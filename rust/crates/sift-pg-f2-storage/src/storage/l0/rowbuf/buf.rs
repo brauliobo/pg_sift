@@ -34,7 +34,7 @@ fn value_slot_bytes(kind: c_int) -> u32 {
 /// # Safety
 /// `array` must be null or hold `kept` values in memory of `cx`.
 impl<T> RowArray<'_, T> {
-    unsafe fn grow(self, kept: usize, zero: bool) -> Result<(), SiftError> {
+    fn grow(self, kept: usize, zero: bool) -> Result<(), SiftError> {
         let Self { slot: array, cx, room } = self;
         let (bytes, kept) = (room * size_of::<T>(), if array.is_null() { 0 } else { kept });
         // SAFETY: the caller promises it.
@@ -235,8 +235,7 @@ impl CRowBuf {
     /// Makes room for `need` elements in column `c` of a group.
     #[inline]
     pub(crate) fn reserve_elems(&mut self, c: usize, need: u64) -> Result<(), SiftError> {
-        // SAFETY: a buffer with groups has a room per column.
-        let kept = unsafe { *self.0.ecap.add(c) } as usize;
+        let kept = self.ecap_mut()[c] as usize;
         if need <= kept as u64 {
             return Ok(());
         }
@@ -247,8 +246,7 @@ impl CRowBuf {
         let room = next_room(kept as u64, need, most);
         self.grow_column(c, kept, room)?;
         self.0.mem_bytes += (room - kept) as u64 * u64::from(value_slot_bytes(self.kinds()[c]));
-        // SAFETY: as above.
-        unsafe { *self.0.ecap.add(c) = room as u32 };
+        self.ecap_mut()[c] = room as u32;
         Ok(())
     }
 

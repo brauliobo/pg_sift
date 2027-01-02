@@ -262,9 +262,13 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
     p_1: *mut SiftF2PartPin,
     p_2: u32,
 ) -> *const CDvGran {
-    pg_call_res(unsafe { p_0.as_ref() }, || {
-        Ok(sift_r3_pin_dv_granule(unsafe { &*p_0 }, unsafe { &*p_1.cast() }, p_2)?.map_or(ptr::null(), ptr::from_ref))
-    })
+    unsafe {
+        let rel = &*p_0;
+        pg_call_res(
+            Some(rel),
+            || Ok(sift_r3_pin_dv_granule(rel, &*p_1.cast(), p_2)?.map_or(ptr::null(), ptr::from_ref)),
+        )
+    }
 }
 pub fn sift_r3_pin_dv_granule<'a>(
     rel: &HostRel,

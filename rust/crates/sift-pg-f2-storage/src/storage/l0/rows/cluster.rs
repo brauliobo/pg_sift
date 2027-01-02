@@ -3,7 +3,6 @@ use sift_pg_base::hash::{hash_bytes, hash_u32_seeded};
 
 use sift_f2_l0::rows::{Cell, ClusterGate, ClusterHost, ClusterPolicy, Clustered, Rows, Value};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 
 use sift_pg_table::rows::kind_code;
 
@@ -81,10 +80,8 @@ pub fn cluster(
     gate: Option<&mut ClusterGate>,
 ) -> Result<Clustered, SiftError> {
     let ncols = rows.layout().ncols();
-    // SAFETY: the hints of a spec are one per column, and the granule size is read on the backend thread.
-    let (hints, granule_rows) =
-        unsafe { (spec.hints.as_ref().map(|first| opt_slice(first, ncols)), sift_r3_rb_granule_rows() as usize) };
-    let is_random = |&col: &usize| hints.is_some_and(|hints| hints[col] & !SIFT_CHINT_ASTEXT == SIFT_CHINT_UUID);
+    let (hints, granule_rows) = (crate::storage::l0::spec_hints(spec), sift_r3_rb_granule_rows() as usize);
+    let is_random = |&col: &usize| hints.get(col).is_some_and(|&h| h & !SIFT_CHINT_ASTEXT == SIFT_CHINT_UUID);
     let is_coded = |&col: &usize| kinds.is_some_and(|kinds| kinds[col] == SIFT_CELL_STR as i32);
     let policy = ClusterPolicy {
         granule_rows,

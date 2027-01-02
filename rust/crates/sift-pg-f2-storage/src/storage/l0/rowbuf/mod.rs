@@ -107,12 +107,14 @@ use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 pub fn sift_r3_rb_ctx_create_exact(
     name: &core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'_>, sift_host::SiftError> {
-    let cx = sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| unsafe {
-        let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
-        sift_r3_host_alloc_exact_cx(cur, name.as_ptr(), cx, err)
-    })?;
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }
-        .ok_or_else(|| sift_host::SiftError::invariant("missing row buffer context"))
+    unsafe {
+        let cx = sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| {
+            let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
+            sift_r3_host_alloc_exact_cx(cur, name.as_ptr(), cx, err)
+        })?;
+        sift_pg_base::pg::PgMemCtx::from_owned(cx)
+            .ok_or_else(|| sift_host::SiftError::invariant("missing row buffer context"))
+    }
 }
 #[inline]
 pub fn sift_r3_rb_row_cap() -> i64 {

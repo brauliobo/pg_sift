@@ -249,10 +249,8 @@ pub unsafe extern "C" fn sift_f2_pin_tidx(
     p_1: *mut SiftF2PartPin,
 ) -> *const sift_abi::ffi::CSiftTidIndexEntry {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
-            *out = sift_r3_pin_tidx(PinnedRead { rel: &*p_0, pin: &*p_1.cast() })?.as_ptr();
-            Ok(())
-        })
+        let rel = &*p_0;
+        pg_call_res(Some(rel), || Ok(sift_r3_pin_tidx(PinnedRead { rel, pin: &*p_1.cast() })?.as_ptr()))
     }
 }
 pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Result<&[CSiftTidIndexEntry], SiftError> {

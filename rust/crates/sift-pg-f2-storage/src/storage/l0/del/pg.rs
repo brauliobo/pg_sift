@@ -1,9 +1,7 @@
 use crate::abi::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::edit::{PageSlot, PgBuf, PgXlog};
-use crate::f2::manifest::fsm::release_guard::{
-    UncommittedGuard, allocate_meta, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
-};
+use crate::f2::manifest::fsm::release_guard::{UncommittedGuard, allocate_meta};
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, part_tail_commit_heads_inner};
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
@@ -288,8 +286,7 @@ pub(super) fn write_chain_pages_inner(
     recs: &[CPendDelRec],
     commit: Option<PendingDeletePart<'_>>,
 ) -> Result<u32, SiftError> {
-    let mut guard: UncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_uncommitted_guard_init(&mut guard, rel.as_ptr()) };
+    let mut guard = UncommittedGuard::new(rel);
     let mut committed = false;
     let res = (|| {
         write_new_pages_inner(rel, part_id as u32, &mut head, pages, flags, recs, &mut guard)?;
@@ -309,7 +306,7 @@ pub(super) fn write_chain_pages_inner(
         }
         Ok(head)
     })();
-    unsafe { sift_uncommitted_guard_finish(&mut guard, res.is_ok() || ptr::read_volatile(&committed)) };
+    guard.finish(res.is_ok() || committed);
     res
 }
 

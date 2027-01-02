@@ -20,7 +20,6 @@ use crate::f2::consts::SIFT_F2_HOST_TABLE;
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm::rt_release;
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
-use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::store::store_open_impl;
 
 type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec);
@@ -30,9 +29,11 @@ type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mu
 /// # Safety
 /// `rel` is an open relation of this extension; its store stays open as long as it does.
 pub fn host_of(rel: &HostRel) -> Result<(&CSiftF2Store, &CSiftF2HostOps), SiftError> {
-    let store = unsafe { sift_pg_base::pg::held(store_open_impl(rel)?.as_ptr()) };
-    // SAFETY: an open store has a table of functions, which is static.
-    Ok((store, unsafe { &*store.host }))
+    // SAFETY: an open store stays open with the relation and has a static table of functions.
+    unsafe {
+        let store = sift_pg_base::pg::held(store_open_impl(rel)?.as_ptr());
+        Ok((store, &*store.host))
+    }
 }
 
 pub fn has_wide(rows: &Rows) -> bool {
@@ -127,7 +128,15 @@ pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Resul
             return Ok(Vec::new());
         };
         let (spec, mut rows) = (&store.spec, new_rows(&store.spec)?);
-        unsafe { read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))? };
+        crate::f2::storage::l0::ops::slab::read_slab_inner(
+            rel,
+            part_id,
+            head,
+            spec,
+            None,
+            &Pick::default(),
+            Some(&mut rows),
+        )?;
         extents_of(rel, release, &rows, |_, _| true)
     }
 }

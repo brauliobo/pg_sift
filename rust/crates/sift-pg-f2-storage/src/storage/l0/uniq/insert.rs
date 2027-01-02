@@ -1,6 +1,6 @@
 //! Adds a row to a unique index, unless another one has its key.
 
-use crate::f2::storage::l0::ops::stage_exports::{sift_r3_stage_flush, sift_stage_has_pending};
+use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush;
 use crate::f2::storage::l0::uniq::probe::{Conflict, Probed, spill};
 use crate::f2::storage::l0::uniq::row::{KeyReader, RunningXact};
 use crate::f2::storage::l0::uniq::shm::uniq_shm_reserve;
@@ -94,8 +94,7 @@ fn insert(row: &NewRow<'_>, table: &HostRel, reader: &KeyReader, check: c_int) -
     }
     let probed = Probed::new(reader.rows(index, table)?, key)?;
     let (mut spilled, mut published) = (false, false);
-    // SAFETY: the current context outlives this call.
-    let mut memory = PgMemCtx::growing(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift unique probe")?;
+    let mut memory = PgMemCtx::growing(crate::storage::l0::current_mcxt(), c"sift unique probe")?;
     for _ in 0..sift_r3_retry_tries() {
         memory.reset()?;
         let cx = memory.mcxt();
@@ -107,8 +106,7 @@ fn insert(row: &NewRow<'_>, table: &HostRel, reader: &KeyReader, check: c_int) -
             !is_free && check == UNIQUE_CHECK_PARTIAL && !matches!(conflict, Conflict::Running { staged: true, .. });
         if writes && !published && (is_free || deferred) {
             let reserved = uniq_shm_reserve(&probed.registered, xact::current_xid()?, row.tid)?;
-            // SAFETY: the index is open.
-            if !reserved && !spilled && unsafe { sift_stage_has_pending(index.as_ptr()) } {
+            if !reserved && !spilled && crate::f2::storage::l0::ops::stage_exports::stage_has_pending(index) {
                 drop(lock);
                 spill(index)?;
                 spilled = true;

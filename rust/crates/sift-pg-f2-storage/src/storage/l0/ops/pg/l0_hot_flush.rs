@@ -11,7 +11,6 @@ use sift_f2_l0::shard_page::seal_slab_page;
 use sift_f2_manifest::BoundBytes;
 use sift_f2_wire::page::page_used;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 use sift_pg_table::rows::new_rows;
 
@@ -21,6 +20,7 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::gc_retire::{dir_release, release_pages};
+use crate::f2::storage::l0::ops::CL0Totals;
 use crate::f2::storage::l0::ops::href::SIFT_L0_REC_PAGES;
 use crate::f2::storage::l0::ops::pg::calls::{
     BaseChange, L0Gate, cool_part, gate, oldest_xid, request_derived, request_slab_flush, test_fails,
@@ -31,8 +31,7 @@ use crate::f2::storage::l0::ops::pg::pages::SlabPages;
 use crate::f2::storage::l0::ops::shard_dir::table::{HotSlab, HotTable};
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use crate::f2::storage::l0::ops::shard_dir::{dir_create, dir_totals, write_dir};
-use crate::f2::storage::l0::ops::slab::{read_slab, slab_write_part};
-use crate::f2::storage::l0::ops::{CL0Totals, sift_f2_spec_key_sig};
+use crate::f2::storage::l0::ops::slab::slab_write_part;
 use crate::f2::storage::root::stor::PartitionTier;
 
 /// What a slab holds, to see later that nobody added to it.
@@ -190,7 +189,15 @@ impl HotFlush<'_, '_> {
         let mut rows = new_rows(spec)?;
         // SAFETY: the relation is open and `spec` that of its parts. Nothing else uses this value while `admit` may.
         {
-            let read = unsafe { read_slab(rel, part_id, old_dir, spec, None, &Pick::default(), Some(&mut rows))? };
+            let read = crate::storage::l0::ops::slab::read_slab_inner(
+                rel,
+                part_id,
+                old_dir,
+                spec,
+                None,
+                &Pick::default(),
+                Some(&mut rows),
+            )?;
             let mut admission = None;
             if self.started.is_some() {
                 gate(L0Gate::HotFlushPrepare)?;
@@ -294,8 +301,7 @@ impl HotFlush<'_, '_> {
     }
 
     fn new_head(&self, blk: u32, totals: CL0Totals) -> NewSlabHead<'_> {
-        // SAFETY: the spec is that of the parts of the relation.
-        let key_sig = unsafe { sift_f2_spec_key_sig(self.spec) };
+        let key_sig = crate::storage::l0::ops::spec_key_sig(self.spec);
         let head = NewSlabHead::new(self.part_id, self.key_lo, blk, totals);
         NewSlabHead { part: self.part.as_ref(), key_sig, ..head }
     }
@@ -387,10 +393,5 @@ impl HotFlush<'_, '_> {
 /// `flush` is a [`HotFlush`] that nothing else uses until this returns.
 unsafe extern "C" fn admit(rel: *mut HostRel, bytes: u64, flush: *mut c_void) -> bool {
     // SAFETY: as the caller promises; only plain values are alive when the error is raised.
-    unsafe {
-        pg_result_out(rel, false, |admitted| {
-            *admitted = (*flush.cast::<HotFlush<'_, '_>>()).admit(bytes)?;
-            Ok(())
-        })
-    }
+    unsafe { crate::manifest::pg_io::pg_call_res(rel.as_ref(), || (*flush.cast::<HotFlush<'_, '_>>()).admit(bytes)) }
 }

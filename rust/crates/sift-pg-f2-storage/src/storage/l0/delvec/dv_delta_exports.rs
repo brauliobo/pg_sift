@@ -142,23 +142,21 @@ pub fn sift_r3_dv_part_ndead(rel: &HostRel, d: &CSiftPartDesc, out: &mut u64) ->
     Ok(())
 }
 pub fn sift_r3_dv_refresh_desc(rel: &HostRel, d: &mut CPartDesc) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let d = &mut *ptr::from_mut(d).cast::<CSiftPartDesc>();
-        let dv_blk = d.dv_blk;
-        if dv_blk == INVALID_BLOCK_NUMBER {
-            return Ok(0);
-        }
-        let dv_gen = d.dv_gen;
-        let mut page = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut lsn = 0u64;
-        let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
-        d.ndead = h.ndead_total;
-        d.dv_max_xid = h.xid_max;
-        let fl = d.flags;
-        d.flags = (fl & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-            | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 { SIFT_PART_FLAG_DV_SETTLED as u16 } else { 0 };
-        Ok(h.stream_len)
+    let d = super::part_desc_mut(d);
+    let dv_blk = d.dv_blk;
+    if dv_blk == INVALID_BLOCK_NUMBER {
+        return Ok(0);
     }
+    let dv_gen = d.dv_gen;
+    let mut page = [0u8; SIFT_PAGE_PAYLOAD];
+    let mut lsn = 0u64;
+    let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
+    d.ndead = h.ndead_total;
+    d.dv_max_xid = h.xid_max;
+    let fl = d.flags;
+    d.flags = (fl & !(SIFT_PART_FLAG_DV_SETTLED as u16))
+        | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 { SIFT_PART_FLAG_DV_SETTLED as u16 } else { 0 };
+    Ok(h.stream_len)
 }
 pub fn sift_r3_dv_dirty_granules(
     rel: &HostRel,

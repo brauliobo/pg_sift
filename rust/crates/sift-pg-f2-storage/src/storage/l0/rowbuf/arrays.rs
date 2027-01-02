@@ -147,6 +147,16 @@ impl CRowBuf {
     pub fn elems(&self, g: usize) -> usize {
         self.entry_at(NonNull::new(self.0.nelem), g).map_or(0, |elems| elems as usize)
     }
+    #[inline]
+    pub(super) fn ecap_mut(&mut self) -> &mut [u32] {
+        // SAFETY: a buffer with groups has a capacity entry per column.
+        unsafe { opt_slice_mut(self.0.ecap, self.columns()) }
+    }
+    #[inline]
+    pub(super) fn nelem_mut(&mut self) -> &mut [u32] {
+        // SAFETY: a buffer with groups has an element count per column.
+        unsafe { opt_slice_mut(self.0.nelem, self.columns()) }
+    }
     /// The first element of each row in group `g`, and after them the number of all elements.
     #[inline]
     pub fn starts(&self, g: usize) -> &[u32] {

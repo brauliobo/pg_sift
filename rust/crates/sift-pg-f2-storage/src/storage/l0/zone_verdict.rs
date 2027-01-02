@@ -137,6 +137,10 @@ fn promo_verdict(z: &SiftZone, p: &SiftColPred) -> ZoneVerdict {
         ZoneVerdict::ZNone
     }
 }
+#[inline]
+fn val_f64(val: &SiftColValue) -> f64 {
+    unsafe { val.v.f }
+}
 fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> ZoneVerdict {
     let has_nan = (z.flags & SIFT_ZONE_HAS_NAN) != 0;
     let has_range = (z.flags & SIFT_ZONE_NONE) == 0;
@@ -151,7 +155,7 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
     let mut all = false;
     if p.op == SIFT_COL_CMP_IN {
         for val in vals {
-            let c = unsafe { val.v.f };
+            let c = val_f64(val);
             if val.isnull || misses_ints(z, c) {
                 continue;
             }
@@ -160,7 +164,7 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
             all |= (!has_range || s.all) && (!has_nan || s.nan) && (has_range || has_nan);
         }
     } else if !vals.is_empty() && !vals[0].isnull {
-        let c = unsafe { vals[0].v.f };
+        let c = val_f64(&vals[0]);
         if (p.op == SIFT_COL_CMP_EQ || p.op == SIFT_COL_CMP_NE) && misses_ints(z, c) {
             none = p.op == SIFT_COL_CMP_EQ;
             all = !none;

@@ -16,7 +16,7 @@ use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR};
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{McxtOps as _, McxtRef, PgError, RelFields as _, SqlState, guard};
+use sift_pg_base::pg::{PgError, RelFields as _, SqlState, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self, Tuplesortstate};
 
@@ -35,8 +35,7 @@ pub struct KeySort<'a> {
 
 fn unsupported(name: &[u8], type_id: u32) -> SiftError {
     // SAFETY: the function takes any number, and its text is copied.
-    let kind =
-        guard(|| unsafe { pg::format_type_be(type_id) }).map(|text| unsafe { CStr::from_ptr(text) }.to_string_lossy());
+    let kind = guard(|| unsafe { CStr::from_ptr(pg::format_type_be(type_id)).to_string_lossy().into_owned() });
     let kind = match kind {
         Ok(kind) => kind,
         Err(error) => return error.into(),
@@ -74,7 +73,7 @@ impl<'a> KeySort<'a> {
         check_types(index, shape.keys)?;
         let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, participants, 2) / 1024;
         // SAFETY: the caller vouches for the current context.
-        let key = unsafe { UniqueKey::new(index, McxtRef::from_raw(ptr::null_mut()))? };
+        let key = UniqueKey::new(index, crate::storage::l0::current_mcxt())?;
         let (mut orders, mut collations): (Vec<_>, Vec<_>) = key.order().unzip();
         let mut attnos: Vec<i16> = (1..).take(shape.keys).collect();
         let (mut nulls_first, count) = (vec![false; shape.keys], shape.keys as c_int);
@@ -237,8 +236,7 @@ fn decoded<R>(
     read: impl FnOnce(&UniqueKeyValues<'_>) -> R,
 ) -> Result<R, SiftError> {
     let short = || SiftError::invariant("a key ends too early");
-    // SAFETY: the current context outlives this call.
-    let memory = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+    let memory = crate::storage::l0::current_mcxt();
     // SAFETY: the key is used only here.
     let (schema, key) = (schema_of(index)?, { UniqueKey::new(index, memory)? });
     let (mut values, mut nulls) = (Vec::with_capacity(key.len()), Vec::with_capacity(key.len()));

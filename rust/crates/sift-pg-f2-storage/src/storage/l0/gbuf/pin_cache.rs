@@ -226,10 +226,10 @@ pub unsafe extern "C" fn sift_f2_pin_open(
     part_id: u32,
 ) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+        let rel = &*rel;
+        crate::manifest::pg_io::pg_call_res(Some(rel), || {
             let store = store.as_ref().ok_or_else(|| SiftError::invariant("part pin requires an open store"))?;
-            *out = sift_r3_pin_open(&*rel, store, &*d, part_id, false)?.as_ptr().cast();
-            Ok(())
+            Ok(sift_r3_pin_open(rel, store, &*d, part_id, false)?.as_ptr().cast())
         })
     }
 }

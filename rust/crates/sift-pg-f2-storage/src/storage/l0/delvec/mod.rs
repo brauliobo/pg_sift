@@ -105,7 +105,7 @@ pub struct CDvStream {
     pub dv_gen: u64,
 }
 impl CDvStream {
-    fn from_bytes(dv_gen: u64, data: crate::host::HostBytes) -> Self {
+    pub(super) fn from_bytes(dv_gen: u64, data: crate::host::HostBytes) -> Self {
         let len = data.len() as u32;
         Self { dv_gen, bytes: unsafe { data.leak() }.as_mut_ptr().cast(), len, _pad: 0 }
     }
@@ -235,4 +235,48 @@ fn sift_r3_dv_stream_untailed_try(rel: &HostRel, dv_blk: u32) -> Result<(u32, bo
     let flags = sift_abi::bytes::u16_at(data, core::mem::offset_of!(CDvHeaderData, flags));
     let len = sift_abi::bytes::u32_at(data, core::mem::offset_of!(CDvHeaderData, stream_len));
     Ok((len, flags & SIFT_DV_FLAG_DELTA_TAIL == 0))
+}
+#[inline]
+pub(super) fn dv_grans(dv: &CDv) -> &[CDvGran] {
+    unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) }
+}
+#[inline]
+pub(super) fn gran_rows(g: &CDvGran) -> &[u16] {
+    unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead.max(0) as usize) }
+}
+#[inline]
+pub(super) fn gran_xmaxs(g: &CDvGran) -> &[CDvXmaxEntry] {
+    unsafe { sift_pg_base::guard::opt_slice(g.xmax, g.ndead.max(0) as usize) }
+}
+#[inline]
+pub(super) fn gran_rows_xmaxs_mut(g: &mut CDvGran, cap: usize) -> (&mut [u16], &mut [CDvXmaxEntry]) {
+    unsafe { (sift_pg_base::guard::opt_slice_mut(g.rows, cap), sift_pg_base::guard::opt_slice_mut(g.xmax, cap)) }
+}
+#[inline]
+pub(super) fn dv_header_ref(bytes: &[u8]) -> &CDvHeaderData {
+    unsafe { &*bytes.as_ptr().cast() }
+}
+#[inline]
+pub(super) fn read_dv_header(bytes: &[u8]) -> CDvHeaderData {
+    let mut h = CDvHeaderData::default();
+    unsafe {
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), (&raw mut h).cast(), core::mem::size_of::<CDvHeaderData>());
+    }
+    h
+}
+#[inline]
+pub(super) fn vis_deleted_cached(xc: &mut CXidCacheBuf, x: CDvXmaxEntry) -> bool {
+    unsafe { crate::storage::part::vis::sift_vis_deleted_cached(core::ptr::from_mut(xc).cast(), x.xmax, x.cmax) }
+}
+#[inline]
+pub(crate) fn part_desc_ref(
+    d: &crate::f2::storage::abi::base::CPartDesc,
+) -> &sift_pg_base::abi::sift_types::CSiftPartDesc {
+    unsafe { &*core::ptr::from_ref(d).cast() }
+}
+#[inline]
+pub(crate) fn part_desc_mut(
+    d: &mut crate::f2::storage::abi::base::CPartDesc,
+) -> &mut sift_pg_base::abi::sift_types::CSiftPartDesc {
+    unsafe { &mut *core::ptr::from_mut(d).cast() }
 }

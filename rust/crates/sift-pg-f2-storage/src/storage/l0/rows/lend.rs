@@ -40,14 +40,9 @@ impl TextArrays {
 
 /// What a spec says about column `col`, in the form the part writer takes.
 pub(super) fn describe(spec: &CSiftPartSpec, col: usize, kind: i32) -> CColIn {
-    // SAFETY: each array a spec has holds a value per column.
-    let (hint, key_leaf, scale) = unsafe {
-        (
-            spec.hints.as_ref().map_or(SIFT_CHINT_AUTO, |hints| *ptr::from_ref(hints).add(col)),
-            spec.key_leaf.as_ref().is_some_and(|leaf| *ptr::from_ref(leaf).add(col)),
-            spec.scales.as_ref().map_or(0, |scales| *ptr::from_ref(scales).add(col)),
-        )
-    };
+    let hint = crate::storage::l0::spec_hints(spec).get(col).copied().unwrap_or(SIFT_CHINT_AUTO);
+    let key_leaf = crate::storage::l0::spec_key_leaf(spec).get(col).copied().unwrap_or(false);
+    let scale = crate::storage::l0::spec_scales(spec).get(col).copied().unwrap_or(0);
     CColIn {
         kind,
         hint: hint & !SIFT_CHINT_ASTEXT,

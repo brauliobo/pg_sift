@@ -40,32 +40,40 @@ pub(super) struct PinnedKeyPart<'a> {
 
 impl<'a> PinnedKeyPart<'a> {
     pub(super) fn new(index: &'a HostRel, part_id: u64, part: &CSiftPartDesc) -> Result<Self, SiftError> {
-        // SAFETY: the index is open and the part belongs to it.
-        let pin = unsafe { sift_rs_f2_scan_pin(index, &*ptr::from_ref(part).cast(), part_id as u32)? };
-        // SAFETY: the pin is live until it is given back, and this call makes this value one of its holders.
-        guard(|| unsafe { sift_f2_pin_hold(&*pin.as_ptr().cast()) })?;
+        // SAFETY: the index is open, the part belongs to it, and this value holds the pin until drop.
+        let pin = unsafe {
+            let pin = sift_rs_f2_scan_pin(index, &*ptr::from_ref(part).cast(), part_id as u32)?;
+            guard(|| sift_f2_pin_hold(&*pin.as_ptr().cast()))?;
+            pin
+        };
         Ok(Self { index, pin })
+    }
+
+    fn pin(&self) -> &CSiftF2PartPin {
+        // SAFETY: the pin is held until drop.
+        unsafe { &*self.pin.as_ptr() }
     }
 
     fn part(&self) -> &CSiftPart {
         // SAFETY: the pin is held.
-        unsafe { &*(*self.pin.as_ptr()).part_ptr() }
+        unsafe { &*self.pin().part_ptr() }
     }
 
     fn granules(&self) -> &[CGranuleDesc] {
-        // SAFETY: a pinned part has an entry for each granule.
-        unsafe { (*self.pin.as_ptr()).granules() }
+        self.pin().granules()
+    }
+
+    fn reader(&self) -> Result<sift_pg_col::host::types::PartReader<'_>, SiftError> {
+        // SAFETY: the index is open and the pin is held.
+        unsafe { sift_pg_col::host::types::PartReader::borrow(self.index, self.part()) }
     }
 
     /// The rows of a granule, in memory of the current context.
     fn tids(&self, granule: usize) -> Result<PgSlice<'_, u64>, SiftError> {
-        unsafe {
-            let reader = sift_pg_col::host::types::PartReader::borrow(&*self.index.as_ptr(), self.part())?;
-            sift_r3_part_read_tids(
-                sift_pg_col::host::types::GranuleReader { reader, dir: self.granules() },
-                granule as u32,
-            )
-        }
+        sift_r3_part_read_tids(
+            sift_pg_col::host::types::GranuleReader { reader: self.reader()?, dir: self.granules() },
+            granule as u32,
+        )
     }
 
     /// Gives `put` the fingerprint of the key of each row, until it has no room. Tells whether there was room.
@@ -74,8 +82,7 @@ impl<'a> PinnedKeyPart<'a> {
         rows: &KeyRows<'_>,
         put: &mut dyn FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
-        // SAFETY: the current context outlives this call.
-        let mut memory = PgMemCtx::growing(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift unique part keys")?;
+        let mut memory = PgMemCtx::growing(crate::storage::l0::current_mcxt(), c"sift unique part keys")?;
         for granule in 0..self.granules().len() {
             let room = memory.mcxt().switch(|| {
                 let tids = self.tids(granule)?;
@@ -90,10 +97,7 @@ impl<'a> PinnedKeyPart<'a> {
     }
 
     pub(super) fn filter<'c>(&self, memory: McxtRef<'c>) -> Result<StoredFilter<'c>, SiftError> {
-        let section = unsafe {
-            let reader = sift_pg_col::host::types::PartReader::borrow(&*self.index.as_ptr(), self.part())?;
-            sift_r3_part_read_section(reader, SEC_UNIQUE_FILTER)?
-        };
+        let section = sift_r3_part_read_section(self.reader()?, SEC_UNIQUE_FILTER)?;
         let Some(blocks) = section.as_deref().and_then(stored_blocks) else { return Ok(StoredFilter::Missing) };
         if !has_room(blocks.len()) {
             return Ok(StoredFilter::NoRoom);
@@ -108,14 +112,18 @@ impl<'a> PinnedKeyPart<'a> {
 
 /// The blocks in a section that holds a filter.
 fn stored_blocks(section: &[u8]) -> Option<&[u8]> {
+    use sift_abi::bytes::{u16_at, u32_at};
     let (header, blocks) = section.split_at_checked(HEADER)?;
-    // SAFETY: the header has this many bytes, and any bytes are one.
-    let header = unsafe { header.as_ptr().cast::<CUniqFilterHdr>().read_unaligned() };
-    let known = header.magic == SIFT_UNIQ_FILTER_MAGIC
-        && header.version == SIFT_UNIQ_FILTER_VERSION
-        && usize::from(header.nprobes) == SIFT_UNIQ_BLOOM_PROBES
-        && header.flags == 0;
-    let whole = header.nblocks as usize * size_of::<Block>() == blocks.len();
+    let magic = u32_at(header, core::mem::offset_of!(CUniqFilterHdr, magic));
+    let version = u16_at(header, core::mem::offset_of!(CUniqFilterHdr, version));
+    let nprobes = u16_at(header, core::mem::offset_of!(CUniqFilterHdr, nprobes));
+    let nblocks = u32_at(header, core::mem::offset_of!(CUniqFilterHdr, nblocks));
+    let flags = u32_at(header, core::mem::offset_of!(CUniqFilterHdr, flags));
+    let known = magic == SIFT_UNIQ_FILTER_MAGIC
+        && version == SIFT_UNIQ_FILTER_VERSION
+        && usize::from(nprobes) == SIFT_UNIQ_BLOOM_PROBES
+        && flags == 0;
+    let whole = nblocks as usize * size_of::<Block>() == blocks.len();
     (known && whole && !blocks.is_empty() && blocks.len() <= SIFT_UNIQ_BLOOM_MAX_BYTES).then_some(blocks)
 }
 

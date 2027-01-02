@@ -16,7 +16,6 @@ use crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_q
 use crate::f2::storage::l0::ops::CL0Totals;
 use crate::f2::storage::l0::ops::pg::heads::NewSlabHead;
 use crate::f2::storage::l0::ops::pg::l0_hot_flush::after_part;
-use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 
 /// Puts a part with the rows of a slab in its place, and gives its `pages` back. A flush that `started` from this count
 /// of appends takes place only while nothing was added since. Returns whether it did.
@@ -45,8 +44,7 @@ pub(crate) fn slab_publish(
     let mut committed = false;
     let head = NewSlabHead {
         part: has_part.then_some(&part),
-        // SAFETY: the caller promises that `spec` is complete.
-        key_sig: unsafe { sift_f2_spec_key_sig(spec) },
+        key_sig: crate::storage::l0::ops::spec_key_sig(spec),
         release: &release,
         ..NewSlabHead::new(part_id, key_lo, INVALID_BLOCK_NUMBER, CL0Totals::default())
     };
