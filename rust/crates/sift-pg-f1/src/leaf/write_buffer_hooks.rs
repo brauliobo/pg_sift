@@ -247,7 +247,7 @@ pub(crate) fn ref_fetch_try(
                 if what != 0 {
                     x.gone = what == 1;
                     if x.gone {
-                        let _ = wbuf_arena_put_impl(index, seg_gen, &x.tid, x.xmin, None, usize::MAX);
+                        wbuf_arena_put_impl(index, seg_gen, &x.tid, x.xmin, None, usize::MAX)?;
                     }
                     continue;
                 }

@@ -502,7 +502,7 @@ pub(crate) fn sift_rs_scope_lookup_read_member(
         let mut cb_inex = read.inexact;
         let mut cb_fb: Option<&'static core::ffi::CStr> = read.fallback;
         let mut cb = |cube: &SiftScopeCubeAccC, eid: i64, bucket: i32, _: &mut bool| {
-            let bucket_bad = info.by_month && !pg_scope_bucket_ok(sp_ref, grain, bucket);
+            let bucket_bad = info.by_month && !pg_scope_bucket_ok(sp_ref, grain, bucket)?;
             if bucket_bad {
                 cb_fb = Some(c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on");
                 cb_inex = true;

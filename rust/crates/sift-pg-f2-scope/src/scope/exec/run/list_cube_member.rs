@@ -225,7 +225,7 @@ pub(super) fn list_cube_member_run(
                         for &mid in &dg.members {
                             check_interrupts_rs()?;
                             st.read.keys_read += 1;
-                            if !fold_plain_key(st, &reader, &base_env, &mut tab, mid) {
+                            if !fold_plain_key(st, &reader, &base_env, &mut tab, mid)? {
                                 return Ok(false);
                             }
                         }

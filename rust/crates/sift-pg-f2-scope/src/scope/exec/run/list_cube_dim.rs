@@ -41,8 +41,8 @@ pub(super) fn next_lc_scope_key<S: SlcRangeSource>(
     bound: bool,
     keys: &[i64],
     ki: usize,
-) -> Option<i64> {
-    if bound { Some(keys[ki]) } else { reader.key_entry(ki as u32).ok().map(|ke| ke.scope_key) }
+) -> Result<i64, SiftError> {
+    if bound { Ok(keys[ki]) } else { Ok(reader.key_entry(ki as u32)?.scope_key) }
 }
 
 pub(super) struct EmptyLcCtx<'a> {
@@ -446,12 +446,9 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
     env: &LcFoldEnv<'_>,
     tab: &mut ListCubeExecTable,
     sk: i64,
-) -> bool {
+) -> Result<bool, SiftError> {
     if env.setup.need_elem {
-        let Ok(cells) = reader.read_key(sk, Some(&CAbiHost)) else {
-            st.read.inexact = true;
-            return false;
-        };
+        let cells = reader.read_key(sk, Some(&CAbiHost))?;
         if !cells.is_empty() {
             let lc_cells: Vec<LcCellC> = cells.into_iter().map(to_lc_cell).collect();
             fold_elem_arms(
@@ -470,10 +467,7 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
         }
     }
     if env.setup.need_pf {
-        let Ok(pf_opt) = reader.read_pf_key(sk, Some(&CAbiHost)) else {
-            st.read.inexact = true;
-            return false;
-        };
+        let pf_opt = reader.read_pf_key(sk, Some(&CAbiHost))?;
         if let Some(pk) = pf_opt {
             let ok = fold_pf_arms(
                 tab,
@@ -494,11 +488,11 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
             );
             if !ok {
                 st.read.inexact = true;
-                return false;
+                return Ok(false);
             }
         }
     }
-    true
+    Ok(true)
 }
 
 #[derive(Debug)]
@@ -690,10 +684,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
             )
         };
         if env.base.setup.need_elem {
-            let Ok(cells) = reader.read_dim_elem_key(sk, Some(&CAbiHost)) else {
-                st.read.inexact = true;
-                return Ok(false);
-            };
+            let cells = reader.read_dim_elem_key(sk, Some(&CAbiHost))?;
             let mut by_eval: HashMap<usize, Vec<LcCellC>> = HashMap::new();
             for dc in cells {
                 if dc.dim_idx == env.target_dim_idx {
@@ -721,10 +712,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
             }
         }
         if env.base.setup.need_pf {
-            let Ok(pf_opt) = reader.read_dim_pf_key(sk, Some(&CAbiHost)) else {
-                st.read.inexact = true;
-                return Ok(false);
-            };
+            let pf_opt = reader.read_dim_pf_key(sk, Some(&CAbiHost))?;
             if let Some(pk) = pf_opt {
                 let mut by_eval: HashMap<usize, Vec<SiftScopeListCubePfCell>> = HashMap::new();
                 for dc in pk.cells {
@@ -902,10 +890,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                 let niter = if bound { keys.len() } else { reader.hdr.nkeys as usize };
                 for ki in 0..niter {
                     check_interrupts_rs()?;
-                    let Some(sk) = next_lc_scope_key(reader, bound, keys, ki) else {
-                        st.read.inexact = true;
-                        return Ok(false);
-                    };
+                    let sk = next_lc_scope_key(reader, bound, keys, ki)?;
                     st.read.keys_read += 1;
                     if !fold_dim_key(st, reader, &env, &mut mapper, &mut tables, sk)? {
                         return Ok(false);

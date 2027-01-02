@@ -202,7 +202,7 @@ pub(crate) fn sift_rs_maint_leaves_scan(
             for u in 0..seg.nsb {
                 let record = cseg_unit(seg, u)?;
                 let rec = record.bytes();
-                if !crate::maint::ops::sift_cpg_mnt_leaves_unit_cb(rec, sc, ch, by) {
+                if !crate::maint::ops::sift_cpg_mnt_leaves_unit_cb(rec, sc, ch, by)? {
                     return Err(SiftError::corrupt_index(format!("Unit {u} of segment {} does not parse.", e.seg_gen)));
                 }
             }

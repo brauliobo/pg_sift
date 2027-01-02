@@ -157,7 +157,7 @@ impl SummaryReader<'_> {
                 if w.ranged && !(w.first..=w.last).contains(&month) {
                     continue;
                 }
-                if sp.time_type == DATEOID && sp.month_utc && !pg_scope_date_utc_safe(GRAIN_MONTH, month) {
+                if sp.time_type == DATEOID && sp.month_utc && !pg_scope_date_utc_safe(GRAIN_MONTH, month)? {
                     read.reject(c"the months of the summary are those of UTC, not of the session time zone");
                     return Ok(false);
                 }

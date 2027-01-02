@@ -37,10 +37,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
         } else if reader.hdr.nkeys <= 256 {
             let mut v = Vec::with_capacity(reader.hdr.nkeys as usize);
             for ki in 0..reader.hdr.nkeys {
-                let Ok(ke) = reader.key_entry(ki) else {
-                    st.read.reject(c"list cube summary has unrefreshed overlay changes");
-                    return Ok(false);
-                };
+                let ke = reader.key_entry(ki)?;
                 v.push(ke.scope_key);
             }
             v

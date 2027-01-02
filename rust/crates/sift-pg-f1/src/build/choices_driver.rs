@@ -202,9 +202,17 @@ fn derive_all(
             }
         }
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
+            let mut cap_err = None;
             choices_par::run_col_caps(index, &mut |id, val| {
-                let _ = d.add(id, val, None);
+                if cap_err.is_none()
+                    && let Err(e) = d.add(id, val, None)
+                {
+                    cap_err = Some(e);
+                }
             })?;
+            if let Some(e) = cap_err {
+                return Err(e);
+            }
         }
         let (has_scope, coded, two) = choices_par::scope_minor_flags(index)?;
         if has_scope {

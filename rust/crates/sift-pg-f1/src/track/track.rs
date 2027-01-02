@@ -295,7 +295,10 @@ fn track_reconcile_ref(index: &HostRel) -> Result<(), SiftError> {
             let heap =
                 trk_open_heap_briefly(index, ACCESS_SHARE_LOCK, ACCESS_SHARE_LOCK, c"read its track_changes triggers")?;
             let log_opt = trk_log_get(index, false)?;
-            log_opt.is_some_and(|(_, chan)| channel_as_asked(heap.rel(), index, true, &chan).unwrap_or(false))
+            match log_opt {
+                Some((_, chan)) => channel_as_asked(heap.rel(), index, true, &chan)?,
+                None => false,
+            }
         };
         if already_ok {
             return Ok(());

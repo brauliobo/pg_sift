@@ -120,7 +120,8 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                     let heard = why.is_none() && !plan.bad && sift_rs_col_hear_apply(heap_r, idx_r, &plan)?;
                     if vouched && let Some((log_p, chan)) = log_opt {
                         let mut nch = SiftTombChanC::default();
-                        if heard && let Ok(tr2) = sift_rs_col_hear_find(idx_r, ctid) {
+                        if heard {
+                            let tr2 = sift_rs_col_hear_find(idx_r, ctid)?;
                             nch = chan;
                             nch.witness = [sift_rs_col_hear_witness(&tr2, 0), sift_rs_col_hear_witness(&tr2, 1)];
                         }

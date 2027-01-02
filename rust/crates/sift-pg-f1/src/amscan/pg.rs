@@ -394,9 +394,7 @@ pub(crate) fn fetch_end_pg(so: &mut AmScan) {
 }
 pub(crate) fn amrescan_copy_keys(scan: &HostIndexScan, keys: &[sift_pg_base::sys::pg::ScanKeyData]) {
     let keys = if keys.is_empty() { ptr::null_mut() } else { keys.as_ptr().cast_mut().cast() };
-    unsafe {
-        let _ = pg::scan_keys(scan.as_ptr(), keys);
-    };
+    unsafe { pg::scan_keys(scan.as_ptr(), keys) };
 }
 pub(crate) fn amendscan_finish_pg_try(scan: &HostIndexScan, so: &mut AmScan, dirty_rows: i64) -> Result<(), SiftError> {
     unsafe {

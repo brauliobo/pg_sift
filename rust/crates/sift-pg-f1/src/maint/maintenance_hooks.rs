@@ -404,22 +404,22 @@ pub(crate) fn sift_cpg_mnt_leaves_unit_cb(
     sc: &SiftColSchema,
     ch_sl: &mut [i64],
     by_sl: &mut [i64],
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut v = sift_pg_base::zero::FromZeros::new_zeroed();
         if !sift_cunit_parse(rec.as_ptr(), rec.len() as u32, sc, &mut v) {
-            return false;
+            return Ok(false);
         }
         let ncols = sc.ncols();
         let clen_sl = opt_slice(v.chunk_len, ncols);
         for c_idx in 0..ncols {
-            if let Ok(Some(cc)) = unit_chunk(&v, c_idx) {
+            if let Some(cc) = unit_chunk(&v, c_idx)? {
                 let slot = if cc.enc == crate::consts::SIFT_COLENC_ISTR { 4 } else { (cc.enc as usize).min(3) };
                 ch_sl[c_idx * 5 + slot] += 1;
                 by_sl[c_idx] += i64::from(clen_sl[c_idx]);
             }
         }
-        true
+        Ok(true)
     }
 }
 struct CloseIndexGuard<'a>(&'a HostRel);

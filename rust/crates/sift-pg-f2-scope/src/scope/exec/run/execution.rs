@@ -121,13 +121,13 @@ pub(crate) fn pg_scope_ext_lookup_ptr(ext: Option<&CSiftScopeDimExt>) -> Option<
 }
 
 #[inline]
-pub(crate) fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> bool {
-    unsafe { bucket_ok(sp, grain, bucket) }.unwrap_or(false)
+pub(crate) fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<bool, SiftError> {
+    unsafe { bucket_ok(sp, grain, bucket) }
 }
 
 #[inline]
-pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
-    unsafe { date_utc_bucket_safe(grain, bucket) }.unwrap_or(false)
+pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> Result<bool, SiftError> {
+    unsafe { date_utc_bucket_safe(grain, bucket) }
 }
 
 pub(crate) fn pg_scope_dim_group_datum(

@@ -297,12 +297,9 @@ fn scan_list_cube(
                 let niter = if bound { keys.len() } else { reader.hdr.nkeys as usize };
                 for ki in 0..niter {
                     check_interrupts_rs()?;
-                    let Some(sk) = next_lc_scope_key(&reader, bound, keys, ki) else {
-                        st.read.inexact = true;
-                        return Ok(false);
-                    };
+                    let sk = next_lc_scope_key(&reader, bound, keys, ki)?;
                     st.read.keys_read += 1;
-                    if !fold_plain_key(st, &reader, &env, &mut tab, sk) {
+                    if !fold_plain_key(st, &reader, &env, &mut tab, sk)? {
                         return Ok(false);
                     }
                 }
