@@ -281,38 +281,35 @@ fn test_calendar_ffi() {
     assert_eq!(sift_rs_vcal_date_to_ts(&mut ts, &dates, &[], &[], &chk), -1);
     assert_eq!(ts[0], 0);
     assert_eq!(ts[2], i64::MAX);
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        // In-place date_trunc(YEAR) (unit = 7)
-        ts[0] = 86_400_000_000 * 45; // 2000-02-15
-        assert_eq!(
-            sift_rs_vcal_date_trunc(SiftRsVcalDateTruncArgs {
-                d: ts.as_mut_ptr(),
-                a: ts.as_ptr(),
-                n: 3,
-                unit: 7,
-                zone_from: ptr::null(),
-                zone_off: ptr::null(),
-                zone_n: 0,
-                chk: chk.as_ptr()
-            }),
-            -1
-        );
-        assert_eq!(ts[0], 0); // 2000-01-01
-        sift_rs_vcal_extract(SiftRsVcalExtractArgs {
-            out: years.as_mut_ptr().cast(),
-            a: dates.as_ptr().cast(),
-            is_date: true,
+    // In-place date_trunc(YEAR) (unit = 7)
+    ts[0] = 86_400_000_000 * 45; // 2000-02-15
+    assert_eq!(
+        sift_rs_vcal_date_trunc(SiftRsVcalDateTruncArgs {
+            d: ts.as_mut_ptr(),
+            a: ts.as_ptr(),
             n: 3,
-            field: 0,
+            unit: 7,
             zone_from: ptr::null(),
             zone_off: ptr::null(),
             zone_n: 0,
-            chk: chk.as_ptr(),
-            special: special.as_mut_ptr(),
-        });
-        assert_eq!(years, [2000, 2001, i64::MAX]);
-    }
+            chk: chk.as_ptr()
+        }),
+        -1
+    );
+    assert_eq!(ts[0], 0); // 2000-01-01
+    sift_rs_vcal_extract(SiftRsVcalExtractArgs {
+        out: years.as_mut_ptr().cast(),
+        a: dates.as_ptr().cast(),
+        is_date: true,
+        n: 3,
+        field: 0,
+        zone_from: ptr::null(),
+        zone_off: ptr::null(),
+        zone_n: 0,
+        chk: chk.as_ptr(),
+        special: special.as_mut_ptr(),
+    });
+    assert_eq!(years, [2000, 2001, i64::MAX]);
 }
 
 #[test]

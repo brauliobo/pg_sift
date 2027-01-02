@@ -116,7 +116,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/periods/mod.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/periods/rows.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/scope/periods/series.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/mod.rs	10
-rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/tail.rs	10
+rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/tail.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_ops.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_walk.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/mod.rs	32

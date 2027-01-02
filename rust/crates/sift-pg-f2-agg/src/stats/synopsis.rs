@@ -222,7 +222,8 @@ fn load_inline_col_synopsis(
         let (mut ents, nents, tlen, mi) = sift_f2e_pg_syn_read_tail_inline(rel.as_ptr(), raw.as_mut_ptr(), raw.len())?;
         let live = mi.total_rows.saturating_sub(mi.total_dead);
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
-        let decoded = tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut syn);
+        let decoded =
+            tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut syn);
         if nents <= 0
             || ents.is_null()
             || (require_zero_dead && mi.total_dead != 0)

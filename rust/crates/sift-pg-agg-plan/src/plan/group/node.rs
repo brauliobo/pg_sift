@@ -58,7 +58,9 @@ pub unsafe extern "C" fn sift_agg_group_new(
     cx: *mut HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggGroup {
-    rs_out(|| unsafe { Ok(group_new_run(&*spec, McxtRef::from_raw(cx), PgRef::from_raw(desc.cast()), 0, true)?.as_ptr()) })
+    rs_out(|| unsafe {
+        Ok(group_new_run(&*spec, McxtRef::from_raw(cx), PgRef::from_raw(desc.cast()), 0, true)?.as_ptr())
+    })
 }
 pub unsafe extern "C" fn sift_agg_group_new_within(
     spec: *const CSiftAggSpec,

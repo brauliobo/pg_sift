@@ -223,8 +223,9 @@ fn pack_call_fields(args: u64, id0: u32, id1: u32, coll: u32, input_coll: u32) -
 }
 pub fn func_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(planner_node::<pg_type::FuncExpr>(&n)
-        .map_or((0, 0, 0, 0), |v| pack_call_fields(u64_p(v.args().as_ptr()), v.funcid(), v.funcresulttype(), v.funccollid(), v.inputcollid())))
+    Ok(planner_node::<pg_type::FuncExpr>(&n).map_or((0, 0, 0, 0), |v| {
+        pack_call_fields(u64_p(v.args().as_ptr()), v.funcid(), v.funcresulttype(), v.funccollid(), v.inputcollid())
+    }))
 }
 pub fn aggref_args_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = a.as_ptr();
@@ -273,8 +274,9 @@ pub fn string_value(node: PgRef<'_, sift_abi::PgNode>) -> &str {
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);
-    Ok(planner_operator(&n)
-        .map_or((0, 0, 0, 0), |v| pack_call_fields(u64_p(v.args().as_ptr()), v.opno(), v.opfuncid(), v.opcollid(), v.inputcollid())))
+    Ok(planner_operator(&n).map_or((0, 0, 0, 0), |v| {
+        pack_call_fields(u64_p(v.args().as_ptr()), v.opno(), v.opfuncid(), v.opcollid(), v.inputcollid())
+    }))
 }
 pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);

@@ -215,10 +215,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
         Ok((d_ptr, &raw mut d.guard))
     }
 }
-pub(crate) fn sift_r3_pg_sort_open_read(
-    src: &CSiftAggProjSource,
-    proj_gen: u64,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn sift_r3_pg_sort_open_read(src: &CSiftAggProjSource, proj_gen: u64) -> Result<*mut c_void, SiftError> {
     unsafe {
         let part = crate::proj::ctx_key::sift_r3_rs_proj_part_of(src, proj_gen)?;
         let mut r =

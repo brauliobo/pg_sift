@@ -50,44 +50,38 @@ fn default_cost_params() -> SiftRsPgCostParams {
 fn cost_and_cardinality_ffi_parity() {
     let p = default_cost_params();
     let mut need = 0.0;
-    // SAFETY: stack pointers are valid for the duration of the call.
-    let spill = unsafe {
-        sift_rs_f6_group_spill_cost(SiftRsF6GroupSpillCostArgs {
-            nkeys: 2,
-            naggs: 3,
-            slot64_bytes: 24,
-            acc_bytes: 32,
-            eff_groups: 500_000.0,
-            rows: 2_000_000.0,
-            budget_bytes: 8_388_608.0,
-            params: &p,
-            need_bytes_out: &mut need,
-        })
-    };
+    let spill = sift_rs_f6_group_spill_cost(SiftRsF6GroupSpillCostArgs {
+        nkeys: 2,
+        naggs: 3,
+        slot64_bytes: 24,
+        acc_bytes: 32,
+        eff_groups: 500_000.0,
+        rows: 2_000_000.0,
+        budget_bytes: 8_388_608.0,
+        params: &p,
+        need_bytes_out: &mut need,
+    });
     assert!(need > 8_388_608.0);
     assert!(spill > 0.0);
 
     let mut startup = 0.0;
     let mut total = 0.0;
-    // SAFETY: stack pointers are valid.
-    unsafe {
-        sift_rs_f6_agg_scan_cost(SiftRsF6AggScanCostArgs {
-            open: 100.0,
-            qual_row: 0.0,
-            tuples: 100_000.0,
-            rows: 10_000.0,
-            pages: 500.0,
-            f_prune: 0.25,
-            row_frac: 0.0,
-            groups: 50.0,
-            f_join: 1.0,
-            ncols_read: 3,
-            natts: 10,
-            params: &p,
-            startup_out: &mut startup,
-            total_out: &mut total,
-        });
-    }
+    sift_rs_f6_agg_scan_cost(SiftRsF6AggScanCostArgs {
+        open: 100.0,
+        qual_row: 0.0,
+        tuples: 100_000.0,
+        rows: 10_000.0,
+        pages: 500.0,
+        f_prune: 0.25,
+        row_frac: 0.0,
+        groups: 50.0,
+        f_join: 1.0,
+        ncols_read: 3,
+        natts: 10,
+        params: &p,
+        startup_out: &mut startup,
+        total_out: &mut total,
+    });
     assert!(total >= startup && startup >= 100.0);
 
     assert!((sift_rs_f6_key_pg_ndv(-0.5, 200.0) - 100.0).abs() < 1e-9);
@@ -182,8 +176,7 @@ fn numeric_rejects_invalid_output() {
     let mut sel = CSiftBatchSel::new_zeroed();
     sel.n_raw = 1;
     let dr = CSiftAggDerive::new_zeroed();
-    // SAFETY: no active rows or operands, so no lane of the output buffer is accessed.
-    let result = unsafe { numeric::sift_rs_vn_derive(&dr, &[], None, 0, &sel, &mut out) };
+    let result = numeric::sift_rs_vn_derive(&dr, &[], None, 0, &sel, &mut out);
     assert!(result.is_err());
     assert_eq!(out.vec.ty(), SVEC_I64);
 }

@@ -253,11 +253,7 @@ impl SortScan {
         Ok(())
     }
 
-    pub(crate) fn open_streams(
-        &mut self,
-        q: &CSiftAggProjQuery,
-        heap: &mut HeapRows,
-    ) -> Result<bool, SiftError> {
+    pub(crate) fn open_streams(&mut self, q: &CSiftAggProjQuery, heap: &mut HeapRows) -> Result<bool, SiftError> {
         // SAFETY: the caller prepared the scan.
         open_streams(self, q, heap)
     }

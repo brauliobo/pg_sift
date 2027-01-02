@@ -242,9 +242,7 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
         )? && ctx.matched)
     }
 }
-pub(crate) fn open_projection_source(
-    proj_ctx: &mut crate::proj::ctx_key::CSiftAggProjCtx,
-) -> Result<bool, SiftError> {
+pub(crate) fn open_projection_source(proj_ctx: &mut crate::proj::ctx_key::CSiftAggProjCtx) -> Result<bool, SiftError> {
     unsafe {
         let h = &*proj_ctx.h;
         let idx = h.derived;

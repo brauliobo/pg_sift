@@ -190,14 +190,18 @@ impl JrnlShmView {
         slot.seq.store(seq + 2, Ordering::Release);
     }
 }
+struct CArrayOut<T> {
+    ptr: *mut T,
+    count: usize,
+}
 fn take_c_vec<T: Copy>(
-    fill: impl FnOnce(*mut *mut T, *mut usize, *mut SiftErrBuf) -> SiftStatus,
+    fill: impl FnOnce(&mut CArrayOut<T>, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<Vec<T>, sift_host::SiftError> {
-    let (mut ptr_out, mut count) = (ptr::null_mut(), 0);
+    let mut out = CArrayOut { ptr: ptr::null_mut(), count: 0 };
     unsafe {
-        sift_pg_base::host_result!(fill(&mut ptr_out, &mut count))?;
-        let list = opt_slice(ptr_out, count).to_vec();
-        sift_pg_base::guard::free_opt(ptr_out);
+        sift_pg_base::host_result!(fill(&mut out))?;
+        let list = opt_slice(out.ptr, out.count).to_vec();
+        sift_pg_base::guard::free_opt(out.ptr);
         Ok(list)
     }
 }
@@ -206,13 +210,13 @@ fn collect_depend_edges(
     dependents: bool,
     consumer_heap: u32,
 ) -> Result<Vec<CDependEdge>, sift_host::SiftError> {
-    take_c_vec(|out, count, eb| unsafe { sift_jrnl_edges(objid, dependents, consumer_heap, out, count, eb) })
+    take_c_vec(|out, eb| unsafe { sift_jrnl_edges(objid, dependents, consumer_heap, &mut out.ptr, &mut out.count, eb) })
 }
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_jrnl_has_consumer(origin, heap_oid, output, eb) })
 }
 pub(crate) fn collect_index_oids(heap: &HostRel) -> Result<Vec<u32>, sift_host::SiftError> {
-    take_c_vec(|out, count, eb| unsafe { sift_jrnl_index_oids(heap.as_ptr(), out, count, eb) })
+    take_c_vec(|out, eb| unsafe { sift_jrnl_index_oids(heap.as_ptr(), &mut out.ptr, &mut out.count, eb) })
 }
 pub fn sift_f2s3_jrnl_sole_unique_cands_try(heap: &HostRel) -> Result<Vec<(i16, u32)>, sift_host::SiftError> {
     let mut cands = Vec::new();

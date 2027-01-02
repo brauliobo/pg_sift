@@ -30,13 +30,10 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
         .unwrap()
     };
     let mut is_null = 1u8;
-    // SAFETY: `bool_vec` covers 4 valid 1-byte lanes.
-    unsafe {
-        assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 0, &mut is_null), 0);
-        assert_eq!(is_null, 0);
-        assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 1, &mut is_null), 1);
-        assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 3, &mut is_null), 1);
-    }
+    assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 0, &mut is_null), 0);
+    assert_eq!(is_null, 0);
+    assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 1, &mut is_null), 1);
+    assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 3, &mut is_null), 1);
 
     // 2. SVEC_I32 4-byte DATE source in sift_datebin_batch.
     let mut days = [0i32, 1, 2, 10];

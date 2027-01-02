@@ -87,20 +87,20 @@ struct TrackCtxRs {
     recursive: bool,
 }
 impl TrackCtxRs {
-    fn new(cx: *mut sift_abi::HostMemCtx, hot: *mut c_void, recursive: bool) -> *mut Self {
-        Box::into_raw(Box::new(Self {
+    fn new(recursive: bool) -> Box<Self> {
+        Box::new(Self {
             cid: 0,
             generation: 0,
             epoch: 0,
-            cx,
+            cx: ptr::null_mut(),
             busy: false,
             live: false,
             own: TrackTargetRs::default(),
             copies: Vec::new(),
             diff_cx: ptr::null_mut(),
-            hot,
+            hot: ptr::null_mut(),
             recursive,
-        }))
+        })
     }
 }
 impl Drop for TrackCtxRs {
@@ -355,7 +355,10 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
                 leaf::f2r_recursive_track(output, eb)
             })?;
             cur_cx = rc.old;
-            ctx_ptr = TrackCtxRs::new(rc.cx, rc.hot, true);
+            let mut boxed = TrackCtxRs::new(true);
+            boxed.cx = rc.cx;
+            boxed.hot = rc.hot;
+            ctx_ptr = Box::into_raw(boxed);
         } else if ctx_ptr.is_null()
             || (*ctx_ptr).generation != entry_gen
             || (*ctx_ptr).cid != cur_cid
@@ -365,7 +368,10 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
             let rc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                 leaf::f2r_reset_track(entry, output, eb)
             })?;
-            ctx_ptr = TrackCtxRs::new(entry_cx.cast(), rc, false);
+            let mut boxed = TrackCtxRs::new(false);
+            boxed.cx = entry_cx.cast();
+            boxed.hot = rc;
+            ctx_ptr = Box::into_raw(boxed);
             leaf::f2r_publish_track(entry, ctx_ptr.cast(), trk_ctx_release_cb);
         }
         (*ctx_ptr).busy = true;

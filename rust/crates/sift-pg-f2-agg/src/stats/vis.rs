@@ -277,11 +277,7 @@ pub unsafe extern "C" fn sift_agg_vis_free(m: *mut AggVisMap) {
 }
 
 /// Whether the snapshot of `vet` sees every row of `part`.
-pub fn part_visible(
-    map: &mut VisMap,
-    vet: &CSiftAggVet,
-    part: Option<&CSiftPartDesc>,
-) -> Result<bool, SiftError> {
+pub fn part_visible(map: &mut VisMap, vet: &CSiftAggVet, part: Option<&CSiftPartDesc>) -> Result<bool, SiftError> {
     let Some(part) = part else {
         return Ok(false);
     };
