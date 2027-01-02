@@ -31,6 +31,28 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftBytes;
 use sift_pg_agg_exec::vexpr::dkey::{sift_distinct_row_key_res, sift_dkey_null_res};
 use sift_pg_base::zero::FromZeros;
+pub(crate) fn finish_join_custom_plan<'pg>(
+    kind: u64,
+    tlist_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
+    custom_plans_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
+    flags: u32,
+    cpriv_items: &[u64],
+) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
+    let (tlist, custom_plans) = (tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
+    let cpriv = join_host::complex::make_list(cpriv_items)?.as_ptr().cast::<PgNode>();
+    join_host::complex::tail::custom_scan_plan(
+        kind,
+        planner_list(&tlist.cast()),
+        Default::default(),
+        u64::from(flags),
+        planner_list(&custom_plans.cast()),
+        planner_list(&tlist.cast()),
+        planner_list(&cpriv.cast()),
+        0,
+    )
+    .map(opt_abi)
+}
+
 pub fn join_plan_path<'pg>(
     _root: PgRef<'pg, sift_pg_sys::pg::Node>,
     _rel: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
@@ -39,7 +61,6 @@ pub fn join_plan_path<'pg>(
     _clauses: PgListRef<'pg, sift_pg_sys::pg::Node>,
     custom_plans_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
 ) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
-    let (tlist, custom_plans) = (tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
     let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
     let otl = child_targets(custom_plans_r, 0)?;
@@ -103,18 +124,7 @@ pub fn join_plan_path<'pg>(
             }
         }
     }
-    let cpriv = join_host::complex::make_list(&[ints, oexprs, iexprs, resid_out, post_out])?.as_ptr().cast::<PgNode>();
-    join_host::complex::tail::custom_scan_plan(
-        0,
-        planner_list(&tlist.cast()),
-        Default::default(),
-        u64::from(cp.flags()),
-        planner_list(&custom_plans.cast()),
-        planner_list(&tlist.cast()),
-        planner_list(&cpriv.cast()),
-        0,
-    )
-    .map(opt_abi)
+    finish_join_custom_plan(0, tlist_r, custom_plans_r, cp.flags(), &[ints, oexprs, iexprs, resid_out, post_out])
 }
 pub(crate) struct AggJoinState {
     own_slot: *mut PgNode,

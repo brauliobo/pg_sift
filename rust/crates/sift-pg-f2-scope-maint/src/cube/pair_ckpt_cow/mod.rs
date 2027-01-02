@@ -98,44 +98,22 @@ fn cow_decode_block(
     raw_buf: &mut Vec<u8>,
     out: &mut CowBlockBuf,
 ) -> Result<(), sift_host::SiftError> {
-    let mut blk = SiftPairBlockV2C::default();
-    pck2_read_block(s, h, bidx, &mut blk)?;
-    let dlen = blk.data_len as usize;
-    raw_buf.resize(dlen, 0);
-    if dlen > 0 {
-        s.read_slice(h.data_off + blk.data_off, &mut raw_buf[..dlen])?;
-    }
-    let mut cur = WireCursor::new(&raw_buf[..dlen]);
-    let mut cur_mem = blk.first_member;
-    let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-    let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-    out.nmembers = blk.nmembers;
     out.keys.clear();
     out.mults.clear();
     out.npairs = 0;
-    out.run_off[0] = 0;
-    for i in 0..(blk.nmembers as usize) {
-        if cur.bad {
-            break;
-        }
-        cur_mem = if i > 0 { (cur_mem as u64).wrapping_add(cur.get_var()) as i64 } else { blk.first_member };
-        out.members[i] = cur_mem;
-        let nd = if singleton { 1 } else { cur.get_var() };
-        let mut k = 0i64;
-        for j in 0..nd {
-            if cur.bad {
-                break;
-            }
-            let mult = crate::f2::cube::pair_ckpt::pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
+    out.nmembers = crate::f2::cube::pair_ckpt::view::pck2_decode_block_entries(
+        s,
+        h,
+        bidx,
+        raw_buf,
+        (&mut out.members, &mut out.run_off),
+        |k, mult| {
             out.keys.push(k);
             out.mults.push(mult);
             out.npairs += mult;
-        }
-        out.run_off[i + 1] = out.keys.len() as u32;
-    }
-    if cur.bad || !cur.is_empty() {
-        return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
-    }
+            Ok(out.keys.len() as u32)
+        },
+    )?;
     Ok(())
 }
 impl CowOverlayState {

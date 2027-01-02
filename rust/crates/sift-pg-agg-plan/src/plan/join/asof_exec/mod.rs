@@ -384,8 +384,7 @@ pub fn asof_plan_path<'pg>(
     _clauses: PgListRef<'pg, sift_pg_sys::pg::Node>,
     custom_plans_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
 ) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
-    let (root, tlist, custom_plans) =
-        (root_r.as_ptr().cast::<PgNode>(), tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
+    let root = root_r.as_ptr().cast::<PgNode>();
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
     let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
     let head = client::list_node(priv_l.cast(), 0).cast::<c_void>();
@@ -434,16 +433,5 @@ pub fn asof_plan_path<'pg>(
         planner_node(&root),
         client::list_int(planner_ints(&(head as *mut PgNode)), 3),
     )?;
-    let cpriv = join_host::complex::make_list(&[u64_p(ints)])?.as_ptr().cast::<PgNode>();
-    join_host::complex::tail::custom_scan_plan(
-        1,
-        planner_list(&tlist.cast()),
-        Default::default(),
-        u64::from(cp.flags()),
-        planner_list(&custom_plans.cast()),
-        planner_list(&tlist.cast()),
-        planner_list(&cpriv.cast()),
-        0,
-    )
-    .map(crate::pg::opt_abi)
+    crate::plan::join::hash_exec::finish_join_custom_plan(1, tlist_r, custom_plans_r, cp.flags(), &[u64_p(ints)])
 }

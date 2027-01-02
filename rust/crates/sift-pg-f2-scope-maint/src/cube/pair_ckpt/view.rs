@@ -125,47 +125,73 @@ pub(crate) struct Pck2ProbeState<'a> {
     cached_ords: Vec<u32>,
     raw_buf: Vec<u8>,
 }
+pub(in crate::cube) fn pck2_decode_block_entries(
+    s: Section<'_>,
+    h: &SiftPairCkptV2HdrC,
+    blk_idx: u64,
+    raw_buf: &mut Vec<u8>,
+    (members_out, off_out): (&mut [i64], &mut [u32]),
+    mut on_entry: impl FnMut(i64, u64) -> Result<u32, sift_host::SiftError>,
+) -> Result<u16, sift_host::SiftError> {
+    let mut blk = SiftPairBlockV2C::default();
+    pck2_read_block(s, h, blk_idx, &mut blk)?;
+    let dlen = blk.data_len as usize;
+    raw_buf.resize(dlen, 0);
+    if dlen > 0 {
+        s.read_slice(h.data_off + blk.data_off, &mut raw_buf[..dlen])?;
+    }
+    let mut cur = WireCursor::new(&raw_buf[..dlen]);
+    let mut cur_mem = blk.first_member;
+    let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+    let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+    off_out[0] = 0;
+    let mut last_len = 0u32;
+    for i in 0..(blk.nmembers as usize) {
+        if cur.bad {
+            break;
+        }
+        if i > 0 {
+            cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
+        }
+        members_out[i] = cur_mem;
+        let nd = if singleton { 1 } else { cur.get_var() };
+        let mut k = 0i64;
+        for j in 0..nd {
+            if cur.bad {
+                break;
+            }
+            let mult = pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
+            last_len = on_entry(k, mult)?;
+        }
+        off_out[i + 1] = last_len;
+    }
+    if cur.bad || !cur.is_empty() {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
+    }
+    Ok(blk.nmembers)
+}
+
 impl<'a> Pck2ProbeState<'a> {
     fn load_block(&mut self, blk_idx: u64) -> Result<(), sift_host::SiftError> {
         if self.cached_blk == blk_idx {
             return Ok(());
         }
         sift_f2a_phase_visit_pck2(5);
-        let mut blk = SiftPairBlockV2C::default();
-        pck2_read_block(self.s, &self.h, blk_idx, &mut blk)?;
-        let dlen = blk.data_len as usize;
-        self.raw_buf.resize(dlen, 0);
-        if dlen > 0 {
-            self.s.read_slice(self.h.data_off + blk.data_off, &mut self.raw_buf[..dlen])?;
-        }
-        sift_f2a_phase_visit_pck2(15);
-        let mut cur = WireCursor::new(&self.raw_buf[..dlen]);
-        let mut cur_mem = blk.first_member;
-        let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-        let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-        self.cached_nmem = blk.nmembers;
-        self.cached_off[0] = 0;
         self.cached_ords.clear();
         let max_ords = (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64;
-        for i in 0..(blk.nmembers as usize) {
-            if cur.bad {
-                break;
-            }
-            if i > 0 {
-                cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
-            }
-            self.cached_mem[i] = cur_mem;
-            let nd = if singleton { 1 } else { cur.get_var() };
-            let mut k = 0i64;
-            for j in 0..nd {
-                if cur.bad {
-                    break;
-                }
-                let mult = pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
-                let Ok(ord) = self.keys.binary_search(&k) else {
+        let keys = &self.keys;
+        let cached_ords = &mut self.cached_ords;
+        self.cached_nmem = pck2_decode_block_entries(
+            self.s,
+            &self.h,
+            blk_idx,
+            &mut self.raw_buf,
+            (&mut self.cached_mem, &mut self.cached_off),
+            |k, mult| {
+                let Ok(ord) = keys.binary_search(&k) else {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "pair checkpoint v2: key not in dictionary"));
                 };
-                if mult > max_ords.saturating_sub(self.cached_ords.len() as u64) {
+                if mult > max_ords.saturating_sub(cached_ords.len() as u64) {
                     return Err(crate::err_of_hint(
                         SiftStatus::ErrLimit,
                         "too many pair checkpoint ordinals",
@@ -173,14 +199,12 @@ impl<'a> Pck2ProbeState<'a> {
                     ));
                 }
                 for _ in 0..mult {
-                    self.cached_ords.push(ord as u32);
+                    cached_ords.push(ord as u32);
                 }
-            }
-            self.cached_off[i + 1] = self.cached_ords.len() as u32;
-        }
-        if cur.bad || !cur.is_empty() {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
-        }
+                Ok(cached_ords.len() as u32)
+            },
+        )?;
+        sift_f2a_phase_visit_pck2(15);
         let _ = self.mcxt;
         self.cached_blk = blk_idx;
         Ok(())
