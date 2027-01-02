@@ -236,7 +236,6 @@
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
 10	fn	element_view
-38	fn	emit_row_from_rb
 18	fn	empty_batch
 17	fn	encode_aos_cell
 5	fn	encode_measure_aos
@@ -318,7 +317,6 @@
 16	fn	refuse_int
 3	fn	register_xact
 2	fn	rel_locator_eq
-26	fn	remap_is_current_impl
 5	fn	remap_own_end
 2	fn	remove
 5	fn	remove_entry
@@ -441,7 +439,6 @@
 4	fn	window_forget
 27	fn	wire_layout_buf
 8	fn	with_cache
-27	fn	with_cached_section
 4	fn	with_victim
 13	fn	zone_admits
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict

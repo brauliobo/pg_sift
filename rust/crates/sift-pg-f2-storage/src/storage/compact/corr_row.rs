@@ -44,71 +44,134 @@ fn make_corr_val(leaf: usize, ck: i32, base_f: u8, is_n: bool) -> CCorrVal {
         val: 0,
     }
 }
-fn emit_row_from_rb(buf: &mut CorrRows, rb: &CSiftRowBuf, r: usize, src_gen: u64, granule: u32, kind: u16, flags: u16) {
+enum CorrRowSrc<'a> {
+    Rb(&'a CSiftRowBuf),
+    Snap(&'a CorrSnap),
+}
+
+fn emit_row_from_src(buf: &mut CorrRows, src: CorrRowSrc<'_>, r: usize, meta: (u64, u32, u16, u16)) {
+    if !buf.enabled || buf.overflow {
+        return;
+    }
     unsafe {
-        if !buf.enabled || buf.overflow {
-            return;
-        }
-        let ncols = rb.ncols as usize;
+        let ncols = match src {
+            CorrRowSrc::Rb(rb) => rb.ncols as usize,
+            CorrRowSrc::Snap(s) => s.ncols,
+        };
         let mut hdr_flags = 0u16;
         let mut vals: Vec<CCorrVal> = Vec::with_capacity(ncols);
         let mut strs: Vec<u8> = Vec::new();
         for c in 0..ncols {
-            let est_c = if !rb.estart.is_null() { *rb.estart.add(c) } else { ptr::null_mut() };
-            if !est_c.is_null() {
+            let ck = match src {
+                CorrRowSrc::Rb(rb) => *rb.kinds.add(c),
+                CorrRowSrc::Snap(s) => s.kinds[c],
+            };
+            let group_span = |col: usize| -> Option<(usize, usize)> {
+                match src {
+                    CorrRowSrc::Rb(rb) => {
+                        let est_c = if !rb.estart.is_null() { *rb.estart.add(col) } else { ptr::null_mut() };
+                        (!est_c.is_null()).then(|| ((*est_c.add(r)) as usize, (*est_c.add(r + 1)) as usize))
+                    }
+                    CorrRowSrc::Snap(s) => s.estart[col].as_ref().map(|ep| (ep[r] as usize, ep[r + 1] as usize)),
+                }
+            };
+            let is_null_at = |col: usize, idx: usize| -> bool {
+                match src {
+                    CorrRowSrc::Rb(rb) => {
+                        let nlc = *rb.isnull.add(col);
+                        !nlc.is_null() && *nlc.add(idx)
+                    }
+                    CorrRowSrc::Snap(s) => s.isnull[col].as_ref().is_some_and(|v| v[idx]),
+                }
+            };
+            if let Some((e0, e1)) = group_span(c) {
                 hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
-                let (cnt, nlc) = (*est_c.add(r + 1) - *est_c.add(r), *rb.isnull.add(c));
-                let is_n = !nlc.is_null() && *nlc.add(r);
+                let is_n = is_null_at(c, r);
                 vals.push(CCorrVal {
                     leaf: c as u16,
-                    kind: (*rb.kinds.add(c)) as u8,
+                    kind: ck as u8,
                     isnull: SIFT_CORR_VAL_GROUP | if is_n { SIFT_CORR_VAL_NULL } else { 0 },
                     str_len: 0,
-                    val: i64::from(cnt),
+                    val: (e1 - e0) as i64,
                 });
                 continue;
             }
-            let (nlc, ck) = (*rb.isnull.add(c), *rb.kinds.add(c));
-            if nlc.is_null() || !corr_kind_ok(ck) {
+            let has_isnull = match src {
+                CorrRowSrc::Rb(rb) => !(*rb.isnull.add(c)).is_null(),
+                CorrRowSrc::Snap(s) => s.isnull[c].is_some(),
+            };
+            if !has_isnull || !corr_kind_ok(ck) {
                 continue;
             }
-            let par = if !rb.parent.is_null() { *rb.parent.add(c) } else { -1 };
+            let par = match src {
+                CorrRowSrc::Rb(rb) => {
+                    if !rb.parent.is_null() {
+                        *rb.parent.add(c)
+                    } else {
+                        -1
+                    }
+                }
+                CorrRowSrc::Snap(s) => s.parent.as_ref().map_or(-1, |p| p[c]),
+            };
             let (e0, e1, base_f) = if par >= 0 {
                 hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
-                let ep = *rb.estart.add(par as usize);
-                ((*ep.add(r)) as usize, (*ep.add(r + 1)) as usize, SIFT_CORR_VAL_CHILD)
+                let Some((e0, e1)) = group_span(par as usize) else {
+                    continue;
+                };
+                (e0, e1, SIFT_CORR_VAL_CHILD)
             } else {
                 (r, r + 1, 0u8)
             };
             for idx in e0..e1 {
-                let is_n = *nlc.add(idx);
+                let is_n = is_null_at(c, idx);
                 let mut v = make_corr_val(c, ck, base_f, is_n);
                 if !is_n {
                     if ck == (SIFT_CELL_F8 as i32) {
-                        v.val = (*(*rb.f.add(c)).add(idx)).to_bits() as i64;
+                        v.val = match src {
+                            CorrRowSrc::Rb(rb) => (*(*rb.f.add(c)).add(idx)).to_bits() as i64,
+                            CorrRowSrc::Snap(s) => s.f_cols[c][idx] as i64,
+                        };
                     } else if ck == (SIFT_CELL_STR as i32) {
-                        let len = *(*rb.slen.add(c)).add(idx);
-                        v.str_len = len;
                         v.val = strs.len() as i64;
-                        if len > 0 {
-                            let sp = (*(*rb.s.add(c)).add(idx)).cast::<u8>();
-                            strs.extend_from_slice(sift_pg_base::guard::opt_slice(sp, len as usize));
-                        }
+                        v.str_len = match src {
+                            CorrRowSrc::Rb(rb) => {
+                                let len = *(*rb.slen.add(c)).add(idx);
+                                if len > 0 {
+                                    let sp = (*(*rb.s.add(c)).add(idx)).cast::<u8>();
+                                    strs.extend_from_slice(sift_pg_base::guard::opt_slice(sp, len as usize));
+                                }
+                                len
+                            }
+                            CorrRowSrc::Snap(s) => {
+                                let sb = &s.s_cols[c][idx];
+                                strs.extend_from_slice(sb);
+                                sb.len() as u32
+                            }
+                        };
                     } else {
-                        v.val = *(*rb.i.add(c)).add(idx);
+                        v.val = match src {
+                            CorrRowSrc::Rb(rb) => *(*rb.i.add(c)).add(idx),
+                            CorrRowSrc::Snap(s) => s.i_cols[c][idx],
+                        };
                     }
                 }
                 vals.push(v);
             }
         }
+        let (source_gen, src_granule, kind, flags) = meta;
         buf.push(
             hdr_flags,
             &vals,
             &strs,
-            SiftTransformCorrection { source_gen: src_gen, src_granule: granule, kind, flags, ..Default::default() },
+            SiftTransformCorrection { source_gen, src_granule, kind, flags, ..Default::default() },
         );
     }
 }
+
+fn emit_row_from_rb(buf: &mut CorrRows, rb: &CSiftRowBuf, r: usize, src_gen: u64, granule: u32, kind: u16, flags: u16) {
+    emit_row_from_src(buf, CorrRowSrc::Rb(rb), r, (src_gen, granule, kind, flags));
+}
+
 fn emit_row_from_snap(
     buf: &mut CorrRows,
     snap: &CorrSnap,
@@ -118,66 +181,7 @@ fn emit_row_from_snap(
     kind: u16,
     flags: u16,
 ) {
-    if !buf.enabled || buf.overflow {
-        return;
-    }
-    let mut hdr_flags = 0u16;
-    let mut vals: Vec<CCorrVal> = Vec::with_capacity(snap.ncols);
-    let mut strs: Vec<u8> = Vec::new();
-    for c in 0..snap.ncols {
-        if let Some(ref est) = snap.estart[c] {
-            hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
-            let cnt = est[r + 1] - est[r];
-            let is_n = snap.isnull[c].as_ref().is_some_and(|v| v[r]);
-            vals.push(CCorrVal {
-                leaf: c as u16,
-                kind: snap.kinds[c] as u8,
-                isnull: SIFT_CORR_VAL_GROUP | if is_n { SIFT_CORR_VAL_NULL } else { 0 },
-                str_len: 0,
-                val: i64::from(cnt),
-            });
-            continue;
-        }
-        let Some(ref nlc) = snap.isnull[c] else {
-            continue;
-        };
-        let ck = snap.kinds[c];
-        if !corr_kind_ok(ck) {
-            continue;
-        }
-        let par = snap.parent.as_ref().map_or(-1, |p| p[c]);
-        let (e0, e1, base_f) = if par >= 0 {
-            hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
-            let Some(ep) = snap.estart[par as usize].as_ref() else {
-                continue;
-            };
-            (ep[r] as usize, ep[r + 1] as usize, SIFT_CORR_VAL_CHILD)
-        } else {
-            (r, r + 1, 0u8)
-        };
-        for (idx, &is_n) in nlc.iter().enumerate().take(e1).skip(e0) {
-            let mut v = make_corr_val(c, ck, base_f, is_n);
-            if !is_n {
-                if ck == (SIFT_CELL_F8 as i32) {
-                    v.val = snap.f_cols[c][idx] as i64;
-                } else if ck == (SIFT_CELL_STR as i32) {
-                    let sb = &snap.s_cols[c][idx];
-                    v.str_len = sb.len() as u32;
-                    v.val = strs.len() as i64;
-                    strs.extend_from_slice(sb);
-                } else {
-                    v.val = snap.i_cols[c][idx];
-                }
-            }
-            vals.push(v);
-        }
-    }
-    buf.push(
-        hdr_flags,
-        &vals,
-        &strs,
-        SiftTransformCorrection { source_gen: src_gen, src_granule: granule, kind, flags, ..Default::default() },
-    );
+    emit_row_from_src(buf, CorrRowSrc::Snap(snap), r, (src_gen, granule, kind, flags));
 }
 pub(crate) fn corrections_for(rel: &HostRel) -> Result<CorrRows, sift_host::SiftError> {
     let enabled = sift_f2d_corr_row_enabled_try(rel)?;

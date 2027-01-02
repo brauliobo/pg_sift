@@ -292,88 +292,37 @@ fn store_decoded_hot(
 }
 
 /// Zero-copy access to a single decoded `SFBS` block via the backend-local hot
-/// MRU slot (backed by `SFBS_BLK_CACHE`). Returns `Ok(None)` when the budget is
-/// too tight for the hot slot so the caller can use its standard path.
-pub(super) fn with_cached_block<T>(
+fn with_hot_or_lru<T>(
     rel: &HostRel,
     key: SfbsBlockKey,
-    blk_raw: usize,
-    budget: usize,
-    decode: impl FnOnce(&mut [u8]) -> Result<(), SiftError>,
-    f: impl FnOnce(&[u8]) -> Result<T, SiftError>,
-) -> Result<Option<(T, bool)>, SiftError> {
-    if budget < HOT_BLK_MIN_BUDGET || blk_raw == 0 || blk_raw > HOT_BLK_BYTES_MAX {
-        return Ok(None);
-    }
-    let eff_budget = budget - HOT_BLK_BYTES_MAX;
-    let mut guard = HotBlockGuard::take();
-    if let Some(ref hot) = guard.slot
-        && hot.key == key
-        && hot.data.len() == blk_raw
-    {
-        let out = f(&hot.data)?;
-        return Ok(Some((out, true)));
-    }
-    let had_slot = guard.slot.is_some();
-    let mut data = guard.slot.take().map_or_else(|| Vec::with_capacity(blk_raw), |h| h.data);
-    if data.len() < blk_raw {
-        data.resize(blk_raw, 0);
-    } else {
-        data.truncate(blk_raw);
-    }
-    let lru_hit = SFBS_BLK_CACHE.with(|c| {
-        let mut cache = c.borrow_mut();
-        if cache.get_slice_with(&key, 0, &mut data[..blk_raw], eff_budget, lz4_decompress_block) {
-            let tick = (crate::host::bindings().crt.sift_cache_tick)();
-            cache.set_head_tick(tick);
-            Some(tick)
-        } else {
-            None
-        }
-    });
-    if let Some(tick) = lru_hit {
-        let out = f(&data[..blk_raw])?;
-        if had_slot
-            || unsafe {
-                ensure_registered();
-                (crate::host::bindings().crt.sift_cache_room)(blk_raw)
-            }
-        {
-            guard.slot = Some(HotSfbsBlock { key, rel_hash: unsafe { sift_f2_rel_hash(rel.as_ptr()) }, tick, data });
-        }
-        return Ok(Some((out, true)));
-    }
-    decode(&mut data[..blk_raw])?;
-    let out = f(&data[..blk_raw])?;
-    store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard);
-    Ok(Some((out, false)))
-}
-
-/// Zero-copy access to a decoded non-blocked compressed section (`<= 64 KiB`)
-/// via `HOT_BLK` + `SFBS_BLK_CACHE` keyed with `blk_idx = u32::MAX`.
-pub(super) fn with_cached_section<T>(
-    rel: &HostRel,
-    mut key: SfbsBlockKey,
+    fixed_len: Option<usize>,
     budget: usize,
     decode: impl FnOnce(&mut Vec<u8>) -> Result<bool, SiftError>,
     f: impl FnOnce(&[u8]) -> Result<T, SiftError>,
-) -> Result<Option<T>, SiftError> {
-    if budget < HOT_BLK_MIN_BUDGET {
+) -> Result<Option<(T, bool)>, SiftError> {
+    if budget < HOT_BLK_MIN_BUDGET || fixed_len.is_some_and(|n| n == 0 || n > HOT_BLK_BYTES_MAX) {
         return Ok(None);
     }
-    key.blk_idx = WHOLE_SEC_BLK_IDX;
     let eff_budget = budget - HOT_BLK_BYTES_MAX;
     let mut guard = HotBlockGuard::take();
     if let Some(ref hot) = guard.slot
         && hot.key == key
+        && fixed_len.is_none_or(|n| hot.data.len() == n)
     {
-        return Ok(Some(f(&hot.data)?));
+        return Ok(Some((f(&hot.data)?, true)));
     }
     let had_slot = guard.slot.is_some();
-    let mut data = guard.slot.take().map_or_else(Vec::new, |h| h.data);
+    let mut data = guard.slot.take().map_or_else(|| Vec::with_capacity(fixed_len.unwrap_or(0)), |h| h.data);
+    if let Some(n) = fixed_len {
+        data.resize(n, 0);
+    }
     let lru_hit = SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
-        if cache.get_into_vec_with(&key, &mut data, eff_budget, lz4_decompress_block) {
+        let hit = match fixed_len {
+            Some(n) => cache.get_slice_with(&key, 0, &mut data[..n], eff_budget, lz4_decompress_block),
+            None => cache.get_into_vec_with(&key, &mut data, eff_budget, lz4_decompress_block),
+        };
+        if hit {
             let tick = (crate::host::bindings().crt.sift_cache_tick)();
             cache.set_head_tick(tick);
             Some(tick)
@@ -391,14 +340,58 @@ pub(super) fn with_cached_section<T>(
         {
             guard.slot = Some(HotSfbsBlock { key, rel_hash: unsafe { sift_f2_rel_hash(rel.as_ptr()) }, tick, data });
         }
-        return Ok(Some(out));
+        return Ok(Some((out, true)));
     }
-    if !decode(&mut data)? || data.is_empty() || data.len() > HOT_BLK_BYTES_MAX {
+    if !decode(&mut data)? {
         return Ok(None);
     }
     let out = f(&data)?;
     store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard);
-    Ok(Some(out))
+    Ok(Some((out, false)))
+}
+
+/// MRU slot (backed by `SFBS_BLK_CACHE`). Returns `Ok(None)` when the budget is
+/// too tight for the hot slot so the caller can use its standard path.
+pub(super) fn with_cached_block<T>(
+    rel: &HostRel,
+    key: SfbsBlockKey,
+    blk_raw: usize,
+    budget: usize,
+    decode: impl FnOnce(&mut [u8]) -> Result<(), SiftError>,
+    f: impl FnOnce(&[u8]) -> Result<T, SiftError>,
+) -> Result<Option<(T, bool)>, SiftError> {
+    with_hot_or_lru(
+        rel,
+        key,
+        Some(blk_raw),
+        budget,
+        |data| {
+            decode(&mut data[..blk_raw])?;
+            Ok(true)
+        },
+        f,
+    )
+}
+
+/// Zero-copy access to a decoded non-blocked compressed section (`<= 64 KiB`)
+/// via `HOT_BLK` + `SFBS_BLK_CACHE` keyed with `blk_idx = u32::MAX`.
+pub(super) fn with_cached_section<T>(
+    rel: &HostRel,
+    mut key: SfbsBlockKey,
+    budget: usize,
+    decode: impl FnOnce(&mut Vec<u8>) -> Result<bool, SiftError>,
+    f: impl FnOnce(&[u8]) -> Result<T, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    key.blk_idx = WHOLE_SEC_BLK_IDX;
+    Ok(with_hot_or_lru(
+        rel,
+        key,
+        None,
+        budget,
+        |data| Ok(decode(data)? && !data.is_empty() && data.len() <= HOT_BLK_BYTES_MAX),
+        f,
+    )?
+    .map(|(v, _)| v))
 }
 
 #[inline]

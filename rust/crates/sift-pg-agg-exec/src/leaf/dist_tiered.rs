@@ -292,6 +292,39 @@ pub(crate) fn dt_fused_spill_finish(
         Ok(())
     }
 }
+fn emit_fused_mask_bits(
+    g: &mut CSiftAggGroup,
+    set: SetIndex,
+    dslots: &[u32],
+    kbuf: Option<&mut CSiftBytes>,
+    slot_key: Option<&[u64; 2]>,
+    (val, mut mask): (u64, u64),
+    (mut put_pair, mut put_scalar): (
+        impl FnMut(
+            &mut CSiftAggGroup,
+            SetIndex,
+            u32,
+            Option<&mut CSiftBytes>,
+            &[u64; 2],
+            i64,
+        ) -> Result<(), sift_host::SiftError>,
+        impl FnMut(&mut CSiftAggGroup, SetIndex, u32, Option<&mut CSiftBytes>, i64) -> Result<(), sift_host::SiftError>,
+    ),
+) -> Result<(), sift_host::SiftError> {
+    let mut kbuf = kbuf;
+    while mask != 0 {
+        let bit = mask.trailing_zeros() as usize;
+        mask &= mask - 1;
+        let dslot = dslots[bit];
+        if let Some(key) = slot_key {
+            put_pair(g, set, dslot, kbuf.as_deref_mut(), key, val as i64)?;
+        } else {
+            put_scalar(g, set, dslot, kbuf.as_deref_mut(), val as i64)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(fd) = ptr::NonNull::new((*set.get(g).dstate.fused.add(f as usize)).cast()) else { return Ok(()) };
@@ -313,36 +346,36 @@ pub(crate) fn dt_fused_flush_to_dist(g: &mut CSiftAggGroup, set: SetIndex, f: i3
 
         let result = if g.dist_put.is_some() {
             let dslots = g.fused_groups()[f as usize].dslots;
-            drain_fused(fd, |gid, val, mut mask| {
+            drain_fused(fd, |gid, val, mask| {
                 let s = by_gid.as_ref().map_or(ptr::null(), |slots| ptr::from_ref(slots.slot(&set.get(g).ht, gid)));
                 if let Some(fp) = g.dist_fused_put {
                     return super::direct::try_pg(|| fp(g.dist_arg, set.ordinal(), f as u32, s, val, mask));
                 }
-                while mask != 0 {
-                    let bit = mask.trailing_zeros() as usize;
-                    mask &= mask - 1;
-                    let dslot = dslots[bit];
-                    if set.get(g).nk == 0 {
-                        sift_dkey_reset(&mut k);
-                        crate::distinct::key::integer(&mut k, val as i64)?;
-                        crate::leaf::dist::call_dist_put(
-                            g,
-                            set,
-                            dslot,
-                            crate::guard::opt_slice(k.buf, k.len as usize),
-                        )?;
-                    } else {
-                        crate::leaf::dist_rows::group_dist_add_pair(
-                            g,
-                            set,
-                            dslot,
-                            Some(&mut k),
-                            &(*s).key,
-                            val as i64,
-                        )?;
-                    }
-                }
-                Ok(())
+                let slot_key = (set.get(g).nk != 0).then(|| (*s).key);
+                emit_fused_mask_bits(
+                    g,
+                    set,
+                    &dslots,
+                    Some(&mut k),
+                    slot_key.as_ref(),
+                    (val, mask),
+                    (
+                        |g, set, dslot, kb, key, v| {
+                            crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, kb, key, v)
+                        },
+                        |g, set, dslot, kb, v| {
+                            let Some(kb) = kb else { return Ok(()) };
+                            sift_dkey_reset(kb);
+                            crate::distinct::key::integer(kb, v)?;
+                            crate::leaf::dist::call_dist_put(
+                                g,
+                                set,
+                                dslot,
+                                crate::guard::opt_slice(kb.buf, kb.len as usize),
+                            )
+                        },
+                    ),
+                )
             })
         } else {
             with_fused_spill(g, set, f, None, |g, spill| {
@@ -377,10 +410,10 @@ pub fn sift_r3_dt_fused_emit_mask_to_dist(
     f: i32,
     s: Option<&CSiftAggSlot64>,
     val: u64,
-    mut mask: u64,
+    mask: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fg = &raw const g.fused_groups()[f as usize];
+        let dslots = g.fused_groups()[f as usize].dslots;
         if let Some(fp) = g.dist_fused_put {
             let set_idx = set.ordinal();
             return super::direct::try_pg(|| {
@@ -394,23 +427,26 @@ pub fn sift_r3_dt_fused_emit_mask_to_dist(
                 spill.put(opt_slice(k.buf, k.len as usize), val, mask)
             });
         }
-        while mask != 0 {
-            let bit = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            let dslot = (*fg).dslots[bit];
-            if let Some(slot) = s {
-                crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, None, &slot.key, val as i64)
-            } else {
-                sift_dkey_reset(&mut g.dkey);
-                crate::distinct::key::integer(&mut g.dkey, val as i64)?;
-                crate::leaf::dist::call_dist_put(
-                    g,
-                    set,
-                    dslot,
-                    crate::guard::opt_slice(g.dkey.buf, g.dkey.len as usize),
-                )
-            }?;
-        }
-        Ok(())
+        emit_fused_mask_bits(
+            g,
+            set,
+            &dslots,
+            None,
+            s.map(|slot| &slot.key),
+            (val, mask),
+            (
+                |g, set, dslot, kb, key, v| crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, kb, key, v),
+                |g, set, dslot, _, v| {
+                    sift_dkey_reset(&mut g.dkey);
+                    crate::distinct::key::integer(&mut g.dkey, v)?;
+                    crate::leaf::dist::call_dist_put(
+                        g,
+                        set,
+                        dslot,
+                        crate::guard::opt_slice(g.dkey.buf, g.dkey.len as usize),
+                    )
+                },
+            ),
+        )
     }
 }

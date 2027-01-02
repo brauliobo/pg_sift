@@ -336,6 +336,64 @@ fn cd_remap_build(
         Ok(RemapBuild { cx, writers, map, tid_min, tid_max, tid_bloom })
     }
 }
+fn write_slot_tail(tail_out: Option<&mut CSiftPartTailView>, has_col_delta: bool, cd_npages: u16) {
+    if let Some(out) = tail_out {
+        *out = FromZeros::new_zeroed();
+        out.has_col_delta = has_col_delta;
+        out.col_delta.npages = cd_npages;
+    }
+}
+
+fn with_remap_cache<T>(
+    (rel, entry, ver): (&HostRel, &CSiftPartitionEntry, u64),
+    (tail_out, rebuilt): (Option<&mut CSiftPartTailView>, &mut bool),
+    (on_cached, on_empty, on_indexed, on_rebuilt): (
+        impl FnOnce(&SlotHit) -> (T, bool),
+        impl FnOnce() -> (T, bool),
+        impl FnOnce(&CSiftPartTailView, &CRelFileLocator) -> Result<(T, bool), SiftError>,
+        impl FnOnce(&RemapBuild) -> (T, bool),
+    ),
+) -> Result<T, SiftError> {
+    unsafe {
+        *rebuilt = false;
+        let (loc, relhash) = rel_loc_and_hash(rel);
+        let cd_appends = (crate::host::bindings().crt.sift_part_cd_appends)(&loc, entry.part_id as u32);
+        let slot = find_current(&loc, entry, cd_appends);
+        if slot.found {
+            let (res, write_tail) = on_cached(&slot);
+            if write_tail {
+                write_slot_tail(tail_out, slot.has_col_delta, slot.cd_npages);
+            }
+            return Ok(res);
+        }
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+        read_tail_captured(rel, entry, ver, &mut tv)?;
+        if !tv.has_col_delta {
+            remap_store(&loc, relhash, entry, cd_appends, 0, None)?;
+            let (res, write_tail) = on_empty();
+            if write_tail && let Some(out) = tail_out {
+                *out = tv;
+            }
+            return Ok(res);
+        }
+        let anchor = cd_anchor_of(&tv);
+        if (anchor.flags & CD_LA_INDEXED_DIR) != 0 {
+            let (res, write_tail) = on_indexed(&tv, &loc)?;
+            if write_tail && let Some(out) = tail_out {
+                *out = tv;
+            }
+            return Ok(res);
+        }
+        let b = cd_remap_build(rel, entry, &tv, ver, rebuilt)?;
+        let (res, write_tail) = on_rebuilt(&b);
+        if write_tail && let Some(out) = tail_out {
+            *out = tv;
+        }
+        remap_store(&loc, relhash, entry, cd_appends, anchor.npages, Some(b))?;
+        Ok(res)
+    }
+}
+
 pub(crate) fn remap_lookup_impl(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
@@ -344,59 +402,42 @@ pub(crate) fn remap_lookup_impl(
     tail_out: Option<&mut CSiftPartTailView>,
     rebuilt: &mut bool,
 ) -> Result<CSiftCdRemap, SiftError> {
-    // SAFETY: `rel` is open and cached remap entries remain valid until evicted.
     unsafe {
-        *rebuilt = false;
-        let e = entry;
-        let (loc, relhash) = rel_loc_and_hash(rel);
-        let cd_appends = (crate::host::bindings().crt.sift_part_cd_appends)(&loc, e.part_id as u32);
-        let slot = find_current(&loc, e, cd_appends);
-        if slot.found {
-            if !slot_may_contain(&slot, tid) {
-                return Ok(CSiftCdRemap::default());
-            }
-            let Some(&res) = sift_cd_remap_by_new(slot.remap.as_ref(), tid) else {
-                return Ok(CSiftCdRemap::default());
-            };
-            if let Some(tail_out) = tail_out {
-                *tail_out = FromZeros::new_zeroed();
-                tail_out.has_col_delta = slot.has_col_delta;
-                tail_out.col_delta.npages = slot.cd_npages;
-            }
-            return Ok(res);
-        }
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        read_tail_captured(rel, entry, ver, &mut tv)?;
-        if !tv.has_col_delta {
-            remap_store(&loc, relhash, e, cd_appends, 0, None)?;
-            return Ok(CSiftCdRemap::default());
-        }
-        let anchor = cd_anchor_of(&tv);
-        if (anchor.flags & CD_LA_INDEXED_DIR) != 0 {
-            if CD_REMAPS_CX.with(Cell::get).is_some() {
-                let key = CdRemapKey {
-                    spc_oid: loc.spc_oid,
-                    db_oid: loc.db_oid,
-                    rel_number: loc.rel_number,
-                    part_id: e.part_id,
-                };
-                if let Some(addr) = CD_REMAP_CACHE.with(|c| c.borrow_mut().drop_key(key)) {
-                    delete_cx(addr);
-                }
-            }
-            let res = indexed_point_lookup(rel, e, &tv, ver, tid)?;
-            if let Some(tail_out) = tail_out.filter(|_| res.part_gen != 0) {
-                *tail_out = tv;
-            }
-            return Ok(res);
-        }
-        let b = cd_remap_build(rel, e, &tv, ver, rebuilt)?;
-        let res = sift_cd_remap_by_new(b.map.as_ref(), tid).copied().unwrap_or_default();
-        if let Some(tail_out) = tail_out.filter(|_| res.part_gen != 0) {
-            *tail_out = tv;
-        }
-        remap_store(&loc, relhash, e, cd_appends, anchor.npages, Some(b))?;
-        Ok(res)
+        with_remap_cache(
+            (rel, entry, ver),
+            (tail_out, rebuilt),
+            (
+                |slot| {
+                    if !slot_may_contain(slot, tid) {
+                        return (CSiftCdRemap::default(), false);
+                    }
+                    match sift_cd_remap_by_new(slot.remap.as_ref(), tid) {
+                        Some(&res) => (res, true),
+                        None => (CSiftCdRemap::default(), false),
+                    }
+                },
+                || (CSiftCdRemap::default(), false),
+                |tv, loc| {
+                    if CD_REMAPS_CX.with(Cell::get).is_some() {
+                        let key = CdRemapKey {
+                            spc_oid: loc.spc_oid,
+                            db_oid: loc.db_oid,
+                            rel_number: loc.rel_number,
+                            part_id: entry.part_id,
+                        };
+                        if let Some(addr) = CD_REMAP_CACHE.with(|c| c.borrow_mut().drop_key(key)) {
+                            delete_cx(addr);
+                        }
+                    }
+                    let res = indexed_point_lookup(rel, entry, tv, ver, tid)?;
+                    Ok((res, res.part_gen != 0))
+                },
+                |b| {
+                    let res = sift_cd_remap_by_new(b.map.as_ref(), tid).copied().unwrap_or_default();
+                    (res, res.part_gen != 0)
+                },
+            ),
+        )
     }
 }
 
@@ -410,50 +451,30 @@ pub(crate) fn remap_is_current_impl(
     tail_out: Option<&mut CSiftPartTailView>,
     rebuilt: &mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `rel` is open and cached remap entries remain valid until evicted.
     unsafe {
-        *rebuilt = false;
-        let e = entry;
-        let (loc, relhash) = rel_loc_and_hash(rel);
-        let cd_appends = (crate::host::bindings().crt.sift_part_cd_appends)(&loc, e.part_id as u32);
-        let slot = find_current(&loc, e, cd_appends);
-        if slot.found {
-            let current = !slot.has_col_delta
-                || slot.remap.is_null()
-                || !sift_cd_remap_supersedes(slot.remap.as_ref(), part_gen, granule_id, row, raw_tid);
-            if let Some(tail_out) = tail_out.filter(|_| current) {
-                *tail_out = FromZeros::new_zeroed();
-                tail_out.has_col_delta = slot.has_col_delta;
-                tail_out.col_delta.npages = slot.cd_npages;
-            }
-            return Ok(current);
-        }
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        read_tail_captured(rel, entry, 0, &mut tv)?;
-        if !tv.has_col_delta {
-            remap_store(&loc, relhash, e, cd_appends, 0, None)?;
-            if let Some(out) = tail_out {
-                *out = tv;
-            }
-            return Ok(true);
-        }
-        let anchor = cd_anchor_of(&tv);
-        if (anchor.flags & CD_LA_INDEXED_DIR) != 0 {
-            let mut target = CSiftColDeltaTarget { part_gen, granule_id, row_ordinal: row, tid: 0 };
-            let ops = CCdOps::visibility(None);
-            sift_cd_pg_col_delta_point_try(rel, e.part_id, &tv, 0, &mut target, &ops, None)?;
-            let current = target.tid == 0 || target.tid == raw_tid;
-            if let Some(tail_out) = tail_out.filter(|_| current) {
-                *tail_out = tv;
-            }
-            return Ok(current);
-        }
-        let b = cd_remap_build(rel, e, &tv, 0, rebuilt)?;
-        let current = !sift_cd_remap_supersedes(b.map.as_ref(), part_gen, granule_id, row, raw_tid);
-        if let Some(tail_out) = tail_out.filter(|_| current) {
-            *tail_out = tv;
-        }
-        remap_store(&loc, relhash, e, cd_appends, anchor.npages, Some(b))?;
-        Ok(current)
+        with_remap_cache(
+            (rel, entry, 0),
+            (tail_out, rebuilt),
+            (
+                |slot| {
+                    let current = !slot.has_col_delta
+                        || slot.remap.is_null()
+                        || !sift_cd_remap_supersedes(slot.remap.as_ref(), part_gen, granule_id, row, raw_tid);
+                    (current, current)
+                },
+                || (true, true),
+                |tv, _| {
+                    let mut target = CSiftColDeltaTarget { part_gen, granule_id, row_ordinal: row, tid: 0 };
+                    let ops = CCdOps::visibility(None);
+                    sift_cd_pg_col_delta_point_try(rel, entry.part_id, tv, 0, &mut target, &ops, None)?;
+                    let current = target.tid == 0 || target.tid == raw_tid;
+                    Ok((current, current))
+                },
+                |b| {
+                    let current = !sift_cd_remap_supersedes(b.map.as_ref(), part_gen, granule_id, row, raw_tid);
+                    (current, current)
+                },
+            ),
+        )
     }
 }

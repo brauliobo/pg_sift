@@ -152,7 +152,7 @@
 5	fn	sift_aggk_hash1
 9	fn	sift_gather_width
 14	fn	sift_ht_upsert_wide_lazy
-19	fn	sift_r3_dt_fused_emit_mask_to_dist
+21	fn	sift_r3_dt_fused_emit_mask_to_dist
 5	fn	sift_r3_gtopk_sort_end
 8	fn	sift_r3_vet_fetch_ctid
 9	fn	sift_r3_vet_vm_all_visible
