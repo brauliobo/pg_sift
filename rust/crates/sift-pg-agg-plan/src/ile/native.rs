@@ -198,7 +198,16 @@ leaf!(
     sift_ile_hooks(arg0: u64, arg1: Ptr, arg2: u64, arg3: Ptr, arg4: Ptr, arg5: Ptr), err;
     hooks -> u64 = |out| out[0]
 );
-leaf!(sift_ile_index_info(arg0: Ptr); index_info_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn index_info_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let ix = &*arg0.cast::<sift_pg_sys::pg::IndexOptInfo>();
+        let key0 = if ix.indexkeys.is_null() { 0 } else { i64::from(*ix.indexkeys) as u64 };
+        let opfam0 = if ix.opfamily.is_null() { 0 } else { u64::from(*ix.opfamily) };
+        let flags = u64::from(ix.hypothetical) | (u64::from(!ix.indpred.is_null()) << 1) | (u64::from(ix.predOK) << 2);
+        Ok([u64::from(ix.relam), u64::from(ix.indexoid), u64::from(ix.pages), key0, opfam0, flags, 0, 0])
+    }
+}
 leaf!(sift_ile_indexes(arg0: u64, arg1: u64, arg2: Ptr), err; indexes_bool -> bool = |out| out[0] != 0);
 #[inline]
 pub(super) fn int_key(arg0: impl HostWord, arg1: impl HostWord) -> Result<u64, SiftError> {
@@ -257,7 +266,23 @@ leaf!(
     partition_ptr -> Ptr = |out| out[0] as Ptr;
     partition_raw -> LeafOutput = |out| out
 );
-leaf!(sift_ile_path_cost(arg0: Ptr); path_cost_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn path_cost_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let p = &*arg0.cast::<sift_pg_sys::pg::Path>();
+        let (s, t) = (p.startup_cost, p.total_cost);
+        Ok([
+            s.to_bits(),
+            t.to_bits(),
+            sift_pg_sys::version::strip_disable_cost(s).to_bits(),
+            sift_pg_sys::version::strip_disable_cost(t).to_bits(),
+            u64::from(sift_pg_sys::version::DISABLED_PATHS_COST_MORE),
+            0,
+            0,
+            0,
+        ])
+    }
+}
 leaf!(sift_ile_path_info(arg0: Ptr); path_info_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_pop(arg0: Ptr), err; pop -> u64 = |out| out[0]);
 leaf!(sift_ile_populated(arg0: u64, arg1: u64, arg2: u64), err; populated_bool -> bool = |out| out[0] != 0);
@@ -291,10 +316,72 @@ pub(super) fn rel_info_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
         ])
     }
 }
-leaf!(sift_ile_rel_facts(rel: u64); rel_facts_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_index_facts(index: u64); index_facts_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_path_facts(path: u64); path_facts_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_rel_paths(arg0: Ptr); rel_paths_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn rel_facts_raw(rel: impl HostWord) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let r = &*(rel.word() as usize as *const sift_pg_sys::pg::RelOptInfo);
+        Ok([
+            r.max_attr as u64,
+            u64_p(r.notnullattnums),
+            u64_p(r.pathlist),
+            u64_p(r.subroot),
+            u64_p(r.cheapest_total_path),
+            u64_p(r.lateral_relids),
+            r.baserestrictcost.per_tuple.to_bits(),
+            u64_p(r.relids),
+        ])
+    }
+}
+#[inline]
+pub(super) fn index_facts_raw(index: impl HostWord) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let ix = &*(index.word() as usize as *const sift_pg_sys::pg::IndexOptInfo);
+        let flags = u64::from(ix.unique)
+            | (u64::from(ix.immediate) << 1)
+            | (u64::from(ix.hypothetical) << 2)
+            | (u64::from(sift_pg_sys::version::index_nulls_not_distinct(ix)) << 3);
+        Ok([
+            flags,
+            ix.nkeycolumns as u64,
+            u64_p(ix.indpred),
+            u64_p(ix.indexprs),
+            u64_p(ix.opfamily),
+            u64_p(ix.indexcollations),
+            u64_p(ix.rel),
+            u64_p(ix.indexkeys),
+        ])
+    }
+}
+#[inline]
+pub(super) fn path_facts_raw(path: impl HostWord) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let p = &*(path.word() as usize as *const sift_pg_sys::pg::Path);
+        let gather =
+            p.type_ == sift_pg_sys::pg::NodeTag::T_GatherPath || p.type_ == sift_pg_sys::pg::NodeTag::T_GatherMergePath;
+        let flags = u64::from(!p.param_info.is_null())
+            | (u64::from(gather) << 1)
+            | (u64::from(sift_pg_sys::version::path_disabled(p)) << 2);
+        let req_outer = if p.param_info.is_null() { ptr::null_mut() } else { (*p.param_info).ppi_req_outer };
+        Ok([
+            flags,
+            p.startup_cost.to_bits(),
+            sift_pg_sys::version::strip_disable_cost(p.total_cost).to_bits(),
+            sift_pg_sys::pg::disable_cost.to_bits(),
+            p.total_cost.to_bits(),
+            p.rows.to_bits(),
+            u64_p(req_outer),
+            u64_p(p.parent),
+        ])
+    }
+}
+#[inline]
+pub(super) fn rel_paths_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let r = &*arg0.cast::<sift_pg_sys::pg::RelOptInfo>();
+        let exprs = if r.reltarget.is_null() { 0 } else { u64_p((*r.reltarget).exprs) };
+        Ok([u64_p(r.indexlist), exprs, u64_p(r.reltarget), 0, 0, 0, 0, 0])
+    }
+}
 leaf!(
     sift_ile_relation(arg0: u64, arg1: u64, arg2: u64), err;
     relation -> u64 = |out| out[0];

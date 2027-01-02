@@ -557,7 +557,7 @@ acc_wide_combine(AggAcc *d, const AggAcc *s)
 	else
 		acc_wide_add(d, s->v0, (uint64) s->v1, s->aux);
 }
-extern void sift_pg_propagate_params(PlanState *child, Bitmapset *params);
+static inline void sift_pg_propagate_params(PlanState *child, Bitmapset *params) { UpdateChangedParamSet(child, params); }
 #include "access/attnum.h"
 #define SIFT_AGG_FIRST_MAX_COLS	32
 typedef struct SiftAggFirstKeys

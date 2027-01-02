@@ -73,8 +73,10 @@ impl<'p> PathItem<'p> {
     pub(super) fn bytes(&self) -> Result<&[u8], SiftError> {
         let mut len = 0;
         let mut item = self.0;
-        let value = guard(|| unsafe { sys::jspGetString(&mut item, &mut len) })?;
-        Ok(unsafe { crate::guard::opt_slice(value.cast(), len as usize) })
+        unsafe {
+            let value = guard(|| sys::jspGetString(&mut item, &mut len))?;
+            Ok(crate::guard::opt_slice(value.cast(), len as usize))
+        }
     }
 }
 
@@ -147,10 +149,12 @@ pub(super) fn variables(
     else {
         return Ok(None);
     };
-    let json = guard(|| unsafe { sys::pg_detoast_datum(sys::DatumGetPointer(value)).cast::<sys::Jsonb>() })?;
-    let header = unsafe { (*json).root.header };
-    if header & sys::JB_FOBJECT as u32 == 0 {
-        return Ok(None);
+    unsafe {
+        let json = guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value)).cast::<sys::Jsonb>())?;
+        let header = (*json).root.header;
+        if header & sys::JB_FOBJECT as u32 == 0 {
+            return Ok(None);
+        }
+        Ok(Some(if header & sys::JB_CMASK as u32 == 0 { None } else { PgRef::from_raw(json) }))
     }
-    Ok(Some(if header & sys::JB_CMASK as u32 == 0 { None } else { unsafe { PgRef::from_raw(json) } }))
 }

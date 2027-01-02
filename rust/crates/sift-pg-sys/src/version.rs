@@ -162,3 +162,41 @@ of_live! {
         (*behavior.cast::<JsonBehaviorLayout>()).expr = expr;
     };
 }
+
+/// Whether `path` is disabled in the current PostgreSQL version.
+pub unsafe fn path_disabled(path: *const pg::Path) -> bool {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        (*path).startup_cost >= pg::disable_cost
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*path).disabled_nodes > 0
+    }
+}
+
+/// Removes `disable_cost` multiples from `cost` on PG 17; identity on PG 18+.
+pub unsafe fn strip_disable_cost(cost: f64) -> f64 {
+    #[cfg(feature = "pg17")]
+    unsafe {
+        let dc = pg::disable_cost;
+        if cost >= dc { cost - (cost / dc).floor() * dc } else { cost }
+    }
+    #[cfg(not(feature = "pg17"))]
+    {
+        cost
+    }
+}
+
+/// Whether `ix` has `NULLS NOT DISTINCT` (always `false` on PG 17).
+pub unsafe fn index_nulls_not_distinct(ix: *const pg::IndexOptInfo) -> bool {
+    #[cfg(feature = "pg17")]
+    {
+        let _ = ix;
+        false
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*ix).nullsnotdistinct
+    }
+}
