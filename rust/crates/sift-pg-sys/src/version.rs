@@ -519,7 +519,6 @@ pub unsafe fn att_notnull_xmin(rel: pg::Relation, snap: pg::Snapshot, attnum: pg
         }
     }
 }
-
 /// Begins a parallel table scan across PG 17/18 (2 args) and PG 19 (3 args with `SO_NONE = 0`).
 pub unsafe fn begin_parallel_table_scan(rel: pg::Relation, pscan: pg::ParallelTableScanDesc) -> pg::TableScanDesc {
     #[cfg(feature = "pg19")]
@@ -529,5 +528,38 @@ pub unsafe fn begin_parallel_table_scan(rel: pg::Relation, pscan: pg::ParallelTa
     #[cfg(not(feature = "pg19"))]
     unsafe {
         pg::table_beginscan_parallel(rel, pscan)
+    }
+}
+#[cfg(feature = "pg19")]
+unsafe extern "C" {
+    #[link_name = "LWLockNewTrancheId"]
+    fn lwlock_new_tranche_id_pg19(name: *const core::ffi::c_char) -> c_int;
+}
+#[cfg(not(feature = "pg19"))]
+unsafe extern "C" {
+    fn LWLockNewTrancheId() -> c_int;
+    fn LWLockRegisterTranche(tranche_id: c_int, tranche_name: *const core::ffi::c_char);
+}
+/// # Safety
+/// Must be called from a PostgreSQL backend with a static NUL-terminated `name`.
+#[inline]
+pub unsafe fn tranche_new(name: *const core::ffi::c_char) -> c_int {
+    #[cfg(feature = "pg19")]
+    return unsafe { lwlock_new_tranche_id_pg19(name) };
+    #[cfg(not(feature = "pg19"))]
+    {
+        let _ = name;
+        unsafe { LWLockNewTrancheId() }
+    }
+}
+/// # Safety
+/// Must be called from a PostgreSQL backend with a static NUL-terminated `name`.
+#[inline]
+pub unsafe fn tranche_register(tranche: c_int, name: *const core::ffi::c_char) {
+    #[cfg(feature = "pg19")]
+    let _ = (tranche, name);
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        LWLockRegisterTranche(tranche, name);
     }
 }

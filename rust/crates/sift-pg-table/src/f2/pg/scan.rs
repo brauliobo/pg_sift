@@ -110,12 +110,16 @@ pub fn end_sort(in_sort: Option<core::ptr::NonNull<Tuplesortstate>>) -> Result<(
     };
     sift_pg_base::pg::tuplesort_end(sort)
 }
+pg_try! {
+    end_index_scan(indexscandesc: *mut sift_abi::HostIndexScan) => sift_pg_sys::pg::index_endscan(indexscandesc.cast());
+    minimal_slot(in_descriptor: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::HostSlot =>
+        sift_pg_base::pg::server::MakeSingleTupleTableSlot(in_descriptor, &raw const sift_pg_sys::pg::TTSOpsMinimalTuple);
+}
 pg_call!(begin_index_scan(
     in_relation: *mut sift_abi::HostRel,
     in_relation2: *mut sift_abi::HostRel
 ) -> *mut sift_abi::HostIndexScan => sift_table_pg_begin_index_scan);
 pg_call!(next_tid(indexscandesc: *mut sift_abi::HostIndexScan) -> NextTid { ok: bool, key: u64 } => sift_table_pg_next_tid);
-pg_call!(#[link_name = "sift_pg_index_endscan"] end_index_scan(indexscandesc: *mut sift_abi::HostIndexScan) => sift_table_pg_end_index_scan);
 pg_call!(heap_sort(
     in_descriptor: *mut sift_abi::PgTupleDesc,
     attrnumber: *mut i16,
@@ -128,7 +132,6 @@ pg_call!(put_slot(
     in_slot: *mut sift_abi::HostSlot,
     in_tuple: *mut HeapTupleData
 ) => sift_table_pg_put_slot);
-pg_call!(#[link_name = "sift_pg_minimal_slot"] minimal_slot(in_descriptor: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::HostSlot => sift_table_pg_minimal_slot);
 pg_call!(get_slot(
     in_sort: *mut Tuplesortstate,
     in_slot: *mut sift_abi::HostSlot

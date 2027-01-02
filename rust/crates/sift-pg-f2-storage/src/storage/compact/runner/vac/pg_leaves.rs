@@ -10,10 +10,9 @@ use crate::f2::storage::tier::policy::{
 use core::ffi::{CStr, c_char, c_int};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
-unsafe extern "C" {
-
-    #[link_name = "sift_pg_check_interrupts"]
-    pub fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> sift_abi::SiftStatus;
+#[inline]
+pub unsafe extern "C" fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> sift_abi::SiftStatus {
+    unsafe { sift_pg_base::pg::externs::check_interrupts_eb(err) }
 }
 use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
 #[inline]

@@ -148,4 +148,5 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_try_status_fns! {
     pub(super) sift_f2s3_hp_tuplesort_reset_try(ordered: *mut Tuplesortstate) => tuplesort_reset(ordered);
+    pub(super) sift_f2s3_hp_tuplesort_sort_try(ordered: *mut Tuplesortstate) => sift_pg_sys::pg::tuplesort_performsort(ordered);
 }

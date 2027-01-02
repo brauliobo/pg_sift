@@ -83,15 +83,17 @@ pg_call!(scope_am() -> u32 => sift_table_pg_scope_am);
 pg_call!(require_relation(in_oid: u32) -> u32 => sift_table_pg_require_relation);
 pg_call!(meta_status(in_relation: *mut sift_abi::HostRel) -> i32 => sift_table_pg_meta_status);
 pg_call!(inheritors(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_inheritors);
-pg_call!(#[link_name = "sift_pg_command_counter_increment"] command_increment() => sift_table_pg_command_increment);
+pg_try! {
+    command_increment() => sift_pg_sys::pg::CommandCounterIncrement();
+    close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_pg_base::pg::externs::relation_close(in_relation, in_mode);
+    close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_pg_base::pg::externs::table_close(in_relation, in_mode);
+    close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_pg_base::pg::externs::index_close(in_relation, in_mode);
+}
 pg_call!(lock_index_heap(
     rangevar: *mut RangeVar,
     in_mode: i32,
     in_mode2: i32
 ) -> u32 => sift_table_pg_lock_index_heap);
-pg_call!(#[link_name = "sift_pg_relation_close"] close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_relation);
-pg_call!(#[link_name = "sift_pg_table_close"] close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_table);
-pg_call!(#[link_name = "sift_pg_index_close"] close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_index);
 pg_call!(has_extension() -> bool => sift_table_pg_has_extension);
 pg_call!(drop_bases(
     in_relation: *mut sift_abi::HostRel,

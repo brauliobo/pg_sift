@@ -485,7 +485,7 @@ SIFT_PG_LEAF(sift_entry_pg_shared_struct, (void **arg_p2, void *arg_p0, uint64 a
 	(*arg_p2) = ShmemInitStruct(arg_p0, (Size) arg_u640, &(*arg_b2));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_named_segment, (void **arg_p2, void *arg_p0, uint64 arg_u640, void *arg_p1, bool *arg_b0, SiftErrBuf *err)) {
-	(*arg_p2) = sift_pg_named_segment(arg_p0, (Size) arg_u640, arg_p1 ? (SiftDsmInit) arg_p1 : dir_init_cb, &(*arg_b0));
+	(*arg_p2) = sift_get_named_dsm_segment(arg_p0, (Size) arg_u640, arg_p1 ? (SiftDsmInit) arg_p1 : dir_init_cb, &(*arg_b0));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_owner_state, (int32 arg_i320, void **arg_p2, void **arg_p3, bool arg_b0, SiftErrBuf *err)) {
 	if (arg_i320 == 0) {

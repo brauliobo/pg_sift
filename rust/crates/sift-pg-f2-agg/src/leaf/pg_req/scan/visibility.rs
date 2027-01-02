@@ -9,15 +9,15 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_tier_pf_enqueue(p_0: *mut sift_abi::handles::SiftTierPrefetch, p_1: *mut sift_abi::handles::SiftTierRawRange, i32_1: i32);
     pub(crate) fn sift_pg_f2scan_tier_pf_advance(p_0: *mut sift_abi::handles::SiftTierPrefetch, u64_0: u64);
     pub(crate) fn sift_pg_f2scan_tier_pf_close(p_0: *mut sift_abi::handles::SiftTierPrefetch);
-    #[link_name = "sift_pg_index_rescan"]
-    pub(crate) fn sift_pg_f2scan_index_rescan(p_0: *mut sift_abi::HostIndexScan, p_1: *mut sift_pg_sys::pg::ScanKeyData, i32_1: i32);
-    #[link_name = "sift_pg_index_endscan"]
-    pub(crate) fn sift_pg_f2scan_index_endscan(p_0: *mut sift_abi::HostIndexScan);
     pub(crate) fn sift_pg_f2scan_agg_vet_begin(p_0: *mut sift_abi::handles::SiftAggVet, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, p_3: *mut sift_abi::handles::SiftAggScanStats);
     pub(crate) fn sift_pg_f2scan_agg_vet_fetch(p_0: *mut sift_abi::handles::SiftAggVet, b_0: *mut bool, u64_0: u64);
 }
 
 pg_try_status_fns! {
+    pub(crate) sift_pg_f2scan_index_rescan(p_0: *mut sift_abi::HostIndexScan, p_1: *mut sift_pg_sys::pg::ScanKeyData, i32_1: i32) =>
+        sift_pg_sys::pg::index_rescan(p_0.cast(), p_1, i32_1, core::ptr::null_mut(), 0);
+    pub(crate) sift_pg_f2scan_index_endscan(p_0: *mut sift_abi::HostIndexScan) =>
+        sift_pg_sys::pg::index_endscan(p_0.cast());
     pub(crate) sift_pg_f2scan_part_inserts_visible(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::HostSnap, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::root::trampolines::sift_part_inserts_visible(&*p_0, &*p_1, p_2.as_ref());
     pub(crate) sift_pg_f2scan_l0_slab_stamp(p_0: *mut sift_abi::HostRel, u32_0: u32, u64_0: u64, u64_1: *mut u64, u64_2: *mut u64) => {
         let cs = sift_pg_f2_storage::storage::l0::ops::slab::sift_l0_slab_stamp(sift_pg_base::pg::held(p_0), u64_0, u32_0);

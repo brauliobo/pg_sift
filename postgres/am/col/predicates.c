@@ -385,10 +385,10 @@ RelationInfo cm_rel_info(Relation r) {
 		.valid = ix && ix->indisvalid, .ready_and_live = ix && ix->indisready && ix->indislive,
 		.partitioned = r->rd_rel->relkind == RELKIND_PARTITIONED_INDEX,
 		.desc = RelationGetDescr(r), .keys = ix ? ix->indkey.values : NULL,
-		.cache = sift_pg_relation_cache(r), .index_context = r->rd_indexcxt
+		.cache = r->rd_amcache, .index_context = r->rd_indexcxt
 	};
 }
-void sift_cm_set_cache(Relation rel, void *cache) { sift_pg_set_relation_cache(rel, cache); }
+void sift_cm_set_cache(Relation rel, void *cache) { rel->rd_amcache = cache; }
 int sift_cm_backend_pid(int number) {
 	PGPROC *proc = number >= 0 && number != INVALID_PROC_NUMBER ? ProcNumberGetProc(number) : NULL;
 	return proc ? proc->pid : 0;

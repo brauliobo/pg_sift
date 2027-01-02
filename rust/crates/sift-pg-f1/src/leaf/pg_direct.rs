@@ -402,6 +402,13 @@ sift_pg_base::pg_try_res_fns! {
         if sift_pg_sys::pg::InterruptPending != 0 { sift_pg_sys::pg::ProcessInterrupts(); }
     };
     pub(crate) safe superuser() -> u64 => u64::from(sift_pg_sys::pg::superuser());
+    pub(crate) safe table_close(heap: &HostRel) -> () => pg_externs::table_close(heap.as_ptr(), 0);
+    pub(crate) safe command_counter_increment() -> () => sift_pg_sys::pg::CommandCounterIncrement();
+    pub(crate) tuplesort_performsort(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_performsort(ts);
+    pub(crate) tuplesort_end(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_end(ts);
+    pub(crate) ord_sort_perform(sort: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_performsort(sort);
+    pub(crate) ord_sort_end(sort: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_end(sort);
+    pub(crate) safe pop_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
 }
 
 pub(crate) mod raw {
@@ -618,4 +625,24 @@ sift_pg_base::pg_try_res_fns! {
     };
     pub(crate) safe tuplesort_begin_datum(budget_kb: i64) -> *mut sift_pg_sys::pg::Tuplesortstate =>
         sift_pg_sys::pg::tuplesort_begin_datum(sift_abi::pg::BYTEAOID, sift_pg_sys::pg::ByteaLessOperator, 0, false, budget_kb as c_int, ptr::null_mut(), sift_pg_sys::pg::TUPLESORT_RANDOMACCESS);
+}
+#[inline]
+pub(crate) fn reader_check_for_interrupts() -> Result<(), SiftError> {
+    pg_externs::check_interrupts()
+}
+#[inline]
+pub(crate) fn scan_check_for_interrupts() -> Result<(), SiftError> {
+    pg_externs::check_interrupts()
+}
+#[inline]
+pub(crate) unsafe fn unregister_snapshot(src: *mut HostSnap, err: *mut SiftErrBuf) -> (SiftStatus, ()) {
+    (unsafe { sift_pg_base::pg::pg_try_eb(err, || pg_externs::UnregisterSnapshot(src)) }, ())
+}
+#[inline]
+pub(crate) unsafe fn commit_transaction_command(err: *mut SiftErrBuf) -> (SiftStatus, ()) {
+    (unsafe { sift_pg_base::pg::pg_try_eb(err, || sift_pg_sys::pg::CommitTransactionCommand()) }, ())
+}
+#[inline]
+pub(crate) unsafe fn pop_active_snapshot(err: *mut SiftErrBuf) -> (SiftStatus, ()) {
+    (unsafe { sift_pg_base::pg::pg_try_eb(err, || sift_pg_sys::pg::PopActiveSnapshot()) }, ())
 }

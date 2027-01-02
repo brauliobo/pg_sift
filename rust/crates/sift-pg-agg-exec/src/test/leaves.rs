@@ -21,8 +21,6 @@ use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::sys::pg::{self as pg_sys, HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo};
 
 sift_pg_base::pg_status! {
-    #[link_name = "sift_pg_check_interrupts"]
-    pub(super) fn sift_check_interrupt();
     fn sift_check_store(oid: u64, table: bool, result: *mut *mut SiftStoreOps);
     fn sift_check_input(oid: u64, table: bool, input: *mut SiftAggInput);
     fn sift_check_estate(result: *mut *mut PgExecutorState, old: *mut *mut HostMemCtx);
@@ -41,6 +39,10 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_check_upper(mask: i32, root: *mut HostPlannerInfo, stage: i64, input: *mut HostRelOptInfo, output: *mut HostRelOptInfo, extra: *mut c_void);
     fn sift_check_rel(mask: i32, root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, rte: *mut RangeTblEntry, id: u64, preds: *mut i64, rest: *mut i64, before: *mut f64, after: *mut f64, ok: *mut bool, found: *mut bool);
     fn sift_check_guards(result: *mut i32);
+}
+#[inline]
+pub(super) unsafe fn sift_check_interrupt(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_pg_base::pg::externs::check_interrupts_eb(err) }
 }
 
 const PAR_KEY_COORD: u64 = 0x5200_0000_0000_0001;

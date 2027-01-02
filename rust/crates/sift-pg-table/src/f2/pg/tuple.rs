@@ -55,8 +55,8 @@ pg_try! {
     };
     rel_attr(in_relation: *mut sift_abi::HostRel, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_pg_sys::pg::TupleDescAttr((*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att, (in_number - 1) as usize).cast();
     slot_attr(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_pg_sys::pg::TupleDescAttr((*in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor, (in_number - 1) as usize).cast();
+    clear_slot(in_slot: *mut sift_abi::HostSlot) => { sift_pg_sys::pg::ExecClearTuple(in_slot.cast()); };
 }
-pg_call!(#[link_name = "sift_pg_exec_clear_tuple"] clear_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_clear_slot);
 pg_call!(bare_datum(
     in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
     in_bytes: *const core::ffi::c_char,

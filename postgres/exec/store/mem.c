@@ -531,7 +531,7 @@ SiftStatus sift_ile_visibility(uint64 arg0, uint64 arg1, void *arg2, void *arg3,
 									ile_stmt(0, P(RelationData, arg2)))
 					 : arg1 == 5 ? IsolationIsSerializable()
 					 : arg1 == 6 ? (PredicateLockRelation(P(RelationData, arg2), P(SnapshotData, arg3)), 0)
-					 : arg1 == 7 ? (sift_pg_propagate_params(P(PlanState, arg2), P(Bitmapset, arg3)), 0)
+					 : arg1 == 7 ? (UpdateChangedParamSet(P(PlanState, arg2), P(Bitmapset, arg3)), 0)
 								 : (ExecReScan(P(PlanState, arg2)), 0));
 				goto done;
 			}

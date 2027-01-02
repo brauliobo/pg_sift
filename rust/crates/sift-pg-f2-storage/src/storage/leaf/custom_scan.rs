@@ -57,8 +57,8 @@ leaf_request!(DerivedCacheOpen(arg0, arg1, arg2, arg3, arg4, arg5, arg6), ffi si
 leaf_request!(DerivedListMatchesView(oid1, arg0, arg1), ffi sift_pg_f2exec_derived_list_matches_view, in arg0: *mut sift_abi::handles::SiftDerivedListPart, in arg1: *mut sift_abi::handles::SiftDerivedListCache, in oid1: u32, out flag0: bool);
 leaf_request!(DerivedListOpenQuery(arg0, arg1), ffi sift_pg_open_derived_list, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::handles::SiftPart);
 leaf_request!(EcxtScantuple(arg0, arg1), ffi sift_pg_f2exec_ecxt_scantuple, in arg0: *mut sift_pg_sys::pg::ExprContext, in arg1: *mut sift_abi::HostSlot);
-leaf_request!(ExecClearTuple(arg0), ffi sift_pg_exec_clear_tuple, in arg0: *mut sift_abi::HostSlot);
-leaf_request!(ExecDropSingleTupleTableSlot(arg0), ffi sift_pg_exec_drop_slot, in arg0: *mut sift_abi::HostSlot);
+leaf_request!(ExecClearTuple(arg0), rust, in arg0: *mut sift_abi::HostSlot);
+leaf_request!(ExecDropSingleTupleTableSlot(arg0), rust, in arg0: *mut sift_abi::HostSlot);
 leaf_request!(ExecEvalExpr(oid0, arg0, arg1), ffi sift_pg_f2exec_exec_eval_expr, in arg0: *mut sift_pg_sys::pg::EState, in arg1: *mut sift_pg_sys::pg::Param, out value0: u64, out oid0: u32, out flag0: bool, out flag1: bool);
 leaf_request!(ExecEvalExprSwitchContext(arg0, arg1), ffi sift_pg_f2exec_exec_eval_expr_switch_context, in arg0: *mut sift_pg_sys::pg::ExprState, in arg1: *mut sift_pg_sys::pg::ExprContext, in arg2: *mut sift_pg_sys::pg::PlanState, out value0: u64, out flag0: bool);
 leaf_request!(ExecInitExpr(arg0, arg1), ffi sift_pg_f2exec_exec_init_expr, out arg0: *mut sift_pg_sys::pg::Expr, in arg1: *mut sift_pg_sys::pg::PlanState);

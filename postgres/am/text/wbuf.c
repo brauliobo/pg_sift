@@ -327,7 +327,7 @@ BM25_LEAF(InsertInfo, bm25_pg_insert_info, (Relation index, IndexInfo *info)) {
 	IndexInfo *ii = info;
 	return (InsertInfo){.cache = ii->ii_AmCache,
 						.context = ii->ii_Context,
-						.amcache = sift_pg_relation_cache(idx),
+						.amcache = idx->rd_amcache,
 						.index_context = idx->rd_indexcxt,
 						.relid = RelationGetRelid(idx),
 						.unique = idx->rd_index->indisunique,

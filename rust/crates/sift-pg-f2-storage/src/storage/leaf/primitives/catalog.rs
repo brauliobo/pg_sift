@@ -8,13 +8,12 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2agg_list_append_unique_ptr(p_0: *mut *mut PgList, p_1: *mut c_void);
     pub fn sift_pg_f2agg_pstrdup(p_0: *mut *mut core::ffi::c_char);
     pub fn sift_pg_f2agg_try_index_open_nowait(p_0: *mut *mut c_void, w_1: u32, s_0: i32, b_0: *mut bool);
-    #[link_name = "sift_pg_table_close"]
-    pub fn sift_pg_f2agg_table_close(p_0: *mut HostRel, s_0: i32);
-    #[link_name = "sift_pg_index_close"]
-    pub fn sift_pg_f2agg_index_close(p_0: *mut HostRel, s_0: i32);
-    #[link_name = "sift_pg_relation_close"]
-    pub fn sift_pg_f2agg_relation_close(p_0: *mut HostRel, s_0: i32);
     pub fn sift_pg_f2agg_relid_relam(w_0: *mut u32, w_1: u32);
+}
+sift_pg_base::pg_try_status_fns! {
+    pub sift_pg_f2agg_table_close(p_0: *mut HostRel, s_0: i32) => externs::table_close(p_0, s_0);
+    pub sift_pg_f2agg_index_close(p_0: *mut HostRel, s_0: i32) => externs::index_close(p_0, s_0);
+    pub sift_pg_f2agg_relation_close(p_0: *mut HostRel, s_0: i32) => externs::relation_close(p_0, s_0);
 }
 
 use sift_pg_sys::pg::makeNullConst;

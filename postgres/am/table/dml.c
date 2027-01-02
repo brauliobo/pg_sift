@@ -129,7 +129,7 @@ static const TableAmRoutine sift_tbl_methods;
 static ProcessUtility_hook_type prev_utility;
 static MemoryContext val_builds_cx;
 static TableAmRoutine validation_am;
-const SiftTableFormatOps *sift_tbl_ops(Relation rel) { return sift_pg_relation_cache(rel) != NULL ? ((SiftTblRelHeader *) sift_pg_relation_cache(rel))->ops : sift_tbl_ops_of_major(sift_meta_resolve_major(rel)); }
+const SiftTableFormatOps *sift_tbl_ops(Relation rel) { return rel->rd_amcache != NULL ? ((SiftTblRelHeader *) rel->rd_amcache)->ops : sift_tbl_ops_of_major(sift_meta_resolve_major(rel)); }
 const TableAmRoutine *sift_tbl_routine(void) { return &sift_tbl_methods; }
 bool sift_tbl_is_table(Relation rel) { return rel->rd_tableam == &sift_tbl_methods; }
 const char *sift_pg_tbl_rel_name(Relation rel) { return RelationGetRelationName(rel); }

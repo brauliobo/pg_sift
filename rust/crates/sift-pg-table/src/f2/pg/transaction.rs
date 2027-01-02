@@ -87,7 +87,12 @@ pub fn buffer_page(in_buffer: i32) -> Result<BufferPage, SiftError> {
         })
     }
 }
-pg_call!(#[link_name = "sift_pg_rel_nblocks"] blocks(in_relation: *mut sift_abi::HostRel) -> u32 => sift_table_pg_blocks);
+pg_try! {
+    blocks(in_relation: *mut sift_abi::HostRel) -> u32 =>
+        sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(in_relation, sift_pg_sys::pg_layout().main_forknum);
+    commit_transaction() => sift_pg_sys::pg::CommitTransactionCommand();
+    unregister_snapshot(in_snapshot: *mut sift_abi::HostSnap) => pg_externs::UnregisterSnapshot(in_snapshot);
+}
 pg_call!(edit_begin(pageedit: *mut SiftPageEdit, in_size: usize, in_buffer: i32) => sift_table_pg_edit_begin);
 pg_call!(edit_extra(pageedit: *mut SiftPageEdit, in_size: usize, in_size2: usize) => sift_table_pg_edit_extra);
 pg_call!(xlog_start(in_relation: *mut sift_abi::HostRel, in_xlog: *mut SiftXlog) => sift_table_pg_xlog_start);
@@ -109,8 +114,6 @@ pg_call!(estimate_size(
     in_double: *mut f64,
     in_double2: *mut f64
 ) => sift_table_pg_estimate_size);
-pg_call!(#[link_name = "sift_pg_commit_transaction"] commit_transaction() => sift_table_pg_commit_transaction);
-pg_call!(#[link_name = "sift_pg_unregister_snapshot"] unregister_snapshot(in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_unregister_snapshot);
 #[inline]
 pub fn cv_init(in_condition: &UnsafeCell<ConditionVariable>) -> Result<(), SiftError> {
     // SAFETY: `in_condition` points to a PG `ConditionVariable`.

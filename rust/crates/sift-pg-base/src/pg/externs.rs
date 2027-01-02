@@ -38,7 +38,6 @@ unsafe extern "C" {
     pub fn bms_free(a: *mut PgBitmapset);
     pub fn BufFileClose(file: *mut sift_abi::HostBufFile);
     pub fn sift_in_vacuum() -> bool;
-    pub fn sift_pg_is_parallel_worker() -> bool;
     pub(crate) fn sift_progress_requests(count: u64);
     pub(crate) fn sift_progress_page();
     pub(crate) fn sift_f2_pace_pages(npages: u64);
@@ -48,8 +47,6 @@ unsafe extern "C" {
     pub fn table_close(rel: *mut HostRel, lockmode: c_int);
     pub fn index_close(rel: *mut HostRel, lockmode: c_int);
     pub fn RelationClose(rel: *mut HostRel);
-    pub fn sift_pg_tranche_new(name: *const c_char) -> c_int;
-    pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
     pub fn LWLockConditionalAcquire(lock: *mut LWLock, mode: c_int) -> bool;
     pub fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
     pub fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool;
@@ -189,17 +186,33 @@ pub use sift_pg_sys::pg::{
     systable_beginscan, systable_endscan, systable_getnext,
 };
 pub(crate) use sift_pg_sys::pg::{ReleaseSysCache, slot_getsomeattrs_int};
+#[inline]
+pub unsafe fn sift_pg_is_parallel_worker() -> bool {
+    unsafe { ParallelWorkerNumber >= 0 }
+}
+#[inline]
+pub unsafe fn sift_pg_tranche_new(name: *const c_char) -> c_int {
+    unsafe { sift_pg_sys::version::tranche_new(name) }
+}
+#[inline]
+pub unsafe fn sift_pg_tranche_register(tranche: c_int, name: *const c_char) {
+    unsafe { sift_pg_sys::version::tranche_register(tranche, name) }
+}
+#[inline]
+pub fn check_interrupts() -> Result<(), sift_host::SiftError> {
+    if unsafe { (&raw const sift_pg_sys::pg::InterruptPending).read_volatile() } != 0 {
+        super::guard(|| unsafe { sift_pg_sys::pg::ProcessInterrupts() })?;
+    }
+    Ok(())
+}
+#[inline]
+pub unsafe fn check_interrupts_eb(err: *mut SiftErrBuf) -> SiftStatus {
+    if unsafe { (&raw const sift_pg_sys::pg::InterruptPending).read_volatile() } != 0 {
+        return unsafe { super::pg_try_eb(err, || sift_pg_sys::pg::ProcessInterrupts()) };
+    }
+    SiftStatus::Ok
+}
 unsafe extern "C" {
-    pub fn sift_pg_index_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_index_endscan(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_index_rescan(arg0: *mut c_void, arg1: *mut c_void, arg2: i32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pg_minimal_slot(
-        desc: *mut c_void,
-        out: *mut *mut sift_abi::HostSlot,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_pg_relation_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
-
     // Direct PostgreSQL 17/18/19-portable catalog symbols.
     pub fn get_rel_tablespace(relid: u32) -> u32;
     pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_pg_sys::pg::HeapTupleData;

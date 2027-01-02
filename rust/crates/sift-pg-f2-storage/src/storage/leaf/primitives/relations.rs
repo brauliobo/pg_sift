@@ -1,4 +1,8 @@
 use sift_abi::{SiftErrBuf, SiftStatus};
+#[inline]
+pub unsafe fn sift_pg_f2agg_check_for_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_pg_base::pg::externs::check_interrupts_eb(err) }
+}
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2agg_sift_el_add(u_0: u64, s_0: i32);
     pub fn sift_pg_f2agg_sift_testing(s_0: i32);
@@ -8,8 +12,6 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2agg_pg_pp_note_stat_impl(s_0: i32);
     #[link_name = "sift_pg_f2agg_pg_pp_note_stat_impl"]
     pub fn sift_pg_f2agg_pg_pp_note_stat_impl_24_7(s_0: i32);
-    #[link_name = "sift_pg_check_interrupts"]
-    pub fn sift_pg_f2agg_check_for_interrupts();
     pub fn sift_pg_f2agg_float_overflow_error();
     pub fn sift_pg_f2agg_sift_fail_corrupt(p_0: *mut core::ffi::c_char);
     pub fn sift_pg_f2agg_ereport(p_0: *mut core::ffi::c_char);
