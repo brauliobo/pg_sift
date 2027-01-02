@@ -88,8 +88,9 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
         }
         crate::pg_result_val(None, || {
             let ncols = spec.plan.ncols.max(0) as usize;
-            let dicts: Vec<_> =
-                opt_slice(dicts, ncols).iter().map(|d| d.as_ref().map(|d| dict_enc_strings(d))).collect();
+            // Preserve `ncols` slots when `dicts` is null (CD-only patching) so `PreaggPartReader` checks against `spec.plan.ncols`.
+            let raw = opt_slice(dicts, ncols);
+            let dicts: Vec<_> = (0..ncols).map(|i| raw.get(i)?.as_ref().map(|d| dict_enc_strings(d))).collect();
             let rows: Vec<CorrRecord> = rows.iter().map(CorrRecord::from).collect();
             let filters: Vec<CorrFilter> = filters.iter().map(CorrFilter::from).collect();
             copy_section(apply_corrections_section(ApplyCorrectionsSectionArgs {
