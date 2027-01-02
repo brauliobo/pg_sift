@@ -283,7 +283,7 @@ pub fn rcol_expr_f2_ok(
     }
     check_rcol_vars(x, vars, |rc| f2_input_ok(rc, ldim, kdim, dims))
 }
-pub fn sift_agg_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
+pub unsafe fn sift_agg_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
     pg_call_ret(-1, || dist_notnull_elem_inner(spec, fclause))
 }
 fn filter_dist_only_notnull(spec: &CSiftAggSpec, f: c_int) -> PlanResult<bool> {

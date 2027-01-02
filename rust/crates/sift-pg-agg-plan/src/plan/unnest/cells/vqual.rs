@@ -464,13 +464,13 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     })
 }
 pub extern "C" fn sift_agg_elem_cells_ok(
-    spec: Option<PgRef<'_, CSiftAggSpec>>,
+    spec: Option<&CSiftAggSpec>,
     ee: Option<PgRef<'_, SiftAggElemEval>>,
     dims: Option<&mut u64>,
 ) -> bool {
-    let (Some(spec), Some(dims)) = (spec, dims) else { return false };
-    pg_call_ret(false, || unsafe {
-        elem_cells_ok_f2_inner(&*spec.as_ptr(), PgRef::from_raw(ee.as_ptr().cast()), dims, false, false)
+    pg_call_ret(false, || {
+        let (Some(spec), Some(dims)) = (spec, dims) else { return Ok(false) };
+        elem_cells_ok_f2_inner(spec, crate::pg::opt_abi(ee), dims, false, false)
     })
 }
 pub fn sift_agg_cells_vqual_ok(spec: &CSiftAggSpec, rdim: c_int) -> bool {

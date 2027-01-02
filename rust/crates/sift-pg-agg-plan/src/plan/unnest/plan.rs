@@ -66,15 +66,15 @@ pub(crate) fn quals_in_order_inner<'a>(
     }
     Ok(ordered.into_iter().map(|(_, pair)| pair))
 }
-pub unsafe extern "C" fn sift_agg_quals_in_order(
-    root: *mut sift_abi::HostPlannerInfo,
-    infos: *mut PgList,
-) -> *mut PgList {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: PostgreSQL supplies a live planner and its restrictions.
-        let ordered = unsafe { quals_in_order_inner(PgRef::from_raw(root.cast()), PgListRef::from_raw(infos.cast()))? };
+pub extern "C" fn sift_agg_quals_in_order<'pg>(
+    root: Option<PgRef<'pg, pg::PlannerInfo>>,
+    infos: PgListRef<'pg, pg::Node>,
+) -> Option<PgRef<'pg, PgList>> {
+    pg_call_ret(None, || {
+        let ordered = quals_in_order_inner(root, infos)?;
         let nodes: Vec<_> = ordered.map(|(ri, _)| ri.node()).collect();
-        Ok(sift_pg_base::pg::exprs::list_of(&nodes)?.as_ptr().cast())
+        // SAFETY: `list_of` allocates a live PostgreSQL list in the active context.
+        Ok(unsafe { PgRef::from_raw(sift_pg_base::pg::exprs::list_of(&nodes)?.as_ptr().cast()) })
     })
 }
 fn table_rows_ok(p: &CAggPlan) -> PlanResult<bool> {

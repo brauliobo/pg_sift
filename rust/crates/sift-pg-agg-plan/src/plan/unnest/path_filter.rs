@@ -577,11 +577,12 @@ fn collect_path_bound<'un>(expr: NodeOpt<'un>, stream: c_int, bounds: &mut NodeO
 }
 pub unsafe extern "C" fn sift_agg_unnest_path_bounds(x_ptr: *const CSiftAggExt) -> *mut PgList {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        let x = &*x_ptr;
+        let Some(x) = x_ptr.as_ref() else { return Ok(ptr::null_mut()) };
         let mut bounds = None;
         for (i, test) in list_ptrs(x.test_quals.cast()).enumerate() {
-            if !list_nth(PgRef::from_raw(test.cast()), 1)?.as_ptr().is_null() {
-                collect_path_bound(list_first(PgRef::from_raw(test.cast()))?, x.test[i].stream, &mut bounds)?;
+            let test_ref = PgRef::from_raw(test.cast());
+            if list_nth(test_ref, 1)?.is_some() {
+                collect_path_bound(list_first(test_ref)?, x.test[i].stream, &mut bounds)?;
             }
         }
         Ok(bounds.as_ptr().cast())

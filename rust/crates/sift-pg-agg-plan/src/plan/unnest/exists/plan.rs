@@ -509,8 +509,8 @@ pub fn unnest_test_ri_inner(p: &CAggPlan, ri: NodeOpt<'_>) -> PlanResult<bool> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_unnest_test_ri(p: *const CAggPlan, ri: *const RestrictInfo) -> bool {
-    pg_call_ret(false, || unsafe { unnest_test_ri_inner(&*p, PgRef::from_raw(ri.cast())) })
+pub extern "C" fn sift_agg_unnest_test_ri(p: Option<&CAggPlan>, ri: Option<PgRef<'_, RestrictInfo>>) -> bool {
+    pg_call_ret(false, || p.map_or(Ok(false), |p| unnest_test_ri_inner(p, opt_abi(ri))))
 }
 
 pub fn unnest_exists_cost_inner(p: &mut CAggPlan) -> PlanResult<f64> {

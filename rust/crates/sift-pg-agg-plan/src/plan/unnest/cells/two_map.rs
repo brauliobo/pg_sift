@@ -419,9 +419,9 @@ fn spine_key_in_outer(
     Ok(-1)
 }
 pub extern "C" fn sift_agg_two_ext_plan_f2(
-    outer_ptr: Option<PgRef<'_, CSiftAggSpec>>,
+    outer_ptr: Option<&CSiftAggSpec>,
     outer_inputs: Option<PgRef<'_, PgList>>,
-    inner_ptr: Option<PgRef<'_, CSiftAggSpec>>,
+    inner_ptr: Option<&CSiftAggSpec>,
     sub_tlist: Option<PgRef<'_, PgList>>,
     inner_tlist: Option<PgRef<'_, PgList>>,
     id_attno: c_int,
@@ -430,18 +430,19 @@ pub extern "C" fn sift_agg_two_ext_plan_f2(
     allow_month: bool,
     spine_cell_keys: Option<PgRef<'_, PgList>>,
     spine_join_keys: Option<PgRef<'_, PgList>>,
-    ext_out: Option<PgRef<'_, CSiftTwoExtPlan>>,
+    ext_out: Option<&mut CSiftTwoExtPlan>,
 ) -> bool {
-    let (Some(outer_ptr), Some(inner_ptr), Some(ext_out)) = (outer_ptr, inner_ptr, ext_out) else { return false };
-    let (outer_ptr, inner_ptr, ext_out) =
-        (outer_ptr.as_ptr().cast_const(), inner_ptr.as_ptr().cast_const(), ext_out.as_ptr());
-    let (outer_inputs, sub_tlist, inner_tlist) =
-        (outer_inputs.as_ptr().cast_const(), sub_tlist.as_ptr().cast_const(), inner_tlist.as_ptr().cast_const());
-    let (spine_cell_keys, spine_join_keys) =
-        (spine_cell_keys.as_ptr().cast_const(), spine_join_keys.as_ptr().cast_const());
     pg_call_ret(false, || unsafe {
-        sift_pg_base::guard::opt_slice_mut(ext_out.cast::<u8>(), core::mem::size_of::<CSiftTwoExtPlan>()).fill(0);
-        let ext = &mut *ext_out;
+        let (Some(outer), Some(inner), Some(ext)) = (outer_ptr, inner_ptr, ext_out) else { return Ok(false) };
+        let (outer_inputs, sub_tlist, inner_tlist, spine_cell_keys, spine_join_keys) = (
+            outer_inputs.as_ptr().cast_const(),
+            sub_tlist.as_ptr().cast_const(),
+            inner_tlist.as_ptr().cast_const(),
+            spine_cell_keys.as_ptr().cast_const(),
+            spine_join_keys.as_ptr().cast_const(),
+        );
+        sift_pg_base::guard::opt_slice_mut(ptr::from_mut(ext).cast::<u8>(), core::mem::size_of::<CSiftTwoExtPlan>())
+            .fill(0);
         ext.base.month_key_idx = -1;
         ext.magic = SIFT_TWO_EXT_MAGIC;
         ext.month_date_rcol = -1;
@@ -453,11 +454,10 @@ pub extern "C" fn sift_agg_two_ext_plan_f2(
         ext.pair_disjoint_ecol = -1;
         ext.outer_inputs = outer_inputs.cast();
         ext.spine_cell_keys = spine_cell_keys.cast();
-        let (inner, outer) = (&*inner_ptr, &*outer_ptr);
         ext.njexpr = if !inner.ext.is_null() { list_len(PgRef::from_raw((*inner.ext).jexpr.cast()))? } else { 0 };
         ext.jexpr_elem_slot = mcxt_alloc(None, ext.njexpr.max(1) as usize, false)?.as_ptr().cast();
         sift_pg_base::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr.max(0) as usize).fill(-1);
-        if !sift_rs_two_plan_header_ok(outer_ptr.as_ref(), inner_ptr.as_ref(), true) {
+        if !sift_rs_two_plan_header_ok(Some(outer), Some(inner), true) {
             return Ok(false);
         }
         let mut inner_elem_dims = 0u64;

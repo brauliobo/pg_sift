@@ -359,26 +359,21 @@ fn inspect_dead_dim_plan(
     Ok(true)
 }
 pub extern "C" fn sift_two_bind_dead_lookup_plan(
-    dim_ptr: Option<PgRef<'_, CSiftAggXDim>>,
+    dim_ptr: Option<&CSiftAggXDim>,
     ps: Option<PgRef<'_, PlanState>>,
     fact: Option<PgRef<'_, SiftAggScanSrc>>,
-    lookup_ptr: Option<PgRef<'_, CSiftTwoDeadLookup>>,
-    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
+    lookup_ptr: Option<&mut CSiftTwoDeadLookup>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) {
-    let (Some(dim_ptr), Some(lookup_ptr), Some(cx)) = (dim_ptr, lookup_ptr, cx) else { return };
-    let (dim_ptr, ps, fact) = (dim_ptr.as_ptr().cast_const(), ps.as_ptr(), fact.as_ptr().cast_const());
-    let (lookup_ptr, cx) = (lookup_ptr.as_ptr(), ptr::from_ref(cx).cast_mut());
     pg_call(|| unsafe {
-        let dim = &*dim_ptr;
-        let lookup = &mut *lookup_ptr;
+        let (Some(dim), Some(lookup), Some(root)) = (dim_ptr, lookup_ptr, ps) else { return Ok(()) };
         if lookup.key_mask != (1u32 << (dim.nkeys as u32)) - 1 {
             return Ok(());
         }
         let mut scan: CSiftTwoDeadLookupPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         let ok = {
             use sift_pg_base::pg::{McxtOps, McxtRef};
-            let Some(root) = PgRef::from_raw(ps) else { return Ok(()) };
-            McxtRef::from_raw(cx).switch(|| inspect_dead_dim_plan(root, PgRef::from_raw(fact), &mut scan))?
+            McxtRef::from_raw(cx.as_ptr()).switch(|| inspect_dead_dim_plan(root, fact, &mut scan))?
         };
         if !ok {
             return Ok(());
