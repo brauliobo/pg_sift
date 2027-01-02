@@ -245,9 +245,11 @@ pub(crate) fn chunk_context(p: Ptr) -> Ptr {
     // SAFETY: p is a live PostgreSQL memory chunk.
     raw!(sift_pg_sys::pg::GetMemoryChunkContext(p.cast()).cast())
 }
-pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
-pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);
-pg_call!(relid_is_sift_table, sift_ap_relid_is_sift_table, (oid: u32), bool);
+pub(crate) use stats_pg::{
+    att_notnull_validated_raw, btree_strategies_raw, budget_check_raw, collate_is_c, ctype_is_c, index_beginscan_raw,
+    index_scan_set_instrument_raw, merge_outer_presorted_raw, numeric_int8_raw, pg_catalog_opname_raw,
+    pgstat_count_index_scan_raw, rel_unique_bound_raw, relid_is_sift_table, stat_add_raw, table_beginscan_raw,
+};
 pg_call!(make_node_special, sift_ap_make_node_special, (kind: u64), Ptr);
 fn node_size_tag(kind: u64) -> Option<(usize, sys::pg::NodeTag)> {
     use core::mem::size_of;
@@ -561,6 +563,8 @@ pg_call!(copy_entry, sift_ap_copy_entry, (entry: Borrowed), Ptr);
 mod publish;
 pub use publish::*;
 mod ext;
+mod stats_pg;
+mod stats_val_pg;
 pub use ext::*;
 pub(crate) fn alloc(bytes: u64) -> Result<Ptr, SiftError> {
     mcxt::pg_alloc_cur(bytes as usize, false).map(|p| p.cast())

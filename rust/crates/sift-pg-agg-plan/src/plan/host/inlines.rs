@@ -9,76 +9,18 @@ use crate::plan::bridge::support;
 use crate::plan::host::client::read;
 use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::scope::route_cache;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_exec::shared::exec::CSiftAggBudget;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
-use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{ast, externs, pg_try_call};
 use sift_pg_sys::pg as pg_type;
 unsafe extern "C" {
     static sift_ap_hyb_index_text: sift_pg_agg_exec::abi::spec::HybridIndexTextFn;
-    fn sift_ap_pgstat_count_index_scan(rel: *mut c_void, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    fn sift_ap_index_beginscan(
-        hp: *mut c_void,
-        ix: *mut c_void,
-        snap: *mut sift_abi::HostSnap,
-        nkeys: c_int,
-        out: *mut *mut c_void,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    pub(super) fn sift_ap_table_beginscan(
-        hp: *mut c_void,
-        snap: *mut sift_abi::HostSnap,
-        nkeys: c_int,
-        keys: *mut c_void,
-        out: *mut *mut c_void,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    pub(super) fn sift_ap_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> ();
-    fn sift_ap_rel_unique_bound(
-        root: *mut sift_abi::HostPlannerInfo,
-        rel: *mut sift_abi::HostRelOptInfo,
-        out: *mut bool,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_ap_btree_strategies(
-        opno: u32,
-        out: *mut *mut PgList,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_ap_numeric_int8(
-        num: *mut c_void,
-        failed: *mut bool,
-        out: *mut i64,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_ap_att_notnull_validated(
-        relid: u32,
-        att: i16,
-        out: *mut bool,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_ap_pg_catalog_opname(
-        opno: u32,
-        opfuncid: u32,
-        out: *mut *mut c_void,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_ap_budget_check(
-        bytes: u64,
-        limit_kb: c_int,
-        what: *const c_char,
-        setting: *const c_char,
-        hint: *const c_char,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_ap_stat_add(stat: c_int, n: i64) -> ();
-    fn sift_ap_merge_outer_presorted(m: *const c_void) -> u64;
 }
 macro_rules! pack {
     ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
@@ -114,8 +56,7 @@ macro_rules! host_op {
 }
 pub(crate) use host_op;
 pub fn pgstat_count_index_scan(rel: Option<PgRef<'_, sift_abi::HostRel>>) -> Result<(), SiftError> {
-    invoke::host_call!(sift_ap_pgstat_count_index_scan(rel.as_ptr().cast()))?;
-    Ok(())
+    pg::pgstat_count_index_scan_raw(rel.as_ptr().cast())
 }
 pub fn sift_index_beginscan(
     hp: *mut PgNode,
@@ -123,33 +64,23 @@ pub fn sift_index_beginscan(
     snap: *mut sift_abi::HostSnap,
     nkeys: i64,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut out = Default::default();
-    invoke::host_call!(sift_ap_index_beginscan(hp.cast(), ix.cast(), snap, nkeys as _, &raw mut out))?;
-    Ok(out.cast())
+    pg::index_beginscan_raw(hp, ix, snap, nkeys as c_int)
 }
 pub fn sift_rel_unique_bound(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
-    let mut out = Default::default();
-    invoke::host_call!(sift_ap_rel_unique_bound(root.as_ptr(), rel.as_ptr(), &raw mut out))?;
-    Ok(out)
+    pg::rel_unique_bound_raw(root.as_ptr(), rel.as_ptr())
 }
 pub fn sift_op_strategies<'pg>(opno: u64) -> Result<PgIntList<'pg>, SiftError> {
-    let mut out = Default::default();
-    invoke::host_call!(sift_ap_btree_strategies(opno as _, &raw mut out))?;
+    let out = pg::btree_strategies_raw(opno as u32)?;
     Ok(invoke::raw!(PgIntList::from_raw(out.cast())))
 }
 pub fn sift_numeric_int8(num: Option<PgRef<'_, sift_pg_sys::pg::NumericData>>) -> Result<(i64, bool), SiftError> {
-    let (mut failed, mut out) = (false, Default::default());
-    invoke::host_call!(sift_ap_numeric_int8(num.as_ptr().cast(), &raw mut failed, &raw mut out))?;
-    Ok((out, failed))
+    pg::numeric_int8_raw(num.as_ptr().cast())
 }
 pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftError> {
-    guard::host_out(false, |out, err| invoke::raw!(sift_ap_att_notnull_validated(relid as _, att as _, out, err)))
+    pg::att_notnull_validated_raw(relid as u32, att as i16)
 }
 pub fn sift_pg_catalog_opname<'pg>(opno: u64, opfuncid: u64) -> Result<Option<PgRef<'pg, c_char>>, SiftError> {
-    guard::host_out(ptr::null_mut::<c_void>(), |out, err| {
-        invoke::raw!(sift_ap_pg_catalog_opname(opno as _, opfuncid as _, out, err))
-    })
-    .map(|p| invoke::opt_ref!(p))
+    Ok(invoke::opt_ref!(pg::pg_catalog_opname_raw(opno as u32, opfuncid as u32)?))
 }
 pub fn sift_budget_check(
     bytes: u64,
@@ -157,10 +88,11 @@ pub fn sift_budget_check(
     what: &core::ffi::CStr,
     setting: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
-    invoke::host_call!(sift_ap_budget_check(bytes, limit_kb as _, what.as_ptr(), setting.as_ptr(), ptr::null()))
+    pg::budget_check_raw(bytes, limit_kb, what, setting)
 }
 pub fn sift_stat_add(stat: u64, n: i64) -> Result<(), SiftError> {
-    Ok(invoke::raw!(sift_ap_stat_add(stat as _, n)))
+    pg::stat_add_raw(stat as c_int, n);
+    Ok(())
 }
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
 pub fn reset_expr_context(ec: *mut PgNode) -> Result<(), SiftError> {
@@ -283,7 +215,7 @@ pub fn sift_agg_join_merge_sorts_outer(m: Option<PgRef<'_, pg_type::MergePath>>)
     if child!(crate::pg::opt_abi(m), MergePath, outersortkeys).is_none() {
         return Ok(false);
     }
-    Ok(invoke::raw!(sift_ap_merge_outer_presorted(m.as_ptr().cast())) == 0)
+    Ok(pg::merge_outer_presorted_raw(m.as_ptr().cast()) == 0)
 }
 pub fn sift_agg_join_rels_of<'pg>(p: Option<PgRef<'_, pg_type::Path>>) -> Option<PgRef<'pg, sift_abi::PgBitmapset>> {
     let par = read::path_parent(p);

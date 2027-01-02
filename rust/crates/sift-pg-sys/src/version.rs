@@ -679,3 +679,171 @@ pub unsafe fn append_part_prune(stmt: *const pg::PlannedStmt, plan: *const pg::P
         }
     }
 }
+
+/// Whether `att` on `relid` has a validated NOT NULL constraint (`true` on PG 17).
+pub unsafe fn att_notnull_validated(relid: pg::Oid, att: pg::AttrNumber) -> bool {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        let tup = pg::findNotNullConstraintAttnum(relid, att);
+        if tup.is_null() {
+            return false;
+        }
+        let valid = (*pg::GETSTRUCT::<pg::FormData_pg_constraint>(tup)).convalidated;
+        pg::heap_freetuple(tup);
+        valid
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let _ = (relid, att);
+        true
+    }
+}
+
+/// Number of presorted outer keys on a `MergePath` (`0` on PG 17).
+pub unsafe fn merge_outer_presorted(m: *const pg::MergePath) -> u64 {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*m).outer_presorted_keys as u64
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let _ = m;
+        0
+    }
+}
+
+/// Size of the PostgreSQL `Jsonb` builder state (`JsonbInState` on PG 19, `JsonbParseState *` on PG 17/18).
+pub const fn jsonb_build_size() -> usize {
+    #[cfg(feature = "pg19")]
+    {
+        core::mem::size_of::<pg::JsonbInState>()
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        core::mem::size_of::<*mut pg::JsonbParseState>()
+    }
+}
+
+/// Pushes a token/value onto a `Jsonb` builder across PG 17/18 and PG 19.
+pub unsafe fn jsonb_push(
+    build: *mut core::ffi::c_void,
+    token: pg::JsonbIteratorToken,
+    value: *mut pg::JsonbValue,
+) -> *mut pg::JsonbValue {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        let st = build.cast::<pg::JsonbInState>();
+        pg::pushJsonbValue(st, token, value);
+        (*st).result
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        pg::pushJsonbValue(build.cast::<*mut pg::JsonbParseState>(), token, value)
+    }
+}
+
+/// Calls `relation_has_unique_index_for` with empty restrict/expr lists across PG 17/18 and PG 19.
+pub unsafe fn rel_unique_bound(root: *mut pg::PlannerInfo, rel: *mut pg::RelOptInfo) -> bool {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        pg::relation_has_unique_index_for(root, rel, null_mut(), null_mut())
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        pg::relation_has_unique_index_for(root, rel, null_mut(), null_mut(), null_mut())
+    }
+}
+
+/// Attaches `PlanState` index instrumentation to `iscan` (PG 18/19; no-op on PG 17).
+pub unsafe fn index_scan_set_instrument(iscan: pg::IndexScanDesc, ps: *mut pg::PlanState) {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        if ps.is_null() || (*ps).instrument.is_null() {
+            return;
+        }
+        let tag = (*ps).type_;
+        #[cfg(feature = "pg19")]
+        if tag == pg::NodeTag::T_IndexScanState {
+            (*iscan).instrument = (*ps.cast::<pg::IndexScanState>()).iss_Instrument;
+        } else if tag == pg::NodeTag::T_IndexOnlyScanState {
+            (*iscan).instrument = (*ps.cast::<pg::IndexOnlyScanState>()).ioss_Instrument;
+        }
+        #[cfg(not(feature = "pg19"))]
+        if tag == pg::NodeTag::T_IndexScanState {
+            (*iscan).instrument = &raw mut (*ps.cast::<pg::IndexScanState>()).iss_Instrument;
+        } else if tag == pg::NodeTag::T_IndexOnlyScanState {
+            (*iscan).instrument = &raw mut (*ps.cast::<pg::IndexOnlyScanState>()).ioss_Instrument;
+        }
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let _ = (iscan, ps);
+    }
+}
+
+/// Converts a PostgreSQL `Numeric` to `i64` without throwing, returning `(value, failed)`.
+pub unsafe fn numeric_int8(num: pg::Numeric) -> (i64, bool) {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        let mut esc = pg::ErrorSaveContext {
+            type_: pg::NodeTag::T_ErrorSaveContext,
+            error_occurred: false,
+            details_wanted: false,
+            error_data: null_mut(),
+        };
+        let v = pg::numeric_int8_safe(num, (&raw mut esc).cast());
+        (v, esc.error_occurred)
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        let mut err = false;
+        let v = pg::numeric_int8_opt_error(num, &raw mut err);
+        (v, err)
+    }
+}
+
+/// Returns a `List *` of btree strategy integers for `opno` across PG 17 and PG 18+.
+pub unsafe fn op_strategies(opno: pg::Oid) -> *mut pg::List {
+    unsafe {
+        let mut res = null_mut();
+        #[cfg(not(feature = "pg17"))]
+        let list = pg::get_op_index_interpretation(opno);
+        #[cfg(feature = "pg17")]
+        let list = pg::get_op_btree_interpretation(opno);
+        if !list.is_null() {
+            for i in 0..(*list).length {
+                let p = (*(*list).elements.add(i as usize)).ptr_value;
+                #[cfg(not(feature = "pg17"))]
+                let strat = (*p.cast::<pg::OpIndexInterpretation>()).cmptype.0 as c_int;
+                #[cfg(feature = "pg17")]
+                let strat = (*p.cast::<pg::OpBtreeInterpretation>()).strategy as c_int;
+                res = pg::lappend_int(res, strat);
+            }
+        }
+        res
+    }
+}
+
+/// Whether `collid` has C collation order across PG 17 and PG 18+.
+pub unsafe fn collate_is_c(collid: pg::Oid) -> bool {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*pg::pg_newlocale_from_collation(collid)).collate_is_c
+    }
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::lc_collate_is_c(collid)
+    }
+}
+
+/// Whether `collid` has C ctype across PG 17 and PG 18+.
+pub unsafe fn ctype_is_c(collid: pg::Oid) -> bool {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*pg::pg_newlocale_from_collation(collid)).ctype_is_c
+    }
+    #[cfg(feature = "pg17")]
+    unsafe {
+        pg::lc_ctype_is_c(collid)
+    }
+}

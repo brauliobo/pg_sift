@@ -148,7 +148,7 @@ pub(crate) fn rescan(lz: NodeOpt<'_>, keys: NodeOpt<'_>, count: u64, range: i64)
     let sc = if range != 0 { &mut lz.range_iscan } else { &mut lz.iscan };
     if sc.is_null() {
         *sc = inlines::sift_index_beginscan(lz.heap.cast(), lz.index.cast(), lz.snapshot.cast(), count as i64)?.cast();
-        unsafe { inlines::sift_ap_index_scan_set_instrument(sc.cast(), lz.iss_ps.cast()) };
+        pg::index_scan_set_instrument_raw((*sc).cast(), lz.iss_ps.cast());
     }
     invoke::caught!(index_rescan, sc.cast(), keys.as_ptr().cast(), count as i32, ptr::null_mut(), 0)?;
     drop(mcxt);
@@ -285,16 +285,7 @@ pub(crate) fn first_row<'pg>(
         inspect::relation_desc(unsafe { sift_pg_base::pg::planner::live(hp)? }).as_ptr().cast::<PgNode>(),
         0,
     )?;
-    let mut scan = ptr::null_mut();
-    unsafe {
-        sift_pg_base::host_result!(inlines::sift_ap_table_beginscan(
-            hp.cast(),
-            snap.cast(),
-            0,
-            ptr::null_mut(),
-            &raw mut scan
-        ))
-    }?;
+    let scan = pg::table_beginscan_raw(hp.cast(), snap.cast(), 0, ptr::null_mut())?;
     Ok(unsafe { (PgRef::from_raw(ec), PgRef::from_raw(s1), PgRef::from_raw(s2a), PgRef::from_raw(scan.cast())) })
 }
 pub(crate) fn bind_pipe(

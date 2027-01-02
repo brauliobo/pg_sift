@@ -177,6 +177,7 @@ pub type slock_t = i32;
 pub type pid_t = i32;
 pub type off_t = i64;
 pub type sig_atomic_t = i32;
+pub type locale_t = *mut ::core::ffi::c_void;
 #[repr(C)]
 pub struct sigjmp_buf {
     _size_of_the_platform: [u8; 0],
@@ -219,7 +220,7 @@ def layouts(text):
 ITEM = re.compile(r"(?:^#.*\n)*^(?!where)\w.*\n(?:^(?:where|[ {})>\]]).*\n|^\n)*", re.M)
 NAME = re.compile(r"\b(?:pub (?:struct|union|type) |for |impl(?:<[^>]*>)? )(\w+)")
 TARGET = re.compile(r"\*(?:mut|const) (\w+)")
-WRITTEN = {"Datum", "slock_t", "sigjmp_buf", "pid_t", "off_t", "sig_atomic_t", "T", "Self", "c_void", "c_char", "c_uchar", "c_short", "c_ushort", "c_int", "c_uint", "c_long", "c_ulong", "bool", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "usize", "isize"}
+WRITTEN = {"Datum", "slock_t", "sigjmp_buf", "pid_t", "off_t", "sig_atomic_t", "locale_t", "T", "Self", "c_void", "c_char", "c_uchar", "c_short", "c_ushort", "c_int", "c_uint", "c_long", "c_ulong", "bool", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "usize", "isize"}
 
 
 def cut(text, allow):

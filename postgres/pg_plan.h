@@ -204,21 +204,6 @@ extern void sift_ap_count_legs(void);
   SIFT_HOST_CATCH(); \
   return st; \
  }
-extern SiftStatus sift_ap_pgstat_count_index_scan(Relation rel, SiftErrBuf *err);
-extern SiftStatus sift_ap_index_beginscan(Relation hp, Relation ix, Snapshot snap, int nkeys, IndexScanDesc *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_table_beginscan(Relation hp, Snapshot snap, int nkeys, ScanKey keys, TableScanDesc *out, SiftErrBuf *err);
-extern void sift_ap_index_scan_set_instrument(IndexScanDesc sc, PlanState * ps);
-extern SiftStatus sift_ap_rel_unique_bound(PlannerInfo *root, RelOptInfo * rel, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_collate_is_c(Oid coll, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_ctype_is_c(Oid coll, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_btree_strategies(Oid opno, List **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_numeric_int8(Numeric num, bool *failed, int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_att_notnull_validated(Oid relid, AttrNumber att, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_pg_catalog_opname(Oid opno, Oid opfuncid, char **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_budget_check(Size bytes, int limit_kb, const char * what, const char * setting, const char * hint, SiftErrBuf *err);
-extern void sift_ap_stat_add(SiftStat stat, int64 n);
-extern SiftStatus sift_ap_relid_is_sift_table(Oid relid, bool *out, SiftErrBuf *err);
-extern uint64 sift_ap_merge_outer_presorted(const MergePath * m);
 typedef struct ApExpandedRte
 {
 	List *names;
@@ -298,43 +283,29 @@ typedef struct ApTypeLayout
 	int64 len;
 	int64 width;
 } ApTypeLayout;
-extern SiftStatus sift_ap_type_layout(Oid oid, ApTypeLayout *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_type_array(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_type_row(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_type_is_array(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_type_collatable(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_type_byval(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_equal_image(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_binary_coercible(Oid source, Oid target, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_btree_class(Oid oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_btree_family(Oid oid, uint64 *out, SiftErrBuf *err);
 typedef struct ApSortOperators
 {
 	uint64 sort;
 	uint64 eq;
 	uint64 hashable;
 } ApSortOperators;
-extern SiftStatus sift_ap_sort_operators(uint64 ty, uint64 ordering, uint64 equality, ApSortOperators *out, SiftErrBuf *err);
 typedef struct ApEqualityOperator
 {
 	uint64 eq;
 	uint64 reverse;
 } ApEqualityOperator;
-extern SiftStatus sift_ap_equality_operator(uint64 ordering, ApEqualityOperator *out, SiftErrBuf *err);
 typedef struct ApJoinSupport
 {
 	uint64 flags;
 	uint64 lhs;
 	uint64 rhs;
 } ApJoinSupport;
-extern SiftStatus sift_ap_join_support(uint64 op, uint64 ty, ApJoinSupport *out, SiftErrBuf *err);
 typedef struct ApHashOperators
 {
 	uint64 compatible;
 	uint64 lhs;
 	uint64 rhs;
 } ApHashOperators;
-extern SiftStatus sift_ap_hash_operators(uint64 op, ApHashOperators *out, SiftErrBuf *err);
 typedef struct ApOperatorInfo
 {
 	char *name;
@@ -345,7 +316,6 @@ typedef struct ApOperatorInfo
 	uint64 restriction;
 	uint64 volatility;
 } ApOperatorInfo;
-extern SiftStatus sift_ap_operator_info(uint64 oid, ApOperatorInfo *out, SiftErrBuf *err);
 typedef struct ApFunctionInfo
 {
 	char *name;
@@ -355,11 +325,6 @@ typedef struct ApFunctionInfo
 	uint64 volatility;
 	uint64 parallel;
 } ApFunctionInfo;
-extern SiftStatus sift_ap_function_info(uint64 oid, ApFunctionInfo *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_lookup_function(uint64 ty, char *name, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_lookup_operator(uint64 lhs, uint64 rhs, uint64 catalog, char *name, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_compatible_equality(uint64 left, uint64 right, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_family_member(uint64 family, uint64 lhs, uint64 rhs, int64 number, uint64 *out, SiftErrBuf *err);
 typedef struct ApAttrType
 {
 	uint64 ty;
@@ -379,21 +344,12 @@ typedef struct ApTypeCache
 	uint64 element_type;
 	uint64 input_type;
 } ApTypeCache;
-extern SiftStatus sift_ap_type_cache(uint64 oid, int64 flags, ApTypeCache *out, SiftErrBuf *err);
 typedef struct ApConstraint
 {
 	uint64 ok;
 	uint64 family;
 	uint64 collation;
 } ApConstraint;
-extern SiftStatus sift_ap_constraint_info(int64 foreign_key, uint64 oid, int64 attno, uint64 ref_oid, int64 ref_attno, uint64 op, uint64 family, uint64 collation, ApConstraint *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_attribute_statistics(void *entry, void *data, int64 attno, SiftErrBuf *err);
-extern SiftStatus sift_ap_has_subclass(uint64 oid, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_attribute_name(uint64 oid, int64 attno, uint64 missing_ok, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_inheritors(uint64 oid, int64 lock, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_relation_indexes(void *rel, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_index_predicate(void *rel, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_column_default(void *rel, int64 attno, void **out, SiftErrBuf *err);
 typedef struct ApProcedure
 {
 	uint64 found;
@@ -409,7 +365,6 @@ typedef struct ApAggregate
 	uint64 internal;
 	double cost;
 } ApAggregate;
-extern SiftStatus sift_ap_lookup_aggregate(uint64 oid, void *root, ApAggregate *out, SiftErrBuf *err);
 typedef struct ApClass
 {
 	uint64 found;
@@ -418,7 +373,6 @@ typedef struct ApClass
 	double pages;
 	double tuples;
 } ApClass;
-extern SiftStatus sift_ap_lookup_class(uint64 oid, ApClass *out, SiftErrBuf *err);
 typedef struct ApIndex
 {
 	uint64 found;
@@ -429,8 +383,6 @@ typedef struct ApIndex
 	int64 first;
 	int64 key;
 } ApIndex;
-extern SiftStatus sift_ap_lookup_index(uint64 oid, int64 att, ApIndex *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_lookup_not_null(uint64 oid, int64 att, uint64 *out, SiftErrBuf *err);
 typedef struct ApColumnStats
 {
 	uint64 found;
@@ -438,26 +390,16 @@ typedef struct ApColumnStats
 	double distinct_count;
 	double width;
 } ApColumnStats;
-extern SiftStatus sift_ap_lookup_column_stats(uint64 oid, int64 att, uint64 ty, ApColumnStats *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_index_am(void *name, uint64 len, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_qualified_name(uint64 oid, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_literal(void *value, uint64 len, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_namespace(void *name, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_average_width(uint64 oid, uint64 att, int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_clause_selectivity(void *root, void *clauses, int64 rel, int64 join_type, void *join_info, double *out, SiftErrBuf *err);
 typedef struct ApQualCost
 {
 	double startup;
 	double per_tuple;
 } ApQualCost;
-extern SiftStatus sift_ap_qual_cost(void *qual, void *root, int64 is_list, ApQualCost *out, SiftErrBuf *err);
 typedef struct ApPageCosts
 {
 	double random;
 	double sequential;
 } ApPageCosts;
-extern SiftStatus sift_ap_page_costs(uint64 oid, ApPageCosts *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_free_stats_slot(void *slot, SiftErrBuf *err);
 typedef struct ApVariableStats
 {
 	void *numbers;
@@ -469,14 +411,11 @@ typedef struct ApVariableStats
 	double distinct_count;
 	double value;
 } ApVariableStats;
-extern SiftStatus sift_ap_variable_stats(void *root, void *node, int64 kind, double initial, ApVariableStats *out, SiftErrBuf *err);
 typedef struct ApRestrictionStats
 {
 	uint64 found;
 	uint64 has_stats;
 } ApRestrictionStats;
-extern SiftStatus sift_ap_restriction_stats(void *root, void *node, int64 rel, ApRestrictionStats *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_mcv_hit(void *root, void *node, int64 rel, uint64 *out, SiftErrBuf *err);
 typedef struct ApVariableRange
 {
 	uint64 found;
@@ -485,7 +424,6 @@ typedef struct ApVariableRange
 	int64 hi;
 	double distinct_count;
 } ApVariableRange;
-extern SiftStatus sift_ap_variable_range(void *root, void *node, uint64 unique_only, ApVariableRange *out, SiftErrBuf *err);
 typedef struct ApConstant
 {
 	uint64 is_null;
@@ -502,22 +440,6 @@ typedef struct ApPacked
 	void *packed;
 	uint64 len;
 } ApPacked;
-extern SiftStatus sift_ap_constant_value(void *node, int64 mode, ApConstant *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_copy_datum(uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_image_hash(uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_image_equal(uint64 lhs, uint64 rhs, int64 byval, int64 len, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_datum_hash(uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_packed_bytes(uint64 value, ApPacked *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_bytea_const(uint64 len, void *data, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_copy_interval(uint64 value, void *dest, SiftErrBuf *err);
-extern SiftStatus sift_ap_text_datum(void *value, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_text_cstring(uint64 value, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_compare_range(void *cache, uint64 lhs, uint64 rhs, int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_timezone(void *name, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_pages_fetched(double tuples, double pages, double index_pages, void *root, double *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_datum_size(uint64 value, uint64 byval, int64 len, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_expanded(uint64 value, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_numeric(int64 value, uint64 *out, SiftErrBuf *err);
 typedef struct ApArrayInfo
 {
 	void *array;
@@ -526,7 +448,6 @@ typedef struct ApArrayInfo
 	int64 count;
 	int64 has_nulls;
 } ApArrayInfo;
-extern SiftStatus sift_ap_array_info(uint64 value, ApArrayInfo *out, SiftErrBuf *err);
 typedef struct ApInteger
 {
 	uint64 exact;
@@ -560,16 +481,6 @@ typedef struct ApNumericKey
 	uint64 key;
 	int64 lo;
 } ApNumericKey;
-extern SiftStatus sift_ap_construct_array(void *values, void *nulls, uint64 ty, uint64 layout, int64 count, int64 len, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_exact_integer(void *value, ApInteger *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_finite_double(void *value, ApDouble *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_numeric_compare(uint64 lhs, uint64 rhs, int64 integer, int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_numeric_out(uint64 value, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_truncate_date(uint64 unit, int64 date, int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_timestamp_bounds(uint64 kind, void *unit, void *step, int64 start, int64 end, ApTimestampBounds *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_evaluate_node(int64 kind, void *node, ApEvaluation *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_evaluate_step(uint64 flags, int64 temporal, void *start, void *end, void *step, ApStep *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_numeric_key(uint64 value, uint64 nearest, int64 digits, ApNumericKey *out, SiftErrBuf *err);
 typedef struct ApRangeBounds
 {
 	uint64 flags;
@@ -589,14 +500,6 @@ typedef struct ApTransaction
 	uint64 finite;
 	uint64 timestamp;
 } ApTransaction;
-extern SiftStatus sift_ap_range_empty(uint64 value, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_make_range(void *cache, uint64 lower, uint64 upper, uint64 flags, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_range_bounds(uint64 ty, uint64 value, ApRangeBounds *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_range_dates(void *node, ApRangeDates *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_range_value(uint64 value, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_transaction_info(uint64 oid, ApTransaction *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_range_compare(void *cache, void *lhs, void *rhs, int64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_range_overlap(void *cache, void *lhs, void *rhs, uint64 *out, SiftErrBuf *err);
 typedef struct ApJsonRoot
 {
 	void *root;
@@ -605,7 +508,6 @@ typedef struct ApJsonRoot
 	int64 count;
 	int64 kind;
 } ApJsonRoot;
-extern SiftStatus sift_ap_json_root(uint64 datum, void *scalar, ApJsonRoot *out, SiftErrBuf *err);
 typedef struct ApJsonNext
 {
 	void *iterator;
@@ -615,73 +517,54 @@ typedef struct ApJsonNext
 	int64 kind;
 	int64 len;
 } ApJsonNext;
-extern SiftStatus sift_ap_json_next(void *iterator, void *value, int64 skip, ApJsonNext *out, SiftErrBuf *err);
 typedef struct ApJsonKey
 {
 	void *data;
 	int64 kind;
 	int64 len;
 } ApJsonKey;
-extern SiftStatus sift_ap_json_key(void *json, void *key, int64 len, ApJsonKey *out, SiftErrBuf *err);
 typedef struct ApJsonPush
 {
 	void *value;
 	int64 pairs;
 } ApJsonPush;
-extern SiftStatus sift_ap_json_push(void *build, int64 token, void *value, ApJsonPush *out, SiftErrBuf *err);
 typedef struct ApJsonSizes
 {
 	uint64 value;
 	uint64 build;
 	uint64 item;
 } ApJsonSizes;
-extern SiftStatus sift_ap_json_sizes(ApJsonSizes *out, SiftErrBuf *err);
 typedef struct ApJsonPath
 {
 	void *path;
 	uint64 header;
 } ApJsonPath;
-extern SiftStatus sift_ap_json_path(uint64 datum, ApJsonPath *out, SiftErrBuf *err);
 typedef struct ApJsonFind
 {
 	void *value;
 	uint64 size;
 } ApJsonFind;
-extern SiftStatus sift_ap_json_find(void *json, void *name, ApJsonFind *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_json_iter(void *root, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_json_datum(void *value, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_json_literal(void *value, void *lit, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_path_init(void *path, void *item, int64 *out, SiftErrBuf *err);
 typedef struct ApPathNext
 {
 	int64 current;
 	uint64 found;
 	int64 kind;
 } ApPathNext;
-extern SiftStatus sift_ap_path_next(void *item, void *next, ApPathNext *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_path_arg(void *item, void *arg, int64 *out, SiftErrBuf *err);
 typedef struct ApPathArgs
 {
 	int64 lhs;
 	int64 rhs;
 } ApPathArgs;
-extern SiftStatus sift_ap_path_args(void *item, void *lhs, void *rhs, ApPathArgs *out, SiftErrBuf *err);
 typedef struct ApPathString
 {
 	void *data;
 	int64 len;
 } ApPathString;
-extern SiftStatus sift_ap_path_string(void *item, ApPathString *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_path_key(void *item, void **out, SiftErrBuf *err);
 typedef struct ApPathVars
 {
 	void *vars;
 	uint64 ok;
 } ApPathVars;
-extern SiftStatus sift_ap_path_vars(void *node, ApPathVars *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_path_has_next(void *item, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_path_compare(void *item, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_path_literal(void *item, void *vars, void *lit, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_add_path(void *rel, void *path, SiftErrBuf *err);
 extern SiftStatus sift_ap_add_partial_path(void *rel, void *path, SiftErrBuf *err);
 extern SiftStatus sift_ap_cheapest(void *rel, SiftErrBuf *err);

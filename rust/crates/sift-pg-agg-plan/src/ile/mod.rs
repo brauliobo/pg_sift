@@ -9,7 +9,7 @@ pub mod host_spec;
 pub mod inset;
 pub mod jsonb;
 pub mod jsonb_exact;
-mod jsonpath;
+pub(crate) mod jsonpath;
 mod key_rels;
 pub mod keys_src;
 pub mod lat_keys;

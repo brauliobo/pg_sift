@@ -74,13 +74,11 @@ sift_index_nulls_not_distinct(const IndexOptInfo *ix)
 #define sift_path_copy_disabled(dst, src)			((dst)->disabled_nodes = (src)->disabled_nodes)
 #define sift_path_adjust_disabled(dst, add, sub)	((dst)->disabled_nodes += (add)->disabled_nodes - (sub)->disabled_nodes)
 #define sift_strip_disable_cost(cost)				(cost)
-#define sift_merge_outer_presorted(m)				((m)->outer_presorted_keys)
 #define sift_phv_outer_nulling(root, phv)			bms_del_member(bms_copy((phv)->phnullingrels), (root)->group_rtindex)
 #else
 #define sift_path_disabled(p)						((p)->startup_cost >= disable_cost)
 #define sift_path_copy_disabled(dst, src)			((void) 0)
 #define sift_path_adjust_disabled(dst, add, sub)	((void) 0)
-#define sift_merge_outer_presorted(m)				0
 #define sift_phv_outer_nulling(root, phv)			((phv)->phnullingrels)
 static inline Cost
 sift_strip_disable_cost(Cost cost)
@@ -153,31 +151,6 @@ typedef JsonbParseState *SiftJsonbBuild;
 #define sift_index_beginscan(heap, index, snapshot, nkeys)	index_beginscan(heap, index, snapshot, NULL, nkeys, 0)
 #else
 #define sift_index_beginscan(heap, index, snapshot, nkeys)	index_beginscan(heap, index, snapshot, nkeys, 0)
-#endif
-#if PG_VERSION_NUM >= 190000
-#define sift_index_scan_set_instrument(iscan, ps) \
-	do { \
-		if ((ps) != NULL && (ps)->instrument != NULL) \
-		{ \
-			if (IsA((ps), IndexScanState)) \
-				(iscan)->instrument = ((IndexScanState *) (ps))->iss_Instrument; \
-			else if (IsA((ps), IndexOnlyScanState)) \
-				(iscan)->instrument = ((IndexOnlyScanState *) (ps))->ioss_Instrument; \
-		} \
-	} while (0)
-#elif PG_VERSION_NUM >= 180000
-#define sift_index_scan_set_instrument(iscan, ps) \
-	do { \
-		if ((ps) != NULL && (ps)->instrument != NULL) \
-		{ \
-			if (IsA((ps), IndexScanState)) \
-				(iscan)->instrument = &((IndexScanState *) (ps))->iss_Instrument; \
-			else if (IsA((ps), IndexOnlyScanState)) \
-				(iscan)->instrument = &((IndexOnlyScanState *) (ps))->ioss_Instrument; \
-		} \
-	} while (0)
-#else
-#define sift_index_scan_set_instrument(iscan, ps) ((void) 0)
 #endif
 #if PG_VERSION_NUM >= 190000
 typedef uint32 SiftTamOptions;

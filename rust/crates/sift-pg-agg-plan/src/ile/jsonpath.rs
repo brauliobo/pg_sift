@@ -86,7 +86,7 @@ fn literal(kind: u8) -> CLit {
     CLit { kind: kind as c_char, s: ptr::null(), len: 0, num: ptr::null_mut(), b: false }
 }
 
-pub(super) fn json_literal(value: &sys::JsonbValue) -> Option<CLit> {
+pub(crate) fn json_literal(value: &sys::JsonbValue) -> Option<CLit> {
     unsafe {
         match value.type_.0 as i32 {
             JBV_NULL => Some(literal(b'z')),
@@ -98,7 +98,7 @@ pub(super) fn json_literal(value: &sys::JsonbValue) -> Option<CLit> {
     }
 }
 
-pub(super) fn path_literal(
+pub(crate) fn path_literal(
     item: &JsonPathItem,
     vars: Option<PgRef<'_, sys::Jsonb>>,
 ) -> Result<Option<CLit>, SiftError> {
@@ -127,7 +127,7 @@ pub(super) fn path_literal(
     })?)
 }
 
-pub(super) fn path_key(item: &JsonPathItem) -> Result<Option<PgRef<'_, c_char>>, SiftError> {
+pub(crate) fn path_key(item: &JsonPathItem) -> Result<Option<PgRef<'_, c_char>>, SiftError> {
     let mut item = *item;
     if u64::from(item.type_.0) == JPI_CURRENT
         && let Some(key) = PathItem::read(|out| unsafe { sys::jspGetNext(&mut item, out) })?
@@ -140,7 +140,7 @@ pub(super) fn path_key(item: &JsonPathItem) -> Result<Option<PgRef<'_, c_char>>,
     Ok(None)
 }
 
-pub(super) fn variables(
+pub(crate) fn variables(
     expr: Option<PgRef<'_, sys::Node>>,
 ) -> Result<Option<Option<PgRef<'_, sys::Jsonb>>>, SiftError> {
     let Some(value) = expr

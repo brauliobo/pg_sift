@@ -39,6 +39,20 @@ header_test! {
 }
 
 /// # Safety
+/// `datum` must address a live varlena.
+#[inline(always)]
+pub unsafe fn VARATT_IS_EXTERNAL_EXPANDED(datum: *const c_void) -> bool {
+    // SAFETY: the caller passes a live varlena.
+    unsafe {
+        VARATT_IS_EXTERNAL(datum)
+            && matches!(
+                VARTAG_EXTERNAL(datum),
+                vartag_external::VARTAG_EXPANDED_RO | vartag_external::VARTAG_EXPANDED_RW
+            )
+    }
+}
+
+/// # Safety
 /// `datum` must address a live external varlena.
 #[inline(always)]
 pub unsafe fn VARTAG_EXTERNAL(datum: *const c_void) -> vartag_external {

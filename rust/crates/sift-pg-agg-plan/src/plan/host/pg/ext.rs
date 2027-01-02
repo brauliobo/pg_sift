@@ -1,33 +1,35 @@
+pub(crate) use super::stats_pg::{
+    attribute_name, attribute_statistics, average_width, binary_coercible, btree_class, btree_family,
+    clause_selectivity, column_default, compatible_equality, constraint_info, equal_image, equality_operator,
+    family_member, free_stats_slot, function_info, has_subclass, hash_operators, index_am, index_predicate, inheritors,
+    join_support, literal, lookup_aggregate, lookup_class, lookup_column_stats, lookup_function, lookup_index,
+    lookup_not_null, lookup_operator, mcv_hit, namespace, operator_info, page_costs, qual_cost, qualified_name,
+    relation_indexes, restriction_stats, sort_operators, type_array, type_byval, type_cache, type_collatable,
+    type_is_array, type_layout, type_row, variable_range, variable_stats,
+};
+pub(crate) use super::stats_val_pg::{
+    array_info, bytea_const, compare_range, constant_value, construct_array, copy_interval, datum_hash, evaluate_node,
+    evaluate_step, exact_integer, expanded, finite_double, image_equal, image_hash, json_datum, json_find, json_iter,
+    json_key, json_literal, json_next, json_path, json_push, json_root, json_sizes, make_range, numeric,
+    numeric_compare, numeric_key, numeric_out, packed_bytes, pages_fetched, path_arg, path_args, path_compare,
+    path_has_next, path_init, path_key, path_literal, path_next, path_string, path_vars, range_bounds, range_compare,
+    range_dates, range_empty, range_overlap, range_value, text_datum, text_to_cstring, timestamp_bounds, timezone,
+    transaction_info, truncate_date,
+};
+pub use super::stats_val_pg::{copy_datum, datum_size};
 use super::*;
 pub(crate) use crate::ast_pg::fast::expression_info;
 use crate::pg::NodeOpt;
 use core::ffi::c_void;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub(crate) use sift_plan_ir::pg_ext_types::{
-    ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled, ApDouble,
-    ApEqualityOperator, ApEvalValue, ApHashOperators, ApIndex, ApInteger, ApJoinSupport, ApJsonSizes, ApNumericKey,
-    ApPageCosts, ApPathArgs, ApPathNext, ApPathPrefix, ApQualCost, ApRangeBounds, ApRangeDates, ApRecordValue,
-    ApRestrictionStats, ApSortCost, ApSortOperators, ApTimestampBounds, ApTransaction, ApTypeLayout, ApVariableRange,
+    ApAttrType, ApColumnStats, ApDisabled, ApEvalValue, ApPathPrefix, ApRecordValue, ApSortCost, ApTypeLayout,
 };
-pg_call!(type_layout, sift_ap_type_layout, (oid:u32), ApTypeLayout);
 pg_direct!(pub(crate) type_base(oid: u32) -> u64 => u64::from(sift_pg_agg_abi::externs::getBaseType(oid)));
 pg_direct!(pub(crate) type_element(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_element_type(oid)));
-pg_call!(type_array, sift_ap_type_array, (oid:u32), u64);
-pg_call!(type_row, sift_ap_type_row, (oid:u32), u64);
-pg_call!(type_is_array, sift_ap_type_is_array, (oid:u32), u64);
-pg_call!(type_collatable, sift_ap_type_collatable, (oid:u32), u64);
-pg_call!(type_byval, sift_ap_type_byval, (oid:u32), u64);
 pg_direct!(pub(crate) type_len(oid: u32) -> i64 => i64::from(sift_pg_sys::pg::get_typlen(oid)));
-pg_call!(equal_image, sift_ap_equal_image, (oid:u32), u64);
-pg_call!(binary_coercible, sift_ap_binary_coercible, (source:u32, target:u32), u64);
 pg_direct!(pub(crate) deterministic(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_collation_isdeterministic(oid)));
-pg_call!(btree_class, sift_ap_btree_class, (oid:u32), u64);
-pg_call!(btree_family, sift_ap_btree_family, (oid:u32), u64);
 pg_direct!(pub(crate) opclass_family(oid: u32) -> u64 => u64::from(sift_pg_sys::pg::get_opclass_family(oid)));
-pg_call!(sort_operators, sift_ap_sort_operators, (ty:u64, ordering:u64, equality:u64), ApSortOperators);
-pg_call!(equality_operator, sift_ap_equality_operator, (ordering:u64), ApEqualityOperator);
-pg_call!(join_support, sift_ap_join_support, (op:u64, ty:u64), ApJoinSupport);
-pg_call!(hash_operators, sift_ap_hash_operators, (op:u64), ApHashOperators);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApOperatorInfo {
@@ -39,7 +41,6 @@ pub(crate) struct ApOperatorInfo {
     pub(crate) restriction: u64,
     pub(crate) volatility: u64,
 }
-pg_call!(operator_info, sift_ap_operator_info, (oid:u64), ApOperatorInfo);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApFunctionInfo {
@@ -50,13 +51,8 @@ pub(crate) struct ApFunctionInfo {
     pub(crate) volatility: u64,
     pub(crate) parallel: u64,
 }
-pg_call!(function_info, sift_ap_function_info, (oid:u64), ApFunctionInfo);
-pg_call!(lookup_function, sift_ap_lookup_function, (ty:u64, name:Ptr), u64);
-pg_call!(lookup_operator, sift_ap_lookup_operator, (lhs:u64, rhs:u64, catalog:u64, name:Ptr), u64);
 pg_direct!(pub(crate) operator_strategy(left: u64, right: u64) -> u64 => i64::from(externs::get_op_opfamily_strategy(left as u32, right as u32)) as u64);
 pg_direct!(pub(crate) in_family(left: u64, right: u64) -> u64 => u64::from(sift_pg_sys::pg::op_in_opfamily(left as u32, right as u32)));
-pg_call!(compatible_equality, sift_ap_compatible_equality, (left:u64, right:u64), u64);
-pg_call!(family_member, sift_ap_family_member, (family:u64, lhs:u64, rhs:u64, number:i64), u64);
 pg_direct!(pub(crate) family_proc(family: u64, lhs: u64, rhs: u64, number: i64) -> u64 => u64::from(server::get_opfamily_proc(family as u32, lhs as u32, rhs as u32, number as i16)));
 pg_direct!(pub(crate) attribute_layout(oid: u64, attno: i64) -> ApAttrType => {
     let (mut ty, mut typmod, mut coll) = (0u32, 0i32, 0u32);
@@ -77,13 +73,9 @@ pub(crate) struct ApTypeCache {
     pub(crate) element_type: u64,
     pub(crate) input_type: u64,
 }
-pg_call!(type_cache, sift_ap_type_cache, (oid:u64, flags:i64), ApTypeCache);
-pg_call!(constraint_info, sift_ap_constraint_info, (foreign_key:i64, oid:u64, attno:i64, ref_oid:u64, ref_attno:i64, op:u64, family:u64, collation:u64), ApConstraint);
-pg_action!(attribute_statistics, sift_ap_attribute_statistics, (entry: Borrowed, data: Borrowed, attno:i64));
 pg_direct!(pub(crate) attribute_type(oid: u64, attno: i64) -> u64 => u64::from(externs::get_atttype(oid as u32, attno as i16)));
 pg_direct!(pub(crate) relation_kind(oid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_rel_relkind(oid as u32) as u8));
 pg_direct!(pub(crate) relation_am(oid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_rel_relam(oid as u32)));
-pg_call!(has_subclass, sift_ap_has_subclass, (oid:u64), u64);
 pg_direct!(pub(crate) index_relation(oid: u64, missing_ok: u64) -> u64 => u64::from(sift_pg_sys::pg::IndexGetRelation(oid as u32, missing_ok != 0)));
 pg_direct!(pub(crate) table_close(rel: Ptr, lock: sift_pg_base::pg::LockMode) -> () => externs::table_close(rel.cast(), lock.as_raw()));
 pg_direct!(pub(crate) table_open(oid: u64, lock: sift_pg_base::pg::LockMode) -> Ptr => server::table_open(oid as u32, lock.as_raw()).cast());
@@ -91,33 +83,14 @@ pg_direct!(pub(crate) relation_close(rel: Ptr, lock: sift_pg_base::pg::LockMode)
 pg_direct!(pub(crate) relation_open(oid: u64, lock: sift_pg_base::pg::LockMode, optional: u64) -> Ptr => if optional != 0 { externs::try_relation_open(oid as u32, lock.as_raw()) } else { server::relation_open(oid as u32, lock.as_raw()) }.cast());
 pg_direct!(pub(crate) index_close(rel: Ptr, lock: sift_pg_base::pg::LockMode) -> () => externs::index_close(rel.cast(), lock.as_raw()));
 pg_direct!(pub(crate) index_open(oid: u64, lock: sift_pg_base::pg::LockMode) -> Ptr => server::index_open(oid as u32, lock.as_raw()).cast());
-pg_call!(attribute_name, sift_ap_attribute_name, (oid:u64, attno:i64, missing_ok:u64), Ptr);
 pg_direct!(pub(crate) relation_name(oid: u64) -> Ptr => sift_pg_sys::pg::get_rel_name(oid as u32).cast());
-pg_call!(inheritors, sift_ap_inheritors, (oid:u64, lock:i64), Ptr);
-pg_call!(relation_indexes, sift_ap_relation_indexes, (rel:Ptr), Ptr);
-pg_call!(index_predicate, sift_ap_index_predicate, (rel:Ptr), Ptr);
-pg_call!(column_default, sift_ap_column_default, (rel:Ptr, attno:i64), Ptr);
 pg_direct!(pub(crate) attribute_number(oid: u64, name: NodeOpt<'_>) -> u64 => i64::from(sift_pg_sys::pg::get_attnum(oid as u32, name.as_ptr().cast())) as u64);
 pub(crate) use crate::ast_pg::fast::lookup_procedure;
-pg_call!(lookup_aggregate, sift_ap_lookup_aggregate, (oid:u64, root:Ptr), ApAggregate);
-pg_call!(lookup_class, sift_ap_lookup_class, (oid:u64), ApClass);
-pg_call!(lookup_index, sift_ap_lookup_index, (oid:u64, att:i64), ApIndex);
-pg_call!(lookup_not_null, sift_ap_lookup_not_null, (oid:u64, att:i64), u64);
-pg_call!(lookup_column_stats, sift_ap_lookup_column_stats, (oid:u64, att:i64, ty:u64), ApColumnStats);
-pg_call!(index_am, sift_ap_index_am, (name:Ptr, len:u64), u64);
-pg_call!(qualified_name, sift_ap_qualified_name, (oid:u64), Ptr);
-pg_call!(literal, sift_ap_literal, (value:ConstPtr, len:u64), Ptr);
-pg_call!(namespace, sift_ap_namespace, (name:Ptr), u64);
-pg_call!(average_width, sift_ap_average_width, (oid:u64, att:u64), i64);
 pg_direct!(pub(crate) clauselist_selectivity(root: Ptr, clauses: Ptr, rel: i64, join_type: i64, join_info: Ptr) -> f64 => server::clauselist_selectivity(root.cast(), clauses.cast(), rel as c_int, join_type as c_int, join_info.cast()));
-pg_call!(clause_selectivity, sift_ap_clause_selectivity, (root:Ptr, clauses:Ptr, rel:i64, join_type:i64, join_info:Ptr), f64);
 pub(crate) fn clamp_rows(rows: f64) -> Result<f64, SiftError> {
     Ok(sift_pg_sys::pg::clamp_row_est(rows))
 }
 pg_direct!(pub(crate) estimate_groups(root: Ptr, expressions: Ptr, rows: f64) -> f64 => server::estimate_num_groups(root.cast(), expressions.cast(), rows, ptr::null_mut(), ptr::null_mut()));
-pg_call!(qual_cost, sift_ap_qual_cost, (qual:Ptr, root:Ptr, is_list:i64), ApQualCost);
-pg_call!(page_costs, sift_ap_page_costs, (oid:u64), ApPageCosts);
-pg_action!(free_stats_slot, sift_ap_free_stats_slot, (slot:Ptr));
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApVariableStats {
@@ -130,10 +103,6 @@ pub(crate) struct ApVariableStats {
     pub(crate) distinct_count: f64,
     pub(crate) value: f64,
 }
-pg_call!(variable_stats, sift_ap_variable_stats, (root:Ptr, node:Ptr, kind:i64, initial:f64), ApVariableStats);
-pg_call!(restriction_stats, sift_ap_restriction_stats, (root:Ptr, node:Ptr, rel:i64), ApRestrictionStats);
-pg_call!(mcv_hit, sift_ap_mcv_hit, (root: Borrowed, node: Borrowed, rel:i64), u64);
-pg_call!(variable_range, sift_ap_variable_range, (root: Borrowed, node: Borrowed, unique_only:u64), ApVariableRange);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApPacked {
@@ -141,33 +110,10 @@ pub(crate) struct ApPacked {
     pub(crate) packed: Ptr,
     pub(crate) len: u64,
 }
-pg_call!(constant_value, sift_ap_constant_value, (node:Ptr, mode:i64), ApConstant);
-pg_call!(pub copy_datum, sift_ap_copy_datum, (value:u64, byval:i64, len:i64), u64);
 pg_direct!(pub(crate) datum_equal(lhs: u64, rhs: u64, byval: i64, len: i64) -> u64 => u64::from(externs::datumIsEqual(lhs as usize, rhs as usize, byval != 0, len as c_int)));
-pg_call!(image_hash, sift_ap_image_hash, (value:u64, byval:i64, len:i64), u64);
-pg_call!(image_equal, sift_ap_image_equal, (lhs:u64, rhs:u64, byval:i64, len:i64), u64);
-pg_call!(datum_hash, sift_ap_datum_hash, (value:u64, byval:i64, len:i64), u64);
-pg_call!(packed_bytes, sift_ap_packed_bytes, (value:u64), ApPacked);
-pg_call!(bytea_const, sift_ap_bytea_const, (len:u64, data: Borrowed), Ptr);
-pg_action!(copy_interval, sift_ap_copy_interval, (value:u64, dest:Ptr));
-pg_call!(text_datum, sift_ap_text_datum, (value:Ptr), u64);
-unsafe extern "C" {
-    fn sift_ap_text_cstring(value: u64, out: *mut *mut core::ffi::c_char, err: *mut SiftErrBuf) -> SiftStatus;
-}
-pub(crate) fn text_to_cstring(value: u64) -> Result<*mut core::ffi::c_char, SiftError> {
-    let mut out = ptr::null_mut();
-    crate::plan::host::invoke::host_call!(sift_ap_text_cstring(value, &raw mut out))?;
-    Ok(out)
-}
 pg_direct!(pub(crate) text_with_len(value: Ptr, len: i64) -> Ptr => server::cstring_to_text_with_len(value.cast(), len as c_int).cast());
 pg_direct!(pub(crate) call_unary(fn_oid: u64, coll: u64, value: u64) -> u64 => externs::OidFunctionCall1Coll(fn_oid as u32, coll as u32, value as usize) as u64);
 pg_direct!(pub(crate) call_binary_bool(fn_oid: u64, coll: u64, lhs: u64, rhs: u64) -> u64 => u64::from(externs::OidFunctionCall2Coll(fn_oid as u32, coll as u32, lhs as usize, rhs as usize) != 0));
-pg_call!(compare_range, sift_ap_compare_range, (cache: Borrowed, lhs:u64, rhs:u64), i64);
-pg_call!(timezone, sift_ap_timezone, (name:Ptr), Ptr);
-pg_call!(pages_fetched, sift_ap_pages_fetched, (tuples:f64, pages:f64, index_pages:f64, root:Ptr), f64);
-pg_call!(pub datum_size, sift_ap_datum_size, (value:u64, byval:u64, len:i64), u64);
-pg_call!(expanded, sift_ap_expanded, (value:u64), u64);
-pg_call!(numeric, sift_ap_numeric, (value:i64), u64);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApArrayInfo {
@@ -177,7 +123,6 @@ pub(crate) struct ApArrayInfo {
     pub(crate) count: i64,
     pub(crate) has_nulls: i64,
 }
-pg_call!(array_info, sift_ap_array_info, (value:u64), ApArrayInfo);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApEvaluation {
@@ -192,24 +137,6 @@ pub(crate) struct ApStep {
     pub(crate) node: Ptr,
     pub(crate) next: u64,
 }
-pg_call!(construct_array, sift_ap_construct_array, (values:Ptr, nulls:Ptr, ty:u64, layout:u64, count:i64, len:i64), Ptr);
-pg_call!(exact_integer, sift_ap_exact_integer, (value:Ptr), ApInteger);
-pg_call!(finite_double, sift_ap_finite_double, (value:Ptr), ApDouble);
-pg_call!(numeric_compare, sift_ap_numeric_compare, (lhs:u64, rhs:u64, integer:i64), i64);
-pg_call!(numeric_out, sift_ap_numeric_out, (value:u64), Ptr);
-pg_call!(truncate_date, sift_ap_truncate_date, (unit:u64, date:i64), i64);
-pg_call!(timestamp_bounds, sift_ap_timestamp_bounds, (kind:u64, unit:Ptr, step:Ptr, start:i64, end:i64), ApTimestampBounds);
-pg_call!(evaluate_node, sift_ap_evaluate_node, (kind:i64, node:Ptr), ApEvaluation);
-pg_call!(evaluate_step, sift_ap_evaluate_step, (flags:u64, temporal:i64, start:Ptr, end:Ptr, step:Ptr), ApStep);
-pg_call!(numeric_key, sift_ap_numeric_key, (value:u64, nearest:u64, digits:i64), ApNumericKey);
-pg_call!(range_empty, sift_ap_range_empty, (value:u64), u64);
-pg_call!(make_range, sift_ap_make_range, (cache:Ptr, lower:u64, upper:u64, flags:u64), u64);
-pg_call!(range_bounds, sift_ap_range_bounds, (ty:u64, value:u64), ApRangeBounds);
-pg_call!(range_dates, sift_ap_range_dates, (node: Borrowed), ApRangeDates);
-pg_call!(range_value, sift_ap_range_value, (value:u64), Ptr);
-pg_call!(transaction_info, sift_ap_transaction_info, (oid:u64), ApTransaction);
-pg_call!(range_compare, sift_ap_range_compare, (cache: Borrowed, lhs: Borrowed, rhs: Borrowed), i64);
-pg_call!(range_overlap, sift_ap_range_overlap, (cache: Borrowed, lhs: Borrowed, rhs: Borrowed), u64);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApJsonRoot {
@@ -219,7 +146,6 @@ pub(crate) struct ApJsonRoot {
     pub(crate) count: i64,
     pub(crate) kind: i64,
 }
-pg_call!(json_root, sift_ap_json_root, (datum:u64, scalar: Borrowed), ApJsonRoot);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApJsonNext {
@@ -230,7 +156,6 @@ pub(crate) struct ApJsonNext {
     pub(crate) kind: i64,
     pub(crate) len: i64,
 }
-pg_call!(json_next, sift_ap_json_next, (iterator:Ptr, value:Ptr, skip:i64), ApJsonNext);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApJsonKey {
@@ -238,54 +163,36 @@ pub(crate) struct ApJsonKey {
     pub(crate) kind: i64,
     pub(crate) len: i64,
 }
-pg_call!(json_key, sift_ap_json_key, (json:Ptr, key:Ptr, len:i64), ApJsonKey);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApJsonPush {
     pub(crate) value: Ptr,
     pub(crate) pairs: i64,
 }
-pg_call!(json_push, sift_ap_json_push, (build:Ptr, token:i64, value:Ptr), ApJsonPush);
-pg_call!(json_sizes, sift_ap_json_sizes, (), ApJsonSizes);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApJsonPath {
     pub(crate) path: Ptr,
     pub(crate) header: u64,
 }
-pg_call!(json_path, sift_ap_json_path, (datum:u64), ApJsonPath);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApJsonFind {
     pub(crate) value: Ptr,
     pub(crate) size: *mut c_void,
 }
-pg_call!(json_find, sift_ap_json_find, (json:Ptr, name:Ptr), ApJsonFind);
-pg_call!(json_iter, sift_ap_json_iter, (root:Ptr), Ptr);
-pg_call!(json_datum, sift_ap_json_datum, (value:Ptr), u64);
-pg_call!(json_literal, sift_ap_json_literal, (value:Ptr, lit:Ptr), u64);
-pg_call!(path_init, sift_ap_path_init, (path:Ptr, item:Ptr), i64);
-pg_call!(path_next, sift_ap_path_next, (item:Ptr, next:Ptr), ApPathNext);
-pg_call!(path_arg, sift_ap_path_arg, (item:Ptr, arg:Ptr), i64);
-pg_call!(path_args, sift_ap_path_args, (item:Ptr, lhs:Ptr, rhs:Ptr), ApPathArgs);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApPathString {
     pub(crate) data: Ptr,
     pub(crate) len: i64,
 }
-pg_call!(path_string, sift_ap_path_string, (item:Ptr), ApPathString);
-pg_call!(path_key, sift_ap_path_key, (item:Ptr), Ptr);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApPathVars {
     pub(crate) vars: Ptr,
     pub(crate) ok: u64,
 }
-pg_call!(path_vars, sift_ap_path_vars, (node:Ptr), ApPathVars);
-pg_call!(path_has_next, sift_ap_path_has_next, (item:Ptr), u64);
-pg_call!(path_compare, sift_ap_path_compare, (item:Ptr), u64);
-pg_call!(path_literal, sift_ap_path_literal, (item:Ptr, vars:Ptr, lit:Ptr), u64);
 pg_direct!(pub(crate) base_rel(root: Ptr, relid: i64) -> Ptr => externs::find_base_rel(root.cast(), relid as c_int).cast());
 pg_direct!(pub(crate) join_rel(root: Ptr, relids: Ptr) -> Ptr => externs::find_join_rel(root.cast(), relids.cast()).cast());
 pg_call!(placeholder_eval, sift_ap_placeholder_eval, (root:Ptr, var:Ptr), Ptr);

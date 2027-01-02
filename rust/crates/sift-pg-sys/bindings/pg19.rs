@@ -7,6 +7,7 @@ pub type slock_t = i32;
 pub type pid_t = i32;
 pub type off_t = i64;
 pub type sig_atomic_t = i32;
+pub type locale_t = *mut ::core::ffi::c_void;
 #[repr(C)]
 pub struct sigjmp_buf {
     _size_of_the_platform: [u8; 0],
@@ -74,6 +75,7 @@ opaque!(
     ResultRelInfo,
     RowSecurityDesc,
     RuleLock,
+    SharedIndexScanInstrumentation,
     SharedInvalidationMessage,
     SharedJitInstrumentation,
     Sharedsort,
@@ -87,11 +89,14 @@ opaque!(
     TypeCacheEnumData,
     WorkerNodeInstrumentation,
     _MdfdVec,
+    collate_methods,
     config_generic,
+    ctype_methods,
     derives_hash,
     dirent,
     dsa_area,
     dsm_segment,
+    pairingheap,
     pg_regex_t,
     pg_regmatch_t,
     pg_signal_info,
@@ -557,6 +562,9 @@ impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
         }
     }
 }
+#[derive(PartialEq, Eq, Copy, Clone, Debug, Hash)]
+#[repr(C, align(8))]
+pub struct __BindgenOpaqueArray8<T>(pub T);
 #[repr(C)]
 #[derive(Default)]
 pub struct __IncompleteArrayField<T>(::core::marker::PhantomData<T>, [T; 0]);
@@ -587,6 +595,49 @@ impl<T> ::core::fmt::Debug for __IncompleteArrayField<T> {
         fmt.write_str("__IncompleteArrayField")
     }
 }
+#[repr(C)]
+pub struct __BindgenUnionField<T>(::core::marker::PhantomData<T>);
+impl<T> __BindgenUnionField<T> {
+    #[inline]
+    pub const fn new() -> Self {
+        __BindgenUnionField(::core::marker::PhantomData)
+    }
+    #[inline]
+    pub const unsafe fn as_ref(&self) -> &T {
+        unsafe { ::core::mem::transmute(self) }
+    }
+    #[inline]
+    pub const unsafe fn as_mut(&mut self) -> &mut T {
+        unsafe { ::core::mem::transmute(self) }
+    }
+}
+impl<T> ::core::default::Default for __BindgenUnionField<T> {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl<T> ::core::clone::Clone for __BindgenUnionField<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> ::core::marker::Copy for __BindgenUnionField<T> {}
+impl<T> ::core::fmt::Debug for __BindgenUnionField<T> {
+    fn fmt(&self, fmt: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        fmt.write_str("__BindgenUnionField")
+    }
+}
+impl<T> ::core::hash::Hash for __BindgenUnionField<T> {
+    fn hash<H: ::core::hash::Hasher>(&self, _state: &mut H) {}
+}
+impl<T> ::core::cmp::PartialEq for __BindgenUnionField<T> {
+    fn eq(&self, _other: &__BindgenUnionField<T>) -> bool {
+        true
+    }
+}
+impl<T> ::core::cmp::Eq for __BindgenUnionField<T> {}
 pub type Oid = ::core::ffi::c_uint;
 pub type Pointer = *mut ::core::ffi::c_void;
 pub type int8 = i8;
@@ -626,6 +677,17 @@ pub struct int2vector {
     pub dim1: ::core::ffi::c_int,
     pub lbound1: ::core::ffi::c_int,
     pub values: __IncompleteArrayField<int16>,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct oidvector {
+    pub vl_len_: int32,
+    pub ndim: ::core::ffi::c_int,
+    pub dataoffset: int32,
+    pub elemtype: Oid,
+    pub dim1: ::core::ffi::c_int,
+    pub lbound1: ::core::ffi::c_int,
+    pub values: __IncompleteArrayField<Oid>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -1205,8 +1267,12 @@ impl NodeTag {
     pub const T_EState: NodeTag = NodeTag(395);
     pub const T_ScanState: NodeTag = NodeTag(408);
     pub const T_SampleScanState: NodeTag = NodeTag(410);
+    pub const T_IndexScanState: NodeTag = NodeTag(411);
+    pub const T_IndexOnlyScanState: NodeTag = NodeTag(412);
     pub const T_SubqueryScanState: NodeTag = NodeTag(417);
     pub const T_CustomScanState: NodeTag = NodeTag(425);
+    pub const T_JoinState: NodeTag = NodeTag(426);
+    pub const T_NestLoopState: NodeTag = NodeTag(427);
     pub const T_IndexAmRoutine: NodeTag = NodeTag(444);
     pub const T_TableAmRoutine: NodeTag = NodeTag(445);
     pub const T_TupleTableSlot: NodeTag = NodeTag(449);
@@ -2039,8 +2105,11 @@ pub struct FormData_pg_index {
 }
 pub type Form_pg_index = *mut FormData_pg_index;
 impl SysCacheIdentifier {
+    pub const AGGFNOID: SysCacheIdentifier = SysCacheIdentifier(0);
     pub const ATTNUM: SysCacheIdentifier = SysCacheIdentifier(7);
     pub const INDEXRELID: SysCacheIdentifier = SysCacheIdentifier(34);
+    pub const OPEROID: SysCacheIdentifier = SysCacheIdentifier(40);
+    pub const PROCOID: SysCacheIdentifier = SysCacheIdentifier(47);
     pub const RELOID: SysCacheIdentifier = SysCacheIdentifier(57);
     pub const STATRELATTINH: SysCacheIdentifier = SysCacheIdentifier(65);
 }
@@ -4025,6 +4094,13 @@ pub struct ParamListInfoData {
     pub numParams: ::core::ffi::c_int,
     pub params: __IncompleteArrayField<ParamExternData>,
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ParamExecData {
+    pub execPlan: *mut ::core::ffi::c_void,
+    pub value: Datum,
+    pub isnull: bool,
+}
 impl PlannedStmtOrigin {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -4671,16 +4747,69 @@ pub struct IndexRuntimeKeyInfo {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct IndexScanState {
+    pub ss: ScanState,
+    pub indexqualorig: *mut ExprState,
+    pub indexorderbyorig: *mut List,
+    pub iss_ScanKeys: *mut ScanKeyData,
+    pub iss_NumScanKeys: ::core::ffi::c_int,
+    pub iss_OrderByKeys: *mut ScanKeyData,
+    pub iss_NumOrderByKeys: ::core::ffi::c_int,
+    pub iss_RuntimeKeys: *mut IndexRuntimeKeyInfo,
+    pub iss_NumRuntimeKeys: ::core::ffi::c_int,
+    pub iss_RuntimeKeysReady: bool,
+    pub iss_RuntimeContext: *mut ExprContext,
+    pub iss_RelationDesc: Relation,
+    pub iss_ScanDesc: *mut IndexScanDescData,
+    pub iss_Instrument: *mut IndexScanInstrumentation,
+    pub iss_SharedInfo: *mut SharedIndexScanInstrumentation,
+    pub iss_ReorderQueue: *mut pairingheap,
+    pub iss_ReachedEnd: bool,
+    pub iss_OrderByValues: *mut Datum,
+    pub iss_OrderByNulls: *mut bool,
+    pub iss_SortSupport: SortSupport,
+    pub iss_OrderByTypByVals: *mut bool,
+    pub iss_OrderByTypLens: *mut int16,
+    pub iss_PscanLen: Size,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct IndexOnlyScanState {
+    pub ss: ScanState,
+    pub recheckqual: *mut ExprState,
+    pub ioss_ScanKeys: *mut ScanKeyData,
+    pub ioss_NumScanKeys: ::core::ffi::c_int,
+    pub ioss_OrderByKeys: *mut ScanKeyData,
+    pub ioss_NumOrderByKeys: ::core::ffi::c_int,
+    pub ioss_RuntimeKeys: *mut IndexRuntimeKeyInfo,
+    pub ioss_NumRuntimeKeys: ::core::ffi::c_int,
+    pub ioss_RuntimeKeysReady: bool,
+    pub ioss_RuntimeContext: *mut ExprContext,
+    pub ioss_RelationDesc: Relation,
+    pub ioss_ScanDesc: *mut IndexScanDescData,
+    pub ioss_Instrument: *mut IndexScanInstrumentation,
+    pub ioss_SharedInfo: *mut SharedIndexScanInstrumentation,
+    pub ioss_TableSlot: *mut TupleTableSlot,
+    pub ioss_VMBuffer: Buffer,
+    pub ioss_PscanLen: Size,
+    pub ioss_NameCStringAttNums: *mut AttrNumber,
+    pub ioss_NameCStringCount: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct SubqueryScanState {
     pub ss: ScanState,
     pub subplan: *mut PlanState,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ParamExecData {
-    pub execPlan: *mut ::core::ffi::c_void,
-    pub value: Datum,
-    pub isnull: bool,
+pub struct CustomScanState {
+    pub ss: ScanState,
+    pub flags: uint32,
+    pub custom_ps: *mut List,
+    pub pscan_len: Size,
+    pub methods: *const CustomExecMethods,
+    pub slotOps: *const TupleTableSlotOps,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4697,16 +4826,6 @@ pub struct NestLoopState {
     pub nl_NeedNewOuter: bool,
     pub nl_MatchedOuter: bool,
     pub nl_NullInnerTupleSlot: *mut TupleTableSlot,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CustomScanState {
-    pub ss: ScanState,
-    pub flags: uint32,
-    pub custom_ps: *mut List,
-    pub pscan_len: Size,
-    pub methods: *const CustomExecMethods,
-    pub slotOps: *const TupleTableSlotOps,
 }
 pub type Relids = *mut Bitmapset;
 impl CostSelector {
@@ -5598,6 +5717,30 @@ pub type object_access_hook_type = ::core::option::Option<
 >;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct FormData_pg_aggregate {
+    pub aggfnoid: regproc,
+    pub aggkind: ::core::ffi::c_char,
+    pub aggnumdirectargs: int16,
+    pub aggtransfn: regproc,
+    pub aggfinalfn: regproc,
+    pub aggcombinefn: regproc,
+    pub aggserialfn: regproc,
+    pub aggdeserialfn: regproc,
+    pub aggmtransfn: regproc,
+    pub aggminvtransfn: regproc,
+    pub aggmfinalfn: regproc,
+    pub aggfinalextra: bool,
+    pub aggmfinalextra: bool,
+    pub aggfinalmodify: ::core::ffi::c_char,
+    pub aggmfinalmodify: ::core::ffi::c_char,
+    pub aggsortop: Oid,
+    pub aggtranstype: Oid,
+    pub aggtransspace: int32,
+    pub aggmtranstype: Oid,
+    pub aggmtransspace: int32,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct FormData_pg_constraint {
     pub oid: Oid,
     pub conname: NameData,
@@ -5632,6 +5775,49 @@ impl AclResult {
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AclResult(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct FormData_pg_operator {
+    pub oid: Oid,
+    pub oprname: NameData,
+    pub oprnamespace: Oid,
+    pub oprowner: Oid,
+    pub oprkind: ::core::ffi::c_char,
+    pub oprcanmerge: bool,
+    pub oprcanhash: bool,
+    pub oprleft: Oid,
+    pub oprright: Oid,
+    pub oprresult: Oid,
+    pub oprcom: Oid,
+    pub oprnegate: Oid,
+    pub oprcode: regproc,
+    pub oprrest: regproc,
+    pub oprjoin: regproc,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct FormData_pg_proc {
+    pub oid: Oid,
+    pub proname: NameData,
+    pub pronamespace: Oid,
+    pub proowner: Oid,
+    pub prolang: Oid,
+    pub procost: float4,
+    pub prorows: float4,
+    pub provariadic: Oid,
+    pub prosupport: regproc,
+    pub prokind: ::core::ffi::c_char,
+    pub prosecdef: bool,
+    pub proleakproof: bool,
+    pub proisstrict: bool,
+    pub proretset: bool,
+    pub provolatile: ::core::ffi::c_char,
+    pub proparallel: ::core::ffi::c_char,
+    pub pronargs: int16,
+    pub pronargdefaults: int16,
+    pub prorettype: Oid,
+    pub proargtypes: oidvector,
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct FormData_pg_statistic {
@@ -6555,6 +6741,12 @@ pub type ProcessUtility_hook_type = ::core::option::Option<
     ),
 >;
 pub type DateADT = int32;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct DateTimeErrorExtra {
+    pub dtee_timezone: *const ::core::ffi::c_char,
+    pub dtee_abbrev: *const ::core::ffi::c_char,
+}
 pub type SyscacheCallbackFunction =
     ::core::option::Option<unsafe extern "C-unwind" fn(arg: Datum, cacheid: SysCacheIdentifier, hashvalue: uint32)>;
 #[repr(C)]
@@ -6563,6 +6755,19 @@ pub struct NumericData {
     _unused: [u8; 0],
 }
 pub type Numeric = *mut NumericData;
+impl JsonbIteratorToken {
+    pub const WJB_DONE: JsonbIteratorToken = JsonbIteratorToken(0);
+    pub const WJB_KEY: JsonbIteratorToken = JsonbIteratorToken(1);
+    pub const WJB_VALUE: JsonbIteratorToken = JsonbIteratorToken(2);
+    pub const WJB_ELEM: JsonbIteratorToken = JsonbIteratorToken(3);
+    pub const WJB_BEGIN_ARRAY: JsonbIteratorToken = JsonbIteratorToken(4);
+    pub const WJB_END_ARRAY: JsonbIteratorToken = JsonbIteratorToken(5);
+    pub const WJB_BEGIN_OBJECT: JsonbIteratorToken = JsonbIteratorToken(6);
+    pub const WJB_END_OBJECT: JsonbIteratorToken = JsonbIteratorToken(7);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct JsonbIteratorToken(pub ::core::ffi::c_uint);
 pub type JEntry = uint32;
 #[repr(C)]
 #[derive(Debug)]
@@ -6629,6 +6834,48 @@ pub struct JsonbValue__bindgen_ty_1__bindgen_ty_5 {
     pub typid: Oid,
     pub typmod: int32,
     pub tz: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonbInState {
+    pub result: *mut JsonbValue,
+    pub outcontext: MemoryContext,
+    pub escontext: *mut Node,
+    pub parseState: *mut JsonbParseState,
+    pub unique_keys: bool,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct JsonbParseState {
+    pub contVal: JsonbValue,
+    pub size: Size,
+    pub next: *mut JsonbParseState,
+    pub unique_keys: bool,
+    pub skip_nulls: bool,
+}
+impl JsonbIterState {
+    pub const JBI_ARRAY_START: JsonbIterState = JsonbIterState(0);
+    pub const JBI_ARRAY_ELEM: JsonbIterState = JsonbIterState(1);
+    pub const JBI_OBJECT_START: JsonbIterState = JsonbIterState(2);
+    pub const JBI_OBJECT_KEY: JsonbIterState = JsonbIterState(3);
+    pub const JBI_OBJECT_VALUE: JsonbIterState = JsonbIterState(4);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct JsonbIterState(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonbIterator {
+    pub container: *mut JsonbContainer,
+    pub nElems: uint32,
+    pub isScalar: bool,
+    pub children: *mut JEntry,
+    pub dataProper: *mut ::core::ffi::c_char,
+    pub curIndex: ::core::ffi::c_int,
+    pub curDataOffset: uint32,
+    pub curValueOffset: uint32,
+    pub state: JsonbIterState,
+    pub parent: *mut JsonbIterator,
 }
 impl JsonTypeCategory {}
 #[repr(transparent)]
@@ -6704,6 +6951,14 @@ pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_5 {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct OpIndexInterpretation {
+    pub opfamily_id: Oid,
+    pub cmptype: CompareType,
+    pub oplefttype: Oid,
+    pub oprighttype: Oid,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct AttStatsSlot {
     pub staop: Oid,
     pub stacoll: Oid,
@@ -6732,6 +6987,29 @@ pub struct PartitionKeyData {
     pub parttypbyval: *mut bool,
     pub parttypalign: *mut ::core::ffi::c_char,
     pub parttypcoll: *mut Oid,
+}
+pub type pg_locale_t = *mut pg_locale_struct;
+#[repr(C)]
+pub struct pg_locale_struct {
+    pub deterministic: bool,
+    pub collate_is_c: bool,
+    pub ctype_is_c: bool,
+    pub is_default: bool,
+    pub collate: *const collate_methods,
+    pub ctype: *const ctype_methods,
+    pub __bindgen_anon_1: pg_locale_struct__bindgen_ty_1,
+}
+#[repr(C)]
+pub struct pg_locale_struct__bindgen_ty_1 {
+    pub builtin: __BindgenUnionField<pg_locale_struct__bindgen_ty_1__bindgen_ty_1>,
+    pub lt: __BindgenUnionField<locale_t>,
+    pub bindgen_union_field: __BindgenOpaqueArray8<[u8; 16usize]>,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct pg_locale_struct__bindgen_ty_1__bindgen_ty_1 {
+    pub locale: *const ::core::ffi::c_char,
+    pub casemap_full: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7244,6 +7522,8 @@ unsafe extern "C-unwind" {
     ) -> ::core::ffi::c_int;
     pub fn pg_get_timezone_offset(tz: *const pg_tz, gmtoff: *mut ::core::ffi::c_long) -> bool;
     pub static mut session_timezone: *mut pg_tz;
+    pub fn pg_tzset(tzname: *const ::core::ffi::c_char) -> *mut pg_tz;
+    pub fn pg_tzset_offset(gmtoffset: ::core::ffi::c_long) -> *mut pg_tz;
     pub static mut max_wal_size_mb: ::core::ffi::c_int;
     pub static mut wal_level: ::core::ffi::c_int;
     pub fn RecoveryInProgress() -> bool;
@@ -7302,6 +7582,12 @@ unsafe extern "C-unwind" {
     pub fn heap_form_tuple(tupleDescriptor: TupleDesc, values: *const Datum, isnull: *const bool) -> HeapTuple;
     pub fn heap_deform_tuple(tuple: HeapTuple, tupleDesc: TupleDesc, values: *mut Datum, isnull: *mut bool);
     pub fn heap_freetuple(htup: HeapTuple);
+    pub fn heap_form_minimal_tuple(
+        tupleDescriptor: TupleDesc,
+        values: *const Datum,
+        isnull: *const bool,
+        extra: Size,
+    ) -> MinimalTuple;
     pub fn heap_free_minimal_tuple(mtup: MinimalTuple);
     pub fn heap_tuple_from_minimal_tuple(mtup: MinimalTuple) -> HeapTuple;
     pub fn varsize_any(p: *mut ::core::ffi::c_void) -> usize;
@@ -7343,6 +7629,7 @@ unsafe extern "C-unwind" {
     pub fn GetTopFullTransactionId() -> FullTransactionId;
     pub safe fn GetTopFullTransactionIdIfAny() -> FullTransactionId;
     pub fn GetCurrentCommandId(used: bool) -> CommandId;
+    pub fn GetCurrentTransactionStartTimestamp() -> TimestampTz;
     pub safe fn GetCurrentStatementStartTimestamp() -> TimestampTz;
     pub safe fn SetCurrentStatementStartTimestamp();
     pub safe fn GetCurrentTransactionNestLevel() -> ::core::ffi::c_int;
@@ -7366,12 +7653,12 @@ unsafe extern "C-unwind" {
     pub fn MakeSingleTupleTableSlot(tupdesc: TupleDesc, tts_ops: *const TupleTableSlotOps) -> *mut TupleTableSlot;
     pub fn ExecDropSingleTupleTableSlot(slot: *mut TupleTableSlot);
     pub fn ExecStoreHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, shouldFree: bool) -> *mut TupleTableSlot;
-    pub fn ExecForceStoreMinimalTuple(mtup: MinimalTuple, slot: *mut TupleTableSlot, shouldFree: bool);
     pub fn ExecStoreMinimalTuple(
         mtup: MinimalTuple,
         slot: *mut TupleTableSlot,
         shouldFree: bool,
     ) -> *mut TupleTableSlot;
+    pub fn ExecForceStoreMinimalTuple(mtup: MinimalTuple, slot: *mut TupleTableSlot, shouldFree: bool);
     pub fn ExecStoreVirtualTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
     pub fn ExecStoreAllNullTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
     pub fn ExecFetchSlotHeapTuple(slot: *mut TupleTableSlot, materialize: bool, shouldFree: *mut bool) -> HeapTuple;
@@ -7494,6 +7781,7 @@ unsafe extern "C-unwind" {
         callback: RangeVarGetRelidCallback,
         callback_arg: *mut ::core::ffi::c_void,
     ) -> Oid;
+    pub fn OpernameGetOprid(names: *mut List, oprleft: Oid, oprright: Oid) -> Oid;
     pub fn get_namespace_oid(nspname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
     pub fn makeRangeVarFromNameList(names: *const List) -> *mut RangeVar;
     pub static mut object_access_hook: object_access_hook_type;
@@ -7506,6 +7794,7 @@ unsafe extern "C-unwind" {
     pub fn has_privs_of_role(member: Oid, role: Oid) -> bool;
     pub fn pg_class_aclmask(table_oid: Oid, roleid: Oid, mask: AclMode, how: AclMaskHow) -> AclMode;
     pub fn object_aclcheck(classid: Oid, objectid: Oid, roleid: Oid, mode: AclMode) -> AclResult;
+    pub fn pg_attribute_aclcheck(table_oid: Oid, attnum: AttrNumber, roleid: Oid, mode: AclMode) -> AclResult;
     pub fn pg_class_aclcheck(table_oid: Oid, roleid: Oid, mode: AclMode) -> AclResult;
     pub fn aclcheck_error(aclerr: AclResult, objtype: ObjectType, objectname: *const ::core::ffi::c_char);
     pub fn object_ownercheck(classid: Oid, objectid: Oid, roleid: Oid) -> bool;
@@ -7627,6 +7916,13 @@ unsafe extern "C-unwind" {
         initBlockSize: Size,
         maxBlockSize: Size,
     ) -> MemoryContext;
+    pub fn BumpContextCreate(
+        parent: MemoryContext,
+        name: *const ::core::ffi::c_char,
+        minContextSize: Size,
+        initBlockSize: Size,
+        maxBlockSize: Size,
+    ) -> MemoryContext;
     pub static mut ExecutorStart_hook: ExecutorStart_hook_type;
     pub static mut ExecutorRun_hook: ExecutorRun_hook_type;
     pub static mut ExecutorFinish_hook: ExecutorFinish_hook_type;
@@ -7674,12 +7970,12 @@ unsafe extern "C-unwind" {
     pub fn FreeExprContext(econtext: *mut ExprContext, isCommit: bool);
     pub fn ReScanExprContext(econtext: *mut ExprContext);
     pub fn MakePerTupleExprContext(estate: *mut EState) -> *mut ExprContext;
-    pub fn ExecGetResultSlotOps(planstate: *mut PlanState, isfixed: *mut bool) -> *const TupleTableSlotOps;
-    pub fn InstrStartNode(instr: *mut NodeInstrumentation);
-    pub fn InstrStopNode(instr: *mut NodeInstrumentation, nTuples: f64);
     pub fn ExecGetResultType(planstate: *mut PlanState) -> TupleDesc;
+    pub fn ExecGetResultSlotOps(planstate: *mut PlanState, isfixed: *mut bool) -> *const TupleTableSlotOps;
     pub static mut pgBufferUsage: BufferUsage;
     pub static mut pgWalUsage: WalUsage;
+    pub fn InstrStartNode(instr: *mut NodeInstrumentation);
+    pub fn InstrStopNode(instr: *mut NodeInstrumentation, nTuples: f64);
     pub fn InstrEndLoop(instr: *mut NodeInstrumentation);
     pub fn InstrStartParallelQuery();
     pub static mut creating_extension: bool;
@@ -7831,6 +8127,7 @@ unsafe extern "C-unwind" {
     pub static mut max_parallel_maintenance_workers: ::core::ffi::c_int;
     pub static mut VacuumCostActive: bool;
     pub fn check_stack_depth();
+    pub fn stack_is_too_deep() -> bool;
     pub fn PreventCommandIfReadOnly(cmdname: *const ::core::ffi::c_char);
     pub fn PreventCommandDuringRecovery(cmdname: *const ::core::ffi::c_char);
     pub static mut MyBackendType: BackendType;
@@ -8027,6 +8324,7 @@ unsafe extern "C-unwind" {
         boundParams: ParamListInfo,
         es: *mut ExplainState,
     ) -> *mut PlannedStmt;
+    pub fn expression_planner(expr: *mut Expr) -> *mut Expr;
     pub fn plan_create_index_workers(tableOid: Oid, indexOid: Oid) -> ::core::ffi::c_int;
     pub fn negate_clause(node: *mut Node) -> *mut Node;
     pub fn canonicalize_qual(qual: *mut Expr, is_check: bool) -> *mut Expr;
@@ -8147,6 +8445,12 @@ unsafe extern "C-unwind" {
         max_workers: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
     pub fn create_index_paths(root: *mut PlannerInfo, rel: *mut RelOptInfo);
+    pub fn relation_has_unique_index_for(
+        root: *mut PlannerInfo,
+        rel: *mut RelOptInfo,
+        restrictlist: *mut List,
+        extra_clauses: *mut *mut List,
+    ) -> bool;
     pub fn init_dummy_sjinfo(sjinfo: *mut SpecialJoinInfo, left_relids: Relids, right_relids: Relids);
     pub fn generate_join_implied_equalities(
         root: *mut PlannerInfo,
@@ -8178,6 +8482,7 @@ unsafe extern "C-unwind" {
         tuples: *mut f64,
         allvisfrac: *mut f64,
     );
+    pub fn add_function_cost(root: *mut PlannerInfo, funcid: Oid, node: *mut Node, cost: *mut QualCost);
     pub fn create_plan(root: *mut PlannerInfo, best_path: *mut Path) -> *mut Plan;
     pub fn record_plan_function_dependency(root: *mut PlannerInfo, funcid: Oid);
     pub static mut planner_hook: planner_hook_type;
@@ -8269,6 +8574,13 @@ unsafe extern "C-unwind" {
         finalfn_oid: Oid,
         finalfnexpr: *mut *mut Expr,
     );
+    pub fn IsBinaryCoercible(srctype: Oid, targettype: Oid) -> bool;
+    pub fn LookupFuncName(
+        funcname: *mut List,
+        nargs: ::core::ffi::c_int,
+        argtypes: *const Oid,
+        missing_ok: bool,
+    ) -> Oid;
     pub fn make_op(
         pstate: *mut ParseState,
         opname: *mut List,
@@ -8281,6 +8593,11 @@ unsafe extern "C-unwind" {
     pub fn getRTEPermissionInfo(rteperminfos: *mut List, rte: *mut RangeTblEntry) -> *mut RTEPermissionInfo;
     pub fn attnameAttNum(rd: Relation, attname: *const ::core::ffi::c_char, sysColOK: bool) -> ::core::ffi::c_int;
     pub fn get_tle_by_resno(tlist: *mut List, resno: AttrNumber) -> *mut TargetEntry;
+    pub fn downcase_truncate_identifier(
+        ident: *const ::core::ffi::c_char,
+        len: ::core::ffi::c_int,
+        warn: bool,
+    ) -> *mut ::core::ffi::c_char;
     pub fn CreatePartitionDirectory(mcxt: MemoryContext, omit_detached: bool) -> PartitionDirectory;
     pub fn PartitionDirectoryLookup(arg1: PartitionDirectory, arg2: Relation) -> PartitionDesc;
     pub fn make_partition_pruneinfo(
@@ -8356,6 +8673,7 @@ unsafe extern "C-unwind" {
         tzn: *mut *const ::core::ffi::c_char,
         attimezone: *mut pg_tz,
     ) -> ::core::ffi::c_int;
+    pub fn timestamp_cmp_internal(dt1: Timestamp, dt2: Timestamp) -> ::core::ffi::c_int;
     pub fn timestamp2timestamptz_safe(timestamp: Timestamp, escontext: *mut Node) -> TimestampTz;
     pub fn ConditionVariableInit(cv: *mut ConditionVariable);
     pub fn ConditionVariableSleep(cv: *mut ConditionVariable, wait_event_info: uint32);
@@ -8391,6 +8709,7 @@ unsafe extern "C-unwind" {
     pub fn tuplestore_clear(state: *mut Tuplestorestate);
     pub fn tuplestore_end(state: *mut Tuplestorestate);
     pub static mut hot_standby_feedback: bool;
+    pub fn build_column_default(rel: Relation, attrno: ::core::ffi::c_int) -> *mut Node;
     pub fn OffsetVarNodes(node: *mut Node, offset: ::core::ffi::c_int, sublevels_up: ::core::ffi::c_int);
     pub fn ChangeVarNodes(
         node: *mut Node,
@@ -8635,6 +8954,7 @@ unsafe extern "C-unwind" {
     pub fn textlen(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamptz_trunc_zone(fcinfo: FunctionCallInfo) -> Datum;
     pub fn now(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn interval_cmp(fcinfo: FunctionCallInfo) -> Datum;
     pub fn bit_out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn ascii(fcinfo: FunctionCallInfo) -> Datum;
     pub fn repeat(fcinfo: FunctionCallInfo) -> Datum;
@@ -8645,6 +8965,7 @@ unsafe extern "C-unwind" {
     pub fn numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_abs(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_round(fcinfo: FunctionCallInfo) -> Datum;
+    pub fn numeric_eq(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_lt(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_mul(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_div(fcinfo: FunctionCallInfo) -> Datum;
@@ -8700,10 +9021,19 @@ unsafe extern "C-unwind" {
     pub static days: [*const ::core::ffi::c_char; 0usize];
     pub fn date2j(year: ::core::ffi::c_int, month: ::core::ffi::c_int, day: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn DetermineTimeZoneOffset(tm: *mut pg_tm, tzp: *mut pg_tz) -> ::core::ffi::c_int;
+    pub fn DecodeTimezoneAbbrev(
+        field: ::core::ffi::c_int,
+        lowtoken: *const ::core::ffi::c_char,
+        ftype: *mut ::core::ffi::c_int,
+        offset: *mut ::core::ffi::c_int,
+        tz: *mut *mut pg_tz,
+        extra: *mut DateTimeErrorExtra,
+    ) -> ::core::ffi::c_int;
     pub fn datumGetSize(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Size;
     pub fn datumCopy(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Datum;
     pub fn datumIsEqual(value1: Datum, value2: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> bool;
     pub fn datum_image_eq(value1: Datum, value2: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> bool;
+    pub fn datum_image_hash(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> uint32;
     pub fn datumEstimateSpace(value: Datum, isnull: bool, typByVal: bool, typLen: ::core::ffi::c_int) -> Size;
     pub fn datumSerialize(
         value: Datum,
@@ -8727,6 +9057,7 @@ unsafe extern "C-unwind" {
     pub fn numeric_is_nan(num: Numeric) -> bool;
     pub fn numeric_is_inf(num: Numeric) -> bool;
     pub fn int64_to_numeric(val: int64) -> Numeric;
+    pub fn numeric_int8_safe(num: Numeric, escontext: *mut Node) -> int64;
     pub fn compareJsonbContainers(a: *mut JsonbContainer, b: *mut JsonbContainer) -> ::core::ffi::c_int;
     pub fn getKeyJsonValueFromContainer(
         container: *mut JsonbContainer,
@@ -8734,6 +9065,17 @@ unsafe extern "C-unwind" {
         keyLen: ::core::ffi::c_int,
         res: *mut JsonbValue,
     ) -> *mut JsonbValue;
+    pub fn pushJsonbValue(pstate: *mut JsonbInState, seq: JsonbIteratorToken, jbval: *mut JsonbValue);
+    pub fn JsonbIteratorInit(container: *mut JsonbContainer) -> *mut JsonbIterator;
+    pub fn JsonbIteratorNext(it: *mut *mut JsonbIterator, val: *mut JsonbValue, skipNested: bool)
+    -> JsonbIteratorToken;
+    pub fn JsonbValueToJsonb(val: *mut JsonbValue) -> *mut Jsonb;
+    pub fn JsonbToCString(
+        out: StringInfo,
+        in_: *mut JsonbContainer,
+        estimated_len: ::core::ffi::c_int,
+    ) -> *mut ::core::ffi::c_char;
+    pub fn JsonbExtractScalar(jbc: *mut JsonbContainer, res: *mut JsonbValue) -> bool;
     pub fn datum_to_json(val: Datum, tcategory: JsonTypeCategory, outfuncoid: Oid) -> Datum;
     pub fn escape_json(buf: StringInfo, str_: *const ::core::ffi::c_char);
     pub fn jspInit(v: *mut JsonPathItem, js: *mut JsonPath);
@@ -8766,6 +9108,8 @@ unsafe extern "C-unwind" {
     pub fn get_mergejoin_opfamilies(opno: Oid) -> *mut List;
     pub fn get_compatible_hash_operators(opno: Oid, lhs_opno: *mut Oid, rhs_opno: *mut Oid) -> bool;
     pub fn get_op_hash_functions(opno: Oid, lhs_procno: *mut RegProcedure, rhs_procno: *mut RegProcedure) -> bool;
+    pub fn get_op_index_interpretation(opno: Oid) -> *mut List;
+    pub fn equality_ops_are_compatible(opno1: Oid, opno2: Oid) -> bool;
     pub fn get_opfamily_proc(opfamily: Oid, lefttype: Oid, righttype: Oid, procnum: int16) -> Oid;
     pub fn get_attname(relid: Oid, attnum: AttrNumber, missing_ok: bool) -> *mut ::core::ffi::c_char;
     pub fn get_attnum(relid: Oid, attname: *const ::core::ffi::c_char) -> AttrNumber;
@@ -8773,6 +9117,7 @@ unsafe extern "C-unwind" {
     pub fn get_atttypetypmodcoll(relid: Oid, attnum: AttrNumber, typid: *mut Oid, typmod: *mut int32, collid: *mut Oid);
     pub fn get_collation_isdeterministic(colloid: Oid) -> bool;
     pub fn get_opclass_family(opclass: Oid) -> Oid;
+    pub fn get_opclass_input_type(opclass: Oid) -> Oid;
     pub fn get_opcode(opno: Oid) -> RegProcedure;
     pub fn get_opname(opno: Oid) -> *mut ::core::ffi::c_char;
     pub fn op_input_types(opno: Oid, lefttype: *mut Oid, righttype: *mut Oid);
@@ -8805,33 +9150,16 @@ unsafe extern "C-unwind" {
     );
     pub fn get_typtype(typid: Oid) -> ::core::ffi::c_char;
     pub fn type_is_rowtype(typid: Oid) -> bool;
+    pub fn type_is_range(typid: Oid) -> bool;
+    pub fn type_is_multirange(typid: Oid) -> bool;
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
     pub fn get_base_element_type(typid: Oid) -> Oid;
-    pub fn generate_collation_name(collid: Oid) -> *mut ::core::ffi::c_char;
-    pub fn stack_is_too_deep() -> bool;
-    pub fn BumpContextCreate(
-        parent: MemoryContext,
-        name: *const ::core::ffi::c_char,
-        minContextSize: Size,
-        initBlockSize: Size,
-        maxBlockSize: Size,
-    ) -> MemoryContext;
-    pub(super) fn heap_form_minimal_tuple(
-        tupleDescriptor: TupleDesc,
-        values: *const Datum,
-        isnull: *const bool,
-        extra: Size,
-    ) -> MinimalTuple;
-    pub fn get_multirange_range(multirangeOid: Oid) -> Oid;
-    pub fn get_range_subtype(rangeOid: Oid) -> Oid;
-    pub fn get_typsubscript(typid: Oid, typelemp: *mut Oid) -> RegProcedure;
-    pub fn type_is_multirange(typid: Oid) -> bool;
-    pub fn type_is_range(typid: Oid) -> bool;
     pub fn getTypeInputInfo(type_: Oid, typInput: *mut Oid, typIOParam: *mut Oid);
     pub fn getTypeOutputInfo(type_: Oid, typOutput: *mut Oid, typIsVarlena: *mut bool);
     pub fn get_typcollation(typid: Oid) -> Oid;
     pub fn type_is_collatable(typid: Oid) -> bool;
+    pub fn get_typsubscript(typid: Oid, typelemp: *mut Oid) -> RegProcedure;
     pub fn getBaseType(typid: Oid) -> Oid;
     pub fn getBaseTypeAndTypmod(typid: Oid, typmod: *mut int32) -> Oid;
     pub fn get_typavgwidth(typid: Oid, typmod: int32) -> int32;
@@ -8845,7 +9173,18 @@ unsafe extern "C-unwind" {
     ) -> bool;
     pub fn free_attstatsslot(sslot: *mut AttStatsSlot);
     pub fn get_namespace_name(nspid: Oid) -> *mut ::core::ffi::c_char;
+    pub fn get_range_subtype(rangeOid: Oid) -> Oid;
+    pub fn get_multirange_range(multirangeOid: Oid) -> Oid;
+    pub fn pg_newlocale_from_collation(collid: Oid) -> pg_locale_t;
     pub fn lookup_type_cache(type_id: Oid, flags: ::core::ffi::c_int) -> *mut TypeCacheEntry;
+    pub fn range_overlaps_internal(typcache: *mut TypeCacheEntry, r1: *const RangeType, r2: *const RangeType) -> bool;
+    pub fn range_serialize(
+        typcache: *mut TypeCacheEntry,
+        lower: *mut RangeBound,
+        upper: *mut RangeBound,
+        empty: bool,
+        escontext: *mut Node,
+    ) -> *mut RangeType;
     pub fn range_deserialize(
         typcache: *mut TypeCacheEntry,
         range: *const RangeType,
@@ -8860,6 +9199,11 @@ unsafe extern "C-unwind" {
         empty: bool,
         escontext: *mut Node,
     ) -> *mut RangeType;
+    pub fn range_cmp_bounds(
+        typcache: *mut TypeCacheEntry,
+        b1: *const RangeBound,
+        b2: *const RangeBound,
+    ) -> ::core::ffi::c_int;
     pub fn stringToQualifiedNameList(string: *const ::core::ffi::c_char, escontext: *mut Node) -> *mut List;
     pub fn RelidByRelfilenumber(reltablespace: Oid, relfilenumber: RelFileNumber) -> Oid;
     pub static mut row_security: bool;
@@ -8872,12 +9216,21 @@ unsafe extern "C-unwind" {
     ) -> *mut ::core::ffi::c_char;
     pub fn deparse_context_for(aliasname: *const ::core::ffi::c_char, relid: Oid) -> *mut List;
     pub fn set_deparse_context_plan(dpcontext: *mut List, plan: *mut Plan, ancestors: *mut List) -> *mut List;
+    pub fn generate_collation_name(collid: Oid) -> *mut ::core::ffi::c_char;
     pub fn examine_variable(
         root: *mut PlannerInfo,
         node: *mut Node,
         varRelid: ::core::ffi::c_int,
         vardata: *mut VariableStatData,
     );
+    pub fn get_restriction_variable(
+        root: *mut PlannerInfo,
+        args: *mut List,
+        varRelid: ::core::ffi::c_int,
+        vardata: *mut VariableStatData,
+        other: *mut *mut Node,
+        varonleft: *mut bool,
+    ) -> bool;
     pub fn get_variable_numdistinct(vardata: *mut VariableStatData, isdefault: *mut bool) -> f64;
     pub fn estimate_array_length(root: *mut PlannerInfo, arrayexpr: *mut Node) -> f64;
     pub fn estimate_num_groups(
@@ -8903,6 +9256,7 @@ unsafe extern "C-unwind" {
         attributeNumber: AttrNumber,
         isNull: *mut bool,
     ) -> Datum;
+    pub fn SysCacheGetAttrNotNull(cacheId: SysCacheIdentifier, tup: HeapTuple, attributeNumber: AttrNumber) -> Datum;
     pub fn tuplesort_set_bound(state: *mut Tuplesortstate, bound: int64);
     pub fn tuplesort_performsort(state: *mut Tuplesortstate);
     pub fn tuplesort_end(state: *mut Tuplesortstate);
@@ -8977,6 +9331,13 @@ pub const ATTSTATSSLOT_NUMBERS: i32 = 2;
 pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
 pub const AccessShareLock: i32 = 1;
+pub const Anum_pg_constraint_confkey: i32 = 22;
+pub const Anum_pg_constraint_conkey: i32 = 21;
+pub const Anum_pg_constraint_conpfeqop: i32 = 23;
+pub const Anum_pg_constraint_conrelid: i32 = 9;
+pub const Anum_pg_index_indclass: i32 = 18;
+pub const Anum_pg_index_indcollation: i32 = 17;
+pub const Anum_pg_index_indexprs: i32 = 20;
 pub const Anum_pg_index_indpred: i32 = 21;
 pub const BGWORKER_BACKEND_DATABASE_CONNECTION: i32 = 2;
 pub const BGWORKER_INTERRUPTIBLE: i32 = 4;
@@ -8999,7 +9360,12 @@ pub const BTREE_AM_OID: Oid = 403;
 pub const BYTEAOID: Oid = 17;
 pub const ByteaLessOperator: Oid = 1957;
 pub const CIDROID: Oid = 650;
+pub const CONSTRAINT_FOREIGN: ::core::ffi::c_char = 102;
+pub const CONSTRAINT_PRIMARY: ::core::ffi::c_char = 112;
+pub const CONSTRAINT_UNIQUE: ::core::ffi::c_char = 117;
 pub const C_COLLATION_OID: Oid = 950;
+pub const ConstraintRelationId: Oid = 2606;
+pub const ConstraintRelidTypidNameIndexId: Oid = 2665;
 pub const DATEOID: Oid = 1082;
 pub const DATERANGEOID: Oid = 3912;
 pub const DATETIME_MIN_JULIAN: i32 = 0;
@@ -9017,8 +9383,10 @@ pub const DSA_DEFAULT_INIT_SEGMENT_SIZE: u64 = 1048576;
 pub const DSA_HANDLE_INVALID: u32 = 0;
 pub const DSA_MAX_SEGMENT_SIZE: u64 = 1099511627776;
 pub const DSM_HANDLE_INVALID: u32 = 0;
+pub const DTZ: i32 = 6;
 pub const DT_NOBEGIN: i64 = -9223372036854775808;
 pub const DT_NOEND: i64 = 9223372036854775807;
+pub const DYNTZ: i32 = 7;
 pub const EB_SKIP_EXTENSION_LOCK: i32 = 1;
 pub const ERRCODE_ADMIN_SHUTDOWN: i32 = 16908741;
 pub const ERRCODE_DATATYPE_MISMATCH: i32 = 67141764;
@@ -9133,6 +9501,7 @@ pub const INFO: i32 = 17;
 pub const INNER_VAR: i32 = -1;
 pub const INT2OID: Oid = 21;
 pub const INT4OID: Oid = 23;
+pub const INT4RANGEOID: Oid = 3904;
 pub const INT8OID: Oid = 20;
 pub const INTERNALOID: Oid = 2281;
 pub const INTERVALOID: Oid = 1186;
@@ -9143,11 +9512,6 @@ pub const InvalidMultiXactId: u32 = 0;
 pub const InvalidOid: Oid = 0;
 pub const InvalidStrategy: u16 = 0;
 pub const InvalidXLogRecPtr: i32 = 0;
-pub const JBI_ARRAY_ELEM: i32 = 1;
-pub const JBI_ARRAY_START: i32 = 0;
-pub const JBI_OBJECT_KEY: i32 = 3;
-pub const JBI_OBJECT_START: i32 = 2;
-pub const JBI_OBJECT_VALUE: i32 = 4;
 pub const JB_CMASK: i32 = 268435455;
 pub const JB_FARRAY: i32 = 1073741824;
 pub const JB_FOBJECT: i32 = 536870912;
@@ -9260,7 +9624,9 @@ pub const SK_SEARCHNULL: i32 = 64;
 pub const SPI_OK_CONNECT: i32 = 1;
 pub const SPI_OK_SELECT: i32 = 5;
 pub const STATISTIC_KIND_CORRELATION: i32 = 3;
+pub const STATISTIC_KIND_DECHIST: i32 = 5;
 pub const STATISTIC_KIND_HISTOGRAM: i32 = 2;
+pub const STATISTIC_KIND_MCV: i32 = 1;
 pub const ShareLock: i32 = 5;
 pub const ShareRowExclusiveLock: i32 = 6;
 pub const ShareUpdateExclusiveLock: i32 = 4;
@@ -9291,6 +9657,7 @@ pub const TYPECACHE_HASH_PROC_FINFO: i32 = 128;
 pub const TYPECACHE_LT_OPR: i32 = 2;
 pub const TYPECACHE_RANGE_INFO: i32 = 2048;
 pub const TYPTYPE_RANGE: ::core::ffi::c_char = 114;
+pub const TZ: i32 = 5;
 pub const UNGROUPED: i32 = 0;
 pub const UNITS: i32 = 17;
 pub const UNKNOWNOID: Oid = 705;
@@ -9312,14 +9679,6 @@ pub const WAIT_EVENT_BUFFILE_WRITE: i32 = 167772168;
 pub const WAIT_EVENT_PARALLEL_FINISH: i32 = 134217768;
 pub const WAL_LEVEL_REPLICA: i32 = 1;
 pub const WARNING: i32 = 19;
-pub const WJB_BEGIN_ARRAY: i32 = 4;
-pub const WJB_BEGIN_OBJECT: i32 = 6;
-pub const WJB_DONE: i32 = 0;
-pub const WJB_ELEM: i32 = 3;
-pub const WJB_END_ARRAY: i32 = 5;
-pub const WJB_END_OBJECT: i32 = 7;
-pub const WJB_KEY: i32 = 1;
-pub const WJB_VALUE: i32 = 2;
 pub const WL_EXIT_ON_PM_DEATH: i32 = 32;
 pub const WL_LATCH_SET: i32 = 1;
 pub const WL_TIMEOUT: i32 = 8;
@@ -9329,6 +9688,7 @@ pub const XIDOID: Oid = 28;
 pub const XLR_INFO_MASK: i32 = 15;
 layout!(varlena, 4, 1, [vl_len_ 0, vl_dat 4]);
 layout!(int2vector, 24, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12, dim1 16, lbound1 20, values 24]);
+layout!(oidvector, 24, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12, dim1 16, lbound1 20, values 24]);
 layout!(nameData, 64, 1, [data 0]);
 layout!(PGIOAlignedBlock, 8192, 4096, [data 0]);
 layout!(StringInfoData, 24, 8, [data 0, len 8, maxlen 12, cursor 16]);
@@ -9497,6 +9857,7 @@ layout!(relopt_parse_elt, 16, 8, [optname 0, opttype 8, offset 12]);
 layout!(ErrorSaveContext, 16, 8, [type_ 0, error_occurred 4, details_wanted 5, error_data 8]);
 layout!(ParamExternData, 16, 8, [value 0, isnull 8, pflags 10, ptype 12]);
 layout!(ParamListInfoData, 64, 8, [paramFetch 0, paramFetchArg 8, paramCompile 16, paramCompileArg 24, parserSetup 32, parserSetupArg 40, paramValuesStr 48, numParams 56, params 64]);
+layout!(ParamExecData, 24, 8, [execPlan 0, value 8, isnull 16]);
 layout!(PlannedStmt, 192, 8, [type_ 0, commandType 4, queryId 8, planId 16, planOrigin 24, hasReturning 28, hasModifyingCTE 29, canSetTag 30, transientPlan 31, dependsOnRole 32, parallelModeNeeded 33, jitFlags 36, planTree 40, partPruneInfos 48, rtable 56, unprunableRelids 64, permInfos 72, resultRelationRelids 80, appendRelations 88, subplans 96, subrtinfos 104, rewindPlanIDs 112, rowMarks 120, rowMarkRelids 128, relationOids 136, invalItems 144, paramExecTypes 152, utilityStmt 160, elidedNodes 168, extension_state 176, stmt_location 184, stmt_len 188]);
 layout!(Plan, 104, 8, [type_ 0, disabled_nodes 4, startup_cost 8, total_cost 16, plan_rows 24, plan_width 32, parallel_aware 36, parallel_safe 37, async_capable 38, plan_node_id 40, targetlist 48, qual 56, lefttree 64, righttree 72, initPlan 80, extParam 88, allParam 96]);
 layout!(Result, 128, 8, [plan 0, result_type 104, resconstantqual 112, relids 120]);
@@ -9540,15 +9901,16 @@ layout!(IndexInfo, 200, 8, [type_ 0, ii_NumIndexAttrs 4, ii_NumIndexKeyAttrs 8, 
 layout!(ExprContext, 144, 8, [type_ 0, ecxt_scantuple 8, ecxt_innertuple 16, ecxt_outertuple 24, ecxt_per_query_memory 32, ecxt_per_tuple_memory 40, ecxt_param_exec_vals 48, ecxt_param_list_info 56, ecxt_aggvalues 64, ecxt_aggnulls 72, caseValue_datum 80, caseValue_isNull 88, domainValue_datum 96, domainValue_isNull 104, ecxt_oldtuple 112, ecxt_newtuple 120, ecxt_estate 128, ecxt_callbacks 136]);
 layout!(ReturnSetInfo, 56, 8, [type_ 0, econtext 8, expectedDesc 16, allowedModes 24, returnMode 28, isDone 32, setResult 40, setDesc 48]);
 layout!(EState, 344, 8, [type_ 0, es_direction 4, es_snapshot 8, es_crosscheck_snapshot 16, es_range_table 24, es_range_table_size 32, es_relations 40, es_rowmarks 48, es_rteperminfos 56, es_plannedstmt 64, es_part_prune_infos 72, es_part_prune_states 80, es_part_prune_results 88, es_unpruned_relids 96, es_sourceText 104, es_junkFilter 112, es_output_cid 120, es_result_relations 128, es_opened_result_relations 136, es_partition_directory 144, es_tuple_routing_result_relations 152, es_trig_target_relations 160, es_param_list_info 168, es_param_exec_vals 176, es_queryEnv 184, es_query_cxt 192, es_tupleTable 200, es_processed 208, es_total_processed 216, es_top_eflags 224, es_instrument 228, es_finished 232, es_exprcontexts 240, es_subplanstates 248, es_auxmodifytables 256, es_per_tuple_exprcontext 264, es_epq_active 272, es_use_parallel_mode 280, es_parallel_workers_to_launch 284, es_parallel_workers_launched 288, es_query_dsa 296, es_jit_flags 304, es_jit 312, es_jit_worker_instr 320, es_insert_pending_result_relations 328, es_insert_pending_modifytables 336]);
-layout!(ParamExecData, 24, 8, [execPlan 0, value 8, isnull 16]);
-layout!(JoinState, 216, 8, [ps 0, jointype 200, single_match 204, joinqual 208]);
-layout!(NestLoopState, 232, 8, [js 0, nl_NeedNewOuter 216, nl_MatchedOuter 217, nl_NullInnerTupleSlot 224]);
 layout!(PlanState, 200, 8, [type_ 0, plan 8, state 16, ExecProcNode 24, ExecProcNodeReal 32, instrument 40, worker_instrument 48, worker_jit_instrument 56, qual 64, lefttree 72, righttree 80, initPlan 88, subPlan 96, chgParam 104, ps_ResultTupleDesc 112, ps_ResultTupleSlot 120, ps_ExprContext 128, ps_ProjInfo 136, async_capable 144, scandesc 152, scanops 160, outerops 168, innerops 176, resultops 184, scanopsfixed 192, outeropsfixed 193, inneropsfixed 194, resultopsfixed 195, scanopsset 196, outeropsset 197, inneropsset 198, resultopsset 199]);
 layout!(ScanState, 224, 8, [ps 0, ss_currentRelation 200, ss_currentScanDesc 208, ss_ScanTupleSlot 216]);
 layout!(SampleScanState, 280, 8, [ss 0, args 224, repeatable 232, tsmroutine 240, tsm_state 248, use_bulkread 256, use_pagemode 257, begun 258, seed 260, donetuples 264, haveblock 272, done 273]);
 layout!(IndexRuntimeKeyInfo, 24, 8, [scan_key 0, key_expr 8, key_toastable 16]);
+layout!(IndexScanState, 392, 8, [ss 0, indexqualorig 224, indexorderbyorig 232, iss_ScanKeys 240, iss_NumScanKeys 248, iss_OrderByKeys 256, iss_NumOrderByKeys 264, iss_RuntimeKeys 272, iss_NumRuntimeKeys 280, iss_RuntimeKeysReady 284, iss_RuntimeContext 288, iss_RelationDesc 296, iss_ScanDesc 304, iss_Instrument 312, iss_SharedInfo 320, iss_ReorderQueue 328, iss_ReachedEnd 336, iss_OrderByValues 344, iss_OrderByNulls 352, iss_SortSupport 360, iss_OrderByTypByVals 368, iss_OrderByTypLens 376, iss_PscanLen 384]);
+layout!(IndexOnlyScanState, 360, 8, [ss 0, recheckqual 224, ioss_ScanKeys 232, ioss_NumScanKeys 240, ioss_OrderByKeys 248, ioss_NumOrderByKeys 256, ioss_RuntimeKeys 264, ioss_NumRuntimeKeys 272, ioss_RuntimeKeysReady 276, ioss_RuntimeContext 280, ioss_RelationDesc 288, ioss_ScanDesc 296, ioss_Instrument 304, ioss_SharedInfo 312, ioss_TableSlot 320, ioss_VMBuffer 328, ioss_PscanLen 336, ioss_NameCStringAttNums 344, ioss_NameCStringCount 352]);
 layout!(SubqueryScanState, 232, 8, [ss 0, subplan 224]);
 layout!(CustomScanState, 264, 8, [ss 0, flags 224, custom_ps 232, pscan_len 240, methods 248, slotOps 256]);
+layout!(JoinState, 216, 8, [ps 0, jointype 200, single_match 204, joinqual 208]);
+layout!(NestLoopState, 232, 8, [js 0, nl_NeedNewOuter 216, nl_MatchedOuter 217, nl_NullInnerTupleSlot 224]);
 layout!(QualCost, 16, 8, [startup 0, per_tuple 8]);
 layout!(AggClauseCosts, 40, 8, [transCost 0, finalCost 16, transitionSpace 32]);
 layout!(PlannerGlobal, 224, 8, [type_ 0, boundParams 8, subplans 16, subpaths 24, subroots 32, subplanNames 40, rewindPlanIDs 48, finalrtable 56, allRelids 64, prunableRelids 72, finalrteperminfos 80, subrtinfos 88, finalrowmarks 96, resultRelations 104, appendRelations 112, partPruneInfos 120, relationOids 128, invalItems 136, paramExecTypes 144, elidedNodes 152, lastPHId 160, lastRowMarkId 164, lastPlanNodeId 168, transientPlan 172, dependsOnRole 173, parallelModeOK 174, parallelModeNeeded 175, maxParallelHazard 176, default_pgs_mask 184, partition_directory 192, rel_notnullatts_hash 200, extension_state 208, extension_state_allocated 216]);
@@ -9609,7 +9971,10 @@ layout!(SemiAntiJoinFactors, 16, 8, [outer_match_frac 0, match_count 8]);
 layout!(JoinPathExtraData, 72, 8, [restrictlist 0, mergeclause_list 8, inner_unique 16, sjinfo 24, semifactors 32, param_source_rels 48, pgs_mask 56, ojrelids 64]);
 layout!(JoinCostWorkspace, 96, 8, [disabled_nodes 0, startup_cost 8, total_cost 16, run_cost 24, inner_run_cost 32, inner_rescan_run_cost 40, outer_rows 48, inner_rows 56, outer_skip_rows 64, inner_skip_rows 72, numbuckets 80, numbatches 84, inner_rows_total 88]);
 layout!(ValidateIndexState, 32, 8, [tuplesort 0, htups 8, itups 16, tups_inserted 24]);
+layout!(FormData_pg_aggregate, 64, 4, [aggfnoid 0, aggkind 4, aggnumdirectargs 6, aggtransfn 8, aggfinalfn 12, aggcombinefn 16, aggserialfn 20, aggdeserialfn 24, aggmtransfn 28, aggminvtransfn 32, aggmfinalfn 36, aggfinalextra 40, aggmfinalextra 41, aggfinalmodify 42, aggmfinalmodify 43, aggsortop 44, aggtranstype 48, aggtransspace 52, aggmtranstype 56, aggmtransspace 60]);
 layout!(FormData_pg_constraint, 108, 4, [oid 0, conname 4, connamespace 68, contype 72, condeferrable 73, condeferred 74, conenforced 75, convalidated 76, conrelid 80, contypid 84, conindid 88, conparentid 92, confrelid 96, confupdtype 100, confdeltype 101, confmatchtype 102, conislocal 103, coninhcount 104, connoinherit 106, conperiod 107]);
+layout!(FormData_pg_operator, 112, 4, [oid 0, oprname 4, oprnamespace 68, oprowner 72, oprkind 76, oprcanmerge 77, oprcanhash 78, oprleft 80, oprright 84, oprresult 88, oprcom 92, oprnegate 96, oprcode 100, oprrest 104, oprjoin 108]);
+layout!(FormData_pg_proc, 136, 4, [oid 0, proname 4, pronamespace 68, proowner 72, prolang 76, procost 80, prorows 84, provariadic 88, prosupport 92, prokind 96, prosecdef 97, proleakproof 98, proisstrict 99, proretset 100, provolatile 101, proparallel 102, pronargs 104, pronargdefaults 106, prorettype 108, proargtypes 112]);
 layout!(FormData_pg_statistic, 72, 4, [starelid 0, staattnum 4, stainherit 6, stanullfrac 8, stawidth 12, stadistinct 16, stakind1 20, stakind2 22, stakind3 24, stakind4 26, stakind5 28, staop1 32, staop2 36, staop3 40, staop4 44, staop5 48, stacoll1 52, stacoll2 56, stacoll3 60, stacoll4 64, stacoll5 68]);
 layout!(QueryCompletion, 16, 8, [commandTag 0, nprocessed 8]);
 layout!(_DestReceiver, 40, 8, [receiveSlot 0, rStartup 8, rShutdown 16, rDestroy 24, mydest 32]);
@@ -9652,6 +10017,7 @@ layout!(PGPROC, 896, 128, [procgloballist 0, freeProcsLink 8, pid 24, backendTyp
 layout!(PROC_HDR, 128, 8, [allProcs 0, xids 8, subxidStates 16, statusFlags 24, allProcCount 32, freeProcsLock 36, freeProcs 40, autovacFreeProcs 56, bgworkerFreeProcs 72, walsenderFreeProcs 88, procArrayGroupFirst 104, clogGroupFirst 108, walwriterProc 112, checkpointerProc 116, spins_per_delay 120, startupBufferPinWaitBufId 124]);
 layout!(SharedFileSet, 52, 4, [fs 0, mutex 44, refcnt 48]);
 layout!(config_enum_entry, 16, 8, [name 0, val 8, hidden 12]);
+layout!(DateTimeErrorExtra, 16, 8, [dtee_timezone 0, dtee_abbrev 8]);
 layout!(JsonbContainer, 4, 4, [header 0, children 4]);
 layout!(Jsonb, 8, 4, [vl_len_ 0, root 4]);
 layout!(JsonbValue__bindgen_ty_1__bindgen_ty_1, 16, 8, [len 0, val 8]);
@@ -9661,6 +10027,9 @@ layout!(JsonbValue__bindgen_ty_1__bindgen_ty_4, 16, 8, [len 0, data 8]);
 layout!(JsonbValue__bindgen_ty_1__bindgen_ty_5, 24, 8, [value 0, typid 8, typmod 12, tz 16]);
 layout!(JsonbValue__bindgen_ty_1, 24, 8, [numeric 0, boolean 0, string 0, array 0, object 0, binary 0, datetime 0]);
 layout!(JsonbValue, 32, 8, [type_ 0, val 8]);
+layout!(JsonbInState, 40, 8, [result 0, outcontext 8, escontext 16, parseState 24, unique_keys 32]);
+layout!(JsonbParseState, 56, 8, [contVal 0, size 32, next 40, unique_keys 48, skip_nulls 49]);
+layout!(JsonbIterator, 56, 8, [container 0, nElems 8, isScalar 12, children 16, dataProper 24, curIndex 32, curDataOffset 36, curValueOffset 40, state 44, parent 48]);
 layout!(JsonPath, 8, 4, [vl_len_ 0, header 4, data 8]);
 layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_1, 8, 4, [left 0, right 4]);
 layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_2, 16, 8, [nelems 0, elems 8]);
@@ -9669,8 +10038,12 @@ layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_4, 16, 8, [data 0, datalen 8]);
 layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_5, 24, 8, [expr 0, pattern 8, patternlen 16, flags 20]);
 layout!(JsonPathItem__bindgen_ty_1, 24, 8, [args 0, arg 0, array 0, anybounds 0, value 0, like_regex 0]);
 layout!(JsonPathItem, 40, 8, [type_ 0, nextPos 4, base 8, content 16]);
+layout!(OpIndexInterpretation, 16, 4, [opfamily_id 0, cmptype 4, oplefttype 8, oprighttype 12]);
 layout!(AttStatsSlot, 64, 8, [staop 0, stacoll 4, valuetype 8, values 16, nvalues 24, numbers 32, nnumbers 40, values_arr 48, numbers_arr 56]);
 layout!(PartitionKeyData, 104, 8, [strategy 0, partnatts 4, partattrs 8, partexprs 16, partopfamily 24, partopcintype 32, partsupfunc 40, partcollation 48, parttypid 56, parttypmod 64, parttyplen 72, parttypbyval 80, parttypalign 88, parttypcoll 96]);
+layout!(pg_locale_struct__bindgen_ty_1__bindgen_ty_1, 16, 8, [locale 0, casemap_full 8]);
+layout!(pg_locale_struct__bindgen_ty_1, 16, 8, [builtin 0, lt 0]);
+layout!(pg_locale_struct, 40, 8, [deterministic 0, collate_is_c 1, ctype_is_c 2, is_default 3, collate 8, ctype 16]);
 layout!(TypeCacheEntry, 496, 8, [type_id 0, type_id_hash 4, typlen 8, typbyval 10, typalign 11, typstorage 12, typtype 13, typrelid 16, typsubscript 20, typelem 24, typarray 28, typcollation 32, btree_opf 36, btree_opintype 40, hash_opf 44, hash_opintype 48, eq_opr 52, lt_opr 56, gt_opr 60, cmp_proc 64, hash_proc 68, hash_extended_proc 72, eq_opr_finfo 80, cmp_proc_finfo 128, hash_proc_finfo 176, hash_extended_proc_finfo 224, tupDesc 272, tupDesc_identifier 280, rngelemtype 288, rng_opfamily 296, rng_collation 300, rng_cmp_proc_finfo 304, rng_canonical_finfo 352, rng_subdiff_finfo 400, rngtype 448, domainBaseType 456, domainBaseTypmod 460, domainData 464, flags 472, enumData 480, nextDomain 488]);
 layout!(RangeType, 8, 4, [vl_len_ 0, rangetypid 4]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
@@ -9679,7 +10052,7 @@ layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vart
 layout!(GenericCosts, 72, 8, [indexStartupCost 0, indexTotalCost 8, indexSelectivity 16, indexCorrelation 24, numIndexPages 32, numIndexTuples 40, spc_random_page_cost 48, num_sa_scans 56, numNonLeafPages 64]);
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UniquePath T_UniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UniquePath T_UniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, IndexScanState T_IndexScanState, IndexOnlyScanState T_IndexOnlyScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, JoinState T_JoinState, NestLoopState T_NestLoopState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
 #[macro_export]
 macro_rules! node_tags { ($go:ident) => { $go! {
 Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 321;
@@ -9690,6 +10063,7 @@ Path: 282 | 283 | 285 | 286 | 287 | 288 | 289 | 290 | 291 | 292 | 293 | 294 | 29
 JoinPath: 300 | 301 | 302;
 PlanState: 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409 | 410 | 411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 419 | 420 | 421 | 422 | 423 | 424 | 425 | 426 | 427 | 428 | 429 | 430 | 431 | 432 | 433 | 434 | 435 | 436 | 437 | 438 | 439 | 440 | 441 | 442 | 443;
 ScanState: 408 | 409 | 410 | 411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 419 | 420 | 421 | 422 | 423 | 424 | 425 | 430 | 431 | 432 | 433 | 434 | 435 | 436;
+JoinState: 426 | 427 | 428 | 429;
 List: 1;
 Alias: 2;
 RangeVar: 3;
@@ -9841,8 +10215,11 @@ ExprContext: 388;
 ReturnSetInfo: 389;
 EState: 395;
 SampleScanState: 410;
+IndexScanState: 411;
+IndexOnlyScanState: 412;
 SubqueryScanState: 417;
 CustomScanState: 425;
+NestLoopState: 427;
 IndexAmRoutine: 444;
 TableAmRoutine: 445;
 TupleTableSlot: 449;
@@ -10010,8 +10387,12 @@ ReturnSetInfo { node(ExprContext) econtext = econtext; value($crate::pg::TupleDe
 EState { value($crate::pg::ScanDirection) es_direction = es_direction; value($crate::pg::Snapshot) es_snapshot = es_snapshot; value($crate::pg::Snapshot) es_crosscheck_snapshot = es_crosscheck_snapshot; list es_range_table = es_range_table; value($crate::pg::Index) es_range_table_size = es_range_table_size; value(*mut $crate::pg::Relation) es_relations = es_relations; value(*mut *mut $crate::pg::ExecRowMark) es_rowmarks = es_rowmarks; list es_rteperminfos = es_rteperminfos; node(PlannedStmt) es_plannedstmt = es_plannedstmt; list es_part_prune_infos = es_part_prune_infos; list es_part_prune_states = es_part_prune_states; list es_part_prune_results = es_part_prune_results; set es_unpruned_relids = es_unpruned_relids; text es_source_text = es_sourceText; value(*mut $crate::pg::JunkFilter) es_junk_filter = es_junkFilter; value($crate::pg::CommandId) es_output_cid = es_output_cid; value(*mut *mut $crate::pg::ResultRelInfo) es_result_relations = es_result_relations; list es_opened_result_relations = es_opened_result_relations; value($crate::pg::PartitionDirectory) es_partition_directory = es_partition_directory; list es_tuple_routing_result_relations = es_tuple_routing_result_relations; list es_trig_target_relations = es_trig_target_relations; value($crate::pg::ParamListInfo) es_param_list_info = es_param_list_info; value(*mut $crate::pg::ParamExecData) es_param_exec_vals = es_param_exec_vals; value(*mut $crate::pg::QueryEnvironment) es_query_env = es_queryEnv; value($crate::pg::MemoryContext) es_query_cxt = es_query_cxt; list es_tuple_table = es_tupleTable; value($crate::pg::uint64) es_processed = es_processed; value($crate::pg::uint64) es_total_processed = es_total_processed; value(::core::ffi::c_int) es_top_eflags = es_top_eflags; value(::core::ffi::c_int) es_instrument = es_instrument; value(bool) es_finished = es_finished; list es_exprcontexts = es_exprcontexts; list es_subplanstates = es_subplanstates; list es_auxmodifytables = es_auxmodifytables; node(ExprContext) es_per_tuple_exprcontext = es_per_tuple_exprcontext; value(*mut $crate::pg::EPQState) es_epq_active = es_epq_active; value(bool) es_use_parallel_mode = es_use_parallel_mode; value(::core::ffi::c_int) es_parallel_workers_to_launch = es_parallel_workers_to_launch; value(::core::ffi::c_int) es_parallel_workers_launched = es_parallel_workers_launched; value(*mut $crate::pg::dsa_area) es_query_dsa = es_query_dsa; value(::core::ffi::c_int) es_jit_flags = es_jit_flags; value(*mut $crate::pg::JitContext) es_jit = es_jit; value(*mut $crate::pg::JitInstrumentation) es_jit_worker_instr = es_jit_worker_instr; list es_insert_pending_result_relations = es_insert_pending_result_relations; list es_insert_pending_modifytables = es_insert_pending_modifytables; }
 ScanState { base(PlanState) ps = ps; value($crate::pg::Relation) ss_current_relation = ss_currentRelation; value(*mut $crate::pg::TableScanDescData) ss_current_scan_desc = ss_currentScanDesc; node(TupleTableSlot) ss_scan_tuple_slot = ss_ScanTupleSlot; }
 SampleScanState { base(ScanState) ss = ss; list args = args; node(ExprState) repeatable = repeatable; value(*mut $crate::pg::TsmRoutine) tsmroutine = tsmroutine; value(*mut ::core::ffi::c_void) tsm_state = tsm_state; value(bool) use_bulkread = use_bulkread; value(bool) use_pagemode = use_pagemode; value(bool) begun = begun; value($crate::pg::uint32) seed = seed; value($crate::pg::int64) donetuples = donetuples; value(bool) haveblock = haveblock; value(bool) done = done; }
+IndexScanState { base(ScanState) ss = ss; node(ExprState) indexqualorig = indexqualorig; list indexorderbyorig = indexorderbyorig; value(*mut $crate::pg::ScanKeyData) iss_scan_keys = iss_ScanKeys; value(::core::ffi::c_int) iss_num_scan_keys = iss_NumScanKeys; value(*mut $crate::pg::ScanKeyData) iss_order_by_keys = iss_OrderByKeys; value(::core::ffi::c_int) iss_num_order_by_keys = iss_NumOrderByKeys; value(*mut $crate::pg::IndexRuntimeKeyInfo) iss_runtime_keys = iss_RuntimeKeys; value(::core::ffi::c_int) iss_num_runtime_keys = iss_NumRuntimeKeys; value(bool) iss_runtime_keys_ready = iss_RuntimeKeysReady; node(ExprContext) iss_runtime_context = iss_RuntimeContext; value($crate::pg::Relation) iss_relation_desc = iss_RelationDesc; value(*mut $crate::pg::IndexScanDescData) iss_scan_desc = iss_ScanDesc; value(*mut $crate::pg::IndexScanInstrumentation) iss_instrument = iss_Instrument; value(*mut $crate::pg::SharedIndexScanInstrumentation) iss_shared_info = iss_SharedInfo; value(*mut $crate::pg::pairingheap) iss_reorder_queue = iss_ReorderQueue; value(bool) iss_reached_end = iss_ReachedEnd; value(*mut $crate::pg::Datum) iss_order_by_values = iss_OrderByValues; value(*mut bool) iss_order_by_nulls = iss_OrderByNulls; value($crate::pg::SortSupport) iss_sort_support = iss_SortSupport; value(*mut bool) iss_order_by_typ_by_vals = iss_OrderByTypByVals; value(*mut $crate::pg::int16) iss_order_by_typ_lens = iss_OrderByTypLens; value($crate::pg::Size) iss_pscan_len = iss_PscanLen; }
+IndexOnlyScanState { base(ScanState) ss = ss; node(ExprState) recheckqual = recheckqual; value(*mut $crate::pg::ScanKeyData) ioss_scan_keys = ioss_ScanKeys; value(::core::ffi::c_int) ioss_num_scan_keys = ioss_NumScanKeys; value(*mut $crate::pg::ScanKeyData) ioss_order_by_keys = ioss_OrderByKeys; value(::core::ffi::c_int) ioss_num_order_by_keys = ioss_NumOrderByKeys; value(*mut $crate::pg::IndexRuntimeKeyInfo) ioss_runtime_keys = ioss_RuntimeKeys; value(::core::ffi::c_int) ioss_num_runtime_keys = ioss_NumRuntimeKeys; value(bool) ioss_runtime_keys_ready = ioss_RuntimeKeysReady; node(ExprContext) ioss_runtime_context = ioss_RuntimeContext; value($crate::pg::Relation) ioss_relation_desc = ioss_RelationDesc; value(*mut $crate::pg::IndexScanDescData) ioss_scan_desc = ioss_ScanDesc; value(*mut $crate::pg::IndexScanInstrumentation) ioss_instrument = ioss_Instrument; value(*mut $crate::pg::SharedIndexScanInstrumentation) ioss_shared_info = ioss_SharedInfo; node(TupleTableSlot) ioss_table_slot = ioss_TableSlot; value($crate::pg::Buffer) ioss_vmbuffer = ioss_VMBuffer; value($crate::pg::Size) ioss_pscan_len = ioss_PscanLen; value(*mut $crate::pg::AttrNumber) ioss_name_cstring_att_nums = ioss_NameCStringAttNums; value(::core::ffi::c_int) ioss_name_cstring_count = ioss_NameCStringCount; }
 SubqueryScanState { base(ScanState) ss = ss; node(PlanState) subplan = subplan; }
 CustomScanState { base(ScanState) ss = ss; value($crate::pg::uint32) flags = flags; list custom_ps = custom_ps; value($crate::pg::Size) pscan_len = pscan_len; value(*const $crate::pg::CustomExecMethods) methods = methods; value(*const $crate::pg::TupleTableSlotOps) slot_ops = slotOps; }
+JoinState { base(PlanState) ps = ps; value($crate::pg::JoinType) jointype = jointype; value(bool) single_match = single_match; node(ExprState) joinqual = joinqual; }
+NestLoopState { base(JoinState) js = js; value(bool) nl_need_new_outer = nl_NeedNewOuter; value(bool) nl_matched_outer = nl_MatchedOuter; node(TupleTableSlot) nl_null_inner_tuple_slot = nl_NullInnerTupleSlot; }
 IndexAmRoutine { value($crate::pg::uint16) amstrategies = amstrategies; value($crate::pg::uint16) amsupport = amsupport; value($crate::pg::uint16) amoptsprocnum = amoptsprocnum; value(bool) amcanorder = amcanorder; value(bool) amcanorderbyop = amcanorderbyop; value(bool) amcanhash = amcanhash; value(bool) amconsistentequality = amconsistentequality; value(bool) amconsistentordering = amconsistentordering; value(bool) amcanbackward = amcanbackward; value(bool) amcanunique = amcanunique; value(bool) amcanmulticol = amcanmulticol; value(bool) amoptionalkey = amoptionalkey; value(bool) amsearcharray = amsearcharray; value(bool) amsearchnulls = amsearchnulls; value(bool) amstorage = amstorage; value(bool) amclusterable = amclusterable; value(bool) ampredlocks = ampredlocks; value(bool) amcanparallel = amcanparallel; value(bool) amcanbuildparallel = amcanbuildparallel; value(bool) amcaninclude = amcaninclude; value(bool) amusemaintenanceworkmem = amusemaintenanceworkmem; value(bool) amsummarizing = amsummarizing; value($crate::pg::uint8) amparallelvacuumoptions = amparallelvacuumoptions; value($crate::pg::Oid) amkeytype = amkeytype; value($crate::pg::ambuild_function) ambuild = ambuild; value($crate::pg::ambuildempty_function) ambuildempty = ambuildempty; value($crate::pg::aminsert_function) aminsert = aminsert; value($crate::pg::aminsertcleanup_function) aminsertcleanup = aminsertcleanup; value($crate::pg::ambulkdelete_function) ambulkdelete = ambulkdelete; value($crate::pg::amvacuumcleanup_function) amvacuumcleanup = amvacuumcleanup; value($crate::pg::amcanreturn_function) amcanreturn = amcanreturn; value($crate::pg::amcostestimate_function) amcostestimate = amcostestimate; value($crate::pg::amgettreeheight_function) amgettreeheight = amgettreeheight; value($crate::pg::amoptions_function) amoptions = amoptions; value($crate::pg::amproperty_function) amproperty = amproperty; value($crate::pg::ambuildphasename_function) ambuildphasename = ambuildphasename; value($crate::pg::amvalidate_function) amvalidate = amvalidate; value($crate::pg::amadjustmembers_function) amadjustmembers = amadjustmembers; value($crate::pg::ambeginscan_function) ambeginscan = ambeginscan; value($crate::pg::amrescan_function) amrescan = amrescan; value($crate::pg::amgettuple_function) amgettuple = amgettuple; value($crate::pg::amgetbitmap_function) amgetbitmap = amgetbitmap; value($crate::pg::amendscan_function) amendscan = amendscan; value($crate::pg::ammarkpos_function) ammarkpos = ammarkpos; value($crate::pg::amrestrpos_function) amrestrpos = amrestrpos; value($crate::pg::amestimateparallelscan_function) amestimateparallelscan = amestimateparallelscan; value($crate::pg::aminitparallelscan_function) aminitparallelscan = aminitparallelscan; value($crate::pg::amparallelrescan_function) amparallelrescan = amparallelrescan; value($crate::pg::amtranslate_strategy_function) amtranslatestrategy = amtranslatestrategy; value($crate::pg::amtranslate_cmptype_function) amtranslatecmptype = amtranslatecmptype; }
 TableAmRoutine {  }
 TupleTableSlot { value($crate::pg::uint16) tts_flags = tts_flags; value($crate::pg::AttrNumber) tts_nvalid = tts_nvalid; value(*const $crate::pg::TupleTableSlotOps) tts_ops = tts_ops; value($crate::pg::TupleDesc) tts_tuple_descriptor = tts_tupleDescriptor; value(*mut $crate::pg::Datum) tts_values = tts_values; value(*mut bool) tts_isnull = tts_isnull; value(::core::ffi::c_int) tts_first_nonguaranteed = tts_first_nonguaranteed; value($crate::pg::MemoryContext) tts_mcxt = tts_mcxt; value($crate::pg::ItemPointerData) tts_tid = tts_tid; value($crate::pg::Oid) tts_table_oid = tts_tableOid; }

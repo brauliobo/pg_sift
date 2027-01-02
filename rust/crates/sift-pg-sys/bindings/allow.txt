@@ -3,6 +3,7 @@ ACLCHECK_OK
 ACLMASK_ANY
 ACL_MAINTAIN
 ACL_SELECT
+AGGFNOID
 AGGKIND_NORMAL
 AGGSPLIT_FINAL_DESERIAL
 AGGSPLIT_INITIAL_SERIAL
@@ -39,6 +40,13 @@ Alias
 AllocSetContextCreateInternal
 AlterTableStmt
 AlternativeSubPlan
+Anum_pg_constraint_confkey
+Anum_pg_constraint_conkey
+Anum_pg_constraint_conpfeqop
+Anum_pg_constraint_conrelid
+Anum_pg_index_indclass
+Anum_pg_index_indcollation
+Anum_pg_index_indexprs
 Anum_pg_index_indpred
 Append
 AppendPath
@@ -152,6 +160,9 @@ COERCE_IMPLICIT_CAST
 COERCE_SQL_SYNTAX
 COMPARE_EQ
 COMPARE_GT
+CONSTRAINT_FOREIGN
+CONSTRAINT_PRIMARY
+CONSTRAINT_UNIQUE
 CTEMaterialize
 CTEMaterializeAlways
 CTE_SUBLINK
@@ -191,6 +202,8 @@ ConditionalLockRelation
 ConditionalLockRelationOid
 ConfigReloadPending
 Const
+ConstraintRelationId
+ConstraintRelidTypidNameIndexId
 CopyErrorData
 Cost
 CreateComments
@@ -228,10 +241,14 @@ DSA_DEFAULT_INIT_SEGMENT_SIZE
 DSA_HANDLE_INVALID
 DSA_MAX_SEGMENT_SIZE
 DSM_HANDLE_INVALID
+DTZ
 DT_NOBEGIN
 DT_NOEND
+DYNTZ
 DataDir
 DateADT
+DateTimeErrorExtra
+DecodeTimezoneAbbrev
 DecodedBkpBlock
 DecodedXLogRecord
 DefElem
@@ -413,10 +430,13 @@ FlushErrorState
 FmgrInfo
 ForeignPath
 ForkNumber
+FormData_pg_aggregate
 FormData_pg_attribute
 FormData_pg_class
 FormData_pg_constraint
 FormData_pg_index
+FormData_pg_operator
+FormData_pg_proc
 FormData_pg_statistic
 FormIndexDatum
 ForwardScanDirection
@@ -460,6 +480,7 @@ GetCurrentSubTransactionId
 GetCurrentTimestamp
 GetCurrentTransactionId
 GetCurrentTransactionNestLevel
+GetCurrentTransactionStartTimestamp
 GetDatabaseEncoding
 GetDefaultOpClass
 GetHeapamTableAmRoutine
@@ -519,6 +540,7 @@ INIT_FORKNUM
 INNER_VAR
 INT2OID
 INT4OID
+INT4RANGEOID
 INT8OID
 INTERNALOID
 INTERVALOID
@@ -573,6 +595,7 @@ InvalidMultiXactId
 InvalidOid
 InvalidStrategy
 InvalidXLogRecPtr
+IsBinaryCoercible
 IsBinaryUpgrade
 IsInParallelMode
 IsTransactionState
@@ -617,7 +640,14 @@ JsonPathItemType
 JsonTypeCategory
 Jsonb
 JsonbContainer
+JsonbExtractScalar
+JsonbIterator
+JsonbIteratorInit
+JsonbIteratorNext
+JsonbIteratorToken
+JsonbToCString
 JsonbValue
+JsonbValueToJsonb
 LIMIT_OPTION_COUNT
 LIMIT_OPTION_WITH_TIES
 LOCKACQUIRE_NOT_AVAIL
@@ -659,6 +689,7 @@ LockTuple
 LockTupleMode
 LogAccessExclusiveLock
 LogicalDecodingContext
+LookupFuncName
 MACADDR8OID
 MACADDROID
 MAIN_FORKNUM
@@ -741,6 +772,7 @@ OAT_DROP
 OAT_POST_ALTER
 OAT_POST_CREATE
 OIDOID
+OPEROID
 OR_EXPR
 OUTER_VAR
 ObjectAddress
@@ -755,6 +787,7 @@ OidOutputFunctionCall
 OpExpr
 OpenTemporaryFile
 Operator
+OpernameGetOprid
 OutputFunctionCall
 PARAM_EXEC
 PARAM_EXTERN
@@ -780,6 +813,7 @@ PG_INT64_MIN
 PG_UINT32_MAX
 PG_WAIT_EXTENSION
 POSTGRES_EPOCH_JDATE
+PROCOID
 PROC_HDR
 PROGRESS_COMMAND_CREATE_INDEX
 PROGRESS_COMMAND_VACUUM
@@ -1042,7 +1076,9 @@ SS_make_initplan_from_plan
 SS_make_initplan_output_param
 STANDBY_SNAPSHOT_PENDING
 STATISTIC_KIND_CORRELATION
+STATISTIC_KIND_DECHIST
 STATISTIC_KIND_HISTOGRAM
+STATISTIC_KIND_MCV
 STATRELATTINH
 SUBXACT_EVENT_ABORT_SUB
 SUBXACT_EVENT_COMMIT_SUB
@@ -1110,6 +1146,7 @@ SubqueryScanPath
 SubqueryScanState
 SubscriptingRef
 SysCacheGetAttr
+SysCacheGetAttrNotNull
 SysCacheIdentifier
 SysScanDescData
 TBMPrivateIterator
@@ -1151,6 +1188,7 @@ TYPECACHE_HASH_PROC_FINFO
 TYPECACHE_LT_OPR
 TYPECACHE_RANGE_INFO
 TYPTYPE_RANGE
+TZ
 T_Const
 T_IndexAmRoutine
 T_IndexOnlyScan
@@ -1323,6 +1361,7 @@ _PG_init
 aclcheck_error
 addRTEPermissionInfo
 add_column_to_pathtarget
+add_function_cost
 add_new_column_to_pathtarget
 add_partial_path
 add_path
@@ -1377,6 +1416,7 @@ build_aggregate_finalfn_expr
 build_aggregate_serialfn_expr
 build_aggregate_transfn_expr
 build_attrmap_by_name
+build_column_default
 build_expression_pathkey
 build_reloptions
 build_simple_rel
@@ -1449,6 +1489,7 @@ datumIsEqual
 datumRestore
 datumSerialize
 datum_image_eq
+datum_image_hash
 datum_to_json
 days
 debug_parallel_query
@@ -1467,6 +1508,7 @@ disable_cost
 dlist_head
 dlist_node
 double_to_shortest_decimal_buf
+downcase_truncate_identifier
 dsa_allocate_extended
 dsa_attach_in_place
 dsa_create_in_place_ext
@@ -1497,6 +1539,7 @@ enable_seqscan
 enable_sort
 enlargeStringInfo
 equal
+equality_ops_are_compatible
 errcode
 errcontext_msg
 errdetail
@@ -1517,6 +1560,7 @@ exprCollation
 exprInputCollation
 exprType
 exprTypmod
+expression_planner
 expression_returns_set
 expression_tree_mutator_impl
 expression_tree_walker_impl
@@ -1595,6 +1639,7 @@ get_op_hash_functions
 get_op_opfamily_properties
 get_op_opfamily_strategy
 get_opclass_family
+get_opclass_input_type
 get_opcode
 get_opfamily_member
 get_opfamily_member_for_cmptype
@@ -1613,6 +1658,7 @@ get_rel_relkind
 get_relation_info_hook
 get_relkind_objtype
 get_relname_relid
+get_restriction_variable
 get_sortgroupclause_expr
 get_sortgroupclause_tle
 get_sortgrouplist_exprs
@@ -1686,6 +1732,7 @@ int64_to_numeric
 int8
 int8_numeric
 int8in
+interval_cmp
 io_combine_limit
 is_dummy_rel
 is_parallel_safe
@@ -1801,6 +1848,7 @@ numeric
 numeric_abs
 numeric_cmp
 numeric_div
+numeric_eq
 numeric_float8_no_overflow
 numeric_in
 numeric_int2
@@ -1817,6 +1865,7 @@ numeric_scale
 object_access_hook
 object_aclcheck
 object_ownercheck
+oidvector
 on_proc_exit
 op_in_opfamily
 op_input_types
@@ -1833,6 +1882,7 @@ pgBufferUsage
 pgWalUsage
 pg_analyze_and_rewrite_fixedparams
 pg_atomic_uint64
+pg_attribute_aclcheck
 pg_class_aclcheck
 pg_class_aclmask
 pg_crc32c
@@ -1859,6 +1909,8 @@ pg_regprefix
 pg_strerror
 pg_strong_random
 pg_tm
+pg_tzset
+pg_tzset_offset
 pg_usleep
 pg_verifymbstr
 pg_wchar
@@ -1899,9 +1951,12 @@ quote_identifier
 quote_literal_cstr
 quote_qualified_identifier
 random_page_cost
+range_cmp_bounds
 range_deserialize
 range_empty
 range_out
+range_overlaps_internal
+range_serialize
 range_table_entry_walker_impl
 read_stream_begin_relation
 read_stream_end
@@ -1980,6 +2035,7 @@ time_t_to_timestamptz
 timestamp2timestamptz_opt_overflow
 timestamp2timestamptz_safe
 timestamp2tm
+timestamp_cmp_internal
 timestamp_date
 timestamp_pl_interval
 timestamp_trunc
@@ -2052,3 +2108,19 @@ visibilitymap_count
 visibilitymap_get_status
 wal_level
 work_mem
+JsonbInState
+JsonbParseState
+pushJsonbValue
+relation_has_unique_index_for
+IndexScanState
+IndexOnlyScanState
+numeric_int8_safe
+numeric_int8_opt_error
+get_op_index_interpretation
+get_op_btree_interpretation
+OpIndexInterpretation
+OpBtreeInterpretation
+pg_newlocale_from_collation
+lc_collate_is_c
+lc_ctype_is_c
+pg_locale_struct
