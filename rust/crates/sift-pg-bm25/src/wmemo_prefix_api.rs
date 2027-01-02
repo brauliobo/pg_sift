@@ -110,34 +110,32 @@ fn with_memo_name(p: &mut CSiftPlan, l: &CEvalLeaf, f: impl FnOnce(&[u8])) {
         pg_pfree(name.as_mut_ptr());
     }
 }
-pub(crate) unsafe fn sift_wide_memo_store(p: &mut CSiftPlan, l: &CEvalLeaf, df_blend: f64, all_mb: &[u8], nterms: u64) {
-    unsafe {
-        with_memo_name(p, l, |name| {
-            pg_cache_lock();
-            crate::caches_api::register_cache!(
-                c"bm25_wide_memo",
-                sift_rs_wmemo_oldest,
-                sift_rs_wmemo_evict_one,
-                Some(sift_rs_wmemo_evict_all),
-                Some(sift_rs_wmemo_bytes),
-            );
-            sift_rs_wmemo_store(
-                name,
-                df_blend,
-                all_mb,
-                nterms,
-                pg_cache_limit_bytes(),
-                pg_cache_tick(),
-                pg_cache_stress(),
-            );
-            pg_cache_unlock();
-        });
-    }
+pub(crate) fn sift_wide_memo_store(p: &mut CSiftPlan, l: &CEvalLeaf, df_blend: f64, all_mb: &[u8], nterms: u64) {
+    with_memo_name(p, l, |name| {
+        pg_cache_lock();
+        crate::caches_api::register_cache!(
+            c"bm25_wide_memo",
+            sift_rs_wmemo_oldest,
+            sift_rs_wmemo_evict_one,
+            Some(sift_rs_wmemo_evict_all),
+            Some(sift_rs_wmemo_bytes),
+        );
+        sift_rs_wmemo_store(
+            name,
+            df_blend,
+            all_mb,
+            nterms,
+            pg_cache_limit_bytes(),
+            pg_cache_tick(),
+            pg_cache_stress(),
+        );
+        pg_cache_unlock();
+    });
 }
-pub(crate) unsafe fn sift_wide_memo_hint(p: &mut CSiftPlan, l: &CEvalLeaf, k: i64, theta: f32) {
+pub(crate) fn sift_wide_memo_hint(p: &mut CSiftPlan, l: &CEvalLeaf, k: i64, theta: f32) {
     with_memo_name(p, l, |name| sift_rs_wmemo_hint(name, k, theta));
 }
-pub(crate) unsafe fn sift_wide_memo_warm(p: &mut CSiftPlan, l: &mut CEvalLeaf, df_blend: &mut f64) -> bool {
+pub(crate) fn sift_wide_memo_warm(p: &mut CSiftPlan, l: &mut CEvalLeaf, df_blend: &mut f64) -> bool {
     unsafe {
         if !memo_eligible(p, l) {
             return false;

@@ -79,7 +79,7 @@ pub(crate) unsafe fn posctx_create<'cx>(p_ref: &mut CSiftPlan) -> &'cx mut CPosC
         c
     }
 }
-unsafe fn phrase_match_rs(c: &mut CPosCtx<'_>, ph: &CPhraseCheck) -> Result<bool, sift_host::SiftError> {
+fn phrase_match_rs(c: &mut CPosCtx<'_>, ph: &CPhraseCheck) -> Result<bool, sift_host::SiftError> {
     check_interrupts_err()?;
     // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
@@ -149,7 +149,7 @@ pub(crate) unsafe fn bind_leaf<'p>(
         Ok(())
     }
 }
-unsafe fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
+fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
     unsafe {
         let ic = &*pc.ic;
         let ctx = &mut *ic.pos;
@@ -244,7 +244,7 @@ fn kern_bm25(w: f32, tf: u8, knorm: f32) -> f32 {
     let t = f32::from(tf);
     w * (t / (t + knorm))
 }
-unsafe fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
+fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
     unsafe {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, &*l.node.cast::<SiftQNode>());
@@ -272,7 +272,7 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
         best
     }
 }
-unsafe fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
+fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
     unsafe {
         let ntok = sift_doc_ntokens(Some(&*d)).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
         let kn = kern_knorm1(&p.bm, ntok);

@@ -60,7 +60,7 @@ pub(super) use crate::dispatch::stats::pg_post_stat;
 fn blob_keep_min() -> usize {
     unsafe { sift_host_limit_get(c"blob_keep_min".as_ptr(), BLOB_KEEP_MIN) as usize }
 }
-pub(super) unsafe fn raise_corrupt_blob(info: &SiftTermInfo) -> ! {
+pub(super) fn raise_corrupt_blob(info: &SiftTermInfo) -> ! {
     let mut eb = SiftErrBuf::default();
     eb.status = SiftStatus::ErrCorruptIndex as u32;
     let off = (info).post_off;
@@ -69,22 +69,20 @@ pub(super) unsafe fn raise_corrupt_blob(info: &SiftTermInfo) -> ! {
     drop(msg);
     unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
-unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: &CStr) -> ! {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        eb.status = SiftStatus::ErrCorruptIndex as u32;
-        let off = info.post_off;
-        let msg = format!("sift: term blob at {off} is malformed");
-        eb.set_msg(msg.as_bytes());
-        drop(msg);
-        if let Ok(ds) = detail.to_str() {
-            eb.set_detail(format!("{ds}.").as_bytes());
-        }
-        crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb)
+fn raise_malformed_blob(info: &SiftTermInfo, detail: &CStr) -> ! {
+    let mut eb = SiftErrBuf::default();
+    eb.status = SiftStatus::ErrCorruptIndex as u32;
+    let off = info.post_off;
+    let msg = format!("sift: term blob at {off} is malformed");
+    eb.set_msg(msg.as_bytes());
+    drop(msg);
+    if let Ok(ds) = detail.to_str() {
+        eb.set_detail(format!("{ds}.").as_bytes());
     }
+    unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
-pub(crate) unsafe fn blob_len_checked(info: &SiftTermInfo) -> usize {
-    let Some(len) = post_blob_len(info.flags, info.post_len, info.pos_len) else { unsafe { raise_corrupt_blob(info) } };
+pub(crate) fn blob_len_checked(info: &SiftTermInfo) -> usize {
+    let Some(len) = post_blob_len(info.flags, info.post_len, info.pos_len) else { raise_corrupt_blob(info) };
     len as usize
 }
 fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
@@ -96,11 +94,11 @@ fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
         pg_segcache_can_keep(len + SIFT_KERN_PAD),
     )
 }
-pub(crate) unsafe fn uncached_blob_range(sr: &CSiftStreamReader, info: &SiftTermInfo) -> Option<(u64, u64)> {
+pub(crate) fn uncached_blob_range(sr: &CSiftStreamReader, info: &SiftTermInfo) -> Option<(u64, u64)> {
     if info.flags & SIFT_TERM_INLINE != 0 {
         return None;
     }
-    let len = unsafe { blob_len_checked(info) };
+    let len = blob_len_checked(info);
     if post_stream_preferred(info, len)
         || (len >= blob_keep_min()
             && crate::dispatch::io::segcache_has(sr, SIFT_SEGCACHE_BLOB, info.post_off, len + SIFT_KERN_PAD))
@@ -109,7 +107,7 @@ pub(crate) unsafe fn uncached_blob_range(sr: &CSiftStreamReader, info: &SiftTerm
     }
     Some((info.post_off, len as u64))
 }
-unsafe fn cursor_buf_alloc<'a>(
+fn cursor_buf_alloc<'a>(
     mcxt: Option<&'a HostMemCtx>,
     info: &SiftTermInfo,
 ) -> crate::cursor_ops::CursorScratch<'a> {
@@ -197,7 +195,7 @@ impl PostStreamHost for PostCursorHost<'_> {
     }
 }
 /* ---- Resident open / attach ---- */
-unsafe fn post_attach<'a>(
+fn post_attach<'a>(
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
     blob: Option<&'a [u8]>,
@@ -260,7 +258,7 @@ enum PostOpenMode {
     Uncached,
     Verified,
 }
-unsafe fn post_open_mode<'a>(
+fn post_open_mode<'a>(
     sr: &mut CSiftStreamReader,
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
@@ -333,14 +331,14 @@ pub unsafe fn sift_post_open_uncached<'a>(
     info: &SiftTermInfo,
     mcxt: Option<&'a HostMemCtx>,
 ) -> &'a mut CSiftPostingCursor<'a> {
-    unsafe { post_open_mode(sr, info, mcxt, PostOpenMode::Uncached) }
+    post_open_mode(sr, info, mcxt, PostOpenMode::Uncached)
 }
 pub unsafe fn sift_post_open_blob<'a>(
     info: &SiftTermInfo,
     blob: &'a [u8],
     mcxt: Option<&'a HostMemCtx>,
 ) -> &'a mut CSiftPostingCursor<'a> {
-    unsafe { post_attach(info, mcxt, Some(blob), None, false) }
+    post_attach(info, mcxt, Some(blob), None, false)
 }
 pub unsafe extern "C" fn sift_post_open_verified<'a>(
     sr: *mut CSiftStreamReader,
@@ -355,7 +353,7 @@ pub(super) unsafe fn sift_post_window_bound<'c>(c: &'c mut CSiftPostingCursor<'_
 pub(crate) fn sift_post_window_count(c: &CSiftPostingCursor<'_>) -> u32 {
     c.cur.stream.get().map_or(0, |stream| stream.state.nwin)
 }
-pub(crate) unsafe fn sift_post_window_max_bound(c: &CSiftPostingCursor<'_>, win: u32) -> c_int {
+pub(crate) fn sift_post_window_max_bound(c: &CSiftPostingCursor<'_>, win: u32) -> c_int {
     let Some(stream) = c.cur.stream.get() else { return -1 };
     unwrap_or_raise(stream.state.window_max_bound(&mut stream.host(), win))
 }
@@ -364,7 +362,7 @@ pub(super) unsafe fn sift_post_window_seek(c: &mut CSiftPostingCursor<'_>, start
     unwrap_or_raise(st.window_seek_gid(&mut host, start, gid))
 }
 impl CSiftPostingCursor<'_> {
-    unsafe fn allocation_bytes(&self) -> usize {
+    fn allocation_bytes(&self) -> usize {
         unsafe {
             pg_mem_chunk_space(self) + self.cur.buf.allocation_bytes() + SIFT_POST_WINDOW as usize * SIFT_BLKS_PER_SB
         }
@@ -478,7 +476,7 @@ pub(crate) fn sift_post_has_bmw128(c: &CSiftPostingCursor<'_>) -> bool {
 pub(crate) fn sift_post_max_bound(c: &CSiftPostingCursor<'_>) -> u8 {
     (c).info.max_bound
 }
-pub(crate) unsafe fn sift_post_group_stats(c: &CSiftPostingCursor<'_>) -> (u32, u32, bool) {
+pub(crate) fn sift_post_group_stats(c: &CSiftPostingCursor<'_>) -> (u32, u32, bool) {
     unsafe {
         if let Some(stream) = c.cur.stream.get() {
             return (c.ng, stream.state.nrows, stream.state.wide);

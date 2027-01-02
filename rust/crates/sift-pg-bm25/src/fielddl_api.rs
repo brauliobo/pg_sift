@@ -36,7 +36,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
-pub unsafe fn sift_seg_index_nfields(seg: &mut CSiftSegment) -> c_int {
+pub fn sift_seg_index_nfields(seg: &mut CSiftSegment) -> c_int {
     #[cfg(not(feature = "host-pg"))]
     {
         let _ = seg;
@@ -65,7 +65,7 @@ impl<'a> FdlCtx<'a> {
     }
 }
 #[inline]
-pub(crate) unsafe fn doc_rank_local(dc: &CSiftDocChunk, dm: &CDocMap, page: c_int, off: c_int) -> u64 {
+pub(crate) fn doc_rank_local(dc: &CSiftDocChunk, dm: &CDocMap, page: c_int, off: c_int) -> u64 {
     unsafe {
         let p = page as usize;
         let ix = &*dm.ix;
@@ -99,17 +99,15 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
 
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
         let dm = unsafe { indexed_rs(self.seg, &self.dc)? };
-        Ok(unsafe { doc_rank_local(&self.dc, dm, p, off) })
+        Ok(doc_rank_local(&self.dc, dm, p, off))
     }
 
     fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError> {
-        unsafe {
-            sift_seg_doc_fields(self.seg, &self.dc, p, off, &[], &mut out[..self.nf as usize]);
-        }
+        sift_seg_doc_fields(self.seg, &self.dc, p, off, &[], &mut out[..self.nf as usize]);
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_seg_live_field_sums(seg: &mut CSiftSegment, sum_dl: &mut [u64; SIFT_MAX_FIELDS]) {
+pub(crate) fn sift_seg_live_field_sums(seg: &mut CSiftSegment, sum_dl: &mut [u64; SIFT_MAX_FIELDS]) {
     unsafe {
         let nf = unwrap_or_raise(seg_nfields_rs(seg));
         let nf_u = nf.max(0) as usize;
@@ -158,7 +156,7 @@ struct LegacyFields<'a> {
     tids: &'a mut [core::mem::MaybeUninit<u64>],
     tf: &'a mut [core::mem::MaybeUninit<u8>],
 }
-unsafe fn add_legacy_term(
+fn add_legacy_term(
     seg: &mut CSiftSegment,
     lf: &mut LegacyFields<'_>,
     tbytes: &[u8],
@@ -209,7 +207,7 @@ unsafe fn add_legacy_term(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_seg_legacy_field_dl(
+pub(crate) fn sift_seg_legacy_field_dl(
     seg: &mut CSiftSegment,
     nf: c_int,
     mcxt: Option<&sift_abi::HostMemCtx>,
@@ -251,7 +249,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         CxSlice::bind(lf.dl)
     }
 }
-pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
+pub(crate) fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
     unsafe {
         let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(seg)));
         let hdr = seg.header();
@@ -263,7 +261,7 @@ pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_i
         ((&*ft).sum_dl[field as usize] as f64 / (hdr.ndocs as f64)) as f32
     }
 }
-pub(crate) unsafe fn sift_seg_doc_field_dl(
+pub(crate) fn sift_seg_doc_field_dl(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     page: c_int,
@@ -278,7 +276,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
     };
     row[off as usize]
 }
-pub(crate) unsafe fn legacy_row<'a>(
+pub(crate) fn legacy_row<'a>(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     page: c_int,
@@ -287,10 +285,10 @@ pub(crate) unsafe fn legacy_row<'a>(
     nf: usize,
 ) -> &'a [u16] {
     let dm = unwrap_or_raise(unsafe { indexed_rs(seg, dc) });
-    let base = unsafe { doc_rank_local(dc, dm, page, off) } as usize * nf;
+    let base = doc_rank_local(dc, dm, page, off) as usize * nf;
     &legacy[base..base + nf]
 }
-pub(crate) unsafe fn sift_seg_doc_fields(
+pub(crate) fn sift_seg_doc_fields(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     page: c_int,
@@ -298,17 +296,15 @@ pub(crate) unsafe fn sift_seg_doc_fields(
     legacy: &[u16],
     out: &mut [u16],
 ) {
-    unsafe {
-        if !legacy.is_empty() {
-            out.copy_from_slice(legacy_row(seg, dc, page, off, legacy, out.len()));
-            return;
-        }
-        for (field, dst) in out.iter_mut().enumerate() {
-            *dst = sift_seg_doc_field_dl(seg, dc, page, off, field as c_int);
-        }
+    if !legacy.is_empty() {
+        out.copy_from_slice(legacy_row(seg, dc, page, off, legacy, out.len()));
+        return;
+    }
+    for (field, dst) in out.iter_mut().enumerate() {
+        *dst = sift_seg_doc_field_dl(seg, dc, page, off, field as c_int);
     }
 }
-pub(crate) unsafe fn sift_seg_verify_fields(seg: &mut CSiftSegment) {
+pub(crate) fn sift_seg_verify_fields(seg: &mut CSiftSegment) {
     unsafe {
         let nf = unwrap_or_raise(seg_nfields_rs(seg));
         let nf_u = nf.max(0) as usize;

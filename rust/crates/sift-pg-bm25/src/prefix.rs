@@ -88,18 +88,18 @@ impl UnionCtx<'_> {
     fn direct(&self) -> bool {
         self.from == self.to
     }
-    unsafe fn check_key(&self, gid: u32, key: u64) -> Result<(), SiftError> {
-        unsafe {
-            let (sb_lo, sb_hi) = (self.seg.header().sb_lo, self.seg.header().sb_hi);
-            let off = (key & 0xFFFF) as u32;
-            if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
-                return Err(seg_corrupt_err(
+    fn check_key(&self, gid: u32, key: u64) -> Result<(), SiftError> {
+        let (sb_lo, sb_hi) = (self.seg.header().sb_lo, self.seg.header().sb_hi);
+        let off = (key & 0xFFFF) as u32;
+        if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
+            return Err(unsafe {
+                seg_corrupt_err(
                     self.seg,
                     c"a posting lies outside the segment's superblocks or has no offset",
-                ));
-            }
-            Ok(())
+                )
+            });
         }
+        Ok(())
     }
     fn acc_max(&mut self, slot: u32, tf: u8) {
         if self.acc.is_empty() {
@@ -113,8 +113,8 @@ impl UnionCtx<'_> {
         self.total += 1;
         self.sb.entry(gid).or_default().push(val);
     }
-    unsafe fn add_posting(&mut self, gid: u32, key: u64, tf: u8) -> Result<(), SiftError> {
-        unsafe { self.check_key(gid, key)? };
+    fn add_posting(&mut self, gid: u32, key: u64, tf: u8) -> Result<(), SiftError> {
+        self.check_key(gid, key)?;
         if gid < self.from || gid > self.to {
             return Ok(());
         }
@@ -139,7 +139,7 @@ fn spill_init(lo: u32, hi: u32) -> (Vec<SpillPart>, u32) {
     }
     (parts, w)
 }
-unsafe fn spill_write(p: &mut SpillPart, recs: &[SpillRec]) -> Result<(), SiftError> {
+fn spill_write(p: &mut SpillPart, recs: &[SpillRec]) -> Result<(), SiftError> {
     if recs.is_empty() {
         return Ok(());
     }
@@ -162,29 +162,27 @@ fn spill_close_all(parts: &mut [SpillPart]) {
     }
 }
 fn union_spill_start(u: &mut UnionCtx<'_>) -> Result<(), SiftError> {
-    unsafe {
-        eval_prefix_stat(STAT_PEAK, u.total);
-        let (mut parts, w) = spill_init(u.from, u.to);
-        let mut buf = [SpillRec::default(); SPILL_IO_CAP];
-        let old = core::mem::take(&mut u.sb);
-        for (gid, vals) in old {
-            let pidx = ((gid - u.from) / w) as usize;
-            let sp = &mut parts[pidx];
-            for chunk in vals.chunks(SPILL_IO_CAP) {
-                for (slot, &val) in buf.iter_mut().zip(chunk) {
-                    *slot = SpillRec { gid, val };
-                }
-                if let Err(e) = spill_write(sp, &buf[..chunk.len()]) {
-                    spill_close_all(&mut parts);
-                    return Err(e);
-                }
+    eval_prefix_stat(STAT_PEAK, u.total);
+    let (mut parts, w) = spill_init(u.from, u.to);
+    let mut buf = [SpillRec::default(); SPILL_IO_CAP];
+    let old = core::mem::take(&mut u.sb);
+    for (gid, vals) in old {
+        let pidx = ((gid - u.from) / w) as usize;
+        let sp = &mut parts[pidx];
+        for chunk in vals.chunks(SPILL_IO_CAP) {
+            for (slot, &val) in buf.iter_mut().zip(chunk) {
+                *slot = SpillRec { gid, val };
+            }
+            if let Err(e) = spill_write(sp, &buf[..chunk.len()]) {
+                spill_close_all(&mut parts);
+                return Err(e);
             }
         }
-        u.parts = parts;
-        u.width = w;
-        u.total = 0;
-        u.spilled = true;
     }
+    u.parts = parts;
+    u.width = w;
+    u.total = 0;
+    u.spilled = true;
     Ok(())
 }
 fn union_postings(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<(), SiftError> {
@@ -446,7 +444,7 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
                 u.total = 0;
                 eval_prefix_stat(STAT_PASSES, 1);
                 eval_prefix_stat(STAT_WINDOWS, 1);
-                unsafe fn drain_spill(
+                fn drain_spill(
                     sp: &mut SpillPart,
                     buf: &mut [SpillRec],
                     mut rem: u64,
@@ -496,7 +494,7 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn build_union<'a>(
+pub(crate) fn build_union<'a>(
     seg: &mut CSiftSegment,
     m: &TermMatcher,
     rf: &CSiftScoreRef,

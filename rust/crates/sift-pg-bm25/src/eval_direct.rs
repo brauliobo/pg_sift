@@ -16,14 +16,14 @@ use core::ffi::c_int;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 impl CSiftIndexState {
-    pub(crate) unsafe fn query(&mut self, q: &[u8]) -> &mut crate::SiftQuery {
+    pub(crate) fn query(&mut self, q: &[u8]) -> &mut crate::SiftQuery {
         unsafe {
             let parsed = sift_query_parse(q.as_ptr().cast(), q.len() as c_int);
             &mut *sift_query_analyze(parsed, core::ptr::from_ref(self.analyzer()).cast_mut())
         }
     }
     #[cfg(feature = "host-pg")]
-    pub(crate) unsafe fn query_any(&mut self, texts: &[&[u8]]) -> &mut crate::SiftQuery {
+    pub(crate) fn query_any(&mut self, texts: &[&[u8]]) -> &mut crate::SiftQuery {
         unsafe {
             &mut *sift_query_analyze(
                 core::ptr::from_ref(crate::query_api::sift_query_parse_any(texts)),
@@ -33,10 +33,7 @@ impl CSiftIndexState {
     }
 }
 /// The term of `word` in the section `field`, in the context of the plan.
-///
-/// # Safety
-/// `cx` must be a memory context.
-pub(crate) unsafe fn field_term_in<'a>(
+pub(crate) fn field_term_in<'a>(
     cx: Option<&'a HostMemCtx>,
     field: u8,
     word: &[u8],
@@ -50,7 +47,7 @@ pub(crate) unsafe fn field_term_in<'a>(
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_post_open_blob_or_seg<'a>(
+pub(crate) fn eval_post_open_blob_or_seg<'a>(
     seg: &mut CSiftSegment,
     term: &CLeafTerm,
     cx: Option<&'a HostMemCtx>,
@@ -62,7 +59,7 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg<'a>(
         })
     }
 }
-pub(crate) unsafe fn eval_post_bounds_span(
+pub(crate) fn eval_post_bounds_span(
     seg: &mut CSiftSegment,
     term: &CLeafTerm,
 ) -> Result<Option<(u32, u32)>, SiftError> {
@@ -81,14 +78,14 @@ pub(crate) unsafe fn eval_post_bounds_span(
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
-    unsafe { sift_seg_field_avgdl_ref(seg, field) }
+pub(crate) fn eval_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
+    sift_seg_field_avgdl_ref(seg, field)
 }
 #[inline]
-pub(crate) unsafe fn eval_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, w: f32) -> f32 {
-    unsafe { sift_leaf_ub_weight(p, l, s, w) }
+pub(crate) fn eval_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, w: f32) -> f32 {
+    sift_leaf_ub_weight(p, l, s, w)
 }
-pub(crate) unsafe fn eval_op_cursor<'a>(
+pub(crate) fn eval_op_cursor<'a>(
     cs: Option<&mut CSegCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
     op: Op,
@@ -113,7 +110,7 @@ pub(crate) unsafe fn eval_op_cursor<'a>(
         Ok(CurRef(core::cell::Cell::from_mut(cur)))
     }
 }
-pub(crate) unsafe fn eval_andnot_cursor<'a>(
+pub(crate) fn eval_andnot_cursor<'a>(
     cs: Option<&mut CSegCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
     keep: PostingCursorRef<'a>,

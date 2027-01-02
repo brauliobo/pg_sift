@@ -282,7 +282,7 @@ pub(crate) unsafe fn rank_group_bound(t: &RkTerm<'_>, i: c_int) -> CSiftGroupBou
     }
 }
 #[inline]
-pub(crate) unsafe fn term_blk_bounds(
+pub(crate) fn term_blk_bounds(
     seg: &mut CSiftSegment,
     has_live_bounds: bool,
     post_off: u64,
@@ -290,7 +290,7 @@ pub(crate) unsafe fn term_blk_bounds(
     disk: &[u8; SIFT_BLKS_PER_SB],
 ) -> [u8; SIFT_BLKS_PER_SB] {
     if has_live_bounds && post_off != u64::MAX {
-        return unsafe { rank_apply_live_bounds(seg, post_off, gid, disk) }.unwrap_or(*disk);
+        return rank_apply_live_bounds(seg, post_off, gid, disk).unwrap_or(*disk);
     }
     *disk
 }
@@ -303,7 +303,7 @@ pub(crate) fn rank_theta_rs(r: &Ranker<'_>, tk: &SiftTopK) -> f32 {
     }
 }
 #[inline]
-pub unsafe fn rank_bridge_block_mask(
+pub fn rank_bridge_block_mask(
     br: &CSiftTidBridge,
     bsb: &CSiftTidBridgeSB,
     b: c_int,

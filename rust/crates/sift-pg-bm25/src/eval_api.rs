@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_plan_bind(
         ))
     }
 }
-pub unsafe fn sift_plan_bind_bridge<'a>(
+pub fn sift_plan_bind_bridge<'a>(
     state: &'a mut CSiftIndexState,
     queries: &[&CSiftQuery],
     flags: c_int,
@@ -84,7 +84,7 @@ pub unsafe fn sift_plan_bind_bridge<'a>(
     unsafe { bind_plan(state, queries, flags, None, bridge) }
 }
 pub unsafe extern "C" fn sift_plan_bind_shared(
-    st_in: *mut CSiftIndexState,
+    st_in: &mut CSiftIndexState,
     queries: *mut *mut CSiftQuery,
     nqueries: c_int,
     flags: c_int,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
 ) -> *mut CSiftPlan {
     unsafe {
         unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
-            &mut *st_in,
+            st_in,
             opt_slice(queries.cast(), nqueries.max(0) as usize),
             flags,
             shared.cast::<CSharedBind>().as_ref(),
@@ -107,13 +107,13 @@ pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) 
         data.as_mut_ptr().cast()
     }
 }
-pub unsafe fn sift_dir_export<'a>(
+pub fn sift_dir_export<'a>(
     dir: &SiftDirSnapshot,
     context: &'a HostMemCtx,
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], sift_host::SiftError> {
     unsafe { export_bind(dir, None, context) }
 }
-pub unsafe fn sift_index_dir_export<'a>(
+pub fn sift_index_dir_export<'a>(
     index: &HostRel,
     context: &'a HostMemCtx,
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], sift_host::SiftError> {
@@ -124,7 +124,7 @@ pub unsafe fn sift_index_dir_export<'a>(
         result
     }
 }
-pub unsafe fn sift_state_open_shared<'a>(
+pub fn sift_state_open_shared<'a>(
     index: &'a HostRel,
     mcxt: Option<&'a HostMemCtx>,
     shared: Option<&CSharedBind>,
@@ -135,7 +135,7 @@ pub unsafe fn sift_state_open_shared<'a>(
     }
 }
 /* ---- Eval fields & probability estimation (`bm25/eval/fields.c`) ---- */
-pub(crate) unsafe fn bind_field_totals_rs(
+pub(crate) fn bind_field_totals_rs(
     p: &mut CSiftPlan,
     shared: Option<&CSharedBind>,
 ) -> Result<(), sift_host::SiftError> {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
         Ok(())
     }
 }
-pub unsafe fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
+pub fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
     unsafe {
         let (scored, avgs) = sift_rs_eval_field_avgs(p.seg_fdocs, p.wbuf_fdocs, &p.seg_fsum, &p.wbuf_fsum);
         p.fscored = scored;
@@ -179,7 +179,7 @@ pub unsafe fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
         }
     }
 }
-pub unsafe fn sift_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f32) -> f32 {
+pub fn sift_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f32) -> f32 {
     unsafe {
         let seg = p.segments.get_mut(s as usize);
         let mut avg = p.stats.avgdl;
@@ -195,7 +195,7 @@ pub unsafe fn sift_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, we
         sift_kern_ub_weight(weight, avg, if ref_v > 0.0 { ref_v } else { 1.0 }, p.nleaves)
     }
 }
-unsafe fn node_prob(p: &crate::views::Bm25PlanView<'_>, node: &CEvalNode, est: &mut CEstimate) -> f64 {
+fn node_prob(p: &crate::views::Bm25PlanView<'_>, node: &CEvalNode, est: &mut CEstimate) -> f64 {
     unsafe {
         crate::host::unwrap_or_raise(crate::host::check_stack_err());
         let n = crate::views::EvalNodeView::from_ref(node);
@@ -234,16 +234,15 @@ pub unsafe extern "C" fn sift_plan_docs(p: *const CSiftPlan) -> f64 {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
+pub unsafe extern "C" fn sift_plan_est_postings(plan: &CSiftPlan) -> f64 {
     let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
     unsafe {
-        let p = &*plan;
-        let _ = node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e);
+        let _ = node_prob(&crate::views::Bm25PlanView::from_ref(plan), &*plan.root, &mut e);
     }
     e.postings
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_eval_estimate_src(
+pub(crate) fn sift_eval_estimate_src(
     index: &HostRel,
     sources: &[QuerySource<'_>],
 ) -> sift_bm25::estimate_cache::EstimateVal {

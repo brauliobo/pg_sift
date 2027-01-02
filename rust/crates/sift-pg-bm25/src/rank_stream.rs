@@ -43,7 +43,7 @@ pub(crate) unsafe fn gb_lower(t: &RkTerm<'_>, pos: c_int, target: u32) -> c_int 
         hi
     }
 }
-unsafe fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
+fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
     let mut min_g = u32::MAX;
     unsafe {
         for i in 0..c.nterms {
@@ -60,7 +60,7 @@ unsafe fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
     }
     c.cur_gid = min_g;
 }
-unsafe fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32) {
+fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32) {
     if c.cur_gid >= target {
         return;
     }
@@ -84,7 +84,7 @@ unsafe fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u
     }
     c.cur_gid = min_g;
 }
-unsafe fn lbcur_ub(
+fn lbcur_ub(
     seg: &mut CSiftSegment,
     has_live_bounds: bool,
     c: &LeafBoundCur,
@@ -114,7 +114,7 @@ unsafe fn lbcur_ub(
     }
     ub
 }
-unsafe fn gb_seed_entry(
+fn gb_seed_entry(
     seg: &mut CSiftSegment,
     hlb: bool,
     t: &RkTerm<'_>,
@@ -125,7 +125,7 @@ unsafe fn gb_seed_entry(
 ) -> (f32, u32, u32) {
     let mut mb = bound;
     if hlb && t.post_off != u64::MAX {
-        if let Some(eff) = unsafe { rank_apply_live_bounds(seg, t.post_off, gid, blk_bound) } {
+        if let Some(eff) = rank_apply_live_bounds(seg, t.post_off, gid, blk_bound) {
             mb = max_blk_bound(&eff);
         }
     }
@@ -211,7 +211,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg<'_>, mode: c_int) -> UnitStream {
         }
     }
 }
-unsafe fn unit_at(
+fn unit_at(
     p: &mut CSiftPlan,
     rs: &RankSeg<'_>,
     gid: u32,
@@ -238,7 +238,7 @@ fn term_win_max_bound(t: &RkTerm<'_>, wi: u32) -> c_int {
     }
     if (wi as usize) < t.win_max.len() { c_int::from(t.win_max[wi as usize]) } else { -1 }
 }
-unsafe fn lbcur_skip_windows(
+fn lbcur_skip_windows(
     c: &mut LeafBoundCur,
     terms: &[RkTerm<'_>],
     other_max: f64,
@@ -287,34 +287,32 @@ unsafe fn lbcur_skip_windows(
     }
     false
 }
-unsafe fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm<'_>], nleaves: c_int, theta: f32) -> u32 {
+fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm<'_>], nleaves: c_int, theta: f32) -> u32 {
     let slack = sum_ub_slack(nleaves);
-    unsafe {
-        loop {
-            let mut gid = 0u32;
-            for &rk in &st.req {
-                let c = &mut st.cur[rk];
-                lbcur_skip_windows(c, terms, st.seg_ub_d - f64::from(c.lmax), slack, theta);
-                if c.cur_gid > gid {
-                    gid = c.cur_gid;
-                }
+    loop {
+        let mut gid = 0u32;
+        for &rk in &st.req {
+            let c = &mut st.cur[rk];
+            lbcur_skip_windows(c, terms, st.seg_ub_d - f64::from(c.lmax), slack, theta);
+            if c.cur_gid > gid {
+                gid = c.cur_gid;
             }
-            if gid == u32::MAX {
-                return u32::MAX;
-            }
-            let mut same = true;
-            for &rk in &st.req {
-                let c = &mut st.cur[rk];
-                lbcur_advance_to(c, terms, gid);
-                same &= c.cur_gid == gid;
-            }
-            if same {
-                return gid;
-            }
+        }
+        if gid == u32::MAX {
+            return u32::MAX;
+        }
+        let mut same = true;
+        for &rk in &st.req {
+            let c = &mut st.cur[rk];
+            lbcur_advance_to(c, terms, gid);
+            same &= c.cur_gid == gid;
+        }
+        if same {
+            return gid;
         }
     }
 }
-unsafe fn stream_union_gid(
+fn stream_union_gid(
     st: &mut UnitStream,
     terms: &[RkTerm<'_>],
     nleaves: c_int,
@@ -328,24 +326,22 @@ unsafe fn stream_union_gid(
         st.below += f64::from(st.cur[st.pivot].lmax);
         st.pivot += 1;
     }
-    unsafe {
-        loop {
-            let mut min_gid = u32::MAX;
-            let mut min_k = 0usize;
-            for k in st.pivot..st.cur.len() {
-                let g = st.cur[k].cur_gid;
-                if g < min_gid {
-                    min_gid = g;
-                    min_k = k;
-                }
+    loop {
+        let mut min_gid = u32::MAX;
+        let mut min_k = 0usize;
+        for k in st.pivot..st.cur.len() {
+            let g = st.cur[k].cur_gid;
+            if g < min_gid {
+                min_gid = g;
+                min_k = k;
             }
-            if min_gid == u32::MAX {
-                return Ok(u32::MAX);
-            }
-            let other_max = st.seg_ub_d - f64::from(st.cur[min_k].lmax);
-            if !lbcur_skip_windows(&mut st.cur[min_k], terms, other_max, slack, theta) {
-                return Ok(min_gid);
-            }
+        }
+        if min_gid == u32::MAX {
+            return Ok(u32::MAX);
+        }
+        let other_max = st.seg_ub_d - f64::from(st.cur[min_k].lmax);
+        if !lbcur_skip_windows(&mut st.cur[min_k], terms, other_max, slack, theta) {
+            return Ok(min_gid);
         }
     }
 }

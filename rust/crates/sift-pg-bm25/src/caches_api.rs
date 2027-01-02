@@ -53,7 +53,7 @@ impl CacheRegistration {
             }),
         }
     }
-    pub(crate) unsafe fn register(&'static self) {
+    pub(crate) fn register(&'static self) {
         if !self.registered.load(Ordering::Relaxed) {
             unsafe { sift_cache_register(&self.kind.0) };
             self.registered.store(true, Ordering::Relaxed);
@@ -72,27 +72,25 @@ macro_rules! register_cache {
 }
 pub(crate) use register_cache;
 fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
-    unsafe {
-        let limit = pg_cache_limit_bytes();
-        if limit == 0 {
-            return;
-        }
-        pg_cache_lock();
-        crate::caches_api::register_cache!(
-            c"bm25_dead_docs",
-            sift_rs_deadkeys_oldest,
-            sift_rs_deadkeys_evict_one,
-            Some(sift_rs_deadkeys_evict_all),
-            Some(sift_rs_deadkeys_bytes),
-        );
-        f(limit, pg_cache_tick(), pg_cache_stress());
-        pg_cache_unlock();
+    let limit = pg_cache_limit_bytes();
+    if limit == 0 {
+        return;
     }
+    pg_cache_lock();
+    crate::caches_api::register_cache!(
+        c"bm25_dead_docs",
+        sift_rs_deadkeys_oldest,
+        sift_rs_deadkeys_evict_one,
+        Some(sift_rs_deadkeys_evict_all),
+        Some(sift_rs_deadkeys_bytes),
+    );
+    f(limit, pg_cache_tick(), pg_cache_stress());
+    pg_cache_unlock();
 }
-pub(crate) unsafe fn sift_deadkeys_has_bounds(seg: &CSiftSegment) -> bool {
+pub(crate) fn sift_deadkeys_has_bounds(seg: &CSiftSegment) -> bool {
     unsafe { sift_rs_deadkeys_has_bounds(*pg_rel_locator(seg.index()), seg.entry.seg_gen) }
 }
-pub(crate) unsafe fn sift_deadkeys_note_bound(seg: &CSiftSegment, term_off: u64, sb: u32, b: c_int, bound: u8) {
+pub(crate) fn sift_deadkeys_note_bound(seg: &CSiftSegment, term_off: u64, sb: u32, b: c_int, bound: u8) {
     unsafe {
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note_bound(
@@ -109,7 +107,7 @@ pub(crate) unsafe fn sift_deadkeys_note_bound(seg: &CSiftSegment, term_off: u64,
         });
     }
 }
-pub(crate) unsafe fn deadkeys_live_block(
+pub(crate) fn deadkeys_live_block(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     b: usize,
@@ -117,7 +115,7 @@ pub(crate) unsafe fn deadkeys_live_block(
     tmc: &mut BlockMask,
 ) -> Result<Option<u32>, SiftError> {
     *tmc = *tm;
-    unsafe { sift_deadkeys_clear(seg, dc.sb, b as c_int, tmc) };
+    sift_deadkeys_clear(seg, dc.sb, b as c_int, tmc);
     let mut pages = 0;
     for (pg, row) in tmc.iter_mut().enumerate() {
         if row.iter().all(|&word| word == 0) {
@@ -130,7 +128,7 @@ pub(crate) unsafe fn deadkeys_live_block(
     Ok((tm != tmc).then_some(pages))
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn deadkeys_tighten_bound(
+pub(crate) fn deadkeys_tighten_bound(
     seg: &mut CSiftSegment,
     dc_ref: &CSiftDocChunk,
     b: c_int,
@@ -172,17 +170,17 @@ pub(crate) unsafe fn deadkeys_tighten_bound(
         Ok(max_q)
     }
 }
-pub(crate) unsafe fn sift_deadkeys_note(seg: &CSiftSegment, key: u64) {
+pub(crate) fn sift_deadkeys_note(seg: &CSiftSegment, key: u64) {
     unsafe {
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note(*pg_rel_locator(seg.index()), seg.entry.seg_gen, key, limit, tick, stress);
         });
     }
 }
-pub(crate) unsafe fn sift_deadkeys_clear(seg: &CSiftSegment, sb: u32, b: c_int, res: &mut BlockMask) -> bool {
+pub(crate) fn sift_deadkeys_clear(seg: &CSiftSegment, sb: u32, b: c_int, res: &mut BlockMask) -> bool {
     unsafe { sift_rs_deadkeys_clear(*pg_rel_locator(seg.index()), seg.entry.seg_gen, sb, b, res, pg_cache_tick()) }
 }
-pub(crate) unsafe fn sift_deadkeys_apply_bounds(
+pub(crate) fn sift_deadkeys_apply_bounds(
     seg: &CSiftSegment,
     term_off: u64,
     sb: u32,
