@@ -20,14 +20,13 @@ use crate::plan::unnest::exists::lookup::{
     query_has_tablesample, single_function, try_rewrite_join,
 };
 use crate::plan::unnest::host::{
-    TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat, list_make1,
-    list_make2, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
+    TAG_VAR, check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat, list_make1,
+    list_make2, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const,
     node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, text_bytes_equal,
 };
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::INT8OID;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{borrow::PgIntList, tree};
@@ -143,24 +142,7 @@ fn lookup_probe_qual_node<'un>(n: NodeOpt<'un>, lookup: &mut u32) -> PlanResult<
         }
         return Ok(unsafe { PgRef::from_raw(v) });
     }
-    mutator_recurse(n.as_ptr().cast(), lookup_probe_qual_cb, ptr::from_mut(lookup).cast())
-        .map(|p| unsafe { PgRef::from_raw(p) })
-}
-unsafe extern "C" fn lookup_probe_qual_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        let mut lookup = core::ptr::read_unaligned(ctx.cast::<u32>());
-        cb_finish(
-            || lookup_probe_qual_node(PgRef::from_raw(n.cast()), &mut lookup).map(|p| p.as_ptr().cast()),
-            n.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+    crate::plan::unnest::host::mutate_with(n, lookup, lookup_probe_qual_node)
 }
 fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> PlanResult<bool> {
     let from = jt.fromlist();

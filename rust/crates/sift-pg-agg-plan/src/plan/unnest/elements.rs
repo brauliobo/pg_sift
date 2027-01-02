@@ -37,6 +37,7 @@ use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 const ARRAY_DEFAULT_ELEMS: f64 = 10.0;
@@ -158,7 +159,7 @@ pub fn array_test_ops_inner(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> PlanResult
     let n = crate::plan::host::pg::variable_stats(root.as_ptr().cast(), arr.as_ptr(), 1, ARRAY_DEFAULT_ELEMS)?.value;
     Ok(1.0 + n * vals.len() as f64)
 }
-pub unsafe fn members_seed_inner(r: &CSiftAggLeaves, e: &mut CSiftAggXElem, key: Option<&CStr>, att: c_int) -> bool {
+pub fn members_seed_inner(r: &CSiftAggLeaves, e: &mut CSiftAggXElem, key: Option<&CStr>, att: c_int) -> bool {
     unsafe {
         let json = crate::guard::opt_slice(r.json, att as usize + 1);
         if !json[att as usize] {
@@ -327,23 +328,23 @@ pub fn members_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Opti
     }
 }
 pub extern "C" fn sift_agg_elem_col_vec(
-    e_ptr: Option<PgRef<'_, CSiftAggXElem>>,
+    e_ptr: Option<&CSiftAggXElem>,
     c: c_int,
     vtype: u32,
     data: Option<PgRef<'_, u8>>,
     valid: Option<PgRef<'_, u64>>,
     n: u32,
-    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
+    cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> CSiftVec {
+    let base_parts =
+        CSiftVecParts { data: data.as_ptr(), valid: valid.as_ptr(), r#type: vtype, ..Default::default() };
     let empty = CSiftVec::empty_typed(vtype);
-    let (Some(e_ptr), Some(cx)) = (e_ptr, cx) else { return empty };
-    let base_parts = CSiftVecParts { data: data.as_ptr(), valid: valid.as_ptr(), r#type: vtype, ..Default::default() };
     pg_call_ret(empty, || unsafe {
-        let e = &*e_ptr.as_ptr();
+        let Some(e) = e_ptr else { return Ok(empty) };
         let mut parts = base_parts;
         if e.col_valid_type[c as usize] != 0 {
             parts.data = (mcxt_alloc_aligned(
-                Some(cx),
+                Some(sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr())),
                 (n.max(1) as usize) * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 MCXT_ALLOC_ZERO,

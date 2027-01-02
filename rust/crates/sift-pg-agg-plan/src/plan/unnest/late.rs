@@ -314,22 +314,23 @@ pub struct SiftAggLateProbe {
     r#where: *mut sys::ExprState,
 }
 
-pub extern "C" fn sift_agg_late_probe_open(
-    items: NodeOpt<'_>,
-    r#where: NodeOpt<'_>,
-    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
-    rec: NodeOpt<'_>,
-) -> NodeOpt<'static> {
-    let estate = estate?.as_ptr().cast::<sys::EState>();
+pub extern "C" fn sift_agg_late_probe_open<'pg>(
+    items: NodeOpt<'pg>,
+    r#where: NodeOpt<'pg>,
+    estate: Option<PgRef<'pg, sift_abi::PgExecutorState>>,
+    rec: NodeOpt<'pg>,
+) -> NodeOpt<'pg> {
     pg_call_ret(None, || unsafe {
+        let estate = estate.as_ptr().cast::<sys::EState>();
         let qcx_ref = McxtRef::from_raw((*estate).es_query_cxt.cast());
-        qcx_ref.switch(|| -> PlanResult<NodeOpt<'static>> {
+        let raw = qcx_ref.switch(|| -> PlanResult<*mut c_void> {
             let rv = Record::new(PgRef::from_raw(rec.as_ptr().cast()))?;
             let member = pg::extra_slot(estate.cast(), rv.desc().as_ptr())?.cast();
-            let where_state = r#where
-                .map(|w| pg_try_call(|| sys::ExecPrepareQual(w.as_ptr().cast(), estate)))
-                .transpose()?
-                .unwrap_or(ptr::null_mut());
+            let where_state = if r#where.is_none() {
+                ptr::null_mut()
+            } else {
+                pg_try_call(|| sys::ExecPrepareQual(r#where.as_ptr().cast(), estate))?
+            };
             let items_iter = list_ptrs(items.as_ptr().cast());
             let mut built = Vec::with_capacity(items_iter.len());
             for it in items_iter {
@@ -337,18 +338,21 @@ pub extern "C" fn sift_agg_late_probe_open(
                 let args_node = if it_len == 2 { list_nth(PgRef::from_raw(it), 1)?.as_ptr() } else { ptr::null_mut() };
                 let quals = list_make1(list_first(PgRef::from_raw(it))?.as_ptr())?;
                 let filter = pg_try_call(|| sys::ExecPrepareQual(quals.cast(), estate))?;
-                let args = list_ptrs(args_node)
-                    .map(|arg| pg_try_call(|| sys::ExecPrepareExpr(arg.cast(), estate)))
-                    .collect::<PlanResult<Vec<_>>>()?;
+                let args_iter = list_ptrs(args_node);
+                let mut args = Vec::with_capacity(args_iter.len());
+                for arg in args_iter {
+                    args.push(pg_try_call(|| sys::ExecPrepareExpr(arg.cast(), estate))?);
+                }
                 built.push(LateItem { filter, raises: it_len == 1, args });
             }
             let lp = SiftAggLateProbe { items: built, rec: rec.as_ptr().cast(), member, r#where: where_state };
-            Ok(PgRef::from_raw(qcx_ref.own(lp)?.as_opaque().cast()))
-        })
+            Ok(qcx_ref.own(lp)?.as_opaque())
+        })?;
+        Ok(PgRef::from_raw(raw.cast()))
     })
 }
 
-unsafe fn set_member_slot(lp: &SiftAggLateProbe, econtext: Option<PgRef<'_, PgExprContext>>, k: u32) -> PlanResult<()> {
+fn set_member_slot(lp: &SiftAggLateProbe, econtext: Option<PgRef<'_, PgExprContext>>, k: u32) -> PlanResult<()> {
     // SAFETY: `lp.rec` and `lp.member` are valid PG handles; `k` is within the recfn batch.
     unsafe {
         let econtext = econtext.ok_or_else(|| SiftError::invariant("missing late probe expression context"))?;
@@ -372,7 +376,7 @@ fn exec_qual(state: Option<PgRef<'_, sys::ExprState>>, econtext: Option<PgRef<'_
     Ok(pg::exec_qual(state.as_ptr().cast(), econtext.as_ptr().cast(), ptr::null_mut())? != 0)
 }
 
-pub unsafe fn late_probe_check_inner(
+pub fn late_probe_check_inner(
     lp_ptr: NodeOpt<'_>,
     econtext: Option<PgRef<'_, PgExprContext>>,
     k: u32,
@@ -398,48 +402,46 @@ pub unsafe fn late_probe_check_inner(
     }
 }
 
-pub extern "C" fn sift_agg_late_keep(
-    lp_ptr: NodeOpt<'_>,
-    ee: NodeOpt<'_>,
-    rec: NodeOpt<'_>,
-    econtext: Option<PgRef<'_, PgExprContext>>,
-    cx: Option<McxtRef<'_>>,
-    ev: Option<PgRef<'_, CSiftVec>>,
+pub extern "C" fn sift_agg_late_keep<'pg>(
+    lp_ptr: NodeOpt<'pg>,
+    ee: NodeOpt<'pg>,
+    rec: NodeOpt<'pg>,
+    econtext: Option<PgRef<'pg, PgExprContext>>,
+    cx: Option<PgRef<'pg, sift_abi::HostMemCtx>>,
+    ev: Option<PgRef<'pg, CSiftVec>>,
     nel: u32,
-    late_out: Option<PgRef<'_, NodeOpt<'_>>>,
-) -> Option<PgRef<'static, u64>> {
-    let (lp_ptr, ee, rec) =
-        (lp_ptr.as_ptr().cast::<c_void>(), ee.as_ptr().cast::<c_void>(), rec.as_ptr().cast::<c_void>());
-    let cx = cx.map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut());
-    let (ev, late_out) = (ev.as_ptr(), late_out.as_ptr().cast::<*mut *mut c_void>());
-    let raw = pg_call_ret(ptr::null_mut(), || unsafe {
+    late_out: Option<&mut *mut *mut c_void>,
+) -> Option<PgRef<'pg, u64>> {
+    pg_call_ret(None, || unsafe {
         let mut owned_lp =
-            if lp_ptr.is_null() { None } else { Some(PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr)?) };
+            if lp_ptr.is_none() { None } else { Some(PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr.as_ptr().cast())?) };
         let lp = owned_lp.as_mut().and_then(PgOwned::get);
         let has_where = lp.as_ref().is_some_and(|l| !l.r#where.is_null());
-        let late_arr = if !rec.is_null() {
+        let late_arr = if rec.is_some() {
             mcxt_alloc(None, (nel.max(1) as usize) * size_of::<*mut PgNode>(), true)?.as_ptr().cast::<*mut PgNode>()
         } else {
             ptr::null_mut()
         };
-        *late_out = late_arr.cast();
+        if let Some(out) = late_out {
+            *out = late_arr.cast();
+        }
         if has_where {
-            let rv = Record::new(PgRef::from_raw(rec.cast()))?;
+            let rv = Record::new(PgRef::from_raw(rec.as_ptr().cast()))?;
             recfn_values_inner(
                 rv,
                 None,
-                sift_pg_base::pg::McxtRef::from_raw(cx),
-                crate::guard::opt_slice_mut(ev, rv.ncols()),
+                sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr()),
+                crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()),
                 crate::guard::opt_slice_mut(late_arr.cast(), nel as usize),
             )?;
         }
         let mut keep: *mut u64 = ptr::null_mut();
-        if (!ee.is_null() || has_where) && nel > 0 {
+        if (ee.is_some() || has_where) && nel > 0 {
             keep = mcxt_alloc(None, (nel.div_ceil(64) as usize + 1) * size_of::<u64>(), true)?.as_ptr().cast();
-            if !ee.is_null() {
+            if ee.is_some() {
                 elem_eval_inner(
-                    PgRef::from_raw(ee.cast()),
-                    PgRef::from_raw(ev),
+                    PgRef::from_raw(ee.as_ptr().cast()),
+                    ev,
                     0,
                     nel,
                     None,
@@ -456,20 +458,20 @@ pub extern "C" fn sift_agg_late_keep(
             }
         }
         if !has_where {
-            if !rec.is_null() {
-                let rv = Record::new(PgRef::from_raw(rec.cast()))?;
+            if rec.is_some() {
+                let rv = Record::new(PgRef::from_raw(rec.as_ptr().cast()))?;
                 recfn_values_inner(
                     rv,
                     (!keep.is_null()).then(|| crate::guard::opt_slice(keep, nel.div_ceil(64) as usize)),
-                    sift_pg_base::pg::McxtRef::from_raw(cx),
-                    crate::guard::opt_slice_mut(ev, rv.ncols()),
+                    sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr()),
+                    crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()),
                     crate::guard::opt_slice_mut(late_arr.cast(), nel as usize),
                 )?;
             }
-            return Ok(keep);
+            return Ok(PgRef::from_raw(keep));
         }
         if let Some(l) = lp.as_deref()
-            && !ee.is_null()
+            && ee.is_some()
         {
             let words = crate::guard::opt_slice_mut(keep, nel.div_ceil(64) as usize);
             let late = crate::guard::opt_slice_mut(late_arr, nel as usize);
@@ -486,7 +488,6 @@ pub extern "C" fn sift_agg_late_keep(
                 }
             }
         }
-        Ok(keep)
-    });
-    unsafe { PgRef::from_raw(raw) }
+        Ok(PgRef::from_raw(keep))
+    })
 }

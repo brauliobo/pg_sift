@@ -155,7 +155,7 @@ fn alloc_dim_pay<'un>(
     Ok(pdata)
 }
 
-unsafe fn open_pred(
+fn open_pred(
     cx: sift_pg_base::pg::McxtRef<'_>,
     x: &CSiftAggExt,
     spec: PgListRef<'_, sift_pg_sys::pg::Node>,
@@ -201,7 +201,7 @@ unsafe fn open_pred(
     Ok(pr)
 }
 
-pub unsafe fn dim_test_open_inner(
+pub fn dim_test_open_inner(
     cx: sift_pg_base::pg::McxtRef<'_>,
     x: &CSiftAggExt,
     xt_dim: c_int,
@@ -391,7 +391,7 @@ pub fn dim_test_bind_inner(
 }
 
 #[inline]
-unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) -> PlanResult<()> {
+fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) -> PlanResult<()> {
     // SAFETY: caller ensures `src` buffers cover `[at..at + cnt)`.
     unsafe {
         let mut parts = src.parts();
@@ -408,7 +408,7 @@ unsafe fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) -> Pl
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn gather_star_col<'star>(
+fn gather_star_col<'star>(
     dim: Option<PgRef<'star, CSiftStarDim>>,
     slot: c_int,
     matches: &[u32],
@@ -469,7 +469,7 @@ unsafe fn gather_star_col<'star>(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn gather_bound_fact_col(
+fn gather_bound_fact_col(
     slot: c_int,
     msg: &str,
     out: &mut CSiftVec,
@@ -511,7 +511,7 @@ fn dim_and_match<'star, 'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn probe_main_dims<'star>(
+fn probe_main_dims<'star>(
     x: &CSiftAggExt,
     star: NodeOpt<'star>,
     dr: &mut DimTestRes,
@@ -557,7 +557,7 @@ unsafe fn probe_main_dims<'star>(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn eval_pred<'star>(
+fn eval_pred<'star>(
     x: &CSiftAggExt,
     star: NodeOpt<'star>,
     dr: &DimTestRes,
@@ -619,7 +619,7 @@ unsafe fn eval_pred<'star>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn dim_test_eval_inner(
+pub fn dim_test_eval_inner(
     x: &CSiftAggExt,
     star: NodeOpt<'_>,
     dr: &mut DimTestRes,

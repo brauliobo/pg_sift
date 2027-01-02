@@ -11,15 +11,15 @@ use crate::plan::pb::card::const_array_len_rs;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     SiftUnPgNode, TAG_ALTSUBPLAN, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
-    TAG_SUBPLAN, TAG_VAR, cb_finish, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member,
-    list_nth, list_ptrs, mutator_recurse, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
+    TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member,
+    list_nth, list_ptrs, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::handles::SiftAggScanSrc;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -73,26 +73,8 @@ fn resolve_ios_vars_node<'un>(node: NodeOpt<'un>, ctx: NodeOpt<'un>) -> PlanResu
         }
         return pg_copy(node);
     }
-    mutator_recurse(node.as_ptr().cast(), resolve_ios_vars_cb, ctx.as_ptr().cast())
-        .map(|p| unsafe { PgRef::from_raw(p) })
-}
-unsafe extern "C" fn resolve_ios_vars_cb(
-    node: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(
-            || {
-                resolve_ios_vars_node(PgRef::from_raw(node.cast()), PgRef::from_raw(ctx.cast()))
-                    .map(|p| p.as_ptr().cast())
-            },
-            node.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+    let mut ctx_val = ctx;
+    crate::plan::unnest::host::mutate_with(node, &mut ctx_val, |n, c| resolve_ios_vars_node(n, *c))
 }
 fn foreign_qual(expr: NodeOpt<'_>, rel: u32) -> PlanResult<bool> {
     if expr.is_none() {

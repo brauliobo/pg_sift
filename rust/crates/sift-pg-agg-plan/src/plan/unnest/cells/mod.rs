@@ -1,7 +1,7 @@
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, TAG_PARAM, TAG_SUBLINK, TAG_SUBPLAN, agg_type_native, cb_finish, contain_volatile, get_base_type,
-    list_concat_copy, list_free, list_member_int, list_nth, list_ptrs, make_bool_const, mutator_recurse, node_children,
+    TAG_ALTSUBPLAN, TAG_PARAM, TAG_SUBLINK, TAG_SUBPLAN, agg_type_native, contain_volatile, get_base_type,
+    list_concat_copy, list_free, list_member_int, list_nth, list_ptrs, make_bool_const, node_children,
     node_inspect, pull_var_clause, requests,
 };
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -23,9 +23,7 @@ pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_o
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars};
 use crate::plan::unnest::month_shift::month_invariant_derive_inner;
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::ffi::c_int;
 use sift_agg_exec::agg_tail::two_key_input_dim_ok;
 use sift_agg_exec::unnest::plan::cells_attr_col_ok;
 use sift_agg_exec::unnest::plan_exec::cells_f2_input_ok;
@@ -163,29 +161,17 @@ fn safe_subplan_walk(n: NodeOpt<'_>, own_params: NodeOpt<'_>, bad: &mut bool) ->
     }
     Ok(false)
 }
-fn strip_subplans_node<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+fn strip_subplans_step<'un>(n: NodeOpt<'un>, _: &mut ()) -> PlanResult<NodeOpt<'un>> {
     if n.is_none() {
         return Ok(None);
     }
     if node_inspect(n)?.tag == TAG_SUBPLAN {
         return make_bool_const(true, false);
     }
-    mutator_recurse(n.as_ptr().cast(), strip_subplans_cb, ptr::null_mut()).map(|p| unsafe { PgRef::from_raw(p) })
+    crate::plan::unnest::host::mutate_with(n, &mut (), strip_subplans_step)
 }
-unsafe extern "C" fn strip_subplans_cb(
-    n: *mut c_void,
-    _ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe {
-        cb_finish(
-            || strip_subplans_node(PgRef::from_raw(n.cast())).map(|p| p.as_ptr().cast()),
-            n.cast(),
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+fn strip_subplans_node<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+    strip_subplans_step(n, &mut ())
 }
 pub fn cells_pgexpr_ok_inner(e: NodeOpt<'_>) -> PlanResult<bool> {
     if e.is_none() || contain_volatile(e)? {
